@@ -1,4 +1,5 @@
 import { nextSeq } from "./target.ts";
+import type { ResetMode } from "./graph.ts";
 import { baseName } from "./worktrees.ts";
 
 export { nextSeq };
@@ -16,7 +17,11 @@ export type WorktreeRemove = { kind: "worktree-remove"; root: string; on: string
 export type StashDrop = { kind: "stash-drop"; root: string; on: string | null; ref: string; sha: string };
 /** Applies, or with `pop` pops, the stash at `ref` of the repository at `root` on machine `on` without restoring its staged state, only while it still has commit `sha`. */
 export type StashRestore = { kind: "stash-restore"; root: string; on: string | null; ref: string; sha: string; pop: boolean };
-export type Action = BranchDelete | BranchPublish | WorktreeRemove | StashDrop | StashRestore;
+/** Resets the current branch of the repository at `root` on machine `on` to commit `sha`, discarding the tracked changes, only while HEAD is still `head`. */
+export type ResetHard = { kind: "reset-hard"; root: string; on: string | null; sha: string; head: string };
+/** The reset mode chosen on a commit's menu for the repository at `root` on machine `on`. */
+export type ResetChoice = { kind: "reset"; root: string; on: string | null; sha: string; mode: ResetMode };
+export type Action = BranchDelete | BranchPublish | WorktreeRemove | StashDrop | StashRestore | ResetHard | ResetChoice;
 /** How the confirm button looks: "danger" for what loses work, "solid" otherwise. */
 export type Tone = "danger" | "solid";
 export type Request = { seq: number; action: Action };
@@ -40,6 +45,10 @@ const KINDS: Record<string, (f: Fields, at: Target) => Action | undefined> = {
     typeof ref === "string" && typeof sha === "string" ? { kind: "stash-drop", ...at, ref, sha } : undefined,
   "stash-restore": ({ ref, sha, pop }, at) =>
     typeof ref === "string" && typeof sha === "string" && typeof pop === "boolean" ? { kind: "stash-restore", ...at, ref, sha, pop } : undefined,
+  "reset-hard": ({ sha, head }, at) =>
+    typeof sha === "string" && typeof head === "string" ? { kind: "reset-hard", ...at, sha, head } : undefined,
+  reset: ({ sha, mode }, at) =>
+    typeof sha === "string" && (mode === "soft" || mode === "mixed" || mode === "hard") ? { kind: "reset", ...at, sha, mode } : undefined,
 };
 
 function parseAction(value: unknown): Action | undefined {
@@ -144,6 +153,46 @@ export function stashRestoreProps({ root, on, ref, sha, message }: StashTarget, 
     tone: "solid",
     action: { kind: "stash-restore", root, on, ref, sha, pop },
   };
+}
+
+export type ResetTarget = { root: string; on: string | null; sha: string; head: string };
+
+const shortSha = (sha: string): string => sha.slice(0, 7);
+
+/** What a hard reset costs, as read before the dialog: the commits only HEAD reaches, the changed and untracked files the safety stash saves, and whether HEAD is detached. */
+export type ResetLoss = { commits: number; saved: number; detached: boolean };
+
+/** The sentences of a hard reset to `sha`: the commits that leave and, when files are saved, the stash that holds them. */
+function resetHardBody(sha: string, { commits, saved, detached }: ResetLoss): string {
+  const from = detached ? "HEAD" : "this branch";
+  const left = commits === 0 ? `No commit leaves ${from}.` : `${commits === 1 ? "1 commit" : `${commits} commits`} not reachable from ${shortSha(sha)} ${commits === 1 ? "leaves" : "leave"} ${from}.`;
+  if (saved === 0) return left;
+  return `${left} Your ${saved === 1 ? "1 changed and untracked file is" : `${saved} changed and untracked files are`} saved in the stash "before reset to ${shortSha(sha)}" first.`;
+}
+
+/** The dialog that asks before `git reset --hard`, naming the commits that leave and the files the safety stash saves; `head` is the commit HEAD named when the losses were read. */
+export function resetHardProps({ root, on, sha, head }: ResetTarget, loss: ResetLoss): ConfirmProps<ResetHard> {
+  return {
+    role: "confirm",
+    title: `Hard reset to ${shortSha(sha)}?`,
+    body: resetHardBody(sha, loss),
+    confirm: "Reset",
+    tone: "danger",
+    action: { kind: "reset-hard", root, on, sha, head },
+  };
+}
+
+/** The props the reset menu opens with: the commit the right-click was on. */
+export type ResetMenuProps = { role: "reset-menu"; root: string; on: string | null; sha: string };
+
+/** The props of the menu that offers the three reset modes for the commit `sha`. */
+export const resetMenuProps = ({ root, on, sha }: Omit<ResetTarget, "head">): ResetMenuProps => ({ role: "reset-menu", root, on, sha });
+
+/** The props a menu opened with, when they are a complete reset menu. */
+export function parseResetMenuProps(value: unknown): ResetMenuProps | undefined {
+  const p = record(value);
+  const { role, root, on, sha } = p ?? {};
+  return role === "reset-menu" && typeof root === "string" && (on === null || typeof on === "string") && typeof sha === "string" ? { role, root, on, sha } : undefined;
 }
 
 /** The props a dialog opened with, when they are a complete confirm dialog. */

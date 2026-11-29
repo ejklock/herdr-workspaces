@@ -22,9 +22,39 @@ export const PAGE = 200;
 const FIELD = "\x1f", SHA = /^[0-9a-f]{40,64}$/;
 const FORMAT = ["%H", "%P", "%D", "%s", "%an", "%cr"].join("%x1f");
 
-/** The arguments that read `pages` pages of the history starting at page `page`: only the branches, remotes, tags and HEAD (stashes, notes and other hidden refs would show as stray lines), newest first with no commit before its children. `head` is false for a repository whose HEAD has no commit yet, where git rejects `HEAD`. */
-export function graphArgs(page: number, pages = 1, head = true): string[] {
-  return ["log", "--branches", "--remotes", "--tags", ...(head ? ["HEAD"] : []), "--topo-order", "-z", "--decorate=full", `--format=${FORMAT}`, "-n", String(PAGE * pages), "--skip", String(PAGE * page)];
+/** The arguments that read the first `pages` pages of the history: only the branches, remotes, tags and HEAD (stashes, notes and other hidden refs would show as stray lines), newest first with no commit before its children. They end with `--`, so a file named `HEAD` cannot make the revision ambiguous. `head` is false for a repository whose HEAD has no commit yet, where git rejects `HEAD`. */
+export function graphArgs(pages = 1, head = true): string[] {
+  return ["log", "--branches", "--remotes", "--tags", ...(head ? ["HEAD"] : []), "--topo-order", "-z", "--decorate=full", `--format=${FORMAT}`, "-n", String(PAGE * pages), "--skip", "0", "--"];
+}
+
+/** How far a reset moves the branch: `soft` keeps the index and the tree, `mixed` keeps the tree, `hard` resets both. */
+export type ResetMode = "soft" | "mixed" | "hard";
+
+/** The arguments that reset the current branch to the commit `sha`, passed as its own entry. */
+export const resetArgs = (mode: ResetMode, sha: string): string[] => ["reset", `--${mode}`, sha];
+
+/** The arguments that count the commits a reset to `sha` takes off the branch. */
+export const aheadCountArgs = (sha: string): string[] => ["rev-list", "--count", `${sha}..HEAD`];
+
+/** The arguments that list every file a safety stash would save: the tracked changes and each untracked file, one line per file. */
+export const savableChangesArgs = (): string[] => ["status", "--porcelain", "--untracked-files=all"];
+
+/** The arguments that save the changed and untracked files in a stash named for the reset target `short`, before a hard reset. */
+export const safetyStashArgs = (short: string): string[] => ["stash", "push", "--include-untracked", "-m", `before reset to ${short}`];
+
+/** The arguments that read the commit HEAD names now, failing for a repository with no commit. */
+export const headArgs = (): string[] => ["rev-parse", "--verify", "HEAD"];
+
+/** The arguments that name the current branch, printing nothing when HEAD is detached. */
+export const currentBranchArgs = (): string[] => ["branch", "--show-current"];
+
+/** The note shown when HEAD is no longer the commit the hard-reset dialog counted against. */
+export const HEAD_MOVED = "The branch moved; refresh and try again";
+
+/** Whether `rev-parse` output still names the HEAD the dialog was opened with; empty output never does. */
+export function sameHead(head: string, revParseOutput: string): boolean {
+  const now = revParseOutput.trim();
+  return now !== "" && now === head;
 }
 
 /** Whether another page may exist: the pages read so far came back full. */

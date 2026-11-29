@@ -1,4 +1,4 @@
-// The focused pane's repository: the current branch, the changed files with a commit box and the branches; a click on a file shows it in the diff pane, a click on a branch switches to it and a right-click on another local branch asks before deleting it, the branch row's buttons fetch, pull and push, a folding Stashes section lists the stashes (hover a row for Apply, Pop and Drop; "+" stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, "+" opens Herdr's worktree dialog and a right-click on a linked one asks before removing it), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"). With `props().role` of "confirm" the same mod is that confirmation dialog.
+// The focused pane's repository: the current branch, the changed files with a commit box and the branches; a click on a file shows it in the diff pane, a click on a branch switches to it and a right-click on another local branch asks before deleting it, the branch row's buttons fetch, pull and push, a folding Stashes section lists the stashes (hover a row for Apply, Pop and Drop; "+" stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, "+" opens Herdr's worktree dialog and a right-click on a linked one asks before removing it), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"; a right-click on a commit offers a soft, mixed or hard reset to it, and only the hard one asks first). With `props().role` of "confirm" the same mod is that confirmation dialog, and with "reset-menu" the reset menu.
 import { View, div } from "gpui-kit";
 import type { Context, AsyncContext } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
@@ -6,11 +6,11 @@ import type { FocusHandle } from "gpui";
 import { spaces, panes, focused, exec, run, shared, setShared, watchFolder, theme, props, openOverlay, closeOverlay } from "herdr";
 import { arrowDirection, diffTarget, nextSelection, nextTargets, paneProps, panelLocation, totals, untrackedAdds, renamedKey, TARGETS_KEY, EARLIER_TARGETS_KEY } from "./target.ts";
 import { BRANCH_ARGS, DIRTY_ARGS, FOLDED_KEY, createPlan, deletePlan, notFullyMerged, groupBranches, headLabel, isFolded, parseBranches, rowCounts, switchPlan, toggleFolded, unmergedCountArgs, type Branch, type Labeled } from "./branches.ts";
-import { CONFIRMED_KEY, deleteProps, forceDeleteProps, forceRemoveWorktreeProps, nextSeq, parseConfirmProps, pendingRequest, publishProps, removeWorktreeProps, stashDropProps, stashRestoreProps, type Action, type BranchDelete, type BranchPublish, type ConfirmProps, type StashDrop, type StashRestore, type StashTarget, type WorktreeRemove } from "./confirm.ts";
+import { CONFIRMED_KEY, deleteProps, forceDeleteProps, forceRemoveWorktreeProps, nextSeq, parseConfirmProps, parseResetMenuProps, pendingRequest, publishProps, removeWorktreeProps, resetHardProps, resetMenuProps, stashDropProps, stashRestoreProps, type Action, type BranchDelete, type BranchPublish, type ConfirmProps, type ResetChoice, type ResetHard, type ResetMenuProps, type StashDrop, type StashRestore, type StashTarget, type WorktreeRemove } from "./confirm.ts";
 import { NETWORK_TIMEOUT, failureMessage, fetchArgs, parseRemotes, pickRemote, publishArgs, pullArgs, pushArgs } from "./sync.ts";
 import { STASH_CHANGED, STASH_LIST_ARGS, indexRefused, parseStashes, sameStash, stashApplyArgs, stashApplyNoIndexArgs, stashDropArgs, stashFilesArgs, stashPopArgs, stashPopNoIndexArgs, stashPushArgs, stashRevArgs, type Stash } from "./stashes.ts";
 import { WORKTREE_ARGS, baseName, changedFileCount, changedFilesArgs, hasChanges, parseWorktrees, removable, removeArgs, worktreeAction, worktreeLabel, worktreeMarkers, type Worktree } from "./worktrees.ts";
-import { PAGE, graphArgs, graphFolded, hasMore, layoutGraph, parseGraph, toggleGraph, type Commit, type Row } from "./graph.ts";
+import { HEAD_MOVED, PAGE, aheadCountArgs, graphArgs, graphFolded, hasMore, headArgs, layoutGraph, parseGraph, resetArgs, safetyStashArgs, sameHead, savableChangesArgs, toggleGraph, currentBranchArgs, type Commit, type ResetMode, type Row } from "./graph.ts";
 import { LIMIT, STATUS_ARGS, addStats, changeList, commitSteps, emptyMessage, numstatArgs, untrackedPaths, type FileChange, type Stat } from "./status.ts";
 
 type Hex = `#${string}`;
@@ -44,11 +44,10 @@ const GRAPH_LANE = 12, GRAPH_ROW = 28;
 
 const statColor = (status: string, t: Colors): Hex => (status === "A" ? t["ansi2"]! : status === "D" || status === "U" ? t["ansi1"]! : t["blocked"]!);
 
-/** The line counts of the tracked files, summed over the count commands that apply; a failing command fails the read. */
-async function readStats(git: (args: string[]) => Promise<GitResult>): Promise<Record<string, Stat>> {
-  const head = await git(["rev-parse", "--verify", "HEAD"]);
+/** The line counts of the tracked files, summed over the count commands that apply (`born` is whether HEAD has a commit); a failing command fails the read. */
+async function readStats(git: (args: string[]) => Promise<GitResult>, born: boolean): Promise<Record<string, Stat>> {
   const results: GitResult[] = [];
-  for (const args of numstatArgs(head.code === 0)) results.push(await git(args));
+  for (const args of numstatArgs(born)) results.push(await git(args));
   const stats: Record<string, Stat> = {};
   for (const result of results) {
     if (result.code !== 0) throw new Error(result.stderr);
@@ -57,11 +56,10 @@ async function readStats(git: (args: string[]) => Promise<GitResult>): Promise<R
   return stats;
 }
 
-/** The first `pages` pages of the history; none, and no git call, while the Graph section is folded. */
-async function readGraph(git: (args: string[]) => Promise<GitResult>, pages: number): Promise<Commit[] | undefined> {
+/** The first `pages` pages of the history, without `HEAD` only while it has no commit (`born` is false); none, and no git call, while the Graph section is folded. Any other failure fails the read. */
+async function readGraph(git: (args: string[]) => Promise<GitResult>, pages: number, born: boolean): Promise<Commit[] | undefined> {
   if (pages === 0) return undefined;
-  let read = await git(graphArgs(0, pages));
-  if (read.code !== 0) read = await git(graphArgs(0, pages, false));
+  const read = await git(graphArgs(pages, born));
   if (read.code !== 0) throw new Error(read.stderr);
   return parseGraph(read.stdout);
 }
@@ -74,7 +72,8 @@ async function loadChanges(cwd: string, on: string | null, current: () => boolea
   const root = top.stdout.trim(), git = (args: string[]) => exec("git", [...READ, ...args], { cwd: root, on });
   const status = await git(STATUS_ARGS);
   if (status.code !== 0) throw new Error(status.stderr);
-  const stats = await readStats(git);
+  const born = (await git(headArgs())).code === 0;
+  const stats = await readStats(git, born);
   const refs = await git(BRANCH_ARGS);
   if (refs.code !== 0) throw new Error(refs.stderr);
   const branches = parseBranches(refs.stdout);
@@ -82,7 +81,7 @@ async function loadChanges(cwd: string, on: string | null, current: () => boolea
   if (trees.code !== 0) throw new Error(trees.stderr);
   const stashed = await git(STASH_LIST_ARGS);
   if (stashed.code !== 0) throw new Error(stashed.stderr);
-  const commits = await readGraph(git, graphPages);
+  const commits = await readGraph(git, graphPages, born);
   const sha = branches.some(b => b.current) ? undefined : await git(["rev-parse", "--short", "HEAD"]);
   const adds = await untrackedAdds(exec, root, untrackedPaths(status.stdout, LIMIT), on);
   if (!current()) return { kind: "stale" };
@@ -153,8 +152,44 @@ class StashChanged extends Error {
   constructor() { super(STASH_CHANGED); }
 }
 
-/** The note for a failed action: the plain stash-changed text, else the action's name with git's message. */
-const noteOf = (what: string, e: unknown): string => (e instanceof StashChanged ? STASH_CHANGED : `${what}: ${String(e)}`);
+/** HEAD is no longer the commit the hard-reset dialog counted against. */
+class HeadMoved extends Error {
+  constructor() { super(HEAD_MOVED); }
+}
+
+/** The note for a failed action: the plain stash-changed or branch-moved text, else the action's name with git's message. */
+const noteOf = (what: string, e: unknown): string => (e instanceof StashChanged ? STASH_CHANGED : e instanceof HeadMoved ? HEAD_MOVED : `${what}: ${String(e)}`);
+
+/** Runs one read-only git command in the repository root and returns its output; a failure throws git's message. */
+async function readGit(root: string, on: string | null, args: string[]): Promise<string> {
+  const r = await exec("git", [...READ, ...args], { cwd: root, on });
+  if (r.code !== 0) throw new Error(r.stderr.trim());
+  return r.stdout;
+}
+
+/** Resets without a dialog for a soft or mixed choice; a hard choice returns the dialog that names the commits that leave and the files the safety stash saves. */
+async function resetTo({ root, on, sha, mode }: ResetChoice): Promise<ConfirmProps | undefined> {
+  if (mode !== "hard") { await runGit(root, on, [resetArgs(mode, sha)]); return undefined; }
+  const head = (await readGit(root, on, headArgs())).trim();
+  const commits = Number((await readGit(root, on, aheadCountArgs(sha))).trim());
+  const saved = changedFileCount(await readGit(root, on, savableChangesArgs()));
+  const detached = (await readGit(root, on, currentBranchArgs())).trim() === "";
+  return resetHardProps({ root, on, sha, head }, { commits, saved, detached });
+}
+
+/** Runs the confirmed hard reset only while HEAD is still the commit the dialog counted against: the changed and untracked files go to a stash first, and the reset never runs when that stash failed. */
+async function resetHard({ root, on, sha, head }: ResetHard): Promise<void> {
+  const now = await exec("git", [...READ, ...headArgs()], { cwd: root, on });
+  if (now.code !== 0 || !sameHead(head, now.stdout)) throw new HeadMoved();
+  const short = sha.slice(0, 7);
+  const saved = changedFileCount(await readGit(root, on, savableChangesArgs())) > 0;
+  if (saved) await runGit(root, on, [safetyStashArgs(short)]);
+  try { await runGit(root, on, [resetArgs("hard", sha)]); }
+  catch (e) {
+    if (!saved) throw e;
+    throw new Error(`your changes are in the stash "before reset to ${short}"; ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
 
 /** Throws `StashChanged` unless the position still names the sha the list read, so pop and drop never reach a different stash. */
 async function checkStash(root: string, on: string | null, { ref, sha }: { ref: string; sha: string }): Promise<void> {
@@ -187,7 +222,7 @@ async function restoreStash({ root, on, ref, sha, pop }: StashRestore): Promise<
   await runGit(root, on, [pop ? stashPopNoIndexArgs(ref) : stashApplyNoIndexArgs(sha)]);
 }
 
-const FAILED = { "branch-delete": "Cannot delete the branch", publish: "Cannot publish the branch", "worktree-remove": "Cannot remove the worktree", "stash-drop": "Cannot drop the stash", "stash-restore": "Cannot apply the stash" };
+const FAILED = { "branch-delete": "Cannot delete the branch", publish: "Cannot publish the branch", "worktree-remove": "Cannot remove the worktree", "stash-drop": "Cannot drop the stash", "stash-restore": "Cannot apply the stash", reset: "Cannot reset the branch", "reset-hard": "Cannot reset the branch" };
 const SYNC_ARGS = { fetch: fetchArgs, pull: pullArgs };
 
 /** Fetches, pulls or pushes the current branch; a push may return the publish dialog. */
@@ -197,12 +232,14 @@ async function syncBranch(kind: Sync, root: string, on: string | null, branch: B
   return undefined;
 }
 
-/** Runs a confirmed request; a refused delete or remove returns the dialog that asks before forcing it. */
+/** Runs a confirmed request or a reset choice; a refused delete or remove, or a hard reset choice, returns the dialog that asks first. */
 async function runRequest(action: Action, current: string | undefined): Promise<ConfirmProps | undefined> {
   if (action.kind === "worktree-remove") return removeWorktree(action);
   if (action.kind === "branch-delete") return deleteBranch(action, current);
   if (action.kind === "stash-drop") { await dropStash(action); return undefined; }
   if (action.kind === "stash-restore") { await restoreStash(action); return undefined; }
+  if (action.kind === "reset") return resetTo(action);
+  if (action.kind === "reset-hard") { await resetHard(action); return undefined; }
   await runGit(action.root, action.on, [publishArgs(action.branch, action.remote)], { timeout: NETWORK_TIMEOUT });
   return undefined;
 }
@@ -388,6 +425,12 @@ class Changes extends View {
   private askDelete(branch: Branch): void {
     if (this.root === null || !this.idle() || branch.remote !== undefined || branch.current) return;
     openOverlay({ mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: deleteProps({ root: this.root, on: this.on, name: branch.name }) });
+  }
+
+  /** Opens the menu that offers a soft, mixed or hard reset of the branch to the commit; it runs nothing itself. */
+  private askReset(sha: string): void {
+    if (this.root === null || !this.idle()) return;
+    openOverlay({ mod: "editor-changes", kind: "dialog", modal: true, width: 280, height: 170, props: resetMenuProps({ root: this.root, on: this.on, sha }) });
   }
 
   /** Shows the space that has the worktree's folder, else opens one there. */
@@ -692,7 +735,8 @@ class Changes extends View {
 
   private graphRow(row: Row, t: Colors) {
     const { commit } = row;
-    return h_flex().id(`graph-${commit.sha}`).h(GRAPH_ROW).flex_none().px(8).gap(8).items_center()
+    return h_flex().id(`graph-${commit.sha}`).h(GRAPH_ROW).flex_none().px(8).gap(8).items_center().hover(s => s.bg(t["hover"]!))
+      .on_mouse_down("right", () => this.askReset(commit.sha))
       .child(this.graphCell(row, t))
       .child(div().flex_1().min_w(0).truncate().child(commit.subject))
       .children(commit.labels.map(l => div().flex_none().max_w(120).min_w(0).truncate().px(5).rounded(7).bg(t["raised"]!).text_size(10)
@@ -832,13 +876,55 @@ class Confirm extends View {
   }
 }
 
-/** The Changes view, or the confirmation dialog when an overlay opens the mod with the confirm role. */
+/** The reset menu: three rows that only record the chosen mode in the shared key and close, because the Changes view runs it; Escape closes without a choice. */
+class ResetMenu extends View {
+  private menu!: ResetMenuProps;
+  private done = false;
+  private handle!: FocusHandle;
+
+  override init(p: unknown, cx: AsyncContext): void {
+    const given = parseResetMenuProps(props() ?? p);
+    if (given !== undefined) this.menu = given;
+    this.handle = cx.focus_handle();
+    this.handle.focus();
+    cx.timer.after(600, () => this.handle.focus());
+  }
+
+  private dismiss(): void {
+    closeOverlay(props().overlay);
+  }
+
+  private choose(mode: ResetMode): void {
+    if (this.done) return;
+    this.done = true;
+    const { root, on, sha } = this.menu;
+    setShared(CONFIRMED_KEY, { seq: nextSeq(shared(CONFIRMED_KEY)), action: { kind: "reset", root, on, sha, mode } });
+    this.dismiss();
+  }
+
+  override render() {
+    const t = colorsOf(theme());
+    if (this.menu === undefined) return div().p(18).child("editor-changes: the reset menu has no commit");
+    const short = this.menu.sha.slice(0, 7);
+    const choices: readonly { mode: ResetMode; label: string }[] = [
+      { mode: "soft", label: `Soft reset to ${short}` },
+      { mode: "mixed", label: `Mixed reset to ${short}` },
+      { mode: "hard", label: `Hard reset to ${short}…` },
+    ];
+    return v_flex().id("reset-menu").track_focus(this.handle).on_key_down((e, cx) => { if (e.key === "escape") { this.dismiss(); cx.stop_propagation(); } })
+      .w_full().h_full().p(8).gap(2).bg(t["popover"]!).text_color(t["foreground"]!).text_size(12.5)
+      .children(choices.map(c => h_flex().id(`reset-${c.mode}`).h(32).flex_none().px(10).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t["hover"]!))
+        .text_color(c.mode === "hard" ? t["ansi1"]! : t["foreground"]!).on_click(() => this.choose(c.mode)).child(c.label)));
+  }
+}
+
+/** The Changes view, or the confirmation dialog or the reset menu when an overlay opens the mod with that role. */
 export default class Router extends View {
   private role!: View;
 
   override init(p: unknown, cx: AsyncContext): void {
     const given = props() ?? p;
-    this.role = given?.role === "confirm" ? new Confirm() : new Changes();
+    this.role = given?.role === "confirm" ? new Confirm() : given?.role === "reset-menu" ? new ResetMenu() : new Changes();
     this.role.init?.(given, cx);
   }
 

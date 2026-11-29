@@ -1,15 +1,15 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { graphArgs, graphFolded, hasMore, layoutGraph, parseGraph, toggleGraph, type Commit } from "../../src/list/graph.ts";
+import { dirname, join } from "node:path";
+import { aheadCountArgs, currentBranchArgs, graphArgs, graphFolded, hasMore, headArgs, layoutGraph, parseGraph, resetArgs, safetyStashArgs, sameHead, savableChangesArgs, toggleGraph, type Commit } from "../../src/list/graph.ts";
 
 const SHA = (n: number): string => n.toString(16).padStart(40, "0");
 const record = (...fields: string[]): string => `${fields.join("\x1f")}\0`;
 const link = (sha: string, ...parents: string[]): Commit => ({ sha, parents, labels: [], subject: "", author: "", age: "" });
-const window = (args: string[]): string[] => args.slice(args.indexOf("-n"), args.indexOf("-n") + 4);
+const window = (args: string[]): string[] => args.slice(args.indexOf("-n"), args.indexOf("-n") + 5);
 
 /** A throwaway repository under an empty HOME with a helper that runs git in it. */
 function withRepo(body: (git: (...args: string[]) => string, dir: string) => void): void {
@@ -35,17 +35,18 @@ function history(count: number): Commit[] {
 }
 
 describe("graph log", () => {
-  it("builds the arguments of the first and later pages", () => {
-    const first = graphArgs(0);
+  it("builds the arguments of the first page and ends them with the end of options", () => {
+    const first = graphArgs();
     for (const flag of ["log", "--branches", "--remotes", "--tags", "HEAD", "--topo-order", "-z"]) assert.ok(first.includes(flag), flag);
     for (const flag of ["--all", "--exclude=refs/stash"]) assert.ok(!first.includes(flag), flag);
-    assert.ok(!graphArgs(0, 1, false).includes("HEAD"));
-    assert.deepEqual(window(first), ["-n", "200", "--skip", "0"]);
-    assert.deepEqual(window(graphArgs(2)), ["-n", "200", "--skip", "400"]);
+    assert.ok(!graphArgs(1, false).includes("HEAD"));
+    assert.deepEqual(window(first), ["-n", "200", "--skip", "0", "--"]);
+    assert.equal(first.at(-1), "--");
+    assert.equal(graphArgs(1, false).at(-1), "--");
   });
 
   it("builds the arguments that re-read several pages at once", () => {
-    assert.deepEqual(window(graphArgs(0, 3)), ["-n", "600", "--skip", "0"]);
+    assert.deepEqual(window(graphArgs(3)), ["-n", "600", "--skip", "0", "--"]);
   });
 
   it("reads a root commit with no parents", () => {
@@ -105,7 +106,7 @@ describe("graph log", () => {
       git("merge", "-q", "--no-ff", "side", "-m", "merge side");
       writeFileSync(join(dir, "a.txt"), "changed\n");
       git("stash", "push", "-q");
-      const commits = parseGraph(git(...graphArgs(0)));
+      const commits = parseGraph(git(...graphArgs()));
       const at = (subject: string): Commit | undefined => commits.find(c => c.subject === subject);
       assert.equal(commits.length, 4);
       assert.deepEqual([commits[0]?.subject, commits[3]?.subject], ["merge side", "root"]);
@@ -122,7 +123,7 @@ describe("graph log", () => {
 
   it("reads real git: a repository with no commits gives none without the unborn HEAD", () => {
     withRepo(git => {
-      assert.deepEqual(parseGraph(git(...graphArgs(0, 1, false))), []);
+      assert.deepEqual(parseGraph(git(...graphArgs(1, false))), []);
     });
   });
 
@@ -137,8 +138,117 @@ describe("graph log", () => {
       git("stash", "push", "-q");
       git("switch", "-q", "--detach", "HEAD");
       commit("c.txt", "detached work");
-      const subjects = parseGraph(git(...graphArgs(0))).map(c => c.subject);
+      const subjects = parseGraph(git(...graphArgs())).map(c => c.subject);
       assert.deepEqual([...subjects].sort(), ["detached work", "first", "second"]);
+    });
+  });
+});
+
+describe("graph reset commands", () => {
+  const commitFile = (git: (...args: string[]) => string, dir: string, file: string, text: string): string => {
+    writeFileSync(join(dir, file), text); git("add", file); git("commit", "-q", "-m", text);
+    return git("rev-parse", "HEAD").trim();
+  };
+
+  it("builds one argument list per reset mode with the sha as its own entry", () => {
+    for (const mode of ["soft", "mixed", "hard"] as const) assert.deepEqual(resetArgs(mode, SHA(5)), ["reset", `--${mode}`, SHA(5)]);
+  });
+
+  it("builds the arguments that count what a hard reset loses", () => {
+    assert.deepEqual(aheadCountArgs(SHA(5)), ["rev-list", "--count", `${SHA(5)}..HEAD`]);
+    assert.deepEqual(savableChangesArgs(), ["status", "--porcelain", "--untracked-files=all"]);
+    assert.deepEqual(currentBranchArgs(), ["branch", "--show-current"]);
+    assert.deepEqual(headArgs(), ["rev-parse", "--verify", "HEAD"]);
+  });
+
+  it("reads real git: a file named HEAD does not hide a detached commit from the graph", () => {
+    withRepo((git, dir) => {
+      commitFile(git, dir, "HEAD", "first");
+      git("switch", "-q", "--detach", "HEAD");
+      commitFile(git, dir, "b.txt", "detached work");
+      const subjects = parseGraph(git(...graphArgs())).map(c => c.subject);
+      assert.deepEqual([...subjects].sort(), ["detached work", "first"]);
+    });
+  });
+
+  it("reads real git: a mixed reset keeps the changes of the commits it drops in the tree", () => {
+    withRepo((git, dir) => {
+      const first = commitFile(git, dir, "a.txt", "one");
+      commitFile(git, dir, "b.txt", "two");
+      commitFile(git, dir, "c.txt", "three");
+      assert.equal(git(...aheadCountArgs(first)).trim(), "2");
+      git(...resetArgs("mixed", first));
+      assert.equal(git("rev-parse", "HEAD").trim(), first);
+      assert.match(git("status", "--porcelain"), /\?\? b\.txt[\s\S]*\?\? c\.txt/);
+    });
+  });
+
+  it("reads real git: a hard reset discards a tracked change and keeps an untracked file", () => {
+    withRepo((git, dir) => {
+      const first = commitFile(git, dir, "a.txt", "one");
+      commitFile(git, dir, "b.txt", "two");
+      writeFileSync(join(dir, "a.txt"), "edited");
+      writeFileSync(join(dir, "loose.txt"), "keep");
+      assert.equal(git(...savableChangesArgs()).trim().split("\n").length, 2);
+      git(...resetArgs("hard", first));
+      assert.equal(readFileSync(join(dir, "a.txt"), "utf8"), "one");
+      assert.equal(readFileSync(join(dir, "loose.txt"), "utf8"), "keep");
+      assert.equal(git("rev-parse", "HEAD").trim(), first);
+    });
+  });
+});
+
+describe("graph safety stash", () => {
+  it("safety stash argv saves tracked and untracked files under a message naming the target", () => {
+    assert.deepEqual(safetyStashArgs("abc1234"), ["stash", "push", "--include-untracked", "-m", "before reset to abc1234"]);
+  });
+
+  it("safety stash reads real git: the files a hard reset would overwrite come back from the stash, ignored files do not", () => {
+    withRepo((git, dir) => {
+      const write = (file: string, text: string): void => { mkdirSync(dirname(join(dir, file)), { recursive: true }); writeFileSync(join(dir, file), text); };
+      write("one", "one"); git("add", "one"); git("commit", "-q", "-m", "one");
+      for (const file of ["dir", "foo", "d2/foo", "env"]) { write(file, "tracked"); git("add", file); }
+      git("commit", "-q", "-m", "two");
+      const two = git("rev-parse", "HEAD").trim();
+      git("rm", "-q", "dir", "foo", "d2/foo", "env");
+      write(".gitignore", "env\n"); git("add", ".gitignore"); git("commit", "-q", "-m", "three");
+      const three = git("rev-parse", "HEAD").trim();
+      write("dir/foo", "mine"); write("foo", "mine"); write("d2", "mine"); write("env", "mine"); write("one", "edited");
+      assert.equal(git(...savableChangesArgs()).trim().split("\n").length, 4);
+
+      git(...safetyStashArgs(two.slice(0, 7)));
+      git(...resetArgs("hard", two));
+      assert.equal(git("stash", "list", "--format=%s").trim(), `On main: before reset to ${two.slice(0, 7)}`);
+      assert.equal(readFileSync(join(dir, "dir"), "utf8"), "tracked");
+      git("reset", "-q", "--hard", three);
+      git("stash", "pop", "-q");
+      assert.equal(readFileSync(join(dir, "dir/foo"), "utf8"), "mine");
+      assert.equal(readFileSync(join(dir, "foo"), "utf8"), "mine");
+      assert.equal(readFileSync(join(dir, "d2"), "utf8"), "mine");
+      assert.equal(readFileSync(join(dir, "one"), "utf8"), "edited");
+      assert.equal(existsSync(join(dir, "env")), false);
+    });
+  });
+});
+
+describe("graph head moved check", () => {
+  it("head moved check proceeds on the same sha, with the trailing newline of rev-parse", () => {
+    assert.equal(sameHead(SHA(1), `${SHA(1)}\n`), true);
+  });
+
+  it("head moved check refuses a different sha and an empty read", () => {
+    assert.equal(sameHead(SHA(1), `${SHA(2)}\n`), false);
+    assert.equal(sameHead(SHA(1), ""), false);
+    assert.equal(sameHead("", ""), false);
+  });
+
+  it("head moved check reads real git: a new commit makes the old head refuse", () => {
+    withRepo((git, dir) => {
+      writeFileSync(join(dir, "a.txt"), "one"); git("add", "a.txt"); git("commit", "-q", "-m", "one");
+      const old = git(...headArgs()).trim();
+      assert.equal(sameHead(old, git(...headArgs())), true);
+      writeFileSync(join(dir, "b.txt"), "two"); git("add", "b.txt"); git("commit", "-q", "-m", "two");
+      assert.equal(sameHead(old, git(...headArgs())), false);
     });
   });
 });

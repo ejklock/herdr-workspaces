@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { CONFIRMED_KEY, deleteProps, forceDeleteProps, nextSeq, parseConfirmProps, pendingRequest, publishProps, removeWorktreeProps, forceRemoveWorktreeProps, stashDropProps, stashRestoreProps } from "../../src/list/confirm.ts";
+import { CONFIRMED_KEY, deleteProps, forceDeleteProps, nextSeq, parseConfirmProps, parseResetMenuProps, pendingRequest, publishProps, resetHardProps, resetMenuProps, removeWorktreeProps, forceRemoveWorktreeProps, stashDropProps, stashRestoreProps } from "../../src/list/confirm.ts";
 
 const target = { root: "/r", on: null, name: "dev" };
 
@@ -207,5 +207,64 @@ describe("stash restore dialog props", () => {
     const { sha: _sha, ...noSha } = props.action;
     assert.equal(pendingRequest({ seq: 2, action: noSha }, 1), undefined);
     assert.equal(pendingRequest({ seq: 2, action: { ...props.action, pop: "yes" } }, 1), undefined);
+  });
+});
+
+describe("reset dialog props", () => {
+  const at = { root: "/r", on: null, sha: "abc1234def5678abc1234def5678abc1234def56", head: "f".repeat(40) };
+
+  const loss = { commits: 2, saved: 3, detached: false };
+
+  it("hard reset names the commits that leave and the files saved in the stash first", () => {
+    assert.deepEqual(resetHardProps(at, loss), {
+      role: "confirm",
+      title: "Hard reset to abc1234?",
+      body: "2 commits not reachable from abc1234 leave this branch. Your 3 changed and untracked files are saved in the stash \"before reset to abc1234\" first.",
+      confirm: "Reset",
+      tone: "danger",
+      action: { kind: "reset-hard", root: "/r", on: null, sha: at.sha, head: at.head },
+    });
+    assert.match(resetHardProps(at, { ...loss, commits: 1, saved: 1 }).body, /^1 commit not reachable from abc1234 leaves this branch\. Your 1 changed and untracked file is saved in the stash/);
+  });
+
+  it("hard reset adds no stash sentence when nothing is saved", () => {
+    assert.equal(resetHardProps(at, { ...loss, saved: 0 }).body, "2 commits not reachable from abc1234 leave this branch.");
+  });
+
+  it("hard reset says no commit leaves when the target is HEAD itself", () => {
+    assert.match(resetHardProps(at, { ...loss, commits: 0 }).body, /^No commit leaves this branch\. Your 3 changed/);
+    assert.equal(resetHardProps(at, { commits: 0, saved: 0, detached: false }).body, "No commit leaves this branch.");
+  });
+
+  it("hard reset says HEAD instead of this branch when detached", () => {
+    assert.match(resetHardProps(at, { ...loss, detached: true }).body, /^2 commits not reachable from abc1234 leave HEAD\./);
+    assert.match(resetHardProps(at, { ...loss, commits: 0, detached: true }).body, /^No commit leaves HEAD\./);
+  });
+
+  it("hard reset requests and dialogs are accepted, and one missing the head or with a non-string sha is not", () => {
+    const props = resetHardProps(at, loss);
+    assert.deepEqual(pendingRequest({ seq: 2, action: props.action }, 1), { seq: 2, action: props.action });
+    assert.deepEqual(parseConfirmProps(props), props);
+    const { head: _head, ...noHead } = props.action;
+    assert.equal(pendingRequest({ seq: 2, action: noHead }, 1), undefined);
+    assert.equal(pendingRequest({ seq: 2, action: { ...props.action, sha: 7 } }, 1), undefined);
+  });
+
+  it("a reset choice request is accepted for soft, mixed and hard and refuses another mode", () => {
+    for (const mode of ["soft", "mixed", "hard"]) {
+      const action = { kind: "reset", root: "/r", on: null, sha: at.sha, mode };
+      assert.deepEqual(pendingRequest({ seq: 2, action }, 1), { seq: 2, action });
+    }
+    assert.equal(pendingRequest({ seq: 2, action: { kind: "reset", root: "/r", on: null, sha: at.sha, mode: "keep" } }, 1), undefined);
+    assert.equal(pendingRequest({ seq: 2, action: { kind: "reset", root: "/r", on: null, mode: "soft" } }, 1), undefined);
+  });
+
+  it("the reset menu props name the commit and are accepted only when complete", () => {
+    const menu = resetMenuProps(at);
+    assert.deepEqual(menu, { role: "reset-menu", root: "/r", on: null, sha: at.sha });
+    assert.deepEqual(parseResetMenuProps(menu), menu);
+    assert.equal(parseResetMenuProps({ ...menu, sha: 3 }), undefined);
+    assert.equal(parseResetMenuProps({ ...menu, role: "confirm" }), undefined);
+    assert.equal(parseResetMenuProps(undefined), undefined);
   });
 });
