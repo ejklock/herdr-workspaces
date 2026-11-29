@@ -1171,7 +1171,7 @@ const targetsOf = (step) => [step.paths, step.to, step.path].flat().filter((p) =
 
 test("open plan: checks the window is not running, makes folders, mirrors, writes shared state, then launches", () => {
   const plan = openPlan(planInput);
-  assert.deepEqual(plan.map((s) => s.kind), ["running", "folders", "remove", ...Array(11).fill("mirror"), "shared", "launch"]);
+  assert.deepEqual(plan.map((s) => s.kind), ["running", "folders", "removeFolders", "remove", ...Array(11).fill("mirror"), "shared", "launch"]);
   assert.equal(plan[0].socket, `${WIN}/herdr-app.sock`);
   assert.deepEqual(plan.filter((s) => s.kind === "mirror").map((s) => [s.from, s.to, s.dir]), [
     ["/Users/x/.config/herdr-app/mods/workspaces", `${WIN}/mods/workspaces`, true],
@@ -1227,6 +1227,15 @@ test("open plan: the earlier lower-case layout file is removed before the mirror
     assert.ok(removal > plan.findIndex((s) => s.kind === "folders"));
     assert.ok(removal < plan.findIndex((s) => s.kind === "mirror" && s.to === `${WIN}/layouts/Workspaces.json`));
   }
+});
+
+test("open plan: the earlier my- mod folders are removed from the window home after its folders and before the mirrors", () => {
+  const plan = openPlan(planInput);
+  const step = plan.find((s) => s.kind === "removeFolders");
+  assert.deepEqual(step, { kind: "removeFolders", paths: [`${WIN}/mods/my-files`, `${WIN}/mods/my-changes`, `${WIN}/mods/my-diff`] });
+  assert.ok(step.paths.every((p) => p.startsWith(`${WIN}/mods/`)));
+  assert.ok(plan.indexOf(step) > plan.findIndex((s) => s.kind === "folders"));
+  assert.ok(plan.indexOf(step) < plan.findIndex((s) => s.kind === "mirror"));
 });
 
 test("open plan: an id with no window home gives no plan", () => {

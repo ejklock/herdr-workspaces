@@ -443,9 +443,12 @@ const WINDOW_SOURCES = [
 /** The optional sources of the main home the open plan mirrors when they exist, as paths relative to it. */
 export const OPTIONAL_WINDOW_SOURCES = WINDOW_SOURCES.filter((s) => s.optional).map((s) => s.path);
 
+/** The folder names the editor mods had before they were renamed; a window home may still hold copies. */
+const EARLIER_MODS = ["my-files", "my-changes", "my-diff"];
+
 /**
  * What opening a workspace in a new Herdr window does, in order: check the window is not already running,
- * make its folders, remove the layout file an earlier version named in lower case (the volume ignores case, so
+ * make its folders, remove the earlier editor mod folders, remove the layout file an earlier version named in lower case (the volume ignores case, so
  * copying over it would keep the old spelling in the folder), mirror each source of the main home that `present` lists (the optional ones that exist),
  * write its shared state, launch it. Writes only under the window's home. Gives undefined when the id has no
  * window home or the window home is this window's own (`appHome`). `mainHome` is where the store lives.
@@ -458,6 +461,7 @@ export function openPlan({ userHome, mainHome, id, appHome, present }) {
   return [
     { kind: "running", socket: `${home}/herdr-app.sock` },
     { kind: "folders", paths: [home, `${home}/mods`, `${home}/layouts`] },
+    { kind: "removeFolders", paths: EARLIER_MODS.map((name) => `${home}/mods/${name}`) },
     { kind: "remove", path: `${home}/layouts/workspaces.json` },
     ...mirrors,
     { kind: "shared", path: `${home}/shared.json`, id, mainHome },

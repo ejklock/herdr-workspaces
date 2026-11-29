@@ -42,12 +42,12 @@ async function runStep(step) {
     return undefined;
   }
   const [command, args] =
-    step.kind === "folders" ? ["/bin/mkdir", ["-p", ...step.paths]] : step.kind === "mirror" ? mirrorCommand(step) : step.kind === "remove" ? ["/bin/rm", ["-f", step.path]] : [step.command, step.args];
+    step.kind === "folders" ? ["/bin/mkdir", ["-p", ...step.paths]] : step.kind === "mirror" ? mirrorCommand(step) : step.kind === "remove" ? ["/bin/rm", ["-f", step.path]] : step.kind === "removeFolders" ? ["/bin/rm", ["-rf", ...step.paths]] : [step.command, step.args];
   const result = await exec(command, args);
   return result.code === 0 ? undefined : result.stderr || `exit code ${result.code}`;
 }
 
-const LABELS = { folders: "Making the window's folders", remove: "Removing the earlier layout file", mirror: "Copying the mods and settings", shared: "Writing the window's state", launch: "Starting Herdr" };
+const LABELS = { folders: "Making the window's folders", removeFolders: "Removing the earlier editor mod folders", remove: "Removing the earlier layout file", mirror: "Copying the mods and settings", shared: "Writing the window's state", launch: "Starting Herdr" };
 
 /**
  * Runs the plan for the workspace `id`: gives { error } naming the step that failed, { launched: true } once the

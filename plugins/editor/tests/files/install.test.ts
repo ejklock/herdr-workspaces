@@ -493,3 +493,85 @@ describe("which marker counts as the project's", () => {
     assert.deepEqual(tree(target("icons")), []);
   });
 });
+
+describe("installing over earlier my- folders", () => {
+  const earlier = (name: string) => join(home, "mods", name);
+  const outside = () => {
+    const dir = join(root, "elsewhere");
+    write(join(dir, "keep.txt"), "keep");
+    return dir;
+  };
+
+  it("removes an earlier my-diff folder with the project marker and installs editor-diff", () => {
+    write(join(earlier("my-diff"), ".installed-from"), "herdr-workspaces");
+    write(join(earlier("my-diff"), "main.js"), "old");
+    const run = install(home);
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(existsSync(earlier("my-diff")), false);
+    assert.ok(existsSync(join(earlier("editor-diff"), "mod.json")));
+    assert.match(run.stdout, /removed .*my-diff/);
+  });
+
+  it("removes an earlier my-files folder whose marker is an absolute path", () => {
+    write(join(earlier("my-files"), ".installed-from"), "/some/checkout/plugins/editor");
+    const run = install(home);
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(existsSync(earlier("my-files")), false);
+  });
+
+  it("removes an earlier my-changes link into the repository and leaves its target untouched", () => {
+    mkdirSync(join(home, "mods"), { recursive: true });
+    write(join(repo, "mods", "my-changes", "mod.json"), "old source");
+    symlinkSync(join(repo, "mods", "my-changes"), earlier("my-changes"));
+    const run = install(home);
+    assert.equal(run.status, 0, run.stderr);
+    assert.throws(() => lstatSync(earlier("my-changes")));
+    assert.equal(readFileSync(join(repo, "mods", "my-changes", "mod.json"), "utf8"), "old source");
+  });
+
+  it("keeps an earlier my-diff folder without a marker, names it on stderr and exits 0", () => {
+    write(join(earlier("my-diff"), "main.js"), "someone else's");
+    const run = install(home);
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(readFileSync(join(earlier("my-diff"), "main.js"), "utf8"), "someone else's");
+    assert.match(run.stderr, /my-diff/);
+  });
+
+  it("keeps an earlier my-files folder whose marker is a link and leaves the link's target untouched", () => {
+    const dir = outside();
+    write(join(dir, "marker"), "herdr-workspaces");
+    mkdirSync(earlier("my-files"), { recursive: true });
+    symlinkSync(join(dir, "marker"), join(earlier("my-files"), ".installed-from"));
+    const run = install(home);
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(existsSync(earlier("my-files")));
+    assert.equal(readFileSync(join(dir, "marker"), "utf8"), "herdr-workspaces");
+    assert.match(run.stderr, /my-files/);
+  });
+
+  it("keeps an earlier my-changes link pointing outside the repository and exits 0", () => {
+    const dir = outside();
+    mkdirSync(join(home, "mods"), { recursive: true });
+    symlinkSync(dir, earlier("my-changes"));
+    const run = install(home);
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(lstatSync(earlier("my-changes")).isSymbolicLink(), true);
+    assert.equal(readFileSync(join(dir, "keep.txt"), "utf8"), "keep");
+    assert.match(run.stderr, /my-changes/);
+  });
+
+  it("exits 0 with no note when there are no earlier folders", () => {
+    const run = install(home);
+    assert.equal(run.status, 0, run.stderr);
+    assert.doesNotMatch(run.stderr, /my-/);
+    assert.doesNotMatch(run.stdout, /removed/);
+  });
+
+  it("leaves the earlier my-diff copy in place when the install refuses its own target", () => {
+    write(join(earlier("editor-diff"), "main.js"), "not ours");
+    write(join(earlier("my-diff"), ".installed-from"), "herdr-workspaces");
+    const run = install(home);
+    assert.notEqual(run.status, 0);
+    assert.ok(existsSync(earlier("my-diff")));
+  });
+});
