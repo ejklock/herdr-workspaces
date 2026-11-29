@@ -2,7 +2,7 @@ import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const repo = resolve(import.meta.dirname, "..");
@@ -638,7 +638,11 @@ test("a copy without the editor sources or its built output is refused before an
   assertNothingWritten(home);
 });
 
-test("the real repository installs every mod with its built output", () => {
+// The real build reads Herdr's type files from the app home, which a machine without Herdr, such as a CI runner, lacks.
+const appHome = process.env.HERDR_APP_HOME || join(homedir(), ".config", "herdr-app");
+const herdrTypes = ["herdr.d.ts", "gpui-kit.d.ts"].every(name => existsSync(join(appHome, name)));
+
+test("the real repository installs every mod with its built output", { skip: !herdrTypes && "needs Herdr's type files in the app home" }, () => {
   const home = freshHome();
   const run = install(home);
   assert.equal(run.status, 0, run.stderr);
