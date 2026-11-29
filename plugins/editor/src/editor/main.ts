@@ -5,7 +5,7 @@ import { v_flex, h_flex, Editor, EditorState, TextView } from "gpui-base";
 import { props, focused, panes, spaces, shared, setShared, run, exec, hc, appHome, readTextFile, writeTextFile, theme, settings, nextCommand } from "herdr";
 import { EditorDocument, textToShow } from "./document.ts";
 import { baseName, editorFontSize, initialView, isMarkdown, languageFor, syntaxColors, type FileView } from "./language.ts";
-import { isImage, previewName } from "./preview.ts";
+import { isImage, previewName, splitFrontmatter } from "./preview.ts";
 import { routePane, isLocalPane, localMachines, machineToReach, type Claims } from "./routing.ts";
 
 type Colors = Record<string, string>;
@@ -197,7 +197,7 @@ export default class Editing extends View {
     return h_flex().gap(4).child(choice("Preview", "preview")).child(choice("Source", "source"));
   }
 
-  private body(t: Colors, loading: boolean): Element {
+  private body(t: Colors, loading: boolean, cx: Context): Element {
     if (isImage(this.path)) {
       if (!this.picture) return div().p(14).text_color(hex(t, "dim")).child(this.pictureNotice ? "" : "Loading image…");
       return div().id("editor-image").flex_1().min_h(0).flex().items_center().justify_center().overflow_hidden().p(16).bg(hex(t, "background"))
@@ -205,8 +205,13 @@ export default class Editing extends View {
     }
     if (!this.code) return div().p(14).text_color(hex(t, "dim")).child(loading ? "Loading file…" : "");
     if (this.view === "preview" && isMarkdown(this.path)) {
+      const { frontmatter, body } = splitFrontmatter(this.text());
+      // The editor's code font, else the theme's mono face, as the editor itself falls back.
+      const font = String(settings()["font_family"] ?? "") || cx.theme().typography.mono;
       return div().id("editor-preview").flex_1().min_h(0).overflow_y_scroll().p(16).bg(hex(t, "background")).text_color(hex(t, "foreground"))
-        .child(TextView.markdown("editor-markdown", this.text()).selectable(true));
+        .when(frontmatter !== undefined, el => el.child(v_flex().id("editor-frontmatter").mb(12).p(10).rounded(6).border(1).border_color(hex(t, "border")).bg(hex(t, "raised"))
+          .font_family(font).text_size(12).text_color(hex(t, "dim")).children((frontmatter ?? []).map(line => div().min_w(0).child(line === "" ? " " : line)))))
+        .child(TextView.markdown("editor-markdown", body).selectable(true));
     }
     return Editor.new(this.code).flex_1().min_h(0);
   }
@@ -230,6 +235,6 @@ export default class Editing extends View {
         .child(this.button("Reload", "editor-reload", cx => { cx.spawn(async acx => this.open(acx)); }, t))
         .child(this.button("Overwrite", "editor-overwrite", cx => this.overwrite(cx), t))))
       .when(Boolean(notice), el => el.child(div().flex_none().px(14).py(6).text_size(12).text_color(hex(t, "dim")).child(notice ?? "")))
-      .child(this.body(t, status.kind === "loading"));
+      .child(this.body(t, status.kind === "loading", cx));
   }
 }
