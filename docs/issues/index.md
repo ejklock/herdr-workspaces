@@ -7,6 +7,7 @@
 * [0029 — Changes view sections stack as an accordion below the commit box with context menus](0029-changes-view-sections-stack-as-an-accordion-below-the-commit-box-with-context-menus.md) - in-progress
 * [0030 — Markdown preview hides frontmatter, draws Mermaid and opens from the diff pane](0030-markdown-preview-hides-frontmatter-draws-mermaid-and-opens-from-the-diff-pane.md) - open
 * [0031 — Migrate to a pure kernel and isolated arms per ADR 0006](0031-migrate-to-a-pure-kernel-and-isolated-arms-per-adr-0006.md) - in-progress
+* [0032 — README shows current screenshots and GIFs from demo data](0032-readme-shows-current-screenshots-and-gifs-from-demo-data.md) - open
 
 ## Closed
 

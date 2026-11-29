@@ -2,7 +2,7 @@
 
 A Herdr app layout and mod (`workspaces`) that groups your spaces into workspaces, so one Herdr window stays tidy when you run many AI coding agents across several herdr-core machines. The sidebar lists only the chosen workspace's spaces (Default, this computer's spaces, by default), with a compact workspace chip on the header row at the top of the sidebar, above the spaces list, to pick, create, edit and delete workspaces (name, icon, color, core), and a "Move to workspace…" item in the right-click menu of a space on another machine. The status bar names this computer "default" instead of "This computer". Default also lists, under "Unplaced", the live terminals no space holds on any core (a workspace, those of its own core), each with a `+` that adds it to the shown space (when that space is on the terminal's own machine) and an `x` that closes it; a placed terminal's pane menu offers "Remove from space". Everything is served by one mod folder, `mods/workspaces/`.
 
-![The workspaces layout: the Acme workspace active, its two spaces listed with no machine header, and the workspace chip in the sidebar header](preview.png)
+![The workspaces layout: the Acme workspace active, its spaces with a worktree and a Platform group, agents working, done and waiting, and an agent's change open in the side-by-side diff](preview.png)
 
 ## Features
 
@@ -19,6 +19,27 @@ A Herdr app layout and mod (`workspaces`) that groups your spaces into workspace
 - The workspace store is one JSON file shared by every window of the app home.
 - "Open in new window" in the workspace popup opens the active workspace, or Default, in a new Herdr window; the popup closes at once and the window opens from the sidebar header. That window shows the workspace selected with its first listed space focused, and uses this home's workspace store. Each workspace has one window home, `~/.config/herdr-app-windows/<workspace id>` (Default: `_default`), reused on every open. If that window is already running, you get a notification and nothing else happens.
 - The sidebar header is one row: the workspace chip on the left and the Spaces, Files and Changes icons on the right (in the narrow rail, the workspace icon over the shown view's icon). The chip, each view icon and "Open in new window" show a tooltip on hover. While the layout is shown, the tab bar's Files and Changes buttons are hidden by setting the shared key `workspace.panels` to `[]` (global to the app home).
+
+## Screenshots
+
+All from demo data: the fictitious workspaces Acme, Globex and Initech, and stand-in agents.
+
+The sidebar views (Spaces, Files, Changes), then the diff of a changed file and of a new one:
+
+![Spaces, Files and Changes views, then the diff of a changed file and of a new file](docs/media/views.gif)
+
+Each space shows its agent's status; the agents list keeps every agent of the workspace in sight:
+
+![Walking the Acme spaces: an agent working, one done, one waiting for permission, and a worktree](docs/media/agents.gif)
+
+| | |
+| --- | --- |
+| ![The Changes view with branches, stashes and worktrees, and the split diff with syntax colors and the overview ruler](docs/media/changes-diff.png) | ![A new file shown in one green column marked New file](docs/media/new-file.png) |
+| Changes view and split diff | A new file in the diff |
+| ![The Files view with an icon for each file type, and the editor](docs/media/files-editor.png) | ![A Markdown file rendered, with a Preview / Source switch](docs/media/markdown.png) |
+| Files view and editor | Markdown preview |
+| ![An image file opened as the image](docs/media/image.png) | |
+| Image preview | |
 
 ## Install
 
