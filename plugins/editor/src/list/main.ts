@@ -5,9 +5,9 @@ import { v_flex, h_flex, v_resizable, resizable_panel, InputState, Input } from 
 import type { FocusHandle } from "gpui";
 import { spaces, panes, focused, exec, run, shared, setShared, watchFolder, theme, props, openOverlay, closeOverlay } from "herdr";
 import { arrowDirection, diffTarget, nextSelection, nextTargets, paneProps, panelLocation, totals, renamedKey, TARGETS_KEY, EARLIER_TARGETS_KEY } from "./target.ts";
-import { FOLDED_KEY, createPlan, groupBranches, isFolded, rowCounts, toggleFolded, type Branch, type Labeled } from "./branches.ts";
+import { FOLDED_KEY, createPlan, groupBranches, isFolded, rowCounts, shortSha, toggleFolded, type Branch, type Labeled } from "./branches.ts";
 import { CONFIRMED_KEY, deleteProps, nextSeq, parseConfirmProps, pendingRequest, removeWorktreeProps, type Action, type ConfirmProps } from "./confirm.ts";
-import { FAILED, checkoutCommit, commitChanges, createBranch, createBranchAt, dropDialog, loadChanges, noteOf, restoreFailure, restoreIndexed, runRequest, stashChanges, switchBranch, syncBranch, type Loaded, type Sync } from "./ops.ts";
+import { FAILED, branchAtBlock, checkoutCommit, commitChanges, createBranch, createBranchAt, dropDialog, loadChanges, noteOf, restoreFailure, restoreIndexed, runRequest, stashChanges, switchBranch, syncBranch, type Loaded, type Sync } from "./ops.ts";
 import type { Stash } from "./stashes.ts";
 import { baseName, removable, worktreeAction, worktreeLabel, worktreeMarkers, type Worktree } from "./worktrees.ts";
 import { PAGE, graphFolded, hasMore, layoutGraph, toggleGraph, type Commit, type ResetMode, type Row } from "./graph.ts";
@@ -416,13 +416,34 @@ class Changes extends View {
     cx.notify();
   }
 
+  /** Opens the name row at the commit unless a tracked file has changes; then the reason shows in the note and the row stays closed. */
+  private branchHere(sha: string, cx: Context): void {
+    if (this.root === null || !this.idle()) return;
+    const root = this.root, on = this.on, context = this.context;
+    this.busy = true; this.note = null;
+    cx.spawn(async cx => {
+      try {
+        const blocked = await branchAtBlock(exec, root, on, sha);
+        if (key() === context) { if (blocked === undefined) this.openNaming(cx, sha); else this.refuseBranchHere(sha, blocked); }
+      } catch (e) { if (key() === context) this.refuseBranchHere(sha, `Cannot create the branch: ${String(e)}`); }
+      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+    });
+    cx.notify();
+  }
+
+  /** Shows why the branch cannot start at `sha`; a name row still open at another commit closes, so the row never names a commit the note does not. */
+  private refuseBranchHere(sha: string, text: string): void {
+    if (this.naming && this.startAt !== sha) this.leaveNaming();
+    this.note = text;
+  }
+
   /** The handler of each item id of the row's menu, none when the row is no longer listed. */
   private handlersOf(target: MenuTarget, at: { root: string; on: string | null }, cx: Context): Record<string, () => void> | undefined {
     if (target.kind === "branch") return this.branchHandlers(target, cx);
     if (target.kind === "stash") return this.stashHandlers(target.sha, cx);
     if (target.kind === "worktree") return this.worktreeHandlers(target.path, cx);
     const reset = (mode: ResetMode) => () => this.runAction({ kind: "reset", ...at, sha: target.sha, mode }, cx);
-    const commit: Record<CommitItemId, () => void> = { "copy-sha": () => cx.write_to_clipboard(target.sha), "checkout": () => this.checkout(target.sha, cx), "branch-here": () => this.openNaming(cx, target.sha), "reset-soft": reset("soft"), "reset-mixed": reset("mixed"), "reset-hard": reset("hard") };
+    const commit: Record<CommitItemId, () => void> = { "copy-sha": () => cx.write_to_clipboard(target.sha), "checkout": () => this.checkout(target.sha, cx), "branch-here": () => this.branchHere(target.sha, cx), "reset-soft": reset("soft"), "reset-mixed": reset("mixed"), "reset-hard": reset("hard") };
     return commit;
   }
 
@@ -532,8 +553,15 @@ class Changes extends View {
       .concat(isFolded(shared(FOLDED_KEY), id) ? [] : entries.map(e => this.branchRow(e, indent + 18, t)));
   }
 
-  private inputRow(id: string, input: InputState, t: Colors) {
-    return h_flex().flex_none().h(30).px(8).items_center()
+  /** The label of the name row: the commit the branch starts at, none for a branch from HEAD. */
+  private nameLabel(): string | undefined {
+    return this.startAt === undefined ? undefined : `Branch at ${shortSha(this.startAt)}`;
+  }
+
+  /** An input row; `label` names what the input creates, drawn before it. */
+  private inputRow(id: string, input: InputState, t: Colors, label?: string) {
+    return h_flex().flex_none().h(30).px(8).gap(6).items_center()
+      .when(label !== undefined, el => el.child(div().flex_none().text_size(11).text_color(t["dim"]!).child(label ?? "")))
       .child(div().id(id).flex_1().min_w(0).h(26).px(8).flex().items_center().rounded(6).border_1().border_color(t["accent"]!).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(input).h_full().text_size(12).text_color(t["foreground"]!)));
   }
 
@@ -543,7 +571,7 @@ class Changes extends View {
       .on_click((_e, cx) => this.openNaming(cx)).child("+");
     const remoteOpen = open && remotes.length > 0 && !isFolded(shared(FOLDED_KEY), "branches/remote:");
     return [this.fold("branches", "Branches", this.branches.length, t, 8, add)]
-      .concat(open && this.naming ? [this.inputRow("branch-name", this.nameInput, t)] : [])
+      .concat(open && this.naming ? [this.inputRow("branch-name", this.nameInput, t, this.nameLabel())] : [])
       .concat(open ? top.map(b => this.branchRow({ label: b.name, branch: b }, 26, t)) : [])
       .concat(open ? folders.flatMap(f => this.folder(`branches/${f.name}`, f.name, f.branches, 26, t)) : [])
       .concat(open && remotes.length ? [this.fold("branches/remote:", "Remotes", remotes.reduce((n, r) => n + r.branches.length, 0), t, 26)] : [])

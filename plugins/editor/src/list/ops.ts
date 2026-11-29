@@ -61,9 +61,7 @@ export async function loadChanges(exec: Exec, cwd: string, on: string | null, cu
 
 /** Switches to the branch unless a tracked file has changes; returns the reason when it did not run. */
 export async function switchBranch(exec: Exec, root: string, on: string | null, branch: Branch, branches: readonly Branch[]): Promise<string | undefined> {
-  const status = await gitAt(exec, root, on).read(DIRTY_ARGS);
-  if (status.code !== 0) throw new Error(status.stderr.trim());
-  const plan = switchPlan(status.stdout, branch, branches);
+  const plan = switchPlan(await readDirty(exec, root, on), branch, branches);
   if (plan.kind === "run") await gitAt(exec, root, on).run(plan.steps);
   return plan.kind === "blocked" ? plan.message : undefined;
 }
@@ -82,13 +80,19 @@ export async function checkoutCommit(exec: Exec, root: string, on: string | null
   return plan.kind === "blocked" ? plan.message : undefined;
 }
 
+/** The reason a branch cannot be created at the commit now (a tracked file has changes), else nothing; runs no git step. */
+export async function branchAtBlock(exec: Exec, root: string, on: string | null, sha: string): Promise<string | undefined> {
+  const blocked = blockedBy(await readDirty(exec, root, on), `creating a branch at ${shortSha(sha)}`);
+  return blocked?.kind === "blocked" ? blocked.message : undefined;
+}
+
 /** Creates a branch at the commit and switches to it unless the name is refused or a tracked file has changes; returns the reason when it did not run. */
 export async function createBranchAt(exec: Exec, root: string, on: string | null, name: string, sha: string): Promise<string | undefined> {
   const plan = createPlan(name, sha);
   if (plan.kind === "refused") return plan.message;
   if (plan.kind !== "run") return undefined;
-  const blocked = blockedBy(await readDirty(exec, root, on), `creating a branch at ${shortSha(sha)}`);
-  if (blocked?.kind === "blocked") return blocked.message;
+  const blocked = await branchAtBlock(exec, root, on, sha);
+  if (blocked !== undefined) return blocked;
   await gitAt(exec, root, on).run(plan.steps);
   return undefined;
 }
