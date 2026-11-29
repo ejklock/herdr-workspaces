@@ -45,6 +45,71 @@ export function splitFrontmatter(text: string): SplitMarkdown {
   return none;
 }
 
+/** A run of Markdown text, or the source of one fenced Mermaid diagram. */
+export type Segment = { kind: "text"; text: string } | { kind: "mermaid"; source: string };
+
+type Fence = { char: string; length: number; info: string };
+
+const OPENING_FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+
+/** The code fence a line opens, if any; an info string after a backtick fence cannot hold a backtick. */
+function openingFence(line: string): Fence | undefined {
+  const match = OPENING_FENCE.exec(line.replace(/\r?\n$/, ""));
+  const marks = match?.[1];
+  const info = match?.[2] ?? "";
+  if (marks === undefined || (marks.startsWith("`") && info.includes("`"))) return undefined;
+  return { char: marks.charAt(0), length: marks.length, info: info.trim() };
+}
+
+/** Whether a line closes the fence: only that fence's character, at least as many times, and nothing else. */
+function closesFence(line: string, fence: Fence): boolean {
+  const marks = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line.replace(/\r?\n$/, ""))?.[1];
+  return marks !== undefined && marks.startsWith(fence.char) && marks.length >= fence.length;
+}
+
+/** The index of the line that closes the fence opened before `from`, or the line count when it is never closed. */
+function closingIndex(lines: string[], from: number, fence: Fence): number {
+  const found = lines.findIndex((line, i) => i >= from && closesFence(line, fence));
+  return found === -1 ? lines.length : found;
+}
+
+/**
+ * Splits a Markdown body into text and fenced `mermaid` diagrams by a fence scan, with no Markdown parse.
+ * A fence of another language, or one inside an outer code block, stays text, and so does a
+ * `mermaid` fence that is never closed; empty text segments are dropped.
+ *
+ * @param {string} body - The Markdown text to render, without frontmatter.
+ * @returns {Segment[]} The segments in order; a diagram's source has LF line ends and ends with a newline when it has lines.
+ */
+export function splitMermaid(body: string): Segment[] {
+  const lines = body.match(/[^\n]*\n|[^\n]+/g) ?? [];
+  const segments: Segment[] = [];
+  let text = "";
+  const flush = (): void => {
+    if (text !== "") segments.push({ kind: "text", text });
+    text = "";
+  };
+  let index = 0;
+  while (index < lines.length) {
+    const start = index;
+    const fence = openingFence(lines[index] ?? "");
+    index += 1;
+    if (fence === undefined) { text += lines[start]; continue; }
+    const end = closingIndex(lines, index, fence);
+    const next = Math.min(end + 1, lines.length);
+    if (end < lines.length && fence.info.toLowerCase() === "mermaid") {
+      flush();
+      segments.push({ kind: "mermaid", source: lines.slice(index, end).map(l => l.replace(/\r?\n$/, "") + "\n").join("") });
+    } else {
+      // A fence never closed runs to the end of the text, so its lines are text, as Markdown treats them.
+      text += lines.slice(start, next).join("");
+    }
+    index = next;
+  }
+  flush();
+  return segments;
+}
+
 /** The app-home-relative name of an image's copy: one per source path, and only letters and digits, so no source path can steer it elsewhere. */
 export function previewName(path: string): string {
   const hash = String(createHash("sha256").update(path).digest("hex")).slice(0, 16);

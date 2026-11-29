@@ -5,11 +5,14 @@ import { v_flex, h_flex, Editor, EditorState, TextView } from "gpui-base";
 import { props, focused, panes, spaces, shared, setShared, run, exec, hc, appHome, readTextFile, writeTextFile, theme, settings, nextCommand } from "herdr";
 import { EditorDocument, textToShow } from "./document.ts";
 import { baseName, editorFontSize, initialView, isMarkdown, languageFor, syntaxColors, type FileView } from "./language.ts";
-import { isImage, previewName, splitFrontmatter } from "./preview.ts";
+import { isImage, previewName, splitFrontmatter, splitMermaid, type Segment } from "./preview.ts";
+import { createDiagramRenderer, diagramNames, type DiagramResult } from "./mermaid.ts";
 import { routePane, isLocalPane, localMachines, machineToReach, type Claims } from "./routing.ts";
 
 type Colors = Record<string, string>;
 type Hex = `#${string}`;
+type DiagramState = { kind: "pending" } | DiagramResult;
+type DiagramJob = { key: string; source: string; dark: boolean };
 
 const hex = (t: Colors, name: string): Hex => { const v = t[name]; return v?.startsWith("#") ? (v as Hex) : "#808080"; };
 
@@ -25,6 +28,16 @@ export default class Editing extends View {
   private picture: string | undefined;
   /** Why an image is not shown. */
   private pictureNotice: string | undefined;
+  /** What each diagram in the preview shows, by the name of its picture (which covers theme and source). */
+  private diagrams = new Map<string, DiagramState>();
+  /** Diagrams not yet drawn; only one is drawn at a time. */
+  private drawQueue: DiagramJob[] = [];
+  /** The picture name of the diagram being drawn. */
+  private drawing: string | undefined;
+  /** Set from the moment a drawing loop is started until it ends, so a second loop never starts. */
+  private looping = false;
+  private readonly drawDiagram = (source: string, dark: boolean): Promise<DiagramResult> =>
+    createDiagramRenderer({ appHome: appHome(), exec, write: writeTextFile })(source, dark);
   private pane: string | undefined;
   private generation = 0;
   private handingOff = false;
@@ -99,6 +112,7 @@ export default class Editing extends View {
     this.code = undefined;
     this.picture = undefined;
     this.pictureNotice = undefined;
+    this.dropPendingDiagrams();
     cx.notify();
     if (!this.path) { this.doc.status = { kind: "unavailable", message: "No file to open" }; return; }
     if (this.local === undefined) {
@@ -197,6 +211,77 @@ export default class Editing extends View {
     return h_flex().gap(4).child(choice("Preview", "preview")).child(choice("Source", "source"));
   }
 
+  /** Forgets every diagram that is not drawn (waiting, missing or failed) so a reload tries it again; the one being drawn finishes, and a drawn picture stays valid for any file. */
+  private dropPendingDiagrams(): void {
+    this.drawQueue = [];
+    for (const [key, state] of this.diagrams) if (state.kind !== "svg" && key !== this.drawing) this.diagrams.delete(key);
+  }
+
+  /** Keeps only the queued diagrams the latest preview still shows, so edited-away versions never run mmdc; the one being drawn finishes. */
+  private keepQueued(wanted: Set<string>): void {
+    for (const job of this.drawQueue) if (!wanted.has(job.key)) this.diagrams.delete(job.key);
+    this.drawQueue = this.drawQueue.filter(job => wanted.has(job.key));
+  }
+
+  /** Queues a diagram not seen yet and starts the drawing loop when it is idle. */
+  private want(source: string, dark: boolean, cx: Context): DiagramState {
+    const key = diagramNames(source, dark).svg;
+    const known = this.diagrams.get(key);
+    if (known) return known;
+    this.diagrams.set(key, { kind: "pending" });
+    this.drawQueue.push({ key, source, dark });
+    this.startDrawing(cx);
+    return { kind: "pending" };
+  }
+
+  /** Draws the queued diagrams one after another off the UI thread, repainting as each finishes. */
+  private startDrawing(cx: Context): void {
+    if (this.looping) return;
+    this.looping = true;
+    cx.spawn(async acx => {
+      try {
+        for (let job = this.drawQueue.shift(); job; job = this.drawQueue.shift()) {
+          this.drawing = job.key;
+          this.diagrams.set(job.key, await this.drawDiagram(job.source, job.dark));
+          acx.notify();
+        }
+      } finally {
+        this.drawing = undefined;
+        this.looping = false;
+      }
+    });
+  }
+
+  private diagram(source: string, state: DiagramState, font: string, t: Colors): Element {
+    if (state.kind === "svg") return div().my(8).flex().justify_center().child(image(state.path).max_w("100%"));
+    if (state.kind === "pending") return div().my(8).text_color(hex(t, "dim")).child("Rendering diagram…");
+    const note = state.kind === "missing" ? "Install @mermaid-js/mermaid-cli (mmdc) to draw this diagram" : state.message;
+    return v_flex().my(8).gap(4)
+      .child(v_flex().p(10).rounded(6).border(1).border_color(hex(t, "border")).bg(hex(t, "raised")).font_family(font).text_size(12)
+        .children(source.split("\n").slice(0, -1).map(line => div().min_w(0).child(line === "" ? " " : line))))
+      .child(div().text_size(12).text_color(hex(t, "dim")).child(note));
+  }
+
+  private segment(segment: Segment, index: number, font: string, t: Colors, cx: Context): Element {
+    if (segment.kind === "text") return TextView.markdown(index === 0 ? "editor-markdown" : `editor-markdown-${index}`, segment.text).selectable(true);
+    return this.diagram(segment.source, this.want(segment.source, cx.theme().is_dark, cx), font, t);
+  }
+
+  /** The Markdown text drawn: its frontmatter box, then its text and diagrams in order. */
+  private markdownPreview(t: Colors, cx: Context): Element {
+    const { frontmatter, body } = splitFrontmatter(this.text());
+    // The editor's code font, else the theme's mono face, as the editor itself falls back.
+    const font = String(settings()["font_family"] ?? "") || cx.theme().typography.mono;
+    const split = splitMermaid(body);
+    const segments: Segment[] = split.length > 0 ? split : [{ kind: "text", text: body }];
+    const dark = cx.theme().is_dark;
+    this.keepQueued(new Set(segments.flatMap(segment => (segment.kind === "text" ? [] : [diagramNames(segment.source, dark).svg]))));
+    return div().id("editor-preview").flex_1().min_h(0).overflow_y_scroll().p(16).bg(hex(t, "background")).text_color(hex(t, "foreground"))
+      .when(frontmatter !== undefined, el => el.child(v_flex().id("editor-frontmatter").mb(12).p(10).rounded(6).border(1).border_color(hex(t, "border")).bg(hex(t, "raised"))
+        .font_family(font).text_size(12).text_color(hex(t, "dim")).children((frontmatter ?? []).map(line => div().min_w(0).child(line === "" ? " " : line)))))
+      .children(segments.map((segment, index) => this.segment(segment, index, font, t, cx)));
+  }
+
   private body(t: Colors, loading: boolean, cx: Context): Element {
     if (isImage(this.path)) {
       if (!this.picture) return div().p(14).text_color(hex(t, "dim")).child(this.pictureNotice ? "" : "Loading image…");
@@ -204,15 +289,7 @@ export default class Editing extends View {
         .child(image(this.picture).max_w("100%").max_h("100%"));
     }
     if (!this.code) return div().p(14).text_color(hex(t, "dim")).child(loading ? "Loading file…" : "");
-    if (this.view === "preview" && isMarkdown(this.path)) {
-      const { frontmatter, body } = splitFrontmatter(this.text());
-      // The editor's code font, else the theme's mono face, as the editor itself falls back.
-      const font = String(settings()["font_family"] ?? "") || cx.theme().typography.mono;
-      return div().id("editor-preview").flex_1().min_h(0).overflow_y_scroll().p(16).bg(hex(t, "background")).text_color(hex(t, "foreground"))
-        .when(frontmatter !== undefined, el => el.child(v_flex().id("editor-frontmatter").mb(12).p(10).rounded(6).border(1).border_color(hex(t, "border")).bg(hex(t, "raised"))
-          .font_family(font).text_size(12).text_color(hex(t, "dim")).children((frontmatter ?? []).map(line => div().min_w(0).child(line === "" ? " " : line)))))
-        .child(TextView.markdown("editor-markdown", body).selectable(true));
-    }
+    if (this.view === "preview" && isMarkdown(this.path)) return this.markdownPreview(t, cx);
     return Editor.new(this.code).flex_1().min_h(0);
   }
 
