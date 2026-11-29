@@ -1,12 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { HeadMoved, StashChanged, branchAtBlock, checkoutCommit, applyCommit, createBranchAt, mergeBranch, renameBranch, noteOf, restoreFailure, restoreIndexed, runRequest } from "../../src/list/ops.ts";
+import { HeadMoved, loadChanges, StashChanged, branchAtBlock, checkoutCommit, applyCommit, createBranchAt, mergeBranch, renameBranch, noteOf, restoreFailure, restoreIndexed, runRequest } from "../../src/list/ops.ts";
 import { READ_FLAGS } from "../../src/kernel/git.ts";
 import type { Exec, ExecResult } from "../../src/kernel/exec.ts";
 import { DIRTY_ARGS, deletePlan, unmergedCountArgs } from "../../src/list/branches.ts";
 import { changedFilesArgs, removeArgs } from "../../src/list/worktrees.ts";
 import { aheadCountArgs, currentBranchArgs, headArgs, resetArgs, safetyStashArgs, savableChangesArgs } from "../../src/list/graph.ts";
 import { STASH_CHANGED, stashApplyArgs, stashApplyNoIndexArgs, stashDropArgs, stashPopArgs, stashPopNoIndexArgs, stashRevArgs } from "../../src/list/stashes.ts";
+import { PROGRESS_ARGS } from "../../src/list/progress.ts";
 import { stashRestoreProps, type StashTarget } from "../../src/list/confirm.ts";
 
 type Call = { kind: "read" | "run"; args: string[] };
@@ -459,5 +460,76 @@ describe("branch here check", () => {
     const { exec, calls } = fake(a => (is(a, DIRTY_ARGS) ? refused("fatal: not a git repository\n") : undefined));
     await assert.rejects(branchAtBlock(exec, root, on, sha), (e: unknown) => message(e) === "fatal: not a git repository");
     assert.deepEqual(runs(calls), []);
+  });
+});
+
+describe("load progress", () => {
+  type Seen = { command: string; args: string[]; cwd: string | undefined; on: string | null | undefined };
+
+  /** A fake Exec for a whole load: a repository at /repo whose state-file paths and `ls` listing are the arguments; every other read succeeds empty. */
+  function loading(pathsAnswer: ExecResult, lsAnswer: ExecResult): { exec: Exec; seen: Seen[] } {
+    const seen: Seen[] = [];
+    const exec: Exec = async (command, args = [], options) => {
+      seen.push({ command, args, cwd: options?.cwd, on: options?.on });
+      if (command === "ls") return lsAnswer;
+      const git = args.slice(READ_FLAGS.length);
+      if (is(git, ["rev-parse", "--show-toplevel"])) return ok("/repo\n");
+      if (is(git, PROGRESS_ARGS)) return pathsAnswer;
+      return ok();
+    };
+    return { exec, seen };
+  }
+  const printed = ok(".git/MERGE_HEAD\n.git/CHERRY_PICK_HEAD\n.git/REVERT_HEAD\n");
+  const load = (exec: Exec) => loadChanges(exec, "/repo", "box", () => true, 0);
+
+  it("reports a merge when its state file exists, asking git for the path and ls for existence in the root on the same machine", async () => {
+    const { exec, seen } = loading(printed, ok(".git/MERGE_HEAD\n"));
+    const loaded = await load(exec);
+    assert.equal(loaded.kind === "ok" ? loaded.progress : "not ok", "merge");
+    const where = seen.find(s => s.command === "git" && is(s.args.slice(READ_FLAGS.length), PROGRESS_ARGS));
+    assert.deepEqual(where && { args: where.args, cwd: where.cwd, on: where.on }, { args: [...READ_FLAGS, ...PROGRESS_ARGS], cwd: "/repo", on: "box" });
+    const listing = seen.filter(s => s.command === "ls");
+    assert.deepEqual(listing, [{ command: "ls", args: ["-d", "--", ".git/MERGE_HEAD", ".git/CHERRY_PICK_HEAD", ".git/REVERT_HEAD"], cwd: "/repo", on: "box" }]);
+  });
+
+  it("reports nothing when ls lists no state file and exits non-zero", async () => {
+    const { exec } = loading(printed, { code: 2, stdout: "", stderr: "ls: cannot access" });
+    const loaded = await load(exec);
+    assert.equal(loaded.kind === "ok" ? loaded.progress : "not ok", undefined);
+  });
+
+  it("still loads the files and branches when the path read fails", async () => {
+    const { exec, seen } = loading(refused("fatal: bad"), ok(".git/MERGE_HEAD\n"));
+    const loaded = await load(exec);
+    assert.equal(loaded.kind, "ok");
+    if (loaded.kind === "ok") {
+      assert.equal(loaded.progress, undefined);
+      assert.equal(loaded.root, "/repo");
+      assert.deepEqual(loaded.files, []);
+      assert.deepEqual(loaded.branches, []);
+    }
+    assert.deepEqual(seen.filter(s => s.command === "ls"), []);
+  });
+
+  it("still loads when the path read itself rejects, as on an unreachable machine", async () => {
+    const { exec: base, seen } = loading(printed, ok(".git/MERGE_HEAD\n"));
+    const exec: Exec = async (command, args = [], options) => {
+      if (command === "git" && is(args.slice(READ_FLAGS.length), PROGRESS_ARGS)) throw new Error("machine unreachable");
+      return base(command, args, options);
+    };
+    const loaded = await load(exec);
+    assert.equal(loaded.kind, "ok");
+    if (loaded.kind === "ok") {
+      assert.equal(loaded.progress, undefined);
+      assert.equal(loaded.root, "/repo");
+    }
+    assert.deepEqual(seen.filter(s => s.command === "ls"), []);
+  });
+
+  it("still loads when ls cannot run", async () => {
+    const { exec } = loading(printed, ok());
+    const failing: Exec = (command, args, options) => (command === "ls" ? Promise.reject(new Error("no ls")) : exec(command, args, options));
+    const loaded = await load(failing);
+    assert.equal(loaded.kind === "ok" ? loaded.progress : "not ok", undefined);
   });
 });

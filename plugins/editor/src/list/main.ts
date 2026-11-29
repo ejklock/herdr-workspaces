@@ -7,6 +7,7 @@ import { spaces, panes, focused, exec, run, shared, setShared, watchFolder, them
 import { arrowDirection, diffTarget, nextSelection, nextTargets, paneProps, panelLocation, totals, renamedKey, TARGETS_KEY, EARLIER_TARGETS_KEY } from "./target.ts";
 import { FOLDED_KEY, createPlan, groupBranches, isFolded, rowCounts, shortSha, toggleFolded, type ApplyKind, type Branch, type Labeled } from "./branches.ts";
 import { CONFIRMED_KEY, deleteProps, nextSeq, parseConfirmProps, pendingRequest, removeWorktreeProps, type Action, type ConfirmProps } from "./confirm.ts";
+import { progressChip, type Progress } from "./progress.ts";
 import { FAILED, applyCommit, branchAtBlock, checkoutCommit, commitChanges, createBranch, createBranchAt, dropDialog, loadChanges, mergeBranch, renameBranch, noteOf, restoreFailure, restoreIndexed, runRequest, stashChanges, switchBranch, syncBranch, type Loaded, type Sync } from "./ops.ts";
 import type { Stash } from "./stashes.ts";
 import { baseName, removable, worktreeAction, worktreeLabel, worktreeMarkers, type Worktree } from "./worktrees.ts";
@@ -89,6 +90,8 @@ class Changes extends View {
   private branches: Branch[] = [];
   private worktrees: Worktree[] = [];
   private head: string | undefined;
+  /** The merge, cherry-pick or revert git left unfinished in the repository. */
+  private progress: Progress | undefined;
   private naming = false;
   /** The full sha the open name row creates its branch at; none for the "+" row, which branches from HEAD. */
   private startAt: string | undefined;
@@ -149,7 +152,7 @@ class Changes extends View {
   }
 
   private resetContext(context: string): void {
-    this.context = context; this.root = null; this.files = []; this.selected = null; this.branches = []; this.worktrees = []; this.stashes = []; this.setGraph([], 1); this.head = undefined; this.leaveNaming(); this.leaveStashing();
+    this.context = context; this.root = null; this.files = []; this.selected = null; this.branches = []; this.worktrees = []; this.stashes = []; this.setGraph([], 1); this.head = undefined; this.progress = undefined; this.leaveNaming(); this.leaveStashing();
     this.message = ""; this.input.set_value(""); this.error = null; this.note = null; this.watched = null; this.limited = false;
   }
 
@@ -163,8 +166,8 @@ class Changes extends View {
   /** Takes a finished read into the panel: nothing for a stale read, the error for a folder outside a repository, else the files. */
   private apply(loaded: Loaded, on: string | null, cx: AsyncContext): void {
     if (loaded.kind === "stale") return;
-    if (loaded.kind === "none") { this.root = null; this.files = []; this.selected = null; this.branches = []; this.worktrees = []; this.stashes = []; this.setGraph([], 1); this.head = undefined; this.error = "Not a git repository"; return; }
-    this.root = loaded.root; this.on = on; this.files = loaded.files; this.limited = loaded.limited; this.branches = loaded.branches; this.worktrees = loaded.worktrees; this.stashes = loaded.stashes; if (loaded.commits !== undefined) this.setGraph(loaded.commits, this.graphPages); this.head = loaded.head; this.error = null;
+    if (loaded.kind === "none") { this.root = null; this.files = []; this.selected = null; this.branches = []; this.worktrees = []; this.stashes = []; this.setGraph([], 1); this.head = undefined; this.progress = undefined; this.error = "Not a git repository"; return; }
+    this.root = loaded.root; this.on = on; this.files = loaded.files; this.limited = loaded.limited; this.branches = loaded.branches; this.worktrees = loaded.worktrees; this.stashes = loaded.stashes; if (loaded.commits !== undefined) this.setGraph(loaded.commits, this.graphPages); this.head = loaded.head; this.progress = loaded.progress; this.error = null;
     this.watch(loaded.root, cx);
     if (this.selected && !loaded.files.some(f => f.path === this.selected)) this.selected = null;
   }
@@ -760,9 +763,16 @@ class Changes extends View {
     const counts = current === undefined ? "" : rowCounts(current);
     return [h_flex().id("branch-line").h(28).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t["border"]!)
       .child(div().font_semibold().truncate().min_w(0).child(this.head))
+      .when(this.progress !== undefined, el => el.child(this.progressChip(this.progress!, t)))
       .when(Boolean(counts), el => el.child(div().flex_none().text_size(11).text_color(t["muted"]!).child(counts)))
       .child(div().flex_1())
       .children(current === undefined ? [] : SYNC_BUTTONS.map(b => this.syncButton(b, t)))];
+  }
+
+  private progressChip(kind: Progress, t: Colors) {
+    const { label, tooltip } = progressChip(kind);
+    return div().id("branch-progress").flex_none().px(6).h(18).flex().items_center().rounded(9).bg(t["raised"]!).text_size(11).text_color(t["ansi1"]!)
+      .tooltip(tooltip).child(label);
   }
 
   private syncButton({ kind, icon, label, busy }: (typeof SYNC_BUTTONS)[number], t: Colors) {
