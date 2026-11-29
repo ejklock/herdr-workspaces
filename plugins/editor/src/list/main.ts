@@ -1,4 +1,4 @@
-// The focused pane's repository: the current branch, the changed files with a commit box and the branches; a click on a file shows it in the diff pane, a click on a branch switches to it and a right-click on another local branch asks before deleting it, the branch row's buttons fetch, pull and push, a folding Stashes section lists the stashes (hover a row for Apply, Pop and Drop; "+" stashes every pending change), and a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, "+" opens Herdr's worktree dialog and a right-click on a linked one asks before removing it). With `props().role` of "confirm" the same mod is that confirmation dialog.
+// The focused pane's repository: the current branch, the changed files with a commit box and the branches; a click on a file shows it in the diff pane, a click on a branch switches to it and a right-click on another local branch asks before deleting it, the branch row's buttons fetch, pull and push, a folding Stashes section lists the stashes (hover a row for Apply, Pop and Drop; "+" stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, "+" opens Herdr's worktree dialog and a right-click on a linked one asks before removing it), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"). With `props().role` of "confirm" the same mod is that confirmation dialog.
 import { View, div } from "gpui-kit";
 import type { Context, AsyncContext } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
@@ -10,13 +10,14 @@ import { CONFIRMED_KEY, deleteProps, forceDeleteProps, forceRemoveWorktreeProps,
 import { NETWORK_TIMEOUT, failureMessage, fetchArgs, parseRemotes, pickRemote, publishArgs, pullArgs, pushArgs } from "./sync.ts";
 import { STASH_CHANGED, STASH_LIST_ARGS, indexRefused, parseStashes, sameStash, stashApplyArgs, stashApplyNoIndexArgs, stashDropArgs, stashFilesArgs, stashPopArgs, stashPopNoIndexArgs, stashPushArgs, stashRevArgs, type Stash } from "./stashes.ts";
 import { WORKTREE_ARGS, baseName, changedFileCount, changedFilesArgs, hasChanges, parseWorktrees, removable, removeArgs, worktreeAction, worktreeLabel, worktreeMarkers, type Worktree } from "./worktrees.ts";
+import { PAGE, graphArgs, graphFolded, hasMore, layoutGraph, parseGraph, toggleGraph, type Commit, type Row } from "./graph.ts";
 import { LIMIT, STATUS_ARGS, addStats, changeList, commitSteps, emptyMessage, numstatArgs, untrackedPaths, type FileChange, type Stat } from "./status.ts";
 
 type Hex = `#${string}`;
 type Colors = Record<string, Hex>;
 type Location = { cwd: string | null | undefined; on: string | null };
 type GitResult = { code: number; stdout: string; stderr: string };
-type Loaded = { kind: "stale" } | { kind: "none" } | { kind: "ok"; root: string; files: FileChange[]; limited: boolean; branches: Branch[]; head: string | undefined; worktrees: Worktree[]; stashes: Stash[] };
+type Loaded = { kind: "stale" } | { kind: "none" } | { kind: "ok"; root: string; files: FileChange[]; limited: boolean; branches: Branch[]; head: string | undefined; worktrees: Worktree[]; stashes: Stash[]; commits: Commit[] | undefined };
 
 const colorsOf = (t: Record<string, string>): Colors =>
   Object.fromEntries(Object.entries(t).map(([name, v]) => [name, v.startsWith("#") ? (v as Hex) : "#808080"]));
@@ -38,6 +39,9 @@ const key = (): string => JSON.stringify(location());
 // the folder watch would see it, and every refresh would start the next one.
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 
+/** The graph cell's lane width and the row height, in px. */
+const GRAPH_LANE = 12, GRAPH_ROW = 28;
+
 const statColor = (status: string, t: Colors): Hex => (status === "A" ? t["ansi2"]! : status === "D" || status === "U" ? t["ansi1"]! : t["blocked"]!);
 
 /** The line counts of the tracked files, summed over the count commands that apply; a failing command fails the read. */
@@ -53,8 +57,17 @@ async function readStats(git: (args: string[]) => Promise<GitResult>): Promise<R
   return stats;
 }
 
-/** Reads the repository of `cwd`: its changed files with their counts, its branches, its worktrees, its stashes and what HEAD points at. Stale when `current` turns false once the repository is found or at the end. */
-async function loadChanges(cwd: string, on: string | null, current: () => boolean): Promise<Loaded> {
+/** The first `pages` pages of the history; none, and no git call, while the Graph section is folded. */
+async function readGraph(git: (args: string[]) => Promise<GitResult>, pages: number): Promise<Commit[] | undefined> {
+  if (pages === 0) return undefined;
+  let read = await git(graphArgs(0, pages));
+  if (read.code !== 0) read = await git(graphArgs(0, pages, false));
+  if (read.code !== 0) throw new Error(read.stderr);
+  return parseGraph(read.stdout);
+}
+
+/** Reads the repository of `cwd`: its changed files with their counts, its branches, its worktrees, its stashes, what HEAD points at and, when `graphPages` is above 0, that many pages of its history. Stale when `current` turns false once the repository is found or at the end. */
+async function loadChanges(cwd: string, on: string | null, current: () => boolean, graphPages: number): Promise<Loaded> {
   const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
   if (!current()) return { kind: "stale" };
   if (top.code !== 0) return { kind: "none" };
@@ -69,10 +82,11 @@ async function loadChanges(cwd: string, on: string | null, current: () => boolea
   if (trees.code !== 0) throw new Error(trees.stderr);
   const stashed = await git(STASH_LIST_ARGS);
   if (stashed.code !== 0) throw new Error(stashed.stderr);
+  const commits = await readGraph(git, graphPages);
   const sha = branches.some(b => b.current) ? undefined : await git(["rev-parse", "--short", "HEAD"]);
   const adds = await untrackedAdds(exec, root, untrackedPaths(status.stdout, LIMIT), on);
   if (!current()) return { kind: "stale" };
-  return { kind: "ok", root, branches, worktrees: parseWorktrees(trees.stdout, root), stashes: parseStashes(stashed.stdout), head: headLabel(branches, sha?.code === 0 ? sha.stdout.trim() : undefined), ...changeList(status.stdout, stats, adds, LIMIT) };
+  return { kind: "ok", root, branches, worktrees: parseWorktrees(trees.stdout, root), stashes: parseStashes(stashed.stdout), commits, head: headLabel(branches, sha?.code === 0 ? sha.stdout.trim() : undefined), ...changeList(status.stdout, stats, adds, LIMIT) };
 }
 
 /** Runs the git steps in the repository root in git's C locale, so its refusals read the same everywhere, and with `GIT_TERMINAL_PROMPT=0`, so git fails instead of waiting for a password nobody can type; stops at the first that fails, with its message. `timeout` is exec's, in milliseconds. */
@@ -228,6 +242,12 @@ class Changes extends View {
   private nameFocused = false;
   private nameInput!: InputState;
   private stashes: Stash[] = [];
+  private commits: Commit[] = [];
+  private rows: Row[] = [];
+  private graphPages = 1;
+  /** Whether a refresh was asked while a read was running, so one more runs when it finishes. */
+  private pending = false;
+  private graphWidth = 1;
   private hovered: string | undefined;
   private stashing = false;
   private stashFocused = false;
@@ -273,29 +293,37 @@ class Changes extends View {
   }
 
   private resetContext(context: string): void {
-    this.context = context; this.root = null; this.files = []; this.selected = null; this.branches = []; this.worktrees = []; this.stashes = []; this.head = undefined; this.leaveNaming(); this.leaveStashing();
+    this.context = context; this.root = null; this.files = []; this.selected = null; this.branches = []; this.worktrees = []; this.stashes = []; this.setGraph([], 1); this.head = undefined; this.leaveNaming(); this.leaveStashing();
     this.message = ""; this.input.set_value(""); this.error = null; this.note = null; this.watched = null; this.limited = false;
+  }
+
+  /** Keeps the commits read so far and the rows laid out from them; the lanes are computed over the whole list, so the earlier pages' rows stay. */
+  private setGraph(commits: Commit[], pages: number): void {
+    this.commits = commits; this.graphPages = pages;
+    this.rows = layoutGraph(commits);
+    this.graphWidth = Math.max(1, ...this.rows.map(r => r.width));
   }
 
   /** Takes a finished read into the panel: nothing for a stale read, the error for a folder outside a repository, else the files. */
   private apply(loaded: Loaded, on: string | null, cx: AsyncContext): void {
     if (loaded.kind === "stale") return;
-    if (loaded.kind === "none") { this.root = null; this.files = []; this.selected = null; this.branches = []; this.worktrees = []; this.stashes = []; this.head = undefined; this.error = "Not a git repository"; return; }
-    this.root = loaded.root; this.on = on; this.files = loaded.files; this.limited = loaded.limited; this.branches = loaded.branches; this.worktrees = loaded.worktrees; this.stashes = loaded.stashes; this.head = loaded.head; this.error = null;
+    if (loaded.kind === "none") { this.root = null; this.files = []; this.selected = null; this.branches = []; this.worktrees = []; this.stashes = []; this.setGraph([], 1); this.head = undefined; this.error = "Not a git repository"; return; }
+    this.root = loaded.root; this.on = on; this.files = loaded.files; this.limited = loaded.limited; this.branches = loaded.branches; this.worktrees = loaded.worktrees; this.stashes = loaded.stashes; if (loaded.commits !== undefined) this.setGraph(loaded.commits, this.graphPages); this.head = loaded.head; this.error = null;
     this.watch(loaded.root, cx);
     if (this.selected && !loaded.files.some(f => f.path === this.selected)) this.selected = null;
   }
 
   private refresh(cx: AsyncContext): void {
+    if (this.loading) this.pending = true;
     if (this.loading || this.busy) return;
     const { cwd, on } = location(), context = key();
     if (context !== this.context) this.resetContext(context);
     if (!cwd) return;
     this.loading = true;
     cx.spawn(async cx => {
-      try { this.apply(await loadChanges(cwd, on, () => key() === context), on, cx); }
+      try { this.apply(await loadChanges(cwd, on, () => key() === context, graphFolded(shared(FOLDED_KEY)) ? 0 : this.graphPages), on, cx); }
       catch (e) { if (key() === context) this.error = String(e); }
-      finally { this.loading = false; cx.notify(); }
+      finally { this.loading = false; cx.notify(); if (this.pending) { this.pending = false; this.refresh(cx); } }
     });
   }
 
@@ -530,9 +558,14 @@ class Changes extends View {
   }
 
   private toggle(id: string, cx: Context): void {
-    try { setShared(FOLDED_KEY, toggleFolded(shared(FOLDED_KEY), id)); }
+    try { setShared(FOLDED_KEY, id === "graph" ? toggleGraph(shared(FOLDED_KEY)) : toggleFolded(shared(FOLDED_KEY), id)); }
     catch (e) { this.note = `Cannot keep the folded state: ${String(e)}`; }
+    if (id === "graph" && !graphFolded(shared(FOLDED_KEY))) this.refresh(cx);
     cx.notify();
+  }
+
+  private isFolded(id: string): boolean {
+    return id === "graph" ? graphFolded(shared(FOLDED_KEY)) : isFolded(shared(FOLDED_KEY), id);
   }
 
   private row(f: FileChange, t: Colors) {
@@ -545,7 +578,7 @@ class Changes extends View {
 
   /** The header row of a section or folder: a fold arrow, the title and its count, with `extra` at the right edge. */
   private fold(id: string, title: string, count: number, t: Colors, indent: number, extra?: ReturnType<typeof div>) {
-    const folded = isFolded(shared(FOLDED_KEY), id);
+    const folded = this.isFolded(id);
     return h_flex().flex_none().h(26).items_center().pl(indent).pr(8).gap(4)
       .child(h_flex().id(`fold-${id}`).flex_1().min_w(0).h_full().items_center().gap(6).cursor_pointer().on_click((_e, cx) => { this.handle.focus(); this.toggle(id, cx); })
         .child(div().w(12).text_size(10).text_color(t["muted"]!).child(folded ? "▸" : "▾"))
@@ -632,6 +665,50 @@ class Changes extends View {
       .concat(isFolded(shared(FOLDED_KEY), "worktrees") ? [] : this.worktrees.map(w => this.worktreeRow(w, t)));
   }
 
+  /** Asks for one more page of the history: the refresh that follows reads every page in one git call, and the lanes are laid out over the whole list. */
+  private loadMore(cx: Context): void {
+    if (this.root === null || !this.idle()) return;
+    this.graphPages += 1; this.note = null;
+    this.refresh(cx);
+    cx.notify();
+  }
+
+  /** A 2px bar or join of the graph cell, in the theme color the lane was given. */
+  private lane(left: number, top: number, width: number, height: number, color: string, t: Colors) {
+    return div().absolute().left(left).top(top).w(width).h(height).bg(t[color] ?? t["foreground"]!);
+  }
+
+  /** The graph cell of a row: the lanes entering above the middle, the ones leaving below it, a join at the middle where a lane changes column, and the node. */
+  private graphCell(row: Row, t: Colors) {
+    const middle = GRAPH_ROW / 2;
+    const bars = [
+      ...row.top.map(b => this.lane(b.column * GRAPH_LANE + GRAPH_LANE / 2 - 1, 0, 2, middle, b.color, t)),
+      ...row.bottom.map(b => this.lane(b.column * GRAPH_LANE + GRAPH_LANE / 2 - 1, middle, 2, middle, b.color, t)),
+      ...row.joins.map(j => this.lane(Math.min(j.from, j.to) * GRAPH_LANE + GRAPH_LANE / 2 - 1, middle - 1, Math.abs(j.to - j.from) * GRAPH_LANE + 2, 2, j.color, t)),
+    ];
+    const dot = div().absolute().left(row.node * GRAPH_LANE + GRAPH_LANE / 2 - 4).top(middle - 4).w(8).h(8).rounded_full().bg(row.head ? t["accent"]! : t[row.nodeColor] ?? t["foreground"]!);
+    return div().relative().flex_none().w(this.graphWidth * GRAPH_LANE).h(GRAPH_ROW).children(bars).child(dot);
+  }
+
+  private graphRow(row: Row, t: Colors) {
+    const { commit } = row;
+    return h_flex().id(`graph-${commit.sha}`).h(GRAPH_ROW).flex_none().px(8).gap(8).items_center()
+      .child(this.graphCell(row, t))
+      .child(div().flex_1().min_w(0).truncate().child(commit.subject))
+      .children(commit.labels.map(l => div().flex_none().max_w(120).min_w(0).truncate().px(5).rounded(7).bg(t["raised"]!).text_size(10)
+        .text_color(l.kind === "head" ? t["accent"]! : l.kind === "tag" ? t["ansi3"]! : l.kind === "remote" ? t["muted"]! : t["foreground"]!).child(l.name)))
+      .child(div().flex_none().max_w(160).min_w(0).truncate().text_size(11).text_color(t["dim"]!).child(`${commit.author} · ${commit.age}`));
+  }
+
+  private graphSection(t: Colors) {
+    const open = !this.isFolded("graph");
+    const more = div().id("graph-more").h(26).flex_none().px(8).flex().items_center().rounded(7).text_size(11).text_color(t["muted"]!)
+      .when(this.idle(), el => el.cursor_pointer().hover(s => s.bg(t["hover"]!))).on_click((_e, cx) => this.loadMore(cx)).child(`Load more (${PAGE})`);
+    return [this.fold("graph", "Graph", open ? this.commits.length : 0, t, 8)]
+      .concat(open ? this.rows.map(r => this.graphRow(r, t)) : [])
+      .concat(open && hasMore(this.commits.length, this.graphPages) ? [more] : []);
+  }
+
   private list(t: Colors) {
     const open = !isFolded(shared(FOLDED_KEY), "changes");
     return v_flex().id("changes-list").flex_1().min_h(0).overflow_y_scrollbar().p(6)
@@ -640,7 +717,8 @@ class Changes extends View {
       .when(open && !this.files.length, el => el.child(div().p(8).text_color(t["dim"]!).child(emptyMessage({ error: this.error, loading: this.loading, root: this.root }))))
       .children(this.branchesSection(t))
       .children(this.stashesSection(t))
-      .children(this.worktreesSection(t));
+      .children(this.worktreesSection(t))
+      .children(this.graphSection(t));
   }
 
   private branchLine(t: Colors) {

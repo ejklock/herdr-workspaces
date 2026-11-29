@@ -20,6 +20,7 @@ mods/editor-diff/jsconfig.json
 mods/editor-changes/*.js
 !mods/editor-changes/main.js
 mods/editor-changes/list/
+mods/editor-changes/vendor/
 mods/editor-changes/*.d.ts
 mods/editor-changes/jsconfig.json
 mods/editor-diff/vendor/

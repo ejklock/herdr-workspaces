@@ -16,7 +16,7 @@ marker=.installed-from
 # install wrote the plugin's absolute path instead; only these installers ever wrote the file.
 marker_text=herdr-workspaces
 
-for built in editor/editor/main.js editor-files/files/main.js editor-changes/list/main.js editor-diff/changes/pane.js editor-diff/vendor/highlight.js; do
+for built in editor/editor/main.js editor-files/files/main.js editor-changes/list/main.js editor-changes/vendor/vscode-scm-history.js editor-diff/changes/pane.js editor-diff/vendor/highlight.js; do
   if [ ! -f "$repo/mods/$built" ]; then
     echo "the build output $repo/mods/$built is missing: run npm run build first" >&2
     exit 1
@@ -105,7 +105,7 @@ check_target editor && check_target editor-files && check_target editor-changes 
 mkdir -p "$home/mods"
 install_mod editor editor format
 install_mod editor-files files icons
-install_mod editor-changes list
+install_mod editor-changes list vendor
 install_mod editor-diff changes vendor
 
 # The mods' earlier names no longer collide with anything installed, so one this project made is removed (a link

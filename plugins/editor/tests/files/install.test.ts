@@ -42,6 +42,7 @@ beforeEach(() => {
   for (const name of ["gpui-kit.d.ts", "jsconfig.json", "files/gpui-kit.d.ts", "files/tree.d.ts", "files/tree.test.js"]) write(source(name), "not shipped");
   for (const mod of ["editor-changes", "editor-diff"]) for (const name of ["main.js", "mod.json"]) write(join(repo, "mods", mod, name), `src ${mod} ${name}`);
   write(join(repo, "mods", "editor-changes", "list", "main.js"), "built list/main.js");
+  write(join(repo, "mods", "editor-changes", "vendor", "vscode-scm-history.js"), "built vendor/vscode-scm-history.js");
   write(join(repo, "mods", "editor-changes", "gpui-kit.d.ts"), "not shipped");
   write(join(repo, "mods", "editor-diff", "changes", "pane.js"), "built changes/pane.js");
   write(join(repo, "mods", "editor-diff", "changes", "pane.test.js"), "not shipped");
@@ -367,7 +368,7 @@ describe("installing editor-changes and editor-diff", () => {
     const run = install(home);
     assert.equal(run.status, 0, run.stderr);
     for (const mod of ["editor-changes", "editor-diff"]) assert.equal(lstatSync(modTarget(mod)()).isSymbolicLink(), false);
-    assert.deepEqual(tree(modTarget("editor-changes")()), [".installed-from", "list/main.js", "main.js", "mod.json"].sort());
+    assert.deepEqual(tree(modTarget("editor-changes")()), [".installed-from", "list/main.js", "main.js", "mod.json", "vendor/vscode-scm-history.js"].sort());
     assert.deepEqual(tree(modTarget("editor-diff")()), [".installed-from", "changes/pane.js", "main.js", "mod.json", "vendor/LICENSE-highlight.js.txt", "vendor/highlight.js"].sort());
     assert.equal(readFileSync(modTarget("editor-changes")(".installed-from"), "utf8"), "herdr-workspaces");
     assert.equal(readFileSync(modTarget("editor-diff")(".installed-from"), "utf8"), "herdr-workspaces");
@@ -390,6 +391,15 @@ describe("installing editor-changes and editor-diff", () => {
     const run = install(home);
     assert.notEqual(run.status, 0);
     assert.match(run.stderr, /vendor\/highlight\.js/);
+    assert.match(run.stderr, /npm run build/);
+    assert.equal(existsSync(join(home, "mods")), false);
+  });
+
+  it("refuses when the vendored swimlane build is missing, names npm run build and writes nothing", () => {
+    rmSync(join(repo, "mods", "editor-changes", "vendor", "vscode-scm-history.js"));
+    const run = install(home);
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /vendor\/vscode-scm-history\.js/);
     assert.match(run.stderr, /npm run build/);
     assert.equal(existsSync(join(home, "mods")), false);
   });
@@ -484,6 +494,7 @@ describe("which marker counts as the project's", () => {
     write(join(second, "mods", "editor", "editor", "main.js"), "second");
     for (const mod of ["editor-changes", "editor-diff"]) for (const name of ["main.js", "mod.json"]) write(join(second, "mods", mod, name), "second");
     write(join(second, "mods", "editor-changes", "list", "main.js"), "second");
+    write(join(second, "mods", "editor-changes", "vendor", "vscode-scm-history.js"), "second");
     write(join(second, "mods", "editor-diff", "changes", "pane.js"), "second");
     write(join(second, "mods", "editor-diff", "vendor", "highlight.js"), "second");
     const run = spawnSync("sh", [join(second, "bin", "install-files"), home], { encoding: "utf8" });
