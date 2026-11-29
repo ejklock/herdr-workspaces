@@ -2,6 +2,7 @@
 import type { Exec } from "../kernel/exec.ts";
 import { gitAt } from "../kernel/git.ts";
 import { untrackedAdds } from "./target.ts";
+import { PROGRESS_ARGS, progressOf, progressPaths, type Progress } from "./progress.ts";
 import { BRANCH_ARGS, DIRTY_ARGS, applyPlan, blockedBy, checkoutPlan, conflictNote, createPlan, deletePlan, mergeConflictNote, mergePlan, renamePlan, shortSha, headLabel, notFullyMerged, parseBranches, stoppedOnConflict, switchPlan, unmergedCountArgs, type ApplyKind, type Branch } from "./branches.ts";
 import { forceDeleteProps, forceRemoveWorktreeProps, publishProps, resetHardProps, stashDropProps, stashRestoreProps, type Action, type BranchDelete, type BranchPublish, type ConfirmProps, type ResetChoice, type ResetHard, type StashDrop, type StashRestore, type StashTarget, type WorktreeRemove } from "./confirm.ts";
 import { NETWORK_TIMEOUT, fetchArgs, parseRemotes, pickRemote, publishArgs, pullArgs, pushArgs } from "./sync.ts";
@@ -13,7 +14,7 @@ import { LIMIT, STATUS_ARGS, addStats, changeList, commitSteps, numstatArgs, unt
 type GitResult = { code: number; stdout: string; stderr: string };
 
 /** What a repository read found: nothing newer than the caller's folder (`stale`), no repository (`none`), or the repository's state. */
-export type Loaded = { kind: "stale" } | { kind: "none" } | { kind: "ok"; root: string; files: FileChange[]; limited: boolean; branches: Branch[]; head: string | undefined; worktrees: Worktree[]; stashes: Stash[]; commits: Commit[] | undefined };
+export type Loaded = { kind: "stale" } | { kind: "none" } | { kind: "ok"; root: string; files: FileChange[]; limited: boolean; branches: Branch[]; head: string | undefined; worktrees: Worktree[]; stashes: Stash[]; commits: Commit[] | undefined; progress: Progress | undefined };
 
 /** The line counts of the tracked files, summed over the count commands that apply (`born` is whether HEAD has a commit); a failing command fails the read. */
 async function readStats(git: (args: string[]) => Promise<GitResult>, born: boolean): Promise<Record<string, Stat>> {
@@ -27,6 +28,16 @@ async function readStats(git: (args: string[]) => Promise<GitResult>, born: bool
   return stats;
 }
 
+/** The merge, cherry-pick or revert git left unfinished: where git keeps its state files, then which of them exist. Any failure (git, `ls` or an unreachable machine) means none, so it never fails the load; `ls` exits non-zero when a file is missing, so only its output counts. */
+async function readProgress(exec: Exec, git: (args: string[]) => Promise<GitResult>, root: string, on: string | null): Promise<Progress | undefined> {
+  const where = await git(PROGRESS_ARGS).catch(() => undefined);
+  if (where?.code !== 0) return undefined;
+  const paths = progressPaths(where.stdout);
+  if (paths.length === 0) return undefined;
+  const listed = await exec("ls", ["-d", "--", ...paths], { cwd: root, on }).then(r => r.stdout, () => "");
+  return progressOf(where.stdout, listed);
+}
+
 /** The first `pages` pages of the history, without `HEAD` only while it has no commit (`born` is false); none, and no git call, while the Graph section is folded. Any other failure fails the read. */
 async function readGraph(git: (args: string[]) => Promise<GitResult>, pages: number, born: boolean): Promise<Commit[] | undefined> {
   if (pages === 0) return undefined;
@@ -35,7 +46,7 @@ async function readGraph(git: (args: string[]) => Promise<GitResult>, pages: num
   return parseGraph(read.stdout);
 }
 
-/** Reads the repository of `cwd`: its changed files with their counts, its branches, its worktrees, its stashes, what HEAD points at and, when `graphPages` is above 0, that many pages of its history. Stale when `current` turns false once the repository is found or at the end. */
+/** Reads the repository of `cwd`: its changed files with their counts, its branches, its worktrees, its stashes, what HEAD points at, the merge, cherry-pick or revert in progress and, when `graphPages` is above 0, that many pages of its history. Stale when `current` turns false once the repository is found or at the end. */
 export async function loadChanges(exec: Exec, cwd: string, on: string | null, current: () => boolean, graphPages: number): Promise<Loaded> {
   const top = await gitAt(exec, cwd, on).read(["rev-parse", "--show-toplevel"]);
   if (!current()) return { kind: "stale" };
@@ -55,8 +66,9 @@ export async function loadChanges(exec: Exec, cwd: string, on: string | null, cu
   const commits = await readGraph(git, graphPages, born);
   const sha = branches.some(b => b.current) ? undefined : await git(["rev-parse", "--short", "HEAD"]);
   const adds = await untrackedAdds(exec, root, untrackedPaths(status.stdout, LIMIT), on);
+  const progress = await readProgress(exec, git, root, on);
   if (!current()) return { kind: "stale" };
-  return { kind: "ok", root, branches, worktrees: parseWorktrees(trees.stdout, root), stashes: parseStashes(stashed.stdout), commits, head: headLabel(branches, sha?.code === 0 ? sha.stdout.trim() : undefined), ...changeList(status.stdout, stats, adds, LIMIT) };
+  return { kind: "ok", root, progress, branches, worktrees: parseWorktrees(trees.stdout, root), stashes: parseStashes(stashed.stdout), commits, head: headLabel(branches, sha?.code === 0 ? sha.stdout.trim() : undefined), ...changeList(status.stdout, stats, adds, LIMIT) };
 }
 
 /** Switches to the branch unless a tracked file has changes; returns the reason when it did not run. */
