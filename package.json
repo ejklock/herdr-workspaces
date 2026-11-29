@@ -1,6 +1,6 @@
 {
-  "name": "herdr-workspaces",
-  "private": true,
+  "name": "@ejklock/herdr-workspaces",
+  "version": "0.1.15",
   "description": "A Herdr app layout and mod: a workspace switcher that groups spaces into workspaces across several herdr-core machines.",
   "keywords": [
     "herdr",
@@ -23,11 +23,34 @@
   "bugs": {
     "url": "https://github.com/ejklock/herdr-workspaces/issues"
   },
+  "bin": {
+    "herdr-workspaces": "bin/herdr-workspaces.js"
+  },
+  "files": [
+    "bin/install",
+    "bin/herdr-workspaces.js",
+    "layouts/Workspaces.json",
+    "mods/workspaces/*.js",
+    "mods/workspaces/*.svg",
+    "mods/workspaces/mod.json",
+    "plugins/editor/bin/install-files",
+    "plugins/editor/mods/editor/",
+    "plugins/editor/mods/editor-files/",
+    "plugins/editor/mods/editor-changes/",
+    "plugins/editor/mods/editor-diff/",
+    "!**/*.test.js",
+    "!**/*.d.ts",
+    "!**/jsconfig.json"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "workspaces": [
     "plugins/*"
   ],
   "scripts": {
+    "prepack": "npm run build --workspace plugins/editor",
     "test": "node --test bin mods && npm test --workspaces --if-present"
   }
 }

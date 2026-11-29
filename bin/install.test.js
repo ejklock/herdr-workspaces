@@ -46,7 +46,7 @@ writeFileSync("mods/editor-diff/vendor/highlight.js", "vendored highlight.js");
 
 // A copy of the repository with a plugin whose build writes small files, so a test can alter the
 // source layout or the build before installing without compiling the real plugin.
-function stubRepo({ layoutText = repoLayout, build = "node build.mjs" } = {}) {
+function stubRepo({ layoutText = repoLayout, build = "node build.mjs", sources = true } = {}) {
   const copy = scratchDir("install-repo-");
   for (const dir of ["bin", "mods", "layouts"]) cpSync(join(repo, dir), join(copy, dir), { recursive: true });
   if (layoutText === null) rmSync(join(copy, "layouts", "Workspaces.json"));
@@ -55,6 +55,7 @@ function stubRepo({ layoutText = repoLayout, build = "node build.mjs" } = {}) {
   cpSync(join(repo, "plugins", "editor", "bin"), join(plugin, "bin"), { recursive: true });
   writeFileSync(join(plugin, "package.json"), JSON.stringify({ name: "stub", scripts: { build } }));
   writeFileSync(join(plugin, "build.mjs"), buildScript);
+  if (sources) mkdirSync(join(plugin, "src"));
   for (const [path, text] of [
     ["mods/editor/main.js", "export { default } from './editor/main.js';"],
     ["mods/editor/mod.json", "{}"],
@@ -611,6 +612,29 @@ test("a plugin build that fails stops the install before any copy", () => {
   const home = freshHome();
   const run = install(home, { installScript: stubRepo({ build: "exit 1" }).script });
   assert.notEqual(run.status, 0);
+  assertNothingWritten(home);
+});
+
+test("a copy without the editor sources installs the editor's built output and runs no build", () => {
+  const home = freshHome();
+  const stub = stubRepo({ sources: false });
+  assert.equal(spawnSync("node", ["build.mjs"], { cwd: stub.plugin }).status, 0);
+  rmSync(join(stub.plugin, "build-ran"));
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.ok(!existsSync(join(stub.plugin, "build-ran")));
+  assert.equal(readFileSync(join(home, "mods", "editor", "editor", "main.js"), "utf8"), "built editor/main.js");
+  assert.equal(readFileSync(join(home, "mods", "editor-diff", "changes", "pane.js"), "utf8"), "built changes/pane.js");
+  assert.match(installedLayout(home), /"mod": "editor-files"/);
+});
+
+test("a copy without the editor sources or its built output is refused before any copy", () => {
+  const home = freshHome();
+  const stub = stubRepo({ sources: false });
+  const run = install(home, { installScript: stub.script });
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, /build output .* is missing/);
+  assert.ok(!existsSync(join(stub.plugin, "build-ran")));
   assertNothingWritten(home);
 });
 

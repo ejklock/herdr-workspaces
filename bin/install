@@ -159,9 +159,12 @@ copy_layout() {
 }
 
 # The plugin's installer refuses a hostile target before it writes, and this runs before any workspaces
-# copy, so a refusal leaves the home untouched; a failed build stops here too.
+# copy, so a refusal leaves the home untouched; a failed build stops here too. The npm package ships the plugin
+# already built, without its sources or compiler, so only a checkout builds it.
 install_editor() {
-  (cd "$plugin_dir" && npm run build --silent) || { echo "refusing: the editor plugin build failed" >&2; return 1; }
+  if [ -d "$plugin_dir/src" ]; then
+    (cd "$plugin_dir" && npm run build --silent) || { echo "refusing: the editor plugin build failed" >&2; return 1; }
+  fi
   sh "$plugin_dir/bin/install-files" "$home"
 }
 

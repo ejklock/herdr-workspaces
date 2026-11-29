@@ -45,6 +45,14 @@ Each space shows its agent's status; the agents list keeps every agent of the wo
 
 Ask your Herdr agent to add `herdr.dev/layouts/ejklock/workspaces` (the layout is listed there once the repository carries the `herdr-layout` topic). Herdr tells you before adding it that the mod runs programs and reads files outside its folder; see "What it runs, reads and writes".
 
+Or from npm, with Node installed and no clone:
+
+```sh
+npx @ejklock/herdr-workspaces ~/.config/herdr-app
+```
+
+The package runs the same `bin/install`, takes the same `--without editor` flag, and carries the editor plugin already built, so it needs neither TypeScript nor Herdr's type files. Run it again to update.
+
 Or by hand, from a clone of this repository:
 
 ```sh
@@ -69,8 +77,8 @@ untouched (the layout then goes back to Herdr's `files` and `changes`). The plug
 - `editor-changes`: the list of changed files in the left sidebar's Changes view, whose click opens the file in `editor-diff`.
 - `editor-diff`: a side-by-side diff pane of one file, HEAD against the working tree.
 
-The plugin is TypeScript, so installing it needs Node and the `typescript` package (`npm install` at the
-root of this repository) to build; the workspaces mod needs neither. The build reads Herdr's type files from the app home (`HERDR_APP_HOME`, else `~/.config/herdr-app`).
+The plugin is TypeScript, so installing it from a clone needs Node and the `typescript` package (`npm install` at the
+root of this repository) to build; the workspaces mod needs neither, and the npm package ships the plugin built. The build reads Herdr's type files from the app home (`HERDR_APP_HOME`, else `~/.config/herdr-app`).
 Its icons keep their own licenses:
 `plugins/editor/mods/editor-files/LICENSE-herdr-file-icons.txt` (Apache-2.0) and
 `plugins/editor/mods/editor-files/icons/LICENSE-material-icon-theme.txt` (MIT). See `plugins/editor/README.md`
@@ -141,6 +149,8 @@ npm test                                   # this repository's tests, then each 
 bin/install <scratch app home>
 herdr-app check <scratch app home>/mods/workspaces
 ```
+
+A release is a `vX.Y.Z` tag, a GitHub release and the npm version `X.Y.Z`: set `version` in `package.json`, then `npm publish` builds the editor plugin first (`prepack`), so it needs a Herdr app home with its type files.
 
 `RECIPE.md` is the brief another agent can build the layout from.
 
