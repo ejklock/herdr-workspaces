@@ -4,7 +4,7 @@ import { removable, type Worktree } from "./worktrees.ts";
 const BRANCH_ITEM_IDS = ["switch", "copy-name", "delete"] as const;
 const STASH_ITEM_IDS = ["apply", "pop", "drop"] as const;
 const WORKTREE_ITEM_IDS = ["open", "copy-path", "remove"] as const;
-const COMMIT_ITEM_IDS = ["copy-sha", "checkout", "branch-here", "reset-soft", "reset-mixed", "reset-hard"] as const;
+const COMMIT_ITEM_IDS = ["copy-sha", "checkout", "branch-here", "cherry-pick", "revert", "reset-soft", "reset-mixed", "reset-hard"] as const;
 
 /** The item ids of a branch row's menu. */
 export type BranchItemId = typeof BRANCH_ITEM_IDS[number];
@@ -67,6 +67,8 @@ export function commitMenu(sha: string): MenuItem<CommitItemId>[] {
     { id: "copy-sha", label: "Copy SHA" },
     { id: "checkout", label: "Check out" },
     { id: "branch-here", label: "Create branch here…" },
+    { id: "cherry-pick", label: "Cherry-pick" },
+    { id: "revert", label: "Revert" },
     { id: "reset-soft", label: `Soft reset to ${short}` },
     { id: "reset-mixed", label: `Mixed reset to ${short}` },
     { id: "reset-hard", label: `Hard reset to ${short}…`, tone: "danger" },

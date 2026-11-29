@@ -5,9 +5,9 @@ import { v_flex, h_flex, v_resizable, resizable_panel, InputState, Input } from 
 import type { FocusHandle } from "gpui";
 import { spaces, panes, focused, exec, run, shared, setShared, watchFolder, theme, props, openOverlay, closeOverlay } from "herdr";
 import { arrowDirection, diffTarget, nextSelection, nextTargets, paneProps, panelLocation, totals, renamedKey, TARGETS_KEY, EARLIER_TARGETS_KEY } from "./target.ts";
-import { FOLDED_KEY, createPlan, groupBranches, isFolded, rowCounts, shortSha, toggleFolded, type Branch, type Labeled } from "./branches.ts";
+import { FOLDED_KEY, createPlan, groupBranches, isFolded, rowCounts, shortSha, toggleFolded, type ApplyKind, type Branch, type Labeled } from "./branches.ts";
 import { CONFIRMED_KEY, deleteProps, nextSeq, parseConfirmProps, pendingRequest, removeWorktreeProps, type Action, type ConfirmProps } from "./confirm.ts";
-import { FAILED, branchAtBlock, checkoutCommit, commitChanges, createBranch, createBranchAt, dropDialog, loadChanges, noteOf, restoreFailure, restoreIndexed, runRequest, stashChanges, switchBranch, syncBranch, type Loaded, type Sync } from "./ops.ts";
+import { FAILED, applyCommit, branchAtBlock, checkoutCommit, commitChanges, createBranch, createBranchAt, dropDialog, loadChanges, noteOf, restoreFailure, restoreIndexed, runRequest, stashChanges, switchBranch, syncBranch, type Loaded, type Sync } from "./ops.ts";
 import type { Stash } from "./stashes.ts";
 import { baseName, removable, worktreeAction, worktreeLabel, worktreeMarkers, type Worktree } from "./worktrees.ts";
 import { PAGE, graphFolded, hasMore, layoutGraph, toggleGraph, type Commit, type ResetMode, type Row } from "./graph.ts";
@@ -63,6 +63,9 @@ const header = (files: readonly FileChange[], t: Colors) => {
     .child(div().px(5).py(1).rounded(4).border_1().border_color(t["border"]!).text_size(10).text_color(t["muted"]!).child(`${files.length} files`))
     .child(div().flex_1()).child(figure(`+${add}`, t["ansi2"]!)).child(figure(`−${del}`, t["ansi1"]!));
 };
+
+/** How the note opens when git refuses a cherry-pick or a revert for a reason other than a conflict. */
+const APPLY_REFUSAL: Record<ApplyKind, string> = { "cherry-pick": "Cannot cherry-pick", revert: "Cannot revert" };
 
 class Changes extends View {
   private files: FileChange[] = [];
@@ -416,6 +419,21 @@ class Changes extends View {
     cx.notify();
   }
 
+  /** Cherry-picks or reverts the commit unless a tracked file has changes; the reason, or the note of a conflict git left in the repository, shows in the note. */
+  private applyCommit(kind: ApplyKind, sha: string, cx: Context): void {
+    if (this.root === null || !this.idle()) return;
+    const root = this.root, on = this.on, context = this.context;
+    this.busy = true; this.note = null;
+    cx.spawn(async cx => {
+      try {
+        const note = await applyCommit(exec, root, on, kind, sha);
+        if (note !== undefined && key() === context) this.note = note;
+      } catch (e) { if (key() === context) this.note = `${APPLY_REFUSAL[kind]}: ${String(e)}`; }
+      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+    });
+    cx.notify();
+  }
+
   /** Opens the name row at the commit unless a tracked file has changes; then the reason shows in the note and the row stays closed. */
   private branchHere(sha: string, cx: Context): void {
     if (this.root === null || !this.idle()) return;
@@ -443,7 +461,7 @@ class Changes extends View {
     if (target.kind === "stash") return this.stashHandlers(target.sha, cx);
     if (target.kind === "worktree") return this.worktreeHandlers(target.path, cx);
     const reset = (mode: ResetMode) => () => this.runAction({ kind: "reset", ...at, sha: target.sha, mode }, cx);
-    const commit: Record<CommitItemId, () => void> = { "copy-sha": () => cx.write_to_clipboard(target.sha), "checkout": () => this.checkout(target.sha, cx), "branch-here": () => this.branchHere(target.sha, cx), "reset-soft": reset("soft"), "reset-mixed": reset("mixed"), "reset-hard": reset("hard") };
+    const commit: Record<CommitItemId, () => void> = { "copy-sha": () => cx.write_to_clipboard(target.sha), "checkout": () => this.checkout(target.sha, cx), "branch-here": () => this.branchHere(target.sha, cx), "cherry-pick": () => this.applyCommit("cherry-pick", target.sha, cx), "revert": () => this.applyCommit("revert", target.sha, cx), "reset-soft": reset("soft"), "reset-mixed": reset("mixed"), "reset-hard": reset("hard") };
     return commit;
   }
 

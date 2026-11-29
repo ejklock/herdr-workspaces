@@ -2,7 +2,7 @@
 import type { Exec } from "../kernel/exec.ts";
 import { gitAt } from "../kernel/git.ts";
 import { untrackedAdds } from "./target.ts";
-import { BRANCH_ARGS, DIRTY_ARGS, blockedBy, checkoutPlan, createPlan, deletePlan, shortSha, headLabel, notFullyMerged, parseBranches, switchPlan, unmergedCountArgs, type Branch } from "./branches.ts";
+import { BRANCH_ARGS, DIRTY_ARGS, applyPlan, blockedBy, checkoutPlan, conflictNote, createPlan, deletePlan, shortSha, headLabel, notFullyMerged, parseBranches, stoppedOnConflict, switchPlan, unmergedCountArgs, type ApplyKind, type Branch } from "./branches.ts";
 import { forceDeleteProps, forceRemoveWorktreeProps, publishProps, resetHardProps, stashDropProps, stashRestoreProps, type Action, type BranchDelete, type BranchPublish, type ConfirmProps, type ResetChoice, type ResetHard, type StashDrop, type StashRestore, type StashTarget, type WorktreeRemove } from "./confirm.ts";
 import { NETWORK_TIMEOUT, fetchArgs, parseRemotes, pickRemote, publishArgs, pullArgs, pushArgs } from "./sync.ts";
 import { STASH_CHANGED, STASH_LIST_ARGS, indexRefused, parseStashes, sameStash, stashApplyArgs, stashApplyNoIndexArgs, stashDropArgs, stashFilesArgs, stashPopArgs, stashPopNoIndexArgs, stashPushArgs, stashRevArgs, type Stash } from "./stashes.ts";
@@ -78,6 +78,27 @@ export async function checkoutCommit(exec: Exec, root: string, on: string | null
   const plan = checkoutPlan(await readDirty(exec, root, on), sha);
   if (plan.kind === "run") await gitAt(exec, root, on).run(plan.steps);
   return plan.kind === "blocked" ? plan.message : undefined;
+}
+
+/**
+ * Cherry-picks or reverts the commit onto HEAD unless a tracked file has changes.
+ *
+ * @param kind - The operation to run.
+ * @param sha - The full sha of the commit.
+ * @returns The reason it did not run (a tracked change) or the note of a conflict that git left in the repository; nothing when it applied.
+ * @throws Error with git's message when the status read or the git step fails for any reason other than a conflict.
+ */
+export async function applyCommit(exec: Exec, root: string, on: string | null, kind: ApplyKind, sha: string): Promise<string | undefined> {
+  const plan = applyPlan(await readDirty(exec, root, on), kind, sha);
+  if (plan.kind === "blocked") return plan.message;
+  if (plan.kind !== "run") return undefined;
+  try {
+    await gitAt(exec, root, on).run(plan.steps);
+  } catch (e) {
+    if (e instanceof Error && stoppedOnConflict(e.message)) return conflictNote(kind, sha);
+    throw e;
+  }
+  return undefined;
 }
 
 /** The reason a branch cannot be created at the commit now (a tracked file has changes), else nothing; runs no git step. */
