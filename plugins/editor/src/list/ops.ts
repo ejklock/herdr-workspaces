@@ -2,7 +2,7 @@
 import type { Exec } from "../kernel/exec.ts";
 import { gitAt } from "../kernel/git.ts";
 import { untrackedAdds } from "./target.ts";
-import { BRANCH_ARGS, DIRTY_ARGS, deletePlan, headLabel, notFullyMerged, parseBranches, switchPlan, unmergedCountArgs, type Branch } from "./branches.ts";
+import { BRANCH_ARGS, DIRTY_ARGS, blockedBy, checkoutPlan, createPlan, deletePlan, shortSha, headLabel, notFullyMerged, parseBranches, switchPlan, unmergedCountArgs, type Branch } from "./branches.ts";
 import { forceDeleteProps, forceRemoveWorktreeProps, publishProps, resetHardProps, stashDropProps, stashRestoreProps, type Action, type BranchDelete, type BranchPublish, type ConfirmProps, type ResetChoice, type ResetHard, type StashDrop, type StashRestore, type StashTarget, type WorktreeRemove } from "./confirm.ts";
 import { NETWORK_TIMEOUT, fetchArgs, parseRemotes, pickRemote, publishArgs, pullArgs, pushArgs } from "./sync.ts";
 import { STASH_CHANGED, STASH_LIST_ARGS, indexRefused, parseStashes, sameStash, stashApplyArgs, stashApplyNoIndexArgs, stashDropArgs, stashFilesArgs, stashPopArgs, stashPopNoIndexArgs, stashPushArgs, stashRevArgs, type Stash } from "./stashes.ts";
@@ -66,6 +66,31 @@ export async function switchBranch(exec: Exec, root: string, on: string | null, 
   const plan = switchPlan(status.stdout, branch, branches);
   if (plan.kind === "run") await gitAt(exec, root, on).run(plan.steps);
   return plan.kind === "blocked" ? plan.message : undefined;
+}
+
+/** The tracked-changes status read; a failed read rejects with git's message. */
+async function readDirty(exec: Exec, root: string, on: string | null): Promise<string> {
+  const status = await gitAt(exec, root, on).read(DIRTY_ARGS);
+  if (status.code !== 0) throw new Error(status.stderr.trim());
+  return status.stdout;
+}
+
+/** Detaches HEAD at the commit unless a tracked file has changes; returns the reason when it did not run. */
+export async function checkoutCommit(exec: Exec, root: string, on: string | null, sha: string): Promise<string | undefined> {
+  const plan = checkoutPlan(await readDirty(exec, root, on), sha);
+  if (plan.kind === "run") await gitAt(exec, root, on).run(plan.steps);
+  return plan.kind === "blocked" ? plan.message : undefined;
+}
+
+/** Creates a branch at the commit and switches to it unless the name is refused or a tracked file has changes; returns the reason when it did not run. */
+export async function createBranchAt(exec: Exec, root: string, on: string | null, name: string, sha: string): Promise<string | undefined> {
+  const plan = createPlan(name, sha);
+  if (plan.kind === "refused") return plan.message;
+  if (plan.kind !== "run") return undefined;
+  const blocked = blockedBy(await readDirty(exec, root, on), `creating a branch at ${shortSha(sha)}`);
+  if (blocked?.kind === "blocked") return blocked.message;
+  await gitAt(exec, root, on).run(plan.steps);
+  return undefined;
 }
 
 /** Deletes the branch; when git refuses an unmerged one, returns the dialog that asks before forcing it. */

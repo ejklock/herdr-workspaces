@@ -25,6 +25,9 @@ export const DIRTY_ARGS = ["status", "--porcelain=v1", "-z", "--no-renames", "--
 
 const LOCAL = "refs/heads/", REMOTE = "refs/remotes/", NAMED_DIRTY = 3;
 
+/** The abbreviated sha shown in menus and notes. */
+export const shortSha = (sha: string): string => sha.slice(0, 7);
+
 const byName = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** The counts of a `%(upstream:track)` text: "[ahead 2, behind 1]", "[gone]" or empty. */
@@ -103,20 +106,28 @@ function dirtyPaths(statusText: string): string[] {
 export function switchPlan(statusText: string, target: Branch, branches: readonly Branch[]): Plan {
   const name = target.short;
   if (branches.some(b => b.remote === undefined && b.current && b.name === name)) return { kind: "none" };
-  const dirty = dirtyPaths(statusText);
-  if (dirty.length) {
-    const named = dirty.slice(0, NAMED_DIRTY).join(", ");
-    return { kind: "blocked", message: `Commit or stash your changes before switching: ${named}${dirty.length > NAMED_DIRTY ? "…" : ""}` };
-  }
-  return { kind: "run", steps: [["switch", "--", name]] };
+  return blockedBy(statusText, "switching") ?? { kind: "run", steps: [["switch", "--", name]] };
 }
 
-/** The steps that create a branch and switch to it: the name is checked first, and a name that git would read as an option is refused. */
-export function createPlan(name: string): Plan {
+/** The blocked plan naming the first tracked changes when there are any, else nothing; `doing` completes "Commit or stash your changes before …". */
+export function blockedBy(statusText: string, doing: string): Plan | undefined {
+  const dirty = dirtyPaths(statusText);
+  if (!dirty.length) return undefined;
+  const named = dirty.slice(0, NAMED_DIRTY).join(", ");
+  return { kind: "blocked", message: `Commit or stash your changes before ${doing}: ${named}${dirty.length > NAMED_DIRTY ? "…" : ""}` };
+}
+
+/** What a click on Check out of a commit does: a tracked change blocks it with the first paths, otherwise `git switch --detach` at the commit. */
+export function checkoutPlan(statusText: string, sha: string): Plan {
+  return blockedBy(statusText, `checking out ${shortSha(sha)}`) ?? { kind: "run", steps: [["switch", "--detach", sha]] };
+}
+
+/** The steps that create a branch and switch to it, at `start` when given: the name is checked first, and a name that git would read as an option is refused. */
+export function createPlan(name: string, start?: string): Plan {
   const trimmed = name.trim();
   if (!trimmed) return { kind: "refused", message: "Enter a branch name" };
   if (trimmed.startsWith("-")) return { kind: "refused", message: "A branch name cannot start with a dash" };
-  return { kind: "run", steps: [["check-ref-format", "--branch", trimmed], ["switch", "-c", trimmed]] };
+  return { kind: "run", steps: [["check-ref-format", "--branch", trimmed], ["switch", "-c", trimmed, ...(start === undefined ? [] : [start])]] };
 }
 
 /** The arguments that delete a local branch: `-d` refuses one that is not merged, `-D` drops it anyway. */

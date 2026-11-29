@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRANCH_ARGS, DIRTY_ARGS, createPlan, deletePlan, notFullyMerged, unmergedCountArgs, groupBranches, headLabel, isFolded, parseBranches, rowCounts, switchPlan, toggleFolded, type Branch } from "../../src/list/branches.ts";
+import { BRANCH_ARGS, DIRTY_ARGS, checkoutPlan, createPlan, deletePlan, notFullyMerged, unmergedCountArgs, groupBranches, headLabel, isFolded, parseBranches, rowCounts, switchPlan, toggleFolded, type Branch } from "../../src/list/branches.ts";
 
 const line = (head: string, ref: string, upstream = "", track = "") => [head, ref, upstream, track].join("\t");
 const out = (...lines: string[]) => lines.join("\n") + "\n";
@@ -146,13 +146,59 @@ describe("branch switch", () => {
     assert.deepEqual(switchPlan("", remote("origin/main"), all), { kind: "none" });
   });
 
-  it("creates a branch after checking its name", () => {
-    assert.deepEqual(createPlan("feat/x"), { kind: "run", steps: [["check-ref-format", "--branch", "feat/x"], ["switch", "-c", "feat/x"]] });
+});
+
+describe("create plan", () => {
+  const sha = "abc1234def5678abc1234def5678abc1234def56";
+
+  it("creates a branch after checking its name, trimmed", () => {
+    assert.deepEqual(createPlan("  dev  "), { kind: "run", steps: [["check-ref-format", "--branch", "dev"], ["switch", "-c", "dev"]] });
   });
 
-  it("refuses a name starting with a dash and an empty name before any step", () => {
-    assert.equal(createPlan("-x").kind, "refused");
-    assert.equal(createPlan("  ").kind, "refused");
+  it("refuses an empty name and a name starting with a dash before any step", () => {
+    assert.deepEqual(createPlan(""), { kind: "refused", message: "Enter a branch name" });
+    assert.deepEqual(createPlan("   "), { kind: "refused", message: "Enter a branch name" });
+    assert.deepEqual(createPlan("-x"), { kind: "refused", message: "A branch name cannot start with a dash" });
+  });
+
+  it("starts the branch at a commit when one is given", () => {
+    assert.deepEqual(createPlan("dev", sha), { kind: "run", steps: [["check-ref-format", "--branch", "dev"], ["switch", "-c", "dev", sha]] });
+  });
+
+  it("refuses the same names when a commit is given", () => {
+    assert.deepEqual(createPlan(" ", sha), { kind: "refused", message: "Enter a branch name" });
+    assert.deepEqual(createPlan("-x", sha), { kind: "refused", message: "A branch name cannot start with a dash" });
+  });
+});
+
+describe("checkout plan", () => {
+  const sha = "abc1234def5678abc1234def5678abc1234def56";
+  const dirty = (...paths: string[]) => paths.map(p => ` M ${p}\0`).join("");
+
+  it("detaches at the commit when no tracked file has changes", () => {
+    assert.deepEqual(checkoutPlan("", sha), { kind: "run", steps: [["switch", "--detach", sha]] });
+  });
+
+  it("blocks on one dirty path and names it with the short sha", () => {
+    assert.deepEqual(checkoutPlan(dirty("a"), sha), { kind: "blocked", message: "Commit or stash your changes before checking out abc1234: a" });
+  });
+
+  it("names three dirty paths without an ellipsis", () => {
+    assert.deepEqual(checkoutPlan(dirty("a", "b", "c"), sha), { kind: "blocked", message: "Commit or stash your changes before checking out abc1234: a, b, c" });
+  });
+
+  it("names the first three of four dirty paths and an ellipsis", () => {
+    assert.deepEqual(checkoutPlan(dirty("a", "b", "c", "d"), sha), { kind: "blocked", message: "Commit or stash your changes before checking out abc1234: a, b, c…" });
+  });
+
+  it("lets untracked files through, since the status read leaves them out", () => {
+    const dir = mkdtempSync(join(tmpdir(), "dirty-"));
+    try {
+      const git = (...args: string[]) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" });
+      git("init", "-q");
+      writeFileSync(join(dir, "untracked"), "x");
+      assert.equal(checkoutPlan(git(...DIRTY_ARGS), sha).kind, "run");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
 

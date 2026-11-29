@@ -7,7 +7,7 @@ import { spaces, panes, focused, exec, run, shared, setShared, watchFolder, them
 import { arrowDirection, diffTarget, nextSelection, nextTargets, paneProps, panelLocation, totals, renamedKey, TARGETS_KEY, EARLIER_TARGETS_KEY } from "./target.ts";
 import { FOLDED_KEY, createPlan, groupBranches, isFolded, rowCounts, toggleFolded, type Branch, type Labeled } from "./branches.ts";
 import { CONFIRMED_KEY, deleteProps, nextSeq, parseConfirmProps, pendingRequest, removeWorktreeProps, type Action, type ConfirmProps } from "./confirm.ts";
-import { FAILED, commitChanges, createBranch, dropDialog, loadChanges, noteOf, restoreFailure, restoreIndexed, runRequest, stashChanges, switchBranch, syncBranch, type Loaded, type Sync } from "./ops.ts";
+import { FAILED, checkoutCommit, commitChanges, createBranch, createBranchAt, dropDialog, loadChanges, noteOf, restoreFailure, restoreIndexed, runRequest, stashChanges, switchBranch, syncBranch, type Loaded, type Sync } from "./ops.ts";
 import type { Stash } from "./stashes.ts";
 import { baseName, removable, worktreeAction, worktreeLabel, worktreeMarkers, type Worktree } from "./worktrees.ts";
 import { PAGE, graphFolded, hasMore, layoutGraph, toggleGraph, type Commit, type ResetMode, type Row } from "./graph.ts";
@@ -47,6 +47,13 @@ const SYNC_BUTTONS: readonly { kind: Sync; icon: string; label: string; busy: st
   { kind: "push", icon: "⇡", label: "Push", busy: "Pushing…" },
 ];
 
+/** Creates the branch at `start` when one is given (returning the reason it did not run), else from HEAD by the plan's steps. */
+const makeBranch = async (root: string, on: string | null, name: string, steps: string[][], start: string | undefined): Promise<string | undefined> => {
+  if (start !== undefined) return createBranchAt(exec, root, on, name, start);
+  await createBranch(exec, root, on, steps);
+  return undefined;
+};
+
 const figure = (text: string, color: Hex) => div().text_size(11).text_color(color).child(text);
 
 const header = (files: readonly FileChange[], t: Colors) => {
@@ -80,6 +87,8 @@ class Changes extends View {
   private worktrees: Worktree[] = [];
   private head: string | undefined;
   private naming = false;
+  /** The full sha the open name row creates its branch at; none for the "+" row, which branches from HEAD. */
+  private startAt: string | undefined;
   private nameFocused = false;
   private nameInput!: InputState;
   private stashes: Stash[] = [];
@@ -392,13 +401,28 @@ class Changes extends View {
     if (handlers !== undefined && Object.hasOwn(handlers, item)) handlers[item]?.();
   }
 
+  /** Detaches HEAD at the commit unless a tracked file has changes; the reason shows in the note. */
+  private checkout(sha: string, cx: Context): void {
+    if (this.root === null || !this.idle()) return;
+    const root = this.root, on = this.on, context = this.context;
+    this.busy = true; this.note = null;
+    cx.spawn(async cx => {
+      try {
+        const blocked = await checkoutCommit(exec, root, on, sha);
+        if (blocked !== undefined && key() === context) this.note = blocked;
+      } catch (e) { if (key() === context) this.note = `Check out failed: ${String(e)}`; }
+      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+    });
+    cx.notify();
+  }
+
   /** The handler of each item id of the row's menu, none when the row is no longer listed. */
   private handlersOf(target: MenuTarget, at: { root: string; on: string | null }, cx: Context): Record<string, () => void> | undefined {
     if (target.kind === "branch") return this.branchHandlers(target, cx);
     if (target.kind === "stash") return this.stashHandlers(target.sha, cx);
     if (target.kind === "worktree") return this.worktreeHandlers(target.path, cx);
     const reset = (mode: ResetMode) => () => this.runAction({ kind: "reset", ...at, sha: target.sha, mode }, cx);
-    const commit: Record<CommitItemId, () => void> = { "copy-sha": () => cx.write_to_clipboard(target.sha), "reset-soft": reset("soft"), "reset-mixed": reset("mixed"), "reset-hard": reset("hard") };
+    const commit: Record<CommitItemId, () => void> = { "copy-sha": () => cx.write_to_clipboard(target.sha), "checkout": () => this.checkout(target.sha, cx), "branch-here": () => this.openNaming(cx, target.sha), "reset-soft": reset("soft"), "reset-mixed": reset("mixed"), "reset-hard": reset("hard") };
     return commit;
   }
 
@@ -417,8 +441,9 @@ class Changes extends View {
     return worktree && { open: () => this.openWorktree(worktree, cx), "copy-path": () => cx.write_to_clipboard(worktree.path), remove: () => this.askRemove(worktree) };
   }
 
-  private openNaming(cx: Context): void {
-    this.naming = true; this.note = null;
+  /** Opens the name row; with `start` the branch is created at that commit, without it from HEAD. */
+  private openNaming(cx: Context, start?: string): void {
+    this.naming = true; this.note = null; this.startAt = start;
     if (isFolded(shared(FOLDED_KEY), "branches")) this.toggle("branches", cx);
     this.nameInput.focus();
     cx.notify();
@@ -426,7 +451,7 @@ class Changes extends View {
 
   /** Closes the name row; when its input has focus, focus returns to the list so the arrow keys work again. */
   private leaveNaming(): void {
-    this.naming = false; this.nameInput.set_value("");
+    this.naming = false; this.startAt = undefined; this.nameInput.set_value("");
     if (!this.nameFocused) return;
     this.nameFocused = false;
     this.handle.focus();
@@ -437,7 +462,12 @@ class Changes extends View {
     cx.notify();
   }
 
-  /** Creates the named branch and switches to it; an empty name closes the row, and a name git rejects stays in the row with git's message. */
+  /** Closes the name row once the branch exists; when it was not created, keeps the row and shows why. */
+  private endNaming(reason: string | undefined): void {
+    if (reason === undefined) this.leaveNaming(); else this.note = reason;
+  }
+
+  /** Creates the named branch (at the remembered commit, else from HEAD) and switches to it; a start commit with tracked changes keeps the row and shows the reason; an empty name closes the row, and a name git rejects stays in the row with git's message. */
   private create(cx: Context): void {
     const name = this.nameInput.value();
     if (!name.trim()) { this.closeNaming(cx); return; }
@@ -445,12 +475,12 @@ class Changes extends View {
     const plan = createPlan(name);
     if (plan.kind === "refused") { this.note = plan.message; cx.notify(); return; }
     if (plan.kind !== "run") return;
-    const root = this.root, on = this.on, context = this.context;
+    const root = this.root, on = this.on, context = this.context, start = this.startAt;
     this.busy = true; this.note = null;
     cx.spawn(async cx => {
       try {
-        await createBranch(exec, root, on, plan.steps);
-        if (key() === context) this.leaveNaming();
+        const blocked = await makeBranch(root, on, name, plan.steps, start);
+        if (key() === context) this.endNaming(blocked);
       } catch (e) { if (key() === context) this.note = `Cannot create the branch: ${String(e)}`; }
       finally { this.busy = false; this.refresh(cx); cx.notify(); }
     });

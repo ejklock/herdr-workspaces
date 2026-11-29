@@ -1,10 +1,10 @@
-import type { Branch } from "./branches.ts";
+import { shortSha, type Branch } from "./branches.ts";
 import { removable, type Worktree } from "./worktrees.ts";
 
 const BRANCH_ITEM_IDS = ["switch", "copy-name", "delete"] as const;
 const STASH_ITEM_IDS = ["apply", "pop", "drop"] as const;
 const WORKTREE_ITEM_IDS = ["open", "copy-path", "remove"] as const;
-const COMMIT_ITEM_IDS = ["copy-sha", "reset-soft", "reset-mixed", "reset-hard"] as const;
+const COMMIT_ITEM_IDS = ["copy-sha", "checkout", "branch-here", "reset-soft", "reset-mixed", "reset-hard"] as const;
 
 /** The item ids of a branch row's menu. */
 export type BranchItemId = typeof BRANCH_ITEM_IDS[number];
@@ -34,8 +34,6 @@ export type MenuPick = { root: string; on: string | null; target: MenuTarget; it
 /** The shared key where a menu records the item picked, as `{ seq, pick }`. */
 export const PICKED_KEY = "editor-changes.picked";
 
-const shortSha = (sha: string): string => sha.slice(0, 7);
-
 /** The items of a branch row: Delete only for a local branch that is not the current one, Switch only when it is not current. */
 export function branchMenu({ current, remote }: Pick<Branch, "current" | "remote">): MenuItem<BranchItemId>[] {
   const items: MenuItem<BranchItemId>[] = [];
@@ -62,11 +60,13 @@ export function worktreeMenu(w: Worktree): MenuItem<WorktreeItemId>[] {
   return items;
 }
 
-/** The items of a commit row: copy its SHA and the three resets to it. */
+/** The items of a commit row: copy its SHA, check it out detached, branch from it and the three resets to it. */
 export function commitMenu(sha: string): MenuItem<CommitItemId>[] {
   const short = shortSha(sha);
   return [
     { id: "copy-sha", label: "Copy SHA" },
+    { id: "checkout", label: "Check out" },
+    { id: "branch-here", label: "Create branch here…" },
     { id: "reset-soft", label: `Soft reset to ${short}` },
     { id: "reset-mixed", label: `Mixed reset to ${short}` },
     { id: "reset-hard", label: `Hard reset to ${short}…`, tone: "danger" },
