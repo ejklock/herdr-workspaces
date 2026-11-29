@@ -3,7 +3,7 @@ type: Issue
 title: Changes view sections stack as an accordion below the commit box with context menus
 description: Moves Branches, Stashes, Worktrees and Graph to an accordion below the commit box and gives each of their rows a right-click menu of actions.
 status: in-progress
-blocked_by: [0031]
+blocked_by: []
 timestamp: 2026-11-29T14:56:29Z
 ---
 
@@ -30,6 +30,8 @@ Today `plugins/editor/src/list/main.ts › list` renders the changed files and t
 - A stash row keeps Apply, Pop and Drop only in its menu; the hover buttons go. Owner, 2026-11-29. Not taken: hover buttons plus the menu.
 - One generic menu role replaces the `reset-menu` role: it gets the items and records the chosen action in `CONFIRMED_KEY`, as the reset menu does. Session judgment, 2026-11-29.
 - The menus with today's actions and copy ship first; the git operations that are new (checkout, create, cherry-pick, revert, rename, merge) ship after the git port of ADR 0006, so each lands with fake-git tests. Session judgment, 2026-11-29.
+- A commit's menu offers Check out (`git switch --detach <sha>`) and Create branch here… (the Branches section's name row, then `git switch -c <name> <sha>`, like "+"); both refuse with a note while a tracked file has changes, as switching branches does, and neither asks first. Order: Copy SHA, Check out, Create branch here…, then the resets. Session judgment, 2026-11-29. Not taken: a confirmation before a detached checkout; creating the branch without switching to it.
+- S3 ships as reviewed; the name row's early refusal and its commit cue, plus the review nits, follow as S6. Owner, 2026-11-29. Not taken: a short round before shipping; a draft only.
 
 ### Acceptance
 
@@ -42,6 +44,7 @@ Today `plugins/editor/src/list/main.ts › list` renders the changed files and t
 
 - S1: accordion below the commit box with a draggable divider | files: plugins/editor/src/list/main.ts, plugins/editor/src/list/split.ts, plugins/editor/tests/list/, plugins/editor/README.md | after: none
 - S2: one generic menu role; right-click menus on branch, stash, worktree and commit rows with today's actions and copy; stash hover buttons removed | files: plugins/editor/src/list/main.ts, plugins/editor/src/list/confirm.ts, plugins/editor/src/list/menus.ts, plugins/editor/tests/list/, plugins/editor/README.md | after: S1
-- S3: check out a commit and create a branch at it | files: to frame after ADR 0006's git port | after: S2
+- S3: check out a commit and create a branch at it | files: plugins/editor/src/list/branches.ts, plugins/editor/src/list/ops.ts, plugins/editor/src/list/menus.ts, plugins/editor/src/list/main.ts, plugins/editor/tests/list/, plugins/editor/README.md | after: S2
 - S4: cherry-pick and revert a commit, with conflicts reported | files: to frame after S3 | after: S3
 - S5: rename a branch and merge it into the current one, with conflicts reported | files: to frame after S3 | after: S3
+- S6: Create branch here… refuses before opening the name row while a tracked file has changes and shows the commit it starts at; `switchBranch` reuses the status read; a failing status read in `createBranchAt` gets its test | files: plugins/editor/src/list/main.ts, plugins/editor/src/list/ops.ts, plugins/editor/tests/list/ops.test.ts | after: S3

@@ -1,9 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { HeadMoved, StashChanged, noteOf, restoreFailure, restoreIndexed, runRequest } from "../../src/list/ops.ts";
+import { HeadMoved, StashChanged, checkoutCommit, createBranchAt, noteOf, restoreFailure, restoreIndexed, runRequest } from "../../src/list/ops.ts";
 import { READ_FLAGS } from "../../src/kernel/git.ts";
 import type { Exec, ExecResult } from "../../src/kernel/exec.ts";
-import { deletePlan, unmergedCountArgs } from "../../src/list/branches.ts";
+import { DIRTY_ARGS, deletePlan, unmergedCountArgs } from "../../src/list/branches.ts";
 import { changedFilesArgs, removeArgs } from "../../src/list/worktrees.ts";
 import { aheadCountArgs, currentBranchArgs, headArgs, resetArgs, safetyStashArgs, savableChangesArgs } from "../../src/list/graph.ts";
 import { STASH_CHANGED, stashApplyArgs, stashApplyNoIndexArgs, stashDropArgs, stashPopArgs, stashPopNoIndexArgs, stashRevArgs } from "../../src/list/stashes.ts";
@@ -264,5 +264,63 @@ describe("indexed restore", () => {
     const { exec, calls } = fake();
     await restoreIndexed(exec, root, on, "apply", stash);
     assert.deepEqual(calls, [{ kind: "run", args: stashApplyArgs(sha) }]);
+  });
+});
+
+describe("commit checkout", () => {
+  const sha = "abc1234def5678abc1234def5678abc1234def56";
+  const detach = ["switch", "--detach", sha];
+
+  it("reads the tracked status once, then detaches at the commit when it is clean", async () => {
+    const { exec, calls } = fake();
+    assert.equal(await checkoutCommit(exec, root, on, sha), undefined);
+    assert.deepEqual(reads(calls), [DIRTY_ARGS]);
+    assert.deepEqual(runs(calls), [detach]);
+  });
+
+  it("returns the blocked message and runs nothing when a tracked file has changes", async () => {
+    const { exec, calls } = fake(a => (is(a, DIRTY_ARGS) ? ok(" M a\0 M b\0") : undefined));
+    assert.equal(await checkoutCommit(exec, root, on, sha), "Commit or stash your changes before checking out abc1234: a, b");
+    assert.deepEqual(runs(calls), []);
+  });
+
+  it("rejects and runs nothing when the status read fails", async () => {
+    const { exec, calls } = fake(a => (is(a, DIRTY_ARGS) ? refused("fatal: not a git repository\n") : undefined));
+    await assert.rejects(checkoutCommit(exec, root, on, sha), (e: unknown) => message(e) === "fatal: not a git repository");
+    assert.deepEqual(runs(calls), []);
+  });
+
+  it("rejects with git's message when git refuses the switch", async () => {
+    const { exec } = fake((_a, k) => (k === "run" ? refused("fatal: invalid reference: " + sha) : undefined));
+    await assert.rejects(checkoutCommit(exec, root, on, sha), /fatal: invalid reference/);
+  });
+});
+
+describe("branch at commit", () => {
+  const sha = "abc1234def5678abc1234def5678abc1234def56";
+
+  it("checks the name then switches to a new branch at the commit, in that order", async () => {
+    const { exec, calls } = fake();
+    assert.equal(await createBranchAt(exec, root, on, "dev", sha), undefined);
+    assert.deepEqual(runs(calls), [["check-ref-format", "--branch", "dev"], ["switch", "-c", "dev", sha]]);
+  });
+
+  it("returns the blocked message and runs nothing when a tracked file has changes", async () => {
+    const { exec, calls } = fake(a => (is(a, DIRTY_ARGS) ? ok(" M a\0") : undefined));
+    assert.equal(await createBranchAt(exec, root, on, "dev", sha), "Commit or stash your changes before creating a branch at abc1234: a");
+    assert.deepEqual(runs(calls), []);
+  });
+
+  it("returns the refusal and reads nothing for an empty or dash-leading name", async () => {
+    const { exec, calls } = fake();
+    assert.equal(await createBranchAt(exec, root, on, "  ", sha), "Enter a branch name");
+    assert.equal(await createBranchAt(exec, root, on, "-x", sha), "A branch name cannot start with a dash");
+    assert.deepEqual(calls, []);
+  });
+
+  it("rejects and never switches when the name check fails", async () => {
+    const { exec, calls } = fake(a => (a[0] === "check-ref-format" ? refused("fatal: 'a..b' is not a valid branch name") : undefined));
+    await assert.rejects(createBranchAt(exec, root, on, "a..b", sha), /not a valid branch name/);
+    assert.deepEqual(runs(calls).map(a => a[0]), ["check-ref-format"]);
   });
 });
