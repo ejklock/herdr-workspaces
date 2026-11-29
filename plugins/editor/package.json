@@ -7,6 +7,7 @@
   "scripts": {
     "prebuild": "bin/copy-types && bin/copy-highlight",
     "build": "tsc -p tsconfig.json && tsc -p tsconfig.files.json && tsc -p tsconfig.diff.json && tsc -p tsconfig.list.json",
+    "emit": "bin/copy-highlight && bin/emit",
     "install:files": "npm run build && bin/install-files \"$HOME/.config/herdr-app\"",
     "pretypecheck": "bin/copy-types",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.files.json --noEmit && tsc -p tsconfig.diff.json --noEmit && tsc -p tsconfig.list.json --noEmit && tsc -p tsconfig.test.json",

@@ -150,7 +150,7 @@ bin/install <scratch app home>
 herdr-app check <scratch app home>/mods/workspaces
 ```
 
-A release is a `vX.Y.Z` tag, a GitHub release and the npm version `X.Y.Z`: set `version` in `package.json`, then `npm publish` builds the editor plugin first (`prepack`), so it needs a Herdr app home with its type files.
+A release is a `vX.Y.Z` tag, a GitHub release and the npm version `X.Y.Z`. Set `version` in `package.json` (the lockfile follows with `npm install --package-lock-only`), merge, then push the tag: `.github/workflows/release.yml` checks the tag against the version, runs the tests, installs the packed package into a scratch app home, creates the GitHub release and stages the version on npm through trusted publishing, to be approved with 2FA (`npm stage approve`, or the Staged Packages tab on npmjs.com). The runner has no Herdr, so it writes the editor's JavaScript with `npm run emit -w plugins/editor` (no type check, same output); the type check runs with the full build, on a machine with Herdr, before the merge.
 
 `RECIPE.md` is the brief another agent can build the layout from.
 
