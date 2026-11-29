@@ -1,0 +1,43 @@
+---
+type: Issue
+title: Migrate to a pure kernel and isolated arms per ADR 0006
+description: "Carries ADR 0006 in slices: a kernel Exec and git runner, the Changes list's git operations behind the git port with fake-git tests, the view split, the resource budget and the import rule."
+status: in-progress
+timestamp: 2026-11-29T16:29:40Z
+---
+
+## 0031. Migrate to a pure kernel and isolated arms per ADR 0006
+
+## What / Why
+
+ADR 0006 (accepted 2026-11-29) organizes the code as a pure kernel and four arms with injected ports. This issue carries the migration in shippable slices. Issue 0029's new git operations (its S3 to S5) wait for the git port, so each lands with fake-git tests.
+
+Today the Changes list's git work sits in `plugins/editor/src/list/main.ts`, which imports `herdr`, so it cannot load under node: 29 git call sites (`loadChanges`, `runGit`, `switchBranch`, `deleteBranch`, the stash, reset and worktree flows), the read flags `READ`, and `runGit`'s `env LC_ALL=C GIT_TERMINAL_PROMPT=0` prefix. The guards of the destructive flows have no test. The process-runner type is written three times: `Exec` (`src/list/target.ts`), `Loader.exec` (`src/changes/rows.ts`), `Host.exec` (`src/editor/document.ts`). With `rootDir: src`, `tsc` already emits whatever a mod imports from `src/` into that mod's folder; `bin/install-files` copies the folders it names per mod (`install_mod editor-changes list vendor`).
+
+### Scope
+
+- The kernel folder `plugins/editor/src/kernel/` with the `Exec` contract and the git runner, emitted into and installed with each mod that uses it.
+- The Changes list's git operations move out of the view into a module over the git port, with fake-git tests of the destructive guards.
+- The Changes view splits into sections, dialogs and router.
+- The version control resource budget from the advisor review.
+- The other arms adopt the kernel `Exec`, with an import-rule test.
+
+### Decision
+
+- Slice order follows the advisor's migration list in ADR 0006's Consequences; the kernel starts with the Changes list only, and the editor and diff arms adopt it in a later slice so each slice touches one arm. Session judgment, 2026-11-29.
+- The kernel git runner has two methods, `read` (with the read flags) and `run` (with the C locale and no prompt); the `rev-parse --show-toplevel` that found the repository now carries the read flags, which only keep git from taking index locks or writing an fsmonitor cookie. Session judgment, 2026-11-29. Not taken: a third `bare` method to keep that one call's exact arguments.
+
+### Acceptance
+
+- `plugins/editor/src/kernel/` has no `herdr` import and is installed with each mod that imports it.
+- The destructive git flows (branch delete, stash drop and pop, hard reset, worktree remove) have tests against a fake `Exec`.
+- An import-rule test fails when an arm imports another arm or a non-view file imports `herdr`.
+- Each slice keeps the plugin suite, the five editor type checks and the quality gate green.
+
+### Plan
+
+- S1: kernel `Exec` contract and `gitAt` git runner, used by the Changes list; installed with editor-changes | files: plugins/editor/src/kernel/exec.ts, plugins/editor/src/kernel/git.ts, plugins/editor/src/list/main.ts, plugins/editor/src/list/target.ts, plugins/editor/src/list/sync.ts, plugins/editor/bin/install-files, plugins/editor/tests/kernel/ | after: none
+- S2: the Changes list's git operations move to plugins/editor/src/list/ops.ts over the git port, with fake-git tests of the destructive guards | files: plugins/editor/src/list/ops.ts, plugins/editor/src/list/main.ts, plugins/editor/tests/list/ | after: S1
+- S3: the Changes view splits into sections, dialogs and router (pure move) | files: plugins/editor/src/list/ | after: S2
+- S4: version control resource budget (refs fingerprint, coalesced watch events, virtualized graph, branch grouping, memoized word diff, bounded syntax cache) | files: to frame after S3 | after: S3
+- S5: editor and diff arms adopt the kernel `Exec`; import-rule test | files: to frame after S1 | after: S1

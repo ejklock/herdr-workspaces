@@ -36,6 +36,8 @@ mkdirSync("mods/editor-changes/list", { recursive: true });
 writeFileSync("mods/editor-changes/list/main.js", "built list/main.js");
 mkdirSync("mods/editor-changes/vendor", { recursive: true });
 writeFileSync("mods/editor-changes/vendor/vscode-scm-history.js", "built vendor/vscode-scm-history.js");
+mkdirSync("mods/editor-changes/kernel", { recursive: true });
+writeFileSync("mods/editor-changes/kernel/git.js", "built kernel/git.js");
 mkdirSync("mods/editor-diff/changes", { recursive: true });
 writeFileSync("mods/editor-diff/changes/pane.js", "built changes/pane.js");
 mkdirSync("mods/editor-diff/vendor", { recursive: true });
@@ -618,7 +620,7 @@ test("the real repository installs every mod with its built output", () => {
   assert.equal(run.status, 0, run.stderr);
   const mods = join(home, "mods");
   assert.deepEqual(readdirSync(mods).sort(), ["editor", "editor-changes", "editor-diff", "editor-files", "workspaces"]);
-  for (const path of ["editor/editor/main.js", "editor/format/index.js", "editor-files/files/main.js", "editor-files/icons", "editor-changes/list/main.js", "editor-changes/vendor/vscode-scm-history.js", "editor-diff/changes/pane.js", "workspaces/main.js"]) {
+  for (const path of ["editor/editor/main.js", "editor/format/index.js", "editor-files/files/main.js", "editor-files/icons", "editor-changes/list/main.js", "editor-changes/vendor/vscode-scm-history.js", "editor-changes/kernel/git.js", "editor-diff/changes/pane.js", "workspaces/main.js"]) {
     assert.ok(existsSync(join(mods, path)), path);
   }
   assert.match(installedLayout(home), /"mod": "editor-files"/);

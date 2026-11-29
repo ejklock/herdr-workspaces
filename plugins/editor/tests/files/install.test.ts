@@ -43,6 +43,7 @@ beforeEach(() => {
   for (const mod of ["editor-changes", "editor-diff"]) for (const name of ["main.js", "mod.json"]) write(join(repo, "mods", mod, name), `src ${mod} ${name}`);
   write(join(repo, "mods", "editor-changes", "list", "main.js"), "built list/main.js");
   write(join(repo, "mods", "editor-changes", "vendor", "vscode-scm-history.js"), "built vendor/vscode-scm-history.js");
+  write(join(repo, "mods", "editor-changes", "kernel", "git.js"), "built kernel/git.js");
   write(join(repo, "mods", "editor-changes", "gpui-kit.d.ts"), "not shipped");
   write(join(repo, "mods", "editor-diff", "changes", "pane.js"), "built changes/pane.js");
   write(join(repo, "mods", "editor-diff", "changes", "pane.test.js"), "not shipped");
@@ -368,7 +369,7 @@ describe("installing editor-changes and editor-diff", () => {
     const run = install(home);
     assert.equal(run.status, 0, run.stderr);
     for (const mod of ["editor-changes", "editor-diff"]) assert.equal(lstatSync(modTarget(mod)()).isSymbolicLink(), false);
-    assert.deepEqual(tree(modTarget("editor-changes")()), [".installed-from", "list/main.js", "main.js", "mod.json", "vendor/vscode-scm-history.js"].sort());
+    assert.deepEqual(tree(modTarget("editor-changes")()), [".installed-from", "kernel/git.js", "list/main.js", "main.js", "mod.json", "vendor/vscode-scm-history.js"].sort());
     assert.deepEqual(tree(modTarget("editor-diff")()), [".installed-from", "changes/pane.js", "main.js", "mod.json", "vendor/LICENSE-highlight.js.txt", "vendor/highlight.js"].sort());
     assert.equal(readFileSync(modTarget("editor-changes")(".installed-from"), "utf8"), "herdr-workspaces");
     assert.equal(readFileSync(modTarget("editor-diff")(".installed-from"), "utf8"), "herdr-workspaces");
@@ -495,6 +496,7 @@ describe("which marker counts as the project's", () => {
     for (const mod of ["editor-changes", "editor-diff"]) for (const name of ["main.js", "mod.json"]) write(join(second, "mods", mod, name), "second");
     write(join(second, "mods", "editor-changes", "list", "main.js"), "second");
     write(join(second, "mods", "editor-changes", "vendor", "vscode-scm-history.js"), "second");
+    write(join(second, "mods", "editor-changes", "kernel", "git.js"), "second");
     write(join(second, "mods", "editor-diff", "changes", "pane.js"), "second");
     write(join(second, "mods", "editor-diff", "vendor", "highlight.js"), "second");
     const run = spawnSync("sh", [join(second, "bin", "install-files"), home], { encoding: "utf8" });
@@ -584,5 +586,30 @@ describe("installing over earlier my- folders", () => {
     const run = install(home);
     assert.notEqual(run.status, 0);
     assert.ok(existsSync(earlier("my-diff")));
+  });
+});
+
+describe("installing the kernel with editor-changes", () => {
+  it("copies the kernel folder as real files and removes a file gone from the source on a rerun", () => {
+    const extra = join(repo, "mods", "editor-changes", "kernel", "exec.js");
+    write(extra, "built kernel/exec.js");
+    const run = install(home);
+    assert.equal(run.status, 0, run.stderr);
+    const copy = modTarget("editor-changes")("kernel/exec.js");
+    assert.ok(existsSync(copy));
+    assert.equal(lstatSync(copy).isSymbolicLink(), false);
+    assert.equal(readFileSync(copy, "utf8"), "built kernel/exec.js");
+    rmSync(extra);
+    assert.equal(install(home).status, 0);
+    assert.equal(existsSync(copy), false);
+  });
+
+  it("refuses when the kernel build output is missing, names npm run build and writes nothing", () => {
+    rmSync(join(repo, "mods", "editor-changes", "kernel", "git.js"));
+    const run = install(home);
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /kernel\/git\.js/);
+    assert.match(run.stderr, /npm run build/);
+    assert.equal(existsSync(join(home, "mods")), false);
   });
 });
