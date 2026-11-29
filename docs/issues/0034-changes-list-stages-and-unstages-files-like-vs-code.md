@@ -2,7 +2,7 @@
 type: Issue
 title: Changes list stages and unstages files like VS Code
 description: Splits the Changes list into Staged Changes and Changes with per-file stage and unstage, stage all and unstage all, and a commit of the index that asks before staging everything, following VS Code's git recipes.
-status: open
+status: in-progress
 timestamp: 2026-11-29T22:50:58Z
 ---
 
@@ -38,3 +38,9 @@ Research the same day (VS Code `extensions/git/src/` at commit 3aa5caffb9eb31566
 - Stage all and unstage all work, also on a repository with no commits.
 - Commit with staged files commits only them; with nothing staged it asks before staging all.
 - The plugin suite, the editor type checks and the quality gate pass; git operations are tested against a fake Exec.
+
+### Plan
+
+- S1: the status model keeps staged, unstaged and conflicted entries apart with per-side line counts, and ops stage, unstage, stage all and unstage all with VS Code's recipes | files: plugins/editor/src/list/status.ts, plugins/editor/src/list/ops.ts, plugins/editor/tests/list/status.test.ts, plugins/editor/tests/list/ops.test.ts | after: none
+- S2: the Changes list shows Merge, Staged Changes and Changes sections with per-file + and − and stage all / unstage all | files: plugins/editor/src/list/main.ts, plugins/editor/src/list/ops.ts, plugins/editor/README.md | after: S1
+- S3: Commit commits the index and asks "Stage all and commit?" when nothing is staged | files: plugins/editor/src/list/status.ts, plugins/editor/src/list/ops.ts, plugins/editor/src/list/main.ts, plugins/editor/src/list/confirm.ts | after: S2

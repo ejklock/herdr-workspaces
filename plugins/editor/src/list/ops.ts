@@ -9,7 +9,7 @@ import { NETWORK_TIMEOUT, fetchArgs, parseRemotes, pickRemote, publishArgs, pull
 import { STASH_CHANGED, STASH_LIST_ARGS, indexRefused, parseStashes, sameStash, stashApplyArgs, stashApplyNoIndexArgs, stashDropArgs, stashFilesArgs, stashPopArgs, stashPopNoIndexArgs, stashPushArgs, stashRevArgs, type Stash } from "./stashes.ts";
 import { WORKTREE_ARGS, changedFileCount, changedFilesArgs, hasChanges, parseWorktrees, removeArgs, type Worktree } from "./worktrees.ts";
 import { HEAD_MOVED, aheadCountArgs, currentBranchArgs, graphArgs, headArgs, parseGraph, resetArgs, safetyStashArgs, sameHead, savableChangesArgs, type Commit } from "./graph.ts";
-import { LIMIT, STATUS_ARGS, addStats, changeList, commitSteps, numstatArgs, untrackedPaths, type FileChange, type Stat } from "./status.ts";
+import { LIMIT, STATUS_ARGS, addStats, changeList, chunkPaths, commitSteps, numstatArgs, untrackedPaths, type FileChange, type Stat } from "./status.ts";
 
 type GitResult = { code: number; stdout: string; stderr: string };
 
@@ -292,6 +292,37 @@ export async function commitChanges(exec: Exec, root: string, on: string | null,
 /** Runs the steps that create a branch and switch to it. */
 export async function createBranch(exec: Exec, root: string, on: string | null, steps: string[][]): Promise<void> {
   await gitAt(exec, root, on).run(steps);
+}
+
+/**
+ * Stages the working-tree changes of the paths, taken literally (no glob or magic), in chunks of at most 30000 characters.
+ * Only paths with a working-tree change belong here: git aborts the whole add for a path whose deletion is already staged.
+ *
+ * @param paths - Repository-relative paths with a working-tree change or untracked.
+ * @throws Error with git's message at the first failing chunk; the next chunks do not run.
+ */
+export async function stageFiles(exec: Exec, root: string, on: string | null, paths: readonly string[]): Promise<void> {
+  await gitAt(exec, root, on).run(chunkPaths(paths).map(chunk => ["--literal-pathspecs", "add", "-A", "--", ...chunk]));
+}
+
+/**
+ * Unstages the paths, taken literally, in chunks of at most 30000 characters; `reset` also works before the first commit.
+ *
+ * @param paths - Repository-relative paths with a staged change.
+ * @throws Error with git's message at the first failing chunk; the next chunks do not run.
+ */
+export async function unstageFiles(exec: Exec, root: string, on: string | null, paths: readonly string[]): Promise<void> {
+  await gitAt(exec, root, on).run(chunkPaths(paths).map(chunk => ["--literal-pathspecs", "reset", "-q", "--", ...chunk]));
+}
+
+/** Stages every change of the working tree, untracked files and deletions included. */
+export async function stageAll(exec: Exec, root: string, on: string | null): Promise<void> {
+  await gitAt(exec, root, on).run([["add", "-A", "--", "."]]);
+}
+
+/** Unstages every staged change, also before the first commit. */
+export async function unstageAll(exec: Exec, root: string, on: string | null): Promise<void> {
+  await gitAt(exec, root, on).run([["reset", "-q"]]);
 }
 
 /** Applies or pops the stash without `--index`; a pop first checks the position still names the sha the dialog named. */

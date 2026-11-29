@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { changeList, untrackedPaths, numstatArgs, commitSteps, emptyMessage, statusLetter, addStats, type Stat } from "../../src/list/status.ts";
+import { changeList, untrackedPaths, numstatArgs, commitSteps, emptyMessage, statusLetter, addStats, splitChanges, STAGED_NUMSTAT_ARGS, WORKTREE_NUMSTAT_ARGS, type Stat } from "../../src/list/status.ts";
 
 const entry = (xy: string, path: string): string => `${xy} ${path}`;
 const listing = (...entries: string[]): string => entries.join("\0") + "\0";
@@ -86,4 +86,78 @@ describe("the message of an empty list", () => {
   it("shows loading while it loads", () => assert.equal(emptyMessage({ error: null, loading: true, root: "/w" }), "Loading changes…"));
   it("says there are no changes in a folder", () => assert.equal(emptyMessage({ error: null, loading: false, root: "/w" }), "No uncommitted changes"));
   it("says there is no folder without a root", () => assert.equal(emptyMessage({ error: null, loading: false, root: null }), "No folder"));
+});
+
+describe("staging model", () => {
+  const split = (xy: string, path = "p", stagedStats: Record<string, Stat> = {}, worktreeStats: Record<string, Stat> = {}, adds: Record<string, number> = {}) =>
+    splitChanges(listing(entry(xy, path)), stagedStats, worktreeStats, adds, 1000);
+  const file = (path: string, status: string, add = 0, del = 0) => ({ path, status, add, del });
+
+  it("puts an index-only change in staged alone", () => {
+    assert.deepEqual(split("M ", "a"), { staged: [file("a", "M")], changes: [], conflicts: [], limited: false });
+  });
+
+  it("puts a working-tree-only change in changes alone", () => {
+    assert.deepEqual(split(" M", "a"), { staged: [], changes: [file("a", "M")], conflicts: [], limited: false });
+  });
+
+  it("shows a file changed on both sides in both groups, each with its own counts", () => {
+    const got = split("MM", "a", { a: { add: 1, del: 2 } }, { a: { add: 3, del: 4 } });
+    assert.deepEqual(got.staged, [file("a", "M", 1, 2)]);
+    assert.deepEqual(got.changes, [file("a", "M", 3, 4)]);
+    assert.deepEqual(got.conflicts, []);
+  });
+
+  it("keeps an added file staged and its later edit in changes", () => {
+    const got = split("AM", "n");
+    assert.deepEqual([got.staged, got.changes], [[file("n", "A")], [file("n", "M")]]);
+  });
+
+  it("reads a staged and an unstaged deletion on their own sides", () => {
+    assert.deepEqual(split("D ", "d").staged, [file("d", "D")]);
+    assert.deepEqual(split("D ", "d").changes, []);
+    assert.deepEqual(split(" D", "d").changes, [file("d", "D")]);
+    assert.deepEqual(split(" D", "d").staged, []);
+  });
+
+  it("lists an untracked file in changes as an addition with its line count", () => {
+    assert.deepEqual(split("??", "u", {}, {}, { u: 7 }), { staged: [], changes: [file("u", "A", 7, 0)], conflicts: [], limited: false });
+  });
+
+  for (const xy of ["UU", "AA", "DD", "AU", "UA", "DU", "UD"]) {
+    it(`groups the conflict pair "${xy}" apart from staged and changes`, () => {
+      assert.deepEqual(split(xy, "c"), { staged: [], changes: [], conflicts: [file("c", "U")], limited: false });
+    });
+  }
+
+  it("counts a conflict from the working tree, where git reports its marker lines", () => {
+    assert.deepEqual(split("UU", "c", { c: { add: 9, del: 9 } }, { c: { add: 4, del: 0 } }).conflicts, [file("c", "U", 4, 0)]);
+  });
+
+  it("reads a type change as a modification on its side", () => {
+    assert.deepEqual(split(" T", "t").changes, [file("t", "M")]);
+    assert.deepEqual(split("T ", "t").staged, [file("t", "M")]);
+  });
+
+  it("keeps the binary mark of a side's count", () => {
+    assert.deepEqual(split("M ", "i", { i: { add: 0, del: 0, binary: true } }).staged, [{ path: "i", status: "M", add: 0, del: 0, binary: true }]);
+  });
+
+  it("keeps the order of the entries within each group", () => {
+    const got = splitChanges(listing(entry(" M", "z"), entry("M ", "y"), entry("??", "x"), entry("MM", "w")), {}, {}, {}, 1000);
+    assert.deepEqual(got.staged.map(f => f.path), ["y", "w"]);
+    assert.deepEqual(got.changes.map(f => f.path), ["z", "x", "w"]);
+  });
+
+  it("reads at most the limit entries and says when more existed", () => {
+    const text = listing(entry(" M", "a"), entry("M ", "b"), entry("??", "c"));
+    const got = splitChanges(text, {}, {}, {}, 2);
+    assert.deepEqual([got.staged.map(f => f.path), got.changes.map(f => f.path), got.limited], [["b"], ["a"], true]);
+    assert.equal(splitChanges(text, {}, {}, {}, 3).limited, false);
+  });
+
+  it("counts each side from its own numstat command, which also works before the first commit", () => {
+    assert.deepEqual(STAGED_NUMSTAT_ARGS, ["diff", "--cached", "--numstat", "-z", "--no-renames"]);
+    assert.deepEqual(WORKTREE_NUMSTAT_ARGS, ["diff", "--numstat", "-z", "--no-renames"]);
+  });
 });

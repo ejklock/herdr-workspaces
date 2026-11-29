@@ -1,7 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { HeadMoved, loadChanges, StashChanged, branchAtBlock, checkoutCommit, applyCommit, createBranchAt, mergeBranch, renameBranch, noteOf, restoreFailure, restoreIndexed, runRequest } from "../../src/list/ops.ts";
-import { READ_FLAGS } from "../../src/kernel/git.ts";
+import { HeadMoved, loadChanges, StashChanged, branchAtBlock, checkoutCommit, applyCommit, createBranchAt, mergeBranch, renameBranch, noteOf, restoreFailure, restoreIndexed, runRequest, stageFiles, unstageFiles, stageAll, unstageAll } from "../../src/list/ops.ts";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { READ_FLAGS, gitAt } from "../../src/kernel/git.ts";
+import { STATUS_ARGS, splitChanges } from "../../src/list/status.ts";
 import type { Exec, ExecResult } from "../../src/kernel/exec.ts";
 import { DIRTY_ARGS, deletePlan, unmergedCountArgs } from "../../src/list/branches.ts";
 import { changedFilesArgs, removeArgs } from "../../src/list/worktrees.ts";
@@ -32,6 +37,142 @@ const root = "/repo", on = null;
 const runs = (calls: Call[]): string[][] => calls.filter(c => c.kind === "run").map(c => c.args);
 const reads = (calls: Call[]): string[][] => calls.filter(c => c.kind === "read").map(c => c.args);
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+describe("stage ops", () => {
+  const CHUNK = 30000;
+  const lengthOf = (paths: string[]): number => paths.join(" ").length;
+  const pathsOf = (step: string[]): string[] => step.slice(step.indexOf("--") + 1);
+
+  it("stages the working-tree paths with one literal-pathspec add step", async () => {
+    const { exec, calls } = fake();
+    await stageFiles(exec, root, on, ["a", "b c"]);
+    assert.deepEqual(calls, [{ kind: "run", args: ["--literal-pathspecs", "add", "-A", "--", "a", "b c"] }]);
+  });
+
+  it("unstages the paths with one literal-pathspec quiet reset step", async () => {
+    const { exec, calls } = fake();
+    await unstageFiles(exec, root, on, ["a", "b c"]);
+    assert.deepEqual(calls, [{ kind: "run", args: ["--literal-pathspecs", "reset", "-q", "--", "a", "b c"] }]);
+  });
+
+  it("runs nothing for no paths", async () => {
+    const { exec, calls } = fake();
+    await stageFiles(exec, root, on, []);
+    await unstageFiles(exec, root, on, []);
+    assert.deepEqual(calls, []);
+  });
+
+  it("stages all with add -A over the whole tree and unstages all with a quiet reset", async () => {
+    const { exec, calls } = fake();
+    await stageAll(exec, root, on);
+    await unstageAll(exec, root, on);
+    assert.deepEqual(calls, [{ kind: "run", args: ["add", "-A", "--", "."] }, { kind: "run", args: ["reset", "-q"] }]);
+  });
+
+  for (const [name, op, verb] of [["stage", stageFiles, "add"], ["unstage", unstageFiles, "reset"]] as const) {
+    it(`splits the paths of ${name} past 30000 characters into ordered chunks, none dropped or repeated`, async () => {
+      const paths = Array.from({ length: 7 }, (_, i) => `${String(i)}${"x".repeat(9999)}`);
+      const { exec, calls } = fake();
+      await op(exec, root, on, paths);
+      const steps = runs(calls);
+      assert.ok(steps.length > 1);
+      for (const step of steps) {
+        assert.ok(step.includes(verb));
+        assert.ok(lengthOf(pathsOf(step)) <= CHUNK);
+      }
+      assert.deepEqual(steps.flatMap(pathsOf), paths);
+    });
+  }
+
+  it("keeps paths whose joined length is exactly 30000 characters in one step", async () => {
+    const paths = ["a".repeat(14999), "b".repeat(15000)];
+    const { exec, calls } = fake();
+    await stageFiles(exec, root, on, paths);
+    assert.deepEqual(runs(calls).map(pathsOf), [paths]);
+  });
+
+  it("gives a path longer than the limit a step of its own", async () => {
+    const long = "l".repeat(CHUNK + 5);
+    const { exec, calls } = fake();
+    await stageFiles(exec, root, on, ["a", long, "b"]);
+    assert.deepEqual(runs(calls).map(pathsOf), [["a"], [long], ["b"]]);
+  });
+
+  it("rejects with git's message at a failing step and never runs the next chunk", async () => {
+    const paths = Array.from({ length: 4 }, (_, i) => `${String(i)}${"x".repeat(14999)}`);
+    const { exec, calls } = fake(() => refused("fatal: pathspec 'x' did not match any files"));
+    await assert.rejects(stageFiles(exec, root, on, paths), e => message(e) === "fatal: pathspec 'x' did not match any files");
+    assert.equal(calls.length, 1);
+  });
+
+  it("reads no status of its own", async () => {
+    const { exec, calls } = fake();
+    await stageFiles(exec, root, on, ["a"]);
+    await unstageFiles(exec, root, on, ["a"]);
+    await stageAll(exec, root, on);
+    await unstageAll(exec, root, on);
+    assert.deepEqual(reads(calls), []);
+  });
+});
+
+describe("staging with git", () => {
+  const spawn: Exec = async (command, args = [], options) => {
+    const r = spawnSync(command, args, { cwd: options?.cwd, encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" } });
+    return { code: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
+  };
+
+  /** Runs the body in a fresh repository with no commits, removing its directory after. */
+  async function inRepo(body: (dir: string, git: (...args: string[]) => string) => Promise<void>): Promise<void> {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "staging-")));
+    const git = (...args: string[]): string => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8", stdio: "pipe", env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" } });
+    try {
+      git("init", "-q", "-b", "main");
+      await body(dir, git);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+
+  const model = async (dir: string) => {
+    const status = await gitAt(spawn, dir, null).read(STATUS_ARGS);
+    return splitChanges(status.stdout, {}, {}, {}, 1000);
+  };
+  const paths = (files: { path: string }[]): string[] => files.map(f => f.path);
+
+  it("stages all and unstages all with no commits, the files ending untracked again", async () => {
+    await inRepo(async (dir, git) => {
+      writeFileSync(join(dir, "a.txt"), "a\n");
+      writeFileSync(join(dir, "b.txt"), "b\n");
+      await stageAll(spawn, dir, null);
+      assert.equal(git("status", "--porcelain"), "A  a.txt\nA  b.txt\n");
+      await unstageAll(spawn, dir, null);
+      assert.equal(git("status", "--porcelain"), "?? a.txt\n?? b.txt\n");
+    });
+  });
+
+  it("moves a modified and an untracked file to staged and one back to changes", async () => {
+    await inRepo(async (dir, git) => {
+      writeFileSync(join(dir, "m.txt"), "one\n");
+      git("add", "-A");
+      git("commit", "-q", "-m", "first");
+      writeFileSync(join(dir, "m.txt"), "two\n");
+      writeFileSync(join(dir, "n.txt"), "new\n");
+      assert.deepEqual(paths((await model(dir)).changes), ["m.txt", "n.txt"]);
+      await stageFiles(spawn, dir, null, ["m.txt", "n.txt"]);
+      const staged = await model(dir);
+      assert.deepEqual([paths(staged.staged), paths(staged.changes)], [["m.txt", "n.txt"], []]);
+      await unstageFiles(spawn, dir, null, ["n.txt"]);
+      const back = await model(dir);
+      assert.deepEqual([paths(back.staged), paths(back.changes)], [["m.txt"], ["n.txt"]]);
+    });
+  });
+
+  it("stages a path with a glob character or a pathspec magic prefix literally, only that file", async () => {
+    await inRepo(async (dir, git) => {
+      for (const name of ["s*", "s1", ":(top)m", "m"]) writeFileSync(join(dir, name), "x\n");
+      await stageFiles(spawn, dir, null, ["s*", ":(top)m"]);
+      assert.equal(git("status", "--porcelain", "-z"), "A  :(top)m\0A  s*\0?? m\0?? s1\0");
+    });
+  });
+});
 
 describe("branch delete", () => {
   const action = (force: boolean) => ({ kind: "branch-delete" as const, root, on, name: "feat", force });
