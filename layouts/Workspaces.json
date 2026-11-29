@@ -26,31 +26,17 @@
           "window_drag": true
         },
         {
-          "id": "workspace-selector",
+          "id": "sidebar-header",
           "type": "block",
           "content": {
             "mod": "workspaces",
             "props": {
               "role": "chrome",
-              "selector": true
+              "header": true
             }
           },
           "size": {
-            "px": 69
-          }
-        },
-        {
-          "id": "sidebar-views-bar",
-          "type": "block",
-          "content": {
-            "mod": "workspaces",
-            "props": {
-              "role": "chrome",
-              "views": true
-            }
-          },
-          "size": {
-            "px": 40
+            "px": 64
           }
         },
         {

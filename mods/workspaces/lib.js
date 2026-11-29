@@ -668,3 +668,15 @@ export function nextSidebarView(active) {
   const index = SIDEBAR_VIEWS.findIndex((view) => view.id === active);
   return SIDEBAR_VIEWS[(index + 1) % SIDEBAR_VIEWS.length].id;
 }
+
+/** Whether the shared tab-panels list still shows the tab bar's Files and Changes buttons, so the header must empty it. */
+export const tabPanelsNeedReset = (value) => !(Array.isArray(value) && value.length === 0);
+
+/** Whether a shared "open in new window" request (`{ id, seq }`, `id` null for Default) came after the one a header already handled. */
+export const isNewWindowRequest = (value, handledSeq) => Number.isFinite(value?.seq) && value.seq > handledSeq;
+
+/** The seq for the next "open in new window" request: one above the stored request's, 1 when none is stored. Counting up, not a timestamp, keeps it above what a header already handled even if the clock is set back. */
+export const nextWindowRequestSeq = (stored) => (Number.isFinite(stored?.seq) ? stored.seq + 1 : 1);
+
+/** Switcher popup height: 5 px padding twice, the 9 px separator, a row per workspace plus Default, "New workspace…" and "Open in new window", within what a window can show. */
+export const switcherPopupHeight = (workspaces, rowHeight = 32) => Math.min(480, 10 + 9 + (workspaces + 3) * rowHeight);

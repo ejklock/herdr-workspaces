@@ -1,14 +1,15 @@
 // The workspace switcher popup: Default, every workspace (a check on the active one, an edit control),
-// and "New workspace…". Choosing one sets it active for this window; Default clears it.
-// Also holds what the selector row and the popup share: the active-workspace key and the live store (drawn from the last store read until the file is read).
+// "New workspace…" and "Open in new window". Choosing a workspace sets it active for this window; Default clears it.
+// Also holds what the header chip and the popup share: the active-workspace key and the live store (drawn from the last store read until the file is read).
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, shared, setShared, closeOverlay, openOverlay, props, appHome, readTextFile, watchFolder, exec } from "herdr";
-import { ensureStoreDir, readStoreOnce, storeHome, storePaths, storeFromShared, serializeStore, activeWorkspace, DEFAULT_ICON, WORKSPACE_COLORS, WORKSPACE_ICONS } from "./lib.js";
+import { ensureStoreDir, readStoreOnce, storeHome, storePaths, storeFromShared, serializeStore, activeWorkspace, switcherPopupHeight, nextWindowRequestSeq, DEFAULT_ICON, WORKSPACE_COLORS, WORKSPACE_ICONS } from "./lib.js";
 
 export const ACTIVE_KEY = "workspaces.active";
 export const ROW_HEIGHT = 32;
+export const OPEN_REQUEST_KEY = "workspaces.open-request";
 const STORE_CACHE_KEY = "workspaces.store";
 
 /** The color a workspace's icon is drawn in: the strong hue shared with the space avatars. */
@@ -45,8 +46,13 @@ export function openWorkspaceDialog(workspace) {
   openOverlay({ mod: "workspaces", kind: "dialog", width: 420, height: 500, props: { role: "dialog", ...workspace } });
 }
 
-/** Popup height for the switcher: 5 px padding twice, every row and the 9 px separator, within what a window can show. */
-export const switcherHeight = (store) => Math.min(480, 10 + 9 + (store.workspaces.length + 2) * ROW_HEIGHT);
+/** Popup height for the switcher, within what a window can show. */
+export const switcherHeight = (store) => switcherPopupHeight(store.workspaces.length, ROW_HEIGHT);
+
+const actionRow = (id, icon, label, pick) => h_flex().id(id).h(ROW_HEIGHT).px(8).gap(9).items_center().rounded(7).text_color(theme().foreground)
+  .hover((s) => s.bg(theme().hover)).cursor_pointer().on_click(pick)
+  .child(svg(`mods/workspaces/${icon}.svg`).size(14).flex_none().text_color(theme().muted))
+  .child(div().flex_1().child(label));
 
 export default class Switcher extends View {
   init(_props, cx) {
@@ -55,6 +61,13 @@ export default class Switcher extends View {
 
   choose(id) {
     setShared(ACTIVE_KEY, id ?? null);
+    closeOverlay(props().overlay);
+  }
+
+  // The header opens the window: a task started here would be cancelled with the popup.
+  // The seq counts up from the stored one, not a timestamp: a clock set back would otherwise write a seq the header ignores.
+  openWindow(id) {
+    setShared(OPEN_REQUEST_KEY, { id: id ?? null, seq: nextWindowRequestSeq(shared(OPEN_REQUEST_KEY)) });
     closeOverlay(props().overlay);
   }
 
@@ -81,9 +94,7 @@ export default class Switcher extends View {
           .child(svg("mods/workspaces/square-pen.svg").size(13)),
       ])))
       .child(div().mx(7).my(4).h(1).bg(t.border))
-      .child(h_flex().id("ws-new").h(ROW_HEIGHT).px(8).gap(9).items_center().rounded(7).text_color(t.foreground)
-        .hover((s) => s.bg(t.hover)).cursor_pointer().on_click(() => this.edit({}))
-        .child(svg("mods/workspaces/plus.svg").size(14).flex_none().text_color(t.muted))
-        .child(div().flex_1().child("New workspace…")));
+      .child(actionRow("ws-new", "plus", "New workspace…", () => this.edit({})))
+      .child(actionRow("ws-window", "window", "Open in new window", () => this.openWindow(active?.id)).tooltip("Open this workspace in a new Herdr window"));
   }
 }

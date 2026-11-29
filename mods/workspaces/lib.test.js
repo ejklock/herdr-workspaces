@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import {
   parseStore,
+  tabPanelsNeedReset,
+  isNewWindowRequest,
+  nextWindowRequestSeq,
+  switcherPopupHeight,
   SIDEBAR_VIEWS,
   nextSidebarView,
   storeHome,
@@ -1595,4 +1599,49 @@ test("sidebar view: a click moves to the next view and wraps at the end", () => 
 test("sidebar view: an unknown or missing active view goes to the first", () => {
   assert.equal(nextSidebarView("nope"), "sidebar-spaces");
   assert.equal(nextSidebarView(undefined), "sidebar-spaces");
+});
+
+test("tab panels: the header writes an empty list unless the key already holds one", () => {
+  for (const value of [undefined, null, ["files", "changes"], ["files"], "files"]) {
+    assert.equal(tabPanelsNeedReset(value), true, JSON.stringify(value));
+  }
+  assert.equal(tabPanelsNeedReset([]), false);
+});
+
+test("switcher height: counts every row, the separator and the padding, capped at 480", () => {
+  const cases = [[0, 115], [1, 147], [10, 435], [11, 467], [12, 480], [50, 480]];
+  for (const [workspaces, height] of cases) assert.equal(switcherPopupHeight(workspaces), height, `${workspaces} workspaces`);
+});
+
+test("window request: a request is new only when its seq is above the one the header handled", () => {
+  assert.equal(isNewWindowRequest({ id: "a", seq: 6 }, 5), true);
+  assert.equal(isNewWindowRequest({ id: null, seq: 6 }, 5), true);
+  assert.equal(isNewWindowRequest({ id: "a", seq: 5 }, 5), false);
+  assert.equal(isNewWindowRequest({ id: "a", seq: 4 }, 5), false);
+});
+
+test("window request: no request or a malformed value is never new", () => {
+  for (const value of [undefined, null, "a", 7, {}, { id: "a" }, { id: "a", seq: "9" }, { id: "a", seq: NaN }]) {
+    assert.equal(isNewWindowRequest(value, 5), false, JSON.stringify(value));
+  }
+});
+
+test("next window request seq follows the stored request and always counts as new", () => {
+  const cases = [
+    [undefined, 1],
+    [null, 1],
+    [{ id: "a", seq: 0 }, 1],
+    [{ id: "a", seq: 41 }, 42],
+    [{ id: null, seq: 41 }, 42],
+    [{ seq: "9" }, 1],
+    [{ seq: NaN }, 1],
+    [{ seq: Infinity }, 1],
+    ["text", 1],
+  ];
+  for (const [stored, expected] of cases) {
+    const next = nextWindowRequestSeq(stored);
+    assert.equal(next, expected);
+    const handled = Number.isFinite(stored?.seq) ? stored.seq : 0;
+    assert.equal(isNewWindowRequest({ seq: next }, handled), true);
+  }
 });
