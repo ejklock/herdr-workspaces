@@ -4,7 +4,8 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRANCH_ARGS, DIRTY_ARGS, applyPlan, checkoutPlan, conflictNote, stoppedOnConflict, createPlan, deletePlan, notFullyMerged, unmergedCountArgs, groupBranches, headLabel, isFolded, parseBranches, rowCounts, switchPlan, toggleFolded, type Branch } from "../../src/list/branches.ts";
+import { failureMessage } from "../../src/kernel/git.ts";
+import { BRANCH_ARGS, DIRTY_ARGS, applyPlan, checkoutPlan, conflictNote, mergeConflictNote, mergePlan, renamePlan, stoppedOnConflict, createPlan, deletePlan, notFullyMerged, unmergedCountArgs, groupBranches, headLabel, isFolded, parseBranches, rowCounts, switchPlan, toggleFolded, type Branch } from "../../src/list/branches.ts";
 
 const line = (head: string, ref: string, upstream = "", track = "") => [head, ref, upstream, track].join("\t");
 const out = (...lines: string[]) => lines.join("\n") + "\n";
@@ -328,8 +329,8 @@ describe("apply conflict", () => {
     try {
       execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
     } catch (e) {
-      const { stderr, stdout } = e as { stderr: string; stdout: string };
-      return [stderr, stdout].map(t => t.trim()).filter(Boolean).join("\n");
+      const { status, stderr, stdout } = e as { status: number; stderr: string; stdout: string };
+      return failureMessage({ code: status, stdout, stderr });
     }
     return "";
   };
@@ -379,5 +380,72 @@ describe("apply conflict", () => {
   it("words the note for a cherry-pick and for a revert with the short sha", () => {
     assert.equal(conflictNote("cherry-pick", sha), "Cherry-pick of abc1234 stopped on a conflict; resolve the files in the list, then commit.");
     assert.equal(conflictNote("revert", sha), "Revert of abc1234 stopped on a conflict; resolve the files in the list, then commit.");
+  });
+});
+
+describe("rename plan", () => {
+  it("checks the trimmed new name and then renames the branch", () => {
+    assert.deepEqual(renamePlan("dev", "  feat  "), { kind: "run", steps: [["check-ref-format", "--branch", "feat"], ["branch", "-m", "--", "dev", "feat"]] });
+  });
+
+  it("plans nothing when the name is unchanged, also around spaces", () => {
+    assert.deepEqual(renamePlan("dev", "dev"), { kind: "none" });
+    assert.deepEqual(renamePlan("dev", " dev "), { kind: "none" });
+  });
+
+  it("refuses an empty name and a name that starts with a dash", () => {
+    assert.deepEqual(renamePlan("dev", ""), { kind: "refused", message: "Enter a branch name" });
+    assert.deepEqual(renamePlan("dev", "-x"), { kind: "refused", message: "A branch name cannot start with a dash" });
+  });
+});
+
+describe("merge plan", () => {
+  const dirtyOf = (...paths: string[]) => paths.map(p => ` M ${p}\0`).join("");
+
+  it("merges the branch with no editor when no tracked file has changes", () => {
+    assert.deepEqual(mergePlan("", "origin/dev"), { kind: "run", steps: [["merge", "--no-edit", "origin/dev"]] });
+  });
+
+  it("blocks on a dirty path and names it", () => {
+    assert.deepEqual(mergePlan(dirtyOf("a"), "origin/dev"), { kind: "blocked", message: "Commit or stash your changes before merging origin/dev: a" });
+  });
+
+  it("names the first three dirty paths and an ellipsis past three", () => {
+    assert.deepEqual(mergePlan(dirtyOf("a", "b", "c", "d"), "dev"), { kind: "blocked", message: "Commit or stash your changes before merging dev: a, b, c…" });
+  });
+});
+
+describe("merge conflict", () => {
+  const mergeFailure = (cwd: string, args: string[]): string => {
+    try {
+      execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
+    } catch (e) {
+      const { status, stderr, stdout } = e as { status: number; stderr: string; stdout: string };
+      return failureMessage({ code: status, stdout, stderr });
+    }
+    return "";
+  };
+
+  it("recognizes the output of a real merge that conflicts", () => {
+    const dir = mkdtempSync(join(tmpdir(), "merge-conflict-"));
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "pipe", encoding: "utf8", env: { ...process.env, LC_ALL: "C" } }).trim();
+    try {
+      git("init", "-q", "-b", "main");
+      git("config", "user.email", "t@example.com"); git("config", "user.name", "t"); git("config", "commit.gpgsign", "false");
+      writeFileSync(join(dir, "a"), "base\n"); git("add", "a"); git("commit", "-qm", "base");
+      git("switch", "-qc", "dev");
+      writeFileSync(join(dir, "a"), "dev\n"); git("commit", "-qam", "dev");
+      git("switch", "-q", "main");
+      writeFileSync(join(dir, "a"), "main\n"); git("commit", "-qam", "main");
+      assert.equal(stoppedOnConflict(mergeFailure(dir, ["merge", "--no-edit", "dev"])), true);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it("words the note with the branch name", () => {
+    assert.equal(mergeConflictNote("dev"), "Merge of dev stopped on a conflict; resolve the files in the list, then commit.");
+  });
+
+  it("does not take an unknown branch for a conflict", () => {
+    assert.equal(stoppedOnConflict("merge: nope - not something we can merge"), false);
   });
 });

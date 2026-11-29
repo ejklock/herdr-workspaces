@@ -153,6 +153,25 @@ export function createPlan(name: string, start?: string): Plan {
   return { kind: "run", steps: [["check-ref-format", "--branch", trimmed], ["switch", "-c", trimmed, ...(start === undefined ? [] : [start])]] };
 }
 
+/** The steps that rename the local branch `old`: the new name is trimmed and checked first; empty and dash-leading names are refused, and an unchanged name plans nothing. */
+export function renamePlan(old: string, name: string): Plan {
+  const trimmed = name.trim();
+  if (!trimmed) return { kind: "refused", message: "Enter a branch name" };
+  if (trimmed.startsWith("-")) return { kind: "refused", message: "A branch name cannot start with a dash" };
+  if (trimmed === old) return { kind: "none" };
+  return { kind: "run", steps: [["check-ref-format", "--branch", trimmed], ["branch", "-m", "--", old, trimmed]] };
+}
+
+/** What a click on Merge into current branch does: a tracked change blocks it with the first paths, otherwise `git merge --no-edit` of the branch (git's own message, so no editor opens). */
+export function mergePlan(statusText: string, name: string): Plan {
+  return blockedBy(statusText, `merging ${name}`) ?? { kind: "run", steps: [["merge", "--no-edit", name]] };
+}
+
+/** The note a conflicted merge leaves: the repository stays as git left it. */
+export function mergeConflictNote(name: string): string {
+  return `Merge of ${name} stopped on a conflict; resolve the files in the list, then commit.`;
+}
+
 /** The arguments that delete a local branch: `-d` refuses one that is not merged, `-D` drops it anyway. */
 export function deletePlan(name: string, force: boolean): string[] {
   return ["branch", force ? "-D" : "-d", "--", name];

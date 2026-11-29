@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { HeadMoved, StashChanged, branchAtBlock, checkoutCommit, applyCommit, createBranchAt, noteOf, restoreFailure, restoreIndexed, runRequest } from "../../src/list/ops.ts";
+import { HeadMoved, StashChanged, branchAtBlock, checkoutCommit, applyCommit, createBranchAt, mergeBranch, renameBranch, noteOf, restoreFailure, restoreIndexed, runRequest } from "../../src/list/ops.ts";
 import { READ_FLAGS } from "../../src/kernel/git.ts";
 import type { Exec, ExecResult } from "../../src/kernel/exec.ts";
 import { DIRTY_ARGS, deletePlan, unmergedCountArgs } from "../../src/list/branches.ts";
@@ -334,6 +334,66 @@ describe("cherry-pick and revert", () => {
       await assert.rejects(applyCommit(exec, root, on, kind, sha), /is a merge but no -m option/);
     });
   }
+});
+
+describe("branch rename", () => {
+  it("checks the new name then renames, in that order, and reads no status", async () => {
+    const { exec, calls } = fake();
+    assert.equal(await renameBranch(exec, root, on, "dev", "feat"), undefined);
+    assert.deepEqual(runs(calls), [["check-ref-format", "--branch", "feat"], ["branch", "-m", "--", "dev", "feat"]]);
+    assert.deepEqual(reads(calls), []);
+  });
+
+  it("runs nothing and returns undefined when the name is unchanged", async () => {
+    const { exec, calls } = fake();
+    assert.equal(await renameBranch(exec, root, on, "dev", " dev "), undefined);
+    assert.deepEqual(calls, []);
+  });
+
+  it("returns the refusal and runs nothing for an empty name", async () => {
+    const { exec, calls } = fake();
+    assert.equal(await renameBranch(exec, root, on, "dev", ""), "Enter a branch name");
+    assert.deepEqual(calls, []);
+  });
+
+  it("rejects and never renames when check-ref-format fails", async () => {
+    const { exec, calls } = fake(a => (a[0] === "check-ref-format" ? refused("fatal: 'a b' is not a valid branch name") : undefined));
+    await assert.rejects(renameBranch(exec, root, on, "dev", "a b"), /is not a valid branch name/);
+    assert.deepEqual(runs(calls).map(a => a[0]), ["check-ref-format"]);
+  });
+});
+
+describe("branch merge", () => {
+  const conflict = "CONFLICT (content): Merge conflict in a\nAutomatic merge failed; fix conflicts and then commit the result.";
+
+  it("reads the tracked status once, then runs only the merge when it is clean", async () => {
+    const { exec, calls } = fake();
+    assert.equal(await mergeBranch(exec, root, on, "origin/dev"), undefined);
+    assert.deepEqual(reads(calls), [DIRTY_ARGS]);
+    assert.deepEqual(runs(calls), [["merge", "--no-edit", "origin/dev"]]);
+  });
+
+  it("returns the blocked message and runs nothing when a tracked file has changes", async () => {
+    const { exec, calls } = fake(a => (is(a, DIRTY_ARGS) ? ok(" M a\0") : undefined));
+    assert.equal(await mergeBranch(exec, root, on, "dev"), "Commit or stash your changes before merging dev: a");
+    assert.deepEqual(runs(calls), []);
+  });
+
+  it("rejects and runs nothing when the status read fails", async () => {
+    const { exec, calls } = fake(a => (is(a, DIRTY_ARGS) ? refused("fatal: not a git repository\n") : undefined));
+    await assert.rejects(mergeBranch(exec, root, on, "dev"), (e: unknown) => message(e) === "fatal: not a git repository");
+    assert.deepEqual(runs(calls), []);
+  });
+
+  it("returns the merge conflict note instead of rejecting when git stops on a conflict", async () => {
+    const { exec } = fake((_a, k) => (k === "run" ? refused(conflict) : undefined));
+    assert.equal(await mergeBranch(exec, root, on, "dev"), "Merge of dev stopped on a conflict; resolve the files in the list, then commit.");
+  });
+
+  it("rejects with git's message when git refuses for another reason", async () => {
+    const { exec } = fake((_a, k) => (k === "run" ? refused("merge: nope - not something we can merge") : undefined));
+    await assert.rejects(mergeBranch(exec, root, on, "nope"), /not something we can merge/);
+  });
 });
 
 describe("branch at commit", () => {
