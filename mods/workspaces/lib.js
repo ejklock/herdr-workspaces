@@ -336,6 +336,27 @@ export function newSpaceStep(store, activeId) {
   return { create: newSpaceArgs(store, activeId) };
 }
 
+/**
+ * Whether the core a new space would be made on is this computer: Default, or a workspace whose core `machines`
+ * (the parsed `hc machine ls` list) shows reached by `sh -c`. False for any other target, an unlisted core,
+ * a workspace with no core, and while `machines` is not a loaded list.
+ */
+export function newSpaceIsLocal(store, activeId, machines) {
+  const step = newSpaceStep(store, activeId);
+  if (step.edit) return false;
+  const name = step.create.machine;
+  if (!name) return true;
+  return Array.isArray(machines) && machines.some((m) => m?.name === name && m.target === "sh -c");
+}
+
+/** The height of the "+" menu's popup for `rows` items: the menu draws each row 31px tall inside 5px of padding on each side. */
+export function newSpacePopupHeight(rows) {
+  return 10 + 31 * rows;
+}
+
+/** The shared key the "New space from folder…" menu item writes (`{ seq }`), so the Spaces block, which outlives the popup, opens the folder picker. */
+export const FOLDER_SPACE_REQUEST_KEY = "workspaces.folder-space-request";
+
 /** What the sidebar's list shows: "loading" while the core is still being read and nothing is listed, "empty" once it is read and nothing is listed, else "rows". */
 export function spaceListState(coreLoading, rowCount) {
   if (rowCount > 0) return "rows";
@@ -676,10 +697,10 @@ export function nextSidebarView(active) {
 /** Whether the shared tab-panels list still shows the tab bar's Files and Changes buttons, so the header must empty it. */
 export const tabPanelsNeedReset = (value) => !(Array.isArray(value) && value.length === 0);
 
-/** Whether a shared "open in new window" request (`{ id, seq }`, `id` null for Default) came after the one a header already handled. */
+/** Whether a shared request (`{ seq }`, such as "open in new window" with its `id`, `null` for Default, or "new space from folder") came after the one its handler already handled. */
 export const isNewWindowRequest = (value, handledSeq) => Number.isFinite(value?.seq) && value.seq > handledSeq;
 
-/** The seq for the next "open in new window" request: one above the stored request's, 1 when none is stored. Counting up, not a timestamp, keeps it above what a header already handled even if the clock is set back. */
+/** The seq for the next shared request (such as "open in new window"): one above the stored request's, 1 when none is stored. Counting up, not a timestamp, keeps it above what a header already handled even if the clock is set back. */
 export const nextWindowRequestSeq = (stored) => (Number.isFinite(stored?.seq) ? stored.seq + 1 : 1);
 
 /** Switcher popup height: 5 px padding twice, the 9 px separator, a row per workspace plus Default, "New workspace…" and "Open in new window", within what a window can show. */

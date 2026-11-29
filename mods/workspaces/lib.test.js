@@ -58,6 +58,8 @@ import {
   placeLabelArgs,
   addTarget,
   unplaceLabelArgs,
+  newSpaceIsLocal,
+  newSpacePopupHeight,
 } from "./lib.js";
 import { menuItems, menuIcon } from "./menu-items.js";
 
@@ -1653,4 +1655,51 @@ test("next window request seq follows the stored request and always counts as ne
     const handled = Number.isFinite(stored?.seq) ? stored.seq : 0;
     assert.equal(isNewWindowRequest({ seq: next }, handled), true);
   }
+});
+
+const localMachines = [{ name: "base-digital", target: "sh -c" }, { name: "planet-argon", target: "ssh base" }];
+
+test("folder space local: Default and a core listed as this computer", () => {
+  assert.equal(newSpaceIsLocal(cores, undefined, localMachines), true);
+  assert.equal(newSpaceIsLocal(cores, undefined, undefined), true);
+  assert.equal(newSpaceIsLocal(cores, "base", localMachines), true);
+});
+
+test("folder space local: a core reached over ssh, unlisted or not yet loaded", () => {
+  assert.equal(newSpaceIsLocal(cores, "argon", localMachines), false);
+  assert.equal(newSpaceIsLocal(cores, "base", [{ name: "other", target: "sh -c" }]), false);
+  assert.equal(newSpaceIsLocal(cores, "base", undefined), false);
+});
+
+test("folder space local: a workspace with no core opens Edit, so no folder", () => {
+  assert.equal(newSpaceIsLocal(cores, "free", localMachines), false);
+});
+
+test("folder space local: malformed machines", () => {
+  assert.equal(newSpaceIsLocal(cores, "base", "sh -c"), false);
+  assert.equal(newSpaceIsLocal(cores, "base", [{ target: "sh -c" }, null, "x"]), false);
+});
+
+test("spaces new menu: the folder item shows only for a core that runs on this computer", () => {
+  const rows = (p) => menuItems(p, null, cores, "base", []).map((i) => i.slice(0, 3));
+  const plain = ["New space", "space.new", { machine: "base-digital" }];
+  assert.deepEqual(rows({ tab: "spaces-new", local: true }), [plain, ["New space from folder…", "workspaces.new-space-from-folder", {}]]);
+  assert.deepEqual(rows({ tab: "spaces-new", local: false }), [plain]);
+  assert.deepEqual(rows({ tab: "spaces-new" }), [plain]);
+});
+
+test("folder space local: a core target other than exactly sh -c is not this computer", () => {
+  for (const target of ["sh", "sh -c ssh host", "shell", "sh -c ", "SH -C"]) {
+    assert.equal(newSpaceIsLocal(cores, "base", [{ name: "base-digital", target }]), false, target);
+  }
+  assert.equal(newSpaceIsLocal(cores, "base", [{ name: "base-digital", target: "sh -c" }]), true);
+});
+
+test("new space popup height: fits one row or two rows of 31px plus 5px padding each side", () => {
+  assert.equal(newSpacePopupHeight(1), 41);
+  assert.equal(newSpacePopupHeight(2), 72);
+});
+
+test("menu icon: the new space from folder command shows the folder-plus icon", () => {
+  assert.equal(menuIcon("workspaces.new-space-from-folder"), "mods/workspaces/folder-plus.svg");
 });

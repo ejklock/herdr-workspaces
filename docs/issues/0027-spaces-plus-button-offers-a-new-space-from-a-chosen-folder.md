@@ -25,6 +25,7 @@ Herdr gives a mod `pickFolder({ prompt? })`, which opens the system folder picke
 ### Decision
 
 - The "+" opens a menu with both items instead of creating at once, because the owner asked for an option on the "+". Session judgment, 2026-11-28. Not taken: the "+" always opening the picker; a second button beside the "+".
+- "This computer" is decided from `hc machine ls --json`, which the Spaces block already reads (`spaces.js › refreshMachines`): the folder item shows for Default (no core) and for a core whose `target` is `sh -c`, the target every local core showed on 2026-11-28 (`hc machine ls --json` on the owner's machine); any other target, or a core missing from the list, hides it. That an SSH core shows another target is an inference: no SSH core was attached to check. Session judgment, 2026-11-28.
 
 ### Acceptance
 

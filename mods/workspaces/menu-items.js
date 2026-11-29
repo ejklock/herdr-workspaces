@@ -71,6 +71,9 @@ function spaceItems(tg, git, movable) {
   ];
 }
 
+/** The command of the "New space from folder…" item; the menu handles it itself. */
+export const NEW_SPACE_FROM_FOLDER = "workspaces.new-space-from-folder";
+
 function globalItems(store, activeId) {
   return [
     ["New space", "space.new", newSpaceArgs(store, activeId)],
@@ -82,12 +85,21 @@ function globalItems(store, activeId) {
   ];
 }
 
-const GROUP_ICONS = { "workspaces.group": "layers", "workspaces.group-move": "layers", "workspaces.group-new": "plus", "workspaces.group-rename": "square-pen", "workspaces.group-delete": "x" };
+function newSpaceMenuItems(store, activeId, local) {
+  return [
+    ["New space", "space.new", newSpaceArgs(store, activeId)],
+    ...(local ? [["New space from folder…", NEW_SPACE_FROM_FOLDER, {}]] : []),
+  ];
+}
+
+const COMMAND_ICONS = { "workspaces.group": "layers", "workspaces.group-move": "layers", "workspaces.group-new": "plus", "workspaces.group-rename": "square-pen", "workspaces.group-delete": "x", worktree: "git-branch", "workspaces.move": "layers", "app.help": "terminal", "app.theme": "settings", "pane.split": "panel-right", "pane.zoom": "square" };
+const SUFFIX_ICONS = [[".close", "x"], [".rename", "square-pen"], [".new", "plus"]];
 
 /** The icon file of a menu item's command. */
 export function menuIcon(command) {
-  const name = GROUP_ICONS[command] ?? (command.endsWith(".close") ? "x" : command.endsWith(".rename") ? "square-pen" : command.endsWith(".new") ? "plus" : command === "worktree" ? "git-branch" : command === "workspaces.move" ? "layers" : command === "app.help" ? "terminal" : command === "app.theme" ? "settings" : command === "pane.split" ? "panel-right" : command === "pane.zoom" ? "square" : "terminal");
-  return `mods/workspace-chrome/${name}.svg`;
+  if (command === NEW_SPACE_FROM_FOLDER) return "mods/workspaces/folder-plus.svg";
+  const suffix = SUFFIX_ICONS.find(([end]) => command.endsWith(end));
+  return `mods/workspace-chrome/${COMMAND_ICONS[command] ?? suffix?.[1] ?? "terminal"}.svg`;
 }
 
 /** The items of the menu `p.tab` names; "New space" carries the core of the workspace `activeId` names; `spaces` is the live space list, which decides whether a space can move. */
@@ -105,6 +117,8 @@ export function menuItems(p, git, store, activeId, terms, spaces = []) {
       return paneItems(tg, terms);
     case "tab":
       return tabItems(tg);
+    case "spaces-new":
+      return newSpaceMenuItems(store, activeId, p.local === true);
     case "space":
       return spaceItems(tg, git, canMoveSpace(store, spaces.find((s) => s.id === tg.id)));
     default:
