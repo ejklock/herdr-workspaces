@@ -4,6 +4,10 @@
 
 * [0001 — Workspace switcher in the sidebar](0001-workspace-switcher-in-the-sidebar.md) - open
 * [0018 — Install test needs herdr.d.ts in the real app home](0018-install-test-needs-herdr-d-ts-in-the-real-app-home.md) - open
+* [0023 — Compact workspace selector shares one row with the view icons](0023-compact-workspace-selector-shares-one-row-with-the-view-icons.md) - open
+* [0024 — Changes view gains GitLens-style branches, worktrees, graph and reset](0024-changes-view-gains-gitlens-style-branches-worktrees-graph-and-reset.md) - open
+* [0025 — Diff pane shows a new file in one green column marked New file](0025-diff-pane-shows-a-new-file-in-one-green-column-marked-new-file.md) - open
+* [0026 — Editor plugin mods renamed editor-files, editor-changes and editor-diff](0026-editor-plugin-mods-renamed-editor-files-editor-changes-and-editor-diff.md) - open
 
 ## Closed
 
