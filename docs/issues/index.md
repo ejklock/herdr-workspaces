@@ -8,6 +8,7 @@
 * [0024 — Changes view gains GitLens-style branches, worktrees, graph and reset](0024-changes-view-gains-gitlens-style-branches-worktrees-graph-and-reset.md) - open
 * [0025 — Diff pane shows a new file in one green column marked New file](0025-diff-pane-shows-a-new-file-in-one-green-column-marked-new-file.md) - open
 * [0026 — Editor plugin mods renamed editor-files, editor-changes and editor-diff](0026-editor-plugin-mods-renamed-editor-files-editor-changes-and-editor-diff.md) - open
+* [0027 — Spaces plus button offers a new space from a chosen folder](0027-spaces-plus-button-offers-a-new-space-from-a-chosen-folder.md) - open
 
 ## Closed
 
