@@ -2,7 +2,7 @@
 type: Issue
 title: Compact workspace selector shares one row with the view icons
 description: Puts a compact workspace chip on the row of view icons, moves the window button into the switcher popup and adds tooltips.
-status: open
+status: closed
 timestamp: 2026-11-28T23:47:18Z
 ---
 
@@ -39,3 +39,7 @@ On 2026-11-28 the owner asked to tighten the sidebar header. Today `layouts/Work
 ### Plan
 
 - S1: one sidebar header row with the compact chip and the view icons; the window button moves into the switcher popup; tooltips | files: layouts/Workspaces.json, mods/workspaces/chrome.js, mods/workspaces/switcher.js, mods/workspaces/lib.js, mods/workspaces/lib.test.js, bin/install.test.js, RECIPE.md, README.md | after: none
+
+### Outcome
+
+Shipped in #21 (merge 977dee7; feature commits 50bd546, the popup request fix and the clock-free seq in later rounds). One `sidebar-header` block draws the workspace chip beside the view icons, stacked in the rail; "Open in new window" lives in the switcher popup and the header opens the window; tooltips on every control; `workspace.panels` hides the tab bar's Files and Changes buttons. Proved by `node --test mods` and the quality gate. Not verified: the header on screen.

@@ -7,3 +7,4 @@
 * [0003 — Optional plugins live self-contained in the repository](0003-optional-plugins-live-self-contained-in-the-repository.md) - Accepted
 * [0004 — Diff pane vendors highlight.js for syntax colors](0004-diff-pane-vendors-highlight-js-for-syntax-colors.md) - Accepted
 * [0005 — Graph lanes come from VS Code's swimlane model, vendored](0005-graph-lanes-come-from-vs-code-s-swimlane-model-vendored.md) - Accepted
+* [0006 — Arms isolated around a pure kernel with injected ports](0006-arms-isolated-around-a-pure-kernel-with-injected-ports.md) - Accepted

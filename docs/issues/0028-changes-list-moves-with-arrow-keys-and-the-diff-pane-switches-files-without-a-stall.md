@@ -2,7 +2,7 @@
 type: Issue
 title: Changes list moves with arrow keys and the diff pane switches files without a stall
 description: Wires the arrow keys in the Changes list and removes the stall when the diff pane switches files, by painting before highlighting, caching tokens and dropping a git call.
-status: open
+status: closed
 timestamp: 2026-11-29T01:22:54Z
 ---
 
@@ -38,3 +38,7 @@ Stall, measured on 2026-11-28 with a node script over the pure diff functions (`
 
 - S1: arrow keys move the selection in the Changes list and focus stays in the list | files: plugins/editor/src/list/main.ts, plugins/editor/src/list/target.ts, plugins/editor/tests/list/target.test.ts, plugins/editor/README.md | after: none
 - S2: the diff pane paints before highlighting, caches tokens and drops a git call | files: plugins/editor/src/changes/pane.ts, plugins/editor/src/changes/rows.ts, plugins/editor/src/changes/syntax.ts, plugins/editor/tests/changes/, plugins/editor/README.md | after: none
+
+### Outcome
+
+Shipped in #21 (merge 977dee7; 2b29895, 4a1432f). Plain ↑/↓ move the Changes selection with focus kept in the list; the diff pane paints before highlighting (0.13–0.33 ms against 79–162 ms), caches tokens and makes one git call less per switch. Proved by the plugin suite and a node benchmark. Not verified: the keys and timing on screen.

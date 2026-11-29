@@ -2,7 +2,7 @@
 type: Issue
 title: Editor plugin mods renamed editor-files, editor-changes and editor-diff
 description: Renames the editor plugin's my-files, my-changes and my-diff mods to editor-files, editor-changes and editor-diff, carrying their shared keys and installed folders over.
-status: open
+status: closed
 blocked_by: [0023, 0025]
 timestamp: 2026-11-28T23:54:49Z
 ---
@@ -38,3 +38,7 @@ On 2026-11-28 the owner asked for better names than `my-files`, `my-changes` and
 
 - S1: the editor plugin's mods install and run as editor-files, editor-changes and editor-diff, reading the old my-diff keys as a fallback | files: plugins/editor/mods/*, plugins/editor/src/list/target.ts, plugins/editor/src/list/main.ts, plugins/editor/src/files/main.ts, plugins/editor/src/changes/pane.ts, plugins/editor/bin/install-files, plugins/editor/bin/copy-highlight, plugins/editor/tsconfig.*.json, plugins/editor/.gitignore, plugins/editor/se-gates.config.json, plugins/editor/.dependency-cruiser.cjs, plugins/editor/src/vendor/highlight.d.ts, plugins/editor/tests/, bin/install, bin/install.test.js, mods/workspaces/lib.js, mods/workspaces/lib.test.js, README.md, RECIPE.md, plugins/editor/README.md | after: none
 - S2: an install removes the my-* folders it made earlier, and a workspace window's app home drops them | files: plugins/editor/bin/install-files, plugins/editor/tests/files/install.test.ts, mods/workspaces/lib.js, mods/workspaces/lib.test.js, plugins/editor/README.md, RECIPE.md | after: S1
+
+### Outcome
+
+Shipped in #21 (merge 977dee7; 6374021, 9ee89a8). The mods are editor-files, editor-changes and editor-diff; old my-diff keys are read as a fallback; install and window open remove the my-* folders they made. Proved by the plugin and root suites. Not verified: an install into the owner's app home.
