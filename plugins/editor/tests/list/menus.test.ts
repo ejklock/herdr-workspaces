@@ -6,21 +6,42 @@ const branch = { name: "dev", short: "dev", current: false, gone: false };
 const worktree = { path: "/w/a", main: false, locked: false, prunable: false, current: false };
 
 describe("menu items", () => {
-  it("a local branch that is not current offers Switch, Copy name and a dangerous Delete", () => {
+  it("a local branch that is not current offers Switch, Merge into current branch, Rename, Copy name and a dangerous Delete", () => {
     assert.deepEqual(branchMenu(branch), [
       { id: "switch", label: "Switch" },
+      { id: "merge", label: "Merge into current branch" },
+      { id: "rename", label: "Rename…" },
       { id: "copy-name", label: "Copy name" },
       { id: "delete", label: "Delete…", tone: "danger" },
     ]);
   });
 
-  it("the current local branch offers Copy name only", () => {
-    assert.deepEqual(branchMenu({ ...branch, current: true }), [{ id: "copy-name", label: "Copy name" }]);
+  it("the current local branch offers Rename and Copy name only", () => {
+    assert.deepEqual(branchMenu({ ...branch, current: true }), [
+      { id: "rename", label: "Rename…" },
+      { id: "copy-name", label: "Copy name" },
+    ]);
   });
 
-  it("a remote branch offers Switch and Copy name, never Delete", () => {
+  it("a remote branch offers Switch, Merge into current branch and Copy name, never Rename or Delete", () => {
     assert.deepEqual(branchMenu({ current: false, remote: "origin" }), [
       { id: "switch", label: "Switch" },
+      { id: "merge", label: "Merge into current branch" },
+      { id: "copy-name", label: "Copy name" },
+    ]);
+  });
+
+  it("a detached HEAD reads the merge item as Merge into HEAD, with the same id and the rest unchanged", () => {
+    assert.deepEqual(branchMenu(branch, false), [
+      { id: "switch", label: "Switch" },
+      { id: "merge", label: "Merge into HEAD" },
+      { id: "rename", label: "Rename…" },
+      { id: "copy-name", label: "Copy name" },
+      { id: "delete", label: "Delete…", tone: "danger" },
+    ]);
+    assert.deepEqual(branchMenu({ current: false, remote: "origin" }, false), [
+      { id: "switch", label: "Switch" },
+      { id: "merge", label: "Merge into HEAD" },
       { id: "copy-name", label: "Copy name" },
     ]);
   });
@@ -145,6 +166,13 @@ describe("menu props", () => {
     const commit = { kind: "commit", sha: "b".repeat(40) };
     assert.deepEqual(parseMenuProps(withItems(commit, "checkout", "branch-here", "cherry-pick", "revert"))?.items, [item("checkout"), item("branch-here"), item("cherry-pick"), item("revert")]);
     for (const id of ["checkout", "branch-here", "cherry-pick", "revert"]) assert.equal(parseMenuProps(withItems(targets[0], id)), undefined);
+  });
+
+  it("accepts the merge and rename ids on a branch target and refuses them on a commit target", () => {
+    const item = (id: string) => ({ label: "x", id });
+    const withItems = (target: unknown, ...ids: string[]) => ({ ...menuProps({ ...at, target: targets[0], items: [] }), target, items: ids.map(item) });
+    assert.deepEqual(parseMenuProps(withItems(targets[0], "merge", "rename"))?.items, [item("merge"), item("rename")]);
+    for (const id of ["merge", "rename"]) assert.equal(parseMenuProps(withItems(targets[4], id)), undefined);
   });
 
   it("takes a pick only when its seq is above the handled one", () => {

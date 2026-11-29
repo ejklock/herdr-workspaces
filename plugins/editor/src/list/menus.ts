@@ -1,7 +1,7 @@
 import { shortSha, type Branch } from "./branches.ts";
 import { removable, type Worktree } from "./worktrees.ts";
 
-const BRANCH_ITEM_IDS = ["switch", "copy-name", "delete"] as const;
+const BRANCH_ITEM_IDS = ["switch", "merge", "rename", "copy-name", "delete"] as const;
 const STASH_ITEM_IDS = ["apply", "pop", "drop"] as const;
 const WORKTREE_ITEM_IDS = ["open", "copy-path", "remove"] as const;
 const COMMIT_ITEM_IDS = ["copy-sha", "checkout", "branch-here", "cherry-pick", "revert", "reset-soft", "reset-mixed", "reset-hard"] as const;
@@ -34,10 +34,11 @@ export type MenuPick = { root: string; on: string | null; target: MenuTarget; it
 /** The shared key where a menu records the item picked, as `{ seq, pick }`. */
 export const PICKED_KEY = "editor-changes.picked";
 
-/** The items of a branch row: Delete only for a local branch that is not the current one, Switch only when it is not current. */
-export function branchMenu({ current, remote }: Pick<Branch, "current" | "remote">): MenuItem<BranchItemId>[] {
+/** The items of a branch row: Switch and Merge only when it is not current (the merge reads "Merge into HEAD" while `onBranch` is false, a detached HEAD), Rename… and Delete… only for a local branch (Delete… not the current one). */
+export function branchMenu({ current, remote }: Pick<Branch, "current" | "remote">, onBranch = true): MenuItem<BranchItemId>[] {
   const items: MenuItem<BranchItemId>[] = [];
-  if (!current) items.push({ id: "switch", label: "Switch" });
+  if (!current) items.push({ id: "switch", label: "Switch" }, { id: "merge", label: onBranch ? "Merge into current branch" : "Merge into HEAD" });
+  if (remote === undefined) items.push({ id: "rename", label: "Rename…" });
   items.push({ id: "copy-name", label: "Copy name" });
   if (!current && remote === undefined) items.push({ id: "delete", label: "Delete…", tone: "danger" });
   return items;

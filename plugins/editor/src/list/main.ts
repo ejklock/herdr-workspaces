@@ -7,7 +7,7 @@ import { spaces, panes, focused, exec, run, shared, setShared, watchFolder, them
 import { arrowDirection, diffTarget, nextSelection, nextTargets, paneProps, panelLocation, totals, renamedKey, TARGETS_KEY, EARLIER_TARGETS_KEY } from "./target.ts";
 import { FOLDED_KEY, createPlan, groupBranches, isFolded, rowCounts, shortSha, toggleFolded, type ApplyKind, type Branch, type Labeled } from "./branches.ts";
 import { CONFIRMED_KEY, deleteProps, nextSeq, parseConfirmProps, pendingRequest, removeWorktreeProps, type Action, type ConfirmProps } from "./confirm.ts";
-import { FAILED, applyCommit, branchAtBlock, checkoutCommit, commitChanges, createBranch, createBranchAt, dropDialog, loadChanges, noteOf, restoreFailure, restoreIndexed, runRequest, stashChanges, switchBranch, syncBranch, type Loaded, type Sync } from "./ops.ts";
+import { FAILED, applyCommit, branchAtBlock, checkoutCommit, commitChanges, createBranch, createBranchAt, dropDialog, loadChanges, mergeBranch, renameBranch, noteOf, restoreFailure, restoreIndexed, runRequest, stashChanges, switchBranch, syncBranch, type Loaded, type Sync } from "./ops.ts";
 import type { Stash } from "./stashes.ts";
 import { baseName, removable, worktreeAction, worktreeLabel, worktreeMarkers, type Worktree } from "./worktrees.ts";
 import { PAGE, graphFolded, hasMore, layoutGraph, toggleGraph, type Commit, type ResetMode, type Row } from "./graph.ts";
@@ -92,6 +92,8 @@ class Changes extends View {
   private naming = false;
   /** The full sha the open name row creates its branch at; none for the "+" row, which branches from HEAD. */
   private startAt: string | undefined;
+  /** The local branch the open name row renames; none for a row that creates one. */
+  private renaming: string | undefined;
   private nameFocused = false;
   private nameInput!: InputState;
   private stashes: Stash[] = [];
@@ -467,7 +469,50 @@ class Changes extends View {
 
   private branchHandlers(target: { name: string; remote?: string }, cx: Context): Record<BranchItemId, () => void> | undefined {
     const branch = findBranch(this.branches, target);
-    return branch && { switch: () => this.pick(branch, cx), "copy-name": () => cx.write_to_clipboard(branch.name), delete: () => this.askDelete(branch) };
+    return branch && {
+      switch: () => this.pick(branch, cx),
+      merge: () => this.merge(branch, cx),
+      rename: () => this.openRename(branch, cx),
+      "copy-name": () => cx.write_to_clipboard(branch.name),
+      delete: () => this.askDelete(branch),
+    };
+  }
+
+  /** Merges the branch into the current one unless a tracked file has changes; the reason, or the note of a conflict git left in the repository, shows in the note. */
+  private merge(branch: Branch, cx: Context): void {
+    if (this.root === null || !this.idle()) return;
+    const root = this.root, on = this.on, context = this.context;
+    this.busy = true; this.note = null;
+    cx.spawn(async cx => {
+      try {
+        const note = await mergeBranch(exec, root, on, branch.name);
+        if (note !== undefined && key() === context) this.note = note;
+      } catch (e) { if (key() === context) this.note = `Cannot merge: ${String(e)}`; }
+      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+    });
+    cx.notify();
+  }
+
+  /** Opens the name row prefilled with the branch's name; Enter renames it. */
+  private openRename(branch: Branch, cx: Context): void {
+    this.openNaming(cx);
+    this.renaming = branch.name;
+    this.nameInput.set_value(branch.name);
+  }
+
+  /** Renames the branch the open row names; an unchanged name closes the row, a refused name stays in it with the reason. */
+  private rename(old: string, cx: Context): void {
+    if (this.root === null || !this.idle()) return;
+    const root = this.root, on = this.on, context = this.context, name = this.nameInput.value();
+    this.busy = true; this.note = null;
+    cx.spawn(async cx => {
+      try {
+        const reason = await renameBranch(exec, root, on, old, name);
+        if (key() === context) this.endNaming(reason);
+      } catch (e) { if (key() === context) this.note = `Cannot rename the branch: ${String(e)}`; }
+      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+    });
+    cx.notify();
   }
 
   private stashHandlers(sha: string, cx: Context): Record<StashItemId, () => void> | undefined {
@@ -482,7 +527,7 @@ class Changes extends View {
 
   /** Opens the name row; with `start` the branch is created at that commit, without it from HEAD. */
   private openNaming(cx: Context, start?: string): void {
-    this.naming = true; this.note = null; this.startAt = start;
+    this.naming = true; this.note = null; this.startAt = start; this.renaming = undefined;
     if (isFolded(shared(FOLDED_KEY), "branches")) this.toggle("branches", cx);
     this.nameInput.focus();
     cx.notify();
@@ -490,7 +535,7 @@ class Changes extends View {
 
   /** Closes the name row; when its input has focus, focus returns to the list so the arrow keys work again. */
   private leaveNaming(): void {
-    this.naming = false; this.startAt = undefined; this.nameInput.set_value("");
+    this.naming = false; this.startAt = undefined; this.renaming = undefined; this.nameInput.set_value("");
     if (!this.nameFocused) return;
     this.nameFocused = false;
     this.handle.focus();
@@ -508,6 +553,7 @@ class Changes extends View {
 
   /** Creates the named branch (at the remembered commit, else from HEAD) and switches to it; a start commit with tracked changes keeps the row and shows the reason; an empty name closes the row, and a name git rejects stays in the row with git's message. */
   private create(cx: Context): void {
+    if (this.renaming !== undefined) { this.rename(this.renaming, cx); return; }
     const name = this.nameInput.value();
     if (!name.trim()) { this.closeNaming(cx); return; }
     if (this.root === null || !this.idle()) return;
@@ -560,7 +606,7 @@ class Changes extends View {
     const id = branch.remote === undefined ? `local-${branch.name}` : `remote-${branch.name}`, counts = rowCounts(branch);
     return h_flex().id(`branch-${id}`).h(26).flex_none().pl(indent).pr(8).gap(6).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t["hover"]!))
       .on_click((_e, cx) => { this.handle.focus(); this.pick(branch, cx); })
-      .on_mouse_down("right", () => this.openMenu({ kind: "branch", name: branch.name, ...branch.remote === undefined ? {} : { remote: branch.remote } }, branchMenu(branch)))
+      .on_mouse_down("right", () => this.openMenu({ kind: "branch", name: branch.name, ...branch.remote === undefined ? {} : { remote: branch.remote } }, branchMenu(branch, this.branches.some(b => b.current))))
       .child(div().w(10).text_size(10).text_color(t["accent"]!).child(branch.current ? "●" : ""))
       .child(div().flex_1().min_w(0).truncate().when(branch.current, el => el.font_semibold()).child(label))
       .when(Boolean(counts), el => el.child(div().flex_none().text_size(11).text_color(t["dim"]!).child(counts)));
@@ -573,6 +619,7 @@ class Changes extends View {
 
   /** The label of the name row: the commit the branch starts at, none for a branch from HEAD. */
   private nameLabel(): string | undefined {
+    if (this.renaming !== undefined) return `Rename ${this.renaming}`;
     return this.startAt === undefined ? undefined : `Branch at ${shortSha(this.startAt)}`;
   }
 

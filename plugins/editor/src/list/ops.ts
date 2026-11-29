@@ -2,7 +2,7 @@
 import type { Exec } from "../kernel/exec.ts";
 import { gitAt } from "../kernel/git.ts";
 import { untrackedAdds } from "./target.ts";
-import { BRANCH_ARGS, DIRTY_ARGS, applyPlan, blockedBy, checkoutPlan, conflictNote, createPlan, deletePlan, shortSha, headLabel, notFullyMerged, parseBranches, stoppedOnConflict, switchPlan, unmergedCountArgs, type ApplyKind, type Branch } from "./branches.ts";
+import { BRANCH_ARGS, DIRTY_ARGS, applyPlan, blockedBy, checkoutPlan, conflictNote, createPlan, deletePlan, mergeConflictNote, mergePlan, renamePlan, shortSha, headLabel, notFullyMerged, parseBranches, stoppedOnConflict, switchPlan, unmergedCountArgs, type ApplyKind, type Branch } from "./branches.ts";
 import { forceDeleteProps, forceRemoveWorktreeProps, publishProps, resetHardProps, stashDropProps, stashRestoreProps, type Action, type BranchDelete, type BranchPublish, type ConfirmProps, type ResetChoice, type ResetHard, type StashDrop, type StashRestore, type StashTarget, type WorktreeRemove } from "./confirm.ts";
 import { NETWORK_TIMEOUT, fetchArgs, parseRemotes, pickRemote, publishArgs, pullArgs, pushArgs } from "./sync.ts";
 import { STASH_CHANGED, STASH_LIST_ARGS, indexRefused, parseStashes, sameStash, stashApplyArgs, stashApplyNoIndexArgs, stashDropArgs, stashFilesArgs, stashPopArgs, stashPopNoIndexArgs, stashPushArgs, stashRevArgs, type Stash } from "./stashes.ts";
@@ -96,6 +96,41 @@ export async function applyCommit(exec: Exec, root: string, on: string | null, k
     await gitAt(exec, root, on).run(plan.steps);
   } catch (e) {
     if (e instanceof Error && stoppedOnConflict(e.message)) return conflictNote(kind, sha);
+    throw e;
+  }
+  return undefined;
+}
+
+/**
+ * Renames the local branch; a rename touches no file, so no status is read.
+ *
+ * @param old - The branch's current name.
+ * @param name - The new name, as typed (trimmed here).
+ * @returns The reason the name is refused; nothing when it was renamed or is unchanged.
+ * @throws Error with git's message when the name check or the rename fails.
+ */
+export async function renameBranch(exec: Exec, root: string, on: string | null, old: string, name: string): Promise<string | undefined> {
+  const plan = renamePlan(old, name);
+  if (plan.kind === "refused") return plan.message;
+  if (plan.kind === "run") await gitAt(exec, root, on).run(plan.steps);
+  return undefined;
+}
+
+/**
+ * Merges the branch into HEAD unless a tracked file has changes.
+ *
+ * @param name - The branch's ref name, such as "dev" or "origin/dev".
+ * @returns The reason it did not run (a tracked change) or the note of a conflict that git left in the repository; nothing when it merged.
+ * @throws Error with git's message when the status read or the merge fails for any reason other than a conflict.
+ */
+export async function mergeBranch(exec: Exec, root: string, on: string | null, name: string): Promise<string | undefined> {
+  const plan = mergePlan(await readDirty(exec, root, on), name);
+  if (plan.kind === "blocked") return plan.message;
+  if (plan.kind !== "run") return undefined;
+  try {
+    await gitAt(exec, root, on).run(plan.steps);
+  } catch (e) {
+    if (e instanceof Error && stoppedOnConflict(e.message)) return mergeConflictNote(name);
     throw e;
   }
   return undefined;
