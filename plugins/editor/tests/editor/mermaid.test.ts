@@ -1,10 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { diagramNames, createDiagramRenderer, type DiagramExec, type DiagramWrite } from "../../src/editor/mermaid.ts";
+import { diagramNames, diagramConfig, diagramLabel, createDiagramRenderer, type DiagramExec, type DiagramWrite } from "../../src/editor/mermaid.ts";
 
 const HOME = "/home/u/.config/herdr-app";
 const ok = { code: 0, stdout: "", stderr: "" };
+const PALETTE = { background: "#101010", raised: "#202020", surface: "#303030", border: "#404040", foreground: "#f0f0f0", dim: "#909090" };
 
 /** A fake host: files that exist, every call in order, and per-command behaviours. */
 function host(options: { existing?: string[]; mmdc?: (args: string[]) => ReturnType<DiagramExec>; mkdir?: () => ReturnType<DiagramExec>; mv?: () => ReturnType<DiagramExec>; write?: DiagramWrite } = {}) {
@@ -28,34 +29,116 @@ function host(options: { existing?: string[]; mmdc?: (args: string[]) => ReturnT
 }
 
 describe("diagram cache", () => {
-  const sha = (theme: string, source: string) => createHash("sha256").update(`${theme}\0${source}`).digest("hex");
+  const sha = (config: unknown, source: string) => createHash("sha256").update(`${JSON.stringify(config)}\0${source}`).digest("hex");
 
-  it("names the files by the hash of the theme, a NUL and the source", () => {
-    assert.deepEqual(diagramNames("graph TD\nA-->B\n", true), {
-      svg: `editor-preview/mermaid-${sha("dark", "graph TD\nA-->B\n")}.svg`,
-      input: `editor-preview/mermaid-${sha("dark", "graph TD\nA-->B\n")}.mmd`,
+  it("names the files by the hash of the config, a NUL and the source", () => {
+    const hash = sha(diagramConfig(PALETTE, "Inter"), "graph TD\nA-->B\n");
+    assert.deepEqual(diagramNames("graph TD\nA-->B\n", PALETTE, "Inter"), {
+      svg: `editor-preview/mermaid-${hash}.svg`,
+      input: `editor-preview/mermaid-${hash}.mmd`,
+      config: `editor-preview/mermaid-${hash}.json`,
     });
-    assert.equal(diagramNames("x", false).svg, `editor-preview/mermaid-${sha("default", "x")}.svg`);
   });
 
-  it("gives the dark and light themes two names", () => assert.notEqual(diagramNames("A", true).svg, diagramNames("A", false).svg));
+  it("gives two palettes that differ in one color two names", () => assert.notEqual(diagramNames("A", PALETTE).svg, diagramNames("A", { ...PALETTE, dim: "#909091" }).svg));
 
-  it("gives a one-character change another name", () => assert.notEqual(diagramNames("graph TD\nA-->B\n", true).svg, diagramNames("graph TD\nA-->C\n", true).svg));
+  it("gives the same palette and source the same name", () => assert.equal(diagramNames("A", { ...PALETTE }).svg, diagramNames("A", PALETTE).svg));
 
-  it("never puts the source in the name", () => assert.match(diagramNames("graph TD\n../../etc\n", true).svg, /^editor-preview\/mermaid-[0-9a-f]{64}\.svg$/));
+  it("gives a one-character change another name", () => assert.notEqual(diagramNames("graph TD\nA-->B\n", PALETTE).svg, diagramNames("graph TD\nA-->C\n", PALETTE).svg));
+
+  it("never puts the source in the name", () => assert.match(diagramNames("graph TD\n../../etc\n", PALETTE).svg, /^editor-preview\/mermaid-[0-9a-f]{64}\.svg$/));
 
   it("returns the cached picture without running mmdc or writing", async () => {
-    const names = diagramNames("A", false);
+    const names = diagramNames("A", PALETTE);
     const fake = host({ existing: [`${HOME}/${names.svg}`] });
-    const result = await createDiagramRenderer({ appHome: HOME, exec: fake.exec, write: fake.write })("A", false);
+    const result = await createDiagramRenderer({ appHome: HOME, exec: fake.exec, write: fake.write })("A", PALETTE);
     assert.deepEqual(result, { kind: "svg", path: names.svg });
     assert.deepEqual(fake.calls, [`test -s ${HOME}/${names.svg}`]);
   });
 });
 
+describe("diagram config", () => {
+  it("draws text labels on Mermaid's base theme with the palette's colors", () => {
+    assert.deepEqual(diagramConfig(PALETTE, "Inter"), {
+      htmlLabels: false,
+      flowchart: { htmlLabels: false },
+      theme: "base",
+      themeVariables: {
+        background: "transparent",
+        primaryColor: "#202020",
+        primaryBorderColor: "#404040",
+        primaryTextColor: "#f0f0f0",
+        textColor: "#f0f0f0",
+        lineColor: "#909090",
+        secondaryColor: "#303030",
+        tertiaryColor: "#101010",
+        mainBkg: "#202020",
+        nodeBorder: "#404040",
+        clusterBkg: "#303030",
+        edgeLabelBackground: "#101010",
+        noteBkgColor: "#303030",
+        noteTextColor: "#f0f0f0",
+        noteBorderColor: "#404040",
+        fontFamily: "Inter",
+      },
+    });
+  });
+
+  it("leaves out the font family when none is given", () => assert.ok(!("fontFamily" in diagramConfig(PALETTE).themeVariables)));
+
+  it("leaves out a variable whose color is missing", () => {
+    const { raised: _raised, ...rest } = PALETTE;
+    const config = diagramConfig(rest);
+    assert.ok(!JSON.stringify(config).includes("undefined"));
+    assert.ok(!("primaryColor" in config.themeVariables) && !("mainBkg" in config.themeVariables));
+    assert.equal(config.themeVariables["textColor"], "#f0f0f0");
+  });
+});
+
+describe("diagram label", () => {
+  it("joins the title and the description", () => assert.equal(diagramLabel("flowchart LR\n  accTitle: Dev loop\n  accDescr: frame then plan\n  A-->B\n"), "Dev loop. frame then plan"));
+
+  it("uses the title alone", () => assert.equal(diagramLabel("flowchart LR\n  accTitle: Dev loop\n  A-->B\n"), "Dev loop"));
+
+  it("uses the description alone", () => assert.equal(diagramLabel("flowchart LR\n  accDescr: frame then plan\n  A-->B\n"), "frame then plan"));
+
+  it("names the diagram type when there is no title or description", () => {
+    const cases: Array<[string, string]> = [
+      ["graph TD", "Mermaid flowchart diagram"],
+      ["flowchart LR", "Mermaid flowchart diagram"],
+      ["sequenceDiagram", "Mermaid sequence diagram"],
+      ["classDiagram", "Mermaid class diagram"],
+      ["stateDiagram", "Mermaid state diagram"],
+      ["stateDiagram-v2", "Mermaid state diagram"],
+      ["erDiagram", "Mermaid entity relationship diagram"],
+      ["gantt", "Mermaid gantt diagram"],
+      ["pie", "Mermaid pie diagram"],
+      ["mindmap", "Mermaid mindmap diagram"],
+      ["timeline", "Mermaid timeline diagram"],
+      ["gitGraph", "Mermaid git graph diagram"],
+      ["quadrantChart", "Mermaid diagram"],
+    ];
+    for (const [line, label] of cases) assert.equal(diagramLabel(`${line}\n  A-->B\n`), label, line);
+  });
+
+  it("skips leading blank lines and comment lines", () => assert.equal(diagramLabel("\n\n%% note\n  \nsequenceDiagram\n  A->>B: hi\n"), "Mermaid sequence diagram"));
+
+  it("joins the lines of a description block with spaces", () => assert.equal(diagramLabel("flowchart LR\n  accDescr {\n    frame\n    then plan\n  }\n  A-->B\n"), "frame then plan"));
+
+  it("reads a one-line description block", () => assert.equal(diagramLabel("classDiagram\n  accDescr { Animals }\n  class A {\n    +x\n  }\n"), "Animals"));
+
+  it("starts a description block with the text after the brace", () => assert.equal(diagramLabel("flowchart LR\n  accDescr { first\n  second }\n"), "first second"));
+
+  it("stops an unclosed description block at the end of its line", () => assert.equal(diagramLabel("flowchart LR\n  accDescr { only this\n  A-->B\n"), "only this"));
+
+  it("reads the diagram type behind a front matter block", () => assert.equal(diagramLabel("---\ntitle: Pets\n---\nflowchart LR\n  A-->B\n"), "Mermaid flowchart diagram"));
+
+  it("falls back to the generic label when a front matter block never closes", () => assert.equal(diagramLabel("---\ntitle: Pets\nflowchart LR\n  A-->B\n"), "Mermaid diagram"));
+});
+
 describe("diagram render", () => {
-  const names = diagramNames("A-->B\n", true);
-  const render = (fake: ReturnType<typeof host>, dark = true) => createDiagramRenderer({ appHome: HOME, exec: fake.exec, write: fake.write })("A-->B\n", dark);
+  const names = diagramNames("A-->B\n", PALETTE);
+  const render = (fake: ReturnType<typeof host>, palette: Record<string, string> = PALETTE) => createDiagramRenderer({ appHome: HOME, exec: fake.exec, write: fake.write })("A-->B\n", palette);
 
   const stagedOf = (fake: ReturnType<typeof host>): string => {
     const call = fake.calls.find(c => c.startsWith("mmdc "));
@@ -72,7 +155,8 @@ describe("diagram render", () => {
       `test -s ${HOME}/${names.svg}`,
       `mkdir -p -- ${HOME}/editor-preview`,
       `write ${HOME}/${names.input}`,
-      `mmdc -i ${HOME}/${names.input} -o ${staged} -t dark -b transparent`,
+      `write ${HOME}/${names.config}`,
+      `mmdc -i ${HOME}/${names.input} -o ${staged} -c ${HOME}/${names.config} -b transparent`,
       `mv -f -- ${staged} ${HOME}/${names.svg}`,
     ]);
   });
@@ -111,21 +195,31 @@ describe("diagram render", () => {
     assert.deepEqual(await render(fake), { kind: "failed", message: "timed out after 120000 ms" });
   });
 
-  it("runs mmdc with the default theme for a light app", async () => {
+  it("runs mmdc with the config file and a transparent background, never a theme", async () => {
     const fake = host();
-    await render(fake, false);
-    assert.ok(fake.calls.find(call => call.startsWith("mmdc "))?.includes(" -t default -b transparent"));
+    await render(fake);
+    const call = fake.calls.find(c => c.startsWith("mmdc ")) ?? "";
+    assert.ok(call.includes(` -c ${HOME}/${names.config} -b transparent`));
+    assert.ok(!call.split(" ").includes("-t"));
+  });
+
+  it("writes the config before mmdc runs", async () => {
+    let seen: unknown[] = [];
+    const fake = host({ write: async (...args) => { if (String(args[0]).endsWith(".json")) seen = args; return null; } });
+    await render(fake);
+    assert.deepEqual(seen, [`${HOME}/${names.config}`, JSON.stringify(diagramConfig(PALETTE)), null]);
+    assert.ok(fake.calls.indexOf(`write ${HOME}/${names.config}`) < fake.calls.findIndex(c => c.startsWith("mmdc ")));
   });
 
   it("writes the source only when the file is new", async () => {
     let seen: unknown[] = [];
-    const fake = host({ write: async (...args) => { seen = args; return null; } });
+    const fake = host({ write: async (...args) => { if (String(args[0]).endsWith(".mmd")) seen = args; return null; } });
     await render(fake);
     assert.deepEqual(seen, [`${HOME}/${names.input}`, "A-->B\n", null]);
   });
 
-  it("is not an error when the input file already exists", async () => {
-    const fake = host({ existing: [`${HOME}/${names.input}`], write: async () => { throw new Error("file exists"); } });
+  it("is not an error when the input and config files already exist", async () => {
+    const fake = host({ existing: [`${HOME}/${names.input}`, `${HOME}/${names.config}`], write: async () => { throw new Error("file exists"); } });
     assert.deepEqual(await render(fake), { kind: "svg", path: names.svg });
   });
 
@@ -172,7 +266,7 @@ describe("diagram render", () => {
 describe("failure line", () => {
   const render = (message: string) => {
     const fake = host({ mmdc: async () => ({ code: 3, stdout: "", stderr: message }) });
-    return createDiagramRenderer({ appHome: HOME, exec: fake.exec, write: fake.write })("A-->B\n", true);
+    return createDiagramRenderer({ appHome: HOME, exec: fake.exec, write: fake.write })("A-->B\n", PALETTE);
   };
 
   it("shows the first non-empty line of a stack trace", async () => {
