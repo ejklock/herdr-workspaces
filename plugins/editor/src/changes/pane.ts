@@ -4,7 +4,7 @@ import type { Context, AsyncContext, Element } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
 import { props, shared, setShared, focused, panes, run, exec, readTextFile, watchFolder, theme, settings } from "herdr";
 import { targetToShow, differsFrom, reloadsOnTick, displayRows, loadView, type DiffTarget, type DisplayRow, type View as DiffView } from "./rows.ts";
-import { stops, step, currentBlock, rulerMarks, isNewFile, type RulerMark, stepsOf, clampCursor, editorTarget, wrapsLines, type EditorClaims } from "./nav.ts";
+import { stops, step, currentBlock, rulerMarks, isNewFile, type RulerMark, stepsOf, clampCursor, editorTarget, wrapsLines, openLabel, type EditorClaims } from "./nav.ts";
 import type { Row, Cell } from "./diff.ts";
 import { rowSpans, wrapPieces, mergeSpans, type Segment, type Span } from "./words.ts";
 import { cachedSyntaxLines, syntaxLines, syntaxPalette, sideTexts, type SyntaxSpan } from "./syntax.ts";
@@ -149,10 +149,12 @@ export default class Diff extends View {
     cx.notify();
   }
 
-  private button(id: string, glyph: string, enabled: boolean, t: Colors, click: (cx: Context) => void, background = "raised"): Element {
+  /** A header button; `label`, when given, is its tooltip and accessible name. */
+  private button(id: string, glyph: string, enabled: boolean, t: Colors, click: (cx: Context) => void, background = "raised", label?: string): Element {
     return div().id(id).w(BUTTON_SIZE).h(BUTTON_SIZE).flex_none().flex().items_center().justify_center().rounded(6).bg(hex(t, background))
       .text_color(enabled ? hex(t, "foreground") : hex(t, "dim"))
       .when(enabled, el => el.cursor_pointer().hover(s => s.bg(hex(t, "hover"))).on_click((_e, cx) => click(cx)))
+      .when(label !== undefined, el => el.accessibility_label(label ?? "").tooltip(label ?? ""))
       .child(glyph);
   }
 
@@ -186,7 +188,7 @@ export default class Diff extends View {
         .child(this.button("diff-next", "\u2193", can.next, t, cx => this.move("next", cx)))
         .child(this.button("diff-wrap", "\u23CE", true, t, cx => this.toggleWrap(cx), this.wraps() ? "selected" : "raised"));
     }
-    if (this.target && !this.deleted) bar.child(this.button("diff-open", "\u2197", true, t, cx => this.openInEditor(cx)));
+    if (this.target && !this.deleted) bar.child(this.button("diff-open", "\u2197", true, t, cx => this.openInEditor(cx), "raised", openLabel(this.target.path)));
     return bar;
   }
 

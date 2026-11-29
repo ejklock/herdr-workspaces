@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { currentBlock, stepsOf, stops, step, clampCursor, editorTarget, wrapsLines, rulerMarks, isNewFile } from "../../src/changes/nav.ts";
+import { currentBlock, stepsOf, stops, step, clampCursor, editorTarget, wrapsLines, rulerMarks, isNewFile, openLabel } from "../../src/changes/nav.ts";
 import type { DisplayRow } from "../../src/changes/rows.ts";
 import type { Row } from "../../src/changes/diff.ts";
 
@@ -168,5 +168,21 @@ describe("new file", () => {
   });
   it("is not a new file when a change row has both cells", () => {
     assert.equal(isNewFile([{ kind: "change", block: 0, left: cell, right: cell }]), false);
+  });
+});
+
+describe("open button label", () => {
+  it("reads Open preview for a Markdown file, any case", () => {
+    assert.equal(openLabel("docs/a.md"), "Open preview");
+    assert.equal(openLabel("README.MARKDOWN"), "Open preview");
+    assert.equal(openLabel("notes.Md"), "Open preview");
+  });
+  it("reads Open in editor for any other file", () => {
+    assert.equal(openLabel("src/a.ts"), "Open in editor");
+    assert.equal(openLabel("a.md.bak"), "Open in editor");
+    assert.equal(openLabel("md"), "Open in editor");
+    assert.equal(openLabel("docs/.md"), "Open in editor");
+    assert.equal(openLabel("docs\\.md"), "Open in editor");
+    assert.equal(openLabel(""), "Open in editor");
   });
 });
