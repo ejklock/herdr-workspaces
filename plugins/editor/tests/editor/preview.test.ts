@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { isImage, previewName, splitFrontmatter } from "../../src/editor/preview.ts";
+import { isImage, previewName, splitFrontmatter, splitMermaid } from "../../src/editor/preview.ts";
 
 describe("isImage", () => {
   const cases: [string, boolean][] = [
@@ -70,4 +70,49 @@ describe("frontmatter split", () => {
 
   it("gives an empty body when the text ends at the closing fence", () =>
     assert.deepEqual(split("---\na: 1\n---"), { frontmatter: ["a: 1"], body: "" }));
+});
+
+describe("mermaid segments", () => {
+  const text = (t: string) => ({ kind: "text", text: t });
+  const diagram = (source: string) => ({ kind: "mermaid", source });
+
+  it("keeps a body without a fence as one text segment", () => assert.deepEqual(splitMermaid("a\nb\n"), [text("a\nb\n")]));
+
+  it("returns nothing for an empty body", () => assert.deepEqual(splitMermaid(""), []));
+
+  it("splits text, a diagram and text", () =>
+    assert.deepEqual(splitMermaid("a\n```mermaid\ngraph TD\nA-->B\n```\nb\n"), [text("a\n"), diagram("graph TD\nA-->B\n"), text("b\n")]));
+
+  it("splits two diagrams with text between into three segments in order", () =>
+    assert.deepEqual(splitMermaid("```mermaid\nA\n```\nmid\n```mermaid\nB\n```\n"), [diagram("A\n"), text("mid\n"), diagram("B\n")]));
+
+  it("splits two diagrams with text around them into five segments in order", () =>
+    assert.deepEqual(splitMermaid("x\n```mermaid\nA\n```\nmid\n```mermaid\nB\n```\ny\n"), [text("x\n"), diagram("A\n"), text("mid\n"), diagram("B\n"), text("y\n")]));
+
+  it("counts a fence with trailing spaces or another letter case", () => {
+    assert.deepEqual(splitMermaid("```mermaid  \nA\n```\n"), [diagram("A\n")]);
+    assert.deepEqual(splitMermaid("```Mermaid\nA\n```\n"), [diagram("A\n")]);
+  });
+
+  it("counts a tilde fence closed by a tilde fence", () => {
+    assert.deepEqual(splitMermaid("~~~mermaid\nA\n~~~\nz\n"), [diagram("A\n"), text("z\n")]);
+    assert.deepEqual(splitMermaid("~~~mermaid\nA\n```\n~~~\n"), [diagram("A\n```\n")]);
+  });
+
+  it("closes a four-backtick fence only with four or more", () =>
+    assert.deepEqual(splitMermaid("````mermaid\nA\n```\nB\n`````\n"), [diagram("A\n```\nB\n")]));
+
+  it("leaves an unclosed diagram fence as text", () => assert.deepEqual(splitMermaid("a\n```mermaid\nA\nb\n"), [text("a\n```mermaid\nA\nb\n")]));
+
+  it("leaves another language's block as text", () => assert.deepEqual(splitMermaid("```js\nx\n```\n"), [text("```js\nx\n```\n")]));
+
+  it("leaves a diagram fence inside an outer code block as text", () => {
+    const body = "````markdown\n```mermaid\nA\n```\n````\nafter\n";
+    assert.deepEqual(splitMermaid(body), [text(body)]);
+  });
+
+  it("splits CRLF lines and drops the carriage return from the diagram", () =>
+    assert.deepEqual(splitMermaid("a\r\n```mermaid\r\nA\r\nB\r\n```\r\nb\r\n"), [text("a\r\n"), diagram("A\nB\n"), text("b\r\n")]));
+
+  it("keeps a diagram without lines", () => assert.deepEqual(splitMermaid("```mermaid\n```\n"), [diagram("")]));
 });
