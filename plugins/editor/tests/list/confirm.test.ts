@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { CONFIRMED_KEY, deleteProps, forceDeleteProps, nextSeq, parseConfirmProps, pendingRequest, publishProps, removeWorktreeProps, forceRemoveWorktreeProps } from "../../src/list/confirm.ts";
+import { CONFIRMED_KEY, deleteProps, forceDeleteProps, nextSeq, parseConfirmProps, pendingRequest, publishProps, removeWorktreeProps, forceRemoveWorktreeProps, stashDropProps, stashRestoreProps } from "../../src/list/confirm.ts";
 
 const target = { root: "/r", on: null, name: "dev" };
 
@@ -153,5 +153,59 @@ describe("worktree remove dialog props", () => {
     const action = removeWorktreeProps(worktree).action;
     assert.equal(pendingRequest({ seq: 2, action: { ...action, path: 4 } }, 1), undefined);
     assert.equal(pendingRequest({ seq: 2, action: { ...action, force: "yes" } }, 1), undefined);
+  });
+});
+
+describe("stash drop dialog props", () => {
+  const stash = { root: "/r", on: "m1", ref: "stash@{1}", sha: "0123456789abcdef0123456789abcdef01234567", message: "On main: wip" };
+
+  it("stash drop asks, names the message and the changed files, and is destructive", () => {
+    assert.deepEqual(stashDropProps(stash, 3), {
+      role: "confirm",
+      title: "Drop stash?",
+      body: "On main: wip (3 changed files) is deleted and cannot be restored.",
+      confirm: "Drop",
+      tone: "danger",
+      action: { kind: "stash-drop", root: "/r", on: "m1", ref: "stash@{1}", sha: stash.sha },
+    });
+    assert.equal(stashDropProps(stash, 1).body, "On main: wip (1 changed file) is deleted and cannot be restored.");
+  });
+
+  it("stash drop leaves the count out of the body when unknown", () => {
+    assert.equal(stashDropProps(stash, undefined).body, "On main: wip is deleted and cannot be restored.");
+  });
+
+  it("stash drop requests and dialogs are accepted, and one missing the sha is not", () => {
+    const props = stashDropProps(stash, 2);
+    assert.deepEqual(pendingRequest({ seq: 2, action: props.action }, 1), { seq: 2, action: props.action });
+    assert.deepEqual(parseConfirmProps(props), props);
+    const { sha: _sha, ...noSha } = props.action;
+    assert.equal(pendingRequest({ seq: 2, action: noSha }, 1), undefined);
+    assert.equal(pendingRequest({ seq: 2, action: { ...props.action, ref: 3 } }, 1), undefined);
+  });
+});
+
+describe("stash restore dialog props", () => {
+  const stash = { root: "/r", on: null, ref: "stash@{1}", sha: "0123456789abcdef0123456789abcdef01234567", message: "On main: wip" };
+
+  it("stash restore asks to apply without the staged state, in the solid style", () => {
+    assert.deepEqual(stashRestoreProps(stash, true), {
+      role: "confirm",
+      title: "Apply without restoring the staged state?",
+      body: "On main: wip: its staged and unstaged changes are applied as unstaged changes.",
+      confirm: "Apply",
+      tone: "solid",
+      action: { kind: "stash-restore", root: "/r", on: null, ref: "stash@{1}", sha: stash.sha, pop: true },
+    });
+    assert.equal(stashRestoreProps(stash, false).action.pop, false);
+  });
+
+  it("stash restore requests and dialogs are accepted, and one missing the sha is not", () => {
+    const props = stashRestoreProps(stash, false);
+    assert.deepEqual(pendingRequest({ seq: 2, action: props.action }, 1), { seq: 2, action: props.action });
+    assert.deepEqual(parseConfirmProps(props), props);
+    const { sha: _sha, ...noSha } = props.action;
+    assert.equal(pendingRequest({ seq: 2, action: noSha }, 1), undefined);
+    assert.equal(pendingRequest({ seq: 2, action: { ...props.action, pop: "yes" } }, 1), undefined);
   });
 });

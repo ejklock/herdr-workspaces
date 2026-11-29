@@ -1,4 +1,4 @@
-// The focused pane's repository: the current branch, the changed files with a commit box and the branches; a click on a file shows it in the diff pane, a click on a branch switches to it and a right-click on another local branch asks before deleting it, the branch row's buttons fetch, pull and push, and a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, "+" opens Herdr's worktree dialog and a right-click on a linked one asks before removing it). With `props().role` of "confirm" the same mod is that confirmation dialog.
+// The focused pane's repository: the current branch, the changed files with a commit box and the branches; a click on a file shows it in the diff pane, a click on a branch switches to it and a right-click on another local branch asks before deleting it, the branch row's buttons fetch, pull and push, a folding Stashes section lists the stashes (hover a row for Apply, Pop and Drop; "+" stashes every pending change), and a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, "+" opens Herdr's worktree dialog and a right-click on a linked one asks before removing it). With `props().role` of "confirm" the same mod is that confirmation dialog.
 import { View, div } from "gpui-kit";
 import type { Context, AsyncContext } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
@@ -6,8 +6,9 @@ import type { FocusHandle } from "gpui";
 import { spaces, panes, focused, exec, run, shared, setShared, watchFolder, theme, props, openOverlay, closeOverlay } from "herdr";
 import { arrowDirection, diffTarget, nextSelection, nextTargets, paneProps, panelLocation, totals, untrackedAdds, renamedKey, TARGETS_KEY, EARLIER_TARGETS_KEY } from "./target.ts";
 import { BRANCH_ARGS, DIRTY_ARGS, FOLDED_KEY, createPlan, deletePlan, notFullyMerged, groupBranches, headLabel, isFolded, parseBranches, rowCounts, switchPlan, toggleFolded, unmergedCountArgs, type Branch, type Labeled } from "./branches.ts";
-import { CONFIRMED_KEY, deleteProps, forceDeleteProps, forceRemoveWorktreeProps, nextSeq, parseConfirmProps, pendingRequest, publishProps, removeWorktreeProps, type Action, type BranchDelete, type BranchPublish, type ConfirmProps, type WorktreeRemove } from "./confirm.ts";
+import { CONFIRMED_KEY, deleteProps, forceDeleteProps, forceRemoveWorktreeProps, nextSeq, parseConfirmProps, pendingRequest, publishProps, removeWorktreeProps, stashDropProps, stashRestoreProps, type Action, type BranchDelete, type BranchPublish, type ConfirmProps, type StashDrop, type StashRestore, type StashTarget, type WorktreeRemove } from "./confirm.ts";
 import { NETWORK_TIMEOUT, failureMessage, fetchArgs, parseRemotes, pickRemote, publishArgs, pullArgs, pushArgs } from "./sync.ts";
+import { STASH_CHANGED, STASH_LIST_ARGS, indexRefused, parseStashes, sameStash, stashApplyArgs, stashApplyNoIndexArgs, stashDropArgs, stashFilesArgs, stashPopArgs, stashPopNoIndexArgs, stashPushArgs, stashRevArgs, type Stash } from "./stashes.ts";
 import { WORKTREE_ARGS, baseName, changedFileCount, changedFilesArgs, hasChanges, parseWorktrees, removable, removeArgs, worktreeAction, worktreeLabel, worktreeMarkers, type Worktree } from "./worktrees.ts";
 import { LIMIT, STATUS_ARGS, addStats, changeList, commitSteps, emptyMessage, numstatArgs, untrackedPaths, type FileChange, type Stat } from "./status.ts";
 
@@ -15,7 +16,7 @@ type Hex = `#${string}`;
 type Colors = Record<string, Hex>;
 type Location = { cwd: string | null | undefined; on: string | null };
 type GitResult = { code: number; stdout: string; stderr: string };
-type Loaded = { kind: "stale" } | { kind: "none" } | { kind: "ok"; root: string; files: FileChange[]; limited: boolean; branches: Branch[]; head: string | undefined; worktrees: Worktree[] };
+type Loaded = { kind: "stale" } | { kind: "none" } | { kind: "ok"; root: string; files: FileChange[]; limited: boolean; branches: Branch[]; head: string | undefined; worktrees: Worktree[]; stashes: Stash[] };
 
 const colorsOf = (t: Record<string, string>): Colors =>
   Object.fromEntries(Object.entries(t).map(([name, v]) => [name, v.startsWith("#") ? (v as Hex) : "#808080"]));
@@ -52,7 +53,7 @@ async function readStats(git: (args: string[]) => Promise<GitResult>): Promise<R
   return stats;
 }
 
-/** Reads the repository of `cwd`: its changed files with their counts, its branches, its worktrees and what HEAD points at. Stale when `current` turns false once the repository is found or at the end. */
+/** Reads the repository of `cwd`: its changed files with their counts, its branches, its worktrees, its stashes and what HEAD points at. Stale when `current` turns false once the repository is found or at the end. */
 async function loadChanges(cwd: string, on: string | null, current: () => boolean): Promise<Loaded> {
   const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
   if (!current()) return { kind: "stale" };
@@ -66,10 +67,12 @@ async function loadChanges(cwd: string, on: string | null, current: () => boolea
   const branches = parseBranches(refs.stdout);
   const trees = await git(WORKTREE_ARGS);
   if (trees.code !== 0) throw new Error(trees.stderr);
+  const stashed = await git(STASH_LIST_ARGS);
+  if (stashed.code !== 0) throw new Error(stashed.stderr);
   const sha = branches.some(b => b.current) ? undefined : await git(["rev-parse", "--short", "HEAD"]);
   const adds = await untrackedAdds(exec, root, untrackedPaths(status.stdout, LIMIT), on);
   if (!current()) return { kind: "stale" };
-  return { kind: "ok", root, branches, worktrees: parseWorktrees(trees.stdout, root), head: headLabel(branches, sha?.code === 0 ? sha.stdout.trim() : undefined), ...changeList(status.stdout, stats, adds, LIMIT) };
+  return { kind: "ok", root, branches, worktrees: parseWorktrees(trees.stdout, root), stashes: parseStashes(stashed.stdout), head: headLabel(branches, sha?.code === 0 ? sha.stdout.trim() : undefined), ...changeList(status.stdout, stats, adds, LIMIT) };
 }
 
 /** Runs the git steps in the repository root in git's C locale, so its refusals read the same everywhere, and with `GIT_TERMINAL_PROMPT=0`, so git fails instead of waiting for a password nobody can type; stops at the first that fails, with its message. `timeout` is exec's, in milliseconds. */
@@ -131,7 +134,46 @@ async function removeWorktree(action: WorktreeRemove): Promise<ConfirmProps | un
   return forceRemoveWorktreeProps({ root, on, path }, changedFileCount(status.stdout));
 }
 
-const FAILED = { "branch-delete": "Cannot delete the branch", publish: "Cannot publish the branch", "worktree-remove": "Cannot remove the worktree" };
+/** A stash that is no longer at the position the list read it. */
+class StashChanged extends Error {
+  constructor() { super(STASH_CHANGED); }
+}
+
+/** The note for a failed action: the plain stash-changed text, else the action's name with git's message. */
+const noteOf = (what: string, e: unknown): string => (e instanceof StashChanged ? STASH_CHANGED : `${what}: ${String(e)}`);
+
+/** Throws `StashChanged` unless the position still names the sha the list read, so pop and drop never reach a different stash. */
+async function checkStash(root: string, on: string | null, { ref, sha }: { ref: string; sha: string }): Promise<void> {
+  const now = await exec("git", [...READ, ...stashRevArgs(ref)], { cwd: root, on });
+  if (now.code !== 0 || !sameStash(sha, now.stdout)) throw new StashChanged();
+}
+
+/** Drops the stash after checking it is still the one the dialog named. */
+async function dropStash({ root, on, ref, sha }: StashDrop): Promise<void> {
+  await checkStash(root, on, { ref, sha });
+  await runGit(root, on, [stashDropArgs(ref)]);
+}
+
+/** The dialog that asks before a drop, counting the files the stash holds; when git cannot list them the body leaves the count out. */
+async function dropDialog(root: string, on: string | null, stash: Stash): Promise<ConfirmProps> {
+  const shown = await exec("git", [...READ, ...stashFilesArgs(stash.sha)], { cwd: root, on });
+  return stashDropProps({ root, on, ...stash }, shown.code === 0 ? changedFileCount(shown.stdout) : undefined);
+}
+
+/** Handles a failed apply or pop: git's refusal to restore the staged state opens the dialog that asks before retrying without it and leaves no note; any other failure is the note. */
+function restoreFailure(kind: "apply" | "pop", target: StashTarget, e: unknown): string | null {
+  if (!(e instanceof Error && indexRefused(e.message))) return noteOf(kind === "pop" ? "Cannot pop the stash" : "Cannot apply the stash", e);
+  openOverlay({ mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: stashRestoreProps(target, kind === "pop") });
+  return null;
+}
+
+/** Applies or pops the stash without `--index`; a pop first checks the position still names the sha the dialog named. */
+async function restoreStash({ root, on, ref, sha, pop }: StashRestore): Promise<void> {
+  if (pop) await checkStash(root, on, { ref, sha });
+  await runGit(root, on, [pop ? stashPopNoIndexArgs(ref) : stashApplyNoIndexArgs(sha)]);
+}
+
+const FAILED = { "branch-delete": "Cannot delete the branch", publish: "Cannot publish the branch", "worktree-remove": "Cannot remove the worktree", "stash-drop": "Cannot drop the stash", "stash-restore": "Cannot apply the stash" };
 const SYNC_ARGS = { fetch: fetchArgs, pull: pullArgs };
 
 /** Fetches, pulls or pushes the current branch; a push may return the publish dialog. */
@@ -145,6 +187,8 @@ async function syncBranch(kind: Sync, root: string, on: string | null, branch: B
 async function runRequest(action: Action, current: string | undefined): Promise<ConfirmProps | undefined> {
   if (action.kind === "worktree-remove") return removeWorktree(action);
   if (action.kind === "branch-delete") return deleteBranch(action, current);
+  if (action.kind === "stash-drop") { await dropStash(action); return undefined; }
+  if (action.kind === "stash-restore") { await restoreStash(action); return undefined; }
   await runGit(action.root, action.on, [publishArgs(action.branch, action.remote)], { timeout: NETWORK_TIMEOUT });
   return undefined;
 }
@@ -183,6 +227,11 @@ class Changes extends View {
   private naming = false;
   private nameFocused = false;
   private nameInput!: InputState;
+  private stashes: Stash[] = [];
+  private hovered: string | undefined;
+  private stashing = false;
+  private stashFocused = false;
+  private stashInput!: InputState;
   private handled = 0;
 
   override init(_props: unknown, cx: AsyncContext): void {
@@ -200,6 +249,10 @@ class Changes extends View {
     this.nameInput.on("submit", (_e, cx) => this.create(cx));
     this.nameInput.on("focus", () => { this.nameFocused = true; });
     this.nameInput.on("blur", (_e, cx) => { this.nameFocused = false; if (!this.nameInput.value().trim()) this.closeNaming(cx); });
+    this.stashInput = InputState.new({ placeholder: "Stash message (optional)" });
+    this.stashInput.on("submit", (_e, cx) => this.stashChanges(cx));
+    this.stashInput.on("focus", () => { this.stashFocused = true; });
+    this.stashInput.on("blur", (_e, cx) => { this.stashFocused = false; if (!this.stashInput.value().trim()) this.closeStashing(cx); });
     // A request already stored belongs to an earlier session; only later ones run.
     this.handled = nextSeq(shared(CONFIRMED_KEY)) - 1;
     this.refresh(cx);
@@ -220,15 +273,15 @@ class Changes extends View {
   }
 
   private resetContext(context: string): void {
-    this.context = context; this.root = null; this.files = []; this.selected = null; this.branches = []; this.worktrees = []; this.head = undefined; this.leaveNaming();
+    this.context = context; this.root = null; this.files = []; this.selected = null; this.branches = []; this.worktrees = []; this.stashes = []; this.head = undefined; this.leaveNaming(); this.leaveStashing();
     this.message = ""; this.input.set_value(""); this.error = null; this.note = null; this.watched = null; this.limited = false;
   }
 
   /** Takes a finished read into the panel: nothing for a stale read, the error for a folder outside a repository, else the files. */
   private apply(loaded: Loaded, on: string | null, cx: AsyncContext): void {
     if (loaded.kind === "stale") return;
-    if (loaded.kind === "none") { this.root = null; this.files = []; this.selected = null; this.branches = []; this.worktrees = []; this.head = undefined; this.error = "Not a git repository"; return; }
-    this.root = loaded.root; this.on = on; this.files = loaded.files; this.limited = loaded.limited; this.branches = loaded.branches; this.worktrees = loaded.worktrees; this.head = loaded.head; this.error = null;
+    if (loaded.kind === "none") { this.root = null; this.files = []; this.selected = null; this.branches = []; this.worktrees = []; this.stashes = []; this.head = undefined; this.error = "Not a git repository"; return; }
+    this.root = loaded.root; this.on = on; this.files = loaded.files; this.limited = loaded.limited; this.branches = loaded.branches; this.worktrees = loaded.worktrees; this.stashes = loaded.stashes; this.head = loaded.head; this.error = null;
     this.watch(loaded.root, cx);
     if (this.selected && !loaded.files.some(f => f.path === this.selected)) this.selected = null;
   }
@@ -336,6 +389,71 @@ class Changes extends View {
     openOverlay({ mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: removeWorktreeProps({ root: this.root, on: this.on, path: w.path, ...w.branch === undefined ? {} : { branch: w.branch } }) });
   }
 
+  /** Applies a stash by its sha, or pops it by its position after checking the position still names that sha; when git refuses to restore the staged state, a dialog asks before retrying without it. The stash list refreshes after. */
+  private restore(kind: "apply" | "pop", stash: Stash, cx: Context): void {
+    if (this.root === null || !this.idle()) return;
+    const root = this.root, on = this.on, context = this.context;
+    this.busy = true; this.note = null;
+    cx.spawn(async cx => {
+      try {
+        if (kind === "pop") await checkStash(root, on, stash);
+        await runGit(root, on, [kind === "pop" ? stashPopArgs(stash.ref) : stashApplyArgs(stash.sha)]);
+      } catch (e) { if (key() === context) this.note = restoreFailure(kind, { root, on, ...stash }, e); }
+      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+    });
+    cx.notify();
+  }
+
+  /** Opens the dialog that asks before dropping the stash, naming the files it holds. */
+  private askDrop(stash: Stash, cx: Context): void {
+    if (this.root === null || !this.idle()) return;
+    const root = this.root, on = this.on, context = this.context;
+    this.busy = true; this.note = null;
+    cx.spawn(async cx => {
+      try { openOverlay({ mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: await dropDialog(root, on, stash) }); }
+      catch (e) { if (key() === context) this.note = `Cannot drop the stash: ${String(e)}`; }
+      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+    });
+    cx.notify();
+  }
+
+  /** Opens the message row, unless there is nothing to stash. */
+  private openStashing(cx: Context): void {
+    if (this.files.length === 0) { this.note = "No changes to stash"; cx.notify(); return; }
+    this.stashing = true; this.note = null;
+    if (isFolded(shared(FOLDED_KEY), "stashes")) this.toggle("stashes", cx);
+    this.stashInput.focus();
+    cx.notify();
+  }
+
+  /** Closes the message row; when its input has focus, focus returns to the list so the arrow keys work again. */
+  private leaveStashing(): void {
+    this.stashing = false; this.stashInput.set_value("");
+    if (!this.stashFocused) return;
+    this.stashFocused = false;
+    this.handle.focus();
+  }
+
+  private closeStashing(cx: Context): void {
+    this.leaveStashing();
+    cx.notify();
+  }
+
+  /** Stashes every pending change, untracked files included, with the typed message; git's refusal stays in the row's note. */
+  private stashChanges(cx: Context): void {
+    if (this.root === null || !this.idle()) return;
+    const root = this.root, on = this.on, context = this.context, message = this.stashInput.value();
+    this.busy = true; this.note = null;
+    cx.spawn(async cx => {
+      try {
+        await runGit(root, on, [stashPushArgs(message)]);
+        if (key() === context) this.leaveStashing();
+      } catch (e) { if (key() === context) this.note = `Cannot stash the changes: ${String(e)}`; }
+      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+    });
+    cx.notify();
+  }
+
   /** Runs a fetch, pull or push for the current branch; the buttons stay disabled until it ends and the view refreshes after. */
   private sync(kind: Sync, cx: Context): void {
     const branch = this.branches.find(b => b.current);
@@ -366,7 +484,7 @@ class Changes extends View {
       try {
         const again = await runRequest(request.action, current);
         if (again !== undefined) openOverlay({ mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: again });
-      } catch (e) { if (key() === context) this.note = `${FAILED[request.action.kind]}: ${String(e)}`; }
+      } catch (e) { if (key() === context) this.note = noteOf(FAILED[request.action.kind], e); }
       finally { this.busy = false; this.refresh(cx); cx.notify(); }
     });
   }
@@ -451,9 +569,9 @@ class Changes extends View {
       .concat(isFolded(shared(FOLDED_KEY), id) ? [] : entries.map(e => this.branchRow(e, indent + 18, t)));
   }
 
-  private nameRow(t: Colors) {
+  private inputRow(id: string, input: InputState, t: Colors) {
     return h_flex().flex_none().h(30).px(8).items_center()
-      .child(div().id("branch-name").flex_1().min_w(0).h(26).px(8).flex().items_center().rounded(6).border_1().border_color(t["accent"]!).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.nameInput).h_full().text_size(12).text_color(t["foreground"]!)));
+      .child(div().id(id).flex_1().min_w(0).h(26).px(8).flex().items_center().rounded(6).border_1().border_color(t["accent"]!).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(input).h_full().text_size(12).text_color(t["foreground"]!)));
   }
 
   private branchesSection(t: Colors) {
@@ -462,11 +580,40 @@ class Changes extends View {
       .on_click((_e, cx) => this.openNaming(cx)).child("+");
     const remoteOpen = open && remotes.length > 0 && !isFolded(shared(FOLDED_KEY), "branches/remote:");
     return [this.fold("branches", "Branches", this.branches.length, t, 8, add)]
-      .concat(open && this.naming ? [this.nameRow(t)] : [])
+      .concat(open && this.naming ? [this.inputRow("branch-name", this.nameInput, t)] : [])
       .concat(open ? top.map(b => this.branchRow({ label: b.name, branch: b }, 26, t)) : [])
       .concat(open ? folders.flatMap(f => this.folder(`branches/${f.name}`, f.name, f.branches, 26, t)) : [])
       .concat(open && remotes.length ? [this.fold("branches/remote:", "Remotes", remotes.reduce((n, r) => n + r.branches.length, 0), t, 26)] : [])
       .concat(remoteOpen ? remotes.flatMap(r => this.folder(`branches/remote:${r.name}`, r.name, r.branches, 44, t)) : []);
+  }
+
+  /** One of the hover buttons of a stash row. */
+  private stashButton(id: string, icon: string, label: string, color: Hex, run: (cx: Context) => void, t: Colors) {
+    const enabled = this.idle();
+    return div().id(id).w(22).h(22).flex_none().flex().items_center().justify_center().rounded(5).text_size(13).text_color(enabled ? color : t["dim"]!)
+      .accessibility_label(label).tooltip(label).disabled(!enabled).when(enabled, el => el.cursor_pointer().hover(s => s.bg(t["raised"]!)))
+      .on_click((_e, cx) => run(cx)).child(icon);
+  }
+
+  private stashRow(s: Stash, t: Colors) {
+    const shown = this.hovered === s.sha;
+    return h_flex().id(`stash-${s.sha}`).h(26).flex_none().pl(26).pr(8).gap(6).items_center().rounded(7).hover(r => r.bg(t["hover"]!))
+      .on_hover((over, cx) => { this.hovered = over ? s.sha : this.hovered === s.sha ? undefined : this.hovered; cx.notify(); })
+      .child(div().flex_1().min_w(0).truncate().child(s.message))
+      .child(div().flex_none().text_size(11).text_color(t["dim"]!).child(s.age))
+      .when(shown, el => el
+        .child(this.stashButton(`stash-apply-${s.sha}`, "↓", "Apply", t["foreground"]!, cx => this.restore("apply", s, cx), t))
+        .child(this.stashButton(`stash-pop-${s.sha}`, "↑", "Pop", t["foreground"]!, cx => this.restore("pop", s, cx), t))
+        .child(this.stashButton(`stash-drop-${s.sha}`, "✕", "Drop", t["ansi1"]!, cx => this.askDrop(s, cx), t)));
+  }
+
+  private stashesSection(t: Colors) {
+    const open = !isFolded(shared(FOLDED_KEY), "stashes"), available = this.files.length > 0;
+    const add = div().id("stash-add").w(22).h(22).flex().items_center().justify_center().rounded(5).when(available, el => el.cursor_pointer().hover(s => s.bg(t["hover"]!))).text_color(available ? t["muted"]! : t["dim"]!)
+      .accessibility_label("Stash changes").tooltip("Stash changes").on_click((_e, cx) => this.openStashing(cx)).child("+");
+    return [this.fold("stashes", "Stashes", this.stashes.length, t, 8, add)]
+      .concat(open && this.stashing ? [this.inputRow("stash-message", this.stashInput, t)] : [])
+      .concat(open ? this.stashes.map(s => this.stashRow(s, t)) : []);
   }
 
   private worktreeRow(w: Worktree, t: Colors) {
@@ -492,6 +639,7 @@ class Changes extends View {
       .children(open ? this.files.map(f => this.row(f, t)) : [])
       .when(open && !this.files.length, el => el.child(div().p(8).text_color(t["dim"]!).child(emptyMessage({ error: this.error, loading: this.loading, root: this.root }))))
       .children(this.branchesSection(t))
+      .children(this.stashesSection(t))
       .children(this.worktreesSection(t));
   }
 
@@ -521,15 +669,24 @@ class Changes extends View {
       .child(div().id("commit").h(32).px(14).flex().items_center().rounded(8).bg(enabled ? t["solid"]! : t["raised"]!).text_color(enabled ? t["solid_foreground"]! : t["dim"]!).text_size(12).when(enabled, el => el.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(this.committing ? "Committing…" : "Commit"));
   }
 
+  /** Closes the branch-name or stash-message row whose input has focus; false when neither has it. */
+  private leaveInputRow(cx: Context): boolean {
+    if (this.nameFocused) this.closeNaming(cx);
+    else if (this.stashFocused) this.closeStashing(cx);
+    else return false;
+    cx.stop_propagation();
+    return true;
+  }
+
   /** Escape leaves the commit box; while not typing, a plain up or down arrow selects the previous and next file. */
   private key_down(e: { key: string; keystroke: string }, cx: Context): void {
-    if (this.nameFocused && e.key === "escape") { this.closeNaming(cx); cx.stop_propagation(); return; }
+    if (e.key === "escape" && this.leaveInputRow(cx)) return;
     if (this.typing) {
       if (e.key !== "escape") return;
       this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify();
       return;
     }
-    if (this.nameFocused) return;
+    if (this.nameFocused || this.stashFocused) return;
     const direction = arrowDirection(e.keystroke);
     if (direction === undefined) return;
     const path = nextSelection(this.files.map(f => f.path), this.selected ?? undefined, direction);

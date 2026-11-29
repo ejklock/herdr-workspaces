@@ -38,6 +38,8 @@ On 2026-11-28 the owner asked for a git view close to VS Code's GitLens, in the 
 - Sections fold, and the folded state persists in a shared key. The graph loads the last 200 commits, with "Load more". Session judgment, 2026-11-28.
 - Worktrees: a click on a worktree shows the space already open in its folder on that machine (`space.select`), else makes one (`space.new { folder, machine }`), so a second click never duplicates a space. "+" opens Herdr's shipped `worktree` dialog with the focused space and `action: "new"`, as the space menu's "New worktree" does, so both entries create worktrees the same way. Remove uses this view's confirm dialog with `git worktree remove`, and a second dialog naming the changed files before `--force`. Session judgment, 2026-11-29. Not taken: a worktree path convention of our own.
 - Slices ship in the Plan's order, one commit each. Session judgment, 2026-11-28.
+- Stashes: each row has hover buttons Apply, Pop and Drop (with tooltips); Drop confirms with the stash's message and its changed-file count. Every action names the stash by its commit sha read with the list and checks, before pop or drop, that `stash@{n}` still points to that sha, so a list that changed since the read never applies or deletes another stash. "+" stashes with a message and `--include-untracked`, so it takes every pending change, as the blocked-switch note suggests. Session judgment, 2026-11-29. Not taken: a click that applies; stashing tracked files only.
+- A stash Apply or Pop that git refuses with "conflicts in index" opens a second dialog, "Apply without restoring the staged state?", and on confirm runs the same command without `--index`. Owner, 2026-11-29. Not taken: never using `--index`; leaving it to the terminal.
 
 ### Acceptance
 
