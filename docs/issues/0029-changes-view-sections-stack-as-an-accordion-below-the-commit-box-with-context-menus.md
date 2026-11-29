@@ -32,6 +32,7 @@ Today `plugins/editor/src/list/main.ts › list` renders the changed files and t
 - The menus with today's actions and copy ship first; the git operations that are new (checkout, create, cherry-pick, revert, rename, merge) ship after the git port of ADR 0006, so each lands with fake-git tests. Session judgment, 2026-11-29.
 - A commit's menu offers Check out (`git switch --detach <sha>`) and Create branch here… (the Branches section's name row, then `git switch -c <name> <sha>`, like "+"); both refuse with a note while a tracked file has changes, as switching branches does, and neither asks first. Order: Copy SHA, Check out, Create branch here…, then the resets. Session judgment, 2026-11-29. Not taken: a confirmation before a detached checkout; creating the branch without switching to it.
 - S3 ships as reviewed; the name row's early refusal and its commit cue, plus the review nits, follow as S6. Owner, 2026-11-29. Not taken: a short round before shipping; a draft only.
+- When cherry-pick, revert or merge stops on a conflict, the Changes view only reports it in the note and leaves the repository in git's conflict state for the person to resolve in the file list; it offers no Abort or Continue. Owner, 2026-11-29. Not taken: an Abort item in a menu or on the branch line.
 
 ### Acceptance
 

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { HeadMoved, StashChanged, checkoutCommit, createBranchAt, noteOf, restoreFailure, restoreIndexed, runRequest } from "../../src/list/ops.ts";
+import { HeadMoved, StashChanged, branchAtBlock, checkoutCommit, createBranchAt, noteOf, restoreFailure, restoreIndexed, runRequest } from "../../src/list/ops.ts";
 import { READ_FLAGS } from "../../src/kernel/git.ts";
 import type { Exec, ExecResult } from "../../src/kernel/exec.ts";
 import { DIRTY_ARGS, deletePlan, unmergedCountArgs } from "../../src/list/branches.ts";
@@ -318,9 +318,46 @@ describe("branch at commit", () => {
     assert.deepEqual(calls, []);
   });
 
+  it("rejects with git's message and runs no step when the status read fails", async () => {
+    const { exec, calls } = fake(a => (is(a, DIRTY_ARGS) ? refused("fatal: not a git repository\n") : undefined));
+    await assert.rejects(createBranchAt(exec, root, on, "dev", sha), (e: unknown) => message(e) === "fatal: not a git repository");
+    assert.deepEqual(runs(calls), []);
+  });
+
   it("rejects and never switches when the name check fails", async () => {
     const { exec, calls } = fake(a => (a[0] === "check-ref-format" ? refused("fatal: 'a..b' is not a valid branch name") : undefined));
     await assert.rejects(createBranchAt(exec, root, on, "a..b", sha), /not a valid branch name/);
     assert.deepEqual(runs(calls).map(a => a[0]), ["check-ref-format"]);
+  });
+});
+
+describe("branch here check", () => {
+  const sha = "abc1234def5678abc1234def5678abc1234def56";
+
+  it("returns nothing and runs no git step for a clean tree", async () => {
+    const { exec, calls } = fake();
+    assert.equal(await branchAtBlock(exec, root, on, sha), undefined);
+    assert.deepEqual(runs(calls), []);
+    assert.deepEqual(reads(calls), [DIRTY_ARGS]);
+  });
+
+  it("returns the text createBranchAt returns for one dirty path", async () => {
+    const { exec, calls } = fake(a => (is(a, DIRTY_ARGS) ? ok(" M a\0") : undefined));
+    const text = "Commit or stash your changes before creating a branch at abc1234: a";
+    assert.equal(await branchAtBlock(exec, root, on, sha), text);
+    assert.equal(await createBranchAt(exec, root, on, "dev", sha), text);
+    assert.deepEqual(runs(calls), []);
+  });
+
+  it("names the first three paths and an ellipsis for four", async () => {
+    const { exec, calls } = fake(a => (is(a, DIRTY_ARGS) ? ok(" M a\0 M b\0 M c\0 M d\0") : undefined));
+    assert.equal(await branchAtBlock(exec, root, on, sha), "Commit or stash your changes before creating a branch at abc1234: a, b, c…");
+    assert.deepEqual(runs(calls), []);
+  });
+
+  it("rejects with git's message when the status read fails, running nothing", async () => {
+    const { exec, calls } = fake(a => (is(a, DIRTY_ARGS) ? refused("fatal: not a git repository\n") : undefined));
+    await assert.rejects(branchAtBlock(exec, root, on, sha), (e: unknown) => message(e) === "fatal: not a git repository");
+    assert.deepEqual(runs(calls), []);
   });
 });
