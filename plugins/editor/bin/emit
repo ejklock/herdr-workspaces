@@ -1,0 +1,43 @@
+#!/bin/sh
+# Writes the plugin's JavaScript without type checking, for a machine with no Herdr app home, such as the release
+# runner. The sources use only erasable TypeScript syntax, so the output is the same as the full build's; the type
+# check stays with the full build on a machine with Herdr. tsconfig lists Herdr's type files, so a missing one is
+# stood in for by an empty file for this run only; a real one in types/ is used and left alone.
+# Usage: bin/emit (tsc must be on PATH, as in an npm script)
+set -eu
+
+plugin=$(cd "$(dirname "$0")/.." && pwd -P)
+types="$plugin/types"
+
+if [ -L "$types" ]; then
+  echo "refusing: $types is a symlink and nothing is written through it" >&2
+  exit 1
+fi
+
+made_folder=0
+made_herdr=0
+made_kit=0
+cleanup() {
+  if [ "$made_herdr" = 1 ]; then rm -f "$types/herdr.d.ts"; fi
+  if [ "$made_kit" = 1 ]; then rm -f "$types/gpui-kit.d.ts"; fi
+  if [ "$made_folder" = 1 ]; then rmdir "$types" 2>/dev/null || true; fi
+}
+trap cleanup EXIT
+
+if [ ! -d "$types" ]; then
+  mkdir "$types"
+  made_folder=1
+fi
+if [ ! -e "$types/herdr.d.ts" ]; then
+  : > "$types/herdr.d.ts"
+  made_herdr=1
+fi
+if [ ! -e "$types/gpui-kit.d.ts" ]; then
+  : > "$types/gpui-kit.d.ts"
+  made_kit=1
+fi
+
+cd "$plugin"
+for config in tsconfig.json tsconfig.files.json tsconfig.diff.json tsconfig.list.json; do
+  tsc -p "$config" --noCheck
+done
