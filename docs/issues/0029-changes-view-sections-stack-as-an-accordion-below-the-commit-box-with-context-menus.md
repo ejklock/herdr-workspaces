@@ -2,7 +2,7 @@
 type: Issue
 title: Changes view sections stack as an accordion below the commit box with context menus
 description: Moves Branches, Stashes, Worktrees and Graph to an accordion below the commit box and gives each of their rows a right-click menu of actions.
-status: in-progress
+status: closed
 blocked_by: []
 timestamp: 2026-11-29T14:56:29Z
 ---
@@ -55,3 +55,7 @@ Today `plugins/editor/src/list/main.ts › list` renders the changed files and t
 - S5: rename a branch and merge it into the current one, with conflicts reported | files: plugins/editor/src/list/branches.ts, plugins/editor/src/list/ops.ts, plugins/editor/src/list/menus.ts, plugins/editor/src/list/main.ts, plugins/editor/tests/list/, plugins/editor/README.md | after: S3
 - S6: Create branch here… refuses before opening the name row while a tracked file has changes and shows the commit it starts at; `switchBranch` reuses the status read; a failing status read in `createBranchAt` gets its test | files: plugins/editor/src/list/main.ts, plugins/editor/src/list/ops.ts, plugins/editor/tests/list/ops.test.ts | after: S3
 - S7: the branch line shows when a cherry-pick, revert or merge is in progress (for example after an empty cherry-pick or a conflict), so the next action's refusal is not a surprise | files: plugins/editor/src/list/progress.ts, plugins/editor/src/list/ops.ts, plugins/editor/src/list/main.ts, plugins/editor/tests/list/, plugins/editor/README.md | after: S5
+
+### Outcome
+
+Shipped in seven slices, all merged and released through v0.1.14 except S7: S1 accordion with a draggable divider (#23), S2 right-click menus with copy actions (#24), S3 commit Check out and Create branch here (#27), S6 early refusal and "Branch at" cue (#28), S4 Cherry-pick and Revert with conflicts only reported (#29), S5 Rename and Merge into current branch, "Merge into HEAD" while detached (#30), S7 in-progress chip on the branch line (#31, after v0.1.14). The git operations run behind issue 0031's git port with fake-Exec tests; conflict detection was checked against real git. The owner installed v0.1.14 on macOS and approved the screen for #23 to #30; the S7 chip is not yet seen on screen.

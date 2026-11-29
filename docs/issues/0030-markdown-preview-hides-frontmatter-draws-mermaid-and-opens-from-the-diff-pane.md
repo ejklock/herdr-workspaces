@@ -2,7 +2,7 @@
 type: Issue
 title: Markdown preview hides frontmatter, draws Mermaid and opens from the diff pane
 description: Hides the frontmatter in the Markdown preview, draws Mermaid blocks with a local mmdc and adds a Preview button to the diff pane.
-status: open
+status: in-progress
 timestamp: 2026-11-29T15:04:54Z
 ---
 
@@ -16,22 +16,30 @@ On 2026-11-29 the owner asked that the Markdown preview stop showing the frontma
 
 ### Scope
 
-- The Markdown preview hides a leading YAML frontmatter block.
+- The Markdown preview shows a leading YAML frontmatter block as presented code (monospace, muted box) instead of rendering it.
 - A fenced `mermaid` block is drawn as an SVG made by a local `mmdc`, cached and rendered off the UI thread; without `mmdc` the block shows as code with an install note.
 - The diff pane gets a Preview button for `.md` (and `.html` once decided) that opens the current file rendered in the editor beside the diff.
 - An HTML file opens in the `browser-panel` mod through its `agent-browser` session.
 
 ### Decision
 
-- Frontmatter is hidden, not shown as a metadata table. Owner, 2026-11-29.
+- A leading YAML frontmatter block is shown above the rendered text as presented code: monospace, one line per key as written, in a muted box, never rendered as markdown (its closing `---` would otherwise turn it into a setext heading). Owner, 2026-11-29, replacing the earlier choice to hide it. Not taken: hiding it; a key/value table (needs a YAML parse).
 - Mermaid through the local `mmdc` (`@mermaid-js/mermaid-cli`) when present, SVG cached under the app's `editor-preview` folder and shown with `image()`; otherwise the code block and an install note. Owner, 2026-11-29. Not taken: a bundled renderer (hundreds of MB); Kroki online (the diagram leaves the machine); frontmatter only.
 - The diff pane offers a Preview button that opens the changed file rendered, not a rendered diff. Owner, 2026-11-29. Not taken: a rich rendered diff (own diff HTML generator, no CSS to color it); nothing in the diff.
 - An HTML file opens in the community `browser-panel` mod (`mike-bronner/herdr-extensions`, MIT), which shows the focused terminal's `agent-browser` session `herdr-<terminal id>`; the editor sends the page to that session. Owner, 2026-11-29, knowing it keeps a Chrome running and depends on a third-party mod. Not taken: an on-demand PNG snapshot by headless Chrome (static, RAM only while rendering); `TextView.html` (no CSS) plus the system browser; HTML left out. Unverified at decision time: whether `agent-browser open` accepts a `file://` URL, and that the mod exposes no documented interface for other mods (its README names only the session).
 - The browser arm uses Chrome now, through `browser-panel`'s `agent-browser` session, behind a `PagePreview` port, with a probe of Obscura (Rust, V8, CDP, Apache-2.0, about 30 MB claimed; github.com/h4ckf0r0day/obscura) as a second adapter. Owner, 2026-11-29. Not taken: Obscura alone, with no Chrome fallback; Lightpanda (16 MB measured, but agent-browser.dev/engines/lightpanda lists no `--allow-file-access` and screenshots depend on its CDP support, so it likely paints no frame and opens no `file://`; AGPL-3.0).
+- Issue 0030 runs right after issue 0029's S7, before issue 0031's S3. Owner, 2026-11-29. Not taken: after issue 0031's S3; in parallel.
 
 ### Acceptance
 
-- A Markdown file with a leading frontmatter block previews without it; a `---` rule later in the file still renders.
+- A Markdown file with a leading frontmatter block previews it as a monospace box with its lines as written, above the rendered text; a `---` rule later in the file still renders as a rule.
 - A `mermaid` block previews as a diagram when `mmdc` is installed and as code with an install note when not; reopening the file reuses the cached SVG.
 - The diff pane's Preview button opens the changed Markdown file rendered in the editor.
 - The plugin suite and `se-gates check` pass; the screen is checked by the owner in Herdr on macOS.
+
+### Plan
+
+- S1: a leading YAML frontmatter block shows as a monospace box above the rendered Markdown | files: plugins/editor/src/editor/preview.ts, plugins/editor/src/editor/main.ts, plugins/editor/tests/editor/preview.test.ts, plugins/editor/README.md | after: none
+- S2: fenced mermaid blocks draw as diagrams through a local mmdc behind a DiagramRenderer port, cached, with the code block and an install note as fallback | files: to frame after S1 | after: S1
+- S3: the diff pane's Preview button opens the changed Markdown file rendered in the editor | files: to frame after S1 | after: S1
+- S4: an HTML file opens in the browser-panel mod through its agent-browser session behind a PagePreview port, with an Obscura probe | files: to frame after S2 | after: S2
