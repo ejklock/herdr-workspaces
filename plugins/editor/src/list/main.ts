@@ -1,4 +1,4 @@
-// The focused pane's repository: the current branch, the changed files with a commit box and the branches; a click on a file shows it in the diff pane, a click on a branch switches to it and a right-click on another local branch asks before deleting it, and the branch row's buttons fetch, pull and push. With `props().role` of "confirm" the same mod is that confirmation dialog.
+// The focused pane's repository: the current branch, the changed files with a commit box and the branches; a click on a file shows it in the diff pane, a click on a branch switches to it and a right-click on another local branch asks before deleting it, the branch row's buttons fetch, pull and push, and a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, "+" opens Herdr's worktree dialog and a right-click on a linked one asks before removing it). With `props().role` of "confirm" the same mod is that confirmation dialog.
 import { View, div } from "gpui-kit";
 import type { Context, AsyncContext } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
@@ -6,15 +6,16 @@ import type { FocusHandle } from "gpui";
 import { spaces, panes, focused, exec, run, shared, setShared, watchFolder, theme, props, openOverlay, closeOverlay } from "herdr";
 import { arrowDirection, diffTarget, nextSelection, nextTargets, paneProps, panelLocation, totals, untrackedAdds, renamedKey, TARGETS_KEY, EARLIER_TARGETS_KEY } from "./target.ts";
 import { BRANCH_ARGS, DIRTY_ARGS, FOLDED_KEY, createPlan, deletePlan, notFullyMerged, groupBranches, headLabel, isFolded, parseBranches, rowCounts, switchPlan, toggleFolded, unmergedCountArgs, type Branch, type Labeled } from "./branches.ts";
-import { CONFIRMED_KEY, deleteProps, forceDeleteProps, nextSeq, parseConfirmProps, pendingRequest, publishProps, type Action, type BranchDelete, type BranchPublish, type ConfirmProps } from "./confirm.ts";
+import { CONFIRMED_KEY, deleteProps, forceDeleteProps, forceRemoveWorktreeProps, nextSeq, parseConfirmProps, pendingRequest, publishProps, removeWorktreeProps, type Action, type BranchDelete, type BranchPublish, type ConfirmProps, type WorktreeRemove } from "./confirm.ts";
 import { NETWORK_TIMEOUT, failureMessage, fetchArgs, parseRemotes, pickRemote, publishArgs, pullArgs, pushArgs } from "./sync.ts";
+import { WORKTREE_ARGS, baseName, changedFileCount, changedFilesArgs, hasChanges, parseWorktrees, removable, removeArgs, worktreeAction, worktreeLabel, worktreeMarkers, type Worktree } from "./worktrees.ts";
 import { LIMIT, STATUS_ARGS, addStats, changeList, commitSteps, emptyMessage, numstatArgs, untrackedPaths, type FileChange, type Stat } from "./status.ts";
 
 type Hex = `#${string}`;
 type Colors = Record<string, Hex>;
 type Location = { cwd: string | null | undefined; on: string | null };
 type GitResult = { code: number; stdout: string; stderr: string };
-type Loaded = { kind: "stale" } | { kind: "none" } | { kind: "ok"; root: string; files: FileChange[]; limited: boolean; branches: Branch[]; head: string | undefined };
+type Loaded = { kind: "stale" } | { kind: "none" } | { kind: "ok"; root: string; files: FileChange[]; limited: boolean; branches: Branch[]; head: string | undefined; worktrees: Worktree[] };
 
 const colorsOf = (t: Record<string, string>): Colors =>
   Object.fromEntries(Object.entries(t).map(([name, v]) => [name, v.startsWith("#") ? (v as Hex) : "#808080"]));
@@ -51,7 +52,7 @@ async function readStats(git: (args: string[]) => Promise<GitResult>): Promise<R
   return stats;
 }
 
-/** Reads the repository of `cwd`: its changed files with their counts, its branches and what HEAD points at. Stale when `current` turns false once the repository is found or at the end. */
+/** Reads the repository of `cwd`: its changed files with their counts, its branches, its worktrees and what HEAD points at. Stale when `current` turns false once the repository is found or at the end. */
 async function loadChanges(cwd: string, on: string | null, current: () => boolean): Promise<Loaded> {
   const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
   if (!current()) return { kind: "stale" };
@@ -63,10 +64,12 @@ async function loadChanges(cwd: string, on: string | null, current: () => boolea
   const refs = await git(BRANCH_ARGS);
   if (refs.code !== 0) throw new Error(refs.stderr);
   const branches = parseBranches(refs.stdout);
+  const trees = await git(WORKTREE_ARGS);
+  if (trees.code !== 0) throw new Error(trees.stderr);
   const sha = branches.some(b => b.current) ? undefined : await git(["rev-parse", "--short", "HEAD"]);
   const adds = await untrackedAdds(exec, root, untrackedPaths(status.stdout, LIMIT), on);
   if (!current()) return { kind: "stale" };
-  return { kind: "ok", root, branches, head: headLabel(branches, sha?.code === 0 ? sha.stdout.trim() : undefined), ...changeList(status.stdout, stats, adds, LIMIT) };
+  return { kind: "ok", root, branches, worktrees: parseWorktrees(trees.stdout, root), head: headLabel(branches, sha?.code === 0 ? sha.stdout.trim() : undefined), ...changeList(status.stdout, stats, adds, LIMIT) };
 }
 
 /** Runs the git steps in the repository root in git's C locale, so its refusals read the same everywhere, and with `GIT_TERMINAL_PROMPT=0`, so git fails instead of waiting for a password nobody can type; stops at the first that fails, with its message. `timeout` is exec's, in milliseconds. */
@@ -116,7 +119,19 @@ async function pushBranch(root: string, on: string | null, branch: Branch): Prom
   return publishProps({ root, on, branch: branch.name, remote });
 }
 
-const FAILED = { "branch-delete": "Cannot delete the branch", publish: "Cannot publish the branch" };
+/** Removes the worktree; when git refuses one with changes, returns the dialog that asks before forcing it, counting the files that would be lost. */
+async function removeWorktree(action: WorktreeRemove): Promise<ConfirmProps | undefined> {
+  const { root, on, path, force } = action;
+  try { await runGit(root, on, [removeArgs(path, force)]); return undefined; }
+  catch (e) {
+    if (force || !hasChanges(String(e))) throw e;
+  }
+  const status = await exec("git", changedFilesArgs(READ, path), { cwd: root, on });
+  if (status.code !== 0) throw new Error(status.stderr.trim());
+  return forceRemoveWorktreeProps({ root, on, path }, changedFileCount(status.stdout));
+}
+
+const FAILED = { "branch-delete": "Cannot delete the branch", publish: "Cannot publish the branch", "worktree-remove": "Cannot remove the worktree" };
 const SYNC_ARGS = { fetch: fetchArgs, pull: pullArgs };
 
 /** Fetches, pulls or pushes the current branch; a push may return the publish dialog. */
@@ -126,9 +141,10 @@ async function syncBranch(kind: Sync, root: string, on: string | null, branch: B
   return undefined;
 }
 
-/** Runs a confirmed request; a refused delete returns the dialog that asks before forcing it. */
+/** Runs a confirmed request; a refused delete or remove returns the dialog that asks before forcing it. */
 async function runRequest(action: Action, current: string | undefined): Promise<ConfirmProps | undefined> {
-  if (action.kind !== "publish") return deleteBranch(action, current);
+  if (action.kind === "worktree-remove") return removeWorktree(action);
+  if (action.kind === "branch-delete") return deleteBranch(action, current);
   await runGit(action.root, action.on, [publishArgs(action.branch, action.remote)], { timeout: NETWORK_TIMEOUT });
   return undefined;
 }
@@ -162,6 +178,7 @@ class Changes extends View {
   private note: string | null = null;
   private selected: string | null = null;
   private branches: Branch[] = [];
+  private worktrees: Worktree[] = [];
   private head: string | undefined;
   private naming = false;
   private nameFocused = false;
@@ -203,15 +220,15 @@ class Changes extends View {
   }
 
   private resetContext(context: string): void {
-    this.context = context; this.root = null; this.files = []; this.selected = null; this.branches = []; this.head = undefined; this.leaveNaming();
+    this.context = context; this.root = null; this.files = []; this.selected = null; this.branches = []; this.worktrees = []; this.head = undefined; this.leaveNaming();
     this.message = ""; this.input.set_value(""); this.error = null; this.note = null; this.watched = null; this.limited = false;
   }
 
   /** Takes a finished read into the panel: nothing for a stale read, the error for a folder outside a repository, else the files. */
   private apply(loaded: Loaded, on: string | null, cx: AsyncContext): void {
     if (loaded.kind === "stale") return;
-    if (loaded.kind === "none") { this.root = null; this.files = []; this.selected = null; this.branches = []; this.head = undefined; this.error = "Not a git repository"; return; }
-    this.root = loaded.root; this.on = on; this.files = loaded.files; this.limited = loaded.limited; this.branches = loaded.branches; this.head = loaded.head; this.error = null;
+    if (loaded.kind === "none") { this.root = null; this.files = []; this.selected = null; this.branches = []; this.worktrees = []; this.head = undefined; this.error = "Not a git repository"; return; }
+    this.root = loaded.root; this.on = on; this.files = loaded.files; this.limited = loaded.limited; this.branches = loaded.branches; this.worktrees = loaded.worktrees; this.head = loaded.head; this.error = null;
     this.watch(loaded.root, cx);
     if (this.selected && !loaded.files.some(f => f.path === this.selected)) this.selected = null;
   }
@@ -290,6 +307,33 @@ class Changes extends View {
   private askDelete(branch: Branch): void {
     if (this.root === null || !this.idle() || branch.remote !== undefined || branch.current) return;
     openOverlay({ mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: deleteProps({ root: this.root, on: this.on, name: branch.name }) });
+  }
+
+  /** Shows the space that has the worktree's folder, else opens one there. */
+  private openWorktree(w: Worktree, cx: Context): void {
+    this.note = null;
+    const action = worktreeAction(spaces(), w.path, this.on);
+    try {
+      if (action.kind === "select") run("space.select", { id: action.id });
+      else run("space.new", { folder: action.folder, ...action.machine === undefined ? {} : { machine: action.machine } });
+    } catch (e) { this.note = `Cannot open the worktree: ${String(e)}`; }
+    cx.notify();
+  }
+
+  /** Opens Herdr's own dialog that creates a worktree for the focused space. */
+  private addWorktree(cx: Context): void {
+    const space = focused()?.space;
+    if (space === undefined) { this.note = "Select a space first"; cx.notify(); return; }
+    this.note = null;
+    try { openOverlay({ mod: "worktree", kind: "dialog", width: 440, height: 260, props: { space, action: "new" } }); }
+    catch (e) { this.note = `Cannot open the worktree dialog: ${String(e)}`; }
+    cx.notify();
+  }
+
+  /** Asks before removing a linked worktree that is not the one shown and not locked. */
+  private askRemove(w: Worktree): void {
+    if (this.root === null || !this.idle() || !removable(w)) return;
+    openOverlay({ mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: removeWorktreeProps({ root: this.root, on: this.on, path: w.path, ...w.branch === undefined ? {} : { branch: w.branch } }) });
   }
 
   /** Runs a fetch, pull or push for the current branch; the buttons stay disabled until it ends and the view refreshes after. */
@@ -425,13 +469,30 @@ class Changes extends View {
       .concat(remoteOpen ? remotes.flatMap(r => this.folder(`branches/remote:${r.name}`, r.name, r.branches, 44, t)) : []);
   }
 
+  private worktreeRow(w: Worktree, t: Colors) {
+    return h_flex().id(`worktree-${w.path}`).h(26).flex_none().pl(26).pr(8).gap(6).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t["hover"]!))
+      .on_click((_e, cx) => { this.handle.focus(); this.openWorktree(w, cx); })
+      .on_mouse_down("right", () => this.askRemove(w))
+      .child(div().flex_none().max_w(200).min_w(0).truncate().when(w.current, el => el.font_semibold()).child(baseName(w.path)))
+      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t["dim"]!).child(worktreeLabel(w)))
+      .children(worktreeMarkers(w).map(m => div().flex_none().text_size(m === "●" ? 10 : 11).text_color(m === "●" ? t["accent"]! : t["muted"]!).child(m)));
+  }
+
+  private worktreesSection(t: Colors) {
+    const add = div().id("worktree-add").w(22).h(22).flex().items_center().justify_center().rounded(5).cursor_pointer().hover(s => s.bg(t["hover"]!)).text_color(t["muted"]!)
+      .accessibility_label("New worktree").tooltip("New worktree").on_click((_e, cx) => this.addWorktree(cx)).child("+");
+    return [this.fold("worktrees", "Worktrees", this.worktrees.length, t, 8, add)]
+      .concat(isFolded(shared(FOLDED_KEY), "worktrees") ? [] : this.worktrees.map(w => this.worktreeRow(w, t)));
+  }
+
   private list(t: Colors) {
     const open = !isFolded(shared(FOLDED_KEY), "changes");
     return v_flex().id("changes-list").flex_1().min_h(0).overflow_y_scrollbar().p(6)
       .child(this.fold("changes", "Changes", this.files.length, t, 8))
       .children(open ? this.files.map(f => this.row(f, t)) : [])
       .when(open && !this.files.length, el => el.child(div().p(8).text_color(t["dim"]!).child(emptyMessage({ error: this.error, loading: this.loading, root: this.root }))))
-      .children(this.branchesSection(t));
+      .children(this.branchesSection(t))
+      .children(this.worktreesSection(t));
   }
 
   private branchLine(t: Colors) {

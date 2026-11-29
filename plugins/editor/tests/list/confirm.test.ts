@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { CONFIRMED_KEY, deleteProps, forceDeleteProps, nextSeq, parseConfirmProps, pendingRequest, publishProps } from "../../src/list/confirm.ts";
+import { CONFIRMED_KEY, deleteProps, forceDeleteProps, nextSeq, parseConfirmProps, pendingRequest, publishProps, removeWorktreeProps, forceRemoveWorktreeProps } from "../../src/list/confirm.ts";
 
 const target = { root: "/r", on: null, name: "dev" };
 
@@ -114,5 +114,44 @@ describe("publish dialog props", () => {
     const props = publishProps(publish);
     assert.deepEqual(parseConfirmProps(props), props);
     assert.equal(parseConfirmProps({ ...props, tone: "loud" }), undefined);
+  });
+});
+
+describe("worktree remove dialog props", () => {
+  const worktree = { root: "/r", on: "m1", path: "/p/feat-x", branch: "feat/x" };
+
+  it("worktree remove asks, names the path and the branch kept, and is destructive", () => {
+    assert.deepEqual(removeWorktreeProps({ ...worktree, path: "/p/feat-x" }), {
+      role: "confirm",
+      title: "Remove worktree feat-x?",
+      body: "The folder /p/feat-x is deleted; its branch feat/x stays.",
+      confirm: "Remove",
+      tone: "danger",
+      action: { kind: "worktree-remove", root: "/r", on: "m1", path: "/p/feat-x", force: false },
+    });
+  });
+
+  it("worktree remove leaves the branch out of the body when detached", () => {
+    assert.equal(removeWorktreeProps({ root: "/r", on: null, path: "/p/d" }).body, "The folder /p/d is deleted.");
+  });
+
+  it("worktree remove force names the changed files and the path", () => {
+    const props = forceRemoveWorktreeProps(worktree, 3);
+    assert.equal(props.title, "Force remove feat-x?");
+    assert.equal(props.body, "3 changed files in /p/feat-x will be lost.");
+    assert.equal(props.confirm, "Force remove");
+    assert.equal(props.tone, "danger");
+    assert.deepEqual(props.action, { kind: "worktree-remove", root: "/r", on: "m1", path: "/p/feat-x", force: true });
+    assert.equal(forceRemoveWorktreeProps(worktree, 1).body, "1 changed file in /p/feat-x will be lost.");
+  });
+
+  it("worktree remove requests and dialogs are accepted, and a malformed one is not", () => {
+    for (const props of [removeWorktreeProps(worktree), forceRemoveWorktreeProps(worktree, 2)]) {
+      assert.deepEqual(pendingRequest({ seq: 2, action: props.action }, 1), { seq: 2, action: props.action });
+      assert.deepEqual(parseConfirmProps(props), props);
+    }
+    const action = removeWorktreeProps(worktree).action;
+    assert.equal(pendingRequest({ seq: 2, action: { ...action, path: 4 } }, 1), undefined);
+    assert.equal(pendingRequest({ seq: 2, action: { ...action, force: "yes" } }, 1), undefined);
   });
 });

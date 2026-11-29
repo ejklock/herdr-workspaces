@@ -1,4 +1,5 @@
 import { nextSeq } from "./target.ts";
+import { baseName } from "./worktrees.ts";
 
 export { nextSeq };
 
@@ -9,7 +10,9 @@ export const CONFIRMED_KEY = "editor-changes.confirmed";
 export type BranchDelete = { kind: "branch-delete"; root: string; on: string | null; name: string; force: boolean };
 /** Pushes `branch` of the repository at `root` on machine `on` to `remote` and tracks it. */
 export type BranchPublish = { kind: "publish"; root: string; on: string | null; branch: string; remote: string };
-export type Action = BranchDelete | BranchPublish;
+/** Removes the worktree at `path` of the repository at `root` on machine `on`; `force` drops one that has changes. */
+export type WorktreeRemove = { kind: "worktree-remove"; root: string; on: string | null; path: string; force: boolean };
+export type Action = BranchDelete | BranchPublish | WorktreeRemove;
 /** How the confirm button looks: "danger" for what loses work, "solid" otherwise. */
 export type Tone = "danger" | "solid";
 export type Request = { seq: number; action: Action };
@@ -19,19 +22,23 @@ export type BranchTarget = { root: string; on: string | null; name: string };
 const record = (value: unknown): Record<string, unknown> | undefined =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 
+type Fields = Record<string, unknown>;
+type Target = { root: string; on: string | null };
+
+const KINDS: Record<string, (f: Fields, at: Target) => Action | undefined> = {
+  "branch-delete": ({ name, force }, at) =>
+    typeof name === "string" && typeof force === "boolean" ? { kind: "branch-delete", ...at, name, force } : undefined,
+  publish: ({ branch, remote }, at) =>
+    typeof branch === "string" && typeof remote === "string" ? { kind: "publish", ...at, branch, remote } : undefined,
+  "worktree-remove": ({ path, force }, at) =>
+    typeof path === "string" && typeof force === "boolean" ? { kind: "worktree-remove", ...at, path, force } : undefined,
+};
+
 function parseAction(value: unknown): Action | undefined {
   const a = record(value);
-  const { root, on } = a ?? {};
-  if (typeof root !== "string" || (on !== null && typeof on !== "string")) return undefined;
-  if (a?.["kind"] === "branch-delete") {
-    const { name, force } = a;
-    return typeof name === "string" && typeof force === "boolean" ? { kind: "branch-delete", root, on, name, force } : undefined;
-  }
-  if (a?.["kind"] === "publish") {
-    const { branch, remote } = a;
-    return typeof branch === "string" && typeof remote === "string" ? { kind: "publish", root, on, branch, remote } : undefined;
-  }
-  return undefined;
+  const { root, on, kind } = a ?? {};
+  if (a === undefined || typeof root !== "string" || (on !== null && typeof on !== "string") || typeof kind !== "string") return undefined;
+  return Object.hasOwn(KINDS, kind) ? KINDS[kind]?.(a, { root, on }) : undefined;
 }
 
 /** The request in the shared key when its seq is above the one already handled; a missing or malformed value is none. */
@@ -75,6 +82,32 @@ export function publishProps({ root, on, branch, remote }: Omit<BranchPublish, "
     confirm: "Publish",
     tone: "solid",
     action: { kind: "publish", root, on, branch, remote },
+  };
+}
+
+export type WorktreeTarget = { root: string; on: string | null; path: string; branch?: string };
+
+/** The dialog that asks before `git worktree remove`; the branch, when there is one, is kept. */
+export function removeWorktreeProps({ root, on, path, branch }: WorktreeTarget): ConfirmProps<WorktreeRemove> {
+  return {
+    role: "confirm",
+    title: `Remove worktree ${baseName(path)}?`,
+    body: branch === undefined ? `The folder ${path} is deleted.` : `The folder ${path} is deleted; its branch ${branch} stays.`,
+    confirm: "Remove",
+    tone: "danger",
+    action: { kind: "worktree-remove", root, on, path, force: false },
+  };
+}
+
+/** The dialog that asks before `git worktree remove --force`, naming how many changed files it would lose. */
+export function forceRemoveWorktreeProps({ root, on, path }: WorktreeTarget, files: number): ConfirmProps<WorktreeRemove> {
+  return {
+    role: "confirm",
+    title: `Force remove ${baseName(path)}?`,
+    body: `${files === 1 ? "1 changed file" : `${files} changed files`} in ${path} will be lost.`,
+    confirm: "Force remove",
+    tone: "danger",
+    action: { kind: "worktree-remove", root, on, path, force: true },
   };
 }
 
