@@ -4,7 +4,7 @@ import type { Context, AsyncContext, Element } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
 import { props, shared, setShared, focused, panes, run, exec, readTextFile, watchFolder, theme, settings } from "herdr";
 import { targetToShow, differsFrom, reloadsOnTick, displayRows, loadView, type DiffTarget, type DisplayRow, type View as DiffView } from "./rows.ts";
-import { stops, step, currentBlock, rulerMarks, type RulerMark, stepsOf, clampCursor, editorTarget, wrapsLines, type EditorClaims } from "./nav.ts";
+import { stops, step, currentBlock, rulerMarks, isNewFile, type RulerMark, stepsOf, clampCursor, editorTarget, wrapsLines, type EditorClaims } from "./nav.ts";
 import type { Row, Cell } from "./diff.ts";
 import { rowSpans, wrapPieces, mergeSpans, type Segment, type Span } from "./words.ts";
 import { syntaxLines, syntaxPalette, sideTexts, type SyntaxSpan } from "./syntax.ts";
@@ -163,6 +163,7 @@ export default class Diff extends View {
     const position = this.cursor === undefined ? `${starts.length} ${starts.length === 1 ? "change" : "changes"}` : `${this.cursor + 1}/${starts.length}`;
     const bar = h_flex().h(36).flex_none().px(12).gap(8).items_center().border_b(1).border_color(hex(t, "border")).child(this.title(t));
     if (this.message === undefined) {
+      if (isNewFile(this.rows)) bar.child(div().flex_none().text_color(hex(t, "ansi2")).child("New file"));
       bar.children(this.counts(t))
         .child(div().flex_none().text_color(hex(t, "dim")).child(position))
         .child(this.button("diff-previous", "\u2191", can.previous, t, cx => this.move("previous", cx)))
@@ -236,7 +237,7 @@ export default class Diff extends View {
     return band.bg((row.right ? tints.added : tints.removed).line);
   }
 
-  private line(row: DisplayRow, t: Colors, tints: DiffTints, palette: Palette, current: number | undefined, wrap: boolean): Element {
+  private line(row: DisplayRow, t: Colors, tints: DiffTints, palette: Palette, current: number | undefined, wrap: boolean, single: boolean): Element {
     if (row.kind === "hidden") return this.hidden(row, t);
     const changed = row.kind === "change";
     const words = rowSpans(row);
@@ -246,7 +247,9 @@ export default class Diff extends View {
     const marked = changed && row.block === current;
     const columns = h_flex().w_full().flex_none();
     return (wrap ? columns.min_h(ROW_HEIGHT).items_start() : columns.h(ROW_HEIGHT))
-      .child(marked ? bar.bg(hex(t, "accent")) : bar).child(leftNo).child(leftText).child(this.band(row, tints, wrap)).child(rightNo).child(rightText);
+      .child(marked ? bar.bg(hex(t, "accent")) : bar)
+      .when(!single, el => el.child(leftNo).child(leftText).child(this.band(row, tints, wrap)))
+      .child(rightNo).child(rightText);
   }
 
   private ruler(marks: readonly RulerMark[], current: number | undefined, t: Colors): Element {
@@ -270,16 +273,17 @@ export default class Diff extends View {
     const palette = syntaxPalette(t);
     const current = currentBlock(this.shown, this.cursor);
     const wrap = wrapsLines(shared(WRAP_KEY));
+    const single = isNewFile(this.rows);
     const font = String(settings()["font_family"] ?? "JetBrains Mono");
     const marks = this.message === undefined ? rulerMarks(this.shown, this.bodyHeight) : [];
     const body = this.message === undefined
       ? h_flex().id("diff-body").flex_1().min_h(0).on_size_change((size, cx) => this.resized(size.height, cx))
         .child(div().flex_1().min_w(0).h_full().relative()
         .child(wrap
-          ? list("diff-rows-wrap", this.shown.length, i => this.keyOf(i), i => this.line(this.shown[i]!, t, tints, palette, current, true))
+          ? list("diff-rows-wrap", this.shown.length, i => this.keyOf(i), i => this.line(this.shown[i]!, t, tints, palette, current, true, single))
             .on_item_click((key, cx) => this.expand(key, cx)).track_scroll(this.scroller!).size_full()
           : v_virtual_list("diff-rows", this.shown.length, ROW_HEIGHT, i => this.keyOf(i),
-            range => this.shown.slice(range.start, range.end).map(row => this.line(row, t, tints, palette, current, false)))
+            range => this.shown.slice(range.start, range.end).map(row => this.line(row, t, tints, palette, current, false, single)))
             .on_item_click((key, cx) => this.expand(key, cx)).track_scroll(this.scroller!).size_full())
         .child(Scrollbar.vertical(wrap ? "diff-rows-wrap" : "diff-rows").viewport_from_layout().absolute().inset_0()))
         .child(this.ruler(marks, this.cursor, t))

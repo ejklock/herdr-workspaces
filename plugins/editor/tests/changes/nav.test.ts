@@ -1,7 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { currentBlock, stepsOf, stops, step, clampCursor, editorTarget, wrapsLines, rulerMarks } from "../../src/changes/nav.ts";
+import { currentBlock, stepsOf, stops, step, clampCursor, editorTarget, wrapsLines, rulerMarks, isNewFile } from "../../src/changes/nav.ts";
 import type { DisplayRow } from "../../src/changes/rows.ts";
+import type { Row } from "../../src/changes/diff.ts";
 
 const cell = { line: 1, text: "x" };
 const same: DisplayRow = { kind: "same", left: cell, right: cell };
@@ -146,5 +147,26 @@ describe("overview ruler marks", () => {
     assert.deepEqual(rulerMarks([same, hidden(0)], 100), []);
     assert.deepEqual(rulerMarks([change(0)], 0), []);
     assert.deepEqual(rulerMarks([], 100), []);
+  });
+});
+
+describe("new file", () => {
+  const added = (block: number): Row => ({ kind: "change", block, right: cell });
+  const removed: Row = { kind: "change", block: 1, left: cell };
+  it("is not a new file without rows", () => {
+    assert.equal(isNewFile([]), false);
+  });
+  it("is a new file when every row is added", () => {
+    assert.equal(isNewFile([added(0)]), true);
+    assert.equal(isNewFile([added(0), added(0), added(0)]), true);
+  });
+  it("is not a new file when an unchanged row is among the added ones", () => {
+    assert.equal(isNewFile([added(0), { kind: "same", left: cell, right: cell }]), false);
+  });
+  it("is not a new file when a removed row is among the added ones", () => {
+    assert.equal(isNewFile([added(0), removed]), false);
+  });
+  it("is not a new file when a change row has both cells", () => {
+    assert.equal(isNewFile([{ kind: "change", block: 0, left: cell, right: cell }]), false);
   });
 });
