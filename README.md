@@ -2,7 +2,7 @@
 
 A Herdr app layout and mod (`workspaces`) that groups your spaces into workspaces, so one Herdr window stays tidy when you run many AI coding agents across several herdr-core machines. The sidebar lists only the chosen workspace's spaces (Default, this computer's spaces, by default), with a compact workspace chip on the header row at the top of the sidebar, above the spaces list, to pick, create, edit and delete workspaces (name, icon, color, core), and a "Move to workspace…" item in the right-click menu of a space on another machine. The status bar names this computer "default" instead of "This computer". Default also lists, under "Unplaced", the live terminals no space holds on any core (a workspace, those of its own core), each with a `+` that adds it to the shown space (when that space is on the terminal's own machine) and an `x` that closes it; a placed terminal's pane menu offers "Remove from space". Everything is served by one mod folder, `mods/workspaces/`.
 
-![The workspaces layout: the Acme workspace active, its two spaces listed with no machine header, and the workspace chip in the sidebar header](preview.png)
+![The workspaces layout: the Acme workspace active, its spaces with a worktree and a Platform group, agents working, done and waiting, and an agent's change open in the side-by-side diff](preview.png)
 
 ## Features
 
@@ -20,9 +20,38 @@ A Herdr app layout and mod (`workspaces`) that groups your spaces into workspace
 - "Open in new window" in the workspace popup opens the active workspace, or Default, in a new Herdr window; the popup closes at once and the window opens from the sidebar header. That window shows the workspace selected with its first listed space focused, and uses this home's workspace store. Each workspace has one window home, `~/.config/herdr-app-windows/<workspace id>` (Default: `_default`), reused on every open. If that window is already running, you get a notification and nothing else happens.
 - The sidebar header is one row: the workspace chip on the left and the Spaces, Files and Changes icons on the right (in the narrow rail, the workspace icon over the shown view's icon). The chip, each view icon and "Open in new window" show a tooltip on hover. While the layout is shown, the tab bar's Files and Changes buttons are hidden by setting the shared key `workspace.panels` to `[]` (global to the app home).
 
+## Screenshots
+
+All from demo data: the fictitious workspaces Acme, Globex and Initech, and stand-in agents.
+
+The sidebar views (Spaces, Files, Changes), then the diff of a changed file and of a new one:
+
+![Spaces, Files and Changes views, then the diff of a changed file and of a new file](docs/media/views.gif)
+
+Each space shows its agent's status; the agents list keeps every agent of the workspace in sight:
+
+![Walking the Acme spaces: an agent working, one done, one waiting for permission, and a worktree](docs/media/agents.gif)
+
+| | |
+| --- | --- |
+| ![The Changes view with branches, stashes and worktrees, and the split diff with syntax colors and the overview ruler](docs/media/changes-diff.png) | ![A new file shown in one green column marked New file](docs/media/new-file.png) |
+| Changes view and split diff | A new file in the diff |
+| ![The Files view with an icon for each file type, and the editor](docs/media/files-editor.png) | ![A Markdown file rendered, with a Preview / Source switch](docs/media/markdown.png) |
+| Files view and editor | Markdown preview |
+| ![An image file opened as the image](docs/media/image.png) | |
+| Image preview | |
+
 ## Install
 
 Ask your Herdr agent to add `herdr.dev/layouts/ejklock/workspaces` (the layout is listed there once the repository carries the `herdr-layout` topic). Herdr tells you before adding it that the mod runs programs and reads files outside its folder; see "What it runs, reads and writes".
+
+Or from npm, with Node installed and no clone:
+
+```sh
+npx @ejklock/herdr-workspaces ~/.config/herdr-app
+```
+
+The package runs the same `bin/install`, takes the same `--without editor` flag, and carries the editor plugin already built, so it needs neither TypeScript nor Herdr's type files. Run it again to update.
 
 Or by hand, from a clone of this repository:
 
@@ -48,8 +77,8 @@ untouched (the layout then goes back to Herdr's `files` and `changes`). The plug
 - `editor-changes`: the list of changed files in the left sidebar's Changes view, whose click opens the file in `editor-diff`.
 - `editor-diff`: a side-by-side diff pane of one file, HEAD against the working tree.
 
-The plugin is TypeScript, so installing it needs Node and the `typescript` package (`npm install` at the
-root of this repository) to build; the workspaces mod needs neither. The build reads Herdr's type files from the app home (`HERDR_APP_HOME`, else `~/.config/herdr-app`).
+The plugin is TypeScript, so installing it from a clone needs Node and the `typescript` package (`npm install` at the
+root of this repository) to build; the workspaces mod needs neither, and the npm package ships the plugin built. The build reads Herdr's type files from the app home (`HERDR_APP_HOME`, else `~/.config/herdr-app`).
 Its icons keep their own licenses:
 `plugins/editor/mods/editor-files/LICENSE-herdr-file-icons.txt` (Apache-2.0) and
 `plugins/editor/mods/editor-files/icons/LICENSE-material-icon-theme.txt` (MIT). See `plugins/editor/README.md`
@@ -120,6 +149,8 @@ npm test                                   # this repository's tests, then each 
 bin/install <scratch app home>
 herdr-app check <scratch app home>/mods/workspaces
 ```
+
+A release is a `vX.Y.Z` tag, a GitHub release and the npm version `X.Y.Z`: set `version` in `package.json`, then `npm publish` builds the editor plugin first (`prepack`), so it needs a Herdr app home with its type files.
 
 `RECIPE.md` is the brief another agent can build the layout from.
 
