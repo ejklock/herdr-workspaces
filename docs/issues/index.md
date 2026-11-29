@@ -4,7 +4,7 @@
 
 * [0001 — Workspace switcher in the sidebar](0001-workspace-switcher-in-the-sidebar.md) - open
 * [0018 — Install test needs herdr.d.ts in the real app home](0018-install-test-needs-herdr-d-ts-in-the-real-app-home.md) - open
-* [0029 — Changes view sections stack as an accordion below the commit box with context menus](0029-changes-view-sections-stack-as-an-accordion-below-the-commit-box-with-context-menus.md) - open
+* [0029 — Changes view sections stack as an accordion below the commit box with context menus](0029-changes-view-sections-stack-as-an-accordion-below-the-commit-box-with-context-menus.md) - in-progress
 * [0030 — Markdown preview hides frontmatter, draws Mermaid and opens from the diff pane](0030-markdown-preview-hides-frontmatter-draws-mermaid-and-opens-from-the-diff-pane.md) - open
 
 ## Closed

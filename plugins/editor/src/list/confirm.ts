@@ -182,19 +182,6 @@ export function resetHardProps({ root, on, sha, head }: ResetTarget, loss: Reset
   };
 }
 
-/** The props the reset menu opens with: the commit the right-click was on. */
-export type ResetMenuProps = { role: "reset-menu"; root: string; on: string | null; sha: string };
-
-/** The props of the menu that offers the three reset modes for the commit `sha`. */
-export const resetMenuProps = ({ root, on, sha }: Omit<ResetTarget, "head">): ResetMenuProps => ({ role: "reset-menu", root, on, sha });
-
-/** The props a menu opened with, when they are a complete reset menu. */
-export function parseResetMenuProps(value: unknown): ResetMenuProps | undefined {
-  const p = record(value);
-  const { role, root, on, sha } = p ?? {};
-  return role === "reset-menu" && typeof root === "string" && (on === null || typeof on === "string") && typeof sha === "string" ? { role, root, on, sha } : undefined;
-}
-
 /** The props a dialog opened with, when they are a complete confirm dialog. */
 export function parseConfirmProps(value: unknown): ConfirmProps | undefined {
   const p = record(value), action = parseAction(p?.["action"]);

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { CONFIRMED_KEY, deleteProps, forceDeleteProps, nextSeq, parseConfirmProps, parseResetMenuProps, pendingRequest, publishProps, resetHardProps, resetMenuProps, removeWorktreeProps, forceRemoveWorktreeProps, stashDropProps, stashRestoreProps } from "../../src/list/confirm.ts";
+import { CONFIRMED_KEY, deleteProps, forceDeleteProps, nextSeq, parseConfirmProps, pendingRequest, publishProps, resetHardProps, removeWorktreeProps, forceRemoveWorktreeProps, stashDropProps, stashRestoreProps } from "../../src/list/confirm.ts";
 
 const target = { root: "/r", on: null, name: "dev" };
 
@@ -210,6 +210,14 @@ describe("stash restore dialog props", () => {
   });
 });
 
+describe("confirm module surface", () => {
+  it("no longer offers the separate reset menu props, which the generic menu props replaced", async () => {
+    const module = await import("../../src/list/confirm.ts");
+    assert.equal("resetMenuProps" in module, false);
+    assert.equal("parseResetMenuProps" in module, false);
+  });
+});
+
 describe("reset dialog props", () => {
   const at = { root: "/r", on: null, sha: "abc1234def5678abc1234def5678abc1234def56", head: "f".repeat(40) };
 
@@ -257,14 +265,5 @@ describe("reset dialog props", () => {
     }
     assert.equal(pendingRequest({ seq: 2, action: { kind: "reset", root: "/r", on: null, sha: at.sha, mode: "keep" } }, 1), undefined);
     assert.equal(pendingRequest({ seq: 2, action: { kind: "reset", root: "/r", on: null, mode: "soft" } }, 1), undefined);
-  });
-
-  it("the reset menu props name the commit and are accepted only when complete", () => {
-    const menu = resetMenuProps(at);
-    assert.deepEqual(menu, { role: "reset-menu", root: "/r", on: null, sha: at.sha });
-    assert.deepEqual(parseResetMenuProps(menu), menu);
-    assert.equal(parseResetMenuProps({ ...menu, sha: 3 }), undefined);
-    assert.equal(parseResetMenuProps({ ...menu, role: "confirm" }), undefined);
-    assert.equal(parseResetMenuProps(undefined), undefined);
   });
 });

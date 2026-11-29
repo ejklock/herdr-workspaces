@@ -1,0 +1,160 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { PICKED_KEY, branchMenu, commitMenu, findBranch, menuHeight, menuProps, parseMenuProps, pendingPick, stashMenu, worktreeMenu } from "../../src/list/menus.ts";
+
+const branch = { name: "dev", short: "dev", current: false, gone: false };
+const worktree = { path: "/w/a", main: false, locked: false, prunable: false, current: false };
+
+describe("menu items", () => {
+  it("a local branch that is not current offers Switch, Copy name and a dangerous Delete", () => {
+    assert.deepEqual(branchMenu(branch), [
+      { id: "switch", label: "Switch" },
+      { id: "copy-name", label: "Copy name" },
+      { id: "delete", label: "Delete…", tone: "danger" },
+    ]);
+  });
+
+  it("the current local branch offers Copy name only", () => {
+    assert.deepEqual(branchMenu({ ...branch, current: true }), [{ id: "copy-name", label: "Copy name" }]);
+  });
+
+  it("a remote branch offers Switch and Copy name, never Delete", () => {
+    assert.deepEqual(branchMenu({ current: false, remote: "origin" }), [
+      { id: "switch", label: "Switch" },
+      { id: "copy-name", label: "Copy name" },
+    ]);
+  });
+
+  it("a stash offers Apply, Pop and a dangerous Drop", () => {
+    assert.deepEqual(stashMenu(), [
+      { id: "apply", label: "Apply" },
+      { id: "pop", label: "Pop" },
+      { id: "drop", label: "Drop…", tone: "danger" },
+    ]);
+  });
+
+  it("a linked removable worktree offers Open, Copy path and a dangerous Remove", () => {
+    assert.deepEqual(worktreeMenu(worktree), [
+      { id: "open", label: "Open" },
+      { id: "copy-path", label: "Copy path" },
+      { id: "remove", label: "Remove…", tone: "danger" },
+    ]);
+  });
+
+  it("the main, the current and a locked worktree offer no Remove", () => {
+    for (const w of [{ ...worktree, main: true }, { ...worktree, current: true }, { ...worktree, locked: true }]) {
+      assert.deepEqual(worktreeMenu(w), [{ id: "open", label: "Open" }, { id: "copy-path", label: "Copy path" }]);
+    }
+  });
+
+  it("a commit offers Copy SHA and the three resets named with the short SHA, the hard one dangerous", () => {
+    assert.deepEqual(commitMenu("abc1234def5678abc1234def5678abc1234def56"), [
+      { id: "copy-sha", label: "Copy SHA" },
+      { id: "reset-soft", label: "Soft reset to abc1234" },
+      { id: "reset-mixed", label: "Mixed reset to abc1234" },
+      { id: "reset-hard", label: "Hard reset to abc1234…", tone: "danger" },
+    ]);
+  });
+});
+
+describe("menu branch lookup", () => {
+  const local = { name: "origin/dev", short: "origin/dev", current: false, gone: false };
+  const remote = { name: "origin/dev", short: "dev", remote: "origin", current: false, gone: false };
+
+  it("finds the branch matching both the name and the remote", () => {
+    assert.equal(findBranch([remote, local], { name: "origin/dev" }), local);
+    assert.equal(findBranch([local, remote], { name: "origin/dev", remote: "origin" }), remote);
+  });
+
+  it("finds none for an absent name or another remote", () => {
+    assert.equal(findBranch([local, remote], { name: "main" }), undefined);
+    assert.equal(findBranch([remote], { name: "origin/dev", remote: "upstream" }), undefined);
+  });
+});
+
+describe("menu height", () => {
+  it("is the rows, the 2 px gap between them and the padding", () => {
+    assert.equal(menuHeight(1), 48);
+    assert.equal(menuHeight(3), 116);
+    assert.equal(menuHeight(4), 150);
+  });
+});
+
+describe("menu props", () => {
+  const at = { root: "/r", on: null };
+  const targets = [
+    { kind: "branch", name: "dev" },
+    { kind: "branch", name: "origin/dev", remote: "origin" },
+    { kind: "stash", sha: "a".repeat(40) },
+    { kind: "worktree", path: "/w/a" },
+    { kind: "commit", sha: "b".repeat(40) },
+  ] as const;
+
+  it("round-trips what menuProps builds for each kind of target", () => {
+    const itemsOf = { branch: branchMenu(branch), stash: stashMenu(), worktree: worktreeMenu(worktree), commit: commitMenu("b".repeat(40)) };
+    for (const target of targets) {
+      const items = itemsOf[target.kind];
+      const props = menuProps({ ...at, on: "m1", target, items });
+      assert.deepEqual(props, { role: "menu", root: "/r", on: "m1", target, items });
+      assert.deepEqual(parseMenuProps(props), props);
+    }
+  });
+
+  it("accepts an on of null", () => {
+    const props = menuProps({ ...at, target: targets[0], items: [] });
+    assert.deepEqual(parseMenuProps(props), props);
+  });
+
+  it("refuses props that are not a complete menu", () => {
+    const good = menuProps({ ...at, target: targets[0], items: branchMenu(branch) });
+    const bad: unknown[] = [
+      undefined,
+      { ...good, role: "confirm" },
+      { ...good, on: 3 },
+      { ...good, root: 3 },
+      { ...good, target: { kind: "tag", name: "v1" } },
+      { ...good, target: { kind: "branch" } },
+      { ...good, target: { kind: "branch", name: "dev", remote: 3 } },
+      { ...good, target: { kind: "stash" } },
+      { ...good, target: { kind: "worktree" } },
+      { ...good, target: { kind: "commit" } },
+      { ...good, items: "switch" },
+      { ...good, items: [{ label: "Switch" }] },
+      { ...good, items: [{ id: "switch" }] },
+    ];
+    for (const value of bad) assert.equal(parseMenuProps(value), undefined);
+  });
+
+  it("refuses an item id that is not one of the ids of the target's row kind", () => {
+    const item = (id: string) => ({ label: "x", id });
+    const withItems = (target: unknown, ...ids: string[]) => ({ ...menuProps({ ...at, target: targets[0], items: [] }), target, items: ids.map(item) });
+    for (const id of ["nope", "", "pop"]) assert.equal(parseMenuProps(withItems(targets[0], id)), undefined);
+    assert.equal(parseMenuProps(withItems(targets[0], "copy-name", "nope")), undefined);
+    assert.deepEqual(parseMenuProps(withItems(targets[0], "switch"))?.items, [item("switch")]);
+    assert.deepEqual(parseMenuProps(withItems(targets[2], "pop"))?.items, [item("pop")]);
+  });
+
+  it("takes a pick only when its seq is above the handled one", () => {
+    const pick = { root: "/r", on: null, target: targets[0], item: "switch" };
+    assert.deepEqual(pendingPick({ seq: 3, pick }, 2), { seq: 3, pick });
+    assert.equal(pendingPick({ seq: 2, pick }, 2), undefined);
+    assert.equal(pendingPick({ seq: 1, pick }, 2), undefined);
+  });
+
+  it("ignores a stored pick that is malformed", () => {
+    const pick = { root: "/r", on: null, target: targets[0], item: "switch" };
+    for (const stored of [undefined, "x", { seq: 3 }, { seq: "3", pick }, { seq: 3, pick: { ...pick, item: 4 } }, { seq: 3, pick: { ...pick, target: { kind: "branch" } } }, { seq: 3, pick: { ...pick, on: 1 } }]) {
+      assert.equal(pendingPick(stored, 0), undefined);
+    }
+  });
+
+  it("ignores a stored pick whose seq is not a finite number", () => {
+    const pick = { root: "/r", on: null, target: targets[0], item: "switch" };
+    assert.equal(pendingPick({ seq: Number.POSITIVE_INFINITY, pick }, 0), undefined);
+    assert.equal(pendingPick({ seq: Number.NaN, pick }, 0), undefined);
+  });
+
+  it("keeps the shared key name the Changes view and the menu agree on", () => {
+    assert.equal(PICKED_KEY, "editor-changes.picked");
+  });
+});
