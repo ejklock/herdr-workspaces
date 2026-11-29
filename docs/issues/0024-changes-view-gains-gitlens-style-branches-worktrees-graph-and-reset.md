@@ -40,6 +40,7 @@ On 2026-11-28 the owner asked for a git view close to VS Code's GitLens, in the 
 - Slices ship in the Plan's order, one commit each. Session judgment, 2026-11-28.
 - Stashes: each row has hover buttons Apply, Pop and Drop (with tooltips); Drop confirms with the stash's message and its changed-file count. Every action names the stash by its commit sha read with the list and checks, before pop or drop, that `stash@{n}` still points to that sha, so a list that changed since the read never applies or deletes another stash. "+" stashes with a message and `--include-untracked`, so it takes every pending change, as the blocked-switch note suggests. Session judgment, 2026-11-29. Not taken: a click that applies; stashing tracked files only.
 - A stash Apply or Pop that git refuses with "conflicts in index" opens a second dialog, "Apply without restoring the staged state?", and on confirm runs the same command without `--index`. Owner, 2026-11-29. Not taken: never using `--index`; leaving it to the terminal.
+- Graph: it reads `git log --all --exclude=refs/stash --topo-order` (as GitLens's "Auto"), 200 commits per page with "Load more" (`--skip`), only while the section is open, so a folded graph costs no git call. Lanes come from VS Code's swimlane computation, vendored per [ADR 0005](../adr/0005-graph-lanes-come-from-vs-code-s-swimlane-model-vendored.md) after the owner rejected an algorithm of our own (2026-11-29), run over the whole loaded list. Rows show the dot, the subject, ref labels (HEAD, branches, tags) and the author dimmed. Reset is its own slice. Session judgment, 2026-11-29.
 
 ### Acceptance
 
@@ -56,4 +57,5 @@ On 2026-11-28 the owner asked for a git view close to VS Code's GitLens, in the 
 - S3: fetch, pull (merge) and push, with the publish dialog for a branch with no upstream | files: plugins/editor/src/list/main.ts, plugins/editor/src/list/sync.ts (new), tests | after: S2
 - S4: Worktrees section | files: plugins/editor/src/list/main.ts, plugins/editor/src/list/worktrees.ts (new), tests | after: S3
 - S5: Stashes section | files: plugins/editor/src/list/main.ts, plugins/editor/src/list/stashes.ts (new), tests | after: S4
-- S6: Graph with lanes and reset | files: plugins/editor/src/list/main.ts, plugins/editor/src/list/graph.ts (new), tests | after: S5
+- S6: Graph section with lanes and Load more | files: plugins/editor/src/list/main.ts, plugins/editor/src/list/graph.ts (new), tests | after: S5
+- S7: Reset to a commit from the graph (soft, mixed, hard with confirmation) | files: plugins/editor/src/list/main.ts, plugins/editor/src/list/graph.ts, plugins/editor/src/list/confirm.ts, tests | after: S6
