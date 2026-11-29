@@ -1,4 +1,4 @@
-// The focused pane's repository: the current branch, the changed files with a commit box above a draggable divider (its lower panel, whose height is remembered, scrolls the Branches, Stashes, Worktrees and Graph sections); a click on a file shows it in the diff pane, a click on a branch switches to it and a right-click on another local branch asks before deleting it, the branch row's buttons fetch, pull and push, a folding Stashes section lists the stashes (hover a row for Apply, Pop and Drop; "+" stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, "+" opens Herdr's worktree dialog and a right-click on a linked one asks before removing it), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"; a right-click on a commit offers a soft, mixed or hard reset to it, and only the hard one asks first). With `props().role` of "confirm" the same mod is that confirmation dialog, and with "reset-menu" the reset menu.
+// The focused pane's repository: the current branch, the changed files with a commit box above a draggable divider (its lower panel, whose height is remembered, scrolls the Branches, Stashes, Worktrees and Graph sections); a click on a file shows it in the diff pane, a click on a branch switches to it, the branch row's buttons fetch, pull and push, a folding Stashes section lists the stashes ("+" stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, "+" opens Herdr's worktree dialog), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"). A right-click on a branch, stash, worktree or commit opens a popup menu of that row's actions (switch, apply, pop, open, reset and the like, each with a copy of its name, path or SHA; the ones that lose work ask first). With `props().role` of "confirm" the same mod is that confirmation dialog, and with "menu" that popup menu.
 import { View, div } from "gpui-kit";
 import type { Context, AsyncContext } from "gpui-kit";
 import { v_flex, h_flex, v_resizable, resizable_panel, InputState, Input } from "gpui-base";
@@ -6,11 +6,12 @@ import type { FocusHandle } from "gpui";
 import { spaces, panes, focused, exec, run, shared, setShared, watchFolder, theme, props, openOverlay, closeOverlay } from "herdr";
 import { arrowDirection, diffTarget, nextSelection, nextTargets, paneProps, panelLocation, totals, untrackedAdds, renamedKey, TARGETS_KEY, EARLIER_TARGETS_KEY } from "./target.ts";
 import { BRANCH_ARGS, DIRTY_ARGS, FOLDED_KEY, createPlan, deletePlan, notFullyMerged, groupBranches, headLabel, isFolded, parseBranches, rowCounts, switchPlan, toggleFolded, unmergedCountArgs, type Branch, type Labeled } from "./branches.ts";
-import { CONFIRMED_KEY, deleteProps, forceDeleteProps, forceRemoveWorktreeProps, nextSeq, parseConfirmProps, parseResetMenuProps, pendingRequest, publishProps, removeWorktreeProps, resetHardProps, resetMenuProps, stashDropProps, stashRestoreProps, type Action, type BranchDelete, type BranchPublish, type ConfirmProps, type ResetChoice, type ResetHard, type ResetMenuProps, type StashDrop, type StashRestore, type StashTarget, type WorktreeRemove } from "./confirm.ts";
+import { CONFIRMED_KEY, deleteProps, forceDeleteProps, forceRemoveWorktreeProps, nextSeq, parseConfirmProps, pendingRequest, publishProps, removeWorktreeProps, resetHardProps, stashDropProps, stashRestoreProps, type Action, type BranchDelete, type BranchPublish, type ConfirmProps, type ResetChoice, type ResetHard, type StashDrop, type StashRestore, type StashTarget, type WorktreeRemove } from "./confirm.ts";
 import { NETWORK_TIMEOUT, failureMessage, fetchArgs, parseRemotes, pickRemote, publishArgs, pullArgs, pushArgs } from "./sync.ts";
 import { STASH_CHANGED, STASH_LIST_ARGS, indexRefused, parseStashes, sameStash, stashApplyArgs, stashApplyNoIndexArgs, stashDropArgs, stashFilesArgs, stashPopArgs, stashPopNoIndexArgs, stashPushArgs, stashRevArgs, type Stash } from "./stashes.ts";
 import { WORKTREE_ARGS, baseName, changedFileCount, changedFilesArgs, hasChanges, parseWorktrees, removable, removeArgs, worktreeAction, worktreeLabel, worktreeMarkers, type Worktree } from "./worktrees.ts";
 import { HEAD_MOVED, PAGE, aheadCountArgs, graphArgs, graphFolded, hasMore, headArgs, layoutGraph, parseGraph, resetArgs, safetyStashArgs, sameHead, savableChangesArgs, toggleGraph, currentBranchArgs, type Commit, type ResetMode, type Row } from "./graph.ts";
+import { PICKED_KEY, branchMenu, commitMenu, menuProps, parseMenuProps, pendingPick, stashMenu, worktreeMenu, findBranch, menuHeight, type BranchItemId, type CommitItemId, type StashItemId, type WorktreeItemId, type MenuItem, type MenuPick, type MenuProps, type MenuTarget } from "./menus.ts";
 import { SPLIT_KEY, lowerPanelSize } from "./split.ts";
 import { LIMIT, STATUS_ARGS, addStats, changeList, commitSteps, emptyMessage, numstatArgs, untrackedPaths, type FileChange, type Stat } from "./status.ts";
 
@@ -287,11 +288,11 @@ class Changes extends View {
   /** Whether a refresh was asked while a read was running, so one more runs when it finishes. */
   private pending = false;
   private graphWidth = 1;
-  private hovered: string | undefined;
   private stashing = false;
   private stashFocused = false;
   private stashInput!: InputState;
   private handled = 0;
+  private pickHandled = 0;
 
   override init(_props: unknown, cx: AsyncContext): void {
     this.handle = cx.focus_handle();
@@ -314,6 +315,7 @@ class Changes extends View {
     this.stashInput.on("blur", (_e, cx) => { this.stashFocused = false; if (!this.stashInput.value().trim()) this.closeStashing(cx); });
     // A request already stored belongs to an earlier session; only later ones run.
     this.handled = nextSeq(shared(CONFIRMED_KEY)) - 1;
+    this.pickHandled = nextSeq(shared(PICKED_KEY)) - 1;
     this.refresh(cx);
     cx.timer.every(10000, cx => this.refresh(cx));
   }
@@ -429,10 +431,10 @@ class Changes extends View {
     openOverlay({ mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: deleteProps({ root: this.root, on: this.on, name: branch.name }) });
   }
 
-  /** Opens the menu that offers a soft, mixed or hard reset of the branch to the commit; it runs nothing itself. */
-  private askReset(sha: string): void {
+  /** Opens the popup menu of a row at the pointer; it runs nothing itself, its pick comes back through the shared key. */
+  private openMenu(target: MenuTarget, items: MenuItem[]): void {
     if (this.root === null || !this.idle()) return;
-    openOverlay({ mod: "editor-changes", kind: "dialog", modal: true, width: 280, height: 170, props: resetMenuProps({ root: this.root, on: this.on, sha }) });
+    openOverlay({ mod: "editor-changes", kind: "popup", width: 220, height: menuHeight(items.length), props: menuProps({ root: this.root, on: this.on, target, items }) });
   }
 
   /** Shows the space that has the worktree's folder, else opens one there. */
@@ -551,15 +553,62 @@ class Changes extends View {
     if (root !== this.root || on !== this.on) { this.handled = request.seq; return; }
     if (!this.idle()) return;
     this.handled = request.seq;
+    this.runAction(request.action, cx);
+  }
+
+  /** Runs a confirmed or chosen action; a hard reset opens its dialog instead of running. */
+  private runAction(action: Action, cx: Context): void {
     const context = this.context, current = this.branches.find(b => b.current)?.name;
     this.busy = true; this.note = null;
     cx.spawn(async cx => {
       try {
-        const again = await runRequest(request.action, current);
+        const again = await runRequest(action, current);
         if (again !== undefined) openOverlay({ mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: again });
-      } catch (e) { if (key() === context) this.note = noteOf(FAILED[request.action.kind], e); }
+      } catch (e) { if (key() === context) this.note = noteOf(FAILED[action.kind], e); }
       finally { this.busy = false; this.refresh(cx); cx.notify(); }
     });
+  }
+
+  /** Dispatches each menu pick once, for this view's repository only, to the handler a click or a dialog already uses; a pick that arrives while a command runs waits for the next render. */
+  private takePick(cx: Context): void {
+    const picked = pendingPick(shared(PICKED_KEY), this.pickHandled);
+    if (picked === undefined) return;
+    const { root, on } = picked.pick;
+    if (root !== this.root || on !== this.on) { this.pickHandled = picked.seq; return; }
+    if (!this.idle()) return;
+    this.pickHandled = picked.seq;
+    this.runPick(picked.pick, cx);
+  }
+
+  /** Runs the handler of the picked item, when the row it was picked on is still listed. */
+  private runPick({ target, item, root, on }: MenuPick, cx: Context): void {
+    const handlers = this.handlersOf(target, { root, on }, cx);
+    if (handlers !== undefined && Object.hasOwn(handlers, item)) handlers[item]?.();
+  }
+
+  /** The handler of each item id of the row's menu, none when the row is no longer listed. */
+  private handlersOf(target: MenuTarget, at: { root: string; on: string | null }, cx: Context): Record<string, () => void> | undefined {
+    if (target.kind === "branch") return this.branchHandlers(target, cx);
+    if (target.kind === "stash") return this.stashHandlers(target.sha, cx);
+    if (target.kind === "worktree") return this.worktreeHandlers(target.path, cx);
+    const reset = (mode: ResetMode) => () => this.runAction({ kind: "reset", ...at, sha: target.sha, mode }, cx);
+    const commit: Record<CommitItemId, () => void> = { "copy-sha": () => cx.write_to_clipboard(target.sha), "reset-soft": reset("soft"), "reset-mixed": reset("mixed"), "reset-hard": reset("hard") };
+    return commit;
+  }
+
+  private branchHandlers(target: { name: string; remote?: string }, cx: Context): Record<BranchItemId, () => void> | undefined {
+    const branch = findBranch(this.branches, target);
+    return branch && { switch: () => this.pick(branch, cx), "copy-name": () => cx.write_to_clipboard(branch.name), delete: () => this.askDelete(branch) };
+  }
+
+  private stashHandlers(sha: string, cx: Context): Record<StashItemId, () => void> | undefined {
+    const stash = this.stashes.find(s => s.sha === sha);
+    return stash && { apply: () => this.restore("apply", stash, cx), pop: () => this.restore("pop", stash, cx), drop: () => this.askDrop(stash, cx) };
+  }
+
+  private worktreeHandlers(path: string, cx: Context): Record<WorktreeItemId, () => void> | undefined {
+    const worktree = this.worktrees.find(w => w.path === path);
+    return worktree && { open: () => this.openWorktree(worktree, cx), "copy-path": () => cx.write_to_clipboard(worktree.path), remove: () => this.askRemove(worktree) };
   }
 
   private openNaming(cx: Context): void {
@@ -636,7 +685,7 @@ class Changes extends View {
     const id = branch.remote === undefined ? `local-${branch.name}` : `remote-${branch.name}`, counts = rowCounts(branch);
     return h_flex().id(`branch-${id}`).h(26).flex_none().pl(indent).pr(8).gap(6).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t["hover"]!))
       .on_click((_e, cx) => { this.handle.focus(); this.pick(branch, cx); })
-      .on_mouse_down("right", () => this.askDelete(branch))
+      .on_mouse_down("right", () => this.openMenu({ kind: "branch", name: branch.name, ...branch.remote === undefined ? {} : { remote: branch.remote } }, branchMenu(branch)))
       .child(div().w(10).text_size(10).text_color(t["accent"]!).child(branch.current ? "●" : ""))
       .child(div().flex_1().min_w(0).truncate().when(branch.current, el => el.font_semibold()).child(label))
       .when(Boolean(counts), el => el.child(div().flex_none().text_size(11).text_color(t["dim"]!).child(counts)));
@@ -665,24 +714,11 @@ class Changes extends View {
       .concat(remoteOpen ? remotes.flatMap(r => this.folder(`branches/remote:${r.name}`, r.name, r.branches, 44, t)) : []);
   }
 
-  /** One of the hover buttons of a stash row. */
-  private stashButton(id: string, icon: string, label: string, color: Hex, run: (cx: Context) => void, t: Colors) {
-    const enabled = this.idle();
-    return div().id(id).w(22).h(22).flex_none().flex().items_center().justify_center().rounded(5).text_size(13).text_color(enabled ? color : t["dim"]!)
-      .accessibility_label(label).tooltip(label).disabled(!enabled).when(enabled, el => el.cursor_pointer().hover(s => s.bg(t["raised"]!)))
-      .on_click((_e, cx) => run(cx)).child(icon);
-  }
-
   private stashRow(s: Stash, t: Colors) {
-    const shown = this.hovered === s.sha;
     return h_flex().id(`stash-${s.sha}`).h(26).flex_none().pl(26).pr(8).gap(6).items_center().rounded(7).hover(r => r.bg(t["hover"]!))
-      .on_hover((over, cx) => { this.hovered = over ? s.sha : this.hovered === s.sha ? undefined : this.hovered; cx.notify(); })
+      .on_mouse_down("right", () => this.openMenu({ kind: "stash", sha: s.sha }, stashMenu()))
       .child(div().flex_1().min_w(0).truncate().child(s.message))
-      .child(div().flex_none().text_size(11).text_color(t["dim"]!).child(s.age))
-      .when(shown, el => el
-        .child(this.stashButton(`stash-apply-${s.sha}`, "↓", "Apply", t["foreground"]!, cx => this.restore("apply", s, cx), t))
-        .child(this.stashButton(`stash-pop-${s.sha}`, "↑", "Pop", t["foreground"]!, cx => this.restore("pop", s, cx), t))
-        .child(this.stashButton(`stash-drop-${s.sha}`, "✕", "Drop", t["ansi1"]!, cx => this.askDrop(s, cx), t)));
+      .child(div().flex_none().text_size(11).text_color(t["dim"]!).child(s.age));
   }
 
   private stashesSection(t: Colors) {
@@ -697,7 +733,7 @@ class Changes extends View {
   private worktreeRow(w: Worktree, t: Colors) {
     return h_flex().id(`worktree-${w.path}`).h(26).flex_none().pl(26).pr(8).gap(6).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t["hover"]!))
       .on_click((_e, cx) => { this.handle.focus(); this.openWorktree(w, cx); })
-      .on_mouse_down("right", () => this.askRemove(w))
+      .on_mouse_down("right", () => this.openMenu({ kind: "worktree", path: w.path }, worktreeMenu(w)))
       .child(div().flex_none().max_w(200).min_w(0).truncate().when(w.current, el => el.font_semibold()).child(baseName(w.path)))
       .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t["dim"]!).child(worktreeLabel(w)))
       .children(worktreeMarkers(w).map(m => div().flex_none().text_size(m === "●" ? 10 : 11).text_color(m === "●" ? t["accent"]! : t["muted"]!).child(m)));
@@ -738,7 +774,7 @@ class Changes extends View {
   private graphRow(row: Row, t: Colors) {
     const { commit } = row;
     return h_flex().id(`graph-${commit.sha}`).h(GRAPH_ROW).flex_none().px(8).gap(8).items_center().hover(s => s.bg(t["hover"]!))
-      .on_mouse_down("right", () => this.askReset(commit.sha))
+      .on_mouse_down("right", () => this.openMenu({ kind: "commit", sha: commit.sha }, commitMenu(commit.sha)))
       .child(this.graphCell(row, t))
       .child(div().flex_1().min_w(0).truncate().child(commit.subject))
       .children(commit.labels.map(l => div().flex_none().max_w(120).min_w(0).truncate().px(5).rounded(7).bg(t["raised"]!).text_size(10)
@@ -843,6 +879,7 @@ class Changes extends View {
   override render(cx: Context) {
     if (key() !== this.context) this.refresh(cx);
     this.takeRequest(cx);
+    this.takePick(cx);
     const t = colorsOf(theme());
     return v_flex().id("changes").size_full().min_h(0).rounded(10).overflow_hidden().bg(t["background"]!).border_1().border_color(t["border"]!).text_color(t["foreground"]!).text_size(13).track_focus(this.handle)
       .on_key_down((e, cx) => this.key_down(e, cx))
@@ -897,14 +934,14 @@ class Confirm extends View {
   }
 }
 
-/** The reset menu: three rows that only record the chosen mode in the shared key and close, because the Changes view runs it; Escape closes without a choice. */
-class ResetMenu extends View {
-  private menu!: ResetMenuProps;
+/** The right-click menu of a row: its items only record the chosen one in the shared key and close, because the Changes view runs it; Escape closes without a choice. */
+class Menu extends View {
+  private menu!: MenuProps;
   private done = false;
   private handle!: FocusHandle;
 
   override init(p: unknown, cx: AsyncContext): void {
-    const given = parseResetMenuProps(props() ?? p);
+    const given = parseMenuProps(props() ?? p);
     if (given !== undefined) this.menu = given;
     this.handle = cx.focus_handle();
     this.handle.focus();
@@ -915,37 +952,31 @@ class ResetMenu extends View {
     closeOverlay(props().overlay);
   }
 
-  private choose(mode: ResetMode): void {
+  private choose(item: string): void {
     if (this.done) return;
     this.done = true;
-    const { root, on, sha } = this.menu;
-    setShared(CONFIRMED_KEY, { seq: nextSeq(shared(CONFIRMED_KEY)), action: { kind: "reset", root, on, sha, mode } });
+    const { root, on, target } = this.menu;
+    setShared(PICKED_KEY, { seq: nextSeq(shared(PICKED_KEY)), pick: { root, on, target, item } });
     this.dismiss();
   }
 
   override render() {
     const t = colorsOf(theme());
-    if (this.menu === undefined) return div().p(18).child("editor-changes: the reset menu has no commit");
-    const short = this.menu.sha.slice(0, 7);
-    const choices: readonly { mode: ResetMode; label: string }[] = [
-      { mode: "soft", label: `Soft reset to ${short}` },
-      { mode: "mixed", label: `Mixed reset to ${short}` },
-      { mode: "hard", label: `Hard reset to ${short}…` },
-    ];
-    return v_flex().id("reset-menu").track_focus(this.handle).on_key_down((e, cx) => { if (e.key === "escape") { this.dismiss(); cx.stop_propagation(); } })
+    if (this.menu === undefined) return div().p(18).child("editor-changes: the menu has no row");
+    return v_flex().id("menu").track_focus(this.handle).on_key_down((e, cx) => { if (e.key === "escape") { this.dismiss(); cx.stop_propagation(); } })
       .w_full().h_full().p(8).gap(2).bg(t["popover"]!).text_color(t["foreground"]!).text_size(12.5)
-      .children(choices.map(c => h_flex().id(`reset-${c.mode}`).h(32).flex_none().px(10).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t["hover"]!))
-        .text_color(c.mode === "hard" ? t["ansi1"]! : t["foreground"]!).on_click(() => this.choose(c.mode)).child(c.label)));
+      .children(this.menu.items.map(item => h_flex().id(`menu-${item.id}`).h(32).flex_none().px(10).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t["hover"]!))
+        .text_color(item.tone === "danger" ? t["ansi1"]! : t["foreground"]!).on_click(() => this.choose(item.id)).child(item.label)));
   }
 }
 
-/** The Changes view, or the confirmation dialog or the reset menu when an overlay opens the mod with that role. */
+/** The Changes view, or the confirmation dialog or a row's menu when an overlay opens the mod with that role. */
 export default class Router extends View {
   private role!: View;
 
   override init(p: unknown, cx: AsyncContext): void {
     const given = props() ?? p;
-    this.role = given?.role === "confirm" ? new Confirm() : given?.role === "reset-menu" ? new ResetMenu() : new Changes();
+    this.role = given?.role === "confirm" ? new Confirm() : given?.role === "menu" ? new Menu() : new Changes();
     this.role.init?.(given, cx);
   }
 

@@ -2,7 +2,7 @@
 type: Issue
 title: Changes view sections stack as an accordion below the commit box with context menus
 description: Moves Branches, Stashes, Worktrees and Graph to an accordion below the commit box and gives each of their rows a right-click menu of actions.
-status: open
+status: in-progress
 timestamp: 2026-11-29T14:56:29Z
 ---
 
@@ -17,7 +17,7 @@ Today `plugins/editor/src/list/main.ts › list` renders the changed files and t
 ### Scope
 
 - S1: the changed files and the commit box stay on top; Branches, Stashes, Worktrees and Graph move to a container below the commit box, stacked as an accordion.
-- S2: a right-click on a branch, stash, worktree or commit opens a menu of its actions.
+- S2: a right-click on a branch, stash, worktree or commit opens a menu of its actions; S3 to S5 add the new git operations to those menus.
 
 ### Decision
 
@@ -25,15 +25,22 @@ Today `plugins/editor/src/list/main.ts › list` renders the changed files and t
 - The files with the commit box and the accordion split the height with a draggable divider (`v_resizable` from `gpui-kit`), its size remembered. Owner, 2026-11-29. Not taken: the accordion at its content height up to a cap; open sections sharing the height equally.
 - Several sections may be open at once, each folded on its own, kept in `FOLDED_KEY` as today. Owner, 2026-11-29. Not taken: one open section at a time.
 - The current branch line with fetch, pull and push stays on top, above the files. Owner, 2026-11-29. Not taken: in the Branches section header.
+- The menus carry today's actions plus: copy a branch name, a commit SHA and a worktree path; check out a commit and create a branch at it; cherry-pick and revert a commit; rename a branch and merge it into the current one. Owner, 2026-11-29. Not taken: copy only in this issue.
+- A stash row keeps Apply, Pop and Drop only in its menu; the hover buttons go. Owner, 2026-11-29. Not taken: hover buttons plus the menu.
+- One generic menu role replaces the `reset-menu` role: it gets the items and records the chosen action in `CONFIRMED_KEY`, as the reset menu does. Session judgment, 2026-11-29.
+- The menus with today's actions and copy ship first; the git operations that are new (checkout, create, cherry-pick, revert, rename, merge) ship after the git port of ADR 0006, so each lands with fake-git tests. Session judgment, 2026-11-29.
 
 ### Acceptance
 
 - S1: the changed files and the commit box sit above a draggable divider; Branches, Stashes, Worktrees and Graph sit below it, each folding on its own and scrolling inside the lower panel; the divider's size survives a reload of the view.
 - S1: the three right-click actions of today (delete a local branch, remove a linked worktree, reset to a commit) still work.
-- S2: a right-click on a branch, stash, worktree or commit opens a menu of its actions.
+- S2: a right-click on a branch, stash, worktree or commit opens a menu of its actions; S3 to S5 add the new git operations to those menus.
 - The plugin suite and `se-gates check` pass; the screen is checked by the owner in Herdr on macOS, since Herdr does not run on the Linux machine.
 
 ### Plan
 
-- S1: accordion below the commit box with a draggable divider | files: plugins/editor/src/list/main.ts, plugins/editor/src/list/branches.ts, plugins/editor/tests/list/, plugins/editor/README.md | after: none
-- S2: context menus on branch, stash, worktree and commit rows | files: to be framed after S1 | after: S1
+- S1: accordion below the commit box with a draggable divider | files: plugins/editor/src/list/main.ts, plugins/editor/src/list/split.ts, plugins/editor/tests/list/, plugins/editor/README.md | after: none
+- S2: one generic menu role; right-click menus on branch, stash, worktree and commit rows with today's actions and copy; stash hover buttons removed | files: plugins/editor/src/list/main.ts, plugins/editor/src/list/confirm.ts, plugins/editor/src/list/menus.ts, plugins/editor/tests/list/, plugins/editor/README.md | after: S1
+- S3: check out a commit and create a branch at it | files: to frame after ADR 0006's git port | after: S2
+- S4: cherry-pick and revert a commit, with conflicts reported | files: to frame after S3 | after: S3
+- S5: rename a branch and merge it into the current one, with conflicts reported | files: to frame after S3 | after: S3
