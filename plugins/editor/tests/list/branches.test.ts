@@ -1,0 +1,197 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BRANCH_ARGS, DIRTY_ARGS, createPlan, groupBranches, headLabel, isFolded, parseBranches, rowCounts, switchPlan, toggleFolded, type Branch } from "../../src/list/branches.ts";
+
+const line = (head: string, ref: string, upstream = "", track = "") => [head, ref, upstream, track].join("\t");
+const out = (...lines: string[]) => lines.join("\n") + "\n";
+const local = (name: string, current = false): Branch => ({ name, short: name, current, gone: false });
+const remote = (name: string): Branch => ({ name, short: name.slice(name.indexOf("/") + 1), remote: name.slice(0, name.indexOf("/")), current: false, gone: false });
+
+describe("branch list", () => {
+  it("parses the current branch with its upstream two ahead and one behind", () => {
+    const [b] = parseBranches(out(line("*", "refs/heads/main", "origin/main", "[ahead 2, behind 1]")));
+    assert.deepEqual(b, { name: "main", short: "main", current: true, upstream: "origin/main", ahead: 2, behind: 1, gone: false });
+  });
+
+  it("reads ahead only and behind only", () => {
+    const [a, b] = parseBranches(out(line(" ", "refs/heads/a", "origin/a", "[ahead 3]"), line(" ", "refs/heads/b", "origin/b", "[behind 4]")));
+    assert.deepEqual([a?.ahead, a?.behind, b?.ahead, b?.behind], [3, 0, 0, 4]);
+  });
+
+  it("gives a branch without an upstream no counts", () => {
+    const [b] = parseBranches(out(line(" ", "refs/heads/dev")));
+    assert.deepEqual(b, { name: "dev", short: "dev", current: false, gone: false });
+  });
+
+  it("flags a gone upstream without counts", () => {
+    const [b] = parseBranches(out(line(" ", "refs/heads/old", "origin/old", "[gone]")));
+    assert.deepEqual(b, { name: "old", short: "old", current: false, upstream: "origin/old", gone: true });
+  });
+
+  it("gives a branch in sync with its upstream zero counts", () => {
+    const [b] = parseBranches(out(line(" ", "refs/heads/s", "origin/s", "")));
+    assert.deepEqual([b?.ahead, b?.behind, b?.gone], [0, 0, false]);
+  });
+
+  it("keeps a name with a slash and unicode", () => {
+    const [b] = parseBranches(out(line(" ", "refs/heads/feat/añadir-ü")));
+    assert.equal(b?.name, "feat/añadir-ü");
+  });
+
+  it("skips the remote HEAD and keeps two remotes", () => {
+    const branches = parseBranches(out(line(" ", "refs/remotes/origin/HEAD"), line(" ", "refs/remotes/origin/x"), line(" ", "refs/remotes/fork/y")));
+    assert.deepEqual(branches.map(b => [b.name, b.remote, b.short]), [["origin/x", "origin", "x"], ["fork/y", "fork", "y"]]);
+  });
+
+  it("gives no branches for empty output", () => {
+    assert.deepEqual(parseBranches(""), []);
+  });
+
+  it("skips a malformed line without throwing", () => {
+    const branches = parseBranches(out("garbage", line(" ", "refs/tags/v1"), line(" ", "refs/heads/ok")));
+    assert.deepEqual(branches.map(b => b.name), ["ok"]);
+  });
+
+  it("names the current branch, or the short sha when detached", () => {
+    assert.equal(headLabel([local("main", true)], "abc1234"), "main");
+    assert.equal(headLabel([local("main")], "abc1234"), "detached at abc1234");
+    assert.equal(headLabel([], undefined), undefined);
+  });
+
+  it("reads what the installed git prints for the argument set", () => {
+    const dir = mkdtempSync(join(tmpdir(), "branches-"));
+    try {
+      const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+      git("init", "-q", "-b", "main");
+      writeFileSync(join(dir, "f"), "x");
+      git("add", "f");
+      git("commit", "-q", "-m", "one");
+      git("branch", "feat/ü");
+      const branches = parseBranches(git(...BRANCH_ARGS));
+      assert.deepEqual(branches.map(b => [b.name, b.current]), [["feat/ü", false], ["main", true]]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe("branch groups", () => {
+  it("puts plain names on top and folds the part before the first slash", () => {
+    const { top, folders } = groupBranches([local("fix/c"), local("feat/b"), local("main"), local("feat/a")]);
+    assert.deepEqual(top.map(b => b.name), ["main"]);
+    assert.deepEqual(folders.map(f => [f.name, f.branches.map(e => e.label)]), [["feat", ["a", "b"]], ["fix", ["c"]]]);
+  });
+
+  it("keeps the rest of a nested name under its folder", () => {
+    const { folders } = groupBranches([local("feat/x/y")]);
+    assert.deepEqual(folders.map(f => [f.name, f.branches.map(e => e.label)]), [["feat", ["x/y"]]]);
+  });
+
+  it("puts the folder of the current branch first", () => {
+    const { folders } = groupBranches([local("feat/a"), local("fix/c", true)]);
+    assert.deepEqual(folders.map(f => f.name), ["fix", "feat"]);
+  });
+
+  it("makes one group per remote, sorted, with the names below the remote", () => {
+    const { remotes } = groupBranches([remote("origin/b"), remote("fork/z"), remote("origin/a/c")]);
+    assert.deepEqual(remotes.map(r => [r.name, r.branches.map(e => e.label)]), [["fork", ["z"]], ["origin", ["a/c", "b"]]]);
+  });
+});
+
+describe("branch switch", () => {
+  const all = [local("main", true), local("dev"), remote("origin/dev"), remote("origin/new"), remote("origin/main")];
+
+  it("switches to a local branch when the tree is clean", () => {
+    assert.deepEqual(switchPlan("", local("dev"), all), { kind: "run", steps: [["switch", "--", "dev"]] });
+  });
+
+  it("lets untracked files through by asking only for tracked changes", () => {
+    const dir = mkdtempSync(join(tmpdir(), "dirty-"));
+    try {
+      const git = (...args: string[]) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" });
+      git("init", "-q");
+      writeFileSync(join(dir, "untracked"), "x");
+      assert.equal(switchPlan(git(...DIRTY_ARGS), local("dev"), all).kind, "run");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it("blocks on a modified tracked file and names it", () => {
+    assert.deepEqual(switchPlan(" M src/a.ts\0", local("dev"), all), { kind: "blocked", message: "Commit or stash your changes before switching: src/a.ts" });
+  });
+
+  it("names the first three of five dirty paths and an ellipsis", () => {
+    const status = ["a", "b", "c", "d", "e"].map(p => ` M ${p}\0`).join("");
+    assert.deepEqual(switchPlan(status, local("dev"), all), { kind: "blocked", message: "Commit or stash your changes before switching: a, b, c…" });
+  });
+
+  it("switches to a remote branch by its short name when no local one exists", () => {
+    assert.deepEqual(switchPlan("", remote("origin/new"), all), { kind: "run", steps: [["switch", "--", "new"]] });
+  });
+
+  it("switches to the local branch when a remote branch has one", () => {
+    assert.deepEqual(switchPlan("", remote("origin/dev"), all), { kind: "run", steps: [["switch", "--", "dev"]] });
+  });
+
+  it("keeps a listed ref named like an option after the separator", () => {
+    assert.deepEqual(switchPlan("", local("-x"), [local("main", true)]), { kind: "run", steps: [["switch", "--", "-x"]] });
+  });
+
+  it("does nothing for the current branch, dirty or not", () => {
+    assert.deepEqual(switchPlan(" M a\0", local("main", true), all), { kind: "none" });
+  });
+
+  it("does nothing for the remote branch of the current branch", () => {
+    assert.deepEqual(switchPlan("", remote("origin/main"), all), { kind: "none" });
+  });
+
+  it("creates a branch after checking its name", () => {
+    assert.deepEqual(createPlan("feat/x"), { kind: "run", steps: [["check-ref-format", "--branch", "feat/x"], ["switch", "-c", "feat/x"]] });
+  });
+
+  it("refuses a name starting with a dash and an empty name before any step", () => {
+    assert.equal(createPlan("-x").kind, "refused");
+    assert.equal(createPlan("  ").kind, "refused");
+  });
+});
+
+describe("branch row counts", () => {
+  it("spells behind then ahead", () => {
+    assert.equal(rowCounts({ ...local("m"), upstream: "origin/m", ahead: 2, behind: 70 }), "70↓ 2↑");
+  });
+
+  it("spells zero counts for a branch in sync with its upstream", () => {
+    assert.equal(rowCounts({ ...local("m"), upstream: "origin/m", ahead: 0, behind: 0 }), "0↓ 0↑");
+  });
+
+  it("is empty without an upstream", () => {
+    assert.equal(rowCounts(local("m")), "");
+    assert.equal(rowCounts(remote("origin/m")), "");
+  });
+
+  it("names a gone upstream", () => {
+    assert.equal(rowCounts({ ...local("m"), upstream: "origin/m", gone: true }), "upstream gone");
+  });
+});
+
+describe("folded sections", () => {
+  it("opens the sections and closes the folders by default", () => {
+    assert.equal(isFolded({}, "changes"), false);
+    assert.equal(isFolded({}, "branches"), false);
+    assert.equal(isFolded({}, "branches/feat"), true);
+  });
+
+  it("toggles a section and opens a folder", () => {
+    const folded = toggleFolded({}, "branches");
+    assert.equal(isFolded(folded, "branches"), true);
+    assert.equal(isFolded(toggleFolded(folded, "branches"), "branches"), false);
+    assert.equal(isFolded(toggleFolded({}, "branches/feat"), "branches/feat"), false);
+  });
+
+  it("ignores a stored value that is not a map of booleans", () => {
+    assert.equal(isFolded("x", "branches"), false);
+    assert.equal(isFolded({ branches: "yes" }, "branches"), false);
+    assert.deepEqual(toggleFolded(null, "branches"), { branches: true });
+  });
+});

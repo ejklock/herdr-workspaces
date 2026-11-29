@@ -1,17 +1,18 @@
-// The changed files of the focused pane's repository, with a commit box; a click on a file shows it in the diff pane.
+// The focused pane's repository: the current branch, the changed files with a commit box and the branches; a click on a file shows it in the diff pane, a click on a branch switches to it.
 import { View, div } from "gpui-kit";
 import type { Context, AsyncContext } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import type { FocusHandle } from "gpui";
 import { spaces, panes, focused, exec, run, shared, setShared, watchFolder, theme } from "herdr";
 import { arrowDirection, diffTarget, nextSelection, nextTargets, paneProps, panelLocation, totals, untrackedAdds, renamedKey, TARGETS_KEY, EARLIER_TARGETS_KEY } from "./target.ts";
+import { BRANCH_ARGS, DIRTY_ARGS, FOLDED_KEY, createPlan, groupBranches, headLabel, isFolded, parseBranches, rowCounts, switchPlan, toggleFolded, type Branch, type Labeled } from "./branches.ts";
 import { LIMIT, STATUS_ARGS, addStats, changeList, commitSteps, emptyMessage, numstatArgs, untrackedPaths, type FileChange, type Stat } from "./status.ts";
 
 type Hex = `#${string}`;
 type Colors = Record<string, Hex>;
 type Location = { cwd: string | null | undefined; on: string | null };
 type GitResult = { code: number; stdout: string; stderr: string };
-type Loaded = { kind: "stale" } | { kind: "none" } | { kind: "ok"; root: string; files: FileChange[]; limited: boolean };
+type Loaded = { kind: "stale" } | { kind: "none" } | { kind: "ok"; root: string; files: FileChange[]; limited: boolean; branches: Branch[]; head: string | undefined };
 
 const colorsOf = (t: Record<string, string>): Colors =>
   Object.fromEntries(Object.entries(t).map(([name, v]) => [name, v.startsWith("#") ? (v as Hex) : "#808080"]));
@@ -48,7 +49,7 @@ async function readStats(git: (args: string[]) => Promise<GitResult>): Promise<R
   return stats;
 }
 
-/** Reads the repository of `cwd`: its changed files with their counts. Stale when `current` turns false once the repository is found or at the end. */
+/** Reads the repository of `cwd`: its changed files with their counts, its branches and what HEAD points at. Stale when `current` turns false once the repository is found or at the end. */
 async function loadChanges(cwd: string, on: string | null, current: () => boolean): Promise<Loaded> {
   const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
   if (!current()) return { kind: "stale" };
@@ -57,9 +58,13 @@ async function loadChanges(cwd: string, on: string | null, current: () => boolea
   const status = await git(STATUS_ARGS);
   if (status.code !== 0) throw new Error(status.stderr);
   const stats = await readStats(git);
+  const refs = await git(BRANCH_ARGS);
+  if (refs.code !== 0) throw new Error(refs.stderr);
+  const branches = parseBranches(refs.stdout);
+  const sha = branches.some(b => b.current) ? undefined : await git(["rev-parse", "--short", "HEAD"]);
   const adds = await untrackedAdds(exec, root, untrackedPaths(status.stdout, LIMIT), on);
   if (!current()) return { kind: "stale" };
-  return { kind: "ok", root, ...changeList(status.stdout, stats, adds, LIMIT) };
+  return { kind: "ok", root, branches, head: headLabel(branches, sha?.code === 0 ? sha.stdout.trim() : undefined), ...changeList(status.stdout, stats, adds, LIMIT) };
 }
 
 /** Runs the git steps in the repository root, stopping at the first that fails, with its message. */
@@ -68,6 +73,15 @@ async function runGit(root: string, on: string | null, steps: string[][]): Promi
     const r = await exec("git", args, { cwd: root, on });
     if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim());
   }
+}
+
+/** Switches to the branch unless a tracked file has changes; returns the reason when it did not run. */
+async function switchBranch(root: string, on: string | null, branch: Branch, branches: readonly Branch[]): Promise<string | undefined> {
+  const status = await exec("git", [...READ, ...DIRTY_ARGS], { cwd: root, on });
+  if (status.code !== 0) throw new Error(status.stderr.trim());
+  const plan = switchPlan(status.stdout, branch, branches);
+  if (plan.kind === "run") await runGit(root, on, plan.steps);
+  return plan.kind === "blocked" ? plan.message : undefined;
 }
 
 const figure = (text: string, color: Hex) => div().text_size(11).text_color(color).child(text);
@@ -96,6 +110,11 @@ export default class Changes extends View {
   private error: string | null = null;
   private note: string | null = null;
   private selected: string | null = null;
+  private branches: Branch[] = [];
+  private head: string | undefined;
+  private naming = false;
+  private nameFocused = false;
+  private nameInput!: InputState;
 
   override init(_props: unknown, cx: AsyncContext): void {
     this.handle = cx.focus_handle();
@@ -108,6 +127,10 @@ export default class Changes extends View {
     this.input.on("submit", (_e, cx) => this.commit(cx));
     this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
     this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
+    this.nameInput = InputState.new({ placeholder: "New branch name" });
+    this.nameInput.on("submit", (_e, cx) => this.create(cx));
+    this.nameInput.on("focus", () => { this.nameFocused = true; });
+    this.nameInput.on("blur", (_e, cx) => { this.nameFocused = false; if (!this.nameInput.value().trim()) this.closeNaming(cx); });
     this.refresh(cx);
     cx.timer.every(10000, cx => this.refresh(cx));
   }
@@ -126,15 +149,15 @@ export default class Changes extends View {
   }
 
   private resetContext(context: string): void {
-    this.context = context; this.root = null; this.files = []; this.selected = null;
+    this.context = context; this.root = null; this.files = []; this.selected = null; this.branches = []; this.head = undefined; this.leaveNaming();
     this.message = ""; this.input.set_value(""); this.error = null; this.note = null; this.watched = null; this.limited = false;
   }
 
   /** Takes a finished read into the panel: nothing for a stale read, the error for a folder outside a repository, else the files. */
   private apply(loaded: Loaded, on: string | null, cx: AsyncContext): void {
     if (loaded.kind === "stale") return;
-    if (loaded.kind === "none") { this.root = null; this.files = []; this.selected = null; this.error = "Not a git repository"; return; }
-    this.root = loaded.root; this.on = on; this.files = loaded.files; this.limited = loaded.limited; this.error = null;
+    if (loaded.kind === "none") { this.root = null; this.files = []; this.selected = null; this.branches = []; this.head = undefined; this.error = "Not a git repository"; return; }
+    this.root = loaded.root; this.on = on; this.files = loaded.files; this.limited = loaded.limited; this.branches = loaded.branches; this.head = loaded.head; this.error = null;
     this.watch(loaded.root, cx);
     if (this.selected && !loaded.files.some(f => f.path === this.selected)) this.selected = null;
   }
@@ -170,6 +193,11 @@ export default class Changes extends View {
     cx.notify();
   }
 
+  /** Whether no read or git command is running and the panel still shows the folder it loaded. */
+  private idle(): boolean {
+    return !this.busy && !this.loading && this.context === key();
+  }
+
   /** Whether a commit can start: a message, a repository, and no read or commit running. */
   private ready(): boolean {
     return Boolean(this.message.trim() && this.root !== null && !this.busy && !this.loading);
@@ -189,6 +217,67 @@ export default class Changes extends View {
     cx.notify();
   }
 
+  /** Switches to the branch unless a tracked file has changes, which `git switch` would carry or refuse; the reason shows in the note. */
+  private pick(branch: Branch, cx: Context): void {
+    if (this.root === null || !this.idle()) return;
+    const root = this.root, on = this.on, context = this.context, branches = this.branches;
+    this.busy = true; this.note = null;
+    cx.spawn(async cx => {
+      try {
+        const blocked = await switchBranch(root, on, branch, branches);
+        if (blocked !== undefined && key() === context) this.note = blocked;
+      } catch (e) { if (key() === context) this.note = `Switch failed: ${String(e)}`; }
+      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+    });
+    cx.notify();
+  }
+
+  private openNaming(cx: Context): void {
+    this.naming = true; this.note = null;
+    if (isFolded(shared(FOLDED_KEY), "branches")) this.toggle("branches", cx);
+    this.nameInput.focus();
+    cx.notify();
+  }
+
+  /** Closes the name row; when its input has focus, focus returns to the list so the arrow keys work again. */
+  private leaveNaming(): void {
+    this.naming = false; this.nameInput.set_value("");
+    if (!this.nameFocused) return;
+    this.nameFocused = false;
+    this.handle.focus();
+  }
+
+  private closeNaming(cx: Context): void {
+    this.leaveNaming();
+    cx.notify();
+  }
+
+  /** Creates the named branch and switches to it; an empty name closes the row, and a name git rejects stays in the row with git's message. */
+  private create(cx: Context): void {
+    const name = this.nameInput.value();
+    if (!name.trim()) { this.closeNaming(cx); return; }
+    if (this.root === null || !this.idle()) return;
+    const plan = createPlan(name);
+    if (plan.kind === "refused") { this.note = plan.message; cx.notify(); return; }
+    if (plan.kind !== "run") return;
+    const root = this.root, on = this.on, context = this.context;
+    this.busy = true; this.note = null;
+    cx.spawn(async cx => {
+      try {
+        await runGit(root, on, plan.steps);
+        if (key() === context) this.leaveNaming();
+      } catch (e) { if (key() === context) this.note = `Cannot create the branch: ${String(e)}`; }
+      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+    });
+    cx.notify();
+  }
+
+  private toggle(id: string, cx: Context): void {
+    try { setShared(FOLDED_KEY, toggleFolded(shared(FOLDED_KEY), id)); }
+    catch (e) { this.note = `Cannot keep the folded state: ${String(e)}`; }
+    cx.notify();
+  }
+
   private row(f: FileChange, t: Colors) {
     const parts = f.path.split("/"), name = parts.pop();
     return h_flex().id(`change-${f.path}`).h(28).flex_none().px(8).gap(8).items_center().rounded(7).cursor_pointer().when(this.selected === f.path, el => el.bg(t["selected"]!)).hover(s => s.bg(t["hover"]!)).on_click((_e, cx) => { this.handle.focus(); this.show(f.path, cx); })
@@ -197,9 +286,65 @@ export default class Changes extends View {
       .when(f.add > 0, el => el.child(figure(`+${f.add}`, t["ansi2"]!))).when(f.del > 0, el => el.child(figure(`−${f.del}`, t["ansi1"]!)));
   }
 
+  /** The header row of a section or folder: a fold arrow, the title and its count, with `extra` at the right edge. */
+  private fold(id: string, title: string, count: number, t: Colors, indent: number, extra?: ReturnType<typeof div>) {
+    const folded = isFolded(shared(FOLDED_KEY), id);
+    return h_flex().flex_none().h(26).items_center().pl(indent).pr(8).gap(4)
+      .child(h_flex().id(`fold-${id}`).flex_1().min_w(0).h_full().items_center().gap(6).cursor_pointer().on_click((_e, cx) => { this.handle.focus(); this.toggle(id, cx); })
+        .child(div().w(12).text_size(10).text_color(t["muted"]!).child(folded ? "▸" : "▾"))
+        .child(div().font_semibold().truncate().child(title))
+        .child(div().text_size(10).text_color(t["muted"]!).child(String(count))))
+      .when(extra !== undefined, el => el.child(extra!));
+  }
+
+  private branchRow({ label, branch }: Labeled, indent: number, t: Colors) {
+    const id = branch.remote === undefined ? `local-${branch.name}` : `remote-${branch.name}`, counts = rowCounts(branch);
+    return h_flex().id(`branch-${id}`).h(26).flex_none().pl(indent).pr(8).gap(6).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t["hover"]!))
+      .on_click((_e, cx) => { this.handle.focus(); this.pick(branch, cx); })
+      .child(div().w(10).text_size(10).text_color(t["accent"]!).child(branch.current ? "●" : ""))
+      .child(div().flex_1().min_w(0).truncate().when(branch.current, el => el.font_semibold()).child(label))
+      .when(Boolean(counts), el => el.child(div().flex_none().text_size(11).text_color(t["dim"]!).child(counts)));
+  }
+
+  private folder(id: string, name: string, entries: Labeled[], indent: number, t: Colors) {
+    return [this.fold(id, `${name}/`, entries.length, t, indent)]
+      .concat(isFolded(shared(FOLDED_KEY), id) ? [] : entries.map(e => this.branchRow(e, indent + 18, t)));
+  }
+
+  private nameRow(t: Colors) {
+    return h_flex().flex_none().h(30).px(8).items_center()
+      .child(div().id("branch-name").flex_1().min_w(0).h(26).px(8).flex().items_center().rounded(6).border_1().border_color(t["accent"]!).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.nameInput).h_full().text_size(12).text_color(t["foreground"]!)));
+  }
+
+  private branchesSection(t: Colors) {
+    const { top, folders, remotes } = groupBranches(this.branches), open = !isFolded(shared(FOLDED_KEY), "branches");
+    const add = div().id("branch-add").w(22).h(22).flex().items_center().justify_center().rounded(5).cursor_pointer().hover(s => s.bg(t["hover"]!)).text_color(t["muted"]!)
+      .on_click((_e, cx) => this.openNaming(cx)).child("+");
+    const remoteOpen = open && remotes.length > 0 && !isFolded(shared(FOLDED_KEY), "branches/remote:");
+    return [this.fold("branches", "Branches", this.branches.length, t, 8, add)]
+      .concat(open && this.naming ? [this.nameRow(t)] : [])
+      .concat(open ? top.map(b => this.branchRow({ label: b.name, branch: b }, 26, t)) : [])
+      .concat(open ? folders.flatMap(f => this.folder(`branches/${f.name}`, f.name, f.branches, 26, t)) : [])
+      .concat(open && remotes.length ? [this.fold("branches/remote:", "Remotes", remotes.reduce((n, r) => n + r.branches.length, 0), t, 26)] : [])
+      .concat(remoteOpen ? remotes.flatMap(r => this.folder(`branches/remote:${r.name}`, r.name, r.branches, 44, t)) : []);
+  }
+
   private list(t: Colors) {
-    return v_flex().id("changes-list").flex_1().min_h(0).overflow_y_scrollbar().p(6).children(this.files.map(f => this.row(f, t)))
-      .when(!this.files.length, el => el.child(div().p(8).text_color(t["dim"]!).child(emptyMessage({ error: this.error, loading: this.loading, root: this.root }))));
+    const open = !isFolded(shared(FOLDED_KEY), "changes");
+    return v_flex().id("changes-list").flex_1().min_h(0).overflow_y_scrollbar().p(6)
+      .child(this.fold("changes", "Changes", this.files.length, t, 8))
+      .children(open ? this.files.map(f => this.row(f, t)) : [])
+      .when(open && !this.files.length, el => el.child(div().p(8).text_color(t["dim"]!).child(emptyMessage({ error: this.error, loading: this.loading, root: this.root }))))
+      .children(this.branchesSection(t));
+  }
+
+  private branchLine(t: Colors) {
+    const current = this.branches.find(b => b.current);
+    if (this.head === undefined) return [];
+    const counts = current?.gone ? "upstream gone" : current?.upstream !== undefined ? `↓${current.behind ?? 0} ↑${current.ahead ?? 0}` : "";
+    return [h_flex().id("branch-line").h(28).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t["border"]!)
+      .child(div().font_semibold().truncate().min_w(0).child(this.head))
+      .when(Boolean(counts), el => el.child(div().flex_none().text_size(11).text_color(t["muted"]!).child(counts)))];
   }
 
   private commitBox(t: Colors) {
@@ -211,11 +356,13 @@ export default class Changes extends View {
 
   /** Escape leaves the commit box; while not typing, a plain up or down arrow selects the previous and next file. */
   private key_down(e: { key: string; keystroke: string }, cx: Context): void {
+    if (this.nameFocused && e.key === "escape") { this.closeNaming(cx); this.handle.focus(); cx.stop_propagation(); return; }
     if (this.typing) {
       if (e.key !== "escape") return;
       this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify();
       return;
     }
+    if (this.nameFocused) return;
     const direction = arrowDirection(e.keystroke);
     if (direction === undefined) return;
     const path = nextSelection(this.files.map(f => f.path), this.selected ?? undefined, direction);
@@ -229,6 +376,7 @@ export default class Changes extends View {
     return v_flex().id("changes").size_full().min_h(0).rounded(10).overflow_hidden().bg(t["background"]!).border_1().border_color(t["border"]!).text_color(t["foreground"]!).text_size(13).track_focus(this.handle)
       .on_key_down((e, cx) => this.key_down(e, cx))
       .child(header(this.files, t))
+      .children(this.branchLine(t))
       .child(this.list(t))
       .when(this.limited, el => el.child(div().px(12).py(4).text_size(11).text_color(t["dim"]!).child("Showing the first 1,000 changed files")))
       .when(Boolean(this.note), el => el.child(div().px(10).pb(8).text_size(11).text_color(t["ansi1"]!).child(this.note ?? "")))
