@@ -174,8 +174,8 @@ describe("worktree count and exact paths", () => {
     return { main, git };
   };
 
-  it("builds the count arguments with every untracked file, the read options and the folder", () => {
-    assert.deepEqual(changedFilesArgs(["--no-optional-locks"], "/p/x"), ["--no-optional-locks", "-C", "/p/x", "status", "--porcelain", "--untracked-files=all"]);
+  it("builds the count arguments with every untracked file and the folder", () => {
+    assert.deepEqual(changedFilesArgs("/p/x"), ["-C", "/p/x", "status", "--porcelain", "--untracked-files=all"]);
   });
 
   it("real git: three new files in a new folder count as three", () => {
@@ -186,7 +186,7 @@ describe("worktree count and exact paths", () => {
       git(main, "worktree", "add", "-q", "-b", "feat", linked);
       mkdirSync(join(linked, "d"));
       for (const f of ["a", "b", "c"]) writeFileSync(join(linked, "d", f), "x\n");
-      assert.equal(changedFileCount(git(main, ...changedFilesArgs([], linked))), 3);
+      assert.equal(changedFileCount(git(main, ...changedFilesArgs(linked))), 3);
     } finally { rmSync(base, { recursive: true, force: true }); }
   });
 

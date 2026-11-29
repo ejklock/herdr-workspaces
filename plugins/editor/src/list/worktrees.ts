@@ -68,9 +68,9 @@ export function hasChanges(message: string): boolean {
   return message.includes("contains modified or untracked files");
 }
 
-/** The arguments that list a worktree's changes after the `read` options, every untracked file on its own line (not one line for a new folder). */
-export function changedFilesArgs(read: readonly string[], path: string): string[] {
-  return [...read, "-C", path, "status", "--porcelain", "--untracked-files=all"];
+/** The arguments that list a worktree's changes in `path`, every untracked file on its own line (not one line for a new folder). */
+export function changedFilesArgs(path: string): string[] {
+  return ["-C", path, "status", "--porcelain", "--untracked-files=all"];
 }
 
 /** The number of files in a `changedFilesArgs` output. */
