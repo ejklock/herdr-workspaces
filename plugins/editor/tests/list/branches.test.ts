@@ -214,7 +214,7 @@ describe("branch delete", () => {
   it("needs the force step in a real repository for an unmerged branch", () => {
     const dir = mkdtempSync(join(tmpdir(), "delete-"));
     try {
-      const git = (...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8", stdio: "pipe" });
+      const git = (...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8", stdio: "pipe", env: { ...process.env, LC_ALL: "C" } });
       git("init", "-q", "-b", "main");
       git("commit", "-q", "--allow-empty", "-m", "root");
       git("switch", "-q", "-c", "dev");

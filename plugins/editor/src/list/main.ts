@@ -1,4 +1,4 @@
-// The focused pane's repository: the current branch, the changed files with a commit box and the branches; a click on a file shows it in the diff pane, a click on a branch switches to it and a right-click on another local branch asks before deleting it. With `props().role` of "confirm" the same mod is that confirmation dialog.
+// The focused pane's repository: the current branch, the changed files with a commit box and the branches; a click on a file shows it in the diff pane, a click on a branch switches to it and a right-click on another local branch asks before deleting it, and the branch row's buttons fetch, pull and push. With `props().role` of "confirm" the same mod is that confirmation dialog.
 import { View, div } from "gpui-kit";
 import type { Context, AsyncContext } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
@@ -6,7 +6,8 @@ import type { FocusHandle } from "gpui";
 import { spaces, panes, focused, exec, run, shared, setShared, watchFolder, theme, props, openOverlay, closeOverlay } from "herdr";
 import { arrowDirection, diffTarget, nextSelection, nextTargets, paneProps, panelLocation, totals, untrackedAdds, renamedKey, TARGETS_KEY, EARLIER_TARGETS_KEY } from "./target.ts";
 import { BRANCH_ARGS, DIRTY_ARGS, FOLDED_KEY, createPlan, deletePlan, notFullyMerged, groupBranches, headLabel, isFolded, parseBranches, rowCounts, switchPlan, toggleFolded, unmergedCountArgs, type Branch, type Labeled } from "./branches.ts";
-import { CONFIRMED_KEY, deleteProps, forceDeleteProps, nextSeq, parseConfirmProps, pendingRequest, type BranchDelete, type ConfirmProps } from "./confirm.ts";
+import { CONFIRMED_KEY, deleteProps, forceDeleteProps, nextSeq, parseConfirmProps, pendingRequest, publishProps, type Action, type BranchDelete, type BranchPublish, type ConfirmProps } from "./confirm.ts";
+import { NETWORK_TIMEOUT, failureMessage, fetchArgs, parseRemotes, pickRemote, publishArgs, pullArgs, pushArgs } from "./sync.ts";
 import { LIMIT, STATUS_ARGS, addStats, changeList, commitSteps, emptyMessage, numstatArgs, untrackedPaths, type FileChange, type Stat } from "./status.ts";
 
 type Hex = `#${string}`;
@@ -68,11 +69,11 @@ async function loadChanges(cwd: string, on: string | null, current: () => boolea
   return { kind: "ok", root, branches, head: headLabel(branches, sha?.code === 0 ? sha.stdout.trim() : undefined), ...changeList(status.stdout, stats, adds, LIMIT) };
 }
 
-/** Runs the git steps in the repository root in git's C locale, so its refusals read the same everywhere; stops at the first that fails, with its message. */
-async function runGit(root: string, on: string | null, steps: string[][]): Promise<void> {
+/** Runs the git steps in the repository root in git's C locale, so its refusals read the same everywhere, and with `GIT_TERMINAL_PROMPT=0`, so git fails instead of waiting for a password nobody can type; stops at the first that fails, with its message. `timeout` is exec's, in milliseconds. */
+async function runGit(root: string, on: string | null, steps: string[][], options: { timeout?: number } = {}): Promise<void> {
   for (const args of steps) {
-    const r = await exec("env", ["LC_ALL=C", "git", ...args], { cwd: root, on });
-    if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim());
+    const r = await exec("env", ["LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "git", ...args], { cwd: root, on, ...options });
+    if (r.code !== 0) throw new Error(failureMessage(r));
   }
 }
 
@@ -97,6 +98,41 @@ async function deleteBranch(action: BranchDelete, current: string | undefined): 
   return forceDeleteProps({ root, on, name }, Number(counted.stdout.trim()), current);
 }
 
+/** What the three branch row buttons run. */
+type Sync = "fetch" | "pull" | "push";
+const SYNC_BUTTONS: readonly { kind: Sync; icon: string; label: string; busy: string }[] = [
+  { kind: "fetch", icon: "⟳", label: "Fetch", busy: "Fetching…" },
+  { kind: "pull", icon: "⇣", label: "Pull", busy: "Pulling…" },
+  { kind: "push", icon: "⇡", label: "Push", busy: "Pushing…" },
+];
+
+/** Pushes the branch to its upstream; one with none returns the dialog that asks before publishing it, and throws when no remote fits. */
+async function pushBranch(root: string, on: string | null, branch: Branch): Promise<ConfirmProps<BranchPublish> | undefined> {
+  if (branch.upstream !== undefined) { await runGit(root, on, [pushArgs()], { timeout: NETWORK_TIMEOUT }); return undefined; }
+  const listed = await exec("git", [...READ, "remote"], { cwd: root, on });
+  if (listed.code !== 0) throw new Error(listed.stderr.trim());
+  const remote = pickRemote(parseRemotes(listed.stdout));
+  if (remote === undefined) throw new Error("No remote to publish to");
+  return publishProps({ root, on, branch: branch.name, remote });
+}
+
+const FAILED = { "branch-delete": "Cannot delete the branch", publish: "Cannot publish the branch" };
+const SYNC_ARGS = { fetch: fetchArgs, pull: pullArgs };
+
+/** Fetches, pulls or pushes the current branch; a push may return the publish dialog. */
+async function syncBranch(kind: Sync, root: string, on: string | null, branch: Branch): Promise<ConfirmProps<BranchPublish> | undefined> {
+  if (kind === "push") return pushBranch(root, on, branch);
+  await runGit(root, on, [SYNC_ARGS[kind]()], { timeout: NETWORK_TIMEOUT });
+  return undefined;
+}
+
+/** Runs a confirmed request; a refused delete returns the dialog that asks before forcing it. */
+async function runRequest(action: Action, current: string | undefined): Promise<ConfirmProps | undefined> {
+  if (action.kind !== "publish") return deleteBranch(action, current);
+  await runGit(action.root, action.on, [publishArgs(action.branch, action.remote)], { timeout: NETWORK_TIMEOUT });
+  return undefined;
+}
+
 const figure = (text: string, color: Hex) => div().text_size(11).text_color(color).child(text);
 
 const header = (files: readonly FileChange[], t: Colors) => {
@@ -119,6 +155,8 @@ class Changes extends View {
   private watched: string | null | undefined;
   private loading = false;
   private busy = false;
+  private committing = false;
+  private syncing: Sync | undefined;
   private limited = false;
   private error: string | null = null;
   private note: string | null = null;
@@ -222,13 +260,13 @@ class Changes extends View {
   private commit(cx: Context): void {
     if (!this.ready() || this.context !== key()) return;
     const root = this.root!, on = this.on, context = this.context, message = this.message.trim();
-    this.busy = true; this.note = null;
+    this.busy = true; this.committing = true; this.note = null;
     cx.spawn(async cx => {
       try {
         await runGit(root, on, commitSteps(message));
         if (key() === context) { this.message = ""; this.input.set_value(""); }
       } catch (e) { if (key() === context) this.note = `Commit failed: ${String(e)}`; }
-      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+      finally { this.busy = false; this.committing = false; this.refresh(cx); cx.notify(); }
     });
     cx.notify();
   }
@@ -254,6 +292,22 @@ class Changes extends View {
     openOverlay({ mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: deleteProps({ root: this.root, on: this.on, name: branch.name }) });
   }
 
+  /** Runs a fetch, pull or push for the current branch; the buttons stay disabled until it ends and the view refreshes after. */
+  private sync(kind: Sync, cx: Context): void {
+    const branch = this.branches.find(b => b.current);
+    if (this.root === null || branch === undefined || !this.idle()) return;
+    const root = this.root, on = this.on, context = this.context;
+    this.busy = true; this.syncing = kind; this.note = null;
+    cx.spawn(async cx => {
+      try {
+        const publish = await syncBranch(kind, root, on, branch);
+        if (publish !== undefined) openOverlay({ mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: publish });
+      } catch (e) { if (key() === context) this.note = `${SYNC_BUTTONS.find(b => b.kind === kind)!.label} failed: ${String(e)}`; }
+      finally { this.busy = false; this.syncing = undefined; this.refresh(cx); cx.notify(); }
+    });
+    cx.notify();
+  }
+
   /** Runs each confirmed request once, for this view's repository only; a request that arrives while a command runs waits for the next render. */
   private takeRequest(cx: Context): void {
     const request = pendingRequest(shared(CONFIRMED_KEY), this.handled);
@@ -266,9 +320,9 @@ class Changes extends View {
     this.busy = true; this.note = null;
     cx.spawn(async cx => {
       try {
-        const again = await deleteBranch(request.action, current);
+        const again = await runRequest(request.action, current);
         if (again !== undefined) openOverlay({ mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: again });
-      } catch (e) { if (key() === context) this.note = `Cannot delete the branch: ${String(e)}`; }
+      } catch (e) { if (key() === context) this.note = `${FAILED[request.action.kind]}: ${String(e)}`; }
       finally { this.busy = false; this.refresh(cx); cx.notify(); }
     });
   }
@@ -386,14 +440,24 @@ class Changes extends View {
     const counts = current === undefined ? "" : rowCounts(current);
     return [h_flex().id("branch-line").h(28).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t["border"]!)
       .child(div().font_semibold().truncate().min_w(0).child(this.head))
-      .when(Boolean(counts), el => el.child(div().flex_none().text_size(11).text_color(t["muted"]!).child(counts)))];
+      .when(Boolean(counts), el => el.child(div().flex_none().text_size(11).text_color(t["muted"]!).child(counts)))
+      .child(div().flex_1())
+      .children(current === undefined ? [] : SYNC_BUTTONS.map(b => this.syncButton(b, t)))];
+  }
+
+  private syncButton({ kind, icon, label, busy }: (typeof SYNC_BUTTONS)[number], t: Colors) {
+    const running = this.syncing === kind, enabled = this.idle();
+    return div().id(`sync-${kind}`).w(26).h(26).flex_none().flex().items_center().justify_center().rounded(6)
+      .bg(running ? t["raised"]! : t["background"]!).text_size(14).text_color(running ? t["accent"]! : enabled ? t["foreground"]! : t["dim"]!)
+      .accessibility_label(label).tooltip(running ? busy : label).disabled(!enabled).when(enabled, el => el.cursor_pointer().hover(s => s.opacity(0.7)))
+      .on_click((_e, cx) => this.sync(kind, cx)).child(icon);
   }
 
   private commitBox(t: Colors) {
     const enabled = this.ready();
     return h_flex().flex_none().p(10).gap(8).border_t(1).border_color(t["border"]!)
       .child(div().id("commit-message").flex_1().min_w(0).h(32).px(10).flex().items_center().rounded(8).border_1().border_color(this.typing ? t["accent"]! : t["border"]!).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.input).h_full().text_size(12).text_color(t["foreground"]!)))
-      .child(div().id("commit").h(32).px(14).flex().items_center().rounded(8).bg(enabled ? t["solid"]! : t["raised"]!).text_color(enabled ? t["solid_foreground"]! : t["dim"]!).text_size(12).when(enabled, el => el.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(this.busy ? "Committing…" : "Commit"));
+      .child(div().id("commit").h(32).px(14).flex().items_center().rounded(8).bg(enabled ? t["solid"]! : t["raised"]!).text_color(enabled ? t["solid_foreground"]! : t["dim"]!).text_size(12).when(enabled, el => el.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(this.committing ? "Committing…" : "Commit"));
   }
 
   /** Escape leaves the commit box; while not typing, a plain up or down arrow selects the previous and next file. */
@@ -468,7 +532,7 @@ class Confirm extends View {
       .child(div().flex_1())
       .child(h_flex().pt(12).gap(8).justify_end()
         .child(button("confirm-cancel", "Cancel", undefined, () => this.dismiss()))
-        .child(button("confirm-accept", this.ask.confirm, t["ansi1"]!, () => this.accept())));
+        .child(button("confirm-accept", this.ask.confirm, this.ask.tone === "danger" ? t["ansi1"]! : t["solid"]!, () => this.accept())));
   }
 }
 

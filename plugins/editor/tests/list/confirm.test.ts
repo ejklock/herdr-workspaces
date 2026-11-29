@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { CONFIRMED_KEY, deleteProps, forceDeleteProps, nextSeq, parseConfirmProps, pendingRequest } from "../../src/list/confirm.ts";
+import { CONFIRMED_KEY, deleteProps, forceDeleteProps, nextSeq, parseConfirmProps, pendingRequest, publishProps } from "../../src/list/confirm.ts";
 
 const target = { root: "/r", on: null, name: "dev" };
 
@@ -52,6 +52,7 @@ describe("confirm dialog props", () => {
       title: "Delete branch dev?",
       body: "The branch is deleted if it is merged into its upstream or HEAD.",
       confirm: "Delete",
+      tone: "danger",
       action: { kind: "branch-delete", root: "/r", on: null, name: "dev", force: false },
     });
   });
@@ -80,5 +81,38 @@ describe("confirm dialog props", () => {
     assert.equal(parseConfirmProps({ ...props, title: 3 }), undefined);
     assert.equal(parseConfirmProps({ ...props, action: {} }), undefined);
     assert.equal(parseConfirmProps(undefined), undefined);
+  });
+});
+
+describe("publish dialog props", () => {
+  const publish = { root: "/r", on: "m1", branch: "feat/x", remote: "origin" };
+
+  it("asks to publish the branch, names where it goes and is not destructive", () => {
+    assert.deepEqual(publishProps(publish), {
+      role: "confirm",
+      title: "Publish feat/x?",
+      body: "Push feat/x to origin/feat/x and track it.",
+      confirm: "Publish",
+      tone: "solid",
+      action: { kind: "publish", root: "/r", on: "m1", branch: "feat/x", remote: "origin" },
+    });
+  });
+
+  it("keeps the delete dialogs destructive", () => {
+    assert.equal(deleteProps(target).tone, "danger");
+    assert.equal(forceDeleteProps(target, 2, "main").tone, "danger");
+  });
+
+  it("accepts a publish request as it does a delete", () => {
+    const action = publishProps(publish).action;
+    assert.deepEqual(pendingRequest({ seq: 2, action }, 1), { seq: 2, action });
+    assert.equal(pendingRequest({ seq: 2, action: { ...action, remote: 4 } }, 1), undefined);
+    assert.equal(pendingRequest({ seq: 2, action: { ...action, branch: undefined } }, 1), undefined);
+  });
+
+  it("reads a publish dialog back and refuses an unknown tone", () => {
+    const props = publishProps(publish);
+    assert.deepEqual(parseConfirmProps(props), props);
+    assert.equal(parseConfirmProps({ ...props, tone: "loud" }), undefined);
   });
 });
