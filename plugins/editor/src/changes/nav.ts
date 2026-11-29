@@ -5,6 +5,9 @@ import type { DisplayRow } from "./rows.ts";
 export type EditorClaims = Record<string, { token: string; path: string }>;
 export type EditorTarget = { kind: "focus"; pane: string } | { kind: "split"; pane: string } | { kind: "tab" };
 
+/** The open button's label: a Markdown file opens in the editor's Preview, its default view, so it says so; any other file opens to edit. Kept here because a mod cannot import the editor's `isMarkdown`. */
+export const openLabel = (path: string): string => (/[^/\\]\.(md|markdown)$/i.test(path) ? "Open preview" : "Open in editor");
+
 /** Shown-row indexes where a change block begins: a change row whose previous shown row is not a change row of the same block. */
 export function stops(shown: readonly DisplayRow[]): number[] {
   const starts: number[] = [];
