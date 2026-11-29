@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { diffTarget, renamedKey, nextSeq, nextTargets, paneProps, panelLocation, untrackedAdds, totals } from "../../src/list/target.ts";
+import { arrowDirection, diffTarget, nextSelection, renamedKey, nextSeq, nextTargets, paneProps, panelLocation, untrackedAdds, totals } from "../../src/list/target.ts";
 
 type Call = { command: string; args: string[] | undefined; options: { cwd?: string; on?: string | null } | undefined };
 type Result = { code: number; stdout: string; stderr: string };
@@ -260,5 +260,40 @@ describe("a value stored under a renamed key", () => {
     const old = { b: 2 };
     assert.equal(renamedKey(next, old), next);
     assert.equal(renamedKey(undefined, old), old);
+  });
+});
+
+describe("next selection", () => {
+  const paths = ["a", "b", "c"];
+  it("moves to the next and previous path and stays at the ends", () => {
+    assert.equal(nextSelection(paths, "a", "down"), "b");
+    assert.equal(nextSelection(paths, "b", "up"), "a");
+    assert.equal(nextSelection(paths, "c", "down"), "c");
+    assert.equal(nextSelection(paths, "a", "up"), "a");
+  });
+  it("starts at the first path going down and the last going up when nothing is selected", () => {
+    assert.equal(nextSelection(paths, undefined, "down"), "a");
+    assert.equal(nextSelection(paths, undefined, "up"), "c");
+  });
+  it("treats a selected path no longer listed as no selection", () => {
+    assert.equal(nextSelection(paths, "gone", "down"), "a");
+    assert.equal(nextSelection(paths, "gone", "up"), "c");
+  });
+  it("gives nothing for an empty list", () => {
+    assert.equal(nextSelection([], undefined, "down"), undefined);
+    assert.equal(nextSelection([], "a", "up"), undefined);
+  });
+});
+
+describe("arrow direction", () => {
+  it("reads a plain down or up", () => {
+    assert.equal(arrowDirection("down"), "down");
+    assert.equal(arrowDirection("up"), "up");
+  });
+  it("ignores an arrow chord, so it passes through to its own binding", () => {
+    for (const chord of ["shift-down", "cmd-down", "cmd-alt-down", "ctrl-up", "alt-up"]) assert.equal(arrowDirection(chord), undefined, chord);
+  });
+  it("ignores other keys", () => {
+    for (const other of ["j", "escape", ""]) assert.equal(arrowDirection(other), undefined, other);
   });
 });

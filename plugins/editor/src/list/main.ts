@@ -4,7 +4,7 @@ import type { Context, AsyncContext } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import type { FocusHandle } from "gpui";
 import { spaces, panes, focused, exec, run, shared, setShared, watchFolder, theme } from "herdr";
-import { diffTarget, nextTargets, paneProps, panelLocation, totals, untrackedAdds, renamedKey, TARGETS_KEY, EARLIER_TARGETS_KEY } from "./target.ts";
+import { arrowDirection, diffTarget, nextSelection, nextTargets, paneProps, panelLocation, totals, untrackedAdds, renamedKey, TARGETS_KEY, EARLIER_TARGETS_KEY } from "./target.ts";
 import { LIMIT, STATUS_ARGS, addStats, changeList, commitSteps, emptyMessage, numstatArgs, untrackedPaths, type FileChange, type Stat } from "./status.ts";
 
 type Hex = `#${string}`;
@@ -152,7 +152,7 @@ export default class Changes extends View {
     });
   }
 
-  /** Hands the file to the diff pane through the focused space's entry in the shared targets, then opens or focuses that pane. */
+  /** Hands the file to the diff pane through the focused space's entry in the shared targets, then opens that pane when none shows; when one already shows, focus stays in the list so the arrow keys keep working. */
   private show(path: string, cx: Context): void {
     const f = focused();
     if (!f || this.root === null) return;
@@ -163,7 +163,7 @@ export default class Changes extends View {
     const action = diffTarget({ panes: panes(), focused: { tab: f.tab, pane: f.pane }, tabs });
     try {
       setShared(TARGETS_KEY, targets);
-      if (action?.kind === "focus") run("pane.focus", { pane: action.pane });
+      if (action?.kind === "focus") this.handle.focus();
       else if (action?.kind === "split") run("pane.split", { direction: "right", pane: action.pane, mod: "editor-diff", props: paneProps(f.space, target) });
       else if (action?.kind === "tab") run("tab.new", { mod: "editor-diff", props: paneProps(f.space, target) });
     } catch (e) { this.note = `Cannot open the diff: ${String(e)}`; }
@@ -191,7 +191,7 @@ export default class Changes extends View {
 
   private row(f: FileChange, t: Colors) {
     const parts = f.path.split("/"), name = parts.pop();
-    return h_flex().id(`change-${f.path}`).h(28).flex_none().px(8).gap(8).items_center().rounded(7).cursor_pointer().when(this.selected === f.path, el => el.bg(t["selected"]!)).hover(s => s.bg(t["hover"]!)).on_click((_e, cx) => this.show(f.path, cx))
+    return h_flex().id(`change-${f.path}`).h(28).flex_none().px(8).gap(8).items_center().rounded(7).cursor_pointer().when(this.selected === f.path, el => el.bg(t["selected"]!)).hover(s => s.bg(t["hover"]!)).on_click((_e, cx) => { this.handle.focus(); this.show(f.path, cx); })
       .child(div().w(14).text_size(11).text_color(statColor(f.status, t)).child(f.status))
       .child(h_flex().flex_1().min_w(0).child(div().text_color(t["dim"]!).truncate().child(parts.length ? parts.join("/") + "/" : "")).child(div().max_w(260).min_w(0).truncate().child(name ?? "")))
       .when(f.add > 0, el => el.child(figure(`+${f.add}`, t["ansi2"]!))).when(f.del > 0, el => el.child(figure(`−${f.del}`, t["ansi1"]!)));
@@ -209,13 +209,25 @@ export default class Changes extends View {
       .child(div().id("commit").h(32).px(14).flex().items_center().rounded(8).bg(enabled ? t["solid"]! : t["raised"]!).text_color(enabled ? t["solid_foreground"]! : t["dim"]!).text_size(12).when(enabled, el => el.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(this.busy ? "Committing…" : "Commit"));
   }
 
+  /** Escape leaves the commit box; while not typing, a plain up or down arrow selects the previous and next file. */
+  private key_down(e: { key: string; keystroke: string }, cx: Context): void {
+    if (this.typing) {
+      if (e.key !== "escape") return;
+      this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify();
+      return;
+    }
+    const direction = arrowDirection(e.keystroke);
+    if (direction === undefined) return;
+    const path = nextSelection(this.files.map(f => f.path), this.selected ?? undefined, direction);
+    if (path !== undefined) this.show(path, cx);
+    cx.stop_propagation();
+  }
+
   override render(cx: Context) {
     if (key() !== this.context) this.refresh(cx);
     const t = colorsOf(theme());
     return v_flex().id("changes").size_full().min_h(0).rounded(10).overflow_hidden().bg(t["background"]!).border_1().border_color(t["border"]!).text_color(t["foreground"]!).text_size(13).track_focus(this.handle)
-      .on_key_down((e, cx) => {
-        if (e.key === "escape" && this.typing) { this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify(); }
-      })
+      .on_key_down((e, cx) => this.key_down(e, cx))
       .child(header(this.files, t))
       .child(this.list(t))
       .when(this.limited, el => el.child(div().px(12).py(4).text_size(11).text_color(t["dim"]!).child("Showing the first 1,000 changed files")))

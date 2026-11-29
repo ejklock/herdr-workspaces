@@ -70,6 +70,22 @@ export function diffTarget({ panes, focused, tabs = [] }: {
   return focused.pane === null ? { kind: "tab" } : { kind: "split", pane: focused.pane };
 }
 
+/** The direction of a plain up or down keystroke; a chord such as shift-down or cmd-alt-down gives nothing, so it reaches its own binding. */
+export function arrowDirection(keystroke: string): "up" | "down" | undefined {
+  return keystroke === "down" || keystroke === "up" ? keystroke : undefined;
+}
+
+/**
+ * The path an arrow key selects in the list of changed paths: down gives the next and up the previous, staying at the ends.
+ * With nothing selected, or a selected path no longer listed, down gives the first and up the last. An empty list gives nothing.
+ */
+export function nextSelection(paths: readonly string[], selected: string | undefined, direction: "up" | "down"): string | undefined {
+  if (paths.length === 0) return undefined;
+  const at = selected === undefined ? -1 : paths.indexOf(selected);
+  if (at < 0) return direction === "down" ? paths[0] : paths[paths.length - 1];
+  return paths[Math.min(paths.length - 1, Math.max(0, at + (direction === "down" ? 1 : -1)))];
+}
+
 /**
  * The folder the changes panel reads (`at`) and the terminal folder to remember (`last`): what the focus gives, except while a mod
  * (such as the diff pane) has focus, which has no folder of its own; then the last terminal's folder in the same space stays,
