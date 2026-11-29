@@ -7,7 +7,7 @@ import { targetToShow, differsFrom, reloadsOnTick, displayRows, loadView, type D
 import { stops, step, currentBlock, rulerMarks, isNewFile, type RulerMark, stepsOf, clampCursor, editorTarget, wrapsLines, type EditorClaims } from "./nav.ts";
 import type { Row, Cell } from "./diff.ts";
 import { rowSpans, wrapPieces, mergeSpans, type Segment, type Span } from "./words.ts";
-import { syntaxLines, syntaxPalette, sideTexts, type SyntaxSpan } from "./syntax.ts";
+import { cachedSyntaxLines, syntaxLines, syntaxPalette, sideTexts, type SyntaxSpan } from "./syntax.ts";
 import hljs from "../vendor/highlight.js";
 import { TARGETS_KEY, WRAP_KEY, EARLIER_TARGETS_KEY, EARLIER_WRAP_KEY, renamedKey } from "./rows.ts";
 import { diffTints, type DiffTints, type Tint } from "./tints.ts";
@@ -41,6 +41,8 @@ export default class Diff extends View {
   private deleted = false;
   private notice: string | undefined;
   private tokens: Tokens = { old: [], new: [] };
+  private heads = new Set<string>();
+  private tokensOf: string | undefined;
 
   override init(_props: unknown, cx: AsyncContext): void {
     this.scroller = VirtualListScrollHandle.new();
@@ -71,24 +73,38 @@ export default class Diff extends View {
     this.loading = true;
     cx.spawn(async cx => {
       try {
-        const view = await loadView({ exec, readTextFile }, target);
-        if (generation === this.generation) { this.apply(view); cx.notify(); }
+        const view = await loadView({ exec, readTextFile, heads: this.heads }, target);
+        if (generation === this.generation) { this.apply(view, generation, cx); cx.notify(); }
       } finally {
         if (generation === this.generation) this.loading = false;
       }
     });
   }
 
-  private apply(view: DiffView): void {
+  /**
+   * Shows the rows at once. Colors already computed are set in the same pass; otherwise the file keeps the colors
+   * it had (a line whose text changed is drawn plain by `spansOf`) and a different file starts plain, and the
+   * colors follow from a task that runs after a frame has painted.
+   */
+  private apply(view: DiffView, generation: number, cx: AsyncContext): void {
     this.deleted = view.deleted === true;
-    if (view.kind === "message") { this.rows = []; this.shown = []; this.tokens = { old: [], new: [] }; this.message = view.text; this.cursor = undefined; return; }
+    if (view.kind === "message") { this.rows = []; this.shown = []; this.tokens = { old: [], new: [] }; this.tokensOf = undefined; this.message = view.text; this.cursor = undefined; return; }
     this.rows = view.rows;
-    const text = sideTexts(view.rows);
-    const path = this.target?.path ?? "";
-    this.tokens = { old: syntaxLines(hljs, text.old, path), new: syntaxLines(hljs, text.new, path) };
     this.message = view.rows.length === 0 ? "Empty file" : undefined;
     this.fold();
     this.cursor = clampCursor(this.cursor, stops(this.shown).length);
+    const text = sideTexts(view.rows);
+    const path = this.target?.path ?? "";
+    const known = { old: cachedSyntaxLines(text.old, path), new: cachedSyntaxLines(text.new, path) };
+    const of = this.target ? JSON.stringify([this.target.on ?? null, this.target.root, this.target.path]) : undefined;
+    if (known.old && known.new) { this.tokens = { old: known.old, new: known.new }; this.tokensOf = of; return; }
+    if (this.tokensOf !== of) this.tokens = { old: [], new: [] };
+    this.tokensOf = of;
+    cx.timer.after(0, cx => {
+      if (generation !== this.generation) return;
+      this.tokens = { old: syntaxLines(hljs, text.old, path), new: syntaxLines(hljs, text.new, path) };
+      cx.notify();
+    });
   }
 
   private move(direction: "previous" | "next", cx: Context): void {

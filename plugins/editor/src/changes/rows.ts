@@ -57,6 +57,12 @@ export type DisplayRow =
 export type Loader = {
   exec: (command: string, args?: string[], options?: { cwd?: string; on?: string | null }) => Promise<{ code: number; stdout: string; stderr: string }>;
   readTextFile: (path: string, options?: { on?: string | null }) => Promise<string | null>;
+  /**
+   * The repositories (a folder on a machine) known to have a HEAD, kept by the caller across loads so the
+   * check runs once per repository. A repository with no HEAD is never added, since its first commit creates
+   * one; a failed diff removes the entry. Without it every load checks.
+   */
+  heads?: Set<string>;
 };
 
 /** Reads write nothing under .git (no index refresh or lock, no fsmonitor cookie): the folder watch would see it, and every refresh would start the next one. */
@@ -114,14 +120,33 @@ function noRowsView(output: string): View {
   return message("The diff has no lines");
 }
 
+const headKey = ({ root, on }: DiffTarget): string => JSON.stringify([on ?? null, root]);
+
+/** HEAD when the repository has one, else the empty tree; a HEAD found is remembered in `deps.heads`, so the next load skips the check. */
+async function diffBase(deps: Loader, target: DiffTarget): Promise<string> {
+  const key = headKey(target);
+  if (deps.heads?.has(key)) return "HEAD";
+  const head = await deps.exec("git", [...DIFF_FLAGS, "rev-parse", "--verify", "HEAD"], { cwd: target.root, on: target.on });
+  if (head.code !== 0) return EMPTY_TREE;
+  deps.heads?.add(key);
+  return "HEAD";
+}
+
 /** The view of one file: HEAD (or the empty tree before the first commit) against the working tree, or an untracked file whole. Every failure becomes a message. */
 export async function loadView(deps: Loader, target: DiffTarget): Promise<View> {
   const { root, path, on } = target;
+  const runDiff = async (): ReturnType<Loader["exec"]> => {
+    const base = await diffBase(deps, target);
+    return deps.exec("git", [...DIFF_FLAGS, "diff", base, "-U1000000", "--no-ext-diff", "--no-textconv", "--no-color", "--", path], { cwd: root, on });
+  };
   try {
-    const head = await deps.exec("git", [...DIFF_FLAGS, "rev-parse", "--verify", "HEAD"], { cwd: root, on });
-    const base = head.code === 0 ? "HEAD" : EMPTY_TREE;
-    const diff = await deps.exec("git", [...DIFF_FLAGS, "diff", base, "-U1000000", "--no-ext-diff", "--no-textconv", "--no-color", "--", path], { cwd: root, on });
-    if (diff.code !== 0) return message(diff.stderr.trim() || "git diff failed");
+    let diff = await runDiff();
+    // A remembered HEAD can vanish (a checkout of an orphan branch): forget it and run the check and the diff once more.
+    if (diff.code !== 0 && deps.heads?.delete(headKey(target))) diff = await runDiff();
+    if (diff.code !== 0) {
+      deps.heads?.delete(headKey(target));
+      return message(diff.stderr.trim() || "git diff failed");
+    }
     if (diff.stdout.trim() === "") return await untrackedView(deps, target);
     const parsed = parseDiff(diff.stdout);
     if (!parsed.ok) return message(parsed.reason);
