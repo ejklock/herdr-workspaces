@@ -1,0 +1,227 @@
+// The Changes list's git operations over the injected `Exec` port: no host import, so each runs under node and its guards are testable against a fake.
+import type { Exec } from "../kernel/exec.ts";
+import { gitAt } from "../kernel/git.ts";
+import { untrackedAdds } from "./target.ts";
+import { BRANCH_ARGS, DIRTY_ARGS, deletePlan, headLabel, notFullyMerged, parseBranches, switchPlan, unmergedCountArgs, type Branch } from "./branches.ts";
+import { forceDeleteProps, forceRemoveWorktreeProps, publishProps, resetHardProps, stashDropProps, stashRestoreProps, type Action, type BranchDelete, type BranchPublish, type ConfirmProps, type ResetChoice, type ResetHard, type StashDrop, type StashRestore, type StashTarget, type WorktreeRemove } from "./confirm.ts";
+import { NETWORK_TIMEOUT, fetchArgs, parseRemotes, pickRemote, publishArgs, pullArgs, pushArgs } from "./sync.ts";
+import { STASH_CHANGED, STASH_LIST_ARGS, indexRefused, parseStashes, sameStash, stashApplyArgs, stashApplyNoIndexArgs, stashDropArgs, stashFilesArgs, stashPopArgs, stashPopNoIndexArgs, stashPushArgs, stashRevArgs, type Stash } from "./stashes.ts";
+import { WORKTREE_ARGS, changedFileCount, changedFilesArgs, hasChanges, parseWorktrees, removeArgs, type Worktree } from "./worktrees.ts";
+import { HEAD_MOVED, aheadCountArgs, currentBranchArgs, graphArgs, headArgs, parseGraph, resetArgs, safetyStashArgs, sameHead, savableChangesArgs, type Commit } from "./graph.ts";
+import { LIMIT, STATUS_ARGS, addStats, changeList, commitSteps, numstatArgs, untrackedPaths, type FileChange, type Stat } from "./status.ts";
+
+type GitResult = { code: number; stdout: string; stderr: string };
+
+/** What a repository read found: nothing newer than the caller's folder (`stale`), no repository (`none`), or the repository's state. */
+export type Loaded = { kind: "stale" } | { kind: "none" } | { kind: "ok"; root: string; files: FileChange[]; limited: boolean; branches: Branch[]; head: string | undefined; worktrees: Worktree[]; stashes: Stash[]; commits: Commit[] | undefined };
+
+/** The line counts of the tracked files, summed over the count commands that apply (`born` is whether HEAD has a commit); a failing command fails the read. */
+async function readStats(git: (args: string[]) => Promise<GitResult>, born: boolean): Promise<Record<string, Stat>> {
+  const results: GitResult[] = [];
+  for (const args of numstatArgs(born)) results.push(await git(args));
+  const stats: Record<string, Stat> = {};
+  for (const result of results) {
+    if (result.code !== 0) throw new Error(result.stderr);
+    addStats(stats, result.stdout);
+  }
+  return stats;
+}
+
+/** The first `pages` pages of the history, without `HEAD` only while it has no commit (`born` is false); none, and no git call, while the Graph section is folded. Any other failure fails the read. */
+async function readGraph(git: (args: string[]) => Promise<GitResult>, pages: number, born: boolean): Promise<Commit[] | undefined> {
+  if (pages === 0) return undefined;
+  const read = await git(graphArgs(pages, born));
+  if (read.code !== 0) throw new Error(read.stderr);
+  return parseGraph(read.stdout);
+}
+
+/** Reads the repository of `cwd`: its changed files with their counts, its branches, its worktrees, its stashes, what HEAD points at and, when `graphPages` is above 0, that many pages of its history. Stale when `current` turns false once the repository is found or at the end. */
+export async function loadChanges(exec: Exec, cwd: string, on: string | null, current: () => boolean, graphPages: number): Promise<Loaded> {
+  const top = await gitAt(exec, cwd, on).read(["rev-parse", "--show-toplevel"]);
+  if (!current()) return { kind: "stale" };
+  if (top.code !== 0) return { kind: "none" };
+  const root = top.stdout.trim(), git = (args: string[]) => gitAt(exec, root, on).read(args);
+  const status = await git(STATUS_ARGS);
+  if (status.code !== 0) throw new Error(status.stderr);
+  const born = (await git(headArgs())).code === 0;
+  const stats = await readStats(git, born);
+  const refs = await git(BRANCH_ARGS);
+  if (refs.code !== 0) throw new Error(refs.stderr);
+  const branches = parseBranches(refs.stdout);
+  const trees = await git(WORKTREE_ARGS);
+  if (trees.code !== 0) throw new Error(trees.stderr);
+  const stashed = await git(STASH_LIST_ARGS);
+  if (stashed.code !== 0) throw new Error(stashed.stderr);
+  const commits = await readGraph(git, graphPages, born);
+  const sha = branches.some(b => b.current) ? undefined : await git(["rev-parse", "--short", "HEAD"]);
+  const adds = await untrackedAdds(exec, root, untrackedPaths(status.stdout, LIMIT), on);
+  if (!current()) return { kind: "stale" };
+  return { kind: "ok", root, branches, worktrees: parseWorktrees(trees.stdout, root), stashes: parseStashes(stashed.stdout), commits, head: headLabel(branches, sha?.code === 0 ? sha.stdout.trim() : undefined), ...changeList(status.stdout, stats, adds, LIMIT) };
+}
+
+/** Switches to the branch unless a tracked file has changes; returns the reason when it did not run. */
+export async function switchBranch(exec: Exec, root: string, on: string | null, branch: Branch, branches: readonly Branch[]): Promise<string | undefined> {
+  const status = await gitAt(exec, root, on).read(DIRTY_ARGS);
+  if (status.code !== 0) throw new Error(status.stderr.trim());
+  const plan = switchPlan(status.stdout, branch, branches);
+  if (plan.kind === "run") await gitAt(exec, root, on).run(plan.steps);
+  return plan.kind === "blocked" ? plan.message : undefined;
+}
+
+/** Deletes the branch; when git refuses an unmerged one, returns the dialog that asks before forcing it. */
+async function deleteBranch(exec: Exec, action: BranchDelete, current: string | undefined): Promise<ConfirmProps | undefined> {
+  const { root, on, name, force } = action;
+  try { await gitAt(exec, root, on).run([deletePlan(name, force)]); return undefined; }
+  catch (e) {
+    if (force || !notFullyMerged(String(e))) throw e;
+  }
+  const counted = await gitAt(exec, root, on).read(unmergedCountArgs(name));
+  if (counted.code !== 0) throw new Error(counted.stderr.trim());
+  return forceDeleteProps({ root, on, name }, Number(counted.stdout.trim()), current);
+}
+
+/** What the three branch row buttons run. */
+export type Sync = "fetch" | "pull" | "push";
+
+/** Pushes the branch to its upstream; one with none returns the dialog that asks before publishing it, and throws when no remote fits. */
+async function pushBranch(exec: Exec, root: string, on: string | null, branch: Branch): Promise<ConfirmProps<BranchPublish> | undefined> {
+  if (branch.upstream !== undefined) { await gitAt(exec, root, on).run([pushArgs()], { timeout: NETWORK_TIMEOUT }); return undefined; }
+  const listed = await gitAt(exec, root, on).read(["remote"]);
+  if (listed.code !== 0) throw new Error(listed.stderr.trim());
+  const remote = pickRemote(parseRemotes(listed.stdout));
+  if (remote === undefined) throw new Error("No remote to publish to");
+  return publishProps({ root, on, branch: branch.name, remote });
+}
+
+/** Removes the worktree; when git refuses one with changes, returns the dialog that asks before forcing it, counting the files that would be lost. */
+async function removeWorktree(exec: Exec, action: WorktreeRemove): Promise<ConfirmProps | undefined> {
+  const { root, on, path, force } = action;
+  try { await gitAt(exec, root, on).run([removeArgs(path, force)]); return undefined; }
+  catch (e) {
+    if (force || !hasChanges(String(e))) throw e;
+  }
+  const status = await gitAt(exec, root, on).read(changedFilesArgs(path));
+  if (status.code !== 0) throw new Error(status.stderr.trim());
+  return forceRemoveWorktreeProps({ root, on, path }, changedFileCount(status.stdout));
+}
+
+/** A stash that is no longer at the position the list read it. */
+export class StashChanged extends Error {
+  constructor() { super(STASH_CHANGED); }
+}
+
+/** HEAD is no longer the commit the hard-reset dialog counted against. */
+export class HeadMoved extends Error {
+  constructor() { super(HEAD_MOVED); }
+}
+
+/** The note for a failed action: the plain stash-changed or branch-moved text, else the action's name with git's message. */
+export const noteOf = (what: string, e: unknown): string => (e instanceof StashChanged ? STASH_CHANGED : e instanceof HeadMoved ? HEAD_MOVED : `${what}: ${String(e)}`);
+
+/** Runs one read-only git command in the repository root and returns its output; a failure throws git's message. */
+async function readGit(exec: Exec, root: string, on: string | null, args: string[]): Promise<string> {
+  const r = await gitAt(exec, root, on).read(args);
+  if (r.code !== 0) throw new Error(r.stderr.trim());
+  return r.stdout;
+}
+
+/** Resets without a dialog for a soft or mixed choice; a hard choice returns the dialog that names the commits that leave and the files the safety stash saves. */
+async function resetTo(exec: Exec, { root, on, sha, mode }: ResetChoice): Promise<ConfirmProps | undefined> {
+  if (mode !== "hard") { await gitAt(exec, root, on).run([resetArgs(mode, sha)]); return undefined; }
+  const head = (await readGit(exec, root, on, headArgs())).trim();
+  const commits = Number((await readGit(exec, root, on, aheadCountArgs(sha))).trim());
+  const saved = changedFileCount(await readGit(exec, root, on, savableChangesArgs()));
+  const detached = (await readGit(exec, root, on, currentBranchArgs())).trim() === "";
+  return resetHardProps({ root, on, sha, head }, { commits, saved, detached });
+}
+
+/** Runs the confirmed hard reset only while HEAD is still the commit the dialog counted against: the changed and untracked files go to a stash first, and the reset never runs when that stash failed. */
+async function resetHard(exec: Exec, { root, on, sha, head }: ResetHard): Promise<void> {
+  const now = await gitAt(exec, root, on).read(headArgs());
+  if (now.code !== 0 || !sameHead(head, now.stdout)) throw new HeadMoved();
+  const short = sha.slice(0, 7);
+  const saved = changedFileCount(await readGit(exec, root, on, savableChangesArgs())) > 0;
+  if (saved) await gitAt(exec, root, on).run([safetyStashArgs(short)]);
+  try { await gitAt(exec, root, on).run([resetArgs("hard", sha)]); }
+  catch (e) {
+    if (!saved) throw e;
+    throw new Error(`your changes are in the stash "before reset to ${short}"; ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+/** Throws `StashChanged` unless the position still names the sha the list read, so pop and drop never reach a different stash. */
+async function checkStash(exec: Exec, root: string, on: string | null, { ref, sha }: { ref: string; sha: string }): Promise<void> {
+  const now = await gitAt(exec, root, on).read(stashRevArgs(ref));
+  if (now.code !== 0 || !sameStash(sha, now.stdout)) throw new StashChanged();
+}
+
+/** Drops the stash after checking it is still the one the dialog named. */
+async function dropStash(exec: Exec, { root, on, ref, sha }: StashDrop): Promise<void> {
+  await checkStash(exec, root, on, { ref, sha });
+  await gitAt(exec, root, on).run([stashDropArgs(ref)]);
+}
+
+/** The dialog that asks before a drop, counting the files the stash holds; when git cannot list them the body leaves the count out. */
+export async function dropDialog(exec: Exec, root: string, on: string | null, stash: Stash): Promise<ConfirmProps> {
+  const shown = await gitAt(exec, root, on).read(stashFilesArgs(stash.sha));
+  return stashDropProps({ root, on, ...stash }, shown.code === 0 ? changedFileCount(shown.stdout) : undefined);
+}
+
+/** What a failed apply or pop asks of the view: git's refusal to restore the staged state is the dialog that asks before retrying without it; any other failure is a note. */
+export type RestoreFailure = { kind: "note"; text: string } | { kind: "dialog"; props: ConfirmProps<StashRestore> };
+
+/** Classifies a failed apply or pop. */
+export function restoreFailure(kind: "apply" | "pop", target: StashTarget, e: unknown): RestoreFailure {
+  if (e instanceof Error && indexRefused(e.message)) return { kind: "dialog", props: stashRestoreProps(target, kind === "pop") };
+  return { kind: "note", text: noteOf(kind === "pop" ? "Cannot pop the stash" : "Cannot apply the stash", e) };
+}
+
+/** Applies by sha or pops by position, restoring the staged state too; a pop first checks the position still names the sha the list read. */
+export async function restoreIndexed(exec: Exec, root: string, on: string | null, kind: "apply" | "pop", stash: Stash): Promise<void> {
+  if (kind === "pop") await checkStash(exec, root, on, stash);
+  await gitAt(exec, root, on).run([kind === "pop" ? stashPopArgs(stash.ref) : stashApplyArgs(stash.sha)]);
+}
+
+/** Stashes every pending change, untracked files included, with the message. */
+export async function stashChanges(exec: Exec, root: string, on: string | null, message: string): Promise<void> {
+  await gitAt(exec, root, on).run([stashPushArgs(message)]);
+}
+
+/** Commits what the steps stage and commit for the message. */
+export async function commitChanges(exec: Exec, root: string, on: string | null, message: string): Promise<void> {
+  await gitAt(exec, root, on).run(commitSteps(message));
+}
+
+/** Runs the steps that create a branch and switch to it. */
+export async function createBranch(exec: Exec, root: string, on: string | null, steps: string[][]): Promise<void> {
+  await gitAt(exec, root, on).run(steps);
+}
+
+/** Applies or pops the stash without `--index`; a pop first checks the position still names the sha the dialog named. */
+async function restoreStash(exec: Exec, { root, on, ref, sha, pop }: StashRestore): Promise<void> {
+  if (pop) await checkStash(exec, root, on, { ref, sha });
+  await gitAt(exec, root, on).run([pop ? stashPopNoIndexArgs(ref) : stashApplyNoIndexArgs(sha)]);
+}
+
+/** The note's lead for each kind of confirmed action that failed. */
+export const FAILED = { "branch-delete": "Cannot delete the branch", publish: "Cannot publish the branch", "worktree-remove": "Cannot remove the worktree", "stash-drop": "Cannot drop the stash", "stash-restore": "Cannot apply the stash", reset: "Cannot reset the branch", "reset-hard": "Cannot reset the branch" };
+const SYNC_ARGS = { fetch: fetchArgs, pull: pullArgs };
+
+/** Fetches, pulls or pushes the current branch; a push may return the publish dialog. */
+export async function syncBranch(exec: Exec, kind: Sync, root: string, on: string | null, branch: Branch): Promise<ConfirmProps<BranchPublish> | undefined> {
+  if (kind === "push") return pushBranch(exec, root, on, branch);
+  await gitAt(exec, root, on).run([SYNC_ARGS[kind]()], { timeout: NETWORK_TIMEOUT });
+  return undefined;
+}
+
+/** Runs a confirmed request or a reset choice; a refused delete or remove, or a hard reset choice, returns the dialog that asks first. */
+export async function runRequest(exec: Exec, action: Action, current: string | undefined): Promise<ConfirmProps | undefined> {
+  if (action.kind === "worktree-remove") return removeWorktree(exec, action);
+  if (action.kind === "branch-delete") return deleteBranch(exec, action, current);
+  if (action.kind === "stash-drop") { await dropStash(exec, action); return undefined; }
+  if (action.kind === "stash-restore") { await restoreStash(exec, action); return undefined; }
+  if (action.kind === "reset") return resetTo(exec, action);
+  if (action.kind === "reset-hard") { await resetHard(exec, action); return undefined; }
+  await gitAt(exec, action.root, action.on).run([publishArgs(action.branch, action.remote)], { timeout: NETWORK_TIMEOUT });
+  return undefined;
+}

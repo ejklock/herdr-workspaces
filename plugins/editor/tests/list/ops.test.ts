@@ -1,0 +1,268 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { HeadMoved, StashChanged, noteOf, restoreFailure, restoreIndexed, runRequest } from "../../src/list/ops.ts";
+import { READ_FLAGS } from "../../src/kernel/git.ts";
+import type { Exec, ExecResult } from "../../src/kernel/exec.ts";
+import { deletePlan, unmergedCountArgs } from "../../src/list/branches.ts";
+import { changedFilesArgs, removeArgs } from "../../src/list/worktrees.ts";
+import { aheadCountArgs, currentBranchArgs, headArgs, resetArgs, safetyStashArgs, savableChangesArgs } from "../../src/list/graph.ts";
+import { STASH_CHANGED, stashApplyArgs, stashApplyNoIndexArgs, stashDropArgs, stashPopArgs, stashPopNoIndexArgs, stashRevArgs } from "../../src/list/stashes.ts";
+import { stashRestoreProps, type StashTarget } from "../../src/list/confirm.ts";
+
+type Call = { kind: "read" | "run"; args: string[] };
+
+const ok = (stdout = ""): ExecResult => ({ code: 0, stdout, stderr: "" });
+const refused = (stderr: string): ExecResult => ({ code: 1, stdout: "", stderr });
+
+/** A fake Exec that records each git call with its kind and answers by the git arguments, else success. */
+function fake(answer: (args: string[], kind: "read" | "run") => ExecResult | undefined = () => undefined): { exec: Exec; calls: Call[] } {
+  const calls: Call[] = [];
+  const exec: Exec = async (command, args = []) => {
+    const kind = command === "env" ? "run" : "read";
+    const git = command === "env" ? args.slice(3) : args.slice(READ_FLAGS.length);
+    calls.push({ kind, args: git });
+    return answer(git, kind) ?? ok();
+  };
+  return { exec, calls };
+}
+
+const is = (a: string[], b: string[]): boolean => JSON.stringify(a) === JSON.stringify(b);
+const root = "/repo", on = null;
+const runs = (calls: Call[]): string[][] => calls.filter(c => c.kind === "run").map(c => c.args);
+const reads = (calls: Call[]): string[][] => calls.filter(c => c.kind === "read").map(c => c.args);
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+describe("branch delete", () => {
+  const action = (force: boolean) => ({ kind: "branch-delete" as const, root, on, name: "feat", force });
+  const unmerged = "error: the branch 'feat' is not fully merged";
+
+  it("deletes with one run call and no dialog when git agrees", async () => {
+    const { exec, calls } = fake();
+    assert.equal(await runRequest(exec, action(false), "main"), undefined);
+    assert.deepEqual(calls, [{ kind: "run", args: deletePlan("feat", false) }]);
+  });
+
+  it("asks before forcing when git says the branch is not fully merged, counting its commits", async () => {
+    const { exec, calls } = fake((a, k) => (k === "run" ? refused(unmerged) : is(a, unmergedCountArgs("feat")) ? ok("4\n") : undefined));
+    const dialog = await runRequest(exec, action(false), "main");
+    assert.equal(dialog?.title, "Force delete feat?");
+    assert.match(dialog?.body ?? "", /^4 commits on feat are not in main/);
+    assert.deepEqual(dialog?.action, action(true));
+    assert.deepEqual(reads(calls), [unmergedCountArgs("feat")]);
+  });
+
+  it("rejects with git's message and reads nothing when a forced delete is refused", async () => {
+    const { exec, calls } = fake(() => refused(unmerged));
+    await assert.rejects(runRequest(exec, action(true), "main"), (e: unknown) => message(e) === unmerged);
+    assert.deepEqual(reads(calls), []);
+  });
+
+  it("rejects without a count read when git refused for another reason", async () => {
+    const { exec, calls } = fake(() => refused("error: branch 'feat' not found"));
+    await assert.rejects(runRequest(exec, action(false), "main"), /not found/);
+    assert.deepEqual(reads(calls), []);
+  });
+
+  it("rejects when the count read fails", async () => {
+    const { exec } = fake((_a, k) => (k === "run" ? refused(unmerged) : refused("fatal: bad revision\n")));
+    await assert.rejects(runRequest(exec, action(false), "main"), (e: unknown) => message(e) === "fatal: bad revision");
+  });
+});
+
+describe("worktree remove", () => {
+  const action = (force: boolean) => ({ kind: "worktree-remove" as const, root, on, path: "/wt/x", force });
+  const dirty = "fatal: '/wt/x' contains modified or untracked files, use --force to delete it";
+
+  it("removes with one run call and no dialog when git agrees", async () => {
+    const { exec, calls } = fake();
+    assert.equal(await runRequest(exec, action(false), undefined), undefined);
+    assert.deepEqual(calls, [{ kind: "run", args: removeArgs("/wt/x", false) }]);
+  });
+
+  for (const [files, text] of [[0, ""], [1, "a\n"], [3, "a\nb\nc\n"]] as const) {
+    it(`asks before forcing a worktree with changes, counting ${files} changed files`, async () => {
+      const { exec, calls } = fake((a, k) => (k === "run" ? refused(dirty) : is(a, changedFilesArgs("/wt/x")) ? ok(text) : undefined));
+      const dialog = await runRequest(exec, action(false), undefined);
+      assert.equal(dialog?.title, "Force remove x?");
+      assert.match(dialog?.body ?? "", new RegExp(`^${files === 1 ? "1 changed file" : `${files} changed files`} in /wt/x`));
+      assert.deepEqual(dialog?.action, action(true));
+      assert.deepEqual(reads(calls), [changedFilesArgs("/wt/x")]);
+    });
+  }
+
+  it("rejects a forced remove that git refuses", async () => {
+    const { exec, calls } = fake(() => refused(dirty));
+    await assert.rejects(runRequest(exec, action(true), undefined), (e: unknown) => message(e) === dirty);
+    assert.deepEqual(reads(calls), []);
+  });
+
+  it("rejects without a status read when git refused for another reason", async () => {
+    const { exec, calls } = fake(() => refused("fatal: '/wt/x' is locked"));
+    await assert.rejects(runRequest(exec, action(false), undefined), /is locked/);
+    assert.deepEqual(reads(calls), []);
+  });
+});
+
+describe("hard reset", () => {
+  const sha = "abcdef0123456789abcdef0123456789abcdef01", head = "1111111111111111111111111111111111111111";
+  const choice = (mode: "soft" | "mixed" | "hard") => ({ kind: "reset" as const, root, on, sha, mode });
+  const confirmed = { kind: "reset-hard" as const, root, on, sha, head };
+  const stash = safetyStashArgs("abcdef0");
+
+  it("runs one reset with the chosen mode for soft and mixed, with no dialog", async () => {
+    for (const mode of ["soft", "mixed"] as const) {
+      const { exec, calls } = fake();
+      assert.equal(await runRequest(exec, choice(mode), undefined), undefined);
+      assert.deepEqual(calls, [{ kind: "run", args: resetArgs(mode, sha) }]);
+    }
+  });
+
+  it("runs no reset for a hard choice and returns the dialog with what the reset costs", async () => {
+    const { exec, calls } = fake(a => (is(a, headArgs()) ? ok(`${head}\n`) : is(a, aheadCountArgs(sha)) ? ok("2\n") : is(a, savableChangesArgs()) ? ok(" M a\n?? b\n") : is(a, currentBranchArgs()) ? ok("\n") : undefined));
+    const dialog = await runRequest(exec, choice("hard"), undefined);
+    assert.equal(dialog?.title, "Hard reset to abcdef0?");
+    assert.match(dialog?.body ?? "", /^2 commits not reachable from abcdef0 leave HEAD\. Your 2 changed and untracked files/);
+    assert.deepEqual(dialog?.action, confirmed);
+    assert.deepEqual(runs(calls), []);
+  });
+
+  it("rejects with the moved-branch error and runs nothing when HEAD is not the dialog's head", async () => {
+    const { exec, calls } = fake(a => (is(a, headArgs()) ? ok("2222222222222222222222222222222222222222\n") : undefined));
+    await assert.rejects(runRequest(exec, confirmed, undefined), HeadMoved);
+    assert.deepEqual(runs(calls), []);
+  });
+
+  it("rejects with the moved-branch error when HEAD cannot be read", async () => {
+    const { exec, calls } = fake(a => (is(a, headArgs()) ? refused("fatal") : undefined));
+    await assert.rejects(runRequest(exec, confirmed, undefined), HeadMoved);
+    assert.deepEqual(runs(calls), []);
+  });
+
+  const atHead = (changes: string) => (a: string[]): ExecResult | undefined => (is(a, headArgs()) ? ok(`${head}\n`) : is(a, savableChangesArgs()) ? ok(changes) : undefined);
+
+  it("runs only the reset when nothing can be saved", async () => {
+    const { exec, calls } = fake(atHead(""));
+    await runRequest(exec, confirmed, undefined);
+    assert.deepEqual(runs(calls), [resetArgs("hard", sha)]);
+  });
+
+  it("runs the safety stash and then the reset when changes can be saved", async () => {
+    const { exec, calls } = fake(atHead(" M a\n"));
+    await runRequest(exec, confirmed, undefined);
+    assert.deepEqual(runs(calls), [stash, resetArgs("hard", sha)]);
+  });
+
+  it("never runs the reset when the safety stash fails", async () => {
+    const { exec, calls } = fake((a, k) => (k === "run" && is(a, stash) ? refused("stash failed") : atHead(" M a\n")(a)));
+    await assert.rejects(runRequest(exec, confirmed, undefined), /stash failed/);
+    assert.deepEqual(runs(calls), [stash]);
+  });
+
+  it("names the stash when the reset fails after it", async () => {
+    const { exec } = fake((a, k) => (k === "run" && is(a, resetArgs("hard", sha)) ? refused("reset failed") : atHead(" M a\n")(a)));
+    await assert.rejects(runRequest(exec, confirmed, undefined), (e: unknown) => message(e) === 'your changes are in the stash "before reset to abcdef0"; reset failed');
+  });
+
+  it("rejects with git's own message when the reset fails and nothing was stashed", async () => {
+    const { exec } = fake((a, k) => (k === "run" ? refused("reset failed") : atHead("")(a)));
+    await assert.rejects(runRequest(exec, confirmed, undefined), (e: unknown) => message(e) === "reset failed");
+  });
+});
+
+describe("stash guard", () => {
+  const sha = "a".repeat(40), ref = "stash@{1}";
+  const drop = { kind: "stash-drop" as const, root, on, ref, sha };
+  const restore = (pop: boolean) => ({ kind: "stash-restore" as const, root, on, ref, sha, pop });
+  const names = (found: string) => (a: string[]): ExecResult | undefined => (is(a, stashRevArgs(ref)) ? ok(`${found}\n`) : undefined);
+
+  it("rejects a drop when the position names another stash and runs no drop", async () => {
+    const { exec, calls } = fake(names("b".repeat(40)));
+    await assert.rejects(runRequest(exec, drop, undefined), StashChanged);
+    assert.deepEqual(runs(calls), []);
+  });
+
+  it("rejects a drop when the position cannot be read", async () => {
+    const { exec, calls } = fake(a => (is(a, stashRevArgs(ref)) ? refused("fatal: bad") : undefined));
+    await assert.rejects(runRequest(exec, drop, undefined), StashChanged);
+    assert.deepEqual(runs(calls), []);
+  });
+
+  it("drops the ref when the position still names the sha", async () => {
+    const { exec, calls } = fake(names(sha));
+    await runRequest(exec, drop, undefined);
+    assert.deepEqual(runs(calls), [stashDropArgs(ref)]);
+  });
+
+  it("refuses a pop whose position moved and runs no pop", async () => {
+    const { exec, calls } = fake(names("b".repeat(40)));
+    await assert.rejects(runRequest(exec, restore(true), undefined), StashChanged);
+    assert.deepEqual(runs(calls), []);
+  });
+
+  it("pops without --index when the position still names the sha", async () => {
+    const { exec, calls } = fake(names(sha));
+    await runRequest(exec, restore(true), undefined);
+    assert.deepEqual(runs(calls), [stashPopNoIndexArgs(ref)]);
+  });
+
+  it("applies by sha without --index and checks no position", async () => {
+    const { exec, calls } = fake();
+    await runRequest(exec, restore(false), undefined);
+    assert.deepEqual(calls, [{ kind: "run", args: stashApplyNoIndexArgs(sha) }]);
+  });
+});
+
+describe("restore failure", () => {
+  const target: StashTarget = { root, on, ref: "stash@{0}", sha: "c".repeat(40), message: "wip" };
+
+  it("opens the dialog for git's refusal to restore the staged state", () => {
+    for (const pop of [true, false]) {
+      const result = restoreFailure(pop ? "pop" : "apply", target, new Error("error: conflicts in index. Try without --index."));
+      assert.deepEqual(result, { kind: "dialog", props: stashRestoreProps(target, pop) });
+    }
+  });
+
+  it("words any other error as a note naming the pop or the apply", () => {
+    assert.deepEqual(restoreFailure("pop", target, new Error("boom")), { kind: "note", text: "Cannot pop the stash: Error: boom" });
+    assert.deepEqual(restoreFailure("apply", target, new Error("boom")), { kind: "note", text: "Cannot apply the stash: Error: boom" });
+  });
+
+  it("shows the plain stash-changed text for a moved stash", () => {
+    assert.deepEqual(restoreFailure("pop", target, new StashChanged()), { kind: "note", text: STASH_CHANGED });
+  });
+
+  it("makes a note of a value that is not an Error", () => {
+    assert.deepEqual(restoreFailure("pop", target, "plain"), { kind: "note", text: "Cannot pop the stash: plain" });
+    assert.equal(noteOf("x", "plain"), "x: plain");
+  });
+});
+
+describe("indexed restore", () => {
+  const sha = "a".repeat(40), ref = "stash@{1}", stash = { ref, sha, message: "wip", age: "1 hour ago" };
+  const names = (found: string) => (a: string[]): ExecResult | undefined => (is(a, stashRevArgs(ref)) ? ok(`${found}\n`) : undefined);
+
+  it("refuses a pop whose position now names another stash and runs nothing", async () => {
+    const { exec, calls } = fake(names("b".repeat(40)));
+    await assert.rejects(restoreIndexed(exec, root, on, "pop", stash), StashChanged);
+    assert.deepEqual(runs(calls), []);
+  });
+
+  it("refuses a pop whose position cannot be read and runs nothing", async () => {
+    const { exec, calls } = fake(a => (is(a, stashRevArgs(ref)) ? refused("fatal: bad") : undefined));
+    await assert.rejects(restoreIndexed(exec, root, on, "pop", stash), StashChanged);
+    assert.deepEqual(runs(calls), []);
+  });
+
+  it("pops by position with --index when the position still names the sha", async () => {
+    const { exec, calls } = fake(names(sha));
+    await restoreIndexed(exec, root, on, "pop", stash);
+    assert.deepEqual(runs(calls), [stashPopArgs(ref)]);
+    assert.notDeepEqual(runs(calls), [stashPopNoIndexArgs(ref)]);
+  });
+
+  it("applies by sha with --index and reads no position", async () => {
+    const { exec, calls } = fake();
+    await restoreIndexed(exec, root, on, "apply", stash);
+    assert.deepEqual(calls, [{ kind: "run", args: stashApplyArgs(sha) }]);
+  });
+});
