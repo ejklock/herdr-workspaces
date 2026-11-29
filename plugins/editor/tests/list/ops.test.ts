@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { HeadMoved, StashChanged, branchAtBlock, checkoutCommit, createBranchAt, noteOf, restoreFailure, restoreIndexed, runRequest } from "../../src/list/ops.ts";
+import { HeadMoved, StashChanged, branchAtBlock, checkoutCommit, applyCommit, createBranchAt, noteOf, restoreFailure, restoreIndexed, runRequest } from "../../src/list/ops.ts";
 import { READ_FLAGS } from "../../src/kernel/git.ts";
 import type { Exec, ExecResult } from "../../src/kernel/exec.ts";
 import { DIRTY_ARGS, deletePlan, unmergedCountArgs } from "../../src/list/branches.ts";
@@ -294,6 +294,46 @@ describe("commit checkout", () => {
     const { exec } = fake((_a, k) => (k === "run" ? refused("fatal: invalid reference: " + sha) : undefined));
     await assert.rejects(checkoutCommit(exec, root, on, sha), /fatal: invalid reference/);
   });
+});
+
+describe("cherry-pick and revert", () => {
+  const sha = "abc1234def5678abc1234def5678abc1234def56";
+  const conflict = "error: could not apply abc1234... x\nCONFLICT (content): Merge conflict in a\n";
+  const cases = [
+    { kind: "cherry-pick", step: ["cherry-pick", sha], doing: "cherry-picking", note: "Cherry-pick of abc1234 stopped on a conflict; resolve the files in the list, then commit." },
+    { kind: "revert", step: ["revert", "--no-edit", sha], doing: "reverting", note: "Revert of abc1234 stopped on a conflict; resolve the files in the list, then commit." },
+  ] as const;
+
+  for (const { kind, step, doing, note } of cases) {
+    it(`${kind} reads the tracked status once, then runs its step when it is clean`, async () => {
+      const { exec, calls } = fake();
+      assert.equal(await applyCommit(exec, root, on, kind, sha), undefined);
+      assert.deepEqual(reads(calls), [DIRTY_ARGS]);
+      assert.deepEqual(runs(calls), [step]);
+    });
+
+    it(`${kind} returns the blocked message and runs nothing when a tracked file has changes`, async () => {
+      const { exec, calls } = fake(a => (is(a, DIRTY_ARGS) ? ok(" M a\0 M b\0") : undefined));
+      assert.equal(await applyCommit(exec, root, on, kind, sha), `Commit or stash your changes before ${doing} abc1234: a, b`);
+      assert.deepEqual(runs(calls), []);
+    });
+
+    it(`${kind} rejects and runs nothing when the status read fails`, async () => {
+      const { exec, calls } = fake(a => (is(a, DIRTY_ARGS) ? refused("fatal: not a git repository\n") : undefined));
+      await assert.rejects(applyCommit(exec, root, on, kind, sha), (e: unknown) => message(e) === "fatal: not a git repository");
+      assert.deepEqual(runs(calls), []);
+    });
+
+    it(`${kind} returns the conflict note instead of rejecting when git stops on a conflict`, async () => {
+      const { exec } = fake((_a, k) => (k === "run" ? refused(conflict) : undefined));
+      assert.equal(await applyCommit(exec, root, on, kind, sha), note);
+    });
+
+    it(`${kind} rejects with git's message when git refuses for another reason`, async () => {
+      const { exec } = fake((_a, k) => (k === "run" ? refused("error: commit " + sha + " is a merge but no -m option was given.") : undefined));
+      await assert.rejects(applyCommit(exec, root, on, kind, sha), /is a merge but no -m option/);
+    });
+  }
 });
 
 describe("branch at commit", () => {

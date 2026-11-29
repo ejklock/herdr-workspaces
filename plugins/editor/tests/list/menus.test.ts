@@ -47,11 +47,13 @@ describe("menu items", () => {
     }
   });
 
-  it("a commit offers Copy SHA, Check out, Create branch here and the three resets named with the short SHA, the hard one dangerous", () => {
+  it("a commit menu offers Copy SHA, Check out, Create branch here, Cherry-pick, Revert and the three resets named with the short SHA, the hard one dangerous", () => {
     assert.deepEqual(commitMenu("abc1234def5678abc1234def5678abc1234def56"), [
       { id: "copy-sha", label: "Copy SHA" },
       { id: "checkout", label: "Check out" },
       { id: "branch-here", label: "Create branch here…" },
+      { id: "cherry-pick", label: "Cherry-pick" },
+      { id: "revert", label: "Revert" },
       { id: "reset-soft", label: "Soft reset to abc1234" },
       { id: "reset-mixed", label: "Mixed reset to abc1234" },
       { id: "reset-hard", label: "Hard reset to abc1234…", tone: "danger" },
@@ -137,12 +139,12 @@ describe("menu props", () => {
     assert.deepEqual(parseMenuProps(withItems(targets[2], "pop"))?.items, [item("pop")]);
   });
 
-  it("accepts the checkout and branch-here ids on a commit target and refuses them on a branch target", () => {
+  it("accepts the checkout, branch-here, cherry-pick and revert ids on a commit target and refuses them on a branch target", () => {
     const item = (id: string) => ({ label: "x", id });
     const withItems = (target: unknown, ...ids: string[]) => ({ ...menuProps({ ...at, target: targets[0], items: [] }), target, items: ids.map(item) });
     const commit = { kind: "commit", sha: "b".repeat(40) };
-    assert.deepEqual(parseMenuProps(withItems(commit, "checkout", "branch-here"))?.items, [item("checkout"), item("branch-here")]);
-    for (const id of ["checkout", "branch-here"]) assert.equal(parseMenuProps(withItems(targets[0], id)), undefined);
+    assert.deepEqual(parseMenuProps(withItems(commit, "checkout", "branch-here", "cherry-pick", "revert"))?.items, [item("checkout"), item("branch-here"), item("cherry-pick"), item("revert")]);
+    for (const id of ["checkout", "branch-here", "cherry-pick", "revert"]) assert.equal(parseMenuProps(withItems(targets[0], id)), undefined);
   });
 
   it("takes a pick only when its seq is above the handled one", () => {

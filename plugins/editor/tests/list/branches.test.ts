@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRANCH_ARGS, DIRTY_ARGS, checkoutPlan, createPlan, deletePlan, notFullyMerged, unmergedCountArgs, groupBranches, headLabel, isFolded, parseBranches, rowCounts, switchPlan, toggleFolded, type Branch } from "../../src/list/branches.ts";
+import { BRANCH_ARGS, DIRTY_ARGS, applyPlan, checkoutPlan, conflictNote, stoppedOnConflict, createPlan, deletePlan, notFullyMerged, unmergedCountArgs, groupBranches, headLabel, isFolded, parseBranches, rowCounts, switchPlan, toggleFolded, type Branch } from "../../src/list/branches.ts";
 
 const line = (head: string, ref: string, upstream = "", track = "") => [head, ref, upstream, track].join("\t");
 const out = (...lines: string[]) => lines.join("\n") + "\n";
@@ -295,5 +295,89 @@ describe("unmerged count", () => {
       git("switch", "-q", "main");
       assert.equal(git(...unmergedCountArgs("dev")).trim(), "2");
     } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe("apply plan", () => {
+  const sha = "abc1234def5678abc1234def5678abc1234def56";
+  const dirty = (...paths: string[]) => paths.map(p => ` M ${p}\0`).join("");
+
+  it("cherry-picks the commit when no tracked file has changes", () => {
+    assert.deepEqual(applyPlan("", "cherry-pick", sha), { kind: "run", steps: [["cherry-pick", sha]] });
+  });
+
+  it("reverts the commit without opening an editor when no tracked file has changes", () => {
+    assert.deepEqual(applyPlan("", "revert", sha), { kind: "run", steps: [["revert", "--no-edit", sha]] });
+  });
+
+  it("blocks a cherry-pick and a revert on a dirty path and names it with the short sha", () => {
+    assert.deepEqual(applyPlan(dirty("a"), "cherry-pick", sha), { kind: "blocked", message: "Commit or stash your changes before cherry-picking abc1234: a" });
+    assert.deepEqual(applyPlan(dirty("a"), "revert", sha), { kind: "blocked", message: "Commit or stash your changes before reverting abc1234: a" });
+  });
+
+  it("names the first three of four dirty paths and an ellipsis", () => {
+    assert.deepEqual(applyPlan(dirty("a", "b", "c", "d"), "revert", sha), { kind: "blocked", message: "Commit or stash your changes before reverting abc1234: a, b, c…" });
+  });
+});
+
+describe("apply conflict", () => {
+  const sha = "abc1234def5678abc1234def5678abc1234def56";
+
+  /** What `gitAt().run` would reject with for `git <args>` failing in `cwd`: trimmed stderr then stdout. */
+  const failureOf = (cwd: string, args: string[]): string => {
+    try {
+      execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
+    } catch (e) {
+      const { stderr, stdout } = e as { stderr: string; stdout: string };
+      return [stderr, stdout].map(t => t.trim()).filter(Boolean).join("\n");
+    }
+    return "";
+  };
+
+  const withRepo = (body: (dir: string, second: string) => void): void => {
+    const dir = mkdtempSync(join(tmpdir(), "apply-conflict-"));
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "pipe", encoding: "utf8", env: { ...process.env, LC_ALL: "C" } }).trim();
+    try {
+      git("init", "-q");
+      git("config", "user.email", "t@example.com"); git("config", "user.name", "t"); git("config", "commit.gpgsign", "false");
+      writeFileSync(join(dir, "a"), "base\n"); git("add", "a"); git("commit", "-qm", "base");
+      writeFileSync(join(dir, "a"), "second\n"); git("commit", "-qam", "second");
+      const second = git("rev-parse", "HEAD");
+      writeFileSync(join(dir, "a"), "third\n"); git("commit", "-qam", "third");
+      body(dir, second);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
+
+  it("recognizes the output of a real revert --no-edit that conflicts", () => {
+    withRepo((dir, second) => assert.equal(stoppedOnConflict(failureOf(dir, ["revert", "--no-edit", second])), true));
+  });
+
+  it("recognizes the output of a real cherry-pick that conflicts", () => {
+    withRepo((dir, second) => {
+      execFileSync("git", ["reset", "-q", "--hard", "HEAD~2"], { cwd: dir });
+      execFileSync("git", ["switch", "-qc", "other"], { cwd: dir });
+      writeFileSync(join(dir, "a"), "other\n");
+      execFileSync("git", ["commit", "-qam", "other"], { cwd: dir, env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" } });
+      assert.equal(stoppedOnConflict(failureOf(dir, ["cherry-pick", second])), true);
+    });
+  });
+
+  it("recognizes a conflict line alone and a could-not-revert line alone", () => {
+    assert.equal(stoppedOnConflict("CONFLICT (content): Merge conflict in a"), true);
+    assert.equal(stoppedOnConflict("error: could not revert 1234567... x"), true);
+  });
+
+  it("does not take other refusals for a conflict", () => {
+    assert.equal(stoppedOnConflict("error: commit 1234567 is a merge but no -m option was given."), false);
+    assert.equal(stoppedOnConflict("fatal: bad revision 'x'"), false);
+    assert.equal(stoppedOnConflict(""), false);
+    assert.equal(stoppedOnConflict("error: The following untracked working tree files would be overwritten by merge:\n\ta\nPlease move or remove them before you merge.\nAborting\nfatal: cherry-pick failed"), false);
+    assert.equal(stoppedOnConflict("The previous cherry-pick is now empty, possibly due to conflict resolution.\nIf you wish to commit it anyway, use:\n\n    git commit --allow-empty\n\nOtherwise, please use 'git cherry-pick --skip'"), false);
+    assert.equal(stoppedOnConflict("error: Your local changes to the following files would be overwritten by merge:\n\ta\nPlease commit your changes or stash them before you merge.\nAborting\nfatal: cherry-pick failed"), false);
+  });
+
+  it("words the note for a cherry-pick and for a revert with the short sha", () => {
+    assert.equal(conflictNote("cherry-pick", sha), "Cherry-pick of abc1234 stopped on a conflict; resolve the files in the list, then commit.");
+    assert.equal(conflictNote("revert", sha), "Revert of abc1234 stopped on a conflict; resolve the files in the list, then commit.");
   });
 });

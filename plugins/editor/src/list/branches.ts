@@ -122,6 +122,29 @@ export function checkoutPlan(statusText: string, sha: string): Plan {
   return blockedBy(statusText, `checking out ${shortSha(sha)}`) ?? { kind: "run", steps: [["switch", "--detach", sha]] };
 }
 
+/** The operations that replay a commit on HEAD or undo it there. */
+export type ApplyKind = "cherry-pick" | "revert";
+
+const APPLY_WORDS: Record<ApplyKind, { doing: string; title: string; args: (sha: string) => string[] }> = {
+  "cherry-pick": { doing: "cherry-picking", title: "Cherry-pick", args: sha => ["cherry-pick", sha] },
+  revert: { doing: "reverting", title: "Revert", args: sha => ["revert", "--no-edit", sha] },
+};
+
+/** What a click on Cherry-pick or Revert of a commit does: a tracked change blocks it with the first paths, otherwise the git step (a revert takes git's message, so no editor opens). */
+export function applyPlan(statusText: string, kind: ApplyKind, sha: string): Plan {
+  return blockedBy(statusText, `${APPLY_WORDS[kind].doing} ${shortSha(sha)}`) ?? { kind: "run", steps: [APPLY_WORDS[kind].args(sha)] };
+}
+
+/** Whether a failed cherry-pick or revert stopped on a conflict, which git reports with "CONFLICT (" lines and a "could not apply" or "could not revert" error, rather than refusing. */
+export function stoppedOnConflict(message: string): boolean {
+  return message.includes("CONFLICT (") || /error: could not (apply|revert) /.test(message);
+}
+
+/** The note a conflicted cherry-pick or revert leaves: the repository stays as git left it. */
+export function conflictNote(kind: ApplyKind, sha: string): string {
+  return `${APPLY_WORDS[kind].title} of ${shortSha(sha)} stopped on a conflict; resolve the files in the list, then commit.`;
+}
+
 /** The steps that create a branch and switch to it, at `start` when given: the name is checked first, and a name that git would read as an option is refused. */
 export function createPlan(name: string, start?: string): Plan {
   const trimmed = name.trim();
