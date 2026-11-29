@@ -1,3 +1,5 @@
+import type { Exec } from "../kernel/exec.ts";
+
 /** What the changes list hands the diff pane: the file to show and a counter that grows with each click, so a click on the same file still reloads it. Declared here and in the diff mod, because a mod cannot import from another mod's folder. */
 export type DiffTarget = { root: string; path: string; on: string | null; seq: number };
 
@@ -99,8 +101,6 @@ export function panelLocation<L>(
   if (focus && focus.terminal !== null) return { at: read, last: { space: focus.space, at: read } };
   return { at: focus && last?.space === focus.space ? last.at : read, last };
 }
-
-type Exec = (command: string, args?: string[], options?: { cwd?: string; on?: string | null }) => Promise<{ code: number; stdout: string; stderr: string }>;
 
 /**
  * The added count of each untracked file, by path, from one grep run in the repository root on the panel's machine: the lines of each file, a binary file counting 0 and no file's text reaching the panel.

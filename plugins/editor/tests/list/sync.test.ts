@@ -4,7 +4,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NETWORK_TIMEOUT, failureMessage, fetchArgs, pickRemote, publishArgs, pullArgs, pushArgs, parseRemotes } from "../../src/list/sync.ts";
+import { NETWORK_TIMEOUT, fetchArgs, pickRemote, publishArgs, pullArgs, pushArgs, parseRemotes } from "../../src/list/sync.ts";
+import { failureMessage } from "../../src/kernel/git.ts";
 
 describe("sync argument builders", () => {
   it("builds the fetch, pull and push commands", () => {

@@ -13,12 +13,6 @@ export const pushArgs = (): string[] => ["push"];
 export const publishArgs = (branch: string, remote: string): string[] =>
   ["push", "-u", "--", remote, `refs/heads/${branch}:refs/heads/${branch}`];
 
-/** What a failed git command printed: git splits its report between stderr (a pull's fetch summary) and stdout (its conflict), so both are kept, stderr first; with neither, the exit code. */
-export function failureMessage(result: { code: number; stdout: string; stderr: string }): string {
-  const text = [result.stderr, result.stdout].map(t => t.trim()).filter(Boolean).join("\n");
-  return text || `git exited with code ${result.code}`;
-}
-
 /** The remote names in `git remote` output. */
 export const parseRemotes = (text: string): string[] => text.split("\n").map(l => l.trim()).filter(Boolean);
 

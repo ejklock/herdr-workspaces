@@ -3,6 +3,7 @@ type: Issue
 title: Changes view sections stack as an accordion below the commit box with context menus
 description: Moves Branches, Stashes, Worktrees and Graph to an accordion below the commit box and gives each of their rows a right-click menu of actions.
 status: in-progress
+blocked_by: [0031]
 timestamp: 2026-11-29T14:56:29Z
 ---
 
