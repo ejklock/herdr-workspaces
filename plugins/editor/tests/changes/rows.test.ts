@@ -415,8 +415,8 @@ describe("change rows keep their block number", () => {
 
 
 describe("renamed key", () => {
-  const map = { a: 1 };
-  const earlierMap = { b: 2 };
+  const map: Record<string, number> = { a: 1 };
+  const earlierMap: Record<string, number> = { b: 2 };
   it("keeps a new false over an old true", () => assert.equal(renamedKey(false, true), false));
   it("keeps a new true over an old false", () => assert.equal(renamedKey(true, false), true));
   it("falls back to the old false when the new value is undefined", () => assert.equal(renamedKey(undefined, false), false));

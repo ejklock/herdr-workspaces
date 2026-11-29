@@ -256,8 +256,8 @@ describe("a value stored under a renamed key", () => {
   });
 
   it("prefers the new targets map and falls back to the old one", () => {
-    const next = { a: 1 };
-    const old = { b: 2 };
+    const next: Record<string, number> = { a: 1 };
+    const old: Record<string, number> = { b: 2 };
     assert.equal(renamedKey(next, old), next);
     assert.equal(renamedKey(undefined, old), old);
   });

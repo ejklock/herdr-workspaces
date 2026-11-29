@@ -341,7 +341,7 @@ export default class Changes extends View {
   private branchLine(t: Colors) {
     const current = this.branches.find(b => b.current);
     if (this.head === undefined) return [];
-    const counts = current?.gone ? "upstream gone" : current?.upstream !== undefined ? `↓${current.behind ?? 0} ↑${current.ahead ?? 0}` : "";
+    const counts = current === undefined ? "" : rowCounts(current);
     return [h_flex().id("branch-line").h(28).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t["border"]!)
       .child(div().font_semibold().truncate().min_w(0).child(this.head))
       .when(Boolean(counts), el => el.child(div().flex_none().text_size(11).text_color(t["muted"]!).child(counts)))];
@@ -356,7 +356,7 @@ export default class Changes extends View {
 
   /** Escape leaves the commit box; while not typing, a plain up or down arrow selects the previous and next file. */
   private key_down(e: { key: string; keystroke: string }, cx: Context): void {
-    if (this.nameFocused && e.key === "escape") { this.closeNaming(cx); this.handle.focus(); cx.stop_propagation(); return; }
+    if (this.nameFocused && e.key === "escape") { this.closeNaming(cx); cx.stop_propagation(); return; }
     if (this.typing) {
       if (e.key !== "escape") return;
       this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify();
