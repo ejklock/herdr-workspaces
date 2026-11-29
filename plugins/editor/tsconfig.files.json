@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
-  "compilerOptions": { "outDir": "mods/my-files" },
+  "compilerOptions": { "outDir": "mods/editor-files" },
   "include": ["src/files/**/*.ts"]
 }

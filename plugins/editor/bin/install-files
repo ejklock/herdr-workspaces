@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copies this plugin's built editor, my-files, my-changes and my-diff mods into a Herdr app home. Herdr draws a mod's
+# Copies this plugin's built editor, editor-files, editor-changes and editor-diff mods into a Herdr app home. Herdr draws a mod's
 # SVGs and reloads its edits only from real files, so a link would not work; rerun after each build.
 # Usage: bin/install-files <app home>
 set -eu
@@ -16,31 +16,40 @@ marker=.installed-from
 # install wrote the plugin's absolute path instead; only these installers ever wrote the file.
 marker_text=herdr-workspaces
 
-for built in editor/editor/main.js my-files/files/main.js my-changes/list/main.js my-diff/changes/pane.js my-diff/vendor/highlight.js; do
+for built in editor/editor/main.js editor-files/files/main.js editor-changes/list/main.js editor-changes/vendor/vscode-scm-history.js editor-diff/changes/pane.js editor-diff/vendor/highlight.js; do
   if [ ! -f "$repo/mods/$built" ]; then
     echo "the build output $repo/mods/$built is missing: run npm run build first" >&2
     exit 1
   fi
 done
 
-# A target may be absent, an earlier link into this repository, or a copy this project made.
-check_target() {
-  target="$home/mods/$1"
-  if [ -L "$target" ]; then
-    case $(readlink "$target") in
+# True for an existing path this project made: a link into this repository, or a folder holding our marker.
+is_ours() {
+  if [ -L "$1" ]; then
+    case $(readlink "$1") in
       "$repo"/*) return 0 ;;
     esac
-    echo "refusing $target: a symlink pointing elsewhere" >&2
     return 1
   fi
-  [ -e "$target" ] || return 0
   # A marker that is a link proves nothing and would send the marker write outside the target.
-  if [ ! -L "$target/$marker" ] && [ -f "$target/$marker" ]; then
-    case $(cat "$target/$marker") in
+  if [ ! -L "$1/$marker" ] && [ -f "$1/$marker" ]; then
+    case $(cat "$1/$marker") in
       "$marker_text" | /*) return 0 ;;
     esac
   fi
-  echo "refusing $target: not a copy made by herdr-workspaces" >&2
+  return 1
+}
+
+# A target may be absent, an earlier link into this repository, or a copy this project made.
+check_target() {
+  target="$home/mods/$1"
+  if [ ! -L "$target" ] && [ ! -e "$target" ]; then return 0; fi
+  if is_ours "$target"; then return 0; fi
+  if [ -L "$target" ]; then
+    echo "refusing $target: a symlink pointing elsewhere" >&2
+  else
+    echo "refusing $target: not a copy made by herdr-workspaces" >&2
+  fi
   return 1
 }
 
@@ -92,9 +101,22 @@ install_mod() {
   echo "copied $target"
 }
 
-check_target editor && check_target my-files && check_target my-changes && check_target my-diff || exit 1
+check_target editor && check_target editor-files && check_target editor-changes && check_target editor-diff || exit 1
 mkdir -p "$home/mods"
 install_mod editor editor format
-install_mod my-files files icons
-install_mod my-changes list
-install_mod my-diff changes vendor
+install_mod editor-files files icons
+install_mod editor-changes list vendor
+install_mod editor-diff changes vendor
+
+# The mods' earlier names no longer collide with anything installed, so one this project made is removed (a link
+# itself, never its target) and any other is left alone.
+for old in my-files my-changes my-diff; do
+  target="$home/mods/$old"
+  if [ ! -L "$target" ] && [ ! -e "$target" ]; then continue; fi
+  if is_ours "$target"; then
+    if [ -L "$target" ]; then rm "$target"; else rm -rf "$target"; fi
+    echo "removed $target"
+  else
+    echo "left $target in place: not made by herdr-workspaces" >&2
+  fi
+done

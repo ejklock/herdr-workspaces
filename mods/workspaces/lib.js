@@ -336,6 +336,30 @@ export function newSpaceStep(store, activeId) {
   return { create: newSpaceArgs(store, activeId) };
 }
 
+/**
+ * Whether the core a new space would be made on is this computer: Default, or a workspace whose core `machines`
+ * (the parsed `hc machine ls` list) shows reached by `sh -c`. False for any other target, an unlisted core,
+ * a workspace with no core, and while `machines` is not a loaded list.
+ */
+export function newSpaceIsLocal(store, activeId, machines) {
+  const step = newSpaceStep(store, activeId);
+  if (step.edit) return false;
+  const name = step.create.machine;
+  if (!name) return true;
+  return Array.isArray(machines) && machines.some((m) => m?.name === name && m.target === "sh -c");
+}
+
+/** The height of the "+" menu's popup for `rows` items: the menu draws each row 31px tall inside 5px of padding on each side. */
+export function newSpacePopupHeight(rows) {
+  return 10 + 31 * rows;
+}
+
+// The confirm button text of the folder picker opened for a new space.
+export const FOLDER_PICKER_BUTTON = "Create space";
+
+/** The shared key the "New space from folder…" menu item writes (`{ seq }`), so the Spaces block, which outlives the popup, opens the folder picker. */
+export const FOLDER_SPACE_REQUEST_KEY = "workspaces.folder-space-request";
+
 /** What the sidebar's list shows: "loading" while the core is still being read and nothing is listed, "empty" once it is read and nothing is listed, else "rows". */
 export function spaceListState(coreLoading, rowCount) {
   if (rowCount > 0) return "rows";
@@ -429,9 +453,9 @@ export function windowShared(text, id, mainHome, mainText) {
 const WINDOW_SOURCES = [
   { path: "mods/workspaces", dir: true },
   { path: "mods/editor", dir: true, optional: true },
-  { path: "mods/my-files", dir: true, optional: true },
-  { path: "mods/my-changes", dir: true, optional: true },
-  { path: "mods/my-diff", dir: true, optional: true },
+  { path: "mods/editor-files", dir: true, optional: true },
+  { path: "mods/editor-changes", dir: true, optional: true },
+  { path: "mods/editor-diff", dir: true, optional: true },
   { path: "mods/auto-tabs", dir: true, optional: true },
   { path: "layouts/Workspaces.json", dir: false },
   { path: "layouts/.state", dir: true, optional: true },
@@ -443,9 +467,12 @@ const WINDOW_SOURCES = [
 /** The optional sources of the main home the open plan mirrors when they exist, as paths relative to it. */
 export const OPTIONAL_WINDOW_SOURCES = WINDOW_SOURCES.filter((s) => s.optional).map((s) => s.path);
 
+/** The folder names the editor mods had before they were renamed; a window home may still hold copies. */
+const EARLIER_MODS = ["my-files", "my-changes", "my-diff"];
+
 /**
  * What opening a workspace in a new Herdr window does, in order: check the window is not already running,
- * make its folders, remove the layout file an earlier version named in lower case (the volume ignores case, so
+ * make its folders, remove the earlier editor mod folders, remove the layout file an earlier version named in lower case (the volume ignores case, so
  * copying over it would keep the old spelling in the folder), mirror each source of the main home that `present` lists (the optional ones that exist),
  * write its shared state, launch it. Writes only under the window's home. Gives undefined when the id has no
  * window home or the window home is this window's own (`appHome`). `mainHome` is where the store lives.
@@ -458,6 +485,7 @@ export function openPlan({ userHome, mainHome, id, appHome, present }) {
   return [
     { kind: "running", socket: `${home}/herdr-app.sock` },
     { kind: "folders", paths: [home, `${home}/mods`, `${home}/layouts`] },
+    { kind: "removeFolders", paths: EARLIER_MODS.map((name) => `${home}/mods/${name}`) },
     { kind: "remove", path: `${home}/layouts/workspaces.json` },
     ...mirrors,
     { kind: "shared", path: `${home}/shared.json`, id, mainHome },
@@ -668,3 +696,15 @@ export function nextSidebarView(active) {
   const index = SIDEBAR_VIEWS.findIndex((view) => view.id === active);
   return SIDEBAR_VIEWS[(index + 1) % SIDEBAR_VIEWS.length].id;
 }
+
+/** Whether the shared tab-panels list still shows the tab bar's Files and Changes buttons, so the header must empty it. */
+export const tabPanelsNeedReset = (value) => !(Array.isArray(value) && value.length === 0);
+
+/** Whether a shared request (`{ seq }`, such as "open in new window" with its `id`, `null` for Default, or "new space from folder") came after the one its handler already handled. */
+export const isNewWindowRequest = (value, handledSeq) => Number.isFinite(value?.seq) && value.seq > handledSeq;
+
+/** The seq for the next shared request (such as "open in new window"): one above the stored request's, 1 when none is stored. Counting up, not a timestamp, keeps it above what a header already handled even if the clock is set back. */
+export const nextWindowRequestSeq = (stored) => (Number.isFinite(stored?.seq) ? stored.seq + 1 : 1);
+
+/** Switcher popup height: 5 px padding twice, the 9 px separator, a row per workspace plus Default, "New workspace…" and "Open in new window", within what a window can show. */
+export const switcherPopupHeight = (workspaces, rowHeight = 32) => Math.min(480, 10 + 9 + (workspaces + 3) * rowHeight);

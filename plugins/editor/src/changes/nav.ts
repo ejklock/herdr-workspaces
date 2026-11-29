@@ -1,3 +1,4 @@
+import type { Row } from "./diff.ts";
 import type { DisplayRow } from "./rows.ts";
 
 /** Which editor pane shows which file, as the editor mod records it in `shared("editor.claims")`. Declared here and in the Files panel, because a mod cannot import from another mod's folder. */
@@ -13,6 +14,11 @@ export function stops(shown: readonly DisplayRow[]): number[] {
     if (before?.kind !== "change" || before.block !== row.block) starts.push(i);
   });
   return starts;
+}
+
+/** Whether the rows are a whole new file: at least one row, and every row an added line with nothing on the left. */
+export function isNewFile(rows: readonly Row[]): boolean {
+  return rows.length > 0 && rows.every(row => row.kind === "change" && row.right !== undefined && row.left === undefined);
 }
 
 /** The block of the change row at the cursor's stop; absent before the first step and when the cursor points at no stop. */

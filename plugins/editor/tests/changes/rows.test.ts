@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { asTarget, reloadsOnTick, targetToShow, differsFrom, displayRows, hiddenLabel, loadView, untrackedRows, DIFF_FLAGS, type DiffTarget, type Loader } from "../../src/changes/rows.ts";
+import { asTarget, reloadsOnTick, targetToShow, differsFrom, displayRows, hiddenLabel, loadView, untrackedRows, DIFF_FLAGS, type DiffTarget, type Loader, renamedKey } from "../../src/changes/rows.ts";
 import type { Row } from "../../src/changes/diff.ts";
 
 const target: DiffTarget = { root: "/w", path: "src/a.ts", on: "box", seq: 1 };
@@ -413,3 +413,95 @@ describe("change rows keep their block number", () => {
   });
 });
 
+
+describe("renamed key", () => {
+  const map: Record<string, number> = { a: 1 };
+  const earlierMap: Record<string, number> = { b: 2 };
+  it("keeps a new false over an old true", () => assert.equal(renamedKey(false, true), false));
+  it("keeps a new true over an old false", () => assert.equal(renamedKey(true, false), true));
+  it("falls back to the old false when the new value is undefined", () => assert.equal(renamedKey(undefined, false), false));
+  it("falls back to the old false when the new value is null", () => assert.equal(renamedKey(null, false), false));
+  it("gives undefined when both are undefined", () => assert.equal(renamedKey(undefined, undefined), undefined));
+  it("keeps the new map over the old map", () => assert.equal(renamedKey(map, earlierMap), map));
+  it("falls back to the old map when the new value is undefined", () => assert.equal(renamedKey(undefined, earlierMap), earlierMap));
+});
+
+describe("head check", () => {
+  const revParses = (calls: Call[]): number => calls.filter((c) => c.args.includes("rev-parse")).length;
+  const ok = { code: 0, stdout: diff };
+
+  it("runs rev-parse once for two loads in the same root and machine", async () => {
+    const { deps, calls } = loader([ok, ok]);
+    deps.heads = new Set();
+    const t = { ...target, root: "/head-once" };
+    await loadView(deps, t);
+    await loadView(deps, t);
+    assert.equal(revParses(calls), 1, "the second load skips the HEAD check");
+    assert.equal(calls.length, 3);
+  });
+
+  it("runs rev-parse again in another root or on another machine", async () => {
+    const { deps, calls } = loader([ok, head, ok, head, ok]);
+    deps.heads = new Set();
+    await loadView(deps, { ...target, root: "/head-a" });
+    await loadView(deps, { ...target, root: "/head-b" });
+    await loadView(deps, { ...target, root: "/head-a", on: "other" });
+    assert.equal(revParses(calls), 3);
+  });
+
+  it("runs rev-parse on every load until the repository has a HEAD", async () => {
+    const { deps, calls } = loader([ok, noHead, ok, head, ok, ok], null, noHead);
+    deps.heads = new Set();
+    const t = { ...target, root: "/head-none" };
+    await loadView(deps, t);
+    await loadView(deps, t);
+    await loadView(deps, t);
+    assert.equal(revParses(calls), 3);
+    await loadView(deps, t);
+    assert.equal(revParses(calls), 3);
+  });
+
+  it("forgets HEAD when the diff fails, so the next load runs rev-parse again", async () => {
+    const bad = { code: 128, stdout: "", stderr: "fatal: bad" };
+    const { deps, calls } = loader([ok, bad, head, bad, head, ok]);
+    deps.heads = new Set();
+    const t = { ...target, root: "/head-fail" };
+    await loadView(deps, t);
+    const failed = await loadView(deps, t);
+    assert.deepEqual(failed, { kind: "message", text: "fatal: bad" });
+    assert.equal(revParses(calls), 2, "the retry checked HEAD again");
+    await loadView(deps, t);
+    assert.equal(revParses(calls), 3);
+  });
+
+  it("retries once with a fresh HEAD check when a cached HEAD no longer exists", async () => {
+    const bad = { code: 128, stdout: "", stderr: "fatal: bad revision 'HEAD'" };
+    const { deps, calls } = loader([noHead, ok], null, bad);
+    deps.heads = new Set();
+    deps.heads.add(JSON.stringify([target.on, "/head-lost"]));
+    const view = await loadView(deps, { ...target, root: "/head-lost" });
+    assert.equal(view.kind, "rows");
+    assert.equal(revParses(calls), 1);
+    assert.equal(calls.length, 3);
+    assert.ok(calls[2]?.args.includes(EMPTY_TREE), "the retried diff runs against the empty tree");
+  });
+
+  it("shows the message of a diff that fails again after the retry, with no third attempt", async () => {
+    const bad = { code: 128, stdout: "", stderr: "fatal: bad revision 'HEAD'" };
+    const worse = { code: 128, stdout: "", stderr: "fatal: still bad" };
+    const { deps, calls } = loader([noHead, worse, ok], null, bad);
+    deps.heads = new Set();
+    deps.heads.add(JSON.stringify([target.on, "/head-lost-twice"]));
+    const view = await loadView(deps, { ...target, root: "/head-lost-twice" });
+    assert.deepEqual(view, { kind: "message", text: "fatal: still bad" });
+    assert.equal(calls.length, 3);
+  });
+
+  it("does not retry a cached HEAD whose diff succeeds", async () => {
+    const { deps, calls } = loader([], null, ok);
+    deps.heads = new Set();
+    deps.heads.add(JSON.stringify([target.on, "/head-fine"]));
+    await loadView(deps, { ...target, root: "/head-fine" });
+    assert.equal(calls.length, 1);
+  });
+});

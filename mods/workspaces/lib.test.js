@@ -1,8 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import * as lib from "./lib.js";
 import {
   parseStore,
+  tabPanelsNeedReset,
+  isNewWindowRequest,
+  nextWindowRequestSeq,
+  switcherPopupHeight,
   SIDEBAR_VIEWS,
   nextSidebarView,
   storeHome,
@@ -54,6 +59,8 @@ import {
   placeLabelArgs,
   addTarget,
   unplaceLabelArgs,
+  newSpaceIsLocal,
+  newSpacePopupHeight,
 } from "./lib.js";
 import { menuItems, menuIcon } from "./menu-items.js";
 
@@ -1161,20 +1168,20 @@ test("window shared: the four window keys win over the main home's text", () => 
   assert.deepEqual([result.layout, result["workspaces.active"], result["workspaces.home"], result["workspaces.focus-first"]], ["Workspaces", "a", "/h", true]);
 });
 
-const planInput = { userHome: "/Users/x", mainHome: "/Users/x/.config/herdr-app", id: "acme", appHome: "/Users/x/.config/herdr-app", present: ["mods/editor", "mods/my-files", "mods/my-changes", "mods/my-diff", "mods/auto-tabs", "layouts/.state", "themes", "keys.json", "settings.json"] };
+const planInput = { userHome: "/Users/x", mainHome: "/Users/x/.config/herdr-app", id: "acme", appHome: "/Users/x/.config/herdr-app", present: ["mods/editor", "mods/editor-files", "mods/editor-changes", "mods/editor-diff", "mods/auto-tabs", "layouts/.state", "themes", "keys.json", "settings.json"] };
 const WIN = "/Users/x/.config/herdr-app-windows/acme";
 const targetsOf = (step) => [step.paths, step.to, step.path].flat().filter((p) => typeof p === "string");
 
 test("open plan: checks the window is not running, makes folders, mirrors, writes shared state, then launches", () => {
   const plan = openPlan(planInput);
-  assert.deepEqual(plan.map((s) => s.kind), ["running", "folders", "remove", ...Array(11).fill("mirror"), "shared", "launch"]);
+  assert.deepEqual(plan.map((s) => s.kind), ["running", "folders", "removeFolders", "remove", ...Array(11).fill("mirror"), "shared", "launch"]);
   assert.equal(plan[0].socket, `${WIN}/herdr-app.sock`);
   assert.deepEqual(plan.filter((s) => s.kind === "mirror").map((s) => [s.from, s.to, s.dir]), [
     ["/Users/x/.config/herdr-app/mods/workspaces", `${WIN}/mods/workspaces`, true],
     ["/Users/x/.config/herdr-app/mods/editor", `${WIN}/mods/editor`, true],
-    ["/Users/x/.config/herdr-app/mods/my-files", `${WIN}/mods/my-files`, true],
-    ["/Users/x/.config/herdr-app/mods/my-changes", `${WIN}/mods/my-changes`, true],
-    ["/Users/x/.config/herdr-app/mods/my-diff", `${WIN}/mods/my-diff`, true],
+    ["/Users/x/.config/herdr-app/mods/editor-files", `${WIN}/mods/editor-files`, true],
+    ["/Users/x/.config/herdr-app/mods/editor-changes", `${WIN}/mods/editor-changes`, true],
+    ["/Users/x/.config/herdr-app/mods/editor-diff", `${WIN}/mods/editor-diff`, true],
     ["/Users/x/.config/herdr-app/mods/auto-tabs", `${WIN}/mods/auto-tabs`, true],
     ["/Users/x/.config/herdr-app/layouts/Workspaces.json", `${WIN}/layouts/Workspaces.json`, false],
     ["/Users/x/.config/herdr-app/layouts/.state", `${WIN}/layouts/.state`, true],
@@ -1223,6 +1230,15 @@ test("open plan: the earlier lower-case layout file is removed before the mirror
     assert.ok(removal > plan.findIndex((s) => s.kind === "folders"));
     assert.ok(removal < plan.findIndex((s) => s.kind === "mirror" && s.to === `${WIN}/layouts/Workspaces.json`));
   }
+});
+
+test("open plan: the earlier my- mod folders are removed from the window home after its folders and before the mirrors", () => {
+  const plan = openPlan(planInput);
+  const step = plan.find((s) => s.kind === "removeFolders");
+  assert.deepEqual(step, { kind: "removeFolders", paths: [`${WIN}/mods/my-files`, `${WIN}/mods/my-changes`, `${WIN}/mods/my-diff`] });
+  assert.ok(step.paths.every((p) => p.startsWith(`${WIN}/mods/`)));
+  assert.ok(plan.indexOf(step) > plan.findIndex((s) => s.kind === "folders"));
+  assert.ok(plan.indexOf(step) < plan.findIndex((s) => s.kind === "mirror"));
 });
 
 test("open plan: an id with no window home gives no plan", () => {
@@ -1595,4 +1611,100 @@ test("sidebar view: a click moves to the next view and wraps at the end", () => 
 test("sidebar view: an unknown or missing active view goes to the first", () => {
   assert.equal(nextSidebarView("nope"), "sidebar-spaces");
   assert.equal(nextSidebarView(undefined), "sidebar-spaces");
+});
+
+test("tab panels: the header writes an empty list unless the key already holds one", () => {
+  for (const value of [undefined, null, ["files", "changes"], ["files"], "files"]) {
+    assert.equal(tabPanelsNeedReset(value), true, JSON.stringify(value));
+  }
+  assert.equal(tabPanelsNeedReset([]), false);
+});
+
+test("switcher height: counts every row, the separator and the padding, capped at 480", () => {
+  const cases = [[0, 115], [1, 147], [10, 435], [11, 467], [12, 480], [50, 480]];
+  for (const [workspaces, height] of cases) assert.equal(switcherPopupHeight(workspaces), height, `${workspaces} workspaces`);
+});
+
+test("window request: a request is new only when its seq is above the one the header handled", () => {
+  assert.equal(isNewWindowRequest({ id: "a", seq: 6 }, 5), true);
+  assert.equal(isNewWindowRequest({ id: null, seq: 6 }, 5), true);
+  assert.equal(isNewWindowRequest({ id: "a", seq: 5 }, 5), false);
+  assert.equal(isNewWindowRequest({ id: "a", seq: 4 }, 5), false);
+});
+
+test("window request: no request or a malformed value is never new", () => {
+  for (const value of [undefined, null, "a", 7, {}, { id: "a" }, { id: "a", seq: "9" }, { id: "a", seq: NaN }]) {
+    assert.equal(isNewWindowRequest(value, 5), false, JSON.stringify(value));
+  }
+});
+
+test("next window request seq follows the stored request and always counts as new", () => {
+  const cases = [
+    [undefined, 1],
+    [null, 1],
+    [{ id: "a", seq: 0 }, 1],
+    [{ id: "a", seq: 41 }, 42],
+    [{ id: null, seq: 41 }, 42],
+    [{ seq: "9" }, 1],
+    [{ seq: NaN }, 1],
+    [{ seq: Infinity }, 1],
+    ["text", 1],
+  ];
+  for (const [stored, expected] of cases) {
+    const next = nextWindowRequestSeq(stored);
+    assert.equal(next, expected);
+    const handled = Number.isFinite(stored?.seq) ? stored.seq : 0;
+    assert.equal(isNewWindowRequest({ seq: next }, handled), true);
+  }
+});
+
+const localMachines = [{ name: "base-digital", target: "sh -c" }, { name: "planet-argon", target: "ssh base" }];
+
+test("folder space local: Default and a core listed as this computer", () => {
+  assert.equal(newSpaceIsLocal(cores, undefined, localMachines), true);
+  assert.equal(newSpaceIsLocal(cores, undefined, undefined), true);
+  assert.equal(newSpaceIsLocal(cores, "base", localMachines), true);
+});
+
+test("folder space local: a core reached over ssh, unlisted or not yet loaded", () => {
+  assert.equal(newSpaceIsLocal(cores, "argon", localMachines), false);
+  assert.equal(newSpaceIsLocal(cores, "base", [{ name: "other", target: "sh -c" }]), false);
+  assert.equal(newSpaceIsLocal(cores, "base", undefined), false);
+});
+
+test("folder space local: a workspace with no core opens Edit, so no folder", () => {
+  assert.equal(newSpaceIsLocal(cores, "free", localMachines), false);
+});
+
+test("folder space local: malformed machines", () => {
+  assert.equal(newSpaceIsLocal(cores, "base", "sh -c"), false);
+  assert.equal(newSpaceIsLocal(cores, "base", [{ target: "sh -c" }, null, "x"]), false);
+});
+
+test("spaces new menu: the folder item shows only for a core that runs on this computer", () => {
+  const rows = (p) => menuItems(p, null, cores, "base", []).map((i) => i.slice(0, 3));
+  const plain = ["New space", "space.new", { machine: "base-digital" }];
+  assert.deepEqual(rows({ tab: "spaces-new", local: true }), [plain, ["New space from folder…", "workspaces.new-space-from-folder", {}]]);
+  assert.deepEqual(rows({ tab: "spaces-new", local: false }), [plain]);
+  assert.deepEqual(rows({ tab: "spaces-new" }), [plain]);
+});
+
+test("folder space local: a core target other than exactly sh -c is not this computer", () => {
+  for (const target of ["sh", "sh -c ssh host", "shell", "sh -c ", "SH -C"]) {
+    assert.equal(newSpaceIsLocal(cores, "base", [{ name: "base-digital", target }]), false, target);
+  }
+  assert.equal(newSpaceIsLocal(cores, "base", [{ name: "base-digital", target: "sh -c" }]), true);
+});
+
+test("new space popup height: fits one row or two rows of 31px plus 5px padding each side", () => {
+  assert.equal(newSpacePopupHeight(1), 41);
+  assert.equal(newSpacePopupHeight(2), 72);
+});
+
+test("menu icon: the new space from folder command shows the folder-plus icon", () => {
+  assert.equal(menuIcon("workspaces.new-space-from-folder"), "mods/workspaces/folder-plus.svg");
+});
+
+test("folder picker button: the confirm button reads Create space", () => {
+  assert.equal(lib.FOLDER_PICKER_BUTTON, "Create space");
 });

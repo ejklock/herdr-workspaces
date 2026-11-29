@@ -1,8 +1,16 @@
 /** What the changes list hands the diff pane: the file to show and a counter that grows with each click, so a click on the same file still reloads it. Declared here and in the diff mod, because a mod cannot import from another mod's folder. */
 export type DiffTarget = { root: string; path: string; on: string | null; seq: number };
 
-/** The shared key both mods read and write: a map from space id to that space's target. */
-export const TARGETS_KEY = "my-diff.targets";
+/** The shared key of the diff pane's target map, which the list writes. */
+export const TARGETS_KEY = "editor-diff.targets";
+
+/** The keys the same values were stored under before the rename; read only while the new key holds nothing, never written. */
+export const EARLIER_TARGETS_KEY = "my-diff.targets";
+
+/** What a reader uses for a value stored under a renamed key: the new key's value, even when it is false, else the earlier key's. */
+export function renamedKey<T>(current: T | null | undefined, earlier: T | undefined): T | undefined {
+  return current ?? earlier;
+}
 
 /** The seq for the next click: one above the last target in the shared slot, so it grows even across a reloaded list. */
 export function nextSeq(previous: unknown): number {
@@ -56,10 +64,26 @@ export function diffTarget({ panes, focused, tabs = [] }: {
   tabs?: readonly string[];
 }): DiffAction | undefined {
   if (!focused) return undefined;
-  const diffs = panes.filter(p => p.mod === "my-diff");
+  const diffs = panes.filter(p => p.mod === "editor-diff");
   const shown = diffs.find(p => p.tab === focused.tab) ?? diffs.find(p => tabs.includes(p.tab));
   if (shown) return { kind: "focus", pane: shown.pane };
   return focused.pane === null ? { kind: "tab" } : { kind: "split", pane: focused.pane };
+}
+
+/** The direction of a plain up or down keystroke; a chord such as shift-down or cmd-alt-down gives nothing, so it reaches its own binding. */
+export function arrowDirection(keystroke: string): "up" | "down" | undefined {
+  return keystroke === "down" || keystroke === "up" ? keystroke : undefined;
+}
+
+/**
+ * The path an arrow key selects in the list of changed paths: down gives the next and up the previous, staying at the ends.
+ * With nothing selected, or a selected path no longer listed, down gives the first and up the last. An empty list gives nothing.
+ */
+export function nextSelection(paths: readonly string[], selected: string | undefined, direction: "up" | "down"): string | undefined {
+  if (paths.length === 0) return undefined;
+  const at = selected === undefined ? -1 : paths.indexOf(selected);
+  if (at < 0) return direction === "down" ? paths[0] : paths[paths.length - 1];
+  return paths[Math.min(paths.length - 1, Math.max(0, at + (direction === "down" ? 1 : -1)))];
 }
 
 /**

@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { Row } from "../../src/changes/diff.ts";
 import hljs from "@highlightjs/cdn-assets/es/highlight.js";
-import { syntaxLines, syntaxPalette, sideTexts, type SyntaxSpan } from "../../src/changes/syntax.ts";
+import { cachedSyntaxLines, syntaxLines, syntaxPalette, sideTexts, type Highlighter, type SyntaxSpan } from "../../src/changes/syntax.ts";
 
 const joined = (line: SyntaxSpan[]): string => line.map((s) => s.text).join("");
 const colorOf = (line: SyntaxSpan[], text: string) => line.find((s) => s.text === text)?.color;
@@ -183,5 +183,80 @@ describe("sideTexts", () => {
   it("side text keeps blank lines between cells in place", () => {
     const blank: Row[] = [{ kind: "same", left: cell(1, "a"), right: cell(1, "a") }, { kind: "same", left: cell(2, ""), right: cell(2, "") }, { kind: "same", left: cell(3, "b"), right: cell(3, "b") }];
     assert.deepEqual(sideTexts(blank), { old: "a\n\nb", new: "a\n\nb" });
+  });
+});
+
+describe("token cache", () => {
+  /** A highlighter that counts its highlight calls and wraps each text in a keyword span. */
+  function counting(): { hl: Highlighter; calls: () => number } {
+    let n = 0;
+    const hl: Highlighter = {
+      getLanguage: () => ({}),
+      highlight: (code) => { n++; return { value: `<span class="hljs-keyword">${code}</span>` }; },
+    };
+    return { hl, calls: () => n };
+  }
+
+  it("highlights the same text and language once and returns equal tokens", () => {
+    const { hl, calls } = counting();
+    const first = syntaxLines(hl, "same-text-once", "a.ts");
+    const second = syntaxLines(hl, "same-text-once", "b.ts");
+    assert.equal(calls(), 1);
+    assert.deepEqual(second, first);
+    assert.equal(second, first, "a hit hands back the stored lines");
+  });
+
+  it("highlights the same text again under another language", () => {
+    const { hl, calls } = counting();
+    syntaxLines(hl, "same-text-two-languages", "a.ts");
+    syntaxLines(hl, "same-text-two-languages", "a.py");
+    assert.equal(calls(), 2);
+  });
+
+  it("evicts the oldest entry once 16 are held", () => {
+    const { hl, calls } = counting();
+    for (let i = 0; i < 17; i++) syntaxLines(hl, `evict-${i}`, "a.ts");
+    assert.equal(calls(), 17);
+    syntaxLines(hl, "evict-16", "a.ts");
+    assert.equal(calls(), 17);
+    syntaxLines(hl, "evict-0", "a.ts");
+    assert.equal(calls(), 18);
+  });
+
+  it("refreshes an entry when it is read", () => {
+    const { hl, calls } = counting();
+    syntaxLines(hl, "refresh-kept", "a.ts");
+    for (let i = 0; i < 10; i++) syntaxLines(hl, `refresh-a-${i}`, "a.ts");
+    syntaxLines(hl, "refresh-kept", "a.ts");
+    for (let i = 0; i < 10; i++) syntaxLines(hl, `refresh-b-${i}`, "a.ts");
+    assert.equal(calls(), 21);
+    syntaxLines(hl, "refresh-kept", "a.ts");
+    assert.equal(calls(), 21);
+  });
+
+  it("returns the stored lines of a JavaScript sample, equal to the spans written out by hand", () => {
+    const sample = 'const cachedSample = "yes";\nreturn 1;';
+    syntaxLines(hljs, sample, "x.js");
+    const cached = cachedSyntaxLines(sample, "y.js");
+    assert.deepEqual(cached, [
+      [{ text: "const", color: "keyword" }, { text: " cachedSample = " }, { text: '"yes"', color: "string" }, { text: ";" }],
+      [{ text: "return", color: "keyword" }, { text: " " }, { text: "1", color: "number" }, { text: ";" }],
+    ]);
+  });
+
+  it("looks up nothing for a text never highlighted and never calls the highlighter", () => {
+    const { hl, calls } = counting();
+    assert.equal(cachedSyntaxLines("lookup-never-seen", "a.ts"), undefined);
+    assert.equal(calls(), 0);
+    const stored = syntaxLines(hl, "lookup-seen", "a.ts");
+    assert.equal(cachedSyntaxLines("lookup-seen", "b.ts"), stored);
+    assert.equal(calls(), 1);
+  });
+
+  it("looks up nothing for the same text under another extension", () => {
+    const { hl } = counting();
+    syntaxLines(hl, "lookup-other-language", "a.ts");
+    assert.equal(cachedSyntaxLines("lookup-other-language", "a.py"), undefined);
+    assert.equal(cachedSyntaxLines("lookup-other-text", "a.ts"), undefined);
   });
 });

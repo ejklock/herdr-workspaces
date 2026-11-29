@@ -1,9 +1,9 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, run, props, window, shared, setShared, updates, layout, openOverlay } from "herdr";
-import { activeWorkspace, DEFAULT_ICON, SIDEBAR_VIEWS, nextSidebarView } from "./lib.js";
+import { activeWorkspace, DEFAULT_ICON, SIDEBAR_VIEWS, nextSidebarView, tabPanelsNeedReset, isNewWindowRequest } from "./lib.js";
 import { openWorkspaceWindow } from "./window.js";
-import { ACTIVE_KEY, followWorkspaceStore, iconPath, switcherHeight, workspaceColor } from "./switcher.js";
+import { ACTIVE_KEY, OPEN_REQUEST_KEY, followWorkspaceStore, iconPath, switcherHeight, workspaceColor } from "./switcher.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -13,6 +13,8 @@ function find(node, id) {
   }
   return null;
 }
+
+const PANELS_KEY = "workspace.panels";
 
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
@@ -28,48 +30,60 @@ function toggleSidebar() {
 
 export default class WorkspaceChrome extends View {
   init(p, cx) {
-    if ((props() ?? p)?.selector) followWorkspaceStore(this, cx);
+    if (!(props() ?? p)?.header) return;
+    followWorkspaceStore(this, cx);
+    // A request left in shared state by an earlier run is not this header's to open.
+    this.handledSeq = shared(OPEN_REQUEST_KEY)?.seq ?? 0;
   }
-  button(id, label, action) {
+  // The popup closes at once, so the header, which outlives it, opens the window.
+  openRequested(cx) {
+    const request = shared(OPEN_REQUEST_KEY);
+    if (!isNewWindowRequest(request, this.handledSeq)) return;
+    this.handledSeq = request.seq;
+    cx.spawn(async () => { await openWorkspaceWindow(request.id ?? undefined); });
+  }
+  button(id, label, action, tip) {
     const t = theme();
     return div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(action).child(label);
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(action).child(label)
+      .when(Boolean(tip), el => el.tooltip(tip));
   }
-  viewsRail(t, collapsed) {
+  openSwitcher() {
+    openOverlay({ mod: "workspaces", kind: "popup", width: 260, height: switcherHeight(this.store), props: { role: "switcher" } });
+  }
+  // The wide sidebar draws every view icon; the narrow rail draws only the shown view's, which moves on to the next view.
+  viewButtons(t, collapsed) {
     const active = find(layout(), "sidebar-views")?.active;
     // An unknown shown child would leave the rail with no icon to switch from.
     const shown = SIDEBAR_VIEWS.some((view) => view.id === active) ? active : SIDEBAR_VIEWS[0].id;
     const select = (child) => run("layout.select", { stack: "sidebar-views", child });
     const icon = (view) => svg(`mods/workspaces/${view.icon}.svg`).size(15);
-    // The narrow rail has room for one icon: the shown view's, which moves on to the next view.
-    const views = collapsed
-      ? SIDEBAR_VIEWS.filter((view) => view.id === shown).map((view) => this.button(`view-${view.id}`, icon(view), () => select(nextSidebarView(shown))))
-      : SIDEBAR_VIEWS.map((view) => this.button(`view-${view.id}`, icon(view), () => select(view.id))
+    return collapsed
+      ? SIDEBAR_VIEWS.filter((view) => view.id === shown).map((view) => this.button(`view-${view.id}`, icon(view), () => select(nextSidebarView(shown)), view.label))
+      : SIDEBAR_VIEWS.map((view) => this.button(`view-${view.id}`, icon(view), () => select(view.id), view.label)
         .when(view.id === shown, el => el.bg(t.selected).text_color(t.foreground)));
-    return h_flex().size_full().bg(t.chrome).border_b(1).border_color(t.border).px(8).gap(4).items_center().when(collapsed, el => el.justify_center())
-      .children(views);
   }
-  render() {
+  header(t, collapsed) {
+    const active = activeWorkspace(this.store, shared(ACTIVE_KEY));
+    const icon = svg(iconPath(active?.icon ?? DEFAULT_ICON)).size(14).flex_none().text_color(active ? workspaceColor(t, active.color) : t.muted);
+    const frame = collapsed ? v_flex().gap(4).items_center().justify_center() : h_flex().px(8).items_center().justify_between();
+    const workspace = collapsed
+      ? this.button("workspace-switcher", icon, () => this.openSwitcher(), "Switch workspace")
+      : h_flex().id("workspace-switcher").h(28).px(8).gap(7).min_w(0).items_center().rounded(6).text_size(13).text_color(t.muted)
+        .hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer().on_click(() => this.openSwitcher()).tooltip("Switch workspace")
+        .child(icon).child(div().truncate().child(active?.name ?? "Default")).child(svg("mods/workspaces/chevron-down.svg").size(14).flex_none());
+    return frame.size_full().bg(t.chrome).border_b(1).border_color(t.border).child(workspace)
+      .child(h_flex().gap(4).flex_none().items_center().children(this.viewButtons(t, collapsed)));
+  }
+  render(cx) {
     const t = theme();
     const collapsed = narrow();
-    if (props()?.selector) {
-      const active = activeWorkspace(this.store, shared(ACTIVE_KEY));
-      const switcher = h_flex().id("workspace-switcher").h(32).px(collapsed ? 0 : 10).gap(8).items_center().when(collapsed, el => el.justify_center())
-        .rounded(8).border(1).border_color(t.border).bg(t.raised).text_color(t.muted)
-        .hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
-        .on_click(() => openOverlay({ mod: "workspaces", kind: "popup", width: 260, height: switcherHeight(this.store), props: { role: "switcher" } }))
-        .child(svg(iconPath(active?.icon ?? DEFAULT_ICON)).size(14).flex_none().text_color(active ? workspaceColor(t, active.color) : t.muted))
-        .when(!collapsed, el => el.child(div().flex_1().truncate().child(active?.name ?? "Default")))
-        .when(!collapsed, el => el.child(svg("mods/workspaces/chevron-down.svg").size(14).flex_none()));
-      // Not in the narrow rail, which has no room beside the selector.
-      return v_flex().size_full().bg(t.chrome).border_b(1).border_color(t.border).px(8).pt(6).pb(8).text_size(13)
-        .when(!collapsed, el => el.child(h_flex().h(22).px(8).items_center().text_size(11.5).text_color(t.dim).child("Workspace")))
-        .when(collapsed, el => el.child(switcher))
-        .when(!collapsed, el => el.child(h_flex().gap(6).items_center()
-          .child(switcher.flex_1().min_w(0))
-          .child(this.button("workspace-window", svg("mods/workspaces/window.svg").size(15), () => void openWorkspaceWindow(active?.id)).h(32).w(32))));
+    if (props()?.header) {
+      // The sidebar's views replace the tab bar's Files and Changes buttons, which read this shared list.
+      if (tabPanelsNeedReset(shared(PANELS_KEY))) setShared(PANELS_KEY, []);
+      this.openRequested(cx);
+      return this.header(t, collapsed);
     }
-    if (props()?.views) return this.viewsRail(t, collapsed);
     if (props()?.footer) {
       const row = (id, icon, label, dim, action) => h_flex().id(id).h(28).px(8).gap(9).items_center().rounded(8)
         .text_color(dim ? t.dim : t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()

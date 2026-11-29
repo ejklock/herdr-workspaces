@@ -6,10 +6,10 @@
     },
     "ignore": [
       "mods/editor",
-      "mods/my-files",
-      "mods/my-diff",
-      "mods/my-changes"
+      "mods/editor-files",
+      "mods/editor-diff",
+      "mods/editor-changes"
     ],
-    "ignore_reason": "mods/editor, mods/my-files, mods/my-diff and mods/my-changes hold the tsc build output and the mod manifest the app reads; the sources are in src/editor, src/files, src/changes and src/list"
+    "ignore_reason": "mods/editor, mods/editor-files, mods/editor-diff and mods/editor-changes hold the tsc build output and the mod manifest the app reads; the sources are in src/editor, src/files, src/changes and src/list"
   }
 }

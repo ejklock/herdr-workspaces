@@ -5,9 +5,9 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, theme, keys, shared, terminals, spaces, panes, exec, hc, notify, appHome, readTextFile, writeTextFile } from "herdr";
-import { assignSpace, deleteGroup, moveToGroup, newSpaceStep, unplaceLabelArgs, settledStore, storeHome, storePaths, updateStore } from "./lib.js";
-import { menuItems, menuIcon } from "./menu-items.js";
+import { run, props, closeOverlay, openOverlay, theme, keys, shared, setShared, terminals, spaces, panes, exec, hc, notify, appHome, readTextFile, writeTextFile } from "herdr";
+import { FOLDER_SPACE_REQUEST_KEY, nextWindowRequestSeq, assignSpace, deleteGroup, moveToGroup, newSpaceStep, unplaceLabelArgs, settledStore, storeHome, storePaths, updateStore } from "./lib.js";
+import { menuItems, menuIcon, NEW_SPACE_FROM_FOLDER } from "./menu-items.js";
 import { followWorkspaceStore, iconPath, openWorkspaceDialog, workspaceColor } from "./switcher.js";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
@@ -137,6 +137,12 @@ export default class Menu extends View {
     const overlay = props()?.overlay;
     if (it[1] === "space.new") {
       void this.newSpace(overlay);
+      return;
+    }
+    if (it[1] === NEW_SPACE_FROM_FOLDER) {
+      // The system picker takes focus and Herdr cancels a closed popup's tasks, so the Spaces block opens it.
+      setShared(FOLDER_SPACE_REQUEST_KEY, { seq: nextWindowRequestSeq(shared(FOLDER_SPACE_REQUEST_KEY)) });
+      closeOverlay(overlay);
       return;
     }
     if (it[1] === "workspaces.unplace") {

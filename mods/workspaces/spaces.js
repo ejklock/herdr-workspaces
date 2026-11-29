@@ -6,8 +6,8 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, terminals, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, appHome, readTextFile, writeTextFile, notify, nextCommand } from "herdr";
-import { FOCUS_KEY, focusReady, firstListedSpace, storeHome, storePaths, machineOf, unplacedTerminals, visibleSpaces, activeWorkspace, sidebarMachines, newSpaceStep, addTarget, placeLabelArgs, settledStore, spaceListState, showsCoreRow, sidebarSections, arrangeRows, machineFoldKey, foldedAway, spaceGroup, moveToGroup, updateStore } from "./lib.js";
+import { spaces, machines, terminals, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, appHome, readTextFile, writeTextFile, notify, nextCommand, pickFolder } from "herdr";
+import { FOLDER_PICKER_BUTTON, FOLDER_SPACE_REQUEST_KEY, isNewWindowRequest, newSpaceIsLocal, newSpacePopupHeight, FOCUS_KEY, focusReady, firstListedSpace, storeHome, storePaths, machineOf, unplacedTerminals, visibleSpaces, activeWorkspace, sidebarMachines, newSpaceStep, addTarget, placeLabelArgs, settledStore, spaceListState, showsCoreRow, sidebarSections, arrangeRows, machineFoldKey, foldedAway, spaceGroup, moveToGroup, updateStore } from "./lib.js";
 import { followWorkspaceStore, openWorkspaceDialog } from "./switcher.js";
 
 function find(node, id) {
@@ -65,6 +65,8 @@ export default class Spaces extends View {
     this.pressed = null;
     this.over = null;
     this.machines = [];
+    // A request left in shared state by an earlier run is not this block's to open.
+    this.handledFolderSeq = shared(FOLDER_SPACE_REQUEST_KEY)?.seq ?? 0;
     this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]"));
     this.foldedGroups = new Set(JSON.parse(localStorage.getItem("groups.folded") ?? "[]"));
     followWorkspaceStore(this, cx);
@@ -82,6 +84,33 @@ export default class Spaces extends View {
     const step = newSpaceStep(store, shared("workspaces.active"));
     if (step.edit) openWorkspaceDialog(step.edit);
     else run("space.new", step.create);
+  }
+
+  // The "+" menu's popup closes at once, so this block, which outlives it, opens the folder picker: a task started in the popup would be cancelled with it.
+  folderSpaceRequested(cx) {
+    const request = shared(FOLDER_SPACE_REQUEST_KEY);
+    if (!isNewWindowRequest(request, this.handledFolderSeq)) return;
+    this.handledFolderSeq = request.seq;
+    cx.spawn(async () => { await this.newSpaceInFolder(); });
+  }
+
+  // Makes a space in a folder the person picks, on the active workspace's core; opens Edit when it names none, and does nothing when its core is not this computer or the picker is cancelled.
+  async newSpaceInFolder() {
+    const store = await settledStore(this.store, readTextFile, storePaths(storeHome(shared("workspaces.home"), appHome())).file).catch(() => this.store);
+    const step = newSpaceStep(store, shared("workspaces.active"));
+    if (step.edit) {
+      openWorkspaceDialog(step.edit);
+      return;
+    }
+    if (!newSpaceIsLocal(store, shared("workspaces.active"), this.machines)) return;
+    const folder = await pickFolder({ prompt: FOLDER_PICKER_BUTTON });
+    if (folder) run("space.new", { ...step.create, folder });
+  }
+
+  // Opens the "+" menu at the pointer; the folder item is offered only when the new space's core runs on this computer.
+  openNewSpaceMenu() {
+    const local = newSpaceIsLocal(this.store, shared("workspaces.active"), this.machines);
+    openOverlay({ mod: "workspaces", kind: "popup", width: 220, height: newSpacePopupHeight(local ? 2 : 1), props: { role: "menu", tab: "spaces-new", local } });
   }
 
   // The key command "workspaces:new-space" reaches every copy of this mod; only this role acts on it.
@@ -438,7 +467,8 @@ export default class Spaces extends View {
       .child(div().text_color(tone(t, w.status)).child(glyph(w.status)));
   }
 
-  render() {
+  render(cx) {
+    this.folderSpaceRequested(cx);
     const t = theme();
     const collapsed = narrow();
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
@@ -456,7 +486,7 @@ export default class Spaces extends View {
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
       .child(h_flex().h(31).pl(16).pr(10).items_center().justify_between().text_size(11.5).text_color(t.dim)
         .when(!collapsed, el => el.child("Spaces"))
-        .child(div().id("space-new").p(4).rounded(5).hover(s => s.bg(t.hover).text_color(t.foreground)).on_click(() => void this.newSpace()).child("+")))
+        .child(div().id("space-new").p(4).rounded(5).hover(s => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.openNewSpaceMenu()).child("+")))
       .child(v_flex().flex_1().min_h(0).px(8).pb(14).overflow_y_scrollbar().mode("always")
         .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
         .children([...this.coreRow(t, collapsed), ...this.grouped(t, collapsed), ...this.unplaced(t, collapsed)]));
