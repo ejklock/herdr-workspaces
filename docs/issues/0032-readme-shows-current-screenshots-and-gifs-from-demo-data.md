@@ -2,7 +2,7 @@
 type: Issue
 title: README shows current screenshots and GIFs from demo data
 description: Redo preview.png and add a README gallery of screenshots and GIFs of the shipped features, captured from a scratch app home with fictitious data.
-status: open
+status: closed
 timestamp: 2026-11-29T20:16:13Z
 ---
 
