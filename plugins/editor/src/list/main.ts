@@ -1,7 +1,7 @@
-// The focused pane's repository: the current branch, the changed files with a commit box and the branches; a click on a file shows it in the diff pane, a click on a branch switches to it and a right-click on another local branch asks before deleting it, the branch row's buttons fetch, pull and push, a folding Stashes section lists the stashes (hover a row for Apply, Pop and Drop; "+" stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, "+" opens Herdr's worktree dialog and a right-click on a linked one asks before removing it), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"; a right-click on a commit offers a soft, mixed or hard reset to it, and only the hard one asks first). With `props().role` of "confirm" the same mod is that confirmation dialog, and with "reset-menu" the reset menu.
+// The focused pane's repository: the current branch, the changed files with a commit box above a draggable divider (its lower panel, whose height is remembered, scrolls the Branches, Stashes, Worktrees and Graph sections); a click on a file shows it in the diff pane, a click on a branch switches to it and a right-click on another local branch asks before deleting it, the branch row's buttons fetch, pull and push, a folding Stashes section lists the stashes (hover a row for Apply, Pop and Drop; "+" stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, "+" opens Herdr's worktree dialog and a right-click on a linked one asks before removing it), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"; a right-click on a commit offers a soft, mixed or hard reset to it, and only the hard one asks first). With `props().role` of "confirm" the same mod is that confirmation dialog, and with "reset-menu" the reset menu.
 import { View, div } from "gpui-kit";
 import type { Context, AsyncContext } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex, v_resizable, resizable_panel, InputState, Input } from "gpui-base";
 import type { FocusHandle } from "gpui";
 import { spaces, panes, focused, exec, run, shared, setShared, watchFolder, theme, props, openOverlay, closeOverlay } from "herdr";
 import { arrowDirection, diffTarget, nextSelection, nextTargets, paneProps, panelLocation, totals, untrackedAdds, renamedKey, TARGETS_KEY, EARLIER_TARGETS_KEY } from "./target.ts";
@@ -11,6 +11,7 @@ import { NETWORK_TIMEOUT, failureMessage, fetchArgs, parseRemotes, pickRemote, p
 import { STASH_CHANGED, STASH_LIST_ARGS, indexRefused, parseStashes, sameStash, stashApplyArgs, stashApplyNoIndexArgs, stashDropArgs, stashFilesArgs, stashPopArgs, stashPopNoIndexArgs, stashPushArgs, stashRevArgs, type Stash } from "./stashes.ts";
 import { WORKTREE_ARGS, baseName, changedFileCount, changedFilesArgs, hasChanges, parseWorktrees, removable, removeArgs, worktreeAction, worktreeLabel, worktreeMarkers, type Worktree } from "./worktrees.ts";
 import { HEAD_MOVED, PAGE, aheadCountArgs, graphArgs, graphFolded, hasMore, headArgs, layoutGraph, parseGraph, resetArgs, safetyStashArgs, sameHead, savableChangesArgs, toggleGraph, currentBranchArgs, type Commit, type ResetMode, type Row } from "./graph.ts";
+import { SPLIT_KEY, lowerPanelSize } from "./split.ts";
 import { LIMIT, STATUS_ARGS, addStats, changeList, commitSteps, emptyMessage, numstatArgs, untrackedPaths, type FileChange, type Stat } from "./status.ts";
 
 type Hex = `#${string}`;
@@ -260,6 +261,7 @@ class Changes extends View {
   private handle!: FocusHandle;
   private input!: InputState;
   private typing = false;
+  private viewHeight = 0;
   private context: string | undefined;
   private root: string | null = null;
   private on: string | null = null;
@@ -753,16 +755,38 @@ class Changes extends View {
       .concat(open && hasMore(this.commits.length, this.graphPages) ? [more] : []);
   }
 
+  /** The changed files in their own scrolling column. */
   private list(t: Colors) {
     const open = !isFolded(shared(FOLDED_KEY), "changes");
     return v_flex().id("changes-list").flex_1().min_h(0).overflow_y_scrollbar().p(6)
       .child(this.fold("changes", "Changes", this.files.length, t, 8))
       .children(open ? this.files.map(f => this.row(f, t)) : [])
-      .when(open && !this.files.length, el => el.child(div().p(8).text_color(t["dim"]!).child(emptyMessage({ error: this.error, loading: this.loading, root: this.root }))))
+      .when(open && !this.files.length, el => el.child(div().p(8).text_color(t["dim"]!).child(emptyMessage({ error: this.error, loading: this.loading, root: this.root }))));
+  }
+
+  /** Branches, Stashes, Worktrees and Graph in their own scrolling column. */
+  private sections(t: Colors) {
+    return v_flex().id("changes-sections").size_full().min_h(0).overflow_y_scrollbar().p(6)
       .children(this.branchesSection(t))
       .children(this.stashesSection(t))
       .children(this.worktreesSection(t))
       .children(this.graphSection(t));
+  }
+
+  /** The files and the commit box above a draggable divider, the sections below it; the lower height is kept in the shared key. */
+  private split(t: Colors) {
+    const upper = v_flex().size_full().min_h(0)
+      .child(this.list(t))
+      .when(this.limited, el => el.child(div().px(12).py(4).text_size(11).text_color(t["dim"]!).child("Showing the first 1,000 changed files")))
+      .when(Boolean(this.note), el => el.child(div().px(10).pb(8).text_size(11).text_color(t["ansi1"]!).child(this.note ?? "")))
+      .child(this.commitBox(t));
+    // The divider group's own height bounds the lower panel; the header and branch line above it are not the group's to share.
+    return v_flex().id("changes-split-frame").flex_1().min_h(0)
+      .on_size_change((size, cx) => { if (size.height !== this.viewHeight) { this.viewHeight = size.height; cx.notify(); } })
+      .child(v_resizable("changes-split").size_full()
+        .on_resize(sizes => { const lower = sizes[1]; if (lower !== undefined) setShared(SPLIT_KEY, lower); })
+        .child(resizable_panel().size_range(160).child(upper))
+        .child(resizable_panel().size(lowerPanelSize(shared(SPLIT_KEY), this.viewHeight)).size_range(100).child(this.sections(t))));
   }
 
   private branchLine(t: Colors) {
@@ -824,10 +848,7 @@ class Changes extends View {
       .on_key_down((e, cx) => this.key_down(e, cx))
       .child(header(this.files, t))
       .children(this.branchLine(t))
-      .child(this.list(t))
-      .when(this.limited, el => el.child(div().px(12).py(4).text_size(11).text_color(t["dim"]!).child("Showing the first 1,000 changed files")))
-      .when(Boolean(this.note), el => el.child(div().px(10).pb(8).text_size(11).text_color(t["ansi1"]!).child(this.note ?? "")))
-      .child(this.commitBox(t));
+      .child(this.split(t));
   }
 }
 
