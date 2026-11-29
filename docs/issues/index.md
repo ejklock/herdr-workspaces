@@ -4,12 +4,6 @@
 
 * [0001 — Workspace switcher in the sidebar](0001-workspace-switcher-in-the-sidebar.md) - open
 * [0018 — Install test needs herdr.d.ts in the real app home](0018-install-test-needs-herdr-d-ts-in-the-real-app-home.md) - open
-* [0023 — Compact workspace selector shares one row with the view icons](0023-compact-workspace-selector-shares-one-row-with-the-view-icons.md) - open
-* [0024 — Changes view gains GitLens-style branches, worktrees, graph and reset](0024-changes-view-gains-gitlens-style-branches-worktrees-graph-and-reset.md) - open
-* [0025 — Diff pane shows a new file in one green column marked New file](0025-diff-pane-shows-a-new-file-in-one-green-column-marked-new-file.md) - open
-* [0026 — Editor plugin mods renamed editor-files, editor-changes and editor-diff](0026-editor-plugin-mods-renamed-editor-files-editor-changes-and-editor-diff.md) - open
-* [0027 — Spaces plus button offers a new space from a chosen folder](0027-spaces-plus-button-offers-a-new-space-from-a-chosen-folder.md) - open
-* [0028 — Changes list moves with arrow keys and the diff pane switches files without a stall](0028-changes-list-moves-with-arrow-keys-and-the-diff-pane-switches-files-without-a-stall.md) - open
 
 ## Closed
 
@@ -33,3 +27,9 @@
 * [0020 — Open files show Markdown rendered and images](0020-open-files-show-markdown-rendered-and-images.md) - closed
 * [0021 — Diff pane in split view with syntax colors, connector band and overview ruler](0021-diff-pane-in-split-view-with-syntax-colors-connector-band-and-overview-ruler.md) - closed
 * [0022 — Unplaced terminals get add and close icons; placed ones can leave their space](0022-unplaced-terminals-get-add-and-close-icons-placed-ones-can-leave-their-space.md) - closed
+* [0023 — Compact workspace selector shares one row with the view icons](0023-compact-workspace-selector-shares-one-row-with-the-view-icons.md) - closed
+* [0024 — Changes view gains GitLens-style branches, worktrees, graph and reset](0024-changes-view-gains-gitlens-style-branches-worktrees-graph-and-reset.md) - closed
+* [0025 — Diff pane shows a new file in one green column marked New file](0025-diff-pane-shows-a-new-file-in-one-green-column-marked-new-file.md) - closed
+* [0026 — Editor plugin mods renamed editor-files, editor-changes and editor-diff](0026-editor-plugin-mods-renamed-editor-files-editor-changes-and-editor-diff.md) - closed
+* [0027 — Spaces plus button offers a new space from a chosen folder](0027-spaces-plus-button-offers-a-new-space-from-a-chosen-folder.md) - closed
+* [0028 — Changes list moves with arrow keys and the diff pane switches files without a stall](0028-changes-list-moves-with-arrow-keys-and-the-diff-pane-switches-files-without-a-stall.md) - closed

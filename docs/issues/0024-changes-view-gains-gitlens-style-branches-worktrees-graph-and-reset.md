@@ -2,7 +2,7 @@
 type: Issue
 title: Changes view gains GitLens-style branches, worktrees, graph and reset
 description: Adds GitLens-style branches, stashes, worktrees, a commit graph and reset modes to the Changes view of the git plugin.
-status: open
+status: closed
 timestamp: 2026-11-28T23:48:22Z
 ---
 
@@ -60,3 +60,7 @@ On 2026-11-28 the owner asked for a git view close to VS Code's GitLens, in the 
 - S5: Stashes section | files: plugins/editor/src/list/main.ts, plugins/editor/src/list/stashes.ts (new), tests | after: S4
 - S6: Graph section with lanes and Load more | files: plugins/editor/src/list/main.ts, plugins/editor/src/list/graph.ts (new), tests | after: S5
 - S7: Reset to a commit from the graph (soft, mixed, hard with confirmation) | files: plugins/editor/src/list/main.ts, plugins/editor/src/list/graph.ts, plugins/editor/src/list/confirm.ts, tests | after: S6
+
+### Outcome
+
+Shipped in #21 (merge 977dee7), seven slices: branch row and Branches (e84e43a, c4a8426), confirmation dialog and branch delete (c063970), fetch/pull/push (b0b5efa), Worktrees (37698ad), Stashes (e93e8dc), Graph with VS Code's vendored swimlanes per ADR 0005 (4854ed8), and reset with a safety stash before hard (000171b). Proved by `node --test` in plugins/editor (845 pass, also under an empty HOME, with real-git cases), the quality gate and TypeScript 6.0.3 over all tsconfigs. Not verified: the sections on screen and the project's TypeScript 7 build.

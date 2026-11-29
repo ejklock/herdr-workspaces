@@ -2,7 +2,7 @@
 type: Issue
 title: Spaces plus button offers a new space from a chosen folder
 description: Turns the Spaces plus button into a menu with New space and New space from folder, which opens the system folder picker.
-status: open
+status: closed
 timestamp: 2026-11-29T00:33:20Z
 ---
 
@@ -37,3 +37,7 @@ Herdr gives a mod `pickFolder({ prompt? })`, which opens the system folder picke
 ### Plan
 
 - S1: the Spaces plus button offers a new space from a chosen folder | files: mods/workspaces/spaces.js, mods/workspaces/lib.js, mods/workspaces/lib.test.js, mods/workspaces/menu.js or a new popup role, RECIPE.md, README.md | after: issue 0026 S2
+
+### Outcome
+
+Shipped in #21 (merge 977dee7; 042cb0f, 0b50aa1). The Spaces "+" menu offers "New space from folder…" with the system folder picker (button "Create space"), only for a core on this computer. Proved by `node --test mods`. Not verified: the picker on screen.

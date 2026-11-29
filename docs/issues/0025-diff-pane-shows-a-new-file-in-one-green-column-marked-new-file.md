@@ -2,7 +2,7 @@
 type: Issue
 title: Diff pane shows a new file in one green column marked New file
 description: Draws a file whose rows are all added in one full-width green column with a New file mark, instead of an empty left half.
-status: open
+status: closed
 timestamp: 2026-11-28T23:51:42Z
 ---
 
@@ -34,3 +34,7 @@ Today `plugins/editor/src/changes/rows.ts › untrackedRows` (an untracked file)
 ### Plan
 
 - S1: a new file draws in one green column marked New file | files: plugins/editor/src/changes/pane.ts, plugins/editor/src/changes/nav.ts, plugins/editor/tests/changes/ | after: none
+
+### Outcome
+
+Shipped in #21 (merge 977dee7; d1cb60f). A file whose rows are all added draws in one full-width green column marked "New file". Proved by the plugin suite. Not verified: the pane on screen.
