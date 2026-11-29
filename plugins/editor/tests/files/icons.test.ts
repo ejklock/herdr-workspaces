@@ -83,7 +83,7 @@ describe("folder icon ids", () => {
 });
 
 describe("every icon id has its SVG", () => {
-  const dir = join(import.meta.dirname, "..", "..", "mods", "my-files", "icons");
+  const dir = join(import.meta.dirname, "..", "..", "mods", "editor-files", "icons");
   const light = table.light;
   const ids = new Set<string>([table.file, table.folder]);
   for (const map of [table.fileNames, table.fileExtensions, table.folderNames, light.fileNames, light.fileExtensions, light.folderNames]) {

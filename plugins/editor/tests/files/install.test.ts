@@ -17,8 +17,8 @@ const write = (path: string, text: string) => {
   mkdirSync(join(path, ".."), { recursive: true });
   writeFileSync(path, text);
 };
-const source = (name: string) => join(repo, "mods", "my-files", name);
-const target = (name = "") => join(home, "mods", "my-files", name);
+const source = (name: string) => join(repo, "mods", "editor-files", name);
+const target = (name = "") => join(home, "mods", "editor-files", name);
 const editorSource = (name: string) => join(repo, "mods", "editor", name);
 const editorTarget = (name = "") => join(home, "mods", "editor", name);
 const install = (...args: string[]) => spawnSync("sh", [join(repo, "bin", "install-files"), ...args], { encoding: "utf8" });
@@ -40,19 +40,19 @@ beforeEach(() => {
   for (const name of ["editor/main.js", "editor/pane.js", "format/run.js"]) write(editorSource(name), `built ${name}`);
   for (const name of ["editor/pane.d.ts", "jsconfig.json", "editor/pane.test.js"]) write(editorSource(name), "not shipped");
   for (const name of ["gpui-kit.d.ts", "jsconfig.json", "files/gpui-kit.d.ts", "files/tree.d.ts", "files/tree.test.js"]) write(source(name), "not shipped");
-  for (const mod of ["my-changes", "my-diff"]) for (const name of ["main.js", "mod.json"]) write(join(repo, "mods", mod, name), `src ${mod} ${name}`);
-  write(join(repo, "mods", "my-changes", "list", "main.js"), "built list/main.js");
-  write(join(repo, "mods", "my-changes", "gpui-kit.d.ts"), "not shipped");
-  write(join(repo, "mods", "my-diff", "changes", "pane.js"), "built changes/pane.js");
-  write(join(repo, "mods", "my-diff", "changes", "pane.test.js"), "not shipped");
-  write(join(repo, "mods", "my-diff", "vendor", "highlight.js"), "vendored highlight.js");
-  write(join(repo, "mods", "my-diff", "vendor", "LICENSE-highlight.js.txt"), "BSD-3-Clause");
+  for (const mod of ["editor-changes", "editor-diff"]) for (const name of ["main.js", "mod.json"]) write(join(repo, "mods", mod, name), `src ${mod} ${name}`);
+  write(join(repo, "mods", "editor-changes", "list", "main.js"), "built list/main.js");
+  write(join(repo, "mods", "editor-changes", "gpui-kit.d.ts"), "not shipped");
+  write(join(repo, "mods", "editor-diff", "changes", "pane.js"), "built changes/pane.js");
+  write(join(repo, "mods", "editor-diff", "changes", "pane.test.js"), "not shipped");
+  write(join(repo, "mods", "editor-diff", "vendor", "highlight.js"), "vendored highlight.js");
+  write(join(repo, "mods", "editor-diff", "vendor", "LICENSE-highlight.js.txt"), "BSD-3-Clause");
   mkdirSync(home, { recursive: true });
 });
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-describe("installing my-files", () => {
+describe("installing editor-files", () => {
   it("copies the built mod into a new real folder and marks it with the project name", () => {
     const run = install(home);
     assert.equal(run.status, 0, run.stderr);
@@ -69,7 +69,7 @@ describe("installing my-files", () => {
 
   it("replaces a link into the repo with a real folder and leaves the repo files untouched", () => {
     mkdirSync(join(home, "mods"));
-    symlinkSync(join(repo, "mods", "my-files"), target());
+    symlinkSync(join(repo, "mods", "editor-files"), target());
     const run = install(home);
     assert.equal(run.status, 0, run.stderr);
     assert.equal(lstatSync(target()).isSymbolicLink(), false);
@@ -235,14 +235,14 @@ describe("installing my-files", () => {
 
   it("refuses a link into a sibling folder whose name begins with the repo's name and leaves it untouched", () => {
     const sibling = join(root, "repo-old");
-    mkdirSync(join(sibling, "mods", "my-files"), { recursive: true });
-    writeFileSync(join(sibling, "mods", "my-files", "keep.txt"), "kept");
+    mkdirSync(join(sibling, "mods", "editor-files"), { recursive: true });
+    writeFileSync(join(sibling, "mods", "editor-files", "keep.txt"), "kept");
     mkdirSync(join(home, "mods"));
-    symlinkSync(join(sibling, "mods", "my-files"), target());
+    symlinkSync(join(sibling, "mods", "editor-files"), target());
     const run = install(home);
     assert.notEqual(run.status, 0);
     assert.equal(lstatSync(target()).isSymbolicLink(), true);
-    assert.deepEqual(readdirSync(join(sibling, "mods", "my-files")), ["keep.txt"]);
+    assert.deepEqual(readdirSync(join(sibling, "mods", "editor-files")), ["keep.txt"]);
   });
 
   it("recognises its own copy on the next run after a copy that failed partway", () => {
@@ -362,30 +362,30 @@ describe("installing my-files", () => {
 
 const modTarget = (mod: string) => (name = "") => join(home, "mods", mod, name);
 
-describe("installing my-changes and my-diff", () => {
+describe("installing editor-changes and editor-diff", () => {
   it("copies each mod's top-level files and its built folder as real folders marked with the project name", () => {
     const run = install(home);
     assert.equal(run.status, 0, run.stderr);
-    for (const mod of ["my-changes", "my-diff"]) assert.equal(lstatSync(modTarget(mod)()).isSymbolicLink(), false);
-    assert.deepEqual(tree(modTarget("my-changes")()), [".installed-from", "list/main.js", "main.js", "mod.json"].sort());
-    assert.deepEqual(tree(modTarget("my-diff")()), [".installed-from", "changes/pane.js", "main.js", "mod.json", "vendor/LICENSE-highlight.js.txt", "vendor/highlight.js"].sort());
-    assert.equal(readFileSync(modTarget("my-changes")(".installed-from"), "utf8"), "herdr-workspaces");
-    assert.equal(readFileSync(modTarget("my-diff")(".installed-from"), "utf8"), "herdr-workspaces");
+    for (const mod of ["editor-changes", "editor-diff"]) assert.equal(lstatSync(modTarget(mod)()).isSymbolicLink(), false);
+    assert.deepEqual(tree(modTarget("editor-changes")()), [".installed-from", "list/main.js", "main.js", "mod.json"].sort());
+    assert.deepEqual(tree(modTarget("editor-diff")()), [".installed-from", "changes/pane.js", "main.js", "mod.json", "vendor/LICENSE-highlight.js.txt", "vendor/highlight.js"].sort());
+    assert.equal(readFileSync(modTarget("editor-changes")(".installed-from"), "utf8"), "herdr-workspaces");
+    assert.equal(readFileSync(modTarget("editor-diff")(".installed-from"), "utf8"), "herdr-workspaces");
   });
 
   it("replaces them on a rerun and removes a file gone from the source", () => {
-    write(join(repo, "mods", "my-diff", "changes", "extra.js"), "extra");
+    write(join(repo, "mods", "editor-diff", "changes", "extra.js"), "extra");
     assert.equal(install(home).status, 0);
-    assert.ok(existsSync(modTarget("my-diff")("changes/extra.js")));
-    write(join(repo, "mods", "my-changes", "list", "main.js"), "rebuilt");
-    rmSync(join(repo, "mods", "my-diff", "changes", "extra.js"));
+    assert.ok(existsSync(modTarget("editor-diff")("changes/extra.js")));
+    write(join(repo, "mods", "editor-changes", "list", "main.js"), "rebuilt");
+    rmSync(join(repo, "mods", "editor-diff", "changes", "extra.js"));
     assert.equal(install(home).status, 0);
-    assert.equal(readFileSync(modTarget("my-changes")("list/main.js"), "utf8"), "rebuilt");
-    assert.equal(existsSync(modTarget("my-diff")("changes/extra.js")), false);
+    assert.equal(readFileSync(modTarget("editor-changes")("list/main.js"), "utf8"), "rebuilt");
+    assert.equal(existsSync(modTarget("editor-diff")("changes/extra.js")), false);
   });
 
   it("refuses when the vendored highlighter is missing from the build output, names npm run build and writes nothing", () => {
-    const vendored = join(repo, "mods", "my-diff", "vendor", "highlight.js");
+    const vendored = join(repo, "mods", "editor-diff", "vendor", "highlight.js");
     rmSync(vendored);
     const run = install(home);
     assert.notEqual(run.status, 0);
@@ -395,7 +395,7 @@ describe("installing my-changes and my-diff", () => {
   });
 
   it("refuses when either build output is missing and writes nothing", () => {
-    for (const missing of [join(repo, "mods", "my-changes", "list", "main.js"), join(repo, "mods", "my-diff", "changes", "pane.js")]) {
+    for (const missing of [join(repo, "mods", "editor-changes", "list", "main.js"), join(repo, "mods", "editor-diff", "changes", "pane.js")]) {
       const saved = readFileSync(missing, "utf8");
       rmSync(missing);
       const run = install(home);
@@ -408,7 +408,7 @@ describe("installing my-changes and my-diff", () => {
 });
 
 describe("which marker counts as the project's", () => {
-  const mods: [string, (name?: string) => string][] = [["my-files", target], ["editor", editorTarget], ["my-changes", modTarget("my-changes")], ["my-diff", modTarget("my-diff")]];
+  const mods: [string, (name?: string) => string][] = [["editor-files", target], ["editor", editorTarget], ["editor-changes", modTarget("editor-changes")], ["editor-diff", modTarget("editor-diff")]];
   const replaceable: [string, () => string][] = [
     ["the project name", () => "herdr-workspaces"],
     ["another absolute path", () => "/some/other/repo"],
@@ -455,7 +455,7 @@ describe("which marker counts as the project's", () => {
         assert.match(run.stderr, /refusing/);
         assert.deepEqual(tree(where()), before);
         assert.equal(readFileSync(where("keep.txt"), "utf8"), "kept");
-        for (const other of ["editor", "my-files", "my-changes", "my-diff"].filter(m => m !== mod)) {
+        for (const other of ["editor", "editor-files", "editor-changes", "editor-diff"].filter(m => m !== mod)) {
           assert.equal(existsSync(join(home, "mods", other)), false, other);
         }
       });
@@ -467,8 +467,8 @@ describe("which marker counts as the project's", () => {
     assert.equal(install(home).status, 0);
     assert.equal(readFileSync(editorTarget(".installed-from"), "utf8"), "herdr-workspaces");
     assert.equal(readFileSync(target(".installed-from"), "utf8"), "herdr-workspaces");
-    assert.equal(readFileSync(modTarget("my-changes")(".installed-from"), "utf8"), "herdr-workspaces");
-    assert.equal(readFileSync(modTarget("my-diff")(".installed-from"), "utf8"), "herdr-workspaces");
+    assert.equal(readFileSync(modTarget("editor-changes")(".installed-from"), "utf8"), "herdr-workspaces");
+    assert.equal(readFileSync(modTarget("editor-diff")(".installed-from"), "utf8"), "herdr-workspaces");
   });
 
   it("replaces the copies made from one checkout when installing from another", () => {
@@ -477,15 +477,15 @@ describe("which marker counts as the project's", () => {
     mkdirSync(join(second, "bin"), { recursive: true });
     copyFileSync(script, join(second, "bin", "install-files"));
     for (const name of ["main.js", "mod.json"]) {
-      write(join(second, "mods", "my-files", name), "second");
+      write(join(second, "mods", "editor-files", name), "second");
       write(join(second, "mods", "editor", name), "second");
     }
-    write(join(second, "mods", "my-files", "files", "main.js"), "second");
+    write(join(second, "mods", "editor-files", "files", "main.js"), "second");
     write(join(second, "mods", "editor", "editor", "main.js"), "second");
-    for (const mod of ["my-changes", "my-diff"]) for (const name of ["main.js", "mod.json"]) write(join(second, "mods", mod, name), "second");
-    write(join(second, "mods", "my-changes", "list", "main.js"), "second");
-    write(join(second, "mods", "my-diff", "changes", "pane.js"), "second");
-    write(join(second, "mods", "my-diff", "vendor", "highlight.js"), "second");
+    for (const mod of ["editor-changes", "editor-diff"]) for (const name of ["main.js", "mod.json"]) write(join(second, "mods", mod, name), "second");
+    write(join(second, "mods", "editor-changes", "list", "main.js"), "second");
+    write(join(second, "mods", "editor-diff", "changes", "pane.js"), "second");
+    write(join(second, "mods", "editor-diff", "vendor", "highlight.js"), "second");
     const run = spawnSync("sh", [join(second, "bin", "install-files"), home], { encoding: "utf8" });
     assert.equal(run.status, 0, run.stderr);
     assert.equal(readFileSync(target("main.js"), "utf8"), "second");

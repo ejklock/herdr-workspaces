@@ -9,13 +9,12 @@ import type { Row, Cell } from "./diff.ts";
 import { rowSpans, wrapPieces, mergeSpans, type Segment, type Span } from "./words.ts";
 import { syntaxLines, syntaxPalette, sideTexts, type SyntaxSpan } from "./syntax.ts";
 import hljs from "../vendor/highlight.js";
+import { TARGETS_KEY, WRAP_KEY, EARLIER_TARGETS_KEY, EARLIER_WRAP_KEY, renamedKey } from "./rows.ts";
 import { diffTints, type DiffTints, type Tint } from "./tints.ts";
 
 type Hex = `#${string}`;
 type Colors = Record<string, string>;
 
-const TARGETS_KEY = "my-diff.targets";
-const WRAP_KEY = "my-diff.wrap";
 const CONTEXT = 3;
 const ROW_HEIGHT = 20;
 const BAND_WIDTH = 18;
@@ -49,7 +48,8 @@ export default class Diff extends View {
     cx.timer.every(10000, cx => { if (reloadsOnTick(this.target, this.loading)) this.reload(cx); });
   }
 
-  private current(): DiffTarget | undefined { return targetToShow(shared(TARGETS_KEY), props(), focused()?.space); }
+  private wraps(): boolean { return wrapsLines(renamedKey(shared(WRAP_KEY), shared(EARLIER_WRAP_KEY))); }
+  private current(): DiffTarget | undefined { return targetToShow(renamedKey(shared(TARGETS_KEY), shared(EARLIER_TARGETS_KEY)), props(), focused()?.space); }
 
   /** Loads again when the target to show is not the one shown. */
   private follow(cx: AsyncContext | Context): void {
@@ -111,7 +111,7 @@ export default class Diff extends View {
   }
 
   private toggleWrap(cx: Context): void {
-    setShared(WRAP_KEY, !wrapsLines(shared(WRAP_KEY)));
+    setShared(WRAP_KEY, !this.wraps());
     cx.notify();
   }
 
@@ -168,7 +168,7 @@ export default class Diff extends View {
         .child(div().flex_none().text_color(hex(t, "dim")).child(position))
         .child(this.button("diff-previous", "\u2191", can.previous, t, cx => this.move("previous", cx)))
         .child(this.button("diff-next", "\u2193", can.next, t, cx => this.move("next", cx)))
-        .child(this.button("diff-wrap", "\u23CE", true, t, cx => this.toggleWrap(cx), wrapsLines(shared(WRAP_KEY)) ? "selected" : "raised"));
+        .child(this.button("diff-wrap", "\u23CE", true, t, cx => this.toggleWrap(cx), this.wraps() ? "selected" : "raised"));
     }
     if (this.target && !this.deleted) bar.child(this.button("diff-open", "\u2197", true, t, cx => this.openInEditor(cx)));
     return bar;
@@ -272,7 +272,7 @@ export default class Diff extends View {
     const tints = diffTints(t);
     const palette = syntaxPalette(t);
     const current = currentBlock(this.shown, this.cursor);
-    const wrap = wrapsLines(shared(WRAP_KEY));
+    const wrap = this.wraps();
     const single = isNewFile(this.rows);
     const font = String(settings()["font_family"] ?? "JetBrains Mono");
     const marks = this.message === undefined ? rulerMarks(this.shown, this.bodyHeight) : [];

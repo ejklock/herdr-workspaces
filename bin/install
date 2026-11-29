@@ -144,8 +144,8 @@ copy_layout() {
   files_mod=files
   changes_mod=changes
   if [ "$with_editor" = 1 ]; then
-    files_mod=my-files
-    changes_mod=my-changes
+    files_mod=editor-files
+    changes_mod=editor-changes
   fi
   tabs_mod=tabs
   if [ -d "$home/mods/auto-tabs" ]; then tabs_mod=auto-tabs; fi

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { asTarget, reloadsOnTick, targetToShow, differsFrom, displayRows, hiddenLabel, loadView, untrackedRows, DIFF_FLAGS, type DiffTarget, type Loader } from "../../src/changes/rows.ts";
+import { asTarget, reloadsOnTick, targetToShow, differsFrom, displayRows, hiddenLabel, loadView, untrackedRows, DIFF_FLAGS, type DiffTarget, type Loader, renamedKey } from "../../src/changes/rows.ts";
 import type { Row } from "../../src/changes/diff.ts";
 
 const target: DiffTarget = { root: "/w", path: "src/a.ts", on: "box", seq: 1 };
@@ -413,3 +413,15 @@ describe("change rows keep their block number", () => {
   });
 });
 
+
+describe("renamed key", () => {
+  const map = { a: 1 };
+  const earlierMap = { b: 2 };
+  it("keeps a new false over an old true", () => assert.equal(renamedKey(false, true), false));
+  it("keeps a new true over an old false", () => assert.equal(renamedKey(true, false), true));
+  it("falls back to the old false when the new value is undefined", () => assert.equal(renamedKey(undefined, false), false));
+  it("falls back to the old false when the new value is null", () => assert.equal(renamedKey(null, false), false));
+  it("gives undefined when both are undefined", () => assert.equal(renamedKey(undefined, undefined), undefined));
+  it("keeps the new map over the old map", () => assert.equal(renamedKey(map, earlierMap), map));
+  it("falls back to the old map when the new value is undefined", () => assert.equal(renamedKey(undefined, earlierMap), earlierMap));
+});

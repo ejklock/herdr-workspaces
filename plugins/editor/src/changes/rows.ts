@@ -3,6 +3,19 @@ import { foldRows, parseDiff, type Cell, type Row } from "./diff.ts";
 /** The file the list picked; declared here and in the list mod, because a mod cannot import from another mod's folder. */
 export type DiffTarget = { root: string; path: string; on: string | null; seq: number };
 
+/** The shared keys of the diff pane: the target map the list writes and the wrap choice the pane writes. Declared here and in the list mod, because a mod cannot import from another mod's folder. */
+export const TARGETS_KEY = "editor-diff.targets";
+export const WRAP_KEY = "editor-diff.wrap";
+
+/** The keys the same values were stored under before the rename; read only while the new key holds nothing, never written. */
+export const EARLIER_TARGETS_KEY = "my-diff.targets";
+export const EARLIER_WRAP_KEY = "my-diff.wrap";
+
+/** What a reader uses for a value stored under a renamed key: the new key's value, even when it is false, else the earlier key's. Same rule as in the list mod, declared in both because a mod cannot import from another mod's folder. */
+export function renamedKey<T>(current: T | null | undefined, earlier: T | undefined): T | undefined {
+  return current ?? earlier;
+}
+
 /** The target in a shared slot or in props, or undefined when the value is not one. */
 export function asTarget(value: unknown): DiffTarget | undefined {
   if (typeof value !== "object" || value === null) return undefined;

@@ -4,7 +4,7 @@ import type { Context, AsyncContext } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import type { FocusHandle } from "gpui";
 import { spaces, panes, focused, exec, run, shared, setShared, watchFolder, theme } from "herdr";
-import { diffTarget, nextTargets, paneProps, panelLocation, totals, untrackedAdds, TARGETS_KEY } from "./target.ts";
+import { diffTarget, nextTargets, paneProps, panelLocation, totals, untrackedAdds, renamedKey, TARGETS_KEY, EARLIER_TARGETS_KEY } from "./target.ts";
 import { LIMIT, STATUS_ARGS, addStats, changeList, commitSteps, emptyMessage, numstatArgs, untrackedPaths, type FileChange, type Stat } from "./status.ts";
 
 type Hex = `#${string}`;
@@ -157,15 +157,15 @@ export default class Changes extends View {
     const f = focused();
     if (!f || this.root === null) return;
     this.selected = path; this.note = null;
-    const targets = nextTargets(shared(TARGETS_KEY), f.space, { root: this.root, path, on: this.on }, spaces().map(s => s.id));
+    const targets = nextTargets(renamedKey(shared(TARGETS_KEY), shared(EARLIER_TARGETS_KEY)), f.space, { root: this.root, path, on: this.on }, spaces().map(s => s.id));
     const target = targets[f.space]!;
     const tabs = spaces().find(s => s.id === f.space)?.tabs.map(t => t.id) ?? [];
     const action = diffTarget({ panes: panes(), focused: { tab: f.tab, pane: f.pane }, tabs });
     try {
       setShared(TARGETS_KEY, targets);
       if (action?.kind === "focus") run("pane.focus", { pane: action.pane });
-      else if (action?.kind === "split") run("pane.split", { direction: "right", pane: action.pane, mod: "my-diff", props: paneProps(f.space, target) });
-      else if (action?.kind === "tab") run("tab.new", { mod: "my-diff", props: paneProps(f.space, target) });
+      else if (action?.kind === "split") run("pane.split", { direction: "right", pane: action.pane, mod: "editor-diff", props: paneProps(f.space, target) });
+      else if (action?.kind === "tab") run("tab.new", { mod: "editor-diff", props: paneProps(f.space, target) });
     } catch (e) { this.note = `Cannot open the diff: ${String(e)}`; }
     cx.notify();
   }

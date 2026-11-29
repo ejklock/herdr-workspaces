@@ -30,14 +30,14 @@ for (const f of ["editor/main.js", "format/run.js"]) {
   mkdirSync("mods/editor/" + f.split("/")[0], { recursive: true });
   writeFileSync("mods/editor/" + f, "built " + f);
 }
-mkdirSync("mods/my-files/files", { recursive: true });
-writeFileSync("mods/my-files/files/main.js", "built files/main.js");
-mkdirSync("mods/my-changes/list", { recursive: true });
-writeFileSync("mods/my-changes/list/main.js", "built list/main.js");
-mkdirSync("mods/my-diff/changes", { recursive: true });
-writeFileSync("mods/my-diff/changes/pane.js", "built changes/pane.js");
-mkdirSync("mods/my-diff/vendor", { recursive: true });
-writeFileSync("mods/my-diff/vendor/highlight.js", "vendored highlight.js");
+mkdirSync("mods/editor-files/files", { recursive: true });
+writeFileSync("mods/editor-files/files/main.js", "built files/main.js");
+mkdirSync("mods/editor-changes/list", { recursive: true });
+writeFileSync("mods/editor-changes/list/main.js", "built list/main.js");
+mkdirSync("mods/editor-diff/changes", { recursive: true });
+writeFileSync("mods/editor-diff/changes/pane.js", "built changes/pane.js");
+mkdirSync("mods/editor-diff/vendor", { recursive: true });
+writeFileSync("mods/editor-diff/vendor/highlight.js", "vendored highlight.js");
 `;
 
 // A copy of the repository with a plugin whose build writes small files, so a test can alter the
@@ -54,13 +54,13 @@ function stubRepo({ layoutText = repoLayout, build = "node build.mjs" } = {}) {
   for (const [path, text] of [
     ["mods/editor/main.js", "export { default } from './editor/main.js';"],
     ["mods/editor/mod.json", "{}"],
-    ["mods/my-files/main.js", "export {};"],
-    ["mods/my-files/mod.json", "{}"],
-    ["mods/my-files/icons/a.svg", "<svg/>"],
-    ["mods/my-changes/main.js", "export {};"],
-    ["mods/my-changes/mod.json", "{}"],
-    ["mods/my-diff/main.js", "export {};"],
-    ["mods/my-diff/mod.json", "{}"],
+    ["mods/editor-files/main.js", "export {};"],
+    ["mods/editor-files/mod.json", "{}"],
+    ["mods/editor-files/icons/a.svg", "<svg/>"],
+    ["mods/editor-changes/main.js", "export {};"],
+    ["mods/editor-changes/mod.json", "{}"],
+    ["mods/editor-diff/main.js", "export {};"],
+    ["mods/editor-diff/mod.json", "{}"],
   ]) {
     mkdirSync(join(plugin, path, ".."), { recursive: true });
     writeFileSync(join(plugin, path), text);
@@ -116,12 +116,12 @@ afterEach(() => {
   for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-test("with no flag the workspaces, editor, my-files, my-changes and my-diff mods are copied as real folders each carrying its marker", () => {
+test("with no flag the workspaces, editor, editor-files, editor-changes and editor-diff mods are copied as real folders each carrying its marker", () => {
   const home = freshHome();
   const stub = stubRepo();
   const run = install(home, { installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
-  for (const mod of ["workspaces", "editor", "my-files", "my-changes", "my-diff"]) {
+  for (const mod of ["workspaces", "editor", "editor-files", "editor-changes", "editor-diff"]) {
     const dir = join(home, "mods", mod);
     assert.equal(lstatSync(dir).isSymbolicLink(), false);
     assert.equal(readFileSync(join(dir, ".installed-from"), "utf8"), "herdr-workspaces");
@@ -129,25 +129,25 @@ test("with no flag the workspaces, editor, my-files, my-changes and my-diff mods
   assert.ok(existsSync(join(home, "mods", "workspaces", "main.js")));
   assert.equal(readFileSync(join(home, "mods", "editor", "editor", "main.js"), "utf8"), "built editor/main.js");
   assert.equal(readFileSync(join(home, "mods", "editor", "format", "run.js"), "utf8"), "built format/run.js");
-  assert.equal(readFileSync(join(home, "mods", "my-files", "files", "main.js"), "utf8"), "built files/main.js");
-  assert.ok(existsSync(join(home, "mods", "my-files", "icons", "a.svg")));
-  assert.equal(readFileSync(join(home, "mods", "my-changes", "list", "main.js"), "utf8"), "built list/main.js");
-  assert.equal(readFileSync(join(home, "mods", "my-diff", "changes", "pane.js"), "utf8"), "built changes/pane.js");
-  assert.ok(existsSync(join(home, "mods", "my-changes", "mod.json")));
-  assert.ok(existsSync(join(home, "mods", "my-diff", "mod.json")));
+  assert.equal(readFileSync(join(home, "mods", "editor-files", "files", "main.js"), "utf8"), "built files/main.js");
+  assert.ok(existsSync(join(home, "mods", "editor-files", "icons", "a.svg")));
+  assert.equal(readFileSync(join(home, "mods", "editor-changes", "list", "main.js"), "utf8"), "built list/main.js");
+  assert.equal(readFileSync(join(home, "mods", "editor-diff", "changes", "pane.js"), "utf8"), "built changes/pane.js");
+  assert.ok(existsSync(join(home, "mods", "editor-changes", "mod.json")));
+  assert.ok(existsSync(join(home, "mods", "editor-diff", "mod.json")));
 });
 
-test("the installed layout swaps only the Files and Changes mods to my-files and my-changes", () => {
+test("the installed layout swaps only the Files and Changes mods to editor-files and editor-changes", () => {
   const home = freshHome();
   const run = install(home, { installScript: stubRepo().script });
   assert.equal(run.status, 0, run.stderr);
   const diff = lineDiff(repoLayout, installedLayout(home));
   assert.deepEqual(diff.map(([from, to]) => [from.trim(), to.trim()]), [
-    ['"mod": "files"', '"mod": "my-files"'],
-    ['"mod": "changes"', '"mod": "my-changes"'],
+    ['"mod": "files"', '"mod": "editor-files"'],
+    ['"mod": "changes"', '"mod": "editor-changes"'],
   ]);
-  assert.match(run.stdout, /my-files/);
-  assert.match(run.stdout, /my-changes/);
+  assert.match(run.stdout, /editor-files/);
+  assert.match(run.stdout, /editor-changes/);
   assert.match(installedLayout(home), /"id": "files"/);
   assert.match(installedLayout(home), /"active": "sidebar-spaces"/);
 });
@@ -276,13 +276,13 @@ test("rerunning updates a copy in place and removes a file gone from the source"
   assert.equal(install(home, { installScript: stub.script }).status, 0);
   assert.ok(existsSync(join(home, "mods", "workspaces", "extra.js")));
   rmSync(join(stub.copy, "mods", "workspaces", "extra.js"));
-  rmSync(join(stub.plugin, "mods", "my-files", "icons", "a.svg"));
-  writeFileSync(join(stub.plugin, "mods", "my-files", "main.js"), "changed");
+  rmSync(join(stub.plugin, "mods", "editor-files", "icons", "a.svg"));
+  writeFileSync(join(stub.plugin, "mods", "editor-files", "main.js"), "changed");
   const run = install(home, { installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
   assert.ok(!existsSync(join(home, "mods", "workspaces", "extra.js")));
-  assert.ok(!existsSync(join(home, "mods", "my-files", "icons", "a.svg")));
-  assert.equal(readFileSync(join(home, "mods", "my-files", "main.js"), "utf8"), "changed");
+  assert.ok(!existsSync(join(home, "mods", "editor-files", "icons", "a.svg")));
+  assert.equal(readFileSync(join(home, "mods", "editor-files", "main.js"), "utf8"), "changed");
   assert.equal(installedLayout(home), first);
 });
 
@@ -311,12 +311,12 @@ test("a rerun over its own copy keeps every marker as the project name", () => {
   assert.equal(install(home, { installScript: stub.script }).status, 0);
   const run = install(home, { installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
-  for (const mod of ["workspaces", "editor", "my-files", "my-changes", "my-diff"]) {
+  for (const mod of ["workspaces", "editor", "editor-files", "editor-changes", "editor-diff"]) {
     assert.equal(readFileSync(join(home, "mods", mod, ".installed-from"), "utf8"), "herdr-workspaces");
   }
 });
 
-test("without editor leaves the editor, my-files, my-changes and my-diff copies of an earlier full install on disk and puts the layout back on files and changes", () => {
+test("without editor leaves the editor, editor-files, editor-changes and editor-diff copies of an earlier full install on disk and puts the layout back on files and changes", () => {
   const home = freshHome();
   const stub = stubRepo();
   assert.equal(install(home, { installScript: stub.script }).status, 0);
@@ -324,11 +324,11 @@ test("without editor leaves the editor, my-files, my-changes and my-diff copies 
   writeFileSync(join(stub.plugin, "mods", "editor", "main.js"), "changed after the first install");
   const run = install(home, { args: ["--without", "editor"], installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(readdirSync(join(home, "mods")).sort(), ["editor", "my-changes", "my-diff", "my-files", "workspaces"]);
+  assert.deepEqual(readdirSync(join(home, "mods")).sort(), ["editor", "editor-changes", "editor-diff", "editor-files", "workspaces"]);
   assert.equal(readFileSync(join(home, "mods", "editor", "main.js"), "utf8"), "export { default } from './editor/main.js';");
-  assert.ok(existsSync(join(home, "mods", "my-files", "files", "main.js")));
-  assert.ok(existsSync(join(home, "mods", "my-changes", "list", "main.js")));
-  assert.ok(existsSync(join(home, "mods", "my-diff", "changes", "pane.js")));
+  assert.ok(existsSync(join(home, "mods", "editor-files", "files", "main.js")));
+  assert.ok(existsSync(join(home, "mods", "editor-changes", "list", "main.js")));
+  assert.ok(existsSync(join(home, "mods", "editor-diff", "changes", "pane.js")));
   assert.equal(installedLayout(home), repoLayout);
   assert.ok(!existsSync(join(stub.plugin, "build-ran")));
 });
@@ -361,7 +361,7 @@ test("an earlier workspaces.json made by this script is replaced by Workspaces.j
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(readdirSync(join(home, "layouts")), ["Workspaces.json"]);
   assert.equal(installedLayout(home).includes("earlier content"), false);
-  assert.match(installedLayout(home), /"mod": "my-files"/);
+  assert.match(installedLayout(home), /"mod": "editor-files"/);
 });
 
 test("a second install writes Workspaces.json in place: same inode, new content", () => {
@@ -375,7 +375,7 @@ test("a second install writes Workspaces.json in place: same inode, new content"
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(readdirSync(join(home, "layouts")), ["Workspaces.json"]);
   assert.equal(statSync(file).ino, inode);
-  assert.equal(installedLayout(home), (repoLayout + "\n").replace('"mod": "files"', '"mod": "my-files"').replace('"mod": "changes"', '"mod": "my-changes"'));
+  assert.equal(installedLayout(home), (repoLayout + "\n").replace('"mod": "files"', '"mod": "editor-files"').replace('"mod": "changes"', '"mod": "editor-changes"'));
 });
 
 test("a Workspaces.json symlink into this repository is replaced by a plain file", () => {
@@ -388,7 +388,7 @@ test("a Workspaces.json symlink into this repository is replaced by a plain file
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(readdirSync(join(home, "layouts")), ["Workspaces.json"]);
   assert.equal(lstatSync(file).isSymbolicLink(), false);
-  assert.match(installedLayout(home), /"mod": "my-files"/);
+  assert.match(installedLayout(home), /"mod": "editor-files"/);
   assert.equal(readFileSync(join(stub.copy, "layouts", "Workspaces.json"), "utf8"), repoLayout);
 });
 
@@ -487,7 +487,7 @@ test("no app home, two app homes and an app home that is not a folder are refuse
   assertNothingWritten(other);
 });
 
-for (const mod of ["editor", "my-files", "my-changes", "my-diff"]) {
+for (const mod of ["editor", "editor-files", "editor-changes", "editor-diff"]) {
   test(`a ${mod} link pointing outside the repository is refused and nothing is written`, () => {
     const home = freshHome();
     const elsewhere = scratchDir("install-elsewhere-");
@@ -588,16 +588,16 @@ test("an install from a second checkout replaces the copy made from the first an
   const second = stubRepo();
   writeFileSync(join(first.copy, "mods", "workspaces", "only-first.js"), "x");
   writeFileSync(join(second.copy, "mods", "workspaces", "main.js"), "from second");
-  writeFileSync(join(second.plugin, "mods", "my-files", "main.js"), "from second");
-  writeFileSync(join(second.plugin, "mods", "my-changes", "main.js"), "from second");
+  writeFileSync(join(second.plugin, "mods", "editor-files", "main.js"), "from second");
+  writeFileSync(join(second.plugin, "mods", "editor-changes", "main.js"), "from second");
   assert.equal(install(home, { installScript: first.script }).status, 0);
   const run = install(home, { installScript: second.script });
   assert.equal(run.status, 0, run.stderr);
   assert.ok(!existsSync(join(home, "mods", "workspaces", "only-first.js")));
   assert.equal(readFileSync(join(home, "mods", "workspaces", "main.js"), "utf8"), "from second");
-  assert.equal(readFileSync(join(home, "mods", "my-files", "main.js"), "utf8"), "from second");
-  assert.equal(readFileSync(join(home, "mods", "my-changes", "main.js"), "utf8"), "from second");
-  for (const mod of ["workspaces", "editor", "my-files", "my-changes", "my-diff"]) {
+  assert.equal(readFileSync(join(home, "mods", "editor-files", "main.js"), "utf8"), "from second");
+  assert.equal(readFileSync(join(home, "mods", "editor-changes", "main.js"), "utf8"), "from second");
+  for (const mod of ["workspaces", "editor", "editor-files", "editor-changes", "editor-diff"]) {
     assert.equal(readFileSync(join(home, "mods", mod, ".installed-from"), "utf8"), "herdr-workspaces");
   }
 });
@@ -614,9 +614,9 @@ test("the real repository installs every mod with its built output", () => {
   const run = install(home);
   assert.equal(run.status, 0, run.stderr);
   const mods = join(home, "mods");
-  assert.deepEqual(readdirSync(mods).sort(), ["editor", "my-changes", "my-diff", "my-files", "workspaces"]);
-  for (const path of ["editor/editor/main.js", "editor/format/index.js", "my-files/files/main.js", "my-files/icons", "my-changes/list/main.js", "my-diff/changes/pane.js", "workspaces/main.js"]) {
+  assert.deepEqual(readdirSync(mods).sort(), ["editor", "editor-changes", "editor-diff", "editor-files", "workspaces"]);
+  for (const path of ["editor/editor/main.js", "editor/format/index.js", "editor-files/files/main.js", "editor-files/icons", "editor-changes/list/main.js", "editor-diff/changes/pane.js", "workspaces/main.js"]) {
     assert.ok(existsSync(join(mods, path)), path);
   }
-  assert.match(installedLayout(home), /"mod": "my-files"/);
+  assert.match(installedLayout(home), /"mod": "editor-files"/);
 });

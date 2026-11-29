@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { diffTarget, nextSeq, nextTargets, paneProps, panelLocation, untrackedAdds, totals } from "../../src/list/target.ts";
+import { diffTarget, renamedKey, nextSeq, nextTargets, paneProps, panelLocation, untrackedAdds, totals } from "../../src/list/target.ts";
 
 type Call = { command: string; args: string[] | undefined; options: { cwd?: string; on?: string | null } | undefined };
 type Result = { code: number; stdout: string; stderr: string };
@@ -118,38 +118,38 @@ describe("opening a changed file in the diff pane", () => {
   });
 
   it("focuses the diff pane of the focused tab", () => {
-    const panes = [pane("p1", "t1"), pane("d1", "t1", "my-diff")];
+    const panes = [pane("p1", "t1"), pane("d1", "t1", "editor-diff")];
     assert.deepEqual(diffTarget({ panes, focused: { tab: "t1", pane: "p1" } }), { kind: "focus", pane: "d1" });
   });
 
   it("focuses the first diff pane when the tab has two", () => {
-    const panes = [pane("p1", "t1"), pane("d2", "t1", "my-diff"), pane("d3", "t1", "my-diff")];
+    const panes = [pane("p1", "t1"), pane("d2", "t1", "editor-diff"), pane("d3", "t1", "editor-diff")];
     assert.deepEqual(diffTarget({ panes, focused: { tab: "t1", pane: "p1" } }), { kind: "focus", pane: "d2" });
   });
 
   it("focuses the diff pane itself when it has focus, so clicks keep one pane", () => {
-    const panes = [pane("p1", "t1"), pane("d1", "t1", "my-diff")];
+    const panes = [pane("p1", "t1"), pane("d1", "t1", "editor-diff")];
     assert.deepEqual(diffTarget({ panes, focused: { tab: "t1", pane: "d1" } }), { kind: "focus", pane: "d1" });
   });
 
   it("focuses the diff pane of the focused tab when a layout block has focus", () => {
-    const panes = [pane("p1", "t1"), pane("d1", "t1", "my-diff")];
+    const panes = [pane("p1", "t1"), pane("d1", "t1", "editor-diff")];
     assert.deepEqual(diffTarget({ panes, focused: { tab: "t1", pane: null } }), { kind: "focus", pane: "d1" });
   });
 
   it("focuses the diff pane of another tab of the focused space", () => {
-    const panes = [pane("p1", "t1"), pane("d1", "t2", "my-diff")];
+    const panes = [pane("p1", "t1"), pane("d1", "t2", "editor-diff")];
     assert.deepEqual(diffTarget({ panes, focused: { tab: "t1", pane: "p1" }, tabs: ["t1", "t2"] }), { kind: "focus", pane: "d1" });
     assert.deepEqual(diffTarget({ panes, focused: { tab: "t1", pane: null }, tabs: ["t1", "t2"] }), { kind: "focus", pane: "d1" });
   });
 
   it("prefers the diff pane of the focused tab over one in another tab of the space", () => {
-    const panes = [pane("d2", "t2", "my-diff"), pane("p1", "t1"), pane("d1", "t1", "my-diff")];
+    const panes = [pane("d2", "t2", "editor-diff"), pane("p1", "t1"), pane("d1", "t1", "editor-diff")];
     assert.deepEqual(diffTarget({ panes, focused: { tab: "t1", pane: "p1" }, tabs: ["t1", "t2"] }), { kind: "focus", pane: "d1" });
   });
 
   it("splits right of the focused pane when the diff pane is in a tab of another space", () => {
-    const panes = [pane("p1", "t1"), pane("d1", "t2", "my-diff")];
+    const panes = [pane("p1", "t1"), pane("d1", "t2", "editor-diff")];
     assert.deepEqual(diffTarget({ panes, focused: { tab: "t1", pane: "p1" }, tabs: ["t1"] }), { kind: "split", pane: "p1" });
   });
 
@@ -234,5 +234,31 @@ describe("the shared targets of each space", () => {
 
   it("opens a pane with the space and the target fields", () => {
     assert.deepEqual(paneProps("A", entry("a.ts", 4)), { space: "A", root: "/w", path: "a.ts", on: null, seq: 4 });
+  });
+});
+
+describe("a value stored under a renamed key", () => {
+  it("keeps a false value on the new key over a true one on the old key", () => {
+    assert.equal(renamedKey(false, true), false);
+  });
+
+  it("keeps a true value on the new key over a false one on the old key", () => {
+    assert.equal(renamedKey(true, false), true);
+  });
+
+  it("falls back to the old key when the new one is undefined or null", () => {
+    assert.equal(renamedKey(undefined, false), false);
+    assert.equal(renamedKey(null, false), false);
+  });
+
+  it("stays undefined when neither key holds a value", () => {
+    assert.equal(renamedKey(undefined, undefined), undefined);
+  });
+
+  it("prefers the new targets map and falls back to the old one", () => {
+    const next = { a: 1 };
+    const old = { b: 2 };
+    assert.equal(renamedKey(next, old), next);
+    assert.equal(renamedKey(undefined, old), old);
   });
 });
