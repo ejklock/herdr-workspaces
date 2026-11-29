@@ -100,12 +100,16 @@ function parseTarget(value: unknown): MenuTarget | undefined {
   return t !== undefined && typeof kind === "string" && Object.hasOwn(TARGETS, kind) ? TARGETS[kind]?.(t) : undefined;
 }
 
-const ITEM_IDS: Record<MenuTarget["kind"], readonly string[]> = {
+const ITEM_IDS: Record<MenuTarget["kind"], readonly MenuItem["id"][]> = {
   branch: BRANCH_ITEM_IDS,
   stash: STASH_ITEM_IDS,
   worktree: WORKTREE_ITEM_IDS,
   commit: COMMIT_ITEM_IDS,
 };
+
+/** Whether `value` is one of `ids`, narrowing it to their type. */
+const isOneOf = <Id extends string>(ids: readonly Id[], value: unknown): value is Id =>
+  typeof value === "string" && (ids as readonly string[]).includes(value);
 
 /** The items of a menu whose ids are all ids of `kind`'s menu; one unknown id refuses them all. */
 function parseItems(value: unknown, kind: MenuTarget["kind"]): MenuItem[] | undefined {
@@ -113,9 +117,8 @@ function parseItems(value: unknown, kind: MenuTarget["kind"]): MenuItem[] | unde
   const items: MenuItem[] = [];
   for (const raw of value) {
     const item = record(raw), id = item?.["id"], label = item?.["label"];
-    if (typeof id !== "string" || typeof label !== "string" || !ITEM_IDS[kind].includes(id)) return undefined;
-    const known = id as MenuItem["id"];
-    items.push(item?.["tone"] === "danger" ? { id: known, label, tone: "danger" } : { id: known, label });
+    if (!isOneOf(ITEM_IDS[kind], id) || typeof label !== "string") return undefined;
+    items.push(item?.["tone"] === "danger" ? { id, label, tone: "danger" } : { id, label });
   }
   return items;
 }

@@ -120,6 +120,7 @@ describe("menu props", () => {
       { ...good, target: { kind: "commit" } },
       { ...good, items: "switch" },
       { ...good, items: [{ label: "Switch" }] },
+      { ...good, items: [{ id: 3, label: "Switch" }] },
       { ...good, items: [{ id: "switch" }] },
     ];
     for (const value of bad) assert.equal(parseMenuProps(value), undefined);
