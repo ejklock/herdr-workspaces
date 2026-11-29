@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRANCH_ARGS, DIRTY_ARGS, createPlan, groupBranches, headLabel, isFolded, parseBranches, rowCounts, switchPlan, toggleFolded, type Branch } from "../../src/list/branches.ts";
+import { BRANCH_ARGS, DIRTY_ARGS, createPlan, deletePlan, notFullyMerged, unmergedCountArgs, groupBranches, headLabel, isFolded, parseBranches, rowCounts, switchPlan, toggleFolded, type Branch } from "../../src/list/branches.ts";
 
 const line = (head: string, ref: string, upstream = "", track = "") => [head, ref, upstream, track].join("\t");
 const out = (...lines: string[]) => lines.join("\n") + "\n";
@@ -193,5 +193,61 @@ describe("folded sections", () => {
     assert.equal(isFolded("x", "branches"), false);
     assert.equal(isFolded({ branches: "yes" }, "branches"), false);
     assert.deepEqual(toggleFolded(null, "branches"), { branches: true });
+  });
+});
+
+describe("branch delete", () => {
+  it("asks git for the merge-checked delete and then for the forced one", () => {
+    assert.deepEqual(deletePlan("dev", false), ["branch", "-d", "--", "dev"]);
+    assert.deepEqual(deletePlan("dev", true), ["branch", "-D", "--", "dev"]);
+  });
+
+  it("keeps a name starting with a dash after the separator", () => {
+    assert.deepEqual(deletePlan("-x", false), ["branch", "-d", "--", "-x"]);
+  });
+
+  it("recognizes git's refusal of an unmerged branch only", () => {
+    assert.equal(notFullyMerged("error: the branch 'dev' is not fully merged"), true);
+    assert.equal(notFullyMerged("error: branch 'x' not found."), false);
+  });
+
+  it("needs the force step in a real repository for an unmerged branch", () => {
+    const dir = mkdtempSync(join(tmpdir(), "delete-"));
+    try {
+      const git = (...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8", stdio: "pipe" });
+      git("init", "-q", "-b", "main");
+      git("commit", "-q", "--allow-empty", "-m", "root");
+      git("switch", "-q", "-c", "dev");
+      git("commit", "-q", "--allow-empty", "-m", "only on dev");
+      git("switch", "-q", "main");
+      let message = "";
+      try { git(...deletePlan("dev", false)); } catch (e) { message = String((e as { stderr?: unknown }).stderr); }
+      assert.equal(notFullyMerged(message), true);
+      assert.equal(git("rev-list", "--count", "HEAD..dev").trim(), "1");
+      git(...deletePlan("dev", true));
+      assert.equal(git("branch", "--list", "dev").trim(), "");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe("unmerged count", () => {
+  it("names the branch by its full ref and keeps slashes and dashes intact", () => {
+    assert.deepEqual(unmergedCountArgs("dev"), ["rev-list", "--count", "HEAD..refs/heads/dev"]);
+    assert.deepEqual(unmergedCountArgs("feat/a-b"), ["rev-list", "--count", "HEAD..refs/heads/feat/a-b"]);
+  });
+
+  it("counts the branch's commits when a tag shares its name", () => {
+    const dir = mkdtempSync(join(tmpdir(), "count-"));
+    try {
+      const git = (...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8", stdio: "pipe" });
+      git("init", "-q", "-b", "main");
+      git("commit", "-q", "--allow-empty", "-m", "root");
+      git("tag", "dev");
+      git("switch", "-q", "-c", "dev");
+      git("commit", "-q", "--allow-empty", "-m", "one");
+      git("commit", "-q", "--allow-empty", "-m", "two");
+      git("switch", "-q", "main");
+      assert.equal(git(...unmergedCountArgs("dev")).trim(), "2");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

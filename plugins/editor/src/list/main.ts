@@ -1,11 +1,12 @@
-// The focused pane's repository: the current branch, the changed files with a commit box and the branches; a click on a file shows it in the diff pane, a click on a branch switches to it.
+// The focused pane's repository: the current branch, the changed files with a commit box and the branches; a click on a file shows it in the diff pane, a click on a branch switches to it and a right-click on another local branch asks before deleting it. With `props().role` of "confirm" the same mod is that confirmation dialog.
 import { View, div } from "gpui-kit";
 import type { Context, AsyncContext } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import type { FocusHandle } from "gpui";
-import { spaces, panes, focused, exec, run, shared, setShared, watchFolder, theme } from "herdr";
+import { spaces, panes, focused, exec, run, shared, setShared, watchFolder, theme, props, openOverlay, closeOverlay } from "herdr";
 import { arrowDirection, diffTarget, nextSelection, nextTargets, paneProps, panelLocation, totals, untrackedAdds, renamedKey, TARGETS_KEY, EARLIER_TARGETS_KEY } from "./target.ts";
-import { BRANCH_ARGS, DIRTY_ARGS, FOLDED_KEY, createPlan, groupBranches, headLabel, isFolded, parseBranches, rowCounts, switchPlan, toggleFolded, type Branch, type Labeled } from "./branches.ts";
+import { BRANCH_ARGS, DIRTY_ARGS, FOLDED_KEY, createPlan, deletePlan, notFullyMerged, groupBranches, headLabel, isFolded, parseBranches, rowCounts, switchPlan, toggleFolded, unmergedCountArgs, type Branch, type Labeled } from "./branches.ts";
+import { CONFIRMED_KEY, deleteProps, forceDeleteProps, nextSeq, parseConfirmProps, pendingRequest, type BranchDelete, type ConfirmProps } from "./confirm.ts";
 import { LIMIT, STATUS_ARGS, addStats, changeList, commitSteps, emptyMessage, numstatArgs, untrackedPaths, type FileChange, type Stat } from "./status.ts";
 
 type Hex = `#${string}`;
@@ -67,10 +68,10 @@ async function loadChanges(cwd: string, on: string | null, current: () => boolea
   return { kind: "ok", root, branches, head: headLabel(branches, sha?.code === 0 ? sha.stdout.trim() : undefined), ...changeList(status.stdout, stats, adds, LIMIT) };
 }
 
-/** Runs the git steps in the repository root, stopping at the first that fails, with its message. */
+/** Runs the git steps in the repository root in git's C locale, so its refusals read the same everywhere; stops at the first that fails, with its message. */
 async function runGit(root: string, on: string | null, steps: string[][]): Promise<void> {
   for (const args of steps) {
-    const r = await exec("git", args, { cwd: root, on });
+    const r = await exec("env", ["LC_ALL=C", "git", ...args], { cwd: root, on });
     if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim());
   }
 }
@@ -84,6 +85,18 @@ async function switchBranch(root: string, on: string | null, branch: Branch, bra
   return plan.kind === "blocked" ? plan.message : undefined;
 }
 
+/** Deletes the branch; when git refuses an unmerged one, returns the dialog that asks before forcing it. */
+async function deleteBranch(action: BranchDelete, current: string | undefined): Promise<ConfirmProps | undefined> {
+  const { root, on, name, force } = action;
+  try { await runGit(root, on, [deletePlan(name, force)]); return undefined; }
+  catch (e) {
+    if (force || !notFullyMerged(String(e))) throw e;
+  }
+  const counted = await exec("git", [...READ, ...unmergedCountArgs(name)], { cwd: root, on });
+  if (counted.code !== 0) throw new Error(counted.stderr.trim());
+  return forceDeleteProps({ root, on, name }, Number(counted.stdout.trim()), current);
+}
+
 const figure = (text: string, color: Hex) => div().text_size(11).text_color(color).child(text);
 
 const header = (files: readonly FileChange[], t: Colors) => {
@@ -94,7 +107,7 @@ const header = (files: readonly FileChange[], t: Colors) => {
     .child(div().flex_1()).child(figure(`+${add}`, t["ansi2"]!)).child(figure(`−${del}`, t["ansi1"]!));
 };
 
-export default class Changes extends View {
+class Changes extends View {
   private files: FileChange[] = [];
   private message = "";
   private handle!: FocusHandle;
@@ -115,6 +128,7 @@ export default class Changes extends View {
   private naming = false;
   private nameFocused = false;
   private nameInput!: InputState;
+  private handled = 0;
 
   override init(_props: unknown, cx: AsyncContext): void {
     this.handle = cx.focus_handle();
@@ -131,6 +145,8 @@ export default class Changes extends View {
     this.nameInput.on("submit", (_e, cx) => this.create(cx));
     this.nameInput.on("focus", () => { this.nameFocused = true; });
     this.nameInput.on("blur", (_e, cx) => { this.nameFocused = false; if (!this.nameInput.value().trim()) this.closeNaming(cx); });
+    // A request already stored belongs to an earlier session; only later ones run.
+    this.handled = nextSeq(shared(CONFIRMED_KEY)) - 1;
     this.refresh(cx);
     cx.timer.every(10000, cx => this.refresh(cx));
   }
@@ -232,6 +248,31 @@ export default class Changes extends View {
     cx.notify();
   }
 
+  /** Asks before deleting a local branch that is not the current one. */
+  private askDelete(branch: Branch): void {
+    if (this.root === null || !this.idle() || branch.remote !== undefined || branch.current) return;
+    openOverlay({ mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: deleteProps({ root: this.root, on: this.on, name: branch.name }) });
+  }
+
+  /** Runs each confirmed request once, for this view's repository only; a request that arrives while a command runs waits for the next render. */
+  private takeRequest(cx: Context): void {
+    const request = pendingRequest(shared(CONFIRMED_KEY), this.handled);
+    if (request === undefined) return;
+    const { root, on } = request.action;
+    if (root !== this.root || on !== this.on) { this.handled = request.seq; return; }
+    if (!this.idle()) return;
+    this.handled = request.seq;
+    const context = this.context, current = this.branches.find(b => b.current)?.name;
+    this.busy = true; this.note = null;
+    cx.spawn(async cx => {
+      try {
+        const again = await deleteBranch(request.action, current);
+        if (again !== undefined) openOverlay({ mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: again });
+      } catch (e) { if (key() === context) this.note = `Cannot delete the branch: ${String(e)}`; }
+      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+    });
+  }
+
   private openNaming(cx: Context): void {
     this.naming = true; this.note = null;
     if (isFolded(shared(FOLDED_KEY), "branches")) this.toggle("branches", cx);
@@ -301,6 +342,7 @@ export default class Changes extends View {
     const id = branch.remote === undefined ? `local-${branch.name}` : `remote-${branch.name}`, counts = rowCounts(branch);
     return h_flex().id(`branch-${id}`).h(26).flex_none().pl(indent).pr(8).gap(6).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t["hover"]!))
       .on_click((_e, cx) => { this.handle.focus(); this.pick(branch, cx); })
+      .on_mouse_down("right", () => this.askDelete(branch))
       .child(div().w(10).text_size(10).text_color(t["accent"]!).child(branch.current ? "●" : ""))
       .child(div().flex_1().min_w(0).truncate().when(branch.current, el => el.font_semibold()).child(label))
       .when(Boolean(counts), el => el.child(div().flex_none().text_size(11).text_color(t["dim"]!).child(counts)));
@@ -372,6 +414,7 @@ export default class Changes extends View {
 
   override render(cx: Context) {
     if (key() !== this.context) this.refresh(cx);
+    this.takeRequest(cx);
     const t = colorsOf(theme());
     return v_flex().id("changes").size_full().min_h(0).rounded(10).overflow_hidden().bg(t["background"]!).border_1().border_color(t["border"]!).text_color(t["foreground"]!).text_size(13).track_focus(this.handle)
       .on_key_down((e, cx) => this.key_down(e, cx))
@@ -381,5 +424,65 @@ export default class Changes extends View {
       .when(this.limited, el => el.child(div().px(12).py(4).text_size(11).text_color(t["dim"]!).child("Showing the first 1,000 changed files")))
       .when(Boolean(this.note), el => el.child(div().px(10).pb(8).text_size(11).text_color(t["ansi1"]!).child(this.note ?? "")))
       .child(this.commitBox(t));
+  }
+}
+
+/** The confirmation dialog: it only records the confirmed action in the shared key and closes, because Herdr cancels a closed overlay's tasks and the Changes view runs it. */
+class Confirm extends View {
+  private ask!: ConfirmProps;
+  private done = false;
+  private handle!: FocusHandle;
+
+  override init(p: unknown, cx: AsyncContext): void {
+    const given = parseConfirmProps(props() ?? p);
+    if (given !== undefined) this.ask = given;
+    this.handle = cx.focus_handle();
+    this.handle.focus();
+    cx.timer.after(600, () => this.handle.focus());
+  }
+
+  private dismiss(): void {
+    closeOverlay(props().overlay);
+  }
+
+  private accept(): void {
+    if (this.done) return;
+    this.done = true;
+    setShared(CONFIRMED_KEY, { seq: nextSeq(shared(CONFIRMED_KEY)), action: this.ask.action });
+    this.dismiss();
+  }
+
+  override render() {
+    const t = colorsOf(theme());
+    if (this.ask === undefined) return div().p(18).child("editor-changes: the confirmation has no action");
+    const button = (id: string, text: string, color: Hex | undefined, action: () => void) => h_flex().id(id).h(32).px(14).items_center().rounded(8)
+      .border_1().border_color(color ?? t["input"]!).bg(color ?? t["raised"]!).text_color(color === undefined ? t["foreground"]! : t["solid_foreground"]!)
+      .text_size(12.5).font_medium().cursor_pointer().hover(s => s.opacity(0.88)).on_click(action).child(text);
+    return v_flex().id("confirm").track_focus(this.handle).on_key_down((e, cx) => {
+      if (e.key === "escape") { this.dismiss(); cx.stop_propagation(); }
+      else if (e.key === "enter") { this.accept(); cx.stop_propagation(); }
+    })
+      .w_full().h_full().p(18).bg(t["popover"]!).text_color(t["foreground"]!)
+      .child(div().text_size(15).font_semibold().child(this.ask.title))
+      .child(div().pt(10).text_size(12.5).text_color(t["dim"]!).child(this.ask.body))
+      .child(div().flex_1())
+      .child(h_flex().pt(12).gap(8).justify_end()
+        .child(button("confirm-cancel", "Cancel", undefined, () => this.dismiss()))
+        .child(button("confirm-accept", this.ask.confirm, t["ansi1"]!, () => this.accept())));
+  }
+}
+
+/** The Changes view, or the confirmation dialog when an overlay opens the mod with the confirm role. */
+export default class Router extends View {
+  private role!: View;
+
+  override init(p: unknown, cx: AsyncContext): void {
+    const given = props() ?? p;
+    this.role = given?.role === "confirm" ? new Confirm() : new Changes();
+    this.role.init?.(given, cx);
+  }
+
+  override render(cx: Context) {
+    return this.role.render(cx);
   }
 }

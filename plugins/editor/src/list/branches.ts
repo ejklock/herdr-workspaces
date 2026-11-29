@@ -119,6 +119,21 @@ export function createPlan(name: string): Plan {
   return { kind: "run", steps: [["check-ref-format", "--branch", trimmed], ["switch", "-c", trimmed]] };
 }
 
+/** The arguments that delete a local branch: `-d` refuses one that is not merged, `-D` drops it anyway. */
+export function deletePlan(name: string, force: boolean): string[] {
+  return ["branch", force ? "-D" : "-d", "--", name];
+}
+
+/** The arguments that count the commits only `name` holds; the full ref keeps a tag of the same name from being counted instead. */
+export function unmergedCountArgs(name: string): string[] {
+  return ["rev-list", "--count", `HEAD..refs/heads/${name}`];
+}
+
+/** Whether git refused a `branch -d` because the branch has commits that are not merged. */
+export function notFullyMerged(message: string): boolean {
+  return message.includes("not fully merged");
+}
+
 const foldedMap = (stored: unknown): Record<string, boolean> =>
   typeof stored === "object" && stored !== null && !Array.isArray(stored)
     ? Object.fromEntries(Object.entries(stored).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"))
