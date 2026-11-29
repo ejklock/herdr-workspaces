@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import * as lib from "./lib.js";
 import {
   parseStore,
   tabPanelsNeedReset,
@@ -1702,4 +1703,8 @@ test("new space popup height: fits one row or two rows of 31px plus 5px padding 
 
 test("menu icon: the new space from folder command shows the folder-plus icon", () => {
   assert.equal(menuIcon("workspaces.new-space-from-folder"), "mods/workspaces/folder-plus.svg");
+});
+
+test("folder picker button: the confirm button reads Create space", () => {
+  assert.equal(lib.FOLDER_PICKER_BUTTON, "Create space");
 });

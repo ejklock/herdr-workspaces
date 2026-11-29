@@ -354,6 +354,9 @@ export function newSpacePopupHeight(rows) {
   return 10 + 31 * rows;
 }
 
+// The confirm button text of the folder picker opened for a new space.
+export const FOLDER_PICKER_BUTTON = "Create space";
+
 /** The shared key the "New space from folder…" menu item writes (`{ seq }`), so the Spaces block, which outlives the popup, opens the folder picker. */
 export const FOLDER_SPACE_REQUEST_KEY = "workspaces.folder-space-request";
 

@@ -7,7 +7,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, terminals, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, appHome, readTextFile, writeTextFile, notify, nextCommand, pickFolder } from "herdr";
-import { FOLDER_SPACE_REQUEST_KEY, isNewWindowRequest, newSpaceIsLocal, newSpacePopupHeight, FOCUS_KEY, focusReady, firstListedSpace, storeHome, storePaths, machineOf, unplacedTerminals, visibleSpaces, activeWorkspace, sidebarMachines, newSpaceStep, addTarget, placeLabelArgs, settledStore, spaceListState, showsCoreRow, sidebarSections, arrangeRows, machineFoldKey, foldedAway, spaceGroup, moveToGroup, updateStore } from "./lib.js";
+import { FOLDER_PICKER_BUTTON, FOLDER_SPACE_REQUEST_KEY, isNewWindowRequest, newSpaceIsLocal, newSpacePopupHeight, FOCUS_KEY, focusReady, firstListedSpace, storeHome, storePaths, machineOf, unplacedTerminals, visibleSpaces, activeWorkspace, sidebarMachines, newSpaceStep, addTarget, placeLabelArgs, settledStore, spaceListState, showsCoreRow, sidebarSections, arrangeRows, machineFoldKey, foldedAway, spaceGroup, moveToGroup, updateStore } from "./lib.js";
 import { followWorkspaceStore, openWorkspaceDialog } from "./switcher.js";
 
 function find(node, id) {
@@ -103,7 +103,7 @@ export default class Spaces extends View {
       return;
     }
     if (!newSpaceIsLocal(store, shared("workspaces.active"), this.machines)) return;
-    const folder = await pickFolder({ prompt: "Choose the new space's folder" });
+    const folder = await pickFolder({ prompt: FOLDER_PICKER_BUTTON });
     if (folder) run("space.new", { ...step.create, folder });
   }
 
