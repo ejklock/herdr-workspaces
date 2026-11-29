@@ -30,10 +30,11 @@ The root `package.json` (name, version, `bin`, `files`, `prepack`), a Node launc
 
 ### Acceptance
 
+
 - [x] `npm pack --dry-run` lists the workspaces mod, the layout, both installers and the built editor mods, and no `*.test.js`, `*.d.ts`, `jsconfig.json` or editor sources (`bin/package.test.js`).
 - [x] The packed tarball, run with `npx`, installs every mod and the layout into a scratch app home (PR #33).
 - [x] `bin/install` from a checkout still builds the editor; from a copy without `plugins/editor/src` it uses the built output and runs no build (`bin/install.test.js`).
 - [x] `v0.1.15` exists as a GitHub release (tag on `d9e5b0e`).
 - [x] `v0.1.15` exists as the npm version `0.1.15`: `npx @ejklock/herdr-workspaces@0.1.15` from the registry installs every mod into a scratch app home (2026-11-29).
 - [x] Without Herdr, `npm test`, `npm run emit -w plugins/editor`, the pack and the `npx` install pass in a clean copy, and the emitted JavaScript matches the full build on all 39 files (`cmp`, 2026-11-29).
-- [ ] The first tag pushed after the merge runs `release.yml` green: a GitHub release and a staged npm version approved by the owner.
+- [ ] A tag runs `release.yml` green: a GitHub release and a staged npm version approved by the owner. The `v0.1.16` run failed at `npm ci` on Linux because the lockfile listed only the macOS TypeScript binary; the lockfile now lists every platform, guarded by `bin/lockfile.test.js`, and the job replayed green in a Linux container. `v0.1.16` has no GitHub release and no npm version; `v0.1.17` follows.
