@@ -67,17 +67,18 @@ export const STAGED_NUMSTAT_ARGS = ["diff", "--cached", "--numstat", "-z", "--no
 /** The count command of the unstaged side: the working tree against the index. */
 export const WORKTREE_NUMSTAT_ARGS = ["diff", "--numstat", "-z", "--no-renames"];
 
-/** The status listing split in three groups. */
-export type SplitChanges = { staged: FileChange[]; changes: FileChange[]; conflicts: FileChange[]; limited: boolean };
+/** The status listing split in three groups, whether more entries existed than were read, and whether any entry (listed or not) is conflicted. */
+export type SplitChanges = { staged: FileChange[]; changes: FileChange[]; conflicts: FileChange[]; limited: boolean; conflicted: boolean };
+type Group = "staged" | "changes" | "conflicts";
 
 const isConflict = (xy: string): boolean => xy.includes("U") || xy === "AA" || xy === "DD";
 const sideLetter = (column: string): string => (column === "D" ? "D" : column === "A" ? "A" : "M");
 
 /** The groups a porcelain XY pair lists its file in, each with the status letter shown there. */
-function placements(xy: string): [Exclude<keyof SplitChanges, "limited">, string][] {
+function placements(xy: string): [Group, string][] {
   if (xy === "??") return [["changes", "A"]];
   if (isConflict(xy)) return [["conflicts", "U"]];
-  const placed: [Exclude<keyof SplitChanges, "limited">, string][] = [];
+  const placed: [Group, string][] = [];
   if (xy[0] !== " ") placed.push(["staged", sideLetter(xy[0] ?? " ")]);
   if (xy[1] !== " ") placed.push(["changes", sideLetter(xy[1] ?? " ")]);
   return placed;
@@ -99,7 +100,8 @@ export function splitChanges(
   adds: Readonly<Record<string, number>>,
   limit: number,
 ): SplitChanges {
-  const all = entriesOf(statusText), split: SplitChanges = { staged: [], changes: [], conflicts: [], limited: all.length > limit };
+  const all = entriesOf(statusText);
+  const split: SplitChanges = { staged: [], changes: [], conflicts: [], limited: all.length > limit, conflicted: all.some(entry => isConflict(entry.slice(0, 2))) };
   for (const entry of all.slice(0, limit)) {
     const xy = entry.slice(0, 2), path = entry.slice(3);
     const counts = { staged: stagedStats[path], changes: worktreeStats[path] ?? (xy === "??" ? { add: adds[path] ?? 0, del: 0 } : undefined), conflicts: worktreeStats[path] };

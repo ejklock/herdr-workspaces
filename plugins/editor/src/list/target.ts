@@ -78,14 +78,61 @@ export function arrowDirection(keystroke: string): "up" | "down" | undefined {
 }
 
 /**
- * The path an arrow key selects in the list of changed paths: down gives the next and up the previous, staying at the ends.
- * With nothing selected, or a selected path no longer listed, down gives the first and up the last. An empty list gives nothing.
+ * The row key an arrow key selects over the visible rows in order: down gives the next and up the previous, staying at the ends.
+ * A key names a row, so the same path in two sections is two keys. With nothing selected, or a selected key no longer visible, down gives the first and up the last. No rows give nothing.
+ *
+ * @param keys - The keys of the visible rows, in display order.
+ * @param selected - The key of the selected row, if any.
+ * @param direction - The arrow pressed.
+ * @returns The key to select.
  */
-export function nextSelection(paths: readonly string[], selected: string | undefined, direction: "up" | "down"): string | undefined {
-  if (paths.length === 0) return undefined;
-  const at = selected === undefined ? -1 : paths.indexOf(selected);
-  if (at < 0) return direction === "down" ? paths[0] : paths[paths.length - 1];
-  return paths[Math.min(paths.length - 1, Math.max(0, at + (direction === "down" ? 1 : -1)))];
+export function nextSelection(keys: readonly string[], selected: string | undefined, direction: "up" | "down"): string | undefined {
+  if (keys.length === 0) return undefined;
+  const at = selected === undefined ? -1 : keys.indexOf(selected);
+  if (at < 0) return direction === "down" ? keys[0] : keys[keys.length - 1];
+  return keys[Math.min(keys.length - 1, Math.max(0, at + (direction === "down" ? 1 : -1)))];
+}
+
+/** What Space does on the selected row: stage in Changes, unstage in Staged Changes, nothing on a conflict, an unknown section or no selection. The key is "section:path"; the path may hold colons. */
+export function toggleOf(selectedKey: string | undefined): { kind: "stage" | "unstage"; path: string } | undefined {
+  if (selectedKey === undefined) return undefined;
+  const at = selectedKey.indexOf(":");
+  if (at < 0) return undefined;
+  const section = selectedKey.slice(0, at), path = selectedKey.slice(at + 1);
+  return section === "changes" ? { kind: "stage", path } : section === "staged" ? { kind: "unstage", path } : undefined;
+}
+
+export type StageAllPlan = { kind: "everything" } | { kind: "paths"; paths: string[]; note?: string };
+
+/**
+ * What the Changes header's stage-all does. The list keeps only its first entries, so when it is cut off and no entry of the whole status is conflicted every change is staged (`add -A`);
+ * with a conflict anywhere, even past the listed entries, `add -A` would mark it resolved, so only the listed Changes paths are staged and the note says more files remain.
+ *
+ * @param lists - The Changes entries, whether any status entry is conflicted, and whether the Changes list was cut off.
+ * @returns Everything, or the paths to stage (empty when there is nothing to do) with an optional note.
+ */
+export function stageAllPlan({ changes, conflicted, limited }: { changes: readonly { path: string }[]; conflicted: boolean; limited: boolean }): StageAllPlan {
+  const paths = changes.map(f => f.path);
+  if (!limited) return { kind: "paths", paths };
+  if (!conflicted) return { kind: "everything" };
+  return { kind: "paths", paths, note: "Staged the listed files; more changed files are not shown" };
+}
+
+/**
+ * Which empty text the Changes section shows: "all" (the full empty message) when no section holds a file, "unstaged" when only Changes is empty,
+ * and nothing while Changes lists a file.
+ *
+ * @param lists - The Staged Changes, Changes and Merge Changes entries.
+ * @returns The choice, or undefined when Changes is not empty.
+ */
+export function emptyChangesText({ staged, changes, conflicts }: { staged: readonly unknown[]; changes: readonly unknown[]; conflicts: readonly unknown[] }): "all" | "unstaged" | undefined {
+  if (changes.length > 0) return undefined;
+  return staged.length === 0 && conflicts.length === 0 ? "all" : "unstaged";
+}
+
+/** How many different files the lists hold, a path in several lists counted once. */
+export function distinctFiles(lists: readonly (readonly { path: string }[])[]): number {
+  return new Set(lists.flat().map(f => f.path)).size;
 }
 
 /**

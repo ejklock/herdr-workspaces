@@ -2,11 +2,11 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { HeadMoved, loadChanges, StashChanged, branchAtBlock, checkoutCommit, applyCommit, createBranchAt, mergeBranch, renameBranch, noteOf, restoreFailure, restoreIndexed, runRequest, stageFiles, unstageFiles, stageAll, unstageAll } from "../../src/list/ops.ts";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { READ_FLAGS, gitAt } from "../../src/kernel/git.ts";
-import { STATUS_ARGS, splitChanges } from "../../src/list/status.ts";
+import { STAGED_NUMSTAT_ARGS, STATUS_ARGS, WORKTREE_NUMSTAT_ARGS, splitChanges } from "../../src/list/status.ts";
 import type { Exec, ExecResult } from "../../src/kernel/exec.ts";
 import { DIRTY_ARGS, deletePlan, unmergedCountArgs } from "../../src/list/branches.ts";
 import { changedFilesArgs, removeArgs } from "../../src/list/worktrees.ts";
@@ -170,6 +170,27 @@ describe("staging with git", () => {
       for (const name of ["s*", "s1", ":(top)m", "m"]) writeFileSync(join(dir, name), "x\n");
       await stageFiles(spawn, dir, null, ["s*", ":(top)m"]);
       assert.equal(git("status", "--porcelain", "-z"), "A  :(top)m\0A  s*\0?? m\0?? s1\0");
+    });
+  });
+
+  it("unstage keeps a merge: unstaging the staged paths leaves a conflict and MERGE_HEAD alone", async () => {
+    await inRepo(async (dir, git) => {
+      writeFileSync(join(dir, "c"), "base\n");
+      git("add", "-A");
+      git("commit", "-q", "-m", "base");
+      git("switch", "-q", "-c", "other");
+      writeFileSync(join(dir, "c"), "other\n");
+      writeFileSync(join(dir, "n"), "new\n");
+      git("add", "-A");
+      git("commit", "-q", "-m", "other");
+      git("switch", "-q", "main");
+      writeFileSync(join(dir, "c"), "main\n");
+      git("commit", "-q", "-am", "main");
+      assert.throws(() => git("merge", "--no-edit", "other"));
+      assert.equal(git("status", "--porcelain"), "UU c\nA  n\n");
+      await unstageFiles(spawn, dir, null, ["n"]);
+      assert.equal(git("status", "--porcelain"), "UU c\n?? n\n");
+      assert.equal(existsSync(join(dir, ".git", "MERGE_HEAD")), true);
     });
   });
 });
@@ -646,7 +667,7 @@ describe("load progress", () => {
     if (loaded.kind === "ok") {
       assert.equal(loaded.progress, undefined);
       assert.equal(loaded.root, "/repo");
-      assert.deepEqual(loaded.files, []);
+      assert.deepEqual([loaded.staged, loaded.changes, loaded.conflicts], [[], [], []]);
       assert.deepEqual(loaded.branches, []);
     }
     assert.deepEqual(seen.filter(s => s.command === "ls"), []);
@@ -672,5 +693,61 @@ describe("load progress", () => {
     const failing: Exec = (command, args, options) => (command === "ls" ? Promise.reject(new Error("no ls")) : exec(command, args, options));
     const loaded = await load(failing);
     assert.equal(loaded.kind === "ok" ? loaded.progress : "not ok", undefined);
+  });
+});
+
+describe("load split changes", () => {
+  type Seen = { command: string; args: string[]; cwd: string | undefined };
+  const status = "MM a\0?? u\0UU c\0";
+
+  /** A fake Exec for a whole load of a repository at /repo whose status and count reads answer as given; every other read succeeds empty. */
+  function loading(answer: { born?: boolean; stagedStats?: ExecResult; worktreeStats?: ExecResult } = {}): { exec: Exec; seen: Seen[] } {
+    const seen: Seen[] = [];
+    const answers: [string[], ExecResult][] = [
+      [["rev-parse", "--show-toplevel"], ok("/repo\n")],
+      [STATUS_ARGS, ok(status)],
+      [headArgs(), answer.born === false ? refused("fatal: bad revision") : ok("abc\n")],
+      [STAGED_NUMSTAT_ARGS, answer.stagedStats ?? ok("1\t0\ta\0")],
+      [WORKTREE_NUMSTAT_ARGS, answer.worktreeStats ?? ok("2\t1\ta\0" + "3\t0\tc\0")],
+    ];
+    const exec: Exec = async (command, args = [], options) => {
+      seen.push({ command, args, cwd: options?.cwd });
+      if (command === "env") return ok("u:5\n");
+      return answers.find(([git]) => is(git, args.slice(READ_FLAGS.length)))?.[1] ?? ok();
+    };
+    return { exec, seen };
+  }
+  const load = (exec: Exec) => loadChanges(exec, "/repo", null, () => true, 0);
+
+  it("returns the staged, working-tree and conflicted files with each side's counts", async () => {
+    const loaded = await load(loading().exec);
+    assert.equal(loaded.kind, "ok");
+    if (loaded.kind !== "ok") return;
+    assert.deepEqual(loaded.staged, [{ path: "a", status: "M", add: 1, del: 0, binary: false }]);
+    assert.deepEqual(loaded.changes, [{ path: "a", status: "M", add: 2, del: 1, binary: false }, { path: "u", status: "A", add: 5, del: 0 }]);
+    assert.deepEqual(loaded.conflicts, [{ path: "c", status: "U", add: 3, del: 0, binary: false }]);
+    assert.equal(loaded.limited, false);
+  });
+
+  it("reads the staged and working-tree counts in the root and no longer the diff against HEAD", async () => {
+    const { exec, seen } = loading();
+    await load(exec);
+    const counts = seen.filter(s => s.command === "git" && s.args.includes("--numstat"));
+    assert.deepEqual(counts.map(s => ({ args: s.args, cwd: s.cwd })), [
+      { args: [...READ_FLAGS, ...STAGED_NUMSTAT_ARGS], cwd: "/repo" },
+      { args: [...READ_FLAGS, ...WORKTREE_NUMSTAT_ARGS], cwd: "/repo" },
+    ]);
+  });
+
+  it("reads both counts before the first commit", async () => {
+    const { exec, seen } = loading({ born: false });
+    const loaded = await load(exec);
+    assert.equal(loaded.kind, "ok");
+    assert.equal(seen.filter(s => s.args.includes("--numstat")).length, 2);
+  });
+
+  it("fails the load when a count read fails", async () => {
+    await assert.rejects(load(loading({ stagedStats: refused("fatal: bad") }).exec), (e: unknown) => message(e) === "fatal: bad");
+    await assert.rejects(load(loading({ worktreeStats: refused("fatal: worse") }).exec), (e: unknown) => message(e) === "fatal: worse");
   });
 });

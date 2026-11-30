@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { arrowDirection, diffTarget, nextSelection, renamedKey, nextSeq, nextTargets, paneProps, panelLocation, untrackedAdds, totals } from "../../src/list/target.ts";
+import { arrowDirection, diffTarget, nextSelection, toggleOf, distinctFiles, stageAllPlan, emptyChangesText, renamedKey, nextSeq, nextTargets, paneProps, panelLocation, untrackedAdds, totals } from "../../src/list/target.ts";
 
 type Call = { command: string; args: string[] | undefined; options: { cwd?: string; on?: string | null } | undefined };
 type Result = { code: number; stdout: string; stderr: string };
@@ -285,6 +285,28 @@ describe("next selection", () => {
   });
 });
 
+describe("section selection", () => {
+  const keys = ["merge:c", "staged:a", "changes:a", "changes:u"];
+  it("starts at the first row going down and the last going up when nothing is selected", () => {
+    assert.equal(nextSelection(keys, undefined, "down"), "merge:c");
+    assert.equal(nextSelection(keys, undefined, "up"), "changes:u");
+  });
+  it("treats the same path in another section as a different row", () => {
+    assert.equal(nextSelection(keys, "staged:a", "down"), "changes:a");
+    assert.equal(nextSelection(keys, "changes:a", "up"), "staged:a");
+  });
+  it("stays at the ends", () => {
+    assert.equal(nextSelection(keys, "merge:c", "up"), "merge:c");
+    assert.equal(nextSelection(keys, "changes:u", "down"), "changes:u");
+  });
+  it("treats a selected row no longer visible as no selection", () => {
+    assert.equal(nextSelection(keys, "staged:gone", "down"), "merge:c");
+  });
+  it("gives nothing for no rows", () => {
+    assert.equal(nextSelection([], "changes:a", "down"), undefined);
+  });
+});
+
 describe("arrow direction", () => {
   it("reads a plain down or up", () => {
     assert.equal(arrowDirection("down"), "down");
@@ -295,5 +317,71 @@ describe("arrow direction", () => {
   });
   it("ignores other keys", () => {
     for (const other of ["j", "escape", ""]) assert.equal(arrowDirection(other), undefined, other);
+  });
+});
+
+describe("the stage toggle of a selected row", () => {
+  it("stages a row of Changes and unstages a row of Staged Changes", () => {
+    assert.deepEqual(toggleOf("changes:a"), { kind: "stage", path: "a" });
+    assert.deepEqual(toggleOf("staged:a"), { kind: "unstage", path: "a" });
+  });
+
+  it("keeps a colon inside the path", () => {
+    assert.deepEqual(toggleOf("changes:x:y"), { kind: "stage", path: "x:y" });
+  });
+
+  it("does nothing for a conflict, an unknown section or no selection", () => {
+    assert.equal(toggleOf("merge:c"), undefined);
+    assert.equal(toggleOf("other:a"), undefined);
+    assert.equal(toggleOf(undefined), undefined);
+  });
+});
+
+describe("the distinct files of the lists", () => {
+  it("counts a path once when it is in several lists", () => {
+    assert.equal(distinctFiles([[{ path: "a" }, { path: "b" }], [{ path: "a" }], [{ path: "c" }]]), 3);
+  });
+
+  it("is zero for empty lists", () => {
+    assert.equal(distinctFiles([[], []]), 0);
+  });
+});
+
+describe("stage all plan", () => {
+  const a = { path: "a" }, b = { path: "b" };
+
+  it("stages the listed Changes paths when nothing is cut off", () => {
+    assert.deepEqual(stageAllPlan({ changes: [a, b], conflicted: true, limited: false }), { kind: "paths", paths: ["a", "b"] });
+  });
+
+  it("stages everything when the list is cut off and no entry is conflicted", () => {
+    assert.deepEqual(stageAllPlan({ changes: [a, b], conflicted: false, limited: true }), { kind: "everything" });
+  });
+
+  it("stages the listed paths with a note when the list is cut off and any entry is conflicted, listed or not", () => {
+    assert.deepEqual(stageAllPlan({ changes: [a, b], conflicted: true, limited: true }), {
+      kind: "paths", paths: ["a", "b"], note: "Staged the listed files; more changed files are not shown",
+    });
+  });
+
+  it("has no paths for no Changes entries", () => {
+    assert.deepEqual(stageAllPlan({ changes: [], conflicted: false, limited: false }), { kind: "paths", paths: [] });
+  });
+});
+
+describe("empty changes text", () => {
+  const f = [{ path: "a" }];
+
+  it("uses the full empty message when all three lists are empty", () => {
+    assert.equal(emptyChangesText({ staged: [], changes: [], conflicts: [] }), "all");
+  });
+
+  it("reads no unstaged changes under staged files or under conflicts", () => {
+    assert.equal(emptyChangesText({ staged: f, changes: [], conflicts: [] }), "unstaged");
+    assert.equal(emptyChangesText({ staged: [], changes: [], conflicts: f }), "unstaged");
+  });
+
+  it("has no empty text while Changes holds a file", () => {
+    assert.equal(emptyChangesText({ staged: [], changes: f, conflicts: [] }), undefined);
   });
 });

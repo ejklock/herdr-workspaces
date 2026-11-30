@@ -94,11 +94,11 @@ describe("staging model", () => {
   const file = (path: string, status: string, add = 0, del = 0) => ({ path, status, add, del });
 
   it("puts an index-only change in staged alone", () => {
-    assert.deepEqual(split("M ", "a"), { staged: [file("a", "M")], changes: [], conflicts: [], limited: false });
+    assert.deepEqual(split("M ", "a"), { staged: [file("a", "M")], changes: [], conflicts: [], limited: false, conflicted: false });
   });
 
   it("puts a working-tree-only change in changes alone", () => {
-    assert.deepEqual(split(" M", "a"), { staged: [], changes: [file("a", "M")], conflicts: [], limited: false });
+    assert.deepEqual(split(" M", "a"), { staged: [], changes: [file("a", "M")], conflicts: [], limited: false, conflicted: false });
   });
 
   it("shows a file changed on both sides in both groups, each with its own counts", () => {
@@ -121,14 +121,26 @@ describe("staging model", () => {
   });
 
   it("lists an untracked file in changes as an addition with its line count", () => {
-    assert.deepEqual(split("??", "u", {}, {}, { u: 7 }), { staged: [], changes: [file("u", "A", 7, 0)], conflicts: [], limited: false });
+    assert.deepEqual(split("??", "u", {}, {}, { u: 7 }), { staged: [], changes: [file("u", "A", 7, 0)], conflicts: [], limited: false, conflicted: false });
   });
 
   for (const xy of ["UU", "AA", "DD", "AU", "UA", "DU", "UD"]) {
     it(`groups the conflict pair "${xy}" apart from staged and changes`, () => {
-      assert.deepEqual(split(xy, "c"), { staged: [], changes: [], conflicts: [file("c", "U")], limited: false });
+      assert.deepEqual(split(xy, "c"), { staged: [], changes: [], conflicts: [file("c", "U")], limited: false, conflicted: true });
     });
   }
+
+  it("flags a conflict that sits past the listed entries", () => {
+    const text = listing(entry("M ", "a"), entry("M ", "b"), entry("UU", "z"));
+    const result = splitChanges(text, {}, {}, {}, 2);
+    assert.deepEqual(result.conflicts, []);
+    assert.equal(result.limited, true);
+    assert.equal(result.conflicted, true);
+  });
+
+  it("flags no conflict when no entry is conflicted", () => {
+    assert.equal(splitChanges(listing(entry("M ", "a"), entry("??", "b")), {}, {}, {}, 1).conflicted, false);
+  });
 
   it("counts a conflict from the working tree, where git reports its marker lines", () => {
     assert.deepEqual(split("UU", "c", { c: { add: 9, del: 9 } }, { c: { add: 4, del: 0 } }).conflicts, [file("c", "U", 4, 0)]);
