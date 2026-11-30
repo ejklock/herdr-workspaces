@@ -1,8 +1,9 @@
 // An editable text file pane: syntax colors, line numbers, folding, Cmd+S, and no silent overwrite of a file that changed on disk.
 import { View, div, image } from "gpui-kit";
-import type { Context, AsyncContext, Element } from "gpui-kit";
-import { v_flex, h_flex, Editor, EditorState, TextView } from "gpui-base";
-import { props, focused, panes, spaces, shared, setShared, run, exec, hc, appHome, readTextFile, writeTextFile, theme, settings, nextCommand } from "herdr";
+import type { Context, AsyncContext, Element, FocusHandle, KeyEvent, ScrollWheelEvent } from "gpui-kit";
+import { v_flex, h_flex, Button, Editor, EditorState, TextView } from "gpui-base";
+import { props, focused, panes, spaces, shared, setShared, run, exec, hc, appHome, readTextFile, writeTextFile, theme, settings, nextCommand, openOverlay, closeOverlay } from "herdr";
+import { initialViewer, svgSize, viewerKey, viewerStep, wheelZoom, type Size, type ViewerAction, type ViewerKey, type ViewerSizes, type ViewerState } from "./viewer.ts";
 import { EditorDocument, textToShow } from "./document.ts";
 import { baseName, editorFontSize, initialView, isMarkdown, languageFor, syntaxColors, type FileView } from "./language.ts";
 import { isImage, previewName, splitFrontmatter, splitMermaid, type Segment } from "./preview.ts";
@@ -13,6 +14,15 @@ type Colors = Record<string, string>;
 type Hex = `#${string}`;
 type DiagramState = { kind: "pending" } | DiagramResult;
 type DiagramJob = { key: string; source: string; palette: Colors; fontFamily: string };
+/** A diagram's viewer: where its picture is, how big it is, and the box that shows it. */
+type Viewer = { state: ViewerState; natural: Size | undefined; viewport: Size; measured: boolean; focus: FocusHandle | undefined; wheel: number };
+/** What a viewer draws and acts on; `full` is the full screen window; `index` is the block's place among the file's segments. */
+type ViewerTarget = { index: number; path: string; source: string; label: string; full: boolean };
+
+/** The tallest a diagram's box grows in the preview before its picture is clipped. */
+const PREVIEW_MAX_HEIGHT = 480;
+const PREVIEW_MIN_HEIGHT = 48;
+const FULL_SCREEN_SHARE = 0.8;
 
 const hex = (t: Colors, name: string): Hex => { const v = t[name]; return v?.startsWith("#") ? (v as Hex) : "#808080"; };
 
@@ -42,13 +52,28 @@ export default class Editing extends View {
   private looping = false;
   private readonly drawDiagram = (source: string, palette: Colors, fontFamily: string): Promise<DiagramResult> =>
     createDiagramRenderer({ appHome: appHome(), exec, write: writeTextFile })(source, palette, fontFamily);
+  /** The viewer of each drawn diagram, by the block's place in the file and the name of its picture, so identical blocks stay apart. */
+  private viewers = new Map<string, Viewer>();
+  /** The full screen window's focus target, made in `init`. */
+  private shownFocus: FocusHandle | undefined;
+  /** The diagram a full screen window shows; set only when this copy was opened as that window. */
+  private shown: { path: string; source: string; label: string } | undefined;
+  /** The id of the window overlay this copy is, so it can close itself. */
+  private overlay: string | undefined;
   private pane: string | undefined;
   private generation = 0;
   private handingOff = false;
   private readonly token = Math.random().toString(36).slice(2);
 
   override init(_props: unknown, cx: AsyncContext): void {
-    const given = props() as { path?: string; on?: string | null } | undefined;
+    const given = props() as { path?: string; on?: string | null; role?: string; overlay?: string; source?: string; label?: string } | undefined;
+    if (given?.role === "diagram") {
+      this.overlay = given.overlay;
+      this.shown = { path: given.path ?? "", source: given.source ?? "", label: given.label ?? "" };
+      this.shownFocus = cx.focus_handle();
+      this.shownFocus.focus();
+      return;
+    }
     this.path = given?.path ?? "";
     this.on = given?.on ?? null;
     // Set once per pane, so a Reload keeps the view the owner chose.
@@ -256,8 +281,163 @@ export default class Editing extends View {
     });
   }
 
-  private diagram(source: string, state: DiagramState, font: string, t: Colors): Element {
-    if (state.kind === "svg") return div().my(8).flex().justify_center().child(image(state.path).max_w("100%").accessibility_label(diagramLabel(source)));
+  /** The box that shows the picture: as tall as the picture at its zoom up to a limit in the preview, the whole window in full screen. */
+  private boxHeight(viewer: Viewer, natural: Size, full: boolean): number {
+    if (full) return viewer.viewport.height;
+    return Math.min(PREVIEW_MAX_HEIGHT, Math.max(PREVIEW_MIN_HEIGHT, natural.height * viewer.state.zoom));
+  }
+
+  /** The picture's size is unknown until its file is read; until then it is taken to fill the box's width. */
+  private viewerSizes(viewer: Viewer, full: boolean): ViewerSizes {
+    const natural = viewer.natural ?? { width: viewer.viewport.width, height: viewer.viewport.width / 2 };
+    return { natural, viewport: { width: viewer.viewport.width, height: this.boxHeight(viewer, natural, full) } };
+  }
+
+  /** Fit scales to the box's width in the preview and to both sides in the full screen window. */
+  private fit(full: boolean): ViewerAction { return { kind: "fit", both: full }; }
+
+  private step(viewer: Viewer, action: ViewerAction, full: boolean, cx: Context): void {
+    const before = viewer.state;
+    let next = viewerStep(before, action, this.viewerSizes(viewer, full));
+    // The preview's box follows the zoom, so a zoom is stepped again with the box it ends in.
+    if (!full && next.zoom !== before.zoom) next = viewerStep(before, action, this.viewerSizes({ ...viewer, state: next }, full));
+    viewer.state = next;
+    cx.notify();
+  }
+
+  /** The viewer's focus target, made when an event first needs it (never in render). */
+  private focusOf(viewer: Viewer, cx: Context): FocusHandle {
+    viewer.focus ??= cx.focus_handle();
+    return viewer.focus;
+  }
+
+  private viewerKeyOf(target: ViewerTarget): string { return `${target.index}:${target.path}${target.full ? ":full" : ""}`; }
+
+  /** The viewer of a picture, made on first sight; the picture's own size is read off the UI thread, then it repaints. */
+  private viewerFor(target: ViewerTarget, cx: Context): Viewer {
+    const key = this.viewerKeyOf(target);
+    const known = this.viewers.get(key);
+    if (known) return known;
+    const fresh: Viewer = { state: initialViewer(), natural: undefined, viewport: { width: 640, height: 480 }, measured: false, focus: target.full ? this.shownFocus : undefined, wheel: 0 };
+    this.viewers.set(key, fresh);
+    cx.spawn(async acx => {
+      try {
+        const text = await readTextFile(`${appHome()}/${target.path}`);
+        const size = text === null ? undefined : svgSize(text);
+        if (size) {
+          fresh.natural = size;
+          fresh.state = viewerStep(fresh.state, this.fit(target.full), this.viewerSizes(fresh, target.full));
+        }
+      } catch { /* the size stays unknown and the picture is drawn at the box's width */ }
+      // Made here, after the await, in the task's own context (never in render), so the block is a tab stop before any pointer reaches it.
+      fresh.focus ??= acx.focus_handle();
+      acx.notify();
+    });
+    return fresh;
+  }
+
+  private perform(viewer: Viewer, key: ViewerKey, target: ViewerTarget, cx: Context): void {
+    if (key.kind === "copy") { cx.write_to_clipboard(target.source); return; }
+    if (key.kind === "fullScreen") {
+      if (target.full) { this.closeWindow(); return; }
+      openOverlay({ mod: "editor", kind: "window", width: FULL_SCREEN_SHARE, height: FULL_SCREEN_SHARE,
+        props: { role: "diagram", path: target.path, source: target.source, label: target.label } });
+      return;
+    }
+    this.step(viewer, key.kind === "fit" ? this.fit(target.full) : key, target.full, cx);
+  }
+
+  private closeWindow(): void {
+    if (this.overlay) closeOverlay(this.overlay);
+  }
+
+  private onViewerKey(viewer: Viewer, event: KeyEvent, target: ViewerTarget, cx: Context): void {
+    if (target.full && event.keystroke === "escape") { cx.stop_propagation(); this.closeWindow(); return; }
+    const key = viewerKey(event.keystroke);
+    if (key === undefined) return;
+    cx.stop_propagation();
+    this.perform(viewer, key, target, cx);
+  }
+
+  /** One toolbar control: a focusable button with an accessible name and a tooltip. */
+  private control(viewer: Viewer, target: ViewerTarget, id: string, text: string, label: string, key: ViewerKey, t: Colors): Element {
+    return Button.new(`${id}-${this.viewerKeyOf(target)}`).px(8).h(24).flex().items_center().rounded(6).cursor_pointer().bg(hex(t, "raised")).hover(s => s.bg(hex(t, "hover")))
+      .accessibility_label(label).tooltip(label)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => this.perform(viewer, key, target, cx)).child(text);
+  }
+
+  private toolbar(viewer: Viewer, target: ViewerTarget, t: Colors): Element {
+    return h_flex().absolute().top(6).right(6).gap(4)
+      .child(this.control(viewer, target, "viewer-out", "−", "Zoom out", { kind: "out" }, t))
+      .child(this.control(viewer, target, "viewer-in", "+", "Zoom in", { kind: "in" }, t))
+      .child(this.control(viewer, target, "viewer-fit", "Fit", "Fit", { kind: "fit" }, t))
+      .child(this.control(viewer, target, "viewer-full", "⤢", target.full ? "Exit full screen" : "Full screen", { kind: "fullScreen" }, t))
+      .child(this.control(viewer, target, "viewer-copy", "Copy", "Copy source", { kind: "copy" }, t));
+  }
+
+  /** Keeps the box's measured size; the first measure fits a picture whose size is already known. */
+  private onBoxSize(viewer: Viewer, target: ViewerTarget, size: Size, cx: Context): void {
+    if (viewer.measured && size.width === viewer.viewport.width && size.height === viewer.viewport.height) return;
+    viewer.viewport = size;
+    if (!viewer.measured && viewer.natural) viewer.state = viewerStep(viewer.state, this.fit(target.full), this.viewerSizes(viewer, target.full));
+    viewer.measured = true;
+    cx.notify();
+  }
+
+  /** With Ctrl or Cmd the wheel zooms one step per 50 px of delta; the plain wheel is left to the page in the preview and pans in the full screen window, which has no page. */
+  private onWheel(viewer: Viewer, target: ViewerTarget, event: ScrollWheelEvent, cx: Context): void {
+    if (!event.modifiers.control && !event.modifiers.platform) {
+      if (!target.full) return;
+      cx.stop_propagation();
+      this.step(viewer, { kind: "pan", dx: event.delta.x, dy: event.delta.y }, true, cx);
+      return;
+    }
+    cx.stop_propagation();
+    const wheel = wheelZoom(viewer.wheel, event.delta.y);
+    viewer.wheel = wheel.remainder;
+    for (let done = 0; done < Math.abs(wheel.steps); done++) this.step(viewer, { kind: wheel.steps > 0 ? "in" : "out" }, target.full, cx);
+  }
+
+  /** The clipped box holding the picture at its pan and zoom; a drag on it pans. */
+  private viewport(viewer: Viewer, target: ViewerTarget): Element {
+    const sizes = this.viewerSizes(viewer, target.full);
+    const { zoom, x, y, drag } = viewer.state;
+    const stepTo = (action: ViewerAction, cx: Context): void => this.step(viewer, action, target.full, cx);
+    return div().relative().w_full().overflow_hidden()
+      .when(target.full, el => el.flex_1().min_h(0))
+      .when(!target.full, el => el.h(sizes.viewport.height))
+      .when(drag === undefined, el => el.cursor_grab())
+      .when(drag !== undefined, el => el.cursor_grabbing())
+      .on_size_change((size, cx) => this.onBoxSize(viewer, target, size, cx))
+      // The press is stopped so a full screen window is not dragged around while the picture is.
+      .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.focusOf(viewer, cx).focus(); stepTo({ kind: "dragStart", at: e.position }, cx); })
+      .on_mouse_move((e, cx) => { if (viewer.state.drag) stepTo({ kind: "dragMove", at: e.position }, cx); })
+      .on_mouse_up("left", (_e, cx) => stepTo({ kind: "dragEnd" }, cx))
+      .on_hover((hovered, cx) => { if (!hovered && viewer.state.drag) stepTo({ kind: "dragEnd" }, cx); })
+      .on_scroll_wheel((e, cx) => this.onWheel(viewer, target, e, cx))
+      .child(image(target.path).absolute().left(x).top(y).w(sizes.natural.width * zoom).h(sizes.natural.height * zoom));
+  }
+
+  /** A diagram you can zoom, fit, pan, copy and open full screen; the block takes the keyboard on a click and answers the same actions by key. */
+  private viewer(target: ViewerTarget, t: Colors, cx: Context): Element {
+    const viewer = this.viewerFor(target, cx);
+    const handle = viewer.focus;
+    const focused = handle?.is_focused() ?? false;
+    return v_flex().id(`editor-diagram-${this.viewerKeyOf(target).replace(/\W/g, "-")}`).relative().w_full()
+      .when(target.full, el => el.flex_1().min_h(0))
+      .rounded(6).border(focused ? 2 : 1).border_color(hex(t, focused ? "foreground" : "border")).bg(hex(t, "raised")).overflow_hidden()
+      .accessibility_label(target.label)
+      // The handle is made once the picture's size read ends (or at once in the full screen window, or when the pointer reaches the block first); then the block is a tab stop.
+      .when(handle !== undefined, el => (handle ? el.tab_index(0).track_focus(handle) : el))
+      .on_hover((_hovered, cx) => { if (viewer.focus === undefined) { this.focusOf(viewer, cx); cx.notify(); } })
+      .on_mouse_down("left", (_e, cx) => { this.focusOf(viewer, cx).focus(); cx.notify(); })
+      .on_key_down((e, cx) => this.onViewerKey(viewer, e, target, cx))
+      .child(this.viewport(viewer, target)).child(this.toolbar(viewer, target, t));
+  }
+
+  private diagram(index: number, source: string, state: DiagramState, font: string, t: Colors, cx: Context): Element {
+    if (state.kind === "svg") return div().my(8).child(this.viewer({ index, path: state.path, source, label: diagramLabel(source), full: false }, t, cx));
     if (state.kind === "pending") return div().my(8).text_color(hex(t, "dim")).child("Rendering diagram…");
     const note = state.kind === "missing" ? "Install @mermaid-js/mermaid-cli (mmdc) to draw this diagram" : state.message;
     return v_flex().my(8).gap(4)
@@ -269,7 +449,7 @@ export default class Editing extends View {
   private segment(segment: Segment, index: number, font: string, t: Colors, cx: Context): Element {
     if (segment.kind === "text") return TextView.markdown(index === 0 ? "editor-markdown" : `editor-markdown-${index}`, segment.text).selectable(true);
     const palette = diagramPalette(t);
-    return this.diagram(segment.source, this.want(segment.source, palette, cx.theme().typography.sans, cx), font, t);
+    return this.diagram(index, segment.source, this.want(segment.source, palette, cx.theme().typography.sans, cx), font, t, cx);
   }
 
   /** The Markdown text drawn: its frontmatter box, then its text and diagrams in order. */
@@ -301,6 +481,10 @@ export default class Editing extends View {
 
   override render(cx: Context): Element {
     const t = theme();
+    if (this.shown) {
+      return v_flex().id("editor-diagram-window").size_full().min_h(0).p(8).bg(hex(t, "background")).text_color(hex(t, "foreground")).text_size(13)
+        .child(this.viewer({ index: 0, ...this.shown, full: true }, t, cx));
+    }
     if (this.pane === undefined) this.settle();
     const status = this.doc.status;
     const notice = this.pictureNotice ?? this.doc.failure ?? this.doc.notice ?? (status.kind === "readonly" || status.kind === "unavailable" ? status.message : undefined);
