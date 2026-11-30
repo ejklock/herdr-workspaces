@@ -105,7 +105,7 @@ check_target editor && check_target editor-files && check_target editor-changes 
 mkdir -p "$home/mods"
 install_mod editor editor format
 install_mod editor-files files icons
-install_mod editor-changes kernel list vendor
+install_mod editor-changes kernel list list/sections vendor
 install_mod editor-diff changes vendor
 
 # The mods' earlier names no longer collide with anything installed, so one this project made is removed (a link

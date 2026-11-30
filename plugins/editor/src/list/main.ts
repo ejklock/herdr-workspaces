@@ -1,4 +1,4 @@
-// The focused pane's repository: the current branch, the changed files with a commit box above a draggable divider (its lower panel, whose height is remembered, scrolls the Branches, Commits, Stashes, Worktrees and Graph sections); a click on a file shows it in the diff pane, a click on a branch switches to it, the branch row's buttons fetch, pull and push, a folding Commits section, open at first and read only while open, lists the current branch's commits (Outgoing and Incoming subgroups when it has an upstream, then its history 50 at a time with "Load more"), a folding Stashes section lists the stashes ("+" stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, "+" opens Herdr's worktree dialog), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"). A right-click on a branch, stash, worktree or commit opens a popup menu of that row's actions (switch, apply, pop, open, reset and the like, each with a copy of its name, path or SHA; the ones that lose work ask first). With `props().role` of "confirm" the same mod is that confirmation dialog, and with "menu" that popup menu (both live in dialogs.ts; the shared color helpers in view-kit.ts).
+// The focused pane's repository: the current branch, the changed files with a commit box above a draggable divider (its lower panel, whose height is remembered, scrolls the Branches, Commits, Stashes, Worktrees and Graph sections); a click on a file shows it in the diff pane, a click on a branch switches to it, the branch row's buttons fetch, pull and push, a folding Commits section, open at first and read only while open, lists the current branch's commits (Outgoing and Incoming subgroups when it has an upstream, then its history 50 at a time with "Load more"), a folding Stashes section lists the stashes ("+" stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, "+" opens Herdr's worktree dialog), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"). A right-click on a branch, stash, worktree or commit opens a popup menu of that row's actions (switch, apply, pop, open, reset and the like, each with a copy of its name, path or SHA; the ones that lose work ask first). With `props().role` of "confirm" the same mod is that confirmation dialog, and with "menu" that popup menu (both live in dialogs.ts; the shared color helpers in view-kit.ts); the Commits, Stashes, Worktrees and Graph sections are drawn by the modules in sections/, each from its data and a kit of handlers.
 import { View, div } from "gpui-kit";
 import type { Context, AsyncContext } from "gpui-kit";
 import { v_flex, h_flex, v_resizable, resizable_panel, InputState, Input } from "gpui-base";
@@ -10,14 +10,18 @@ import { CONFIRMED_KEY, commitAllProps, deleteProps, nextSeq, pendingRequest, re
 import { progressChip, type Progress } from "./progress.ts";
 import { FAILED, applyCommit, type BranchCommits, branchAtBlock, checkoutCommit, commitChanges, createBranch, createBranchAt, dropDialog, loadChanges, mergeBranch, renameBranch, noteOf, restoreFailure, restoreIndexed, runRequest, stageAll, stageAllAndCommit, stageFiles, stashChanges, switchBranch, syncBranch, unstageFiles, type Loaded, type Sync } from "./ops.ts";
 import type { Stash } from "./stashes.ts";
-import { baseName, removable, worktreeAction, worktreeLabel, worktreeMarkers, type Worktree } from "./worktrees.ts";
-import { PAGE, graphFolded, hasMore, layoutGraph, toggleGraph, type Commit, type ResetMode, type Row } from "./graph.ts";
-import { COMMITS_PAGE, moreNotShown, type BranchCommit } from "./commits.ts";
-import { PICKED_KEY, branchMenu, commitMenu, menuProps, pendingPick, stashMenu, worktreeMenu, findBranch, menuHeight, type BranchItemId, type CommitItemId, type StashItemId, type WorktreeItemId, type MenuItem, type MenuPick, type MenuTarget } from "./menus.ts";
+import { removable, worktreeAction, type Worktree } from "./worktrees.ts";
+import { graphFolded, layoutGraph, toggleGraph, type Commit, type ResetMode, type Row } from "./graph.ts";
+import { PICKED_KEY, branchMenu, menuProps, pendingPick, findBranch, menuHeight, type BranchItemId, type CommitItemId, type StashItemId, type WorktreeItemId, type MenuItem, type MenuPick, type MenuTarget } from "./menus.ts";
 import { SPLIT_KEY, lowerPanelSize } from "./split.ts";
 import { emptyMessage, type FileChange } from "./status.ts";
 import { colorsOf, type Colors, type Hex } from "./view-kit.ts";
 import { Confirm, Menu } from "./dialogs.ts";
+import type { SectionKit } from "./sections/kit.ts";
+import { commitsSection } from "./sections/commits.ts";
+import { stashesSection } from "./sections/stashes.ts";
+import { worktreesSection } from "./sections/worktrees.ts";
+import { graphSection } from "./sections/graph.ts";
 
 /** The shared key that remembers "Always": once true, Commit with nothing staged stages all without asking. */
 const SMART_COMMIT_KEY = "editor-changes.smart-commit";
@@ -36,9 +40,6 @@ const location = (): Location => {
   return at;
 };
 const key = (): string => JSON.stringify(location());
-
-/** The graph cell's lane width and the row height, in px. */
-const GRAPH_LANE = 12, GRAPH_ROW = 28;
 
 const statColor = (status: string, t: Colors): Hex => (status === "A" ? t["ansi2"]! : status === "D" || status === "U" ? t["ansi1"]! : t["blocked"]!);
 
@@ -788,38 +789,6 @@ class Changes extends View {
       .concat(remoteOpen ? remotes.flatMap(r => this.folder(`branches/remote:${r.name}`, r.name, r.branches, 44, t)) : []);
   }
 
-  private stashRow(s: Stash, t: Colors) {
-    return h_flex().id(`stash-${s.sha}`).h(26).flex_none().pl(26).pr(8).gap(6).items_center().rounded(7).hover(r => r.bg(t["hover"]!))
-      .on_mouse_down("right", () => this.openMenu({ kind: "stash", sha: s.sha }, stashMenu()))
-      .child(div().flex_1().min_w(0).truncate().child(s.message))
-      .child(div().flex_none().text_size(11).text_color(t["dim"]!).child(s.age));
-  }
-
-  private stashesSection(t: Colors) {
-    const open = !isFolded(shared(FOLDED_KEY), "stashes"), available = this.everyChange().length > 0;
-    const add = div().id("stash-add").w(22).h(22).flex().items_center().justify_center().rounded(5).when(available, el => el.cursor_pointer().hover(s => s.bg(t["hover"]!))).text_color(available ? t["muted"]! : t["dim"]!)
-      .accessibility_label("Stash changes").tooltip("Stash changes").on_click((_e, cx) => this.openStashing(cx)).child("+");
-    return [this.fold("stashes", "Stashes", this.stashes.length, t, 8, add)]
-      .concat(open && this.stashing ? [this.inputRow("stash-message", this.stashInput, t)] : [])
-      .concat(open ? this.stashes.map(s => this.stashRow(s, t)) : []);
-  }
-
-  private worktreeRow(w: Worktree, t: Colors) {
-    return h_flex().id(`worktree-${w.path}`).h(26).flex_none().pl(26).pr(8).gap(6).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t["hover"]!))
-      .on_click((_e, cx) => { this.handle.focus(); this.openWorktree(w, cx); })
-      .on_mouse_down("right", () => this.openMenu({ kind: "worktree", path: w.path }, worktreeMenu(w)))
-      .child(div().flex_none().max_w(200).min_w(0).truncate().when(w.current, el => el.font_semibold()).child(baseName(w.path)))
-      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t["dim"]!).child(worktreeLabel(w)))
-      .children(worktreeMarkers(w).map(m => div().flex_none().text_size(m === "●" ? 10 : 11).text_color(m === "●" ? t["accent"]! : t["muted"]!).child(m)));
-  }
-
-  private worktreesSection(t: Colors) {
-    const add = div().id("worktree-add").w(22).h(22).flex().items_center().justify_center().rounded(5).cursor_pointer().hover(s => s.bg(t["hover"]!)).text_color(t["muted"]!)
-      .accessibility_label("New worktree").tooltip("New worktree").on_click((_e, cx) => this.addWorktree(cx)).child("+");
-    return [this.fold("worktrees", "Worktrees", this.worktrees.length, t, 8, add)]
-      .concat(isFolded(shared(FOLDED_KEY), "worktrees") ? [] : this.worktrees.map(w => this.worktreeRow(w, t)));
-  }
-
   /** Asks for one more page of the history: the refresh that follows reads every page in one git call, and the lanes are laid out over the whole list. */
   private loadMore(cx: Context): void {
     if (this.root === null || !this.idle()) return;
@@ -834,70 +803,6 @@ class Changes extends View {
     this.commitPages += 1; this.note = null;
     this.refresh(cx);
     cx.notify();
-  }
-
-  private commitRow(commit: BranchCommit, group: string, indent: number, t: Colors) {
-    return h_flex().id(`commit-${group}-${commit.sha}`).h(26).flex_none().pl(indent).pr(8).gap(8).items_center().rounded(7).hover(s => s.bg(t["hover"]!))
-      .on_mouse_down("right", () => this.openMenu({ kind: "commit", sha: commit.sha }, commitMenu(commit.sha)))
-      .child(div().flex_1().min_w(0).truncate().child(commit.subject))
-      .child(div().flex_none().text_size(11).text_color(t["muted"]!).child(commit.short))
-      .child(div().flex_none().max_w(160).min_w(0).truncate().text_size(11).text_color(t["dim"]!).child(`${commit.author} · ${commit.age}`));
-  }
-
-  /** The Commits section: Outgoing and Incoming subgroups (only with commits in them), then the history rows and "Load more". */
-  private commitsSection(t: Colors) {
-    const open = !this.isFolded("commits"), { outgoing, incoming, history, more } = this.branchCommits;
-    const current = this.branches.find(b => b.current);
-    const notShown = (id: string, count: number, shown: number) => {
-      const text = moreNotShown(count, shown);
-      return text === undefined ? [] : [div().id(`commits-${id}-more`).h(22).flex_none().pl(44).flex().items_center().text_size(11).text_color(t["dim"]!).child(text)];
-    };
-    const group = (id: string, title: string, count: number, commits: BranchCommit[]) => commits.length === 0 ? [] : [this.fold(`commits-${id}`, title, count, t, 18)]
-      .concat(this.isFolded(`commits-${id}`) ? [] : [...commits.map(c => this.commitRow(c, id, 44, t)), ...notShown(id, count, commits.length)]);
-    const loadMore = div().id("commits-more").h(26).flex_none().px(8).flex().items_center().rounded(7).text_size(11).text_color(t["muted"]!)
-      .when(this.idle(), el => el.cursor_pointer().hover(s => s.bg(t["hover"]!))).on_click((_e, cx) => this.loadMoreCommits(cx)).child(`Load more (${COMMITS_PAGE})`);
-    return [this.fold("commits", "Commits", open ? history.length : 0, t, 8)]
-      .concat(open ? group("outgoing", "Outgoing", current?.ahead ?? 0, outgoing) : [])
-      .concat(open ? group("incoming", "Incoming", current?.behind ?? 0, incoming) : [])
-      .concat(open ? history.map(c => this.commitRow(c, "history", 26, t)) : [])
-      .concat(open && more ? [loadMore] : []);
-  }
-
-  /** A 2px bar or join of the graph cell, in the theme color the lane was given. */
-  private lane(left: number, top: number, width: number, height: number, color: string, t: Colors) {
-    return div().absolute().left(left).top(top).w(width).h(height).bg(t[color] ?? t["foreground"]!);
-  }
-
-  /** The graph cell of a row: the lanes entering above the middle, the ones leaving below it, a join at the middle where a lane changes column, and the node. */
-  private graphCell(row: Row, t: Colors) {
-    const middle = GRAPH_ROW / 2;
-    const bars = [
-      ...row.top.map(b => this.lane(b.column * GRAPH_LANE + GRAPH_LANE / 2 - 1, 0, 2, middle, b.color, t)),
-      ...row.bottom.map(b => this.lane(b.column * GRAPH_LANE + GRAPH_LANE / 2 - 1, middle, 2, middle, b.color, t)),
-      ...row.joins.map(j => this.lane(Math.min(j.from, j.to) * GRAPH_LANE + GRAPH_LANE / 2 - 1, middle - 1, Math.abs(j.to - j.from) * GRAPH_LANE + 2, 2, j.color, t)),
-    ];
-    const dot = div().absolute().left(row.node * GRAPH_LANE + GRAPH_LANE / 2 - 4).top(middle - 4).w(8).h(8).rounded_full().bg(row.head ? t["accent"]! : t[row.nodeColor] ?? t["foreground"]!);
-    return div().relative().flex_none().w(this.graphWidth * GRAPH_LANE).h(GRAPH_ROW).children(bars).child(dot);
-  }
-
-  private graphRow(row: Row, t: Colors) {
-    const { commit } = row;
-    return h_flex().id(`graph-${commit.sha}`).h(GRAPH_ROW).flex_none().px(8).gap(8).items_center().hover(s => s.bg(t["hover"]!))
-      .on_mouse_down("right", () => this.openMenu({ kind: "commit", sha: commit.sha }, commitMenu(commit.sha)))
-      .child(this.graphCell(row, t))
-      .child(div().flex_1().min_w(0).truncate().child(commit.subject))
-      .children(commit.labels.map(l => div().flex_none().max_w(120).min_w(0).truncate().px(5).rounded(7).bg(t["raised"]!).text_size(10)
-        .text_color(l.kind === "head" ? t["accent"]! : l.kind === "tag" ? t["ansi3"]! : l.kind === "remote" ? t["muted"]! : t["foreground"]!).child(l.name)))
-      .child(div().flex_none().max_w(160).min_w(0).truncate().text_size(11).text_color(t["dim"]!).child(`${commit.author} · ${commit.age}`));
-  }
-
-  private graphSection(t: Colors) {
-    const open = !this.isFolded("graph");
-    const more = div().id("graph-more").h(26).flex_none().px(8).flex().items_center().rounded(7).text_size(11).text_color(t["muted"]!)
-      .when(this.idle(), el => el.cursor_pointer().hover(s => s.bg(t["hover"]!))).on_click((_e, cx) => this.loadMore(cx)).child(`Load more (${PAGE})`);
-    return [this.fold("graph", "Graph", open ? this.commits.length : 0, t, 8)]
-      .concat(open ? this.rows.map(r => this.graphRow(r, t)) : [])
-      .concat(open && hasMore(this.commits.length, this.graphPages) ? [more] : []);
   }
 
   /** The changed files in their own scrolling column. */
@@ -918,12 +823,21 @@ class Changes extends View {
 
   /** Branches, Commits, Stashes, Worktrees and Graph in their own scrolling column. */
   private sections(t: Colors) {
+    const kit: SectionKit = {
+      t,
+      fold: (id, title, count, indent, extra) => this.fold(id, title, count, t, indent, extra),
+      isFolded: id => this.isFolded(id),
+      inputRow: (id, input, label) => this.inputRow(id, input, t, label),
+      openMenu: (target, items) => this.openMenu(target, items),
+      focus: () => this.handle.focus(),
+      idle: () => this.idle(),
+    };
     return v_flex().id("changes-sections").size_full().min_h(0).overflow_y_scrollbar().p(6)
       .children(this.branchesSection(t))
-      .children(this.commitsSection(t))
-      .children(this.stashesSection(t))
-      .children(this.worktreesSection(t))
-      .children(this.graphSection(t));
+      .children(commitsSection(kit, { commits: this.branchCommits, current: this.branches.find(b => b.current) }, { loadMore: cx => this.loadMoreCommits(cx) }))
+      .children(stashesSection(kit, { stashes: this.stashes, available: this.everyChange().length > 0, stashing: this.stashing, input: this.stashInput }, { openStashing: cx => this.openStashing(cx) }))
+      .children(worktreesSection(kit, this.worktrees, { openWorktree: (w, cx) => this.openWorktree(w, cx), addWorktree: cx => this.addWorktree(cx) }))
+      .children(graphSection(kit, { commits: this.commits, rows: this.rows, width: this.graphWidth, pages: this.graphPages }, { loadMore: cx => this.loadMore(cx) }));
   }
 
   /** The files and the commit box above a draggable divider, the sections below it; the lower height is kept in the shared key. */

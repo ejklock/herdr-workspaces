@@ -40,6 +40,7 @@ Today the Changes list's git work sits in `plugins/editor/src/list/main.ts`, whi
 - S1: kernel `Exec` contract and `gitAt` git runner, used by the Changes list; installed with editor-changes | files: plugins/editor/src/kernel/exec.ts, plugins/editor/src/kernel/git.ts, plugins/editor/src/list/main.ts, plugins/editor/src/list/target.ts, plugins/editor/src/list/sync.ts, plugins/editor/bin/install-files, plugins/editor/tests/kernel/ | after: none
 - S2: the Changes list's git operations move to plugins/editor/src/list/ops.ts over the git port, with fake-git tests of the destructive guards | files: plugins/editor/src/list/ops.ts, plugins/editor/src/list/main.ts, plugins/editor/tests/list/ | after: S1
 - S3a: the Changes view's dialogs and shared view helpers move out of main.ts (pure move) | files: plugins/editor/src/list/main.ts, plugins/editor/src/list/dialogs.ts, plugins/editor/src/list/view-kit.ts | after: S2
-- S3b: each Changes section renders from its own module with explicit inputs | files: plugins/editor/src/list/ | after: S3a
+- S3b1: the Commits, Stashes, Worktrees and Graph sections render from modules under src/list/sections/ with a kit of callbacks and their data (pure move) | files: plugins/editor/src/list/main.ts, plugins/editor/src/list/sections/ | after: S3a
+- S3b2: the Branches section and the file sections render from their own modules | files: plugins/editor/src/list/main.ts, plugins/editor/src/list/sections/ | after: S3b1
 - S4: version control resource budget (refs fingerprint, coalesced watch events, virtualized graph, branch grouping, memoized word diff, bounded syntax cache) | files: to frame after S3 | after: S3
 - S5: editor and diff arms adopt the kernel `Exec`; import-rule test | files: to frame after S1 | after: S1
