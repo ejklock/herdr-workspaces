@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { arrowDirection, diffTarget, nextSelection, toggleOf, distinctFiles, stageAllPlan, emptyChangesText, renamedKey, nextSeq, nextTargets, paneProps, panelLocation, untrackedAdds, totals } from "../../src/list/target.ts";
+import { arrowDirection, diffTarget, nextSelection, toggleOf, distinctFiles, stageAllPlan, commitPlan, emptyChangesText, renamedKey, nextSeq, nextTargets, paneProps, panelLocation, untrackedAdds, totals } from "../../src/list/target.ts";
 
 type Call = { command: string; args: string[] | undefined; options: { cwd?: string; on?: string | null } | undefined };
 type Result = { code: number; stdout: string; stderr: string };
@@ -366,6 +366,40 @@ describe("stage all plan", () => {
 
   it("has no paths for no Changes entries", () => {
     assert.deepEqual(stageAllPlan({ changes: [], conflicted: false, limited: false }), { kind: "paths", paths: [] });
+  });
+});
+
+describe("commit plan", () => {
+  const f = [{ path: "a" }];
+
+  it("commits the index when a file is staged, whatever else the lists or the remembered choice say", () => {
+    assert.equal(commitPlan({ staged: f, changes: f, conflicts: f, always: false, inProgress: false }), "index");
+    assert.equal(commitPlan({ staged: f, changes: [], conflicts: [], always: true, inProgress: false }), "index");
+    assert.equal(commitPlan({ staged: f, changes: [], conflicts: [], always: false, inProgress: true }), "index");
+  });
+
+  it("asks before staging all when nothing is staged but files changed", () => {
+    assert.equal(commitPlan({ staged: [], changes: f, conflicts: [], always: false, inProgress: false }), "ask");
+  });
+
+  it("still asks while a merge is in progress when unstaged changes exist", () => {
+    assert.equal(commitPlan({ staged: [], changes: f, conflicts: [], always: false, inProgress: true }), "ask");
+  });
+
+  it("stages all without asking when nothing is staged and the choice is remembered", () => {
+    assert.equal(commitPlan({ staged: [], changes: f, conflicts: [], always: true, inProgress: false }), "stage-all");
+  });
+
+  it("leaves a lone conflict to git, which names the unmerged files", () => {
+    assert.equal(commitPlan({ staged: [], changes: [], conflicts: f, always: false, inProgress: false }), "index");
+  });
+
+  it("has nothing to commit when every list is empty and no merge, cherry-pick or revert is in progress", () => {
+    assert.equal(commitPlan({ staged: [], changes: [], conflicts: [], always: true, inProgress: false }), "nothing");
+  });
+
+  it("commits the index when every list is empty while a merge, cherry-pick or revert is in progress", () => {
+    assert.equal(commitPlan({ staged: [], changes: [], conflicts: [], always: true, inProgress: true }), "index");
   });
 });
 

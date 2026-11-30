@@ -1,10 +1,10 @@
 // The Changes list's git operations over the injected `Exec` port: no host import, so each runs under node and its guards are testable against a fake.
 import type { Exec } from "../kernel/exec.ts";
 import { gitAt } from "../kernel/git.ts";
-import { untrackedAdds } from "./target.ts";
+import { untrackedAdds, type StageAllPlan } from "./target.ts";
 import { PROGRESS_ARGS, progressOf, progressPaths, type Progress } from "./progress.ts";
 import { BRANCH_ARGS, DIRTY_ARGS, applyPlan, blockedBy, checkoutPlan, conflictNote, createPlan, deletePlan, mergeConflictNote, mergePlan, renamePlan, shortSha, headLabel, notFullyMerged, parseBranches, stoppedOnConflict, switchPlan, unmergedCountArgs, type ApplyKind, type Branch } from "./branches.ts";
-import { forceDeleteProps, forceRemoveWorktreeProps, publishProps, resetHardProps, stashDropProps, stashRestoreProps, type Action, type BranchDelete, type BranchPublish, type ConfirmProps, type ResetChoice, type ResetHard, type StashDrop, type StashRestore, type StashTarget, type WorktreeRemove } from "./confirm.ts";
+import { forceDeleteProps, forceRemoveWorktreeProps, publishProps, resetHardProps, stashDropProps, stashRestoreProps, type Action, type BranchDelete, type BranchPublish, type CommitAll, type ConfirmProps, type ResetChoice, type ResetHard, type StashDrop, type StashRestore, type StashTarget, type WorktreeRemove } from "./confirm.ts";
 import { NETWORK_TIMEOUT, fetchArgs, parseRemotes, pickRemote, publishArgs, pullArgs, pushArgs } from "./sync.ts";
 import { STASH_CHANGED, STASH_LIST_ARGS, indexRefused, parseStashes, sameStash, stashApplyArgs, stashApplyNoIndexArgs, stashDropArgs, stashFilesArgs, stashPopArgs, stashPopNoIndexArgs, stashPushArgs, stashRevArgs, type Stash } from "./stashes.ts";
 import { WORKTREE_ARGS, changedFileCount, changedFilesArgs, hasChanges, parseWorktrees, removeArgs, type Worktree } from "./worktrees.ts";
@@ -282,9 +282,21 @@ export async function stashChanges(exec: Exec, root: string, on: string | null, 
   await gitAt(exec, root, on).run([stashPushArgs(message)]);
 }
 
-/** Commits what the steps stage and commit for the message. */
+/** Commits the index alone with the message; git's refusal (such as unmerged files) rejects. */
 export async function commitChanges(exec: Exec, root: string, on: string | null, message: string): Promise<void> {
   await gitAt(exec, root, on).run(commitSteps(message));
+}
+
+/**
+ * Stages by the stage-all plan, then commits with the message; the commit never runs when staging failed.
+ *
+ * @param plan - Everything (`add -A`) or the listed paths, taken literally; no paths stages nothing.
+ * @throws Error with git's message at the first failing step.
+ */
+export async function stageAllAndCommit(exec: Exec, root: string, on: string | null, message: string, plan: StageAllPlan): Promise<void> {
+  if (plan.kind === "everything") await stageAll(exec, root, on);
+  else await stageFiles(exec, root, on, plan.paths);
+  await commitChanges(exec, root, on, message);
 }
 
 /** Runs the steps that create a branch and switch to it. */
@@ -341,7 +353,7 @@ export async function syncBranch(exec: Exec, kind: Sync, root: string, on: strin
 }
 
 /** Runs a confirmed request or a reset choice; a refused delete or remove, or a hard reset choice, returns the dialog that asks first. */
-export async function runRequest(exec: Exec, action: Action, current: string | undefined): Promise<ConfirmProps | undefined> {
+export async function runRequest(exec: Exec, action: Exclude<Action, CommitAll>, current: string | undefined): Promise<ConfirmProps | undefined> {
   if (action.kind === "worktree-remove") return removeWorktree(exec, action);
   if (action.kind === "branch-delete") return deleteBranch(exec, action, current);
   if (action.kind === "stash-drop") { await dropStash(exec, action); return undefined; }

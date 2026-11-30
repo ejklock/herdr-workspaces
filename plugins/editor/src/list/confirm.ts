@@ -21,11 +21,15 @@ export type StashRestore = { kind: "stash-restore"; root: string; on: string | n
 export type ResetHard = { kind: "reset-hard"; root: string; on: string | null; sha: string; head: string };
 /** The reset mode chosen on a commit's menu for the repository at `root` on machine `on`. */
 export type ResetChoice = { kind: "reset"; root: string; on: string | null; sha: string; mode: ResetMode };
-export type Action = BranchDelete | BranchPublish | WorktreeRemove | StashDrop | StashRestore | ResetHard | ResetChoice;
+/** Stages everything by the stage-all rule, then commits `message` in the repository at `root` on machine `on`; `remember` also stores that later commits stage all without asking. */
+export type CommitAll = { kind: "commit-all"; root: string; on: string | null; message: string; remember: boolean };
+export type Action = BranchDelete | BranchPublish | WorktreeRemove | StashDrop | StashRestore | ResetHard | ResetChoice | CommitAll;
+/** A third button between Cancel and the confirm button, with the action it confirms. */
+export type Extra = { label: string; action: Action };
 /** How the confirm button looks: "danger" for what loses work, "solid" otherwise. */
 export type Tone = "danger" | "solid";
 export type Request = { seq: number; action: Action };
-export type ConfirmProps<A extends Action = Action> = { role: "confirm"; title: string; body: string; confirm: string; tone: Tone; action: A };
+export type ConfirmProps<A extends Action = Action> = { role: "confirm"; title: string; body: string; confirm: string; tone: Tone; action: A; extra?: Extra };
 export type BranchTarget = { root: string; on: string | null; name: string };
 
 const record = (value: unknown): Record<string, unknown> | undefined =>
@@ -47,6 +51,8 @@ const KINDS: Record<string, (f: Fields, at: Target) => Action | undefined> = {
     typeof ref === "string" && typeof sha === "string" && typeof pop === "boolean" ? { kind: "stash-restore", ...at, ref, sha, pop } : undefined,
   "reset-hard": ({ sha, head }, at) =>
     typeof sha === "string" && typeof head === "string" ? { kind: "reset-hard", ...at, sha, head } : undefined,
+  "commit-all": ({ message, remember }, at) =>
+    typeof message === "string" && typeof remember === "boolean" ? { kind: "commit-all", ...at, message, remember } : undefined,
   reset: ({ sha, mode }, at) =>
     typeof sha === "string" && (mode === "soft" || mode === "mixed" || mode === "hard") ? { kind: "reset", ...at, sha, mode } : undefined,
 };
@@ -182,11 +188,32 @@ export function resetHardProps({ root, on, sha, head }: ResetTarget, loss: Reset
   };
 }
 
-/** The props a dialog opened with, when they are a complete confirm dialog. */
+/** The dialog that asks before staging every change for a commit when nothing is staged; its Always button commits the same way and also remembers the choice. */
+export function commitAllProps({ root, on, message }: { root: string; on: string | null; message: string }): ConfirmProps<CommitAll> {
+  return {
+    role: "confirm",
+    title: "Stage all and commit?",
+    body: "There are no staged changes. Stage all your changes and commit them?",
+    confirm: "Stage all and commit",
+    tone: "solid",
+    action: { kind: "commit-all", root, on, message, remember: false },
+    extra: { label: "Always", action: { kind: "commit-all", root, on, message, remember: true } },
+  };
+}
+
+/** The extra button of a dialog, only when it has a label and a valid action; anything else leaves the dialog with its two buttons. */
+function parseExtra(value: unknown): Extra | undefined {
+  const e = record(value), action = parseAction(e?.["action"]);
+  return typeof e?.["label"] === "string" && action !== undefined ? { label: e["label"], action } : undefined;
+}
+
+/** The props a dialog opened with, when they are a complete confirm dialog; an incomplete extra button is left out. */
 export function parseConfirmProps(value: unknown): ConfirmProps | undefined {
   const p = record(value), action = parseAction(p?.["action"]);
   if (p?.["role"] !== "confirm" || action === undefined) return undefined;
   const { title, body, confirm, tone } = p;
   if (typeof title !== "string" || typeof body !== "string" || typeof confirm !== "string") return undefined;
-  return tone === "danger" || tone === "solid" ? { role: "confirm", title, body, confirm, tone, action } : undefined;
+  if (tone !== "danger" && tone !== "solid") return undefined;
+  const extra = parseExtra(p["extra"]);
+  return { role: "confirm", title, body, confirm, tone, action, ...(extra === undefined ? {} : { extra }) };
 }

@@ -62,8 +62,8 @@ describe("the git commands the panel runs", () => {
   it("counts the staged and the unstaged diffs before the first commit", () => {
     assert.deepEqual(numstatArgs(false), [["diff", "--cached", "--numstat", "-z", "--no-renames"], ["diff", "--numstat", "-z", "--no-renames"]]);
   });
-  it("commits by staging everything and then committing with the message", () => {
-    assert.deepEqual(commitSteps("fix: x"), [["add", "-A"], ["commit", "-m", "fix: x"]]);
+  it("commits the index alone with the message, staging nothing", () => {
+    assert.deepEqual(commitSteps("fix: x"), [["commit", "-m", "fix: x"]]);
   });
 });
 

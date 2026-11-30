@@ -4,17 +4,20 @@ import type { Context, AsyncContext } from "gpui-kit";
 import { v_flex, h_flex, v_resizable, resizable_panel, InputState, Input } from "gpui-base";
 import type { FocusHandle } from "gpui";
 import { spaces, panes, focused, exec, run, shared, setShared, watchFolder, theme, props, openOverlay, closeOverlay } from "herdr";
-import { arrowDirection, diffTarget, distinctFiles, nextSelection, toggleOf, stageAllPlan, emptyChangesText, nextTargets, paneProps, panelLocation, totals, renamedKey, TARGETS_KEY, EARLIER_TARGETS_KEY } from "./target.ts";
+import { arrowDirection, diffTarget, distinctFiles, nextSelection, toggleOf, stageAllPlan, commitPlan, type CommitPlan, type StageAllPlan, emptyChangesText, nextTargets, paneProps, panelLocation, totals, renamedKey, TARGETS_KEY, EARLIER_TARGETS_KEY } from "./target.ts";
 import { FOLDED_KEY, createPlan, groupBranches, isFolded, rowCounts, shortSha, toggleFolded, type ApplyKind, type Branch, type Labeled } from "./branches.ts";
-import { CONFIRMED_KEY, deleteProps, nextSeq, parseConfirmProps, pendingRequest, removeWorktreeProps, type Action, type ConfirmProps } from "./confirm.ts";
+import { CONFIRMED_KEY, commitAllProps, deleteProps, nextSeq, parseConfirmProps, pendingRequest, removeWorktreeProps, type Action, type CommitAll, type ConfirmProps } from "./confirm.ts";
 import { progressChip, type Progress } from "./progress.ts";
-import { FAILED, applyCommit, branchAtBlock, checkoutCommit, commitChanges, createBranch, createBranchAt, dropDialog, loadChanges, mergeBranch, renameBranch, noteOf, restoreFailure, restoreIndexed, runRequest, stageAll, stageFiles, stashChanges, switchBranch, syncBranch, unstageFiles, type Loaded, type Sync } from "./ops.ts";
+import { FAILED, applyCommit, branchAtBlock, checkoutCommit, commitChanges, createBranch, createBranchAt, dropDialog, loadChanges, mergeBranch, renameBranch, noteOf, restoreFailure, restoreIndexed, runRequest, stageAll, stageAllAndCommit, stageFiles, stashChanges, switchBranch, syncBranch, unstageFiles, type Loaded, type Sync } from "./ops.ts";
 import type { Stash } from "./stashes.ts";
 import { baseName, removable, worktreeAction, worktreeLabel, worktreeMarkers, type Worktree } from "./worktrees.ts";
 import { PAGE, graphFolded, hasMore, layoutGraph, toggleGraph, type Commit, type ResetMode, type Row } from "./graph.ts";
 import { PICKED_KEY, branchMenu, commitMenu, menuProps, parseMenuProps, pendingPick, stashMenu, worktreeMenu, findBranch, menuHeight, type BranchItemId, type CommitItemId, type StashItemId, type WorktreeItemId, type MenuItem, type MenuPick, type MenuProps, type MenuTarget } from "./menus.ts";
 import { SPLIT_KEY, lowerPanelSize } from "./split.ts";
 import { emptyMessage, type FileChange } from "./status.ts";
+
+/** The shared key that remembers "Always": once true, Commit with nothing staged stages all without asking. */
+const SMART_COMMIT_KEY = "editor-changes.smart-commit";
 
 type Hex = `#${string}`;
 type Colors = Record<string, Hex>;
@@ -255,14 +258,46 @@ class Changes extends View {
     return Boolean(this.message.trim() && this.root !== null && !this.busy && !this.loading);
   }
 
+  /** Commits by the lists as shown now: the staged files alone; with nothing staged, stage all after asking (or at once once Always was chosen); with nothing to commit, only a note. */
   private commit(cx: Context): void {
     if (!this.ready() || this.context !== key()) return;
-    const root = this.root!, on = this.on, context = this.context, message = this.message.trim();
+    const message = this.message.trim();
+    const plan = this.commitPlanNow(shared(SMART_COMMIT_KEY) === true);
+    if (plan === "nothing") { this.note = "No changes to commit"; cx.notify(); return; }
+    if (plan === "ask") {
+      openOverlay({ mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: commitAllProps({ root: this.root!, on: this.on, message }) });
+      return;
+    }
+    this.runCommit(message, plan === "index" ? undefined : this.stageAllPlanNow(), cx);
+  }
+
+  /** The stage-all plan for the lists as shown now. */
+  private stageAllPlanNow(): StageAllPlan {
+    return stageAllPlan({ changes: this.changes, conflicted: this.conflicted, limited: this.limited });
+  }
+
+  /** The commit plan for the lists as shown now, with a merge, cherry-pick or revert in progress counted. */
+  private commitPlanNow(always: boolean): CommitPlan {
+    return commitPlan({ staged: this.staged, changes: this.changes, conflicts: this.conflicts, always, inProgress: this.progress !== undefined });
+  }
+
+  /** Commits a confirmed "Stage all and commit"; Always first stores the choice, so later commits stage all without asking. The lists may have changed since the dialog opened, so it decides again from them. */
+  private commitAll({ message, remember }: CommitAll, cx: Context): void {
+    if (remember) setShared(SMART_COMMIT_KEY, true);
+    const plan = this.commitPlanNow(true);
+    if (plan === "nothing") { this.note = "No changes to commit"; cx.notify(); return; }
+    this.runCommit(message, plan === "index" ? undefined : this.stageAllPlanNow(), cx);
+  }
+
+  /** Commits the index, or with a plan stages by it first; a note of the plan shows after a successful commit, a failure shows as "Commit failed: …". */
+  private runCommit(message: string, plan: StageAllPlan | undefined, cx: Context): void {
+    const root = this.root!, on = this.on, context = this.context;
     this.busy = true; this.committing = true; this.note = null;
     cx.spawn(async cx => {
       try {
-        await commitChanges(exec, root, on, message);
-        if (key() === context) { this.message = ""; this.input.set_value(""); }
+        if (plan === undefined) await commitChanges(exec, root, on, message);
+        else await stageAllAndCommit(exec, root, on, message, plan);
+        if (key() === context) { this.message = ""; this.input.set_value(""); if (plan?.kind === "paths") this.note = plan.note ?? null; }
       } catch (e) { if (key() === context) this.note = `Commit failed: ${String(e)}`; }
       finally { this.busy = false; this.committing = false; this.refresh(cx); cx.notify(); }
     });
@@ -422,6 +457,7 @@ class Changes extends View {
 
   /** Runs a confirmed or chosen action; a hard reset opens its dialog instead of running. */
   private runAction(action: Action, cx: Context): void {
+    if (action.kind === "commit-all") { this.commitAll(action, cx); return; }
     const context = this.context, current = this.branches.find(b => b.current)?.name;
     this.busy = true; this.note = null;
     cx.spawn(async cx => {
@@ -962,10 +998,10 @@ class Confirm extends View {
     closeOverlay(props().overlay);
   }
 
-  private accept(): void {
+  private accept(action: Action = this.ask.action): void {
     if (this.done) return;
     this.done = true;
-    setShared(CONFIRMED_KEY, { seq: nextSeq(shared(CONFIRMED_KEY)), action: this.ask.action });
+    setShared(CONFIRMED_KEY, { seq: nextSeq(shared(CONFIRMED_KEY)), action });
     this.dismiss();
   }
 
@@ -985,6 +1021,7 @@ class Confirm extends View {
       .child(div().flex_1())
       .child(h_flex().pt(12).gap(8).justify_end()
         .child(button("confirm-cancel", "Cancel", undefined, () => this.dismiss()))
+        .when(this.ask.extra !== undefined, el => el.child(button("confirm-extra", this.ask.extra!.label, undefined, () => this.accept(this.ask.extra!.action))))
         .child(button("confirm-accept", this.ask.confirm, this.ask.tone === "danger" ? t["ansi1"]! : t["solid"]!, () => this.accept())));
   }
 }

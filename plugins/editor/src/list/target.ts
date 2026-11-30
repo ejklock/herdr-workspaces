@@ -118,6 +118,22 @@ export function stageAllPlan({ changes, conflicted, limited }: { changes: readon
   return { kind: "paths", paths, note: "Staged the listed files; more changed files are not shown" };
 }
 
+export type CommitPlan = "index" | "ask" | "stage-all" | "nothing";
+
+/**
+ * What Commit does: with a staged file it commits the index alone; with nothing staged but changed files it asks before staging all, or stages all at once when the person chose Always.
+ * With only conflicted files it still commits the index, so git's refusal names the unmerged files; with every list empty there is nothing to commit,
+ * unless a merge, cherry-pick or revert is in progress: a merge resolved to "ours" lists no change yet git still concludes it with a commit.
+ *
+ * @param lists - The Staged Changes, Changes and Merge Changes entries, whether Always was chosen, and whether a merge, cherry-pick or revert is in progress.
+ * @returns "index", "ask", "stage-all" or "nothing".
+ */
+export function commitPlan({ staged, changes, conflicts, always, inProgress }: { staged: readonly unknown[]; changes: readonly unknown[]; conflicts: readonly unknown[]; always: boolean; inProgress: boolean }): CommitPlan {
+  if (staged.length > 0) return "index";
+  if (changes.length > 0) return always ? "stage-all" : "ask";
+  return conflicts.length > 0 || inProgress ? "index" : "nothing";
+}
+
 /**
  * Which empty text the Changes section shows: "all" (the full empty message) when no section holds a file, "unstaged" when only Changes is empty,
  * and nothing while Changes lists a file.

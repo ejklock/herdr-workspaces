@@ -15,9 +15,9 @@ export function numstatArgs(hasHead: boolean): string[][] {
     : [["diff", "--cached", "--numstat", "-z", "--no-renames"], ["diff", "--numstat", "-z", "--no-renames"]];
 }
 
-/** The commands a commit runs, in order: stage everything, then commit with the message. */
+/** The commands a commit runs: one commit of the index with the message. */
 export function commitSteps(message: string): string[][] {
-  return [["add", "-A"], ["commit", "-m", message]];
+  return [["commit", "-m", message]];
 }
 
 /** The one-letter status of a porcelain XY pair: U for a conflict, D for a deletion, A for an addition (or an untracked file), else M. */

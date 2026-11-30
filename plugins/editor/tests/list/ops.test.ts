@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { HeadMoved, loadChanges, StashChanged, branchAtBlock, checkoutCommit, applyCommit, createBranchAt, mergeBranch, renameBranch, noteOf, restoreFailure, restoreIndexed, runRequest, stageFiles, unstageFiles, stageAll, unstageAll } from "../../src/list/ops.ts";
+import { HeadMoved, loadChanges, StashChanged, branchAtBlock, checkoutCommit, applyCommit, createBranchAt, mergeBranch, renameBranch, noteOf, restoreFailure, restoreIndexed, runRequest, stageFiles, unstageFiles, stageAll, unstageAll, commitChanges, stageAllAndCommit } from "../../src/list/ops.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -191,6 +191,30 @@ describe("staging with git", () => {
       await unstageFiles(spawn, dir, null, ["n"]);
       assert.equal(git("status", "--porcelain"), "UU c\n?? n\n");
       assert.equal(existsSync(join(dir, ".git", "MERGE_HEAD")), true);
+    });
+  });
+
+  it("concludes an ours merge: with no file listed the commit still makes a two-parent merge", async () => {
+    await inRepo(async (dir, git) => {
+      git("config", "user.name", "t");
+      git("config", "user.email", "t@t");
+      writeFileSync(join(dir, "c"), "base\n");
+      git("add", "-A");
+      git("commit", "-q", "-m", "base");
+      git("switch", "-q", "-c", "other");
+      writeFileSync(join(dir, "c"), "other\n");
+      git("commit", "-q", "-am", "other");
+      git("switch", "-q", "main");
+      writeFileSync(join(dir, "c"), "main\n");
+      git("commit", "-q", "-am", "main");
+      assert.throws(() => git("merge", "--no-edit", "other"));
+      git("checkout", "--ours", "--", "c");
+      git("add", "c");
+      assert.equal(git("status", "--porcelain"), "");
+      assert.equal(existsSync(join(dir, ".git", "MERGE_HEAD")), true);
+      await commitChanges(spawn, dir, null, "merge other");
+      assert.equal(git("log", "-1", "--format=%P").trim().split(" ").length, 2);
+      assert.equal(existsSync(join(dir, ".git", "MERGE_HEAD")), false);
     });
   });
 });
@@ -749,5 +773,50 @@ describe("load split changes", () => {
   it("fails the load when a count read fails", async () => {
     await assert.rejects(load(loading({ stagedStats: refused("fatal: bad") }).exec), (e: unknown) => message(e) === "fatal: bad");
     await assert.rejects(load(loading({ worktreeStats: refused("fatal: worse") }).exec), (e: unknown) => message(e) === "fatal: worse");
+  });
+});
+
+describe("commit index and stage all and commit", () => {
+  const commit = { kind: "run", args: ["commit", "-m", "fix: x"] };
+
+  it("commit index runs the commit alone, with no add", async () => {
+    const { exec, calls } = fake();
+    await commitChanges(exec, root, on, "fix: x");
+    assert.deepEqual(calls, [commit]);
+  });
+
+  it("commit index rejects with git's message when the commit is refused", async () => {
+    const { exec } = fake(() => refused("error: Committing is not possible because you have unmerged files."));
+    await assert.rejects(commitChanges(exec, root, on, "fix: x"), e => message(e) === "error: Committing is not possible because you have unmerged files.");
+  });
+
+  it("stage all and commit adds everything, then commits, for an everything plan", async () => {
+    const { exec, calls } = fake();
+    await stageAllAndCommit(exec, root, on, "fix: x", { kind: "everything" });
+    assert.deepEqual(calls, [{ kind: "run", args: ["add", "-A", "--", "."] }, commit]);
+  });
+
+  it("stage all and commit adds the listed paths literally, then commits, for a paths plan", async () => {
+    const { exec, calls } = fake();
+    await stageAllAndCommit(exec, root, on, "fix: x", { kind: "paths", paths: ["a", "b c"] });
+    assert.deepEqual(calls, [{ kind: "run", args: ["--literal-pathspecs", "add", "-A", "--", "a", "b c"] }, commit]);
+  });
+
+  it("stage all and commit only commits for a paths plan of no paths", async () => {
+    const { exec, calls } = fake();
+    await stageAllAndCommit(exec, root, on, "fix: x", { kind: "paths", paths: [] });
+    assert.deepEqual(calls, [commit]);
+  });
+
+  it("stage all and commit rejects with git's message and never commits when the add fails", async () => {
+    const { exec, calls } = fake(() => refused("fatal: unable to add"));
+    await assert.rejects(stageAllAndCommit(exec, root, on, "fix: x", { kind: "everything" }), e => message(e) === "fatal: unable to add");
+    assert.deepEqual(calls, [{ kind: "run", args: ["add", "-A", "--", "."] }]);
+  });
+
+  it("stage all and commit rejects with git's message when the commit fails after the add", async () => {
+    const { exec, calls } = fake(a => (a[0] === "commit" ? refused("nothing to commit") : undefined));
+    await assert.rejects(stageAllAndCommit(exec, root, on, "fix: x", { kind: "everything" }), e => message(e) === "nothing to commit");
+    assert.equal(calls.length, 2);
   });
 });
