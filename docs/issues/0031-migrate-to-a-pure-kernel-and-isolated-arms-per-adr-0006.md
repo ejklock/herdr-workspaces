@@ -32,6 +32,7 @@ Today the Changes list's git work sits in `plugins/editor/src/list/main.ts`, whi
 - 2026-11-30 (owner) S4 virtualization: each column of the Changes view (the files column and the sections column) becomes one virtual `list()` whose items are the rows of every section, so only visible rows are built and the layout stays as it is. Not taken: a separate scrolling `uniform_list` for the Graph alone; no virtualization.
 - 2026-11-30 (session) S4 cheap choices: watch batches are coalesced by a 200 ms trailing window; `groupBranches` appends in place (the copy per entry made it quadratic); the word diff keeps a bounded LRU keyed by the row pair; the syntax cache adds a byte bound on the cached text beside its 16 entries.
 - 2026-11-30 (session) S4 splits in three: S4a (refresh: fingerprint and coalescing) and S4b (branch grouping and the diff caches) are disjoint and run in parallel; S4c (the virtual columns) comes after S4a because both change src/list/main.ts.
+- 2026-11-30 (session) S4a bends the fingerprint bullet: the branch read covers only `refs/heads` and `refs/remotes` while the graph decorates tags, so the fingerprint adds one `for-each-ref` over `refs/tags`.
 
 ### Acceptance
 
