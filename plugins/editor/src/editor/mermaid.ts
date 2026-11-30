@@ -1,8 +1,9 @@
 // The bare name, not node:crypto: Herdr's module host declares "crypto" only, and Node accepts both.
 import { createHash, randomBytes } from "crypto";
+import type { Exec } from "../kernel/exec.ts";
 
 /** The host's program runner, as far as drawing a diagram needs it. */
-export type DiagramExec = (command: string, args?: string[], options?: { timeout?: number }) => Promise<{ code: number; stdout: string; stderr: string }>;
+export type DiagramExec = Exec;
 
 /** The host's guarded file write: a null `expected` creates a new file and rejects when one exists. */
 export type DiagramWrite = (path: string, text: string, expected: string | null) => Promise<null>;

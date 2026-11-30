@@ -25,3 +25,5 @@ mods/editor-changes/vendor/
 mods/editor-changes/*.d.ts
 mods/editor-changes/jsconfig.json
 mods/editor-diff/vendor/
+mods/editor-diff/kernel/
+mods/editor/kernel/

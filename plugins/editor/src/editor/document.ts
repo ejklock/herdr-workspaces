@@ -1,13 +1,12 @@
 import { resolveFormatter, runFormatter, type Formatter } from "../format/index.ts";
+import type { Exec } from "../kernel/exec.ts";
 
 export const LIMIT = 1048576;
-
-export type ExecResult = { code: number; stdout: string; stderr: string };
 
 export type Host = {
   readTextFile(path: string, options?: { on?: string | null }): Promise<string | null>;
   writeTextFile(path: string, text: string, expected: string | null): Promise<null>;
-  exec(command: string, args?: string[], options?: { cwd?: string; on?: string | null }): Promise<ExecResult>;
+  exec: Exec;
 };
 
 export type Status =

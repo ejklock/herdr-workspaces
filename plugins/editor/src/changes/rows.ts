@@ -1,4 +1,5 @@
 import { foldRows, parseDiff, type Cell, type Row } from "./diff.ts";
+import type { Exec } from "../kernel/exec.ts";
 
 /** The file the list picked; declared here and in the list mod, because a mod cannot import from another mod's folder. */
 export type DiffTarget = { root: string; path: string; on: string | null; seq: number };
@@ -55,7 +56,7 @@ export type DisplayRow =
 
 /** The Herdr calls the loader needs, so a test can stand in for them. */
 export type Loader = {
-  exec: (command: string, args?: string[], options?: { cwd?: string; on?: string | null }) => Promise<{ code: number; stdout: string; stderr: string }>;
+  exec: Exec;
   readTextFile: (path: string, options?: { on?: string | null }) => Promise<string | null>;
   /**
    * The repositories (a folder on a machine) known to have a HEAD, kept by the caller across loads so the
