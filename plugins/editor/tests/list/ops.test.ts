@@ -1,9 +1,15 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { HeadMoved, loadChanges, StashChanged, branchAtBlock, checkoutCommit, applyCommit, createBranchAt, mergeBranch, renameBranch, noteOf, restoreFailure, restoreIndexed, runRequest } from "../../src/list/ops.ts";
-import { READ_FLAGS } from "../../src/kernel/git.ts";
+import { HeadMoved, loadChanges, StashChanged, branchAtBlock, checkoutCommit, applyCommit, createBranchAt, mergeBranch, renameBranch, noteOf, restoreFailure, restoreIndexed, runRequest, stageFiles, unstageFiles, stageAll, unstageAll, commitChanges, stageAllAndCommit } from "../../src/list/ops.ts";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { READ_FLAGS, gitAt } from "../../src/kernel/git.ts";
+import { STAGED_NUMSTAT_ARGS, STATUS_ARGS, WORKTREE_NUMSTAT_ARGS, splitChanges } from "../../src/list/status.ts";
 import type { Exec, ExecResult } from "../../src/kernel/exec.ts";
-import { DIRTY_ARGS, deletePlan, unmergedCountArgs } from "../../src/list/branches.ts";
+import { BRANCH_ARGS, DIRTY_ARGS, deletePlan, unmergedCountArgs } from "../../src/list/branches.ts";
+import { historyArgs, incomingArgs, outgoingArgs } from "../../src/list/commits.ts";
 import { changedFilesArgs, removeArgs } from "../../src/list/worktrees.ts";
 import { aheadCountArgs, currentBranchArgs, headArgs, resetArgs, safetyStashArgs, savableChangesArgs } from "../../src/list/graph.ts";
 import { STASH_CHANGED, stashApplyArgs, stashApplyNoIndexArgs, stashDropArgs, stashPopArgs, stashPopNoIndexArgs, stashRevArgs } from "../../src/list/stashes.ts";
@@ -32,6 +38,187 @@ const root = "/repo", on = null;
 const runs = (calls: Call[]): string[][] => calls.filter(c => c.kind === "run").map(c => c.args);
 const reads = (calls: Call[]): string[][] => calls.filter(c => c.kind === "read").map(c => c.args);
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+describe("stage ops", () => {
+  const CHUNK = 30000;
+  const lengthOf = (paths: string[]): number => paths.join(" ").length;
+  const pathsOf = (step: string[]): string[] => step.slice(step.indexOf("--") + 1);
+
+  it("stages the working-tree paths with one literal-pathspec add step", async () => {
+    const { exec, calls } = fake();
+    await stageFiles(exec, root, on, ["a", "b c"]);
+    assert.deepEqual(calls, [{ kind: "run", args: ["--literal-pathspecs", "add", "-A", "--", "a", "b c"] }]);
+  });
+
+  it("unstages the paths with one literal-pathspec quiet reset step", async () => {
+    const { exec, calls } = fake();
+    await unstageFiles(exec, root, on, ["a", "b c"]);
+    assert.deepEqual(calls, [{ kind: "run", args: ["--literal-pathspecs", "reset", "-q", "--", "a", "b c"] }]);
+  });
+
+  it("runs nothing for no paths", async () => {
+    const { exec, calls } = fake();
+    await stageFiles(exec, root, on, []);
+    await unstageFiles(exec, root, on, []);
+    assert.deepEqual(calls, []);
+  });
+
+  it("stages all with add -A over the whole tree and unstages all with a quiet reset", async () => {
+    const { exec, calls } = fake();
+    await stageAll(exec, root, on);
+    await unstageAll(exec, root, on);
+    assert.deepEqual(calls, [{ kind: "run", args: ["add", "-A", "--", "."] }, { kind: "run", args: ["reset", "-q"] }]);
+  });
+
+  for (const [name, op, verb] of [["stage", stageFiles, "add"], ["unstage", unstageFiles, "reset"]] as const) {
+    it(`splits the paths of ${name} past 30000 characters into ordered chunks, none dropped or repeated`, async () => {
+      const paths = Array.from({ length: 7 }, (_, i) => `${String(i)}${"x".repeat(9999)}`);
+      const { exec, calls } = fake();
+      await op(exec, root, on, paths);
+      const steps = runs(calls);
+      assert.ok(steps.length > 1);
+      for (const step of steps) {
+        assert.ok(step.includes(verb));
+        assert.ok(lengthOf(pathsOf(step)) <= CHUNK);
+      }
+      assert.deepEqual(steps.flatMap(pathsOf), paths);
+    });
+  }
+
+  it("keeps paths whose joined length is exactly 30000 characters in one step", async () => {
+    const paths = ["a".repeat(14999), "b".repeat(15000)];
+    const { exec, calls } = fake();
+    await stageFiles(exec, root, on, paths);
+    assert.deepEqual(runs(calls).map(pathsOf), [paths]);
+  });
+
+  it("gives a path longer than the limit a step of its own", async () => {
+    const long = "l".repeat(CHUNK + 5);
+    const { exec, calls } = fake();
+    await stageFiles(exec, root, on, ["a", long, "b"]);
+    assert.deepEqual(runs(calls).map(pathsOf), [["a"], [long], ["b"]]);
+  });
+
+  it("rejects with git's message at a failing step and never runs the next chunk", async () => {
+    const paths = Array.from({ length: 4 }, (_, i) => `${String(i)}${"x".repeat(14999)}`);
+    const { exec, calls } = fake(() => refused("fatal: pathspec 'x' did not match any files"));
+    await assert.rejects(stageFiles(exec, root, on, paths), e => message(e) === "fatal: pathspec 'x' did not match any files");
+    assert.equal(calls.length, 1);
+  });
+
+  it("reads no status of its own", async () => {
+    const { exec, calls } = fake();
+    await stageFiles(exec, root, on, ["a"]);
+    await unstageFiles(exec, root, on, ["a"]);
+    await stageAll(exec, root, on);
+    await unstageAll(exec, root, on);
+    assert.deepEqual(reads(calls), []);
+  });
+});
+
+describe("staging with git", () => {
+  const spawn: Exec = async (command, args = [], options) => {
+    const r = spawnSync(command, args, { cwd: options?.cwd, encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" } });
+    return { code: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
+  };
+
+  /** Runs the body in a fresh repository with no commits, removing its directory after. */
+  async function inRepo(body: (dir: string, git: (...args: string[]) => string) => Promise<void>): Promise<void> {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "staging-")));
+    const git = (...args: string[]): string => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8", stdio: "pipe", env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" } });
+    try {
+      git("init", "-q", "-b", "main");
+      await body(dir, git);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+
+  const model = async (dir: string) => {
+    const status = await gitAt(spawn, dir, null).read(STATUS_ARGS);
+    return splitChanges(status.stdout, {}, {}, {}, 1000);
+  };
+  const paths = (files: { path: string }[]): string[] => files.map(f => f.path);
+
+  it("stages all and unstages all with no commits, the files ending untracked again", async () => {
+    await inRepo(async (dir, git) => {
+      writeFileSync(join(dir, "a.txt"), "a\n");
+      writeFileSync(join(dir, "b.txt"), "b\n");
+      await stageAll(spawn, dir, null);
+      assert.equal(git("status", "--porcelain"), "A  a.txt\nA  b.txt\n");
+      await unstageAll(spawn, dir, null);
+      assert.equal(git("status", "--porcelain"), "?? a.txt\n?? b.txt\n");
+    });
+  });
+
+  it("moves a modified and an untracked file to staged and one back to changes", async () => {
+    await inRepo(async (dir, git) => {
+      writeFileSync(join(dir, "m.txt"), "one\n");
+      git("add", "-A");
+      git("commit", "-q", "-m", "first");
+      writeFileSync(join(dir, "m.txt"), "two\n");
+      writeFileSync(join(dir, "n.txt"), "new\n");
+      assert.deepEqual(paths((await model(dir)).changes), ["m.txt", "n.txt"]);
+      await stageFiles(spawn, dir, null, ["m.txt", "n.txt"]);
+      const staged = await model(dir);
+      assert.deepEqual([paths(staged.staged), paths(staged.changes)], [["m.txt", "n.txt"], []]);
+      await unstageFiles(spawn, dir, null, ["n.txt"]);
+      const back = await model(dir);
+      assert.deepEqual([paths(back.staged), paths(back.changes)], [["m.txt"], ["n.txt"]]);
+    });
+  });
+
+  it("stages a path with a glob character or a pathspec magic prefix literally, only that file", async () => {
+    await inRepo(async (dir, git) => {
+      for (const name of ["s*", "s1", ":(top)m", "m"]) writeFileSync(join(dir, name), "x\n");
+      await stageFiles(spawn, dir, null, ["s*", ":(top)m"]);
+      assert.equal(git("status", "--porcelain", "-z"), "A  :(top)m\0A  s*\0?? m\0?? s1\0");
+    });
+  });
+
+  it("unstage keeps a merge: unstaging the staged paths leaves a conflict and MERGE_HEAD alone", async () => {
+    await inRepo(async (dir, git) => {
+      writeFileSync(join(dir, "c"), "base\n");
+      git("add", "-A");
+      git("commit", "-q", "-m", "base");
+      git("switch", "-q", "-c", "other");
+      writeFileSync(join(dir, "c"), "other\n");
+      writeFileSync(join(dir, "n"), "new\n");
+      git("add", "-A");
+      git("commit", "-q", "-m", "other");
+      git("switch", "-q", "main");
+      writeFileSync(join(dir, "c"), "main\n");
+      git("commit", "-q", "-am", "main");
+      assert.throws(() => git("merge", "--no-edit", "other"));
+      assert.equal(git("status", "--porcelain"), "UU c\nA  n\n");
+      await unstageFiles(spawn, dir, null, ["n"]);
+      assert.equal(git("status", "--porcelain"), "UU c\n?? n\n");
+      assert.equal(existsSync(join(dir, ".git", "MERGE_HEAD")), true);
+    });
+  });
+
+  it("concludes an ours merge: with no file listed the commit still makes a two-parent merge", async () => {
+    await inRepo(async (dir, git) => {
+      git("config", "user.name", "t");
+      git("config", "user.email", "t@t");
+      writeFileSync(join(dir, "c"), "base\n");
+      git("add", "-A");
+      git("commit", "-q", "-m", "base");
+      git("switch", "-q", "-c", "other");
+      writeFileSync(join(dir, "c"), "other\n");
+      git("commit", "-q", "-am", "other");
+      git("switch", "-q", "main");
+      writeFileSync(join(dir, "c"), "main\n");
+      git("commit", "-q", "-am", "main");
+      assert.throws(() => git("merge", "--no-edit", "other"));
+      git("checkout", "--ours", "--", "c");
+      git("add", "c");
+      assert.equal(git("status", "--porcelain"), "");
+      assert.equal(existsSync(join(dir, ".git", "MERGE_HEAD")), true);
+      await commitChanges(spawn, dir, null, "merge other");
+      assert.equal(git("log", "-1", "--format=%P").trim().split(" ").length, 2);
+      assert.equal(existsSync(join(dir, ".git", "MERGE_HEAD")), false);
+    });
+  });
+});
 
 describe("branch delete", () => {
   const action = (force: boolean) => ({ kind: "branch-delete" as const, root, on, name: "feat", force });
@@ -505,7 +692,7 @@ describe("load progress", () => {
     if (loaded.kind === "ok") {
       assert.equal(loaded.progress, undefined);
       assert.equal(loaded.root, "/repo");
-      assert.deepEqual(loaded.files, []);
+      assert.deepEqual([loaded.staged, loaded.changes, loaded.conflicts], [[], [], []]);
       assert.deepEqual(loaded.branches, []);
     }
     assert.deepEqual(seen.filter(s => s.command === "ls"), []);
@@ -531,5 +718,203 @@ describe("load progress", () => {
     const failing: Exec = (command, args, options) => (command === "ls" ? Promise.reject(new Error("no ls")) : exec(command, args, options));
     const loaded = await load(failing);
     assert.equal(loaded.kind === "ok" ? loaded.progress : "not ok", undefined);
+  });
+});
+
+describe("load split changes", () => {
+  type Seen = { command: string; args: string[]; cwd: string | undefined };
+  const status = "MM a\0?? u\0UU c\0";
+
+  /** A fake Exec for a whole load of a repository at /repo whose status and count reads answer as given; every other read succeeds empty. */
+  function loading(answer: { born?: boolean; stagedStats?: ExecResult; worktreeStats?: ExecResult } = {}): { exec: Exec; seen: Seen[] } {
+    const seen: Seen[] = [];
+    const answers: [string[], ExecResult][] = [
+      [["rev-parse", "--show-toplevel"], ok("/repo\n")],
+      [STATUS_ARGS, ok(status)],
+      [headArgs(), answer.born === false ? refused("fatal: bad revision") : ok("abc\n")],
+      [STAGED_NUMSTAT_ARGS, answer.stagedStats ?? ok("1\t0\ta\0")],
+      [WORKTREE_NUMSTAT_ARGS, answer.worktreeStats ?? ok("2\t1\ta\0" + "3\t0\tc\0")],
+    ];
+    const exec: Exec = async (command, args = [], options) => {
+      seen.push({ command, args, cwd: options?.cwd });
+      if (command === "env") return ok("u:5\n");
+      return answers.find(([git]) => is(git, args.slice(READ_FLAGS.length)))?.[1] ?? ok();
+    };
+    return { exec, seen };
+  }
+  const load = (exec: Exec) => loadChanges(exec, "/repo", null, () => true, 0);
+
+  it("returns the staged, working-tree and conflicted files with each side's counts", async () => {
+    const loaded = await load(loading().exec);
+    assert.equal(loaded.kind, "ok");
+    if (loaded.kind !== "ok") return;
+    assert.deepEqual(loaded.staged, [{ path: "a", status: "M", add: 1, del: 0, binary: false }]);
+    assert.deepEqual(loaded.changes, [{ path: "a", status: "M", add: 2, del: 1, binary: false }, { path: "u", status: "A", add: 5, del: 0 }]);
+    assert.deepEqual(loaded.conflicts, [{ path: "c", status: "U", add: 3, del: 0, binary: false }]);
+    assert.equal(loaded.limited, false);
+  });
+
+  it("reads the staged and working-tree counts in the root and no longer the diff against HEAD", async () => {
+    const { exec, seen } = loading();
+    await load(exec);
+    const counts = seen.filter(s => s.command === "git" && s.args.includes("--numstat"));
+    assert.deepEqual(counts.map(s => ({ args: s.args, cwd: s.cwd })), [
+      { args: [...READ_FLAGS, ...STAGED_NUMSTAT_ARGS], cwd: "/repo" },
+      { args: [...READ_FLAGS, ...WORKTREE_NUMSTAT_ARGS], cwd: "/repo" },
+    ]);
+  });
+
+  it("reads both counts before the first commit", async () => {
+    const { exec, seen } = loading({ born: false });
+    const loaded = await load(exec);
+    assert.equal(loaded.kind, "ok");
+    assert.equal(seen.filter(s => s.args.includes("--numstat")).length, 2);
+  });
+
+  it("fails the load when a count read fails", async () => {
+    await assert.rejects(load(loading({ stagedStats: refused("fatal: bad") }).exec), (e: unknown) => message(e) === "fatal: bad");
+    await assert.rejects(load(loading({ worktreeStats: refused("fatal: worse") }).exec), (e: unknown) => message(e) === "fatal: worse");
+  });
+});
+
+describe("commit index and stage all and commit", () => {
+  const commit = { kind: "run", args: ["commit", "-m", "fix: x"] };
+
+  it("commit index runs the commit alone, with no add", async () => {
+    const { exec, calls } = fake();
+    await commitChanges(exec, root, on, "fix: x");
+    assert.deepEqual(calls, [commit]);
+  });
+
+  it("commit index rejects with git's message when the commit is refused", async () => {
+    const { exec } = fake(() => refused("error: Committing is not possible because you have unmerged files."));
+    await assert.rejects(commitChanges(exec, root, on, "fix: x"), e => message(e) === "error: Committing is not possible because you have unmerged files.");
+  });
+
+  it("stage all and commit adds everything, then commits, for an everything plan", async () => {
+    const { exec, calls } = fake();
+    await stageAllAndCommit(exec, root, on, "fix: x", { kind: "everything" });
+    assert.deepEqual(calls, [{ kind: "run", args: ["add", "-A", "--", "."] }, commit]);
+  });
+
+  it("stage all and commit adds the listed paths literally, then commits, for a paths plan", async () => {
+    const { exec, calls } = fake();
+    await stageAllAndCommit(exec, root, on, "fix: x", { kind: "paths", paths: ["a", "b c"] });
+    assert.deepEqual(calls, [{ kind: "run", args: ["--literal-pathspecs", "add", "-A", "--", "a", "b c"] }, commit]);
+  });
+
+  it("stage all and commit only commits for a paths plan of no paths", async () => {
+    const { exec, calls } = fake();
+    await stageAllAndCommit(exec, root, on, "fix: x", { kind: "paths", paths: [] });
+    assert.deepEqual(calls, [commit]);
+  });
+
+  it("stage all and commit rejects with git's message and never commits when the add fails", async () => {
+    const { exec, calls } = fake(() => refused("fatal: unable to add"));
+    await assert.rejects(stageAllAndCommit(exec, root, on, "fix: x", { kind: "everything" }), e => message(e) === "fatal: unable to add");
+    assert.deepEqual(calls, [{ kind: "run", args: ["add", "-A", "--", "."] }]);
+  });
+
+  it("stage all and commit rejects with git's message when the commit fails after the add", async () => {
+    const { exec, calls } = fake(a => (a[0] === "commit" ? refused("nothing to commit") : undefined));
+    await assert.rejects(stageAllAndCommit(exec, root, on, "fix: x", { kind: "everything" }), e => message(e) === "nothing to commit");
+    assert.equal(calls.length, 2);
+  });
+});
+
+describe("load branch commits", () => {
+  const SHA = (n: number): string => n.toString(16).padStart(40, "0");
+  const lines = (count: number, offset = 0): string => Array.from({ length: count }, (_, i) => `${SHA(i + offset)}\x1f${(i + offset).toString(16).padStart(7, "0")}\x1fsubject ${i + offset}\x1fAnn\x1f1 day ago\0`).join("");
+  const tracked = ok("*\trefs/heads/main\torigin/main\t[ahead 1, behind 1]\n");
+  const untracked = ok("*\trefs/heads/main\t\t\n");
+  const detached = ok("\trefs/heads/main\t\t\n");
+  type Seen = { command: string; args: string[]; cwd: string | undefined; on: string | null | undefined };
+
+  /** A fake Exec for a load at /repo; the three commit logs answer as given and every other read succeeds empty. */
+  function loading(branches: ExecResult, logs: { outgoing?: ExecResult; incoming?: ExecResult; history?: ExecResult; born?: boolean }): { exec: Exec; seen: Seen[] } {
+    const seen: Seen[] = [];
+    const answers: [string[], ExecResult][] = [
+      [["rev-parse", "--show-toplevel"], ok("/repo\n")],
+      [headArgs(), logs.born === false ? refused("fatal: bad revision") : ok("abc\n")],
+      [BRANCH_ARGS, branches],
+      [outgoingArgs(), logs.outgoing ?? ok()],
+      [incomingArgs(), logs.incoming ?? ok()],
+      [historyArgs(1), logs.history ?? ok()],
+    ];
+    const exec: Exec = async (command, args = [], options) => {
+      seen.push({ command, args, cwd: options?.cwd, on: options?.on });
+      return answers.find(([git]) => is(git, args.slice(READ_FLAGS.length)))?.[1] ?? ok();
+    };
+    return { exec, seen };
+  }
+  const commitReads = (seen: Seen[]): Seen[] => seen.filter(s => s.args[READ_FLAGS.length] === "log");
+  const load = (exec: Exec, pages: number) => loadChanges(exec, "/repo", "box", () => true, 0, pages);
+
+  it("reads no commit log and returns none while the section is folded", async () => {
+    const { exec, seen } = loading(tracked, { history: ok(lines(2)) });
+    const loaded = await load(exec, 0);
+    assert.deepEqual(commitReads(seen), []);
+    assert.equal(loaded.kind === "ok" ? loaded.branchCommits : "not ok", undefined);
+  });
+
+  it("reads the three logs in the root on the same machine for a branch with an upstream, and returns their commits", async () => {
+    const { exec, seen } = loading(tracked, { outgoing: ok(lines(1, 100)), incoming: ok(lines(2, 200)), history: ok(lines(3)) });
+    const loaded = await load(exec, 1);
+    const reading = commitReads(seen);
+    assert.deepEqual(reading.map(s => s.args.slice(READ_FLAGS.length)), [outgoingArgs(), incomingArgs(), historyArgs(1)]);
+    assert.deepEqual(reading.map(s => [s.command, s.args.slice(0, READ_FLAGS.length), s.cwd, s.on]), Array(3).fill(["git", READ_FLAGS, "/repo", "box"]));
+    if (loaded.kind !== "ok") return assert.fail("not ok");
+    assert.deepEqual([loaded.branchCommits?.outgoing.length, loaded.branchCommits?.incoming.length, loaded.branchCommits?.history.length], [1, 2, 3]);
+    assert.equal(loaded.branchCommits?.outgoing[0]?.subject, "subject 100");
+    assert.equal(loaded.branchCommits?.more, false);
+  });
+
+  it("reports more when the history has exactly 50 commits and not below", async () => {
+    const full = await load(loading(tracked, { history: ok(lines(50)) }).exec, 1);
+    const short = await load(loading(tracked, { history: ok(lines(49)) }).exec, 1);
+    assert.deepEqual([full, short].map(l => (l.kind === "ok" ? l.branchCommits?.more : "not ok")), [true, false]);
+  });
+
+  it("reads only the history without an upstream or on a detached HEAD", async () => {
+    for (const branches of [untracked, detached]) {
+      const { exec, seen } = loading(branches, { history: ok(lines(2)) });
+      const loaded = await load(exec, 1);
+      assert.deepEqual(commitReads(seen).map(s => s.args.slice(READ_FLAGS.length)), [historyArgs(1)]);
+      if (loaded.kind !== "ok") return assert.fail("not ok");
+      assert.deepEqual([loaded.branchCommits?.outgoing, loaded.branchCommits?.incoming, loaded.branchCommits?.history.length], [[], [], 2]);
+    }
+  });
+
+  it("leaves a group empty and still loads when its read fails", async () => {
+    const { exec } = loading(tracked, { outgoing: refused("fatal: no upstream configured"), incoming: refused("fatal: no upstream configured"), history: ok(lines(2)) });
+    const loaded = await load(exec, 1);
+    if (loaded.kind !== "ok") return assert.fail("not ok");
+    assert.deepEqual([loaded.branchCommits?.outgoing, loaded.branchCommits?.incoming, loaded.branchCommits?.history.length], [[], [], 2]);
+  });
+
+  it("reads a group only while its side of the upstream holds commits, and none for a gone upstream", async () => {
+    const cases: [string, ExecResult, string[][]][] = [
+      ["ahead only", ok("*\trefs/heads/main\torigin/main\t[ahead 2]\n"), [outgoingArgs(), historyArgs(1)]],
+      ["behind only", ok("*\trefs/heads/main\torigin/main\t[behind 3]\n"), [incomingArgs(), historyArgs(1)]],
+      ["level", ok("*\trefs/heads/main\torigin/main\t\n"), [historyArgs(1)]],
+      ["gone", ok("*\trefs/heads/main\torigin/main\t[gone]\n"), [historyArgs(1)]],
+    ];
+    for (const [name, branches, expected] of cases) {
+      const { exec, seen } = loading(branches, { history: ok(lines(2)) });
+      await load(exec, 1);
+      assert.deepEqual(commitReads(seen).map(s => s.args.slice(READ_FLAGS.length)), expected, name);
+    }
+  });
+
+  it("fails the load when the history read fails", async () => {
+    const { exec } = loading(tracked, { history: refused("fatal: bad object HEAD") });
+    await assert.rejects(load(exec, 1), e => message(e) === "fatal: bad object HEAD");
+  });
+
+  it("returns an empty history without reading it for a repository with no commit", async () => {
+    const { exec, seen } = loading(untracked, { born: false });
+    const loaded = await load(exec, 1);
+    assert.deepEqual(commitReads(seen), []);
+    assert.deepEqual(loaded.kind === "ok" ? loaded.branchCommits : "not ok", { outgoing: [], incoming: [], history: [], more: false });
   });
 });

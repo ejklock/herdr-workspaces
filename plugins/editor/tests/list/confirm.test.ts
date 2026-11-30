@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { CONFIRMED_KEY, deleteProps, forceDeleteProps, nextSeq, parseConfirmProps, pendingRequest, publishProps, resetHardProps, removeWorktreeProps, forceRemoveWorktreeProps, stashDropProps, stashRestoreProps } from "../../src/list/confirm.ts";
+import { CONFIRMED_KEY, deleteProps, forceDeleteProps, nextSeq, parseConfirmProps, pendingRequest, publishProps, resetHardProps, removeWorktreeProps, forceRemoveWorktreeProps, stashDropProps, stashRestoreProps, commitAllProps } from "../../src/list/confirm.ts";
 
 const target = { root: "/r", on: null, name: "dev" };
 
@@ -265,5 +265,48 @@ describe("reset dialog props", () => {
     }
     assert.equal(pendingRequest({ seq: 2, action: { kind: "reset", root: "/r", on: null, sha: at.sha, mode: "keep" } }, 1), undefined);
     assert.equal(pendingRequest({ seq: 2, action: { kind: "reset", root: "/r", on: null, mode: "soft" } }, 1), undefined);
+  });
+});
+
+describe("commit all dialog", () => {
+  const props = commitAllProps({ root: "/r", on: null, message: "fix: x" });
+
+  it("asks to stage all and commit, with Always as an extra button that remembers the choice", () => {
+    assert.equal(props.title, "Stage all and commit?");
+    assert.equal(props.confirm, "Stage all and commit");
+    assert.equal(props.tone, "solid");
+    assert.match(props.body, /no staged changes/i);
+    assert.deepEqual(props.action, { kind: "commit-all", root: "/r", on: null, message: "fix: x", remember: false });
+    assert.deepEqual(props.extra, { label: "Always", action: { kind: "commit-all", root: "/r", on: null, message: "fix: x", remember: true } });
+  });
+
+  it("round-trips through the props check with its extra button", () => {
+    assert.deepEqual(parseConfirmProps(props), props);
+  });
+
+  it("reads a commit-all request with remember true and false", () => {
+    for (const remember of [true, false]) {
+      const action = { kind: "commit-all", root: "/r", on: null, message: "m", remember };
+      assert.deepEqual(pendingRequest({ seq: 2, action }, 1), { seq: 2, action });
+    }
+  });
+
+  it("refuses a commit-all request without a string message or a boolean remember", () => {
+    const action = { kind: "commit-all", root: "/r", on: null, message: "m", remember: false };
+    assert.equal(pendingRequest({ seq: 2, action: { ...action, message: 3 } }, 1), undefined);
+    assert.equal(pendingRequest({ seq: 2, action: { ...action, remember: "yes" } }, 1), undefined);
+    const { message: _message, ...noMessage } = action;
+    assert.equal(pendingRequest({ seq: 2, action: noMessage }, 1), undefined);
+  });
+
+  it("drops an extra without a label or a valid action and keeps the dialog", () => {
+    const { extra: _extra, ...plain } = props;
+    assert.deepEqual(parseConfirmProps({ ...props, extra: { action: props.action } }), plain);
+    assert.deepEqual(parseConfirmProps({ ...props, extra: { label: "Always", action: { kind: "commit-all", root: "/r", on: null, message: "m" } } }), plain);
+    assert.deepEqual(parseConfirmProps({ ...props, extra: "Always" }), plain);
+  });
+
+  it("gives the other dialogs no extra button", () => {
+    assert.equal(parseConfirmProps(deleteProps(target))?.extra, undefined);
   });
 });

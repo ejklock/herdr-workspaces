@@ -34,6 +34,8 @@ mkdirSync("mods/editor-files/files", { recursive: true });
 writeFileSync("mods/editor-files/files/main.js", "built files/main.js");
 mkdirSync("mods/editor-changes/list", { recursive: true });
 writeFileSync("mods/editor-changes/list/main.js", "built list/main.js");
+mkdirSync("mods/editor-changes/list/sections", { recursive: true });
+writeFileSync("mods/editor-changes/list/sections/commits.js", "built list/sections/commits.js");
 mkdirSync("mods/editor-changes/vendor", { recursive: true });
 writeFileSync("mods/editor-changes/vendor/vscode-scm-history.js", "built vendor/vscode-scm-history.js");
 mkdirSync("mods/editor-changes/kernel", { recursive: true });
@@ -137,6 +139,7 @@ test("with no flag the workspaces, editor, editor-files, editor-changes and edit
   assert.equal(readFileSync(join(home, "mods", "editor-files", "files", "main.js"), "utf8"), "built files/main.js");
   assert.ok(existsSync(join(home, "mods", "editor-files", "icons", "a.svg")));
   assert.equal(readFileSync(join(home, "mods", "editor-changes", "list", "main.js"), "utf8"), "built list/main.js");
+  assert.equal(readFileSync(join(home, "mods", "editor-changes", "list", "sections", "commits.js"), "utf8"), "built list/sections/commits.js");
   assert.equal(readFileSync(join(home, "mods", "editor-changes", "vendor", "vscode-scm-history.js"), "utf8"), "built vendor/vscode-scm-history.js");
   assert.equal(readFileSync(join(home, "mods", "editor-diff", "changes", "pane.js"), "utf8"), "built changes/pane.js");
   assert.ok(existsSync(join(home, "mods", "editor-changes", "mod.json")));
@@ -648,7 +651,7 @@ test("the real repository installs every mod with its built output", { skip: !he
   assert.equal(run.status, 0, run.stderr);
   const mods = join(home, "mods");
   assert.deepEqual(readdirSync(mods).sort(), ["editor", "editor-changes", "editor-diff", "editor-files", "workspaces"]);
-  for (const path of ["editor/editor/main.js", "editor/format/index.js", "editor-files/files/main.js", "editor-files/icons", "editor-changes/list/main.js", "editor-changes/vendor/vscode-scm-history.js", "editor-changes/kernel/git.js", "editor-diff/changes/pane.js", "workspaces/main.js"]) {
+  for (const path of ["editor/editor/main.js", "editor/format/index.js", "editor-files/files/main.js", "editor-files/icons", "editor-changes/list/main.js", "editor-changes/list/sections/commits.js", "editor-changes/vendor/vscode-scm-history.js", "editor-changes/kernel/git.js", "editor-diff/changes/pane.js", "workspaces/main.js"]) {
     assert.ok(existsSync(join(mods, path)), path);
   }
   assert.match(installedLayout(home), /"mod": "editor-files"/);

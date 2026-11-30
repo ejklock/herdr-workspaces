@@ -1,30 +1,28 @@
 // The Changes list's git operations over the injected `Exec` port: no host import, so each runs under node and its guards are testable against a fake.
 import type { Exec } from "../kernel/exec.ts";
 import { gitAt } from "../kernel/git.ts";
-import { untrackedAdds } from "./target.ts";
+import { untrackedAdds, type StageAllPlan } from "./target.ts";
 import { PROGRESS_ARGS, progressOf, progressPaths, type Progress } from "./progress.ts";
 import { BRANCH_ARGS, DIRTY_ARGS, applyPlan, blockedBy, checkoutPlan, conflictNote, createPlan, deletePlan, mergeConflictNote, mergePlan, renamePlan, shortSha, headLabel, notFullyMerged, parseBranches, stoppedOnConflict, switchPlan, unmergedCountArgs, type ApplyKind, type Branch } from "./branches.ts";
-import { forceDeleteProps, forceRemoveWorktreeProps, publishProps, resetHardProps, stashDropProps, stashRestoreProps, type Action, type BranchDelete, type BranchPublish, type ConfirmProps, type ResetChoice, type ResetHard, type StashDrop, type StashRestore, type StashTarget, type WorktreeRemove } from "./confirm.ts";
+import { forceDeleteProps, forceRemoveWorktreeProps, publishProps, resetHardProps, stashDropProps, stashRestoreProps, type Action, type BranchDelete, type BranchPublish, type CommitAll, type ConfirmProps, type ResetChoice, type ResetHard, type StashDrop, type StashRestore, type StashTarget, type WorktreeRemove } from "./confirm.ts";
 import { NETWORK_TIMEOUT, fetchArgs, parseRemotes, pickRemote, publishArgs, pullArgs, pushArgs } from "./sync.ts";
 import { STASH_CHANGED, STASH_LIST_ARGS, indexRefused, parseStashes, sameStash, stashApplyArgs, stashApplyNoIndexArgs, stashDropArgs, stashFilesArgs, stashPopArgs, stashPopNoIndexArgs, stashPushArgs, stashRevArgs, type Stash } from "./stashes.ts";
 import { WORKTREE_ARGS, changedFileCount, changedFilesArgs, hasChanges, parseWorktrees, removeArgs, type Worktree } from "./worktrees.ts";
 import { HEAD_MOVED, aheadCountArgs, currentBranchArgs, graphArgs, headArgs, parseGraph, resetArgs, safetyStashArgs, sameHead, savableChangesArgs, type Commit } from "./graph.ts";
-import { LIMIT, STATUS_ARGS, addStats, changeList, commitSteps, numstatArgs, untrackedPaths, type FileChange, type Stat } from "./status.ts";
+import { COMMITS_PAGE, historyArgs, incomingArgs, outgoingArgs, parseCommits, type BranchCommit } from "./commits.ts";
+import { LIMIT, STAGED_NUMSTAT_ARGS, STATUS_ARGS, WORKTREE_NUMSTAT_ARGS, addStats, chunkPaths, commitSteps, splitChanges, untrackedPaths, type FileChange, type Stat } from "./status.ts";
 
 type GitResult = { code: number; stdout: string; stderr: string };
 
 /** What a repository read found: nothing newer than the caller's folder (`stale`), no repository (`none`), or the repository's state. */
-export type Loaded = { kind: "stale" } | { kind: "none" } | { kind: "ok"; root: string; files: FileChange[]; limited: boolean; branches: Branch[]; head: string | undefined; worktrees: Worktree[]; stashes: Stash[]; commits: Commit[] | undefined; progress: Progress | undefined };
+export type Loaded = { kind: "stale" } | { kind: "none" } | { kind: "ok"; root: string; staged: FileChange[]; changes: FileChange[]; conflicts: FileChange[]; limited: boolean; conflicted: boolean; branches: Branch[]; head: string | undefined; worktrees: Worktree[]; stashes: Stash[]; commits: Commit[] | undefined; branchCommits: BranchCommits | undefined; progress: Progress | undefined };
 
-/** The line counts of the tracked files, summed over the count commands that apply (`born` is whether HEAD has a commit); a failing command fails the read. */
-async function readStats(git: (args: string[]) => Promise<GitResult>, born: boolean): Promise<Record<string, Stat>> {
-  const results: GitResult[] = [];
-  for (const args of numstatArgs(born)) results.push(await git(args));
+/** The line counts of the tracked files one count command reports; a failing command fails the read. */
+async function readStats(git: (args: string[]) => Promise<GitResult>, args: string[]): Promise<Record<string, Stat>> {
+  const result = await git(args);
+  if (result.code !== 0) throw new Error(result.stderr);
   const stats: Record<string, Stat> = {};
-  for (const result of results) {
-    if (result.code !== 0) throw new Error(result.stderr);
-    addStats(stats, result.stdout);
-  }
+  addStats(stats, result.stdout);
   return stats;
 }
 
@@ -46,8 +44,31 @@ async function readGraph(git: (args: string[]) => Promise<GitResult>, pages: num
   return parseGraph(read.stdout);
 }
 
-/** Reads the repository of `cwd`: its changed files with their counts, its branches, its worktrees, its stashes, what HEAD points at, the merge, cherry-pick or revert in progress and, when `graphPages` is above 0, that many pages of its history. Stale when `current` turns false once the repository is found or at the end. */
-export async function loadChanges(exec: Exec, cwd: string, on: string | null, current: () => boolean, graphPages: number): Promise<Loaded> {
+/** The current branch's commit lists: the commits only it has, the commits only its upstream has and the first pages of its history, with whether another page may exist. */
+export type BranchCommits = { outgoing: BranchCommit[]; incoming: BranchCommit[]; history: BranchCommit[]; more: boolean };
+
+/** The commits of one log that may fail (the upstream was deleted): a failed read is an empty list. */
+async function readGroup(git: (args: string[]) => Promise<GitResult>, args: string[]): Promise<BranchCommit[]> {
+  const read = await git(args).catch(() => undefined);
+  return read?.code === 0 ? parseCommits(read.stdout) : [];
+}
+
+/** The first `pages` pages of the history and, with a live upstream, the newest page of commits ahead of it (read only while `ahead` is above 0) and behind it (only while `behind` is above 0); none, and no git call, while the section is folded. A repository with no commit has an empty history and no call. A failing history read fails the read; a failing group read leaves that group empty. */
+async function readBranchCommits(git: (args: string[]) => Promise<GitResult>, pages: number, born: boolean, branches: Branch[]): Promise<BranchCommits | undefined> {
+  if (pages === 0) return undefined;
+  if (!born) return { outgoing: [], incoming: [], history: [], more: false };
+  const current = branches.find(b => b.current);
+  const tracking = current?.upstream !== undefined && !current.gone;
+  const outgoing = tracking && (current.ahead ?? 0) > 0 ? await readGroup(git, outgoingArgs()) : [];
+  const incoming = tracking && (current.behind ?? 0) > 0 ? await readGroup(git, incomingArgs()) : [];
+  const read = await git(historyArgs(pages));
+  if (read.code !== 0) throw new Error(read.stderr);
+  const history = parseCommits(read.stdout);
+  return { outgoing, incoming, history, more: history.length >= COMMITS_PAGE * pages };
+}
+
+/** Reads the repository of `cwd`: its changed files split into staged, working-tree and conflicted with their counts, its branches, its worktrees, its stashes, what HEAD points at, the merge, cherry-pick or revert in progress, when `graphPages` is above 0 that many pages of its history graph and, when `commitPages` is above 0, the current branch's commit lists. Stale when `current` turns false once the repository is found or at the end. */
+export async function loadChanges(exec: Exec, cwd: string, on: string | null, current: () => boolean, graphPages: number, commitPages = 0): Promise<Loaded> {
   const top = await gitAt(exec, cwd, on).read(["rev-parse", "--show-toplevel"]);
   if (!current()) return { kind: "stale" };
   if (top.code !== 0) return { kind: "none" };
@@ -55,7 +76,8 @@ export async function loadChanges(exec: Exec, cwd: string, on: string | null, cu
   const status = await git(STATUS_ARGS);
   if (status.code !== 0) throw new Error(status.stderr);
   const born = (await git(headArgs())).code === 0;
-  const stats = await readStats(git, born);
+  const stagedStats = await readStats(git, STAGED_NUMSTAT_ARGS);
+  const worktreeStats = await readStats(git, WORKTREE_NUMSTAT_ARGS);
   const refs = await git(BRANCH_ARGS);
   if (refs.code !== 0) throw new Error(refs.stderr);
   const branches = parseBranches(refs.stdout);
@@ -64,11 +86,12 @@ export async function loadChanges(exec: Exec, cwd: string, on: string | null, cu
   const stashed = await git(STASH_LIST_ARGS);
   if (stashed.code !== 0) throw new Error(stashed.stderr);
   const commits = await readGraph(git, graphPages, born);
+  const branchCommits = await readBranchCommits(git, commitPages, born, branches);
   const sha = branches.some(b => b.current) ? undefined : await git(["rev-parse", "--short", "HEAD"]);
   const adds = await untrackedAdds(exec, root, untrackedPaths(status.stdout, LIMIT), on);
   const progress = await readProgress(exec, git, root, on);
   if (!current()) return { kind: "stale" };
-  return { kind: "ok", root, progress, branches, worktrees: parseWorktrees(trees.stdout, root), stashes: parseStashes(stashed.stdout), commits, head: headLabel(branches, sha?.code === 0 ? sha.stdout.trim() : undefined), ...changeList(status.stdout, stats, adds, LIMIT) };
+  return { kind: "ok", root, progress, branches, worktrees: parseWorktrees(trees.stdout, root), stashes: parseStashes(stashed.stdout), commits, branchCommits, head: headLabel(branches, sha?.code === 0 ? sha.stdout.trim() : undefined), ...splitChanges(status.stdout, stagedStats, worktreeStats, adds, LIMIT) };
 }
 
 /** Switches to the branch unless a tracked file has changes; returns the reason when it did not run. */
@@ -284,14 +307,57 @@ export async function stashChanges(exec: Exec, root: string, on: string | null, 
   await gitAt(exec, root, on).run([stashPushArgs(message)]);
 }
 
-/** Commits what the steps stage and commit for the message. */
+/** Commits the index alone with the message; git's refusal (such as unmerged files) rejects. */
 export async function commitChanges(exec: Exec, root: string, on: string | null, message: string): Promise<void> {
   await gitAt(exec, root, on).run(commitSteps(message));
+}
+
+/**
+ * Stages by the stage-all plan, then commits with the message; the commit never runs when staging failed.
+ *
+ * @param plan - Everything (`add -A`) or the listed paths, taken literally; no paths stages nothing.
+ * @throws Error with git's message at the first failing step.
+ */
+export async function stageAllAndCommit(exec: Exec, root: string, on: string | null, message: string, plan: StageAllPlan): Promise<void> {
+  if (plan.kind === "everything") await stageAll(exec, root, on);
+  else await stageFiles(exec, root, on, plan.paths);
+  await commitChanges(exec, root, on, message);
 }
 
 /** Runs the steps that create a branch and switch to it. */
 export async function createBranch(exec: Exec, root: string, on: string | null, steps: string[][]): Promise<void> {
   await gitAt(exec, root, on).run(steps);
+}
+
+/**
+ * Stages the working-tree changes of the paths, taken literally (no glob or magic), in chunks of at most 30000 characters.
+ * Only paths with a working-tree change belong here: git aborts the whole add for a path whose deletion is already staged.
+ *
+ * @param paths - Repository-relative paths with a working-tree change or untracked.
+ * @throws Error with git's message at the first failing chunk; the next chunks do not run.
+ */
+export async function stageFiles(exec: Exec, root: string, on: string | null, paths: readonly string[]): Promise<void> {
+  await gitAt(exec, root, on).run(chunkPaths(paths).map(chunk => ["--literal-pathspecs", "add", "-A", "--", ...chunk]));
+}
+
+/**
+ * Unstages the paths, taken literally, in chunks of at most 30000 characters; `reset` also works before the first commit.
+ *
+ * @param paths - Repository-relative paths with a staged change.
+ * @throws Error with git's message at the first failing chunk; the next chunks do not run.
+ */
+export async function unstageFiles(exec: Exec, root: string, on: string | null, paths: readonly string[]): Promise<void> {
+  await gitAt(exec, root, on).run(chunkPaths(paths).map(chunk => ["--literal-pathspecs", "reset", "-q", "--", ...chunk]));
+}
+
+/** Stages every change of the working tree, untracked files and deletions included. */
+export async function stageAll(exec: Exec, root: string, on: string | null): Promise<void> {
+  await gitAt(exec, root, on).run([["add", "-A", "--", "."]]);
+}
+
+/** Unstages every staged change, also before the first commit. */
+export async function unstageAll(exec: Exec, root: string, on: string | null): Promise<void> {
+  await gitAt(exec, root, on).run([["reset", "-q"]]);
 }
 
 /** Applies or pops the stash without `--index`; a pop first checks the position still names the sha the dialog named. */
@@ -312,7 +378,7 @@ export async function syncBranch(exec: Exec, kind: Sync, root: string, on: strin
 }
 
 /** Runs a confirmed request or a reset choice; a refused delete or remove, or a hard reset choice, returns the dialog that asks first. */
-export async function runRequest(exec: Exec, action: Action, current: string | undefined): Promise<ConfirmProps | undefined> {
+export async function runRequest(exec: Exec, action: Exclude<Action, CommitAll>, current: string | undefined): Promise<ConfirmProps | undefined> {
   if (action.kind === "worktree-remove") return removeWorktree(exec, action);
   if (action.kind === "branch-delete") return deleteBranch(exec, action, current);
   if (action.kind === "stash-drop") { await dropStash(exec, action); return undefined; }

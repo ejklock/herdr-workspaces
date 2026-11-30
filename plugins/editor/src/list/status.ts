@@ -15,9 +15,9 @@ export function numstatArgs(hasHead: boolean): string[][] {
     : [["diff", "--cached", "--numstat", "-z", "--no-renames"], ["diff", "--numstat", "-z", "--no-renames"]];
 }
 
-/** The commands a commit runs, in order: stage everything, then commit with the message. */
+/** The commands a commit runs: one commit of the index with the message. */
 export function commitSteps(message: string): string[][] {
-  return [["add", "-A"], ["commit", "-m", message]];
+  return [["commit", "-m", message]];
 }
 
 /** The one-letter status of a porcelain XY pair: U for a conflict, D for a deletion, A for an addition (or an untracked file), else M. */
@@ -59,6 +59,80 @@ export function changeList(
     return { path, status: statusLetter(xy, xy === "??"), ...(stats[path] ?? { add: adds[path] ?? 0, del: 0 }) };
   });
   return { files, limited: all.length > limit };
+}
+
+/** The count command of the staged side; it also works before the first commit. */
+export const STAGED_NUMSTAT_ARGS = ["diff", "--cached", "--numstat", "-z", "--no-renames"];
+
+/** The count command of the unstaged side: the working tree against the index. */
+export const WORKTREE_NUMSTAT_ARGS = ["diff", "--numstat", "-z", "--no-renames"];
+
+/** The status listing split in three groups, whether more entries existed than were read, and whether any entry (listed or not) is conflicted. */
+export type SplitChanges = { staged: FileChange[]; changes: FileChange[]; conflicts: FileChange[]; limited: boolean; conflicted: boolean };
+type Group = "staged" | "changes" | "conflicts";
+
+const isConflict = (xy: string): boolean => xy.includes("U") || xy === "AA" || xy === "DD";
+const sideLetter = (column: string): string => (column === "D" ? "D" : column === "A" ? "A" : "M");
+
+/** The groups a porcelain XY pair lists its file in, each with the status letter shown there. */
+function placements(xy: string): [Group, string][] {
+  if (xy === "??") return [["changes", "A"]];
+  if (isConflict(xy)) return [["conflicts", "U"]];
+  const placed: [Group, string][] = [];
+  if (xy[0] !== " ") placed.push(["staged", sideLetter(xy[0] ?? " ")]);
+  if (xy[1] !== " ") placed.push(["changes", sideLetter(xy[1] ?? " ")]);
+  return placed;
+}
+
+/**
+ * The first `limit` entries of a status listing split by side: a file with an index change is staged, one with a working-tree change (or untracked) is in changes, and a file changed on both sides is in both.
+ * A conflicted file is in conflicts alone. Each side takes its own counts; an untracked file takes its line count from `adds`.
+ *
+ * @param stagedStats - The counts of the index against HEAD, by path.
+ * @param worktreeStats - The counts of the working tree against the index, by path.
+ * @param adds - The line counts of the untracked files, by path.
+ * @param limit - How many entries are read; `limited` says more existed.
+ */
+export function splitChanges(
+  statusText: string,
+  stagedStats: Readonly<Record<string, Stat>>,
+  worktreeStats: Readonly<Record<string, Stat>>,
+  adds: Readonly<Record<string, number>>,
+  limit: number,
+): SplitChanges {
+  const all = entriesOf(statusText);
+  const split: SplitChanges = { staged: [], changes: [], conflicts: [], limited: all.length > limit, conflicted: all.some(entry => isConflict(entry.slice(0, 2))) };
+  for (const entry of all.slice(0, limit)) {
+    const xy = entry.slice(0, 2), path = entry.slice(3);
+    const counts = { staged: stagedStats[path], changes: worktreeStats[path] ?? (xy === "??" ? { add: adds[path] ?? 0, del: 0 } : undefined), conflicts: worktreeStats[path] };
+    for (const [group, status] of placements(xy)) split[group].push({ path, status, ...(counts[group] ?? { add: 0, del: 0 }) });
+  }
+  return split;
+}
+
+/** The most characters of paths one git command gets, so the command line stays under the operating system's limit. */
+const PATHS_PER_COMMAND = 30000;
+
+/**
+ * Splits the paths, in order, into runs whose space-joined length stays within the command-line budget; a path over the budget gets a run of its own.
+ *
+ * @param paths - The paths to split.
+ * @returns The runs; none for no paths.
+ */
+export function chunkPaths(paths: readonly string[]): string[][] {
+  const chunks: string[][] = [];
+  let used = 0;
+  for (const path of paths) {
+    const last = chunks.at(-1);
+    if (last !== undefined && used + 1 + path.length <= PATHS_PER_COMMAND) {
+      last.push(path);
+      used += 1 + path.length;
+    } else {
+      chunks.push([path]);
+      used = path.length;
+    }
+  }
+  return chunks;
 }
 
 /** What the empty list says: the error first, then loading, then no changes in a folder, else no folder. */
