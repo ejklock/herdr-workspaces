@@ -1,4 +1,4 @@
-// The focused pane's repository: the current branch, the changed files with a commit box above a draggable divider (its lower panel, whose height is remembered, scrolls the Branches, Stashes, Worktrees and Graph sections); a click on a file shows it in the diff pane, a click on a branch switches to it, the branch row's buttons fetch, pull and push, a folding Stashes section lists the stashes ("+" stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, "+" opens Herdr's worktree dialog), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"). A right-click on a branch, stash, worktree or commit opens a popup menu of that row's actions (switch, apply, pop, open, reset and the like, each with a copy of its name, path or SHA; the ones that lose work ask first). With `props().role` of "confirm" the same mod is that confirmation dialog, and with "menu" that popup menu.
+// The focused pane's repository: the current branch, the changed files with a commit box above a draggable divider (its lower panel, whose height is remembered, scrolls the Branches, Commits, Stashes, Worktrees and Graph sections); a click on a file shows it in the diff pane, a click on a branch switches to it, the branch row's buttons fetch, pull and push, a folding Commits section, open at first and read only while open, lists the current branch's commits (Outgoing and Incoming subgroups when it has an upstream, then its history 50 at a time with "Load more"), a folding Stashes section lists the stashes ("+" stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, "+" opens Herdr's worktree dialog), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"). A right-click on a branch, stash, worktree or commit opens a popup menu of that row's actions (switch, apply, pop, open, reset and the like, each with a copy of its name, path or SHA; the ones that lose work ask first). With `props().role` of "confirm" the same mod is that confirmation dialog, and with "menu" that popup menu.
 import { View, div } from "gpui-kit";
 import type { Context, AsyncContext } from "gpui-kit";
 import { v_flex, h_flex, v_resizable, resizable_panel, InputState, Input } from "gpui-base";
@@ -8,10 +8,11 @@ import { arrowDirection, diffTarget, distinctFiles, nextSelection, toggleOf, sta
 import { FOLDED_KEY, createPlan, groupBranches, isFolded, rowCounts, shortSha, toggleFolded, type ApplyKind, type Branch, type Labeled } from "./branches.ts";
 import { CONFIRMED_KEY, commitAllProps, deleteProps, nextSeq, parseConfirmProps, pendingRequest, removeWorktreeProps, type Action, type CommitAll, type ConfirmProps } from "./confirm.ts";
 import { progressChip, type Progress } from "./progress.ts";
-import { FAILED, applyCommit, branchAtBlock, checkoutCommit, commitChanges, createBranch, createBranchAt, dropDialog, loadChanges, mergeBranch, renameBranch, noteOf, restoreFailure, restoreIndexed, runRequest, stageAll, stageAllAndCommit, stageFiles, stashChanges, switchBranch, syncBranch, unstageFiles, type Loaded, type Sync } from "./ops.ts";
+import { FAILED, applyCommit, type BranchCommits, branchAtBlock, checkoutCommit, commitChanges, createBranch, createBranchAt, dropDialog, loadChanges, mergeBranch, renameBranch, noteOf, restoreFailure, restoreIndexed, runRequest, stageAll, stageAllAndCommit, stageFiles, stashChanges, switchBranch, syncBranch, unstageFiles, type Loaded, type Sync } from "./ops.ts";
 import type { Stash } from "./stashes.ts";
 import { baseName, removable, worktreeAction, worktreeLabel, worktreeMarkers, type Worktree } from "./worktrees.ts";
 import { PAGE, graphFolded, hasMore, layoutGraph, toggleGraph, type Commit, type ResetMode, type Row } from "./graph.ts";
+import { COMMITS_PAGE, moreNotShown, type BranchCommit } from "./commits.ts";
 import { PICKED_KEY, branchMenu, commitMenu, menuProps, parseMenuProps, pendingPick, stashMenu, worktreeMenu, findBranch, menuHeight, type BranchItemId, type CommitItemId, type StashItemId, type WorktreeItemId, type MenuItem, type MenuPick, type MenuProps, type MenuTarget } from "./menus.ts";
 import { SPLIT_KEY, lowerPanelSize } from "./split.ts";
 import { emptyMessage, type FileChange } from "./status.ts";
@@ -122,6 +123,8 @@ class Changes extends View {
   private commits: Commit[] = [];
   private rows: Row[] = [];
   private graphPages = 1;
+  private branchCommits: BranchCommits = { outgoing: [], incoming: [], history: [], more: false };
+  private commitPages = 1;
   /** Whether a refresh was asked while a read was running, so one more runs when it finishes. */
   private pending = false;
   private graphWidth = 1;
@@ -171,7 +174,7 @@ class Changes extends View {
   }
 
   private resetContext(context: string): void {
-    this.context = context; this.root = null; this.clearFiles(); this.selected = null; this.branches = []; this.worktrees = []; this.stashes = []; this.setGraph([], 1); this.head = undefined; this.progress = undefined; this.leaveNaming(); this.leaveStashing();
+    this.context = context; this.root = null; this.clearFiles(); this.selected = null; this.branches = []; this.worktrees = []; this.stashes = []; this.setGraph([], 1); this.clearBranchCommits(); this.head = undefined; this.progress = undefined; this.leaveNaming(); this.leaveStashing();
     this.message = ""; this.input.set_value(""); this.error = null; this.note = null; this.watched = null; this.limited = false;
   }
 
@@ -182,11 +185,21 @@ class Changes extends View {
     this.graphWidth = Math.max(1, ...this.rows.map(r => r.width));
   }
 
+  /** The pages of the Graph and of the Commits section a refresh reads; a folded section reads none. */
+  private pagesToRead(): [graph: number, commits: number] {
+    return [graphFolded(shared(FOLDED_KEY)) ? 0 : this.graphPages, this.isFolded("commits") ? 0 : this.commitPages];
+  }
+
+  /** Forgets the Commits section's lists and pages, as for another repository. */
+  private clearBranchCommits(): void {
+    this.branchCommits = { outgoing: [], incoming: [], history: [], more: false }; this.commitPages = 1;
+  }
+
   /** Takes a finished read into the panel: nothing for a stale read, the error for a folder outside a repository, else the files. */
   private apply(loaded: Loaded, on: string | null, cx: AsyncContext): void {
     if (loaded.kind === "stale") return;
-    if (loaded.kind === "none") { this.root = null; this.clearFiles(); this.selected = null; this.branches = []; this.worktrees = []; this.stashes = []; this.setGraph([], 1); this.head = undefined; this.progress = undefined; this.error = "Not a git repository"; return; }
-    this.root = loaded.root; this.on = on; this.staged = loaded.staged; this.changes = loaded.changes; this.conflicts = loaded.conflicts; this.conflicted = loaded.conflicted; this.limited = loaded.limited; this.branches = loaded.branches; this.worktrees = loaded.worktrees; this.stashes = loaded.stashes; if (loaded.commits !== undefined) this.setGraph(loaded.commits, this.graphPages); this.head = loaded.head; this.progress = loaded.progress; this.error = null;
+    if (loaded.kind === "none") { this.root = null; this.clearFiles(); this.selected = null; this.branches = []; this.worktrees = []; this.stashes = []; this.setGraph([], 1); this.clearBranchCommits(); this.head = undefined; this.progress = undefined; this.error = "Not a git repository"; return; }
+    this.root = loaded.root; this.on = on; this.staged = loaded.staged; this.changes = loaded.changes; this.conflicts = loaded.conflicts; this.conflicted = loaded.conflicted; this.limited = loaded.limited; this.branches = loaded.branches; this.worktrees = loaded.worktrees; this.stashes = loaded.stashes; if (loaded.commits !== undefined) this.setGraph(loaded.commits, this.graphPages); if (loaded.branchCommits !== undefined) this.branchCommits = loaded.branchCommits; this.head = loaded.head; this.progress = loaded.progress; this.error = null;
     this.watch(loaded.root, cx);
     if (this.selected && !this.entries(false).some(e => e.key === this.selected)) this.selected = null;
   }
@@ -224,7 +237,7 @@ class Changes extends View {
     if (!cwd) return;
     this.loading = true;
     cx.spawn(async cx => {
-      try { this.apply(await loadChanges(exec, cwd, on, () => key() === context, graphFolded(shared(FOLDED_KEY)) ? 0 : this.graphPages), on, cx); }
+      try { this.apply(await loadChanges(exec, cwd, on, () => key() === context, ...this.pagesToRead()), on, cx); }
       catch (e) { if (key() === context) this.error = String(e); }
       finally { this.loading = false; cx.notify(); if (this.pending) { this.pending = false; this.refresh(cx); } }
     });
@@ -655,7 +668,7 @@ class Changes extends View {
   private toggle(id: string, cx: Context): void {
     try { setShared(FOLDED_KEY, id === "graph" ? toggleGraph(shared(FOLDED_KEY)) : toggleFolded(shared(FOLDED_KEY), id)); }
     catch (e) { this.note = `Cannot keep the folded state: ${String(e)}`; }
-    if (id === "graph" && !graphFolded(shared(FOLDED_KEY))) this.refresh(cx);
+    if ((id === "graph" || id === "commits") && !this.isFolded(id)) this.refresh(cx);
     cx.notify();
   }
 
@@ -818,6 +831,41 @@ class Changes extends View {
     cx.notify();
   }
 
+  /** Asks for one more page of the current branch's history; the refresh that follows reads every page in one git call. */
+  private loadMoreCommits(cx: Context): void {
+    if (this.root === null || !this.idle()) return;
+    this.commitPages += 1; this.note = null;
+    this.refresh(cx);
+    cx.notify();
+  }
+
+  private commitRow(commit: BranchCommit, group: string, indent: number, t: Colors) {
+    return h_flex().id(`commit-${group}-${commit.sha}`).h(26).flex_none().pl(indent).pr(8).gap(8).items_center().rounded(7).hover(s => s.bg(t["hover"]!))
+      .on_mouse_down("right", () => this.openMenu({ kind: "commit", sha: commit.sha }, commitMenu(commit.sha)))
+      .child(div().flex_1().min_w(0).truncate().child(commit.subject))
+      .child(div().flex_none().text_size(11).text_color(t["muted"]!).child(commit.short))
+      .child(div().flex_none().max_w(160).min_w(0).truncate().text_size(11).text_color(t["dim"]!).child(`${commit.author} · ${commit.age}`));
+  }
+
+  /** The Commits section: Outgoing and Incoming subgroups (only with commits in them), then the history rows and "Load more". */
+  private commitsSection(t: Colors) {
+    const open = !this.isFolded("commits"), { outgoing, incoming, history, more } = this.branchCommits;
+    const current = this.branches.find(b => b.current);
+    const notShown = (id: string, count: number, shown: number) => {
+      const text = moreNotShown(count, shown);
+      return text === undefined ? [] : [div().id(`commits-${id}-more`).h(22).flex_none().pl(44).flex().items_center().text_size(11).text_color(t["dim"]!).child(text)];
+    };
+    const group = (id: string, title: string, count: number, commits: BranchCommit[]) => commits.length === 0 ? [] : [this.fold(`commits-${id}`, title, count, t, 18)]
+      .concat(this.isFolded(`commits-${id}`) ? [] : [...commits.map(c => this.commitRow(c, id, 44, t)), ...notShown(id, count, commits.length)]);
+    const loadMore = div().id("commits-more").h(26).flex_none().px(8).flex().items_center().rounded(7).text_size(11).text_color(t["muted"]!)
+      .when(this.idle(), el => el.cursor_pointer().hover(s => s.bg(t["hover"]!))).on_click((_e, cx) => this.loadMoreCommits(cx)).child(`Load more (${COMMITS_PAGE})`);
+    return [this.fold("commits", "Commits", open ? history.length : 0, t, 8)]
+      .concat(open ? group("outgoing", "Outgoing", current?.ahead ?? 0, outgoing) : [])
+      .concat(open ? group("incoming", "Incoming", current?.behind ?? 0, incoming) : [])
+      .concat(open ? history.map(c => this.commitRow(c, "history", 26, t)) : [])
+      .concat(open && more ? [loadMore] : []);
+  }
+
   /** A 2px bar or join of the graph cell, in the theme color the lane was given. */
   private lane(left: number, top: number, width: number, height: number, color: string, t: Colors) {
     return div().absolute().left(left).top(top).w(width).h(height).bg(t[color] ?? t["foreground"]!);
@@ -871,10 +919,11 @@ class Changes extends View {
 
   }
 
-  /** Branches, Stashes, Worktrees and Graph in their own scrolling column. */
+  /** Branches, Commits, Stashes, Worktrees and Graph in their own scrolling column. */
   private sections(t: Colors) {
     return v_flex().id("changes-sections").size_full().min_h(0).overflow_y_scrollbar().p(6)
       .children(this.branchesSection(t))
+      .children(this.commitsSection(t))
       .children(this.stashesSection(t))
       .children(this.worktreesSection(t))
       .children(this.graphSection(t));

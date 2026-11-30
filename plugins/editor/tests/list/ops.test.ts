@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { READ_FLAGS, gitAt } from "../../src/kernel/git.ts";
 import { STAGED_NUMSTAT_ARGS, STATUS_ARGS, WORKTREE_NUMSTAT_ARGS, splitChanges } from "../../src/list/status.ts";
 import type { Exec, ExecResult } from "../../src/kernel/exec.ts";
-import { DIRTY_ARGS, deletePlan, unmergedCountArgs } from "../../src/list/branches.ts";
+import { BRANCH_ARGS, DIRTY_ARGS, deletePlan, unmergedCountArgs } from "../../src/list/branches.ts";
+import { historyArgs, incomingArgs, outgoingArgs } from "../../src/list/commits.ts";
 import { changedFilesArgs, removeArgs } from "../../src/list/worktrees.ts";
 import { aheadCountArgs, currentBranchArgs, headArgs, resetArgs, safetyStashArgs, savableChangesArgs } from "../../src/list/graph.ts";
 import { STASH_CHANGED, stashApplyArgs, stashApplyNoIndexArgs, stashDropArgs, stashPopArgs, stashPopNoIndexArgs, stashRevArgs } from "../../src/list/stashes.ts";
@@ -818,5 +819,102 @@ describe("commit index and stage all and commit", () => {
     const { exec, calls } = fake(a => (a[0] === "commit" ? refused("nothing to commit") : undefined));
     await assert.rejects(stageAllAndCommit(exec, root, on, "fix: x", { kind: "everything" }), e => message(e) === "nothing to commit");
     assert.equal(calls.length, 2);
+  });
+});
+
+describe("load branch commits", () => {
+  const SHA = (n: number): string => n.toString(16).padStart(40, "0");
+  const lines = (count: number, offset = 0): string => Array.from({ length: count }, (_, i) => `${SHA(i + offset)}\x1f${(i + offset).toString(16).padStart(7, "0")}\x1fsubject ${i + offset}\x1fAnn\x1f1 day ago\0`).join("");
+  const tracked = ok("*\trefs/heads/main\torigin/main\t[ahead 1, behind 1]\n");
+  const untracked = ok("*\trefs/heads/main\t\t\n");
+  const detached = ok("\trefs/heads/main\t\t\n");
+  type Seen = { command: string; args: string[]; cwd: string | undefined; on: string | null | undefined };
+
+  /** A fake Exec for a load at /repo; the three commit logs answer as given and every other read succeeds empty. */
+  function loading(branches: ExecResult, logs: { outgoing?: ExecResult; incoming?: ExecResult; history?: ExecResult; born?: boolean }): { exec: Exec; seen: Seen[] } {
+    const seen: Seen[] = [];
+    const answers: [string[], ExecResult][] = [
+      [["rev-parse", "--show-toplevel"], ok("/repo\n")],
+      [headArgs(), logs.born === false ? refused("fatal: bad revision") : ok("abc\n")],
+      [BRANCH_ARGS, branches],
+      [outgoingArgs(), logs.outgoing ?? ok()],
+      [incomingArgs(), logs.incoming ?? ok()],
+      [historyArgs(1), logs.history ?? ok()],
+    ];
+    const exec: Exec = async (command, args = [], options) => {
+      seen.push({ command, args, cwd: options?.cwd, on: options?.on });
+      return answers.find(([git]) => is(git, args.slice(READ_FLAGS.length)))?.[1] ?? ok();
+    };
+    return { exec, seen };
+  }
+  const commitReads = (seen: Seen[]): Seen[] => seen.filter(s => s.args[READ_FLAGS.length] === "log");
+  const load = (exec: Exec, pages: number) => loadChanges(exec, "/repo", "box", () => true, 0, pages);
+
+  it("reads no commit log and returns none while the section is folded", async () => {
+    const { exec, seen } = loading(tracked, { history: ok(lines(2)) });
+    const loaded = await load(exec, 0);
+    assert.deepEqual(commitReads(seen), []);
+    assert.equal(loaded.kind === "ok" ? loaded.branchCommits : "not ok", undefined);
+  });
+
+  it("reads the three logs in the root on the same machine for a branch with an upstream, and returns their commits", async () => {
+    const { exec, seen } = loading(tracked, { outgoing: ok(lines(1, 100)), incoming: ok(lines(2, 200)), history: ok(lines(3)) });
+    const loaded = await load(exec, 1);
+    const reading = commitReads(seen);
+    assert.deepEqual(reading.map(s => s.args.slice(READ_FLAGS.length)), [outgoingArgs(), incomingArgs(), historyArgs(1)]);
+    assert.deepEqual(reading.map(s => [s.command, s.args.slice(0, READ_FLAGS.length), s.cwd, s.on]), Array(3).fill(["git", READ_FLAGS, "/repo", "box"]));
+    if (loaded.kind !== "ok") return assert.fail("not ok");
+    assert.deepEqual([loaded.branchCommits?.outgoing.length, loaded.branchCommits?.incoming.length, loaded.branchCommits?.history.length], [1, 2, 3]);
+    assert.equal(loaded.branchCommits?.outgoing[0]?.subject, "subject 100");
+    assert.equal(loaded.branchCommits?.more, false);
+  });
+
+  it("reports more when the history has exactly 50 commits and not below", async () => {
+    const full = await load(loading(tracked, { history: ok(lines(50)) }).exec, 1);
+    const short = await load(loading(tracked, { history: ok(lines(49)) }).exec, 1);
+    assert.deepEqual([full, short].map(l => (l.kind === "ok" ? l.branchCommits?.more : "not ok")), [true, false]);
+  });
+
+  it("reads only the history without an upstream or on a detached HEAD", async () => {
+    for (const branches of [untracked, detached]) {
+      const { exec, seen } = loading(branches, { history: ok(lines(2)) });
+      const loaded = await load(exec, 1);
+      assert.deepEqual(commitReads(seen).map(s => s.args.slice(READ_FLAGS.length)), [historyArgs(1)]);
+      if (loaded.kind !== "ok") return assert.fail("not ok");
+      assert.deepEqual([loaded.branchCommits?.outgoing, loaded.branchCommits?.incoming, loaded.branchCommits?.history.length], [[], [], 2]);
+    }
+  });
+
+  it("leaves a group empty and still loads when its read fails", async () => {
+    const { exec } = loading(tracked, { outgoing: refused("fatal: no upstream configured"), incoming: refused("fatal: no upstream configured"), history: ok(lines(2)) });
+    const loaded = await load(exec, 1);
+    if (loaded.kind !== "ok") return assert.fail("not ok");
+    assert.deepEqual([loaded.branchCommits?.outgoing, loaded.branchCommits?.incoming, loaded.branchCommits?.history.length], [[], [], 2]);
+  });
+
+  it("reads a group only while its side of the upstream holds commits, and none for a gone upstream", async () => {
+    const cases: [string, ExecResult, string[][]][] = [
+      ["ahead only", ok("*\trefs/heads/main\torigin/main\t[ahead 2]\n"), [outgoingArgs(), historyArgs(1)]],
+      ["behind only", ok("*\trefs/heads/main\torigin/main\t[behind 3]\n"), [incomingArgs(), historyArgs(1)]],
+      ["level", ok("*\trefs/heads/main\torigin/main\t\n"), [historyArgs(1)]],
+      ["gone", ok("*\trefs/heads/main\torigin/main\t[gone]\n"), [historyArgs(1)]],
+    ];
+    for (const [name, branches, expected] of cases) {
+      const { exec, seen } = loading(branches, { history: ok(lines(2)) });
+      await load(exec, 1);
+      assert.deepEqual(commitReads(seen).map(s => s.args.slice(READ_FLAGS.length)), expected, name);
+    }
+  });
+
+  it("fails the load when the history read fails", async () => {
+    const { exec } = loading(tracked, { history: refused("fatal: bad object HEAD") });
+    await assert.rejects(load(exec, 1), e => message(e) === "fatal: bad object HEAD");
+  });
+
+  it("returns an empty history without reading it for a repository with no commit", async () => {
+    const { exec, seen } = loading(untracked, { born: false });
+    const loaded = await load(exec, 1);
+    assert.deepEqual(commitReads(seen), []);
+    assert.deepEqual(loaded.kind === "ok" ? loaded.branchCommits : "not ok", { outgoing: [], incoming: [], history: [], more: false });
   });
 });
