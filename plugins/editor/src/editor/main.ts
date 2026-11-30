@@ -6,15 +6,19 @@ import { props, focused, panes, spaces, shared, setShared, run, exec, hc, appHom
 import { EditorDocument, textToShow } from "./document.ts";
 import { baseName, editorFontSize, initialView, isMarkdown, languageFor, syntaxColors, type FileView } from "./language.ts";
 import { isImage, previewName, splitFrontmatter, splitMermaid, type Segment } from "./preview.ts";
-import { createDiagramRenderer, diagramNames, type DiagramResult } from "./mermaid.ts";
+import { createDiagramRenderer, diagramLabel, diagramNames, type DiagramResult } from "./mermaid.ts";
 import { routePane, isLocalPane, localMachines, machineToReach, type Claims } from "./routing.ts";
 
 type Colors = Record<string, string>;
 type Hex = `#${string}`;
 type DiagramState = { kind: "pending" } | DiagramResult;
-type DiagramJob = { key: string; source: string; dark: boolean };
+type DiagramJob = { key: string; source: string; palette: Colors; fontFamily: string };
 
 const hex = (t: Colors, name: string): Hex => { const v = t[name]; return v?.startsWith("#") ? (v as Hex) : "#808080"; };
+
+/** The theme colors a diagram is drawn with; only these, so an unrelated color change never redraws. */
+const DIAGRAM_COLORS = ["background", "raised", "surface", "border", "foreground", "dim"];
+const diagramPalette = (t: Colors): Colors => Object.fromEntries(DIAGRAM_COLORS.flatMap(name => (t[name]?.startsWith("#") ? [[name, t[name]]] : [])));
 
 export default class Editing extends View {
   private doc = new EditorDocument({ readTextFile, writeTextFile, exec }, "");
@@ -36,8 +40,8 @@ export default class Editing extends View {
   private drawing: string | undefined;
   /** Set from the moment a drawing loop is started until it ends, so a second loop never starts. */
   private looping = false;
-  private readonly drawDiagram = (source: string, dark: boolean): Promise<DiagramResult> =>
-    createDiagramRenderer({ appHome: appHome(), exec, write: writeTextFile })(source, dark);
+  private readonly drawDiagram = (source: string, palette: Colors, fontFamily: string): Promise<DiagramResult> =>
+    createDiagramRenderer({ appHome: appHome(), exec, write: writeTextFile })(source, palette, fontFamily);
   private pane: string | undefined;
   private generation = 0;
   private handingOff = false;
@@ -224,12 +228,12 @@ export default class Editing extends View {
   }
 
   /** Queues a diagram not seen yet and starts the drawing loop when it is idle. */
-  private want(source: string, dark: boolean, cx: Context): DiagramState {
-    const key = diagramNames(source, dark).svg;
+  private want(source: string, palette: Colors, fontFamily: string, cx: Context): DiagramState {
+    const key = diagramNames(source, palette, fontFamily).svg;
     const known = this.diagrams.get(key);
     if (known) return known;
     this.diagrams.set(key, { kind: "pending" });
-    this.drawQueue.push({ key, source, dark });
+    this.drawQueue.push({ key, source, palette, fontFamily });
     this.startDrawing(cx);
     return { kind: "pending" };
   }
@@ -242,7 +246,7 @@ export default class Editing extends View {
       try {
         for (let job = this.drawQueue.shift(); job; job = this.drawQueue.shift()) {
           this.drawing = job.key;
-          this.diagrams.set(job.key, await this.drawDiagram(job.source, job.dark));
+          this.diagrams.set(job.key, await this.drawDiagram(job.source, job.palette, job.fontFamily));
           acx.notify();
         }
       } finally {
@@ -253,7 +257,7 @@ export default class Editing extends View {
   }
 
   private diagram(source: string, state: DiagramState, font: string, t: Colors): Element {
-    if (state.kind === "svg") return div().my(8).flex().justify_center().child(image(state.path).max_w("100%"));
+    if (state.kind === "svg") return div().my(8).flex().justify_center().child(image(state.path).max_w("100%").accessibility_label(diagramLabel(source)));
     if (state.kind === "pending") return div().my(8).text_color(hex(t, "dim")).child("Rendering diagram…");
     const note = state.kind === "missing" ? "Install @mermaid-js/mermaid-cli (mmdc) to draw this diagram" : state.message;
     return v_flex().my(8).gap(4)
@@ -264,7 +268,8 @@ export default class Editing extends View {
 
   private segment(segment: Segment, index: number, font: string, t: Colors, cx: Context): Element {
     if (segment.kind === "text") return TextView.markdown(index === 0 ? "editor-markdown" : `editor-markdown-${index}`, segment.text).selectable(true);
-    return this.diagram(segment.source, this.want(segment.source, cx.theme().is_dark, cx), font, t);
+    const palette = diagramPalette(t);
+    return this.diagram(segment.source, this.want(segment.source, palette, cx.theme().typography.sans, cx), font, t);
   }
 
   /** The Markdown text drawn: its frontmatter box, then its text and diagrams in order. */
@@ -274,8 +279,9 @@ export default class Editing extends View {
     const font = String(settings()["font_family"] ?? "") || cx.theme().typography.mono;
     const split = splitMermaid(body);
     const segments: Segment[] = split.length > 0 ? split : [{ kind: "text", text: body }];
-    const dark = cx.theme().is_dark;
-    this.keepQueued(new Set(segments.flatMap(segment => (segment.kind === "text" ? [] : [diagramNames(segment.source, dark).svg]))));
+    const palette = diagramPalette(t);
+    const sans = cx.theme().typography.sans;
+    this.keepQueued(new Set(segments.flatMap(segment => (segment.kind === "text" ? [] : [diagramNames(segment.source, palette, sans).svg]))));
     return div().id("editor-preview").flex_1().min_h(0).overflow_y_scroll().p(16).bg(hex(t, "background")).text_color(hex(t, "foreground"))
       .when(frontmatter !== undefined, el => el.child(v_flex().id("editor-frontmatter").mb(12).p(10).rounded(6).border(1).border_color(hex(t, "border")).bg(hex(t, "raised"))
         .font_family(font).text_size(12).text_color(hex(t, "dim")).children((frontmatter ?? []).map(line => div().min_w(0).child(line === "" ? " " : line)))))
