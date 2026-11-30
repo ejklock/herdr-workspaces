@@ -1,7 +1,10 @@
-import type { div } from "gpui-kit";
+import { div } from "gpui-kit";
 import type { InputState } from "gpui-base";
 import type { MenuItem, MenuTarget } from "../menus.ts";
-import type { Colors } from "../view-kit.ts";
+import type { Colors, Hex } from "../view-kit.ts";
+
+/** A small figure, such as a count of added or deleted lines, in `color`. */
+export const figure = (text: string, color: Hex) => div().text_size(11).text_color(color).child(text);
 
 /** One drawn element of a section. */
 export type SectionElement = ReturnType<typeof div>;

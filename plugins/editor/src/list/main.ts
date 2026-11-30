@@ -1,23 +1,25 @@
-// The focused pane's repository: the current branch, the changed files with a commit box above a draggable divider (its lower panel, whose height is remembered, scrolls the Branches, Commits, Stashes, Worktrees and Graph sections); a click on a file shows it in the diff pane, a click on a branch switches to it, the branch row's buttons fetch, pull and push, a folding Commits section, open at first and read only while open, lists the current branch's commits (Outgoing and Incoming subgroups when it has an upstream, then its history 50 at a time with "Load more"), a folding Stashes section lists the stashes ("+" stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, "+" opens Herdr's worktree dialog), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"). A right-click on a branch, stash, worktree or commit opens a popup menu of that row's actions (switch, apply, pop, open, reset and the like, each with a copy of its name, path or SHA; the ones that lose work ask first). With `props().role` of "confirm" the same mod is that confirmation dialog, and with "menu" that popup menu (both live in dialogs.ts; the shared color helpers in view-kit.ts); the Commits, Stashes, Worktrees and Graph sections are drawn by the modules in sections/, each from its data and a kit of handlers.
+// The focused pane's repository: the current branch, the changed files with a commit box above a draggable divider (its lower panel, whose height is remembered, scrolls the Branches, Commits, Stashes, Worktrees and Graph sections); a click on a file shows it in the diff pane, a click on a branch switches to it, the branch row's buttons fetch, pull and push, a folding Commits section, open at first and read only while open, lists the current branch's commits (Outgoing and Incoming subgroups when it has an upstream, then its history 50 at a time with "Load more"), a folding Stashes section lists the stashes ("+" stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, "+" opens Herdr's worktree dialog), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"). A right-click on a branch, stash, worktree or commit opens a popup menu of that row's actions (switch, apply, pop, open, reset and the like, each with a copy of its name, path or SHA; the ones that lose work ask first). With `props().role` of "confirm" the same mod is that confirmation dialog, and with "menu" that popup menu (both live in dialogs.ts; the shared color helpers in view-kit.ts); the Branches, Commits, Stashes, Worktrees and Graph sections and the file sections (Merge Changes, Staged Changes, Changes) are drawn by the modules in sections/, each from its data and a kit of handlers.
 import { View, div } from "gpui-kit";
 import type { Context, AsyncContext } from "gpui-kit";
 import { v_flex, h_flex, v_resizable, resizable_panel, InputState, Input } from "gpui-base";
 import type { FocusHandle } from "gpui";
 import { spaces, panes, focused, exec, run, shared, setShared, watchFolder, theme, props, openOverlay } from "herdr";
 import { arrowDirection, diffTarget, distinctFiles, nextSelection, toggleOf, stageAllPlan, commitPlan, type CommitPlan, type StageAllPlan, emptyChangesText, nextTargets, paneProps, panelLocation, totals, renamedKey, TARGETS_KEY, EARLIER_TARGETS_KEY } from "./target.ts";
-import { FOLDED_KEY, createPlan, groupBranches, isFolded, rowCounts, shortSha, toggleFolded, type ApplyKind, type Branch, type Labeled } from "./branches.ts";
+import { FOLDED_KEY, createPlan, isFolded, rowCounts, shortSha, toggleFolded, type ApplyKind, type Branch } from "./branches.ts";
 import { CONFIRMED_KEY, commitAllProps, deleteProps, nextSeq, pendingRequest, removeWorktreeProps, type Action, type CommitAll } from "./confirm.ts";
 import { progressChip, type Progress } from "./progress.ts";
 import { FAILED, applyCommit, type BranchCommits, branchAtBlock, checkoutCommit, commitChanges, createBranch, createBranchAt, dropDialog, loadChanges, mergeBranch, renameBranch, noteOf, restoreFailure, restoreIndexed, runRequest, stageAll, stageAllAndCommit, stageFiles, stashChanges, switchBranch, syncBranch, unstageFiles, type Loaded, type Sync } from "./ops.ts";
 import type { Stash } from "./stashes.ts";
 import { removable, worktreeAction, type Worktree } from "./worktrees.ts";
 import { graphFolded, layoutGraph, toggleGraph, type Commit, type ResetMode, type Row } from "./graph.ts";
-import { PICKED_KEY, branchMenu, menuProps, pendingPick, findBranch, menuHeight, type BranchItemId, type CommitItemId, type StashItemId, type WorktreeItemId, type MenuItem, type MenuPick, type MenuTarget } from "./menus.ts";
+import { PICKED_KEY, menuProps, pendingPick, findBranch, menuHeight, type BranchItemId, type CommitItemId, type StashItemId, type WorktreeItemId, type MenuItem, type MenuPick, type MenuTarget } from "./menus.ts";
 import { SPLIT_KEY, lowerPanelSize } from "./split.ts";
 import { emptyMessage, type FileChange } from "./status.ts";
-import { colorsOf, type Colors, type Hex } from "./view-kit.ts";
+import { colorsOf, type Colors } from "./view-kit.ts";
 import { Confirm, Menu } from "./dialogs.ts";
-import type { SectionKit } from "./sections/kit.ts";
+import { figure, type SectionKit } from "./sections/kit.ts";
+import { branchesSection } from "./sections/branches.ts";
+import { filesSection, selectionKey, type Entry, type FilesActions, type Section } from "./sections/files.ts";
 import { commitsSection } from "./sections/commits.ts";
 import { stashesSection } from "./sections/stashes.ts";
 import { worktreesSection } from "./sections/worktrees.ts";
@@ -41,8 +43,6 @@ const location = (): Location => {
 };
 const key = (): string => JSON.stringify(location());
 
-const statColor = (status: string, t: Colors): Hex => (status === "A" ? t["ansi2"]! : status === "D" || status === "U" ? t["ansi1"]! : t["blocked"]!);
-
 /** What the three branch row buttons show. */
 const SYNC_BUTTONS: readonly { kind: Sync; icon: string; label: string; busy: string }[] = [
   { kind: "fetch", icon: "⟳", label: "Fetch", busy: "Fetching…" },
@@ -57,8 +57,6 @@ const makeBranch = async (root: string, on: string | null, name: string, steps: 
   return undefined;
 };
 
-const figure = (text: string, color: Hex) => div().text_size(11).text_color(color).child(text);
-
 const header = (files: readonly FileChange[], t: Colors) => {
   const { add, del } = totals(files);
   return h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t["border"]!)
@@ -69,16 +67,6 @@ const header = (files: readonly FileChange[], t: Colors) => {
 
 /** How the note opens when git refuses a cherry-pick or a revert for a reason other than a conflict. */
 const APPLY_REFUSAL: Record<ApplyKind, string> = { "cherry-pick": "Cannot cherry-pick", revert: "Cannot revert" };
-
-/** The three groups of the changes list, in the order they are drawn. */
-type Section = "merge" | "staged" | "changes";
-
-/** One drawn row of the changes list: the selection key (the same path in two sections is two rows), its section and path. */
-type Entry = { key: string; section: Section; path: string };
-
-const SECTION_TITLES: Record<Section, string> = { merge: "Merge Changes", staged: "Staged Changes", changes: "Changes" };
-
-const selectionKey = (section: Section, path: string): string => `${section}:${path}`;
 
 class Changes extends View {
   private staged: FileChange[] = [];
@@ -674,30 +662,6 @@ class Changes extends View {
     return id === "graph" ? graphFolded(shared(FOLDED_KEY)) : isFolded(shared(FOLDED_KEY), id);
   }
 
-  /** A 22px icon button: its glyph, accessible label and tooltip, dimmed and inert when `enabled` is false. */
-  private iconButton(id: string, glyph: string, label: string, enabled: boolean, onClick: (cx: Context) => void, t: Colors) {
-    return div().id(id).w(22).h(22).flex_none().flex().items_center().justify_center().rounded(5).when(enabled, el => el.cursor_pointer().hover(s => s.bg(t["hover"]!))).text_color(enabled ? t["muted"]! : t["dim"]!)
-      .accessibility_label(label).tooltip(label).on_click((_e, cx) => { if (enabled) onClick(cx); }).child(glyph);
-  }
-
-  /** The stage button of a Changes row and the unstage button of a Staged Changes row; a Merge Changes row has none. */
-  private rowButton(section: Section, path: string, t: Colors) {
-    const id = `${section}-${path}`;
-    if (section === "changes") return this.iconButton(`stage-${id}`, "+", "Stage changes", true, cx => this.change("stage", (root, on) => stageFiles(exec, root, on, [path]), cx), t);
-    if (section === "staged") return this.iconButton(`unstage-${id}`, "−", "Unstage changes", true, cx => this.change("unstage", (root, on) => unstageFiles(exec, root, on, [path]), cx), t);
-    return undefined;
-  }
-
-  /** The stage-all button of the Changes header and the unstage-all button of the Staged Changes header; Merge Changes has none. */
-  private sectionButton(section: Section, t: Colors) {
-    if (section === "changes") return this.iconButton("stage-all", "+", "Stage all changes", this.changes.length > 0, cx => this.stageEverything(cx), t);
-    if (section === "staged") return this.iconButton("unstage-all", "−", "Unstage all changes", true, cx => {
-      const paths = this.staged.map(f => f.path);
-      this.change("unstage", (root, on) => unstageFiles(exec, root, on, paths), cx);
-    }, t);
-    return undefined;
-  }
-
   /** The Changes header's "+": stages by the plan for the list as shown now, which also covers files past the list's limit. */
   private stageEverything(cx: Context): void {
     const plan = stageAllPlan({ changes: this.changes, conflicted: this.conflicted, limited: this.limited });
@@ -718,23 +682,16 @@ class Changes extends View {
     cx.notify();
   }
 
-  private row(section: Section, f: FileChange, t: Colors) {
-    const parts = f.path.split("/"), name = parts.pop(), selection = selectionKey(section, f.path), entry = { key: selection, section, path: f.path };
-    const button = this.hovered === selection || this.selected === selection ?this.rowButton(section, f.path, t) : undefined;
-    return h_flex().id(`change-${selection}`).h(28).flex_none().px(8).gap(4).items_center().rounded(7).when(this.selected === selection, el => el.bg(t["selected"]!)).hover(s => s.bg(t["hover"]!))
-      .on_hover((over, cx) => { const next = over ? selection : this.hovered === selection ? null : this.hovered; if (next !== this.hovered) { this.hovered = next; cx.notify(); } })
-      .child(h_flex().id(`open-${selection}`).flex_1().min_w(0).h_full().gap(8).items_center().cursor_pointer().on_click((_e, cx) => { this.handle.focus(); this.show(entry, cx); })
-        .child(div().w(14).text_size(11).text_color(statColor(f.status, t)).child(f.status))
-        .child(h_flex().flex_1().min_w(0).child(div().text_color(t["dim"]!).truncate().child(parts.length ? parts.join("/") + "/" : "")).child(div().max_w(260).min_w(0).truncate().child(name ?? "")))
-        .when(f.add > 0, el => el.child(figure(`+${f.add}`, t["ansi2"]!))).when(f.del > 0, el => el.child(figure(`−${f.del}`, t["ansi1"]!))))
-      .when(button !== undefined, el => el.child(button!));
+  /** Moves the pointer's row: entering a row makes it the hovered one, leaving clears it only while it still is. */
+  private hover(selection: string, over: boolean, cx: Context): void {
+    const next = over ? selection : this.hovered === selection ? null : this.hovered;
+    if (next !== this.hovered) { this.hovered = next; cx.notify(); }
   }
 
-  /** One section of the changes list: its fold header with its stage-all or unstage-all button, then its rows. */
-  private changeSection(section: Section, t: Colors) {
-    const extra = this.sectionButton(section, t), files = this.filesOf(section);
-    return [this.fold(section, SECTION_TITLES[section], files.length, t, 8, extra)]
-      .concat(this.isFolded(section) ? [] : files.map(f => this.row(section, f, t)));
+  /** Unstages every file listed as staged when the button is clicked. */
+  private unstageEverything(cx: Context): void {
+    const paths = this.staged.map(f => f.path);
+    this.change("unstage", (root, on) => unstageFiles(exec, root, on, paths), cx);
   }
 
   /** The header row of a section or folder: a fold arrow, the title and its count, with `extra` at the right edge. */
@@ -748,21 +705,6 @@ class Changes extends View {
       .when(extra !== undefined, el => el.child(extra!));
   }
 
-  private branchRow({ label, branch }: Labeled, indent: number, t: Colors) {
-    const id = branch.remote === undefined ? `local-${branch.name}` : `remote-${branch.name}`, counts = rowCounts(branch);
-    return h_flex().id(`branch-${id}`).h(26).flex_none().pl(indent).pr(8).gap(6).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t["hover"]!))
-      .on_click((_e, cx) => { this.handle.focus(); this.pick(branch, cx); })
-      .on_mouse_down("right", () => this.openMenu({ kind: "branch", name: branch.name, ...branch.remote === undefined ? {} : { remote: branch.remote } }, branchMenu(branch, this.branches.some(b => b.current))))
-      .child(div().w(10).text_size(10).text_color(t["accent"]!).child(branch.current ? "●" : ""))
-      .child(div().flex_1().min_w(0).truncate().when(branch.current, el => el.font_semibold()).child(label))
-      .when(Boolean(counts), el => el.child(div().flex_none().text_size(11).text_color(t["dim"]!).child(counts)));
-  }
-
-  private folder(id: string, name: string, entries: Labeled[], indent: number, t: Colors) {
-    return [this.fold(id, `${name}/`, entries.length, t, indent)]
-      .concat(isFolded(shared(FOLDED_KEY), id) ? [] : entries.map(e => this.branchRow(e, indent + 18, t)));
-  }
-
   /** The label of the name row: the commit the branch starts at, none for a branch from HEAD. */
   private nameLabel(): string | undefined {
     if (this.renaming !== undefined) return `Rename ${this.renaming}`;
@@ -774,19 +716,6 @@ class Changes extends View {
     return h_flex().flex_none().h(30).px(8).gap(6).items_center()
       .when(label !== undefined, el => el.child(div().flex_none().text_size(11).text_color(t["dim"]!).child(label ?? "")))
       .child(div().id(id).flex_1().min_w(0).h(26).px(8).flex().items_center().rounded(6).border_1().border_color(t["accent"]!).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(input).h_full().text_size(12).text_color(t["foreground"]!)));
-  }
-
-  private branchesSection(t: Colors) {
-    const { top, folders, remotes } = groupBranches(this.branches), open = !isFolded(shared(FOLDED_KEY), "branches");
-    const add = div().id("branch-add").w(22).h(22).flex().items_center().justify_center().rounded(5).cursor_pointer().hover(s => s.bg(t["hover"]!)).text_color(t["muted"]!)
-      .on_click((_e, cx) => this.openNaming(cx)).child("+");
-    const remoteOpen = open && remotes.length > 0 && !isFolded(shared(FOLDED_KEY), "branches/remote:");
-    return [this.fold("branches", "Branches", this.branches.length, t, 8, add)]
-      .concat(open && this.naming ? [this.inputRow("branch-name", this.nameInput, t, this.nameLabel())] : [])
-      .concat(open ? top.map(b => this.branchRow({ label: b.name, branch: b }, 26, t)) : [])
-      .concat(open ? folders.flatMap(f => this.folder(`branches/${f.name}`, f.name, f.branches, 26, t)) : [])
-      .concat(open && remotes.length ? [this.fold("branches/remote:", "Remotes", remotes.reduce((n, r) => n + r.branches.length, 0), t, 26)] : [])
-      .concat(remoteOpen ? remotes.flatMap(r => this.folder(`branches/remote:${r.name}`, r.name, r.branches, 44, t)) : []);
   }
 
   /** Asks for one more page of the history: the refresh that follows reads every page in one git call, and the lanes are laid out over the whole list. */
@@ -807,9 +736,17 @@ class Changes extends View {
 
   /** The changed files in their own scrolling column. */
   private list(t: Colors) {
-    const open = !isFolded(shared(FOLDED_KEY), "changes");
+    const open = !isFolded(shared(FOLDED_KEY), "changes"), kit = this.sectionKit(t);
+    const actions: FilesActions = {
+      hover: (selection, over, cx) => this.hover(selection, over, cx),
+      show: (entry, cx) => this.show(entry, cx),
+      stage: (path, cx) => this.change("stage", (root, on) => stageFiles(exec, root, on, [path]), cx),
+      unstage: (path, cx) => this.change("unstage", (root, on) => unstageFiles(exec, root, on, [path]), cx),
+      stageAll: cx => this.stageEverything(cx),
+      unstageAll: cx => this.unstageEverything(cx),
+    };
     return v_flex().id("changes-list").flex_1().min_h(0).overflow_y_scrollbar().p(6)
-      .children(this.drawnSections().flatMap(s => this.changeSection(s, t)))
+      .children(this.drawnSections().flatMap(section => filesSection(kit, { section, files: this.filesOf(section), hovered: this.hovered, selected: this.selected }, actions)))
       .when(open && !this.changes.length, el => el.child(div().p(8).text_color(t["dim"]!).child(this.emptyText())));
   }
 
@@ -821,9 +758,9 @@ class Changes extends View {
 
   }
 
-  /** Branches, Commits, Stashes, Worktrees and Graph in their own scrolling column. */
-  private sections(t: Colors) {
-    const kit: SectionKit = {
+  /** What the section modules draw with: the colors, the header and input rows, the fold state and the handlers that reach this view. */
+  private sectionKit(t: Colors): SectionKit {
+    return {
       t,
       fold: (id, title, count, indent, extra) => this.fold(id, title, count, t, indent, extra),
       isFolded: id => this.isFolded(id),
@@ -832,8 +769,13 @@ class Changes extends View {
       focus: () => this.handle.focus(),
       idle: () => this.idle(),
     };
+  }
+
+  /** Branches, Commits, Stashes, Worktrees and Graph in their own scrolling column. */
+  private sections(t: Colors) {
+    const kit = this.sectionKit(t);
     return v_flex().id("changes-sections").size_full().min_h(0).overflow_y_scrollbar().p(6)
-      .children(this.branchesSection(t))
+      .children(branchesSection(kit, { branches: this.branches, naming: this.naming, input: this.nameInput, nameLabel: this.nameLabel() }, { pick: (branch, cx) => this.pick(branch, cx), openNaming: cx => this.openNaming(cx), hasCurrent: () => this.branches.some(b => b.current) }))
       .children(commitsSection(kit, { commits: this.branchCommits, current: this.branches.find(b => b.current) }, { loadMore: cx => this.loadMoreCommits(cx) }))
       .children(stashesSection(kit, { stashes: this.stashes, available: this.everyChange().length > 0, stashing: this.stashing, input: this.stashInput }, { openStashing: cx => this.openStashing(cx) }))
       .children(worktreesSection(kit, this.worktrees, { openWorktree: (w, cx) => this.openWorktree(w, cx), addWorktree: cx => this.addWorktree(cx) }))
