@@ -1,31 +1,28 @@
-// The focused pane's repository: the current branch, the changed files with a commit box above a draggable divider (its lower panel, whose height is remembered, scrolls the Branches, Commits, Stashes, Worktrees and Graph sections); a click on a file shows it in the diff pane, a click on a branch switches to it, the branch row's buttons fetch, pull and push, a folding Commits section, open at first and read only while open, lists the current branch's commits (Outgoing and Incoming subgroups when it has an upstream, then its history 50 at a time with "Load more"), a folding Stashes section lists the stashes ("+" stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, "+" opens Herdr's worktree dialog), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"). A right-click on a branch, stash, worktree or commit opens a popup menu of that row's actions (switch, apply, pop, open, reset and the like, each with a copy of its name, path or SHA; the ones that lose work ask first). With `props().role` of "confirm" the same mod is that confirmation dialog, and with "menu" that popup menu.
+// The focused pane's repository: the current branch, the changed files with a commit box above a draggable divider (its lower panel, whose height is remembered, scrolls the Branches, Commits, Stashes, Worktrees and Graph sections); a click on a file shows it in the diff pane, a click on a branch switches to it, the branch row's buttons fetch, pull and push, a folding Commits section, open at first and read only while open, lists the current branch's commits (Outgoing and Incoming subgroups when it has an upstream, then its history 50 at a time with "Load more"), a folding Stashes section lists the stashes ("+" stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, "+" opens Herdr's worktree dialog), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"). A right-click on a branch, stash, worktree or commit opens a popup menu of that row's actions (switch, apply, pop, open, reset and the like, each with a copy of its name, path or SHA; the ones that lose work ask first). With `props().role` of "confirm" the same mod is that confirmation dialog, and with "menu" that popup menu (both live in dialogs.ts; the shared color helpers in view-kit.ts).
 import { View, div } from "gpui-kit";
 import type { Context, AsyncContext } from "gpui-kit";
 import { v_flex, h_flex, v_resizable, resizable_panel, InputState, Input } from "gpui-base";
 import type { FocusHandle } from "gpui";
-import { spaces, panes, focused, exec, run, shared, setShared, watchFolder, theme, props, openOverlay, closeOverlay } from "herdr";
+import { spaces, panes, focused, exec, run, shared, setShared, watchFolder, theme, props, openOverlay } from "herdr";
 import { arrowDirection, diffTarget, distinctFiles, nextSelection, toggleOf, stageAllPlan, commitPlan, type CommitPlan, type StageAllPlan, emptyChangesText, nextTargets, paneProps, panelLocation, totals, renamedKey, TARGETS_KEY, EARLIER_TARGETS_KEY } from "./target.ts";
 import { FOLDED_KEY, createPlan, groupBranches, isFolded, rowCounts, shortSha, toggleFolded, type ApplyKind, type Branch, type Labeled } from "./branches.ts";
-import { CONFIRMED_KEY, commitAllProps, deleteProps, nextSeq, parseConfirmProps, pendingRequest, removeWorktreeProps, type Action, type CommitAll, type ConfirmProps } from "./confirm.ts";
+import { CONFIRMED_KEY, commitAllProps, deleteProps, nextSeq, pendingRequest, removeWorktreeProps, type Action, type CommitAll } from "./confirm.ts";
 import { progressChip, type Progress } from "./progress.ts";
 import { FAILED, applyCommit, type BranchCommits, branchAtBlock, checkoutCommit, commitChanges, createBranch, createBranchAt, dropDialog, loadChanges, mergeBranch, renameBranch, noteOf, restoreFailure, restoreIndexed, runRequest, stageAll, stageAllAndCommit, stageFiles, stashChanges, switchBranch, syncBranch, unstageFiles, type Loaded, type Sync } from "./ops.ts";
 import type { Stash } from "./stashes.ts";
 import { baseName, removable, worktreeAction, worktreeLabel, worktreeMarkers, type Worktree } from "./worktrees.ts";
 import { PAGE, graphFolded, hasMore, layoutGraph, toggleGraph, type Commit, type ResetMode, type Row } from "./graph.ts";
 import { COMMITS_PAGE, moreNotShown, type BranchCommit } from "./commits.ts";
-import { PICKED_KEY, branchMenu, commitMenu, menuProps, parseMenuProps, pendingPick, stashMenu, worktreeMenu, findBranch, menuHeight, type BranchItemId, type CommitItemId, type StashItemId, type WorktreeItemId, type MenuItem, type MenuPick, type MenuProps, type MenuTarget } from "./menus.ts";
+import { PICKED_KEY, branchMenu, commitMenu, menuProps, pendingPick, stashMenu, worktreeMenu, findBranch, menuHeight, type BranchItemId, type CommitItemId, type StashItemId, type WorktreeItemId, type MenuItem, type MenuPick, type MenuTarget } from "./menus.ts";
 import { SPLIT_KEY, lowerPanelSize } from "./split.ts";
 import { emptyMessage, type FileChange } from "./status.ts";
+import { colorsOf, type Colors, type Hex } from "./view-kit.ts";
+import { Confirm, Menu } from "./dialogs.ts";
 
 /** The shared key that remembers "Always": once true, Commit with nothing staged stages all without asking. */
 const SMART_COMMIT_KEY = "editor-changes.smart-commit";
 
-type Hex = `#${string}`;
-type Colors = Record<string, Hex>;
 type Location = { cwd: string | null | undefined; on: string | null };
-
-const colorsOf = (t: Record<string, string>): Colors =>
-  Object.fromEntries(Object.entries(t).map(([name, v]) => [name, v.startsWith("#") ? (v as Hex) : "#808080"]));
 
 let lastTerminal: { space: string; at: Location } | undefined;
 
@@ -1026,88 +1023,6 @@ class Changes extends View {
       .child(header(this.everyChange(), t))
       .children(this.branchLine(t))
       .child(this.split(t));
-  }
-}
-
-/** The confirmation dialog: it only records the confirmed action in the shared key and closes, because Herdr cancels a closed overlay's tasks and the Changes view runs it. */
-class Confirm extends View {
-  private ask!: ConfirmProps;
-  private done = false;
-  private handle!: FocusHandle;
-
-  override init(p: unknown, cx: AsyncContext): void {
-    const given = parseConfirmProps(props() ?? p);
-    if (given !== undefined) this.ask = given;
-    this.handle = cx.focus_handle();
-    this.handle.focus();
-    cx.timer.after(600, () => this.handle.focus());
-  }
-
-  private dismiss(): void {
-    closeOverlay(props().overlay);
-  }
-
-  private accept(action: Action = this.ask.action): void {
-    if (this.done) return;
-    this.done = true;
-    setShared(CONFIRMED_KEY, { seq: nextSeq(shared(CONFIRMED_KEY)), action });
-    this.dismiss();
-  }
-
-  override render() {
-    const t = colorsOf(theme());
-    if (this.ask === undefined) return div().p(18).child("editor-changes: the confirmation has no action");
-    const button = (id: string, text: string, color: Hex | undefined, action: () => void) => h_flex().id(id).h(32).px(14).items_center().rounded(8)
-      .border_1().border_color(color ?? t["input"]!).bg(color ?? t["raised"]!).text_color(color === undefined ? t["foreground"]! : t["solid_foreground"]!)
-      .text_size(12.5).font_medium().cursor_pointer().hover(s => s.opacity(0.88)).on_click(action).child(text);
-    return v_flex().id("confirm").track_focus(this.handle).on_key_down((e, cx) => {
-      if (e.key === "escape") { this.dismiss(); cx.stop_propagation(); }
-      else if (e.key === "enter") { this.accept(); cx.stop_propagation(); }
-    })
-      .w_full().h_full().p(18).bg(t["popover"]!).text_color(t["foreground"]!)
-      .child(div().text_size(15).font_semibold().child(this.ask.title))
-      .child(div().pt(10).text_size(12.5).text_color(t["dim"]!).child(this.ask.body))
-      .child(div().flex_1())
-      .child(h_flex().pt(12).gap(8).justify_end()
-        .child(button("confirm-cancel", "Cancel", undefined, () => this.dismiss()))
-        .when(this.ask.extra !== undefined, el => el.child(button("confirm-extra", this.ask.extra!.label, undefined, () => this.accept(this.ask.extra!.action))))
-        .child(button("confirm-accept", this.ask.confirm, this.ask.tone === "danger" ? t["ansi1"]! : t["solid"]!, () => this.accept())));
-  }
-}
-
-/** The right-click menu of a row: its items only record the chosen one in the shared key and close, because the Changes view runs it; Escape closes without a choice. */
-class Menu extends View {
-  private menu!: MenuProps;
-  private done = false;
-  private handle!: FocusHandle;
-
-  override init(p: unknown, cx: AsyncContext): void {
-    const given = parseMenuProps(props() ?? p);
-    if (given !== undefined) this.menu = given;
-    this.handle = cx.focus_handle();
-    this.handle.focus();
-    cx.timer.after(600, () => this.handle.focus());
-  }
-
-  private dismiss(): void {
-    closeOverlay(props().overlay);
-  }
-
-  private choose(item: string): void {
-    if (this.done) return;
-    this.done = true;
-    const { root, on, target } = this.menu;
-    setShared(PICKED_KEY, { seq: nextSeq(shared(PICKED_KEY)), pick: { root, on, target, item } });
-    this.dismiss();
-  }
-
-  override render() {
-    const t = colorsOf(theme());
-    if (this.menu === undefined) return div().p(18).child("editor-changes: the menu has no row");
-    return v_flex().id("menu").track_focus(this.handle).on_key_down((e, cx) => { if (e.key === "escape") { this.dismiss(); cx.stop_propagation(); } })
-      .w_full().h_full().p(8).gap(2).bg(t["popover"]!).text_color(t["foreground"]!).text_size(12.5)
-      .children(this.menu.items.map(item => h_flex().id(`menu-${item.id}`).h(32).flex_none().px(10).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t["hover"]!))
-        .text_color(item.tone === "danger" ? t["ansi1"]! : t["foreground"]!).on_click(() => this.choose(item.id)).child(item.label)));
   }
 }
 
