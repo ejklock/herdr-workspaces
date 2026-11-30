@@ -2,7 +2,7 @@
 type: Issue
 title: Changes list stages and unstages files like VS Code
 description: Splits the Changes list into Staged Changes and Changes with per-file stage and unstage, stage all and unstage all, and a commit of the index that asks before staging everything, following VS Code's git recipes.
-status: in-progress
+status: closed
 timestamp: 2026-11-29T22:50:58Z
 ---
 
