@@ -7,6 +7,7 @@ import { spaces, panes, focused, exec, run, shared, setShared, watchFolder, them
 import { arrowDirection, diffTarget, distinctFiles, nextSelection, toggleOf, stageAllPlan, commitPlan, type CommitPlan, type StageAllPlan, emptyChangesText, nextTargets, paneProps, panelLocation, totals, renamedKey, TARGETS_KEY, EARLIER_TARGETS_KEY } from "./target.ts";
 import { FOLDED_KEY, createPlan, isFolded, rowCounts, shortSha, toggleFolded, type ApplyKind, type Branch } from "./branches.ts";
 import { CONFIRMED_KEY, commitAllProps, deleteProps, nextSeq, pendingRequest, removeWorktreeProps, type Action, type CommitAll } from "./confirm.ts";
+import { coalesce, readsLogs, type Known } from "./refresh.ts";
 import { progressChip, type Progress } from "./progress.ts";
 import { FAILED, applyCommit, type BranchCommits, branchAtBlock, checkoutCommit, commitChanges, createBranch, createBranchAt, dropDialog, loadChanges, mergeBranch, renameBranch, noteOf, restoreFailure, restoreIndexed, runRequest, stageAll, stageAllAndCommit, stageFiles, stashChanges, switchBranch, syncBranch, unstageFiles, type Loaded, type Sync } from "./ops.ts";
 import type { Stash } from "./stashes.ts";
@@ -31,6 +32,9 @@ const SMART_COMMIT_KEY = "editor-changes.smart-commit";
 type Location = { cwd: string | null | undefined; on: string | null };
 
 let lastTerminal: { space: string; at: Location } | undefined;
+
+/** How long after the last watch batch the refresh waits, so a burst of file events costs one read. */
+const WATCH_WINDOW = 200;
 
 const location = (): Location => {
   const space = spaces().find(s => s.active), f = focused();
@@ -113,6 +117,10 @@ class Changes extends View {
   private commitPages = 1;
   /** Whether a refresh was asked while a read was running, so one more runs when it finishes. */
   private pending = false;
+  /** The refs fingerprint of the last applied read with the folder and pages it was read at; its logs are the ones on screen. */
+  private applied: Known | undefined;
+  /** Whether the next read must read the history logs whatever the refs say: set by every own mutation, cleared when a read starts. */
+  private full = false;
   private graphWidth = 1;
   private stashing = false;
   private stashFocused = false;
@@ -150,17 +158,18 @@ class Changes extends View {
     if (this.on || this.watched === root) return;
     this.watched = root;
     cx.spawn(async cx => {
+      const poke = coalesce<AsyncContext>((ms, fire) => { cx.timer.after(ms, fire); }, timerCx => { if (this.watched === root) this.refresh(timerCx); }, WATCH_WINDOW);
       try {
         while (this.watched === root) {
           await watchFolder(root);
-          if (this.watched === root) this.refresh(cx);
+          if (this.watched === root) poke();
         }
       } catch { this.watched = null; }
     });
   }
 
   private resetContext(context: string): void {
-    this.context = context; this.root = null; this.clearFiles(); this.selected = null; this.branches = []; this.worktrees = []; this.stashes = []; this.setGraph([], 1); this.clearBranchCommits(); this.head = undefined; this.progress = undefined; this.leaveNaming(); this.leaveStashing();
+    this.context = context; this.applied = undefined; this.root = null; this.clearFiles(); this.selected = null; this.branches = []; this.worktrees = []; this.stashes = []; this.setGraph([], 1); this.clearBranchCommits(); this.head = undefined; this.progress = undefined; this.leaveNaming(); this.leaveStashing();
     this.message = ""; this.input.set_value(""); this.error = null; this.note = null; this.watched = null; this.limited = false;
   }
 
@@ -215,6 +224,12 @@ class Changes extends View {
       .flatMap(section => this.filesOf(section).map(f => ({ key: selectionKey(section, f.path), section, path: f.path })));
   }
 
+  /** Refreshes after an own change: the history logs are read again whatever the refs say. */
+  private reload(cx: AsyncContext): void {
+    this.full = true;
+    this.refresh(cx);
+  }
+
   private refresh(cx: AsyncContext): void {
     if (this.loading) this.pending = true;
     if (this.loading || this.busy) return;
@@ -222,11 +237,29 @@ class Changes extends View {
     if (context !== this.context) this.resetContext(context);
     if (!cwd) return;
     this.loading = true;
+    const [graphPages, commitPages] = this.pagesToRead();
+    const known = this.heldFingerprint(context, graphPages, commitPages);
     cx.spawn(async cx => {
-      try { this.apply(await loadChanges(exec, cwd, on, () => key() === context, ...this.pagesToRead()), on, cx); }
+      try { await this.read(cwd, on, context, graphPages, commitPages, known, cx); }
       catch (e) { if (key() === context) this.error = String(e); }
       finally { this.loading = false; cx.notify(); if (this.pending) { this.pending = false; this.refresh(cx); } }
     });
+  }
+
+  /** The fingerprint whose logs are on screen when a read at these pages can reuse them, else none; consumes the request for a full read. */
+  private heldFingerprint(context: string, graphPages: number, commitPages: number): string | undefined {
+    const full = this.full, held = this.applied;
+    this.full = false;
+    if (full || held === undefined) return undefined;
+    return readsLogs(held, { fingerprint: held.fingerprint, context, graphPages, commitPages }) ? undefined : held.fingerprint;
+  }
+
+  /** Reads the repository, takes the result into the panel and remembers the refs it read, forgetting them for a folder outside a repository. */
+  private async read(cwd: string, on: string | null, context: string, graphPages: number, commitPages: number, known: string | undefined, cx: AsyncContext): Promise<void> {
+    const loaded = await loadChanges(exec, cwd, on, () => key() === context, graphPages, commitPages, known);
+    this.apply(loaded, on, cx);
+    if (loaded.kind === "ok" && key() === context) this.applied = { fingerprint: loaded.fingerprint, context, graphPages, commitPages };
+    else if (loaded.kind === "none") this.applied = undefined;
   }
 
   /** Hands the file to the diff pane through the focused space's entry in the shared targets, then opens that pane when none shows; when one already shows, focus stays in the list so the arrow keys keep working. */
@@ -298,7 +331,7 @@ class Changes extends View {
         else await stageAllAndCommit(exec, root, on, message, plan);
         if (key() === context) { this.message = ""; this.input.set_value(""); if (plan?.kind === "paths") this.note = plan.note ?? null; }
       } catch (e) { if (key() === context) this.note = `Commit failed: ${String(e)}`; }
-      finally { this.busy = false; this.committing = false; this.refresh(cx); cx.notify(); }
+      finally { this.busy = false; this.committing = false; this.reload(cx); cx.notify(); }
     });
     cx.notify();
   }
@@ -313,7 +346,7 @@ class Changes extends View {
         const blocked = await switchBranch(exec, root, on, branch, branches);
         if (blocked !== undefined && key() === context) this.note = blocked;
       } catch (e) { if (key() === context) this.note = `Switch failed: ${String(e)}`; }
-      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+      finally { this.busy = false; this.reload(cx); cx.notify(); }
     });
     cx.notify();
   }
@@ -372,7 +405,7 @@ class Changes extends View {
           else this.note = failure.text;
         }
       }
-      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+      finally { this.busy = false; this.reload(cx); cx.notify(); }
     });
     cx.notify();
   }
@@ -385,7 +418,7 @@ class Changes extends View {
     cx.spawn(async cx => {
       try { openOverlay({ mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: await dropDialog(exec, root, on, stash) }); }
       catch (e) { if (key() === context) this.note = `Cannot drop the stash: ${String(e)}`; }
-      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+      finally { this.busy = false; this.reload(cx); cx.notify(); }
     });
     cx.notify();
   }
@@ -422,7 +455,7 @@ class Changes extends View {
         await stashChanges(exec, root, on, message);
         if (key() === context) this.leaveStashing();
       } catch (e) { if (key() === context) this.note = `Cannot stash the changes: ${String(e)}`; }
-      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+      finally { this.busy = false; this.reload(cx); cx.notify(); }
     });
     cx.notify();
   }
@@ -438,7 +471,7 @@ class Changes extends View {
         const publish = await syncBranch(exec, kind, root, on, branch);
         if (publish !== undefined) openOverlay({ mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: publish });
       } catch (e) { if (key() === context) this.note = `${SYNC_BUTTONS.find(b => b.kind === kind)!.label} failed: ${String(e)}`; }
-      finally { this.busy = false; this.syncing = undefined; this.refresh(cx); cx.notify(); }
+      finally { this.busy = false; this.syncing = undefined; this.reload(cx); cx.notify(); }
     });
     cx.notify();
   }
@@ -464,7 +497,7 @@ class Changes extends View {
         const again = await runRequest(exec, action, current);
         if (again !== undefined) openOverlay({ mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: again });
       } catch (e) { if (key() === context) this.note = noteOf(FAILED[action.kind], e); }
-      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+      finally { this.busy = false; this.reload(cx); cx.notify(); }
     });
   }
 
@@ -495,7 +528,7 @@ class Changes extends View {
         const blocked = await checkoutCommit(exec, root, on, sha);
         if (blocked !== undefined && key() === context) this.note = blocked;
       } catch (e) { if (key() === context) this.note = `Check out failed: ${String(e)}`; }
-      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+      finally { this.busy = false; this.reload(cx); cx.notify(); }
     });
     cx.notify();
   }
@@ -510,7 +543,7 @@ class Changes extends View {
         const note = await applyCommit(exec, root, on, kind, sha);
         if (note !== undefined && key() === context) this.note = note;
       } catch (e) { if (key() === context) this.note = `${APPLY_REFUSAL[kind]}: ${String(e)}`; }
-      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+      finally { this.busy = false; this.reload(cx); cx.notify(); }
     });
     cx.notify();
   }
@@ -525,7 +558,7 @@ class Changes extends View {
         const blocked = await branchAtBlock(exec, root, on, sha);
         if (key() === context) { if (blocked === undefined) this.openNaming(cx, sha); else this.refuseBranchHere(sha, blocked); }
       } catch (e) { if (key() === context) this.refuseBranchHere(sha, `Cannot create the branch: ${String(e)}`); }
-      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+      finally { this.busy = false; this.reload(cx); cx.notify(); }
     });
     cx.notify();
   }
@@ -567,7 +600,7 @@ class Changes extends View {
         const note = await mergeBranch(exec, root, on, branch.name);
         if (note !== undefined && key() === context) this.note = note;
       } catch (e) { if (key() === context) this.note = `Cannot merge: ${String(e)}`; }
-      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+      finally { this.busy = false; this.reload(cx); cx.notify(); }
     });
     cx.notify();
   }
@@ -589,7 +622,7 @@ class Changes extends View {
         const reason = await renameBranch(exec, root, on, old, name);
         if (key() === context) this.endNaming(reason);
       } catch (e) { if (key() === context) this.note = `Cannot rename the branch: ${String(e)}`; }
-      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+      finally { this.busy = false; this.reload(cx); cx.notify(); }
     });
     cx.notify();
   }
@@ -646,7 +679,7 @@ class Changes extends View {
         const blocked = await makeBranch(root, on, name, plan.steps, start);
         if (key() === context) this.endNaming(blocked);
       } catch (e) { if (key() === context) this.note = `Cannot create the branch: ${String(e)}`; }
-      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+      finally { this.busy = false; this.reload(cx); cx.notify(); }
     });
     cx.notify();
   }
@@ -677,7 +710,7 @@ class Changes extends View {
     cx.spawn(async cx => {
       try { const note = await operation(root, on); if (note !== undefined && key() === context) this.note = note; }
       catch (e) { if (key() === context) this.note = `Cannot ${verb}: ${String(e)}`; }
-      finally { this.busy = false; this.refresh(cx); cx.notify(); }
+      finally { this.busy = false; this.reload(cx); cx.notify(); }
     });
     cx.notify();
   }
@@ -773,13 +806,13 @@ class Changes extends View {
 
   /** Branches, Commits, Stashes, Worktrees and Graph in their own scrolling column. */
   private sections(t: Colors) {
-    const kit = this.sectionKit(t);
+    const kit = this.sectionKit(t), now = Math.floor(Date.now() / 1000);
     return v_flex().id("changes-sections").size_full().min_h(0).overflow_y_scrollbar().p(6)
       .children(branchesSection(kit, { branches: this.branches, naming: this.naming, input: this.nameInput, nameLabel: this.nameLabel() }, { pick: (branch, cx) => this.pick(branch, cx), openNaming: cx => this.openNaming(cx), hasCurrent: () => this.branches.some(b => b.current) }))
-      .children(commitsSection(kit, { commits: this.branchCommits, current: this.branches.find(b => b.current) }, { loadMore: cx => this.loadMoreCommits(cx) }))
+      .children(commitsSection(kit, { commits: this.branchCommits, current: this.branches.find(b => b.current), now }, { loadMore: cx => this.loadMoreCommits(cx) }))
       .children(stashesSection(kit, { stashes: this.stashes, available: this.everyChange().length > 0, stashing: this.stashing, input: this.stashInput }, { openStashing: cx => this.openStashing(cx) }))
       .children(worktreesSection(kit, this.worktrees, { openWorktree: (w, cx) => this.openWorktree(w, cx), addWorktree: cx => this.addWorktree(cx) }))
-      .children(graphSection(kit, { commits: this.commits, rows: this.rows, width: this.graphWidth, pages: this.graphPages }, { loadMore: cx => this.loadMore(cx) }));
+      .children(graphSection(kit, { commits: this.commits, rows: this.rows, width: this.graphWidth, pages: this.graphPages, now }, { loadMore: cx => this.loadMore(cx) }));
   }
 
   /** The files and the commit box above a draggable divider, the sections below it; the lower height is kept in the shared key. */

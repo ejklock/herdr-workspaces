@@ -34,6 +34,8 @@ Today the Changes list's git work sits in `plugins/editor/src/list/main.ts`, whi
 - 2026-11-30 (session) S4 splits in three: S4a (refresh: fingerprint and coalescing) and S4b (branch grouping and the diff caches) are disjoint and run in parallel; S4c (the virtual columns) comes after S4a because both change src/list/main.ts.
 - 2026-11-30 (session) S4a bends the fingerprint bullet: the branch read covers only `refs/heads` and `refs/remotes` while the graph decorates tags, so the fingerprint adds one `for-each-ref` over `refs/tags`.
 - 2026-11-30 (session, from review) the word span cache also bounds the characters of the pairs it keeps to 1,000,000, as the syntax cache does, since each key holds both line texts.
+- 2026-11-30 (session, from the S4a coder) the extra fingerprint read covers every ref with its object name (`for-each-ref --format=%(objectname) %(refname)`), not only tags: the branch read prints no object names, so a fetch that moves a remote ref would not have changed the fingerprint; refs the graph does not show (such as `refs/remotes/origin/HEAD`) may trigger a log read, which is safe.
+- 2026-11-30 (session, from review) commit ages in the Graph and Commits sections come from the committer time (`%ct`) and are worded at draw time like git's `%cr`, since reused logs would freeze the text; the stash part of the fingerprint is each stash's ref and sha (its age text changed it every minute); `git fetch --unshallow`, which grows history without moving a ref, is a known limit: the graph stays short until a ref moves.
 
 ### Acceptance
 

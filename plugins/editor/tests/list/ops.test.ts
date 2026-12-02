@@ -824,7 +824,7 @@ describe("commit index and stage all and commit", () => {
 
 describe("load branch commits", () => {
   const SHA = (n: number): string => n.toString(16).padStart(40, "0");
-  const lines = (count: number, offset = 0): string => Array.from({ length: count }, (_, i) => `${SHA(i + offset)}\x1f${(i + offset).toString(16).padStart(7, "0")}\x1fsubject ${i + offset}\x1fAnn\x1f1 day ago\0`).join("");
+  const lines = (count: number, offset = 0): string => Array.from({ length: count }, (_, i) => `${SHA(i + offset)}\x1f${(i + offset).toString(16).padStart(7, "0")}\x1fsubject ${i + offset}\x1fAnn\x1f1700000000\0`).join("");
   const tracked = ok("*\trefs/heads/main\torigin/main\t[ahead 1, behind 1]\n");
   const untracked = ok("*\trefs/heads/main\t\t\n");
   const detached = ok("\trefs/heads/main\t\t\n");
@@ -916,5 +916,98 @@ describe("load branch commits", () => {
     const loaded = await load(exec, 1);
     assert.deepEqual(commitReads(seen), []);
     assert.deepEqual(loaded.kind === "ok" ? loaded.branchCommits : "not ok", { outgoing: [], incoming: [], history: [], more: false });
+  });
+});
+
+describe("loadChanges with a known fingerprint", () => {
+  const OBJECTS = ["for-each-ref", "--format=%(objectname) %(refname)"];
+  type World = { head: string; branches: string; objects: string; stashes: string; objectsFail?: boolean };
+  const world = (over: Partial<World> = {}): World => ({ head: "aaa\n", branches: "*\trefs/heads/main\t\t\n", objects: "aaa refs/heads/main\nbbb refs/tags/v1\n", stashes: "", ...over });
+
+  /** A fake repository answering each read from `w`, recording the git calls it got. */
+  function repo(w: World) {
+    const seen: string[][] = [];
+    const exec: Exec = async (_command, args = []) => {
+      const git = args.slice(READ_FLAGS.length);
+      seen.push(git);
+      if (is(git, ["rev-parse", "--show-toplevel"])) return ok("/repo\n");
+      if (is(git, headArgs())) return ok(w.head);
+      if (is(git, BRANCH_ARGS)) return ok(w.branches);
+      if (is(git, OBJECTS)) return w.objectsFail ? refused("fatal: refs") : ok(w.objects);
+      if (git[0] === "stash" && git[1] === "list") return ok(w.stashes);
+      return ok();
+    };
+    const logs = (): string[][] => seen.filter(g => g[0] === "log");
+    return { exec, seen, logs };
+  }
+  const load = (exec: Exec, graph: number, commits: number, known?: string) => loadChanges(exec, "/repo", null, () => true, graph, commits, known);
+  const fingerprintOf = (loaded: Awaited<ReturnType<typeof loadChanges>>): string | undefined => loaded.kind === "ok" ? loaded.fingerprint : undefined;
+
+  it("reads the graph log and the history log without a known fingerprint, and returns a fingerprint", async () => {
+    const { exec, logs } = repo(world());
+    const loaded = await load(exec, 1, 1);
+    assert.equal(logs().length, 2);
+    assert.equal(typeof fingerprintOf(loaded), "string");
+    assert.notEqual(fingerprintOf(loaded), "");
+  });
+
+  it("reads neither log and returns no lists when the known fingerprint matches", async () => {
+    const first = await load(repo(world()).exec, 1, 1);
+    const { exec, logs } = repo(world());
+    const loaded = await load(exec, 1, 1, fingerprintOf(first));
+    assert.deepEqual(logs(), []);
+    assert.equal(loaded.kind === "ok" ? loaded.commits : "not ok", undefined);
+    assert.equal(loaded.kind === "ok" ? loaded.branchCommits : "not ok", undefined);
+    assert.equal(fingerprintOf(loaded), fingerprintOf(first));
+  });
+
+  for (const [title, change] of [
+    ["HEAD sha", { head: "ccc\n" }],
+    ["tag list", { objects: "aaa refs/heads/main\nbbb refs/tags/v1\nddd refs/tags/v2\n" }],
+    ["branch list", { branches: "*\trefs/heads/main\t\t\n \trefs/heads/dev\t\t\n" }],
+    ["stash list", { stashes: `stash@{0}\x1f${"d".repeat(40)}\x1fwip\x1f1 hour ago\0` }],
+    ["object of another branch", { objects: "aaa refs/heads/main\nbbb refs/tags/v1\neee refs/remotes/origin/dev\n" }],
+  ] as [string, Partial<World>][]) {
+    it(`reads both logs when the ${title} changed since the known fingerprint`, async () => {
+      const first = await load(repo(world()).exec, 1, 1);
+      const { exec, logs } = repo(world(change));
+      await load(exec, 1, 1, fingerprintOf(first));
+      assert.equal(logs().length, 2);
+    });
+  }
+
+  const stash = (ref: string, sha: string, age: string): string => `${ref}\x1f${sha}\x1fwip\x1f${age}\0`;
+
+  it("keeps the fingerprint and reads neither log when only the age text of the stashes changed", async () => {
+    const first = await load(repo(world({ stashes: stash("stash@{0}", "a".repeat(40), "1 hour ago") })).exec, 1, 1);
+    const { exec, logs } = repo(world({ stashes: stash("stash@{0}", "a".repeat(40), "2 hours ago") }));
+    const loaded = await load(exec, 1, 1, fingerprintOf(first));
+    assert.deepEqual(logs(), []);
+    assert.equal(fingerprintOf(loaded), fingerprintOf(first));
+  });
+
+  for (const [title, stashes] of [
+    ["a stash was added", stash("stash@{0}", "a".repeat(40), "1 hour ago") + stash("stash@{1}", "b".repeat(40), "2 hours ago")],
+    ["a stash was dropped", ""],
+    ["a stash has another sha", stash("stash@{0}", "c".repeat(40), "1 hour ago")],
+  ] as [string, string][]) {
+    it(`changes the fingerprint and reads both logs when ${title}`, async () => {
+      const first = await load(repo(world({ stashes: stash("stash@{0}", "a".repeat(40), "1 hour ago") })).exec, 1, 1);
+      const { exec, logs } = repo(world({ stashes }));
+      const loaded = await load(exec, 1, 1, fingerprintOf(first));
+      assert.notEqual(fingerprintOf(loaded), fingerprintOf(first));
+      assert.equal(logs().length, 2);
+    });
+  }
+
+  it("reads neither log with the pages at 0, as without a known fingerprint", async () => {
+    const { exec, logs } = repo(world());
+    await load(exec, 0, 0);
+    assert.deepEqual(logs(), []);
+  });
+
+  it("fails the load when the object read fails", async () => {
+    const { exec } = repo(world({ objectsFail: true }));
+    await assert.rejects(load(exec, 1, 1), /fatal: refs/);
   });
 });
