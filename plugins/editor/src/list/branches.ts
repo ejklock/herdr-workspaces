@@ -71,7 +71,9 @@ export function headLabel(branches: readonly Branch[], shortSha: string | undefi
 }
 
 const push = (groups: Map<string, Labeled[]>, name: string, entry: Labeled): void => {
-  groups.set(name, [...groups.get(name) ?? [], entry]);
+  const group = groups.get(name);
+  if (group) group.push(entry);
+  else groups.set(name, [entry]);
 };
 
 /** Local branches as plain names on top and folders by the part before the first slash, the current branch's folder first; remote branches in one sorted group per remote. */

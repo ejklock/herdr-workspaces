@@ -17,13 +17,51 @@ const MAX_TOKENS = 400;
 const TOKEN = /[\p{L}\p{N}_]+|\s+|[^]/gu;
 const isSpace = (token: string): boolean => /^\s/u.test(token);
 
+type WordSpans = { left: Span[]; right: Span[] } | undefined;
+
+const MEMO_LIMIT = 512;
+
+// The word spans of the pairs seen last, by the two texts. A Map keeps insertion order, so the first key is
+// the oldest: a read re-inserts its entry at the end and a write past a limit drops the first. A pair
+// with no usable highlight is kept with an undefined value, so a hit is the entry, not its value.
+const memo = new Map<string, { value: WordSpans; size: number }>();
+
+// The summed length of the kept pairs' texts; the oldest pairs also go while it is over this many characters,
+// and a pair longer than that alone is computed but not kept.
+const MEMO_CHARS = 1_000_000;
+let memoChars = 0;
+
 /**
  * Splits a removed line and the added line paired with it into spans that mark the
  * words that differ. Returns undefined when the highlight would mislead or cost too
  * much (a side over the token cap, or two non-empty sides sharing nothing but
- * whitespace), so the caller keeps its whole-line tint.
+ * whitespace), so the caller keeps its whole-line tint. The last 512 pairs are kept
+ * while their texts total at most 1,000,000 characters, so a pair seen again costs a
+ * lookup; a pair over that alone is not kept. The returned spans are shared with the
+ * cache and must not be changed.
  */
-export function wordSpans(left: string, right: string): { left: Span[]; right: Span[] } | undefined {
+export function wordSpans(left: string, right: string): WordSpans {
+  const size = left.length + right.length;
+  if (size > MEMO_CHARS) return computeWordSpans(left, right);
+  const key = `${left.length}\0${left}${right}`;
+  const hit = memo.get(key);
+  if (hit !== undefined) {
+    memo.delete(key);
+    memo.set(key, hit);
+    return hit.value;
+  }
+  const value = computeWordSpans(left, right);
+  memo.set(key, { value, size });
+  memoChars += size;
+  while (memo.size > MEMO_LIMIT || memoChars > MEMO_CHARS) {
+    const oldest = memo.keys().next().value as string;
+    memoChars -= memo.get(oldest)?.size ?? 0;
+    memo.delete(oldest);
+  }
+  return value;
+}
+
+function computeWordSpans(left: string, right: string): WordSpans {
   const a = left.match(TOKEN) ?? [];
   const b = right.match(TOKEN) ?? [];
   if (a.length > MAX_TOKENS || b.length > MAX_TOKENS) return undefined;

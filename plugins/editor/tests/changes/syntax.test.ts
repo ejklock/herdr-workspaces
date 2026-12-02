@@ -223,6 +223,39 @@ describe("token cache", () => {
     assert.equal(calls(), 18);
   });
 
+  it("evicts the oldest text once the kept characters pass 4,000,000", () => {
+    const { hl } = counting();
+    const big = (tag: string): string => tag.padEnd(1_500_000, "x");
+    const first = syntaxLines(hl, big("size-a"), "a.ts");
+    const second = syntaxLines(hl, big("size-b"), "a.ts");
+    const third = syntaxLines(hl, big("size-c"), "a.ts");
+    assert.equal(cachedSyntaxLines(big("size-a"), "a.ts"), undefined);
+    assert.equal(cachedSyntaxLines(big("size-b"), "a.ts"), second);
+    assert.equal(cachedSyntaxLines(big("size-c"), "a.ts"), third);
+    assert.notEqual(first, third);
+  });
+
+  it("refreshes the age of a big text that is read again", () => {
+    const { hl } = counting();
+    const big = (tag: string): string => tag.padEnd(1_500_000, "y");
+    const first = syntaxLines(hl, big("age-a"), "a.ts");
+    syntaxLines(hl, big("age-b"), "a.ts");
+    syntaxLines(hl, big("age-a"), "a.ts");
+    syntaxLines(hl, big("age-c"), "a.ts");
+    assert.equal(cachedSyntaxLines(big("age-a"), "a.ts"), first);
+    assert.equal(cachedSyntaxLines(big("age-b"), "a.ts"), undefined);
+  });
+
+  it("highlights a text over the bound without keeping it or evicting another", () => {
+    const { hl } = counting();
+    const small = syntaxLines(hl, "bound-small", "a.ts");
+    const text = "w".repeat(4_000_001);
+    const result = syntaxLines(hl, text, "a.ts");
+    assert.deepEqual(result, [[{ text, color: "keyword" }]]);
+    assert.equal(cachedSyntaxLines(text, "a.ts"), undefined);
+    assert.equal(cachedSyntaxLines("bound-small", "a.ts"), small);
+  });
+
   it("refreshes an entry when it is read", () => {
     const { hl, calls } = counting();
     syntaxLines(hl, "refresh-kept", "a.ts");

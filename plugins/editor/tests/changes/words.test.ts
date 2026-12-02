@@ -264,3 +264,90 @@ describe("mergeSpans", () => {
     assert.deepEqual(mergeSpans([{ text: "ab" }], [{ text: "ab", changed: true }]), [{ text: "ab", changed: true }]);
   });
 });
+
+describe("word span cache", () => {
+  const pair = (i: number): [string, string] => [`cache-left-${i} x`, `cache-right-${i} y`];
+  const cell = (text: string) => ({ line: 1, text });
+
+  it("returns the same object for the same pair", () => {
+    const [left, right] = pair(-1);
+    const first = wordSpans(left, right);
+    assert.ok(first);
+    assert.equal(wordSpans(left, right), first);
+  });
+
+  it("returns the same object through a row of the same pair", () => {
+    const [left, right] = pair(-2);
+    const row: DisplayRow = { kind: "change", block: 0, left: cell(left), right: cell(right) };
+    const first = rowSpans(row);
+    assert.ok(first);
+    assert.equal(rowSpans(row), first);
+    assert.equal(wordSpans(left, right), first);
+  });
+
+  it("keeps apart two pairs that join to the same text", () => {
+    const first = wordSpans("a b", " a c");
+    const second = wordSpans("a b a", " c");
+    assert.ok(first, "the first pair shares the word a");
+    assert.equal(second, undefined, "the second pair shares only whitespace");
+    assert.equal(wordSpans("a b", " a c"), first);
+  });
+
+  it("remembers a pair that is over the token cap and refreshes its age when read", () => {
+    const filler = (i: number): [string, string] => [`filler-left-${i} x`, `filler-right-${i} y`];
+    for (let i = 0; i < 512; i++) wordSpans(...filler(i));
+    const overCap = "a ".repeat(300);
+    const normal = pair(2000);
+    assert.equal(wordSpans(overCap, "b"), undefined);
+    const kept = wordSpans(...normal);
+    assert.ok(kept);
+    assert.equal(wordSpans(overCap, "b"), undefined);
+    for (let i = 512; i < 1023; i++) wordSpans(...filler(i));
+    assert.notEqual(wordSpans(...normal), kept, "the pair read before the over-cap pair's second read is now the oldest");
+  });
+
+  /** A pair of `size` characters in all whose sides share the word q, each side otherwise one long token. */
+  const sized = (tag: string, leftSize: number, rightSize: number): [string, string] => [
+    `${tag} q ${"x".repeat(leftSize - 5)}`,
+    `${tag} q ${"y".repeat(rightSize - 5)}`,
+  ];
+
+  it("evicts the oldest pair once the kept characters pass 1,000,000", () => {
+    const first = sized("size-a", 300_000, 100_000);
+    const second = sized("size-b", 300_000, 100_000);
+    const third = sized("size-c", 300_000, 100_000);
+    const firstResult = wordSpans(...first);
+    const secondResult = wordSpans(...second);
+    const thirdResult = wordSpans(...third);
+    assert.ok(firstResult && secondResult && thirdResult);
+    assert.equal(wordSpans(...second), secondResult);
+    assert.equal(wordSpans(...third), thirdResult);
+    assert.notEqual(wordSpans(...first), firstResult);
+  });
+
+  it("computes a pair over 1,000,000 characters without keeping it or evicting another", () => {
+    const small = pair(3000);
+    const smallResult = wordSpans(...small);
+    const big = sized("size-big", 900_000, 100_001);
+    const result = wordSpans(...big);
+    assert.ok(result);
+    const again = wordSpans(...big);
+    assert.notEqual(again, result);
+    assert.deepEqual(again, result);
+    assert.equal(wordSpans(...small), smallResult);
+  });
+
+  it("recomputes the oldest pair after 513 others and keeps the one read last", () => {
+    const [firstLeft, firstRight] = pair(0);
+    const [keptLeft, keptRight] = pair(1);
+    const first = wordSpans(firstLeft, firstRight);
+    const kept = wordSpans(keptLeft, keptRight);
+    for (let i = 2; i < 513; i++) {
+      wordSpans(...pair(i));
+      wordSpans(keptLeft, keptRight);
+    }
+    wordSpans(...pair(513));
+    assert.notEqual(wordSpans(firstLeft, firstRight), first);
+    assert.equal(wordSpans(keptLeft, keptRight), kept);
+  });
+});
