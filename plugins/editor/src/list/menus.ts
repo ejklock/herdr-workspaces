@@ -5,6 +5,14 @@ const BRANCH_ITEM_IDS = ["switch", "merge", "rename", "copy-name", "delete"] as 
 const STASH_ITEM_IDS = ["apply", "pop", "drop"] as const;
 const WORKTREE_ITEM_IDS = ["open", "copy-path", "remove"] as const;
 const COMMIT_ITEM_IDS = ["copy-sha", "checkout", "branch-here", "cherry-pick", "revert", "reset-soft", "reset-mixed", "reset-hard"] as const;
+/** The three groups of the changes list, in the order they are drawn. */
+export const SECTIONS = ["merge", "staged", "changes"] as const;
+
+/** One group of the changes list. */
+export type Section = typeof SECTIONS[number];
+
+const FILE_ITEM_IDS =["stage", "unstage"] as const;
+const SECTION_ITEM_IDS = ["stage-all", "unstage-all"] as const;
 
 /** The item ids of a branch row's menu. */
 export type BranchItemId = typeof BRANCH_ITEM_IDS[number];
@@ -15,15 +23,22 @@ export type WorktreeItemId = typeof WORKTREE_ITEM_IDS[number];
 /** The item ids of a commit row's menu. */
 export type CommitItemId = typeof COMMIT_ITEM_IDS[number];
 
+/** The item ids of a changed file row's menu. */
+export type FileItemId = typeof FILE_ITEM_IDS[number];
+/** The item ids of a Changes or Staged Changes header's menu. */
+export type SectionItemId = typeof SECTION_ITEM_IDS[number];
+
 /** One row of a right-click menu; `id` is what the Changes view dispatches on, `tone` "danger" marks an item that loses work. */
-export type MenuItem<Id extends string = BranchItemId | StashItemId | WorktreeItemId | CommitItemId> = { id: Id; label: string; tone?: "danger" };
+export type MenuItem<Id extends string = BranchItemId | StashItemId | WorktreeItemId | CommitItemId | FileItemId | SectionItemId> = { id: Id; label: string; tone?: "danger" };
 
 /** The row a menu was opened on, with just what finds it again in the view's lists. */
 export type MenuTarget =
   | { kind: "branch"; name: string; remote?: string }
   | { kind: "stash"; sha: string }
   | { kind: "worktree"; path: string }
-  | { kind: "commit"; sha: string };
+  | { kind: "commit"; sha: string }
+  | { kind: "file"; section: Section; path: string }
+  | { kind: "section"; section: Section };
 
 /** The props a menu opens with: the repository at `root` on machine `on`, the row and its items. */
 export type MenuProps = { role: "menu"; root: string; on: string | null; target: MenuTarget; items: MenuItem[] };
@@ -96,6 +111,8 @@ const TARGETS: Record<string, (f: Fields) => MenuTarget | undefined> = {
   stash: ({ sha }) => typeof sha === "string" ? { kind: "stash", sha } : undefined,
   worktree: ({ path }) => typeof path === "string" ? { kind: "worktree", path } : undefined,
   commit: ({ sha }) => typeof sha === "string" ? { kind: "commit", sha } : undefined,
+  file: ({ section, path }) => isOneOf(SECTIONS, section) && typeof path === "string" ? { kind: "file", section, path } : undefined,
+  section: ({ section }) => isOneOf(SECTIONS, section) ? { kind: "section", section } : undefined,
 };
 
 function parseTarget(value: unknown): MenuTarget | undefined {
@@ -108,6 +125,8 @@ const ITEM_IDS: Record<MenuTarget["kind"], readonly MenuItem["id"][]> = {
   stash: STASH_ITEM_IDS,
   worktree: WORKTREE_ITEM_IDS,
   commit: COMMIT_ITEM_IDS,
+  file: FILE_ITEM_IDS,
+  section: SECTION_ITEM_IDS,
 };
 
 /** Whether `value` is one of `ids`, narrowing it to their type. */
@@ -139,6 +158,6 @@ export function pendingPick(stored: unknown, handled: number): { seq: number; pi
   const s = record(stored), p = record(s?.["pick"]), target = parseTarget(p?.["target"]);
   const seq = s?.["seq"], root = p?.["root"], on = p?.["on"], item = p?.["item"];
   if (typeof seq !== "number" || !Number.isFinite(seq) || seq <= handled) return undefined;
-  if (typeof root !== "string" || (on !== null && typeof on !== "string") || target === undefined || typeof item !== "string") return undefined;
+  if (typeof root !== "string" || (on !== null && typeof on !== "string") || target === undefined || !isOneOf(ITEM_IDS[target.kind], item)) return undefined;
   return { seq, pick: { root, on, target, item } };
 }

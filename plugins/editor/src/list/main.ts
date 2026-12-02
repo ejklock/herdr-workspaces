@@ -1,7 +1,7 @@
-// The focused pane's repository: the current branch, the changed files with a commit box above a draggable divider (its lower panel, whose height is remembered, scrolls the Branches, Commits, Stashes, Worktrees and Graph sections); a click on a file shows it in the diff pane, a click on a branch switches to it, the branch row's buttons fetch, pull and push, a folding Commits section, open at first and read only while open, lists the current branch's commits (Outgoing and Incoming subgroups when it has an upstream, then its history 50 at a time with "Load more"), a folding Stashes section lists the stashes ("+" stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, "+" opens Herdr's worktree dialog), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"). A right-click on a branch, stash, worktree or commit opens a popup menu of that row's actions (switch, apply, pop, open, reset and the like, each with a copy of its name, path or SHA; the ones that lose work ask first). With `props().role` of "confirm" the same mod is that confirmation dialog, and with "menu" that popup menu (both live in dialogs.ts; the shared color helpers in view-kit.ts); the Branches, Commits, Stashes, Worktrees and Graph sections and the file sections (Merge Changes, Staged Changes, Changes) are drawn by the modules in sections/, each from its data and a kit of handlers.
-import { View, div } from "gpui-kit";
+// The focused pane's repository: the current branch, the changed files with a commit box above a draggable divider (its lower panel, whose height is remembered, scrolls the Branches, Commits, Stashes, Worktrees and Graph sections); a click on a file shows it in the diff pane, a click on a branch switches to it, the branch row's buttons fetch, pull and push, a folding Commits section, open at first and read only while open, lists the current branch's commits (Outgoing and Incoming subgroups when it has an upstream, then its history 50 at a time with "Load more"), a folding Stashes section lists the stashes ("+" stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, "+" opens Herdr's worktree dialog), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"). A right-click on a branch, stash, worktree or commit opens a popup menu of that row's actions (switch, apply, pop, open, reset and the like, each with a copy of its name, path or SHA; the ones that lose work ask first), and a right-click on a Changes or Staged Changes file row or on the Changes or Staged Changes header opens its stage or unstage menu. With `props().role` of "confirm" the same mod is that confirmation dialog, and with "menu" that popup menu (both live in dialogs.ts; the shared color helpers in view-kit.ts); the Branches, Commits, Stashes, Worktrees and Graph sections are drawn by the modules in sections/, each from its data and a kit of handlers; the file sections (Merge Changes, Staged Changes, Changes) are rows of one virtual list (column-rows.ts builds them, sections/files.ts draws a row from its data alone), and the view's one click and one right-click handler for that list decide from the row's key.
+import { View, div, list } from "gpui-kit";
 import type { Context, AsyncContext } from "gpui-kit";
-import { v_flex, h_flex, v_resizable, resizable_panel, InputState, Input } from "gpui-base";
+import { v_flex, h_flex, v_resizable, resizable_panel, InputState, Input, Scrollbar } from "gpui-base";
 import type { FocusHandle } from "gpui";
 import { spaces, panes, focused, exec, run, shared, setShared, watchFolder, theme, props, openOverlay } from "herdr";
 import { arrowDirection, diffTarget, distinctFiles, nextSelection, toggleOf, stageAllPlan, commitPlan, type CommitPlan, type StageAllPlan, emptyChangesText, nextTargets, paneProps, panelLocation, totals, renamedKey, TARGETS_KEY, EARLIER_TARGETS_KEY } from "./target.ts";
@@ -20,7 +20,8 @@ import { colorsOf, type Colors } from "./view-kit.ts";
 import { Confirm, Menu } from "./dialogs.ts";
 import { figure, type SectionKit } from "./sections/kit.ts";
 import { branchesSection } from "./sections/branches.ts";
-import { filesSection, selectionKey, type Entry, type FilesActions, type Section } from "./sections/files.ts";
+import { columnRow } from "./sections/files.ts";
+import { clickOf, filesColumnRows, menuOf, selectionKey, type Entry, type Section } from "./column-rows.ts";
 import { commitsSection } from "./sections/commits.ts";
 import { stashesSection } from "./sections/stashes.ts";
 import { worktreesSection } from "./sections/worktrees.ts";
@@ -78,8 +79,6 @@ class Changes extends View {
   private conflicts: FileChange[] = [];
   /** Whether any status entry is conflicted, including entries past the listed ones. */
   private conflicted = false;
-  /** The selection key of the row the pointer is on, which shows its stage or unstage button. */
-  private hovered: string | null = null;
   private message = "";
   private handle!: FocusHandle;
   private input!: InputState;
@@ -574,9 +573,27 @@ class Changes extends View {
     if (target.kind === "branch") return this.branchHandlers(target, cx);
     if (target.kind === "stash") return this.stashHandlers(target.sha, cx);
     if (target.kind === "worktree") return this.worktreeHandlers(target.path, cx);
+    if (target.kind === "file") return this.fileHandlers(target, cx);
+    if (target.kind === "section") return this.sectionHandlers(target.section, cx);
     const reset = (mode: ResetMode) => () => this.runAction({ kind: "reset", ...at, sha: target.sha, mode }, cx);
     const commit: Record<CommitItemId, () => void> = { "copy-sha": () => cx.write_to_clipboard(target.sha), "checkout": () => this.checkout(target.sha, cx), "branch-here": () => this.branchHere(target.sha, cx), "cherry-pick": () => this.applyCommit("cherry-pick", target.sha, cx), "revert": () => this.applyCommit("revert", target.sha, cx), "reset-soft": reset("soft"), "reset-mixed": reset("mixed"), "reset-hard": reset("hard") };
     return commit;
+  }
+
+  /** Stage for a listed Changes file, unstage for a listed Staged Changes file; none for a Merge Changes file or a file no longer listed there. */
+  private fileHandlers({ section, path }: { section: Section; path: string }, cx: Context): Record<string, () => void> | undefined {
+    if (!this.filesOf(section).some(f => f.path === path)) return undefined;
+    if (section === "changes") return { stage: () => this.change("stage", (root, on) => stageFiles(exec, root, on, [path]), cx) };
+    if (section === "staged") return { unstage: () => this.change("unstage", (root, on) => unstageFiles(exec, root, on, [path]), cx) };
+    return undefined;
+  }
+
+  /** Stage all while Changes has files, unstage all while Staged Changes has files; none otherwise. */
+  private sectionHandlers(section: Section, cx: Context): Record<string, () => void> | undefined {
+    if (this.filesOf(section).length === 0) return undefined;
+    if (section === "changes") return { "stage-all": () => this.stageEverything(cx) };
+    if (section === "staged") return { "unstage-all": () => this.unstageEverything(cx) };
+    return undefined;
   }
 
   private branchHandlers(target: { name: string; remote?: string }, cx: Context): Record<BranchItemId, () => void> | undefined {
@@ -715,12 +732,6 @@ class Changes extends View {
     cx.notify();
   }
 
-  /** Moves the pointer's row: entering a row makes it the hovered one, leaving clears it only while it still is. */
-  private hover(selection: string, over: boolean, cx: Context): void {
-    const next = over ? selection : this.hovered === selection ? null : this.hovered;
-    if (next !== this.hovered) { this.hovered = next; cx.notify(); }
-  }
-
   /** Unstages every file listed as staged when the button is clicked. */
   private unstageEverything(cx: Context): void {
     const paths = this.staged.map(f => f.path);
@@ -767,20 +778,24 @@ class Changes extends View {
     cx.notify();
   }
 
-  /** The changed files in their own scrolling column. */
+  /** The changed files in their own scrolling column: a virtual list that draws only the rows on screen; its one click and one right-click handler read the row's key. */
   private list(t: Colors) {
-    const open = !isFolded(shared(FOLDED_KEY), "changes"), kit = this.sectionKit(t);
-    const actions: FilesActions = {
-      hover: (selection, over, cx) => this.hover(selection, over, cx),
-      show: (entry, cx) => this.show(entry, cx),
-      stage: (path, cx) => this.change("stage", (root, on) => stageFiles(exec, root, on, [path]), cx),
-      unstage: (path, cx) => this.change("unstage", (root, on) => unstageFiles(exec, root, on, [path]), cx),
-      stageAll: cx => this.stageEverything(cx),
-      unstageAll: cx => this.unstageEverything(cx),
-    };
-    return v_flex().id("changes-list").flex_1().min_h(0).overflow_y_scrollbar().p(6)
-      .children(this.drawnSections().flatMap(section => filesSection(kit, { section, files: this.filesOf(section), hovered: this.hovered, selected: this.selected }, actions)))
-      .when(open && !this.changes.length, el => el.child(div().p(8).text_color(t["dim"]!).child(this.emptyText())));
+    const rows = filesColumnRows(this.drawnSections().map(section => ({ section, files: this.filesOf(section), folded: this.isFolded(section) })));
+    const draw = { t, selected: this.selected, emptyText: this.emptyText() };
+    return v_flex().relative().flex_1().min_h(0)
+      .child(list("changes-list", rows.length, i => rows[i]!.key, i => columnRow(rows[i]!, draw))
+        .on_item_click((key, cx) => {
+          const click = clickOf(rows, key);
+          if (click === undefined) return;
+          this.handle.focus();
+          if (click.kind === "toggle") this.toggle(click.section, cx); else this.show(click.entry, cx);
+        })
+        .on_item_secondary_click((key, _event, _cx) => {
+          const menu = menuOf(rows, key);
+          if (menu !== undefined) this.openMenu(menu.target, menu.items);
+        })
+        .size_full().p(6))
+      .child(Scrollbar.vertical("changes-list").absolute().inset_0());
   }
 
   /** The text of an empty Changes section: the full empty message when nothing is listed anywhere, else that no changes are unstaged. */
