@@ -156,7 +156,9 @@ copy_layout() {
   # removed first. The earlier lower-case file is removed only when the folder lists that exact name: on a
   # volume that ignores case, a plain rm of it would delete the current file too.
   unlink_if_link "$layout_target"
-  if ls -1 "$home/layouts" 2>/dev/null | grep -qx 'workspaces.json'; then rm -f "$earlier_layout"; fi
+  for listed in "$home/layouts"/*; do
+    if [ "${listed##*/}" = 'workspaces.json' ]; then rm -f "$earlier_layout"; break; fi
+  done
   if [ "$with_editor" = 1 ]; then
     sed -e "s/\"mod\": \"files\"/\"mod\": \"$files_mod\"/" -e "s/\"mod\": \"changes\"/\"mod\": \"$changes_mod\"/" -e "s/\"mod\": \"tabs\"/\"mod\": \"$tabs_mod\"/" -e "s/\"mod\": \"search\"/\"mod\": \"$search_mod\"/" "$source_layout" > "$layout_target"
   else

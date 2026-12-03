@@ -7,12 +7,13 @@
  *  Commit:  fce321f440ed16a9ba65a67c36f4102cdeb5902e
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *
- *  Differences from upstream: the whole output is parsed in one call and returned, not streamed through an
- *  event emitter; Buffer and StringDecoder are the host's `buffer` module Buffer; a path is a string; context lines
+ *  Differences from upstream: the output is parsed piece by piece (RgParser) or whole in one call
+ *  (parseRgOutput) and returned, not streamed through an event emitter; Buffer and StringDecoder are the host's `buffer` module Buffer; a path is a string; context lines
  *  are not read (no search asks for them); the byte offsets index the bytes rg printed, so a line with invalid
  *  UTF-8 keeps its columns; a final line without a line break (the output was cut) is dropped and marks the
  *  result truncated.
  */
+import { Buffer } from "buffer";
 
 /** A 0-based line and UTF-16 column span. */
 export type Range = { startLine: number; startColumn: number; endLine: number; endColumn: number };
@@ -32,7 +33,6 @@ export type ParseResult = { matches: LineMatch[]; truncated: boolean };
 type BytesOrText = { bytes: string } | { text: string };
 type RgSubmatch = { match: BytesOrText; start: number; end: number };
 type RgMatchData = { path: BytesOrText; lines: BytesOrText; line_number: number; submatches: RgSubmatch[] };
-import { Buffer } from "buffer";
 
 const SEARCH_ELIDED_PREFIX = "⟪ ";
 const SEARCH_ELIDED_SUFFIX = " characters skipped ⟫";
@@ -42,8 +42,7 @@ function bytesOf(field: BytesOrText): Uint8Array {
   return "bytes" in field ? Buffer.from(field.bytes, "base64") : Buffer.from(field.text, "utf8");
 }
 
-/** The text of bytes, or of the part from `start` to `end`; invalid UTF-8 becomes U+FFFD. */
-// Herdr's typed arrays refuse an undefined index, so both ends are always numbers
+/** The text of bytes, or of the part from `start` to `end`; invalid UTF-8 becomes U+FFFD. Herdr's typed arrays refuse an undefined index, so both ends are always numbers. */
 const decode = (bytes: Uint8Array, start = 0, end = bytes.length): string => Buffer.from(bytes.subarray(start, end)).toString("utf8");
 
 /** The whole text of a field; invalid UTF-8 becomes U+FFFD. */
@@ -137,6 +136,63 @@ function lineMatch(data: RgMatchData, path: string, counter: { count: number; hi
 }
 
 /**
+ * Reads the `--json` output of an rg run piece by piece. Each piece starts where the earlier pieces' complete lines
+ * ended, so a line cut at a piece's edge is read whole in the next one; the work of a piece is proportional to its
+ * own bytes.
+ */
+export class RgParser {
+  private readonly root: string;
+  private readonly preview: PreviewOptions;
+  private readonly counter: { count: number; hit: boolean; max: number };
+
+  /**
+   * @param {string} root - The folder rg ran in; each path is joined to it.
+   * @param {number} maxResults - The number of submatches to read.
+   * @param {PreviewOptions} preview - How long a line preview is.
+   */
+  constructor(root: string, maxResults: number, preview: PreviewOptions) {
+    this.root = root;
+    this.preview = preview;
+    this.counter = { count: 0, hit: false, max: maxResults };
+  }
+
+  /** Whether the limit was reached; the pieces after that add nothing. */
+  get truncated(): boolean {
+    return this.counter.hit;
+  }
+
+  /**
+   * The matches in the complete lines of a piece.
+   *
+   * @param {string} text - The text that follows the bytes already consumed; it may end inside a line.
+   * @returns {{ matches: LineMatch[]; consumed: number }} The matches, and the UTF-8 length of the lines read: the amount to move the offset by. A line cut at the end of the piece is not read; once the limit is reached the line that reached it is the last one read.
+   * @throws {Error} A complete line is not JSON.
+   */
+  feed(text: string): { matches: LineMatch[]; consumed: number } {
+    const matches: LineMatch[] = [];
+    const end = text.lastIndexOf("\n") + 1;
+    if (this.counter.hit || end === 0) return { matches, consumed: 0 };
+    let read = 0;
+    for (const raw of text.slice(0, end - 1).split("\n")) {
+      read += raw.length + 1;
+      const line = raw.trim();
+      if (!line) continue;
+      let message: { type: string; data: RgMatchData };
+      try {
+        message = JSON.parse(line);
+      } catch {
+        throw new Error(`malformed line from rg: ${line}`);
+      }
+      if (message.type !== "match") continue;
+      const match = lineMatch(message.data, joinPath(this.root, textOf(message.data.path)), this.counter, this.preview);
+      if (match) matches.push(match);
+      if (this.counter.hit) break;
+    }
+    return { matches, consumed: Buffer.from(text.slice(0, read), "utf8").length };
+  }
+}
+
+/**
  * The matches in the `--json` output of an rg run, in rg's order. Counting stops at `maxResults` submatches, keeping
  * the line that reached it; the result is then truncated, as it is when the output ends in a partial line (it was cut).
  *
@@ -147,23 +203,8 @@ function lineMatch(data: RgMatchData, path: string, counter: { count: number; hi
  * @throws {Error} A complete line is not JSON.
  */
 export function parseRgOutput(output: string, root: string, maxResults: number, previewOptions: PreviewOptions): ParseResult {
-  const lines = output.split("\n");
-  const partial = lines.pop() ?? "";
-  const matches: LineMatch[] = [];
-  const counter = { count: 0, hit: false, max: maxResults };
-  for (const raw of lines) {
-    const line = raw.trim();
-    if (!line) continue;
-    let message: { type: string; data: RgMatchData };
-    try {
-      message = JSON.parse(line);
-    } catch {
-      throw new Error(`malformed line from rg: ${line}`);
-    }
-    if (message.type !== "match") continue;
-    const match = lineMatch(message.data, joinPath(root, textOf(message.data.path)), counter, previewOptions);
-    if (match) matches.push(match);
-    if (counter.hit) return { matches, truncated: true };
-  }
-  return { matches, truncated: partial.trim() !== "" };
+  const parser = new RgParser(root, maxResults, previewOptions);
+  const { matches } = parser.feed(output);
+  const partial = output.slice(output.lastIndexOf("\n") + 1);
+  return { matches, truncated: parser.truncated || partial.trim() !== "" };
 }

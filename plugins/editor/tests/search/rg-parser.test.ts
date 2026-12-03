@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { parseRgOutput } from "../../src/search/rg-parser.ts";
+import { RgParser, parseRgOutput } from "../../src/search/rg-parser.ts";
 import type { LineMatch, RangePair } from "../../src/search/rg-parser.ts";
 
 const ROOT = "/foo/bar";
@@ -157,5 +157,75 @@ describe("ripgrep output parser", () => {
     const [match] = only(rgMatch("./f", text, 1, [{ start: 20, end: 23 }]), 1000, { charsPerLine: 10 });
     assert.equal(match?.previewText, text.slice(0, 30));
     assert.deepEqual(match?.ranges[0]?.preview, range(0, 20, 0, 23));
+  });
+});
+
+/**
+ * Reads `output` the way polling does: a window of `size` bytes from the offset consumed so far, decoded as text; a
+ * window with no complete line is widened by `size` for the next read, and the offset only grows by what was consumed.
+ */
+function readInWindows(output: string, size: number, max = 1000): { matches: LineMatch[]; offset: number; truncated: boolean } {
+  const bytes = encoder.encode(output);
+  const parser = new RgParser(ROOT, max, PREVIEW);
+  const matches: LineMatch[] = [];
+  let offset = 0, window = size;
+  while (offset < bytes.length) {
+    const { matches: found, consumed } = parser.feed(new TextDecoder().decode(bytes.slice(offset, offset + window)));
+    matches.push(...found);
+    if (consumed > 0) { offset += consumed; window = size; } else if (offset + window >= bytes.length) break;
+    else window += size;
+  }
+  return { matches, offset, truncated: parser.truncated };
+}
+
+describe("ripgrep output parser, fed in chunks", () => {
+  const lines = ["abc foo", "ação foo", "中文字 foo", "😀 foo 😀", "a😀ação中 foo"];
+  const output = lines.map((text, index) => rgMatch(`./f${index}.txt`, text + "\n", index + 1, [bytesOf(text, "foo")])).join("")
+    + rgMatch("./raw.bin", { bytes: base64([0x78, 0xff, 0x62, 0x61, 0x72]) }, 2, [{ start: 2, end: 5, match: { bytes: base64([0x62, 0x61, 0x72]) } }]);
+  const whole = parseRgOutput(output, ROOT, 1000, PREVIEW);
+
+  it("gives the matches, columns and previews of the whole output for every window size, cutting inside multibyte characters and JSON lines", () => {
+    const total = encoder.encode(output).length;
+    assert.equal(whole.matches.length, lines.length + 1);
+    for (let size = 1; size <= total + 1; size++) {
+      const read = readInWindows(output, size);
+      assert.deepEqual(read.matches, whole.matches, `window of ${size} bytes`);
+      assert.equal(read.offset, total, `window of ${size} bytes`);
+    }
+  });
+
+  it("consumes the UTF-8 length of the complete lines and leaves a partial line for the next read", () => {
+    const first = rgMatch("./a", "ação\n", 1, [{ start: 0, end: 1 }]);
+    const second = rgMatch("./b", "中文\n", 2, [{ start: 0, end: 3 }]);
+    const parser = new RgParser(ROOT, 1000, PREVIEW);
+    const read = parser.feed(first + second.slice(0, 30));
+    assert.equal(read.consumed, encoder.encode(first).length);
+    assert.equal(read.matches.length, 1);
+    assert.deepEqual(parser.feed(""), { matches: [], consumed: 0 });
+    assert.equal(parser.feed(second).consumed, encoder.encode(second).length);
+  });
+
+  it("consumes a blank line and a line that is not a match without a result", () => {
+    const parser = new RgParser(ROOT, 1000, PREVIEW);
+    const text = "\n" + JSON.stringify({ type: "begin", data: { path: { text: "./a" } } }) + "\n";
+    assert.deepEqual(parser.feed(text), { matches: [], consumed: encoder.encode(text).length });
+  });
+
+  it("throws on a complete line that is not JSON", () => {
+    assert.throws(() => new RgParser(ROOT, 1000, PREVIEW).feed("not json\n"), /malformed line from rg: not json/);
+  });
+
+  it("stops at the limit across chunks, keeps the line that reached it and adds nothing later", () => {
+    const line = (n: number): string => rgMatch("./f", "foo", n, [{ start: 0, end: 3 }]);
+    const parser = new RgParser(ROOT, 2, PREVIEW);
+    assert.equal(parser.feed(line(1)).matches.length, 1);
+    assert.equal(parser.truncated, false);
+    const reached = parser.feed(line(2) + line(3));
+    assert.deepEqual(reached.matches.map(match => match.ranges[0]?.source.startLine), [1]);
+    assert.equal(reached.consumed, encoder.encode(line(2)).length);
+    assert.equal(parser.truncated, true);
+    assert.deepEqual(parser.feed(line(4)), { matches: [], consumed: 0 });
+    assert.equal(parser.truncated, true);
+    for (const size of [1, 7, 40]) assert.equal(readInWindows(line(1) + line(2) + line(3), size, 2).matches.length, 2, `window of ${size} bytes`);
   });
 });

@@ -20,6 +20,7 @@ The editor plugin has no text search across the project: finding a string means 
 
 ### Decision
 
+
 - 2026-12-02 (owner) the first delivery is find and replace, as VS Code's Search view. Not taken: find only (session recommendation, replace later); a minimal find without toggles or globs.
 - 2026-12-02 (owner) the search lives in a new mod `editor-search`, its own panel in the layouts. Not taken: a search field on top of the `editor-files` tree; an overlay opened by a shortcut.
 - 2026-12-02 (owner) the engine is ripgrep, porting VS Code's argument builder and `--json` parser (`ripgrepTextSearchEngine.ts`, MIT); without `rg` on the machine the panel says so. Not taken: ripgrep with a `git grep` fallback; `git grep` only.
@@ -47,6 +48,9 @@ The editor plugin has no text search across the project: finding a string means 
 - 2026-12-02 (session) the editor publishes its unsaved files in the shared key `editor.unsaved`, a map from editor pane id to `{ path, on }` holding only panes whose text differs from the last read or save, pruned of closed panes on each write, written only when a pane's unsaved state flips (not per keystroke); the schema and its parse live in src/kernel/unsaved.ts. Not taken: keying by the copy's token (a closed copy's entry could linger); publishing the text itself.
 
 - 2026-12-03 (owner) the search must be fluid and stable, so the panel shows results as rg finds them, a newer query stops the older rg, and a render never rebuilds the rows: rg runs detached on the space's machine writing to a scratch folder (`${TMPDIR:-/tmp}/herdr-search-<id>`) with its process id; the panel reads the new bytes about every 100 ms through `exec`, parses only complete lines and appends them, stops rg (its whole process group) at 20,000 results, at the 7,000,000-byte cap, on a newer query, on a space change or when the panel closes, and removes the folder; the rows are rebuilt only when results arrive or a file is folded. This supersedes the `head -c` bullets for the running model (the caps and the missing-rg outcome stay). Measured before: in Node, parsing 20,000 matches (5.2 MB) took about 100 ms and rebuilding the rows about 21 ms on every render. Not taken: keeping one blocking `exec` per search (no progress, no cancel); waiting for Herdr to add a streaming `exec`.
+
+
+- 2026-12-03 (session, for the owner to confirm) rg gets its own process group through `setsid`, else perl's `setpgrp`, else the shell's job control only when `ps` confirms the group: measured in Herdr 0.1.18, `exec` has no terminal and dash's `set -m` then makes no group (and dash's `kill` rejects `--`), so no POSIX-only way works there; Linux ships `setsid`, macOS ships perl. With none of them the runner and rg are stopped by their ids (rg's own children are not reached). `ulimit -f` bounds the output file to 8,000,000 bytes, so a search nothing polls any more ends by itself: a mod reload does not call the panel's `close`. Not taken: a `head -c` pipe for that bound (busybox's `head` holds the output back, so results stop streaming).
 
 ### Acceptance
 

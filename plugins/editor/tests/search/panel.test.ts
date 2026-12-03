@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { Sequence, clickOf, planOf, requestOf, rowsOf, segmentsOf, summaryOf, toggled, type SearchInputs } from "../../src/search/panel.ts";
+import { RowsCache, Sequence, clickOf, planOf, requestOf, rowsOf, segmentsOf, summaryOf, toggled, type PanelRow, type SearchInputs } from "../../src/search/panel.ts";
 import { DEFAULT_SEARCH_OPTIONS } from "../../src/search/rg-args.ts";
 import type { SearchOutcome } from "../../src/search/run.ts";
 import type { LineMatch, Range } from "../../src/search/rg-parser.ts";
@@ -285,5 +285,165 @@ describe("the summary line", () => {
 
   it("shows rg's message for an error", () => {
     assert.equal(summaryOf({ kind: "error", message: "Regex parse error: unclosed group" }), "Regex parse error: unclosed group");
+  });
+
+  it("says it is still searching, with the count so far, while rg runs", () => {
+    const running = (files: { path: string; matches: LineMatch[] }[]): SearchOutcome => ({ kind: "results", files, truncated: false, running: true });
+    assert.equal(summaryOf(running([])), "Searching…");
+    assert.equal(summaryOf(running([{ path: "/w/a", matches: [hit("/w/a", 0, "hello")] }])), "Searching… 1 result in 1 file");
+    const two = (path: string) => ({ path, matches: [hit(path, 0, "hello"), hit(path, 1, "hello")] });
+    assert.equal(summaryOf(running([two("/w/a"), two("/w/b")])), "Searching… 4 results in 2 files");
+  });
+
+  it("gives the plain count once the search is no longer running", () => {
+    const ended: SearchOutcome = { kind: "results", files: [{ path: "/w/a", matches: [hit("/w/a", 0, "hello")] }], truncated: false, running: false };
+    assert.equal(summaryOf(ended), "1 result in 1 file");
+    assert.equal(summaryOf({ kind: "results", files: [], truncated: false, running: false }), "No results found");
+  });
+});
+
+describe("the rows kept between renders", () => {
+  const empty: ReadonlySet<string> = new Set();
+  const a = (line: number): LineMatch => hit("/w/a.ts", line, `a line ${line}`);
+  const b = (line: number): LineMatch => hit("/w/b.ts", line, `b line ${line}`);
+
+  /** A search's growing results: appends go to the last file or to a new one, the files array grows in place, and each change gives a new outcome. */
+  function growing() {
+    const files: { path: string; matches: LineMatch[] }[] = [];
+    const outcome = (running = true): SearchOutcome => ({ kind: "results", files, truncated: false, running });
+    return {
+      files,
+      outcome,
+      addTo(path: string, matches: LineMatch[]): SearchOutcome {
+        const file = files.find(f => f.path === path) ?? (files.push({ path, matches: [] }), files[files.length - 1]!);
+        file.matches.push(...matches);
+        return outcome();
+      },
+    };
+  }
+
+  const created = (before: readonly PanelRow[], after: readonly PanelRow[]): number => after.filter(row => !before.includes(row)).length;
+
+  it("gives the same rows, not a rebuilt copy, for a render with nothing changed", () => {
+    const search = growing();
+    const outcome = search.addTo("/w/a.ts", [a(1), a(2)]);
+    const cache = new RowsCache();
+    const first = cache.rows(outcome, "/w", empty);
+    assert.equal(first.length, 3);
+    assert.equal(cache.rows(outcome, "/w", empty), first);
+    assert.equal(cache.rows(outcome, "/w", empty), first);
+  });
+
+  it("keeps the rows when a poll brought no new match", () => {
+    const search = growing();
+    const cache = new RowsCache();
+    const first = cache.rows(search.addTo("/w/a.ts", [a(1)]), "/w", empty);
+    assert.equal(cache.rows(search.outcome(false), "/w", empty), first);
+  });
+
+  it("rebuilds once when a file is folded and again unfolded, giving the rows rowsOf gives", () => {
+    const search = growing();
+    search.addTo("/w/a.ts", [a(1), a(2)]);
+    const outcome = search.addTo("/w/b.ts", [b(1)]);
+    const cache = new RowsCache();
+    const open = cache.rows(outcome, "/w", empty);
+    const folded = toggled(empty, "a.ts");
+    const closed = cache.rows(outcome, "/w", folded);
+    assert.notEqual(closed, open);
+    assert.deepEqual(closed.map(row => row.kind), ["file", "file", "match"]);
+    assert.deepEqual(closed, rowsOf(outcome, "/w", folded));
+    assert.equal(cache.rows(outcome, "/w", folded), closed);
+    const reopened = cache.rows(outcome, "/w", toggled(folded, "a.ts"));
+    assert.deepEqual(reopened, open);
+  });
+
+  it("makes only the rows of k new matches, and the file's row, when they land in the last file", () => {
+    const search = growing();
+    const cache = new RowsCache();
+    search.addTo("/w/a.ts", [a(1), a(2)]);
+    const before = cache.rows(search.addTo("/w/b.ts", [b(1)]), "/w", empty);
+    const after = cache.rows(search.addTo("/w/b.ts", [b(2), b(3), b(4)]), "/w", empty);
+    assert.equal(after.length, before.length + 3);
+    assert.equal(created(before, after), 3 + 1);
+    assert.deepEqual(after.slice(0, 3), before.slice(0, 3));
+    assert.ok(after.slice(0, 3).every((row, index) => row === before[index]));
+    const fileRow = after[3];
+    assert.equal(fileRow?.kind === "file" && fileRow.count, 4);
+    assert.deepEqual(after, rowsOf(search.outcome(), "/w", empty));
+  });
+
+  it("makes only the rows of a new file and its matches when they land in a file after the last", () => {
+    const search = growing();
+    const cache = new RowsCache();
+    const before = cache.rows(search.addTo("/w/a.ts", [a(1), a(2)]), "/w", empty);
+    const after = cache.rows(search.addTo("/w/b.ts", [b(1), b(2)]), "/w", empty);
+    assert.equal(created(before, after), 1 + 2);
+    assert.ok(before.every((row, index) => row === after[index]));
+    assert.deepEqual(after, rowsOf(search.outcome(), "/w", empty));
+  });
+
+  it("counts a folded file's new matches without showing them", () => {
+    const search = growing();
+    const cache = new RowsCache();
+    const folded = toggled(empty, "a.ts");
+    cache.rows(search.addTo("/w/a.ts", [a(1)]), "/w", folded);
+    const rows = cache.rows(search.addTo("/w/a.ts", [a(2), a(3)]), "/w", folded);
+    assert.deepEqual(rows.map(row => row.kind), ["file"]);
+    assert.equal(rows[0]?.kind === "file" && rows[0].count, 3);
+  });
+
+  it("starts over for a new search and for an outcome that is not results", () => {
+    const first = growing();
+    const cache = new RowsCache();
+    cache.rows(first.addTo("/w/a.ts", [a(1), a(2)]), "/w", empty);
+    const second = growing();
+    const rows = cache.rows(second.addTo("/w/b.ts", [b(1)]), "/w", empty);
+    assert.deepEqual(rows.map(row => row.kind), ["file", "match"]);
+    assert.deepEqual(rows, rowsOf(second.outcome(), "/w", empty));
+    assert.deepEqual(cache.rows({ kind: "error", message: "no" }, "/w", empty), []);
+    assert.deepEqual(cache.rows(undefined, "/w", empty), []);
+    assert.equal(cache.click(rows[1]!.key, { root: "/w", on: null }), undefined);
+  });
+
+  it("resolves a key to its match without reading the results again, also for matches that came in later polls and for a folded file", () => {
+    let reads = 0;
+    const files = new Proxy<{ path: string; matches: LineMatch[] }[]>([], { get: (target, key, receiver) => { reads += 1; return Reflect.get(target, key, receiver); } });
+    const outcome = (): SearchOutcome => ({ kind: "results", files, truncated: false, running: true });
+    const cache = new RowsCache();
+    files.push({ path: "/w/a.ts", matches: [a(1)] });
+    const first = cache.rows(outcome(), "/w", empty);
+    files[0]?.matches.push(a(7));
+    files.push({ path: "/w/b.ts", matches: [b(3)] });
+    const rows = cache.rows(outcome(), "/w", empty);
+    const place = { root: "/w", on: "box" };
+    reads = 0;
+    assert.deepEqual(cache.click(first[1]!.key, place), { kind: "show", target: { kind: "at", root: "/w", path: "a.ts", on: "box", line: 1, column: 0, endLine: 1, endColumn: 5 } });
+    assert.deepEqual(cache.click(rows[2]!.key, place), { kind: "show", target: { kind: "at", root: "/w", path: "a.ts", on: "box", line: 7, column: 0, endLine: 7, endColumn: 5 } });
+    assert.deepEqual(cache.click(rows[4]!.key, place), { kind: "show", target: { kind: "at", root: "/w", path: "b.ts", on: "box", line: 3, column: 0, endLine: 3, endColumn: 5 } });
+    assert.deepEqual(cache.click(rows[0]!.key, place), { kind: "toggle", path: "a.ts" });
+    assert.equal(cache.click("nope", place), undefined);
+    assert.equal(reads, 0);
+    const folded = cache.rows(outcome(), "/w", toggled(empty, "a.ts"));
+    assert.equal(folded.length, 3);
+    assert.deepEqual(cache.click(rows[2]!.key, place), { kind: "show", target: { kind: "at", root: "/w", path: "a.ts", on: "box", line: 7, column: 0, endLine: 7, endColumn: 5 } });
+  });
+
+  it("keeps a match row's key as more matches come in", () => {
+    const search = growing();
+    const cache = new RowsCache();
+    const first = cache.rows(search.addTo("/w/a.ts", [a(1)]), "/w", empty);
+    const later = cache.rows(search.addTo("/w/a.ts", [a(2)]), "/w", empty);
+    assert.equal(later[1]?.key, first[1]?.key);
+    assert.notEqual(later[2]?.key, first[1]?.key);
+  });
+});
+
+describe("which reply of a stopped search is kept", () => {
+  it("drops the polls of a search once a stop has taken the next number", () => {
+    const runs = new Sequence();
+    const searching = runs.begin();
+    assert.equal(runs.accepts(searching), true);
+    runs.begin();
+    assert.equal(runs.accepts(searching), false);
   });
 });

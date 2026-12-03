@@ -1,19 +1,19 @@
 import { DEFAULT_SEARCH_OPTIONS } from "./rg-args.ts";
 import type { SearchOptions, SearchQuery } from "./rg-args.ts";
 import type { LineMatch } from "./rg-parser.ts";
-import type { SearchOutcome } from "./run.ts";
+import type { FileMatches, SearchOutcome } from "./run.ts";
+import type { FileToShow } from "../kernel/diff-pane.ts";
 
 /** What the panel shows: a search's outcome, or that the focused space has no folder to search. */
 export type Shown = SearchOutcome | { kind: "no-folder" };
 
 /** What to do with the fields: nothing to search, no folder to search in, or a search to run. */
 export type Plan = { kind: "clear" } | { kind: "no-folder" } | { kind: "run"; request: SearchRequest };
-import type { FileToShow } from "../kernel/diff-pane.ts";
 
 /** What the panel's fields and toggles hold. */
 export type SearchInputs = { pattern: string; matchCase: boolean; wholeWord: boolean; regex: boolean; include: string; exclude: string };
 
-/** What `runSearch` is called with. */
+/** What a `SearchRun` is built from. */
 export type SearchRequest = { query: SearchQuery; options: SearchOptions };
 
 /** One row of the results list: a file with its match count, or one match line with its preview and the spans to highlight in it. */
@@ -71,19 +71,8 @@ export class Sequence {
   }
 }
 
-type Entry = { path: string; matches: { key: string; match: LineMatch }[] };
-
-/** The files of an outcome with their path relative to `folder` and a key for each match that does not change when another file folds. */
-function entriesOf(outcome: Shown | undefined, folder: string): Entry[] {
-  if (outcome?.kind !== "results") return [];
-  const prefix = `${folder.replace(/\/+$/, "")}/`;
-  return outcome.files.map(file => {
-    const path = file.path.startsWith(prefix) ? file.path.slice(prefix.length) : file.path;
-    return { path, matches: file.matches.map((match, index) => ({ key: `match:${path}:${index}`, match })) };
-  });
-}
-
-const resultsIn = (matches: readonly { match: LineMatch }[]): number => matches.reduce((n, { match }) => n + match.ranges.length, 0);
+/** The number of submatches in lines of matches. */
+const resultsIn = (matches: readonly LineMatch[]): number => matches.reduce((n, match) => n + match.ranges.length, 0);
 
 /** The line to show for a match and the spans of it to highlight; a multiline match shows its first line and the spans are cut to it. */
 function previewOf(match: LineMatch): { text: string; marks: { start: number; end: number }[] } {
@@ -95,6 +84,119 @@ function previewOf(match: LineMatch): { text: string; marks: { start: number; en
   return { text, marks };
 }
 
+/** What the rows hold of one file: its matches made into rows so far, their submatches, and where its file row sits. */
+type FileState = { path: string; file: FileMatches; seen: number; count: number; fileRow: number };
+
+/** What a row's key stands for: a file to fold (no match), or a match of a file. */
+type Found = { path: string; match: LineMatch | undefined };
+
+/**
+ * The rows of a search's results, kept between renders. The same inputs give the same array. Results that grew since the
+ * last call (the files array only gained matches in its last file and files after it, as a running search does) add the
+ * rows of the new matches and replace the file row whose count changed, making row objects only for the new matches
+ * (the list itself is copied, one reference per row, so the view sees a new array); any
+ * other change (a new search, another folder, a fold) builds the rows again. A key resolves to its match through a
+ * map filled as the rows are made, so a click scans nothing.
+ */
+export class RowsCache {
+  private outcome: Shown | undefined;
+  private folder: string | undefined;
+  private collapsed: ReadonlySet<string> | undefined;
+  private list: PanelRow[] = [];
+  private files: FileState[] = [];
+  private found = new Map<string, Found>();
+
+  /**
+   * The rows: for each file a file row, then a row for each of its matches unless the file is collapsed.
+   *
+   * @param {Shown | undefined} outcome - What the search came to; anything but results gives no rows.
+   * @param {string} folder - The folder searched, which the paths are shown relative to.
+   * @param {ReadonlySet<string>} collapsed - The relative paths of the folded files.
+   * @returns {PanelRow[]} The rows in display order; the array of the last call when nothing changed.
+   */
+  rows(outcome: Shown | undefined, folder: string, collapsed: ReadonlySet<string>): PanelRow[] {
+    if (outcome === this.outcome && folder === this.folder && collapsed === this.collapsed) return this.list;
+    const files = outcome?.kind === "results" ? outcome.files : undefined;
+    if (files === undefined || folder !== this.folder || collapsed !== this.collapsed || !this.continuedBy(files)) this.reset();
+    this.outcome = outcome;
+    this.folder = folder;
+    this.collapsed = collapsed;
+    if (files !== undefined) this.extend(files, folder, collapsed);
+    return this.list;
+  }
+
+  /**
+   * What a click on a row's key does. A match shows its file in the diff pane at the match's first range, the file named as the diff pane reads it (relative to the folder).
+   *
+   * @param {string} key - The key of the clicked row.
+   * @param {{ root: string; on: string | null }} place - The folder searched and its machine, null for this one.
+   * @returns {Click | undefined} The click's effect, or undefined for a key no row has.
+   */
+  click(key: string, place: { root: string; on: string | null }): Click | undefined {
+    const found = this.found.get(key);
+    if (found === undefined) return undefined;
+    if (found.match === undefined) return { kind: "toggle", path: found.path };
+    const range = found.match.ranges[0]?.source;
+    if (range === undefined) return undefined;
+    return { kind: "show", target: { kind: "at", root: place.root, path: found.path, on: place.on, line: range.startLine, column: range.startColumn, endLine: range.endLine, endColumn: range.endColumn } };
+  }
+
+  private reset(): void {
+    this.list = [];
+    this.files = [];
+    this.found = new Map();
+  }
+
+  /** Whether `files` is what the rows were made from, grown: the same files, and the last one possibly with more matches. */
+  private continuedBy(files: readonly FileMatches[]): boolean {
+    const last = this.files[this.files.length - 1];
+    return files.length >= this.files.length && (last === undefined || files[this.files.length - 1] === last.file);
+  }
+
+  /** Makes the rows of the matches and files that came after the ones already made. */
+  private extend(files: readonly FileMatches[], folder: string, collapsed: ReadonlySet<string>): void {
+    const prefix = `${folder.replace(/\/+$/, "")}/`;
+    let rows: PanelRow[] | undefined;
+    const edit = (): PanelRow[] => (rows ??= this.list.slice());
+    for (let index = Math.max(this.files.length - 1, 0); index < files.length; index++) {
+      const file = files[index]!;
+      const state = this.files[index] ?? { path: file.path.startsWith(prefix) ? file.path.slice(prefix.length) : file.path, file, seen: 0, count: 0, fileRow: -1 };
+      if (state.fileRow >= 0 && state.seen === file.matches.length) continue;
+      const folded = collapsed.has(state.path);
+      const added = this.newMatches(state, file, folded);
+      const fileRow: PanelRow = { kind: "file", key: `file:${state.path}`, path: state.path, count: state.count, collapsed: folded };
+      if (state.fileRow < 0) {
+        this.found.set(fileRow.key, { path: state.path, match: undefined });
+        this.files.push(state);
+        state.fileRow = edit().push(fileRow) - 1;
+      } else edit()[state.fileRow] = fileRow;
+      edit().push(...added);
+    }
+    if (rows !== undefined) this.list = rows;
+  }
+
+  /**
+   * Records the matches of a file that came after the ones already seen, counting them into its state.
+   *
+   * @param {FileState} state - What is known of the file so far; its count and seen grow.
+   * @param {FileMatches} file - The file's matches so far.
+   * @param {boolean} folded - Whether the file is collapsed, so its match rows are not shown.
+   * @returns {PanelRow[]} The rows of the new matches, none when the file is folded.
+   */
+  private newMatches(state: FileState, file: FileMatches, folded: boolean): PanelRow[] {
+    const added: PanelRow[] = [];
+    for (let at = state.seen; at < file.matches.length; at++) {
+      const match = file.matches[at]!;
+      const key = `match:${state.path}:${at}`;
+      this.found.set(key, { path: state.path, match });
+      state.count += match.ranges.length;
+      if (!folded) added.push({ kind: "match", key, line: (match.ranges[0]?.source.startLine ?? 0) + 1, ...previewOf(match) });
+    }
+    state.seen = file.matches.length;
+    return added;
+  }
+}
+
 /**
  * The list's rows: for each file a file row, then a row for each of its matches unless the file is collapsed.
  *
@@ -104,12 +206,7 @@ function previewOf(match: LineMatch): { text: string; marks: { start: number; en
  * @returns {PanelRow[]} The rows in display order.
  */
 export function rowsOf(outcome: Shown | undefined, folder: string, collapsed: ReadonlySet<string>): PanelRow[] {
-  return entriesOf(outcome, folder).flatMap(({ path, matches }): PanelRow[] => {
-    const folded = collapsed.has(path);
-    const file: PanelRow = { kind: "file", key: `file:${path}`, path, count: resultsIn(matches), collapsed: folded };
-    if (folded) return [file];
-    return [file, ...matches.map(({ key, match }): PanelRow => ({ kind: "match", key, line: (match.ranges[0]?.source.startLine ?? 0) + 1, ...previewOf(match) }))];
-  });
+  return new RowsCache().rows(outcome, folder, collapsed);
 }
 
 /**
@@ -139,11 +236,15 @@ export function summaryOf(outcome: Shown | undefined): string | undefined {
   if (outcome.kind === "no-folder") return "No folder";
   if (outcome.kind === "no-rg") return "ripgrep (rg) is not installed on this machine";
   if (outcome.kind === "error") return outcome.message;
-  const count = outcome.files.reduce((n, file) => n + resultsIn(file.matches.map(match => ({ match }))), 0);
-  if (count === 0) return "No results found";
-  const found = `${count} ${count === 1 ? "result" : "results"} in ${outcome.files.length} ${outcome.files.length === 1 ? "file" : "files"}`;
+  const count = outcome.files.reduce((n, file) => n + resultsIn(file.matches), 0);
+  if (count === 0) return outcome.running ? "Searching…" : "No results found";
+  const found = `${plural(count, "result")} in ${plural(outcome.files.length, "file")}`;
+  if (outcome.running) return `Searching… ${found}`;
   return outcome.truncated ? `${found}. Results are truncated` : found;
 }
+
+/** A count with its noun, the noun with an s unless the count is one. */
+const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 /** The collapsed set after a click on a file row: the file folded when it was open and open when it was folded; the given set stays as it was. */
 export function toggled(collapsed: ReadonlySet<string>, path: string): Set<string> {
@@ -161,11 +262,7 @@ export function toggled(collapsed: ReadonlySet<string>, path: string): Set<strin
  * @returns {Click | undefined} The click's effect, or undefined for a key no row has.
  */
 export function clickOf(outcome: Shown | undefined, key: string, place: { root: string; on: string | null }): Click | undefined {
-  for (const { path, matches } of entriesOf(outcome, place.root)) {
-    if (key === `file:${path}`) return { kind: "toggle", path };
-    const found = matches.find(m => m.key === key);
-    const range = found?.match.ranges[0]?.source;
-    if (range) return { kind: "show", target: { kind: "at", root: place.root, path, on: place.on, line: range.startLine, column: range.startColumn, endLine: range.endLine, endColumn: range.endColumn } };
-  }
-  return undefined;
+  const cache = new RowsCache();
+  cache.rows(outcome, place.root, new Set());
+  return cache.click(key, place);
 }
