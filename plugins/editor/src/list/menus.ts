@@ -13,6 +13,9 @@ export type Section = typeof SECTIONS[number];
 
 const FILE_ITEM_IDS =["stage", "unstage"] as const;
 const SECTION_ITEM_IDS = ["stage-all", "unstage-all"] as const;
+/** The one item id of the menu of each header that has one, by header id. */
+const HEADER_ITEM_IDS = { branches: "new-branch", stashes: "stash", worktrees: "new-worktree" } as const;
+const HEADERS = ["branches", "stashes", "worktrees"] as const;
 
 /** The item ids of a branch row's menu. */
 export type BranchItemId = typeof BRANCH_ITEM_IDS[number];
@@ -27,9 +30,13 @@ export type CommitItemId = typeof COMMIT_ITEM_IDS[number];
 export type FileItemId = typeof FILE_ITEM_IDS[number];
 /** The item ids of a Changes or Staged Changes header's menu. */
 export type SectionItemId = typeof SECTION_ITEM_IDS[number];
+/** The headers of the sections column that have a menu. */
+export type HeaderId = typeof HEADERS[number];
+/** The item ids of a Branches, Stashes or Worktrees header's menu. */
+export type HeaderItemId = typeof HEADER_ITEM_IDS[HeaderId];
 
 /** One row of a right-click menu; `id` is what the Changes view dispatches on, `tone` "danger" marks an item that loses work. */
-export type MenuItem<Id extends string = BranchItemId | StashItemId | WorktreeItemId | CommitItemId | FileItemId | SectionItemId> = { id: Id; label: string; tone?: "danger" };
+export type MenuItem<Id extends string = BranchItemId | StashItemId | WorktreeItemId | CommitItemId | FileItemId | SectionItemId | HeaderItemId> = { id: Id; label: string; tone?: "danger" };
 
 /** The row a menu was opened on, with just what finds it again in the view's lists. */
 export type MenuTarget =
@@ -38,7 +45,8 @@ export type MenuTarget =
   | { kind: "worktree"; path: string }
   | { kind: "commit"; sha: string }
   | { kind: "file"; section: Section; path: string }
-  | { kind: "section"; section: Section };
+  | { kind: "section"; section: Section }
+  | { kind: "header"; id: HeaderId };
 
 /** The props a menu opens with: the repository at `root` on machine `on`, the row and its items. */
 export type MenuProps = { role: "menu"; root: string; on: string | null; target: MenuTarget; items: MenuItem[] };
@@ -113,6 +121,7 @@ const TARGETS: Record<string, (f: Fields) => MenuTarget | undefined> = {
   commit: ({ sha }) => typeof sha === "string" ? { kind: "commit", sha } : undefined,
   file: ({ section, path }) => isOneOf(SECTIONS, section) && typeof path === "string" ? { kind: "file", section, path } : undefined,
   section: ({ section }) => isOneOf(SECTIONS, section) ? { kind: "section", section } : undefined,
+  header: ({ id }) => isOneOf(HEADERS, id) ? { kind: "header", id } : undefined,
 };
 
 function parseTarget(value: unknown): MenuTarget | undefined {
@@ -120,7 +129,7 @@ function parseTarget(value: unknown): MenuTarget | undefined {
   return t !== undefined && typeof kind === "string" && Object.hasOwn(TARGETS, kind) ? TARGETS[kind]?.(t) : undefined;
 }
 
-const ITEM_IDS: Record<MenuTarget["kind"], readonly MenuItem["id"][]> = {
+const ITEM_IDS: Record<Exclude<MenuTarget["kind"], "header">, readonly MenuItem["id"][]> = {
   branch: BRANCH_ITEM_IDS,
   stash: STASH_ITEM_IDS,
   worktree: WORKTREE_ITEM_IDS,
@@ -129,17 +138,21 @@ const ITEM_IDS: Record<MenuTarget["kind"], readonly MenuItem["id"][]> = {
   section: SECTION_ITEM_IDS,
 };
 
+/** The item ids the menu of `target` may hold: its kind's, and for a header only that header's one. */
+const itemIdsOf = (target: MenuTarget): readonly MenuItem["id"][] =>
+  target.kind === "header" ? [HEADER_ITEM_IDS[target.id]] : ITEM_IDS[target.kind];
+
 /** Whether `value` is one of `ids`, narrowing it to their type. */
 const isOneOf = <Id extends string>(ids: readonly Id[], value: unknown): value is Id =>
   typeof value === "string" && (ids as readonly string[]).includes(value);
 
 /** The items of a menu whose ids are all ids of `kind`'s menu; one unknown id refuses them all. */
-function parseItems(value: unknown, kind: MenuTarget["kind"]): MenuItem[] | undefined {
+function parseItems(value: unknown, target: MenuTarget): MenuItem[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const items: MenuItem[] = [];
   for (const raw of value) {
     const item = record(raw), id = item?.["id"], label = item?.["label"];
-    if (!isOneOf(ITEM_IDS[kind], id) || typeof label !== "string") return undefined;
+    if (!isOneOf(itemIdsOf(target), id) || typeof label !== "string") return undefined;
     items.push(item?.["tone"] === "danger" ? { id, label, tone: "danger" } : { id, label });
   }
   return items;
@@ -147,7 +160,7 @@ function parseItems(value: unknown, kind: MenuTarget["kind"]): MenuItem[] | unde
 
 /** The props a menu opened with, when they are a complete menu. */
 export function parseMenuProps(value: unknown): MenuProps | undefined {
-  const p = record(value), target = parseTarget(p?.["target"]), items = target === undefined ? undefined : parseItems(p?.["items"], target.kind);
+  const p = record(value), target = parseTarget(p?.["target"]), items = target === undefined ? undefined : parseItems(p?.["items"], target);
   const root = p?.["root"], on = p?.["on"];
   if (p?.["role"] !== "menu" || typeof root !== "string" || (on !== null && typeof on !== "string") || target === undefined || items === undefined) return undefined;
   return { role: "menu", root, on, target, items };
@@ -158,6 +171,6 @@ export function pendingPick(stored: unknown, handled: number): { seq: number; pi
   const s = record(stored), p = record(s?.["pick"]), target = parseTarget(p?.["target"]);
   const seq = s?.["seq"], root = p?.["root"], on = p?.["on"], item = p?.["item"];
   if (typeof seq !== "number" || !Number.isFinite(seq) || seq <= handled) return undefined;
-  if (typeof root !== "string" || (on !== null && typeof on !== "string") || target === undefined || !isOneOf(ITEM_IDS[target.kind], item)) return undefined;
+  if (typeof root !== "string" || (on !== null && typeof on !== "string") || target === undefined || !isOneOf(itemIdsOf(target), item)) return undefined;
   return { seq, pick: { root, on, target, item } };
 }

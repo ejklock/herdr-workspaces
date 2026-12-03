@@ -215,6 +215,48 @@ describe("menu props", () => {
     assert.equal(pendingPick({ seq: 1, pick: { root: "/r", on: null, target: { kind: "section", section: "x" }, item: "stage-all" } }, 0), undefined);
   });
 
+  const headers = [
+    { target: { kind: "header", id: "branches" }, item: "new-branch" },
+    { target: { kind: "header", id: "stashes" }, item: "stash" },
+    { target: { kind: "header", id: "worktrees" }, item: "new-worktree" },
+  ] as const;
+
+  it("round-trips a header target of branches, stashes and worktrees with its one item id", () => {
+    for (const { target, item } of headers) {
+      const props = menuProps({ ...at, target, items: [{ id: item, label: "x" }] });
+      assert.deepEqual(parseMenuProps(props), props);
+    }
+  });
+
+  it("refuses an unknown header id, a header without an id and another header's item id", () => {
+    const withItems = (target: unknown, id: string) => ({ ...menuProps({ ...at, target: targets[0], items: [] }), target, items: [{ id, label: "x" }] });
+    assert.equal(parseMenuProps(withItems({ kind: "header", id: "graph" }, "new-branch")), undefined);
+    assert.equal(parseMenuProps(withItems({ kind: "header" }, "new-branch")), undefined);
+    assert.equal(parseMenuProps(withItems({ kind: "header", id: 3 }, "new-branch")), undefined);
+    for (const { target, item } of headers) {
+      for (const other of headers) if (other.item !== item) assert.equal(parseMenuProps(withItems(target, other.item)), undefined);
+    }
+  });
+
+  it("refuses a header item id on any other target and another target's item id on a header", () => {
+    const withItems = (target: unknown, id: string) => ({ ...menuProps({ ...at, target: targets[0], items: [] }), target, items: [{ id, label: "x" }] });
+    for (const { item } of headers) for (const target of [targets[0], targets[2], targets[3], targets[4], { kind: "section", section: "changes" }, { kind: "file", section: "changes", path: "a" }]) {
+      assert.equal(parseMenuProps(withItems(target, item)), undefined);
+    }
+    for (const id of ["switch", "pop", "open", "stage-all", "stage"]) assert.equal(parseMenuProps(withItems(headers[0].target, id)), undefined);
+  });
+
+  it("takes a pick on a header target with its own item and refuses another header's item, an unknown header and another target kind", () => {
+    const stored = (target: unknown, item: string) => ({ seq: 1, pick: { root: "/r", on: null, target, item } });
+    for (const { target, item } of headers) {
+      assert.deepEqual(pendingPick(stored(target, item), 0)?.pick.target, target);
+      for (const other of headers) if (other.item !== item) assert.equal(pendingPick(stored(target, other.item), 0), undefined);
+    }
+    assert.equal(pendingPick(stored({ kind: "header", id: "graph" }, "new-branch"), 0), undefined);
+    assert.equal(pendingPick(stored(targets[0], "new-branch"), 0), undefined);
+    assert.equal(pendingPick(stored(headers[0].target, "switch"), 0), undefined);
+  });
+
   it("takes a pick only when its seq is above the handled one", () => {
     const pick = { root: "/r", on: null, target: targets[0], item: "switch" };
     assert.deepEqual(pendingPick({ seq: 3, pick }, 2), { seq: 3, pick });

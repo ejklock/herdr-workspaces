@@ -1,4 +1,4 @@
-// The focused pane's repository: the current branch, the changed files with a commit box above a draggable divider (its lower panel, whose height is remembered, scrolls the Branches, Commits, Stashes, Worktrees and Graph sections); a click on a file shows it in the diff pane, a click on a branch switches to it, the branch row's buttons fetch, pull and push, a folding Commits section, open at first and read only while open, lists the current branch's commits (Outgoing and Incoming subgroups when it has an upstream, then its history 50 at a time with "Load more"), a folding Stashes section lists the stashes ("+" stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, "+" opens Herdr's worktree dialog), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"). A right-click on a branch, stash, worktree or commit opens a popup menu of that row's actions (switch, apply, pop, open, reset and the like, each with a copy of its name, path or SHA; the ones that lose work ask first), and a right-click on a Changes or Staged Changes file row or on the Changes or Staged Changes header opens its stage or unstage menu. With `props().role` of "confirm" the same mod is that confirmation dialog, and with "menu" that popup menu (both live in dialogs.ts; the shared color helpers in view-kit.ts); the Branches, Commits, Stashes, Worktrees and Graph sections are drawn by the modules in sections/, each from its data and a kit of handlers; the file sections (Merge Changes, Staged Changes, Changes) are rows of one virtual list (column-rows.ts builds them, sections/files.ts draws a row from its data alone), and the view's one click and one right-click handler for that list decide from the row's key.
+// The focused pane's repository: the current branch, the changed files with a commit box above a draggable divider (its lower panel, whose height is remembered, scrolls the Branches, Commits, Stashes, Worktrees and Graph sections); a click on a file shows it in the diff pane, a click on a branch switches to it, the branch row's buttons fetch, pull and push, a folding Commits section, open at first and read only while open, lists the current branch's commits (Outgoing and Incoming subgroups when it has an upstream, then its history 50 at a time with "Load more"), a folding Stashes section lists the stashes (its header's right-click menu stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, its header's right-click menu opens Herdr's worktree dialog), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"). A right-click on a branch, stash, worktree or commit opens a popup menu of that row's actions (switch, apply, pop, open, reset and the like, each with a copy of its name, path or SHA; the ones that lose work ask first), and a right-click on a Changes or Staged Changes file row or on the Changes or Staged Changes header opens its stage or unstage menu. With `props().role` of "confirm" the same mod is that confirmation dialog, and with "menu" that popup menu (both live in dialogs.ts; the shared color helpers in view-kit.ts); the file sections (Merge Changes, Staged Changes, Changes) are rows of one virtual list and the Branches, Commits, Stashes, Worktrees and Graph sections are rows of a second one (column-rows.ts builds the rows, the modules in sections/ draw one row from its data alone), and the view's one click and one right-click handler for each list decide from the row's key; a click on a header folds it, and the Branches, Stashes and Worktrees headers open their "New branch…", "Stash changes…" and "New worktree…" on a right-click; the branch name and stash message input rows draw above the second list while open.
 import { View, div, list } from "gpui-kit";
 import type { Context, AsyncContext } from "gpui-kit";
 import { v_flex, h_flex, v_resizable, resizable_panel, InputState, Input, Scrollbar } from "gpui-base";
@@ -13,19 +13,19 @@ import { FAILED, applyCommit, type BranchCommits, branchAtBlock, checkoutCommit,
 import type { Stash } from "./stashes.ts";
 import { removable, worktreeAction, type Worktree } from "./worktrees.ts";
 import { graphFolded, layoutGraph, toggleGraph, type Commit, type ResetMode, type Row } from "./graph.ts";
-import { PICKED_KEY, menuProps, pendingPick, findBranch, menuHeight, type BranchItemId, type CommitItemId, type StashItemId, type WorktreeItemId, type MenuItem, type MenuPick, type MenuTarget } from "./menus.ts";
+import { PICKED_KEY, menuProps, pendingPick, findBranch, menuHeight, type HeaderId, type BranchItemId, type CommitItemId, type StashItemId, type WorktreeItemId, type MenuItem, type MenuPick, type MenuTarget } from "./menus.ts";
 import { SPLIT_KEY, lowerPanelSize } from "./split.ts";
 import { emptyMessage, type FileChange } from "./status.ts";
 import { colorsOf, type Colors } from "./view-kit.ts";
 import { Confirm, Menu } from "./dialogs.ts";
-import { figure, type SectionKit } from "./sections/kit.ts";
-import { branchesSection } from "./sections/branches.ts";
+import { figure, headerRow } from "./sections/kit.ts";
+import { branchRow } from "./sections/branches.ts";
 import { columnRow } from "./sections/files.ts";
-import { clickOf, filesColumnRows, menuOf, selectionKey, type Entry, type Section } from "./column-rows.ts";
-import { commitsSection } from "./sections/commits.ts";
-import { stashesSection } from "./sections/stashes.ts";
-import { worktreesSection } from "./sections/worktrees.ts";
-import { graphSection } from "./sections/graph.ts";
+import { clickOf, filesColumnRows, menuOf, sectionClickOf, sectionMenuOf, sectionsColumnRows, selectionKey, type Entry, type Section, type SectionClick, type SectionRow } from "./column-rows.ts";
+import { commitRow, commitsMoreRow, notShownRow } from "./sections/commits.ts";
+import { stashRow } from "./sections/stashes.ts";
+import { worktreeRow } from "./sections/worktrees.ts";
+import { graphMoreRow, graphRow } from "./sections/graph.ts";
 
 /** The shared key that remembers "Always": once true, Commit with nothing staged stages all without asking. */
 const SMART_COMMIT_KEY = "editor-changes.smart-commit";
@@ -102,7 +102,7 @@ class Changes extends View {
   /** The merge, cherry-pick or revert git left unfinished in the repository. */
   private progress: Progress | undefined;
   private naming = false;
-  /** The full sha the open name row creates its branch at; none for the "+" row, which branches from HEAD. */
+  /** The full sha the open name row creates its branch at; none for the row "New branch…" opens, which branches from HEAD. */
   private startAt: string | undefined;
   /** The local branch the open name row renames; none for a row that creates one. */
   private renaming: string | undefined;
@@ -575,6 +575,7 @@ class Changes extends View {
     if (target.kind === "worktree") return this.worktreeHandlers(target.path, cx);
     if (target.kind === "file") return this.fileHandlers(target, cx);
     if (target.kind === "section") return this.sectionHandlers(target.section, cx);
+    if (target.kind === "header") return this.headerHandlers(target.id, cx);
     const reset = (mode: ResetMode) => () => this.runAction({ kind: "reset", ...at, sha: target.sha, mode }, cx);
     const commit: Record<CommitItemId, () => void> = { "copy-sha": () => cx.write_to_clipboard(target.sha), "checkout": () => this.checkout(target.sha, cx), "branch-here": () => this.branchHere(target.sha, cx), "cherry-pick": () => this.applyCommit("cherry-pick", target.sha, cx), "revert": () => this.applyCommit("revert", target.sha, cx), "reset-soft": reset("soft"), "reset-mixed": reset("mixed"), "reset-hard": reset("hard") };
     return commit;
@@ -594,6 +595,16 @@ class Changes extends View {
     if (section === "changes") return { "stage-all": () => this.stageEverything(cx) };
     if (section === "staged") return { "unstage-all": () => this.unstageEverything(cx) };
     return undefined;
+  }
+
+  /** The one action of a Branches, Stashes or Worktrees header's menu: the name row, the stash message row or Herdr's worktree dialog. */
+  private headerHandlers(id: HeaderId, cx: Context): Record<string, () => void> {
+    const handlers: Record<HeaderId, Record<string, () => void>> = {
+      branches: { "new-branch": () => this.openNaming(cx) },
+      stashes: { stash: () => this.openStashing(cx) },
+      worktrees: { "new-worktree": () => this.addWorktree(cx) },
+    };
+    return handlers[id];
   }
 
   private branchHandlers(target: { name: string; remote?: string }, cx: Context): Record<BranchItemId, () => void> | undefined {
@@ -738,17 +749,6 @@ class Changes extends View {
     this.change("unstage", (root, on) => unstageFiles(exec, root, on, paths), cx);
   }
 
-  /** The header row of a section or folder: a fold arrow, the title and its count, with `extra` at the right edge. */
-  private fold(id: string, title: string, count: number, t: Colors, indent: number, extra?: ReturnType<typeof div>) {
-    const folded = this.isFolded(id);
-    return h_flex().flex_none().h(26).items_center().pl(indent).pr(8).gap(4)
-      .child(h_flex().id(`fold-${id}`).flex_1().min_w(0).h_full().items_center().gap(6).cursor_pointer().on_click((_e, cx) => { this.handle.focus(); this.toggle(id, cx); })
-        .child(div().w(12).text_size(10).text_color(t["muted"]!).child(folded ? "▸" : "▾"))
-        .child(div().font_semibold().truncate().child(title))
-        .child(div().text_size(10).text_color(t["muted"]!).child(String(count))))
-      .when(extra !== undefined, el => el.child(extra!));
-  }
-
   /** The label of the name row: the commit the branch starts at, none for a branch from HEAD. */
   private nameLabel(): string | undefined {
     if (this.renaming !== undefined) return `Rename ${this.renaming}`;
@@ -806,28 +806,57 @@ class Changes extends View {
 
   }
 
-  /** What the section modules draw with: the colors, the header and input rows, the fold state and the handlers that reach this view. */
-  private sectionKit(t: Colors): SectionKit {
-    return {
-      t,
-      fold: (id, title, count, indent, extra) => this.fold(id, title, count, t, indent, extra),
-      isFolded: id => this.isFolded(id),
-      inputRow: (id, input, label) => this.inputRow(id, input, t, label),
-      openMenu: (target, items) => this.openMenu(target, items),
-      focus: () => this.handle.focus(),
-      idle: () => this.idle(),
-    };
+  /** One row of the sections column, drawn from its data alone; `now` is the time (Unix seconds) the ages are counted to. */
+  private sectionRow(row: SectionRow, t: Colors, now: number) {
+    switch (row.kind) {
+      case "header": return headerRow(row, t);
+      case "branch": return branchRow(row, t);
+      case "commit": return commitRow(row, t, now);
+      case "notShown": return notShownRow(row, t);
+      case "stash": return stashRow(row, t);
+      case "worktree": return worktreeRow(row, t);
+      case "graph": return graphRow(row, t, now);
+      case "more": return row.list === "commits" ? commitsMoreRow(t) : graphMoreRow(t);
+    }
   }
 
-  /** Branches, Commits, Stashes, Worktrees and Graph in their own scrolling column. */
+  /** Branches, Commits, Stashes, Worktrees and Graph in their own scrolling column: a virtual list that draws only the rows on screen, below the name and stash input rows while they are open; its one click and one right-click handler read the row's key. */
   private sections(t: Colors) {
-    const kit = this.sectionKit(t), now = Math.floor(Date.now() / 1000);
-    return v_flex().id("changes-sections").size_full().min_h(0).overflow_y_scrollbar().p(6)
-      .children(branchesSection(kit, { branches: this.branches, naming: this.naming, input: this.nameInput, nameLabel: this.nameLabel() }, { pick: (branch, cx) => this.pick(branch, cx), openNaming: cx => this.openNaming(cx), hasCurrent: () => this.branches.some(b => b.current) }))
-      .children(commitsSection(kit, { commits: this.branchCommits, current: this.branches.find(b => b.current), now }, { loadMore: cx => this.loadMoreCommits(cx) }))
-      .children(stashesSection(kit, { stashes: this.stashes, available: this.everyChange().length > 0, stashing: this.stashing, input: this.stashInput }, { openStashing: cx => this.openStashing(cx) }))
-      .children(worktreesSection(kit, this.worktrees, { openWorktree: (w, cx) => this.openWorktree(w, cx), addWorktree: cx => this.addWorktree(cx) }))
-      .children(graphSection(kit, { commits: this.commits, rows: this.rows, width: this.graphWidth, pages: this.graphPages, now }, { loadMore: cx => this.loadMore(cx) }));
+    const now = Math.floor(Date.now() / 1000);
+    const rows = sectionsColumnRows({ branches: this.branches, commits: this.branchCommits, stashes: this.stashes, worktrees: this.worktrees, graph: { commits: this.commits, rows: this.rows, width: this.graphWidth, pages: this.graphPages }, isFolded: id => this.isFolded(id) });
+    return v_flex().size_full().min_h(0)
+      .when(this.naming || this.stashing, el => el.child(this.sectionInputs(t)))
+      .child(v_flex().relative().flex_1().min_h(0)
+        .child(list("changes-sections", rows.length, i => rows[i]!.key, i => this.sectionRow(rows[i]!, t, now))
+          .on_item_click((key, cx) => {
+            const click = sectionClickOf(rows, key);
+            if (click === undefined) return;
+            this.handle.focus();
+            this.runSectionClick(click, cx);
+          })
+          .on_item_secondary_click((key, _event, _cx) => {
+            const menu = sectionMenuOf(rows, key);
+            if (menu !== undefined) this.openMenu(menu.target, menu.items);
+          })
+          .size_full().p(6))
+        .child(Scrollbar.vertical("changes-sections").absolute().inset_0()));
+  }
+
+  /** The branch name row and the stash message row, each while open, above the sections list. */
+  private sectionInputs(t: Colors) {
+    return v_flex().flex_none().px(6).pt(6)
+      .when(this.naming, el => el.child(this.inputRow("branch-name", this.nameInput, t, this.nameLabel())))
+      .when(this.stashing, el => el.child(this.inputRow("stash-message", this.stashInput, t)));
+  }
+
+  /** Runs what a click on a sections row decided: fold a header, switch to a branch, open a worktree or load one more page. */
+  private runSectionClick(click: SectionClick, cx: Context): void {
+    switch (click.kind) {
+      case "toggle": return this.toggle(click.id, cx);
+      case "pick": return this.pick(click.branch, cx);
+      case "open-worktree": return this.openWorktree(click.worktree, cx);
+      case "load-more": return click.list === "commits" ? this.loadMoreCommits(cx) : this.loadMore(cx);
+    }
   }
 
   /** The files and the commit box above a draggable divider, the sections below it; the lower height is kept in the shared key. */
