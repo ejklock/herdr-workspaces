@@ -42,6 +42,10 @@ The editor plugin has no text search across the project: finding a string means 
 
 - 2026-12-02 (session) `runSearch` passes `exec` a timeout, 600,000 ms by default (Herdr's maximum; without it `exec` stops at 30 s), and the caller may pass a shorter one; VS Code has none. Not taken: exec's 30 s default (a sparse search over a big folder could fail).
 
+- 2026-12-02 (owner) the target map's shared-key constants (`TARGETS_KEY`, `EARLIER_TARGETS_KEY`, today declared in src/changes/rows.ts and src/list/target.ts) move into src/kernel/view-targets.ts, moved by the owner because their values display masked to the session and the session never copies them; rows.ts and target.ts import them from there, and the search panel writes the same map. S3 waits for that move; S5 does not. Not taken: a separate search key that editor-diff also reads, with a precedence rule; the session moving the lines by a mechanical command.
+- 2026-12-02 (owner) the search panel is the third view of the sidebar stack in layouts/Workspaces.json, beside Files and Changes, as VS Code's Search view; it is installed only with the editor, and without the editor the installed layout has no Search view. Not taken: a fixed block below Changes; a pane opened in a tab.
+- 2026-12-02 (session) the editor publishes its unsaved files in the shared key `editor.unsaved`, a map from editor pane id to `{ path, on }` holding only panes whose text differs from the last read or save, pruned of closed panes on each write, written only when a pane's unsaved state flips (not per keystroke); the schema and its parse live in src/kernel/unsaved.ts. Not taken: keying by the copy's token (a closed copy's entry could linger); publishing the text itself.
+
 ### Acceptance
 
 - A1: Typing in the search field runs rg on the focused space's folder and machine 300 ms after the last keystroke and lists the matches grouped by file, each with its line number and a one-line preview; match case, whole word, regular expression and the include and exclude globs build rg's arguments as VS Code's `getRgArgs` does.
