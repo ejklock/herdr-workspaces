@@ -1,0 +1,46 @@
+---
+type: Issue
+title: A browser pane shows a web page by driving a separate headless Chrome
+description: A browser pane mod shows web pages by driving its own headless Chrome over the DevTools Protocol, since Herdr links no web engine.
+status: open
+timestamp: 2026-12-03T03:35:26Z
+---
+
+## 0037. A browser pane shows a web page by driving a separate headless Chrome
+
+## What / Why
+
+The owner wants web pages inside Herdr, beside the terminal and the editor. Herdr 0.1.18 links no web engine: it needs only libxcb, libxkbcommon, libgcc_s, libm, libc and ld-linux; its 261 Rust crates include no wry, tao, cef or servo (only html5ever, webp and webpki). gpui-kit's `"web_view"` is an accessibility role and draws nothing. The pane must therefore run a real browser outside Herdr and show its pixels.
+
+### Scope
+
+- In: a browser pane mod with an address bar, back, forward and reload, a page drawn from headless Chrome frames, and clicks, scrolling and typing passed through to the page.
+- Out: tabs inside one pane, downloads, devtools, extensions, and running on a space's remote machine.
+
+### Decision
+
+- 2026-12-03 The engine is a separate headless Chrome driven over the Chrome DevTools Protocol (CDP), reached through the host's `websocket` client. Rejected: a reader mode that shows only the page text (no JavaScript or forms), and opening pages in the system browser only (Herdr already does that).
+- The pane never launches the owner's installed browser or touches its profile or keychain. It starts its own Chrome (or Chrome for Testing) with a scratch `--user-data-dir`, bound to 127.0.0.1, and kills it when the pane closes.
+- Chrome runs on the machine running the Herdr app, never through `on`.
+- 2026-12-03 Owner: high performance and low resource use; closed means closed. Chrome starts only when a browser pane opens, and closing the pane kills its whole process group and removes its profile: nothing runs in the background, nothing is prewarmed. Frames are sent only while the pane is visible (screencast stopped when hidden), at a capped rate, and only when the page changes (CDP screencast sends frames on change). The lightest engine that draws a full page is preferred (chrome-headless-shell over full Chrome).
+- 2026-12-03 Owner, after the measured comparison in Risks: stay with Chrome (chrome-headless-shell). Rejected: Servo (568 MB against Chrome's 239 MB on apple.com, missing `IntersectionObserver`), NetSurf (no JavaScript, broken layout), WebKitGTK and WPE (no CDP, so frames would need a native helper; WPE has no Ubuntu 24.04 package).
+
+### Risks
+
+- Measured 2026-12-03 in Herdr 0.1.18 in Docker (Xvfb, software Vulkan), with a probe mod: chrome-headless-shell starts in 110-350 ms; CDP over the host `websocket` client to 127.0.0.1 works; screencast JPEG frames written to a hidden folder under the mod (`.frames/`, so Herdr does not reload the mod) and shown with `image()` refresh at 26-28 fps on an animation, under 1 fps on a still page (frames come only on change), about 8 fps while a 60 fps YouTube video plays; Herdr used about 300% CPU in software rendering then. Clicks through `Input.dispatchMouseEvent` with `local_position` hit the right element (apple.com navigation, a page button). apple.com and a YouTube video render and play.
+- A new image path per frame showed one blank frame in a screenshot (0 of 20 later samples): keep the previous frame drawn until the next decodes.
+- Video is not smooth through file frames (about 8 fps); audio plays from Chrome itself, not through Herdr.
+- Ubuntu 23.10+ hosts (`apparmor_restrict_unprivileged_userns=1`, as on this machine) block the sandbox of a downloaded Chrome for Testing; it needs an AppArmor profile or the SUID sandbox helper (root once), or a distribution Chrome or Chromium that ships one. Never `--no-sandbox` on real pages (the probe used it only in a disposable container).
+- dash under a tty-less `sh -c` (how `exec` runs) ignores `set -m` for a new process group, and its `kill` rejects `--`: Chrome stayed in the shell's group and the group kill failed, leaving Chrome running after `close()`. A mod reload does not call `close()` either: the reload left the old Chrome running. The pane needs a kill that works without job control, plus a sweep of its own orphans on start.
+- Lighter engines on apple.com (PSS of the whole process tree, same screen): chrome-headless-shell 239 MB, full fidelity; Servo nightly 568 MB, good layout but no `IntersectionObserver`; NetSurf 80 MB, no JavaScript and broken layout; WebKitGTK MiniBrowser not measured (its bubblewrap sandbox cannot start in the container). WPE WebKit has no Ubuntu 24.04 package and no CDP.
+
+### Acceptance
+
+- A1: Typing a URL in the pane's address bar shows the page within a few seconds; back, forward and reload work.
+- A2: Clicking, scrolling and typing in the page act on it as they would in Chrome.
+- A3: Closing the pane or quitting Herdr leaves no Chrome process and no scratch profile behind.
+- A4: Without Chrome on the machine, the pane says so and names what to install.
+
+### Plan
+
+- S1: Spike: start headless Chrome detached, connect through CDP from a mod, screencast frames into the mod's directory and show them refreshing; measure frames per second in Herdr in Docker. | files: a scratch mod | after: none
