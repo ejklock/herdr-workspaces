@@ -17,7 +17,9 @@
     "rewriteRelativeImportExtensions": true,
     "skipLibCheck": true,
     "rootDir": "src",
-    "outDir": "mods/browser"
+    "outDir": "mods/browser",
+    "paths": { "herdr": ["./types/herdr.d.ts"] }
   },
+  "files": ["./types/gpui-kit.d.ts"],
   "include": ["src/**/*.ts"]
 }

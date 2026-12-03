@@ -39,6 +39,8 @@
     "plugins/editor/mods/editor-changes/",
     "plugins/editor/mods/editor-diff/",
     "plugins/editor/mods/editor-search/",
+    "plugins/browser/bin/install-files",
+    "plugins/browser/mods/browser/",
     "!**/*.test.js",
     "!**/*.d.ts",
     "!**/jsconfig.json"
@@ -51,7 +53,7 @@
     "plugins/*"
   ],
   "scripts": {
-    "prepack": "npm run build --workspace plugins/editor",
+    "prepack": "npm run build --workspace plugins/editor && npm run build --workspace plugins/browser",
     "test": "node --test bin mods && npm test --workspaces --if-present"
   }
 }

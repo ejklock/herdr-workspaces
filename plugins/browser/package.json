@@ -5,6 +5,12 @@
   "description": "A browser pane for the Herdr desktop app that shows a page by driving a separate headless Chrome",
   "type": "module",
   "scripts": {
+    "types": "bin/copy-types",
+    "prebuild": "bin/copy-types",
+    "build": "tsc -p tsconfig.json",
+    "emit": "bin/emit",
+    "install:files": "npm run build && bin/install-files \"$HOME/.config/herdr-app\"",
+    "pretypecheck": "bin/copy-types",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
     "test": "node --test"
   },

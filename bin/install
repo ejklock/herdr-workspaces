@@ -2,24 +2,28 @@
 # Copies this repository's workspaces mod, its layout and the optional plugins into a Herdr app home.
 # Herdr draws a mod's SVGs and reloads its edits only from real files, so a link would not work; rerun
 # after each change.
-# Usage: bin/install [--without editor] <app home>
+# Usage: bin/install [--without editor] [--without browser] <app home>
 set -eu
 
 usage() {
   echo "$1" >&2
-  echo "usage: bin/install [--without editor] <app home>" >&2
+  echo "usage: bin/install [--without editor] [--without browser] <app home>" >&2
   exit 2
 }
 
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
 with_editor=1
+with_browser=1
 home_arg=
 while [ "$#" -gt 0 ]; do
   case $1 in
     --without)
       [ "$#" -ge 2 ] || usage "--without needs a plugin name"
-      [ "$2" = editor ] || usage "unknown plugin: $2"
-      with_editor=0
+      case $2 in
+        editor) with_editor=0 ;;
+        browser) with_browser=0 ;;
+        *) usage "unknown plugin: $2" ;;
+      esac
       shift 2
       ;;
     -*) usage "unknown option: $1" ;;
@@ -33,7 +37,6 @@ done
 [ -n "$home_arg" ] && [ -d "$home_arg" ] || usage "the app home must be an existing folder"
 
 home=$(cd "$home_arg" && pwd -P)
-plugin_dir="$repo/plugins/editor"
 mod_target="$home/mods/workspaces"
 layout_target="$home/layouts/Workspaces.json"
 earlier_layout="$home/layouts/workspaces.json"
@@ -49,25 +52,34 @@ points_into_repo() {
   esac
 }
 
-own_copy() {
-  [ -f "$mod_target/$marker" ] || return 1
-  case $(cat "$mod_target/$marker") in
+own_copy_at() {
+  [ ! -L "$1/$marker" ] && [ -f "$1/$marker" ] || return 1
+  case $(cat "$1/$marker") in
     "$marker_text" | /*) return 0 ;;
     *) return 1 ;;
   esac
 }
 
+own_copy() {
+  own_copy_at "$mod_target"
+}
+
 # The mod folder may be absent, an earlier link into this repository, or a copy this project made.
-check_mod() {
-  if [ -L "$mod_target" ]; then
-    points_into_repo "$mod_target" && return 0
-    echo "refusing $mod_target: a symlink pointing elsewhere" >&2
+check_mod_dir() {
+  target=$1
+  if [ -L "$target" ]; then
+    points_into_repo "$target" && return 0
+    echo "refusing $target: a symlink pointing elsewhere" >&2
     return 1
   fi
-  [ -e "$mod_target" ] || return 0
-  own_copy && return 0
-  echo "refusing $mod_target: not a copy made by herdr-workspaces" >&2
+  [ -e "$target" ] || return 0
+  own_copy_at "$target" && return 0
+  echo "refusing $target: not a copy made by herdr-workspaces" >&2
   return 1
+}
+
+check_mod() {
+  check_mod_dir "$mod_target"
 }
 
 # A plain layout file carries no marker: it counts as ours only beside a mod copy this project made. Both spellings are
@@ -201,18 +213,42 @@ without_search_block() {
   ' "$source_layout"
 }
 
-# The plugin's installer refuses a hostile target before it writes, and this runs before any workspaces
-# copy, so a refusal leaves the home untouched; a failed build stops here too. The npm package ships the plugin
-# already built, without its sources or compiler, so only a checkout builds it.
-install_editor() {
-  if [ -d "$plugin_dir/src" ]; then
-    (cd "$plugin_dir" && npm run build --silent) || { echo "refusing: the editor plugin build failed" >&2; return 1; }
+# Each plugin's installer refuses a hostile target before it writes, and all builds and target checks run
+# before any copy, so a refusal or failed build leaves the home untouched. The npm package ships plugins
+# already built, without sources or compiler, so only a checkout builds them.
+build_plugin() {
+  name=$1
+  dir="$repo/plugins/$name"
+  if [ -d "$dir/src" ]; then
+    (cd "$dir" && npm run build --silent) || { echo "refusing: the $name plugin build failed" >&2; return 1; }
   fi
-  sh "$plugin_dir/bin/install-files" "$home"
 }
 
-check_mod && check_layout && check_anchor || exit 1
-if [ "$with_editor" = 1 ]; then install_editor || exit 1; fi
+check_plugins() {
+  if [ "$with_editor" = 1 ]; then
+    for mod in editor editor-files editor-changes editor-diff editor-search; do
+      check_mod_dir "$home/mods/$mod" || return 1
+    done
+  fi
+  if [ "$with_browser" = 1 ]; then
+    check_mod_dir "$home/mods/browser" || return 1
+  fi
+}
+
+check_browser_built() {
+  for built in browser/pane/main.js browser/kernel/cdp.js; do
+    if [ ! -f "$repo/plugins/browser/mods/$built" ]; then
+      echo "the build output $repo/plugins/browser/mods/$built is missing: run npm run build first" >&2
+      return 1
+    fi
+  done
+}
+
+check_mod && check_plugins && check_layout && check_anchor || exit 1
+if [ "$with_editor" = 1 ]; then build_plugin editor || exit 1; fi
+if [ "$with_browser" = 1 ]; then build_plugin browser && check_browser_built || exit 1; fi
+if [ "$with_editor" = 1 ]; then sh "$repo/plugins/editor/bin/install-files" "$home" || exit 1; fi
+if [ "$with_browser" = 1 ]; then sh "$repo/plugins/browser/bin/install-files" "$home" || exit 1; fi
 mkdir -p "$home/mods" "$home/layouts"
 copy_mod
 copy_layout

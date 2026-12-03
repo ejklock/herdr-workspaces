@@ -73,9 +73,19 @@ mkdirSync("mods/editor-search/kernel", { recursive: true });
 writeFileSync("mods/editor-search/kernel/diff-pane.js", "built kernel/diff-pane.js");
 `;
 
-// A copy of the repository with a plugin whose build writes small files, so a test can alter the
-// source layout or the build before installing without compiling the real plugin.
-function stubRepo({ layoutText = repoLayout, build = "node build.mjs", sources = true } = {}) {
+const browserBuildScript = `
+import { mkdirSync, writeFileSync } from "node:fs";
+if (process.env.STUB_BUILD_FAILS) process.exit(1);
+writeFileSync("build-ran", "yes");
+mkdirSync("mods/browser/pane", { recursive: true });
+writeFileSync("mods/browser/pane/main.js", "built pane/main.js");
+mkdirSync("mods/browser/kernel", { recursive: true });
+writeFileSync("mods/browser/kernel/cdp.js", "built kernel/cdp.js");
+`;
+
+// A copy of the repository with plugins whose builds write small files, so a test can alter the
+// source layout or the build before installing without compiling the real plugins.
+function stubRepo({ layoutText = repoLayout, build = "node build.mjs", browserBuild = "node build.mjs", sources = true, browserSources = sources } = {}) {
   const copy = scratchDir("install-repo-");
   for (const dir of ["bin", "mods", "layouts"]) cpSync(join(repo, dir), join(copy, dir), { recursive: true });
   if (layoutText === null) rmSync(join(copy, "layouts", "Workspaces.json"));
@@ -101,7 +111,19 @@ function stubRepo({ layoutText = repoLayout, build = "node build.mjs", sources =
     mkdirSync(join(plugin, path, ".."), { recursive: true });
     writeFileSync(join(plugin, path), text);
   }
-  return { copy, plugin, script: join(copy, "bin", "install") };
+  const browserPlugin = join(copy, "plugins", "browser");
+  cpSync(join(repo, "plugins", "browser", "bin"), join(browserPlugin, "bin"), { recursive: true });
+  writeFileSync(join(browserPlugin, "package.json"), JSON.stringify({ name: "stub-browser", scripts: { build: browserBuild } }));
+  writeFileSync(join(browserPlugin, "build.mjs"), browserBuildScript);
+  if (browserSources) mkdirSync(join(browserPlugin, "src"));
+  for (const [path, text] of [
+    ["mods/browser/main.js", "export { default } from './pane/main.js';"],
+    ["mods/browser/mod.json", '{"place":"none","title":"Browser","focusable":true}'],
+  ]) {
+    mkdirSync(join(browserPlugin, path, ".."), { recursive: true });
+    writeFileSync(join(browserPlugin, path), text);
+  }
+  return { copy, plugin, browserPlugin, script: join(copy, "bin", "install") };
 }
 
 const replaceableMarkers = [
@@ -152,12 +174,12 @@ afterEach(() => {
   for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-test("with no flag the workspaces, editor, editor-files, editor-changes, editor-diff and editor-search mods are copied as real folders each carrying its marker", () => {
+test("with no flag the workspaces, editor, editor-files, editor-changes, editor-diff, editor-search and browser mods are copied as real folders each carrying its marker", () => {
   const home = freshHome();
   const stub = stubRepo();
   const run = install(home, { installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
-  for (const mod of ["workspaces", "editor", "editor-files", "editor-changes", "editor-diff", "editor-search"]) {
+  for (const mod of ["workspaces", "editor", "editor-files", "editor-changes", "editor-diff", "editor-search", "browser"]) {
     const dir = join(home, "mods", mod);
     assert.equal(lstatSync(dir).isSymbolicLink(), false);
     assert.equal(readFileSync(join(dir, ".installed-from"), "utf8"), "herdr-workspaces");
@@ -176,6 +198,9 @@ test("with no flag the workspaces, editor, editor-files, editor-changes, editor-
   assert.equal(readFileSync(join(home, "mods", "editor-search", "search", "main.js"), "utf8"), "built search/main.js");
   assert.equal(readFileSync(join(home, "mods", "editor-search", "kernel", "diff-pane.js"), "utf8"), "built kernel/diff-pane.js");
   assert.ok(existsSync(join(home, "mods", "editor-search", "mod.json")));
+  assert.equal(readFileSync(join(home, "mods", "browser", "pane", "main.js"), "utf8"), "built pane/main.js");
+  assert.equal(readFileSync(join(home, "mods", "browser", "kernel", "cdp.js"), "utf8"), "built kernel/cdp.js");
+  assert.ok(existsSync(join(home, "mods", "browser", "mod.json")));
 });
 
 test("the installed layout swaps only the Files, Changes and Search mods to editor-files, editor-changes and editor-search", () => {
@@ -338,10 +363,36 @@ test("the workspaces mod is copied without test files", () => {
   assert.ok(!existsSync(join(mod, "lib.test.js")));
 });
 
-test("without editor installs only the workspaces mod and the layout on the shipped Files and Changes mods with no search block, building nothing", () => {
+test("without editor skips editor while still installing workspaces and browser", () => {
   const home = freshHome();
   const stub = stubRepo();
   const run = install(home, { args: ["--without", "editor"], installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(readdirSync(join(home, "mods")).sort(), ["browser", "workspaces"]);
+  assert.equal(readFileSync(join(home, "mods", "workspaces", ".installed-from"), "utf8"), "herdr-workspaces");
+  assert.equal(readFileSync(join(home, "mods", "browser", ".installed-from"), "utf8"), "herdr-workspaces");
+  assert.equal(installedLayout(home), shippedLayout);
+  assert.deepEqual(sidebarViews(installedLayout(home)), [["sidebar-spaces", undefined], ["files", "files"], ["changes", "changes"]]);
+  assert.ok(!installedLayout(home).includes("search"));
+  assert.ok(!existsSync(join(stub.plugin, "build-ran")));
+  assert.ok(existsSync(join(stub.browserPlugin, "build-ran")));
+});
+
+test("without browser skips browser while installing workspaces and editor mods", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  const run = install(home, { args: ["--without", "browser"], installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(readdirSync(join(home, "mods")).sort(), ["editor", "editor-changes", "editor-diff", "editor-files", "editor-search", "workspaces"]);
+  assert.ok(existsSync(join(stub.plugin, "build-ran")));
+  assert.ok(!existsSync(join(stub.browserPlugin, "build-ran")));
+  assert.match(installedLayout(home), /"mod": "editor-files"/);
+});
+
+test("without editor and without browser installs only the workspaces mod and shipped layout, building nothing", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  const run = install(home, { args: ["--without", "editor", "--without", "browser"], installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(readdirSync(join(home, "mods")), ["workspaces"]);
   assert.equal(readFileSync(join(home, "mods", "workspaces", ".installed-from"), "utf8"), "herdr-workspaces");
@@ -349,6 +400,7 @@ test("without editor installs only the workspaces mod and the layout on the ship
   assert.deepEqual(sidebarViews(installedLayout(home)), [["sidebar-spaces", undefined], ["files", "files"], ["changes", "changes"]]);
   assert.ok(!installedLayout(home).includes("search"));
   assert.ok(!existsSync(join(stub.plugin, "build-ran")));
+  assert.ok(!existsSync(join(stub.browserPlugin, "build-ran")));
 });
 
 test("a rerun over its own copy keeps every marker as the project name", () => {
@@ -357,7 +409,7 @@ test("a rerun over its own copy keeps every marker as the project name", () => {
   assert.equal(install(home, { installScript: stub.script }).status, 0);
   const run = install(home, { installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
-  for (const mod of ["workspaces", "editor", "editor-files", "editor-changes", "editor-diff", "editor-search"]) {
+  for (const mod of ["workspaces", "editor", "editor-files", "editor-changes", "editor-diff", "editor-search", "browser"]) {
     assert.equal(readFileSync(join(home, "mods", mod, ".installed-from"), "utf8"), "herdr-workspaces");
   }
 });
@@ -370,7 +422,7 @@ test("without editor leaves the editor, editor-files, editor-changes, editor-dif
   writeFileSync(join(stub.plugin, "mods", "editor", "main.js"), "changed after the first install");
   const run = install(home, { args: ["--without", "editor"], installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(readdirSync(join(home, "mods")).sort(), ["editor", "editor-changes", "editor-diff", "editor-files", "editor-search", "workspaces"]);
+  assert.deepEqual(readdirSync(join(home, "mods")).sort(), ["browser", "editor", "editor-changes", "editor-diff", "editor-files", "editor-search", "workspaces"]);
   assert.equal(readFileSync(join(home, "mods", "editor", "main.js"), "utf8"), "export { default } from './editor/main.js';");
   assert.ok(existsSync(join(home, "mods", "editor-files", "files", "main.js")));
   assert.ok(existsSync(join(home, "mods", "editor-changes", "list", "main.js")));
@@ -559,7 +611,7 @@ test("no app home, two app homes and an app home that is not a folder are refuse
   assertNothingWritten(other);
 });
 
-for (const mod of ["editor", "editor-files", "editor-changes", "editor-diff", "editor-search"]) {
+for (const mod of ["editor", "editor-files", "editor-changes", "editor-diff", "editor-search", "browser"]) {
   test(`a ${mod} link pointing outside the repository is refused and nothing is written`, () => {
     const home = freshHome();
     const elsewhere = scratchDir("install-elsewhere-");
@@ -669,32 +721,38 @@ test("an install from a second checkout replaces the copy made from the first an
   assert.equal(readFileSync(join(home, "mods", "workspaces", "main.js"), "utf8"), "from second");
   assert.equal(readFileSync(join(home, "mods", "editor-files", "main.js"), "utf8"), "from second");
   assert.equal(readFileSync(join(home, "mods", "editor-changes", "main.js"), "utf8"), "from second");
-  for (const mod of ["workspaces", "editor", "editor-files", "editor-changes", "editor-diff", "editor-search"]) {
+  for (const mod of ["workspaces", "editor", "editor-files", "editor-changes", "editor-diff", "editor-search", "browser"]) {
     assert.equal(readFileSync(join(home, "mods", mod, ".installed-from"), "utf8"), "herdr-workspaces");
   }
 });
 
 test("a plugin build that fails stops the install before any copy", () => {
-  const home = freshHome();
-  const run = install(home, { installScript: stubRepo({ build: "exit 1" }).script });
-  assert.notEqual(run.status, 0);
-  assertNothingWritten(home);
+  for (const opts of [{ build: "exit 1" }, { browserBuild: "exit 1" }]) {
+    const home = freshHome();
+    const run = install(home, { installScript: stubRepo(opts).script });
+    assert.notEqual(run.status, 0);
+    assertNothingWritten(home);
+  }
 });
 
-test("a copy without the editor sources installs the editor's built output and runs no build", () => {
+test("a copy without the editor or browser sources installs the prebuilt output and runs no build", () => {
   const home = freshHome();
   const stub = stubRepo({ sources: false });
   assert.equal(spawnSync("node", ["build.mjs"], { cwd: stub.plugin }).status, 0);
+  assert.equal(spawnSync("node", ["build.mjs"], { cwd: stub.browserPlugin }).status, 0);
   rmSync(join(stub.plugin, "build-ran"));
+  rmSync(join(stub.browserPlugin, "build-ran"));
   const run = install(home, { installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
   assert.ok(!existsSync(join(stub.plugin, "build-ran")));
+  assert.ok(!existsSync(join(stub.browserPlugin, "build-ran")));
   assert.equal(readFileSync(join(home, "mods", "editor", "editor", "main.js"), "utf8"), "built editor/main.js");
   assert.equal(readFileSync(join(home, "mods", "editor-diff", "changes", "pane.js"), "utf8"), "built changes/pane.js");
+  assert.equal(readFileSync(join(home, "mods", "browser", "pane", "main.js"), "utf8"), "built pane/main.js");
   assert.match(installedLayout(home), /"mod": "editor-files"/);
 });
 
-test("a copy without the editor sources or its built output is refused before any copy", () => {
+test("a copy without the editor or browser sources or built output is refused before any copy", () => {
   const home = freshHome();
   const stub = stubRepo({ sources: false });
   const run = install(home, { installScript: stub.script });
@@ -702,6 +760,13 @@ test("a copy without the editor sources or its built output is refused before an
   assert.match(run.stderr, /build output .* is missing/);
   assert.ok(!existsSync(join(stub.plugin, "build-ran")));
   assertNothingWritten(home);
+
+  const browserMissing = freshHome();
+  const stubBrowserMissing = stubRepo({ browserSources: false });
+  const runBrowser = install(browserMissing, { installScript: stubBrowserMissing.script });
+  assert.notEqual(runBrowser.status, 0);
+  assert.match(runBrowser.stderr, /build output .* is missing/);
+  assertNothingWritten(browserMissing);
 });
 
 // The real build reads Herdr's type files from the app home, which a machine without Herdr, such as a CI runner, lacks.
@@ -713,8 +778,8 @@ test("the real repository installs every mod with its built output", { skip: !he
   const run = install(home);
   assert.equal(run.status, 0, run.stderr);
   const mods = join(home, "mods");
-  assert.deepEqual(readdirSync(mods).sort(), ["editor", "editor-changes", "editor-diff", "editor-files", "editor-search", "workspaces"]);
-  for (const path of ["editor/editor/main.js", "editor/format/index.js", "editor-files/files/main.js", "editor-files/icons", "editor-changes/list/main.js", "editor-changes/list/sections/commits.js", "editor-changes/vendor/vscode-scm-history.js", "editor-changes/kernel/git.js", "editor-diff/changes/pane.js", "editor-search/search/main.js", "editor-search/kernel/diff-pane.js", "workspaces/main.js"]) {
+  assert.deepEqual(readdirSync(mods).sort(), ["browser", "editor", "editor-changes", "editor-diff", "editor-files", "editor-search", "workspaces"]);
+  for (const path of ["browser/pane/main.js", "browser/kernel/cdp.js", "editor/editor/main.js", "editor/format/index.js", "editor-files/files/main.js", "editor-files/icons", "editor-changes/list/main.js", "editor-changes/list/sections/commits.js", "editor-changes/vendor/vscode-scm-history.js", "editor-changes/kernel/git.js", "editor-diff/changes/pane.js", "editor-search/search/main.js", "editor-search/kernel/diff-pane.js", "workspaces/main.js"]) {
     assert.ok(existsSync(join(mods, path)), path);
   }
   assert.match(installedLayout(home), /"mod": "editor-files"/);

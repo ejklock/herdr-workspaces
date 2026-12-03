@@ -1,0 +1,9 @@
+node_modules
+coverage/
+/types/
+mods/browser/*.js
+!mods/browser/main.js
+mods/browser/kernel/
+mods/browser/pane/
+mods/browser/*.d.ts
+mods/browser/jsconfig.json

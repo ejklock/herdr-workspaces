@@ -51,7 +51,7 @@ Or from npm, with Node installed and no clone:
 npx @ejklock/herdr-workspaces ~/.config/herdr-app
 ```
 
-The package runs the same `bin/install`, takes the same `--without editor` flag, and carries the editor plugin already built, so it needs neither TypeScript nor Herdr's type files. Run it again to update.
+The package runs the same `bin/install`, takes the same `--without editor` and `--without browser` flags, and carries the editor and browser plugins already built, so it needs neither TypeScript nor Herdr's type files. Run it again to update.
 
 Or by hand, from a clone of this repository:
 
@@ -68,21 +68,26 @@ link, a layout file it did not make), checking every target and the source layou
 
 ## Plugins
 
-`bin/install` also installs the editor plugin from `plugins/editor/` by default; `bin/install --without editor
-<app home>` skips it, builds nothing and leaves any editor, `editor-files`, `editor-changes`, `editor-diff` or `editor-search` copy already in the app home
-untouched (the layout then goes back to Herdr's `files` and `changes`). The plugin adds:
+`bin/install` also installs the editor plugin from `plugins/editor/` and the browser plugin from `plugins/browser/` by default:
+
+- `bin/install --without editor <app home>` skips `plugins/editor/`, builds nothing for it and leaves any `editor`, `editor-files`, `editor-changes`, `editor-diff` or `editor-search` copy already in the app home untouched (the layout then goes back to Herdr's `files` and `changes`).
+- `bin/install --without browser <app home>` skips `plugins/browser/`, builds nothing for it and leaves any `browser` copy already in the app home untouched.
+- Both flags can be combined (`bin/install --without editor --without browser <app home>`) to install only `workspaces`.
+
+The plugins add:
 
 - `editor`: an editable file editor pane (save, formatters, conflict handling).
 - `editor-files`: the file tree in the left sidebar's Files view, whose click opens a file in the editor, with a colored icon for each file type.
 - `editor-changes`: the list of changed files in the left sidebar's Changes view, whose click opens the file in `editor-diff`.
 - `editor-diff`: a side-by-side diff pane of one file, HEAD against the working tree, or a file shown read-only at a match with the match highlighted.
 - `editor-search`: the left sidebar's Search view: it searches the focused space's folder with ripgrep (`rg`, which must be installed on the machine the space lives on) as you type, with match case, whole word and regular expression toggles and include and exclude globs, lists the matches by file, and opens a clicked match in `editor-diff`. With `--without editor` the installed layout has no Search block.
+- `browser`: a live web browser pane that drives a separate headless Chrome (or Chromium / Microsoft Edge) over CDP (`plugins/browser/README.md`).
 
-The plugin is TypeScript, so installing it from a clone needs Node and the `typescript` package (`npm install` at the
-root of this repository) to build; the workspaces mod needs neither, and the npm package ships the plugin built. The build reads Herdr's type files from the app home (`HERDR_APP_HOME`, else `~/.config/herdr-app`).
-Its icons keep their own licenses:
+Both plugins are TypeScript, so installing from a clone needs Node and the `typescript` package (`npm install` at the
+root of this repository) to build; the workspaces mod needs neither, and the npm package ships both plugins built. Each build reads Herdr's type files from the app home (`HERDR_APP_HOME`, else `~/.config/herdr-app`).
+The editor icons keep their own licenses:
 `plugins/editor/mods/editor-files/LICENSE-herdr-file-icons.txt` (Apache-2.0) and
-`plugins/editor/mods/editor-files/icons/LICENSE-material-icon-theme.txt` (MIT). See `plugins/editor/README.md`
+`plugins/editor/mods/editor-files/icons/LICENSE-material-icon-theme.txt` (MIT). See `plugins/editor/README.md` and `plugins/browser/README.md`
 for what each mod does.
 
 If you used the old `herdr-editor` repository, with a link or a copy of its `editor` or `my-files` mod in
@@ -151,7 +156,7 @@ bin/install <scratch app home>
 herdr-app check <scratch app home>/mods/workspaces
 ```
 
-A release is a `vX.Y.Z` tag, a GitHub release and the npm version `X.Y.Z`. Set `version` in `package.json` (the lockfile follows with `npm install --package-lock-only`), merge, then push the tag: `.github/workflows/release.yml` checks the tag against the version, runs the tests, installs the packed package into a scratch app home, creates the GitHub release and stages the version on npm through trusted publishing, to be approved with 2FA (`npm stage approve`, or the Staged Packages tab on npmjs.com). The runner has no Herdr, so it writes the editor's JavaScript with `npm run emit -w plugins/editor` (no type check, same output); the type check runs with the full build, on a machine with Herdr, before the merge.
+A release is a `vX.Y.Z` tag, a GitHub release and the npm version `X.Y.Z`. Set `version` in `package.json` (the lockfile follows with `npm install --package-lock-only`), merge, then push the tag: `.github/workflows/release.yml` checks the tag against the version, runs the tests, installs the packed package into a scratch app home, creates the GitHub release and stages the version on npm through trusted publishing, to be approved with 2FA (`npm stage approve`, or the Staged Packages tab on npmjs.com). The runner has no Herdr, so it writes the plugins' JavaScript with `npm run emit -w plugins/editor` and `npm run emit -w plugins/browser` (no type check, same output); the type check runs with the full build, on a machine with Herdr, before the merge.
 
 `RECIPE.md` is the brief another agent can build the layout from.
 
