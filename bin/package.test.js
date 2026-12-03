@@ -27,6 +27,8 @@ test("the npm package carries both installers, the launcher, the layout and ever
     "plugins/editor/mods/editor-files/LICENSE-herdr-file-icons.txt",
     "plugins/editor/mods/editor-changes/mod.json",
     "plugins/editor/mods/editor-diff/mod.json",
+    "plugins/editor/mods/editor-search/mod.json",
+    "plugins/editor/mods/editor-search/main.js",
     "LICENSE",
     "README.md",
   ]) {

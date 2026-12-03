@@ -8,7 +8,7 @@
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *
  *  Differences from upstream: the whole output is parsed in one call and returned, not streamed through an
- *  event emitter; Buffer and StringDecoder are TextEncoder and TextDecoder; a path is a string; context lines
+ *  event emitter; Buffer and StringDecoder are the host's `buffer` module Buffer; a path is a string; context lines
  *  are not read (no search asks for them); the byte offsets index the bytes rg printed, so a line with invalid
  *  UTF-8 keeps its columns; a final line without a line break (the output was cut) is dropped and marks the
  *  result truncated.
@@ -32,21 +32,22 @@ export type ParseResult = { matches: LineMatch[]; truncated: boolean };
 type BytesOrText = { bytes: string } | { text: string };
 type RgSubmatch = { match: BytesOrText; start: number; end: number };
 type RgMatchData = { path: BytesOrText; lines: BytesOrText; line_number: number; submatches: RgSubmatch[] };
+import { Buffer } from "buffer";
 
 const SEARCH_ELIDED_PREFIX = "⟪ ";
 const SEARCH_ELIDED_SUFFIX = " characters skipped ⟫";
 const SEARCH_ELIDED_MIN_LEN = (SEARCH_ELIDED_PREFIX.length + SEARCH_ELIDED_SUFFIX.length + 5) * 2;
 
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
-
 function bytesOf(field: BytesOrText): Uint8Array {
-  if ("bytes" in field) return Uint8Array.from(atob(field.bytes), char => char.charCodeAt(0));
-  return encoder.encode(field.text);
+  return "bytes" in field ? Buffer.from(field.bytes, "base64") : Buffer.from(field.text, "utf8");
 }
 
+/** The text of bytes, or of the part from `start` to `end`; invalid UTF-8 becomes U+FFFD. */
+// Herdr's typed arrays refuse an undefined index, so both ends are always numbers
+const decode = (bytes: Uint8Array, start = 0, end = bytes.length): string => Buffer.from(bytes.subarray(start, end)).toString("utf8");
+
 /** The whole text of a field; invalid UTF-8 becomes U+FFFD. */
-const textOf = (field: BytesOrText): string => decoder.decode(bytesOf(field));
+const textOf = (field: BytesOrText): string => decode(bytesOf(field));
 
 /** How many line breaks a text holds and how long the text after the last one is. */
 function getNumLinesAndLastNewlineLength(text: string): { numLines: number; lastLineLength: number } {
@@ -104,7 +105,7 @@ function preview(text: string, ranges: Range[], options: PreviewOptions): { prev
 function lineMatch(data: RgMatchData, path: string, counter: { count: number; hit: boolean; max: number }, options: PreviewOptions): LineMatch | undefined {
   const lineNumber = data.line_number - 1;
   const fullBytes = bytesOf(data.lines);
-  const fullText = decoder.decode(fullBytes);
+  const fullText = decode(fullBytes);
 
   // Some regexes match a line yet rg prints no submatch for it: show the first character, or nothing for an empty line
   const submatches = data.submatches.length
@@ -118,7 +119,7 @@ function lineMatch(data: RgMatchData, path: string, counter: { count: number; hi
     counter.count++;
     if (counter.count >= counter.max) counter.hit = true; // finish this line, then stop
 
-    const between = getNumLinesAndLastNewlineLength(decoder.decode(fullBytes.slice(prevEnd, submatch.start)));
+    const between = getNumLinesAndLastNewlineLength(decode(fullBytes, prevEnd, submatch.start));
     const startColumn = between.numLines > 0 ? between.lastLineLength : between.lastLineLength + prevEndColumn;
     const matched = getNumLinesAndLastNewlineLength(textOf(submatch.match));
     const startLine = between.numLines + prevEndLine;

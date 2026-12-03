@@ -18,7 +18,7 @@ A Herdr app layout and mod (`workspaces`) that groups your spaces into workspace
 - Agent status (working, blocked, done, idle), sub-agents, git branch and ahead/behind next to each space, a status bar with machine, branch and agent counts.
 - The workspace store is one JSON file shared by every window of the app home.
 - "Open in new window" in the workspace popup opens the active workspace, or Default, in a new Herdr window; the popup closes at once and the window opens from the sidebar header. That window shows the workspace selected with its first listed space focused, and uses this home's workspace store. Each workspace has one window home, `~/.config/herdr-app-windows/<workspace id>` (Default: `_default`), reused on every open. If that window is already running, you get a notification and nothing else happens.
-- The sidebar header is one row: the workspace chip on the left and the Spaces, Files and Changes icons on the right (in the narrow rail, the workspace icon over the shown view's icon). The chip, each view icon and "Open in new window" show a tooltip on hover. While the layout is shown, the tab bar's Files and Changes buttons are hidden by setting the shared key `workspace.panels` to `[]` (global to the app home).
+- The sidebar header is one row: the workspace chip on the left and the Spaces, Files and Changes icons on the right, followed by a Search icon when the installed layout has the Search block (in the narrow rail, the workspace icon over the shown view's icon). The chip, each view icon and "Open in new window" show a tooltip on hover. While the layout is shown, the tab bar's Files and Changes buttons are hidden by setting the shared key `workspace.panels` to `[]` (global to the app home).
 
 ## Screenshots
 
@@ -62,20 +62,21 @@ bin/install ~/.config/herdr-app
 The script copies `mods/workspaces` (without tests and editor files) and `layouts/Workspaces.json` (replacing an earlier `workspaces.json` it installed) into
 the app home; Herdr draws a mod's icons and reloads its edits only from real files, not links. Rerun it
 after each change: Herdr picks the edit up in the open window. The copy carries a `.installed-from` file
-naming the project (`herdr-workspaces`), not the checkout. The layout's left-sidebar Files and Changes views use the `editor-files` and `editor-changes` mods when the editor
-plugin is installed (the default), and Herdr's `files` and `changes` with `--without editor`. The tab bar uses the `auto-tabs` mod when the app home has a `mods/auto-tabs` folder at install (se-configs installs it; this repository does not ship it) and Herdr's `tabs` otherwise, with or without `--without editor`. A rerun replaces a copy made from any checkout of the project (an earlier marker holding a checkout path counts too) or an earlier link into this repository and refuses anything else (another folder, a foreign
+naming the project (`herdr-workspaces`), not the checkout. The layout's left-sidebar Files, Changes and Search views use the `editor-files`, `editor-changes` and `editor-search` mods when the editor
+plugin is installed (the default); with `--without editor` they use Herdr's `files` and `changes` and the Search block is left out. The tab bar uses the `auto-tabs` mod when the app home has a `mods/auto-tabs` folder at install (se-configs installs it; this repository does not ship it) and Herdr's `tabs` otherwise, with or without `--without editor`. A rerun replaces a copy made from any checkout of the project (an earlier marker holding a checkout path counts too) or an earlier link into this repository and refuses anything else (another folder, a foreign
 link, a layout file it did not make), checking every target and the source layout before writing any. After updating from an install that used the earlier `workspaces` layout, pick Workspaces once in Settings; this starts Herdr's per-layout clicks (sidebar width, the layout's theme picks) fresh.
 
 ## Plugins
 
 `bin/install` also installs the editor plugin from `plugins/editor/` by default; `bin/install --without editor
-<app home>` skips it, builds nothing and leaves any editor, `editor-files`, `editor-changes` or `editor-diff` copy already in the app home
+<app home>` skips it, builds nothing and leaves any editor, `editor-files`, `editor-changes`, `editor-diff` or `editor-search` copy already in the app home
 untouched (the layout then goes back to Herdr's `files` and `changes`). The plugin adds:
 
 - `editor`: an editable file editor pane (save, formatters, conflict handling).
 - `editor-files`: the file tree in the left sidebar's Files view, whose click opens a file in the editor, with a colored icon for each file type.
 - `editor-changes`: the list of changed files in the left sidebar's Changes view, whose click opens the file in `editor-diff`.
-- `editor-diff`: a side-by-side diff pane of one file, HEAD against the working tree.
+- `editor-diff`: a side-by-side diff pane of one file, HEAD against the working tree, or a file shown read-only at a match with the match highlighted.
+- `editor-search`: the left sidebar's Search view: it searches the focused space's folder with ripgrep (`rg`, which must be installed on the machine the space lives on) as you type, with match case, whole word and regular expression toggles and include and exclude globs, lists the matches by file, and opens a clicked match in `editor-diff`. With `--without editor` the installed layout has no Search block.
 
 The plugin is TypeScript, so installing it from a clone needs Node and the `typescript` package (`npm install` at the
 root of this repository) to build; the workspaces mod needs neither, and the npm package ships the plugin built. The build reads Herdr's type files from the app home (`HERDR_APP_HOME`, else `~/.config/herdr-app`).

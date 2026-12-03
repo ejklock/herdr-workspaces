@@ -12,7 +12,23 @@ const VIEW_FILES = new Set([
   "changes/pane.ts", // the diff pane's screen
   "list/main.ts", // the changes list pane's screen
   "list/dialogs.ts", // the list's overlay dialogs
+  "search/main.ts", // the search view's screen
 ]);
+
+// The modules the host provides: only a view file imports them, and the list's row drawing files import the two UI kits.
+const HOST_MODULES = ["herdr", "gpui-kit", "gpui-base"];
+const ROW_DRAWING_FOLDER = "list/sections/";
+
+/**
+ * Whether a source file may import a host module.
+ *
+ * @param {string} path - The importing file, relative to `src`.
+ * @param {string} specifier - One of HOST_MODULES.
+ * @returns {boolean} True for a view file, and for a row drawing file importing a UI kit rather than "herdr".
+ */
+function mayImportHost(path: string, specifier: string): boolean {
+  return VIEW_FILES.has(path) || (path.startsWith(ROW_DRAWING_FOLDER) && specifier !== "herdr");
+}
 
 // The arm each source folder belongs to; a folder missing here is a violation until it is added on purpose.
 const ARM_OF: Record<string, string> = { editor: "editor", format: "editor", files: "editor", search: "editor", list: "version-control", changes: "version-control" };
@@ -91,6 +107,31 @@ function armOf(path: string): string | undefined {
 }
 
 /**
+ * The rule an import breaks in the vendor folder, if any: vendor code imports only vendor code, bare modules, and the one type its typing describes.
+ *
+ * @param {string} path - The importing vendor file, relative to `src`.
+ * @param {string | undefined} target - The resolved relative target, undefined for a bare specifier.
+ * @returns {string | undefined} What is wrong with the import, or undefined when it is allowed.
+ */
+function vendorBreach(path: string, target: string | undefined): string | undefined {
+  const typing = path === VENDOR_TYPING.file && target === VENDOR_TYPING.target;
+  return target === undefined || folderOf(target) === "vendor" || typing ? undefined : "is outside the vendor code";
+}
+
+/**
+ * The rule a bare specifier breaks outside the kernel (which rejects every one), if any: a host module outside the files that may import it, or `buffer` outside the search arm.
+ *
+ * @param {string} path - The importing file, relative to `src`.
+ * @param {string} specifier - The module specifier it imports.
+ * @returns {string | undefined} What is wrong with the import, or undefined when it is allowed.
+ */
+function bareBreach(path: string, specifier: string): string | undefined {
+  if (HOST_MODULES.includes(specifier) && !mayImportHost(path, specifier)) return "is imported outside a view file";
+  if (specifier === "buffer" && folderOf(path) !== "search") return "is imported outside the search arm";
+  return undefined;
+}
+
+/**
  * The rule a single import breaks, if any.
  *
  * @param {string} path - The importing file, relative to `src`, in a known folder.
@@ -100,12 +141,21 @@ function armOf(path: string): string | undefined {
 function breach(path: string, specifier: string): string | undefined {
   const folder = folderOf(path);
   const target = specifier.startsWith(".") ? posix.normalize(posix.join(posix.dirname(path), specifier)) : undefined;
-  if (specifier === "herdr" && folder !== "kernel" && !VIEW_FILES.has(path)) return "is imported outside a view file";
+  const bare = folder === "kernel" ? undefined : bareBreach(path, specifier);
+  if (bare !== undefined) return bare;
   if (folder === "kernel") return target !== undefined && folderOf(target) === "kernel" ? undefined : "is outside the kernel";
-  if (folder === "vendor") {
-    const typing = path === VENDOR_TYPING.file && target === VENDOR_TYPING.target;
-    return target === undefined || folderOf(target) === "vendor" || typing ? undefined : "is outside the vendor code";
-  }
+  if (folder === "vendor") return vendorBreach(path, target);
+  return armBreach(path, target);
+}
+
+/**
+ * The rule a relative import breaks in an arm's folder, if any: it may reach the kernel and its own arm, nothing else.
+ *
+ * @param {string} path - The importing file, relative to `src`.
+ * @param {string | undefined} target - The resolved relative target, undefined for a bare specifier.
+ * @returns {string | undefined} What is wrong with the import, or undefined when it is allowed.
+ */
+function armBreach(path: string, target: string | undefined): string | undefined {
   if (target === undefined || folderOf(target) === "kernel") return undefined;
   if (!isKnownFolder(folderOf(target))) return UNKNOWN_FOLDER;
   const owner = armOf(target);
@@ -162,6 +212,32 @@ describe("import rule", () => {
     assert.deepEqual(violations("list/sections/x.ts", 'import { a } from "herdr";'), flagged);
     assert.deepEqual(violations("list/sections/x.ts", 'import type { A } from "herdr";'), flagged);
     assert.deepEqual(violations("list/sections/x.ts", 'const m = await import("herdr");'), flagged);
+  });
+
+  it("flags herdr, gpui-kit and gpui-base imported outside a view file in every arm", () => {
+    for (const path of ["search/panel.ts", "editor/x.ts", "files/x.ts", "list/x.ts", "changes/x.ts", "format/x.ts"]) {
+      for (const host of ["herdr", "gpui-kit", "gpui-base"]) {
+        assert.deepEqual(violations(path, `import { a } from "${host}";`), [`${path}: "${host}" is imported outside a view file`], `${path} ${host}`);
+      }
+    }
+  });
+
+  it("lets the list's row drawing files import the UI kits but not herdr", () => {
+    assert.deepEqual(violations("list/sections/files.ts", 'import { div } from "gpui-kit";\nimport { h_flex } from "gpui-base";'), []);
+    assert.deepEqual(violations("list/sections/files.ts", 'import { spaces } from "herdr";'), ['list/sections/files.ts: "herdr" is imported outside a view file']);
+  });
+
+  it("allows gpui-kit and gpui-base in a view file", () => {
+    assert.deepEqual(violations("search/main.ts", 'import { div } from "gpui-kit";\nimport { h_flex } from "gpui-base";'), []);
+  });
+
+  it("allows buffer under search and nowhere else", () => {
+    assert.deepEqual(violations("search/rg-parser.ts", 'import { Buffer } from "buffer";'), []);
+    assert.deepEqual(violations("search/main.ts", 'import { Buffer } from "buffer";'), []);
+    for (const path of ["editor/x.ts", "files/x.ts", "list/x.ts", "changes/x.ts", "format/x.ts", "vendor/x.ts"]) {
+      assert.deepEqual(violations(path, 'import { Buffer } from "buffer";'), [`${path}: "buffer" is imported outside the search arm`], path);
+    }
+    assert.deepEqual(violations("kernel/x.ts", 'import { Buffer } from "buffer";'), ['kernel/x.ts: "buffer" is outside the kernel']);
   });
 
   it("allows herdr in a view file", () => {

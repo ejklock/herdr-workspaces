@@ -11,6 +11,7 @@
  *  stops writing when the pipe closes, and its own exit code is hidden behind `head`'s); the
  *  exclude-exception second run and the symlink-loop re-run are not ported.
  */
+import { Buffer } from "buffer";
 import type { Exec, Machine } from "../kernel/exec.ts";
 import { getRgArgs } from "./rg-args.ts";
 import type { SearchOptions, SearchQuery } from "./rg-args.ts";
@@ -80,7 +81,7 @@ function groupByFile(matches: LineMatch[]): FileMatches[] {
  * Searches `root` on a machine with the system `rg`, as VS Code's text search does, and returns the matches grouped
  * by file. The command is `sh -c` with every user part single-quote escaped; the missing `rg` is found in the same
  * script, and stdout is cut at `OUTPUT_CAP_BYTES` and stderr at 1,000,000 bytes (the rest of stderr is drained so rg
- * is never cut off by it). When the stdout pipe closes rg stops writing; the exit code exec sees is `head`'s, so only 127 is read from it.
+ * is never cut off by it). When the stdout pipe closes rg stops writing; the exit code exec sees is `head`'s unless the rg check exits 127, so only 127 is read from it.
  *
  * @param exec - Runs the command.
  * @param root - The folder to search, also the working directory.
@@ -104,7 +105,7 @@ export async function runSearch(exec: Exec, root: string, query: SearchQuery, op
     // Searching a regular expression gets longer previews, as in VS Code's search view
     const preview = { charsPerLine: query.isRegExp ? 10_000 : 1000 };
     const { matches, truncated } = parseRgOutput(stdout, root, MAX_RESULTS, preview);
-    const cut = new TextEncoder().encode(stdout).length >= OUTPUT_CAP_BYTES;
+    const cut = Buffer.from(stdout, "utf8").length >= OUTPUT_CAP_BYTES;
     return { kind: "results", files: groupByFile(matches), truncated: truncated || cut };
   } catch (error) {
     return { kind: "error", message: error instanceof Error ? error.message : String(error) };

@@ -1,7 +1,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, run, props, window, shared, setShared, updates, layout, openOverlay } from "herdr";
-import { activeWorkspace, DEFAULT_ICON, SIDEBAR_VIEWS, nextSidebarView, tabPanelsNeedReset, isNewWindowRequest } from "./lib.js";
+import { activeWorkspace, DEFAULT_ICON, sidebarViews, shownSidebarView, nextSidebarView, tabPanelsNeedReset, isNewWindowRequest } from "./lib.js";
 import { openWorkspaceWindow } from "./window.js";
 import { ACTIVE_KEY, OPEN_REQUEST_KEY, followWorkspaceStore, iconPath, switcherHeight, workspaceColor } from "./switcher.js";
 
@@ -53,14 +53,16 @@ export default class WorkspaceChrome extends View {
   }
   // The wide sidebar draws every view icon; the narrow rail draws only the shown view's, which moves on to the next view.
   viewButtons(t, collapsed) {
-    const active = find(layout(), "sidebar-views")?.active;
+    const stack = find(layout(), "sidebar-views");
+    // The shown layout says whether the search block is installed.
+    const views = sidebarViews(stack);
     // An unknown shown child would leave the rail with no icon to switch from.
-    const shown = SIDEBAR_VIEWS.some((view) => view.id === active) ? active : SIDEBAR_VIEWS[0].id;
+    const shown = shownSidebarView(stack?.active, views);
     const select = (child) => run("layout.select", { stack: "sidebar-views", child });
     const icon = (view) => svg(`mods/workspaces/${view.icon}.svg`).size(15);
     return collapsed
-      ? SIDEBAR_VIEWS.filter((view) => view.id === shown).map((view) => this.button(`view-${view.id}`, icon(view), () => select(nextSidebarView(shown)), view.label))
-      : SIDEBAR_VIEWS.map((view) => this.button(`view-${view.id}`, icon(view), () => select(view.id), view.label)
+      ? views.filter((view) => view.id === shown).map((view) => this.button(`view-${view.id}`, icon(view), () => select(nextSidebarView(shown, views)), view.label))
+      : views.map((view) => this.button(`view-${view.id}`, icon(view), () => select(view.id), view.label)
         .when(view.id === shown, el => el.bg(t.selected).text_color(t.foreground)));
   }
   header(t, collapsed) {

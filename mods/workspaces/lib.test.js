@@ -10,6 +10,8 @@ import {
   switcherPopupHeight,
   SIDEBAR_VIEWS,
   nextSidebarView,
+  sidebarViews,
+  shownSidebarView,
   storeHome,
   OPTIONAL_WINDOW_SOURCES,
   storePaths,
@@ -1611,6 +1613,38 @@ test("sidebar view: a click moves to the next view and wraps at the end", () => 
 test("sidebar view: an unknown or missing active view goes to the first", () => {
   assert.equal(nextSidebarView("nope"), "sidebar-spaces");
   assert.equal(nextSidebarView(undefined), "sidebar-spaces");
+});
+
+const stackWith = (...ids) => ({ id: "sidebar-views", children: ids.map((id) => ({ id })) });
+const withSearch = stackWith("sidebar-spaces", "files", "changes", "search");
+const withoutSearch = stackWith("sidebar-spaces", "files", "changes");
+
+test("sidebar view: Search is listed after Changes only when the layout's stack has the search block", () => {
+  assert.deepEqual(sidebarViews(withSearch).map((v) => v.id), ["sidebar-spaces", "files", "changes", "search"]);
+  assert.deepEqual(sidebarViews(withoutSearch).map((v) => v.id), ["sidebar-spaces", "files", "changes"]);
+  assert.deepEqual(sidebarViews(undefined).map((v) => v.id), ["sidebar-spaces", "files", "changes"]);
+  assert.equal(sidebarViews(withSearch).at(-1).label, "Search");
+});
+
+test("sidebar view: the Search icon exists and is not the picker's search icon", () => {
+  const icon = sidebarViews(withSearch).at(-1).icon;
+  assert.notEqual(icon, "search");
+  assert.ok(existsSync(new URL(`./${icon}.svg`, import.meta.url)), icon);
+});
+
+test("sidebar view: a click cycles through the views shown, Search included when present", () => {
+  const views = sidebarViews(withSearch);
+  assert.equal(nextSidebarView("changes", views), "search");
+  assert.equal(nextSidebarView("search", views), "sidebar-spaces");
+  assert.equal(nextSidebarView("changes", sidebarViews(withoutSearch)), "sidebar-spaces");
+});
+
+test("sidebar view: an active search id without the block goes to the first view", () => {
+  const views = sidebarViews(withoutSearch);
+  assert.equal(shownSidebarView("search", views), "sidebar-spaces");
+  assert.equal(nextSidebarView("search", views), "sidebar-spaces");
+  assert.equal(shownSidebarView("search", sidebarViews(withSearch)), "search");
+  assert.equal(shownSidebarView("files", views), "files");
 });
 
 test("tab panels: the header writes an empty list unless the key already holds one", () => {

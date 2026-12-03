@@ -7,8 +7,8 @@ import { join, resolve } from "node:path";
 
 const source = resolve(import.meta.dirname, "..");
 const compilerBin = resolve(source, "..", "..", "node_modules", ".bin");
-const configs = ["tsconfig.json", "tsconfig.files.json", "tsconfig.diff.json", "tsconfig.list.json"];
-const entries = ["editor/editor/main.js", "editor-files/files/main.js", "editor-changes/list/main.js", "editor-diff/changes/pane.js"];
+const configs = ["tsconfig.json", "tsconfig.files.json", "tsconfig.diff.json", "tsconfig.list.json", "tsconfig.search.json"];
+const entries = ["editor/editor/main.js", "editor-files/files/main.js", "editor-changes/list/main.js", "editor-diff/changes/pane.js", "editor-search/search/main.js", "editor-search/kernel/diff-pane.js"];
 
 let root: string;
 let plugin: string;
@@ -37,6 +37,12 @@ describe("emitting the plugin without Herdr's type files", () => {
     assert.equal(run.status, 0, run.stderr);
     for (const entry of entries) assert.ok(existsSync(join(plugin, "mods", entry)), entry);
     assert.ok(!existsSync(types()));
+  });
+
+  it("ships the search engine's license beside its built files", () => {
+    const run = emit();
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(readFileSync(join(plugin, "mods", "editor-search", "search", "LICENSE-vscode.txt"), "utf8"), readFileSync(join(source, "src", "search", "LICENSE-vscode.txt"), "utf8"));
   });
 
   it("keeps real type files in place and unchanged", () => {
