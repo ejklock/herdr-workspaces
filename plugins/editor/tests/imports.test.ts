@@ -45,7 +45,7 @@ function specifiersOf(text: string): string[] {
       comment,
       String.raw`\b(?:import|export)\b${clause}\bfrom\s*(["'])([^"']+)\1`,
       String.raw`\bimport\s*(["'])([^"']+)\3`,
-      String.raw`\bimport\s*\(\s*(["\x60])([^"'\x60$]+)\5\s*\)`,
+      String.raw`\bimport\s*\(\s*(["'\x60])([^"'\x60$]+)\5\s*\)`,
       quoted,
       template,
     ].join("|"),
@@ -200,6 +200,15 @@ describe("import rule", () => {
   it("finds a dynamic import written with a template literal", () => {
     assert.deepEqual(violations("list/sections/x.ts", "const m = await import(`herdr`);"), ['list/sections/x.ts: "herdr" is imported outside a view file']);
     assert.deepEqual(violations("list/x.ts", 'const s = `from "../editor/y.ts"`;'), []);
+  });
+
+  it("finds a dynamic import whatever quote it uses and ignores a mismatched pair", () => {
+    const flagged = ['list/x.ts: "../editor/y.ts" is another arm'];
+    assert.deepEqual(violations("list/x.ts", "const m = await import('../editor/y.ts');"), flagged);
+    assert.deepEqual(violations("list/x.ts", 'const m = await import("../editor/y.ts");'), flagged);
+    assert.deepEqual(violations("list/x.ts", "const m = await import(`../editor/y.ts`);"), flagged);
+    assert.deepEqual(specifiersOf("import('../x.ts\")"), []);
+    assert.deepEqual(specifiersOf("// import('../x.ts')\nconst s = \"import('../x.ts')\";"), []);
   });
 
   it("flags a file in a folder the rule does not know", () => {
