@@ -8,8 +8,10 @@ export type Formatter = {
   config: string;
 };
 
+import type { Exec } from "../kernel/exec.ts";
+
 export type FormatHost = {
-  exec(command: string, args?: string[], options?: { cwd?: string }): Promise<{ code: number; stdout: string; stderr: string }>;
+  exec: Exec;
   writeTextFile(path: string, text: string, expected: string | null): Promise<null>;
   /** The file's text, or null when it does not exist. */
   readTextFile(path: string): Promise<string | null>;

@@ -2,7 +2,7 @@
 type: Issue
 title: Changes view lists the current branch's commits with outgoing and incoming
 description: Adds a Commits section after Branches listing the current branch's history with Outgoing and Incoming groups like GitLens, each commit opening the existing commit menu.
-status: in-progress
+status: closed
 timestamp: 2026-11-30T01:04:42Z
 ---
 
