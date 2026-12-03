@@ -9,13 +9,14 @@ import { NETWORK_TIMEOUT, fetchArgs, parseRemotes, pickRemote, publishArgs, pull
 import { STASH_CHANGED, STASH_LIST_ARGS, indexRefused, parseStashes, sameStash, stashApplyArgs, stashApplyNoIndexArgs, stashDropArgs, stashFilesArgs, stashPopArgs, stashPopNoIndexArgs, stashPushArgs, stashRevArgs, type Stash } from "./stashes.ts";
 import { WORKTREE_ARGS, changedFileCount, changedFilesArgs, hasChanges, parseWorktrees, removeArgs, type Worktree } from "./worktrees.ts";
 import { HEAD_MOVED, aheadCountArgs, currentBranchArgs, graphArgs, headArgs, parseGraph, resetArgs, safetyStashArgs, sameHead, savableChangesArgs, type Commit } from "./graph.ts";
+import { REF_OBJECTS_ARGS, refsFingerprint } from "./refresh.ts";
 import { COMMITS_PAGE, historyArgs, incomingArgs, outgoingArgs, parseCommits, type BranchCommit } from "./commits.ts";
 import { LIMIT, STAGED_NUMSTAT_ARGS, STATUS_ARGS, WORKTREE_NUMSTAT_ARGS, addStats, chunkPaths, commitSteps, splitChanges, untrackedPaths, type FileChange, type Stat } from "./status.ts";
 
 type GitResult = { code: number; stdout: string; stderr: string };
 
 /** What a repository read found: nothing newer than the caller's folder (`stale`), no repository (`none`), or the repository's state. */
-export type Loaded = { kind: "stale" } | { kind: "none" } | { kind: "ok"; root: string; staged: FileChange[]; changes: FileChange[]; conflicts: FileChange[]; limited: boolean; conflicted: boolean; branches: Branch[]; head: string | undefined; worktrees: Worktree[]; stashes: Stash[]; commits: Commit[] | undefined; branchCommits: BranchCommits | undefined; progress: Progress | undefined };
+export type Loaded = { kind: "stale" } | { kind: "none" } | { kind: "ok"; root: string; staged: FileChange[]; changes: FileChange[]; conflicts: FileChange[]; limited: boolean; conflicted: boolean; branches: Branch[]; head: string | undefined; worktrees: Worktree[]; stashes: Stash[]; fingerprint: string; commits: Commit[] | undefined; branchCommits: BranchCommits | undefined; progress: Progress | undefined };
 
 /** The line counts of the tracked files one count command reports; a failing command fails the read. */
 async function readStats(git: (args: string[]) => Promise<GitResult>, args: string[]): Promise<Record<string, Stat>> {
@@ -67,15 +68,28 @@ async function readBranchCommits(git: (args: string[]) => Promise<GitResult>, pa
   return { outgoing, incoming, history, more: history.length >= COMMITS_PAGE * pages };
 }
 
-/** Reads the repository of `cwd`: its changed files split into staged, working-tree and conflicted with their counts, its branches, its worktrees, its stashes, what HEAD points at, the merge, cherry-pick or revert in progress, when `graphPages` is above 0 that many pages of its history graph and, when `commitPages` is above 0, the current branch's commit lists. Stale when `current` turns false once the repository is found or at the end. */
-export async function loadChanges(exec: Exec, cwd: string, on: string | null, current: () => boolean, graphPages: number, commitPages = 0): Promise<Loaded> {
+/** The refs fingerprint of the commit the `head` read names (empty before the first commit), the branch list already read, each stash's ref and sha (not its age text, which changes by itself), and every ref with its object name read here; a failing read fails the load. */
+async function readFingerprint(git: (args: string[]) => Promise<GitResult>, head: GitResult, branches: string, stashes: Stash[]): Promise<string> {
+  const objects = await git(REF_OBJECTS_ARGS);
+  if (objects.code !== 0) throw new Error(objects.stderr);
+  return refsFingerprint(head.code === 0 ? head.stdout.trim() : "", branches, objects.stdout, stashes.map(s => `${s.ref} ${s.sha}`).join("\n"));
+}
+
+/** The pages of the graph log and of the history log to read: none while the caller already holds the logs of these refs (`known` is their fingerprint). */
+function logPages(known: string | undefined, fingerprint: string, graphPages: number, commitPages: number): [graph: number, commits: number] {
+  return known === fingerprint ? [0, 0] : [graphPages, commitPages];
+}
+
+/** Reads the repository of `cwd`: its changed files split into staged, working-tree and conflicted with their counts, its branches, its worktrees, its stashes, what HEAD points at, the merge, cherry-pick or revert in progress, when `graphPages` is above 0 that many pages of its history graph and, when `commitPages` is above 0, the current branch's commit lists, and the refs fingerprint of this read. Neither log is read, and both lists come back undefined, when `known` equals that fingerprint: the caller holds the logs of those refs at these pages. Stale when `current` turns false once the repository is found or at the end. */
+export async function loadChanges(exec: Exec, cwd: string, on: string | null, current: () => boolean, graphPages: number, commitPages = 0, known?: string): Promise<Loaded> {
   const top = await gitAt(exec, cwd, on).read(["rev-parse", "--show-toplevel"]);
   if (!current()) return { kind: "stale" };
   if (top.code !== 0) return { kind: "none" };
   const root = top.stdout.trim(), git = (args: string[]) => gitAt(exec, root, on).read(args);
   const status = await git(STATUS_ARGS);
   if (status.code !== 0) throw new Error(status.stderr);
-  const born = (await git(headArgs())).code === 0;
+  const headRead = await git(headArgs());
+  const born = headRead.code === 0;
   const stagedStats = await readStats(git, STAGED_NUMSTAT_ARGS);
   const worktreeStats = await readStats(git, WORKTREE_NUMSTAT_ARGS);
   const refs = await git(BRANCH_ARGS);
@@ -85,13 +99,16 @@ export async function loadChanges(exec: Exec, cwd: string, on: string | null, cu
   if (trees.code !== 0) throw new Error(trees.stderr);
   const stashed = await git(STASH_LIST_ARGS);
   if (stashed.code !== 0) throw new Error(stashed.stderr);
-  const commits = await readGraph(git, graphPages, born);
-  const branchCommits = await readBranchCommits(git, commitPages, born, branches);
+  const stashes = parseStashes(stashed.stdout);
+  const fingerprint = await readFingerprint(git, headRead, refs.stdout, stashes);
+  const [graphToRead, commitsToRead] = logPages(known, fingerprint, graphPages, commitPages);
+  const commits = await readGraph(git, graphToRead, born);
+  const branchCommits = await readBranchCommits(git, commitsToRead, born, branches);
   const sha = branches.some(b => b.current) ? undefined : await git(["rev-parse", "--short", "HEAD"]);
   const adds = await untrackedAdds(exec, root, untrackedPaths(status.stdout, LIMIT), on);
   const progress = await readProgress(exec, git, root, on);
   if (!current()) return { kind: "stale" };
-  return { kind: "ok", root, progress, branches, worktrees: parseWorktrees(trees.stdout, root), stashes: parseStashes(stashed.stdout), commits, branchCommits, head: headLabel(branches, sha?.code === 0 ? sha.stdout.trim() : undefined), ...splitChanges(status.stdout, stagedStats, worktreeStats, adds, LIMIT) };
+  return { kind: "ok", root, progress, fingerprint, branches, worktrees: parseWorktrees(trees.stdout, root), stashes, commits, branchCommits, head: headLabel(branches, sha?.code === 0 ? sha.stdout.trim() : undefined), ...splitChanges(status.stdout, stagedStats, worktreeStats, adds, LIMIT) };
 }
 
 /** Switches to the branch unless a tracked file has changes; returns the reason when it did not run. */

@@ -99,6 +99,32 @@ describe("branch groups", () => {
     const { remotes } = groupBranches([remote("origin/b"), remote("fork/z"), remote("origin/a/c")]);
     assert.deepEqual(remotes.map(r => [r.name, r.branches.map(e => e.label)]), [["fork", ["z"]], ["origin", ["a/c", "b"]]]);
   });
+
+  /** The fastest of three groupings of `count` branches in one folder, in milliseconds. */
+  const groupingTime = (count: number): number => {
+    const branches = Array.from({ length: count }, (_, i) => local(`feat/b${i}`));
+    let best = Infinity;
+    for (let run = 0; run < 3; run++) {
+      const start = performance.now();
+      groupBranches(branches);
+      best = Math.min(best, performance.now() - start);
+    }
+    return best;
+  };
+
+  it("groups 20,000 branches of one folder in time that grows linearly", () => {
+    groupingTime(2000);
+    const small = groupingTime(5000);
+    const large = groupingTime(20000);
+    assert.ok(large < small * 6 + 50, `20,000 took ${large}ms against ${small}ms for 5,000`);
+  });
+
+  it("leaves the input array as it was", () => {
+    const input = [local("feat/b"), local("main"), local("feat/a"), remote("origin/x")];
+    const copy = [...input];
+    groupBranches(input);
+    assert.deepEqual(input, copy);
+  });
 });
 
 describe("branch switch", () => {

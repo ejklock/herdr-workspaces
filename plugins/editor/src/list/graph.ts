@@ -4,8 +4,8 @@ import { getHistoryItemIndex, historyItemRefColor, toISCMHistoryItemViewModelArr
 export type LabelKind = "head" | "local" | "remote" | "tag";
 export type Label = { kind: LabelKind; name: string };
 
-/** A commit of the history: its parents, the refs that point at it, its subject, author and how long ago it was made. */
-export type Commit = { sha: string; parents: string[]; labels: Label[]; subject: string; author: string; age: string };
+/** A commit of the history: its parents, the refs that point at it, its subject, author and when it was made (Unix seconds). */
+export type Commit = { sha: string; parents: string[]; labels: Label[]; subject: string; author: string; time: number };
 
 /** A vertical bar of one lane, in the half of the row above or below the node. */
 export type Bar = { column: number; color: string };
@@ -19,8 +19,8 @@ export type Row = { commit: Commit; head: boolean; node: number; nodeColor: stri
 /** Commits per page of the log. */
 export const PAGE = 200;
 
-const FIELD = "\x1f", SHA = /^[0-9a-f]{40,64}$/;
-const FORMAT = ["%H", "%P", "%D", "%s", "%an", "%cr"].join("%x1f");
+const FIELD = "\x1f", SHA = /^[0-9a-f]{40,64}$/, SECONDS = /^\d+$/;
+const FORMAT = ["%H", "%P", "%D", "%s", "%an", "%ct"].join("%x1f");
 
 /** The arguments that read the first `pages` pages of the history: only the branches, remotes, tags and HEAD (stashes, notes and other hidden refs would show as stray lines), newest first with no commit before its children. They end with `--`, so a file named `HEAD` cannot make the revision ambiguous. `head` is false for a repository whose HEAD has no commit yet, where git rejects `HEAD`. */
 export function graphArgs(pages = 1, head = true): string[] {
@@ -72,12 +72,13 @@ function label(ref: string): Label | undefined {
 
 function parseRecord(record: string): Commit | undefined {
   const fields = record.split(FIELD);
-  const [sha, parents, refs, author, age] = [fields[0], fields[1], fields[2], fields.at(-2), fields.at(-1)];
-  if (fields.length < 6 || sha === undefined || parents === undefined || refs === undefined || author === undefined || age === undefined || !SHA.test(sha)) return undefined;
+  if (fields.length < 6) return undefined;
+  const [sha = "", parents = "", refs = ""] = fields, [author = "", time = ""] = fields.slice(-2);
+  if (!SHA.test(sha) || !SECONDS.test(time)) return undefined;
   const ids = parents === "" ? [] : parents.split(" ");
   if (!ids.every(id => SHA.test(id))) return undefined;
   const labels = refs === "" ? [] : refs.split(", ").flatMap(ref => label(ref) ?? []);
-  return { sha, parents: ids, labels, subject: fields.slice(3, -2).join(FIELD), author, age };
+  return { sha, parents: ids, labels, subject: fields.slice(3, -2).join(FIELD), author, time: Number(time) };
 }
 
 /** The commits of a `graphArgs` output in git's order; a malformed record is skipped, and a ref that is not a branch, remote branch or tag (a remote's HEAD, a note) gets no label. */

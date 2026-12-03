@@ -1,41 +1,20 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import type { Context } from "gpui-kit";
-import type { Branch } from "../branches.ts";
-import { COMMITS_PAGE, moreNotShown, type BranchCommit } from "../commits.ts";
-import { commitMenu } from "../menus.ts";
-import type { BranchCommits } from "../ops.ts";
-import type { SectionKit } from "./kit.ts";
+import { relativeAge } from "../age.ts";
+import { COMMITS_PAGE } from "../commits.ts";
+import type { Colors } from "../view-kit.ts";
+import { loadMoreRow, type RowOf } from "./kit.ts";
 
-/** What the Commits section shows: the current branch's commits and the branch itself, for its ahead and behind counts. */
-export type CommitsData = { commits: BranchCommits; current: Branch | undefined };
-
-/** What the Commits section triggers: the "Load more" row. */
-export type CommitsActions = { loadMore: (cx: Context) => void };
-
-const commitRow = (kit: SectionKit, commit: BranchCommit, group: string, indent: number) => {
-  const { t } = kit;
-  return h_flex().id(`commit-${group}-${commit.sha}`).h(26).flex_none().pl(indent).pr(8).gap(8).items_center().rounded(7).hover(s => s.bg(t["hover"]!))
-    .on_mouse_down("right", () => kit.openMenu({ kind: "commit", sha: commit.sha }, commitMenu(commit.sha)))
+/** One commit row of the sections column, drawn from its data alone; `now` is the time (Unix seconds) its age is counted to. */
+export const commitRow = ({ commit, indent }: RowOf<"commit">, t: Colors, now: number) =>
+  h_flex().h(26).w_full().pl(indent).pr(8).gap(8).items_center().rounded(7)
     .child(div().flex_1().min_w(0).truncate().child(commit.subject))
     .child(div().flex_none().text_size(11).text_color(t["muted"]!).child(commit.short))
-    .child(div().flex_none().max_w(160).min_w(0).truncate().text_size(11).text_color(t["dim"]!).child(`${commit.author} · ${commit.age}`));
-};
+    .child(div().flex_none().max_w(160).min_w(0).truncate().text_size(11).text_color(t["dim"]!).child(`${commit.author} · ${relativeAge(commit.time, now)}`));
 
-/** The Commits section: Outgoing and Incoming subgroups (only with commits in them), then the history rows and "Load more". */
-export const commitsSection = (kit: SectionKit, { commits: { outgoing, incoming, history, more }, current }: CommitsData, { loadMore: loadMoreCommits }: CommitsActions) => {
-  const { t } = kit, open = !kit.isFolded("commits");
-  const notShown = (id: string, count: number, shown: number) => {
-    const text = moreNotShown(count, shown);
-    return text === undefined ? [] : [div().id(`commits-${id}-more`).h(22).flex_none().pl(44).flex().items_center().text_size(11).text_color(t["dim"]!).child(text)];
-  };
-  const group = (id: string, title: string, count: number, commits: BranchCommit[]) => commits.length === 0 ? [] : [kit.fold(`commits-${id}`, title, count, 18)]
-    .concat(kit.isFolded(`commits-${id}`) ? [] : [...commits.map(c => commitRow(kit, c, id, 44)), ...notShown(id, count, commits.length)]);
-  const loadMore = div().id("commits-more").h(26).flex_none().px(8).flex().items_center().rounded(7).text_size(11).text_color(t["muted"]!)
-    .when(kit.idle(), el => el.cursor_pointer().hover(s => s.bg(t["hover"]!))).on_click((_e, cx) => loadMoreCommits(cx)).child(`Load more (${COMMITS_PAGE})`);
-  return [kit.fold("commits", "Commits", open ? history.length : 0, 8)]
-    .concat(open ? group("outgoing", "Outgoing", current?.ahead ?? 0, outgoing) : [])
-    .concat(open ? group("incoming", "Incoming", current?.behind ?? 0, incoming) : [])
-    .concat(open ? history.map(c => commitRow(kit, c, "history", 26)) : [])
-    .concat(open && more ? [loadMore] : []);
-};
+/** The dim line under a subgroup that lists fewer commits than the branch is ahead or behind. */
+export const notShownRow = ({ text }: RowOf<"notShown">, t: Colors) =>
+  div().h(22).w_full().pl(44).flex().items_center().text_size(11).text_color(t["dim"]!).child(text);
+
+/** The "Load more" row of the commits history. */
+export const commitsMoreRow = (t: Colors) => loadMoreRow(`Load more (${COMMITS_PAGE})`, t);

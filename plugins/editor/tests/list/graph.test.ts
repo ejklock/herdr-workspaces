@@ -8,7 +8,8 @@ import { aheadCountArgs, currentBranchArgs, graphArgs, graphFolded, hasMore, hea
 
 const SHA = (n: number): string => n.toString(16).padStart(40, "0");
 const record = (...fields: string[]): string => `${fields.join("\x1f")}\0`;
-const link = (sha: string, ...parents: string[]): Commit => ({ sha, parents, labels: [], subject: "", author: "", age: "" });
+const TIME = "1700000000";
+const link = (sha: string, ...parents: string[]): Commit => ({ sha, parents, labels: [], subject: "", author: "", time: 0 });
 const window = (args: string[]): string[] => args.slice(args.indexOf("-n"), args.indexOf("-n") + 5);
 
 /** A throwaway repository under an empty HOME with a helper that runs git in it. */
@@ -50,28 +51,28 @@ describe("graph log", () => {
   });
 
   it("reads a root commit with no parents", () => {
-    const [c] = parseGraph(record(SHA(1), "", "", "first", "Ana", "2 days ago"));
-    assert.deepEqual(c, { sha: SHA(1), parents: [], labels: [], subject: "first", author: "Ana", age: "2 days ago" });
+    const [c] = parseGraph(record(SHA(1), "", "", "first", "Ana", TIME));
+    assert.deepEqual(c, { sha: SHA(1), parents: [], labels: [], subject: "first", author: "Ana", time: 1700000000 });
   });
 
   it("reads a merge with two parents", () => {
-    const [c] = parseGraph(record(SHA(3), `${SHA(1)} ${SHA(2)}`, "", "merge", "Ana", "now"));
+    const [c] = parseGraph(record(SHA(3), `${SHA(1)} ${SHA(2)}`, "", "merge", "Ana", TIME));
     assert.deepEqual(c?.parents, [SHA(1), SHA(2)]);
   });
 
   it("keeps unicode in the subject and author", () => {
-    const [c] = parseGraph(record(SHA(1), "", "", "ação — ünï", "José", "1 hour ago"));
+    const [c] = parseGraph(record(SHA(1), "", "", "ação — ünï", "José", TIME));
     assert.deepEqual([c?.subject, c?.author], ["ação — ünï", "José"]);
   });
 
   it("keeps a unit separator inside the subject", () => {
-    const [c] = parseGraph(record(SHA(1), "", "", "a\x1fb", "Ana", "now"));
-    assert.deepEqual([c?.subject, c?.author, c?.age], ["a\x1fb", "Ana", "now"]);
+    const [c] = parseGraph(record(SHA(1), "", "", "a\x1fb", "Ana", TIME));
+    assert.deepEqual([c?.subject, c?.author, c?.time], ["a\x1fb", "Ana", 1700000000]);
   });
 
   it("splits ref names into labels with their kinds", () => {
     const refs = "HEAD -> refs/heads/main, refs/remotes/origin/main, tag: refs/tags/v1, refs/heads/feature/x";
-    const [c] = parseGraph(record(SHA(1), "", refs, "s", "Ana", "now"));
+    const [c] = parseGraph(record(SHA(1), "", refs, "s", "Ana", TIME));
     assert.deepEqual(c?.labels, [
       { kind: "head", name: "main" },
       { kind: "remote", name: "origin/main" },
@@ -81,7 +82,7 @@ describe("graph log", () => {
   });
 
   it("labels a detached HEAD", () => {
-    const [c] = parseGraph(record(SHA(1), "", "HEAD, refs/heads/main", "s", "Ana", "now"));
+    const [c] = parseGraph(record(SHA(1), "", "HEAD, refs/heads/main", "s", "Ana", TIME));
     assert.deepEqual(c?.labels, [{ kind: "head", name: "HEAD" }, { kind: "local", name: "main" }]);
   });
 
@@ -90,8 +91,17 @@ describe("graph log", () => {
   });
 
   it("skips a malformed record and keeps the others", () => {
-    const text = record(SHA(1), "", "", "ok", "Ana", "now") + record("garbage") + record("nothex", "", "", "bad sha", "Ana", "now") + record(SHA(2), "zz", "", "bad parent", "Ana", "now") + record(SHA(3), SHA(1), "", "ok too", "Ana", "now");
+    const text = record(SHA(1), "", "", "ok", "Ana", TIME) + record("garbage") + record("nothex", "", "", "bad sha", "Ana", TIME) + record(SHA(2), "zz", "", "bad parent", "Ana", TIME) + record(SHA(3), SHA(1), "", "ok too", "Ana", TIME);
     assert.deepEqual(parseGraph(text).map(c => c.sha), [SHA(1), SHA(3)]);
+  });
+
+  it("skips a record whose time is not a number, as for any other malformed field", () => {
+    const text = record(SHA(1), "", "", "bad time", "Ana", "2 days ago") + record(SHA(2), "", "", "empty time", "Ana", "") + record(SHA(3), "", "", "ok", "Ana", TIME);
+    assert.deepEqual(parseGraph(text).map(c => c.sha), [SHA(3)]);
+  });
+
+  it("reads the committer time in Unix seconds", () => {
+    assert.ok(graphArgs().some(a => a.startsWith("--format=") && a.endsWith("%x1f%ct")));
   });
 
   it("reads real git: a branch, a merge and a stash in topo order, with no stash commit", () => {

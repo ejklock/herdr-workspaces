@@ -1,19 +1,12 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import type { Context } from "gpui-kit";
-import { PAGE, hasMore, type Commit, type Row } from "../graph.ts";
-import { commitMenu } from "../menus.ts";
+import { relativeAge } from "../age.ts";
+import { PAGE, type Row } from "../graph.ts";
 import type { Colors } from "../view-kit.ts";
-import type { SectionKit } from "./kit.ts";
+import { loadMoreRow, type RowOf } from "./kit.ts";
 
 /** The graph cell's lane width and the row height, in px. */
 const GRAPH_LANE = 12, GRAPH_ROW = 28;
-
-/** What the Graph section shows: the commits read, their laid-out rows, how many columns the widest row needs, and how many pages were asked for. */
-export type GraphData = { commits: readonly Commit[]; rows: readonly Row[]; width: number; pages: number };
-
-/** What the Graph section triggers: the "Load more" row. */
-export type GraphActions = { loadMore: (cx: Context) => void };
 
 /** A 2px bar or join of the graph cell, in the theme color the lane was given. */
 const lane = (left: number, top: number, width: number, height: number, color: string, t: Colors) =>
@@ -31,23 +24,16 @@ const graphCell = (row: Row, width: number, t: Colors) => {
   return div().relative().flex_none().w(width * GRAPH_LANE).h(GRAPH_ROW).children(bars).child(dot);
 };
 
-const graphRow = (kit: SectionKit, row: Row, width: number) => {
-  const { t } = kit, { commit } = row;
-  return h_flex().id(`graph-${commit.sha}`).h(GRAPH_ROW).flex_none().px(8).gap(8).items_center().hover(s => s.bg(t["hover"]!))
-    .on_mouse_down("right", () => kit.openMenu({ kind: "commit", sha: commit.sha }, commitMenu(commit.sha)))
+/** One history row of the sections column, drawn from its data alone with its lanes: a right-click is the list's, not the row's; `now` is the time (Unix seconds) its age is counted to. */
+export const graphRow = ({ row, width }: RowOf<"graph">, t: Colors, now: number) => {
+  const { commit } = row;
+  return h_flex().h(GRAPH_ROW).w_full().px(8).gap(8).items_center()
     .child(graphCell(row, width, t))
     .child(div().flex_1().min_w(0).truncate().child(commit.subject))
     .children(commit.labels.map(l => div().flex_none().max_w(120).min_w(0).truncate().px(5).rounded(7).bg(t["raised"]!).text_size(10)
       .text_color(l.kind === "head" ? t["accent"]! : l.kind === "tag" ? t["ansi3"]! : l.kind === "remote" ? t["muted"]! : t["foreground"]!).child(l.name)))
-    .child(div().flex_none().max_w(160).min_w(0).truncate().text_size(11).text_color(t["dim"]!).child(`${commit.author} · ${commit.age}`));
+    .child(div().flex_none().max_w(160).min_w(0).truncate().text_size(11).text_color(t["dim"]!).child(`${commit.author} · ${relativeAge(commit.time, now)}`));
 };
 
-/** The Graph section: its fold header, the history rows with their lanes, and "Load more" while the history may hold more. */
-export const graphSection = (kit: SectionKit, { commits, rows, width, pages }: GraphData, { loadMore }: GraphActions) => {
-  const { t } = kit, open = !kit.isFolded("graph");
-  const more = div().id("graph-more").h(26).flex_none().px(8).flex().items_center().rounded(7).text_size(11).text_color(t["muted"]!)
-    .when(kit.idle(), el => el.cursor_pointer().hover(s => s.bg(t["hover"]!))).on_click((_e, cx) => loadMore(cx)).child(`Load more (${PAGE})`);
-  return [kit.fold("graph", "Graph", open ? commits.length : 0, 8)]
-    .concat(open ? rows.map(r => graphRow(kit, r, width)) : [])
-    .concat(open && hasMore(commits.length, pages) ? [more] : []);
-};
+/** The "Load more" row of the graph. */
+export const graphMoreRow = (t: Colors) => loadMoreRow(`Load more (${PAGE})`, t);

@@ -21,15 +21,24 @@ const window = (args: string[]): string[] => args.slice(args.indexOf("-n"), args
 
 describe("branch commits parsing", () => {
   it("reads NUL-separated records of five fields into objects in order", () => {
-    const text = record(SHA(1), "aaaaaaa", "first", "Ann", "2 days ago") + record(SHA(2), "bbbbbbb", "second", "Bob", "3 hours ago");
+    const text = record(SHA(1), "aaaaaaa", "first", "Ann", "1700000000") + record(SHA(2), "bbbbbbb", "second", "Bob", "1700003600");
     assert.deepEqual(parseCommits(text), [
-      { sha: SHA(1), short: "aaaaaaa", subject: "first", author: "Ann", age: "2 days ago" },
-      { sha: SHA(2), short: "bbbbbbb", subject: "second", author: "Bob", age: "3 hours ago" },
+      { sha: SHA(1), short: "aaaaaaa", subject: "first", author: "Ann", time: 1700000000 },
+      { sha: SHA(2), short: "bbbbbbb", subject: "second", author: "Bob", time: 1700003600 },
     ]);
   });
 
+  it("skips a record whose time is not a number, as for any other malformed field", () => {
+    const text = record(SHA(1), "aaaaaaa", "s", "Ann", "2 days ago") + record(SHA(2), "bbbbbbb", "t", "Bob", "") + record(SHA(3), "ccccccc", "u", "Cy", "1700000000");
+    assert.deepEqual(parseCommits(text).map(c => c.sha), [SHA(3)]);
+  });
+
+  it("reads the committer time in Unix seconds", () => {
+    for (const args of [historyArgs(1), outgoingArgs(), incomingArgs()]) assert.ok(args.some(a => a.startsWith("--format=") && a.endsWith("%x1f%ct")));
+  });
+
   it("keeps a subject with tabs or pipes whole", () => {
-    const [commit] = parseCommits(record(SHA(1), "aaaaaaa", "fix\ta | b|c", "Ann", "now"));
+    const [commit] = parseCommits(record(SHA(1), "aaaaaaa", "fix\ta | b|c", "Ann", "1700000000"));
     assert.equal(commit?.subject, "fix\ta | b|c");
   });
 
@@ -38,11 +47,11 @@ describe("branch commits parsing", () => {
   });
 
   it("adds nothing for the trailing NUL", () => {
-    assert.equal(parseCommits(record(SHA(1), "aaaaaaa", "s", "Ann", "now")).length, 1);
+    assert.equal(parseCommits(record(SHA(1), "aaaaaaa", "s", "Ann", "1700000000")).length, 1);
   });
 
   it("skips a record with fewer than five fields", () => {
-    const text = record(SHA(1), "aaaaaaa", "s", "Ann") + record(SHA(2), "bbbbbbb", "t", "Bob", "now");
+    const text = record(SHA(1), "aaaaaaa", "s", "Ann") + record(SHA(2), "bbbbbbb", "t", "Bob", "1700000000");
     assert.deepEqual(parseCommits(text).map(c => c.sha), [SHA(2)]);
   });
 });

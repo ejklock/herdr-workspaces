@@ -79,37 +79,49 @@ const CACHE_LIMIT = 16;
 
 // The highlighted lines of the texts seen last, by language and text. A Map keeps insertion order, so the
 // first key is the oldest: a read re-inserts its entry at the end and a write past the limit drops the first.
-const cache = new Map<string, SyntaxSpan[][]>();
+const cache = new Map<string, { lines: SyntaxSpan[][]; size: number }>();
+
+// The summed length of the cached texts; the oldest entries also go while it is over this many characters
+// (about 8 MB of UTF-16), and a text longer than that alone is highlighted but not kept.
+const CACHE_CHARS = 4_000_000;
+let cachedChars = 0;
 
 const keyOf = (extension: string, text: string): string => `${extension}\0${text}`;
 
-function cached(key: string, compute: () => SyntaxSpan[][]): SyntaxSpan[][] {
+function cached(key: string, size: number, compute: () => SyntaxSpan[][]): SyntaxSpan[][] {
   const hit = cache.get(key);
   if (hit !== undefined) {
     cache.delete(key);
     cache.set(key, hit);
-    return hit;
+    return hit.lines;
   }
-  const value = compute();
-  cache.set(key, value);
-  if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value as string);
-  return value;
+  const lines = compute();
+  if (size > CACHE_CHARS) return lines;
+  cache.set(key, { lines, size });
+  cachedChars += size;
+  while (cache.size > CACHE_LIMIT || cachedChars > CACHE_CHARS) {
+    const oldest = cache.keys().next().value as string;
+    cachedChars -= cache.get(oldest)?.size ?? 0;
+    cache.delete(oldest);
+  }
+  return lines;
 }
 
 /**
  * One array of colored spans per line of `text`; the spans of a line join back to that line exactly. The
- * last 16 highlighted texts are kept by language and text, so a text seen again costs a lookup; the returned
- * lines are shared with the cache and must not be changed.
+ * last 16 highlighted texts are kept by language and text while they total at most 4,000,000 characters, so a
+ * text seen again costs a lookup; a text over that alone is not kept. The returned lines are shared with the
+ * cache and must not be changed.
  */
 export function syntaxLines(hljs: Highlighter, text: string, path: string): SyntaxSpan[][] {
   const extension = extensionOf(path);
   if (extension === "" || !hljs.getLanguage(extension)) return plain(text.split("\n"));
-  return cached(keyOf(extension, text), () => spansFromHtml(hljs.highlight(text, { language: extension, ignoreIllegals: true }).value));
+  return cached(keyOf(extension, text), text.length, () => spansFromHtml(hljs.highlight(text, { language: extension, ignoreIllegals: true }).value));
 }
 
 /** The lines `syntaxLines` stored for this text and file extension, or nothing when it has not highlighted them; never highlights, and leaves the entry's age alone. */
 export function cachedSyntaxLines(text: string, path: string): SyntaxSpan[][] | undefined {
-  return cache.get(keyOf(extensionOf(path), text));
+  return cache.get(keyOf(extensionOf(path), text))?.lines;
 }
 
 type Hex = `#${string}`;
