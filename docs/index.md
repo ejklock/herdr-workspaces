@@ -8,3 +8,4 @@ okf_version: "0.1"
 
 * [ADRs](adr/)
 * [Issues](issues/)
+* [Research](research/)
