@@ -1,0 +1,15 @@
+{
+  "name": "herdr-browser",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A browser pane for the Herdr desktop app that shows a page by driving a separate headless Chrome",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2"
+  }
+}
