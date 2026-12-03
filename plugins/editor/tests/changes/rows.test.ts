@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { asTarget, reloadsOnTick, targetToShow, differsFrom, displayRows, hiddenLabel, loadView, untrackedRows, DIFF_FLAGS, type DiffTarget, type Loader, renamedKey } from "../../src/changes/rows.ts";
+import { asTarget, reloadsOnTick, targetToShow, differsFrom, displayRows, hiddenLabel, loadView, untrackedRows, DIFF_FLAGS, type AtTarget, type DiffTarget, type Loader, type View, renamedKey } from "../../src/changes/rows.ts";
 import type { Row } from "../../src/changes/diff.ts";
 
 const target: DiffTarget = { root: "/w", path: "src/a.ts", on: "box", seq: 1 };
@@ -503,5 +503,116 @@ describe("head check", () => {
     deps.heads.add(JSON.stringify([target.on, "/head-fine"]));
     await loadView(deps, { ...target, root: "/head-fine" });
     assert.equal(calls.length, 1);
+  });
+});
+
+describe("a file at line target", () => {
+  const at: AtTarget = { kind: "at", root: "/w", path: "src/a.ts", on: "box", seq: 1, line: 1, column: 2, endLine: 1, endColumn: 5 };
+  const texts = (view: View): string[] => (view.kind === "rows" ? view.rows.map(row => (row.kind === "same" ? row.right.text : "?")) : []);
+
+  it("reads the file on the target's machine and runs no git command", async () => {
+    const { deps, calls, reads } = loader([], "a\nb\nc\n");
+    await loadView(deps, at);
+    assert.deepEqual(reads, [{ path: "/w/src/a.ts", options: { on: "box" } }]);
+    assert.deepEqual(calls, []);
+  });
+
+  it("makes one unchanged row per line, in order, numbered from 1", async () => {
+    const { deps } = loader([], "a\nb\nc\n");
+    const view = await loadView(deps, at);
+    assert.equal(view.kind, "rows");
+    if (view.kind !== "rows") return;
+    assert.deepEqual(view.rows, [
+      { kind: "same", left: { line: 1, text: "a" }, right: { line: 1, text: "a" } },
+      { kind: "same", left: { line: 2, text: "b" }, right: { line: 2, text: "b" } },
+      { kind: "same", left: { line: 3, text: "c" }, right: { line: 3, text: "c" } },
+    ]);
+  });
+
+  it("keeps a blank line and a last line with no newline", async () => {
+    const { deps } = loader([], "a\n\nc");
+    assert.deepEqual(texts(await loadView(deps, at)), ["a", "", "c"]);
+  });
+
+  it("gives the same rows for a file with CRLF line ends", async () => {
+    const lf = await loadView(loader([], "ab\ncd\n").deps, at);
+    const crlf = await loadView(loader([], "ab\r\ncd\r\n").deps, at);
+    assert.deepEqual(crlf, lf);
+  });
+
+  it("marks a single-line match on its row and centres that row", async () => {
+    const { deps } = loader([], "abcdef\nghijkl\nmnop\n");
+    const view = await loadView(deps, at);
+    assert.equal(view.kind === "rows" ? view.center : undefined, 1);
+    assert.deepEqual(view.kind === "rows" ? view.marks : undefined, [{ row: 1, start: 2, end: 5 }]);
+  });
+
+  it("marks the end of the first line and the start of the second for a match across two lines", async () => {
+    const { deps } = loader([], "abcdef\nghijkl\nmnop\n");
+    const view = await loadView(deps, { ...at, line: 0, column: 4, endLine: 1, endColumn: 3 });
+    assert.equal(view.kind === "rows" ? view.center : undefined, 0);
+    assert.deepEqual(view.kind === "rows" ? view.marks : undefined, [{ row: 0, start: 4, end: 6 }, { row: 1, start: 0, end: 3 }]);
+  });
+
+  it("marks every column of the lines between the first and last line of a match", async () => {
+    const { deps } = loader([], "abc\ndef\nghi\n");
+    const view = await loadView(deps, { ...at, line: 0, column: 1, endLine: 2, endColumn: 1 });
+    assert.deepEqual(view.kind === "rows" ? view.marks : undefined, [{ row: 0, start: 1, end: 3 }, { row: 1, start: 0, end: 3 }, { row: 2, start: 0, end: 1 }]);
+  });
+
+  it("marks nothing for an empty range", async () => {
+    const { deps } = loader([], "abcdef\n");
+    const view = await loadView(deps, { ...at, line: 0, column: 3, endLine: 0, endColumn: 3 });
+    assert.deepEqual(view.kind === "rows" ? view.marks : undefined, []);
+  });
+
+  it("stops a mark at the end of a line shorter than the range", async () => {
+    const { deps } = loader([], "abc\n");
+    const view = await loadView(deps, { ...at, line: 0, column: 1, endLine: 0, endColumn: 40 });
+    assert.deepEqual(view.kind === "rows" ? view.marks : undefined, [{ row: 0, start: 1, end: 3 }]);
+  });
+
+  it("centres the last row when the line is past the end of the file and marks nothing", async () => {
+    const { deps } = loader([], "a\nb\n");
+    const view = await loadView(deps, { ...at, line: 9, column: 0, endLine: 9, endColumn: 1 });
+    assert.equal(view.kind === "rows" ? view.center : undefined, 1);
+    assert.deepEqual(view.kind === "rows" ? view.marks : undefined, []);
+  });
+
+  it("names the file in a message when it cannot be read", async () => {
+    const { deps } = loader([], null);
+    const view = await loadView(deps, at);
+    assert.equal(view.kind, "message");
+    assert.ok(view.kind === "message" && view.text.includes("src/a.ts"), JSON.stringify(view));
+  });
+
+  it("reports a binary file as a message", async () => {
+    const { deps } = loader([], "a\0b");
+    assert.deepEqual(await loadView(deps, at), { kind: "message", text: "Binary file" });
+  });
+
+  it("shows an empty file as no rows and centres none", async () => {
+    const { deps } = loader([], "");
+    assert.deepEqual(await loadView(deps, at), { kind: "rows", rows: [], marks: [] });
+  });
+
+  it("turns a failing read into a message", async () => {
+    const { deps } = loader([], "x");
+    deps.readTextFile = async () => { throw new Error("boom"); };
+    assert.deepEqual(await loadView(deps, at), { kind: "message", text: "Error: boom" });
+  });
+
+  it("differs from a shown target of the same file at another line or kind", () => {
+    assert.equal(differsFrom(at, at), false);
+    assert.equal(differsFrom({ ...at, line: 2, endLine: 2 }, at), true);
+    assert.equal(differsFrom({ ...at, column: 3 }, at), true);
+    assert.equal(differsFrom({ ...at, endColumn: 6 }, at), true);
+    assert.equal(differsFrom({ ...at, endLine: 2 }, at), true);
+    assert.equal(differsFrom({ root: "/w", path: "src/a.ts", on: "box", seq: 1 }, at), true);
+    assert.equal(differsFrom(at, { root: "/w", path: "src/a.ts", on: "box", seq: 1 }), true);
+  });
+
+  it("is read through the shared slot like a diff target", () => {
+    assert.deepEqual(targetToShow({ s1: at }, undefined, "s1"), at);
   });
 });

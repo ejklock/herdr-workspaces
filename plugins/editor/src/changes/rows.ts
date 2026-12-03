@@ -1,8 +1,8 @@
 import { foldRows, parseDiff, type Cell, type Row } from "./diff.ts";
 import type { Exec } from "../kernel/exec.ts";
+import { parseViewTarget, type AtTarget, type DiffTarget, type ViewTarget } from "../kernel/view-targets.ts";
 
-/** The file the list picked; declared here and in the list mod, because a mod cannot import from another mod's folder. */
-export type DiffTarget = { root: string; path: string; on: string | null; seq: number };
+export type { AtTarget, DiffTarget, ViewTarget };
 
 /** The shared keys of the diff pane: the target map the list writes and the wrap choice the pane writes. Declared here and in the list mod, because a mod cannot import from another mod's folder. */
 export const TARGETS_KEY = "editor-diff.targets";
@@ -18,25 +18,23 @@ export function renamedKey<T>(current: T | null | undefined, earlier: T | undefi
 }
 
 /** The target in a shared slot or in props, or undefined when the value is not one. */
-export function asTarget(value: unknown): DiffTarget | undefined {
-  if (typeof value !== "object" || value === null) return undefined;
-  const { root, path, on, seq } = value as Record<string, unknown>;
-  if (typeof root !== "string" || typeof path !== "string" || typeof seq !== "number" || !Number.isFinite(seq)) return undefined;
-  return { root, path, on: typeof on === "string" ? on : null, seq };
-}
+export const asTarget = parseViewTarget;
 
 /** Whether a pane has to load again: the target it should show is not the one it shows. */
-export function differsFrom(next: DiffTarget, shown: DiffTarget | undefined): boolean {
-  return !shown || next.root !== shown.root || next.path !== shown.path || next.on !== shown.on || next.seq !== shown.seq;
+export function differsFrom(next: ViewTarget, shown: ViewTarget | undefined): boolean {
+  if (!shown || next.root !== shown.root || next.path !== shown.path || next.on !== shown.on || next.seq !== shown.seq) return true;
+  return next.kind !== shown.kind || (next.kind === "at" && shown.kind === "at" && rangeDiffers(next, shown));
 }
 
+const rangeDiffers = (a: AtTarget, b: AtTarget): boolean => a.line !== b.line || a.column !== b.column || a.endLine !== b.endLine || a.endColumn !== b.endColumn;
+
 /** Whether a 10 s tick reloads: only a file on another machine, which no folder watch sees, and never over a load still running. */
-export function reloadsOnTick(target: DiffTarget | undefined, loading: boolean): boolean {
+export function reloadsOnTick(target: ViewTarget | undefined, loading: boolean): boolean {
   return target?.on != null && !loading;
 }
 
 /** The target a pane shows: the entry of the space named in its props, else of the focused space when the props name none; failing both, the target in its props. */
-export function targetToShow(shared: unknown, props: unknown, focusedSpace?: unknown): DiffTarget | undefined {
+export function targetToShow(shared: unknown, props: unknown, focusedSpace?: unknown): ViewTarget | undefined {
   const named = typeof props === "object" && props !== null ? (props as Record<string, unknown>)["space"] : undefined;
   const space = typeof named === "string" ? named : typeof focusedSpace === "string" ? focusedSpace : undefined;
   if (typeof space === "string" && typeof shared === "object" && shared !== null && !Array.isArray(shared)) {
@@ -46,8 +44,17 @@ export function targetToShow(shared: unknown, props: unknown, focusedSpace?: unk
   return asTarget(props);
 }
 
-/** What the pane draws: rows, or one message in their place; `deleted` is set when the file no longer exists in the working tree. */
-export type View = { kind: "rows"; rows: Row[]; deleted?: true } | { kind: "message"; text: string; deleted?: true };
+/** A range to highlight on one row: UTF-16 columns of the row's text, the end exclusive. */
+export type RowMark = { row: number; start: number; end: number };
+
+/**
+ * What the pane draws: rows, or one message in their place; `deleted` is set when the file no longer exists in
+ * the working tree. A file shown at a line also reports the row to centre (none for a file with no rows) and the
+ * ranges to highlight.
+ */
+export type View =
+  | { kind: "rows"; rows: Row[]; deleted?: true; center?: number; marks?: RowMark[] }
+  | { kind: "message"; text: string; deleted?: true };
 
 export type DisplayRow =
   | { kind: "same"; left: Cell; right: Cell }
@@ -88,6 +95,35 @@ export function displayRows(rows: readonly Row[], context: number, expanded: Rea
       ? row
       : { kind: "change", block: row.block, ...(row.left && { left: row.left }), ...(row.right && { right: row.right }) });
   });
+}
+
+/** The ranges of a match on the rows it covers: the first row from its column, the last up to its end column, those between whole; a range with no width on a row is left out. */
+function marksOf(lines: readonly string[], target: AtTarget): RowMark[] {
+  const marks: RowMark[] = [];
+  for (let row = target.line; row <= target.endLine && row < lines.length; row++) {
+    const length = lines[row]?.length ?? 0;
+    const start = row === target.line ? target.column : 0;
+    const end = Math.min(row === target.endLine ? target.endColumn : length, length);
+    if (start < end) marks.push({ row, start, end });
+  }
+  return marks;
+}
+
+/** The file whole as unchanged rows, with the row to centre and the match marked; no git command runs. */
+async function atView(deps: Loader, target: AtTarget): Promise<View> {
+  const { root, path, on } = target;
+  try {
+    const text = await deps.readTextFile(`${root}/${path}`, { on });
+    if (text === null) return message(`Cannot read ${path} (too large or unreadable)`);
+    if (text.includes("\0")) return message("Binary file");
+    const lines = text.split(/\r?\n/);
+    if (lines.at(-1) === "") lines.pop();
+    const rows = lines.map((line, i): Row => ({ kind: "same", left: { line: i + 1, text: line }, right: { line: i + 1, text: line } }));
+    const marks = marksOf(lines, target);
+    return rows.length === 0 ? { kind: "rows", rows, marks } : { kind: "rows", rows, center: Math.min(target.line, rows.length - 1), marks };
+  } catch (e) {
+    return message(String(e));
+  }
 }
 
 async function untrackedView(deps: Loader, { root, path, on }: DiffTarget): Promise<View> {
@@ -133,8 +169,13 @@ async function diffBase(deps: Loader, target: DiffTarget): Promise<string> {
   return "HEAD";
 }
 
-/** The view of one file: HEAD (or the empty tree before the first commit) against the working tree, or an untracked file whole. Every failure becomes a message. */
-export async function loadView(deps: Loader, target: DiffTarget): Promise<View> {
+/** The view of a target: a diff target as `diffView` gives it, a file-at-line target as the file whole, unchanged. Every failure becomes a message. */
+export function loadView(deps: Loader, target: ViewTarget): Promise<View> {
+  return target.kind === "at" ? atView(deps, target) : diffView(deps, target);
+}
+
+/** The view of one file: HEAD (or the empty tree before the first commit) against the working tree, or an untracked file whole. */
+async function diffView(deps: Loader, target: DiffTarget): Promise<View> {
   const { root, path, on } = target;
   const runDiff = async (): ReturnType<Loader["exec"]> => {
     const base = await diffBase(deps, target);

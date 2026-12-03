@@ -15,7 +15,7 @@ const VIEW_FILES = new Set([
 ]);
 
 // The arm each source folder belongs to; a folder missing here is a violation until it is added on purpose.
-const ARM_OF: Record<string, string> = { editor: "editor", format: "editor", files: "editor", list: "version-control", changes: "version-control" };
+const ARM_OF: Record<string, string> = { editor: "editor", format: "editor", files: "editor", search: "editor", list: "version-control", changes: "version-control" };
 
 // The arm that owns each vendored file; only that arm may import it.
 const VENDOR_ARM: Record<string, string> = { "vendor/vscode-scm-history.ts": "version-control", "vendor/highlight.js": "version-control" };

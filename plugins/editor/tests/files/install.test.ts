@@ -46,6 +46,7 @@ beforeEach(() => {
   write(join(repo, "mods", "editor-changes", "kernel", "git.js"), "built kernel/git.js");
   write(join(repo, "mods", "editor-changes", "gpui-kit.d.ts"), "not shipped");
   write(join(repo, "mods", "editor-diff", "changes", "pane.js"), "built changes/pane.js");
+  write(join(repo, "mods", "editor-diff", "kernel", "view-targets.js"), "built kernel/view-targets.js");
   write(join(repo, "mods", "editor-diff", "changes", "pane.test.js"), "not shipped");
   write(join(repo, "mods", "editor-diff", "vendor", "highlight.js"), "vendored highlight.js");
   write(join(repo, "mods", "editor-diff", "vendor", "LICENSE-highlight.js.txt"), "BSD-3-Clause");
@@ -370,7 +371,7 @@ describe("installing editor-changes and editor-diff", () => {
     assert.equal(run.status, 0, run.stderr);
     for (const mod of ["editor-changes", "editor-diff"]) assert.equal(lstatSync(modTarget(mod)()).isSymbolicLink(), false);
     assert.deepEqual(tree(modTarget("editor-changes")()), [".installed-from", "kernel/git.js", "list/main.js", "main.js", "mod.json", "vendor/vscode-scm-history.js"].sort());
-    assert.deepEqual(tree(modTarget("editor-diff")()), [".installed-from", "changes/pane.js", "main.js", "mod.json", "vendor/LICENSE-highlight.js.txt", "vendor/highlight.js"].sort());
+    assert.deepEqual(tree(modTarget("editor-diff")()), [".installed-from", "changes/pane.js", "kernel/view-targets.js", "main.js", "mod.json", "vendor/LICENSE-highlight.js.txt", "vendor/highlight.js"].sort());
     assert.equal(readFileSync(modTarget("editor-changes")(".installed-from"), "utf8"), "herdr-workspaces");
     assert.equal(readFileSync(modTarget("editor-diff")(".installed-from"), "utf8"), "herdr-workspaces");
   });
@@ -498,6 +499,7 @@ describe("which marker counts as the project's", () => {
     write(join(second, "mods", "editor-changes", "vendor", "vscode-scm-history.js"), "second");
     write(join(second, "mods", "editor-changes", "kernel", "git.js"), "second");
     write(join(second, "mods", "editor-diff", "changes", "pane.js"), "second");
+    write(join(second, "mods", "editor-diff", "kernel", "view-targets.js"), "second");
     write(join(second, "mods", "editor-diff", "vendor", "highlight.js"), "second");
     const run = spawnSync("sh", [join(second, "bin", "install-files"), home], { encoding: "utf8" });
     assert.equal(run.status, 0, run.stderr);
