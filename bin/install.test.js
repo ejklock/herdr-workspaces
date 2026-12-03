@@ -47,7 +47,7 @@ const buildScript = `
 import { mkdirSync, writeFileSync } from "node:fs";
 if (process.env.STUB_BUILD_FAILS) process.exit(1);
 writeFileSync("build-ran", "yes");
-for (const f of ["editor/main.js", "format/run.js"]) {
+for (const f of ["editor/main.js", "format/run.js", "kernel/machines.js", "kernel/unsaved.js"]) {
   mkdirSync("mods/editor/" + f.split("/")[0], { recursive: true });
   writeFileSync("mods/editor/" + f, "built " + f);
 }
@@ -165,6 +165,10 @@ test("with no flag the workspaces, editor, editor-files, editor-changes, editor-
   assert.ok(existsSync(join(home, "mods", "workspaces", "main.js")));
   assert.equal(readFileSync(join(home, "mods", "editor", "editor", "main.js"), "utf8"), "built editor/main.js");
   assert.equal(readFileSync(join(home, "mods", "editor", "format", "run.js"), "utf8"), "built format/run.js");
+  assert.ok(existsSync(join(home, "mods", "editor", "kernel", "machines.js")));
+  assert.ok(existsSync(join(home, "mods", "editor", "kernel", "unsaved.js")));
+  assert.equal(readFileSync(join(home, "mods", "editor", "kernel", "machines.js"), "utf8"), "built kernel/machines.js");
+  assert.equal(readFileSync(join(home, "mods", "editor", "kernel", "unsaved.js"), "utf8"), "built kernel/unsaved.js");
   assert.equal(readFileSync(join(home, "mods", "editor-files", "files", "main.js"), "utf8"), "built files/main.js");
   assert.ok(existsSync(join(home, "mods", "editor-files", "icons", "a.svg")));
   assert.equal(readFileSync(join(home, "mods", "editor-changes", "list", "main.js"), "utf8"), "built list/main.js");
@@ -690,6 +694,10 @@ test("a copy without the editor sources installs the editor's built output and r
   assert.equal(run.status, 0, run.stderr);
   assert.ok(!existsSync(join(stub.plugin, "build-ran")));
   assert.equal(readFileSync(join(home, "mods", "editor", "editor", "main.js"), "utf8"), "built editor/main.js");
+  assert.ok(existsSync(join(home, "mods", "editor", "kernel", "machines.js")));
+  assert.ok(existsSync(join(home, "mods", "editor", "kernel", "unsaved.js")));
+  assert.equal(readFileSync(join(home, "mods", "editor", "kernel", "machines.js"), "utf8"), "built kernel/machines.js");
+  assert.equal(readFileSync(join(home, "mods", "editor", "kernel", "unsaved.js"), "utf8"), "built kernel/unsaved.js");
   assert.equal(readFileSync(join(home, "mods", "editor-diff", "changes", "pane.js"), "utf8"), "built changes/pane.js");
   assert.match(installedLayout(home), /"mod": "editor-files"/);
 });
@@ -714,7 +722,7 @@ test("the real repository installs every mod with its built output", { skip: !he
   assert.equal(run.status, 0, run.stderr);
   const mods = join(home, "mods");
   assert.deepEqual(readdirSync(mods).sort(), ["editor", "editor-changes", "editor-diff", "editor-files", "editor-search", "workspaces"]);
-  for (const path of ["editor/editor/main.js", "editor/format/index.js", "editor-files/files/main.js", "editor-files/icons", "editor-changes/list/main.js", "editor-changes/list/sections/commits.js", "editor-changes/vendor/vscode-scm-history.js", "editor-changes/kernel/git.js", "editor-diff/changes/pane.js", "editor-search/search/main.js", "editor-search/kernel/diff-pane.js", "workspaces/main.js"]) {
+  for (const path of ["editor/editor/main.js", "editor/format/index.js", "editor/kernel/machines.js", "editor/kernel/unsaved.js", "editor-files/files/main.js", "editor-files/icons", "editor-changes/list/main.js", "editor-changes/list/sections/commits.js", "editor-changes/vendor/vscode-scm-history.js", "editor-changes/kernel/git.js", "editor-diff/changes/pane.js", "editor-search/search/main.js", "editor-search/kernel/diff-pane.js", "workspaces/main.js"]) {
     assert.ok(existsSync(join(mods, path)), path);
   }
   assert.match(installedLayout(home), /"mod": "editor-files"/);

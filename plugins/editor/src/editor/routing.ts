@@ -47,25 +47,4 @@ export function isLocalPane(
   return spaces.some(space => (space.machine === null || local.has(space.machine)) && space.tabs.some(t => t.id === tab));
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-
-/**
- * The machines in an `hc machine ls --json` listing that run on this computer: another herdr-core session reached through a plain `sh -c`,
- * which shares this computer's files, paths and programs. Anything that is not such a listing names none.
- */
-export function localMachines(listing: string): ReadonlySet<string> {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(listing);
-  } catch {
-    return new Set();
-  }
-  const machines = isRecord(parsed) && Array.isArray(parsed["machines"]) ? parsed["machines"] : [];
-  const names = machines.flatMap(m => (isRecord(m) && typeof m["name"] === "string" && m["target"] === "sh -c" ? [m["name"]] : []));
-  return new Set(names);
-}
-
-/** The machine a file must be reached through, or null when the file is on this computer. */
-export function machineToReach(on: string | null, local: ReadonlySet<string>): string | null {
-  return on !== null && local.has(on) ? null : on;
-}
+export { localMachines, machineToReach } from "../kernel/machines.ts";

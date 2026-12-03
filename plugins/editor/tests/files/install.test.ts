@@ -37,8 +37,8 @@ beforeEach(() => {
   for (const name of ["main.js", "tree.js"]) write(source(`files/${name}`), `built ${name}`);
   write(editorSource("main.js"), "export { default } from \"./editor/main.js\";");
   write(editorSource("mod.json"), "{}");
-  for (const name of ["editor/main.js", "editor/pane.js", "format/run.js"]) write(editorSource(name), `built ${name}`);
-  for (const name of ["editor/pane.d.ts", "jsconfig.json", "editor/pane.test.js"]) write(editorSource(name), "not shipped");
+  for (const name of ["editor/main.js", "editor/pane.js", "format/run.js", "kernel/machines.js", "kernel/unsaved.js"]) write(editorSource(name), `built ${name}`);
+  for (const name of ["editor/pane.d.ts", "jsconfig.json", "editor/pane.test.js", "kernel/machines.d.ts", "kernel/unsaved.test.js"]) write(editorSource(name), "not shipped");
   for (const name of ["gpui-kit.d.ts", "jsconfig.json", "files/gpui-kit.d.ts", "files/tree.d.ts", "files/tree.test.js"]) write(source(name), "not shipped");
   for (const mod of ["editor-changes", "editor-diff", "editor-search"]) for (const name of ["main.js", "mod.json"]) write(join(repo, "mods", mod, name), `src ${mod} ${name}`);
   write(join(repo, "mods", "editor-search", "search", "main.js"), "built search/main.js");
@@ -291,9 +291,11 @@ describe("installing editor-files", () => {
     const run = install(home);
     assert.equal(run.status, 0, run.stderr);
     assert.equal(lstatSync(editorTarget()).isSymbolicLink(), false);
-    assert.deepEqual(tree(editorTarget()), [".installed-from", "editor/main.js", "editor/pane.js", "format/run.js", "main.js", "mod.json"].sort());
+    assert.deepEqual(tree(editorTarget()), [".installed-from", "editor/main.js", "editor/pane.js", "format/run.js", "kernel/machines.js", "kernel/unsaved.js", "main.js", "mod.json"].sort());
     assert.equal(readFileSync(editorTarget(".installed-from"), "utf8"), "herdr-workspaces");
     assert.equal(readFileSync(editorTarget("editor/pane.js"), "utf8"), "built editor/pane.js");
+    assert.equal(readFileSync(editorTarget("kernel/machines.js"), "utf8"), "built kernel/machines.js");
+    assert.equal(readFileSync(editorTarget("kernel/unsaved.js"), "utf8"), "built kernel/unsaved.js");
   });
 
   it("updates the editor copy on a rerun and removes a built file gone from the source", () => {
@@ -353,6 +355,39 @@ describe("installing editor-files", () => {
     assert.notEqual(run.status, 0);
     assert.match(run.stderr, /npm run build/);
     assert.equal(existsSync(join(home, "mods")), false);
+  });
+
+  it("refuses when the editor kernel build output is missing, names npm run build and writes nothing", () => {
+    for (const missing of ["kernel/machines.js", "kernel/unsaved.js"]) {
+      const saved = readFileSync(editorSource(missing), "utf8");
+      rmSync(editorSource(missing));
+      const run = install(home);
+      assert.notEqual(run.status, 0);
+      assert.match(run.stderr, new RegExp(missing.replace(".", "\\.")));
+      assert.match(run.stderr, /npm run build/);
+      assert.equal(existsSync(join(home, "mods")), false);
+      write(editorSource(missing), saved);
+    }
+  });
+
+  it("updates the editor kernel copy on a rerun, removes deleted kernel files, and replaces a kernel symlink", () => {
+    assert.equal(install(home).status, 0);
+    write(editorSource("kernel/machines.js"), "rebuilt kernel/machines.js");
+    write(editorSource("kernel/extra.js"), "extra");
+    assert.equal(install(home).status, 0);
+    assert.ok(existsSync(editorTarget("kernel/machines.js")));
+    assert.equal(readFileSync(editorTarget("kernel/machines.js"), "utf8"), "rebuilt kernel/machines.js");
+    assert.ok(existsSync(editorTarget("kernel/extra.js")));
+    rmSync(editorSource("kernel/extra.js"));
+    const outside = join(root, "outside-kernel.txt");
+    writeFileSync(outside, "untouched");
+    rmSync(editorTarget("kernel/unsaved.js"));
+    symlinkSync(outside, editorTarget("kernel/unsaved.js"));
+    assert.equal(install(home).status, 0);
+    assert.equal(existsSync(editorTarget("kernel/extra.js")), false);
+    assert.equal(readFileSync(outside, "utf8"), "untouched");
+    assert.equal(lstatSync(editorTarget("kernel/unsaved.js")).isSymbolicLink(), false);
+    assert.equal(readFileSync(editorTarget("kernel/unsaved.js"), "utf8"), "built kernel/unsaved.js");
   });
 
   it("prints usage and exits 2 without an argument", () => {
@@ -531,7 +566,9 @@ describe("which marker counts as the project's", () => {
       write(join(second, "mods", "editor", name), "second");
     }
     write(join(second, "mods", "editor-files", "files", "main.js"), "second");
-    write(join(second, "mods", "editor", "editor", "main.js"), "second");
+    for (const f of ["editor/main.js", "kernel/machines.js", "kernel/unsaved.js"]) {
+      write(join(second, "mods", "editor", f), "second");
+    }
     for (const mod of ["editor-changes", "editor-diff", "editor-search"]) for (const name of ["main.js", "mod.json"]) write(join(second, "mods", mod, name), "second");
     write(join(second, "mods", "editor-search", "search", "main.js"), "second");
     write(join(second, "mods", "editor-search", "kernel", "diff-pane.js"), "second");
