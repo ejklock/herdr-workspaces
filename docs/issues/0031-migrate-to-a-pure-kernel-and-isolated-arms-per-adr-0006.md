@@ -2,7 +2,7 @@
 type: Issue
 title: Migrate to a pure kernel and isolated arms per ADR 0006
 description: "Carries ADR 0006 in slices: a kernel Exec and git runner, the Changes list's git operations behind the git port with fake-git tests, the view split, the resource budget and the import rule."
-status: in-progress
+status: closed
 timestamp: 2026-11-29T16:29:40Z
 ---
 

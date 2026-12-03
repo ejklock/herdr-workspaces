@@ -33,11 +33,25 @@ The editor plugin has no text search across the project: finding a string means 
 - 2026-12-02 (owner) `exec` cannot stream or cancel (herdr.d.ts:11-14), so rg runs as `sh -c 'rg … | head -n N'`: past the limit `head` closes the pipe and rg stops on SIGPIPE; a reply older than the latest query is dropped by its sequence number. Not taken: running rg to the end and cutting in the parser; `--max-count` per file.
 - 2026-12-02 (owner) `fixRegexNewline` is simplified to rewriting a top-level `\n` as `\r?\n`, so a `\n` inside a character class on a CRLF file is a known limit; no npm parser is vendored. Not taken: vendoring `vscode-regexpp`.
 - 2026-12-02 (owner) no Rust helper for now: the search stays TypeScript in the mod with the system `rg` through `exec`, and a slice measures the parse of 20,000 matches and a Replace All over many files; a Rust helper for batch work (search and replace in one process, one build per platform installed on every machine) is reconsidered only after the measurement, read without a preset budget. Reason: mods reach native code only as a process through `exec` (no WebAssembly in herdr.d.ts or gpui-kit.d.ts, an inference from the types), the heavy part is already Rust (`rg`), and no baseline number exists. Not taken: a Rust helper for batch work now; Rust for the diff, highlight or graph (a process spawn per render would be slower); a budget of 1 s for search and 3 s for Replace All, or 300 ms.
+- 2026-12-02 (owner) the work runs in the eight slices of the Plan; S1, S2 and S4 are disjoint and run in parallel, each in its own worktree and reviewed, then S3, S5, S6, S7 and S8 in order. Not taken: one slice at a time; another slicing.
 
 ### Acceptance
 
-To be framed with the owner.
+- A1: Typing in the search field runs rg on the focused space's folder and machine 300 ms after the last keystroke and lists the matches grouped by file, each with its line number and a one-line preview; match case, whole word, regular expression and the include and exclude globs build rg's arguments as VS Code's `getRgArgs` does.
+- A2: A click on a match opens the file in the editor with the cursor at the match's line and column.
+- A3: A search stops at 20,000 results and says the results are truncated; a reply older than the latest query is dropped; a machine without `rg` shows a message saying so; an invalid regular expression shows rg's error.
+- A4: Replace works per match, per file and for all, with VS Code's replace semantics (`$0`-`$99`, `\n`, `\t`, `\u \l \U \L`, preserve case); Replace All first asks "Replace N occurrences across M files with '…'?".
+- A5: In replace mode a click on a match opens the file's before and after in the `editor-diff` pane.
+- A6: A file open in the editor with unsaved changes is left out of a replace, and the note names it.
+- A7: The time to parse 20,000 matches and to Replace All over many files is measured and recorded in this issue.
 
 ### Plan
 
-To be framed with the owner.
+- S1: a pure ripgrep engine under src/search/ ports VS Code's argument builder, globs, newline rewrite (top level only), `--json` parser with byte-to-UTF-16 ranges, one-line preview, error mapping and the `sh -c 'rg … | head -n N'` limit, proved against the real `rg` | files: plugins/editor/src/search/, plugins/editor/tests/search/, plugins/editor/tests/imports.test.ts | after: none
+- S2: the editor opens a file at a `line` and `column` given in its props | files: plugins/editor/src/editor/, plugins/editor/tests/editor/ | after: none
+- S3: the `editor-search` mod lists the matches as you type (field, toggles, globs, results by file, truncation and missing-rg messages) and a click opens the editor at the match; installed and placed in the layout | files: plugins/editor/src/search/, plugins/editor/mods/editor-search/, plugins/editor/tsconfig.search.json, plugins/editor/package.json, plugins/editor/bin/emit, plugins/editor/bin/install-files, layouts/Workspaces.json, bin/install, mods/workspaces/lib.js, plugins/editor/README.md, tests | after: S1, S2
+- S4: a pure replace engine in the kernel ports VS Code's `ReplacePattern`, preserve case and the match fallback | files: plugins/editor/src/kernel/replace.ts, plugins/editor/tests/kernel/ | after: none
+- S5: the editor publishes its unsaved files in a shared key whose schema lives in the kernel | files: plugins/editor/src/editor/, plugins/editor/src/kernel/, plugins/editor/tests/ | after: S2
+- S6: `editor-diff` shows a replace-preview target: the file against the file with the query's replacements applied, computed with the kernel replace engine | files: plugins/editor/src/changes/, plugins/editor/src/kernel/, plugins/editor/tests/changes/ | after: S4
+- S7: the search panel replaces per match, per file and all, with the Replace All confirmation, the preview on click in replace mode and the unsaved files skipped with a note | files: plugins/editor/src/search/, plugins/editor/README.md, plugins/editor/tests/search/ | after: S3, S4, S5, S6
+- S8: the parse of 20,000 matches and a Replace All over many files are measured and the numbers recorded in this issue | files: plugins/editor/tests/search/, docs/issues/0036-search-and-replace-across-the-project-in-an-editor-search-panel.md | after: S7

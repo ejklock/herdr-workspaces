@@ -5,7 +5,6 @@
 * [0001 — Workspace switcher in the sidebar](0001-workspace-switcher-in-the-sidebar.md) - open
 * [0018 — Install test needs herdr.d.ts in the real app home](0018-install-test-needs-herdr-d-ts-in-the-real-app-home.md) - open
 * [0030 — Markdown preview hides frontmatter, draws Mermaid and opens from the diff pane](0030-markdown-preview-hides-frontmatter-draws-mermaid-and-opens-from-the-diff-pane.md) - in-progress
-* [0031 — Migrate to a pure kernel and isolated arms per ADR 0006](0031-migrate-to-a-pure-kernel-and-isolated-arms-per-adr-0006.md) - in-progress
 * [0033 — Publish to npm as @ejklock/herdr-workspaces](0033-publish-to-npm-as-ejklock-herdr-workspaces.md) - in-progress
 * [0036 — Search and replace across the project in an editor-search panel](0036-search-and-replace-across-the-project-in-an-editor-search-panel.md) - open
 
@@ -38,6 +37,7 @@
 * [0027 — Spaces plus button offers a new space from a chosen folder](0027-spaces-plus-button-offers-a-new-space-from-a-chosen-folder.md) - closed
 * [0028 — Changes list moves with arrow keys and the diff pane switches files without a stall](0028-changes-list-moves-with-arrow-keys-and-the-diff-pane-switches-files-without-a-stall.md) - closed
 * [0029 — Changes view sections stack as an accordion below the commit box with context menus](0029-changes-view-sections-stack-as-an-accordion-below-the-commit-box-with-context-menus.md) - closed
+* [0031 — Migrate to a pure kernel and isolated arms per ADR 0006](0031-migrate-to-a-pure-kernel-and-isolated-arms-per-adr-0006.md) - closed
 * [0032 — README shows current screenshots and GIFs from demo data](0032-readme-shows-current-screenshots-and-gifs-from-demo-data.md) - closed
 * [0034 — Changes list stages and unstages files like VS Code](0034-changes-list-stages-and-unstages-files-like-vs-code.md) - closed
 * [0035 — Changes view lists the current branch's commits with outgoing and incoming](0035-changes-view-lists-the-current-branch-s-commits-with-outgoing-and-incoming.md) - closed
