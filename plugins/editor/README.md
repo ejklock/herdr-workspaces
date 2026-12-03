@@ -49,6 +49,8 @@ A Markdown file (`.md` or `.markdown`, any case) opens rendered, and the header 
 
 An image file (png, jpg, jpeg, gif, webp, bmp, ico or svg, any case) opens as the image, fitted inside the pane, with no Preview / Source switch, no Open in Fresh and no save. The host draws images only from the app's own folder, so the editor first copies the file to `<app home>/editor-preview/` (one copy per source path, named by a hash of the path; old copies are not cleaned up) and draws that copy. An image on another machine shows a message instead, because the preview needs a file on this computer. Not yet checked in the app.
 
+Each editor pane publishes whether its file has unsaved changes in the shared key `editor.unsaved`: a map from editor pane id to `{ path, on }` (the file path the pane holds and its machine, `null` for this one), holding only panes whose text differs from the last read or save. The map is written only when a pane's state flips (it became unsaved, was saved, was reopened, or the pane was closed), never on every keystroke, and each write drops panes that are no longer open editor panes. Another mod can read the key to leave unsaved files alone; its schema is `src/kernel/unsaved.ts`. Not yet checked in the app.
+
 Commands reach the focused editor pane only: `herdr-app do editor.save`, `editor.overwrite` (during a conflict), `editor.reload` (discards edits), `editor.fresh` (saves, then opens the file in Fresh; see below). With several editor panes open, a copy owns the pane its keyboard focus proves, its own earlier pane, the one pane left by an earlier build for the same file, or the one unclaimed pane; with two candidates and no focus proof it owns none until a focus event.
 
 ## Open in Fresh

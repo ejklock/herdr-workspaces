@@ -9,6 +9,7 @@ import { baseName, editorFontSize, initialView, isMarkdown, languageFor, syntaxC
 import { isImage, previewName, splitFrontmatter, splitMermaid, type Segment } from "./preview.ts";
 import { createDiagramRenderer, diagramLabel, diagramNames, type DiagramResult } from "./mermaid.ts";
 import { routePane, isLocalPane, localMachines, machineToReach, type Claims } from "./routing.ts";
+import { UNSAVED_KEY, nextUnsaved, type UnsavedEntry } from "../kernel/unsaved.ts";
 
 type Colors = Record<string, string>;
 type Hex = `#${string}`;
@@ -61,6 +62,8 @@ export default class Editing extends View {
   /** The id of the window overlay this copy is, so it can close itself. */
   private overlay: string | undefined;
   private pane: string | undefined;
+  /** The pane and entry this copy last published as unsaved (none when the pane's file was saved), so an unchanged state is never written again. */
+  private published: { pane: string; entry: UnsavedEntry | undefined } | undefined;
   private generation = 0;
   private handingOff = false;
   private readonly token = Math.random().toString(36).slice(2);
@@ -117,11 +120,36 @@ export default class Editing extends View {
     const claims = this.claims();
     const pane = routePane({ open: this.editorPanes(), claims, token: this.token, path: this.path, current: this.pane, proof });
     this.pane = pane;
+    this.publishUnsaved();
     if (pane === undefined || claims[pane]?.token === this.token) return;
     const open = new Set(this.editorPanes());
     const live = Object.fromEntries(Object.entries(claims).filter(([p]) => open.has(p)));
     setShared("editor.claims", { ...live, [pane]: { token: this.token, path: this.path } });
   }
+
+  private unsavedEntry(): UnsavedEntry | undefined {
+    return this.pane !== undefined && this.code !== undefined && this.doc.dirty(this.text()) ? { path: this.path, on: this.on } : undefined;
+  }
+
+  /** Publishes whether this pane's file has unsaved changes, only when that differs from what this copy last published; a pane this copy no longer owns is cleared first. */
+  private publishUnsaved(released = false): void {
+    const pane = this.pane;
+    const entry = released ? undefined : this.unsavedEntry();
+    const last = this.published;
+    if (last && last.pane !== pane) this.writeUnsaved(last.pane, undefined);
+    if (pane === undefined) { this.published = undefined; return; }
+    if (last?.pane === pane && last.entry?.path === entry?.path && last.entry?.on === entry?.on) return;
+    this.published = { pane, entry };
+    this.writeUnsaved(pane, entry);
+  }
+
+  private writeUnsaved(pane: string, entry: UnsavedEntry | undefined): void {
+    const next = nextUnsaved(shared(UNSAVED_KEY), pane, entry, this.editorPanes());
+    if (next !== undefined) setShared(UNSAVED_KEY, next);
+  }
+
+  /** Removes this pane's entry when the host closes this copy. */
+  override close(): void { this.publishUnsaved(true); }
 
   /** A pane the keyboard is in is this copy's pane when no other copy holds it for another file. */
   private adopt(): void {
@@ -139,6 +167,7 @@ export default class Editing extends View {
     const generation = ++this.generation;
     this.code?.release();
     this.code = undefined;
+    this.publishUnsaved();
     this.picture = undefined;
     this.pictureNotice = undefined;
     this.dropPendingDiagrams();
@@ -160,7 +189,7 @@ export default class Editing extends View {
     if (this.doc.status.kind === "editable" || this.doc.status.kind === "readonly") {
       this.code = EditorState.new({ language: languageFor(this.path), value: this.doc.snapshot, readonly: this.doc.status.kind === "readonly",
         folding: true, line_numbers: true, font_family: String(settings()["font_family"] ?? ""), font_size: editorFontSize(settings()), syntax: syntaxColors(theme()) });
-      this.code.on("change", (_e, cx) => cx.notify());
+      this.code.on("change", (_e, cx) => { this.publishUnsaved(); cx.notify(); });
       this.code.on("focus", (_e, cx) => { this.adopt(); cx.notify(); });
     }
     cx.notify();
@@ -196,6 +225,7 @@ export default class Editing extends View {
     const written = await write(sent);
     const shown = textToShow(sent, this.text(), written);
     if (this.code && shown !== undefined) this.code.set_value(shown);
+    this.publishUnsaved();
   }
 
   /** Saves first; only when the disk then holds the pane's text does a Fresh terminal take this pane's place. */
@@ -208,6 +238,7 @@ export default class Editing extends View {
         const sent = this.text();
         const { open, shown } = await this.doc.handOff(sent, () => this.text());
         if (this.code && shown !== undefined) this.code.set_value(shown);
+        this.publishUnsaved();
         if (!open) return;
         const folder = this.path.slice(0, this.path.lastIndexOf("/")) || "/";
         try {
