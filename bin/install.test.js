@@ -42,6 +42,8 @@ mkdirSync("mods/editor-changes/kernel", { recursive: true });
 writeFileSync("mods/editor-changes/kernel/git.js", "built kernel/git.js");
 mkdirSync("mods/editor-diff/changes", { recursive: true });
 writeFileSync("mods/editor-diff/changes/pane.js", "built changes/pane.js");
+mkdirSync("mods/editor-diff/kernel", { recursive: true });
+writeFileSync("mods/editor-diff/kernel/view-targets.js", "built kernel/view-targets.js");
 mkdirSync("mods/editor-diff/vendor", { recursive: true });
 writeFileSync("mods/editor-diff/vendor/highlight.js", "vendored highlight.js");
 `;
