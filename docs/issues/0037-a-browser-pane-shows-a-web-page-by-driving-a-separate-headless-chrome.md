@@ -19,11 +19,17 @@ The owner wants web pages inside Herdr, beside the terminal and the editor. Herd
 
 ### Decision
 
+
 - 2026-12-03 The engine is a separate headless Chrome driven over the Chrome DevTools Protocol (CDP), reached through the host's `websocket` client. Rejected: a reader mode that shows only the page text (no JavaScript or forms), and opening pages in the system browser only (Herdr already does that).
 - The pane never launches the owner's installed browser or touches its profile or keychain. It starts its own Chrome (or Chrome for Testing) with a scratch `--user-data-dir`, bound to 127.0.0.1, and kills it when the pane closes.
 - Chrome runs on the machine running the Herdr app, never through `on`.
 - 2026-12-03 Owner: high performance and low resource use; closed means closed. Chrome starts only when a browser pane opens, and closing the pane kills its whole process group and removes its profile: nothing runs in the background, nothing is prewarmed. Frames are sent only while the pane is visible (screencast stopped when hidden), at a capped rate, and only when the page changes (CDP screencast sends frames on change). The lightest engine that draws a full page is preferred (chrome-headless-shell over full Chrome).
 - 2026-12-03 Owner, after the measured comparison in Risks: stay with Chrome (chrome-headless-shell). Rejected: Servo (568 MB against Chrome's 239 MB on apple.com, missing `IntersectionObserver`), NetSurf (no JavaScript, broken layout), WebKitGTK and WPE (no CDP, so frames would need a native helper; WPE has no Ubuntu 24.04 package).
+
+
+- 2026-12-03 (owner) the pane runs an installed Chrome, Chromium or Edge (found on PATH or in the platform's usual application folders), started headless (`--headless=new`) with its own scratch profile, never the user's; without one the pane says what to install. Its sandbox works as installed. Not taken: downloading chrome-headless-shell (lighter, about 239 MB on apple.com, but on Ubuntu 23.10+ its sandbox needs an AppArmor profile installed with root); both, installed first.
+- 2026-12-03 (owner) the pane lives in a new optional plugin, plugins/browser, self-contained as ADR 0003 says, with its own kernel, tests, build and install. Not taken: an arm of plugins/editor.
+- 2026-12-03 (session) Chrome is asked for any free port (`--remote-debugging-port=0`) and the pane reads the port it chose from `DevToolsActivePort` in the scratch profile, so two panes or another program never collide on a port. Chrome gets its own process group as the search's rg does (setsid, else perl's setpgrp, else confirmed job control); closing the pane kills the group and removes the profile, and each start removes the user's own leftover browser profiles whose Chrome is gone (a mod reload does not call `close`).
 
 ### Risks
 
@@ -43,4 +49,7 @@ The owner wants web pages inside Herdr, beside the terminal and the editor. Herd
 
 ### Plan
 
-- S1: Spike: start headless Chrome detached, connect through CDP from a mod, screencast frames into the mod's directory and show them refreshing; measure frames per second in Herdr in Docker. | files: a scratch mod | after: none
+- S1 (done 2026-12-03): spike in Herdr 0.1.18 in Docker with a probe mod: CDP through the host `websocket`, screencast frames through files, clicks; measurements in Risks.
+- S2: a pure browser kernel finds the installed Chrome, builds the start script (own process group, scratch profile, port 0) and the stop and sweep scripts, reads `DevToolsActivePort`, and speaks CDP over an injected socket: commands with ids and replies, events, navigate, back, forward, reload, screencast start, ack and stop, viewport size, and mouse, wheel and key input mapped from pane coordinates; proved in Node with a fake CDP server and fake Chrome scripts under dash, bash and busybox sh, and against a real Chrome when one is installed | files: plugins/browser/src/kernel/, plugins/browser/tests/kernel/, plugins/browser/package.json, plugins/browser/tsconfig*.json | after: none
+- S3: the browser mod: a pane with an address bar, back, forward and reload, the page drawn from screencast frames (the previous frame kept until the next one decodes), input forwarded, Chrome's viewport following the pane's size, frames stopped while the pane or window is hidden, Chrome killed and its profile removed on close, and "Chrome is not installed" with what to install; built and installed by bin/install with `--without browser` | files: plugins/browser/src/, plugins/browser/mods/, plugins/browser/bin/, plugins/browser/README.md, bin/install, tests | after: S2
+- S4: start time, memory, frames per second on a still page, an animation and a video, and idle CPU are measured in Herdr and recorded in this issue | files: docs/issues/0037-a-browser-pane-shows-a-web-page-by-driving-a-separate-headless-chrome.md | after: S3
