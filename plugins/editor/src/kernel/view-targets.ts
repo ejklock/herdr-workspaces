@@ -14,8 +14,30 @@ export type AtTarget = {
   endColumn: number;
 };
 
+/** A span of a file: 0-based lines, UTF-16 columns, the end column exclusive. */
+export type MatchRange = { startLine: number; startColumn: number; endLine: number; endColumn: number };
+
+/** The search a replace preview comes from, as the search panel ran it. */
+export type ReplaceQuery = { pattern: string; isRegExp: boolean; isCaseSensitive: boolean; isWordMatch: boolean };
+
+/** A file to show as itself against itself with a search's replacements applied; `focus` indexes the match the view centres on. */
+export type ReplaceTarget = {
+  kind: "replace";
+  root: string;
+  path: string;
+  on: string | null;
+  seq: number;
+  query: ReplaceQuery;
+  replace: string;
+  preserveCase: boolean;
+  matches: MatchRange[];
+  /** The text the search found for each range, with LF line breaks; the preview refuses a file whose text at a range differs. */
+  texts: string[];
+  focus: number;
+};
+
 /** What the diff pane shows: the target a writer left in a shared slot or in props. */
-export type ViewTarget = DiffTarget | AtTarget;
+export type ViewTarget = DiffTarget | AtTarget | ReplaceTarget;
 
 const isPosition = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
 
@@ -42,9 +64,51 @@ export function parseViewTarget(value: unknown): ViewTarget | undefined {
   const record = value as Record<string, unknown>;
   const subject = subjectOf(record);
   if (!subject || record["kind"] === undefined || record["kind"] === "diff") return subject;
+  if (record["kind"] === "replace") return replaceTargetOf(record, subject);
   const range = record["kind"] === "at" ? rangeOf(record) : undefined;
   return range && { kind: "at", ...subject, ...range };
 }
+
+/** The search in a value, or undefined when the pattern is not a string or a flag is not a boolean. */
+function queryOf(value: unknown): ReplaceQuery | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { pattern, isRegExp, isCaseSensitive, isWordMatch } = value as Record<string, unknown>;
+  if (typeof pattern !== "string" || typeof isRegExp !== "boolean" || typeof isCaseSensitive !== "boolean" || typeof isWordMatch !== "boolean") return undefined;
+  return { pattern, isRegExp, isCaseSensitive, isWordMatch };
+}
+
+/** The ranges in a value: a non-empty list in which each range is valid. */
+function matchesOf(value: unknown): MatchRange[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const matches: MatchRange[] = [];
+  for (const item of value as unknown[]) {
+    if (typeof item !== "object" || item === null) return undefined;
+    const { startLine, startColumn, endLine, endColumn } = item as Record<string, unknown>;
+    const range = rangeOf({ line: startLine, column: startColumn, endLine, endColumn });
+    if (!range) return undefined;
+    matches.push({ startLine: range.line, startColumn: range.column, endLine: range.endLine, endColumn: range.endColumn });
+  }
+  return matches;
+}
+
+/** The replace target in a record, or undefined when the search, the replace string, a flag, the ranges or the focus is not valid. */
+function replaceTargetOf(record: Record<string, unknown>, subject: Subject): ReplaceTarget | undefined {
+  const query = queryOf(record["query"]);
+  const matches = matchesOf(record["matches"]);
+  const texts = matches && textsOf(record["texts"], matches.length);
+  const { replace, preserveCase, focus } = record;
+  if (!query || !matches || !texts || typeof replace !== "string" || typeof preserveCase !== "boolean") return undefined;
+  if (typeof focus !== "number" || !isIndexOf(focus, matches.length)) return undefined;
+  return { kind: "replace", ...subject, query, replace, preserveCase, matches, texts, focus };
+}
+
+/** The strings in a value that holds exactly `count` of them, or undefined. */
+function textsOf(value: unknown, count: number): string[] | undefined {
+  if (!Array.isArray(value) || value.length !== count) return undefined;
+  return value.every((text): text is string => typeof text === "string") ? value : undefined;
+}
+
+const isIndexOf = (value: number, count: number): boolean => Number.isInteger(value) && value >= 0 && value < count;
 
 /** The shared key of the diff pane's target map, which the changes list and the search panel write and the diff pane reads. */
 export const TARGETS_KEY = "editor-diff.targets";

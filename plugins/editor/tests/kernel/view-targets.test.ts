@@ -70,6 +70,79 @@ describe("parsing a view target", () => {
     for (const seq of [0, -1]) assert.equal(parseViewTarget({ ...at, seq })?.seq, seq);
   });
 
+  describe("a replace preview target", () => {
+    const replace = {
+      kind: "replace", root: "/w", path: "src/a.ts", on: "box", seq: 4,
+      query: { pattern: "foo", isRegExp: false, isCaseSensitive: true, isWordMatch: false },
+      replace: "bar", preserveCase: false,
+      matches: [{ startLine: 0, startColumn: 1, endLine: 0, endColumn: 4 }, { startLine: 3, startColumn: 0, endLine: 4, endColumn: 2 }],
+      texts: ["oo", "ab\nc"],
+      focus: 1,
+    };
+    const without = (key: string): Record<string, unknown> => { const { [key]: _gone, ...rest } = replace as Record<string, unknown>; return rest; };
+
+    it("reads a valid target as itself", () => {
+      assert.deepEqual(parseViewTarget(replace), replace);
+    });
+
+    it("reads a non-string machine as this one", () => {
+      assert.equal(parseViewTarget({ ...replace, on: 3 })?.on, null);
+    });
+
+    it("refuses a missing or non-string pattern or replace string", () => {
+      assert.equal(parseViewTarget({ ...replace, query: { ...replace.query, pattern: undefined } }), undefined);
+      assert.equal(parseViewTarget({ ...replace, query: { ...replace.query, pattern: 1 } }), undefined);
+      assert.equal(parseViewTarget(without("replace")), undefined);
+      assert.equal(parseViewTarget({ ...replace, replace: 1 }), undefined);
+      assert.equal(parseViewTarget(without("query")), undefined);
+      assert.equal(parseViewTarget({ ...replace, query: null }), undefined);
+    });
+
+    it("refuses a flag or preserveCase that is not a boolean", () => {
+      for (const flag of ["isRegExp", "isCaseSensitive", "isWordMatch"]) {
+        assert.equal(parseViewTarget({ ...replace, query: { ...replace.query, [flag]: "yes" } }), undefined, flag);
+        assert.equal(parseViewTarget({ ...replace, query: { ...replace.query, [flag]: undefined } }), undefined, flag);
+      }
+      assert.equal(parseViewTarget({ ...replace, preserveCase: 1 }), undefined);
+      assert.equal(parseViewTarget(without("preserveCase")), undefined);
+    });
+
+    it("refuses no matches and a missing or non-array matches", () => {
+      assert.equal(parseViewTarget({ ...replace, matches: [], texts: [], focus: 0 }), undefined);
+      assert.equal(parseViewTarget(without("matches")), undefined);
+      assert.equal(parseViewTarget({ ...replace, matches: "x" }), undefined);
+    });
+
+    it("refuses a range with a negative or fractional position or an end before its start", () => {
+      const [first = {}] = replace.matches;
+      for (const key of ["startLine", "startColumn", "endLine", "endColumn"]) {
+        for (const bad of [-1, 1.5, "1", undefined]) {
+          assert.equal(parseViewTarget({ ...replace, matches: [{ ...first, [key]: bad }], texts: ["oo"], focus: 0 }), undefined, `${key}=${String(bad)}`);
+        }
+      }
+      assert.equal(parseViewTarget({ ...replace, matches: [{ startLine: 2, startColumn: 0, endLine: 1, endColumn: 0 }], texts: ["oo"], focus: 0 }), undefined);
+      assert.equal(parseViewTarget({ ...replace, matches: [{ startLine: 2, startColumn: 5, endLine: 2, endColumn: 4 }], texts: ["oo"], focus: 0 }), undefined);
+      assert.equal(parseViewTarget({ ...replace, matches: [first, null], texts: ["oo", "x"], focus: 0 }), undefined);
+    });
+
+    it("refuses a missing texts, a non-string entry and a list of another length than the matches", () => {
+      assert.equal(parseViewTarget(without("texts")), undefined);
+      assert.equal(parseViewTarget({ ...replace, texts: "oo" }), undefined);
+      assert.equal(parseViewTarget({ ...replace, texts: ["oo", 3] }), undefined);
+      assert.equal(parseViewTarget({ ...replace, texts: ["oo"] }), undefined);
+      assert.equal(parseViewTarget({ ...replace, texts: ["oo", "ab", "c"] }), undefined);
+    });
+
+    it("refuses a focus that is not an index into the matches", () => {
+      for (const focus of [2, -1, 0.5, "0", undefined]) assert.equal(parseViewTarget({ ...replace, focus }), undefined, String(focus));
+    });
+
+    it("refuses a non-string root or path and a non-finite seq", () => {
+      assert.equal(parseViewTarget({ ...replace, root: 1 }), undefined);
+      assert.equal(parseViewTarget({ ...replace, seq: Number.NaN }), undefined);
+    });
+  });
+
   it("refuses values that are not objects", () => {
     for (const value of [undefined, null, "a", 3]) assert.equal(parseViewTarget(value), undefined);
   });

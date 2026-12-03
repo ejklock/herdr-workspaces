@@ -3,7 +3,7 @@ import { View, div, list } from "gpui-kit";
 import type { Context, AsyncContext, Element } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
 import { props, shared, setShared, focused, panes, run, exec, readTextFile, watchFolder, theme, settings } from "herdr";
-import { targetToShow, differsFrom, reloadsOnTick, displayRows, loadView, type ViewTarget, type RowMark, type DisplayRow, type View as DiffView } from "./rows.ts";
+import { targetToShow, differsFrom, reloadsOnTick, displayRows, shownIndexOf, loadView, type ViewTarget, type RowMark, type DisplayRow, type View as DiffView } from "./rows.ts";
 import { stops, step, currentBlock, rulerMarks, isNewFile, type RulerMark, stepsOf, clampCursor, editorTarget, wrapsLines, openLabel, type EditorClaims } from "./nav.ts";
 import type { Row, Cell } from "./diff.ts";
 import { rowSpans, wrapPieces, mergeSpans, type Segment, type Span } from "./words.ts";
@@ -65,7 +65,7 @@ export default class Diff extends View {
     this.notice = undefined;
     this.deleted = false;
     this.marks = new Map();
-    this.centerPending = next.kind === "at";
+    this.centerPending = next.kind === "at" || next.kind === "replace";
     this.watch(next, cx);
     this.reload(cx);
   }
@@ -124,11 +124,15 @@ export default class Diff extends View {
     if (this.centerPending && view.center !== undefined) this.centerOn(view.center, generation, cx);
   }
 
-  /** Scrolls the row to the middle once, after a frame has painted the list it is in. */
-  private centerOn(row: number, generation: number, cx: AsyncContext): void {
+  /** Puts the change cursor on the centred block, if any, and scrolls its displayed row to the middle once after a frame has painted. */
+  private centerOn(center: number, generation: number, cx: AsyncContext): void {
+    const row = this.target ? shownIndexOf(this.target, this.rows, CONTEXT, this.expanded, center) : center;
+    const stop = stops(this.shown).indexOf(row);
+    if (stop !== -1) this.cursor = stop;
     cx.timer.after(0, cx => {
       if (generation !== this.generation) return;
-      this.scroller?.scroll_to_item(row, "center");
+      const shown = this.target ? shownIndexOf(this.target, this.rows, CONTEXT, this.expanded, center) : center;
+      this.scroller?.scroll_to_item(shown, "center");
       this.centerPending = false;
       cx.notify();
     });
@@ -188,7 +192,7 @@ export default class Diff extends View {
   private title(t: Colors): Element {
     const path = this.target?.path ?? "Diff";
     const slash = path.lastIndexOf("/");
-    const place = this.target?.kind === "at" ? `:${this.target.line + 1}` : "";
+    const place = this.target?.kind === "at" ? `:${this.target.line + 1}` : this.target?.kind === "replace" ? " (Replace Preview)" : "";
     const title = h_flex().flex_1().min_w(0).overflow_hidden();
     if (slash >= 0) title.child(div().min_w(0).truncate().text_color(hex(t, "dim")).child(path.slice(0, slash + 1)));
     return title.child(div().flex_none().whitespace_nowrap().font_bold().child(path.slice(slash + 1) + place));
