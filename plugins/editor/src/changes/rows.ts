@@ -1,15 +1,14 @@
 import { foldRows, parseDiff, type Cell, type Row } from "./diff.ts";
 import type { Exec } from "../kernel/exec.ts";
 import { parseViewTarget, type AtTarget, type DiffTarget, type ViewTarget } from "../kernel/view-targets.ts";
+export { TARGETS_KEY, EARLIER_TARGETS_KEY } from "../kernel/view-targets.ts";
 
 export type { AtTarget, DiffTarget, ViewTarget };
 
-/** The shared keys of the diff pane: the target map the list writes and the wrap choice the pane writes. Declared here and in the list mod, because a mod cannot import from another mod's folder. */
-export const TARGETS_KEY = "editor-diff.targets";
+/** The shared key of the wrap choice the diff pane writes; the target map's keys live in the kernel, beside the target schema. */
 export const WRAP_KEY = "editor-diff.wrap";
 
-/** The keys the same values were stored under before the rename; read only while the new key holds nothing, never written. */
-export const EARLIER_TARGETS_KEY = "my-diff.targets";
+/** The key the wrap choice was stored under before the rename; read only while the new key holds nothing, never written. */
 export const EARLIER_WRAP_KEY = "my-diff.wrap";
 
 /** What a reader uses for a value stored under a renamed key: the new key's value, even when it is false, else the earlier key's. Same rule as in the list mod, declared in both because a mod cannot import from another mod's folder. */

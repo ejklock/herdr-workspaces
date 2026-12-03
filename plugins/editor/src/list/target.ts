@@ -1,13 +1,8 @@
 import type { Exec } from "../kernel/exec.ts";
+export { TARGETS_KEY, EARLIER_TARGETS_KEY } from "../kernel/view-targets.ts";
 
 /** What the changes list hands the diff pane: the file to show and a counter that grows with each click, so a click on the same file still reloads it. Declared here and in the diff mod, because a mod cannot import from another mod's folder. */
 export type DiffTarget = { root: string; path: string; on: string | null; seq: number };
-
-/** The shared key of the diff pane's target map, which the list writes. */
-export const TARGETS_KEY = "editor-diff.targets";
-
-/** The keys the same values were stored under before the rename; read only while the new key holds nothing, never written. */
-export const EARLIER_TARGETS_KEY = "my-diff.targets";
 
 /** What a reader uses for a value stored under a renamed key: the new key's value, even when it is false, else the earlier key's. */
 export function renamedKey<T>(current: T | null | undefined, earlier: T | undefined): T | undefined {

@@ -45,3 +45,9 @@ export function parseViewTarget(value: unknown): ViewTarget | undefined {
   const range = record["kind"] === "at" ? rangeOf(record) : undefined;
   return range && { kind: "at", ...subject, ...range };
 }
+
+/** The shared key of the diff pane's target map, which the changes list and the search panel write and the diff pane reads. */
+export const TARGETS_KEY = "editor-diff.targets";
+
+/** The key the same map was stored under before the rename; read only while the new key holds nothing, never written. */
+export const EARLIER_TARGETS_KEY = "my-diff.targets";
