@@ -363,6 +363,8 @@ for (const shell of SHELLS) {
       const dir = run.job?.dir ?? "";
       await waitFor("rg to end", () => existsSync(join(dir, "code")), 10_000);
       assert.ok(statSync(join(dir, "out")).size <= OUTPUT_CAP_BYTES + POLL_BYTES, `${statSync(join(dir, "out")).size} bytes on disk`);
+      // 153 is death by SIGXFSZ, whose default action dumps core into the searched folder
+      assert.notEqual(readFileSync(join(dir, "code"), "utf8").trim(), "153", "rg was killed by the file size signal");
     });
 
     it("keeps no older process after a newer search starts, and a stop twice is not an error", async () => {

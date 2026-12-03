@@ -96,14 +96,15 @@ const OUT_FILE_CAP_BYTES = OUTPUT_CAP_BYTES + POLL_BYTES;
 
 /**
  * What runs in the background for rg: the scratch folder is its first argument, rg's own the rest. rg writes its
- * stdout straight to `out` under `ulimit -f`, so the system ends rg (SIGXFSZ) once the file reaches
- * `OUT_FILE_CAP_BYTES`; a pipe through `head` would hold the output back where `head` buffers (busybox). The limit
- * counts POSIX 512-byte blocks, as dash, busybox and bash in POSIX mode (macOS's `sh`) do; bash outside POSIX mode
- * counts 1024, which doubles the bound. rg's process id goes to `pid` (so a stop reaches rg when no process group could
- * be made), its exit code to `code` (written whole, then renamed into place), and its stderr through a pipe that keeps
- * the first bytes in `err` and drains the rest, so rg is never cut off by it.
+ * stdout straight to `out` under `ulimit -f`, so a write past `OUT_FILE_CAP_BYTES` fails and rg ends; a pipe through
+ * `head` would hold the output back where `head` buffers (busybox). SIGXFSZ is ignored, so the failed write is an error
+ * rg exits on, not a signal whose default action dumps core into the searched folder. The limit counts POSIX 512-byte
+ * blocks, as dash, busybox and bash do when started as `sh`, which is how the runner always starts. rg's process id
+ * goes to `pid` (so a stop reaches rg when no process group could be made), its exit code to `code` (written whole,
+ * then renamed into place), and its stderr through a pipe that keeps the first bytes in `err` and drains the rest, so
+ * rg is never cut off by it.
  */
-const RUNNER = `dir=$1; shift; { ulimit -f ${Math.ceil(OUT_FILE_CAP_BYTES / 512)} 2>/dev/null; rg "$@" >"$dir/out" & echo $! >"$dir/pid"; wait $!; echo $? >"$dir/code.tmp"; mv "$dir/code.tmp" "$dir/code"; } 2>&1 | { head -c ${STDERR_CAP_BYTES} >"$dir/err"; cat >/dev/null; }`;
+const RUNNER = `dir=$1; shift; { trap '' XFSZ; ulimit -f ${Math.ceil(OUT_FILE_CAP_BYTES / 512)} 2>/dev/null; rg "$@" >"$dir/out" & echo $! >"$dir/pid"; wait $!; echo $? >"$dir/code.tmp"; mv "$dir/code.tmp" "$dir/code"; } 2>&1 | { head -c ${STDERR_CAP_BYTES} >"$dir/err"; cat >/dev/null; }`;
 
 /**
  * The `sh -c` script that starts a search and returns at once, printing the process group id, the scratch folder and
@@ -187,7 +188,7 @@ function parsePoll(stdout: string): Poll {
 function stopScript(job: Job, kill: boolean): string {
   const lines = [];
   if (kill && job.grouped) lines.push(`kill -KILL -${job.pid} >/dev/null 2>&1`);
-  if (kill && !job.grouped) lines.push(`kill -KILL ${job.pid} >/dev/null 2>&1`, `p=$(cat ${shellQuote(`${job.dir}/pid`)} 2>/dev/null) && kill -KILL "$p" >/dev/null 2>&1`);
+  if (kill && !job.grouped) lines.push(`kill -KILL ${job.pid} >/dev/null 2>&1`, `[ -f ${shellQuote(`${job.dir}/code`)} ] || { p=$(cat ${shellQuote(`${job.dir}/pid`)} 2>/dev/null) && kill -KILL "$p" >/dev/null 2>&1; }`);
   lines.push(`rm -rf ${shellQuote(job.dir)} >/dev/null 2>&1`, `exit 0`);
   return lines.join("\n");
 }
