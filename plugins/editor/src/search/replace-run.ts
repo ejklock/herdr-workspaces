@@ -52,7 +52,7 @@ function normalizePath(path: string): string {
   return collapsed.length > 1 && collapsed.endsWith("/") ? collapsed.slice(0, -1) : collapsed;
 }
 
-async function resolveTarget(ports: ReplacePorts, rawPath: string): Promise<string> {
+async function resolveTarget(ports: Pick<ReplacePorts, "resolvePath">, rawPath: string): Promise<string> {
   if (ports.resolvePath === undefined) return rawPath;
   try {
     const resolved = await ports.resolvePath(rawPath);
@@ -171,6 +171,26 @@ export function unsavedPathsOf(unsavedValue: unknown, openPanes: readonly OpenPa
  */
 export function replaceConfirmPrompt(occurrences: number, files: number, replace: string): string {
   return `Replace ${plural(occurrences, "occurrence")} across ${plural(files, "file")} with '${replace}'?`;
+}
+
+/**
+ * Counts the occurrences and files a replace run over `rows` writes, a file reached through several rows once.
+ *
+ * @param {Pick<ReplacePorts, "resolvePath">} ports - Optional path-resolution port, as the run uses it.
+ * @param {readonly FileToReplace[]} rows - Search rows in the order the run replaces them.
+ * @returns {Promise<{ occurrences: number; files: number }>} Occurrences and distinct resolved files.
+ */
+export async function replaceAllCounts(ports: Pick<ReplacePorts, "resolvePath">, rows: readonly FileToReplace[]): Promise<{ occurrences: number; files: number }> {
+  const seen = new Set<string>();
+  let occurrences = 0;
+  for (const file of rows) {
+    if (file.ranges.length === 0) continue;
+    const target = await resolveTarget(ports, normalizePath(file.fullPath));
+    if (seen.has(target)) continue;
+    seen.add(target);
+    occurrences += file.ranges.length;
+  }
+  return { occurrences, files: seen.size };
 }
 
 /**

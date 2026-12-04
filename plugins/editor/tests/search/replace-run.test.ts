@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   REMOTE_UNSUPPORTED,
+  replaceAllCounts,
   replaceConfirmPrompt,
   replaceFiles,
   replaceSummaryNote,
@@ -605,6 +606,61 @@ describe("replacing matches across files", () => {
       const summary = await run(fs, ["real.txt", "link.txt"]);
       assert.deepEqual(summary, { kind: "done", occurrences: 0, files: 0, skippedUnsaved: [], failed: [{ path: "real.txt", reason: "disk full" }] });
       assert.equal(fs.writes.length, 1);
+    });
+  });
+
+  describe("counts for Replace All", () => {
+    const links = new Map<string, string>([["/dir/link.txt", "/dir/real.txt"]]);
+    const resolver = async (p: string) => links.get(p) ?? p;
+    const rowWith = (name: string, count: number): FileToReplace => ({
+      fullPath: `/dir/${name}`,
+      path: name,
+      ranges: fileMatches(name, "foo ".repeat(count) + "\n", Array.from({ length: count }, (_, i) => ({ line: 0, col: i * 4, match: "foo" }))).ranges,
+    });
+
+    it("counts a symlink and its target once when the target is listed first", async () => {
+      const rows = [rowWith("real.txt", 2), rowWith("link.txt", 2)];
+      assert.deepEqual(await replaceAllCounts({ resolvePath: resolver }, rows), { occurrences: 2, files: 1 });
+    });
+
+    it("counts a symlink and its target once when the symlink is listed first", async () => {
+      const rows = [rowWith("link.txt", 2), rowWith("real.txt", 2)];
+      assert.deepEqual(await replaceAllCounts({ resolvePath: resolver }, rows), { occurrences: 2, files: 1 });
+    });
+
+    it("sums two distinct files", async () => {
+      const rows = [rowWith("a.txt", 3), rowWith("b.txt", 1)];
+      assert.deepEqual(await replaceAllCounts({ resolvePath: resolver }, rows), { occurrences: 4, files: 2 });
+    });
+
+    it("does not count a row with no ranges", async () => {
+      const rows = [rowWith("a.txt", 0), rowWith("b.txt", 1)];
+      assert.deepEqual(await replaceAllCounts({ resolvePath: resolver }, rows), { occurrences: 1, files: 1 });
+    });
+
+    it("counts listed rows as distinct paths without a resolver", async () => {
+      const rows = [rowWith("real.txt", 2), rowWith("link.txt", 2), rowWith("real.txt", 1)];
+      assert.deepEqual(await replaceAllCounts({}, rows), { occurrences: 4, files: 2 });
+    });
+
+    it("counts a row under its raw path when the resolver throws or returns nothing", async () => {
+      const rows = [rowWith("real.txt", 1), rowWith("link.txt", 1), rowWith("other.txt", 1), rowWith("empty.txt", 1)];
+      const resolvePath = async (p: string) => {
+        if (p.endsWith("link.txt")) throw new Error("gone");
+        if (p.endsWith("other.txt") || p.endsWith("empty.txt")) return "";
+        return p;
+      };
+      assert.deepEqual(await replaceAllCounts({ resolvePath }, rows), { occurrences: 4, files: 4 });
+    });
+
+    it("matches the replace summary for the same rows", async () => {
+      const rows = [rowWith("link.txt", 2), rowWith("real.txt", 2), rowWith("a.txt", 3)];
+      const fs = createFakeFs({ "/dir/real.txt": "foo foo \n", "/dir/a.txt": "foo foo foo \n" });
+      const ports = { ...fs.ports, resolvePath: resolver };
+      const counts = await replaceAllCounts(ports, rows);
+      const summary = await replaceFiles(ports, { files: rows, query: literalQuery("foo"), replace: "bar", preserveCase: false, on: null, unsaved: new Set() });
+      assert.equal(summary.kind, "done");
+      if (summary.kind === "done") assert.deepEqual(counts, { occurrences: summary.occurrences, files: summary.files });
     });
   });
 });

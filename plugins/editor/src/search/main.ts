@@ -8,7 +8,7 @@ import { v_flex, h_flex, Button, InputState, Input, Scrollbar, Toggle } from "gp
 import { spaces, panes, focused, exec, hc, readTextFile, writeTextFile, run, shared, setShared, theme } from "herdr";
 import { diffTarget, nextTargets, paneProps, renamedKey } from "../kernel/diff-pane.ts";
 import type { FileToShow } from "../kernel/diff-pane.ts";
-import { localMachines } from "../kernel/machines.ts";
+import { localMachines, machineToReach } from "../kernel/machines.ts";
 import { UNSAVED_KEY } from "../kernel/unsaved.ts";
 import { TARGETS_KEY, EARLIER_TARGETS_KEY, type ReplaceQuery } from "../kernel/view-targets.ts";
 import {
@@ -26,7 +26,7 @@ import {
   type SearchInputs,
   type Shown,
 } from "./panel.ts";
-import { replaceConfirmPrompt, replaceFiles, replaceSummaryNote, unsavedPathsOf, type FileToReplace } from "./replace-run.ts";
+import { replaceAllCounts, replaceConfirmPrompt, replaceFiles, replaceSummaryNote, unsavedPathsOf, type FileToReplace } from "./replace-run.ts";
 import { POLL_INTERVAL_MS, SearchRun, isRunning } from "./run.ts";
 
 type Hex = `#${string}`;
@@ -76,7 +76,8 @@ export default class Search extends View {
   private searchedQuery: ReplaceQuery | undefined;
   private collapsed: ReadonlySet<string> = new Set();
   private selectedKey: string | undefined;
-  private confirmAll = false;
+  /** The pending Replace All question; its counts fill in once the files are resolved, and clearing the field drops a resolution still running. */
+  private confirm: { counts: { occurrences: number; files: number } | undefined } | undefined;
   private replacing = false;
   private local: ReadonlySet<string> | undefined;
   private note: string | undefined;
@@ -101,7 +102,7 @@ export default class Search extends View {
       input.on("submit", (_e, cx) => this.changed(cx, 0));
     }
     this.replaceInput.on("change", (_e, cx) => {
-      this.confirmAll = false;
+      this.confirm = undefined;
       this.note = undefined;
       cx.notify();
     });
@@ -132,13 +133,13 @@ export default class Search extends View {
   /** Shows `shown` in place of the results and drops any search still running. */
   private settle(shown: Shown | undefined, cx: Context, note?: string): void {
     void this.halt();
-    this.outcome = shown; this.searched = undefined; this.searchedQuery = undefined; this.searching = false; this.note = note; this.confirmAll = false; this.selectedKey = undefined;
+    this.outcome = shown; this.searched = undefined; this.searchedQuery = undefined; this.searching = false; this.note = note; this.confirm = undefined; this.selectedKey = undefined;
     cx.notify();
   }
 
   /** Searches after `delay` ms with nothing changed since; an emptied field clears the results at once and drops any search still running. */
   private changed(cx: Context, delay = DEBOUNCE_MS): void {
-    this.confirmAll = false;
+    this.confirm = undefined;
     this.selectedKey = undefined;
     const ticket = this.typing.begin();
     const plan = planOf(this.inputs(), place()?.root);
@@ -149,7 +150,7 @@ export default class Search extends View {
 
   /** Runs the search for the current fields in the focused space's folder, showing the results as rg finds them; the search before it is stopped, and what it still says is dropped. */
   private search(cx: Context, preservedNote?: string): void {
-    this.confirmAll = false;
+    this.confirm = undefined;
     this.selectedKey = undefined;
     const inputs = this.inputs();
     const at = place(), plan = planOf(inputs, at?.root);
@@ -176,7 +177,7 @@ export default class Search extends View {
     let outcome = await task.run.start();
     while (this.runs.accepts(task.number)) {
       if (outcome !== this.outcome) {
-        this.outcome = outcome; this.searched = task.at; this.searchedQuery = task.query; this.searching = isRunning(outcome); this.confirmAll = false;
+        this.outcome = outcome; this.searched = task.at; this.searchedQuery = task.query; this.searching = isRunning(outcome); this.confirm = undefined;
         cx.notify();
       }
       if (!isRunning(outcome)) return;
@@ -225,9 +226,20 @@ export default class Search extends View {
 
   private askReplaceAll(cx: Context): void {
     if (!this.replaceOpen || this.replacing || this.rowsCache.totals().occurrences === 0) return;
-    this.confirmAll = true;
+    const pending: NonNullable<typeof this.confirm> = { counts: undefined };
+    this.confirm = pending;
     this.note = undefined;
     cx.notify();
+    const targets = this.rowsCache.allTargets();
+    const on = this.searched?.on ?? null;
+    cx.spawn(async acx => {
+      const local = await this.localMachinesSet();
+      const resolvePath = machineToReach(on, local) === null ? resolveLocalPath : undefined;
+      const counts = await replaceAllCounts({ resolvePath }, targets);
+      if (this.confirm !== pending) return;
+      pending.counts = counts;
+      acx.notify();
+    });
   }
 
   private replaceSelectedMatch(cx: Context): void {
@@ -264,7 +276,7 @@ export default class Search extends View {
     const query = this.searchedQuery;
     if (this.replacing || placeAt === undefined || query === undefined || targets.length === 0) return;
     this.replacing = true;
-    this.confirmAll = false;
+    this.confirm = undefined;
     cx.notify();
     const replace = this.replaceInput.value();
     const preserveCase = this.preserveCase;
@@ -313,21 +325,22 @@ export default class Search extends View {
 
   private replaceControls(totals: ResultCounts, selectedKind: "file" | "match" | undefined, t: Colors) {
     const canAct = !this.replacing;
+    const counts = this.confirm?.counts;
     return v_flex().gap(6)
       .child(h_flex().gap(4).items_center()
         .child(this.inputBox("search-replace", this.replaceInput, t))
         .child(this.toggle("search-preserve-case", "AB", "Preserve case", this.preserveCase, (next, cx) => {
-          this.preserveCase = next; this.confirmAll = false; cx.notify();
+          this.preserveCase = next; this.confirm = undefined; cx.notify();
         }, t)))
       .when(totals.occurrences > 0, el => el.child(h_flex().gap(4).items_center()
         .child(this.actionButton("replace-match", "Replace match", selectedKind === "match" && canAct, t, cx => this.replaceSelectedMatch(cx)))
         .child(this.actionButton("replace-file", "Replace in file", selectedKind !== undefined && canAct, t, cx => this.replaceSelectedFile(cx)))
         .child(this.actionButton("replace-all", "Replace All", canAct, t, cx => this.askReplaceAll(cx)))))
-      .when(this.confirmAll && totals.occurrences > 0, el => el.child(v_flex().p(6).gap(6).rounded(6).border_1().border_color(t["border"]!).bg(t["surface"]!)
-        .child(div().text_size(11).text_color(t["foreground"]!).child(replaceConfirmPrompt(totals.occurrences, totals.files, this.replaceInput.value())))
+      .when(this.confirm !== undefined, el => el.child(v_flex().p(6).gap(6).rounded(6).border_1().border_color(t["border"]!).bg(t["surface"]!)
+        .child(div().text_size(11).text_color(t["foreground"]!).child(counts === undefined ? "Counting files…" : replaceConfirmPrompt(counts.occurrences, counts.files, this.replaceInput.value())))
         .child(h_flex().gap(6).justify_end()
-          .child(this.actionButton("replace-cancel", "Cancel", canAct, t, cx => { this.confirmAll = false; cx.notify(); }))
-          .child(this.actionButton("replace-confirm", "Replace", canAct, t, cx => this.confirmReplaceAll(cx), true)))));
+          .child(this.actionButton("replace-cancel", "Cancel", canAct, t, cx => { this.confirm = undefined; cx.notify(); }))
+          .child(this.actionButton("replace-confirm", "Replace", canAct && counts !== undefined, t, cx => this.confirmReplaceAll(cx), true)))));
   }
 
   private row(row: PanelRow, t: Colors) {
@@ -358,7 +371,7 @@ export default class Search extends View {
     const at = place(), where = JSON.stringify(at ?? null);
     if (where !== this.context) {
       this.context = where;
-      this.confirmAll = false;
+      this.confirm = undefined;
       this.selectedKey = undefined;
       // A render cannot notify, so the new search starts from a timer.
       if (requestOf(this.inputs()) !== undefined) cx.timer.after(0, timerCx => this.search(timerCx));
@@ -374,7 +387,7 @@ export default class Search extends View {
         .child(h_flex().items_center().justify_between()
           .child(div().font_semibold().child("Search"))
           .child(this.toggle("search-replace-toggle", this.replaceOpen ? "▾" : "▸", "Toggle Replace", this.replaceOpen, (next, cx) => {
-            this.replaceOpen = next; if (!next) this.confirmAll = false; cx.notify();
+            this.replaceOpen = next; if (!next) this.confirm = undefined; cx.notify();
           }, t)))
         .child(h_flex().gap(4).items_center()
           .child(this.inputBox("search-query", this.query, t))

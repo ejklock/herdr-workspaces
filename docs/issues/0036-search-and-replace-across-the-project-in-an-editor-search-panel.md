@@ -21,7 +21,6 @@ The editor plugin has no text search across the project: finding a string means 
 ### Decision
 
 
-
 - 2026-12-02 (owner) the first delivery is find and replace, as VS Code's Search view. Not taken: find only (session recommendation, replace later); a minimal find without toggles or globs.
 - 2026-12-02 (owner) the search lives in a new mod `editor-search`, its own panel in the layouts. Not taken: a search field on top of the `editor-files` tree; an overlay opened by a shortcut.
 - 2026-12-02 (owner) the engine is ripgrep, porting VS Code's argument builder and `--json` parser (`ripgrepTextSearchEngine.ts`, MIT); without `rg` on the machine the panel says so. Not taken: ripgrep with a `git grep` fallback; `git grep` only.
@@ -58,6 +57,10 @@ The editor plugin has no text search across the project: finding a string means 
 
 - 2026-12-03 (owner) a replace run handles each resolved target file once: a row whose real path was already replaced in the same run (a symlink and its target both listed under `--follow`) is skipped, not reported as changed since search. Not taken: committing S7 with the false failure note and a follow-up.
 
+- 2026-12-03 (owner) Replace All's confirmation counts what the run will write: occurrences and files after resolving each row's real path, so a symlink and its target listed under `--follow` count once and the prompt's numbers match the summary's. A new slice S7b does it before S8. Not taken: leaving the prompt counting listed rows; a note in the summary explaining the difference.
+
+- 2026-12-03 (session) the confirmation resolves each listed file with one `realpath` process, one after another, as the run does; while it counts, the confirmation area says "Counting files…" with only Cancel. Whether to batch the paths into one `realpath` call for both the count and the run is read from S8's Replace All measurement. Not taken: batching now, before a number exists.
+
 ### Acceptance
 
 - A1: Typing in the search field runs rg on the focused space's folder and machine 300 ms after the last keystroke and lists the matches grouped by file, each with its line number and a one-line preview; match case, whole word, regular expression and the include and exclude globs build rg's arguments as VS Code's `getRgArgs` does.
@@ -77,4 +80,5 @@ The editor plugin has no text search across the project: finding a string means 
 - S5: the editor publishes its unsaved files in a shared key whose schema lives in the kernel | files: plugins/editor/src/editor/, plugins/editor/src/kernel/, plugins/editor/tests/ | after: none
 - S6: `editor-diff` shows a replace-preview target: the file against the file with the query's replacements applied, computed with the kernel replace engine | files: plugins/editor/src/changes/, plugins/editor/src/kernel/, plugins/editor/tests/changes/ | after: S4
 - S7: the search panel replaces per match, per file and all, with the Replace All confirmation, the preview on click in replace mode and the unsaved files skipped with a note | files: plugins/editor/src/search/, plugins/editor/README.md, plugins/editor/tests/search/ | after: S3, S4, S5, S6
-- S8: the parse of 20,000 matches and a Replace All over many files are measured and the numbers recorded in this issue | files: plugins/editor/tests/search/, docs/issues/0036-search-and-replace-across-the-project-in-an-editor-search-panel.md | after: S7
+- S7b: Replace All's confirmation counts occurrences and files by resolved real path, so a symlink and its target count once and the prompt matches the summary | files: plugins/editor/src/search/, plugins/editor/tests/search/ | after: S7
+- S8: the parse of 20,000 matches and a Replace All over many files are measured and the numbers recorded in this issue | files: plugins/editor/tests/search/, docs/issues/0036-search-and-replace-across-the-project-in-an-editor-search-panel.md | after: S7b
