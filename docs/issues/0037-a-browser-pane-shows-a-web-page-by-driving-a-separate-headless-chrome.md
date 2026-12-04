@@ -25,6 +25,7 @@ The owner wants web pages inside Herdr, beside the terminal and the editor. Herd
 
 
 
+
 - 2026-12-03 The engine is a separate headless Chrome driven over the Chrome DevTools Protocol (CDP), reached through the host's `websocket` client. Rejected: a reader mode that shows only the page text (no JavaScript or forms), and opening pages in the system browser only (Herdr already does that).
 - The pane never launches the owner's installed browser or touches its profile or keychain. It starts its own Chrome (or Chrome for Testing) with a scratch `--user-data-dir`, bound to 127.0.0.1, and kills it when the pane closes.
 - Chrome runs on the machine running the Herdr app, never through `on`.
@@ -47,6 +48,8 @@ The owner wants web pages inside Herdr, beside the terminal and the editor. Herd
 
 - 2026-12-03 (owner, after S3b's review) a copy that still owns its pane ignores a focus proof naming a pane another token holds (a copy renders in one pane, so such a reading is wrong by construction); the leftover sweep counts a token dead only when `test -d` on its profile exits 1, and any other exit leaves that token alone. The same probe showed every copy sees another copy's `localStorage` key at once, which the sweep's liveness relies on. Not taken: committing S3 and S3b without the guard and leaving it as a follow-up.
 
+- 2026-12-03 (owner, after S4 found it in a scratch Herdr 0.1.18) the pane reads Chrome's `DevToolsActivePort` through `exec` (as the search reads its scratch folder), because Herdr denies `fs.readFile` outside the mod's granted read roots and the profile lives in `$TMPDIR`; a start that fails or times out stops the Chrome it launched and removes its profile, so a pane that never connected leaves nothing running. A new slice S3c does both before S4 runs again. Not taken: looking for a manifest grant for `/tmp` first (not in herdr.d.ts or gpui-kit.d.ts); a profile under the mod's folder.
+
 ### Risks
 
 - Measured 2026-12-03 in Herdr 0.1.18 in Docker (Xvfb, software Vulkan), with a probe mod: chrome-headless-shell starts in 110-350 ms; CDP over the host `websocket` client to 127.0.0.1 works; screencast JPEG frames written to a hidden folder under the mod (`.frames/`, so Herdr does not reload the mod) and shown with `image()` refresh at 26-28 fps on an animation, under 1 fps on a still page (frames come only on change), about 8 fps while a 60 fps YouTube video plays; Herdr used about 300% CPU in software rendering then. Clicks through `Input.dispatchMouseEvent` with `local_position` hit the right element (apple.com navigation, a page button). apple.com and a YouTube video render and play.
@@ -66,8 +69,10 @@ The owner wants web pages inside Herdr, beside the terminal and the editor. Herd
 ### Plan
 
 
+
 - S1 (done 2026-12-03): spike in Herdr 0.1.18 in Docker with a probe mod: CDP through the host `websocket`, screencast frames through files, clicks; measurements in Risks.
 - S2: a pure browser kernel finds the installed Chrome, builds the start script (own process group, scratch profile, port 0) and the stop and sweep scripts, reads `DevToolsActivePort`, and speaks CDP over an injected socket: commands with ids and replies, events, navigate, back, forward, reload, screencast start, ack and stop, viewport size, and mouse, wheel and key input mapped from pane coordinates; proved in Node with a fake CDP server and fake Chrome scripts under dash, bash and busybox sh, and against a real Chrome when one is installed | files: plugins/browser/src/kernel/, plugins/browser/tests/kernel/, plugins/browser/package.json, plugins/browser/tsconfig*.json | after: none
 - S3: the browser mod: a pane with an address bar, back, forward and reload, the page drawn from screencast frames (the previous frame kept until the next one decodes), input forwarded, Chrome's viewport following the pane's size, frames stopped while the pane or window is hidden, Chrome killed and its profile removed on close, and "Chrome is not installed" with what to install; built and installed by bin/install with `--without browser` | files: plugins/browser/src/, plugins/browser/mods/, plugins/browser/bin/, plugins/browser/README.md, bin/install, tests | after: S2
 - S3b: a browser pane copy proves its pane only from `focused()?.pane` read on the next poll or render after its own input or viewport gained focus (or `props().pane`, or one open browser pane for a copy that never lost a pane); a copy that lost its pane never takes it back; the beat's sweep removes frames and job records of tokens with no live Chrome profile; the frame filter by token is a tested pure function | files: plugins/browser/src/pane/, plugins/browser/tests/pane/, plugins/browser/README.md | after: S3
-- S4: start time, memory, frames per second on a still page, an animation and a video, and idle CPU are measured in Herdr and recorded in this issue | files: docs/issues/0037-a-browser-pane-shows-a-web-page-by-driving-a-separate-headless-chrome.md | after: S3b
+- S3c: the pane reads `DevToolsActivePort` through `exec`, and a start that fails or times out stops its Chrome and removes its profile; proved by tests and by a first frame drawn in a scratch Herdr 0.1.18 | files: plugins/browser/src/, plugins/browser/tests/, plugins/browser/README.md | after: S3b
+- S4: start time, memory, frames per second on a still page, an animation and a video, and idle CPU are measured in Herdr and recorded in this issue | files: docs/issues/0037-a-browser-pane-shows-a-web-page-by-driving-a-separate-headless-chrome.md | after: S3c

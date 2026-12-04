@@ -6,7 +6,7 @@ import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Exec, ExecResult, ReadFile } from "../../src/kernel/exec.ts";
-import { findBrowser, heartbeat, parseJob, serializeJob, startBrowser, stopBrowser, sweepBrowsers } from "../../src/kernel/process.ts";
+import { findBrowser, heartbeat, parseJob, readThroughExec, serializeJob, startBrowser, stopBrowser, sweepBrowsers } from "../../src/kernel/process.ts";
 import type { Job, Launch } from "../../src/kernel/process.ts";
 
 type Shell = { name: string; program: string; prefix: string[] };
@@ -555,5 +555,112 @@ describe("a real browser", { skip: REAL_CHROME === undefined ? "HERDR_TEST_CHROM
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("starting a browser with injected ports", () => {
+  const profile = "/tmp/herdr-browser-aB3xYz";
+  const ok = (stdout: string): ExecResult => ({ code: 0, stdout, stderr: "" });
+
+  /** An Exec that answers the start script with a job and records every stop script it is given. */
+  function fakeExec(startResult: ExecResult = ok(`4242\n${profile}\ngroup\n`)): { exec: Exec; stops: string[] } {
+    const stops: string[] = [];
+    const exec: Exec = async (_command, args = []) => {
+      const script = args[1] ?? args[0] ?? "";
+      if (script.includes("kill_profile")) {
+        stops.push(script);
+        return ok("");
+      }
+      return startResult;
+    };
+    return { exec, stops };
+  }
+
+  const noSleep = async (): Promise<void> => undefined;
+
+  it("stops the browser and fails with the message when a read throws after the browser started", async () => {
+    const { exec, stops } = fakeExec();
+    const launch = await startBrowser({ exec, read: async () => Promise.reject(new Error("outside every granted read root")), sleep: noSleep }, { browser: "chromium", width: 800, height: 600 });
+    assert.deepEqual(launch, { kind: "failed", message: "outside every granted read root" });
+    assert.equal(stops.length, 1);
+    assert.ok(stops[0]?.includes("herdr-''browser-aB3xYz") && stops[0].includes("kill_profile 4242 group"));
+  });
+
+  it("stops the browser and fails with the message when the wait between reads throws", async () => {
+    const { exec, stops } = fakeExec();
+    const launch = await startBrowser(
+      { exec, read: async () => undefined, sleep: async () => Promise.reject(new Error("the pane closed")) },
+      { browser: "chromium", width: 800, height: 600 },
+    );
+    assert.deepEqual(launch, { kind: "failed", message: "the pane closed" });
+    assert.equal(stops.length, 1);
+  });
+
+  it("stops nothing when the start script itself fails, since no browser was launched", async () => {
+    const { exec, stops } = fakeExec({ code: 1, stdout: "", stderr: "no such browser" });
+    const launch = await startBrowser({ exec, read: async () => Promise.reject(new Error("never read")), sleep: noSleep }, { browser: "chromium", width: 800, height: 600 });
+    assert.deepEqual(launch, { kind: "failed", message: "no such browser" });
+    assert.equal(stops.length, 0);
+  });
+
+  it("still returns the port a browser published, without stopping it", async () => {
+    const { exec, stops } = fakeExec();
+    const read: ReadFile = async (path) => (path === `${profile}/DevToolsActivePort` ? "9222\n/devtools/browser/abc\n" : undefined);
+    const launch = await startBrowser({ exec, read, sleep: noSleep }, { browser: "chromium", width: 800, height: 600 });
+    assert.deepEqual(launch, { kind: "started", job: { pid: 4242, profile, grouped: true }, port: 9222, path: "/devtools/browser/abc" });
+    assert.equal(stops.length, 0);
+  });
+
+  it("stops a browser that exited first and reports its stderr", async () => {
+    const { exec, stops } = fakeExec();
+    const files: Record<string, string> = { [`${profile}/code`]: "3\n", [`${profile}/err`]: "boom\n" };
+    const launch = await startBrowser({ exec, read: async (path) => files[path], sleep: noSleep }, { browser: "chromium", width: 800, height: 600 });
+    assert.deepEqual(launch, { kind: "failed", message: "the browser exited with code 3 before it was ready: boom" });
+    assert.equal(stops.length, 1);
+  });
+
+  it("stops a browser that does not publish in time", async () => {
+    const { exec, stops } = fakeExec();
+    const launch = await startBrowser({ exec, read: async () => undefined, sleep: noSleep }, { browser: "chromium", width: 800, height: 600, timeoutMs: 0, pollMs: 1 });
+    assert.deepEqual(launch, { kind: "failed", message: "the browser did not publish its debugging port in time" });
+    assert.equal(stops.length, 1);
+  });
+
+  /** An Exec that answers the start script with a job and rejects every stop script. */
+  const execRejectingStop: Exec = async (_command, args = []) => {
+    if ((args[1] ?? args[0] ?? "").includes("kill_profile")) throw new Error("the stop was denied");
+    return ok(`4242\n${profile}\ngroup\n`);
+  };
+
+  it("keeps the exit message when the stop of a browser that exited first rejects", async () => {
+    const files: Record<string, string> = { [`${profile}/code`]: "3\n", [`${profile}/err`]: "boom\n" };
+    const launch = await startBrowser({ exec: execRejectingStop, read: async (path) => files[path], sleep: noSleep }, { browser: "chromium", width: 800, height: 600 });
+    assert.deepEqual(launch, { kind: "failed", message: "the browser exited with code 3 before it was ready: boom" });
+  });
+
+  it("keeps the timeout message when the stop of a browser that did not publish rejects", async () => {
+    const launch = await startBrowser({ exec: execRejectingStop, read: async () => undefined, sleep: noSleep }, { browser: "chromium", width: 800, height: 600, timeoutMs: 0, pollMs: 1 });
+    assert.deepEqual(launch, { kind: "failed", message: "the browser did not publish its debugging port in time" });
+  });
+});
+
+describe("starting a browser reads a file through exec", () => {
+  it("gives what cat printed when it exits 0, running cat with the path as one argument", async () => {
+    const calls: Array<[string, string[] | undefined]> = [];
+    const path = `/tmp/it's a "profile"/DevToolsActivePort`;
+    const exec: Exec = async (command, args) => {
+      calls.push([command, args]);
+      return { code: 0, stdout: "9222\n", stderr: "" };
+    };
+    assert.equal(await readThroughExec(exec)(path), "9222\n");
+    assert.deepEqual(calls, [["cat", [path]]]);
+  });
+
+  it("gives undefined when cat exits with another code", async () => {
+    assert.equal(await readThroughExec(async () => ({ code: 1, stdout: "", stderr: "No such file" }))("/x"), undefined);
+  });
+
+  it("gives undefined when exec rejects", async () => {
+    assert.equal(await readThroughExec(() => Promise.reject(new Error("denied")))("/x"), undefined);
   });
 });

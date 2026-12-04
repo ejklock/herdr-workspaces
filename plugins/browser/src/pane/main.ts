@@ -3,12 +3,12 @@ import type { AsyncContext, Context, Element, FocusHandle, KeyEvent, MouseButton
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { appHome, checking, exec, focused, nextCommand, panes, props, setShared, shared, spaces, theme, window } from "herdr";
 import { WebSocket } from "websocket";
-import { mkdir, readdir, readFile, unlink, writeFile } from "fs/promises";
+import { mkdir, readdir, unlink, writeFile } from "fs/promises";
 import { Buffer } from "buffer";
 import { claimPane, claimsEqual, focusProof, framesOf, jobKeyFor, parseClaims, reapToken, releaseClaim, sweepLeftovers, tokenOfJobKey } from "./claims.ts";
 import type { LeftoverPorts, ReapPorts } from "./claims.ts";
 import { BrowserController, type BrowserState, type FramesPort, type StoragePort } from "./controller.ts";
-import { parseJob, stopBrowser } from "../kernel/process.ts";
+import { parseJob, readThroughExec, stopBrowser } from "../kernel/process.ts";
 import type { Platform } from "../kernel/process.ts";
 
 type Colors = Record<string, string>;
@@ -188,7 +188,7 @@ export default class Browser extends View {
     const frames = this.createFramesPort();
     this.controller = new BrowserController({
       exec,
-      readFile: (path) => readFile(path, "utf8").catch(() => undefined),
+      readFile: readThroughExec(exec),
       sleep: (ms) => cx.sleep(ms),
       connect: (url) => WebSocket.connect(url),
       platform: currentPlatform(),

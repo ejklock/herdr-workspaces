@@ -206,7 +206,7 @@ async function exitMessage(read: ReadFile, job: Job, code: string): Promise<stri
 /**
  * Starts a browser headless in its own process group with a scratch profile and a free debugging port, and waits for
  * it to publish them. The script returns at once; the port and path come from `DevToolsActivePort` in the profile.
- * A browser that exits first, or does not publish within the timeout, is stopped and reported.
+ * A browser that exits first, does not publish within the timeout, or whose profile cannot be read, is stopped and reported.
  *
  * @param {Ports} ports - Runs the start, reads the profile's files and waits between reads.
  * @param {StartOptions} options - The browser to start, the window size and the wait.
@@ -217,6 +217,16 @@ export async function startBrowser(ports: Ports, options: StartOptions): Promise
   const { code, stdout, stderr } = await exec("sh", ["-c", startScript(options.browser, options.width, options.height)], { timeout: EXEC_TIMEOUT_MS });
   const job = code === 0 ? parseStart(stdout) : undefined;
   if (job === undefined) return { kind: "failed", message: stderr.trim() || "the browser could not be started" };
+  try {
+    return await waitForPort(ports, job, options);
+  } catch (error) {
+    await stopBrowser(exec, job).catch(() => undefined);
+    return { kind: "failed", message: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** Polls the profile until the browser publishes its port, exits, or the wait ends; a failing read or sleep rejects. */
+async function waitForPort({ exec, read, sleep }: Ports, job: Job, options: StartOptions): Promise<Launch> {
   const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
   const end = Date.now() + (options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   for (;;) {
@@ -225,11 +235,11 @@ export async function startBrowser(ports: Ports, options: StartOptions): Promise
     const exited = await read(`${job.profile}/code`);
     if (exited !== undefined) {
       const message = await exitMessage(read, job, exited);
-      await stopBrowser(exec, job);
+      await stopBrowser(exec, job).catch(() => undefined);
       return { kind: "failed", message };
     }
     if (Date.now() > end) {
-      await stopBrowser(exec, job);
+      await stopBrowser(exec, job).catch(() => undefined);
       return { kind: "failed", message: "the browser did not publish its debugging port in time" };
     }
     await sleep(pollMs);
@@ -348,4 +358,22 @@ export function parseJob(text: string): Job | undefined {
   const { pid, profile, grouped } = value as Record<string, unknown>;
   const whole = typeof pid === "number" && Number.isInteger(pid) && pid > 0 && typeof profile === "string" && PROFILE_PATTERN.test(profile) && typeof grouped === "boolean";
   return whole ? { pid, profile, grouped } : undefined;
+}
+
+/**
+ * A reader of files through `exec` with `cat`, for folders the host does not let the mod read directly, such as the
+ * scratch profile of a browser.
+ *
+ * @param {Exec} exec - Runs `cat`.
+ * @returns {ReadFile} Reads a file: its text when `cat` exits 0; undefined when it exits otherwise or `exec` rejects.
+ */
+export function readThroughExec(exec: Exec): ReadFile {
+  return async (path) => {
+    try {
+      const { code, stdout } = await exec("cat", [path], { timeout: EXEC_TIMEOUT_MS });
+      return code === 0 ? stdout : undefined;
+    } catch {
+      return undefined;
+    }
+  };
 }
