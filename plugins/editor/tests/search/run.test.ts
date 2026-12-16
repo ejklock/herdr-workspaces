@@ -146,6 +146,19 @@ for (const shell of SHELLS) {
       return dir;
     }
 
+    /** The tools a search needs but no `setsid` and no `perl`, whose `mv` waits a second before it renames, so a rename started by the runner is still running when the search is stopped. */
+    function slowMvTools(): string {
+      const tools = toolsWithout("setsid", "perl");
+      const realMv = (process.env["PATH"] ?? "").split(":").map(folder => join(folder, "mv")).find(file => existsSync(file));
+      assert.ok(realMv !== undefined, "no mv was found on the PATH to run after the wait");
+      rmSync(join(tools, "mv"));
+      writeFileSync(join(tools, "mv"), `#!/bin/sh\nsleep 1\nexec '${realMv}' "$@"\n`, { mode: 0o755 });
+      return tools;
+    }
+
+    /** The command lines of the live processes that name a folder. */
+    const processesNaming = (dir: string): string[] => spawnSync("ps", ["-A", "-o", "args="], { encoding: "utf8" }).stdout.split("\n").filter(line => line.includes(dir));
+
     const open = (setup: Setup = {}, query: { pattern: string; isRegExp?: boolean; isCaseSensitive?: boolean; isWordMatch?: boolean; isMultiline?: boolean } = { pattern: "x" }, options: SearchOptions = DEFAULT_SEARCH_OPTIONS, on: string | null = null): SearchRun => {
       const run = new SearchRun(realExec({ tmp: freshTmp(), shell, ...setup }), { root, on }, { query, options });
       live.push(run);
@@ -352,6 +365,37 @@ for (const shell of SHELLS) {
       assert.ok(alive(leader) && alive(rgPid));
       await run.stop();
       await waitFor("the runner and rg to be gone", () => !alive(leader) && !alive(rgPid), 5000);
+      assert.equal(leftIn(tmp).length, 0);
+    });
+
+    it("stops what the runner started by their ids, so nothing writes into the folder as it is removed, when no process group can be made", { skip: shell.name === "dash" ? false : "this shell makes the group itself, through job control or its own setsid" }, async () => {
+      const pids = join(scratch, `pids-${++counter}`);
+      const path = fakeRg(`echo $$ >'${pids}'\nexec sleep 60`, slowMvTools());
+      const run = open({ path });
+      await run.start();
+      assert.equal(run.job?.grouped, false);
+      await waitFor("the fake rg", () => existsSync(pids) && readFileSync(pids, "utf8").trim() !== "");
+      const rgPid = Number(readFileSync(pids, "utf8"));
+      const leader = run.job?.pid ?? 0;
+      const dir = run.job?.dir ?? "";
+      killed.push(leader, rgPid);
+      await run.stop();
+      assert.deepEqual(processesNaming(dir), [], "a process of the search is still alive");
+      assert.ok(!alive(leader) && !alive(rgPid));
+      await sleep(1500);
+      assert.equal(leftIn(tmp).length, 0);
+    });
+
+    it("stops a process that rg's exit code was handed to, by their ids, so it cannot rename into the folder as it is removed, when no process group can be made", { skip: shell.name === "dash" ? false : "this shell makes the group itself, through job control or its own setsid" }, async () => {
+      const run = open({ path: fakeRg("exit 0", slowMvTools()) });
+      await run.start();
+      assert.equal(run.job?.grouped, false);
+      const dir = run.job?.dir ?? "";
+      killed.push(run.job?.pid ?? 0);
+      await waitFor("the rename of rg's exit code to start", () => processesNaming(dir).some(line => line.endsWith(`${dir}/code.tmp ${dir}/code`)));
+      await run.stop();
+      assert.deepEqual(processesNaming(dir), [], "a process of the search is still alive");
+      await sleep(1500);
       assert.equal(leftIn(tmp).length, 0);
     });
 

@@ -111,7 +111,7 @@ const RUNNER = `dir=$1; shift; { trap '' XFSZ; ulimit -f ${Math.ceil(OUT_FILE_CA
  * `group` or `single`. It exits 127 when rg is missing. The runner gets a process group of its own, whose id is its
  * process id, through `setsid` (which needs no terminal), else perl's `setpgrp`, else the shell's job control, which
  * needs a terminal in some shells and so is used only when `ps` confirms the group; failing all three it runs in
- * the shell's group and only its own process can be stopped. The user's own scratch folders older than a day, left by
+ * the shell's group and only the runner, its children, their children and rg can be stopped, by their ids. The user's own scratch folders older than a day, left by
  * a crash, are removed.
  */
 function startScript(args: string[]): string {
@@ -182,13 +182,21 @@ function parsePoll(stdout: string): Poll {
 }
 
 /**
- * The script that stops a search: kills its process group, or with no group the runner and rg by their ids (what rg
- * itself started is then not reached), then removes the scratch folder; a process or folder already gone is no failure.
+ * The script that stops a search: kills its process group, or with no group the runner's own children, then theirs,
+ * found in one read of the process table (the subshells of its pipeline outlive the runner and would write `code` once
+ * rg is killed, so they go first; a rename of `code` they already started would land in the folder as it is removed),
+ * then the runner, then rg by its id (what rg itself started is then not reached), then removes the scratch folder; a
+ * process or folder already gone is no failure.
  */
 function stopScript(job: Job, kill: boolean): string {
   const lines = [];
   if (kill && job.grouped) lines.push(`kill -KILL -${job.pid} >/dev/null 2>&1`);
-  if (kill && !job.grouped) lines.push(`kill -KILL ${job.pid} >/dev/null 2>&1`, `[ -f ${shellQuote(`${job.dir}/code`)} ] || { p=$(cat ${shellQuote(`${job.dir}/pid`)} 2>/dev/null) && kill -KILL "$p" >/dev/null 2>&1; }`);
+  if (kill && !job.grouped) lines.push(
+    `t=$(ps -A -o pid= -o ppid= 2>/dev/null); k=$(echo "$t" | while read p pp; do [ "$pp" = ${job.pid} ] && echo "$p"; done); k=$(echo $k)`,
+    `[ -z "$k" ] || kill -KILL $k >/dev/null 2>&1`,
+    `echo "$t" | while read p pp; do case " $k " in *" $pp "*) kill -KILL "$p" >/dev/null 2>&1;; esac; done`,
+    `kill -KILL ${job.pid} >/dev/null 2>&1`,
+    `[ -f ${shellQuote(`${job.dir}/code`)} ] || { p=$(cat ${shellQuote(`${job.dir}/pid`)} 2>/dev/null) && kill -KILL "$p" >/dev/null 2>&1; }`);
   lines.push(`rm -rf ${shellQuote(job.dir)} >/dev/null 2>&1`, `exit 0`);
   return lines.join("\n");
 }
