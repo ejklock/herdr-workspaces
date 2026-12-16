@@ -13,11 +13,23 @@ const findProgram = (name: string, dirs: readonly string[] = ["/bin", "/usr/bin"
 
 const SHELLS = ["sh", "dash", "bash"].map(name => ({ name, program: findProgram(name) }));
 
-/** An `exec` that runs the command for real, with `sh` replaced by the shell under test. */
-const execWith = (program: string, cwd?: string): Exec => async (command, args = []) => {
-  const run = spawnSync(command === "sh" ? program : command, args, { encoding: "utf8", ...(cwd === undefined ? {} : { cwd }) });
+/** An `exec` that runs the command for real, with `sh` replaced by the shell under test, in `cwd` and with `path` as PATH when given. */
+const execWith = (program: string, cwd?: string, path?: string): Exec => async (command, args = []) => {
+  const run = spawnSync(command === "sh" ? program : command, args, {
+    encoding: "utf8",
+    ...(cwd === undefined ? {} : { cwd }),
+    ...(path === undefined ? {} : { env: { ...process.env, PATH: path } }),
+  });
   return { code: run.status ?? 1, stdout: run.stdout, stderr: run.stderr };
 };
+
+/** The busybox binary when it has the `realpath` applet. */
+const BUSYBOX = ((): string | undefined => {
+  const program = findProgram("busybox");
+  if (program === undefined) return undefined;
+  const applets = spawnSync(program, ["--list"], { encoding: "utf8" });
+  return applets.status === 0 && applets.stdout.split("\n").includes("realpath") ? program : undefined;
+})();
 
 const answer = (stdout: string, code = 0): ExecResult => ({ code, stdout, stderr: "" });
 
@@ -81,6 +93,22 @@ describe("batching paths under a byte budget", () => {
   it("lists a repeated path once", () => {
     assert.deepEqual(buildBatches(["/a", "/a"], 100).map(b => b.paths), [["/a"]]);
   });
+
+  it("sends an absolute path as it is and a relative one behind ./, while paths keeps the names as listed", () => {
+    const [batch] = buildBatches(["/abs/a.txt", "a.txt", "-x", "d/-y"], 100);
+    assert.deepEqual(batch?.paths, ["/abs/a.txt", "a.txt", "-x", "d/-y"]);
+    assert.deepEqual(batch?.args.slice(3), ["/abs/a.txt", "./a.txt", "./-x", "./d/-y"]);
+  });
+
+  it("never sends -- as an argument after the script", () => {
+    const batches = buildBatches(["/a", "--", "-x", "--help"], 100);
+    for (const batch of batches) assert.ok(!batch.args.slice(3).includes("--"));
+  });
+
+  it("never sends an empty path, which ./ would turn into the working folder", () => {
+    assert.deepEqual(buildBatches(["", "/a"], 100).map(b => b.paths), [["/a"]]);
+    assert.deepEqual(buildBatches([""], 100), []);
+  });
 });
 
 describe("reading the answer of a batch", () => {
@@ -129,6 +157,53 @@ describe("resolving paths through exec", () => {
     const map = await resolvePathsThroughExec(async (_c, args = []) => { sent.push(...args.slice(3)); return answer("/y\n"); }, ["/a\nb", "/b"]);
     assert.deepEqual(sent, ["/b"]);
     assert.deepEqual([...map], [["/b", "/y"]]);
+  });
+});
+
+const shOnBusybox = SHELLS.find(shell => shell.name === "sh")?.program;
+describe("under sh with busybox's realpath first on PATH", { skip: BUSYBOX === undefined || shOnBusybox === undefined ? "busybox has no realpath applet here" : false }, () => {
+  /** A temporary tree with a `bin` folder whose `realpath` is busybox, and the PATH that puts it first. */
+  const make = (): { root: string; path: string; done: () => void } => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "resolve-paths-busybox-")));
+    mkdirSync(join(root, "bin"));
+    symlinkSync(BUSYBOX as string, join(root, "bin", "realpath"));
+    return { root, path: `${join(root, "bin")}:${process.env["PATH"] ?? ""}`, done: () => rmSync(root, { recursive: true, force: true }) };
+  };
+  const run = shOnBusybox as string;
+
+  it("resolves two symlinks in one batch", async () => {
+    const { root, path, done } = make();
+    try {
+      writeFileSync(join(root, "real.txt"), "x");
+      symlinkSync(join(root, "real.txt"), join(root, "link1"));
+      symlinkSync(join(root, "real.txt"), join(root, "link2"));
+      const map = await resolvePathsThroughExec(execWith(run, undefined, path), [join(root, "link1"), join(root, "link2")]);
+      assert.equal(map.get(join(root, "link1")), join(root, "real.txt"));
+      assert.equal(map.get(join(root, "link2")), join(root, "real.txt"));
+    } finally { done(); }
+  });
+
+  it("answers both links and none for a path in a missing folder between them", async () => {
+    const { root, path, done } = make();
+    try {
+      writeFileSync(join(root, "real.txt"), "x");
+      symlinkSync(join(root, "real.txt"), join(root, "link1"));
+      symlinkSync(join(root, "real.txt"), join(root, "link2"));
+      const missing = join(root, "nodir", "x.txt");
+      const map = await resolvePathsThroughExec(execWith(run, undefined, path), [join(root, "link1"), missing, join(root, "link2")]);
+      assert.equal(map.get(join(root, "link1")), join(root, "real.txt"));
+      assert.equal(map.has(missing), false);
+      assert.equal(map.get(join(root, "link2")), join(root, "real.txt"));
+    } finally { done(); }
+  });
+
+  it("resolves a relative name that starts with a dash against the working folder", async () => {
+    const { root, path, done } = make();
+    try {
+      writeFileSync(join(root, "-dash.txt"), "x");
+      const map = await resolvePathsThroughExec(execWith(run, root, path), ["-dash.txt"]);
+      assert.equal(map.get("-dash.txt"), join(root, "-dash.txt"));
+    } finally { done(); }
   });
 });
 
