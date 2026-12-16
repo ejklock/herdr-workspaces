@@ -26,7 +26,8 @@ import {
   type SearchInputs,
   type Shown,
 } from "./panel.ts";
-import { replaceAllCounts, replaceConfirmPrompt, replaceFiles, replaceSummaryNote, unsavedPathsOf, type FileToReplace } from "./replace-run.ts";
+import { replaceAllCounts, replaceConfirmPrompt, replaceFiles, replaceSummaryNote, unsavedPathsOf, type FileToReplace, type ResolvedTargets } from "./replace-run.ts";
+import { resolvePathsThroughExec } from "./resolve-paths.ts";
 import { POLL_INTERVAL_MS, SearchRun, isRunning } from "./run.ts";
 
 type Hex = `#${string}`;
@@ -40,16 +41,8 @@ const DEBOUNCE_MS = 300;
 
 type Place = { root: string; on: string | null };
 
-/** Resolves symlinks for a local path via `realpath`, falling back to the given path if resolution fails. */
-async function resolveLocalPath(path: string): Promise<string> {
-  try {
-    const real = await exec("realpath", [path]);
-    const resolved = real.code === 0 ? real.stdout.replace(/\r?\n$/, "") : "";
-    return resolved || path;
-  } catch {
-    return path;
-  }
-}
+/** Resolves the real path of many local paths in a few batched `exec` calls. */
+const resolveLocalPaths = (paths: readonly string[]) => resolvePathsThroughExec(exec, paths);
 
 /** The focused space's folder and machine, none when the space has no folder. */
 function place(): Place | undefined {
@@ -77,7 +70,7 @@ export default class Search extends View {
   private collapsed: ReadonlySet<string> = new Set();
   private selectedKey: string | undefined;
   /** The pending Replace All question; its counts fill in once the files are resolved, and clearing the field drops a resolution still running. */
-  private confirm: { counts: { occurrences: number; files: number } | undefined } | undefined;
+  private confirm: { counts: { occurrences: number; files: number } | undefined; targets: ResolvedTargets | undefined } | undefined;
   private replacing = false;
   private local: ReadonlySet<string> | undefined;
   private note: string | undefined;
@@ -226,7 +219,7 @@ export default class Search extends View {
 
   private askReplaceAll(cx: Context): void {
     if (!this.replaceOpen || this.replacing || this.rowsCache.totals().occurrences === 0) return;
-    const pending: NonNullable<typeof this.confirm> = { counts: undefined };
+    const pending: NonNullable<typeof this.confirm> = { counts: undefined, targets: undefined };
     this.confirm = pending;
     this.note = undefined;
     cx.notify();
@@ -234,10 +227,11 @@ export default class Search extends View {
     const on = this.searched?.on ?? null;
     cx.spawn(async acx => {
       const local = await this.localMachinesSet();
-      const resolvePath = machineToReach(on, local) === null ? resolveLocalPath : undefined;
-      const counts = await replaceAllCounts({ resolvePath }, targets);
+      const resolvePaths = machineToReach(on, local) === null ? resolveLocalPaths : undefined;
+      const { occurrences, files, targets: resolved } = await replaceAllCounts({ resolvePaths }, targets);
       if (this.confirm !== pending) return;
-      pending.counts = counts;
+      pending.counts = { occurrences, files };
+      pending.targets = resolved;
       acx.notify();
     });
   }
@@ -254,7 +248,7 @@ export default class Search extends View {
 
   private confirmReplaceAll(cx: Context): void {
     const targets = this.rowsCache.allTargets();
-    if (targets.length > 0) this.startReplace(targets, cx);
+    if (targets.length > 0) this.startReplace(targets, cx, this.confirm?.targets);
   }
 
   private async localMachinesSet(): Promise<ReadonlySet<string>> {
@@ -271,7 +265,7 @@ export default class Search extends View {
     return new Set();
   }
 
-  private startReplace(targets: readonly FileToReplace[], cx: Context): void {
+  private startReplace(targets: readonly FileToReplace[], cx: Context, resolved?: ResolvedTargets): void {
     const placeAt = this.searched;
     const query = this.searchedQuery;
     if (this.replacing || placeAt === undefined || query === undefined || targets.length === 0) return;
@@ -285,8 +279,8 @@ export default class Search extends View {
         const local = await this.localMachinesSet();
         const unsaved = unsavedPathsOf(shared(UNSAVED_KEY), panes(), placeAt.on, local);
         const summary = await replaceFiles(
-          { readTextFile, writeTextFile, resolvePath: resolveLocalPath },
-          { files: targets, query, replace, preserveCase, on: placeAt.on, local, unsaved },
+          { readTextFile, writeTextFile, resolvePaths: resolveLocalPaths },
+          { files: targets, query, replace, preserveCase, on: placeAt.on, local, unsaved, targets: resolved },
         );
         const note = replaceSummaryNote(summary);
         this.replacing = false;

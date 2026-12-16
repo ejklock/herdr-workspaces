@@ -17,8 +17,12 @@ export type FileToReplace = {
 export type ReplacePorts = {
   readTextFile: (path: string, options?: { on?: string | null }) => Promise<string | null>;
   writeTextFile: (path: string, text: string, expected: string | null) => Promise<null>;
-  resolvePath?: ((path: string) => Promise<string>) | undefined;
+  /** Resolves the real path of many paths at once; a path it leaves out or answers "" for, and a throw, answer nothing and keep the path's own name. */
+  resolvePaths?: ((paths: readonly string[]) => Promise<ReadonlyMap<string, string>>) | undefined;
 };
+
+/** Each normalized path the resolver answered for and the normalized real path it gave; a path it did not answer for is absent. */
+export type ResolvedTargets = ReadonlyMap<string, string>;
 
 /** Minimal open-pane record read from `panes()`. */
 export type OpenPane = { pane: string; mod?: string | undefined };
@@ -32,6 +36,8 @@ export type ReplaceRunInput = {
   on: string | null;
   local?: ReadonlySet<string> | undefined;
   unsaved: ReadonlySet<string>;
+  /** Answers a count already got from the resolver; the run resolves every listed and unsaved path missing from it. */
+  targets?: ResolvedTargets | undefined;
 };
 
 /** A file that could not be replaced and the reason why. */
@@ -52,22 +58,50 @@ function normalizePath(path: string): string {
   return collapsed.length > 1 && collapsed.endsWith("/") ? collapsed.slice(0, -1) : collapsed;
 }
 
-async function resolveTarget(ports: Pick<ReplacePorts, "resolvePath">, rawPath: string): Promise<string> {
-  if (ports.resolvePath === undefined) return rawPath;
+/**
+ * Asks the batch port, once, for the real path of every distinct path.
+ *
+ * @param {Pick<ReplacePorts, "resolvePaths">} ports - Optional batch path-resolution port.
+ * @param {Iterable<string>} paths - Normalized paths to resolve.
+ * @returns {Promise<Map<string, string>>} Only the paths the port answered for, each with its normalized answer; empty when there is no port, it throws or it has nothing to ask about.
+ */
+async function askResolver(ports: Pick<ReplacePorts, "resolvePaths">, paths: Iterable<string>): Promise<Map<string, string>> {
+  const asked = [...new Set(paths)];
+  const answered = new Map<string, string>();
+  if (ports.resolvePaths === undefined || asked.length === 0) return answered;
   try {
-    const resolved = await ports.resolvePath(rawPath);
-    return resolved === "" ? rawPath : normalizePath(resolved);
+    const answers = await ports.resolvePaths(asked);
+    for (const path of asked) {
+      const answer = answers.get(path);
+      if (answer !== undefined && answer !== "") answered.set(path, normalizePath(answer));
+    }
   } catch {
-    return rawPath;
+    return new Map();
   }
+  return answered;
 }
 
-async function buildUnsavedSet(ports: ReplacePorts, unsaved: ReadonlySet<string>): Promise<Set<string>> {
+/**
+ * Gives every path its target: the answer in `known`, else the port's, else the path itself. The port is asked once,
+ * and only about the paths `known` does not answer for.
+ *
+ * @param {Pick<ReplacePorts, "resolvePaths">} ports - Optional batch path-resolution port.
+ * @param {Iterable<string>} paths - Normalized paths to resolve.
+ * @param {ResolvedTargets} [known] - Answers resolved earlier; the port is not asked about these.
+ * @returns {Promise<Map<string, string>>} Every path and its target, the path itself where nobody answered.
+ */
+async function resolveTargets(ports: Pick<ReplacePorts, "resolvePaths">, paths: Iterable<string>, known: ResolvedTargets = new Map()): Promise<Map<string, string>> {
+  const distinct = [...new Set(paths)];
+  const answers = await askResolver(ports, distinct.filter(path => !known.has(path)));
+  return new Map(distinct.map(path => [path, known.get(path) ?? answers.get(path) ?? path]));
+}
+
+function buildUnsavedSet(unsaved: ReadonlySet<string>, targets: ReadonlyMap<string, string>): Set<string> {
   const set = new Set<string>();
   for (const entry of unsaved) {
     const normalized = normalizePath(entry);
     set.add(normalized);
-    if (ports.resolvePath !== undefined) set.add(await resolveTarget(ports, normalized));
+    set.add(targets.get(normalized) ?? normalized);
   }
   return set;
 }
@@ -116,6 +150,8 @@ type ReplaceFileContext = {
   pattern: ReplacePattern;
   preserveCase: boolean;
   unsaved: ReadonlySet<string>;
+  /** The target of each normalized listed path. */
+  targets: ResolvedTargets;
   /** Resolved target paths already handled in this run; a later row resolving to one is a duplicate. */
   handled: Set<string>;
 };
@@ -125,7 +161,7 @@ type FileOutcome = { kind: "replaced" } | { kind: "unsaved" } | { kind: "duplica
 async function replaceOneFile(ctx: ReplaceFileContext, file: FileToReplace): Promise<FileOutcome> {
   const rawPath = normalizePath(file.fullPath);
   if (ctx.unsaved.has(rawPath)) return { kind: "unsaved" };
-  const targetPath = await resolveTarget(ctx.ports, rawPath);
+  const targetPath = ctx.targets.get(rawPath) ?? rawPath;
   if (ctx.unsaved.has(targetPath)) return { kind: "unsaved" };
   if (ctx.handled.has(targetPath)) return { kind: "duplicate" };
   ctx.handled.add(targetPath);
@@ -175,22 +211,26 @@ export function replaceConfirmPrompt(occurrences: number, files: number, replace
 
 /**
  * Counts the occurrences and files a replace run over `rows` writes, a file reached through several rows once.
+ * Every listed path is resolved in one call of the batch port; a path it does not answer for counts under its own
+ * name. The answers come back for the run to reuse, and only the answers: a path nobody answered for is absent, so
+ * the run resolves it itself.
  *
- * @param {Pick<ReplacePorts, "resolvePath">} ports - Optional path-resolution port, as the run uses it.
+ * @param {Pick<ReplacePorts, "resolvePaths">} ports - Optional batch path-resolution port, as the run uses it.
  * @param {readonly FileToReplace[]} rows - Search rows in the order the run replaces them.
- * @returns {Promise<{ occurrences: number; files: number }>} Occurrences and distinct resolved files.
+ * @returns {Promise<{ occurrences: number; files: number; targets: ResolvedTargets }>} Occurrences, distinct resolved files and the paths the port answered for.
  */
-export async function replaceAllCounts(ports: Pick<ReplacePorts, "resolvePath">, rows: readonly FileToReplace[]): Promise<{ occurrences: number; files: number }> {
+export async function replaceAllCounts(ports: Pick<ReplacePorts, "resolvePaths">, rows: readonly FileToReplace[]): Promise<{ occurrences: number; files: number; targets: ResolvedTargets }> {
+  const listed = rows.filter(file => file.ranges.length > 0).map(file => ({ path: normalizePath(file.fullPath), count: file.ranges.length }));
+  const targets = await askResolver(ports, listed.map(row => row.path));
   const seen = new Set<string>();
   let occurrences = 0;
-  for (const file of rows) {
-    if (file.ranges.length === 0) continue;
-    const target = await resolveTarget(ports, normalizePath(file.fullPath));
+  for (const { path, count } of listed) {
+    const target = targets.get(path) ?? path;
     if (seen.has(target)) continue;
     seen.add(target);
-    occurrences += file.ranges.length;
+    occurrences += count;
   }
-  return { occurrences, files: seen.size };
+  return { occurrences, files: seen.size, targets };
 }
 
 /**
@@ -231,8 +271,10 @@ export async function replaceFiles(ports: ReplacePorts, input: ReplaceRunInput):
   const built = buildPattern(input.replace, input.query);
   if (!built.ok) return { kind: "error", message: built.message };
 
-  const unsaved = await buildUnsavedSet(ports, input.unsaved);
-  const ctx: ReplaceFileContext = { ports, pattern: built.pattern, preserveCase: input.preserveCase, unsaved, handled: new Set() };
+  const listed = input.files.filter(file => file.ranges.length > 0).map(file => normalizePath(file.fullPath));
+  const targets = await resolveTargets(ports, [...listed, ...[...input.unsaved].map(normalizePath)], input.targets);
+  const unsaved = buildUnsavedSet(input.unsaved, targets);
+  const ctx: ReplaceFileContext = { ports, pattern: built.pattern, preserveCase: input.preserveCase, unsaved, targets, handled: new Set() };
   return runReplace(ctx, input.files);
 }
 
