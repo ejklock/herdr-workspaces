@@ -25,7 +25,7 @@
 //! | follow shrunk               | an offset past the end                             | an `S` record                            |
 //! | follow budget               | lines past the budget                              | stops after the line, `more` is 1        |
 //! | hostile paths               | `../x`, `$(...)`, newline, `..`, symlinks          | exit non-zero, nothing printed, no command|
-//! | follow default step         | a file grown 50 ms into the call, no --tick        | answered in under 150 ms                 |
+//! | follow default step         | a file grown 30 ms into the call, no --tick        | answered 30 ms sooner than with --tick 100|
 //! | serve                       | a subcommand the helper does not have              | unknown command, exit 2                  |
 //! | image range                 | a byte range                                       | those bytes; out of range refused        |
 
@@ -142,29 +142,44 @@ fn hold_still() {
 
 /// A process that lives for the test, and when the system says it started (see `start_of`). It starts with the
 /// environment `setup` leaves: the host's own is never inherited.
-fn sleeper_with(setup: impl FnOnce(&mut Command)) -> (Child, String) {
+fn sleeper_with(setup: impl FnOnce(&mut Command)) -> (Held, String) {
     let mut command = holder();
     command.stdin(Stdio::null()).env_clear().env("PATH", std::env::var_os("PATH").unwrap_or_default());
     setup(&mut command);
-    let child = command.spawn().expect("sleep starts");
+    let child = Held(command.spawn().expect("sleep starts"));
     let start = start_of(child.id());
     (child, start)
 }
 
-fn sleeper() -> (Child, String) {
+fn sleeper() -> (Held, String) {
     sleeper_with(|_| {})
 }
 
 /// A process whose environment names `root` as its Claude Code config folder.
-fn sleeper_in(root: &Scratch) -> (Child, String) {
+fn sleeper_in(root: &Scratch) -> (Held, String) {
     sleeper_with(|command| {
         command.env("CLAUDE_CONFIG_DIR", root.path());
     })
 }
 
-fn stop(mut child: Child) {
-    child.kill().expect("sleep is stopped");
-    child.wait().expect("sleep is reaped");
+/// A process ended and reaped when it goes out of scope, so a failed assertion leaves none running.
+struct Held(Child);
+
+impl Held {
+    fn id(&self) -> u32 {
+        self.0.id()
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn stop(child: Held) {
+    drop(child);
 }
 
 fn session_file(root: &Path, pid: u32, content: &str) {
@@ -384,7 +399,7 @@ const OWN_LOCALE: &str = "pt_BR.UTF-8";
 /// A process with its own zone and locale and the config folder `root`, and the three environments its start text may
 /// have been written in: C and UTC, C and its zone, and its own locale and zone.
 #[cfg(target_os = "macos")]
-fn sleeper_with_zone_and_locale(root: &Scratch) -> (Child, [Vec<(&'static str, &'static str)>; 3]) {
+fn sleeper_with_zone_and_locale(root: &Scratch) -> (Held, [Vec<(&'static str, &'static str)>; 3]) {
     let (child, _) = sleeper_with(|command| {
         command.env("CLAUDE_CONFIG_DIR", root.path()).env("TZ", OWN_ZONE).env("LC_ALL", OWN_LOCALE).env("LC_TIME", OWN_LOCALE).env("LANG", OWN_LOCALE);
     });
@@ -874,22 +889,29 @@ fn follow_grown_after(options: &[&str], after_ms: u64) -> (std::time::Duration, 
 
 const GROWN_LINE_RECORDS: &str = "L\t0\t8\t16\t{\"b\":2}\nF\t0\t16\t16\t0\t8\n";
 
-#[test]
-fn follow_with_a_tick_of_20_ms_answers_a_file_grown_50_ms_into_the_call_in_under_150_ms() {
-    let (elapsed, text) = follow_grown_after(&["--tick", "20"], 50);
-    assert_eq!(text, GROWN_LINE_RECORDS);
-    assert!(elapsed.as_millis() < 150, "answered after {elapsed:?}");
+/// The middle of five answer times.
+fn median(mut times: Vec<std::time::Duration>) -> std::time::Duration {
+    times.sort();
+    times[times.len() / 2]
 }
 
 #[test]
-fn follow_without_a_tick_looks_every_20_ms_and_answers_a_file_grown_50_ms_into_the_call_in_under_150_ms() {
-    let (elapsed, text) = follow_grown_after(&[], 50);
-    assert_eq!(text, GROWN_LINE_RECORDS);
-    // The wait is the same code on every system: it sleeps one tick and looks at the file's size, and the test with an
-    // explicit tick of 20 ms passed on the same macOS runner that took 140 ms here. So 100 ms was runner noise (starting
-    // a process, tests running side by side). The default tick is still told from a larger one: a tick of 200 ms
-    // cannot answer before 190 ms (the test below).
-    assert!(elapsed.as_millis() < 150, "answered after {elapsed:?}");
+fn follow_looks_every_20_ms_by_default_and_with_a_tick_of_20_and_answers_a_grown_file_sooner_than_with_a_tick_of_100() {
+    // A file that grows 30 ms into the call is seen at the first look after it: about 40 ms in with a tick of 20 and
+    // about 100 ms in with a tick of 100, so the default and 20 answer some 60 ms sooner. Only that difference is
+    // asserted, between runs interleaved on the same machine, never a fixed time: how long starting a process takes
+    // differs from one runner to the next, and the median of five runs of each takes a slow one out.
+    let (mut by_default, mut with_20, mut with_100) = (Vec::new(), Vec::new(), Vec::new());
+    for _ in 0..5 {
+        for (options, times) in [(&[][..], &mut by_default), (&["--tick", "20"][..], &mut with_20), (&["--tick", "100"][..], &mut with_100)] {
+            let (elapsed, text) = follow_grown_after(options, 30);
+            assert_eq!(text, GROWN_LINE_RECORDS, "options {options:?}");
+            times.push(elapsed);
+        }
+    }
+    let margin = std::time::Duration::from_millis(30);
+    let (by_default, with_20, with_100) = (median(by_default), median(with_20), median(with_100));
+    assert!(by_default + margin <= with_100 && with_20 + margin <= with_100, "medians: default {by_default:?}, tick 20 {with_20:?}, tick 100 {with_100:?}");
 }
 
 #[test]

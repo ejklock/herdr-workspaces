@@ -402,22 +402,37 @@ fn hold_still() {
 }
 
 /// A process that lives for the test with only the environment given, and when the system says it started.
-fn sleeper_with(environment: &[(String, String)]) -> (Child, String) {
+fn sleeper_with(environment: &[(String, String)]) -> (Held, String) {
     let mut command = holder();
     command.stdin(Stdio::null()).env_clear().env("PATH", std::env::var_os("PATH").unwrap_or_default());
     command.envs(environment.iter().map(|(key, value)| (key, value)));
-    let child = command.spawn().expect("sleep starts");
+    let child = Held(command.spawn().expect("sleep starts"));
     let start = start_of(child.id());
     (child, start)
 }
 
-fn stop(mut child: Child) {
-    child.kill().expect("sleep is stopped");
-    child.wait().expect("sleep is reaped");
+/// A process ended and reaped when it goes out of scope, so a failed assertion leaves none running.
+struct Held(Child);
+
+impl Held {
+    fn id(&self) -> u32 {
+        self.0.id()
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn stop(child: Held) {
+    drop(child);
 }
 
 /// A config folder holding the session file of `child`, which names `SESSION`.
-fn session_of(root: &Path, child: &Child, start: &str) {
+fn session_of(root: &Path, child: &Held, start: &str) {
     let folder = root.join("sessions");
     fs::create_dir_all(&folder).expect("the sessions folder is created");
     let json = format!("{{\"pid\":{},\"sessionId\":\"{SESSION}\",\"procStart\":\"{start}\"}}", child.id());

@@ -166,10 +166,11 @@ mod system {
 
     pub const CTL_KERN: c_int = 1;
     pub const KERN_PROCARGS2: c_int = 49;
-    /// The most read: 1 MiB, as on Linux, and 64 KiB over it for the argument count, the executable path and padding,
-    /// with room for the kernel to round up to a 16 KiB page. A process whose arguments and environment take more is
-    /// "can't tell". Only the first 1 MiB of the environment is then read (see `wanted_entries`).
-    pub const LARGEST_ARGUMENTS: usize = (1 << 20) + (64 << 10);
+    /// The most read: `ARG_MAX`, which is 1 MiB and bounds the arguments and the environment together, plus the 4 bytes
+    /// of the argument count. The kernel itself refuses a read of more than that (it answers `EINVAL`), and a process
+    /// cannot hold more, so a larger size means the answer is not a process's arguments. Only the first 1 MiB of the
+    /// environment is then read (see `wanted_entries`).
+    pub const LARGEST_ARGUMENTS: usize = (1 << 20) + 4;
 
     unsafe extern "C" {
         pub fn sysctl(name: *mut c_int, name_length: c_uint, old: *mut c_void, old_length: *mut usize, new: *mut c_void, new_length: usize) -> c_int;
@@ -425,6 +426,19 @@ mod tests {
         let argc = buffer.first_chunk::<4>().map(|bytes| i32::from_ne_bytes(*bytes));
         assert_eq!(argc, Some(arguments), "the buffer begins {:?}", String::from_utf8_lossy(&buffer[..buffer.len().min(120)]));
         assert!(buffer.get(4..).is_some_and(|rest| rest.starts_with(b"/bin/sleep")), "the buffer begins {:?}", String::from_utf8_lossy(&buffer[..buffer.len().min(120)]));
+    }
+
+    /// A restricted (`CS_RESTRICT`) process, which a system binary is likely to be, has its environment left out of the
+    /// buffer the kernel gives; that is why a system binary cannot stand in for Claude Code in the tests that read it.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_restricted_system_binarys_environment_is_withheld_so_its_buffer_names_none_of_the_variables_it_was_given() {
+        let (child, _) = system_program();
+        let buffer = process_arguments_checked(child.pid()).unwrap_or_default();
+        let names = names_in(&buffer);
+        let given: Vec<&str> = OWN_VARIABLES.iter().map(|(name, _)| *name).collect();
+        let found: Vec<&String> = names.iter().filter(|name| given.contains(&name.as_str())).collect();
+        assert!(found.is_empty(), "the environment of /bin/sleep holds the names {names:?}");
     }
 
     #[cfg(target_os = "macos")]
