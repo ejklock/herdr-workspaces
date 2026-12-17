@@ -4,7 +4,8 @@
 # Results: $PERF_OUT/results-<date>.md (and .json with every run), by default /tmp/claude-<uid>/perf.
 # usage: sh test/perf/run.sh <arm>... (control, tail-window, or a reader module's path from the repository root,
 # optionally path#exportName), or `sh test/perf/run.sh build` to build the artifacts alone.
-# The Rust arm needs the static binary, built in Docker (pinned image and versions, see Dockerfile) into
+# The Rust arms (rust-follow, also as rust-follow.mjs#createReaderTick20, and the push arm, arms/push.mjs) need the
+# static binary, built in Docker (pinned image and versions, see Dockerfile) into
 # $PERF_OUT/artifacts; the build runs here when an arm needs it and the artifact is missing or was built from other crate sources than the crate holds now (its sources' hash differs from the build file's). A measurement and a Docker build of Rust are heavy work: run this script under the machine's queue, for
 # example `sem --id se-heavy --fg sh test/perf/run.sh ...`.
 # Environment: PERF_ROUNDS (default 10), PERF_SECONDS (8), PERF_RATE (8 lines a second per file), PERF_DELAY (50ms),
@@ -51,7 +52,7 @@ build_artifacts() {
   ARTIFACT_STATE=
   CRATE_HASH=
   case " $* " in
-    *rust-follow*|*" build "*)
+    *rust-follow*|*arms/push*|*" build "*)
       CRATE_HASH=$(crate_hash)
       built=$(sed -n 's/^crate: //p' "$ARTIFACTS/reader-helper.build.txt" 2>/dev/null || true)
       recorded=$(sed -n 's/^sha256: //p' "$ARTIFACTS/reader-helper.build.txt" 2>/dev/null || true)

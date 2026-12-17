@@ -4,7 +4,9 @@
  * machine once, with the transport's file write, to a path that names its version and its sha256. Every call is one
  * exec that resolves the path from `$HOME`; a runner's first call also hashes the machine's copy in that exec, and the
  * copy is sent again, and the call repeated, when it is missing or differs. The binary's commands are
- * `follow` (the sh script's contract), `usage`, `bind` and `image`.
+ * `follow` (the sh script's contract), `serve` (the push arm, see push.mjs), `usage`, `bind` and `image`. A runner made
+ * with a `tick` asks every `follow` to look at its files every `tick` milliseconds while it waits (`--tick`); without
+ * one the binary's own 200 ms applies.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -54,9 +56,22 @@ if [ -x "$file" ] && [ "$(sha256sum "$file" | cut -d' ' -f1)" = "$want" ]; then
 fi
 exit ${NOT_INSTALLED}`;
 
-/** Runs the binary with the arguments after the version folder, with no hash check: the one that follows the first. */
-const RUN = `dir="$HOME/${CACHE}/$1"; shift
+/**
+ * The script of `sh -c` that runs the binary with the arguments after the version folder, with no hash check: the one
+ * that follows the first call. The arguments reach the binary as positional parameters and are never spliced in.
+ */
+export const RUN_SCRIPT = `dir="$HOME/${CACHE}/$1"; shift
 exec "$dir/reader-helper" "$@"`;
+
+/**
+ * The folder, below the cache, that holds the binary this arm sends.
+ *
+ * @param {{version: string, sha256: string}} [info] - The binary this arm sends; read from the built file when absent.
+ * @returns {string} The version and the first 16 hexadecimal digits of the binary's sha256.
+ */
+export function helperFolder({ version, sha256 } = helperInfo()) {
+  return `${version}-${sha256.slice(0, 16)}`;
+}
 
 /**
  * Sends the binary where this machine keeps it and makes it executable.
@@ -78,50 +93,68 @@ async function sendHelper({ exec, put, on, folder }) {
  * the arguments. The runner's first call also hashes the machine's copy inside that exec; when the copy is missing or
  * differs it is sent and the same call runs again, and a copy that has gone missing since is handled the same way.
  *
- * @param {{exec: Function, put: Function, on?: string}} options - The transport, its file write and the machine.
+ * @param {{exec: Function, put: Function, on?: string, tick?: number}} options - The transport, its file write, the
+ *   machine, and the milliseconds between the looks of every `follow` that waits (the binary's own when absent).
  * @returns {Promise<(args: string[], options?: {timeout?: number}) => Promise<{stdout: Buffer}>>} A function that runs
  *   the binary with `args` (the command word first) and rejects, with the exit status as `code`, when it fails; its
  *   `check()` only makes sure the machine holds the binary.
  * @throws {Error} When the machine's copy still differs after it was sent.
  */
-export async function createRunner({ exec, put, on }) {
-  const { version, sha256 } = helperInfo();
-  const folder = `${version}-${sha256.slice(0, 16)}`;
+export async function createRunner({ exec, put, on, tick }) {
+  const info = helperInfo();
+  const machine = { exec, put, on, folder: helperFolder(info), sha256: info.sha256 };
   let checked = false;
-  const checkAndRun = async (args, timeout, mode = "run") => {
-    const ask = () => exec("sh", ["-c", CHECK_AND_RUN, "reader-helper", folder, sha256, mode, ...args], { on, timeout });
-    try {
-      return await ask();
-    } catch (error) {
-      if (error.code !== NOT_INSTALLED) throw error;
-    }
-    await sendHelper({ exec, put, on, folder });
-    try {
-      return await ask();
-    } catch (error) {
-      if (error.code === NOT_INSTALLED) throw new Error(`the helper on the machine does not match sha256 ${sha256}`);
-      throw error;
-    }
-  };
-  const run = async (args, { timeout = 60 } = {}) => {
+  const run = async (asked, { timeout = 60 } = {}) => {
+    const args = withTick(tick, asked);
     if (!checked) {
-      const answer = await checkAndRun(args, timeout);
+      const answer = await checkAndRun(machine, args, timeout);
       checked = true;
       return answer;
     }
-    try {
-      return await exec("sh", ["-c", RUN, "reader-helper", folder, ...args], { on, timeout });
-    } catch (error) {
-      if (error.code !== 126 && error.code !== 127) throw error;
+    return runInstalled(machine, args, timeout, () => {
       checked = false;
-      return checkAndRun(args, timeout);
-    }
+    });
   };
   run.check = async () => {
-    await checkAndRun([], 30, "check");
+    await checkAndRun(machine, [], 30, "check");
     checked = true;
   };
   return run;
+}
+
+/** The arguments of a call, with `--tick` after `follow` when a look step was asked for. */
+function withTick(tick, args) {
+  return tick !== undefined && args[0] === "follow" ? ["follow", "--tick", String(tick), ...args.slice(1)] : args;
+}
+
+/** Hashes the machine's copy and runs it; sends the binary first when the copy is missing or differs. */
+async function checkAndRun(machine, args, timeout, mode = "run") {
+  const { exec, put, on, folder, sha256 } = machine;
+  const ask = () => exec("sh", ["-c", CHECK_AND_RUN, "reader-helper", folder, sha256, mode, ...args], { on, timeout });
+  try {
+    return await ask();
+  } catch (error) {
+    if (error.code !== NOT_INSTALLED) throw error;
+  }
+  await sendHelper({ exec, put, on, folder });
+  try {
+    return await ask();
+  } catch (error) {
+    if (error.code === NOT_INSTALLED) throw new Error(`the helper on the machine does not match sha256 ${sha256}`);
+    throw error;
+  }
+}
+
+/** Runs the binary without a hash check; a binary that has gone missing since the last check is sent again. */
+async function runInstalled(machine, args, timeout, forgetCheck) {
+  const { exec, on, folder } = machine;
+  try {
+    return await exec("sh", ["-c", RUN_SCRIPT, "reader-helper", folder, ...args], { on, timeout });
+  } catch (error) {
+    if (error.code !== 126 && error.code !== 127) throw error;
+    forgetCheck();
+    return checkAndRun(machine, args, timeout);
+  }
 }
 
 /**
@@ -136,9 +169,9 @@ export async function installHelper(options) {
   await run.check();
 }
 
-/** One follow exec of the binary, parsed; see sh-follow.mjs. */
+/** One follow exec of the binary, parsed; see sh-follow.mjs. `options.tick` sets the look step of the wait. */
 export function followRange(options) {
-  return followRangeWith({ ...options, makeRunner: createRunner });
+  return followRangeWith({ ...options, makeRunner: (made) => createRunner({ ...made, tick: options.tick }) });
 }
 
 /** The usage totals of a transcript from an offset on, scanned by the binary; see sh-follow.mjs. */
@@ -188,3 +221,22 @@ export async function readImage({ exec, put, on, root, path, start, end }) {
 export function createReader(options) {
   return createFollowReader(options, createRunner);
 }
+
+/**
+ * The Rust arm's reader with the helper looking every 20 ms instead of every 200 ms while it waits.
+ *
+ * @param {object} options - See createFollowReader in sh-follow.mjs.
+ * @returns {ReturnType<typeof createFollowReader>} The reader.
+ */
+export function createReaderTick20(options) {
+  return createFollowReader(options, (made) => createRunner({ ...made, tick: 20 }));
+}
+
+/**
+ * What the harness says about each reader this module exports: how it waits and the look step of the helper on the
+ * agent's machine, which bounds a delivered line's delay.
+ */
+export const ARMS = {
+  createReader: { kind: "long poll", lookStepMs: 200 },
+  createReaderTick20: { kind: "long poll", lookStepMs: 20 },
+};

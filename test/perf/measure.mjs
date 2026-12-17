@@ -6,7 +6,10 @@
  * A reader plugs in as a module exporting `createReader({exec, put, files, on, interval, stats, root})` that returns
  * `{open, follow, page, close}` (see control-reader.mjs); `control` and `tail-window` name the reference readers, and
  * any module in the repository is an arm by its path from the repository root. `root` is the scenario's folder and
- * `put` writes a file on the machine; the arms under arms/ that follow with one exec use both.
+ * `put` writes a file on the machine; the arms under arms/ that follow with one exec use both. A reader's `close()` may
+ * return a promise, which the worker awaits before it reports, and a reader with a `timings()` function has its
+ * figures reported (the push arm's first connection). A module may export `ARMS`, naming for each reader how it waits
+ * (`{kind, lookStepMs}`), which the table of delays quotes as what bounds them.
  * Each run starts a fresh worker process holding one reader: it opens the scenario's files, pages back once, then
  * follows them while generate.mjs appends lines on the files' machine; the worker reports the time to the latest
  * turns, the delay from each conversation line written to it delivered, bytes and execs per update, and its own peak
@@ -52,7 +55,26 @@ async function readerFactory(arm) {
   const source = resolve(REPO, path);
   const module = await import(pathToFileURL(source).href);
   if (typeof module[name] !== "function") throw new Error(`${path} exports no ${name}`);
-  return { create: module[name], source, module };
+  return { create: module[name], source, module, name };
+}
+
+/**
+ * How an arm waits for new lines, for the table that says what bounds its delay: the module's `ARMS[name]` when it has
+ * one, a long poll with the helper's 200 ms look step for a module with `followRange` that does not (the sh arm), and
+ * nothing for a reader that polls on the harness's interval.
+ *
+ * @param {string} arm - The arm as named on the command line.
+ * @returns {Promise<{kind: string, lookStepMs: number}|undefined>} The kind (`push` or `long poll`) and the look step.
+ */
+async function waitingOf(arm) {
+  const { module, name } = await readerFactory(arm);
+  if (module?.ARMS?.[name]) return module.ARMS[name];
+  return typeof module?.followRange === "function" ? { kind: "long poll", lookStepMs: 200 } : undefined;
+}
+
+/** Whether an arm runs the Rust helper, so that its binary and the crate's hash belong in the evidence. */
+function usesHelper(arm) {
+  return arm.includes("rust-follow") || arm.includes("arms/push");
 }
 
 /**
@@ -66,7 +88,7 @@ async function readerFactory(arm) {
  * @returns {(cmd: string, args: string[], options?: {on?: string, timeout?: number}) => Promise<{stdout: Buffer}>}
  *   The transport; it rejects, with the exit status as `code`, when hc exits with another code than 0.
  */
-function createExec(stats, { measureCpu = false } = {}) {
+export function createExec(stats, { measureCpu = false } = {}) {
   const busy = { running: 0, since: 0 };
   return async (cmd, args, { on, timeout = 60 } = {}) => {
     const command = measureCpu ? ["bash", "-c", TIMED, "bash", cmd, ...args] : [cmd, ...args];
@@ -95,7 +117,7 @@ function createExec(stats, { measureCpu = false } = {}) {
  * @returns {(path: string, bytes: Buffer, options?: {on?: string}) => Promise<void>} The write.
  * @throws {Error} When hc exits with another code than 0.
  */
-function createPut() {
+export function createPut() {
   return (path, bytes, { on } = {}) =>
     new Promise((done, fail) => {
       const child = spawn("hc", ["file", "write", ...(on ? ["--on", on] : []), path], { stdio: ["pipe", "ignore", "pipe"] });
@@ -183,14 +205,23 @@ async function follow(reader, stats, expectation) {
 }
 
 /**
- * One run in a worker process: open, one earlier page, then follow until every appended conversation line arrived
- * or the grace time ran out. Messages: in `job`, then `expect` with the lines written; out `opened`, then `result`.
+ * Runs an action and closes the reader after it, whether the action returned or threw, so that a run that fails
+ * leaves no server, tunnel or terminal of the reader behind.
+ *
+ * @param {{close: () => unknown}} reader - The reader the action uses.
+ * @param {() => Promise<unknown>} action - The work.
+ * @returns {Promise<unknown>} What the action returned, after the reader closed.
  */
-async function runWorker() {
-  const job = await nextMessage(process, "job", 60_000);
-  const stats = counters();
-  const { create } = await readerFactory(job.arm);
-  const reader = create({ exec: createExec(stats, { measureCpu: true }), put: createPut(), files: job.files, on: job.on, interval: job.interval, stats, root: job.root });
+export async function closingAfter(reader, action) {
+  try {
+    return await action();
+  } finally {
+    await reader.close();
+  }
+}
+
+/** Opens, pages once and follows until every appended line arrived or the grace time ran out. */
+async function measureReader(reader, job, stats) {
   const open = await timed(stats, () => reader.open());
   const openedIds = new Set(open.value.map((turn) => turn.id));
   const page = await timed(stats, () => reader.page(job.files[0]));
@@ -203,21 +234,66 @@ async function runWorker() {
     deadline = setTimeout(() => reader.close(), message.graceMs);
     expectation.onArrive?.();
   });
-  const { delivered, updates } = await follow(reader, stats, expectation);
-  clearTimeout(deadline);
+  try {
+    const { delivered, updates } = await follow(reader, stats, expectation);
+    return {
+      open: { ...open, value: undefined, turns: open.value.length },
+      latestFound: job.latest.filter((id) => openedIds.has(id)).length,
+      page: { ...page, value: undefined, turns: page.value.length },
+      latencies: expectation.writes.filter((write) => delivered.has(write.id)).map((write) => delivered.get(write.id) - write.t),
+      expected: expectation.writes.length,
+      updates,
+    };
+  } finally {
+    clearTimeout(deadline);
+  }
+}
+
+/**
+ * One run in a worker process: open, one earlier page, then follow until every appended conversation line arrived
+ * or the grace time ran out. Messages: in `job`, then `expect` with the lines written, or `abort` to close the reader
+ * and say so; out `opened`, then `result` (or `error` after the reader closed), or `closed` after an `abort`.
+ */
+async function runWorker() {
+  const job = await nextMessage(process, "job", 60_000);
+  const stats = counters();
+  const { create } = await readerFactory(job.arm);
+  const reader = create({ exec: createExec(stats, { measureCpu: true }), put: createPut(), files: job.files, on: job.on, interval: job.interval, stats, root: job.root });
+  process.on("message", async (message) => {
+    if (message.type !== "abort") return;
+    await Promise.resolve(reader.close()).catch(() => {});
+    process.send({ type: "closed" });
+  });
+  const measured = await closingAfter(reader, () => measureReader(reader, job, stats));
   const usage = process.resourceUsage();
   process.send({
     type: "result",
-    open: { ...open, value: undefined, turns: open.value.length },
-    latestFound: job.latest.filter((id) => openedIds.has(id)).length,
-    page: { ...page, value: undefined, turns: page.value.length },
-    latencies: expectation.writes.filter((write) => delivered.has(write.id)).map((write) => delivered.get(write.id) - write.t),
-    expected: expectation.writes.length,
-    updates,
+    ...measured,
+    channel: reader.timings?.(),
     peakRssKiB: usage.maxRSS,
     cpuMs: (usage.userCPUTime + usage.systemCPUTime) / 1000,
     childCpuMs: childCpuMs(job.clockTicks),
   });
+}
+
+/**
+ * Ends a worker. One that did not send its result is asked to close its reader first, and given a while to say so
+ * (or to disconnect), so that its server, tunnel and terminal do not outlive it; then it is killed.
+ */
+async function endWorker(worker, finished) {
+  try {
+    if (!finished && worker.connected) {
+      const closed = nextMessage(worker, "closed", 30_000);
+      closed.catch(() => {});
+      const disconnected = new Promise((resolve) => worker.once("disconnect", resolve));
+      worker.send({ type: "abort" }, () => {});
+      await Promise.race([closed, disconnected]);
+    }
+  } catch {
+    // The worker is killed below either way.
+  } finally {
+    worker.kill();
+  }
 }
 
 function hcRun(args, timeoutMs) {
@@ -261,6 +337,7 @@ async function runOnce(cell, options) {
   const on = cell.machine === "local" ? undefined : options.remote;
   resetFiles(dir, manifest);
   const worker = fork(SELF, ["--worker"], { stdio: ["ignore", "inherit", "inherit", "ipc"] });
+  let finished = false;
   try {
     const cgroupBefore = cgroupCpuMs(on);
     const files = manifest.files.map((file) => join(dir, file.path));
@@ -272,11 +349,12 @@ async function runOnce(cell, options) {
     const writes = output.split("\n").filter(Boolean).map((line) => JSON.parse(line));
     worker.send({ type: "expect", writes, graceMs: options.graceMs });
     const result = await nextMessage(worker, "result", options.graceMs + 300_000);
+    finished = true;
     const cgroupAfter = cgroupCpuMs(on);
     const cgroupCpu = cgroupBefore === undefined || cgroupAfter === undefined ? undefined : cgroupAfter - cgroupBefore;
     return { ...cell, ...result, agentCgroupCpuMs: cgroupCpu };
   } finally {
-    worker.kill();
+    await endWorker(worker, finished);
     resetFiles(dir, manifest);
   }
 }
@@ -321,11 +399,15 @@ function readBound(phases) {
   return exec >= parse ? `transfer: ${moved}, ${ms(exec)} ms busy; parse ${ms(parse)} ms` : `parse: ${ms(parse)} ms over ${size(median(phases.map((phase) => phase.bytes)))}; transfer ${ms(exec)} ms (${moved})`;
 }
 
-function followBound(updates, interval, longPoll, trips, machine) {
+function followBound(updates, interval, waiting, trips, machine, options) {
   if (updates.length === 0) return "no update arrived";
-  if (longPoll) {
+  if (waiting?.kind === "push") {
+    const path = machine === "ssh" ? `${options.delay} of added delay one way on the agent machine's interface, then the tunnel's two ssh hops` : "the loopback";
+    return `push: the server on the agent machine looks at each file every ${waiting.lookStepMs} ms and writes at once, so a line waits for that step plus the way to the reader (${path}); no exec in the wait`;
+  }
+  if (waiting?.kind === "long poll") {
     const round = median(trips[machine]);
-    return `long poll: one exec waits on the agent machine, which looks at the file every 200 ms, so a line waits for that step plus the exec's round trip (${ms(round)} ms for \`hc exec true\`); the 100 ms floor between execs bounds the next look`;
+    return `long poll: one exec waits on the agent machine, which looks at the file every ${waiting.lookStepMs} ms, so a line waits for that step plus the exec's round trip (${ms(round)} ms for \`hc exec true\`); at least 100 ms pass between the starts of two execs`;
   }
   const work = median(updates.map((update) => update.execBusyMs + update.parseMs));
   if (work < interval) return `poll cadence: one look every ${interval} ms; a look takes ${ms(work)} ms`;
@@ -369,7 +451,7 @@ function pageTable(groups) {
   ];
 }
 
-function followTable(groups, interval, longPolled, trips) {
+function followTable(groups, interval, waitings, trips, options) {
   const rows = [...groups.values()].map((runs) => {
     const latencies = runs.flatMap((run) => run.latencies);
     const perRunP95 = runs.filter((run) => run.latencies.length > 0).map((run) => quantile(run.latencies, 0.95));
@@ -378,7 +460,7 @@ function followTable(groups, interval, longPolled, trips) {
     const bytes = runs.map((run) => mean(run.updates.map((update) => update.bytes)));
     const execs = runs.map((run) => mean(run.updates.map((update) => update.execs)));
     const pooled = latencies.length === 0 ? "none" : `${ms(quantile(latencies, 0.5))} / ${ms(quantile(latencies, 0.95))} / ${ms(quantile(latencies, 0.99))} (n=${latencies.length})`;
-    return `${cellName(runs)} ${pooled} | ${spread(perRunP95)} | ${delivered} | ${spread(bytes, size)} | ${spread(execs, (value) => value.toFixed(1))} | ${followBound(updates, interval, longPolled.has(runs[0].arm), trips, runs[0].machine)} |`;
+    return `${cellName(runs)} ${pooled} | ${spread(perRunP95)} | ${delivered} | ${spread(bytes, size)} | ${spread(execs, (value) => value.toFixed(1))} | ${followBound(updates, interval, waitings.get(runs[0].arm), trips, runs[0].machine, options)} |`;
   });
   return [
     "| scenario | machine | arm | written to delivered p50 / p95 / p99, ms | p95 per run, ms | delivered | bytes per update | execs per update | bounded by |",
@@ -403,17 +485,46 @@ function processTable(groups) {
 function agentTable(groups, trips) {
   const rows = [...groups.values()].map((runs) => {
     const machine = runs[0].machine;
-    const perUpdate = runs.map((run) => mean(run.updates.map((update) => update.agentCpuMs)));
+    const served = runs.map((run) => run.channel?.serveCpuMs).filter((value) => value !== undefined);
+    const perUpdate = runs.map((run) => mean(run.updates.map((update) => update.agentCpuMs)) + (run.channel?.serveCpuMs ?? 0) / Math.max(run.updates.length, 1));
     const execsPerUpdate = runs.map((run) => mean(run.updates.map((update) => update.execs)));
     const clients = runs.filter((run) => run.updates.length > 0).map((run) => run.childCpuMs / run.updates.length);
     const container = runs.map((run) => run.agentCgroupCpuMs).filter((value) => value !== undefined);
     const perExec = median(perUpdate) / Math.max(median(execsPerUpdate), 1e-9);
     const timer = median(trips.timerCpu[machine]);
-    return `${cellName(runs)} ${spread(perUpdate, (value) => value.toFixed(1))} | ${spread(execsPerUpdate, (value) => value.toFixed(1))} | ${spread(clients, (value) => value.toFixed(1))} | ${spread(container, (value) => String(Math.round(value)))} | ${ms(perExec)} ms of CPU per exec; the update waits on the file, so the CPU is the cost of the execs that look for it (a plain \`true\` under the timer reports ${ms(timer)} ms) |`;
+    const bound = runs[0].channel
+      ? `the server's own CPU over the whole run (${spread(served)} ms, read from its /proc entry before it is stopped) divided over the updates, plus the start-up execs; no exec waits for a line`
+      : `${ms(perExec)} ms of CPU per exec; the update waits on the file, so the CPU is the cost of the execs that look for it (a plain \`true\` under the timer reports ${ms(timer)} ms)`;
+    return `${cellName(runs)} ${spread(perUpdate, (value) => value.toFixed(1))} | ${spread(execsPerUpdate, (value) => value.toFixed(1))} | ${spread(clients, (value) => value.toFixed(1))} | ${spread(container, (value) => String(Math.round(value)))} | ${bound} |`;
   });
   return [
     "| scenario | machine | arm | agent-machine CPU per update, ms | execs per update | hc client CPU per update (reading side), ms | whole run's CPU of the agent machine's container, ms | bounded by |",
     "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ...rows,
+  ];
+}
+
+/**
+ * The push arm's first connection: per scenario and machine, how long the server took to come up, to be reached and to
+ * send its first record, whether the tunnel was up, and whether closing left nothing behind.
+ */
+function channelTable(groups, options) {
+  const rows = [...groups.values()]
+    .filter((runs) => runs[0].channel)
+    .map((runs) => {
+      const channels = runs.map((run) => run.channel);
+      const figure = (key) => spread(channels.map((channel) => channel[key]).filter((value) => value !== undefined));
+      const up = channels.filter((channel) => channel.tunnel === "up").length;
+      const tunnel = runs[0].machine === "ssh" ? `up in ${up} of ${channels.length} runs` : "none: the local machine is reached directly";
+      const stopped = channels.filter((channel) => channel.stopped === true).length;
+      const bound = runs[0].machine === "ssh"
+        ? `the server's start is one \`hc run\`, one \`hc get\` and polled \`cat\` execs over ssh (each a round trip with ${options.delay} on the way back); connecting starts the tunnel's ssh process, one handshake, and then connects through its socket`
+        : "the server's start is one `hc run`, one `hc get` and polled `cat` execs; the first record waits for the first line the appender writes";
+      return `${cellName(runs)} ${figure("serveToReadyMs")} | ${figure("connectMs")} | ${figure("startToFirstByteMs")} | ${figure("tokenToFirstRecordMs")} | ${tunnel} | ${stopped} of ${channels.length} | ${figure("tunnelCpuMs")} | ${bound} |`;
+    });
+  return [
+    "| scenario | machine | arm | start of serve to its ready file, ms | connect (the tunnel's start included on ssh), ms | start of serve to first byte, ms | token sent to first record, ms | tunnel | runs whose close left no terminal | ssh tunnel CPU on the reading side, ms | bounded by |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ...rows,
   ];
 }
@@ -672,7 +783,7 @@ function artifactLines(arm) {
       return "not found";
     }
   };
-  if (arm.includes("rust-follow")) {
+  if (usesHelper(arm)) {
     const binary = join(ARTIFACTS, "reader-helper");
     const binaryHash = createHash("sha256").update(readFileSync(binary)).digest("hex");
     const built = new Map(text("reader-helper.build.txt").split("; ").map((line) => line.split(/: (.*)/s).slice(0, 2)));
@@ -725,10 +836,11 @@ async function scenarioText(options) {
   return lines;
 }
 
-async function report({ runs, usage, send, parity, roundLoads }, options, arms, trips, startLoad) {
+async function report({ runs, usage, send, parity, roundLoads, leftovers }, options, arms, trips, startLoad) {
   const groups = groupRuns(runs);
-  const longPolled = new Set();
-  for (const arm of arms) if (typeof (await readerFactory(arm)).module?.followRange === "function") longPolled.add(arm);
+  const waitings = new Map();
+  for (const arm of arms) waitings.set(arm, await waitingOf(arm));
+  const pushed = arms.filter((arm) => waitings.get(arm)?.kind === "push");
   const date = new Date().toISOString().slice(0, 10);
   const trip = (samples) =>
     `${ms(median(samples))} ms median [${ms(Math.min(...samples))}–${ms(Math.max(...samples))}], p95 ${ms(quantile(samples, 0.95))} ms (n=${samples.length})`;
@@ -747,7 +859,13 @@ async function report({ runs, usage, send, parity, roundLoads }, options, arms, 
     "- An update is one `follow()` that returned turns; its bytes, execs and CPU include the empty polls before it.",
     "- Every exec of every arm runs under bash's `time` on the machine (`TIMEFORMAT` with user and system CPU to the millisecond), which is how the agent machine's CPU is counted; the timer counts the command and its children, not the bash that runs it.",
     `- Arms checked for parity before any run: the last 1 MiB of every file of every scenario, on both machines, against the reference filter.${parity.size === 0 ? " Every follow arm matched." : " Failed, no numbers: " + [...parity].map(([arm, why]) => `${arm} (${why})`).join("; ")}`,
-    `- The sh arm and the Rust arm follow with one exec of at most ${FOLLOW_WAIT_SECONDS} s, at most one every 100 ms; they ignore the poll interval.`,
+    `- The sh arm and the Rust arms follow with one exec of at most ${FOLLOW_WAIT_SECONDS} s, at most one every 100 ms; they ignore the poll interval. The helper's look step while it waits is 200 ms, and 20 ms in the arm that names \`createReaderTick20\`.`,
+    ...(pushed.length === 0
+      ? []
+      : [
+          `- ${pushed.join(", ")}: the helper's \`serve\` runs in a terminal started with \`hc run --bg\` (looking every ${waitings.get(pushed[0]).lookStepMs} ms), the reader connects to its loopback port with node's \`net\` and sends a token read from the server's 0600 ready file; on ssh the port is reached through an \`ssh -N -L\` started on the reading machine. The server starts on the first \`follow()\`, from the offsets \`open()\` ended at, so \`open\` and \`page\` are the Rust arm's and lines written before the connection are delivered from the file. The Herdr host's own \`net\` client is not measured here; its figures come from the feasibility spike.`,
+          `- After the runs: ${leftovers}.`,
+        ]),
     "- Page cache: the transcripts stay in the host's page cache between runs; no run reads them cold.",
     `- Cores: ${process.env.PERF_CPUSETS ?? "not pinned"}. Docker pins the containers to those cores and does not keep the host's other work off them.`,
     `- Host load before the run: ${process.env.PERF_LOAD_NOTE ?? "not checked"}.`,
@@ -763,7 +881,7 @@ async function report({ runs, usage, send, parity, roundLoads }, options, arms, 
     "",
     "## Following a working agent",
     "",
-    ...followTable(groups, options.interval, longPolled, trips),
+    ...followTable(groups, options.interval, waitings, trips, options),
     "",
     "## The reading process",
     "",
@@ -773,6 +891,16 @@ async function report({ runs, usage, send, parity, roundLoads }, options, arms, 
     "",
     ...agentTable(groups, trips),
     "",
+    ...(pushed.length === 0
+      ? []
+      : [
+          "## The push channel: first connection",
+          "",
+          "The server starts on the first `follow()`. \"Start of serve\" is the moment `hc run` is asked for; \"first byte\" and \"first record\" wait for the first line the appender writes, so they include that wait. Each cell is a median with [min–max] and n.",
+          "",
+          ...channelTable(groups, options),
+          "",
+        ]),
     "## First usage scan of the long session",
     "",
     ...(usage.mismatch ? [`Not reported: ${usage.mismatch}`] : [`Totals equal a scan of the whole file here: ${JSON.stringify(usage.oracle)}.`, "", ...usageTable(usage)]),
@@ -841,6 +969,21 @@ function schedule(options) {
   return cells;
 }
 
+/**
+ * What the runs left behind, counted on each machine: the terminals `hc ls` lists, the `serve` processes and, on the
+ * reading machine, the `ssh -N` tunnels.
+ *
+ * @param {string} remote - The SSH machine's name.
+ * @returns {string} A sentence with the counts.
+ */
+function leftoversAfterRuns(remote) {
+  const count = (on, command) => Number(hcRun(["exec", ...(on ? ["--on", on] : []), "--", "sh", "-c", command], 30_000).trim() || 0);
+  const terminals = JSON.parse(hcRun(["ls", "--json"], 30_000)).terminals.length;
+  const serve = "pgrep -f '[r]eader-helper.* serve' | wc -l";
+  const tunnels = "pgrep -f '[s]sh -N' | wc -l";
+  return `terminals that \`hc ls\` lists: ${terminals}; \`serve\` processes: ${count(undefined, serve)} here, ${count(remote, serve)} on ${remote}; \`ssh -N\` tunnels here: ${count(undefined, tunnels)}`;
+}
+
 async function main(argv) {
   const options = parseOptions(argv);
   for (const arm of options.arms) await readerFactory(arm);
@@ -859,9 +1002,10 @@ async function main(argv) {
     runs.push({ ...run, latestWanted: JSON.parse(readFileSync(join(options.data, cell.scenario, "manifest.json"), "utf8")).files.length });
     process.stderr.write(`round ${cell.round} ${cell.scenario} ${cell.machine} ${cell.arm}: ${ms(performance.now() - started)} ms\n`);
   }
-  const usage = options.scenarios.includes("long") && measured.some((arm) => arm.includes("rust-follow")) ? await usageScans(options) : { runs: [], mismatch: "needs the long scenario and the Rust arm" };
-  const send = measured.some((arm) => arm.includes("rust-follow")) ? await firstSends(options) : undefined;
-  const results = { runs, usage, send, parity: [...parity], trips, roundLoads: [...roundLoads] };
+  const leftovers = leftoversAfterRuns(options.remote);
+  const usage = options.scenarios.includes("long") && measured.some(usesHelper) ? await usageScans(options) : { runs: [], mismatch: "needs the long scenario and the Rust arm" };
+  const send = measured.some(usesHelper) ? await firstSends(options) : undefined;
+  const results = { runs, usage, send, parity: [...parity], trips, roundLoads: [...roundLoads], leftovers };
   writeFileSync(options.out.replace(/\.md$/, ".json"), JSON.stringify(results));
   writeFileSync(options.out, `${await report({ ...results, parity }, options, measured, trips, startLoad)}\n`);
   process.stderr.write(`wrote ${options.out}\n`);

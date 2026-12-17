@@ -8,6 +8,7 @@ its spread and what bounds it.
 node --test test/perf                        # the generator's shapes and the follow arms' parity with the reference
 sh test/perf/run.sh control tail-window      # measure both reference readers on every scenario
 sh test/perf/run.sh control tail-window test/perf/arms/sh-follow.mjs test/perf/arms/rust-follow.mjs
+sh test/perf/run.sh control test/perf/arms/rust-follow.mjs test/perf/arms/rust-follow.mjs#createReaderTick20 test/perf/arms/push.mjs
 ```
 
 Results go to `$PERF_OUT/results-<date>.md`, with every run's raw numbers in `results-<date>.json` beside it (an object:
@@ -82,7 +83,10 @@ A reader is a module exporting `createReader({exec, put, files, on, interval, st
 - `open()`: the latest turns of every file;
 - `follow()`: waits until the files grow and returns the new turns (an empty list once closed);
 - `page(file)`: the turns just before the earliest one the file showed;
-- `close()`.
+- `close()`: ends a pending `follow()`; it may return a promise, which the worker awaits before it reports.
+
+A reader may also have `timings()`, whose figures the results report (the push arm's first connection), and a module may
+export `ARMS` (`{kind, lookStepMs}` for each reader it exports), which the table of delays quotes as what bounds them.
 
 `root` is the scenario's folder (the follow arms only read files under it) and `put(path, bytes, {on})` writes a file on the
 machine (`hc file write`, since `hc put` needs a terminal). A turn is `{file, id, role}`. `stats.parseMs` is where a reader may add the time it spends turning bytes into turns,
@@ -139,6 +143,80 @@ image part by `{"image":{"line","start","end","media_type","bytes"}}` with the b
 string value over 64 KiB by `{"elided":{"line","start","end","bytes"}}`. Limits: the image rule needs Claude Code's key
 order, a huge value that is not a string is not elided, and a line with an unterminated string is delivered unchanged.
 
+`rust-follow.mjs#createReaderTick20` is the Rust arm with `--tick 20` on every `follow`, so the helper looks every 20 ms
+instead of every 200 ms while it waits: it measures the look step apart from the transport.
+
+### The push arm
+
+`arms/push.mjs` replaces the waiting exec by a connection. `open()` and `page()` are the Rust arm's (one exec of
+`follow` each). The first `follow()` starts the helper's `serve` and reads the turns it pushes.
+
+`serve [--tick MS] ROOT BUDGET (PATH OFFSET)...` takes the paths and numbers `follow` takes (a `WHERE` of `tail:` or
+`before:` is refused: exit 2; a path `follow` refuses gets `follow`'s status, 2 or 3, before anything is made or
+bound). It then makes `$HOME/.cache/herdr-workspaces/reader-helper/serve/` with mode 0700 (an existing folder that is
+a symlink, belongs to another user or is open to anyone else is refused: exit 4), binds 127.0.0.1 on a port the system
+picks, and writes `<port> <token>\n` to `serve/<pid>.ready`, created exclusively with mode 0600; the token is 32 bytes
+from `/dev/urandom` in lower-case hexadecimal; a ready file left by a killed server of the same pid, older than this
+process, is replaced once. It prints nothing. It serves one client at a time. Each connection is checked for its token on a
+thread of its own before it can take that place: a connection must send the token alone on its first line within 2 s,
+and any other line, a longer one, or silence is closed with no byte written; at most 8 connections wait to send their
+token at once (a ninth is closed unread); the one place goes to the first connection that sent the right token, and a
+second such client while it is taken is closed with no byte written. The client that sent the token receives the records `follow` writes (`L`,
+`F`, `S`, the same filter) from each file's offset: what a file holds past its offset at once, then whatever each look
+finds, until the client closes. It exits, removing its ready file, 30 s after the last client that sent the token left
+(or after its start when none came), and on SIGTERM or SIGHUP. `READER_HELPER_SERVE_IDLE_MS` (a number below 30000)
+shortens that time for tests and cannot lengthen it. It uses std threads and blocking I/O, and three libc calls
+(`signal`, `unlink`, `_exit`) for its signal handler and `geteuid` for the folder check; no crate was added.
+
+`--tick MS`, a whole number from 10 to 1000 placed before the other arguments of `follow` or `serve`, is how often the
+helper looks at its files while it waits. The default is 200 for `follow` (the contract above is otherwise unchanged)
+and 20 for `serve`; anything else is exit 2 with nothing written.
+
+How the push arm uses it, on each machine:
+
+- Start: `hc run --bg --rm --no-parent --name <unique name> [--on remote] -- sh -c <script> reader-helper <version
+  folder> serve --tick 20 ROOT BUDGET PATH OFFSET...`. The script resolves the binary from `$HOME`, so the arguments are
+  positional parameters; `hc exec` would end the server with the exec, a `hc run --bg` terminal does not. The offsets
+  are where `open()` ended, so a line written before the connection is delivered from the file.
+- Reach: the reader learns the server's pid from `hc get <address>`, reads `serve/<pid>.ready` with one `cat` exec
+  (polled until the line is whole) and connects. On the local machine it connects to 127.0.0.1:<port> with node's `net`.
+  On the SSH machine it makes a folder (mode 0700) in its own scratch folder (`$TMPDIR`), starts `ssh -N -o
+  ExitOnForwardFailure=yes -L <folder>/tunnel.sock:127.0.0.1:<port> <host>` from the reading machine (the destination
+  comes from `hc machine ls`) and connects to that Unix socket, so the reading machine opens no loopback port. The
+  first line it sends is the token. The connect time it reports on SSH includes starting the tunnel.
+- A file that shrinks (`S`) is opened again as the follow arms open it (its latest window, drained), and the server is
+  started again from every file's cursor, which the reader keeps from the records it has read.
+- Stop: `close()` closes the socket, ends the ssh process, removes the socket's folder and runs `hc kill`; with `--rm`
+  the terminal then removes itself, and `close()` waits until `hc ls` no longer lists it. The server removes its ready
+  file on SIGHUP/SIGTERM. A worker whose run fails closes its reader before it ends, and the harness asks a worker it
+  gives up on to close its reader before it kills it.
+
+Threat notes:
+
+- Any user of the machine can connect to a 127.0.0.1 port: loopback has no per-user access control (measured in the
+  feasibility spike: another user read a root-owned loopback server). The token is the only check; a connection that
+  does not send it as its first line gets no byte.
+- The token protects against other users and stray programs on the machine, which cannot read the 0700 folder or the
+  0600 file. It does not protect against the same user, whose processes can read that file, or against root.
+- The token travels in the 0600 file and in the output of the exec that reads it, never in an argument: another user
+  can read a process's arguments (measured: `ps` showed a root process's argument to user `other`) but not its
+  environment or a 0600 file. The server prints it nowhere and the harness writes it to no results file or log.
+- One client at a time, the token checked first: the place is taken only by a connection that sent the right token, so
+  a stray program that connects and stays silent does not keep the real client out. It holds one of the 8 places where
+  a connection waits to send its token, for at most 2 s, and the real client gets in unless 8 such connections are
+  open at the same moment; it cannot read anything. A second client with the right token while one is served is closed
+  unread. A deliberate local user who holds 8 silent connections and renews each every 2 s keeps the real client out
+  and, because a waiting connection keeps the server from idling out, keeps the server alive; the token still protects
+  the lines, which that user cannot read.
+- Loopback traffic is not encrypted; reading it needs root. On the SSH machine the traffic between the machines is the
+  second SSH session the tunnel makes, beside the one `hc` keeps. Its local end is a Unix socket in a 0700 folder of
+  the reading machine's own scratch, so no other user of that machine can reach it and no loopback port is opened
+  there; the folder is removed with the tunnel. The server's loopback port on the agent machine is still open to every
+  user of that machine, and the token is what refuses them.
+- The Herdr host's own `net` client (a mod's pull `read()`, with a slow first connect) is not measured here; its
+  figures come from the feasibility spike (issue 0038), and `hc forward` and `hc stream` are unreleased and refuse SSH
+  machines.
+
 `control-reader.mjs` holds the two reference readers:
 
 - `control` rereads each whole file and parses every line on every open, update and page. `hc exec` keeps only the
@@ -177,8 +255,13 @@ writes; it stops once every conversation line written has arrived, or 60 s after
   started (`/proc/self/stat` children times).
 - Bounded by: for a read, the larger of the wall time with an exec in flight and the reader's parse time; for
   following, the poll cadence when a look takes less than it, otherwise the look's transfer or parse (a follow arm
-  waits on the machine instead: its bound is the machine's 200 ms look step plus the exec's round trip); for RSS, the
-  largest read held at once.
+  waits on the machine instead: its bound is the machine's look step, 200 ms (20 ms for `createReaderTick20`), plus the
+  exec's round trip; the push arm's is its 20 ms look step plus the way to the reader); for RSS, the largest read held
+  at once.
+- The push arm's first connection (when it ran): start of `serve` to its ready file, the connect (on SSH it includes starting the tunnel), start of
+  `serve` and token sent to the first byte (these two wait for the first appended line), whether the tunnel was up, and
+  whether closing left no terminal; its agent-machine CPU per update adds the server's own CPU over the run. After the
+  runs the results count the terminals `hc ls` lists, the `serve` processes and the `ssh -N` tunnels left.
 
 Rounds run every scenario × machine × arm, the arms' order flipping each round. The tables give medians with
 [min–max] and the run count. The results file carries the evidence record per arm: the reader file's sha256, the sha256 of
