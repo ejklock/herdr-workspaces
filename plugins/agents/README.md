@@ -56,10 +56,19 @@ A change that an older reader cannot read bumps `version`; the reader keeps read
 
 The mod reads every wanted terminal about every 2 seconds, one `exec` of `sh -c` per terminal on its machine, and sets `usage.byTerminal` only when the snapshots changed, since every mod redraws on each set. It runs nothing while nothing is wanted.
 
+## Reader helper on the agent's machine
+
+The reader helper (`helper/`) runs where the agent's files are. On this computer, and for a core that shares its files, the runner in `src/helper/runner.ts` runs the binary the installer put at `<app home>/helpers/reader-helper/<version>/<target>/reader-helper`, after reading that version's `manifest.json`; with no manifest it answers "the reader helper is not installed; run the installer".
+
+On another machine the first call is one `exec` that asks the machine's system and CPU, looks for the binary at `$HOME/.cache/herdr-workspaces/reader-helper/<version>-<first 16 hex digits of its sha256>/reader-helper`, checks its sha256 (`sha256sum`, or `shasum -a 256` where it is missing, as on macOS) against the manifest's and runs it. It counts a copy as missing when the folder or the file is not the user's, when the folder is open to the group or others, or when `$HOME/.cache`, a folder below it or the file is a symlink. When the copy is missing or differs, the plugin sends the binary for that machine with `hc put` beside the terminal, and one `exec` copies the landed file to a temporary dot-name inside that folder (made for the user alone, mode 0700), checks the sha256 of that copy, makes it 0755, renames it into place, removes the landed file and runs it; the same symlinks, and a folder of another user, are refused. A signal that interrupts the install ends it as a failure, never as a run. Later calls are one `exec` each with no hash check, and a call that finds the copy gone checks again. The terminals of one machine share what was checked, so a machine is sent the binary once however many of its terminals ask together; an install that failed for a reason that stays (no hash tool, a symlink in the way, a folder of another user) is answered with the same message, without sending again, until the runners are made anew, and a binary whose hash differed is sent again on the next call. Every argument reaches the binary as its own positional parameter; the scripts are constants and hold no value from a file, a machine or the caller.
+
+A machine whose system or CPU has no binary (the release builds Linux and macOS, x86_64 and aarch64 or arm64) shows "can't read conversations on this machine", and nothing is sent to it.
+
 ## Layout
 
 - `src/port/snapshot.ts`: the snapshot's types, its parser and the shared key names. It imports nothing from Herdr.
 - `src/reader/read.ts`: the read of one terminal's file through an injected `exec`, the parse of `usage.want`, the read of every wanted terminal, and `UsagePublisher`, which reads the want, reads the terminals and sets `usage.byTerminal` through injected `exec`, `shared` and `setShared`.
+- `src/helper/runner.ts`: `createHelperRunners(host).runnerFor(target)`, the helper runner of one terminal (the runners of a machine's terminals share its state), with the three machine-side scripts it sends to `sh -c`; `src/helper/version.ts` holds the helper's version, equal to `helper/Cargo.toml`'s.
 - `src/usage/main.ts`: the mod, the only file of the usage mod that imports `herdr` and `gpui-kit`; its timer calls the publisher.
 - `src/chat/`, `src/chat-view/` and `src/look/`: the chat mods and the look they share.
 
