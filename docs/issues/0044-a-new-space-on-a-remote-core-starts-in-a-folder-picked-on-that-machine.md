@@ -2,7 +2,7 @@
 type: Issue
 title: A new space on a remote core starts in a folder picked on that machine
 description: The sidebar's New space from folder item works on a remote core too, with a folder chooser that lists that machine's folders.
-status: open
+status: closed
 timestamp: 2026-12-17T11:17:39Z
 ---
 

@@ -14,8 +14,6 @@
 * [0041 — Agent cards in the sidebar as t3code shows them](0041-agent-cards-in-the-sidebar-as-t3code-shows-them.md) - open
 * [0042 — Image preview in the editor for a file on another computer](0042-image-preview-in-the-editor-for-a-file-on-another-computer.md) - open
 * [0043 — Usage plugin: each agent's usage through a port and one adapter per agent](0043-usage-plugin-each-agent-s-usage-through-a-port-and-one-adapter-per-agent.md) - open
-* [0044 — A new space on a remote core starts in a folder picked on that machine](0044-a-new-space-on-a-remote-core-starts-in-a-folder-picked-on-that-machine.md) - open
-* [0045 — A click on a commit lists its files and each opens its diff](0045-a-click-on-a-commit-lists-its-files-and-each-opens-its-diff.md) - open
 
 ## Closed
 
@@ -50,3 +48,5 @@
 * [0032 — README shows current screenshots and GIFs from demo data](0032-readme-shows-current-screenshots-and-gifs-from-demo-data.md) - closed
 * [0034 — Changes list stages and unstages files like VS Code](0034-changes-list-stages-and-unstages-files-like-vs-code.md) - closed
 * [0035 — Changes view lists the current branch's commits with outgoing and incoming](0035-changes-view-lists-the-current-branch-s-commits-with-outgoing-and-incoming.md) - closed
+* [0044 — A new space on a remote core starts in a folder picked on that machine](0044-a-new-space-on-a-remote-core-starts-in-a-folder-picked-on-that-machine.md) - closed
+* [0045 — A click on a commit lists its files and each opens its diff](0045-a-click-on-a-commit-lists-its-files-and-each-opens-its-diff.md) - closed

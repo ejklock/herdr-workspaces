@@ -2,7 +2,7 @@
 type: Issue
 title: A click on a commit lists its files and each opens its diff
 description: A click on a commit in the editor's Commits or Graph section lists that commit's files, each opening the diff pane against its parent.
-status: open
+status: closed
 timestamp: 2026-12-17T11:39:10Z
 ---
 
