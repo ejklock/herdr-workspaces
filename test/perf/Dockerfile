@@ -3,7 +3,7 @@
 # over SSH. apt reads a dated Ubuntu snapshot; Node and herdr-core are pinned by version and checked by sha256, the same
 # pins as the agents harness (test/agents/Dockerfile). The build stops when an installed version is not the pinned one.
 # Build: docker build -t herdr-perf test/perf
-FROM ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18
+FROM ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18 AS machine
 ENV DEBIAN_FRONTEND=noninteractive
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # apt reads the Ubuntu archive as it was at one date (snapshot.ubuntu.com), so a rebuild installs the same packages.
@@ -39,3 +39,26 @@ RUN curl -fsSL "https://releases.herdr.dev/core/${HC_VERSION}/herdr-core-linux-x
  && ln -s herdr-core /usr/local/bin/hc \
  && rm /tmp/hc.tar.gz \
  && test "$(hc --version)" = "hc ${HC_VERSION}"
+
+# The Rust helper (arms/rust-follow.mjs): built static for musl in a pinned Rust image, so the host's toolchain never
+# reaches it. The crate is a named build context, since it lives outside the repository:
+#   docker build --target helper-artifact --build-context helper-crate=<crate folder> -o <artifacts folder> test/perf
+FROM rust:1.99.1-alpine@sha256:44819b27be4c97b0e4d7203bd2e02c4820f97700211b6a37fb4c246a2de59383 AS helper-build
+WORKDIR /crate
+COPY --from=helper-crate . .
+ENV RUSTFLAGS="-C target-feature=+crt-static"
+RUN cargo build --release --locked --target x86_64-unknown-linux-musl \
+ && mkdir -p /out \
+ && cp target/x86_64-unknown-linux-musl/release/reader-helper /out/reader-helper \
+ && { echo "build: RUSTFLAGS='-C target-feature=+crt-static' cargo build --release --locked --target x86_64-unknown-linux-musl"; \
+      echo "image: rust:1.99.1-alpine@sha256:44819b27be4c97b0e4d7203bd2e02c4820f97700211b6a37fb4c246a2de59383"; \
+      cargo --version; rustc --version; \
+      echo "crate: $(cat Cargo.toml Cargo.lock src/*.rs | sha256sum | cut -d' ' -f1)"; \
+      echo "sha256: $(sha256sum /out/reader-helper | cut -d' ' -f1)"; \
+      echo "size: $(wc -c < /out/reader-helper)"; } > /out/reader-helper.build.txt
+
+FROM scratch AS helper-artifact
+COPY --from=helper-build /out/ /
+
+# The image of the measurement run: the machine itself.
+FROM machine AS herdr-perf
