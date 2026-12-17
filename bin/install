@@ -215,7 +215,8 @@ without_block() {
   '
 }
 
-# The npm package ships a plugin already built, without its sources or compiler, so only a checkout builds it.
+# The npm package ships a plugin already built into its build/ folder, without its sources or compiler, so only a
+# checkout builds it; the plugin's installer reads the mods from build/ either way.
 # Usage: build_plugin <plugin name> <plugin folder>
 build_plugin() {
   if [ -d "$2/src" ]; then

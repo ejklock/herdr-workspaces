@@ -1,20 +1,22 @@
 #!/bin/sh
-# Copies this plugin's built chat, chat-view and usage mods into a Herdr app home; bin/plugin/install-files at the
-# repository root does the copy and says what it refuses. Rerun after each build.
-# It also copies the reader helper the plugin sends to the agent's machine: each binary under helper/dist/<target>/
-# goes to <app home>/helpers/reader-helper/<version>/<target>/reader-helper (mode 0755) and helper/dist/manifest.json
-# beside them. Herdr loads every folder under mods/, so the helper never goes there. A binary whose sha256 or size
-# differs from the manifest, a manifest that lists a target dist lacks, and a binary the manifest does not list are all
-# refused before anything is written, and so is an app home with a symlink anywhere under helpers/. The version folder
-# is built beside its final place and swapped in whole, so a failure leaves the earlier folder or none, never a mix.
-# A dist with no binary installs the mods only and says so.
+# Copies this plugin's built chat, chat-view and usage mods from build/agents/mods at the repository root into a Herdr app
+# home; bin/plugin/install-files at the repository root does the copy and says what it refuses. Rerun after each build.
+# It also copies the reader helper the plugin sends to the agent's machine: each binary under
+# build/agents/helper/<target>/ goes to <app home>/helpers/reader-helper/<version>/<target>/reader-helper (mode 0755)
+# and build/agents/helper/manifest.json beside them. Herdr loads every folder under mods/, so the helper never goes
+# there. A binary whose sha256 or size differs from the manifest, a manifest that lists a target the helper build lacks,
+# and a binary the manifest does not list are all refused before anything is written, and so is an app home with a
+# symlink anywhere under helpers/. The version folder is built beside its final place and swapped in whole, so a failure
+# leaves the earlier folder or none, never a mix.
+# A helper build with no binary installs the mods only and says so.
 # With --check nothing is written: it only refuses a missing build, a target this project did not make or a helper that
 # does not match its manifest, so a caller can find that out before it writes anything else.
 # Usage: bin/install-files [--check] <app home>
 set -eu
 
 plugin=$(cd "$(dirname "$0")/.." && pwd -P)
-helper_dist="$plugin/helper/dist"
+root=$(cd "$plugin/../.." && pwd -P)
+helper_dist="$root/build/agents/helper"
 manifest="$helper_dist/manifest.json"
 newline='
 '
@@ -54,8 +56,8 @@ read_manifest() {
   ' "$manifest"
 }
 
-# Sets helper_version and helper_listed (one "<target> <sha256> <size>" line per binary) when dist holds a helper that
-# matches its manifest, and helper_version empty when dist holds none. Refuses, writing nothing, on any mismatch or
+# Sets helper_version and helper_listed (one "<target> <sha256> <size>" line per binary) when the helper build holds a
+# helper that matches its manifest, and helper_version empty when it holds none. Refuses, writing nothing, on any mismatch or
 # when the app home's helpers path is a link that would send the copy elsewhere.
 verify_helper() {
   helper_version=
@@ -110,7 +112,7 @@ EOF
       return 1
     fi
   done
-  # A manifest that lists nothing beside a dist with no binary is a dist with no helper.
+  # A manifest that lists nothing beside a helper build with no binary is a build with no helper.
   if [ -z "$helper_listed" ]; then
     helper_version=
     return 0
@@ -181,7 +183,8 @@ for home_arg; do :; done
 
 verify_helper "$home_arg" || exit 1
 
-sh "$plugin/../../bin/plugin/install-files" "$plugin" --offer-check \
+sh "$root/bin/plugin/install-files" "$plugin" --offer-check \
+  --from "$root/build/agents/mods" \
   --built "chat/chat/main.js chat/look/palette.js chat-view/chat-view/main.js chat-view/chat-view/state.js chat-view/look/palette.js usage/usage/main.js usage/port/snapshot.js usage/reader/read.js" \
   --mod "chat chat look" \
   --mod "chat-view chat-view look" \

@@ -69,44 +69,52 @@ function install(home, { args = [], installScript = script, env = {} } = {}) {
   return spawnSync("sh", [installScript, ...args, home], { encoding: "utf8", env: { ...process.env, ...env } });
 }
 
+// The stub builds write the compiled files into the repository's build folder and then run the real assembly of the
+// plugin's tracked mod files into it, as the plugin's own build does.
 const buildScript = `
 import { mkdirSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 if (process.env.STUB_BUILD_FAILS) process.exit(1);
 writeFileSync("build-ran", "yes");
+const out = "../../build/editor/mods/";
 for (const f of ["editor/main.js", "format/run.js", "kernel/machines.js", "kernel/unsaved.js"]) {
-  mkdirSync("mods/editor/" + f.split("/")[0], { recursive: true });
-  writeFileSync("mods/editor/" + f, "built " + f);
+  mkdirSync(out + "editor/" + f.split("/")[0], { recursive: true });
+  writeFileSync(out + "editor/" + f, "built " + f);
 }
-mkdirSync("mods/editor-files/files", { recursive: true });
-writeFileSync("mods/editor-files/files/main.js", "built files/main.js");
-mkdirSync("mods/editor-changes/list", { recursive: true });
-writeFileSync("mods/editor-changes/list/main.js", "built list/main.js");
-mkdirSync("mods/editor-changes/list/sections", { recursive: true });
-writeFileSync("mods/editor-changes/list/sections/commits.js", "built list/sections/commits.js");
-mkdirSync("mods/editor-changes/vendor", { recursive: true });
-writeFileSync("mods/editor-changes/vendor/vscode-scm-history.js", "built vendor/vscode-scm-history.js");
-mkdirSync("mods/editor-changes/kernel", { recursive: true });
-writeFileSync("mods/editor-changes/kernel/git.js", "built kernel/git.js");
-mkdirSync("mods/editor-diff/changes", { recursive: true });
-writeFileSync("mods/editor-diff/changes/pane.js", "built changes/pane.js");
-mkdirSync("mods/editor-diff/kernel", { recursive: true });
-writeFileSync("mods/editor-diff/kernel/view-targets.js", "built kernel/view-targets.js");
-mkdirSync("mods/editor-diff/vendor", { recursive: true });
-writeFileSync("mods/editor-diff/vendor/highlight.js", "vendored highlight.js");
-mkdirSync("mods/editor-search/search", { recursive: true });
-writeFileSync("mods/editor-search/search/main.js", "built search/main.js");
-mkdirSync("mods/editor-search/kernel", { recursive: true });
-writeFileSync("mods/editor-search/kernel/diff-pane.js", "built kernel/diff-pane.js");
+mkdirSync(out + "editor-files/files", { recursive: true });
+writeFileSync(out + "editor-files/files/main.js", "built files/main.js");
+mkdirSync(out + "editor-changes/list", { recursive: true });
+writeFileSync(out + "editor-changes/list/main.js", "built list/main.js");
+mkdirSync(out + "editor-changes/list/sections", { recursive: true });
+writeFileSync(out + "editor-changes/list/sections/commits.js", "built list/sections/commits.js");
+mkdirSync(out + "editor-changes/vendor", { recursive: true });
+writeFileSync(out + "editor-changes/vendor/vscode-scm-history.js", "built vendor/vscode-scm-history.js");
+mkdirSync(out + "editor-changes/kernel", { recursive: true });
+writeFileSync(out + "editor-changes/kernel/git.js", "built kernel/git.js");
+mkdirSync(out + "editor-diff/changes", { recursive: true });
+writeFileSync(out + "editor-diff/changes/pane.js", "built changes/pane.js");
+mkdirSync(out + "editor-diff/kernel", { recursive: true });
+writeFileSync(out + "editor-diff/kernel/view-targets.js", "built kernel/view-targets.js");
+mkdirSync(out + "editor-diff/vendor", { recursive: true });
+writeFileSync(out + "editor-diff/vendor/highlight.js", "vendored highlight.js");
+mkdirSync(out + "editor-search/search", { recursive: true });
+writeFileSync(out + "editor-search/search/main.js", "built search/main.js");
+mkdirSync(out + "editor-search/kernel", { recursive: true });
+writeFileSync(out + "editor-search/kernel/diff-pane.js", "built kernel/diff-pane.js");
+execFileSync("sh", ["../../bin/plugin/assemble", ".", "editor", "editor-files icons", "editor-changes", "editor-diff", "editor-search"]);
 `;
 
 const agentsBuildScript = `
 import { mkdirSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 if (process.env.STUB_BUILD_FAILS) process.exit(1);
 writeFileSync("build-ran", "yes");
+const out = "../../build/agents/mods/";
 for (const f of ["chat/chat/main.js", "chat/chat/tab-memory.js", "chat/look/palette.js", "chat-view/chat-view/main.js", "chat-view/chat-view/state.js", "chat-view/look/palette.js", "usage/usage/main.js", "usage/port/snapshot.js", "usage/reader/read.js"]) {
-  mkdirSync("mods/" + f.split("/").slice(0, -1).join("/"), { recursive: true });
-  writeFileSync("mods/" + f, "built " + f);
+  mkdirSync(out + f.split("/").slice(0, -1).join("/"), { recursive: true });
+  writeFileSync(out + f, "built " + f);
 }
+execFileSync("sh", ["../../bin/plugin/assemble", ".", "chat", "chat-view", "usage"]);
 `;
 
 // A copy of the repository with plugins whose builds write small files, so a test can alter the
@@ -155,7 +163,7 @@ function stubRepo({ layoutText = repoLayout, build = "node build.mjs", sources =
     mkdirSync(join(agents, path, ".."), { recursive: true });
     writeFileSync(join(agents, path), text);
   }
-  return { copy, plugin, agents, script: join(copy, "bin", "install") };
+  return { copy, plugin, agents, build: join(copy, "build"), helper: join(copy, "build", "agents", "helper"), script: join(copy, "bin", "install") };
 }
 
 const replaceableMarkers = [
@@ -909,10 +917,63 @@ for (const missing of agentsBuildOutput) {
       assert.equal(spawnSync("node", ["build.mjs"], { cwd }).status, 0);
       rmSync(join(cwd, "build-ran"));
     }
-    rmSync(join(stub.agents, "mods", missing));
+    rmSync(join(stub.build, "agents", "mods", missing));
     const run = install(home, { installScript: stub.script });
     assert.equal(run.status, 1);
-    assert.ok(run.stderr.includes(`the build output ${join(stub.agents, "mods", missing)} is missing: run npm run build first`), run.stderr);
+    assert.ok(run.stderr.includes(`the build output ${join(stub.build, "agents", "mods", missing)} is missing: run npm run build first`), run.stderr);
+    assertNothingWritten(home);
+  });
+}
+
+// Builds both stub plugins into the stub's build folder, as a package ships them, so an install of a copy with no
+// sources reads only that folder.
+function buildStubPlugins(stub) {
+  for (const cwd of [stub.plugin, stub.agents]) {
+    assert.equal(spawnSync("node", ["build.mjs"], { cwd }).status, 0);
+    rmSync(join(cwd, "build-ran"));
+  }
+}
+
+test("a mod's tracked files and compiled output are installed from the build folder and the plugin's own mods folder is never read", () => {
+  const home = freshHome();
+  const stub = stubRepo({ sources: false });
+  buildStubPlugins(stub);
+  writeFileSync(join(stub.plugin, "mods", "editor", "mod.json"), '{"changed":"after the build"}');
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(readFileSync(join(home, "mods", "editor", "mod.json"), "utf8"), "{}");
+  assert.equal(readFileSync(join(home, "mods", "editor", "editor", "main.js"), "utf8"), "built editor/main.js");
+  assert.equal(readFileSync(join(home, "mods", "chat", "message-square.svg"), "utf8"), "<svg/>");
+  assert.equal(readFileSync(join(home, "mods", "editor-files", "icons", "a.svg"), "utf8"), "<svg/>");
+});
+
+test("a compiled file an old build left under a plugin's mods folder is never assembled into the build folder or installed", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  for (const path of [join(stub.plugin, "mods", "editor", "editor", "old.js"), join(stub.plugin, "mods", "editor", "stale.js"), join(stub.agents, "mods", "chat", "chat", "old.js"), join(stub.agents, "mods", "usage", "old.d.ts")]) {
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(path, "stale");
+  }
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  for (const path of ["editor/editor/old.js", "editor/stale.js", "chat/chat/old.js", "usage/old.d.ts"]) {
+    assert.ok(!existsSync(join(home, "mods", path)), path);
+    assert.ok(!existsSync(join(stub.build, path.startsWith("editor") ? "editor" : "agents", "mods", path)), path);
+  }
+  assert.ok(existsSync(join(home, "mods", "editor", "main.js")));
+  assert.ok(existsSync(join(home, "mods", "editor", "editor", "main.js")));
+});
+
+for (const [plugin, mod] of [["plugin", "editor-files"], ["agents", "chat-view"]]) {
+  test(`a copy whose build folder lacks the ${mod} mod's manifest is refused before any copy, naming it`, () => {
+    const home = freshHome();
+    const stub = stubRepo({ sources: false });
+    buildStubPlugins(stub);
+    const manifest = join(stub.build, plugin === "plugin" ? "editor" : "agents", "mods", mod, "mod.json");
+    rmSync(manifest);
+    const run = install(home, { installScript: stub.script });
+    assert.equal(run.status, 1);
+    assert.ok(run.stderr.includes(`the build output ${manifest} is missing: run npm run build first`), run.stderr);
     assertNothingWritten(home);
   });
 }
@@ -924,14 +985,15 @@ test("the shared plugin installer reads a build output name with a glob characte
   const cwd = scratchDir("install-cwd-");
   writeFileSync(join(cwd, "stray.js"), "x");
   const plugin = scratchDir("install-plugin-");
-  mkdirSync(join(plugin, "mods"));
-  const run = spawnSync("sh", [pluginInstaller, plugin, "--built", "*.js", "--mod", "chat", "--", freshHome()], { cwd, encoding: "utf8" });
+  const mods = join(scratchDir("install-build-"), "mods");
+  mkdirSync(mods);
+  const run = spawnSync("sh", [pluginInstaller, plugin, "--from", mods, "--built", "*.js", "--mod", "chat", "--", freshHome()], { cwd, encoding: "utf8" });
   assert.equal(run.status, 1);
-  assert.ok(run.stderr.includes(`the build output ${join(plugin, "mods", "*.js")} is missing`), run.stderr);
+  assert.ok(run.stderr.includes(`the build output ${join(mods, "*.js")} is missing`), run.stderr);
   assert.ok(!run.stderr.includes("stray"), run.stderr);
 });
 
-for (const option of ["--built", "--mod", "--earlier"]) {
+for (const option of ["--from", "--built", "--mod", "--earlier"]) {
   test(`the shared plugin installer given ${option} with no value prints its usage and exits 2, writing nothing`, () => {
     const home = freshHome();
     const run = spawnSync("sh", [pluginInstaller, scratchDir("install-plugin-"), option], { encoding: "utf8" });
@@ -949,7 +1011,7 @@ const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 // Writes the agents plugin's helper dist into a stub repository: a binary for each target, and a manifest that lists
 // the targets given (the dist's own by default), each with the digest of the bytes written unless overridden.
 function writeHelperDist(stub, targets, { listed = targets, digests = {}, sizes = {} } = {}) {
-  const dist = join(stub.agents, "helper", "dist");
+  const dist = stub.helper;
   mkdirSync(dist, { recursive: true });
   for (const target of targets) {
     mkdirSync(join(dist, target), { recursive: true });
@@ -979,13 +1041,27 @@ test("the reader helper's binaries are installed under the app home's helpers fo
   assert.ok(!readdirSync(join(home, "mods")).some(name => /helper/.test(name)));
 });
 
+test("the reader helper is read from the build folder and a dist an earlier build left under the plugin is ignored", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets);
+  const old = join(stub.agents, "helper", "dist");
+  mkdirSync(join(old, helperTargets[0]), { recursive: true });
+  writeFileSync(join(old, helperTargets[0], "reader-helper"), "an earlier build's bytes");
+  writeFileSync(join(old, "manifest.json"), JSON.stringify({ version: "0.0.1", binaries: { [helperTargets[0]]: { sha256: sha256("an earlier build's bytes"), size: 24 } } }));
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(readdirSync(join(home, "helpers", "reader-helper")), [helperVersion]);
+  assert.deepEqual(readFileSync(join(installedHelper(home), helperTargets[0], "reader-helper")), helperBinary(helperTargets[0]));
+});
+
 test("installing again replaces an installed helper binary with the dist's new bytes", () => {
   const home = freshHome();
   const stub = stubRepo();
   writeHelperDist(stub, helperTargets);
   assert.equal(install(home, { installScript: stub.script }).status, 0);
   const target = helperTargets[0];
-  const dist = join(stub.agents, "helper", "dist");
+  const dist = stub.helper;
   writeFileSync(join(dist, target, "reader-helper"), "newer");
   writeFileSync(join(dist, "manifest.json"), JSON.stringify({ version: helperVersion, binaries: { [target]: { sha256: sha256("newer"), size: 5 } } }));
   rmSync(join(dist, helperTargets[1]), { recursive: true });
@@ -1030,7 +1106,7 @@ test("a manifest naming a target with a path in it is refused and nothing is wri
   const home = freshHome();
   const stub = stubRepo();
   writeHelperDist(stub, [], { listed: [] });
-  writeFileSync(join(stub.agents, "helper", "dist", "manifest.json"), JSON.stringify({ version: helperVersion, binaries: { "../../escape": { sha256: sha256("x"), size: 1 } } }));
+  writeFileSync(join(stub.helper, "manifest.json"), JSON.stringify({ version: helperVersion, binaries: { "../../escape": { sha256: sha256("x"), size: 1 } } }));
   const run = install(home, { installScript: stub.script });
   assert.equal(run.status, 1);
   assert.match(run.stderr, /refusing .*manifest\.json: its target "\.\.\/\.\.\/escape" is not a target name/);
@@ -1051,7 +1127,7 @@ test("a dist holding binaries and no manifest is refused and nothing is written"
   const home = freshHome();
   const stub = stubRepo();
   writeHelperDist(stub, helperTargets);
-  rmSync(join(stub.agents, "helper", "dist", "manifest.json"));
+  rmSync(join(stub.helper, "manifest.json"));
   const run = install(home, { installScript: stub.script });
   assert.equal(run.status, 1);
   assert.match(run.stderr, /refusing .*: it holds binaries but no manifest\.json/);
@@ -1073,7 +1149,7 @@ for (const [title, text, reason] of badManifests) {
     const home = freshHome();
     const stub = stubRepo();
     writeHelperDist(stub, helperTargets);
-    writeFileSync(join(stub.agents, "helper", "dist", "manifest.json"), text);
+    writeFileSync(join(stub.helper, "manifest.json"), text);
     const run = install(home, { installScript: stub.script });
     assert.equal(run.status, 1);
     assert.match(run.stderr, /refusing .*manifest\.json: /);
@@ -1140,7 +1216,7 @@ test("a copy that fails partway leaves the earlier version folder intact and no 
   const stub = stubRepo();
   writeHelperDist(stub, helperTargets);
   assert.equal(install(home, { installScript: stub.script }).status, 0);
-  const dist = join(stub.agents, "helper", "dist");
+  const dist = stub.helper;
   const newer = Object.fromEntries(helperTargets.map(target => [target, Buffer.from(`newer ${target}`)]));
   for (const target of helperTargets) writeFileSync(join(dist, target, "reader-helper"), newer[target]);
   writeFileSync(join(dist, "manifest.json"), JSON.stringify({ version: helperVersion, binaries: Object.fromEntries(helperTargets.map(target => [target, { sha256: sha256(newer[target]), size: newer[target].length }])) }));
@@ -1163,7 +1239,7 @@ test("a copy that fails partway on a first install leaves no version folder and 
 test("a dist with no binary installs the mods, says no helper was installed and writes no helpers folder", () => {
   const home = freshHome();
   const stub = stubRepo();
-  mkdirSync(join(stub.agents, "helper", "dist"), { recursive: true });
+  mkdirSync(stub.helper, { recursive: true });
   const run = install(home, { installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /no reader helper was installed/);
@@ -1184,7 +1260,7 @@ test("without agents installs no helper", () => {
 // folder that is already there.
 function installThenChangeDist(home, stub) {
   assert.equal(install(home, { installScript: stub.script }).status, 0);
-  const dist = join(stub.agents, "helper", "dist");
+  const dist = stub.helper;
   const newer = Object.fromEntries(helperTargets.map(target => [target, Buffer.from(`newer ${target}`)]));
   for (const target of helperTargets) writeFileSync(join(dist, target, "reader-helper"), newer[target]);
   writeFileSync(join(dist, "manifest.json"), JSON.stringify({ version: helperVersion, binaries: Object.fromEntries(helperTargets.map(target => [target, { sha256: sha256(newer[target]), size: newer[target].length }])) }));

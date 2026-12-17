@@ -8,7 +8,8 @@ name: Release
 # The helper job tests the reader helper crate and builds its static binary for Linux and macOS on x86_64 and arm64.
 # The release job then checks the tag against package.json, runs the tests, writes the editor and agents plugins'
 # JavaScript without Herdr's type files (the runner has no Herdr; the sources use only erasable syntax, so the output is the
-# full build's), adds the four helper binaries and their manifest, installs the packed package into a scratch app home
+# full build's) into the build folder, where each plugin's mods are completed with their tracked files, adds the four
+# helper binaries and their manifest there, installs the packed package into a scratch app home
 # and checks the binaries arrived there, and creates the GitHub release with
 # generated notes. The publish-npm job then stages that same tarball on npm through trusted publishing (GitHub
 # OIDC, no token); the owner approves the staged version with 2FA before it goes live.
@@ -120,7 +121,7 @@ jobs:
 
       - name: Place the helper binaries and write their manifest
         run: |
-          dist=plugins/agents/helper/dist
+          dist=build/agents/helper
           for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-apple-darwin aarch64-apple-darwin; do
             mkdir -p "${dist}/${target}"
             cp "${RUNNER_TEMP}/helpers/reader-helper-${target}/reader-helper" "${dist}/${target}/reader-helper"
@@ -141,7 +142,7 @@ jobs:
           for path in mods/workspaces/main.js mods/editor/editor/main.js mods/editor-files/files/main.js mods/editor-changes/list/main.js mods/editor-diff/changes/pane.js mods/chat/chat/main.js mods/chat/look/palette.js mods/chat-view/chat-view/main.js mods/chat-view/chat-view/state.js mods/chat-view/look/motion.js mods/usage/usage/main.js mods/usage/port/snapshot.js mods/usage/reader/read.js layouts/Workspaces.json; do
             test -f "app-home/${path}" || { echo "missing after install: ${path}" >&2; exit 1; }
           done
-          helper_version=$(node -p "require(process.env.GITHUB_WORKSPACE + '/plugins/agents/helper/dist/manifest.json').version")
+          helper_version=$(node -p "require(process.env.GITHUB_WORKSPACE + '/build/agents/helper/manifest.json').version")
           for path in helpers/reader-helper/${helper_version}/x86_64-unknown-linux-musl/reader-helper helpers/reader-helper/${helper_version}/aarch64-unknown-linux-musl/reader-helper helpers/reader-helper/${helper_version}/x86_64-apple-darwin/reader-helper helpers/reader-helper/${helper_version}/aarch64-apple-darwin/reader-helper helpers/reader-helper/${helper_version}/manifest.json; do
             test -f "app-home/${path}" || { echo "missing after install: ${path}" >&2; exit 1; }
           done

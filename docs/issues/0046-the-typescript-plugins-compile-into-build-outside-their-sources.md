@@ -21,12 +21,16 @@ The editor and agents plugins are TypeScript, and `tsc` writes their JavaScript 
 ### Decision
 
 - 2026-12-17 owner: the TypeScript plugins compile into a `build/` folder outside their sources, read by the install, the pack and the release. Not taken: compiling only into a temporary folder during install and release; keeping the output beside the sources.
+- 2026-12-17 session: the package ships the mods and the reader helper under `build/<plugin>/mods/…` and `build/agents/helper/…` instead of `plugins/…`; the only reader of those paths is the package's own `bin/install`, and keeping the old ones would need a second install mode.
+- 2026-12-17 session: `bin/plugin/assemble` copies each mod's hand-written files into `build/` chosen by name (not by git), so it also runs where there is no `.git`.
+- 2026-12-17 session: the plugins' `.gitignore` keep the old compiled-file lines, so a checkout that still holds output from earlier builds does not see it as untracked.
+- Follow-up, not in S1: a compiled file whose source is renamed or removed stays in `build/` until the folder is deleted, as it did under `mods/` before; cleaning `build/<plugin>` before `tsc` would remove it. Release runs on a fresh checkout and is not affected.
 
 ### Acceptance
 
 - A1: After `npm run build` in either plugin, `git status --short --ignored plugins` lists no compiled `.js` under `plugins/`, and the compiled mods are under `build/`.
 - A2: `bin/install` into a scratch app home installs the same files as before, byte for byte, read from `build/` and the plugins' tracked files.
-- A3: The packed tarball holds the same mod files as before at the same paths in the package.
+- A3: The packed tarball holds the same mod files as before, byte for byte, with `plugins/<plugin>/mods/` mapped to `build/<plugin>/mods/` and `plugins/agents/helper/dist/` to `build/agents/helper/`.
 
 ### Plan
 

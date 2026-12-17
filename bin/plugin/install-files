@@ -1,18 +1,20 @@
 #!/bin/sh
-# Copies an optional plugin's built mods into a Herdr app home. Herdr draws a mod's SVGs and reloads its edits only
-# from real files, so a link would not work; rerun after each build. Each plugin's own bin/install-files runs this with
-# its folder and its lists: the build output that must exist (--built), each mod with the subfolders it copies (--mod,
-# repeated), the folder names its mods had before (--earlier), and whether its callers may ask for --check.
+# Copies an optional plugin's built mods into a Herdr app home. The mods are read from the build folder the plugin's
+# build assembled (--from), never from the plugin's own mods folder, which holds the tracked files only. Herdr draws a
+# mod's SVGs and reloads its edits only from real files, so a link would not work; rerun after each build. Each
+# plugin's own bin/install-files runs this with its folder, the build folder holding its mods and its lists: the build
+# output that must exist (--built), each mod with the subfolders it copies (--mod, repeated), the folder names its mods
+# had before (--earlier), and whether its callers may ask for --check.
 # With --check nothing is written: it only refuses a missing build or a target this project did not make, so a caller
 # can find that out before it writes anything else.
-# Usage: bin/plugin/install-files <plugin folder> [--offer-check] --built "<build output>..."
+# Usage: bin/plugin/install-files <plugin folder> [--offer-check] --from <build mods folder> --built "<build output>..."
 #          --mod "<mod> <subfolder>..."... [--earlier "<mod>..."] -- [--check] <app home>
 set -eu
 
 # A mistake in a plugin's own call, never in the user's: it names the mistake and this script's usage.
 usage() {
   echo "bin/plugin/install-files: $1" >&2
-  echo 'usage: bin/plugin/install-files <plugin folder> [--offer-check] --built "<build output>..." --mod "<mod> <subfolder>..."... [--earlier "<mod>..."] -- [--check] <app home>' >&2
+  echo 'usage: bin/plugin/install-files <plugin folder> [--offer-check] --from <build mods folder> --built "<build output>..." --mod "<mod> <subfolder>..."... [--earlier "<mod>..."] -- [--check] <app home>' >&2
   exit 2
 }
 
@@ -22,15 +24,17 @@ shift
 newline='
 '
 offer_check=0
+from_arg=
 built_list=
 mods=
 earlier=
 while [ "$#" -gt 0 ]; do
   case $1 in
     --offer-check) offer_check=1; shift ;;
-    --built | --mod | --earlier)
+    --from | --built | --mod | --earlier)
       [ "$#" -ge 2 ] || usage "$1 needs a value"
       case $1 in
+        --from) from_arg=$2 ;;
         --built) built_list=$2 ;;
         --mod) mods="$mods$2$newline" ;;
         --earlier) earlier=$2 ;;
@@ -42,6 +46,7 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+[ -n "$from_arg" ] || usage "--from is needed: the build folder holding the plugin's mods"
 check_only=0
 usage_line="usage: bin/install-files <app home>"
 if [ "$offer_check" = 1 ]; then
@@ -57,6 +62,11 @@ if [ "$#" -ne 1 ] || [ ! -d "$1" ]; then
 fi
 
 repo=$(cd "$plugin_arg" && pwd -P)
+# The build folder may not exist: that is a missing build, named below, and not a mistake in the call.
+case $from_arg in
+  /*) build_mods=$from_arg ;;
+  *) build_mods=$PWD/$from_arg ;;
+esac
 home=$(cd "$1" && pwd -P)
 marker=.installed-from
 # Names the project, not the checkout, so a copy made from any other checkout of it is still ours. An earlier
@@ -67,8 +77,8 @@ marker_text=herdr-workspaces
 # read as a pattern.
 set -f
 for built in $built_list; do
-  if [ ! -f "$repo/mods/$built" ]; then
-    echo "the build output $repo/mods/$built is missing: run npm run build first" >&2
+  if [ ! -f "$build_mods/$built" ]; then
+    echo "the build output $build_mods/$built is missing: run npm run build first" >&2
     exit 1
   fi
 done
@@ -146,9 +156,9 @@ install_mod() {
   mkdir -p "$target"
   # The marker goes first so a copy that fails partway is still recognised as ours on the next run.
   printf '%s' "$marker_text" > "$target/$marker"
-  sync_folder "$repo/mods/$mod" "$target"
+  sync_folder "$build_mods/$mod" "$target"
   for sub in "$@"; do
-    sync_folder "$repo/mods/$mod/$sub" "$target/$sub"
+    sync_folder "$build_mods/$mod/$sub" "$target/$sub"
   done
   echo "copied $target"
 }
@@ -170,6 +180,15 @@ each_mod() {
   done
 }
 
+# Every mod ships its manifest, so a build folder without one was never assembled.
+check_built_mod() {
+  if [ ! -f "$build_mods/$1/mod.json" ]; then
+    echo "the build output $build_mods/$1/mod.json is missing: run npm run build first" >&2
+    return 1
+  fi
+}
+
+each_mod check_built_mod
 each_mod check_target
 if [ "$check_only" = 1 ]; then exit 0; fi
 mkdir -p "$home/mods"

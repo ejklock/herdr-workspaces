@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
-  "compilerOptions": { "outDir": "mods/chat-view" },
+  "compilerOptions": { "outDir": "../../build/agents/mods/chat-view" },
   "include": ["src/chat-view/**/*.ts", "src/look/**/*.ts"]
 }

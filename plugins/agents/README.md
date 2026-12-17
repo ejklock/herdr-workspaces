@@ -63,4 +63,4 @@ The mod reads every wanted terminal about every 2 seconds, one `exec` of `sh -c`
 - `src/usage/main.ts`: the mod, the only file of the usage mod that imports `herdr` and `gpui-kit`; its timer calls the publisher.
 - `src/chat/`, `src/chat-view/` and `src/look/`: the chat mods and the look they share.
 
-`npm run build` writes `mods/chat/`, `mods/chat-view/` and `mods/usage/`; `npm test` runs the tests in `tests/` with Node's test runner. `bin/install` at the repository root builds and installs the three mods and their layout blocks; `--without agents` skips them all.
+`npm run build` writes `build/agents/mods/chat/`, `build/agents/mods/chat-view/` and `build/agents/mods/usage/` at the repository root (compiled JavaScript, plus copies of each mod's tracked `mod.json`, `main.js`, icons and license from `mods/`); `npm test` runs the tests in `tests/` with Node's test runner. `bin/install` at the repository root builds and installs the three mods and their layout blocks; `--without agents` skips them all.

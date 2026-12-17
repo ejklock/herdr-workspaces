@@ -108,6 +108,7 @@ The usage mod makes no network request and writes no file; for each wanted termi
 
 The plugins are TypeScript, so installing them from a clone needs Node and the `typescript` package (`npm install` at the
 root of this repository) to build; the workspaces mod needs neither, and the npm package ships the plugins built. The build reads Herdr's type files from the app home (`HERDR_APP_HOME`, else `~/.config/herdr-app`).
+A build writes nothing under `plugins/`: each plugin's complete mods (the compiled JavaScript, the vendored files and copies of the tracked `mod.json`, `main.js`, icons and licenses) are assembled in `build/<plugin>/mods/<mod>/` at the root of this repository, which git ignores, and the reader helper's binaries and manifest go to `build/agents/helper/`. The install, `npm pack` and the release read `build/`, and the package ships it under the same `build/` paths.
 Its icons keep their own licenses:
 `plugins/editor/mods/editor-files/LICENSE-herdr-file-icons.txt` (Apache-2.0) and
 `plugins/editor/mods/editor-files/icons/LICENSE-material-icon-theme.txt` (MIT). See `plugins/editor/README.md`

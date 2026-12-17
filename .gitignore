@@ -3,4 +3,4 @@ gpui-kit.d.ts
 herdr.d.ts
 jsconfig.json
 plugins/agents/helper/target/
-plugins/agents/helper/dist/
+/build/

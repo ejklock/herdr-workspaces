@@ -1,15 +1,19 @@
 #!/bin/sh
-# Builds the reader helper for this machine's own target with the host's cargo into dist/<target>/reader-helper and
-# writes dist/manifest.json for the binaries dist holds, the file the install checks each binary against. On a Linux
-# host with the musl target of its CPU installed (rustup target add), that target is built statically, the one a
-# release ships; otherwise the host's target is built as it is.
-# With --manifest nothing is built: only dist/manifest.json is rewritten, which the release does after it has placed
-# the four targets' binaries.
+# Builds the reader helper for this machine's own target with the host's cargo into
+# build/agents/helper/<target>/reader-helper at the repository root and writes build/agents/helper/manifest.json for
+# the binaries that folder holds, the file the install checks each binary against; cargo's own files go to
+# build/agents/helper-target, so nothing built is written under plugins/. On a Linux host with the musl target of its
+# CPU installed (rustup target add), that target is built statically, the one a release ships; otherwise the host's
+# target is built as it is.
+# With --manifest nothing is built: only build/agents/helper/manifest.json is rewritten, which the release does after
+# it has placed the four targets' binaries.
 # Usage: bin/build [--manifest]
 set -eu
 
 crate=$(cd "$(dirname "$0")/.." && pwd -P)
-dist="$crate/dist"
+root=$(cd "$crate/../../.." && pwd -P)
+dist="$root/build/agents/helper"
+cargo_target="$root/build/agents/helper-target"
 
 die() {
   echo "helper/bin/build: $1" >&2
@@ -27,7 +31,7 @@ sha256_of() {
   fi
 }
 
-# One entry per binary under dist/<target>/, in the order the shell lists them.
+# One entry per binary under <dist>/<target>/, in the order the shell lists them.
 write_manifest() {
   version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$crate/Cargo.toml" | head -n 1)
   [ -n "$version" ] || die "no version found in $crate/Cargo.toml"
@@ -70,9 +74,9 @@ build_host_target() {
       ;;
     *) kind="host build" ;;
   esac
-  cargo build --release --locked --target "$target" --manifest-path "$crate/Cargo.toml" --target-dir "$crate/target" || die "cargo build failed"
+  cargo build --release --locked --target "$target" --manifest-path "$crate/Cargo.toml" --target-dir "$cargo_target" || die "cargo build failed"
   mkdir -p "$dist/$target"
-  cp "$crate/target/$target/release/reader-helper" "$dist/$target/reader-helper"
+  cp "$cargo_target/$target/release/reader-helper" "$dist/$target/reader-helper"
   chmod 755 "$dist/$target/reader-helper"
   echo "built $target ($kind) into $dist/$target/reader-helper"
 }

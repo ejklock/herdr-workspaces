@@ -121,12 +121,44 @@ test("the release job waits for the helper job and places its four binaries and 
   assert.ok(download !== -1 && download < place && place < pack, "download, then manifest, then npm pack");
   const placing = stepText(job, "Place the helper binaries and write their manifest");
   for (const target of helperTargets) assert.ok(placing.includes(target), target);
-  assert.match(placing, /plugins\/agents\/helper\/dist/);
+  assert.match(placing, /dist=build\/agents\/helper$/m);
+  assert.doesNotMatch(placing, /plugins\/agents\/helper\/dist/);
+});
+
+test("the release job writes both plugins' JavaScript into the build folder before it packs and writes nothing under plugins", () => {
+  const job = jobText("release");
+  const editor = job.indexOf("npm run emit --workspace plugins/editor");
+  const agents = job.indexOf("npm run emit --workspace plugins/agents");
+  const pack = job.indexOf("npm pack");
+  assert.ok(editor !== -1 && agents !== -1 && editor < pack && agents < pack, "both emits run before npm pack");
+  assert.doesNotMatch(job, /plugins\/(editor|agents)\/mods/);
+  assert.doesNotMatch(job, /plugins\/agents\/helper\/dist/);
+});
+
+test("the release job's install check requires the same installed mod files and layout as before", () => {
+  const check = stepText(jobText("release"), "Install the packed package into a scratch app home");
+  const listed = check.match(/for path in (mods\/workspaces\/main\.js [^;]*); do/)?.[1].split(" ");
+  assert.deepEqual(listed, [
+    "mods/workspaces/main.js",
+    "mods/editor/editor/main.js",
+    "mods/editor-files/files/main.js",
+    "mods/editor-changes/list/main.js",
+    "mods/editor-diff/changes/pane.js",
+    "mods/chat/chat/main.js",
+    "mods/chat/look/palette.js",
+    "mods/chat-view/chat-view/main.js",
+    "mods/chat-view/chat-view/state.js",
+    "mods/chat-view/look/motion.js",
+    "mods/usage/usage/main.js",
+    "mods/usage/port/snapshot.js",
+    "mods/usage/reader/read.js",
+    "layouts/Workspaces.json",
+  ]);
 });
 
 test("the release job's install check requires the four installed binaries and the manifest", () => {
   const check = stepText(jobText("release"), "Install the packed package into a scratch app home");
-  assert.match(check, /helper_version=\$\(node -p /);
+  assert.match(check, /helper_version=\$\(node -p .*\/build\/agents\/helper\/manifest\.json/);
   for (const target of helperTargets) assert.ok(check.includes(`helpers/reader-helper/\${helper_version}/${target}/reader-helper`), target);
   assert.ok(check.includes("helpers/reader-helper/${helper_version}/manifest.json"));
 });

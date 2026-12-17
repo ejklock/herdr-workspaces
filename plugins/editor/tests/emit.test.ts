@@ -38,14 +38,14 @@ describe("emitting the plugin without Herdr's type files", () => {
   it("writes every mod's JavaScript and leaves no stand-in type file behind", () => {
     const run = emit();
     assert.equal(run.status, 0, run.stderr);
-    for (const entry of entries) assert.ok(existsSync(join(plugin, "mods", entry)), entry);
+    for (const entry of entries) assert.ok(existsSync(join(root, "build", "editor", "mods", entry)), entry);
     assert.ok(!existsSync(types()));
   });
 
   it("ships the search engine's license beside its built files", () => {
     const run = emit();
     assert.equal(run.status, 0, run.stderr);
-    assert.equal(readFileSync(join(plugin, "mods", "editor-search", "search", "LICENSE-vscode.txt"), "utf8"), readFileSync(join(source, "src", "search", "LICENSE-vscode.txt"), "utf8"));
+    assert.equal(readFileSync(join(root, "build", "editor", "mods", "editor-search", "search", "LICENSE-vscode.txt"), "utf8"), readFileSync(join(source, "src", "search", "LICENSE-vscode.txt"), "utf8"));
   });
 
   it("keeps real type files in place and unchanged", () => {
@@ -74,7 +74,7 @@ describe("emitting the plugin without Herdr's type files", () => {
     assert.notEqual(run.status, 0);
     assert.match(run.stderr, /symlink/);
     assert.deepEqual(readdirSync(outside), []);
-    assert.ok(!existsSync(join(plugin, "mods")));
+    assert.ok(!existsSync(join(root, "build")));
   });
 
   it("stops at a compile error and still removes the stand-in type files", () => {

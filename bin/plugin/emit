@@ -1,5 +1,5 @@
 #!/bin/sh
-# Writes an optional plugin's JavaScript without type checking, for a machine with no Herdr app home, such as the
+# Writes an optional plugin's JavaScript into the build folder without type checking, for a machine with no Herdr app home, such as the
 # release runner. The sources use only erasable TypeScript syntax, so the output is the same as the full build's; the
 # type check stays with the full build on a machine with Herdr. The tsconfigs list Herdr's type files, so a missing one
 # is stood in for by an empty file for this run only; a real one in types/ is used and left alone. Each plugin's own
