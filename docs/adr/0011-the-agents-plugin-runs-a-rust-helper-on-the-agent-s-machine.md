@@ -34,4 +34,4 @@ Rejected alternatives:
 **Harder / cost:**
 - A Rust toolchain and cross builds join the release; the npm package grows by about 2 MiB for four binaries.
 - A first open on a new machine pays about 0.3 to 0.6 s to send the binary; a system or CPU without a build cannot show conversations.
-- The binary runs on the user's machines: its sha256 is checked before it runs, its arguments are validated, and it reads only the paths the plugin names.
+- The binary runs on the user's machines. Its sha256 is checked when a runner first uses a machine, which guards against a partial or wrong upload, not against someone who can already write the user's home; it is installed under a temporary name, checked, then renamed into a folder only the user can open. Every path is resolved and checked again on each read (or opened once without following a symlink and kept open), so a transcript replaced by a symlink while the helper waits cannot lead it outside the agent's folder. Its arguments are validated, and it reads only the paths the plugin names.
