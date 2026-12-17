@@ -1,7 +1,7 @@
 ---
 type: Issue
 title: Layout card shows a preview and the name Workspaces
-description: <One sentence — the change and its motivation.>
+description: The layout card in Herdr's Settings shows a real preview and the capitalized name Workspaces instead of a blank frame named workspaces.
 status: closed
 timestamp: 2026-11-02T18:28:08Z
 ---
