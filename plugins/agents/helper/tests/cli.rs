@@ -1,0 +1,637 @@
+//! Drives the binary the way Herdr does: arguments in, stdout and an exit status out. Test design:
+//!
+//! | Case                        | Input                                              | Asserts                                  |
+//! | bind matches                | live pid, sessions/<pid>.json with its procStart   | the session id                           |
+//! | bind stale                  | procStart of another process                       | "can't tell"                             |
+//! | bind missing / malformed    | no file, a file that is not JSON                   | "can't tell"                             |
+//! | bind not a UUID / other pid | session id `../x`, pid of another process          | "can't tell"                             |
+//! | bind hostile arguments      | pid `../x`, `1 2`, newline, 0; relative root       | exit 2, nothing printed                  |
+//! | usage repeated message      | one message on three lines                         | counted once                             |
+//! | usage checkpoint            | scan split in two, recent keys carried             | totals equal one scan                    |
+//! | usage partial last line     | a line without its newline                         | not counted, `next` stops before it      |
+//! | usage no usage              | user lines, a malformed line                       | nothing added                            |
+//! | follow whole lines          | two lines and a partial third                      | records with byte ranges, partial waits  |
+//! | follow no growth            | an unchanged file, 1 s                             | nothing on stdout after the wait         |
+//! | follow split line           | the line's second half arrives during the wait     | delivered once, whole                    |
+//! | follow boundary             | strings of 64 KiB and 64 KiB + 1                   | kept / reference                         |
+//! | follow image                | a base64 image part                                | reference with the exact byte range      |
+//! | follow bookkeeping          | every listed type                                  | dropped                                  |
+//! | follow tail / before        | windows that start inside a line                   | first record dropped, `first` reported   |
+//! | follow shrunk               | an offset past the end                             | an `S` record                            |
+//! | follow budget               | lines past the budget                              | stops after the line, `more` is 1        |
+//! | hostile paths               | `../x`, `$(...)`, newline, `..`, symlinks          | exit non-zero, nothing printed, no command|
+//! | follow default step         | a file grown 50 ms into the call, no --tick        | answered in under 100 ms                 |
+//! | serve                       | a subcommand the helper does not have              | unknown command, exit 2                  |
+//! | image range                 | a byte range                                       | those bytes; out of range refused        |
+
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+const SESSION: &str = "11111111-2222-4333-8444-555555555555";
+const OTHER_SESSION: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+const BIN: &str = env!("CARGO_BIN_EXE_reader-helper");
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let path = std::env::temp_dir().join(format!("reader-helper-test-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
+        fs::create_dir_all(&path).expect("the scratch folder is created under the temp folder");
+        Self(path)
+    }
+    fn path(&self) -> &Path {
+        &self.0
+    }
+    fn text(&self) -> String {
+        self.0.to_string_lossy().into_owned()
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Run {
+    code: i32,
+    stdout: Vec<u8>,
+}
+
+impl Run {
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.stdout).into_owned()
+    }
+}
+
+fn run(args: &[&str]) -> Run {
+    let output = Command::new(BIN).args(args).output().expect("the binary starts");
+    Run { code: output.status.code().expect("the binary exits by itself"), stdout: output.stdout }
+}
+
+/// A projects folder holding one transcript with `content`; returns the folder and the transcript's path.
+fn transcript(scratch: &Scratch, content: &[u8]) -> (String, String) {
+    let folder = scratch.path().join("-work");
+    fs::create_dir_all(&folder).expect("the folder is created");
+    let path = folder.join(format!("{SESSION}.jsonl"));
+    fs::write(&path, content).expect("the transcript is written");
+    (scratch.text(), path.to_string_lossy().into_owned())
+}
+
+fn assistant(id: &str, request: &str, usage: &str) -> String {
+    format!("{{\"type\":\"assistant\",\"requestId\":\"{request}\",\"message\":{{\"id\":\"{id}\",\"role\":\"assistant\",\"content\":[],\"usage\":{usage}}}}}\n")
+}
+
+// ---- bind ------------------------------------------------------------------------------------------------------
+
+/// A process that lives for the test, and the second field the kernel reports for its start (field 22 of its stat).
+fn sleeper() -> (Child, String) {
+    let child = Command::new("sleep").arg("30").stdin(Stdio::null()).spawn().expect("sleep starts");
+    let stat = fs::read_to_string(format!("/proc/{}/stat", child.id())).expect("the process has a stat file");
+    let after_name = stat.rsplit_once(") ").expect("the stat file names the command in parentheses").1;
+    let start = after_name.split(' ').nth(19).expect("field 22 exists").to_string();
+    (child, start)
+}
+
+fn session_file(root: &Scratch, pid: u32, content: &str) {
+    let folder = root.path().join("sessions");
+    fs::create_dir_all(&folder).expect("the sessions folder is created");
+    fs::write(folder.join(format!("{pid}.json")), content).expect("the session file is written");
+}
+
+fn session_json(pid: u32, session: &str, proc_start: &str) -> String {
+    format!("{{\"pid\":{pid},\"sessionId\":\"{session}\",\"cwd\":\"/work\",\"procStart\":\"{proc_start}\",\"status\":\"idle\"}}")
+}
+
+fn bind(pid: u32, root: &Scratch) -> Run {
+    run(&["bind", &pid.to_string(), &root.text()])
+}
+
+#[test]
+fn bind_prints_the_session_id_when_proc_start_matches_and_the_id_is_a_uuid() {
+    let root = Scratch::new();
+    let (mut child, start) = sleeper();
+    session_file(&root, child.id(), &session_json(child.id(), SESSION, &start));
+    let result = bind(child.id(), &root);
+    child.kill().expect("sleep is stopped");
+    child.wait().expect("sleep is reaped");
+    assert_eq!((result.code, result.text()), (0, format!("{SESSION}\n")));
+}
+
+#[test]
+fn bind_cant_tell_when_the_file_is_stale_because_proc_start_differs() {
+    let root = Scratch::new();
+    let (mut child, start) = sleeper();
+    let other: u64 = start.parse::<u64>().expect("field 22 is a number") + 1;
+    session_file(&root, child.id(), &session_json(child.id(), SESSION, &other.to_string()));
+    let result = bind(child.id(), &root);
+    child.kill().expect("sleep is stopped");
+    child.wait().expect("sleep is reaped");
+    assert_eq!((result.code, result.text()), (0, "can't tell\n".to_string()));
+}
+
+#[test]
+fn bind_cant_tell_when_there_is_no_session_file() {
+    let root = Scratch::new();
+    let (mut child, _) = sleeper();
+    let result = bind(child.id(), &root);
+    child.kill().expect("sleep is stopped");
+    child.wait().expect("sleep is reaped");
+    assert_eq!((result.code, result.text()), (0, "can't tell\n".to_string()));
+}
+
+#[test]
+fn bind_cant_tell_when_the_file_is_not_json() {
+    let root = Scratch::new();
+    let (mut child, start) = sleeper();
+    for content in ["", "{", "not json", &format!("{{\"procStart\":\"{start}\",\"sessionId\":\"{SESSION}\"")] {
+        session_file(&root, child.id(), content);
+        let result = bind(child.id(), &root);
+        assert_eq!((result.code, result.text()), (0, "can't tell\n".to_string()), "content {content:?}");
+    }
+    child.kill().expect("sleep is stopped");
+    child.wait().expect("sleep is reaped");
+}
+
+#[test]
+fn bind_cant_tell_when_the_session_id_is_not_a_uuid() {
+    let root = Scratch::new();
+    let (mut child, start) = sleeper();
+    for session in ["../x", "1111111-2222-4333-8444-555555555555", "11111111-2222-4333-8444-55555555555g", "$(touch x)", ""] {
+        session_file(&root, child.id(), &session_json(child.id(), session, &start));
+        let result = bind(child.id(), &root);
+        assert_eq!((result.code, result.text()), (0, "can't tell\n".to_string()), "session {session:?}");
+    }
+    child.kill().expect("sleep is stopped");
+    child.wait().expect("sleep is reaped");
+}
+
+#[test]
+fn bind_cant_tell_when_the_file_names_another_pid() {
+    let root = Scratch::new();
+    let (mut child, start) = sleeper();
+    session_file(&root, child.id(), &session_json(child.id() + 1, SESSION, &start));
+    let result = bind(child.id(), &root);
+    child.kill().expect("sleep is stopped");
+    child.wait().expect("sleep is reaped");
+    assert_eq!((result.code, result.text()), (0, "can't tell\n".to_string()));
+}
+
+#[test]
+fn bind_cant_tell_for_a_process_that_does_not_exist() {
+    let root = Scratch::new();
+    session_file(&root, 4_000_000, &session_json(4_000_000, SESSION, "1"));
+    let result = run(&["bind", "4000000", &root.text()]);
+    assert_eq!((result.code, result.text()), (0, "can't tell\n".to_string()));
+}
+
+#[test]
+fn bind_reads_the_session_file_by_name_and_never_the_key_files_beside_it() {
+    let root = Scratch::new();
+    let (mut child, start) = sleeper();
+    session_file(&root, child.id(), &session_json(child.id(), SESSION, &start));
+    let key = root.path().join("sessions").join(format!("{}.abcdef.key", child.id()));
+    fs::write(&key, "secret").expect("a key file is written");
+    fs::set_permissions(&key, std::os::unix::fs::PermissionsExt::from_mode(0o000)).expect("the key file is made unreadable");
+    let result = bind(child.id(), &root);
+    child.kill().expect("sleep is stopped");
+    child.wait().expect("sleep is reaped");
+    assert_eq!((result.code, result.text()), (0, format!("{SESSION}\n")));
+}
+
+#[test]
+fn bind_refuses_a_pid_that_is_not_a_plain_number_and_a_root_that_is_not_absolute() {
+    let root = Scratch::new();
+    for pid in ["../x", "1 2", "1\n2", "0", "-1", "", "99999999999999999999", "$(id)"] {
+        let result = run(&["bind", pid, &root.text()]);
+        assert_eq!((result.code, result.stdout.len()), (2, 0), "pid {pid:?}");
+    }
+    for relative in ["sessions", "./x", "", "a\nb"] {
+        let result = run(&["bind", "1", relative]);
+        assert_eq!((result.code, result.stdout.len()), (2, 0), "root {relative:?}");
+    }
+    assert_eq!(run(&["bind", "1"]).code, 2);
+}
+
+// ---- usage -----------------------------------------------------------------------------------------------------
+
+fn usage(root: &str, path: &str, offset: u64, recent: &[&str]) -> Run {
+    let offset = offset.to_string();
+    let mut args = vec!["usage", root, path, offset.as_str()];
+    args.extend_from_slice(recent);
+    run(&args)
+}
+
+fn field(text: &str, name: &str) -> u64 {
+    let marker = format!("\"{name}\":");
+    let start = text.find(&marker).unwrap_or_else(|| panic!("{name} is in {text}")) + marker.len();
+    text[start..].chars().take_while(char::is_ascii_digit).collect::<String>().parse().expect("a number follows the name")
+}
+
+#[test]
+fn usage_counts_a_message_repeated_across_lines_once_with_the_numbers_of_its_first_line() {
+    let scratch = Scratch::new();
+    let mut data = String::new();
+    data += &assistant("msg_a", "req_a", "{\"input_tokens\":10,\"output_tokens\":1,\"cache_creation_input_tokens\":5,\"cache_read_input_tokens\":7}");
+    data += &assistant("msg_a", "req_a", "{\"input_tokens\":10,\"output_tokens\":99,\"cache_creation_input_tokens\":5,\"cache_read_input_tokens\":7}");
+    data += &assistant("msg_a", "req_a", "{\"input_tokens\":10,\"output_tokens\":99}");
+    data += &assistant("msg_b", "req_b", "{\"input_tokens\":2,\"output_tokens\":3}");
+    data += "{\"type\":\"user\"}\n";
+    let (root, path) = transcript(&scratch, data.as_bytes());
+    let result = usage(&root, &path, 0, &[]);
+    let text = result.text();
+    assert_eq!(result.code, 0, "{text}");
+    assert_eq!(
+        [field(&text, "messages"), field(&text, "input_tokens"), field(&text, "output_tokens"), field(&text, "cache_creation_input_tokens"), field(&text, "cache_read_input_tokens")],
+        [2, 12, 4, 5, 7]
+    );
+    assert_eq!(field(&text, "next"), data.len() as u64);
+    assert!(text.contains("\"recent\":[\"msg_a:req_a\",\"msg_b:req_b\"]"), "{text}");
+}
+
+#[test]
+fn usage_resumed_from_a_checkpoint_with_its_recent_keys_adds_only_what_is_new() {
+    let scratch = Scratch::new();
+    let first = assistant("msg_a", "req_a", "{\"input_tokens\":1,\"output_tokens\":1}");
+    let second = assistant("msg_b", "req_b", "{\"input_tokens\":2,\"output_tokens\":2}");
+    let again = assistant("msg_b", "req_b", "{\"input_tokens\":2,\"output_tokens\":2}");
+    let third = assistant("msg_c", "req_c", "{\"input_tokens\":4,\"output_tokens\":4}");
+    let head = format!("{first}{second}");
+    let (root, path) = transcript(&scratch, format!("{head}{again}{third}").as_bytes());
+    let all = usage(&root, &path, 0, &[]).text();
+    let (root, path) = transcript(&scratch, head.as_bytes());
+    let before = usage(&root, &path, 0, &[]).text();
+    assert_eq!(field(&before, "next"), head.len() as u64);
+    let (root, path) = transcript(&scratch, format!("{head}{again}{third}").as_bytes());
+    let after = usage(&root, &path, head.len() as u64, &["msg_a:req_a", "msg_b:req_b"]).text();
+    assert_eq!(field(&before, "messages") + field(&after, "messages"), field(&all, "messages"));
+    assert_eq!(field(&before, "input_tokens") + field(&after, "input_tokens"), field(&all, "input_tokens"));
+    assert_eq!(field(&all, "messages"), 3);
+    assert_eq!(field(&after, "messages"), 1);
+}
+
+#[test]
+fn usage_stops_before_a_last_line_that_has_no_newline() {
+    let scratch = Scratch::new();
+    let whole = assistant("msg_a", "req_a", "{\"input_tokens\":4}");
+    let partial = assistant("msg_b", "req_b", "{\"input_tokens\":8}");
+    let data = format!("{whole}{}", partial.trim_end());
+    let (root, path) = transcript(&scratch, data.as_bytes());
+    let text = usage(&root, &path, 0, &[]).text();
+    assert_eq!([field(&text, "messages"), field(&text, "input_tokens"), field(&text, "next")], [1, 4, whole.len() as u64]);
+}
+
+#[test]
+fn usage_adds_nothing_for_lines_without_usage_and_lines_that_are_not_json() {
+    let scratch = Scratch::new();
+    let data = "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"}}\nnot json at all \"usage\"\n{\"message\":{\"id\":\"msg_9\",\"usage\":{\"input_tokens\":3}}\n{\"requestId\":\"r\",\"message\":{\"id\":\"../x\",\"usage\":{\"input_tokens\":3}}}\n";
+    let (root, path) = transcript(&scratch, data.as_bytes());
+    let text = usage(&root, &path, 0, &[]).text();
+    assert_eq!([field(&text, "messages"), field(&text, "input_tokens"), field(&text, "next")], [0, 0, data.len() as u64]);
+}
+
+#[test]
+fn usage_ignores_numbers_that_are_not_plain_integers() {
+    let scratch = Scratch::new();
+    let data = assistant("msg_a", "req_a", "{\"input_tokens\":2.5,\"output_tokens\":\"7\",\"cache_read_input_tokens\":3}");
+    let (root, path) = transcript(&scratch, data.as_bytes());
+    let text = usage(&root, &path, 0, &[]).text();
+    assert_eq!([field(&text, "messages"), field(&text, "input_tokens"), field(&text, "output_tokens"), field(&text, "cache_read_input_tokens")], [1, 0, 0, 3]);
+}
+
+// ---- follow ----------------------------------------------------------------------------------------------------
+
+fn follow(root: &str, seconds: u32, budget: u64, wanted: &[(&str, &str)]) -> Run {
+    let seconds = seconds.to_string();
+    let budget = budget.to_string();
+    let mut args = vec!["follow", root, seconds.as_str(), budget.as_str()];
+    for (path, at) in wanted {
+        args.push(path);
+        args.push(at);
+    }
+    run(&args)
+}
+
+#[test]
+fn follow_prints_whole_lines_with_their_byte_ranges_and_holds_a_partial_last_line() {
+    let scratch = Scratch::new();
+    let (root, path) = transcript(&scratch, b"{\"a\":1}\n{\"b\":2}\n{\"c\":");
+    let result = follow(&root, 0, 4 << 20, &[(&path, "0")]);
+    assert_eq!(
+        result.text(),
+        format!("L\t0\t0\t8\t{{\"a\":1}}\nL\t0\t8\t16\t{{\"b\":2}}\nF\t0\t16\t{}\t0\t0\n", 16 + 5)
+    );
+    assert_eq!(result.code, 0);
+}
+
+#[test]
+fn follow_says_nothing_about_a_file_with_no_whole_line_after_the_offset() {
+    let scratch = Scratch::new();
+    let (root, path) = transcript(&scratch, b"{\"a\":1}\n{\"partial\":");
+    let result = follow(&root, 0, 4 << 20, &[(&path, "8")]);
+    assert_eq!((result.code, result.stdout.len()), (0, 0));
+}
+
+#[test]
+fn follow_returns_nothing_once_the_wait_is_over_when_the_file_does_not_grow() {
+    let scratch = Scratch::new();
+    let (root, path) = transcript(&scratch, b"{\"a\":1}\n");
+    let started = std::time::Instant::now();
+    let result = follow(&root, 1, 4 << 20, &[(&path, "8")]);
+    let elapsed = started.elapsed();
+    assert_eq!((result.code, result.stdout.len()), (0, 0));
+    assert!(elapsed.as_millis() >= 900 && elapsed.as_millis() < 4000, "waited {elapsed:?}");
+}
+
+#[test]
+fn follow_delivers_a_line_written_in_two_halves_once_and_whole_after_the_second_half() {
+    let scratch = Scratch::new();
+    let (root, path) = transcript(&scratch, b"{\"a\":1}\n");
+    let child = Command::new(BIN).args(["follow", &root, "5", "4194304", &path, "8"]).stdout(Stdio::piped()).spawn().expect("the binary starts");
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let mut file = fs::OpenOptions::new().append(true).open(&path).expect("the transcript opens");
+    file.write_all(b"{\"b\":").expect("the first half is written");
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    file.write_all(b"2}\n").expect("the second half is written");
+    let output = child.wait_with_output().expect("the binary ends");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "L\t0\t8\t16\t{\"b\":2}\nF\t0\t16\t16\t0\t8\n");
+}
+
+#[test]
+fn follow_keeps_a_string_of_64_kib_and_replaces_one_byte_more_with_a_reference() {
+    let scratch = Scratch::new();
+    let kept = "a".repeat(65536);
+    let cut = "b".repeat(65537);
+    let first = format!("{{\"stdout\":\"{kept}\"}}\n");
+    let second = format!("{{\"a\":1,\"stdout\":\"{cut}\",\"z\":2}}\n");
+    let (root, path) = transcript(&scratch, format!("{first}{second}").as_bytes());
+    let text = follow(&root, 0, 4 << 20, &[(&path, "0")]).text();
+    let start = first.len() + second.find(&cut).expect("the long string is in the line");
+    assert!(text.contains(&format!("L\t0\t0\t{}\t{}", first.len(), first.trim_end())), "the 64 KiB line is kept");
+    assert!(
+        text.contains(&format!(
+            "{{\"a\":1,\"stdout\":{{\"elided\":{{\"line\":{},\"start\":{start},\"end\":{},\"bytes\":65537}}}},\"z\":2}}\n",
+            first.len(),
+            start + 65537
+        )),
+        "{}",
+        &text[text.len().saturating_sub(300)..]
+    );
+}
+
+#[test]
+fn follow_replaces_an_image_part_with_a_reference_holding_the_exact_byte_range_of_its_data() {
+    let scratch = Scratch::new();
+    let lead = "{\"type\":\"api-request\"}\n";
+    let line = "{\"message\":{\"content\":[{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":\"QUJDRA==\"}}]},\"uuid\":\"u\"}\n";
+    let (root, path) = transcript(&scratch, format!("{lead}{line}").as_bytes());
+    let text = follow(&root, 0, 4 << 20, &[(&path, "0")]).text();
+    let data = lead.len() + line.find("QUJDRA==").expect("the data is in the line");
+    let expected = format!(
+        "L\t0\t{}\t{}\t{{\"message\":{{\"content\":[{{\"image\":{{\"line\":{},\"start\":{data},\"end\":{},\"media_type\":\"image/png\",\"bytes\":4}}}}]}},\"uuid\":\"u\"}}\n",
+        lead.len(),
+        lead.len() + line.len(),
+        lead.len(),
+        data + 8
+    );
+    assert!(text.starts_with(&expected), "{text}");
+}
+
+#[test]
+fn follow_drops_every_bookkeeping_type_and_keeps_the_conversation() {
+    let scratch = Scratch::new();
+    let mut data = String::new();
+    for kind in ["api-request", "api-request-blob", "api-request-route", "api-request-shape", "atis-latch", "last-prompt", "queue-operation", "tools-used"] {
+        data += &format!("{{\"sessionId\":\"s\",\"type\":\"{kind}\",\"extra\":{{\"type\":\"assistant\"}}}}\n");
+    }
+    for kind in ["agent_listing_delta", "date", "deferred_tools_delta", "environment", "model", "prompt_snapshot", "remote_session_change", "session_context", "skill_listing"] {
+        data += &format!("{{\"type\":\"attachment\",\"attachment\":{{\"type\":\"{kind}\"}}}}\n");
+    }
+    data += "{\"type\":\"attachment\",\"attachment\":{\"type\":\"queued_command\"},\"uuid\":\"k1\"}\n";
+    data += "{\"type\":\"assistant\",\"message\":{\"type\":\"api-request\"},\"uuid\":\"k2\"}\n";
+    data += "{\"type\":\"user\",\"uuid\":\"k3\"}\n";
+    let (root, path) = transcript(&scratch, data.as_bytes());
+    let text = follow(&root, 0, 4 << 20, &[(&path, "0")]).text();
+    assert_eq!(text.lines().filter(|line| line.starts_with("L\t")).count(), 3, "{text}");
+    for keep in ["k1", "k2", "k3"] {
+        assert!(text.contains(keep));
+    }
+    assert!(text.contains(&format!("F\t0\t{}\t{}\t0\t0\n", data.len(), data.len())), "{text}");
+}
+
+#[test]
+fn follow_answers_tail_and_before_windows_at_once_and_drops_the_record_the_window_began_inside() {
+    let scratch = Scratch::new();
+    let data = "{\"n\":1}\n{\"n\":2}\n{\"n\":3}\n{\"n\":4}\n";
+    let (root, path) = transcript(&scratch, data.as_bytes());
+    let tail = follow(&root, 30, 4 << 20, &[(&path, "tail:12")]).text();
+    assert_eq!(tail, "L\t0\t24\t32\t{\"n\":4}\nF\t0\t32\t32\t0\t24\n");
+    let before = follow(&root, 30, 4 << 20, &[(&path, "before:24:9")]).text();
+    assert_eq!(before, "L\t0\t16\t24\t{\"n\":3}\nF\t0\t24\t32\t0\t16\n");
+    let whole = follow(&root, 30, 4 << 20, &[(&path, "tail:1000")]).text();
+    assert!(whole.starts_with("L\t0\t0\t8\t{\"n\":1}\n"), "{whole}");
+}
+
+#[test]
+fn follow_reports_a_file_shorter_than_the_offset_as_shrunk() {
+    let scratch = Scratch::new();
+    let (root, path) = transcript(&scratch, b"{\"a\":1}\n");
+    assert_eq!(follow(&root, 0, 4 << 20, &[(&path, "500")]).text(), "S\t0\t8\n");
+}
+
+#[test]
+fn follow_stops_after_the_line_that_crosses_the_budget_and_marks_the_file_as_having_more() {
+    let scratch = Scratch::new();
+    let (root, path) = transcript(&scratch, b"{\"n\":1}\n{\"n\":2}\n{\"n\":3}\n");
+    let text = follow(&root, 0, 9, &[(&path, "0")]).text();
+    assert_eq!(text, "L\t0\t0\t8\t{\"n\":1}\nL\t0\t8\t16\t{\"n\":2}\nF\t0\t16\t24\t1\t0\n");
+}
+
+#[test]
+fn follow_leaves_a_line_with_an_unterminated_string_as_it_is() {
+    let scratch = Scratch::new();
+    let line = format!("{{\"type\":\"api-request\",\"note\":\"{}", "x".repeat(65600));
+    let (root, path) = transcript(&scratch, format!("{line}\n").as_bytes());
+    let text = follow(&root, 0, 4 << 20, &[(&path, "0")]).text();
+    assert!(text.contains(&line), "the open line is delivered unchanged");
+}
+
+// ---- hostile arguments, for every command that takes a path ----------------------------------------------------
+
+fn hostile_paths(scratch: &Scratch, outside: &Scratch) -> Vec<(String, String)> {
+    let root = scratch.text();
+    let folder = scratch.path().join("-work");
+    fs::create_dir_all(&folder).expect("the folder is created");
+    fs::write(outside.path().join("secret.jsonl"), "{\"type\":\"user\",\"uuid\":\"secret\"}\n").expect("the outside file is written");
+    let escape = outside.path().join("pwned");
+    let link = folder.join(format!("{SESSION}.jsonl"));
+    symlink(outside.path().join("secret.jsonl"), &link).expect("the symlink is created");
+    let link_folder = scratch.path().join("-link");
+    symlink(outside.path(), &link_folder).expect("the folder symlink is created");
+    fs::copy(outside.path().join("secret.jsonl"), outside.path().join(format!("{SESSION}.jsonl"))).expect("the outside transcript is copied");
+    vec![
+        (root.clone(), format!("{root}/-work/../x.jsonl")),
+        (root.clone(), format!("{root}/-work/$(touch {}).jsonl", escape.display())),
+        (root.clone(), format!("{root}/-work/{SESSION}\n.jsonl")),
+        (root.clone(), format!("{root}/-work/{SESSION}.jsonl/../../../../etc/passwd")),
+        (root.clone(), link.to_string_lossy().into_owned()),
+        (root.clone(), format!("{root}/-link/{SESSION}.jsonl")),
+        (root.clone(), format!("{root}/-work/{OTHER_SESSION}.txt")),
+        (root.clone(), "/etc/passwd".to_string()),
+        (root.clone(), format!("{root}/../etc/passwd")),
+        (format!("{root}/-work/.."), format!("{root}/-work/../-work/{SESSION}.jsonl")),
+        ("relative".to_string(), "relative/-work/x".to_string()),
+    ]
+}
+
+#[test]
+fn follow_usage_and_image_refuse_hostile_paths_with_a_failure_status_nothing_printed_and_no_command_run() {
+    let scratch = Scratch::new();
+    let outside = Scratch::new();
+    for (root, path) in hostile_paths(&scratch, &outside) {
+        let attempts = [
+            vec!["follow", root.as_str(), "1", "1000", path.as_str(), "0"],
+            vec!["usage", root.as_str(), path.as_str(), "0"],
+            vec!["image", root.as_str(), path.as_str(), "0", "10"],
+        ];
+        for args in attempts {
+            let result = run(&args);
+            assert_ne!(result.code, 0, "{args:?} is refused");
+            assert_eq!(result.stdout.len(), 0, "{args:?} printed something");
+        }
+    }
+    assert!(!outside.path().join("pwned").exists(), "no command ran");
+}
+
+#[test]
+fn arguments_that_are_not_numbers_or_positions_and_unknown_commands_exit_2_with_nothing_printed() {
+    let scratch = Scratch::new();
+    let (root, path) = transcript(&scratch, b"{\"a\":1}\n");
+    let attempts: Vec<Vec<&str>> = vec![
+        vec!["follow", &root, "x", "1000", &path, "0"],
+        vec!["follow", &root, "1", "0", &path, "0"],
+        vec!["follow", &root, "1", "1000", &path, "tail:x"],
+        vec!["follow", &root, "1", "1000", &path, "before:5"],
+        vec!["follow", &root, "1", "1000", &path, "-1"],
+        vec!["follow", &root, "1", "1000", &path],
+        vec!["follow", "relative/root", "1", "1000", &path, "0"],
+        vec!["usage", &root, &path, "-1"],
+        vec!["usage", &root, &path, "0", "bad key"],
+        vec!["usage", &root, &path, "9999"],
+        vec!["image", &root, &path, "5", "5"],
+        vec!["image", &root, &path, "0", "9999"],
+        vec!["image", &root, &path, "x", "9"],
+        vec!["frobnicate", &root],
+        vec![],
+    ];
+    for args in attempts {
+        let result = run(&args);
+        assert_eq!((result.code, result.stdout.len()), (2, 0), "{args:?}");
+    }
+}
+
+// ---- image -----------------------------------------------------------------------------------------------------
+
+#[test]
+fn image_prints_the_bytes_of_a_range_and_at_most_one_chunk_of_a_longer_one() {
+    let scratch = Scratch::new();
+    let data = "iVBORw0KGgo".repeat(500_000);
+    let line = format!("{{\"data\":\"{data}\"}}\n");
+    let (root, path) = transcript(&scratch, line.as_bytes());
+    let result = run(&["image", &root, &path, "9", "29"]);
+    assert_eq!((result.code, result.text()), (0, "iVBORw0KGgoiVBORw0KG".to_string()));
+    let long = run(&["image", &root, &path, "9", &(9 + data.len()).to_string()]);
+    assert_eq!(long.code, 0);
+    assert_eq!(long.stdout.len(), 4 << 20);
+    assert_eq!(&long.stdout[..11], b"iVBORw0KGgo");
+}
+
+// ---- the wait step of follow -----------------------------------------------------------------------------------
+
+/// Runs `follow` with the given options after the command word, over a transcript that grows by one whole line
+/// `after_ms` after the call starts; returns how long the call took and what it printed.
+fn follow_grown_after(options: &[&str], after_ms: u64) -> (std::time::Duration, String) {
+    let scratch = Scratch::new();
+    let (root, path) = transcript(&scratch, b"{\"a\":1}\n");
+    let started = std::time::Instant::now();
+    let child = Command::new(BIN)
+        .arg("follow")
+        .args(options)
+        .args([root.as_str(), "5", "4194304", path.as_str(), "8"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the binary starts");
+    std::thread::sleep(std::time::Duration::from_millis(after_ms));
+    let mut file = fs::OpenOptions::new().append(true).open(&path).expect("the transcript opens");
+    file.write_all(b"{\"b\":2}\n").expect("the line is written");
+    let output = child.wait_with_output().expect("the binary ends");
+    (started.elapsed(), String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+const GROWN_LINE_RECORDS: &str = "L\t0\t8\t16\t{\"b\":2}\nF\t0\t16\t16\t0\t8\n";
+
+#[test]
+fn follow_with_a_tick_of_20_ms_answers_a_file_grown_50_ms_into_the_call_in_under_150_ms() {
+    let (elapsed, text) = follow_grown_after(&["--tick", "20"], 50);
+    assert_eq!(text, GROWN_LINE_RECORDS);
+    assert!(elapsed.as_millis() < 150, "answered after {elapsed:?}");
+}
+
+#[test]
+fn follow_without_a_tick_looks_every_20_ms_and_answers_a_file_grown_50_ms_into_the_call_in_under_100_ms() {
+    let (elapsed, text) = follow_grown_after(&[], 50);
+    assert_eq!(text, GROWN_LINE_RECORDS);
+    assert!(elapsed.as_millis() < 100, "answered after {elapsed:?}");
+}
+
+#[test]
+fn follow_with_a_tick_of_200_ms_looks_every_200_ms() {
+    let (elapsed, text) = follow_grown_after(&["--tick", "200"], 50);
+    assert_eq!(text, GROWN_LINE_RECORDS);
+    assert!(elapsed.as_millis() >= 190 && elapsed.as_millis() < 600, "answered after {elapsed:?}");
+}
+
+#[test]
+fn serve_is_an_unknown_command_with_exit_2_and_nothing_written() {
+    let scratch = Scratch::new();
+    let (root, path) = transcript(&scratch, b"{\"a\":1}\n");
+    let result = run(&["serve", "--tick", "20", &root, "4194304", &path, "0"]);
+    assert_eq!((result.code, result.stdout.len()), (2, 0));
+}
+
+#[test]
+fn follow_accepts_the_smallest_and_the_largest_tick_and_writes_what_it_wrote_without_one() {
+    let scratch = Scratch::new();
+    let (root, path) = transcript(&scratch, b"{\"a\":1}\n{\"b\":2}\n");
+    let plain = follow(&root, 0, 4 << 20, &[(&path, "0")]);
+    for tick in ["10", "1000", "200"] {
+        let result = run(&["follow", "--tick", tick, &root, "0", "4194304", &path, "0"]);
+        assert_eq!((result.code, result.stdout.as_slice()), (0, plain.stdout.as_slice()), "--tick {tick}");
+    }
+}
+
+#[test]
+fn follow_refuses_a_tick_that_is_not_a_whole_number_of_milliseconds_from_10_to_1000_with_nothing_written() {
+    let scratch = Scratch::new();
+    let (root, path) = transcript(&scratch, b"{\"a\":1}\n{\"b\":2}\n");
+    let attempts: Vec<Vec<&str>> = vec![
+        vec!["follow", "--tick", "9", &root, "0", "4194304", &path, "0"],
+        vec!["follow", "--tick", "1001", &root, "0", "4194304", &path, "0"],
+        vec!["follow", "--tick", "0", &root, "0", "4194304", &path, "0"],
+        vec!["follow", "--tick", "-5", &root, "0", "4194304", &path, "0"],
+        vec!["follow", "--tick", "20ms", &root, "0", "4194304", &path, "0"],
+        vec!["follow", "--tick", "", &root, "0", "4194304", &path, "0"],
+        vec!["follow", "--tick", "2.5", &root, "0", "4194304", &path, "0"],
+        vec!["follow", "--tick"],
+        vec!["follow", "--tick", &root, "0", "4194304", &path, "0"],
+    ];
+    for args in attempts {
+        let result = run(&args);
+        assert_eq!((result.code, result.stdout.len()), (2, 0), "{args:?}");
+    }
+}

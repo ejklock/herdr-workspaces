@@ -1,0 +1,94 @@
+# reader-helper
+
+A small Rust binary that reads Claude Code transcripts on the machine where they live. Herdr's agents plugin sends it
+to the agent's machine and runs it once per call (ADR 0011). It uses `std`, plus `serde` and `serde_json` (pinned) for
+the two commands that read values, `usage` and `bind`; `follow` and `image` keep the file's bytes as they are.
+
+## Commands
+
+Every argument is checked before anything is read. No value read from a file is used as a path or a command.
+
+| Command | Does |
+| --- | --- |
+| `follow [--tick MS] ROOT SECONDS BUDGET (PATH WHERE)...` | The whole new lines of the transcripts, filtered, with their byte ranges. Waits for growth when every `WHERE` is an offset. |
+| `usage ROOT PATH OFFSET [KEY...]` | The token totals of a transcript from an offset on, each message once, with where to resume. |
+| `bind PID ROOT` | The session id of a Claude Code process, or `can't tell`. |
+| `image ROOT PATH START END` | The bytes of a range of a transcript, at most 4 MiB a call. |
+
+Any other command, including `serve`, is unknown: exit 2.
+
+### follow
+
+`WHERE` is an offset (a line start), `tail:W` (the last `W` bytes) or `before:E:W` (the `W` bytes before the line
+start `E`). `tail` and `before` answer at once and drop the first record when the window began inside a line. `SECONDS`
+is at most 600; `BUDGET` (bytes of delivered text) is per file and stops the file after the line that crosses it.
+
+`--tick MS`, a whole number from 10 to 1000 before the other arguments, is how often `follow` looks at its files while
+it waits. The default is 20. Anything else (`9`, `1001`, `0`, `-5`, `20ms`, no value) is exit 2 with nothing written.
+
+The answer is tab-separated records, one per line:
+
+- `L idx start end text`: a delivered line; `end` is the byte after its newline;
+- `F idx next size more first`: where the file continues, the size seen, whether the budget stopped it (1 or 0) and
+  where its first whole line starts (empty: none);
+- `S idx size`: the file is shorter than the offset asked.
+
+The filter reads text and never parses a value, so the bytes it keeps are the file's. It drops lines whose `type` is
+bookkeeping (`api-request`, `api-request-blob`, `api-request-route`, `api-request-shape`, `atis-latch`, `last-prompt`,
+`queue-operation`, `tools-used`) and `attachment` lines of nine known context kinds; it replaces a base64 image part by
+`{"image":{"line","start","end","media_type","bytes"}}` with the byte range of the data (`image` reads it back), and any
+other string over 64 KiB by `{"elided":{"line","start","end","bytes"}}`. A line with an unterminated string is
+delivered unchanged.
+
+### usage
+
+Prints one JSON line: `messages`, `input_tokens`, `output_tokens`, `cache_creation_input_tokens`,
+`cache_read_input_tokens`, `next` (where the next scan starts, after the last whole line) and `recent` (the last 64
+message keys, oldest first, each `<message.id>:<requestId>`). A scan of the next file, or of the same file from `next`,
+is given those keys (at most 64 as arguments) and never counts a key again.
+
+The counting rules are those of JavaScript's `JSON.parse`, because the plugin reads the same lines in TypeScript:
+
+- a count written `1.0` or `1e0` is 1; a count that is negative, fractional (`1.5`) or not a number counts nothing for
+  that field, and the other fields of the line still count;
+- a key written twice takes its last value;
+- `usage` that is an array, a string, a number or null counts nothing for the line, and the line's key is not
+  remembered, so a later line of the same message can count;
+- a line without a `requestId` or a `message.id` of letters, digits and `_.-` is not counted;
+- a count past the largest 64-bit integer stops at it.
+
+### bind
+
+Reads `ROOT/sessions/<pid>.json` by name and prints its session id only when its `procStart` equals field 22 of
+`/proc/<pid>/stat`; otherwise `can't tell`. It reads `/proc`, so it answers on Linux.
+
+## Paths
+
+A transcript path must be `ROOT/<folder>/<uuid>.jsonl` or `ROOT/<folder>/<uuid>/subagents/agent-<id>.jsonl`, with no
+control character, under an absolute `ROOT` that exists. A name that does not have that shape, including any path with
+`..`, is exit 2.
+
+The path is resolved again every time a file is opened, including every look while `follow` waits: it must still resolve
+under the root to a path of one of those two shapes (relative to the root's real path) and be a regular file, and the
+open refuses a symlink as the last name (`O_NOFOLLOW`) and never waits on a named pipe (`O_NONBLOCK`). A file or a folder
+swapped for a symlink that leaves the root after the call started ends the call with exit 3 and reads nothing from the
+target. A symlink that stays under the root is followed only when it points to another transcript of the same shape; one that
+points to any other file under the root is exit 3.
+
+## Exit codes
+
+- 0: answered;
+- 2: an argument was refused before anything was read;
+- 3: a path is missing, is not a regular file, or once symlinks are resolved leaves the root or is not a transcript's name;
+- 4: an I/O error after the arguments were accepted.
+
+## Build and test
+
+```sh
+cargo test --locked --manifest-path plugins/agents/helper/Cargo.toml
+cargo clippy --locked --manifest-path plugins/agents/helper/Cargo.toml --all-targets -- -D warnings
+cargo build --locked --release --manifest-path plugins/agents/helper/Cargo.toml
+```
+
+The tests drive the built binary with arguments in and output and exit status out (`tests/cli.rs`), and against files
+that change under it and the usage counting rules (`tests/hardening.rs`). `target/` is not committed.

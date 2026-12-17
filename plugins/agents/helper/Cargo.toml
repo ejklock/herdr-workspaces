@@ -1,0 +1,28 @@
+[package]
+name = "reader-helper"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+description = "Reads Claude Code transcripts on the machine they live on: follows, elides, counts usage, binds a process to its session."
+publish = false
+
+[lib]
+name = "reader_helper"
+path = "src/lib.rs"
+
+[[bin]]
+name = "reader-helper"
+path = "src/main.rs"
+
+# serde and serde_json read the two values-out commands (usage, bind); the byte-preserving filter of `follow` is
+# std only. Both are pinned to the versions the lock file holds.
+[dependencies]
+serde = { version = "=1.0.230", default-features = false, features = ["derive", "std"] }
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
