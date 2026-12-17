@@ -1,9 +1,9 @@
 name: Release
 
-# Push a vX.Y.Z tag that matches package.json's version:
+# Push a vX.Y.Z tag that matches package.json's version, with two calls:
 #
-#   1. set "version" in package.json (the lockfile follows with npm install --package-lock-only) and merge
-#   2. git tag vX.Y.Z <merge commit> && git push origin vX.Y.Z
+#   1. npm run release -- X.Y.Z          bumps the version on a release branch and opens its pull request; merge it
+#   2. npm run release -- X.Y.Z --tag    tags the merged version on main and pushes the tag
 #
 # The helper job tests the reader helper crate and builds its static binary for Linux and macOS on x86_64 and arm64.
 # The release job then checks the tag against package.json, runs the tests, writes the editor and agents plugins'

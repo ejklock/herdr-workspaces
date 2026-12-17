@@ -2,7 +2,7 @@
 type: Issue
 title: One command prepares and tags a release
 description: One command bumps the version, opens the release pull request, and after the merge tags it; npm 2FA approval stays with the owner.
-status: open
+status: closed
 timestamp: 2026-12-17T20:30:17Z
 ---
 
@@ -23,6 +23,9 @@ A release today is five manual steps (README "Release"): set `version` in `packa
 ### Decision
 
 - 2026-12-17 owner: releases get a command in this repository. Not taken: keeping the manual steps in the README.
+- 2026-12-17 session: the command is `bin/release.js` with Node built-ins only; the bump uses `npm version X.Y.Z --no-git-tag-version`, which changes only the root `package.json` and `package-lock.json` (proved on this repository's manifests). Not taken: editing the JSON by hand; the `semver` package.
+- 2026-12-17 session: prepare refuses unless local `main` equals `origin/main` exactly (ahead as well as behind), so the release branch holds only the version change; `--tag` fetches `main` before it looks for the first commit at X.Y.Z along the first-parent history; a version is `0|[1-9][0-9]*` in each part, so `01.2.0` is refused.
+- 2026-12-17 session: a failure after the release branch exists resets and cleans the tree, returns to `main` and deletes the local branch; the tree was clean before, so nothing else is lost.
 
 ### Acceptance
 

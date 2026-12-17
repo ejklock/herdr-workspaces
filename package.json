@@ -58,6 +58,7 @@
     "plugins/*"
   ],
   "scripts": {
+    "release": "node bin/release.js",
     "prepack": "npm run build --workspace plugins/editor && npm run build --workspace plugins/agents",
     "test": "node --test bin mods && npm test --workspaces --if-present"
   }

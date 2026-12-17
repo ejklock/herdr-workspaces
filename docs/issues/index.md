@@ -15,7 +15,6 @@
 * [0042 — Image preview in the editor for a file on another computer](0042-image-preview-in-the-editor-for-a-file-on-another-computer.md) - open
 * [0043 — Usage plugin: each agent's usage through a port and one adapter per agent](0043-usage-plugin-each-agent-s-usage-through-a-port-and-one-adapter-per-agent.md) - open
 * [0046 — The TypeScript plugins compile into build outside their sources](0046-the-typescript-plugins-compile-into-build-outside-their-sources.md) - open
-* [0047 — One command prepares and tags a release](0047-one-command-prepares-and-tags-a-release.md) - open
 
 ## Closed
 
@@ -52,3 +51,4 @@
 * [0035 — Changes view lists the current branch's commits with outgoing and incoming](0035-changes-view-lists-the-current-branch-s-commits-with-outgoing-and-incoming.md) - closed
 * [0044 — A new space on a remote core starts in a folder picked on that machine](0044-a-new-space-on-a-remote-core-starts-in-a-folder-picked-on-that-machine.md) - closed
 * [0045 — A click on a commit lists its files and each opens its diff](0045-a-click-on-a-commit-lists-its-files-and-each-opens-its-diff.md) - closed
+* [0047 — One command prepares and tags a release](0047-one-command-prepares-and-tags-a-release.md) - closed
