@@ -1,5 +1,17 @@
-/** A file to show as a diff of HEAD against the working tree; a value written with no `kind` or with `kind: "diff"` reads as this. */
-export type DiffTarget = { kind?: undefined; root: string; path: string; on: string | null; seq: number };
+const COMMIT_ID = /^[0-9a-f]{7,64}$/i;
+
+/** Whether a value is a commit id: 7 to 64 hex characters, so git can never read it as an option. */
+export function isCommitId(value: unknown): value is string {
+  return typeof value === "string" && COMMIT_ID.test(value);
+}
+
+/**
+ * A file to show as a diff; a value written with no `kind` or with `kind: "diff"` reads as this.
+ *
+ * With no `commit` it is HEAD against the working tree. With a `commit` it is that commit's change to the file: against `parent`
+ * (a merge's first parent), or against the empty tree when `parent` is absent (the root commit). `oldPath` names the file before a rename.
+ */
+export type DiffTarget = { kind?: undefined; root: string; path: string; on: string | null; seq: number; commit?: string; parent?: string; oldPath?: string };
 
 /** A file to show read-only with a range marked: 0-based lines, UTF-16 columns, the end column exclusive. */
 export type AtTarget = {
@@ -38,7 +50,6 @@ export type ReplaceTarget = {
 
 /** What the diff pane shows: the target a writer left in a shared slot or in props. */
 export type ViewTarget = DiffTarget | AtTarget | ReplaceTarget;
-
 const isPosition = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
 
 type Range = Pick<AtTarget, "line" | "column" | "endLine" | "endColumn">;
@@ -58,12 +69,26 @@ function subjectOf({ root, path, on, seq }: Record<string, unknown>): Subject | 
   return { root, path, on: typeof on === "string" ? on : null, seq };
 }
 
+/** The diff target in a record: the plain one without a `commit`, else one that names a valid commit, an optional valid parent and an optional old path; any other value is undefined. */
+function diffTargetOf({ commit, parent, oldPath }: Record<string, unknown>, subject: Subject): DiffTarget | undefined {
+  if (commit === undefined) return subject;
+  if (!isCommitId(commit) || (parent !== undefined && !isCommitId(parent))) return undefined;
+  if (oldPath !== undefined && (typeof oldPath !== "string" || oldPath === "")) return undefined;
+  return { ...subject, commit, ...parent === undefined ? {} : { parent }, ...oldPath === undefined ? {} : { oldPath } };
+}
+
+/** The first 7 characters of the commit a diff target shows, for a header to name it; undefined for a working-tree diff, a place target, a replace target and no target. */
+export function shortCommitOf(target: ViewTarget | undefined): string | undefined {
+  return target !== undefined && target.kind === undefined ? target.commit?.slice(0, 7) : undefined;
+}
+
 /** The target in a shared slot or in props, or undefined when the value is not one. */
 export function parseViewTarget(value: unknown): ViewTarget | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const record = value as Record<string, unknown>;
   const subject = subjectOf(record);
-  if (!subject || record["kind"] === undefined || record["kind"] === "diff") return subject;
+  if (!subject) return undefined;
+  if (record["kind"] === undefined || record["kind"] === "diff") return diffTargetOf(record, subject);
   if (record["kind"] === "replace") return replaceTargetOf(record, subject);
   const range = record["kind"] === "at" ? rangeOf(record) : undefined;
   return range && { kind: "at", ...subject, ...range };
