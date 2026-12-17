@@ -1,7 +1,7 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { asTarget, reloadsOnTick, targetToShow, differsFrom, displayRows, hiddenLabel, loadView, shownIndexOf, untrackedRows, DIFF_FLAGS, type AtTarget, type DiffTarget, type ReplaceTarget, type Loader, type View, renamedKey } from "../../src/changes/rows.ts";
@@ -46,11 +46,11 @@ describe("loading a file's diff", () => {
     });
     assert.deepEqual(calls[1], {
       command: "git",
-      args: ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false", "-c", "diff.suppressBlankEmpty=false",
+      args: ["--literal-pathspecs", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false", "-c", "diff.suppressBlankEmpty=false",
         "diff", "HEAD", "-U1000000", "--no-ext-diff", "--no-textconv", "--no-color", "--", "src/a.ts"],
       options: { cwd: "/w", on: "box" },
     });
-    assert.equal(DIFF_FLAGS.length, 7);
+    assert.equal(DIFF_FLAGS.length, 8);
   });
 
   it("gives the parsed rows of a changed file", async () => {
@@ -134,14 +134,15 @@ describe("a diff with no rows", () => {
   const emptyGone = "diff --git a/gone b/gone\ndeleted file mode 100644\nindex e69de29..0000000\n";
   const emptied = "diff --git a/f b/f\nindex 3b18e51..e69de29 100644\n--- a/f\n+++ b/f\n@@ -1,2 +0,0 @@\n-a\n-b\n";
   const lookalike = "diff --git a/f b/f\nnew file mode 100644\nindex 0000000..e69de2a\n";
+  const emptyBlobId = { code: 0, stdout: "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391\n" };
 
   it("shows a staged empty new file as an empty file", async () => {
-    const { deps } = loader([{ code: 0, stdout: emptyNew }]);
+    const { deps } = loader([{ code: 0, stdout: emptyNew }, emptyBlobId]);
     assert.deepEqual(await loadView(deps, target), { kind: "rows", rows: [] });
   });
 
   it("says a deleted empty file was deleted", async () => {
-    const { deps } = loader([{ code: 0, stdout: emptyGone }]);
+    const { deps } = loader([{ code: 0, stdout: emptyGone }, emptyBlobId]);
     assert.deepEqual(await loadView(deps, target), { kind: "message", text: "Empty file deleted", deleted: true });
   });
 
@@ -164,7 +165,7 @@ describe("a diff with no rows", () => {
   });
 
   it("recognizes the empty blob under a longer abbreviation", async () => {
-    const { deps } = loader([{ code: 0, stdout: emptyGone.replace("e69de29..0000000", "e69de29bb2d1..000000000000") }]);
+    const { deps } = loader([{ code: 0, stdout: emptyGone.replace("e69de29..0000000", "e69de29bb2d1..000000000000") }, emptyBlobId]);
     assert.deepEqual(await loadView(deps, target), { kind: "message", text: "Empty file deleted", deleted: true });
   });
 
@@ -175,7 +176,19 @@ describe("a diff with no rows", () => {
   });
 
   it("does not take an id that only begins like the empty blob for it", async () => {
-    const { deps } = loader([{ code: 0, stdout: lookalike }]);
+    const { deps } = loader([{ code: 0, stdout: lookalike }, emptyBlobId]);
+    assert.deepEqual(await loadView(deps, target), { kind: "message", text: "The diff has no lines" });
+  });
+
+  it("asks git for the empty blob's id in the repository, so a SHA-256 repository's empty file is known too", async () => {
+    const sha256 = "473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813";
+    const { deps, calls } = loader([{ code: 0, stdout: emptyNew.replace("e69de29", "473a0f4c3be8") }, { code: 0, stdout: `${sha256}\n` }]);
+    assert.deepEqual(await loadView(deps, target), { kind: "rows", rows: [] });
+    assert.deepEqual(calls[2], { command: "git", args: [...DIFF_FLAGS, "hash-object", "-t", "blob", "--no-filters", "/dev/null"], options: { cwd: "/w", on: "box" } });
+  });
+
+  it("gives no rows to show when git cannot say what the empty blob is", async () => {
+    const { deps } = loader([{ code: 0, stdout: emptyNew }, { code: 128, stdout: "", stderr: "fatal" }]);
     assert.deepEqual(await loadView(deps, target), { kind: "message", text: "The diff has no lines" });
   });
 
@@ -1029,6 +1042,7 @@ describe("loading a file's change in a commit", () => {
       repo = realpathSync(mkdtempSync(join(tmpdir(), "commit-rows-")));
       execFileSync("git", ["init", "-q", "-b", "main", repo], { env });
       put("a.txt", "one\ntwo\nthree\nfour\nfive\nsix\n");
+      put("empty.txt", "");
       put("old name.txt", "1\n2\n3\n4\n5\n6\n7\n8\n");
       git("add", "."); git("commit", "-q", "-m", "root");
       ids["root"] = git("rev-parse", "HEAD");
@@ -1060,6 +1074,10 @@ describe("loading a file's change in a commit", () => {
       assert.deepEqual(await rowsOf(at("a.txt", ids["root"]!)), [[undefined, "one"], [undefined, "two"], [undefined, "three"], [undefined, "four"], [undefined, "five"], [undefined, "six"]]);
     });
 
+    it("shows an empty file added in the root commit as an empty rows view", async () => {
+      assert.deepEqual(await loadView(real, at("empty.txt", ids["root"]!)), { kind: "rows", rows: [] });
+    });
+
     it("shows the change a commit made to a file against its parent", async () => {
       assert.deepEqual(await rowsOf(at("a.txt", ids["change"]!)), [["three", "3"]]);
     });
@@ -1083,6 +1101,116 @@ describe("loading a file's change in a commit", () => {
     });
   });
 
+  describe("in a repository with names git would read as patterns or quote", () => {
+    let repo = "";
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
+    const git = (...args: string[]): string => execFileSync("git", ["-C", repo, ...args], { env, encoding: "utf8" }).trim();
+    const put = (path: string, text: string): void => writeFileSync(join(repo, path), text);
+    const real: Loader = {
+      exec: (command, args = [], options = {}) => new Promise(resolve => {
+        execFile(command, args, { cwd: options.cwd ?? repo, env, encoding: "utf8", maxBuffer: 1 << 26 }, (error, stdout, stderr) => {
+          resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, stdout, stderr });
+        });
+      }),
+      readTextFile: async () => null,
+    };
+    const names = ["*.txt", "b.txt", "a.txt", "[ab].txt"];
+    let second = "";
+    const inSecond = (path: string): DiffTarget => ({ root: repo, path, on: null, seq: 1, commit: second, parent: git("rev-parse", `${second}^`) });
+    const inTree = (path: string): DiffTarget => ({ root: repo, path, on: null, seq: 1 });
+    const changes = async (t: DiffTarget) => { const v = await loadView(real, t); return v.kind === "rows" ? v.rows.flatMap(r => r.kind === "change" ? [[r.left?.text, r.right?.text]] : []) : v; };
+
+    before(() => {
+      repo = realpathSync(mkdtempSync(join(tmpdir(), "literal-paths-")));
+      execFileSync("git", ["init", "-q", "-b", "main", repo], { env });
+      for (const name of names) put(name, `${name} one\n`);
+      put("café.txt", "plain\n");
+      git("add", "."); git("commit", "-q", "-m", "first");
+      for (const name of names) put(name, `${name} two\n`);
+      rmSync(join(repo, "café.txt")); symlinkSync("a.txt", join(repo, "café.txt"));
+      git("add", "."); git("commit", "-q", "-m", "second");
+      second = git("rev-parse", "HEAD");
+      for (const name of names) put(name, `${name} three\n`);
+    });
+    after(() => rmSync(repo, { recursive: true, force: true }));
+
+    for (const name of names) {
+      it(`shows only ${name}'s own change in a commit`, async () => {
+        assert.deepEqual(await changes(inSecond(name)), [[`${name} one`, `${name} two`]]);
+      });
+
+      it(`shows only ${name}'s own change in the working tree`, async () => {
+        assert.deepEqual(await changes(inTree(name)), [[`${name} two`, `${name} three`]]);
+      });
+    }
+
+    it("says a file with a non-ASCII name replaced by a symlink changed its type", async () => {
+      assert.deepEqual(await loadView(real, inSecond("café.txt")), { kind: "message", text: "Type changed" });
+    });
+
+    it("still says an ASCII file replaced by a symlink changed its type", async () => {
+      const plain = "diff --git a/typed.txt b/typed.txt\ndeleted file mode 100644\nindex 1111111..0000000\n--- a/typed.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\ndiff --git a/typed.txt b/typed.txt\nnew file mode 120000\nindex 0000000..2222222\n--- /dev/null\n+++ b/typed.txt\n@@ -0,0 +1 @@\n+y\n\\ No newline at end of file\n";
+      assert.deepEqual(await loadView(loader([], null, { code: 0, stdout: plain }).deps, { ...target, commit: "a".repeat(40) }), { kind: "message", text: "Type changed" });
+    });
+
+    const quoted = (name: string): string => `"a/${name}" "b/${name}"`;
+    const patch = (header: string, mode: string, id: string): string => `diff --git ${header}\n${mode}\nindex ${id}\n`;
+    const notTypeChanges: [string, string][] = [
+      ["a mode change on a quoted path", `diff --git ${quoted("caf\\303\\251.txt")}\nold mode 100644\nnew mode 100755\n`],
+      ["a rename to a quoted path", `diff --git "a/old.txt" "b/caf\\303\\251.txt"\nsimilarity index 100%\nrename from old.txt\nrename to "caf\\303\\251.txt"\n`],
+      ["a deletion and an addition of two different quoted paths", patch(quoted("caf\\303\\251.txt"), "deleted file mode 100644", "1111111..0000000") + "--- a/x\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n"
+        + patch('"a/na\\303\\257ve.txt" "b/na\\303\\257ve.txt"', "new file mode 100644", "0000000..2222222") + "--- /dev/null\n+++ b/y\n@@ -0,0 +1 @@\n+y\n"],
+      ["a deletion and an addition of two different paths", patch("a/x b/x", "deleted file mode 100644", "1111111..0000000") + "--- a/x\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n"
+        + patch("a/y b/y", "new file mode 100644", "0000000..2222222") + "--- /dev/null\n+++ b/y\n@@ -0,0 +1 @@\n+y\n"],
+    ];
+    for (const [title, stdout] of notTypeChanges) {
+      it(`does not call ${title} a type change`, async () => {
+        const view = await loadView(loader([], null, { code: 0, stdout }).deps, { ...target, commit: "a".repeat(40) });
+        assert.notDeepEqual(view, { kind: "message", text: "Type changed" });
+      });
+    }
+  });
+
+  describe("in a repository with untracked files named like patterns beside changed tracked files they would match", () => {
+    let repo = "";
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
+    const git = (...args: string[]): string => execFileSync("git", ["-C", repo, ...args], { env, encoding: "utf8" }).trim();
+    const real: Loader = {
+      exec: (command, args = [], options = {}) => new Promise(resolve => {
+        execFile(command, args, { cwd: options.cwd ?? repo, env, encoding: "utf8", maxBuffer: 1 << 26 }, (error, stdout, stderr) => {
+          resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, stdout, stderr });
+        });
+      }),
+      readTextFile: async path => readFileSync(path, "utf8"),
+    };
+
+    before(() => {
+      repo = realpathSync(mkdtempSync(join(tmpdir(), "untracked-patterns-")));
+      execFileSync("git", ["init", "-q", "-b", "main", repo], { env });
+      writeFileSync(join(repo, "a.txt"), "a one\n");
+      writeFileSync(join(repo, "b.txt"), "b one\n");
+      git("add", "."); git("commit", "-q", "-m", "tracked");
+      writeFileSync(join(repo, "a.txt"), "a two\n");
+      writeFileSync(join(repo, "b.txt"), "b two\n");
+      writeFileSync(join(repo, "[ab].txt"), "bracket\nlines\n");
+      writeFileSync(join(repo, "*.txt"), "star\n");
+    });
+    after(() => rmSync(repo, { recursive: true, force: true }));
+
+    const addedLines = async (path: string) => {
+      const view = await loadView(real, { root: repo, path, on: null, seq: 1 });
+      return view.kind === "rows" ? view.rows.flatMap(r => r.kind === "change" ? [[r.left?.text, r.right?.text]] : []) : view;
+    };
+
+    it("shows an untracked [ab].txt's own lines as added, not the change of a.txt or b.txt", async () => {
+      assert.deepEqual(await addedLines("[ab].txt"), [[undefined, "bracket"], [undefined, "lines"]]);
+    });
+
+    it("shows an untracked *.txt's own lines as added, not the change of the tracked files", async () => {
+      assert.deepEqual(await addedLines("*.txt"), [[undefined, "star"]]);
+    });
+  });
+
   describe("in a SHA-256 repository", () => {
     let repo = "";
     const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
@@ -1100,6 +1228,7 @@ describe("loading a file's change in a commit", () => {
       repo = realpathSync(mkdtempSync(join(tmpdir(), "commit-rows-sha256-")));
       execFileSync("git", ["init", "-q", "--object-format=sha256", "-b", "main", repo], { env });
       writeFileSync(join(repo, "a.txt"), "one\ntwo\n");
+      writeFileSync(join(repo, "empty.txt"), "");
       git("add", "."); git("commit", "-q", "-m", "root");
     });
     after(() => rmSync(repo, { recursive: true, force: true }));
@@ -1109,6 +1238,11 @@ describe("loading a file's change in a commit", () => {
       assert.equal(id.length, 64);
       const view = await loadView(real, { root: repo, path: "a.txt", on: null, seq: 1, commit: id });
       assert.deepEqual(view.kind === "rows" ? view.rows.flatMap(r => r.kind === "change" ? [[r.left?.text, r.right?.text]] : []) : view, [[undefined, "one"], [undefined, "two"]]);
+    });
+
+    it("shows an empty file added in the root commit as an empty rows view", async () => {
+      const view = await loadView(real, { root: repo, path: "empty.txt", on: null, seq: 1, commit: git("rev-parse", "HEAD") });
+      assert.deepEqual(view, { kind: "rows", rows: [] });
     });
   });
 });

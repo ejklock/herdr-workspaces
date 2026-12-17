@@ -36,18 +36,21 @@ export function commitTooltip({ subject, author, time }: { subject: string; auth
 
 const TOOLTIP_WIDTH = 36;
 
-/** Words joined into lines of at most `width` characters, breaking at spaces; a word longer than a line is cut at `width` and its rest starts the next line. */
+/**
+ * Words joined into lines of at most `width` characters, breaking at spaces; a word longer than a line is cut at `width` and its rest starts the next line.
+ * A character is a code point, so a cut never falls inside a surrogate pair (`Intl.Segmenter` is not relied on, as the Herdr host may lack it).
+ */
 function wrapWords(text: string, width: number): string[] {
-  const lines: string[] = [];
-  let line = "";
-  for (const word of text.split(/\s+/).filter(w => w !== "")) {
-    if (line !== "" && line.length + 1 + word.length <= width) { line += ` ${word}`; continue; }
-    if (line !== "") lines.push(line);
-    let rest = word;
+  const lines: string[][] = [];
+  let line: string[] = [];
+  for (const chars of text.split(/\s+/).filter(w => w !== "").map(w => Array.from(w))) {
+    if (line.length > 0 && line.length + 1 + chars.length <= width) { line.push(" ", ...chars); continue; }
+    if (line.length > 0) lines.push(line);
+    let rest = chars;
     while (rest.length > width) { lines.push(rest.slice(0, width)); rest = rest.slice(width); }
     line = rest;
   }
-  return line === "" ? lines : [...lines, line];
+  return (line.length === 0 ? lines : [...lines, line]).map(l => l.join(""));
 }
 
 /** The text `git log --format=%cr` prints for a commit made at `seconds` (Unix time) when it is `nowSeconds`: seconds under 90 s, minutes under 90 min, hours under 36 h, days under 14 days, weeks under 70 days, months under a year, then years with the months left over until five years; a time after now is "in the future". */

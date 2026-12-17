@@ -158,4 +158,25 @@ describe("a commit row's tooltip", () => {
   it("keeps a subject of exactly 36 characters on one line", () => {
     assert.deepEqual(linesOf("a".repeat(36)), ["a".repeat(36), byline]);
   });
+
+  it("cuts a word of 37 characters at 36", () => {
+    assert.deepEqual(linesOf("a".repeat(37)), ["a".repeat(36), "a", byline]);
+  });
+
+  it("counts an emoji as one character, so a word of 21 characters stays whole and splits no surrogate pair", () => {
+    const word = "a" + "😀".repeat(20);
+    assert.deepEqual(linesOf(word), [word, byline]);
+    assert.equal(word.length, 41);
+  });
+
+  it("cuts a word of emoji after 36 characters, never inside a surrogate pair", () => {
+    const lines = linesOf("a" + "😀".repeat(40));
+    assert.deepEqual(lines, ["a" + "😀".repeat(35), "😀".repeat(5), byline]);
+    for (const line of lines) assert.doesNotMatch(line, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+  });
+
+  it("fits words on a line by their length in characters", () => {
+    const wide = "😀".repeat(17);
+    assert.deepEqual(linesOf(`${wide} ${wide}`), [`${wide} ${wide}`, byline]);
+  });
 });
