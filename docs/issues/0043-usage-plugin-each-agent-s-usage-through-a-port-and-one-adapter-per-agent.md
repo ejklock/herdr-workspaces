@@ -24,6 +24,7 @@ Implements [ADR 0009](../adr/0009-agent-usage-reaches-herdr-through-one-snapshot
 - 2026-12-16 (owner) each adapter writes one file per Herdr terminal on the agent's machine (`HC_TERMINAL_ID` names it), read by the plugin through `exec(…, {on: machine})` only while a consumer shows that agent. Not taken: a terminal label.
 - 2026-12-16 (owner) the first delivery shows usage only in the bar above the chat's input. Not taken: in the sidebar's agent cards; in the status bar.
 - 2026-12-16 (owner) the plugin is built as ports and adapters so more harnesses join later. Not taken: one reader per agent inside the Herdr mod.
+- 2026-12-17 (session, cheap, from the first slice's review) `usage.want` stays one list per window: the chat is its only consumer in this issue. A second consumer (for example the sidebar's agent cards) would replace the chat's list, so the issue that adds one makes the key hold one list per consumer. Not taken: one list per consumer now, for a consumer that does not exist.
 
 ### Acceptance
 

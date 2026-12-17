@@ -42,6 +42,8 @@
     "plugins/chat/bin/install-files",
     "plugins/chat/mods/chat/",
     "plugins/chat/mods/chat-view/",
+    "plugins/usage/bin/install-files",
+    "plugins/usage/mods/usage/",
     "!**/*.test.js",
     "!**/*.d.ts",
     "!**/jsconfig.json"
@@ -54,7 +56,7 @@
     "plugins/*"
   ],
   "scripts": {
-    "prepack": "npm run build --workspace plugins/editor && npm run build --workspace plugins/chat",
+    "prepack": "npm run build --workspace plugins/editor && npm run build --workspace plugins/chat && npm run build --workspace plugins/usage",
     "test": "node --test bin mods && npm test --workspaces --if-present"
   }
 }

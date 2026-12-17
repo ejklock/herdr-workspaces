@@ -30,7 +30,7 @@ afterEach(() => {
 
 test("the launcher run through an npm bin link installs from the package folder", () => {
   const home = scratchDir("launcher-home-");
-  const run = spawnSync(linkedLauncher(), ["--without", "editor", "--without", "chat", home], { encoding: "utf8" });
+  const run = spawnSync(linkedLauncher(), ["--without", "editor", "--without", "chat", "--without", "usage", home], { encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
   assert.ok(existsSync(join(home, "mods", "workspaces", "main.js")));
   assert.ok(existsSync(join(home, "layouts", "Workspaces.json")));

@@ -13,7 +13,7 @@ function packedPaths() {
   return JSON.parse(run.stdout)[0].files.map(file => file.path);
 }
 
-test("the npm package carries both installers, the launcher, the layout and every mod", () => {
+test("the npm package carries every installer, the launcher, the layout and every mod", () => {
   const paths = packedPaths();
   for (const path of [
     "bin/install",
@@ -40,6 +40,9 @@ test("the npm package carries both installers, the launcher, the layout and ever
     "plugins/chat/mods/chat-view/bot.svg",
     "plugins/chat/mods/chat-view/square-terminal.svg",
     "plugins/chat/mods/chat-view/LICENSE-lucide.txt",
+    "plugins/usage/bin/install-files",
+    "plugins/usage/mods/usage/mod.json",
+    "plugins/usage/mods/usage/main.js",
     "LICENSE",
     "README.md",
   ]) {
@@ -48,12 +51,13 @@ test("the npm package carries both installers, the launcher, the layout and ever
 });
 
 test("the npm package carries no tests, type files, plugin sources or leftover mods", () => {
-  const unwanted = /\.test\.[jt]s$|\.d\.ts$|(^|\/)jsconfig\.json$|(^|\/)\.|^plugins\/(editor|chat)\/(src|tests|types|coverage)\/|\/my-[a-z]+\/|^docs\/|^preview\.png$/;
+  const unwanted = /\.test\.[jt]s$|\.d\.ts$|(^|\/)jsconfig\.json$|(^|\/)\.|^plugins\/(editor|chat|usage)\/(src|tests|types|coverage)\/|\/my-[a-z]+\/|^docs\/|^preview\.png$/;
   assert.deepEqual(packedPaths().filter(path => unwanted.test(path)), []);
 });
 
-test("packing builds both plugins", () => {
+test("packing builds every plugin", () => {
   const prepack = JSON.parse(readFileSync(join(repo, "package.json"), "utf8")).scripts.prepack;
   assert.match(prepack, /npm run build --workspace plugins\/editor/);
   assert.match(prepack, /npm run build --workspace plugins\/chat/);
+  assert.match(prepack, /npm run build --workspace plugins\/usage/);
 });

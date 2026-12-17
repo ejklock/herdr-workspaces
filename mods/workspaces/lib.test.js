@@ -1170,13 +1170,13 @@ test("window shared: the four window keys win over the main home's text", () => 
   assert.deepEqual([result.layout, result["workspaces.active"], result["workspaces.home"], result["workspaces.focus-first"]], ["Workspaces", "a", "/h", true]);
 });
 
-const planInput = { userHome: "/Users/x", mainHome: "/Users/x/.config/herdr-app", id: "acme", appHome: "/Users/x/.config/herdr-app", present: ["mods/editor", "mods/editor-files", "mods/editor-changes", "mods/editor-diff", "mods/editor-search", "mods/chat", "mods/chat-view", "mods/auto-tabs", "layouts/.state", "themes", "keys.json", "settings.json"] };
+const planInput = { userHome: "/Users/x", mainHome: "/Users/x/.config/herdr-app", id: "acme", appHome: "/Users/x/.config/herdr-app", present: ["mods/editor", "mods/editor-files", "mods/editor-changes", "mods/editor-diff", "mods/editor-search", "mods/chat", "mods/chat-view", "mods/usage", "mods/auto-tabs", "layouts/.state", "themes", "keys.json", "settings.json"] };
 const WIN = "/Users/x/.config/herdr-app-windows/acme";
 const targetsOf = (step) => [step.paths, step.to, step.path].flat().filter((p) => typeof p === "string");
 
 test("open plan: checks the window is not running, makes folders, mirrors, writes shared state, then launches", () => {
   const plan = openPlan(planInput);
-  assert.deepEqual(plan.map((s) => s.kind), ["running", "folders", "removeFolders", "remove", ...Array(14).fill("mirror"), "shared", "launch"]);
+  assert.deepEqual(plan.map((s) => s.kind), ["running", "folders", "removeFolders", "remove", ...Array(15).fill("mirror"), "shared", "launch"]);
   assert.equal(plan[0].socket, `${WIN}/herdr-app.sock`);
   assert.deepEqual(plan.filter((s) => s.kind === "mirror").map((s) => [s.from, s.to, s.dir]), [
     ["/Users/x/.config/herdr-app/mods/workspaces", `${WIN}/mods/workspaces`, true],
@@ -1187,6 +1187,7 @@ test("open plan: checks the window is not running, makes folders, mirrors, write
     ["/Users/x/.config/herdr-app/mods/editor-search", `${WIN}/mods/editor-search`, true],
     ["/Users/x/.config/herdr-app/mods/chat", `${WIN}/mods/chat`, true],
     ["/Users/x/.config/herdr-app/mods/chat-view", `${WIN}/mods/chat-view`, true],
+    ["/Users/x/.config/herdr-app/mods/usage", `${WIN}/mods/usage`, true],
     ["/Users/x/.config/herdr-app/mods/auto-tabs", `${WIN}/mods/auto-tabs`, true],
     ["/Users/x/.config/herdr-app/layouts/Workspaces.json", `${WIN}/layouts/Workspaces.json`, false],
     ["/Users/x/.config/herdr-app/layouts/.state", `${WIN}/layouts/.state`, true],
@@ -1217,11 +1218,11 @@ test("open plan: the auto-tabs mod is mirrored as a folder only when present, an
   assert.ok(!OPTIONAL_WINDOW_SOURCES.includes("layouts/Workspaces.json"));
   const without = openPlan({ ...planInput, present: planInput.present.filter((p) => p !== "mods/auto-tabs") });
   assert.ok(!without.some((s) => s.to === `${WIN}/mods/auto-tabs`));
-  assert.equal(without.filter((s) => s.kind === "mirror").length, 13);
+  assert.equal(without.filter((s) => s.kind === "mirror").length, 14);
 });
 
-test("open plan: every mod the mirrored layout names is probed as optional, the editor's search and the chat's two included", () => {
-  for (const mod of ["mods/editor-search", "mods/chat", "mods/chat-view"]) {
+test("open plan: every mod the mirrored layout names is probed as optional, the editor's search, the chat's two and the usage mod included", () => {
+  for (const mod of ["mods/editor-search", "mods/chat", "mods/chat-view", "mods/usage"]) {
     assert.ok(OPTIONAL_WINDOW_SOURCES.includes(mod), mod);
     const without = openPlan({ ...planInput, present: planInput.present.filter((p) => p !== mod) });
     assert.ok(!without.some((s) => s.to === `${WIN}/${mod}`), mod);
@@ -1232,7 +1233,7 @@ test("open plan: the layout clicks folder is optional and only listed when prese
   assert.ok(OPTIONAL_WINDOW_SOURCES.includes("layouts/.state"));
   const without = openPlan({ ...planInput, present: planInput.present.filter((p) => p !== "layouts/.state") });
   assert.ok(!without.some((s) => s.to === `${WIN}/layouts/.state`));
-  assert.equal(without.filter((s) => s.kind === "mirror").length, 13);
+  assert.equal(without.filter((s) => s.kind === "mirror").length, 14);
 });
 
 test("open plan: the earlier lower-case layout file is removed before the mirror copies the new one", () => {
