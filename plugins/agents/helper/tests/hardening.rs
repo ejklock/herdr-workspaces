@@ -361,14 +361,29 @@ fn usage_counts_no_message_on_a_line_without_a_request_id() {
 
 const CANT_TELL: &str = "can't tell\n";
 
-/// A process that lives for the test with only the environment given, and field 22 of its stat.
+/// How the system tells when a process started, as Claude Code records it in `procStart`: field 22 of the process's
+/// stat file on Linux.
+#[cfg(target_os = "linux")]
+fn start_of(pid: u32) -> String {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).expect("the process has a stat file");
+    stat.rsplit_once(") ").expect("the stat file names the command").1.split(' ').nth(19).expect("field 22 exists").to_string()
+}
+
+/// How the system tells when a process started, as Claude Code records it in `procStart`: the text of
+/// `ps -o lstart=` in the system's time zone.
+#[cfg(target_os = "macos")]
+fn start_of(pid: u32) -> String {
+    let output = Command::new("/bin/ps").args(["-o", "lstart=", "-p", &pid.to_string()]).env_clear().env("LC_ALL", "C").output().expect("ps starts");
+    String::from_utf8(output.stdout).expect("ps prints text").trim().to_string()
+}
+
+/// A process that lives for the test with only the environment given, and when the system says it started.
 fn sleeper_with(environment: &[(String, String)]) -> (Child, String) {
     let mut command = Command::new("sleep");
     command.arg("30").stdin(Stdio::null()).env_clear().env("PATH", std::env::var_os("PATH").unwrap_or_default());
     command.envs(environment.iter().map(|(key, value)| (key, value)));
     let child = command.spawn().expect("sleep starts");
-    let stat = fs::read_to_string(format!("/proc/{}/stat", child.id())).expect("the process has a stat file");
-    let start = stat.rsplit_once(") ").expect("the stat file names the command").1.split(' ').nth(19).expect("field 22 exists").to_string();
+    let start = start_of(child.id());
     (child, start)
 }
 
@@ -436,10 +451,14 @@ fn bind_cant_tell_when_the_transcript_is_a_symlink_to_another_transcript_inside_
 }
 
 /// Twelve variables of 100 KiB, which sort before `CLAUDE_CONFIG_DIR` and `HOME`, so the two names lie past 1 MiB.
+#[cfg(target_os = "linux")]
 fn padding() -> Vec<(String, String)> {
     (0..12).map(|index| (format!("A_PADDING_{index:02}"), "x".repeat(100 * 1024))).collect()
 }
 
+/// Linux only: it starts a process with twelve 100 KiB variables and `/proc/<pid>/environ` is read up to a 1 MiB cap.
+/// Whether macOS starts such a process is not known; its cap is covered by the unit tests of `bind_macos`.
+#[cfg(target_os = "linux")]
 #[test]
 fn bind_does_not_read_a_process_environment_past_one_mebibyte() {
     let root = Scratch::new();

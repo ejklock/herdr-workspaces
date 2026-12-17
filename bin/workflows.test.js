@@ -162,3 +162,65 @@ test("the release job's install check requires the four installed binaries and t
   for (const target of helperTargets) assert.ok(check.includes(`helpers/reader-helper/\${helper_version}/${target}/reader-helper`), target);
   assert.ok(check.includes("helpers/reader-helper/${helper_version}/manifest.json"));
 });
+
+const helper = readFileSync(join(github, "workflows", "helper.yml"), "utf8");
+
+// The lines of a top-level key of helper.yml, from `<key>:` to the next top-level key.
+function helperSection(key) {
+  const lines = helper.split("\n");
+  const start = lines.findIndex(line => line.startsWith(`${key}:`));
+  assert.notEqual(start, -1, `helper.yml has no ${key}`);
+  const length = lines.slice(start + 1).findIndex(line => /^\S/.test(line));
+  return lines.slice(start, length === -1 ? undefined : start + 1 + length).join("\n");
+}
+
+// The quoted or bare list items under a trigger such as `paths:`.
+function listUnder(text, key) {
+  const lines = text.split("\n");
+  const start = lines.findIndex(line => line.trim() === `${key}:`);
+  assert.notEqual(start, -1, `no ${key} list`);
+  const indent = lines[start].search(/\S/);
+  const items = [];
+  for (const line of lines.slice(start + 1)) {
+    const item = line.match(/^\s*- (.*)$/);
+    if (!item || line.search(/\S/) <= indent) break;
+    items.push(item[1].replace(/^"(.*)"$/, "$1"));
+  }
+  return items;
+}
+
+test("helper.yml runs on pull requests and on pushes to main that touch the helper or the workflow", () => {
+  const triggers = helperSection("on");
+  const paths = ["plugins/agents/helper/**", ".github/workflows/helper.yml"];
+  const pullRequest = triggers.slice(triggers.indexOf("  pull_request:"), triggers.indexOf("  push:"));
+  const push = triggers.slice(triggers.indexOf("  push:"));
+  assert.ok(pullRequest.startsWith("  pull_request:") && push.startsWith("  push:"), "both triggers are there");
+  assert.deepEqual(listUnder(pullRequest, "paths"), paths);
+  assert.deepEqual(listUnder(push, "paths"), paths);
+  assert.deepEqual(listUnder(push, "branches"), ["main"]);
+  assert.doesNotMatch(triggers, /^ {2}(?!pull_request:|push:)\w/m, "no other trigger");
+});
+
+test("helper.yml reads the repository and nothing else", () => {
+  assert.equal(helperSection("permissions").trimEnd(), "permissions:\n  contents: read");
+  assert.doesNotMatch(helper, /^ {4,}permissions:/m);
+});
+
+test("helper.yml tests the crate with the pinned Rust version on ubuntu-24.04 and macos-15", () => {
+  const job = helperSection("jobs");
+  assert.deepEqual(listUnder(job, "runner"), ["ubuntu-24.04", "macos-15"]);
+  assert.match(job, /runs-on: \$\{\{ matrix\.runner \}\}/);
+  assert.match(job, /RUST_VERSION: "?1\.99\.1"?/);
+  assert.match(job, /rustup toolchain install "\$\{RUST_VERSION\}"/);
+  assert.match(job, /rustup default "\$\{RUST_VERSION\}"/);
+  assert.match(job, /working-directory: plugins\/agents\/helper\n\s+run: cargo test --locked$/m);
+});
+
+test("helper.yml checks the repository out without leaving the token in its git config", () => {
+  assert.match(helperSection("jobs"), /uses: actions\/checkout@[0-9a-f]{40} # v\d[\d.]*\n\s+with:\n\s+persist-credentials: false\n/);
+});
+
+test("helper.yml pins the same Rust version as the release workflow's helper job", () => {
+  const version = text => text.match(/RUST_VERSION: "?([\d.]+)"?/)?.[1];
+  assert.equal(version(helper), version(jobText("helper")));
+});

@@ -70,19 +70,56 @@ the session id and then the transcript's path, or the single line `can't tell` (
 - The config folder is `ROOT` when given (absolute, no control character). Without it, it comes from the process's own
   environment: `CLAUDE_CONFIG_DIR` when the process has it (it must be absolute; a relative or empty one is `can't
   tell`, never replaced by `HOME`), else `HOME` plus `/.claude`. Only those two variables are read, only from the first
-  1 MiB of `/proc/<pid>/environ` (an entry the cap cuts is dropped), only when `/proc/<pid>` belongs to the helper's own
+  1 MiB of `/proc/<pid>/environ` (an entry the cap cuts is dropped; macOS reads them differently, below), only when `/proc/<pid>` belongs to the helper's own
   user, and they are never printed. `/proc/<pid>` is opened once and `stat` and `environ` are read through that open
   folder, so the owner check and the reads are about one process even if its pid is reused meanwhile. The config
   folder must be an absolute folder (no control character) with a `projects` folder, checked before any file under
   it is read.
-- The session file's `pid` must be the asked one, its `procStart` must equal field 22 of `/proc/<pid>/stat`, and its
+- The session file's `pid` must be the asked one, its `procStart` must equal field 22 of `/proc/<pid>/stat` (on macOS,
+  the `ps` start text, below), and its
   `sessionId` must be a UUID.
 - The transcript is `<config folder>/projects/<folder>/<id>.jsonl`, read by name in each project folder of `projects`;
   a symlink as a project folder or as the transcript is not followed. A session with no transcript yet, or with the
   file in two project folders, is `can't tell`; the caller asks again later.
 
-It reads `/proc`, so it answers on Linux only; on macOS it is always `can't tell`. `PID` is a plain number from 1 to
-4194304; anything else, or a `ROOT` that is not absolute, is exit 2.
+#### On macOS
+
+There is no `/proc`, so the same facts come from `ps` and `sysctl`, both for a process of the helper's own user only (any
+other, or one that is not running, is `can't tell`):
+
+- Owner and start: `/bin/ps -o uid=,lstart= -p PID`, run by absolute path with an argument array. The owner must be
+  the helper's user, checked before the environment is read and again at every `ps` run. `procStart` must be the start
+  text `ps` gives under any one of three settings, tried in this order until one matches: (1) `LC_ALL=C` and
+  `TZ=UTC`; (2) `LC_ALL=C` and the process's own `TZ`; (3) the process's own `LC_ALL`, `LC_TIME`, `LANG` and `TZ`.
+  `ps` runs with only the variables of the setting, so one the process does not have is absent, never inherited from
+  the helper. The texts are compared word for word with runs of spaces counted as one (`ps` pads a one-digit day with
+  two spaces); a second off is `can't tell` under every setting. The owner is read through `ps` and the start time as
+  text, rather than from `sysctl`'s `kinfo_proc`, because that structure's offsets cannot be checked without a Mac.
+- Environment: `sysctl` `KERN_PROCARGS2` (`{CTL_KERN, 49, pid}`) is asked for 1 MiB plus 64 KiB (room for the argument
+  count, the path and page rounding); a process with more makes the call fail. The arguments are skipped and only the
+  first 1 MiB of the environment is read, as on Linux (an entry the cap cuts is dropped), keeping only
+  `CLAUDE_CONFIG_DIR`, `HOME`, `TZ`, `LC_ALL`, `LC_TIME` and `LANG` (a name that only starts with one of them, such as
+  `LANGUAGE`, is not), never printed. The last four are read even when `ROOT` is given, because the start text depends
+  on them. A process whose `argv[0]` is empty loses its first environment entry, which fails safe; Claude Code's is never
+  empty. The two calls into the system's C library (`sysctl` and `getuid`) are the crate's only `unsafe` code, declared
+  by hand because the crate has no `libc` dependency.
+- The config folder and everything after it work as on Linux.
+
+Premise, not yet checked against a real macOS session file: Claude Code writes `procStart` there as the text of
+`ps -o lstart=` for its own pid (for example `Mon Nov 23 05:12:03 2026`), written under one of the three settings above.
+That it is this text is taken from two third-party projects that read the same file (kt81/banto issue 6,
+minchenlee/flockbook pull request 34); which locale and zone it is written in is not known (banto's issue guesses
+`LC_ALL=C TZ=UTC` from strings in the Linux and Windows binaries, while a Mac's own `ps` prints in the inherited locale
+and zone), hence the three. If a real file matches none of them, macOS binding answers `can't tell` for every process
+until the settings are changed.
+
+Where the tests run: the parsers (the `KERN_PROCARGS2` buffer, the `ps` line, the start comparison) are plain unit tests
+that run everywhere. The `bind` tests of `tests/cli.rs` and `tests/hardening.rs` use a `sleep` child and its start as
+the system reports it (field 22 of `stat` on Linux, `ps -o lstart=` on macOS); the `/proc` stand-in tests and the test
+that starts a process with over 1 MiB of environment are Linux only (the macOS cap is a unit test). They run on `ubuntu-24.04` and `macos-15` in `.github/workflows/helper.yml` for every
+pull request and push to `main` that touches the helper, and on all four targets in the release workflow.
+
+`PID` is a plain number from 1 to 4194304; anything else, or a `ROOT` that is not absolute, is exit 2.
 
 ## Paths
 
