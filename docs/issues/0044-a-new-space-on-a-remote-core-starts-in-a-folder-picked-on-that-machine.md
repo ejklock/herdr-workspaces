@@ -14,18 +14,15 @@ The sidebar's "+" already makes a space on the active workspace's core, an SSH m
 
 - "New space from folder…" is offered for every core of the active workspace, local or remote.
 - On a remote core it opens a folder chooser of our own: it lists the folders of that machine through `exec(…, { on: machine })`, starting at the machine's home, and makes the space with `space.new { machine, folder }`.
+- The chooser hides folders whose name starts with a dot, with a "Show hidden" toggle, and marks folders that hold a `.git` with an icon.
 - On this computer the system picker stays as it is.
-- Out: choosing a machine other than the active workspace's core (the "+" keeps its 0002 rule), creating or renaming folders, file previews.
-
-Not yet specified (asked before the slice that needs it):
-
-- Whether hidden folders are listed, and whether git repositories get a mark.
-- Recent folders per machine.
+- Out: choosing a machine other than the active workspace's core (the "+" keeps its 0002 rule), creating or renaming folders, file previews, recent folders per machine (a later slice).
 
 ### Decision
 
 - 2026-12-17 owner: a remote folder chooser, listed through `exec` on the machine. Not taken: a "New space on machine…" item that picks any connected machine (it would bend issue 0002's rule that a space on a machine no workspace names shows nowhere); both together; treating it as a bug only.
 - 2026-12-17 (session, from the owner's `hc machine ls --json` on the computer that runs the window) the rule `target == "sh -c"` for "this computer", here and in `plugins/editor/src/kernel/machines.ts`, holds from the window's side and does not change. The window's computer lists its own workspace cores as `target: "sh -c"`, `via: true`, `host` its own name, and the cores on dev-home as SSH machines (`target: "dev-home"`, `via: false`, `session` the core's name, for example `dev-home-planet-argon` with `session: "planet-argon"`). The dev-home view of those cores (`target: "sh -c"`, `host: "dev-home"`) is the same core seen from its own machine: both sides give it the same `id`. So a space on a dev-home workspace core is a remote core for the window, and the chooser lists its folders through `exec(…, { on: machine })`.
+- 2026-12-17 owner: the remote chooser hides folders whose name starts with a dot behind a "Show hidden" toggle, marks folders holding a `.git` with an icon (checked in the same `exec` as the listing), and opens at the machine's home with no recent folders in the first version. Not taken: listing hidden folders always; hiding them with no toggle; no git mark; recent folders per machine in the first version (a later slice).
 
 ### Acceptance
 
