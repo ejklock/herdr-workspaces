@@ -9,7 +9,7 @@ timestamp: 2026-12-17T02:43:21Z
 ## 0043. Usage plugin: each agent's usage through a port and one adapter per agent
 
 
-Implements [ADR 0009](../adr/0009-agent-usage-reaches-herdr-through-one-snapshot-port-with-an-adapter-per-agent.md). The chat's usage bar (issue 0038) needs each agent's context, tokens, cache, cost and limits; the owner asked for a usage plugin for Claude Code, Pi and OpenCode, built as ports and adapters so more harnesses join later, taking the owner's `token-usage` Claude Code mod (`claude-usage-mod`) as the design reference.
+Implements [ADR 0009](../adr/0009-agent-usage-reaches-herdr-through-one-snapshot-port-with-a-reader-per-agent-and-nothing-installed-in-it.md). The chat's usage bar (issue 0038) needs each agent's context, tokens, cache, cost and limits; the owner asked for a usage plugin for Claude Code, Pi and OpenCode, built as ports and adapters so more harnesses join later, taking the owner's `token-usage` Claude Code mod (`claude-usage-mod`) as the design reference.
 
 ### Scope
 
@@ -25,6 +25,9 @@ Implements [ADR 0009](../adr/0009-agent-usage-reaches-herdr-through-one-snapshot
 - 2026-12-16 (owner) the first delivery shows usage only in the bar above the chat's input. Not taken: in the sidebar's agent cards; in the status bar.
 - 2026-12-16 (owner) the plugin is built as ports and adapters so more harnesses join later. Not taken: one reader per agent inside the Herdr mod.
 - 2026-12-17 (session, cheap, from the first slice's review) `usage.want` stays one list per window: the chat is its only consumer in this issue. A second consumer (for example the sidebar's agent cards) would replace the chat's list, so the issue that adds one makes the key hold one list per consumer. Not taken: one list per consumer now, for a consumer that does not exist.
+
+- 2026-12-17 (owner) Claude Code's 5-hour and weekly limits come from a `get_usage` control request to the user's own signed-in `claude` on the agent's machine (as Heeler's `plugin/src/usage/claude-limits.js` and t3code's `apps/server/src/provider/claudeUsageLimits.ts` do), run every few minutes while a consumer shows that agent; Herdr never touches the sign-in. Not taken: no limits for now; a `statusLine` command of ours.
+- 2026-12-17 (owner, after Heeler and an advisor's review, /tmp/claude-1000/advisor-no-install.md) nothing is installed into the agents. Each harness's adapter is a reader on the Herdr side that runs on the agent's machine through `exec`: it binds a terminal to its session only on exact evidence (Claude Code: the `claude` process in the terminal's foreground tree and its `sessions/<pid>.json`, accepted when its `procStart` matches the live process; Pi: the session flag in its argv), else shows a "Choose a conversation" list, never a guess; it reads usage from the agent's own files (Claude's `cost-state` line or per-message usage deduplicated by message and request id and checkpointed; Pi's and OpenCode's recorded cost). Live reads are one exec per machine that waits until a wanted file grows (about 100 ms) or about 15 s, and only while something shown is live. `get_usage` runs with no session persistence and no hooks. Not taken: installing hooks, an extension and a plugin through `herdr-workspaces agents install`; a long-lived reader process behind a localhost TCP port; polling only on status changes.
 
 ### Acceptance
 
