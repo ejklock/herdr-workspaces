@@ -12,6 +12,7 @@
 * [0039 — Rename to Herdr ADE and make its first screen sell it](0039-rename-to-herdr-ade-and-make-its-first-screen-sell-it.md) - open
 * [0040 — Editor icons are Lucide SVGs instead of text characters](0040-editor-icons-are-lucide-svgs-instead-of-text-characters.md) - open
 * [0041 — Agent cards in the sidebar as t3code shows them](0041-agent-cards-in-the-sidebar-as-t3code-shows-them.md) - open
+* [0044 — A new space on a remote core starts in a folder picked on that machine](0044-a-new-space-on-a-remote-core-starts-in-a-folder-picked-on-that-machine.md) - open
 
 ## Closed
 
