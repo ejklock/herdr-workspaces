@@ -114,7 +114,11 @@ and zone), hence the three. If a real file matches none of them, macOS binding a
 until the settings are changed.
 
 Where the tests run: the parsers (the `KERN_PROCARGS2` buffer, the `ps` line, the start comparison) are plain unit tests
-that run everywhere. The `bind` tests of `tests/cli.rs` and `tests/hardening.rs` use a `sleep` child and its start as
+that run everywhere. The macOS code is also tested one step at a time on a real process (in `bind_macos`): what `ps` prints and how it is read,
+the owner, what `sysctl` answers, the argument count and path at the start of its buffer, the variables in it, and the
+whole `start_and_root`, so a failing run names the step. The `bind` tests of `tests/cli.rs` and `tests/hardening.rs`
+use a child (`sleep` on Linux, the test program run again to hold still on macOS, as Claude Code is not a system
+binary) and its start as
 the system reports it (field 22 of `stat` on Linux, `ps -o lstart=` on macOS); the `/proc` stand-in tests and the test
 that starts a process with over 1 MiB of environment are Linux only (the macOS cap is a unit test). They run on `ubuntu-24.04` and `macos-15` in `.github/workflows/helper.yml` for every
 pull request and push to `main` that touches the helper, and on all four targets in the release workflow.

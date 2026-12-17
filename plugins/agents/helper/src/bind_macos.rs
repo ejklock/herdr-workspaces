@@ -101,6 +101,13 @@ pub fn own_uid() -> u32 {
 /// running.
 #[cfg(target_os = "macos")]
 fn ps_line(pid: u64, environment: &[(&'static str, String)]) -> Option<(u32, String)> {
+    parse_ps(&ps_output(pid, environment)?)
+}
+
+/// What `ps -o uid=,lstart= -p pid` prints in an environment of only `environment`; none when it fails, as it does for
+/// a pid that is not running.
+#[cfg(target_os = "macos")]
+fn ps_output(pid: u64, environment: &[(&'static str, String)]) -> Option<String> {
     use std::process::{Command, Stdio};
     let mut command = Command::new("/bin/ps");
     command.args(["-o", "uid=,lstart=", "-p"]).arg(pid.to_string()).env_clear().envs(environment.iter().map(|(name, value)| (name, value)));
@@ -108,26 +115,48 @@ fn ps_line(pid: u64, environment: &[(&'static str, String)]) -> Option<(u32, Str
     if !output.status.success() {
         return None;
     }
-    parse_ps(std::str::from_utf8(&output.stdout).ok()?)
+    String::from_utf8(output.stdout).ok()
 }
 
-/// The arguments and environment of `pid` as the kernel gives them, when it gives them (to its own user, whole or not
-/// at all).
+/// One `KERN_PROCARGS2` call for `pid`: with a `buffer`, the bytes it wrote there; with none, how many bytes it
+/// would write.
+#[cfg(target_os = "macos")]
+fn call_procargs2(pid: u64, buffer: Option<&mut [u8]>) -> std::io::Result<usize> {
+    let pid = i32::try_from(pid).map_err(|_| std::io::ErrorKind::InvalidInput)?;
+    let mut name = [system::CTL_KERN, system::KERN_PROCARGS2, pid];
+    let name_length = u32::try_from(name.len()).map_err(|_| std::io::ErrorKind::InvalidInput)?;
+    let (old, mut length) = match buffer {
+        Some(buffer) => (buffer.as_mut_ptr().cast(), buffer.len()),
+        None => (std::ptr::null_mut(), 0),
+    };
+    // SAFETY: `name` holds the `name_length` integers the call reads. `old` is either null with `length` 0, or the
+    // start of a buffer that is writable for `length` bytes, which the call lowers to what it wrote. No new value is
+    // passed in (a null pointer and a length of 0), and nothing is read back after the call except what it wrote.
+    let status = unsafe { system::sysctl(name.as_mut_ptr(), name_length, old, &mut length, std::ptr::null_mut(), 0) };
+    if status != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(length)
+}
+
+/// The arguments and environment of `pid` as the kernel gives them, in a buffer of the size the kernel says they
+/// take; an error when it refuses, or when they take more than `LARGEST_ARGUMENTS`.
+#[cfg(target_os = "macos")]
+fn process_arguments_checked(pid: u64) -> std::io::Result<Vec<u8>> {
+    let size = call_procargs2(pid, None)?;
+    if size > system::LARGEST_ARGUMENTS {
+        return Err(std::io::ErrorKind::OutOfMemory.into());
+    }
+    let mut buffer = vec![0_u8; size];
+    let length = call_procargs2(pid, Some(&mut buffer))?;
+    buffer.truncate(length);
+    Ok(buffer)
+}
+
+/// The arguments and environment of `pid`, when the kernel gives them (to its own user, whole or not at all).
 #[cfg(target_os = "macos")]
 fn process_arguments(pid: u64) -> Option<Vec<u8>> {
-    let mut name = [system::CTL_KERN, system::KERN_PROCARGS2, i32::try_from(pid).ok()?];
-    let mut buffer = vec![0_u8; system::LARGEST_ARGUMENTS];
-    let name_length = u32::try_from(name.len()).ok()?;
-    let mut length = buffer.len();
-    // SAFETY: `name` holds the `name_length` integers the call reads. `buffer` is writable for `length` bytes and
-    // `length` is that size, which the call lowers to what it wrote. No new value is passed in (a null pointer and a
-    // length of 0), and nothing is read back after the call except `buffer[..length]`.
-    let status = unsafe { system::sysctl(name.as_mut_ptr(), name_length, buffer.as_mut_ptr().cast(), &mut length, std::ptr::null_mut(), 0) };
-    if status != 0 {
-        return None;
-    }
-    buffer.truncate(length);
-    Some(buffer)
+    process_arguments_checked(pid).ok()
 }
 
 /// How the system's own C library is called here: the two functions and the constants they take.
@@ -137,9 +166,9 @@ mod system {
 
     pub const CTL_KERN: c_int = 1;
     pub const KERN_PROCARGS2: c_int = 49;
-    /// The size asked for: 1 MiB, as on Linux, and 64 KiB over it for the argument count, the executable path and
-    /// padding, with room for the kernel to round up to a 16 KiB page. A process with more makes the call fail, which
-    /// is "can't tell". Only the first 1 MiB of the environment is then read (see `wanted_entries`).
+    /// The most read: 1 MiB, as on Linux, and 64 KiB over it for the argument count, the executable path and padding,
+    /// with room for the kernel to round up to a 16 KiB page. A process whose arguments and environment take more is
+    /// "can't tell". Only the first 1 MiB of the environment is then read (see `wanted_entries`).
     pub const LARGEST_ARGUMENTS: usize = (1 << 20) + (64 << 10);
 
     unsafe extern "C" {
@@ -262,25 +291,191 @@ mod tests {
         assert_eq!(wanted_entries(&environment_with_tail_at(cap - 3, &["LC_ALL=C", "TZ=UTC"])), b"HOME=/h\0", "an entry the cap cuts, and what follows it, are dropped");
     }
 
-    /// A process of the test's own user that lives until the test ends it, as its pid.
+    /// The test program itself, started again to do nothing for a while: a process that is not a system binary, for the
+    /// tests that read another process. It does nothing when run on its own.
     #[cfg(target_os = "macos")]
-    fn sleeper() -> (std::process::Child, u64) {
-        let child = std::process::Command::new("sleep").arg("30").stdin(std::process::Stdio::null()).spawn().expect("sleep starts");
-        let pid = u64::from(child.id());
-        (child, pid)
+    #[test]
+    #[ignore = "a process for the tests that read another process; they start it, nobody runs it alone"]
+    fn hold_still() {
+        std::thread::sleep(std::time::Duration::from_secs(30));
+    }
+
+    /// A process that is ended when it goes out of scope, and its pid.
+    #[cfg(target_os = "macos")]
+    struct Live(std::process::Child);
+
+    #[cfg(target_os = "macos")]
+    impl Live {
+        fn pid(&self) -> u64 {
+            u64::from(self.0.id())
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    impl Drop for Live {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    const CONFIG: &str = "/marker/config";
+    #[cfg(target_os = "macos")]
+    const HOME: &str = "/marker/home";
+    #[cfg(target_os = "macos")]
+    const ZONE: &str = "Asia/Kolkata";
+    #[cfg(target_os = "macos")]
+    const LOCALE: &str = "pt_BR.UTF-8";
+    /// The variables a process in these tests has, and nothing else.
+    #[cfg(target_os = "macos")]
+    const OWN_VARIABLES: [(&str, &str); 6] = [("CLAUDE_CONFIG_DIR", CONFIG), ("HOME", HOME), ("TZ", ZONE), ("LC_ALL", LOCALE), ("LC_TIME", LOCALE), ("LANG", LOCALE)];
+
+    /// A process that is not a system binary, holding still, with only `OWN_VARIABLES`, and the number of its arguments.
+    #[cfg(target_os = "macos")]
+    fn own_program() -> (Live, i32) {
+        let arguments = ["--ignored", "--exact", "bind::bind_macos::tests::hold_still"];
+        let child = std::process::Command::new(std::env::current_exe().expect("the test program has a path"))
+            .args(arguments)
+            .env_clear()
+            .envs(OWN_VARIABLES)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("the test program starts");
+        (Live(child), i32::try_from(arguments.len() + 1).expect("a few arguments"))
+    }
+
+    /// A system binary, `/bin/sleep`, holding still, with only `OWN_VARIABLES`, and the number of its arguments.
+    #[cfg(target_os = "macos")]
+    fn system_program() -> (Live, i32) {
+        let child = std::process::Command::new("/bin/sleep").arg("30").env_clear().envs(OWN_VARIABLES).stdin(std::process::Stdio::null()).spawn().expect("sleep starts");
+        (Live(child), 2)
+    }
+
+    /// The names (never the values) of the entries of the environment of a `KERN_PROCARGS2` buffer, to say what was there.
+    #[cfg(target_os = "macos")]
+    fn names_in(buffer: &[u8]) -> Vec<String> {
+        let environment = environment_part(buffer).unwrap_or_default();
+        environment.split(|byte| *byte == 0).map(|entry| String::from_utf8_lossy(entry.split(|byte| *byte == b'=').next().unwrap_or_default()).into_owned()).collect()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn wanted_text() -> String {
+        OWN_VARIABLES.iter().map(|(name, value)| format!("{name}={value}\0")).collect()
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn ps_prints_a_line_for_a_running_process_of_ours() {
+        let (child, _) = own_program();
+        let printed = ps_output(child.pid(), &settings(&[("LC_ALL", "C")]));
+        assert!(printed.as_deref().is_some_and(|text| !text.trim().is_empty()), "ps printed {printed:?}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_line_ps_prints_for_a_process_of_ours_is_read_as_our_user_and_a_start_text_of_words() {
+        let (child, _) = own_program();
+        let printed = ps_output(child.pid(), &settings(&[("LC_ALL", "C")])).unwrap_or_default();
+        let read = parse_ps(&printed);
+        assert_eq!(read.as_ref().map(|(owner, start)| (*owner, start.split(' ').count())), Some((own_uid(), 5)), "ps printed {printed:?}, read as {read:?}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn ps_prints_nothing_for_a_pid_that_is_not_running() {
+        assert_eq!(ps_line(4_000_000, &settings(&[("LC_ALL", "C")])), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn kern_procargs2_answers_for_a_process_of_ours_that_is_not_a_system_binary() {
+        let (child, _) = own_program();
+        let answer = process_arguments_checked(child.pid());
+        assert!(answer.as_ref().is_ok_and(|buffer| buffer.len() > 4), "the kernel answered {:?}", answer.map(|buffer| buffer.len()));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn kern_procargs2_answers_for_a_system_binary_of_ours() {
+        let (child, _) = system_program();
+        let answer = process_arguments_checked(child.pid());
+        assert!(answer.as_ref().is_ok_and(|buffer| buffer.len() > 4), "the kernel answered {:?}", answer.map(|buffer| buffer.len()));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_buffer_of_a_process_that_is_not_a_system_binary_starts_with_its_argument_count_and_its_path() {
+        let (child, arguments) = own_program();
+        let buffer = process_arguments_checked(child.pid()).unwrap_or_default();
+        let argc = buffer.first_chunk::<4>().map(|bytes| i32::from_ne_bytes(*bytes));
+        let program = std::env::current_exe().expect("the test program has a path");
+        let name = program.file_name().expect("the test program has a name").to_string_lossy().into_owned();
+        let head = String::from_utf8_lossy(&buffer[..buffer.len().min(200)]).into_owned();
+        assert_eq!(argc, Some(arguments), "the buffer begins {head:?}");
+        assert!(head.contains(&name), "the name {name} is not at the start of the buffer, which begins {head:?}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_buffer_of_a_system_binary_starts_with_its_argument_count_and_its_path() {
+        let (child, arguments) = system_program();
+        let buffer = process_arguments_checked(child.pid()).unwrap_or_default();
+        let argc = buffer.first_chunk::<4>().map(|bytes| i32::from_ne_bytes(*bytes));
+        assert_eq!(argc, Some(arguments), "the buffer begins {:?}", String::from_utf8_lossy(&buffer[..buffer.len().min(120)]));
+        assert!(buffer.get(4..).is_some_and(|rest| rest.starts_with(b"/bin/sleep")), "the buffer begins {:?}", String::from_utf8_lossy(&buffer[..buffer.len().min(120)]));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_environment_part_of_that_buffer_names_the_variables_the_process_was_given() {
+        let (child, _) = own_program();
+        let buffer = process_arguments_checked(child.pid()).unwrap_or_default();
+        let names = names_in(&buffer);
+        let wanted: Vec<String> = OWN_VARIABLES.iter().map(|(name, _)| name.to_string()).collect();
+        assert!(wanted.iter().all(|name| names.contains(name)), "the environment holds the names {names:?}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_wanted_entries_of_the_buffer_are_the_variables_the_process_was_given() {
+        let (child, _) = own_program();
+        let buffer = process_arguments_checked(child.pid()).unwrap_or_default();
+        let kept = wanted_entries(&buffer);
+        let mut got: Vec<&[u8]> = kept.split(|byte| *byte == 0).filter(|entry| !entry.is_empty()).collect();
+        let text = wanted_text();
+        let mut expected: Vec<&[u8]> = text.as_bytes().split(|byte| *byte == 0).filter(|entry| !entry.is_empty()).collect();
+        got.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(got, expected, "the names in the environment were {:?}", names_in(&buffer));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_config_folder_and_the_start_texts_are_taken_from_a_process_of_ours_with_no_root_given() {
+        let (child, _) = own_program();
+        let own = own_uid();
+        let found = start_and_root(own, child.pid(), None);
+        let root = found.as_ref().map(|(_, root)| root.clone());
+        assert_eq!(root, Some(PathBuf::from(CONFIG)), "start_and_root gave a root: {root:?}");
+        let environment = wanted_entries(&process_arguments_checked(child.pid()).unwrap_or_default());
+        let texts: Vec<Option<String>> = ps_environments(&environment).iter().map(|setting| start_text(own, child.pid(), setting)).collect();
+        assert!(texts.iter().all(Option::is_some), "the start texts under the three settings were {texts:?}");
+        let (started_as, _) = found.expect("the root was found");
+        assert!(texts.iter().flatten().all(|text| started_as(text)), "a start text ps gave was not accepted: {texts:?}");
+        assert!(!started_as("Mon Jan 1 00:00:00 1990"), "a start text that is not the process's was accepted");
     }
 
     #[cfg(target_os = "macos")]
     #[test]
     fn a_process_that_does_not_belong_to_the_asked_user_is_refused_before_its_environment_is_read_and_again_at_every_start_text() {
-        let (mut child, pid) = sleeper();
-        let own = own_uid();
+        let (child, _) = own_program();
+        let (pid, own) = (child.pid(), own_uid());
         let refused_first = start_and_root(own + 1, pid, Some(Path::new("/tmp"))).is_none();
         let accepted_first = start_and_root(own, pid, Some(Path::new("/tmp"))).is_some();
         let refused_at_the_text = start_text(own + 1, pid, &settings(&[("LC_ALL", "C")]));
         let given_at_the_text = start_text(own, pid, &settings(&[("LC_ALL", "C")]));
-        child.kill().expect("sleep is stopped");
-        child.wait().expect("sleep is reaped");
         assert_eq!((refused_first, accepted_first, refused_at_the_text, given_at_the_text.is_some()), (true, true, None, true));
     }
 

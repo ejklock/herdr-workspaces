@@ -377,10 +377,34 @@ fn start_of(pid: u32) -> String {
     String::from_utf8(output.stdout).expect("ps prints text").trim().to_string()
 }
 
+/// The program that lives for the test: `sleep` on Linux. On macOS it is this test program run again to do nothing for a
+/// while (see `hold_still`), because Claude Code is not a system binary and neither should the stand-in be.
+#[cfg(target_os = "linux")]
+fn holder() -> Command {
+    let mut command = Command::new("sleep");
+    command.arg("30");
+    command
+}
+
+#[cfg(target_os = "macos")]
+fn holder() -> Command {
+    let mut command = Command::new(std::env::current_exe().expect("the test program has a path"));
+    command.args(["--ignored", "--exact", "hold_still"]).stdout(Stdio::null());
+    command
+}
+
+/// Only run by `holder`: it does nothing for a while so that another process can be asked about.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "a process for the bind tests; they start it, nobody runs it alone"]
+fn hold_still() {
+    std::thread::sleep(std::time::Duration::from_secs(30));
+}
+
 /// A process that lives for the test with only the environment given, and when the system says it started.
 fn sleeper_with(environment: &[(String, String)]) -> (Child, String) {
-    let mut command = Command::new("sleep");
-    command.arg("30").stdin(Stdio::null()).env_clear().env("PATH", std::env::var_os("PATH").unwrap_or_default());
+    let mut command = holder();
+    command.stdin(Stdio::null()).env_clear().env("PATH", std::env::var_os("PATH").unwrap_or_default());
     command.envs(environment.iter().map(|(key, value)| (key, value)));
     let child = command.spawn().expect("sleep starts");
     let start = start_of(child.id());
