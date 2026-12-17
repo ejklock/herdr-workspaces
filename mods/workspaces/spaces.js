@@ -113,7 +113,7 @@ export default class Spaces extends View {
     openOverlay({ mod: "workspaces", kind: "popup", width: 220, height: newSpacePopupHeight(local ? 2 : 1), props: { role: "menu", tab: "spaces-new", local } });
   }
 
-  // The key command "workspaces:new-space" reaches every copy of this mod; only this role acts on it.
+  // The key command "workspaces.new-space" reaches every copy of this mod; only this role acts on it.
   followCommands(cx) {
     cx.spawn(async () => {
       for (;;) {

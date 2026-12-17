@@ -2,24 +2,28 @@
 # Copies this repository's workspaces mod, its layout and the optional plugins into a Herdr app home.
 # Herdr draws a mod's SVGs and reloads its edits only from real files, so a link would not work; rerun
 # after each change.
-# Usage: bin/install [--without editor] <app home>
+# Usage: bin/install [--without editor] [--without chat] <app home>
 set -eu
 
 usage() {
   echo "$1" >&2
-  echo "usage: bin/install [--without editor] <app home>" >&2
+  echo "usage: bin/install [--without editor] [--without chat] <app home>" >&2
   exit 2
 }
 
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
 with_editor=1
+with_chat=1
 home_arg=
 while [ "$#" -gt 0 ]; do
   case $1 in
     --without)
       [ "$#" -ge 2 ] || usage "--without needs a plugin name"
-      [ "$2" = editor ] || usage "unknown plugin: $2"
-      with_editor=0
+      case $2 in
+        editor) with_editor=0 ;;
+        chat) with_chat=0 ;;
+        *) usage "unknown plugin: $2" ;;
+      esac
       shift 2
       ;;
     -*) usage "unknown option: $1" ;;
@@ -34,6 +38,7 @@ done
 
 home=$(cd "$home_arg" && pwd -P)
 plugin_dir="$repo/plugins/editor"
+chat_dir="$repo/plugins/chat"
 mod_target="$home/mods/workspaces"
 layout_target="$home/layouts/Workspaces.json"
 earlier_layout="$home/layouts/workspaces.json"
@@ -88,7 +93,7 @@ check_layout() {
   check_layout_file "$layout_target" && check_layout_file "$earlier_layout"
 }
 
-# The sidebar's Files, Changes and Search view blocks and the tab bar each name one mod and Herdr has no fallback, so the choice is made at install; the Search block has no shipped mod and is left out without the editor.
+# The sidebar's Files, Changes and Search view blocks and the tab bar each name one mod and Herdr has no fallback, so the choice is made at install; the Search block has no shipped mod and is left out without the editor, and the two chat blocks are left out without the chat plugin.
 # Only the block's own "mod" value is rewritten; the anchor must match exactly once, and an unreadable
 # source counts as no match.
 source_layout="$repo/layouts/Workspaces.json"
@@ -96,6 +101,8 @@ anchor='"mod": "files"'
 changes_anchor='"mod": "changes"'
 tabs_anchor='"mod": "tabs"'
 search_anchor='"mod": "search"'
+chat_anchor='"mod": "chat"'
+chat_view_anchor='"mod": "chat-view"'
 
 check_one_anchor() {
   count=$(grep -cF "$1" "$source_layout" 2>/dev/null || true)
@@ -105,7 +112,7 @@ check_one_anchor() {
 }
 
 check_anchor() {
-  check_one_anchor "$anchor" && check_one_anchor "$changes_anchor" && check_one_anchor "$tabs_anchor" && check_one_anchor "$search_anchor"
+  check_one_anchor "$anchor" && check_one_anchor "$changes_anchor" && check_one_anchor "$tabs_anchor" && check_one_anchor "$search_anchor" && check_one_anchor "$chat_anchor" && check_one_anchor "$chat_view_anchor"
 }
 
 wanted() {
@@ -159,19 +166,23 @@ copy_layout() {
   for listed in "$home/layouts"/*; do
     if [ "${listed##*/}" = 'workspaces.json' ]; then rm -f "$earlier_layout"; break; fi
   done
-  if [ "$with_editor" = 1 ]; then
-    sed -e "s/\"mod\": \"files\"/\"mod\": \"$files_mod\"/" -e "s/\"mod\": \"changes\"/\"mod\": \"$changes_mod\"/" -e "s/\"mod\": \"tabs\"/\"mod\": \"$tabs_mod\"/" -e "s/\"mod\": \"search\"/\"mod\": \"$search_mod\"/" "$source_layout" > "$layout_target"
-  else
-    without_search_block | sed -e "s/\"mod\": \"tabs\"/\"mod\": \"$tabs_mod\"/" > "$layout_target"
-  fi
-  echo "copied $layout_target (Files mod: $files_mod, Changes mod: $changes_mod, Search mod: ${search_mod:-none}, Tabs mod: $tabs_mod)"
+  # The Search block needs the editor's mod and the chat blocks need the chat's, so each goes when its plugin is skipped.
+  cat "$source_layout" | unless "$with_editor" "$search_anchor" | unless "$with_chat" "$chat_view_anchor" | unless "$with_chat" "$chat_anchor" |
+    sed -e "s/\"mod\": \"tabs\"/\"mod\": \"$tabs_mod\"/" \
+      -e "s/\"mod\": \"files\"/\"mod\": \"$files_mod\"/" -e "s/\"mod\": \"changes\"/\"mod\": \"$changes_mod\"/" -e "s/\"mod\": \"search\"/\"mod\": \"$search_mod\"/" > "$layout_target"
+  echo "copied $layout_target (Files mod: $files_mod, Changes mod: $changes_mod, Search mod: ${search_mod:-none}, Tabs mod: $tabs_mod, Chat: $([ "$with_chat" = 1 ] && echo yes || echo no))"
 }
 
-# The source layout without the search view's block, which needs the editor's mod. The line naming the search mod sits
+# Passes the layout through when the plugin is kept (1), else prints it without the block whose content names the anchor.
+unless() {
+  if [ "$1" = 1 ]; then cat; else without_block "$2"; fi
+}
+
+# The layout on standard input without the block whose content names the anchor's mod. The line naming the mod sits
 # in the block's content object, so the block is the object two levels out, found by counting braces upward and then
 # downward; when it is the last of its list, the comma after the block before it goes with it.
-without_search_block() {
-  awk -v anchor="$search_anchor" '
+without_block() {
+  awk -v anchor="$1" '
     function net(text, rest, opened, closed) {
       rest = text; opened = gsub(/\{/, "", rest)
       rest = text; closed = gsub(/\}/, "", rest)
@@ -198,21 +209,33 @@ without_search_block() {
         print text
       }
     }
-  ' "$source_layout"
+  '
 }
 
-# The plugin's installer refuses a hostile target before it writes, and this runs before any workspaces
-# copy, so a refusal leaves the home untouched; a failed build stops here too. The npm package ships the plugin
-# already built, without its sources or compiler, so only a checkout builds it.
-install_editor() {
-  if [ -d "$plugin_dir/src" ]; then
-    (cd "$plugin_dir" && npm run build --silent) || { echo "refusing: the editor plugin build failed" >&2; return 1; }
+# The npm package ships a plugin already built, without its sources or compiler, so only a checkout builds it.
+# Usage: build_plugin <plugin name> <plugin folder>
+build_plugin() {
+  if [ -d "$2/src" ]; then
+    (cd "$2" && npm run build --silent) || { echo "refusing: the $1 plugin build failed" >&2; return 1; }
   fi
-  sh "$plugin_dir/bin/install-files" "$home"
+}
+
+# A plugin's installer refuses a hostile target before it writes, and this runs before any workspaces
+# copy, so a refusal leaves the home untouched; a failed build stops here too. Every build runs first and the
+# chat's installer is asked to check its targets before the editor's writes, so a refusal by either plugin
+# leaves the home untouched.
+install_plugins() {
+  if [ "$with_editor" = 1 ]; then build_plugin editor "$plugin_dir" || return 1; fi
+  if [ "$with_chat" = 1 ]; then
+    build_plugin chat "$chat_dir" || return 1
+    sh "$chat_dir/bin/install-files" --check "$home" || return 1
+  fi
+  if [ "$with_editor" = 1 ]; then sh "$plugin_dir/bin/install-files" "$home" || return 1; fi
+  if [ "$with_chat" = 1 ]; then sh "$chat_dir/bin/install-files" "$home" || return 1; fi
 }
 
 check_mod && check_layout && check_anchor || exit 1
-if [ "$with_editor" = 1 ]; then install_editor || exit 1; fi
+install_plugins || exit 1
 mkdir -p "$home/mods" "$home/layouts"
 copy_mod
 copy_layout
