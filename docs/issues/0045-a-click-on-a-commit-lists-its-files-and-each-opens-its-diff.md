@@ -1,0 +1,39 @@
+---
+type: Issue
+title: A click on a commit lists its files and each opens its diff
+description: A click on a commit in the editor's Commits or Graph section lists that commit's files, each opening the diff pane against its parent.
+status: open
+timestamp: 2026-12-17T11:39:10Z
+---
+
+## 0045. A click on a commit lists its files and each opens its diff
+
+The editor's Commits and Graph sections list commits, but a click on a commit row does nothing (`plugins/editor/src/list/column-rows.ts:180-188` `sectionClickOf` gives `undefined`); only the right-click menu works. The diff pane shows one file, HEAD against the working tree (`plugins/editor/src/changes/rows.ts:337-365` `diffView`). The owner asked on 2026-12-17 that a click on a commit opens its diff.
+
+### Scope
+
+- A click on a commit row (Commits or Graph) turns the upper list into that commit's files: a header "Commit <short> · <subject>", a "← Back to changes" row, and each changed file with its status (A, M, D, R old → new).
+- A click on a file opens the existing diff pane with that file, the commit against its parent.
+- The commit's right-click menu gains "Show changes", which does the same as the click.
+- It works on a space whose core is another machine, through the same `exec(…, { on })` path as today.
+- Out: a stacked diff of every file at once; comparing two arbitrary commits; staging or reverting from a commit.
+
+### Decision
+
+- 2026-12-17 owner: the click lists the commit's files in the upper list, each opening the existing one-file diff pane. Not taken: every file of the commit stacked in the diff pane (the pane is one file today, and a 300-file commit needs a limit and lazy loading); a right-click item only (one click more, and not "on click").
+- A merge commit is compared with its first parent and says so in its header; the root commit is compared with the empty tree (`EMPTY_TREE`, `changes/rows.ts:303`).
+- The commit list's file rows are capped as the Changes list is ("Showing the first 1,000"), and a file's diff is read only when it is clicked.
+- A commit id is checked as 7 to 64 hex characters before it reaches `exec`, so it can never be read as an option.
+
+### Acceptance
+
+- A1 — A click on a commit in Commits or Graph shows that commit's changed files with their status in the upper list; "← Back to changes" returns to the working-tree list.
+- A2 — A click on one of those files opens the diff pane with that file's change in that commit: against the first parent for a merge, against the empty tree for the root commit; a rename shows old → new; a binary file says so.
+- A3 — "Show changes" in the commit's right-click menu does the same as the click.
+- A4 — On a space whose core is an SSH machine, the list and the diff come from that machine.
+
+### Plan
+
+Approach: a commit target in the kernel (`kernel/view-targets.ts`) carrying the commit and the file, a pure builder of the `git diff-tree -r -z --name-status -M --first-parent [--root] <sha>` arguments and its parser in a new `list/commit-files.ts`, a commit mode of the upper list in `list/main.ts` and `list/column-rows.ts`, and `changes/rows.ts` reading `git diff <parent> <sha> -- <path>` for a commit target. ADR 0006 holds: the kernel stays pure and `exec` is the injected port.
+
+- S1: a click on a commit lists its files and each opens its diff (A1–A4) | files: plugins/editor/src/kernel/view-targets.ts, plugins/editor/src/list/commit-files.ts, plugins/editor/src/list/column-rows.ts, plugins/editor/src/list/main.ts, plugins/editor/src/list/menus.ts, plugins/editor/src/changes/rows.ts, plugins/editor/tests/list/commit-files.test.ts, plugins/editor/tests/list/column-rows.test.ts, plugins/editor/tests/list/menus.test.ts, plugins/editor/tests/changes/rows.test.ts, plugins/editor/tests/kernel/view-targets.test.ts | after: none
