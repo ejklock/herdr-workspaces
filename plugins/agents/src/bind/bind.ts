@@ -1,0 +1,159 @@
+// Binds a Herdr terminal running Claude Code to its session and transcript, asking the reader helper on the terminal's
+// own machine, which answers only when the process's own session file and its start time agree.
+import { isClaudeCode, type Foreground } from "../adapters/claude-code/recognize.ts";
+import type { HelperRun, HelperRunners, HelperTarget } from "../helper/runner.ts";
+
+/** A Herdr terminal to bind: where its helper runs, what runs in its foreground and how many turns it has finished. */
+export type BindableTerminal = HelperTarget & { foreground: Foreground; turn: number };
+
+/** What the terminal's agent is in: its session and the file its conversation is written to; or why that is not known. */
+export type Binding =
+  | { kind: "bound"; agent: "claude-code"; sessionId: string; transcript: string }
+  | { kind: "cant-tell"; reason: string };
+
+/** How long one ask may take once the helper is installed on a slow or distant machine. */
+const ASK_TIMEOUT_MS = 5000;
+
+/** Linux's largest process id is 4194303 (2^22 - 1). */
+const PID_LIMIT = 4_194_304;
+
+const CANT_TELL_ANSWER = "can't tell";
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CONTROL_CHARACTER = /\p{Cc}/u;
+
+const cantTell = (reason: string): Binding => ({ kind: "cant-tell", reason });
+
+const isUsablePid = (pid: number): boolean => Number.isInteger(pid) && pid >= 1 && pid < PID_LIMIT;
+
+/** How long a temporary failure is answered again from memory before the helper is asked once more. */
+const RETRY_AFTER_MS = 10_000;
+
+/** An answer, and whether it holds until the pid or turn changes (a session, or the helper's own "can't tell"). */
+type Answer = { binding: Binding; lasting: boolean };
+
+/**
+ * The terminal's remembered answer and what it was asked for. `retryAt` is undefined while the ask runs, then the
+ * time from which the ask is made again: never for a lasting answer.
+ */
+type Remembered = { pid: number; turn: number; binding: Promise<Binding>; retryAt: number | undefined };
+
+const temporary = (reason: string): Answer => ({ binding: cantTell(reason), lasting: false });
+
+/**
+ * The first line of a helper's complaint.
+ *
+ * @param {string} stderr - What the helper wrote to its standard error.
+ * @returns {string} The complaint after a colon and a space, or the empty string when there is none.
+ */
+const complaintOf = (stderr: string): string => {
+  const first = stderr.trim().split("\n")[0] ?? "";
+  return first === "" ? "" : `: ${first}`;
+};
+
+/** Whether a path is absolute, holds no control character and names the session's own `<id>.jsonl`. */
+const isTranscriptOf = (sessionId: string, path: string): boolean =>
+  path.startsWith("/") && path.endsWith(`/${sessionId}.jsonl`) && !CONTROL_CHARACTER.test(path);
+
+/**
+ * The binding a helper's `bind` answer states.
+ *
+ * @param {string} stdout - The two lines the helper printed: the session id, then the transcript's path.
+ * @returns {Answer} Bound when the answer is exactly those two lines and they agree, and lasting; can't tell, lasting,
+ *   when the helper says so; any other answer is a temporary can't tell that says why.
+ */
+function answerOf(stdout: string): Answer {
+  const lines = (stdout.endsWith("\n") ? stdout.slice(0, -1) : stdout).split("\n");
+  if (lines.length === 1 && lines[0] === CANT_TELL_ANSWER) {
+    return { binding: cantTell("the helper could not tell which session the terminal is in"), lasting: true };
+  }
+  const [sessionId, transcript] = lines;
+  if (lines.length !== 2 || sessionId === undefined || transcript === undefined || !SESSION_ID.test(sessionId) || !isTranscriptOf(sessionId, transcript)) {
+    return temporary("the helper's answer was not a session id and the path of its transcript");
+  }
+  return { binding: { kind: "bound", agent: "claude-code", sessionId, transcript }, lasting: true };
+}
+
+/**
+ * What a helper run says about the terminal's session.
+ *
+ * @param {HelperRun} run - The runner's answer.
+ * @returns {Answer} The answer the run's output states; a run that did not happen or did not succeed is a temporary
+ *   can't tell, since the machine may answer next time.
+ */
+function answerOfRun(run: HelperRun): Answer {
+  if (run.kind !== "ran") return temporary(run.message);
+  if (run.code !== 0) return temporary(`the reader helper exited with code ${run.code}${complaintOf(run.stderr)}`);
+  return answerOf(run.stdout);
+}
+
+/** Binds terminals to their Claude Code sessions, asking each terminal's helper once per pid and turn. */
+export class TerminalBinder {
+  private readonly runners: HelperRunners;
+  private readonly now: () => number;
+  private readonly remembered = new Map<string, Remembered>();
+
+  /**
+   * @param {HelperRunners} runners - The helper runner of each terminal's machine.
+   * @param {() => number} now - The clock, in milliseconds; the time a temporary failure is answered again from.
+   */
+  constructor(runners: HelperRunners, now: () => number = Date.now) {
+    this.runners = runners;
+    this.now = now;
+  }
+
+  /**
+   * The session and transcript of the terminal's Claude Code. The helper is asked once for a foreground pid and turn,
+   * however many times this is called, and again when either changes: a higher turn is how a cleared conversation,
+   * which starts a new session in the same process, and a session whose transcript is not written yet are found. A
+   * session, and the helper's own "can't tell", are kept until then. A failure that may pass (no helper on the machine,
+   * an unreachable machine, a helper that exited non-zero, an answer that is no binding) is kept for 10 seconds only,
+   * so a caller that polls asks a failing machine at most once in that time.
+   *
+   * @param {BindableTerminal} terminal - The terminal, its machine and its foreground process and turn.
+   * @returns {Promise<Binding>} Bound with the session id and the transcript's absolute path; or can't tell, with the
+   *   reason (not Claude Code, an unusable pid, no helper on the machine, or the helper could not tell); never rejects.
+   */
+  async bindTerminal(terminal: BindableTerminal): Promise<Binding> {
+    const { foreground } = terminal;
+    if (!isClaudeCode(foreground) || foreground === null) return cantTell("the terminal's foreground program is not Claude Code");
+    const pid = foreground.pid;
+    if (!isUsablePid(pid)) return cantTell(`the foreground pid is not a process id the helper accepts: ${pid}`);
+    return this.kept(terminal, pid) ?? this.askAndKeep(terminal, pid);
+  }
+
+  /** The answer kept for this terminal, pid and turn that still holds; undefined when the helper is to be asked. */
+  private kept(terminal: BindableTerminal, pid: number): Promise<Binding> | undefined {
+    const earlier = this.remembered.get(terminal.terminal);
+    if (earlier === undefined || earlier.pid !== pid || earlier.turn !== terminal.turn) return undefined;
+    return earlier.retryAt === undefined || this.now() < earlier.retryAt ? earlier.binding : undefined;
+  }
+
+  private askAndKeep(terminal: BindableTerminal, pid: number): Promise<Binding> {
+    const entry: Remembered = { pid, turn: terminal.turn, binding: Promise.resolve(cantTell("not asked")), retryAt: undefined };
+    entry.binding = this.ask(terminal, pid).then(answer => {
+      entry.retryAt = answer.lasting ? Number.POSITIVE_INFINITY : this.now() + RETRY_AFTER_MS;
+      return answer.binding;
+    });
+    this.remembered.set(terminal.terminal, entry);
+    return entry.binding;
+  }
+
+  /**
+   * Drops what is remembered of a terminal, for a caller whose terminal closed.
+   *
+   * @param {string} terminal - The terminal's id, as given to `bindTerminal`.
+   */
+  forget(terminal: string): void {
+    this.remembered.delete(terminal);
+  }
+
+  private async ask(terminal: BindableTerminal, pid: number): Promise<Answer> {
+    const target: HelperTarget = { terminal: terminal.terminal, machine: terminal.machine, local: terminal.local };
+    try {
+      const run = await this.runners.runnerFor(target).run(["bind", String(pid)], { timeout: ASK_TIMEOUT_MS });
+      return answerOfRun(run);
+    } catch (error) {
+      return temporary(`the reader helper could not be run: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+}

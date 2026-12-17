@@ -1,18 +1,53 @@
-//! `bind`: the session id of a Claude Code process, only when two facts agree. `sessions/<pid>.json` is read by name
-//! (the folder is never listed: key files sit beside it), and its `procStart` must equal field 22 of
+//! `bind`: the session id and transcript of a Claude Code process, only when the facts agree. `sessions/<pid>.json` is
+//! read by name (the folder is never listed: key files sit beside it), and its `procStart` must equal field 22 of
 //! `/proc/<pid>/stat`, so a file that outlived its process cannot name a stranger's session.
+//!
+//! The config folder is the caller's `ROOT`, or else the process's own: `CLAUDE_CONFIG_DIR` when its environment has
+//! it, else `HOME` plus `/.claude`. Only those two variables are read, only from a process of the helper's own user,
+//! and never printed. The transcript is `<root>/projects/<folder>/<id>.jsonl`, found by name in each project folder.
 
-use crate::args::{is_uuid, number, plain_text};
+use crate::args::{self, is_uuid, number, plain_text};
 use crate::failure::Failure;
 use serde::Deserialize;
 use std::fs;
-use std::io::Write;
-use std::path::Path;
+use std::io::{Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 
 const LARGEST_PID: u64 = 4_194_304;
 const LARGEST_SESSION_FILE: u64 = 1 << 20;
+const LARGEST_ENVIRONMENT: u64 = 1 << 20;
 const PROC_START_FIELD_AFTER_NAME: usize = 19;
 const CANT_TELL: &str = "can't tell";
+
+/// Where the facts about a process are read from, and the user the helper runs as.
+#[derive(Debug)]
+pub struct Proc {
+    root: PathBuf,
+    own_uid: u32,
+}
+
+impl Proc {
+    /// `/proc` of this machine, with the helper's own user read from `/proc/self`; none where `/proc` has no `self`
+    /// (macOS).
+    pub fn system() -> Option<Self> {
+        let own_uid = fs::metadata("/proc/self").ok()?.uid();
+        Some(Self { root: PathBuf::from("/proc"), own_uid })
+    }
+
+    /// A folder laid out like `/proc`, for a user: how the tests stand in for another machine's processes.
+    pub fn at(root: impl Into<PathBuf>, own_uid: u32) -> Self {
+        Self { root: root.into(), own_uid }
+    }
+}
+
+/// The session a process is in and where its transcript is.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Binding {
+    pub session_id: String,
+    pub transcript: PathBuf,
+}
 
 #[derive(Deserialize)]
 struct Session {
@@ -46,9 +81,9 @@ fn start_ticks(stat: &str) -> Option<&str> {
     stat.rsplit_once(") ")?.1.split(' ').nth(PROC_START_FIELD_AFTER_NAME)
 }
 
-fn session_of(pid: u64, root: &Path) -> Option<String> {
-    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let ticks = start_ticks(&stat)?;
+/// The session id in `<root>/sessions/<pid>.json` when the file is about `pid`, started when `ticks` says, and holds a
+/// UUID.
+fn session_in(root: &Path, pid: u64, ticks: &str) -> Option<String> {
     let file = root.join("sessions").join(format!("{pid}.json"));
     if fs::metadata(&file).ok()?.len() > LARGEST_SESSION_FILE {
         return None;
@@ -57,17 +92,254 @@ fn session_of(pid: u64, root: &Path) -> Option<String> {
     (session.pid == pid && session.proc_start.text() == ticks && is_uuid(&session.session_id)).then_some(session.session_id)
 }
 
-/// Prints the session id of `pid` under the config root, or "can't tell".
-pub fn run(pid: &str, root: &str, out: &mut impl Write) -> Result<(), Failure> {
+/// A process's `/proc/<pid>` folder, opened once. Its files are read through that open folder (`/proc/self/fd/<n>`), so
+/// the owner check and every read are about the one process: once it exits and its pid is given to another, the open
+/// folder still names the first, whose files then fail to read.
+struct Process {
+    folder: fs::File,
+}
+
+impl Process {
+    fn open(proc: &Proc, pid: u64) -> Option<Self> {
+        Some(Self { folder: fs::File::open(proc.root.join(pid.to_string())).ok()? })
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        PathBuf::from(format!("/proc/self/fd/{}/{name}", self.folder.as_raw_fd()))
+    }
+
+    fn belongs_to(&self, uid: u32) -> bool {
+        self.folder.metadata().is_ok_and(|metadata| metadata.uid() == uid)
+    }
+}
+
+/// The start of a process's environment, at most `LARGEST_ENVIRONMENT` bytes and only whole entries, when the process
+/// belongs to the helper's own user.
+fn environment_of(process: &Process, own_uid: u32) -> Option<Vec<u8>> {
+    if !process.belongs_to(own_uid) {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(process.file("environ")).ok()?.take(LARGEST_ENVIRONMENT).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 == LARGEST_ENVIRONMENT {
+        bytes.truncate(bytes.iter().rposition(|byte| *byte == 0).map_or(0, |last| last + 1));
+    }
+    Some(bytes)
+}
+
+/// The value of the first variable called `name` in a NUL-separated environment.
+fn variable<'a>(environment: &'a [u8], name: &str) -> Option<&'a str> {
+    let value = environment.split(|byte| *byte == 0).find_map(|entry| entry.strip_prefix(name.as_bytes())?.strip_prefix(b"="))?;
+    std::str::from_utf8(value).ok()
+}
+
+/// Claude Code's config folder as its environment names it: `CLAUDE_CONFIG_DIR` when set, else `.claude` under `HOME`.
+/// A value that is not an absolute folder is refused later, by `args::root` on `<root>/projects`, before any file under
+/// it is read.
+fn config_root(environment: &[u8]) -> Option<PathBuf> {
+    match variable(environment, "CLAUDE_CONFIG_DIR") {
+        Some(dir) => Some(PathBuf::from(dir)),
+        None => variable(environment, "HOME").map(|home| Path::new(home).join(".claude")),
+    }
+}
+
+/// The one `<projects>/<folder>/<id>.jsonl` there is, read by name in each project folder. A symlink as the project
+/// folder or as the transcript is never followed; two folders holding one are ambiguous.
+fn transcript_of(projects: &Path, checked: &args::Root, session_id: &str) -> Option<PathBuf> {
+    let name = format!("{session_id}.jsonl");
+    let mut found = None;
+    for entry in fs::read_dir(projects).ok()? {
+        let entry = entry.ok()?;
+        if !entry.file_type().ok()?.is_dir() {
+            continue;
+        }
+        let candidate = entry.path().join(&name);
+        let is_plain_file = fs::symlink_metadata(&candidate).is_ok_and(|metadata| metadata.is_file());
+        if is_plain_file && candidate.to_str().is_some_and(|text| args::transcript(checked, text).is_ok()) && found.replace(candidate).is_some() {
+            return None;
+        }
+    }
+    found
+}
+
+/// The session and transcript of `pid`, or none when any fact is missing, disagrees or is ambiguous. `root` is the
+/// config folder when the caller knows it, else it comes from the process's environment.
+pub fn bind(proc: &Proc, pid: u64, root: Option<&Path>) -> Option<Binding> {
+    let process = Process::open(proc, pid)?;
+    let stat = fs::read_to_string(process.file("stat")).ok()?;
+    let ticks = start_ticks(&stat)?;
+    let root = match root {
+        Some(root) => root.to_path_buf(),
+        None => config_root(&environment_of(&process, proc.own_uid)?)?,
+    };
+    let projects = root.join("projects");
+    let checked = args::root(projects.to_str()?).ok()?;
+    let session_id = session_in(&root, pid, ticks)?;
+    let transcript = transcript_of(&projects, &checked, &session_id)?;
+    Some(Binding { session_id, transcript })
+}
+
+/// Prints the session id and transcript path of `pid`, or "can't tell".
+pub fn run(pid: &str, root: Option<&str>, out: &mut impl Write) -> Result<(), Failure> {
     let pid = number(pid, "pid")?;
     if pid == 0 || pid > LARGEST_PID {
         return Err(Failure::refused(format!("pid refused: {pid}")));
     }
-    plain_text(root, "root")?;
-    if !Path::new(root).is_absolute() {
-        return Err(Failure::refused(format!("root is not absolute: {root}")));
+    if let Some(root) = root {
+        plain_text(root, "root")?;
+        if !Path::new(root).is_absolute() {
+            return Err(Failure::refused(format!("root is not absolute: {root}")));
+        }
     }
-    let answer = session_of(pid, Path::new(root)).unwrap_or_else(|| CANT_TELL.to_string());
-    writeln!(out, "{answer}")?;
+    let binding = Proc::system().and_then(|proc| bind(&proc, pid, root.map(Path::new)));
+    match binding {
+        Some(found) => writeln!(out, "{}\n{}", found.session_id, found.transcript.display())?,
+        None => writeln!(out, "{CANT_TELL}")?,
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    const SESSION: &str = "11111111-2222-4333-8444-555555555555";
+    const PID: u64 = 4242;
+    const START: &str = "987654";
+
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new() -> Self {
+            static NEXT: AtomicU32 = AtomicU32::new(0);
+            let path = std::env::temp_dir().join(format!("reader-helper-bind-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
+            fs::create_dir_all(&path).expect("the scratch folder is created");
+            Self(path)
+        }
+        fn child(&self, name: &str) -> PathBuf {
+            self.0.join(name)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A stand-in `/proc` holding process `PID`, whose environment is `environment` as NUL-separated bytes. The files
+    /// belong to the user running the test, whose number the helper is told, so a test asks as another user by passing
+    /// another number.
+    fn stand_in_proc(scratch: &Scratch, environment: &[u8]) -> PathBuf {
+        let folder = scratch.child("proc").join(PID.to_string());
+        fs::create_dir_all(&folder).expect("the process folder is created");
+        let between = " 0".repeat(PROC_START_FIELD_AFTER_NAME - 1);
+        fs::write(folder.join("stat"), format!("{PID} (claude code) S{between} {START} 1")).expect("the stat file is written");
+        fs::write(folder.join("environ"), environment).expect("the environment is written");
+        scratch.child("proc")
+    }
+
+    /// A config folder holding the session file of `PID` and an empty transcript in `-work`.
+    fn config_folder(scratch: &Scratch, name: &str) -> PathBuf {
+        let root = scratch.child(name);
+        fs::create_dir_all(root.join("sessions")).expect("the sessions folder is created");
+        let json = format!("{{\"pid\":{PID},\"sessionId\":\"{SESSION}\",\"procStart\":\"{START}\"}}");
+        fs::write(root.join("sessions").join(format!("{PID}.json")), json).expect("the session file is written");
+        fs::create_dir_all(root.join("projects/-work")).expect("the project folder is created");
+        fs::write(root.join(format!("projects/-work/{SESSION}.jsonl")), "{}\n").expect("the transcript is written");
+        root
+    }
+
+    fn transcript_of(root: &Path) -> PathBuf {
+        root.join(format!("projects/-work/{SESSION}.jsonl"))
+    }
+
+    fn environ(entries: &[(&str, &str)]) -> Vec<u8> {
+        entries.iter().flat_map(|(key, value)| format!("{key}={value}\0").into_bytes()).collect()
+    }
+
+    fn bound(root: &Path) -> Option<Binding> {
+        Some(Binding { session_id: SESSION.to_string(), transcript: transcript_of(root) })
+    }
+
+    #[test]
+    fn a_process_of_the_helpers_own_user_is_bound_through_its_claude_config_dir() {
+        let scratch = Scratch::new();
+        let root = config_folder(&scratch, "config");
+        let proc = Proc::at(stand_in_proc(&scratch, &environ(&[("A", "1"), ("CLAUDE_CONFIG_DIR", root.to_str().unwrap_or_default())])), fs::metadata(scratch.child("proc")).expect("the stand-in exists").uid());
+        assert_eq!(bind(&proc, PID, None), bound(&root));
+    }
+
+    #[test]
+    fn a_process_of_another_user_is_not_asked_for_its_environment() {
+        let scratch = Scratch::new();
+        let root = config_folder(&scratch, "config");
+        let environment = environ(&[("CLAUDE_CONFIG_DIR", root.to_str().unwrap_or_default())]);
+        let owner = fs::metadata(stand_in_proc(&scratch, &environment)).expect("the stand-in exists").uid();
+        let proc = Proc::at(scratch.child("proc"), owner + 1);
+        assert_eq!(bind(&proc, PID, None), None);
+        assert_eq!(bind(&Proc::at(scratch.child("proc"), owner), PID, None), bound(&root), "the same process is bound for its own user");
+    }
+
+    #[test]
+    fn an_environment_that_cannot_be_read_gives_no_root() {
+        let scratch = Scratch::new();
+        config_folder(&scratch, "config");
+        let owner = fs::metadata(stand_in_proc(&scratch, b"")).expect("the stand-in exists").uid();
+        fs::remove_file(scratch.child("proc").join(PID.to_string()).join("environ")).expect("the environment is removed");
+        assert_eq!(bind(&Proc::at(scratch.child("proc"), owner), PID, None), None);
+    }
+
+    #[test]
+    fn only_the_first_one_mebibyte_of_the_environment_is_read_and_an_entry_the_cap_cuts_is_dropped() {
+        let scratch = Scratch::new();
+        let home = scratch.child("home");
+        let root = config_folder(&scratch, "home/.claude");
+        let elsewhere = config_folder(&scratch, "elsewhere");
+        // The cap falls three bytes into the value of CLAUDE_CONFIG_DIR ("/tm", itself an absolute path), straight after
+        // HOME, so a cut entry that were kept would name another folder and one cut short of its own NUL would spoil HOME.
+        let home_entry = environ(&[("HOME", home.to_str().unwrap_or_default())]);
+        let kept_of_the_cut_entry = "CLAUDE_CONFIG_DIR=".len() + 3;
+        let padding = usize::try_from(LARGEST_ENVIRONMENT).unwrap_or(usize::MAX) - home_entry.len() - kept_of_the_cut_entry - "A=".len() - 1;
+        let mut entries = environ(&[("A", &"x".repeat(padding))]);
+        entries.extend(home_entry);
+        entries.extend(environ(&[("CLAUDE_CONFIG_DIR", elsewhere.to_str().unwrap_or_default())]));
+        let owner = fs::metadata(stand_in_proc(&scratch, &entries)).expect("the stand-in exists").uid();
+        assert_eq!(bind(&Proc::at(scratch.child("proc"), owner), PID, None), bound(&root));
+    }
+
+    #[test]
+    fn the_variable_that_lies_wholly_within_the_cap_is_read() {
+        let scratch = Scratch::new();
+        let home = scratch.child("home");
+        let root = config_folder(&scratch, "home/.claude");
+        let mut entries = environ(&[("A", &"x".repeat(1000))]);
+        entries.extend(environ(&[("HOME", home.to_str().unwrap_or_default())]));
+        let owner = fs::metadata(stand_in_proc(&scratch, &entries)).expect("the stand-in exists").uid();
+        assert_eq!(bind(&Proc::at(scratch.child("proc"), owner), PID, None), bound(&root));
+    }
+
+    #[test]
+    fn a_relative_claude_config_dir_or_home_gives_no_root() {
+        let scratch = Scratch::new();
+        config_folder(&scratch, "config");
+        for entries in [environ(&[("CLAUDE_CONFIG_DIR", "config")]), environ(&[("HOME", "home")]), environ(&[("CLAUDE_CONFIG_DIR", "")])] {
+            let owner = fs::metadata(stand_in_proc(&scratch, &entries)).expect("the stand-in exists").uid();
+            assert_eq!(bind(&Proc::at(scratch.child("proc"), owner), PID, None), None, "environment {:?}", String::from_utf8_lossy(&entries));
+        }
+    }
+
+    #[test]
+    fn a_start_time_one_tick_off_gives_no_binding() {
+        let scratch = Scratch::new();
+        let root = config_folder(&scratch, "config");
+        let proc = stand_in_proc(&scratch, b"");
+        let owner = fs::metadata(&proc).expect("the stand-in exists").uid();
+        let stat = proc.join(PID.to_string()).join("stat");
+        assert_eq!(bind(&Proc::at(&proc, owner), PID, Some(&root)), bound(&root), "the start time as the kernel reports it binds");
+        let later = fs::read_to_string(&stat).expect("the stat file is read").replace(START, "987655");
+        fs::write(&stat, later).expect("the stat file is written");
+        assert_eq!(bind(&Proc::at(proc, owner), PID, Some(&root)), None);
+    }
 }

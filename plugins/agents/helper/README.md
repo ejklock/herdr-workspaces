@@ -12,7 +12,7 @@ Every argument is checked before anything is read. No value read from a file is 
 | --- | --- |
 | `follow [--tick MS] ROOT SECONDS BUDGET (PATH WHERE)...` | The whole new lines of the transcripts, filtered, with their byte ranges. Waits for growth when every `WHERE` is an offset. |
 | `usage ROOT PATH OFFSET [KEY...]` | The token totals of a transcript from an offset on, each message once, with where to resume. |
-| `bind PID ROOT` | The session id of a Claude Code process, or `can't tell`. |
+| `bind PID [ROOT]` | The session id and transcript path of a Claude Code process, or `can't tell`. |
 | `image ROOT PATH START END` | The bytes of a range of a transcript, at most 4 MiB a call. |
 
 Any other command, including `serve`, is unknown: exit 2.
@@ -59,8 +59,30 @@ The counting rules are those of JavaScript's `JSON.parse`, because the plugin re
 
 ### bind
 
-Reads `ROOT/sessions/<pid>.json` by name and prints its session id only when its `procStart` equals field 22 of
-`/proc/<pid>/stat`; otherwise `can't tell`. It reads `/proc`, so it answers on Linux.
+Reads `<config folder>/sessions/<pid>.json` by name and answers only when every fact agrees. The answer is two lines,
+the session id and then the transcript's path, or the single line `can't tell` (exit 0 either way):
+
+```
+11111111-2222-4333-8444-555555555555
+/home/me/.claude/projects/-work/11111111-2222-4333-8444-555555555555.jsonl
+```
+
+- The config folder is `ROOT` when given (absolute, no control character). Without it, it comes from the process's own
+  environment: `CLAUDE_CONFIG_DIR` when the process has it (it must be absolute; a relative or empty one is `can't
+  tell`, never replaced by `HOME`), else `HOME` plus `/.claude`. Only those two variables are read, only from the first
+  1 MiB of `/proc/<pid>/environ` (an entry the cap cuts is dropped), only when `/proc/<pid>` belongs to the helper's own
+  user, and they are never printed. `/proc/<pid>` is opened once and `stat` and `environ` are read through that open
+  folder, so the owner check and the reads are about one process even if its pid is reused meanwhile. The config
+  folder must be an absolute folder (no control character) with a `projects` folder, checked before any file under
+  it is read.
+- The session file's `pid` must be the asked one, its `procStart` must equal field 22 of `/proc/<pid>/stat`, and its
+  `sessionId` must be a UUID.
+- The transcript is `<config folder>/projects/<folder>/<id>.jsonl`, read by name in each project folder of `projects`;
+  a symlink as a project folder or as the transcript is not followed. A session with no transcript yet, or with the
+  file in two project folders, is `can't tell`; the caller asks again later.
+
+It reads `/proc`, so it answers on Linux only; on macOS it is always `can't tell`. `PID` is a plain number from 1 to
+4194304; anything else, or a `ROOT` that is not absolute, is exit 2.
 
 ## Paths
 

@@ -4,7 +4,7 @@
 //! Commands:
 //! - `follow [--tick MS] ROOT SECONDS BUDGET (PATH WHERE)...`: the whole new lines, filtered (see `follow`);
 //! - `usage ROOT PATH OFFSET [KEY...]`: usage totals, each message once, with a checkpoint (see `usage`);
-//! - `bind PID ROOT`: the session id of a process, or "can't tell" (see `bind`);
+//! - `bind PID [ROOT]`: the session id and transcript path of a process, or "can't tell" (see `bind`);
 //! - `image ROOT PATH START END`: the bytes of a range, one chunk at most (see `image`).
 //!
 //! `--tick MS` (a whole number from 10 to 1000) is how often `follow` looks at its files while it waits; the default
@@ -106,8 +106,9 @@ pub fn dispatch(arguments: &[String], out: &mut impl Write) -> Result<(), Failur
         "follow" => follow_command(rest, out),
         "usage" => usage_command(rest, out),
         "bind" => match rest {
-            [pid, root] => bind::run(pid, root, out),
-            _ => Err(Failure::refused("usage: bind PID ROOT")),
+            [pid] => bind::run(pid, None, out),
+            [pid, root] => bind::run(pid, Some(root), out),
+            _ => Err(Failure::refused("usage: bind PID [ROOT]")),
         },
         "image" => image_command(rest, out),
         other => Err(Failure::refused(format!("unknown command: {other}"))),

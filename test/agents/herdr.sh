@@ -1,7 +1,9 @@
 #!/bin/bash
 # Inside the container: installs this checkout into a scratch Herdr app home, starts Claude Code, Pi and OpenCode in
 # Herdr terminals on their fake model servers, sends each the prompt with `hc send` and saves a shot of each finished
-# turn to /out/shots. It fails when a turn did not reach the tool result or the window reports an error.
+# turn to /out/shots. Then it binds Claude Code's terminal to its session with the plugin's own code (bind-check.mjs),
+# clears the conversation and binds it again. It fails when a turn did not reach the tool result, a binding does not
+# equal the transcript Claude Code wrote, or the window reports an error.
 set -euo pipefail
 # shellcheck source=agent-env.sh
 . /agents/agent-env.sh
@@ -72,6 +74,7 @@ wait_for "the agents space" 30 status_is 's.space !== null'
 for agent in claude pi opencode; do
   echo "=== $agent"
   T=$($H do tab.new "{\"name\":\"$agent\",\"argv\":[\"bash\",\"-c\",\"cd /work; exec ${COMMAND[$agent]}\"]}" | terminal_of)
+  [ "$agent" = claude ] && CLAUDE_T=$T
   wait_for "$agent to take input" 60 screen_has "$T" "${READY[$agent]}"
   hc send "$T" "$PROMPT" > /dev/null
   # Herdr reports Claude Code's turns but not Pi's, so the turn is followed on the fake server, then on the screen.
@@ -84,6 +87,37 @@ for agent in claude pi opencode; do
   $H shot "$SHOTS/$agent.png" > /dev/null
   echo "shot: $agent.png"
 done
+
+# bind_check <args...>: the plugin's own binding code asked about a terminal (bind-check.mjs); needs the helper that
+# `sh plugins/agents/helper/bin/build` builds on the host, which this container reads from /repo/build.
+bind_check() {
+  REPO_ROOT=/repo node --experimental-strip-types --disable-warning=ExperimentalWarning /agents/bind-check.mjs "$@"
+}
+
+# cleared_turn_written <session id>: true once Claude Code has written a turn into a transcript of another session.
+cleared_turn_written() {
+  local file
+  file=$(newest "$HOME/.claude/projects" '*.jsonl')
+  [ "$(basename "$file" .jsonl)" != "$1" ] && node /agents/verify.mjs transcript claude "$file"
+}
+
+echo "=== bind: Claude Code's terminal $CLAUDE_T"
+if [ ! -f /repo/build/agents/helper/manifest.json ]; then
+  echo "no helper under /repo/build/agents/helper: run sh plugins/agents/helper/bin/build on the host first" >&2
+  exit 1
+fi
+FIRST=$(newest "$HOME/.claude/projects" '*.jsonl')
+FIRST_ID=$(basename "$FIRST" .jsonl)
+bind_check "$CLAUDE_T" "$FIRST" --after-turn 0 | tee /tmp/bind-first.log
+FIRST_TURN=$(sed -n 's/.*turn \([0-9]*\)$/\1/p' /tmp/bind-first.log)
+echo "=== bind: after /clear and one more turn"
+hc send "$CLAUDE_T" "/clear" > /dev/null
+sleep 3
+hc send "$CLAUDE_T" "$PROMPT" > /dev/null
+wait_for "Claude Code to write a turn of the cleared conversation" 120 cleared_turn_written "$FIRST_ID"
+SECOND=$(newest "$HOME/.claude/projects" '*.jsonl')
+bind_check "$CLAUDE_T" "$SECOND" --after-turn "$FIRST_TURN" --not "$FIRST_ID"
+
 if ! status_is 'Array.isArray(s.errors) && s.errors.length === 0'; then
   echo "the window reports errors:" >&2
   $H status >&2

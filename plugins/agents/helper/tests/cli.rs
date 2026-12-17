@@ -1,10 +1,14 @@
 //! Drives the binary the way Herdr does: arguments in, stdout and an exit status out. Test design:
 //!
 //! | Case                        | Input                                              | Asserts                                  |
-//! | bind matches                | live pid, sessions/<pid>.json with its procStart   | the session id                           |
+//! | bind matches                | live pid, sessions/<pid>.json with its procStart   | the session id, the transcript's path    |
+//! | bind root from environment  | CLAUDE_CONFIG_DIR set; unset with HOME             | the root there, the same two lines       |
+//! | bind relative config dir    | CLAUDE_CONFIG_DIR that is not absolute             | "can't tell"                             |
 //! | bind stale                  | procStart of another process                       | "can't tell"                             |
 //! | bind missing / malformed    | no file, a file that is not JSON                   | "can't tell"                             |
 //! | bind not a UUID / other pid | session id `../x`, pid of another process          | "can't tell"                             |
+//! | bind no transcript yet      | a matching session file, no `<id>.jsonl`           | "can't tell"                             |
+//! | bind two transcripts        | `<id>.jsonl` in two project folders                | "can't tell"                             |
 //! | bind hostile arguments      | pid `../x`, `1 2`, newline, 0; relative root       | exit 2, nothing printed                  |
 //! | usage repeated message      | one message on three lines                         | counted once                             |
 //! | usage checkpoint            | scan split in two, recent keys carried             | totals equal one scan                    |
@@ -90,16 +94,36 @@ fn assistant(id: &str, request: &str, usage: &str) -> String {
 // ---- bind ------------------------------------------------------------------------------------------------------
 
 /// A process that lives for the test, and the second field the kernel reports for its start (field 22 of its stat).
-fn sleeper() -> (Child, String) {
-    let child = Command::new("sleep").arg("30").stdin(Stdio::null()).spawn().expect("sleep starts");
+/// It starts with the environment `setup` leaves: the host's own is never inherited.
+fn sleeper_with(setup: impl FnOnce(&mut Command)) -> (Child, String) {
+    let mut command = Command::new("sleep");
+    command.arg("30").stdin(Stdio::null()).env_clear().env("PATH", std::env::var_os("PATH").unwrap_or_default());
+    setup(&mut command);
+    let child = command.spawn().expect("sleep starts");
     let stat = fs::read_to_string(format!("/proc/{}/stat", child.id())).expect("the process has a stat file");
     let after_name = stat.rsplit_once(") ").expect("the stat file names the command in parentheses").1;
     let start = after_name.split(' ').nth(19).expect("field 22 exists").to_string();
     (child, start)
 }
 
-fn session_file(root: &Scratch, pid: u32, content: &str) {
-    let folder = root.path().join("sessions");
+fn sleeper() -> (Child, String) {
+    sleeper_with(|_| {})
+}
+
+/// A process whose environment names `root` as its Claude Code config folder.
+fn sleeper_in(root: &Scratch) -> (Child, String) {
+    sleeper_with(|command| {
+        command.env("CLAUDE_CONFIG_DIR", root.path());
+    })
+}
+
+fn stop(mut child: Child) {
+    child.kill().expect("sleep is stopped");
+    child.wait().expect("sleep is reaped");
+}
+
+fn session_file(root: &Path, pid: u32, content: &str) {
+    let folder = root.join("sessions");
     fs::create_dir_all(&folder).expect("the sessions folder is created");
     fs::write(folder.join(format!("{pid}.json")), content).expect("the session file is written");
 }
@@ -108,114 +132,248 @@ fn session_json(pid: u32, session: &str, proc_start: &str) -> String {
     format!("{{\"pid\":{pid},\"sessionId\":\"{session}\",\"cwd\":\"/work\",\"procStart\":\"{proc_start}\",\"status\":\"idle\"}}")
 }
 
+/// An empty transcript `<root>/projects/<folder>/<session>.jsonl`; its path.
+fn project_transcript(root: &Path, folder: &str, session: &str) -> PathBuf {
+    let folder = root.join("projects").join(folder);
+    fs::create_dir_all(&folder).expect("the project folder is created");
+    let path = folder.join(format!("{session}.jsonl"));
+    fs::write(&path, "{}\n").expect("the transcript is written");
+    path
+}
+
+/// The two lines `bind` answers with: the session id, then the transcript's path.
+fn bound(session: &str, transcript: &Path) -> String {
+    format!("{session}\n{}\n", transcript.display())
+}
+
+const CANT_TELL: &str = "can't tell\n";
+
 fn bind(pid: u32, root: &Scratch) -> Run {
     run(&["bind", &pid.to_string(), &root.text()])
 }
 
 #[test]
-fn bind_prints_the_session_id_when_proc_start_matches_and_the_id_is_a_uuid() {
+fn bind_prints_the_session_id_and_the_transcript_path_when_proc_start_matches_and_the_id_is_a_uuid() {
     let root = Scratch::new();
-    let (mut child, start) = sleeper();
-    session_file(&root, child.id(), &session_json(child.id(), SESSION, &start));
+    let (child, start) = sleeper();
+    session_file(root.path(), child.id(), &session_json(child.id(), SESSION, &start));
+    let transcript = project_transcript(root.path(), "-work", SESSION);
     let result = bind(child.id(), &root);
-    child.kill().expect("sleep is stopped");
-    child.wait().expect("sleep is reaped");
-    assert_eq!((result.code, result.text()), (0, format!("{SESSION}\n")));
+    stop(child);
+    assert_eq!((result.code, result.text()), (0, bound(SESSION, &transcript)));
+}
+
+#[test]
+fn bind_without_a_root_takes_the_config_folder_from_the_processes_claude_config_dir() {
+    let root = Scratch::new();
+    let (child, start) = sleeper_in(&root);
+    session_file(root.path(), child.id(), &session_json(child.id(), SESSION, &start));
+    let transcript = project_transcript(root.path(), "-work", SESSION);
+    let result = run(&["bind", &child.id().to_string()]);
+    stop(child);
+    assert_eq!((result.code, result.text()), (0, bound(SESSION, &transcript)));
+}
+
+#[test]
+fn bind_without_a_root_and_without_claude_config_dir_uses_dot_claude_under_the_processes_home() {
+    let home = Scratch::new();
+    let root = home.path().join(".claude");
+    fs::create_dir_all(&root).expect("the config folder is created");
+    let (child, start) = sleeper_with(|command| {
+        command.env("HOME", home.path());
+    });
+    session_file(&root, child.id(), &session_json(child.id(), SESSION, &start));
+    let transcript = project_transcript(&root, "-work", SESSION);
+    let result = run(&["bind", &child.id().to_string()]);
+    stop(child);
+    assert_eq!((result.code, result.text()), (0, bound(SESSION, &transcript)));
+}
+
+#[test]
+fn bind_without_a_root_prefers_claude_config_dir_over_home() {
+    let home = Scratch::new();
+    let root = Scratch::new();
+    let (child, start) = sleeper_with(|command| {
+        command.env("HOME", home.path()).env("CLAUDE_CONFIG_DIR", root.path());
+    });
+    session_file(root.path(), child.id(), &session_json(child.id(), SESSION, &start));
+    let transcript = project_transcript(root.path(), "-work", SESSION);
+    let decoy = home.path().join(".claude");
+    session_file(&decoy, child.id(), &session_json(child.id(), OTHER_SESSION, &start));
+    project_transcript(&decoy, "-work", OTHER_SESSION);
+    let result = run(&["bind", &child.id().to_string()]);
+    stop(child);
+    assert_eq!((result.code, result.text()), (0, bound(SESSION, &transcript)));
+}
+
+#[test]
+fn bind_without_a_root_cant_tell_for_a_claude_config_dir_that_is_not_absolute_even_with_a_home() {
+    let home = Scratch::new();
+    let config = home.path().join(".claude");
+    let (child, start) = sleeper_with(|command| {
+        command.env("HOME", home.path()).env("CLAUDE_CONFIG_DIR", ".claude");
+    });
+    session_file(&config, child.id(), &session_json(child.id(), SESSION, &start));
+    project_transcript(&config, "-work", SESSION);
+    let result = run(&["bind", &child.id().to_string()]);
+    stop(child);
+    assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()));
+}
+
+#[test]
+fn bind_without_a_root_cant_tell_when_the_process_has_neither_claude_config_dir_nor_home() {
+    let (child, _) = sleeper();
+    let result = run(&["bind", &child.id().to_string()]);
+    stop(child);
+    assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()));
+}
+
+#[test]
+fn bind_with_an_explicit_root_ignores_the_processes_environment() {
+    let root = Scratch::new();
+    let elsewhere = Scratch::new();
+    let (child, start) = sleeper_in(&elsewhere);
+    session_file(root.path(), child.id(), &session_json(child.id(), SESSION, &start));
+    let transcript = project_transcript(root.path(), "-work", SESSION);
+    let result = bind(child.id(), &root);
+    stop(child);
+    assert_eq!((result.code, result.text()), (0, bound(SESSION, &transcript)));
+}
+
+#[test]
+fn bind_cant_tell_when_a_matching_session_has_no_transcript_yet() {
+    let root = Scratch::new();
+    let (child, start) = sleeper_in(&root);
+    session_file(root.path(), child.id(), &session_json(child.id(), SESSION, &start));
+    fs::create_dir_all(root.path().join("projects/-work")).expect("the project folder is created");
+    let result = run(&["bind", &child.id().to_string()]);
+    stop(child);
+    assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()));
+}
+
+#[test]
+fn bind_cant_tell_when_the_transcript_is_in_two_project_folders() {
+    let root = Scratch::new();
+    let (child, start) = sleeper_in(&root);
+    session_file(root.path(), child.id(), &session_json(child.id(), SESSION, &start));
+    project_transcript(root.path(), "-work", SESSION);
+    project_transcript(root.path(), "-elsewhere", SESSION);
+    let result = run(&["bind", &child.id().to_string()]);
+    stop(child);
+    assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()));
+}
+
+#[test]
+fn bind_names_the_one_project_folder_that_holds_the_transcript_among_others() {
+    let root = Scratch::new();
+    let (child, start) = sleeper_in(&root);
+    session_file(root.path(), child.id(), &session_json(child.id(), SESSION, &start));
+    project_transcript(root.path(), "-other", OTHER_SESSION);
+    let transcript = project_transcript(root.path(), "-work", SESSION);
+    let result = run(&["bind", &child.id().to_string()]);
+    stop(child);
+    assert_eq!((result.code, result.text()), (0, bound(SESSION, &transcript)));
 }
 
 #[test]
 fn bind_cant_tell_when_the_file_is_stale_because_proc_start_differs() {
     let root = Scratch::new();
-    let (mut child, start) = sleeper();
+    let (child, start) = sleeper_in(&root);
     let other: u64 = start.parse::<u64>().expect("field 22 is a number") + 1;
-    session_file(&root, child.id(), &session_json(child.id(), SESSION, &other.to_string()));
-    let result = bind(child.id(), &root);
-    child.kill().expect("sleep is stopped");
-    child.wait().expect("sleep is reaped");
-    assert_eq!((result.code, result.text()), (0, "can't tell\n".to_string()));
+    session_file(root.path(), child.id(), &session_json(child.id(), SESSION, &other.to_string()));
+    project_transcript(root.path(), "-work", SESSION);
+    let result = run(&["bind", &child.id().to_string()]);
+    stop(child);
+    assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()));
 }
 
 #[test]
 fn bind_cant_tell_when_there_is_no_session_file() {
     let root = Scratch::new();
-    let (mut child, _) = sleeper();
-    let result = bind(child.id(), &root);
-    child.kill().expect("sleep is stopped");
-    child.wait().expect("sleep is reaped");
-    assert_eq!((result.code, result.text()), (0, "can't tell\n".to_string()));
+    let (child, _) = sleeper_in(&root);
+    project_transcript(root.path(), "-work", SESSION);
+    let result = run(&["bind", &child.id().to_string()]);
+    stop(child);
+    assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()));
 }
 
 #[test]
 fn bind_cant_tell_when_the_file_is_not_json() {
     let root = Scratch::new();
-    let (mut child, start) = sleeper();
+    let (child, start) = sleeper_in(&root);
+    project_transcript(root.path(), "-work", SESSION);
     for content in ["", "{", "not json", &format!("{{\"procStart\":\"{start}\",\"sessionId\":\"{SESSION}\"")] {
-        session_file(&root, child.id(), content);
-        let result = bind(child.id(), &root);
-        assert_eq!((result.code, result.text()), (0, "can't tell\n".to_string()), "content {content:?}");
+        session_file(root.path(), child.id(), content);
+        let result = run(&["bind", &child.id().to_string()]);
+        assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()), "content {content:?}");
     }
-    child.kill().expect("sleep is stopped");
-    child.wait().expect("sleep is reaped");
+    stop(child);
 }
 
 #[test]
 fn bind_cant_tell_when_the_session_id_is_not_a_uuid() {
     let root = Scratch::new();
-    let (mut child, start) = sleeper();
+    let (child, start) = sleeper_in(&root);
     for session in ["../x", "1111111-2222-4333-8444-555555555555", "11111111-2222-4333-8444-55555555555g", "$(touch x)", ""] {
-        session_file(&root, child.id(), &session_json(child.id(), session, &start));
-        let result = bind(child.id(), &root);
-        assert_eq!((result.code, result.text()), (0, "can't tell\n".to_string()), "session {session:?}");
+        session_file(root.path(), child.id(), &session_json(child.id(), session, &start));
+        let result = run(&["bind", &child.id().to_string()]);
+        assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()), "session {session:?}");
     }
-    child.kill().expect("sleep is stopped");
-    child.wait().expect("sleep is reaped");
+    stop(child);
 }
 
 #[test]
 fn bind_cant_tell_when_the_file_names_another_pid() {
     let root = Scratch::new();
-    let (mut child, start) = sleeper();
-    session_file(&root, child.id(), &session_json(child.id() + 1, SESSION, &start));
-    let result = bind(child.id(), &root);
-    child.kill().expect("sleep is stopped");
-    child.wait().expect("sleep is reaped");
-    assert_eq!((result.code, result.text()), (0, "can't tell\n".to_string()));
+    let (child, start) = sleeper_in(&root);
+    project_transcript(root.path(), "-work", SESSION);
+    session_file(root.path(), child.id(), &session_json(child.id() + 1, SESSION, &start));
+    let result = run(&["bind", &child.id().to_string()]);
+    stop(child);
+    assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()));
 }
 
 #[test]
 fn bind_cant_tell_for_a_process_that_does_not_exist() {
     let root = Scratch::new();
-    session_file(&root, 4_000_000, &session_json(4_000_000, SESSION, "1"));
-    let result = run(&["bind", "4000000", &root.text()]);
-    assert_eq!((result.code, result.text()), (0, "can't tell\n".to_string()));
+    session_file(root.path(), 4_000_000, &session_json(4_000_000, SESSION, "1"));
+    for args in [vec!["bind", "4000000", &root.text()], vec!["bind", "4000000"]] {
+        let result = run(&args);
+        assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()), "arguments {args:?}");
+    }
 }
 
 #[test]
 fn bind_reads_the_session_file_by_name_and_never_the_key_files_beside_it() {
     let root = Scratch::new();
-    let (mut child, start) = sleeper();
-    session_file(&root, child.id(), &session_json(child.id(), SESSION, &start));
+    let (child, start) = sleeper();
+    session_file(root.path(), child.id(), &session_json(child.id(), SESSION, &start));
+    let transcript = project_transcript(root.path(), "-work", SESSION);
     let key = root.path().join("sessions").join(format!("{}.abcdef.key", child.id()));
     fs::write(&key, "secret").expect("a key file is written");
     fs::set_permissions(&key, std::os::unix::fs::PermissionsExt::from_mode(0o000)).expect("the key file is made unreadable");
     let result = bind(child.id(), &root);
-    child.kill().expect("sleep is stopped");
-    child.wait().expect("sleep is reaped");
-    assert_eq!((result.code, result.text()), (0, format!("{SESSION}\n")));
+    stop(child);
+    assert_eq!((result.code, result.text()), (0, bound(SESSION, &transcript)));
 }
 
 #[test]
 fn bind_refuses_a_pid_that_is_not_a_plain_number_and_a_root_that_is_not_absolute() {
     let root = Scratch::new();
-    for pid in ["../x", "1 2", "1\n2", "0", "-1", "", "99999999999999999999", "$(id)"] {
-        let result = run(&["bind", pid, &root.text()]);
-        assert_eq!((result.code, result.stdout.len()), (2, 0), "pid {pid:?}");
+    for pid in ["../x", "1 2", "1\n2", "0", "-1", "", "99999999999999999999", "$(id)", "4194305"] {
+        for args in [vec!["bind", pid, &root.text()], vec!["bind", pid]] {
+            let result = run(&args);
+            assert_eq!((result.code, result.stdout.len()), (2, 0), "arguments {args:?}");
+        }
     }
     for relative in ["sessions", "./x", "", "a\nb"] {
         let result = run(&["bind", "1", relative]);
         assert_eq!((result.code, result.stdout.len()), (2, 0), "root {relative:?}");
     }
-    assert_eq!(run(&["bind", "1"]).code, 2);
+    for args in [vec!["bind"], vec!["bind", "1", "/tmp", "/tmp"]] {
+        let result = run(&args);
+        assert_eq!((result.code, result.stdout.len()), (2, 0), "arguments {args:?}");
+    }
 }
 
 // ---- usage -----------------------------------------------------------------------------------------------------
