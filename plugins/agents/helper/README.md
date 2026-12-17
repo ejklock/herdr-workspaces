@@ -92,3 +92,41 @@ cargo build --locked --release --manifest-path plugins/agents/helper/Cargo.toml
 
 The tests drive the built binary with arguments in and output and exit status out (`tests/cli.rs`), and against files
 that change under it and the usage counting rules (`tests/hardening.rs`). `target/` is not committed.
+
+## What ships and where it is installed
+
+A release builds the binary on a runner of each OS and CPU, after `cargo test --locked` passes there on the same target
+(`.github/workflows/release.yml`, job `helper`, Rust 1.99.1):
+
+| Target | Runner |
+| --- | --- |
+| `x86_64-unknown-linux-musl` | `ubuntu-24.04` |
+| `aarch64-unknown-linux-musl` | `ubuntu-24.04-arm` |
+| `x86_64-apple-darwin` | `macos-15-intel` |
+| `aarch64-apple-darwin` | `macos-15` |
+
+The Linux targets are linked statically (`-C target-feature=+crt-static`). The release places the four binaries in
+`dist/<target>/reader-helper` and writes `dist/manifest.json`:
+
+```json
+{ "version": "0.1.0", "binaries": { "<target>": { "sha256": "…", "size": 436120 } } }
+```
+
+The npm package ships `dist/` only, never the crate's sources or `target/`; `dist/` is built and never committed.
+`bin/install-files` of the agents plugin checks every binary against the manifest (sha256 and size), then copies them to
+
+```
+<app home>/helpers/reader-helper/<version>/<target>/reader-helper    (mode 0755)
+<app home>/helpers/reader-helper/<version>/manifest.json
+```
+
+A mismatch, a manifest that names a target `dist/` lacks or a binary it does not list refuses the whole install before
+anything is written, as does a symlink anywhere under `<app home>/helpers/`. The version folder is built beside its final
+place and swapped in whole, so a failed copy leaves the earlier folder or none, never a mix. A `dist/` with no binary installs the mods and says no helper was installed. `--without agents`
+installs none. Nothing goes under `<app home>/mods/`, which Herdr loads.
+
+For development, `sh bin/build` builds this machine's target with its own cargo into `dist/<target>/` and writes the
+manifest for the binaries `dist/` holds: the musl target of the host's CPU when its standard library is installed
+(`rustup target add x86_64-unknown-linux-musl`), otherwise the host's target. `bin/build --manifest` rewrites only the
+manifest. `npm run install:files` in the agents plugin runs the build when cargo is on `PATH` and otherwise installs
+without a helper, saying so.

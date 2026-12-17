@@ -8,7 +8,7 @@
     "prebuild": "bin/copy-types",
     "build": "tsc -p tsconfig.json && tsc -p tsconfig.view.json && tsc -p tsconfig.usage.json",
     "emit": "bin/emit",
-    "install:files": "npm run build && bin/install-files \"$HOME/.config/herdr-app\"",
+    "install:files": "npm run build && if command -v cargo >/dev/null 2>&1; then sh helper/bin/build; else echo 'cargo is not installed: installing without the reader helper' >&2; fi && bin/install-files \"$HOME/.config/herdr-app\"",
     "pretypecheck": "bin/copy-types",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.view.json --noEmit && tsc -p tsconfig.usage.json --noEmit && tsc -p tsconfig.test.json",
     "test": "node --test --test-timeout=10000"

@@ -2,6 +2,7 @@ import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -64,8 +65,8 @@ function scratchDir(prefix) {
 
 const freshHome = () => scratchDir("install-test-");
 
-function install(home, { args = [], installScript = script } = {}) {
-  return spawnSync("sh", [installScript, ...args, home], { encoding: "utf8" });
+function install(home, { args = [], installScript = script, env = {} } = {}) {
+  return spawnSync("sh", [installScript, ...args, home], { encoding: "utf8", env: { ...process.env, ...env } });
 }
 
 const buildScript = `
@@ -940,6 +941,306 @@ for (const option of ["--built", "--mod", "--earlier"]) {
     assertNothingWritten(home);
   });
 }
+
+const helperVersion = "9.8.7";
+const helperBinary = target => Buffer.from(`binary for ${target}`);
+const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
+
+// Writes the agents plugin's helper dist into a stub repository: a binary for each target, and a manifest that lists
+// the targets given (the dist's own by default), each with the digest of the bytes written unless overridden.
+function writeHelperDist(stub, targets, { listed = targets, digests = {}, sizes = {} } = {}) {
+  const dist = join(stub.agents, "helper", "dist");
+  mkdirSync(dist, { recursive: true });
+  for (const target of targets) {
+    mkdirSync(join(dist, target), { recursive: true });
+    writeFileSync(join(dist, target, "reader-helper"), helperBinary(target));
+  }
+  const binaries = Object.fromEntries(listed.map(target => [target, { sha256: digests[target] ?? sha256(helperBinary(target)), size: sizes[target] ?? helperBinary(target).length }]));
+  const manifest = `${JSON.stringify({ version: helperVersion, binaries }, null, 2)}\n`;
+  writeFileSync(join(dist, "manifest.json"), manifest);
+  return manifest;
+}
+
+const helperTargets = ["x86_64-unknown-linux-musl", "aarch64-apple-darwin"];
+const installedHelper = home => join(home, "helpers", "reader-helper", helperVersion);
+
+test("the reader helper's binaries are installed under the app home's helpers folder, each executable, with the manifest beside them", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  const manifest = writeHelperDist(stub, helperTargets);
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  for (const target of helperTargets) {
+    const path = join(installedHelper(home), target, "reader-helper");
+    assert.deepEqual(readFileSync(path), helperBinary(target), target);
+    assert.equal(statSync(path).mode & 0o777, 0o755, target);
+  }
+  assert.equal(readFileSync(join(installedHelper(home), "manifest.json"), "utf8"), manifest);
+  assert.ok(!readdirSync(join(home, "mods")).some(name => /helper/.test(name)));
+});
+
+test("installing again replaces an installed helper binary with the dist's new bytes", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets);
+  assert.equal(install(home, { installScript: stub.script }).status, 0);
+  const target = helperTargets[0];
+  const dist = join(stub.agents, "helper", "dist");
+  writeFileSync(join(dist, target, "reader-helper"), "newer");
+  writeFileSync(join(dist, "manifest.json"), JSON.stringify({ version: helperVersion, binaries: { [target]: { sha256: sha256("newer"), size: 5 } } }));
+  rmSync(join(dist, helperTargets[1]), { recursive: true });
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  const path = join(installedHelper(home), target, "reader-helper");
+  assert.equal(readFileSync(path, "utf8"), "newer");
+  assert.equal(statSync(path).mode & 0o777, 0o755);
+});
+
+test("a helper binary whose sha256 differs from the manifest is refused and nothing is written", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets, { digests: { [helperTargets[1]]: sha256("other bytes") } });
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, new RegExp(`refusing .*${helperTargets[1]}.*sha256`));
+  assertNothingWritten(home);
+});
+
+test("a manifest that names a target the dist lacks is refused and nothing is written", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, [helperTargets[0]], { listed: helperTargets });
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, new RegExp(`refusing .*${helperTargets[1]}`));
+  assertNothingWritten(home);
+});
+
+test("a dist binary the manifest does not list is refused and nothing is written", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets, { listed: [helperTargets[0]] });
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, new RegExp(`refusing .*${helperTargets[1]}`));
+  assertNothingWritten(home);
+});
+
+test("a manifest naming a target with a path in it is refused and nothing is written", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, [], { listed: [] });
+  writeFileSync(join(stub.agents, "helper", "dist", "manifest.json"), JSON.stringify({ version: helperVersion, binaries: { "../../escape": { sha256: sha256("x"), size: 1 } } }));
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /refusing .*manifest\.json: its target "\.\.\/\.\.\/escape" is not a target name/);
+  assertNothingWritten(home);
+});
+
+test("a helper binary whose size differs from the manifest is refused and nothing is written", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets, { sizes: { [helperTargets[0]]: 1 } });
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, new RegExp(`refusing .*${helperTargets[0]}.*size`));
+  assertNothingWritten(home);
+});
+
+test("a dist holding binaries and no manifest is refused and nothing is written", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets);
+  rmSync(join(stub.agents, "helper", "dist", "manifest.json"));
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /refusing .*: it holds binaries but no manifest\.json/);
+  assertNothingWritten(home);
+});
+
+const badManifests = [
+  ["is not JSON", "{ not json", /it is not valid JSON/],
+  ["is an array", "[]", /it has no usable version/],
+  ["has a version with a path in it", JSON.stringify({ version: "../1", binaries: {} }), /it has no usable version/],
+  ["has no binaries object", JSON.stringify({ version: helperVersion }), /it has no binaries object/],
+  ["has binaries that is a list", JSON.stringify({ version: helperVersion, binaries: [] }), /it has no binaries object/],
+  ["has a sha256 that is not hex", JSON.stringify({ version: helperVersion, binaries: { [helperTargets[0]]: { sha256: "ABC", size: 1 } } }), /its sha256 for .* is not 64 lower-case hex digits/],
+  ["has a size that is not a whole number", JSON.stringify({ version: helperVersion, binaries: { [helperTargets[0]]: { sha256: sha256("x"), size: 1.5 } } }), /its size for .* is not a whole number of bytes/],
+];
+
+for (const [title, text, reason] of badManifests) {
+  test(`a manifest that ${title} is refused with its reason and nothing is written`, () => {
+    const home = freshHome();
+    const stub = stubRepo();
+    writeHelperDist(stub, helperTargets);
+    writeFileSync(join(stub.agents, "helper", "dist", "manifest.json"), text);
+    const run = install(home, { installScript: stub.script });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /refusing .*manifest\.json: /);
+    assert.match(run.stderr, reason);
+    assertNothingWritten(home);
+  });
+}
+
+test("a manifest that lists nothing beside a dist with no binary installs no helper and makes no helpers folder", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, [], { listed: [] });
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /no reader helper was installed/);
+  assert.ok(!existsSync(join(home, "helpers")));
+});
+
+test("a symlinked helpers folder is refused and nothing is written through it", () => {
+  const home = freshHome();
+  const outside = scratchDir("install-outside-");
+  symlinkSync(outside, join(home, "helpers"));
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets);
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /refusing .*helpers: a symlink/);
+  assert.deepEqual(readdirSync(outside), []);
+  assert.deepEqual(readdirSync(home), ["helpers"]);
+});
+
+for (const [name, plant] of [
+  ["a target's folder", (version, outside) => symlinkSync(outside, join(version, helperTargets[0]))],
+  ["its manifest", (version, outside) => symlinkSync(join(outside, "victim"), join(version, "manifest.json"))],
+]) {
+  test(`${name} in an installed version folder that is a symlink is refused and nothing is written through it`, () => {
+    const home = freshHome();
+    const outside = scratchDir("install-outside-");
+    writeFileSync(join(outside, "victim"), "untouched");
+    const version = installedHelper(home);
+    mkdirSync(version, { recursive: true });
+    plant(version, outside);
+    const stub = stubRepo();
+    writeHelperDist(stub, helperTargets);
+    const run = install(home, { installScript: stub.script });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /refusing .*: a symlink/);
+    assert.deepEqual(readdirSync(outside), ["victim"]);
+    assert.equal(readFileSync(join(outside, "victim"), "utf8"), "untouched");
+    assert.deepEqual(readdirSync(home), ["helpers"]);
+  });
+}
+
+// A cp that fails when it copies the second target's binary, so the failure comes after the first was already copied.
+function failingSecondCopy() {
+  const dir = scratchDir("install-shim-");
+  const realCp = spawnSync("sh", ["-c", "command -v cp"], { encoding: "utf8" }).stdout.trim();
+  writeFileSync(join(dir, "cp"), `#!/bin/sh\ncase "$*" in *${helperTargets[1]}/reader-helper) echo "cp: injected failure" >&2; exit 1 ;; esac\nexec ${realCp} "$@"\n`, { mode: 0o755 });
+  return { PATH: `${dir}:${process.env.PATH}` };
+}
+
+test("a copy that fails partway leaves the earlier version folder intact and no staging folder", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets);
+  assert.equal(install(home, { installScript: stub.script }).status, 0);
+  const dist = join(stub.agents, "helper", "dist");
+  const newer = Object.fromEntries(helperTargets.map(target => [target, Buffer.from(`newer ${target}`)]));
+  for (const target of helperTargets) writeFileSync(join(dist, target, "reader-helper"), newer[target]);
+  writeFileSync(join(dist, "manifest.json"), JSON.stringify({ version: helperVersion, binaries: Object.fromEntries(helperTargets.map(target => [target, { sha256: sha256(newer[target]), size: newer[target].length }])) }));
+  const run = install(home, { installScript: stub.script, env: failingSecondCopy() });
+  assert.notEqual(run.status, 0);
+  assert.deepEqual(readdirSync(join(home, "helpers", "reader-helper")), [helperVersion]);
+  for (const target of helperTargets) assert.deepEqual(readFileSync(join(installedHelper(home), target, "reader-helper")), helperBinary(target), target);
+  assert.deepEqual(readdirSync(installedHelper(home)).sort(), [...helperTargets, "manifest.json"].sort());
+});
+
+test("a copy that fails partway on a first install leaves no version folder and no staging folder", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets);
+  const run = install(home, { installScript: stub.script, env: failingSecondCopy() });
+  assert.notEqual(run.status, 0);
+  assert.deepEqual(readdirSync(join(home, "helpers", "reader-helper")), []);
+});
+
+test("a dist with no binary installs the mods, says no helper was installed and writes no helpers folder", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  mkdirSync(join(stub.agents, "helper", "dist"), { recursive: true });
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /no reader helper was installed/);
+  assert.ok(!existsSync(join(home, "helpers")));
+  assert.ok(existsSync(join(home, "mods", "chat")));
+});
+
+test("without agents installs no helper", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets);
+  const run = install(home, { args: ["--without", "agents"], installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.ok(!existsSync(join(home, "helpers")));
+});
+
+// An install of the stub's dist, then a dist of other bytes under the same version, so the next install replaces a
+// folder that is already there.
+function installThenChangeDist(home, stub) {
+  assert.equal(install(home, { installScript: stub.script }).status, 0);
+  const dist = join(stub.agents, "helper", "dist");
+  const newer = Object.fromEntries(helperTargets.map(target => [target, Buffer.from(`newer ${target}`)]));
+  for (const target of helperTargets) writeFileSync(join(dist, target, "reader-helper"), newer[target]);
+  writeFileSync(join(dist, "manifest.json"), JSON.stringify({ version: helperVersion, binaries: Object.fromEntries(helperTargets.map(target => [target, { sha256: sha256(newer[target]), size: newer[target].length }])) }));
+}
+
+// A mv that first runs `body` (shell text), then the real mv; the body can end the call itself. `$real` is the real
+// mv's path and `$last` the destination of the call.
+function shimmedMv(body) {
+  const dir = scratchDir("install-shim-");
+  const realMv = spawnSync("sh", ["-c", "command -v mv"], { encoding: "utf8" }).stdout.trim();
+  writeFileSync(join(dir, "mv"), `#!/bin/sh\nreal=${realMv}\nfor last; do :; done\n${body}\nexec "$real" "$@"\n`, { mode: 0o755 });
+  return { PATH: `${dir}:${process.env.PATH}` };
+}
+
+function assertEarlierVersionIntact(home) {
+  assert.deepEqual(readdirSync(join(home, "helpers", "reader-helper")), [helperVersion]);
+  for (const target of helperTargets) assert.deepEqual(readFileSync(join(installedHelper(home), target, "reader-helper")), helperBinary(target), target);
+  assert.deepEqual(readdirSync(installedHelper(home)).sort(), [...helperTargets, "manifest.json"].sort());
+}
+
+test("a refused move of the new folder into place puts the earlier version folder back and leaves no staging folder", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets);
+  installThenChangeDist(home, stub);
+  const env = shimmedMv('case "$last" in */' + helperVersion + ') case "$1" in *.staging.*) echo "mv: injected failure" >&2; exit 1 ;; esac ;; esac');
+  const run = install(home, { installScript: stub.script, env });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /could not be moved into place/);
+  assertEarlierVersionIntact(home);
+});
+
+test("a termination signal between the two renames puts the earlier version folder back and leaves no staging folder", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets);
+  installThenChangeDist(home, stub);
+  const env = shimmedMv('case "$last" in *.retired.*) "$real" "$@"; kill -TERM "$PPID"; exit 0 ;; esac');
+  const run = install(home, { installScript: stub.script, env });
+  assert.notEqual(run.status, 0);
+  assertEarlierVersionIntact(home);
+});
+
+test("an install removes the staging and retired folders that an install killed outright left behind", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets);
+  const parent = join(home, "helpers", "reader-helper");
+  for (const name of [`.${helperVersion}.staging.111`, `.${helperVersion}.retired.222`, ".1.0.0.staging.333"]) {
+    mkdirSync(join(parent, name), { recursive: true });
+    writeFileSync(join(parent, name, "left"), "x");
+  }
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(readdirSync(parent), [helperVersion]);
+});
 
 // The real build reads Herdr's type files from the app home, which a machine without Herdr, such as a CI runner, lacks.
 const appHome = process.env.HERDR_APP_HOME || join(homedir(), ".config", "herdr-app");

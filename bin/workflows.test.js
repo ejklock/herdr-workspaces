@@ -38,3 +38,95 @@ for (const path of everyFile) {
     }
   });
 }
+
+const release = readFileSync(join(github, "workflows", "release.yml"), "utf8");
+const helperTargets = ["aarch64-apple-darwin", "aarch64-unknown-linux-musl", "x86_64-apple-darwin", "x86_64-unknown-linux-musl"];
+
+// The text of one top-level job: from its `  name:` line to the next job or the end of the file.
+function jobText(name) {
+  const lines = release.split("\n");
+  const start = lines.findIndex(line => line === `  ${name}:`);
+  assert.notEqual(start, -1, `release.yml has no ${name} job`);
+  const length = lines.slice(start + 1).findIndex(line => /^ {2}\S/.test(line));
+  return lines.slice(start, length === -1 ? undefined : start + 1 + length).join("\n");
+}
+
+// The text of one step of a job, from its `- name:` line to the next step.
+function stepText(job, name) {
+  const lines = job.split("\n");
+  const start = lines.findIndex(line => line.includes(`- name: ${name}`));
+  assert.notEqual(start, -1, `no step named ${name}`);
+  const length = lines.slice(start + 1).findIndex(line => /^ {6}- /.test(line));
+  return lines.slice(start, length === -1 ? undefined : start + 1 + length).join("\n");
+}
+
+// Each matrix entry of the helper job as its key-value pairs.
+function matrixEntries() {
+  const blocks = jobText("helper").split(/^ {10}- /m).slice(1);
+  return blocks.map(block => Object.fromEntries(block.split("\n").map(line => line.trim().replace(/^- /, "")).filter(line => /^\w+: /.test(line)).map(line => [line.slice(0, line.indexOf(":")), line.slice(line.indexOf(":") + 2).replace(/^"(.*)"$/, "$1")])));
+}
+
+test("release.yml keeps its top-level permissions at read-only contents", () => {
+  assert.match(release, /^permissions:\n {2}contents: read\n/m);
+  assert.doesNotMatch(jobText("helper"), /permissions:/);
+});
+
+test("the helper job builds exactly the four targets on native runners", () => {
+  const entries = matrixEntries();
+  assert.deepEqual(entries.map(entry => entry.target).sort(), helperTargets);
+  const runners = Object.fromEntries(entries.map(entry => [entry.target, entry.runner]));
+  assert.deepEqual(runners, {
+    "aarch64-apple-darwin": "macos-15",
+    "aarch64-unknown-linux-musl": "ubuntu-24.04-arm",
+    "x86_64-apple-darwin": "macos-15-intel",
+    "x86_64-unknown-linux-musl": "ubuntu-24.04",
+  });
+});
+
+test("the helper job links the Linux targets statically and installs musl-tools there", () => {
+  for (const entry of matrixEntries()) {
+    if (entry.target.endsWith("-musl")) assert.match(entry.rustflags, /-C target-feature=\+crt-static/, entry.target);
+    else assert.doesNotMatch(entry.rustflags ?? "", /crt-static/, entry.target);
+  }
+  const install = stepText(jobText("helper"), "Install musl-tools");
+  assert.match(install, /if: runner\.os == 'Linux'/);
+  assert.match(install, /musl-tools/);
+  assert.match(jobText("helper"), /RUSTFLAGS: \$\{\{ matrix\.rustflags \}\}/);
+});
+
+test("the helper job pins Rust 1.99.1 and tests the crate before it builds the release", () => {
+  const helper = jobText("helper");
+  assert.match(helper, /RUST_VERSION: "?1\.99\.1"?/);
+  assert.match(helper, /rustup toolchain install "\$\{RUST_VERSION\}"/);
+  const test = helper.indexOf("cargo test --locked");
+  const build = helper.indexOf("cargo build --release --locked --target");
+  assert.ok(test !== -1 && build !== -1 && test < build, "cargo test --locked must come before cargo build --release --locked --target");
+  assert.match(helper, /working-directory: plugins\/agents\/helper/);
+});
+
+test("the helper job uploads each target's binary as its own artifact", () => {
+  const upload = stepText(jobText("helper"), "Upload the binary");
+  assert.match(upload, /uses: actions\/upload-artifact@[0-9a-f]{40} # v\d/);
+  assert.match(upload, /name: reader-helper-\$\{\{ matrix\.target \}\}/);
+  assert.match(upload, /path: plugins\/agents\/helper\/target\/\$\{\{ matrix\.target \}\}\/release\/reader-helper/);
+  assert.match(upload, /if-no-files-found: error/);
+});
+
+test("the release job waits for the helper job and places its four binaries and the manifest before it packs", () => {
+  const job = jobText("release");
+  assert.match(job, /^ {4}needs: helper$/m);
+  const download = job.indexOf("actions/download-artifact@");
+  const place = job.indexOf("plugins/agents/helper/bin/build --manifest");
+  const pack = job.indexOf("npm pack");
+  assert.ok(download !== -1 && download < place && place < pack, "download, then manifest, then npm pack");
+  const placing = stepText(job, "Place the helper binaries and write their manifest");
+  for (const target of helperTargets) assert.ok(placing.includes(target), target);
+  assert.match(placing, /plugins\/agents\/helper\/dist/);
+});
+
+test("the release job's install check requires the four installed binaries and the manifest", () => {
+  const check = stepText(jobText("release"), "Install the packed package into a scratch app home");
+  assert.match(check, /helper_version=\$\(node -p /);
+  for (const target of helperTargets) assert.ok(check.includes(`helpers/reader-helper/\${helper_version}/${target}/reader-helper`), target);
+  assert.ok(check.includes("helpers/reader-helper/${helper_version}/manifest.json"));
+});

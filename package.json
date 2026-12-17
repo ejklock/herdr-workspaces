@@ -44,6 +44,7 @@
     "plugins/agents/mods/chat/",
     "plugins/agents/mods/chat-view/",
     "plugins/agents/mods/usage/",
+    "plugins/agents/helper/dist/",
     "!**/*.test.js",
     "!**/*.d.ts",
     "!**/jsconfig.json"
