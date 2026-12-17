@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import * as lib from "./lib.js";
 import {
   parseStore,
@@ -1727,12 +1730,20 @@ test("folder space local: malformed machines", () => {
   assert.equal(newSpaceIsLocal(cores, "base", [{ target: "sh -c" }, null, "x"]), false);
 });
 
-test("spaces new menu: the folder item shows only for a core that runs on this computer", () => {
-  const rows = (p) => menuItems(p, null, cores, "base", []).map((i) => i.slice(0, 3));
-  const plain = ["New space", "space.new", { machine: "base-digital" }];
-  assert.deepEqual(rows({ tab: "spaces-new", local: true }), [plain, ["New space from folder…", "workspaces.new-space-from-folder", {}]]);
-  assert.deepEqual(rows({ tab: "spaces-new", local: false }), [plain]);
-  assert.deepEqual(rows({ tab: "spaces-new" }), [plain]);
+test("spaces new menu: the folder item shows for a core on this computer and for an ssh core, never for a workspace with no core", () => {
+  const rows = (activeId) => menuItems({ tab: "spaces-new" }, null, cores, activeId, []).map((i) => i.slice(0, 3));
+  const folder = ["New space from folder…", "workspaces.new-space-from-folder", {}];
+  assert.deepEqual(rows("base"), [["New space", "space.new", { machine: "base-digital" }], folder]);
+  assert.deepEqual(rows("argon"), [["New space", "space.new", { machine: "planet-argon" }], folder]);
+  assert.deepEqual(rows(undefined), [["New space", "space.new", {}], folder]);
+  assert.deepEqual(rows("free"), [["New space", "space.new", {}]]);
+});
+
+test("spaces new menu: the folder item count the popup is sized for", () => {
+  assert.equal(lib.newSpaceOffersFolder(cores, "base"), true);
+  assert.equal(lib.newSpaceOffersFolder(cores, "argon"), true);
+  assert.equal(lib.newSpaceOffersFolder(cores, undefined), true);
+  assert.equal(lib.newSpaceOffersFolder(cores, "free"), false);
 });
 
 test("folder space local: a core target other than exactly sh -c is not this computer", () => {
@@ -1753,4 +1764,166 @@ test("menu icon: the new space from folder command shows the folder-plus icon", 
 
 test("folder picker button: the confirm button reads Create space", () => {
   assert.equal(lib.FOLDER_PICKER_BUTTON, "Create space");
+});
+
+const folderListRun = (folder, hidden, cwd) => {
+  const [flag, script, ...rest] = lib.folderListArgs(folder, hidden);
+  return spawnSync("sh", [flag, script, ...rest], { cwd, encoding: "utf8" });
+};
+
+test("folder list arguments: the folder is one positional argument and never part of the script", () => {
+  assert.deepEqual(lib.folderListArgs("~", false), ["-c", lib.FOLDER_LIST_SCRIPT, "sh", "~", "0"]);
+  assert.deepEqual(lib.folderListArgs("~", true), ["-c", lib.FOLDER_LIST_SCRIPT, "sh", "~", "1"]);
+  for (const folder of ["~", "/a b", "x'y\"z", "$(id)", "-dash", "a\nb"]) {
+    const args = lib.folderListArgs(folder, false);
+    assert.deepEqual(args, ["-c", lib.FOLDER_LIST_SCRIPT, "sh", folder, "0"]);
+    if (folder !== "~") assert.equal(lib.FOLDER_LIST_SCRIPT.includes(folder), false);
+  }
+});
+
+test("folder list script: lists the folders of a real directory, marks a git one and keeps odd names exact", () => {
+  const root = mkdtempSync(join(tmpdir(), "folder-list-"));
+  try {
+    const names = ["plain", "sp ace", "q'uote", 'dq"x', "dol$HOME", "-dash", "nl\nx", "Beta", "alpha"];
+    for (const name of names) mkdirSync(join(root, name));
+    mkdirSync(join(root, "repo", ".git"), { recursive: true });
+    mkdirSync(join(root, ".hid"));
+    writeFileSync(join(root, "file.txt"), "x");
+    const shown = folderListRun(root, false, tmpdir());
+    assert.equal(shown.status, 0);
+    const parsed = lib.parseFolderList(shown.stdout);
+    assert.equal(parsed.folder, realpathSync(root));
+    assert.deepEqual(parsed.rows.map((r) => r.name), ["-dash", "alpha", "Beta", "dol$HOME", 'dq"x', "nl\nx", "plain", "q'uote", "repo", "sp ace"]);
+    assert.deepEqual(parsed.rows.filter((r) => r.git).map((r) => r.name), ["repo"]);
+    const withHidden = lib.parseFolderList(folderListRun(root, true, tmpdir()).stdout);
+    assert.equal(withHidden.rows.some((r) => r.name === ".hid"), true);
+    assert.equal(parsed.rows.some((r) => r.name === ".hid"), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("folder list script: a folder named like an option or a command is only a folder", () => {
+  const root = mkdtempSync(join(tmpdir(), "folder-list-"));
+  try {
+    mkdirSync(join(root, "-dash"));
+    mkdirSync(join(root, "$(touch pwned)"));
+    mkdirSync(join(root, "inner"));
+    writeFileSync(join(root, "inner", "keep"), "");
+    const dash = folderListRun("-dash", false, root);
+    assert.equal(dash.status, 0);
+    assert.equal(lib.parseFolderList(dash.stdout).folder, realpathSync(join(root, "-dash")));
+    const dollar = folderListRun("$(touch pwned)", false, root);
+    assert.equal(dollar.status, 0);
+    assert.equal(existsSync(join(root, "pwned")), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("folder list script: a path that is not a folder exits 3 and lists nothing", () => {
+  const root = mkdtempSync(join(tmpdir(), "folder-list-"));
+  try {
+    writeFileSync(join(root, "file.txt"), "x");
+    for (const target of [join(root, "file.txt"), join(root, "missing")]) {
+      const out = folderListRun(target, false, tmpdir());
+      assert.equal(out.status, 3);
+      assert.equal(out.stdout, "");
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("folder list script: ~ is the home folder and ~/name is a folder under it", () => {
+  const home = mkdtempSync(join(tmpdir(), "folder-home-"));
+  try {
+    mkdirSync(join(home, "work"));
+    const run = (folder) => spawnSync("sh", lib.folderListArgs(folder, false), { env: { ...process.env, HOME: home }, encoding: "utf8" });
+    assert.equal(lib.parseFolderList(run("~").stdout).folder, realpathSync(home));
+    assert.equal(lib.parseFolderList(run("~/work").stdout).folder, realpathSync(join(home, "work")));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+const record = (...parts) => parts.join("\0");
+
+test("folder list parse: the first record is the folder and each next one a marked child", () => {
+  assert.deepEqual(lib.parseFolderList(record("/srv", "-a", "gb", "")), { folder: "/srv", rows: [{ name: "a", git: false }, { name: "b", git: true }], more: 0 });
+  assert.deepEqual(lib.parseFolderList(record("/srv", "-a", "gb")), { folder: "/srv", rows: [{ name: "a", git: false }, { name: "b", git: true }], more: 0 });
+});
+
+test("folder list parse: names with spaces, quotes, a dollar, a leading dash and a newline come back exactly", () => {
+  const names = ["sp ace", "q'uote", 'dq"x', "dol$HOME", "-dash", "nl\nx", "g-leading"];
+  const parsed = lib.parseFolderList(record("/a b", ...names.map((n) => `-${n}`), ""));
+  assert.equal(parsed.folder, "/a b");
+  assert.deepEqual(parsed.rows.map((r) => r.name).sort(), [...names].sort());
+});
+
+test("folder list parse: an empty listing is the folder and no rows", () => {
+  assert.deepEqual(lib.parseFolderList("/srv\0"), { folder: "/srv", rows: [], more: 0 });
+  assert.deepEqual(lib.parseFolderList("/srv"), { folder: "/srv", rows: [], more: 0 });
+});
+
+test("folder list parse: rows sort by name ignoring case", () => {
+  const parsed = lib.parseFolderList(record("/", "-b", "-A", "-c", "-D", "-e", ""));
+  assert.deepEqual(parsed.rows.map((r) => r.name), ["A", "b", "c", "D", "e"]);
+});
+
+test("folder list parse: more than 2,000 child folders shows the first 2,000 and counts the rest", () => {
+  const listing = (n) => lib.parseFolderList(record("/big", ...Array.from({ length: n }, (_, i) => `-d${String(i).padStart(5, "0")}`), ""));
+  assert.equal(listing(1999).rows.length, 1999);
+  assert.equal(listing(1999).more, 0);
+  assert.equal(listing(2000).rows.length, 2000);
+  assert.equal(listing(2000).more, 0);
+  const over = listing(2001);
+  assert.equal(over.rows.length, 2000);
+  assert.equal(over.more, 1);
+  assert.equal(over.rows[0].name, "d00000");
+  assert.equal(lib.folderMoreLine(1), "and 1 more; type a path to narrow");
+  assert.equal(lib.folderMoreLine(1234), "and 1234 more; type a path to narrow");
+});
+
+test("folder list message: not a folder, no answer, another failure, and success", () => {
+  assert.equal(lib.folderListMessage({ code: 3, stdout: "", stderr: "" }, "remote", "/etc/hostname"), "Not a folder on remote: /etc/hostname");
+  assert.equal(lib.folderListMessage(new Error("`herdr.exec`: sh took longer than 10 s on remote and was stopped"), "remote", "~"), "remote did not answer");
+  assert.equal(lib.folderListMessage({ code: 255, stdout: "", stderr: "ssh: connect failed" }, "remote", "/srv"), "Could not list /srv on remote");
+  assert.equal(lib.folderListMessage({ code: 0, stdout: "/srv\0", stderr: "" }, "remote", "/srv"), undefined);
+});
+
+test("folder list parent: the folder above a path, absent at the root", () => {
+  assert.equal(lib.folderParent("/a/b"), "/a");
+  assert.equal(lib.folderParent("/a"), "/");
+  assert.equal(lib.folderParent("/"), undefined);
+});
+
+test("folder list child: a name under a folder, with no doubled slash at the root", () => {
+  assert.equal(lib.folderChild("/a", "b c"), "/a/b c");
+  assert.equal(lib.folderChild("/", "b"), "/b");
+});
+
+const onScreen = { typed: "/srv/app", folder: "/srv/app", selected: undefined, pending: false, failed: false };
+
+test("folder to create: nothing selected makes the space in the folder on screen", () => {
+  assert.equal(lib.folderToCreate(onScreen), "/srv/app");
+  assert.equal(lib.folderToCreate({ ...onScreen, typed: "  /srv/app  " }), "/srv/app");
+});
+
+test("folder to create: a selected row makes the space in that child folder, the up row in the folder above", () => {
+  assert.equal(lib.folderToCreate({ ...onScreen, selected: { name: "web app" } }), "/srv/app/web app");
+  assert.equal(lib.folderToCreate({ ...onScreen, selected: { up: true } }), "/srv");
+  assert.equal(lib.folderToCreate({ ...onScreen, folder: "/", typed: "/", selected: { name: "etc" } }), "/etc");
+});
+
+test("folder to create: text typed but not listed gives no folder, with or without a selected row", () => {
+  assert.equal(lib.folderToCreate({ ...onScreen, typed: "/srv/ap" }), undefined);
+  assert.equal(lib.folderToCreate({ ...onScreen, typed: "~", selected: { name: "x" } }), undefined);
+  assert.equal(lib.folderToCreate({ ...onScreen, typed: "/srv/app/" }), undefined);
+});
+
+test("folder to create: a pending listing, a failed one or no listing yet gives no folder", () => {
+  assert.equal(lib.folderToCreate({ ...onScreen, pending: true }), undefined);
+  assert.equal(lib.folderToCreate({ ...onScreen, failed: true }), undefined);
+  assert.equal(lib.folderToCreate({ ...onScreen, folder: undefined }), undefined);
 });

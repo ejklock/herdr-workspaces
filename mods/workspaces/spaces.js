@@ -7,7 +7,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, terminals, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, appHome, readTextFile, writeTextFile, notify, nextCommand, pickFolder } from "herdr";
-import { FOLDER_PICKER_BUTTON, FOLDER_SPACE_REQUEST_KEY, isNewWindowRequest, newSpaceIsLocal, newSpacePopupHeight, FOCUS_KEY, focusReady, firstListedSpace, storeHome, storePaths, machineOf, unplacedTerminals, visibleSpaces, activeWorkspace, sidebarMachines, newSpaceStep, addTarget, placeLabelArgs, settledStore, spaceListState, showsCoreRow, sidebarSections, arrangeRows, machineFoldKey, foldedAway, spaceGroup, moveToGroup, updateStore } from "./lib.js";
+import { FOLDER_PICKER_BUTTON, FOLDER_SPACE_REQUEST_KEY, isNewWindowRequest, newSpaceIsLocal, newSpaceOffersFolder, newSpacePopupHeight, FOCUS_KEY, focusReady, firstListedSpace, storeHome, storePaths, machineOf, unplacedTerminals, visibleSpaces, activeWorkspace, sidebarMachines, newSpaceStep, addTarget, placeLabelArgs, settledStore, spaceListState, showsCoreRow, sidebarSections, arrangeRows, machineFoldKey, foldedAway, spaceGroup, moveToGroup, updateStore } from "./lib.js";
 import { followWorkspaceStore, openWorkspaceDialog } from "./switcher.js";
 
 function find(node, id) {
@@ -94,7 +94,7 @@ export default class Spaces extends View {
     cx.spawn(async () => { await this.newSpaceInFolder(); });
   }
 
-  // Makes a space in a folder the person picks, on the active workspace's core; opens Edit when it names none, and does nothing when its core is not this computer or the picker is cancelled.
+  // Makes a space in a folder the person picks, on the active workspace's core; opens Edit when it names none. On this computer the system picker chooses (nothing is made when it is cancelled); on a remote core the folder chooser lists that machine's folders.
   async newSpaceInFolder() {
     const store = await settledStore(this.store, readTextFile, storePaths(storeHome(shared("workspaces.home"), appHome())).file).catch(() => this.store);
     const step = newSpaceStep(store, shared("workspaces.active"));
@@ -102,15 +102,18 @@ export default class Spaces extends View {
       openWorkspaceDialog(step.edit);
       return;
     }
-    if (!newSpaceIsLocal(store, shared("workspaces.active"), this.machines)) return;
+    if (!newSpaceIsLocal(store, shared("workspaces.active"), this.machines)) {
+      openOverlay({ mod: "workspaces", kind: "dialog", width: 520, height: 440, props: { role: "folder-chooser", machine: step.create.machine, create: step.create } });
+      return;
+    }
     const folder = await pickFolder({ prompt: FOLDER_PICKER_BUTTON });
     if (folder) run("space.new", { ...step.create, folder });
   }
 
-  // Opens the "+" menu at the pointer; the folder item is offered only when the new space's core runs on this computer.
+  // Opens the "+" menu at the pointer; the folder item is offered whenever the active workspace names a core.
   openNewSpaceMenu() {
-    const local = newSpaceIsLocal(this.store, shared("workspaces.active"), this.machines);
-    openOverlay({ mod: "workspaces", kind: "popup", width: 220, height: newSpacePopupHeight(local ? 2 : 1), props: { role: "menu", tab: "spaces-new", local } });
+    const rows = newSpaceOffersFolder(this.store, shared("workspaces.active")) ? 2 : 1;
+    openOverlay({ mod: "workspaces", kind: "popup", width: 220, height: newSpacePopupHeight(rows), props: { role: "menu", tab: "spaces-new" } });
   }
 
   // The key command "workspaces.new-space" reaches every copy of this mod; only this role acts on it.
