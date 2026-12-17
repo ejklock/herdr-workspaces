@@ -8,6 +8,9 @@ export type EditorTarget = { kind: "focus"; pane: string } | { kind: "split"; pa
 /** The open button's label: a Markdown file opens in the editor's Preview, its default view, so it says so; any other file opens to edit. Kept here because a mod cannot import the editor's `isMarkdown`. */
 export const openLabel = (path: string): string => (/[^/\\]\.(md|markdown)$/i.test(path) ? "Open preview" : "Open in editor");
 
+/** The open button's tooltip and accessible name: the button opens the file as it is on disk now, so a diff of a commit says "the current file" (a commit's version is not what opens); any other diff uses `openLabel`. */
+export const openButtonLabel = (path: string, inCommit: boolean): string => (inCommit ? "Open the current file" : openLabel(path));
+
 /** Shown-row indexes where a change block begins: a change row whose previous shown row is not a change row of the same block. */
 export function stops(shown: readonly DisplayRow[]): number[] {
   const starts: number[] = [];

@@ -8,6 +8,7 @@
 //   switcher  the popup that picks, creates and edits workspaces
 //   dialog    the create, edit and delete dialog
 //   group-dialog  the dialog that names a new group or renames one
+//   folder-chooser  the dialog that lists a remote machine's folders and makes a space in the one chosen
 
 import { View, div } from "gpui-kit";
 import { props } from "herdr";
@@ -19,8 +20,9 @@ import Menu from "./menu.js";
 import Switcher from "./switcher.js";
 import Dialog from "./dialog.js";
 import GroupDialog from "./group-dialog.js";
+import FolderChooser from "./folder-chooser.js";
 
-const ROLES = { spaces: Spaces, agents: Agents, chrome: Chrome, status: Status, menu: Menu, switcher: Switcher, dialog: Dialog, "group-dialog": GroupDialog };
+const ROLES = { spaces: Spaces, agents: Agents, chrome: Chrome, status: Status, menu: Menu, switcher: Switcher, dialog: Dialog, "group-dialog": GroupDialog, "folder-chooser": FolderChooser };
 
 export default class Workspaces extends View {
   init(p, cx) {

@@ -140,7 +140,7 @@ export default class Menu extends View {
       return;
     }
     if (it[1] === NEW_SPACE_FROM_FOLDER) {
-      // The system picker takes focus and Herdr cancels a closed popup's tasks, so the Spaces block opens it.
+      // The folder picker or chooser takes focus and Herdr cancels a closed popup's tasks, so the Spaces block opens it.
       setShared(FOLDER_SPACE_REQUEST_KEY, { seq: nextWindowRequestSeq(shared(FOLDER_SPACE_REQUEST_KEY)) });
       closeOverlay(overlay);
       return;

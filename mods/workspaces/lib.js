@@ -354,6 +354,99 @@ export function newSpacePopupHeight(rows) {
   return 10 + 31 * rows;
 }
 
+/** Whether the "+" menu offers "New space from folder…": for any core of the active workspace, this computer or a remote machine, and not for a workspace that names none (that opens Edit). */
+export function newSpaceOffersFolder(store, activeId) {
+  return newSpaceStep(store, activeId).edit === undefined;
+}
+
+/**
+ * The shell script that lists one folder on a machine, run as `sh -c SCRIPT sh <folder> <hidden>`: the folder
+ * is `$1`, never part of the script. It expands a leading `~`, enters the folder, and writes NUL-separated
+ * records: the resolved folder, then `g<name>` for each child folder holding `.git` and `-<name>` for the rest.
+ * It exits 3 when the path is not a folder.
+ */
+export const FOLDER_LIST_SCRIPT = [
+  "p=$1; h=$2",
+  'case $p in "~") p=$HOME;; "~/"*) p=$HOME/${p#"~/"};; esac',
+  "cd -- \"$p\" 2>/dev/null || { printf 'not a folder: %s\\n' \"$1\" >&2; exit 3; }",
+  "printf '%s\\0' \"$PWD\"",
+  'if [ "$h" = 1 ]; then set -- * .[!.]* ..?*; else set -- *; fi',
+  "for d do",
+  '  [ -d "$d" ] || continue',
+  '  if [ -e "$d/.git" ]; then m=g; else m=-; fi',
+  "  printf '%s%s\\0' \"$m\" \"$d\"",
+  "done",
+  "",
+].join("\n");
+
+/** The most child folders a listing shows. */
+export const FOLDER_LIST_LIMIT = 2000;
+
+/** The arguments of `exec("sh", …)` that list `folder` (`~` or a path) on a machine, with dot folders when `hidden`. */
+export function folderListArgs(folder, hidden) {
+  return ["-c", FOLDER_LIST_SCRIPT, "sh", folder, hidden ? "1" : "0"];
+}
+
+const compareFolderNames = (a, b) => {
+  const [x, y] = [a.toLowerCase(), b.toLowerCase()];
+  if (x !== y) return x < y ? -1 : 1;
+  return a < b ? -1 : a > b ? 1 : 0;
+};
+
+/**
+ * Parses what `FOLDER_LIST_SCRIPT` wrote to stdout: `{ folder, rows, more }`, the resolved folder, its child
+ * folders `{ name, git }` sorted by name ignoring case (at most `FOLDER_LIST_LIMIT`), and how many more there are.
+ * `undefined` when stdout holds no folder.
+ */
+export function parseFolderList(stdout) {
+  const records = String(stdout).split("\0");
+  if (records.at(-1) === "") records.pop();
+  const [folder, ...children] = records;
+  if (!folder) return undefined;
+  const all = children.map((r) => ({ name: r.slice(1), git: r[0] === "g" })).sort((a, b) => compareFolderNames(a.name, b.name));
+  return { folder, rows: all.slice(0, FOLDER_LIST_LIMIT), more: Math.max(0, all.length - FOLDER_LIST_LIMIT) };
+}
+
+/** The line under a capped listing that says how many child folders it leaves out. */
+export function folderMoreLine(more) {
+  return `and ${more} more; type a path to narrow`;
+}
+
+/**
+ * The message for a listing that failed, or `undefined` when it succeeded. `outcome` is what `exec` resolved
+ * (`{ code }`) or the error it rejected with (a timeout or an unreachable machine).
+ */
+export function folderListMessage(outcome, machine, path) {
+  if (typeof outcome?.code !== "number") return `${machine} did not answer`;
+  if (outcome.code === 0) return undefined;
+  if (outcome.code === 3) return `Not a folder on ${machine}: ${path}`;
+  return `Could not list ${path} on ${machine}`;
+}
+
+/** The folder above an absolute `folder`, or `undefined` at the root. */
+export function folderParent(folder) {
+  if (folder === "/") return undefined;
+  return folder.slice(0, folder.lastIndexOf("/")) || "/";
+}
+
+/** The absolute path of the child folder `name` of the absolute `folder`. */
+export function folderChild(folder, name) {
+  return folder === "/" ? `/${name}` : `${folder}/${name}`;
+}
+
+/**
+ * The folder "Create space" makes the space in, or `undefined` when it must not create. `folder` is the
+ * folder the last successful listing resolved and `typed` the text in the path field: text that differs from
+ * it was never listed, so nothing is created. A `selected` row is `{ name }` (a child of `folder`) or
+ * `{ up: true }` (the folder above); with none selected it is `folder` itself. A pending or failed listing gives none.
+ */
+export function folderToCreate({ typed, folder, selected, pending, failed }) {
+  if (folder === undefined || pending || failed) return undefined;
+  if (typed.trim() !== folder) return undefined;
+  if (selected === undefined) return folder;
+  return selected.up ? folderParent(folder) : folderChild(folder, selected.name);
+}
+
 // The confirm button text of the folder picker opened for a new space.
 export const FOLDER_PICKER_BUTTON = "Create space";
 

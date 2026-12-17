@@ -1,7 +1,7 @@
 // The context menus' item lists, pure so Node can test them. An item is
 // [label, command, args, checked, workspace]; `terms` is the live terminal list, `git` the space's checkout kind.
 
-import { newSpaceArgs, canMoveSpace, spaceGroup, workspaceGroups } from "./lib.js";
+import { newSpaceArgs, newSpaceOffersFolder, canMoveSpace, spaceGroup, workspaceGroups } from "./lib.js";
 
 function workspaceMoveItems(tg, store) {
   const current = store.assign[tg.id];
@@ -85,10 +85,10 @@ function globalItems(store, activeId) {
   ];
 }
 
-function newSpaceMenuItems(store, activeId, local) {
+function newSpaceMenuItems(store, activeId) {
   return [
     ["New space", "space.new", newSpaceArgs(store, activeId)],
-    ...(local ? [["New space from folder…", NEW_SPACE_FROM_FOLDER, {}]] : []),
+    ...(newSpaceOffersFolder(store, activeId) ? [["New space from folder…", NEW_SPACE_FROM_FOLDER, {}]] : []),
   ];
 }
 
@@ -118,7 +118,7 @@ export function menuItems(p, git, store, activeId, terms, spaces = []) {
     case "tab":
       return tabItems(tg);
     case "spaces-new":
-      return newSpaceMenuItems(store, activeId, p.local === true);
+      return newSpaceMenuItems(store, activeId);
     case "space":
       return spaceItems(tg, git, canMoveSpace(store, spaces.find((s) => s.id === tg.id)));
     default:
