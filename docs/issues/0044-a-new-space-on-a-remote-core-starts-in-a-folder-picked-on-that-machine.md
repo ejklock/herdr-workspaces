@@ -25,7 +25,7 @@ Not yet specified (asked before the slice that needs it):
 ### Decision
 
 - 2026-12-17 owner: a remote folder chooser, listed through `exec` on the machine. Not taken: a "New space on machine…" item that picks any connected machine (it would bend issue 0002's rule that a space on a machine no workspace names shows nowhere); both together; treating it as a bug only.
-- Whether a core is this computer is decided today by `target == "sh -c"` alone, here and in `plugins/editor/src/kernel/machines.ts`. `hc machine ls --json` on dev-home lists the workspace cores as `target: "sh -c"`, `host: "dev-home"`, `via: true` (seen 2026-12-17). Whether those fields mark a core that runs on another computer, from the window's side, is an open question that S0 answers from the owner's window before the locality rule changes.
+- 2026-12-17 (session, from the owner's `hc machine ls --json` on the computer that runs the window) the rule `target == "sh -c"` for "this computer", here and in `plugins/editor/src/kernel/machines.ts`, holds from the window's side and does not change. The window's computer lists its own workspace cores as `target: "sh -c"`, `via: true`, `host` its own name, and the cores on dev-home as SSH machines (`target: "dev-home"`, `via: false`, `session` the core's name, for example `dev-home-planet-argon` with `session: "planet-argon"`). The dev-home view of those cores (`target: "sh -c"`, `host: "dev-home"`) is the same core seen from its own machine: both sides give it the same `id`. So a space on a dev-home workspace core is a remote core for the window, and the chooser lists its folders through `exec(…, { on: machine })`.
 
 ### Acceptance
 
@@ -38,5 +38,5 @@ Not yet specified (asked before the slice that needs it):
 
 Approach: a pure listing kernel in `mods/workspaces/lib.js` (the `exec` arguments and the parse of its output, with the path passed as an argument, never spliced into the script) and a chooser popup in `mods/workspaces/menu.js`, opened by the Spaces block the way the folder picker is today. Proved in Docker against a scratch session with an SSH container, as `test/agents` does.
 
-- S0: proof that `space.new { machine, folder }` on an SSH machine makes the space in that folder, and the owner's `hc machine ls --json` read from the window's side | files: none (a spike) | after: none
+- S0: proof that `space.new { machine, folder }` on an SSH machine makes the space in that folder (the window-side machine list is read: see Decision) | files: none (a spike) | after: none
 - S1: the folder chooser on a remote core (A1–A4) | files: mods/workspaces/lib.js, mods/workspaces/menu.js, mods/workspaces/menu-items.js, mods/workspaces/spaces.js, mods/workspaces/lib.test.js | after: S0
