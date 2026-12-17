@@ -12,6 +12,7 @@
 * [0039 — Rename to Herdr ADE and make its first screen sell it](0039-rename-to-herdr-ade-and-make-its-first-screen-sell-it.md) - open
 * [0040 — Editor icons are Lucide SVGs instead of text characters](0040-editor-icons-are-lucide-svgs-instead-of-text-characters.md) - open
 * [0041 — Agent cards in the sidebar as t3code shows them](0041-agent-cards-in-the-sidebar-as-t3code-shows-them.md) - open
+* [0042 — Image preview in the editor for a file on another computer](0042-image-preview-in-the-editor-for-a-file-on-another-computer.md) - open
 
 ## Closed
 
