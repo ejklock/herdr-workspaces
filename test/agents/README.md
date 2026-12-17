@@ -50,6 +50,30 @@ Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcri
 - The `herdr` mode installs this checkout's Workspaces layout with `bin/install --without editor --without agents` into
   a scratch `HERDR_APP_HOME` inside the container, so the owner's app home and herdr-core sessions are never touched.
 
+## The binding check
+
+After the three turns, the `herdr` mode binds Claude Code's terminal to its session with the agents plugin's own code
+(`bind-check.mjs`, run by `herdr.sh`), clears the conversation and binds it again:
+
+```sh
+sh plugins/agents/helper/bin/build   # once, on the host: the helper the check runs, under build/agents/helper
+sh test/agents/run.sh herdr
+```
+
+- The check reads the terminal from `hc get <terminal> --json` (`foreground`, `turn`; `hc ls --json` lists a short
+  form without the foreground), waits until its `turn` is above the one it
+  was told (Herdr counts a turn each time the status leaves `working`), and asks through the plugin's runner
+  (`createHelperRunners` in `src/helper/runner.ts`) and `TerminalBinder` (`src/bind/bind.ts`), which Node 22 runs with
+  `--experimental-strip-types`. The runner runs the helper from a scratch app home that the check fills from
+  `build/agents/helper`, the way the installer would; the host's build is a glibc one when the host has no musl target,
+  and the check installs it under the musl target's name, which the runner looks for on Linux.
+- It compares the answer with the transcript the harness found Claude Code writing: the path must be that file and the
+  session id must equal both the file's name and the `sessionId` inside it.
+- Then `herdr.sh` sends `/clear` and the prompt again with `hc send`, waits for a turn of a new session in the
+  transcripts, and asks again after the terminal's next turn: the answer must be the new session and its file, and
+  differ from the first.
+- The run stops with a message when `build/agents/helper/manifest.json` is missing.
+
 ## Fake model server: the candidates
 
 Compared on 2026-12-16. Needed: a permissive license, Anthropic Messages streaming with `tool_use`, OpenAI chat

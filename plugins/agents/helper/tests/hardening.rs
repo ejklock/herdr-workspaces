@@ -15,11 +15,15 @@
 //! | usage that is not an object  | an array, a string, null                                       | nothing counted for the line         |
 //! | dedupe                       | one pair twice in a file, in a second file, in `recent`        | counted once                         |
 //! | no request id                | a message line without `requestId`                             | not counted                          |
+//! | bind transcript link outside | `<id>.jsonl` a link to a file outside the config folder        | "can't tell"                         |
+//! | bind folder link outside     | a project folder that is a link to a folder outside            | "can't tell"                         |
+//! | bind transcript link inside  | `<id>.jsonl` a link to another transcript of the folder        | "can't tell"                         |
+//! | bind environment cap         | the config folder's variable past 1 MiB of environment         | not read: "can't tell"               |
 
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
@@ -351,4 +355,110 @@ fn usage_does_not_count_again_a_message_whose_key_a_previous_scan_printed() {
 #[test]
 fn usage_counts_no_message_on_a_line_without_a_request_id() {
     assert_eq!(totals(&message("msg_a", None, "{\"input_tokens\":3}")), [0; 5]);
+}
+
+// ---- bind -------------------------------------------------------------------------------------------------------
+
+const CANT_TELL: &str = "can't tell\n";
+
+/// A process that lives for the test with only the environment given, and field 22 of its stat.
+fn sleeper_with(environment: &[(String, String)]) -> (Child, String) {
+    let mut command = Command::new("sleep");
+    command.arg("30").stdin(Stdio::null()).env_clear().env("PATH", std::env::var_os("PATH").unwrap_or_default());
+    command.envs(environment.iter().map(|(key, value)| (key, value)));
+    let child = command.spawn().expect("sleep starts");
+    let stat = fs::read_to_string(format!("/proc/{}/stat", child.id())).expect("the process has a stat file");
+    let start = stat.rsplit_once(") ").expect("the stat file names the command").1.split(' ').nth(19).expect("field 22 exists").to_string();
+    (child, start)
+}
+
+fn stop(mut child: Child) {
+    child.kill().expect("sleep is stopped");
+    child.wait().expect("sleep is reaped");
+}
+
+/// A config folder holding the session file of `child`, which names `SESSION`.
+fn session_of(root: &Path, child: &Child, start: &str) {
+    let folder = root.join("sessions");
+    fs::create_dir_all(&folder).expect("the sessions folder is created");
+    let json = format!("{{\"pid\":{},\"sessionId\":\"{SESSION}\",\"procStart\":\"{start}\"}}", child.id());
+    fs::write(folder.join(format!("{}.json", child.id())), json).expect("the session file is written");
+}
+
+fn config_dir(root: &Scratch) -> Vec<(String, String)> {
+    vec![("CLAUDE_CONFIG_DIR".to_string(), root.text())]
+}
+
+#[test]
+fn bind_cant_tell_when_the_transcript_is_a_symlink_to_a_file_outside_the_config_folder() {
+    let root = Scratch::new();
+    let outside = Scratch::new();
+    let target = outside.path().join("secret.jsonl");
+    fs::write(&target, SECRET_LINE).expect("the outside file is written");
+    let folder = root.path().join("projects/-work");
+    fs::create_dir_all(&folder).expect("the project folder is created");
+    symlink(&target, folder.join(format!("{SESSION}.jsonl"))).expect("the symlink is created");
+    let (child, start) = sleeper_with(&config_dir(&root));
+    session_of(root.path(), &child, &start);
+    let result = run(&["bind", &child.id().to_string()]);
+    stop(child);
+    assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()));
+}
+
+#[test]
+fn bind_cant_tell_when_the_project_folder_is_a_symlink_to_a_folder_outside_the_config_folder() {
+    let root = Scratch::new();
+    let outside = Scratch::new();
+    fs::write(outside.path().join(format!("{SESSION}.jsonl")), SECRET_LINE).expect("the outside transcript is written");
+    fs::create_dir_all(root.path().join("projects")).expect("the projects folder is created");
+    symlink(outside.path(), root.path().join("projects/-work")).expect("the symlink is created");
+    let (child, start) = sleeper_with(&config_dir(&root));
+    session_of(root.path(), &child, &start);
+    let result = run(&["bind", &child.id().to_string()]);
+    stop(child);
+    assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()));
+}
+
+#[test]
+fn bind_cant_tell_when_the_transcript_is_a_symlink_to_another_transcript_inside_the_config_folder() {
+    let root = Scratch::new();
+    let real = root.path().join("projects/-real");
+    let alias = root.path().join("projects/-work");
+    fs::create_dir_all(&real).expect("the real folder is created");
+    fs::create_dir_all(&alias).expect("the alias folder is created");
+    fs::write(real.join(format!("{OTHER_SESSION}.jsonl")), FIRST_LINE).expect("the other transcript is written");
+    symlink(real.join(format!("{OTHER_SESSION}.jsonl")), alias.join(format!("{SESSION}.jsonl"))).expect("the symlink is created");
+    let (child, start) = sleeper_with(&config_dir(&root));
+    session_of(root.path(), &child, &start);
+    let result = run(&["bind", &child.id().to_string()]);
+    stop(child);
+    assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()));
+}
+
+/// Twelve variables of 100 KiB, which sort before `CLAUDE_CONFIG_DIR` and `HOME`, so the two names lie past 1 MiB.
+fn padding() -> Vec<(String, String)> {
+    (0..12).map(|index| (format!("A_PADDING_{index:02}"), "x".repeat(100 * 1024))).collect()
+}
+
+#[test]
+fn bind_does_not_read_a_process_environment_past_one_mebibyte() {
+    let root = Scratch::new();
+    let projects = root.path().join("projects/-work");
+    fs::create_dir_all(&projects).expect("the project folder is created");
+    fs::write(projects.join(format!("{SESSION}.jsonl")), FIRST_LINE).expect("the transcript is written");
+    let mut environment = padding();
+    environment.extend(config_dir(&root));
+    let (child, start) = sleeper_with(&environment);
+    session_of(root.path(), &child, &start);
+    let past_the_cap = run(&["bind", &child.id().to_string()]);
+    stop(child);
+    let (child, start) = sleeper_with(&config_dir(&root));
+    session_of(root.path(), &child, &start);
+    let within_the_cap = run(&["bind", &child.id().to_string()]);
+    stop(child);
+    assert_eq!(
+        (past_the_cap.code, past_the_cap.text(), within_the_cap.code, within_the_cap.text().lines().count()),
+        (0, CANT_TELL.to_string(), 0, 2),
+        "the same config folder is found when the variable lies within the cap"
+    );
 }
