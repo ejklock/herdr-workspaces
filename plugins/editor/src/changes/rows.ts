@@ -1,15 +1,15 @@
 import { foldRows, parseDiff, type Cell, type Row } from "./diff.ts";
 import type { Exec } from "../kernel/exec.ts";
+import { applyReplacements, ReplacePattern, resolveReplacement, type Replacement } from "../kernel/replace.ts";
+import { parseViewTarget, type AtTarget, type DiffTarget, type MatchRange, type ReplaceTarget, type ViewTarget } from "../kernel/view-targets.ts";
+export { TARGETS_KEY, EARLIER_TARGETS_KEY } from "../kernel/view-targets.ts";
 
-/** The file the list picked; declared here and in the list mod, because a mod cannot import from another mod's folder. */
-export type DiffTarget = { root: string; path: string; on: string | null; seq: number };
+export type { AtTarget, DiffTarget, ReplaceTarget, ViewTarget };
 
-/** The shared keys of the diff pane: the target map the list writes and the wrap choice the pane writes. Declared here and in the list mod, because a mod cannot import from another mod's folder. */
-export const TARGETS_KEY = "editor-diff.targets";
+/** The shared key of the wrap choice the diff pane writes; the target map's keys live in the kernel, beside the target schema. */
 export const WRAP_KEY = "editor-diff.wrap";
 
-/** The keys the same values were stored under before the rename; read only while the new key holds nothing, never written. */
-export const EARLIER_TARGETS_KEY = "my-diff.targets";
+/** The key the wrap choice was stored under before the rename; read only while the new key holds nothing, never written. */
 export const EARLIER_WRAP_KEY = "my-diff.wrap";
 
 /** What a reader uses for a value stored under a renamed key: the new key's value, even when it is false, else the earlier key's. Same rule as in the list mod, declared in both because a mod cannot import from another mod's folder. */
@@ -18,25 +18,35 @@ export function renamedKey<T>(current: T | null | undefined, earlier: T | undefi
 }
 
 /** The target in a shared slot or in props, or undefined when the value is not one. */
-export function asTarget(value: unknown): DiffTarget | undefined {
-  if (typeof value !== "object" || value === null) return undefined;
-  const { root, path, on, seq } = value as Record<string, unknown>;
-  if (typeof root !== "string" || typeof path !== "string" || typeof seq !== "number" || !Number.isFinite(seq)) return undefined;
-  return { root, path, on: typeof on === "string" ? on : null, seq };
-}
+export const asTarget = parseViewTarget;
 
 /** Whether a pane has to load again: the target it should show is not the one it shows. */
-export function differsFrom(next: DiffTarget, shown: DiffTarget | undefined): boolean {
-  return !shown || next.root !== shown.root || next.path !== shown.path || next.on !== shown.on || next.seq !== shown.seq;
+export function differsFrom(next: ViewTarget, shown: ViewTarget | undefined): boolean {
+  if (!shown || next.root !== shown.root || next.path !== shown.path || next.on !== shown.on || next.seq !== shown.seq) return true;
+  if (next.kind === "at" && shown.kind === "at") return rangeDiffers(next, shown);
+  if (next.kind === "replace" && shown.kind === "replace") return replaceDiffers(next, shown);
+  return next.kind !== shown.kind;
 }
 
+const replaceDiffers = (a: ReplaceTarget, b: ReplaceTarget): boolean =>
+  a.replace !== b.replace || a.preserveCase !== b.preserveCase || a.focus !== b.focus
+  || a.query.pattern !== b.query.pattern || a.query.isRegExp !== b.query.isRegExp
+  || a.query.isCaseSensitive !== b.query.isCaseSensitive || a.query.isWordMatch !== b.query.isWordMatch
+  || a.matches.length !== b.matches.length
+  || a.matches.some((range, i) => {
+    const other = b.matches[i];
+    return !other || a.texts[i] !== b.texts[i] || range.startLine !== other.startLine || range.startColumn !== other.startColumn || range.endLine !== other.endLine || range.endColumn !== other.endColumn;
+  });
+
+const rangeDiffers = (a: AtTarget, b: AtTarget): boolean => a.line !== b.line || a.column !== b.column || a.endLine !== b.endLine || a.endColumn !== b.endColumn;
+
 /** Whether a 10 s tick reloads: only a file on another machine, which no folder watch sees, and never over a load still running. */
-export function reloadsOnTick(target: DiffTarget | undefined, loading: boolean): boolean {
+export function reloadsOnTick(target: ViewTarget | undefined, loading: boolean): boolean {
   return target?.on != null && !loading;
 }
 
 /** The target a pane shows: the entry of the space named in its props, else of the focused space when the props name none; failing both, the target in its props. */
-export function targetToShow(shared: unknown, props: unknown, focusedSpace?: unknown): DiffTarget | undefined {
+export function targetToShow(shared: unknown, props: unknown, focusedSpace?: unknown): ViewTarget | undefined {
   const named = typeof props === "object" && props !== null ? (props as Record<string, unknown>)["space"] : undefined;
   const space = typeof named === "string" ? named : typeof focusedSpace === "string" ? focusedSpace : undefined;
   if (typeof space === "string" && typeof shared === "object" && shared !== null && !Array.isArray(shared)) {
@@ -46,8 +56,43 @@ export function targetToShow(shared: unknown, props: unknown, focusedSpace?: unk
   return asTarget(props);
 }
 
-/** What the pane draws: rows, or one message in their place; `deleted` is set when the file no longer exists in the working tree. */
-export type View = { kind: "rows"; rows: Row[]; deleted?: true } | { kind: "message"; text: string; deleted?: true };
+/**
+ * The index in the displayed rows of a row of `rows`: the row itself, or the hidden-lines row that holds it
+ * when its run is folded. A file shown at a line draws its rows unfolded, so the index is the same.
+ *
+ * @param {ViewTarget} target - Target shown by the diff pane.
+ * @param {readonly Row[]} rows - Unfolded rows of the view.
+ * @param {number} context - Unchanged context rows kept around each change block.
+ * @param {ReadonlySet<number>} expanded - Hidden-run ids the viewer expanded.
+ * @param {number} index - Zero-based row index in `rows`.
+ * @returns {number} Zero-based index in the displayed rows.
+ */
+export function shownIndexOf(target: ViewTarget, rows: readonly Row[], context: number, expanded: ReadonlySet<number>, index: number): number {
+  if (target.kind === "at") return index;
+  if (index < 0) return 0;
+  let covered = 0;
+  let shown = 0;
+  for (const segment of foldRows(rows, context, expanded)) {
+    const hidden = segment.kind === "hidden";
+    const size = hidden ? segment.count : segment.rows.length;
+    if (index < covered + size) return hidden ? shown : shown + index - covered;
+    covered += size;
+    shown += hidden ? 1 : size;
+  }
+  return Math.max(shown - 1, 0);
+}
+
+/** A range to highlight on one row: UTF-16 columns of the row's text, the end exclusive. */
+export type RowMark = { row: number; start: number; end: number };
+
+/**
+ * What the pane draws: rows, or one message in their place; `deleted` is set when the file no longer exists in
+ * the working tree. A file shown at a line also reports the row to centre (none for a file with no rows) and the
+ * ranges to highlight.
+ */
+export type View =
+  | { kind: "rows"; rows: Row[]; deleted?: true; center?: number; marks?: RowMark[] }
+  | { kind: "message"; text: string; deleted?: true };
 
 export type DisplayRow =
   | { kind: "same"; left: Cell; right: Cell }
@@ -88,6 +133,161 @@ export function displayRows(rows: readonly Row[], context: number, expanded: Rea
       ? row
       : { kind: "change", block: row.block, ...(row.left && { left: row.left }), ...(row.right && { right: row.right }) });
   });
+}
+
+/** The ranges of a match on the rows it covers: the first row from its column, the last up to its end column, those between whole; a range with no width on a row is left out. */
+function marksOf(lines: readonly string[], target: AtTarget): RowMark[] {
+  const marks: RowMark[] = [];
+  for (let row = target.line; row <= target.endLine && row < lines.length; row++) {
+    const length = lines[row]?.length ?? 0;
+    const start = row === target.line ? target.column : 0;
+    const end = Math.min(row === target.endLine ? target.endColumn : length, length);
+    if (start < end) marks.push({ row, start, end });
+  }
+  return marks;
+}
+
+function splitLines(text: string): string[] {
+  const lines = text.split(/\r?\n/);
+  if (lines.at(-1) === "") lines.pop();
+  return lines;
+}
+
+/** The file whole as unchanged rows, with the row to centre and the match marked; no git command runs. */
+async function atView(deps: Loader, target: AtTarget): Promise<View> {
+  const { root, path, on } = target;
+  try {
+    const text = await deps.readTextFile(`${root}/${path}`, { on });
+    if (text === null) return message(`Cannot read ${path} (too large or unreadable)`);
+    if (text.includes("\0")) return message("Binary file");
+    const lines = splitLines(text);
+    const rows = lines.map((line, i): Row => ({ kind: "same", left: { line: i + 1, text: line }, right: { line: i + 1, text: line } }));
+    const marks = marksOf(lines, target);
+    return rows.length === 0 ? { kind: "rows", rows, marks } : { kind: "rows", rows, center: Math.min(target.line, rows.length - 1), marks };
+  } catch (e) {
+    return message(String(e));
+  }
+}
+
+const FILE_CHANGED = "The file changed since the search";
+
+/**
+ * A maximal run of lines the ranges touch: its first and last line, the line the last range ends on (past
+ * `last` when that range ends at the start of a line, which nothing on that line changes), and the replacements inside it.
+ */
+type Run = { first: number; last: number; endLine: number; replacements: Replacement[] };
+
+/** The last line a range changes: a range that ends at the start of a later line leaves that line out. */
+const lastTouched = ({ startLine, endLine, endColumn }: MatchRange): number => (endColumn === 0 && endLine > startLine ? endLine - 1 : endLine);
+
+/** The runs of the replacements, in file order: ranges on the same or on adjacent touched lines join one run. */
+function runsOf(replacements: readonly Replacement[]): Run[] {
+  const runs: Run[] = [];
+  const ordered = [...replacements].sort((a, b) => a.range.startLine - b.range.startLine || a.range.startColumn - b.range.startColumn);
+  for (const replacement of ordered) {
+    const { range } = replacement;
+    const run = runs.at(-1);
+    if (run && range.startLine <= run.last + 1) {
+      run.last = Math.max(run.last, lastTouched(range));
+      run.endLine = Math.max(run.endLine, range.endLine);
+      run.replacements.push(replacement);
+    } else {
+      runs.push({ first: range.startLine, last: lastTouched(range), endLine: range.endLine, replacements: [replacement] });
+    }
+  }
+  return runs;
+}
+
+type FileEnd = "break" | "eof";
+
+/** Appends one change block's side-by-side rows for `old` on the left and `fresh` on the right. */
+function appendChangeBlock(rows: Row[], block: number, firstLine: number, shift: number, old: readonly string[], fresh: readonly string[]): void {
+  for (let i = 0; i < Math.max(old.length, fresh.length); i++) {
+    const left = old[i];
+    const right = fresh[i];
+    rows.push({
+      kind: "change", block,
+      ...(left !== undefined && { left: { line: firstLine + 1 + i, text: left } }),
+      ...(right !== undefined && { right: { line: firstLine + 1 + shift + i, text: right } }),
+    });
+  }
+}
+
+/** The rows of a file with the replacements applied: unchanged lines as same rows, each run of touched lines as one change block, and the row the block of the focused match starts at. */
+function previewRows({ lines, replacements, focusLine, fileEnd }: { lines: readonly string[]; replacements: readonly Replacement[]; focusLine: number; fileEnd: FileEnd }): { rows: Row[]; center: number | undefined } | undefined {
+  const rows: Row[] = [];
+  let center: number | undefined;
+  let shift = 0;
+  let next = 0;
+  let block = 0;
+  const copyUntil = (end: number): void => {
+    for (; next < end; next++) rows.push({ kind: "same", left: { line: next + 1, text: lines[next] ?? "" }, right: { line: next + 1 + shift, text: lines[next] ?? "" } });
+  };
+  for (const run of runsOf(replacements)) {
+    const changed = changedLines(lines, run, fileEnd);
+    if (!changed) return undefined;
+    const { old, fresh } = changed;
+    if (old.length === 0 && fresh.length === 0) continue;
+    copyUntil(run.first);
+    if (focusLine >= run.first && focusLine <= run.last) center = rows.length;
+    appendChangeBlock(rows, block, run.first, shift, old, fresh);
+    block++;
+    shift += fresh.length - old.length;
+    next = run.first + old.length;
+  }
+  copyUntil(lines.length);
+  return { rows, center };
+}
+
+/** The old and new lines of one run, or undefined when its replacements do not fit the lines. */
+function changedLines(lines: readonly string[], run: Run, fileEnd: FileEnd): { old: string[]; fresh: string[] } | undefined {
+  const last = Math.min(run.last, lines.length - 1);
+  const old = lines.slice(run.first, last + 1);
+  // A range ending at the start of the next line is applied with that line in the text; the line is left out of the block unless the replacement took the line break before it.
+  const tail = run.endLine > last ? run.endLine : undefined;
+  const source = tail === undefined ? old : [...old, ...lines.slice(last + 1, tail + 1), ...(tail >= lines.length ? [""] : [])];
+  const shifted = run.replacements.map(({ range, expected, replacement }): Replacement => ({
+    range: { startLine: range.startLine - run.first, startColumn: range.startColumn, endLine: range.endLine - run.first, endColumn: range.endColumn },
+    expected, replacement,
+  }));
+  const applied = applyReplacements(source.join("\n"), shifted);
+  if (!applied.ok) return undefined;
+  if (tail === undefined) {
+    // At the end of a file with no final line break, applied.text is the true file suffix, so a trailing empty line from split(/\r?\n/) does not exist in the written file.
+    const fresh = last === lines.length - 1 && fileEnd === "eof" ? splitLines(applied.text) : applied.text.split(/\r?\n/);
+    return { old, fresh };
+  }
+  const fresh = applied.text.split(/\r?\n/);
+  if (fresh.at(-1) === (lines[tail] ?? "")) fresh.pop();
+  else if (tail < lines.length) old.push(...lines.slice(last + 1, tail + 1));
+  return { old, fresh };
+}
+
+/** The file against itself with each match replaced as the replace engine resolves it, read without git; a file that no longer holds the ranges shows a message. */
+async function replaceView(deps: Loader, target: ReplaceTarget): Promise<View> {
+  const { root, path, on } = target;
+  try {
+    const text = await deps.readTextFile(`${root}/${path}`, { on });
+    if (text === null) return message(`Cannot read ${path} (too large or unreadable)`);
+    if (text.includes("\0")) return message("Binary file");
+    const lines = splitLines(text);
+    const pattern = new ReplacePattern(target.replace, target.query);
+    const replacements = target.matches.map((range, i): Replacement => {
+      const expected = target.texts[i] ?? "";
+      const context = lines.slice(range.startLine, range.endLine + 1).join("\n");
+      return {
+        range,
+        expected,
+        replacement: resolveReplacement(pattern, target.preserveCase, expected, context),
+      };
+    });
+    const applied = applyReplacements(text, replacements);
+    const preview = applied.ok ? previewRows({ lines, replacements, focusLine: target.matches[target.focus]?.startLine ?? 0, fileEnd: text.endsWith("\n") ? "break" : "eof" }) : undefined;
+    if (!preview) return message(FILE_CHANGED);
+    return preview.center === undefined ? { kind: "rows", rows: preview.rows } : { kind: "rows", rows: preview.rows, center: preview.center };
+  } catch (e) {
+    return message(String(e));
+  }
 }
 
 async function untrackedView(deps: Loader, { root, path, on }: DiffTarget): Promise<View> {
@@ -133,8 +333,14 @@ async function diffBase(deps: Loader, target: DiffTarget): Promise<string> {
   return "HEAD";
 }
 
-/** The view of one file: HEAD (or the empty tree before the first commit) against the working tree, or an untracked file whole. Every failure becomes a message. */
-export async function loadView(deps: Loader, target: DiffTarget): Promise<View> {
+/** The view of a target: a diff target as `diffView` gives it, a file-at-line target as the file whole, unchanged. Every failure becomes a message. */
+export function loadView(deps: Loader, target: ViewTarget): Promise<View> {
+  if (target.kind === "at") return atView(deps, target);
+  return target.kind === "replace" ? replaceView(deps, target) : diffView(deps, target);
+}
+
+/** The view of one file: HEAD (or the empty tree before the first commit) against the working tree, or an untracked file whole. */
+async function diffView(deps: Loader, target: DiffTarget): Promise<View> {
   const { root, path, on } = target;
   const runDiff = async (): ReturnType<Loader["exec"]> => {
     const base = await diffBase(deps, target);

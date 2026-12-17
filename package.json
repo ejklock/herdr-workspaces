@@ -38,6 +38,7 @@
     "plugins/editor/mods/editor-files/",
     "plugins/editor/mods/editor-changes/",
     "plugins/editor/mods/editor-diff/",
+    "plugins/editor/mods/editor-search/",
     "!**/*.test.js",
     "!**/*.d.ts",
     "!**/jsconfig.json"

@@ -27,3 +27,9 @@ mods/editor-changes/jsconfig.json
 mods/editor-diff/vendor/
 mods/editor-diff/kernel/
 mods/editor/kernel/
+mods/editor-search/*.js
+!mods/editor-search/main.js
+mods/editor-search/search/
+mods/editor-search/kernel/
+mods/editor-search/*.d.ts
+mods/editor-search/jsconfig.json

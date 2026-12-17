@@ -3,7 +3,7 @@ import { View, div, list } from "gpui-kit";
 import type { Context, AsyncContext, Element } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
 import { props, shared, setShared, focused, panes, run, exec, readTextFile, watchFolder, theme, settings } from "herdr";
-import { targetToShow, differsFrom, reloadsOnTick, displayRows, loadView, type DiffTarget, type DisplayRow, type View as DiffView } from "./rows.ts";
+import { targetToShow, differsFrom, reloadsOnTick, displayRows, shownIndexOf, loadView, type ViewTarget, type RowMark, type DisplayRow, type View as DiffView } from "./rows.ts";
 import { stops, step, currentBlock, rulerMarks, isNewFile, type RulerMark, stepsOf, clampCursor, editorTarget, wrapsLines, openLabel, type EditorClaims } from "./nav.ts";
 import type { Row, Cell } from "./diff.ts";
 import { rowSpans, wrapPieces, mergeSpans, type Segment, type Span } from "./words.ts";
@@ -27,7 +27,7 @@ type Tokens = { old: SyntaxSpan[][]; new: SyntaxSpan[][] };
 const hex = (t: Colors, name: string): Hex => { const v = t[name]; return v?.startsWith("#") ? (v as Hex) : "#808080"; };
 
 export default class Diff extends View {
-  private target: DiffTarget | undefined;
+  private target: ViewTarget | undefined;
   private rows: Row[] = [];
   private shown: DisplayRow[] = [];
   private expanded = new Set<number>();
@@ -43,6 +43,8 @@ export default class Diff extends View {
   private tokens: Tokens = { old: [], new: [] };
   private heads = new Set<string>();
   private tokensOf: string | undefined;
+  private marks = new Map<number, RowMark>();
+  private centerPending = false;
 
   override init(_props: unknown, cx: AsyncContext): void {
     this.scroller = VirtualListScrollHandle.new();
@@ -51,7 +53,7 @@ export default class Diff extends View {
   }
 
   private wraps(): boolean { return wrapsLines(renamedKey(shared(WRAP_KEY), shared(EARLIER_WRAP_KEY))); }
-  private current(): DiffTarget | undefined { return targetToShow(renamedKey(shared(TARGETS_KEY), shared(EARLIER_TARGETS_KEY)), props(), focused()?.space); }
+  private current(): ViewTarget | undefined { return targetToShow(renamedKey(shared(TARGETS_KEY), shared(EARLIER_TARGETS_KEY)), props(), focused()?.space); }
 
   /** Loads again when the target to show is not the one shown. */
   private follow(cx: AsyncContext | Context): void {
@@ -62,6 +64,8 @@ export default class Diff extends View {
     this.cursor = undefined;
     this.notice = undefined;
     this.deleted = false;
+    this.marks = new Map();
+    this.centerPending = next.kind === "at" || next.kind === "replace";
     this.watch(next, cx);
     this.reload(cx);
   }
@@ -88,12 +92,13 @@ export default class Diff extends View {
    */
   private apply(view: DiffView, generation: number, cx: AsyncContext): void {
     this.deleted = view.deleted === true;
-    if (view.kind === "message") { this.rows = []; this.shown = []; this.tokens = { old: [], new: [] }; this.tokensOf = undefined; this.message = view.text; this.cursor = undefined; return; }
+    if (view.kind === "message") { this.rows = []; this.shown = []; this.marks = new Map(); this.tokens = { old: [], new: [] }; this.tokensOf = undefined; this.message = view.text; this.cursor = undefined; return; }
     this.rows = view.rows;
     this.message = view.rows.length === 0 ? "Empty file" : undefined;
     this.fold();
     this.cursor = clampCursor(this.cursor, stops(this.shown).length);
-    const text = sideTexts(view.rows);
+    this.placeMatch(view, generation, cx);
+    const text = this.textsOf(view.rows);
     const path = this.target?.path ?? "";
     const known = { old: cachedSyntaxLines(text.old, path), new: cachedSyntaxLines(text.new, path) };
     const of = this.target ? JSON.stringify([this.target.on ?? null, this.target.root, this.target.path]) : undefined;
@@ -103,6 +108,32 @@ export default class Diff extends View {
     cx.timer.after(0, cx => {
       if (generation !== this.generation) return;
       this.tokens = { old: syntaxLines(hljs, text.old, path), new: syntaxLines(hljs, text.new, path) };
+      cx.notify();
+    });
+  }
+
+  /** What a file shown at a line has to colour is its one side; a diff has both. */
+  private textsOf(rows: readonly Row[]): { old: string; new: string } {
+    const text = sideTexts(rows);
+    return this.target?.kind === "at" ? { old: "", new: text.new } : text;
+  }
+
+  /** Keeps the ranges to mark and, for a target not centred yet, schedules the centring. */
+  private placeMatch(view: Extract<DiffView, { kind: "rows" }>, generation: number, cx: AsyncContext): void {
+    this.marks = new Map((view.marks ?? []).map(mark => [mark.row, mark]));
+    if (this.centerPending && view.center !== undefined) this.centerOn(view.center, generation, cx);
+  }
+
+  /** Puts the change cursor on the centred block, if any, and scrolls its displayed row to the middle once after a frame has painted. */
+  private centerOn(center: number, generation: number, cx: AsyncContext): void {
+    const row = this.target ? shownIndexOf(this.target, this.rows, CONTEXT, this.expanded, center) : center;
+    const stop = stops(this.shown).indexOf(row);
+    if (stop !== -1) this.cursor = stop;
+    cx.timer.after(0, cx => {
+      if (generation !== this.generation) return;
+      const shown = this.target ? shownIndexOf(this.target, this.rows, CONTEXT, this.expanded, center) : center;
+      this.scroller?.scroll_to_item(shown, "center");
+      this.centerPending = false;
       cx.notify();
     });
   }
@@ -161,9 +192,10 @@ export default class Diff extends View {
   private title(t: Colors): Element {
     const path = this.target?.path ?? "Diff";
     const slash = path.lastIndexOf("/");
+    const place = this.target?.kind === "at" ? `:${this.target.line + 1}` : this.target?.kind === "replace" ? " (Replace Preview)" : "";
     const title = h_flex().flex_1().min_w(0).overflow_hidden();
     if (slash >= 0) title.child(div().min_w(0).truncate().text_color(hex(t, "dim")).child(path.slice(0, slash + 1)));
-    return title.child(div().flex_none().whitespace_nowrap().font_bold().child(path.slice(slash + 1)));
+    return title.child(div().flex_none().whitespace_nowrap().font_bold().child(path.slice(slash + 1) + place));
   }
 
   private counts(t: Colors): Element[] {
@@ -175,12 +207,18 @@ export default class Diff extends View {
     ];
   }
 
+  private position(count: number): string {
+    return this.cursor === undefined ? `${count} ${count === 1 ? "change" : "changes"}` : `${this.cursor + 1}/${count}`;
+  }
+
   private header(t: Colors): Element {
     const starts = stops(this.shown);
     const can = stepsOf(this.cursor, starts.length);
-    const position = this.cursor === undefined ? `${starts.length} ${starts.length === 1 ? "change" : "changes"}` : `${this.cursor + 1}/${starts.length}`;
+    const position = this.position(starts.length);
     const bar = h_flex().h(36).flex_none().px(12).gap(8).items_center().border_b(1).border_color(hex(t, "border")).child(this.title(t));
-    if (this.message === undefined) {
+    if (this.message === undefined && this.target?.kind === "at") {
+      bar.child(this.button("diff-wrap", "⏎", true, t, cx => this.toggleWrap(cx), this.wraps() ? "selected" : "raised"));
+    } else if (this.message === undefined) {
       if (isNewFile(this.rows)) bar.child(div().flex_none().text_color(hex(t, "ansi2")).child("New file"));
       bar.children(this.counts(t))
         .child(div().flex_none().text_color(hex(t, "dim")).child(position))
@@ -192,9 +230,9 @@ export default class Diff extends View {
     return bar;
   }
 
-  private fold(): void { this.shown = displayRows(this.rows, CONTEXT, this.expanded); }
+  private fold(): void { this.shown = this.target?.kind === "at" ? [...this.rows] : displayRows(this.rows, CONTEXT, this.expanded); }
 
-  private watch(target: DiffTarget, cx: AsyncContext | Context): void {
+  private watch(target: ViewTarget, cx: AsyncContext | Context): void {
     if (target.on) { this.watched = undefined; return; }
     if (this.watched === target.root) return;
     const root = this.watched = target.root;
@@ -222,7 +260,8 @@ export default class Diff extends View {
     return spans && spans.map(span => span.text).join("") === cell.text ? spans : cell.text === "" ? [] : [{ text: cell.text }];
   }
 
-  private cell(cell: Cell | undefined, side: SyntaxSpan[][], marker: string, tint: Tint | undefined, words: Span[] | undefined, t: Colors, palette: Palette, wrap: boolean): Element[] {
+  /** `wordTint` colors the changed words and defaults to `tint`, which also washes the whole line. */
+  private cell(cell: Cell | undefined, side: SyntaxSpan[][], marker: string, tint: Tint | undefined, words: Span[] | undefined, t: Colors, palette: Palette, wrap: boolean, wordTint: Tint | undefined = tint): Element[] {
     const shade = (el: Element): Element => {
       const washed = tint && cell ? el.bg(tint.line) : el;
       return wrap ? washed.self_stretch() : washed;
@@ -230,7 +269,7 @@ export default class Diff extends View {
     const number = h_flex().w(58).flex_none().px(6).gap(4).text_color(hex(t, "dim"))
       .child(div().flex_1().text_right().child(cell ? String(cell.line) : ""))
       .child(div().w(8).flex_none().child(cell ? marker : ""));
-    return [shade(number), shade(this.segments(mergeSpans(this.spansOf(cell, side), tint ? words : undefined), tint, t, palette, wrap))];
+    return [shade(number), shade(this.segments(mergeSpans(this.spansOf(cell, side), wordTint ? words : undefined), wordTint, t, palette, wrap))];
   }
 
   private segments(segments: Segment[], tint: Tint | undefined, t: Colors, palette: Palette, wrap: boolean): Element {
@@ -253,6 +292,18 @@ export default class Diff extends View {
     const band = wrap ? div().w(BAND_WIDTH).self_stretch().flex_none() : div().w(BAND_WIDTH).h_full().flex_none();
     if (row.kind !== "change") return band;
     return band.bg((row.right ? tints.added : tints.removed).line);
+  }
+
+  /** A line of a file shown at a line: its number and text, with the match range on it in the added words' tint. */
+  private plainLine(row: DisplayRow, index: number, t: Colors, tints: DiffTints, palette: Palette, wrap: boolean): Element {
+    const cell = row.kind === "same" ? row.right : undefined;
+    const mark = this.marks.get(index);
+    const words: Span[] | undefined = cell && mark
+      ? [{ text: cell.text.slice(0, mark.start), changed: false }, { text: cell.text.slice(mark.start, mark.end), changed: true }, { text: cell.text.slice(mark.end), changed: false }]
+      : undefined;
+    const [no, text] = this.cell(cell, this.tokens.new, "", undefined, words, t, palette, wrap, tints.added) as [Element, Element];
+    const columns = h_flex().w_full().flex_none();
+    return (wrap ? columns.min_h(ROW_HEIGHT).items_start() : columns.h(ROW_HEIGHT)).child(no).child(text);
   }
 
   private line(row: DisplayRow, t: Colors, tints: DiffTints, palette: Palette, current: number | undefined, wrap: boolean, single: boolean): Element {
@@ -292,16 +343,18 @@ export default class Diff extends View {
     const current = currentBlock(this.shown, this.cursor);
     const wrap = this.wraps();
     const single = isNewFile(this.rows);
+    const plain = this.target?.kind === "at";
+    const draw = (row: DisplayRow, i: number, wrapped: boolean): Element => plain ? this.plainLine(row, i, t, tints, palette, wrapped) : this.line(row, t, tints, palette, current, wrapped, single);
     const font = String(settings()["font_family"] ?? "JetBrains Mono");
     const marks = this.message === undefined ? rulerMarks(this.shown, this.bodyHeight) : [];
     const body = this.message === undefined
       ? h_flex().id("diff-body").flex_1().min_h(0).on_size_change((size, cx) => this.resized(size.height, cx))
         .child(div().flex_1().min_w(0).h_full().relative()
         .child(wrap
-          ? list("diff-rows-wrap", this.shown.length, i => this.keyOf(i), i => this.line(this.shown[i]!, t, tints, palette, current, true, single))
+          ? list("diff-rows-wrap", this.shown.length, i => this.keyOf(i), i => draw(this.shown[i]!, i, true))
             .on_item_click((key, cx) => this.expand(key, cx)).track_scroll(this.scroller!).size_full()
           : v_virtual_list("diff-rows", this.shown.length, ROW_HEIGHT, i => this.keyOf(i),
-            range => this.shown.slice(range.start, range.end).map(row => this.line(row, t, tints, palette, current, false, single)))
+            range => this.shown.slice(range.start, range.end).map((row, i) => draw(row, range.start + i, false)))
             .on_item_click((key, cx) => this.expand(key, cx)).track_scroll(this.scroller!).size_full())
         .child(Scrollbar.vertical(wrap ? "diff-rows-wrap" : "diff-rows").viewport_from_layout().absolute().inset_0()))
         .child(this.ruler(marks, this.cursor, t))

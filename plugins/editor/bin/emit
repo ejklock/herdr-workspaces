@@ -38,6 +38,9 @@ if [ ! -e "$types/gpui-kit.d.ts" ]; then
 fi
 
 cd "$plugin"
-for config in tsconfig.json tsconfig.files.json tsconfig.diff.json tsconfig.list.json; do
+for config in tsconfig.json tsconfig.files.json tsconfig.diff.json tsconfig.list.json tsconfig.search.json; do
   tsc -p "$config" --noCheck
 done
+
+# The search engine is ported from VS Code, whose license travels beside the built files; tsc copies no text files.
+cp "$plugin/src/search/LICENSE-vscode.txt" "$plugin/mods/editor-search/search/LICENSE-vscode.txt"

@@ -691,10 +691,29 @@ export const SIDEBAR_VIEWS = [
   { id: "changes", label: "Changes", icon: "git-compare" },
 ];
 
-/** The view after `active`, wrapping at the end; an unknown or missing id gives the first. */
-export function nextSidebarView(active) {
-  const index = SIDEBAR_VIEWS.findIndex((view) => view.id === active);
-  return SIDEBAR_VIEWS[(index + 1) % SIDEBAR_VIEWS.length].id;
+/** The Search view, which the editor plugin's layout adds after Changes; the rail lists it only when the layout's stack holds its block. */
+const SEARCH_VIEW = { id: "search", label: "Search", icon: "search-view" };
+
+/**
+ * The views the rail shows for the sidebar's views stack: the shipped ones, then Search when the stack has a block with its id.
+ *
+ * @param {{ children?: { id?: string }[] } | undefined} stack - The `sidebar-views` node of the shown layout.
+ * @returns {{ id: string, label: string, icon: string }[]} The views in rail order.
+ */
+export function sidebarViews(stack) {
+  const hasSearch = (stack?.children ?? []).some((child) => child?.id === SEARCH_VIEW.id);
+  return hasSearch ? [...SIDEBAR_VIEWS, SEARCH_VIEW] : SIDEBAR_VIEWS;
+}
+
+/** The view the rail treats as shown: `active` when it is one of `views`, else the first, so an id the layout no longer has leaves an icon to switch from. */
+export function shownSidebarView(active, views = SIDEBAR_VIEWS) {
+  return views.some((view) => view.id === active) ? active : views[0].id;
+}
+
+/** The view after `active` among `views`, wrapping at the end; an unknown or missing id gives the first. */
+export function nextSidebarView(active, views = SIDEBAR_VIEWS) {
+  const index = views.findIndex((view) => view.id === active);
+  return views[(index + 1) % views.length].id;
 }
 
 /** Whether the shared tab-panels list still shows the tab bar's Files and Changes buttons, so the header must empty it. */

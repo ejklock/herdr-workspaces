@@ -88,13 +88,14 @@ check_layout() {
   check_layout_file "$layout_target" && check_layout_file "$earlier_layout"
 }
 
-# The sidebar's Files and Changes view blocks and the tab bar each name one mod and Herdr has no fallback, so the choice is made at install.
+# The sidebar's Files, Changes and Search view blocks and the tab bar each name one mod and Herdr has no fallback, so the choice is made at install; the Search block has no shipped mod and is left out without the editor.
 # Only the block's own "mod" value is rewritten; the anchor must match exactly once, and an unreadable
 # source counts as no match.
 source_layout="$repo/layouts/Workspaces.json"
 anchor='"mod": "files"'
 changes_anchor='"mod": "changes"'
 tabs_anchor='"mod": "tabs"'
+search_anchor='"mod": "search"'
 
 check_one_anchor() {
   count=$(grep -cF "$1" "$source_layout" 2>/dev/null || true)
@@ -104,7 +105,7 @@ check_one_anchor() {
 }
 
 check_anchor() {
-  check_one_anchor "$anchor" && check_one_anchor "$changes_anchor" && check_one_anchor "$tabs_anchor"
+  check_one_anchor "$anchor" && check_one_anchor "$changes_anchor" && check_one_anchor "$tabs_anchor" && check_one_anchor "$search_anchor"
 }
 
 wanted() {
@@ -143,19 +144,61 @@ copy_mod() {
 copy_layout() {
   files_mod=files
   changes_mod=changes
+  search_mod=
   if [ "$with_editor" = 1 ]; then
     files_mod=editor-files
     changes_mod=editor-changes
+    search_mod=editor-search
   fi
-  tabs_mod=tabs
+  tabs_mod="tabs"
   if [ -d "$home/mods/auto-tabs" ]; then tabs_mod=auto-tabs; fi
   # The layout is written in place, like the mod files, so Herdr's watcher sees the change; only a link is
   # removed first. The earlier lower-case file is removed only when the folder lists that exact name: on a
   # volume that ignores case, a plain rm of it would delete the current file too.
   unlink_if_link "$layout_target"
-  if ls -1 "$home/layouts" 2>/dev/null | grep -qx 'workspaces.json'; then rm -f "$earlier_layout"; fi
-  sed -e "s/\"mod\": \"files\"/\"mod\": \"$files_mod\"/" -e "s/\"mod\": \"changes\"/\"mod\": \"$changes_mod\"/" -e "s/\"mod\": \"tabs\"/\"mod\": \"$tabs_mod\"/" "$source_layout" > "$layout_target"
-  echo "copied $layout_target (Files mod: $files_mod, Changes mod: $changes_mod, Tabs mod: $tabs_mod)"
+  for listed in "$home/layouts"/*; do
+    if [ "${listed##*/}" = 'workspaces.json' ]; then rm -f "$earlier_layout"; break; fi
+  done
+  if [ "$with_editor" = 1 ]; then
+    sed -e "s/\"mod\": \"files\"/\"mod\": \"$files_mod\"/" -e "s/\"mod\": \"changes\"/\"mod\": \"$changes_mod\"/" -e "s/\"mod\": \"tabs\"/\"mod\": \"$tabs_mod\"/" -e "s/\"mod\": \"search\"/\"mod\": \"$search_mod\"/" "$source_layout" > "$layout_target"
+  else
+    without_search_block | sed -e "s/\"mod\": \"tabs\"/\"mod\": \"$tabs_mod\"/" > "$layout_target"
+  fi
+  echo "copied $layout_target (Files mod: $files_mod, Changes mod: $changes_mod, Search mod: ${search_mod:-none}, Tabs mod: $tabs_mod)"
+}
+
+# The source layout without the search view's block, which needs the editor's mod. The line naming the search mod sits
+# in the block's content object, so the block is the object two levels out, found by counting braces upward and then
+# downward; when it is the last of its list, the comma after the block before it goes with it.
+without_search_block() {
+  awk -v anchor="$search_anchor" '
+    function net(text, rest, opened, closed) {
+      rest = text; opened = gsub(/\{/, "", rest)
+      rest = text; closed = gsub(/\}/, "", rest)
+      return opened - closed
+    }
+    { lines[NR] = $0 }
+    index($0, anchor) { hit = NR }
+    END {
+      depth = 0
+      for (first = hit; first > 1; first--) {
+        depth -= net(lines[first])
+        if (depth <= -2) break
+      }
+      depth = 0
+      for (last = first; last < NR; last++) {
+        depth += net(lines[last])
+        if (depth == 0) break
+      }
+      last_of_list = lines[last] !~ /,[ \t]*$/
+      for (i = 1; i <= NR; i++) {
+        if (i >= first && i <= last) continue
+        text = lines[i]
+        if (i == first - 1 && last_of_list) sub(/,[ \t]*$/, "", text)
+        print text
+      }
+    }
+  ' "$source_layout"
 }
 
 # The plugin's installer refuses a hostile target before it writes, and this runs before any workspaces
