@@ -1,0 +1,26 @@
+{
+  "prompt": "Run the shell command `echo fake-tool-ok` and tell me what it printed.",
+  "toolCalls": {
+    "claude": {
+      "name": "Bash",
+      "arguments": {
+        "command": "echo fake-tool-ok",
+        "description": "Print fake-tool-ok"
+      }
+    },
+    "pi": {
+      "name": "bash",
+      "arguments": {
+        "command": "echo fake-tool-ok"
+      }
+    },
+    "opencode": {
+      "name": "bash",
+      "arguments": {
+        "command": "echo fake-tool-ok",
+        "description": "Print fake-tool-ok"
+      }
+    }
+  },
+  "final": "Done: fake-tool-ok\n\nThe shell tool ran and printed what was asked:\n\n- command: `echo fake-tool-ok`\n- output: `fake-tool-ok`\n\n```sh\n$ echo fake-tool-ok\nfake-tool-ok\n```"
+}
