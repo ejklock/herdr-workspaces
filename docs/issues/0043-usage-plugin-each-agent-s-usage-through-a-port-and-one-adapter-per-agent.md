@@ -38,8 +38,8 @@ Implements [ADR 0009](../adr/0009-agent-usage-reaches-herdr-through-one-snapshot
 
 ### Plan
 
-- U1: the port: the snapshot schema v1 and its parser, `plugins/usage` with a mod that reads a terminal's snapshot on its machine and publishes it under the `shared` key; proved with a shell script writing a snapshot in Docker | files: plugins/usage/, layouts/Workspaces.json, bin/install, bin/install.test.js, bin/package.test.js, package.json, .github/workflows/release.yml, README.md | after: none
-- U2: Claude Code's adapter, a function-hook mod writing the snapshot | files: plugins/usage/adapters/claude-code/ | after: U1
-- U3: Pi's adapter, an extension writing the snapshot | files: plugins/usage/adapters/pi/ | after: U1
-- U4: OpenCode's adapter, a plugin writing the snapshot | files: plugins/usage/adapters/opencode/ | after: U1
-- U5: the chat's bar above its input from the `shared` key | files: plugins/chat/ | after: U1 and the chat's input (issue 0038 S1c)
+- U1: the port: the snapshot schema v1 and its parser, a mod that publishes each wanted terminal's snapshot under the `shared` key (done, 99d6709; it read a file per terminal, which U2 replaces with the readers) | files: plugins/usage/ | after: none
+- U2: Claude Code's usage from its own files: per-message usage deduplicated by message and request id, the sub-agents' transcripts added, context from the last main-chain message, cost from a bundled price table, totals checkpointed in the app home so a long session is scanned once; the 5-hour and weekly limits from `get_usage` with no session saved and no hooks; through the follow loop (issue 0038 R2) | files: plugins/agents/src/adapters/claude-code/, plugins/agents/src/usage/ | after: issue 0038 R2
+- U3: Pi's usage from its session file's recorded usage and cost | files: plugins/agents/src/adapters/pi/ | after: U2, issue 0038 R3
+- U4: OpenCode's usage from its export's totals plus its child sessions' | files: plugins/agents/src/adapters/opencode/ | after: U2, issue 0038 R4
+- U5: the usage bar above the chat's input, leading with the tightest limit, in Herdr's style after `token-usage`'s band | files: plugins/agents/src/chat-view/ | after: U2, issue 0038 C3

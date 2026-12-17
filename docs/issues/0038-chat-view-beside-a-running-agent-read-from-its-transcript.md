@@ -14,9 +14,10 @@ An agent (Claude Code, Codex) runs in a Herdr terminal, and its own terminal UI 
 
 ### Scope
 
-- A mod that shows a running agent's conversation as a chat, read from the transcript file the agent itself writes on its machine, and sends messages and keys to the agent's terminal through `hc send` and `hc keys`.
-- The agent keeps running in its Herdr terminal; the mod never starts or drives it through a protocol.
-- Not yet specified: which agents first; how the mod finds an agent's transcript (no session id in `hc`'s terminal record); where the chat opens (a pane beside the agent, a sidebar view, a tab); what a waiting agent's approval looks like in the chat; which ADR 0006 arm holds it; remote machines.
+- The chat beside a running agent, in `plugins/agents` (ADR 0010): it shows the agent's conversation read from the files the agent itself writes on its machine, with nothing installed in the agent, and sends messages and keys to the agent's terminal through `hc send` and `hc keys`.
+- The agent keeps running in its Herdr terminal; Herdr may start it there with a session it chooses, and never drives it through a protocol.
+- Claude Code first, then Pi and OpenCode, each through its own adapter.
+- Not yet specified: taking over an agent started by hand with `--resume`; a chat-only mode through stream-json; a microphone in the input.
 
 ### Decision
 
@@ -62,22 +63,32 @@ An agent (Claude Code, Codex) runs in a Herdr terminal, and its own terminal UI 
 
 ### Acceptance
 
-
 - A1: In a tab with an agent, one key and a tab-bar button swap the tab's main area between its terminals and the chat of the agent focused in that tab; swapping again shows the terminals as they were.
-- A2: A session hook, written in `plugins/chat` and installed by se-configs, labels the agent's terminal with its transcript's path when a session starts or resumes; the chat reads that label, and an agent with no label shows "no conversation linked" with how to link it (`/resume`).
-- A3: The chat shows the person's messages, the agent's text as Markdown and each tool call as one folded line that opens on a click to show its output; reasoning is hidden; for Claude Code, Pi and OpenCode.
-- A4: The chat rereads the transcript when the agent's status changes and every 500 ms while it works, and not while it is idle: new text shows within 1 s of being written.
-- A5: A message typed in the chat reaches the agent's terminal through `hc send`, and the chat says "waiting for you" while the agent is `blocked`.
+- A2: The chat shows the conversation of the agent in the terminal only on exact evidence (Claude Code: its process and `sessions/<pid>.json` with a matching start time; an agent Herdr started with a session it chose); otherwise it offers a "Choose a conversation" list and never shows a guess.
+- A3: The chat shows the person's messages, the agent's text as Markdown with working links, images, and each tool call folded with its input and result; consecutive tool calls group into one row, a finished turn folds behind "Worked for…", reasoning is hidden; the conversation is drawn as the chain ending at its latest message.
+- A4: New text shows in the chat within about 1 s of the agent writing it, whether or not the agent reports a status, including while background work runs after the turn ends.
+- A5: A message typed in the chat reaches the agent's terminal; the input is one card with the agent's status line, image chips, attach, shell mode and a send button that becomes Stop while the agent works.
 - A6: An agent on a workspace's core or on another computer shows its chat as one on this computer does.
+- A7: When the agent asks the person something (Claude Code's question tool, its plan approval or a permission prompt), a card replaces the input, and its answer reaches the agent in its terminal only while the dialog on screen still matches.
+- A8: A strip above the input lists the agent's sub-agents and background work with task, state and time; a sub-agent's row opens its own conversation in another pane in chat mode.
+- A9: A session of about 200 MB opens at its latest turns and stays as fast as the numbers recorded in Docker against the control reader; older turns load on scroll and an image's bytes only when it is drawn.
+- A10: Herdr's "New agent" starts Claude Code, Pi or OpenCode in a terminal already bound to the chat.
 
 ### Plan
 
-- S0: a spike in Docker (Herdr 0.1.18, Xvfb) proves whether a layout stack accepts the `main` block (`{"tab": "active", "pane": {…}}`) as a child beside a probe mod block and swaps them with `layout.select`, and records the result and the screenshot in this issue | files: docs/issues/0038-chat-view-beside-a-running-agent-read-from-its-transcript.md, a scratch folder outside the repository | after: none
-- S1a: the `plugins/chat` plugin's skeleton and a per-tab swap: the layout's `main` block becomes a stack of the tab's terminals and the chat; one key (a README line for `keys.json`) and a button in a small block of ours right of the tab bar swap the selected tab, and each tab keeps its own choice; the chat, drawn in Heeler's style (research 0002), names the focused agent and says "no conversation linked"; checked on a scratch `HERDR_APP_HOME` in the spike's Docker setup | files: plugins/chat/, layouts/Workspaces.json, bin/install, bin/install.test.js, bin/package.test.js, package.json, README.md | after: S0
-- S0b: a fake model server in the Docker harness (Anthropic Messages API for Claude Code, an OpenAI-compatible API for Pi and OpenCode) answers each agent with canned replies, including one tool call, so each runs real turns offline and writes its own transcript; a script starts an agent on it in a Herdr terminal | files: test/agents/ (harness scripts and the fake server), no plugin code | after: S0
-- S1b: Claude Code's session hook labels the terminal with its transcript, and the chat renders that transcript (Markdown text, folded tool lines, reasoning hidden), rereading on status changes and every 500 ms while working | files: plugins/chat/ | after: S1a, S0b
-- S1c: the chat's input sends a message with `hc send`, and the chat says "waiting for you" while the agent is blocked | files: plugins/chat/ | after: S1b
-- S1d: images in the chat as t3code shows them (research 0003): the person's images, tool-output images and Markdown images as thumbnails sized to their ratio, a click opens a dialog with previous/next and Escape; bytes decoded from the transcript into a cache in the app home | files: plugins/chat/ | after: S1b
-- S1e: a usage bar above the chat's input: context used, the 5-hour and 7-day limits with reset times, cache, cost and tokens, in Herdr's style | files: plugins/chat/ | after: S1c
-- S2: Pi's extension labels the terminal and the chat renders Pi's session | files: plugins/chat/ | after: S1c
-- S3: our OpenCode plugin writes the conversation to a JSONL of ours and labels the terminal, and the chat renders it | files: plugins/chat/ | after: S1c
+- S0: a spike in Docker proves whether a layout stack accepts the `main` block beside a probe mod and swaps them with `layout.select` (done) | files: docs/issues/0038-chat-view-beside-a-running-agent-read-from-its-transcript.md | after: none
+- S1a: the chat plugin's skeleton and the per-tab swap (done, PR #53) | files: plugins/chat/ | after: S0
+- S0b: a fake model server in the Docker harness runs Claude Code, Pi and OpenCode offline with one tool call (done, 7b0f700) | files: test/agents/ | after: S0
+- P0: `plugins/chat` and `plugins/usage` move into `plugins/agents` with the same behavior and tests; `--without agents` replaces `--without chat` and `--without usage` | files: plugins/agents/, bin/install, bin/install.test.js, bin/herdr-workspaces.test.js, bin/package.test.js, package.json, package-lock.json, .github/workflows/release.yml, layouts/Workspaces.json, mods/workspaces/lib.js, README.md | after: none
+- B1: the measurement harness: generated Claude Code and Pi transcripts (short; about 50,000 lines and 200 MB with base64 images and multi-MB tool outputs; ten sub-agents writing), run in Docker on this computer and on an SSH machine with added latency, with a control reader that rereads the whole file | files: test/perf/ | after: S0b
+- R1: Claude Code binding: from the terminal's foreground pid and argv, its config root from its environment, `sessions/<pid>.json` read by name with `procStart` and a UUID checked, following `/clear`; otherwise "can't tell" | files: plugins/agents/src/adapters/claude-code/, plugins/agents/src/bind/ | after: P0
+- R2: the follow loop: one exec per machine waits until a wanted file grows (or about 15 s) and returns whole new lines with their byte range, images and oversized parts replaced by references and bookkeeping lines dropped; first open reads the latest window; earlier pages on demand; numbers from B1 against the control | files: plugins/agents/src/follow/ | after: R1, B1
+- C1: the chat renders Claude Code's conversation (A3), with the motion rules, jump-to-latest and the latest-window list | files: plugins/agents/src/chat-view/ | after: R2
+- C2: images: references fetched when drawn, cached in the app home, thumbnails and a dialog with previous and next | files: plugins/agents/src/chat-view/ | after: C1
+- C3: the input card after Heeler's composer (A5), images sent with `hc put` | files: plugins/agents/src/chat-view/ | after: C1
+- C4: question, plan and permission cards for Claude Code (A7), after Heeler's (/tmp/claude-1000/heeler-questions.md) | files: plugins/agents/src/chat-view/, plugins/agents/src/adapters/claude-code/ | after: C3
+- C5: the background-work strip and a sub-agent's conversation in its own pane (A8), from Claude Code's `subagents/` folder and task outputs | files: plugins/agents/src/chat-view/, plugins/agents/src/adapters/claude-code/ | after: C1
+- C6: "Choose a conversation": the candidates in the agent's folder, newest first, the person's choice kept per terminal | files: plugins/agents/src/chat-view/, plugins/agents/src/bind/ | after: R2
+- L1: "New agent" starts Claude Code (`--session-id`), Pi (`--session <path>`) or OpenCode in a terminal and binds it (A10) | files: plugins/agents/src/launch/ | after: R1
+- R3: Pi's adapter: bound when Herdr started it or chosen, its session file followed and drawn | files: plugins/agents/src/adapters/pi/ | after: C6, L1
+- R4: OpenCode's adapter: its sessions in the terminal's folder offered to choose, the export sliced on the agent's machine, child sessions as sub-agents | files: plugins/agents/src/adapters/opencode/ | after: C6
