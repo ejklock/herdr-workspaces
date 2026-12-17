@@ -5,7 +5,7 @@ name: Release
 #   1. set "version" in package.json (the lockfile follows with npm install --package-lock-only) and merge
 #   2. git tag vX.Y.Z <merge commit> && git push origin vX.Y.Z
 #
-# The release job checks the tag against package.json, runs the tests, writes the editor, chat and usage plugins'
+# The release job checks the tag against package.json, runs the tests, writes the editor and agents plugins'
 # JavaScript without Herdr's type files (the runner has no Herdr; the sources use only erasable syntax, so the output is the
 # full build's), installs the packed package into a scratch app home, and creates the GitHub release with
 # generated notes. The publish-npm job then stages that same tarball on npm through trusted publishing (GitHub
@@ -52,11 +52,8 @@ jobs:
       - name: Write the editor plugin's JavaScript
         run: npm run emit --workspace plugins/editor
 
-      - name: Write the chat plugin's JavaScript
-        run: npm run emit --workspace plugins/chat
-
-      - name: Write the usage plugin's JavaScript
-        run: npm run emit --workspace plugins/usage
+      - name: Write the agents plugin's JavaScript
+        run: npm run emit --workspace plugins/agents
 
       - name: Pack the package
         run: |

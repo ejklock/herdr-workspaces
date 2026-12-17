@@ -1,8 +1,0 @@
-node_modules/
-coverage/
-/types/
-mods/usage/*.js
-!mods/usage/main.js
-mods/usage/usage/
-mods/usage/port/
-mods/usage/reader/

@@ -1,0 +1,15 @@
+#!/bin/sh
+# Copies this plugin's built chat, chat-view and usage mods into a Herdr app home; bin/plugin/install-files at the
+# repository root does the copy and says what it refuses. Rerun after each build.
+# With --check nothing is written: it only refuses a missing build or a target this project did not make, so a caller
+# can find that out before it writes anything else.
+# Usage: bin/install-files [--check] <app home>
+set -eu
+
+plugin=$(cd "$(dirname "$0")/.." && pwd -P)
+exec sh "$plugin/../../bin/plugin/install-files" "$plugin" --offer-check \
+  --built "chat/chat/main.js chat/look/palette.js chat-view/chat-view/main.js chat-view/chat-view/state.js chat-view/look/palette.js usage/usage/main.js usage/port/snapshot.js usage/reader/read.js" \
+  --mod "chat chat look" \
+  --mod "chat-view chat-view look" \
+  --mod "usage usage port reader" \
+  -- "$@"

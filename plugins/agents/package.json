@@ -1,16 +1,16 @@
 {
-  "name": "herdr-usage",
+  "name": "herdr-agents",
   "version": "0.1.0",
   "private": true,
-  "description": "Each agent's usage snapshot, read on the agent's machine and published to every Herdr mod",
+  "description": "The coding agents' chat view and usage snapshots for the Herdr desktop app",
   "type": "module",
   "scripts": {
     "prebuild": "bin/copy-types",
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.view.json && tsc -p tsconfig.usage.json",
     "emit": "bin/emit",
     "install:files": "npm run build && bin/install-files \"$HOME/.config/herdr-app\"",
     "pretypecheck": "bin/copy-types",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.view.json --noEmit && tsc -p tsconfig.usage.json --noEmit && tsc -p tsconfig.test.json",
     "test": "node --test --test-timeout=10000"
   },
   "devDependencies": {

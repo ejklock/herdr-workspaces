@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 
 const source = resolve(import.meta.dirname, "..");
 const compilerBin = resolve(source, "..", "..", "node_modules", ".bin");
+const helpers = resolve(source, "..", "..", "bin", "plugin");
 const configs = ["tsconfig.json", "tsconfig.files.json", "tsconfig.diff.json", "tsconfig.list.json", "tsconfig.search.json"];
 const entries = ["editor/editor/main.js", "editor-files/files/main.js", "editor-changes/list/main.js", "editor-diff/changes/pane.js", "editor-search/search/main.js", "editor-search/kernel/diff-pane.js"];
 
@@ -20,10 +21,12 @@ const emit = () =>
     env: { PATH: `${compilerBin}:${process.env["PATH"] ?? ""}`, HOME: root },
   });
 
-// A copy of the plugin's sources and build configs, with no Herdr type files, as on a CI runner.
+// A copy of the plugin's sources and build configs, with no Herdr type files, as on a CI runner, at the place a
+// checkout holds it, beside the repository's shared plugin scripts.
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "emit-")));
-  plugin = join(root, "plugin");
+  plugin = join(root, "plugins", "editor");
+  cpSync(helpers, join(root, "bin", "plugin"), { recursive: true });
   cpSync(join(source, "src"), join(plugin, "src"), { recursive: true });
   cpSync(join(source, "bin"), join(plugin, "bin"), { recursive: true });
   for (const config of configs) cpSync(join(source, config), join(plugin, config));

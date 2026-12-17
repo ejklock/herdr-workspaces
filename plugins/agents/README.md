@@ -1,4 +1,6 @@
-# herdr-usage: each agent's usage for the Herdr desktop app
+# herdr-agents: the agents' chat and usage for the Herdr desktop app
+
+The agents plugin holds the `chat` and `chat-view` mods, which the repository's README describes, and the `usage` mod, which this file describes.
 
 The `usage` mod reads the usage snapshot of each terminal another mod shows, on the machine that terminal runs on, and publishes the snapshots to every mod through Herdr's `shared` state. An adapter inside each agent (Claude Code, Pi, OpenCode or any other harness) writes the snapshot; the mod never asks the agent itself, so a new agent joins by writing the same file.
 
@@ -58,6 +60,7 @@ The mod reads every wanted terminal about every 2 seconds, one `exec` of `sh -c`
 
 - `src/port/snapshot.ts`: the snapshot's types, its parser and the shared key names. It imports nothing from Herdr.
 - `src/reader/read.ts`: the read of one terminal's file through an injected `exec`, the parse of `usage.want`, the read of every wanted terminal, and `UsagePublisher`, which reads the want, reads the terminals and sets `usage.byTerminal` through injected `exec`, `shared` and `setShared`.
-- `src/usage/main.ts`: the mod, the only file that imports `herdr` and `gpui-kit`; its timer calls the publisher.
+- `src/usage/main.ts`: the mod, the only file of the usage mod that imports `herdr` and `gpui-kit`; its timer calls the publisher.
+- `src/chat/`, `src/chat-view/` and `src/look/`: the chat mods and the look they share.
 
-`npm run build` writes `mods/usage/`; `npm test` runs the tests in `tests/` with Node's test runner. `bin/install` at the repository root builds and installs the mod and its layout block; `--without usage` skips both.
+`npm run build` writes `mods/chat/`, `mods/chat-view/` and `mods/usage/`; `npm test` runs the tests in `tests/` with Node's test runner. `bin/install` at the repository root builds and installs the three mods and their layout blocks; `--without agents` skips them all.

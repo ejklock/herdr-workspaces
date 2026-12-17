@@ -9,3 +9,8 @@ mods/chat-view/*.js
 !mods/chat-view/main.js
 mods/chat-view/chat-view/
 mods/chat-view/look/
+mods/usage/*.js
+!mods/usage/main.js
+mods/usage/usage/
+mods/usage/port/
+mods/usage/reader/

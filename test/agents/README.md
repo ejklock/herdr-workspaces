@@ -47,7 +47,7 @@ Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcri
 - `claude/claude.json` is copied to `~/.claude.json` in the `herdr` mode only. Its keys (onboarding done, the dummy
   key approved, `/work` trusted) are Claude Code's own internal state, not documented settings; without them the
   interactive first run stops on a connectivity check against api.anthropic.com. `claude -p` needs none of them.
-- The `herdr` mode installs this checkout's Workspaces layout with `bin/install --without editor --without chat` into
+- The `herdr` mode installs this checkout's Workspaces layout with `bin/install --without editor --without agents` into
   a scratch `HERDR_APP_HOME` inside the container, so the owner's app home and herdr-core sessions are never touched.
 
 ## Fake model server: the candidates

@@ -18,6 +18,7 @@ test("the npm package carries every installer, the launcher, the layout and ever
   for (const path of [
     "bin/install",
     "bin/herdr-workspaces.js",
+    "bin/plugin/install-files",
     "layouts/Workspaces.json",
     "mods/workspaces/main.js",
     "mods/workspaces/mod.json",
@@ -30,19 +31,18 @@ test("the npm package carries every installer, the launcher, the layout and ever
     "plugins/editor/mods/editor-diff/mod.json",
     "plugins/editor/mods/editor-search/mod.json",
     "plugins/editor/mods/editor-search/main.js",
-    "plugins/chat/bin/install-files",
-    "plugins/chat/mods/chat/mod.json",
-    "plugins/chat/mods/chat/main.js",
-    "plugins/chat/mods/chat/message-square.svg",
-    "plugins/chat/mods/chat/LICENSE-lucide.txt",
-    "plugins/chat/mods/chat-view/mod.json",
-    "plugins/chat/mods/chat-view/main.js",
-    "plugins/chat/mods/chat-view/bot.svg",
-    "plugins/chat/mods/chat-view/square-terminal.svg",
-    "plugins/chat/mods/chat-view/LICENSE-lucide.txt",
-    "plugins/usage/bin/install-files",
-    "plugins/usage/mods/usage/mod.json",
-    "plugins/usage/mods/usage/main.js",
+    "plugins/agents/bin/install-files",
+    "plugins/agents/mods/chat/mod.json",
+    "plugins/agents/mods/chat/main.js",
+    "plugins/agents/mods/chat/message-square.svg",
+    "plugins/agents/mods/chat/LICENSE-lucide.txt",
+    "plugins/agents/mods/chat-view/mod.json",
+    "plugins/agents/mods/chat-view/main.js",
+    "plugins/agents/mods/chat-view/bot.svg",
+    "plugins/agents/mods/chat-view/square-terminal.svg",
+    "plugins/agents/mods/chat-view/LICENSE-lucide.txt",
+    "plugins/agents/mods/usage/mod.json",
+    "plugins/agents/mods/usage/main.js",
     "LICENSE",
     "README.md",
   ]) {
@@ -51,13 +51,16 @@ test("the npm package carries every installer, the launcher, the layout and ever
 });
 
 test("the npm package carries no tests, type files, plugin sources or leftover mods", () => {
-  const unwanted = /\.test\.[jt]s$|\.d\.ts$|(^|\/)jsconfig\.json$|(^|\/)\.|^plugins\/(editor|chat|usage)\/(src|tests|types|coverage)\/|\/my-[a-z]+\/|^docs\/|^preview\.png$/;
+  const unwanted = /\.test\.[jt]s$|\.d\.ts$|(^|\/)jsconfig\.json$|(^|\/)\.|^plugins\/(editor|agents)\/(src|tests|types|coverage)\/|\/my-[a-z]+\/|^docs\/|^preview\.png$/;
   assert.deepEqual(packedPaths().filter(path => unwanted.test(path)), []);
+});
+
+test("the npm package carries the chat and usage mods only under the agents plugin", () => {
+  assert.deepEqual(packedPaths().filter(path => /^plugins\/(chat|usage)\//.test(path)), []);
 });
 
 test("packing builds every plugin", () => {
   const prepack = JSON.parse(readFileSync(join(repo, "package.json"), "utf8")).scripts.prepack;
   assert.match(prepack, /npm run build --workspace plugins\/editor/);
-  assert.match(prepack, /npm run build --workspace plugins\/chat/);
-  assert.match(prepack, /npm run build --workspace plugins\/usage/);
+  assert.match(prepack, /npm run build --workspace plugins\/agents/);
 });

@@ -1,12 +1,14 @@
 #!/bin/sh
-# Writes the plugin's JavaScript without type checking, for a machine with no Herdr app home, such as the release
-# runner. The sources use only erasable TypeScript syntax, so the output is the same as the full build's; the type
-# check stays with the full build on a machine with Herdr. tsconfig lists Herdr's type files, so a missing one is
-# stood in for by an empty file for this run only; a real one in types/ is used and left alone.
-# Usage: bin/emit (tsc must be on PATH, as in an npm script)
+# Writes an optional plugin's JavaScript without type checking, for a machine with no Herdr app home, such as the
+# release runner. The sources use only erasable TypeScript syntax, so the output is the same as the full build's; the
+# type check stays with the full build on a machine with Herdr. The tsconfigs list Herdr's type files, so a missing one
+# is stood in for by an empty file for this run only; a real one in types/ is used and left alone. Each plugin's own
+# bin/emit runs this with its folder and the tsconfigs its build compiles.
+# Usage: bin/plugin/emit <plugin folder> <tsconfig>... (tsc must be on PATH, as in an npm script)
 set -eu
 
-plugin=$(cd "$(dirname "$0")/.." && pwd -P)
+plugin=$(cd "$1" && pwd -P)
+shift
 types="$plugin/types"
 
 if [ -L "$types" ]; then
@@ -38,6 +40,6 @@ if [ ! -e "$types/gpui-kit.d.ts" ]; then
 fi
 
 cd "$plugin"
-for config in tsconfig.json tsconfig.view.json; do
+for config in "$@"; do
   tsc -p "$config" --noCheck
 done

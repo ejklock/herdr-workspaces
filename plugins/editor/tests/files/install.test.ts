@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const script = join(import.meta.dirname, "..", "..", "bin", "install-files");
+const helper = join(import.meta.dirname, "..", "..", "..", "..", "bin", "plugin", "install-files");
 const svgs = ["chevron-down.svg", "chevron-right.svg", "file.svg", "folder.svg"];
 const icons = ["icons/nodejs.svg", "icons/folder-src-open.svg"];
 
@@ -27,11 +28,13 @@ const tree = (dir: string): string[] =>
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "install-files-")));
-  repo = join(root, "repo");
+  repo = join(root, "plugins", "editor");
   home = join(root, "app home");
   mkdirSync(join(repo, "bin"), { recursive: true });
   copyFileSync(script, join(repo, "bin", "install-files"));
   chmodSync(join(repo, "bin", "install-files"), 0o755);
+  mkdirSync(join(root, "bin", "plugin"), { recursive: true });
+  copyFileSync(helper, join(root, "bin", "plugin", "install-files"));
   for (const name of ["main.js", "mod.json", ...svgs]) write(source(name), `src ${name}`);
   for (const name of icons) write(source(name), `icon ${name}`);
   for (const name of ["main.js", "tree.js"]) write(source(`files/${name}`), `built ${name}`);
@@ -244,7 +247,7 @@ describe("installing editor-files", () => {
   });
 
   it("refuses a link into a sibling folder whose name begins with the repo's name and leaves it untouched", () => {
-    const sibling = join(root, "repo-old");
+    const sibling = join(root, "plugins", "editor-old");
     mkdirSync(join(sibling, "mods", "editor-files"), { recursive: true });
     writeFileSync(join(sibling, "mods", "editor-files", "keep.txt"), "kept");
     mkdirSync(join(home, "mods"));
@@ -558,9 +561,12 @@ describe("which marker counts as the project's", () => {
 
   it("replaces the copies made from one checkout when installing from another", () => {
     assert.equal(install(home).status, 0);
-    const second = join(root, "second");
+    const secondCheckout = join(root, "second");
+    const second = join(secondCheckout, "plugins", "editor");
     mkdirSync(join(second, "bin"), { recursive: true });
     copyFileSync(script, join(second, "bin", "install-files"));
+    mkdirSync(join(secondCheckout, "bin", "plugin"), { recursive: true });
+    copyFileSync(helper, join(secondCheckout, "bin", "plugin", "install-files"));
     for (const name of ["main.js", "mod.json"]) {
       write(join(second, "mods", "editor-files", name), "second");
       write(join(second, "mods", "editor", name), "second");
