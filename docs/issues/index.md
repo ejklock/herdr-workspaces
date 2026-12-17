@@ -13,6 +13,7 @@
 * [0040 — Editor icons are Lucide SVGs instead of text characters](0040-editor-icons-are-lucide-svgs-instead-of-text-characters.md) - open
 * [0041 — Agent cards in the sidebar as t3code shows them](0041-agent-cards-in-the-sidebar-as-t3code-shows-them.md) - open
 * [0042 — Image preview in the editor for a file on another computer](0042-image-preview-in-the-editor-for-a-file-on-another-computer.md) - open
+* [0043 — Usage plugin: each agent's usage through a port and one adapter per agent](0043-usage-plugin-each-agent-s-usage-through-a-port-and-one-adapter-per-agent.md) - open
 
 ## Closed
 

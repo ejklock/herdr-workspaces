@@ -51,7 +51,7 @@ Or from npm, with Node installed and no clone:
 npx @ejklock/herdr-workspaces ~/.config/herdr-app
 ```
 
-The package runs the same `bin/install`, takes the same `--without editor` and `--without chat` flags, and carries both plugins already built, so it needs neither TypeScript nor Herdr's type files. Run it again to update.
+The package runs the same `bin/install`, takes the same `--without editor`, `--without chat` and `--without usage` flags, and carries every plugin already built, so it needs neither TypeScript nor Herdr's type files. Run it again to update.
 
 Or by hand, from a clone of this repository:
 
@@ -68,7 +68,7 @@ link, a layout file it did not make), checking every target and the source layou
 
 ## Plugins
 
-`bin/install` also installs the editor plugin from `plugins/editor/` and the chat plugin from `plugins/chat/` by default; `--without` names a plugin to skip (`editor` or `chat`) and may repeat, as in `bin/install --without editor --without chat <app home>`. With `--without editor` the editor is not built and any editor, `editor-files`, `editor-changes`, `editor-diff` or `editor-search` copy already in the app home
+`bin/install` also installs the editor plugin from `plugins/editor/`, the chat plugin from `plugins/chat/` and the usage plugin from `plugins/usage/` by default; `--without` names a plugin to skip (`editor`, `chat` or `usage`) and may repeat, as in `bin/install --without editor --without chat <app home>`. With `--without editor` the editor is not built and any editor, `editor-files`, `editor-changes`, `editor-diff` or `editor-search` copy already in the app home
 stays untouched (the layout then goes back to Herdr's `files` and `changes`), while the chat is still built. The editor plugin adds:
 
 - `editor`: an editable file editor pane (save, formatters, conflict handling).
@@ -91,6 +91,14 @@ The install never writes `keys.json`. To bind the swap to a key, add a line to t
 ```
 
 The chat mods make no network request, run no program and read no file; they run `layout.select` on the window's `main-stack`, send `chat-view.hidden` to the chat view when the terminals take the area back, run `chat.toggle` from the chat view's Terminal button, and ask Herdr for its known agents (`knownAgents()`) to recognize an agent that has not reported a status. The plugin's icons are [Lucide](https://lucide.dev) icons (ISC), shipped with Lucide's license in `plugins/chat/mods/chat/LICENSE-lucide.txt` and `plugins/chat/mods/chat-view/LICENSE-lucide.txt`.
+
+### Usage
+
+`bin/install --without usage <app home>` builds and copies no usage mod, leaves any `usage` copy already in the app home untouched, and writes a layout without its block. The usage plugin adds:
+
+- `usage`: a block at the right end of the tab bar that takes no room and draws nothing. About every 2 seconds it reads the usage snapshot of each terminal another mod asks for in the shared key `usage.want` (a list of `{terminal, machine}`), on that terminal's machine, and publishes them in the shared key `usage.byTerminal`, keyed by Herdr's terminal id. A terminal whose snapshot is missing, unreadable or of an unknown version is left out. Each agent's adapter writes the snapshot; `plugins/usage/README.md` describes the snapshot and the keys.
+
+The usage mod makes no network request and writes no file; for each wanted terminal it runs `sh -c` through `exec` on the terminal's machine, printing the first 262,145 bytes (256 KiB and one more: an ASCII file over the cap arrives one character too long and is dropped, and a multi-byte file cut at that byte is dropped because the cut text is not valid JSON) of `${XDG_STATE_HOME:-$HOME/.local/state}/herdr-usage/${HC_SESSION:-default}/<terminal id>.json` (the terminal's core session and its id in that core) with `head -c`, and it sets `usage.byTerminal` only when a snapshot changed. With nothing wanted it runs nothing.
 
 ### Building the plugins
 
@@ -135,7 +143,7 @@ Herdr warns installers about mods that reach the network, run programs or read f
 - Runs `hc machine ls --json` through `hc` every 15 seconds to list attached machines (`spaces.js`), and once when the workspace dialog opens, to list the cores to pick (`dialog.js`).
 - Reads and writes `<store home>/workspaces/workspaces.json` (creating the folder), where the store home is the absolute path in the shared key `workspaces.home` when set, else this window's app home, and watches that folder for changes by other windows.
 - Watches the git folder of each local repository a space is in, to refresh the branch and ahead/behind marks.
-- Opens a workspace in a new window when "Open in new window" is chosen in the workspace popup (`window.js`): `/bin/test -e` on the optional sources, `/usr/bin/nc` on the window's socket to tell whether it already runs, `/bin/mkdir -p`, `/bin/rm -rf` on the window's earlier `mods/my-files`, `mods/my-changes` and `mods/my-diff`, `/bin/rm -f` on the window's earlier `layouts/workspaces.json`, `/usr/bin/rsync -aL --delete` and `/bin/cp -f` into `~/.config/herdr-app-windows/<id>/` only, then `/usr/bin/open -n -b dev.herdr.app --env HERDR_APP_HOME=<that folder>`. It mirrors from the main home the mods `workspaces`, `editor`, `editor-files`, `editor-changes`, `editor-diff`, `editor-search`, `chat`, `chat-view` and `auto-tabs`, `layouts/Workspaces.json`, the layout clicks folder `layouts/.state/`, `keys.json`, `settings.json` and `themes/` (those that exist), and writes the window's `shared.json` (`layout`, `workspaces.active`, `workspaces.home` and `workspaces.focus-first`, plus `frame.welcomed` copied from the main home's `shared.json` when it holds a value, keeping its other keys), so the window opens with the main window's theme and panels and without the welcome. It never writes in the main home. A failed step shows as a notification naming it.
+- Opens a workspace in a new window when "Open in new window" is chosen in the workspace popup (`window.js`): `/bin/test -e` on the optional sources, `/usr/bin/nc` on the window's socket to tell whether it already runs, `/bin/mkdir -p`, `/bin/rm -rf` on the window's earlier `mods/my-files`, `mods/my-changes` and `mods/my-diff`, `/bin/rm -f` on the window's earlier `layouts/workspaces.json`, `/usr/bin/rsync -aL --delete` and `/bin/cp -f` into `~/.config/herdr-app-windows/<id>/` only, then `/usr/bin/open -n -b dev.herdr.app --env HERDR_APP_HOME=<that folder>`. It mirrors from the main home the mods `workspaces`, `editor`, `editor-files`, `editor-changes`, `editor-diff`, `editor-search`, `chat`, `chat-view`, `usage` and `auto-tabs`, `layouts/Workspaces.json`, the layout clicks folder `layouts/.state/`, `keys.json`, `settings.json` and `themes/` (those that exist), and writes the window's `shared.json` (`layout`, `workspaces.active`, `workspaces.home` and `workspaces.focus-first`, plus `frame.welcomed` copied from the main home's `shared.json` when it holds a value, keeping its other keys), so the window opens with the main window's theme and panels and without the welcome. It never writes in the main home. A failed step shows as a notification naming it.
 - Uses the shared state keys `workspaces.active`, `workspaces.home` (read only), `workspaces.focus-first` (set in a new workspace window, cleared once the first space is selected) and `workspaces.store`, and, as the shipped mods do, `space.colors`, `agents.sort`, `sidebar.width`, `sidebar.collapsed` and the `localStorage` keys `machines.folded` (one entry per machine header and section, so folding it under one group leaves it open under the others), `groups.folded`, `changed` and `pins`.
 - Draws icons from its own folder and from the shipped `mods/workspace-chrome/` folder.
 
