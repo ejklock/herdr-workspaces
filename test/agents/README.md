@@ -1,0 +1,82 @@
+# Agents on a fake model server
+
+Claude Code, Pi and OpenCode each run one real turn offline in Docker against a fake model server, call their shell
+tool once and write their own transcript. The transcripts are the fixtures the chat view renders.
+
+```sh
+sh test/agents/run.sh claude     # Claude Code, headless; transcript: claude.jsonl
+sh test/agents/run.sh pi         # Pi, headless; transcript: pi.jsonl
+sh test/agents/run.sh opencode   # OpenCode, headless; transcript: opencode.json (opencode export)
+sh test/agents/run.sh herdr      # all three in Herdr 0.1.21 terminals, the prompt sent with hc send; shots/*.png
+```
+
+Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcripts/` and `shots/`).
+
+## How it runs
+
+- The image `herdr-chat-s0b` (`Dockerfile`) builds from this folder alone: `ubuntu:24.04` by tag and digest, Xvfb,
+  Node 22.11.0, herdr-core 0.1.23 and the Herdr app 0.1.21 from releases.herdr.dev, each download checked by sha256,
+  then `npm i -g` of Claude Code 2.1.351, Pi 0.73.1 and OpenCode 1.19.6 and `mock-llm-server@0.2.2` under
+  `/opt/fake-server`, at exact versions. The build stops when an installed version is not the pinned one.
+- What is pinned: the apt packages come from the Ubuntu archive as it stood on one date (`UBUNTU_SNAPSHOT`, a
+  snapshot.ubuntu.com snapshot of the base's release), so a rebuild installs the same packages. The agents' and the
+  fake server's own npm dependencies are not pinned: `npm i` resolves them anew on each build, so a rebuild can bring
+  newer versions of them.
+- The container runs with `--network none`: each agent reaches only its own fake server on the container's loopback
+  (Claude Code 8787, Pi 8788, OpenCode 8789). The only key is the dummy `fake-key-for-the-fake-model-server`.
+- `replies.json` holds the canned turn: the prompt, each agent's shell tool call (`echo fake-tool-ok`) and the final
+  Markdown text with a list and a code block. `serve.mjs` answers the request that carries the prompt and no tool
+  result with the tool call, and every other request (the one carrying the tool result, a title request) with the
+  final text. It uses the server's rule API because the server's JSON script matches only the last user message, and
+  Claude Code ends each request with a system message.
+- A turn counts only when it happened: `verify.mjs` requires that the fake server's request log
+  (`/__mock/requests`) holds a request whose tool message is exactly `fake-tool-ok` once trimmed, and that the saved
+  transcript holds the prompt, the tool call, the tool result and the final text. The tool result counts only when its
+  trimmed text is exactly `fake-tool-ok` and the agent did not mark it an error (Claude Code `is_error`, Pi
+  `isError`, OpenCode a `tool` part whose `state.status` is not `completed`), so a denied or failed command whose
+  message quotes `echo fake-tool-ok` fails the run. The `herdr` mode waits for that request before it looks for the
+  final text on the screen, takes each shot only with no dialog open, and fails unless the window's `status` reports
+  `errors: []`.
+- A fresh app home opens with the welcome dialog over the window. The `herdr` mode skips it by writing
+  `"frame.welcomed": "skipped"` into the scratch app home's `shared.json` before the app starts; that file is app
+  state the Workspaces mod also writes, and only the scratch home inside the container gets the key.
+- Provider configs, each in the agent's documented place: `claude/settings.json` (`ANTHROPIC_BASE_URL`,
+  `ANTHROPIC_API_KEY`, an allow rule for the one command); `pi/models.json` and `pi/settings.json` (a
+  custom `openai-completions` provider); `opencode/opencode.json` (a custom `@ai-sdk/openai-compatible` provider,
+  bash allowed).
+- `claude/claude.json` is copied to `~/.claude.json` in the `herdr` mode only. Its keys (onboarding done, the dummy
+  key approved, `/work` trusted) are Claude Code's own internal state, not documented settings; without them the
+  interactive first run stops on a connectivity check against api.anthropic.com. `claude -p` needs none of them.
+- The `herdr` mode installs this checkout's Workspaces layout with `bin/install --without editor --without chat` into
+  a scratch `HERDR_APP_HOME` inside the container, so the owner's app home and herdr-core sessions are never touched.
+
+## Fake model server: the candidates
+
+Compared on 2026-12-16. Needed: a permissive license, Anthropic Messages streaming with `tool_use`, OpenAI chat
+completions streaming with `tool_calls`, and a scripted sequence (turn 1 a tool call, turn 2 text after the tool
+result).
+
+| Candidate | License | Last release | Anthropic stream + tool_use | OpenAI stream + tool_calls | Scripted sequence | Runtime |
+| --- | --- | --- | --- | --- | --- | --- |
+| [mock-llm-server](https://github.com/acus9345/mock-llm-server) | MIT | 0.2.2, 2026-12-07 | yes | yes | queue, rules on the last user message, function rules on the whole request | Node 20+, zero dependencies |
+| [llm-mock-server](https://github.com/theblixguy/llm-mock-server) | MIT | 1.1.0, 2026-06-12 | yes | yes | `replySequence` per rule, `whenToolResult` | Node 22+, fastify, zod and four more |
+| [fakellm](https://github.com/1dg618/fakellm) | MIT | 0.3.5, 2026-05-22 | yes | yes | rules on `turn` and `tool_result_contains` per conversation | Python 3.10+, FastAPI, uvicorn |
+| [llmposter](https://github.com/SkillDoAI/llmposter) | AGPL-3.0 | 0.5.0, 2026-07-07 | yes | yes | named state machines | Rust binary |
+| [MockServer](https://www.mock-server.com/mock_server/llm_response_mocking.html) | Apache-2.0 (its repository; the LLM page states none) | not stated on the LLM page | tool calls yes; streamed tool calls not documented | same | `conversationPredicates` with `turnIndex` | Java |
+
+Chosen: **mock-llm-server 0.2.2**. It covers both APIs with streamed tool calls (tested by its author against the
+official SDKs), has the newest release, needs no dependency beyond the Node already in the image, and its function
+rules see the whole conversation, which Claude Code's trailing system message requires. llmposter is out on its
+license; MockServer does not document streamed tool calls for these two APIs; fakellm and llm-mock-server would also
+work but bring a Python stack or six npm dependencies.
+
+## What each transcript holds
+
+Each holds the user prompt, the shell tool call, its result `fake-tool-ok` and the final text:
+
+- Claude Code: `~/.claude/projects/-work/<session>.jsonl` (`user`, `assistant` with `tool_use`, `user` with
+  `tool_result`, `assistant` with text, among its bookkeeping lines).
+- Pi: `~/.pi/agent/sessions/--work--/<session>.jsonl` (`message` lines with roles `user`, `assistant` with a
+  `toolCall`, `toolResult`, `assistant`).
+- OpenCode: `opencode export <session>`, its documented export (a user `text` part, a `tool` part with input and
+  output, a `text` part). Its database is never opened.

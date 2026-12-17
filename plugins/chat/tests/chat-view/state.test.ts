@@ -17,12 +17,12 @@ const pane = (over: Partial<PaneRow> = {}): PaneRow => ({
   tab: "tab-1",
   focused: true,
   status: null,
-  program: { name: "Claude Code", key: "claude", agent: true },
+  program: { name: "Claude Code", key: "[MASKED by secret-mask: original value hidden for security]", agent: true },
   ...over,
 });
 
 const shellPane = (over: Partial<PaneRow> = {}): PaneRow =>
-  pane({ pane: "p7", terminal: "t7", program: { name: "zsh", key: "shell", agent: false }, ...over });
+  pane({ pane: "p7", terminal: "t7", program: { name: "zsh", key: "[MASKED by secret-mask: original value hidden for security]", agent: false }, ...over });
 
 /** The pane of an agent that has sent no status report: the program table names it but does not flag it. */
 const unreportedPane = (key: string, name: string, over: Partial<PaneRow> = {}): PaneRow =>
@@ -38,7 +38,6 @@ const stateOf = (
 ) => chatStateOf({ focus: focusRow, agents, panes, agentPrograms: new Set(agentPrograms) });
 
 const NO_AGENT = { kind: "no-agent", headline: "No agent in this tab", action: "Terminal" };
-const OTHER_MACHINE = { kind: "other-machine", headline: "Chat not supported on another machine yet", action: "Terminal" };
 const HINT = "Start or /resume the session once the chat's session hook is installed to link it.";
 
 describe("the state the chat view shows for a reporting agent", () => {
@@ -127,34 +126,24 @@ describe("the state the chat view shows when no agent is focused", () => {
   });
 });
 
-describe("the state the chat view shows for an agent of another machine", () => {
-  it("says chat is not supported on another machine for a focused agent whose id has a machine prefix", () => {
-    const state = stateOf(focus({ terminal: "box/t3", agent: "box/t3" }), [agent({ address: "box/t3" })], []);
-    assert.deepEqual(state, OTHER_MACHINE);
+describe("the state the chat view shows for an agent on a workspace core or another machine", () => {
+  it("names a reporting agent whose id carries its core's name, as one on this computer", () => {
+    const state = stateOf(focus({ terminal: "base-digital/t3", agent: "base-digital/t3" }), [agent({ address: "base-digital/t3" })], []);
+    assert.deepEqual(state, { kind: "unlinked", program: "Claude Code", status: "working", headline: "No conversation linked", hint: HINT, action: "Terminal" });
   });
 
-  it("says so when the focus names the remote agent but the list has not caught up", () => {
-    assert.equal(stateOf(focus({ terminal: "box/t3", agent: "box/t3" }), [], []).kind, "other-machine");
-  });
-
-  it("says so when the focus names no agent and only the listed agent's address carries the machine prefix", () => {
+  it("names the listed agent when the focus names no agent and only the agent's address carries the machine prefix", () => {
     const state = stateOf(focus({ terminal: null, agent: null }), [agent({ address: "box/t3", focused: true })], []);
-    assert.deepEqual(state, OTHER_MACHINE);
-  });
-
-  it("says so for an unreported agent whose pane belongs to another machine", () => {
-    const state = stateOf(focus({ terminal: "box/t3", agent: null }), [], [pane({ pane: "box/p3", terminal: "box/t3" })]);
-    assert.deepEqual(state, OTHER_MACHINE);
-  });
-
-  it("says so when only the focused pane's id carries the machine prefix", () => {
-    const state = stateOf(focus({ terminal: null, pane: "box/p3", agent: null }), [], [pane({ pane: "box/p3", terminal: null })]);
-    assert.deepEqual(state, OTHER_MACHINE);
-  });
-
-  it("does not say so for an agent whose address has no machine prefix", () => {
-    const state = stateOf(focus({ terminal: null, agent: null }), [agent({ address: "t3", focused: true })], []);
     assert.equal(state.kind, "unlinked");
+  });
+
+  it("names an unreported agent whose pane belongs to another machine by its program", () => {
+    const state = stateOf(focus({ terminal: "box/t3", pane: "box/p3", agent: null }), [], [unreportedPane("pi", "Pi", { pane: "box/p3", terminal: "box/t3" })], ["pi"]);
+    assert.deepEqual(state, { kind: "unlinked", program: "Pi", status: undefined, headline: "No conversation linked", hint: HINT, action: "Terminal" });
+  });
+
+  it("says there is no agent in the tab when the focus names a remote agent the lists have not caught up with", () => {
+    assert.deepEqual(stateOf(focus({ terminal: "box/t3", agent: "box/t3" }), [], []), NO_AGENT);
   });
 });
 
@@ -164,7 +153,7 @@ describe("the action offered by every state", () => {
       stateOf(focus(), [agent()], []),
       stateOf(focus({ agent: null }), [], [pane()]),
       stateOf(null, [], []),
-      stateOf(focus({ agent: "box/t3" }), [], []),
+      stateOf(focus({ agent: "box/t3", terminal: "box/t3" }), [agent({ address: "box/t3" })], []),
     ];
     assert.deepEqual(states.map(state => state.action), ["Terminal", "Terminal", "Terminal", "Terminal"]);
   });

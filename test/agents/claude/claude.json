@@ -1,0 +1,15 @@
+{
+  "hasCompletedOnboarding": true,
+  "theme": "light",
+  "customApiKeyResponses": {
+    "approved": [
+      "he-fake-model-server"
+    ],
+    "rejected": []
+  },
+  "projects": {
+    "/work": {
+      "hasTrustDialogAccepted": true
+    }
+  }
+}

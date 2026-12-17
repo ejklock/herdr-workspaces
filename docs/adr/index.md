@@ -10,3 +10,5 @@
 * [0006 — Arms isolated around a pure kernel with injected ports](0006-arms-isolated-around-a-pure-kernel-with-injected-ports.md) - Accepted
 * [0007 — Distribute through npm as @ejklock/herdr-workspaces](0007-distribute-through-npm-as-ejklock-herdr-workspaces.md) - Accepted
 * [0008 — Rename the project to Herdr ADE](0008-rename-the-project-to-herdr-ade.md) - Accepted
+* [0009 — Agent usage reaches Herdr through one snapshot port, with a reader per agent and nothing installed in it](0009-agent-usage-reaches-herdr-through-one-snapshot-port-with-a-reader-per-agent-and-nothing-installed-in-it.md) - Accepted
+* [0010 — Agent integrations live in one agents plugin with an adapter per harness](0010-agent-integrations-live-in-one-agents-plugin-with-an-adapter-per-harness.md) - Accepted

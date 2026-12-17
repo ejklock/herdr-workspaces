@@ -552,6 +552,7 @@ const WINDOW_SOURCES = [
   { path: "mods/editor-search", dir: true, optional: true },
   { path: "mods/chat", dir: true, optional: true },
   { path: "mods/chat-view", dir: true, optional: true },
+  { path: "mods/usage", dir: true, optional: true },
   { path: "mods/auto-tabs", dir: true, optional: true },
   { path: "layouts/Workspaces.json", dir: false },
   { path: "layouts/.state", dir: true, optional: true },

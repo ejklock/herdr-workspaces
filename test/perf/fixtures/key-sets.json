@@ -1,0 +1,100 @@
+{
+  "source": "claude.jsonl and pi.jsonl, the transcripts Claude Code 2.1.351 and Pi 0.73.1 wrote in the agents harness (sh test/agents/run.sh claude, sh test/agents/run.sh pi), reduced to key names by fixtures/extract-key-sets.mjs",
+  "claude": {
+    "api-request": [
+      "base,cacheControl,echoWireToolInputs,id,keep,params,querySource,requestDigest,sessionId,shapeHash,tail,thread,timestamp,type,version|||",
+      "cacheControl,echoWireToolInputs,id,keep,params,querySource,requestDigest,sessionId,shapeHash,tail,thread,timestamp,type,version|||"
+    ],
+    "api-request-blob": [
+      "hash,message,sessionId,type|content,output_config,role||",
+      "hash,message,sessionId,type|content,role||"
+    ],
+    "api-request-route": [
+      "credential,provider,sessionId,type|||"
+    ],
+    "api-request-shape": [
+      "sessionId,shape,shapeHash,timestamp,type,version|||"
+    ],
+    "assistant:text": [
+      "apiBlockIndex,cwd,effort,entrypoint,gitBranch,isSidechain,madeBy,message,parentUuid,perTurnEffort,promptCacheRequested,requestId,requestRef,requestedModel,sessionId,timestamp,type,userType,uuid,version|content,id,model,role,stop_details,stop_reason,stop_sequence,type,usage|cache_creation,cache_creation_input_tokens,cache_read_input_tokens,fallback_credit,inference_geo,input_tokens,iterations,output_tokens,output_tokens_details,server_tool_use,service_tier,speed|"
+    ],
+    "assistant:tool_use": [
+      "apiBlockIndex,cwd,effort,entrypoint,gitBranch,isSidechain,madeBy,message,parentUuid,perTurnEffort,promptCacheRequested,requestId,requestRef,requestedModel,sessionId,timestamp,toolInputStreamMs,type,userType,uuid,version|content,id,model,role,stop_details,stop_reason,stop_sequence,type,usage|cache_creation,cache_creation_input_tokens,cache_read_input_tokens,fallback_credit,inference_geo,input_tokens,iterations,output_tokens,output_tokens_details,server_tool_use,service_tier,speed|"
+    ],
+    "atis-latch": [
+      "atis,sessionId,type|||"
+    ],
+    "attachment:agent_listing_delta": [
+      "attachment,cwd,entrypoint,gitBranch,isSidechain,parentUuid,rendered,renderedRole,sessionId,timestamp,type,userType,uuid,version|||addedLines,addedTypes,builtInPluginTypes,builtInTypes,isInitial,removedTypes,showConcurrencyNote,type"
+    ],
+    "attachment:date": [
+      "attachment,cwd,entrypoint,gitBranch,isSidechain,parentUuid,rendered,renderedRole,sessionId,timestamp,type,userType,uuid,version|||date,type"
+    ],
+    "attachment:deferred_tools_delta": [
+      "attachment,cwd,entrypoint,gitBranch,isSidechain,parentUuid,rendered,renderedRole,sessionId,timestamp,type,userType,uuid,version|||addedLines,addedNames,failedMcpServers,needsAuthMcpServers,pendingMcpServers,readdedNames,removedNames,type,wireHiddenNames"
+    ],
+    "attachment:environment": [
+      "attachment,cwd,entrypoint,gitBranch,isSidechain,parentUuid,rendered,renderedRole,sessionId,timestamp,type,userType,uuid,version|||snapshot,type"
+    ],
+    "attachment:model": [
+      "attachment,cwd,entrypoint,gitBranch,isSidechain,parentUuid,rendered,renderedRole,sessionId,timestamp,type,userType,uuid,version|||identity,text,type"
+    ],
+    "attachment:prompt_snapshot": [
+      "attachment,cwd,entrypoint,gitBranch,isSidechain,parentUuid,sessionId,timestamp,type,userType,uuid,version|||cliPrefix,contextRendering,echoWireToolInputs,inlineTools,keptReminders,reminderFold,systemPrompt,systemTurns,toolChangeHeader,tools,type",
+      "attachment,cwd,entrypoint,gitBranch,isSidechain,parentUuid,sessionId,timestamp,type,userType,uuid,version|||contextRendering,echoWireToolInputs,reminderFold,systemPrompt,type"
+    ],
+    "attachment:remote_session_change": [
+      "attachment,cwd,entrypoint,gitBranch,isSidechain,parentUuid,rendered,renderedBesideToolResult,renderedRole,sessionId,timestamp,type,userType,uuid,version|||commit,managedCommit,managedPr,pr,sendUserFileHint,type,url"
+    ],
+    "attachment:session_context": [
+      "attachment,cwd,entrypoint,gitBranch,isSidechain,parentUuid,sessionId,timestamp,type,userType,uuid,version|||context,type"
+    ],
+    "attachment:skill_listing": [
+      "attachment,cwd,entrypoint,gitBranch,isSidechain,parentUuid,rendered,renderedRole,sessionId,timestamp,type,userType,uuid,version|||content,digests,isInitial,names,skillCount,type"
+    ],
+    "cost-state": [
+      "hasUnknownModelCost,modelUsage,sessionId,startTime,totalAPIDuration,totalAPIDurationWithoutRetries,totalCostUSD,totalDuration,totalLinesAdded,totalLinesRemoved,totalToolDuration,type|||"
+    ],
+    "last-prompt": [
+      "lastPrompt,leafUuid,sessionId,type|||"
+    ],
+    "queue-operation:dequeue": [
+      "operation,sessionId,timestamp,type|||"
+    ],
+    "queue-operation:enqueue": [
+      "content,operation,sessionId,timestamp,type|||"
+    ],
+    "tools-used": [
+      "sessionId,tools,type|||"
+    ],
+    "user:prompt": [
+      "cwd,entrypoint,gitBranch,isSidechain,message,parentUuid,permissionMode,promptId,promptSource,rowSource,sentAtMs,sessionId,timestamp,turnOrigin,turnPosition,turnPromptId,type,userType,uuid,version|content,role||"
+    ],
+    "user:tool-result": [
+      "cwd,entrypoint,gitBranch,isSidechain,message,parentUuid,permissionDecision,promptId,sandboxed,sessionId,sourceToolAssistantUUID,timestamp,toolResultScreened,toolUseResult,type,userType,uuid,version|content,role||"
+    ]
+  },
+  "pi": {
+    "message:assistant:text": [
+      "id,message,parentId,timestamp,type|api,content,model,provider,responseId,role,stopReason,timestamp,usage|cacheRead,cacheWrite,cost,input,output,totalTokens|"
+    ],
+    "message:assistant:toolCall": [
+      "id,message,parentId,timestamp,type|api,content,model,provider,responseId,role,stopReason,timestamp,usage|cacheRead,cacheWrite,cost,input,output,totalTokens|"
+    ],
+    "message:toolResult:text": [
+      "id,message,parentId,timestamp,type|content,isError,role,timestamp,toolCallId,toolName||"
+    ],
+    "message:user:text": [
+      "id,message,parentId,timestamp,type|content,role,timestamp||"
+    ],
+    "model_change": [
+      "id,modelId,parentId,provider,timestamp,type|||"
+    ],
+    "session": [
+      "cwd,id,timestamp,type,version|||"
+    ],
+    "thinking_level_change": [
+      "id,parentId,thinkingLevel,timestamp,type|||"
+    ]
+  }
+}
