@@ -1,6 +1,6 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { commitDate, shortAge, subjectParts } from "../age.ts";
+import { commitTooltip, shortAge, subjectParts } from "../age.ts";
 import type { CommitColumnRow } from "../column-rows.ts";
 import { COMMITS_PAGE } from "../commits.ts";
 import type { Colors, Hex } from "../view-kit.ts";
@@ -12,7 +12,7 @@ export type CommitDraw = { mono: string; open: boolean };
 /**
  * One commit row of the sections column, drawn from its data alone, in two lines: the subject across the whole width in the
  * foreground color with its conventional-commit type (`feat:`, `fix(list):`) in a softer tone, then the short id in monospace,
- * the short age and the author, smaller and dimmer. A hover tints the row and shows the full subject, author and date;
+ * the short age and the author, smaller and dimmer. A hover tints the row and shows the full subject wrapped to a narrow column, then the author and date;
  * the open commit is marked with the selection color. `now` is the time (Unix seconds) its age is counted to.
  */
 export const commitRow = ({ key, commit, indent }: RowOf<"commit">, t: Colors, now: number, { mono, open }: CommitDraw) => {
@@ -20,7 +20,7 @@ export const commitRow = ({ key, commit, indent }: RowOf<"commit">, t: Colors, n
   const tint = open ? t["selected"]! : t["hover"]!;
   return v_flex().id(key).h(44).w_full().pl(indent).pr(8).py(4).gap(2).rounded(7).cursor_pointer()
     .when(open, el => el.bg(t["selected"]!)).hover(s => s.bg(tint))
-    .tooltip(`${commit.subject}\n${commit.author} · ${commitDate(commit.time)}`)
+    .tooltip(commitTooltip(commit))
     .child(h_flex().w_full().min_w(0).gap(4).items_center().text_color(t["foreground"]!)
       .when(prefix !== "", el => el.child(div().flex_none().text_color(t["muted"]!).child(prefix)))
       .child(div().flex_1().min_w(0).truncate().child(rest.trimStart())))

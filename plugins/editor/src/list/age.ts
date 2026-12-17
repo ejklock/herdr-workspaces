@@ -29,6 +29,27 @@ export function commitDate(seconds: number): string {
   return `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())} UTC`;
 }
 
+/** The tooltip of a commit row: the whole subject wrapped into lines of at most 36 characters at word boundaries, then the author and the date on their own line. */
+export function commitTooltip({ subject, author, time }: { subject: string; author: string; time: number }): string {
+  return [...wrapWords(subject, TOOLTIP_WIDTH), `${author} · ${commitDate(time)}`].join("\n");
+}
+
+const TOOLTIP_WIDTH = 36;
+
+/** Words joined into lines of at most `width` characters, breaking at spaces; a word longer than a line is cut at `width` and its rest starts the next line. */
+function wrapWords(text: string, width: number): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/).filter(w => w !== "")) {
+    if (line !== "" && line.length + 1 + word.length <= width) { line += ` ${word}`; continue; }
+    if (line !== "") lines.push(line);
+    let rest = word;
+    while (rest.length > width) { lines.push(rest.slice(0, width)); rest = rest.slice(width); }
+    line = rest;
+  }
+  return line === "" ? lines : [...lines, line];
+}
+
 /** The text `git log --format=%cr` prints for a commit made at `seconds` (Unix time) when it is `nowSeconds`: seconds under 90 s, minutes under 90 min, hours under 36 h, days under 14 days, weeks under 70 days, months under a year, then years with the months left over until five years; a time after now is "in the future". */
 export function relativeAge(seconds: number, nowSeconds: number): string {
   if (nowSeconds < seconds) return "in the future";

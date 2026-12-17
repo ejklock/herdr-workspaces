@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { commitDate, relativeAge, shortAge, subjectParts } from "../../src/list/age.ts";
+import { commitDate, commitTooltip, relativeAge, shortAge, subjectParts } from "../../src/list/age.ts";
 
 const MIN = 60, HOUR = 3600, DAY = 86400;
 const COMMITTED = 1_700_000_000;
@@ -122,5 +122,40 @@ describe("the full date of a commit", () => {
   it("prints the date and the minute in UTC", () => {
     assert.equal(commitDate(1_700_000_000), "2023-11-14 22:13 UTC");
     assert.equal(commitDate(0), "1970-01-01 00:00 UTC");
+  });
+});
+
+describe("a commit row's tooltip", () => {
+  const who = { author: "Ada Lovelace", time: COMMITTED };
+  const byline = `Ada Lovelace · ${commitDate(COMMITTED)}`;
+  const linesOf = (subject: string): string[] => commitTooltip({ subject, ...who }).split("\n");
+
+  it("wraps a 120-character subject at word boundaries into lines of at most 36 characters, then the author and date", () => {
+    const subject = Array.from({ length: 15 }, (_, i) => `word${i % 10}xyz`.padEnd(7, "_")).join(" ").padEnd(120, "!").slice(0, 120);
+    assert.equal(subject.length, 120);
+    const lines = linesOf(subject);
+    const wrapped = lines.slice(0, -1);
+    assert.ok(wrapped.length >= 4);
+    for (const line of wrapped) assert.ok(line.length <= 36, `${line.length}: ${line}`);
+    assert.equal(wrapped.join(" "), subject);
+    assert.equal(lines.at(-1), byline);
+  });
+
+  it("fills each line with as many whole words as fit in 36 characters", () => {
+    const lines = linesOf("aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj");
+    assert.deepEqual(lines, ["aaaa bbbb cccc dddd eeee ffff gggg", "hhhh iiii jjjj", byline]);
+  });
+
+  it("cuts a 50-character word at 36 characters and carries the rest to the next line", () => {
+    assert.deepEqual(linesOf("x".repeat(50)), ["x".repeat(36), "x".repeat(14), byline]);
+    assert.deepEqual(linesOf(`fix ${"y".repeat(50)} end`), ["fix", "y".repeat(36), `${"y".repeat(14)} end`, byline]);
+  });
+
+  it("keeps a short subject on one line above the author and date", () => {
+    assert.equal(commitTooltip({ subject: "fix: a bug", ...who }), `fix: a bug\n${byline}`);
+  });
+
+  it("keeps a subject of exactly 36 characters on one line", () => {
+    assert.deepEqual(linesOf("a".repeat(36)), ["a".repeat(36), byline]);
   });
 });

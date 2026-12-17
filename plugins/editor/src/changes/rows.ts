@@ -348,10 +348,12 @@ export function loadView(deps: Loader, target: ViewTarget): Promise<View> {
   return target.kind === "replace" ? replaceView(deps, target) : diffView(deps, target);
 }
 
-/** The `git diff` arguments for a file's change in a commit: the parent (the empty tree for the root commit) against the commit, with renames, the old path named beside the new one. */
+/** The git arguments for a file's change in a commit, with renames, the old path named beside the new one: `git diff` of the parent against the commit, or `git diff-tree --root` for the root commit, which needs no empty-tree id and so reads a SHA-256 repository too. */
 function commitDiffArgs({ commit, parent, path, oldPath }: DiffTarget & { commit: string }): string[] {
   const paths = oldPath === undefined || oldPath === path ? [path] : [oldPath, path];
-  return [...DIFF_FLAGS, "diff", parent ?? EMPTY_TREE, commit, "-U1000000", "-M", "--no-ext-diff", "--no-textconv", "--no-color", "--", ...paths];
+  const flags = ["-U1000000", "-M", "--no-ext-diff", "--no-textconv", "--no-color"];
+  if (parent === undefined) return [...DIFF_FLAGS, "diff-tree", "-p", "--root", "--no-commit-id", ...flags, commit, "--", ...paths];
+  return [...DIFF_FLAGS, "diff", parent, commit, ...flags, "--", ...paths];
 }
 
 /** The view of one file's change in a commit, read with a single git diff; a commit or parent that is not an id is refused before anything runs. */
@@ -366,8 +368,15 @@ async function commitDiffView(deps: Loader, target: DiffTarget & { commit: strin
   }
 }
 
+/** Whether git's output is a type change (a file replaced by a symlink or the reverse), which it prints as two patches for one path: the file deleted, then the new one added. */
+function isTypeChange(output: string): boolean {
+  const headers = [...output.matchAll(/^diff --git a\/(.+) b\/\1$/gm)];
+  return headers.length === 2 && headers[0]?.[1] === headers[1]?.[1] && /^deleted file mode /m.test(output) && /^new file mode /m.test(output);
+}
+
 /** The view of git's non-empty unified diff of one file: its rows, or a message for a diff that does not parse or holds no rows; marked deleted when the file is gone. */
 function viewOfDiff(stdout: string): View {
+  if (isTypeChange(stdout)) return message("Type changed");
   const parsed = parseDiff(stdout);
   if (!parsed.ok) return message(parsed.reason);
   const view: View = parsed.rows.length === 0 ? noRowsView(stdout) : { kind: "rows", rows: parsed.rows };

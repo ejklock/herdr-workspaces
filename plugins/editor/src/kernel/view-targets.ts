@@ -77,6 +77,11 @@ function diffTargetOf({ commit, parent, oldPath }: Record<string, unknown>, subj
   return { ...subject, commit, ...parent === undefined ? {} : { parent }, ...oldPath === undefined ? {} : { oldPath } };
 }
 
+/** The first 7 characters of the commit a diff target shows, for a header to name it; undefined for a working-tree diff, a place target, a replace target and no target. */
+export function shortCommitOf(target: ViewTarget | undefined): string | undefined {
+  return target !== undefined && target.kind === undefined ? target.commit?.slice(0, 7) : undefined;
+}
+
 /** The target in a shared slot or in props, or undefined when the value is not one. */
 export function parseViewTarget(value: unknown): ViewTarget | undefined {
   if (typeof value !== "object" || value === null) return undefined;

@@ -4,7 +4,8 @@ import type { Context, AsyncContext, Element } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
 import { props, shared, setShared, focused, panes, run, exec, readTextFile, watchFolder, theme, settings } from "herdr";
 import { targetToShow, differsFrom, reloadsOnTick, displayRows, shownIndexOf, loadView, type ViewTarget, type RowMark, type DisplayRow, type View as DiffView } from "./rows.ts";
-import { stops, step, currentBlock, rulerMarks, isNewFile, type RulerMark, stepsOf, clampCursor, editorTarget, wrapsLines, openLabel, type EditorClaims } from "./nav.ts";
+import { stops, step, currentBlock, rulerMarks, isNewFile, type RulerMark, stepsOf, clampCursor, editorTarget, wrapsLines, openButtonLabel, type EditorClaims } from "./nav.ts";
+import { shortCommitOf } from "../kernel/view-targets.ts";
 import type { Row, Cell } from "./diff.ts";
 import { rowSpans, wrapPieces, mergeSpans, type Segment, type Span } from "./words.ts";
 import { cachedSyntaxLines, syntaxLines, syntaxPalette, sideTexts, type SyntaxSpan } from "./syntax.ts";
@@ -195,7 +196,9 @@ export default class Diff extends View {
     const place = this.target?.kind === "at" ? `:${this.target.line + 1}` : this.target?.kind === "replace" ? " (Replace Preview)" : "";
     const title = h_flex().flex_1().min_w(0).overflow_hidden();
     if (slash >= 0) title.child(div().min_w(0).truncate().text_color(hex(t, "dim")).child(path.slice(0, slash + 1)));
-    return title.child(div().flex_none().whitespace_nowrap().font_bold().child(path.slice(slash + 1) + place));
+    title.child(div().flex_none().whitespace_nowrap().font_bold().child(path.slice(slash + 1) + place));
+    const commit = shortCommitOf(this.target);
+    return commit === undefined ? title : title.child(div().flex_none().ml(8).px(6).rounded(4).bg(hex(t, "raised")).text_size(11).text_color(hex(t, "dim")).child(commit));
   }
 
   private counts(t: Colors): Element[] {
@@ -226,7 +229,7 @@ export default class Diff extends View {
         .child(this.button("diff-next", "\u2193", can.next, t, cx => this.move("next", cx)))
         .child(this.button("diff-wrap", "\u23CE", true, t, cx => this.toggleWrap(cx), this.wraps() ? "selected" : "raised"));
     }
-    if (this.target && !this.deleted) bar.child(this.button("diff-open", "\u2197", true, t, cx => this.openInEditor(cx), "raised", openLabel(this.target.path)));
+    if (this.target && !this.deleted) bar.child(this.button("diff-open", "\u2197", true, t, cx => this.openInEditor(cx), "raised", openButtonLabel(this.target.path, shortCommitOf(this.target) !== undefined)));
     return bar;
   }
 

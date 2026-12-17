@@ -1,7 +1,7 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { asTarget, reloadsOnTick, targetToShow, differsFrom, displayRows, hiddenLabel, loadView, shownIndexOf, untrackedRows, DIFF_FLAGS, type AtTarget, type DiffTarget, type ReplaceTarget, type Loader, type View, renamedKey } from "../../src/changes/rows.ts";
@@ -951,10 +951,15 @@ describe("loading a file's change in a commit", () => {
     }]);
   });
 
-  it("reads the root commit against the empty tree", async () => {
+  it("reads the root commit with diff-tree, so no empty-tree id is written into the call", async () => {
     const { deps, calls } = loader([], null, { code: 0, stdout: diff });
     await loadView(deps, { ...target, commit });
-    assert.deepEqual(calls[0]?.args.slice(DIFF_FLAGS.length, DIFF_FLAGS.length + 3), ["diff", EMPTY_TREE, commit]);
+    assert.deepEqual(calls, [{
+      command: "git",
+      args: [...DIFF_FLAGS, "diff-tree", "-p", "--root", "--no-commit-id", "-U1000000", "-M", "--no-ext-diff", "--no-textconv", "--no-color", commit, "--", "src/a.ts"],
+      options: { cwd: "/w", on: "box" },
+    }]);
+    assert.ok(!calls[0]?.args.includes(EMPTY_TREE));
   });
 
   it("names the old and the new path of a rename", async () => {
@@ -1043,6 +1048,11 @@ describe("loading a file's change in a commit", () => {
       git("add", "."); git("commit", "-q", "-m", "main change");
       git("merge", "-q", "--no-ff", "side", "-m", "Merge side");
       ids["merge"] = git("rev-parse", "HEAD");
+      put("typed.txt", "plain\n");
+      git("add", "."); git("commit", "-q", "-m", "plain file");
+      rmSync(join(repo, "typed.txt")); symlinkSync("main.txt", join(repo, "typed.txt"));
+      git("add", "."); git("commit", "-q", "-m", "file replaced by a symlink");
+      ids["type"] = git("rev-parse", "HEAD");
     });
     after(() => rmSync(repo, { recursive: true, force: true }));
 
@@ -1063,9 +1073,42 @@ describe("loading a file's change in a commit", () => {
       assert.deepEqual(await loadView(real, at("moved.txt", ids["pure"]!, { oldPath: "new name.txt" })), { kind: "message", text: "Renamed from new name.txt" });
     });
 
+    it("says a file replaced by a symlink changed its type, not that the diff is broken", async () => {
+      assert.deepEqual(await loadView(real, at("typed.txt", ids["type"]!)), { kind: "message", text: "Type changed" });
+    });
+
     it("shows what a merge brought in against its first parent", async () => {
       assert.deepEqual(await rowsOf(at("moved.txt", ids["merge"]!, { oldPath: "old name.txt" })), [["8", "8!"]]);
       assert.deepEqual(await loadView(real, at("main.txt", ids["merge"]!)), { kind: "message", text: "No changes" });
+    });
+  });
+
+  describe("in a SHA-256 repository", () => {
+    let repo = "";
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
+    const git = (...args: string[]): string => execFileSync("git", ["-C", repo, ...args], { env, encoding: "utf8" }).trim();
+    const real: Loader = {
+      exec: (command, args = [], options = {}) => new Promise(resolve => {
+        execFile(command, args, { cwd: options.cwd ?? repo, env, encoding: "utf8", maxBuffer: 1 << 26 }, (error, stdout, stderr) => {
+          resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, stdout, stderr });
+        });
+      }),
+      readTextFile: async () => null,
+    };
+
+    before(() => {
+      repo = realpathSync(mkdtempSync(join(tmpdir(), "commit-rows-sha256-")));
+      execFileSync("git", ["init", "-q", "--object-format=sha256", "-b", "main", repo], { env });
+      writeFileSync(join(repo, "a.txt"), "one\ntwo\n");
+      git("add", "."); git("commit", "-q", "-m", "root");
+    });
+    after(() => rmSync(repo, { recursive: true, force: true }));
+
+    it("shows every line of a file in the root commit as added", async () => {
+      const id = git("rev-parse", "HEAD");
+      assert.equal(id.length, 64);
+      const view = await loadView(real, { root: repo, path: "a.txt", on: null, seq: 1, commit: id });
+      assert.deepEqual(view.kind === "rows" ? view.rows.flatMap(r => r.kind === "change" ? [[r.left?.text, r.right?.text]] : []) : view, [[undefined, "one"], [undefined, "two"]]);
     });
   });
 });

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { parseViewTarget } from "../../src/kernel/view-targets.ts";
+import { parseViewTarget, shortCommitOf } from "../../src/kernel/view-targets.ts";
 
 const diff = { root: "/w", path: "src/a.ts", on: "box", seq: 2 };
 const at = { kind: "at", root: "/w", path: "src/a.ts", on: "box", seq: 3, line: 4, column: 2, endLine: 4, endColumn: 7 };
@@ -176,5 +176,22 @@ describe("parsing a view target", () => {
 
   it("refuses values that are not objects", () => {
     for (const value of [undefined, null, "a", 3]) assert.equal(parseViewTarget(value), undefined);
+  });
+});
+
+describe("the commit a view target shows", () => {
+  const base = { root: "/w", path: "src/a.ts", on: null, seq: 1 };
+  const commit = "0123456789abcdef".repeat(2) + "01234567";
+
+  it("is the first 7 characters of the commit of a commit target, with or without a parent", () => {
+    assert.equal(shortCommitOf({ ...base, commit, parent: "b".repeat(40) }), "0123456");
+    assert.equal(shortCommitOf({ ...base, commit }), "0123456");
+  });
+
+  it("is nothing for a working-tree diff, a place target, a replace target and no target", () => {
+    assert.equal(shortCommitOf(base), undefined);
+    assert.equal(shortCommitOf({ kind: "at", ...base, line: 0, column: 0, endLine: 0, endColumn: 1 }), undefined);
+    assert.equal(shortCommitOf({ kind: "replace", ...base, query: { pattern: "a", isRegExp: false, isCaseSensitive: false, isWordMatch: false }, replace: "b", preserveCase: false, matches: [{ startLine: 0, startColumn: 0, endLine: 0, endColumn: 1 }], texts: ["a"], focus: 0 }), undefined);
+    assert.equal(shortCommitOf(undefined), undefined);
   });
 });
