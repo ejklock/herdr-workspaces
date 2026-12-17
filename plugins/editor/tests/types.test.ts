@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const script = join(import.meta.dirname, "..", "bin", "copy-types");
+const helper = join(import.meta.dirname, "..", "..", "..", "bin", "plugin", "copy-types");
 const names = ["herdr.d.ts", "gpui-kit.d.ts"];
 
 let root: string;
@@ -27,11 +28,13 @@ const snapshot = (): string[] =>
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "copy-types-")));
-  plugin = join(root, "plugin");
+  plugin = join(root, "plugins", "editor");
   appHome = join(root, "app home");
   mkdirSync(join(plugin, "bin"), { recursive: true });
   copyFileSync(script, join(plugin, "bin", "copy-types"));
   chmodSync(join(plugin, "bin", "copy-types"), 0o755);
+  mkdirSync(join(root, "bin", "plugin"), { recursive: true });
+  copyFileSync(helper, join(root, "bin", "plugin", "copy-types"));
   mkdirSync(join(root, "home"));
 });
 

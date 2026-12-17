@@ -51,7 +51,7 @@ Or from npm, with Node installed and no clone:
 npx @ejklock/herdr-workspaces ~/.config/herdr-app
 ```
 
-The package runs the same `bin/install`, takes the same `--without editor`, `--without chat` and `--without usage` flags, and carries every plugin already built, so it needs neither TypeScript nor Herdr's type files. Run it again to update.
+The package runs the same `bin/install`, takes the same `--without editor` and `--without agents` flags, and carries every plugin already built, so it needs neither TypeScript nor Herdr's type files. Run it again to update.
 
 Or by hand, from a clone of this repository:
 
@@ -68,8 +68,8 @@ link, a layout file it did not make), checking every target and the source layou
 
 ## Plugins
 
-`bin/install` also installs the editor plugin from `plugins/editor/`, the chat plugin from `plugins/chat/` and the usage plugin from `plugins/usage/` by default; `--without` names a plugin to skip (`editor`, `chat` or `usage`) and may repeat, as in `bin/install --without editor --without chat <app home>`. With `--without editor` the editor is not built and any editor, `editor-files`, `editor-changes`, `editor-diff` or `editor-search` copy already in the app home
-stays untouched (the layout then goes back to Herdr's `files` and `changes`), while the chat is still built. The editor plugin adds:
+`bin/install` also installs the editor plugin from `plugins/editor/` and the agents plugin, which holds the chat and the usage mods, from `plugins/agents/` by default; `--without` names a plugin to skip (`editor` or `agents`) and may repeat, as in `bin/install --without editor --without agents <app home>`. With `--without editor` the editor is not built and any editor, `editor-files`, `editor-changes`, `editor-diff` or `editor-search` copy already in the app home
+stays untouched (the layout then goes back to Herdr's `files` and `changes`), while the agents plugin is still built. The editor plugin adds:
 
 - `editor`: an editable file editor pane (save, formatters, conflict handling).
 - `editor-files`: the file tree in the left sidebar's Files view, whose click opens a file in the editor, with a colored icon for each file type.
@@ -77,9 +77,13 @@ stays untouched (the layout then goes back to Herdr's `files` and `changes`), wh
 - `editor-diff`: a side-by-side diff pane of one file, HEAD against the working tree, or a file shown read-only at a match with the match highlighted.
 - `editor-search`: the left sidebar's Search view: it searches the focused space's folder with ripgrep (`rg`, which must be installed on the machine the space lives on) as you type, with match case, whole word and regular expression toggles and include and exclude globs, lists the matches by file, and opens a clicked match in `editor-diff`. With `--without editor` the installed layout has no Search block.
 
-### Chat
+### Agents
 
-`bin/install --without chat <app home>` builds and copies no chat mod, leaves any `chat` or `chat-view` copy already in the app home untouched, and writes a layout without the chat blocks. The chat plugin adds:
+`bin/install --without agents <app home>` builds and copies none of the agents plugin's mods, leaves any `chat`, `chat-view` or `usage` copy already in the app home untouched, and writes a layout without the chat blocks and the usage block. The agents plugin adds the chat and the usage mods.
+
+#### Chat
+
+The chat mods are:
 
 - `chat`: a 28 px button right of the tab bar and the `chat.toggle` command. Either one swaps the selected tab's main area between its terminals and the chat view. Each tab keeps its own choice while the window runs (Herdr swaps a stack for the whole window, so the block selects the right child again when the selected tab changes; the wrong child can show for a moment); a new tab starts on its terminals and every tab starts on them after a restart.
 - `chat-view`: the chat, drawn in the theme's own colors in the style of [Heeler](https://github.com/ZingerLittleBee/Heeler)'s chat (see `docs/research/0002-heeler-chat-visual-style-mapped-to-gpui-kit.md`). It names the focused agent of the tab with its status and says "No conversation linked"; it reads no conversation yet. An agent that sends no status report (Claude Code, Pi or OpenCode on their setup screens) is recognized by its program in Herdr's program table (the agents `knownAgents()` lists) and shown with its program's name and no status. The chat's content fades in and rises over 150 ms when it shows, the tab-bar button eases between its states over 120 ms, and a working agent's status dot pulses. With no agent in the tab it says "No agent in this tab". An agent on a workspace's core or on another machine is shown the same way as one on this computer. Its "Terminal" button swaps back.
@@ -90,13 +94,13 @@ The install never writes `keys.json`. To bind the swap to a key, add a line to t
 "ctrl-;": "chat.toggle"
 ```
 
-The chat mods make no network request, run no program and read no file; they run `layout.select` on the window's `main-stack`, send `chat-view.hidden` to the chat view when the terminals take the area back, run `chat.toggle` from the chat view's Terminal button, and ask Herdr for its known agents (`knownAgents()`) to recognize an agent that has not reported a status. The plugin's icons are [Lucide](https://lucide.dev) icons (ISC), shipped with Lucide's license in `plugins/chat/mods/chat/LICENSE-lucide.txt` and `plugins/chat/mods/chat-view/LICENSE-lucide.txt`.
+The chat mods make no network request, run no program and read no file; they run `layout.select` on the window's `main-stack`, send `chat-view.hidden` to the chat view when the terminals take the area back, run `chat.toggle` from the chat view's Terminal button, and ask Herdr for its known agents (`knownAgents()`) to recognize an agent that has not reported a status. The plugin's icons are [Lucide](https://lucide.dev) icons (ISC), shipped with Lucide's license in `plugins/agents/mods/chat/LICENSE-lucide.txt` and `plugins/agents/mods/chat-view/LICENSE-lucide.txt`.
 
-### Usage
+#### Usage
 
-`bin/install --without usage <app home>` builds and copies no usage mod, leaves any `usage` copy already in the app home untouched, and writes a layout without its block. The usage plugin adds:
+The usage mod is:
 
-- `usage`: a block at the right end of the tab bar that takes no room and draws nothing. About every 2 seconds it reads the usage snapshot of each terminal another mod asks for in the shared key `usage.want` (a list of `{terminal, machine}`), on that terminal's machine, and publishes them in the shared key `usage.byTerminal`, keyed by Herdr's terminal id. A terminal whose snapshot is missing, unreadable or of an unknown version is left out. Each agent's adapter writes the snapshot; `plugins/usage/README.md` describes the snapshot and the keys.
+- `usage`: a block at the right end of the tab bar that takes no room and draws nothing. About every 2 seconds it reads the usage snapshot of each terminal another mod asks for in the shared key `usage.want` (a list of `{terminal, machine}`), on that terminal's machine, and publishes them in the shared key `usage.byTerminal`, keyed by Herdr's terminal id. A terminal whose snapshot is missing, unreadable or of an unknown version is left out. Each agent's adapter writes the snapshot; `plugins/agents/README.md` describes the snapshot and the keys.
 
 The usage mod makes no network request and writes no file; for each wanted terminal it runs `sh -c` through `exec` on the terminal's machine, printing the first 262,145 bytes (256 KiB and one more: an ASCII file over the cap arrives one character too long and is dropped, and a multi-byte file cut at that byte is dropped because the cut text is not valid JSON) of `${XDG_STATE_HOME:-$HOME/.local/state}/herdr-usage/${HC_SESSION:-default}/<terminal id>.json` (the terminal's core session and its id in that core) with `head -c`, and it sets `usage.byTerminal` only when a snapshot changed. With nothing wanted it runs nothing.
 
@@ -104,6 +108,7 @@ The usage mod makes no network request and writes no file; for each wanted termi
 
 The plugins are TypeScript, so installing them from a clone needs Node and the `typescript` package (`npm install` at the
 root of this repository) to build; the workspaces mod needs neither, and the npm package ships the plugins built. The build reads Herdr's type files from the app home (`HERDR_APP_HOME`, else `~/.config/herdr-app`).
+A build writes nothing under `plugins/`: each plugin's complete mods (the compiled JavaScript, the vendored files and copies of the tracked `mod.json`, `main.js`, icons and licenses) are assembled in `build/<plugin>/mods/<mod>/` at the root of this repository, which git ignores, and the reader helper's binaries and manifest go to `build/agents/helper/`. The install, `npm pack` and the release read `build/`, and the package ships it under the same `build/` paths.
 Its icons keep their own licenses:
 `plugins/editor/mods/editor-files/LICENSE-herdr-file-icons.txt` (Apache-2.0) and
 `plugins/editor/mods/editor-files/icons/LICENSE-material-icon-theme.txt` (MIT). See `plugins/editor/README.md`
