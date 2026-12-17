@@ -77,6 +77,24 @@ test("the npm package carries every installer, the launcher, the layout and the 
   }
 });
 
+test("the npm package leaves out the release command and its test", () => {
+  const paths = packedPaths();
+  assert.deepEqual(paths.filter(path => /(^|\/)release(\.test)?\.js$/.test(path)), []);
+});
+
+test("npm run release with no version prints the usage and exits 2, changing nothing", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "release-script-test-")));
+  try {
+    copyFileSync(join(repo, "package.json"), join(dir, "package.json"));
+    write(dir, "bin/release.js", readFileSync(join(repo, "bin", "release.js"), "utf8"));
+    const run = spawnSync("npm", ["run", "release"], { cwd: dir, encoding: "utf8" });
+    assert.equal(run.status, 2, run.stderr);
+    assert.match(run.stderr, /usage: npm run release -- X\.Y\.Z \[--tag\]/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the npm package carries every mod file the plugins track and every compiled file, read from the build folder", () => {
   withPackage(undefined, paths => {
     for (const plugin of ["editor", "agents"]) {
