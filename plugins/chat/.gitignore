@@ -1,0 +1,11 @@
+node_modules
+coverage/
+/types/
+mods/chat/*.js
+!mods/chat/main.js
+mods/chat/chat/
+mods/chat/look/
+mods/chat-view/*.js
+!mods/chat-view/main.js
+mods/chat-view/chat-view/
+mods/chat-view/look/

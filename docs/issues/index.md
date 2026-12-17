@@ -8,6 +8,10 @@
 * [0033 — Publish to npm as @ejklock/herdr-workspaces](0033-publish-to-npm-as-ejklock-herdr-workspaces.md) - in-progress
 * [0036 — Search and replace across the project in an editor-search panel](0036-search-and-replace-across-the-project-in-an-editor-search-panel.md) - open
 * [0037 — A browser pane shows a web page by driving a separate headless Chrome](0037-a-browser-pane-shows-a-web-page-by-driving-a-separate-headless-chrome.md) - open
+* [0038 — Chat view beside a running agent, read from its transcript](0038-chat-view-beside-a-running-agent-read-from-its-transcript.md) - open
+* [0039 — Rename to Herdr ADE and make its first screen sell it](0039-rename-to-herdr-ade-and-make-its-first-screen-sell-it.md) - open
+* [0040 — Editor icons are Lucide SVGs instead of text characters](0040-editor-icons-are-lucide-svgs-instead-of-text-characters.md) - open
+* [0041 — Agent cards in the sidebar as t3code shows them](0041-agent-cards-in-the-sidebar-as-t3code-shows-them.md) - open
 
 ## Closed
 

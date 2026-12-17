@@ -1,6 +1,6 @@
 {
   "name": "@ejklock/herdr-workspaces",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "description": "A Herdr app layout and mod: a workspace switcher that groups spaces into workspaces across several herdr-core machines.",
   "keywords": [
     "herdr",
@@ -39,6 +39,9 @@
     "plugins/editor/mods/editor-changes/",
     "plugins/editor/mods/editor-diff/",
     "plugins/editor/mods/editor-search/",
+    "plugins/chat/bin/install-files",
+    "plugins/chat/mods/chat/",
+    "plugins/chat/mods/chat-view/",
     "!**/*.test.js",
     "!**/*.d.ts",
     "!**/jsconfig.json"
@@ -51,7 +54,7 @@
     "plugins/*"
   ],
   "scripts": {
-    "prepack": "npm run build --workspace plugins/editor",
+    "prepack": "npm run build --workspace plugins/editor && npm run build --workspace plugins/chat",
     "test": "node --test bin mods && npm test --workspaces --if-present"
   }
 }

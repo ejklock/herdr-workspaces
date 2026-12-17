@@ -1,0 +1,42 @@
+---
+type: Issue
+title: Rename to Herdr ADE and make its first screen sell it
+description: Rename the project to Herdr ADE on GitHub, npm and herdr.dev, and give its README and gallery card a first screen that sells it.
+status: open
+timestamp: 2026-12-16T23:04:26Z
+---
+
+## 0039. Rename to Herdr ADE and make its first screen sell it
+
+## What / Why
+
+The project has 0 GitHub stars and ranks 705th of 714 layouts on herdr.dev's gallery, while packages of the same age and audience have dozens to hundreds (`jankeesvw/herdr-space-folders` 52, `JinJieBeWater/herdr-t3` 212, `stefanoginella/herdr-powertools` 208, checked with `gh repo view` on 2026-12-16). Those open with one pitch line and an image; ours opens with a 170-word paragraph of layout detail, and its name says "workspaces" while it is a toolset. The owner asked to do what it takes to make it attractive and to rename it (ADR 0008: Herdr ADE).
+
+### Scope
+
+- The rename to Herdr ADE in the repository, on GitHub and on npm (ADR 0008).
+- A first screen that sells: the README's opening, `RECIPE.md`'s first sentence (the gallery card's text), a hero GIF, the repository's description and topics.
+- Listing in the curated places: awesome-herdr (a pull request per its CONTRIBUTING.md) and herdrmods.com (its submit page).
+- Not yet specified: publishing the editor's mods as their own gallery cards (a structural change, its own decision); the announcement posts, which the owner makes.
+
+### Decision
+
+- 2026-12-16 (owner) the project is renamed Herdr ADE (ADR 0008). Not taken: Herdr Studio; keeping `herdr-workspaces`; a second repository.
+- 2026-12-16 (owner) the pitch names what the person gains, in this order: several workspaces in one window, each with its own spaces and projects and its own machine (for example one workspace per client, each with many projects); agents running across those machines; an editor with file tree, git changes and diff; project search and replace; a chat beside each running agent (issue 0038). The README's unit stays "workspace".
+- 2026-12-16 (owner) every icon in the package is a Lucide SVG (ISC, license beside the files): issue 0040 for the editor, issue 0038 for the chat. Not taken: Font Awesome Free; VS Code's Codicons.
+- 2026-12-16 (owner) "do whatever is needed to make it attractive": the session runs the outward steps (repository rename, description, topics, npm publish and deprecate, the awesome-herdr pull request, the herdrmods submission) once each step's repository change is merged, and tells the owner each one as it happens.
+- 2026-12-16 (session) evidence for the plan: herdr.dev's gallery (https://herdr.dev/gallery/#share: a public repository with the `herdr-layout` or `herdr-mod` topic, `RECIPE.md` and `preview.png`, listed within the hour, the card's text from `RECIPE.md`); awesome-herdr (https://github.com/yigitkonur/awesome-herdr, 366 stars) does not list us; https://herdrmods.com/authors/ejklock/ answers "Not found". Inference, not proved: a first screen with a pitch and an image correlates with stars among pure-Herdr packages; an outside audience and arriving early explain the top three.
+
+### Acceptance
+
+- A1: The repository, the npm package and the gallery card are named Herdr ADE (`ejklock/herdr-ade`, `@ejklock/herdr-ade`); the old repository URL redirects, the old npm package is deprecated pointing to the new one, and a home installed under the old name updates under the new one without a refusal.
+- A2: The README opens with the name, one pitch sentence, a GIF of the product in use within its first ten lines, the install line, and five benefit bullets in the Decision's order; layout detail moves below Install.
+- A3: `RECIPE.md`'s first sentence says what the person gains in under 150 characters, and the gallery card shows it.
+- A4: The repository's description and topics name the toolset (`herdr-layout`, `herdr-mod`, `herdr-plugin`, `claude-code`, `codex`, `agentic-coding` among them).
+- A5: A pull request to awesome-herdr and a herdrmods.com submission are open or accepted.
+
+### Plan
+
+- S1: the rename inside the repository (package name and bin, launcher, release workflow, README, RECIPE, CLAUDE.md, editor README, tests) with the installer still accepting a home installed under the old name | files: package.json, package-lock.json, bin/, .github/workflows/release.yml, README.md, RECIPE.md, CLAUDE.md, plugins/editor/README.md | after: issue 0038 S1a committed (it edits package.json, bin/install and README.md)
+- S2: the first screen: README opening, RECIPE first sentence, a hero GIF and `preview.png` recorded in the Docker Herdr from the spike of issue 0038 | files: README.md, RECIPE.md, docs/media/, preview.png | after: S1
+- S3: the outward steps: GitHub rename, description and topics; release under `@ejklock/herdr-ade`; last `@ejklock/herdr-workspaces` version and `npm deprecate`; the awesome-herdr pull request; the herdrmods submission | files: none in the repository | after: S2 merged

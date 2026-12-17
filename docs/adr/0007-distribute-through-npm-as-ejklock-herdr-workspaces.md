@@ -23,6 +23,7 @@ Rejected: the unscoped name `herdr-workspaces`. It is shorter, but it takes a gl
 
 ## Consequences
 
+
 **Easier / gained:**
 - An install without git: `npx @ejklock/herdr-workspaces ~/.config/herdr-app`.
 - The editor is built once at publish, not on every user's machine.
@@ -34,6 +35,7 @@ Rejected: the unscoped name `herdr-workspaces`. It is shorter, but it takes a gl
 
 **Follow-ups:**
 - [Issue 0033](/issues/0033-publish-to-npm-as-ejklock-herdr-workspaces.md): the package and the first published version.
+- ADR 0008 (2026-12-16) renames the package to `@ejklock/herdr-ade`; the rest of this decision holds under the new name.
 
 ## Verification
 
