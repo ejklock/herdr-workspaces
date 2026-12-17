@@ -53,6 +53,37 @@ describe("parsing a view target", () => {
     assert.ok(parseViewTarget({ ...at, endLine: 5, column: 6, endColumn: 1 }));
   });
 
+  describe("a commit target", () => {
+    const parent = "b".repeat(40), commit = "a".repeat(40);
+
+    it("reads a diff target that names a commit and its parent", () => {
+      const target = { ...diff, commit, parent };
+      assert.deepEqual(parseViewTarget(target), target);
+    });
+
+    it("reads a root commit, which has no parent, and a rename's old path", () => {
+      const root = { ...diff, commit };
+      assert.deepEqual(parseViewTarget(root), root);
+      const renamed = { ...diff, commit, parent, oldPath: "src/old.ts" };
+      assert.deepEqual(parseViewTarget({ kind: "diff", ...renamed }), renamed);
+    });
+
+    it("refuses a commit that is not 7 to 64 hex characters or starts with a dash, and a parent that is not", () => {
+      for (const bad of ["abc", "-abcdef0", "g".repeat(40), "a".repeat(65), 7, null, ""]) {
+        assert.equal(parseViewTarget({ ...diff, commit: bad, parent }), undefined, String(bad));
+        assert.equal(parseViewTarget({ ...diff, commit, parent: bad }), undefined, `parent ${String(bad)}`);
+      }
+    });
+
+    it("refuses an old path that is not a non-empty string", () => {
+      for (const bad of ["", 3, null]) assert.equal(parseViewTarget({ ...diff, commit, parent, oldPath: bad }), undefined, String(bad));
+    });
+
+    it("keeps a target with no commit as the plain diff target, dropping a stray parent or old path", () => {
+      assert.deepEqual(parseViewTarget({ ...diff, parent, oldPath: "x" }), diff);
+    });
+  });
+
   it("refuses an unknown kind", () => {
     assert.equal(parseViewTarget({ ...diff, kind: "preview" }), undefined);
     assert.equal(parseViewTarget({ ...diff, kind: 1 }), undefined);

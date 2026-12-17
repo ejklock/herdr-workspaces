@@ -1,5 +1,9 @@
-import { describe, it } from "node:test";
+import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { execFile, execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { asTarget, reloadsOnTick, targetToShow, differsFrom, displayRows, hiddenLabel, loadView, shownIndexOf, untrackedRows, DIFF_FLAGS, type AtTarget, type DiffTarget, type ReplaceTarget, type Loader, type View, renamedKey } from "../../src/changes/rows.ts";
 import { applyReplacements, ReplacePattern, resolveReplacement, type Replacement } from "../../src/kernel/replace.ts";
 import type { Row } from "../../src/changes/diff.ts";
@@ -928,5 +932,140 @@ describe("a replace preview target", () => {
     assert.equal(differsFrom({ ...two, query: { ...two.query, isWordMatch: true } }, two), true);
     assert.equal(differsFrom({ ...two, preserveCase: true }, two), true);
     assert.equal(differsFrom({ root: "/w", path: "src/a.ts", on: "box", seq: 1 }, two), true);
+  });
+});
+
+
+describe("loading a file's change in a commit", () => {
+  const commit = "a".repeat(40), parent = "b".repeat(40);
+  const inCommit: DiffTarget = { ...target, commit, parent };
+
+  it("reads the commit against its parent in one read-only git diff on the target's machine, with no check of HEAD", async () => {
+    const { deps, calls } = loader([], null, { code: 0, stdout: diff });
+    const view = await loadView(deps, inCommit);
+    assert.equal(view.kind === "rows" ? view.rows.length : -1, 2);
+    assert.deepEqual(calls, [{
+      command: "git",
+      args: [...DIFF_FLAGS, "diff", parent, commit, "-U1000000", "-M", "--no-ext-diff", "--no-textconv", "--no-color", "--", "src/a.ts"],
+      options: { cwd: "/w", on: "box" },
+    }]);
+  });
+
+  it("reads the root commit against the empty tree", async () => {
+    const { deps, calls } = loader([], null, { code: 0, stdout: diff });
+    await loadView(deps, { ...target, commit });
+    assert.deepEqual(calls[0]?.args.slice(DIFF_FLAGS.length, DIFF_FLAGS.length + 3), ["diff", EMPTY_TREE, commit]);
+  });
+
+  it("names the old and the new path of a rename", async () => {
+    const { deps, calls } = loader([], null, { code: 0, stdout: diff });
+    await loadView(deps, { ...inCommit, oldPath: "src/old.ts" });
+    assert.deepEqual(calls[0]?.args.slice(-3), ["--", "src/old.ts", "src/a.ts"]);
+  });
+
+  it("runs nothing for a commit or a parent that is not 7 to 64 hex characters", async () => {
+    for (const bad of [{ ...inCommit, commit: "-abcdef0" }, { ...inCommit, parent: "--output=x" }, { ...inCommit, commit: "abc" }]) {
+      const { deps, calls } = loader([], null, { code: 0, stdout: diff });
+      assert.deepEqual(await loadView(deps, bad), { kind: "message", text: "Not a commit id" });
+      assert.equal(calls.length, 0);
+    }
+  });
+
+  it("says there is no change when git prints nothing, without looking for an untracked file", async () => {
+    const { deps, calls } = loader([], null, { code: 0, stdout: "" });
+    assert.deepEqual(await loadView(deps, inCommit), { kind: "message", text: "No changes" });
+    assert.equal(calls.length, 1);
+  });
+
+  it("shows git's message when the diff fails and when exec itself fails", async () => {
+    assert.deepEqual(await loadView(loader([], null, { code: 128, stdout: "", stderr: "fatal: bad object\n" } as typeof head).deps, inCommit), { kind: "message", text: "fatal: bad object" });
+    const broken: Loader = { exec: async () => { throw new Error("spawn failed"); }, readTextFile: async () => null };
+    assert.deepEqual(await loadView(broken, inCommit), { kind: "message", text: "Error: spawn failed" });
+  });
+
+  it("marks a file the commit deleted", async () => {
+    const gone = "diff --git a/f b/f\ndeleted file mode 100644\nindex 1a2b3c4..0000000\n--- a/f\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n";
+    const view = await loadView(loader([], null, { code: 0, stdout: gone }).deps, inCommit);
+    assert.equal(view.deleted, true);
+  });
+
+  it("says a rename with no content change was renamed, naming the old path", async () => {
+    const renamed = "diff --git a/old.ts b/src/a.ts\nsimilarity index 100%\nrename from old.ts\nrename to src/a.ts\n";
+    assert.deepEqual(await loadView(loader([], null, { code: 0, stdout: renamed }).deps, inCommit), { kind: "message", text: "Renamed from old.ts" });
+  });
+
+  it("still diffs HEAD against the working tree for a target with no commit", async () => {
+    const { deps, calls } = loader([{ code: 0, stdout: diff }]);
+    await loadView(deps, target);
+    assert.deepEqual(calls.map(c => c.args.slice(DIFF_FLAGS.length, DIFF_FLAGS.length + 2)), [["rev-parse", "--verify"], ["diff", "HEAD"]]);
+  });
+
+  describe("in a real repository", () => {
+    let repo = "";
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
+    const git = (...args: string[]): string => execFileSync("git", ["-C", repo, ...args], { env, encoding: "utf8" }).trim();
+    const put = (path: string, text: string | Buffer): void => { mkdirSync(dirname(join(repo, path)), { recursive: true }); writeFileSync(join(repo, path), text); };
+    const real: Loader = {
+      exec: (command, args = [], options = {}) => new Promise(resolve => {
+        execFile(command, args, { cwd: options.cwd ?? repo, env, encoding: "utf8", maxBuffer: 1 << 26 }, (error, stdout, stderr) => {
+          resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, stdout, stderr });
+        });
+      }),
+      readTextFile: async () => null,
+    };
+    const ids: Record<string, string> = {};
+    const at = (path: string, id: string, extra: Partial<DiffTarget> = {}): DiffTarget => {
+      const parents = git("log", "-n", "1", "--format=%P", id).split(" ").filter(Boolean);
+      return { root: repo, path, on: null, seq: 1, commit: id, ...parents[0] === undefined ? {} : { parent: parents[0] }, ...extra };
+    };
+    const rowsOf = async (t: DiffTarget) => { const v = await loadView(real, t); return v.kind === "rows" ? v.rows.flatMap(r => r.kind === "change" ? [[r.left?.text, r.right?.text]] : []) : v; };
+
+    before(() => {
+      repo = realpathSync(mkdtempSync(join(tmpdir(), "commit-rows-")));
+      execFileSync("git", ["init", "-q", "-b", "main", repo], { env });
+      put("a.txt", "one\ntwo\nthree\nfour\nfive\nsix\n");
+      put("old name.txt", "1\n2\n3\n4\n5\n6\n7\n8\n");
+      git("add", "."); git("commit", "-q", "-m", "root");
+      ids["root"] = git("rev-parse", "HEAD");
+      put("a.txt", "one\ntwo\n3\nfour\nfive\nsix\n");
+      put("blob.bin", Buffer.from([0, 1, 2, 0, 255]));
+      git("add", "."); git("commit", "-q", "-m", "change");
+      ids["change"] = git("rev-parse", "HEAD");
+      git("checkout", "-q", "-b", "side");
+      git("mv", "old name.txt", "new name.txt"); put("new name.txt", "1\n2\n3\n4\n5\n6\n7\n8!\n");
+      git("add", "."); git("commit", "-q", "-m", "rename");
+      ids["rename"] = git("rev-parse", "HEAD");
+      git("mv", "new name.txt", "moved.txt");
+      git("commit", "-q", "-am", "pure rename");
+      ids["pure"] = git("rev-parse", "HEAD");
+      git("checkout", "-q", "main");
+      put("main.txt", "main\n");
+      git("add", "."); git("commit", "-q", "-m", "main change");
+      git("merge", "-q", "--no-ff", "side", "-m", "Merge side");
+      ids["merge"] = git("rev-parse", "HEAD");
+    });
+    after(() => rmSync(repo, { recursive: true, force: true }));
+
+    it("shows every line of a file in the root commit as added", async () => {
+      assert.deepEqual(await rowsOf(at("a.txt", ids["root"]!)), [[undefined, "one"], [undefined, "two"], [undefined, "three"], [undefined, "four"], [undefined, "five"], [undefined, "six"]]);
+    });
+
+    it("shows the change a commit made to a file against its parent", async () => {
+      assert.deepEqual(await rowsOf(at("a.txt", ids["change"]!)), [["three", "3"]]);
+    });
+
+    it("says a binary file changed", async () => {
+      assert.deepEqual(await loadView(real, at("blob.bin", ids["change"]!)), { kind: "message", text: "Binary file changed" });
+    });
+
+    it("shows a renamed file's change from its old path and a pure rename as renamed", async () => {
+      assert.deepEqual(await rowsOf(at("new name.txt", ids["rename"]!, { oldPath: "old name.txt" })), [["8", "8!"]]);
+      assert.deepEqual(await loadView(real, at("moved.txt", ids["pure"]!, { oldPath: "new name.txt" })), { kind: "message", text: "Renamed from new name.txt" });
+    });
+
+    it("shows what a merge brought in against its first parent", async () => {
+      assert.deepEqual(await rowsOf(at("moved.txt", ids["merge"]!, { oldPath: "old name.txt" })), [["8", "8!"]]);
+      assert.deepEqual(await loadView(real, at("main.txt", ids["merge"]!)), { kind: "message", text: "No changes" });
+    });
   });
 });

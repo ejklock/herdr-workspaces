@@ -1,6 +1,33 @@
-// A commit's age as the text git's relative date prints, worked out from its time when a row is drawn so a reused log never shows a stale age. Pure: the clock is passed in.
+// What a commit row shows of its time and subject, worked out when the row is drawn so a reused log never shows a stale age: the age as the text git's relative date prints, a short age, the full date, and the subject split at its type prefix. Pure: the clock is passed in.
 
 const unit = (count: number, name: string): string => `${count} ${name}${count === 1 ? "" : "s"}`;
+
+/** A commit's age in the fewest characters: minutes under an hour ("56m", "0m" under a minute), hours under a day, days under a week, weeks under a year, then years; a time after now reads as "0m". */
+export function shortAge(seconds: number, nowSeconds: number): string {
+  const diff = Math.max(nowSeconds - seconds, 0);
+  const minutes = Math.floor(diff / 60), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24);
+  if (hours < 1) return `${minutes}m`;
+  if (days < 1) return `${hours}h`;
+  if (days < 7) return `${days}d`;
+  if (days < 365) return `${Math.floor(days / 7)}w`;
+  return `${Math.floor(days / 365)}y`;
+}
+
+const TYPE_PREFIX = /^[a-z]+(?:\([^()\s][^()]*\))?!?:/;
+
+/** A conventional-commit subject split into its type prefix up to the colon ("feat:", "fix(list):", "feat!:") and the rest; a subject with no such prefix has an empty prefix. */
+export function subjectParts(subject: string): { prefix: string; rest: string } {
+  const prefix = TYPE_PREFIX.exec(subject)?.[0] ?? "";
+  return { prefix, rest: subject.slice(prefix.length) };
+}
+
+const two = (n: number): string => String(n).padStart(2, "0");
+
+/** The date and minute a commit was made, in UTC, as "2023-11-14 22:13 UTC". */
+export function commitDate(seconds: number): string {
+  const d = new Date(seconds * 1000);
+  return `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())} UTC`;
+}
 
 /** The text `git log --format=%cr` prints for a commit made at `seconds` (Unix time) when it is `nowSeconds`: seconds under 90 s, minutes under 90 min, hours under 36 h, days under 14 days, weeks under 70 days, months under a year, then years with the months left over until five years; a time after now is "in the future". */
 export function relativeAge(seconds: number, nowSeconds: number): string {

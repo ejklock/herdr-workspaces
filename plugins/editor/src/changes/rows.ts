@@ -1,7 +1,7 @@
 import { foldRows, parseDiff, type Cell, type Row } from "./diff.ts";
 import type { Exec } from "../kernel/exec.ts";
 import { applyReplacements, ReplacePattern, resolveReplacement, type Replacement } from "../kernel/replace.ts";
-import { parseViewTarget, type AtTarget, type DiffTarget, type MatchRange, type ReplaceTarget, type ViewTarget } from "../kernel/view-targets.ts";
+import { isCommitId, parseViewTarget, type AtTarget, type DiffTarget, type MatchRange, type ReplaceTarget, type ViewTarget } from "../kernel/view-targets.ts";
 export { TARGETS_KEY, EARLIER_TARGETS_KEY } from "../kernel/view-targets.ts";
 
 export type { AtTarget, DiffTarget, ReplaceTarget, ViewTarget };
@@ -313,12 +313,21 @@ function isEmptyBlob(id: string): boolean {
 function noRowsView(output: string): View {
   if (/^Binary files .* differ$|^GIT binary patch$/m.test(output)) return message("Binary file changed");
   if (/^old mode \d+$/m.test(output) && /^new mode \d+$/m.test(output)) return message("Mode changed");
+  return renamedView(output) ?? emptyFileView(output) ?? message("The diff has no lines");
+}
+
+/** The message for a rename with no content change, naming the old path. */
+function renamedView(output: string): View | undefined {
+  const from = /^similarity index 100%$/m.test(output) ? /^rename from (.+)$/m.exec(output)?.[1] : undefined;
+  return from === undefined ? undefined : message(`Renamed from ${from}`);
+}
+
+/** The view of a diff whose blob ids say a file became or stopped being empty. */
+function emptyFileView(output: string): View | undefined {
   const ids = /^index (?<from>[0-9a-f]+)\.\.(?<to>[0-9a-f]+)/m.exec(output)?.groups;
-  if (ids?.from !== undefined && ids.to !== undefined) {
-    if (/^0+$/.test(ids.to) && isEmptyBlob(ids.from)) return message("Empty file deleted");
-    if (isEmptyBlob(ids.to)) return { kind: "rows", rows: [] };
-  }
-  return message("The diff has no lines");
+  if (ids?.from === undefined || ids.to === undefined) return undefined;
+  if (/^0+$/.test(ids.to) && isEmptyBlob(ids.from)) return message("Empty file deleted");
+  return isEmptyBlob(ids.to) ? { kind: "rows", rows: [] } : undefined;
 }
 
 const headKey = ({ root, on }: DiffTarget): string => JSON.stringify([on ?? null, root]);
@@ -339,8 +348,35 @@ export function loadView(deps: Loader, target: ViewTarget): Promise<View> {
   return target.kind === "replace" ? replaceView(deps, target) : diffView(deps, target);
 }
 
-/** The view of one file: HEAD (or the empty tree before the first commit) against the working tree, or an untracked file whole. */
+/** The `git diff` arguments for a file's change in a commit: the parent (the empty tree for the root commit) against the commit, with renames, the old path named beside the new one. */
+function commitDiffArgs({ commit, parent, path, oldPath }: DiffTarget & { commit: string }): string[] {
+  const paths = oldPath === undefined || oldPath === path ? [path] : [oldPath, path];
+  return [...DIFF_FLAGS, "diff", parent ?? EMPTY_TREE, commit, "-U1000000", "-M", "--no-ext-diff", "--no-textconv", "--no-color", "--", ...paths];
+}
+
+/** The view of one file's change in a commit, read with a single git diff; a commit or parent that is not an id is refused before anything runs. */
+async function commitDiffView(deps: Loader, target: DiffTarget & { commit: string }): Promise<View> {
+  if (!isCommitId(target.commit) || (target.parent !== undefined && !isCommitId(target.parent))) return message("Not a commit id");
+  try {
+    const diff = await deps.exec("git", commitDiffArgs(target), { cwd: target.root, on: target.on });
+    if (diff.code !== 0) return message(diff.stderr.trim() || "git diff failed");
+    return diff.stdout.trim() === "" ? message("No changes") : viewOfDiff(diff.stdout);
+  } catch (e) {
+    return message(String(e));
+  }
+}
+
+/** The view of git's non-empty unified diff of one file: its rows, or a message for a diff that does not parse or holds no rows; marked deleted when the file is gone. */
+function viewOfDiff(stdout: string): View {
+  const parsed = parseDiff(stdout);
+  if (!parsed.ok) return message(parsed.reason);
+  const view: View = parsed.rows.length === 0 ? noRowsView(stdout) : { kind: "rows", rows: parsed.rows };
+  return /^deleted file mode /m.test(stdout) ? { ...view, deleted: true } : view;
+}
+
+/** The view of one file: HEAD (or the empty tree before the first commit) against the working tree, or an untracked file whole; a target that names a commit shows that commit's change to the file instead. */
 async function diffView(deps: Loader, target: DiffTarget): Promise<View> {
+  if (target.commit !== undefined) return commitDiffView(deps, { ...target, commit: target.commit });
   const { root, path, on } = target;
   const runDiff = async (): ReturnType<Loader["exec"]> => {
     const base = await diffBase(deps, target);
@@ -354,11 +390,7 @@ async function diffView(deps: Loader, target: DiffTarget): Promise<View> {
       deps.heads?.delete(headKey(target));
       return message(diff.stderr.trim() || "git diff failed");
     }
-    if (diff.stdout.trim() === "") return await untrackedView(deps, target);
-    const parsed = parseDiff(diff.stdout);
-    if (!parsed.ok) return message(parsed.reason);
-    const view: View = parsed.rows.length === 0 ? noRowsView(diff.stdout) : { kind: "rows", rows: parsed.rows };
-    return /^deleted file mode /m.test(diff.stdout) ? { ...view, deleted: true } : view;
+    return diff.stdout.trim() === "" ? await untrackedView(deps, target) : viewOfDiff(diff.stdout);
   } catch (e) {
     return message(String(e));
   }

@@ -4,7 +4,7 @@ import { removable, type Worktree } from "./worktrees.ts";
 const BRANCH_ITEM_IDS = ["switch", "merge", "rename", "copy-name", "delete"] as const;
 const STASH_ITEM_IDS = ["apply", "pop", "drop"] as const;
 const WORKTREE_ITEM_IDS = ["open", "copy-path", "remove"] as const;
-const COMMIT_ITEM_IDS = ["copy-sha", "checkout", "branch-here", "cherry-pick", "revert", "reset-soft", "reset-mixed", "reset-hard"] as const;
+const COMMIT_ITEM_IDS = ["show-changes", "copy-sha", "checkout", "branch-here", "cherry-pick", "revert", "reset-soft", "reset-mixed", "reset-hard"] as const;
 /** The three groups of the changes list, in the order they are drawn. */
 export const SECTIONS = ["merge", "staged", "changes"] as const;
 
@@ -84,10 +84,11 @@ export function worktreeMenu(w: Worktree): MenuItem<WorktreeItemId>[] {
   return items;
 }
 
-/** The items of a commit row: copy its SHA, check it out detached, branch from it and the three resets to it. */
+/** The items of a commit row: show its changed files, copy its SHA, check it out detached, branch from it and the three resets to it. */
 export function commitMenu(sha: string): MenuItem<CommitItemId>[] {
   const short = shortSha(sha);
   return [
+    { id: "show-changes", label: "Show changes" },
     { id: "copy-sha", label: "Copy SHA" },
     { id: "checkout", label: "Check out" },
     { id: "branch-here", label: "Create branch here…" },

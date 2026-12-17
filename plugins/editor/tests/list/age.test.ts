@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { relativeAge } from "../../src/list/age.ts";
+import { commitDate, relativeAge, shortAge, subjectParts } from "../../src/list/age.ts";
 
 const MIN = 60, HOUR = 3600, DAY = 86400;
 const COMMITTED = 1_700_000_000;
@@ -59,5 +59,68 @@ describe("relative age", () => {
         assert.equal(relativeAge(COMMITTED, now), printed);
       });
     }
+  });
+});
+
+
+describe("short age", () => {
+  const NOW = COMMITTED;
+  /** Each case: how long before now the commit was made, and the short text of its row. */
+  const SHORT: [label: string, seconds: number, text: string][] = [
+    ["0 seconds", 0, "0m"],
+    ["59 seconds", 59, "0m"],
+    ["60 seconds", 60, "1m"],
+    ["56 minutes", 56 * MIN, "56m"],
+    ["59 minutes 59 seconds", 59 * MIN + 59, "59m"],
+    ["60 minutes", 60 * MIN, "1h"],
+    ["2 hours", 2 * HOUR, "2h"],
+    ["23 hours 59 minutes", 23 * HOUR + 59 * MIN, "23h"],
+    ["24 hours", 24 * HOUR, "1d"],
+    ["3 days", 3 * DAY, "3d"],
+    ["6 days 23 hours", 6 * DAY + 23 * HOUR, "6d"],
+    ["7 days", 7 * DAY, "1w"],
+    ["35 days", 35 * DAY, "5w"],
+    ["4 weeks", 28 * DAY, "4w"],
+    ["364 days", 364 * DAY, "52w"],
+    ["365 days", 365 * DAY, "1y"],
+    ["729 days", 729 * DAY, "1y"],
+    ["730 days", 730 * DAY, "2y"],
+    ["10 seconds in the future", -10, "0m"],
+    ["3 days in the future", -3 * DAY, "0m"],
+  ];
+
+  for (const [label, seconds, text] of SHORT) {
+    it(`prints ${text} for ${label}`, () => {
+      assert.equal(shortAge(NOW - seconds, NOW), text);
+    });
+  }
+});
+
+describe("the type prefix of a commit subject", () => {
+  const CASES: [subject: string, prefix: string, rest: string][] = [
+    ["feat: x", "feat:", " x"],
+    ["fix(list): x", "fix(list):", " x"],
+    ["feat!: x", "feat!:", " x"],
+    ["refactor(kernel)!: drop it", "refactor(kernel)!:", " drop it"],
+    ["docs:no space", "docs:", "no space"],
+    ["Merge pull request #5", "", "Merge pull request #5"],
+    ["Merge branch 'a: b'", "", "Merge branch 'a: b'"],
+    ["Feat: capital", "", "Feat: capital"],
+    ["a long sentence: with a colon", "", "a long sentence: with a colon"],
+    ["fix(: broken scope", "", "fix(: broken scope"],
+    ["", "", ""],
+  ];
+
+  for (const [subject, prefix, rest] of CASES) {
+    it(`splits "${subject}" into "${prefix}" and "${rest}"`, () => {
+      assert.deepEqual(subjectParts(subject), { prefix, rest });
+    });
+  }
+});
+
+describe("the full date of a commit", () => {
+  it("prints the date and the minute in UTC", () => {
+    assert.equal(commitDate(1_700_000_000), "2023-11-14 22:13 UTC");
+    assert.equal(commitDate(0), "1970-01-01 00:00 UTC");
   });
 });
