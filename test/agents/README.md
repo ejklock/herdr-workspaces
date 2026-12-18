@@ -9,10 +9,11 @@ sh test/agents/run.sh pi         # Pi, headless; transcript: pi.jsonl
 sh test/agents/run.sh opencode   # OpenCode, headless; transcript: opencode.json (opencode export)
 sh test/agents/run.sh herdr      # all three in Herdr 0.1.21 terminals, the prompt sent with hc send; shots/*.png, then the chat
 sh test/agents/run.sh pane       # no agent: whether a mod pane can take a terminal pane's place and give it back; pane/
+sh test/agents/run.sh send       # how long hc send to Claude Code takes idle, over a typed draft and while it works; send/
 ```
 
 Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcripts/` and `shots/`; `pane/` for the
-`pane` mode).
+`pane` mode, `send/` for the `send` mode).
 
 ## How it runs
 
@@ -47,7 +48,7 @@ Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcri
   `ANTHROPIC_API_KEY`, an allow rule for the one command); `pi/models.json` and `pi/settings.json` (a
   custom `openai-completions` provider); `opencode/opencode.json` (a custom `@ai-sdk/openai-compatible` provider,
   bash allowed).
-- `claude/claude.json` is copied to `~/.claude.json` in the `herdr` mode only. Its keys (onboarding done, the dummy
+- `claude/claude.json` is copied to `~/.claude.json` in the `herdr` and `send` modes only. Its keys (onboarding done, the dummy
   key approved, `/work` trusted) are Claude Code's own internal state, not documented settings; without them the
   interactive first run stops on a connectivity check against api.anthropic.com. `claude -p` needs none of them.
 - The `herdr` mode installs this checkout's Workspaces layout with `bin/install --without editor --without agents` into
@@ -196,6 +197,49 @@ What Herdr 0.1.21 answers:
   `hc ls --json` rows do not.
 - Parking a tab's only terminal removes the tab; `terminals()` still lists the terminal and its process is alive (the
   sidebar shows it under Unplaced), and its old pane id is gone, so nothing can be split in its place.
+
+## The send timings
+
+`run.sh send` runs `send-proof.sh` in the same container as the `herdr` mode: Claude Code on its fake server, in
+Herdr 0.1.21 terminals; `hc --version` reports `hc 0.1.23` (herdr-core). There is no `config.toml`, so hc runs on
+its defaults; `hc --help` gives `draft_wait = 60` ("seconds a draft holds sends and notes after your last key"), and
+the run prints that line. It times `hc send <terminal> -- <text>`, the command the chat's input card runs, under
+`timeout -k 5 45` (Herdr stops a mod's `herdr.hc` call after 30 s; exit 124, or 137 once killed, reads as stopped).
+S1, S2, S3, S5 and S7 each start a Claude Code in a tab of its own; S4 sends to S3's, and S6 starts none:
+
+- `S1` idle with an empty prompt; `S2` idle with `hello` typed at the prompt by `hc keys` and no Enter; `S3` working
+  on the held turn of `replies.json` (the `sleep 600` tool call, allowed with `--allowedTools "Bash(sleep 600)"` on
+  Claude Code's command line), checked to be still working 20 s after the tool call showed with nothing sent; `S4` a
+  second send as soon as S3's returned, before anything is looked at, so the turn may still be working (its line
+  carries the status hc reported just then); `S5` as S2 with `--force`; `S7` idle with `hello` typed through the
+  window as a person types it (a click in the pane, then `xdotool type`, no Enter; the run fails unless the screen then
+  shows `❯ hello`); `S6`, last, for each send still running at 45 s, Claude Code's prompt and whether the text
+  arrived, 75 s after that send started (15 s past the 60 s draft hold).
+- Each scenario logs one `Sn:` line (the seconds the send took or `still blocked at 45 s`, its exit code, its stdout
+  and stderr), then the states `hc get` reported over the next 10 s, the bottom of the screen and the transcript
+  lines that hold the sent text (a user message with its whole text, or a `queue-operation`). The shots go to
+  `send/shots`: `s1-idle-empty`, `s2-draft-before`, `s2-idle-draft`, `s3-working-before`, `s3-working` (after S3's
+  and S4's sends), `s4-working-again`, `s5-draft-before`, `s5-idle-draft-force`, `s7-draft-before`,
+  `s7-idle-draft-window`, and `s6-after-sn` per blocked send. The log is `send/send-proof.log` and ends with a
+  summary of the `Sn:` lines; `run.sh` then prints `run.sh send: exit <status>`. The run exits 0 whatever `hc send`
+  does; it fails only when its own setup breaks (no X display, the layout or the app, Claude Code never taking input,
+  the held turn not staying open by itself, or the window not taking the typed draft).
+
+What it measured with Claude Code 2.1.351:
+
+- A click and a draft typed through the window hold the send: S7 was still running at 45 s and stopped (exit 124,
+  nothing printed). Once stopped, the text never arrived: 75 s after the send started the prompt still shows
+  `❯ hello`, hc reports `idle`, and no transcript line holds the text (`s6-after-s7.png`). The run does not separate
+  the draft from the person's last key or click, which is how `hc --help` words `draft_wait`. Inferred, not driven
+  here: the chat card runs the same `hc send` and stops it at 30 s, so its send is lost the same way.
+- A draft typed with `hc keys` does not hold the send, with or without `--force`: S2 and S5 returned in 0.4 s and the
+  text is pasted after the draft, so Claude Code receives one user message `helloSecond message, sent over a typed
+  draft.`.
+- With an empty prompt the send returns at once, idle (S1, 1.4 s) or working (S3 and S4, 0.2 s each, both reporting
+  `"status":"working"`). Claude Code queues both messages (`queue-operation` enqueue, then remove), moves the running
+  `sleep 600` to the background (`1 shell still running`) and answers them; hc reported the turn `done` 1.1 s after
+  S4's send returned.
+- Not measured here: a core on another machine.
 
 ## Fake model server: the candidates
 

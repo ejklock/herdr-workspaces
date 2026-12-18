@@ -4,11 +4,13 @@
 # Each agent's own transcript goes to $AGENTS_OUT/transcripts; `herdr` starts all three in Herdr terminals instead and
 # saves a shot of each finished turn to $AGENTS_OUT/shots. `pane` starts no agent: it tries, in Herdr, whether a mod pane
 # can take a terminal pane's place and give it back, and logs what Herdr answered to $AGENTS_OUT/pane (pane-proof.sh).
-# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane>
+# `send` starts Claude Code in Herdr terminals on its fake server and times `hc send` to it idle, over a typed draft and
+# while it works, with shots, to $AGENTS_OUT/send (send-proof.sh).
+# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send>
 set -eu
 case ${1:-} in
-  claude|pi|opencode|herdr|pane) mode=$1 ;;
-  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane>" >&2; exit 2 ;;
+  claude|pi|opencode|herdr|pane|send) mode=$1 ;;
+  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send>" >&2; exit 2 ;;
 esac
 DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$DIR/../.." && pwd)
@@ -29,8 +31,11 @@ if [ "$mode" = herdr ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/herdr.sh || status=$?
 elif [ "$mode" = pane ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/pane-proof.sh || status=$?
+elif [ "$mode" = send ]; then
+  docker exec "$NAME" dbus-run-session -- bash /agents/send-proof.sh || status=$?
 else
   docker exec "$NAME" bash /agents/turn.sh "$mode" || status=$?
 fi
 docker exec "$NAME" chown -R "$(id -u):$(id -g)" /out
+echo "run.sh $mode: exit $status"
 exit "$status"
