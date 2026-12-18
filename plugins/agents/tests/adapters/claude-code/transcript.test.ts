@@ -713,6 +713,76 @@ describe("what a change costs", () => {
   });
 });
 
+describe("the permission label Claude Code's mode shows and the prefix of a shell command", () => {
+  const asking = (uuid: string, second: number, more: object = {}) => person(uuid, null, second, "go", more);
+
+  it("is none until a line carries a mode", () => {
+    const source = new ClaudeCodeConversation();
+    assert.equal(source.permissionLabel(), undefined);
+    source.reset(linesOf([asking("u1", 0)]));
+    assert.equal(source.permissionLabel(), undefined);
+  });
+
+  it("names the mode of the latest line that carries one, and nothing for the default mode", () => {
+    const source = new ClaudeCodeConversation();
+    source.reset(linesOf([asking("u1", 0, { permissionMode: "default" })]));
+    assert.equal(source.permissionLabel(), undefined);
+    source.append(linesOf([asking("u2", 1, { permissionMode: "plan" })], 10_000));
+    assert.equal(source.permissionLabel(), "plan");
+    source.append(linesOf([asking("u3", 2, { permissionMode: "default" })], 20_000));
+    assert.equal(source.permissionLabel(), undefined);
+  });
+
+  it("writes a mode's name as words", () => {
+    const source = new ClaudeCodeConversation();
+    source.reset(linesOf([asking("u1", 0, { permissionMode: "acceptEdits" })]));
+    assert.equal(source.permissionLabel(), "accept edits");
+    source.reset(linesOf([asking("u1", 0, { permissionMode: "bypassPermissions" })]));
+    assert.equal(source.permissionLabel(), "bypass permissions");
+  });
+
+  it("is read from a line that is no message, as Claude Code writes one when the mode changes", () => {
+    const source = new ClaudeCodeConversation();
+    source.reset(linesOf([asking("u1", 0, { permissionMode: "default" }), { type: "permission-mode", permissionMode: "acceptEdits", sessionId: "s" }]));
+    assert.equal(source.permissionLabel(), "accept edits");
+  });
+
+  it("keeps the last mode when a later line says none", () => {
+    const source = new ClaudeCodeConversation();
+    source.reset(linesOf([asking("u1", 0, { permissionMode: "plan" }), agent("a1", "u1", 1, "m1", [said("ok")], "end_turn")]));
+    assert.equal(source.permissionLabel(), "plan");
+  });
+
+  it("is not moved by an earlier page, which is older than what is held", () => {
+    const earlier = linesOf([asking("u0", 0, { permissionMode: "default" })]);
+    const source = new ClaudeCodeConversation();
+    source.reset(linesOf([asking("u1", 1, { permissionMode: "plan" })], 10_000));
+    source.prepend(earlier);
+    assert.equal(source.permissionLabel(), "plan");
+  });
+
+  it("ignores a mode that is not a string", () => {
+    const source = new ClaudeCodeConversation();
+    source.reset(linesOf([asking("u1", 0, { permissionMode: "plan" }), asking("u2", 1, { permissionMode: 7 }), asking("u3", 2, { permissionMode: null })]));
+    assert.equal(source.permissionLabel(), "plan");
+  });
+
+  it("is unknown again after a reset", () => {
+    const source = new ClaudeCodeConversation();
+    source.reset(linesOf([asking("u1", 0, { permissionMode: "plan" })]));
+    source.reset(linesOf([asking("u2", 1)]));
+    assert.equal(source.permissionLabel(), undefined);
+  });
+
+  it("is none on the transcript Claude Code wrote in the harness, whose mode is the default", () => {
+    assert.equal(loaded("harness-turn.jsonl").source.permissionLabel(), undefined);
+  });
+
+  it("marks a shell command with an exclamation mark", () => {
+    assert.equal(new ClaudeCodeConversation().shellPrefix, "!");
+  });
+});
+
 // The lines of the harness turn between the real helper and the adapter.
 
 const CRATE = resolve(HERE, "../../../helper");

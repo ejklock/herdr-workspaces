@@ -19,4 +19,15 @@ const asksForTheTool = (req) =>
 // final text.
 const mock = await startMockLLM({ port: Number(port), fallback: replies.final });
 mock.on(asksForTheTool, { toolCalls: [toolCall] });
+
+// A request whose last user message holds the held prompt gets a tool call that runs far longer than the harness waits, so
+// the turn stays open until the harness stops it (an agent stopped before it answered at all takes the message back
+// instead of recording an interrupt). No other prompt is touched.
+const lastUserText = (req) => {
+  const last = [...req.messages].reverse().find((m) => m.role === "user");
+  return typeof last?.content === "string" ? last.content : "";
+};
+if (replies.held && replies.held.toolCalls[agent]) {
+  mock.on((req) => req.tools.length > 0 && lastUserText(req).includes(replies.held.prompt), { toolCalls: [replies.held.toolCalls[agent]] });
+}
 process.stdout.write(`mock-llm-server for ${agent} listening on ${mock.url}\n`);

@@ -50,7 +50,17 @@ export type SessionState =
   | { kind: "unsupported"; text: string; hint: string }
   | { kind: "failed"; text: string; hint: string }
   | { kind: "stopped"; text: string; hint: string }
-  | { kind: "conversation"; turns: readonly Turn[]; epoch: number; earlier: EarlierState; notice: string | undefined };
+  | {
+      kind: "conversation";
+      turns: readonly Turn[];
+      epoch: number;
+      earlier: EarlierState;
+      notice: string | undefined;
+      /** The permission mode to show on the status line; undefined while the agent has said none and in its ordinary mode. */
+      permissionLabel: string | undefined;
+      /** What the agent expects in front of a message to run it as a shell command. */
+      shellPrefix: string;
+    };
 
 /** The first wait after a failed call, doubled with each failure in a row, as the follower's own backoff does. */
 const BACKOFF_START_MS = 250;
@@ -183,7 +193,16 @@ export class ChatSession {
   /** @returns {SessionState} What the chat draws now. */
   state(): SessionState {
     if (this.loaded && this.conversation !== undefined) {
-      return { kind: "conversation", turns: this.conversation.turns(), epoch: this.epochs, earlier: this.earlier, notice: this.notice };
+      const { conversation } = this;
+      return {
+        kind: "conversation",
+        turns: conversation.turns(),
+        epoch: this.epochs,
+        earlier: this.earlier,
+        notice: this.notice,
+        permissionLabel: conversation.permissionLabel(),
+        shellPrefix: conversation.shellPrefix,
+      };
     }
     if (this.problem !== undefined) return this.problem;
     return this.finding ? { kind: "finding" } : { kind: "no-conversation" };

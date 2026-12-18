@@ -106,6 +106,18 @@ After the binding check, `herdr.sh` shows the chat on Claude Code's tab:
   on screen, including the 150 ms fade of a new turn and the shot's own duration; the first shot that differs from the
   last one before t0 gives the earliest it showed. Both are printed as `latency:` lines.
 
+## The input card
+
+After the long conversation, `herdr.sh` drives the chat's input card with the keyboard and the accessibility tree:
+
+- The agents start through a small launcher that prints the OSC 7 folder sequence, and `/work` is a git repository on the branch `feat/input-card`, so Herdr knows the folder; the card's status line takes the branch from the pane's `branch`.
+- The chat is hidden and shown again with `chat.toggle`, because the clicks of the earlier steps took the keyboard from the field; the field takes it back when the chat is shown. The tree must hold a button named "Send". `shots/card-idle.png` shows the card idle and empty.
+- The keyboard types one line, Shift+Return, a second line (`shots/card-draft.png`), then Return. The step waits until Claude Code's transcript holds exactly one user line with both lines and the line break, and fails printing the user lines it did find. `shots/claude-chat-typed.png` must hold a two-line message bubble that the chat before it did not (the tallest bubble, read in the column at the content's right edge, is at least 45 px, where a one-line bubble is 31 px there; the reply alone adds none), and the card is empty again (`shots/card-idle-after-send.png`).
+- The keyboard types the held prompt of `replies.json` and Return. For that prompt (and no other) `serve.mjs` answers Claude Code with a shell call of `sleep 600`, so the turn stays open. The step waits until the tree holds one button named "Stop" (`shots/card-working.png`), presses it through the tree, and waits until the transcript holds "[Request interrupted by user" and the tree shows "Send" again in place of "Stop". `shots/claude-chat-interrupted.png` must hold the centred notice that the typed chat did not (at least 6 rows with ink between x 740 and 975 and none left of 735 or right of 980, which no message, code block or bubble makes). A turn stopped before the agent answered at all would be taken back into Claude Code's input box with no interrupt line, which is why the held reply is a tool call.
+- Last, the button named "Shell mode" is pressed through the tree for `shots/card-shell.png` (the card marks the mode) and pressed again.
+- The tree of the app goes empty for about ten seconds at times, so the steps that look for a button wait up to a minute. The jump button is pressed at a place that accounts for the card's height (`CARD_BLOCK`).
+- The caret blinks, so the card shots are taken after a short pause and are looked at, not compared.
+
 ## The accessibility check
 
 The chat toggle in the tab bar is found and pressed the way a screen reader or an AT-SPI test does, by role and name:

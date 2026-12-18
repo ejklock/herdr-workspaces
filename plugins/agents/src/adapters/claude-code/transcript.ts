@@ -79,6 +79,8 @@ const isName = (value: unknown): value is string => typeof value === "string" &&
 const MAX_INPUT_DEPTH = 32;
 const COMPACTION_TEXT = "Conversation compacted";
 const INTERRUPT_MARKER = "[Request interrupted by user";
+/** The permission mode Claude Code is in when no other was chosen; its status line shows none for it. */
+const ORDINARY_MODE = "default";
 
 /** A user line whose leading tag marks text for the model or the terminal, which the person did not write. */
 const HIDDEN_TAGS = new Set([
@@ -566,6 +568,10 @@ export class ClaudeCodeConversation implements ConversationSource {
   private named = new Set<string>();
   private latest: Node | undefined;
   private drawn: readonly Turn[] | undefined;
+  /** The permission mode of the line written last among those that carry one, with where that line starts. */
+  private mode: { name: string; start: number } | undefined;
+  /** Claude Code runs a line that starts with an exclamation mark as a shell command. */
+  readonly shellPrefix = "!";
 
   /**
    * @param {ConversationOptions} [options] - The JSON reader to use in place of `JSON.parse`.
@@ -583,6 +589,7 @@ export class ClaudeCodeConversation implements ConversationSource {
     this.named = new Set();
     this.latest = undefined;
     this.drawn = undefined;
+    this.mode = undefined;
     this.take(lines);
   }
 
@@ -597,6 +604,12 @@ export class ClaudeCodeConversation implements ConversationSource {
   turns(): readonly Turn[] {
     this.drawn ??= this.draw();
     return this.drawn;
+  }
+
+  permissionLabel(): string | undefined {
+    const name = this.mode?.name;
+    if (name === undefined || name === ORDINARY_MODE) return undefined;
+    return name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
   }
 
   /**
@@ -628,7 +641,15 @@ export class ClaudeCodeConversation implements ConversationSource {
     } catch {
       return undefined;
     }
-    return isFields(value) ? readNode(value, line.start) : undefined;
+    if (!isFields(value)) return undefined;
+    this.noteMode(value, line.start);
+    return readNode(value, line.start);
+  }
+
+  /** Keeps the line's permission mode when it carries one and starts after the line the held mode came from. */
+  private noteMode(value: Fields, start: number): void {
+    const name = value["permissionMode"];
+    if (typeof name === "string" && (this.mode === undefined || start > this.mode.start)) this.mode = { name, start };
   }
 
   private hold(node: Node): void {

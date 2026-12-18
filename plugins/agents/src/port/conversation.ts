@@ -90,4 +90,12 @@ export interface ConversationSource {
    * returns the same array, so a view can tell that nothing changed.
    */
   turns(): readonly Turn[];
+  /**
+   * The permission mode the agent last reported in the lines held, in the words the status line shows ("plan", "accept
+   * edits"); undefined while none has said and while the agent is in its ordinary mode, which shows nothing. A line that
+   * carries no mode leaves it as it was, and `reset` clears it.
+   */
+  permissionLabel(): string | undefined;
+  /** What the agent expects in front of a message to run it as a shell command rather than as a prompt. */
+  readonly shellPrefix: string;
 }

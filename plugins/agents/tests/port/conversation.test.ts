@@ -58,6 +58,12 @@ for (const script of SCRIPTS) {
       assert.deepEqual(script.make().turns(), []);
     });
 
+    it("has no permission label before it is given a line, and a non-empty prefix for a shell command", () => {
+      const source = script.make();
+      assert.equal(source.permissionLabel(), undefined);
+      assert.ok(source.shellPrefix.length > 0);
+    });
+
     it("draws what reset is given, and only that after a second reset", () => {
       const source = script.make();
       source.reset([...script.first, ...script.second]);

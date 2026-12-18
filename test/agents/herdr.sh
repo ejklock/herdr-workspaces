@@ -7,9 +7,12 @@
 # the toggle in the window's accessibility tree as the one button named "Toggle chat" and presses it through that tree to
 # swap Claude Code's tab to the chat, saves what the chat shows (claude-chat.png), sends a second prompt with `hc send`
 # and saves the chat again (claude-chat-2.png), after timing how long the chat took to show the reply. After the press it
-# hides and shows the chat once with the `chat.toggle` command. It fails when a
+# hides and shows the chat once with the `chat.toggle` command. After a longer conversation it drives the chat's input
+# card with the keyboard and the accessibility tree: a two-line message (Shift+Return between the lines, then Return),
+# a held reply that the card's Stop button ends, and the shell-mode button, with a shot of each state (card-*.png). It fails when a
 # turn did not reach the tool result, a binding does not equal the transcript Claude Code wrote, the tree does not hold
-# exactly one such button, the chat does not follow Claude Code's transcript or does not draw the second turn, or the
+# exactly one such button, the chat does not follow Claude Code's transcript or does not draw the second turn, the typed
+# message does not reach the transcript as one user line or is not drawn, Stop does not end the held turn, or the
 # window reports an error. Run it under `dbus-run-session` (run.sh does): the app publishes its tree on that session bus.
 set -euo pipefail
 # shellcheck source=agent-env.sh
@@ -45,6 +48,12 @@ screen_has() {
 
 for agent in claude pi opencode; do serve "$agent"; configure "$agent"; done
 skip_claude_first_run
+# The folder the agents run in is a git repository on a branch, which the card's status line names. Herdr learns a
+# terminal's folder from the OSC 7 sequence its shell prints, which a plain bash does not, so each agent starts through a
+# small launcher that prints it.
+git init -q -b feat/input-card /work
+printf '#!/bin/bash\nprintf "\\033]7;file://localhost/work\\007"\ncd /work\nexec "$@"\n' > /tmp/in-work
+chmod +x /tmp/in-work
 
 Xvfb :99 -screen 0 1600x1000x24 > /tmp/xvfb.log 2>&1 &
 wait_for "the X display" 30 xdotool getdisplaygeometry
@@ -90,7 +99,7 @@ $H do space.new '{"name":"agents","argv":["bash","-c","cd /work; exec sleep infi
 wait_for "the agents space" 30 status_is 's.space !== null'
 for agent in claude pi opencode; do
   echo "=== $agent"
-  MADE=$($H do tab.new "{\"name\":\"$agent\",\"argv\":[\"bash\",\"-c\",\"cd /work; exec ${COMMAND[$agent]}\"]}")
+  MADE=$($H do tab.new "{\"name\":\"$agent\",\"argv\":[\"bash\",\"-c\",\"exec /tmp/in-work ${COMMAND[$agent]}\"]}")
   T=$(echo "$MADE" | terminal_of)
   if [ "$agent" = claude ]; then
     CLAUDE_T=$T
@@ -187,6 +196,47 @@ chat_differs() {
   area=$(chat_area "$1")
   answer=$(compare -metric AE -fuzz 3% "$1[$area]" "$2[$area]" null: 2>&1 || true)
   echo "${answer%%[ .]*}"
+}
+
+# The chat column's rows between the header and the input card, as the shots of a 1440x900 window place them.
+CHAT_ROWS_Y=100
+CHAT_ROWS_H=625
+# The chat's content runs from x 474 to 1234: the user's bubbles sit at its right edge, the notices at its middle.
+BUBBLE_EDGE_X=1228
+BUBBLE_INSIDE_X=1000
+# A one-line bubble is 42 px tall (31 at the column the check reads, for its rounded corners), a two-line one 66 (54).
+TWO_LINE_BUBBLE=45
+# The notice's line of text: its glyphs span about a dozen rows.
+NOTICE_TEXT_ROWS=6
+
+# column <png> <x> <y> <height>: the grey level (0 to 255) of each pixel of a column, one per line.
+column() {
+  convert "$1" -crop "1x$4+$2+$3" +repage -colorspace Gray -depth 8 txt:- 2>/dev/null | awk -F'[()]' 'NR > 1 { print $2 }'
+}
+
+# tallest_bubble <png>: the height in pixels of the tallest message bubble of the chat. A bubble is the rows where the
+# column at the content's right edge is the bubble's grey and the column left of every one-line bubble is the page's white;
+# a code block is grey there too but fills that second column, so it does not count.
+tallest_bubble() {
+  column "$1" "$BUBBLE_EDGE_X" "$CHAT_ROWS_Y" "$CHAT_ROWS_H" > /tmp/bubble-edge.txt
+  column "$1" "$BUBBLE_INSIDE_X" "$CHAT_ROWS_Y" "$CHAT_ROWS_H" > /tmp/bubble-inside.txt
+  paste /tmp/bubble-edge.txt /tmp/bubble-inside.txt |
+    awk '$1 >= 244 && $1 <= 248 && $2 >= 253 { run++; if (run > best) best = run; next } { run = 0 } END { print best + 0 }'
+}
+
+# ink_rows <png> <x> <width>: the rows of the chat column that hold dark pixels between the two x positions.
+ink_rows() {
+  convert "$1" -crop "$3x$CHAT_ROWS_H+$2+$CHAT_ROWS_Y" +repage -colorspace Gray -threshold 55% -negate -scale "1x$CHAT_ROWS_H!" -threshold 0 -depth 8 txt:- 2>/dev/null |
+    awk -v y0="$CHAT_ROWS_Y" -F'[,:]' 'NR > 1 && /#F+ / { print $2 + y0 }'
+}
+
+# notice_rows <png>: how many rows hold ink in the middle of the chat and none on either side of it: a centred notice,
+# which no message, code block or bubble makes (they all start at the left edge or end at the right one).
+notice_rows() {
+  ink_rows "$1" 740 235 | sort > /tmp/ink-middle.txt
+  ink_rows "$1" 474 262 > /tmp/ink-left.txt
+  ink_rows "$1" 980 254 > /tmp/ink-right.txt
+  sort -u /tmp/ink-left.txt /tmp/ink-right.txt | comm -23 /tmp/ink-middle.txt - | wc -l
 }
 
 # settled_shot <png>: saves a shot once the chat stopped changing between two shots 300 ms apart, with no dialog open.
@@ -347,8 +397,10 @@ sleep 0.8
 at_chat 800 450
 settled_shot "$SHOTS/claude-chat-long.png"
 echo "shot: claude-chat-long.png"
-# The jump button sits at the bottom centre of the chat; pressed, the chat is at its newest row again, as it was.
-at_chat $(( (WINDOW_W + 268) / 2 )) $((WINDOW_H - 68)); xdotool click 1
+# The jump button sits at the bottom centre of the scroll area, 16 px above the input card, whose block (the card and the
+# space around it) is CARD_BLOCK pixels high with one row in its field; the window's status bar takes the last 28 px.
+CARD_BLOCK=148
+at_chat $(( (WINDOW_W + 268) / 2 )) $((WINDOW_H - 28 - CARD_BLOCK - 32)); xdotool click 1
 settled_shot "$SHOTS/claude-chat-jumped.png"
 JUMPED=$(chat_differs "$SHOTS/claude-chat-bottom.png" "$SHOTS/claude-chat-jumped.png")
 if [ "$JUMPED" != 0 ]; then
@@ -356,6 +408,151 @@ if [ "$JUMPED" != 0 ]; then
   exit 1
 fi
 echo "chat: the jump button brought it back to the newest row"
+
+# --- The input card, under the conversation. Everything goes through the keyboard and the accessibility tree, as a
+# person or a screen reader would: the field has the keyboard when the chat is shown, and Send, Stop and Shell mode are
+# buttons the tree names.
+echo "=== chat: the input card"
+TYPED_FIRST="Please read this first line,"
+TYPED_SECOND="and then this second line."
+HELD_PROMPT=$(node -p 'require("/agents/replies.json").held.prompt')
+
+# card_shot <png>: a shot of the window once the card has been drawn for a moment (its caret blinks, so it never settles).
+card_shot() {
+  sleep 0.8
+  wait_for "no dialog over the window" 10 status_is 's.overlays.length === 0'
+  $H shot "$1" > /dev/null
+  echo "shot: $(basename "$1")"
+}
+
+# user_texts <transcript>: the text of each user line of Claude Code's transcript, as a JSON list.
+user_texts() {
+  node -e '
+    const texts = [];
+    for (const line of require("fs").readFileSync(process.argv[1], "utf8").split("\n")) {
+      let record;
+      try { record = JSON.parse(line); } catch { continue; }
+      if (record.type !== "user" || !record.message) continue;
+      const content = record.message.content;
+      texts.push(typeof content === "string" ? content : (content || []).map((b) => b.text || "").join("\n"));
+    }
+    console.log(JSON.stringify(texts));
+  ' "$1"
+}
+
+# user_message_count_is <transcript> <text> <n>: true when exactly n user lines hold exactly that text.
+user_message_count_is() {
+  [ "$(user_texts "$1" | node -e 'const t = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log(t.filter((x) => x === process.argv[1]).length)' "$2")" = "$3" ]
+}
+
+# card_button <name> [seconds]: the box of the one button of that name in the accessibility tree, or why there is not one.
+# The app's tree goes empty for ten seconds or so at times, so a wait is long.
+card_button() {
+  timeout 90 python3 /agents/atspi.py find "$1" "${2:-60}"
+}
+
+# reply_count <transcript>: how many of Claude Code's final replies the transcript holds.
+reply_count() {
+  node -e 'const l = require("fs").readFileSync(process.argv[1], "utf8").split("\n").filter(x => x.includes("\"type\":\"assistant\"") && x.includes(process.argv[2])); console.log(l.length)' "$1" "$DONE_TEXT"
+}
+
+# reply_count_above <transcript> <n>: true once the transcript holds more than n of Claude Code's final replies.
+reply_count_above() {
+  [ "$(reply_count "$1")" -gt "$2" ]
+}
+
+# send_is_back: true once the accessibility tree holds a button named Send again and none named Stop.
+send_is_back() {
+  timeout 30 python3 /agents/atspi.py find "Send" 1 > /dev/null 2>&1 && ! timeout 30 python3 /agents/atspi.py find "Stop" 1 > /dev/null 2>&1
+}
+
+# The clicks above took the keyboard away from the field. Hiding the chat and showing it again gives the field the keyboard,
+# as it has whenever the chat is shown.
+$H do chat.toggle > /dev/null
+wait_for "the chat to stop following Claude Code's transcript once hidden" 30 helper_stopped "$CHAT_SESSION"
+$H do chat.toggle > /dev/null
+wait_for "the chat to follow Claude Code's transcript again" 30 helper_follows "$CHAT_SESSION"
+xdotool windowfocus "$WINDOW"
+at_chat $((WINDOW_W / 2)) 300
+sleep 3
+card_button "Send" > /dev/null || { echo "the card has no Send button in the accessibility tree" >&2; exit 1; }
+card_shot "$SHOTS/card-idle.png"
+
+# A message of two lines, typed with the keyboard: the field has the keyboard without a click. (Pressing a button
+# through the tree moves the keyboard to it, so the buttons are pressed after the typing.)
+BEFORE_SEND=$(reply_count "$SECOND")
+xdotool type --delay 40 -- "$TYPED_FIRST"
+xdotool key shift+Return
+xdotool type --delay 40 -- "$TYPED_SECOND"
+card_shot "$SHOTS/card-draft.png"
+settled_shot "$SHOTS/claude-chat-before-typed.png"
+xdotool key Return
+if ! wait_for "Claude Code's transcript to hold the typed message as one user line" 60 user_message_count_is "$SECOND" "$TYPED_FIRST"$'\n'"$TYPED_SECOND" 1; then
+  echo "the transcript's user lines were: $(user_texts "$SECOND")" >&2
+  exit 1
+fi
+echo "transcript: one user line holds both typed lines"
+wait_for "Claude Code's reply to the typed message" 120 reply_count_above "$SECOND" "$BEFORE_SEND"
+sleep 2
+settled_shot "$SHOTS/claude-chat-typed.png"
+echo "shot: claude-chat-typed.png"
+# The typed message is drawn as a two-line bubble: the chat holds none before it, and one after. The reply alone, which
+# adds text and a code block but no bubble, does not pass this.
+BUBBLE_BEFORE=$(tallest_bubble "$SHOTS/claude-chat-before-typed.png")
+BUBBLE_AFTER=$(tallest_bubble "$SHOTS/claude-chat-typed.png")
+if [ "$BUBBLE_BEFORE" -ge "$TWO_LINE_BUBBLE" ] || [ "$BUBBLE_AFTER" -lt "$TWO_LINE_BUBBLE" ]; then
+  echo "the chat did not draw the typed message as a two-line bubble: the tallest bubble is $BUBBLE_BEFORE px before it and $BUBBLE_AFTER px after, and a two-line one is at least $TWO_LINE_BUBBLE px" >&2
+  exit 1
+fi
+echo "chat: the typed message is drawn as a bubble $BUBBLE_AFTER px tall (the tallest before it was $BUBBLE_BEFORE px)"
+card_shot "$SHOTS/card-idle-after-send.png"
+# The field is empty again once the message went: its first row (the placeholder, left of where the caret blinks)
+# looks as it did before anything was typed, and as it did not with the draft in it.
+FIELD_ROW="140x24+495+770"
+FIELD_EMPTY=$(compare -metric AE -fuzz 5% "$SHOTS/card-idle.png[$FIELD_ROW]" "$SHOTS/card-idle-after-send.png[$FIELD_ROW]" null: 2>&1 || true)
+FIELD_DRAFT=$(compare -metric AE -fuzz 5% "$SHOTS/card-idle.png[$FIELD_ROW]" "$SHOTS/card-draft.png[$FIELD_ROW]" null: 2>&1 || true)
+if [ "${FIELD_EMPTY%%[ .]*}" != 0 ] || [ "${FIELD_DRAFT%%[ .]*}" -lt 100 ]; then
+  echo "the field is not empty after the send: $FIELD_EMPTY pixels of its first row differ from the empty card, and $FIELD_DRAFT from the card with the draft" >&2
+  exit 1
+fi
+echo "card: the field is empty after the send"
+
+# A reply the fake server holds open: the card shows Stop, and pressing it ends the turn.
+xdotool type --delay 40 -- "$HELD_PROMPT"
+xdotool key Return
+if ! wait_for "the card to show Stop while the agent works" 90 card_button "Stop" 1; then
+  echo "the card never showed a button named Stop; the tree holds: $(timeout 30 python3 /agents/atspi.py find "Stop" 1 2>&1 || true)" >&2
+  exit 1
+fi
+card_shot "$SHOTS/card-working.png"
+timeout 90 python3 /agents/atspi.py press "Stop" 60
+if ! wait_for "Claude Code's transcript to record the interrupt" 60 grep -q 'Request interrupted by user' "$SECOND"; then
+  echo "the transcript holds no interrupt after Stop was pressed" >&2
+  exit 1
+fi
+echo "transcript: the interrupt is recorded"
+if ! wait_for "the card to show Send again in place of Stop" 30 send_is_back; then
+  echo "the card did not go back from Stop to Send after the turn was interrupted" >&2
+  exit 1
+fi
+sleep 1.5
+settled_shot "$SHOTS/claude-chat-interrupted.png"
+echo "shot: claude-chat-interrupted.png"
+# The interrupt is drawn as a notice in the middle of the chat, which nothing before it is.
+NOTICE_BEFORE=$(notice_rows "$SHOTS/claude-chat-typed.png")
+NOTICE_AFTER=$(notice_rows "$SHOTS/claude-chat-interrupted.png")
+if [ "$NOTICE_BEFORE" -gt 0 ] || [ "$NOTICE_AFTER" -lt "$NOTICE_TEXT_ROWS" ]; then
+  echo "the chat did not draw the interrupt as a centred notice: $NOTICE_BEFORE centred rows before it and $NOTICE_AFTER after, and a line of text is at least $NOTICE_TEXT_ROWS rows" >&2
+  exit 1
+fi
+echo "chat: the interrupt is drawn as a notice $NOTICE_AFTER rows tall"
+card_shot "$SHOTS/card-after-stop.png"
+
+# Shell mode: the button is found by its name and pressed through the tree (the tree goes empty for ten seconds or so at
+# times, so the wait is long); the card marks the mode.
+timeout 90 python3 /agents/atspi.py press "Shell mode" 60
+card_shot "$SHOTS/card-shell.png"
+timeout 90 python3 /agents/atspi.py press "Shell mode" 60
 
 if ! status_is 'Array.isArray(s.errors) && s.errors.length === 0'; then
   echo "the window reports errors:" >&2

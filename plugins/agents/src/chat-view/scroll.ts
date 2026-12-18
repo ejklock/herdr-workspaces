@@ -31,6 +31,7 @@ export class ScrollFollow {
   /** Whether the area follows the newest row. */
   pinned = true;
   private lastOffset: number | undefined;
+  private lastViewport: number | undefined;
   private sampled = false;
 
   /**
@@ -46,11 +47,17 @@ export class ScrollFollow {
     if (viewport <= 0) return { ...NOTHING, jump: !this.pinned };
     const atEnd = offset + viewport >= content - END_TOLERANCE;
     if (atEnd) this.pinned = true;
-    else if (this.lastOffset !== undefined && offset < this.lastOffset - MOVE_TOLERANCE) this.pinned = false;
+    else if (this.lastOffset !== undefined && offset < this.lastOffset - MOVE_TOLERANCE && !this.grewTaller(viewport)) this.pinned = false;
     const askEarlier = earlierAvailable && this.sampled && offset <= TOP_REACH;
     this.lastOffset = offset;
+    this.lastViewport = viewport;
     this.sampled = true;
     return { jump: !this.pinned, scrollToBottom: this.pinned && !atEnd, askEarlier };
+  }
+
+  /** An area that grew taller (the input card shrank) is moved up by the layout, not by the person. */
+  private grewTaller(viewport: number): boolean {
+    return this.lastViewport !== undefined && viewport > this.lastViewport + MOVE_TOLERANCE;
   }
 
   /** The person pressed the jump-to-latest button: the area follows the newest row again. */
@@ -62,6 +69,7 @@ export class ScrollFollow {
   reset(): void {
     this.pinned = true;
     this.lastOffset = undefined;
+    this.lastViewport = undefined;
     this.sampled = false;
   }
 }

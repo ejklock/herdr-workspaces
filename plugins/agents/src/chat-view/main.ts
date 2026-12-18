@@ -2,20 +2,22 @@
 // transcript and draws the conversation as it grows; for any other agent it names the agent and says what it can show.
 import { View, div, svg } from "gpui-kit";
 import type { Context, AsyncContext, Element } from "gpui-kit";
-import { ScrollHandle, v_flex, h_flex } from "gpui-base";
+import { ScrollHandle, TextareaState, v_flex, h_flex } from "gpui-base";
 import { agents, appHome, exec, focused, hc, knownAgents, nextCommand, panes, readTextFile, run, settings, terminals, theme } from "herdr";
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, PULSE } from "../look/motion.ts";
 import { Palette } from "../look/palette.ts";
 import { createHelperRunners } from "../helper/runner.ts";
 import { adapterChooser } from "./adapters.ts";
 import { Arrivals } from "./arrivals.ts";
+import { drawCard, FIELD_MAX_ROWS } from "./card.ts";
+import { Composer } from "./composer.ts";
 import { drawTurn, CONTENT_WIDTH, SPACE, type DrawEnv } from "./draw.ts";
 import { localMachines } from "./machines.ts";
 import { ConversationRows, Disclosure } from "./rows.ts";
 import { ScrollFollow } from "./scroll.ts";
 import { ChatSession, type SessionState } from "./session.ts";
 import { shownTerminalOf } from "./shown.ts";
-import { chatStateOf, type ChatState, type Status } from "./state.ts";
+import { chatStateOf, statusOfTerminal, type ChatState, type Status } from "./state.ts";
 
 /** Sent by the toggle block when the terminals take the main area back, so the next showing starts its entrance anew. */
 const HIDDEN = "hidden";
@@ -56,9 +58,19 @@ export default class ChatView extends View {
   private epoch: number | undefined;
   /** How many turns were drawn when earlier turns were asked for, so the turn the person was at can be shown again. */
   private anchor: number | undefined;
+  private field: TextareaState | undefined;
+  private composer: Composer | undefined;
+  /** The terminal the chat shows, as the last frame saw it. */
+  private cardTerminal: string | undefined;
+  /** The terminal whose draft the field holds; undefined until the field has been filled for the terminal shown. */
+  private fieldTerminal: string | undefined;
+  /** True until the field has taken the keyboard since the chat was shown. */
+  private focusPending = true;
 
   override init(_props: unknown, cx: AsyncContext): void {
     this.scroll = ScrollHandle.new();
+    this.field = this.newField();
+    this.composer = new Composer({ hc, changed: () => this.cardChanged(cx) });
     const clock = { now: () => Date.now(), sleep: (milliseconds: number) => cx.sleep(milliseconds) };
     const runners = createHelperRunners({ exec, hc, appHome, readTextFile });
     this.session = new ChatSession({ hc, adapterFor: adapterChooser(runners, clock), clock, changed: () => this.sessionChanged(cx) });
@@ -80,16 +92,101 @@ export default class ChatView extends View {
           this.follow.reset();
           this.jump = false;
           this.anchor = undefined;
+          this.field?.blur();
+          this.fieldTerminal = undefined;
+          this.focusPending = true;
           cx.notify();
         }
       }
     });
-    cx.timer.every(SCROLL_POLL_MS, cx => this.watchScroll(cx));
+    cx.timer.every(SCROLL_POLL_MS, cx => {
+      this.syncField();
+      this.watchScroll(cx);
+    });
   }
 
   override close(): void {
     this.session?.hide();
     this.scroll?.release();
+    this.field?.release();
+  }
+
+  /**
+   * The text field of the input card: one row that grows with its text up to `FIELD_MAX_ROWS`. Enter sends and
+   * Shift+Enter breaks the line; what is typed is kept as the shown terminal's draft.
+   *
+   * @returns {TextareaState} The field's state, made once.
+   */
+  private newField(): TextareaState {
+    const field = TextareaState.new({ placeholder: "Message the agent" });
+    field.set_auto_grow(1, FIELD_MAX_ROWS);
+    field.on("change", (_event, cx) => {
+      if (this.fieldTerminal !== undefined) this.composer?.edit(this.fieldTerminal, field.value());
+      cx.notify();
+    });
+    field.on("submit", (event, cx) => {
+      if (!event.shift) this.submitCard(cx);
+    });
+    return field;
+  }
+
+  /**
+   * Fills the field with the draft of the terminal the chat shows once that terminal changes, and gives it the keyboard
+   * once the conversation is drawn. A draft that was sent is cleared from the field here too.
+   */
+  private syncField(): void {
+    const { field, composer, cardTerminal } = this;
+    if (field === undefined || composer === undefined || this.hidden || cardTerminal === undefined) return;
+    if (this.fieldTerminal !== cardTerminal) {
+      this.fieldTerminal = cardTerminal;
+      field.set_value(composer.draft(cardTerminal));
+    }
+    if (this.focusPending && this.session?.state().kind === "conversation") {
+      this.focusPending = false;
+      field.focus();
+    }
+  }
+
+  /** Runs when a send or a stop started or ended: empties the field after a send that worked, and asks for a redraw. */
+  private cardChanged(cx: AsyncContext): void {
+    const { field, composer, fieldTerminal } = this;
+    if (field !== undefined && composer !== undefined && fieldTerminal !== undefined && field.value() !== composer.draft(fieldTerminal)) {
+      field.set_value(composer.draft(fieldTerminal));
+    }
+    cx.notify();
+  }
+
+  /**
+   * The terminal the card is drawn for and acts on: the one whose draft the field holds, which is the shown terminal
+   * except for the moment between a switch and the next sync, so a draft is never sent with another terminal's status.
+   */
+  private targetTerminal(): string | undefined {
+    return this.fieldTerminal ?? this.cardTerminal;
+  }
+
+  /** Sends the draft or stops the turn, as the card's button says. */
+  private pressCard(cx: Context): void {
+    const state = this.session?.state();
+    const terminal = this.targetTerminal();
+    if (terminal === undefined || state?.kind !== "conversation") return;
+    void this.composer?.press(terminal, statusOfTerminal(terminal, agents(), panes()), state.shellPrefix);
+    cx.notify();
+  }
+
+  /** What Enter in the field does: sends the draft, and never stops the turn. */
+  private submitCard(cx: Context): void {
+    const state = this.session?.state();
+    const terminal = this.targetTerminal();
+    if (terminal === undefined || state?.kind !== "conversation") return;
+    void this.composer?.submit(terminal, statusOfTerminal(terminal, agents(), panes()), state.shellPrefix);
+    cx.notify();
+  }
+
+  private toggleShell(cx: Context): void {
+    const terminal = this.targetTerminal();
+    if (terminal === undefined) return;
+    this.composer?.toggleShell(terminal);
+    cx.notify();
   }
 
   /**
@@ -185,7 +282,10 @@ export default class ChatView extends View {
     const chat = chatStateOf({ focus: focused(), agents: agents(), panes: panes(), agentPrograms: this.agentPrograms });
     const live = terminals().map(row => ({ address: String(row["address"]), turn: row["turn"], program: row["program"] }));
     const shown = shownTerminalOf({ focus: focused(), agents: agents(), panes: panes(), terminals: live, local: this.local });
-    this.session?.observe({ shown: this.hidden ? undefined : shown, open: new Set(live.map(row => row.address)) });
+    const open = new Set(live.map(row => row.address));
+    this.session?.observe({ shown: this.hidden ? undefined : shown, open });
+    this.composer?.forgetClosed(open);
+    this.cardTerminal = shown?.terminal;
     const view: SessionState = this.session?.state() ?? { kind: "no-conversation" };
     this.zoom = Number(settings()["zoom"] ?? 1) || 1;
     return v_flex().id("chat-root").size_full().bg(palette.get("background")).text_color(palette.get("foreground"))
@@ -258,7 +358,28 @@ export default class ChatView extends View {
         v_flex().relative().flex_1().min_h(0)
           .child(tracked.children(content).child(div().id("chat-bottom").w_full().h(1).flex_shrink_0()))
           .child(this.jumpButton(palette)),
-      );
+      )
+      .children(this.inputCard(view, palette));
+  }
+
+  /** The input card under the conversation; nothing until the chat knows which terminal it shows. */
+  private inputCard(view: Extract<SessionState, { kind: "conversation" }>, palette: Palette): Element[] {
+    const { field, composer } = this;
+    const terminal = this.targetTerminal();
+    if (field === undefined || composer === undefined || terminal === undefined) return [];
+    const status = statusOfTerminal(terminal, agents(), panes());
+    return [
+      drawCard({
+        palette,
+        field,
+        card: composer.card(terminal, status),
+        status,
+        permissionLabel: view.permissionLabel,
+        branch: panes().find(pane => pane.terminal === terminal)?.branch ?? null,
+        press: cx => this.pressCard(cx),
+        toggleShell: cx => this.toggleShell(cx),
+      }),
+    ];
   }
 
   private header(chat: ChatState, palette: Palette): Element {

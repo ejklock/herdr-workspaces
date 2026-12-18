@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { chatStateOf, type AgentRow, type FocusRow, type PaneRow } from "../../src/chat-view/state.ts";
+import { chatStateOf, statusOfTerminal, type AgentRow, type FocusRow, type PaneRow } from "../../src/chat-view/state.ts";
 
 const agent = (over: Partial<AgentRow> = {}): AgentRow => ({
   address: "t3",
@@ -156,5 +156,24 @@ describe("the action offered by every state", () => {
       stateOf(focus({ agent: "box/t3", terminal: "box/t3" }), [agent({ address: "box/t3" })], []),
     ];
     assert.deepEqual(states.map(state => state.action), ["Terminal", "Terminal", "Terminal", "Terminal"]);
+  });
+});
+
+describe("the status of one terminal", () => {
+  it("is the status of the terminal's own agent, which wins over the status of its pane", () => {
+    assert.equal(statusOfTerminal("t3", [agent({ address: "t3", status: "working" })], [pane({ terminal: "t3", status: "idle" })]), "working");
+  });
+
+  it("is the status of the terminal's pane when no agent reports one for it", () => {
+    assert.equal(statusOfTerminal("t3", [], [pane({ terminal: "t3", status: "done" })]), "done");
+  });
+
+  it("is none when neither an agent nor a pane reports a status for it", () => {
+    assert.equal(statusOfTerminal("t3", [agent({ address: "t9" })], [pane({ terminal: "t3", status: null })]), undefined);
+  });
+
+  it("ignores another terminal's agent, even when that agent has the focus", () => {
+    const focused = agent({ address: "t4", status: "blocked", focused: true });
+    assert.equal(statusOfTerminal("t3", [focused], [pane({ terminal: "t3", status: "done" })]), "done");
   });
 });
