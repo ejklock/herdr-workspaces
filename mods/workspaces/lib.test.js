@@ -1986,6 +1986,61 @@ test("card title: the tab's detail first, else the agent's own title without its
   assert.equal(lib.cardTitle(undefined, undefined), "");
 });
 
+test("card style: the shared value picks orb or activity, and a missing, null or unknown value is orb", () => {
+  assert.equal(lib.cardStyleOf("orb"), "orb");
+  assert.equal(lib.cardStyleOf("activity"), "activity");
+  assert.equal(lib.cardStyleOf(undefined), "orb");
+  assert.equal(lib.cardStyleOf(null), "orb");
+  assert.equal(lib.cardStyleOf("other"), "orb");
+});
+
+test("card styles: the menu lists orb first, then activity, each with its label", () => {
+  assert.deepEqual(lib.CARD_STYLES.map((style) => style.id), ["orb", "activity"]);
+  assert.deepEqual(lib.CARD_STYLES.map((style) => style.label), ["Orb and live line", "Activity cards"]);
+});
+
+test("live line: the agent's own title first, else the tab's detail, else the status word", () => {
+  assert.equal(lib.liveLine("✳ Fixing the tests", "fix login", "working"), "✳ Fixing the tests");
+  assert.equal(lib.liveLine("", "fix login", "working"), "fix login");
+  assert.equal(lib.liveLine(undefined, "fix login", "blocked"), "fix login");
+  assert.equal(lib.liveLine("", null, "working"), "Working");
+  assert.equal(lib.liveLine(undefined, undefined, "blocked"), "Needs you");
+  assert.equal(lib.liveLine(null, "", "done"), "Done");
+});
+
+test("live line: a title or detail of only spaces counts as missing, and a kept one loses its edge spaces", () => {
+  assert.equal(lib.liveLine("   ", "fix login", "working"), "fix login");
+  assert.equal(lib.liveLine("   ", "  ", "idle"), "Idle");
+  assert.equal(lib.liveLine("  Fixing  ", "fix login", "working"), "Fixing");
+});
+
+test("live line: text equal to the title line shown above it, leading symbols aside, gives the status word instead", () => {
+  assert.equal(lib.liveLine("✳ Fixing the tests", "", "working", "Fixing the tests"), "Working");
+  assert.equal(lib.liveLine("Claude Code", "", "blocked", "Claude Code"), "Needs you");
+  assert.equal(lib.liveLine("", "fix login", "done", "fix login"), "Done");
+  assert.equal(lib.liveLine("✳ Fixing the tests", "fix login", "working", "fix login"), "✳ Fixing the tests");
+  assert.equal(lib.liveLine("Claude Code", "", "working", ""), "Claude Code");
+});
+
+test("card footer: this computer is 'default' with the monitor icon, another machine its name with the server icon", () => {
+  assert.deepEqual(lib.cardFooter("t1", "main"), { machine: { icon: "monitor", name: "default" }, branch: "main" });
+  assert.deepEqual(lib.cardFooter("build-box/t7", "feat/x"), { machine: { icon: "server", name: "build-box" }, branch: "feat/x" });
+});
+
+test("card footer: a missing or empty branch leaves no branch part", () => {
+  assert.equal(lib.cardFooter("t1", null).branch, null);
+  assert.equal(lib.cardFooter("t1", undefined).branch, null);
+  assert.equal(lib.cardFooter("t1", "").branch, null);
+});
+
+test("card detail line: space, machine and branch joined with a middle dot, a missing part leaving no separator", () => {
+  assert.equal(lib.cardDetailLine("Acme", "t1", "main"), "Acme · default · main");
+  assert.equal(lib.cardDetailLine("Acme", "box/t1", "main"), "Acme · box · main");
+  assert.equal(lib.cardDetailLine("Acme", "t1", null), "Acme · default");
+  assert.equal(lib.cardDetailLine("", "t1", "main"), "default · main");
+  assert.equal(lib.cardDetailLine(undefined, "t1", undefined), "default");
+});
+
 test("badge fill: a stored hue name is its strong color, a hex stays, a theme key is the theme's color", () => {
   const theme = { accent: "#123456", ansi7: "#abcdef" };
   assert.equal(lib.badgeFill("ansi4", theme), lib.WORKSPACE_COLORS.ansi4);
