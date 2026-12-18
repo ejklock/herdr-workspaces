@@ -234,6 +234,49 @@ describe("binding a terminal to its Claude Code session", () => {
     assert.equal(cantTellBecause(binding), "the helper could not tell which session the terminal is in");
   });
 
+  it("can't tell, saying the conversation has no transcript yet and naming its session, when the helper says so", async () => {
+    const { runners } = fakeRunners(ran(`no transcript yet ${SESSION}\n`));
+    const binding = await new TerminalBinder(runners).bindTerminal(claude());
+    assert.deepEqual(binding, { kind: "cant-tell", reason: "the conversation has no transcript yet", sessionId: SESSION });
+  });
+
+  it("asks the helper again on the next ask for the same pid and turn after it said there is no transcript yet", async () => {
+    let answer = ran(`no transcript yet ${SESSION}\n`);
+    const { runners, asked } = fakeRunners(() => answer);
+    const binder = new TerminalBinder(runners, () => 1_000);
+    const early = await binder.bindTerminal(claude(4242, 3));
+    answer = bindAnswer();
+    const later = await binder.bindTerminal(claude(4242, 3));
+    assert.deepEqual([early.kind, later, asked.length], ["cant-tell", bound(), 2]);
+  });
+
+  const noTranscriptMalformed: [string, string][] = [
+    ["no id", "no transcript yet\n"],
+    ["no id after a trailing space", "no transcript yet \n"],
+    ["an id that is not a UUID", "no transcript yet ../etc\n"],
+    ["an id with a stray character", `no transcript yet ${SESSION.slice(0, -1)}g\n`],
+    ["a second line", `no transcript yet ${SESSION}\nextra\n`],
+    ["a path after the id", `no transcript yet ${SESSION} ${transcriptOf(SESSION)}\n`],
+    ["a carriage return", `no transcript yet ${SESSION}\r\n`],
+  ];
+  for (const [title, stdout] of noTranscriptMalformed) {
+    it(`can't tell, temporarily and with no session, when the helper's no-transcript answer has ${title}`, async () => {
+      let clock = 0;
+      let answer = ran(stdout);
+      const { runners, asked } = fakeRunners(() => answer);
+      const binder = new TerminalBinder(runners, () => clock);
+      const binding = await binder.bindTerminal(claude(4242, 3));
+      assert.equal(binding.kind, "cant-tell");
+      assert.equal("sessionId" in binding, false);
+      assert.match(cantTellBecause(binding), /answer/);
+      answer = bindAnswer();
+      await binder.bindTerminal(claude(4242, 3));
+      const beforeRetry = asked.length;
+      clock += 10_000;
+      assert.deepEqual([beforeRetry, await binder.bindTerminal(claude(4242, 3)), asked.length], [1, bound(), 2]);
+    });
+  }
+
   const malformed: [string, string][] = [
     ["nothing", ""],
     ["one line", `${SESSION}\n`],

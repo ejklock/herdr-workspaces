@@ -8,7 +8,12 @@
 //! | bind macOS start text       | procStart a second off; spaces differ; the process's TZ | "can't tell"; bound; bound only in its zone |
 //! | bind missing / malformed    | no file, a file that is not JSON                   | "can't tell"                             |
 //! | bind not a UUID / other pid | session id `../x`, pid of another process          | "can't tell"                             |
-//! | bind no transcript yet      | a matching session file, no `<id>.jsonl`           | "can't tell"                             |
+//! | bind no transcript yet      | a matching session file, no `<id>.jsonl`           | `no transcript yet <id>`                 |
+//! | bind transcript appears     | the same process asked before and after the file   | `no transcript yet <id>`; the two lines  |
+//! | bind no projects folder     | a matching session file, no `projects` folder      | `no transcript yet <id>`                 |
+//! | bind projects odd           | `projects` a symlink, or a file                    | "can't tell"                             |
+//! | bind unopenable sibling     | a project folder with mode 000 beside / without the transcript | the two lines; "can't tell" |
+//! | bind no transcript, bad facts | no `<id>.jsonl` and a wrong start or a non-UUID id | "can't tell"                             |
 //! | bind two transcripts        | `<id>.jsonl` in two project folders                | "can't tell"                             |
 //! | bind hostile arguments      | pid `../x`, `1 2`, newline, 0; relative root       | exit 2, nothing printed                  |
 //! | bind Windows creation time  | live pid, `procStart` its FILETIME; one tick off; text that is not that number | bound; "can't tell"; "can't tell" |
@@ -301,6 +306,12 @@ fn bound(session: &str, transcript: &Path) -> String {
 
 const CANT_TELL: &str = "can't tell\n";
 
+/// The single line `bind` answers with when the session is known and its transcript is not written yet.
+#[cfg(unix)]
+fn no_transcript_yet(session: &str) -> String {
+    format!("no transcript yet {session}\n")
+}
+
 fn bind(pid: u32, root: &Scratch) -> Run {
     run(&["bind", &pid.to_string(), &root.text()])
 }
@@ -402,14 +413,66 @@ fn bind_with_an_explicit_root_ignores_the_processes_environment() {
 
 #[cfg(unix)]
 #[test]
-fn bind_cant_tell_when_a_matching_session_has_no_transcript_yet() {
+fn bind_names_the_session_and_says_there_is_no_transcript_yet_when_a_matching_session_has_none() {
     let root = Scratch::new();
     let (child, start) = sleeper_in(&root);
     session_file(root.path(), child.id(), &session_json(child.id(), SESSION, &start));
     fs::create_dir_all(root.path().join("projects/-work")).expect("the project folder is created");
     let result = run(&["bind", &child.id().to_string()]);
     stop(child);
+    assert_eq!((result.code, result.text()), (0, no_transcript_yet(SESSION)));
+}
+
+#[cfg(unix)]
+#[test]
+fn bind_says_there_is_no_transcript_yet_when_only_other_sessions_have_one() {
+    let root = Scratch::new();
+    let (child, start) = sleeper_in(&root);
+    session_file(root.path(), child.id(), &session_json(child.id(), SESSION, &start));
+    project_transcript(root.path(), "-work", OTHER_SESSION);
+    let result = run(&["bind", &child.id().to_string()]);
+    stop(child);
+    assert_eq!((result.code, result.text()), (0, no_transcript_yet(SESSION)));
+}
+
+#[cfg(unix)]
+#[test]
+fn bind_answers_the_two_lines_on_the_call_after_the_transcript_appears() {
+    let root = Scratch::new();
+    let (child, start) = sleeper_in(&root);
+    session_file(root.path(), child.id(), &session_json(child.id(), SESSION, &start));
+    fs::create_dir_all(root.path().join("projects/-work")).expect("the project folder is created");
+    let before = run(&["bind", &child.id().to_string()]);
+    let transcript = project_transcript(root.path(), "-work", SESSION);
+    let after = run(&["bind", &child.id().to_string()]);
+    stop(child);
+    assert_eq!((before.text(), after.text()), (no_transcript_yet(SESSION), bound(SESSION, &transcript)));
+}
+
+#[cfg(unix)]
+#[test]
+fn bind_cant_tell_when_there_is_no_transcript_and_the_session_file_names_a_start_that_is_not_the_processs() {
+    let root = Scratch::new();
+    let (child, _) = sleeper_in(&root);
+    session_file(root.path(), child.id(), &session_json(child.id(), SESSION, "1"));
+    fs::create_dir_all(root.path().join("projects/-work")).expect("the project folder is created");
+    let result = run(&["bind", &child.id().to_string()]);
+    stop(child);
     assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()));
+}
+
+#[cfg(unix)]
+#[test]
+fn bind_cant_tell_when_there_is_no_transcript_and_the_session_id_is_not_a_uuid() {
+    let root = Scratch::new();
+    let (child, start) = sleeper_in(&root);
+    fs::create_dir_all(root.path().join("projects/-work")).expect("the project folder is created");
+    for session in ["../x", "1111111-2222-4333-8444-555555555555", ""] {
+        session_file(root.path(), child.id(), &session_json(child.id(), session, &start));
+        let result = run(&["bind", &child.id().to_string()]);
+        assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()), "session {session:?}");
+    }
+    stop(child);
 }
 
 #[cfg(unix)]
@@ -423,6 +486,94 @@ fn bind_cant_tell_when_the_transcript_is_in_two_project_folders() {
     let result = run(&["bind", &child.id().to_string()]);
     stop(child);
     assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()));
+}
+
+/// An empty project folder nobody may open, put back as it was when dropped.
+#[cfg(unix)]
+struct Locked(PathBuf);
+
+#[cfg(unix)]
+impl Locked {
+    /// `<root>/projects/<folder>` made unopenable; none when it can still be listed, as it can by the superuser, and
+    /// the caller's test has nothing to prove then.
+    fn project_folder(root: &Path, folder: &str) -> Option<Self> {
+        use std::os::unix::fs::PermissionsExt;
+        let path = root.join("projects").join(folder);
+        fs::create_dir_all(&path).expect("the project folder is created");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).expect("the folder is locked");
+        let locked = Self(path);
+        fs::read_dir(&locked.0).is_err().then_some(locked)
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Locked {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn bind_finds_the_transcript_when_another_project_folder_cannot_be_opened() {
+    let root = Scratch::new();
+    let (child, start) = sleeper_in(&root);
+    session_file(root.path(), child.id(), &session_json(child.id(), SESSION, &start));
+    let transcript = project_transcript(root.path(), "-work", SESSION);
+    let Some(_locked) = Locked::project_folder(root.path(), "-locked") else {
+        stop(child);
+        return;
+    };
+    let result = run(&["bind", &child.id().to_string()]);
+    stop(child);
+    assert_eq!((result.code, result.text()), (0, bound(SESSION, &transcript)));
+}
+
+#[cfg(unix)]
+#[test]
+fn bind_cant_tell_when_there_is_no_transcript_and_another_project_folder_cannot_be_opened() {
+    let root = Scratch::new();
+    let (child, start) = sleeper_in(&root);
+    session_file(root.path(), child.id(), &session_json(child.id(), SESSION, &start));
+    project_transcript(root.path(), "-work", OTHER_SESSION);
+    let Some(_locked) = Locked::project_folder(root.path(), "-locked") else {
+        stop(child);
+        return;
+    };
+    let result = run(&["bind", &child.id().to_string()]);
+    stop(child);
+    assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()));
+}
+
+#[cfg(unix)]
+#[test]
+fn bind_says_there_is_no_transcript_yet_when_the_config_folder_has_no_projects_folder() {
+    let root = Scratch::new();
+    let (child, start) = sleeper_in(&root);
+    session_file(root.path(), child.id(), &session_json(child.id(), SESSION, &start));
+    let result = run(&["bind", &child.id().to_string()]);
+    stop(child);
+    assert_eq!((result.code, result.text()), (0, no_transcript_yet(SESSION)));
+}
+
+#[cfg(unix)]
+#[test]
+fn bind_cant_tell_when_projects_is_a_symlink_to_a_folder_or_is_a_file() {
+    for as_file in [false, true] {
+        let root = Scratch::new();
+        let (child, start) = sleeper_in(&root);
+        session_file(root.path(), child.id(), &session_json(child.id(), SESSION, &start));
+        let elsewhere = Scratch::new();
+        if as_file {
+            fs::write(root.path().join("projects"), "").expect("projects is written as a file");
+        } else {
+            symlink(elsewhere.path(), root.path().join("projects")).expect("the symlink is created");
+        }
+        let result = run(&["bind", &child.id().to_string()]);
+        stop(child);
+        assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()), "projects as a file: {as_file}");
+    }
 }
 
 #[cfg(unix)]

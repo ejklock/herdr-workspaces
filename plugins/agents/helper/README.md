@@ -14,7 +14,7 @@ Every argument is checked before anything is read. No value read from a file is 
 | --- | --- |
 | `follow [--tick MS] ROOT SECONDS BUDGET (PATH WHERE)...` | The whole new lines of the transcripts, filtered, with their byte ranges. Waits for growth when every `WHERE` is an offset. |
 | `usage ROOT PATH OFFSET [KEY...]` | The token totals of a transcript from an offset on, each message once, with where to resume. |
-| `bind PID [ROOT]` | The session id and transcript path of a Claude Code process, or `can't tell`. |
+| `bind PID [ROOT]` | The session id and transcript path of a Claude Code process, or `no transcript yet <session id>`, or `can't tell`. |
 | `image ROOT PATH START END` | The bytes of a range of a transcript, at most 4 MiB a call. |
 
 Any other command, including `serve`, is unknown: exit 2.
@@ -87,12 +87,21 @@ The counting rules are those of JavaScript's `JSON.parse`, because the plugin re
 ### bind
 
 Reads `<config folder>/sessions/<pid>.json` by name and answers only when every fact agrees. The answer is two lines,
-the session id and then the transcript's path, or the single line `can't tell` (exit 0 either way):
+the session id and then the transcript's path, or a single line, `no transcript yet <session id>` or `can't tell` (exit 0
+in every case):
 
 ```
 11111111-2222-4333-8444-555555555555
 /home/me/.claude/projects/-work/11111111-2222-4333-8444-555555555555.jsonl
 ```
+
+```
+no transcript yet 11111111-2222-4333-8444-555555555555
+```
+
+The second form is printed only when every fact below agrees (the owner, the start time, the session file and a UUID
+session id) and no project folder, or no `projects` folder at all, holds `<id>.jsonl` yet: a Claude Code started with a session id writes no transcript
+before its first message. The caller asks again later and gets the two lines once the file exists.
 
 - The config folder is `ROOT` when given (absolute, no control character). Without it, it comes from the process's own
   environment: `CLAUDE_CONFIG_DIR` when the process has it (it must be absolute; a relative or empty one is `can't
@@ -106,8 +115,16 @@ the session id and then the transcript's path, or the single line `can't tell` (
   the `ps` start text, below; on Windows, the process's creation time, below), and its
   `sessionId` must be a UUID.
 - The transcript is `<config folder>/projects/<folder>/<id>.jsonl`, read by name in each project folder of `projects`;
-  a symlink as a project folder or as the transcript is not followed. A session with no transcript yet, or with the
-  file in two project folders, is `can't tell`; the caller asks again later.
+  a symlink as a project folder or as the transcript is not followed. A session with the file in two project folders,
+  or with a file of that name that is not a plain transcript, or with a symlink among the project folders (which may
+  hide it) or a project folder that cannot be opened, is `can't tell`; the caller asks again later. A session with no
+  such file at all is `no transcript yet`, and so is one whose config folder has no `projects` folder, which a fresh
+  config folder lacks until its first transcript. A `projects` that is a symlink or a file, or that cannot be read, is
+  `can't tell`.
+- A plugin that does not know the `no transcript yet` line reads it as an answer it did not expect, which it already
+  treats as a temporary `can't tell` and asks again at its next ask, so a plugin and a helper of different versions
+  still work together. The plugin of this version also asks again at its next ask, and tells the caller which session
+  it is waiting for. (The older plugin answers a repeated ask from memory for up to 10 seconds first.)
 
 #### On macOS
 

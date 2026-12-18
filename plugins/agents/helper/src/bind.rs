@@ -8,7 +8,9 @@
 //! it, else `HOME` plus `/.claude`. Only those two variables (and on macOS `TZ`, `LC_ALL`, `LC_TIME` and `LANG`, which
 //! the start text depends on) are read, only from a process of the helper's own user, and never printed. On Windows no
 //! other process's environment is read: the folder is the helper's own `CLAUDE_CONFIG_DIR`, else `USERPROFILE` plus
-//! `\.claude`. The transcript is `<root>/projects/<folder>/<id>.jsonl`, found by name in each project folder.
+//! `\.claude`. The transcript is `<root>/projects/<folder>/<id>.jsonl`, found by name in each project folder. When every
+//! fact agrees and no project folder (or no `projects` folder) holds that file yet, the answer is
+//! `no transcript yet <id>` instead.
 
 use crate::args::{self, is_uuid, number, plain_text};
 use crate::failure::Failure;
@@ -40,6 +42,7 @@ const LARGEST_ENVIRONMENT: u64 = 1 << 20;
 #[cfg(target_os = "linux")]
 const PROC_START_FIELD_AFTER_NAME: usize = 19;
 const CANT_TELL: &str = "can't tell";
+const NO_TRANSCRIPT_YET: &str = "no transcript yet";
 
 /// Where the facts about a process are read from, and the user the helper runs as.
 #[derive(Debug)]
@@ -91,6 +94,13 @@ impl Proc {
 pub struct Binding {
     pub session_id: String,
     pub transcript: PathBuf,
+}
+
+/// What `bind` tells of a process: its session and transcript, or its session when no transcript is written yet.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Answer {
+    Bound(Binding),
+    NoTranscriptYet { session_id: String },
 }
 
 #[derive(Deserialize)]
@@ -192,23 +202,71 @@ fn config_root(environment: &[u8]) -> Option<PathBuf> {
     }
 }
 
+/// Where a session's transcript is, when that is certain.
+enum Transcript {
+    /// The one `<id>.jsonl` there is.
+    Found(PathBuf),
+    /// No project folder holds an `<id>.jsonl` at all.
+    Missing,
+}
+
 /// The one `<projects>/<folder>/<id>.jsonl` there is, read by name in each project folder. A symlink as the project
-/// folder or as the transcript is never followed; two folders holding one are ambiguous.
-fn transcript_of(projects: &Path, checked: &args::Root, session_id: &str) -> Option<PathBuf> {
+/// folder or as the transcript is never followed; two folders holding one are ambiguous. A symlink as `projects` or
+/// among the project folders, a project folder that cannot be looked into, or a file of that name that is not an
+/// acceptable transcript (a symlink, a folder, a path the checks refuse), may hide the transcript, so when none is
+/// found the answer is not "missing": nothing is told.
+fn transcript_of(projects: &Path, checked: &args::Root, session_id: &str) -> Option<Transcript> {
     let name = format!("{session_id}.jsonl");
     let mut found = None;
+    let mut refused_one = fs::symlink_metadata(projects).is_ok_and(|metadata| metadata.is_symlink());
     for entry in fs::read_dir(projects).ok()? {
-        let entry = entry.ok()?;
-        if !entry.file_type().ok()?.is_dir() {
-            continue;
-        }
-        let candidate = entry.path().join(&name);
-        let is_plain_file = fs::symlink_metadata(&candidate).is_ok_and(|metadata| metadata.is_file());
-        if is_plain_file && candidate.to_str().is_some_and(|text| args::transcript(checked, text).is_ok()) && found.replace(candidate).is_some() {
-            return None;
+        match look_in(&entry.ok()?, &name, checked)? {
+            Look::Nothing => {}
+            Look::Refused => refused_one = true,
+            Look::Transcript(path) => {
+                if found.replace(path).is_some() {
+                    return None;
+                }
+            }
         }
     }
-    found
+    match found {
+        Some(path) => Some(Transcript::Found(path)),
+        None if refused_one => None,
+        None => Some(Transcript::Missing),
+    }
+}
+
+/// What one entry of `projects` shows of a transcript's file name.
+enum Look {
+    /// Not a project folder, or no file of that name in it.
+    Nothing,
+    /// Something that may hide the transcript and is not followed.
+    Refused,
+    /// An acceptable transcript.
+    Transcript(PathBuf),
+}
+
+/// What `entry` shows of a file called `name`; none when the entry itself cannot be read.
+fn look_in(entry: &fs::DirEntry, name: &str, checked: &args::Root) -> Option<Look> {
+    let file_type = entry.file_type().ok()?;
+    if file_type.is_symlink() {
+        return Some(Look::Refused);
+    }
+    if !file_type.is_dir() {
+        return Some(Look::Nothing);
+    }
+    Some(look_at(entry.path().join(name), checked))
+}
+
+/// What the file at `candidate` is: not there, a transcript the checks accept, or something else of that name.
+fn look_at(candidate: PathBuf, checked: &args::Root) -> Look {
+    match fs::symlink_metadata(&candidate) {
+        Ok(metadata) if metadata.is_file() && candidate.to_str().is_some_and(|text| args::transcript(checked, text).is_ok()) => Look::Transcript(candidate),
+        Ok(_) => Look::Refused,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Look::Nothing,
+        Err(_) => Look::Refused,
+    }
 }
 
 /// A test of a recorded `procStart` against when `pid` started, as the system writes it, and its config folder:
@@ -240,18 +298,35 @@ fn start_and_root(_proc: &Proc, _pid: u64, _root: Option<&Path>) -> Option<(impl
     None::<(fn(&str) -> bool, PathBuf)>
 }
 
-/// The session and transcript of `pid`, or none when any fact is missing, disagrees or is ambiguous. `root` is the
-/// config folder when the caller knows it, else it comes from the process's environment.
-pub fn bind(proc: &Proc, pid: u64, root: Option<&Path>) -> Option<Binding> {
+/// The session and transcript of `pid`, or none when any fact is missing, disagrees or is ambiguous. When every fact
+/// agrees and the session has no transcript yet, the session alone; that includes a config folder with no `projects`
+/// folder at all, which a fresh one does not have before its first transcript. Any other failure on `projects` is none.
+/// `root` is the config folder when the caller knows it, else it comes from the process's environment.
+pub fn bind(proc: &Proc, pid: u64, root: Option<&Path>) -> Option<Answer> {
     let (started_as, root) = start_and_root(proc, pid, root)?;
     let projects = root.join("projects");
-    let checked = args::root(projects.to_str()?).ok()?;
+    let text = projects.to_str()?;
+    plain_text(text, "root").ok()?;
+    if !projects.is_absolute() {
+        return None;
+    }
+    let projects_exist = match fs::symlink_metadata(&projects) {
+        Ok(_) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(_) => return None,
+    };
     let session_id = session_in(&root, pid, started_as)?;
-    let transcript = transcript_of(&projects, &checked, &session_id)?;
-    Some(Binding { session_id, transcript })
+    if !projects_exist {
+        return Some(Answer::NoTranscriptYet { session_id });
+    }
+    let checked = args::root(text).ok()?;
+    Some(match transcript_of(&projects, &checked, &session_id)? {
+        Transcript::Found(transcript) => Answer::Bound(Binding { session_id, transcript }),
+        Transcript::Missing => Answer::NoTranscriptYet { session_id },
+    })
 }
 
-/// Prints the session id and transcript path of `pid`, or "can't tell".
+/// Prints the session id and transcript path of `pid`, or `no transcript yet <session id>`, or "can't tell".
 pub fn run(pid: &str, root: Option<&str>, out: &mut impl Write) -> Result<(), Failure> {
     let pid = number(pid, "pid")?;
     if pid == 0 || pid > LARGEST_PID {
@@ -263,9 +338,10 @@ pub fn run(pid: &str, root: Option<&str>, out: &mut impl Write) -> Result<(), Fa
             return Err(Failure::refused(format!("root is not absolute: {root}")));
         }
     }
-    let binding = Proc::system().and_then(|proc| bind(&proc, pid, root.map(Path::new)));
-    match binding {
-        Some(found) => writeln!(out, "{}\n{}", found.session_id, found.transcript.display())?,
+    let answer = Proc::system().and_then(|proc| bind(&proc, pid, root.map(Path::new)));
+    match answer {
+        Some(Answer::Bound(found)) => writeln!(out, "{}\n{}", found.session_id, found.transcript.display())?,
+        Some(Answer::NoTranscriptYet { session_id }) => writeln!(out, "{NO_TRANSCRIPT_YET} {session_id}")?,
         None => writeln!(out, "{CANT_TELL}")?,
     }
     Ok(())
@@ -331,8 +407,30 @@ mod tests {
         entries.iter().flat_map(|(key, value)| format!("{key}={value}\0").into_bytes()).collect()
     }
 
-    fn bound(root: &Path) -> Option<Binding> {
-        Some(Binding { session_id: SESSION.to_string(), transcript: transcript_of(root) })
+    fn bound(root: &Path) -> Option<Answer> {
+        Some(Answer::Bound(Binding { session_id: SESSION.to_string(), transcript: transcript_of(root) }))
+    }
+
+    #[test]
+    fn a_session_with_no_transcript_is_told_only_to_the_helpers_own_user() {
+        let scratch = Scratch::new();
+        let root = config_folder(&scratch, "config");
+        fs::remove_file(transcript_of(&root)).expect("the transcript is removed");
+        let environment = environ(&[("CLAUDE_CONFIG_DIR", root.to_str().unwrap_or_default())]);
+        let owner = fs::metadata(stand_in_proc(&scratch, &environment)).expect("the stand-in exists").uid();
+        assert_eq!(bind(&Proc::at(scratch.child("proc"), owner + 1), PID, None), None);
+        assert_eq!(bind(&Proc::at(scratch.child("proc"), owner), PID, None), Some(Answer::NoTranscriptYet { session_id: SESSION.to_string() }));
+    }
+
+    #[test]
+    fn a_transcript_that_is_a_folder_is_not_a_missing_one() {
+        let scratch = Scratch::new();
+        let root = config_folder(&scratch, "config");
+        fs::remove_file(transcript_of(&root)).expect("the transcript is removed");
+        fs::create_dir(transcript_of(&root)).expect("a folder of the transcript's name is created");
+        let proc = stand_in_proc(&scratch, b"");
+        let owner = fs::metadata(&proc).expect("the stand-in exists").uid();
+        assert_eq!(bind(&Proc::at(proc, owner), PID, Some(&root)), None);
     }
 
     #[test]
