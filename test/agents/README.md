@@ -8,9 +8,11 @@ sh test/agents/run.sh claude     # Claude Code, headless; transcript: claude.jso
 sh test/agents/run.sh pi         # Pi, headless; transcript: pi.jsonl
 sh test/agents/run.sh opencode   # OpenCode, headless; transcript: opencode.json (opencode export)
 sh test/agents/run.sh herdr      # all three in Herdr 0.1.21 terminals, the prompt sent with hc send; shots/*.png, then the chat
+sh test/agents/run.sh pane       # no agent: whether a mod pane can take a terminal pane's place and give it back; pane/
 ```
 
-Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcripts/` and `shots/`).
+Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcripts/` and `shots/`; `pane/` for the
+`pane` mode).
 
 ## How it runs
 
@@ -149,6 +151,51 @@ The chat toggle in the tab bar is found and pressed the way a screen reader or a
   in the tree on 0.1.21, so the rest of the chat is still checked by shots and the follower process.
 - The press leaves the window's idea of the pointer on the button, which keeps it looking hovered until the pointer
   moves, so `herdr.sh` moves the pointer before the shot of the shown chat.
+
+## The pane proof
+
+`run.sh pane` runs `pane-proof.sh` in the same container as the `herdr` mode, with no agent and no fake server. It
+installs the Workspaces layout without the agents plugin into a scratch app home and adds the probe mod
+(`probe-mod/`, installed as `probe-view`), a mod that draws its own name and appends one JSON line per record to
+`/tmp/pane-probe.log`: its `props()`, and `focused()`, `panes()` and the terminals each time they change, its own
+size, and on its `probe-view.tab-new` command what `run("tab.new", …)` returned and the `terminals()` rows after it.
+The probe, not chat-view, takes the terminal's place: chat-view ignores the props it is given and shows the focused
+terminal.
+
+- With two terminals A and B in a tab, A on the left and then A on the right, it parks A (`terminal.park`), splits B's
+  pane with the probe (`pane.split` with `mod` and `props: {terminal: A}`), moves the mod pane with `pane.swap`
+  when it landed on B's other side, closes it (`pane.close`) and gives A a pane again (`terminal.keep`, each
+  `place` in turn until A is back on its side, else `pane.swap`). The side each pane sits on is read by clicking each
+  half of the window and asking `focused()`; widths come from `hc get` (columns and rows) and the probe's own size.
+  A prints its process id and 200 numbered lines, more than its 42 rows, and `hc read --lines 500` reads them back
+  from the screen and the history above it, before the park and after A is back.
+- The props are checked on the copy of the probe the split started (the first `init` record after it), and a click
+  counts as on the mod pane only when `focused()` names the pane id `pane.split` returned.
+- Then the probe's `tab.new` command, and `hc ls --json` for comparison; last, a tab with a single pane is parked
+  and split.
+- Each question ends in a `Q1:` … `Q5:` line (`Q1b` to `Q3b` for A on the right), `panes()` rows are logged before,
+  during and after each step, and the shots go to `pane/shots` (`A-on-the-left-*`, `A-on-the-right-*`,
+  `single-*`). The log is `pane/pane-proof.log`, beside the probe's records (`probe.log`) and the app's log. A
+  command Herdr refuses is logged as an answer. The run fails only when its own setup breaks: no X display, the layout
+  does not install or load, the app does not start, the probe never reports, `tab.new` or `terminal.open` answers no
+  id, or a terminal never prints its marker.
+
+What Herdr 0.1.21 answers:
+
+- `pane.split` takes `direction` "right" or "down" only ("left" is refused), so the mod lands right of B; with A on
+  the left, `pane.swap {pane: the mod pane, direction: "left"}` puts it in A's place. Measured beside it: the probe
+  572x782 logical px, B 67 or 68 columns by 42 rows, as before the park.
+- The copy the split started gets the props in `props()` (its `terminal` is A's); the view's constructor argument is
+  null. A click on the mod pane makes `focused()` name that pane, by the id `pane.split` returned, with
+  `terminal: null`.
+- `terminal.keep` with `place` "right" brings A back beside the focused pane of the shown tab; with "left" or no place
+  it opens A in a new tab. With A on the left a `pane.swap` then restores the order. A comes back with the columns and
+  rows it had, the same process, and all 200 lines, its first one included, in its history.
+- In a mod, `run("tab.new", …)` resolves to null and still opens the tab; the CLI answers the same command with
+  `space`, `tab` and `terminal`. `terminals()` rows carry `argv` (Herdr's shell wrapper, then the command);
+  `hc ls --json` rows do not.
+- Parking a tab's only terminal removes the tab; `terminals()` still lists the terminal and its process is alive (the
+  sidebar shows it under Unplaced), and its old pane id is gone, so nothing can be split in its place.
 
 ## Fake model server: the candidates
 
