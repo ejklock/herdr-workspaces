@@ -10,10 +10,11 @@ sh test/agents/run.sh opencode   # OpenCode, headless; transcript: opencode.json
 sh test/agents/run.sh herdr      # all three in Herdr 0.1.21 terminals, the prompt sent with hc send; shots/*.png, then the chat
 sh test/agents/run.sh pane       # no agent: whether a mod pane can take a terminal pane's place and give it back; pane/
 sh test/agents/run.sh send       # how long hc send to Claude Code takes idle, over a typed draft and while it works; send/
+sh test/agents/run.sh image      # which paths a mod's image() draws, how a mod writes a picture there, how one reaches it from another machine, and what Pi and OpenCode keep of an image; image/
 ```
 
 Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcripts/` and `shots/`; `pane/` for the
-`pane` mode, `send/` for the `send` mode).
+`pane` mode, `send/` for the `send` mode, `image/` for the `image` mode).
 
 ## How it runs
 
@@ -286,6 +287,64 @@ What it measured with Claude Code 2.1.351:
   `sleep 600` to the background (`1 shell still running`) and answers them; hc reported the turn `done` 1.1 s after
   S4's send returned.
 - Not measured here: a core on another machine.
+
+## The image proof
+
+`run.sh image` runs `image-proof.sh` in the same container as the `herdr` mode, with the probe mod `image-probe/`
+(`main.js`, `mod.json`) copied into a scratch app home (`/tmp/herdr-home`), and answers four questions with one `Qn:`
+line each. The probe draws `image(path)` for each `{label, path}` of its props (a tab per case, `tab.new` with `mod` and
+`props`), re-reads a cells file if it is given one, draws again every 500 ms, and runs two jobs a tab starts with its
+props: the write routes (Q2) and the pull from a machine (Q3). A picture counts as drawn when its flat colour (one colour
+per format) covers more than 2000 pixels of the shot: the probe draws each 160x100 px, so a drawn picture covers about
+14,500 (about 3,300 for the large pictures of 700 KB and more, which colour only a strip) and a missing one 0. The shots go to `image/shots` (`q1-form-<form>`, `q1-names`, `q1-late-1-missing`,
+`q1-late-2-appeared`, `q1-late-3-new-path`, `q1-swap-1` to `-3`, `q1-broken`, `q2-written-*`, `q3-remote-*-drawn`); the
+log is `image/image-proof.log` with the probe's records (`probe.log`), Pi's and OpenCode's transcripts of the image
+turns and the app's log beside it. The run fails only when its own setup breaks (no X display, the layout or the app, a
+fixture picture that cannot be made, the probe mod never starting); what Herdr does is the answer.
+
+- Q1 draws four pictures (png, jpeg, gif, webp, 120x80 each) through nine path forms, then names, a late file, a replaced
+  file and broken files. Q2 times the largest `exec` argument and `writeTextFile` text, and three routes for a picture's
+  bytes. Q3 adds a second hc core as the machine `other` (`hc machine add --session machine-b --via 'env -u HC_SOCKET
+  HOME=... XDG_RUNTIME_DIR=... sh -c'`, as the image has no ssh), so a transfer measures the route, not a network, and
+  moves a 1 MB picture (about 1,014,000 bytes of random pixels, which a PNG cannot shrink) to and from it. Q4 runs Pi
+  and OpenCode each twice on the fake server, with a model set to take images (the copies of `pi/models.json` and
+  `opencode/opencode.json` under `$HOME` are edited, not the repository's): once with the picture attached (`pi
+  @file`, `opencode run -f file`) and once with a turn where the agent calls its `read` tool on the picture.
+
+What it measured with Herdr 0.1.21, hc 0.1.23, Pi 0.73.1 and OpenCode 1.19.6:
+
+- Q1: `image()` loads a file by a path relative to the app's folder, whether it names the folder
+  (`cache/chat-images/a.png`), `./` it or the folder's root (`a.png`), for png, jpeg, gif and webp. An absolute path
+  inside the folder, a `file://` path, a `../` path (inside or outside the folder) and an absolute path outside draw
+  nothing, as the app logs `asset paths resolve against the application directory`; a symlink inside the folder to a file
+  outside it draws. The format comes from the bytes: a PNG named `.jpg`, a JPEG named `.png`, a file with no extension, a
+  name in capitals and a name with a space all draw. A 1 MB PNG draws too.
+- Q1: an element drawn while its file is missing draws nothing and the app logs a WARN and an ERROR on every draw; the
+  picture shows by itself once the file exists at that path (at most 3 s later, the probe drawing every 0.5 s), with no new
+  path. A path the element has drawn keeps its picture: a file replaced under it, by a rename or in place, does not show
+  (the old picture stays), so a cache must give each picture a name that never holds other bytes (a hash of them). An
+  empty file, a text file, a truncated PNG and a folder draw nothing and log an ERROR each (the log names an SVG parse
+  failure for the empty and the text file); the window's `errors` stays empty.
+- Q2: one `exec` argument may hold 131,071 bytes and no more (131,072 fails with `Argument list too long`), and the
+  arguments together have a limit between 524,284 bytes (four of 131,071 pass) and 2,097,136 bytes (sixteen fail). `writeTextFile` takes at most 1 MiB of
+  text (`Text file exceeds 1 MiB`), writes UTF-8 only (U+00FF becomes two bytes), makes missing folders, refuses to
+  replace a file unless `expected` is its current text, and a relative path lands where the app was started, not in the
+  app folder, so use `appHome()`. `hc(["file","write",path])` has no stdin and makes an empty file. No other function of
+  `herdr.d.ts` writes a file from bytes (the `feedback*` ones are frame-only). Bytes reach the folder as base64 text: one
+  `writeTextFile` file (so an image under about 768 KiB) and `base64 -d` through `exec`, two files for the 1 MB picture, or 14 `exec` runs
+  of 96 KiB chunks; each result has the source's SHA-256 and draws by its path. The times differ from run to run and
+  were taken while the probe's other tabs kept running `exec` every 0.5 s, so they are upper bounds under load; one
+  run gave 62 ms for one file, 62 ms for two files and 370 ms for the chunks (`image-proof.log` has each run's own).
+- Q3: `hc` has no command that copies a file from a machine to this computer. `hc put <machine/terminal> <file>` sends
+  this computer's file to the terminal's machine and prints where it landed (under that machine's hc state folder; 62 ms
+  for the 1 MB picture); `hc file read --on` is text only (it refuses a picture and says `for bytes: hc exec cat`);
+  `hc exec --on <machine> cat <file>` returns the bytes untouched (87, 88 and 160 ms for 1 MB in one run's three tries, the same SHA-256). From a mod,
+  `exec("base64", ["-w0", file], {on: machine})` prints the text (`herdr.d.ts` gives 8 MiB of output, not measured here), and the Q2 steps write it: 193 ms in all for the 1 MB picture in that run, drawn by its path.
+- Q4: Pi's session file holds an image in a message's `content` as `{type: "image", mimeType, data}` with the bytes as
+  inline base64, in the user message when the person attaches it and in the `toolResult` message of its `read` tool.
+  OpenCode's export holds a `file` part `{type, mime, url, filename, ...}` with the bytes inline as a `data:` URL, in the
+  user message (beside a synthetic `text` part that says the Read tool ran), and `state.attachments[]` entries of the same
+  shape under the `tool` part of its `read` tool. Each decodes to the picture's own bytes.
 
 ## Fake model server: the candidates
 
