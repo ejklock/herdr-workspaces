@@ -8,10 +8,15 @@
 use crate::failure::Failure;
 use crate::follow::Identity;
 use std::fs::{self, File, OpenOptions};
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::time::Duration;
+#[cfg(windows)]
+use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT};
 
 /// `O_NOFOLLOW` on Linux for x86, x86-64 and RISC-V (the generic value).
 #[cfg(all(target_os = "linux", any(target_arch = "x86", target_arch = "x86_64", target_arch = "riscv64")))]
@@ -33,10 +38,13 @@ const O_NONBLOCK: i32 = 0x4;
 const ELOOP: i32 = 40;
 #[cfg(target_os = "macos")]
 const ELOOP: i32 = 62;
-#[cfg(not(any(
-    all(target_os = "linux", any(target_arch = "x86", target_arch = "x86_64", target_arch = "riscv64", target_arch = "arm", target_arch = "aarch64")),
-    target_os = "macos"
-)))]
+#[cfg(all(
+    unix,
+    not(any(
+        all(target_os = "linux", any(target_arch = "x86", target_arch = "x86_64", target_arch = "riscv64", target_arch = "arm", target_arch = "aarch64")),
+        target_os = "macos"
+    ))
+))]
 compile_error!("O_NOFOLLOW is only known for Linux on x86, x86-64, RISC-V and ARM, and for macOS");
 
 const MIN_TICK_MS: u64 = 10;
@@ -122,8 +130,18 @@ fn is_agent_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= MAX_AGENT_ID && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
 }
 
-fn layout_is_a_transcript(relative: &str) -> Result<(), Failure> {
-    let parts: Vec<&str> = relative.split('/').collect();
+/// Checks that a path under the root, written with `separator` between its parts, is one of the two transcript
+/// layouts. The parts are told apart first, so that `..`, an extra part or a part holding the other system's
+/// separator never passes as a name.
+///
+/// # Arguments
+/// * `relative` - The path below the root, with no leading separator.
+/// * `separator` - What separates its parts: the system's own.
+///
+/// # Errors
+/// Exit 2 when the parts are not `<folder>/<uuid>.jsonl` or `<folder>/<uuid>/subagents/agent-<id>.jsonl`.
+fn layout_is_a_transcript(relative: &str, separator: char) -> Result<(), Failure> {
+    let parts: Vec<&str> = relative.split(separator).collect();
     let refused = || Failure::refused(format!("path is neither a transcript nor a sub-agent's: {relative}"));
     match parts.as_slice() {
         [folder, file] if is_folder_name(folder) => {
@@ -158,22 +176,58 @@ pub fn transcript(root: &Root, text: &str) -> Result<Transcript, Failure> {
     plain_text(text, "path")?;
     let relative = text
         .strip_prefix(root.lexical.as_str())
-        .and_then(|rest| rest.strip_prefix('/'))
+        .and_then(|rest| rest.strip_prefix(MAIN_SEPARATOR))
         .ok_or_else(|| Failure::refused(format!("path is not under the root: {text}")))?;
-    layout_is_a_transcript(relative)?;
+    layout_is_a_transcript(relative, MAIN_SEPARATOR)?;
     let checked = Transcript(text.to_string());
     root.open(&checked)?;
     Ok(checked)
 }
 
+/// Opens `path` for reading without following a symlink at its last name and without waiting on a named pipe.
+///
+/// # Arguments
+/// * `path` - The resolved path of the file.
+///
+/// # Returns
+/// The open file.
+///
+/// # Errors
+/// `ErrorKind::NotFound` when the last name is a symlink, as when it is gone; the error of the open otherwise.
+#[cfg(unix)]
+fn open_without_following(path: &Path) -> io::Result<File> {
+    OpenOptions::new().read(true).custom_flags(O_NOFOLLOW | O_NONBLOCK).open(path).map_err(|error| {
+        if error.raw_os_error() == Some(ELOOP) { ErrorKind::NotFound.into() } else { error }
+    })
+}
+
+/// Opens `path` for reading without following a reparse point (a symlink or a junction) at its last name.
+///
+/// # Arguments
+/// * `path` - The resolved path of the file.
+///
+/// # Returns
+/// The open file.
+///
+/// # Errors
+/// `ErrorKind::NotFound` when the opened file is a reparse point, as when it is gone; the error of the open otherwise.
+#[cfg(windows)]
+fn open_without_following(path: &Path) -> io::Result<File> {
+    let file = OpenOptions::new().read(true).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(path)?;
+    if file.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(ErrorKind::NotFound.into());
+    }
+    Ok(file)
+}
+
 impl Root {
     /// Opens the transcript after resolving it again: the resolved path must lie under the root in one of the two
-    /// transcript layouts and the opened file must be a regular file. Opening refuses a symlink as the last name and
-    /// never waits on a named pipe.
+    /// transcript layouts and the opened file must be a regular file. Opening refuses a symlink (on Windows, a reparse
+    /// point) as the last name and never waits on a named pipe.
     ///
     /// # Errors
     /// Exit 3 when the path is gone, leaves the root, resolves to something that is not a transcript's name, is a
-    /// symlink at the last name or is not a regular file.
+    /// symlink or reparse point at the last name or is not a regular file.
     pub fn open(&self, transcript: &Transcript) -> Result<File, Failure> {
         let text = transcript.text();
         let real = fs::canonicalize(text).map_err(|_| Failure::missing(format!("no such file: {text}")))?;
@@ -181,15 +235,11 @@ impl Root {
             return Err(Failure::missing(format!("path leaves the root: {text}")));
         }
         let resolved = real.strip_prefix(&self.real).ok().and_then(Path::to_str);
-        if resolved.is_none_or(|relative| layout_is_a_transcript(relative).is_err()) {
+        if resolved.is_none_or(|relative| layout_is_a_transcript(relative, MAIN_SEPARATOR).is_err()) {
             return Err(Failure::missing(format!("path resolves to something that is not a transcript: {text}")));
         }
-        let file = OpenOptions::new().read(true).custom_flags(O_NOFOLLOW | O_NONBLOCK).open(&real).map_err(|error| {
-            if error.kind() == ErrorKind::NotFound || error.raw_os_error() == Some(ELOOP) {
-                Failure::missing(format!("no such file: {text}"))
-            } else {
-                Failure::from(error)
-            }
+        let file = open_without_following(&real).map_err(|error| {
+            if error.kind() == ErrorKind::NotFound { Failure::missing(format!("no such file: {text}")) } else { Failure::from(error) }
         })?;
         if !file.metadata()?.is_file() {
             return Err(Failure::missing(format!("not a regular file: {text}")));
@@ -218,19 +268,57 @@ pub fn parse_where(text: &str) -> Result<Where, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::fs::symlink;
+    #[cfg(windows)]
+    use std::os::windows::fs::symlink_file as symlink;
 
     #[test]
-    fn opening_with_the_no_follow_flag_refuses_a_symlink_with_the_error_the_open_maps_to_exit_3() {
+    fn opening_without_following_refuses_a_symlink_as_a_missing_file_and_opens_a_plain_file() {
         let folder = std::env::temp_dir().join(format!("reader-helper-args-{}", std::process::id()));
         fs::create_dir_all(&folder).expect("the folder is created");
         let (target, link) = (folder.join("target"), folder.join("link"));
         fs::write(&target, "x").expect("the target is written");
         symlink(&target, &link).expect("the symlink is created");
-        let refused = OpenOptions::new().read(true).custom_flags(O_NOFOLLOW | O_NONBLOCK).open(&link);
-        let plain = OpenOptions::new().read(true).custom_flags(O_NOFOLLOW | O_NONBLOCK).open(&target);
+        let refused = open_without_following(&link);
+        let plain = open_without_following(&target);
+        let plain_opened = plain.is_ok();
+        drop(plain);
         fs::remove_dir_all(&folder).expect("the folder is removed");
-        assert_eq!(refused.expect_err("a symlink is refused").raw_os_error(), Some(ELOOP));
-        assert!(plain.is_ok(), "a plain file still opens");
+        assert_eq!(refused.expect_err("a symlink is refused").kind(), ErrorKind::NotFound);
+        assert!(plain_opened, "a plain file still opens");
+    }
+
+    const UUID: &str = "11111111-2222-4333-8444-555555555555";
+
+    fn layout(relative: &str, separator: char) -> Result<(), String> {
+        layout_is_a_transcript(relative, separator).map_err(|failure| failure.to_string())
+    }
+
+    #[test]
+    fn a_transcript_and_a_sub_agents_file_are_told_by_their_parts_whatever_the_separator() {
+        for separator in ['/', '\\'] {
+            let join = |parts: &[&str]| parts.join(&separator.to_string());
+            for accepted in [join(&["-work", &format!("{UUID}.jsonl")]), join(&["-work", UUID, "subagents", "agent-x.jsonl"])] {
+                assert_eq!(layout(&accepted, separator), Ok(()), "{accepted}");
+            }
+            for refused in [
+                join(&["..", &format!("{UUID}.jsonl")]),
+                join(&["-work", "..", &format!("{UUID}.jsonl")]),
+                join(&["-work", "extra", &format!("{UUID}.jsonl")]),
+                join(&["-work", &format!("{UUID}.jsonl"), ""]),
+                join(&["-work", "notes.jsonl"]),
+                join(&["-work", UUID, "subagents", "notes.jsonl"]),
+                join(&["-work", UUID, "other", "agent-x.jsonl"]),
+            ] {
+                assert!(layout(&refused, separator).is_err(), "{refused}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_path_written_with_the_other_separator_is_one_part_and_is_refused() {
+        assert!(layout(&format!("-work/{UUID}.jsonl"), '\\').is_err());
+        assert!(layout(&format!("-work\\{UUID}.jsonl"), '/').is_err());
     }
 }

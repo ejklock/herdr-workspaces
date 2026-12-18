@@ -2,7 +2,9 @@
 
 A small Rust binary that reads Claude Code transcripts on the machine where they live. Herdr's agents plugin sends it
 to the agent's machine and runs it once per call (ADR 0011). It uses `std`, plus `serde` and `serde_json` (pinned) for
-the two commands that read values, `usage` and `bind`; `follow` and `image` keep the file's bytes as they are.
+the two commands that read values, `usage` and `bind`; `follow` and `image` keep the file's bytes as they are. It runs on
+Linux, macOS and Windows (x86-64); on Windows it also uses `windows-sys` (pinned; its file-system, process, security and
+foundation parts only) to ask for a file's identity and for a process's creation time, state and user.
 
 ## Commands
 
@@ -36,7 +38,8 @@ The answer is tab-separated records, one per line:
 
 The identity names the open file apart from its path and length: `VOLUME:ID`, each in hexadecimal (the helper writes it in lowercase and reads either case), the volume
 up to 16 digits and the id up to 32 (wide enough for a 128-bit file id and a volume serial). On Unix they are the
-device and the inode. The reader keeps the identity of each `F` record and passes it back with the next offset. A
+device and the inode; on Windows they are the volume serial number and the 128-bit file id that
+`GetFileInformationByHandleEx` gives (`FileIdInfo`), and a file system that has no file ids (FAT) makes `follow` exit 4. The reader keeps the identity of each `F` record and passes it back with the next offset. A
 `WHERE` with an identity that is not that form is exit 2; `tail` and `before` take none, and an offset with no identity
 (a first open) is not compared.
 
@@ -100,7 +103,7 @@ the session id and then the transcript's path, or the single line `can't tell` (
   folder must be an absolute folder (no control character) with a `projects` folder, checked before any file under
   it is read.
 - The session file's `pid` must be the asked one, its `procStart` must equal field 22 of `/proc/<pid>/stat` (on macOS,
-  the `ps` start text, below), and its
+  the `ps` start text, below; on Windows, the process's creation time, below), and its
   `sessionId` must be a UUID.
 - The transcript is `<config folder>/projects/<folder>/<id>.jsonl`, read by name in each project folder of `projects`;
   a symlink as a project folder or as the transcript is not followed. A session with no transcript yet, or with the
@@ -156,19 +159,61 @@ use a child (`sleep` on Linux, the test program run again to hold still on macOS
 needed) and its start as
 the system reports it (field 22 of `stat` on Linux, `ps -o lstart=` on macOS); the `/proc` stand-in tests and the test
 that starts a process with over 1 MiB of environment are Linux only (the macOS cap is a unit test). They run on `ubuntu-24.04` and `macos-15` in `.github/workflows/helper.yml` for every
-pull request and push to `main` that touches the helper, and on all four targets in the release workflow.
+pull request and push to `main` that touches the helper, and on all five targets in the release workflow. The same workflow runs
+the tests on `windows-2025`, where the `bind` tests use a child (the test program run again to hold still) and its creation
+time read with `GetProcessTimes` (the config folder from the helper's own `CLAUDE_CONFIG_DIR`, from `USERPROFILE`, and
+from a `ROOT` argument; neither variable, a relative one, a creation time one tick off either way, another `pid` in the
+file, a process that exited while its handle was open, and a process of another user, where the user SID is changed by a
+bit, are `can't tell`); the comparison of the creation time and the choice of the config folder are plain unit tests that
+run everywhere. The `/proc` stand-in tests and the macOS tests are skipped there; the symlink tests there
+use real symlinks (the runner is an administrator) and a junction test uses `mklink /J`.
 
-`PID` is a plain number from 1 to 4194304; anything else, or a `ROOT` that is not absolute, is exit 2.
+#### On Windows
+
+The same facts come from the Windows API, for a process of the helper's own user only (any other, one that is not
+running, or one the helper is not allowed to query, is `can't tell`):
+
+- Process: `OpenProcess` with `PROCESS_QUERY_LIMITED_INFORMATION` and nothing more. The process must still be running
+  (`GetExitCodeProcess` says `STILL_ACTIVE`, before and after its time is read: a handle keeps an exited process
+  readable, so a process that exited while the handle was open is `can't tell`). Its token is opened with
+  `OpenProcessToken`, its user SID read with `GetTokenInformation` (`TokenUser`) and compared with the helper's own
+  with `EqualSid`. The SID is read only after its 8-byte header is checked to lie inside the buffer the call filled, and
+  its length is checked to end inside it too (a plain function, tested on every system). Every handle is closed on every path. A call that fails, such as the access denied that an elevated
+  Claude Code gives, is `can't tell`.
+- Start: `procStart` must be the process's creation time as `GetProcessTimes` gives it: the raw `FILETIME` (100 ns ticks
+  since 1601) as one unsigned decimal number, compared as text, so a value off by one tick, empty, signed, with a leading
+  zero or a space, not a number, or over the largest 64-bit integer is `can't tell`.
+- Config folder: `ROOT` when given. Without it, the helper's own environment: `CLAUDE_CONFIG_DIR` when it has it (it must
+  be absolute; a relative or empty one is `can't tell`, never replaced by `USERPROFILE`), else `USERPROFILE` plus
+  `\.claude`; neither set is `can't tell`. No other process's environment or memory is read, because no documented
+  call returns it; so a Claude Code started with a `CLAUDE_CONFIG_DIR` that only its own shell had is `can't tell`
+  unless the caller gives `ROOT`. The `\` is the system's own separator, as everywhere in the helper.
+- The transcript and everything after it work as on Linux.
+
+Premise, taken from another project that reads the same file and checked there on a real machine (kt81/banto,
+`crates/banto-io/src/status/probe.rs`: the three live `sessions/<pid>.json` `procStart` values were bit-for-bit equal to
+their processes' creation FILETIMEs), not yet checked against the shipped Claude Code here: if a real file does not
+match, Windows binding answers `can't tell` for every process.
+
+`PID` is a plain number from 1 to 4194304 (Linux's largest `pid_max`, which also covers macOS), or on Windows, where a process id is a
+32-bit number, from 1 to 4294967295; anything else, or a `ROOT` that is not absolute, is exit 2.
 
 ## Paths
 
 A transcript path must be `ROOT/<folder>/<uuid>.jsonl` or `ROOT/<folder>/<uuid>/subagents/agent-<id>.jsonl`, with no
 control character, under an absolute `ROOT` that exists. A name that does not have that shape, including any path with
-`..`, is exit 2.
+`..`, is exit 2. The parts are told apart by the system's own separator, `/` on Unix and `\` on Windows, so the same check
+serves both: on Windows a path written with `/` is not under a root written with `\` and is exit 2, and a `\` on Unix is
+part of a name.
 
 The path is resolved again every time a file is opened, including every look while `follow` waits: it must still resolve
 under the root to a path of one of those two shapes (relative to the root's real path) and be a regular file, and the
-open refuses a symlink as the last name (`O_NOFOLLOW`) and never waits on a named pipe (`O_NONBLOCK`). A file or a folder
+open refuses a symlink as the last name (`O_NOFOLLOW`) and never waits on a named pipe (`O_NONBLOCK`). On Windows the open
+refuses a reparse point as the last name (`FILE_FLAG_OPEN_REPARSE_POINT`, then `FILE_ATTRIBUTE_REPARSE_POINT` on the opened
+file), which covers a symlink and a junction, as exit 3; a folder on the way that is a reparse point is resolved first and
+refused when it leaves the root. The refusal covers every reparse point, so a file that Windows marks as one for another
+reason (a cloud-sync placeholder, for example) is refused too; a transcript under Claude Code's config folder is not expected
+to be one, and this is a known limit. A file or a folder
 swapped for a symlink that leaves the root after the call started ends the call with exit 3 and reads nothing from the
 target. A symlink that stays under the root is followed only when it points to another transcript of the same shape; one that
 points to any other file under the root is exit 3.
@@ -177,7 +222,8 @@ points to any other file under the root is exit 3.
 
 - 0: answered;
 - 2: an argument was refused before anything was read;
-- 3: a path is missing, is not a regular file, or once symlinks are resolved leaves the root or is not a transcript's name;
+- 3: a path is missing, is not a regular file, is a symlink or (on Windows) a reparse point at its last name, or once
+  symlinks are resolved leaves the root or is not a transcript's name;
 - 4: an I/O error after the arguments were accepted.
 
 ## Build and test
@@ -202,9 +248,12 @@ A release builds the binary on a runner of each OS and CPU, after `cargo test --
 | `aarch64-unknown-linux-musl` | `ubuntu-24.04-arm` |
 | `x86_64-apple-darwin` | `macos-15-intel` |
 | `aarch64-apple-darwin` | `macos-15` |
+| `x86_64-pc-windows-msvc` | `windows-2025` |
 
-The Linux targets are linked statically (`-C target-feature=+crt-static`). The release places the four binaries in
-`build/agents/helper/<target>/reader-helper` at the repository root and writes `build/agents/helper/manifest.json`:
+The Linux targets and the Windows one are linked statically (`-C target-feature=+crt-static`, so the `.exe` needs no Visual C++
+runtime); only x86-64 is built for Windows. The release places the binaries in
+`build/agents/helper/<target>/reader-helper` (`reader-helper.exe` for Windows, with no mode set) at the repository root and
+writes `build/agents/helper/manifest.json`, which names each binary by its target, the `.exe` under `x86_64-pc-windows-msvc`:
 
 ```json
 { "version": "0.1.0", "binaries": { "<target>": { "sha256": "…", "size": 436120 } } }
@@ -214,9 +263,14 @@ The npm package ships `build/agents/helper/` only, never the crate's sources or 
 `bin/install-files` of the agents plugin checks every binary against the manifest (sha256 and size), then copies them to
 
 ```
-<app home>/helpers/reader-helper/<version>/<target>/reader-helper    (mode 0755)
+<app home>/helpers/reader-helper/<version>/<target>/reader-helper        (mode 0755)
+<app home>/helpers/reader-helper/<version>/x86_64-pc-windows-msvc/reader-helper.exe    (no mode set)
 <app home>/helpers/reader-helper/<version>/manifest.json
 ```
+
+A target's folder holds `reader-helper` or, for the Windows target, `reader-helper.exe`; the install checks and copies whichever
+is there under its own name, and the package ships both patterns (`build/agents/helper/*/reader-helper` and
+`build/agents/helper/*/reader-helper.exe`).
 
 A mismatch, a manifest that names a target `build/agents/helper/` lacks or a binary it does not list refuses the whole install before
 anything is written, as does a symlink anywhere under `<app home>/helpers/`. The version folder is built beside its final

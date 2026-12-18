@@ -2,8 +2,9 @@
 # Copies this plugin's built chat, chat-view and usage mods from build/agents/mods at the repository root into a Herdr app
 # home; bin/plugin/install-files at the repository root does the copy and says what it refuses. Rerun after each build.
 # It also copies the reader helper the plugin sends to the agent's machine: each binary under
-# build/agents/helper/<target>/ goes to <app home>/helpers/reader-helper/<version>/<target>/reader-helper (mode 0755)
-# and build/agents/helper/manifest.json beside them. Herdr loads every folder under mods/, so the helper never goes
+# build/agents/helper/<target>/ goes to <app home>/helpers/reader-helper/<version>/<target>/reader-helper (mode 0755), or
+# to .../<target>/reader-helper.exe (no mode set) where the target's build is a Windows one, and
+# build/agents/helper/manifest.json beside them. Herdr loads every folder under mods/, so the helper never goes
 # there. A binary whose sha256 or size differs from the manifest, a manifest that lists a target the helper build lacks,
 # and a binary the manifest does not list are all refused before anything is written, and so is an app home with a
 # symlink anywhere under helpers/. The version folder is built beside its final place and swapped in whole, so a failure
@@ -31,6 +32,17 @@ sha256_of() {
     echo "refusing $1: neither sha256sum nor shasum is installed to check it" >&2
     exit 1
   fi
+}
+
+# The binary in a target's folder: reader-helper, or reader-helper.exe where the build is a Windows one. Prints its path, or
+# nothing when the folder holds neither.
+binary_in() {
+  for name in reader-helper reader-helper.exe; do
+    if [ -f "$1/$name" ]; then
+      printf '%s\n' "$1/$name"
+      return 0
+    fi
+  done
 }
 
 # Prints the manifest's version, then one "<target> <sha256> <size>" line for each binary it lists. When the file is not
@@ -63,8 +75,16 @@ verify_helper() {
   helper_version=
   helper_listed=
   found=0
-  for binary in "$helper_dist"/*/reader-helper; do
+  for binary in "$helper_dist"/*/reader-helper "$helper_dist"/*/reader-helper.exe; do
     if [ -f "$binary" ]; then found=1; fi
+  done
+  # One binary a target: with both names in a folder, which of them is installed would be a choice, and the one that is
+  # not checked could be any file.
+  for folder in "$helper_dist"/*/; do
+    if [ -f "${folder}reader-helper" ] && [ -f "${folder}reader-helper.exe" ]; then
+      echo "refusing ${folder%/}: it holds both reader-helper and reader-helper.exe" >&2
+      return 1
+    fi
   done
   if [ "$found" = 0 ] && [ ! -e "$manifest" ]; then return 0; fi
   if [ ! -f "$manifest" ]; then
@@ -85,9 +105,9 @@ verify_helper() {
   esac
   while read -r target digest size; do
     [ -n "$target" ] || continue
-    binary="$helper_dist/$target/reader-helper"
-    if [ ! -f "$binary" ]; then
-      echo "refusing $helper_dist: the manifest lists $target but $binary is missing" >&2
+    binary=$(binary_in "$helper_dist/$target")
+    if [ -z "$binary" ]; then
+      echo "refusing $helper_dist: the manifest lists $target but $helper_dist/$target holds neither reader-helper nor reader-helper.exe" >&2
       return 1
     fi
     actual=$(sha256_of "$binary")
@@ -103,9 +123,9 @@ verify_helper() {
   done <<EOF
 $helper_listed
 EOF
-  for binary in "$helper_dist"/*/reader-helper; do
+  for binary in "$helper_dist"/*/reader-helper "$helper_dist"/*/reader-helper.exe; do
     [ -f "$binary" ] || continue
-    target=${binary%/reader-helper}
+    target=${binary%/*}
     target=${target##*/}
     if ! printf '%s\n' "$helper_listed" | awk -v target="$target" '$1 == target { found = 1 } END { exit !found }'; then
       echo "refusing $binary: the manifest does not list $target" >&2
@@ -157,10 +177,13 @@ install_helper() {
   while read -r target digest size; do
     [ -n "$target" ] || continue
     mkdir "$staging/$target"
-    cp "$helper_dist/$target/reader-helper" "$staging/$target/reader-helper"
-    chmod 755 "$staging/$target/reader-helper"
-    if [ "$(sha256_of "$staging/$target/reader-helper")" != "$digest" ]; then
-      echo "refusing $helper_dist/$target/reader-helper: it changed while it was copied" >&2
+    source=$(binary_in "$helper_dist/$target")
+    name=${source##*/}
+    cp "$source" "$staging/$target/$name"
+    # A Windows binary is run by its extension, so it has no mode to set.
+    case $name in *.exe) ;; *) chmod 755 "$staging/$target/$name" ;; esac
+    if [ "$(sha256_of "$staging/$target/$name")" != "$digest" ]; then
+      echo "refusing $source: it changed while it was copied" >&2
       exit 1
     fi
   done <<EOF

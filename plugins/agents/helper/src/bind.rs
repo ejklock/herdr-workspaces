@@ -1,12 +1,14 @@
 //! `bind`: the session id and transcript of a Claude Code process, only when the facts agree. `sessions/<pid>.json` is
 //! read by name (the folder is never listed: key files sit beside it), and its `procStart` must be how the system
 //! says the process started, so a file that outlived its process cannot name a stranger's session. On Linux that is
-//! field 22 of `/proc/<pid>/stat`; on macOS it is the text of `ps -o lstart=` (see `bind_macos`).
+//! field 22 of `/proc/<pid>/stat`; on macOS it is the text of `ps -o lstart=` (see `bind_macos`); on Windows it is the
+//! process creation time as a `FILETIME` number (see `bind_windows`).
 //!
 //! The config folder is the caller's `ROOT`, or else the process's own: `CLAUDE_CONFIG_DIR` when its environment has
 //! it, else `HOME` plus `/.claude`. Only those two variables (and on macOS `TZ`, `LC_ALL`, `LC_TIME` and `LANG`, which
-//! the start text depends on) are read, only from a process of the helper's own user, and never printed. The transcript is
-//! `<root>/projects/<folder>/<id>.jsonl`, found by name in each project folder.
+//! the start text depends on) are read, only from a process of the helper's own user, and never printed. On Windows no
+//! other process's environment is read: the folder is the helper's own `CLAUDE_CONFIG_DIR`, else `USERPROFILE` plus
+//! `\.claude`. The transcript is `<root>/projects/<folder>/<id>.jsonl`, found by name in each project folder.
 
 use crate::args::{self, is_uuid, number, plain_text};
 use crate::failure::Failure;
@@ -23,8 +25,15 @@ use std::path::{Path, PathBuf};
 
 #[path = "bind_macos.rs"]
 pub mod bind_macos;
+#[path = "bind_windows.rs"]
+pub mod bind_windows;
 
+/// The largest process id asked about: Linux's `pid_max` is at most 4194304 and macOS's pids are smaller, and a
+/// Windows one is a 32-bit number with no smaller limit.
+#[cfg(not(windows))]
 const LARGEST_PID: u64 = 4_194_304;
+#[cfg(windows)]
+const LARGEST_PID: u64 = u32::MAX as u64;
 const LARGEST_SESSION_FILE: u64 = 1 << 20;
 #[cfg(target_os = "linux")]
 const LARGEST_ENVIRONMENT: u64 = 1 << 20;
@@ -37,10 +46,26 @@ const CANT_TELL: &str = "can't tell";
 pub struct Proc {
     #[cfg(target_os = "linux")]
     root: PathBuf,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     own_uid: u32,
+    #[cfg(windows)]
+    own_user: bind_windows::UserSid,
 }
 
 impl Proc {
+    /// Where no system gives the facts about a process, there are none: `bind` then answers "can't tell".
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    pub fn system() -> Option<Self> {
+        None
+    }
+
+    /// This machine's processes, asked through the Windows API, for the helper's own user; none when that user cannot
+    /// be read.
+    #[cfg(windows)]
+    pub fn system() -> Option<Self> {
+        Some(Self { own_user: bind_windows::own_user()? })
+    }
+
     /// `/proc` of this machine, with the helper's own user read from `/proc/self`; none where `/proc` has no `self`.
     #[cfg(target_os = "linux")]
     pub fn system() -> Option<Self> {
@@ -159,6 +184,7 @@ fn variable<'a>(environment: &'a [u8], name: &str) -> Option<&'a str> {
 /// Claude Code's config folder as its environment names it: `CLAUDE_CONFIG_DIR` when set, else `.claude` under `HOME`.
 /// A value that is not an absolute folder is refused later, by `args::root` on `<root>/projects`, before any file under
 /// it is read.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn config_root(environment: &[u8]) -> Option<PathBuf> {
     match variable(environment, "CLAUDE_CONFIG_DIR") {
         Some(dir) => Some(PathBuf::from(dir)),
@@ -202,6 +228,16 @@ fn start_and_root(proc: &Proc, pid: u64, root: Option<&Path>) -> Option<(impl Fn
 #[cfg(target_os = "macos")]
 fn start_and_root(proc: &Proc, pid: u64, root: Option<&Path>) -> Option<(impl Fn(&str) -> bool, PathBuf)> {
     bind_macos::start_and_root(proc.own_uid, pid, root)
+}
+
+#[cfg(windows)]
+fn start_and_root(proc: &Proc, pid: u64, root: Option<&Path>) -> Option<(impl Fn(&str) -> bool, PathBuf)> {
+    bind_windows::start_and_root(&proc.own_user, pid, root)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+fn start_and_root(_proc: &Proc, _pid: u64, _root: Option<&Path>) -> Option<(impl Fn(&str) -> bool, PathBuf)> {
+    None::<(fn(&str) -> bool, PathBuf)>
 }
 
 /// The session and transcript of `pid`, or none when any fact is missing, disagrees or is ambiguous. `root` is the
