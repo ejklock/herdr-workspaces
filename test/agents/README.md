@@ -84,19 +84,54 @@ After the binding check, `herdr.sh` shows the chat on Claude Code's tab:
   `.git`, `node_modules` and the Rust build folders) to `/tmp/repo-copy`, links the mounted `node_modules` into it and
   runs `bin/install --without editor` there: the agents plugin is built (its build reads the types the running app
   wrote into its home) and installed into the scratch app home, with the helper from `build/agents/helper` (build it on
-  the host first, as for the binding check), and the Workspaces layout with the chat blocks is switched to again.
+  the host first, as for the binding check), and the Workspaces layout with the chat button is switched to again. A
+  probe mod (`pane-probe`, written by `herdr.sh` into the scratch app home only) runs in a tab of its own and logs what a
+  mod sees of the window (`focused()`, `panes()` and `agents()`) to `/tmp/pane-probe.log` each time it changes, since
+  the app's `status` names only the focused pane; the log is kept as `pane-probe.log` beside the shots.
+
+## The chat per pane
+
+Before the toggle in the tab bar, `herdr.sh` turns terminal panes into their chat and back with `chat.toggle` in six
+tabs: A, a terminal that printed its process id and 200 numbered lines (more than its terminal has rows) and then runs Pi
+(`pane-<side>`) or only sleeps and never redraws (`plain-<side>`), on the left of a shell B, on its right, and alone in
+its tab.
+
+- Each case logs the `panes()` rows of the tab and the focus (`focused()` and the app's `status`) before and after each
+  toggle, and every list of the tab's panes the probe saw on the way, and the log names the sequence the toggle uses.
+  With B beside it: `terminal.park` of A, `pane.split` "right" of the pane that took A's width with the `chat-view`
+  mod, `pane.focus` of the new chat pane, and `pane.swap` "left" of it when A stood first; back, `pane.close` of the
+  chat pane, `pane.focus` of the pane that took its width, `terminal.keep` "right", `pane.focus` of A's pane, and
+  `pane.swap` "left" of it when the chat pane stood first. Alone in its tab A is split first (`pane.split`, then
+  `terminal.park`), and back kept beside the chat pane before the chat pane closes. It also logs the `agents()` rows
+  of A while A is parked.
+- A click high on each side of the tab, read back through the probe's `focused()`, gives the order: with the chat on,
+  the chat pane must be where A was and B where it was; after the toggle back the order, the columns and rows `hc get`
+  reports for A and B, and A's process (`kill -0` on the id A printed) must be the same as before. A's first numbered
+  line is read back through `hc read --lines 500`: the run fails when the plain A had it before and not after, and logs
+  what the Pi A keeps. The log also gives A's columns and rows while parked (`hc get`): Herdr sizes a parked terminal
+  200x120, and Pi, which redraws itself on the resize, comes back without the lines above its screen, while the plain A
+  keeps all 200. The shots are
+  `pane-<left|right|alone>-1-before.png` and `plain-<left|right|alone>-1-before.png`, `-2-chat.png` and `-3-back.png`, and the log prints how many pixels differ
+  between the first and the last (the focus colour included).
+- With the Pi A on the left, B is focused and the chat's Terminal button clicked where the shots place it; the log says whether
+  the click focused the chat pane before `chat.toggle` arrived (the chat pane turns back into A) or not (B turns into its
+  chat, which is turned back), or that the click missed.
+- Any of these that does not hold fails the run.
 - It selects Claude Code's tab and saves the toggle in the tab bar idle (`shots/toggle-idle.png`) and with the pointer
   on it, tooltip showing (`shots/toggle-hover.png`). It then reads the window's accessibility tree (next section),
-  presses the toggle through it and waits until the chat's reader helper follows the transcript of
-  the session Claude Code is writing (`reader-helper follow` in the process list). It then runs `chat.toggle` to
-  hide the chat, waits until that helper no longer runs (the chat closes its follower when it hides), and runs
-  `chat.toggle` again until the helper follows once more. It saves `shots/claude-chat.png`
+  presses the toggle through it, which turns Claude Code's terminal pane into its chat pane, and waits until the chat's
+  reader helper follows the transcript of the session Claude Code is writing (`reader-helper follow` in the process
+  list). With the terminal parked it logs the `agents()` rows for it and saves `shots/sidebar-parked.png`; when a row
+  names a pane, it runs `pane.focus` with it, as the sidebar's agent card does on a click, and logs the answer. It then
+  runs `chat.toggle` on the chat pane, waits until that helper no longer runs (the chat pane closed), and runs
+  `chat.toggle` again on the terminal's pane, which the toggle focused, until the helper follows once more, logging the
+  focus after each. It saves `shots/claude-chat.png`
   once the chat stopped changing between two shots 300 ms apart: the person's prompt, the folded "Worked for" row
   and the reply.
 - It sends a second prompt with `hc send`, and saves `shots/claude-chat-2.png` once the chat settles again.
 - The step fails when the plugin does not build or install, the window reports errors after the install (a mod that
   cannot load shows there), the accessibility tree does not hold exactly one button named "Toggle chat", the helper
-  never follows the transcript, does not stop when the chat is hidden or stops following it later, or the second turn
+  never follows the transcript, does not stop when the chat pane closes or stops following it later, or the second turn
   adds fewer than 1000 changed pixels to the chat. The chat has no text the harness can read, so what it shows is read from
   the shots (by eye) and checked by the pixels that changed; the follower process proves it is bound to the right file.
 - The time the chat takes to show the reply is measured with the shots themselves: a Node loop polls the transcript every
@@ -111,7 +146,7 @@ After the binding check, `herdr.sh` shows the chat on Claude Code's tab:
 After the long conversation, `herdr.sh` drives the chat's input card with the keyboard and the accessibility tree:
 
 - The agents start through a small launcher that prints the OSC 7 folder sequence, and `/work` is a git repository on the branch `feat/input-card`, so Herdr knows the folder; the card's status line takes the branch from the pane's `branch`.
-- The chat is hidden and shown again with `chat.toggle`, because the clicks of the earlier steps took the keyboard from the field; the field takes it back when the chat is shown. The tree must hold a button named "Send". `shots/card-idle.png` shows the card idle and empty.
+- The chat pane is turned back into Claude Code's terminal and on again with `chat.toggle`, because the clicks of the earlier steps took the keyboard from the field; a new chat pane's field has it. The tree must hold a button named "Send". `shots/card-idle.png` shows the card idle and empty.
 - The keyboard types one line, Shift+Return, a second line (`shots/card-draft.png`), then Return. The step waits until Claude Code's transcript holds exactly one user line with both lines and the line break, and fails printing the user lines it did find. `shots/claude-chat-typed.png` must hold a two-line message bubble that the chat before it did not (the tallest bubble, read in the column at the content's right edge, is at least 45 px, where a one-line bubble is 31 px there; the reply alone adds none), and the card is empty again (`shots/card-idle-after-send.png`).
 - The keyboard types the held prompt of `replies.json` and Return. For that prompt (and no other) `serve.mjs` answers Claude Code with a shell call of `sleep 600`, so the turn stays open. The step waits until the tree holds one button named "Stop" (`shots/card-working.png`), presses it through the tree, and waits until the transcript holds "[Request interrupted by user" and the tree shows "Send" again in place of "Stop" (a "Stop" still in the tree fails; a tree that holds neither button, which it does at times, is logged and then checked in the pixels: after `shots/card-after-stop.png` the card's button place must read as in `shots/card-idle.png`, at most 50 differing pixels in a 50x50 area, and not as in `shots/card-working.png`, at least 200). `shots/claude-chat-interrupted.png` must hold the centred notice that the typed chat did not (at least 6 rows with ink between x 740 and 975 and none left of 735 or right of 980, which no message, code block or bubble makes). A turn stopped before the agent answered at all would be taken back into Claude Code's input box with no interrupt line, which is why the held reply is a tool call.
 - The button named "Shell mode" is pressed through the tree for `shots/card-shell.png` (the card marks the mode) and pressed again. The app's tree often stays empty for minutes, so when a press finds no button within 30 seconds the button is clicked where the shots place it, and the log says `shell mode: pressed through the accessibility tree` or `shell mode: the accessibility tree was empty, so the button was clicked`. A click proves nothing by itself, so after one the status line of `shots/card-shell.png` must differ from the one of `shots/card-after-stop.png` in at least 30 pixels (runs measured 65 to 345) or the run fails; the log prints the count as `card: shell mode changes N pixels of the status line`.
@@ -124,10 +159,11 @@ After the long conversation, `herdr.sh` drives the chat's input card with the ke
 After the shell-mode step `herdr.sh` attaches a file through the card's "+" button and sends it with text:
 
 - A 200x120 png is made in `/tmp/attach`. The button named "Attach files" is pressed through the tree, else the "+" is clicked where the shots place it (the log says `attach: pressed through the accessibility tree` or `attach: the accessibility tree was empty, so the button was clicked`), and the app opens its own file picker (`pickFiles`), which asks the desktop's FileChooser portal. The container has no desktop and no portal, so a stand-in (`/tmp/portal.py`, written by `herdr.sh` and run with `python3-dbus`, with the GLib main loop reached through `ctypes`) takes the portal's name on the session bus just before the click and answers `OpenFile` with that one file. Everything on the app's side of the portal, the picker call included, is the real one; the run prints the `OpenFile` request the app made (title, `multiple`, `accept_label`) and fails when there is none. No dialog window is shown, so nothing is typed into one, and a file dropped on the card is not driven: neither a drop nor a GTK dialog can be made from outside the app in this image.
-- `shots/card-attached.png` must differ from `shots/card-before-attach.png` in at least 400 pixels of the card's lower part (the run before the chip measured 767; the same card with no chip must differ in at most 100) (a chip pushes the status line and the field up and covers where they were), and the chip must still be there after the chat was hidden and shown (`shots/card-attached-draft.png`, taken with the text typed).
+- `shots/card-attached.png` must differ from `shots/card-before-attach.png` in at least 400 pixels of the card's lower part (the run before the chip measured 767; the same card with no chip must differ in at most 100) (a chip pushes the status line and the field up and covers where they were), and the chip must still be there after a click in the field gave it the keyboard back from the Attach button (`shots/card-attached-draft.png`, taken with the text typed). Turning the chat back into its terminal would close the chat pane, and the draft and its chip with it.
 - Before anything is sent the chip is removed: the button named "Remove photo.png" is pressed through the tree, else the x is clicked where the shots place it (`remove chip: ...`, with the same two logs). `shots/card-detached.png` must read as the card before the chip (at most 100 differing pixels, logged as `card: the chip is gone after it was removed`), and the file is attached again (`shots/card-attached-again.png`, the chip drawn again) for the send.
 - The text "Here is the picture." and Return send the message. The run waits for a user line of Claude Code's transcript that holds the text and prints how it holds the file: the run fails unless that line has an image block or the file's path in its text, and the log states which (`transcript: Claude Code kept N image block(s) and ... the path as text`). With Claude Code 2.1.351 the line is `[Image #1] Here is the picture.` with one image block and no path.
-- After the reply, `shots/card-after-attached-send.png` must read as the card before the chip again (at most 100 differing pixels), and the run ends on `errors: []`.
+- After the reply, `shots/card-after-attached-send.png` must read as the empty card after the typed message's reply (`shots/card-idle-after-send.png`, at most 100 differing pixels): both follow a finished turn, so their status lines say the same word, where the card before the chip followed the stopped turn. Claude Code's terminal is parked behind its chat pane and not seen, so its status stays "done" after a reply. The window must then report `errors: []`.
+- Last, the app is quit with Claude Code's chat pane open and started again. The log says what it restores: the `panes()` rows (read by a new probe tab), whether the chat pane is listed, whether a pane shows Claude Code's terminal, and, on a restored chat pane, what the toggle does (`shots/restart-after-toggle.png`). This step fails nothing.
 - The chip shows an icon, not the picture: the app's `image()` element loads only files inside its own folder (a probe with the same png inside the app folder drew; the file's absolute path, a `file://` path and a `../` path each drew nothing).
 
 ## The accessibility check

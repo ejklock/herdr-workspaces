@@ -172,7 +172,7 @@ export class ChatSession {
     }
   }
 
-  /** Ends everything the session started, as when the chat is hidden; the next `observe` starts over. */
+  /** Ends everything the session started, as when the chat pane closes; the next `observe` starts over. */
   hide(): void {
     this.detach();
   }

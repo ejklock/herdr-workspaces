@@ -23,6 +23,8 @@ function withoutSearch(text) {
 const shippedLayout = withoutSearch(repoLayout);
 
 const agentMods = ["chat", "chat-view", "usage"];
+// The agents plugin's mods that the layout names in a block of its own; a chat-view pane is split off at run time.
+const agentBlocks = ["chat", "usage"];
 
 // The layout without the blocks whose content names one of the mods, written the way the file is.
 function withoutMods(text, mods) {
@@ -110,7 +112,7 @@ import { execFileSync } from "node:child_process";
 if (process.env.STUB_BUILD_FAILS) process.exit(1);
 writeFileSync("build-ran", "yes");
 const out = "../../build/agents/mods/";
-for (const f of ["chat/chat/main.js", "chat/chat/tab-memory.js", "chat/look/palette.js", "chat-view/chat-view/main.js", "chat-view/chat-view/state.js", "chat-view/look/palette.js", "usage/usage/main.js", "usage/port/snapshot.js", "usage/reader/read.js"]) {
+for (const f of ["chat/chat/main.js", "chat/look/palette.js", "chat-view/chat-view/main.js", "chat-view/chat-view/state.js", "chat-view/look/palette.js", "usage/usage/main.js", "usage/port/snapshot.js", "usage/reader/read.js"]) {
   mkdirSync(out + f.split("/").slice(0, -1).join("/"), { recursive: true });
   writeFileSync(out + f, "built " + f);
 }
@@ -255,7 +257,7 @@ test("with no flag the workspaces, chat, chat-view, usage, editor, editor-files,
   assert.ok(existsSync(join(home, "mods", "usage", "mod.json")));
 });
 
-test("the installed layout puts the chat button and the usage block, which takes no room, right of the tabs and a main stack of the terminals and the chat view", () => {
+test("the installed layout puts the chat button and the usage block, which takes no room, right of the tabs, and the tab's panes alone in the main area with no chat view block", () => {
   const home = freshHome();
   const run = install(home, { installScript: stubRepo().script });
   assert.equal(run.status, 0, run.stderr);
@@ -268,13 +270,11 @@ test("the installed layout puts the chat button and the usage block, which takes
     ["usage", "usage", { px: 0 }],
   ]);
   assert.equal(bar.children[0].window_drag, true);
-  const stack = nodeById(installedLayout(home), "main-stack");
-  assert.equal(stack.type, "stack");
-  assert.equal(stack.active, "main");
-  assert.deepEqual(stack.children.map(child => [child.id, child.content.mod, child.content.tab]), [
-    ["main", undefined, "active"],
-    ["chat", "chat-view", undefined],
+  assert.equal(nodeById(installedLayout(home), "main-stack"), undefined);
+  assert.deepEqual(nodeById(installedLayout(home), "work-body").children.map(child => [child.id, child.type, child.content.mod, child.content.tab]), [
+    ["main", "block", undefined, "active"],
   ]);
+  assert.doesNotMatch(installedLayout(home), /"mod": "chat-view"/);
 });
 
 test("the installed layout swaps only the Files, Changes and Search mods to editor-files, editor-changes and editor-search", () => {
@@ -617,7 +617,7 @@ test("without editor the installed layout is valid JSON that differs from the so
   assert.equal(repoLayout.split("\n").length - installedLayout(home).split("\n").length, 7);
 });
 
-for (const mod of agentMods) {
+for (const mod of agentBlocks) {
   const anchor = `"mod": "${mod}"`;
 
   test(`a source layout naming the ${mod} mod twice is refused before anything is written`, () => {
@@ -647,10 +647,18 @@ test("without agents builds nothing of the agents plugin, copies no chat, chat-v
   assert.deepEqual(readdirSync(join(home, "mods")).sort(), ["editor", "editor-changes", "editor-diff", "editor-files", "editor-search", "workspaces"]);
   assert.equal(installedLayout(home), withEditorMods(withoutMods(repoLayout, agentMods)));
   assert.equal(nodeById(installedLayout(home), "chat-button"), undefined);
-  assert.equal(nodeById(installedLayout(home), "chat"), undefined);
   assert.equal(nodeById(installedLayout(home), "usage"), undefined);
   assert.deepEqual(nodeById(installedLayout(home), "tab-bar").children.map(child => child.id), ["tabs"]);
-  assert.deepEqual(nodeById(installedLayout(home), "main-stack").children.map(child => child.id), ["main"]);
+  assert.deepEqual(nodeById(installedLayout(home), "work-body").children.map(child => child.id), ["main"]);
+});
+
+test("a source layout that has no chat view block installs, with or without agents", () => {
+  for (const args of [[], ["--without", "agents"]]) {
+    const home = freshHome();
+    const run = install(home, { args, installScript: stubRepo().script });
+    assert.equal(run.status, 0, run.stderr);
+    assert.doesNotMatch(run.stderr, /chat-view/);
+  }
 });
 
 test("without editor and without agents together install only the workspaces mod on the shipped layout with neither the search, the chat nor the usage blocks", () => {

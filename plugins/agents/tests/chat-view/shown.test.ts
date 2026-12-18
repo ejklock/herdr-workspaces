@@ -2,73 +2,56 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { localMachines, machineToReach } from "../../src/chat-view/machines.ts";
 import { shownTerminalOf, type ShownInput } from "../../src/chat-view/shown.ts";
-import type { AgentRow, FocusRow, PaneRow } from "../../src/chat-view/state.ts";
+import type { TerminalRow } from "../../src/chat-view/state.ts";
 
-const pane = (over: Partial<PaneRow> = {}): PaneRow => ({
-  pane: "p7",
-  terminal: "t7",
-  tab: "tab-1",
-  focused: true,
-  status: null,
-  program: { name: "Claude Code", key: "claude", agent: true },
-  ...over,
-});
-const focus = (over: Partial<FocusRow> = {}): FocusRow => ({ tab: "tab-1", pane: "p7", terminal: "t7", agent: null, ...over });
-const agent = (over: Partial<AgentRow> = {}): AgentRow => ({ address: "t7", tab: "tab-1", status: "working", focused: true, program: { name: "Claude Code" }, ...over });
+const CLAUDE = { key: "claude", name: "Claude Code", agent: true };
+const row = (address: string, over: Partial<TerminalRow> = {}): TerminalRow => ({ address, turn: 3, program: CLAUDE, ...over });
 
 const input = (over: Partial<ShownInput> = {}): ShownInput => ({
-  focus: focus(),
-  agents: [],
-  panes: [pane()],
-  terminals: [{ address: "t7", turn: 3, program: { key: "claude" } }],
+  terminal: "t7",
+  terminals: [row("t7")],
   local: new Set(),
   ...over,
 });
 
 describe("the terminal the chat shows", () => {
-  it("is the focused pane's terminal, with the program Herdr detects in it and the turns it finished", () => {
+  it("is the terminal its props name, with the program Herdr detects in it and the turns it finished", () => {
     assert.deepEqual(shownTerminalOf(input()), { terminal: "t7", machine: null, local: true, programKey: "claude", turn: 3 });
   });
 
-  it("takes the program from the app's terminal list when the pane lists none", () => {
-    const shown = shownTerminalOf(input({ panes: [], focus: focus({ pane: null }) }));
-    assert.equal(shown?.programKey, "claude");
+  it("is the terminal its props name and not another one listed beside it", () => {
+    const terminals = [row("t3", { turn: 9, program: { key: "pi", name: "Pi", agent: true } }), row("t2", { turn: 1 })];
+    assert.deepEqual(shownTerminalOf(input({ terminal: "t2", terminals })), { terminal: "t2", machine: null, local: true, programKey: "claude", turn: 1 });
+  });
+
+  it("is nothing when its props name a terminal the app no longer lists", () => {
+    assert.equal(shownTerminalOf(input({ terminal: "t7", terminals: [row("t3")] })), undefined);
+  });
+
+  it("is nothing when its props name no terminal", () => {
+    assert.equal(shownTerminalOf(input({ terminal: undefined })), undefined);
   });
 
   it("counts no finished turn when the app's list carries none", () => {
-    const shown = shownTerminalOf(input({ terminals: [{ address: "t7", program: { key: "claude" } }] }));
-    assert.equal(shown?.turn, 0);
+    assert.equal(shownTerminalOf(input({ terminals: [{ address: "t7", program: CLAUDE }] }))?.turn, 0);
   });
 
-  it("names the terminal of the focused agent when the focus names none", () => {
-    const shown = shownTerminalOf(input({ focus: focus({ terminal: null, pane: null, agent: "t7" }), panes: [], agents: [agent()] }));
-    assert.equal(shown?.terminal, "t7");
-    assert.equal(shown?.programKey, "claude");
-  });
-
-  it("is nothing when nothing is focused or the focus names no terminal", () => {
-    assert.equal(shownTerminalOf(input({ focus: null })), undefined);
-    assert.equal(shownTerminalOf(input({ focus: focus({ terminal: null, pane: null }), panes: [] })), undefined);
-  });
-
-  it("has an empty program key for a terminal no list describes, which no adapter reads", () => {
-    const shown = shownTerminalOf(input({ terminals: [], panes: [pane({ program: { name: "?", key: "", agent: false } })] }));
-    assert.equal(shown?.programKey, "");
+  it("has an empty program key for a terminal whose row names no program, which no adapter reads", () => {
+    assert.equal(shownTerminalOf(input({ terminals: [{ address: "t7", program: null }] }))?.programKey, "");
   });
 
   it("is on another machine for an address with a machine's name, which is reached through herdr-core", () => {
-    const remote = shownTerminalOf(input({ focus: focus({ terminal: "box/t3", pane: "box/p3" }), panes: [pane({ pane: "box/p3", terminal: "box/t3" })], terminals: [{ address: "box/t3", turn: 1, program: { key: "claude" } }], local: new Set(["other"]) }));
+    const remote = shownTerminalOf(input({ terminal: "box/t3", terminals: [row("box/t3", { turn: 1 })], local: new Set(["other"]) }));
     assert.deepEqual(remote, { terminal: "box/t3", machine: "box", local: false, programKey: "claude", turn: 1 });
   });
 
   it("is on this computer for a machine that runs here through sh -c", () => {
-    const shown = shownTerminalOf(input({ focus: focus({ terminal: "acme/t3", pane: "acme/p3" }), panes: [pane({ pane: "acme/p3", terminal: "acme/t3" })], local: new Set(["acme"]) }));
+    const shown = shownTerminalOf(input({ terminal: "acme/t3", terminals: [row("acme/t3")], local: new Set(["acme"]) }));
     assert.deepEqual([shown?.machine, shown?.local], [null, true]);
   });
 
   it("waits for the list of machines before it names a terminal on one", () => {
-    const shown = shownTerminalOf(input({ focus: focus({ terminal: "box/t3", pane: "box/p3" }), panes: [pane({ pane: "box/p3", terminal: "box/t3" })], local: undefined }));
-    assert.equal(shown, undefined);
+    assert.equal(shownTerminalOf(input({ terminal: "box/t3", terminals: [row("box/t3")], local: undefined })), undefined);
   });
 
   it("does not wait for it for a terminal on this computer", () => {
