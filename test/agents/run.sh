@@ -12,11 +12,15 @@
 # `sidebar` starts Claude Code on a held turn in Herdr with this checkout's Workspaces layout and shows the sidebar's two
 # agent card styles in shots, the hover actions and the menu choice, to $AGENTS_OUT/sidebar (sidebar-proof.sh); it fails
 # when a check of the script's header fails.
-# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|sidebar>
+# `commands-probe` starts no Herdr: it runs the plugin's own code that asks Claude Code for its commands and lists a
+# folder's files, on a project with a command of its own and a git work tree, and checks the answers, that no transcript
+# is written and that the fake model server sees no request; the log goes to $AGENTS_OUT/commands-probe/probe.log
+# (commands-probe.sh).
+# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|sidebar|commands-probe>
 set -eu
 case ${1:-} in
-  claude|pi|opencode|herdr|pane|send|image|sidebar) mode=$1 ;;
-  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|sidebar>" >&2; exit 2 ;;
+  claude|pi|opencode|herdr|pane|send|image|sidebar|commands-probe) mode=$1 ;;
+  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|sidebar|commands-probe>" >&2; exit 2 ;;
 esac
 DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$DIR/../.." && pwd)
@@ -49,6 +53,8 @@ elif [ "$mode" = image ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/image-proof.sh || status=$?
 elif [ "$mode" = sidebar ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/sidebar-proof.sh || status=$?
+elif [ "$mode" = commands-probe ]; then
+  docker exec "$NAME" bash /agents/commands-probe.sh || status=$?
 else
   docker exec "$NAME" bash /agents/turn.sh "$mode" || status=$?
 fi

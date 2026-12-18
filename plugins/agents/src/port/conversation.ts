@@ -146,3 +146,25 @@ export interface ConversationSource {
   /** What the agent expects in front of a message to run it as a shell command rather than as a prompt. */
   readonly shellPrefix: string;
 }
+
+/** One command of an agent, as the agent's own list gives it. */
+export type AgentCommand = {
+  /** What follows the slash, such as `compact` or `qa-walkthrough:run`; never empty. */
+  name: string;
+  /** What the command does, in the agent's words; absent when the agent gives none. */
+  description?: string;
+  /** What the command takes after its name, such as `[name]`; absent when the agent gives none. */
+  argumentHint?: string;
+};
+
+/**
+ * What asking an agent for its commands came to: the commands in the agent's order, and the signed-in account's email
+ * when the answer carries it; or the reason the agent could not be asked or its answer not read.
+ */
+export type CommandsAnswer = { kind: "commands"; commands: readonly AgentCommand[]; email?: string } | { kind: "unknown"; reason: string };
+
+/**
+ * What listing an agent's working folder came to: the files' paths relative to the folder, and whether the list was cut
+ * for its size; or the reason the folder could not be listed.
+ */
+export type FilesAnswer = { kind: "files"; paths: readonly string[]; cut: boolean } | { kind: "unknown"; reason: string };
