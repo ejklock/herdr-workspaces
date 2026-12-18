@@ -14,6 +14,7 @@
 * [0042 — Image preview in the editor for a file on another computer](0042-image-preview-in-the-editor-for-a-file-on-another-computer.md) - open
 * [0043 — Usage plugin: each agent's usage through a port and one adapter per agent](0043-usage-plugin-each-agent-s-usage-through-a-port-and-one-adapter-per-agent.md) - open
 * [0046 — The TypeScript plugins compile into build outside their sources](0046-the-typescript-plugins-compile-into-build-outside-their-sources.md) - open
+* [0049 — Composer completes the agent's commands and files](0049-composer-completes-the-agent-s-commands-and-files.md) - open
 
 ## Closed
 
