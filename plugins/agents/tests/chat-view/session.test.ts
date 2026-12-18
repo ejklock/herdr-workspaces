@@ -974,6 +974,42 @@ describe("what the composer's menu lists for the shown terminal", () => {
     assert.deepEqual(await h.session.files(), { kind: "unknown", reason: "listing /work exited with 3" });
   });
 
+  it("gives the shown terminal's working folder from its description", async () => {
+    const h = harness();
+    await following(h);
+    assert.equal(h.session.folder(), "/work");
+  });
+
+  it("gives no working folder before the terminal is described, or when none is shown", async () => {
+    const h = harness();
+    assert.equal(h.session.folder(), undefined);
+    h.session.observe(observation());
+    assert.equal(h.session.folder(), undefined);
+    await settle();
+    assert.equal(h.session.folder(), "/work");
+    h.session.observe(observation(null));
+    assert.equal(h.session.folder(), undefined);
+  });
+
+  it("gives no working folder when the description names none", async () => {
+    for (const foreground of [{ pid: 4242, name: "claude", argv: ["claude"] }, { pid: 4242, name: "claude", argv: ["claude"], cwd: null }, { pid: 4242, name: "claude", argv: ["claude"], cwd: "" }, null]) {
+      const h = harness();
+      h.hcAnswer.foreground = foreground;
+      await following(h);
+      assert.equal(h.session.folder(), undefined);
+    }
+  });
+
+  it("gives the new working folder once the terminal's turn changes and it is described again", async () => {
+    const h = harness();
+    await following(h);
+    h.hcAnswer.foreground = { pid: 4242, name: "claude", argv: ["claude"], cwd: "/work/sub" };
+    h.hcAnswer.turn = 2;
+    h.session.observe(observation({ turn: 2 }));
+    await settle();
+    assert.equal(h.session.folder(), "/work/sub");
+  });
+
   it("never reports a change when it lists", async () => {
     const h = harness();
     await following(h);

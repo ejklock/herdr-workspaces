@@ -433,3 +433,146 @@ describe("when a list is read again", () => {
     assert.ok(given.menu.takeRead() !== undefined);
   });
 });
+
+describe("reading the commands for a shown terminal while the menu is closed", () => {
+  const withEmail = (email?: string, ...names: string[]): CommandsAnswer => ({ ...commandsAnswer(...names), ...(email === undefined ? {} : { email }) });
+
+  /** Shows the terminal with no trigger in the draft, asks for its commands and answers the read. */
+  const askAndAnswer = (given: ReturnType<typeof setup>, answer: CommandsAnswer): void => {
+    given.type("");
+    const read = given.menu.askCommands();
+    assert.ok(read !== undefined);
+    assert.equal(given.menu.finish(read, answer), true);
+  };
+
+  it("hands out one read of the commands for the shown terminal, and none while it runs", () => {
+    const { menu, type } = setup();
+    type("hello");
+    const read = menu.askCommands();
+    assert.deepEqual(read && { kind: read.kind, terminal: read.terminal }, { kind: "command", terminal: TERMINAL });
+    assert.equal(menu.askCommands(), undefined);
+    assert.equal(menu.view().kind, "closed");
+  });
+
+  it("hands out no read when no terminal is shown", () => {
+    const { menu } = setup();
+    menu.follow(undefined, "", 0);
+    assert.equal(menu.askCommands(), undefined);
+  });
+
+  it("keeps the email of the answer for that terminal", () => {
+    const given = setup();
+    assert.equal(given.menu.email(TERMINAL), undefined);
+    askAndAnswer(given, withEmail("me@example.com", "compact"));
+    assert.equal(given.menu.email(TERMINAL), "me@example.com");
+  });
+
+  it("keeps no email for an answer that carries none", () => {
+    const given = setup();
+    askAndAnswer(given, withEmail(undefined, "compact"));
+    assert.equal(given.menu.email(TERMINAL), undefined);
+  });
+
+  it("replaces the email with none when a later answer carries none", () => {
+    const given = setup();
+    askAndAnswer(given, withEmail("me@example.com", "compact"));
+    given.clock.advance(10 * MINUTE);
+    given.type("/");
+    const read = given.menu.takeRead();
+    assert.ok(read !== undefined);
+    given.menu.finish(read, withEmail(undefined, "compact"));
+    assert.equal(given.menu.email(TERMINAL), undefined);
+  });
+
+  it("keeps the email through a read that could not be answered", () => {
+    const given = setup();
+    askAndAnswer(given, withEmail("me@example.com", "compact"));
+    given.clock.advance(10 * MINUTE);
+    given.type("/");
+    const read = given.menu.takeRead();
+    assert.ok(read !== undefined);
+    given.menu.finish(read, { kind: "unknown", reason: "machine unreachable" });
+    assert.equal(given.menu.email(TERMINAL), "me@example.com");
+  });
+
+  it("lists the commands it read when the slash menu opens within 10 minutes, with no read", () => {
+    const given = setup();
+    askAndAnswer(given, withEmail("me@example.com", "compact", "clear"));
+    given.clock.advance(10 * MINUTE - SECOND);
+    given.type("/");
+    assert.equal(given.menu.takeRead(), undefined);
+    assert.deepEqual(namesOf(given.menu.view()), ["clear", "compact"]);
+  });
+
+  it("reads the commands again for the slash menu at 10 minutes", () => {
+    const given = setup();
+    askAndAnswer(given, withEmail("me@example.com", "compact"));
+    given.clock.advance(10 * MINUTE);
+    given.type("/");
+    assert.equal(given.menu.takeRead()?.kind, "command");
+  });
+
+  it("gives the slash menu no second read while the read for the closed menu runs, and lists its answer", () => {
+    const { menu, type } = setup();
+    type("");
+    const read = menu.askCommands();
+    assert.ok(read !== undefined);
+    type("/");
+    assert.equal(menu.takeRead(), undefined);
+    assert.deepEqual(menu.view(), { kind: "message", text: "Reading the commands…" });
+    menu.finish(read, commandsAnswer("compact"));
+    assert.deepEqual(namesOf(menu.view()), ["compact"]);
+  });
+
+  it("hands out the read once while the terminal stays shown, even when it could not be answered", () => {
+    const given = setup();
+    askAndAnswer(given, { kind: "unknown", reason: "machine unreachable" });
+    given.type("");
+    assert.equal(given.menu.askCommands(), undefined);
+  });
+
+  it("reads again for a terminal that is shown again after another, when its commands are not fresh", () => {
+    const given = setup();
+    askAndAnswer(given, { kind: "unknown", reason: "machine unreachable" });
+    given.type("", 0, "t2");
+    given.type("");
+    assert.equal(given.menu.askCommands()?.terminal, TERMINAL);
+  });
+
+  it("hands out no read for a terminal that is shown again after another while its commands are fresh", () => {
+    const given = setup();
+    askAndAnswer(given, withEmail("me@example.com", "compact"));
+    given.type("", 0, "t2");
+    given.type("");
+    assert.equal(given.menu.askCommands(), undefined);
+    assert.equal(given.menu.email(TERMINAL), "me@example.com");
+  });
+
+  it("drops the answer for a terminal that is no longer shown and keeps no email for it", () => {
+    const { menu, type } = setup();
+    type("");
+    const read = menu.askCommands();
+    assert.ok(read !== undefined);
+    type("", 0, "t2");
+    assert.equal(menu.finish(read, withEmail("me@example.com", "compact")), false);
+    assert.equal(menu.email(TERMINAL), undefined);
+    type("");
+    assert.equal(menu.email(TERMINAL), undefined);
+    assert.equal(menu.askCommands()?.terminal, TERMINAL, "the dropped answer ended that read");
+  });
+
+  it("keeps the email of each terminal apart", () => {
+    const given = setup();
+    askAndAnswer(given, withEmail("me@example.com", "compact"));
+    given.type("", 0, "t2");
+    assert.equal(given.menu.email("t2"), undefined);
+    assert.equal(given.menu.email(TERMINAL), "me@example.com");
+  });
+
+  it("forgets the email of a terminal that is closed", () => {
+    const given = setup();
+    askAndAnswer(given, withEmail("me@example.com", "compact"));
+    given.menu.retain(new Set(["t9"]));
+    assert.equal(given.menu.email(TERMINAL), undefined);
+  });
+});

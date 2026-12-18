@@ -133,8 +133,9 @@ const heardOpen = (answer: OpenAnswer): Heard => (answer.kind === "lines" ? { ki
  * The session asks `hc get` for the terminal only when it is first shown and when its turn changes, however often
  * `observe` is called, binds it, opens one follower on the transcript the binding names and feeds the follower's
  * answers to the conversation. Everything it starts ends when the chat hides, another terminal is shown or the
- * terminal closes. `commands` and `files` tell the composer's menu what the agent offers, from the same description;
- * only `files` of a terminal whose program has no adapter asks `hc get`, for the folder, when it is called.
+ * terminal closes. `commands` and `files` tell the composer's menu what the agent offers, and `folder` tells the card
+ * where the agent works, all from the same description; only `files` of a terminal whose program has no adapter asks
+ * `hc get`, for the folder, when it is called.
  */
 export class ChatSession {
   private readonly deps: SessionDeps;
@@ -252,6 +253,17 @@ export class ChatSession {
     const place = placeOf(shown, described);
     if (place.kind === "nowhere") return { kind: "unknown", reason: place.reason };
     return listFolderFiles(this.deps.exec, { on: place.on, folder: place.folder });
+  }
+
+  /**
+   * The folder the shown terminal's agent works in, as `hc get` last said it.
+   *
+   * @returns {string | undefined} The folder's path; undefined when no terminal is shown, it is not described yet or
+   *   the description names no folder.
+   */
+  folder(): string | undefined {
+    const folder = this.described?.foreground?.cwd;
+    return typeof folder === "string" && folder !== "" ? folder : undefined;
   }
 
   /** @returns {SessionState} What the chat draws now. */

@@ -2,7 +2,10 @@
 # Runs in the chat's Docker harness (run.sh composer): Claude Code on the fake model server in a Herdr terminal, in a
 # scratch folder that holds two project commands (`hello-there`, and `hello-world` for the arrow to move to) and a file
 # (`notes/plan.md`), with the chat shown beside it and the keyboard driven with xdotool, as a person types. It shows the
-# composer's completion menu on screen and checks three things.
+# composer's completion menu on screen and checks four things.
+#   0. The input card's bottom row shows a prompt line (an arrow, the folder's name, `git:(main)` and, when Claude Code's
+#      answer carries one, the account's email) in the room between the Shell mode button and the Send button: the shot
+#      holds ink there that does not fill the room. Its look is read from 00-prompt-line.png.
 #   1. A slash opens a menu of commands above the input card, with one row named `/hello-there` that sits higher in the
 #      window than the card's Send button. A down arrow moves the highlight, so the shot changes. Escape closes the menu.
 #   2. Typing again opens it, Enter picks the highlighted command and sends nothing, and a second Enter sends it. Claude
@@ -138,6 +141,42 @@ app_do chat.toggle > /dev/null
 wait_for "the chat's Send button" 60 card_idle || harness_fails "the chat shows no input card"
 xdotool windowfocus "$WINDOW"
 sleep 2
+
+echo "=== the prompt line sits in the bottom row between the left buttons and Send"
+# What the plugin's own commands read says about the account in this container, so the shot is read for the email part
+# only when the account makes the answer carry one.
+ACCOUNT_EMAIL=$(node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module - << 'JS'
+import { execFile } from "node:child_process";
+import { readClaudeCodeCommands } from "/repo/plugins/agents/src/adapters/claude-code/commands.ts";
+const exec = (command, args = [], options = {}) =>
+  new Promise((resolve, reject) => {
+    execFile(command, args, { timeout: options.timeout ?? 30000, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
+      if (error && typeof error.code !== "number") reject(error);
+      else resolve({ code: error ? error.code : 0, stdout, stderr });
+    });
+  });
+const claude = { pid: 1, name: "claude", argv: ["claude"], cwd: "/work" };
+const answer = await readClaudeCodeCommands(exec, { on: null, folder: "/work", foreground: claude });
+console.log(answer.kind === "commands" && answer.email !== undefined ? answer.email : "");
+JS
+)
+if [ -n "$ACCOUNT_EMAIL" ]; then echo "account: Claude Code's answer carries the email $ACCOUNT_EMAIL, so the line must end with it"; else echo "account: Claude Code's answer carries no email, so the line shows none"; fi
+SHELL_BOX=$(row_box "Shell mode" 5) || check_fails "no Shell mode button"
+read -r SHELL_X _ SHELL_W _ <<< "$SHELL_BOX"
+SEND_BOX=$(row_box Send 5) || check_fails "no Send button"
+read -r SEND_X ROW_Y SEND_W ROW_H <<< "$SEND_BOX"
+# The tree's extents are counted in the shot's own pixels.
+LINE_X=$((SHELL_X + SHELL_W + 8))
+LINE_W=$((SEND_X - 8 - LINE_X))
+LINE_Y=$ROW_Y
+echo "prompt line: the room between the buttons is $LINE_W px wide at x $LINE_X, y $LINE_Y, $ROW_H px high (Send ends at $((SEND_X + SEND_W)))"
+# ink_width <shot>: the width in pixels of what is drawn in that room, found by trimming the room's background away.
+ink_width() { convert "$SHOTS/$1" -crop "${LINE_W}x${ROW_H}+${LINE_X}+${LINE_Y}" +repage -fuzz 3% -trim -format '%w' info:; }
+shot 00-prompt-line.png
+INK=$(ink_width 00-prompt-line.png)
+[ "${INK:-0}" -gt 60 ] || check_fails "nothing is drawn between the left buttons and Send: its ink is ${INK:-0} px wide"
+[ "$INK" -lt "$LINE_W" ] || check_fails "the prompt line fills the whole room ($INK of $LINE_W px) and may be cut"
+echo "prompt line: $INK px of ink between the buttons, read from 00-prompt-line.png, which must show: ➜ work git:(main)${ACCOUNT_EMAIL:+ $ACCOUNT_EMAIL}"
 
 echo "=== the empty field shows its placeholder"
 shot 01-placeholder.png

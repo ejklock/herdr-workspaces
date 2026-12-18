@@ -1,7 +1,8 @@
 // The state of the composer's completion menu, all pure: whether it is open, what it lists, which row is highlighted, what
 // each key does to it, and when each terminal's lists are read again. The view follows the draft and the caret into it,
 // draws what `view()` says and does what `press()` answers; reading a list is the view's job, through the session, and
-// the answer comes back to `finish()`. Time is the clock's.
+// the answer comes back to `finish()`. The commands are also read when a terminal is first shown with the menu closed,
+// and the account's email that answer carries is kept for the terminal. Time is the clock's.
 import type { AgentCommand, CommandsAnswer, FilesAnswer } from "../port/conversation.ts";
 import { applyPick, rankCommands, rankFiles, triggerAt, type Trigger } from "./completions.ts";
 
@@ -47,7 +48,8 @@ export type MenuClock = { now(): number };
 /** What one terminal's list of a kind is: its last answer and when it came, and the read in flight if any. */
 type ListState<Answer> = { answer?: Answer | undefined; answeredAt?: number | undefined; token?: number | undefined };
 
-type TerminalLists = { commands: ListState<CommandsAnswer>; files: ListState<FilesAnswer> };
+/** A terminal's two lists, and the signed-in account's email the last commands answer carried, if any. */
+type TerminalLists = { commands: ListState<CommandsAnswer>; files: ListState<FilesAnswer>; email?: string | undefined };
 
 /** The trigger Escape closed the menu for, until another trigger or none takes its place. */
 type Dismissed = { terminal: string; kind: Trigger["kind"]; start: number };
@@ -75,6 +77,8 @@ export class CompletionMenu {
   private opened = false;
   private shownKind: Trigger["kind"] | undefined;
   private nextToken = 1;
+  /** Whether the commands read for the closed menu was handed out since the terminal was last shown. */
+  private commandsAsked = false;
 
   /** @param {MenuClock} clock - The time the freshness of the lists is told by. */
   constructor(clock: MenuClock) {
@@ -124,6 +128,35 @@ export class CompletionMenu {
     const kind = this.shownKind;
     if (!this.opened || terminal === undefined || kind === undefined) return undefined;
     this.opened = false;
+    return this.ticketFor(terminal, kind);
+  }
+
+  /**
+   * Hands out the commands read for the shown terminal without the menu being open, once for each time the terminal is
+   * shown: none when no terminal is shown, when it was handed out since the terminal was last shown, when the commands
+   * are fresh, or when a read of them is already in flight. The slash menu then finds the list ready.
+   *
+   * @returns {ReadTicket | undefined} The read to run; undefined when there is none.
+   */
+  askCommands(): ReadTicket | undefined {
+    const terminal = this.terminal;
+    if (terminal === undefined || this.commandsAsked) return undefined;
+    this.commandsAsked = true;
+    return this.ticketFor(terminal, "command");
+  }
+
+  /**
+   * The signed-in account's email, as the last commands answer of a terminal carried it.
+   *
+   * @param {string | undefined} terminal - The terminal asked about.
+   * @returns {string | undefined} The email; undefined when the answer carried none, none came, or no terminal is given.
+   */
+  email(terminal: string | undefined): string | undefined {
+    return terminal === undefined ? undefined : this.lists.get(terminal)?.email;
+  }
+
+  /** The read of a kind of list for a terminal, when the list is due and none is in flight; the read is then marked in flight. */
+  private ticketFor(terminal: string, kind: Trigger["kind"]): ReadTicket | undefined {
     const list = this.listOf(terminal, kind);
     if (list.token !== undefined || !this.isDue(list, kind)) return undefined;
     list.token = this.nextToken++;
@@ -131,8 +164,8 @@ export class CompletionMenu {
   }
 
   /**
-   * Takes the answer of a read `takeRead` handed out. The read ends with it, so the next opening may read again; the
-   * answer is kept only when its terminal is the one shown now.
+   * Takes the answer of a read `takeRead` or `askCommands` handed out. The read ends with it, so the next opening may
+   * read again; the answer is kept only when its terminal is the one shown now.
    *
    * @param {ReadTicket} ticket - The read the answer is for.
    * @param {CommandsAnswer | FilesAnswer} answer - What the read came to.
@@ -148,6 +181,7 @@ export class CompletionMenu {
     if (answer.kind === "commands" ? ticket.kind !== "command" : answer.kind === "files" && ticket.kind !== "file") return false;
     (list as ListState<CommandsAnswer | FilesAnswer>).answer = answer;
     list.answeredAt = this.clock.now();
+    if (answer.kind === "commands" && lists !== undefined) lists.email = answer.email;
     this.settle();
     return true;
   }
@@ -203,6 +237,7 @@ export class CompletionMenu {
   private leave(): void {
     this.dismissed = undefined;
     this.shownKind = undefined;
+    this.commandsAsked = false;
   }
 
   private listOf(terminal: string, kind: Trigger["kind"]): ListState<CommandsAnswer | FilesAnswer> {

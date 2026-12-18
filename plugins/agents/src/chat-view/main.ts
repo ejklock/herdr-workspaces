@@ -176,19 +176,20 @@ export default class ChatView extends View {
   }
 
   /**
-   * The terminal the completion menu is for: the one whose draft the field holds, while the chat draws its
-   * conversation and it is not in shell mode, where a slash starts a path and not a command. Undefined otherwise, and
-   * the menu is closed.
+   * The terminal the completion menu follows: the one whose draft the field holds, while the chat draws its
+   * conversation. Undefined otherwise, and the menu is closed.
    */
   private menuTerminal(): string | undefined {
     const terminal = this.fieldTerminal;
     if (terminal === undefined || terminal !== this.cardTerminal || this.session?.state().kind !== "conversation") return undefined;
-    return this.composer?.card(terminal, undefined).shell === true ? undefined : terminal;
+    return terminal;
   }
 
   /**
-   * Gives the menu the field's text and caret and the terminal as they are now, runs the read of a list it asks for,
-   * and asks for a redraw when what the menu shows changed. A selection counts as no caret: the menu closes.
+   * Gives the menu the field's text and caret and the terminal as they are now, runs the reads it asks for, the
+   * commands among them as soon as the terminal is shown, and asks for a redraw when what the menu shows changed. A
+   * selection counts as no caret: the menu closes. In shell mode a slash starts a path and not a command, so the menu
+   * is given no text and stays closed.
    *
    * @param {Context} cx - The context of the poll or the field's event.
    */
@@ -196,9 +197,10 @@ export default class ChatView extends View {
     const { field, menu } = this;
     if (field === undefined || menu === undefined) return;
     const range = field.selected_range();
-    menu.follow(this.menuTerminal(), field.value(), range.start === range.end ? range.end : 0);
-    const read = menu.takeRead();
-    if (read !== undefined) this.readList(read, cx);
+    const terminal = this.menuTerminal();
+    const shell = terminal !== undefined && this.composer?.card(terminal, undefined).shell === true;
+    menu.follow(terminal, shell ? "" : field.value(), range.start === range.end ? range.end : 0);
+    for (const read of [menu.takeRead(), menu.askCommands()]) if (read !== undefined) this.readList(read, cx);
     const shown = JSON.stringify(menu.view());
     if (shown === this.menuShown) return;
     this.menuShown = shown;
@@ -519,6 +521,9 @@ export default class ChatView extends View {
         status,
         permissionLabel: view.permissionLabel,
         branch: this.branch,
+        folder: this.session?.folder(),
+        email: menu.email(terminal),
+        mono: String(settings()["font_family"] ?? ""),
         press: cx => this.pressCard(cx),
         toggleShell: cx => this.toggleShell(cx),
         attach: () => this.chooseFiles(),
