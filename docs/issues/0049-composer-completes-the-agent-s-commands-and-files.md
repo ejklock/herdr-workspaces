@@ -2,7 +2,7 @@
 type: Issue
 title: Composer completes the agent's commands and files
 description: The chat view's composer opens a menu of the agent's commands on / and of its files on @, as t3code's composer does.
-status: open
+status: closed
 timestamp: 2026-12-18T22:20:06Z
 ---
 
