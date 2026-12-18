@@ -36,7 +36,7 @@ The sidebar's Agents list draws each agent as one 30px line (mods/workspaces/age
   - a missing branch or title leaves its slot empty and keeps the card at 78 px;
   - the machine name and the branch shrink with an ellipsis.
   In the Docker harness only Claude Code reports a status, so only its card is drawn there.
-- 2026-12-18 (owner, from four HTML prototypes) agent cards come in two styles, a Settings > Look option of the Workspaces layout: "Orb and live line" (default: an orb holding the agent's logo spins while it works and breathes while it waits for the person; the second line says what it does now; actions on hover) and "Activity cards" (cards in soft relief: the status in a pill, the current tool in a monospace well, a footer with space, machine and branch, and a bar that runs while it works). Not taken: a status rail on the left; cards grouped under Working / Waiting / Done headers.
+- 2026-12-18 (owner, from four HTML prototypes) agent cards come in two styles, chosen in the Agents section's menu of the Workspaces layout (Herdr's Settings window shows only Herdr's own settings): "Orb and live line" (default: an orb holding the agent's logo spins while it works and breathes while it waits for the person; the second line says what it does now; actions on hover) and "Activity cards" (cards in soft relief: the status in a pill, the current tool in a monospace well, a footer with space, machine and branch, and a bar that runs while it works). Not taken: a status rail on the left; cards grouped under Working / Waiting / Done headers.
 
 ### Acceptance
 
@@ -46,3 +46,5 @@ The sidebar's Agents list draws each agent as one 30px line (mods/workspaces/age
 
 - S1: agent cards in the Agents list, still grouped by status | files: mods/workspaces/agents.js, mods/workspaces/lib.js, mods/workspaces/lib.test.js, mods/workspaces/ (Lucide SVGs), README.md | after: none
 - S2: space cards in the Spaces list, once the owner settles their lines and size | files: mods/workspaces/spaces.js, mods/workspaces/lib.js | after: S1
+- S3: agent cards in two styles, "Orb and live line" (default) and "Activity cards", switched from the Agents menu; the live line shows the agent's title | files: mods/workspaces/agents.js, mods/workspaces/lib.js, mods/workspaces/lib.test.js, test/agents/sidebar-proof.sh, test/agents/run.sh | after: S1
+- S4: the agents plugin publishes each agent's current tool for the live line | files: plugins/agents/src/, mods/workspaces/lib.js | after: S3
