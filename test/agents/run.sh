@@ -24,7 +24,8 @@ docker run -d --name "$NAME" --init --network none \
   -v "$DIR:/agents:ro" -v "$REPO:/repo:ro" -v "$OUT:/out" "$IMAGE" sleep infinity >/dev/null
 status=0
 if [ "$mode" = herdr ]; then
-  docker exec "$NAME" bash /agents/herdr.sh || status=$?
+  # dbus-run-session: the app publishes its accessibility tree on a private session bus that herdr.sh then reads.
+  docker exec "$NAME" dbus-run-session -- bash /agents/herdr.sh || status=$?
 else
   docker exec "$NAME" bash /agents/turn.sh "$mode" || status=$?
 fi

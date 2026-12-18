@@ -3,11 +3,14 @@
 # Pi and OpenCode in Herdr terminals on their fake model servers, sends each the prompt with `hc send` and saves a shot
 # of each finished turn to /out/shots. Then it binds Claude Code's terminal to its session with the plugin's own code
 # (bind-check.mjs), clears the conversation and binds it again. Then it builds and installs the agents plugin from a
-# copy of the checkout, swaps Claude Code's tab to the chat with the toggle command, saves what the chat shows
-# (claude-chat.png), sends a second prompt with `hc send` and saves the chat again (claude-chat-2.png), after timing how
-# long the chat took to show the reply. It fails when a turn did not reach the tool result, a binding does not equal
-# the transcript Claude Code wrote, the chat does not follow Claude Code's transcript or does not draw the second turn,
-# or the window reports an error.
+# copy of the checkout, saves the chat toggle in the tab bar idle and hovered (toggle-idle.png, toggle-hover.png), finds
+# the toggle in the window's accessibility tree as the one button named "Toggle chat" and presses it through that tree to
+# swap Claude Code's tab to the chat, saves what the chat shows (claude-chat.png), sends a second prompt with `hc send`
+# and saves the chat again (claude-chat-2.png), after timing how long the chat took to show the reply. After the press it
+# hides and shows the chat once with the `chat.toggle` command. It fails when a
+# turn did not reach the tool result, a binding does not equal the transcript Claude Code wrote, the tree does not hold
+# exactly one such button, the chat does not follow Claude Code's transcript or does not draw the second turn, or the
+# window reports an error. Run it under `dbus-run-session` (run.sh does): the app publishes its tree on that session bus.
 set -euo pipefail
 # shellcheck source=agent-env.sh
 . /agents/agent-env.sh
@@ -55,6 +58,9 @@ node -e '
   const shared = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
   fs.writeFileSync(file, JSON.stringify({ ...shared, "frame.welcomed": "skipped" }));
 ' "$HERDR_APP_HOME/shared.json"
+# The app publishes its accessibility tree only while the session says assistive technology is on, and reads that when
+# it starts.
+timeout 30 python3 /agents/atspi.py enable
 setsid nohup "$H" > /tmp/app.log 2>&1 &
 wait_for "the app window" 60 "$H" status
 wait_for "a window with no dialog" 30 status_is 's.overlays.length === 0'
@@ -156,6 +162,11 @@ helper_follows() {
   pgrep -f -- "reader-helper follow .*$1.jsonl" > /dev/null
 }
 
+# helper_stopped <session id>: true while no reader helper follows that session's transcript.
+helper_stopped() {
+  ! helper_follows "$1"
+}
+
 # now_ms: the time in milliseconds since the epoch.
 now_ms() {
   echo $(( $(date +%s%N) / 1000000 ))
@@ -193,13 +204,55 @@ settled_shot() {
   return 1
 }
 
+# at_chat <x> <y>: moves the pointer to a place in the window (its position is read each time).
+at_chat() {
+  eval "$(xdotool getwindowgeometry --shell "$WINDOW")"
+  xdotool mousemove $((X + $1)) $((Y + $2))
+}
+
 DONE_TEXT=$(node -p 'require("/agents/replies.json").final.split("\n")[0]')
 CHAT_SESSION=$(basename "$SECOND" .jsonl)
-echo "=== chat: Claude Code's tab shown as its conversation"
+echo "=== chat: the toggle in the tab bar"
 $H do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
 wait_for "Claude Code's tab" 10 status_is "s.tab === \"$CLAUDE_TAB\""
-$H do chat.toggle > /dev/null
+# The toggle's centre: 22 px from the window's right edge and 20 px below its top. The shots show it idle, then hovered
+# with its tooltip; the pointer waits in the middle of the window otherwise.
+TOGGLE_X=$((WINDOW_W - 22))
+TOGGLE_Y=20
+wait_for "no dialog over the window" 10 status_is 's.overlays.length === 0'
+at_chat $((WINDOW_W / 2)) $((WINDOW_H / 2))
+sleep 1
+$H shot "$SHOTS/toggle-idle.png" > /dev/null
+echo "shot: toggle-idle.png"
+at_chat "$TOGGLE_X" "$TOGGLE_Y"
+sleep 1.5
+$H shot "$SHOTS/toggle-hover.png" > /dev/null
+echo "shot: toggle-hover.png"
+at_chat $((WINDOW_W / 2)) $((WINDOW_H / 2))
+
+echo "=== chat: Claude Code's tab shown as its conversation, by pressing the toggle in the accessibility tree"
+# The tree must hold exactly one button named "Toggle chat", and the point the shots aimed at must lie on it.
+if ! TOGGLE_BOX=$(timeout 30 python3 /agents/atspi.py find "Toggle chat"); then
+  echo "the accessibility tree does not hold exactly one button named \"Toggle chat\"" >&2
+  exit 1
+fi
+read -r BOX_X BOX_Y BOX_W BOX_H <<< "$TOGGLE_BOX"
+echo "accessibility: one button named \"Toggle chat\" at ${BOX_W}x${BOX_H}+${BOX_X}+${BOX_Y}"
+if [ "$TOGGLE_X" -lt "$BOX_X" ] || [ "$TOGGLE_X" -ge $((BOX_X + BOX_W)) ] || [ "$TOGGLE_Y" -lt "$BOX_Y" ] || [ "$TOGGLE_Y" -ge $((BOX_Y + BOX_H)) ]; then
+  echo "the toggle shots aimed at $TOGGLE_X,$TOGGLE_Y, outside the button's box ${BOX_W}x${BOX_H}+${BOX_X}+${BOX_Y}" >&2
+  exit 1
+fi
+timeout 30 python3 /agents/atspi.py press "Toggle chat"
 wait_for "the chat to follow Claude Code's transcript" 30 helper_follows "$CHAT_SESSION"
+# The toggle command is the other route to the same swap: it hides the chat, whose reader helper then stops following
+# the transcript (the chat closes its follower when it hides), and shows it again.
+$H do chat.toggle > /dev/null
+wait_for "the chat to stop following Claude Code's transcript once hidden" 30 helper_stopped "$CHAT_SESSION"
+$H do chat.toggle > /dev/null
+wait_for "the chat to follow Claude Code's transcript again" 30 helper_follows "$CHAT_SESSION"
+# The press leaves the window's idea of where the pointer is on the button, which keeps the button looking hovered
+# until the pointer really moves.
+at_chat $((WINDOW_W / 2 + 40)) $((WINDOW_H / 2))
 settled_shot "$SHOTS/claude-chat.png"
 echo "shot: claude-chat.png"
 
@@ -274,11 +327,6 @@ for number in 3 4 5 6 7; do
   sleep 1
 done
 settled_shot "$SHOTS/claude-chat-bottom.png"
-# at_chat <x> <y>: moves the pointer to a place in the window (its position is read each time).
-at_chat() {
-  eval "$(xdotool getwindowgeometry --shell "$WINDOW")"
-  xdotool mousemove $((X + $1)) $((Y + $2))
-}
 # first_hairline_y <png>: the y of the first row below the chat's header that is not white in the column 600 px from the left.
 first_hairline_y() {
   convert "$1" -crop 1x600+600+100 +repage -depth 8 txt:- | awk -F'[,:]' 'NR > 1 && $0 !~ /#FFFFFF/ { print $2 + 100; exit }'

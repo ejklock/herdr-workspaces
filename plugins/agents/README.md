@@ -121,6 +121,10 @@ The chat view (`src/chat-view/`) draws the conversation of the focused terminal.
 
 `test/agents/run.sh herdr` (see `test/agents/README.md`) proves it end to end in Docker: the chat beside a real Claude Code, with a shot of it.
 
+## The chat toggle
+
+The `chat` mod's toggle in the tab bar (`src/chat/main.ts`) is a `Button` from `gpui-base` named "Toggle chat" by `accessibility_label`, so a screen reader announces it and an AT-SPI test finds exactly one `button` with that name and presses it. Herdr applies `accessibility_label` only to `Button`, `Link` and `Checkbox`; on a plain `div` the label is dropped and the toggle has no accessibility node. Being a `Button`, it takes keyboard focus and activates on Enter and Space as well as on a click. Its tooltip is "Toggle chat" followed by the keys bound to `chat.toggle`, and a highlight behind the icon eases between idle, showing and hovered. `test/agents/run.sh herdr` finds it by name in the accessibility tree and presses it, then drives the `chat.toggle` command to hide and show the chat again.
+
 ## Credits
 
 - Heeler (<https://github.com/ZingerLittleBee/Heeler>, Apache-2.0): the rules for which Claude Code lines belong to the conversation, how a compaction joins the chain, and how the lines of one message and the results of parallel calls are recovered, learned from its `ClaudeChainResolver` and `ClaudeTranscriptRecord` and their tests. For the chat view's look and behavior, taken as proportions and behavior and not as code or assets: the person's trailing bubble, the agent's text without a bubble, the one-line tool row with a chevron that turns, the "Worked for" separator and the centered content column (`Sources/Heeler/Chat/Timeline/ChatRowView.swift`, `ChatMarkdownView.swift`); a list that follows its end on every update, and keeps the reader's place when older history arrives above (`ChatTimelineController.swift`, its scroll-anchor comment and content insets); a button that jumps to the latest row, and 0.2 s easing for what opens and closes (`ChatTimelineView.swift`, `ChatTimelineController.swift`).
