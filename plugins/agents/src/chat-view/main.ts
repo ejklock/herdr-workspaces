@@ -1,9 +1,10 @@
-// The chat that replaces a tab's main area: for the focused terminal it binds the agent's session, follows its
-// transcript and draws the conversation as it grows; for any other agent it names the agent and says what it can show.
+// A chat pane, which stands in a terminal pane's place: for the terminal its props name it binds the agent's session,
+// follows its transcript and draws the conversation as it grows; for any other agent it names the agent and says what
+// it can show. It never follows the focus, and its life ends with its pane.
 import { View, div, svg } from "gpui-kit";
 import type { Context, AsyncContext, Element } from "gpui-kit";
 import { ScrollHandle, TextareaState, v_flex, h_flex } from "gpui-base";
-import { agents, appHome, exec, focused, hc, knownAgents, nextCommand, panes, pickFiles, readTextFile, run, settings, terminals, theme } from "herdr";
+import { agents, appHome, exec, hc, knownAgents, panes, pickFiles, props, readTextFile, run, settings, terminals, theme } from "herdr";
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, PULSE } from "../look/motion.ts";
 import { Palette } from "../look/palette.ts";
 import { createHelperRunners } from "../helper/runner.ts";
@@ -18,10 +19,8 @@ import { ConversationRows, Disclosure } from "./rows.ts";
 import { ScrollFollow } from "./scroll.ts";
 import { ChatSession, type SessionState } from "./session.ts";
 import { shownTerminalOf } from "./shown.ts";
-import { chatStateOf, statusOfTerminal, type ChatState, type Status } from "./state.ts";
+import { chatStateOf, statusOfTerminal, type ChatState, type Status, type StatusLists, type TerminalRow } from "./state.ts";
 
-/** Sent by the toggle block when the terminals take the main area back, so the next showing starts its entrance anew. */
-const HIDDEN = "hidden";
 const SIDE_PADDING = 16;
 const DOT = 7;
 const BODY_TEXT = 14;
@@ -39,10 +38,32 @@ const EMPTY_CONVERSATION = "No messages yet";
 
 type Unlinked = Extract<ChatState, { kind: "unlinked" }>;
 
+/**
+ * The app's terminal list, as the rows the chat view reads.
+ *
+ * @returns {TerminalRow[]} Each terminal's address, finished turns, status word and program, parked ones included.
+ */
+const liveTerminals = (): TerminalRow[] =>
+  terminals().map(row => ({ address: String(row["address"]), turn: row["turn"], status: row["status"], program: row["program"] }));
+
+/**
+ * The lists a terminal's status is read from, as the app reports them now.
+ *
+ * @returns {StatusLists} The agents, the panes and the terminals.
+ */
+const statusLists = (): StatusLists => ({ agents: agents(), panes: panes(), terminals: liveTerminals() });
+
 export default class ChatView extends View {
   private entered = false;
-  /** True until the chat is laid out, and again once the terminals take the area back: nothing is followed meanwhile. */
+  /** True until the chat is laid out: nothing is followed before. */
   private hidden = true;
+  /** The terminal this chat pane was opened for, from its props; undefined when the props name none. */
+  private terminal: string | undefined;
+  /**
+   * The git branch of the terminal's folder, read from the terminal's pane: once when the chat pane opens, before the
+   * terminal is parked, and again only while a pane shows the terminal; null until a pane named one.
+   */
+  private branch: string | null = null;
   private agentPrograms: ReadonlySet<string> = new Set();
   private local: ReadonlySet<string> | undefined;
   private session: ChatSession | undefined;
@@ -71,6 +92,10 @@ export default class ChatView extends View {
   private focusPending = true;
 
   override init(_props: unknown, cx: AsyncContext): void {
+    // A pane split off with a mod hands its props to props(), not to init.
+    const named: unknown = props()?.terminal;
+    this.terminal = typeof named === "string" && named !== "" ? named : undefined;
+    this.readBranch();
     this.scroll = ScrollHandle.new();
     this.field = this.newField();
     this.composer = new Composer({
@@ -93,26 +118,16 @@ export default class ChatView extends View {
       this.local = localMachines(listing);
       cx.notify();
     });
-    cx.spawn(async cx => {
-      for (;;) {
-        if ((await nextCommand()) === HIDDEN) {
-          this.entered = false;
-          this.hidden = true;
-          this.session?.hide();
-          this.follow.reset();
-          this.jump = false;
-          this.anchor = undefined;
-          this.field?.blur();
-          this.fieldTerminal = undefined;
-          this.focusPending = true;
-          cx.notify();
-        }
-      }
-    });
     cx.timer.every(SCROLL_POLL_MS, cx => {
       this.syncField();
       this.watchScroll(cx);
     });
+  }
+
+  /** Takes the branch from the pane that shows the terminal, when one does; a parked terminal keeps the branch read last. */
+  private readBranch(): void {
+    const pane = panes().find(row => row.terminal !== null && row.terminal === this.terminal);
+    if (pane !== undefined) this.branch = pane.branch;
   }
 
   override close(): void {
@@ -179,7 +194,7 @@ export default class ChatView extends View {
     const state = this.session?.state();
     const terminal = this.targetTerminal();
     if (terminal === undefined || state?.kind !== "conversation") return;
-    void this.composer?.press(terminal, statusOfTerminal(terminal, agents(), panes()), state.shellPrefix);
+    void this.composer?.press(terminal, statusOfTerminal(terminal, statusLists()), state.shellPrefix);
     cx.notify();
   }
 
@@ -188,7 +203,7 @@ export default class ChatView extends View {
     const state = this.session?.state();
     const terminal = this.targetTerminal();
     if (terminal === undefined || state?.kind !== "conversation") return;
-    void this.composer?.submit(terminal, statusOfTerminal(terminal, agents(), panes()), state.shellPrefix);
+    void this.composer?.submit(terminal, statusOfTerminal(terminal, statusLists()), state.shellPrefix);
     cx.notify();
   }
 
@@ -308,9 +323,10 @@ export default class ChatView extends View {
 
   render(): Element {
     const palette = new Palette(theme());
-    const chat = chatStateOf({ focus: focused(), agents: agents(), panes: panes(), agentPrograms: this.agentPrograms });
-    const live = terminals().map(row => ({ address: String(row["address"]), turn: row["turn"], program: row["program"] }));
-    const shown = shownTerminalOf({ focus: focused(), agents: agents(), panes: panes(), terminals: live, local: this.local });
+    this.readBranch();
+    const live = liveTerminals();
+    const chat = chatStateOf({ terminal: this.terminal, agents: agents(), terminals: live, agentPrograms: this.agentPrograms });
+    const shown = shownTerminalOf({ terminal: this.terminal, terminals: live, local: this.local });
     const open = new Set(live.map(row => row.address));
     this.session?.observe({ shown: this.hidden ? undefined : shown, open });
     this.composer?.forgetClosed(open);
@@ -397,7 +413,7 @@ export default class ChatView extends View {
     const { field, composer } = this;
     const terminal = this.targetTerminal();
     if (field === undefined || composer === undefined || terminal === undefined) return [];
-    const status = statusOfTerminal(terminal, agents(), panes());
+    const status = statusOfTerminal(terminal, statusLists());
     return [
       drawCard({
         palette,
@@ -405,7 +421,7 @@ export default class ChatView extends View {
         card: composer.card(terminal, status),
         status,
         permissionLabel: view.permissionLabel,
-        branch: panes().find(pane => pane.terminal === terminal)?.branch ?? null,
+        branch: this.branch,
         press: cx => this.pressCard(cx),
         toggleShell: cx => this.toggleShell(cx),
         attach: () => this.chooseFiles(),

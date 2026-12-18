@@ -93,7 +93,7 @@ check_layout() {
   check_layout_file "$layout_target" && check_layout_file "$earlier_layout"
 }
 
-# The sidebar's Files, Changes and Search view blocks and the tab bar each name one mod and Herdr has no fallback, so the choice is made at install; the Search block has no shipped mod and is left out without the editor, and the two chat blocks and the usage block are left out without the agents plugin.
+# The sidebar's Files, Changes and Search view blocks and the tab bar each name one mod and Herdr has no fallback, so the choice is made at install; the Search block has no shipped mod and is left out without the editor, and the chat button block and the usage block are left out without the agents plugin. The chat view has no block: the chat button splits it into a tab as a pane.
 # Only the block's own "mod" value is rewritten; the anchor must match exactly once, and an unreadable
 # source counts as no match.
 source_layout="$repo/layouts/Workspaces.json"
@@ -102,7 +102,6 @@ changes_anchor='"mod": "changes"'
 tabs_anchor='"mod": "tabs"'
 search_anchor='"mod": "search"'
 chat_anchor='"mod": "chat"'
-chat_view_anchor='"mod": "chat-view"'
 usage_anchor='"mod": "usage"'
 
 check_one_anchor() {
@@ -113,7 +112,7 @@ check_one_anchor() {
 }
 
 check_anchor() {
-  check_one_anchor "$anchor" && check_one_anchor "$changes_anchor" && check_one_anchor "$tabs_anchor" && check_one_anchor "$search_anchor" && check_one_anchor "$chat_anchor" && check_one_anchor "$chat_view_anchor" && check_one_anchor "$usage_anchor"
+  check_one_anchor "$anchor" && check_one_anchor "$changes_anchor" && check_one_anchor "$tabs_anchor" && check_one_anchor "$search_anchor" && check_one_anchor "$chat_anchor" && check_one_anchor "$usage_anchor"
 }
 
 wanted() {
@@ -167,9 +166,9 @@ copy_layout() {
   for listed in "$home/layouts"/*; do
     if [ "${listed##*/}" = 'workspaces.json' ]; then rm -f "$earlier_layout"; break; fi
   done
-  # The Search block needs the editor's mod and the chat and usage blocks the agents plugin's, so each goes when its
-  # plugin is skipped.
-  cat "$source_layout" | unless "$with_editor" "$search_anchor" | unless "$with_agents" "$chat_view_anchor" | unless "$with_agents" "$chat_anchor" |
+  # The Search block needs the editor's mod and the chat button and usage blocks the agents plugin's, so each goes when
+  # its plugin is skipped.
+  cat "$source_layout" | unless "$with_editor" "$search_anchor" | unless "$with_agents" "$chat_anchor" |
     unless "$with_agents" "$usage_anchor" |
     sed -e "s/\"mod\": \"tabs\"/\"mod\": \"$tabs_mod\"/" \
       -e "s/\"mod\": \"files\"/\"mod\": \"$files_mod\"/" -e "s/\"mod\": \"changes\"/\"mod\": \"$changes_mod\"/" -e "s/\"mod\": \"search\"/\"mod\": \"$search_mod\"/" > "$layout_target"

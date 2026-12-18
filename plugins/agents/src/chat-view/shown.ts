@@ -1,16 +1,12 @@
 // Which terminal the chat shows and what the session needs to know about it, read from Herdr's lists.
 import { machineToReach } from "./machines.ts";
 import type { ShownTerminal } from "./session.ts";
-import { focusedAgent, focusedPane, type AgentRow, type FocusRow, type PaneRow } from "./state.ts";
-
-/** The part of one entry of the app's terminal list the chat view reads: its address, its finished turns and its program. */
-export type TerminalRow = { address: string; turn?: unknown; program?: { key?: unknown } | null };
+import { programOf, type TerminalRow } from "./state.ts";
 
 /** What the chat view reads from the app to name the terminal it shows. */
 export type ShownInput = {
-  focus: FocusRow | null;
-  agents: readonly AgentRow[];
-  panes: readonly PaneRow[];
+  /** The terminal the chat pane was opened for, from its props; undefined when the props name none. */
+  terminal: string | undefined;
   terminals: readonly TerminalRow[];
   /** The machines that run on this computer; undefined until the list has been read. */
   local: ReadonlySet<string> | undefined;
@@ -28,22 +24,19 @@ const machineOf = (address: string): string | null => {
 };
 
 /**
- * The terminal the person is in, with where its helper runs, the program Herdr detects in it and the turns it finished.
+ * The terminal the chat pane was opened for, whichever pane has the focus, with where its helper runs, the program
+ * Herdr detects in it and the turns it finished.
  *
- * @param {ShownInput} input - The app's focus, agents, panes, terminals and the machines that run here.
- * @returns {ShownTerminal | undefined} The terminal; undefined when the focus names none, and, for a terminal on
- *   another machine, until the list of machines that run on this computer is known.
+ * @param {ShownInput} input - The terminal the props name, the app's terminals and the machines that run here.
+ * @returns {ShownTerminal | undefined} The terminal; undefined when the props name none or the app no longer lists it,
+ *   and, for a terminal on another machine, until the list of machines that run on this computer is known.
  */
-export function shownTerminalOf({ focus, agents, panes, terminals, local }: ShownInput): ShownTerminal | undefined {
-  if (focus === null) return undefined;
-  const pane = focusedPane(focus, panes);
-  const terminal = pane?.terminal ?? focus.terminal ?? focusedAgent(focus, agents)?.address;
-  if (terminal === undefined || terminal === null) return undefined;
+export function shownTerminalOf({ terminal, terminals, local }: ShownInput): ShownTerminal | undefined {
+  if (terminal === undefined) return undefined;
+  const row = terminals.find(candidate => candidate.address === terminal);
+  if (row === undefined) return undefined;
   const on = machineOf(terminal);
   if (on !== null && local === undefined) return undefined;
   const machine = machineToReach(on, local ?? new Set());
-  const row = terminals.find(candidate => candidate.address === terminal);
-  const key = row?.program?.key;
-  const programKey = pane?.terminal === terminal ? pane.program.key : typeof key === "string" ? key : "";
-  return { terminal, machine, local: machine === null, programKey, turn: typeof row?.turn === "number" ? row.turn : 0 };
+  return { terminal, machine, local: machine === null, programKey: programOf(row)?.key ?? "", turn: typeof row.turn === "number" ? row.turn : 0 };
 }
