@@ -2,12 +2,13 @@
 # Runs Claude Code, Pi or OpenCode for one real turn in the chat's Docker harness, offline, against a fake model server
 # that answers with canned replies (replies.json): the agent calls its shell tool once, then writes the final text.
 # Each agent's own transcript goes to $AGENTS_OUT/transcripts; `herdr` starts all three in Herdr terminals instead and
-# saves a shot of each finished turn to $AGENTS_OUT/shots.
-# usage: sh test/agents/run.sh <claude|pi|opencode|herdr>
+# saves a shot of each finished turn to $AGENTS_OUT/shots. `pane` starts no agent: it tries, in Herdr, whether a mod pane
+# can take a terminal pane's place and give it back, and logs what Herdr answered to $AGENTS_OUT/pane (pane-proof.sh).
+# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane>
 set -eu
 case ${1:-} in
-  claude|pi|opencode|herdr) mode=$1 ;;
-  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr>" >&2; exit 2 ;;
+  claude|pi|opencode|herdr|pane) mode=$1 ;;
+  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane>" >&2; exit 2 ;;
 esac
 DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$DIR/../.." && pwd)
@@ -26,6 +27,8 @@ status=0
 if [ "$mode" = herdr ]; then
   # dbus-run-session: the app publishes its accessibility tree on a private session bus that herdr.sh then reads.
   docker exec "$NAME" dbus-run-session -- bash /agents/herdr.sh || status=$?
+elif [ "$mode" = pane ]; then
+  docker exec "$NAME" dbus-run-session -- bash /agents/pane-proof.sh || status=$?
 else
   docker exec "$NAME" bash /agents/turn.sh "$mode" || status=$?
 fi
