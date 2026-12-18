@@ -5,6 +5,8 @@
   call (`echo fake-tool-ok`), its result and a final text. It holds the container's working folder (`/work`) and no
   host path, user name or key (checked with `grep`). The file is exactly what Claude Code wrote, bookkeeping lines and all: the reader helper filters it on the way to the
   adapter, and the tests that run the helper say so.
+- `harness-edit.jsonl` was written the same way, by the edit turn of the same run: a `Write` that creates `/work/notes.txt`
+  and an `Edit` of one line in it, each result line with Claude Code's `toolUseResult` (the Edit's `structuredPatch`).
 - Every other file was written by hand, one per deciding case, in the line shapes the file above and the performance
   generator (`test/perf/generate.mjs`) show. They keep only the fields the adapter reads.
   - `linear.jsonl`: three question and answer turns in one chain.

@@ -19,6 +19,7 @@ import type {
   Turn,
   TurnItem,
 } from "../../port/conversation.ts";
+import { recordOf, toolViewOf, type CallRecord } from "./tool-views.ts";
 
 /** What the adapter can be given in place of its defaults. */
 export type ConversationOptions = {
@@ -28,8 +29,8 @@ export type ConversationOptions = {
 
 type Fields = Record<string, unknown>;
 
-/** The result of a tool call, as one line of the transcript carries it. */
-type ResultOf = { callId: string; result: ToolResult };
+/** The result of a tool call, as one line of the transcript carries it, with the record Claude Code wrote beside it. */
+type ResultOf = { callId: string; result: ToolResult; record: CallRecord | undefined };
 
 /** What a compaction boundary says about the lines it kept, so the chain can run through them. */
 type Compaction = {
@@ -199,8 +200,10 @@ function textItem(id: string, block: Fields): AgentTextItem[] {
 
 function callItem(id: string, block: Fields): ToolCallItem[] {
   if (!isName(block.id) || !isName(block.name)) return [];
-  const input = reviveInput(block.input);
-  return [{ kind: "tool-call", id, callId: block.id, name: block.name, input: isFields(input) ? input : {}, result: null }];
+  const revived = reviveInput(block.input);
+  const input = isFields(revived) ? revived : {};
+  const view = toolViewOf({ name: block.name, input }, { result: null, record: undefined });
+  return [{ kind: "tool-call", id, callId: block.id, name: block.name, input, result: null, view }];
 }
 
 /** The items of one block of an assistant line; reasoning and blocks of an unknown type have none. */
@@ -213,15 +216,18 @@ function agentItem(id: string, block: unknown): TurnItem[] {
 /** The blocks of an assistant line as items, in block order. */
 const agentItems = (uuid: string, blocks: readonly unknown[]): TurnItem[] => blocks.flatMap((block, index) => agentItem(`${uuid}:${index}`, block));
 
-/** The results of the tool calls a user line answers. */
-function resultsOf(blocks: readonly unknown[]): ResultOf[] {
-  const results: ResultOf[] = [];
-  for (const block of blocks) {
-    if (!isFields(block) || block.type !== "tool_result" || !isName(block.tool_use_id)) continue;
+/**
+ * The results of the tool calls a user line answers. The line's `toolUseResult` is Claude Code's record of the one call
+ * it answers, so what a view reads of it goes with the result only when the line answers exactly one; a line answering
+ * more leaves each call's view to its input. Only the parsed fields are kept, never the record itself.
+ */
+function resultsOf(blocks: readonly unknown[], recorded: unknown): ResultOf[] {
+  const answers = blocks.filter((block): block is Fields & { tool_use_id: string } => isFields(block) && block.type === "tool_result" && isName(block.tool_use_id));
+  const record = answers.length === 1 ? recordOf(reviveInput(recorded)) : undefined;
+  return answers.map(block => {
     const { body, images } = readContent(block.content);
-    results.push({ callId: block.tool_use_id, result: { body, isError: block.is_error === true, images } });
-  }
-  return results;
+    return { callId: block.tool_use_id, result: { body, isError: block.is_error === true, images }, record };
+  });
 }
 
 /** The person's own words are left out of a line the harness or a tool wrote on their behalf. */
@@ -266,7 +272,7 @@ function personItems(uuid: string, blocks: readonly unknown[]): TurnItem[] {
 /** What a user line adds: the person's message (or a notice) and the results of tool calls. */
 function readUser(line: Fields, uuid: string): { items: TurnItem[]; results: ResultOf[] } {
   const blocks = blocksOf(messageOf(line).content);
-  return { items: writtenForThePerson(line) ? personItems(uuid, blocks) : [], results: resultsOf(blocks) };
+  return { items: writtenForThePerson(line) ? personItems(uuid, blocks) : [], results: resultsOf(blocks, line.toolUseResult) };
 }
 
 function compactionNotice(line: Fields, uuid: string): TurnItem[] {
@@ -525,14 +531,19 @@ function withoutDuplicateBlocks(nodes: readonly Node[], walked: ReadonlyMap<stri
   });
 }
 
+/** A call with its result, and its view read anew from the result and Claude Code's record of it. */
+function answered(call: ToolCallItem, answer: ResultOf | undefined): ToolCallItem {
+  return answer === undefined ? call : { ...call, result: answer.result, view: toolViewOf(call, answer) };
+}
+
 /** Puts an item in the open turn, after a person's message starts a new one (or when no turn is open yet); a call gets its result. */
-function place(drafts: Draft[], node: Node, item: TurnItem, results: ReadonlyMap<string, ToolResult>): void {
+function place(drafts: Draft[], node: Node, item: TurnItem, results: ReadonlyMap<string, ResultOf>): void {
   let open = drafts.at(-1);
   if (open === undefined || item.kind === "person") {
     open = { id: item.id, items: [], startedAt: node.at, endedAt: node.at, ended: false };
     drafts.push(open);
   }
-  open.items.push(item.kind === "tool-call" ? { ...item, result: results.get(item.callId) ?? null } : item);
+  open.items.push(item.kind === "tool-call" ? answered(item, results.get(item.callId)) : item);
 }
 
 /**
@@ -692,8 +703,8 @@ export class ClaudeCodeConversation implements ConversationSource {
 
   private draw(): readonly Turn[] {
     const nodes = this.chain();
-    const results = new Map<string, ToolResult>();
-    for (const node of nodes) for (const { callId, result } of node.results) results.set(callId, result);
+    const results = new Map<string, ResultOf>();
+    for (const node of nodes) for (const answer of node.results) results.set(answer.callId, answer);
     const drafts: Draft[] = [];
     for (const node of nodes) {
       for (const item of node.items) place(drafts, node, item, results);

@@ -30,4 +30,14 @@ const lastUserText = (req) => {
 if (replies.held && replies.held.toolCalls[agent]) {
   mock.on((req) => req.tools.length > 0 && lastUserText(req).includes(replies.held.prompt), { toolCalls: [replies.held.toolCalls[agent]] });
 }
+// The edit prompt gets its calls one at a time, in order: a request that already carries n tool results gets call n, so
+// a later call can rely on what an earlier one did (an Edit needs the file a Write made). Then it gets its own final text.
+const edit = replies.edit;
+const editCalls = edit?.calls?.[agent];
+if (editCalls) {
+  const toolResults = (req) => req.messages.filter((m) => m.role === "tool").length;
+  const asksForTheEdit = (req) => req.tools.length > 0 && req.messages.some((m) => m.role === "user" && m.content.includes(edit.prompt));
+  mock.on((req) => asksForTheEdit(req) && toolResults(req) < editCalls.length, (req) => ({ toolCalls: [editCalls[toolResults(req)]] }));
+  mock.on(asksForTheEdit, edit.final);
+}
 process.stdout.write(`mock-llm-server for ${agent} listening on ${mock.url}\n`);

@@ -1,12 +1,16 @@
 // Draws the rows of a conversation with gpui-kit, in the layout docs/research/0002 maps on the theme's own
 // colors: the person's bubble, the agent's Markdown, a group of tool calls and a finished turn's "Worked for" row, which
-// open and close by height. It holds no state of its own: the view passes in what is open and what was measured.
+// open and close by height, and a change to a file, drawn open. A group's header is the terminal's: a chevron that
+// turns when the group opens, its label and the names of its tools in the code font, the names cut with "…", and its
+// state at the right. draw-tools.ts draws the calls and the changes in the terminal's look. It holds no state of its
+// own: the view passes in what is open and what was measured.
 import { div, svg } from "gpui-kit";
 import type { Context, Element } from "gpui-kit";
 import { TextView, h_flex, v_flex } from "gpui-base";
 import { ENTER, ENTER_RISE, FOLD, PULSE } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
 import type { Disclosure, FoldedRow, NoticeRow, PersonRow, ChatRow, ToolCallRow, ToolGroupRow, TurnRows, WorkedRow, AgentTextRow } from "./rows.ts";
+import { TOOL_TEXT, drawEdit, drawToolCall } from "./draw-tools.ts";
 
 /** The width of the conversation: a comfortable line for reading, centered in the area with the side padding it gives. */
 export const CONTENT_WIDTH = 760;
@@ -16,18 +20,14 @@ export const SPACE = { hair: 2, tight: 4, small: 8, medium: 12, large: 16, secti
 
 /** Type sizes: the reading text, tool titles, labels and code, and the smallest metadata. */
 const BODY_TEXT = 14;
-const TOOL_TEXT = 13;
 const LABEL_TEXT = 12;
-const CODE_TEXT = 12;
 const SMALL_TEXT = 11;
 const BUBBLE_RADIUS = 18;
 const BUBBLE_FREE_SIDE = 48;
-const CODE_RADIUS = 10;
 const TOOL_ROW_HEIGHT = 32;
 const WORKED_ROW_HEIGHT = 28;
 const ICON = 14;
 const TOOL_INDENT = 22;
-const OUTPUT_MAX_HEIGHT = 240;
 const DOT = 7;
 
 /** What the view gives the drawing: the colors, the state of the rows it keeps, and what to do when one is pressed or measured. */
@@ -59,11 +59,6 @@ function chip(env: DrawEnv, label: string): Element {
 
 function chips(env: DrawEnv, labels: readonly string[]): Element[] {
   return labels.length === 0 ? [] : [h_flex().flex_wrap().gap(SPACE.small - SPACE.hair).children(labels.map(label => chip(env, label)))];
-}
-
-function code(env: DrawEnv, text: string, color: "foreground" | "blocked" = "foreground"): Element {
-  const block = div().w_full().rounded(CODE_RADIUS).bg(env.palette.get("raised")).px(SPACE.medium).py(SPACE.small + SPACE.hair).text_size(CODE_TEXT).text_color(env.palette.get(color)).child(text);
-  return env.mono === "" ? block : block.font_family(env.mono);
 }
 
 function person(env: DrawEnv, row: PersonRow): Element {
@@ -111,20 +106,17 @@ function runningDot(env: DrawEnv, id: string): Element {
   return div().id(`${id}-running`).size(DOT).rounded_full().flex_shrink_0().bg(env.palette.get("working")).loop("opacity", PULSE);
 }
 
+/** One call of an open group: its terminal-look lines, and a chip for each image its result holds. */
 function call(env: DrawEnv, row: ToolCallRow): Element {
-  const result = row.result;
-  const outcome: Element[] =
-    result === undefined
-      ? [h_flex().items_center().gap(SPACE.small - SPACE.hair).child(runningDot(env, row.id)).child(muted(env, "Running"))]
-      : [
-          v_flex().id(`${row.id}-output`).w_full().max_h(OUTPUT_MAX_HEIGHT).overflow_y_scrollbar()
-            .child(code(env, result.text === "" ? "(no output)" : result.text, result.failed ? "blocked" : "foreground")),
-          ...chips(env, result.images),
-        ];
-  return v_flex().w_full().gap(SPACE.small - SPACE.hair).pl(TOOL_INDENT).pb(SPACE.small)
-    .child(div().text_size(TOOL_TEXT).font_medium().text_color(env.palette.get("muted")).child(row.name))
-    .child(code(env, row.input === "{}" ? "(no input)" : row.input))
-    .children(outcome);
+  return v_flex().w_full().gap(SPACE.tight).pl(TOOL_INDENT).pb(SPACE.small)
+    .child(drawToolCall(env, row))
+    .children(row.result === undefined ? [] : chips(env, row.result.images));
+}
+
+/** Text in the code font, as the terminal writes a group's label and names. */
+function code(env: DrawEnv, text: string, color: string): Element {
+  const run = div().text_size(TOOL_TEXT).text_color(env.palette.get(color)).whitespace_nowrap().child(text);
+  return env.mono === "" ? run : run.font_family(env.mono);
 }
 
 function toolGroup(env: DrawEnv, row: ToolGroupRow): Element {
@@ -133,11 +125,10 @@ function toolGroup(env: DrawEnv, row: ToolGroupRow): Element {
     ? runningDot(env, row.id)
     : row.failed
       ? icon(env, "circle-x", "blocked")
-      : icon(env, "check", "muted");
+      : icon(env, "check", "done");
   const title = [
-    icon(env, "wrench"),
-    div().text_size(TOOL_TEXT).font_medium().text_color(env.palette.get("muted")).child(row.title),
-    div().text_size(TOOL_TEXT).text_color(env.palette.get("dim")).truncate().flex_1().child(row.names),
+    code(env, row.title, "foreground").flex_shrink_0(),
+    code(env, row.names, "muted").min_w(0).truncate().flex_1(),
     status,
   ];
   return fold(env, row, header(env, row, open, TOOL_ROW_HEIGHT, title), () => row.calls.map(item => call(env, item)));
@@ -160,6 +151,8 @@ function draw(env: DrawEnv, row: ChatRow | FoldedRow): Element {
       return agentText(row);
     case "tool-group":
       return toolGroup(env, row);
+    case "edit":
+      return drawEdit(env, row);
     case "worked":
       return worked(env, row);
     case "notice":
