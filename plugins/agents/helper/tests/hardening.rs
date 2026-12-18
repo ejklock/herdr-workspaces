@@ -9,6 +9,7 @@
 //! | folder link outside          | a folder that is a link to a folder outside the root           | exit 3, nothing printed              |
 //! | link to a non-transcript    | a transcript path linked to `notes.txt` inside the root        | exit 3, nothing printed              |
 //! | named pipe                   | a transcript path that is a FIFO                               | exit 3 within a second               |
+//! | kill guard                   | a started child whose holder panics under `catch_unwind`       | the child's pid is gone afterwards   |
 //! | missing / wrong name         | no such transcript; a name that is not `<uuid>.jsonl`          | exit 3; exit 2                       |
 //! | count spellings              | `1.0`, `1e0`, `2.0`, `1.5`, `-3`                               | 1, 1, 2, not counted, not counted    |
 //! | duplicated key               | `output_tokens` written twice                                  | the last value                       |
@@ -56,14 +57,26 @@ impl Drop for Scratch {
     }
 }
 
+/// `text` with the identity field of every `F` record left out: it names the file's volume and file id, which no test
+/// knows in advance.
+fn without_identity(text: &str) -> String {
+    text.split_inclusive('\n')
+        .map(|record| {
+            let fields: Vec<&str> = record.trim_end_matches('\n').split('\t').collect();
+            if fields[0] == "F" && fields.len() == 7 { format!("{}\n", fields[..6].join("\t")) } else { record.to_string() }
+        })
+        .collect()
+}
+
 struct Run {
     code: i32,
     stdout: Vec<u8>,
 }
 
 impl Run {
+    /// What the binary printed, without the identity of each file's `F` record (see `without_identity`).
     fn text(&self) -> String {
-        String::from_utf8_lossy(&self.stdout).into_owned()
+        without_identity(&String::from_utf8_lossy(&self.stdout))
     }
 }
 
@@ -96,14 +109,16 @@ fn replace_with_symlink(target: &Path, at: &Path) {
 
 /// Starts `follow` waiting for growth past the first line, lets it settle, runs `swap`, and returns how it ended.
 fn follow_while(root: &str, path: &str, swap: impl FnOnce()) -> Run {
-    let child = Command::new(BIN)
-        .args(["follow", root, "5", "4194304", path, &FIRST_LINE.len().to_string()])
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("the binary starts");
+    let child = Held::new(
+        Command::new(BIN)
+            .args(["follow", root, "5", "4194304", path, &FIRST_LINE.len().to_string()])
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("the binary starts"),
+    );
     std::thread::sleep(Duration::from_millis(150));
     swap();
-    let output = child.wait_with_output().expect("the binary ends");
+    let output = child.release().wait_with_output().expect("the binary ends");
     Run { code: output.status.code().expect("the binary exits by itself"), stdout: output.stdout }
 }
 
@@ -218,17 +233,28 @@ fn paths_a_transcript_path_linked_to_a_file_inside_the_root_that_is_not_a_transc
 
 /// Runs the binary and waits at most a second for it; a call still running then is killed and reported as `None`.
 fn run_within_a_second(args: &[&str]) -> Option<Run> {
-    let mut child = Command::new(BIN).args(args).stdout(Stdio::piped()).spawn().expect("the binary starts");
+    let mut child = Held::new(Command::new(BIN).args(args).stdout(Stdio::piped()).spawn().expect("the binary starts"));
     for _ in 0..100 {
-        if child.try_wait().expect("the binary is polled").is_some() {
-            let output = child.wait_with_output().expect("the binary ends");
+        if child.child_mut().try_wait().expect("the binary is polled").is_some() {
+            let output = child.release().wait_with_output().expect("the binary ends");
             return Some(Run { code: output.status.code().expect("the binary exits by itself"), stdout: output.stdout });
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    child.kill().expect("the hung binary is stopped");
-    child.wait().expect("the hung binary is reaped");
     None
+}
+
+#[test]
+fn a_child_held_by_the_kill_guard_is_gone_and_reaped_after_the_check_that_held_it_panics() {
+    let child = Command::new("sleep").arg("30").spawn().expect("sleep starts");
+    let pid = child.id();
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        let _guard = Held::new(child);
+        panic!("the check that holds the child fails");
+    }));
+    assert!(outcome.is_err(), "the check panicked");
+    let found = Command::new("kill").args(["-0", &pid.to_string()]).stderr(Stdio::null()).status().expect("kill starts").success();
+    assert!(!found, "process {pid} still exists after the guard dropped, running or not yet reaped");
 }
 
 #[test]
@@ -406,24 +432,43 @@ fn sleeper_with(environment: &[(String, String)]) -> (Held, String) {
     let mut command = holder();
     command.stdin(Stdio::null()).env_clear().env("PATH", std::env::var_os("PATH").unwrap_or_default());
     command.envs(environment.iter().map(|(key, value)| (key, value)));
-    let child = Held(command.spawn().expect("sleep starts"));
+    let child = Held::new(command.spawn().expect("sleep starts"));
     let start = start_of(child.id());
     (child, start)
 }
 
 /// A process ended and reaped when it goes out of scope, so a failed assertion leaves none running.
-struct Held(Child);
+struct Held(Option<Child>);
 
 impl Held {
+    fn new(child: Child) -> Self {
+        Self(Some(child))
+    }
+
     fn id(&self) -> u32 {
-        self.0.id()
+        self.child().id()
+    }
+
+    fn child(&self) -> &Child {
+        self.0.as_ref().expect("the guard still holds its child")
+    }
+
+    fn child_mut(&mut self) -> &mut Child {
+        self.0.as_mut().expect("the guard still holds its child")
+    }
+
+    /// Hands the child back, so that the guard no longer ends it.
+    fn release(mut self) -> Child {
+        self.0.take().expect("the guard still holds its child")
     }
 }
 
 impl Drop for Held {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        if let Some(mut child) = self.0.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }
 

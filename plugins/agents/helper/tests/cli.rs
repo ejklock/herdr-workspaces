@@ -23,6 +23,12 @@
 //! | follow bookkeeping          | every listed type                                  | dropped                                  |
 //! | follow tail / before        | windows that start inside a line                   | first record dropped, `first` reported   |
 //! | follow shrunk               | an offset past the end                             | an `S` record                            |
+//! | follow replaced             | the file renamed over by a longer / equal-length one | `S` with the new size; the next read from 0 |
+//! | follow replaced between calls | the file renamed over after a call that printed its identity | `S` with the new size, whatever its length |
+//! | follow identity             | the `F` record; an identity passed back that is bad | hex volume and file id, stable; exit 2   |
+//! | follow rewritten shorter    | the same file truncated and rewritten while waiting | an `S` record                            |
+//! | follow appended             | a line appended to the same file while waiting     | the line, no `S`                         |
+//! | follow removed              | the file removed while waiting                     | exit 3, nothing printed                  |
 //! | follow budget               | lines past the budget                              | stops after the line, `more` is 1        |
 //! | hostile paths               | `../x`, `$(...)`, newline, `..`, symlinks          | exit non-zero, nothing printed, no command|
 //! | follow tick                 | a file grown 50 ms into the call, --tick 200       | answered no sooner than 190 ms           |
@@ -63,13 +69,36 @@ impl Drop for Scratch {
     }
 }
 
+/// `text` with the identity field of every `F` record left out: it names the file's volume and file id, which no test
+/// knows in advance.
+fn without_identity(text: &str) -> String {
+    text.split_inclusive('\n')
+        .map(|record| {
+            let fields: Vec<&str> = record.trim_end_matches('\n').split('\t').collect();
+            if fields[0] == "F" && fields.len() == 7 { format!("{}\n", fields[..6].join("\t")) } else { record.to_string() }
+        })
+        .collect()
+}
+
+/// The identity field of the `F` record in `text`; empty when the record has none.
+fn identity_in(text: &str) -> String {
+    let record = text.lines().find(|record| record.starts_with("F\t")).unwrap_or_default();
+    record.split('\t').nth(6).unwrap_or_default().to_string()
+}
+
 struct Run {
     code: i32,
     stdout: Vec<u8>,
 }
 
 impl Run {
+    /// What the binary printed, without the identity of each file's `F` record (see `without_identity`).
     fn text(&self) -> String {
+        without_identity(&String::from_utf8_lossy(&self.stdout))
+    }
+
+    /// What the binary printed, whole.
+    fn raw(&self) -> String {
         String::from_utf8_lossy(&self.stdout).into_owned()
     }
 }
@@ -146,7 +175,7 @@ fn sleeper_with(setup: impl FnOnce(&mut Command)) -> (Held, String) {
     let mut command = holder();
     command.stdin(Stdio::null()).env_clear().env("PATH", std::env::var_os("PATH").unwrap_or_default());
     setup(&mut command);
-    let child = Held(command.spawn().expect("sleep starts"));
+    let child = Held::new(command.spawn().expect("sleep starts"));
     let start = start_of(child.id());
     (child, start)
 }
@@ -163,18 +192,33 @@ fn sleeper_in(root: &Scratch) -> (Held, String) {
 }
 
 /// A process ended and reaped when it goes out of scope, so a failed assertion leaves none running.
-struct Held(Child);
+struct Held(Option<Child>);
 
 impl Held {
+    fn new(child: Child) -> Self {
+        Self(Some(child))
+    }
+
     fn id(&self) -> u32 {
-        self.0.id()
+        self.child().id()
+    }
+
+    fn child(&self) -> &Child {
+        self.0.as_ref().expect("the guard still holds its child")
+    }
+
+    /// Hands the child back, so that the guard no longer ends it.
+    fn release(mut self) -> Child {
+        self.0.take().expect("the guard still holds its child")
     }
 }
 
 impl Drop for Held {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        if let Some(mut child) = self.0.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }
 
@@ -666,14 +710,13 @@ fn follow_returns_nothing_once_the_wait_is_over_when_the_file_does_not_grow() {
 fn follow_delivers_a_line_written_in_two_halves_once_and_whole_after_the_second_half() {
     let scratch = Scratch::new();
     let (root, path) = transcript(&scratch, b"{\"a\":1}\n");
-    let child = Command::new(BIN).args(["follow", &root, "5", "4194304", &path, "8"]).stdout(Stdio::piped()).spawn().expect("the binary starts");
+    let child = spawn_follow(&["follow", &root, "5", "4194304", &path, "8"]);
     std::thread::sleep(std::time::Duration::from_millis(400));
     let mut file = fs::OpenOptions::new().append(true).open(&path).expect("the transcript opens");
     file.write_all(b"{\"b\":").expect("the first half is written");
     std::thread::sleep(std::time::Duration::from_millis(700));
     file.write_all(b"2}\n").expect("the second half is written");
-    let output = child.wait_with_output().expect("the binary ends");
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "L\t0\t8\t16\t{\"b\":2}\nF\t0\t16\t16\t0\t8\n");
+    assert_eq!(finish(child).text(), "L\t0\t8\t16\t{\"b\":2}\nF\t0\t16\t16\t0\t8\n");
 }
 
 #[test]
@@ -858,6 +901,133 @@ fn follow_reports_a_file_shorter_than_the_offset_as_shrunk() {
     assert_eq!(follow(&root, 0, 4 << 20, &[(&path, "500")]).text(), "S\t0\t8\n");
 }
 
+/// Starts `follow` running with `args`, held so that a failing test leaves no process behind.
+fn spawn_follow(args: &[&str]) -> Held {
+    Held::new(Command::new(BIN).args(args).stdout(Stdio::piped()).spawn().expect("the binary starts"))
+}
+
+/// Waits for the `follow` that `spawn_follow` started and returns how it ended.
+fn finish(child: Held) -> Run {
+    let output = child.release().wait_with_output().expect("the binary ends");
+    Run { code: output.status.code().expect("the binary exits by itself"), stdout: output.stdout }
+}
+
+/// Starts `follow` waiting at the end of a transcript holding `content`, lets it look once, runs `change` on the
+/// transcript's path while it waits, and returns the scratch folder, the path and what it answered. The look is given
+/// 400 ms, far more than starting the binary takes.
+fn follow_while_the_file_changes(content: &[u8], change: impl FnOnce(&Scratch, &Path)) -> (Scratch, String, Run) {
+    let scratch = Scratch::new();
+    let (root, path) = transcript(&scratch, content);
+    let child = spawn_follow(&["follow", "--tick", "10", &root, "5", "4194304", &path, &content.len().to_string()]);
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    change(&scratch, Path::new(&path));
+    (scratch, path, finish(child))
+}
+
+/// Writes `content` to a new file beside the transcript's folder and renames it over `path`.
+fn replace_by_rename(scratch: &Scratch, path: &Path, content: &[u8]) {
+    let fresh = scratch.path().join("replacement");
+    fs::write(&fresh, content).expect("the replacement is written");
+    fs::rename(&fresh, path).expect("the replacement is renamed over the transcript");
+}
+
+#[test]
+fn follow_reports_a_transcript_replaced_by_a_longer_file_as_reset_and_the_tail_is_read_from_its_start() {
+    let longer = b"{\"new\":1}\n{\"new\":2}\n{\"new\":3}\n";
+    let (scratch, path, result) = follow_while_the_file_changes(b"{\"a\":1}\n", |scratch, path| replace_by_rename(scratch, path, longer));
+    assert_eq!((result.code, result.text()), (0, format!("S\t0\t{}\n", longer.len())));
+    let tail = follow(&scratch.text(), 0, 4 << 20, &[(&path, "tail:1000")]).text();
+    assert_eq!(tail, format!("L\t0\t0\t10\t{{\"new\":1}}\nL\t0\t10\t20\t{{\"new\":2}}\nL\t0\t20\t30\t{{\"new\":3}}\nF\t0\t30\t{}\t0\t0\n", longer.len()));
+}
+
+/// The identity of the transcript's file, as a first call to it prints it.
+fn identity_of(root: &str, path: &str) -> String {
+    identity_in(&follow(root, 0, 4 << 20, &[(path, "tail:1000")]).raw())
+}
+
+#[test]
+fn follow_prints_the_identity_of_each_file_as_a_hex_volume_and_a_hex_file_id_that_stay_the_same_between_calls() {
+    let scratch = Scratch::new();
+    let (root, path) = transcript(&scratch, b"{\"a\":1}\n");
+    let identity = identity_of(&root, &path);
+    let (volume, id) = identity.split_once(':').expect("the identity holds a volume and a file id");
+    for part in [volume, id] {
+        assert!(!part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)), "{identity}");
+    }
+    assert_eq!(identity_of(&root, &path), identity);
+    let other_folder = scratch.path().join("-other");
+    fs::create_dir_all(&other_folder).expect("the folder is created");
+    let other = other_folder.join(format!("{OTHER_SESSION}.jsonl"));
+    fs::write(&other, b"{\"a\":1}\n").expect("the other transcript is written");
+    assert_ne!(identity_of(&root, &other.to_string_lossy()), identity);
+}
+
+#[test]
+fn follow_reports_a_transcript_replaced_between_two_calls_as_reset_whatever_its_length() {
+    for replacement in [&b"{\"new\":1}\n{\"new\":2}\n"[..], b"{\"b\":2}\n", b"{\"c\":3}\n{\"d\":4}\n{\"e\":5}\n"] {
+        let scratch = Scratch::new();
+        let (root, path) = transcript(&scratch, b"{\"a\":1}\n");
+        let identity = identity_of(&root, &path);
+        replace_by_rename(&scratch, Path::new(&path), replacement);
+        let result = follow(&root, 0, 4 << 20, &[(&path, &format!("8@{identity}"))]);
+        assert_eq!((result.code, result.text()), (0, format!("S\t0\t{}\n", replacement.len())), "{} bytes", replacement.len());
+    }
+}
+
+#[test]
+fn follow_reads_on_from_the_offset_when_the_identity_passed_back_is_the_files() {
+    let scratch = Scratch::new();
+    let (root, path) = transcript(&scratch, b"{\"a\":1}\n");
+    let identity = identity_of(&root, &path);
+    let mut file = fs::OpenOptions::new().append(true).open(&path).expect("the transcript opens");
+    file.write_all(b"{\"b\":2}\n").expect("the line is written");
+    let result = follow(&root, 0, 4 << 20, &[(&path, &format!("8@{identity}"))]);
+    assert_eq!((result.code, result.text()), (0, GROWN_LINE_RECORDS.to_string()));
+}
+
+#[test]
+fn follow_refuses_an_identity_that_is_not_a_hex_volume_and_a_hex_file_id_and_one_on_a_window_with_exit_2() {
+    let scratch = Scratch::new();
+    let (root, path) = transcript(&scratch, b"{\"a\":1}\n");
+    let too_long_volume = format!("8@{}:1", "1".repeat(17));
+    let too_long_id = format!("8@1:{}", "1".repeat(33));
+    for at in ["8@", "8@1", "8@1:", "8@:1", "8@zz:1", "8@1:2:3", "8@+1:2", "8@-1:2", "8@ 1:2", "@1:2", "tail:5@1:2", too_long_volume.as_str(), too_long_id.as_str()] {
+        let result = follow(&root, 0, 4 << 20, &[(&path, at)]);
+        assert_eq!((result.code, result.stdout.len()), (2, 0), "{at}");
+    }
+}
+
+#[test]
+fn follow_reports_a_transcript_replaced_by_a_file_of_the_same_length_as_reset() {
+    let (_, _, result) = follow_while_the_file_changes(b"{\"a\":1}\n", |scratch, path| replace_by_rename(scratch, path, b"{\"b\":2}\n"));
+    assert_eq!((result.code, result.text()), (0, "S\t0\t8\n".to_string()));
+}
+
+#[test]
+fn follow_reports_a_transcript_rewritten_in_place_shorter_as_shrunk() {
+    let (_, _, result) = follow_while_the_file_changes(b"{\"a\":1}\n{\"b\":2}\n", |_, path| {
+        let mut file = fs::OpenOptions::new().write(true).open(path).expect("the transcript opens without truncating");
+        file.write_all(b"{\"c\":3}\n").expect("the transcript is rewritten");
+        file.set_len(8).expect("the transcript is cut after its first line");
+    });
+    assert_eq!((result.code, result.text()), (0, "S\t0\t8\n".to_string()));
+}
+
+#[test]
+fn follow_delivers_a_line_appended_to_the_same_file_without_a_reset() {
+    let (_, _, result) = follow_while_the_file_changes(b"{\"a\":1}\n", |_, path| {
+        let mut file = fs::OpenOptions::new().append(true).open(path).expect("the transcript opens");
+        file.write_all(b"{\"b\":2}\n").expect("the line is written");
+    });
+    assert_eq!((result.code, result.text()), (0, GROWN_LINE_RECORDS.to_string()));
+}
+
+#[test]
+fn follow_exits_3_with_nothing_written_when_the_transcript_is_removed_while_it_waits() {
+    let (_, _, result) = follow_while_the_file_changes(b"{\"a\":1}\n", |_, path| fs::remove_file(path).expect("the transcript is removed"));
+    assert_eq!((result.code, result.stdout.len()), (3, 0));
+}
+
 #[test]
 fn follow_stops_after_the_line_that_crosses_the_budget_and_marks_the_file_as_having_more() {
     let scratch = Scratch::new();
@@ -973,18 +1143,15 @@ fn follow_grown_after(options: &[&str], after_ms: u64) -> (std::time::Duration, 
     let scratch = Scratch::new();
     let (root, path) = transcript(&scratch, b"{\"a\":1}\n");
     let started = std::time::Instant::now();
-    let child = Command::new(BIN)
-        .arg("follow")
-        .args(options)
-        .args([root.as_str(), "5", "4194304", path.as_str(), "8"])
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("the binary starts");
+    let mut args = vec!["follow"];
+    args.extend_from_slice(options);
+    args.extend_from_slice(&[root.as_str(), "5", "4194304", path.as_str(), "8"]);
+    let child = spawn_follow(&args);
     std::thread::sleep(std::time::Duration::from_millis(after_ms));
     let mut file = fs::OpenOptions::new().append(true).open(&path).expect("the transcript opens");
     file.write_all(b"{\"b\":2}\n").expect("the line is written");
-    let output = child.wait_with_output().expect("the binary ends");
-    (started.elapsed(), String::from_utf8_lossy(&output.stdout).into_owned())
+    let result = finish(child);
+    (started.elapsed(), result.text())
 }
 
 const GROWN_LINE_RECORDS: &str = "L\t0\t8\t16\t{\"b\":2}\nF\t0\t16\t16\t0\t8\n";

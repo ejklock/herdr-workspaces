@@ -6,6 +6,7 @@
 //! between the check and the open at that name.
 
 use crate::failure::Failure;
+use crate::follow::Identity;
 use std::fs::{self, File, OpenOptions};
 use std::io::ErrorKind;
 use std::os::unix::fs::OpenOptionsExt;
@@ -53,8 +54,9 @@ pub struct Root {
 /// Where in a transcript a wanted file is read from.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Where {
-    /// From this offset, which is the start of a line, to the end; the call may wait for growth.
-    From(u64),
+    /// From this offset, which is the start of a line, to the end; the call may wait for growth. When the identity of
+    /// the file the offset was read from is given and the file is another, the offset means nothing in it.
+    From { offset: u64, identity: Option<Identity> },
     /// The last bytes (the number), from the first line start inside them.
     Tail(u64),
     /// The `width` bytes before the line start `end`, from the first line start inside them.
@@ -196,7 +198,8 @@ impl Root {
     }
 }
 
-/// Where in a file to read: an offset, `tail:W` or `before:E:W`.
+/// Where in a file to read: an offset, optionally followed by `@` and the identity of the file it was read from
+/// (`OFFSET@VOLUME:ID`, both in hex), `tail:W` or `before:E:W`.
 pub fn parse_where(text: &str) -> Result<Where, Failure> {
     if let Some(width) = text.strip_prefix("tail:") {
         return Ok(Where::Tail(number(width, "where")?));
@@ -205,7 +208,11 @@ pub fn parse_where(text: &str) -> Result<Where, Failure> {
         let (end, width) = rest.split_once(':').ok_or_else(|| Failure::refused(format!("where refused: {text}")))?;
         return Ok(Where::Before { end: number(end, "where")?, width: number(width, "where")? });
     }
-    Ok(Where::From(number(text, "where")?))
+    let (offset, identity) = match text.split_once('@') {
+        Some((offset, identity)) => (offset, Some(Identity::parse(identity)?)),
+        None => (text, None),
+    };
+    Ok(Where::From { offset: number(offset, "where")?, identity })
 }
 
 #[cfg(test)]

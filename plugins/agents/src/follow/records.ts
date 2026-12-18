@@ -1,8 +1,10 @@
 // Reads what the reader helper's `follow` command prints: one tab-separated record per line.
 //   L <index> <start> <end> <text>                  a delivered line; `end` is the byte after its newline
-//   F <index> <next> <size> <more> <first>          where the file continues, the size seen, whether the budget
-//                                                   stopped it (1 or 0), and where its first whole line starts (empty: none)
-//   S <index> <size>                                the file is shorter than the offset asked
+//   F <index> <next> <size> <more> <first> <id>     where the file continues, the size seen, whether the budget
+//                                                   stopped it (1 or 0), where its first whole line starts (empty: none),
+//                                                   and which file it is (`<volume>:<file id>`, lowercase hex)
+//   S <index> <size>                                the file is shorter than the offset asked, or is not the file the
+//                                                   offset was read from: a reset means a shorter or replaced file
 // Offsets are bytes of the file and come only from these records: a JavaScript string's length is not a byte count.
 
 /** One whole transcript line the helper delivered: the byte range it holds in the file, and its text without the newline. */
@@ -19,9 +21,11 @@ export type FileAnswer = {
   more: boolean;
   /** The start of the first whole line in the range it looked at; undefined when no line starts there. */
   first: number | undefined;
+  /** Which file it is, as the helper names it; passed back with the offset so the helper can tell a replaced file. */
+  identity: string;
 };
 
-/** A file that is shorter than the offset it was asked from. */
+/** A file that is shorter than the offset it was asked from, or is not the file the offset was read from. */
 export type ShrunkFile = { index: number; size: number };
 
 /** What `parseFollowOutput` answers: the records, or why the output cannot be trusted. */
@@ -31,7 +35,8 @@ const MAX_DIGITS = 15;
 const WHOLE_NUMBER = new RegExp(`^[0-9]{1,${MAX_DIGITS}}$`);
 const TAB = "\t";
 const FIELDS_BEFORE_TEXT = 4;
-const FIELDS_OF_CONTINUATION = 6;
+const FIELDS_OF_CONTINUATION = 7;
+const FILE_IDENTITY = /^[0-9a-f]{1,16}:[0-9a-f]{1,32}$/;
 const FIELDS_OF_SHRUNK = 3;
 
 class Malformed extends Error {}
@@ -78,7 +83,9 @@ function continuationOf(record: string, asked: number): Omit<FileAnswer, "lines"
   const flag = fields[4];
   if (flag !== "0" && flag !== "1") refuse(`the more flag is neither 0 nor 1: ${JSON.stringify(flag)}`);
   const first = fields[5] === "" ? undefined : wholeNumber(fields[5]);
-  return { index, next, size, more: flag === "1", first };
+  const identity = fields[6] ?? "";
+  if (!FILE_IDENTITY.test(identity)) refuse(`not a file identity: ${JSON.stringify(identity)}`);
+  return { index, next, size, more: flag === "1", first, identity };
 }
 
 function shrunkOf(record: string, asked: number): ShrunkFile {
@@ -133,7 +140,7 @@ function readRecords(stdout: string, asked: number): { files: FileAnswer[]; shru
  * @param {number} asked - How many files the call asked for; an index at or above it is refused.
  * @returns {ParsedFollow} The files that answered, in index order, and the files that shrank; or `malformed` with the
  *   reason, for an empty output, a record with too few fields, a number that is not a plain whole number of at most 15
- *   digits, an index not asked for, a line whose end is not above its start, or lines with no continuation record.
+ *   digits, an identity that is not a hex volume and file id, an index not asked for, a line whose end is not above its start, or lines with no continuation record.
  */
 export function parseFollowOutput(stdout: string, asked: number): ParsedFollow {
   try {
