@@ -21,6 +21,7 @@ The chat view's composer (plugins/agents/src/chat-view/composer.ts) takes plain 
 ### Decision
 
 
+
 - 2026-12-18 (session) evidence, recorded so it is not re-derived: t3code lists Claude Code's commands by starting the Claude Agent SDK in the project folder with no prompt and no saved session, reading the `initialize` answer's `commands` (`name`, `description`, `argumentHint`, plugin commands and skills included) and aborting; no model call (pingdotgg/t3code at 460f4cfe, `apps/server/src/provider/ClaudeProvider.ts:548-699`, `parseClaudeInitializationCommands` :407-466). Its composer has one menu whose trigger kind is `slash-command`, `skill` or `path` (`apps/web/src/components/chat/ComposerCommandMenu.tsx`). Heeler asks the user's own `claude -p --input-format stream-json` for usage the same way (research 0004).
 - 2026-12-18 (owner) `/` and `@` ship together in one pull request. Not taken: `/` first, then `@`, then `$` (session recommendation).
 - 2026-12-18 (owner) Claude Code gets no `$`: its skills appear in the `/` menu, as Claude Code itself shows them; `$` is left to an agent whose own syntax uses it. Not taken: `$` listing only skills and inserting `/name` (session recommendation).
@@ -30,6 +31,9 @@ The chat view's composer (plugins/agents/src/chat-view/composer.ts) takes plain 
 
 - 2026-12-18 (session, cheap) the menu's look: a list drawn just above the input card, as wide as it, at most 8 rows with the rest scrolled; a command row shows `/name` and its argument hint, then its description dimmed on one line; a file row shows the file name bright and its folder dimmed; the highlighted row takes the theme's selection color. While a list is read it says so; an empty or unreadable list says that in one line instead of hiding the menu.
 - 2026-12-18 (session, cheap) how long a list is kept: a terminal's commands are read when the `/` menu opens and none were read in the last 10 minutes; its folder's files when the `@` menu opens and none were read in the last 30 seconds; one read of each kind at a time. Baseline: one commands read starts a Claude Code and takes 280-320 ms, a git listing about 11 ms (`sh test/agents/run.sh commands-probe`), so reading per keystroke would start a Claude Code per character.
+
+- 2026-12-18 (session, cheap) the robbyrussell line takes the branch out of the card's status line, so the branch shows once; its colors come from the theme's terminal colors (`ansi2`/`ansi10` arrow, `ansi6`/`ansi14` folder, `ansi4`/`ansi12` for `git:(` and `)`, `ansi1`/`ansi9` branch, the email dimmed), so it reads as the owner's own prompt in any theme.
+- 2026-12-18 (session, cheap) the email is read when the chat first shows a Claude Code terminal, by the same commands read the `/` menu uses (one Claude Code start, about 300 ms, under the 10-minute rule), so the `/` menu also opens with its list ready.
 
 ### Acceptance
 
