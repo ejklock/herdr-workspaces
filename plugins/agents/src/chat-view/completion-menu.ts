@@ -131,11 +131,12 @@ export class CompletionMenu {
   }
 
   /**
-   * Takes the answer of a read `takeRead` handed out.
+   * Takes the answer of a read `takeRead` handed out. The read ends with it, so the next opening may read again; the
+   * answer is kept only when its terminal is the one shown now.
    *
    * @param {ReadTicket} ticket - The read the answer is for.
    * @param {CommandsAnswer | FilesAnswer} answer - What the read came to.
-   * @returns {boolean} False when the answer was dropped: the shown terminal changed since the read began, or the
+   * @returns {boolean} False when the answer was dropped: its terminal is not the one shown, it is forgotten, or the
    *   answer is of the other kind.
    */
   finish(ticket: ReadTicket, answer: CommandsAnswer | FilesAnswer): boolean {
@@ -143,6 +144,7 @@ export class CompletionMenu {
     const list = lists === undefined ? undefined : this.listOf(ticket.terminal, ticket.kind);
     if (list === undefined || list.token !== ticket.token) return false;
     list.token = undefined;
+    if (ticket.terminal !== this.terminal) return false;
     if (answer.kind === "commands" ? ticket.kind !== "command" : answer.kind === "files" && ticket.kind !== "file") return false;
     (list as ListState<CommandsAnswer | FilesAnswer>).answer = answer;
     list.answeredAt = this.clock.now();
@@ -197,10 +199,8 @@ export class CompletionMenu {
     return this.trigger !== undefined && this.dismissed === undefined;
   }
 
-  /** A terminal that stops being shown drops the answer of its read in flight, and the menu opens afresh on the next; what it read stays. */
+  /** A terminal that stops being shown keeps what it read and its read in flight; the menu opens afresh on the next. */
   private leave(): void {
-    const lists = this.terminal === undefined ? undefined : this.lists.get(this.terminal);
-    if (lists !== undefined) lists.commands.token = lists.files.token = undefined;
     this.dismissed = undefined;
     this.shownKind = undefined;
   }

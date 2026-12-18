@@ -374,7 +374,45 @@ describe("when a list is read again", () => {
     assert.equal(menu.finish(read, commandsAnswer("compact")), false);
     assert.deepEqual(menu.view(), { kind: "message", text: "Reading the commands…" });
     type("/", 1, TERMINAL);
+    assert.ok(menu.takeRead() !== undefined, "the dropped answer ended that read, so the next opening reads again");
+    assert.equal(menu.view().kind, "message");
+  });
+
+  it("gives no second read when the same terminal comes back while its read is still running", () => {
+    const { menu, type } = setup();
+    type("/");
+    const read = menu.takeRead();
+    assert.ok(read !== undefined);
+    type("/", 1, "t2");
     assert.ok(menu.takeRead() !== undefined);
+    type("/", 1, TERMINAL);
+    assert.equal(menu.takeRead(), undefined);
+    assert.equal(menu.finish(read, commandsAnswer("compact")), true);
+    assert.deepEqual(namesOf(menu.view()), ["compact"]);
+  });
+
+  it("gives no second read when the menu stops being offered for the terminal and is offered again", () => {
+    const { menu, type } = setup();
+    type("/");
+    const read = menu.takeRead();
+    assert.ok(read !== undefined);
+    menu.follow(undefined, "/", 1);
+    assert.equal(menu.view().kind, "closed");
+    type("/");
+    assert.equal(menu.takeRead(), undefined);
+    assert.equal(menu.finish(read, commandsAnswer("compact")), true);
+  });
+
+  it("drops the answer of a read that ends while another terminal is shown, and reads again on the way back", () => {
+    const { menu, type } = setup();
+    type("@");
+    const read = menu.takeRead();
+    assert.ok(read !== undefined);
+    type("@", 1, "t2");
+    assert.equal(menu.finish(read, filesAnswer("a.ts")), false);
+    type("@", 1, TERMINAL);
+    assert.equal(menu.view().kind, "message");
+    assert.equal(menu.takeRead()?.kind, "file");
   });
 
   it("keeps the lists of each terminal apart", () => {
