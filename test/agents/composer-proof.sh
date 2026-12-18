@@ -1,0 +1,206 @@
+#!/bin/bash
+# Runs in the chat's Docker harness (run.sh composer): Claude Code on the fake model server in a Herdr terminal, in a
+# scratch folder that holds two project commands (`hello-there`, and `hello-world` for the arrow to move to) and a file
+# (`notes/plan.md`), with the chat shown beside it and the keyboard driven with xdotool, as a person types. It shows the
+# composer's completion menu on screen and checks three things.
+#   1. A slash opens a menu of commands above the input card, with one row named `/hello-there` that sits higher in the
+#      window than the card's Send button. A down arrow moves the highlight, so the shot changes. Escape closes the menu.
+#   2. Typing again opens it, Enter picks the highlighted command and sends nothing, and a second Enter sends it. Claude
+#      Code's transcript then holds the command's record, or the fake model server was sent the command's text.
+#   3. An at sign opens a menu of the folder's files with a row named `notes/plan.md`, and Tab picks it. What is typed
+#      after it goes out with it, so the transcript's user message reads `@notes/plan.md please`.
+# Shots go to /out/composer/shots, the log to /out/composer/composer-proof.log. The run fails (exit 1) on the first check
+# that does not hold. What no check reads, because the window's accessibility tree names only buttons, is read from the
+# shots: the placeholder (01-placeholder.png), which row is highlighted and the look of the rows.
+set -uo pipefail
+# shellcheck source=agent-env.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
+. /agents/agent-env.sh
+V=0.1.21
+H=herdr-app-$V
+export DISPLAY=:99 XDG_RUNTIME_DIR=/tmp/xdg HERDR_APP_HOME=/tmp/herdr-home
+export HC_SOCKET=$XDG_RUNTIME_DIR/herdr-core/default.sock
+OUT=/out/composer
+SHOTS=$OUT/shots
+rm -rf "$OUT"; mkdir -p "$SHOTS" "$XDG_RUNTIME_DIR" "$HERDR_APP_HOME"; chmod 700 "$XDG_RUNTIME_DIR"
+exec > >(tee "$OUT/composer-proof.log") 2>&1
+trap 'cp /tmp/app.log "$OUT/app.log" 2> /dev/null; cp /tmp/server-claude.log "$OUT/server.log" 2> /dev/null; cp /tmp/install-agents.log "$OUT/install-agents.log" 2> /dev/null' EXIT
+
+wait_for() {
+  local what=$1 seconds=$2
+  shift 2
+  for _ in $(seq "$seconds"); do
+    "$@" > /dev/null 2>&1 && return 0
+    sleep 1
+  done
+  echo "timed out after ${seconds}s waiting for $what" >&2
+  return 1
+}
+app_do() { "$H" "do" "$@"; }
+# shellcheck disable=SC2329 # called through wait_for
+status_is() {
+  $H status | node -e 'const s = JSON.parse(require("fs").readFileSync(0, "utf8")); process.exit(eval(process.argv[1]) ? 0 : 1)' "$1"
+}
+harness_fails() { echo "harness: $1" >&2; exit 1; }
+check_fails() { echo "FAIL: $1" >&2; exit 1; }
+field() {
+  node -e 'const m = new RegExp("\"" + process.argv[1] + "\"\\s*:\\s*\"([^\"]*)\"").exec(require("fs").readFileSync(0, "utf8")); if (m) console.log(m[1])' "$1"
+}
+# shellcheck disable=SC2329 # called through wait_for
+screen_has() { hc read "$1" 2> /dev/null | grep -qF -- "$2"; }
+
+# row_box <name> <seconds>: the extents "x y width height" of the one button of the tree with that name.
+row_box() { timeout $(($2 + 20)) python3 /agents/atspi.py find "$1" "$2" 2> /dev/null; }
+# row_shown <name>: true while the tree holds exactly one button with that name.
+# shellcheck disable=SC2329 # called through wait_for
+row_shown() { row_box "$1" 1 > /dev/null; }
+# shellcheck disable=SC2329 # called through wait_for
+row_gone() { ! row_shown "$1"; }
+# shot <file>: a shot of the window once the chat has stopped moving.
+shot() {
+  sleep 1.2
+  $H shot "$SHOTS/$1" > /dev/null || harness_fails "no shot $1"
+  echo "shot: $1"
+}
+# differing <a> <b>: how many pixels of two shots differ.
+differing() { compare -metric AE -fuzz 2% "$SHOTS/$1" "$SHOTS/$2" null: 2>&1 || true; }
+transcript() { find /root/.claude/projects -name '*.jsonl' -type f -printf '%T@ %p\n' | sort -rn | head -1 | cut -d' ' -f2-; }
+# user_texts: the text of each user line of Claude Code's transcript, one JSON string per line.
+user_texts() {
+  node -e '
+    const fs = require("fs");
+    for (const line of fs.readFileSync(process.argv[1], "utf8").split("\n")) {
+      let record; try { record = JSON.parse(line); } catch { continue; }
+      if (record.type !== "user" || !record.message) continue;
+      const content = record.message.content;
+      const text = typeof content === "string" ? content : (content || []).map(part => part.text || "").join("");
+      console.log(JSON.stringify(text));
+    }' "$(transcript)"
+}
+# user_text_has <needle>: true once a user line of the transcript holds the needle.
+user_text_has() { user_texts | grep -qF -- "$1"; }
+# assistant_lines: how many assistant lines the transcript holds.
+assistant_lines() { grep -c '"type":"assistant"' "$(transcript)" || true; }
+# shellcheck disable=SC2329 # called through wait_for
+card_idle() { row_box Send 1 > /dev/null; }
+
+serve claude || harness_fails "the fake model server did not start"
+configure claude
+skip_claude_first_run
+mkdir -p /work/.claude/commands /work/notes
+printf -- '---\ndescription: Says hello there\n---\nSay hello.\n' > /work/.claude/commands/hello-there.md
+printf -- '---\ndescription: Says hello to the world\n---\nSay hello to the world.\n' > /work/.claude/commands/hello-world.md
+printf '# Plan\n' > /work/notes/plan.md
+git init -q -b main /work
+git -C /work add -A
+git -C /work -c user.name=proof -c user.email=proof@example.invalid commit -q -m "start"
+printf '#!/bin/bash\nprintf "\\033]7;file://localhost/work\\007"\ncd /work\nexec claude\n' > /tmp/claude-in-work
+chmod +x /tmp/claude-in-work
+Xvfb :99 -screen 0 1600x1000x24 > /tmp/xvfb.log 2>&1 &
+wait_for "the X display" 30 xdotool getdisplaygeometry || harness_fails "no X display"
+sh /repo/bin/install --without editor --without agents "$HERDR_APP_HOME" > /dev/null || harness_fails "the layout did not install"
+node -e '
+  const fs = require("fs"), file = process.argv[1];
+  const shared = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
+  fs.writeFileSync(file, JSON.stringify({ ...shared, "frame.welcomed": "skipped" }));
+' "$HERDR_APP_HOME/shared.json"
+timeout 30 python3 /agents/atspi.py enable
+setsid nohup "$H" > /tmp/app.log 2>&1 &
+wait_for "the app window" 60 "$H" status || harness_fails "the app did not start"
+wait_for "a window with no dialog" 30 status_is 's.overlays.length === 0' || harness_fails "a dialog covers the window"
+WINDOW=$(xdotool search --onlyvisible --name Herdr | head -1)
+xdotool windowsize "$WINDOW" 1440 900
+
+# The agents plugin is built from a copy of this checkout, which the container sees read-only.
+COPY=/tmp/repo-copy
+NODE_MODULES=/repo/node_modules
+[ -d "$NODE_MODULES" ] || NODE_MODULES=/deps/node_modules
+[ -d "$NODE_MODULES" ] || harness_fails "no node_modules at /repo or /deps for the plugin's build"
+rm -rf "$COPY"; mkdir -p "$COPY"
+tar -C /repo --exclude=./.git --exclude=./node_modules --exclude=./plugins/agents/helper/target \
+  --exclude=./build/agents/helper-target -cf - . | tar -C "$COPY" -xf -
+ln -s "$NODE_MODULES" "$COPY/node_modules"
+sh "$COPY/bin/install" --without editor "$HERDR_APP_HOME" > /tmp/install-agents.log 2>&1 || { tail -20 /tmp/install-agents.log >&2; harness_fails "the agents plugin did not build or install"; }
+app_do layout.switch '{"name":"Workspaces"}' > /dev/null
+wait_for "the Workspaces layout with the chat" 30 status_is 's.layout === "Workspaces" && s.errors.length === 0' || { $H status >&2; harness_fails "the layout did not load"; }
+app_do space.new '{"name":"composer","argv":["bash","-c","cd /work; exec sleep infinity"]}' > /dev/null
+wait_for "the space" 30 status_is 's.space !== null' || harness_fails "no space"
+
+answer=$(app_do tab.new '{"name":"claude","folder":"/work","argv":["/tmp/claude-in-work"]}' 2>&1)
+TAB=$(echo "$answer" | field tab)
+TERM_ID=$(echo "$answer" | field terminal)
+[ -n "$TAB" ] && [ -n "$TERM_ID" ] || harness_fails "tab.new answered no tab and terminal: $answer"
+wait_for "Claude Code to take input in $TERM_ID" 60 screen_has "$TERM_ID" "shift+tab" || harness_fails "Claude Code did not take input"
+hc send "$TERM_ID" -- "$PROMPT" > /dev/null 2>&1
+wait_for "the turn to end" 90 screen_has "$TERM_ID" "fake-tool-ok" || harness_fails "Claude Code did not finish its first turn"
+app_do tab.select "{\"id\":\"$TAB\"}" > /dev/null
+sleep 2
+app_do chat.toggle > /dev/null
+wait_for "the chat's Send button" 60 card_idle || harness_fails "the chat shows no input card"
+xdotool windowfocus "$WINDOW"
+sleep 2
+
+echo "=== the empty field shows its placeholder"
+shot 01-placeholder.png
+echo "placeholder: read from 01-placeholder.png, which must show: Ask anything. @ files, / commands"
+
+echo "=== a slash opens the commands above the card"
+SEND_BOX=$(row_box Send 5) || check_fails "no Send button"
+read -r _ SEND_Y _ _ <<< "$SEND_BOX"
+xdotool type --delay 80 -- "/hel"
+wait_for "the menu's row for /hello-there" 30 row_shown "/hello-there" || check_fails "typing /hel opened no menu with a /hello-there row"
+read -r _ ROW_Y _ _ <<< "$(row_box "/hello-there" 5)"
+[ "$ROW_Y" -lt "$SEND_Y" ] || check_fails "the /hello-there row (y $ROW_Y) is not above the card's Send button (y $SEND_Y)"
+echo "menu: /hello-there row at y $ROW_Y, above the Send button at y $SEND_Y"
+shot 02-menu-commands.png
+
+echo "=== the down arrow moves the highlight"
+xdotool key Down
+shot 03-menu-down.png
+MOVED=$(differing 02-menu-commands.png 03-menu-down.png)
+[ "${MOVED%%[ .]*}" -gt 100 ] || check_fails "the highlight did not move: only $MOVED pixels differ between the shots"
+echo "highlight: $MOVED pixels differ after the down arrow"
+
+echo "=== Escape closes the menu"
+xdotool key Escape
+wait_for "the menu to close" 15 row_gone "/hello-there" || check_fails "Escape left the menu open"
+shot 04-menu-closed.png
+CLOSED=$(differing 03-menu-down.png 04-menu-closed.png)
+[ "${CLOSED%%[ .]*}" -gt 100 ] || check_fails "the shot did not change when the menu closed ($CLOSED pixels)"
+
+echo "=== typing again opens it; Enter picks without sending, a second Enter sends the command"
+xdotool key ctrl+a
+xdotool key BackSpace
+xdotool type --delay 80 -- "/hello-th"
+wait_for "the menu to open again" 30 row_shown "/hello-there" || check_fails "typing a new slash did not open the menu again"
+BEFORE=$(assistant_lines)
+xdotool key Return
+wait_for "the menu to close on the pick" 15 row_gone "/hello-there" || check_fails "Enter left the menu open"
+shot 05-picked.png
+sleep 2
+user_text_has "command-name" && user_text_has "/hello-there" && check_fails "Enter on the open menu sent the command; it must only pick it"
+echo "pick: Enter picked the command and nothing was sent"
+xdotool key Return
+if ! wait_for "Claude Code to run the command" 60 user_text_has "<command-name>/hello-there</command-name>"; then
+  curl -sf "http://127.0.0.1:8787/__mock/requests" | grep -qF "Say hello" || check_fails "neither the transcript holds the command's record nor the model server its text; user lines: $(user_texts | head -5)"
+fi
+echo "send: Claude Code ran /hello-there; its transcript holds the command"
+wait_for "the turn of the command to end" 90 test "$(assistant_lines)" -gt "$BEFORE" || check_fails "the command's turn did not end"
+wait_for "the card to be idle" 60 card_idle || check_fails "the card did not go back to Send"
+sleep 2
+
+echo "=== an at sign opens the folder's files; Tab picks; what follows goes out with it"
+xdotool type --delay 80 -- "@pla"
+wait_for "the menu's row for notes/plan.md" 30 row_shown "notes/plan.md" || check_fails "typing @pla opened no menu with a notes/plan.md row"
+read -r _ ROW_Y _ _ <<< "$(row_box "notes/plan.md" 5)"
+[ "$ROW_Y" -lt "$SEND_Y" ] || check_fails "the notes/plan.md row (y $ROW_Y) is not above the card's Send button (y $SEND_Y)"
+shot 06-menu-files.png
+xdotool key Tab
+wait_for "the menu to close on the pick" 15 row_gone "notes/plan.md" || check_fails "Tab left the menu open"
+xdotool type --delay 80 -- "please"
+shot 07-file-picked.png
+xdotool key Return
+wait_for "the transcript to hold the message with the file" 60 user_text_has '"@notes/plan.md please"' || check_fails "no user line reads exactly @notes/plan.md please; user lines: $(user_texts | tail -3)"
+echo "send: the transcript's user message reads @notes/plan.md please"
+shot 08-after-send.png
+echo "composer proof: all checks held"
+exit 0
