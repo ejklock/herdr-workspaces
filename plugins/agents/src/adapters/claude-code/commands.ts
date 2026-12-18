@@ -38,13 +38,17 @@ const INITIALIZE_REQUEST = JSON.stringify({ type: "control_request", request_id:
  *
  * The root is exported only when it is not the default folder, `$HOME/.claude`: Claude Code keeps its account and user
  * MCP servers in `~/.claude.json` while the variable is unset, and reads `~/.claude/.claude.json` when it is set, even
- * to that same folder. Trailing slashes do not tell two paths apart. `--verbose` is what stream-json output requires;
+ * to that same folder. For the default folder the variable is unset, unless the environment already holds it as that
+ * folder: an agent whose transcript lies there ran with it unset or set to that folder, never to another root.
+ * Trailing slashes do not tell two paths apart. `--verbose` is what stream-json output requires;
  * hooks are off so the user's own cannot run; exit 3 when the folder cannot be entered.
  */
 const ASK_SCRIPT = `cd -- "$1" || exit 3
 root=\${2%/}
 shift 2
-if [ -n "$root" ] && [ "$root" != "\${HOME%/}/.claude" ]; then CLAUDE_CONFIG_DIR=$root; export CLAUDE_CONFIG_DIR; fi
+default=\${HOME%/}/.claude
+if [ -n "$root" ] && [ "$root" != "$default" ]; then CLAUDE_CONFIG_DIR=$root; export CLAUDE_CONFIG_DIR
+elif [ -n "$root" ] && [ "\${CLAUDE_CONFIG_DIR%/}" != "$default" ]; then unset CLAUDE_CONFIG_DIR; fi
 exec "$@" -p --input-format stream-json --output-format stream-json --verbose --no-session-persistence --settings '{"disableAllHooks":true}' <<'REQUEST'
 ${INITIALIZE_REQUEST}
 REQUEST`;

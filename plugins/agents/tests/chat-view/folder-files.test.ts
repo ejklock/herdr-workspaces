@@ -77,11 +77,13 @@ describe("reading the folder's files from the listing's output", () => {
   });
 
   describe("at the number of bytes the listing may carry", () => {
-    /** The bytes the script is told to read: one more than the listing keeps, so that more output than that shows. */
+    /** The bytes the script is told to read: one more than the 4 MiB the listing keeps, so that more output than that shows. */
+    const READ_LIMIT = 4 * 1024 * 1024 + 1;
     const readLimitOf = async (): Promise<number> => {
       const { exec, calls } = recordingExec(listed());
       await listFolderFiles(exec, { on: null, folder: "/work" });
-      return Number(calls[0]?.args[4]);
+      assert.equal(calls[0]?.args[4], String(READ_LIMIT));
+      return READ_LIMIT;
     };
 
     /** NUL-ended names of 1,001 bytes each, the last one shorter, that are together exactly `bytes` long. */

@@ -131,11 +131,12 @@ export function rankFiles(paths: readonly string[], query: string): string[] {
  * @param {Trigger} trigger - What `triggerAt` found in it.
  * @param {string} item - The picked command's name, or the picked file's path.
  * @returns {{ text: string; caret: number }} The new draft and the caret's offset in it, in UTF-16 units: after the
- *   space that follows the inserted word.
+ *   space or tab that follows the inserted word, or right after the word when a line break follows it.
  */
 export function applyPick(draft: string, trigger: Trigger, item: string): { text: string; caret: number } {
   const word = trigger.kind === "command" ? `/${item}` : `@${/\s/.test(item) ? `"${item}"` : item}`;
   const after = draft.slice(trigger.end);
   const spaced = /^\s/.test(after);
-  return { text: draft.slice(0, trigger.start) + word + (spaced ? "" : " ") + after, caret: trigger.start + word.length + 1 };
+  const caretStep = /^[\r\n]/.test(after) ? 0 : 1;
+  return { text: draft.slice(0, trigger.start) + word + (spaced ? "" : " ") + after, caret: trigger.start + word.length + caretStep };
 }

@@ -304,11 +304,24 @@ describe("starting the agent's own program", () => {
       assert.equal(started.config, other);
     });
 
-    it("leaves the exec's own setting of the variable as it is for a transcript under the default folder", async () => {
+    it("unsets a variable the exec's environment sets to another root, for a transcript under the default folder", async () => {
+      const home = join(scratch, "home-env-differs-default");
+      const started = await ask("env-other-default", { home, variables: { CLAUDE_CONFIG_DIR: join(scratch, "from-env-other") } }, transcriptUnder(join(home, ".claude")));
+      assert.equal(started.config, "unset");
+    });
+
+    it("keeps a variable the exec's environment already sets to the default folder, with or without a trailing slash", async () => {
       const home = join(scratch, "home-env-same");
-      const fromEnv = join(scratch, "from-env-same");
-      const started = await ask("env-same", { home, variables: { CLAUDE_CONFIG_DIR: fromEnv } }, transcriptUnder(join(home, ".claude")));
-      assert.equal(started.config, fromEnv);
+      const defaultRoot = join(home, ".claude");
+      for (const [name, value] of [["plain", defaultRoot], ["slash", `${defaultRoot}/`]] as const) {
+        const started = await ask(`env-same-${name}`, { home, variables: { CLAUDE_CONFIG_DIR: value } }, transcriptUnder(defaultRoot));
+        assert.equal(started.config, value);
+      }
+    });
+
+    it("leaves the exec's own setting of the variable as it is when no transcript names a root", async () => {
+      const fromEnv = join(scratch, "from-env-no-transcript");
+      assert.equal((await ask("env-no-transcript", { variables: { CLAUDE_CONFIG_DIR: fromEnv } }, undefined)).config, fromEnv);
     });
   });
 

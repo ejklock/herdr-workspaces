@@ -190,6 +190,14 @@ describe("what a pick puts back", () => {
     assert.deepEqual(applyPick("see @sr now", fileTrigger, "src/a.ts"), { text: "see @src/a.ts now", caret: 14 });
   });
 
+  it("adds no space and leaves the caret right after the word when a line break follows it", () => {
+    for (const lineBreak of ["\n", "\r\n"]) {
+      const trigger = triggerIn("/com|x");
+      assert.ok(trigger !== undefined);
+      assert.deepEqual(applyPick(`/com${lineBreak}x`, trigger, "compact"), { text: `/compact${lineBreak}x`, caret: 8 });
+    }
+  });
+
   it("adds a space at the end of the draft", () => {
     const trigger = triggerIn("/com|");
     assert.ok(trigger !== undefined);
