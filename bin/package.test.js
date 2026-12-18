@@ -106,6 +106,21 @@ test("the npm package carries every mod file the plugins track and every compile
   });
 });
 
+test("the npm package carries each editor mod's Lucide icons beside Lucide's license", () => {
+  const icons = {
+    "editor-changes": ["refresh-cw", "arrow-down-to-line", "arrow-up-from-line", "chevron-right", "chevron-down", "arrow-down", "arrow-up", "arrow-left"],
+    "editor": ["maximize-2", "minimize-2"],
+    "editor-diff": ["text-wrap", "arrow-up", "arrow-down", "external-link", "chevrons-up-down"],
+    "editor-files": ["chevron-right", "chevron-down"],
+    "editor-search": ["chevron-right", "chevron-down"],
+  };
+  withPackage(undefined, paths => {
+    for (const [mod, names] of Object.entries(icons)) {
+      for (const path of [...names.map(name => `${name}.svg`), "LICENSE-lucide.txt"]) assert.ok(paths.includes(`build/editor/mods/${mod}/${path}`), `build/editor/mods/${mod}/${path}`);
+    }
+  });
+});
+
 test("the npm package carries no tests, type files, plugin sources, crate files, earlier build output under a plugin or leftover mods", () => {
   const unwanted = /\.test\.[jt]s$|\.d\.ts$|(^|\/)jsconfig\.json$|(^|\/)\.|\/my-[a-z]+\/|^docs\/|^preview\.png$/;
   withPackage(undefined, paths => {

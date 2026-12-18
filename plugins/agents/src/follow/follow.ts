@@ -104,7 +104,7 @@ const IDLE = { kind: "idle" } as const;
 const NOT_OPEN = { kind: "failed", message: "the transcript is not open" } as const;
 
 /** Where in the file a call reads from: an offset, the last `width` bytes, or the `width` bytes before `end`. */
-type Position = { kind: "from"; offset: number } | { kind: "tail"; width: number } | { kind: "before"; end: number; width: number };
+type Position = { kind: "from"; offset: number; identity?: string } | { kind: "tail"; width: number } | { kind: "before"; end: number; width: number };
 
 /** What one exec came to: the file's answer (none when a wait found nothing), a shrunk file, or why it stopped. */
 type Executed = { kind: "answer"; file: FileAnswer | undefined; shrunk: boolean } | Stopped;
@@ -112,8 +112,8 @@ type Executed = { kind: "answer"; file: FileAnswer | undefined; shrunk: boolean 
 /** The kind of call an exec belongs to: reading the live end of the file, or paging back through its history. */
 type CallKind = "live" | "page";
 
-/** Where the file continues, and where the earliest line shown starts. */
-type Cursor = { offset: number; windowStart: number };
+/** Where the file continues, which file that is, and where the earliest line shown starts. */
+type Cursor = { offset: number; identity: string; windowStart: number };
 
 /** What one `next` has read so far: the lines, and whether the helper's budget stopped the last exec short. */
 type WaitRead = { lines: FollowLine[]; chaining: boolean };
@@ -135,7 +135,7 @@ const movedNowhere = (asked: number, told: number): string => `the helper's answ
 const whereOf = (position: Position): string => {
   switch (position.kind) {
     case "from":
-      return String(position.offset);
+      return position.identity === undefined ? String(position.offset) : `${position.offset}@${position.identity}`;
     case "tail":
       return `tail:${position.width}`;
     case "before":
@@ -237,6 +237,7 @@ class Follower implements TranscriptFollower {
       if (got.kind !== "answer") return got;
       const file = this.fileOf(got, "page");
       if (file.kind !== "file") return file;
+      if (file.file.identity !== this.cursor?.identity) return this.replacedWhilePaging();
       const first = file.file.first;
       if (first !== undefined) {
         const read = await this.readThrough(file.file, end, "page");
@@ -244,6 +245,17 @@ class Follower implements TranscriptFollower {
       }
       if (width >= end) return this.failure(`no line of the transcript starts before offset ${end}`, "page");
     }
+  }
+
+  /**
+   * A page that is of another file than the one shown means the transcript was replaced since the last live read: what
+   * it holds is not older history of the file shown. The next `next` reads the latest window as a reset, as it does
+   * for a file that shrank; this is no exec failure, so no backoff counts it.
+   */
+  private replacedWhilePaging(): Stopped {
+    this.reopening = true;
+    this.generation += 1;
+    return { kind: "failed", message: "the transcript was replaced while earlier lines were read" };
   }
 
   close(): void {
@@ -272,7 +284,7 @@ class Follower implements TranscriptFollower {
   private async adopt(file: FileAnswer): Promise<OpenAnswer> {
     const read = await this.readThrough(file, undefined, "live");
     if (read.kind !== "lines") return read;
-    this.cursor = { offset: read.next, windowStart: file.first ?? file.next };
+    this.cursor = { offset: read.next, identity: read.identity, windowStart: file.first ?? file.next };
     this.reopening = false;
     this.generation += 1;
     return { kind: "lines", lines: read.lines };
@@ -282,18 +294,18 @@ class Follower implements TranscriptFollower {
    * The lines of an answer and, while the budget stopped it, of the reads that follow from where it ended: to the end
    * of the file, or to `until` when given, keeping no line that ends after it.
    */
-  private async readThrough(file: FileAnswer, until: number | undefined, call: CallKind): Promise<{ kind: "lines"; lines: FollowLine[]; next: number } | Stopped> {
+  private async readThrough(file: FileAnswer, until: number | undefined, call: CallKind): Promise<{ kind: "lines"; lines: FollowLine[]; next: number; identity: string } | Stopped> {
     const lines = [...file.lines];
     let current = file;
     while (current.more && (until === undefined || current.next < until)) {
-      const got = await this.ask({ kind: "from", offset: current.next }, 0, call);
+      const got = await this.ask({ kind: "from", offset: current.next, identity: current.identity }, 0, call);
       if (got.kind !== "answer") return got;
       if (got.shrunk || got.file === undefined) return this.failure("the transcript shrank while it was read", call);
       if (got.file.next <= current.next) return this.failure(movedNowhere(current.next, got.file.next), call);
       current = got.file;
       lines.push(...current.lines);
     }
-    return { kind: "lines", lines: until === undefined ? lines : lines.filter(line => line.end <= until), next: current.next };
+    return { kind: "lines", lines: until === undefined ? lines : lines.filter(line => line.end <= until), next: current.next, identity: current.identity };
   }
 
   /** The one file of a window's answer; a window always gets its file's record, so another answer is refused. */
@@ -317,7 +329,7 @@ class Follower implements TranscriptFollower {
     const cursor = this.cursor;
     if (cursor === undefined || this.reopening) return this.reopened();
     const started = this.clock.now();
-    const got = await this.ask({ kind: "from", offset: cursor.offset }, read.chaining ? 0 : this.settings.waitSeconds, "live");
+    const got = await this.ask({ kind: "from", offset: cursor.offset, identity: cursor.identity }, read.chaining ? 0 : this.settings.waitSeconds, "live");
     if (got.kind === "closed") return got;
     if (this.generation !== generation) return IDLE;
     if (got.kind !== "answer") return deliveredOf(read) ?? got;
@@ -335,6 +347,7 @@ class Follower implements TranscriptFollower {
   private takeFile(cursor: Cursor, file: FileAnswer, read: WaitRead): NextAnswer | undefined {
     if (file.next <= cursor.offset) return this.failure(movedNowhere(cursor.offset, file.next), "live");
     cursor.offset = file.next;
+    cursor.identity = file.identity;
     read.lines.push(...file.lines);
     read.chaining = file.more;
     return read.chaining ? undefined : deliveredOf(read);

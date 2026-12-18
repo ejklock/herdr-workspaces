@@ -1,8 +1,8 @@
 // The search view of the Workspaces sidebar: a query box with match case, whole word, regular expression toggles, include/exclude globs,
 // and expandable replace controls; it searches the focused space's folder 300 ms after the last change, previews matches or replace diffs in editor-diff,
 // and replaces per match, per file, or across all results while skipping unsaved open editor files.
-import { View, div, list } from "gpui-kit";
-import type { Context, AsyncContext } from "gpui-kit";
+import { View, div, list, svg } from "gpui-kit";
+import type { Context, AsyncContext, Element } from "gpui-kit";
 import type { FocusHandle } from "gpui";
 import { v_flex, h_flex, Button, InputState, Input, Scrollbar, Toggle } from "gpui-base";
 import { spaces, panes, focused, exec, hc, readTextFile, writeTextFile, run, shared, setShared, theme } from "herdr";
@@ -35,6 +35,9 @@ type Colors = Record<string, Hex>;
 
 const colorsOf = (t: Record<string, string>): Colors =>
   Object.fromEntries(Object.entries(t).map(([name, v]) => [name, v.startsWith("#") ? (v as Hex) : "#808080"]));
+
+/** The arrow of a fold: a Lucide icon of this mod's folder, right while folded and down while open, drawn in `color`. */
+const foldArrow = (folded: boolean, color: Hex): Element => svg(`mods/editor-search/chevron-${folded ? "right" : "down"}.svg`).size(12).flex_none().text_color(color);
 
 /** How long after the last change the search starts, so a burst of keystrokes costs one search. */
 const DEBOUNCE_MS = 300;
@@ -297,8 +300,8 @@ export default class Search extends View {
     return div().id(id).flex_1().min_w(0).h(26).px(8).flex().items_center().rounded(6).border_1().border_color(t["border"]!).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(input).h_full().text_size(12).text_color(t["foreground"]!));
   }
 
-  /** A button that stays down while its option is on. */
-  private toggle(id: string, label: string, title: string, on: boolean, onChange: (next: boolean, cx: Context) => void, t: Colors) {
+  /** A button that stays down while its option is on; `label` is its text or its icon. */
+  private toggle(id: string, label: string | Element, title: string, on: boolean, onChange: (next: boolean, cx: Context) => void, t: Colors) {
     return Toggle.new(id).pressed(on).accessibility_label(title).tooltip(title).on_change(onChange)
       .w(24).h(24).flex_none().flex().items_center().justify_center().rounded(5).text_size(11).cursor_pointer()
       .when(on, el => el.bg(t["solid"]!).text_color(t["solid_foreground"]!)).when(!on, el => el.text_color(t["muted"]!)).child(label);
@@ -341,7 +344,7 @@ export default class Search extends View {
     const selected = this.selectedKey === row.key;
     if (row.kind === "file") {
       return h_flex().h(26).w_full().items_center().px(8).gap(6).rounded(5).cursor_pointer().when(selected, el => el.bg(t["selected"]!))
-        .child(div().w(12).text_size(10).text_color(t["muted"]!).child(row.collapsed ? "▸" : "▾"))
+        .child(foldArrow(row.collapsed, t["muted"]!))
         .child(div().flex_1().min_w(0).font_semibold().truncate().child(row.path))
         .child(div().px(5).text_size(10).text_color(t["muted"]!).child(String(row.count)));
     }
@@ -380,7 +383,7 @@ export default class Search extends View {
       .child(v_flex().flex_none().p(8).gap(6)
         .child(h_flex().items_center().justify_between()
           .child(div().font_semibold().child("Search"))
-          .child(this.toggle("search-replace-toggle", this.replaceOpen ? "▾" : "▸", "Toggle Replace", this.replaceOpen, (next, cx) => {
+          .child(this.toggle("search-replace-toggle", foldArrow(!this.replaceOpen, this.replaceOpen ? t["solid_foreground"]! : t["muted"]!), "Toggle Replace", this.replaceOpen, (next, cx) => {
             this.replaceOpen = next; if (!next) this.confirm = undefined; cx.notify();
           }, t)))
         .child(h_flex().gap(4).items_center()

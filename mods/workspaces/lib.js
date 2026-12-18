@@ -824,3 +824,42 @@ export const nextWindowRequestSeq = (stored) => (Number.isFinite(stored?.seq) ? 
 
 /** Switcher popup height: 5 px padding twice, the 9 px separator, a row per workspace plus Default, "New workspace…" and "Open in new window", within what a window can show. */
 export const switcherPopupHeight = (workspaces, rowHeight = 32) => Math.min(480, 10 + 9 + (workspaces + 3) * rowHeight);
+
+/** The time since `since` (ms) as "12s", "4m", "1h" or "1h 5m"; "" when `since` is missing or not before `now`. */
+export function elapsedText(since, now) {
+  if (!(since > 0) || now < since) return "";
+  const seconds = Math.floor((now - since) / 1000);
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  return minutes % 60 === 0 ? `${hours}h` : `${hours}h ${minutes % 60}m`;
+}
+
+/** A name's badge letters: the first letters of its first two words (the first letter of one), each word taken after its leading symbols or emoji, a word with no letter or digit not counting; "?" when none counts. */
+export function monogram(name) {
+  const words = (name ?? "").split(/\s+/).map((word) => word.replace(/^[^\p{L}\p{N}]+/u, "")).filter(Boolean);
+  return words.length === 0 ? "?" : words.slice(0, 2).map((word) => [...word][0].toUpperCase()).join("");
+}
+
+const STATUS_LOOKS = {
+  blocked: { icon: "circle-alert", color: "blocked", label: "Needs you" },
+  working: { icon: "loader-circle", color: "accent", label: "Working" },
+  done: { icon: "circle-check", color: "done", label: "Done" },
+  idle: { icon: "circle", color: "muted", label: "Idle" },
+};
+
+/** How an agent's status shows: its Lucide icon name, the theme color key and the label; an unknown status looks idle. */
+export const statusLook = (status) => STATUS_LOOKS[status] ?? STATUS_LOOKS.idle;
+
+/** A card's task title: the tab's detail, else the agent's own title without leading symbols; "" when both are missing. */
+export function cardTitle(detail, agentTitle) {
+  return detail || (agentTitle ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
+}
+
+/** The fill of a space's badge, as the Spaces list draws its avatar: the stored color (a hex, one of the strong hues, or a theme key), else the default hue. */
+export function badgeFill(stored, theme) {
+  const fallback = WORKSPACE_COLORS[DEFAULT_COLOR];
+  if (!stored) return fallback;
+  return stored.startsWith("#") ? stored : (WORKSPACE_COLORS[stored] ?? theme[stored] ?? fallback);
+}

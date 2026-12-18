@@ -10,12 +10,15 @@ const TARGET: HelperTarget = { terminal: "box/t3", machine: "box", local: false 
 type Call = { target: HelperTarget; args: string[]; timeout: number };
 type Reply = HelperRun | ((call: Call) => Promise<HelperRun>);
 
+const IDENTITY = "801:1a2b3c";
+const OTHER_IDENTITY = "801:9f9f9f";
+
 const ran = (stdout: string, code = 0, stderr = ""): HelperRun => ({ kind: "ran", code, stdout, stderr });
 const lineRecord = (start: number, end: number, text: string): string => `L\t0\t${start}\t${end}\t${text}\n`;
-const continuation = (next: number, size: number, more: boolean, first: number | undefined): string =>
-  `F\t0\t${next}\t${size}\t${more ? 1 : 0}\t${first ?? ""}\n`;
-const answerOf = (lines: [number, number, string][], next: number, size: number, more = false, first: number | undefined = lines[0]?.[0]) =>
-  ran(lines.map(([start, end, text]) => lineRecord(start, end, text)).join("") + continuation(next, size, more, first));
+const continuation = (next: number, size: number, more: boolean, first: number | undefined, identity = IDENTITY): string =>
+  `F\t0\t${next}\t${size}\t${more ? 1 : 0}\t${first ?? ""}\t${identity}\n`;
+const answerOf = (lines: [number, number, string][], next: number, size: number, more = false, first: number | undefined = lines[0]?.[0], identity = IDENTITY) =>
+  ran(lines.map(([start, end, text]) => lineRecord(start, end, text)).join("") + continuation(next, size, more, first, identity));
 const seen = ([start, end, text]: [number, number, string]) => ({ start, end, text });
 
 type Harness = ReturnType<typeof harness>;
@@ -66,7 +69,11 @@ function gated(run: HelperRun): { reply: Reply; release: () => void } {
   return { reply: async () => (await open, run), release };
 }
 
-const argsOf = (harnessed: Harness) => harnessed.calls.map(call => call.args);
+/** The offset a call reads from, or its window, without the identity of the file the offset came from. */
+const whereOf = (call: Call | undefined): string | undefined => call?.args[5]?.split("@")[0];
+
+/** Every call's arguments, with the identity left out of the `WHERE` (the tests of the identity read `calls` whole). */
+const argsOf = (harnessed: Harness) => harnessed.calls.map(call => call.args.map((arg, position) => (position === 5 ? arg.split("@")[0] ?? arg : arg)));
 
 /** Lets pending promises run until `condition` holds. */
 async function until(condition: () => boolean): Promise<void> {
@@ -81,7 +88,7 @@ async function until(condition: () => boolean): Promise<void> {
 function helperOver(lines: [number, number][], size: number): Reply {
   return async call => {
     const where = call.args[5] ?? "";
-    if (/^[0-9]+$/.test(where)) return ran("");
+    if (/^[0-9]+(@.*)?$/.test(where)) return ran("");
     const [kind, endText, widthText] = where.split(":");
     const end = kind === "before" ? Math.min(Number(endText), size) : size;
     const width = Number(kind === "before" ? widthText : endText);
@@ -120,7 +127,7 @@ describe("opening a transcript", () => {
     assert.deepEqual(await h.follower.open(), { kind: "lines", lines: [seen([700, 1000, "line-at-700"])] });
     assert.deepEqual(argsOf(h).map(args => args[5]), ["tail:100", "tail:200", "tail:400"]);
     await h.follower.next();
-    assert.equal(h.calls.at(-1)?.args[5], "1000");
+    assert.equal(whereOf(h.calls.at(-1)), "1000");
   });
 
   it("widens no further than the file's size, and answers every line of a file that is one huge line", async () => {
@@ -227,12 +234,33 @@ describe("following new lines", () => {
     assert.deepEqual(await waiting, { kind: "idle" });
     assert.deepEqual(reopened, { kind: "lines", lines: [seen([0, 300, "fresh"])] });
     assert.deepEqual(await h.follower.next(), { kind: "lines", lines: [seen([300, 320, "next"])], reset: false });
-    assert.equal(h.calls[3]?.args[5], "300");
+    assert.equal(whereOf(h.calls[3]), "300");
   });
 });
 
 describe("a file that shrinks or is replaced", () => {
   const opened = () => answerOf([[0, 100, "first"]], 100, 100, false, 0);
+
+  it("passes the identity of the file it read back with each offset, and none with a window", async () => {
+    const h = harness([opened(), answerOf([[100, 160, "b"]], 160, 400, true, 100), answerOf([[160, 400, "c"]], 400, 400, false, 160), answerOf([[400, 420, "d"]], 420, 420, false, 400)]);
+    await h.follower.open();
+    await h.follower.next();
+    await h.follower.next();
+    assert.deepEqual(h.calls.map(call => call.args[5]), ["tail:100", `100@${IDENTITY}`, `160@${IDENTITY}`, `400@${IDENTITY}`]);
+  });
+
+  it("resets and reads the tail when the file at the path is another one, then follows with the new file's identity", async () => {
+    const h = harness([
+      opened(),
+      ran("S\t0\t60\n"),
+      answerOf([[0, 30, "new"], [30, 60, "newer"]], 60, 60, false, 0, OTHER_IDENTITY),
+      answerOf([[60, 80, "more"]], 80, 80, false, 60, OTHER_IDENTITY),
+    ]);
+    await h.follower.open();
+    assert.deepEqual(await h.follower.next(), { kind: "lines", lines: [seen([0, 30, "new"]), seen([30, 60, "newer"])], reset: true });
+    assert.deepEqual(await h.follower.next(), { kind: "lines", lines: [seen([60, 80, "more"])], reset: false });
+    assert.deepEqual(h.calls.map(call => call.args[5]), ["tail:100", `100@${IDENTITY}`, "tail:100", `60@${OTHER_IDENTITY}`]);
+  });
 
   it("reopens with the latest window and says reset, then follows from the new offset", async () => {
     const h = harness([opened(), ran("S\t0\t40\n"), answerOf([[0, 40, "new"]], 40, 40, false, 0), answerOf([[40, 60, "more"]], 60, 60, false, 40)]);
@@ -265,6 +293,15 @@ describe("a file that shrinks or is replaced", () => {
 
 describe("paging back to earlier lines", () => {
   const opened = () => answerOf([[300, 360, "a"]], 360, 360, false, 300);
+
+  it("resets instead of joining lines when the page is of another file than the one shown, and reads the new file's tail on the next call", async () => {
+    const h = harness([opened(), answerOf([[260, 300, "other"]], 300, 360, false, 260, OTHER_IDENTITY), answerOf([[0, 40, "new"]], 40, 40, false, 0, OTHER_IDENTITY)]);
+    await h.follower.open();
+    assert.deepEqual(await h.follower.earlier(), { kind: "failed", message: "the transcript was replaced while earlier lines were read" });
+    assert.deepEqual(await h.follower.earlier(), { kind: "failed", message: "the transcript was reset and has not been read again yet" });
+    assert.deepEqual(await h.follower.next(), { kind: "lines", lines: [seen([0, 40, "new"])], reset: true });
+    assert.deepEqual(argsOf(h).map(args => args[5]), ["tail:100", "before:300:40", "tail:100"]);
+  });
 
   it("asks for the window before the first line shown and moves back with each page", async () => {
     const h = harness([opened(), answerOf([[260, 300, "b"]], 300, 360, false, 260), answerOf([[230, 260, "c"]], 260, 360, false, 230)]);
@@ -452,7 +489,7 @@ describe("a helper that cannot answer", () => {
     assert.deepEqual(await h.follower.next(), { kind: "failed", message: "unreachable" });
     assert.deepEqual(await h.follower.next(), { kind: "lines", lines: [seen([100, 120, "b"])], reset: false });
     assert.deepEqual(h.events, ["exec", "exec", "sleep 200", "exec"]);
-    assert.equal(h.calls[2]?.args[5], "100");
+    assert.equal(whereOf(h.calls[2]), "100");
   });
 
   it("answers failed with the status and the first line of the complaint when the helper exits non-zero", async () => {
@@ -466,7 +503,7 @@ describe("a helper that cannot answer", () => {
   });
 
   it("answers failed, never throws, for an answer it cannot read, and for an empty answer to a window", async () => {
-    const h = harness([ran("L\t0\t1\n"), ran(""), ran("F\t7\t1\t1\t0\t\n")]);
+    const h = harness([ran("L\t0\t1\n"), ran(""), ran(`F\t7\t1\t1\t0\t\t${IDENTITY}\n`)]);
     assert.deepEqual(await h.follower.open(), { kind: "failed", message: "the reader helper's answer is malformed: a line record has too few fields: L\t0\t1" });
     assert.deepEqual(await h.follower.open(), { kind: "failed", message: "the reader helper's answer is malformed: the helper printed nothing" });
     assert.deepEqual(await h.follower.open(), { kind: "failed", message: "the reader helper's answer is malformed: the answer is for file 7, which was not asked (1 asked)" });
@@ -477,7 +514,7 @@ describe("a helper that cannot answer", () => {
     await h.follower.open();
     assert.equal((await h.follower.next()).kind, "failed");
     assert.deepEqual(await h.follower.next(), { kind: "lines", lines: [seen([100, 120, "b"])], reset: false });
-    assert.equal(h.calls[2]?.args[5], "100");
+    assert.equal(whereOf(h.calls[2]), "100");
   });
 
   it("keeps the lines it read when a later exec of the same wait fails, and reports the failure on the next call", async () => {
@@ -490,7 +527,7 @@ describe("a helper that cannot answer", () => {
     await h.follower.open();
     assert.deepEqual(await h.follower.next(), { kind: "lines", lines: [seen([100, 160, "b"])], reset: false });
     assert.deepEqual(await h.follower.next(), { kind: "failed", message: "still dropped" });
-    assert.equal(h.calls[3]?.args[5], "160");
+    assert.equal(whereOf(h.calls[3]), "160");
   });
 });
 

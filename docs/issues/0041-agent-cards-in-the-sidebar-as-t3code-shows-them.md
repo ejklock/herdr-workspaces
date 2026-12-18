@@ -19,11 +19,27 @@ The sidebar's Agents list draws each agent as one 30px line (mods/workspaces/age
 
 ### Decision
 
+
 - 2026-12-16 (session) evidence, recorded so the design is not re-derived: t3code's card is `apps/web/src/components/sidebar/SidebarThreadRow.tsx` (pingdotgg/t3code at b0ecff4f): 78px with three lines (project monogram and name; title 14px medium; status and footer), status icons and labels at :710-814, elapsed "12s / 4m / 1h 5m" from a 1 s clock (`packages/client-runtime/src/state/models.ts:498-511`), monogram color hashed from the project name (`apps/web/src/projectIdentity.ts:14-20`). Heeler's card is `Sources/Heeler/Console/AgentCardView.swift:16-134` with a status-ringed avatar (`AgentKindMark.swift:258-326`) and a tinted status capsule (:657-675). Herdr gives each agent its status, title, pane name, space name, pin, program icon, tile and color (herdr.d.ts:163-199); the branch through its pane (`PaneInfo.branch`, :230); the machine through its space (`SpaceInfo.machine`, :142). It gives no time per agent: our mod already stamps each status change and keeps it across restarts in localStorage (agents.js:84-99). Herdr gives no machine kind (laptop, server) and no sub-agent count on `AgentInfo`.
 - 2026-12-16 (owner) both lists get cards: the Agents list and the Spaces list. Not taken: agents only (session recommendation); richer one-line rows without cards.
 - 2026-12-16 (owner) an agent card is the full three-line card as t3code draws it (about 78px): the space's badge and name with the pin; the task title; the status with icon and time, the machine, the branch and the agent's logo. Not taken: a compact two-line card of about 48px (session recommendation: about eight agents visible instead of five).
 - 2026-12-16 (owner) agent cards stay grouped by status as today (Needs you, Done, Working, Idle; agents.js:55-57). Not taken: grouped by space as t3code does.
 
+- 2026-12-18 (session, cheap, for S1) the agent card's details:
+  - the badge is the space's monogram, the first letters of its first two words that start with a letter or digit, on the space's own color, or on the Spaces list's default (`ansi6`) so both lists agree;
+  - the machine shows `monitor` and "default" for this computer, matching the status bar, and `server` with its name for another machine;
+  - status looks use the theme keys the group headers use: Needs you `circle-alert` in `blocked`, Working `loader-circle` in `accent`, Done `circle-check` in `done`, Idle `circle` in `muted`;
+  - the time reads "12s", "4m" or "1h 5m" and ticks once a second while the window is shown;
+  - the title is the tab's detail, else the agent's own title;
+  - a missing branch or title leaves its slot empty and keeps the card at 78 px;
+  - the machine name and the branch shrink with an ellipsis.
+  In the Docker harness only Claude Code reports a status, so only its card is drawn there.
+
 ### Acceptance
 
 - A1: Each running agent in the sidebar's Agents list shows as a card with its space's badge and name, its task title, its status with an icon, a color from the theme and the time in that status, and a footer with its machine, its git branch and its agent's logo; a click focuses the agent as today.
+
+### Plan
+
+- S1: agent cards in the Agents list, still grouped by status | files: mods/workspaces/agents.js, mods/workspaces/lib.js, mods/workspaces/lib.test.js, mods/workspaces/ (Lucide SVGs), README.md | after: none
+- S2: space cards in the Spaces list, once the owner settles their lines and size | files: mods/workspaces/spaces.js, mods/workspaces/lib.js | after: S1
