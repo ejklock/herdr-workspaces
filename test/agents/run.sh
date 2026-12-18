@@ -6,11 +6,14 @@
 # can take a terminal pane's place and give it back, and logs what Herdr answered to $AGENTS_OUT/pane (pane-proof.sh).
 # `send` starts Claude Code in Herdr terminals on its fake server and times `hc send` to it idle, over a typed draft and
 # while it works, with shots, to $AGENTS_OUT/send (send-proof.sh).
-# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send>
+# `image` starts no Claude Code: it tries, in Herdr, which paths and formats a mod's image() draws, how a mod writes a file
+# under the app's folder, how an image on another machine reaches it, and what Pi's session and OpenCode's export hold for
+# an image, and logs the answers to $AGENTS_OUT/image (image-proof.sh).
+# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image>
 set -eu
 case ${1:-} in
-  claude|pi|opencode|herdr|pane|send) mode=$1 ;;
-  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send>" >&2; exit 2 ;;
+  claude|pi|opencode|herdr|pane|send|image) mode=$1 ;;
+  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image>" >&2; exit 2 ;;
 esac
 DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$DIR/../.." && pwd)
@@ -33,6 +36,8 @@ elif [ "$mode" = pane ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/pane-proof.sh || status=$?
 elif [ "$mode" = send ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/send-proof.sh || status=$?
+elif [ "$mode" = image ]; then
+  docker exec "$NAME" dbus-run-session -- bash /agents/image-proof.sh || status=$?
 else
   docker exec "$NAME" bash /agents/turn.sh "$mode" || status=$?
 fi
