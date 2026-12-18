@@ -1,0 +1,810 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { ChatSession, type Observation, type SessionAdapter, type SessionState, type ShownTerminal } from "../../src/chat-view/session.ts";
+import type { BindableTerminal, Binding } from "../../src/bind/bind.ts";
+import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "../../src/follow/follow.ts";
+import type { FollowLine } from "../../src/follow/records.ts";
+import type { HelperTarget } from "../../src/helper/runner.ts";
+import type { ConversationSource, Turn } from "../../src/port/conversation.ts";
+
+// The session controller of the terminal the chat shows, driven by fakes of everything outside the process: Herdr's
+// `hc`, the agent's adapter (binder, follower, conversation) and the clock.
+
+const SESSION_A = "11111111-2222-4333-8444-555555555555";
+const SESSION_B = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+const transcriptOf = (id: string) => `/home/me/.claude/projects/-work/${id}.jsonl`;
+const bound = (id: string): Binding => ({ kind: "bound", agent: "claude-code", sessionId: id, transcript: transcriptOf(id) });
+
+/** Lets every promise that can settle settle: the fakes only answer through promises. */
+const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
+
+/** A clock the test moves: `sleep` ends when `advance` passes its time. */
+class FakeClock implements Clock {
+  private time = 0;
+  private sleepers: { at: number; wake: () => void }[] = [];
+  now = (): number => this.time;
+  sleep = (milliseconds: number): Promise<void> => new Promise(wake => this.sleepers.push({ at: this.time + milliseconds, wake }));
+  async advance(milliseconds: number): Promise<void> {
+    const target = this.time + milliseconds;
+    await settle();
+    for (;;) {
+      const due = this.sleepers.filter(sleeper => sleeper.at <= target).sort((a, b) => a.at - b.at)[0];
+      if (due === undefined) break;
+      this.sleepers = this.sleepers.filter(sleeper => sleeper !== due);
+      this.time = Math.max(this.time, due.at);
+      due.wake();
+      await settle();
+    }
+    this.time = target;
+  }
+}
+
+const lineAt = (text: string, start = 0): FollowLine => ({ start, end: start + text.length + 1, text });
+const turnNamed = (id: string): Turn => ({ id, items: [], startedAt: null, endedAt: null, finished: true });
+
+/** A conversation whose turns are the texts of the lines it was given, so what the session fed it can be read back. */
+class FakeConversation implements ConversationSource {
+  readonly log: string[] = [];
+  private held: string[] = [];
+  private drawn: readonly Turn[] = [];
+  private redraw(): void {
+    this.drawn = this.held.map(turnNamed);
+  }
+  reset(lines: readonly FollowLine[]): void {
+    this.log.push(`reset ${lines.map(line => line.text).join(",")}`);
+    this.held = lines.map(line => line.text);
+    this.redraw();
+  }
+  append(lines: readonly FollowLine[]): void {
+    this.log.push(`append ${lines.map(line => line.text).join(",")}`);
+    this.held = [...this.held, ...lines.map(line => line.text)];
+    this.redraw();
+  }
+  prepend(lines: readonly FollowLine[]): void {
+    this.log.push(`prepend ${lines.map(line => line.text).join(",")}`);
+    this.held = [...lines.map(line => line.text), ...this.held];
+    this.redraw();
+  }
+  turns(): readonly Turn[] {
+    return this.drawn;
+  }
+}
+
+type Waiter<T> = (answer: T) => void;
+
+/** A follower whose waits end when the test says so; `automatic` answers each `next` at once instead. */
+class FakeFollower implements TranscriptFollower {
+  readonly transcript: string;
+  opened: OpenAnswer = { kind: "lines", lines: [lineAt("first")] };
+  automatic: (() => NextAnswer) | undefined;
+  nextCalls = 0;
+  earlierCalls = 0;
+  closed = false;
+  private nexts: Waiter<NextAnswer>[] = [];
+  private earliers: Waiter<EarlierAnswer>[] = [];
+  constructor(transcript: string) {
+    this.transcript = transcript;
+  }
+  open(): Promise<OpenAnswer> {
+    return Promise.resolve(this.opened);
+  }
+  next(): Promise<NextAnswer> {
+    this.nextCalls += 1;
+    if (this.closed) return Promise.resolve({ kind: "closed" });
+    if (this.automatic !== undefined) return Promise.resolve(this.automatic());
+    return new Promise(resolve => this.nexts.push(resolve));
+  }
+  earlier(): Promise<EarlierAnswer> {
+    this.earlierCalls += 1;
+    return new Promise(resolve => this.earliers.push(resolve));
+  }
+  close(): void {
+    this.closed = true;
+    for (const resolve of this.nexts.splice(0)) resolve({ kind: "closed" });
+    for (const resolve of this.earliers.splice(0)) resolve({ kind: "closed" });
+  }
+  /** Ends the wait that `next` is in. */
+  answerNext(answer: NextAnswer): void {
+    this.nexts.shift()?.(answer);
+  }
+  answerEarlier(answer: EarlierAnswer): void {
+    this.earliers.shift()?.(answer);
+  }
+  get waiting(): number {
+    return this.nexts.length;
+  }
+}
+
+type Harness = {
+  session: ChatSession;
+  clock: FakeClock;
+  hcCalls: string[][];
+  bindCalls: BindableTerminal[];
+  forgotten: string[];
+  followers: FakeFollower[];
+  conversations: FakeConversation[];
+  changes: () => number;
+  /** What `hc get` answers for each terminal; a function is called on each ask. */
+  hcAnswer: { turn: number; fail: boolean; foreground: unknown };
+  /** What the binder answers for each session; the next call's answer. */
+  binding: { answer: Binding | (() => Promise<Binding>) };
+  /** Followers the adapter makes are told to start with these answers. */
+  openWith: { answer: OpenAnswer | undefined };
+};
+
+function harness(): Harness {
+  const clock = new FakeClock();
+  const hcCalls: string[][] = [];
+  const bindCalls: BindableTerminal[] = [];
+  const forgotten: string[] = [];
+  const followers: FakeFollower[] = [];
+  const conversations: FakeConversation[] = [];
+  let changed = 0;
+  const hcAnswer: Harness["hcAnswer"] = { turn: 1, fail: false, foreground: { pid: 4242, name: "claude", argv: ["claude"], cwd: "/work" } };
+  const binding: Harness["binding"] = { answer: bound(SESSION_A) };
+  const openWith: Harness["openWith"] = { answer: undefined };
+  const adapter: SessionAdapter = {
+    newConversation: () => {
+      const made = new FakeConversation();
+      conversations.push(made);
+      return made;
+    },
+    bind: async terminal => {
+      bindCalls.push(terminal);
+      return typeof binding.answer === "function" ? binding.answer() : binding.answer;
+    },
+    forget: terminal => void forgotten.push(terminal),
+    follow: (_target: HelperTarget, transcript: string) => {
+      const made = new FakeFollower(transcript);
+      if (openWith.answer !== undefined) made.opened = openWith.answer;
+      followers.push(made);
+      return made;
+    },
+  };
+  const session = new ChatSession({
+    hc: async args => {
+      hcCalls.push(args);
+      if (hcAnswer.fail) return { code: 1, stdout: "", stderr: "no such terminal" };
+      return { code: 0, stdout: JSON.stringify({ address: args[1], turn: hcAnswer.turn, foreground: hcAnswer.foreground }), stderr: "" };
+    },
+    adapterFor: programKey => (programKey === "claude" ? adapter : undefined),
+    clock,
+    changed: () => void (changed += 1),
+  });
+  return { session, clock, hcCalls, bindCalls, forgotten, followers, conversations, changes: () => changed, hcAnswer, binding, openWith };
+}
+
+const shown = (over: Partial<ShownTerminal> = {}): ShownTerminal => ({ terminal: "t7", machine: null, local: true, programKey: "claude", turn: 1, ...over });
+const observation = (over: Partial<ShownTerminal> | null = {}, open: readonly string[] = ["t7", "t8"]): Observation => ({
+  shown: over === null ? undefined : shown(over),
+  open: new Set(open),
+});
+
+const kindOf = (session: ChatSession): SessionState["kind"] => session.state().kind;
+const turnsOf = (session: ChatSession): string[] => {
+  const state = session.state();
+  return state.kind === "conversation" ? state.turns.map(turn => turn.id) : [];
+};
+
+/** Shows a Claude Code terminal and lets the ask, the bind and the open finish: a conversation is on screen. */
+async function following(h: Harness, over: Partial<ShownTerminal> = {}): Promise<FakeFollower> {
+  h.session.observe(observation(over));
+  await settle();
+  const follower = h.followers.at(-1);
+  assert.ok(follower !== undefined, "a follower was opened");
+  return follower;
+}
+
+describe("asking Herdr about the shown terminal", () => {
+  it("does nothing for a terminal that does not run Claude Code, and says no conversation is linked", async () => {
+    const h = harness();
+    h.session.observe(observation({ programKey: "zsh" }));
+    await settle();
+    assert.deepEqual([h.hcCalls.length, h.bindCalls.length, h.followers.length, kindOf(h.session)], [0, 0, 0, "no-conversation"]);
+  });
+
+  it("does nothing when no terminal is shown", async () => {
+    const h = harness();
+    h.session.observe(observation(null));
+    await settle();
+    assert.deepEqual([h.hcCalls.length, kindOf(h.session)], [0, "no-conversation"]);
+  });
+
+  it("asks hc get for a Claude Code terminal once, however many frames draw it", async () => {
+    const h = harness();
+    for (let frame = 0; frame < 6; frame += 1) {
+      h.session.observe(observation());
+      await settle();
+    }
+    assert.deepEqual(h.hcCalls, [["get", "t7", "--json"]]);
+    assert.equal(h.bindCalls.length, 1);
+  });
+
+  it("asks again when the terminal's turn changes, not before", async () => {
+    const h = harness();
+    await following(h, { turn: 1 });
+    h.hcAnswer.turn = 2;
+    h.session.observe(observation({ turn: 1 }));
+    await settle();
+    assert.equal(h.hcCalls.length, 1);
+    h.session.observe(observation({ turn: 2 }));
+    await settle();
+    assert.equal(h.hcCalls.length, 2);
+  });
+
+  it("asks again when another Claude Code terminal is shown", async () => {
+    const h = harness();
+    await following(h, { terminal: "t7" });
+    h.session.observe(observation({ terminal: "t8" }));
+    await settle();
+    assert.deepEqual(h.hcCalls, [["get", "t7", "--json"], ["get", "t8", "--json"]]);
+  });
+
+  it("hands the binder the terminal with its machine, the foreground and the turn hc get reported", async () => {
+    const h = harness();
+    h.hcAnswer.turn = 5;
+    await following(h, { terminal: "box/t3", machine: "box", local: false, turn: 4 });
+    assert.deepEqual(h.bindCalls, [
+      { terminal: "box/t3", machine: "box", local: false, turn: 5, foreground: { pid: 4242, name: "claude", argv: ["claude"], cwd: "/work" } },
+    ]);
+    assert.deepEqual(h.hcCalls, [["get", "box/t3", "--json"]]);
+  });
+
+  it("binds with no foreground when hc get names none", async () => {
+    const h = harness();
+    h.hcAnswer.foreground = null;
+    await following(h);
+    assert.equal(h.bindCalls[0]?.foreground, null);
+  });
+
+  it("never reports a change while it is observing, so a frame that is drawing is not asked to draw again", async () => {
+    const h = harness();
+    h.session.observe(observation());
+    h.session.observe(observation({ terminal: "t8" }));
+    h.session.observe(observation({ programKey: "zsh" }));
+    h.session.observe(observation(null));
+    assert.equal(h.changes(), 0);
+  });
+});
+
+describe("following the bound transcript", () => {
+  it("opens one follower on the transcript the binder named and feeds its first lines to reset", async () => {
+    const h = harness();
+    const follower = await following(h);
+    assert.equal(follower.transcript, transcriptOf(SESSION_A));
+    assert.deepEqual(h.conversations[0]?.log, ["reset first"]);
+    assert.deepEqual(turnsOf(h.session), ["first"]);
+    assert.equal(follower.waiting, 1);
+  });
+
+  it("feeds each answer of next to append, and waits again", async () => {
+    const h = harness();
+    const follower = await following(h);
+    follower.answerNext({ kind: "lines", lines: [lineAt("second")], reset: false });
+    await settle();
+    follower.answerNext({ kind: "idle" });
+    await h.clock.advance(100);
+    follower.answerNext({ kind: "lines", lines: [lineAt("third"), lineAt("fourth")], reset: false });
+    await settle();
+    assert.deepEqual(h.conversations[0]?.log, ["reset first", "append second", "append third,fourth"]);
+    assert.deepEqual(turnsOf(h.session), ["first", "second", "third", "fourth"]);
+    assert.equal(follower.waiting, 1);
+  });
+
+  it("feeds a next answer that says reset to reset, so what was shown is dropped", async () => {
+    const h = harness();
+    const follower = await following(h);
+    follower.answerNext({ kind: "lines", lines: [lineAt("fresh")], reset: true });
+    await settle();
+    assert.deepEqual(h.conversations[0]?.log, ["reset first", "reset fresh"]);
+    assert.deepEqual(turnsOf(h.session), ["fresh"]);
+  });
+
+  it("tells the view when the conversation changes", async () => {
+    const h = harness();
+    const follower = await following(h);
+    const before = h.changes();
+    assert.ok(before > 0);
+    follower.answerNext({ kind: "lines", lines: [lineAt("second")], reset: false });
+    await settle();
+    assert.ok(h.changes() > before);
+  });
+
+  it("keeps one follower when the turn changes but the session is the same", async () => {
+    const h = harness();
+    await following(h, { turn: 1 });
+    h.session.observe(observation({ turn: 2 }));
+    await settle();
+    assert.deepEqual([h.followers.length, h.followers[0]?.closed, h.bindCalls.length], [1, false, 2]);
+  });
+
+  it("closes the follower and opens the new session's transcript when the session changes after /clear", async () => {
+    const h = harness();
+    const old = await following(h, { turn: 1 });
+    h.binding.answer = bound(SESSION_B);
+    h.openWith.answer = { kind: "lines", lines: [lineAt("cleared")] };
+    h.session.observe(observation({ turn: 2 }));
+    await settle();
+    assert.equal(old.closed, true);
+    assert.equal(h.followers.length, 2);
+    assert.equal(h.followers[1]?.transcript, transcriptOf(SESSION_B));
+    assert.equal(h.followers[1]?.closed, false);
+    assert.deepEqual(turnsOf(h.session), ["cleared"]);
+    assert.equal(h.conversations.length, 2);
+  });
+
+  it("ignores what the old follower answers after it was closed", async () => {
+    const h = harness();
+    const old = await following(h, { turn: 1 });
+    h.binding.answer = bound(SESSION_B);
+    h.openWith.answer = { kind: "lines", lines: [lineAt("cleared")] };
+    h.session.observe(observation({ turn: 2 }));
+    await settle();
+    old.answerNext({ kind: "lines", lines: [lineAt("stale")], reset: false });
+    await settle();
+    assert.deepEqual(turnsOf(h.session), ["cleared"]);
+    assert.equal(old.nextCalls, 1);
+  });
+});
+
+describe("how many followers are open", () => {
+  const openCount = (h: Harness): number => h.followers.filter(follower => !follower.closed).length;
+
+  it("closes the follower when the chat hides, even while next waits, and the wait's answer changes nothing", async () => {
+    const h = harness();
+    const follower = await following(h);
+    const before = h.changes();
+    h.session.hide();
+    await settle();
+    assert.equal(follower.closed, true);
+    assert.equal(openCount(h), 0);
+    assert.equal(h.changes(), before);
+    assert.equal(follower.nextCalls, 1);
+  });
+
+  it("starts again when the chat is shown after it hid", async () => {
+    const h = harness();
+    await following(h);
+    h.session.hide();
+    h.session.observe(observation());
+    await settle();
+    assert.equal(h.followers.length, 2);
+    assert.equal(openCount(h), 1);
+  });
+
+  it("closes the follower when another terminal is shown", async () => {
+    const h = harness();
+    const follower = await following(h, { terminal: "t7" });
+    h.session.observe(observation({ terminal: "t8", programKey: "zsh" }));
+    assert.equal(follower.closed, true);
+    assert.equal(kindOf(h.session), "no-conversation");
+  });
+
+  it("opens at most one follower through two quick focus changes", async () => {
+    const h = harness();
+    h.session.observe(observation({ terminal: "t7" }));
+    h.session.observe(observation({ terminal: "t8" }));
+    await settle();
+    assert.equal(openCount(h), 1);
+    assert.equal(h.followers.length, 1);
+    assert.deepEqual(h.hcCalls.map(call => call[1]), ["t7", "t8"]);
+  });
+
+  it("opens one follower through a focus change and back before the first ask answered", async () => {
+    const h = harness();
+    h.session.observe(observation({ terminal: "t7" }));
+    h.session.observe(observation({ terminal: "t8" }));
+    h.session.observe(observation({ terminal: "t7" }));
+    await settle();
+    assert.equal(openCount(h), 1);
+    assert.equal(h.followers.at(-1)?.closed, false);
+  });
+
+  it("never has two open while focus moves between two terminals with followers", async () => {
+    const h = harness();
+    await following(h, { terminal: "t7" });
+    h.session.observe(observation({ terminal: "t8" }));
+    assert.ok(openCount(h) <= 1);
+    await settle();
+    assert.equal(openCount(h), 1);
+    h.session.observe(observation({ terminal: "t7" }));
+    assert.ok(openCount(h) <= 1);
+    await settle();
+    assert.equal(openCount(h), 1);
+  });
+
+  it("closes the follower and forgets the terminal when the terminal closes", async () => {
+    const h = harness();
+    const follower = await following(h, { terminal: "t7" });
+    h.session.observe(observation(null, ["t8"]));
+    assert.equal(follower.closed, true);
+    assert.deepEqual(h.forgotten, ["t7"]);
+  });
+
+  it("forgets a closed terminal that is not the one shown, once", async () => {
+    const h = harness();
+    await following(h, { terminal: "t7" });
+    h.session.observe(observation({ terminal: "t8", programKey: "zsh" }, ["t7", "t8"]));
+    h.session.observe(observation({ terminal: "t8", programKey: "zsh" }, ["t8"]));
+    h.session.observe(observation({ terminal: "t8", programKey: "zsh" }, ["t8"]));
+    assert.deepEqual(h.forgotten, ["t7"]);
+  });
+
+  it("does not forget a terminal that still lives", async () => {
+    const h = harness();
+    await following(h, { terminal: "t7" });
+    h.session.observe(observation({ terminal: "t7" }, ["t7"]));
+    assert.deepEqual(h.forgotten, []);
+  });
+});
+
+describe("earlier turns", () => {
+  it("are not asked for until the view asks, and never before the conversation is loaded", async () => {
+    const h = harness();
+    const follower = await following(h);
+    assert.equal(follower.earlierCalls, 0);
+    const fresh = harness();
+    fresh.session.loadEarlier();
+    await settle();
+    assert.equal(fresh.followers.length, 0);
+  });
+
+  it("are asked for once however many times the view asks while it runs, and are fed to prepend", async () => {
+    const h = harness();
+    const follower = await following(h);
+    h.session.loadEarlier();
+    h.session.loadEarlier();
+    h.session.loadEarlier();
+    await settle();
+    assert.equal(follower.earlierCalls, 1);
+    const loading = h.session.state();
+    assert.equal(loading.kind === "conversation" ? loading.earlier : undefined, "loading");
+    follower.answerEarlier({ kind: "lines", lines: [lineAt("older")] });
+    await settle();
+    assert.deepEqual(h.conversations[0]?.log, ["reset first", "prepend older"]);
+    assert.deepEqual(turnsOf(h.session), ["older", "first"]);
+    h.session.loadEarlier();
+    await settle();
+    assert.equal(follower.earlierCalls, 2);
+  });
+
+  it("stop being asked for once the follower says the beginning is shown", async () => {
+    const h = harness();
+    const follower = await following(h);
+    h.session.loadEarlier();
+    await settle();
+    follower.answerEarlier({ kind: "beginning" });
+    await settle();
+    h.session.loadEarlier();
+    h.session.loadEarlier();
+    await settle();
+    assert.equal(follower.earlierCalls, 1);
+    const state = h.session.state();
+    assert.equal(state.kind === "conversation" ? state.earlier : undefined, "beginning");
+  });
+
+  it("are asked for again after a reset brought the file's latest window back", async () => {
+    const h = harness();
+    const follower = await following(h);
+    h.session.loadEarlier();
+    await settle();
+    follower.answerEarlier({ kind: "beginning" });
+    await settle();
+    follower.answerNext({ kind: "lines", lines: [lineAt("fresh")], reset: true });
+    await settle();
+    h.session.loadEarlier();
+    await settle();
+    assert.equal(follower.earlierCalls, 2);
+  });
+
+  it("wait out a backoff after a failed page, so a view that asks at every frame does not spin", async () => {
+    const h = harness();
+    const follower = await following(h);
+    h.session.loadEarlier();
+    await settle();
+    follower.answerEarlier({ kind: "failed", message: "the machine is slow" });
+    await settle();
+    h.session.loadEarlier();
+    await settle();
+    assert.equal(follower.earlierCalls, 1);
+    await h.clock.advance(250);
+    h.session.loadEarlier();
+    await settle();
+    assert.equal(follower.earlierCalls, 2);
+  });
+
+  it("are never asked for again after the follower refused or closed", async () => {
+    const h = harness();
+    const follower = await following(h);
+    h.session.loadEarlier();
+    await settle();
+    follower.answerEarlier({ kind: "refused", reason: "not a path" });
+    await settle();
+    h.session.loadEarlier();
+    await settle();
+    assert.equal(follower.earlierCalls, 1);
+  });
+
+  it("are dropped when the answer comes after the session changed", async () => {
+    const h = harness();
+    const old = await following(h, { turn: 1 });
+    h.session.loadEarlier();
+    await settle();
+    h.binding.answer = bound(SESSION_B);
+    h.session.observe(observation({ turn: 2 }));
+    await settle();
+    old.answerEarlier({ kind: "lines", lines: [lineAt("stale")] });
+    await settle();
+    assert.ok(!turnsOf(h.session).includes("stale"));
+  });
+});
+
+describe("what the chat says when there is no conversation to show", () => {
+  it("says it is finding the conversation until the binder answers", async () => {
+    const h = harness();
+    let release: (binding: Binding) => void = () => {};
+    h.binding.answer = () => new Promise<Binding>(resolve => (release = resolve));
+    h.session.observe(observation());
+    await settle();
+    assert.equal(kindOf(h.session), "finding");
+    release(bound(SESSION_A));
+    await settle();
+    assert.equal(kindOf(h.session), "conversation");
+  });
+
+  it("gives the binder's reason and says choosing a conversation comes later when it cannot tell", async () => {
+    const h = harness();
+    h.binding.answer = { kind: "cant-tell", reason: "the helper could not tell which session the terminal is in" };
+    h.session.observe(observation());
+    await settle();
+    assert.deepEqual(h.session.state(), {
+      kind: "cant-tell",
+      text: "Can't tell which conversation this is",
+      hint: "The helper could not tell which session the terminal is in. Choosing a conversation by hand comes later.",
+    });
+    assert.equal(h.followers.length, 0);
+  });
+
+  it("asks the binder again after ten seconds, with the foreground it has, and not hc get", async () => {
+    const h = harness();
+    h.binding.answer = { kind: "cant-tell", reason: "no helper" };
+    h.session.observe(observation());
+    await settle();
+    await h.clock.advance(9_999);
+    assert.equal(h.bindCalls.length, 1);
+    h.binding.answer = bound(SESSION_A);
+    await h.clock.advance(1);
+    assert.equal(h.bindCalls.length, 2);
+    assert.equal(h.hcCalls.length, 1);
+    assert.equal(kindOf(h.session), "conversation");
+  });
+
+  it("keeps the conversation shown when a later ask cannot tell", async () => {
+    const h = harness();
+    await following(h, { turn: 1 });
+    h.binding.answer = { kind: "cant-tell", reason: "the reader helper could not be run" };
+    h.session.observe(observation({ turn: 2 }));
+    await settle();
+    assert.equal(kindOf(h.session), "conversation");
+    assert.equal(h.followers[0]?.closed, false);
+  });
+
+  it("says it cannot tell when hc get fails, and asks again after ten seconds", async () => {
+    const h = harness();
+    h.hcAnswer.fail = true;
+    h.session.observe(observation());
+    await settle();
+    const state = h.session.state();
+    assert.equal(state.kind, "cant-tell");
+    assert.equal(state.kind === "cant-tell" ? state.hint.includes("no such terminal") : undefined, true);
+    h.hcAnswer.fail = false;
+    await h.clock.advance(10_000);
+    assert.equal(h.hcCalls.length, 2);
+    assert.equal(kindOf(h.session), "conversation");
+  });
+
+  it("says it cannot tell when hc get cannot run at all", async () => {
+    const h = harness();
+    const session = new ChatSession({
+      hc: () => Promise.reject(new Error("hc is not on the PATH")),
+      adapterFor: () => ({
+        newConversation: () => new FakeConversation(),
+        bind: async () => bound(SESSION_A),
+        forget: () => undefined,
+        follow: () => new FakeFollower("x"),
+      }),
+      clock: h.clock,
+      changed: () => undefined,
+    });
+    session.observe(observation());
+    await settle();
+    assert.equal(session.state().kind, "cant-tell");
+  });
+
+  it("says it cannot tell when the binder fails outright", async () => {
+    const h = harness();
+    h.binding.answer = () => Promise.reject(new Error("exploded"));
+    h.session.observe(observation());
+    await settle();
+    assert.equal(kindOf(h.session), "cant-tell");
+  });
+
+  it("says the machine cannot be read when its helper has no binary, and keeps asking by the follower's own backoff", async () => {
+    const h = harness();
+    h.openWith.answer = { kind: "unsupported", message: "can't read conversations on this machine" };
+    const follower = await following(h);
+    assert.deepEqual(h.session.state(), { kind: "unsupported", text: "No conversation to show", hint: "can't read conversations on this machine" });
+    follower.automatic = () => ({ kind: "unsupported", message: "can't read conversations on this machine" });
+    await h.clock.advance(300);
+    assert.ok(follower.nextCalls >= 1);
+  });
+
+  it("does not show a failure that passes: the conversation stays as it was until the failure lasts", async () => {
+    const h = harness();
+    const follower = await following(h);
+    follower.answerNext({ kind: "failed", message: "ssh closed" });
+    await settle();
+    assert.equal(kindOf(h.session), "conversation");
+    const state = h.session.state();
+    assert.equal(state.kind === "conversation" ? state.notice : "x", undefined);
+  });
+
+  it("shows a failure once it has lasted three seconds, and clears it with the next lines", async () => {
+    const h = harness();
+    const follower = await following(h);
+    follower.automatic = () => ({ kind: "failed", message: "ssh closed" });
+    follower.answerNext({ kind: "failed", message: "ssh closed" });
+    await h.clock.advance(2_999);
+    const early = h.session.state();
+    assert.equal(early.kind === "conversation" ? early.notice : "x", undefined);
+    await h.clock.advance(5_000);
+    const lasting = h.session.state();
+    assert.equal(lasting.kind === "conversation" ? lasting.notice : undefined, "Can't reach the conversation: ssh closed. Trying again.");
+    let sent = false;
+    follower.automatic = () => (sent ? { kind: "idle" } : ((sent = true), { kind: "lines", lines: [lineAt("back")], reset: false }));
+    await h.clock.advance(10_000);
+    const recovered = h.session.state();
+    assert.equal(recovered.kind === "conversation" ? recovered.notice : "x", undefined);
+    assert.ok(turnsOf(h.session).includes("back"));
+  });
+
+  it("shows a failure of the first read as its own state once it lasts, when nothing was shown yet", async () => {
+    const h = harness();
+    h.openWith.answer = { kind: "failed", message: "ssh closed" };
+    const follower = await following(h);
+    follower.automatic = () => ({ kind: "failed", message: "ssh closed" });
+    assert.equal(kindOf(h.session), "finding");
+    await h.clock.advance(60_000);
+    assert.deepEqual(h.session.state(), { kind: "failed", text: "The conversation could not be read", hint: "ssh closed. Trying again." });
+  });
+
+  it("stops for good when the follower refuses before anything was read, and never asks it again", async () => {
+    const h = harness();
+    h.openWith.answer = { kind: "refused", reason: "the transcript path is not one the reader can follow" };
+    const follower = await following(h);
+    await h.clock.advance(60_000);
+    assert.equal(follower.nextCalls, 0);
+    assert.deepEqual(h.session.state(), {
+      kind: "stopped",
+      text: "The conversation can't be followed",
+      hint: "The transcript path is not one the reader can follow.",
+    });
+  });
+
+  it("keeps the conversation it showed and stops asking when the follower refuses later", async () => {
+    const h = harness();
+    const follower = await following(h);
+    follower.answerNext({ kind: "refused", reason: "the transcript path is not one the reader can follow" });
+    await settle();
+    await h.clock.advance(60_000);
+    assert.equal(follower.nextCalls, 1);
+    const state = h.session.state();
+    assert.equal(state.kind, "conversation");
+    assert.equal(state.kind === "conversation" ? state.notice : undefined, "Can't follow the conversation any more: the transcript path is not one the reader can follow.");
+    assert.deepEqual(turnsOf(h.session), ["first"]);
+  });
+
+  it("stops for good when the follower says it is closed though the session did not close it", async () => {
+    const h = harness();
+    const follower = await following(h);
+    follower.answerNext({ kind: "closed" });
+    await settle();
+    await h.clock.advance(60_000);
+    assert.equal(follower.nextCalls, 1);
+    const state = h.session.state();
+    assert.equal(state.kind === "conversation" ? state.notice : undefined, "Can't follow the conversation any more: the reader closed it.");
+  });
+});
+
+describe("a loop never runs without a wait", () => {
+  it("waits out the backoff between the calls a follower answers failed at once, doubling it", async () => {
+    const h = harness();
+    h.openWith.answer = { kind: "lines", lines: [lineAt("first")] };
+    const follower = await following(h);
+    follower.automatic = () => ({ kind: "failed", message: "nope" });
+    follower.answerNext({ kind: "failed", message: "nope" });
+    await settle();
+    assert.equal(follower.nextCalls, 1);
+    await h.clock.advance(249);
+    assert.equal(follower.nextCalls, 1);
+    await h.clock.advance(1);
+    assert.equal(follower.nextCalls, 2);
+    await h.clock.advance(499);
+    assert.equal(follower.nextCalls, 2);
+    await h.clock.advance(1);
+    assert.equal(follower.nextCalls, 3);
+    await h.clock.advance(999);
+    assert.equal(follower.nextCalls, 3);
+    await h.clock.advance(1);
+    assert.equal(follower.nextCalls, 4);
+  });
+
+  it("never waits longer between calls than ten seconds", async () => {
+    const h = harness();
+    const follower = await following(h);
+    follower.automatic = () => ({ kind: "failed", message: "nope" });
+    follower.answerNext({ kind: "failed", message: "nope" });
+    await h.clock.advance(120_000);
+    const calls = follower.nextCalls;
+    await h.clock.advance(10_000);
+    assert.equal(follower.nextCalls, calls + 1);
+  });
+
+  it("starts the backoff over once a call brings lines", async () => {
+    const h = harness();
+    const follower = await following(h);
+    follower.automatic = () => ({ kind: "failed", message: "nope" });
+    follower.answerNext({ kind: "failed", message: "nope" });
+    await h.clock.advance(800);
+    let answered = 0;
+    follower.automatic = () => (answered++ === 0 ? { kind: "lines", lines: [lineAt("ok")], reset: false } : { kind: "failed", message: "again" });
+    await h.clock.advance(1_000);
+    assert.ok(turnsOf(h.session).includes("ok"));
+    const calls = follower.nextCalls;
+    await h.clock.advance(199);
+    assert.equal(follower.nextCalls, calls);
+    await h.clock.advance(1);
+    assert.equal(follower.nextCalls, calls + 1);
+  });
+
+  it("does not spin on a follower that answers idle at once", async () => {
+    const h = harness();
+    const follower = await following(h);
+    follower.automatic = () => ({ kind: "idle" });
+    follower.answerNext({ kind: "idle" });
+    await settle();
+    const calls = follower.nextCalls;
+    await h.clock.advance(99);
+    assert.equal(follower.nextCalls, calls);
+    await h.clock.advance(1);
+    assert.equal(follower.nextCalls, calls + 1);
+  });
+
+  it("does not add its own wait after a call that already waited as long as the floor", async () => {
+    const h = harness();
+    const follower = await following(h);
+    await h.clock.advance(150);
+    const calls = follower.nextCalls;
+    follower.answerNext({ kind: "idle" });
+    await settle();
+    assert.equal(follower.nextCalls, calls + 1);
+  });
+
+  it("counts a follower that throws as a failure and waits before it calls again", async () => {
+    const h = harness();
+    const follower = await following(h);
+    let attempts = 0;
+    follower.next = () => {
+      attempts += 1;
+      return Promise.reject(new Error("exploded"));
+    };
+    follower.answerNext({ kind: "idle" });
+    await h.clock.advance(100);
+    assert.equal(attempts, 1);
+    await h.clock.advance(249);
+    assert.equal(attempts, 1);
+    await h.clock.advance(1);
+    assert.equal(attempts, 2);
+    assert.equal(follower.closed, false);
+  });
+});

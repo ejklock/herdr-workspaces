@@ -7,7 +7,7 @@ tool once and write their own transcript. The transcripts are the fixtures the c
 sh test/agents/run.sh claude     # Claude Code, headless; transcript: claude.jsonl
 sh test/agents/run.sh pi         # Pi, headless; transcript: pi.jsonl
 sh test/agents/run.sh opencode   # OpenCode, headless; transcript: opencode.json (opencode export)
-sh test/agents/run.sh herdr      # all three in Herdr 0.1.21 terminals, the prompt sent with hc send; shots/*.png
+sh test/agents/run.sh herdr      # all three in Herdr 0.1.21 terminals, the prompt sent with hc send; shots/*.png, then the chat
 ```
 
 Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcripts/` and `shots/`).
@@ -49,6 +49,7 @@ Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcri
   interactive first run stops on a connectivity check against api.anthropic.com. `claude -p` needs none of them.
 - The `herdr` mode installs this checkout's Workspaces layout with `bin/install --without editor --without agents` into
   a scratch `HERDR_APP_HOME` inside the container, so the owner's app home and herdr-core sessions are never touched.
+  The agents plugin is installed later, from the chat step below.
 
 ## The binding check
 
@@ -73,6 +74,31 @@ sh test/agents/run.sh herdr
   transcripts, and asks again after the terminal's next turn: the answer must be the new session and its file, and
   differ from the first.
 - The run stops with a message when `build/agents/helper/manifest.json` is missing.
+
+## The chat beside Claude Code
+
+After the binding check, `herdr.sh` shows the chat on Claude Code's tab:
+
+- `/repo` is mounted read-only and the build writes under the checkout, so the step copies the checkout (without
+  `.git`, `node_modules` and the Rust build folders) to `/tmp/repo-copy`, links the mounted `node_modules` into it and
+  runs `bin/install --without editor` there: the agents plugin is built (its build reads the types the running app
+  wrote into its home) and installed into the scratch app home, with the helper from `build/agents/helper` (build it on
+  the host first, as for the binding check), and the Workspaces layout with the chat blocks is switched to again.
+- It selects Claude Code's tab, runs `chat.toggle` and waits until the chat's reader helper follows the transcript of
+  the session Claude Code is writing (`reader-helper follow` in the process list), then saves `shots/claude-chat.png`
+  once the chat stopped changing between two shots 300 ms apart: the person's prompt, the folded "Worked for" row
+  and the reply.
+- It sends a second prompt with `hc send`, and saves `shots/claude-chat-2.png` once the chat settles again.
+- The step fails when the plugin does not build or install, the window reports errors after the install (a mod that
+  cannot load shows there), the helper never follows the transcript or stops following it, or the second turn adds
+  fewer than 1000 changed pixels to the chat. The chat has no text the harness can read, so what it shows is read from
+  the shots (by eye) and checked by the pixels that changed; the follower process proves it is bound to the right file.
+- The time the chat takes to show the reply is measured with the shots themselves: a Node loop polls the transcript every
+  2 ms and prints the time it first saw Claude Code's reply line (t0) while shots are taken back to back (about
+  40 ms each, each stamped with the time asked for and the time it came back). The first shot after t0 whose chat area
+  (right of the sidebar, below the header, above the toast) equals the settled picture gives the time to the reply
+  on screen, including the 150 ms fade of a new turn and the shot's own duration; the first shot that differs from the
+  last one before t0 gives the earliest it showed. Both are printed as `latency:` lines.
 
 ## Fake model server: the candidates
 

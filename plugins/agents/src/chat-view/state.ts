@@ -42,8 +42,13 @@ const unlinked = (program: string, status: Status | undefined): ChatState => ({
   action: "Terminal",
 });
 
+/** The agent the person is in: found by the focus's agent, else the tab's focused agent. */
+export function focusedAgent(focus: FocusRow, agents: readonly AgentRow[]): AgentRow | undefined {
+  return agents.find(a => a.address === focus.agent) ?? agents.find(a => a.focused && a.tab === focus.tab);
+}
+
 /** The pane the person is in: found by its terminal, else its id, else the tab's focused pane. */
-function focusedPane(focus: FocusRow, panes: readonly PaneRow[]): PaneRow | undefined {
+export function focusedPane(focus: FocusRow, panes: readonly PaneRow[]): PaneRow | undefined {
   const inTab = panes.filter(pane => pane.tab === focus.tab);
   return (
     inTab.find(pane => focus.terminal !== null && pane.terminal === focus.terminal) ??
@@ -72,7 +77,7 @@ export type ChatInput = {
  */
 export function chatStateOf({ focus, agents, panes, agentPrograms }: ChatInput): ChatState {
   if (focus === null) return NO_AGENT;
-  const agent = agents.find(a => a.address === focus.agent) ?? agents.find(a => a.focused && a.tab === focus.tab);
+  const agent = focusedAgent(focus, agents);
   const pane = focusedPane(focus, panes);
   if (agent !== undefined) return unlinked(agent.program.name, agent.status);
   if (pane !== undefined && (pane.program.agent || agentPrograms.has(pane.program.key))) {
