@@ -1,17 +1,21 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { TerminalBinder, type BindableTerminal, type Binding } from "../../src/bind/bind.ts";
-import type { HelperRun, HelperRunner, HelperRunners, HelperTarget } from "../../src/helper/runner.ts";
+import type { HelperRun, HelperRunner, HelperRunners, HelperTarget, MachineSystem } from "../../src/helper/runner.ts";
 
 const SESSION = "11111111-2222-4333-8444-555555555555";
 const NEXT_SESSION = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const transcriptOf = (id: string) => `/home/me/.claude/projects/-work/${id}.jsonl`;
+const windowsTranscriptOf = (id: string) => `C:\\Users\\me\\.claude\\projects\\-work\\${id}.jsonl`;
 
 type Asked = { target: HelperTarget; args: string[] };
 type Answer = HelperRun | ((args: string[]) => HelperRun | Promise<HelperRun>);
 
-/** Runners whose runs answer through `answer` and are recorded with the terminal they were asked for. */
-function fakeRunners(answer: Answer): { runners: HelperRunners; asked: Asked[] } {
+/**
+ * Runners whose runs answer through `answer` and are recorded with the terminal they were asked for. With a `system`
+ * the runners tell it as their machine's; without one they cannot tell, as a runner that never probed.
+ */
+function fakeRunners(answer: Answer, system?: MachineSystem): { runners: HelperRunners; asked: Asked[] } {
   const asked: Asked[] = [];
   const runners: HelperRunners = {
     runnerFor: (target): HelperRunner => ({
@@ -19,6 +23,7 @@ function fakeRunners(answer: Answer): { runners: HelperRunners; asked: Asked[] }
         asked.push({ target, args });
         return typeof answer === "function" ? answer(args) : answer;
       },
+      ...(system === undefined ? {} : { system: async () => system }),
     }),
   };
   return { runners, asked };
@@ -166,6 +171,45 @@ describe("binding a terminal to its Claude Code session", () => {
     assert.deepEqual(asked.map(entry => entry.args), [["bind", "4194303"]]);
   });
 
+  it("sends a pid past Linux's largest to a Windows machine, up to the largest 32-bit number, where a process id is that wide", async () => {
+    for (const pid of [4_194_304, 4_194_305, 100_000_000, 4_294_967_295]) {
+      const { runners, asked } = fakeRunners(ran(`${SESSION}\n${windowsTranscriptOf(SESSION)}\n`), "windows");
+      const binding = await new TerminalBinder(runners).bindTerminal(claude(pid));
+      assert.deepEqual([binding.kind, asked.map(entry => entry.args)], ["bound", [["bind", String(pid)]]], String(pid));
+    }
+  });
+
+  const windowsInvalidPids: [string, number][] = [
+    ["zero", 0],
+    ["negative", -4],
+    ["a fraction", 12.5],
+    ["not a number", Number.NaN],
+    ["infinite", Number.POSITIVE_INFINITY],
+    ["the first one past the largest 32-bit number", 4_294_967_296],
+  ];
+  for (const [title, pid] of windowsInvalidPids) {
+    it(`never sends a pid that is ${title} to a Windows machine`, async () => {
+      const { runners, asked } = fakeRunners(bindAnswer(), "windows");
+      const binding = await new TerminalBinder(runners).bindTerminal(claude(pid));
+      assert.deepEqual([binding.kind, asked.length], ["cant-tell", 0]);
+      assert.match(cantTellBecause(binding), /pid/);
+    });
+  }
+
+  for (const [title, system] of [
+    ["a Unix machine", "unix"],
+    ["a machine whose system is not known", undefined],
+  ] as const) {
+    it(`never sends a pid past Linux's largest to ${title}`, async () => {
+      for (const pid of [4_194_304, 4_194_305, 4_294_967_295]) {
+        const { runners, asked } = fakeRunners(bindAnswer(), system);
+        const binding = await new TerminalBinder(runners).bindTerminal(claude(pid));
+        assert.deepEqual([binding.kind, asked.length], ["cant-tell", 0], String(pid));
+        assert.match(cantTellBecause(binding), /pid/);
+      }
+    });
+  }
+
   it("can't tell, naming the machine's lack of a binary, when the runner says it is unsupported", async () => {
     const { runners } = fakeRunners({ kind: "unsupported", message: "can't read conversations on this machine" });
     const binding = await new TerminalBinder(runners).bindTerminal(claude());
@@ -211,6 +255,38 @@ describe("binding a terminal to its Claude Code session", () => {
       assert.match(cantTellBecause(binding), /answer/);
     });
   }
+
+  it("takes a Windows machine's transcript path, a drive path with backslashes", async () => {
+    const { runners } = fakeRunners(ran(`${SESSION}\n${windowsTranscriptOf(SESSION)}\n`), "windows");
+    const binding = await new TerminalBinder(runners).bindTerminal(claude());
+    assert.deepEqual(binding, { ...bound(), transcript: windowsTranscriptOf(SESSION) });
+  });
+
+  const malformedForWindows: [string, string][] = [
+    ["a Unix path", `${SESSION}\n${transcriptOf(SESSION)}\n`],
+    ["a relative path", `${SESSION}\nprojects\\-work\\${SESSION}.jsonl\n`],
+    ["a drive-relative path", `${SESSION}\nC:projects\\-work\\${SESSION}.jsonl\n`],
+    ["a path with forward slashes", `${SESSION}\nC:/Users/me/.claude/projects/-work/${SESSION}.jsonl\n`],
+    ["another session's file", `${SESSION}\n${windowsTranscriptOf(NEXT_SESSION)}\n`],
+    ["a name that is not a transcript", `${SESSION}\nC:\\Users\\me\\notes.txt\n`],
+    ["a control character", `${SESSION}\nC:\\Users\\\u0007\\${SESSION}.jsonl\n`],
+  ];
+  for (const [title, stdout] of malformedForWindows) {
+    it(`can't tell when a Windows machine's answer has ${title}`, async () => {
+      const { runners } = fakeRunners(ran(stdout), "windows");
+      const binding = await new TerminalBinder(runners).bindTerminal(claude());
+      assert.equal(binding.kind, "cant-tell");
+      assert.match(cantTellBecause(binding), /answer/);
+    });
+  }
+
+  it("can't tell when a Unix machine, or one of unknown system, answers a Windows path", async () => {
+    for (const system of ["unix", undefined] as const) {
+      const { runners } = fakeRunners(ran(`${SESSION}\n${windowsTranscriptOf(SESSION)}\n`), system);
+      const binding = await new TerminalBinder(runners).bindTerminal(claude());
+      assert.match(cantTellBecause(binding), /answer/, String(system));
+    }
+  });
 
   it("takes a path that holds spaces", async () => {
     const path = `/home/me/my config/projects/-work/${SESSION}.jsonl`;
