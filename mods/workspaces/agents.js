@@ -376,17 +376,19 @@ export default class Agents extends View {
   }
 
   // Line 3: the status with its icon and time, then the machine, the git branch and the agent's logo.
+  // Working is the spinner alone; the status icons ship in this mod's own folder.
   cardFoot(t, a, { subs, branch, elapsed }) {
     const look = statusLook(a.status);
     const color = t[look.color] ?? t.muted;
     const machine = machineOf(a.address);
     const pic = icon(a.program, 14, t.muted);
+    const working = look.icon === "loader-circle";
     return h_flex().h(18).gap(10).items_center().text_size(11).text_color(t.dim)
       .child(h_flex().flex_none().gap(4).items_center().text_color(color)
-        .child(look.icon === "loader-circle"
-          ? svg("mods/workspace-chrome/loader-circle.svg").size(12).flex_none().text_color(color).spin(900)
-          : svg(`mods/workspace-chrome/${look.icon}.svg`).size(12).flex_none().text_color(color))
-        .child(look.label)
+        .child(working
+          ? svg("mods/workspaces/loader-circle.svg").size(12).flex_none().text_color(color).spin(900)
+          : svg(`mods/workspaces/${look.icon}.svg`).size(12).flex_none().text_color(color))
+        .when(!working, el => el.child(look.label))
         .when(Boolean(elapsed), el => el.child(div().text_color(t.dim).child(elapsed))))
       .child(h_flex().flex_shrink(1).min_w(0).max_w(72).gap(4).items_center()
         .child(svg(`mods/workspace-chrome/${machine ? "server" : "monitor"}.svg`).size(12).flex_none())
