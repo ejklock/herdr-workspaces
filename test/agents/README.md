@@ -46,7 +46,7 @@ Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcri
   `"frame.welcomed": "skipped"` into the scratch app home's `shared.json` before the app starts; that file is app
   state the Workspaces mod also writes, and only the scratch home inside the container gets the key.
 - Provider configs, each in the agent's documented place: `claude/settings.json` (`ANTHROPIC_BASE_URL`,
-  `ANTHROPIC_API_KEY`, an allow rule for the one command); `pi/models.json` and `pi/settings.json` (a
+  `ANTHROPIC_API_KEY`, exact allow rules for the commands the fake model asks for and edits under `/work`); `pi/models.json` and `pi/settings.json` (a
   custom `openai-completions` provider); `opencode/opencode.json` (a custom `@ai-sdk/openai-compatible` provider,
   bash allowed).
 - `claude/claude.json` is copied to `~/.claude.json` in the `herdr` and `send` modes only. Its keys (onboarding done, the dummy
@@ -166,9 +166,19 @@ After the shell-mode step `herdr.sh` attaches a file through the card's "+" butt
 - `shots/card-attached.png` must differ from `shots/card-before-attach.png` in at least 400 pixels of the card's lower part (the run before the chip measured 767; the same card with no chip must differ in at most 100) (a chip pushes the status line and the field up and covers where they were), and the chip must still be there after a click in the field gave it the keyboard back from the Attach button (`shots/card-attached-draft.png`, taken with the text typed). Turning the chat back into its terminal would close the chat pane, and the draft and its chip with it.
 - Before anything is sent the chip is removed: the button named "Remove photo.png" is pressed through the tree, else the x is clicked where the shots place it (`remove chip: ...`, with the same two logs). `shots/card-detached.png` must read as the card before the chip (at most 100 differing pixels, logged as `card: the chip is gone after it was removed`), and the file is attached again (`shots/card-attached-again.png`, the chip drawn again) for the send.
 - The text "Here is the picture." and Return send the message. The run waits for a user line of Claude Code's transcript that holds the text and prints how it holds the file: the run fails unless that line has an image block or the file's path in its text, and the log states which (`transcript: Claude Code kept N image block(s) and ... the path as text`). With Claude Code 2.1.351 the line is `[Image #1] Here is the picture.` with one image block and no path.
-- After the reply, `shots/card-after-attached-send.png` must read as the empty card after the typed message's reply (`shots/card-idle-after-send.png`, at most 100 differing pixels): both follow a finished turn, so their status lines say the same word, where the card before the chip followed the stopped turn. Claude Code's terminal is parked behind its chat pane and not seen, so its status stays "done" after a reply. The window must then report `errors: []`.
-- Last, the app is quit with Claude Code's chat pane open and started again. The log says what it restores: the `panes()` rows (read by a new probe tab), whether the chat pane is listed, whether a pane shows Claude Code's terminal, and, on a restored chat pane, what the toggle does (`shots/restart-after-toggle.png`). This step fails nothing.
+- After the reply, `shots/card-after-attached-send.png` must read as the empty card after the typed message's reply (`shots/card-idle-after-send.png`, at most 100 differing pixels): both follow a finished turn, so their status lines say the same word, where the card before the chip followed the stopped turn. Claude Code's terminal is parked behind its chat pane and not seen, so its status stays "done" after a reply.
+- Last, after the tool views below and `errors: []`, the app is quit with Claude Code's chat pane open and started again. The log says what it restores: the `panes()` rows (read by a new probe tab), whether the chat pane is listed, whether a pane shows Claude Code's terminal, and, on a restored chat pane, what the toggle does (`shots/restart-after-toggle.png`). This step fails nothing.
 - The chip shows an icon, not the picture: the app's `image()` element loads only files inside its own folder (a probe with the same png inside the app folder drew; the file's absolute path, a `file://` path and a `../` path each drew nothing).
+
+### The tool views
+
+After the attached file's reply `herdr.sh` shows how the chat draws Claude Code's tool calls:
+
+- The window is made 100 px taller (1440x1000), so the opened turn fits in the chat without scrolling. A second Claude Code starts in a tab of its own and is sent the edit prompt of `replies.json`, for which `serve.mjs` answers one call at a time: a Write that makes `/work/notes.txt`, a Read of it, an Edit of one line in it and a shell command that waits 15 s, then prints the file and its folder. Once the turn's transcript exists, the tab's terminal pane is turned into its chat with `chat.toggle`, and the run waits until the chat's reader helper follows that transcript.
+- `shots/tool-views-running.png` is taken 3 s after the transcript holds the command's call, while it waits: the changes open, the Read and the running command in their open groups. When the turn has already ended by then, the log says so and there is no such shot.
+- `shots/tool-views-done.png` is taken once the transcript holds the turn's final text and the chat settles: the two changes open below the closed "Worked for" row, then the final text.
+- The "Worked for" row is found as in the longer conversation above (the first row with ink in the column 600 px from the window's left edge) and clicked (`shots/tool-views-worked.png`), then the command's group 74 px below it (`shots/tool-views-command.png`, the command with its first output lines and "… +N lines") and the Read's group 30 px below it (`shots/tool-views-open.png`). Each click must change at least 1000 pixels of the chat, or the run fails naming the row it missed.
+- The chat pane is turned back into its terminal and the window goes back to 1440x900. The window must then report `errors: []`.
 
 ## The chat's images
 
@@ -391,3 +401,4 @@ Each holds the user prompt, the shell tool call, its result `fake-tool-ok` and t
   `toolCall`, `toolResult`, `assistant`).
 - OpenCode: `opencode export <session>`, its documented export (a user `text` part, a `tool` part with input and
   output, a `text` part). Its database is never opened.
+

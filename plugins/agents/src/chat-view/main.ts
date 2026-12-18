@@ -99,6 +99,8 @@ export default class ChatView extends View {
   private fieldTerminal: string | undefined;
   /** True until the field has taken the keyboard since the chat was shown. */
   private focusPending = true;
+  /** The width the conversation's column was measured at; its largest width until it is, so a picture opened never overflows it. */
+  private column = CONTENT_WIDTH;
   private runners: HelperRunners | undefined;
   private asyncContext: AsyncContext | undefined;
   /** The images of the conversation shown, and where they lie; both are made anew when another session is shown. */
@@ -470,6 +472,13 @@ export default class ChatView extends View {
         const measured = Math.round((height / this.zoom) * 2) / 2;
         if (this.heights.get(id) === measured) return;
         this.heights.set(id, measured);
+        cx.notify();
+      },
+      column: this.column,
+      columnMeasured: (width, cx) => {
+        const measured = Math.round((width / this.zoom) * 2) / 2;
+        if (this.column === measured) return;
+        this.column = measured;
         cx.notify();
       },
       images: this.imageEnv(view.source),

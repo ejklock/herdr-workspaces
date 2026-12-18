@@ -132,10 +132,22 @@ export function thumbnailBox(size: ImageSize | undefined): Box {
  *
  * @param {ImageSize | undefined} size - The picture's size; undefined when it is not known.
  * @param {number} maxWidth - The widest the room allows, in pixels.
- * @returns {Box} At most `maxWidth` wide; 240 x 160 when the size is not known.
+ * @returns {Box} At most `maxWidth` wide; 240 x 160 (less when the room is narrower) when the size is not known.
  */
 export function openBox(size: ImageSize | undefined, maxWidth: number): Box {
-  return size === undefined ? UNKNOWN_BOX : scaled(size, Math.min(1, maxWidth / size.width));
+  const known = size ?? UNKNOWN_BOX;
+  return scaled(known, Math.min(1, maxWidth / known.width));
+}
+
+/**
+ * The room a picture opened in place has: the column's width less what surrounds the picture.
+ *
+ * @param {number} column - The width the conversation's column was measured at, in pixels.
+ * @param {number} inset - The width taken by what sits beside the picture: padding and indent.
+ * @returns {number} The room in pixels; at least one.
+ */
+export function openRoom(column: number, inset: number): number {
+  return Math.max(1, column - inset);
 }
 
 /**

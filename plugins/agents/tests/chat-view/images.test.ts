@@ -75,6 +75,8 @@ type RigOptions = {
   system?: MachineSystem | "unknown";
   /** Makes the write of the n-th part (counting from 1) reject. */
   failWriteAt?: number;
+  /** Makes the program that decodes reject, as `exec` does for a program that cannot start or that timed out. */
+  rejectDecode?: boolean;
 };
 
 const ran = (stdout: string, code = 0, stderr = ""): HelperRun => ({ kind: "ran", code, stdout, stderr });
@@ -135,6 +137,7 @@ describe("the image store", () => {
       },
       exec: (command, args = []) => {
         commands.push({ command, args });
+        if (options.rejectDecode === true && command === "sh") return Promise.reject(new Error("the program timed out"));
         return realExec(command, args);
       },
       writeTextFile: async (path, text) => {
@@ -424,6 +427,17 @@ describe("the image store", () => {
       assert.deepEqual(await bench.listing(PARTS), []);
     });
 
+    it("is reported, with the parts removed, when the program that decodes cannot run", async () => {
+      const bench = rig({ rejectDecode: true });
+      const reference = bench.refer(pictureText(1_000_004));
+      bench.store.request(reference);
+      const state = await bench.settled(reference);
+      assert.deepEqual(state, { kind: "failed", reason: "could not decode the image: the program timed out" });
+      assert.equal(bench.writes.length, 2);
+      assert.deepEqual(await bench.listing(PARTS), []);
+      assert.deepEqual(await bench.listing(CACHE), []);
+    });
+
     it("is reported, with nothing written, for text that is not whole groups of four characters", async () => {
       const bench = rig();
       const reference = bench.refer(pictureText(397));
@@ -494,6 +508,20 @@ describe("the image store", () => {
       await new Promise(resolve => setTimeout(resolve, 100));
       assert.equal(bench.served.some(call => Number(call.args[3]) === second.start), false);
     });
+
+    it("changes no state and calls `changed` no more when it closes while a fetch runs", async () => {
+      let release: (run: HelperRun) => void = () => undefined;
+      const bench = rig({ helper: () => new Promise<HelperRun>(resolve => (release = resolve)) });
+      const text = pictureText(400);
+      const reference = bench.refer(text);
+      bench.store.request(reference);
+      while (bench.served.length === 0) await nothing();
+      bench.store.close();
+      release(ran(text));
+      await new Promise(resolve => setTimeout(resolve, 100));
+      assert.deepEqual(bench.store.stateOf(reference), { kind: "loading" });
+      assert.equal(bench.changes, 0);
+    });
   });
 
   describe("cleaning the cache", () => {
@@ -516,6 +544,26 @@ describe("the image store", () => {
       await cleanImageCache({ exec: (command, args = []) => realExec(command, args), appHome: () => scratch });
       assert.deepEqual(await bench.listing(CACHE), ["recent.png"]);
       assert.deepEqual(await bench.listing(PARTS), ["fresh.b64"]);
+    });
+
+    it("keeps a picture just short of a week old and removes one just past it, and does the same for parts at an hour", async () => {
+      const bench = rig();
+      const minutesAgo = (minutes: number): Date => new Date(Date.now() - minutes * 60 * 1000);
+      await mkdir(join(scratch, CACHE), { recursive: true });
+      await mkdir(join(scratch, PARTS), { recursive: true });
+      const files: [string, Date][] = [
+        [`${CACHE}/under-a-week.png`, minutesAgo(7 * 24 * 60 - 2)],
+        [`${CACHE}/over-a-week.png`, minutesAgo(7 * 24 * 60 + 2)],
+        [`${PARTS}/under-an-hour.b64`, minutesAgo(58)],
+        [`${PARTS}/over-an-hour.b64`, minutesAgo(62)],
+      ];
+      for (const [name, when] of files) {
+        await writeFile(join(scratch, name), "x");
+        await utimes(join(scratch, name), when, when);
+      }
+      await cleanImageCache({ exec: (command, args = []) => realExec(command, args), appHome: () => scratch });
+      assert.deepEqual(await bench.listing(CACHE), ["under-a-week.png"]);
+      assert.deepEqual(await bench.listing(PARTS), ["under-an-hour.b64"]);
     });
 
     it("does not fail when there is no cache yet, or no `sh`", async () => {

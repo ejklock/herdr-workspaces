@@ -35,9 +35,55 @@ export type PersonItem = { kind: "person"; id: string; body: Body; images: reado
 /** What the agent said, in Markdown. */
 export type AgentTextItem = { kind: "agent-text"; id: string; body: Body };
 
+/** What a line of a diff does: stays as it was, is added, or is removed. */
+export type DiffOp = "context" | "add" | "remove";
+
+/** One line of a diff: its text without the diff mark, or the part the helper left out when the line was too long. */
+export type DiffLine = { op: DiffOp; text: TextPart };
+
+/**
+ * A run of changed lines and the lines around them. `oldStart` and `newStart` are the numbers of its first line in the
+ * file before and after the change; null when the transcript does not say.
+ */
+export type DiffHunk = { oldStart: number | null; newStart: number | null; lines: readonly DiffLine[] };
+
+/**
+ * A change to a file. `added` and `removed` count every added and removed line, those left out of `hunks` too;
+ * `omitted` counts the lines of a long change that `hunks` leaves out.
+ */
+export type EditView = {
+  kind: "edit";
+  path: string;
+  /** Whether the call makes the file or changes one that exists. */
+  change: "create" | "update";
+  hunks: readonly DiffHunk[];
+  added: number;
+  removed: number;
+  omitted: number;
+};
+
+/**
+ * A shell command and what it printed, one part per line: stdout first, then stderr; empty while it runs. `exitCode`
+ * is null while the agent has not said how the command ended.
+ */
+export type CommandView = { kind: "command"; command: TextPart; output: readonly TextPart[]; exitCode: number | null };
+
+/** A file read, and what the agent reports of the read ("12 lines"); null while nothing says. */
+export type ReadView = { kind: "read"; path: string; detail: string | null };
+
+/** A search of the files by a pattern, and what the agent reports of it ("3 files"); null while nothing says. */
+export type SearchView = { kind: "search"; pattern: string; detail: string | null };
+
+/**
+ * What a tool call did, in a shape that names no agent: a change to a file, a shell command, a read, a search, or
+ * another tool, which a view shows by its input and result.
+ */
+export type ToolView = EditView | CommandView | ReadView | SearchView | { kind: "other" };
+
 /**
  * One call of a tool. `input` is the call's arguments as the agent wrote them; a string in it that the helper left out
- * is an `ElidedPart` in its place. `result` is null until the agent's transcript holds the call's outcome.
+ * is an `ElidedPart` in its place. `result` is null until the agent's transcript holds the call's outcome. `view` is
+ * what the call did as the agent's adapter reads it from the input and the outcome.
  */
 export type ToolCallItem = {
   kind: "tool-call";
@@ -46,6 +92,7 @@ export type ToolCallItem = {
   name: string;
   input: Readonly<Record<string, unknown>>;
   result: ToolResult | null;
+  view: ToolView;
 };
 
 /** What the agent or the harness did to the conversation that is neither speech nor a tool call. */

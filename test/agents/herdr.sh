@@ -15,8 +15,10 @@
 # and saves the chat again (claude-chat-2.png), after timing how long the chat took to show the reply. After the press it
 # turns the chat back and on again once with the `chat.toggle` command. After a longer conversation it drives the chat's input
 # card with the keyboard and the accessibility tree: a two-line message (Shift+Return between the lines, then Return),
-# a held reply that the card's Stop button ends, and the shell-mode button, with a shot of each state (card-*.png). It fails when a
-# turn did not reach the tool result, a binding does not equal the transcript Claude Code wrote, the tree does not hold
+# a held reply that the card's Stop button ends, and the shell-mode button, with a shot of each state (card-*.png). A
+# second Claude Code then runs the edit prompt in a tab of its own, and its chat pane is shot while the turn's command
+# runs, once the turn is done and with its folded work opened (tool-views-*.png). It fails when a
+# turn did not reach the tool result, a click on the edit turn's "Worked for" row or one of its groups opens nothing, a binding does not equal the transcript Claude Code wrote, the tree does not hold
 # exactly one such button, the chat does not follow Claude Code's transcript or does not draw the second turn, the typed
 # message does not reach the transcript as one user line or is not drawn, Stop does not end the held turn, a toggle
 # does not put the chat pane in its terminal's place or does not give the same terminal back in its place with its size,
@@ -1229,6 +1231,115 @@ fi
 echo "card: the chip is gone after the send"
 kill "$PORTAL_PID" 2>/dev/null || true
 
+# --- The tool views. A second Claude Code, in a tab of its own, runs the edit prompt: a Write that makes
+# /work/notes.txt, a Read of it, an Edit of one line in it and a command that waits 15 s before it prints the file and
+# its folder. Its chat pane is shot while the command runs (the turn's groups are open then), once the turn is done (the
+# changes open below the closed "Worked for" row) and with that row and both of its groups opened. The window is made
+# 100 px taller for these shots, so the opened turn fits in the chat without scrolling and each click lands where the
+# rows were before it.
+echo "=== chat: the tool views of an edit turn"
+EDIT_PROMPT=$(node -p 'require("/agents/replies.json").edit.prompt')
+EDIT_DONE=$(node -p 'require("/agents/replies.json").edit.final')
+TALL_H=$((WINDOW_H + 100))
+# From the Worked row's first line of ink: the centre of the first group's header in its fold, and of the second one's
+# (a Worked row 28 px tall, group headers 32 px tall, 12 px apart).
+FIRST_GROUP_BELOW=30
+SECOND_GROUP_BELOW=74
+# How many pixels of the chat an opened row changes at the least.
+OPENED_PIXELS=1000
+
+# edit_transcript: the transcript that holds the edit prompt; empty while none does.
+edit_transcript() {
+  grep -rlF --include='*.jsonl' -- "$EDIT_PROMPT" "$HOME/.claude/projects" 2> /dev/null | head -1 || true
+}
+
+# edit_transcript_written: true once a transcript holds the edit prompt.
+edit_transcript_written() {
+  [ -n "$(edit_transcript)" ]
+}
+
+# command_called <transcript>: true once the transcript holds the edit turn's command call.
+command_called() {
+  grep -q '"name":"Bash".*sleep 15' "$1"
+}
+
+# edit_turn_fails <message>: prints the calls the edit turn's transcript holds, with their results, and the end of
+# Claude Code's screen, then fails naming what did not happen.
+edit_turn_fails() {
+  echo "$1" >&2
+  echo "the edit turn's transcript holds:" >&2
+  node -e '
+    for (const line of require("fs").readFileSync(process.argv[1], "utf8").split("\n")) {
+      let record;
+      try { record = JSON.parse(line); } catch { continue; }
+      const blocks = Array.isArray(record.message?.content) ? record.message.content : [];
+      for (const b of blocks) {
+        if (b.type === "tool_use") console.error("  call " + b.id + " " + b.name + " " + JSON.stringify(b.input).slice(0, 120));
+        if (b.type === "tool_result") console.error("  result " + b.tool_use_id + (b.is_error ? " (error) " : " ") + JSON.stringify(b.content).slice(0, 160));
+        if (b.type === "text") console.error("  text " + JSON.stringify(b.text).slice(0, 120));
+      }
+    }
+  ' "$EDIT_FILE"
+  echo "Claude Code's screen ends with:" >&2
+  hc read "$EDIT_T" | tail -25 >&2
+  exit 1
+}
+
+# open_and_check <name> <x> <y> <what>: clicks there, waits for the chat to settle, saves the shot as <name>.png and fails
+# when the click changed fewer than OPENED_PIXELS pixels of the chat (the row it aimed at did not open).
+open_and_check() {
+  local before=/tmp/tool-views-before-click.png changed
+  $H shot "$before" > /dev/null
+  at_chat "$2" "$3"; xdotool click 1
+  at_chat $((WINDOW_W - 30)) $((TALL_H / 2))
+  sleep 0.6
+  settled_shot "$SHOTS/$1.png"
+  echo "shot: $1.png"
+  changed=$(chat_differs "$before" "$SHOTS/$1.png")
+  if [ "$changed" -lt "$OPENED_PIXELS" ]; then
+    echo "the click at $2,$3 did not open $4: only $changed pixels of the chat changed" >&2
+    exit 1
+  fi
+  echo "chat: the click at $2,$3 opened $4 ($changed pixels changed)"
+}
+
+xdotool windowsize "$WINDOW" "$WINDOW_W" "$TALL_H"
+MADE=$(app_do tab.new "{\"name\":\"edit\",\"argv\":[\"bash\",\"-c\",\"exec /tmp/in-work ${COMMAND[claude]}\"]}")
+EDIT_T=$(echo "$MADE" | terminal_of)
+EDIT_TAB=$(echo "$MADE" | tab_of)
+app_do tab.select "{\"id\":\"$EDIT_TAB\"}" > /dev/null
+wait_for "the edit tab to be selected" 10 status_is "s.tab === \"$EDIT_TAB\""
+wait_for "Claude Code to take input in the edit tab" 60 screen_has "$EDIT_T" "${READY[claude]}"
+hc send "$EDIT_T" "$EDIT_PROMPT" > /dev/null
+wait_for "Claude Code to write the edit turn's transcript" 60 edit_transcript_written
+EDIT_FILE=$(edit_transcript)
+EDIT_SESSION=$(basename "$EDIT_FILE" .jsonl)
+echo "edit turn: transcript $EDIT_FILE"
+toggle_on "$EDIT_T" "$EDIT_TAB"
+EDIT_CHAT_PANE=$(chat_panes_in "$EDIT_TAB")
+wait_for "the chat to follow the edit turn's transcript" 30 helper_follows "$EDIT_SESSION"
+at_chat $((WINDOW_W - 30)) $((TALL_H / 2))
+wait_for "the edit turn's command call" 60 command_called "$EDIT_FILE" || edit_turn_fails "the edit turn never called its command"
+sleep 3
+if grep -qF "$EDIT_DONE" "$EDIT_FILE"; then
+  echo "tool views: the turn ended before the chat showed its running command, so there is no shot of it running"
+else
+  shot tool-views-running
+fi
+wait_for "the edit turn to end" 120 grep -qF "$EDIT_DONE" "$EDIT_FILE" || edit_turn_fails "the edit turn never wrote its final text"
+sleep 2
+settled_shot "$SHOTS/tool-views-done.png"
+echo "shot: tool-views-done.png"
+TOOLS_WORKED_Y=$(first_hairline_y "$SHOTS/tool-views-done.png")
+[ -n "$TOOLS_WORKED_Y" ] || { echo "no \"Worked for\" row in the edit turn's chat" >&2; exit 1; }
+open_and_check tool-views-worked 560 "$TOOLS_WORKED_Y" "the Worked row"
+# The lower group first, so that the upper one still sits where it was when it is clicked.
+open_and_check tool-views-command 560 $((TOOLS_WORKED_Y + SECOND_GROUP_BELOW)) "the command's group"
+open_and_check tool-views-open 560 $((TOOLS_WORKED_Y + FIRST_GROUP_BELOW)) "the read's group"
+toggle_off "$EDIT_T" "$EDIT_TAB" "$EDIT_CHAT_PANE"
+xdotool windowsize "$WINDOW" "$WINDOW_W" "$WINDOW_H"
+app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
+
 # --- The chat's images. Claude Code reads a picture of flat colours through the fake model's Read tool, and the turn then
 # waits for a permission, so it stays open and its tool group stays open too. The chat must show the Read result's
 # picture as a thumbnail, a click must open it larger in place and a second click close it again. The shots are counted
@@ -1400,3 +1511,4 @@ restart_log() {
 }
 echo "=== restart: what the app restores of a chat pane (logged, fails nothing)"
 restart_log || echo "restart: a step of the restart log did not finish; see the lines above"
+

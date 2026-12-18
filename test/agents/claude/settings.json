@@ -7,7 +7,11 @@
   },
   "permissions": {
     "allow": [
-      "Bash(echo fake-tool-ok)"
+      "Bash(echo fake-tool-ok)",
+      "Bash(sleep 15)",
+      "Bash(cat -n /work/notes.txt)",
+      "Bash(ls -la /work)",
+      "Edit(//work/**)"
     ]
   }
 }

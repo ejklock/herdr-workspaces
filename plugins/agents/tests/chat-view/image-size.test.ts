@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { bytesOfBase64, imageSize, openBox, thumbnailBox } from "../../src/chat-view/image-size.ts";
+import { bytesOfBase64, imageSize, openBox, openRoom, thumbnailBox } from "../../src/chat-view/image-size.ts";
 
 // A picture's size as read from its first bytes. The fixtures are files an image tool wrote (base64 below), so the
 // parser meets real headers; the sizes asserted are the ones the tool was told to make.
@@ -181,5 +181,23 @@ describe("the box a picture is drawn in", () => {
     assert.deepEqual(openBox({ width: 1400, height: 700 }, 700), { width: 700, height: 350 });
     assert.deepEqual(openBox({ width: 600, height: 400 }, 700), { width: 600, height: 400 });
     assert.deepEqual(openBox({ width: 700, height: 100 }, 700), { width: 700, height: 100 });
+  });
+
+  it("is the column's width less what sits beside the picture, and at least a pixel", () => {
+    assert.equal(openRoom(760, 40), 720);
+    assert.equal(openRoom(300, 40), 260);
+    assert.equal(openRoom(30, 40), 1);
+  });
+
+  it("opens no wider than a narrow column, whatever the picture's width, aspect kept", () => {
+    const room = openRoom(300, 40);
+    assert.deepEqual(openBox({ width: 600, height: 400 }, room), { width: 260, height: 173 });
+    assert.deepEqual(openBox({ width: 200, height: 100 }, room), { width: 200, height: 100 });
+    assert.deepEqual(openBox({ width: 1200, height: 100 }, openRoom(30, 40)), { width: 1, height: 1 });
+  });
+
+  it("opens a picture of unknown size no wider than a narrow column", () => {
+    assert.deepEqual(openBox(undefined, 120), { width: 120, height: 80 });
+    assert.deepEqual(openBox(undefined, 700), { width: 240, height: 160 });
   });
 });

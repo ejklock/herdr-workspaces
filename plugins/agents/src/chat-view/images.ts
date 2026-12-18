@@ -60,8 +60,8 @@ const DECODE = [
   "exit $status",
 ].join("\n");
 
-/** Removes pictures a week old and text files left by a fetch that was cut off, which is more than an hour old. */
-const CLEAN = 'find "$1" -type f -mtime +7 -delete 2>/dev/null; find "$2" -type f -mmin +60 -delete 2>/dev/null; exit 0';
+/** Removes pictures more than a week (10,080 minutes) old and text files left by a fetch that was cut off, more than an hour old. */
+const CLEAN = 'find "$1" -type f -mmin +10080 -delete 2>/dev/null; find "$2" -type f -mmin +60 -delete 2>/dev/null; exit 0';
 
 /** A step of a fetch: its value, or why the picture is not shown. */
 type Step<T> = { kind: "done"; value: T } | { kind: "failed"; reason: string };
