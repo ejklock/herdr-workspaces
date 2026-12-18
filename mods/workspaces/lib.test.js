@@ -1927,3 +1927,75 @@ test("folder to create: a pending listing, a failed one or no listing yet gives 
   assert.equal(lib.folderToCreate({ ...onScreen, failed: true }), undefined);
   assert.equal(lib.folderToCreate({ ...onScreen, folder: undefined }), undefined);
 });
+
+test("elapsed text: seconds, then minutes, then hours with leftover minutes", () => {
+  const at = 1_000_000;
+  const after = (seconds) => lib.elapsedText(at, at + seconds * 1000);
+  assert.equal(after(0), "0s");
+  assert.equal(after(59), "59s");
+  assert.equal(after(60), "1m");
+  assert.equal(after(3599), "59m");
+  assert.equal(after(3600), "1h");
+  assert.equal(after(3900), "1h 5m");
+});
+
+test("elapsed text: a missing or future stamp gives no time", () => {
+  assert.equal(lib.elapsedText(undefined, 5000), "");
+  assert.equal(lib.elapsedText(null, 5000), "");
+  assert.equal(lib.elapsedText(0, 5000), "");
+  assert.equal(lib.elapsedText(-1, 5000), "");
+  assert.equal(lib.elapsedText(6000, 5000), "");
+});
+
+test("monogram: the first letters of up to two words, a lone letter for one, a question mark for none", () => {
+  assert.equal(lib.monogram("herdr workspaces"), "HW");
+  assert.equal(lib.monogram("api"), "A");
+  assert.equal(lib.monogram(""), "?");
+  assert.equal(lib.monogram(undefined), "?");
+  assert.equal(lib.monogram("a b c"), "AB");
+});
+
+test("monogram: a leading emoji or space is skipped", () => {
+  assert.equal(lib.monogram("🚀 api"), "A");
+  assert.equal(lib.monogram("  api"), "A");
+  assert.equal(lib.monogram("🚀 herdr workspaces"), "HW");
+  assert.equal(lib.monogram("🚀"), "?");
+});
+
+test("monogram: a word with no letter or digit is not counted, and each word's leading symbols are skipped", () => {
+  assert.equal(lib.monogram("herdr - main"), "HM");
+  assert.equal(lib.monogram("web 🚀"), "W");
+  assert.equal(lib.monogram("api-v2 (old)"), "AO");
+  assert.equal(lib.monogram("- + *"), "?");
+});
+
+test("status look: each status has its icon, theme key and label, and an unknown one looks idle", () => {
+  assert.deepEqual(lib.statusLook("blocked"), { icon: "circle-alert", color: "blocked", label: "Needs you" });
+  assert.deepEqual(lib.statusLook("working"), { icon: "loader-circle", color: "accent", label: "Working" });
+  assert.deepEqual(lib.statusLook("done"), { icon: "circle-check", color: "done", label: "Done" });
+  assert.deepEqual(lib.statusLook("idle"), { icon: "circle", color: "muted", label: "Idle" });
+  assert.deepEqual(lib.statusLook("unknown"), lib.statusLook("idle"));
+  assert.deepEqual(lib.statusLook(undefined), lib.statusLook("idle"));
+});
+
+test("card title: the tab's detail first, else the agent's own title without its leading symbol, else none", () => {
+  assert.equal(lib.cardTitle("fix login", "✳ Other"), "fix login");
+  assert.equal(lib.cardTitle(null, "✳ Fix the login"), "Fix the login");
+  assert.equal(lib.cardTitle("", "  Fix the login "), "Fix the login");
+  assert.equal(lib.cardTitle(null, ""), "");
+  assert.equal(lib.cardTitle(undefined, undefined), "");
+});
+
+test("badge fill: a stored hue name is its strong color, a hex stays, a theme key is the theme's color", () => {
+  const theme = { accent: "#123456", ansi7: "#abcdef" };
+  assert.equal(lib.badgeFill("ansi4", theme), lib.WORKSPACE_COLORS.ansi4);
+  assert.equal(lib.badgeFill("#ff0000", theme), "#ff0000");
+  assert.equal(lib.badgeFill("ansi7", theme), "#abcdef");
+});
+
+test("badge fill: no stored color, or a name that is neither a hue nor a theme key, is the Spaces list's default hue", () => {
+  const theme = { accent: "#123456" };
+  assert.equal(lib.badgeFill(undefined, theme), "#22a99a");
+  assert.equal(lib.badgeFill("", theme), "#22a99a");
+  assert.equal(lib.badgeFill("no-such-color", theme), "#22a99a");
+});

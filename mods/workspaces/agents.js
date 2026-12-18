@@ -4,7 +4,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
-import { visibleAgents } from "./lib.js";
+import { visibleAgents, machineOf, elapsedText, monogram, statusLook, badgeFill, cardTitle } from "./lib.js";
 import { followWorkspaceStore } from "./switcher.js";
 
 function find(node, id) {
@@ -56,14 +56,6 @@ const sortOf = () => SORTS.find((s) => s.id === shared("agents.sort")) ?? SORTS[
 const SECTION = { 4: "Needs you", 3: "Done", 2: "Working", 1: "Idle" };
 const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working" };
 
-function duration(ms) {
-  const m = Math.floor(ms / 60000);
-  if (m < 1) return "<1m";
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
-}
-
 // The agent's icon from the app's program table: a one-color glyph or a picture.
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -78,7 +70,10 @@ export default class Agents extends View {
     // Each agent's last state and when it changed (ms), kept across restarts.
     this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}");
     this.pins = JSON.parse(localStorage.getItem("pins") ?? "[]");
-    cx.timer.every(30000, (cx) => cx.notify());
+    // The cards' times tick each second, but only while the window is in front and the cards (not the rail) are drawn.
+    cx.timer.every(1000, (cx) => {
+      if (window()?.visible !== false && !narrow()) cx.notify();
+    });
   }
 
   // Stamps agents whose state changed. Done and idle count as one: looking at a
@@ -233,7 +228,9 @@ export default class Agents extends View {
     list = [...pinned, ...rest];
     setAgentOrder(list.map((a) => a.address));
 
-    return this.frame({ t, collapsed, sort, byPriority, shown, all, now, list, pinned, rest, rankOf });
+    const branches = new Map(panes().map((p) => [p.pane, p.branch]));
+
+    return this.frame({ t, collapsed, sort, byPriority, shown, all, now, list, pinned, rest, rankOf, branches });
   }
 
   // The list's rows under the panel's header and footer.
@@ -339,7 +336,7 @@ export default class Agents extends View {
 
   // The program's icon; with sub-agents, clicking it folds them.
   iconCell(a, pic, subs) {
-    return div().id(`agent-fold-${a.address}`)
+    return div().id(`agent-fold-${a.address}`).flex_none()
       .when(subs.length > 0, el => el.on_click((_e, cx) => {
         cx.stop_propagation();
         this.folded.has(a.address) ? this.folded.delete(a.address) : this.folded.add(a.address);
@@ -347,22 +344,16 @@ export default class Agents extends View {
       })).child(pic);
   }
 
-  nameCell(t, { name, more, full, idle }) {
-    return h_flex().flex_1().min_w(0).gap(5).items_center()
-      .child(div().flex_none().max_w(full && more ? 120 : 200).truncate().text_color(idle ? t.muted : t.foreground).child(name))
-      .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`· ${more}`)));
-  }
-
-  // The row's box: focus highlight, hover tracking (for the pin) and the click that focuses the agent.
-  rowFrame(t, a) {
-    return h_flex()
+  // The card's box: three lines in 78 px, focus highlight, hover tracking (for the pin) and the click that focuses the agent.
+  cardFrame(t, a) {
+    return v_flex()
       .id(`ag-${a.address}`)
-      .px(8)
-      .h(30)
+      .px(10)
+      .h(78)
       .flex_none()
+      .justify_center()
+      .gap(4)
       .rounded(8)
-      .items_center()
-      .gap(9)
       .when(a.focused, (el) => el.bg(t.selected))
       .cursor_pointer()
       .hover((s) => s.bg(t.hover))
@@ -374,36 +365,51 @@ export default class Agents extends View {
       .on_click(() => run("pane.focus", { pane: a.pane }));
   }
 
-  rowName(a, label, more, full) {
-    if (full) return a.space_name || label(a);
-    return more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
+  // Line 1: the space's badge and name, then the fold control and the pin.
+  cardHead(t, a, { fill, fold, subs, isPinned }) {
+    return h_flex().h(18).gap(7).items_center()
+      .child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(9.5).font_bold().text_color("#ffffff").child(monogram(a.space_name)))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(a.space_name || a.program?.name || ""))
+      .when(subs.length > 0, el => el.child(fold(a, subs)))
+      .when(this.hovered === a.address, el => el.child(this.pinButton(t, a, isPinned)))
+      .when(this.hovered !== a.address && isPinned, el => el.child(svg("mods/workspace-chrome/pin.svg").size(12).flex_none().text_color(t.dim)));
   }
 
+  // Line 3: the status with its icon and time, then the machine, the git branch and the agent's logo.
+  cardFoot(t, a, { subs, branch, elapsed }) {
+    const look = statusLook(a.status);
+    const color = t[look.color] ?? t.muted;
+    const machine = machineOf(a.address);
+    const pic = icon(a.program, 14, t.muted);
+    return h_flex().h(18).gap(10).items_center().text_size(11).text_color(t.dim)
+      .child(h_flex().flex_none().gap(4).items_center().text_color(color)
+        .child(look.icon === "loader-circle"
+          ? svg("mods/workspace-chrome/loader-circle.svg").size(12).flex_none().text_color(color).spin(900)
+          : svg(`mods/workspace-chrome/${look.icon}.svg`).size(12).flex_none().text_color(color))
+        .child(look.label)
+        .when(Boolean(elapsed), el => el.child(div().text_color(t.dim).child(elapsed))))
+      .child(h_flex().flex_shrink(1).min_w(0).max_w(72).gap(4).items_center()
+        .child(svg(`mods/workspace-chrome/${machine ? "server" : "monitor"}.svg`).size(12).flex_none())
+        .child(div().min_w(0).truncate().child(machine ?? "default")))
+      .child(h_flex().flex_1().min_w(0).gap(4).items_center()
+        .when(Boolean(branch), el => el
+          .child(svg("mods/workspace-chrome/git-branch.svg").size(12).flex_none())
+          .child(div().min_w(0).truncate().child(branch))))
+      .when(Boolean(pic), el => el.child(this.iconCell(a, pic, subs)));
+  }
+
+  // The agent as a 78 px card, grouped under its status header: head, task title, foot.
   rowOf(c) {
-    const { t, collapsed, byPriority, now, label, detail } = c;
+    const { t, collapsed, now, detail, branches } = c;
     const fold = this.foldOf(t);
+    const colors = shared("space.colors") ?? {};
     return (a, i, subs = []) => {
-      const pic = icon(a.program, 16, t.foreground);
-      const more = detail.get(a.address);
-      // An agent on another machine (`vps/t7`) says which.
-      const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
       if (collapsed) return this.collapsedRow(t, a, i);
-      const when = this.since(a);
-      const idle = a.status === "idle" && !a.focused;
-      const isPinned = this.pins.includes(a.address);
-      const pin = this.pinButton(t, a, isPinned);
-      // Under a space header the space goes without saying; an automatic tab number says nothing.
-      // Without a space header above (priority, pinned) the row names its space.
-      const full = byPriority || isPinned;
-      const name = this.rowName(a, label, more, full);
-      return this.rowFrame(t, a)
-        .when(Boolean(pic), el => el.child(this.iconCell(a, pic, subs)))
-        .child(this.nameCell(t, { name, more, full, idle }))
-        .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
-        .when(subs.length > 0, el => el.child(fold(a, subs)))
-        .when(this.hovered === a.address, el => el.child(pin))
-        .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
-        .child(this.status(t, a, byPriority && !isPinned));
+      const title = cardTitle(detail.get(a.address), a.title);
+      return this.cardFrame(t, a)
+        .child(this.cardHead(t, a, { fill: badgeFill(colors[a.space], t), fold, subs, isPinned: this.pins.includes(a.address) }))
+        .child(div().h(20).truncate().text_size(14).font_medium().text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(title))
+        .child(this.cardFoot(t, a, { subs, branch: branches.get(a.pane), elapsed: elapsedText(this.since(a), now) }));
     };
   }
 
