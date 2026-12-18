@@ -37,6 +37,11 @@ fn tick_option(rest: &[String], default: Duration) -> Result<(Duration, &[String
     }
 }
 
+/// The tick of a `follow` call: the leading `--tick MS`, or the default of 20 ms, and the arguments after it.
+fn follow_tick(rest: &[String]) -> Result<(Duration, &[String]), Failure> {
+    tick_option(rest, follow::TICK)
+}
+
 /// The wanted files of a command, each with its position: the checked path and where to read it from.
 fn wanted_files(root: &args::Root, wanted: &[String]) -> Result<Vec<follow::Wanted>, Failure> {
     if wanted.is_empty() || !wanted.len().is_multiple_of(2) || wanted.len() > MOST_FILES * 2 {
@@ -57,7 +62,7 @@ fn budget_of(text: &str) -> Result<u64, Failure> {
 }
 
 fn follow_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
-    let (tick, rest) = tick_option(rest, follow::TICK)?;
+    let (tick, rest) = follow_tick(rest)?;
     let [root, seconds, budget, wanted @ ..] = rest else {
         return Err(Failure::refused("usage: follow [--tick MS] ROOT SECONDS BUDGET (PATH WHERE)..."));
     };
@@ -112,5 +117,23 @@ pub fn dispatch(arguments: &[String], out: &mut impl Write) -> Result<(), Failur
         },
         "image" => image_command(rest, out),
         other => Err(Failure::refused(format!("unknown command: {other}"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(text: &[&str]) -> Vec<String> {
+        text.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn follow_looks_every_20_ms_when_no_tick_is_given_and_when_a_tick_of_20_is() {
+        let none = words(&["root", "5"]);
+        let twenty = words(&["--tick", "20", "root", "5"]);
+        let hundred = words(&["--tick", "100", "root", "5"]);
+        let ticks = [follow_tick(&none), follow_tick(&twenty), follow_tick(&hundred)].map(|answer| answer.map(|(tick, rest)| (tick, rest.len())).ok());
+        assert_eq!(ticks, [Some((Duration::from_millis(20), 2)), Some((Duration::from_millis(20), 2)), Some((Duration::from_millis(100), 2))]);
     }
 }

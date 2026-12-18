@@ -361,24 +361,78 @@ fn usage_counts_no_message_on_a_line_without_a_request_id() {
 
 const CANT_TELL: &str = "can't tell\n";
 
-/// A process that lives for the test with only the environment given, and field 22 of its stat.
-fn sleeper_with(environment: &[(String, String)]) -> (Child, String) {
+/// How the system tells when a process started, as Claude Code records it in `procStart`: field 22 of the process's
+/// stat file on Linux.
+#[cfg(target_os = "linux")]
+fn start_of(pid: u32) -> String {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).expect("the process has a stat file");
+    stat.rsplit_once(") ").expect("the stat file names the command").1.split(' ').nth(19).expect("field 22 exists").to_string()
+}
+
+/// How the system tells when a process started, as Claude Code records it in `procStart`: the text of
+/// `ps -o lstart=` in the system's time zone.
+#[cfg(target_os = "macos")]
+fn start_of(pid: u32) -> String {
+    let output = Command::new("/bin/ps").args(["-o", "lstart=", "-p", &pid.to_string()]).env_clear().env("LC_ALL", "C").output().expect("ps starts");
+    String::from_utf8(output.stdout).expect("ps prints text").trim().to_string()
+}
+
+/// The program that lives for the test: `sleep` on Linux. On macOS it is this test program run again to do nothing for a
+/// while (see `hold_still`): a program of this build, which needs no binary outside it.
+#[cfg(target_os = "linux")]
+fn holder() -> Command {
     let mut command = Command::new("sleep");
-    command.arg("30").stdin(Stdio::null()).env_clear().env("PATH", std::env::var_os("PATH").unwrap_or_default());
+    command.arg("30");
+    command
+}
+
+#[cfg(target_os = "macos")]
+fn holder() -> Command {
+    let mut command = Command::new(std::env::current_exe().expect("the test program has a path"));
+    command.args(["--ignored", "--exact", "hold_still"]).stdout(Stdio::null());
+    command
+}
+
+/// Only run by `holder`: it does nothing for a while so that another process can be asked about.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "a process for the bind tests; they start it, nobody runs it alone"]
+fn hold_still() {
+    std::thread::sleep(std::time::Duration::from_secs(30));
+}
+
+/// A process that lives for the test with only the environment given, and when the system says it started.
+fn sleeper_with(environment: &[(String, String)]) -> (Held, String) {
+    let mut command = holder();
+    command.stdin(Stdio::null()).env_clear().env("PATH", std::env::var_os("PATH").unwrap_or_default());
     command.envs(environment.iter().map(|(key, value)| (key, value)));
-    let child = command.spawn().expect("sleep starts");
-    let stat = fs::read_to_string(format!("/proc/{}/stat", child.id())).expect("the process has a stat file");
-    let start = stat.rsplit_once(") ").expect("the stat file names the command").1.split(' ').nth(19).expect("field 22 exists").to_string();
+    let child = Held(command.spawn().expect("sleep starts"));
+    let start = start_of(child.id());
     (child, start)
 }
 
-fn stop(mut child: Child) {
-    child.kill().expect("sleep is stopped");
-    child.wait().expect("sleep is reaped");
+/// A process ended and reaped when it goes out of scope, so a failed assertion leaves none running.
+struct Held(Child);
+
+impl Held {
+    fn id(&self) -> u32 {
+        self.0.id()
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn stop(child: Held) {
+    drop(child);
 }
 
 /// A config folder holding the session file of `child`, which names `SESSION`.
-fn session_of(root: &Path, child: &Child, start: &str) {
+fn session_of(root: &Path, child: &Held, start: &str) {
     let folder = root.join("sessions");
     fs::create_dir_all(&folder).expect("the sessions folder is created");
     let json = format!("{{\"pid\":{},\"sessionId\":\"{SESSION}\",\"procStart\":\"{start}\"}}", child.id());
@@ -436,10 +490,14 @@ fn bind_cant_tell_when_the_transcript_is_a_symlink_to_another_transcript_inside_
 }
 
 /// Twelve variables of 100 KiB, which sort before `CLAUDE_CONFIG_DIR` and `HOME`, so the two names lie past 1 MiB.
+#[cfg(target_os = "linux")]
 fn padding() -> Vec<(String, String)> {
     (0..12).map(|index| (format!("A_PADDING_{index:02}"), "x".repeat(100 * 1024))).collect()
 }
 
+/// Linux only: it starts a process with twelve 100 KiB variables and `/proc/<pid>/environ` is read up to a 1 MiB cap.
+/// Whether macOS starts such a process is not known; its cap is covered by the unit tests of `bind_macos`.
+#[cfg(target_os = "linux")]
 #[test]
 fn bind_does_not_read_a_process_environment_past_one_mebibyte() {
     let root = Scratch::new();

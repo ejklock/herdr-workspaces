@@ -5,6 +5,7 @@
 //! | bind root from environment  | CLAUDE_CONFIG_DIR set; unset with HOME             | the root there, the same two lines       |
 //! | bind relative config dir    | CLAUDE_CONFIG_DIR that is not absolute             | "can't tell"                             |
 //! | bind stale                  | procStart of another process                       | "can't tell"                             |
+//! | bind macOS start text       | procStart a second off; spaces differ; the process's TZ | "can't tell"; bound; bound only in its zone |
 //! | bind missing / malformed    | no file, a file that is not JSON                   | "can't tell"                             |
 //! | bind not a UUID / other pid | session id `../x`, pid of another process          | "can't tell"                             |
 //! | bind no transcript yet      | a matching session file, no `<id>.jsonl`           | "can't tell"                             |
@@ -24,7 +25,7 @@
 //! | follow shrunk               | an offset past the end                             | an `S` record                            |
 //! | follow budget               | lines past the budget                              | stops after the line, `more` is 1        |
 //! | hostile paths               | `../x`, `$(...)`, newline, `..`, symlinks          | exit non-zero, nothing printed, no command|
-//! | follow default step         | a file grown 50 ms into the call, no --tick        | answered in under 100 ms                 |
+//! | follow tick                 | a file grown 50 ms into the call, --tick 200       | answered no sooner than 190 ms           |
 //! | serve                       | a subcommand the helper does not have              | unknown command, exit 2                  |
 //! | image range                 | a byte range                                       | those bytes; out of range refused        |
 
@@ -93,33 +94,92 @@ fn assistant(id: &str, request: &str, usage: &str) -> String {
 
 // ---- bind ------------------------------------------------------------------------------------------------------
 
-/// A process that lives for the test, and the second field the kernel reports for its start (field 22 of its stat).
-/// It starts with the environment `setup` leaves: the host's own is never inherited.
-fn sleeper_with(setup: impl FnOnce(&mut Command)) -> (Child, String) {
-    let mut command = Command::new("sleep");
-    command.arg("30").stdin(Stdio::null()).env_clear().env("PATH", std::env::var_os("PATH").unwrap_or_default());
-    setup(&mut command);
-    let child = command.spawn().expect("sleep starts");
-    let stat = fs::read_to_string(format!("/proc/{}/stat", child.id())).expect("the process has a stat file");
+/// How the system tells when a process started, as Claude Code records it in `procStart`: field 22 of the process's
+/// stat file on Linux.
+#[cfg(target_os = "linux")]
+fn start_of(pid: u32) -> String {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).expect("the process has a stat file");
     let after_name = stat.rsplit_once(") ").expect("the stat file names the command in parentheses").1;
-    let start = after_name.split(' ').nth(19).expect("field 22 exists").to_string();
+    after_name.split(' ').nth(19).expect("field 22 exists").to_string()
+}
+
+/// How the system tells when a process started, as Claude Code may record it in `procStart`: the text of
+/// `ps -o lstart=` run with only `environment`.
+#[cfg(target_os = "macos")]
+fn start_with(pid: u32, environment: &[(&str, &str)]) -> String {
+    let output = Command::new("/bin/ps").args(["-o", "lstart=", "-p", &pid.to_string()]).env_clear().envs(environment.iter().copied()).output().expect("ps starts");
+    String::from_utf8(output.stdout).expect("ps prints text").trim().to_string()
+}
+
+#[cfg(target_os = "macos")]
+fn start_of(pid: u32) -> String {
+    start_with(pid, &[("LC_ALL", "C")])
+}
+
+/// The program that lives for the test: `sleep` on Linux. On macOS it is this test program run again to do nothing for a
+/// while (see `hold_still`): a program of this build, which needs no binary outside it.
+#[cfg(target_os = "linux")]
+fn holder() -> Command {
+    let mut command = Command::new("sleep");
+    command.arg("30");
+    command
+}
+
+#[cfg(target_os = "macos")]
+fn holder() -> Command {
+    let mut command = Command::new(std::env::current_exe().expect("the test program has a path"));
+    command.args(["--ignored", "--exact", "hold_still"]).stdout(Stdio::null());
+    command
+}
+
+/// Only run by `holder`: it does nothing for a while so that another process can be asked about.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "a process for the bind tests; they start it, nobody runs it alone"]
+fn hold_still() {
+    std::thread::sleep(std::time::Duration::from_secs(30));
+}
+
+/// A process that lives for the test, and when the system says it started (see `start_of`). It starts with the
+/// environment `setup` leaves: the host's own is never inherited.
+fn sleeper_with(setup: impl FnOnce(&mut Command)) -> (Held, String) {
+    let mut command = holder();
+    command.stdin(Stdio::null()).env_clear().env("PATH", std::env::var_os("PATH").unwrap_or_default());
+    setup(&mut command);
+    let child = Held(command.spawn().expect("sleep starts"));
+    let start = start_of(child.id());
     (child, start)
 }
 
-fn sleeper() -> (Child, String) {
+fn sleeper() -> (Held, String) {
     sleeper_with(|_| {})
 }
 
 /// A process whose environment names `root` as its Claude Code config folder.
-fn sleeper_in(root: &Scratch) -> (Child, String) {
+fn sleeper_in(root: &Scratch) -> (Held, String) {
     sleeper_with(|command| {
         command.env("CLAUDE_CONFIG_DIR", root.path());
     })
 }
 
-fn stop(mut child: Child) {
-    child.kill().expect("sleep is stopped");
-    child.wait().expect("sleep is reaped");
+/// A process ended and reaped when it goes out of scope, so a failed assertion leaves none running.
+struct Held(Child);
+
+impl Held {
+    fn id(&self) -> u32 {
+        self.0.id()
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn stop(child: Held) {
+    drop(child);
 }
 
 fn session_file(root: &Path, pid: u32, content: &str) {
@@ -275,6 +335,7 @@ fn bind_names_the_one_project_folder_that_holds_the_transcript_among_others() {
     assert_eq!((result.code, result.text()), (0, bound(SESSION, &transcript)));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn bind_cant_tell_when_the_file_is_stale_because_proc_start_differs() {
     let root = Scratch::new();
@@ -285,6 +346,101 @@ fn bind_cant_tell_when_the_file_is_stale_because_proc_start_differs() {
     let result = run(&["bind", &child.id().to_string()]);
     stop(child);
     assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()));
+}
+
+/// `lstart` with its clock one second on: `Mon Nov 23 05:12:03 2026` becomes `Mon Nov 23 05:12:04 2026`, whatever
+/// order and language the other words are in.
+#[cfg(target_os = "macos")]
+fn one_second_later(lstart: &str) -> String {
+    let mut words: Vec<String> = lstart.split_whitespace().map(str::to_string).collect();
+    let clock = words.iter_mut().find(|word| word.len() == 8 && word.matches(':').count() == 2).expect("lstart has a clock");
+    let seconds: u32 = clock[6..].parse().expect("the clock ends in seconds");
+    *clock = format!("{}{:02}", &clock[..6], (seconds + 1) % 60);
+    words.join(" ")
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn bind_cant_tell_when_proc_start_is_one_second_off_the_text_ps_gives() {
+    let root = Scratch::new();
+    let (child, start) = sleeper_in(&root);
+    project_transcript(root.path(), "-work", SESSION);
+    session_file(root.path(), child.id(), &session_json(child.id(), SESSION, &one_second_later(&start)));
+    let off_by_a_second = run(&["bind", &child.id().to_string()]);
+    session_file(root.path(), child.id(), &session_json(child.id(), SESSION, &start));
+    let exact = run(&["bind", &child.id().to_string()]);
+    stop(child);
+    assert_eq!((off_by_a_second.code, off_by_a_second.text(), exact.code, exact.text().lines().count()), (0, CANT_TELL.to_string(), 0, 2));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn bind_still_binds_when_proc_start_has_single_spaces_where_ps_pads_the_day_and_the_other_way_round() {
+    let root = Scratch::new();
+    let (child, start) = sleeper_in(&root);
+    let transcript = project_transcript(root.path(), "-work", SESSION);
+    let words: Vec<&str> = start.split_whitespace().collect();
+    let single_spaced = words.join(" ");
+    let day_padded = format!("{}  {}", words[..2].join(" "), words[2..].join(" "));
+    let mut answers = Vec::new();
+    for recorded in [&single_spaced, &day_padded] {
+        session_file(root.path(), child.id(), &session_json(child.id(), SESSION, recorded));
+        answers.push(run(&["bind", &child.id().to_string()]).text());
+    }
+    stop(child);
+    assert_eq!(answers, vec![bound(SESSION, &transcript); 2]);
+}
+
+#[cfg(target_os = "macos")]
+const OWN_ZONE: &str = "Asia/Kolkata";
+#[cfg(target_os = "macos")]
+const OWN_LOCALE: &str = "pt_BR.UTF-8";
+
+/// A process with its own zone and locale and the config folder `root`, and the three environments its start text may
+/// have been written in: C and UTC, C and its zone, and its own locale and zone.
+#[cfg(target_os = "macos")]
+fn sleeper_with_zone_and_locale(root: &Scratch) -> (Held, [Vec<(&'static str, &'static str)>; 3]) {
+    let (child, _) = sleeper_with(|command| {
+        command.env("CLAUDE_CONFIG_DIR", root.path()).env("TZ", OWN_ZONE).env("LC_ALL", OWN_LOCALE).env("LC_TIME", OWN_LOCALE).env("LANG", OWN_LOCALE);
+    });
+    let settings = [
+        vec![("LC_ALL", "C"), ("TZ", "UTC")],
+        vec![("LC_ALL", "C"), ("TZ", OWN_ZONE)],
+        vec![("LC_ALL", OWN_LOCALE), ("LC_TIME", OWN_LOCALE), ("LANG", OWN_LOCALE), ("TZ", OWN_ZONE)],
+    ];
+    (child, settings)
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn bind_accepts_proc_start_written_in_utc_in_the_processs_zone_or_in_the_processs_own_locale() {
+    let root = Scratch::new();
+    let (child, settings) = sleeper_with_zone_and_locale(&root);
+    let transcript = project_transcript(root.path(), "-work", SESSION);
+    let mut answers = Vec::new();
+    for setting in &settings {
+        session_file(root.path(), child.id(), &session_json(child.id(), SESSION, &start_with(child.id(), setting)));
+        answers.push(run(&["bind", &child.id().to_string()]).text());
+    }
+    stop(child);
+    assert_eq!(answers, vec![bound(SESSION, &transcript); 3], "settings {settings:?}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn bind_cant_tell_when_proc_start_is_one_second_off_under_any_of_the_three_settings_or_in_another_zone() {
+    let root = Scratch::new();
+    let (child, settings) = sleeper_with_zone_and_locale(&root);
+    project_transcript(root.path(), "-work", SESSION);
+    let mut texts: Vec<String> = settings.iter().map(|setting| one_second_later(&start_with(child.id(), setting))).collect();
+    texts.push(start_with(child.id(), &[("LC_ALL", "C"), ("TZ", "Pacific/Honolulu")]));
+    let mut answers = Vec::new();
+    for text in &texts {
+        session_file(root.path(), child.id(), &session_json(child.id(), SESSION, text));
+        answers.push(run(&["bind", &child.id().to_string()]).text());
+    }
+    stop(child);
+    assert_eq!(answers, vec![CANT_TELL.to_string(); 4], "texts {texts:?}");
 }
 
 #[test]
@@ -733,20 +889,11 @@ fn follow_grown_after(options: &[&str], after_ms: u64) -> (std::time::Duration, 
 
 const GROWN_LINE_RECORDS: &str = "L\t0\t8\t16\t{\"b\":2}\nF\t0\t16\t16\t0\t8\n";
 
-#[test]
-fn follow_with_a_tick_of_20_ms_answers_a_file_grown_50_ms_into_the_call_in_under_150_ms() {
-    let (elapsed, text) = follow_grown_after(&["--tick", "20"], 50);
-    assert_eq!(text, GROWN_LINE_RECORDS);
-    assert!(elapsed.as_millis() < 150, "answered after {elapsed:?}");
-}
+// That the default tick is 20 ms is a unit test of the crate (`follow_looks_every_20_ms_when_no_tick_is_given…`): a
+// wall-clock comparison of ticks stops telling them apart once starting the helper takes as long as the file's growth.
 
-#[test]
-fn follow_without_a_tick_looks_every_20_ms_and_answers_a_file_grown_50_ms_into_the_call_in_under_100_ms() {
-    let (elapsed, text) = follow_grown_after(&[], 50);
-    assert_eq!(text, GROWN_LINE_RECORDS);
-    assert!(elapsed.as_millis() < 100, "answered after {elapsed:?}");
-}
-
+/// A tick of 200 ms answers no sooner than its first look after the growth, 200 ms in. That holds while starting the
+/// helper takes under 50 ms: a slower start sees the grown file at the look before the wait and answers at once.
 #[test]
 fn follow_with_a_tick_of_200_ms_looks_every_200_ms() {
     let (elapsed, text) = follow_grown_after(&["--tick", "200"], 50);

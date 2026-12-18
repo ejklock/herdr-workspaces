@@ -1,42 +1,61 @@
 //! `bind`: the session id and transcript of a Claude Code process, only when the facts agree. `sessions/<pid>.json` is
-//! read by name (the folder is never listed: key files sit beside it), and its `procStart` must equal field 22 of
-//! `/proc/<pid>/stat`, so a file that outlived its process cannot name a stranger's session.
+//! read by name (the folder is never listed: key files sit beside it), and its `procStart` must be how the system
+//! says the process started, so a file that outlived its process cannot name a stranger's session. On Linux that is
+//! field 22 of `/proc/<pid>/stat`; on macOS it is the text of `ps -o lstart=` (see `bind_macos`).
 //!
 //! The config folder is the caller's `ROOT`, or else the process's own: `CLAUDE_CONFIG_DIR` when its environment has
-//! it, else `HOME` plus `/.claude`. Only those two variables are read, only from a process of the helper's own user,
-//! and never printed. The transcript is `<root>/projects/<folder>/<id>.jsonl`, found by name in each project folder.
+//! it, else `HOME` plus `/.claude`. Only those two variables (and on macOS `TZ`, `LC_ALL`, `LC_TIME` and `LANG`, which
+//! the start text depends on) are read, only from a process of the helper's own user, and never printed. The transcript is
+//! `<root>/projects/<folder>/<id>.jsonl`, found by name in each project folder.
 
 use crate::args::{self, is_uuid, number, plain_text};
 use crate::failure::Failure;
 use serde::Deserialize;
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Write;
+#[cfg(target_os = "linux")]
+use std::io::Read;
+#[cfg(target_os = "linux")]
 use std::os::fd::AsRawFd;
+#[cfg(target_os = "linux")]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
+#[path = "bind_macos.rs"]
+pub mod bind_macos;
+
 const LARGEST_PID: u64 = 4_194_304;
 const LARGEST_SESSION_FILE: u64 = 1 << 20;
+#[cfg(target_os = "linux")]
 const LARGEST_ENVIRONMENT: u64 = 1 << 20;
+#[cfg(target_os = "linux")]
 const PROC_START_FIELD_AFTER_NAME: usize = 19;
 const CANT_TELL: &str = "can't tell";
 
 /// Where the facts about a process are read from, and the user the helper runs as.
 #[derive(Debug)]
 pub struct Proc {
+    #[cfg(target_os = "linux")]
     root: PathBuf,
     own_uid: u32,
 }
 
 impl Proc {
-    /// `/proc` of this machine, with the helper's own user read from `/proc/self`; none where `/proc` has no `self`
-    /// (macOS).
+    /// `/proc` of this machine, with the helper's own user read from `/proc/self`; none where `/proc` has no `self`.
+    #[cfg(target_os = "linux")]
     pub fn system() -> Option<Self> {
         let own_uid = fs::metadata("/proc/self").ok()?.uid();
         Some(Self { root: PathBuf::from("/proc"), own_uid })
     }
 
+    /// This machine's processes, asked through `ps` and `sysctl`, for the helper's own user.
+    #[cfg(target_os = "macos")]
+    pub fn system() -> Option<Self> {
+        Some(Self { own_uid: bind_macos::own_uid() })
+    }
+
     /// A folder laid out like `/proc`, for a user: how the tests stand in for another machine's processes.
+    #[cfg(target_os = "linux")]
     pub fn at(root: impl Into<PathBuf>, own_uid: u32) -> Self {
         Self { root: root.into(), own_uid }
     }
@@ -77,28 +96,31 @@ impl Text {
 
 /// Field 22 of a stat file: the start time in clock ticks. The command name is in parentheses and may hold spaces and
 /// parentheses, so fields count from the last `) `.
+#[cfg(target_os = "linux")]
 fn start_ticks(stat: &str) -> Option<&str> {
     stat.rsplit_once(") ")?.1.split(' ').nth(PROC_START_FIELD_AFTER_NAME)
 }
 
-/// The session id in `<root>/sessions/<pid>.json` when the file is about `pid`, started when `ticks` says, and holds a
-/// UUID.
-fn session_in(root: &Path, pid: u64, ticks: &str) -> Option<String> {
+/// The session id in `<root>/sessions/<pid>.json` when the file is about `pid`, its `procStart` is one `started_as`
+/// accepts, and it holds a UUID.
+fn session_in(root: &Path, pid: u64, started_as: impl Fn(&str) -> bool) -> Option<String> {
     let file = root.join("sessions").join(format!("{pid}.json"));
     if fs::metadata(&file).ok()?.len() > LARGEST_SESSION_FILE {
         return None;
     }
     let session: Session = serde_json::from_slice(&fs::read(&file).ok()?).ok()?;
-    (session.pid == pid && session.proc_start.text() == ticks && is_uuid(&session.session_id)).then_some(session.session_id)
+    (session.pid == pid && started_as(&session.proc_start.text()) && is_uuid(&session.session_id)).then_some(session.session_id)
 }
 
 /// A process's `/proc/<pid>` folder, opened once. Its files are read through that open folder (`/proc/self/fd/<n>`), so
 /// the owner check and every read are about the one process: once it exits and its pid is given to another, the open
 /// folder still names the first, whose files then fail to read.
+#[cfg(target_os = "linux")]
 struct Process {
     folder: fs::File,
 }
 
+#[cfg(target_os = "linux")]
 impl Process {
     fn open(proc: &Proc, pid: u64) -> Option<Self> {
         Some(Self { folder: fs::File::open(proc.root.join(pid.to_string())).ok()? })
@@ -115,6 +137,7 @@ impl Process {
 
 /// The start of a process's environment, at most `LARGEST_ENVIRONMENT` bytes and only whole entries, when the process
 /// belongs to the helper's own user.
+#[cfg(target_os = "linux")]
 fn environment_of(process: &Process, own_uid: u32) -> Option<Vec<u8>> {
     if !process.belongs_to(own_uid) {
         return None;
@@ -162,19 +185,32 @@ fn transcript_of(projects: &Path, checked: &args::Root, session_id: &str) -> Opt
     found
 }
 
-/// The session and transcript of `pid`, or none when any fact is missing, disagrees or is ambiguous. `root` is the
-/// config folder when the caller knows it, else it comes from the process's environment.
-pub fn bind(proc: &Proc, pid: u64, root: Option<&Path>) -> Option<Binding> {
+/// A test of a recorded `procStart` against when `pid` started, as the system writes it, and its config folder:
+/// `root` when the caller knows it, else the one the process's own environment names.
+#[cfg(target_os = "linux")]
+fn start_and_root(proc: &Proc, pid: u64, root: Option<&Path>) -> Option<(impl Fn(&str) -> bool, PathBuf)> {
     let process = Process::open(proc, pid)?;
     let stat = fs::read_to_string(process.file("stat")).ok()?;
-    let ticks = start_ticks(&stat)?;
+    let ticks = start_ticks(&stat)?.to_string();
     let root = match root {
         Some(root) => root.to_path_buf(),
         None => config_root(&environment_of(&process, proc.own_uid)?)?,
     };
+    Some((move |recorded: &str| recorded == ticks, root))
+}
+
+#[cfg(target_os = "macos")]
+fn start_and_root(proc: &Proc, pid: u64, root: Option<&Path>) -> Option<(impl Fn(&str) -> bool, PathBuf)> {
+    bind_macos::start_and_root(proc.own_uid, pid, root)
+}
+
+/// The session and transcript of `pid`, or none when any fact is missing, disagrees or is ambiguous. `root` is the
+/// config folder when the caller knows it, else it comes from the process's environment.
+pub fn bind(proc: &Proc, pid: u64, root: Option<&Path>) -> Option<Binding> {
+    let (started_as, root) = start_and_root(proc, pid, root)?;
     let projects = root.join("projects");
     let checked = args::root(projects.to_str()?).ok()?;
-    let session_id = session_in(&root, pid, ticks)?;
+    let session_id = session_in(&root, pid, started_as)?;
     let transcript = transcript_of(&projects, &checked, &session_id)?;
     Some(Binding { session_id, transcript })
 }
@@ -199,7 +235,7 @@ pub fn run(pid: &str, root: Option<&str>, out: &mut impl Write) -> Result<(), Fa
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
