@@ -1,10 +1,24 @@
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
+import type { RowCounts } from "../branches.ts";
 import type { SectionRow } from "../column-rows.ts";
 import type { Colors, Hex } from "../view-kit.ts";
 
 /** A small figure, such as a count of added or deleted lines, in `color`. */
 export const figure = (text: string, color: Hex) => div().text_size(11).text_color(color).child(text);
+
+/** A Lucide icon of this mod's folder, `size` pixels square and drawn in `color`. */
+export const icon = (name: string, size: number, color: Hex) => svg(`mods/editor-changes/${name}.svg`).size(size).flex_none().text_color(color);
+
+/** The arrow of a fold header: right while folded, down while open. */
+export const foldArrow = (folded: boolean, color: Hex) => icon(folded ? "chevron-right" : "chevron-down", 12, color);
+
+/** A branch row's counts after its name: the commits behind and ahead of its upstream, each beside its arrow, or that the upstream is gone. */
+export const countsChip = (counts: RowCounts, color: Hex) =>
+  "gone" in counts
+    ? div().flex_none().text_size(11).text_color(color).child("upstream gone")
+    : h_flex().flex_none().gap(3).items_center().text_size(11).text_color(color)
+      .child(String(counts.behind)).child(icon("arrow-down", 11, color)).child(String(counts.ahead)).child(icon("arrow-up", 11, color));
 
 /** One drawn element of a section. */
 export type SectionElement = ReturnType<typeof div>;
@@ -15,7 +29,7 @@ export type RowOf<Kind extends SectionRow["kind"]> = Extract<SectionRow, { kind:
 /** A fold header of the sections column, drawn from its row alone: a fold arrow, the title and its count. A click and a right-click are the list's, not the row's. */
 export const headerRow = (row: RowOf<"header">, t: Colors) =>
   h_flex().h(26).w_full().items_center().pl(row.indent).pr(8).gap(6).cursor_pointer()
-    .child(div().w(12).text_size(10).text_color(t["muted"]!).child(row.folded ? "▸" : "▾"))
+    .child(foldArrow(row.folded, t["muted"]!))
     .child(div().font_semibold().truncate().child(row.title))
     .child(div().text_size(10).text_color(t["muted"]!).child(String(row.count)));
 

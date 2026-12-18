@@ -18,7 +18,7 @@ import { SPLIT_KEY, lowerPanelSize } from "./split.ts";
 import { emptyMessage, type FileChange } from "./status.ts";
 import { colorsOf, type Colors } from "./view-kit.ts";
 import { Confirm, Menu } from "./dialogs.ts";
-import { figure, headerRow } from "./sections/kit.ts";
+import { countsChip, figure, headerRow, icon as drawIcon } from "./sections/kit.ts";
 import { branchRow } from "./sections/branches.ts";
 import { columnRow } from "./sections/files.ts";
 import { clickOf, commitClickOf, commitColumnRows, commitFileKey, filesColumnRows, menuOf, sectionClickOf, sectionMenuOf, sectionsColumnRows, selectionKey, type CommitMode, type Entry, type Section, type SectionClick, type SectionRow } from "./column-rows.ts";
@@ -50,11 +50,11 @@ const location = (): Location => {
 };
 const key = (): string => JSON.stringify(location());
 
-/** What the three branch row buttons show. */
+/** What the three branch row buttons show: the name of each one's Lucide icon in this mod's folder, its tooltip and its text while it runs. */
 const SYNC_BUTTONS: readonly { kind: Sync; icon: string; label: string; busy: string }[] = [
-  { kind: "fetch", icon: "⟳", label: "Fetch", busy: "Fetching…" },
-  { kind: "pull", icon: "⇣", label: "Pull", busy: "Pulling…" },
-  { kind: "push", icon: "⇡", label: "Push", busy: "Pushing…" },
+  { kind: "fetch", icon: "refresh-cw", label: "Fetch", busy: "Fetching…" },
+  { kind: "pull", icon: "arrow-down-to-line", label: "Pull", busy: "Pulling…" },
+  { kind: "push", icon: "arrow-up-from-line", label: "Push", busy: "Pushing…" },
 ];
 
 /** Creates the branch at `start` when one is given (returning the reason it did not run), else from HEAD by the plan's steps. */
@@ -961,11 +961,11 @@ class Changes extends View {
   private branchLine(t: Colors) {
     const current = this.branches.find(b => b.current);
     if (this.head === undefined) return [];
-    const counts = current === undefined ? "" : rowCounts(current);
+    const counts = current === undefined ? undefined : rowCounts(current);
     return [h_flex().id("branch-line").h(28).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t["border"]!)
       .child(div().font_semibold().truncate().min_w(0).child(this.head))
       .when(this.progress !== undefined, el => el.child(this.progressChip(this.progress!, t)))
-      .when(Boolean(counts), el => el.child(div().flex_none().text_size(11).text_color(t["muted"]!).child(counts)))
+      .when(counts !== undefined, el => el.child(countsChip(counts!, t["muted"]!)))
       .child(div().flex_1())
       .children(current === undefined ? [] : SYNC_BUTTONS.map(b => this.syncButton(b, t)))];
   }
@@ -979,9 +979,9 @@ class Changes extends View {
   private syncButton({ kind, icon, label, busy }: (typeof SYNC_BUTTONS)[number], t: Colors) {
     const running = this.syncing === kind, enabled = this.idle();
     return div().id(`sync-${kind}`).w(26).h(26).flex_none().flex().items_center().justify_center().rounded(6)
-      .bg(running ? t["raised"]! : t["background"]!).text_size(14).text_color(running ? t["accent"]! : enabled ? t["foreground"]! : t["dim"]!)
+      .bg(running ? t["raised"]! : t["background"]!)
       .accessibility_label(label).tooltip(running ? busy : label).disabled(!enabled).when(enabled, el => el.cursor_pointer().hover(s => s.opacity(0.7)))
-      .on_click((_e, cx) => this.sync(kind, cx)).child(icon);
+      .on_click((_e, cx) => this.sync(kind, cx)).child(drawIcon(icon, 16, running ? t["accent"]! : enabled ? t["foreground"]! : t["dim"]!));
   }
 
   private commitBox(t: Colors) {

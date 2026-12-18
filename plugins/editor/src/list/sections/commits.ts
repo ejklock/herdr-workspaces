@@ -4,7 +4,7 @@ import { commitTooltip, shortAge, subjectParts } from "../age.ts";
 import type { CommitColumnRow } from "../column-rows.ts";
 import { COMMITS_PAGE } from "../commits.ts";
 import type { Colors, Hex } from "../view-kit.ts";
-import { loadMoreRow, type RowOf } from "./kit.ts";
+import { icon, loadMoreRow, type RowOf } from "./kit.ts";
 
 /** How a commit row is drawn besides its data: the monospace font of its id and whether it is the commit whose files the upper list shows. */
 export type CommitDraw = { mono: string; open: boolean };
@@ -45,7 +45,8 @@ export function commitModeRow(row: CommitColumnRow, t: Colors, selected: string 
       .when(row.note !== undefined, el => el.child(div().text_size(11).text_color(t["dim"]!).child(row.note ?? "")));
   }
   if (row.kind === "back") {
-    return h_flex().id(row.key).h(28).w_full().px(8).items_center().rounded(7).cursor_pointer().text_color(t["accent"]!).hover(s => s.bg(t["hover"]!)).child("← Back to changes");
+    return h_flex().id(row.key).h(28).w_full().px(8).items_center().rounded(7).cursor_pointer().text_color(t["accent"]!).hover(s => s.bg(t["hover"]!))
+      .child(h_flex().gap(6).items_center().child(icon("arrow-left", 14, t["accent"]!)).child("Back to changes"));
   }
   if (row.kind === "empty") return div().p(8).text_color(t["dim"]!).child(row.text);
   const { file } = row;
