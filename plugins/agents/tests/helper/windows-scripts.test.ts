@@ -15,8 +15,13 @@ const SKIP = process.platform === "win32" ? false : "the PowerShell and icacls c
 const WINDOWS_TARGET = "x86_64-pc-windows-msvc";
 const SYSTEM_FOLDER = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
 const ICACLS = join(SYSTEM_FOLDER, "icacls.exe");
-/** A program that prints its help for `/?` and exits 0, standing in for the helper. */
-const WHERE = join(SYSTEM_FOLDER, "where.exe");
+/**
+ * A program that prints a known marker from the copied file itself, standing in for the helper. A system program such as
+ * `where.exe` cannot stand in: copied out of System32 it loses its language resource files and prints nothing.
+ */
+const STAND_IN = process.execPath;
+const STAND_IN_ARGS = ["-e", "process.stdout.write('helper ran')"];
+const STAND_IN_OUTPUT = "helper ran";
 const OPTIONS = { timeout: 120_000 };
 const remote: HelperTarget = { terminal: "box/t1", machine: "box", local: false };
 
@@ -115,16 +120,16 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("installing the helper on a Windows machine", { skip: SKIP }, () => {
   it("tells that the machine is a Windows one, and that it has a binary for its CPU", { timeout: 120_000 }, async () => {
-    placeStandIn(WHERE);
+    placeStandIn(STAND_IN);
     const runner = createHelperRunner(host(), remote);
     assert.equal(await runner.system?.(), "windows");
-    assert.match(ranStdout(await runner.run(["/?"], OPTIONS)), /WHERE/);
+    assert.equal(ranStdout(await runner.run(STAND_IN_ARGS, OPTIONS)), STAND_IN_OUTPUT);
   });
 
   it("installs a binary whose hash matches, runs it, and leaves one file in a folder only the user and SYSTEM can open", { timeout: 120_000 }, async () => {
-    const sha = placeStandIn(WHERE);
-    const answer = await createHelperRunner(host(), remote).run(["/?"], OPTIONS);
-    assert.match(ranStdout(answer), /WHERE/);
+    const sha = placeStandIn(STAND_IN);
+    const answer = await createHelperRunner(host(), remote).run(STAND_IN_ARGS, OPTIONS);
+    assert.equal(ranStdout(answer), STAND_IN_OUTPUT);
     assert.deepEqual(readdirSync(installFolder(sha)), ["reader-helper.exe"]);
     assert.equal(sha256Of(installedBinary(sha)), sha);
     assert.deepEqual(puts, [join(appHome, "helpers", "reader-helper", HELPER_VERSION, WINDOWS_TARGET, "reader-helper.exe")]);
@@ -132,24 +137,24 @@ describe("installing the helper on a Windows machine", { skip: SKIP }, () => {
   });
 
   it("restricts the folders to the user and SYSTEM, with no inherited entry", { timeout: 120_000 }, async () => {
-    const sha = placeStandIn(WHERE);
-    await createHelperRunner(host(), remote).run(["/?"], OPTIONS);
+    const sha = placeStandIn(STAND_IN);
+    await createHelperRunner(host(), remote).run(STAND_IN_ARGS, OPTIONS);
     for (const folder of [installFolder(sha), join(localAppData, "herdr-workspaces", "reader-helper")]) assertUserAndSystemOnly(folder);
   });
 
   it("runs the copy it installed again with no further send, and another runner finds the copy by checking it", { timeout: 120_000 }, async () => {
-    placeStandIn(WHERE);
+    placeStandIn(STAND_IN);
     const first = createHelperRunner(host(), remote);
-    assert.match(ranStdout(await first.run(["/?"], OPTIONS)), /WHERE/);
-    assert.match(ranStdout(await first.run(["/?"], OPTIONS)), /WHERE/);
-    assert.match(ranStdout(await createHelperRunner(host(), remote).run(["/?"], OPTIONS)), /WHERE/);
+    assert.equal(ranStdout(await first.run(STAND_IN_ARGS, OPTIONS)), STAND_IN_OUTPUT);
+    assert.equal(ranStdout(await first.run(STAND_IN_ARGS, OPTIONS)), STAND_IN_OUTPUT);
+    assert.equal(ranStdout(await createHelperRunner(host(), remote).run(STAND_IN_ARGS, OPTIONS)), STAND_IN_OUTPUT);
     assert.equal(puts.length, 1);
   });
 
   it("refuses a binary whose hash is not the manifest's, installs nothing and leaves no copy of it", { timeout: 120_000 }, async () => {
     const listed = "0".repeat(64);
-    placeStandIn(WHERE, listed);
-    const answer = await createHelperRunner(host(), remote).run(["/?"], OPTIONS);
+    placeStandIn(STAND_IN, listed);
+    const answer = await createHelperRunner(host(), remote).run(STAND_IN_ARGS, OPTIONS);
     assert.equal(answer.kind, "failed", JSON.stringify(answer));
     assert.ok(answer.kind === "failed" && answer.message.includes(listed), JSON.stringify(answer));
     assert.deepEqual(existsSync(installFolder(listed)) ? readdirSync(installFolder(listed)) : [], []);
@@ -157,35 +162,35 @@ describe("installing the helper on a Windows machine", { skip: SKIP }, () => {
   });
 
   it("replaces an installed copy whose bytes changed, and sends the binary again", { timeout: 120_000 }, async () => {
-    const sha = placeStandIn(WHERE);
-    await createHelperRunner(host(), remote).run(["/?"], OPTIONS);
+    const sha = placeStandIn(STAND_IN);
+    await createHelperRunner(host(), remote).run(STAND_IN_ARGS, OPTIONS);
     writeFileSync(installedBinary(sha), "not the helper");
-    assert.match(ranStdout(await createHelperRunner(host(), remote).run(["/?"], OPTIONS)), /WHERE/);
+    assert.equal(ranStdout(await createHelperRunner(host(), remote).run(STAND_IN_ARGS, OPTIONS)), STAND_IN_OUTPUT);
     assert.equal(sha256Of(installedBinary(sha)), sha);
     assert.equal(puts.length, 2);
   });
 
   it("closes a folder that someone else was given access to, before it runs the copy", { timeout: 120_000 }, async () => {
-    const sha = placeStandIn(WHERE);
-    await createHelperRunner(host(), remote).run(["/?"], OPTIONS);
+    const sha = placeStandIn(STAND_IN);
+    await createHelperRunner(host(), remote).run(STAND_IN_ARGS, OPTIONS);
     execFileSync(ICACLS, [installFolder(sha), "/grant", "*S-1-1-0:(OI)(CI)R"]);
     assert.ok(listing(installFolder(sha)).accounts.some(account => account.includes("everyone")));
-    assert.match(ranStdout(await createHelperRunner(host(), remote).run(["/?"], OPTIONS)), /WHERE/);
+    assert.equal(ranStdout(await createHelperRunner(host(), remote).run(STAND_IN_ARGS, OPTIONS)), STAND_IN_OUTPUT);
     assertUserAndSystemOnly(installFolder(sha));
     assert.equal(puts.length, 2);
   });
 
   it("refuses a folder on the way that is a junction, writes nothing through it and removes the landed file", { timeout: 120_000 }, async () => {
-    placeStandIn(WHERE);
+    placeStandIn(STAND_IN);
     symlinkSync(decoy, join(localAppData, "herdr-workspaces"), "junction");
-    const answer = await createHelperRunner(host(), remote).run(["/?"], OPTIONS);
+    const answer = await createHelperRunner(host(), remote).run(STAND_IN_ARGS, OPTIONS);
     assert.equal(answer.kind, "failed", JSON.stringify(answer));
     assert.deepEqual(readdirSync(decoy), []);
     assert.equal(existsSync(join(landing, "reader-helper.exe")), false);
   });
 
   it("hands the helper every argument as it was given, with no shell to read it", { timeout: 120_000 }, async () => {
-    placeStandIn(process.execPath);
+    placeStandIn(STAND_IN);
     const args = ["-p", "JSON.stringify(process.argv.slice(1))", "a b", "it's", "$env:PATH", "`id`", "x; y & z | w", "--flag=-x", "-", "50%", "\\\\trailing\\"];
     const answer = await createHelperRunner(host(), remote).run(args, OPTIONS);
     assert.deepEqual(JSON.parse(ranStdout(answer)), args.slice(2));
