@@ -1,7 +1,9 @@
-//! The filter `follow` applies to each line, by plain text rules over the line's JSON strings and brackets (the same
-//! rules as the reference in test/perf/arms/elide-reference.mjs): bookkeeping lines are dropped; a base64 image part
-//! and any string value longer than 64 KiB are replaced by a reference to their byte range; every other byte of a
-//! line is delivered as it was. Nothing here parses a line into values, so nothing is re-serialized.
+//! The filter `follow` applies to each line, by plain text rules over the line's JSON strings and brackets. It follows
+//! the rules of the reference in test/perf/arms/elide-reference.mjs, plus a stub for a dropped line that has a string
+//! `uuid`: bookkeeping lines are dropped, a base64 image part and any string value longer than 64 KiB are replaced by a
+//! reference to their byte range, and every other byte of a line is delivered as it was. The stub keeps the dropped
+//! line's place in the chain of lines (see `link_stub`). Nothing here parses a line into values, so nothing is
+//! re-serialized.
 
 use std::io::{self, Write};
 use std::ops::Range;
@@ -47,6 +49,19 @@ pub enum Replacement {
     Oversized { from: usize, to: usize, content: Range<usize> },
 }
 
+/// The longest id a stub keeps, in bytes; a UUID is 36. A longer one is not an id, and a stub never grows with a line.
+const MAX_LINK_BYTES: usize = 128;
+
+/// The value of a top-level key that names another line, as written.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Link {
+    /// A string value; the range is the text between the quotes.
+    Text(Range<usize>),
+    Null,
+    /// Any other value.
+    Other,
+}
+
 /// What one pass over a line found.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Scan {
@@ -56,6 +71,12 @@ pub struct Scan {
     pub line_type: Option<Range<usize>>,
     /// The first string value of `type` in the top-level `attachment`, when there is one.
     pub attachment_type: Option<Range<usize>>,
+    /// The first top-level `uuid`.
+    pub uuid: Option<Link>,
+    /// The first top-level `parentUuid`.
+    pub parent_uuid: Option<Link>,
+    /// The first top-level `logicalParentUuid`.
+    pub logical_parent_uuid: Option<Link>,
 }
 
 fn is_whitespace(byte: u8) -> bool {
@@ -83,6 +104,19 @@ fn string_value_after(line: &[u8], from: usize) -> Option<Range<usize>> {
     string_end(line, at).map(|end| at + 1..end)
 }
 
+/// The value after a colon, as far as a link needs to tell it.
+fn link_value_after(line: &[u8], from: usize) -> Link {
+    if let Some(text) = string_value_after(line, from) {
+        return Link::Text(text);
+    }
+    let mut at = from;
+    while at < line.len() && is_whitespace(line[at]) {
+        at += 1;
+    }
+    let null = line[at..].starts_with(b"null") && line.get(at + 4).is_none_or(|byte| !byte.is_ascii_alphanumeric());
+    if null { Link::Null } else { Link::Other }
+}
+
 fn run_of(line: &[u8], from: usize, allowed: impl Fn(u8) -> bool) -> usize {
     line[from..].iter().position(|byte| !allowed(*byte)).map_or(line.len(), |length| from + length)
 }
@@ -107,6 +141,41 @@ fn image_part_at(line: &[u8], at: usize) -> Option<(usize, Replacement)> {
     Some((to, Replacement::Image { from: at, to, media: media_start..media_end, data: data_start..data_end }))
 }
 
+/// Notes what the string that opens at `at` is: a key, whose value may say what the line is, or a value, which is
+/// replaced when it is oversized. Answers where the string ends; none when it never closes.
+fn note_string(line: &[u8], at: usize, depth: i64, root_key: &mut Range<usize>, found: &mut Scan) -> Option<usize> {
+    let end = string_end(line, at)?;
+    let content = at + 1..end;
+    let mut after = end + 1;
+    while after < line.len() && is_whitespace(line[after]) {
+        after += 1;
+    }
+    if line.get(after) == Some(&b':') {
+        note_key(line, after + 1, &content, depth, root_key, found);
+    } else if content.len() > OVERSIZED_PART_BYTES {
+        found.replacements.push(Replacement::Oversized { from: at, to: end + 1, content });
+    }
+    Some(end)
+}
+
+/// Notes a key at `depth` whose value starts at `value_at`: the top-level keys that link a line, and the `type` of the
+/// line and of its top-level `attachment`.
+fn note_key(line: &[u8], value_at: usize, key: &Range<usize>, depth: i64, root_key: &mut Range<usize>, found: &mut Scan) {
+    if depth == 1 {
+        *root_key = key.clone();
+        note_link(line, value_at, key, found);
+    }
+    if &line[key.clone()] != b"type" {
+        return;
+    }
+    let Some(value) = string_value_after(line, value_at) else { return };
+    if depth == 1 && found.line_type.is_none() {
+        found.line_type = Some(value);
+    } else if depth == 2 && &line[root_key.clone()] == b"attachment" && found.attachment_type.is_none() {
+        found.attachment_type = Some(value);
+    }
+}
+
 /// Walks a line's strings and brackets. None when a string never closes.
 pub fn scan(line: &[u8]) -> Option<Scan> {
     let mut found = Scan::default();
@@ -125,36 +194,25 @@ pub fn scan(line: &[u8]) -> Option<Scan> {
             }
             b'[' => depth += 1,
             b'}' | b']' => depth -= 1,
-            b'"' => {
-                let end = string_end(line, at)?;
-                let content = at + 1..end;
-                let mut after = end + 1;
-                while after < line.len() && is_whitespace(line[after]) {
-                    after += 1;
-                }
-                if line.get(after) == Some(&b':') {
-                    if depth == 1 {
-                        root_key = content.clone();
-                    }
-                    if &line[content.clone()] == b"type"
-                        && let Some(value) = string_value_after(line, after + 1)
-                    {
-                        if depth == 1 && found.line_type.is_none() {
-                            found.line_type = Some(value);
-                        } else if depth == 2 && &line[root_key.clone()] == b"attachment" && found.attachment_type.is_none() {
-                            found.attachment_type = Some(value);
-                        }
-                    }
-                } else if content.len() > OVERSIZED_PART_BYTES {
-                    found.replacements.push(Replacement::Oversized { from: at, to: end + 1, content });
-                }
-                at = end;
-            }
+            b'"' => at = note_string(line, at, depth, &mut root_key, &mut found)?,
             _ => {}
         }
         at += 1;
     }
     Some(found)
+}
+
+/// Records the value of a top-level key that links a line to another, the first time the key is seen.
+fn note_link(line: &[u8], value_at: usize, key: &Range<usize>, found: &mut Scan) {
+    let slot = match &line[key.clone()] {
+        b"uuid" => &mut found.uuid,
+        b"parentUuid" => &mut found.parent_uuid,
+        b"logicalParentUuid" => &mut found.logical_parent_uuid,
+        _ => return,
+    };
+    if slot.is_none() {
+        *slot = Some(link_value_after(line, value_at));
+    }
 }
 
 /// Whether a scanned line is bookkeeping and is dropped.
@@ -165,6 +223,41 @@ pub fn is_bookkeeping(line: &[u8], scan: &Scan) -> bool {
         return scan.attachment_type.as_ref().is_some_and(|kind| BOOKKEEPING_ATTACHMENT_TYPES.contains(&&line[kind.clone()]));
     }
     BOOKKEEPING_LINE_TYPES.contains(&line_type)
+}
+
+/// The text of a link as it is written, when it is a string short enough to be an id.
+fn id_of<'a>(line: &'a [u8], link: Option<&Link>) -> Option<&'a [u8]> {
+    match link {
+        Some(Link::Text(text)) if text.len() <= MAX_LINK_BYTES => Some(&line[text.clone()]),
+        _ => None,
+    }
+}
+
+/// What a dropped line leaves behind: a line of only its `type`, `uuid`, and `parentUuid` and `logicalParentUuid` when
+/// it has them (a null one stays null), so the lines after it still find their place in the chain. None for a line
+/// without a string `uuid`: it is not part of a chain and is dropped whole. The strings are copied as written.
+pub fn link_stub(line: &[u8], scan: &Scan) -> Option<Vec<u8>> {
+    let uuid = id_of(line, scan.uuid.as_ref())?;
+    let mut stub = b"{".to_vec();
+    if let Some(kind) = &scan.line_type {
+        stub.extend_from_slice(b"\"type\":\"");
+        stub.extend_from_slice(&line[kind.clone()]);
+        stub.extend_from_slice(b"\",");
+    }
+    stub.extend_from_slice(b"\"uuid\":\"");
+    stub.extend_from_slice(uuid);
+    stub.push(b'"');
+    for (name, link) in [("parentUuid", &scan.parent_uuid), ("logicalParentUuid", &scan.logical_parent_uuid)] {
+        if let Some(id) = id_of(line, link.as_ref()) {
+            stub.extend_from_slice(format!(",\"{name}\":\"").as_bytes());
+            stub.extend_from_slice(id);
+            stub.push(b'"');
+        } else if matches!(link, Some(Link::Null)) {
+            stub.extend_from_slice(format!(",\"{name}\":null").as_bytes());
+        }
+    }
+    stub.push(b'}');
+    Some(stub)
 }
 
 /// The decoded size of base64 text of this length and padding.

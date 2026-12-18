@@ -1,0 +1,6 @@
+{"type":"user","uuid":"u1","parentUuid":null,"isSidechain":false,"timestamp":"2026-12-17T10:00:00.000Z","message":{"role":"user","content":"first question"}}
+{"type":"assistant","uuid":"a1","parentUuid":"u1","isSidechain":false,"timestamp":"2026-12-17T10:00:01.000Z","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"first answer"}],"stop_reason":"end_turn"}}
+{"type":"user","uuid":"u2","parentUuid":"a1","isSidechain":false,"timestamp":"2026-12-17T10:00:02.000Z","message":{"role":"user","content":"abandoned question"}}
+{"type":"assistant","uuid":"a2","parentUuid":"u2","isSidechain":false,"timestamp":"2026-12-17T10:00:03.000Z","message":{"id":"m2","role":"assistant","content":[{"type":"text","text":"abandoned answer"}],"stop_reason":"end_turn"}}
+{"type":"user","uuid":"u3","parentUuid":"a1","isSidechain":false,"timestamp":"2026-12-17T10:00:04.000Z","message":{"role":"user","content":"edited question"}}
+{"type":"assistant","uuid":"a3","parentUuid":"u3","isSidechain":false,"timestamp":"2026-12-17T10:00:05.000Z","message":{"id":"m3","role":"assistant","content":[{"type":"text","text":"edited answer"}],"stop_reason":"end_turn"}}

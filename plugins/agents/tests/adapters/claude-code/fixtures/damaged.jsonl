@@ -1,0 +1,9 @@
+{"type":"user","uuid":"u1","parentUuid":null,"isSidechain":false,"timestamp":"2026-12-17T10:00:00.000Z","message":{"role":"user","content":"a question before the damage"}}
+this line is not JSON
+{"type":"user"}
+[1,2,3]
+{"type":"user","uuid":7,"parentUuid":"u1","message":{"role":"user","content":"a numeric uuid"}}
+{"type":"assistant","uuid":"a1","parentUuid":"u1","isSidechain":false,"timestamp":"2026-12-17T10:00:01.000Z","message":{"id":"m1","role":"assistant","content":[{"type":"mystery","x":1},{"type":"text","text":"kept text"},{"type":"thinking","thinking":"secret"},"not a block",null,{"type":"text"}],"stop_reason":"tool_use"}}
+{"type":"assistant","uuid":"a2","parentUuid":"a1","isSidechain":false,"timestamp":"2026-12-17T10:00:02.000Z","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"kept second text"}],"stop_reason":"end_turn"}}
+{"type":"assistant","uuid":"a3","parentUuid":"a2","message":"not an object message"}
+{"type":"assistant","uuid":"a4","parentUuid":"a3","message":{"id":"m9","content":5}}
