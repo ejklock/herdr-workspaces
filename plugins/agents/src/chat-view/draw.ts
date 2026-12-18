@@ -1,12 +1,15 @@
 // Draws the rows of a conversation with gpui-kit, in the layout docs/research/0002 maps on the theme's own
 // colors: the person's bubble, the agent's Markdown, a group of tool calls and a finished turn's "Worked for" row, which
 // open and close by height. It holds no state of its own: the view passes in what is open and what was measured.
-import { div, svg } from "gpui-kit";
+import { div, image, svg } from "gpui-kit";
 import type { Context, Element } from "gpui-kit";
 import { TextView, h_flex, v_flex } from "gpui-base";
 import { ENTER, ENTER_RISE, FOLD, PULSE } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
-import type { Disclosure, FoldedRow, NoticeRow, PersonRow, ChatRow, ToolCallRow, ToolGroupRow, TurnRows, WorkedRow, AgentTextRow } from "./rows.ts";
+import type { ImageReference } from "../port/conversation.ts";
+import { openBox, thumbnailBox, type ImageSize } from "./image-size.ts";
+import { imageKey, type ImageState } from "./images.ts";
+import { imageLabel, type Disclosure, type FoldedRow, type NoticeRow, type PersonRow, type ChatRow, type ToolCallRow, type ToolGroupRow, type TurnRows, type WorkedRow, type AgentTextRow } from "./rows.ts";
 
 /** The width of the conversation: a comfortable line for reading, centered in the area with the side padding it gives. */
 export const CONTENT_WIDTH = 760;
@@ -30,6 +33,11 @@ const TOOL_INDENT = 22;
 const OUTPUT_MAX_HEIGHT = 240;
 const DOT = 7;
 
+/** A picture opened in place is at most this wide: the conversation's width less the padding of a message and a tool result. */
+const OPEN_MAX_WIDTH = CONTENT_WIDTH - 2 * TOOL_INDENT - 2 * SPACE.large;
+const PICTURE_RADIUS = 10;
+const PLACEHOLDER_ICON = 24;
+
 /** What the view gives the drawing: the colors, the state of the rows it keeps, and what to do when one is pressed or measured. */
 export type DrawEnv = {
   palette: Palette;
@@ -44,6 +52,23 @@ export type DrawEnv = {
   entering: ReadonlySet<string>;
   toggle(row: { id: string; defaultOpen: boolean }, cx: Context): void;
   measured(id: string, height: number, cx: Context): void;
+  images: ImageEnv;
+};
+
+/** What the drawing asks of the view about the conversation's images. */
+export type ImageEnv = {
+  /** Where an image is; called for each image drawn. */
+  stateOf(reference: ImageReference): ImageState;
+  /** Starts bringing an image; called each time a row that holds it is drawn, and does nothing after the first. */
+  request(reference: ImageReference): void;
+  /** Tries an image that failed once more. */
+  retry(reference: ImageReference): void;
+  /** Whether the person opened the image larger. */
+  isOpen(reference: ImageReference): boolean;
+  /** Opens a thumbnail larger, or closes it back. */
+  toggle(reference: ImageReference, cx: Context): void;
+  /** Whether the image has faded in: false from its first frame until the view has drawn it once at its start. */
+  appeared(reference: ImageReference): boolean;
 };
 
 /** A line of muted text, as under a heading. */
@@ -51,14 +76,49 @@ const muted = (env: DrawEnv, text: string, size = LABEL_TEXT): Element => div().
 
 const icon = (env: DrawEnv, name: string, color = "muted", size = ICON): Element => svg(`mods/chat-view/${name}.svg`).size(size).flex_shrink_0().text_color(env.palette.get(color));
 
-function chip(env: DrawEnv, label: string): Element {
-  return h_flex().items_center().gap(SPACE.tight).px(SPACE.small).py(SPACE.hair).rounded_full().bg(env.palette.get("hover"))
+/** A small pill with the image icon, as a picture that is not shown appears: it says why, and a press tries again. */
+function chip(env: DrawEnv, label: string, id: string, press: () => void): Element {
+  return h_flex().id(id).items_center().gap(SPACE.tight).px(SPACE.small).py(SPACE.hair).rounded_full().bg(env.palette.get("hover")).cursor_pointer()
+    .on_click(() => press())
     .child(icon(env, "image", "muted", 12))
     .child(div().text_size(SMALL_TEXT).text_color(env.palette.get("muted")).child(label));
 }
 
-function chips(env: DrawEnv, labels: readonly string[]): Element[] {
-  return labels.length === 0 ? [] : [h_flex().flex_wrap().gap(SPACE.small - SPACE.hair).children(labels.map(label => chip(env, label)))];
+/** The place a picture takes while its bytes come: the box of a picture whose size is not known, with the image icon. */
+function placeholder(env: DrawEnv, id: string): Element {
+  const { width, height } = thumbnailBox(undefined);
+  return h_flex().id(id).w(width).h(height).flex_shrink_0().items_center().justify_center().rounded(PICTURE_RADIUS).bg(env.palette.get("hover"))
+    .child(icon(env, "image", "dim", PLACEHOLDER_ICON));
+}
+
+/** A picture that is ready: a thumbnail that a press opens larger in place and a second press closes. */
+function picture(env: DrawEnv, reference: ImageReference, id: string, path: string, size: ImageSize | undefined): Element {
+  const open = env.images.isOpen(reference);
+  const { width, height } = open ? openBox(size, OPEN_MAX_WIDTH) : thumbnailBox(size);
+  const drawn = image(path).id(`${id}-picture`).w(width).h(height).opacity(env.images.appeared(reference) ? 1 : 0).transition("opacity", ENTER);
+  return div().id(id).w(width).h(height).flex_shrink_0().rounded(PICTURE_RADIUS).overflow_hidden().bg(env.palette.get("hover")).border(1).border_color(env.palette.get("border")).cursor_pointer()
+    .on_click((_event, cx) => env.images.toggle(reference, cx))
+    .child(drawn);
+}
+
+/** One image of a message or a tool result: a placeholder while it loads, the picture once it is ready, a chip when it is not shown. */
+function imageOf(env: DrawEnv, reference: ImageReference): Element {
+  env.images.request(reference);
+  const id = `image-${imageKey(reference)}`;
+  const state = env.images.stateOf(reference);
+  switch (state.kind) {
+    case "loading":
+      return placeholder(env, id);
+    case "ready":
+      return picture(env, reference, id, state.path, state.size);
+    case "failed":
+      return chip(env, `${imageLabel(reference)}: ${state.reason}`, id, () => env.images.retry(reference));
+  }
+}
+
+/** The images of a message or a tool result in a row that wraps; nothing for none. */
+function images(env: DrawEnv, references: readonly ImageReference[]): Element[] {
+  return references.length === 0 ? [] : [h_flex().flex_wrap().gap(SPACE.small).children(references.map(reference => imageOf(env, reference)))];
 }
 
 function code(env: DrawEnv, text: string, color: "foreground" | "blocked" = "foreground"): Element {
@@ -69,7 +129,7 @@ function code(env: DrawEnv, text: string, color: "foreground" | "blocked" = "for
 function person(env: DrawEnv, row: PersonRow): Element {
   const bubble = v_flex().id(`person-${row.id}`).max_w("100%").gap(SPACE.small - SPACE.hair).px(SPACE.large - SPACE.hair).py(SPACE.small + SPACE.hair).rounded(BUBBLE_RADIUS).bg(env.palette.get("raised"))
     .child(div().text_size(BODY_TEXT).child(row.text))
-    .children(chips(env, row.images));
+    .children(images(env, row.images));
   return h_flex().w_full().pl(BUBBLE_FREE_SIDE).justify_end().child(bubble);
 }
 
@@ -117,9 +177,13 @@ function call(env: DrawEnv, row: ToolCallRow): Element {
     result === undefined
       ? [h_flex().items_center().gap(SPACE.small - SPACE.hair).child(runningDot(env, row.id)).child(muted(env, "Running"))]
       : [
-          v_flex().id(`${row.id}-output`).w_full().max_h(OUTPUT_MAX_HEIGHT).overflow_y_scrollbar()
-            .child(code(env, result.text === "" ? "(no output)" : result.text, result.failed ? "blocked" : "foreground")),
-          ...chips(env, result.images),
+          ...(result.text === "" && result.images.length > 0
+            ? []
+            : [
+                v_flex().id(`${row.id}-output`).w_full().max_h(OUTPUT_MAX_HEIGHT).overflow_y_scrollbar()
+                  .child(code(env, result.text === "" ? "(no output)" : result.text, result.failed ? "blocked" : "foreground")),
+              ]),
+          ...images(env, result.images),
         ];
   return v_flex().w_full().gap(SPACE.small - SPACE.hair).pl(TOOL_INDENT).pb(SPACE.small)
     .child(div().text_size(TOOL_TEXT).font_medium().text_color(env.palette.get("muted")).child(row.name))

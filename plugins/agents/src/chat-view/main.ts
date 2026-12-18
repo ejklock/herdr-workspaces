@@ -4,16 +4,18 @@
 import { View, div, svg } from "gpui-kit";
 import type { Context, AsyncContext, Element } from "gpui-kit";
 import { ScrollHandle, TextareaState, v_flex, h_flex } from "gpui-base";
-import { agents, appHome, exec, hc, knownAgents, panes, pickFiles, props, readTextFile, run, settings, terminals, theme } from "herdr";
+import { agents, appHome, exec, hc, knownAgents, panes, pickFiles, props, readTextFile, run, settings, terminals, theme, writeTextFile } from "herdr";
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, PULSE } from "../look/motion.ts";
 import { Palette } from "../look/palette.ts";
-import { createHelperRunners } from "../helper/runner.ts";
+import { createHelperRunners, type HelperRunners } from "../helper/runner.ts";
+import type { ImageReference } from "../port/conversation.ts";
 import { adapterChooser } from "./adapters.ts";
 import { Arrivals } from "./arrivals.ts";
 import { fileSize } from "./attachments.ts";
 import { drawCard, FIELD_MAX_ROWS } from "./card.ts";
 import { Composer } from "./composer.ts";
-import { drawTurn, CONTENT_WIDTH, SPACE, type DrawEnv } from "./draw.ts";
+import { drawTurn, CONTENT_WIDTH, SPACE, type DrawEnv, type ImageEnv } from "./draw.ts";
+import { cleanImageCache, ImageStore, imageKey, type ImageSource } from "./images.ts";
 import { localMachines } from "./machines.ts";
 import { ConversationRows, Disclosure } from "./rows.ts";
 import { ScrollFollow } from "./scroll.ts";
@@ -37,6 +39,13 @@ const FINDING_HEADLINE = "Finding the conversation…";
 const EMPTY_CONVERSATION = "No messages yet";
 
 type Unlinked = Extract<ChatState, { kind: "unlinked" }>;
+
+/**
+ * A name part that no other fetch of an image uses, in this chat view or in another: the time and a random number.
+ *
+ * @returns {string} Letters and digits.
+ */
+const imageToken = (): string => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 
 /**
  * The app's terminal list, as the rows the chat view reads.
@@ -90,8 +99,22 @@ export default class ChatView extends View {
   private fieldTerminal: string | undefined;
   /** True until the field has taken the keyboard since the chat was shown. */
   private focusPending = true;
+  private runners: HelperRunners | undefined;
+  private asyncContext: AsyncContext | undefined;
+  /** The images of the conversation shown, and where they lie; both are made anew when another session is shown. */
+  private images: ImageStore | undefined;
+  private imageSource: ImageSource | undefined;
+  /** The images the person opened larger, by key. */
+  private readonly openImages = new Set<string>();
+  /** The images drawn once at their start, so they have faded in, and those waiting for their fade to begin. */
+  private readonly appearedImages = new Set<string>();
+  private readonly appearingImages = new Set<string>();
+  private fadeScheduled = false;
+  /** Whether the cache was cleaned: once for this chat view, when it first shows a conversation that can hold images. */
+  private cacheCleaned = false;
 
   override init(_props: unknown, cx: AsyncContext): void {
+    this.asyncContext = cx;
     // A pane split off with a mod hands its props to props(), not to init.
     const named: unknown = props()?.terminal;
     this.terminal = typeof named === "string" && named !== "" ? named : undefined;
@@ -108,6 +131,7 @@ export default class ChatView extends View {
     });
     const clock = { now: () => Date.now(), sleep: (milliseconds: number) => cx.sleep(milliseconds) };
     const runners = createHelperRunners({ exec, hc, appHome, readTextFile });
+    this.runners = runners;
     this.session = new ChatSession({ hc, adapterFor: adapterChooser(runners, clock), clock, changed: () => this.sessionChanged(cx) });
     cx.spawn(async cx => {
       this.agentPrograms = new Set((await knownAgents()).map(program => program.key));
@@ -132,6 +156,7 @@ export default class ChatView extends View {
 
   override close(): void {
     this.session?.hide();
+    this.images?.close();
     this.scroll?.release();
     this.field?.release();
   }
@@ -293,6 +318,63 @@ export default class ChatView extends View {
     if (this.follow.pinned) this.scroll?.scroll_to_item(state.turns.length);
   }
 
+  /**
+   * The store of the images of the session shown: the same while the session is, a new one with nothing opened or faded
+   * for another session. The first store of a chat view also cleans the cache of old pictures. The view only draws a conversation once `init` ran, so the runners and the context are there.
+   */
+  private storeFor(source: ImageSource): ImageStore {
+    const { runners, asyncContext } = this;
+    if (runners === undefined || asyncContext === undefined) throw new Error("the chat view drew a conversation before it was initialised");
+    if (this.images !== undefined && this.imageSource === source) return this.images;
+    if (!this.cacheCleaned) {
+      this.cacheCleaned = true;
+      void cleanImageCache({ exec, appHome });
+    }
+    this.images?.close();
+    this.openImages.clear();
+    this.appearedImages.clear();
+    this.appearingImages.clear();
+    this.imageSource = source;
+    this.images = new ImageStore({ runners, exec, writeTextFile, appHome, token: imageToken }, source, () => asyncContext.notify());
+    return this.images;
+  }
+
+  /** What the drawing asks about the images of the session shown. */
+  private imageEnv(source: ImageSource): ImageEnv {
+    const store = this.storeFor(source);
+    return {
+      stateOf: reference => store.stateOf(reference),
+      request: reference => store.request(reference),
+      retry: reference => store.retry(reference),
+      isOpen: reference => this.openImages.has(imageKey(reference)),
+      toggle: (reference, cx) => {
+        const key = imageKey(reference);
+        if (!this.openImages.delete(key)) this.openImages.add(key);
+        cx.notify();
+      },
+      appeared: reference => this.imageAppeared(reference),
+    };
+  }
+
+  /**
+   * Whether an image has faded in. The first time one is drawn it is drawn at its start, and a moment later the view
+   * redraws it at its place, so it eases in over the box that waited for it.
+   */
+  private imageAppeared(reference: ImageReference): boolean {
+    const key = imageKey(reference);
+    if (this.appearedImages.has(key)) return true;
+    this.appearingImages.add(key);
+    if (this.fadeScheduled) return false;
+    this.fadeScheduled = true;
+    this.asyncContext?.timer.after(ENTER_DELAY_MS, cx => {
+      this.fadeScheduled = false;
+      for (const waiting of this.appearingImages) this.appearedImages.add(waiting);
+      this.appearingImages.clear();
+      cx.notify();
+    });
+    return false;
+  }
+
   /** Looks at the scroll area: pins it to the newest row, shows the jump button and asks for earlier turns at the top. */
   private watchScroll(cx: AsyncContext): void {
     const state = this.session?.state();
@@ -390,6 +472,7 @@ export default class ChatView extends View {
         this.heights.set(id, measured);
         cx.notify();
       },
+      images: this.imageEnv(view.source),
     };
     const turns = this.rowModel.of(view.turns).map(turn => drawTurn(env, turn));
     const area = v_flex().id(SCROLL_AREA).size_full().items_center().px(SIDE_PADDING).pt(SPACE.large).pb(SPACE.medium).gap(SPACE.section).overflow_y_scrollbar();

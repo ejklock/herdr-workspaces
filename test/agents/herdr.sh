@@ -20,7 +20,10 @@
 # exactly one such button, the chat does not follow Claude Code's transcript or does not draw the second turn, the typed
 # message does not reach the transcript as one user line or is not drawn, Stop does not end the held turn, a toggle
 # does not put the chat pane in its terminal's place or does not give the same terminal back in its place with its size,
-# or the window reports an error. Last it restarts the app and logs what it restores of a chat pane, which fails nothing.
+# or the window reports an error. Before that it has Claude Code read a picture of flat colours (/work/picture.png)
+# through the fake model's Read tool, and fails unless the chat draws the result as a thumbnail, a click opens it larger in
+# place and a second click closes it (images-thumbnail.png, images-open.png, images-closed.png). Last it restarts the app
+# and logs what it restores of a chat pane, which fails nothing.
 # Run it under `dbus-run-session` (run.sh does): the app publishes its tree on that session bus.
 set -euo pipefail
 # agent-env.sh is mounted at /agents in the container, a path shellcheck cannot follow from the checkout.
@@ -1225,6 +1228,131 @@ if [ "$CHIP_LEFT" -gt "$MARK_NOISE" ]; then
 fi
 echo "card: the chip is gone after the send"
 kill "$PORTAL_PID" 2>/dev/null || true
+
+# --- The chat's images. Claude Code reads a picture of flat colours through the fake model's Read tool, and the turn then
+# waits for a permission, so it stays open and its tool group stays open too. The chat must show the Read result's
+# picture as a thumbnail, a click must open it larger in place and a second click close it again. The shots are counted
+# in magenta, the colour of the picture's left half, which nothing else in the window has: a thumbnail of the 600x400
+# picture is 300x200 and holds 150x200 magenta pixels, the picture opened is 600x400 and holds four times as many.
+echo "=== chat: images"
+PICTURE=/work/picture.png
+convert \( -size 300x400 xc:'#ff00ff' \) \( -size 300x400 xc:'#00ffff' \) +append -depth 8 "$PICTURE" || { echo "convert made no picture" >&2; exit 1; }
+PICTURE_PROMPT=$(node -p 'require("/agents/replies.json").images.prompt')
+# Claude Code's fake server is replaced by one that answers the picture prompt with a call of the Read tool on the picture
+# and, once the result is back, with the held reply's call that waits for a permission; any other request gets the final
+# text, as serve.mjs answers it. (The server's queue and rules cannot tell Claude Code's own side requests from these.)
+cat > /opt/fake-server/read-picture-claude.mjs <<'SERVER'
+import { readFileSync } from "node:fs";
+import { startMockLLM } from "mock-llm-server";
+const [port, file] = process.argv.slice(2);
+const replies = JSON.parse(readFileSync(file, "utf8"));
+const lastAskIndex = (req) => req.messages.findLastIndex((m) => m.role === "user" && JSON.stringify(m.content).includes(replies.images.prompt));
+const asks = (req) => req.tools.length > 0 && lastAskIndex(req) >= 0;
+const hasResult = (req) => req.messages.slice(lastAskIndex(req) + 1).some((m) => m.role === "tool");
+const mock = await startMockLLM({ port: Number(port), fallback: replies.final });
+mock.on((req) => asks(req) && !hasResult(req), { toolCalls: [replies.images.toolCalls.claude] });
+mock.on((req) => asks(req) && hasResult(req), { toolCalls: [replies.held.toolCalls.claude] });
+process.stdout.write("listening\n");
+SERVER
+pkill -f "serve.mjs claude ${PORT[claude]}" || { echo "Claude Code's fake server was not running" >&2; exit 1; }
+sleep 1
+(cd /opt/fake-server && exec node read-picture-claude.mjs "${PORT[claude]}" /agents/replies.json > /tmp/server-claude-picture.log 2>&1) &
+wait_for "the picture server for Claude Code" 20 curl -sf "http://127.0.0.1:${PORT[claude]}/__mock/requests" || { cat /tmp/server-claude-picture.log >&2; exit 1; }
+# The magenta pixels the picture's thumbnail holds when it is drawn whole; the thumbnail must hold at least two thirds of them.
+THUMBNAIL_PIXELS=30000
+THUMBNAIL_LEAST=$((THUMBNAIL_PIXELS * 2 / 3))
+
+# picture_pixels <png>: how many magenta pixels the chat holds in a shot (8% tolerance).
+picture_pixels() {
+  convert "$1[$(chat_area "$1")]" +repage -colorspace sRGB -fuzz 8% -fill black +opaque '#ff00ff' -fill white -opaque '#ff00ff' -colorspace Gray -format '%[fx:round(mean*w*h)]' info: 2> /dev/null || echo 0
+}
+
+# picture_center <png>: the window position, as "x y", of the middle of the picture's magenta half in a shot.
+picture_center() {
+  local area left top box width height rest
+  area=$(chat_area "$1")
+  left=${area#*+}
+  left=${left%%+*}
+  top=${area##*+}
+  box=$(convert "$1" -crop "$area" +repage -colorspace sRGB -fuzz 8% -fill black +opaque '#ff00ff' -fill white -opaque '#ff00ff' -format '%@' info: 2> /dev/null)
+  width=${box%%x*}
+  rest=${box#*x}
+  height=${rest%%+*}
+  rest=${rest#*+}
+  echo "$((left + ${rest%%+*} + width / 2)) $((top + ${rest#*+} + height / 2))"
+}
+
+# picture_in_transcript <transcript>: true once Claude Code wrote an image block into the result of a tool (the picture
+# the person attached earlier is in a user message, not in a result).
+picture_in_transcript() {
+  grep -q '"tool_use_id".*"type":"image"' "$1"
+}
+
+# picture_shot <png>: a shot of the window once the pointer rests in the middle of the chat and no dialog covers the window.
+picture_shot() {
+  at_chat $((WINDOW_W / 2)) 300
+  sleep 1
+  wait_for "no dialog over the window" 10 status_is 's.overlays.length === 0'
+  $H shot "$1" > /dev/null
+}
+
+# picture_at_least <least>: true when a shot of the chat holds at least that many magenta pixels.
+picture_at_least() {
+  picture_shot /tmp/picture-probe.png
+  [ "$(picture_pixels /tmp/picture-probe.png)" -ge "$1" ]
+}
+
+# click_picture <png>: clicks the middle of the picture's magenta half as the shot shows it.
+click_picture() {
+  local x y
+  read -r x y <<< "$(picture_center "$1")"
+  at_chat "$x" "$y"
+  sleep 0.3
+  xdotool click 1
+}
+
+hc send "$CLAUDE_T" "$PICTURE_PROMPT" > /dev/null
+wait_for "Claude Code's transcript to hold the picture the Read tool returned" 120 picture_in_transcript "$SECOND" || { cp "$SECOND" "$SHOTS/images-transcript.jsonl"; echo "the transcript holds no image block in a tool result:$(grep -c . "$SECOND") lines; the server saw $(curl -s "http://127.0.0.1:${PORT[claude]}/__mock/requests" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).length') requests" >&2; exit 1; }
+wait_for "the chat to draw the thumbnail" 60 picture_at_least "$THUMBNAIL_LEAST" || { echo "the chat drew no thumbnail: $(picture_pixels /tmp/picture-probe.png) magenta pixels, at least $THUMBNAIL_LEAST expected" >&2; cp /tmp/picture-probe.png "$SHOTS/images-missing.png"; cp "$SECOND" "$SHOTS/images-transcript.jsonl"; exit 1; }
+sleep 1
+picture_shot "$SHOTS/images-thumbnail.png"
+echo "shot: images-thumbnail.png"
+THUMBNAIL=$(picture_pixels "$SHOTS/images-thumbnail.png")
+echo "images: the thumbnail holds $THUMBNAIL magenta pixels (a whole thumbnail holds $THUMBNAIL_PIXELS)"
+if [ "$THUMBNAIL" -lt "$THUMBNAIL_LEAST" ] || [ "$THUMBNAIL" -gt $((THUMBNAIL_PIXELS * 4 / 3)) ]; then
+  echo "the thumbnail does not have the size of a thumbnail: $THUMBNAIL magenta pixels, between $THUMBNAIL_LEAST and $((THUMBNAIL_PIXELS * 4 / 3)) expected" >&2
+  exit 1
+fi
+CACHED=$(find "$HERDR_APP_HOME/cache/chat-images" -type f -name '*.png' 2> /dev/null | wc -l)
+PARTS_LEFT=$(find "$HERDR_APP_HOME/cache/chat-image-parts" -type f 2> /dev/null | wc -l)
+echo "images: the app home's cache holds $CACHED picture(s) and $PARTS_LEFT text file(s) of a fetch in progress"
+if [ "$CACHED" -lt 1 ] || [ "$PARTS_LEFT" -ne 0 ]; then
+  echo "the cache is not as expected: $CACHED picture(s) and $PARTS_LEFT part file(s)" >&2
+  exit 1
+fi
+
+click_picture "$SHOTS/images-thumbnail.png"
+sleep 1.5
+picture_shot "$SHOTS/images-open.png"
+echo "shot: images-open.png"
+OPENED=$(picture_pixels "$SHOTS/images-open.png")
+echo "images: the picture opened holds $OPENED magenta pixels, the thumbnail held $THUMBNAIL"
+if [ "$OPENED" -lt $((THUMBNAIL * 2)) ]; then
+  echo "the click did not open the picture larger: $OPENED magenta pixels, over $((THUMBNAIL * 2)) expected" >&2
+  exit 1
+fi
+
+click_picture "$SHOTS/images-open.png"
+sleep 1.5
+picture_shot "$SHOTS/images-closed.png"
+echo "shot: images-closed.png"
+CLOSED=$(picture_pixels "$SHOTS/images-closed.png")
+echo "images: the picture closed again holds $CLOSED magenta pixels, the thumbnail held $THUMBNAIL"
+DIFFERENCE=$((CLOSED > THUMBNAIL ? CLOSED - THUMBNAIL : THUMBNAIL - CLOSED))
+if [ $((DIFFERENCE * 10)) -gt "$THUMBNAIL" ]; then
+  echo "the second click did not close the picture back to its thumbnail: $CLOSED magenta pixels against $THUMBNAIL" >&2
+  exit 1
+fi
 
 if ! status_is 'Array.isArray(s.errors) && s.errors.length === 0'; then
   echo "the window reports errors:" >&2

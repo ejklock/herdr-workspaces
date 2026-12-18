@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { ChatSession, type Observation, type SessionAdapter, type SessionState, type ShownTerminal } from "../../src/chat-view/session.ts";
+import type { ImageSource } from "../../src/chat-view/images.ts";
 import type { BindableTerminal, Binding } from "../../src/bind/bind.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "../../src/follow/follow.ts";
 import type { FollowLine } from "../../src/follow/records.ts";
@@ -192,6 +193,11 @@ const turnsOf = (session: ChatSession): string[] => {
   return state.kind === "conversation" ? state.turns.map(turn => turn.id) : [];
 };
 
+const sourceOf = (session: ChatSession): ImageSource | undefined => {
+  const state = session.state();
+  return state.kind === "conversation" ? state.source : undefined;
+};
+
 /** Shows a Claude Code terminal and lets the ask, the bind and the open finish: a conversation is on screen. */
 async function following(h: Harness, over: Partial<ShownTerminal> = {}): Promise<FakeFollower> {
   h.session.observe(observation(over));
@@ -330,6 +336,27 @@ describe("following the bound transcript", () => {
     follower.answerNext({ kind: "lines", lines: [lineAt("second")], reset: false });
     await settle();
     assert.ok(h.changes() > before);
+  });
+
+  it("names the terminal and the transcript the conversation was read from, as the follower was given them", async () => {
+    const h = harness();
+    await following(h, { terminal: "box/t3", machine: "box", local: false });
+    assert.deepEqual(sourceOf(h.session), { target: { terminal: "box/t3", machine: "box", local: false }, transcript: transcriptOf(SESSION_A) });
+  });
+
+  it("keeps the same source while the session is the same, and gives another when the session changes", async () => {
+    const h = harness();
+    await following(h, { turn: 1 });
+    const first = sourceOf(h.session);
+    h.session.observe(observation({ turn: 2 }));
+    await settle();
+    assert.equal(sourceOf(h.session), first);
+    h.binding.answer = bound(SESSION_B);
+    h.session.observe(observation({ turn: 3 }));
+    await settle();
+    const second = sourceOf(h.session);
+    assert.notEqual(second, first);
+    assert.equal(second?.transcript, transcriptOf(SESSION_B));
   });
 
   it("keeps one follower when the turn changes but the session is the same", async () => {

@@ -2,14 +2,14 @@
 // knows no gpui and no agent, so what is drawn can be tested as data.
 import type { Body, ImageReference, NoticeItem, ToolCallItem, ToolResult, Turn, TurnItem } from "../port/conversation.ts";
 
-/** What the person wrote: a bubble with the text and a chip for each image attached. */
-export type PersonRow = { kind: "person"; id: string; text: string; images: readonly string[] };
+/** What the person wrote: a bubble with the text and each image attached, in the order attached. */
+export type PersonRow = { kind: "person"; id: string; text: string; images: readonly ImageReference[] };
 
 /** What the agent said, as Markdown. */
 export type AgentTextRow = { kind: "agent-text"; id: string; markdown: string };
 
-/** A tool call's outcome as drawn: its text (cut when long), whether it failed and a chip for each image. */
-export type ToolResultRow = { text: string; failed: boolean; images: readonly string[] };
+/** A tool call's outcome as drawn: its text (cut when long), whether it failed and each image it returned. */
+export type ToolResultRow = { text: string; failed: boolean; images: readonly ImageReference[] };
 
 /** One call in a group: its input as indented JSON; `result` is undefined while the call runs. */
 export type ToolCallRow = { id: string; name: string; input: string; result: ToolResultRow | undefined };
@@ -66,7 +66,13 @@ function sizeOf(bytes: number): string {
 
 const leftOut = (bytes: number): string => `[${sizeOf(bytes)} left out]`;
 
-const chipOf = (image: ImageReference): string => `${image.mediaType}, ${sizeOf(image.bytes)}`;
+/**
+ * An image in words, for a place that cannot draw it.
+ *
+ * @param {ImageReference} image - The image's reference.
+ * @returns {string} Its media type and its size, as in "image/png, 12 KB".
+ */
+export const imageLabel = (image: ImageReference): string => `${image.mediaType}, ${sizeOf(image.bytes)}`;
 
 /**
  * How long a turn worked.
@@ -117,7 +123,7 @@ function previewOf(value: unknown): unknown {
 }
 
 function resultRow(result: ToolResult): ToolResultRow {
-  return { text: cut(textOf(result.body), RESULT_LIMIT), failed: result.isError, images: result.images.map(chipOf) };
+  return { text: cut(textOf(result.body), RESULT_LIMIT), failed: result.isError, images: result.images };
 }
 
 function callRow(call: ToolCallItem): ToolCallRow {
@@ -192,7 +198,7 @@ function turnRows(turn: Turn): TurnRows {
   const person = first?.kind === "person" ? first : undefined;
   const entries = entriesOf(person === undefined ? turn.items : later, !turn.finished);
   const rows: ChatRow[] = [];
-  if (person !== undefined) rows.push({ kind: "person", id: person.id, text: textOf(person.body), images: person.images.map(chipOf) });
+  if (person !== undefined) rows.push({ kind: "person", id: person.id, text: textOf(person.body), images: person.images });
   if (!turn.finished) return { id: turn.id, rows: [...rows, ...entries] };
   const end = foldEnd(entries);
   if (end > 0) rows.push(workedRow(turn, person?.id ?? turn.id, entries.slice(0, end)));

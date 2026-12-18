@@ -170,6 +170,31 @@ After the shell-mode step `herdr.sh` attaches a file through the card's "+" butt
 - Last, the app is quit with Claude Code's chat pane open and started again. The log says what it restores: the `panes()` rows (read by a new probe tab), whether the chat pane is listed, whether a pane shows Claude Code's terminal, and, on a restored chat pane, what the toggle does (`shots/restart-after-toggle.png`). This step fails nothing.
 - The chip shows an icon, not the picture: the app's `image()` element loads only files inside its own folder (a probe with the same png inside the app folder drew; the file's absolute path, a `file://` path and a `../` path each drew nothing).
 
+## The chat's images
+
+After the input card's checks and before the final `errors: []` check, `herdr.sh` has Claude Code read a picture and
+checks that the chat draws it. `herdr.sh` replaces Claude Code's fake server with one it writes inline
+(`/opt/fake-server/read-picture-claude.mjs`, as `image-proof.sh` writes its own): a request that carries the `images`
+prompt of `replies.json` gets a `Read` of `/work/picture.png`, and once the tool result is back it gets the held
+reply's call (a `Bash` that waits for a permission), so the turn stays open and its tool group stays open too; any other
+request gets the final text. It is a function rule, not a queue, so a request Claude Code makes on its own cannot use
+the replies up.
+
+- The picture is made in the run with ImageMagick: 600x400, the left half flat magenta (`#ff00ff`) and the right half
+  flat cyan. Nothing else in the window is magenta, so a shot's magenta pixels (8% tolerance, inside the chat's area) say
+  how large the picture is drawn: a thumbnail of it is 300x200 and holds 150x200 = 30,000 magenta pixels, the picture
+  opened is 600x400 and holds four times as many.
+- `hc send` gives Claude Code the prompt. The run waits for an image block in Claude Code's transcript (it fails, naming
+  how many requests the fake server saw, when there is none; only an image block inside a tool result counts, not the
+  picture attached earlier in the run, and a failed wait or a missing thumbnail leaves the transcript in
+  `shots/images-transcript.jsonl`), then for a shot of the chat with at least two thirds of
+  the thumbnail's pixels (the chat reads the bytes through the helper's `image` command, writes them as text into
+  `cache/chat-image-parts` of the app home, decodes them into `cache/chat-images` and fades the picture in).
+- `shots/images-thumbnail.png` must hold between 20,000 and 40,000 magenta pixels, and the app home must hold at least
+  one picture in `cache/chat-images` and no file in `cache/chat-image-parts`. A click on the middle of the magenta half, found in the shot,
+  gives `shots/images-open.png`, which must hold at least twice the thumbnail's pixels. A second click on the magenta of
+  that shot gives `shots/images-closed.png`, whose count must be within a tenth of the thumbnail's.
+
 ## The accessibility check
 
 The chat toggle in the tab bar is found and pressed the way a screen reader or an AT-SPI test does, by role and name:

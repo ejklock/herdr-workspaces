@@ -8,6 +8,7 @@ import type { Foreground } from "../adapters/claude-code/recognize.ts";
 import { UNSUPPORTED_MESSAGE, type HelperTarget } from "../helper/runner.ts";
 import type { ConversationSource, Turn } from "../port/conversation.ts";
 import type { FollowLine } from "../follow/records.ts";
+import type { ImageSource } from "./images.ts";
 
 /** What the session needs from the agent in a terminal: its binder, its follower and its conversation. */
 export type SessionAdapter = {
@@ -52,6 +53,8 @@ export type SessionState =
   | { kind: "stopped"; text: string; hint: string }
   | {
       kind: "conversation";
+      /** Where the conversation's images lie; the same object for as long as the session is, another for another session. */
+      source: ImageSource;
       turns: readonly Turn[];
       epoch: number;
       earlier: EarlierState;
@@ -132,6 +135,7 @@ export class ChatSession {
   private sessionId: string | undefined;
   private follower: TranscriptFollower | undefined;
   private conversation: ConversationSource | undefined;
+  private source: ImageSource | undefined;
   private loaded = false;
   private problem: Extract<SessionState, { text: string }> | undefined;
   private notice: string | undefined;
@@ -192,10 +196,11 @@ export class ChatSession {
 
   /** @returns {SessionState} What the chat draws now. */
   state(): SessionState {
-    if (this.loaded && this.conversation !== undefined) {
-      const { conversation } = this;
+    const { conversation, source } = this;
+    if (this.loaded && conversation !== undefined && source !== undefined) {
       return {
         kind: "conversation",
+        source,
         turns: conversation.turns(),
         epoch: this.epochs,
         earlier: this.earlier,
@@ -227,6 +232,7 @@ export class ChatSession {
     this.sessionId = undefined;
     this.follower = undefined;
     this.conversation = undefined;
+    this.source = undefined;
     this.loaded = false;
     this.problem = undefined;
     this.notice = undefined;
@@ -312,8 +318,10 @@ export class ChatSession {
   private follow(adapter: SessionAdapter, shown: ShownTerminal, binding: Extract<Binding, { kind: "bound" }>): void {
     if (binding.sessionId === this.sessionId && this.follower !== undefined) return;
     this.follower?.close();
-    const follower = adapter.follow({ terminal: shown.terminal, machine: shown.machine, local: shown.local }, binding.transcript);
+    const target = { terminal: shown.terminal, machine: shown.machine, local: shown.local };
+    const follower = adapter.follow(target, binding.transcript);
     this.follower = follower;
+    this.source = { target, transcript: binding.transcript };
     this.sessionId = binding.sessionId;
     this.conversation = adapter.newConversation();
     this.loaded = false;

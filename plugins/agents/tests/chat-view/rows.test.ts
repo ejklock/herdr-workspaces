@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { ConversationRows, Disclosure, formatDuration, type ChatRow, type ToolGroupRow, type TurnRows, type WorkedRow } from "../../src/chat-view/rows.ts";
+import { ConversationRows, Disclosure, formatDuration, imageLabel,type ChatRow, type ToolGroupRow, type TurnRows, type WorkedRow } from "../../src/chat-view/rows.ts";
 import type { Body, ImageReference, ToolCallItem, ToolResult, Turn, TurnItem } from "../../src/port/conversation.ts";
 
 // The rows a chat view draws from the conversation port's turns. Fixtures use the port's own types, so no agent is named.
@@ -53,9 +53,21 @@ describe("the person's message", () => {
     assert.deepEqual(rows.rows[0], { kind: "person", id: "p1", text: "run the tests", images: [] });
   });
 
-  it("shows each attached image as a chip with its media type and size, never the reference", () => {
-    const rows = rowsOfTurn(turnOf([person("p1", "see", [image(2048), image(3 * 1024 * 1024, "image/jpeg")]), say("a1", "ok")]));
-    assert.deepEqual(rows.rows[0], { kind: "person", id: "p1", text: "see", images: ["image/png, 2 KB", "image/jpeg, 3 MB"] });
+  it("holds the references of the images attached, in the order they were attached", () => {
+    const first = image(2048);
+    const second = { ...image(3 * 1024 * 1024, "image/jpeg"), start: 500, end: 900 };
+    const rows = rowsOfTurn(turnOf([person("p1", "see", [first, second]), say("a1", "ok")]));
+    assert.deepEqual(rows.rows[0], { kind: "person", id: "p1", text: "see", images: [first, second] });
+  });
+
+  it("holds no images for a message that attached none", () => {
+    const first = rowsOfTurn(turnOf([person("p1", "plain"), say("a1", "ok")])).rows[0];
+    assert.equal(first?.kind === "person" ? first.images.length : undefined, 0);
+  });
+
+  it("labels an image by its media type and size, for a place that cannot draw it", () => {
+    assert.equal(imageLabel(image(2048)), "image/png, 2 KB");
+    assert.equal(imageLabel(image(3 * 1024 * 1024, "image/jpeg")), "image/jpeg, 3 MB");
   });
 
   it("keeps the text that surrounds a part left out, and says how much was left out", () => {
@@ -122,12 +134,18 @@ describe("tool calls", () => {
     assert.deepEqual(JSON.parse(only?.input ?? "null"), { edits: [{ new_string: "[128 KB left out]" }] });
   });
 
-  it("show a result with its error flag and its image chips", () => {
-    const outcome = result("boom", { isError: true, images: [image(5000)] });
+  it("show a result with its error flag and the references of its images", () => {
+    const picture = image(5000);
+    const outcome = result("boom", { isError: true, images: [picture] });
     const turn = turnOf([person("p1", "go"), call("c1", "Bash", {}, outcome)], { finished: false });
     const group = groupIn(rowsOfTurn(turn).rows);
-    assert.deepEqual(group.calls[0]?.result, { text: "boom", failed: true, images: ["image/png, 5 KB"] });
+    assert.deepEqual(group.calls[0]?.result, { text: "boom", failed: true, images: [picture] });
     assert.equal(group.failed, true);
+  });
+
+  it("show no images for a result that holds none", () => {
+    const turn = turnOf([person("p1", "go"), call("c1", "Bash", {}, result("ok"))], { finished: false });
+    assert.deepEqual(groupIn(rowsOfTurn(turn).rows).calls[0]?.result?.images, []);
   });
 
   it("cut a long result text and say how many characters were cut", () => {

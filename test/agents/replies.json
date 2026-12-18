@@ -12,6 +12,17 @@
       }
     }
   },
+  "images": {
+    "prompt": "Look at the picture in /work/picture.png.",
+    "toolCalls": {
+      "claude": {
+        "name": "Read",
+        "arguments": {
+          "file_path": "/work/picture.png"
+        }
+      }
+    }
+  },
   "toolCalls": {
     "claude": {
       "name": "Bash",
