@@ -46,6 +46,7 @@
     "build/agents/mods/usage/",
     "build/agents/helper/manifest.json",
     "build/agents/helper/*/reader-helper",
+    "build/agents/helper/*/reader-helper.exe",
     "!**/*.test.js",
     "!**/*.d.ts",
     "!**/jsconfig.json"

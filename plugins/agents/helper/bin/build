@@ -6,7 +6,7 @@
 # CPU installed (rustup target add), that target is built statically, the one a release ships; otherwise the host's
 # target is built as it is.
 # With --manifest nothing is built: only build/agents/helper/manifest.json is rewritten, which the release does after
-# it has placed the four targets' binaries.
+# it has placed the targets' binaries.
 # Usage: bin/build [--manifest]
 set -eu
 
@@ -31,14 +31,21 @@ sha256_of() {
   fi
 }
 
-# One entry per binary under <dist>/<target>/, in the order the shell lists them.
+# One entry per binary under <dist>/<target>/, in the order the shell lists them: reader-helper, then reader-helper.exe,
+# which is the Windows binary. The entry is named by its target folder.
 write_manifest() {
   version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$crate/Cargo.toml" | head -n 1)
   [ -n "$version" ] || die "no version found in $crate/Cargo.toml"
+  # One binary a target: both names in a folder would list the target twice.
+  for folder in "$dist"/*/; do
+    if [ -f "${folder}reader-helper" ] && [ -f "${folder}reader-helper.exe" ]; then
+      die "${folder%/} holds both reader-helper and reader-helper.exe: keep one"
+    fi
+  done
   entries=
-  for binary in "$dist"/*/reader-helper; do
+  for binary in "$dist"/*/reader-helper "$dist"/*/reader-helper.exe; do
     [ -f "$binary" ] || continue
-    target=${binary%/reader-helper}
+    target=${binary%/*}
     target=${target##*/}
     size=$(wc -c < "$binary" | tr -d ' ')
     entry=$(printf '    "%s": { "sha256": "%s", "size": %s }' "$target" "$(sha256_of "$binary")" "$size")

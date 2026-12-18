@@ -1008,6 +1008,10 @@ const helperVersion = "9.8.7";
 const helperBinary = target => Buffer.from(`binary for ${target}`);
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 
+const windowsTarget = "x86_64-pc-windows-msvc";
+// The binary's file name in a target's folder: a Windows build is an .exe, every other target's has no extension.
+const helperFile = target => (target === windowsTarget ? "reader-helper.exe" : "reader-helper");
+
 // Writes the agents plugin's helper dist into a stub repository: a binary for each target, and a manifest that lists
 // the targets given (the dist's own by default), each with the digest of the bytes written unless overridden.
 function writeHelperDist(stub, targets, { listed = targets, digests = {}, sizes = {} } = {}) {
@@ -1015,7 +1019,7 @@ function writeHelperDist(stub, targets, { listed = targets, digests = {}, sizes 
   mkdirSync(dist, { recursive: true });
   for (const target of targets) {
     mkdirSync(join(dist, target), { recursive: true });
-    writeFileSync(join(dist, target, "reader-helper"), helperBinary(target));
+    writeFileSync(join(dist, target, helperFile(target)), helperBinary(target));
   }
   const binaries = Object.fromEntries(listed.map(target => [target, { sha256: digests[target] ?? sha256(helperBinary(target)), size: sizes[target] ?? helperBinary(target).length }]));
   const manifest = `${JSON.stringify({ version: helperVersion, binaries }, null, 2)}\n`;
@@ -1111,6 +1115,118 @@ test("a manifest naming a target with a path in it is refused and nothing is wri
   assert.equal(run.status, 1);
   assert.match(run.stderr, /refusing .*manifest\.json: its target "\.\.\/\.\.\/escape" is not a target name/);
   assertNothingWritten(home);
+});
+
+const targetsWithWindows = [...helperTargets, windowsTarget];
+
+test("a Windows target's reader-helper.exe is verified against the manifest and installed under its own name beside the other targets, which stay executable", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  const manifest = writeHelperDist(stub, targetsWithWindows);
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  for (const target of targetsWithWindows) assert.deepEqual(readFileSync(join(installedHelper(home), target, helperFile(target))), helperBinary(target), target);
+  assert.deepEqual(readdirSync(join(installedHelper(home), windowsTarget)), ["reader-helper.exe"]);
+  for (const target of helperTargets) assert.equal(statSync(join(installedHelper(home), target, "reader-helper")).mode & 0o777, 0o755, target);
+  assert.equal(readFileSync(join(installedHelper(home), "manifest.json"), "utf8"), manifest);
+});
+
+test("a reader-helper.exe whose sha256 differs from the manifest is refused and nothing is written", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, targetsWithWindows, { digests: { [windowsTarget]: sha256("other bytes") } });
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, new RegExp(`refusing .*${windowsTarget}/reader-helper\\.exe.*sha256`));
+  assertNothingWritten(home);
+});
+
+test("a reader-helper.exe whose size differs from the manifest is refused and nothing is written", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, targetsWithWindows, { sizes: { [windowsTarget]: 1 } });
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, new RegExp(`refusing .*${windowsTarget}/reader-helper\\.exe.*size`));
+  assertNothingWritten(home);
+});
+
+test("a manifest that lists the Windows target when its folder holds neither reader-helper nor reader-helper.exe is refused and nothing is written", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets, { listed: targetsWithWindows });
+  mkdirSync(join(stub.helper, windowsTarget));
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, new RegExp(`refusing .*${windowsTarget} holds neither reader-helper nor reader-helper\\.exe`));
+  assertNothingWritten(home);
+});
+
+test("a target folder holding both reader-helper and reader-helper.exe is refused, naming the folder, even when the first matches the manifest, and nothing is written", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, targetsWithWindows);
+  writeFileSync(join(stub.helper, helperTargets[0], "reader-helper.exe"), "tampered");
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, new RegExp(`refusing .*${helperTargets[0]}: it holds both reader-helper and reader-helper\\.exe`));
+  assertNothingWritten(home);
+});
+
+// The reader helper's build script placed in a stub repository with a crate version, so it writes the manifest of the
+// stub's dist; the script's own repository root is the stub.
+function stubWithBuildScript() {
+  const stub = stubRepo();
+  const crate = join(stub.copy, "plugins", "agents", "helper");
+  mkdirSync(join(crate, "bin"), { recursive: true });
+  cpSync(join(repo, "plugins", "agents", "helper", "bin", "build"), join(crate, "bin", "build"));
+  writeFileSync(join(crate, "Cargo.toml"), `[package]\nname = "reader-helper"\nversion = "${helperVersion}"\n`);
+  return { stub, buildManifest: () => spawnSync("sh", [join(crate, "bin", "build"), "--manifest"], { encoding: "utf8" }) };
+}
+
+test("the manifest the build script writes lists a Windows target's reader-helper.exe by its target with the sha256 and size of the file", () => {
+  const { stub, buildManifest } = stubWithBuildScript();
+  writeHelperDist(stub, targetsWithWindows);
+  const run = buildManifest();
+  assert.equal(run.status, 0, run.stderr);
+  const { version, binaries } = JSON.parse(readFileSync(join(stub.helper, "manifest.json"), "utf8"));
+  assert.equal(version, helperVersion);
+  assert.deepEqual(Object.keys(binaries).sort(), [...targetsWithWindows].sort());
+  assert.deepEqual(binaries[windowsTarget], { sha256: sha256(helperBinary(windowsTarget)), size: helperBinary(windowsTarget).length });
+});
+
+test("the build script refuses a target folder holding both reader-helper and reader-helper.exe and keeps the manifest it found", () => {
+  const { stub, buildManifest } = stubWithBuildScript();
+  writeHelperDist(stub, targetsWithWindows);
+  writeFileSync(join(stub.helper, helperTargets[0], "reader-helper.exe"), "second binary");
+  writeFileSync(join(stub.helper, "manifest.json"), "the earlier manifest");
+  const run = buildManifest();
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, new RegExp(`${helperTargets[0]} holds both reader-helper and reader-helper\\.exe`));
+  assert.equal(readFileSync(join(stub.helper, "manifest.json"), "utf8"), "the earlier manifest");
+});
+
+test("a reader-helper.exe the manifest does not list is refused and nothing is written", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, targetsWithWindows, { listed: helperTargets });
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, new RegExp(`refusing .*${windowsTarget}`));
+  assertNothingWritten(home);
+});
+
+test("a reader-helper.exe that changes while it is copied is refused after the copy and the earlier version folder stays", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, targetsWithWindows);
+  const dir = scratchDir("install-shim-");
+  const realCp = spawnSync("sh", ["-c", "command -v cp"], { encoding: "utf8" }).stdout.trim();
+  writeFileSync(join(dir, "cp"), `#!/bin/sh\n${realCp} "$@" || exit 1\ncase "$*" in *reader-helper.exe*) for last; do :; done; printf 'tampered' > "$last" ;; esac\n`, { mode: 0o755 });
+  const run = install(home, { installScript: stub.script, env: { PATH: `${dir}:${process.env.PATH}` } });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /refusing .*reader-helper\.exe: it changed while it was copied/);
+  assert.deepEqual(readdirSync(join(home, "helpers", "reader-helper")), []);
 });
 
 test("a helper binary whose size differs from the manifest is refused and nothing is written", () => {
