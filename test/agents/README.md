@@ -245,6 +245,27 @@ What Herdr 0.1.21 answers:
 - Parking a tab's only terminal removes the tab; `terminals()` still lists the terminal and its process is alive (the
   sidebar shows it under Unplaced), and its old pane id is gone, so nothing can be split in its place.
 
+## The composer proof
+
+`run.sh composer` runs `composer-proof.sh` in the same container as the `herdr` mode: Claude Code on its fake server in
+a Herdr 0.1.21 terminal, in `/work`, a git repository with two project commands (`hello-there` and `hello-world`) and
+the file `notes/plan.md`, with the chat shown beside it and the keyboard driven by `xdotool`, as a person types. The
+menu's rows are buttons named by what they pick, so the accessibility tree is read for them. It fails (exit 1) on the
+first check that does not hold:
+
+- Typing `/hel` opens a menu with a row named `/hello-there` whose y in the window is above the Send button's. A down
+  arrow changes the shot (the highlight moved to `hello-world`); Escape removes the row from the tree.
+- Ctrl+A and Backspace, then `/hello-th`, open the menu again; Enter picks without sending (the transcript holds no
+  command record yet) and a second Enter sends: the transcript holds `<command-name>/hello-there</command-name>`, or the
+  fake model server was sent the command's text. The pick's shot shows the field as `/hello-there `.
+- Typing `@pla` opens the files with a row named `notes/plan.md`, again above Send; Tab picks it, `please` is typed and
+  Return sends: a user line of the transcript reads exactly `@notes/plan.md please`.
+
+The shots, `01-placeholder.png` to `08-after-send.png`, go to `$AGENTS_OUT/composer/shots` and the log to
+`$AGENTS_OUT/composer/composer-proof.log`. The accessibility tree names only buttons, so what no check reads is read
+from the shots: the placeholder (`Ask anything. @ files, / commands`), which row is highlighted and the look of the rows.
+Run it with `sem --id se-heavy --fg sh test/agents/run.sh composer`.
+
 ## The send timings
 
 `run.sh send` runs `send-proof.sh` in the same container as the `herdr` mode: Claude Code on its fake server, in

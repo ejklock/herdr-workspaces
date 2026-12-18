@@ -5,7 +5,9 @@ import type { BindableTerminal, Binding } from "../../src/bind/bind.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "../../src/follow/follow.ts";
 import type { FollowLine } from "../../src/follow/records.ts";
 import type { HelperTarget } from "../../src/helper/runner.ts";
-import type { ConversationSource, Turn } from "../../src/port/conversation.ts";
+import type { CommandsTarget } from "../../src/adapters/claude-code/commands.ts";
+import type { CommandsAnswer, ConversationSource, Turn } from "../../src/port/conversation.ts";
+import type { ExecResult } from "../../src/reader/read.ts";
 
 // The session controller of the terminal the chat shows, driven by fakes of everything outside the process: Herdr's
 // `hc`, the agent's adapter (binder, follower, conversation) and the clock.
@@ -136,6 +138,12 @@ type Harness = {
   binding: { answer: Binding | (() => Promise<Binding>) };
   /** Followers the adapter makes are told to start with these answers. */
   openWith: { answer: OpenAnswer | undefined };
+  /** What the adapter was asked for the agent's commands, and what it answers. */
+  commandCalls: CommandsTarget[];
+  commandsAnswer: { answer: CommandsAnswer | Error };
+  /** What the session ran through `exec` to list the folder, and what it answers. */
+  execCalls: { command: string; args: string[]; on: string | null | undefined }[];
+  execAnswer: { result: ExecResult | Error };
 };
 
 function harness(): Harness {
@@ -149,7 +157,16 @@ function harness(): Harness {
   const hcAnswer: Harness["hcAnswer"] = { turn: 1, fail: false, foreground: { pid: 4242, name: "claude", argv: ["claude"], cwd: "/work" } };
   const binding: Harness["binding"] = { answer: bound(SESSION_A) };
   const openWith: Harness["openWith"] = { answer: undefined };
+  const commandCalls: CommandsTarget[] = [];
+  const commandsAnswer: Harness["commandsAnswer"] = { answer: { kind: "commands", commands: [{ name: "compact", description: "Compacts" }] } };
+  const execCalls: Harness["execCalls"] = [];
+  const execAnswer: Harness["execAnswer"] = { result: { code: 0, stdout: "notes/plan.md\0src/a.ts\0", stderr: "" } };
   const adapter: SessionAdapter = {
+    commands: async target => {
+      commandCalls.push(target);
+      if (commandsAnswer.answer instanceof Error) throw commandsAnswer.answer;
+      return commandsAnswer.answer;
+    },
     newConversation: () => {
       const made = new FakeConversation();
       conversations.push(made);
@@ -174,10 +191,15 @@ function harness(): Harness {
       return { code: 0, stdout: JSON.stringify({ address: args[1], turn: hcAnswer.turn, foreground: hcAnswer.foreground }), stderr: "" };
     },
     adapterFor: programKey => (programKey === "claude" ? adapter : undefined),
+    exec: async (command, args = [], options) => {
+      execCalls.push({ command, args, on: options?.on });
+      if (execAnswer.result instanceof Error) throw execAnswer.result;
+      return execAnswer.result;
+    },
     clock,
     changed: () => void (changed += 1),
   });
-  return { session, clock, hcCalls, bindCalls, forgotten, followers, conversations, changes: () => changed, hcAnswer, binding, openWith };
+  return { session, clock, hcCalls, bindCalls, forgotten, followers, conversations, changes: () => changed, hcAnswer, binding, openWith, commandCalls, commandsAnswer, execCalls, execAnswer };
 }
 
 const shown = (over: Partial<ShownTerminal> = {}): ShownTerminal => ({ terminal: "t7", machine: null, local: true, programKey: "claude", turn: 1, ...over });
@@ -634,7 +656,9 @@ describe("what the chat says when there is no conversation to show", () => {
         bind: async () => bound(SESSION_A),
         forget: () => undefined,
         follow: () => new FakeFollower("x"),
+        commands: async () => ({ kind: "unknown", reason: "not asked" }),
       }),
+      exec: () => Promise.reject(new Error("no program was expected to run")),
       clock: h.clock,
       changed: () => undefined,
     });
@@ -828,5 +852,134 @@ describe("a loop never runs without a wait", () => {
     await h.clock.advance(1);
     assert.equal(attempts, 2);
     assert.equal(follower.closed, false);
+  });
+});
+
+describe("what the composer's menu lists for the shown terminal", () => {
+  const FOREGROUND = { pid: 4242, name: "claude", argv: ["claude"], cwd: "/work" };
+
+  it("asks the adapter for the agent's commands with its machine, folder, foreground and bound transcript", async () => {
+    const h = harness();
+    await following(h, { terminal: "box/t3", machine: "box", local: false });
+    const answer = await h.session.commands();
+    assert.deepEqual(answer, { kind: "commands", commands: [{ name: "compact", description: "Compacts" }] });
+    assert.deepEqual(h.commandCalls, [{ on: "box", folder: "/work", foreground: FOREGROUND, transcript: transcriptOf(SESSION_A) }]);
+    assert.equal(h.execCalls.length, 0);
+  });
+
+  it("passes no machine for a terminal on this computer, or on a core that shares its files", async () => {
+    const here = harness();
+    await following(here);
+    await here.session.commands();
+    assert.equal(here.commandCalls[0]?.on, null);
+    const shared = harness();
+    await following(shared, { terminal: "box/t3", machine: "box", local: true });
+    await shared.session.commands();
+    assert.equal(shared.commandCalls[0]?.on, null);
+  });
+
+  it("asks with no transcript while the terminal is not bound to one", async () => {
+    const h = harness();
+    h.binding.answer = { kind: "cant-tell", reason: "two conversations fit" };
+    h.session.observe(observation());
+    await settle();
+    await h.session.commands();
+    assert.deepEqual(h.commandCalls, [{ on: null, folder: "/work", foreground: FOREGROUND }]);
+  });
+
+  it("answers unknown with a reason, and runs nothing, for a terminal whose folder is not known", async () => {
+    for (const foreground of [{ pid: 4242, name: "claude", argv: ["claude"] }, { pid: 4242, name: "claude", argv: ["claude"], cwd: null }, null]) {
+      const h = harness();
+      h.hcAnswer.foreground = foreground;
+      await following(h);
+      const commands = await h.session.commands();
+      const files = await h.session.files();
+      assert.equal(commands.kind, "unknown");
+      assert.match(commands.kind === "unknown" ? commands.reason : "", /folder/);
+      assert.equal(files.kind, "unknown");
+      assert.match(files.kind === "unknown" ? files.reason : "", /folder/);
+      assert.deepEqual([h.commandCalls.length, h.execCalls.length], [0, 0]);
+    }
+  });
+
+  it("answers unknown with a reason, and runs nothing, for a terminal hc has not described yet", async () => {
+    const h = harness();
+    h.session.observe(observation());
+    const commands = await h.session.commands();
+    const files = await h.session.files();
+    assert.deepEqual([commands.kind, files.kind], ["unknown", "unknown"]);
+    assert.match(commands.kind === "unknown" ? commands.reason : "", /not .*yet/);
+    assert.deepEqual([h.commandCalls.length, h.execCalls.length], [0, 0]);
+    assert.deepEqual(h.hcCalls, [["get", "t7", "--json"]]);
+  });
+
+  it("answers unknown when no terminal is shown", async () => {
+    const h = harness();
+    h.session.observe(observation(null));
+    assert.equal((await h.session.commands()).kind, "unknown");
+    assert.equal((await h.session.files()).kind, "unknown");
+    assert.deepEqual([h.commandCalls.length, h.execCalls.length, h.hcCalls.length], [0, 0, 0]);
+  });
+
+  it("answers unknown, never rejecting, when the adapter fails", async () => {
+    const h = harness();
+    h.commandsAnswer.answer = new Error("it exploded");
+    await following(h);
+    assert.deepEqual(await h.session.commands(), { kind: "unknown", reason: "it exploded" });
+  });
+
+  it("lists the files of the folder on the terminal's machine", async () => {
+    const h = harness();
+    await following(h, { terminal: "box/t3", machine: "box", local: false });
+    assert.deepEqual(await h.session.files(), { kind: "files", paths: ["notes/plan.md", "src/a.ts"], cut: false });
+    assert.equal(h.execCalls.length, 1);
+    assert.deepEqual([h.execCalls[0]?.command, h.execCalls[0]?.on, h.execCalls[0]?.args[3]], ["sh", "box", "/work"]);
+  });
+
+  it("lists the files on this computer for a local terminal", async () => {
+    const h = harness();
+    await following(h);
+    await h.session.files();
+    assert.deepEqual([h.execCalls[0]?.on, h.execCalls[0]?.args[3]], [null, "/work"]);
+  });
+
+  it("answers for commands that the program has no adapter, and still lists its files", async () => {
+    const h = harness();
+    h.session.observe(observation({ programKey: "shell" }));
+    await settle();
+    assert.deepEqual(h.hcCalls, []);
+    const commands = await h.session.commands();
+    assert.equal(commands.kind, "unknown");
+    assert.match(commands.kind === "unknown" ? commands.reason : "", /commands/);
+    const files = await h.session.files();
+    assert.deepEqual(files, { kind: "files", paths: ["notes/plan.md", "src/a.ts"], cut: false });
+    assert.deepEqual([h.execCalls[0]?.on, h.execCalls[0]?.args[3]], [null, "/work"]);
+    assert.deepEqual(h.hcCalls, [["get", "t7", "--json"]]);
+    assert.equal(h.commandCalls.length, 0);
+  });
+
+  it("lists no files for a program that hc names no folder for", async () => {
+    const h = harness();
+    h.hcAnswer.foreground = { pid: 1, name: "zsh", argv: ["zsh"] };
+    h.session.observe(observation({ programKey: "shell" }));
+    const files = await h.session.files();
+    assert.equal(files.kind, "unknown");
+    assert.equal(h.execCalls.length, 0);
+  });
+
+  it("answers unknown with the reason when listing the folder fails", async () => {
+    const h = harness();
+    h.execAnswer.result = { code: 3, stdout: "", stderr: "" };
+    await following(h);
+    assert.deepEqual(await h.session.files(), { kind: "unknown", reason: "listing /work exited with 3" });
+  });
+
+  it("never reports a change when it lists", async () => {
+    const h = harness();
+    await following(h);
+    const before = h.changes();
+    await h.session.commands();
+    await h.session.files();
+    assert.equal(h.changes(), before);
   });
 });

@@ -16,11 +16,15 @@
 # folder's files, on a project with a command of its own and a git work tree, and checks the answers, that no transcript
 # is written and that the fake model server sees no request; the log goes to $AGENTS_OUT/commands-probe/probe.log
 # (commands-probe.sh).
-# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|sidebar|commands-probe>
+# `composer` starts Claude Code on the fake server in Herdr with this checkout's chat beside it and types into the input
+# card as a person does: it shows the completion menu for a slash and for an at sign, moves the highlight, closes the menu,
+# picks a command and a file and sends them, with shots, to $AGENTS_OUT/composer; it fails when a check of the script's
+# header fails (composer-proof.sh).
+# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|sidebar|commands-probe|composer>
 set -eu
 case ${1:-} in
-  claude|pi|opencode|herdr|pane|send|image|sidebar|commands-probe) mode=$1 ;;
-  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|sidebar|commands-probe>" >&2; exit 2 ;;
+  claude|pi|opencode|herdr|pane|send|image|sidebar|commands-probe|composer) mode=$1 ;;
+  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|sidebar|commands-probe|composer>" >&2; exit 2 ;;
 esac
 DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$DIR/../.." && pwd)
@@ -53,6 +57,8 @@ elif [ "$mode" = image ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/image-proof.sh || status=$?
 elif [ "$mode" = sidebar ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/sidebar-proof.sh || status=$?
+elif [ "$mode" = composer ]; then
+  docker exec "$NAME" dbus-run-session -- bash /agents/composer-proof.sh || status=$?
 elif [ "$mode" = commands-probe ]; then
   docker exec "$NAME" bash /agents/commands-probe.sh || status=$?
 else
