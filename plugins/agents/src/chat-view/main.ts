@@ -1,38 +1,95 @@
-// The chat that replaces a tab's main area: it names the focused agent and says what it can show.
+// The chat that replaces a tab's main area: for the focused terminal it binds the agent's session, follows its
+// transcript and draws the conversation as it grows; for any other agent it names the agent and says what it can show.
 import { View, div, svg } from "gpui-kit";
 import type { Context, AsyncContext, Element } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
-import { agents, focused, knownAgents, nextCommand, panes, run, theme } from "herdr";
-import { Palette } from "../look/palette.ts";
+import { ScrollHandle, v_flex, h_flex } from "gpui-base";
+import { agents, appHome, exec, focused, hc, knownAgents, nextCommand, panes, readTextFile, run, settings, terminals, theme } from "herdr";
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, PULSE } from "../look/motion.ts";
+import { Palette } from "../look/palette.ts";
+import { createHelperRunners } from "../helper/runner.ts";
+import { adapterChooser } from "./adapters.ts";
+import { Arrivals } from "./arrivals.ts";
+import { drawTurn, CONTENT_WIDTH, SPACE, type DrawEnv } from "./draw.ts";
+import { localMachines } from "./machines.ts";
+import { ConversationRows, Disclosure } from "./rows.ts";
+import { ScrollFollow } from "./scroll.ts";
+import { ChatSession, type SessionState } from "./session.ts";
+import { shownTerminalOf } from "./shown.ts";
 import { chatStateOf, type ChatState, type Status } from "./state.ts";
 
 /** Sent by the toggle block when the terminals take the main area back, so the next showing starts its entrance anew. */
 const HIDDEN = "hidden";
 const SIDE_PADDING = 16;
-const CONTENT_WIDTH = 960;
 const DOT = 7;
 const BODY_TEXT = 14;
 const LABEL_TEXT = 12;
 const BUTTON_HEIGHT = 28;
+const HEADER_HEIGHT = 44;
+const JUMP_HEIGHT = 32;
+const JUMP_BOTTOM = 16;
+
+/** How often the scroll area is looked at, to pin it to the newest row and to see when the top is reached. */
+const SCROLL_POLL_MS = 100;
+const SCROLL_AREA = "chat-scroll";
+const FINDING_HEADLINE = "Finding the conversation…";
+const EMPTY_CONVERSATION = "No messages yet";
+
+type Unlinked = Extract<ChatState, { kind: "unlinked" }>;
 
 export default class ChatView extends View {
   private entered = false;
+  /** True until the chat is laid out, and again once the terminals take the area back: nothing is followed meanwhile. */
+  private hidden = true;
   private agentPrograms: ReadonlySet<string> = new Set();
+  private local: ReadonlySet<string> | undefined;
+  private session: ChatSession | undefined;
+  private scroll: ScrollHandle | undefined;
+  private zoom = 1;
+  private readonly rowModel = new ConversationRows();
+  private readonly disclosure = new Disclosure();
+  private readonly arrivals = new Arrivals();
+  private readonly follow = new ScrollFollow();
+  private readonly mounted = new Set<string>();
+  private readonly heights = new Map<string, number>();
+  private jump = false;
+  private entranceScheduled = false;
+  private epoch: number | undefined;
+  /** How many turns were drawn when earlier turns were asked for, so the turn the person was at can be shown again. */
+  private anchor: number | undefined;
 
   override init(_props: unknown, cx: AsyncContext): void {
+    this.scroll = ScrollHandle.new();
+    const clock = { now: () => Date.now(), sleep: (milliseconds: number) => cx.sleep(milliseconds) };
+    const runners = createHelperRunners({ exec, hc, appHome, readTextFile });
+    this.session = new ChatSession({ hc, adapterFor: adapterChooser(runners, clock), clock, changed: () => this.sessionChanged(cx) });
     cx.spawn(async cx => {
       this.agentPrograms = new Set((await knownAgents()).map(program => program.key));
+      cx.notify();
+    });
+    cx.spawn(async cx => {
+      const listing = await hc(["machine", "ls", "--json"]).then(answer => (answer.code === 0 ? answer.stdout : ""), () => "");
+      this.local = localMachines(listing);
       cx.notify();
     });
     cx.spawn(async cx => {
       for (;;) {
         if ((await nextCommand()) === HIDDEN) {
           this.entered = false;
+          this.hidden = true;
+          this.session?.hide();
+          this.follow.reset();
+          this.jump = false;
+          this.anchor = undefined;
           cx.notify();
         }
       }
     });
+    cx.timer.every(SCROLL_POLL_MS, cx => this.watchScroll(cx));
+  }
+
+  override close(): void {
+    this.session?.hide();
+    this.scroll?.release();
   }
 
   /**
@@ -41,6 +98,10 @@ export default class ChatView extends View {
    * @param {Context} cx - The context of the layout event.
    */
   private reveal(cx: Context): void {
+    if (this.hidden) {
+      this.hidden = false;
+      cx.notify();
+    }
     if (this.entered) return;
     cx.timer.after(ENTER_DELAY_MS, cx => {
       this.entered = true;
@@ -48,29 +109,179 @@ export default class ChatView extends View {
     });
   }
 
+  /**
+   * Runs when the session's state changed because something finished: starts the entrance of the turns that arrived,
+   * keeps the area at the newest row, or at the turn the person was at when earlier turns came in, and asks for a redraw.
+   *
+   * @param {AsyncContext} cx - The view's context.
+   */
+  private sessionChanged(cx: AsyncContext): void {
+    const state = this.session?.state();
+    if (state?.kind === "conversation") {
+      this.startEntrance(state, cx);
+      this.keepPlace(state);
+    } else {
+      this.follow.reset();
+      this.jump = false;
+    }
+    cx.notify();
+  }
+
+  /** Starts the entrance of the turns that arrived, once, a moment after they were drawn at their start. */
+  private startEntrance(state: Extract<SessionState, { kind: "conversation" }>, cx: AsyncContext): void {
+    const entering = this.arrivals.observe(state.turns.map(turn => turn.id), state.epoch);
+    if (entering.size === 0 || this.entranceScheduled) return;
+    this.entranceScheduled = true;
+    cx.timer.after(ENTER_DELAY_MS, cx => {
+      this.entranceScheduled = false;
+      this.arrivals.start();
+      cx.notify();
+    });
+  }
+
+  /** Keeps the area at the newest row when it follows it, or at the turn the person was at when earlier turns came in. */
+  private keepPlace(state: Extract<SessionState, { kind: "conversation" }>): void {
+    if (state.epoch !== this.epoch) {
+      this.epoch = state.epoch;
+      if (this.anchor === undefined) this.follow.reset();
+      else if (!this.follow.pinned) this.scroll?.scroll_to_item(Math.max(0, state.turns.length - this.anchor));
+      this.anchor = undefined;
+    } else if (state.earlier !== "loading") {
+      this.anchor = undefined;
+    }
+    if (this.follow.pinned) this.scroll?.scroll_to_item(state.turns.length);
+  }
+
+  /** Looks at the scroll area: pins it to the newest row, shows the jump button and asks for earlier turns at the top. */
+  private watchScroll(cx: AsyncContext): void {
+    const state = this.session?.state();
+    const scroll = this.scroll;
+    if (this.hidden || scroll === undefined || state?.kind !== "conversation") return;
+    const decision = this.follow.sample(
+      { offset: scroll.offset().y, viewport: scroll.viewport_size().height, content: scroll.content_size().height },
+      state.earlier === "available",
+    );
+    if (decision.scrollToBottom) scroll.scroll_to_item(state.turns.length);
+    if (decision.askEarlier) {
+      this.anchor = state.turns.length;
+      this.session?.loadEarlier();
+    }
+    if (decision.jump !== this.jump) {
+      this.jump = decision.jump;
+      cx.notify();
+    }
+  }
+
+  private jumpToLatest(cx: Context): void {
+    const state = this.session?.state();
+    this.follow.jumped();
+    this.jump = false;
+    if (state?.kind === "conversation") this.scroll?.scroll_to_item(state.turns.length);
+    cx.notify();
+  }
+
   render(): Element {
     const palette = new Palette(theme());
-    const state = chatStateOf({ focus: focused(), agents: agents(), panes: panes(), agentPrograms: this.agentPrograms });
+    const chat = chatStateOf({ focus: focused(), agents: agents(), panes: panes(), agentPrograms: this.agentPrograms });
+    const live = terminals().map(row => ({ address: String(row["address"]), turn: row["turn"], program: row["program"] }));
+    const shown = shownTerminalOf({ focus: focused(), agents: agents(), panes: panes(), terminals: live, local: this.local });
+    this.session?.observe({ shown: this.hidden ? undefined : shown, open: new Set(live.map(row => row.address)) });
+    const view: SessionState = this.session?.state() ?? { kind: "no-conversation" };
+    this.zoom = Number(settings()["zoom"] ?? 1) || 1;
     return v_flex().id("chat-root").size_full().bg(palette.get("background")).text_color(palette.get("foreground"))
       .on_size_change((_size, cx) => this.reveal(cx))
       .child(
-        v_flex().id("chat-content").flex_1().relative().items_center().justify_center().px(SIDE_PADDING)
+        v_flex().id("chat-content").flex_1().min_h(0).relative()
           .opacity(this.entered ? 1 : 0).top(this.entered ? 0 : ENTER_RISE)
           .transition("opacity", ENTER).transition("top", ENTER)
-          .child(v_flex().w_full().max_w(CONTENT_WIDTH).items_center().gap(10).children(this.content(state, palette))),
+          .child(view.kind === "conversation" ? this.conversation(view, chat, palette) : this.message(view, chat, palette)),
       );
   }
 
-  private content(state: ChatState, palette: Palette): Element[] {
+  /** What the chat says when there is no conversation to draw: the agent, a headline, a hint and the way back to the terminal. */
+  private message(view: SessionState, chat: ChatState, palette: Palette): Element {
     const rows: Element[] = [];
-    if (state.kind === "unlinked") rows.push(this.agentRow(state, palette));
-    rows.push(div().text_size(BODY_TEXT).child(state.headline));
-    if (state.kind === "unlinked") rows.push(div().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(state.hint));
-    rows.push(this.terminalButton(state, palette));
-    return rows;
+    if (chat.kind === "unlinked") rows.push(this.agentRow(chat, palette));
+    const { headline, hint } = this.wording(view, chat);
+    rows.push(div().text_size(BODY_TEXT).child(headline));
+    if (hint !== undefined) rows.push(div().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(hint));
+    rows.push(this.terminalButton(chat, palette, 6));
+    return v_flex().size_full().items_center().justify_center().px(SIDE_PADDING)
+      .child(v_flex().w_full().max_w(CONTENT_WIDTH).items_center().gap(10).children(rows));
   }
 
-  private agentRow(state: Extract<ChatState, { kind: "unlinked" }>, palette: Palette): Element {
+  private wording(view: SessionState, chat: ChatState): { headline: string; hint: string | undefined } {
+    switch (view.kind) {
+      case "cant-tell":
+      case "unsupported":
+      case "failed":
+      case "stopped":
+        return { headline: view.text, hint: view.hint };
+      case "finding":
+        return { headline: FINDING_HEADLINE, hint: undefined };
+      case "no-conversation":
+      case "conversation":
+        return { headline: chat.headline, hint: chat.kind === "unlinked" ? chat.hint : undefined };
+    }
+  }
+
+  /** The agent's header and, under it, the conversation in a scroll area that follows its newest row. */
+  private conversation(view: Extract<SessionState, { kind: "conversation" }>, chat: ChatState, palette: Palette): Element {
+    const env: DrawEnv = {
+      palette,
+      mono: String(settings()["font_family"] ?? ""),
+      disclosure: this.disclosure,
+      mounted: this.mounted,
+      heights: this.heights,
+      entering: this.arrivals.entering,
+      toggle: (row, cx) => {
+        this.disclosure.toggle(row);
+        cx.notify();
+      },
+      measured: (id, height, cx) => {
+        const measured = Math.round((height / this.zoom) * 2) / 2;
+        if (this.heights.get(id) === measured) return;
+        this.heights.set(id, measured);
+        cx.notify();
+      },
+    };
+    const turns = this.rowModel.of(view.turns).map(turn => drawTurn(env, turn));
+    const area = v_flex().id(SCROLL_AREA).size_full().items_center().px(SIDE_PADDING).pt(SPACE.large).pb(SPACE.medium).gap(SPACE.section).overflow_y_scrollbar();
+    const tracked = this.scroll === undefined ? area : area.track_scroll(this.scroll);
+    const content: Element[] = turns.length === 0
+      ? [div().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(EMPTY_CONVERSATION)]
+      : turns;
+    return v_flex().size_full()
+      .child(this.header(chat, palette))
+      .children(view.notice === undefined ? [] : [div().w_full().px(SIDE_PADDING).py(6).text_size(LABEL_TEXT).text_color(palette.get("blocked")).child(view.notice)])
+      .child(
+        v_flex().relative().flex_1().min_h(0)
+          .child(tracked.children(content).child(div().id("chat-bottom").w_full().h(1).flex_shrink_0()))
+          .child(this.jumpButton(palette)),
+      );
+  }
+
+  private header(chat: ChatState, palette: Palette): Element {
+    return h_flex().w_full().h(HEADER_HEIGHT).px(SIDE_PADDING).flex_shrink_0().items_center().justify_between()
+      .border_b(1).border_color(palette.get("border"))
+      .child(chat.kind === "unlinked" ? this.agentRow(chat, palette) : div().text_size(BODY_TEXT).font_medium().child("Conversation"))
+      .child(this.terminalButton(chat, palette, 0));
+  }
+
+  /** The button that fades in once the person scrolled up and takes them back to the newest row. */
+  private jumpButton(palette: Palette): Element {
+    const visible = this.jump;
+    return h_flex().absolute().bottom(JUMP_BOTTOM).left_0().right_0().justify_center().child(
+      h_flex().id("chat-jump").h(JUMP_HEIGHT).px(14).gap(6).items_center().rounded_full()
+        .bg(palette.get("raised")).border(1).border_color(palette.get("border"))
+        .opacity(visible ? 1 : 0).transition("opacity", ENTER)
+        .when(visible, button => button.cursor_pointer().hover(style => style.bg(palette.get("hover"))).on_click((_event, cx) => this.jumpToLatest(cx)))
+        .child(svg("mods/chat-view/arrow-down.svg").size(14).text_color(palette.get("muted")))
+        .child(div().text_size(LABEL_TEXT).font_medium().child("Latest")),
+    );
+  }
+
+  private agentRow(state: Unlinked, palette: Palette): Element {
     const row = h_flex().items_center().gap(8)
       .child(svg("mods/chat-view/bot.svg").size(16).text_color(palette.get("muted")));
     if (state.status !== undefined) row.child(this.statusDot(state.status, palette));
@@ -85,8 +296,8 @@ export default class ChatView extends View {
     return status === "working" ? dot.loop("opacity", PULSE) : dot;
   }
 
-  private terminalButton(state: ChatState, palette: Palette): Element {
-    return h_flex().id("chat-terminal").h(BUTTON_HEIGHT).px(12).gap(6).mt(6).items_center().rounded_full().cursor_pointer()
+  private terminalButton(state: ChatState, palette: Palette, top: number): Element {
+    return h_flex().id("chat-terminal").h(BUTTON_HEIGHT).px(12).gap(6).mt(top).items_center().rounded_full().cursor_pointer()
       .bg(palette.get("raised")).text_color(palette.get("foreground"))
       .hover(style => style.bg(palette.get("hover")))
       .on_click(() => run("chat.toggle"))

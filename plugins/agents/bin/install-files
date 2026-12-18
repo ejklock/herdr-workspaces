@@ -187,7 +187,7 @@ sh "$root/bin/plugin/install-files" "$plugin" --offer-check \
   --from "$root/build/agents/mods" \
   --built "chat/chat/main.js chat/look/palette.js chat-view/chat-view/main.js chat-view/chat-view/state.js chat-view/look/palette.js usage/usage/main.js usage/port/snapshot.js usage/reader/read.js" \
   --mod "chat chat look" \
-  --mod "chat-view chat-view look" \
+  --mod "chat-view chat-view look adapters/claude-code bind follow helper port reader" \
   --mod "usage usage port reader" \
   -- "$@"
 
