@@ -204,9 +204,9 @@ function listUnder(text, key) {
   return items;
 }
 
-test("helper.yml runs on pull requests and on pushes to main that touch the helper or the workflow", () => {
+test("helper.yml runs on pull requests and on pushes to main that touch the helper, the plugin's helper runner or its tests, or the workflow", () => {
   const triggers = helperSection("on");
-  const paths = ["plugins/agents/helper/**", ".github/workflows/helper.yml"];
+  const paths = ["plugins/agents/helper/**", "plugins/agents/src/helper/**", "plugins/agents/tests/helper/**", ".github/workflows/helper.yml"];
   const pullRequest = triggers.slice(triggers.indexOf("  pull_request:"), triggers.indexOf("  push:"));
   const push = triggers.slice(triggers.indexOf("  push:"));
   assert.ok(pullRequest.startsWith("  pull_request:") && push.startsWith("  push:"), "both triggers are there");
@@ -236,6 +236,23 @@ test("helper.yml checks the repository out without leaving the token in its git 
   assert.match(helperSection("jobs"), /uses: actions\/checkout@[0-9a-f]{40} # v\d[\d.]*\n\s+with:\n\s+persist-credentials: false\n/);
 });
 
+// The text of one job of helper.yml: from its `  name:` line to the next job or the end of the file.
+function helperJob(name) {
+  const lines = helperSection("jobs").split("\n");
+  const start = lines.findIndex(line => line === `  ${name}:`);
+  assert.notEqual(start, -1, `helper.yml has no ${name} job`);
+  const length = lines.slice(start + 1).findIndex(line => /^ {2}\S/.test(line));
+  return lines.slice(start, length === -1 ? undefined : start + 1 + length).join("\n");
+}
+
+test("helper.yml runs the install scripts for a Windows machine for real on windows-2025, with the plugin's own test file", () => {
+  const job = helperJob("windows-scripts");
+  assert.match(job, /^ {4}runs-on: windows-2025$/m);
+  assert.match(job, /^ {8}run: node --test --test-timeout=\d+ plugins\/agents\/tests\/helper\/windows-scripts\.test\.ts$/m);
+  assert.match(job, /uses: actions\/setup-node@[0-9a-f]{40} # v\d[\d.]*\n\s+with:\n\s+node-version: 26\n/);
+  assert.match(job, /uses: actions\/checkout@[0-9a-f]{40} # v\d[\d.]*\n\s+with:\n\s+persist-credentials: false\n/);
+  assert.doesNotMatch(job, /permissions:/);
+});
 test("helper.yml pins the same Rust version as the release workflow's helper job", () => {
   const version = text => text.match(/RUST_VERSION: "?([\d.]+)"?/)?.[1];
   assert.equal(version(helper), version(jobText("helper")));

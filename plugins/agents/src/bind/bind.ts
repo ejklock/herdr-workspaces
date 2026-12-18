@@ -1,7 +1,7 @@
 // Binds a Herdr terminal running Claude Code to its session and transcript, asking the reader helper on the terminal's
 // own machine, which answers only when the process's own session file and its start time agree.
 import { isClaudeCode, type Foreground } from "../adapters/claude-code/recognize.ts";
-import type { HelperRun, HelperRunners, HelperTarget } from "../helper/runner.ts";
+import { isWindowsAbsolutePath, type HelperRun, type HelperRunner, type HelperRunners, type HelperTarget, type MachineSystem } from "../helper/runner.ts";
 
 /** A Herdr terminal to bind: where its helper runs, what runs in its foreground and how many turns it has finished. */
 export type BindableTerminal = HelperTarget & { foreground: Foreground; turn: number };
@@ -14,8 +14,11 @@ export type Binding =
 /** How long one ask may take once the helper is installed on a slow or distant machine. */
 const ASK_TIMEOUT_MS = 5000;
 
-/** Linux's largest process id is 4194303 (2^22 - 1). */
+/** Linux's largest process id is 4194303 (2^22 - 1), and macOS's is smaller. */
 const PID_LIMIT = 4_194_304;
+
+/** A Windows process id is a 32-bit number. */
+const WINDOWS_PID_MAX = 4_294_967_295;
 
 const CANT_TELL_ANSWER = "can't tell";
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -23,7 +26,7 @@ const CONTROL_CHARACTER = /\p{Cc}/u;
 
 const cantTell = (reason: string): Binding => ({ kind: "cant-tell", reason });
 
-const isUsablePid = (pid: number): boolean => Number.isInteger(pid) && pid >= 1 && pid < PID_LIMIT;
+const isWholePid = (pid: number): boolean => Number.isInteger(pid) && pid >= 1 && pid <= WINDOWS_PID_MAX;
 
 /** How long a temporary failure is answered again from memory before the helper is asked once more. */
 const RETRY_AFTER_MS = 10_000;
@@ -50,24 +53,32 @@ const complaintOf = (stderr: string): string => {
   return first === "" ? "" : `: ${first}`;
 };
 
-/** Whether a path is absolute, holds no control character and names the session's own `<id>.jsonl`. */
-const isTranscriptOf = (sessionId: string, path: string): boolean =>
-  path.startsWith("/") && path.endsWith(`/${sessionId}.jsonl`) && !CONTROL_CHARACTER.test(path);
+/**
+ * Whether a path is absolute, holds no control character and names the session's own `<id>.jsonl`, written the way the
+ * machine's system writes paths: from a slash, with slashes, on a Unix machine or one whose system is not known; from a
+ * drive, with backslashes, on a Windows machine.
+ */
+const isTranscriptOf = (sessionId: string, path: string, system: MachineSystem | undefined): boolean => {
+  if (CONTROL_CHARACTER.test(path)) return false;
+  if (system === "windows") return isWindowsAbsolutePath(path) && path.endsWith(`\\${sessionId}.jsonl`);
+  return path.startsWith("/") && path.endsWith(`/${sessionId}.jsonl`);
+};
 
 /**
  * The binding a helper's `bind` answer states.
  *
  * @param {string} stdout - The two lines the helper printed: the session id, then the transcript's path.
+ * @param {MachineSystem | undefined} system - The system of the machine the helper ran on, when it is known.
  * @returns {Answer} Bound when the answer is exactly those two lines and they agree, and lasting; can't tell, lasting,
  *   when the helper says so; any other answer is a temporary can't tell that says why.
  */
-function answerOf(stdout: string): Answer {
+function answerOf(stdout: string, system: MachineSystem | undefined): Answer {
   const lines = (stdout.endsWith("\n") ? stdout.slice(0, -1) : stdout).split("\n");
   if (lines.length === 1 && lines[0] === CANT_TELL_ANSWER) {
     return { binding: cantTell("the helper could not tell which session the terminal is in"), lasting: true };
   }
   const [sessionId, transcript] = lines;
-  if (lines.length !== 2 || sessionId === undefined || transcript === undefined || !SESSION_ID.test(sessionId) || !isTranscriptOf(sessionId, transcript)) {
+  if (lines.length !== 2 || sessionId === undefined || transcript === undefined || !SESSION_ID.test(sessionId) || !isTranscriptOf(sessionId, transcript, system)) {
     return temporary("the helper's answer was not a session id and the path of its transcript");
   }
   return { binding: { kind: "bound", agent: "claude-code", sessionId, transcript }, lasting: true };
@@ -77,13 +88,14 @@ function answerOf(stdout: string): Answer {
  * What a helper run says about the terminal's session.
  *
  * @param {HelperRun} run - The runner's answer.
+ * @param {MachineSystem | undefined} system - The system of the machine the helper ran on, when it is known.
  * @returns {Answer} The answer the run's output states; a run that did not happen or did not succeed is a temporary
  *   can't tell, since the machine may answer next time.
  */
-function answerOfRun(run: HelperRun): Answer {
+function answerOfRun(run: HelperRun, system: MachineSystem | undefined): Answer {
   if (run.kind !== "ran") return temporary(run.message);
   if (run.code !== 0) return temporary(`the reader helper exited with code ${run.code}${complaintOf(run.stderr)}`);
-  return answerOf(run.stdout);
+  return answerOf(run.stdout, system);
 }
 
 /** Binds terminals to their Claude Code sessions, asking each terminal's helper once per pid and turn. */
@@ -117,8 +129,14 @@ export class TerminalBinder {
     const { foreground } = terminal;
     if (!isClaudeCode(foreground) || foreground === null) return cantTell("the terminal's foreground program is not Claude Code");
     const pid = foreground.pid;
-    if (!isUsablePid(pid)) return cantTell(`the foreground pid is not a process id the helper accepts: ${pid}`);
+    // Only a pid that Linux could not have given waits for the machine's system, so an ordinary pid is asked for at once.
+    const refused = !isWholePid(pid) || (pid >= PID_LIMIT && (await this.runnerOf(terminal).system?.()) !== "windows");
+    if (refused) return cantTell(`the foreground pid is not a process id the helper accepts: ${pid}`);
     return this.kept(terminal, pid) ?? this.askAndKeep(terminal, pid);
+  }
+
+  private runnerOf(terminal: BindableTerminal): HelperRunner {
+    return this.runners.runnerFor({ terminal: terminal.terminal, machine: terminal.machine, local: terminal.local });
   }
 
   /** The answer kept for this terminal, pid and turn that still holds; undefined when the helper is to be asked. */
@@ -148,10 +166,10 @@ export class TerminalBinder {
   }
 
   private async ask(terminal: BindableTerminal, pid: number): Promise<Answer> {
-    const target: HelperTarget = { terminal: terminal.terminal, machine: terminal.machine, local: terminal.local };
     try {
-      const run = await this.runners.runnerFor(target).run(["bind", String(pid)], { timeout: ASK_TIMEOUT_MS });
-      return answerOfRun(run);
+      const runner = this.runnerOf(terminal);
+      const run = await runner.run(["bind", String(pid)], { timeout: ASK_TIMEOUT_MS });
+      return answerOfRun(run, await runner.system?.());
     } catch (error) {
       return temporary(`the reader helper could not be run: ${error instanceof Error ? error.message : String(error)}`);
     }

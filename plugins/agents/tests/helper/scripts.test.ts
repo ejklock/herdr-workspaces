@@ -76,7 +76,7 @@ function stockTools(folder: string, hashTools: string[]) {
   const uname = join(folder, "uname");
   writeFileSync(
     uname,
-    `#!/bin/sh\ncase "$1" in -s) printf '%s\\n' "\${FAKE_UNAME_S-Linux}" ;; -m) printf '%s\\n' "\${FAKE_UNAME_M-x86_64}" ;; esac\n`,
+    `#!/bin/sh\nanswer=\nfor flag in "$@"; do\n  case "$flag" in -s) part="\${FAKE_UNAME_S-Linux}" ;; -m) part="\${FAKE_UNAME_M-x86_64}" ;; esac\n  answer="\${answer:+$answer }$part"\ndone\nprintf '%s\\n' "$answer"\n`,
   );
   chmodSync(uname, 0o755);
 }
@@ -399,13 +399,14 @@ describe("the runner against a machine that runs the scripts for real", () => {
     writeFileSync(join(folder, "manifest.json"), JSON.stringify({ version: VERSION, binaries }));
   }
 
-  /** The host: exec runs `sh` for real on the scratch home; hc put copies the file into the landing folder. */
+  /** The host: exec runs `sh` for real on the scratch home, and answers `uname` as the scratch machine's; hc put copies the file into the landing folder. */
   function host(cpu = "x86_64"): HelperHost {
     return {
-      exec: (_command, args = []) =>
+      exec: (command, args = []) =>
         new Promise(resolve => {
           const env = { HOME: home, PATH: tools, FAKE_UNAME_S: "Linux", FAKE_UNAME_M: cpu };
-          execFile("/bin/sh", args, { env }, (error, stdout, stderr) => {
+          const [program, programArgs] = command === "uname" ? [join(tools, "uname"), args] : ["/bin/sh", args];
+          execFile(program, programArgs, { env }, (error, stdout, stderr) => {
             resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, stdout, stderr });
           });
         }),

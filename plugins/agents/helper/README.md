@@ -283,3 +283,54 @@ manifest for the binaries `build/agents/helper/` holds: the musl target of the h
 (`rustup target add x86_64-unknown-linux-musl`), otherwise the host's target. `bin/build --manifest` rewrites only the
 manifest. `npm run install:files` in the agents plugin runs the build when cargo is on `PATH` and otherwise installs
 without a helper, saying so.
+
+## How the plugin runs it
+
+The plugin's helper runner (`plugins/agents/src/helper/runner.ts`) runs the helper once per call. On this computer it
+starts the binary the installer put in the app home, as a program of its own. On another machine it first checks the
+copy in the user's own folder, and when there is none (or it differs) sends the binary for that machine's system and CPU
+beside the terminal with `hc put`, checks its sha256 against the manifest, installs it and runs it. What the runner asks
+a machine for its system and CPU, and how it installs there, depends on the system.
+
+### On a Unix machine (Linux and macOS)
+
+`uname -s -m` is started as a program of its own, and the install, check and run are `sh -c` scripts, which take every
+value as an argument and never as text. The binary lives in `$HOME/.cache/herdr-workspaces/reader-helper/<version>-<first
+16 digits of its sha256>/reader-helper`, in folders that only the user can open.
+
+### On a Windows machine (x86-64)
+
+Nothing is run through a shell: `exec` starts a program directly, so the runner starts `powershell.exe` and the helper
+itself, never `cmd.exe` or `sh`.
+
+- **System and CPU.** `uname` is tried first; where it cannot start, fails, or is the Unix shell that comes with Git for
+  Windows (it answers `MINGW…`, `MSYS…` or `CYGWIN…`) or another Windows port (`Windows_NT`, `WindowsNT`), `powershell.exe` is asked for `$env:OS` and the operating
+  system's architecture. `Windows_NT X64` has the `x86_64-pc-windows-msvc` binary; any other answer, ARM64 included, is "can't
+  read conversations on this machine". Herdr's `hc` reports no system, which is why the runner asks.
+- **Passing values.** The script of every PowerShell exec is a constant text, given after `-Command`. PowerShell reads
+  everything after `-Command` as more script text, so a value (a path with a space or an apostrophe, a `$`, a backtick,
+  a leading dash) is never given as itself: each arrives as `v` and the hexadecimal digits of its UTF-8 bytes, which the
+  language reads as one plain word, and the script turns it back into text. A script prints a path the same way.
+- **Where it lives.** `%LOCALAPPDATA%\herdr-workspaces\reader-helper\<version>-<first 16 digits of its sha256>\reader-helper.exe`.
+  The install resets the access to the `reader-helper` folder and the version folder with `icacls /reset`, then gives each
+  `/inheritance:r /grant:r` for the user and SYSTEM only, both with full control inherited by what is inside.
+- **Check, one exec.** Prints the binary's path and exits 0 when none of the folders on the way or the file is a symlink or
+  junction, the owner is the user, SYSTEM or the administrators, the two folders have no entry but the user's and SYSTEM's
+  with inheritance off, the file has none but theirs, and `Get-FileHash` gives the sha256 the manifest lists. Otherwise it
+  exits 97 (not installed) or 99 (it could not tell, saying why on standard error). It writes nothing.
+- **Run, another exec.** The helper is started at the path the check printed, with the helper's arguments as they are. Later
+  runs start it at once, with no check, until a start fails, which asks for a check again. The time between the check and
+  the run is safe because only the user and SYSTEM can write the folder.
+- **Install, one exec after the send.** The landed path from `hc put --json` has to be a drive path (`C:\…` or `C:/…`, not
+  `C:name` or a UNC path). The script copies the landed file to a temporary name inside the restricted folder, checks the
+  copy with `Get-FileHash`, and moves it into place; then the helper is started as above. It exits 96 for another hash and
+  99 for a landed path that is no drive path, a link in the way, a folder of another user or a file it cannot write. The
+  landed file and the temporary file are removed in every case, and nothing is placed after a failure.
+
+The PowerShell and `icacls` commands are tested for real on `windows-2025` (job `windows-scripts` in
+`.github/workflows/helper.yml`, file `plugins/agents/tests/helper/windows-scripts.test.ts`, which a Unix machine skips):
+a matching hash installs and runs a stand-in program, a differing one is refused with nothing left, a folder or landing
+path with a space and an apostrophe works, a copy whose bytes changed or a folder opened to another account is replaced and
+closed again, a junction in the way is refused, and the folders list only the user and SYSTEM with no inherited entry.
+
+The plugin sends a pid above Linux's largest (4194303) to the helper only when the terminal's machine is a Windows one.

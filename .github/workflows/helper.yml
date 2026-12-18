@@ -5,17 +5,24 @@ name: Helper
 # token and creation time, so each runs its own binding tests only on its own system. The release
 # workflow runs the same tests again on every target before it builds the binaries. The steps run in bash, which the
 # Windows runner has, so one script serves the three systems.
+#
+# A second job runs the PowerShell and icacls commands that the plugin's helper runner sends to a Windows machine,
+# for real, on a Windows runner: no other system has them. It runs for a change to the runner or to its tests too.
 
 on:
   pull_request:
     paths:
       - "plugins/agents/helper/**"
+      - "plugins/agents/src/helper/**"
+      - "plugins/agents/tests/helper/**"
       - ".github/workflows/helper.yml"
   push:
     branches:
       - main
     paths:
       - "plugins/agents/helper/**"
+      - "plugins/agents/src/helper/**"
+      - "plugins/agents/tests/helper/**"
       - ".github/workflows/helper.yml"
 
 permissions:
@@ -54,3 +61,21 @@ jobs:
       - name: Test the crate
         working-directory: plugins/agents/helper
         run: cargo test --locked
+
+  windows-scripts:
+    name: install scripts (windows-2025)
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 26
+
+      - name: Run the install scripts the plugin sends to a Windows machine
+        run: node --test --test-timeout=120000 plugins/agents/tests/helper/windows-scripts.test.ts
