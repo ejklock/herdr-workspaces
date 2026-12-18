@@ -1,13 +1,14 @@
 //! `follow`: the whole new lines of transcripts, filtered by the reference rules, with their byte ranges.
 //!
 //! Output records, tab separated, one per line:
-//! `L <index> <start> <end> <text>` a delivered line (`end` is the byte after its newline);
+//! `L <index> <start> <end> <text>` a delivered line (`end` is the byte after its newline); a line dropped as
+//! bookkeeping that has a string `uuid` is delivered as a stub of its `type`, `uuid`, `parentUuid` and `logicalParentUuid`;
 //! `F <index> <next> <size> <more> <first>` where a file continues, the size seen, whether the budget stopped it
 //! (1 or 0) and where its first whole line starts (empty: none);
 //! `S <index> <size>` the file is shorter than the offset asked.
 
 use crate::args::{Root, Transcript, Where};
-use crate::elide::{self, Scan};
+use crate::elide;
 use crate::failure::Failure;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
@@ -69,12 +70,8 @@ fn look(index: usize, mut file: File, at: &Where, budget: u64, out: &mut impl Wr
         }
         looked += 1;
         first.get_or_insert(start);
-        let scan = elide::scan(&line);
-        if scan.as_ref().is_some_and(|found| elide::is_bookkeeping(&line, found)) {
-            continue;
-        }
-        deliver(out, index, &line, scan.as_ref(), start, end)?;
-        delivered += elide::elided_len(&line, scan.as_ref(), start) as u64 + 1;
+        let Some(length) = deliver(out, index, &line, start, end)? else { continue };
+        delivered += length as u64 + 1;
         if delivered >= budget {
             more = true;
             break;
@@ -87,14 +84,30 @@ fn look(index: usize, mut file: File, at: &Where, budget: u64, out: &mut impl Wr
     Ok(looked > 0)
 }
 
-fn deliver(out: &mut impl Write, index: usize, line: &[u8], scan: Option<&Scan>, start: u64, end: u64) -> Result<(), Failure> {
+/// Writes the record of one line: the line with its references, the stub of a bookkeeping line that has a `uuid`, or
+/// nothing for a bookkeeping line that has none. Answers the length of what it wrote without the record's head and
+/// newline, which the budget counts; none when nothing was written.
+fn deliver(out: &mut impl Write, index: usize, line: &[u8], start: u64, end: u64) -> Result<Option<usize>, Failure> {
+    let scan = elide::scan(line);
+    if let Some(found) = scan.as_ref().filter(|found| elide::is_bookkeeping(line, found)) {
+        return deliver_stub(out, index, elide::link_stub(line, found), start, end);
+    }
     write!(out, "L\t{index}\t{start}\t{end}\t")?;
-    match scan {
+    match &scan {
         Some(found) => elide::write_elided(out, line, found, start)?,
         None => out.write_all(line)?,
     }
     out.write_all(b"\n")?;
-    Ok(())
+    Ok(Some(elide::elided_len(line, scan.as_ref(), start)))
+}
+
+/// Writes the record of a stub, if the dropped line left one; answers its length.
+fn deliver_stub(out: &mut impl Write, index: usize, stub: Option<Vec<u8>>, start: u64, end: u64) -> Result<Option<usize>, Failure> {
+    let Some(stub) = stub else { return Ok(None) };
+    write!(out, "L\t{index}\t{start}\t{end}\t")?;
+    out.write_all(&stub)?;
+    out.write_all(b"\n")?;
+    Ok(Some(stub.len()))
 }
 
 /// Looks at every wanted file; when every position is a line start and nothing is new, waits up to `seconds` for a

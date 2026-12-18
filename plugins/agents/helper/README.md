@@ -35,7 +35,13 @@ The answer is tab-separated records, one per line:
 
 The filter reads text and never parses a value, so the bytes it keeps are the file's. It drops lines whose `type` is
 bookkeeping (`api-request`, `api-request-blob`, `api-request-route`, `api-request-shape`, `atis-latch`, `last-prompt`,
-`queue-operation`, `tools-used`) and `attachment` lines of nine known context kinds; it replaces a base64 image part by
+`queue-operation`, `tools-used`) and `attachment` lines of nine known context kinds, but a dropped line whose top-level
+`uuid` is a string leaves a stub with the line's byte range: `{"type":…,"uuid":…,"parentUuid":…,"logicalParentUuid":…}`,
+each key only when the line has it (a null `parentUuid` or `logicalParentUuid` stays null; a value that is neither text nor
+null, or text over 128 bytes, is left out, and a `uuid` that is not text or is over 128 bytes drops the line whole). The
+lines after a dropped one name it as their parent, so the stub keeps them in their chain; it never holds the line's
+content, and the budget counts its own size. A dropped line with no top-level `uuid` (`api-request`, `last-prompt`) leaves
+nothing. It replaces a base64 image part by
 `{"image":{"line","start","end","media_type","bytes"}}` with the byte range of the data (`image` reads it back), and any
 other string over 64 KiB by `{"elided":{"line","start","end","bytes"}}`. A line with an unterminated string is
 delivered unchanged.

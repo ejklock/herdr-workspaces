@@ -738,6 +738,106 @@ fn follow_drops_every_bookkeeping_type_and_keeps_the_conversation() {
     assert!(text.contains(&format!("F\t0\t{}\t{}\t0\t0\n", data.len(), data.len())), "{text}");
 }
 
+/// The delivered lines of an answer as `(start, end, text)`.
+fn delivered(text: &str) -> Vec<(u64, u64, String)> {
+    text.lines()
+        .filter(|line| line.starts_with("L\t"))
+        .map(|line| {
+            let fields: Vec<&str> = line.splitn(5, '\t').collect();
+            (fields[2].parse().expect("a start"), fields[3].parse().expect("an end"), fields[4].to_string())
+        })
+        .collect()
+}
+
+#[test]
+fn follow_keeps_a_stub_of_each_dropped_line_that_has_a_uuid_and_drops_the_rest_whole() {
+    let scratch = Scratch::new();
+    let lines = [
+        // dropped with a uuid: a stub with the line's own range, fields in a fixed order, whatever the order they were written in
+        "{\"uuid\":\"a1\",\"parentUuid\":\"p1\",\"type\":\"attachment\",\"attachment\":{\"type\":\"environment\",\"uuid\":\"inner\"}}",
+        // a null parent stays null
+        "{\"type\":\"attachment\",\"uuid\":\"a2\",\"parentUuid\":null,\"attachment\":{\"type\":\"date\"}}",
+        // the logical parent of a boundary is kept
+        "{\"type\":\"queue-operation\",\"uuid\":\"a3\",\"parentUuid\":\"p3\",\"logicalParentUuid\":\"l3\"}",
+        // a parent that is neither text nor null is not kept
+        "{\"type\":\"attachment\",\"uuid\":\"a4\",\"parentUuid\":7,\"attachment\":{\"type\":\"model\"}}",
+        // a uuid that is not text, and no uuid at the top level: dropped whole
+        "{\"type\":\"attachment\",\"uuid\":42,\"parentUuid\":\"p5\",\"attachment\":{\"type\":\"model\"}}",
+        "{\"type\":\"attachment\",\"attachment\":{\"type\":\"model\",\"uuid\":\"inner\"}}",
+        "{\"type\":\"api-request\",\"sessionId\":\"s\"}",
+        // a line that is kept is not stubbed
+        "{\"type\":\"user\",\"uuid\":\"k1\",\"parentUuid\":\"a1\"}",
+    ];
+    let data: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    let (root, path) = transcript(&scratch, data.as_bytes());
+    let text = follow(&root, 0, 4 << 20, &[(&path, "0")]).text();
+    let got = delivered(&text);
+    let expected = [
+        "{\"type\":\"attachment\",\"uuid\":\"a1\",\"parentUuid\":\"p1\"}",
+        "{\"type\":\"attachment\",\"uuid\":\"a2\",\"parentUuid\":null}",
+        "{\"type\":\"queue-operation\",\"uuid\":\"a3\",\"parentUuid\":\"p3\",\"logicalParentUuid\":\"l3\"}",
+        "{\"type\":\"attachment\",\"uuid\":\"a4\"}",
+        lines[7],
+    ];
+    assert_eq!(got.iter().map(|(_, _, text)| text.as_str()).collect::<Vec<_>>(), expected, "{text}");
+    let mut start = 0;
+    let ranges: Vec<(u64, u64)> = lines.iter().map(|line| {
+        let range = (start, start + line.len() as u64 + 1);
+        start = range.1;
+        range
+    }).collect();
+    assert_eq!(got.iter().map(|(from, to, _)| (*from, *to)).collect::<Vec<_>>(), [ranges[0], ranges[1], ranges[2], ranges[3], ranges[7]]);
+}
+
+#[test]
+fn follow_keeps_an_id_of_128_bytes_in_a_stub_and_leaves_out_one_of_129() {
+    let scratch = Scratch::new();
+    let (kept, long) = ("k".repeat(128), "l".repeat(129));
+    let attachment = "\"attachment\":{\"type\":\"date\"}";
+    let lines = [
+        format!("{{\"type\":\"attachment\",\"uuid\":\"{kept}\",\"parentUuid\":\"{kept}\",\"logicalParentUuid\":\"{kept}\",{attachment}}}"),
+        format!("{{\"type\":\"attachment\",\"uuid\":\"{long}\",\"parentUuid\":\"p\",{attachment}}}"),
+        format!("{{\"type\":\"attachment\",\"uuid\":\"u3\",\"parentUuid\":\"{long}\",\"logicalParentUuid\":\"{long}\",{attachment}}}"),
+    ];
+    let data: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    let (root, path) = transcript(&scratch, data.as_bytes());
+    let text = follow(&root, 0, 4 << 20, &[(&path, "0")]).text();
+    let got: Vec<String> = delivered(&text).into_iter().map(|(_, _, text)| text).collect();
+    let expected = [
+        format!("{{\"type\":\"attachment\",\"uuid\":\"{kept}\",\"parentUuid\":\"{kept}\",\"logicalParentUuid\":\"{kept}\"}}"),
+        "{\"type\":\"attachment\",\"uuid\":\"u3\"}".to_string(),
+    ];
+    assert_eq!(got, expected, "a uuid of 129 bytes drops its line whole, and a longer parent is left out of the stub");
+}
+
+#[test]
+fn follow_never_puts_the_content_of_a_dropped_line_in_its_stub() {
+    let scratch = Scratch::new();
+    let body = "x".repeat(300_000);
+    let line = format!("{{\"type\":\"attachment\",\"uuid\":\"a1\",\"parentUuid\":\"p1\",\"attachment\":{{\"type\":\"prompt_snapshot\",\"systemPrompt\":\"{body}\"}}}}\n");
+    let (root, path) = transcript(&scratch, line.as_bytes());
+    let text = follow(&root, 0, 4 << 20, &[(&path, "0")]).text();
+    let got = delivered(&text);
+    assert_eq!(got.len(), 1, "{}", &text[..text.len().min(300)]);
+    assert!(got[0].2.len() < 300, "the stub is {} bytes", got[0].2.len());
+    assert!(!text.contains("xxxx") && !text.contains("systemPrompt"));
+}
+
+#[test]
+fn follow_counts_a_stub_in_the_budget_and_stops_after_the_one_that_crosses_it() {
+    let scratch = Scratch::new();
+    let line = |n: u32| format!("{{\"type\":\"attachment\",\"uuid\":\"a{n}\",\"parentUuid\":\"p\",\"attachment\":{{\"type\":\"date\",\"note\":\"a longer text than the stub\"}}}}\n");
+    let data: String = (1..=3).map(line).collect();
+    let (root, path) = transcript(&scratch, data.as_bytes());
+    let stub = "{\"type\":\"attachment\",\"uuid\":\"a1\",\"parentUuid\":\"p\"}".len() as u64 + 1;
+    let crossing = follow(&root, 0, 2 * stub, &[(&path, "0")]).text();
+    assert_eq!(delivered(&crossing).len(), 2, "{crossing}");
+    assert!(crossing.ends_with(&format!("F\t0\t{}\t{}\t1\t0\n", 2 * line(1).len(), data.len())), "{crossing}");
+    let one_byte_more = follow(&root, 0, 2 * stub + 1, &[(&path, "0")]).text();
+    assert_eq!(delivered(&one_byte_more).len(), 3, "{one_byte_more}");
+    assert!(one_byte_more.ends_with(&format!("F\t0\t{}\t{}\t1\t0\n", data.len(), data.len())), "{one_byte_more}");
+}
+
 #[test]
 fn follow_answers_tail_and_before_windows_at_once_and_drops_the_record_the_window_began_inside() {
     let scratch = Scratch::new();
