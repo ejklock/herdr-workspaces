@@ -34,6 +34,9 @@ const compiledFiles = {
 // A folder holding this package's manifest and what a release builds: each plugin's mods under build/<plugin>/mods
 // (the tracked files beside compiled output, with the files a package must drop), a helper crate left in the plugin and
 // a helper build for the given targets, so the listing shows what ships without a build being made in the checkout.
+// The binary's file name in a target's folder: a Windows build is an .exe.
+const helperFile = target => (target.endsWith("-windows-msvc") ? "reader-helper.exe" : "reader-helper");
+
 function packageWithBuild(targets = ["x86_64-unknown-linux-musl", "aarch64-apple-darwin"]) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "package-test-")));
   copyFileSync(join(repo, "package.json"), join(dir, "package.json"));
@@ -44,7 +47,7 @@ function packageWithBuild(targets = ["x86_64-unknown-linux-musl", "aarch64-apple
   }
   for (const path of ["src/main.rs", "tests/cli.rs", "target/release/reader-helper", "Cargo.toml", "Cargo.lock", "README.md", "bin/build", "dist/old/reader-helper"]) write(dir, `plugins/agents/helper/${path}`);
   write(dir, "build/agents/helper-target/x86_64-unknown-linux-musl/release/reader-helper");
-  for (const target of targets) write(dir, `build/agents/helper/${target}/reader-helper`, "binary");
+  for (const target of targets) write(dir, `build/agents/helper/${target}/${helperFile(target)}`, "binary");
   write(dir, "build/agents/helper/manifest.json", "{}");
   return dir;
 }
@@ -139,6 +142,17 @@ test("the npm package carries the reader helper's built binaries and manifest an
       "build/agents/helper/x86_64-unknown-linux-musl/reader-helper",
     ]);
     assert.deepEqual(paths.filter(path => /^plugins\/agents\/helper\//.test(path)), []);
+  });
+});
+
+test("the npm package carries the Windows target's reader-helper.exe beside the other binaries", () => {
+  const targets = ["x86_64-unknown-linux-musl", "x86_64-pc-windows-msvc"];
+  withPackage(targets, paths => {
+    assert.deepEqual(paths.filter(path => path.startsWith("build/agents/helper")).sort(), [
+      "build/agents/helper/manifest.json",
+      "build/agents/helper/x86_64-pc-windows-msvc/reader-helper.exe",
+      "build/agents/helper/x86_64-unknown-linux-musl/reader-helper",
+    ]);
   });
 });
 

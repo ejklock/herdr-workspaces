@@ -7,7 +7,8 @@
 //! | link to a transcript inside  | a link to another transcript of the same root                  | read as the transcript it points to  |
 //! | `..` in a path               | a path whose `..` resolves inside the root                     | exit 2, nothing printed              |
 //! | folder link outside          | a folder that is a link to a folder outside the root           | exit 3, nothing printed              |
-//! | link to a non-transcript    | a transcript path linked to `notes.txt` inside the root        | exit 3, nothing printed              |
+//! | folder junction outside      | a folder that is a Windows junction to a folder outside the root | exit 3, nothing printed            |
+//! | link to a non-transcript     | a transcript path linked to `notes.txt` inside the root        | exit 3, nothing printed              |
 //! | named pipe                   | a transcript path that is a FIFO                               | exit 3 within a second               |
 //! | kill guard                   | a started child whose holder panics under `catch_unwind`       | the child's pid is gone afterwards   |
 //! | missing / wrong name         | no such transcript; a name that is not `<uuid>.jsonl`          | exit 3; exit 2                       |
@@ -22,8 +23,9 @@
 //! | bind environment cap         | the config folder's variable past 1 MiB of environment         | not read: "can't tell"               |
 
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::symlink;
-use std::path::{Path, PathBuf};
+use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
@@ -33,6 +35,18 @@ const OTHER_SESSION: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const BIN: &str = env!("CARGO_BIN_EXE_reader-helper");
 const FIRST_LINE: &str = "{\"a\":1}\n";
 const SECRET_LINE: &str = "{\"secret\":\"outside-the-root\"}\n";
+
+/// A symlink at `link` to `target`, which is a file or a folder: on Windows the kind of link follows what the target is.
+#[cfg(windows)]
+fn symlink(target: impl AsRef<Path>, link: impl AsRef<Path>) -> std::io::Result<()> {
+    use std::os::windows::fs::{symlink_dir, symlink_file};
+    if target.as_ref().is_dir() { symlink_dir(target, link) } else { symlink_file(target, link) }
+}
+
+/// `text` with each `/` written as the system's own separator, for a path built from parts.
+fn native(text: &str) -> String {
+    text.replace('/', MAIN_SEPARATOR_STR)
+}
 
 struct Scratch(PathBuf);
 
@@ -175,9 +189,9 @@ fn paths_a_path_with_dot_dot_that_resolves_inside_the_root_is_not_an_allowed_sha
     let scratch = Scratch::new();
     let (root, _) = transcript(&scratch, FIRST_LINE);
     for path in [
-        format!("{root}/-work/../-work/{SESSION}.jsonl"),
-        format!("{root}/-work/{SESSION}/../{SESSION}.jsonl"),
-        format!("{root}/-work/../{SESSION}.jsonl"),
+        native(&format!("{root}/-work/../-work/{SESSION}.jsonl")),
+        native(&format!("{root}/-work/{SESSION}/../{SESSION}.jsonl")),
+        native(&format!("{root}/-work/../{SESSION}.jsonl")),
     ] {
         for args in [vec!["follow", root.as_str(), "0", "1000", path.as_str(), "0"], vec!["usage", root.as_str(), path.as_str(), "0"], vec!["image", root.as_str(), path.as_str(), "0", "4"]] {
             let result = run(&args);
@@ -192,7 +206,24 @@ fn paths_a_folder_that_is_a_symlink_outside_the_root_exits_3_with_nothing_printe
     let (root, _) = transcript(&scratch, FIRST_LINE);
     outside_with_secret(&outside);
     symlink(outside.path(), scratch.path().join("-link")).expect("the folder symlink is created");
-    let path = format!("{root}/-link/{SESSION}.jsonl");
+    let path = native(&format!("{root}/-link/{SESSION}.jsonl"));
+    for args in [vec!["follow", root.as_str(), "0", "1000", path.as_str(), "0"], vec!["usage", root.as_str(), path.as_str(), "0"], vec!["image", root.as_str(), path.as_str(), "0", "4"]] {
+        let result = run(&args);
+        assert_eq!((result.code, result.stdout.len()), (3, 0), "{args:?}");
+    }
+}
+
+/// A junction needs no privilege on Windows, unlike a symlink: it is how a folder outside the root is reached through a
+/// folder inside it there.
+#[cfg(windows)]
+#[test]
+fn paths_a_folder_that_is_a_junction_outside_the_root_exits_3_with_nothing_printed() {
+    let (scratch, outside) = (Scratch::new(), Scratch::new());
+    let (root, _) = transcript(&scratch, FIRST_LINE);
+    outside_with_secret(&outside);
+    let made = Command::new("cmd").args(["/C", "mklink", "/J"]).arg(scratch.path().join("-link")).arg(outside.path()).stdout(Stdio::null()).status().expect("cmd starts");
+    assert!(made.success(), "the junction is made");
+    let path = native(&format!("{root}/-link/{SESSION}.jsonl"));
     for args in [vec!["follow", root.as_str(), "0", "1000", path.as_str(), "0"], vec!["usage", root.as_str(), path.as_str(), "0"], vec!["image", root.as_str(), path.as_str(), "0", "4"]] {
         let result = run(&args);
         assert_eq!((result.code, result.stdout.len()), (3, 0), "{args:?}");
@@ -203,8 +234,8 @@ fn paths_a_folder_that_is_a_symlink_outside_the_root_exits_3_with_nothing_printe
 fn paths_a_missing_transcript_exits_3_and_a_name_that_is_not_a_session_transcript_exits_2() {
     let scratch = Scratch::new();
     let (root, _) = transcript(&scratch, FIRST_LINE);
-    let missing = format!("{root}/-work/{OTHER_SESSION}.jsonl");
-    let misnamed = format!("{root}/-work/notes.jsonl");
+    let missing = native(&format!("{root}/-work/{OTHER_SESSION}.jsonl"));
+    let misnamed = native(&format!("{root}/-work/notes.jsonl"));
     for (path, code) in [(&missing, 3), (&misnamed, 2)] {
         for args in [vec!["follow", root.as_str(), "0", "1000", path.as_str(), "0"], vec!["usage", root.as_str(), path.as_str(), "0"], vec!["image", root.as_str(), path.as_str(), "0", "4"]] {
             let result = run(&args);
@@ -232,6 +263,7 @@ fn paths_a_transcript_path_linked_to_a_file_inside_the_root_that_is_not_a_transc
 }
 
 /// Runs the binary and waits at most a second for it; a call still running then is killed and reported as `None`.
+#[cfg(unix)]
 fn run_within_a_second(args: &[&str]) -> Option<Run> {
     let mut child = Held::new(Command::new(BIN).args(args).stdout(Stdio::piped()).spawn().expect("the binary starts"));
     for _ in 0..100 {
@@ -244,6 +276,7 @@ fn run_within_a_second(args: &[&str]) -> Option<Run> {
     None
 }
 
+#[cfg(unix)]
 #[test]
 fn a_child_held_by_the_kill_guard_is_gone_and_reaped_after_the_check_that_held_it_panics() {
     let child = Command::new("sleep").arg("30").spawn().expect("sleep starts");
@@ -257,6 +290,7 @@ fn a_child_held_by_the_kill_guard_is_gone_and_reaped_after_the_check_that_held_i
     assert!(!found, "process {pid} still exists after the guard dropped, running or not yet reaped");
 }
 
+#[cfg(unix)]
 #[test]
 fn paths_a_transcript_path_that_is_a_named_pipe_exits_3_within_a_second() {
     let scratch = Scratch::new();
@@ -385,6 +419,7 @@ fn usage_counts_no_message_on_a_line_without_a_request_id() {
 
 // ---- bind -------------------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 const CANT_TELL: &str = "can't tell\n";
 
 /// How the system tells when a process started, as Claude Code records it in `procStart`: field 22 of the process's
@@ -428,6 +463,7 @@ fn hold_still() {
 }
 
 /// A process that lives for the test with only the environment given, and when the system says it started.
+#[cfg(unix)]
 fn sleeper_with(environment: &[(String, String)]) -> (Held, String) {
     let mut command = holder();
     command.stdin(Stdio::null()).env_clear().env("PATH", std::env::var_os("PATH").unwrap_or_default());
@@ -445,14 +481,12 @@ impl Held {
         Self(Some(child))
     }
 
+    #[cfg(unix)]
     fn id(&self) -> u32 {
-        self.child().id()
+        self.0.as_ref().expect("the guard still holds its child").id()
     }
 
-    fn child(&self) -> &Child {
-        self.0.as_ref().expect("the guard still holds its child")
-    }
-
+    #[cfg(unix)]
     fn child_mut(&mut self) -> &mut Child {
         self.0.as_mut().expect("the guard still holds its child")
     }
@@ -472,11 +506,13 @@ impl Drop for Held {
     }
 }
 
+#[cfg(unix)]
 fn stop(child: Held) {
     drop(child);
 }
 
 /// A config folder holding the session file of `child`, which names `SESSION`.
+#[cfg(unix)]
 fn session_of(root: &Path, child: &Held, start: &str) {
     let folder = root.join("sessions");
     fs::create_dir_all(&folder).expect("the sessions folder is created");
@@ -484,10 +520,12 @@ fn session_of(root: &Path, child: &Held, start: &str) {
     fs::write(folder.join(format!("{}.json", child.id())), json).expect("the session file is written");
 }
 
+#[cfg(unix)]
 fn config_dir(root: &Scratch) -> Vec<(String, String)> {
     vec![("CLAUDE_CONFIG_DIR".to_string(), root.text())]
 }
 
+#[cfg(unix)]
 #[test]
 fn bind_cant_tell_when_the_transcript_is_a_symlink_to_a_file_outside_the_config_folder() {
     let root = Scratch::new();
@@ -504,6 +542,7 @@ fn bind_cant_tell_when_the_transcript_is_a_symlink_to_a_file_outside_the_config_
     assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()));
 }
 
+#[cfg(unix)]
 #[test]
 fn bind_cant_tell_when_the_project_folder_is_a_symlink_to_a_folder_outside_the_config_folder() {
     let root = Scratch::new();
@@ -518,6 +557,7 @@ fn bind_cant_tell_when_the_project_folder_is_a_symlink_to_a_folder_outside_the_c
     assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()));
 }
 
+#[cfg(unix)]
 #[test]
 fn bind_cant_tell_when_the_transcript_is_a_symlink_to_another_transcript_inside_the_config_folder() {
     let root = Scratch::new();

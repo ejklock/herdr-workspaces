@@ -5,10 +5,11 @@ name: Release
 #   1. npm run release -- X.Y.Z          bumps the version on a release branch and opens its pull request; merge it
 #   2. npm run release -- X.Y.Z --tag    tags the merged version on main and pushes the tag
 #
-# The helper job tests the reader helper crate and builds its static binary for Linux and macOS on x86_64 and arm64.
+# The helper job tests the reader helper crate and builds its static binary for Linux and macOS on x86_64 and arm64 and for
+# Windows on x86_64.
 # The release job then checks the tag against package.json, runs the tests, writes the editor and agents plugins'
 # JavaScript without Herdr's type files (the runner has no Herdr; the sources use only erasable syntax, so the output is the
-# full build's) into the build folder, where each plugin's mods are completed with their tracked files, adds the four
+# full build's) into the build folder, where each plugin's mods are completed with their tracked files, adds the five
 # helper binaries and their manifest there, installs the packed package into a scratch app home
 # and checks the binaries arrived there, and creates the GitHub release with
 # generated notes. The publish-npm job then stages that same tarball on npm through trusted publishing (GitHub
@@ -28,10 +29,15 @@ concurrency:
 
 jobs:
   # The reader helper runs on the agent's machine, so one static binary per OS and CPU is built on a runner of that OS
-  # and CPU, after the crate's tests pass on the same target. The Linux binaries are musl builds linked statically.
+  # and CPU, after the crate's tests pass on the same target. The Linux binaries are musl builds linked statically, and
+  # the Windows one links the C runtime statically, so it needs no Visual C++ runtime on the machine. Only x86-64 is
+  # built for Windows. The steps run in bash, which the Windows runner has, so one script serves every system.
   helper:
     name: helper (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
     env:
       RUST_VERSION: "1.99.1"
     strategy:
@@ -41,15 +47,23 @@ jobs:
           - target: x86_64-unknown-linux-musl
             runner: ubuntu-24.04
             rustflags: "-C target-feature=+crt-static"
+            exe: ""
           - target: aarch64-unknown-linux-musl
             runner: ubuntu-24.04-arm
             rustflags: "-C target-feature=+crt-static"
+            exe: ""
           - target: x86_64-apple-darwin
             runner: macos-15-intel
             rustflags: ""
+            exe: ""
           - target: aarch64-apple-darwin
             runner: macos-15
             rustflags: ""
+            exe: ""
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2025
+            rustflags: "-C target-feature=+crt-static"
+            exe: ".exe"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
@@ -78,7 +92,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reader-helper-${{ matrix.target }}
-          path: plugins/agents/helper/target/${{ matrix.target }}/release/reader-helper
+          path: plugins/agents/helper/target/${{ matrix.target }}/release/reader-helper${{ matrix.exe }}
           if-no-files-found: error
           retention-days: 7
 
@@ -127,6 +141,10 @@ jobs:
             cp "${RUNNER_TEMP}/helpers/reader-helper-${target}/reader-helper" "${dist}/${target}/reader-helper"
             chmod 755 "${dist}/${target}/reader-helper"
           done
+          # The Windows binary is an .exe, which has no mode to set.
+          target=x86_64-pc-windows-msvc
+          mkdir -p "${dist}/${target}"
+          cp "${RUNNER_TEMP}/helpers/reader-helper-${target}/reader-helper.exe" "${dist}/${target}/reader-helper.exe"
           sh plugins/agents/helper/bin/build --manifest
 
       - name: Pack the package
@@ -143,7 +161,7 @@ jobs:
             test -f "app-home/${path}" || { echo "missing after install: ${path}" >&2; exit 1; }
           done
           helper_version=$(node -p "require(process.env.GITHUB_WORKSPACE + '/build/agents/helper/manifest.json').version")
-          for path in helpers/reader-helper/${helper_version}/x86_64-unknown-linux-musl/reader-helper helpers/reader-helper/${helper_version}/aarch64-unknown-linux-musl/reader-helper helpers/reader-helper/${helper_version}/x86_64-apple-darwin/reader-helper helpers/reader-helper/${helper_version}/aarch64-apple-darwin/reader-helper helpers/reader-helper/${helper_version}/manifest.json; do
+          for path in helpers/reader-helper/${helper_version}/x86_64-unknown-linux-musl/reader-helper helpers/reader-helper/${helper_version}/aarch64-unknown-linux-musl/reader-helper helpers/reader-helper/${helper_version}/x86_64-apple-darwin/reader-helper helpers/reader-helper/${helper_version}/aarch64-apple-darwin/reader-helper helpers/reader-helper/${helper_version}/x86_64-pc-windows-msvc/reader-helper.exe helpers/reader-helper/${helper_version}/manifest.json; do
             test -f "app-home/${path}" || { echo "missing after install: ${path}" >&2; exit 1; }
           done
 

@@ -73,6 +73,25 @@ fn identity_of(file: &File) -> io::Result<Identity> {
     Ok(Identity { volume: metadata.dev(), id: u128::from(metadata.ino()) })
 }
 
+/// The identity of an open file: the serial number of its volume and its 128-bit file id, which stay the file's while
+/// it is open and are not given to another file meanwhile.
+///
+/// # Errors
+/// The I/O error of asking the system about the handle, which a file system without file ids (FAT) gives.
+#[cfg(windows)]
+fn identity_of(file: &File) -> io::Result<Identity> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_ID_INFO, FileIdInfo, GetFileInformationByHandleEx};
+    let mut info = FILE_ID_INFO::default();
+    let size = u32::try_from(size_of::<FILE_ID_INFO>()).expect("a file id record is a few bytes");
+    // SAFETY: the handle is open for as long as `file` is borrowed, and `info` is a writable FILE_ID_INFO of `size` bytes.
+    let asked = unsafe { GetFileInformationByHandleEx(file.as_raw_handle(), FileIdInfo, std::ptr::from_mut(&mut info).cast(), size) };
+    if asked == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(Identity { volume: info.VolumeSerialNumber, id: u128::from_le_bytes(info.FileId.Identifier) })
+}
+
 /// What one look at a wanted file saw: which file it was and how long.
 #[derive(Clone, Copy, Debug)]
 struct Seen {

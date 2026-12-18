@@ -11,6 +11,8 @@
 //! | bind no transcript yet      | a matching session file, no `<id>.jsonl`           | "can't tell"                             |
 //! | bind two transcripts        | `<id>.jsonl` in two project folders                | "can't tell"                             |
 //! | bind hostile arguments      | pid `../x`, `1 2`, newline, 0; relative root       | exit 2, nothing printed                  |
+//! | bind on Windows             | a running process, its session file and transcript | "can't tell"                             |
+//! | forward slashes on Windows  | a transcript path written with `/` under a `\` root | exit 2, nothing printed                  |
 //! | usage repeated message      | one message on three lines                         | counted once                             |
 //! | usage checkpoint            | scan split in two, recent keys carried             | totals equal one scan                    |
 //! | usage partial last line     | a line without its newline                         | not counted, `next` stops before it      |
@@ -37,14 +39,27 @@
 
 use std::fs;
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::symlink;
-use std::path::{Path, PathBuf};
+use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 const SESSION: &str = "11111111-2222-4333-8444-555555555555";
 const OTHER_SESSION: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const BIN: &str = env!("CARGO_BIN_EXE_reader-helper");
+
+/// A symlink at `link` to `target`, which is a file or a folder: on Windows the kind of link follows what the target is.
+#[cfg(windows)]
+fn symlink(target: impl AsRef<Path>, link: impl AsRef<Path>) -> std::io::Result<()> {
+    use std::os::windows::fs::{symlink_dir, symlink_file};
+    if target.as_ref().is_dir() { symlink_dir(target, link) } else { symlink_file(target, link) }
+}
+
+/// `text` with each `/` written as the system's own separator, for a path built from parts.
+fn native(text: &str) -> String {
+    text.replace('/', MAIN_SEPARATOR_STR)
+}
 
 struct Scratch(PathBuf);
 
@@ -171,6 +186,7 @@ fn hold_still() {
 
 /// A process that lives for the test, and when the system says it started (see `start_of`). It starts with the
 /// environment `setup` leaves: the host's own is never inherited.
+#[cfg(unix)]
 fn sleeper_with(setup: impl FnOnce(&mut Command)) -> (Held, String) {
     let mut command = holder();
     command.stdin(Stdio::null()).env_clear().env("PATH", std::env::var_os("PATH").unwrap_or_default());
@@ -180,11 +196,13 @@ fn sleeper_with(setup: impl FnOnce(&mut Command)) -> (Held, String) {
     (child, start)
 }
 
+#[cfg(unix)]
 fn sleeper() -> (Held, String) {
     sleeper_with(|_| {})
 }
 
 /// A process whose environment names `root` as its Claude Code config folder.
+#[cfg(unix)]
 fn sleeper_in(root: &Scratch) -> (Held, String) {
     sleeper_with(|command| {
         command.env("CLAUDE_CONFIG_DIR", root.path());
@@ -199,12 +217,9 @@ impl Held {
         Self(Some(child))
     }
 
+    #[cfg(unix)]
     fn id(&self) -> u32 {
-        self.child().id()
-    }
-
-    fn child(&self) -> &Child {
-        self.0.as_ref().expect("the guard still holds its child")
+        self.0.as_ref().expect("the guard still holds its child").id()
     }
 
     /// Hands the child back, so that the guard no longer ends it.
@@ -222,6 +237,7 @@ impl Drop for Held {
     }
 }
 
+#[cfg(unix)]
 fn stop(child: Held) {
     drop(child);
 }
@@ -246,16 +262,19 @@ fn project_transcript(root: &Path, folder: &str, session: &str) -> PathBuf {
 }
 
 /// The two lines `bind` answers with: the session id, then the transcript's path.
+#[cfg(unix)]
 fn bound(session: &str, transcript: &Path) -> String {
     format!("{session}\n{}\n", transcript.display())
 }
 
 const CANT_TELL: &str = "can't tell\n";
 
+#[cfg(unix)]
 fn bind(pid: u32, root: &Scratch) -> Run {
     run(&["bind", &pid.to_string(), &root.text()])
 }
 
+#[cfg(unix)]
 #[test]
 fn bind_prints_the_session_id_and_the_transcript_path_when_proc_start_matches_and_the_id_is_a_uuid() {
     let root = Scratch::new();
@@ -267,6 +286,7 @@ fn bind_prints_the_session_id_and_the_transcript_path_when_proc_start_matches_an
     assert_eq!((result.code, result.text()), (0, bound(SESSION, &transcript)));
 }
 
+#[cfg(unix)]
 #[test]
 fn bind_without_a_root_takes_the_config_folder_from_the_processes_claude_config_dir() {
     let root = Scratch::new();
@@ -278,6 +298,7 @@ fn bind_without_a_root_takes_the_config_folder_from_the_processes_claude_config_
     assert_eq!((result.code, result.text()), (0, bound(SESSION, &transcript)));
 }
 
+#[cfg(unix)]
 #[test]
 fn bind_without_a_root_and_without_claude_config_dir_uses_dot_claude_under_the_processes_home() {
     let home = Scratch::new();
@@ -293,6 +314,7 @@ fn bind_without_a_root_and_without_claude_config_dir_uses_dot_claude_under_the_p
     assert_eq!((result.code, result.text()), (0, bound(SESSION, &transcript)));
 }
 
+#[cfg(unix)]
 #[test]
 fn bind_without_a_root_prefers_claude_config_dir_over_home() {
     let home = Scratch::new();
@@ -310,6 +332,7 @@ fn bind_without_a_root_prefers_claude_config_dir_over_home() {
     assert_eq!((result.code, result.text()), (0, bound(SESSION, &transcript)));
 }
 
+#[cfg(unix)]
 #[test]
 fn bind_without_a_root_cant_tell_for_a_claude_config_dir_that_is_not_absolute_even_with_a_home() {
     let home = Scratch::new();
@@ -324,6 +347,7 @@ fn bind_without_a_root_cant_tell_for_a_claude_config_dir_that_is_not_absolute_ev
     assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()));
 }
 
+#[cfg(unix)]
 #[test]
 fn bind_without_a_root_cant_tell_when_the_process_has_neither_claude_config_dir_nor_home() {
     let (child, _) = sleeper();
@@ -332,6 +356,7 @@ fn bind_without_a_root_cant_tell_when_the_process_has_neither_claude_config_dir_
     assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()));
 }
 
+#[cfg(unix)]
 #[test]
 fn bind_with_an_explicit_root_ignores_the_processes_environment() {
     let root = Scratch::new();
@@ -344,6 +369,7 @@ fn bind_with_an_explicit_root_ignores_the_processes_environment() {
     assert_eq!((result.code, result.text()), (0, bound(SESSION, &transcript)));
 }
 
+#[cfg(unix)]
 #[test]
 fn bind_cant_tell_when_a_matching_session_has_no_transcript_yet() {
     let root = Scratch::new();
@@ -355,6 +381,7 @@ fn bind_cant_tell_when_a_matching_session_has_no_transcript_yet() {
     assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()));
 }
 
+#[cfg(unix)]
 #[test]
 fn bind_cant_tell_when_the_transcript_is_in_two_project_folders() {
     let root = Scratch::new();
@@ -367,6 +394,7 @@ fn bind_cant_tell_when_the_transcript_is_in_two_project_folders() {
     assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()));
 }
 
+#[cfg(unix)]
 #[test]
 fn bind_names_the_one_project_folder_that_holds_the_transcript_among_others() {
     let root = Scratch::new();
@@ -487,6 +515,7 @@ fn bind_cant_tell_when_proc_start_is_one_second_off_under_any_of_the_three_setti
     assert_eq!(answers, vec![CANT_TELL.to_string(); 4], "texts {texts:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn bind_cant_tell_when_there_is_no_session_file() {
     let root = Scratch::new();
@@ -497,6 +526,7 @@ fn bind_cant_tell_when_there_is_no_session_file() {
     assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()));
 }
 
+#[cfg(unix)]
 #[test]
 fn bind_cant_tell_when_the_file_is_not_json() {
     let root = Scratch::new();
@@ -510,6 +540,7 @@ fn bind_cant_tell_when_the_file_is_not_json() {
     stop(child);
 }
 
+#[cfg(unix)]
 #[test]
 fn bind_cant_tell_when_the_session_id_is_not_a_uuid() {
     let root = Scratch::new();
@@ -522,6 +553,7 @@ fn bind_cant_tell_when_the_session_id_is_not_a_uuid() {
     stop(child);
 }
 
+#[cfg(unix)]
 #[test]
 fn bind_cant_tell_when_the_file_names_another_pid() {
     let root = Scratch::new();
@@ -543,6 +575,7 @@ fn bind_cant_tell_for_a_process_that_does_not_exist() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn bind_reads_the_session_file_by_name_and_never_the_key_files_beside_it() {
     let root = Scratch::new();
@@ -573,6 +606,31 @@ fn bind_refuses_a_pid_that_is_not_a_plain_number_and_a_root_that_is_not_absolute
     for args in [vec!["bind"], vec!["bind", "1", "/tmp", "/tmp"]] {
         let result = run(&args);
         assert_eq!((result.code, result.stdout.len()), (2, 0), "arguments {args:?}");
+    }
+}
+
+/// Windows has no process facts the helper reads: a process that is running, with a session file naming it, is still
+/// not bound.
+#[cfg(windows)]
+#[test]
+fn bind_cant_tell_on_windows_even_for_a_running_process_with_a_session_file_and_a_transcript() {
+    let root = Scratch::new();
+    let pid = std::process::id();
+    session_file(root.path(), pid, &session_json(pid, SESSION, "1"));
+    project_transcript(root.path(), "-work", SESSION);
+    let result = run(&["bind", &pid.to_string(), &root.text()]);
+    assert_eq!((result.code, result.text()), (0, CANT_TELL.to_string()));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_transcript_path_written_with_forward_slashes_under_a_root_written_with_backslashes_is_refused_with_exit_2() {
+    let scratch = Scratch::new();
+    let (root, path) = transcript(&scratch, b"{\"a\":1}\n");
+    let slashed = path.replace('\\', "/");
+    for args in [vec!["follow", root.as_str(), "0", "1000", slashed.as_str(), "0"], vec!["usage", root.as_str(), slashed.as_str(), "0"], vec!["image", root.as_str(), slashed.as_str(), "0", "4"]] {
+        let result = run(&args);
+        assert_eq!((result.code, result.stdout.len()), (2, 0), "{args:?}");
     }
 }
 
@@ -1059,16 +1117,16 @@ fn hostile_paths(scratch: &Scratch, outside: &Scratch) -> Vec<(String, String)> 
     symlink(outside.path(), &link_folder).expect("the folder symlink is created");
     fs::copy(outside.path().join("secret.jsonl"), outside.path().join(format!("{SESSION}.jsonl"))).expect("the outside transcript is copied");
     vec![
-        (root.clone(), format!("{root}/-work/../x.jsonl")),
-        (root.clone(), format!("{root}/-work/$(touch {}).jsonl", escape.display())),
-        (root.clone(), format!("{root}/-work/{SESSION}\n.jsonl")),
-        (root.clone(), format!("{root}/-work/{SESSION}.jsonl/../../../../etc/passwd")),
+        (root.clone(), native(&format!("{root}/-work/../x.jsonl"))),
+        (root.clone(), native(&format!("{root}/-work/$(touch {}).jsonl", escape.display()))),
+        (root.clone(), native(&format!("{root}/-work/{SESSION}\n.jsonl"))),
+        (root.clone(), native(&format!("{root}/-work/{SESSION}.jsonl/../../../../etc/passwd"))),
         (root.clone(), link.to_string_lossy().into_owned()),
-        (root.clone(), format!("{root}/-link/{SESSION}.jsonl")),
-        (root.clone(), format!("{root}/-work/{OTHER_SESSION}.txt")),
+        (root.clone(), native(&format!("{root}/-link/{SESSION}.jsonl"))),
+        (root.clone(), native(&format!("{root}/-work/{OTHER_SESSION}.txt"))),
         (root.clone(), "/etc/passwd".to_string()),
-        (root.clone(), format!("{root}/../etc/passwd")),
-        (format!("{root}/-work/.."), format!("{root}/-work/../-work/{SESSION}.jsonl")),
+        (root.clone(), native(&format!("{root}/../etc/passwd"))),
+        (native(&format!("{root}/-work/..")), native(&format!("{root}/-work/../-work/{SESSION}.jsonl"))),
         ("relative".to_string(), "relative/-work/x".to_string()),
     ]
 }
