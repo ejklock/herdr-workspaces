@@ -10,7 +10,7 @@ import { TextView, h_flex, v_flex } from "gpui-base";
 import { ENTER, ENTER_RISE, FOLD, PULSE } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
 import type { Disclosure, FoldedRow, NoticeRow, PersonRow, ChatRow, ToolCallRow, ToolGroupRow, TurnRows, WorkedRow, AgentTextRow } from "./rows.ts";
-import { TOOL_TEXT, drawEdit, drawToolCall } from "./draw-tools.ts";
+import { RAN, TOOL_TEXT, drawEdit, drawToolCall } from "./draw-tools.ts";
 
 /** The width of the conversation: a comfortable line for reading, centered in the area with the side padding it gives. */
 export const CONTENT_WIDTH = 760;
@@ -125,7 +125,7 @@ function toolGroup(env: DrawEnv, row: ToolGroupRow): Element {
     ? runningDot(env, row.id)
     : row.failed
       ? icon(env, "circle-x", "blocked")
-      : icon(env, "check", "done");
+      : icon(env, "check", RAN);
   const title = [
     code(env, row.title, "foreground").flex_shrink_0(),
     code(env, row.names, "muted").min_w(0).truncate().flex_1(),

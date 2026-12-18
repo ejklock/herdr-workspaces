@@ -47,11 +47,24 @@
           }
         },
         {
+          "name": "Read",
+          "arguments": {
+            "file_path": "/work/notes.txt"
+          }
+        },
+        {
           "name": "Edit",
           "arguments": {
             "file_path": "/work/notes.txt",
             "old_string": "count = [3]",
             "new_string": "count = [4]"
+          }
+        },
+        {
+          "name": "Bash",
+          "arguments": {
+            "command": "sleep 15 && cat -n /work/notes.txt && ls -la /work",
+            "description": "Show notes.txt and the folder"
           }
         }
       ]

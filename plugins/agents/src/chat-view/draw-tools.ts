@@ -48,12 +48,15 @@ function mono(env: ToolDrawEnv, text: string, color = "foreground"): Element {
 /** Monospace text that ends in "…" when the space left is too narrow for it. */
 const clipped = (env: ToolDrawEnv, text: string, color = "foreground"): Element => mono(env, text, color).min_w(0).truncate();
 
-/** "… +N lines". */
-const moreLines = (count: number): string => `… +${count} ${count === 1 ? "line" : "lines"}`;
+/** "+N lines", the count after the "…" of something cut. */
+const moreLines = (count: number): string => `+${count} ${count === 1 ? "line" : "lines"}`;
 
-/** The ⏺ before a tool's name: the theme's done color, its blocked color for a failure, pulsing while the call runs. */
+/** The theme's terminal green (ANSI 2), which the agent's terminal gives the mark of a call that ran. */
+export const RAN = "ansi2";
+
+/** The ⏺ before a tool's name: the theme's terminal green, its blocked color for a failure, pulsing while the call runs. */
 function mark(env: ToolDrawEnv, id: string, result: ToolResultRow | undefined): Element {
-  const color = result === undefined ? "working" : result.failed ? "blocked" : "done";
+  const color = result === undefined ? "working" : result.failed ? "blocked" : RAN;
   const dot = div().id(`${id}-mark`).flex_shrink_0().text_size(LINE_TEXT).text_color(env.palette.get(color)).child(MARK);
   return result === undefined ? dot.loop("opacity", PULSE) : dot;
 }
@@ -85,7 +88,9 @@ const failure = (env: ToolDrawEnv, result: ToolResultRow | undefined): Element[]
  */
 function showMore(env: ToolDrawEnv, fold: { id: string; defaultOpen: boolean }, count: number, indent: number): Element[] {
   if (count === 0 || env.disclosure.isOpen(fold)) return [];
-  return [div().id(`${fold.id}-toggle`).pl(indent).cursor_pointer().on_click((_event, cx) => env.toggle(fold, cx)).child(mono(env, moreLines(count), "accent"))];
+  return [h_flex().id(`${fold.id}-toggle`).pl(indent).gap(STACK * 2).cursor_pointer().on_click((_event, cx) => env.toggle(fold, cx))
+    .child(mono(env, "…", "dim"))
+    .child(mono(env, moreLines(count), "accent"))];
 }
 
 /** A command's first lines, wrapped, then "… +N lines", which shows the rest when pressed. */
@@ -183,11 +188,14 @@ export function drawEdit(env: ToolDrawEnv, row: EditRow): Element {
   const tints = diffTints(Object.fromEntries(names.map(name => [name, env.palette.get(name)])));
   const fold = { id: `${row.id}#more`, defaultOpen: false };
   const lines = hunkLines(env, tints, row.more > 0 && !env.disclosure.isOpen(fold) ? row.head : row.hunks);
-  const omitted = row.omitted === 0 ? [] : [h_flex().pl(GUTTER + SIGN).child(mono(env, moreLines(row.omitted), "dim"))];
-  const body = row.hunks.length === 0
+  const omitted = row.omitted === 0 ? [] : [h_flex().pl(GUTTER + SIGN).child(mono(env, `… ${moreLines(row.omitted)}`, "dim"))];
+  // A change with no line to show (an empty file made, a file written with what it held) is its header alone.
+  const body = row.hunks.every(hunk => hunk.length === 0)
     ? []
-    : [v_flex().w_full().ml(GAP).pl(HUNK_PAD).border_l(1).border_color(env.palette.get("border"))
-        .children([...lines, ...showMore(env, fold, row.more, GUTTER + SIGN), ...omitted])];
+    : [h_flex().w_full().pl(GAP).child(
+        v_flex().flex_1().min_w(0).pl(HUNK_PAD).border_l(1).border_color(env.palette.get("border"))
+          .children([...lines, ...showMore(env, fold, row.more, GUTTER + SIGN), ...omitted]),
+      )];
   return v_flex().id(`edit-${row.id}`).w_full().gap(STACK)
     .child(nameLine(env, row, row.title, fileTarget(env, row.folder, row.file), [changeCounts(env, row, tints)]))
     .children(body)

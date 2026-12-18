@@ -19,8 +19,9 @@ case $agent in
 esac
 server_got_tool_result "$agent"
 save_transcript "$agent"
-# Claude Code then runs the edit prompt as a turn of its own: a Write that makes a file and an Edit of it, whose records
-# of the change are saved apart. The harness fails when the Edit left no patch.
+# Claude Code then runs the edit prompt as a turn of its own: a Write that makes a file, a Read of it, an Edit of it and a
+# command that waits, then prints the file and its folder; the turn's transcript is saved apart. The harness fails when
+# the Edit left no patch.
 if [ "$agent" = claude ]; then
   edit_prompt=$(node -p 'require("/agents/replies.json").edit.prompt')
   timeout "$LIMIT" claude -p "$edit_prompt"
