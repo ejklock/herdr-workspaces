@@ -2,7 +2,7 @@
 // and the chat, and this block keeps which tabs show the chat while the window runs.
 import { View, div, svg } from "gpui-kit";
 import type { Context, AsyncContext, Element } from "gpui-kit";
-import { h_flex } from "gpui-base";
+import { Button, h_flex } from "gpui-base";
 import { focused, keys, nextCommand, run, spaces, theme } from "herdr";
 import { Palette } from "../look/palette.ts";
 import { HIGHLIGHT } from "../look/motion.ts";
@@ -63,10 +63,12 @@ export default class ChatToggle extends View {
   render(): Element {
     const palette = new Palette(theme());
     const showing = this.chatTabs.has(focused()?.tab ?? "");
-    // The block ends the tab bar's bottom hairline, which the tabs block draws up to its own edge.
+    // The block ends the tab bar's bottom hairline, which the tabs block draws up to its own edge. The toggle is a
+    // Button because Herdr gives an accessible name only to a Button, a Link or a Checkbox: a div's label is dropped,
+    // so a screen reader or an AT-SPI test finds nothing to press.
     return h_flex().id("chat-button-bar").size_full().items_center().justify_center().bg(palette.get("chrome"))
       .border_b(1).border_color(palette.get("border")).child(
-        div().id("chat-toggle").size(BUTTON).relative().flex().items_center().justify_center().rounded(7).cursor_pointer()
+        Button.new("chat-toggle").size(BUTTON).relative().flex().items_center().justify_center().rounded(7).cursor_pointer()
           .tooltip(tooltipOf(keys()))
           .accessibility_label("Toggle chat")
           .on_click((_event, cx) => this.sync(true, cx))

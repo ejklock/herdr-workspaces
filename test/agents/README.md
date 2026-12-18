@@ -15,7 +15,8 @@ Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcri
 ## How it runs
 
 - The image `herdr-chat-s0b` (`Dockerfile`) builds from this folder alone: `ubuntu:24.04` by tag and digest, Xvfb,
-  Node 22.11.0, herdr-core 0.1.23 and the Herdr app 0.1.21 from releases.herdr.dev, each download checked by sha256,
+  at-spi2-core and python3-dbus (the accessibility check below), Node 22.11.0, herdr-core 0.1.23 and the Herdr app
+  0.1.21 from releases.herdr.dev, each download checked by sha256,
   then `npm i -g` of Claude Code 2.1.351, Pi 0.73.1 and OpenCode 1.19.6 and `mock-llm-server@0.2.2` under
   `/opt/fake-server`, at exact versions. The build stops when an installed version is not the pinned one.
 - What is pinned: the apt packages come from the Ubuntu archive as it stood on one date (`UBUNTU_SNAPSHOT`, a
@@ -84,14 +85,19 @@ After the binding check, `herdr.sh` shows the chat on Claude Code's tab:
   runs `bin/install --without editor` there: the agents plugin is built (its build reads the types the running app
   wrote into its home) and installed into the scratch app home, with the helper from `build/agents/helper` (build it on
   the host first, as for the binding check), and the Workspaces layout with the chat blocks is switched to again.
-- It selects Claude Code's tab, runs `chat.toggle` and waits until the chat's reader helper follows the transcript of
-  the session Claude Code is writing (`reader-helper follow` in the process list), then saves `shots/claude-chat.png`
+- It selects Claude Code's tab and saves the toggle in the tab bar idle (`shots/toggle-idle.png`) and with the pointer
+  on it, tooltip showing (`shots/toggle-hover.png`). It then reads the window's accessibility tree (next section),
+  presses the toggle through it and waits until the chat's reader helper follows the transcript of
+  the session Claude Code is writing (`reader-helper follow` in the process list). It then runs `chat.toggle` to
+  hide the chat, waits until that helper no longer runs (the chat closes its follower when it hides), and runs
+  `chat.toggle` again until the helper follows once more. It saves `shots/claude-chat.png`
   once the chat stopped changing between two shots 300 ms apart: the person's prompt, the folded "Worked for" row
   and the reply.
 - It sends a second prompt with `hc send`, and saves `shots/claude-chat-2.png` once the chat settles again.
 - The step fails when the plugin does not build or install, the window reports errors after the install (a mod that
-  cannot load shows there), the helper never follows the transcript or stops following it, or the second turn adds
-  fewer than 1000 changed pixels to the chat. The chat has no text the harness can read, so what it shows is read from
+  cannot load shows there), the accessibility tree does not hold exactly one button named "Toggle chat", the helper
+  never follows the transcript, does not stop when the chat is hidden or stops following it later, or the second turn
+  adds fewer than 1000 changed pixels to the chat. The chat has no text the harness can read, so what it shows is read from
   the shots (by eye) and checked by the pixels that changed; the follower process proves it is bound to the right file.
 - The time the chat takes to show the reply is measured with the shots themselves: a Node loop polls the transcript every
   2 ms and prints the time it first saw Claude Code's reply line (t0) while shots are taken back to back (about
@@ -99,6 +105,26 @@ After the binding check, `herdr.sh` shows the chat on Claude Code's tab:
   (right of the sidebar, below the header, above the toast) equals the settled picture gives the time to the reply
   on screen, including the 150 ms fade of a new turn and the shot's own duration; the first shot that differs from the
   last one before t0 gives the earliest it showed. Both are printed as `latency:` lines.
+
+## The accessibility check
+
+The chat toggle in the tab bar is found and pressed the way a screen reader or an AT-SPI test does, by role and name:
+
+- `run.sh herdr` runs `herdr.sh` under `dbus-run-session`, so the container has a private session bus. Before the app
+  starts, `atspi.py enable` sets `IsEnabled` and `ScreenReaderEnabled` on that bus's `org.a11y.Status`; the app then
+  publishes its accessibility tree on the accessibility bus the session names. The image carries `at-spi2-core` and
+  `python3-dbus` for this; the plugin takes no dependency, and the client is only a script of the harness.
+- `atspi.py find "Toggle chat"` waits up to 15 s for push buttons with that accessible name and succeeds only when the
+  tree holds exactly one. It prints the button's box in the window (`x y width height`), and `herdr.sh` checks that the
+  point the toggle shots aimed at lies inside it. Anything else fails the run naming what the tree held, for example
+  `expected exactly one button named 'Toggle chat', found 0` followed by the buttons and named nodes it did hold.
+- `atspi.py press "Toggle chat"` runs the button's first AT-SPI action, with no pointer, and the step then waits for
+  the chat's reader helper to follow the transcript, as the toggle's click and the `chat.toggle` command do.
+- Herdr applies an element's `accessibility_label` only to the `Button`, `Link` and `Checkbox` components, so the
+  toggle is a `Button`; on a `div` the label is dropped and the tree holds no such button. The chat's own text is not
+  in the tree on 0.1.21, so the rest of the chat is still checked by shots and the follower process.
+- The press leaves the window's idea of the pointer on the button, which keeps it looking hovered until the pointer
+  moves, so `herdr.sh` moves the pointer before the shot of the shown chat.
 
 ## Fake model server: the candidates
 
