@@ -2,7 +2,7 @@
 type: Issue
 title: Editor icons are Lucide SVGs instead of text characters
 description: Replace the editor plugin's text-character icons with Lucide SVGs drawn in the theme's colors.
-status: open
+status: closed
 timestamp: 2026-12-16T23:04:26Z
 ---
 
@@ -19,8 +19,18 @@ The editor plugin draws its icons as text characters, and the owner finds them p
 
 ### Decision
 
+
 - 2026-12-16 (owner) the icon set is Lucide. Not taken: Font Awesome Free; VS Code's Codicons.
 - 2026-12-16 (session, cheap) icon choice per place: fetch `refresh-cw`, pull `arrow-down-to-line`, push `arrow-up-from-line`, wrap `wrap-text`, folding `chevron-right` and `chevron-down`, behind and ahead `arrow-down` and `arrow-up` beside their counts; the search toggles keep their text labels (`Aa`, `ab`, `.*`), as VS Code's do.
+
+- 2026-12-18 (session, cheap, from the review) four more icons are covered under Scope's "every text-character icon":
+  - the diff header's previous and next buttons, ↑ and ↓, become `arrow-up` and `arrow-down`;
+  - its open button, ↗, becomes `external-link`;
+  - the hidden-lines row, ↕, becomes `chevrons-up-down`;
+  - the image viewer's full-screen toggle, ⤢, becomes `maximize-2` or `minimize-2`;
+  - "Back to changes" gets `arrow-left`.
+  Lucide renamed `wrap-text` to `text-wrap`; the current file ships.
+  The diff header's previous, next and wrap buttons carry accessibility labels and tooltips, since their only content is now an SVG.
 
 ### Acceptance
 

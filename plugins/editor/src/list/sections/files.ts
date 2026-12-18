@@ -2,7 +2,7 @@ import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import type { ColumnRow, Section } from "../column-rows.ts";
 import type { Colors, Hex } from "../view-kit.ts";
-import { figure } from "./kit.ts";
+import { figure, foldArrow } from "./kit.ts";
 
 const SECTION_TITLES: Record<Section, string> = { merge: "Merge Changes", staged: "Staged Changes", changes: "Changes" };
 
@@ -15,7 +15,7 @@ const statColor = (status: string, t: Colors): Hex => (status === "A" ? t["ansi2
 export function columnRow(row: ColumnRow, { t, selected, emptyText }: FilesDraw) {
   if (row.kind === "header") {
     return h_flex().h(26).w_full().items_center().pl(8).pr(8).gap(6).cursor_pointer()
-      .child(div().w(12).text_size(10).text_color(t["muted"]!).child(row.folded ? "▸" : "▾"))
+      .child(foldArrow(row.folded, t["muted"]!))
       .child(div().font_semibold().truncate().child(SECTION_TITLES[row.section]))
       .child(div().text_size(10).text_color(t["muted"]!).child(String(row.count)));
   }

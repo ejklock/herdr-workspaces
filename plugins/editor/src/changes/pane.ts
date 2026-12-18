@@ -1,5 +1,5 @@
 // Side-by-side diff of one file, HEAD against the working tree; the Changes list picks the file.
-import { View, div, list } from "gpui-kit";
+import { View, div, list, svg } from "gpui-kit";
 import type { Context, AsyncContext, Element } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
 import { props, shared, setShared, focused, panes, run, exec, readTextFile, watchFolder, theme, settings } from "herdr";
@@ -26,6 +26,9 @@ type Palette = ReturnType<typeof syntaxPalette>;
 type Tokens = { old: SyntaxSpan[][]; new: SyntaxSpan[][] };
 
 const hex = (t: Colors, name: string): Hex => { const v = t[name]; return v?.startsWith("#") ? (v as Hex) : "#808080"; };
+
+/** A Lucide icon of this mod's folder, `size` pixels square and drawn in `color`. */
+const icon = (name: string, size: number, color: Hex): Element => svg(`mods/editor-diff/${name}.svg`).size(size).flex_none().text_color(color);
 
 export default class Diff extends View {
   private target: ViewTarget | undefined;
@@ -181,13 +184,19 @@ export default class Diff extends View {
     cx.notify();
   }
 
-  /** A header button; `label`, when given, is its tooltip and accessible name. */
-  private button(id: string, glyph: string, enabled: boolean, t: Colors, click: (cx: Context) => void, background = "raised", label?: string): Element {
+  /** A header button showing a text glyph, or the Lucide icon of this mod's folder a `{ icon }` names, in the button's color; `label`, when given, is its tooltip and accessible name. */
+  private button(id: string, glyph: string | { icon: string }, enabled: boolean, t: Colors, click: (cx: Context) => void, background = "raised", label?: string): Element {
+    const color = enabled ? hex(t, "foreground") : hex(t, "dim");
     return div().id(id).w(BUTTON_SIZE).h(BUTTON_SIZE).flex_none().flex().items_center().justify_center().rounded(6).bg(hex(t, background))
-      .text_color(enabled ? hex(t, "foreground") : hex(t, "dim"))
+      .text_color(color)
       .when(enabled, el => el.cursor_pointer().hover(s => s.bg(hex(t, "hover"))).on_click((_e, cx) => click(cx)))
       .when(label !== undefined, el => el.accessibility_label(label ?? "").tooltip(label ?? ""))
-      .child(glyph);
+      .child(typeof glyph === "string" ? glyph : icon(glyph.icon, 16, color));
+  }
+
+  /** The header button that turns long-line wrapping on and off, lit while wrapping. */
+  private wrapButton(t: Colors): Element {
+    return this.button("diff-wrap", { icon: "text-wrap" }, true, t, cx => this.toggleWrap(cx), this.wraps() ? "selected" : "raised", "Wrap lines");
   }
 
   private title(t: Colors): Element {
@@ -220,16 +229,16 @@ export default class Diff extends View {
     const position = this.position(starts.length);
     const bar = h_flex().h(36).flex_none().px(12).gap(8).items_center().border_b(1).border_color(hex(t, "border")).child(this.title(t));
     if (this.message === undefined && this.target?.kind === "at") {
-      bar.child(this.button("diff-wrap", "⏎", true, t, cx => this.toggleWrap(cx), this.wraps() ? "selected" : "raised"));
+      bar.child(this.wrapButton(t));
     } else if (this.message === undefined) {
       if (isNewFile(this.rows)) bar.child(div().flex_none().text_color(hex(t, "ansi2")).child("New file"));
       bar.children(this.counts(t))
         .child(div().flex_none().text_color(hex(t, "dim")).child(position))
-        .child(this.button("diff-previous", "\u2191", can.previous, t, cx => this.move("previous", cx)))
-        .child(this.button("diff-next", "\u2193", can.next, t, cx => this.move("next", cx)))
-        .child(this.button("diff-wrap", "\u23CE", true, t, cx => this.toggleWrap(cx), this.wraps() ? "selected" : "raised"));
+        .child(this.button("diff-previous", { icon: "arrow-up" }, can.previous, t, cx => this.move("previous", cx), "raised", "Previous change"))
+        .child(this.button("diff-next", { icon: "arrow-down" }, can.next, t, cx => this.move("next", cx), "raised", "Next change"))
+        .child(this.wrapButton(t));
     }
-    if (this.target && !this.deleted) bar.child(this.button("diff-open", "\u2197", true, t, cx => this.openInEditor(cx), "raised", openButtonLabel(this.target.path, shortCommitOf(this.target) !== undefined)));
+    if (this.target && !this.deleted) bar.child(this.button("diff-open", { icon: "external-link" }, true, t, cx => this.openInEditor(cx), "raised", openButtonLabel(this.target.path, shortCommitOf(this.target) !== undefined)));
     return bar;
   }
 
@@ -288,7 +297,8 @@ export default class Diff extends View {
   }
 
   private hidden(row: Extract<DisplayRow, { kind: "hidden" }>, t: Colors): Element {
-    return div().w_full().h(ROW_HEIGHT).flex_none().px(12).bg(hex(t, "raised")).text_color(hex(t, "dim")).cursor_pointer().child(`\u2195 ${row.label}`);
+    return h_flex().w_full().h(ROW_HEIGHT).flex_none().px(12).gap(6).items_center().bg(hex(t, "raised")).text_color(hex(t, "dim")).cursor_pointer()
+      .child(icon("chevrons-up-down", 12, hex(t, "dim"))).child(row.label);
   }
 
   private band(row: DisplayRow, tints: DiffTints, wrap: boolean): Element {

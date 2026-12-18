@@ -1,5 +1,5 @@
 // An editable text file pane: syntax colors, line numbers, folding, Cmd+S, and no silent overwrite of a file that changed on disk.
-import { View, div, image } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import type { Context, AsyncContext, Element, FocusHandle, KeyEvent, ScrollWheelEvent } from "gpui-kit";
 import { v_flex, h_flex, Button, Editor, EditorState, TextView } from "gpui-base";
 import { props, focused, panes, spaces, shared, setShared, run, exec, hc, appHome, readTextFile, writeTextFile, theme, settings, nextCommand, openOverlay, closeOverlay } from "herdr";
@@ -390,8 +390,8 @@ export default class Editing extends View {
     this.perform(viewer, key, target, cx);
   }
 
-  /** One toolbar control: a focusable button with an accessible name and a tooltip. */
-  private control(viewer: Viewer, target: ViewerTarget, id: string, text: string, label: string, key: ViewerKey, t: Colors): Element {
+  /** One toolbar control: a focusable button with an accessible name and a tooltip, showing a text or an icon. */
+  private control(viewer: Viewer, target: ViewerTarget, id: string, text: string | Element, label: string, key: ViewerKey, t: Colors): Element {
     return Button.new(`${id}-${this.viewerKeyOf(target)}`).px(8).h(24).flex().items_center().rounded(6).cursor_pointer().bg(hex(t, "raised")).hover(s => s.bg(hex(t, "hover")))
       .accessibility_label(label).tooltip(label)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -403,7 +403,7 @@ export default class Editing extends View {
       .child(this.control(viewer, target, "viewer-out", "−", "Zoom out", { kind: "out" }, t))
       .child(this.control(viewer, target, "viewer-in", "+", "Zoom in", { kind: "in" }, t))
       .child(this.control(viewer, target, "viewer-fit", "Fit", "Fit", { kind: "fit" }, t))
-      .child(this.control(viewer, target, "viewer-full", "⤢", target.full ? "Exit full screen" : "Full screen", { kind: "fullScreen" }, t))
+      .child(this.control(viewer, target, "viewer-full", svg(`mods/editor/${target.full ? "minimize-2" : "maximize-2"}.svg`).size(14).flex_none().text_color(hex(t, "foreground")), target.full ? "Exit full screen" : "Full screen", { kind: "fullScreen" }, t))
       .child(this.control(viewer, target, "viewer-copy", "Copy", "Copy source", { kind: "copy" }, t));
   }
 
