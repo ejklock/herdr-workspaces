@@ -1,5 +1,17 @@
 {
   "prompt": "Run the shell command `echo fake-tool-ok` and tell me what it printed.",
+  "held": {
+    "prompt": "Wait here until I stop you.",
+    "toolCalls": {
+      "claude": {
+        "name": "Bash",
+        "arguments": {
+          "command": "sleep 600",
+          "description": "Wait"
+        }
+      }
+    }
+  },
   "toolCalls": {
     "claude": {
       "name": "Bash",

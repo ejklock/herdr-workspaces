@@ -53,6 +53,23 @@ describe("following the newest row", () => {
     assert.equal(follow.sample(at(end(1000) - 1, 1000), false).jump, false);
   });
 
+  it("stays pinned when the area grows taller as a row arrives, which moves the offset up without the person scrolling", () => {
+    const follow = new ScrollFollow();
+    follow.sample(at(end(1000), 1000), false);
+    const taller = { offset: end(1000) - 23, viewport: VIEWPORT + 23, content: 1100 };
+    assert.deepEqual(follow.sample(taller, false), { jump: false, scrollToBottom: true, askEarlier: false });
+    assert.equal(follow.pinned, true);
+  });
+
+  it("still unpins when the person scrolls up while the area is taller than it was", () => {
+    const follow = new ScrollFollow();
+    follow.sample(at(end(1000), 1000), false);
+    follow.sample({ offset: end(1000) - 23, viewport: VIEWPORT + 23, content: 1000 }, false);
+    const scrolled = follow.sample({ offset: 100, viewport: VIEWPORT + 23, content: 1000 }, false);
+    assert.equal(scrolled.jump, true);
+    assert.equal(follow.pinned, false);
+  });
+
   it("does not unpin for a move of less than a pixel up", () => {
     const follow = new ScrollFollow();
     follow.sample(at(end(1000), 1000), false);

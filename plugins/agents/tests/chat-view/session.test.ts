@@ -68,6 +68,12 @@ class FakeConversation implements ConversationSource {
   turns(): readonly Turn[] {
     return this.drawn;
   }
+  /** The label the conversation says its permission mode has; the test sets it. */
+  label: string | undefined;
+  permissionLabel(): string | undefined {
+    return this.label;
+  }
+  readonly shellPrefix = "!";
 }
 
 type Waiter<T> = (answer: T) => void;
@@ -298,6 +304,22 @@ describe("following the bound transcript", () => {
     await settle();
     assert.deepEqual(h.conversations[0]?.log, ["reset first", "reset fresh"]);
     assert.deepEqual(turnsOf(h.session), ["fresh"]);
+  });
+
+  it("says the permission label and the shell prefix of the conversation it holds", async () => {
+    const h = harness();
+    const follower = await following(h);
+    const modeOf = (): unknown => {
+      const state = h.session.state();
+      return state.kind === "conversation" ? [state.permissionLabel, state.shellPrefix] : undefined;
+    };
+    assert.deepEqual(modeOf(), [undefined, "!"]);
+    const conversation = h.conversations[0];
+    assert.ok(conversation);
+    conversation.label = "plan";
+    follower.answerNext({ kind: "lines", lines: [lineAt("second")], reset: false });
+    await settle();
+    assert.deepEqual(modeOf(), ["plan", "!"]);
   });
 
   it("tells the view when the conversation changes", async () => {

@@ -57,6 +57,18 @@ export function focusedPane(focus: FocusRow, panes: readonly PaneRow[]): PaneRow
   );
 }
 
+/**
+ * The status of one terminal, whichever agent or pane has the focus: what its own agent reports, else what its pane does.
+ *
+ * @param {string} terminal - The terminal's address.
+ * @param {readonly AgentRow[]} agents - The agents that report a status.
+ * @param {readonly PaneRow[]} panes - Every pane with the program it runs.
+ * @returns {Status | undefined} The status; undefined when nothing reports one for the terminal.
+ */
+export function statusOfTerminal(terminal: string, agents: readonly AgentRow[], panes: readonly PaneRow[]): Status | undefined {
+  return agents.find(agent => agent.address === terminal)?.status ?? panes.find(pane => pane.terminal === terminal)?.status ?? undefined;
+}
+
 /** What the chat view reads from the app to pick its state. */
 export type ChatInput = {
   focus: FocusRow | null;
