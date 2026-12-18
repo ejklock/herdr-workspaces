@@ -378,7 +378,7 @@ fn start_of(pid: u32) -> String {
 }
 
 /// The program that lives for the test: `sleep` on Linux. On macOS it is this test program run again to do nothing for a
-/// while (see `hold_still`), because Claude Code is not a system binary and neither should the stand-in be.
+/// while (see `hold_still`): a program of this build, which needs no binary outside it.
 #[cfg(target_os = "linux")]
 fn holder() -> Command {
     let mut command = Command::new("sleep");

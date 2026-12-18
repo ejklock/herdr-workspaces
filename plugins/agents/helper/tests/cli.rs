@@ -25,7 +25,7 @@
 //! | follow shrunk               | an offset past the end                             | an `S` record                            |
 //! | follow budget               | lines past the budget                              | stops after the line, `more` is 1        |
 //! | hostile paths               | `../x`, `$(...)`, newline, `..`, symlinks          | exit non-zero, nothing printed, no command|
-//! | follow default step         | a file grown 30 ms into the call, no --tick        | answered 30 ms sooner than with --tick 100|
+//! | follow tick                 | a file grown 50 ms into the call, --tick 200       | answered no sooner than 190 ms           |
 //! | serve                       | a subcommand the helper does not have              | unknown command, exit 2                  |
 //! | image range                 | a byte range                                       | those bytes; out of range refused        |
 
@@ -117,7 +117,7 @@ fn start_of(pid: u32) -> String {
 }
 
 /// The program that lives for the test: `sleep` on Linux. On macOS it is this test program run again to do nothing for a
-/// while (see `hold_still`), because Claude Code is not a system binary and neither should the stand-in be.
+/// while (see `hold_still`): a program of this build, which needs no binary outside it.
 #[cfg(target_os = "linux")]
 fn holder() -> Command {
     let mut command = Command::new("sleep");
@@ -889,31 +889,11 @@ fn follow_grown_after(options: &[&str], after_ms: u64) -> (std::time::Duration, 
 
 const GROWN_LINE_RECORDS: &str = "L\t0\t8\t16\t{\"b\":2}\nF\t0\t16\t16\t0\t8\n";
 
-/// The middle of five answer times.
-fn median(mut times: Vec<std::time::Duration>) -> std::time::Duration {
-    times.sort();
-    times[times.len() / 2]
-}
+// That the default tick is 20 ms is a unit test of the crate (`follow_looks_every_20_ms_when_no_tick_is_given…`): a
+// wall-clock comparison of ticks stops telling them apart once starting the helper takes as long as the file's growth.
 
-#[test]
-fn follow_looks_every_20_ms_by_default_and_with_a_tick_of_20_and_answers_a_grown_file_sooner_than_with_a_tick_of_100() {
-    // A file that grows 30 ms into the call is seen at the first look after it: about 40 ms in with a tick of 20 and
-    // about 100 ms in with a tick of 100, so the default and 20 answer some 60 ms sooner. Only that difference is
-    // asserted, between runs interleaved on the same machine, never a fixed time: how long starting a process takes
-    // differs from one runner to the next, and the median of five runs of each takes a slow one out.
-    let (mut by_default, mut with_20, mut with_100) = (Vec::new(), Vec::new(), Vec::new());
-    for _ in 0..5 {
-        for (options, times) in [(&[][..], &mut by_default), (&["--tick", "20"][..], &mut with_20), (&["--tick", "100"][..], &mut with_100)] {
-            let (elapsed, text) = follow_grown_after(options, 30);
-            assert_eq!(text, GROWN_LINE_RECORDS, "options {options:?}");
-            times.push(elapsed);
-        }
-    }
-    let margin = std::time::Duration::from_millis(30);
-    let (by_default, with_20, with_100) = (median(by_default), median(with_20), median(with_100));
-    assert!(by_default + margin <= with_100 && with_20 + margin <= with_100, "medians: default {by_default:?}, tick 20 {with_20:?}, tick 100 {with_100:?}");
-}
-
+/// A tick of 200 ms answers no sooner than its first look after the growth, 200 ms in. That holds while starting the
+/// helper takes under 50 ms: a slower start sees the grown file at the look before the wait and answers at once.
 #[test]
 fn follow_with_a_tick_of_200_ms_looks_every_200_ms() {
     let (elapsed, text) = follow_grown_after(&["--tick", "200"], 50);

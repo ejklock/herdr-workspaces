@@ -292,8 +292,8 @@ mod tests {
         assert_eq!(wanted_entries(&environment_with_tail_at(cap - 3, &["LC_ALL=C", "TZ=UTC"])), b"HOME=/h\0", "an entry the cap cuts, and what follows it, are dropped");
     }
 
-    /// The test program itself, started again to do nothing for a while: a process that is not a system binary, for the
-    /// tests that read another process. It does nothing when run on its own.
+    /// The test program itself, started again to do nothing for a while: a process of this build to read from the tests
+    /// that read another process, needing no program outside the build. It does nothing when run on its own.
     #[cfg(target_os = "macos")]
     #[test]
     #[ignore = "a process for the tests that read another process; they start it, nobody runs it alone"]
@@ -332,7 +332,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     const OWN_VARIABLES: [(&str, &str); 6] = [("CLAUDE_CONFIG_DIR", CONFIG), ("HOME", HOME), ("TZ", ZONE), ("LC_ALL", LOCALE), ("LC_TIME", LOCALE), ("LANG", LOCALE)];
 
-    /// A process that is not a system binary, holding still, with only `OWN_VARIABLES`, and the number of its arguments.
+    /// A process of this build (see `hold_still`), holding still, with only `OWN_VARIABLES`, and the number of its arguments.
     #[cfg(target_os = "macos")]
     fn own_program() -> (Live, i32) {
         let arguments = ["--ignored", "--exact", "bind::bind_macos::tests::hold_still"];
@@ -428,17 +428,15 @@ mod tests {
         assert!(buffer.get(4..).is_some_and(|rest| rest.starts_with(b"/bin/sleep")), "the buffer begins {:?}", String::from_utf8_lossy(&buffer[..buffer.len().min(120)]));
     }
 
-    /// A restricted (`CS_RESTRICT`) process, which a system binary is likely to be, has its environment left out of the
-    /// buffer the kernel gives; that is why a system binary cannot stand in for Claude Code in the tests that read it.
+    /// Seen on a macOS runner: a system binary hands over its environment like any other process of the same user.
     #[cfg(target_os = "macos")]
     #[test]
-    fn a_restricted_system_binarys_environment_is_withheld_so_its_buffer_names_none_of_the_variables_it_was_given() {
+    fn a_system_binarys_environment_is_handed_over_so_its_buffer_names_every_variable_it_was_given() {
         let (child, _) = system_program();
         let buffer = process_arguments_checked(child.pid()).unwrap_or_default();
         let names = names_in(&buffer);
-        let given: Vec<&str> = OWN_VARIABLES.iter().map(|(name, _)| *name).collect();
-        let found: Vec<&String> = names.iter().filter(|name| given.contains(&name.as_str())).collect();
-        assert!(found.is_empty(), "the environment of /bin/sleep holds the names {names:?}");
+        let wanted: Vec<String> = OWN_VARIABLES.iter().map(|(name, _)| name.to_string()).collect();
+        assert!(wanted.iter().all(|name| names.contains(name)), "the environment of /bin/sleep holds the names {names:?}");
     }
 
     #[cfg(target_os = "macos")]

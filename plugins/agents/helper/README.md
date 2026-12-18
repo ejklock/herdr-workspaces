@@ -97,7 +97,9 @@ other, or one that is not running, is `can't tell`):
   text, rather than from `sysctl`'s `kinfo_proc`, because that structure's offsets cannot be checked without a Mac.
 - Environment: `sysctl` `KERN_PROCARGS2` (`{CTL_KERN, 49, pid}`) is first asked how many bytes the process's arguments
   and environment take, then read in a buffer of exactly that size. The most it will read is `ARG_MAX` (1 MiB) plus the
-  4 bytes of the argument count, which is also the most the kernel accepts; a process with more is `can't tell`. The arguments are skipped and only the
+  4 bytes of the argument count. The kernel refuses a `KERN_PROCARGS2` read of more than that with `EINVAL` (xnu
+  `bsd/kern/kern_sysctl.c`, `sysctl_procargsx`), which is why the size is asked first and a buffer larger than it is
+  never offered; a process with more is `can't tell`. The arguments are skipped and only the
   first 1 MiB of the environment is read, as on Linux (an entry the cap cuts is dropped), keeping only
   `CLAUDE_CONFIG_DIR`, `HOME`, `TZ`, `LC_ALL`, `LC_TIME` and `LANG` (a name that only starts with one of them, such as
   `LANGUAGE`, is not), never printed. The last four are read even when `ROOT` is given, because the start text depends
@@ -106,21 +108,13 @@ other, or one that is not running, is `can't tell`):
   by hand because the crate has no `libc` dependency.
 - The config folder and everything after it work as on Linux.
 
-The first run on a Mac answered `can't tell` whenever the config folder was not given. Two causes are recorded, both
-from the review's reading of the XNU source, and the run that passed changed both at once:
+A system binary such as `/bin/sleep` hands over its environment like any other process of the same user (a step test
+of `bind_macos` asserts it on a macOS runner).
 
-- The read was first made with a buffer of 1 MiB plus 64 KiB. That is over `ARG_MAX` plus 4, which the kernel refuses
-  with `EINVAL` for every process (the reading of the XNU source by the review of this slice).
-- The kernel leaves the environment out of the buffer of a restricted process (`CS_RESTRICT`, a code-signing flag;
-  `omit_env_vars` in XNU, again by that reading) and a system binary such as `/bin/sleep` is likely to be one. That is an
-  inference, which a step test of `bind_macos` records: it names the variables a `/bin/sleep` child was given and
-  asserts none is in its buffer. It is why the `bind` tests do not use a system binary as the stand-in for Claude Code.
-
-Open risk: if the Claude Code binary that is shipped were `CS_RESTRICT`, binding without a `ROOT` would answer `can't
-tell` for it, because its environment could not be read. To check on a Mac, run
-`codesign -dv --verbose=4 "$(command -v claude)"` and look at the `flags` line: `0x800` is restrict. Binding with a
-`ROOT` does not read the environment for the folder and is not affected, though it still reads `TZ` and the locale
-variables for the start text (and finds them absent if they are withheld).
+Not tested: whether the shipped Claude Code binary is restricted. The XNU reading is that the kernel leaves the
+environment of a restricted (`CS_RESTRICT`) process out of the buffer, and then binding without a `ROOT` would answer
+`can't tell` for it. To check on a Mac, run `codesign -dv --verbose=4 "$(command -v claude)"` and look at the `flags`
+line: `0x800` is restrict.
 
 Premise, not yet checked against a real macOS session file: Claude Code writes `procStart` there as the text of
 `ps -o lstart=` for its own pid (for example `Mon Nov 23 05:12:03 2026`), written under one of the three settings above.
@@ -134,8 +128,8 @@ Where the tests run: the parsers (the `KERN_PROCARGS2` buffer, the `ps` line, th
 that run everywhere. The macOS code is also tested one step at a time on a real process (in `bind_macos`): what `ps` prints and how it is read,
 the owner, what `sysctl` answers, the argument count and path at the start of its buffer, the variables in it, and the
 whole `start_and_root`, so a failing run names the step. The `bind` tests of `tests/cli.rs` and `tests/hardening.rs`
-use a child (`sleep` on Linux, the test program run again to hold still on macOS, as Claude Code is not a system
-binary) and its start as
+use a child (`sleep` on Linux, the test program run again to hold still on macOS, so that no binary outside the build is
+needed) and its start as
 the system reports it (field 22 of `stat` on Linux, `ps -o lstart=` on macOS); the `/proc` stand-in tests and the test
 that starts a process with over 1 MiB of environment are Linux only (the macOS cap is a unit test). They run on `ubuntu-24.04` and `macos-15` in `.github/workflows/helper.yml` for every
 pull request and push to `main` that touches the helper, and on all four targets in the release workflow.
