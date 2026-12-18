@@ -21,10 +21,13 @@ serde = { version = "=1.0.230", default-features = false, features = ["derive", 
 serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
 
 # On Windows the identity of an open file (volume serial and 128-bit file id) comes from GetFileInformationByHandleEx,
-# and an open that must not follow a reparse point from the file flags and attributes: only the file-system part of
-# the Win32 API is enabled. Pinned like serde to the version the lock file holds.
+# and an open that must not follow a reparse point from the file flags and attributes (Win32_Storage_FileSystem). The
+# binding of a process reads its creation time, exit state and token user with OpenProcess, GetProcessTimes,
+# GetExitCodeProcess, OpenProcessToken, GetTokenInformation and EqualSid (Win32_Foundation, Win32_Security,
+# Win32_System_Threading). Only those parts of the Win32 API are enabled. Pinned like serde to the version the lock
+# file holds.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Storage_FileSystem"] }
+windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
 
 [profile.release]
 opt-level = 3

@@ -1,8 +1,8 @@
 name: Helper
 
 # Runs the reader helper crate's tests on Linux, macOS and Windows for every change that touches the helper or this
-# workflow. The Linux binding reads /proc and the macOS one asks ps and sysctl, so each runs its own tests only on its
-# own system; Windows has no binding yet and its tests are the path, symlink, junction and identity ones. The release
+# workflow. The Linux binding reads /proc, the macOS one asks ps and sysctl and the Windows one asks the process's
+# token and creation time, so each runs its own binding tests only on its own system. The release
 # workflow runs the same tests again on every target before it builds the binaries. The steps run in bash, which the
 # Windows runner has, so one script serves the three systems.
 
