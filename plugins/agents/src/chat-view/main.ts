@@ -3,12 +3,13 @@
 import { View, div, svg } from "gpui-kit";
 import type { Context, AsyncContext, Element } from "gpui-kit";
 import { ScrollHandle, TextareaState, v_flex, h_flex } from "gpui-base";
-import { agents, appHome, exec, focused, hc, knownAgents, nextCommand, panes, readTextFile, run, settings, terminals, theme } from "herdr";
+import { agents, appHome, exec, focused, hc, knownAgents, nextCommand, panes, pickFiles, readTextFile, run, settings, terminals, theme } from "herdr";
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, PULSE } from "../look/motion.ts";
 import { Palette } from "../look/palette.ts";
 import { createHelperRunners } from "../helper/runner.ts";
 import { adapterChooser } from "./adapters.ts";
 import { Arrivals } from "./arrivals.ts";
+import { fileSize } from "./attachments.ts";
 import { drawCard, FIELD_MAX_ROWS } from "./card.ts";
 import { Composer } from "./composer.ts";
 import { drawTurn, CONTENT_WIDTH, SPACE, type DrawEnv } from "./draw.ts";
@@ -62,6 +63,8 @@ export default class ChatView extends View {
   private composer: Composer | undefined;
   /** The terminal the chat shows, as the last frame saw it. */
   private cardTerminal: string | undefined;
+  /** Whether the terminal the chat shows has its files on this computer, as the last frame saw it. */
+  private cardLocal: boolean | undefined;
   /** The terminal whose draft the field holds; undefined until the field has been filled for the terminal shown. */
   private fieldTerminal: string | undefined;
   /** True until the field has taken the keyboard since the chat was shown. */
@@ -70,7 +73,14 @@ export default class ChatView extends View {
   override init(_props: unknown, cx: AsyncContext): void {
     this.scroll = ScrollHandle.new();
     this.field = this.newField();
-    this.composer = new Composer({ hc, changed: () => this.cardChanged(cx) });
+    this.composer = new Composer({
+      hc,
+      pickFiles: () => pickFiles({ prompt: "Attach", multiple: true }),
+      sizeOf: path => fileSize(exec, path),
+      isLocal: terminal => (terminal === this.cardTerminal ? this.cardLocal : undefined),
+      after: (milliseconds, action) => cx.timer.after(milliseconds, action),
+      changed: () => this.cardChanged(cx),
+    });
     const clock = { now: () => Date.now(), sleep: (milliseconds: number) => cx.sleep(milliseconds) };
     const runners = createHelperRunners({ exec, hc, appHome, readTextFile });
     this.session = new ChatSession({ hc, adapterFor: adapterChooser(runners, clock), clock, changed: () => this.sessionChanged(cx) });
@@ -189,6 +199,25 @@ export default class ChatView extends View {
     cx.notify();
   }
 
+  /** Opens the file picker and attaches what the person chooses to the terminal the card acts for. */
+  private chooseFiles(): void {
+    const terminal = this.targetTerminal();
+    if (terminal !== undefined) void this.composer?.choose(terminal);
+  }
+
+  /** Attaches files dropped on the card to the terminal it acts for. */
+  private dropFiles(paths: string[]): void {
+    const terminal = this.targetTerminal();
+    if (terminal !== undefined) void this.composer?.attach(terminal, paths);
+  }
+
+  private removeFile(path: string, cx: Context): void {
+    const terminal = this.targetTerminal();
+    if (terminal === undefined) return;
+    this.composer?.detach(terminal, path);
+    cx.notify();
+  }
+
   /**
    * Starts the entrance when the chat has just been laid out: the content is drawn at its start first, then moved to its place.
    *
@@ -286,6 +315,7 @@ export default class ChatView extends View {
     this.session?.observe({ shown: this.hidden ? undefined : shown, open });
     this.composer?.forgetClosed(open);
     this.cardTerminal = shown?.terminal;
+    this.cardLocal = shown?.local;
     const view: SessionState = this.session?.state() ?? { kind: "no-conversation" };
     this.zoom = Number(settings()["zoom"] ?? 1) || 1;
     return v_flex().id("chat-root").size_full().bg(palette.get("background")).text_color(palette.get("foreground"))
@@ -378,6 +408,9 @@ export default class ChatView extends View {
         branch: panes().find(pane => pane.terminal === terminal)?.branch ?? null,
         press: cx => this.pressCard(cx),
         toggleShell: cx => this.toggleShell(cx),
+        attach: () => this.chooseFiles(),
+        detach: (path, cx) => this.removeFile(path, cx),
+        drop: paths => this.dropFiles(paths),
       }),
     ];
   }

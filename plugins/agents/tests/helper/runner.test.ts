@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createHelperRunner, createHelperRunners, type HelperHost, type HelperRun, type HelperTarget } from "../../src/helper/runner.ts";
+import { createHelperRunner, createHelperRunners, landedPath, type HelperHost, type HelperRun, type HelperTarget } from "../../src/helper/runner.ts";
 import { HELPER_VERSION } from "../../src/helper/version.ts";
 import type { ExecResult } from "../../src/reader/read.ts";
 
@@ -568,5 +568,17 @@ describe("a machine with no binary, and hostile input", () => {
     const answer = await createHelperRunner(fake.host, { terminal: "t7", machine: null, local: false }).run([], OPTIONS);
     assert.equal(answer.kind, "failed");
     assert.deepEqual(fake.execs, []);
+  });
+});
+
+describe("where hc put says a file landed", () => {
+  it("is the absolute path of its answer", () => {
+    assert.equal(landedPath(JSON.stringify({ path: "/var/tmp/hc-put/photo.png", bytes: 4096 })), "/var/tmp/hc-put/photo.png");
+  });
+
+  it("is undefined for an answer that names no absolute path", () => {
+    for (const stdout of ["", "not json", "[]", "null", "{}", JSON.stringify({ path: "" }), JSON.stringify({ path: 7 }), JSON.stringify({ path: "relative/file" }), JSON.stringify({ path: "-rf" })]) {
+      assert.equal(landedPath(stdout), undefined, stdout);
+    }
   });
 });

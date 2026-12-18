@@ -420,8 +420,13 @@ class RemoteHelperRunner implements HelperRunner {
   }
 }
 
-/** Where `hc put --json` says the file landed: an absolute path in its `path` field; undefined for any other answer. */
-function landedPath(stdout: string): string | undefined {
+/**
+ * Where `hc put --json` says the file landed.
+ *
+ * @param {string} stdout - What `hc put --json` printed.
+ * @returns {string | undefined} The absolute path in its `path` field; undefined for any other answer.
+ */
+export function landedPath(stdout: string): string | undefined {
   try {
     const parsed: unknown = JSON.parse(stdout);
     const path = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>).path : undefined;
