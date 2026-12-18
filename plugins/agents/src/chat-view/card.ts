@@ -1,6 +1,7 @@
 // Draws the chat's input card with gpui-kit: one rounded card under the conversation with the agent's status line on
 // top, a chip for each attached file, the text field, and under it the attach and shell-mode buttons and the round send
-// button, which becomes Stop while the agent works. Files dropped on the card are attached. Above the card, while the
+// button, which becomes Stop while the agent works; between the left buttons and the send button sits the prompt line
+// (folder, git branch and account email). Files dropped on the card are attached. Above the card, while the
 // completion menu is open, the menu's rows. It holds no state of its own: the view passes in what the composer and the
 // menu say and what to do when a button is pressed, a row is clicked or the menu's key is pressed.
 import { div, svg } from "gpui-kit";
@@ -13,6 +14,7 @@ import { sizeLabel, type Attachment } from "./attachments.ts";
 import type { MenuKey, MenuRow, MenuView } from "./completion-menu.ts";
 import type { Card } from "./composer.ts";
 import { CONTENT_WIDTH } from "./draw.ts";
+import { promptLine } from "./prompt-line.ts";
 import type { Status } from "./state.ts";
 
 /**
@@ -74,6 +76,12 @@ export type CardEnv = {
   permissionLabel: string | undefined;
   /** The git branch of the terminal's folder; null when it is in none. */
   branch: string | null;
+  /** The folder the agent works in; undefined when it is not known. */
+  folder: string | undefined;
+  /** The signed-in account's email; undefined when it is not known. */
+  email: string | undefined;
+  /** The code font's family for the prompt line; empty for the app's own font. */
+  mono: string;
   /** Pressed on Send or Stop. */
   press(cx: Context): void;
   /** Pressed on the shell-mode button. */
@@ -105,22 +113,32 @@ function stateLabel({ palette, card, status }: CardEnv): Element {
     .child(div().text_size(LABEL_TEXT).font_medium().text_color(palette.get(status ?? "idle")).child(card.state));
 }
 
-/** The status line: the agent's state, the permission label when there is one, the shell-mode mark and the branch. */
+/** The status line: the agent's state, the permission label when there is one and the shell-mode mark. */
 function statusLine(env: CardEnv): Element {
-  const { palette, card, branch } = env;
+  const { palette, card } = env;
   const permission = env.permissionLabel;
   const parts: Element[] = [stateLabel(env)];
   if (permission !== undefined) parts.push(divider(palette), div().text_size(LABEL_TEXT).font_medium().text_color(palette.get("accent")).child(permission));
   if (card.shell) parts.push(divider(palette), div().text_size(LABEL_TEXT).font_medium().text_color(palette.get("accent")).child("Shell mode"));
-  if (branch !== null) {
-    parts.push(
-      divider(palette),
-      h_flex().min_w(0).items_center().gap(5)
-        .child(svg("mods/chat-view/git-branch.svg").size(13).flex_shrink_0().text_color(palette.get("muted")))
-        .child(div().min_w(0).truncate().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(branch)),
-    );
-  }
   return h_flex().w_full().min_w(0).items_center().gap(10).children(parts);
+}
+
+/**
+ * The prompt line, in the look of a shell prompt: the arrow, the agent's folder, `git:(branch)` and the account's email,
+ * each in its theme color. It takes the room between the left buttons and the send button, and a line longer than that
+ * is cut at its end, so it never pushes a button.
+ */
+function promptRow(env: CardEnv): Element {
+  const { palette, mono } = env;
+  const words = promptLine({ folder: env.folder, branch: env.branch, email: env.email }).map(word =>
+    h_flex().flex_shrink_0().items_center().children(
+      word.map(run => {
+        const text = div().whitespace_nowrap().text_size(LABEL_TEXT).text_color(palette.get(run.color)).child(run.text);
+        return mono === "" ? text : text.font_family(mono);
+      }),
+    ),
+  );
+  return h_flex().id("chat-card-prompt").flex_1().min_w(0).overflow_hidden().items_center().gap(8).children(words);
 }
 
 /** The lines under the status line that say why the last press failed, why a file was left out and why the card cannot send; none when all is well. */
@@ -260,7 +278,7 @@ function fieldBox(env: CardEnv): Element {
 /**
  * The input card.
  *
- * @param {CardEnv} env - The field, the composer's card for the terminal, the agent's status, permission label and branch, the completion menu, and what each press, a click on a row and a drop do.
+ * @param {CardEnv} env - The field, the composer's card for the terminal, the agent's status and permission label, the prompt line's folder, branch and email, the completion menu, and what each press, a click on a row and a drop do.
  * @returns {Element} The card, to be placed as the last child of the chat's column; the menu is its first child, above its body.
  */
 export function drawCard(env: CardEnv): Element {
@@ -274,8 +292,9 @@ export function drawCard(env: CardEnv): Element {
       .children(chips(env))
       .child(fieldBox(env))
       .child(
-        h_flex().w_full().items_center().justify_between()
-          .child(h_flex().items_center().gap(8).child(attachButton(env)).child(shellButton(env)))
+        h_flex().w_full().items_center().gap(12)
+          .child(h_flex().flex_shrink_0().items_center().gap(8).child(attachButton(env)).child(shellButton(env)))
+          .child(promptRow(env))
           .child(sendButton(env)),
       ),
   );

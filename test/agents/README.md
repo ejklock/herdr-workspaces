@@ -149,7 +149,7 @@ its tab.
 
 After the long conversation, `herdr.sh` drives the chat's input card with the keyboard and the accessibility tree:
 
-- The agents start through a small launcher that prints the OSC 7 folder sequence, and `/work` is a git repository on the branch `feat/input-card`, so Herdr knows the folder; the card's status line takes the branch from the pane's `branch`.
+- The agents start through a small launcher that prints the OSC 7 folder sequence, and `/work` is a git repository on the branch `feat/input-card`, so Herdr knows the folder; the card's prompt line takes the branch from the pane's `branch`.
 - The chat pane is turned back into Claude Code's terminal and on again with `chat.toggle`, because the clicks of the earlier steps took the keyboard from the field; a new chat pane's field has it. The tree must hold a button named "Send". `shots/card-idle.png` shows the card idle and empty.
 - The keyboard types one line, Shift+Return, a second line (`shots/card-draft.png`), then Return. The step waits until Claude Code's transcript holds exactly one user line with both lines and the line break, and fails printing the user lines it did find. `shots/claude-chat-typed.png` must hold a two-line message bubble that the chat before it did not (the tallest bubble, read in the column at the content's right edge, is at least 45 px, where a one-line bubble is 31 px there; the reply alone adds none), and the card is empty again (`shots/card-idle-after-send.png`).
 - The keyboard types the held prompt of `replies.json` and Return. For that prompt (and no other) `serve.mjs` answers Claude Code with a shell call of `sleep 600`, so the turn stays open. The step waits until the tree holds one button named "Stop" (`shots/card-working.png`), presses it through the tree, and waits until the transcript holds "[Request interrupted by user" and the tree shows "Send" again in place of "Stop" (a "Stop" still in the tree fails; a tree that holds neither button, which it does at times, is logged and then checked in the pixels: after `shots/card-after-stop.png` the card's button place must read as in `shots/card-idle.png`, at most 50 differing pixels in a 50x50 area, and not as in `shots/card-working.png`, at least 200). `shots/claude-chat-interrupted.png` must hold the centred notice that the typed chat did not (at least 6 rows with ink between x 740 and 975 and none left of 735 or right of 980, which no message, code block or bubble makes). A turn stopped before the agent answered at all would be taken back into Claude Code's input box with no interrupt line, which is why the held reply is a tool call.
@@ -253,6 +253,13 @@ the file `notes/plan.md`, with the chat shown beside it and the keyboard driven 
 menu's rows are buttons named by what they pick, so the accessibility tree is read for them. It fails (exit 1) on the
 first check that does not hold:
 
+- The input card's bottom row holds a prompt line between the Shell mode button and the Send button: the shot of that room
+  holds ink that does not fill it. The line is read from `00-prompt-line.png`, which must show `➜ work git:(main)` in the
+  theme's green, cyan, blue and red, and the status line above it without the branch. The email part shows only when
+  Claude Code's answer carries one: the run asks the plugin's own commands read in the container and logs `account:`
+  with the email or with none. In this container it carries none: an `oauthAccount` with an `emailAddress` in the
+  scratch `~/.claude.json` changed nothing, because the answer's `account` holds `tokenSource`, `apiKeySource` and
+  `apiProvider` for a dummy API key and no email, so the email part is proved by the unit tests alone.
 - Typing `/hel` opens a menu with a row named `/hello-there` whose y in the window is above the Send button's. A down
   arrow changes the shot (the highlight moved to `hello-world`); Escape removes the row from the tree.
 - Ctrl+A and Backspace, then `/hello-th`, open the menu again; Enter picks without sending (the transcript holds no
@@ -261,7 +268,7 @@ first check that does not hold:
 - Typing `@pla` opens the files with a row named `notes/plan.md`, again above Send; Tab picks it, `please` is typed and
   Return sends: a user line of the transcript reads exactly `@notes/plan.md please`.
 
-The shots, `01-placeholder.png` to `08-after-send.png`, go to `$AGENTS_OUT/composer/shots` and the log to
+The shots, `00-prompt-line.png` to `08-after-send.png`, go to `$AGENTS_OUT/composer/shots` and the log to
 `$AGENTS_OUT/composer/composer-proof.log`. The accessibility tree names only buttons, so what no check reads is read
 from the shots: the placeholder (`Ask anything. @ files, / commands`), which row is highlighted and the look of the rows.
 Run it with `sem --id se-heavy --fg sh test/agents/run.sh composer`.
