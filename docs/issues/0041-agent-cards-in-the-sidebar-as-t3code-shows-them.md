@@ -25,6 +25,7 @@ The sidebar's Agents list draws each agent as one 30px line (mods/workspaces/age
 - 2026-12-16 (owner) an agent card is the full three-line card as t3code draws it (about 78px): the space's badge and name with the pin; the task title; the status with icon and time, the machine, the branch and the agent's logo. Not taken: a compact two-line card of about 48px (session recommendation: about eight agents visible instead of five).
 - 2026-12-16 (owner) agent cards stay grouped by status as today (Needs you, Done, Working, Idle; agents.js:55-57). Not taken: grouped by space as t3code does.
 - 2026-12-18 (owner) in the "Grouped by space" view a space's group has no header, since each card's first line already names its space; the Pinned header and the status sections keep theirs. Cost: a space's group can no longer be folded.
+- 2026-12-18 (owner) a working agent's card shows the spinner and its time, without the word "Working"; Needs you, Done and Idle keep icon and word. (session) the status icons are read from this mod's own folder: the card asked for `mods/workspace-chrome/loader-circle.svg` and `circle.svg`, which Herdr's chrome mod does not ship, so Working and Idle drew a blank before their word.
 
 - 2026-12-18 (session, cheap, for S1) the agent card's details:
   - the badge is the space's monogram, the first letters of its first two words that start with a letter or digit, on the space's own color, or on the Spaces list's default (`ansi6`) so both lists agree;
