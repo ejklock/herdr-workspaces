@@ -55,7 +55,7 @@ describe("the adapter the chat view chooses", () => {
   });
 
   it("follows the transcript through the helper of the terminal's machine", async () => {
-    const { runners, runs } = fakeRunners(() => ({ kind: "ran", code: 0, stdout: "F\t0\t0\t0\t0\t\n", stderr: "" }));
+    const { runners, runs } = fakeRunners(() => ({ kind: "ran", code: 0, stdout: "F\t0\t0\t0\t0\t\t801:1a2b3c\n", stderr: "" }));
     const adapter = adapterChooser(runners, clock)("claude");
     const follower = adapter?.follow({ terminal: "t3", machine: null, local: true }, TRANSCRIPT);
     const opened = await follower?.open();

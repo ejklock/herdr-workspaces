@@ -247,6 +247,20 @@ describe("the follower against the real helper", { skip: reason }, () => {
     follower.close();
   });
 
+  it("answers reset with the new file's tail when a longer file is renamed over the transcript between two calls", async () => {
+    const path = await transcript(asFile(linesOf(5)));
+    const follower = followerOf(path);
+    await opened(follower);
+    const replacement = `${path}.replacement`;
+    await writeFile(replacement, asFile([100, 101, 102, 103, 104, 105, 106, 107].map(n => conversationLine(n))));
+    await rename(replacement, path);
+    const answer = await follower.next();
+    assert.equal(answer.kind, "lines");
+    assert.equal(answer.kind === "lines" && answer.reset, true);
+    assert.deepEqual(answer.kind === "lines" ? answer.lines.map(numberOf) : answer, [100, 101, 102, 103, 104, 105, 106, 107]);
+    follower.close();
+  });
+
   it("walks back with earlier pages to the first line, so that nothing is missing or twice", async () => {
     const path = await transcript(asFile(linesOf(300)));
     const follower = followerOf(path);

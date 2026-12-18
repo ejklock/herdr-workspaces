@@ -19,7 +19,8 @@ Any other command, including `serve`, is unknown: exit 2.
 
 ### follow
 
-`WHERE` is an offset (a line start), `tail:W` (the last `W` bytes) or `before:E:W` (the `W` bytes before the line
+`WHERE` is an offset (a line start), optionally followed by `@` and the identity of the file the offset was read from
+(`OFFSET@VOLUME:ID`, below), `tail:W` (the last `W` bytes) or `before:E:W` (the `W` bytes before the line
 start `E`). `tail` and `before` answer at once and drop the first record when the window began inside a line. `SECONDS`
 is at most 600; `BUDGET` (bytes of delivered text) is per file and stops the file after the line that crosses it.
 
@@ -29,9 +30,26 @@ it waits. The default is 20. Anything else (`9`, `1001`, `0`, `-5`, `20ms`, no v
 The answer is tab-separated records, one per line:
 
 - `L idx start end text`: a delivered line; `end` is the byte after its newline;
-- `F idx next size more first`: where the file continues, the size seen, whether the budget stopped it (1 or 0) and
-  where its first whole line starts (empty: none);
-- `S idx size`: the file is shorter than the offset asked.
+- `F idx next size more first identity`: where the file continues, the size seen, whether the budget stopped it (1 or 0),
+  where its first whole line starts (empty: none) and which file it is (`VOLUME:ID`, below);
+- `S idx size`: the file is shorter than the offset asked, or is not the file the offset was read from.
+
+The identity names the open file apart from its path and length: `VOLUME:ID`, each in hexadecimal (the helper writes it in lowercase and reads either case), the volume
+up to 16 digits and the id up to 32 (wide enough for a 128-bit file id and a volume serial). On Unix they are the
+device and the inode. The reader keeps the identity of each `F` record and passes it back with the next offset. A
+`WHERE` with an identity that is not that form is exit 2; `tail` and `before` take none, and an offset with no identity
+(a first open) is not compared.
+
+A file counts as replaced when its identity is not the one passed back with the offset, or, during the wait, is not the
+one the call first looked at: another file was renamed over the transcript, between two calls or while one waited. The
+first look's files stay open to the end of the call, so no new file at a path is given the old one's inode meanwhile.
+`follow` then answers `S` with the new file's size, as it does for a file that shrank, whatever that size is, and the
+reader starts again from the file's end (`tail`) rather than continuing the old offset in the new file. A file
+rewritten in place shorter is `S` as before, and a file only appended to is read from the offset. A path removed during
+the wait is exit 3. A file rewritten in place to a longer size keeps its identity and is read from the offset, which
+yields wrong lines; Claude Code only appends to a transcript, so it does not do this. A file deleted and a new one
+created may be given the inode number of the old when no call holds the old one open; between two calls that is not
+told apart.
 
 The filter reads text and never parses a value, so the bytes it keeps are the file's. It drops lines whose `type` is
 bookkeeping (`api-request`, `api-request-blob`, `api-request-route`, `api-request-shape`, `atis-latch`, `last-prompt`,
