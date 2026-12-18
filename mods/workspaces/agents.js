@@ -240,7 +240,7 @@ export default class Agents extends View {
     return this.panel(t, collapsed, sort, list, rows);
   }
 
-  // The rows of the list: each group's header, then its agents with their sub-agents.
+  // The rows of the list: each group's header (none for a space's group), then its agents with their sub-agents.
   agentRows(c) {
     const { t, collapsed, byPriority, shown, all, list } = c;
     const { label, detail } = this.labels(list);
@@ -458,12 +458,15 @@ export default class Agents extends View {
     };
   }
 
+  // A space's group has no header: each card already names its space on its first line.
   groupsOf(c, groups, withKids) {
     const { collapsed, list } = c;
     const header = this.headerOf(c);
     return collapsed
       ? list.flatMap(withKids)
-      : groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] : g.members.flatMap(withKids))]);
+      : groups.flatMap((g) => g.id.startsWith("sp-")
+        ? g.members.flatMap(withKids)
+        : [header(g), ...(this.folded.has(g.id) ? [] : g.members.flatMap(withKids))]);
   }
 
   panel(t, collapsed, sort, list, rows) {
