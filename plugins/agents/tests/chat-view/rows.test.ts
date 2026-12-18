@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { ConversationRows, Disclosure, formatDuration, type ChatRow, type ToolGroupRow, type TurnRows, type WorkedRow } from "../../src/chat-view/rows.ts";
-import type { Body, ImageReference, ToolCallItem, ToolResult, Turn, TurnItem } from "../../src/port/conversation.ts";
+import { ConversationRows, Disclosure, formatDuration, type ChatRow, type EditRow, type ToolGroupRow, type TurnRows, type WorkedRow } from "../../src/chat-view/rows.ts";
+import type { Body, DiffLine, EditView, ImageReference, ToolCallItem, ToolResult, ToolView, Turn, TurnItem } from "../../src/port/conversation.ts";
 
 // The rows a chat view draws from the conversation port's turns. Fixtures use the port's own types, so no agent is named.
 
@@ -10,14 +10,36 @@ const person = (id: string, value: string, images: readonly ImageReference[] = [
 const say = (id: string, value: string): TurnItem => ({ kind: "agent-text", id, body: text(value) });
 const notice = (id: string, reason: "compaction" | "interrupted", value: string): TurnItem => ({ kind: "notice", id, reason, text: value });
 const result = (value: string, over: Partial<ToolResult> = {}): ToolResult => ({ body: text(value), isError: false, images: [], ...over });
-const call = (id: string, name: string, input: Record<string, unknown> = {}, outcome: ToolResult | null = result("ok")): ToolCallItem => ({
+const call = (id: string, name: string, input: Record<string, unknown> = {}, outcome: ToolResult | null = result("ok"), view: ToolView = { kind: "other" }): ToolCallItem => ({
   kind: "tool-call",
   id,
   callId: `call-${id}`,
   name,
   input,
   result: outcome,
+  view,
 });
+const keep = (value: string): DiffLine => ({ op: "context", text: { kind: "text", text: value } });
+const add = (value: string): DiffLine => ({ op: "add", text: { kind: "text", text: value } });
+const remove = (value: string): DiffLine => ({ op: "remove", text: { kind: "text", text: value } });
+/** The change of the Edit Claude Code ran in the harness: line 2 of /work/notes.txt, from count = [3] to count = [4]. */
+const notesEdit: EditView = {
+  kind: "edit",
+  path: "/work/notes.txt",
+  change: "update",
+  hunks: [{ oldStart: 1, newStart: 1, lines: [keep("# Notes"), remove("count = [3]"), add("count = [4]"), keep('name = "alpha"')] }],
+  added: 1,
+  removed: 1,
+  omitted: 0,
+};
+const edit = (id: string, view: EditView = notesEdit, outcome: ToolResult | null = result("ok")): ToolCallItem => call(id, "Edit", {}, outcome, view);
+const command = (id: string, line: string, output: readonly string[], exitCode: number | null = null): ToolCallItem =>
+  call(id, "Bash", { command: line }, result(output.join("\n")), { kind: "command", command: { kind: "text", text: line }, output: output.map(text => ({ kind: "text", text })), exitCode });
+const editIn = (rows: readonly ChatRow[]): EditRow => {
+  const row = rows.find((candidate): candidate is EditRow => candidate.kind === "edit");
+  assert.ok(row !== undefined, "there is an edit row");
+  return row;
+};
 const image = (bytes: number, mediaType = "image/png"): ImageReference => ({ kind: "image", line: 0, start: 10, end: 99, mediaType, bytes });
 
 const SECOND = 1000;
@@ -101,17 +123,40 @@ describe("tool calls", () => {
     assert.deepEqual(groups.map(group => group.title), ["1 tool", "2 tools"]);
   });
 
-  it("list each call with its input as JSON and its result when the group is opened", () => {
-    const turn = turnOf([person("p1", "go"), call("c1", "Bash", { command: "echo hi" }, result("hi\n"))], { finished: false });
+  it("list a call of another tool with its input as JSON and its result when the group is opened", () => {
+    const turn = turnOf([person("p1", "go"), call("c1", "WebSearch", { query: "gpui" }, result("results\n"))], { finished: false });
     const [only] = groupIn(rowsOfTurn(turn).rows).calls;
-    assert.deepEqual(only, { id: "c1", name: "Bash", input: '{\n  "command": "echo hi"\n}', result: { text: "hi\n", failed: false, images: [] } });
+    assert.deepEqual(only, { id: "c1", name: "WebSearch", content: { kind: "input", input: '{\n  "query": "gpui"\n}' }, result: { text: "results\n", failed: false, images: [] } });
+  });
+
+  it("list a command as the command and its first four lines of output, counting the lines after them", () => {
+    const turn = turnOf([person("p1", "go"), command("c1", "npm test", ["one", "", "two", "three", "four", "five", "six"])], { finished: false });
+    const [only] = groupIn(rowsOfTurn(turn).rows).calls;
+    assert.deepEqual(only?.content, { kind: "command", command: "npm test", head: ["one", "two", "three", "four"], more: 2, rest: "five\nsix", status: undefined });
+  });
+
+  it("list a command with the exit status it ended with", () => {
+    const turn = turnOf([person("p1", "go"), command("c1", "false", [], 1), command("c2", "true", [], 0)], { finished: false });
+    const calls = groupIn(rowsOfTurn(turn).rows).calls;
+    assert.deepEqual(calls.map(row => (row.content.kind === "command" ? row.content.status : "not a command")), ["exit 1", "exit 0"]);
+  });
+
+  it("list a read as its file name after its folder, and a search as its pattern, each on one line with its detail", () => {
+    const read = call("c1", "Read", {}, result("x"), { kind: "read", path: "/home/me/work/src/a.ts", detail: "12 lines" });
+    const search = call("c2", "Grep", {}, null, { kind: "search", pattern: "a/b", detail: null });
+    const turn = turnOf([person("p1", "go"), read, search], { finished: false });
+    const calls = groupIn(rowsOfTurn(turn).rows).calls;
+    assert.deepEqual(calls.map(row => row.content), [
+      { kind: "line", folder: "src/", target: "a.ts", detail: "12 lines" },
+      { kind: "line", folder: "", target: "a/b", detail: undefined },
+    ]);
   });
 
   it("cut a long input value and say how many characters were cut", () => {
     const long = "x".repeat(250);
     const turn = turnOf([person("p1", "go"), call("c1", "Write", { content: long, short: "y".repeat(200) })], { finished: false });
     const [only] = groupIn(rowsOfTurn(turn).rows).calls;
-    const parsed: unknown = JSON.parse(only?.input ?? "null");
+    const parsed: unknown = JSON.parse(only?.content.kind === "input" ? only.content.input : "null");
     assert.deepEqual(parsed, { content: `${"x".repeat(200)}… 50 more characters`, short: "y".repeat(200) });
   });
 
@@ -119,7 +164,7 @@ describe("tool calls", () => {
     const input = { edits: [{ new_string: { kind: "elided", line: 1, start: 2, end: 3, bytes: 131_072 } }] };
     const turn = turnOf([person("p1", "go"), call("c1", "Edit", input)], { finished: false });
     const [only] = groupIn(rowsOfTurn(turn).rows).calls;
-    assert.deepEqual(JSON.parse(only?.input ?? "null"), { edits: [{ new_string: "[128 KB left out]" }] });
+    assert.deepEqual(JSON.parse(only?.content.kind === "input" ? only.content.input : "null"), { edits: [{ new_string: "[128 KB left out]" }] });
   });
 
   it("show a result with its error flag and its image chips", () => {
@@ -147,6 +192,106 @@ describe("tool calls", () => {
   it("show a group whose calls all have results as not running", () => {
     const turn = turnOf([person("p1", "go"), call("c1", "Bash")], { finished: false });
     assert.equal(groupIn(rowsOfTurn(turn).rows).running, false);
+  });
+});
+
+describe("a change to a file", () => {
+  it("is a row of its own between the groups of the calls around it, in order", () => {
+    const turn = turnOf([person("p1", "go"), call("c1", "Read"), call("c2", "Grep"), edit("c3"), call("c4", "Bash")], { finished: false });
+    const rows = rowsOfTurn(turn).rows;
+    assert.deepEqual(kinds(rows), ["person", "tool-group", "edit", "tool-group"]);
+    const groups = rows.filter((row): row is ToolGroupRow => row.kind === "tool-group");
+    assert.deepEqual(groups.map(group => group.names), ["Read, Grep", "Bash"]);
+    assert.equal(rows[2]?.id, "c3");
+  });
+
+  it("alone is one edit row: the file, the counts, and each line numbered with its changed words marked", () => {
+    const rows = rowsOfTurn(turnOf([person("p1", "go"), edit("c1")], { finished: false })).rows;
+    assert.deepEqual(kinds(rows), ["person", "edit"]);
+    const lines = [
+      { op: "context", number: 1, segments: [{ text: "# Notes", changed: false }] },
+      { op: "remove", number: 2, segments: [{ text: "count = [", changed: false }, { text: "3", changed: true }, { text: "]", changed: false }] },
+      { op: "add", number: 2, segments: [{ text: "count = [", changed: false }, { text: "4", changed: true }, { text: "]", changed: false }] },
+      { op: "context", number: 3, segments: [{ text: 'name = "alpha"', changed: false }] },
+    ] as const;
+    assert.deepEqual(editIn(rows), {
+      kind: "edit",
+      id: "c1",
+      name: "Edit",
+      title: "Update",
+      folder: "work/",
+      file: "notes.txt",
+      added: 1,
+      removed: 1,
+      head: [lines],
+      more: 0,
+      hunks: [lines],
+      omitted: 0,
+      result: { text: "ok", failed: false, images: [] },
+    } satisfies EditRow);
+  });
+
+  it("numbers a kept or removed line as the old file counts it and an added line as the new file does", () => {
+    const moved: EditView = { ...notesEdit, hunks: [{ oldStart: 10, newStart: 12, lines: [keep("a"), remove("b"), add("c"), keep("d")] }] };
+    const row = editIn(rowsOfTurn(turnOf([person("p1", "go"), edit("c1", moved)], { finished: false })).rows);
+    assert.deepEqual(row.hunks.flat().map(line => line.number), [10, 11, 13, 12]);
+  });
+
+  it("opens its first 40 lines across its hunks and counts the rest behind them", () => {
+    const lines = (count: number, from: number): DiffLine[] => Array.from({ length: count }, (_, index) => add(`line ${from + index}`));
+    const long: EditView = { ...notesEdit, hunks: [{ oldStart: 1, newStart: 1, lines: lines(30, 1) }, { oldStart: 50, newStart: 80, lines: lines(15, 31) }], added: 45, removed: 0 };
+    const row = editIn(rowsOfTurn(turnOf([person("p1", "go"), edit("c1", long)], { finished: false })).rows);
+    assert.deepEqual(row.head.map(hunk => hunk.length), [30, 10]);
+    assert.equal(row.more, 5);
+    assert.deepEqual(row.hunks.map(hunk => hunk.length), [30, 15]);
+    assert.equal(row.head[1]?.at(-1)?.number, 89);
+  });
+
+  it("opens a change of 40 lines whole", () => {
+    const whole: EditView = { ...notesEdit, hunks: [{ oldStart: 1, newStart: 1, lines: Array.from({ length: 40 }, () => keep("x")) }] };
+    const row = editIn(rowsOfTurn(turnOf([person("p1", "go"), edit("c1", whole)], { finished: false })).rows);
+    assert.deepEqual([row.head[0]?.length, row.more], [40, 0]);
+  });
+
+  it("one after another are consecutive edit rows", () => {
+    const rows = rowsOfTurn(turnOf([person("p1", "go"), edit("c1"), edit("c2")], { finished: false })).rows;
+    assert.deepEqual(kinds(rows), ["person", "edit", "edit"]);
+  });
+
+  it("while it runs is an edit row with no result, and with no numbers where the change gives none", () => {
+    const running: EditView = { ...notesEdit, hunks: [{ oldStart: null, newStart: null, lines: [remove("count = [3]"), add("count = [4]")] }] };
+    const row = editIn(rowsOfTurn(turnOf([person("p1", "go"), edit("c1", running, null)], { finished: false })).rows);
+    assert.equal(row.result, undefined);
+    assert.deepEqual(row.hunks.flat().map(line => line.number), [undefined, undefined]);
+  });
+
+  it("that makes a file is titled Create and counts the lines it leaves out", () => {
+    const created: EditView = { kind: "edit", path: "notes.txt", change: "create", hunks: [{ oldStart: null, newStart: 1, lines: [add("a"), add("b")] }], added: 30, removed: 0, omitted: 28 };
+    const row = editIn(rowsOfTurn(turnOf([person("p1", "go"), call("c1", "Write", {}, result("ok"), created)], { finished: false })).rows);
+    assert.deepEqual([row.title, row.folder, row.file, row.added, row.omitted], ["Create", "", "notes.txt", 30, 28]);
+    assert.deepEqual(row.hunks.flat().map(line => [line.number, line.segments]), [[1, [{ text: "a", changed: false }]], [2, [{ text: "b", changed: false }]]]);
+  });
+
+  it("that failed keeps the error it got", () => {
+    const row = editIn(rowsOfTurn(turnOf([person("p1", "go"), edit("c1", notesEdit, result("File has not been read yet.", { isError: true }))], { finished: false })).rows);
+    assert.deepEqual(row.result, { text: "File has not been read yet.", failed: true, images: [] });
+  });
+
+  it("stays in sight after its turn ends, after the fold of the other work and before the last text", () => {
+    const rows = rowsOfTurn(turnOf([person("p1", "go"), say("a1", "editing"), call("c1", "Read"), edit("c2"), call("c3", "Bash"), edit("c4"), say("a2", "done")]));
+    assert.deepEqual(kinds(rows.rows), ["person", "worked", "edit", "edit", "agent-text"]);
+    assert.deepEqual(rows.rows.filter(row => row.kind === "edit").map(row => row.id), ["c2", "c4"]);
+    assert.deepEqual(kinds(worked(rows).rows), ["agent-text", "tool-group", "tool-group"]);
+  });
+
+  it("stays in sight after a turn that ended without text, after the fold of its other calls", () => {
+    const rows = rowsOfTurn(turnOf([person("p1", "go"), call("c1", "Read"), edit("c2")]));
+    assert.deepEqual(kinds(rows.rows), ["person", "worked", "edit"]);
+  });
+
+  it("leaves no Worked row when it was the only work before the last text", () => {
+    const rows = rowsOfTurn(turnOf([person("p1", "go"), edit("c1"), say("a1", "done")]));
+    assert.deepEqual(kinds(rows.rows), ["person", "edit", "agent-text"]);
   });
 });
 

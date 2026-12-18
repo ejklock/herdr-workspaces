@@ -113,6 +113,83 @@ describe("the conversation of a transcript Claude Code wrote", () => {
   });
 });
 
+describe("the views of the calls Claude Code ran for the edit prompt", () => {
+  const add = (text: string) => ({ op: "add", text: { kind: "text", text } }) as const;
+  const remove = (text: string) => ({ op: "remove", text: { kind: "text", text } }) as const;
+  const keep = (text: string) => ({ op: "context", text: { kind: "text", text } }) as const;
+
+  it("show the Write as the four lines it put in the new file, numbered from 1", () => {
+    const { source } = loaded("harness-edit.jsonl");
+    assert.deepEqual(toolCall(source.turns(), "toolu_mock_2")?.view, {
+      kind: "edit",
+      path: "/work/notes.txt",
+      change: "create",
+      hunks: [{ oldStart: null, newStart: 1, lines: [add("# Notes"), add("count = [3]"), add('name = "alpha"'), add("done = false")] }],
+      added: 4,
+      removed: 0,
+      omitted: 0,
+    });
+  });
+
+  it("show the Read as the file and how many lines Claude Code says it read", () => {
+    const { source } = loaded("harness-edit.jsonl");
+    assert.deepEqual(toolCall(source.turns(), "toolu_mock_3")?.view, { kind: "read", path: "/work/notes.txt", detail: "5 lines" });
+  });
+
+  it("show the Edit as the patch Claude Code recorded: line 1 on, one line removed and one added", () => {
+    const { source } = loaded("harness-edit.jsonl");
+    assert.deepEqual(toolCall(source.turns(), "toolu_mock_4")?.view, {
+      kind: "edit",
+      path: "/work/notes.txt",
+      change: "update",
+      hunks: [{ oldStart: 1, newStart: 1, lines: [keep("# Notes"), remove("count = [3]"), add("count = [4]"), keep('name = "alpha"'), keep("done = false")] }],
+      added: 1,
+      removed: 1,
+      omitted: 0,
+    });
+  });
+
+  it("show the Edit from its strings with no line numbers until its result arrives, then as the patch", () => {
+    const lines = fixtureLines("harness-edit.jsonl");
+    const answer = lines.findIndex(line => line.text.includes('"tool_use_id":"toolu_mock_4"'));
+    assert.ok(answer > 0);
+    const source = new ClaudeCodeConversation();
+    source.reset(lines.slice(0, answer));
+    assert.deepEqual(toolCall(source.turns(), "toolu_mock_4")?.view, {
+      kind: "edit",
+      path: "/work/notes.txt",
+      change: "update",
+      hunks: [{ oldStart: null, newStart: null, lines: [remove("count = [3]"), add("count = [4]")] }],
+      added: 1,
+      removed: 1,
+      omitted: 0,
+    });
+    source.append(lines.slice(answer));
+    const view = toolCall(source.turns(), "toolu_mock_4")?.view;
+    assert.equal(view?.kind === "edit" ? view.hunks[0]?.oldStart : undefined, 1);
+  });
+
+  it("show the command as its text and the lines it printed, with no exit status, which Claude Code does not record", () => {
+    const { source } = loaded("harness-edit.jsonl");
+    const view = toolCall(source.turns(), "toolu_mock_5")?.view;
+    assert.equal(view?.kind, "command");
+    if (view?.kind !== "command") return;
+    assert.deepEqual(view.command, { kind: "text", text: "sleep 15 && cat -n /work/notes.txt && ls -la /work" });
+    assert.deepEqual(view.output.slice(0, 5), ["     1\t# Notes", "     2\tcount = [4]", '     3\tname = "alpha"', "     4\tdone = false", "total 4"].map(text => ({ kind: "text", text })));
+    assert.equal(view.exitCode, null);
+  });
+
+  it("show the shell call of the first harness turn as its command and its output", () => {
+    const { source } = loaded("harness-turn.jsonl");
+    assert.deepEqual(toolCall(source.turns(), "toolu_mock_1")?.view, {
+      kind: "command",
+      command: { kind: "text", text: "echo fake-tool-ok" },
+      output: [{ kind: "text", text: "fake-tool-ok" }],
+      exitCode: null,
+    });
+  });
+});
+
 /** The text of the harness turn's final reply, read from the fixture's own last assistant line. */
 function replyOfHarness(): string {
   const last = fixtureLines("harness-turn.jsonl").filter(line => line.text.includes('"type":"assistant"')).at(-1);

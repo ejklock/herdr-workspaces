@@ -34,5 +34,41 @@
       }
     }
   },
-  "final": "Done: fake-tool-ok\n\nThe shell tool ran and printed what was asked:\n\n- command: `echo fake-tool-ok`\n- output: `fake-tool-ok`\n\n```sh\n$ echo fake-tool-ok\nfake-tool-ok\n```"
+  "final": "Done: fake-tool-ok\n\nThe shell tool ran and printed what was asked:\n\n- command: `echo fake-tool-ok`\n- output: `fake-tool-ok`\n\n```sh\n$ echo fake-tool-ok\nfake-tool-ok\n```",
+  "edit": {
+    "prompt": "Write notes.txt in /work, then raise the count in it to 4.",
+    "calls": {
+      "claude": [
+        {
+          "name": "Write",
+          "arguments": {
+            "file_path": "/work/notes.txt",
+            "content": "# Notes\ncount = [3]\nname = \"alpha\"\ndone = false\n"
+          }
+        },
+        {
+          "name": "Read",
+          "arguments": {
+            "file_path": "/work/notes.txt"
+          }
+        },
+        {
+          "name": "Edit",
+          "arguments": {
+            "file_path": "/work/notes.txt",
+            "old_string": "count = [3]",
+            "new_string": "count = [4]"
+          }
+        },
+        {
+          "name": "Bash",
+          "arguments": {
+            "command": "sleep 15 && cat -n /work/notes.txt && ls -la /work",
+            "description": "Show notes.txt and the folder"
+          }
+        }
+      ]
+    },
+    "final": "Done: notes.txt holds count = [4]."
+  }
 }

@@ -19,3 +19,13 @@ case $agent in
 esac
 server_got_tool_result "$agent"
 save_transcript "$agent"
+# Claude Code then runs the edit prompt as a turn of its own: a Write that makes a file, a Read of it, an Edit of it and a
+# command that waits, then prints the file and its folder; the turn's transcript is saved apart. The harness fails when
+# the Edit left no patch.
+if [ "$agent" = claude ]; then
+  edit_prompt=$(node -p 'require("/agents/replies.json").edit.prompt')
+  timeout "$LIMIT" claude -p "$edit_prompt"
+  cp "$(newest "$HOME/.claude/projects" '*.jsonl')" /out/transcripts/claude-edit.jsonl
+  grep -q '"structuredPatch":\[{' /out/transcripts/claude-edit.jsonl
+  echo "transcript: /out/transcripts/claude-edit.jsonl ($(wc -c < /out/transcripts/claude-edit.jsonl) bytes, the Edit's patch present)"
+fi

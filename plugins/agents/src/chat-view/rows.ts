@@ -1,6 +1,7 @@
 // The rows a chat view draws from a conversation's turns, whatever the agent: the port's turns in, plain rows out. It
 // knows no gpui and no agent, so what is drawn can be tested as data.
-import type { Body, ImageReference, NoticeItem, ToolCallItem, ToolResult, Turn, TurnItem } from "../port/conversation.ts";
+import type { Body, CommandView, DiffHunk, DiffOp, EditView, ImageReference, NoticeItem, TextPart, ToolCallItem, ToolResult, Turn, TurnItem } from "../port/conversation.ts";
+import { changedWords, type Segment } from "./word-diff.ts";
 
 /** What the person wrote: a bubble with the text and a chip for each image attached. */
 export type PersonRow = { kind: "person"; id: string; text: string; images: readonly string[] };
@@ -11,8 +12,47 @@ export type AgentTextRow = { kind: "agent-text"; id: string; markdown: string };
 /** A tool call's outcome as drawn: its text (cut when long), whether it failed and a chip for each image. */
 export type ToolResultRow = { text: string; failed: boolean; images: readonly string[] };
 
-/** One call in a group: its input as indented JSON; `result` is undefined while the call runs. */
-export type ToolCallRow = { id: string; name: string; input: string; result: ToolResultRow | undefined };
+/**
+ * What a call in a group shows, by what it did: a command with its first lines of output, the rest behind a count, and
+ * its exit status when it ended with one; a read (its file's name after its folder) or a search (its pattern, no
+ * folder) as one line with its detail; any other call as its input in indented JSON.
+ */
+export type CallContent =
+  | { kind: "command"; command: string; head: readonly string[]; more: number; rest: string; status: string | undefined }
+  | { kind: "line"; folder: string; target: string; detail: string | undefined }
+  | { kind: "input"; input: string };
+
+/** One call in a group; `result` is undefined while the call runs. */
+export type ToolCallRow = { id: string; name: string; content: CallContent; result: ToolResultRow | undefined };
+
+/**
+ * One line of a change as drawn: its number in the file (the new file's for an added line, the old one's for a kept or
+ * removed line; undefined when the change gives none) and its text in segments, the words that differ from its paired
+ * line marked.
+ */
+export type DiffLineRow = { op: DiffOp; number: number | undefined; segments: readonly Segment[] };
+
+/**
+ * A call that changed a file, drawn open where it occurred: "Update <folder>/<file>", the lines added and removed, and
+ * the hunks' lines. `head` is the hunks cut to their first lines, drawn until the person asks for the `more` lines after
+ * them, when `hunks` is drawn whole; the `omitted` lines of a made file are not held at all. `result` is undefined
+ * while the call runs.
+ */
+export type EditRow = {
+  kind: "edit";
+  id: string;
+  name: string;
+  title: "Update" | "Create";
+  folder: string;
+  file: string;
+  added: number;
+  removed: number;
+  head: readonly (readonly DiffLineRow[])[];
+  more: number;
+  hunks: readonly (readonly DiffLineRow[])[];
+  omitted: number;
+  result: ToolResultRow | undefined;
+};
 
 /** Consecutive tool calls as one row: "3 tools", the names, and each call for when the row is opened. */
 export type ToolGroupRow = {
@@ -32,8 +72,8 @@ export type NoticeRow = { kind: "notice"; id: string; text: string };
 /** The work of a finished turn behind one row, closed by default. */
 export type WorkedRow = { kind: "worked"; id: string; label: string; defaultOpen: false; rows: readonly FoldedRow[] };
 
-export type FoldedRow = AgentTextRow | ToolGroupRow | NoticeRow;
-export type ChatRow = PersonRow | AgentTextRow | ToolGroupRow | WorkedRow | NoticeRow;
+export type FoldedRow = AgentTextRow | ToolGroupRow | EditRow | NoticeRow;
+export type ChatRow = PersonRow | AgentTextRow | ToolGroupRow | EditRow | WorkedRow | NoticeRow;
 
 /** The rows of one turn, named by the turn's id. */
 export type TurnRows = { id: string; rows: readonly ChatRow[] };
@@ -44,6 +84,12 @@ const INPUT_VALUE_LIMIT = 200;
 
 /** A tool result's text longer than this is cut. */
 const RESULT_LIMIT = 4000;
+
+/** The lines of a command's output shown before the count of the rest, as the agent's terminal shows them. */
+const OUTPUT_HEAD_LINES = 4;
+
+/** The lines of a change shown open before the count of the rest. */
+const EDIT_OPEN_LINES = 40;
 
 const SECONDS_PER_MINUTE = 60;
 const MINUTES_PER_HOUR = 60;
@@ -120,8 +166,91 @@ function resultRow(result: ToolResult): ToolResultRow {
   return { text: cut(textOf(result.body), RESULT_LIMIT), failed: result.isError, images: result.images.map(chipOf) };
 }
 
+const partText = (part: TextPart): string => (part.kind === "text" ? part.text : leftOut(part.bytes));
+
+/** A command's first lines of output that hold something, and the rest of them behind their count. */
+function commandContent(view: CommandView): CallContent {
+  const lines = view.output.map(partText).filter(line => line.trim() !== "");
+  const rest = lines.slice(OUTPUT_HEAD_LINES);
+  return {
+    kind: "command",
+    command: partText(view.command),
+    head: lines.slice(0, OUTPUT_HEAD_LINES),
+    more: rest.length,
+    rest: cut(rest.join("\n"), RESULT_LIMIT),
+    status: view.exitCode === null ? undefined : `exit ${view.exitCode}`,
+  };
+}
+
+/** The last folder of a file's path, with its slash ("" for a file with none), and the file's name. */
+function fileParts(path: string): { folder: string; file: string } {
+  const parts = path.split("/").filter(part => part !== "");
+  const folder = parts.at(-2);
+  return { folder: folder === undefined ? "" : `${folder}/`, file: parts.at(-1) ?? "" };
+}
+
+function contentOf(call: ToolCallItem): CallContent {
+  const { view } = call;
+  switch (view.kind) {
+    case "command":
+      return commandContent(view);
+    case "read": {
+      const { folder, file } = fileParts(view.path);
+      return { kind: "line", folder, target: file, detail: view.detail ?? undefined };
+    }
+    case "search":
+      return { kind: "line", folder: "", target: view.pattern, detail: view.detail ?? undefined };
+    default:
+      return { kind: "input", input: JSON.stringify(previewOf(call.input), null, 2) };
+  }
+}
+
 function callRow(call: ToolCallItem): ToolCallRow {
-  return { id: call.id, name: call.name, input: JSON.stringify(previewOf(call.input), null, 2), result: call.result === null ? undefined : resultRow(call.result) };
+  return { id: call.id, name: call.name, content: contentOf(call), result: call.result === null ? undefined : resultRow(call.result) };
+}
+
+/** A hunk's lines numbered as the file counts them and split into their changed and unchanged words. */
+function hunkRows(hunk: DiffHunk): DiffLineRow[] {
+  const segments = changedWords(hunk.lines.map(line => ({ op: line.op, text: partText(line.text) })));
+  let before = hunk.oldStart ?? undefined;
+  let after = hunk.newStart ?? undefined;
+  return hunk.lines.map((line, index) => {
+    const number = line.op === "add" ? after : before;
+    if (line.op !== "add" && before !== undefined) before += 1;
+    if (line.op !== "remove" && after !== undefined) after += 1;
+    return { op: line.op, number, segments: segments[index] ?? [] };
+  });
+}
+
+/** The hunks cut to their first `limit` lines in all, a hunk with none left out. */
+function headOf(hunks: readonly (readonly DiffLineRow[])[], limit: number): (readonly DiffLineRow[])[] {
+  const head: (readonly DiffLineRow[])[] = [];
+  let left = limit;
+  for (const hunk of hunks) {
+    if (left <= 0) break;
+    head.push(hunk.slice(0, left));
+    left -= hunk.length;
+  }
+  return head;
+}
+
+function editRow(call: ToolCallItem, view: EditView): EditRow {
+  const hunks = view.hunks.map(hunkRows);
+  const lines = hunks.reduce((sum, hunk) => sum + hunk.length, 0);
+  return {
+    kind: "edit",
+    id: call.id,
+    name: call.name,
+    title: view.change === "create" ? "Create" : "Update",
+    ...fileParts(view.path),
+    added: view.added,
+    removed: view.removed,
+    head: lines > EDIT_OPEN_LINES ? headOf(hunks, EDIT_OPEN_LINES) : hunks,
+    more: Math.max(0, lines - EDIT_OPEN_LINES),
+    hunks,
+    omitted: view.omitted,
+    result: call.result === null ? undefined : resultRow(call.result),
+  };
 }
 
 function groupRow(calls: readonly ToolCallItem[], defaultOpen: boolean): ToolGroupRow {
@@ -143,7 +272,24 @@ function noticeRow(item: NoticeItem): NoticeRow {
   return { kind: "notice", id: item.id, text: item.text.trim() === "" ? NOTICE_TEXT[item.reason] : item.text };
 }
 
-/** The items after the person's message as rows, the calls that follow one another gathered into one group. */
+/** Whether an item joins the group of the calls around it: any call but a change to a file. */
+const joinsGroup = (item: TurnItem): item is ToolCallItem => item.kind === "tool-call" && item.view.kind !== "edit";
+
+/** The row of an item that stands on its own: a change to a file, the agent's text or a notice; none for a person's message. */
+function soloRow(item: TurnItem): FoldedRow | undefined {
+  switch (item.kind) {
+    case "tool-call":
+      return item.view.kind === "edit" ? editRow(item, item.view) : undefined;
+    case "agent-text":
+      return { kind: "agent-text", id: item.id, markdown: textOf(item.body) };
+    case "notice":
+      return noticeRow(item);
+    default:
+      return undefined;
+  }
+}
+
+/** The items after the person's message as rows: a change to a file on its own, the other calls that follow one another gathered into one group. */
 function entriesOf(items: readonly TurnItem[], groupsOpen: boolean): FoldedRow[] {
   const entries: FoldedRow[] = [];
   let calls: ToolCallItem[] = [];
@@ -152,13 +298,13 @@ function entriesOf(items: readonly TurnItem[], groupsOpen: boolean): FoldedRow[]
     calls = [];
   };
   for (const item of items) {
-    if (item.kind === "tool-call") {
+    if (joinsGroup(item)) {
       calls.push(item);
       continue;
     }
     flush();
-    if (item.kind === "agent-text") entries.push({ kind: "agent-text", id: item.id, markdown: textOf(item.body) });
-    else if (item.kind === "notice") entries.push(noticeRow(item));
+    const row = soloRow(item);
+    if (row !== undefined) entries.push(row);
   }
   flush();
   return entries;
@@ -187,6 +333,10 @@ function lastIndexOf(entries: readonly FoldedRow[], accepts: (entry: FoldedRow) 
   return -1;
 }
 
+/**
+ * The rows of a turn: the person's message, then its work. A finished turn folds the work before its end behind one
+ * Worked row, except its changes to files, which stay in sight after that row in the order they were made.
+ */
 function turnRows(turn: Turn): TurnRows {
   const [first, ...later] = turn.items;
   const person = first?.kind === "person" ? first : undefined;
@@ -195,8 +345,10 @@ function turnRows(turn: Turn): TurnRows {
   if (person !== undefined) rows.push({ kind: "person", id: person.id, text: textOf(person.body), images: person.images.map(chipOf) });
   if (!turn.finished) return { id: turn.id, rows: [...rows, ...entries] };
   const end = foldEnd(entries);
-  if (end > 0) rows.push(workedRow(turn, person?.id ?? turn.id, entries.slice(0, end)));
-  return { id: turn.id, rows: [...rows, ...entries.slice(end)] };
+  const work = entries.slice(0, end);
+  const folded = work.filter(entry => entry.kind !== "edit");
+  if (folded.length > 0) rows.push(workedRow(turn, person?.id ?? turn.id, folded));
+  return { id: turn.id, rows: [...rows, ...work.filter(entry => entry.kind === "edit"), ...entries.slice(end)] };
 }
 
 const bodyLength = (body: Body): number => body.reduce((sum, part) => sum + (part.kind === "text" ? part.text.length : part.bytes + 1_000_000), 0);
