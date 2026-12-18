@@ -531,9 +531,23 @@ if ! wait_for "Claude Code's transcript to record the interrupt" 60 grep -q 'Req
   exit 1
 fi
 echo "transcript: the interrupt is recorded"
-if ! wait_for "the card to show Send again in place of Stop" 30 send_is_back; then
-  echo "the card did not go back from Stop to Send after the turn was interrupted" >&2
-  exit 1
+# The button's place at the card's right end, which holds Stop while the agent works and a disabled Send once it is idle
+# and the field is empty: the same pixels as in card-idle.png for Send, and others for Stop.
+BUTTON_AREA="50x50+1178+791"
+BUTTON_NOISE=50
+BUTTON_PIXELS=200
+SWAP_IN_PIXELS=false
+if wait_for "the card to show Send again in place of Stop" 30 send_is_back; then
+  echo "card: Send is back in place of Stop, found in the accessibility tree"
+else
+  # An empty tree (no Send and no Stop) says nothing about the card, so only a Stop that is still there fails here; the
+  # pixels of the button's place are compared with the shots below, once card-after-stop.png is taken.
+  if timeout 30 python3 /agents/atspi.py find "Stop" 1 > /dev/null 2>&1; then
+    echo "the card did not go back from Stop to Send after the turn was interrupted" >&2
+    exit 1
+  fi
+  echo "card: the accessibility tree was empty, so the swap from Stop to Send is checked in the pixels of the button"
+  SWAP_IN_PIXELS=true
 fi
 sleep 1.5
 settled_shot "$SHOTS/claude-chat-interrupted.png"
@@ -547,12 +561,265 @@ if [ "$NOTICE_BEFORE" -gt 0 ] || [ "$NOTICE_AFTER" -lt "$NOTICE_TEXT_ROWS" ]; th
 fi
 echo "chat: the interrupt is drawn as a notice $NOTICE_AFTER rows tall"
 card_shot "$SHOTS/card-after-stop.png"
+# area_pixels <png> <png> <area>: how many pixels of the area differ between two shots (5% colour tolerance).
+area_pixels() {
+  local answer
+  answer=$(compare -metric AE -fuzz 5% "$1[$3]" "$2[$3]" null: 2>&1 || true)
+  echo "${answer%%[ .]*}"
+}
+if [ "$SWAP_IN_PIXELS" = true ]; then
+  SEND_LOOKS_IDLE=$(area_pixels "$SHOTS/card-idle.png" "$SHOTS/card-after-stop.png" "$BUTTON_AREA")
+  STOP_GONE=$(area_pixels "$SHOTS/card-working.png" "$SHOTS/card-after-stop.png" "$BUTTON_AREA")
+  if [ "$SEND_LOOKS_IDLE" -gt "$BUTTON_NOISE" ] || [ "$STOP_GONE" -lt "$BUTTON_PIXELS" ]; then
+    echo "the card's button did not go back from Stop to Send: its place differs in $SEND_LOOKS_IDLE pixels from the idle card (at most $BUTTON_NOISE) and in $STOP_GONE from the card while the agent worked (at least $BUTTON_PIXELS)" >&2
+    exit 1
+  fi
+  echo "card: the button reads as Send again: $SEND_LOOKS_IDLE pixels differ from the idle card and $STOP_GONE from the card while the agent worked"
+fi
 
-# Shell mode: the button is found by its name and pressed through the tree (the tree goes empty for ten seconds or so at
-# times, so the wait is long); the card marks the mode.
-timeout 90 python3 /agents/atspi.py press "Shell mode" 60
+# press_card_button <label> <button name> <x> <y>: the button is found by its name and pressed through the tree, as a screen
+# reader does (the tree goes empty for ten seconds or so at times, and at others for minutes after a press, so the wait is
+# 30 s); when the tree stays empty the button is clicked at x, y where the shots place it, and the log says which way it went.
+press_card_button() {
+  if timeout 60 python3 /agents/atspi.py press "$2" 30; then
+    PRESS_ROUTE=tree
+    echo "$1: pressed through the accessibility tree"
+  else
+    PRESS_ROUTE=click
+    echo "$1: the accessibility tree was empty, so the button was clicked"
+    at_chat "$3" "$4"
+    sleep 0.5
+    xdotool click 1
+    sleep 1
+    at_chat $((WINDOW_W / 2)) 300
+  fi
+}
+
+# SHELL_X, SHELL_Y: the centre of the Shell mode button, the second of the card's bottom row.
+SHELL_X=545
+SHELL_Y=817
+# The status line, which carries the mode: with it on, the line differs in at least SHELL_PIXELS pixels (runs measured 65 to 345).
+STATUS_LINE="300x24+489+741"
+SHELL_PIXELS=30
+press_shell_mode() {
+  press_card_button "shell mode" "Shell mode" "$SHELL_X" "$SHELL_Y"
+}
+press_shell_mode
 card_shot "$SHOTS/card-shell.png"
-timeout 90 python3 /agents/atspi.py press "Shell mode" 60
+# A click proves nothing by itself, so after one the card must show the mode: its status line differs from the one after Stop.
+SHELL_ON=$(area_pixels "$SHOTS/card-after-stop.png" "$SHOTS/card-shell.png" "$STATUS_LINE")
+if [ "$PRESS_ROUTE" = click ] && [ "$SHELL_ON" -lt "$SHELL_PIXELS" ]; then
+  echo "shell mode did not come on: the status line differs in only $SHELL_ON pixels from the card before the click, and the mode changes at least $SHELL_PIXELS" >&2
+  exit 1
+fi
+echo "card: shell mode changes $SHELL_ON pixels of the status line"
+press_shell_mode
+
+# --- Attaching a file. The "Attach files" button is pressed (by its name in the accessibility tree, else clicked where the
+# shots place it) and opens Herdr's own file picker, which
+# asks the desktop's FileChooser portal. The container has no desktop, so a small stand-in takes the portal's place on the
+# session bus at that moment and answers the picker with the one file (an image) the harness made; everything on this
+# side of the portal is the app's and the plugin's own code. The chip is checked in a shot by the pixels it adds to the
+# card, the file goes with typed text, and the transcript shows what Claude Code received.
+echo "=== chat: attaching a file"
+ATTACH_DIR=/tmp/attach
+ATTACH_NAME=photo.png
+ATTACH_FILE=$ATTACH_DIR/$ATTACH_NAME
+ATTACH_TEXT="Here is the picture."
+# The lower part of the card as the shots of a 1440x900 window place it: with no chip it holds the status line and the
+# field's first row; a chip, which sits above the field, pushes both of them up and covers the place they were in.
+CHIP_AREA="271x65+489+735"
+# A chip changes at least this many pixels of that area, and an empty card as it was changes at most MARK_NOISE.
+CHIP_PIXELS=400
+MARK_NOISE=100
+# The centre of the Attach button, the first of the card's bottom row, with one row in the field and no chip.
+ATTACH_X=505
+ATTACH_Y=817
+rm -rf "$ATTACH_DIR"; mkdir -p "$ATTACH_DIR"
+convert -size 200x120 xc:'#dd3333' -fill '#3366cc' -draw 'rectangle 100,0 199,119' "$ATTACH_FILE"
+
+# area_differs <png> <png>: how many pixels of the card's lower part differ between two shots (5% colour tolerance).
+area_differs() {
+  area_pixels "$1" "$2" "$CHIP_AREA"
+}
+
+# portal_is_up: true while the stand-in owns the portal's name on the session bus.
+portal_is_up() {
+  dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.NameHasOwner string:org.freedesktop.portal.Desktop | grep -q 'boolean true'
+}
+
+# attached_user_entry <transcript> <text> <name>: true when the transcript holds a user line with that text; prints what
+# the line holds: whether the file's name is in its text and how many image blocks it has.
+attached_user_entry() {
+  node -e '
+    const [file, text, name] = process.argv.slice(1);
+    let found;
+    for (const line of require("fs").readFileSync(file, "utf8").split("\n")) {
+      let record;
+      try { record = JSON.parse(line); } catch { continue; }
+      if (record.type !== "user" || !record.message) continue;
+      const content = record.message.content;
+      const blocks = typeof content === "string" ? [{ type: "text", text: content }] : content || [];
+      const whole = blocks.filter((b) => b.type === "text").map((b) => b.text).join("\n");
+      if (whole.includes(text)) found = { whole, blocks: blocks.map((b) => b.type), images: blocks.filter((b) => b.type === "image").length, path: whole.includes(name) };
+    }
+    if (!found) process.exit(1);
+    console.log(JSON.stringify(found));
+  ' "$1" "$2" "$3"
+}
+
+cat > /tmp/portal.py <<'PORTAL'
+"""A stand-in for the desktop's FileChooser portal: answers OpenFile with the files named on its command line."""
+import ctypes
+import sys
+import threading
+import urllib.parse
+
+import dbus
+import dbus.service
+from dbus.mainloop.glib import DBusGMainLoop, threads_init
+
+PATHS = sys.argv[1:]
+threads_init()
+DBusGMainLoop(set_as_default=True)
+bus = dbus.SessionBus()
+glib = ctypes.CDLL("libglib-2.0.so.0")
+
+
+class Request(dbus.service.Object):
+    @dbus.service.signal("org.freedesktop.portal.Request", signature="ua{sv}")
+    def Response(self, code, results):
+        pass
+
+
+class FileChooser(dbus.service.Object):
+    @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature="ss", out_signature="v")
+    def Get(self, interface, name):
+        return dbus.UInt32(4)
+
+    @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature="s", out_signature="a{sv}")
+    def GetAll(self, interface):
+        return {"version": dbus.UInt32(4)}
+
+    @dbus.service.method("org.freedesktop.portal.FileChooser", in_signature="ssa{sv}", out_signature="o", sender_keyword="sender")
+    def OpenFile(self, parent, title, options, sender=None):
+        token = str(options.get("handle_token", "t"))
+        path = "/org/freedesktop/portal/desktop/request/%s/%s" % (sender[1:].replace(".", "_"), token)
+        print("OpenFile: title %r, options %s" % (str(title), dict(options)), flush=True)
+        request = Request(bus, path)
+        uris = dbus.Array(["file://" + urllib.parse.quote(p) for p in PATHS], signature="s")
+        threading.Timer(0.3, lambda: request.Response(dbus.UInt32(0), {"uris": uris})).start()
+        return dbus.ObjectPath(path)
+
+
+name = dbus.service.BusName("org.freedesktop.portal.Desktop", bus)
+FileChooser(bus, "/org/freedesktop/portal/desktop")
+print("portal ready", flush=True)
+glib.g_main_loop_run(glib.g_main_loop_new(None, False))
+PORTAL
+
+# The chat shown with the field empty and no chip: the baseline for the chip.
+card_shot "$SHOTS/card-before-attach.png"
+# Shell mode is off again: the status line reads as it did before the mode was pressed on.
+SHELL_OFF=$(compare -metric AE -fuzz 5% "$SHOTS/card-after-stop.png[$STATUS_LINE]" "$SHOTS/card-before-attach.png[$STATUS_LINE]" null: 2>&1 || true)
+if [ "${SHELL_OFF%%[ .]*}" -gt 20 ]; then
+  echo "shell mode is still on before the file is attached: $SHELL_OFF pixels of the status line differ from the card before the mode was pressed" >&2
+  exit 1
+fi
+python3 /tmp/portal.py "$ATTACH_FILE" > /tmp/portal.log 2>&1 &
+PORTAL_PID=$!
+wait_for "the portal stand-in on the session bus" 20 portal_is_up
+
+# picker_requests: how many file chooser requests the stand-in has logged so far.
+picker_requests() {
+  grep -c '^OpenFile' /tmp/portal.log || true
+}
+
+# picker_asked_again <n>: true once the stand-in has logged more than n file chooser requests.
+picker_asked_again() {
+  [ "$(picker_requests)" -gt "$1" ]
+}
+
+# attach_through_card <png>: presses the Attach button (by name in the tree, else by a click), waits for the picker's
+# request to the portal and for the chip, and takes the shot; the chip must change at least CHIP_PIXELS of the card.
+attach_through_card() {
+  local asked
+  asked=$(picker_requests)
+  press_card_button "attach" "Attach files" "$ATTACH_X" "$ATTACH_Y"
+  wait_for "the picker to ask the portal for a file chooser" 30 picker_asked_again "$asked" || { echo "the picker never asked the portal to open a file chooser; the stand-in logged:" >&2; cat /tmp/portal.log >&2; exit 1; }
+  echo "portal: $(grep '^OpenFile' /tmp/portal.log | tail -n 1)"
+  sleep 3
+  at_chat $((WINDOW_W / 2)) 300
+  card_shot "$1"
+  CHIP_DRAWN=$(area_differs "$SHOTS/card-before-attach.png" "$1")
+  if [ "$CHIP_DRAWN" -lt "$CHIP_PIXELS" ]; then
+    echo "the chip is not drawn: only $CHIP_DRAWN pixels of the card's lower part differ from the card without it, and a chip changes at least $CHIP_PIXELS" >&2
+    exit 1
+  fi
+  echo "card: the chip changes $CHIP_DRAWN pixels of the card's lower part"
+}
+attach_through_card "$SHOTS/card-attached.png"
+
+# The chip's × removes it: pressed by the name "Remove photo.png" in the tree, else clicked where the shots place it (the
+# right end of the chip's first row). The card reads as it did before the file was attached, and nothing was sent.
+REMOVE_X=614
+REMOVE_Y=736
+press_card_button "remove chip" "Remove $ATTACH_NAME" "$REMOVE_X" "$REMOVE_Y"
+sleep 1
+at_chat $((WINDOW_W / 2)) 300
+card_shot "$SHOTS/card-detached.png"
+CHIP_LEFT=$(area_differs "$SHOTS/card-before-attach.png" "$SHOTS/card-detached.png")
+if [ "$CHIP_LEFT" -gt "$MARK_NOISE" ]; then
+  echo "the chip is still drawn after its × was pressed: $CHIP_LEFT pixels of the card's lower part differ from the card before it was attached" >&2
+  exit 1
+fi
+echo "card: the chip is gone after it was removed: $CHIP_LEFT pixels of the card's lower part differ from the card before it was attached"
+attach_through_card "$SHOTS/card-attached-again.png"
+
+# The Attach button took the keyboard; hiding the chat and showing it again gives it back to the field, and the chip stays.
+$H do chat.toggle > /dev/null
+wait_for "the chat to stop following Claude Code's transcript once hidden" 30 helper_stopped "$CHAT_SESSION"
+$H do chat.toggle > /dev/null
+wait_for "the chat to follow Claude Code's transcript again" 30 helper_follows "$CHAT_SESSION"
+xdotool windowfocus "$WINDOW"
+at_chat $((WINDOW_W / 2)) 300
+sleep 3
+BEFORE_ATTACHED=$(reply_count "$SECOND")
+xdotool type --delay 40 -- "$ATTACH_TEXT"
+card_shot "$SHOTS/card-attached-draft.png"
+if [ "$(area_differs "$SHOTS/card-before-attach.png" "$SHOTS/card-attached-draft.png")" -lt "$CHIP_PIXELS" ]; then
+  echo "the chip did not survive hiding and showing the chat: it is not drawn in card-attached-draft.png" >&2
+  exit 1
+fi
+xdotool key Return
+if ! wait_for "Claude Code's transcript to hold the message with the file" 60 attached_user_entry "$SECOND" "$ATTACH_TEXT" "$ATTACH_NAME"; then
+  echo "the transcript's user lines were: $(user_texts "$SECOND")" >&2
+  exit 1
+fi
+ENTRY=$(attached_user_entry "$SECOND" "$ATTACH_TEXT" "$ATTACH_NAME")
+echo "transcript: the user entry is $ENTRY"
+if [ "$(node -p 'const e = JSON.parse(process.argv[1]); e.path || e.images > 0' "$ENTRY")" != true ]; then
+  echo "the transcript's user entry holds neither the file's path nor an image block" >&2
+  exit 1
+fi
+node -e '
+  const e = JSON.parse(process.argv[1]);
+  const images = e.images > 0 ? e.images + " image block(s)" : "no image block";
+  const path = e.path ? "the path as text" : "no path in the text";
+  console.log("transcript: Claude Code kept " + images + " and " + path + " for an image path in a message sent with hc send");
+' "$ENTRY"
+wait_for "Claude Code's reply to the message with the file" 120 reply_count_above "$SECOND" "$BEFORE_ATTACHED"
+sleep 2
+settled_shot "$SHOTS/claude-chat-attached.png"
+echo "shot: claude-chat-attached.png"
+card_shot "$SHOTS/card-after-attached-send.png"
+CHIP_LEFT=$(area_differs "$SHOTS/card-before-attach.png" "$SHOTS/card-after-attached-send.png")
+if [ "$CHIP_LEFT" -gt "$MARK_NOISE" ]; then
+  echo "the chip is still drawn after the send: $CHIP_LEFT pixels of the card's lower part differ from the card before it was attached" >&2
+  exit 1
+fi
+echo "card: the chip is gone after the send"
+kill "$PORTAL_PID" 2>/dev/null || true
 
 if ! status_is 'Array.isArray(s.errors) && s.errors.length === 0'; then
   echo "the window reports errors:" >&2
