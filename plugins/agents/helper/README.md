@@ -3,8 +3,8 @@
 A small Rust binary that reads Claude Code transcripts on the machine where they live. Herdr's agents plugin sends it
 to the agent's machine and runs it once per call (ADR 0011). It uses `std`, plus `serde` and `serde_json` (pinned) for
 the two commands that read values, `usage` and `bind`; `follow` and `image` keep the file's bytes as they are. It runs on
-Linux, macOS and Windows (x86-64); on Windows it also uses `windows-sys` (pinned, file-system part only) to ask for a file's
-identity.
+Linux, macOS and Windows (x86-64); on Windows it also uses `windows-sys` (pinned; its file-system, process, security and
+foundation parts only) to ask for a file's identity and for a process's creation time, state and user.
 
 ## Commands
 
@@ -103,9 +103,8 @@ the session id and then the transcript's path, or the single line `can't tell` (
   folder must be an absolute folder (no control character) with a `projects` folder, checked before any file under
   it is read.
 - The session file's `pid` must be the asked one, its `procStart` must equal field 22 of `/proc/<pid>/stat` (on macOS,
-  the `ps` start text, below), and its
+  the `ps` start text, below; on Windows, the process's creation time, below), and its
   `sessionId` must be a UUID.
-- On Windows no process facts are read, so `bind` answers `can't tell` for every process.
 - The transcript is `<config folder>/projects/<folder>/<id>.jsonl`, read by name in each project folder of `projects`;
   a symlink as a project folder or as the transcript is not followed. A session with no transcript yet, or with the
   file in two project folders, is `can't tell`; the caller asks again later.
@@ -161,12 +160,43 @@ needed) and its start as
 the system reports it (field 22 of `stat` on Linux, `ps -o lstart=` on macOS); the `/proc` stand-in tests and the test
 that starts a process with over 1 MiB of environment are Linux only (the macOS cap is a unit test). They run on `ubuntu-24.04` and `macos-15` in `.github/workflows/helper.yml` for every
 pull request and push to `main` that touches the helper, and on all five targets in the release workflow. The same workflow runs
-the tests on `windows-2025`, where three `bind` tests run (a process that does not exist is `can't tell`, a refused argument
-is exit 2, and a running process with a session file and a transcript is still `can't tell`) and the rest need a child
-process and are Unix only; the symlink tests there
+the tests on `windows-2025`, where the `bind` tests use a child (the test program run again to hold still) and its creation
+time read with `GetProcessTimes` (the config folder from the helper's own `CLAUDE_CONFIG_DIR`, from `USERPROFILE`, and
+from a `ROOT` argument; neither variable, a relative one, a creation time one tick off either way, another `pid` in the
+file, a process that exited while its handle was open, and a process of another user, where the user SID is changed by a
+bit, are `can't tell`); the comparison of the creation time and the choice of the config folder are plain unit tests that
+run everywhere. The `/proc` stand-in tests and the macOS tests are skipped there; the symlink tests there
 use real symlinks (the runner is an administrator) and a junction test uses `mklink /J`.
 
-`PID` is a plain number from 1 to 4194304; anything else, or a `ROOT` that is not absolute, is exit 2.
+#### On Windows
+
+The same facts come from the Windows API, for a process of the helper's own user only (any other, one that is not
+running, or one the helper is not allowed to query, is `can't tell`):
+
+- Process: `OpenProcess` with `PROCESS_QUERY_LIMITED_INFORMATION` and nothing more. The process must still be running
+  (`GetExitCodeProcess` says `STILL_ACTIVE`, before and after its time is read: a handle keeps an exited process
+  readable, so a process that exited while the handle was open is `can't tell`). Its token is opened with
+  `OpenProcessToken`, its user SID read with `GetTokenInformation` (`TokenUser`) and compared with the helper's own
+  with `EqualSid`. The SID is read only after its 8-byte header is checked to lie inside the buffer the call filled, and
+  its length is checked to end inside it too (a plain function, tested on every system). Every handle is closed on every path. A call that fails, such as the access denied that an elevated
+  Claude Code gives, is `can't tell`.
+- Start: `procStart` must be the process's creation time as `GetProcessTimes` gives it: the raw `FILETIME` (100 ns ticks
+  since 1601) as one unsigned decimal number, compared as text, so a value off by one tick, empty, signed, with a leading
+  zero or a space, not a number, or over the largest 64-bit integer is `can't tell`.
+- Config folder: `ROOT` when given. Without it, the helper's own environment: `CLAUDE_CONFIG_DIR` when it has it (it must
+  be absolute; a relative or empty one is `can't tell`, never replaced by `USERPROFILE`), else `USERPROFILE` plus
+  `\.claude`; neither set is `can't tell`. No other process's environment or memory is read, because no documented
+  call returns it; so a Claude Code started with a `CLAUDE_CONFIG_DIR` that only its own shell had is `can't tell`
+  unless the caller gives `ROOT`. The `\` is the system's own separator, as everywhere in the helper.
+- The transcript and everything after it work as on Linux.
+
+Premise, taken from another project that reads the same file and checked there on a real machine (kt81/banto,
+`crates/banto-io/src/status/probe.rs`: the three live `sessions/<pid>.json` `procStart` values were bit-for-bit equal to
+their processes' creation FILETIMEs), not yet checked against the shipped Claude Code here: if a real file does not
+match, Windows binding answers `can't tell` for every process.
+
+`PID` is a plain number from 1 to 4194304 (Linux's largest `pid_max`, which also covers macOS), or on Windows, where a process id is a
+32-bit number, from 1 to 4294967295; anything else, or a `ROOT` that is not absolute, is exit 2.
 
 ## Paths
 
