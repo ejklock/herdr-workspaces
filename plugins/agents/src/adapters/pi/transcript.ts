@@ -180,11 +180,12 @@ const agentItems = (entryId: string, content: unknown): TurnItem[] =>
 
 /**
  * The notice an assistant message leaves when the person stopped it: Pi writes such a message with the stop reason
- * `aborted`, and with no content at all when it was stopped before the first word.
+ * `aborted`, and with no content at all when it was stopped before the first word. Its text is the first line of Pi's
+ * reason that holds text: a provider can append its raw reply after that line, which is not for the person to read.
  */
 function interruption(id: string, message: Fields): NoticeItem[] {
   if (message.stopReason !== ABORTED) return [];
-  const said = typeof message.errorMessage === "string" ? message.errorMessage.trim() : "";
+  const said = typeof message.errorMessage === "string" ? (message.errorMessage.split(/\r?\n/).map((line) => line.trim()).find((line) => line !== "") ?? "") : "";
   return [{ kind: "notice", id: `${id}:interrupted`, reason: "interrupted", text: said === "" ? INTERRUPTED_TEXT : said }];
 }
 

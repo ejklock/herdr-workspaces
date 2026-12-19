@@ -289,6 +289,23 @@ describe("whether a turn finished", () => {
       assert.equal(notice?.kind === "notice" ? notice.text : undefined, "Request was aborted");
     });
 
+    const reasons: [string, string, string][] = [
+      ["a single line", "Request was aborted", "Request was aborted"],
+      ["a provider's raw reply after the first line", 'Request was aborted\n{"raw":1}', "Request was aborted"],
+      ["blank lines and spaces around the first line", "\n  Request was aborted  \nmore", "Request was aborted"],
+      ["a Windows line end", "a\r\nb", "a"],
+      ["nothing", "", "Interrupted"],
+      ["only spaces and line ends", " \n\t\r\n  ", "Interrupted"],
+    ];
+    for (const [title, errorMessage, text] of reasons) {
+      it(`shows the first line of Pi's reason: ${title}`, () => {
+        const source = new PiConversation();
+        source.reset(linesOf([person("u1", null, 0, "go"), { ...agent("a1", "u1", 1, [], "aborted"), message: { role: "assistant", content: [], stopReason: "aborted", errorMessage } }]));
+        const notice = source.turns()[0]?.items[1];
+        assert.equal(notice?.kind === "notice" ? notice.text : undefined, text);
+      });
+    }
+
     it("says it was interrupted when Pi wrote no reason", () => {
       const source = new PiConversation();
       source.reset(linesOf([person("u1", null, 0, "go"), agent("a1", "u1", 1, [], "aborted")]));
