@@ -1286,7 +1286,7 @@ sleep 0.3
 xdotool click 1
 sleep 0.5
 xdotool type --delay 120 -- "$DRAFT_WORD"
-wait_for "the draft in Claude Code's prompt" 10 prompt_is "$CLAUDE_T" "{\"kind\":\"draft\",\"text\":\"$DRAFT_WORD\",\"appendable\":true}" || { echo "the window did not take the typed draft: the reading is $(prompt_reading "$CLAUDE_T")" >&2; exit 1; }
+wait_for "the draft in Claude Code's prompt" 10 prompt_is "$CLAUDE_T" "{\"kind\":\"draft\",\"text\":\"$DRAFT_WORD\",\"appendable\":true,\"mayBeSuggestion\":true}" || { echo "the window did not take the typed draft: the reading is $(prompt_reading "$CLAUDE_T")" >&2; exit 1; }
 echo "terminal: the prompt holds the draft \"$DRAFT_WORD\" typed through the window"
 chat_on
 card_button "Send" > /dev/null || { echo "the card has no Send button in the accessibility tree" >&2; exit 1; }
@@ -1311,7 +1311,7 @@ if [ "$(user_texts "$SECOND")" != "$TEXTS_BEFORE" ]; then
   echo "the transcript gained a line over a draft in the prompt: $(user_texts "$SECOND")" >&2
   exit 1
 fi
-prompt_is "$CLAUDE_T" "{\"kind\":\"draft\",\"text\":\"$DRAFT_WORD\",\"appendable\":true}" || { echo "the prompt does not hold the draft any more: $(prompt_reading "$CLAUDE_T")" >&2; exit 1; }
+prompt_is "$CLAUDE_T" "{\"kind\":\"draft\",\"text\":\"$DRAFT_WORD\",\"appendable\":true,\"mayBeSuggestion\":true}" || { echo "the prompt does not hold the draft any more: $(prompt_reading "$CLAUDE_T")" >&2; exit 1; }
 echo "chat: the press over the draft in the prompt showed the notice and Send anyway after $NOTICE_SECONDS s, and the transcript gained no line"
 timeout 90 python3 /agents/atspi.py press "Send anyway" 60
 JOINED="$DRAFT_WORD"$'\n'"$SEND_OVER_TEXT"
@@ -1356,7 +1356,7 @@ xdotool key Return
 sleep 0.3
 xdotool type --delay 120 -- "$TWO_SECOND"
 TWO_DRAFT="$TWO_FIRST"$'\n'"$TWO_SECOND"
-TWO_READING="{\"kind\":\"draft\",\"text\":$(node -p 'JSON.stringify(process.argv[1])' "$TWO_DRAFT"),\"appendable\":true}"
+TWO_READING="{\"kind\":\"draft\",\"text\":$(node -p 'JSON.stringify(process.argv[1])' "$TWO_DRAFT"),\"appendable\":true,\"mayBeSuggestion\":false}"
 wait_for "the two-line draft in Claude Code's prompt" 10 prompt_is "$CLAUDE_T" "$TWO_READING" || { echo "the window did not take the two-line draft: the reading is $(prompt_reading "$CLAUDE_T")" >&2; exit 1; }
 echo "terminal: the prompt holds a draft of two lines typed through the window"
 # How long Claude Code takes to draw the box again after a key, from the return of `hc keys`: the composer's bound for
@@ -1423,7 +1423,7 @@ xdotool click 1
 sleep 0.5
 xdotool type --delay 120 -- "$TRAIL_WORD\\"
 xdotool key Return
-TRAIL_READING="{\"kind\":\"draft\",\"text\":\"$TRAIL_WORD\",\"appendable\":true}"
+TRAIL_READING="{\"kind\":\"draft\",\"text\":\"$TRAIL_WORD\",\"appendable\":true,\"mayBeSuggestion\":true}"
 wait_for "the draft with an empty last line in Claude Code's prompt" 10 prompt_is "$CLAUDE_T" "$TRAIL_READING" || { echo "the window did not take the draft with an empty last line: the reading is $(prompt_reading "$CLAUDE_T")" >&2; exit 1; }
 TRAIL_ROWS=$(node -p 'JSON.parse(process.argv[1]).split("\n").length' "$(prompt_box "$CLAUDE_T")")
 if [ "$TRAIL_ROWS" != 2 ]; then
