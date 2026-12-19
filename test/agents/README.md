@@ -527,20 +527,21 @@ no network. The product's own build (`plugins/agents`, plain `tsc`, no runtime d
 The build carries a shim, because Herdr's runtime freezes the prototypes of `Object`, `Function`, `Array`, `String` and
 `Number` and lacks some globals Effect uses. At bundling time an esbuild plugin parses each of Effect's own files (the
 files on disk stay as installed) and rewrites, in the bundle, every assignment `a.<property> = v` whose property is one of
-the frozen prototypes' data properties (`toString`, `name`, `length`, `constructor`, ...) into `__set(a, "<property>", v)`,
+the frozen prototypes' data properties (`toString`, `name`, `length`, `constructor`, ...) into `__herdrShim_set(a, "<property>", v)`,
 every `a[key] = v` whose key is an expression (it may be any of those names, as when Schema decodes an object with a
-`constructor` key) into `__set(a, key, v)`, and every `Object.assign(...)` into `__assign(...)`. They assign as before and
+`constructor` key) into `__herdrShim_set(a, key, v)`, and every `Object.assign(...)` into `__herdrShim_assign(...)`. They assign as before and
 fall back to `Object.defineProperty` (value, writable, enumerable, configurable) only when the assignment would hit a
-read-only property an object inherits; `__assign` converts its target and sources to objects as `Object.assign` does. The
-bundle's banner holds those two helpers and, in the bundle's own scope, a `TextEncoder`, a `TextDecoder` (UTF-8 as the
-WHATWG standard states it, `fatal` and `ignoreBOM` honoured, a label other than `utf-8` or `utf8` refused with a
-`RangeError`), an `AbortController` and an `AbortSignal`, each used only when the runtime has none. The build prints and
+read-only property an object inherits; `__herdrShim_assign` converts its target and sources to objects as `Object.assign` does. The
+bundle's banner holds those helpers (and the one they share), each named with the prefix `__herdrShim_` so that no name a
+mod declares at its top level can clash with one. The bundle gets `TextEncoder`, `TextDecoder`, `AbortController` and
+`AbortSignal` from maintained packages (`bin/plugin/polyfills.mjs`) through esbuild's `inject`, in its own scope and each used
+only when the runtime has none. The build prints and
 writes (`dist/shim-sites.txt`, copied to `effect/shim-sites.txt` by the run) the number of rewritten sites and each one's
 file and property, and the compound, logical, `++` and `--` writes to the same properties it left alone, so an Effect
 upgrade can be judged by that number (the build line of each run's log gives the counts). After bundling the build runs the
 same sources in Node with the five prototypes frozen, the globals the runtime lacks deleted and `setTimeout` and
-`setInterval` refusing calls, and the probe's own checks must pass there; it also compares the banner's `__assign`,
-`TextEncoder` and `TextDecoder` with Node's own on fixed cases and 4,000 pseudo-random byte strings. So the build fails fast:
+`setInterval` refusing calls, and the probe's own checks must pass there; it also compares the banner's `__herdrShim_assign`,
+the packages' `TextEncoder` and `TextDecoder` with Node's own on fixed cases and 4,000 pseudo-random byte strings. So the build fails fast:
 `sh test/agents/effect-probe/build.sh --no-shim` builds without the shim and exits 1 with `Cannot assign to read only
 property 'toString'`, the failure Herdr gives; `--measure` also times decoding a 10,000-key Record with and without the
 rewrite of computed keys; any other argument exits 2.

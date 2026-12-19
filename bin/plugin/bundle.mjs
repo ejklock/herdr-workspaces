@@ -5,11 +5,13 @@
 // they hold (`toString`, `name`, `constructor`, ...) to an object that inherits it throws "read-only", which Effect does at
 // load (`Object.assign(Object.create(Proto), { toString() {} })`). The shim therefore rewrites, in Effect's own files only
 // and only in the bundle (the files on disk stay as installed): every `a.<property> = v` whose property is one the frozen
-// prototypes hold becomes `__set(a, "<property>", v)`, every `a[key] = v` whose key is an expression (it may be any of those
-// names) becomes `__set(a, key, v)`, and every `Object.assign(...)` becomes `__assign(...)`; they assign as before and fall
+// prototypes hold becomes `__herdrShim_set(a, "<property>", v)`, every `a[key] = v` whose key is an expression (it may be any of those
+// names) becomes `__herdrShim_set(a, key, v)`, and every `Object.assign(...)` becomes `__herdrShim_assign(...)`; they assign as before and fall
 // back to `Object.defineProperty` only when the assignment would hit an inherited read-only property. Writes it does not
 // rewrite (compound, logical, `++`, `--`, destructuring targets) are listed, not changed.
-// The bundle's banner holds those two helpers.
+// The bundle's banner holds those helpers (and the one they share), each named with the prefix `__herdrShim_` so that no name
+// a mod declares at its top level can clash with one: the banner is raw text in the bundle's top-level scope, which esbuild
+// does not rename.
 //
 // The runtime also lacks TextEncoder, TextDecoder, AbortController and AbortSignal, which Effect's files use. They come from
 // maintained packages (polyfills.mjs names them and the runtime's own class wins when there is one) through esbuild's
@@ -34,12 +36,17 @@ const READ_ONLY_WHEN_FROZEN = new Set(
 );
 const EFFECT_FILES = /[\\/]node_modules[\\/]effect[\\/]dist[\\/].*\.js$/;
 
+// The banner's helper names, with a prefix no mod plausibly declares.
+export const DEFINE_HELPER = "__herdrShim_define";
+export const SET_HELPER = "__herdrShim_set";
+export const ASSIGN_HELPER = "__herdrShim_assign";
+
 export const BANNER = `
-const __define = (object, key, value) => {
+const ${DEFINE_HELPER} = (object, key, value) => {
   Object.defineProperty(object, key, { value, writable: true, enumerable: true, configurable: true });
   return value;
 };
-const __set = (object, key, value) => {
+const ${SET_HELPER} = (object, key, value) => {
   try {
     object[key] = value;
     return value;
@@ -48,14 +55,14 @@ const __set = (object, key, value) => {
     for (let prototype = Object.getPrototypeOf(object); prototype !== null; prototype = Object.getPrototypeOf(prototype)) {
       const found = Object.getOwnPropertyDescriptor(prototype, key);
       if (found) {
-        if (found.writable === false) return __define(object, key, value);
+        if (found.writable === false) return ${DEFINE_HELPER}(object, key, value);
         throw error;
       }
     }
     throw error;
   }
 };
-const __assign = (target, ...sources) => {
+const ${ASSIGN_HELPER} = (target, ...sources) => {
   if (target === null || target === undefined) throw new TypeError("Cannot convert undefined or null to object");
   const to = Object(target);
   for (const source of sources) {
@@ -63,7 +70,7 @@ const __assign = (target, ...sources) => {
     const from = Object(source);
     for (const key of Reflect.ownKeys(from)) {
       const described = Object.getOwnPropertyDescriptor(from, key);
-      if (described && described.enumerable) __set(to, key, from[key]);
+      if (described && described.enumerable) ${SET_HELPER}(to, key, from[key]);
     }
   }
   return to;
@@ -188,7 +195,7 @@ function rewrite(text, file, computedKeys, parse) {
  */
 function inspect(node, file, computedKeys) {
   if (node.type === "CallExpression" && isObjectAssign(node.callee)) {
-    return { edits: [{ start: node.callee.start, end: node.callee.end, text: "__assign" }], site: { file, property: "Object.assign" } };
+    return { edits: [{ start: node.callee.start, end: node.callee.end, text: ASSIGN_HELPER }], site: { file, property: "Object.assign" } };
   }
   const target = writeTarget(node);
   const property = target === null ? null : writtenProperty(target, computedKeys);
@@ -205,10 +212,10 @@ function writeTarget(node) {
   return target !== null && target.type === "MemberExpression" && target.object.type !== "Super" ? target : null;
 }
 
-/** The edits that turn the assignment `a.property = v` or `a[key] = v` into the call of `__set`. */
+/** The edits that turn the assignment `a.property = v` or `a[key] = v` into the call of `__herdrShim_set`. */
 function setEdits(assignment, property) {
   const { left, right } = assignment;
-  const edits = [{ start: left.start, end: left.start, text: "__set(" }];
+  const edits = [{ start: left.start, end: left.start, text: `${SET_HELPER}(` }];
   if (left.computed) {
     edits.push({ start: left.object.end, end: left.property.start, text: ", (" });
     edits.push({ start: left.property.end, end: right.start, text: "), " });

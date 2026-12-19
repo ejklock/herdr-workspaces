@@ -37,7 +37,7 @@ import { pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
 
-const { BANNER, FROZEN_PROTOTYPES, bundle, effectShim, polyfills } = await import(pathToFileURL(process.env.BUNDLER).href);
+const { ASSIGN_HELPER, BANNER, FROZEN_PROTOTYPES, bundle, effectShim, polyfills } = await import(pathToFileURL(process.env.BUNDLER).href);
 
 const SHIM = !process.argv.includes("--no-shim");
 const RUNTIME_MODULES = ["gpui-kit", "gpui-base", "herdr"];
@@ -67,7 +67,7 @@ const stubPlugin = {
 
 // The script the Node check runs in a child process: the runtime's frozen prototypes and missing globals, then the probe.
 const CHECK_CHILD = `
-const [file, bannerFile, polyfillsFile, seconds, frozenCount, ...missing] = process.argv.slice(1);
+const [file, bannerFile, polyfillsFile, assignHelper, seconds, frozenCount, ...missing] = process.argv.slice(1);
 const realTimeout = setTimeout;
 const NativeEncoder = TextEncoder;
 const NativeDecoder = TextDecoder;
@@ -82,15 +82,15 @@ for (const prototype of frozen) Object.freeze(prototype);
 globalThis.__probeLog = [];
 const report = (data) => { process.stdout.write(JSON.stringify(data) + "\\n"); process.exit(0); };
 
-// The banner's Object.assign and the packages' TextEncoder and TextDecoder against Node's own, with the prototypes frozen
+// The banner's assign helper and the packages' TextEncoder and TextDecoder against Node's own, with the prototypes frozen
 // and the native classes gone, so the polyfills module takes the packages'.
 const bannerFailures = [];
 if (bannerFile !== "none") {
   const { readFileSync } = await import("node:fs");
   // Strict, as the bundle's module is: a failed assignment throws instead of being ignored.
-  const { __assign } = new Function('"use strict";\\n' + readFileSync(bannerFile, "utf8") + "\\nreturn { __assign };")();
+  const helpers = new Function('"use strict";\\n' + readFileSync(bannerFile, "utf8") + "\\nreturn { assign: " + assignHelper + " };")();
   const polyfilled = await import(polyfillsFile);
-  const shimmed = { __assign, TextEncoder: polyfilled.TextEncoder, TextDecoder: polyfilled.TextDecoder };
+  const shimmed = { assign: helpers.assign, TextEncoder: polyfilled.TextEncoder, TextDecoder: polyfilled.TextDecoder };
   const check = (name, ok, detail) => { if (!ok) bannerFailures.push(name + (detail ? ": " + detail : "")); };
   const outcome = (call) => {
     try {
@@ -115,10 +115,10 @@ if (bannerFile !== "none") {
     ["later sources win", () => [{ a: 0 }, { a: 1 }, { a: 2 }]],
   ];
   for (const [name, build] of cases) {
-    same("__assign: " + name, outcome(() => shimmed.__assign(...build())), outcome(() => nativeAssign(...build())));
+    same("assign: " + name, outcome(() => shimmed.assign(...build())), outcome(() => nativeAssign(...build())));
   }
-  const inherited = shimmed.__assign(Object.create({}), { toString() { return "own"; } });
-  check("__assign: an inherited read-only name is defined on the target", Object.getOwnPropertyDescriptor(inherited, "toString")?.value?.call(inherited) === "own");
+  const inherited = shimmed.assign(Object.create({}), { toString() { return "own"; } });
+  check("assign: an inherited read-only name is defined on the target", Object.getOwnPropertyDescriptor(inherited, "toString")?.value?.call(inherited) === "own");
 
   let seed = 12345;
   const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
@@ -170,7 +170,7 @@ report({ loaded: true, records: globalThis.__probeLog, bannerFailures });
 
 /** Runs the probe from the bundle at `file` in Node with the runtime's frozen prototypes and missing globals. */
 function runInNode(file, bannerFile, polyfillsFile) {
-  const child = spawnSync(process.execPath, ["--input-type=module", "-e", CHECK_CHILD, file, bannerFile, polyfillsFile, String(CHECK_SECONDS), String(FROZEN_PROTOTYPES.length), ...MISSING_GLOBALS], { encoding: "utf8", timeout: (CHECK_SECONDS + 30) * 1000, maxBuffer: 16 * 1024 * 1024 });
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", CHECK_CHILD, file, bannerFile, polyfillsFile, ASSIGN_HELPER, String(CHECK_SECONDS), String(FROZEN_PROTOTYPES.length), ...MISSING_GLOBALS], { encoding: "utf8", timeout: (CHECK_SECONDS + 30) * 1000, maxBuffer: 16 * 1024 * 1024 });
   const line = (child.stdout ?? "").trim().split("\n").pop() ?? "";
   try {
     return JSON.parse(line);
