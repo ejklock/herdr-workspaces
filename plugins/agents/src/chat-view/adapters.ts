@@ -1,14 +1,17 @@
 // The one place the chat view chooses an agent: the program key Herdr detects in a terminal picks the adapter that
 // binds the terminal, follows its transcript and turns the lines into the port's conversation. A new agent joins here
 // with its own adapter; nothing else in the view names an agent.
+import { CLAUDE_CODE_KEY } from "../adapters/claude-code/recognize.ts";
+import { claudeCodeStart } from "../adapters/claude-code/start.ts";
 import { ClaudeCodeConversation } from "../adapters/claude-code/transcript.ts";
 import { TerminalBinder } from "../bind/bind.ts";
 import { createTranscriptFollower, type Clock } from "../follow/follow.ts";
 import type { HelperRunners } from "../helper/runner.ts";
+import type { StartableAgent } from "../port/start.ts";
 import type { SessionAdapter } from "./session.ts";
 
-/** The key of Claude Code in Herdr's program table. */
-const CLAUDE_CODE_KEY = "claude";
+/** The agents the chat can start in a new tab, one entry for each adapter that knows how. */
+export const startableAgents: readonly StartableAgent[] = [claudeCodeStart];
 
 /**
  * @param {HelperRunners} runners - The helper runners of the mod, shared by every terminal.

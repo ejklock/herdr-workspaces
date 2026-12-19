@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { localMachines, machineToReach } from "../../src/chat-view/machines.ts";
-import { shownTerminalOf, type ShownInput } from "../../src/chat-view/shown.ts";
+import { focusedTerminalOf, shownTerminalOf, type ShownInput } from "../../src/chat-view/shown.ts";
 import type { AgentRow, FocusRow, PaneRow } from "../../src/chat-view/state.ts";
 
 const pane = (over: Partial<PaneRow> = {}): PaneRow => ({
@@ -73,6 +73,22 @@ describe("the terminal the chat shows", () => {
 
   it("does not wait for it for a terminal on this computer", () => {
     assert.notEqual(shownTerminalOf(input({ local: undefined })), undefined);
+  });
+});
+
+describe("the terminal the person is in, whatever machine it runs on", () => {
+  it("is the one the chat shows, so a terminal on another machine is named before the machines are known", () => {
+    const remote = { focus: focus({ terminal: "box/t3", pane: "box/p3" }), agents: [], panes: [pane({ pane: "box/p3", terminal: "box/t3" })] };
+    assert.equal(focusedTerminalOf(remote), "box/t3");
+  });
+
+  it("is the focused pane's terminal when the focus still names the tab's earlier terminal", () => {
+    const stale = { focus: focus({ terminal: "t2", pane: "p6" }), agents: [], panes: [pane({ pane: "p6", terminal: "t6" })] };
+    assert.equal(focusedTerminalOf(stale), "t6");
+  });
+
+  it("is null when nothing is focused", () => {
+    assert.equal(focusedTerminalOf({ focus: null, agents: [], panes: [] }), null);
   });
 });
 

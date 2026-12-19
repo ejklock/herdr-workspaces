@@ -23,6 +23,8 @@ type Setup = {
   timers: { milliseconds: number; action: () => void }[];
   /** What the file picker answers: the chosen paths, null when the person cancels, or why it could not open. */
   picker: { next: string[] | null | Error };
+  /** The terminals the composer said a message went to. */
+  sent: string[];
 };
 
 function setup(): Setup {
@@ -31,6 +33,7 @@ function setup(): Setup {
   const answer: Setup["answer"] = { next: OK };
   const sizes: Setup["sizes"] = new Map();
   const place: Setup["place"] = { local: true };
+  const sent: Setup["sent"] = [];
   const timers: Setup["timers"] = [];
   const picker: Setup["picker"] = { next: null };
   const composer = new Composer({
@@ -48,8 +51,9 @@ function setup(): Setup {
     isLocal: () => place.local,
     after: (milliseconds, action) => void timers.push({ milliseconds, action }),
     changed: () => void (changed += 1),
+    sent: terminal => void sent.push(terminal),
   });
-  return { composer, calls, changes: () => changed, answer, sizes, place, timers, picker };
+  return { composer, calls, changes: () => changed, answer, sizes, place, timers, picker, sent };
 }
 
 /** An `hc` that copies each file to `/landed/<name>` and accepts any send, as it does for a terminal of another machine. */
@@ -202,6 +206,31 @@ describe("what a press runs", () => {
     assert.equal(calls.length, 1);
     pending.release();
     await first;
+  });
+});
+
+describe("telling that a message went out", () => {
+  it("names the terminal after a send that worked, for Send and for Enter", async () => {
+    const { composer, sent } = setup();
+    composer.edit("t1", "hi");
+    await composer.press("t1", "idle", BANG);
+    composer.edit("t2", "again");
+    await composer.submit("t2", "idle", BANG);
+    assert.deepEqual(sent, ["t1", "t2"]);
+  });
+
+  it("says nothing after a send that failed", async () => {
+    const { composer, answer, sent } = setup();
+    answer.next = { code: 1, stdout: "", stderr: "no such terminal" };
+    composer.edit("t1", "hi");
+    await composer.press("t1", "idle", BANG);
+    assert.deepEqual(sent, []);
+  });
+
+  it("says nothing after Stop", async () => {
+    const { composer, sent } = setup();
+    await composer.press("t1", "working", BANG);
+    assert.deepEqual(sent, []);
   });
 });
 

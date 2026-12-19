@@ -28,6 +28,17 @@ const machineOf = (address: string): string | null => {
 };
 
 /**
+ * The address of the terminal the person is in.
+ *
+ * @param {Pick<ShownInput, "focus" | "agents" | "panes">} input - The app's focus, agents and panes.
+ * @returns {string | null} The terminal's address, whatever machine it runs on; null when the focus names none.
+ */
+export function focusedTerminalOf({ focus, agents, panes }: Pick<ShownInput, "focus" | "agents" | "panes">): string | null {
+  if (focus === null) return null;
+  return focusedPane(focus, panes)?.terminal ?? focus.terminal ?? focusedAgent(focus, agents)?.address ?? null;
+}
+
+/**
  * The terminal the person is in, with where its helper runs, the program Herdr detects in it and the turns it finished.
  *
  * @param {ShownInput} input - The app's focus, agents, panes, terminals and the machines that run here.
@@ -37,8 +48,8 @@ const machineOf = (address: string): string | null => {
 export function shownTerminalOf({ focus, agents, panes, terminals, local }: ShownInput): ShownTerminal | undefined {
   if (focus === null) return undefined;
   const pane = focusedPane(focus, panes);
-  const terminal = pane?.terminal ?? focus.terminal ?? focusedAgent(focus, agents)?.address;
-  if (terminal === undefined || terminal === null) return undefined;
+  const terminal = focusedTerminalOf({ focus, agents, panes });
+  if (terminal === null) return undefined;
   const on = machineOf(terminal);
   if (on !== null && local === undefined) return undefined;
   const machine = machineToReach(on, local ?? new Set());

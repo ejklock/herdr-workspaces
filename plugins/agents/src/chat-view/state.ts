@@ -1,3 +1,5 @@
+import type { StartView } from "../launch/launch.ts";
+
 export type Status = "working" | "blocked" | "done" | "idle";
 
 /** The part of the app's agent list the chat view reads. */
@@ -29,9 +31,9 @@ export type FocusRow = {
 
 export type ChatState =
   | { kind: "unlinked"; program: string; status: Status | undefined; headline: string; hint: string; action: "Terminal" }
-  | { kind: "no-agent"; headline: string; action: "Terminal" };
+  | { kind: "no-agent"; headline: string; action: "Terminal"; start: StartView };
 
-const NO_AGENT: ChatState = { kind: "no-agent", headline: "No agent in this tab", action: "Terminal" };
+const noAgent = (start: StartView): ChatState => ({ kind: "no-agent", headline: "No agent in this tab", action: "Terminal", start });
 
 const unlinked = (program: string, status: Status | undefined): ChatState => ({
   kind: "unlinked",
@@ -42,9 +44,14 @@ const unlinked = (program: string, status: Status | undefined): ChatState => ({
   action: "Terminal",
 });
 
-/** The agent the person is in: found by the focus's agent, else the tab's focused agent. */
+/**
+ * The agent the person is in: found by the focus's agent, else the tab's focused agent. The app keeps naming the agent
+ * last selected after the person moves to another terminal, so the focus's agent counts only while the focus holds no
+ * terminal of its own or holds that agent's terminal (an agent block of another tab).
+ */
 export function focusedAgent(focus: FocusRow, agents: readonly AgentRow[]): AgentRow | undefined {
-  return agents.find(a => a.address === focus.agent) ?? agents.find(a => a.focused && a.tab === focus.tab);
+  const named = focus.terminal === null || focus.terminal === focus.agent ? agents.find(a => a.address === focus.agent) : undefined;
+  return named ?? agents.find(a => a.focused && a.tab === focus.tab);
 }
 
 /** The pane the person is in: found by its terminal, else its id, else the tab's focused pane. */
@@ -76,6 +83,8 @@ export type ChatInput = {
   panes: readonly PaneRow[];
   /** Keys of the app's known agent programs. */
   agentPrograms: ReadonlySet<string>;
+  /** The start buttons of the focused tab, shown when it has no agent. */
+  start: StartView;
 };
 
 /**
@@ -84,16 +93,16 @@ export type ChatInput = {
  * and its program is not flagged, but the table still names it). An agent on a workspace's core or another machine, whose
  * ids carry that machine's name, is named the same way.
  *
- * @param {ChatInput} input - The app's focus, the agents that report a status, every pane with the program it runs and the known agent programs.
- * @returns {ChatState} The state to draw: an agent with no conversation linked, or no agent in the tab.
+ * @param {ChatInput} input - The app's focus, the agents that report a status, every pane with the program it runs, the known agent programs and the start buttons.
+ * @returns {ChatState} The state to draw: an agent with no conversation linked, or no agent in the tab, with the start buttons.
  */
-export function chatStateOf({ focus, agents, panes, agentPrograms }: ChatInput): ChatState {
-  if (focus === null) return NO_AGENT;
+export function chatStateOf({ focus, agents, panes, agentPrograms, start }: ChatInput): ChatState {
+  if (focus === null) return noAgent(start);
   const agent = focusedAgent(focus, agents);
   const pane = focusedPane(focus, panes);
   if (agent !== undefined) return unlinked(agent.program.name, agent.status);
   if (pane !== undefined && (pane.program.agent || agentPrograms.has(pane.program.key))) {
     return unlinked(pane.program.name, pane.status ?? undefined);
   }
-  return NO_AGENT;
+  return noAgent(start);
 }

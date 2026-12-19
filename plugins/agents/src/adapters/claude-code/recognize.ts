@@ -1,6 +1,9 @@
 /** The foreground process group's leader of a Herdr terminal, as `hc get --json` describes it. */
 export type Foreground = { pid: number; name: string; argv: readonly string[]; cwd?: string | null } | null;
 
+/** The key of Claude Code in Herdr's program table. */
+export const CLAUDE_CODE_KEY = "claude";
+
 /** The file name of a path: the text after its last slash. */
 const baseName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 

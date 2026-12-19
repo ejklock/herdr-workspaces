@@ -95,7 +95,13 @@ The install never writes `keys.json`. To bind the swap to a key, add a line to t
 "ctrl-;": "chat.toggle"
 ```
 
-The chat mods make no network request. They run `layout.select` on the window's `main-stack`, send `chat-view.hidden` to the chat view when the terminals take the area back, run `chat.toggle` from the chat view's Terminal button, and ask Herdr for its known agents (`knownAgents()`) to recognize an agent that has not reported a status. While the chat view shows a Claude Code terminal it runs `hc machine ls --json` once to tell this computer's machines from others, `hc get <terminal> --json` (once, and again only when the terminal or its turn changes) and the reader helper (`reader-helper bind` and `reader-helper follow`) on the terminal's machine, which read that Claude Code's session and transcript files and nothing else; the chat view never writes to them. The plugin's icons are [Lucide](https://lucide.dev) icons (ISC), shipped with Lucide's license in `plugins/agents/mods/chat/LICENSE-lucide.txt` and `plugins/agents/mods/chat-view/LICENSE-lucide.txt`.
+To start Claude Code from the chat in a tab with no agent, bind `chat-view.start-claude-code` the same way. Herdr hands a mod's command only to a mod that is showing, so this key reaches the chat only while the chat is the tab's main area:
+
+```json
+"ctrl-shift-c": "chat-view.start-claude-code"
+```
+
+The chat mods make no network request. They run `layout.select` on the window's `main-stack`, send `chat-view.hidden` to the chat view when the terminals take the area back, run `chat.toggle` from the chat view's Terminal button, and ask Herdr for its known agents (`knownAgents()`) to recognize an agent that has not reported a status. In a tab with no agent, pressing "Start Claude Code" (or its key command) asks `knownAgents({ on })` for the machine the space lives on, runs `tab.new` with a `--session-id` the chat chose, runs `chat.toggle` once the focus is on the new tab to keep the chat showing for it, and runs `hc get <terminal> --json` up to 20 times (a quarter of a second apart) to find which terminal runs that session. While the chat view shows a Claude Code terminal it runs `hc machine ls --json` once to tell this computer's machines from others, `hc get <terminal> --json` (once, and again only when the terminal or its turn changes) and the reader helper (`reader-helper bind` and `reader-helper follow`) on the terminal's machine, which read that Claude Code's session and transcript files and nothing else; the chat view never writes to them. The plugin's icons are [Lucide](https://lucide.dev) icons (ISC), shipped with Lucide's license in `plugins/agents/mods/chat/LICENSE-lucide.txt` and `plugins/agents/mods/chat-view/LICENSE-lucide.txt`.
 
 #### Usage
 

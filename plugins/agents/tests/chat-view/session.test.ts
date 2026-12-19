@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { Composer } from "../../src/chat-view/composer.ts";
 import { ChatSession, type Observation, type SessionAdapter, type SessionState, type ShownTerminal } from "../../src/chat-view/session.ts";
 import type { BindableTerminal, Binding } from "../../src/bind/bind.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "../../src/follow/follow.ts";
@@ -735,6 +736,195 @@ describe("what the chat says when there is no conversation to show", () => {
     assert.equal(follower.nextCalls, 1);
     const state = h.session.state();
     assert.equal(state.kind === "conversation" ? state.notice : undefined, "Can't follow the conversation any more: the reader closed it.");
+  });
+});
+
+describe("a terminal this chat started, before its session has a transcript", () => {
+  const CANT_TELL: Binding = { kind: "cant-tell", reason: "the helper could not tell which session the terminal is in" };
+
+  /** Shows the terminal the chat started, with a binder that cannot tell yet. */
+  async function waiting(h: Harness): Promise<void> {
+    h.binding.answer = CANT_TELL;
+    h.session.startedHere("t7");
+    h.session.observe(observation());
+    await settle();
+  }
+
+  it("shows an empty conversation that waits for the first message, not the can't-tell text", async () => {
+    const h = harness();
+    await waiting(h);
+    assert.deepEqual(h.session.state(), { kind: "new-conversation", shellPrefix: "!", problem: undefined });
+    assert.equal(h.followers.length, 0);
+  });
+
+  it("shows the binder's reason above the card once the card sent a message and the binder still cannot tell", async () => {
+    const h = harness();
+    h.binding.answer = { kind: "cant-tell", reason: "there is no helper on the machine" };
+    h.session.startedHere("t7");
+    h.session.observe(observation());
+    await settle();
+    h.session.messageSent("t7");
+    const state = h.session.state();
+    assert.equal(state.kind, "new-conversation");
+    assert.equal(state.kind === "new-conversation" ? state.problem?.text : undefined, "Can't tell which conversation this is");
+    assert.equal(state.kind === "new-conversation" ? state.problem?.hint.includes("no helper on the machine") : undefined, true);
+  });
+
+  it("asks the view to draw again when the card sent a message", async () => {
+    const h = harness();
+    await waiting(h);
+    const before = h.changes();
+    h.session.messageSent("t7");
+    assert.ok(h.changes() > before);
+  });
+
+  it("waits for the first message without a reason while the card sent none, however the binder answered", async () => {
+    const h = harness();
+    h.binding.answer = { kind: "cant-tell", reason: "there is no helper on the machine" };
+    h.session.startedHere("t7");
+    h.session.observe(observation());
+    await settle();
+    const state = h.session.state();
+    assert.equal(state.kind === "new-conversation" ? state.problem : "not waiting", undefined);
+  });
+
+  it("ignores a message sent from a terminal the chat did not start", async () => {
+    const h = harness();
+    h.binding.answer = CANT_TELL;
+    h.session.observe(observation());
+    await settle();
+    h.session.messageSent("t7");
+    assert.equal(kindOf(h.session), "cant-tell");
+  });
+
+  it("shows hc's reason instead of the waiting card when hc get fails at the terminal's next turn", async () => {
+    const h = harness();
+    await waiting(h);
+    h.hcAnswer.fail = true;
+    h.session.observe(observation({ turn: 2 }));
+    await settle();
+    const state = h.session.state();
+    assert.equal(state.kind, "cant-tell");
+    assert.equal(state.kind === "cant-tell" ? state.hint.includes("no such terminal") : undefined, true);
+  });
+
+  it("asks the view to draw again when the card starts waiting", async () => {
+    const h = harness();
+    h.binding.answer = CANT_TELL;
+    h.session.startedHere("t7");
+    h.session.observe(observation());
+    const before = h.changes();
+    await settle();
+    assert.ok(h.changes() > before);
+  });
+
+  it("lets the card's message go out through hc send, as for any conversation", async () => {
+    const h = harness();
+    await waiting(h);
+    const state = h.session.state();
+    assert.equal(state.kind, "new-conversation");
+    const sent: string[][] = [];
+    const composer = new Composer({
+      hc: async args => {
+        sent.push(args);
+        return { code: 0, stdout: "", stderr: "" };
+      },
+      pickFiles: async () => null,
+      sizeOf: async () => undefined,
+      isLocal: () => true,
+      after: () => undefined,
+      changed: () => undefined,
+      sent: terminal => h.session.messageSent(terminal),
+    });
+    composer.edit("t7", "Hello there");
+    await composer.submit("t7", "idle", state.kind === "new-conversation" ? state.shellPrefix : "");
+    assert.deepEqual(sent, [["send", "t7", "--", "Hello there"]]);
+    const after = h.session.state();
+    assert.equal(after.kind === "new-conversation" ? after.problem?.text : undefined, "Can't tell which conversation this is");
+  });
+
+  it("follows the conversation once the binder names the session the chat started", async () => {
+    const h = harness();
+    await waiting(h);
+    h.binding.answer = bound(SESSION_A);
+    await h.clock.advance(10_000);
+    assert.equal(kindOf(h.session), "conversation");
+    assert.equal(h.followers.at(-1)?.transcript, transcriptOf(SESSION_A));
+    assert.deepEqual(turnsOf(h.session), ["first"]);
+  });
+
+  it("follows the session the binder names when it is not the one the chat started: the terminal is the truth", async () => {
+    const h = harness();
+    await waiting(h);
+    h.binding.answer = bound(SESSION_B);
+    await h.clock.advance(10_000);
+    assert.equal(kindOf(h.session), "conversation");
+    assert.equal(h.followers.at(-1)?.transcript, transcriptOf(SESSION_B));
+  });
+
+  it("follows the conversation at the terminal's next turn, without waiting ten seconds", async () => {
+    const h = harness();
+    await waiting(h);
+    h.binding.answer = bound(SESSION_A);
+    h.session.observe(observation({ turn: 2 }));
+    await settle();
+    assert.equal(kindOf(h.session), "conversation");
+  });
+
+  it("keeps waiting while the binder still cannot tell, and asks again after ten seconds", async () => {
+    const h = harness();
+    await waiting(h);
+    await h.clock.advance(10_000);
+    assert.equal(h.bindCalls.length, 2);
+    assert.equal(kindOf(h.session), "new-conversation");
+  });
+
+  it("turns a can't-tell into the waiting conversation when the chat learns of the terminal after the binder answered", async () => {
+    const h = harness();
+    h.binding.answer = CANT_TELL;
+    h.session.observe(observation());
+    await settle();
+    assert.equal(kindOf(h.session), "cant-tell");
+    h.session.startedHere("t7");
+    assert.equal(kindOf(h.session), "new-conversation");
+  });
+
+  it("says nothing of a new conversation for a terminal the chat did not start", async () => {
+    const h = harness();
+    h.binding.answer = CANT_TELL;
+    h.session.startedHere("t8");
+    h.session.observe(observation());
+    await settle();
+    assert.equal(kindOf(h.session), "cant-tell");
+  });
+
+  it("keeps a terminal the chat started while the app's list does not show it yet, and forgets it only after it was listed and closed", async () => {
+    const h = harness();
+    h.binding.answer = CANT_TELL;
+    h.session.startedHere("t7");
+    h.session.observe(observation({}, ["t8"]));
+    await settle();
+    h.session.observe(observation());
+    await settle();
+    assert.equal(kindOf(h.session), "new-conversation");
+  });
+
+  it("forgets the terminal when it closes, so another terminal with its address is not taken for it", async () => {
+    const h = harness();
+    await waiting(h);
+    h.session.observe(observation(null, ["t8"]));
+    h.session.observe(observation());
+    await settle();
+    assert.equal(kindOf(h.session), "cant-tell");
+  });
+
+  it("keeps the cause when hc get fails for a terminal the chat started", async () => {
+    const h = harness();
+    h.hcAnswer.fail = true;
+    h.session.startedHere("t7");
+    h.session.observe(observation());
+    await settle();
+    assert.equal(kindOf(h.session), "cant-tell");
   });
 });
 

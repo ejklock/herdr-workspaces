@@ -25,6 +25,8 @@ export type ComposerDeps = {
   after(milliseconds: number, action: () => void): void;
   /** Called when what `card()` says changed because of something that finished or started on its own. */
   changed(): void;
+  /** Called with the terminal after a message went into it. */
+  sent(terminal: string): void;
 };
 
 /** What the card draws for one terminal. */
@@ -285,6 +287,7 @@ export class Composer {
     if ("failure" in landed) return landed.failure;
     const failure = await this.run(["send", terminal, "--", `${prefix}${messageOf(sent, landed.paths)}`]);
     if (failure !== undefined) return failure;
+    this.deps.sent(terminal);
     if (entry.draft === sent) entry.draft = "";
     entry.chips = entry.chips.filter(chip => !files.includes(chip));
     entry.shell = false;

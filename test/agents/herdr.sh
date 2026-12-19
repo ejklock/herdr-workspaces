@@ -9,11 +9,15 @@
 # and saves the chat again (claude-chat-2.png), after timing how long the chat took to show the reply. After the press it
 # hides and shows the chat once with the `chat.toggle` command. After a longer conversation it drives the chat's input
 # card with the keyboard and the accessibility tree: a two-line message (Shift+Return between the lines, then Return),
-# a held reply that the card's Stop button ends, and the shell-mode button, with a shot of each state (card-*.png). It fails when a
+# a held reply that the card's Stop button ends, and the shell-mode button, with a shot of each state (card-*.png). Last it
+# opens a tab with only a shell, presses the chat's "Start Claude Code" button there and checks that a terminal runs Claude
+# Code with a --session-id the plugin chose, that the first message typed in the chat's waiting card is answered, that the
+# chat then binds the session and draws the reply, that a second message typed in the card is answered too, and that the
+# transcript is named for the id; the chat-view.start-claude-code command must start another. The run fails when a
 # turn did not reach the tool result, a binding does not equal the transcript Claude Code wrote, the tree does not hold
 # exactly one such button, the chat does not follow Claude Code's transcript or does not draw the second turn, the typed
-# message does not reach the transcript as one user line or is not drawn, Stop does not end the held turn, or the
-# window reports an error. Run it under `dbus-run-session` (run.sh does): the app publishes its tree on that session bus.
+# message does not reach the transcript as one user line or is not drawn, Stop does not end the held turn, no terminal
+# starts with a --session-id or a message typed in the started tab's card gets no reply, or the window reports an error. Run it under `dbus-run-session` (run.sh does): the app publishes its tree on that session bus.
 set -euo pipefail
 # shellcheck source=agent-env.sh
 . /agents/agent-env.sh
@@ -820,6 +824,145 @@ if [ "$CHIP_LEFT" -gt "$MARK_NOISE" ]; then
 fi
 echo "card: the chip is gone after the send"
 kill "$PORTAL_PID" 2>/dev/null || true
+
+# --- Starting Claude Code from the chat. A tab that runs only a shell has no agent, so its chat offers "Start Claude Code":
+# pressing it (by its name in the accessibility tree, else clicked where the shots place it) opens a tab running Claude Code
+# with a session id the plugin chose, and the chat binds that tab. The key command `chat-view.start-claude-code` does the same.
+echo "=== chat: starting Claude Code from a tab with no agent"
+START_X=854
+START_Y=453
+START_TEXT="Hello from the started session."
+START_CARD_TEXT="Hello again, typed in the card."
+
+# started_terminals: "<terminal> <session id>" for each terminal that runs a program with --session-id in its argv, one per line,
+# oldest first. `hc ls --json` lists no argv, so each terminal is asked with `hc get <terminal> --json`.
+started_terminals() {
+  local address
+  for address in $(hc ls --json | node -e 'for (const t of JSON.parse(require("fs").readFileSync(0, "utf8")).terminals) console.log(t.address)'); do
+    hc get "$address" --json | node -e '
+      const walk = (value) => {
+        if (Array.isArray(value)) {
+          const at = value.indexOf("--session-id");
+          if (at >= 0 && typeof value[at + 1] === "string") console.log(process.argv[1] + " " + value[at + 1]);
+          value.forEach(walk);
+        } else if (value && typeof value === "object") Object.values(value).forEach(walk);
+      };
+      walk(JSON.parse(require("fs").readFileSync(0, "utf8")));
+    ' "$address"
+  done | awk '!seen[$0]++'
+}
+
+# started_count_above <n>: true once more than n terminals run with a --session-id in their argv.
+started_count_above() {
+  [ "$(started_terminals | grep -c .)" -gt "$1" ]
+}
+
+# newest_started: the last line of started_terminals, "<terminal> <session id>".
+newest_started() {
+  started_terminals | tail -n 1
+}
+
+# The tab holds a shell and nothing else: its chat says "No agent in this tab" and offers the start button, which is drawn
+# once the app has listed the known agents.
+MADE=$($H do tab.new '{"name":"shell","argv":["bash","-c","exec /tmp/in-work bash"]}')
+SHELL_TAB=$(echo "$MADE" | tab_of)
+wait_for "the shell tab" 10 status_is "s.tab === \"$SHELL_TAB\""
+$H do chat.toggle > /dev/null
+xdotool windowfocus "$WINDOW"
+at_chat $((WINDOW_W / 2)) 300
+if timeout 60 python3 /agents/atspi.py find "Start Claude Code" 30 > /dev/null 2>&1; then
+  echo "start: the accessibility tree holds a button named \"Start Claude Code\""
+else
+  echo "start: the accessibility tree was empty, so the button is looked for in the shot"
+fi
+card_shot "$SHOTS/start-button.png"
+STARTED_BEFORE=$(started_terminals | grep -c . || true)
+press_card_button "start claude" "Start Claude Code" "$START_X" "$START_Y"
+if ! wait_for "a terminal started with a session id" 60 started_count_above "$STARTED_BEFORE"; then
+  echo "pressing Start Claude Code opened no terminal with --session-id in its argv; the terminals were:" >&2
+  hc ls --json >&2
+  exit 1
+fi
+read -r STARTED_T STARTED_ID <<< "$(newest_started)"
+echo "start: terminal $STARTED_T runs Claude Code with --session-id $STARTED_ID"
+if ! echo "$STARTED_ID" | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'; then
+  echo "the session id $STARTED_ID is not a version 4 UUID" >&2
+  exit 1
+fi
+wait_for "Claude Code to take input in the started tab" 60 screen_has "$STARTED_T" "${READY[claude]}"
+# The chat is toggled on for the new tab by the plugin, without a press.
+STARTED_FILE=$HOME/.claude/projects/-work/$STARTED_ID.jsonl
+settled_shot "$SHOTS/claude-chat-started-empty.png"
+echo "shot: claude-chat-started-empty.png"
+# A session Claude Code has just started has no transcript until its first message, and the binding names a session only
+# once its transcript exists. The chat started this one, so it shows an empty conversation waiting for the first message,
+# with the input card; the first message is typed there, and the chat binds the session once its transcript is written.
+xdotool windowfocus "$WINDOW"
+at_chat $((WINDOW_W / 2)) 300
+sleep 3
+xdotool type --delay 40 -- "$START_TEXT"
+xdotool key Return
+if ! wait_for "Claude Code's reply in the transcript named for the chosen session id" 120 reply_count_above "$STARTED_FILE" 0; then
+  echo "no reply in $STARTED_FILE; the transcripts are: $(ls "$HOME"/.claude/projects/-work)" >&2
+  echo "the started terminal says: $(hc get "$STARTED_T" --json)" >&2
+  echo "its screen: $(hc read "$STARTED_T" | tail -n 12)" >&2
+  exit 1
+fi
+echo "transcript: $STARTED_ID.jsonl holds the reply to the first message typed in the card"
+STARTED_USER_LINES=$(user_texts "$STARTED_FILE")
+if [[ "$STARTED_USER_LINES" != *"$START_TEXT"* ]]; then
+  echo "the first message typed in the card is not among the transcript's user lines: $STARTED_USER_LINES" >&2
+  exit 1
+fi
+if ! wait_for "the chat to follow the started session's transcript" 60 helper_follows "$STARTED_ID"; then
+  echo "the chat never bound the started session $STARTED_ID" >&2
+  exit 1
+fi
+echo "chat: the reader helper follows $STARTED_ID.jsonl"
+sleep 2
+settled_shot "$SHOTS/claude-chat-started.png"
+echo "shot: claude-chat-started.png"
+STARTED_DRAWN=$(chat_differs "$SHOTS/claude-chat-started-empty.png" "$SHOTS/claude-chat-started.png")
+if [ "$STARTED_DRAWN" -lt 1000 ]; then
+  echo "the chat did not draw the reply of the started session: only $STARTED_DRAWN pixels differ from the chat before the message" >&2
+  exit 1
+fi
+echo "chat: $STARTED_DRAWN pixels were added by the started session's first reply"
+# Now the chat shows the conversation and its card: a message typed there gets a reply too.
+STARTED_REPLIES=$(reply_count "$STARTED_FILE")
+xdotool windowfocus "$WINDOW"
+at_chat $((WINDOW_W / 2)) 300
+sleep 3
+xdotool type --delay 40 -- "$START_CARD_TEXT"
+card_shot "$SHOTS/claude-chat-started-draft.png"
+xdotool key Return
+if ! wait_for "Claude Code's reply to the message typed in the card of the started session" 120 reply_count_above "$STARTED_FILE" "$STARTED_REPLIES"; then
+  echo "the message typed in the started tab's card got no reply; the user lines were: $(user_texts "$STARTED_FILE")" >&2
+  card_shot "$SHOTS/claude-chat-started-unanswered.png"
+  echo "its screen: $(hc read "$STARTED_T" | tail -n 12)" >&2
+  exit 1
+fi
+sleep 2
+settled_shot "$SHOTS/claude-chat-started-typed.png"
+echo "shot: claude-chat-started-typed.png"
+echo "transcript: the message typed in the started tab's card was answered in $STARTED_ID.jsonl"
+
+# The key command starts Claude Code the same way from the shell tab, with a session id of its own.
+$H do tab.select "{\"id\":\"$SHELL_TAB\"}" > /dev/null
+wait_for "the shell tab" 10 status_is "s.tab === \"$SHELL_TAB\""
+STARTED_BEFORE=$(started_terminals | grep -c . || true)
+$H do chat-view.start-claude-code > /dev/null
+if ! wait_for "a second terminal started with a session id" 60 started_count_above "$STARTED_BEFORE"; then
+  echo "the key command opened no terminal with --session-id in its argv; the terminals were:" >&2
+  hc ls --json >&2
+  exit 1
+fi
+read -r KEYED_T KEYED_ID <<< "$(newest_started)"
+if [ "$KEYED_ID" = "$STARTED_ID" ]; then
+  echo "the key command reused the session id $STARTED_ID" >&2
+  exit 1
+fi
+echo "start: the key command opened terminal $KEYED_T with --session-id $KEYED_ID"
 
 if ! status_is 'Array.isArray(s.errors) && s.errors.length === 0'; then
   echo "the window reports errors:" >&2

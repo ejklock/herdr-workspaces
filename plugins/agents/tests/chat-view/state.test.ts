@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { chatStateOf, statusOfTerminal, type AgentRow, type FocusRow, type PaneRow } from "../../src/chat-view/state.ts";
+import { NO_START, type StartView } from "../../src/launch/launch.ts";
 
 const agent = (over: Partial<AgentRow> = {}): AgentRow => ({
   address: "t3",
@@ -35,9 +36,15 @@ const stateOf = (
   agents: readonly AgentRow[],
   panes: readonly PaneRow[],
   agentPrograms: readonly string[] = [],
-) => chatStateOf({ focus: focusRow, agents, panes, agentPrograms: new Set(agentPrograms) });
+  start: StartView = NO_START,
+) => chatStateOf({ focus: focusRow, agents, panes, agentPrograms: new Set(agentPrograms), start });
 
-const NO_AGENT = { kind: "no-agent", headline: "No agent in this tab", action: "Terminal" };
+const NO_AGENT = { kind: "no-agent", headline: "No agent in this tab", action: "Terminal", start: NO_START };
+const CLAUDE_START: StartView = {
+  choices: [{ agent: "claude", label: "Start Claude Code", icon: "icons/claude.svg", tint: false }],
+  starting: false,
+  problem: undefined,
+};
 const HINT = "Start or /resume the session once the chat's session hook is installed to link it.";
 
 describe("the state the chat view shows for a reporting agent", () => {
@@ -123,6 +130,44 @@ describe("the state the chat view shows when no agent is focused", () => {
   it("says there is no agent in the tab when the only agent runs in another tab", () => {
     const state = stateOf(focus({ agent: null }), [agent({ tab: "tab-2" })], [pane({ tab: "tab-2" })]);
     assert.deepEqual(state, NO_AGENT);
+  });
+});
+
+describe("the focus's agent when the person has moved to a terminal that is not that agent", () => {
+  it("is ignored: a shell in another tab than the agent's has no agent, though the app still names the agent last selected", () => {
+    const state = stateOf(focus({ tab: "tab-2", terminal: "t7", pane: "p7", agent: "t3" }), [agent({ focused: false })], [shellPane({ tab: "tab-2" })]);
+    assert.deepEqual(state, NO_AGENT);
+  });
+
+  it("still names the agent an agent block of another tab shows, which holds the focus with no pane of its own", () => {
+    const state = stateOf(focus({ tab: "tab-2", terminal: "t3", pane: null, agent: "t3" }), [agent({ focused: false })], [shellPane({ tab: "tab-2" })]);
+    assert.equal(state.kind === "unlinked" ? state.program : undefined, "Claude Code");
+  });
+
+  it("still names the agent the focus names when the focus holds no terminal", () => {
+    const state = stateOf(focus({ tab: "tab-2", terminal: null, pane: null, agent: "t3" }), [agent({ focused: false })], []);
+    assert.equal(state.kind, "unlinked");
+  });
+});
+
+describe("the start choices the chat view shows with no agent", () => {
+  it("carries the choices, a start under way and the reason of a failure when the focused terminal is a shell", () => {
+    const shell = focus({ terminal: "t7", pane: "p7", agent: null });
+    assert.deepEqual(stateOf(shell, [], [shellPane()], [], CLAUDE_START), { ...NO_AGENT, start: CLAUDE_START });
+    const starting: StartView = { ...CLAUDE_START, starting: true };
+    assert.deepEqual(stateOf(shell, [], [shellPane()], [], starting), { ...NO_AGENT, start: starting });
+    const failed: StartView = { ...CLAUDE_START, problem: "Could not start Claude Code: offline" };
+    assert.deepEqual(stateOf(shell, [], [shellPane()], [], failed), { ...NO_AGENT, start: failed });
+  });
+
+  it("carries them when nothing is focused", () => {
+    assert.deepEqual(stateOf(null, [], [], [], CLAUDE_START), { ...NO_AGENT, start: CLAUDE_START });
+  });
+
+  it("leaves them out of the state of a tab that has an agent", () => {
+    const state = stateOf(focus(), [agent()], [pane()], [], CLAUDE_START);
+    assert.equal(state.kind, "unlinked");
+    assert.equal("start" in state, false);
   });
 });
 

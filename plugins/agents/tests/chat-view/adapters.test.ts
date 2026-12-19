@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { adapterChooser } from "../../src/chat-view/adapters.ts";
+import { adapterChooser, startableAgents } from "../../src/chat-view/adapters.ts";
 import type { HelperRun, HelperRunner, HelperRunners, HelperTarget } from "../../src/helper/runner.ts";
 
 // The adapter the chat view chooses for the program Herdr detects in a terminal, driven through the real binder,
@@ -68,5 +68,11 @@ describe("the adapter the chat view chooses", () => {
   it("makes a conversation with no turns, for the first lines to be fed to", () => {
     const adapter = adapterChooser(fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners, clock)("claude");
     assert.deepEqual(adapter?.newConversation().turns(), []);
+  });
+});
+
+describe("the agents the chat can start", () => {
+  it("are the ones whose adapters describe how: Claude Code only, for now", () => {
+    assert.deepEqual(startableAgents.map(agent => [agent.key, agent.command]), [["claude", "start-claude-code"]]);
   });
 });

@@ -50,6 +50,13 @@ export type SessionState =
   | { kind: "unsupported"; text: string; hint: string }
   | { kind: "failed"; text: string; hint: string }
   | { kind: "stopped"; text: string; hint: string }
+  /** A terminal this chat started, whose session has no transcript yet: an empty conversation that waits for the first message. */
+  | {
+      kind: "new-conversation";
+      shellPrefix: string;
+      /** Why the binder cannot name the session, once the card has sent a message; undefined while the card waits for the first one. */
+      problem: { text: string; hint: string } | undefined;
+    }
   | {
       kind: "conversation";
       turns: readonly Turn[];
@@ -139,6 +146,16 @@ export class ChatSession {
   private earlierFailures = 0;
   private earlierNotBefore = 0;
   private finding = false;
+  /** The terminals this chat started an agent in, kept while the view lives. */
+  private readonly startedTerminals = new Set<string>();
+  /** The started terminals the input card has sent a message to; the card stops promising a first message for them. */
+  private readonly messagedTerminals = new Set<string>();
+  /** The started terminals the app's list has shown at least once; one that is not listed yet is not taken for closed. */
+  private readonly listedTerminals = new Set<string>();
+  /** True while the binder, asked about the shown terminal, cannot name its session. */
+  private unplaced = false;
+  /** An empty conversation of the shown terminal's adapter, which says the shell prefix of a conversation that has no lines yet. */
+  private fresh: ConversationSource | undefined;
 
   /** @param {SessionDeps} deps - `hc`, the adapter of each program, the clock and the function that says the state changed. */
   constructor(deps: SessionDeps) {
@@ -170,6 +187,30 @@ export class ChatSession {
       this.refreshedTurn = next.turn;
       void this.refresh();
     }
+  }
+
+  /**
+   * Says the chat started an agent in the terminal. Until the binder names its session, which it does only once the
+   * agent has written its first line, the terminal shows as a new conversation that waits for a message, not as one the
+   * chat cannot tell. A terminal the chat did not start keeps the binder's own words.
+   *
+   * @param {string} terminal - The address of the terminal the agent runs in.
+   */
+  startedHere(terminal: string): void {
+    this.startedTerminals.add(terminal);
+    this.deps.changed();
+  }
+
+  /**
+   * Says the input card sent a message to the terminal. From then on a terminal the chat started no longer waits for a
+   * first message: while the binder still cannot name its session, the card shows why above its input.
+   *
+   * @param {string} terminal - The address of the terminal the message went to; ignored unless the chat started its agent.
+   */
+  messageSent(terminal: string): void {
+    if (!this.startedTerminals.has(terminal)) return;
+    this.messagedTerminals.add(terminal);
+    this.deps.changed();
   }
 
   /** Ends everything the session started, as when the chat is hidden; the next `observe` starts over. */
@@ -204,6 +245,12 @@ export class ChatSession {
         shellPrefix: conversation.shellPrefix,
       };
     }
+    if (this.unplaced && this.shown !== undefined && this.startedTerminals.has(this.shown.terminal) && this.adapter !== undefined) {
+      this.fresh ??= this.adapter.newConversation();
+      const { problem } = this;
+      const said = this.messagedTerminals.has(this.shown.terminal) && problem?.kind === "cant-tell" ? { text: problem.text, hint: problem.hint } : undefined;
+      return { kind: "new-conversation", shellPrefix: this.fresh.shellPrefix, problem: said };
+    }
     if (this.problem !== undefined) return this.problem;
     return this.finding ? { kind: "finding" } : { kind: "no-conversation" };
   }
@@ -213,6 +260,17 @@ export class ChatSession {
       if (open.has(terminal)) continue;
       this.asked.delete(terminal);
       adapter.forget(terminal);
+    }
+    for (const terminal of this.startedTerminals) {
+      if (open.has(terminal)) {
+        this.listedTerminals.add(terminal);
+        continue;
+      }
+      // The app's list can lag behind the focus, so a terminal is only forgotten once it was listed and then went.
+      if (!this.listedTerminals.has(terminal)) continue;
+      this.startedTerminals.delete(terminal);
+      this.messagedTerminals.delete(terminal);
+      this.listedTerminals.delete(terminal);
     }
   }
 
@@ -234,6 +292,8 @@ export class ChatSession {
     this.earlierFailures = 0;
     this.earlierNotBefore = 0;
     this.finding = false;
+    this.unplaced = false;
+    this.fresh = undefined;
   }
 
   /** Asks Herdr about the terminal and binds it. */
@@ -246,6 +306,7 @@ export class ChatSession {
     const answer = await this.describe(shown);
     if (stale()) return;
     if (answer.kind === "failed") {
+      this.unplaced = false;
       this.cantTell(`hc get ${shown.terminal} failed: ${answer.reason}`);
       void this.askAgainLater(generation, refresh, () => this.refresh());
       return;
@@ -266,6 +327,7 @@ export class ChatSession {
       return;
     }
     if (this.loaded) return;
+    this.unplaced = true;
     this.cantTell(binding.reason);
     void this.askAgainLater(generation, refresh, () => this.bind(generation, refresh));
   }
@@ -315,6 +377,7 @@ export class ChatSession {
     const follower = adapter.follow({ terminal: shown.terminal, machine: shown.machine, local: shown.local }, binding.transcript);
     this.follower = follower;
     this.sessionId = binding.sessionId;
+    this.unplaced = false;
     this.conversation = adapter.newConversation();
     this.loaded = false;
     this.problem = undefined;

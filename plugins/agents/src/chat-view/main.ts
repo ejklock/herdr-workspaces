@@ -1,13 +1,15 @@
 // The chat that replaces a tab's main area: for the focused terminal it binds the agent's session, follows its
 // transcript and draws the conversation as it grows; for any other agent it names the agent and says what it can show.
-import { View, div, svg } from "gpui-kit";
+import { randomUUID } from "crypto";
+import { View, div, image, svg } from "gpui-kit";
 import type { Context, AsyncContext, Element } from "gpui-kit";
-import { ScrollHandle, TextareaState, v_flex, h_flex } from "gpui-base";
-import { agents, appHome, exec, focused, hc, knownAgents, nextCommand, panes, pickFiles, readTextFile, run, settings, terminals, theme } from "herdr";
+import { Button, ScrollHandle, TextareaState, v_flex, h_flex } from "gpui-base";
+import { agents, appHome, exec, focused, hc, knownAgents, nextCommand, panes, pickFiles, readTextFile, run, settings, spaces, terminals, theme } from "herdr";
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, PULSE } from "../look/motion.ts";
 import { Palette } from "../look/palette.ts";
 import { createHelperRunners } from "../helper/runner.ts";
-import { adapterChooser } from "./adapters.ts";
+import { AgentStarter, argvOfTerminal, startPlaceOf, NO_START, type StartChoice, type StartPlace, type StartView } from "../launch/launch.ts";
+import { adapterChooser, startableAgents } from "./adapters.ts";
 import { Arrivals } from "./arrivals.ts";
 import { fileSize } from "./attachments.ts";
 import { drawCard, FIELD_MAX_ROWS } from "./card.ts";
@@ -17,7 +19,7 @@ import { localMachines } from "./machines.ts";
 import { ConversationRows, Disclosure } from "./rows.ts";
 import { ScrollFollow } from "./scroll.ts";
 import { ChatSession, type SessionState } from "./session.ts";
-import { shownTerminalOf } from "./shown.ts";
+import { focusedTerminalOf, shownTerminalOf } from "./shown.ts";
 import { chatStateOf, statusOfTerminal, type ChatState, type Status } from "./state.ts";
 
 /** Sent by the toggle block when the terminals take the main area back, so the next showing starts its entrance anew. */
@@ -30,12 +32,17 @@ const BUTTON_HEIGHT = 28;
 const HEADER_HEIGHT = 44;
 const JUMP_HEIGHT = 32;
 const JUMP_BOTTOM = 16;
+const START_ICON = 14;
+const DISABLED_OPACITY = 0.35;
+/** How long the start of an agent waits between looks at the focus for the new tab's terminal. */
+const PAIR_PAUSE_MS = 250;
 
 /** How often the scroll area is looked at, to pin it to the newest row and to see when the top is reached. */
 const SCROLL_POLL_MS = 100;
 const SCROLL_AREA = "chat-scroll";
 const FINDING_HEADLINE = "Finding the conversation…";
 const EMPTY_CONVERSATION = "No messages yet";
+const NEW_CONVERSATION = "New conversation — send the first message";
 
 type Unlinked = Extract<ChatState, { kind: "unlinked" }>;
 
@@ -61,6 +68,8 @@ export default class ChatView extends View {
   private anchor: number | undefined;
   private field: TextareaState | undefined;
   private composer: Composer | undefined;
+  /** Starts an agent in a new tab, from a Start button or a key command. */
+  private starter: AgentStarter | undefined;
   /** The terminal the chat shows, as the last frame saw it. */
   private cardTerminal: string | undefined;
   /** Whether the terminal the chat shows has its files on this computer, as the last frame saw it. */
@@ -69,6 +78,8 @@ export default class ChatView extends View {
   private fieldTerminal: string | undefined;
   /** True until the field has taken the keyboard since the chat was shown. */
   private focusPending = true;
+  /** The kind of view drawn last, to give the field the keyboard again when the view changes under it. */
+  private drawnKind: SessionState["kind"] | undefined;
 
   override init(_props: unknown, cx: AsyncContext): void {
     this.scroll = ScrollHandle.new();
@@ -80,10 +91,29 @@ export default class ChatView extends View {
       isLocal: terminal => (terminal === this.cardTerminal ? this.cardLocal : undefined),
       after: (milliseconds, action) => cx.timer.after(milliseconds, action),
       changed: () => this.cardChanged(cx),
+      sent: terminal => this.session?.messageSent(terminal),
     });
     const clock = { now: () => Date.now(), sleep: (milliseconds: number) => cx.sleep(milliseconds) };
     const runners = createHelperRunners({ exec, hc, appHome, readTextFile });
     this.session = new ChatSession({ hc, adapterFor: adapterChooser(runners, clock), clock, changed: () => this.sessionChanged(cx) });
+    this.starter = new AgentStarter(
+      {
+        knownAgents: options => knownAgents(options),
+        openTab: args => void run("tab.new", args),
+        focusedTab: () => focused()?.tab ?? null,
+        // The chat only takes a start from its own button or key while it is showing, and the new tab takes the focus with
+        // its terminals showing, so the chat is toggled on for it to keep the person in the chat.
+        tabFocused: () => void run("chat.toggle"),
+        newId: randomUUID,
+        now: () => Date.now(),
+        changed: () => cx.notify(),
+        focusedTerminal: () => focusedTerminalOf({ focus: focused(), agents: agents(), panes: panes() }),
+        argvOf: terminal => argvOfTerminal(hc, terminal),
+        pause: () => cx.sleep(PAIR_PAUSE_MS),
+        started: terminal => this.session?.startedHere(terminal),
+      },
+      startableAgents,
+    );
     cx.spawn(async cx => {
       this.agentPrograms = new Set((await knownAgents()).map(program => program.key));
       cx.notify();
@@ -95,7 +125,8 @@ export default class ChatView extends View {
     });
     cx.spawn(async cx => {
       for (;;) {
-        if ((await nextCommand()) === HIDDEN) {
+        const command = await nextCommand();
+        if (command === HIDDEN) {
           this.entered = false;
           this.hidden = true;
           this.session?.hide();
@@ -106,6 +137,8 @@ export default class ChatView extends View {
           this.fieldTerminal = undefined;
           this.focusPending = true;
           cx.notify();
+        } else if (this.starter !== undefined) {
+          void this.starter.command(command, this.place());
         }
       }
     });
@@ -151,7 +184,7 @@ export default class ChatView extends View {
       this.fieldTerminal = cardTerminal;
       field.set_value(composer.draft(cardTerminal));
     }
-    if (this.focusPending && this.session?.state().kind === "conversation") {
+    if (this.focusPending && this.cardState() !== undefined) {
       this.focusPending = false;
       field.focus();
     }
@@ -174,22 +207,39 @@ export default class ChatView extends View {
     return this.fieldTerminal ?? this.cardTerminal;
   }
 
+  /** The session's state while the input card is drawn: a conversation, or a new one that waits for its first message. */
+  private cardState(): Extract<SessionState, { kind: "conversation" | "new-conversation" }> | undefined {
+    const state = this.session?.state();
+    return state?.kind === "conversation" || state?.kind === "new-conversation" ? state : undefined;
+  }
+
   /** Sends the draft or stops the turn, as the card's button says. */
   private pressCard(cx: Context): void {
-    const state = this.session?.state();
+    const state = this.cardState();
     const terminal = this.targetTerminal();
-    if (terminal === undefined || state?.kind !== "conversation") return;
+    if (terminal === undefined || state === undefined) return;
     void this.composer?.press(terminal, statusOfTerminal(terminal, agents(), panes()), state.shellPrefix);
     cx.notify();
   }
 
   /** What Enter in the field does: sends the draft, and never stops the turn. */
   private submitCard(cx: Context): void {
-    const state = this.session?.state();
+    const state = this.cardState();
     const terminal = this.targetTerminal();
-    if (terminal === undefined || state?.kind !== "conversation") return;
+    if (terminal === undefined || state === undefined) return;
     void this.composer?.submit(terminal, statusOfTerminal(terminal, agents(), panes()), state.shellPrefix);
     cx.notify();
+  }
+
+  /** Where a new agent's tab would open: the focused space and the focused pane's folder. */
+  private place(): StartPlace | undefined {
+    return startPlaceOf(focused(), spaces());
+  }
+
+  /** Starts the agent a Start button names, in a new tab. */
+  private startAgent(agent: string): void {
+    const place = this.place();
+    if (this.starter !== undefined && place !== undefined) void this.starter.start(place, agent);
   }
 
   private toggleShell(cx: Context): void {
@@ -308,7 +358,9 @@ export default class ChatView extends View {
 
   render(): Element {
     const palette = new Palette(theme());
-    const chat = chatStateOf({ focus: focused(), agents: agents(), panes: panes(), agentPrograms: this.agentPrograms });
+    const place = this.place();
+    const chat = chatStateOf({ focus: focused(), agents: agents(), panes: panes(), agentPrograms: this.agentPrograms, start: this.starter?.view(place) ?? NO_START });
+    if (chat.kind === "no-agent") void this.starter?.watch(place);
     const live = terminals().map(row => ({ address: String(row["address"]), turn: row["turn"], program: row["program"] }));
     const shown = shownTerminalOf({ focus: focused(), agents: agents(), panes: panes(), terminals: live, local: this.local });
     const open = new Set(live.map(row => row.address));
@@ -317,6 +369,10 @@ export default class ChatView extends View {
     this.cardTerminal = shown?.terminal;
     this.cardLocal = shown?.local;
     const view: SessionState = this.session?.state() ?? { kind: "no-conversation" };
+    // The card is drawn anew when the view changes (a new conversation becoming the followed one, a frame with no card),
+    // and the field has lost the keyboard by then, so it takes the keyboard again.
+    if (view.kind !== this.drawnKind) this.focusPending = true;
+    this.drawnKind = view.kind;
     this.zoom = Number(settings()["zoom"] ?? 1) || 1;
     return v_flex().id("chat-root").size_full().bg(palette.get("background")).text_color(palette.get("foreground"))
       .on_size_change((_size, cx) => this.reveal(cx))
@@ -324,8 +380,33 @@ export default class ChatView extends View {
         v_flex().id("chat-content").flex_1().min_h(0).relative()
           .opacity(this.entered ? 1 : 0).top(this.entered ? 0 : ENTER_RISE)
           .transition("opacity", ENTER).transition("top", ENTER)
-          .child(view.kind === "conversation" ? this.conversation(view, chat, palette) : this.message(view, chat, palette)),
+          .child(this.content(view, chat, palette)),
       );
+  }
+
+  private content(view: SessionState, chat: ChatState, palette: Palette): Element {
+    switch (view.kind) {
+      case "conversation":
+        return this.conversation(view, chat, palette);
+      case "new-conversation":
+        return this.newConversation(view, chat, palette);
+      default:
+        return this.message(view, chat, palette);
+    }
+  }
+
+  /**
+   * A conversation that has no transcript yet: the agent's header, a line saying what to do (or, once the card sent a
+   * message and the binder still cannot tell, why), and the input card.
+   */
+  private newConversation(view: Extract<SessionState, { kind: "new-conversation" }>, chat: ChatState, palette: Palette): Element {
+    const saying = view.problem === undefined
+      ? [div().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(NEW_CONVERSATION)]
+      : [div().id("chat-new-conversation-problem").text_size(BODY_TEXT).child(view.problem.text), div().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(view.problem.hint)];
+    return v_flex().size_full()
+      .child(this.header(chat, palette))
+      .child(v_flex().flex_1().min_h(0).items_center().justify_center().px(SIDE_PADDING).child(v_flex().w_full().max_w(CONTENT_WIDTH).items_center().gap(10).children(saying)))
+      .children(this.inputCard(undefined, palette));
   }
 
   /** What the chat says when there is no conversation to draw: the agent, a headline, a hint and the way back to the terminal. */
@@ -335,9 +416,31 @@ export default class ChatView extends View {
     const { headline, hint } = this.wording(view, chat);
     rows.push(div().text_size(BODY_TEXT).child(headline));
     if (hint !== undefined) rows.push(div().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(hint));
+    if (chat.kind === "no-agent") rows.push(...this.startRows(chat.start, palette));
     rows.push(this.terminalButton(chat, palette, 6));
     return v_flex().size_full().items_center().justify_center().px(SIDE_PADDING)
       .child(v_flex().w_full().max_w(CONTENT_WIDTH).items_center().gap(10).children(rows));
+  }
+
+  /** Why a start failed, when it did, and one button for each agent the chat can start in this tab. */
+  private startRows(start: StartView, palette: Palette): Element[] {
+    const problem = start.problem === undefined ? [] : [div().id("chat-start-problem").text_size(LABEL_TEXT).text_color(palette.get("blocked")).child(start.problem)];
+    return [...problem, ...start.choices.map(choice => this.startButton(choice, start.starting, palette))];
+  }
+
+  /** A Start button, named for a screen reader by its label; it is faded and does nothing while a start is under way. */
+  private startButton(choice: StartChoice, starting: boolean, palette: Palette): Element {
+    const button = Button.new(`chat-start-${choice.agent}`).h(BUTTON_HEIGHT).px(12).gap(6).mt(6).flex().items_center().justify_center().rounded_full()
+      .bg(palette.get("raised")).text_color(palette.get("foreground")).border(1).border_color(palette.get("border"))
+      .accessibility_label(choice.label).disabled(starting).opacity(starting ? DISABLED_OPACITY : 1).transition("opacity", ENTER);
+    const icon = choice.icon === null ? [] : [choice.tint ? svg(choice.icon).size(START_ICON).text_color(palette.get("foreground")) : image(choice.icon).size(START_ICON)];
+    const labelled = button.children(icon).child(div().text_size(LABEL_TEXT).font_medium().child(choice.label));
+    return starting
+      ? labelled
+      : labelled.cursor_pointer().hover(style => style.bg(palette.get("hover"))).on_click((_event, cx) => {
+        this.startAgent(choice.agent);
+        cx.notify();
+      });
   }
 
   private wording(view: SessionState, chat: ChatState): { headline: string; hint: string | undefined } {
@@ -350,6 +453,7 @@ export default class ChatView extends View {
       case "finding":
         return { headline: FINDING_HEADLINE, hint: undefined };
       case "no-conversation":
+      case "new-conversation":
       case "conversation":
         return { headline: chat.headline, hint: chat.kind === "unlinked" ? chat.hint : undefined };
     }
@@ -392,8 +496,14 @@ export default class ChatView extends View {
       .children(this.inputCard(view, palette));
   }
 
-  /** The input card under the conversation; nothing until the chat knows which terminal it shows. */
-  private inputCard(view: Extract<SessionState, { kind: "conversation" }>, palette: Palette): Element[] {
+  /**
+   * The input card under the conversation; nothing until the chat knows which terminal it shows.
+   *
+   * @param {Extract<SessionState, { kind: "conversation" }> | undefined} view - The conversation on screen; undefined for a new one with no permission mode yet.
+   * @param {Palette} palette - The theme's colors.
+   * @returns {Element[]} The card, or nothing.
+   */
+  private inputCard(view: Extract<SessionState, { kind: "conversation" }> | undefined, palette: Palette): Element[] {
     const { field, composer } = this;
     const terminal = this.targetTerminal();
     if (field === undefined || composer === undefined || terminal === undefined) return [];
@@ -404,7 +514,7 @@ export default class ChatView extends View {
         field,
         card: composer.card(terminal, status),
         status,
-        permissionLabel: view.permissionLabel,
+        permissionLabel: view?.permissionLabel,
         branch: panes().find(pane => pane.terminal === terminal)?.branch ?? null,
         press: cx => this.pressCard(cx),
         toggleShell: cx => this.toggleShell(cx),

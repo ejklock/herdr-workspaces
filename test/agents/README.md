@@ -130,6 +130,15 @@ After the shell-mode step `herdr.sh` attaches a file through the card's "+" butt
 - After the reply, `shots/card-after-attached-send.png` must read as the card before the chip again (at most 100 differing pixels), and the run ends on `errors: []`.
 - The chip shows an icon, not the picture: the app's `image()` element loads only files inside its own folder (a probe with the same png inside the app folder drew; the file's absolute path, a `file://` path and a `../` path each drew nothing).
 
+## Starting Claude Code from the chat
+
+After the attachment step, `herdr.sh` opens a tab that runs only a shell (through the same launcher, so Herdr knows its folder is `/work`) and toggles the chat on for it:
+
+- The tab has no agent, so the chat says "No agent in this tab" and offers "Start Claude Code" once the app has read its known agents. The step looks for exactly that button name in the accessibility tree (the log says whether it was found) and saves `shots/start-button.png`.
+- The button is pressed through the tree, else clicked where the shot places it (`start claude: pressed through the accessibility tree`, or `start claude: the accessibility tree was empty, so the button was clicked`). The step then waits for a terminal whose argv holds `--session-id <uuid>` (read from `hc ls --json`; the log names the terminal and the id), and fails unless the id is a version 4 UUID.
+- Claude Code in the new tab must take input; the plugin toggles the chat on for the new tab. A session just started has no transcript until its first message, and the binding names a session only once its transcript exists, so the chat shows an empty conversation, "New conversation — send the first message", with the input card (`shots/claude-chat-started-empty.png`). The first message is typed in that card, not in the terminal, and must reach the started terminal and get a reply in `~/.claude/projects/-work/<uuid>.jsonl`, the transcript named for the id the plugin chose; the chat's reader helper must then follow that file, and the chat must differ from the empty one by at least 1000 pixels (`shots/claude-chat-started.png`). A second message typed in the chat's card must be answered in the same file too (`shots/claude-chat-started-typed.png`).
+- Last, the shell tab is selected again and the key command runs: `herdr-app do chat-view.start-claude-code`. It must open another terminal whose argv holds `--session-id` with an id of its own.
+
 ## The accessibility check
 
 The chat toggle in the tab bar is found and pressed the way a screen reader or an AT-SPI test does, by role and name:
