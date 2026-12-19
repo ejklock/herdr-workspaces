@@ -11,10 +11,11 @@ sh test/agents/run.sh herdr      # all three in Herdr 0.1.21 terminals, the prom
 sh test/agents/run.sh pane       # no agent: whether a mod pane can take a terminal pane's place and give it back; pane/
 sh test/agents/run.sh send       # how long hc send to Claude Code takes idle, over a typed draft and while it works; send/
 sh test/agents/run.sh image      # which paths a mod's image() draws, how a mod writes a picture there, how one reaches it from another machine, and what Pi and OpenCode keep of an image; image/
+sh test/agents/run.sh subagents  # no Herdr: where Claude Code writes each sub-agent's conversation, how the parent names it and how its file grows; subagents/
 ```
 
 Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcripts/` and `shots/`; `pane/` for the
-`pane` mode, `send/` for the `send` mode, `image/` for the `image` mode).
+`pane` mode, `send/` for the `send` mode, `image/` for the `image` mode, `subagents/` for the `subagents` mode).
 
 ## How it runs
 
@@ -149,7 +150,7 @@ its tab.
 
 After the long conversation, `herdr.sh` drives the chat's input card with the keyboard and the accessibility tree:
 
-- The agents start through a small launcher that prints the OSC 7 folder sequence, and `/work` is a git repository on the branch `feat/input-card`, so Herdr knows the folder; the card's status line takes the branch from the pane's `branch`.
+- The agents start through a small launcher that prints the OSC 7 folder sequence, and `/work` is a git repository on the branch `feat/input-card`, so Herdr knows the folder; the card's prompt line takes the branch from the pane's `branch`.
 - The chat pane is turned back into Claude Code's terminal and on again with `chat.toggle`, because the clicks of the earlier steps took the keyboard from the field; a new chat pane's field has it. The tree must hold a button named "Send". `shots/card-idle.png` shows the card idle and empty.
 - The keyboard types one line, Shift+Return, a second line (`shots/card-draft.png`), then Return. The step waits until Claude Code's transcript holds exactly one user line with both lines and the line break, and fails printing the user lines it did find. `shots/claude-chat-typed.png` must hold a two-line message bubble that the chat before it did not (the tallest bubble, read in the column at the content's right edge, is at least 45 px, where a one-line bubble is 31 px there; the reply alone adds none), and the card is empty again (`shots/card-idle-after-send.png`).
 - The keyboard types the held prompt of `replies.json` and Return. For that prompt (and no other) `serve.mjs` answers Claude Code with a shell call of `sleep 600`, so the turn stays open. The step waits until the tree holds one button named "Stop" (`shots/card-working.png`), presses it through the tree, and waits until the transcript holds "[Request interrupted by user" and the tree shows "Send" again in place of "Stop" (a "Stop" still in the tree fails; a tree that holds neither button, which it does at times, is logged and then checked in the pixels: after `shots/card-after-stop.png` the card's button place must read as in `shots/card-idle.png`, at most 50 differing pixels in a 50x50 area, and not as in `shots/card-working.png`, at least 200). `shots/claude-chat-interrupted.png` must hold the centred notice that the typed chat did not (at least 6 rows with ink between x 740 and 975 and none left of 735 or right of 980, which no message, code block or bubble makes). A turn stopped before the agent answered at all would be taken back into Claude Code's input box with no interrupt line, which is why the held reply is a tool call.
@@ -269,6 +270,147 @@ What Herdr 0.1.21 answers:
   `hc ls --json` rows do not.
 - Parking a tab's only terminal removes the tab; `terminals()` still lists the terminal and its process is alive (the
   sidebar shows it under Unplaced), and its old pane id is gone, so nothing can be split in its place.
+
+## The composer proof
+
+`run.sh composer` runs `composer-proof.sh` in the same container as the `herdr` mode: Claude Code on its fake server in
+a Herdr 0.1.21 terminal, in `/work`, a git repository with two project commands (`hello-there` and `hello-world`) and
+the file `notes/plan.md`, with the chat shown beside it and the keyboard driven by `xdotool`, as a person types. The
+menu's rows are buttons named by what they pick, so the accessibility tree is read for them. It fails (exit 1) on the
+first check that does not hold:
+
+- The input card's bottom row holds a prompt line between the Shell mode button and the Send button: the shot of that room
+  holds ink that does not fill it. The line is read from `00-prompt-line.png`, which must show `➜ work git:(main)` in the
+  theme's green, cyan, blue and red, and the status line above it without the branch. The email part shows only when
+  Claude Code's answer carries one: the run asks the plugin's own commands read in the container and logs `account:`
+  with the email or with none. In this container it carries none: an `oauthAccount` with an `emailAddress` in the
+  scratch `~/.claude.json` changed nothing, because the answer's `account` holds `tokenSource`, `apiKeySource` and
+  `apiProvider` for a dummy API key and no email, so the email part is proved by the unit tests alone.
+- Typing `/hel` opens a menu with a row named `/hello-there` whose y in the window is above the Send button's. A down
+  arrow changes the shot (the highlight moved to `hello-world`); Escape removes the row from the tree.
+- Ctrl+A and Backspace, then `/hello-th`, open the menu again; Enter picks without sending (the transcript holds no
+  command record yet) and a second Enter sends: the transcript holds `<command-name>/hello-there</command-name>`, or the
+  fake model server was sent the command's text. The pick's shot shows the field as `/hello-there `.
+- Typing `@pla` opens the files with a row named `notes/plan.md`, again above Send; Tab picks it, `please` is typed and
+  Return sends: a user line of the transcript reads exactly `@notes/plan.md please`.
+
+The shots, `00-prompt-line.png` to `08-after-send.png`, go to `$AGENTS_OUT/composer/shots` and the log to
+`$AGENTS_OUT/composer/composer-proof.log`. The accessibility tree names only buttons, so what no check reads is read
+from the shots: the placeholder (`Ask anything. @ files, / commands`), which row is highlighted and the look of the rows.
+Run it with `sem --id se-heavy --fg sh test/agents/run.sh composer`.
+
+## The sub-agent proof
+
+`run.sh subagents` runs `subagent-proof.sh` in the container with no Herdr: Claude Code 2.1.351 headless (`claude -p`,
+`--output-format stream-json`) on the fake server, with a scratch config root (`CLAUDE_CONFIG_DIR`, holding only the
+provider settings) and a scratch folder. Its prompt is the one in `replies.json` under `subagents`; the fake server
+answers it with three `Agent` tool calls in one answer: a `general-purpose` one that runs `echo quick-helper-ok` and an
+`Explore` one that runs `sleep 10`, both with `run_in_background: false`, and a `general-purpose` one that runs
+`sleep 20` with `run_in_background: true`. `serve.mjs` tells a sub-agent's request from the parent's by the task text: a
+sub-agent's conversation starts with its call's `prompt` as a user message, and no parent request holds it as one. The
+shell commands are allowed on the command line (`--allowedTools`), since the scratch settings allow only the other
+proofs'.
+
+While Claude Code runs the script lists every file under `projects/` with its size twice a second and, at each sample,
+reads the parent's transcript (the line of each `Agent` call and of its tool result, the notification record, the
+records that end a turn, the output file a tool result names), each sub-agent file (records, the tool call still
+without a result) and meta file. Afterwards it prints each finding as a `fact:` line with the file and line it comes
+from (a sampled value with its sample number, a meta file by its name), and a `check` line (`ok` or `FAIL`) where the
+run compares two files. It fails (exit 1) on a fact it did not find, and stops at the first one that later facts
+depend on:
+
+- Claude Code does not exit 0, or a result event of its stream is an error or not the parent's final text;
+- the request the fake server received has no `Agent` tool, has a `Task` tool, or has no `run_in_background` input
+  whose description says agents run in the background by default;
+- the parent's transcript is not written, lacks its prompt record, holds a record with `isSidechain` true, or lacks a
+  tool result for one of the three `Agent` calls;
+- a sub-agent's transcript or meta file is not written under `projects/`, they disagree with the parent (call id, task
+  text, description, type, agent id, session id), the last answer is not the canned text, or the meta file does not say
+  `finished` at the end;
+- fewer than two samples fall in the waited-for slow sub-agent's run, or the parent's file holds that call's tool
+  result in one of them;
+- the background sub-agent's result came after it ended or says `completed`, its output file is not a symlink to its
+  transcript at each sample while it ran, the parent's first turn did not end before it, or no notification record
+  naming its call reached the parent and got a turn.
+
+Claude Code stays alive until the background sub-agent ends, so the run takes about twenty-five seconds. The log goes
+to `$AGENTS_OUT/subagents/proof.log`, the stream to `claude-stream.jsonl` and the config root's `projects/` tree to
+`projects/` beside it. Run it with `sem --id se-heavy --fg sh test/agents/run.sh subagents`.
+
+What the run showed on Claude Code 2.1.351. Each item is a fact that `proof.log` states with its file and line (a
+sampled value with its sample number); the numbers are from one run and vary a little from run to run; an item that is
+an inference says so:
+
+- The request the fake server received carries the tool list `Agent`, `Bash`, `Edit`, `ListAgents`, `Read`,
+  `ReportFindings`, `ScheduleWakeup`, `Skill`, `ToolSearch`, `Workflow`, `DeferredToolPlaceholder`, `Write`: there is
+  an `Agent` tool and no `Task` tool. The `Agent` tool's inputs are `description`, `prompt`, `subagent_type`, `model`,
+  `effort`, `run_in_background` and `isolation`, with `description` and `prompt` required. The schema of
+  `run_in_background` is `{"type":"boolean"}` with no `default` key; its description says "Agents run in the
+  background by default", and that is the only place the run shows the default.
+- The parent's transcript is `projects/<folder of the cwd>/<session id>.jsonl`. Each sub-agent has its own pair of
+  files in a folder named by that session id: `projects/<folder>/<session id>/subagents/agent-<agent id>.jsonl` (its
+  conversation) and `agent-<agent id>.meta.json`. None of the parent's records (0 of 44 in one run) has
+  `isSidechain: true`; it holds the calls and the results with each sub-agent's final text.
+- The parent names a sub-agent twice: the assistant record's `tool_use` block has `id` (`toolu_...`), `name` `Agent`
+  and `input` with `description`, `prompt`, `subagent_type`; the user record that answers it has a `tool_result` block
+  with the same id and a `toolUseResult` whose keys include `status` (`completed`), `agentId`, `agentType`, `prompt`,
+  `toolsUsed`, `totalDurationMs`, `totalTokens` and `totalToolUseCount`. The `agentId` is the sub-agent file's name.
+  The result record of a waited-for sub-agent is written within a tenth of a second of the sub-agent's last record.
+  At each of the 20 samples while the slow one ran, the parent's file held its `tool_use` and no `tool_result` for it,
+  and held the quick one's result from the first sample on. While one runs, the link from the parent's file to its
+  files is therefore the `tool_use` id, which its meta file holds as `toolUseId`.
+- The sub-agent's records name the parent by `sessionId`, which is the parent's session id: every record carries it
+  (20 of 20 in one file) and every record carries `agentId`, the sub-agent's own id; a sub-agent has no session id of
+  its own. Most records have `isSidechain: true` (14 of 20 in that file), the first record has `parentUuid: null`, and
+  its `promptId` is the one of the parent's prompt record. The meta file holds `agentType`, `isBuiltIn`,
+  `description`, `toolUseId`, `spawnDepth`, `requestShape` (`foreground` for these two) and, once it finished,
+  `finished: true`; while it runs the `finished` key is absent.
+- The task text is the first record's user message, exactly the call's `prompt`; the type and short description are in
+  the meta file and in the call's `input` (`subagent_type`, `description`).
+- The sub-agents' files and meta files are all listed at the first sample (half a second in) and their records
+  overlap in time (the files were written at once). The meta file is there while the sub-agent runs, without the
+  `finished` key, so a running sub-agent is one whose meta file has no `finished`.
+- While the slow sub-agent ran (twenty samples over ten seconds) its file did not grow: it held the user record, the
+  attachments, the request records and the assistant record with the `Bash` `tool_use` (14 records, about 55 KB in
+  one run), and the `tool_result` and the final answer were written when the command ended (18 records). The tool it
+  runs is the last `tool_use` with no `tool_result` after it, as the log's `open tool` shows. That a sub-agent that
+  makes many calls grows between its tool calls, not during one, is an inference from the record order: this run has
+  one call per sub-agent.
+- What marks a sub-agent finished: the meta file's `finished: true`, an assistant record with `stop_reason`
+  `end_turn` as the file's last conversation record, and the parent's `tool_result` with `status` `completed`. The
+  last two are written within a tenth of a second of each other; the meta file shows `finished` from the next
+  sample on, within half a second.
+
+A background sub-agent (`run_in_background: true`), from the same run:
+
+- Its files land in the same folder, named the same way, as a waited-for one's. Its meta file differs in
+  `requestShape` (`background`, against `foreground`) and in `launchedWithDefaults: true`, a key the waited-for ones'
+  meta files do not have. While it ran (40 samples over twenty seconds) the meta file had no `finished` key, as for a
+  waited-for one, and got `finished: true` at the end.
+- Its file did not grow while it ran either: 14 records (about 55 KB in one run) with the open `Bash` `sleep 20`,
+  then 20 records when the command ended. Its records overlap in time with the other two sub-agents' (the files were
+  written at once).
+- The parent's tool result for it came a few milliseconds after the call, not at the end: a user record whose
+  `toolUseResult` has `isAsync: true`, `status: "async_launched"`, the `agentId` (the file's name), `description`,
+  `prompt`, `outputFile` and `canReadOutputFile: true`, and whose text says "The agent is working in the background.
+  You will be notified automatically when it completes." So for a background sub-agent the parent's file names the
+  file's `agentId` from the start, and `status` is `async_launched`, never `completed`.
+- `outputFile` is `/tmp/claude-0/<cwd folder>/<session id>/tasks/<agent id>.output` (`claude-0` is the user id of the
+  container's process), outside the config root. In the container it was a symlink to the sub-agent's own `.jsonl` file
+  under the config root at every sample while the sub-agent ran.
+- The parent's first turn (an assistant record with `stop_reason` `end_turn`) ended about ten seconds before the
+  sub-agent did, when the waited-for ones were done; it did not wait for the background one. `claude -p` then stayed
+  alive: when the sub-agent ended, the parent's file got a `queue-operation` record with `operation: "enqueue"` whose
+  `content` is a `<task-notification>` with `task-id` (the agent id), `tool-use-id` (the call's id), `output-file`,
+  `status` (`completed`), `summary` (`Agent "<description>" finished`), `result` (the sub-agent's final text) and
+  `usage` (`subagent_tokens`, `tool_uses`, `duration_ms`), within tens of milliseconds of the sub-agent's last record.
+  A `dequeue` record, a user record with the same text and a second parent turn (an assistant record) followed within
+  tens of milliseconds, and Claude Code exited within tens of milliseconds after that. The stream holds two `result`
+  events, one per parent turn. That `claude -p` waits for the background sub-agent is what this run showed; whether an
+  interactive session behaves the same way was not run.
+
+Not covered: any sub-agent type other than `general-purpose` and `Explore`, a sub-agent that makes more than one tool
+call, and an interactive Claude Code (the proof is headless).
 
 ## The send timings
 

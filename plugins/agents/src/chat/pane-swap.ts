@@ -1,9 +1,12 @@
 // What the chat toggle runs to turn the focused terminal pane into its chat in the same place, and back. Herdr cannot
 // put a mod inside an existing pane, so the terminal is parked, which keeps it running with its history, and a chat pane
-// is split off beside it; turning back closes the chat pane and keeps the terminal again. Herdr gives a pane that goes
+// is split off beside it; turning back keeps the terminal again and closes the chat pane. Herdr gives a pane that goes
 // its width to the pane on its left, or on its right when it is the first of its tab, and splits only to the right, so
-// the pane that took the width is split and the new pane swapped to the left when it stood first: it then takes the
-// same place and width. A pane alone in its tab is split first, since parking or closing it would close the tab.
+// the pane that took the width is split and the new pane swapped to the left when the terminal stood first: it then takes
+// the same place and width. Turning back moves no pane: a chat pane that stands first has its terminal kept right of it
+// before it closes, so the terminal takes its width, and any other chat pane closes first and the terminal is kept right
+// of the pane that took its width. A pane alone in its tab is split first, since parking or closing it would close the
+// tab. A keep places the terminal by focus, so it is checked to have landed beside the pane it was kept beside.
 
 /** The mod a chat pane runs. */
 export const CHAT_MOD = "chat-view";
@@ -23,11 +26,8 @@ export type Step =
   | { command: "pane.close"; args: { pane: string } }
   | { command: "pane.swap"; args: { pane: string; direction: "left" } };
 
-/**
- * A swap to the left whose pane shows only once the steps before it landed: the chat pane opened for the terminal, or
- * the pane that shows the terminal again.
- */
-export type PendingSwap = { swapLeft: "chat" | "terminal"; terminal: string };
+/** A swap to the left whose pane shows only once the steps before it landed: the chat pane opened for the terminal. */
+export type PendingSwap = { swapLeft: "chat"; terminal: string };
 
 /** What the toggle sees when it is pressed. */
 export type Snapshot = {
@@ -72,8 +72,9 @@ function heir(row: PaneRow, panes: readonly PaneRow[]): { pane: string; first: b
 /**
  * Decides what the toggle runs for the focused pane. A terminal pane is parked, the pane that took its width is split to
  * the right with a chat pane for the terminal, and that chat pane is swapped to the left when the terminal stood first.
- * A chat pane the toggle opened is closed, its terminal kept right of the pane that took its width, and swapped to the
- * left when the chat pane stood first. A pane alone in its tab is split, or has its terminal kept beside it, first.
+ * A chat pane the toggle opened that does not stand first is closed and its terminal kept right of the pane that took
+ * its width; one that stands first, or alone, has its terminal kept right of it and is then closed, so the terminal takes
+ * its place. A pane alone in its tab is split, or has its terminal kept beside it, first. No turning back moves a pane.
  *
  * @param {Snapshot} seen - The focus, the panes and the chat panes the toggle opened.
  * @returns {readonly (Step | PendingSwap)[]} The commands in order; none when the focused pane is neither a terminal nor
@@ -94,19 +95,67 @@ export function decide(seen: Snapshot): readonly (Step | PendingSwap)[] {
   if (row.mod !== CHAT_MOD || terminal === undefined) return [];
   // terminal.keep places the terminal right of the focused pane.
   const keep: Step = { command: "terminal.keep", args: { terminal, place: "right" } };
-  if (next === undefined) {
+  // A chat pane that stands first, or alone, is kept beside while it still stands: when it then closes, its width goes
+  // to the pane on its right, which is the terminal, so no pane has to move afterwards.
+  if (next === undefined || next.first) {
     return [{ command: "pane.focus", args: { pane: row.pane } }, keep, { command: "pane.close", args: { pane: row.pane } }];
   }
-  const back: (Step | PendingSwap)[] = [
+  return [
     { command: "pane.close", args: { pane: row.pane } },
     { command: "pane.focus", args: { pane: next.pane } },
     keep,
   ];
-  return next.first ? [...back, { swapLeft: "terminal", terminal }] : back;
 }
 
 /**
- * The step a planned one runs as: a pending swap gets the pane it moves, from the panes and chat panes known now.
+ * Decides what the toggle runs to turn back the chat pane that stands in for a terminal, whatever pane has the focus:
+ * the chat pane is focused first, then the steps for a focused chat pane run, so the terminal gets that pane's place.
+ *
+ * @param {string} terminal - The terminal whose chat pane is turned back.
+ * @param {readonly PaneRow[]} panes - Every pane, as listed now.
+ * @param {ReadonlyMap<string, string>} chats - Each chat pane the toggle opened, with its terminal.
+ * @returns {readonly (Step | PendingSwap)[]} The commands in order; none when no listed chat pane the toggle opened
+ *   stands in for the terminal.
+ */
+export function decideBack(terminal: string, panes: readonly PaneRow[], chats: ReadonlyMap<string, string>): readonly (Step | PendingSwap)[] {
+  const row = panes.find(other => other.mod === CHAT_MOD && chats.get(other.pane) === terminal);
+  if (row === undefined) return [];
+  const steps = decide({ focus: { pane: row.pane, terminal: null }, panes, chats });
+  const first = steps[0];
+  // A chat pane that stands first or alone is already focused first, since its terminal is kept beside it while it stands.
+  const focused = first !== undefined && "command" in first && first.command === "pane.focus" && first.args.pane === row.pane;
+  return focused ? steps : [{ command: "pane.focus", args: { pane: row.pane } }, ...steps];
+}
+
+/** The mod the toggle block runs as: a command run as `chat.<command>` is delivered to it as `<command>`. */
+const TOGGLE_MOD = "chat";
+
+/** The start of the command that turns a terminal's chat pane back; the terminal follows it. */
+const BACK_PREFIX = "back:";
+
+/**
+ * The command the chat view's Terminal button runs to turn the chat pane of a terminal back, whichever pane has the focus.
+ *
+ * @param {string} terminal - The terminal whose chat pane is turned back.
+ * @returns {string} The command, to run through Herdr's `run`.
+ */
+export function backCommand(terminal: string): string {
+  return `${TOGGLE_MOD}.${BACK_PREFIX}${terminal}`;
+}
+
+/**
+ * The terminal a command asks to turn back into its pane.
+ *
+ * @param {string} command - A command as the toggle block receives it, without the mod's name.
+ * @returns {string | undefined} The terminal the command names; undefined for any other command and for an empty name.
+ */
+export function backTerminalOf(command: string): string | undefined {
+  const named = command.startsWith(BACK_PREFIX) ? command.slice(BACK_PREFIX.length) : "";
+  return named === "" ? undefined : named;
+}
+
+/**
+ * The step a planned one runs as: a pending swap gets the chat pane it moves, from the panes and chat panes known now.
  *
  * @param {Step | PendingSwap} planned - A step of the decision.
  * @param {readonly PaneRow[]} panes - Every pane, as listed now.
@@ -115,10 +164,86 @@ export function decide(seen: Snapshot): readonly (Step | PendingSwap)[] {
  */
 export function resolve(planned: Step | PendingSwap, panes: readonly PaneRow[], chats: ReadonlyMap<string, string>): Step | undefined {
   if (!("swapLeft" in planned)) return planned;
-  const moved = planned.swapLeft === "chat"
-    ? panes.find(row => row.mod === CHAT_MOD && chats.get(row.pane) === planned.terminal)
-    : panes.find(row => row.terminal === planned.terminal);
+  const moved = panes.find(row => row.mod === CHAT_MOD && chats.get(row.pane) === planned.terminal);
   return moved === undefined ? undefined : { command: "pane.swap", args: { pane: moved.pane, direction: "left" } };
+}
+
+/** How many times a keep that landed beside the wrong pane is put right before the toggle stops. */
+const KEEP_REPAIRS = 2;
+
+/** Where a keep put the terminal: right of its anchor pane, beside another pane, or not listed yet. */
+export type KeepPlacement = "placed" | "misplaced" | "pending";
+
+/** What to run for a misplaced keep: the steps that put it right, or the warning that says the toggle gave up. */
+export type KeepRepair = { steps: readonly Step[] } | { warning: string };
+
+/**
+ * The pane a keep places the terminal beside: `terminal.keep` places by focus, so it is the pane the last focus step named.
+ *
+ * @param {readonly Step[]} ran - The steps that landed, in order.
+ * @returns {string | undefined} That pane; undefined when no focus step ran.
+ */
+export function anchorOf(ran: readonly Step[]): string | undefined {
+  for (let at = ran.length - 1; at >= 0; at -= 1) {
+    const step = ran[at];
+    if (step?.command === "pane.focus") return step.args.pane;
+  }
+  return undefined;
+}
+
+/**
+ * Whether a keep put the terminal's pane immediately right of its anchor pane, in the anchor's tab. Herdr lists a tab's
+ * panes left to right, so a terminal listed anywhere else landed beside the wrong pane, which is an answer apart from
+ * not being listed yet.
+ *
+ * @param {string} terminal - The terminal that was kept.
+ * @param {string | undefined} anchor - The pane it was kept beside; none to check against when undefined.
+ * @param {readonly PaneRow[]} panes - Every pane, as listed now.
+ * @returns {KeepPlacement} `pending` until a pane shows the terminal, then `placed` or `misplaced`.
+ */
+export function keepPlacement(terminal: string, anchor: string | undefined, panes: readonly PaneRow[]): KeepPlacement {
+  const kept = panes.find(row => row.terminal === terminal);
+  if (kept === undefined) return "pending";
+  if (anchor === undefined) return "placed";
+  const anchorRow = panes.find(row => row.pane === anchor);
+  if (anchorRow === undefined || anchorRow.tab !== kept.tab) return "misplaced";
+  const tab = panes.filter(row => row.tab === anchorRow.tab);
+  return tab.findIndex(row => row.pane === kept.pane) === tab.findIndex(row => row.pane === anchor) + 1 ? "placed" : "misplaced";
+}
+
+/**
+ * What to run for a keep that landed beside the wrong pane: park the terminal, focus the anchor pane and keep it again,
+ * up to twice; after that the toggle stops and leaves the terminal where it is.
+ *
+ * @param {string} terminal - The terminal that was kept.
+ * @param {string} anchor - The pane it has to be kept beside.
+ * @param {number} repairs - How many times it was put right already.
+ * @returns {KeepRepair} The steps to run, or the warning that the toggle stopped.
+ */
+export function repairKeep(terminal: string, anchor: string, repairs: number): KeepRepair {
+  if (repairs >= KEEP_REPAIRS) {
+    return { warning: `Terminal ${terminal} landed beside the wrong pane and was not put right after ${KEEP_REPAIRS} tries; it stays where it is.` };
+  }
+  return {
+    steps: [
+      { command: "terminal.park", args: { terminal } },
+      { command: "pane.focus", args: { pane: anchor } },
+      { command: "terminal.keep", args: { terminal, place: "right" } },
+    ],
+  };
+}
+
+/**
+ * Whether the step before a keep shows: `terminal.keep` places by focus, so it must not run before the focus step it
+ * follows has shown in the app's focus.
+ *
+ * @param {Step} step - The step that ran.
+ * @param {FocusRow | undefined} focus - The app's focus now.
+ * @returns {boolean} True for a step that names its own target, which has no focus to await, and for a focus step once
+ *   the focus is the pane it named.
+ */
+export function focusShown(step: Step, focus: FocusRow | undefined): boolean {
+  return step.command !== "pane.focus" || focus?.pane === step.args.pane;
 }
 
 /**

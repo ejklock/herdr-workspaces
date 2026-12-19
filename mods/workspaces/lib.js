@@ -857,6 +857,47 @@ export function cardTitle(detail, agentTitle) {
   return detail || (agentTitle ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
 }
 
+/** The two looks of an agent card, in the order the Agents menu lists them; the first is the default. */
+export const CARD_STYLES = [
+  { id: "orb", label: "Orb and live line" },
+  { id: "activity", label: "Activity cards" },
+];
+
+/** The card style a shared value names: "orb" or "activity"; a missing, null or unknown value is "orb". */
+export const cardStyleOf = (value) => CARD_STYLES.find((style) => style.id === value)?.id ?? CARD_STYLES[0].id;
+const present = (text) => (typeof text === "string" && text.trim() !== "" ? text.trim() : null);
+
+const withoutLeadingSymbols = (text) => text.replace(/^[^\p{L}\p{N}]+/u, "").trim();
+
+/**
+ * What the card's live line says: the agent's own title, else the tab's detail, else the status word. Text of only spaces
+ * counts as missing, so the line is never empty; text equal to `shownTitle` (the card's title line, leading symbols aside)
+ * is skipped too, so the card never says the same thing on two lines.
+ *
+ * @param {string | null | undefined} agentTitle - The title the agent's terminal carries.
+ * @param {string | null | undefined} detail - The tab's detail.
+ * @param {string} status - The agent's status.
+ * @param {string} [shownTitle] - The card's title line.
+ * @returns {string} The live line.
+ */
+export function liveLine(agentTitle, detail, status, shownTitle = "") {
+  const shown = withoutLeadingSymbols(shownTitle);
+  const fresh = [present(agentTitle), present(detail)].find((text) => text !== null && (shown === "" || withoutLeadingSymbols(text) !== shown));
+  return fresh ?? statusLook(status).label;
+}
+
+/** The card footer's parts: the machine with its icon (`monitor` and "default" for this computer, `server` and its name for another) and the git branch, null when there is none. */
+export function cardFooter(address, branch) {
+  const machine = machineOf(address);
+  return { machine: machine === null ? { icon: "monitor", name: "default" } : { icon: "server", name: machine }, branch: present(branch) };
+}
+
+/** The card's muted detail line: the space's name, the machine and the branch joined with " · ", a missing part left out with its separator. */
+export function cardDetailLine(spaceName, address, branch) {
+  const footer = cardFooter(address, branch);
+  return [present(spaceName), footer.machine.name, footer.branch].filter(Boolean).join(" · ");
+}
+
 /** The fill of a space's badge, as the Spaces list draws its avatar: the stored color (a hex, one of the strong hues, or a theme key), else the default hue. */
 export function badgeFill(stored, theme) {
   const fallback = WORKSPACE_COLORS[DEFAULT_COLOR];
