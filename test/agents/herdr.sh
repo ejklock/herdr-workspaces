@@ -17,12 +17,14 @@
 # and saves the chat again (claude-chat-2.png), after timing how long the chat took to show the reply. After the press it
 # turns the chat back and on again once with the `chat.toggle` command. After a longer conversation it drives the chat's input
 # card with the keyboard and the accessibility tree: a two-line message (Shift+Return between the lines, then Return),
-# a held reply that the card's Stop button ends, and the shell-mode button, with a shot of each state (card-*.png). A
+# which the chat shows as a pending bubble while its reader helper is frozen and as exactly one bubble once the helper
+# runs again, a held reply that the card's Stop button ends, and the shell-mode button, with a shot of each state (card-*.png). A
 # second Claude Code then runs the edit prompt in a tab of its own, and its chat pane is shot while the turn's command
 # runs, once the turn is done and with its folded work opened (tool-views-*.png). It fails when a
 # turn did not reach the tool result, a click on the edit turn's "Worked for" row or one of its groups opens nothing, a binding does not equal the transcript Claude Code wrote, the tree does not hold
 # exactly one such button, the chat does not follow Claude Code's transcript or does not draw the second turn, the typed
-# message does not reach the transcript as one user line or is not drawn, Stop does not end the held turn, a toggle
+# message does not reach the transcript as one user line, is not drawn as a pending bubble before the chat's reader
+# delivers the line, or is not drawn as exactly one bubble after it, Stop does not end the held turn, a toggle
 # does not put the chat pane in its terminal's place or does not give the same terminal back in its place with its size,
 # or the window reports an error. Before that it has Claude Code read a picture of flat colours (/work/picture.png)
 # through the fake model's Read tool, and fails unless the chat draws the result as a thumbnail, a click opens it larger in
@@ -177,13 +179,17 @@ COPY=/tmp/repo-copy
 rm -rf "$COPY"; mkdir -p "$COPY"
 tar -C /repo --exclude=./.git --exclude=./node_modules --exclude=./plugins/agents/helper/target \
   --exclude=./build/agents/helper-target -cf - . | tar -C "$COPY" -xf -
-ln -s /repo/node_modules "$COPY/node_modules"
+# A git worktree has no node_modules of its own: run.sh mounts the main checkout's at /deps.
+NODE_MODULES=/repo/node_modules
+[ -d "$NODE_MODULES" ] || NODE_MODULES=/deps/node_modules
+[ -d "$NODE_MODULES" ] || { echo "no node_modules at /repo or /deps for the plugin's build" >&2; exit 1; }
+ln -s "$NODE_MODULES" "$COPY/node_modules"
 # The probe: a mod that logs what a mod sees of the window (focused(), panes() and agents()) to PROBE_LOG each time it
 # changes, since the app's status names only the focused pane. It goes into the scratch app home only, runs in a tab of
 # its own (opened below) and keeps its timer whichever tab is shown. Its log is kept beside the shots.
 PROBE_LOG=/tmp/pane-probe.log
 : > "$PROBE_LOG"
-trap 'cp "$PROBE_LOG" /out/pane-probe.log 2> /dev/null || true' EXIT
+trap 'release_held_follow 2> /dev/null || true; cp "$PROBE_LOG" /out/pane-probe.log 2> /dev/null || true' EXIT
 mkdir -p "$HERDR_APP_HOME/mods/pane-probe"
 printf '{ "place": "none" }\n' > "$HERDR_APP_HOME/mods/pane-probe/mod.json"
 cat > "$HERDR_APP_HOME/mods/pane-probe/main.js" <<'PROBE'
@@ -242,6 +248,83 @@ helper_stopped() {
   ! helper_follows "$1"
 }
 
+# hold_follow <session id>: freezes the reader helper that follows that session's transcript (SIGSTOP, again and again,
+# so a helper started meanwhile is frozen too), so the chat cannot learn of a line the agent writes until release_follow.
+# Only the harness does this: it makes the moment between the send and the transcript's line last as long as a shot needs.
+hold_follow() {
+  local pattern
+  pattern=$(follow_pattern "$1")
+  HOLD_FOLLOW_FLAG=$(mktemp)
+  # The freezing runs while the flag file exists and stops by itself when release_follow removes it, after the `pkill` it
+  # is in the middle of; it also stops after a minute and lets the helper run, so a harness that dies cannot leave it
+  # frozen.
+  (
+    for _ in $(seq 1200); do
+      [ -e "$HOLD_FOLLOW_FLAG" ] || exit 0
+      pkill -STOP -f -- "$pattern" || true
+      sleep 0.05
+    done
+    pkill -CONT -f -- "$pattern" || true
+  ) > /dev/null 2>&1 &
+  HOLD_FOLLOW_PID=$!
+  HOLD_FOLLOW_SESSION=$1
+}
+
+# follow_pattern <session id>: the command line of the reader helper that follows that session's transcript, as a regular
+# expression that starts at the line's first character: a `pgrep` or `pkill` that carries this text in its own arguments
+# never matches itself, which a pattern that is free to match anywhere would (the freezing would stop its own search).
+follow_pattern() {
+  printf '^[^ ]*/reader-helper follow .*%s\\.jsonl' "$1"
+}
+
+# follow_held <session id>: true while every reader helper that follows that session's transcript is stopped, and there is one.
+follow_held() {
+  local pid found=false
+  while read -r pid; do
+    found=true
+    case $(timeout 5 ps -o stat= -p "$pid") in T*) ;; *) return 1 ;; esac
+  done < <(timeout 5 pgrep -f -- "$(follow_pattern "$1")")
+  $found
+}
+
+# follow_pids <session id>: the process ids of the reader helpers that follow that session's transcript, on one line.
+follow_pids() {
+  timeout 5 pgrep -f -- "$(follow_pattern "$1")" | sort -n | tr '\n' ' ' || true
+}
+
+# pids_stopped <process ids>: true when every one of those processes still exists and is stopped. This is the freezing seen
+# again on the very helpers that were seen frozen, not on whichever helper runs now.
+pids_stopped() {
+  local pid
+  for pid in $1; do
+    case $(timeout 5 ps -o stat= -p "$pid") in T*) ;; *) return 1 ;; esac
+  done
+}
+
+# follow_running <session id>: true when no reader helper that follows that session's transcript is stopped.
+follow_running() {
+  local pid
+  while read -r pid; do
+    case $(timeout 5 ps -o stat= -p "$pid") in T*) return 1 ;; esac
+  done < <(timeout 5 pgrep -f -- "$(follow_pattern "$1")")
+}
+
+# release_follow <session id>: lets the reader helper run again. The freezing ends first (its flag file goes and the
+# loop is waited for, so no `pkill -STOP` is left to run after the `pkill -CONT`), then the helper is continued. Fails
+# when a helper is still stopped a few seconds later.
+release_follow() {
+  rm -f "$HOLD_FOLLOW_FLAG"
+  wait "$HOLD_FOLLOW_PID" 2> /dev/null || true
+  HOLD_FOLLOW_PID=
+  pkill -CONT -f -- "$(follow_pattern "$1")" || true
+  wait_for "the chat's reader helper to run again" 5 follow_running "$1"
+}
+
+# release_held_follow: release_follow for a freezing that is still on, whichever step ended the run; the EXIT trap runs it.
+release_held_follow() {
+  [ -z "${HOLD_FOLLOW_PID:-}" ] || release_follow "$HOLD_FOLLOW_SESSION"
+}
+
 # now_ms: the time in milliseconds since the epoch.
 now_ms() {
   echo $(( $(date +%s%N) / 1000000 ))
@@ -290,6 +373,14 @@ tallest_bubble() {
   column "$1" "$BUBBLE_INSIDE_X" "$CHAT_ROWS_Y" "$CHAT_ROWS_H" > /tmp/bubble-inside.txt
   paste /tmp/bubble-edge.txt /tmp/bubble-inside.txt |
     awk '$1 >= 244 && $1 <= 248 && $2 >= 253 { run++; if (run > best) best = run; next } { run = 0 } END { print best + 0 }'
+}
+
+# bubbles_at_least <png> <height>: how many message bubbles of the chat are at least that tall, found as tallest_bubble finds them.
+bubbles_at_least() {
+  column "$1" "$BUBBLE_EDGE_X" "$CHAT_ROWS_Y" "$CHAT_ROWS_H" > /tmp/bubble-edge.txt
+  column "$1" "$BUBBLE_INSIDE_X" "$CHAT_ROWS_Y" "$CHAT_ROWS_H" > /tmp/bubble-inside.txt
+  paste /tmp/bubble-edge.txt /tmp/bubble-inside.txt |
+    awk -v least="$2" '$1 >= 244 && $1 <= 248 && $2 >= 253 { run++; next } { if (run >= least) count++; run = 0 } END { if (run >= least) count++; print count + 0 }'
 }
 
 # ink_rows <png> <x> <width>: the rows of the chat column that hold dark pixels between the two x positions.
@@ -920,25 +1011,58 @@ xdotool key shift+Return
 xdotool type --delay 40 -- "$TYPED_SECOND"
 card_shot "$SHOTS/card-draft.png"
 settled_shot "$SHOTS/claude-chat-before-typed.png"
+# The chat's reader is frozen from here until the pending bubble was seen, so the chat cannot hold the message from the
+# transcript yet: a bubble drawn in that time is the pending one, drawn from what was sent.
+BUBBLE_BEFORE=$(tallest_bubble "$SHOTS/claude-chat-before-typed.png")
+if [ "$BUBBLE_BEFORE" -ge "$TWO_LINE_BUBBLE" ]; then
+  echo "the chat drew a two-line bubble before the message was sent: $BUBBLE_BEFORE px tall" >&2
+  exit 1
+fi
+hold_follow "$CHAT_SESSION"
+wait_for "the chat's reader helper to be frozen" 10 follow_held "$CHAT_SESSION" || { release_follow "$CHAT_SESSION" || true; exit 1; }
+# The helpers seen stopped now are the ones that must still be stopped when the pending bubble is looked at.
+FROZEN_HELPERS=$(follow_pids "$CHAT_SESSION")
+[ -n "${FROZEN_HELPERS// /}" ] || { release_follow "$CHAT_SESSION" || true; echo "no reader helper followed the chat's session just after it was seen frozen" >&2; exit 1; }
+echo "chat: the reader helper(s) frozen before the send: pid ${FROZEN_HELPERS}"
 xdotool key Return
 if ! wait_for "Claude Code's transcript to hold the typed message as one user line" 60 user_message_count_is "$SECOND" "$TYPED_FIRST"$'\n'"$TYPED_SECOND" 1; then
+  release_follow "$CHAT_SESSION" || true
   echo "the transcript's user lines were: $(user_texts "$SECOND")" >&2
   exit 1
 fi
 echo "transcript: one user line holds both typed lines"
+pending_bubble_drawn() {
+  timeout 30 "$H" shot "$SHOTS/claude-chat-pending.png" > /dev/null && [ "$(tallest_bubble "$SHOTS/claude-chat-pending.png")" -ge "$TWO_LINE_BUBBLE" ]
+}
+if ! wait_for "the chat to draw the message as a pending bubble while its reader is frozen" 30 pending_bubble_drawn; then
+  release_follow "$CHAT_SESSION" || true
+  echo "the chat drew no two-line bubble while the transcript held the message and the chat's reader was frozen: the tallest bubble is $(tallest_bubble "$SHOTS/claude-chat-pending.png") px" >&2
+  exit 1
+fi
+pids_stopped "$FROZEN_HELPERS" || { release_follow "$CHAT_SESSION" || true; echo "a reader helper that was frozen before the send (pid ${FROZEN_HELPERS}) ran or ended before the pending bubble was looked for" >&2; exit 1; }
+settled_shot "$SHOTS/claude-chat-pending.png"
+echo "shot: claude-chat-pending.png"
+PENDING_BUBBLES=$(bubbles_at_least "$SHOTS/claude-chat-pending.png" "$TWO_LINE_BUBBLE")
+pids_stopped "$FROZEN_HELPERS" || { release_follow "$CHAT_SESSION" || true; echo "a reader helper that was frozen before the send (pid ${FROZEN_HELPERS}) ran or ended while the pending bubble was shot" >&2; exit 1; }
+release_follow "$CHAT_SESSION" || exit 1
+if [ "$PENDING_BUBBLES" != 1 ]; then
+  echo "the chat drew $PENDING_BUBBLES two-line bubbles while the message was pending, not one" >&2
+  exit 1
+fi
+echo "chat: the pending bubble is drawn while the chat's reader is frozen, before the transcript's line reaches it"
 wait_for "Claude Code's reply to the typed message" 120 reply_count_above "$SECOND" "$BEFORE_SEND"
 sleep 2
 settled_shot "$SHOTS/claude-chat-typed.png"
 echo "shot: claude-chat-typed.png"
-# The typed message is drawn as a two-line bubble: the chat holds none before it, and one after. The reply alone, which
-# adds text and a code block but no bubble, does not pass this.
-BUBBLE_BEFORE=$(tallest_bubble "$SHOTS/claude-chat-before-typed.png")
+# The typed message is drawn as a two-line bubble: the chat holds none before it, and exactly one once the transcript
+# holds it, the pending bubble gone. The reply alone, which adds text and a code block but no bubble, does not pass this.
 BUBBLE_AFTER=$(tallest_bubble "$SHOTS/claude-chat-typed.png")
-if [ "$BUBBLE_BEFORE" -ge "$TWO_LINE_BUBBLE" ] || [ "$BUBBLE_AFTER" -lt "$TWO_LINE_BUBBLE" ]; then
-  echo "the chat did not draw the typed message as a two-line bubble: the tallest bubble is $BUBBLE_BEFORE px before it and $BUBBLE_AFTER px after, and a two-line one is at least $TWO_LINE_BUBBLE px" >&2
+BUBBLES_AFTER=$(bubbles_at_least "$SHOTS/claude-chat-typed.png" "$TWO_LINE_BUBBLE")
+if [ "$BUBBLE_AFTER" -lt "$TWO_LINE_BUBBLE" ] || [ "$BUBBLES_AFTER" != 1 ]; then
+  echo "the chat did not draw the typed message as one two-line bubble: the tallest bubble is $BUBBLE_BEFORE px before it and $BUBBLE_AFTER px after, $BUBBLES_AFTER two-line bubbles are drawn after it, and a two-line one is at least $TWO_LINE_BUBBLE px" >&2
   exit 1
 fi
-echo "chat: the typed message is drawn as a bubble $BUBBLE_AFTER px tall (the tallest before it was $BUBBLE_BEFORE px)"
+echo "chat: the typed message is drawn as one bubble $BUBBLE_AFTER px tall (the tallest before it was $BUBBLE_BEFORE px)"
 card_shot "$SHOTS/card-idle-after-send.png"
 # The field is empty again once the message went: its first row (the placeholder, left of where the caret blinks)
 # looks as it did before anything was typed, and as it did not with the draft in it.
