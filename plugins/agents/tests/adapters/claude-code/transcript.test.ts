@@ -9,6 +9,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ClaudeCodeConversation } from "../../../src/adapters/claude-code/transcript.ts";
 import { createTranscriptFollower, type FollowLine } from "../../../src/follow/follow.ts";
+import { helperTargetDir } from "../../follow/helper-target-dir.ts";
 import { createHelperRunners, type HelperHost, type HelperTarget } from "../../../src/helper/runner.ts";
 import { HELPER_VERSION } from "../../../src/helper/version.ts";
 import type { Exec } from "../../../src/reader/read.ts";
@@ -897,7 +898,7 @@ describe("the adapter on what the real helper delivers", { skip: skipReason() },
     async () => {
       scratch = await mkdtemp(join(tmpdir(), "conversation-real-"));
       const appHome = join(scratch, "app-home");
-      const targetDir = join(tmpdir(), `herdr-agents-follow-helper-target-${process.getuid?.() ?? 0}`);
+      const targetDir = helperTargetDir(CRATE);
       const build = spawnSync("cargo", ["build", "--release", "--locked", "--manifest-path", join(CRATE, "Cargo.toml"), "--target-dir", targetDir], {
         encoding: "utf8",
         timeout: BUILD_TIMEOUT_MS - 10_000,
