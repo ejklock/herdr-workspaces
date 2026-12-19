@@ -15,7 +15,9 @@
     "test": "node --test --test-timeout=10000"
   },
   "devDependencies": {
+    "@exodus/bytes": "1.16.0",
     "@types/node": "^26.6.6",
+    "abortcontroller-polyfill": "1.7.8",
     "acorn": "8.19.2",
     "effect": "4.2.1",
     "esbuild": "0.28.2",

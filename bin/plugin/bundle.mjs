@@ -5,13 +5,17 @@
 // they hold (`toString`, `name`, `constructor`, ...) to an object that inherits it throws "read-only", which Effect does at
 // load (`Object.assign(Object.create(Proto), { toString() {} })`). The shim therefore rewrites, in Effect's own files only
 // and only in the bundle (the files on disk stay as installed): every `a.<property> = v` whose property is one the frozen
-// prototypes hold becomes `__set(a, "<property>", v)`, every `a[key] = v` whose key is an expression (it may be any of those
-// names) becomes `__set(a, key, v)`, and every `Object.assign(...)` becomes `__assign(...)`; they assign as before and fall
+// prototypes hold becomes `__herdrShim_set(a, "<property>", v)`, every `a[key] = v` whose key is an expression (it may be any of those
+// names) becomes `__herdrShim_set(a, key, v)`, and every `Object.assign(...)` becomes `__herdrShim_assign(...)`; they assign as before and fall
 // back to `Object.defineProperty` only when the assignment would hit an inherited read-only property. Writes it does not
 // rewrite (compound, logical, `++`, `--`, destructuring targets) are listed, not changed.
-// The bundle's banner holds those two helpers and, for the runtime that has none, a TextEncoder, a TextDecoder (UTF-8 only,
-// no streaming), an AbortController and an AbortSignal (no `once` listener option, no static methods), each declared in the
-// bundle's own scope so no global is written.
+// The bundle's banner holds those helpers (and the one they share), each named with the prefix `__herdrShim_` so that no name
+// a mod declares at its top level can clash with one: the banner is raw text in the bundle's top-level scope, which esbuild
+// does not rename.
+//
+// The runtime also lacks TextEncoder, TextDecoder, AbortController and AbortSignal, which Effect's files use. They come from
+// maintained packages (polyfills.mjs names them and the runtime's own class wins when there is one) through esbuild's
+// `inject` option: each free reference to one of them becomes an import in the bundle's own scope, so no global is written.
 //
 // esbuild and acorn are found from the working directory's node_modules, so a project with an install of its own (the
 // Effect proof's) and a workspace of this repository (the agents plugin's) each use theirs.
@@ -21,7 +25,7 @@
 // Exits 2 on any other argument.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 // The standard prototypes Herdr's runtime freezes, as the control mod's record in the Effect proof's log lists them.
@@ -32,12 +36,17 @@ const READ_ONLY_WHEN_FROZEN = new Set(
 );
 const EFFECT_FILES = /[\\/]node_modules[\\/]effect[\\/]dist[\\/].*\.js$/;
 
+// The banner's helper names, with a prefix no mod plausibly declares.
+export const DEFINE_HELPER = "__herdrShim_define";
+export const SET_HELPER = "__herdrShim_set";
+export const ASSIGN_HELPER = "__herdrShim_assign";
+
 export const BANNER = `
-const __define = (object, key, value) => {
+const ${DEFINE_HELPER} = (object, key, value) => {
   Object.defineProperty(object, key, { value, writable: true, enumerable: true, configurable: true });
   return value;
 };
-const __set = (object, key, value) => {
+const ${SET_HELPER} = (object, key, value) => {
   try {
     object[key] = value;
     return value;
@@ -46,14 +55,14 @@ const __set = (object, key, value) => {
     for (let prototype = Object.getPrototypeOf(object); prototype !== null; prototype = Object.getPrototypeOf(prototype)) {
       const found = Object.getOwnPropertyDescriptor(prototype, key);
       if (found) {
-        if (found.writable === false) return __define(object, key, value);
+        if (found.writable === false) return ${DEFINE_HELPER}(object, key, value);
         throw error;
       }
     }
     throw error;
   }
 };
-const __assign = (target, ...sources) => {
+const ${ASSIGN_HELPER} = (target, ...sources) => {
   if (target === null || target === undefined) throw new TypeError("Cannot convert undefined or null to object");
   const to = Object(target);
   for (const source of sources) {
@@ -61,113 +70,65 @@ const __assign = (target, ...sources) => {
     const from = Object(source);
     for (const key of Reflect.ownKeys(from)) {
       const described = Object.getOwnPropertyDescriptor(from, key);
-      if (described && described.enumerable) __set(to, key, from[key]);
+      if (described && described.enumerable) ${SET_HELPER}(to, key, from[key]);
     }
   }
   return to;
 };
-const TextEncoder = globalThis.TextEncoder ?? class TextEncoder {
-  get encoding() {
-    return "utf-8";
-  }
-  encode(input = "") {
-    const bytes = [];
-    for (const symbol of String(input)) {
-      let code = symbol.codePointAt(0);
-      if (code >= 0xd800 && code <= 0xdfff) code = 0xfffd;
-      if (code < 0x80) bytes.push(code);
-      else if (code < 0x800) bytes.push(0xc0 | (code >> 6), 0x80 | (code & 63));
-      else if (code < 0x10000) bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
-      else bytes.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 63), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
-    }
-    return new Uint8Array(bytes);
-  }
-};
-const TextDecoder = globalThis.TextDecoder ?? class TextDecoder {
-  constructor(label = "utf-8", options = {}) {
-    if (!["utf-8", "utf8"].includes(String(label).trim().toLowerCase())) throw new RangeError("The encoding label provided ('" + label + "') is invalid.");
-    this.encoding = "utf-8";
-    this.fatal = Boolean(options.fatal);
-    this.ignoreBOM = Boolean(options.ignoreBOM);
-  }
-  // UTF-8 decoding as the WHATWG Encoding standard states it: a bad sequence gives one U+FFFD for each maximal subpart
-  // (or throws a TypeError when fatal is set). Streaming (the stream option) is not supported.
-  decode(input) {
-    const bytes = input === undefined ? new Uint8Array(0) : ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength) : new Uint8Array(input);
-    let out = "";
-    let code = 0;
-    let needed = 0;
-    let seen = 0;
-    let lower = 0x80;
-    let upper = 0xbf;
-    const bad = () => {
-      if (this.fatal) throw new TypeError("The encoded data was not valid for encoding utf-8");
-      out += "\\ufffd";
-    };
-    for (let at = 0; at < bytes.length; at += 1) {
-      const byte = bytes[at];
-      if (needed === 0) {
-        if (byte <= 0x7f) out += String.fromCharCode(byte);
-        else if (byte >= 0xc2 && byte <= 0xdf) [needed, code] = [1, byte & 0x1f];
-        else if (byte >= 0xe0 && byte <= 0xef) {
-          if (byte === 0xe0) lower = 0xa0;
-          if (byte === 0xed) upper = 0x9f;
-          [needed, code] = [2, byte & 0x0f];
-        } else if (byte >= 0xf0 && byte <= 0xf4) {
-          if (byte === 0xf0) lower = 0x90;
-          if (byte === 0xf4) upper = 0x8f;
-          [needed, code] = [3, byte & 0x07];
-        } else bad();
-      } else if (byte < lower || byte > upper) {
-        [code, needed, seen, lower, upper] = [0, 0, 0, 0x80, 0xbf];
-        bad();
-        at -= 1;
-      } else {
-        [lower, upper] = [0x80, 0xbf];
-        code = (code << 6) | (byte & 0x3f);
-        seen += 1;
-        if (seen === needed) {
-          out += String.fromCodePoint(code);
-          [code, needed, seen] = [0, 0, 0];
-        }
-      }
-    }
-    if (needed !== 0) bad();
-    return !this.ignoreBOM && out.charCodeAt(0) === 0xfeff ? out.slice(1) : out;
-  }
-};
-const AbortSignal = globalThis.AbortSignal ?? class AbortSignal {
-  constructor() {
-    this.aborted = false;
-    this.reason = undefined;
-    this.onabort = null;
-    this.listeners = [];
-  }
-  addEventListener(type, listener) {
-    if (type === "abort") this.listeners.push(listener);
-  }
-  removeEventListener(type, listener) {
-    this.listeners = this.listeners.filter((each) => each !== listener);
-  }
-  throwIfAborted() {
-    if (this.aborted) throw this.reason;
-  }
-};
-const AbortController = globalThis.AbortController ?? class AbortController {
-  constructor() {
-    this.signal = new AbortSignal();
-  }
-  abort(reason) {
-    const signal = this.signal;
-    if (signal.aborted) return;
-    signal.aborted = true;
-    signal.reason = reason === undefined ? new Error("This operation was aborted") : reason;
-    const event = { type: "abort", target: signal };
-    if (typeof signal.onabort === "function") signal.onabort(event);
-    for (const listener of signal.listeners.slice()) listener.call(signal, event);
-  }
-};
 `;
+
+const POLYFILLS_ENTRY = join(import.meta.dirname, "polyfills.mjs");
+// The names polyfills.mjs exports, by the package that gives them: a bundle that names one group carries only that package.
+const POLYFILL_GROUPS = { text: ["TextEncoder", "TextDecoder"], abort: ["AbortController", "AbortSignal"] };
+const POLYFILL_PACKAGES = /^(@exodus\/bytes|abortcontroller-polyfill)(\/|$)/;
+
+/**
+ * The polyfills (`polyfills.mjs`) as an esbuild plugin, the `inject` entries that name it and the source of each module
+ * (`modules`, by group: `text` and `abort`). The packages are bundled on their own first and the result is what `inject`
+ * gets: injected into the packages' own code too, a package's reference to one of the names would import polyfills.mjs
+ * from inside it, and a runtime that has the class would be given `undefined` while the package loads. The packages load
+ * with no side effect, which the build says so that a group no code names is left out. They are found from the working
+ * directory's node_modules as well as from this folder and `nodePaths`.
+ */
+export async function polyfills({ nodePaths = [] } = {}) {
+  const { build } = installed("esbuild");
+  const packagesWithoutSideEffects = {
+    name: "packages-without-side-effects",
+    setup(builder) {
+      builder.onResolve({ filter: POLYFILL_PACKAGES }, async (args) => {
+        if (args.pluginData) return undefined;
+        const found = await builder.resolve(args.path, { resolveDir: args.resolveDir, kind: args.kind, pluginData: true });
+        return { ...found, sideEffects: false };
+      });
+    },
+  };
+  const modules = {};
+  for (const [group, names] of Object.entries(POLYFILL_GROUPS)) {
+    const built = await build({
+      stdin: { contents: `export { ${names.join(", ")} } from ${JSON.stringify(POLYFILLS_ENTRY)};`, resolveDir: process.cwd() },
+      outfile: `${group}.js`,
+      write: false,
+      bundle: true,
+      format: "esm",
+      platform: "neutral",
+      target: "es2022",
+      nodePaths: [join(process.cwd(), "node_modules"), ...nodePaths],
+      plugins: [packagesWithoutSideEffects],
+      // abortcontroller-polyfill reads Node's `global` when `self` is missing, as it loads; the runtime has neither.
+      define: { global: "globalThis" },
+      logLevel: "warning",
+    });
+    modules[group] = built.outputFiles[0].text;
+  }
+  const plugin = {
+    name: "polyfills",
+    setup(builder) {
+      builder.onResolve({ filter: /^bundle-polyfills:/ }, (args) => ({ path: args.path.slice("bundle-polyfills:".length), namespace: "polyfills", sideEffects: false }));
+      builder.onLoad({ filter: /.*/, namespace: "polyfills" }, (args) => ({ contents: modules[args.path], loader: "js" }));
+    },
+  };
+  return { plugin, inject: Object.keys(modules).map((group) => `bundle-polyfills:${group}`), modules };
+}
 
 /** The module `name` as the working directory's project installs it. */
 function installed(name) {
@@ -234,7 +195,7 @@ function rewrite(text, file, computedKeys, parse) {
  */
 function inspect(node, file, computedKeys) {
   if (node.type === "CallExpression" && isObjectAssign(node.callee)) {
-    return { edits: [{ start: node.callee.start, end: node.callee.end, text: "__assign" }], site: { file, property: "Object.assign" } };
+    return { edits: [{ start: node.callee.start, end: node.callee.end, text: ASSIGN_HELPER }], site: { file, property: "Object.assign" } };
   }
   const target = writeTarget(node);
   const property = target === null ? null : writtenProperty(target, computedKeys);
@@ -251,10 +212,10 @@ function writeTarget(node) {
   return target !== null && target.type === "MemberExpression" && target.object.type !== "Super" ? target : null;
 }
 
-/** The edits that turn the assignment `a.property = v` or `a[key] = v` into the call of `__set`. */
+/** The edits that turn the assignment `a.property = v` or `a[key] = v` into the call of `__herdrShim_set`. */
 function setEdits(assignment, property) {
   const { left, right } = assignment;
-  const edits = [{ start: left.start, end: left.start, text: "__set(" }];
+  const edits = [{ start: left.start, end: left.start, text: `${SET_HELPER}(` }];
   if (left.computed) {
     edits.push({ start: left.object.end, end: left.property.start, text: ", (" });
     edits.push({ start: left.property.end, end: right.start, text: "), " });
@@ -301,13 +262,15 @@ export function effectShim({ computedKeys = true } = {}) {
 
 /**
  * Bundles `entry` into the ES module `outfile`, readable (not minified) and without a source map. Each name in
- * `external` stays an import of the output, as the runtime provides it. `shim` false leaves Effect as installed.
+ * `external` stays an import of the output, as the runtime provides it. `shim` false leaves Effect as installed (the
+ * polyfills stay).
  * `nodePaths` are further folders where bare imports resolve; `esbuild` holds more options for esbuild's build call.
  * Resolves with what the shim rewrote, `{ sites, skipped }`: both empty without it.
  */
 export async function bundle({ entry, outfile, external = [], shim = true, nodePaths = [], esbuild = {} }) {
   const { build } = installed("esbuild");
   const effect = effectShim();
+  const classes = await polyfills({ nodePaths });
   await build({
     entryPoints: [entry],
     outfile,
@@ -323,7 +286,9 @@ export async function bundle({ entry, outfile, external = [], shim = true, nodeP
     // A plugin's tsconfig points `herdr` at its type file for tsc; esbuild only strips the types, as tsc's
     // verbatimModuleSyntax leaves the imports that remain.
     tsconfigRaw: { compilerOptions: { verbatimModuleSyntax: true } },
-    ...(shim ? { plugins: [effect.plugin], banner: { js: effect.banner } } : {}),
+    inject: classes.inject,
+    plugins: [classes.plugin, ...(shim ? [effect.plugin] : [])],
+    ...(shim ? { banner: { js: effect.banner } } : {}),
     ...esbuild,
   });
   return shim ? effect.found : { sites: [], skipped: [] };
