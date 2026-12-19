@@ -40,4 +40,23 @@ if (editCalls) {
   mock.on((req) => asksForTheEdit(req) && toolResults(req) < editCalls.length, (req) => ({ toolCalls: [editCalls[toolResults(req)]] }));
   mock.on(asksForTheEdit, edit.final);
 }
+// The sub-agents prompt gets every sub-agent tool call in one answer. Each sub-agent's own conversation starts with the
+// task text its call carried as a user message, so a request that holds that text is that sub-agent's: without a tool
+// result it gets its shell call, with one its final text. The parent's request that already carries the tool results
+// holds the prompt and no sub-agent's task text, and gets the parent's final text.
+const subagents = replies.subagents;
+const helpers = subagents?.[agent]?.agents;
+if (helpers) {
+  const userText = (req) => req.messages.filter((m) => m.role === "user").map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
+  const hasToolResult = (req) => req.messages.some((m) => m.role === "tool");
+  const tasked = (task) => (req) => req.tools.length > 0 && userText(req).includes(task);
+  for (const helper of helpers) {
+    const task = tasked(helper.call.arguments.prompt);
+    mock.on((req) => task(req) && !hasToolResult(req), { toolCalls: [helper.toolCall] });
+    mock.on(task, helper.final);
+  }
+  const asksForHelpers = tasked(subagents.prompt);
+  mock.on((req) => asksForHelpers(req) && !hasToolResult(req), { toolCalls: helpers.map((helper) => helper.call) });
+  mock.on(asksForHelpers, subagents.final);
+}
 process.stdout.write(`mock-llm-server for ${agent} listening on ${mock.url}\n`);
