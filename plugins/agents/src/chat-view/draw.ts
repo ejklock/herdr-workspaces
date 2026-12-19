@@ -9,7 +9,7 @@
 import { div, image, svg } from "gpui-kit";
 import type { Context, Element } from "gpui-kit";
 import { Button, TextView, h_flex, v_flex } from "gpui-base";
-import type { QueuedRow } from "./composer.ts";
+import { queuedActions, type QueuedRow } from "./composer.ts";
 import { ENTER, ENTER_RISE, FOLD, PULSE } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
 import type { ImageReference } from "../port/conversation.ts";
@@ -167,28 +167,31 @@ export type QueueEnv = {
 
 /** The most the rows may take of the window's height, in pixels, before they scroll. */
 const QUEUE_MAX_HEIGHT = 200;
-const QUEUED_LABEL = "Queued · sends when the turn ends";
+const DISABLED_OPACITY = 0.4;
 
-/** A small text button of a queued row, named for a screen reader. */
-function queueAction(env: QueueEnv, id: string, label: string, press: (cx: Context) => void): Element {
-  return Button.new(id).cursor_pointer().accessibility_label(label).on_click((_event, cx) => press(cx))
+/** A small text button of a queued row, named for a screen reader; a disabled one is faded and does nothing. */
+function queueAction(env: QueueEnv, id: string, label: string, enabled: boolean, press: (cx: Context) => void): Element {
+  const button = Button.new(id).accessibility_label(label).disabled(!enabled).opacity(enabled ? 1 : DISABLED_OPACITY)
     .child(div().text_size(SMALL_TEXT).font_medium().text_color(env.palette.get("accent")).child(label));
+  return enabled ? button.cursor_pointer().on_click((_event, cx) => press(cx)) : button;
 }
 
 /**
  * One queued message: its text in a bubble as a person's message is drawn, but outlined and in the muted colour so that
- * a message still waiting reads differently from one that was sent, and under it the note and the actions that act on it.
+ * a message still waiting reads differently from one that was sent, and under it the note and the actions that act on it
+ * (`queuedActions` says which work: none while it is being sent, only Remove once it may have been sent).
  */
 function queuedRow(env: QueueEnv, row: QueuedRow): Element {
   const bubble = v_flex().max_w("100%").gap(SPACE.small - SPACE.hair).px(SPACE.large - SPACE.hair).py(SPACE.small + SPACE.hair).rounded(BUBBLE_RADIUS).bg(env.palette.get("raised"))
     .border(1).border_color(env.palette.get("border"))
     .child(div().text_size(BODY_TEXT).text_color(env.palette.get("muted")).child(row.text))
     .children(row.files.length === 0 ? [] : [div().text_size(SMALL_TEXT).text_color(env.palette.get("muted")).child(row.files.join(", "))]);
+  const shown = queuedActions(row);
   const actions = h_flex().gap(SPACE.medium).items_center().justify_end()
-    .child(div().text_size(SMALL_TEXT).text_color(env.palette.get("muted")).child(QUEUED_LABEL))
-    .child(queueAction(env, `queued-edit-${row.id}`, "Edit", cx => env.edit(row.id, cx)))
-    .child(queueAction(env, `queued-remove-${row.id}`, "Remove", cx => env.remove(row.id, cx)))
-    .child(queueAction(env, `queued-send-now-${row.id}`, "Send now", cx => env.sendNow(row.id, cx)));
+    .child(div().text_size(SMALL_TEXT).text_color(env.palette.get("muted")).child(shown.note))
+    .child(queueAction(env, `queued-edit-${row.id}`, "Edit", shown.edit, cx => env.edit(row.id, cx)))
+    .child(queueAction(env, `queued-remove-${row.id}`, "Remove", shown.remove, cx => env.remove(row.id, cx)))
+    .child(queueAction(env, `queued-send-now-${row.id}`, "Send now", shown.sendNow, cx => env.sendNow(row.id, cx)));
   const column = v_flex().items_end().gap(SPACE.hair).max_w("100%").child(bubble).child(actions);
   return v_flex().id(`queued-${row.id}`).w_full().child(h_flex().w_full().pl(BUBBLE_FREE_SIDE).justify_end().child(column));
 }

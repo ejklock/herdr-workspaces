@@ -2,9 +2,9 @@
 // follows its transcript and draws the conversation as it grows; for any other agent it names the agent and says what
 // it can show. It never follows the focus, and its life ends with its pane.
 import { View, div, svg } from "gpui-kit";
-import type { Context, AsyncContext, Element, FocusHandle, Task } from "gpui-kit";
+import type { Context, AsyncContext, Element, FocusHandle } from "gpui-kit";
 import { ScrollHandle, TextareaState, v_flex, h_flex } from "gpui-base";
-import { agents, appHome, exec, hc, knownAgents, panes, pickFiles, props, readTextFile, run, settings, terminals, theme, window, writeTextFile } from "herdr";
+import { agents, appHome, exec, hc, knownAgents, notify, panes, pickFiles, props, readTextFile, run, settings, terminals, theme, window, writeTextFile } from "herdr";
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, PULSE } from "../look/motion.ts";
 import { Palette } from "../look/palette.ts";
 import { createHelperRunners, type HelperRunners } from "../helper/runner.ts";
@@ -18,6 +18,7 @@ import { CompletionMenu, type MenuKey, type MenuPress, type ReadTicket } from ".
 import { fieldPlaceholder, SharedComposer, type Composer, type QueuedRow, type SendMode } from "./composer.ts";
 import { drawPending, drawQueued, drawTurn, CONTENT_WIDTH, SPACE, type DrawEnv, type ImageEnv } from "./draw.ts";
 import { cleanImageCache, ImageStore, imageKey, type ImageSource } from "./images.ts";
+import { LaterActions, startLooking, type LookTask, type Observed } from "./looks.ts";
 import { localMachines } from "./machines.ts";
 import { sessionKey, type PendingMessage, type Shown } from "./pending.ts";
 import { ConversationRows, Disclosure } from "./rows.ts";
@@ -75,9 +76,6 @@ let sendKeyBound = false;
 const CTRL = "Ctrl+";
 const COMMAND = "⌘";
 
-/** How often the agents' statuses are looked at for the messages queued behind a turn, whether or not a chat pane is open. */
-const WATCH_MS = 250;
-
 /**
  * The machines that run on this computer, as the last chat pane to open read them; undefined until one has. It is
  * module-level because the shared composer reads where a terminal runs with no pane to ask.
@@ -91,8 +89,11 @@ let localHere: ReadonlySet<string> | undefined;
  */
 let shared: SharedComposer | undefined;
 
-/** The context the shared composer's timers run on: the newest one the watcher was given, as an earlier one may have been closed. */
-let sharedContext: AsyncContext | undefined;
+/**
+ * The shared composer's waits (a note taken off the card, the reads of a prompt after a key), kept until an open pane's
+ * own timer runs them: no timer of the shared composer belongs to a pane that may close before it ticks.
+ */
+const later = new LaterActions(() => Date.now());
 
 /**
  * Where the terminal's program has a prompt reading, from the app's lists now and not from any one pane.
@@ -107,53 +108,32 @@ function promptReaderOf(terminal: string): ReturnType<typeof promptReaderFor> {
 }
 
 /**
- * The shared composer, made on the first call. Nothing it holds belongs to a pane: its timers belong to no view, so
- * closing a pane never stops a notice or a handshake it was in the middle of.
+ * The shared composer, made on the first call. Nothing it holds belongs to a pane: its waits run on whichever pane's
+ * own timer is open (see `later`), so closing a pane never stops a notice or a handshake another pane can go on with.
  *
- * @param {AsyncContext} cx - The opening pane's context, used until the watcher's own ticks bring a newer one.
  * @returns {SharedComposer} The composer.
  */
-function sharedComposer(cx: AsyncContext): SharedComposer {
-  sharedContext ??= cx;
+function sharedComposer(): SharedComposer {
   shared ??= new SharedComposer({
     hc,
     pickFiles: () => pickFiles({ prompt: "Attach", multiple: true }),
     sizeOf: path => fileSize(exec, path),
     isLocal: terminal => shownTerminalOf({ terminal, terminals: liveTerminals(), local: localHere })?.local,
     promptReader: promptReaderOf,
-    after: (milliseconds, action) => void sharedContext?.timer.after(milliseconds, action, { owner: null }),
+    after: (milliseconds, action) => later.after(milliseconds, action),
     now: () => Date.now(),
   });
   return shared;
 }
 
-/** The timer that looks at the agents while a queued message may still have to go out; undefined while none runs. */
-let watcher: Task | undefined;
-
 /**
- * Starts looking at every terminal's agent when the shared composer has a queued message to send, on a timer that
- * outlives every view: the message goes out when its turn ends while the pane shows the terminal and no chat pane is
- * open. The timer ends itself once nothing is queued or being sent, so nothing runs for a person who never queues.
+ * Every terminal the app has and its agent's status now.
  *
- * @param {AsyncContext} cx - A pane's context, which starts the timer.
+ * @returns {Observed} Each terminal's address and its agent's status.
  */
-function watchAgents(cx: AsyncContext): void {
-  if (watcher !== undefined || shared?.composer.busy() !== true) return;
-  watcher = cx.timer.every(
-    WATCH_MS,
-    tick => {
-      sharedContext = tick;
-      if (shared?.composer.busy() !== true) {
-        watcher?.cancel();
-        watcher = undefined;
-        return;
-      }
-      const lists = statusLists();
-      shared.composer.forgetClosed(new Set(lists.terminals.map(row => row.address)));
-      void shared.watch(lists.terminals.map(row => [row.address, statusOfTerminal(row.address, lists)] as const));
-    },
-    { owner: null },
-  );
+function observedTerminals(): Observed {
+  const lists = statusLists();
+  return lists.terminals.map(row => [row.address, statusOfTerminal(row.address, lists)] as const);
 }
 
 export default class ChatView extends View {
@@ -195,6 +175,8 @@ export default class ChatView extends View {
   private composer: Composer | undefined;
   /** Takes this pane off the shared composer's list of open panes. */
   private leaveComposer: (() => void) | undefined;
+  /** This pane's own look at the agents for the messages queued behind a turn; its timer ends with the pane. */
+  private looking: LookTask | undefined;
   /** What the slash and the at sign complete, and whether the menu is open. */
   private menu: CompletionMenu | undefined;
   /** The focus handle of the field's wrapper, which carries the menu's key context. */
@@ -238,9 +220,10 @@ export default class ChatView extends View {
     this.readBranch();
     this.scroll = ScrollHandle.new();
     this.field = this.newField(this.placeholder);
-    const composers = sharedComposer(cx);
+    const composers = sharedComposer();
     this.composer = composers.composer;
     this.leaveComposer = composers.open({ terminal: () => this.targetTerminal(), shown: () => this.shownNow(), changed: () => this.cardChanged(cx) });
+    this.looking = startLooking({ every: (milliseconds, tick) => cx.timer.every(milliseconds, () => tick()), terminals: observedTerminals, shared: composers, later, report: error => void notify({ title: "The chat view could not look at the agents", body: error instanceof Error ? error.message : String(error), level: "error" }) });
     const clock = { now: () => Date.now(), sleep: (milliseconds: number) => cx.sleep(milliseconds) };
     const runners = createHelperRunners({ exec, hc, appHome, readTextFile });
     this.runners = runners;
@@ -283,6 +266,7 @@ export default class ChatView extends View {
   }
 
   override close(): void {
+    this.looking?.cancel();
     this.leaveComposer?.();
     this.session?.hide();
     this.images?.close();
@@ -416,7 +400,6 @@ export default class ChatView extends View {
     if (field !== undefined && composer !== undefined && fieldTerminal !== undefined && field.value() !== composer.draft(fieldTerminal)) {
       field.set_value(composer.draft(fieldTerminal));
     }
-    watchAgents(cx);
     cx.notify();
   }
 
@@ -505,7 +488,7 @@ export default class ChatView extends View {
   /**
    * Gives the field the placeholder the card's state calls for, at each poll. Herdr gives a field its placeholder when
    * it is made, so a new text is a new field, made only while the field is empty and taking the keyboard back when it
-   * had it. The agent's status itself is watched for every terminal at once (see `watchAgents`).
+   * had it. The agent's status itself is watched for every terminal at once (see `startLooking`).
    *
    * @param {AsyncContext} cx - The context of the poll.
    */

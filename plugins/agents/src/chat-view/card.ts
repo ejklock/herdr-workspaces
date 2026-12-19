@@ -172,6 +172,9 @@ function promptRow(env: CardEnv): Element {
   return h_flex().id("chat-card-prompt").flex_1().min_w(0).overflow_hidden().items_center().gap(8).children(words);
 }
 
+/** What the card says while the send of a queued message has gone unanswered for long: the message may still arrive, so it is not sent again by itself. */
+const UNKNOWN_OUTCOME = "A queued message may have been sent: it is not known whether it arrived. Check the terminal; Remove drops it from the list.";
+
 /** The notice that the terminal's prompt holds unsent text, ending in the action that sends the message anyway when the notice has one. */
 function heldNote(env: CardEnv, held: HeldNotice): Element {
   const { palette } = env;
@@ -187,13 +190,14 @@ function heldNote(env: CardEnv, held: HeldNotice): Element {
     .child(div().child("."));
 }
 
-/** The lines under the status line that say why the last press failed, why a file was left out, that the terminal's prompt holds text and why the card cannot send; none when all is well. */
+/** The lines under the status line that say why the last press failed, why a file was left out, that the terminal's prompt holds text, that a queued message's send is unconfirmed and why the card cannot send; none when all is well. */
 function note(env: CardEnv): Element[] {
   const { palette, card } = env;
   const lines: Element[] = [];
   if (card.error !== undefined) lines.push(div().text_size(LABEL_TEXT).text_color(palette.get("blocked")).child(`Could not send: ${card.error}`));
   if (card.notice !== undefined) lines.push(div().id("chat-card-notice").text_size(LABEL_TEXT).text_color(palette.get("blocked")).child(card.notice));
   if (card.held !== undefined) lines.push(heldNote(env, card.held));
+  if (card.queued.some(row => row.state === "unknown")) lines.push(div().id("chat-card-unknown").text_size(LABEL_TEXT).text_color(palette.get("blocked")).child(UNKNOWN_OUTCOME));
   if (card.hint !== undefined) lines.push(div().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(card.hint));
   return lines;
 }

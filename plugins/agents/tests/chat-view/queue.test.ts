@@ -34,27 +34,27 @@ describe("the queue of a terminal", () => {
   it("is empty for a terminal nothing was added for, and gives nothing from it", () => {
     const queue = new MessageQueue();
     assert.deepEqual(queue.list(A), []);
-    assert.equal(queue.takeNext(A), undefined);
+    assert.equal(queue.first(A), undefined);
     assert.equal(queue.take(A, 1), undefined);
   });
 });
 
-describe("taking the next message", () => {
-  it("gives the oldest, and each message only once", () => {
-    const { queue } = filled();
-    assert.equal(queue.takeNext(A)?.text, "one");
-    assert.equal(queue.takeNext(A)?.text, "two");
-    assert.equal(queue.takeNext(A)?.text, "three");
-    assert.equal(queue.takeNext(A), undefined);
-    assert.deepEqual(queue.list(A), []);
+describe("the next message", () => {
+  it("is the oldest, and it stays in the queue until it is taken", () => {
+    const { queue, added } = filled();
+    assert.equal(queue.first(A)?.text, "one");
+    assert.equal(queue.first(A)?.text, "one");
+    assert.deepEqual(texts(queue.list(A)), ["one", "two", "three"]);
+    queue.take(A, added[0]?.id ?? -1);
+    assert.equal(queue.first(A)?.text, "two");
   });
 
   it("leaves the other terminals' queues alone", () => {
-    const { queue } = filled();
-    queue.add(B, { text: "other", files: [] });
-    queue.takeNext(A);
+    const { queue, added } = filled();
+    const other = queue.add(B, { text: "other", files: [] });
+    queue.take(A, added[0]?.id ?? -1);
     assert.deepEqual(texts(queue.list(B)), ["other"]);
-    assert.equal(queue.takeNext(B)?.text, "other");
+    assert.equal(queue.first(B)?.id, other.id);
     assert.deepEqual(texts(queue.list(A)), ["two", "three"]);
   });
 });
@@ -80,41 +80,22 @@ describe("taking a named message out", () => {
   });
 });
 
-describe("putting a message back", () => {
-  it("puts it back where it was, ahead of the messages added after it", () => {
-    const { queue } = filled();
-    const first = queue.takeNext(A);
-    assert.ok(first);
-    queue.add(A, { text: "four", files: [] });
-    queue.restore(A, first);
-    assert.deepEqual(texts(queue.list(A)), ["one", "two", "three", "four"]);
-  });
-
-  it("puts a message from the middle back between its neighbours", () => {
-    const { queue, added } = filled();
-    const second = queue.take(A, added[1]?.id ?? -1);
-    assert.ok(second);
-    queue.restore(A, second);
-    assert.deepEqual(texts(queue.list(A)), ["one", "two", "three"]);
-  });
-});
-
 describe("whether any message waits", () => {
   it("is false for a new queue, true once a message was added to any terminal, and false again once every message was taken", () => {
     const queue = new MessageQueue();
     assert.equal(queue.waiting(), false);
     const first = queue.add(A, { text: "one", files: [] });
-    queue.add(B, { text: "other", files: [] });
+    const other = queue.add(B, { text: "other", files: [] });
     assert.equal(queue.waiting(), true);
     queue.take(A, first.id);
     assert.equal(queue.waiting(), true);
-    queue.takeNext(B);
+    queue.take(B, other.id);
     assert.equal(queue.waiting(), false);
   });
 
   it("is false after the queues of closed terminals were dropped", () => {
     const { queue } = filled();
-    queue.forgetClosed(new Set());
+    queue.forgetClosed(new Set([B]));
     assert.equal(queue.waiting(), false);
   });
 });
@@ -126,5 +107,18 @@ describe("forgetting closed terminals", () => {
     queue.forgetClosed(new Set([B]));
     assert.deepEqual(queue.list(A), []);
     assert.deepEqual(texts(queue.list(B)), ["other"]);
+  });
+
+  it("keeps every queue when the list of terminals is empty, which says the list could not be read", () => {
+    const { queue } = filled();
+    queue.forgetClosed(new Set());
+    assert.deepEqual(texts(queue.list(A)), ["one", "two", "three"]);
+    assert.equal(queue.waiting(), true);
+  });
+
+  it("drops a terminal's queue when the list holds other terminals only", () => {
+    const { queue } = filled();
+    queue.forgetClosed(new Set([B]));
+    assert.deepEqual(queue.list(A), []);
   });
 });

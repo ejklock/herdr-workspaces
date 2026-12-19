@@ -8,7 +8,7 @@ export type QueuedInput = { text: string; files: readonly Attachment[] };
 /** A message that waits for the turn to end; its id is its own, and a later message has a larger one. */
 export type QueuedMessage = QueuedInput & { id: number };
 
-/** The waiting messages of every terminal, each terminal's in the order they were added. */
+/** The messages of every terminal that have not landed yet (waiting, or being sent), each terminal's in the order they were added. */
 export class MessageQueue {
   private readonly lists = new Map<string, QueuedMessage[]>();
   private lastId = 0;
@@ -42,19 +42,17 @@ export class MessageQueue {
   }
 
   /**
-   * Takes the oldest message out of the terminal's queue.
+   * The oldest message of the terminal's queue, which stays in it: a message leaves only when it was sent and landed, or was dropped or edited.
    *
    * @param {string} terminal - The terminal's address.
-   * @returns {QueuedMessage | undefined} The message, which no longer waits; undefined when nothing waits.
+   * @returns {QueuedMessage | undefined} The message; undefined when nothing waits.
    */
-  takeNext(terminal: string): QueuedMessage | undefined {
-    const [next, ...rest] = this.list(terminal);
-    if (next !== undefined) this.lists.set(terminal, rest);
-    return next;
+  first(terminal: string): QueuedMessage | undefined {
+    return this.list(terminal)[0];
   }
 
   /**
-   * Takes one message out of the terminal's queue, whether to drop it, to edit it or to send it at once; the others keep their order.
+   * Takes one message out of the terminal's queue once it landed, or to drop it or edit it; the others keep their order.
    *
    * @param {string} terminal - The terminal's address.
    * @param {number} id - The message's id.
@@ -68,24 +66,13 @@ export class MessageQueue {
   }
 
   /**
-   * Puts a message that was taken out and not delivered back in its place: ahead of every message added after it.
-   *
-   * @param {string} terminal - The terminal's address.
-   * @param {QueuedMessage} message - The message, as `add` or a take gave it.
-   */
-  restore(terminal: string, message: QueuedMessage): void {
-    const list = this.list(terminal);
-    const after = list.findIndex(candidate => candidate.id > message.id);
-    const at = after === -1 ? list.length : after;
-    this.lists.set(terminal, [...list.slice(0, at), message, ...list.slice(at)]);
-  }
-
-  /**
-   * Drops the queues of the terminals that no longer exist.
+   * Drops the queues of the terminals that no longer exist. An empty set drops nothing: it says the app listed no
+   * terminal, which is not a sign that every one of them closed.
    *
    * @param {ReadonlySet<string>} open - The addresses of every terminal that exists.
    */
   forgetClosed(open: ReadonlySet<string>): void {
+    if (open.size === 0) return;
     for (const terminal of this.lists.keys()) if (!open.has(terminal)) this.lists.delete(terminal);
   }
 }
