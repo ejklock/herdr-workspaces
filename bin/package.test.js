@@ -28,7 +28,7 @@ function trackedModFiles(plugin) {
 
 const compiledFiles = {
   editor: ["editor/editor/main.js", "editor/kernel/machines.js", "editor-files/files/main.js", "editor-changes/list/main.js", "editor-changes/vendor/highlight.js", "editor-diff/changes/pane.js", "editor-search/search/main.js", "editor-search/search/LICENSE-vscode.txt"],
-  agents: ["chat/chat/main.js", "chat/look/palette.js", "chat-view/chat-view/main.js", "usage/usage/main.js", "usage/reader/read.js"],
+  agents: ["chat/chat/main.js", "chat-view/chat-view/main.js", "usage/usage/main.js"],
 };
 
 // A folder holding this package's manifest and what a release builds: each plugin's mods under build/<plugin>/mods
