@@ -1,96 +1,194 @@
 // The messages a person has just sent from the input card, shown at the end of the conversation until the transcript
-// holds them. The transcript's person items are the only record of what the agent received, so the pending messages are
-// matched to it by the ids of its person items, never by text (the sent text gains file paths) or by clock (the agent
-// may run on another machine).
+// holds them. Each is kept from the press, with the newest time the loaded transcript held then, and lands on the turn
+// the agent wrote for it: one led by a person message with the same text that starts after that time. Only the
+// transcript's own times are compared, so an agent on another machine, whose clock is not ours, lands its messages too;
+// the local clock only ends a message that never lands.
 import type { Turn } from "../port/conversation.ts";
 
 /** How long a pending message is kept when the transcript never shows it, by the local clock. */
 const EXPIRY_MS = 30_000;
 
-/** What the person sent: the text as typed, the names of the files that went with it, and when. */
-export type PendingMessage = {
+/**
+ * How long a pending message that stopped being drawn (after 30 s) stays in the list, hidden, as the message a late
+ * person message lands on. A message the agent writes late, such as one queued while it worked, would otherwise land on
+ * the next pending message with the same text and take its bubble away early. The wait is bounded so a message that
+ * never lands does not claim a person message of the same text that someone types ten minutes later.
+ */
+const CLAIM_HORIZON_MS = 600_000;
+
+/**
+ * How far before the press a turn may have started and still be the message, when the transcript held no time at the
+ * press (an empty window). Nothing then says when the agent's clock stood, so the press's own time stands in for it; a
+ * turn older than that by more than this slack is an older turn that was loaded, and not the message.
+ */
+const EMPTY_WINDOW_SLACK_MS = 300_000;
+
+/** What the person sent and when it was sent, as the composer reports it. */
+export type PendingInput = {
+  /** The draft as typed. */
   text: string;
+  /** The names of the files that went with it. */
   files: readonly string[];
-  /** When the message was sent, by the local clock, in milliseconds. */
+  /** The press, by the local clock, in milliseconds. */
   at: number;
 };
 
+/** A message that has been sent and that the transcript does not hold yet. */
+export type PendingMessage = PendingInput & {
+  /** Stable for as long as the message is pending, and apart from every other message's. */
+  id: number;
+  /** The newest time (start or end of any loaded turn) the transcript held at the press; undefined for an empty window. */
+  baseline: number | undefined;
+};
+
+/** What the chat shows of one session: which session it is (a value: `sessionKey`) and its loaded turns. */
+export type Shown = { session: string; turns: readonly Turn[] };
+
 /**
- * The ids of the conversation's person items. Loading earlier turns puts older ones in front and leaves the rest as they were.
+ * Which session a source is, as a value: the chat builds a new source object every time it follows a session again (when
+ * the person looks at another terminal and comes back), so the object cannot tell whether the session changed. A
+ * terminal is shown one session at a time, so the machine and the transcript tell it.
  *
- * @param {readonly Turn[]} turns - The conversation's turns, oldest first.
- * @returns {string[]} The id of the person item of each turn that has one, oldest first.
+ * @param {{ target: { machine: string | null }; transcript: string }} source - Where the shown conversation lies.
+ * @returns {string} The same string for the same machine and transcript, and another for any other.
  */
-export function personIds(turns: readonly Turn[]): string[] {
-  const ids: string[] = [];
+export function sessionKey(source: { target: { machine: string | null }; transcript: string }): string {
+  return JSON.stringify([source.target.machine, source.transcript]);
+}
+
+/**
+ * The newest time the transcript holds in the loaded turns.
+ *
+ * @param {readonly Turn[]} turns - The conversation's turns.
+ * @returns {number | undefined} The latest start or end of any turn, in milliseconds; undefined when no turn has a time.
+ */
+export function newestTime(turns: readonly Turn[]): number | undefined {
+  let newest: number | undefined;
   for (const turn of turns) {
-    const first = turn.items[0];
-    if (first?.kind === "person") ids.push(first.id);
+    for (const time of [turn.startedAt, turn.endedAt]) if (time !== null && (newest === undefined || time > newest)) newest = time;
   }
-  return ids;
+  return newest;
+}
+
+const normalized = (text: string): string => text.replace(/\r\n/g, "\n").trim();
+
+/**
+ * What a turn's person message says; undefined when the turn has no person message, and when any part of it was left out
+ * by the reader helper: the text that is there is then not all of the message, so it cannot be compared with what was
+ * sent (it would let "ok" land on a long message that starts with "ok", and let a message with files and no text land
+ * on a body that is nothing but left-out parts).
+ */
+function personText(turn: Turn): string | undefined {
+  const first = turn.items[0];
+  if (first?.kind !== "person") return undefined;
+  let text = "";
+  for (const part of first.body) {
+    if (part.kind !== "text") return undefined;
+    text += part.text;
+  }
+  return normalized(text);
+}
+
+/** Whether the turn can be the message: it started after the baseline, and says what the message said. */
+function lands(message: PendingMessage, turn: Turn, text: string): boolean {
+  if (turn.startedAt === null) return false;
+  if (message.baseline === undefined ? turn.startedAt < message.at - EMPTY_WINDOW_SLACK_MS : turn.startedAt <= message.baseline) return false;
+  const draft = normalized(message.text);
+  if (message.files.length === 0) return text === draft;
+  return text !== "" && text.startsWith(draft);
 }
 
 /**
- * The id of the conversation's newest person item.
+ * Which pending messages have landed in the turns, and on which person message. Pure: it changes nothing it is given and
+ * answers the same for the same arguments. The messages are taken oldest first, and each person message lands at most
+ * one of them, so two equal messages need two person messages.
  *
- * @param {readonly Turn[]} turns - The conversation's turns, oldest first.
- * @returns {string | undefined} The id of the person item of the last turn that has one; undefined when none has.
+ * @param {readonly PendingMessage[]} messages - The pending messages, oldest first.
+ * @param {readonly Turn[]} turns - The conversation's loaded turns.
+ * @param {ReadonlySet<string>} claimed - The ids of the person messages that already landed a message.
+ * @returns {Map<number, string>} The id of each landed message, with the id of the person message it landed on.
  */
-export function newestPersonId(turns: readonly Turn[]): string | undefined {
-  return personIds(turns).at(-1);
+export function landings(messages: readonly PendingMessage[], turns: readonly Turn[], claimed: ReadonlySet<string>): Map<number, string> {
+  const landed = new Map<number, string>();
+  const taken = new Set(claimed);
+  for (const message of messages) {
+    for (const turn of turns) {
+      const first = turn.items[0];
+      const text = personText(turn);
+      if (first === undefined || text === undefined || taken.has(first.id) || !lands(message, turn, text)) continue;
+      taken.add(first.id);
+      landed.set(message.id, first.id);
+      break;
+    }
+  }
+  return landed;
 }
 
-/** The messages one terminal waits for, oldest first, and the newest person item the conversation held at the first of them. */
-type Waiting = { after: string | undefined; messages: PendingMessage[] };
+/** One terminal's messages, oldest first (the ones past 30 s hidden); the session they were sent in; the person messages that landed one. */
+type Waiting = { session: string; messages: PendingMessage[]; claimed: Set<string> };
 
 /** The pending messages of each terminal, in the order sent. */
 export class PendingMessages {
   private readonly waiting = new Map<string, Waiting>();
+  private ids = 0;
 
   /**
-   * Adds a message just sent to the terminal after those still pending.
+   * Keeps a message at the press, after those still pending.
    *
    * @param {string} terminal - The terminal's address.
-   * @param {PendingMessage} message - What was sent.
-   * @param {string | undefined} newest - The id of the conversation's newest person item when it was sent; undefined when it held none.
+   * @param {PendingInput} message - What is being sent.
+   * @param {Shown} shown - What the chat shows at the press.
+   * @returns {number} The message's id, to withdraw it if the send fails.
    */
-  record(terminal: string, message: PendingMessage, newest: string | undefined): void {
+  record(terminal: string, message: PendingInput, shown: Shown): number {
+    this.ids += 1;
+    const kept: PendingMessage = { ...message, id: this.ids, baseline: newestTime(shown.turns) };
     const waiting = this.waiting.get(terminal);
-    if (waiting === undefined || waiting.messages.every(kept => message.at - kept.at >= EXPIRY_MS)) {
-      this.waiting.set(terminal, { after: newest, messages: [message] });
-      return;
+    if (waiting === undefined || waiting.session !== shown.session) {
+      this.waiting.set(terminal, { session: shown.session, messages: [kept], claimed: new Set() });
+    } else {
+      waiting.messages.push(kept);
     }
-    waiting.messages.push(message);
+    return kept.id;
   }
 
   /**
-   * The messages to draw at the end of the terminal's conversation, oldest first. Each person item newer than the one
-   * held at the first pending message is taken to be the oldest message that is still pending, so that message is
-   * dropped; a message typed in the terminal is taken for one too, which is the closest the transcript allows. A message
-   * that is dropped, or 30 s old, is forgotten and never comes back. When the conversation no longer holds the item the
-   * first message was sent after, it is another conversation (`/clear`, a new session) and every message is dropped.
+   * Takes back a message whose send or file copy failed.
    *
    * @param {string} terminal - The terminal's address.
-   * @param {readonly string[]} ids - The ids of the conversation's person items now, oldest first.
-   * @param {number} now - The local time, in milliseconds.
+   * @param {number} id - What `record` answered.
+   */
+  withdraw(terminal: string, id: number): void {
+    const waiting = this.waiting.get(terminal);
+    if (waiting === undefined) return;
+    waiting.messages = waiting.messages.filter(message => message.id !== id);
+    if (waiting.messages.length === 0) this.waiting.delete(terminal);
+  }
+
+  /**
+   * The messages to draw at the end of the terminal's conversation, oldest first. A message that landed is forgotten and
+   * never comes back, and so is every message of a session that has been left (`/clear`, a new session). One that is
+   * 30 s old is no longer drawn but is kept, hidden, for `CLAIM_HORIZON_MS`, to be the message a late person message
+   * lands on. The person messages that landed a message are remembered while the terminal still has one in the list, so
+   * a later look cannot land another message on them.
+   *
+   * @param {string} terminal - The terminal's address.
+   * @param {Shown} shown - What the chat shows now.
+   * @param {number} now - The local time, in milliseconds; the caller takes it once and gives it to every look of a frame.
    * @returns {PendingMessage[]} The messages; none when there is nothing to draw.
    */
-  current(terminal: string, ids: readonly string[], now: number): PendingMessage[] {
+  current(terminal: string, shown: Shown, now: number): PendingMessage[] {
     const waiting = this.waiting.get(terminal);
     if (waiting === undefined) return [];
-    const at = waiting.after === undefined ? -1 : ids.lastIndexOf(waiting.after);
-    const landed = waiting.after !== undefined && at < 0 ? waiting.messages.length : ids.length - 1 - at;
-    if (landed >= waiting.messages.length) {
+    if (waiting.session !== shown.session) {
       this.waiting.delete(terminal);
       return [];
     }
-    if (landed > 0) {
-      waiting.messages.splice(0, landed);
-      waiting.after = ids[at + landed];
-    }
-    const alive = waiting.messages.filter(message => now - message.at < EXPIRY_MS);
-    if (alive.length === 0) this.waiting.delete(terminal);
-    return alive;
+    const landed = landings(waiting.messages, shown.turns, waiting.claimed);
+    for (const item of landed.values()) waiting.claimed.add(item);
+    waiting.messages = waiting.messages.filter(message => !landed.has(message.id) && now - message.at < CLAIM_HORIZON_MS);
+    if (waiting.messages.length === 0) this.waiting.delete(terminal);
+    return waiting.messages.filter(message => now - message.at < EXPIRY_MS);
   }
 
   /** @param {ReadonlySet<string>} open - The addresses of every terminal that exists; the others' messages are dropped. */

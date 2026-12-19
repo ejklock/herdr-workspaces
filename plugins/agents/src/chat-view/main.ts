@@ -19,7 +19,7 @@ import { Composer } from "./composer.ts";
 import { drawPending, drawTurn, CONTENT_WIDTH, SPACE, type DrawEnv, type ImageEnv } from "./draw.ts";
 import { cleanImageCache, ImageStore, imageKey, type ImageSource } from "./images.ts";
 import { localMachines } from "./machines.ts";
-import { newestPersonId, personIds, type PendingMessage } from "./pending.ts";
+import { sessionKey, type PendingMessage, type Shown } from "./pending.ts";
 import { ConversationRows, Disclosure } from "./rows.ts";
 import { ScrollFollow } from "./scroll.ts";
 import { ChatSession, type SessionState } from "./session.ts";
@@ -126,6 +126,11 @@ export default class ChatView extends View {
   private fadeScheduled = false;
   /** How many pending messages the last frame drew after the turns. */
   private pendingDrawn = 0;
+  /**
+   * The local time every look at the pending messages judges by: taken once at each scroll poll, so the target the scroll
+   * area is sent to and the frame drawn after it agree on how many messages are pending when one is 30 s old between them.
+   */
+  private frameNow = Date.now();
   /** Whether the cache was cleaned: once for this chat view, when it first shows a conversation that can hold images. */
   private cacheCleaned = false;
 
@@ -166,6 +171,7 @@ export default class ChatView extends View {
       cx.notify();
     });
     cx.timer.every(SCROLL_POLL_MS, cx => {
+      this.frameNow = Date.now();
       this.syncField();
       this.followMenu(cx);
       this.watchScroll(cx);
@@ -325,7 +331,7 @@ export default class ChatView extends View {
     const state = this.session?.state();
     const terminal = this.targetTerminal();
     if (terminal === undefined || state?.kind !== "conversation") return;
-    void this.composer?.press(terminal, statusOfTerminal(terminal, statusLists()), state.shellPrefix, newestPersonId(state.turns));
+    void this.composer?.press(terminal, statusOfTerminal(terminal, statusLists()), state.shellPrefix, this.shownOf(state));
     cx.notify();
   }
 
@@ -334,7 +340,7 @@ export default class ChatView extends View {
     const state = this.session?.state();
     const terminal = this.targetTerminal();
     if (terminal === undefined || state?.kind !== "conversation") return;
-    void this.composer?.submit(terminal, statusOfTerminal(terminal, statusLists()), state.shellPrefix, newestPersonId(state.turns));
+    void this.composer?.submit(terminal, statusOfTerminal(terminal, statusLists()), state.shellPrefix, this.shownOf(state));
     cx.notify();
   }
 
@@ -424,6 +430,11 @@ export default class ChatView extends View {
     if (this.follow.pinned) this.scroll?.scroll_to_item(this.newestItem(state));
   }
 
+  /** What the pending messages are judged against: the loaded turns and which session they belong to, by its value. */
+  private shownOf(state: Extract<SessionState, { kind: "conversation" }>): Shown {
+    return { session: sessionKey(state.source), turns: state.turns };
+  }
+
   /**
    * The pending messages to draw after the turns now, in the order sent.
    *
@@ -432,7 +443,7 @@ export default class ChatView extends View {
    */
   private pendingOf(state: Extract<SessionState, { kind: "conversation" }>): PendingMessage[] {
     const terminal = this.targetTerminal();
-    return terminal === undefined ? [] : (this.composer?.pending(terminal, personIds(state.turns)) ?? []);
+    return terminal === undefined ? [] : (this.composer?.pending(terminal, this.shownOf(state), this.frameNow) ?? []);
   }
 
   /**
@@ -623,7 +634,7 @@ export default class ChatView extends View {
     const turns = this.rowModel.of(view.turns).map(turn => drawTurn(env, turn));
     const pending = this.pendingOf(view);
     this.pendingDrawn = pending.length;
-    pending.forEach((message, index) => turns.push(drawPending(env, message, index)));
+    pending.forEach(message => turns.push(drawPending(env, message)));
     const area = v_flex().id(SCROLL_AREA).size_full().items_center().px(SIDE_PADDING).pt(SPACE.large).pb(SPACE.medium).gap(SPACE.section).overflow_y_scrollbar();
     const tracked = this.scroll === undefined ? area : area.track_scroll(this.scroll);
     const content: Element[] = turns.length === 0

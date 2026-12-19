@@ -141,14 +141,14 @@ function person(env: DrawEnv, row: PersonRow): Element {
 /**
  * A message just sent that the transcript does not hold yet: the person's bubble with its text in the muted color, the
  * names of the files that went with it, and "Sending…" under it, in the column of a turn at the end of the conversation.
- * `index` is the message's place among those pending, which keeps each one's id apart.
+ * The bubble's id is the message's own, which stays while it is pending whatever lands before it.
  */
-export function drawPending(env: DrawEnv, message: PendingMessage, index: number): Element {
+export function drawPending(env: DrawEnv, message: PendingMessage): Element {
   const bubble = v_flex().max_w("100%").gap(SPACE.small - SPACE.hair).px(SPACE.large - SPACE.hair).py(SPACE.small + SPACE.hair).rounded(BUBBLE_RADIUS).bg(env.palette.get("raised"))
     .child(div().text_size(BODY_TEXT).text_color(env.palette.get("muted")).child(message.text))
     .children(message.files.length === 0 ? [] : [muted(env, message.files.join(", "), SMALL_TEXT)]);
   const sending = v_flex().items_end().gap(SPACE.hair).max_w("100%").child(bubble).child(muted(env, PENDING_LABEL, SMALL_TEXT));
-  return v_flex().id(`pending-message-${index}`).w_full().max_w(CONTENT_WIDTH)
+  return v_flex().id(`pending-message-${message.id}`).w_full().max_w(CONTENT_WIDTH)
     .child(h_flex().w_full().pl(BUBBLE_FREE_SIDE).justify_end().child(sending));
 }
 

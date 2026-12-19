@@ -1,149 +1,359 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { newestPersonId, personIds, PendingMessages, type PendingMessage } from "../../src/chat-view/pending.ts";
-import type { Turn, TurnItem } from "../../src/port/conversation.ts";
+import { landings, newestTime, PendingMessages, sessionKey, type PendingMessage, type Shown } from "../../src/chat-view/pending.ts";
+import type { Body, Turn, TurnItem } from "../../src/port/conversation.ts";
 
-// The messages just sent and not yet in the transcript: each terminal keeps a list in send order. The transcript's
-// person items newer than the newest one held at the first send are counted, and that many messages, oldest first, are
-// dropped; each message is also dropped 30 s after its own send by the local clock.
+// The messages sent from the card and not yet in the transcript. Each is kept from the press, with the newest time the
+// loaded transcript held then. It lands on a turn led by a person message with the same text that starts after that time,
+// by the transcript's own clock; each person message lands one message, the oldest first. It goes by itself 30 s after
+// the press, and when the session changes.
 
 const T = "term-1";
-const sent = (text: string, at = 1000): PendingMessage => ({ text, files: [], at });
+const SESSION = "session";
+const AT = 1_000_000;
 
-const person = (id: string): TurnItem => ({ kind: "person", id, body: [{ kind: "text", text: id }], images: [] });
+const person = (id: string, text: string): TurnItem => ({ kind: "person", id, body: [{ kind: "text", text }], images: [] });
 const agent = (id: string): TurnItem => ({ kind: "agent-text", id, body: [{ kind: "text", text: id }] });
-const turn = (id: string, items: TurnItem[]): Turn => ({ id, items, startedAt: null, endedAt: null, finished: true });
-
+const turn = (id: string, text: string, startedAt: number | null, endedAt: number | null = startedAt): Turn => ({
+  id, items: [person(id, text), agent(`${id}-a`)], startedAt, endedAt, finished: true,
+});
+const shown = (turns: Turn[], session: string = SESSION): Shown => ({ session, turns });
+const sent = (text: string, at = AT, files: string[] = []): { text: string; files: string[]; at: number } => ({ text, files, at });
 const texts = (messages: readonly PendingMessage[]): string[] => messages.map(message => message.text);
 
-describe("the messages sent and shown as pending", () => {
-  it("shows one message while the conversation's newest person item is the one it was sent after", () => {
-    const pending = new PendingMessages();
-    pending.record(T, sent("m1"), "p1");
-    assert.deepEqual(pending.current(T, ["p0", "p1"], 1000), [sent("m1")]);
-    assert.deepEqual(pending.current(T, ["p0", "p1"], 5000), [sent("m1")]);
+describe("the newest time the loaded transcript holds", () => {
+  it("is the latest start or end of any turn", () => {
+    assert.equal(newestTime([turn("a", "x", 100, 900), turn("b", "y", 500, 600)]), 900);
   });
 
-  it("shows two messages, in the order sent, when nothing has landed", () => {
-    const pending = new PendingMessages();
-    pending.record(T, sent("m1"), "p1");
-    pending.record(T, sent("m2", 1200), "p1");
-    assert.deepEqual(texts(pending.current(T, ["p1"], 1300)), ["m1", "m2"]);
+  it("leaves out the times a turn does not have", () => {
+    assert.equal(newestTime([turn("a", "x", null, null), turn("b", "y", 500, null)]), 500);
   });
 
-  it("shows only the second message once the first has landed", () => {
+  it("is undefined for an empty window and for turns with no time", () => {
+    assert.equal(newestTime([]), undefined);
+    assert.equal(newestTime([turn("a", "x", null, null)]), undefined);
+  });
+});
+
+describe("a message sent and shown as pending", () => {
+  it("is kept from the press with the newest transcript time as its baseline, and is shown", () => {
     const pending = new PendingMessages();
-    pending.record(T, sent("m1"), "p1");
-    pending.record(T, sent("m2", 1200), "p1");
-    assert.deepEqual(texts(pending.current(T, ["p1", "p2"], 1300)), ["m2"]);
-    assert.deepEqual(texts(pending.current(T, ["p1", "p2"], 1400)), ["m2"]);
+    const before = [turn("t1", "earlier", 100, 200)];
+    pending.record(T, sent("hello"), shown(before));
+    const [message] = pending.current(T, shown(before), AT + 1);
+    assert.equal(message?.text, "hello");
+    assert.equal(message?.baseline, 200);
+    assert.equal(message?.at, AT);
   });
 
-  it("shows none once both have landed, and never shows them again", () => {
+  it("lands when a turn led by a person message with the same text starts after the baseline, and never shows again", () => {
     const pending = new PendingMessages();
-    pending.record(T, sent("m1"), "p1");
-    pending.record(T, sent("m2", 1200), "p1");
-    assert.deepEqual(pending.current(T, ["p1", "p2", "p3"], 1300), []);
-    assert.deepEqual(pending.current(T, ["p1"], 1400), []);
+    const before = [turn("t1", "earlier", 100, 200)];
+    pending.record(T, sent("hello"), shown(before));
+    const after = [...before, turn("t2", "hello", 300)];
+    assert.deepEqual(pending.current(T, shown(after), AT + 1), []);
+    assert.deepEqual(pending.current(T, shown(before), AT + 2), []);
   });
 
-  it("drops the oldest message for a newer person item that was typed in the terminal", () => {
+  it("stays when a person message with other text arrives, as one typed in the terminal", () => {
     const pending = new PendingMessages();
-    pending.record(T, sent("m1"), "p1");
-    pending.record(T, sent("m2", 1200), "p1");
-    assert.deepEqual(texts(pending.current(T, ["p1", "typed-in-terminal"], 1300)), ["m2"]);
+    const before = [turn("t1", "earlier", 100, 200)];
+    pending.record(T, sent("hello"), shown(before));
+    const typed = [...before, turn("t2", "typed in the terminal", 300)];
+    assert.deepEqual(texts(pending.current(T, shown(typed), AT + 1)), ["hello"]);
   });
 
-  it("counts a person item that landed before a later message was sent", () => {
+  it("stays when a turn with the same text started at or before the baseline", () => {
     const pending = new PendingMessages();
-    pending.record(T, sent("m1"), "p1");
-    assert.deepEqual(texts(pending.current(T, ["p1", "p2"], 1100)), []);
-    pending.record(T, sent("m2", 1200), "p2");
-    assert.deepEqual(texts(pending.current(T, ["p1", "p2"], 1300)), ["m2"]);
-    assert.deepEqual(texts(pending.current(T, ["p1", "p2", "p3"], 1400)), []);
+    const before = [turn("t1", "hello", 100, 200)];
+    pending.record(T, sent("hello"), shown(before));
+    assert.deepEqual(texts(pending.current(T, shown(before), AT + 1)), ["hello"]);
+    const equal = [...before, turn("t2", "hello", 200)];
+    assert.deepEqual(texts(pending.current(T, shown(equal), AT + 2)), ["hello"]);
   });
 
-  it("is still shown when earlier turns are loaded and the newest person item is unchanged", () => {
+  it("stays when the same text is in a turn that has no start time", () => {
     const pending = new PendingMessages();
-    pending.record(T, sent("m1"), "p9");
-    const loaded = [turn("p3", [person("p3")]), turn("p9", [person("p9"), agent("a9")])];
-    assert.deepEqual(texts(pending.current(T, personIds(loaded), 1500)), ["m1"]);
-    const withEarlier = [turn("p1", [person("p1")]), ...loaded];
-    assert.deepEqual(texts(pending.current(T, personIds(withEarlier), 1600)), ["m1"]);
+    pending.record(T, sent("hello"), shown([turn("t1", "earlier", 100, 200)]));
+    const unknown = [turn("t1", "earlier", 100, 200), turn("t2", "hello", null, null)];
+    assert.deepEqual(texts(pending.current(T, shown(unknown), AT + 1)), ["hello"]);
   });
 
-  it("is dropped when the first person item appears after a send into a conversation that held none", () => {
+  it("matches the text after trimming and turning CRLF into LF, on both sides", () => {
     const pending = new PendingMessages();
-    pending.record(T, sent("m1"), undefined);
-    assert.deepEqual(texts(pending.current(T, [], 1500)), ["m1"]);
-    assert.deepEqual(pending.current(T, ["p1"], 2000), []);
+    pending.record(T, sent("first\r\nsecond\r\n"), shown([]));
+    assert.deepEqual(pending.current(T, shown([turn("t1", "  first\nsecond", AT)]), AT + 1), []);
   });
 
-  it("keeps each message for 30 s from its own send: shown at 29.9 s, dropped at 30 s", () => {
+  it("does not land on a later message that only starts with its text", () => {
     const pending = new PendingMessages();
-    pending.record(T, sent("m1", 1000), "p1");
-    pending.record(T, sent("m2", 11_000), "p1");
-    assert.deepEqual(texts(pending.current(T, ["p1"], 1000 + 29_900)), ["m1", "m2"]);
-    assert.deepEqual(texts(pending.current(T, ["p1"], 1000 + 30_000)), ["m2"]);
-    assert.deepEqual(texts(pending.current(T, ["p1"], 11_000 + 29_900)), ["m2"]);
-    assert.deepEqual(pending.current(T, ["p1"], 11_000 + 30_000), []);
+    pending.record(T, sent("ok"), shown([turn("t1", "earlier", 100, 200)]));
+    const later = [turn("t1", "earlier", 100, 200), turn("t2", "ok, and then the tests", 300)];
+    assert.deepEqual(texts(pending.current(T, shown(later), AT + 1)), ["ok"]);
   });
 
-  it("starts a list of its own for a send made after every earlier message has expired", () => {
+  it("stays when earlier turns are loaded in front, whatever their text", () => {
     const pending = new PendingMessages();
-    pending.record(T, sent("old", 1000), "p1");
-    pending.record(T, sent("new", 40_000), "p5");
-    assert.deepEqual(texts(pending.current(T, ["p1", "p5"], 40_100)), ["new"]);
+    const window = [turn("t5", "latest", 5000, 5100)];
+    pending.record(T, sent("hello"), shown(window));
+    const withEarlier = [turn("t1", "hello", 1000, 1100), turn("t2", "hello", 2000, 2100), ...window];
+    assert.deepEqual(texts(pending.current(T, shown(withEarlier), AT + 1)), ["hello"]);
   });
 
-  it("drops every message when the newest person item changes to one the conversation did not hold, as /clear or a new session does", () => {
+  it("lands by the transcript's clock alone, whether the agent's clock is an hour ahead or behind", () => {
+    for (const skew of [3_600_000, -3_600_000]) {
+      const pending = new PendingMessages();
+      const before = [turn("t1", "earlier", AT + skew - 5000, AT + skew - 4000)];
+      pending.record(T, sent("hello"), shown(before));
+      assert.deepEqual(texts(pending.current(T, shown(before), AT + 1)), ["hello"]);
+      const landed = [...before, turn("t2", "hello", AT + skew + 100)];
+      assert.deepEqual(pending.current(T, shown(landed), AT + 2), []);
+    }
+  });
+});
+
+describe("a message sent into an empty window", () => {
+  it("lands on the first turn with its text that starts when it was sent", () => {
     const pending = new PendingMessages();
-    pending.record(T, sent("m1"), "p5");
-    pending.record(T, sent("m2", 1200), "p5");
-    assert.deepEqual(pending.current(T, ["q1"], 1300), []);
-    assert.deepEqual(pending.current(T, ["p5"], 1400), []);
+    pending.record(T, sent("hello"), shown([]));
+    assert.deepEqual(texts(pending.current(T, shown([]), AT + 1)), ["hello"]);
+    assert.deepEqual(pending.current(T, shown([turn("t1", "hello", AT + 500)]), AT + 2), []);
   });
 
-  it("drops every message when the conversation holds no person item any more", () => {
+  it("stays when older turns with the same text are loaded, which started before the press", () => {
     const pending = new PendingMessages();
-    pending.record(T, sent("m1"), "p5");
-    assert.deepEqual(pending.current(T, [], 1300), []);
+    pending.record(T, sent("hello"), shown([]));
+    const older = [turn("t1", "hello", AT - 3_600_000), turn("t2", "hello", AT - 7_200_000)];
+    assert.deepEqual(texts(pending.current(T, shown(older), AT + 1)), ["hello"]);
   });
 
-  it("is kept apart for each terminal", () => {
+  it("takes a turn that started up to five minutes before the press, for an agent whose clock runs a little behind", () => {
     const pending = new PendingMessages();
-    pending.record("a", sent("for a"), "pa");
-    pending.record("b", sent("for b"), "pb");
-    assert.deepEqual(pending.current("a", ["pa", "pa2"], 1100), []);
-    assert.deepEqual(texts(pending.current("b", ["pb"], 1100)), ["for b"]);
-    assert.deepEqual(pending.current("c", [], 1100), []);
+    pending.record(T, sent("hello"), shown([]));
+    assert.deepEqual(pending.current(T, shown([turn("t1", "hello", AT - 299_000)]), AT + 1), []);
+    const late = new PendingMessages();
+    late.record(T, sent("hello"), shown([]));
+    assert.deepEqual(texts(late.current(T, shown([turn("t1", "hello", AT - 301_000)]), AT + 1)), ["hello"]);
+  });
+});
+
+describe("a person message with a part the reader left out", () => {
+  const left = { kind: "elided", line: 0, start: 0, end: 100, bytes: 100 } as const;
+  const withLeftOut = (id: string, parts: Body, startedAt: number): Turn => ({
+    id, items: [{ kind: "person", id, body: parts, images: [] }, agent(`${id}-a`)], startedAt, endedAt: startedAt, finished: true,
+  });
+
+  it("matches no message, since the text that is there is not all of it", () => {
+    const pending = new PendingMessages();
+    pending.record(T, sent("ok"), shown([]));
+    const long = [withLeftOut("t1", [{ kind: "text", text: "ok" }, left], AT + 10)];
+    assert.deepEqual(texts(pending.current(T, shown(long), AT + 20)), ["ok"]);
+  });
+
+  it("is not taken by a message with files and no text, which would match any text, an empty one too", () => {
+    const pending = new PendingMessages();
+    pending.record(T, sent("", AT, ["a.png"]), shown([]));
+    const hidden = [withLeftOut("t1", [left], AT + 10), withLeftOut("t2", [], AT + 20)];
+    assert.deepEqual(pending.current(T, shown(hidden), AT + 30).map(message => message.files), [["a.png"]]);
+  });
+});
+
+describe("a slash command sent from the card", () => {
+  it("lands on the person message Claude Code writes for it, which holds the command as typed", () => {
+    const pending = new PendingMessages();
+    pending.record(T, sent("/review main"), shown([turn("t1", "earlier", 100, 200)]));
+    assert.deepEqual(pending.current(T, shown([turn("t1", "earlier", 100, 200), turn("t2", "/review main", AT + 5)]), AT + 10), []);
+  });
+});
+
+describe("messages sent one after another", () => {
+  it("are shown in the order sent while nothing has landed", () => {
+    const pending = new PendingMessages();
+    const before = [turn("t1", "earlier", 100, 200)];
+    pending.record(T, sent("m1"), shown(before));
+    pending.record(T, sent("m2", AT + 200), shown(before));
+    assert.deepEqual(texts(pending.current(T, shown(before), AT + 300)), ["m1", "m2"]);
+  });
+
+  it("leave m2 shown when m1 lands while m2 is being sent, with different text", () => {
+    const pending = new PendingMessages();
+    const before = [turn("t1", "earlier", 100, 200)];
+    pending.record(T, sent("m1"), shown(before));
+    pending.record(T, sent("m2", AT + 200), shown(before));
+    const m1Landed = [...before, turn("t2", "m1", 300)];
+    assert.deepEqual(texts(pending.current(T, shown(m1Landed), AT + 300)), ["m2"]);
+    assert.deepEqual(pending.current(T, shown([...m1Landed, turn("t3", "m2", 400)]), AT + 400), []);
+  });
+
+  it("leave m2 shown when m1 lands while m2 is being sent, with the same text", () => {
+    const pending = new PendingMessages();
+    const before = [turn("t1", "earlier", 100, 200)];
+    pending.record(T, sent("ok"), shown(before));
+    pending.record(T, sent("ok", AT + 200), shown(before));
+    const oneLanded = [...before, turn("t2", "ok", 300)];
+    assert.equal(pending.current(T, shown(oneLanded), AT + 300).length, 1);
+  });
+
+  it("show exactly one of two with equal text after one landed, over three evaluations", () => {
+    const pending = new PendingMessages();
+    const before = [turn("t1", "earlier", 100, 200)];
+    pending.record(T, sent("ok"), shown(before));
+    pending.record(T, sent("ok", AT + 200), shown(before));
+    const oneLanded = [...before, turn("t2", "ok", 300)];
+    for (const now of [AT + 300, AT + 400, AT + 500]) assert.equal(pending.current(T, shown(oneLanded), now).length, 1);
+    assert.deepEqual(pending.current(T, shown([...oneLanded, turn("t3", "ok", 600)]), AT + 600), []);
+  });
+
+  it("take each person message for one message only, the oldest first", () => {
+    const entries = [
+      { id: 1, text: "ok", files: [], at: AT, baseline: 200 },
+      { id: 2, text: "ok", files: [], at: AT + 1, baseline: 200 },
+    ];
+    const turns = [turn("t2", "ok", 300), turn("t3", "ok", 400)];
+    assert.deepEqual([...landings(entries, turns, new Set())], [[1, "t2"], [2, "t3"]]);
+    assert.deepEqual([...landings(entries, turns.slice(0, 1), new Set())], [[1, "t2"]]);
+    assert.deepEqual([...landings(entries, turns, new Set(["t2"]))], [[1, "t3"]]);
+  });
+});
+
+describe("a message sent with files", () => {
+  it("lands on a message that starts with its text, the paths after it being the agent's to write", () => {
+    const pending = new PendingMessages();
+    pending.record(T, sent("Compare these", AT, ["a.png"]), shown([]));
+    const landed = [turn("t1", "Compare these\n\n/home/me/a.png", AT + 10)];
+    assert.deepEqual(pending.current(T, shown(landed), AT + 20), []);
+  });
+
+  it("does not land on a message that does not start with its text", () => {
+    const pending = new PendingMessages();
+    pending.record(T, sent("Compare these", AT, ["a.png"]), shown([]));
+    const other = [turn("t1", "Look at /home/me/a.png", AT + 10)];
+    assert.deepEqual(texts(pending.current(T, shown(other), AT + 20)), ["Compare these"]);
+  });
+
+  it("lands, with no text at all, on the first person message after the baseline that no other claimed", () => {
+    const pending = new PendingMessages();
+    const before = [turn("t1", "earlier", 100, 200)];
+    pending.record(T, sent("", AT, ["a.png"]), shown(before));
+    pending.record(T, sent("", AT + 1, ["b.png"]), shown(before));
+    const one = [...before, turn("t2", "/home/me/a.png", 300)];
+    assert.deepEqual(pending.current(T, shown(one), AT + 10).map(message => message.files), [["b.png"]]);
+    assert.deepEqual(pending.current(T, shown([...one, turn("t3", "/home/me/b.png", 400)]), AT + 20), []);
+  });
+});
+
+describe("how long a message is kept", () => {
+  it("is 30 s from its own press: shown at 29.9 s, dropped at 30 s", () => {
+    const pending = new PendingMessages();
+    pending.record(T, sent("m1", 1000), shown([]));
+    pending.record(T, sent("m2", 11_000), shown([]));
+    assert.deepEqual(texts(pending.current(T, shown([]), 1000 + 29_900)), ["m1", "m2"]);
+    assert.deepEqual(texts(pending.current(T, shown([]), 1000 + 30_000)), ["m2"]);
+    assert.deepEqual(texts(pending.current(T, shown([]), 11_000 + 29_900)), ["m2"]);
+    assert.deepEqual(pending.current(T, shown([]), 11_000 + 30_000), []);
+  });
+
+  it("leaves another message alone when one lands after it expired, even with the same text", () => {
+    const pending = new PendingMessages();
+    pending.record(T, sent("ok", 1000), shown([]));
+    const second = pending.record(T, sent("ok", 20_000), shown([]));
+    assert.deepEqual(pending.current(T, shown([]), 31_000).map(message => message.id), [second]);
+    assert.deepEqual(pending.current(T, shown([turn("t1", "ok", 31_500)]), 31_600).map(message => message.id), [second]);
+    assert.deepEqual(pending.current(T, shown([turn("t1", "ok", 31_500)]), 31_700).map(message => message.id), [second]);
+  });
+
+  it("keeps an expired message as the one a late person message lands on for ten minutes, and no longer", () => {
+    const pending = new PendingMessages();
+    const within = new PendingMessages();
+    within.record(T, sent("ok", 1000), shown([]));
+    within.record(T, sent("ok", 590_000), shown([]));
+    assert.equal(within.current(T, shown([]), 592_000).length, 1);
+    assert.equal(within.current(T, shown([turn("t1", "ok", 600_500)]), 599_000).length, 1);
+
+    const beyond = new PendingMessages();
+    beyond.record(T, sent("ok", 1000), shown([]));
+    beyond.record(T, sent("ok", 590_000), shown([]));
+    assert.equal(beyond.current(T, shown([]), 601_000).length, 1);
+    assert.deepEqual(beyond.current(T, shown([turn("t1", "ok", 600_500)]), 601_100), []);
+  });
+});
+
+describe("a message when the session changes", () => {
+  it("is dropped with every other of its terminal, and does not come back", () => {
+    const pending = new PendingMessages();
+    pending.record(T, sent("m1"), shown([]));
+    pending.record(T, sent("m2", AT + 1), shown([]));
+    assert.deepEqual(pending.current(T, shown([], "after /clear"), AT + 2), []);
+    assert.deepEqual(pending.current(T, shown([], SESSION), AT + 3), []);
+  });
+
+  it("leaves the messages of another terminal alone", () => {
+    const pending = new PendingMessages();
+    pending.record("a", sent("for a"), shown([], "a"));
+    pending.record("b", sent("for b"), shown([], "b"));
+    assert.deepEqual(pending.current("a", shown([], "a-new"), AT + 1), []);
+    assert.equal(pending.current("b", shown([], "b"), AT + 1).length, 1);
+  });
+});
+
+describe("which session a source is", () => {
+  const source = (transcript: string, machine: string | null = null): { target: { terminal: string; machine: string | null; local: boolean }; transcript: string } => ({
+    target: { terminal: "t1", machine, local: machine === null },
+    transcript,
+  });
+
+  it("is told by its transcript and machine, whichever object carries them", () => {
+    assert.equal(sessionKey(source("/x/a.jsonl")), sessionKey(source("/x/a.jsonl")));
+    assert.notEqual(sessionKey(source("/x/a.jsonl")), sessionKey(source("/x/b.jsonl")));
+    assert.notEqual(sessionKey(source("/x/a.jsonl")), sessionKey(source("/x/a.jsonl", "remote")));
+  });
+
+  it("keeps a message when the chat is shown again with a new source object of the same transcript, and drops it for another transcript", () => {
+    const pending = new PendingMessages();
+    pending.record(T, sent("hi"), shown([], sessionKey(source("/x/a.jsonl"))));
+    assert.equal(pending.current(T, shown([], sessionKey(source("/x/a.jsonl"))), AT + 1).length, 1);
+    assert.deepEqual(pending.current(T, shown([], sessionKey(source("/x/b.jsonl"))), AT + 2), []);
+  });
+});
+
+describe("a message that was withdrawn or whose terminal closed", () => {
+  it("is gone when the send failed", () => {
+    const pending = new PendingMessages();
+    const first = pending.record(T, sent("m1"), shown([]));
+    pending.record(T, sent("m2", AT + 1), shown([]));
+    pending.withdraw(T, first);
+    assert.deepEqual(texts(pending.current(T, shown([]), AT + 2)), ["m2"]);
   });
 
   it("is forgotten for a terminal that no longer exists", () => {
     const pending = new PendingMessages();
-    pending.record("a", sent("m1"), "p1");
-    pending.record("b", sent("m1"), "p1");
+    pending.record("a", sent("m1"), shown([]));
+    pending.record("b", sent("m1"), shown([]));
     pending.forgetClosed(new Set(["b"]));
-    assert.deepEqual(pending.current("a", ["p1"], 1100), []);
-    assert.equal(pending.current("b", ["p1"], 1100).length, 1);
+    assert.deepEqual(pending.current("a", shown([]), AT + 1), []);
+    assert.equal(pending.current("b", shown([]), AT + 1).length, 1);
+  });
+
+  it("is given an id of its own, which does not change while it is pending", () => {
+    const pending = new PendingMessages();
+    const first = pending.record(T, sent("same"), shown([]));
+    const second = pending.record(T, sent("same"), shown([]));
+    assert.notEqual(first, second);
+    assert.deepEqual(pending.current(T, shown([]), AT + 1).map(message => message.id), [first, second]);
+    assert.deepEqual(pending.current(T, shown([]), AT + 2).map(message => message.id), [first, second]);
   });
 });
 
-describe("the person items of a conversation", () => {
-  it("are the person item of each turn that has one, oldest first", () => {
-    const turns = [turn("p1", [person("p1")]), turn("a2", [agent("a2")]), turn("p3", [person("p3"), agent("a3")])];
-    assert.deepEqual(personIds(turns), ["p1", "p3"]);
-  });
-
-  it("are none for a conversation without a person item", () => {
-    assert.deepEqual(personIds([]), []);
-    assert.deepEqual(personIds([turn("a1", [agent("a1")])]), []);
-  });
-
-  it("have the newest one as the person item of the last turn that has one", () => {
-    const turns = [turn("p1", [person("p1")]), turn("p2", [person("p2"), agent("a2")])];
-    assert.equal(newestPersonId(turns), "p2");
-    assert.equal(newestPersonId([turn("p1", [person("p1")]), turn("a2", [agent("a2")])]), "p1");
-    assert.equal(newestPersonId([]), undefined);
+describe("which messages have landed, as a pure function", () => {
+  it("answers the same three times and changes nothing it is given", () => {
+    const entries = Object.freeze([Object.freeze({ id: 1, text: "ok", files: [], at: AT, baseline: 200 })]);
+    const turns = Object.freeze([turn("t2", "ok", 300)]);
+    const claimed: ReadonlySet<string> = new Set();
+    const first = [...landings(entries, turns, claimed)];
+    assert.deepEqual(first, [[1, "t2"]]);
+    assert.deepEqual([...landings(entries, turns, claimed)], first);
+    assert.deepEqual([...landings(entries, turns, claimed)], first);
+    assert.equal(claimed.size, 0);
   });
 });

@@ -3,7 +3,7 @@
 // (`hc`, the files, the clock) is a fake in its tests and the view only draws what `card()` says.
 import { landedPath } from "../helper/runner.ts";
 import { addAttachment, messageOf, removeAttachment, type Attachment } from "./attachments.ts";
-import { PendingMessages, type PendingMessage } from "./pending.ts";
+import { PendingMessages, type PendingMessage, type Shown } from "./pending.ts";
 import type { Status } from "./state.ts";
 
 /** What `hc` answered: its exit code and what it printed. */
@@ -212,38 +212,40 @@ export class Composer {
    * terminal. Does nothing when the button is disabled, which includes shell mode with files attached: a shell command
    * has no way to carry files. A send first copies each file beside a terminal of another
    * machine, one after the other, and sends nothing if a copy fails. A send that worked clears the draft (unless more
-   * was typed meanwhile), the files it carried and shell mode, and keeps the message as pending (see `pending`) unless
-   * it went as a shell command; a press that failed keeps the draft and the files and records why.
+   * was typed meanwhile), the files it carried and shell mode; a press that failed keeps the draft and the files and
+   * records why. A message that is not a shell command is kept as pending from the press (see `pending`) and taken back
+   * if the copies or the send fail.
    *
    * @param {string} terminal - The terminal's address.
    * @param {Status | undefined} status - The agent's status; undefined when it reports none.
    * @param {string} shellPrefix - What the agent expects before a shell command, put before the message in shell mode.
-   * @param {string | undefined} newestPersonId - The id of the conversation's newest person item at the press; undefined when it holds none.
+   * @param {Shown | undefined} shown - What the chat shows at the press; with none the message is not kept as pending.
    * @returns {Promise<void>} Settles when the press has ended; never rejects.
    */
-  async press(terminal: string, status: Status | undefined, shellPrefix: string, newestPersonId?: string): Promise<void> {
+  async press(terminal: string, status: Status | undefined, shellPrefix: string, shown?: Shown): Promise<void> {
     const card = this.card(terminal, status);
     if (!card.enabled) return;
     const entry = this.entry(terminal);
     this.inFlight.add(terminal);
     entry.error = undefined;
     this.deps.changed();
-    const failure = card.button === "stop" ? await this.run(["interrupt", terminal]) : await this.send(terminal, entry, card.shell ? shellPrefix : undefined, newestPersonId);
+    const failure = card.button === "stop" ? await this.run(["interrupt", terminal]) : await this.send(terminal, entry, card.shell ? shellPrefix : undefined, shown);
     this.inFlight.delete(terminal);
     entry.error = failure;
     this.deps.changed();
   }
 
   /**
-   * The messages just sent to the terminal that the transcript does not hold yet, to draw at the end of its
-   * conversation, in the order they were sent.
+   * The messages sent from the card to the terminal that the transcript does not hold yet, to draw at the end of its
+   * conversation, in the order pressed.
    *
    * @param {string} terminal - The terminal's address.
-   * @param {readonly string[]} personIds - The ids of the conversation's person items now, oldest first.
-   * @returns {PendingMessage[]} The messages; none when nothing was sent, the transcript holds them by now or they are 30 s old.
+   * @param {Shown} shown - What the chat shows now.
+   * @param {number} now - The local time to judge by; the view takes it once for a frame so every look of the frame agrees. Defaults to the clock's now.
+   * @returns {PendingMessage[]} The messages; none when nothing was sent, the transcript holds them by now, they are 30 s old or the session changed.
    */
-  pending(terminal: string, personIds: readonly string[]): PendingMessage[] {
-    return this.awaiting.current(terminal, personIds, this.deps.now());
+  pending(terminal: string, shown: Shown, now: number = this.deps.now()): PendingMessage[] {
+    return this.awaiting.current(terminal, shown, now);
   }
 
   /**
@@ -253,12 +255,12 @@ export class Composer {
    * @param {string} terminal - The terminal's address.
    * @param {Status | undefined} status - The agent's status; undefined when it reports none.
    * @param {string} shellPrefix - What the agent expects before a shell command, put before the message in shell mode.
-   * @param {string | undefined} newestPersonId - The id of the conversation's newest person item at the press; undefined when it holds none.
+   * @param {Shown | undefined} shown - What the chat shows at the press; with none the message is not kept as pending.
    * @returns {Promise<void>} Settles when the send has ended; never rejects.
    */
-  async submit(terminal: string, status: Status | undefined, shellPrefix: string, newestPersonId?: string): Promise<void> {
+  async submit(terminal: string, status: Status | undefined, shellPrefix: string, shown?: Shown): Promise<void> {
     if (this.card(terminal, status).button !== "send") return;
-    await this.press(terminal, status, shellPrefix, newestPersonId);
+    await this.press(terminal, status, shellPrefix, shown);
   }
 
   /**
@@ -294,26 +296,35 @@ export class Composer {
 
   /**
    * Sends the draft and the files, and on success clears what went. The `--` ends `hc`'s options, so a message that
-   * starts with a dash is text and never an option. A message that is not a shell command is kept as pending.
+   * starts with a dash is text and never an option. A message that is not a shell command is kept as pending from the
+   * start, before the copies and the send, so the chat shows it at once.
    *
    * @param {string | undefined} shellPrefix - What goes before a shell command; undefined when the message is not one.
-   * @param {string | undefined} newestPersonId - The id of the conversation's newest person item at the press.
+   * @param {Shown | undefined} shown - What the chat shows at the press.
    * @returns {Promise<string | undefined>} Why it failed; undefined when it worked.
    */
-  private async send(terminal: string, entry: Entry, shellPrefix: string | undefined, newestPersonId: string | undefined): Promise<string | undefined> {
+  private async send(terminal: string, entry: Entry, shellPrefix: string | undefined, shown: Shown | undefined): Promise<string | undefined> {
     const sent = entry.draft;
     const files = entry.chips;
-    const landed = await this.landed(terminal, files);
-    if ("failure" in landed) return landed.failure;
-    const failure = await this.run(["send", terminal, "--", `${shellPrefix ?? ""}${messageOf(sent, landed.paths)}`]);
-    if (failure !== undefined) return failure;
-    if (shellPrefix === undefined) {
-      this.awaiting.record(terminal, { text: sent.trimEnd(), files: files.map(file => file.name), at: this.deps.now() }, newestPersonId);
+    const pending = shellPrefix === undefined && shown !== undefined
+      ? this.awaiting.record(terminal, { text: sent.trimEnd(), files: files.map(file => file.name), at: this.deps.now() }, shown)
+      : undefined;
+    const failure = await this.deliver(terminal, sent, files, shellPrefix);
+    if (failure !== undefined) {
+      if (pending !== undefined) this.awaiting.withdraw(terminal, pending);
+      return failure;
     }
     if (entry.draft === sent) entry.draft = "";
     entry.chips = entry.chips.filter(chip => !files.includes(chip));
     entry.shell = false;
     return undefined;
+  }
+
+  /** Copies the files where the agent can read them, then sends the message; why that failed, or undefined when it worked. */
+  private async deliver(terminal: string, sent: string, files: readonly Attachment[], shellPrefix: string | undefined): Promise<string | undefined> {
+    const landed = await this.landed(terminal, files);
+    if ("failure" in landed) return landed.failure;
+    return this.run(["send", terminal, "--", `${shellPrefix ?? ""}${messageOf(sent, landed.paths)}`]);
   }
 
   /** Where the agent of the terminal can read each file: the original path on this computer, else the copy beside the terminal. */
