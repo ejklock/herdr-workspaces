@@ -1959,14 +1959,39 @@ test("monogram: a leading emoji or space is skipped", () => {
   assert.equal(lib.monogram("🚀 api"), "A");
   assert.equal(lib.monogram("  api"), "A");
   assert.equal(lib.monogram("🚀 herdr workspaces"), "HW");
-  assert.equal(lib.monogram("🚀"), "?");
 });
 
 test("monogram: a word with no letter or digit is not counted, and each word's leading symbols are skipped", () => {
   assert.equal(lib.monogram("herdr - main"), "HM");
   assert.equal(lib.monogram("web 🚀"), "W");
   assert.equal(lib.monogram("api-v2 (old)"), "AO");
-  assert.equal(lib.monogram("- + *"), "?");
+});
+
+test("monogram: a name with no letter or digit shows its first visible character, a space before it skipped", () => {
+  assert.equal(lib.monogram("~"), "~");
+  assert.equal(lib.monogram("  ~"), "~");
+  assert.equal(lib.monogram("- + *"), "-");
+  assert.equal(lib.monogram("~ ~"), "~");
+});
+
+test("monogram: a name with a letter or digit after leading symbols keeps the letters rule", () => {
+  assert.equal(lib.monogram("  ~/x"), "X");
+  assert.equal(lib.monogram("~/herdr workspaces"), "HW");
+});
+
+test("monogram: an empty name or one of only spaces is still a question mark", () => {
+  assert.equal(lib.monogram(""), "?");
+  assert.equal(lib.monogram("   "), "?");
+  assert.equal(lib.monogram("\t\n"), "?");
+  assert.equal(lib.monogram(null), "?");
+});
+
+test("monogram: an emoji as the whole name shows as one whole character, never half a surrogate pair", () => {
+  assert.equal(lib.monogram("🚀"), "🚀");
+  assert.equal(lib.monogram("🚀🚀"), "🚀");
+  assert.equal(lib.monogram(" 🚀 "), "🚀");
+  assert.equal(lib.monogram("👨‍👩‍👧"), "👨‍👩‍👧");
+  assert.equal(lib.monogram("🇧🇷"), "🇧🇷");
 });
 
 test("status look: each status has its icon, theme key and label, and an unknown one looks idle", () => {
@@ -2053,4 +2078,71 @@ test("badge fill: no stored color, or a name that is neither a hue nor a theme k
   assert.equal(lib.badgeFill(undefined, theme), "#22a99a");
   assert.equal(lib.badgeFill("", theme), "#22a99a");
   assert.equal(lib.badgeFill("no-such-color", theme), "#22a99a");
+});
+
+const repoGit = (over = {}) => ({ name: "web", branch: "feat/cards", ahead: 0, behind: 0, repo: '[null,"/root/web/.git"]', linked: false, ...over });
+const coreList = [{ name: "base-digital", target: "sh -c" }, { name: "vps", target: "ssh vps" }];
+
+test("space card footer: a space of this computer shows the monitor icon alone, This computer in its tooltip", () => {
+  const here = { label: "This computer", icon: "monitor", here: true };
+  assert.deepEqual(lib.spaceCardFooter({ name: "web", machine: null }, { folder: "/root/web" }).machine, here);
+  assert.deepEqual(lib.spaceCardFooter({ name: "web" }, { folder: "/root/web", machines: coreList }).machine, here);
+});
+
+test("space card footer: a space on a core run on this computer by sh -c shows the monitor icon and the core's name", () => {
+  assert.deepEqual(lib.spaceCardFooter({ name: "web", machine: "base-digital" }, { machines: coreList }).machine, { label: "base-digital", icon: "monitor", here: false });
+});
+
+test("space card footer: a space on another machine shows the server icon and the machine's name, listed or not", () => {
+  const vps = { label: "vps", icon: "server", here: false };
+  assert.deepEqual(lib.spaceCardFooter({ name: "web", machine: "vps" }, { machines: coreList }).machine, vps);
+  assert.deepEqual(lib.spaceCardFooter({ name: "web", machine: "vps" }, {}).machine, vps);
+});
+
+test("space card footer: the folder is the base name of the space's place, a trailing slash ignored", () => {
+  assert.equal(lib.spaceCardFooter({ name: "web" }, { folder: "/root/work/web" }).folder, "web");
+  assert.equal(lib.spaceCardFooter({ name: "web" }, { folder: "/root/work/web//" }).folder, "web");
+});
+
+test("space card footer: a space with no folder, or at the root, has no folder part", () => {
+  for (const folder of [undefined, "", "/"]) assert.equal(lib.spaceCardFooter({ name: "web" }, { folder }).folder, undefined);
+});
+
+test("space card footer: main and master show as any other branch", () => {
+  assert.equal(lib.spaceCardFooter({ name: "web" }, { git: repoGit({ branch: "main" }) }).branch, "main");
+  assert.equal(lib.spaceCardFooter({ name: "web" }, { git: repoGit({ branch: "master" }) }).branch, "master");
+  assert.equal(lib.spaceCardFooter({ name: "web" }, { git: repoGit() }).branch, "feat/cards");
+});
+
+test("space card footer: a clean branch shows no counts; 2 ahead and 1 behind both; 0 ahead and 3 behind only the behind", () => {
+  const counts = (over) => {
+    const { ahead, behind } = lib.spaceCardFooter({ name: "web" }, { git: repoGit(over) });
+    return [ahead, behind];
+  };
+  assert.deepEqual(counts({}), [0, 0]);
+  assert.deepEqual(counts({ ahead: 2, behind: 1 }), [2, 1]);
+  assert.deepEqual(counts({ ahead: 0, behind: 3 }), [0, 3]);
+  assert.deepEqual(counts({ ahead: 4, behind: 0 }), [4, 0]);
+});
+
+test("space card footer: a folder that is no repo, or whose git is not read yet, has the folder alone", () => {
+  for (const git of [null, undefined]) {
+    const footer = lib.spaceCardFooter({ name: "docs" }, { git, folder: "/root/docs" });
+    assert.deepEqual([footer.branch, footer.ahead, footer.behind, footer.place], [undefined, 0, 0, "docs"]);
+  }
+});
+
+test("space card footer: a detached head reads detached, as git status reports it or with no branch at all", () => {
+  assert.equal(lib.spaceCardFooter({ name: "web" }, { git: repoGit({ branch: "(detached)" }) }).branch, "detached");
+  assert.equal(lib.spaceCardFooter({ name: "web" }, { git: repoGit({ branch: null }) }).branch, "detached");
+});
+
+test("space card footer: folder and branch are one text joined with a middle dot, so a long pair is cut at its end, the branch first", () => {
+  const long = "feature/a-very-long-branch-name-that-does-not-fit-the-card";
+  assert.equal(lib.spaceCardFooter({ name: "web" }, { git: repoGit({ branch: long }), folder: "/root/web" }).place, `web · ${long}`);
+  assert.equal(lib.spaceCardFooter({ name: "web" }, { git: repoGit(), folder: "" }).place, "feat/cards");
+});
+
+test("space card footer: the badge letters are the monogram of the space's name, as its agents' cards show", () => {
+  for (const name of ["herdr workspaces", "api", "🚀 api", "~", "🚀", ""]) assert.equal(lib.spaceCardFooter({ name }, {}).badge, lib.monogram(name));
 });
