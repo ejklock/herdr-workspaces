@@ -23,6 +23,8 @@ type Setup = {
   timers: { milliseconds: number; action: () => void }[];
   /** What the file picker answers: the chosen paths, null when the person cancels, or why it could not open. */
   picker: { next: string[] | null | Error };
+  /** The local time the composer reads, in milliseconds. */
+  clock: { now: number };
 };
 
 function setup(): Setup {
@@ -33,7 +35,9 @@ function setup(): Setup {
   const place: Setup["place"] = { local: true };
   const timers: Setup["timers"] = [];
   const picker: Setup["picker"] = { next: null };
+  const clock: Setup["clock"] = { now: 1000 };
   const composer = new Composer({
+    now: () => clock.now,
     pickFiles: async () => {
       if (picker.next instanceof Error) throw picker.next;
       return picker.next;
@@ -49,7 +53,7 @@ function setup(): Setup {
     after: (milliseconds, action) => void timers.push({ milliseconds, action }),
     changed: () => void (changed += 1),
   });
-  return { composer, calls, changes: () => changed, answer, sizes, place, timers, picker };
+  return { composer, calls, changes: () => changed, answer, sizes, place, timers, picker, clock };
 }
 
 /** An `hc` that copies each file to `/landed/<name>` and accepts any send, as it does for a terminal of another machine. */
@@ -744,5 +748,106 @@ describe("sending files", () => {
     assert.deepEqual(names(composer, "t1"), ["a.txt"]);
     assert.equal(composer.draft("t1"), "hi");
     assert.equal(composer.card("t1", "idle").error, "terminal gone");
+  });
+});
+
+describe("the messages shown as pending after a send", () => {
+  it("are the text and the file names of a send that worked, after the newest person item held at the press", async () => {
+    const { composer, clock } = setup();
+    composer.edit("t1", "Compare these");
+    await composer.attach("t1", ["/home/me/a.png", "/home/me/b.txt"]);
+    clock.now = 4000;
+    await composer.press("t1", "idle", BANG, "p7");
+    assert.deepEqual(composer.pending("t1", ["p6", "p7"]), [{ text: "Compare these", files: ["a.png", "b.txt"], at: 4000 }]);
+  });
+
+  it("have no line break or space at their end, as the transcript holds the message the agent received", async () => {
+    const { composer } = setup();
+    composer.edit("t1", "first\nsecond\n");
+    await composer.press("t1", "idle", BANG, "p7");
+    assert.equal(composer.pending("t1", ["p7"])[0]?.text, "first\nsecond");
+  });
+
+  it("are recorded with no person item when the conversation held none", async () => {
+    const { composer } = setup();
+    composer.edit("t1", "hi");
+    await composer.submit("t1", "idle", BANG);
+    assert.deepEqual(composer.pending("t1", []), [{ text: "hi", files: [], at: 1000 }]);
+  });
+
+  it("are not drawn once the conversation holds a newer person item", async () => {
+    const { composer } = setup();
+    composer.edit("t1", "hi");
+    await composer.press("t1", "idle", BANG, "p7");
+    assert.deepEqual(composer.pending("t1", ["p7", "p8"]), []);
+  });
+
+  it("hold a second message beside the first, which the transcript's person items take one at a time", async () => {
+    const { composer, clock } = setup();
+    composer.edit("t1", "one");
+    await composer.press("t1", "idle", BANG, "p7");
+    clock.now = 2000;
+    composer.edit("t1", "two");
+    await composer.press("t1", "working", BANG, "p7");
+    assert.deepEqual(composer.pending("t1", ["p7"]).map(message => message.text), ["one", "two"]);
+    assert.deepEqual(composer.pending("t1", ["p7", "p8"]).map(message => message.text), ["two"]);
+    assert.deepEqual(composer.pending("t1", ["p7", "p8", "p9"]), []);
+  });
+
+  it("are dropped 30 s after each send by the local clock", async () => {
+    const { composer, clock } = setup();
+    composer.edit("t1", "hi");
+    await composer.press("t1", "idle", BANG, "p7");
+    clock.now = 1000 + 29_900;
+    assert.equal(composer.pending("t1", ["p7"]).length, 1);
+    clock.now = 1000 + 30_000;
+    assert.deepEqual(composer.pending("t1", ["p7"]), []);
+  });
+
+  it("are none for a send that failed, and the draft stays with its error", async () => {
+    const { composer, answer } = setup();
+    answer.next = { code: 1, stdout: "", stderr: "terminal gone" };
+    composer.edit("t1", "hi");
+    await composer.press("t1", "idle", BANG, "p7");
+    assert.deepEqual(composer.pending("t1", ["p7"]), []);
+    assert.equal(composer.draft("t1"), "hi");
+    assert.equal(composer.card("t1", "idle").error, "terminal gone");
+  });
+
+  it("are none for a send whose files could not be copied", async () => {
+    const { composer, place } = setup();
+    place.local = undefined;
+    composer.edit("t1", "Look");
+    await composer.attach("t1", ["/f/a.txt"]);
+    await composer.press("t1", "idle", BANG, "p7");
+    assert.deepEqual(composer.pending("t1", ["p7"]), []);
+  });
+
+  it("are none for a Stop press", async () => {
+    const { composer } = setup();
+    await composer.press("t1", "working", BANG, "p7");
+    assert.deepEqual(composer.pending("t1", ["p7"]), []);
+  });
+
+  it("are none for a shell-mode send, which is a command and not a message", async () => {
+    const { composer, calls } = setup();
+    composer.edit("t1", "ls");
+    composer.toggleShell("t1");
+    await composer.press("t1", "idle", BANG, "p7");
+    assert.deepEqual(calls, [["send", "t1", "--", "!ls"]]);
+    assert.deepEqual(composer.pending("t1", ["p7"]), []);
+  });
+
+  it("are kept for each terminal apart, and forgotten for a terminal that closed", async () => {
+    const { composer } = setup();
+    composer.edit("t1", "one");
+    composer.edit("t2", "two");
+    await composer.press("t1", "idle", BANG, "p1");
+    await composer.press("t2", "idle", BANG, "p2");
+    assert.equal(composer.pending("t1", ["p1"])[0]?.text, "one");
+    assert.equal(composer.pending("t2", ["p2"])[0]?.text, "two");
+    composer.forgetClosed(new Set(["t2"]));
+    assert.deepEqual(composer.pending("t1", ["p1"]), []);
+    assert.equal(composer.pending("t2", ["p2"])[0]?.text, "two");
   });
 });
