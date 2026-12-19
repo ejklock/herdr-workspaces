@@ -98,6 +98,43 @@ describe("an Effect program run on the mod's clock", () => {
   });
 });
 
+describe("an Effect program run on the mod's clock where every timer function throws", () => {
+  type TimerName = "setTimeout" | "setInterval" | "setImmediate";
+  const names: TimerName[] = ["setTimeout", "setInterval", "setImmediate"];
+  const timers = globalThis as unknown as Record<TimerName, unknown>;
+  const saved = {} as Record<TimerName, unknown>;
+  let called: TimerName[] = [];
+
+  beforeEach(() => {
+    called = [];
+    for (const name of names) {
+      saved[name] = timers[name];
+      timers[name] = () => {
+        called.push(name);
+        throw new Error(`${name} is not available`);
+      };
+    }
+  });
+
+  afterEach(() => {
+    for (const name of names) timers[name] = saved[name];
+  });
+
+  it("calls no timer function while it sleeps and yields past Effect's own yield threshold", async () => {
+    const { clock, sleeps } = fakeClock();
+    const program = Effect.gen(function* () {
+      for (let round = 0; round < 3; round += 1) {
+        yield* Effect.sleep("10 millis");
+        for (let step = 0; step < 2_000; step += 1) yield* Effect.yieldNow;
+      }
+      return "done";
+    });
+    assert.equal(await runOnClock(clock, program), "done");
+    assert.deepEqual(sleeps, [10, 10, 10]);
+    assert.deepEqual([...new Set(called)], []);
+  });
+});
+
 describe("an Effect program run with no mod clock", () => {
   it("waits on Effect's own clock", async () => {
     const started = Date.now();
