@@ -118,8 +118,11 @@ function vendorBreach(path: string, target: string | undefined): string | undefi
   return target === undefined || folderOf(target) === "vendor" || typing ? undefined : "is outside the vendor code";
 }
 
+/** The arms that decode bytes with the host's `buffer`: search reads rg's output, the editor an image fetched from another machine. */
+const BUFFER_ARMS: readonly string[] = ["search", "editor"];
+
 /**
- * The rule a bare specifier breaks outside the kernel (which rejects every one), if any: a host module outside the files that may import it, or `buffer` outside the search arm.
+ * The rule a bare specifier breaks outside the kernel (which rejects every one), if any: a host module outside the files that may import it, or `buffer` outside the search and editor arms.
  *
  * @param {string} path - The importing file, relative to `src`.
  * @param {string} specifier - The module specifier it imports.
@@ -127,7 +130,7 @@ function vendorBreach(path: string, target: string | undefined): string | undefi
  */
 function bareBreach(path: string, specifier: string): string | undefined {
   if (HOST_MODULES.includes(specifier) && !mayImportHost(path, specifier)) return "is imported outside a view file";
-  if (specifier === "buffer" && folderOf(path) !== "search") return "is imported outside the search arm";
+  if (specifier === "buffer" && !BUFFER_ARMS.includes(folderOf(path))) return "is imported outside the search and editor arms";
   return undefined;
 }
 
@@ -231,11 +234,12 @@ describe("import rule", () => {
     assert.deepEqual(violations("search/main.ts", 'import { div } from "gpui-kit";\nimport { h_flex } from "gpui-base";'), []);
   });
 
-  it("allows buffer under search and nowhere else", () => {
+  it("allows buffer under search and the editor and nowhere else", () => {
     assert.deepEqual(violations("search/rg-parser.ts", 'import { Buffer } from "buffer";'), []);
     assert.deepEqual(violations("search/main.ts", 'import { Buffer } from "buffer";'), []);
-    for (const path of ["editor/x.ts", "files/x.ts", "list/x.ts", "changes/x.ts", "format/x.ts", "vendor/x.ts"]) {
-      assert.deepEqual(violations(path, 'import { Buffer } from "buffer";'), [`${path}: "buffer" is imported outside the search arm`], path);
+    assert.deepEqual(violations("editor/remote-image.ts", 'import { Buffer } from "buffer";'), []);
+    for (const path of ["files/x.ts", "list/x.ts", "changes/x.ts", "format/x.ts", "vendor/x.ts"]) {
+      assert.deepEqual(violations(path, 'import { Buffer } from "buffer";'), [`${path}: "buffer" is imported outside the search and editor arms`], path);
     }
     assert.deepEqual(violations("kernel/x.ts", 'import { Buffer } from "buffer";'), ['kernel/x.ts: "buffer" is outside the kernel']);
   });
