@@ -14,7 +14,6 @@
 * [0042 — Image preview in the editor for a file on another computer](0042-image-preview-in-the-editor-for-a-file-on-another-computer.md) - open
 * [0043 — Usage plugin: each agent's usage through a port and one adapter per agent](0043-usage-plugin-each-agent-s-usage-through-a-port-and-one-adapter-per-agent.md) - open
 * [0046 — The TypeScript plugins compile into build outside their sources](0046-the-typescript-plugins-compile-into-build-outside-their-sources.md) - open
-* [0049 — Composer completes the agent's commands and files](0049-composer-completes-the-agent-s-commands-and-files.md) - open
 
 ## Closed
 
@@ -54,3 +53,4 @@
 * [0045 — A click on a commit lists its files and each opens its diff](0045-a-click-on-a-commit-lists-its-files-and-each-opens-its-diff.md) - closed
 * [0047 — One command prepares and tags a release](0047-one-command-prepares-and-tags-a-release.md) - closed
 * [0048 — The chat toggle is a Button an accessibility test finds by its name](0048-the-chat-toggle-is-a-button-an-accessibility-test-finds-by-its-name.md) - closed
+* [0049 — Composer completes the agent's commands and files](0049-composer-completes-the-agent-s-commands-and-files.md) - closed
