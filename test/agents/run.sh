@@ -38,7 +38,9 @@ DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$DIR/../.." && pwd)
 OUT=${AGENTS_OUT:-/tmp/claude-$(id -u)/chat-s0b}
 IMAGE=herdr-chat-s0b
-NAME=herdr-chat-s0b-$mode
+# One container per run, named with this shell's pid, so two runs (of one mode or two) can share the machine; the trap
+# below removes it when the run ends.
+NAME=herdr-chat-s0b-$mode-$$
 
 # The probe mod's bundle is built here, on the host, because the container has no network. The build runs `npm ci` from the
 # lockfile on every run: it installs from npm's cache when the packages are there, and from the registry otherwise.
