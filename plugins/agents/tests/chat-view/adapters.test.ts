@@ -1,6 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { adapterChooser } from "../../src/chat-view/adapters.ts";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { adapterChooser, promptReaderFor } from "../../src/chat-view/adapters.ts";
 import type { HelperRun, HelperRunner, HelperRunners, HelperTarget } from "../../src/helper/runner.ts";
 import type { Exec } from "../../src/reader/read.ts";
 
@@ -95,5 +98,17 @@ describe("the adapter the chat view chooses", () => {
     const adapter = adapterChooser(fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners, clock, exec)("claude");
     const answer = await adapter?.commands({ on: null, folder: "/work", foreground: null });
     assert.deepEqual(answer, { kind: "unknown", reason: "Claude Code exited with 1 and no answer: not signed in" });
+  });
+});
+
+const SCREENS = join(dirname(fileURLToPath(import.meta.url)), "..", "adapters", "claude-code", "fixtures");
+
+describe("the prompt reading the chat view chooses", () => {
+  it("reads Claude Code's prompt by the program key Herdr detects, and no other program's", () => {
+    const read = promptReaderFor("claude");
+    const drafted = read?.(readFileSync(join(SCREENS, "draft-one-line.txt"), "utf8"));
+    assert.deepEqual(drafted?.kind === "draft" ? { text: drafted.text, appendable: drafted.appendable } : drafted, { text: "hello", appendable: true });
+    assert.equal(read?.(readFileSync(join(SCREENS, "empty.txt"), "utf8"))?.kind, "empty");
+    for (const key of ["", "shell", "pi", "opencode", "program"]) assert.equal(promptReaderFor(key), undefined, key);
   });
 });
