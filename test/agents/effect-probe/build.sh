@@ -3,17 +3,9 @@
 # runs it has no network. gpui-kit, gpui-base and herdr stay external, as bare specifiers the mod runtime provides. The
 # dependencies come from package-lock.json (`npm ci`), at the exact versions package.json pins.
 #
-# Herdr's mod runtime freezes the prototypes of Object, Function, Array, String and Number, so an assignment of a property
-# they hold (`toString`, `name`, `constructor`, ...) to an object that inherits it throws "read-only", which Effect does at
-# load (`Object.assign(Object.create(Proto), { toString() {} })`). The build therefore rewrites, in Effect's own files only
-# and only in the bundle (the files on disk stay as installed): every `a.<property> = v` whose property is one the frozen
-# prototypes hold becomes `__set(a, "<property>", v)`, every `a[key] = v` whose key is an expression (it may be any of those
-# names) becomes `__set(a, key, v)`, and every `Object.assign(...)` becomes `__assign(...)`; they assign as before and fall
-# back to `Object.defineProperty` only when the assignment would hit an inherited read-only property. Writes it does not
-# rewrite (compound, logical, `++`, `--`, destructuring targets) are listed, not changed.
-# The bundle's banner holds those two helpers and, for the runtime that has none, a TextEncoder, a TextDecoder (UTF-8 only,
-# no streaming), an AbortController and an AbortSignal (no `once` listener option, no static methods), each declared in the
-# bundle's own scope so no global is written. Every rewritten site (file and property) is listed in dist/shim-sites.txt.
+# The bundle goes through the product's bundler, bin/plugin/bundle.mjs, so the shim that lets Effect load under Herdr's frozen
+# prototypes (and the banner's TextEncoder, TextDecoder and AbortController) is the product's one copy; its header says what
+# it rewrites. Every rewritten site (file and property) is listed in dist/shim-sites.txt.
 #
 # After bundling, the same sources (the three runtime modules stubbed) run in Node with the same prototypes frozen and the
 # same globals missing and the timer functions refusing calls, and the probe's own checks must pass there; the banner's
@@ -31,6 +23,8 @@ for argument in "$@"; do
   esac
 done
 DIR=$(cd "$(dirname "$0")" && pwd)
+BUNDLER=$(cd "$DIR/../../../bin/plugin" && pwd)/bundle.mjs
+export BUNDLER
 cd "$DIR"
 npm ci --no-audit --no-fund --ignore-scripts > /dev/null
 rm -rf dist
@@ -38,16 +32,15 @@ mkdir dist
 node --input-type=module - "$@" <<'BUILD'
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
-import { relative } from "node:path";
+import { pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
-import { parse } from "acorn";
 import { build } from "esbuild";
+
+const { BANNER, FROZEN_PROTOTYPES, bundle, effectShim } = await import(pathToFileURL(process.env.BUNDLER).href);
 
 const SHIM = !process.argv.includes("--no-shim");
 const RUNTIME_MODULES = ["gpui-kit", "gpui-base", "herdr"];
-// The standard prototypes Herdr's runtime freezes, as the control mod's record in the proof's log lists them, and the
-// globals it lacks that Effect may call.
-const FROZEN = [Object.prototype, Function.prototype, Array.prototype, String.prototype, Number.prototype];
+// The globals Herdr's runtime lacks that Effect may call.
 const MISSING_GLOBALS = [
   "setImmediate", "clearImmediate", "structuredClone", "AbortController", "AbortSignal", "MessageChannel", "TextEncoder", "TextDecoder",
   "Event", "EventTarget", "CustomEvent", "Headers", "Request", "Response", "FormData", "ReadableStream", "WritableStream",
@@ -55,244 +48,6 @@ const MISSING_GLOBALS = [
   "cancelAnimationFrame", "scheduler", "Worker",
 ];
 const CHECK_SECONDS = 60;
-// The data properties the frozen prototypes hold: assigning one to an object that inherits it throws once they are frozen.
-const READ_ONLY_WHEN_FROZEN = new Set(
-  FROZEN.flatMap((prototype) => Object.getOwnPropertyNames(prototype).filter((name) => "value" in Object.getOwnPropertyDescriptor(prototype, name))),
-);
-const EFFECT_FILES = /[\\/]node_modules[\\/]effect[\\/]dist[\\/].*\.js$/;
-
-const BANNER = `
-const __define = (object, key, value) => {
-  Object.defineProperty(object, key, { value, writable: true, enumerable: true, configurable: true });
-  return value;
-};
-const __set = (object, key, value) => {
-  try {
-    object[key] = value;
-    return value;
-  } catch (error) {
-    if (object === null || object === undefined || !Object.isExtensible(object) || Object.getOwnPropertyDescriptor(object, key)) throw error;
-    for (let prototype = Object.getPrototypeOf(object); prototype !== null; prototype = Object.getPrototypeOf(prototype)) {
-      const found = Object.getOwnPropertyDescriptor(prototype, key);
-      if (found) {
-        if (found.writable === false) return __define(object, key, value);
-        throw error;
-      }
-    }
-    throw error;
-  }
-};
-const __assign = (target, ...sources) => {
-  if (target === null || target === undefined) throw new TypeError("Cannot convert undefined or null to object");
-  const to = Object(target);
-  for (const source of sources) {
-    if (source === null || source === undefined) continue;
-    const from = Object(source);
-    for (const key of Reflect.ownKeys(from)) {
-      const described = Object.getOwnPropertyDescriptor(from, key);
-      if (described && described.enumerable) __set(to, key, from[key]);
-    }
-  }
-  return to;
-};
-const TextEncoder = globalThis.TextEncoder ?? class TextEncoder {
-  get encoding() {
-    return "utf-8";
-  }
-  encode(input = "") {
-    const bytes = [];
-    for (const symbol of String(input)) {
-      let code = symbol.codePointAt(0);
-      if (code >= 0xd800 && code <= 0xdfff) code = 0xfffd;
-      if (code < 0x80) bytes.push(code);
-      else if (code < 0x800) bytes.push(0xc0 | (code >> 6), 0x80 | (code & 63));
-      else if (code < 0x10000) bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
-      else bytes.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 63), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
-    }
-    return new Uint8Array(bytes);
-  }
-};
-const TextDecoder = globalThis.TextDecoder ?? class TextDecoder {
-  constructor(label = "utf-8", options = {}) {
-    if (!["utf-8", "utf8"].includes(String(label).trim().toLowerCase())) throw new RangeError("The encoding label provided ('" + label + "') is invalid.");
-    this.encoding = "utf-8";
-    this.fatal = Boolean(options.fatal);
-    this.ignoreBOM = Boolean(options.ignoreBOM);
-  }
-  // UTF-8 decoding as the WHATWG Encoding standard states it: a bad sequence gives one U+FFFD for each maximal subpart
-  // (or throws a TypeError when fatal is set). Streaming (the stream option) is not supported.
-  decode(input) {
-    const bytes = input === undefined ? new Uint8Array(0) : ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength) : new Uint8Array(input);
-    let out = "";
-    let code = 0;
-    let needed = 0;
-    let seen = 0;
-    let lower = 0x80;
-    let upper = 0xbf;
-    const bad = () => {
-      if (this.fatal) throw new TypeError("The encoded data was not valid for encoding utf-8");
-      out += "\\ufffd";
-    };
-    for (let at = 0; at < bytes.length; at += 1) {
-      const byte = bytes[at];
-      if (needed === 0) {
-        if (byte <= 0x7f) out += String.fromCharCode(byte);
-        else if (byte >= 0xc2 && byte <= 0xdf) [needed, code] = [1, byte & 0x1f];
-        else if (byte >= 0xe0 && byte <= 0xef) {
-          if (byte === 0xe0) lower = 0xa0;
-          if (byte === 0xed) upper = 0x9f;
-          [needed, code] = [2, byte & 0x0f];
-        } else if (byte >= 0xf0 && byte <= 0xf4) {
-          if (byte === 0xf0) lower = 0x90;
-          if (byte === 0xf4) upper = 0x8f;
-          [needed, code] = [3, byte & 0x07];
-        } else bad();
-      } else if (byte < lower || byte > upper) {
-        [code, needed, seen, lower, upper] = [0, 0, 0, 0x80, 0xbf];
-        bad();
-        at -= 1;
-      } else {
-        [lower, upper] = [0x80, 0xbf];
-        code = (code << 6) | (byte & 0x3f);
-        seen += 1;
-        if (seen === needed) {
-          out += String.fromCodePoint(code);
-          [code, needed, seen] = [0, 0, 0];
-        }
-      }
-    }
-    if (needed !== 0) bad();
-    return !this.ignoreBOM && out.charCodeAt(0) === 0xfeff ? out.slice(1) : out;
-  }
-};
-const AbortSignal = globalThis.AbortSignal ?? class AbortSignal {
-  constructor() {
-    this.aborted = false;
-    this.reason = undefined;
-    this.onabort = null;
-    this.listeners = [];
-  }
-  addEventListener(type, listener) {
-    if (type === "abort") this.listeners.push(listener);
-  }
-  removeEventListener(type, listener) {
-    this.listeners = this.listeners.filter((each) => each !== listener);
-  }
-  throwIfAborted() {
-    if (this.aborted) throw this.reason;
-  }
-};
-const AbortController = globalThis.AbortController ?? class AbortController {
-  constructor() {
-    this.signal = new AbortSignal();
-  }
-  abort(reason) {
-    const signal = this.signal;
-    if (signal.aborted) return;
-    signal.aborted = true;
-    signal.reason = reason === undefined ? new Error("This operation was aborted") : reason;
-    const event = { type: "abort", target: signal };
-    if (typeof signal.onabort === "function") signal.onabort(event);
-    for (const listener of signal.listeners.slice()) listener.call(signal, event);
-  }
-};
-`;
-
-/** Calls `each` on the node and every node below it. */
-function visit(node, each) {
-  if (!node || typeof node.type !== "string") return;
-  each(node);
-  for (const key of Object.keys(node)) {
-    const child = node[key];
-    if (Array.isArray(child)) for (const item of child) visit(item, each);
-    else if (child && typeof child.type === "string") visit(child, each);
-  }
-}
-
-const COMPUTED = "[computed]";
-
-/**
- * What a member expression writes to: its static name (`a.name`, `a["name"]`) when that is a property a frozen prototype
- * holds, COMPUTED when the key is an expression (`a[key]` may be any name), or null when the write cannot hit one (another
- * static name, a number).
- */
-function writtenProperty(member, computedKeys) {
-  const { property } = member;
-  if (!member.computed) return property.type === "Identifier" && READ_ONLY_WHEN_FROZEN.has(property.name) ? property.name : null;
-  if (property.type === "Literal") return typeof property.value === "string" && READ_ONLY_WHEN_FROZEN.has(property.value) ? property.value : null;
-  return computedKeys ? COMPUTED : null;
-}
-
-/** Whether the callee is `Object.assign`. */
-function isObjectAssign(callee) {
-  return callee.type === "MemberExpression" && !callee.computed && callee.object.type === "Identifier" && callee.object.name === "Object" && callee.property.name === "assign";
-}
-
-/**
- * The source with the shim's rewrites applied: the text of the file, the rewrites made as `{file, property}` and the
- * writes to the same properties it left alone (compound, logical, `++` and `--`) as `{file, property, operator}`.
- * `computedKeys` false leaves `a[key] = v` alone (the cost measurement builds that way).
- */
-function rewrite(text, file, computedKeys) {
-  const ast = parse(text, { ecmaVersion: "latest", sourceType: "module", preserveParens: true });
-  const edits = [];
-  const sites = [];
-  const skipped = [];
-  visit(ast, (node) => {
-    if (node.type === "UpdateExpression" && node.argument.type === "MemberExpression" && node.argument.object.type !== "Super") {
-      const property = writtenProperty(node.argument, computedKeys);
-      if (property !== null) skipped.push({ file, property, operator: node.operator });
-    } else if (node.type === "AssignmentExpression" && node.left.type === "MemberExpression" && node.left.object.type !== "Super") {
-      const { left } = node;
-      const property = writtenProperty(left, computedKeys);
-      if (property === null) return;
-      if (node.operator !== "=") {
-        skipped.push({ file, property, operator: node.operator });
-        return;
-      }
-      edits.push({ start: left.start, end: left.start, text: "__set(" });
-      if (left.computed) {
-        edits.push({ start: left.object.end, end: left.property.start, text: ", (" });
-        edits.push({ start: left.property.end, end: node.right.start, text: "), " });
-      } else {
-        edits.push({ start: left.object.end, end: node.right.start, text: `, ${JSON.stringify(property)}, ` });
-      }
-      edits.push({ start: node.right.end, end: node.right.end, text: ")" });
-      sites.push({ file, property });
-    } else if (node.type === "CallExpression" && isObjectAssign(node.callee)) {
-      edits.push({ start: node.callee.start, end: node.callee.end, text: "__assign" });
-      sites.push({ file, property: "Object.assign" });
-    }
-  });
-  edits.sort((a, b) => a.start - b.start || a.end - b.end);
-  let out = "";
-  let at = 0;
-  for (const edit of edits) {
-    out += text.slice(at, edit.start) + edit.text;
-    at = edit.end;
-  }
-  out += text.slice(at);
-  parse(out, { ecmaVersion: "latest", sourceType: "module" });
-  return { out, sites, skipped };
-}
-
-/** An esbuild plugin that rewrites Effect's own files as `rewrite` says, and keeps what it rewrote. */
-function shimPlugin(computedKeys = true) {
-  const found = { sites: [], skipped: [] };
-  const plugin = {
-    name: "effect-frozen-prototypes",
-    setup(builder) {
-      builder.onLoad({ filter: EFFECT_FILES }, (args) => {
-        const file = relative(process.cwd(), args.path).replace(/^node_modules\/effect\/dist\//, "");
-        const { out, sites, skipped } = rewrite(readFileSync(args.path, "utf8"), file, computedKeys);
-        found.sites.push(...sites);
-        found.skipped.push(...skipped);
-        return { contents: out, loader: "js" };
-      });
-    },
-  };
-  return { plugin, found };
-}
 
 const CHAINABLE = "const chainable = () => new Proxy(() => {}, { get: () => chainable(), apply: () => chainable() });";
 const STUBS = {
@@ -411,7 +166,7 @@ report({ loaded: true, records: globalThis.__probeLog, bannerFailures });
 
 /** Runs the probe from the bundle at `file` in Node with the runtime's frozen prototypes and missing globals. */
 function runInNode(file, bannerFile) {
-  const child = spawnSync(process.execPath, ["--input-type=module", "-e", CHECK_CHILD, file, bannerFile, String(CHECK_SECONDS), String(FROZEN.length), ...MISSING_GLOBALS], { encoding: "utf8", timeout: (CHECK_SECONDS + 30) * 1000, maxBuffer: 16 * 1024 * 1024 });
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", CHECK_CHILD, file, bannerFile, String(CHECK_SECONDS), String(FROZEN_PROTOTYPES.length), ...MISSING_GLOBALS], { encoding: "utf8", timeout: (CHECK_SECONDS + 30) * 1000, maxBuffer: 16 * 1024 * 1024 });
   const line = (child.stdout ?? "").trim().split("\n").pop() ?? "";
   try {
     return JSON.parse(line);
@@ -421,31 +176,26 @@ function runInNode(file, bannerFile) {
 }
 
 const common = { entryPoints: ["main.ts"], bundle: true, format: "esm", platform: "neutral", target: "es2022", minify: true, legalComments: "none", logLevel: "warning" };
-const shim = shimPlugin();
-await build({
-  ...common,
-  external: RUNTIME_MODULES,
-  outfile: "dist/main.js",
-  ...(SHIM ? { plugins: [shim.plugin], banner: { js: BANNER } } : {}),
-});
-const bundle = readFileSync("dist/main.js");
-if (bundle.length === 0) throw new Error("dist/main.js is empty");
+const found = await bundle({ entry: "main.ts", outfile: "dist/main.js", external: RUNTIME_MODULES, shim: SHIM, esbuild: { minify: true, legalComments: "none" } });
+const bundleBytes = readFileSync("dist/main.js");
+if (bundleBytes.length === 0) throw new Error("dist/main.js is empty");
 
 // The Node check bundles the same sources with the runtime modules stubbed.
-await build({ ...common, outfile: "dist/check.mjs", plugins: [...(SHIM ? [shimPlugin().plugin] : []), stubPlugin], ...(SHIM ? { banner: { js: BANNER } } : {}) });
+const checkShim = effectShim();
+await build({ ...common, outfile: "dist/check.mjs", plugins: [...(SHIM ? [checkShim.plugin] : []), stubPlugin], ...(SHIM ? { banner: { js: BANNER } } : {}) });
 const sitesText = [
-  `# sites the shim rewrote: ${shim.found.sites.length}, in ${new Set(shim.found.sites.map((site) => site.file)).size} files (file, property)`,
-  ...shim.found.sites.map((site) => `${site.file}\t${site.property}`),
-  `# writes to the same properties it left alone: ${shim.found.skipped.length} (file, property, operator)`,
-  ...shim.found.skipped.map((site) => `${site.file}\t${site.property}\t${site.operator}`),
+  `# sites the shim rewrote: ${found.sites.length}, in ${new Set(found.sites.map((site) => site.file)).size} files (file, property)`,
+  ...found.sites.map((site) => `${site.file}\t${site.property}`),
+  `# writes to the same properties it left alone: ${found.skipped.length} (file, property, operator)`,
+  ...found.skipped.map((site) => `${site.file}\t${site.property}\t${site.operator}`),
   "",
 ].join("\n");
 writeFileSync("dist/shim-sites.txt", sitesText);
 if (SHIM) {
   const byProperty = {};
-  for (const site of shim.found.sites) byProperty[site.property] = (byProperty[site.property] ?? 0) + 1;
+  for (const site of found.sites) byProperty[site.property] = (byProperty[site.property] ?? 0) + 1;
   const summary = Object.entries(byProperty).sort((a, b) => b[1] - a[1]).map(([property, count]) => `${property} x${count}`).join(", ");
-  console.log(`shim: ${shim.found.sites.length} sites rewritten in ${new Set(shim.found.sites.map((site) => site.file)).size} files (${summary}); ${shim.found.skipped.length} compound, logical, ++ or -- writes to the same properties left alone; list in dist/shim-sites.txt`);
+  console.log(`shim: ${found.sites.length} sites rewritten in ${new Set(found.sites.map((site) => site.file)).size} files (${summary}); ${found.skipped.length} compound, logical, ++ or -- writes to the same properties left alone; list in dist/shim-sites.txt`);
 } else {
   console.log("shim: off");
 }
@@ -460,7 +210,7 @@ const finished = result.records.some((record) => record.what === "job-done");
 if (!result.loaded) console.log(`node check: the bundle did not load: ${result.error}`);
 else if (!finished) console.log(`node check: the probe gave no job-done in ${CHECK_SECONDS} s`);
 else console.log(`node check: loaded under frozen prototypes, ${result.records.filter((record) => /^q\d$/.test(record.what)).length} answers, ${notOk.length === 0 ? "all ok" : `not ok: ${notOk.join(" | ")}`}`);
-console.log(`bundle: ${process.cwd()}/dist/main.js, ${bundle.length} bytes, ${gzipSync(bundle, { level: 9 }).length} bytes gzipped`);
+console.log(`bundle: ${process.cwd()}/dist/main.js, ${bundleBytes.length} bytes, ${gzipSync(bundleBytes, { level: 9 }).length} bytes gzipped`);
 
 if (process.argv.includes("--measure")) {
   // What the rewrite of computed keys costs: one 10,000-key Record of strings decoded by Schema, with the computed rewrite and
@@ -473,7 +223,7 @@ export const run = () => { const started = performance.now(); decode(input); ret
   const medians = {};
   for (const computedKeys of [false, true]) {
     const file = `dist/measure-${computedKeys ? "with" : "without"}.mjs`;
-    await build({ stdin: { contents: source, resolveDir: process.cwd(), loader: "js" }, bundle: true, format: "esm", platform: "node", target: "es2022", minify: true, logLevel: "warning", outfile: file, plugins: [shimPlugin(computedKeys).plugin], banner: { js: BANNER } });
+    await build({ stdin: { contents: source, resolveDir: process.cwd(), loader: "js" }, bundle: true, format: "esm", platform: "node", target: "es2022", minify: true, logLevel: "warning", outfile: file, plugins: [effectShim({ computedKeys }).plugin], banner: { js: BANNER } });
     const child = spawnSync(process.execPath, ["--input-type=module", "-e", 'const { run } = await import(process.argv[1]); run(); const times = Array.from({ length: 5 }, run).sort((a, b) => a - b); console.log(times[2]);', `./${file}`], { encoding: "utf8" });
     medians[computedKeys] = Number(child.stdout.trim());
   }

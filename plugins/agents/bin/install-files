@@ -208,10 +208,10 @@ verify_helper "$home_arg" || exit 1
 
 sh "$root/bin/plugin/install-files" "$plugin" --offer-check \
   --from "$root/build/agents/mods" \
-  --built "chat/chat/main.js chat/look/palette.js chat-view/chat-view/main.js chat-view/chat-view/state.js chat-view/chat/pane-swap.js chat-view/look/palette.js usage/usage/main.js usage/port/snapshot.js usage/reader/read.js" \
-  --mod "chat chat look" \
-  --mod "chat-view chat chat-view look adapters/claude-code bind follow helper port reader" \
-  --mod "usage usage port reader" \
+  --built "chat/chat/main.js chat-view/chat-view/main.js usage/usage/main.js" \
+  --mod "chat chat" \
+  --mod "chat-view chat-view" \
+  --mod "usage usage" \
   -- "$@"
 
 if [ "$check_only" = 1 ]; then exit 0; fi

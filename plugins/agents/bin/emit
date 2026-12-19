@@ -1,8 +1,18 @@
 #!/bin/sh
-# Writes the chat, chat-view and usage mods' JavaScript without type checking, for a machine with no Herdr app home,
-# such as the release runner; bin/plugin/emit at the repository root compiles each of this plugin's tsconfigs.
-# Usage: bin/emit (tsc must be on PATH, as in an npm script)
+# Bundles the chat, chat-view and usage mods' sources into one JavaScript file each, without type checking, for a machine
+# with no Herdr app home, such as the release runner. Each mod's entry is src/<mod>/main.ts; its bundle is
+# build/agents/mods/<mod>/<mod>/main.js, the file the mod's own main.js re-exports. gpui-kit, gpui-base and herdr stay
+# imports of the bundle, as Herdr's mod runtime provides them; the shared bundler, bin/plugin/bundle.mjs at the repository
+# root, bundles everything else, Effect included. The sources use only erasable TypeScript syntax, so the output is the
+# same as after the type check, which stays with `npm run build` on a machine with Herdr. A mod's folder in the build
+# folder is emptied first, so no file of an earlier build stays beside the bundle.
+# Usage: bin/emit (node and the plugin's node_modules must be there, as in an npm script)
 set -eu
 
 plugin=$(cd "$(dirname "$0")/.." && pwd -P)
-exec sh "$plugin/../../bin/plugin/emit" "$plugin" tsconfig.json tsconfig.view.json tsconfig.usage.json
+cd "$plugin"
+build=../../build/agents/mods
+for mod in chat chat-view usage; do
+  rm -rf "${build:?}/$mod"
+  node ../../bin/plugin/bundle.mjs --external herdr --external gpui-kit --external gpui-base --outfile "$build/$mod/$mod/main.js" "src/$mod/main.ts"
+done
