@@ -17,7 +17,8 @@ sh test/agents/run.sh subagents  # no Herdr: where Claude Code writes each sub-a
 
 Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcripts/` and `shots/`; `pane/` for the
 `pane` mode, `send/` for the `send` mode, `image/` for the `image` mode, `effect/` for the `effect` mode, `subagents/`
-for the `subagents` mode).
+for the `subagents` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
+give each its own `AGENTS_OUT` so their output does not mix.
 
 ## How it runs
 
