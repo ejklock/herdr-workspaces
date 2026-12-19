@@ -1007,6 +1007,8 @@ class ModelTerminal {
   keyCalls = 0;
   /** What the terminal answers to every `read`, instead of its screen. */
   mute: "dialog" | "fail" | undefined;
+  /** Whether the `n`th read of the terminal (the first is 1) fails, as one `hc read` may while the others work. */
+  unreadable: (n: number) => boolean = () => false;
   private held: boolean;
   private stale = 0;
   private shown: string;
@@ -1064,7 +1066,7 @@ class ModelTerminal {
 
   private read(): HcAnswer {
     this.reads += 1;
-    if (this.mute === "fail") return { code: 1, stdout: "", stderr: "terminal gone" };
+    if (this.mute === "fail" || this.unreadable(this.reads)) return { code: 1, stdout: "", stderr: "terminal gone" };
     if (this.mute === "dialog") return { code: 0, stdout: screenOf("permission-dialog.txt"), stderr: "" };
     if (this.stale > 0) this.stale -= 1;
     else this.shown = this.render();
@@ -1488,7 +1490,7 @@ describe("a send over text already in the terminal's prompt", () => {
 
 describe("Send anyway against a model of Claude Code's prompt", () => {
   const NOT_RESTORED = "The terminal's prompt did not come back as it was after the keys were sent, and the message was not sent. Check what it holds in the terminal.";
-  const UNREADABLE = "The terminal's prompt could not be read after the keys were sent, so the message was not sent. Check what it holds in the terminal.";
+  const UNREADABLE = "The terminal's prompt could not be read after its line was cut, so the message was not sent. If a line is missing there, Ctrl+Y in the terminal puts it back.";
   /** The most screens Send anyway reads: the one before the keys, then the bound for the cut and the bound for the paste. */
   const MOST_READS = 1 + 2 * PROMPT_POLL_READS;
   const readsOf = (calls: string[][]): number => calls.filter(call => call[0] === "read").length;
@@ -1647,6 +1649,118 @@ describe("Send anyway against a model of Claude Code's prompt", () => {
       await sendAnywayOver(made);
       assert.ok(readsOf(made.calls) <= MOST_READS, `lag ${lag}`);
     }
+  });
+
+  describe("a box that cannot be a suggestion, where the cut shows no change", () => {
+    const NOT_MOVED = "The terminal's prompt did not change after its line was cut, so the message was not sent. If a line is missing there, Ctrl+Y in the terminal puts it back.";
+    const EMPTY_FIRST_ROW = { draft: "\nsecond line", caret: { row: 0, col: 0 } };
+
+    /** Nothing was sent or pasted, the notice says why, and the card keeps the message and stays enabled. */
+    function movedNothing(made: Setup & { terminal: ModelTerminal }): void {
+      assert.deepEqual(made.terminal.submitted, []);
+      assert.deepEqual(withoutReads(made.calls), [CUT]);
+      keptWithError(made, NOT_MOVED);
+      assert.equal(made.composer.card("t1", "idle").enabled, true);
+    }
+
+    it("sends nothing when the draft's first row is empty with the caret on it, where the cut deletes nothing, though the box holds text below", async () => {
+      const made = withModel(EMPTY_FIRST_ROW);
+      await sendAnywayOver(made);
+      movedNothing(made);
+      assert.equal(made.terminal.buffer(), EMPTY_FIRST_ROW.draft);
+      assert.equal(readsOf(made.calls), 1 + PROMPT_POLL_READS);
+    });
+
+    it("sends nothing when a draft of two rows is cut and the redraw comes later than the bound", async () => {
+      const made = withModel({ draft: "hello\nsecond line", lag: PROMPT_POLL_READS });
+      await sendAnywayOver(made);
+      movedNothing(made);
+      assert.equal(made.terminal.kill, "second line");
+    });
+
+    it("keeps a queued message first, with the card enabled, and sends nothing", async () => {
+      const made = withModel(EMPTY_FIRST_ROW);
+      made.composer.edit("t1", "one");
+      await made.composer.submitOther("t1", "working", BANG, view(EARLIER));
+      made.composer.edit("t1", "typing");
+      await turnEnds(made.composer);
+      assert.equal(heldCard(made.composer)?.action, "Send anyway");
+      made.calls.length = 0;
+      await made.composer.sendAnyway("t1", "idle", BANG, view(EARLIER));
+      assert.deepEqual(made.terminal.submitted, []);
+      assert.deepEqual(sendsOf(made.calls), []);
+      assert.deepEqual(rows(made.composer, "idle"), ["one"]);
+      assert.equal(made.composer.card("t1", "idle").error, NOT_MOVED);
+      assert.equal(made.composer.card("t1", "idle").enabled, true);
+    });
+
+    it("sends the message alone over a box of one row that may be a suggestion, as before", async () => {
+      const made = withModel({ draft: "hello", lag: PROMPT_POLL_READS });
+      await sendAnywayOver(made);
+      assert.deepEqual(made.terminal.submitted, ["hi"]);
+      assert.deepEqual(withoutReads(made.calls), [CUT, ["send", "t1", "--", "hi"]]);
+    });
+
+    it("still puts a two-row draft back and sends the message after it when the cut is drawn", async () => {
+      const made = withModel({ draft: "hello\nsecond line" });
+      await sendAnywayOver(made);
+      assert.deepEqual(made.terminal.submitted, ["hello\nsecond line\nhi"]);
+    });
+  });
+
+  describe("a screen that cannot be read after the cut", () => {
+    /** The read before the cut is the second (the press that showed the notice read first), so the bound starts at the third. */
+    const FIRST_AFTER_CUT = 3;
+    const LAST_IN_BOUND = FIRST_AFTER_CUT + PROMPT_POLL_READS - 1;
+    const pollsOf = (made: Setup): number => made.timers.filter(timer => timer.milliseconds === PROMPT_POLL_MS).length;
+
+    it("is one of the bound's reads, and the paste and the send follow once a later read shows the cut", async () => {
+      const made = withModel({ draft: "hello" });
+      made.terminal.unreadable = n => n === FIRST_AFTER_CUT;
+      await sendAnywayOver(made);
+      assert.deepEqual(made.terminal.submitted, ["hello\nhi"]);
+      assert.deepEqual(withoutReads(made.calls).map(call => call[0]), ["keys", "keys", "send"]);
+    });
+
+    it("sends nothing and pastes nothing when every read after the cut fails, and says the prompt could not be read", async () => {
+      const made = withModel({ draft: "hello" });
+      made.terminal.unreadable = n => n >= FIRST_AFTER_CUT;
+      await sendAnywayOver(made);
+      assert.deepEqual(withoutReads(made.calls), [CUT]);
+      assert.deepEqual(made.terminal.submitted, []);
+      assert.equal(made.terminal.kill, "hello");
+      keptWithError(made, UNREADABLE);
+      assert.equal(readsOf(made.calls), 1 + PROMPT_POLL_READS);
+      assert.equal(pollsOf(made), PROMPT_POLL_READS);
+    });
+
+    it("is unseen, not unread, when failing reads alternate with unchanged ones to the end of the bound: the message goes alone", async () => {
+      const made = withModel({ draft: "hello", lag: 3 * PROMPT_POLL_READS });
+      made.terminal.unreadable = n => n >= FIRST_AFTER_CUT && (n - FIRST_AFTER_CUT) % 2 === 0;
+      await sendAnywayOver(made);
+      assert.deepEqual(made.terminal.submitted, ["hi"]);
+      assert.deepEqual(withoutReads(made.calls), [CUT, ["send", "t1", "--", "hi"]]);
+      assert.equal(readsOf(made.calls), 1 + PROMPT_POLL_READS);
+      assert.equal(pollsOf(made), PROMPT_POLL_READS);
+    });
+
+    it("is unread when the bound ends on a read that fails after reads that could be told", async () => {
+      const made = withModel({ draft: "hello", lag: 3 * PROMPT_POLL_READS });
+      made.terminal.unreadable = n => n === LAST_IN_BOUND;
+      await sendAnywayOver(made);
+      assert.deepEqual(withoutReads(made.calls), [CUT]);
+      assert.deepEqual(made.terminal.submitted, []);
+      keptWithError(made, UNREADABLE);
+      assert.equal(readsOf(made.calls), 1 + PROMPT_POLL_READS);
+    });
+
+    it("counts a failed read after the paste as one of that bound's reads too", async () => {
+      const made = withModel({ draft: "hello" });
+      made.terminal.unreadable = n => n === FIRST_AFTER_CUT + 2;
+      await sendAnywayOver(made);
+      assert.deepEqual(made.terminal.submitted, ["hello\nhi"]);
+      assert.deepEqual(withoutReads(made.calls).map(call => call[0]), ["keys", "keys", "send"]);
+    });
   });
 });
 

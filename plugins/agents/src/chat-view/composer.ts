@@ -194,7 +194,8 @@ export const PROMPT_POLL_MS = 100;
 const PASTE_BACK = ["ctrl+y"];
 const CANNOT_APPEND = "The terminal's prompt now holds text that a message added to it would change. Send or clear it there.";
 const NOT_RESTORED = "The terminal's prompt did not come back as it was after the keys were sent, and the message was not sent. Check what it holds in the terminal.";
-const PROMPT_UNREAD = "The terminal's prompt could not be read after the keys were sent, so the message was not sent. Check what it holds in the terminal.";
+const NOT_MOVED = "The terminal's prompt did not change after its line was cut, so the message was not sent. If a line is missing there, Ctrl+Y in the terminal puts it back.";
+const PROMPT_UNREAD = "The terminal's prompt could not be read after its line was cut, so the message was not sent. If a line is missing there, Ctrl+Y in the terminal puts it back.";
 
 /**
  * What the card says of the draft the terminal's prompt holds; the draft is quoted on one line, cut when long. A draft
@@ -955,9 +956,11 @@ export class Composer {
    * was seen, and every other path sends nothing and says only what was seen.
    *
    * A prompt that holds nothing now gets the message alone, and one that holds a draft that more text would change
-   * gets nothing. When every read within the bound shows the box as it was, nothing was deleted (a suggestion the
-   * agent drew in the empty box, say), and the message goes alone; a redraw slower than the bound looks the same, and
-   * leaves the deleted line in the agent's kill ring.
+   * gets nothing. When every read within the bound shows the box as it was and the adapter says the box could be a
+   * suggestion the agent drew, nothing was deleted, and the message goes alone; a redraw slower than the bound looks
+   * the same, and leaves the deleted line in the agent's kill ring. When the box cannot be a suggestion it is a
+   * person's draft, so a box that did not change means the cut moved nothing or the redraw is late, and the message
+   * would be submitted before the draft or after a cut line: nothing is sent and the notice says so.
    */
   private async sendOverDraft(terminal: string, message: string): Promise<string | undefined> {
     const read = this.deps.promptReader(terminal);
@@ -968,7 +971,7 @@ export class Composer {
     if (cut !== undefined) return cut;
     const changed = await this.watch(terminal, read, box => box !== before.box);
     if (changed === "unread") return PROMPT_UNREAD;
-    if (changed === "unseen") return this.sendLine(terminal, message);
+    if (changed === "unseen") return before.mayBeSuggestion ? this.sendLine(terminal, message) : NOT_MOVED;
     return this.pasteBack(terminal, read, before.box, message);
   }
 
@@ -984,17 +987,18 @@ export class Composer {
 
   /**
    * Reads the terminal's screen up to `PROMPT_POLL_READS` times, waiting `PROMPT_POLL_MS` before each, until the box
-   * satisfies `wanted`: "seen" when one did, "unseen" when every read showed a box that did not, "unread" at the first
-   * screen that could not be read or told, which is never taken for a change.
+   * satisfies `wanted`: "seen" when one did, "unseen" when the reads that could be told showed a box that did not and
+   * the last read could be told, "unread" when the bound ends on a read that could not be read or told. A read that cannot be told is one of the bound's reads, never a change and never an extra read.
    */
   private async watch(terminal: string, read: ReadPrompt, wanted: (box: string) => boolean): Promise<"seen" | "unseen" | "unread"> {
+    let lastTold = true;
     for (let reads = 0; reads < PROMPT_POLL_READS; reads += 1) {
       await new Promise<void>(resolve => this.deps.after(PROMPT_POLL_MS, resolve));
       const reading = await this.reading(terminal, read);
-      if (reading.kind === "unknown") return "unread";
-      if (wanted(reading.box)) return "seen";
+      lastTold = reading.kind !== "unknown";
+      if (reading.kind !== "unknown" && wanted(reading.box)) return "seen";
     }
-    return "unseen";
+    return lastTold ? "unseen" : "unread";
   }
 
   /** What reads the terminal's prompt before this send: only a message that is not a shell command, under the `check` policy, and only where the program has a reader. */

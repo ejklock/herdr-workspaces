@@ -10,6 +10,10 @@
  * line wrapped, and a visual wrap counts as a line break, so the text cannot tell the two apart. `appendable` is false
  * when the agent reads the draft by its start (a shell command, a slash command), so a message put after it would
  * change what is submitted; only the adapter knows those starts, and the chat never looks at the text for them.
+ * `mayBeSuggestion` is false when the box cannot hold a suggestion the agent drew for the person to accept, which an
+ * agent draws on one row: a box whose text spans more than its first row, or whose first row is empty while a later row
+ * holds text, is a person's draft, so a key that changed nothing in it deleted nothing by chance. Only the adapter
+ * knows how its agent draws a suggestion, and the chat never looks at the text for it.
  *
  * `box` is the exact value of the prompt's box as the screen draws it, rows as drawn, with nothing left out: a draft
  * and the same draft followed by an empty row have alike texts and different boxes. It is for comparing two readings
@@ -18,7 +22,7 @@
  */
 export type PromptReading =
   | { kind: "empty"; box: string }
-  | { kind: "draft"; text: string; appendable: boolean; box: string }
+  | { kind: "draft"; text: string; appendable: boolean; mayBeSuggestion: boolean; box: string }
   | { kind: "unknown" };
 
 /**

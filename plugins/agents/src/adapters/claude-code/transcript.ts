@@ -6,19 +6,9 @@
 // the branch that ends at the latest user or assistant line. Claude Code writes one assistant line per content block of
 // a message, all with the message's id, and the result of a tool call as a user line of its own.
 import type { FollowLine } from "../../follow/records.ts";
-import type {
-  AgentTextItem,
-  ConversationSource,
-  ElidedPart,
-  ImageReference,
-  NoticeItem,
-  PersonItem,
-  TextPart,
-  ToolCallItem,
-  ToolResult,
-  Turn,
-  TurnItem,
-} from "../../port/conversation.ts";
+import type { ConversationSource, NoticeItem, PersonItem, TextPart, ToolCallItem, ToolResult, Turn, TurnItem } from "../../port/conversation.ts";
+import { addBlock, addValue, imageReferenceOf, reviveInput, textItem, type Content } from "../content-parts.ts";
+import { isFields, isName, isWhole, nameOrNull, timeOf, type Fields } from "../record-fields.ts";
 import { recordOf, toolViewOf, type CallRecord } from "./tool-views.ts";
 
 /** What the adapter can be given in place of its defaults. */
@@ -26,8 +16,6 @@ export type ConversationOptions = {
   /** Reads one line's text as JSON, throwing when it is not; defaults to `JSON.parse`. */
   parse?: (text: string) => unknown;
 };
-
-type Fields = Record<string, unknown>;
 
 /** The result of a tool call, as one line of the transcript carries it, with the record Claude Code wrote beside it. */
 type ResultOf = { callId: string; result: ToolResult; record: CallRecord | undefined };
@@ -72,12 +60,6 @@ type Node = {
 /** A turn while it is built. */
 type Draft = { id: string; items: TurnItem[]; startedAt: number | null; endedAt: number | null; ended: boolean };
 
-const isFields = (value: unknown): value is Fields => typeof value === "object" && value !== null && !Array.isArray(value);
-const isWhole = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-const isName = (value: unknown): value is string => typeof value === "string" && value !== "";
-
-/** How deep into a tool call's input the adapter looks for parts the helper left out; anything deeper is passed on as it is. */
-const MAX_INPUT_DEPTH = 32;
 const COMPACTION_TEXT = "Conversation compacted";
 const INTERRUPT_MARKER = "[Request interrupted by user";
 /** The permission mode Claude Code is in when no other was chosen; its status line shows none for it. */
@@ -111,60 +93,10 @@ const HIDDEN_TAGS = new Set([
 const COMMAND_TAGS = new Set(["command-name", "command-message", "command-args", "command-contents"]);
 const LEADING_TAG = /^<([A-Za-z][A-Za-z0-9_-]*)[\s>]/;
 
-/** The helper's reference to a part it left out, `{"elided":{...}}`, as a part; undefined for any other value. */
-function elidedOf(value: unknown): ElidedPart | undefined {
-  if (!isFields(value) || !isFields(value.elided)) return undefined;
-  const { line, start, end, bytes } = value.elided;
-  if (!isWhole(line) || !isWhole(start) || !isWhole(end) || !isWhole(bytes) || end <= start) return undefined;
-  return { kind: "elided", line, start, end, bytes };
-}
-
-/** The helper's reference to an image, `{"image":{...}}`, as a reference; undefined for any other value. */
-function imageOf(value: unknown): ImageReference | undefined {
-  if (!isFields(value) || !isFields(value.image)) return undefined;
-  const { line, start, end, bytes, media_type: mediaType } = value.image;
-  if (!isWhole(line) || !isWhole(start) || !isWhole(end) || !isWhole(bytes) || end <= start || !isName(mediaType)) return undefined;
-  return { kind: "image", line, start, end, mediaType, bytes };
-}
-
-/** Appends text to a body, joining it to the run before it. */
-function addText(parts: TextPart[], text: string): void {
-  const last = parts.at(-1);
-  if (text === "") return;
-  if (last?.kind === "text") parts[parts.length - 1] = { kind: "text", text: last.text + text };
-  else parts.push({ kind: "text", text });
-}
-
-const addPart = (parts: TextPart[], part: TextPart): void => (part.kind === "text" ? addText(parts, part.text) : void parts.push(part));
-
-/** What a content value says: text, as a string or a part the helper left out. */
-function addValue(parts: TextPart[], value: unknown): void {
-  if (typeof value === "string") return addText(parts, value);
-  const elided = elidedOf(value);
-  if (elided !== undefined) parts.push(elided);
-}
-
-/** The text and the images a message or a tool result holds. */
-type Content = { body: TextPart[]; images: ImageReference[] };
-
-/** Adds what a content block says: an image's reference, or its text after a line break when text came before. */
-function addBlock(into: Content, block: unknown): void {
-  const image = imageOf(block);
-  if (image !== undefined) {
-    into.images.push(image);
-    return;
-  }
-  if (!isFields(block) || block.type !== "text") return;
-  const piece: TextPart[] = [];
-  addValue(piece, block.text);
-  if (piece.length > 0 && into.body.length > 0) addText(into.body, "\n");
-  for (const part of piece) addPart(into.body, part);
-}
-
 /** The text and the images of a list of content blocks; the text of separate blocks is joined by a line break. */
 function readBlocks(blocks: readonly unknown[]): Content {
   const content: Content = { body: [], images: [] };
-  for (const block of blocks) addBlock(content, block);
+  for (const block of blocks) addBlock(content, block, imageReferenceOf);
   return content;
 }
 
@@ -176,27 +108,8 @@ function readContent(content: unknown): Content {
   return { body, images: [] };
 }
 
-/** A tool call's input with each string the helper left out replaced by its part. */
-function reviveInput(value: unknown, depth = 0): unknown {
-  if (depth > MAX_INPUT_DEPTH) return value;
-  if (Array.isArray(value)) return value.map(item => reviveInput(item, depth + 1));
-  if (!isFields(value)) return value;
-  return elidedOf(value) ?? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, reviveInput(item, depth + 1)]));
-}
-
-const timeOf = (value: unknown): number | null => {
-  const time = typeof value === "string" ? Date.parse(value) : Number.NaN;
-  return Number.isFinite(time) ? time : null;
-};
-
 /** The blocks of a message's content; a plain string is one text block. */
 const blocksOf = (content: unknown): unknown[] => (typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? content : []);
-
-function textItem(id: string, block: Fields): AgentTextItem[] {
-  const body: TextPart[] = [];
-  addValue(body, block.text);
-  return body.length > 0 ? [{ kind: "agent-text", id, body }] : [];
-}
 
 function callItem(id: string, block: Fields): ToolCallItem[] {
   if (!isName(block.id) || !isName(block.name)) return [];
@@ -279,8 +192,6 @@ function compactionNotice(line: Fields, uuid: string): TurnItem[] {
   const text = typeof line.content === "string" && line.content.trim() !== "" ? line.content.trim() : COMPACTION_TEXT;
   return [{ kind: "notice", id: uuid, reason: "compaction", text } satisfies NoticeItem];
 }
-
-const nameOrNull = (value: unknown): string | null => (isName(value) ? value : null);
 
 function preservedMessages(value: unknown): Compaction["messages"] {
   if (!isFields(value) || !isName(value.anchorUuid) || !Array.isArray(value.uuids) || !value.uuids.every(isName)) return null;
