@@ -4,7 +4,7 @@
 import { View, div, svg } from "gpui-kit";
 import type { Context, AsyncContext, Element, FocusHandle } from "gpui-kit";
 import { ScrollHandle, TextareaState, v_flex, h_flex } from "gpui-base";
-import { agents, appHome, exec, hc, knownAgents, panes, pickFiles, props, readTextFile, run, settings, terminals, theme, writeTextFile } from "herdr";
+import { agents, appHome, exec, hc, knownAgents, notify, panes, pickFiles, props, readTextFile, run, settings, terminals, theme, window, writeTextFile } from "herdr";
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, PULSE } from "../look/motion.ts";
 import { Palette } from "../look/palette.ts";
 import { createHelperRunners, type HelperRunners } from "../helper/runner.ts";
@@ -13,18 +13,19 @@ import { backCommand } from "../chat/pane-swap.ts";
 import { adapterChooser, promptReaderFor } from "./adapters.ts";
 import { Arrivals } from "./arrivals.ts";
 import { fileSize } from "./attachments.ts";
-import { drawCard, FIELD_MAX_ROWS, MENU_BINDINGS } from "./card.ts";
+import { drawCard, FIELD_MAX_ROWS, MENU_BINDINGS, sendOtherBinding } from "./card.ts";
 import { CompletionMenu, type MenuKey, type MenuPress, type ReadTicket } from "./completion-menu.ts";
-import { Composer } from "./composer.ts";
-import { drawPending, drawTurn, CONTENT_WIDTH, SPACE, type DrawEnv, type ImageEnv } from "./draw.ts";
+import { fieldPlaceholder, SharedComposer, type Composer, type QueuedRow, type SendMode } from "./composer.ts";
+import { drawPending, drawQueued, drawTurn, CONTENT_WIDTH, SPACE, type DrawEnv, type ImageEnv } from "./draw.ts";
 import { cleanImageCache, ImageStore, imageKey, type ImageSource } from "./images.ts";
+import { LaterActions, startLooking, type LookTask, type Observed } from "./looks.ts";
 import { localMachines } from "./machines.ts";
 import { sessionKey, type PendingMessage, type Shown } from "./pending.ts";
 import { ConversationRows, Disclosure } from "./rows.ts";
 import { ScrollFollow } from "./scroll.ts";
 import { ChatSession, type SessionState } from "./session.ts";
 import { shownTerminalOf } from "./shown.ts";
-import { chatStateOf, statusOfTerminal, type ChatState, type Status, type StatusLists, type TerminalRow } from "./state.ts";
+import { chatStateOf, programOf, statusOfTerminal, type ChatState, type Status, type StatusLists, type TerminalRow } from "./state.ts";
 
 const SIDE_PADDING = 16;
 const DOT = 7;
@@ -68,6 +69,73 @@ const statusLists = (): StatusLists => ({ agents: agents(), panes: panes(), term
 /** Whether the completion menu's keys were bound: the keymap is the app's, so once for every chat view. */
 let menuKeysBound = false;
 
+/** Whether the key that does the send Enter does not was bound: once for every chat view, as the menu's keys. */
+let sendKeyBound = false;
+
+/** How the key held with Enter is written in the field's placeholder and the hint: `⌘` on macOS, `Ctrl+` elsewhere. */
+const CTRL = "Ctrl+";
+const COMMAND = "⌘";
+
+/**
+ * The machines that run on this computer, as the last chat pane to open read them; undefined until one has. It is
+ * module-level because the shared composer reads where a terminal runs with no pane to ask.
+ */
+let localHere: ReadonlySet<string> | undefined;
+
+/**
+ * The one composer of every chat pane, made when the first pane opens and kept until the mod is reloaded: a terminal's
+ * draft, files and queued messages outlive the chat pane that showed them, which closes when the person switches the
+ * pane back to the terminal.
+ */
+let shared: SharedComposer | undefined;
+
+/**
+ * The shared composer's waits (a note taken off the card, the reads of a prompt after a key), kept until an open pane's
+ * own timer runs them: no timer of the shared composer belongs to a pane that may close before it ticks.
+ */
+const later = new LaterActions(() => Date.now());
+
+/**
+ * Where the terminal's program has a prompt reading, from the app's lists now and not from any one pane.
+ *
+ * @param {string} terminal - The terminal's address.
+ * @returns {ReturnType<typeof promptReaderFor>} The reading of the program's prompt; undefined for a program with none.
+ */
+function promptReaderOf(terminal: string): ReturnType<typeof promptReaderFor> {
+  const row = liveTerminals().find(candidate => candidate.address === terminal);
+  const key = row === undefined ? undefined : programOf(row)?.key;
+  return key === undefined ? undefined : promptReaderFor(key);
+}
+
+/**
+ * The shared composer, made on the first call. Nothing it holds belongs to a pane: its waits run on whichever pane's
+ * own timer is open (see `later`), so closing a pane never stops a notice or a handshake another pane can go on with.
+ *
+ * @returns {SharedComposer} The composer.
+ */
+function sharedComposer(): SharedComposer {
+  shared ??= new SharedComposer({
+    hc,
+    pickFiles: () => pickFiles({ prompt: "Attach", multiple: true }),
+    sizeOf: path => fileSize(exec, path),
+    isLocal: terminal => shownTerminalOf({ terminal, terminals: liveTerminals(), local: localHere })?.local,
+    promptReader: promptReaderOf,
+    after: (milliseconds, action) => later.after(milliseconds, action),
+    now: () => Date.now(),
+  });
+  return shared;
+}
+
+/**
+ * Every terminal the app has and its agent's status now.
+ *
+ * @returns {Observed} Each terminal's address and its agent's status.
+ */
+function observedTerminals(): Observed {
+  const lists = statusLists();
+  return lists.terminals.map(row => [row.address, statusOfTerminal(row.address, lists)] as const);
+}
+
 export default class ChatView extends View {
   private entered = false;
   /** True until the chat is laid out: nothing is followed before. */
@@ -80,7 +148,6 @@ export default class ChatView extends View {
    */
   private branch: string | null = null;
   private agentPrograms: ReadonlySet<string> = new Set();
-  private local: ReadonlySet<string> | undefined;
   private session: ChatSession | undefined;
   private scroll: ScrollHandle | undefined;
   private zoom = 1;
@@ -96,7 +163,20 @@ export default class ChatView extends View {
   /** How many turns were drawn when earlier turns were asked for, so the turn the person was at can be shown again. */
   private anchor: number | undefined;
   private field: TextareaState | undefined;
+  /** What the field says while empty; Herdr gives a field its placeholder only when it is made, so another text means another field. */
+  private placeholder = fieldPlaceholder({ switchable: false, mode: "steer" }, "", "");
+  /** Whether the field has the keyboard, so a field made anew for another placeholder takes it back. */
+  private fieldFocused = false;
+  /** How the key held with Enter is written: `⌘` on macOS, `Ctrl+` elsewhere, as the window's platform says. */
+  private modifier = CTRL;
+  /** The name of the program in the terminal the chat shows, as the last frame saw it. */
+  private cardAgent = "the agent";
+  /** The composer every chat pane shares, which keeps what a terminal's card holds after this pane closes. */
   private composer: Composer | undefined;
+  /** Takes this pane off the shared composer's list of open panes. */
+  private leaveComposer: (() => void) | undefined;
+  /** This pane's own look at the agents for the messages queued behind a turn; its timer ends with the pane. */
+  private looking: LookTask | undefined;
   /** What the slash and the at sign complete, and whether the menu is open. */
   private menu: CompletionMenu | undefined;
   /** The focus handle of the field's wrapper, which carries the menu's key context. */
@@ -105,10 +185,6 @@ export default class ChatView extends View {
   private menuShown = "";
   /** The terminal the chat shows, as the last frame saw it. */
   private cardTerminal: string | undefined;
-  /** Whether the terminal the chat shows has its files on this computer, as the last frame saw it. */
-  private cardLocal: boolean | undefined;
-  /** The key of the program Herdr detects in the terminal the chat shows, as the last frame saw it. */
-  private cardProgram: string | undefined;
   /** The terminal whose draft the field holds; undefined until the field has been filled for the terminal shown. */
   private fieldTerminal: string | undefined;
   /** True until the field has taken the keyboard since the chat was shown. */
@@ -143,17 +219,11 @@ export default class ChatView extends View {
     this.terminal = typeof named === "string" && named !== "" ? named : undefined;
     this.readBranch();
     this.scroll = ScrollHandle.new();
-    this.field = this.newField();
-    this.composer = new Composer({
-      hc,
-      pickFiles: () => pickFiles({ prompt: "Attach", multiple: true }),
-      sizeOf: path => fileSize(exec, path),
-      isLocal: terminal => (terminal === this.cardTerminal ? this.cardLocal : undefined),
-      promptReader: terminal => (terminal === this.cardTerminal && this.cardProgram !== undefined ? promptReaderFor(this.cardProgram) : undefined),
-      after: (milliseconds, action) => cx.timer.after(milliseconds, action),
-      now: () => Date.now(),
-      changed: () => this.cardChanged(cx),
-    });
+    this.field = this.newField(this.placeholder);
+    const composers = sharedComposer();
+    this.composer = composers.composer;
+    this.leaveComposer = composers.open({ terminal: () => this.targetTerminal(), shown: () => this.shownNow(), changed: () => this.cardChanged(cx) });
+    this.looking = startLooking({ every: (milliseconds, tick) => cx.timer.every(milliseconds, () => tick()), terminals: observedTerminals, shared: composers, later, report: error => void notify({ title: "The chat view could not look at the agents", body: error instanceof Error ? error.message : String(error), level: "error" }) });
     const clock = { now: () => Date.now(), sleep: (milliseconds: number) => cx.sleep(milliseconds) };
     const runners = createHelperRunners({ exec, hc, appHome, readTextFile });
     this.runners = runners;
@@ -164,13 +234,19 @@ export default class ChatView extends View {
       menuKeysBound = true;
       cx.bind_keys([...MENU_BINDINGS]);
     }
+    const mac = window()?.platform === "macos";
+    this.modifier = mac ? COMMAND : CTRL;
+    if (!sendKeyBound) {
+      sendKeyBound = true;
+      cx.bind_keys([sendOtherBinding(mac)]);
+    }
     cx.spawn(async cx => {
       this.agentPrograms = new Set((await knownAgents()).map(program => program.key));
       cx.notify();
     });
     cx.spawn(async cx => {
       const listing = await hc(["machine", "ls", "--json"]).then(answer => (answer.code === 0 ? answer.stdout : ""), () => "");
-      this.local = localMachines(listing);
+      localHere = localMachines(listing);
       cx.notify();
     });
     cx.timer.every(SCROLL_POLL_MS, cx => {
@@ -179,6 +255,7 @@ export default class ChatView extends View {
       this.followMenu(cx);
       this.watchScroll(cx);
       this.watchPending(cx);
+      this.watchPlaceholder(cx);
     });
   }
 
@@ -189,6 +266,8 @@ export default class ChatView extends View {
   }
 
   override close(): void {
+    this.looking?.cancel();
+    this.leaveComposer?.();
     this.session?.hide();
     this.images?.close();
     this.scroll?.release();
@@ -201,11 +280,14 @@ export default class ChatView extends View {
    * the highlighted row while the completion menu is open, and Shift+Enter breaks the line; what is typed is kept as
    * the shown terminal's draft.
    *
-   * @returns {TextareaState} The field's state, made once.
+   * @param {string} placeholder - What the field says while it is empty.
+   * @returns {TextareaState} The field's state.
    */
-  private newField(): TextareaState {
-    const field = TextareaState.new({ placeholder: "Ask anything. @ files, / commands" });
+  private newField(placeholder: string): TextareaState {
+    const field = TextareaState.new({ placeholder });
     field.set_auto_grow(1, FIELD_MAX_ROWS);
+    field.on("focus", () => void (this.fieldFocused = true));
+    field.on("blur", () => void (this.fieldFocused = false));
     field.on("change", (_event, cx) => {
       if (this.fieldTerminal !== undefined) this.composer?.edit(this.fieldTerminal, field.value());
       this.followMenu(cx);
@@ -353,6 +435,77 @@ export default class ChatView extends View {
     const terminal = this.targetTerminal();
     if (terminal === undefined || state?.kind !== "conversation") return;
     void this.composer?.submit(terminal, statusOfTerminal(terminal, statusLists()), state.shellPrefix, this.shownOf(state));
+    cx.notify();
+  }
+
+  /** What Cmd/Ctrl+Enter in the field does: the send that Enter does not do, which is queueing while the switch is on Steer. */
+  private sendOtherCard(cx: Context): void {
+    const state = this.session?.state();
+    const terminal = this.targetTerminal();
+    if (terminal === undefined || state?.kind !== "conversation") return;
+    void this.composer?.submitOther(terminal, statusOfTerminal(terminal, statusLists()), state.shellPrefix, this.shownOf(state));
+    cx.notify();
+  }
+
+  private setMode(mode: SendMode, cx: Context): void {
+    const terminal = this.targetTerminal();
+    if (terminal === undefined) return;
+    this.composer?.setMode(terminal, mode);
+    cx.notify();
+  }
+
+  /** Puts a queued message back in the draft, when the draft is empty. */
+  private editQueued(id: number, cx: Context): void {
+    const terminal = this.targetTerminal();
+    if (terminal === undefined) return;
+    this.composer?.editQueued(terminal, id);
+    this.field?.focus();
+    cx.notify();
+  }
+
+  private removeQueued(id: number, cx: Context): void {
+    const terminal = this.targetTerminal();
+    if (terminal === undefined) return;
+    this.composer?.removeQueued(terminal, id);
+    cx.notify();
+  }
+
+  /** Sends a queued message at once, into the running turn. */
+  private sendQueuedNow(id: number, cx: Context): void {
+    const state = this.session?.state();
+    const terminal = this.targetTerminal();
+    if (terminal === undefined || state?.kind !== "conversation") return;
+    void this.composer?.sendQueuedNow(terminal, id, statusOfTerminal(terminal, statusLists()), this.shownOf(state));
+    cx.notify();
+  }
+
+  /** What the chat shows now, for the shared composer to keep a message it sends as pending; undefined while nothing is drawn. */
+  private shownNow(): Shown | undefined {
+    const state = this.session?.state();
+    return this.hidden || state?.kind !== "conversation" ? undefined : this.shownOf(state);
+  }
+
+  /**
+   * Gives the field the placeholder the card's state calls for, at each poll. Herdr gives a field its placeholder when
+   * it is made, so a new text is a new field, made only while the field is empty and taking the keyboard back when it
+   * had it. The agent's status itself is watched for every terminal at once (see `startLooking`).
+   *
+   * @param {AsyncContext} cx - The context of the poll.
+   */
+  private watchPlaceholder(cx: AsyncContext): void {
+    const { composer, field } = this;
+    const state = this.session?.state();
+    const terminal = this.targetTerminal();
+    if (composer === undefined || field === undefined || this.hidden || terminal === undefined || state?.kind !== "conversation") return;
+    const status = statusOfTerminal(terminal, statusLists());
+    const wanted = fieldPlaceholder(composer.card(terminal, status), this.cardAgent, this.modifier);
+    if (wanted === this.placeholder || field.value() !== "") return;
+    const focused = this.fieldFocused;
+    this.placeholder = wanted;
+    field.release();
+    const made = this.newField(wanted);
+    this.field = made;
+    if (focused) made.focus();
     cx.notify();
   }
 
@@ -569,14 +722,12 @@ export default class ChatView extends View {
     this.readBranch();
     const live = liveTerminals();
     const chat = chatStateOf({ terminal: this.terminal, agents: agents(), terminals: live, agentPrograms: this.agentPrograms });
-    const shown = shownTerminalOf({ terminal: this.terminal, terminals: live, local: this.local });
+    const shown = shownTerminalOf({ terminal: this.terminal, terminals: live, local: localHere });
     const open = new Set(live.map(row => row.address));
     this.session?.observe({ shown: this.hidden ? undefined : shown, open });
-    this.composer?.forgetClosed(open);
     this.menu?.retain(open);
     this.cardTerminal = shown?.terminal;
-    this.cardLocal = shown?.local;
-    this.cardProgram = shown?.programKey;
+    this.cardAgent = programOf(live.find(row => row.address === shown?.terminal) ?? { address: "" })?.name ?? "the agent";
     const view: SessionState = this.session?.state() ?? { kind: "no-conversation" };
     this.zoom = Number(settings()["zoom"] ?? 1) || 1;
     return v_flex().id("chat-root").size_full().bg(palette.get("background")).text_color(palette.get("foreground"))
@@ -661,7 +812,15 @@ export default class ChatView extends View {
           .child(tracked.children(content).child(div().id("chat-bottom").w_full().h(1).flex_shrink_0()))
           .child(this.jumpButton(palette)),
       )
+      .children(drawQueued({ palette, edit: (id, cx) => this.editQueued(id, cx), remove: (id, cx) => this.removeQueued(id, cx), sendNow: (id, cx) => this.sendQueuedNow(id, cx) }, this.queuedRows()))
       .children(this.inputCard(view, palette));
+  }
+
+  /** The messages waiting for the turn to end, for the terminal the card acts for. */
+  private queuedRows(): readonly QueuedRow[] {
+    const terminal = this.targetTerminal();
+    if (terminal === undefined || this.composer === undefined) return [];
+    return this.composer.card(terminal, statusOfTerminal(terminal, statusLists())).queued;
   }
 
   /** The input card under the conversation; nothing until the chat knows which terminal it shows. */
@@ -683,6 +842,9 @@ export default class ChatView extends View {
         mono: String(settings()["font_family"] ?? ""),
         press: cx => this.pressCard(cx),
         sendAnyway: cx => this.sendAnyway(cx),
+        modifier: this.modifier,
+        setMode: (mode, cx) => this.setMode(mode, cx),
+        sendOther: cx => this.sendOtherCard(cx),
         toggleShell: cx => this.toggleShell(cx),
         attach: () => this.chooseFiles(),
         detach: (path, cx) => this.removeFile(path, cx),

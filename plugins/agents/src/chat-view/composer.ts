@@ -5,6 +5,7 @@ import { landedPath } from "../helper/runner.ts";
 import { addAttachment, messageOf, removeAttachment, type Attachment } from "./attachments.ts";
 import type { PromptReading, ReadPrompt } from "../port/prompt.ts";
 import { PendingMessages, type PendingMessage, type Shown } from "./pending.ts";
+import { MessageQueue, type QueuedMessage } from "./queue.ts";
 import type { Status } from "./state.ts";
 
 /** What `hc` answered: its exit code and what it printed. */
@@ -62,7 +63,66 @@ export type Card = {
   notice: string | undefined;
   /** What to tell the person when the last press found unsent text in the terminal's prompt; undefined until then and once it no longer holds. */
   held: HeldNotice | undefined;
+  /** What Enter does while the agent works: sends at once (steer) or queues the message until the turn ends (queue); the other key does the other. */
+  mode: SendMode;
+  /** Whether the Steer and Queue switch applies: the agent works and shell mode, whose commands are never queued, is off. */
+  switchable: boolean;
+  /** The messages waiting for the turn to end, oldest first. */
+  queued: readonly QueuedRow[];
 };
+
+/** What Enter does with a message typed while the agent works. */
+export type SendMode = "steer" | "queue";
+
+/**
+ * Where a queued message stands: it waits for its turn to end, its send is in flight, or its send has gone unanswered for
+ * so long that it is not known whether it landed. A message in the last state is never sent again by itself.
+ */
+export type QueuedState = "waiting" | "sending" | "unknown";
+
+/**
+ * A queued message as the card lists it: the text, the names of its files, where it stands and whether its `hc send` was
+ * issued, which is when the message may start to land.
+ */
+export type QueuedRow = { id: number; text: string; files: readonly string[]; state: QueuedState; issued: boolean };
+
+const QUEUED_NOTE = "Queued · sends when the turn ends";
+const SENDING_NOTE = "Sending…";
+const UNKNOWN_NOTE = "May have been sent · check the terminal";
+
+/** What a queued row says and which of its buttons work: a button that would do nothing is disabled. */
+export type QueuedActions = { note: string; edit: boolean; remove: boolean; sendNow: boolean };
+
+/**
+ * The note and the buttons of a queued row. A row that waits has all three buttons. One whose send is being made ready
+ * can only be removed, which stops it; once `hc send` was issued it has none, as the message may be about to land, and
+ * one whose send went unanswered for long can only be removed: the message may be in the terminal already.
+ *
+ * @param {QueuedRow} row - The row as the card lists it.
+ * @returns {QueuedActions} The note to draw and which buttons work.
+ */
+export function queuedActions(row: QueuedRow): QueuedActions {
+  if (row.state === "sending") return { note: SENDING_NOTE, edit: false, remove: !row.issued, sendNow: false };
+  if (row.state === "unknown") return { note: UNKNOWN_NOTE, edit: false, remove: true, sendNow: false };
+  return { note: QUEUED_NOTE, edit: true, remove: true, sendNow: true };
+}
+
+const IDLE_PLACEHOLDER = "Ask anything. @ files, / commands";
+const OTHER_MODE: Record<SendMode, SendMode> = { steer: "queue", queue: "steer" };
+
+/**
+ * What the empty field says: how to message the agent and which key does what while it works, or the usual line when
+ * there is no switch to explain.
+ *
+ * @param {Pick<Card, "switchable" | "mode">} card - The card's switch and its position.
+ * @param {string} agent - The agent's name.
+ * @param {string} modifier - How the key held with Enter is written, such as `⌘` or `Ctrl+`.
+ * @returns {string} The placeholder.
+ */
+export function fieldPlaceholder(card: Pick<Card, "switchable" | "mode">, agent: string, modifier: string): string {
+  if (!card.switchable) return IDLE_PLACEHOLDER;
+  return `Message ${agent} — Enter to ${card.mode}, ${modifier}Enter to ${OTHER_MODE[card.mode]}`;
+}
 
 const STATE_WORDS: Record<Status, string> = { working: "Working", blocked: "Waiting for you", done: "Done", idle: "Idle" };
 const BLOCKED_HINT = "Answer in the terminal.";
@@ -72,7 +132,11 @@ const LOCATION_UNKNOWN = "it is not known whether the terminal runs on this comp
 /**
  * What one terminal's card keeps while the window lives. `noticeId` tells a notice from an earlier one of the same
  * words. `held` is the draft the terminal's prompt held when the last press found it there; undefined once the draft was
- * edited, shell mode was switched or a press found the prompt free.
+ * edited, shell mode was switched or a press found the prompt free. `heldFor` is the id of the queued message whose
+ * send found the draft there, undefined when it was the card's own draft. `turnRunning` is true from the moment the agent
+ * was seen working (or a message was queued behind its turn) until the turn ends. `heldBack` is true from the moment a
+ * queued message's send found text in the prompt until one goes out or fails, and `triedAt` is when a queued message
+ * was last sent, to space the retries.
  */
 type Entry = {
   draft: string;
@@ -82,15 +146,37 @@ type Entry = {
   notice: string | undefined;
   noticeId: number;
   held: Draft | undefined;
+  heldFor: number | undefined;
+  mode: SendMode;
+  turnRunning: boolean;
+  heldBack: boolean;
+  triedAt: number;
 };
 
 /** What the card reads for a terminal nothing was typed, attached or switched for; it is only read, never changed. */
-const UNTOUCHED: Readonly<Entry> = { draft: "", shell: false, error: undefined, chips: [], notice: undefined, noticeId: 0, held: undefined };
+const UNTOUCHED: Readonly<Entry> = {
+  draft: "",
+  shell: false,
+  error: undefined,
+  chips: [],
+  notice: undefined,
+  noticeId: 0,
+  held: undefined,
+  heldFor: undefined,
+  mode: "steer",
+  turnRunning: false,
+  heldBack: false,
+  triedAt: 0,
+};
 
 /** How a press treats text a person left in the terminal's prompt: look for it first, or send over it. */
 type PromptPolicy = "check" | "send-over";
 
 const HELD_ACTION = "Send anyway";
+/** How long after a look at the prompt of a terminal with a queued message held back the next look is taken, in milliseconds. */
+const RETRY_MS = 1000;
+/** How long the send of a queued message may go unanswered before the card says it is not known whether it landed, in milliseconds. */
+const UNKNOWN_AFTER_MS = 15_000;
 /** The most characters of the terminal's draft the notice quotes, the cut mark included. */
 const HELD_QUOTE_MAX = 60;
 /**
@@ -112,18 +198,44 @@ const PROMPT_UNREAD = "The terminal's prompt could not be read after the keys we
 
 /**
  * What the card says of the draft the terminal's prompt holds; the draft is quoted on one line, cut when long. A draft
- * that a message put after it would change has no action to send anyway.
+ * that a message put after it would change has no action to send anyway. When the message that waits is a queued one the
+ * card says so, and that it goes out by itself once the prompt is free.
  */
-function heldNotice(held: Draft | undefined): HeldNotice | undefined {
+function heldNotice(held: Draft | undefined, queued: boolean): HeldNotice | undefined {
   if (held === undefined) return undefined;
   const line = held.text.replace(/\s+/g, " ").trim();
   const quoted = line.length > HELD_QUOTE_MAX ? `${line.slice(0, HELD_QUOTE_MAX - 1).trimEnd()}…` : line;
-  const message = `The terminal's prompt has unsent text: “${quoted}”. Send or clear it there`;
+  const lead = `${queued ? "A queued message waits: the" : "The"} terminal's prompt has unsent text: “${quoted}”. Send or clear it there`;
+  const message = queued ? `${lead} and it goes out` : lead;
   return held.appendable ? { message: `${message}, or`, action: HELD_ACTION } : { message: `${message}.`, action: undefined };
 }
 
 /** Where the files of one send can be read by the agent, or why they cannot. */
 type Landed = { paths: string[] } | { failure: string };
+
+/** What goes out in one send: the text and the files that go with it. */
+type Outgoing = { text: string; files: readonly Attachment[] };
+
+/**
+ * A send of one terminal that has not answered: the queued message it carries (undefined for the card's own draft) and
+ * the time `hc send` was issued, which stays undefined while the prompt is read or the keys of a handshake are sent.
+ */
+type Flight = { queued: QueuedMessage | undefined; issuedAt: number | undefined };
+
+/** Thrown inside a send of a queued message that was removed or edited before `hc send` was issued; nothing was sent. */
+class Withdrawn extends Error {}
+
+/** Why something that threw failed, in one line. */
+const thrownReason = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** How a send ended: it went out, the terminal's prompt held text so nothing was sent, its message was removed or edited first, or a step failed. */
+type Outcome = { kind: "sent" } | { kind: "held" } | { kind: "withdrawn" } | { kind: "failed"; reason: string };
+
+const SENT: Outcome = { kind: "sent" };
+const HELD: Outcome = { kind: "held" };
+/** What a send of a queued message that was removed or edited before `hc send` ends as; nothing was sent. */
+const WITHDRAWN: Outcome = { kind: "withdrawn" };
+const EDIT_REFUSED = "Send or clear the draft before editing a queued message";
 
 const hasText = (draft: string): boolean => draft.trim() !== "";
 
@@ -148,6 +260,61 @@ function reasonOf(answer: HcAnswer): string {
   return answer.stderr.trim().split("\n")[0] || `hc exited with code ${answer.code}`;
 }
 
+/** A chat pane as the shared composer sees it: the terminal its card acts for, what its chat shows, and how to ask it to redraw. */
+export type ComposerView = { terminal(): string | undefined; shown(): Shown | undefined; changed(): void };
+
+/**
+ * The one composer every chat pane shares, so what a terminal keeps (its draft, files, shell mode, queue) outlives the
+ * pane that showed it: a pane closes when the person switches the pane back to the terminal, and opens again later.
+ * The panes that are open tell it who they are, so it asks each to redraw when something changed, and each open pane's
+ * own timer gives it the agents' statuses (see `watch`), so a queued message goes out when its turn has ended and a chat
+ * pane is open; with none open it waits for the next pane to open.
+ */
+export class SharedComposer {
+  /** The composer itself, whose card, draft and queue every pane reads and changes. */
+  readonly composer: Composer;
+  private readonly views = new Set<ComposerView>();
+
+  /** @param {Omit<ComposerDeps, "changed">} deps - What the composer reaches outside the process through; none of it may belong to one pane. */
+  constructor(deps: Omit<ComposerDeps, "changed">) {
+    this.composer = new Composer({ ...deps, changed: () => this.changed() });
+  }
+
+  /**
+   * Registers an open pane, which is asked to redraw whenever the composer's card changed.
+   *
+   * @param {ComposerView} view - The pane.
+   * @returns {() => void} Unregisters the pane, for when it closes.
+   */
+  open(view: ComposerView): () => void {
+    this.views.add(view);
+    return () => void this.views.delete(view);
+  }
+
+  /**
+   * Looks at the agents' statuses (see `Composer.observe`), with what an open pane for each terminal shows, when one is
+   * open, so a message sent from here is kept as pending in that pane; with a pane open for another terminal only, the
+   * message goes out without. An open pane's timer calls it (see `startLooking`).
+   *
+   * @param {Iterable<readonly [string, Status | undefined]>} observed - Each terminal's address and its agent's status now.
+   * @returns {Promise<void>} Settles when every look has ended; never rejects.
+   */
+  async watch(observed: Iterable<readonly [string, Status | undefined]>): Promise<void> {
+    const looks: Promise<void>[] = [];
+    for (const [terminal, status] of observed) looks.push(this.composer.observe(terminal, status, this.shownFor(terminal)));
+    await Promise.all(looks);
+  }
+
+  private shownFor(terminal: string): Shown | undefined {
+    for (const view of this.views) if (view.terminal() === terminal) return view.shown();
+    return undefined;
+  }
+
+  private changed(): void {
+    for (const view of [...this.views]) view.changed();
+  }
+}
+
 /**
  * The input cards of every terminal: the draft, the attached files and shell mode each keeps, and what a press runs.
  *
@@ -156,8 +323,11 @@ function reasonOf(answer: HcAnswer): string {
 export class Composer {
   private readonly deps: ComposerDeps;
   private readonly entries = new Map<string, Entry>();
-  private readonly inFlight = new Set<string>();
+  private readonly inFlight = new Map<string, Flight>();
+  /** The ids of the queued messages whose send may have landed, which no look sends again. */
+  private readonly unconfirmed = new Set<number>();
   private readonly awaiting = new PendingMessages();
+  private readonly queue = new MessageQueue();
 
   /** @param {ComposerDeps} deps - `hc`, the files' sizes, where a terminal runs, a timer, the clock and the function that says the card changed. */
   constructor(deps: ComposerDeps) {
@@ -183,6 +353,7 @@ export class Composer {
     entry.draft = text;
     entry.error = undefined;
     entry.held = undefined;
+    entry.heldFor = undefined;
   }
 
   /**
@@ -220,7 +391,7 @@ export class Composer {
     try {
       paths = await this.deps.pickFiles();
     } catch (error) {
-      this.showNotice(this.entry(terminal), `Could not open the file picker: ${error instanceof Error ? error.message : String(error)}`);
+      this.showNotice(this.entry(terminal), `Could not open the file picker: ${thrownReason(error)}`);
       this.deps.changed();
       return;
     }
@@ -272,8 +443,146 @@ export class Composer {
       error: entry.error,
       chips: entry.chips,
       notice: entry.notice,
-      held: heldNotice(entry.held),
+      held: heldNotice(entry.held, entry.heldFor !== undefined),
+      mode: entry.mode,
+      switchable: status === "working" && !entry.shell,
+      queued: this.queue.list(terminal).map(({ id, text, files }) => ({ id, text, files: files.map(file => file.name), state: this.stateOf(terminal, id), issued: this.issuedFor(terminal, id) })),
     };
+  }
+
+  /**
+   * Moves the Steer and Queue switch: what Enter and the send button do while the agent works.
+   *
+   * @param {string} terminal - The terminal's address.
+   * @param {SendMode} mode - `steer` sends at once, `queue` waits for the turn to end; the other key does the other.
+   */
+  setMode(terminal: string, mode: SendMode): void {
+    this.entry(terminal).mode = mode;
+  }
+
+  /**
+   * Looks at the agent's status, which the view reports on every look at the terminal. When a turn that was seen working
+   * has ended (the agent is idle or done) the oldest queued message is sent through the usual send: the terminal's
+   * prompt is checked, the pending message is shown, and the next queued message waits for the turn that send starts.
+   * A blocked agent and one that reports no status send nothing, and a send of the person's in flight waits for the next
+   * look: the turn counts as ended only once a message could go. A message that was not delivered stays first in the
+   * queue, and the card says why. One that was held back because the prompt held text is looked at again, at most once a
+   * second, at the looks where the agent is idle or done, and goes out once the prompt reads free. A message queued
+   * behind a turn counts that turn as running, so it goes out at the first look at an idle agent even when no look saw the
+   * agent working. A terminal nothing was queued for is left untouched.
+   *
+   * @param {string} terminal - The terminal's address.
+   * @param {Status | undefined} status - The agent's status now; undefined when it reports none.
+   * @param {Shown | undefined} shown - What the chat shows now; with none the message is not kept as pending.
+   * @returns {Promise<void>} Settles when the look has ended; never rejects.
+   */
+  async observe(terminal: string, status: Status | undefined, shown?: Shown): Promise<void> {
+    if (status === "working") {
+      this.entry(terminal).turnRunning = true;
+      return;
+    }
+    const entry = this.entries.get(terminal);
+    if (entry === undefined || (status !== "idle" && status !== "done") || this.inFlight.has(terminal)) return;
+    try {
+      await this.lookAtIdle(terminal, entry, shown);
+    } catch (error) {
+      entry.error = thrownReason(error);
+      this.deps.changed();
+    }
+  }
+
+  /** What an idle or done agent's look does: sends the next queued message when its turn just ended, or looks again at a held-back one. */
+  private async lookAtIdle(terminal: string, entry: Entry, shown: Shown | undefined): Promise<void> {
+    if (entry.turnRunning) {
+      entry.turnRunning = false;
+      const next = this.nextToSend(terminal);
+      if (next !== undefined) await this.dispatchQueued(terminal, next, shown, "check");
+    } else if (entry.heldBack && this.deps.now() - entry.triedAt >= RETRY_MS) {
+      await this.retryHeldBack(terminal, entry, shown);
+    }
+  }
+
+  /**
+   * Looks again at the prompt of a terminal whose first queued message was held back, at a look of the agent while it is
+   * idle. The message stays in its row while the prompt still holds text, and goes out through the usual send once it
+   * reads free.
+   */
+  private async retryHeldBack(terminal: string, entry: Entry, shown: Shown | undefined): Promise<void> {
+    entry.triedAt = this.deps.now();
+    const first = this.queue.list(terminal)[0];
+    if (first === undefined) {
+      entry.heldBack = false;
+      return;
+    }
+    const read = this.deps.promptReader(terminal);
+    if (read !== undefined) {
+      const draft = await this.draftIn(terminal, read);
+      if (draft !== undefined) {
+        entry.held = draft;
+        entry.heldFor = first.id;
+        this.deps.changed();
+        return;
+      }
+    }
+    if (this.inFlight.has(terminal)) return;
+    const next = this.nextToSend(terminal);
+    if (next !== undefined) await this.dispatchQueued(terminal, next, shown, "check");
+  }
+
+  /**
+   * Whether the agents need to be looked at (see `observe`): a message waits in some terminal's queue, or a send is in
+   * flight, which may put its queued message back. With neither, a look has nothing to do.
+   *
+   * @returns {boolean} True while a queued message may still have to go out.
+   */
+  busy(): boolean {
+    return this.queue.waiting() || this.inFlight.size > 0;
+  }
+
+  /**
+   * Puts a queued message back in the card's draft, with its files, and takes it out of the queue. Refused, with a
+   * short reason on the card, while the draft holds text or files: nothing moves then.
+   *
+   * @param {string} terminal - The terminal's address.
+   * @param {number} id - The queued message's id.
+   */
+  editQueued(terminal: string, id: number): void {
+    const entry = this.entry(terminal);
+    if (hasText(entry.draft) || entry.chips.length > 0) {
+      this.showNotice(entry, EDIT_REFUSED);
+      this.deps.changed();
+      return;
+    }
+    const message = this.takeQueued(terminal, entry, id);
+    if (message === undefined) return;
+    entry.draft = message.text;
+    entry.chips = message.files;
+    entry.error = undefined;
+    this.deps.changed();
+  }
+
+  /**
+   * Drops a queued message.
+   *
+   * @param {string} terminal - The terminal's address.
+   * @param {number} id - The queued message's id.
+   */
+  removeQueued(terminal: string, id: number): void {
+    if (this.takeQueued(terminal, this.entry(terminal), id) !== undefined) this.deps.changed();
+  }
+
+  /**
+   * Sends a queued message at once, into the running turn, through the usual send. Does nothing while the agent waits
+   * for the person or a send is in flight. A message that was not delivered stays in its place in the queue.
+   *
+   * @param {string} terminal - The terminal's address.
+   * @param {number} id - The queued message's id.
+   * @param {Status | undefined} status - The agent's status; undefined when it reports none.
+   * @param {Shown | undefined} shown - What the chat shows at the press; with none the message is not kept as pending.
+   * @returns {Promise<void>} Settles when the send has ended; never rejects.
+   */
+  async sendQueuedNow(terminal: string, id: number, status: Status | undefined, shown?: Shown): Promise<void> {
+    await this.sendQueued(terminal, id, status, shown, "check");
   }
 
   /**
@@ -291,6 +600,10 @@ export class Composer {
    * and offers `sendAnyway`. A prompt that is free, a reading that cannot tell and a screen that cannot be read send as
    * if there were no reading.
    *
+   * While the agent works and the draft is filled the switch decides: in steer mode the message goes at once as above, in
+   * queue mode it joins the terminal's queue with its files, the draft and the files clear, and it is sent when the turn
+   * ends (see `observe`). Shell mode never queues, and an idle agent has no turn to queue behind.
+   *
    * @param {string} terminal - The terminal's address.
    * @param {Status | undefined} status - The agent's status; undefined when it reports none.
    * @param {string} shellPrefix - What the agent expects before a shell command, put before the message in shell mode.
@@ -298,7 +611,7 @@ export class Composer {
    * @returns {Promise<void>} Settles when the press has ended; never rejects.
    */
   async press(terminal: string, status: Status | undefined, shellPrefix: string, shown?: Shown): Promise<void> {
-    await this.pressWith(terminal, status, shellPrefix, shown, "check");
+    await this.pressWith(terminal, status, shellPrefix, shown, "check", false);
   }
 
   /**
@@ -310,7 +623,7 @@ export class Composer {
    * back, each key followed by reading the screen until the prompt's box was seen to change and then seen as it was
    * before; the message goes out only after that. Any other outcome sends nothing, keeps the draft and the files, and
    * records only what was seen (see `sendOverDraft`). Shell mode takes the notice away, so a shell command never comes
-   * here.
+   * here. When the notice came from a queued message's send, that message is the one sent over the draft.
    *
    * @param {string} terminal - The terminal's address.
    * @param {Status | undefined} status - The agent's status; undefined when it reports none.
@@ -319,8 +632,10 @@ export class Composer {
    * @returns {Promise<void>} Settles when the press has ended; never rejects.
    */
   async sendAnyway(terminal: string, status: Status | undefined, shellPrefix: string, shown?: Shown): Promise<void> {
-    if (this.entries.get(terminal)?.held?.appendable !== true) return;
-    await this.pressWith(terminal, status, shellPrefix, shown, "send-over");
+    const entry = this.entries.get(terminal);
+    if (entry?.held?.appendable !== true) return;
+    if (entry.heldFor !== undefined) await this.sendQueued(terminal, entry.heldFor, status, shown, "send-over");
+    else await this.pressWith(terminal, status, shellPrefix, shown, "send-over", false);
   }
 
   /**
@@ -337,8 +652,9 @@ export class Composer {
   }
 
   /**
-   * What Enter does: sends the draft when Send is what the card shows and works. It never stops the agent, so Enter on
-   * an empty draft while the agent works, or pressed again after a send, does nothing; only the Stop button stops.
+   * What Enter does: sends the draft when Send is what the card shows and works, or while the agent works and the switch
+   * is on Queue, queues it (see `press`). It never stops the agent, so Enter on an empty draft while the agent works, or
+   * pressed again after a send, does nothing; only the Stop button stops.
    *
    * @param {string} terminal - The terminal's address.
    * @param {Status | undefined} status - The agent's status; undefined when it reports none.
@@ -352,32 +668,196 @@ export class Composer {
   }
 
   /**
-   * Drops what is kept for the terminals that no longer exist.
+   * What Cmd+Enter (Ctrl+Enter off macOS) does: the action Enter does not. While the agent works that is queueing when
+   * the switch is on Steer, and steering when it is on Queue; with the agent idle, or in shell mode, there is nothing to
+   * queue behind and it sends at once, as Enter does. It never stops the agent.
+   *
+   * @param {string} terminal - The terminal's address.
+   * @param {Status | undefined} status - The agent's status; undefined when it reports none.
+   * @param {string} shellPrefix - What the agent expects before a shell command, put before the message in shell mode.
+   * @param {Shown | undefined} shown - What the chat shows at the press; with none the message is not kept as pending.
+   * @returns {Promise<void>} Settles when the press has ended; never rejects.
+   */
+  async submitOther(terminal: string, status: Status | undefined, shellPrefix: string, shown?: Shown): Promise<void> {
+    if (this.card(terminal, status).button !== "send") return;
+    await this.pressWith(terminal, status, shellPrefix, shown, "check", true);
+  }
+
+  /**
+   * Drops what is kept for the terminals that no longer exist. An empty list drops nothing: it says the app listed no
+   * terminal, which is not a sign that every one of them closed.
    *
    * @param {ReadonlySet<string>} open - The addresses of every terminal that exists.
    */
   forgetClosed(open: ReadonlySet<string>): void {
+    if (open.size === 0) return;
     for (const terminal of this.entries.keys()) if (!open.has(terminal)) this.entries.delete(terminal);
     this.awaiting.forgetClosed(open);
+    this.queue.forgetClosed(open);
+    const kept = new Set<number>();
+    for (const terminal of open) for (const message of this.queue.list(terminal)) kept.add(message.id);
+    for (const id of this.unconfirmed) if (!kept.has(id)) this.unconfirmed.delete(id);
   }
 
-  private async pressWith(terminal: string, status: Status | undefined, shellPrefix: string, shown: Shown | undefined, policy: PromptPolicy): Promise<void> {
+  /**
+   * One press of the card: Stop, queueing the draft, or sending it. `other` says the person asked for the action the
+   * switch does not name (Cmd/Ctrl+Enter).
+   */
+  private async pressWith(terminal: string, status: Status | undefined, shellPrefix: string, shown: Shown | undefined, policy: PromptPolicy, other: boolean): Promise<void> {
     const card = this.card(terminal, status);
     if (!card.enabled) return;
     const entry = this.entry(terminal);
-    this.inFlight.add(terminal);
+    if (card.button === "send" && card.switchable && (card.mode === "queue") !== other) {
+      this.queueDraft(terminal, entry);
+      return;
+    }
+    this.inFlight.set(terminal, { queued: undefined, issuedAt: undefined });
     entry.error = undefined;
-    this.deps.changed();
-    const failure = card.button === "stop" ? await this.run(["interrupt", terminal]) : await this.send(terminal, entry, card.shell ? shellPrefix : undefined, shown, policy);
-    this.inFlight.delete(terminal);
+    let failure: string | undefined;
+    try {
+      this.deps.changed();
+      failure = card.button === "stop" ? await this.run(["interrupt", terminal]) : await this.sendDraft(terminal, entry, card.shell ? shellPrefix : undefined, shown, policy);
+    } catch (error) {
+      failure = thrownReason(error);
+    } finally {
+      this.inFlight.delete(terminal);
+    }
     entry.error = failure;
     this.deps.changed();
+  }
+
+  /** Moves the draft and its files into the terminal's queue, where they wait for the turn to end. */
+  private queueDraft(terminal: string, entry: Entry): void {
+    this.queue.add(terminal, { text: entry.draft, files: entry.chips });
+    entry.draft = "";
+    entry.chips = [];
+    entry.error = undefined;
+    entry.turnRunning = true;
+    if (entry.heldFor === undefined) entry.held = undefined;
+    this.deps.changed();
+  }
+
+  /**
+   * Where a queued message stands: it waits, its send is being made ready or is in flight, or the send was issued and went
+   * unanswered for 15 seconds or failed after that long, so it is not known whether it landed.
+   */
+  private stateOf(terminal: string, id: number): QueuedState {
+    if (this.unconfirmed.has(id)) return "unknown";
+    const flight = this.inFlight.get(terminal);
+    if (flight?.queued?.id !== id) return "waiting";
+    return this.sinceIssued(flight) >= UNKNOWN_AFTER_MS ? "unknown" : "sending";
+  }
+
+  /** Whether `hc send` was issued for the queued message and has not answered. */
+  private issuedFor(terminal: string, id: number): boolean {
+    const flight = this.inFlight.get(terminal);
+    return flight?.queued?.id === id && flight.issuedAt !== undefined;
+  }
+
+  /** How long ago `hc send` of the flight was issued, in milliseconds; none while it was not. */
+  private sinceIssued(flight: Flight): number {
+    return flight.issuedAt === undefined ? -1 : this.deps.now() - flight.issuedAt;
+  }
+
+  /**
+   * Takes a queued message out of the queue, and the notice about its held send with it. A message whose `hc send` was
+   * issued less than 15 seconds ago stays, as it may be about to land; one whose send is still being made ready can go,
+   * and then nothing is sent.
+   */
+  private takeQueued(terminal: string, entry: Entry, id: number): QueuedMessage | undefined {
+    const flight = this.inFlight.get(terminal);
+    if (flight?.queued?.id === id && this.stateOf(terminal, id) === "sending" && flight.issuedAt !== undefined) return undefined;
+    const message = this.queue.take(terminal, id);
+    if (message !== undefined) {
+      this.unconfirmed.delete(id);
+      this.dropHeldNotice(entry, id);
+    }
+    return message;
+  }
+
+  /** The oldest queued message a look may send: none while the oldest may have been sent already, so later rows wait until it is removed and never overtake it. */
+  private nextToSend(terminal: string): QueuedMessage | undefined {
+    const next = this.queue.first(terminal);
+    return next === undefined || this.unconfirmed.has(next.id) ? undefined : next;
+  }
+
+  /** Whether the message is still in the terminal's queue with the text it had. */
+  private stillQueued(terminal: string, message: QueuedMessage): boolean {
+    return this.queue.list(terminal).some(candidate => candidate.id === message.id && candidate.text === message.text);
+  }
+
+  /** Takes the notice about a queued message's held send off the card. */
+  private dropHeldNotice(entry: Entry, id: number): void {
+    if (entry.heldFor !== id) return;
+    entry.held = undefined;
+    entry.heldFor = undefined;
+  }
+
+  /** Sends one queued message, which stays in the queue until its send landed; does nothing while the agent is blocked or a send is in flight. */
+  private async sendQueued(terminal: string, id: number, status: Status | undefined, shown: Shown | undefined, policy: PromptPolicy): Promise<void> {
+    if (status === "blocked" || this.inFlight.has(terminal)) return;
+    const message = this.queue.list(terminal).find(candidate => candidate.id === id);
+    if (message === undefined) return;
+    this.dropHeldNotice(this.entry(terminal), id);
+    await this.dispatchQueued(terminal, message, shown, policy);
+  }
+
+  /**
+   * Sends a queued message, which leaves the queue only once its send is known to have landed. One that did not go out
+   * (the terminal's prompt held text, or a step failed or threw) stays in its place, so it is never lost, and the card
+   * says which of the two it was. One whose `hc send` has not answered stays listed, and so does one whose `hc send`
+   * failed 15 seconds or more after it was issued, as Herdr cuts a call at 30 seconds and a cut one may have landed:
+   * the card says that it is not known whether it landed, and it is not sent again by itself. A message removed or
+   * edited before `hc send` was issued is not sent, and an answer that comes for one removed later changes nothing.
+   */
+  private async dispatchQueued(terminal: string, message: QueuedMessage, shown: Shown | undefined, policy: PromptPolicy): Promise<void> {
+    const entry = this.entry(terminal);
+    this.unconfirmed.delete(message.id);
+    const flight: Flight = { queued: message, issuedAt: undefined };
+    this.inFlight.set(terminal, flight);
+    entry.error = undefined;
+    entry.triedAt = this.deps.now();
+    let outcome: Outcome;
+    try {
+      this.deps.changed();
+      outcome = await this.send(terminal, entry, message, undefined, shown, policy);
+    } catch (error) {
+      outcome = { kind: "failed", reason: thrownReason(error) };
+    } finally {
+      this.inFlight.delete(terminal);
+    }
+    this.settleQueued(terminal, entry, message, outcome, flight);
+    this.deps.changed();
+  }
+
+  /** Records how the send of a queued message ended: it leaves the queue when it landed, and is otherwise listed as it stands. */
+  private settleQueued(terminal: string, entry: Entry, message: QueuedMessage, outcome: Outcome, flight: Flight): void {
+    const listed = this.queue.list(terminal).some(candidate => candidate.id === message.id);
+    if (outcome.kind === "sent" || !listed) {
+      this.queue.take(terminal, message.id);
+      this.unconfirmed.delete(message.id);
+      entry.heldBack = false;
+      entry.heldFor = undefined;
+      if (!listed && outcome.kind === "held") entry.held = undefined;
+      if (outcome.kind === "sent") entry.error = undefined;
+      return;
+    }
+    const unknown = this.mayHaveLanded(outcome, flight);
+    if (unknown) this.unconfirmed.add(message.id);
+    entry.heldBack = outcome.kind === "held";
+    entry.heldFor = outcome.kind === "held" ? message.id : undefined;
+    entry.error = outcome.kind === "failed" && !unknown ? outcome.reason : undefined;
+  }
+
+  /** Whether a send that failed may have landed all the same: its `hc send` was issued 15 seconds or more ago, and Herdr cuts a call at 30. */
+  private mayHaveLanded(outcome: Outcome, flight: Flight): boolean {
+    return outcome.kind === "failed" && this.sinceIssued(flight) >= UNKNOWN_AFTER_MS;
   }
 
   private entry(terminal: string): Entry {
     let entry = this.entries.get(terminal);
     if (entry === undefined) {
-      entry = { draft: "", shell: false, error: undefined, chips: [], notice: undefined, noticeId: 0, held: undefined };
+      entry = { ...UNTOUCHED };
       this.entries.set(terminal, entry);
     }
     return entry;
@@ -396,34 +876,67 @@ export class Composer {
   }
 
   /**
-   * Sends the draft and the files, and on success clears what went. The `--` ends `hc`'s options, so a message that
-   * starts with a dash is text and never an option. A message that is not a shell command is kept as pending from the
-   * start, before the copies and the send, so the chat shows it at once.
+   * Sends the card's draft and files, and on success clears what went. Why it failed; undefined when it worked or when
+   * the prompt held text, which the entry then records.
+   */
+  private async sendDraft(terminal: string, entry: Entry, shellPrefix: string | undefined, shown: Shown | undefined, policy: PromptPolicy): Promise<string | undefined> {
+    const outgoing = { text: entry.draft, files: entry.chips };
+    const outcome = await this.send(terminal, entry, outgoing, shellPrefix, shown, policy);
+    entry.heldFor = undefined;
+    if (outcome.kind === "failed") return outcome.reason;
+    if (outcome.kind === "sent") {
+      if (entry.draft === outgoing.text) entry.draft = "";
+      entry.chips = entry.chips.filter(chip => !outgoing.files.includes(chip));
+      entry.shell = false;
+    }
+    return undefined;
+  }
+
+  /**
+   * Sends a message. The `--` ends `hc`'s options, so a message that starts with a dash is text and never an option. A
+   * message that is not a shell command is kept as pending from the start, before the copies and the send, so the chat
+   * shows it at once.
    *
+   * @param {Outgoing} outgoing - The text and the files that go out.
    * @param {string | undefined} shellPrefix - What goes before a shell command; undefined when the message is not one.
    * @param {Shown | undefined} shown - What the chat shows at the press.
    * @param {PromptPolicy} policy - `check` looks at the terminal's prompt first and sends nothing when it holds text,
    *   which the entry then records; `send-over` sends over that text.
-   * @returns {Promise<string | undefined>} Why it failed; undefined when it worked or when the prompt held text.
+   * @returns {Promise<Outcome>} That it went out, that the prompt held text, or why a step failed; a step that threw
+   *   (a reader of the prompt, say) is a failure that sent nothing, and never rejects.
    */
-  private async send(terminal: string, entry: Entry, shellPrefix: string | undefined, shown: Shown | undefined, policy: PromptPolicy): Promise<string | undefined> {
-    const sent = entry.draft;
-    const files = entry.chips;
-    const read = this.readerToCheck(terminal, shellPrefix, policy);
-    if (read !== undefined && (await this.holdsDraft(terminal, entry, read))) return undefined;
-    entry.held = undefined;
-    const pending = this.keepPending(terminal, sent, files, shellPrefix, shown);
-    // The press asked for a redraw before the screen was read; the view draws a message recorded after that only when told.
-    if (pending !== undefined && read !== undefined) this.deps.changed();
-    const failure = await this.deliver(terminal, sent, files, shellPrefix, policy);
-    if (failure !== undefined) {
+  private async send(terminal: string, entry: Entry, outgoing: Outgoing, shellPrefix: string | undefined, shown: Shown | undefined, policy: PromptPolicy): Promise<Outcome> {
+    const { text, files } = outgoing;
+    let pending: number | undefined;
+    try {
+      const read = this.readerToCheck(terminal, shellPrefix, policy);
+      if (read !== undefined && (await this.holdsDraft(terminal, entry, read))) return HELD;
+      entry.held = undefined;
+      pending = this.keepPending(terminal, text, files, shellPrefix, shown);
+      // The press asked for a redraw before the screen was read; the view draws a message recorded after that only when told.
+      if (pending !== undefined && read !== undefined) this.deps.changed();
+      const failure = await this.deliver(terminal, text, files, shellPrefix, policy);
+      if (failure === undefined) return SENT;
       if (pending !== undefined) this.awaiting.withdraw(terminal, pending);
-      return failure;
+      return { kind: "failed", reason: failure };
+    } catch (error) {
+      if (pending !== undefined) this.awaiting.withdraw(terminal, pending);
+      return error instanceof Withdrawn ? WITHDRAWN : { kind: "failed", reason: thrownReason(error) };
     }
-    if (entry.draft === sent) entry.draft = "";
-    entry.chips = entry.chips.filter(chip => !files.includes(chip));
-    entry.shell = false;
-    return undefined;
+  }
+
+  /**
+   * Runs `hc send`, the one step that can put the message in the terminal. The time is taken here, as the unknown
+   * outcome of a send counts from now on; a queued message that was removed or edited meanwhile is not sent.
+   */
+  private async sendLine(terminal: string, line: string): Promise<string | undefined> {
+    const flight = this.inFlight.get(terminal);
+    if (flight?.queued !== undefined) {
+      if (!this.stillQueued(terminal, flight.queued)) throw new Withdrawn();
+      flight.issuedAt = this.deps.now();
+      this.deps.after(UNKNOWN_AFTER_MS, () => this.deps.changed());
+    }
+    return this.run(["send", terminal, "--", line]);
   }
 
   /** Copies the files where the agent can read them, then sends the message; why that failed, or undefined when it worked. */
@@ -432,7 +945,7 @@ export class Composer {
     if ("failure" in landed) return landed.failure;
     const message = messageOf(sent, landed.paths);
     if (shellPrefix === undefined && policy === "send-over") return this.sendOverDraft(terminal, message);
-    return this.run(["send", terminal, "--", `${shellPrefix ?? ""}${message}`]);
+    return this.sendLine(terminal, `${shellPrefix ?? ""}${message}`);
   }
 
   /**
@@ -449,13 +962,13 @@ export class Composer {
   private async sendOverDraft(terminal: string, message: string): Promise<string | undefined> {
     const read = this.deps.promptReader(terminal);
     const before = read === undefined ? undefined : await this.reading(terminal, read);
-    if (read === undefined || before?.kind !== "draft") return this.run(["send", terminal, "--", message]);
+    if (read === undefined || before?.kind !== "draft") return this.sendLine(terminal, message);
     if (!before.appendable) return CANNOT_APPEND;
     const cut = await this.run(["keys", terminal, ...CUT_LINE]);
     if (cut !== undefined) return cut;
     const changed = await this.watch(terminal, read, box => box !== before.box);
     if (changed === "unread") return PROMPT_UNREAD;
-    if (changed === "unseen") return this.run(["send", terminal, "--", message]);
+    if (changed === "unseen") return this.sendLine(terminal, message);
     return this.pasteBack(terminal, read, before.box, message);
   }
 
@@ -466,7 +979,7 @@ export class Composer {
     const restored = await this.watch(terminal, read, now => now === box);
     if (restored === "unread") return PROMPT_UNREAD;
     if (restored === "unseen") return NOT_RESTORED;
-    return this.run(["send", terminal, "--", `\n${message}`]);
+    return this.sendLine(terminal, `\n${message}`);
   }
 
   /**
@@ -553,7 +1066,7 @@ export class Composer {
     try {
       return { answer: await this.deps.hc(args) };
     } catch (error) {
-      return { failure: error instanceof Error ? error.message : String(error) };
+      return { failure: thrownReason(error) };
     }
   }
 }
