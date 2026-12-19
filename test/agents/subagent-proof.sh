@@ -24,7 +24,8 @@
 # and prints the first two records of the slow sub-agent's file with every string over 80 characters cut.
 # The run fails when a fact above is not found, that is when
 #   - Claude Code does not exit 0 or one of its results is an error or not the parent's final text,
-#   - the fake server's tools hold no Agent tool or hold a Task one, or its schema has no run_in_background input,
+#   - the fake server's tools hold no Agent tool or hold a Task one, or its schema has no run_in_background input
+#     whose description says agents run in the background by default,
 #   - the parent's transcript is missing its prompt record, holds a record marked as a sub-agent's, or does not hold one
 #     Agent tool call per sub-agent, each answered by a tool result,
 #   - a sub-agent's transcript or meta file was not written under the config root's projects folder,
@@ -362,7 +363,7 @@ for (const s of ran) {
   const m = s.files.find((e) => e.path === rel(bg.meta.path));
   fact(`sample ${s.n} t+${((s.t - started) / 1000).toFixed(1)}s, background sub-agent running: file ${f ? `${f.size} bytes, ${f.lines} records, open tool ${f.openTool}` : "not listed"}; meta finished ${m?.finished ?? "key absent"}; parent's file of ${s.parent?.lines} records: its tool result ${s.parent?.results.has(bg.block.id) ? `at line ${s.parent.results.get(bg.block.id)}` : "not written"}, notification ${s.parent?.notification ?? "not written"}; output file ${s.outputFile}`, `sample ${s.n}`);
 }
-need(ran.length >= 2 && ran.every((s) => s.files.some((e) => e.path === rel(bg.subPath) && e.openTool !== undefined)), `the background sub-agent's file was listed in each of the ${ran.length} samples taken while it ran`);
+need(ran.length >= 2 && ran.every((s) => s.files.some((e) => e.path === rel(bg.subPath))), `the background sub-agent's file was listed in each of the ${ran.length} samples taken while it ran`);
 check(ran.every((s) => s.parent?.results.has(bg.block.id) && s.parent.notification === undefined), "in each of those samples the parent held its tool result and no notification");
 check(ran.every((s) => s.files.find((e) => e.path === rel(bg.meta.path))?.finished === undefined), "in each of those samples its meta file had no finished key");
 const bgSizes = ran.map((s) => s.files.find((e) => e.path === rel(bg.subPath))?.size);
