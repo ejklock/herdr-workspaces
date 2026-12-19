@@ -9,6 +9,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ClaudeCodeConversation } from "../../../src/adapters/claude-code/transcript.ts";
 import { createTranscriptFollower, type FollowLine } from "../../../src/follow/follow.ts";
+import { helperTargetDir } from "../../follow/helper-target-dir.ts";
 import { createHelperRunners, type HelperHost, type HelperTarget } from "../../../src/helper/runner.ts";
 import { HELPER_VERSION } from "../../../src/helper/version.ts";
 import type { Exec } from "../../../src/reader/read.ts";
@@ -897,7 +898,7 @@ describe("the adapter on what the real helper delivers", { skip: skipReason() },
     async () => {
       scratch = await mkdtemp(join(tmpdir(), "conversation-real-"));
       const appHome = join(scratch, "app-home");
-      const targetDir = join(tmpdir(), `herdr-agents-follow-helper-target-${process.getuid?.() ?? 0}`);
+      const targetDir = helperTargetDir(CRATE);
       const build = spawnSync("cargo", ["build", "--release", "--locked", "--manifest-path", join(CRATE, "Cargo.toml"), "--target-dir", targetDir], {
         encoding: "utf8",
         timeout: BUILD_TIMEOUT_MS - 10_000,
@@ -979,6 +980,33 @@ describe("the adapter on what the real helper delivers", { skip: skipReason() },
     assert.equal(next.reset, false);
     source.append(next.lines);
     assert.deepEqual(outline(source.turns()).at(-1), ["person: and this picture?", "agent: a nice picture"]);
+    follower.close();
+  });
+
+  it("draws the picture a tool result returns with its data written before its media type", async () => {
+    const picture = Buffer.from("bytes of a picture a tool read").toString("base64");
+    const folder = join(scratch, "projects", "-work");
+    await mkdir(folder, { recursive: true });
+    const path = join(folder, `${randomUUID()}.jsonl`);
+    const call = JSON.stringify(agent("a1", null, 1, "m1", [{ type: "tool_use", id: "toolu_read", name: "Read", input: { file_path: "/work/picture.png" } }], "tool_use"));
+    const part = `{"type":"image","source":{"type":"base64","data":"${picture}","media_type":"image/png"}}`;
+    const result = `{"type":"user","uuid":"r1","parentUuid":"a1","isSidechain":false,"timestamp":"${at(2)}","message":{"role":"user","content":[{"tool_use_id":"toolu_read","type":"tool_result","content":[${part}]}]}}`;
+    await writeFile(path, `${JSON.stringify(person("p1", null, 0, "look"))}\n${call}\n${result}\n`);
+
+    const follower = createTranscriptFollower(runners, LOCAL, path, { window: 1 << 20, waitSeconds: 5 });
+    const opened = await follower.open();
+    assert.equal(opened.kind, "lines");
+    if (opened.kind !== "lines") return;
+    const source: ConversationSource = new ClaudeCodeConversation();
+    source.reset(opened.lines);
+
+    const images = toolCall(source.turns(), "toolu_read")?.result?.images ?? [];
+    assert.equal(images.length, 1);
+    const reference = images[0];
+    assert.ok(reference, "the image reference");
+    assert.equal(reference.mediaType, "image/png");
+    assert.equal(reference.bytes, Buffer.from(picture, "base64").length);
+    assert.equal((await readFile(path)).subarray(reference.start, reference.end).toString("utf8"), picture);
     follower.close();
   });
 });

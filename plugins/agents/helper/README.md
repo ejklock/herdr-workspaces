@@ -62,8 +62,13 @@ each key only when the line has it (a null `parentUuid` or `logicalParentUuid` s
 null, or text over 128 bytes, is left out, and a `uuid` that is not text or is over 128 bytes drops the line whole). The
 lines after a dropped one name it as their parent, so the stub keeps them in their chain; it never holds the line's
 content, and the budget counts its own size. A dropped line with no top-level `uuid` (`api-request`, `last-prompt`) leaves
-nothing. It replaces a base64 image part by
-`{"image":{"line","start","end","media_type","bytes"}}` with the byte range of the data (`image` reads it back), and any
+nothing. It replaces a base64 image part, whatever the size of its data, by
+`{"image":{"line","start","end","media_type","bytes"}}` with the byte range of the data (`image` reads it back). An image
+part is Claude Code's compact `{"type":"image","source":{"type":"base64",…}}` with `media_type` then `data` (a person's
+attachment) or `data` then `media_type` (the picture a tool returned), no other key and no other spacing. Pi's image
+part is `{"type":"image","data":…,"mimeType":…}`: `type` first with the value `image`, then a non-empty base64 `data`
+and a non-empty `mimeType` in either order, in any spacing and with any other keys (which the reference leaves out); the
+reference's `media_type` is the `mimeType`. A part with either value missing, repeated or empty is not an image. It replaces any
 other string over 64 KiB by `{"elided":{"line","start","end","bytes"}}`. A line with an unterminated string is
 delivered unchanged.
 

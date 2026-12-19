@@ -1,6 +1,6 @@
 //! The filter `follow` applies to each line, by plain text rules over the line's JSON strings and brackets. It follows
 //! the rules of the reference in test/perf/arms/elide-reference.mjs, plus a stub for a dropped line that has a string
-//! `uuid`: bookkeeping lines are dropped, a base64 image part and any string value longer than 64 KiB are replaced by a
+//! `uuid`: bookkeeping lines are dropped, a base64 image part (Claude Code's or Pi's) and any string value longer than 64 KiB are replaced by a
 //! reference to their byte range, and every other byte of a line is delivered as it was. The stub keeps the dropped
 //! line's place in the chain of lines (see `link_stub`). Nothing here parses a line into values, so nothing is
 //! re-serialized.
@@ -36,8 +36,12 @@ const BOOKKEEPING_ATTACHMENT_TYPES: [&[u8]; 9] = [
     b"skill_listing",
 ];
 
-const IMAGE_HEAD: &[u8] = br#"{"type":"image","source":{"type":"base64","media_type":""#;
-const IMAGE_MIDDLE: &[u8] = br#"","data":""#;
+/// How Claude Code writes an image part, up to its two keys; the person's attachments put the media type first and a
+/// tool's result puts the data first.
+const IMAGE_HEAD: &[u8] = br#"{"type":"image","source":{"type":"base64","#;
+const MEDIA_KEY: &[u8] = br#""media_type":""#;
+const DATA_KEY: &[u8] = br#""data":""#;
+const IMAGE_COMMA: &[u8] = br#"","#;
 const IMAGE_TAIL: &[u8] = br#""}}"#;
 
 /// A part of a line that is replaced by a reference.
@@ -121,24 +125,137 @@ fn run_of(line: &[u8], from: usize, allowed: impl Fn(u8) -> bool) -> usize {
     line[from..].iter().position(|byte| !allowed(*byte)).map_or(line.len(), |length| from + length)
 }
 
-/// The image part that starts at `at`, if one written in Claude Code's compact form does, and where it ends.
+/// The value of the key that `key` opens at `at`: the range of its text, a non-empty run of the bytes `allowed` takes,
+/// which ends at a closing quote. None when the key is not there or its text is empty or holds another byte.
+fn image_value_at(line: &[u8], at: usize, key: &[u8], allowed: impl Fn(u8) -> bool) -> Option<Range<usize>> {
+    if !line.get(at..)?.starts_with(key) {
+        return None;
+    }
+    let start = at + key.len();
+    let end = run_of(line, start, allowed);
+    (end > start && line.get(end) == Some(&b'"')).then_some(start..end)
+}
+
+fn is_media_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || b".+/-".contains(&byte)
+}
+
+fn is_data_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || b"+/=".contains(&byte)
+}
+
+/// The image part that starts at `at`, if one written in Claude Code's compact form does (the media type then the
+/// data, or the data then the media type, and no other key), and where it ends.
 fn image_part_at(line: &[u8], at: usize) -> Option<(usize, Replacement)> {
-    let rest = line.get(at..)?;
-    if !rest.starts_with(IMAGE_HEAD) {
+    if !line.get(at..)?.starts_with(IMAGE_HEAD) {
         return None;
     }
-    let media_start = at + IMAGE_HEAD.len();
-    let media_end = run_of(line, media_start, |byte| byte.is_ascii_alphanumeric() || b".+/-".contains(&byte));
-    if media_end == media_start || !line[media_end..].starts_with(IMAGE_MIDDLE) {
+    let first_at = at + IMAGE_HEAD.len();
+    let media_first = line[first_at..].starts_with(MEDIA_KEY);
+    let (first, second) = if media_first {
+        (image_value_at(line, first_at, MEDIA_KEY, is_media_byte)?, DATA_KEY)
+    } else {
+        (image_value_at(line, first_at, DATA_KEY, is_data_byte)?, MEDIA_KEY)
+    };
+    let second_at = first.end + IMAGE_COMMA.len();
+    if !line[first.end..].starts_with(IMAGE_COMMA) {
         return None;
     }
-    let data_start = media_end + IMAGE_MIDDLE.len();
-    let data_end = run_of(line, data_start, |byte| byte.is_ascii_alphanumeric() || b"+/=".contains(&byte));
-    if !line[data_end..].starts_with(IMAGE_TAIL) {
+    let second = image_value_at(line, second_at, second, if media_first { is_data_byte } else { is_media_byte })?;
+    let to = second.end + IMAGE_TAIL.len();
+    if !line[second.end..].starts_with(IMAGE_TAIL) {
         return None;
     }
-    let to = data_end + IMAGE_TAIL.len();
-    Some((to, Replacement::Image { from: at, to, media: media_start..media_end, data: data_start..data_end }))
+    let (media, data) = if media_first { (first, second) } else { (second, first) };
+    Some((to, Replacement::Image { from: at, to, media, data }))
+}
+
+/// The index after the whitespace that starts at `from`.
+fn skip_whitespace(line: &[u8], from: usize) -> usize {
+    run_of(line, from, is_whitespace)
+}
+
+/// The index after `literal` when it follows the whitespace that starts at `from`.
+fn literal_after(line: &[u8], from: usize, literal: &[u8]) -> Option<usize> {
+    let at = skip_whitespace(line, from);
+    line.get(at..)?.starts_with(literal).then_some(at + literal.len())
+}
+
+/// The index after the object or array that opens at `open`; its strings are walked, so a bracket inside a string does
+/// not count. None when it never closes.
+fn container_end(line: &[u8], open: usize) -> Option<usize> {
+    let mut depth = 0_usize;
+    let mut cursor = open;
+    while cursor < line.len() {
+        match line[cursor] {
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' => depth -= 1,
+            b'"' => cursor = string_end(line, cursor)?,
+            _ => {}
+        }
+        cursor += 1;
+        if depth == 0 {
+            return Some(cursor);
+        }
+    }
+    None
+}
+
+/// The index after the JSON value that starts at `at`: a string, an object or array, or a bare scalar. None when the
+/// value is cut short or empty.
+fn value_end(line: &[u8], at: usize) -> Option<usize> {
+    match *line.get(at)? {
+        b'"' => string_end(line, at).map(|end| end + 1),
+        b'{' | b'[' => container_end(line, at),
+        _ => {
+            let end = run_of(line, at, |byte| !is_whitespace(byte) && !b",}]".contains(&byte));
+            (end > at).then_some(end)
+        }
+    }
+}
+
+/// The text of the string at `at`, when it is a non-empty run of the bytes `allowed` takes.
+fn string_of(line: &[u8], at: usize, allowed: impl Fn(u8) -> bool) -> Option<Range<usize>> {
+    let text = string_value_after(line, at)?;
+    (!text.is_empty() && run_of(line, text.start, allowed) >= text.end).then_some(text)
+}
+
+/// The image part that starts at `at`, if one written the way Pi writes it does: `type` first with the value `image`,
+/// then a base64 `data` and a non-empty `mimeType` in either order, in any spacing and with any other keys. Where it
+/// ends. A part that lacks either value, repeats one or holds an unusable one is not an image.
+fn pi_image_part_at(line: &[u8], at: usize) -> Option<(usize, Replacement)> {
+    let mut cursor = literal_after(line, at, b"{")?;
+    cursor = literal_after(line, cursor, br#""type""#)?;
+    cursor = literal_after(line, cursor, b":")?;
+    cursor = literal_after(line, cursor, br#""image""#)?;
+    let (mut media, mut data) = (None, None);
+    loop {
+        cursor = skip_whitespace(line, cursor);
+        match *line.get(cursor)? {
+            b'}' => break,
+            b',' => cursor = skip_whitespace(line, cursor + 1),
+            _ => return None,
+        }
+        let key_end = string_end(line, cursor)?;
+        let key = &line[cursor + 1..key_end];
+        cursor = skip_whitespace(line, literal_after(line, key_end + 1, b":")?);
+        let (slot, allowed): (_, fn(u8) -> bool) = match key {
+            b"data" => (&mut data, is_data_byte),
+            b"mimeType" => (&mut media, is_media_byte),
+            _ => {
+                cursor = value_end(line, cursor)?;
+                continue;
+            }
+        };
+        if slot.is_some() {
+            return None;
+        }
+        let text = string_of(line, cursor, allowed)?;
+        cursor = text.end + 1;
+        *slot = Some(text);
+    }
+    let to = cursor + 1;
+    Some((to, Replacement::Image { from: at, to, media: media?, data: data? }))
 }
 
 /// Notes what the string that opens at `at` is: a key, whose value may say what the line is, or a value, which is
@@ -185,7 +302,7 @@ pub fn scan(line: &[u8]) -> Option<Scan> {
     while at < line.len() {
         match line[at] {
             b'{' => {
-                if let Some((to, image)) = image_part_at(line, at) {
+                if let Some((to, image)) = image_part_at(line, at).or_else(|| pi_image_part_at(line, at)) {
                     found.replacements.push(image);
                     at = to;
                     continue;
@@ -370,6 +487,168 @@ mod tests {
     fn an_image_part_in_another_spacing_is_not_an_image() {
         let spaced = r#"{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "QQ=="}}"#;
         assert!(scanned(spaced).replacements.is_empty());
+    }
+
+    /// An image part of Claude Code's compact form: the media type before the data, or the data before the media type.
+    fn image_part(media_first: bool, data: &str) -> String {
+        if media_first {
+            format!(r#"{{"type":"image","source":{{"type":"base64","media_type":"image/png","data":"{data}"}}}}"#)
+        } else {
+            format!(r#"{{"type":"image","source":{{"type":"base64","data":"{data}","media_type":"image/png"}}}}"#)
+        }
+    }
+
+    /// The line `text` as the filter delivers it, its first byte being at `line_start` in the file.
+    fn elided(text: &str, line_start: u64) -> String {
+        let found = scanned(text);
+        let mut out = Vec::new();
+        write_elided(&mut out, text.as_bytes(), &found, line_start).expect("a vector takes every write");
+        String::from_utf8(out).expect("a reference is text")
+    }
+
+    #[test]
+    fn an_image_part_becomes_a_reference_in_either_key_order_whatever_its_size() {
+        for media_first in [true, false] {
+            for length in [8, OVERSIZED_PART_BYTES + 4, 3 * OVERSIZED_PART_BYTES] {
+                let data = "QUJD".repeat(length / 4);
+                let text = format!(r#"{{"message":{{"content":[{}]}},"uuid":"u"}}"#, image_part(media_first, &data));
+                let start = text.find(&data).expect("the data is in the line");
+                let end = start + data.len();
+                let expected = format!(
+                    r#"{{"message":{{"content":[{{"image":{{"line":10,"start":{},"end":{},"media_type":"image/png","bytes":{}}}}}]}},"uuid":"u"}}"#,
+                    10 + start,
+                    10 + end,
+                    data.len() / 4 * 3
+                );
+                assert_eq!(elided(&text, 10), expected, "media type first: {media_first}, {length} characters of data");
+            }
+        }
+    }
+
+    #[test]
+    fn an_image_part_with_another_key_is_not_an_image() {
+        let extra = [
+            r#"{"type":"image","source":{"type":"base64","data":"QQ==","media_type":"image/png","extra":1}}"#,
+            r#"{"type":"image","source":{"type":"base64","media_type":"image/png","data":"QQ==","extra":1}}"#,
+            r#"{"type":"image","source":{"type":"base64","extra":1,"data":"QQ==","media_type":"image/png"}}"#,
+            r#"{"type":"image","source":{"type":"base64","data":"QQ==","media_type":"image/png"},"extra":1}"#,
+        ];
+        for text in extra {
+            assert!(scanned(text).replacements.is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_data_first_image_part_in_another_spacing_is_not_an_image() {
+        let spaced = r#"{"type": "image", "source": {"type": "base64", "data": "QQ==", "media_type": "image/png"}}"#;
+        assert!(scanned(spaced).replacements.is_empty());
+    }
+
+    #[test]
+    fn a_truncated_image_part_is_not_an_image_in_either_key_order() {
+        for media_first in [true, false] {
+            let whole = image_part(media_first, "QUJD");
+            for cut in [whole.len() - 1, whole.len() - 2, whole.len() - 3, whole.len() - 17, whole.len() - 30] {
+                let found = scan(whole[..cut].as_bytes());
+                assert!(found.is_none_or(|found| found.replacements.is_empty()), "media type first: {media_first}, cut at {cut}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_data_first_image_part_with_no_media_type_is_not_an_image() {
+        let text = r#"{"type":"image","source":{"type":"base64","data":"QQ==","media_type":""}}"#;
+        assert!(scanned(text).replacements.is_empty());
+    }
+
+    /// An image part of Pi's form: the data then the media type (as Pi writes it), or the media type then the data.
+    fn pi_image_part(data_first: bool, data: &str) -> String {
+        if data_first {
+            format!(r#"{{"type":"image","data":"{data}","mimeType":"image/png"}}"#)
+        } else {
+            format!(r#"{{"type":"image","mimeType":"image/png","data":"{data}"}}"#)
+        }
+    }
+
+    /// The reference the filter writes for a part whose data is `data`, in a line that starts at byte 10 of the file.
+    fn reference_for(text: &str, data: &str, media: &str) -> String {
+        let start = 10 + text.find(data).expect("the data is in the line");
+        format!(
+            r#"{{"image":{{"line":10,"start":{start},"end":{},"media_type":"{media}","bytes":{}}}}}"#,
+            start + data.len(),
+            data.len() / 4 * 3
+        )
+    }
+
+    #[test]
+    fn a_pi_image_part_becomes_a_reference_in_either_key_order_whatever_its_size() {
+        for data_first in [true, false] {
+            for length in [4, 8, OVERSIZED_PART_BYTES + 4, 3 * OVERSIZED_PART_BYTES] {
+                let data = "QUJD".repeat(length / 4);
+                let part = pi_image_part(data_first, &data);
+                let text = format!(r#"{{"message":{{"content":[{part}]}},"id":"u"}}"#);
+                let expected = text.replace(&part, &reference_for(&text, &data, "image/png"));
+                assert_eq!(elided(&text, 10), expected, "data first: {data_first}, {length} characters of data");
+            }
+        }
+    }
+
+    #[test]
+    fn a_pi_image_part_in_any_spacing_becomes_a_reference() {
+        let part = r#"{ "type" : "image" ,
+            "data" : "QUJD" , "mimeType" : "image/webp" }"#;
+        let text = format!(r#"{{"content":[{part}]}}"#);
+        let expected = text.replace(part, &reference_for(&text, "QUJD", "image/webp"));
+        assert_eq!(elided(&text, 10), expected);
+    }
+
+    #[test]
+    fn a_pi_image_part_with_other_keys_becomes_a_reference() {
+        let parts = [
+            r#"{"type":"image","data":"QUJD","mimeType":"image/png","extra":1}"#,
+            r#"{"type":"image","extra":"a } , \" b","data":"QUJD","mimeType":"image/png"}"#,
+            r#"{"type":"image","data":"QUJD","extra":{"a":[1,"}",{"b":null}]},"mimeType":"image/png"}"#,
+            r#"{"type":"image","mimeType":"image/png","data":"QUJD","cache":true,"n":-1.5e3,"z":null}"#,
+        ];
+        for part in parts {
+            let text = format!(r#"{{"content":[{part}],"id":"u"}}"#);
+            let expected = text.replace(part, &reference_for(&text, "QUJD", "image/png"));
+            assert_eq!(elided(&text, 10), expected, "{part}");
+        }
+    }
+
+    #[test]
+    fn a_pi_image_part_without_a_usable_data_or_media_type_is_not_an_image() {
+        let parts = [
+            r#"{"type":"image","data":"QUJD","mimeType":""}"#,
+            r#"{"type":"image","mimeType":"","data":"QUJD"}"#,
+            r#"{"type":"image","data":"QUJD"}"#,
+            r#"{"type":"image","mimeType":"image/png"}"#,
+            r#"{"type":"image","data":"","mimeType":"image/png"}"#,
+            r#"{"type":"image","data":null,"mimeType":"image/png"}"#,
+            r#"{"type":"image","data":"QU JD","mimeType":"image/png"}"#,
+            r#"{"type":"image","data":"QUJD","data":"QUJD","mimeType":"image/png"}"#,
+            r#"{"type":"text","data":"QUJD","mimeType":"image/png"}"#,
+            r#"{"data":"QUJD","type":"image","mimeType":"image/png"}"#,
+            r#"{"type":"image","data":"QUJD","mimeType":"image/png""#,
+        ];
+        for part in parts {
+            assert!(scan(part.as_bytes()).is_none_or(|found| found.replacements.is_empty()), "{part}");
+        }
+    }
+
+    #[test]
+    fn a_large_pi_part_that_is_not_an_image_is_still_elided_as_a_string() {
+        let text = format!(r#"{{"type":"image","data":"{}","mimeType":""}}"#, "QUJD".repeat(OVERSIZED_PART_BYTES / 4 + 1));
+        let found = scanned(&text);
+        assert!(matches!(found.replacements.as_slice(), [Replacement::Oversized { .. }]));
+    }
+
+    #[test]
+    fn a_line_with_both_agents_image_parts_replaces_each() {
+        let text = format!("[{},{}]", image_part(true, "QUJD"), pi_image_part(true, "QUJD"));
+        let found = scanned(&text);
+        assert!(matches!(found.replacements.as_slice(), [Replacement::Image { .. }, Replacement::Image { .. }]));
     }
 
     #[test]
