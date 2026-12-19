@@ -181,6 +181,7 @@ The `chat` mod's toggle in the tab bar (`src/chat/main.ts`) is a `Button` from `
 - `src/helper/runner.ts`: `createHelperRunners(host).runnerFor(target)`, the helper runner of one terminal (the runners of a machine's terminals share its state), with the three machine-side scripts it sends to `sh -c`; `src/helper/version.ts` holds the helper's version, equal to `helper/Cargo.toml`'s.
 - `src/bind/bind.ts` and `src/adapters/claude-code/recognize.ts`: the binding of a terminal to its Claude Code session, and the test of whether a foreground is Claude Code. Neither imports Herdr; the chat view drives them.
 - `src/follow/follow.ts` and `src/follow/records.ts`: the transcript follower and the parser of the helper's `follow` records. Neither imports Herdr; the chat view drives them.
+- `src/effect/clock.ts` and `src/effect/run.ts`: an Effect `Clock` that reads the time and sleeps through the mod's own `{ now, sleep }` (Herdr's `setTimeout` throws), and `runOnClock`, which runs a program on it. The follower runs on them.
 - `src/usage/main.ts`: the mod, the only file of the usage mod that imports `herdr` and `gpui-kit`; its timer calls the publisher.
 - `src/chat/`, `src/chat-view/` and `src/look/`: the chat mods and the look they share.
 

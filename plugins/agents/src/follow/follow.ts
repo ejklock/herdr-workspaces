@@ -1,6 +1,11 @@
 // Follows one Claude Code transcript on the machine it lives on, through the reader helper's `follow` command: one
 // long-poll exec at a time waits there until the file grows and brings back the whole new lines with their byte range,
 // so a line arrives within the helper's look step of being written, however far away the machine is.
+import * as EffectClock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import type { ModClock } from "../effect/clock.ts";
+import { runOnClock } from "../effect/run.ts";
 import type { HelperRun, HelperRunner, HelperRunners, HelperTarget } from "../helper/runner.ts";
 import { parseFollowOutput, type FileAnswer, type FollowLine } from "./records.ts";
 
@@ -28,12 +33,12 @@ export type FollowerOptions = {
   backoffMs?: number;
   /** The longest of those pauses (default 10 s). */
   maximumBackoffMs?: number;
-  /** The time and the pause, which a caller may replace. */
+  /** The time and the pause (default Effect's own clock, which waits with `setTimeout`); a runtime without timers gives its own. */
   clock?: Clock;
 };
 
 /** What the follower reads the time and pauses with. */
-export type Clock = { now: () => number; sleep: (milliseconds: number) => Promise<void> };
+export type Clock = ModClock;
 
 /**
  * Why a call gave no lines. `failed` and `unsupported` may pass, and the caller may call again (each call waits out a
@@ -121,15 +126,6 @@ type WaitRead = { lines: FollowLine[]; chaining: boolean };
 /** The lines a wait has read as its answer; undefined while it has read none. */
 const deliveredOf = (read: WaitRead): NextAnswer | undefined => (read.lines.length > 0 ? { kind: "lines", lines: read.lines, reset: false } : undefined);
 
-const systemClock: Clock = {
-  now: () => Date.now(),
-  sleep: milliseconds =>
-    new Promise(resolve => {
-      const timers = globalThis as unknown as { setTimeout(callback: () => void, delay: number): { unref?: () => void } };
-      timers.setTimeout(resolve, milliseconds).unref?.();
-    }),
-};
-
 const movedNowhere = (asked: number, told: number): string => `the helper's answer moved nowhere: it asked from ${asked} and was told ${told}`;
 
 const whereOf = (position: Position): string => {
@@ -179,7 +175,7 @@ class Follower implements TranscriptFollower {
   private readonly transcript: string;
   private readonly root: string;
   private readonly settings: typeof DEFAULTS;
-  private readonly clock: Clock;
+  private readonly clock: Clock | undefined;
   private cursor: Cursor | undefined;
   /** True once an answer said the file is shorter than the offset: the next `next` reads the latest window again. */
   private reopening = false;
@@ -188,10 +184,10 @@ class Follower implements TranscriptFollower {
   /** Failures in a row of each kind of call, so a failed page-back never delays the live follow. */
   private readonly failures: Record<CallKind, number> = { live: 0, page: 0 };
   private waiting: Promise<NextAnswer> | undefined;
-  private closed = false;
-  private readonly wakers = new Set<() => void>();
+  /** Done by `close`: every running call races it, so a pending pause or exec ends at once. */
+  private readonly stop = Deferred.makeUnsafe<typeof CLOSED>();
 
-  constructor(runner: HelperRunner, transcript: string, root: string, settings: typeof DEFAULTS, clock: Clock) {
+  constructor(runner: HelperRunner, transcript: string, root: string, settings: typeof DEFAULTS, clock: Clock | undefined) {
     this.runner = runner;
     this.transcript = transcript;
     this.root = root;
@@ -199,52 +195,61 @@ class Follower implements TranscriptFollower {
     this.clock = clock;
   }
 
-  async open(): Promise<OpenAnswer> {
-    if (this.closed) return CLOSED;
+  open(): Promise<OpenAnswer> {
     this.generation += 1;
-    return this.readWindow();
+    return this.run(this.readWindow());
   }
 
   next(): Promise<NextAnswer> {
-    if (this.closed) return Promise.resolve(CLOSED);
-    this.waiting ??= this.followLoop().finally(() => {
+    this.waiting ??= this.run(this.followStep(this.generation, { lines: [], chaining: false })).finally(() => {
       this.waiting = undefined;
     });
     return this.waiting;
   }
 
-  async earlier(): Promise<EarlierAnswer> {
-    if (this.closed) return CLOSED;
-    const cursor = this.cursor;
-    if (cursor === undefined) return NOT_OPEN;
-    if (this.reopening) return { kind: "failed", message: "the transcript was reset and has not been read again yet" };
-    if (cursor.windowStart === 0) return { kind: "beginning" };
-    const generation = this.generation;
-    const page = await this.lookBack(cursor.windowStart);
-    if (page.kind !== "page") return page;
-    if (this.generation !== generation) return { kind: "failed", message: "the transcript was reset or opened again while earlier lines were read" };
-    cursor.windowStart = page.first;
-    return { kind: "lines", lines: page.lines };
+  earlier(): Promise<EarlierAnswer> {
+    return this.run(
+      Effect.gen({ self: this }, function* () {
+        const cursor = this.cursor;
+        if (cursor === undefined) return NOT_OPEN;
+        if (this.reopening) return { kind: "failed", message: "the transcript was reset and has not been read again yet" } as const;
+        if (cursor.windowStart === 0) return { kind: "beginning" } as const;
+        const generation = this.generation;
+        const page = yield* this.lookBack(cursor.windowStart);
+        if (page.kind !== "page") return page;
+        if (this.generation !== generation) return { kind: "failed", message: "the transcript was reset or opened again while earlier lines were read" } as const;
+        cursor.windowStart = page.first;
+        return { kind: "lines", lines: page.lines } as const;
+      }),
+    );
+  }
+
+  /** Runs a call on the follower's clock; `close` interrupts it and it answers `closed`. */
+  private run<A>(call: Effect.Effect<A>): Promise<A | typeof CLOSED> {
+    if (Deferred.isDoneUnsafe(this.stop)) return Promise.resolve(CLOSED);
+    return runOnClock(this.clock, Effect.raceFirst(call, Deferred.await(this.stop)));
   }
 
   /**
    * The lines before the line start `end`, looking further back, by doubling up to `end` itself, until a line starts
    * in the window; a window that reaches the start of the file holds every line before `end`.
    */
-  private async lookBack(end: number): Promise<{ kind: "page"; lines: FollowLine[]; first: number } | Stopped> {
-    for (let width = this.settings.earlierWindow; ; width = Math.min(width * 2, end)) {
-      const got = await this.ask({ kind: "before", end, width }, 0, "page");
-      if (got.kind !== "answer") return got;
-      const file = this.fileOf(got, "page");
-      if (file.kind !== "file") return file;
-      if (file.file.identity !== this.cursor?.identity) return this.replacedWhilePaging();
-      const first = file.file.first;
-      if (first !== undefined) {
-        const read = await this.readThrough(file.file, end, "page");
-        return read.kind === "lines" ? { kind: "page", lines: read.lines, first } : read;
+  private lookBack(end: number): Effect.Effect<{ kind: "page"; lines: FollowLine[]; first: number } | Stopped> {
+    return Effect.gen({ self: this }, function* () {
+      for (let width = this.settings.earlierWindow; ; width = Math.min(width * 2, end)) {
+        const got = yield* this.ask({ kind: "before", end, width }, 0, "page");
+        if (got.kind !== "answer") return got;
+        const file = this.fileOf(got, "page");
+        if (file.kind !== "file") return file;
+        if (file.file.identity !== this.cursor?.identity) return this.replacedWhilePaging();
+        const first = file.file.first;
+        if (first !== undefined) {
+          const read = yield* this.readThrough(file.file, end, "page");
+          return read.kind === "lines" ? ({ kind: "page", lines: read.lines, first } as const) : read;
+        }
+        if (width >= end) return this.failure(`no line of the transcript starts before offset ${end}`, "page");
       }
-      if (width >= end) return this.failure(`no line of the transcript starts before offset ${end}`, "page");
-    }
+    });
   }
 
   /**
@@ -259,9 +264,7 @@ class Follower implements TranscriptFollower {
   }
 
   close(): void {
-    this.closed = true;
-    for (const wake of this.wakers) wake();
-    this.wakers.clear();
+    Deferred.doneUnsafe(this.stop, Effect.succeed(CLOSED));
   }
 
   /**
@@ -269,43 +272,47 @@ class Follower implements TranscriptFollower {
    * size: the helper counts its output budget in the bytes it delivers, a line's oversized parts and images elided,
    * so a wider window costs reads on the agent's machine and no more output.
    */
-  private async readWindow(): Promise<OpenAnswer> {
-    for (let width = this.settings.window; ; ) {
-      const got = await this.ask({ kind: "tail", width }, 0, "live");
-      if (got.kind !== "answer") return got;
-      const file = this.fileOf(got, "live");
-      if (file.kind !== "file") return file;
-      if (file.file.first !== undefined || file.file.size <= width) return this.adopt(file.file);
-      width = Math.min(width * 2, file.file.size);
-    }
-  }
-
-  /** Takes a window's answer, with the rest the budget held back, as the open file. */
-  private async adopt(file: FileAnswer): Promise<OpenAnswer> {
-    const read = await this.readThrough(file, undefined, "live");
-    if (read.kind !== "lines") return read;
-    this.cursor = { offset: read.next, identity: read.identity, windowStart: file.first ?? file.next };
-    this.reopening = false;
-    this.generation += 1;
-    return { kind: "lines", lines: read.lines };
+  private readWindow(): Effect.Effect<OpenAnswer> {
+    return Effect.gen({ self: this }, function* () {
+      for (let width = this.settings.window; ; ) {
+        const got = yield* this.ask({ kind: "tail", width }, 0, "live");
+        if (got.kind !== "answer") return got;
+        const file = this.fileOf(got, "live");
+        if (file.kind !== "file") return file;
+        const window = file.file;
+        if (window.first === undefined && window.size > width) {
+          width = Math.min(width * 2, window.size);
+          continue;
+        }
+        // The window's answer, with the rest the budget held back, becomes the open file.
+        const read = yield* this.readThrough(window, undefined, "live");
+        if (read.kind !== "lines") return read;
+        this.cursor = { offset: read.next, identity: read.identity, windowStart: window.first ?? window.next };
+        this.reopening = false;
+        this.generation += 1;
+        return { kind: "lines", lines: read.lines } as const;
+      }
+    });
   }
 
   /**
    * The lines of an answer and, while the budget stopped it, of the reads that follow from where it ended: to the end
    * of the file, or to `until` when given, keeping no line that ends after it.
    */
-  private async readThrough(file: FileAnswer, until: number | undefined, call: CallKind): Promise<{ kind: "lines"; lines: FollowLine[]; next: number; identity: string } | Stopped> {
-    const lines = [...file.lines];
-    let current = file;
-    while (current.more && (until === undefined || current.next < until)) {
-      const got = await this.ask({ kind: "from", offset: current.next, identity: current.identity }, 0, call);
-      if (got.kind !== "answer") return got;
-      if (got.shrunk || got.file === undefined) return this.failure("the transcript shrank while it was read", call);
-      if (got.file.next <= current.next) return this.failure(movedNowhere(current.next, got.file.next), call);
-      current = got.file;
-      lines.push(...current.lines);
-    }
-    return { kind: "lines", lines: until === undefined ? lines : lines.filter(line => line.end <= until), next: current.next, identity: current.identity };
+  private readThrough(file: FileAnswer, until: number | undefined, call: CallKind): Effect.Effect<{ kind: "lines"; lines: FollowLine[]; next: number; identity: string } | Stopped> {
+    return Effect.gen({ self: this }, function* () {
+      const lines = [...file.lines];
+      let current = file;
+      while (current.more && (until === undefined || current.next < until)) {
+        const got = yield* this.ask({ kind: "from", offset: current.next, identity: current.identity }, 0, call);
+        if (got.kind !== "answer") return got;
+        if (got.shrunk || got.file === undefined) return this.failure("the transcript shrank while it was read", call);
+        if (got.file.next <= current.next) return this.failure(movedNowhere(current.next, got.file.next), call);
+        current = got.file;
+        lines.push(...current.lines);
+      }
+      return { kind: "lines", lines: until === undefined ? lines : lines.filter(line => line.end <= until), next: current.next, identity: current.identity } as const;
+    });
   }
 
   /** The one file of a window's answer; a window always gets its file's record, so another answer is refused. */
@@ -314,33 +321,40 @@ class Follower implements TranscriptFollower {
     return { kind: "file", file: got.file };
   }
 
-  /** Waits for growth; answers once lines have come, the file was replaced, or the wait ended with nothing. */
-  private async followLoop(): Promise<NextAnswer> {
-    const generation = this.generation;
-    const read: WaitRead = { lines: [], chaining: false };
-    for (;;) {
-      const answer = await this.followStep(generation, read);
-      if (answer !== undefined) return answer;
-    }
+  /**
+   * Waits for growth, one exec after another until lines have come, the file was replaced, or the wait ended with
+   * nothing; `read` holds what the execs of the wait have brought so far.
+   */
+  private followStep(generation: number, read: WaitRead): Effect.Effect<NextAnswer> {
+    return Effect.gen({ self: this }, function* () {
+      const cursor = this.cursor;
+      if (cursor === undefined || this.reopening) return yield* this.reopened();
+      const started = yield* EffectClock.currentTimeMillis;
+      const got = yield* this.ask({ kind: "from", offset: cursor.offset, identity: cursor.identity }, read.chaining ? 0 : this.settings.waitSeconds, "live");
+      if (this.generation !== generation) return IDLE;
+      if (got.kind !== "answer") return deliveredOf(read) ?? got;
+      if (got.shrunk) {
+        this.reopening = true;
+        this.generation += 1;
+        read.lines = [];
+        return yield* this.followStep(generation, read);
+      }
+      if (got.file === undefined) return deliveredOf(read) ?? (yield* this.quiet(started));
+      return this.takeFile(cursor, got.file, read) ?? (yield* this.followStep(generation, read));
+    });
   }
 
-  /** One exec of a wait: the answer when it settles the wait, undefined when the wait goes on. */
-  private async followStep(generation: number, read: WaitRead): Promise<NextAnswer | undefined> {
-    const cursor = this.cursor;
-    if (cursor === undefined || this.reopening) return this.reopened();
-    const started = this.clock.now();
-    const got = await this.ask({ kind: "from", offset: cursor.offset, identity: cursor.identity }, read.chaining ? 0 : this.settings.waitSeconds, "live");
-    if (got.kind === "closed") return got;
-    if (this.generation !== generation) return IDLE;
-    if (got.kind !== "answer") return deliveredOf(read) ?? got;
-    if (got.shrunk) {
-      this.reopening = true;
-      this.generation += 1;
-      read.lines = [];
-      return undefined;
-    }
-    if (got.file === undefined) return deliveredOf(read) ?? this.quiet(started);
-    return this.takeFile(cursor, got.file, read);
+  /** The latest window of a file that shrank, or that was never opened, as a reset. */
+  private reopened(): Effect.Effect<NextAnswer> {
+    return Effect.map(this.readWindow(), window => (window.kind === "lines" ? { kind: "lines", lines: window.lines, reset: true } : window));
+  }
+
+  /** Answers idle once a wait that found nothing has lasted the minimum, so an answer that comes back at once never spins. */
+  private quiet(started: number): Effect.Effect<NextAnswer> {
+    return Effect.gen({ self: this }, function* () {
+      yield* Effect.sleep(Math.max(this.settings.minimumWaitMs - ((yield* EffectClock.currentTimeMillis) - started), 0));
+      return IDLE;
+    });
   }
 
   /** Moves the offset to where a file's answer ended and keeps its lines; the answer when it settles the wait. */
@@ -353,19 +367,6 @@ class Follower implements TranscriptFollower {
     return read.chaining ? undefined : deliveredOf(read);
   }
 
-  /** The latest window of a file that shrank, or that was never opened, as a reset. */
-  private async reopened(): Promise<NextAnswer> {
-    const window = await this.readWindow();
-    return window.kind === "lines" ? { kind: "lines", lines: window.lines, reset: true } : window;
-  }
-
-  /** Answers idle once a wait that found nothing has lasted the minimum, so an answer that comes back at once never spins. */
-  private async quiet(started: number): Promise<NextAnswer> {
-    const remaining = this.settings.minimumWaitMs - (this.clock.now() - started);
-    if (remaining > 0) await this.unlessClosed(this.clock.sleep(remaining));
-    return this.closed ? CLOSED : IDLE;
-  }
-
   /**
    * One helper exec for this transcript, after the pause that the failures before it call for.
    *
@@ -373,20 +374,16 @@ class Follower implements TranscriptFollower {
    * @param {number} seconds - How long the helper may wait for growth, 0 for no wait.
    * @param {CallKind} call - The kind of call the exec belongs to, whatever position it reads: a read that finishes a
    *   page is paging back, and its failures and pauses count apart from following.
-   * @returns {Promise<Executed>} The parsed answer, or why none came; a failure is counted for the next pause.
+   * @returns {Effect.Effect<Executed>} The parsed answer, or why none came; a failure is counted for the next pause.
    */
-  private async ask(position: Position, seconds: number, call: CallKind): Promise<Executed> {
-    if (this.closed) return CLOSED;
-    if (this.failures[call] > 0) {
-      const pause = Math.min(this.settings.backoffMs * 2 ** (this.failures[call] - 1), this.settings.maximumBackoffMs);
-      await this.unlessClosed(this.clock.sleep(pause));
-      if (this.closed) return CLOSED;
-    }
-    const args = ["follow", this.root, String(seconds), String(this.settings.budget), this.transcript, whereOf(position)];
-    const timeout = (seconds + EXEC_ALLOWANCE_SECONDS) * 1000;
-    const run = await this.unlessClosed(this.runner.run(args, { timeout }));
-    if (run.kind === "closed") return CLOSED;
-    return this.answerOf(run, position.kind === "from", call);
+  private ask(position: Position, seconds: number, call: CallKind): Effect.Effect<Executed> {
+    return Effect.gen({ self: this }, function* () {
+      if (this.failures[call] > 0) yield* Effect.sleep(Math.min(this.settings.backoffMs * 2 ** (this.failures[call] - 1), this.settings.maximumBackoffMs));
+      const args = ["follow", this.root, String(seconds), String(this.settings.budget), this.transcript, whereOf(position)];
+      const timeout = (seconds + EXEC_ALLOWANCE_SECONDS) * 1000;
+      const run = yield* Effect.promise(() => this.runner.run(args, { timeout }));
+      return this.answerOf(run, position.kind === "from", call);
+    });
   }
 
   private answerOf(run: HelperRun, mayBeEmpty: boolean, call: CallKind): Executed {
@@ -406,18 +403,6 @@ class Follower implements TranscriptFollower {
   private failure(message: string, call: CallKind, kind: "failed" | "unsupported" = "failed"): Stopped {
     this.failures[call] += 1;
     return { kind, message };
-  }
-
-  /** The result of `work`, or `closed` as soon as the follower closes, whichever comes first; `work` never rejects. */
-  private unlessClosed<T>(work: Promise<T>): Promise<T | typeof CLOSED> {
-    return new Promise(resolve => {
-      const wake = () => resolve(CLOSED);
-      this.wakers.add(wake);
-      void work.then(value => {
-        this.wakers.delete(wake);
-        resolve(value);
-      });
-    });
   }
 }
 
@@ -465,7 +450,7 @@ export function createTranscriptFollower(
   if (root === undefined) return new RefusedFollower(`the transcript path is not one the reader can follow: ${transcript}`);
   const badOption = badWidthOption(options);
   if (badOption !== undefined) return new RefusedFollower(badOption);
-  const { clock = systemClock, ...numbers } = options;
+  const { clock, ...numbers } = options;
   return new Follower(runners.runnerFor(target), transcript, root, { ...DEFAULTS, ...definedOnly(numbers) }, clock);
 }
 
