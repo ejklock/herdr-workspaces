@@ -2,15 +2,19 @@
 // colors: the person's bubble, the agent's Markdown, a group of tool calls and a finished turn's "Worked for" row, which
 // open and close by height, and a change to a file, drawn open. A group's header is the terminal's: a chevron that
 // turns when the group opens, its label and the names of its tools in the code font, the names cut with "…", and its
-// state at the right. draw-tools.ts draws the calls and the changes in the terminal's look. It holds no state of its
-// own: the view passes in what is open and what was measured.
-import { div, svg } from "gpui-kit";
+// state at the right. draw-tools.ts draws the calls and the changes in the terminal's look; the images of a message
+// and of a tool's result are drawn here as thumbnails that open larger in place. It holds no state of its own: the
+// view passes in what is open and what was measured.
+import { div, image, svg } from "gpui-kit";
 import type { Context, Element } from "gpui-kit";
 import { TextView, h_flex, v_flex } from "gpui-base";
 import { ENTER, ENTER_RISE, FOLD, PULSE } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
-import type { Disclosure, FoldedRow, NoticeRow, PersonRow, ChatRow, ToolCallRow, ToolGroupRow, TurnRows, WorkedRow, AgentTextRow } from "./rows.ts";
-import { RAN, TOOL_TEXT, drawEdit, drawToolCall } from "./draw-tools.ts";
+import type { ImageReference } from "../port/conversation.ts";
+import { openBox, openRoom, thumbnailBox, type ImageSize } from "./image-size.ts";
+import { imageKey, type ImageState } from "./images.ts";
+import { imageLabel, type Disclosure, type FoldedRow, type NoticeRow, type PersonRow, type ChatRow, type ToolCallRow, type ToolGroupRow, type TurnRows, type WorkedRow, type AgentTextRow } from "./rows.ts";
+import { INDENT as RESULT_IMAGE_INDENT, RAN, TOOL_TEXT, drawEdit, drawToolCall } from "./draw-tools.ts";
 
 /** The width of the conversation: a comfortable line for reading, centered in the area with the side padding it gives. */
 export const CONTENT_WIDTH = 760;
@@ -30,6 +34,15 @@ const ICON = 14;
 const TOOL_INDENT = 22;
 const DOT = 7;
 
+/**
+ * What sits beside a picture, which an opened picture leaves room for: a message's bubble (the free side and the
+ * padding on both) and a tool result (the call's indent and the result's own).
+ */
+const BUBBLE_INSET = BUBBLE_FREE_SIDE + 2 * (SPACE.large - SPACE.hair);
+const RESULT_INSET = TOOL_INDENT + RESULT_IMAGE_INDENT;
+const PICTURE_RADIUS = 10;
+const PLACEHOLDER_ICON = 24;
+
 /** What the view gives the drawing: the colors, the state of the rows it keeps, and what to do when one is pressed or measured. */
 export type DrawEnv = {
   palette: Palette;
@@ -44,6 +57,26 @@ export type DrawEnv = {
   entering: ReadonlySet<string>;
   toggle(row: { id: string; defaultOpen: boolean }, cx: Context): void;
   measured(id: string, height: number, cx: Context): void;
+  /** The width the conversation's column was measured at; the column's own largest width until it is. */
+  column: number;
+  columnMeasured(width: number, cx: Context): void;
+  images: ImageEnv;
+};
+
+/** What the drawing asks of the view about the conversation's images. */
+export type ImageEnv = {
+  /** Where an image is; called for each image drawn. */
+  stateOf(reference: ImageReference): ImageState;
+  /** Starts bringing an image; called each time a row that holds it is drawn, and does nothing after the first. */
+  request(reference: ImageReference): void;
+  /** Tries an image that failed once more. */
+  retry(reference: ImageReference): void;
+  /** Whether the person opened the image larger. */
+  isOpen(reference: ImageReference): boolean;
+  /** Opens a thumbnail larger, or closes it back. */
+  toggle(reference: ImageReference, cx: Context): void;
+  /** Whether the image has faded in: false from its first frame until the view has drawn it once at its start. */
+  appeared(reference: ImageReference): boolean;
 };
 
 /** A line of muted text, as under a heading. */
@@ -51,20 +84,55 @@ const muted = (env: DrawEnv, text: string, size = LABEL_TEXT): Element => div().
 
 const icon = (env: DrawEnv, name: string, color = "muted", size = ICON): Element => svg(`mods/chat-view/${name}.svg`).size(size).flex_shrink_0().text_color(env.palette.get(color));
 
-function chip(env: DrawEnv, label: string): Element {
-  return h_flex().items_center().gap(SPACE.tight).px(SPACE.small).py(SPACE.hair).rounded_full().bg(env.palette.get("hover"))
+/** A small pill with the image icon, as a picture that is not shown appears: it says why, and a press tries again. */
+function chip(env: DrawEnv, label: string, id: string, press: () => void): Element {
+  return h_flex().id(id).items_center().gap(SPACE.tight).px(SPACE.small).py(SPACE.hair).rounded_full().bg(env.palette.get("hover")).cursor_pointer()
+    .on_click(() => press())
     .child(icon(env, "image", "muted", 12))
     .child(div().text_size(SMALL_TEXT).text_color(env.palette.get("muted")).child(label));
 }
 
-function chips(env: DrawEnv, labels: readonly string[]): Element[] {
-  return labels.length === 0 ? [] : [h_flex().flex_wrap().gap(SPACE.small - SPACE.hair).children(labels.map(label => chip(env, label)))];
+/** The place a picture takes while its bytes come: the box of a picture whose size is not known, with the image icon. */
+function placeholder(env: DrawEnv, id: string): Element {
+  const { width, height } = thumbnailBox(undefined);
+  return h_flex().id(id).w(width).h(height).flex_shrink_0().items_center().justify_center().rounded(PICTURE_RADIUS).bg(env.palette.get("hover"))
+    .child(icon(env, "image", "dim", PLACEHOLDER_ICON));
+}
+
+/** A picture that is ready: a thumbnail that a press opens larger in place and a second press closes. */
+function picture(env: DrawEnv, reference: ImageReference, id: string, path: string, size: ImageSize | undefined, inset: number): Element {
+  const open = env.images.isOpen(reference);
+  const { width, height } = open ? openBox(size, openRoom(env.column, inset)) : thumbnailBox(size);
+  const drawn = image(path).id(`${id}-picture`).w(width).h(height).opacity(env.images.appeared(reference) ? 1 : 0).transition("opacity", ENTER);
+  return div().id(id).w(width).h(height).flex_shrink_0().rounded(PICTURE_RADIUS).overflow_hidden().bg(env.palette.get("hover")).border(1).border_color(env.palette.get("border")).cursor_pointer()
+    .on_click((_event, cx) => env.images.toggle(reference, cx))
+    .child(drawn);
+}
+
+/** One image of a message or a tool result: a placeholder while it loads, the picture once it is ready, a chip when it is not shown. */
+function imageOf(env: DrawEnv, reference: ImageReference, inset: number): Element {
+  env.images.request(reference);
+  const id = `image-${imageKey(reference)}`;
+  const state = env.images.stateOf(reference);
+  switch (state.kind) {
+    case "loading":
+      return placeholder(env, id);
+    case "ready":
+      return picture(env, reference, id, state.path, state.size, inset);
+    case "failed":
+      return chip(env, `${imageLabel(reference)}: ${state.reason}`, id, () => env.images.retry(reference));
+  }
+}
+
+/** The images of a message or a tool result in a row that wraps; nothing for none. `inset` is what sits beside them. */
+function images(env: DrawEnv, references: readonly ImageReference[], inset: number): Element[] {
+  return references.length === 0 ? [] : [h_flex().flex_wrap().gap(SPACE.small).children(references.map(reference => imageOf(env, reference, inset)))];
 }
 
 function person(env: DrawEnv, row: PersonRow): Element {
   const bubble = v_flex().id(`person-${row.id}`).max_w("100%").gap(SPACE.small - SPACE.hair).px(SPACE.large - SPACE.hair).py(SPACE.small + SPACE.hair).rounded(BUBBLE_RADIUS).bg(env.palette.get("raised"))
     .child(div().text_size(BODY_TEXT).child(row.text))
-    .children(chips(env, row.images));
+    .children(images(env, row.images, BUBBLE_INSET));
   return h_flex().w_full().pl(BUBBLE_FREE_SIDE).justify_end().child(bubble);
 }
 
@@ -106,11 +174,15 @@ function runningDot(env: DrawEnv, id: string): Element {
   return div().id(`${id}-running`).size(DOT).rounded_full().flex_shrink_0().bg(env.palette.get("working")).loop("opacity", PULSE);
 }
 
-/** One call of an open group: its terminal-look lines, and a chip for each image its result holds. */
+/**
+ * One call of an open group: its terminal-look lines, and under them a thumbnail for each image its result holds,
+ * indented as the call's output lines are.
+ */
 function call(env: DrawEnv, row: ToolCallRow): Element {
+  const pictures = row.result === undefined ? [] : images(env, row.result.images, RESULT_INSET);
   return v_flex().w_full().gap(SPACE.tight).pl(TOOL_INDENT).pb(SPACE.small)
     .child(drawToolCall(env, row))
-    .children(row.result === undefined ? [] : chips(env, row.result.images));
+    .children(pictures.map(row => h_flex().w_full().pl(RESULT_IMAGE_INDENT).child(row)));
 }
 
 /** Text in the code font, as the terminal writes a group's label and names. */
@@ -168,5 +240,6 @@ export function drawTurn(env: DrawEnv, turn: TurnRows): Element {
   const entering = env.entering.has(turn.id);
   return v_flex().id(`turn-${turn.id}`).w_full().max_w(CONTENT_WIDTH).gap(SPACE.medium).relative()
     .opacity(entering ? 0 : 1).top(entering ? ENTER_RISE : 0).transition("opacity", ENTER).transition("top", ENTER)
+    .on_size_change((size, cx) => env.columnMeasured(size.width, cx))
     .children(turn.rows.map(row => draw(env, row)));
 }
