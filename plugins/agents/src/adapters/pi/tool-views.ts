@@ -3,9 +3,9 @@
 // the result arrives, from what Pi wrote with it: the result's text (a failed command's exit code is the last line of
 // it) and, for an edit, the `diff` Pi keeps in the result's `details`. Every field is checked before it is used; one
 // of the wrong shape leaves the view to the input, and a call that lacks what its view needs is other.
-import type { DiffHunk, DiffLine, DiffOp, ElidedPart, TextPart, ToolResult, ToolView } from "../../port/conversation.ts";
-
-type Fields = Readonly<Record<string, unknown>>;
+import type { DiffHunk, DiffLine, DiffOp, TextPart, ToolResult, ToolView } from "../../port/conversation.ts";
+import { diffLines, partLines, partOf } from "../content-parts.ts";
+import { isFields, nameOf, type Fields } from "../record-fields.ts";
 
 /** A tool call as the view is read from it. */
 export type ToolCall = { name: string; input: Fields };
@@ -33,31 +33,6 @@ const DIFF_OPS: ReadonlyMap<string, DiffOp> = new Map([
   ["-", "remove"],
 ]);
 
-const isFields = (value: unknown): value is Fields => typeof value === "object" && value !== null && !Array.isArray(value);
-const isWhole = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-const nameOf = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined);
-
-const isElided = (value: unknown): value is ElidedPart =>
-  isFields(value) && value.kind === "elided" && isWhole(value.line) && isWhole(value.start) && isWhole(value.end) && isWhole(value.bytes);
-
-/** A string of a call's input, or the part the helper left out in its place; undefined for any other value. */
-function partOf(value: unknown): TextPart | undefined {
-  if (typeof value === "string") return { kind: "text", text: value };
-  return isElided(value) ? value : undefined;
-}
-
-/** The lines of a text; the line break that ends the last line starts no line of its own. */
-function linesOf(text: string): string[] {
-  if (text === "") return [];
-  const lines = text.split(/\r?\n/);
-  if (lines.at(-1) === "") lines.pop();
-  return lines;
-}
-
-/** The lines of a part, each as a part of its own; a part the helper left out is one line. */
-const partLines = (part: TextPart): TextPart[] => (part.kind === "text" ? linesOf(part.text).map(text => ({ kind: "text", text })) : [part]);
-
-const diffLines = (op: DiffOp, part: TextPart): DiffLine[] => partLines(part).map(text => ({ op, text }));
 
 const count = (hunks: readonly DiffHunk[], op: DiffOp): number => hunks.reduce((sum, hunk) => sum + hunk.lines.filter(line => line.op === op).length, 0);
 

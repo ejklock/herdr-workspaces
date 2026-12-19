@@ -10,19 +10,9 @@
 // UUID, and no parent, so it is a root of its own that the chain never reaches. It and the entries that carry no message
 // (model and thinking changes, labels, names, extension data) add nothing to the conversation.
 import type { FollowLine } from "../../follow/records.ts";
-import type {
-  AgentTextItem,
-  ConversationSource,
-  ElidedPart,
-  ImageReference,
-  NoticeItem,
-  PersonItem,
-  TextPart,
-  ToolCallItem,
-  ToolResult,
-  Turn,
-  TurnItem,
-} from "../../port/conversation.ts";
+import type { ConversationSource, ImageReference, NoticeItem, PersonItem, ToolCallItem, ToolResult, Turn, TurnItem } from "../../port/conversation.ts";
+import { addBlock, addValue, elidedOf, imageReferenceOf, reviveInput, textItem, type Content } from "../content-parts.ts";
+import { isFields, isName, nameOrNull, timeOf, type Fields } from "../record-fields.ts";
 import { diffOf, toolViewOf } from "./tool-views.ts";
 
 /** What the adapter can be given in place of its defaults. */
@@ -30,8 +20,6 @@ export type ConversationOptions = {
   /** Reads one line's text as JSON, throwing when it is not; defaults to `JSON.parse`. */
   parse?: (text: string) => unknown;
 };
-
-type Fields = Record<string, unknown>;
 
 /** The result of a tool call, as the line that carries it holds it, with the diff Pi recorded beside an edit's result. */
 type ResultOf = { callId: string; result: ToolResult; diff: string | undefined };
@@ -56,13 +44,6 @@ type Draft = { id: string; items: TurnItem[]; startedAt: number | null; endedAt:
 /** Where a call that has no result yet lies, so its result can replace it. */
 type Waiting = { draft: Draft; index: number };
 
-const isFields = (value: unknown): value is Fields => typeof value === "object" && value !== null && !Array.isArray(value);
-const isWhole = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-const isName = (value: unknown): value is string => typeof value === "string" && value !== "";
-const nameOrNull = (value: unknown): string | null => (isName(value) ? value : null);
-
-/** How deep into a tool call's input the adapter looks for parts the helper left out; anything deeper is passed on as it is. */
-const MAX_INPUT_DEPTH = 32;
 const COMPACTION_TEXT = "Conversation compacted";
 /** What Pi writes as the stop reason of an assistant message that wants its tool calls answered before it goes on. */
 const TOOL_USE = "toolUse";
@@ -71,22 +52,6 @@ const ABORTED = "aborted";
 const INTERRUPTED_TEXT = "Interrupted";
 /** Base64 text is four characters for every three bytes. */
 const BASE64_RATIO = 3 / 4;
-
-/** The helper's reference to a part it left out, `{"elided":{...}}`, as a part; undefined for any other value. */
-function elidedOf(value: unknown): ElidedPart | undefined {
-  if (!isFields(value) || !isFields(value.elided)) return undefined;
-  const { line, start, end, bytes } = value.elided;
-  if (!isWhole(line) || !isWhole(start) || !isWhole(end) || !isWhole(bytes) || end <= start) return undefined;
-  return { kind: "elided", line, start, end, bytes };
-}
-
-/** The helper's reference to an image, `{"image":{...}}`, as a reference; undefined for any other value. */
-function imageReferenceOf(value: unknown): ImageReference | undefined {
-  if (!isFields(value) || !isFields(value.image)) return undefined;
-  const { line, start, end, bytes, media_type: mediaType } = value.image;
-  if (!isWhole(line) || !isWhole(start) || !isWhole(end) || !isWhole(bytes) || end <= start || !isName(mediaType)) return undefined;
-  return { kind: "image", line, start, end, mediaType, bytes };
-}
 
 /**
  * The reference to an image block's data. Pi writes an image as `{type, data, mimeType}` with the data in base64; the
@@ -107,68 +72,15 @@ function imageOf(block: unknown): ImageReference | undefined {
   return { kind: "image", line: data.line, start: data.start, end: data.end, mediaType: block.mimeType, bytes: Math.floor(data.bytes * BASE64_RATIO) };
 }
 
-/** Appends text to a body, joining it to the run before it. */
-function addText(parts: TextPart[], text: string): void {
-  const last = parts.at(-1);
-  if (text === "") return;
-  if (last?.kind === "text") parts[parts.length - 1] = { kind: "text", text: last.text + text };
-  else parts.push({ kind: "text", text });
-}
-
-const addPart = (parts: TextPart[], part: TextPart): void => (part.kind === "text" ? addText(parts, part.text) : void parts.push(part));
-
-/** What a content value says: text, as a string or a part the helper left out. */
-function addValue(parts: TextPart[], value: unknown): void {
-  if (typeof value === "string") return addText(parts, value);
-  const elided = elidedOf(value);
-  if (elided !== undefined) parts.push(elided);
-}
-
-/** The text and the images a message or a tool result holds. */
-type Content = { body: TextPart[]; images: ImageReference[] };
-
-/** Adds what a content block says: an image's reference, or its text after a line break when text came before. */
-function addBlock(into: Content, block: unknown): void {
-  const image = imageOf(block);
-  if (image !== undefined) {
-    into.images.push(image);
-    return;
-  }
-  if (!isFields(block) || block.type !== "text") return;
-  const piece: TextPart[] = [];
-  addValue(piece, block.text);
-  if (piece.length > 0 && into.body.length > 0) addText(into.body, "\n");
-  for (const part of piece) addPart(into.body, part);
-}
-
 /** The content of a message or a tool result: a string, a list of blocks, or a string the helper left out. */
 function readContent(content: unknown): Content {
   const into: Content = { body: [], images: [] };
-  if (Array.isArray(content)) for (const block of content) addBlock(into, block);
+  if (Array.isArray(content)) for (const block of content) addBlock(into, block, imageOf);
   else addValue(into.body, content);
   return into;
 }
 
-/** A tool call's input with each string the helper left out replaced by its part. */
-function reviveInput(value: unknown, depth = 0): unknown {
-  if (depth > MAX_INPUT_DEPTH) return value;
-  if (Array.isArray(value)) return value.map(item => reviveInput(item, depth + 1));
-  if (!isFields(value)) return value;
-  return elidedOf(value) ?? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, reviveInput(item, depth + 1)]));
-}
-
-const timeOf = (value: unknown): number | null => {
-  const time = typeof value === "string" ? Date.parse(value) : Number.NaN;
-  return Number.isFinite(time) ? time : null;
-};
-
 const messageOf = (line: Fields): Fields => (isFields(line.message) ? line.message : {});
-
-function textItem(id: string, block: Fields): AgentTextItem[] {
-  const body: TextPart[] = [];
-  addValue(body, block.text);
-  return body.length > 0 ? [{ kind: "agent-text", id, body }] : [];
-}
 
 function callItem(id: string, block: Fields): ToolCallItem[] {
   if (!isName(block.id) || !isName(block.name)) return [];
