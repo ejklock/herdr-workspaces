@@ -480,6 +480,38 @@ describe("images and parts the reader helper left out", () => {
     }
   });
 
+  const imageReference = (bytes: number, start: number, mediaType: string) => ({ image: { line: 0, start, end: start + Math.ceil(bytes / 3) * 4, media_type: mediaType, bytes } });
+
+  it("carries the line, range, media type and decoded size of an image the helper replaced by its image reference", () => {
+    const source = new PiConversation();
+    source.reset(linesOf([person("u1", null, 0, [{ type: "text", text: "look" }, imageReference(300, 300, "image/png")]), agent("a1", "u1", 1, [said("seen")])]));
+    const item = source.turns()[0]?.items[0];
+    assert.equal(item?.kind, "person");
+    if (item?.kind === "person") {
+      assert.deepEqual(item.images, [{ kind: "image", line: 0, start: 300, end: 700, mediaType: "image/png", bytes: 300 }]);
+      assert.equal(flat(item.body), "look");
+    }
+  });
+
+  it("keeps the image reference of a tool result on the result", () => {
+    const source = new PiConversation();
+    source.reset(linesOf([person("u1", null, 0, "go"), agent("a1", "u1", 1, [call("c1")], "toolUse"), result("r1", "a1", 2, "c1", [{ type: "text", text: "Read image" }, imageReference(60, 50, "image/jpeg")])]));
+    assert.deepEqual(callsOf(source.turns())[0]?.result?.images, [{ kind: "image", line: 0, start: 50, end: 130, mediaType: "image/jpeg", bytes: 60 }]);
+  });
+
+  it("leaves out an image reference with no media type, an empty range or a size that is not a whole number", () => {
+    const source = new PiConversation();
+    const bad = [
+      { image: { line: 0, start: 5, end: 9, bytes: 3 } },
+      { image: { line: 0, start: 5, end: 9, media_type: "", bytes: 3 } },
+      { image: { line: 0, start: 9, end: 9, media_type: "image/png", bytes: 3 } },
+      { image: { line: 0, start: 5, end: 9, media_type: "image/png", bytes: "3" } },
+    ];
+    source.reset(linesOf([person("u1", null, 0, [{ type: "text", text: "look" }, ...bad])]));
+    const item = source.turns()[0]?.items[0];
+    assert.equal(item?.kind === "person" ? item.images.length : -1, 0);
+  });
+
   it("keeps an image of a tool result on the result", () => {
     const source = new PiConversation();
     source.reset(

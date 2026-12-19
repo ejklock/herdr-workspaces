@@ -80,16 +80,27 @@ function elidedOf(value: unknown): ElidedPart | undefined {
   return { kind: "elided", line, start, end, bytes };
 }
 
+/** The helper's reference to an image, `{"image":{...}}`, as a reference; undefined for any other value. */
+function imageReferenceOf(value: unknown): ImageReference | undefined {
+  if (!isFields(value) || !isFields(value.image)) return undefined;
+  const { line, start, end, bytes, media_type: mediaType } = value.image;
+  if (!isWhole(line) || !isWhole(start) || !isWhole(end) || !isWhole(bytes) || end <= start || !isName(mediaType)) return undefined;
+  return { kind: "image", line, start, end, mediaType, bytes };
+}
+
 /**
  * The reference to an image block's data. Pi writes an image as `{type, data, mimeType}` with the data in base64; the
- * helper leaves out a string that long, so only an image whose data it left out can be fetched later.
+ * helper replaces that block by its image reference, whatever the data's size, and a helper of an older version left
+ * the data out only when it was over 64 KiB. Either way only an image whose data was left out can be fetched later.
  *
  * @param {unknown} block - One content block of a message or a result.
- * @returns {ImageReference | undefined} The line, byte range, media type and size of the data (its size once decoded,
- *   up to two bytes less than the padding says); undefined for any other block, an image whose data lies in the line,
- *   and one with no media type.
+ * @returns {ImageReference | undefined} The line, byte range, media type and size of the data (the decoded size; from
+ *   an older helper's elided data, up to two bytes less than the padding says); undefined for any other block, an
+ *   image whose data lies in the line, and one with no media type.
  */
 function imageOf(block: unknown): ImageReference | undefined {
+  const reference = imageReferenceOf(block);
+  if (reference !== undefined) return reference;
   if (!isFields(block) || block.type !== "image" || !isName(block.mimeType)) return undefined;
   const data = elidedOf(block.data);
   if (data === undefined) return undefined;
