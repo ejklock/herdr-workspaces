@@ -68,7 +68,7 @@ export type TranscriptFollower = {
   /**
    * Reads the latest window of whole lines and remembers where the file continues.
    *
-   * @returns {Promise<OpenAnswer>} The lines; never rejects.
+   * @returns {Promise<OpenAnswer>} The lines; rejects only when the mod's sleep rejects.
    */
   open(): Promise<OpenAnswer>;
   /**
@@ -77,13 +77,13 @@ export type TranscriptFollower = {
    * not answered lines yet), it reads the latest window as a reset, so a caller that loops on it after a failed
    * `open` is paused by the backoff like any other exec.
    *
-   * @returns {Promise<NextAnswer>} The new lines, a reset, idle or why it stopped; never rejects.
+   * @returns {Promise<NextAnswer>} The new lines, a reset, idle or why it stopped; rejects only when the mod's sleep rejects.
    */
   next(): Promise<NextAnswer>;
   /**
    * Reads the lines before the earliest one shown, looking further back until a line starts.
    *
-   * @returns {Promise<EarlierAnswer>} The lines in file order, or `beginning`; never rejects.
+   * @returns {Promise<EarlierAnswer>} The lines in file order, or `beginning`; rejects only when the mod's sleep rejects.
    */
   earlier(): Promise<EarlierAnswer>;
   /** Ends every wait with `closed` and runs no further exec. */

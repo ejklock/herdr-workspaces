@@ -411,7 +411,20 @@ export class ChatSession {
     this.finding = true;
     this.epochs += 1;
     this.deps.changed();
-    void this.run(follower);
+    this.run(follower).catch((error: unknown) => this.giveUp(follower, error));
+  }
+
+  /**
+   * Ends the following with a notice when something inside its loop threw, so the chat does not freeze on its last
+   * state; a throw that comes after another conversation took over shows nothing.
+   */
+  private giveUp(follower: TranscriptFollower, error: unknown): void {
+    if (this.follower !== follower) return;
+    try {
+      this.stop(`reading it failed: ${error instanceof Error ? error.message : String(error)}`);
+    } catch {
+      // The notice is set before the view is told; a view that throws when told has nothing left to be told.
+    }
   }
 
   /** Reads the transcript's first window, then waits for what the agent writes, for as long as `follower` is the one followed. */
