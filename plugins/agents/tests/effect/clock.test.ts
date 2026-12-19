@@ -98,6 +98,41 @@ describe("an Effect program run on the mod's clock", () => {
   });
 });
 
+describe("an Effect program run on a mod clock whose sleep rejects", () => {
+  /** Settles with what `running` settles with, or fails the test when it is still waiting after a second. */
+  const within = async <T>(running: Promise<T>): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("the program was still waiting after a second")), 1_000);
+    });
+    try {
+      return await Promise.race([running, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  it("fails with the error the sleep rejected with, instead of waiting for ever", async () => {
+    const refused = new Error("the sleep was refused");
+    const clock: ModClock = { now: () => 0, sleep: () => Promise.reject(refused) };
+    const unobserved: unknown[] = [];
+    const listener = (reason: unknown): void => void unobserved.push(reason);
+    process.on("unhandledRejection", listener);
+    try {
+      await assert.rejects(within(runOnClock(clock, Effect.sleep("5 seconds"))), error => error === refused);
+      await new Promise<void>(done => setImmediate(done));
+    } finally {
+      process.off("unhandledRejection", listener);
+    }
+    assert.deepEqual(unobserved, []);
+  });
+
+  it("fails with the rejection's reason when it is not an Error", async () => {
+    const clock: ModClock = { now: () => 0, sleep: () => Promise.reject("no sleep today") };
+    await assert.rejects(within(runOnClock(clock, Effect.sleep("5 seconds"))), error => error === "no sleep today");
+  });
+});
+
 describe("an Effect program run on the mod's clock where every timer function throws", () => {
   type TimerName = "setTimeout" | "setInterval" | "setImmediate";
   const names: TimerName[] = ["setTimeout", "setInterval", "setImmediate"];

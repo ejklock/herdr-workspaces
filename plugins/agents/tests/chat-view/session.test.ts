@@ -43,22 +43,30 @@ class FakeClock implements Clock {
 }
 
 const lineAt = (text: string, start = 0): FollowLine => ({ start, end: start + text.length + 1, text });
+type ConversationFaults = { reset?: () => void; append?: () => void };
 const turnNamed = (id: string): Turn => ({ id, items: [], startedAt: null, endedAt: null, finished: true });
 
 /** A conversation whose turns are the texts of the lines it was given, so what the session fed it can be read back. */
 class FakeConversation implements ConversationSource {
   readonly log: string[] = [];
+  private readonly faults: ConversationFaults;
+  /** `faults` is what the test runs when the session feeds lines, to make the conversation throw. */
+  constructor(faults: ConversationFaults = {}) {
+    this.faults = faults;
+  }
   private held: string[] = [];
   private drawn: readonly Turn[] = [];
   private redraw(): void {
     this.drawn = this.held.map(turnNamed);
   }
   reset(lines: readonly FollowLine[]): void {
+    this.faults.reset?.();
     this.log.push(`reset ${lines.map(line => line.text).join(",")}`);
     this.held = lines.map(line => line.text);
     this.redraw();
   }
   append(lines: readonly FollowLine[]): void {
+    this.faults.append?.();
     this.log.push(`append ${lines.map(line => line.text).join(",")}`);
     this.held = [...this.held, ...lines.map(line => line.text)];
     this.redraw();
@@ -132,6 +140,8 @@ type Harness = {
   forgotten: string[];
   followers: FakeFollower[];
   conversations: FakeConversation[];
+  /** Makes every conversation the adapter makes throw when it is fed lines. */
+  faults: ConversationFaults;
   changes: () => number;
   /** What `hc get` answers for each terminal; a function is called on each ask. */
   hcAnswer: { turn: number; fail: boolean; foreground: unknown };
@@ -154,6 +164,7 @@ function harness(): Harness {
   const forgotten: string[] = [];
   const followers: FakeFollower[] = [];
   const conversations: FakeConversation[] = [];
+  const faults: ConversationFaults = {};
   let changed = 0;
   const hcAnswer: Harness["hcAnswer"] = { turn: 1, fail: false, foreground: { pid: 4242, name: "claude", argv: ["claude"], cwd: "/work" } };
   const binding: Harness["binding"] = { answer: bound(SESSION_A) };
@@ -169,7 +180,7 @@ function harness(): Harness {
       return commandsAnswer.answer;
     },
     newConversation: () => {
-      const made = new FakeConversation();
+      const made = new FakeConversation(faults);
       conversations.push(made);
       return made;
     },
@@ -200,7 +211,7 @@ function harness(): Harness {
     clock,
     changed: () => void (changed += 1),
   });
-  return { session, clock, hcCalls, bindCalls, forgotten, followers, conversations, changes: () => changed, hcAnswer, binding, openWith, commandCalls, commandsAnswer, execCalls, execAnswer };
+  return { session, clock, hcCalls, bindCalls, forgotten, followers, conversations, faults, changes: () => changed, hcAnswer, binding, openWith, commandCalls, commandsAnswer, execCalls, execAnswer };
 }
 
 const shown = (over: Partial<ShownTerminal> = {}): ShownTerminal => ({ terminal: "t7", machine: null, local: true, programKey: "claude", turn: 1, ...over });
@@ -786,6 +797,83 @@ describe("what the chat says when there is no conversation to show", () => {
     assert.equal(follower.nextCalls, 1);
     const state = h.session.state();
     assert.equal(state.kind === "conversation" ? state.notice : undefined, "Can't follow the conversation any more: the reader closed it.");
+  });
+});
+
+describe("a throw inside the loop that follows the transcript", () => {
+  /** The promises that rejected with no one to take the rejection while `body` ran. */
+  async function unobservedRejections(body: () => Promise<void>): Promise<unknown[]> {
+    const rejected: unknown[] = [];
+    const listener = (reason: unknown): void => void rejected.push(reason);
+    process.on("unhandledRejection", listener);
+    try {
+      await body();
+      await settle();
+    } finally {
+      process.off("unhandledRejection", listener);
+    }
+    return rejected;
+  }
+
+  it("stops the loop with a notice in the chat's place when the first window cannot be taken", async () => {
+    const h = harness();
+    h.faults.reset = () => {
+      throw new Error("the conversation choked");
+    };
+    const rejected = await unobservedRejections(async () => {
+      h.session.observe(observation());
+      await settle();
+    });
+    const follower = h.followers.at(-1);
+    assert.deepEqual(rejected, []);
+    assert.deepEqual(h.session.state(), {
+      kind: "stopped",
+      text: "The conversation can't be followed",
+      hint: "Reading it failed: the conversation choked.",
+    });
+    assert.ok(h.changes() > 0);
+    await h.clock.advance(60_000);
+    assert.equal(follower?.nextCalls, 0);
+  });
+
+  it("stops the loop with a notice under the conversation when lines taken later cannot be taken", async () => {
+    const h = harness();
+    const follower = await following(h);
+    h.faults.append = () => {
+      throw new Error("the conversation choked");
+    };
+    const changesBefore = h.changes();
+    const rejected = await unobservedRejections(async () => {
+      follower.answerNext({ kind: "lines", lines: [lineAt("second")], reset: false });
+      await settle();
+    });
+    assert.deepEqual(rejected, []);
+    const state = h.session.state();
+    assert.equal(state.kind, "conversation");
+    assert.equal(state.kind === "conversation" ? state.notice : undefined, "Can't follow the conversation any more: reading it failed: the conversation choked.");
+    assert.ok(h.changes() > changesBefore);
+    await h.clock.advance(60_000);
+    assert.equal(follower.nextCalls, 1);
+  });
+
+  it("shows nothing when the throw comes after the terminal changed", async () => {
+    const h = harness();
+    const follower = await following(h);
+    let changesWhenHidden = -1;
+    h.faults.append = () => {
+      h.session.observe(observation(null));
+      changesWhenHidden = h.changes();
+      throw new Error("the conversation choked");
+    };
+    const rejected = await unobservedRejections(async () => {
+      follower.answerNext({ kind: "lines", lines: [lineAt("second")], reset: false });
+      await settle();
+    });
+    assert.deepEqual(rejected, []);
+    assert.ok(changesWhenHidden >= 0, "the conversation was fed after the terminal changed");
+    assert.equal(h.changes(), changesWhenHidden);
+    assert.equal(follower.closed, true);
+    assert.equal(follower.nextCalls, 1);
   });
 });
 
