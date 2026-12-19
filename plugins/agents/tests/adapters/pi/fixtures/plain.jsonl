@@ -1,0 +1,5 @@
+{"type":"session","version":3,"id":"01a28c06-bb9a-77ca-a9f1-abfbdb4cb532","timestamp":"2026-12-19T01:59:41.211Z","cwd":"/work"}
+{"type":"model_change","id":"52bd2e5e","parentId":null,"timestamp":"2026-12-19T01:59:41.220Z","provider":"fake","modelId":"fake-model"}
+{"type":"thinking_level_change","id":"f3791c55","parentId":"52bd2e5e","timestamp":"2026-12-19T01:59:41.220Z","thinkingLevel":"off"}
+{"type":"message","id":"49740fb3","parentId":"f3791c55","timestamp":"2026-12-19T01:59:41.228Z","message":{"role":"user","content":[{"type":"text","text":"Say hello."}],"timestamp":1797645581226}}
+{"type":"message","id":"aeb2a4d7","parentId":"49740fb3","timestamp":"2026-12-19T01:59:41.332Z","message":{"role":"assistant","content":[{"type":"text","text":"Hello. There is nothing to run."}],"api":"openai-completions","provider":"fake","model":"fake-model","usage":{"input":1333,"output":8,"cacheRead":0,"cacheWrite":0,"totalTokens":1341,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"stop","timestamp":1797645581304,"responseId":"chatcmpl-mock-1"}}
