@@ -110,9 +110,17 @@ export function splitMermaid(body: string): Segment[] {
   return segments;
 }
 
-/** The app-home-relative name of an image's copy: one per source path, and only letters and digits, so no source path can steer it elsewhere. */
-export function previewName(path: string): string {
-  const hash = String(createHash("sha256").update(path).digest("hex")).slice(0, 16);
+/**
+ * The app-home-relative name of an image's copy: one per source path and machine, and only letters and digits, so no
+ * source path can steer it elsewhere. A file on this computer keeps the name it always had.
+ *
+ * @param {string} path - The image's path on its machine.
+ * @param {string | null} machine - The machine that holds it, or null for this computer.
+ * @returns {string} The copy's name under the app home.
+ */
+export function previewName(path: string, machine: string | null = null): string {
+  const source = machine === null ? path : `${machine}\0${path}`;
+  const hash = String(createHash("sha256").update(source).digest("hex")).slice(0, 16);
   const ext = extensionOf(path);
   return `editor-preview/${hash}.${ext !== undefined && /^[a-z0-9]+$/.test(ext) ? ext : "img"}`;
 }

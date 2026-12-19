@@ -147,7 +147,7 @@ test("the release job writes both plugins' JavaScript into the build folder befo
   assert.doesNotMatch(job, /plugins\/agents\/helper\/dist/);
 });
 
-test("the release job's install check requires the same installed mod files and layout as before", () => {
+test("the release job's install check requires each installed mod's loader and its one bundle, and the layout", () => {
   const check = stepText(jobText("release"), "Install the packed package into a scratch app home");
   const listed = check.match(/for path in (mods\/workspaces\/main\.js [^;]*); do/)?.[1].split(" ");
   assert.deepEqual(listed, [
@@ -156,14 +156,12 @@ test("the release job's install check requires the same installed mod files and 
     "mods/editor-files/files/main.js",
     "mods/editor-changes/list/main.js",
     "mods/editor-diff/changes/pane.js",
+    "mods/chat/main.js",
     "mods/chat/chat/main.js",
-    "mods/chat/look/palette.js",
+    "mods/chat-view/main.js",
     "mods/chat-view/chat-view/main.js",
-    "mods/chat-view/chat-view/state.js",
-    "mods/chat-view/look/motion.js",
+    "mods/usage/main.js",
     "mods/usage/usage/main.js",
-    "mods/usage/port/snapshot.js",
-    "mods/usage/reader/read.js",
     "layouts/Workspaces.json",
   ]);
 });
