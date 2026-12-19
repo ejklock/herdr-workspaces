@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
-  "compilerOptions": { "outDir": "mods/editor-diff" },
+  "compilerOptions": { "outDir": "../../build/editor/mods/editor-diff" },
   "include": ["src/changes/**/*.ts"]
 }

@@ -11,6 +11,6 @@
       "mods/editor-changes",
       "mods/editor-search"
     ],
-    "ignore_reason": "mods/editor, mods/editor-files, mods/editor-diff, mods/editor-changes and mods/editor-search hold the tsc build output and the mod manifest the app reads; the sources are in src/editor, src/files, src/changes, src/list and src/search"
+    "ignore_reason": "mods/editor, mods/editor-files, mods/editor-diff, mods/editor-changes and mods/editor-search hold the mod manifests and loaders the app reads (tsc writes to the repository's build/ folder); the sources are in src/editor, src/files, src/changes, src/list and src/search"
   }
 }

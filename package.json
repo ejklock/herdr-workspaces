@@ -1,6 +1,6 @@
 {
   "name": "@ejklock/herdr-workspaces",
-  "version": "0.1.20",
+  "version": "0.1.22",
   "description": "A Herdr app layout and mod: a workspace switcher that groups spaces into workspaces across several herdr-core machines.",
   "keywords": [
     "herdr",
@@ -29,19 +29,24 @@
   "files": [
     "bin/install",
     "bin/herdr-workspaces.js",
+    "bin/plugin/install-files",
     "layouts/Workspaces.json",
     "mods/workspaces/*.js",
     "mods/workspaces/*.svg",
     "mods/workspaces/mod.json",
     "plugins/editor/bin/install-files",
-    "plugins/editor/mods/editor/",
-    "plugins/editor/mods/editor-files/",
-    "plugins/editor/mods/editor-changes/",
-    "plugins/editor/mods/editor-diff/",
-    "plugins/editor/mods/editor-search/",
-    "plugins/chat/bin/install-files",
-    "plugins/chat/mods/chat/",
-    "plugins/chat/mods/chat-view/",
+    "build/editor/mods/editor/",
+    "build/editor/mods/editor-files/",
+    "build/editor/mods/editor-changes/",
+    "build/editor/mods/editor-diff/",
+    "build/editor/mods/editor-search/",
+    "plugins/agents/bin/install-files",
+    "build/agents/mods/chat/",
+    "build/agents/mods/chat-view/",
+    "build/agents/mods/usage/",
+    "build/agents/helper/manifest.json",
+    "build/agents/helper/*/reader-helper",
+    "build/agents/helper/*/reader-helper.exe",
     "!**/*.test.js",
     "!**/*.d.ts",
     "!**/jsconfig.json"
@@ -54,7 +59,8 @@
     "plugins/*"
   ],
   "scripts": {
-    "prepack": "npm run build --workspace plugins/editor && npm run build --workspace plugins/chat",
+    "release": "node bin/release.js",
+    "prepack": "npm run build --workspace plugins/editor && npm run build --workspace plugins/agents",
     "test": "node --test bin mods && npm test --workspaces --if-present"
   }
 }

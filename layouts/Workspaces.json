@@ -155,6 +155,16 @@
               "size": {
                 "px": 42
               }
+            },
+            {
+              "id": "usage",
+              "type": "block",
+              "content": {
+                "mod": "usage"
+              },
+              "size": {
+                "px": 0
+              }
             }
           ],
           "size": {
@@ -166,47 +176,33 @@
           "type": "row",
           "children": [
             {
-              "id": "main-stack",
-              "type": "stack",
-              "children": [
-                {
-                  "id": "main",
-                  "type": "block",
-                  "content": {
-                    "tab": "active",
-                    "pane": {
-                      "header": {
-                        "content": {
-                          "mod": "pane"
-                        },
-                        "reveal": "always",
-                        "height": 30,
-                        "position": "top"
-                      },
-                      "background": "background",
-                      "border": {
-                        "width": 1,
-                        "color": "border"
-                      },
-                      "focus": {
-                        "width": 1,
-                        "color": "accent"
-                      },
-                      "radius": 10,
-                      "gap": 8,
-                      "lone": true
-                    }
-                  }
-                },
-                {
-                  "id": "chat",
-                  "type": "block",
-                  "content": {
-                    "mod": "chat-view"
-                  }
+              "id": "main",
+              "type": "block",
+              "content": {
+                "tab": "active",
+                "pane": {
+                  "header": {
+                    "content": {
+                      "mod": "pane"
+                    },
+                    "reveal": "always",
+                    "height": 30,
+                    "position": "top"
+                  },
+                  "background": "background",
+                  "border": {
+                    "width": 1,
+                    "color": "border"
+                  },
+                  "focus": {
+                    "width": 1,
+                    "color": "accent"
+                  },
+                  "radius": 10,
+                  "gap": 8,
+                  "lone": true
                 }
-              ],
-              "active": "main"
+              }
             }
           ],
           "padding": 8,

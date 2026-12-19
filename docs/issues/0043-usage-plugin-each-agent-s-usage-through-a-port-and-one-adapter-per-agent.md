@@ -1,0 +1,45 @@
+---
+type: Issue
+title: "Usage plugin: each agent's usage through a port and one adapter per agent"
+description: A plugins/usage plugin shows each agent's context, tokens, cache, cost and limits through one snapshot port and an adapter per agent.
+status: open
+timestamp: 2026-12-17T02:43:21Z
+---
+
+## 0043. Usage plugin: each agent's usage through a port and one adapter per agent
+
+
+Implements [ADR 0009](../adr/0009-agent-usage-reaches-herdr-through-one-snapshot-port-with-a-reader-per-agent-and-nothing-installed-in-it.md). The chat's usage bar (issue 0038) needs each agent's context, tokens, cache, cost and limits; the owner asked for a usage plugin for Claude Code, Pi and OpenCode, built as ports and adapters so more harnesses join later, taking the owner's `token-usage` Claude Code mod (`claude-usage-mod`) as the design reference.
+
+### Scope
+
+- `plugins/usage`: the snapshot schema and its parser, a reader through `exec` on the agent's machine, the `shared` key it publishes, and the three adapters (a Claude Code function-hook mod, a Pi extension, an OpenCode plugin), each beside its tests.
+- The chat's bar above its input, drawn from the `shared` key, in Herdr's style after `token-usage`'s band: context bar and percent, cache read and write with hit rate, cost, and each limit window with bar, percent, elapsed marker and reset countdown.
+- Not yet specified: how each adapter is installed into its agent (se-configs or `bin/install`); the snapshot's refresh while the chat shows (about 2 s, an inference); the cost when an agent reports none (a bundled price table, as Heeler's `pricing.json`, or none).
+
+### Decision
+
+- 2026-12-16 (owner) the Herdr side is a new optional plugin, `plugins/usage`, publishing each terminal's usage under a `shared` key the chat reads. Not taken: inside `plugins/chat`.
+- 2026-12-16 (owner) Claude Code's usage comes from our own Claude Code function-hook mod in the style of `token-usage` (`session.start`, `session.measure`, `turn.step`), which writes the snapshot; the owner's status line and `token-usage` stay untouched. Not taken: extending `token-usage`; the status line copying its JSON.
+- 2026-12-16 (owner) each adapter writes one file per Herdr terminal on the agent's machine (`HC_TERMINAL_ID` names it), read by the plugin through `exec(…, {on: machine})` only while a consumer shows that agent. Not taken: a terminal label.
+- 2026-12-16 (owner) the first delivery shows usage only in the bar above the chat's input. Not taken: in the sidebar's agent cards; in the status bar.
+- 2026-12-16 (owner) the plugin is built as ports and adapters so more harnesses join later. Not taken: one reader per agent inside the Herdr mod.
+- 2026-12-17 (session, cheap, from the first slice's review) `usage.want` stays one list per window: the chat is its only consumer in this issue. A second consumer (for example the sidebar's agent cards) would replace the chat's list, so the issue that adds one makes the key hold one list per consumer. Not taken: one list per consumer now, for a consumer that does not exist.
+
+- 2026-12-17 (owner) Claude Code's 5-hour and weekly limits come from a `get_usage` control request to the user's own signed-in `claude` on the agent's machine (as Heeler's `plugin/src/usage/claude-limits.js` and t3code's `apps/server/src/provider/claudeUsageLimits.ts` do), run every few minutes while a consumer shows that agent; Herdr never touches the sign-in. Not taken: no limits for now; a `statusLine` command of ours.
+- 2026-12-17 (owner, after Heeler and an advisor's review, /tmp/claude-1000/advisor-no-install.md) nothing is installed into the agents. Each harness's adapter is a reader on the Herdr side that runs on the agent's machine through `exec`: it binds a terminal to its session only on exact evidence (Claude Code: the `claude` process in the terminal's foreground tree and its `sessions/<pid>.json`, accepted when its `procStart` matches the live process; Pi: the session flag in its argv), else shows a "Choose a conversation" list, never a guess; it reads usage from the agent's own files (Claude's `cost-state` line or per-message usage deduplicated by message and request id and checkpointed; Pi's and OpenCode's recorded cost). Live reads are one exec per machine that waits until a wanted file grows (about 100 ms) or about 15 s, and only while something shown is live. `get_usage` runs with no session persistence and no hooks. Not taken: installing hooks, an extension and a plugin through `herdr-workspaces agents install`; a long-lived reader process behind a localhost TCP port; polling only on status changes.
+
+### Acceptance
+
+- A1: For Claude Code, Pi and OpenCode, the chat of an agent shows above its input the context used, tokens, cache read and write, cost and each limit window its agent reports, updated within about 2 s of the agent's own measure.
+- A2: An agent on another machine shows its usage as one on this computer does.
+- A3: A snapshot that is missing, unreadable or of an unknown version shows no bar and no error; a window the agent does not report is left out.
+- A4: A new adapter that writes the snapshot needs no change in the Herdr side.
+
+### Plan
+
+- U1: the port: the snapshot schema v1 and its parser, a mod that publishes each wanted terminal's snapshot under the `shared` key (done, 99d6709; it read a file per terminal, which U2 replaces with the readers) | files: plugins/usage/ | after: none
+- U2: Claude Code's usage from its own files: per-message usage deduplicated by message and request id, the sub-agents' transcripts added, context from the last main-chain message, cost from a bundled price table, totals checkpointed in the app home so a long session is scanned once; the 5-hour and weekly limits from `get_usage` with no session saved and no hooks; through the follow loop (issue 0038 R2) | files: plugins/agents/src/adapters/claude-code/, plugins/agents/src/usage/ | after: issue 0038 R2
+- U3: Pi's usage from its session file's recorded usage and cost | files: plugins/agents/src/adapters/pi/ | after: U2, issue 0038 R3
+- U4: OpenCode's usage from its export's totals plus its child sessions' | files: plugins/agents/src/adapters/opencode/ | after: U2, issue 0038 R4
+- U5: the usage bar above the chat's input, leading with the tightest limit, in Herdr's style after `token-usage`'s band | files: plugins/agents/src/chat-view/ | after: U2, issue 0038 C3

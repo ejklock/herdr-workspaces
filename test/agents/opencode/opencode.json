@@ -1,0 +1,26 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "fake/fake-model",
+  "small_model": "fake/fake-model",
+  "autoupdate": false,
+  "share": "disabled",
+  "permission": {
+    "bash": "allow"
+  },
+  "provider": {
+    "fake": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Fake model server",
+      "options": {
+        "baseURL": "http://127.0.0.1:8789/v1",
+        "apiKey": "fake-key-for-the-fake-model-server"
+      },
+      "models": {
+        "fake-model": {
+          "name": "Fake model",
+          "tool_call": true
+        }
+      }
+    }
+  }
+}

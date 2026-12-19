@@ -230,21 +230,21 @@ describe("checkout plan", () => {
 });
 
 describe("branch row counts", () => {
-  it("spells behind then ahead", () => {
-    assert.equal(rowCounts({ ...local("m"), upstream: "origin/m", ahead: 2, behind: 70 }), "70↓ 2↑");
+  it("gives the behind and the ahead count", () => {
+    assert.deepEqual(rowCounts({ ...local("m"), upstream: "origin/m", ahead: 2, behind: 70 }), { behind: 70, ahead: 2 });
   });
 
-  it("spells zero counts for a branch in sync with its upstream", () => {
-    assert.equal(rowCounts({ ...local("m"), upstream: "origin/m", ahead: 0, behind: 0 }), "0↓ 0↑");
+  it("gives zero counts for a branch in sync with its upstream", () => {
+    assert.deepEqual(rowCounts({ ...local("m"), upstream: "origin/m", ahead: 0, behind: 0 }), { behind: 0, ahead: 0 });
   });
 
-  it("is empty without an upstream", () => {
-    assert.equal(rowCounts(local("m")), "");
-    assert.equal(rowCounts(remote("origin/m")), "");
+  it("gives none without an upstream", () => {
+    assert.equal(rowCounts(local("m")), undefined);
+    assert.equal(rowCounts(remote("origin/m")), undefined);
   });
 
   it("names a gone upstream", () => {
-    assert.equal(rowCounts({ ...local("m"), upstream: "origin/m", gone: true }), "upstream gone");
+    assert.deepEqual(rowCounts({ ...local("m"), upstream: "origin/m", gone: true }), { gone: true });
   });
 });
 

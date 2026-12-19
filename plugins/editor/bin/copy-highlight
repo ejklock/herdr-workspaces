@@ -1,7 +1,7 @@
 #!/bin/sh
 # Copies highlight.js's self-contained ES build and its license from the @highlightjs/cdn-assets dev
-# dependency into this plugin's git-ignored mods/editor-diff/vendor/ folder: the diff pane loads the module
-# from beside its own files, and the license travels with it.
+# dependency into build/editor/mods/editor-diff/vendor/ at the repository root: the diff pane loads the module from
+# beside its own files, and the license travels with it.
 # The package is resolved through node from this plugin's folder; nothing is written unless both files
 # are readable and neither target is a folder, and vendor/ is not a symlink. The copy is staged, so a
 # failure during it leaves vendor/ as it was.
@@ -10,7 +10,8 @@
 set -eu
 
 plugin=$(cd "$(dirname "$0")/.." && pwd -P)
-vendor="$plugin/mods/editor-diff/vendor"
+root=$(cd "$plugin/../.." && pwd -P)
+vendor="$root/build/editor/mods/editor-diff/vendor"
 HIGHLIGHT_PACKAGE=${HIGHLIGHT_PACKAGE:-@highlightjs/cdn-assets}
 export HIGHLIGHT_PACKAGE
 package=$HIGHLIGHT_PACKAGE

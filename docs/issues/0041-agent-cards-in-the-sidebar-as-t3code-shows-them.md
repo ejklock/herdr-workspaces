@@ -23,7 +23,28 @@ The sidebar's Agents list draws each agent as one 30px line (mods/workspaces/age
 - 2026-12-16 (owner) both lists get cards: the Agents list and the Spaces list. Not taken: agents only (session recommendation); richer one-line rows without cards.
 - 2026-12-16 (owner) an agent card is the full three-line card as t3code draws it (about 78px): the space's badge and name with the pin; the task title; the status with icon and time, the machine, the branch and the agent's logo. Not taken: a compact two-line card of about 48px (session recommendation: about eight agents visible instead of five).
 - 2026-12-16 (owner) agent cards stay grouped by status as today (Needs you, Done, Working, Idle; agents.js:55-57). Not taken: grouped by space as t3code does.
+- 2026-12-18 (owner) in the "Grouped by space" view a space's group has no header, since each card's first line already names its space; the Pinned header and the status sections keep theirs. Cost: a space's group can no longer be folded.
+- 2026-12-18 (owner) a working agent's card shows the spinner and its time, without the word "Working"; Needs you, Done and Idle keep icon and word. (session) the status icons are read from this mod's own folder: the card asked for `mods/workspace-chrome/loader-circle.svg` and `circle.svg`, which Herdr's chrome mod does not ship, so Working and Idle drew a blank before their word.
+
+- 2026-12-18 (session, cheap, for S1) the agent card's details:
+  - the badge is the space's monogram, the first letters of its first two words that start with a letter or digit, on the space's own color, or on the Spaces list's default (`ansi6`) so both lists agree;
+  - the machine shows `monitor` and "default" for this computer, matching the status bar, and `server` with its name for another machine;
+  - status looks use the theme keys the group headers use: Needs you `circle-alert` in `blocked`, Working `loader-circle` in `accent`, Done `circle-check` in `done`, Idle `circle` in `muted`;
+  - the time reads "12s", "4m" or "1h 5m" and ticks once a second while the window is shown;
+  - the title is the tab's detail, else the agent's own title;
+  - a missing branch or title leaves its slot empty and keeps the card at 78 px;
+  - the machine name and the branch shrink with an ellipsis.
+  In the Docker harness only Claude Code reports a status, so only its card is drawn there.
+- 2026-12-18 (owner, from four HTML prototypes) agent cards come in two styles, chosen in the Agents section's menu of the Workspaces layout (Herdr's Settings window shows only Herdr's own settings): "Orb and live line" (default: an orb holding the agent's logo spins while it works and breathes while it waits for the person; the second line says what it does now; actions on hover) and "Activity cards" (cards in soft relief: the status in a pill, the live line in a monospace well, a footer with space, machine and branch, and a bar that runs while it works). Not taken: a status rail on the left; cards grouped under Working / Waiting / Done headers.
+- 2026-12-18 (owner) the cards do not show the agent's current tool: the live line keeps the agent's own title, else the tab's detail, else the status word. Herdr learns only the agent's state from it (OSC 7501), so the tool needs either a hook inside the agent or a reader of its conversation, and both cost more than one line of text is worth. Not taken: a hook shipped as a Claude Code plugin that labels the terminal with `hc label` (a second product to keep, an install on every machine, JSON parsed in `sed`, Claude Code only); the helper following each working agent's conversation, as Heeler polls it every 1 s (one waiting exec per working agent); the same hook pasted into each machine's settings without a plugin. The activity card's well shows the live line.
+- 2026-12-18 (owner) the card keeps the title it has (the tab's name when someone named it, else the agent's own terminal title); no generated title. Not taken: a title generated from the conversation's first message by a chosen agent, provider and model, global with a per-space override, as t3code does (`textGenerationModelSelection` and `ProjectSettingsOverrides` in its `packages/contracts/src/settings.ts`, `claude -p` in `apps/server/src/textGeneration/ClaudeTextGeneration.ts`).
 
 ### Acceptance
 
 - A1: Each running agent in the sidebar's Agents list shows as a card with its space's badge and name, its task title, its status with an icon, a color from the theme and the time in that status, and a footer with its machine, its git branch and its agent's logo; a click focuses the agent as today.
+
+### Plan
+
+- S1: agent cards in the Agents list, still grouped by status | files: mods/workspaces/agents.js, mods/workspaces/lib.js, mods/workspaces/lib.test.js, mods/workspaces/ (Lucide SVGs), README.md | after: none
+- S2: space cards in the Spaces list, once the owner settles their lines and size | files: mods/workspaces/spaces.js, mods/workspaces/lib.js | after: S1
+- S3: agent cards in two styles, "Orb and live line" (default) and "Activity cards", switched from the Agents menu; the live line shows the agent's title | files: mods/workspaces/agents.js, mods/workspaces/lib.js, mods/workspaces/lib.test.js, test/agents/sidebar-proof.sh, test/agents/run.sh | after: S1

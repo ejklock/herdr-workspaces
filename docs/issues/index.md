@@ -10,9 +10,10 @@
 * [0037 — A browser pane shows a web page by driving a separate headless Chrome](0037-a-browser-pane-shows-a-web-page-by-driving-a-separate-headless-chrome.md) - open
 * [0038 — Chat view beside a running agent, read from its transcript](0038-chat-view-beside-a-running-agent-read-from-its-transcript.md) - open
 * [0039 — Rename to Herdr ADE and make its first screen sell it](0039-rename-to-herdr-ade-and-make-its-first-screen-sell-it.md) - open
-* [0040 — Editor icons are Lucide SVGs instead of text characters](0040-editor-icons-are-lucide-svgs-instead-of-text-characters.md) - open
 * [0041 — Agent cards in the sidebar as t3code shows them](0041-agent-cards-in-the-sidebar-as-t3code-shows-them.md) - open
 * [0042 — Image preview in the editor for a file on another computer](0042-image-preview-in-the-editor-for-a-file-on-another-computer.md) - open
+* [0043 — Usage plugin: each agent's usage through a port and one adapter per agent](0043-usage-plugin-each-agent-s-usage-through-a-port-and-one-adapter-per-agent.md) - open
+* [0046 — The TypeScript plugins compile into build outside their sources](0046-the-typescript-plugins-compile-into-build-outside-their-sources.md) - open
 
 ## Closed
 
@@ -47,3 +48,9 @@
 * [0032 — README shows current screenshots and GIFs from demo data](0032-readme-shows-current-screenshots-and-gifs-from-demo-data.md) - closed
 * [0034 — Changes list stages and unstages files like VS Code](0034-changes-list-stages-and-unstages-files-like-vs-code.md) - closed
 * [0035 — Changes view lists the current branch's commits with outgoing and incoming](0035-changes-view-lists-the-current-branch-s-commits-with-outgoing-and-incoming.md) - closed
+* [0040 — Editor icons are Lucide SVGs instead of text characters](0040-editor-icons-are-lucide-svgs-instead-of-text-characters.md) - closed
+* [0044 — A new space on a remote core starts in a folder picked on that machine](0044-a-new-space-on-a-remote-core-starts-in-a-folder-picked-on-that-machine.md) - closed
+* [0045 — A click on a commit lists its files and each opens its diff](0045-a-click-on-a-commit-lists-its-files-and-each-opens-its-diff.md) - closed
+* [0047 — One command prepares and tags a release](0047-one-command-prepares-and-tags-a-release.md) - closed
+* [0048 — The chat toggle is a Button an accessibility test finds by its name](0048-the-chat-toggle-is-a-button-an-accessibility-test-finds-by-its-name.md) - closed
+* [0049 — Composer completes the agent's commands and files](0049-composer-completes-the-agent-s-commands-and-files.md) - closed

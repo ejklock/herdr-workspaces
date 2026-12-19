@@ -1,0 +1,685 @@
+// A chat pane, which stands in a terminal pane's place: for the terminal its props name it binds the agent's session,
+// follows its transcript and draws the conversation as it grows; for any other agent it names the agent and says what
+// it can show. It never follows the focus, and its life ends with its pane.
+import { View, div, svg } from "gpui-kit";
+import type { Context, AsyncContext, Element, FocusHandle } from "gpui-kit";
+import { ScrollHandle, TextareaState, v_flex, h_flex } from "gpui-base";
+import { agents, appHome, exec, hc, knownAgents, panes, pickFiles, props, readTextFile, run, settings, terminals, theme, writeTextFile } from "herdr";
+import { ENTER, ENTER_DELAY_MS, ENTER_RISE, PULSE } from "../look/motion.ts";
+import { Palette } from "../look/palette.ts";
+import { createHelperRunners, type HelperRunners } from "../helper/runner.ts";
+import type { ImageReference } from "../port/conversation.ts";
+import { backCommand } from "../chat/pane-swap.ts";
+import { adapterChooser } from "./adapters.ts";
+import { Arrivals } from "./arrivals.ts";
+import { fileSize } from "./attachments.ts";
+import { drawCard, FIELD_MAX_ROWS, MENU_BINDINGS } from "./card.ts";
+import { CompletionMenu, type MenuKey, type MenuPress, type ReadTicket } from "./completion-menu.ts";
+import { Composer } from "./composer.ts";
+import { drawTurn, CONTENT_WIDTH, SPACE, type DrawEnv, type ImageEnv } from "./draw.ts";
+import { cleanImageCache, ImageStore, imageKey, type ImageSource } from "./images.ts";
+import { localMachines } from "./machines.ts";
+import { ConversationRows, Disclosure } from "./rows.ts";
+import { ScrollFollow } from "./scroll.ts";
+import { ChatSession, type SessionState } from "./session.ts";
+import { shownTerminalOf } from "./shown.ts";
+import { chatStateOf, statusOfTerminal, type ChatState, type Status, type StatusLists, type TerminalRow } from "./state.ts";
+
+const SIDE_PADDING = 16;
+const DOT = 7;
+const BODY_TEXT = 14;
+const LABEL_TEXT = 12;
+const BUTTON_HEIGHT = 28;
+const HEADER_HEIGHT = 44;
+const JUMP_HEIGHT = 32;
+const JUMP_BOTTOM = 16;
+
+/** How often the scroll area is looked at, to pin it to the newest row and to see when the top is reached. */
+const SCROLL_POLL_MS = 100;
+const SCROLL_AREA = "chat-scroll";
+const FINDING_HEADLINE = "Finding the conversation…";
+const EMPTY_CONVERSATION = "No messages yet";
+
+type Unlinked = Extract<ChatState, { kind: "unlinked" }>;
+
+/**
+ * A name part that no other fetch of an image uses, in this chat view or in another: the time and a random number.
+ *
+ * @returns {string} Letters and digits.
+ */
+const imageToken = (): string => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+
+/**
+ * The app's terminal list, as the rows the chat view reads.
+ *
+ * @returns {TerminalRow[]} Each terminal's address, finished turns, status word and program, parked ones included.
+ */
+const liveTerminals = (): TerminalRow[] =>
+  terminals().map(row => ({ address: String(row["address"]), turn: row["turn"], status: row["status"], program: row["program"] }));
+
+/**
+ * The lists a terminal's status is read from, as the app reports them now.
+ *
+ * @returns {StatusLists} The agents, the panes and the terminals.
+ */
+const statusLists = (): StatusLists => ({ agents: agents(), panes: panes(), terminals: liveTerminals() });
+
+/** Whether the completion menu's keys were bound: the keymap is the app's, so once for every chat view. */
+let menuKeysBound = false;
+
+export default class ChatView extends View {
+  private entered = false;
+  /** True until the chat is laid out: nothing is followed before. */
+  private hidden = true;
+  /** The terminal this chat pane was opened for, from its props; undefined when the props name none. */
+  private terminal: string | undefined;
+  /**
+   * The git branch of the terminal's folder, read from the terminal's pane: once when the chat pane opens, before the
+   * terminal is parked, and again only while a pane shows the terminal; null until a pane named one.
+   */
+  private branch: string | null = null;
+  private agentPrograms: ReadonlySet<string> = new Set();
+  private local: ReadonlySet<string> | undefined;
+  private session: ChatSession | undefined;
+  private scroll: ScrollHandle | undefined;
+  private zoom = 1;
+  private readonly rowModel = new ConversationRows();
+  private readonly disclosure = new Disclosure();
+  private readonly arrivals = new Arrivals();
+  private readonly follow = new ScrollFollow();
+  private readonly mounted = new Set<string>();
+  private readonly heights = new Map<string, number>();
+  private jump = false;
+  private entranceScheduled = false;
+  private epoch: number | undefined;
+  /** How many turns were drawn when earlier turns were asked for, so the turn the person was at can be shown again. */
+  private anchor: number | undefined;
+  private field: TextareaState | undefined;
+  private composer: Composer | undefined;
+  /** What the slash and the at sign complete, and whether the menu is open. */
+  private menu: CompletionMenu | undefined;
+  /** The focus handle of the field's wrapper, which carries the menu's key context. */
+  private menuFocus: FocusHandle | undefined;
+  /** What the menu showed when the view last asked for a redraw, so only a change of it asks again. */
+  private menuShown = "";
+  /** The terminal the chat shows, as the last frame saw it. */
+  private cardTerminal: string | undefined;
+  /** Whether the terminal the chat shows has its files on this computer, as the last frame saw it. */
+  private cardLocal: boolean | undefined;
+  /** The terminal whose draft the field holds; undefined until the field has been filled for the terminal shown. */
+  private fieldTerminal: string | undefined;
+  /** True until the field has taken the keyboard since the chat was shown. */
+  private focusPending = true;
+  /** The width the conversation's column was measured at; its largest width until it is, so a picture opened never overflows it. */
+  private column = CONTENT_WIDTH;
+  private runners: HelperRunners | undefined;
+  private asyncContext: AsyncContext | undefined;
+  /** The images of the conversation shown, and where they lie; both are made anew when another session is shown. */
+  private images: ImageStore | undefined;
+  private imageSource: ImageSource | undefined;
+  /** The images the person opened larger, by key. */
+  private readonly openImages = new Set<string>();
+  /** The images drawn once at their start, so they have faded in, and those waiting for their fade to begin. */
+  private readonly appearedImages = new Set<string>();
+  private readonly appearingImages = new Set<string>();
+  private fadeScheduled = false;
+  /** Whether the cache was cleaned: once for this chat view, when it first shows a conversation that can hold images. */
+  private cacheCleaned = false;
+
+  override init(_props: unknown, cx: AsyncContext): void {
+    this.asyncContext = cx;
+    // A pane split off with a mod hands its props to props(), not to init.
+    const named: unknown = props()?.terminal;
+    this.terminal = typeof named === "string" && named !== "" ? named : undefined;
+    this.readBranch();
+    this.scroll = ScrollHandle.new();
+    this.field = this.newField();
+    this.composer = new Composer({
+      hc,
+      pickFiles: () => pickFiles({ prompt: "Attach", multiple: true }),
+      sizeOf: path => fileSize(exec, path),
+      isLocal: terminal => (terminal === this.cardTerminal ? this.cardLocal : undefined),
+      after: (milliseconds, action) => cx.timer.after(milliseconds, action),
+      changed: () => this.cardChanged(cx),
+    });
+    const clock = { now: () => Date.now(), sleep: (milliseconds: number) => cx.sleep(milliseconds) };
+    const runners = createHelperRunners({ exec, hc, appHome, readTextFile });
+    this.runners = runners;
+    this.session = new ChatSession({ hc, adapterFor: adapterChooser(runners, clock, exec), exec, clock, changed: () => this.sessionChanged(cx) });
+    this.menu = new CompletionMenu(clock);
+    this.menuFocus = cx.focus_handle();
+    if (!menuKeysBound) {
+      menuKeysBound = true;
+      cx.bind_keys([...MENU_BINDINGS]);
+    }
+    cx.spawn(async cx => {
+      this.agentPrograms = new Set((await knownAgents()).map(program => program.key));
+      cx.notify();
+    });
+    cx.spawn(async cx => {
+      const listing = await hc(["machine", "ls", "--json"]).then(answer => (answer.code === 0 ? answer.stdout : ""), () => "");
+      this.local = localMachines(listing);
+      cx.notify();
+    });
+    cx.timer.every(SCROLL_POLL_MS, cx => {
+      this.syncField();
+      this.followMenu(cx);
+      this.watchScroll(cx);
+    });
+  }
+
+  /** Takes the branch from the pane that shows the terminal, when one does; a parked terminal keeps the branch read last. */
+  private readBranch(): void {
+    const pane = panes().find(row => row.terminal !== null && row.terminal === this.terminal);
+    if (pane !== undefined) this.branch = pane.branch;
+  }
+
+  override close(): void {
+    this.session?.hide();
+    this.images?.close();
+    this.scroll?.release();
+    this.field?.release();
+    this.menuFocus?.release();
+  }
+
+  /**
+   * The text field of the input card: one row that grows with its text up to `FIELD_MAX_ROWS`. Enter sends, or picks
+   * the highlighted row while the completion menu is open, and Shift+Enter breaks the line; what is typed is kept as
+   * the shown terminal's draft.
+   *
+   * @returns {TextareaState} The field's state, made once.
+   */
+  private newField(): TextareaState {
+    const field = TextareaState.new({ placeholder: "Ask anything. @ files, / commands" });
+    field.set_auto_grow(1, FIELD_MAX_ROWS);
+    field.on("change", (_event, cx) => {
+      if (this.fieldTerminal !== undefined) this.composer?.edit(this.fieldTerminal, field.value());
+      this.followMenu(cx);
+      cx.notify();
+    });
+    field.on("submit", (event, cx) => {
+      if (!event.shift) this.pressMenuKey("enter", cx, false);
+    });
+    return field;
+  }
+
+  /**
+   * The terminal the completion menu follows: the one whose draft the field holds, while the chat draws its
+   * conversation. Undefined otherwise, and the menu is closed.
+   */
+  private menuTerminal(): string | undefined {
+    const terminal = this.fieldTerminal;
+    if (terminal === undefined || terminal !== this.cardTerminal || this.session?.state().kind !== "conversation") return undefined;
+    return terminal;
+  }
+
+  /**
+   * Gives the menu the field's text and caret and the terminal as they are now, runs the reads it asks for, the
+   * commands among them as soon as the terminal is shown, and asks for a redraw when what the menu shows changed. A
+   * selection counts as no caret: the menu closes. In shell mode a slash starts a path and not a command, so the menu
+   * is given no text and stays closed.
+   *
+   * @param {Context} cx - The context of the poll or the field's event.
+   */
+  private followMenu(cx: Context): void {
+    const { field, menu } = this;
+    if (field === undefined || menu === undefined) return;
+    const range = field.selected_range();
+    const terminal = this.menuTerminal();
+    const shell = terminal !== undefined && this.composer?.card(terminal, undefined).shell === true;
+    menu.follow(terminal, shell ? "" : field.value(), range.start === range.end ? range.end : 0);
+    for (const read of [menu.takeRead(), menu.askCommands()]) if (read !== undefined) this.readList(read, cx);
+    const shown = JSON.stringify(menu.view());
+    if (shown === this.menuShown) return;
+    this.menuShown = shown;
+    cx.notify();
+  }
+
+  /** Reads the list a ticket asks for through the session and hands the answer to the menu, which drops it when the terminal changed meanwhile. */
+  private readList(read: ReadTicket, cx: Context): void {
+    const session = this.session;
+    if (session === undefined) return;
+    cx.spawn(async cx => {
+      const answer = read.kind === "command" ? await session.commands() : await session.files();
+      if (this.menu?.finish(read, answer) === true) {
+        this.menuShown = JSON.stringify(this.menu.view());
+        cx.notify();
+      }
+    });
+  }
+
+  /**
+   * What one of the menu's keys does. An open menu picks, moves or closes; a key it leaves alone, Enter with no row to
+   * pick, sends as it always does.
+   *
+   * @param {MenuKey} key - The key pressed.
+   * @param {Context} cx - The context of the event.
+   * @param {boolean} refresh - Whether to give the menu the field's caret first, which the arrows and Tab need and the field's own Enter does not.
+   */
+  private pressMenuKey(key: MenuKey, cx: Context, refresh: boolean): void {
+    if (refresh) this.followMenu(cx);
+    const press = this.menu?.press(key) ?? { kind: "unhandled" as const };
+    if (press.kind === "unhandled" && key === "enter") this.submitCard(cx);
+    this.afterPress(press, cx);
+  }
+
+  /** Writes a pick into the field, or just redraws for a key the menu took. */
+  private afterPress(press: MenuPress, cx: Context): void {
+    const { field, fieldTerminal } = this;
+    if (press.kind === "picked" && field !== undefined) {
+      field.set_value(press.text);
+      field.set_selected_range({ start: press.caret, end: press.caret });
+      if (fieldTerminal !== undefined) this.composer?.edit(fieldTerminal, press.text);
+      field.focus();
+      this.followMenu(cx);
+    }
+    cx.notify();
+  }
+
+  /** A click on a row of the menu: picks it. */
+  private pickRow(index: number, cx: Context): void {
+    this.afterPress(this.menu?.pickShown(index) ?? { kind: "unhandled" }, cx);
+  }
+
+  /**
+   * Fills the field with the draft of the terminal the chat shows once that terminal changes, and gives it the keyboard
+   * once the conversation is drawn. A draft that was sent is cleared from the field here too.
+   */
+  private syncField(): void {
+    const { field, composer, cardTerminal } = this;
+    if (field === undefined || composer === undefined || this.hidden || cardTerminal === undefined) return;
+    if (this.fieldTerminal !== cardTerminal) {
+      this.fieldTerminal = cardTerminal;
+      field.set_value(composer.draft(cardTerminal));
+    }
+    if (this.focusPending && this.session?.state().kind === "conversation") {
+      this.focusPending = false;
+      field.focus();
+    }
+  }
+
+  /** Runs when a send or a stop started or ended: empties the field after a send that worked, and asks for a redraw. */
+  private cardChanged(cx: AsyncContext): void {
+    const { field, composer, fieldTerminal } = this;
+    if (field !== undefined && composer !== undefined && fieldTerminal !== undefined && field.value() !== composer.draft(fieldTerminal)) {
+      field.set_value(composer.draft(fieldTerminal));
+    }
+    cx.notify();
+  }
+
+  /**
+   * The terminal the card is drawn for and acts on: the one whose draft the field holds, which is the shown terminal
+   * except for the moment between a switch and the next sync, so a draft is never sent with another terminal's status.
+   */
+  private targetTerminal(): string | undefined {
+    return this.fieldTerminal ?? this.cardTerminal;
+  }
+
+  /** Sends the draft or stops the turn, as the card's button says. */
+  private pressCard(cx: Context): void {
+    const state = this.session?.state();
+    const terminal = this.targetTerminal();
+    if (terminal === undefined || state?.kind !== "conversation") return;
+    void this.composer?.press(terminal, statusOfTerminal(terminal, statusLists()), state.shellPrefix);
+    cx.notify();
+  }
+
+  /** What Enter in the field does: sends the draft, and never stops the turn. */
+  private submitCard(cx: Context): void {
+    const state = this.session?.state();
+    const terminal = this.targetTerminal();
+    if (terminal === undefined || state?.kind !== "conversation") return;
+    void this.composer?.submit(terminal, statusOfTerminal(terminal, statusLists()), state.shellPrefix);
+    cx.notify();
+  }
+
+  private toggleShell(cx: Context): void {
+    const terminal = this.targetTerminal();
+    if (terminal === undefined) return;
+    this.composer?.toggleShell(terminal);
+    cx.notify();
+  }
+
+  /** Opens the file picker and attaches what the person chooses to the terminal the card acts for. */
+  private chooseFiles(): void {
+    const terminal = this.targetTerminal();
+    if (terminal !== undefined) void this.composer?.choose(terminal);
+  }
+
+  /** Attaches files dropped on the card to the terminal it acts for. */
+  private dropFiles(paths: string[]): void {
+    const terminal = this.targetTerminal();
+    if (terminal !== undefined) void this.composer?.attach(terminal, paths);
+  }
+
+  private removeFile(path: string, cx: Context): void {
+    const terminal = this.targetTerminal();
+    if (terminal === undefined) return;
+    this.composer?.detach(terminal, path);
+    cx.notify();
+  }
+
+  /**
+   * Starts the entrance when the chat has just been laid out: the content is drawn at its start first, then moved to its place.
+   *
+   * @param {Context} cx - The context of the layout event.
+   */
+  private reveal(cx: Context): void {
+    if (this.hidden) {
+      this.hidden = false;
+      cx.notify();
+    }
+    if (this.entered) return;
+    cx.timer.after(ENTER_DELAY_MS, cx => {
+      this.entered = true;
+      cx.notify();
+    });
+  }
+
+  /**
+   * Runs when the session's state changed because something finished: starts the entrance of the turns that arrived,
+   * keeps the area at the newest row, or at the turn the person was at when earlier turns came in, and asks for a redraw.
+   *
+   * @param {AsyncContext} cx - The view's context.
+   */
+  private sessionChanged(cx: AsyncContext): void {
+    const state = this.session?.state();
+    if (state?.kind === "conversation") {
+      this.startEntrance(state, cx);
+      this.keepPlace(state);
+    } else {
+      this.follow.reset();
+      this.jump = false;
+    }
+    cx.notify();
+  }
+
+  /** Starts the entrance of the turns that arrived, once, a moment after they were drawn at their start. */
+  private startEntrance(state: Extract<SessionState, { kind: "conversation" }>, cx: AsyncContext): void {
+    const entering = this.arrivals.observe(state.turns.map(turn => turn.id), state.epoch);
+    if (entering.size === 0 || this.entranceScheduled) return;
+    this.entranceScheduled = true;
+    cx.timer.after(ENTER_DELAY_MS, cx => {
+      this.entranceScheduled = false;
+      this.arrivals.start();
+      cx.notify();
+    });
+  }
+
+  /** Keeps the area at the newest row when it follows it, or at the turn the person was at when earlier turns came in. */
+  private keepPlace(state: Extract<SessionState, { kind: "conversation" }>): void {
+    if (state.epoch !== this.epoch) {
+      this.epoch = state.epoch;
+      if (this.anchor === undefined) this.follow.reset();
+      else if (!this.follow.pinned) this.scroll?.scroll_to_item(Math.max(0, state.turns.length - this.anchor));
+      this.anchor = undefined;
+    } else if (state.earlier !== "loading") {
+      this.anchor = undefined;
+    }
+    if (this.follow.pinned) this.scroll?.scroll_to_item(state.turns.length);
+  }
+
+  /**
+   * The store of the images of the session shown: the same while the session is, a new one with nothing opened or faded
+   * for another session. The first store of a chat view also cleans the cache of old pictures. The view only draws a conversation once `init` ran, so the runners and the context are there.
+   */
+  private storeFor(source: ImageSource): ImageStore {
+    const { runners, asyncContext } = this;
+    if (runners === undefined || asyncContext === undefined) throw new Error("the chat view drew a conversation before it was initialised");
+    if (this.images !== undefined && this.imageSource === source) return this.images;
+    if (!this.cacheCleaned) {
+      this.cacheCleaned = true;
+      void cleanImageCache({ exec, appHome });
+    }
+    this.images?.close();
+    this.openImages.clear();
+    this.appearedImages.clear();
+    this.appearingImages.clear();
+    this.imageSource = source;
+    this.images = new ImageStore({ runners, exec, writeTextFile, appHome, token: imageToken }, source, () => asyncContext.notify());
+    return this.images;
+  }
+
+  /** What the drawing asks about the images of the session shown. */
+  private imageEnv(source: ImageSource): ImageEnv {
+    const store = this.storeFor(source);
+    return {
+      stateOf: reference => store.stateOf(reference),
+      request: reference => store.request(reference),
+      retry: reference => store.retry(reference),
+      isOpen: reference => this.openImages.has(imageKey(reference)),
+      toggle: (reference, cx) => {
+        const key = imageKey(reference);
+        if (!this.openImages.delete(key)) this.openImages.add(key);
+        cx.notify();
+      },
+      appeared: reference => this.imageAppeared(reference),
+    };
+  }
+
+  /**
+   * Whether an image has faded in. The first time one is drawn it is drawn at its start, and a moment later the view
+   * redraws it at its place, so it eases in over the box that waited for it.
+   */
+  private imageAppeared(reference: ImageReference): boolean {
+    const key = imageKey(reference);
+    if (this.appearedImages.has(key)) return true;
+    this.appearingImages.add(key);
+    if (this.fadeScheduled) return false;
+    this.fadeScheduled = true;
+    this.asyncContext?.timer.after(ENTER_DELAY_MS, cx => {
+      this.fadeScheduled = false;
+      for (const waiting of this.appearingImages) this.appearedImages.add(waiting);
+      this.appearingImages.clear();
+      cx.notify();
+    });
+    return false;
+  }
+
+  /** Looks at the scroll area: pins it to the newest row, shows the jump button and asks for earlier turns at the top. */
+  private watchScroll(cx: AsyncContext): void {
+    const state = this.session?.state();
+    const scroll = this.scroll;
+    if (this.hidden || scroll === undefined || state?.kind !== "conversation") return;
+    const decision = this.follow.sample(
+      { offset: scroll.offset().y, viewport: scroll.viewport_size().height, content: scroll.content_size().height },
+      state.earlier === "available",
+    );
+    if (decision.scrollToBottom) scroll.scroll_to_item(state.turns.length);
+    if (decision.askEarlier) {
+      this.anchor = state.turns.length;
+      this.session?.loadEarlier();
+    }
+    if (decision.jump !== this.jump) {
+      this.jump = decision.jump;
+      cx.notify();
+    }
+  }
+
+  private jumpToLatest(cx: Context): void {
+    const state = this.session?.state();
+    this.follow.jumped();
+    this.jump = false;
+    if (state?.kind === "conversation") this.scroll?.scroll_to_item(state.turns.length);
+    cx.notify();
+  }
+
+  render(): Element {
+    const palette = new Palette(theme());
+    this.readBranch();
+    const live = liveTerminals();
+    const chat = chatStateOf({ terminal: this.terminal, agents: agents(), terminals: live, agentPrograms: this.agentPrograms });
+    const shown = shownTerminalOf({ terminal: this.terminal, terminals: live, local: this.local });
+    const open = new Set(live.map(row => row.address));
+    this.session?.observe({ shown: this.hidden ? undefined : shown, open });
+    this.composer?.forgetClosed(open);
+    this.menu?.retain(open);
+    this.cardTerminal = shown?.terminal;
+    this.cardLocal = shown?.local;
+    const view: SessionState = this.session?.state() ?? { kind: "no-conversation" };
+    this.zoom = Number(settings()["zoom"] ?? 1) || 1;
+    return v_flex().id("chat-root").size_full().bg(palette.get("background")).text_color(palette.get("foreground"))
+      .on_size_change((_size, cx) => this.reveal(cx))
+      .child(
+        v_flex().id("chat-content").flex_1().min_h(0).relative()
+          .opacity(this.entered ? 1 : 0).top(this.entered ? 0 : ENTER_RISE)
+          .transition("opacity", ENTER).transition("top", ENTER)
+          .child(view.kind === "conversation" ? this.conversation(view, chat, palette) : this.message(view, chat, palette)),
+      );
+  }
+
+  /** What the chat says when there is no conversation to draw: the agent, a headline, a hint and the way back to the terminal. */
+  private message(view: SessionState, chat: ChatState, palette: Palette): Element {
+    const rows: Element[] = [];
+    if (chat.kind === "unlinked") rows.push(this.agentRow(chat, palette));
+    const { headline, hint } = this.wording(view, chat);
+    rows.push(div().text_size(BODY_TEXT).child(headline));
+    if (hint !== undefined) rows.push(div().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(hint));
+    rows.push(this.terminalButton(chat, palette, 6));
+    return v_flex().size_full().items_center().justify_center().px(SIDE_PADDING)
+      .child(v_flex().w_full().max_w(CONTENT_WIDTH).items_center().gap(10).children(rows));
+  }
+
+  private wording(view: SessionState, chat: ChatState): { headline: string; hint: string | undefined } {
+    switch (view.kind) {
+      case "cant-tell":
+      case "unsupported":
+      case "failed":
+      case "stopped":
+        return { headline: view.text, hint: view.hint };
+      case "finding":
+        return { headline: FINDING_HEADLINE, hint: undefined };
+      case "no-conversation":
+      case "conversation":
+        return { headline: chat.headline, hint: chat.kind === "unlinked" ? chat.hint : undefined };
+    }
+  }
+
+  /** The agent's header and, under it, the conversation in a scroll area that follows its newest row. */
+  private conversation(view: Extract<SessionState, { kind: "conversation" }>, chat: ChatState, palette: Palette): Element {
+    const env: DrawEnv = {
+      palette,
+      mono: String(settings()["font_family"] ?? ""),
+      disclosure: this.disclosure,
+      mounted: this.mounted,
+      heights: this.heights,
+      entering: this.arrivals.entering,
+      toggle: (row, cx) => {
+        this.disclosure.toggle(row);
+        cx.notify();
+      },
+      measured: (id, height, cx) => {
+        const measured = Math.round((height / this.zoom) * 2) / 2;
+        if (this.heights.get(id) === measured) return;
+        this.heights.set(id, measured);
+        cx.notify();
+      },
+      column: this.column,
+      columnMeasured: (width, cx) => {
+        const measured = Math.round((width / this.zoom) * 2) / 2;
+        if (this.column === measured) return;
+        this.column = measured;
+        cx.notify();
+      },
+      images: this.imageEnv(view.source),
+    };
+    const turns = this.rowModel.of(view.turns).map(turn => drawTurn(env, turn));
+    const area = v_flex().id(SCROLL_AREA).size_full().items_center().px(SIDE_PADDING).pt(SPACE.large).pb(SPACE.medium).gap(SPACE.section).overflow_y_scrollbar();
+    const tracked = this.scroll === undefined ? area : area.track_scroll(this.scroll);
+    const content: Element[] = turns.length === 0
+      ? [div().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(EMPTY_CONVERSATION)]
+      : turns;
+    return v_flex().size_full()
+      .child(this.header(chat, palette))
+      .children(view.notice === undefined ? [] : [div().w_full().px(SIDE_PADDING).py(6).text_size(LABEL_TEXT).text_color(palette.get("blocked")).child(view.notice)])
+      .child(
+        v_flex().relative().flex_1().min_h(0)
+          .child(tracked.children(content).child(div().id("chat-bottom").w_full().h(1).flex_shrink_0()))
+          .child(this.jumpButton(palette)),
+      )
+      .children(this.inputCard(view, palette));
+  }
+
+  /** The input card under the conversation; nothing until the chat knows which terminal it shows. */
+  private inputCard(view: Extract<SessionState, { kind: "conversation" }>, palette: Palette): Element[] {
+    const { field, composer, menu, menuFocus } = this;
+    const terminal = this.targetTerminal();
+    if (field === undefined || composer === undefined || menu === undefined || menuFocus === undefined || terminal === undefined) return [];
+    const status = statusOfTerminal(terminal, statusLists());
+    return [
+      drawCard({
+        palette,
+        field,
+        card: composer.card(terminal, status),
+        status,
+        permissionLabel: view.permissionLabel,
+        branch: this.branch,
+        folder: this.session?.folder(),
+        email: menu.email(terminal),
+        mono: String(settings()["font_family"] ?? ""),
+        press: cx => this.pressCard(cx),
+        toggleShell: cx => this.toggleShell(cx),
+        attach: () => this.chooseFiles(),
+        detach: (path, cx) => this.removeFile(path, cx),
+        drop: paths => this.dropFiles(paths),
+        menu: menu.view(),
+        menuFocus,
+        menuKey: (key, cx) => this.pressMenuKey(key, cx, true),
+        pickRow: (index, cx) => this.pickRow(index, cx),
+      }),
+    ];
+  }
+
+  private header(chat: ChatState, palette: Palette): Element {
+    return h_flex().w_full().h(HEADER_HEIGHT).px(SIDE_PADDING).flex_shrink_0().items_center().justify_between()
+      .border_b(1).border_color(palette.get("border"))
+      .child(chat.kind === "unlinked" ? this.agentRow(chat, palette) : div().text_size(BODY_TEXT).font_medium().child("Conversation"))
+      .child(this.terminalButton(chat, palette, 0));
+  }
+
+  /** The button that fades in once the person scrolled up and takes them back to the newest row. */
+  private jumpButton(palette: Palette): Element {
+    const visible = this.jump;
+    return h_flex().absolute().bottom(JUMP_BOTTOM).left_0().right_0().justify_center().child(
+      h_flex().id("chat-jump").h(JUMP_HEIGHT).px(14).gap(6).items_center().rounded_full()
+        .bg(palette.get("raised")).border(1).border_color(palette.get("border"))
+        .opacity(visible ? 1 : 0).transition("opacity", ENTER)
+        .when(visible, button => button.cursor_pointer().hover(style => style.bg(palette.get("hover"))).on_click((_event, cx) => this.jumpToLatest(cx)))
+        .child(svg("mods/chat-view/arrow-down.svg").size(14).text_color(palette.get("muted")))
+        .child(div().text_size(LABEL_TEXT).font_medium().child("Latest")),
+    );
+  }
+
+  private agentRow(state: Unlinked, palette: Palette): Element {
+    const row = h_flex().items_center().gap(8)
+      .child(svg("mods/chat-view/bot.svg").size(16).text_color(palette.get("muted")));
+    if (state.status !== undefined) row.child(this.statusDot(state.status, palette));
+    row.child(div().text_size(BODY_TEXT).font_medium().child(state.program));
+    if (state.status !== undefined) row.child(div().text_size(LABEL_TEXT).text_color(palette.get("dim")).child(state.status));
+    return row;
+  }
+
+  /** A working agent's dot pulses; any other status holds still. */
+  private statusDot(status: Status, palette: Palette): Element {
+    const dot = div().id(`chat-status-${status}`).size(DOT).rounded_full().bg(palette.get(status));
+    return status === "working" ? dot.loop("opacity", PULSE) : dot;
+  }
+
+  /**
+   * Asks the chat toggle to turn this chat pane back into its terminal. The command names the terminal, since the pane
+   * that has the focus when the click lands is not always this one; a chat pane whose props name no terminal does nothing.
+   * The command is the one `backCommand` in `chat/pane-swap.ts` builds and the toggle reads with `backTerminalOf`.
+   */
+  private turnBackToTerminal(): void {
+    if (this.terminal !== undefined) run(backCommand(this.terminal));
+  }
+
+  private terminalButton(state: ChatState, palette: Palette, top: number): Element {
+    return h_flex().id("chat-terminal").h(BUTTON_HEIGHT).px(12).gap(6).mt(top).items_center().rounded_full().cursor_pointer()
+      .bg(palette.get("raised")).text_color(palette.get("foreground"))
+      .hover(style => style.bg(palette.get("hover")))
+      .on_click(() => this.turnBackToTerminal())
+      .child(svg("mods/chat-view/square-terminal.svg").size(14).text_color(palette.get("muted")))
+      .child(div().text_size(LABEL_TEXT).font_medium().child(state.action));
+  }
+}

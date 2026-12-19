@@ -1,0 +1,6 @@
+{"type":"user","uuid":"u1","parentUuid":null,"isSidechain":false,"timestamp":"2026-12-17T10:00:00.000Z","message":{"role":"user","content":"question before"}}
+{"type":"assistant","uuid":"a1","parentUuid":"u1","isSidechain":false,"timestamp":"2026-12-17T10:00:01.000Z","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"answer before"}],"stop_reason":"end_turn"}}
+{"type":"system","subtype":"compact_boundary","uuid":"b1","parentUuid":null,"logicalParentUuid":"a1","isSidechain":false,"timestamp":"2026-12-17T10:00:02.000Z","content":"Conversation compacted","isMeta":false,"level":"info","compactMetadata":{"trigger":"manual","preTokens":90000}}
+{"type":"user","uuid":"s1","parentUuid":"b1","isSidechain":false,"timestamp":"2026-12-17T10:00:03.000Z","message":{"role":"user","content":"This session is being continued from a previous conversation. Summary: the person asked a question."},"isCompactSummary":true,"isVisibleInTranscriptOnly":true}
+{"type":"user","uuid":"u2","parentUuid":"s1","isSidechain":false,"timestamp":"2026-12-17T10:00:04.000Z","message":{"role":"user","content":"question after"}}
+{"type":"assistant","uuid":"a2","parentUuid":"u2","isSidechain":false,"timestamp":"2026-12-17T10:00:05.000Z","message":{"id":"m2","role":"assistant","content":[{"type":"text","text":"answer after"}],"stop_reason":"end_turn"}}

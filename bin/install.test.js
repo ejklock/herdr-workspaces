@@ -2,6 +2,7 @@ import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -21,7 +22,9 @@ function withoutSearch(text) {
 }
 const shippedLayout = withoutSearch(repoLayout);
 
-const chatMods = ["chat", "chat-view"];
+const agentMods = ["chat", "chat-view", "usage"];
+// The agents plugin's mods that the layout names in a block of its own; a chat-view pane is split off at run time.
+const agentBlocks = ["chat", "usage"];
 
 // The layout without the blocks whose content names one of the mods, written the way the file is.
 function withoutMods(text, mods) {
@@ -64,48 +67,56 @@ function scratchDir(prefix) {
 
 const freshHome = () => scratchDir("install-test-");
 
-function install(home, { args = [], installScript = script } = {}) {
-  return spawnSync("sh", [installScript, ...args, home], { encoding: "utf8" });
+function install(home, { args = [], installScript = script, env = {} } = {}) {
+  return spawnSync("sh", [installScript, ...args, home], { encoding: "utf8", env: { ...process.env, ...env } });
 }
 
+// The stub builds write the compiled files into the repository's build folder and then run the real assembly of the
+// plugin's tracked mod files into it, as the plugin's own build does.
 const buildScript = `
 import { mkdirSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 if (process.env.STUB_BUILD_FAILS) process.exit(1);
 writeFileSync("build-ran", "yes");
+const out = "../../build/editor/mods/";
 for (const f of ["editor/main.js", "format/run.js", "kernel/machines.js", "kernel/unsaved.js"]) {
-  mkdirSync("mods/editor/" + f.split("/")[0], { recursive: true });
-  writeFileSync("mods/editor/" + f, "built " + f);
+  mkdirSync(out + "editor/" + f.split("/")[0], { recursive: true });
+  writeFileSync(out + "editor/" + f, "built " + f);
 }
-mkdirSync("mods/editor-files/files", { recursive: true });
-writeFileSync("mods/editor-files/files/main.js", "built files/main.js");
-mkdirSync("mods/editor-changes/list", { recursive: true });
-writeFileSync("mods/editor-changes/list/main.js", "built list/main.js");
-mkdirSync("mods/editor-changes/list/sections", { recursive: true });
-writeFileSync("mods/editor-changes/list/sections/commits.js", "built list/sections/commits.js");
-mkdirSync("mods/editor-changes/vendor", { recursive: true });
-writeFileSync("mods/editor-changes/vendor/vscode-scm-history.js", "built vendor/vscode-scm-history.js");
-mkdirSync("mods/editor-changes/kernel", { recursive: true });
-writeFileSync("mods/editor-changes/kernel/git.js", "built kernel/git.js");
-mkdirSync("mods/editor-diff/changes", { recursive: true });
-writeFileSync("mods/editor-diff/changes/pane.js", "built changes/pane.js");
-mkdirSync("mods/editor-diff/kernel", { recursive: true });
-writeFileSync("mods/editor-diff/kernel/view-targets.js", "built kernel/view-targets.js");
-mkdirSync("mods/editor-diff/vendor", { recursive: true });
-writeFileSync("mods/editor-diff/vendor/highlight.js", "vendored highlight.js");
-mkdirSync("mods/editor-search/search", { recursive: true });
-writeFileSync("mods/editor-search/search/main.js", "built search/main.js");
-mkdirSync("mods/editor-search/kernel", { recursive: true });
-writeFileSync("mods/editor-search/kernel/diff-pane.js", "built kernel/diff-pane.js");
+mkdirSync(out + "editor-files/files", { recursive: true });
+writeFileSync(out + "editor-files/files/main.js", "built files/main.js");
+mkdirSync(out + "editor-changes/list", { recursive: true });
+writeFileSync(out + "editor-changes/list/main.js", "built list/main.js");
+mkdirSync(out + "editor-changes/list/sections", { recursive: true });
+writeFileSync(out + "editor-changes/list/sections/commits.js", "built list/sections/commits.js");
+mkdirSync(out + "editor-changes/vendor", { recursive: true });
+writeFileSync(out + "editor-changes/vendor/vscode-scm-history.js", "built vendor/vscode-scm-history.js");
+mkdirSync(out + "editor-changes/kernel", { recursive: true });
+writeFileSync(out + "editor-changes/kernel/git.js", "built kernel/git.js");
+mkdirSync(out + "editor-diff/changes", { recursive: true });
+writeFileSync(out + "editor-diff/changes/pane.js", "built changes/pane.js");
+mkdirSync(out + "editor-diff/kernel", { recursive: true });
+writeFileSync(out + "editor-diff/kernel/view-targets.js", "built kernel/view-targets.js");
+mkdirSync(out + "editor-diff/vendor", { recursive: true });
+writeFileSync(out + "editor-diff/vendor/highlight.js", "vendored highlight.js");
+mkdirSync(out + "editor-search/search", { recursive: true });
+writeFileSync(out + "editor-search/search/main.js", "built search/main.js");
+mkdirSync(out + "editor-search/kernel", { recursive: true });
+writeFileSync(out + "editor-search/kernel/diff-pane.js", "built kernel/diff-pane.js");
+execFileSync("sh", ["../../bin/plugin/assemble", ".", "editor", "editor-files icons", "editor-changes", "editor-diff", "editor-search"]);
 `;
 
-const chatBuildScript = `
+const agentsBuildScript = `
 import { mkdirSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 if (process.env.STUB_BUILD_FAILS) process.exit(1);
 writeFileSync("build-ran", "yes");
-for (const f of ["chat/chat/main.js", "chat/chat/tab-memory.js", "chat/look/palette.js", "chat-view/chat-view/main.js", "chat-view/chat-view/state.js", "chat-view/look/palette.js"]) {
-  mkdirSync("mods/" + f.split("/").slice(0, -1).join("/"), { recursive: true });
-  writeFileSync("mods/" + f, "built " + f);
+const out = "../../build/agents/mods/";
+for (const f of ["chat/chat/main.js", "chat/look/palette.js", "chat-view/chat-view/main.js", "chat-view/chat-view/state.js", "chat-view/chat/pane-swap.js", "chat-view/look/palette.js", "usage/usage/main.js", "usage/port/snapshot.js", "usage/reader/read.js"]) {
+  mkdirSync(out + f.split("/").slice(0, -1).join("/"), { recursive: true });
+  writeFileSync(out + f, "built " + f);
 }
+execFileSync("sh", ["../../bin/plugin/assemble", ".", "chat", "chat-view", "usage"]);
 `;
 
 // A copy of the repository with plugins whose builds write small files, so a test can alter the
@@ -136,11 +147,11 @@ function stubRepo({ layoutText = repoLayout, build = "node build.mjs", sources =
     mkdirSync(join(plugin, path, ".."), { recursive: true });
     writeFileSync(join(plugin, path), text);
   }
-  const chat = join(copy, "plugins", "chat");
-  cpSync(join(repo, "plugins", "chat", "bin"), join(chat, "bin"), { recursive: true });
-  writeFileSync(join(chat, "package.json"), JSON.stringify({ name: "stub-chat", scripts: { build } }));
-  writeFileSync(join(chat, "build.mjs"), chatBuildScript);
-  if (sources) mkdirSync(join(chat, "src"));
+  const agents = join(copy, "plugins", "agents");
+  cpSync(join(repo, "plugins", "agents", "bin"), join(agents, "bin"), { recursive: true });
+  writeFileSync(join(agents, "package.json"), JSON.stringify({ name: "stub-agents", scripts: { build } }));
+  writeFileSync(join(agents, "build.mjs"), agentsBuildScript);
+  if (sources) mkdirSync(join(agents, "src"));
   for (const [path, text] of [
     ["mods/chat/main.js", "export { default } from './chat/main.js';"],
     ["mods/chat/mod.json", "{}"],
@@ -148,11 +159,13 @@ function stubRepo({ layoutText = repoLayout, build = "node build.mjs", sources =
     ["mods/chat-view/main.js", "export { default } from './chat-view/main.js';"],
     ["mods/chat-view/mod.json", "{}"],
     ["mods/chat-view/bot.svg", "<svg/>"],
+    ["mods/usage/main.js", "export { default } from './usage/main.js';"],
+    ["mods/usage/mod.json", "{}"],
   ]) {
-    mkdirSync(join(chat, path, ".."), { recursive: true });
-    writeFileSync(join(chat, path), text);
+    mkdirSync(join(agents, path, ".."), { recursive: true });
+    writeFileSync(join(agents, path), text);
   }
-  return { copy, plugin, chat, script: join(copy, "bin", "install") };
+  return { copy, plugin, agents, build: join(copy, "build"), helper: join(copy, "build", "agents", "helper"), script: join(copy, "bin", "install") };
 }
 
 const replaceableMarkers = [
@@ -203,12 +216,12 @@ afterEach(() => {
   for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-test("with no flag the workspaces, chat, chat-view, editor, editor-files, editor-changes, editor-diff and editor-search mods are copied as real folders each carrying its marker", () => {
+test("with no flag the workspaces, chat, chat-view, usage, editor, editor-files, editor-changes, editor-diff and editor-search mods are copied as real folders each carrying its marker", () => {
   const home = freshHome();
   const stub = stubRepo();
   const run = install(home, { installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
-  for (const mod of ["workspaces", "chat", "chat-view", "editor", "editor-files", "editor-changes", "editor-diff", "editor-search"]) {
+  for (const mod of ["workspaces", "chat", "chat-view", "usage", "editor", "editor-files", "editor-changes", "editor-diff", "editor-search"]) {
     const dir = join(home, "mods", mod);
     assert.equal(lstatSync(dir).isSymbolicLink(), false);
     assert.equal(readFileSync(join(dir, ".installed-from"), "utf8"), "herdr-workspaces");
@@ -234,13 +247,18 @@ test("with no flag the workspaces, chat, chat-view, editor, editor-files, editor
   assert.equal(readFileSync(join(home, "mods", "chat", "chat", "main.js"), "utf8"), "built chat/chat/main.js");
   assert.equal(readFileSync(join(home, "mods", "chat", "look", "palette.js"), "utf8"), "built chat/look/palette.js");
   assert.equal(readFileSync(join(home, "mods", "chat-view", "chat-view", "state.js"), "utf8"), "built chat-view/chat-view/state.js");
+  assert.equal(readFileSync(join(home, "mods", "chat-view", "chat", "pane-swap.js"), "utf8"), "built chat-view/chat/pane-swap.js");
   assert.ok(existsSync(join(home, "mods", "chat", "message-square.svg")));
   assert.ok(existsSync(join(home, "mods", "chat-view", "bot.svg")));
   assert.ok(existsSync(join(home, "mods", "chat", "mod.json")));
   assert.ok(existsSync(join(home, "mods", "chat-view", "mod.json")));
+  assert.equal(readFileSync(join(home, "mods", "usage", "usage", "main.js"), "utf8"), "built usage/usage/main.js");
+  assert.equal(readFileSync(join(home, "mods", "usage", "port", "snapshot.js"), "utf8"), "built usage/port/snapshot.js");
+  assert.equal(readFileSync(join(home, "mods", "usage", "reader", "read.js"), "utf8"), "built usage/reader/read.js");
+  assert.ok(existsSync(join(home, "mods", "usage", "mod.json")));
 });
 
-test("the installed layout puts the chat button right of the tabs and a main stack of the terminals and the chat view", () => {
+test("the installed layout puts the chat button and the usage block, which takes no room, right of the tabs, and the tab's panes alone in the main area with no chat view block", () => {
   const home = freshHome();
   const run = install(home, { installScript: stubRepo().script });
   assert.equal(run.status, 0, run.stderr);
@@ -250,15 +268,14 @@ test("the installed layout puts the chat button right of the tabs and a main sta
   assert.deepEqual(bar.children.map(child => [child.id, child.content.mod, child.size]), [
     ["tabs", "tabs", { weight: 1 }],
     ["chat-button", "chat", { px: 42 }],
+    ["usage", "usage", { px: 0 }],
   ]);
   assert.equal(bar.children[0].window_drag, true);
-  const stack = nodeById(installedLayout(home), "main-stack");
-  assert.equal(stack.type, "stack");
-  assert.equal(stack.active, "main");
-  assert.deepEqual(stack.children.map(child => [child.id, child.content.mod, child.content.tab]), [
-    ["main", undefined, "active"],
-    ["chat", "chat-view", undefined],
+  assert.equal(nodeById(installedLayout(home), "main-stack"), undefined);
+  assert.deepEqual(nodeById(installedLayout(home), "work-body").children.map(child => [child.id, child.type, child.content.mod, child.content.tab]), [
+    ["main", "block", undefined, "active"],
   ]);
+  assert.doesNotMatch(installedLayout(home), /"mod": "chat-view"/);
 });
 
 test("the installed layout swaps only the Files, Changes and Search mods to editor-files, editor-changes and editor-search", () => {
@@ -421,12 +438,12 @@ test("the workspaces mod is copied without test files", () => {
   assert.ok(!existsSync(join(mod, "lib.test.js")));
 });
 
-test("without editor installs only the workspaces and chat mods and the layout on the shipped Files and Changes mods with no search block, building no editor", () => {
+test("without editor installs only the workspaces, chat and usage mods and the layout on the shipped Files and Changes mods with no search block, building no editor", () => {
   const home = freshHome();
   const stub = stubRepo();
   const run = install(home, { args: ["--without", "editor"], installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(readdirSync(join(home, "mods")), ["chat", "chat-view", "workspaces"]);
+  assert.deepEqual(readdirSync(join(home, "mods")), ["chat", "chat-view", "usage", "workspaces"]);
   assert.equal(readFileSync(join(home, "mods", "workspaces", ".installed-from"), "utf8"), "herdr-workspaces");
   assert.equal(installedLayout(home), shippedLayout);
   assert.deepEqual(sidebarViews(installedLayout(home)), [["sidebar-spaces", undefined], ["files", "files"], ["changes", "changes"]]);
@@ -440,7 +457,7 @@ test("a rerun over its own copy keeps every marker as the project name", () => {
   assert.equal(install(home, { installScript: stub.script }).status, 0);
   const run = install(home, { installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
-  for (const mod of ["workspaces", "chat", "chat-view", "editor", "editor-files", "editor-changes", "editor-diff", "editor-search"]) {
+  for (const mod of ["workspaces", "chat", "chat-view", "usage", "editor", "editor-files", "editor-changes", "editor-diff", "editor-search"]) {
     assert.equal(readFileSync(join(home, "mods", mod, ".installed-from"), "utf8"), "herdr-workspaces");
   }
 });
@@ -453,7 +470,7 @@ test("without editor leaves the editor, editor-files, editor-changes, editor-dif
   writeFileSync(join(stub.plugin, "mods", "editor", "main.js"), "changed after the first install");
   const run = install(home, { args: ["--without", "editor"], installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(readdirSync(join(home, "mods")).sort(), ["chat", "chat-view", "editor", "editor-changes", "editor-diff", "editor-files", "editor-search", "workspaces"]);
+  assert.deepEqual(readdirSync(join(home, "mods")).sort(), ["chat", "chat-view", "editor", "editor-changes", "editor-diff", "editor-files", "editor-search", "usage", "workspaces"]);
   assert.equal(readFileSync(join(home, "mods", "editor", "main.js"), "utf8"), "export { default } from './editor/main.js';");
   assert.ok(existsSync(join(home, "mods", "editor-files", "files", "main.js")));
   assert.ok(existsSync(join(home, "mods", "editor-changes", "list", "main.js")));
@@ -601,7 +618,7 @@ test("without editor the installed layout is valid JSON that differs from the so
   assert.equal(repoLayout.split("\n").length - installedLayout(home).split("\n").length, 7);
 });
 
-for (const mod of chatMods) {
+for (const mod of agentBlocks) {
   const anchor = `"mod": "${mod}"`;
 
   test(`a source layout naming the ${mod} mod twice is refused before anything is written`, () => {
@@ -621,62 +638,85 @@ for (const mod of chatMods) {
   });
 }
 
-test("without chat builds nothing of the chat, copies no chat mod and writes a valid layout with neither chat block", () => {
+test("without agents builds nothing of the agents plugin, copies no chat, chat-view or usage mod and writes a valid layout with neither chat block nor the usage block", () => {
   const home = freshHome();
   const stub = stubRepo();
-  const run = install(home, { args: ["--without", "chat"], installScript: stub.script });
+  const run = install(home, { args: ["--without", "agents"], installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
-  assert.ok(!existsSync(join(stub.chat, "build-ran")));
+  assert.ok(!existsSync(join(stub.agents, "build-ran")));
   assert.ok(existsSync(join(stub.plugin, "build-ran")));
   assert.deepEqual(readdirSync(join(home, "mods")).sort(), ["editor", "editor-changes", "editor-diff", "editor-files", "editor-search", "workspaces"]);
-  assert.equal(installedLayout(home), withEditorMods(withoutMods(repoLayout, chatMods)));
+  assert.equal(installedLayout(home), withEditorMods(withoutMods(repoLayout, agentMods)));
   assert.equal(nodeById(installedLayout(home), "chat-button"), undefined);
-  assert.equal(nodeById(installedLayout(home), "chat"), undefined);
+  assert.equal(nodeById(installedLayout(home), "usage"), undefined);
   assert.deepEqual(nodeById(installedLayout(home), "tab-bar").children.map(child => child.id), ["tabs"]);
-  assert.deepEqual(nodeById(installedLayout(home), "main-stack").children.map(child => child.id), ["main"]);
+  assert.deepEqual(nodeById(installedLayout(home), "work-body").children.map(child => child.id), ["main"]);
 });
 
-test("without editor and without chat together install only the workspaces mod on the shipped layout with neither the search nor the chat blocks", () => {
+test("a source layout that has no chat view block installs, with or without agents", () => {
+  for (const args of [[], ["--without", "agents"]]) {
+    const home = freshHome();
+    const run = install(home, { args, installScript: stubRepo().script });
+    assert.equal(run.status, 0, run.stderr);
+    assert.doesNotMatch(run.stderr, /chat-view/);
+  }
+});
+
+test("without editor and without agents together install only the workspaces mod on the shipped layout with neither the search, the chat nor the usage blocks", () => {
   const home = freshHome();
   const stub = stubRepo();
-  const run = install(home, { args: ["--without", "editor", "--without", "chat"], installScript: stub.script });
+  const run = install(home, { args: ["--without", "editor", "--without", "agents"], installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(readdirSync(join(home, "mods")), ["workspaces"]);
-  assert.equal(installedLayout(home), withoutMods(shippedLayout, chatMods));
+  assert.equal(installedLayout(home), withoutMods(shippedLayout, agentMods));
   assert.ok(!existsSync(join(stub.plugin, "build-ran")));
-  assert.ok(!existsSync(join(stub.chat, "build-ran")));
+  assert.ok(!existsSync(join(stub.agents, "build-ran")));
 });
 
-test("without chat leaves the chat copies of an earlier full install on disk and puts the layout back without the chat blocks", () => {
+test("without agents leaves the chat, chat-view and usage copies of an earlier full install on disk and puts the layout back without their blocks", () => {
   const home = freshHome();
   const stub = stubRepo();
   assert.equal(install(home, { installScript: stub.script }).status, 0);
-  rmSync(join(stub.chat, "build-ran"));
-  const run = install(home, { args: ["--without", "chat"], installScript: stub.script });
+  rmSync(join(stub.agents, "build-ran"));
+  const run = install(home, { args: ["--without", "agents"], installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
   assert.equal(readFileSync(join(home, "mods", "chat", "chat", "main.js"), "utf8"), "built chat/chat/main.js");
   assert.equal(readFileSync(join(home, "mods", "chat-view", "chat-view", "state.js"), "utf8"), "built chat-view/chat-view/state.js");
-  assert.equal(installedLayout(home), withEditorMods(withoutMods(repoLayout, chatMods)));
-  assert.ok(!existsSync(join(stub.chat, "build-ran")));
+  assert.equal(readFileSync(join(home, "mods", "usage", "usage", "main.js"), "utf8"), "built usage/usage/main.js");
+  assert.equal(installedLayout(home), withEditorMods(withoutMods(repoLayout, agentMods)));
+  assert.ok(!existsSync(join(stub.agents, "build-ran")));
 });
 
 test("a plugin named twice is accepted and an unknown plugin after a known one is refused with status 2 naming it", () => {
   const home = freshHome();
-  assert.equal(install(home, { args: ["--without", "chat", "--without", "chat"], installScript: stubRepo().script }).status, 0);
+  assert.equal(install(home, { args: ["--without", "agents", "--without", "agents"], installScript: stubRepo().script }).status, 0);
   const other = freshHome();
-  const run = install(other, { args: ["--without", "chat", "--without", "other"], installScript: stubRepo().script });
+  const run = install(other, { args: ["--without", "agents", "--without", "other"], installScript: stubRepo().script });
   assert.equal(run.status, 2);
   assert.match(run.stderr, /unknown plugin: other/);
   assertNothingWritten(other);
 });
 
-test("a plugin build that fails in the chat stops the install before any copy", () => {
+for (const name of ["chat", "usage"]) {
+  test(`the mod name ${name} is not a plugin name: --without ${name} is refused with status 2 and nothing is built or written`, () => {
+    const home = freshHome();
+    const stub = stubRepo();
+    const run = install(home, { args: ["--without", name], installScript: stub.script });
+    assert.equal(run.status, 2);
+    assert.match(run.stderr, new RegExp(`unknown plugin: ${name}`));
+    assert.match(run.stderr, /--without agents/);
+    assertNothingWritten(home);
+    assert.ok(!existsSync(join(stub.agents, "build-ran")));
+  });
+}
+
+test("a plugin build that fails in the agents plugin stops the install before any copy", () => {
   const home = freshHome();
   const stub = stubRepo();
-  writeFileSync(join(stub.chat, "build.mjs"), "process.exit(1);\n");
+  writeFileSync(join(stub.agents, "build.mjs"), "process.exit(1);\n");
   const run = install(home, { installScript: stub.script });
   assert.notEqual(run.status, 0);
-  assert.match(run.stderr, /chat plugin build failed/);
+  assert.match(run.stderr, /agents plugin build failed/);
   assertNothingWritten(home);
 });
 
@@ -721,7 +761,7 @@ test("no app home, two app homes and an app home that is not a folder are refuse
   assertNothingWritten(other);
 });
 
-for (const mod of ["chat", "chat-view", "editor", "editor-files", "editor-changes", "editor-diff", "editor-search"]) {
+for (const mod of ["chat", "chat-view", "usage", "editor", "editor-files", "editor-changes", "editor-diff", "editor-search"]) {
   test(`a ${mod} link pointing outside the repository is refused and nothing is written`, () => {
     const home = freshHome();
     const elsewhere = scratchDir("install-elsewhere-");
@@ -831,7 +871,7 @@ test("an install from a second checkout replaces the copy made from the first an
   assert.equal(readFileSync(join(home, "mods", "workspaces", "main.js"), "utf8"), "from second");
   assert.equal(readFileSync(join(home, "mods", "editor-files", "main.js"), "utf8"), "from second");
   assert.equal(readFileSync(join(home, "mods", "editor-changes", "main.js"), "utf8"), "from second");
-  for (const mod of ["workspaces", "chat", "chat-view", "editor", "editor-files", "editor-changes", "editor-diff", "editor-search"]) {
+  for (const mod of ["workspaces", "chat", "chat-view", "usage", "editor", "editor-files", "editor-changes", "editor-diff", "editor-search"]) {
     assert.equal(readFileSync(join(home, "mods", mod, ".installed-from"), "utf8"), "herdr-workspaces");
   }
 });
@@ -846,15 +886,16 @@ test("a plugin build that fails stops the install before any copy", () => {
 test("a copy without the editor sources installs the editor's built output and runs no build", () => {
   const home = freshHome();
   const stub = stubRepo({ sources: false });
-  for (const cwd of [stub.plugin, stub.chat]) {
+  for (const cwd of [stub.plugin, stub.agents]) {
     assert.equal(spawnSync("node", ["build.mjs"], { cwd }).status, 0);
     rmSync(join(cwd, "build-ran"));
   }
   const run = install(home, { installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
   assert.ok(!existsSync(join(stub.plugin, "build-ran")));
-  assert.ok(!existsSync(join(stub.chat, "build-ran")));
+  assert.ok(!existsSync(join(stub.agents, "build-ran")));
   assert.equal(readFileSync(join(home, "mods", "chat", "chat", "main.js"), "utf8"), "built chat/chat/main.js");
+  assert.equal(readFileSync(join(home, "mods", "usage", "usage", "main.js"), "utf8"), "built usage/usage/main.js");
   assert.equal(readFileSync(join(home, "mods", "editor", "editor", "main.js"), "utf8"), "built editor/main.js");
   assert.ok(existsSync(join(home, "mods", "editor", "kernel", "machines.js")));
   assert.ok(existsSync(join(home, "mods", "editor", "kernel", "unsaved.js")));
@@ -874,6 +915,534 @@ test("a copy without the editor sources or its built output is refused before an
   assertNothingWritten(home);
 });
 
+// The build output the agents plugin's mods load: each mod's entry module and the modules it imports.
+const agentsBuildOutput = ["chat/chat/main.js", "chat/look/palette.js", "chat-view/chat-view/main.js", "chat-view/chat-view/state.js", "chat-view/chat/pane-swap.js", "chat-view/look/palette.js", "usage/usage/main.js", "usage/port/snapshot.js", "usage/reader/read.js"];
+
+for (const missing of agentsBuildOutput) {
+  test(`a copy without the agents sources whose built ${missing} is missing is refused before any copy, naming it`, () => {
+    const home = freshHome();
+    const stub = stubRepo({ sources: false });
+    for (const cwd of [stub.plugin, stub.agents]) {
+      assert.equal(spawnSync("node", ["build.mjs"], { cwd }).status, 0);
+      rmSync(join(cwd, "build-ran"));
+    }
+    rmSync(join(stub.build, "agents", "mods", missing));
+    const run = install(home, { installScript: stub.script });
+    assert.equal(run.status, 1);
+    assert.ok(run.stderr.includes(`the build output ${join(stub.build, "agents", "mods", missing)} is missing: run npm run build first`), run.stderr);
+    assertNothingWritten(home);
+  });
+}
+
+// Builds both stub plugins into the stub's build folder, as a package ships them, so an install of a copy with no
+// sources reads only that folder.
+function buildStubPlugins(stub) {
+  for (const cwd of [stub.plugin, stub.agents]) {
+    assert.equal(spawnSync("node", ["build.mjs"], { cwd }).status, 0);
+    rmSync(join(cwd, "build-ran"));
+  }
+}
+
+test("a mod's tracked files and compiled output are installed from the build folder and the plugin's own mods folder is never read", () => {
+  const home = freshHome();
+  const stub = stubRepo({ sources: false });
+  buildStubPlugins(stub);
+  writeFileSync(join(stub.plugin, "mods", "editor", "mod.json"), '{"changed":"after the build"}');
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(readFileSync(join(home, "mods", "editor", "mod.json"), "utf8"), "{}");
+  assert.equal(readFileSync(join(home, "mods", "editor", "editor", "main.js"), "utf8"), "built editor/main.js");
+  assert.equal(readFileSync(join(home, "mods", "chat", "message-square.svg"), "utf8"), "<svg/>");
+  assert.equal(readFileSync(join(home, "mods", "editor-files", "icons", "a.svg"), "utf8"), "<svg/>");
+});
+
+test("a compiled file an old build left under a plugin's mods folder is never assembled into the build folder or installed", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  for (const path of [join(stub.plugin, "mods", "editor", "editor", "old.js"), join(stub.plugin, "mods", "editor", "stale.js"), join(stub.agents, "mods", "chat", "chat", "old.js"), join(stub.agents, "mods", "usage", "old.d.ts")]) {
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(path, "stale");
+  }
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  for (const path of ["editor/editor/old.js", "editor/stale.js", "chat/chat/old.js", "usage/old.d.ts"]) {
+    assert.ok(!existsSync(join(home, "mods", path)), path);
+    assert.ok(!existsSync(join(stub.build, path.startsWith("editor") ? "editor" : "agents", "mods", path)), path);
+  }
+  assert.ok(existsSync(join(home, "mods", "editor", "main.js")));
+  assert.ok(existsSync(join(home, "mods", "editor", "editor", "main.js")));
+});
+
+for (const [plugin, mod] of [["plugin", "editor-files"], ["agents", "chat-view"]]) {
+  test(`a copy whose build folder lacks the ${mod} mod's manifest is refused before any copy, naming it`, () => {
+    const home = freshHome();
+    const stub = stubRepo({ sources: false });
+    buildStubPlugins(stub);
+    const manifest = join(stub.build, plugin === "plugin" ? "editor" : "agents", "mods", mod, "mod.json");
+    rmSync(manifest);
+    const run = install(home, { installScript: stub.script });
+    assert.equal(run.status, 1);
+    assert.ok(run.stderr.includes(`the build output ${manifest} is missing: run npm run build first`), run.stderr);
+    assertNothingWritten(home);
+  });
+}
+
+// The shared installer every plugin's bin/install-files runs, driven as a plugin script drives it.
+const pluginInstaller = join(repo, "bin", "plugin", "install-files");
+
+test("the shared plugin installer reads a build output name with a glob character as that name, never as a match in its folder", () => {
+  const cwd = scratchDir("install-cwd-");
+  writeFileSync(join(cwd, "stray.js"), "x");
+  const plugin = scratchDir("install-plugin-");
+  const mods = join(scratchDir("install-build-"), "mods");
+  mkdirSync(mods);
+  const run = spawnSync("sh", [pluginInstaller, plugin, "--from", mods, "--built", "*.js", "--mod", "chat", "--", freshHome()], { cwd, encoding: "utf8" });
+  assert.equal(run.status, 1);
+  assert.ok(run.stderr.includes(`the build output ${join(mods, "*.js")} is missing`), run.stderr);
+  assert.ok(!run.stderr.includes("stray"), run.stderr);
+});
+
+for (const option of ["--from", "--built", "--mod", "--earlier"]) {
+  test(`the shared plugin installer given ${option} with no value prints its usage and exits 2, writing nothing`, () => {
+    const home = freshHome();
+    const run = spawnSync("sh", [pluginInstaller, scratchDir("install-plugin-"), option], { encoding: "utf8" });
+    assert.equal(run.status, 2);
+    assert.match(run.stderr, new RegExp(`bin/plugin/install-files: ${option} needs a value`));
+    assert.match(run.stderr, /usage: bin\/plugin\/install-files <plugin folder>/);
+    assertNothingWritten(home);
+  });
+}
+
+const helperVersion = "9.8.7";
+const helperBinary = target => Buffer.from(`binary for ${target}`);
+const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
+
+const windowsTarget = "x86_64-pc-windows-msvc";
+// The binary's file name in a target's folder: a Windows build is an .exe, every other target's has no extension.
+const helperFile = target => (target === windowsTarget ? "reader-helper.exe" : "reader-helper");
+
+// Writes the agents plugin's helper dist into a stub repository: a binary for each target, and a manifest that lists
+// the targets given (the dist's own by default), each with the digest of the bytes written unless overridden.
+function writeHelperDist(stub, targets, { listed = targets, digests = {}, sizes = {} } = {}) {
+  const dist = stub.helper;
+  mkdirSync(dist, { recursive: true });
+  for (const target of targets) {
+    mkdirSync(join(dist, target), { recursive: true });
+    writeFileSync(join(dist, target, helperFile(target)), helperBinary(target));
+  }
+  const binaries = Object.fromEntries(listed.map(target => [target, { sha256: digests[target] ?? sha256(helperBinary(target)), size: sizes[target] ?? helperBinary(target).length }]));
+  const manifest = `${JSON.stringify({ version: helperVersion, binaries }, null, 2)}\n`;
+  writeFileSync(join(dist, "manifest.json"), manifest);
+  return manifest;
+}
+
+const helperTargets = ["x86_64-unknown-linux-musl", "aarch64-apple-darwin"];
+const installedHelper = home => join(home, "helpers", "reader-helper", helperVersion);
+
+test("the reader helper's binaries are installed under the app home's helpers folder, each executable, with the manifest beside them", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  const manifest = writeHelperDist(stub, helperTargets);
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  for (const target of helperTargets) {
+    const path = join(installedHelper(home), target, "reader-helper");
+    assert.deepEqual(readFileSync(path), helperBinary(target), target);
+    assert.equal(statSync(path).mode & 0o777, 0o755, target);
+  }
+  assert.equal(readFileSync(join(installedHelper(home), "manifest.json"), "utf8"), manifest);
+  assert.ok(!readdirSync(join(home, "mods")).some(name => /helper/.test(name)));
+});
+
+test("the reader helper is read from the build folder and a dist an earlier build left under the plugin is ignored", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets);
+  const old = join(stub.agents, "helper", "dist");
+  mkdirSync(join(old, helperTargets[0]), { recursive: true });
+  writeFileSync(join(old, helperTargets[0], "reader-helper"), "an earlier build's bytes");
+  writeFileSync(join(old, "manifest.json"), JSON.stringify({ version: "0.0.1", binaries: { [helperTargets[0]]: { sha256: sha256("an earlier build's bytes"), size: 24 } } }));
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(readdirSync(join(home, "helpers", "reader-helper")), [helperVersion]);
+  assert.deepEqual(readFileSync(join(installedHelper(home), helperTargets[0], "reader-helper")), helperBinary(helperTargets[0]));
+});
+
+test("installing again replaces an installed helper binary with the dist's new bytes", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets);
+  assert.equal(install(home, { installScript: stub.script }).status, 0);
+  const target = helperTargets[0];
+  const dist = stub.helper;
+  writeFileSync(join(dist, target, "reader-helper"), "newer");
+  writeFileSync(join(dist, "manifest.json"), JSON.stringify({ version: helperVersion, binaries: { [target]: { sha256: sha256("newer"), size: 5 } } }));
+  rmSync(join(dist, helperTargets[1]), { recursive: true });
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  const path = join(installedHelper(home), target, "reader-helper");
+  assert.equal(readFileSync(path, "utf8"), "newer");
+  assert.equal(statSync(path).mode & 0o777, 0o755);
+});
+
+test("a helper binary whose sha256 differs from the manifest is refused and nothing is written", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets, { digests: { [helperTargets[1]]: sha256("other bytes") } });
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, new RegExp(`refusing .*${helperTargets[1]}.*sha256`));
+  assertNothingWritten(home);
+});
+
+test("a manifest that names a target the dist lacks is refused and nothing is written", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, [helperTargets[0]], { listed: helperTargets });
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, new RegExp(`refusing .*${helperTargets[1]}`));
+  assertNothingWritten(home);
+});
+
+test("a dist binary the manifest does not list is refused and nothing is written", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets, { listed: [helperTargets[0]] });
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, new RegExp(`refusing .*${helperTargets[1]}`));
+  assertNothingWritten(home);
+});
+
+test("a manifest naming a target with a path in it is refused and nothing is written", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, [], { listed: [] });
+  writeFileSync(join(stub.helper, "manifest.json"), JSON.stringify({ version: helperVersion, binaries: { "../../escape": { sha256: sha256("x"), size: 1 } } }));
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /refusing .*manifest\.json: its target "\.\.\/\.\.\/escape" is not a target name/);
+  assertNothingWritten(home);
+});
+
+const targetsWithWindows = [...helperTargets, windowsTarget];
+
+test("a Windows target's reader-helper.exe is verified against the manifest and installed under its own name beside the other targets, which stay executable", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  const manifest = writeHelperDist(stub, targetsWithWindows);
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  for (const target of targetsWithWindows) assert.deepEqual(readFileSync(join(installedHelper(home), target, helperFile(target))), helperBinary(target), target);
+  assert.deepEqual(readdirSync(join(installedHelper(home), windowsTarget)), ["reader-helper.exe"]);
+  for (const target of helperTargets) assert.equal(statSync(join(installedHelper(home), target, "reader-helper")).mode & 0o777, 0o755, target);
+  assert.equal(readFileSync(join(installedHelper(home), "manifest.json"), "utf8"), manifest);
+});
+
+test("a reader-helper.exe whose sha256 differs from the manifest is refused and nothing is written", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, targetsWithWindows, { digests: { [windowsTarget]: sha256("other bytes") } });
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, new RegExp(`refusing .*${windowsTarget}/reader-helper\\.exe.*sha256`));
+  assertNothingWritten(home);
+});
+
+test("a reader-helper.exe whose size differs from the manifest is refused and nothing is written", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, targetsWithWindows, { sizes: { [windowsTarget]: 1 } });
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, new RegExp(`refusing .*${windowsTarget}/reader-helper\\.exe.*size`));
+  assertNothingWritten(home);
+});
+
+test("a manifest that lists the Windows target when its folder holds neither reader-helper nor reader-helper.exe is refused and nothing is written", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets, { listed: targetsWithWindows });
+  mkdirSync(join(stub.helper, windowsTarget));
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, new RegExp(`refusing .*${windowsTarget} holds neither reader-helper nor reader-helper\\.exe`));
+  assertNothingWritten(home);
+});
+
+test("a target folder holding both reader-helper and reader-helper.exe is refused, naming the folder, even when the first matches the manifest, and nothing is written", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, targetsWithWindows);
+  writeFileSync(join(stub.helper, helperTargets[0], "reader-helper.exe"), "tampered");
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, new RegExp(`refusing .*${helperTargets[0]}: it holds both reader-helper and reader-helper\\.exe`));
+  assertNothingWritten(home);
+});
+
+// The reader helper's build script placed in a stub repository with a crate version, so it writes the manifest of the
+// stub's dist; the script's own repository root is the stub.
+function stubWithBuildScript() {
+  const stub = stubRepo();
+  const crate = join(stub.copy, "plugins", "agents", "helper");
+  mkdirSync(join(crate, "bin"), { recursive: true });
+  cpSync(join(repo, "plugins", "agents", "helper", "bin", "build"), join(crate, "bin", "build"));
+  writeFileSync(join(crate, "Cargo.toml"), `[package]\nname = "reader-helper"\nversion = "${helperVersion}"\n`);
+  return { stub, buildManifest: () => spawnSync("sh", [join(crate, "bin", "build"), "--manifest"], { encoding: "utf8" }) };
+}
+
+test("the manifest the build script writes lists a Windows target's reader-helper.exe by its target with the sha256 and size of the file", () => {
+  const { stub, buildManifest } = stubWithBuildScript();
+  writeHelperDist(stub, targetsWithWindows);
+  const run = buildManifest();
+  assert.equal(run.status, 0, run.stderr);
+  const { version, binaries } = JSON.parse(readFileSync(join(stub.helper, "manifest.json"), "utf8"));
+  assert.equal(version, helperVersion);
+  assert.deepEqual(Object.keys(binaries).sort(), [...targetsWithWindows].sort());
+  assert.deepEqual(binaries[windowsTarget], { sha256: sha256(helperBinary(windowsTarget)), size: helperBinary(windowsTarget).length });
+});
+
+test("the build script refuses a target folder holding both reader-helper and reader-helper.exe and keeps the manifest it found", () => {
+  const { stub, buildManifest } = stubWithBuildScript();
+  writeHelperDist(stub, targetsWithWindows);
+  writeFileSync(join(stub.helper, helperTargets[0], "reader-helper.exe"), "second binary");
+  writeFileSync(join(stub.helper, "manifest.json"), "the earlier manifest");
+  const run = buildManifest();
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, new RegExp(`${helperTargets[0]} holds both reader-helper and reader-helper\\.exe`));
+  assert.equal(readFileSync(join(stub.helper, "manifest.json"), "utf8"), "the earlier manifest");
+});
+
+test("a reader-helper.exe the manifest does not list is refused and nothing is written", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, targetsWithWindows, { listed: helperTargets });
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, new RegExp(`refusing .*${windowsTarget}`));
+  assertNothingWritten(home);
+});
+
+test("a reader-helper.exe that changes while it is copied is refused after the copy and the earlier version folder stays", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, targetsWithWindows);
+  const dir = scratchDir("install-shim-");
+  const realCp = spawnSync("sh", ["-c", "command -v cp"], { encoding: "utf8" }).stdout.trim();
+  writeFileSync(join(dir, "cp"), `#!/bin/sh\n${realCp} "$@" || exit 1\ncase "$*" in *reader-helper.exe*) for last; do :; done; printf 'tampered' > "$last" ;; esac\n`, { mode: 0o755 });
+  const run = install(home, { installScript: stub.script, env: { PATH: `${dir}:${process.env.PATH}` } });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /refusing .*reader-helper\.exe: it changed while it was copied/);
+  assert.deepEqual(readdirSync(join(home, "helpers", "reader-helper")), []);
+});
+
+test("a helper binary whose size differs from the manifest is refused and nothing is written", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets, { sizes: { [helperTargets[0]]: 1 } });
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, new RegExp(`refusing .*${helperTargets[0]}.*size`));
+  assertNothingWritten(home);
+});
+
+test("a dist holding binaries and no manifest is refused and nothing is written", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets);
+  rmSync(join(stub.helper, "manifest.json"));
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /refusing .*: it holds binaries but no manifest\.json/);
+  assertNothingWritten(home);
+});
+
+const badManifests = [
+  ["is not JSON", "{ not json", /it is not valid JSON/],
+  ["is an array", "[]", /it has no usable version/],
+  ["has a version with a path in it", JSON.stringify({ version: "../1", binaries: {} }), /it has no usable version/],
+  ["has no binaries object", JSON.stringify({ version: helperVersion }), /it has no binaries object/],
+  ["has binaries that is a list", JSON.stringify({ version: helperVersion, binaries: [] }), /it has no binaries object/],
+  ["has a sha256 that is not hex", JSON.stringify({ version: helperVersion, binaries: { [helperTargets[0]]: { sha256: "ABC", size: 1 } } }), /its sha256 for .* is not 64 lower-case hex digits/],
+  ["has a size that is not a whole number", JSON.stringify({ version: helperVersion, binaries: { [helperTargets[0]]: { sha256: sha256("x"), size: 1.5 } } }), /its size for .* is not a whole number of bytes/],
+];
+
+for (const [title, text, reason] of badManifests) {
+  test(`a manifest that ${title} is refused with its reason and nothing is written`, () => {
+    const home = freshHome();
+    const stub = stubRepo();
+    writeHelperDist(stub, helperTargets);
+    writeFileSync(join(stub.helper, "manifest.json"), text);
+    const run = install(home, { installScript: stub.script });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /refusing .*manifest\.json: /);
+    assert.match(run.stderr, reason);
+    assertNothingWritten(home);
+  });
+}
+
+test("a manifest that lists nothing beside a dist with no binary installs no helper and makes no helpers folder", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, [], { listed: [] });
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /no reader helper was installed/);
+  assert.ok(!existsSync(join(home, "helpers")));
+});
+
+test("a symlinked helpers folder is refused and nothing is written through it", () => {
+  const home = freshHome();
+  const outside = scratchDir("install-outside-");
+  symlinkSync(outside, join(home, "helpers"));
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets);
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /refusing .*helpers: a symlink/);
+  assert.deepEqual(readdirSync(outside), []);
+  assert.deepEqual(readdirSync(home), ["helpers"]);
+});
+
+for (const [name, plant] of [
+  ["a target's folder", (version, outside) => symlinkSync(outside, join(version, helperTargets[0]))],
+  ["its manifest", (version, outside) => symlinkSync(join(outside, "victim"), join(version, "manifest.json"))],
+]) {
+  test(`${name} in an installed version folder that is a symlink is refused and nothing is written through it`, () => {
+    const home = freshHome();
+    const outside = scratchDir("install-outside-");
+    writeFileSync(join(outside, "victim"), "untouched");
+    const version = installedHelper(home);
+    mkdirSync(version, { recursive: true });
+    plant(version, outside);
+    const stub = stubRepo();
+    writeHelperDist(stub, helperTargets);
+    const run = install(home, { installScript: stub.script });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /refusing .*: a symlink/);
+    assert.deepEqual(readdirSync(outside), ["victim"]);
+    assert.equal(readFileSync(join(outside, "victim"), "utf8"), "untouched");
+    assert.deepEqual(readdirSync(home), ["helpers"]);
+  });
+}
+
+// A cp that fails when it copies the second target's binary, so the failure comes after the first was already copied.
+function failingSecondCopy() {
+  const dir = scratchDir("install-shim-");
+  const realCp = spawnSync("sh", ["-c", "command -v cp"], { encoding: "utf8" }).stdout.trim();
+  writeFileSync(join(dir, "cp"), `#!/bin/sh\ncase "$*" in *${helperTargets[1]}/reader-helper) echo "cp: injected failure" >&2; exit 1 ;; esac\nexec ${realCp} "$@"\n`, { mode: 0o755 });
+  return { PATH: `${dir}:${process.env.PATH}` };
+}
+
+test("a copy that fails partway leaves the earlier version folder intact and no staging folder", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets);
+  assert.equal(install(home, { installScript: stub.script }).status, 0);
+  const dist = stub.helper;
+  const newer = Object.fromEntries(helperTargets.map(target => [target, Buffer.from(`newer ${target}`)]));
+  for (const target of helperTargets) writeFileSync(join(dist, target, "reader-helper"), newer[target]);
+  writeFileSync(join(dist, "manifest.json"), JSON.stringify({ version: helperVersion, binaries: Object.fromEntries(helperTargets.map(target => [target, { sha256: sha256(newer[target]), size: newer[target].length }])) }));
+  const run = install(home, { installScript: stub.script, env: failingSecondCopy() });
+  assert.notEqual(run.status, 0);
+  assert.deepEqual(readdirSync(join(home, "helpers", "reader-helper")), [helperVersion]);
+  for (const target of helperTargets) assert.deepEqual(readFileSync(join(installedHelper(home), target, "reader-helper")), helperBinary(target), target);
+  assert.deepEqual(readdirSync(installedHelper(home)).sort(), [...helperTargets, "manifest.json"].sort());
+});
+
+test("a copy that fails partway on a first install leaves no version folder and no staging folder", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets);
+  const run = install(home, { installScript: stub.script, env: failingSecondCopy() });
+  assert.notEqual(run.status, 0);
+  assert.deepEqual(readdirSync(join(home, "helpers", "reader-helper")), []);
+});
+
+test("a dist with no binary installs the mods, says no helper was installed and writes no helpers folder", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  mkdirSync(stub.helper, { recursive: true });
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /no reader helper was installed/);
+  assert.ok(!existsSync(join(home, "helpers")));
+  assert.ok(existsSync(join(home, "mods", "chat")));
+});
+
+test("without agents installs no helper", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets);
+  const run = install(home, { args: ["--without", "agents"], installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.ok(!existsSync(join(home, "helpers")));
+});
+
+// An install of the stub's dist, then a dist of other bytes under the same version, so the next install replaces a
+// folder that is already there.
+function installThenChangeDist(home, stub) {
+  assert.equal(install(home, { installScript: stub.script }).status, 0);
+  const dist = stub.helper;
+  const newer = Object.fromEntries(helperTargets.map(target => [target, Buffer.from(`newer ${target}`)]));
+  for (const target of helperTargets) writeFileSync(join(dist, target, "reader-helper"), newer[target]);
+  writeFileSync(join(dist, "manifest.json"), JSON.stringify({ version: helperVersion, binaries: Object.fromEntries(helperTargets.map(target => [target, { sha256: sha256(newer[target]), size: newer[target].length }])) }));
+}
+
+// A mv that first runs `body` (shell text), then the real mv; the body can end the call itself. `$real` is the real
+// mv's path and `$last` the destination of the call.
+function shimmedMv(body) {
+  const dir = scratchDir("install-shim-");
+  const realMv = spawnSync("sh", ["-c", "command -v mv"], { encoding: "utf8" }).stdout.trim();
+  writeFileSync(join(dir, "mv"), `#!/bin/sh\nreal=${realMv}\nfor last; do :; done\n${body}\nexec "$real" "$@"\n`, { mode: 0o755 });
+  return { PATH: `${dir}:${process.env.PATH}` };
+}
+
+function assertEarlierVersionIntact(home) {
+  assert.deepEqual(readdirSync(join(home, "helpers", "reader-helper")), [helperVersion]);
+  for (const target of helperTargets) assert.deepEqual(readFileSync(join(installedHelper(home), target, "reader-helper")), helperBinary(target), target);
+  assert.deepEqual(readdirSync(installedHelper(home)).sort(), [...helperTargets, "manifest.json"].sort());
+}
+
+test("a refused move of the new folder into place puts the earlier version folder back and leaves no staging folder", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets);
+  installThenChangeDist(home, stub);
+  const env = shimmedMv('case "$last" in */' + helperVersion + ') case "$1" in *.staging.*) echo "mv: injected failure" >&2; exit 1 ;; esac ;; esac');
+  const run = install(home, { installScript: stub.script, env });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /could not be moved into place/);
+  assertEarlierVersionIntact(home);
+});
+
+test("a termination signal between the two renames puts the earlier version folder back and leaves no staging folder", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets);
+  installThenChangeDist(home, stub);
+  const env = shimmedMv('case "$last" in *.retired.*) "$real" "$@"; kill -TERM "$PPID"; exit 0 ;; esac');
+  const run = install(home, { installScript: stub.script, env });
+  assert.notEqual(run.status, 0);
+  assertEarlierVersionIntact(home);
+});
+
+test("an install removes the staging and retired folders that an install killed outright left behind", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets);
+  const parent = join(home, "helpers", "reader-helper");
+  for (const name of [`.${helperVersion}.staging.111`, `.${helperVersion}.retired.222`, ".1.0.0.staging.333"]) {
+    mkdirSync(join(parent, name), { recursive: true });
+    writeFileSync(join(parent, name, "left"), "x");
+  }
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(readdirSync(parent), [helperVersion]);
+});
+
 // The real build reads Herdr's type files from the app home, which a machine without Herdr, such as a CI runner, lacks.
 const appHome = process.env.HERDR_APP_HOME || join(homedir(), ".config", "herdr-app");
 const herdrTypes = ["herdr.d.ts", "gpui-kit.d.ts"].every(name => existsSync(join(appHome, name)));
@@ -883,8 +1452,8 @@ test("the real repository installs every mod with its built output", { skip: !he
   const run = install(home);
   assert.equal(run.status, 0, run.stderr);
   const mods = join(home, "mods");
-  assert.deepEqual(readdirSync(mods).sort(), ["chat", "chat-view", "editor", "editor-changes", "editor-diff", "editor-files", "editor-search", "workspaces"]);
-  for (const path of ["chat/chat/main.js", "chat/look/palette.js", "chat/message-square.svg", "chat/LICENSE-lucide.txt", "chat-view/chat-view/main.js", "chat-view/chat-view/state.js", "chat-view/bot.svg", "chat-view/square-terminal.svg", "chat-view/LICENSE-lucide.txt", "editor/editor/main.js", "editor/format/index.js", "editor/kernel/machines.js", "editor/kernel/unsaved.js", "editor-files/files/main.js", "editor-files/icons", "editor-changes/list/main.js", "editor-changes/list/sections/commits.js", "editor-changes/vendor/vscode-scm-history.js", "editor-changes/kernel/git.js", "editor-diff/changes/pane.js", "editor-search/search/main.js", "editor-search/kernel/diff-pane.js", "workspaces/main.js"]) {
+  assert.deepEqual(readdirSync(mods).sort(), ["chat", "chat-view", "editor", "editor-changes", "editor-diff", "editor-files", "editor-search", "usage", "workspaces"]);
+  for (const path of ["chat/chat/main.js", "chat/look/palette.js", "chat/message-square.svg", "chat/LICENSE-lucide.txt", "chat-view/chat-view/main.js", "chat-view/chat-view/state.js", "chat-view/bot.svg", "chat-view/square-terminal.svg", "chat-view/LICENSE-lucide.txt", "editor/editor/main.js", "editor/format/index.js", "editor/kernel/machines.js", "editor/kernel/unsaved.js", "editor-files/files/main.js", "editor-files/icons", "editor-changes/list/main.js", "editor-changes/list/sections/commits.js", "editor-changes/vendor/vscode-scm-history.js", "editor-changes/kernel/git.js", "editor-diff/changes/pane.js", "editor-search/search/main.js", "editor-search/kernel/diff-pane.js", "usage/usage/main.js", "usage/port/snapshot.js", "usage/reader/read.js", "workspaces/main.js"]) {
     assert.ok(existsSync(join(mods, path)), path);
   }
   assert.match(installedLayout(home), /"mod": "editor-files"/);

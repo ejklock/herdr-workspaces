@@ -1,4 +1,4 @@
-// The focused pane's repository: the current branch, the changed files with a commit box above a draggable divider (its lower panel, whose height is remembered, scrolls the Branches, Commits, Stashes, Worktrees and Graph sections); a click on a file shows it in the diff pane, a click on a branch switches to it, the branch row's buttons fetch, pull and push, a folding Commits section, open at first and read only while open, lists the current branch's commits (Outgoing and Incoming subgroups when it has an upstream, then its history 50 at a time with "Load more"), a folding Stashes section lists the stashes (its header's right-click menu stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, its header's right-click menu opens Herdr's worktree dialog), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"). A right-click on a branch, stash, worktree or commit opens a popup menu of that row's actions (switch, apply, pop, open, reset and the like, each with a copy of its name, path or SHA; the ones that lose work ask first), and a right-click on a Changes or Staged Changes file row or on the Changes or Staged Changes header opens its stage or unstage menu. With `props().role` of "confirm" the same mod is that confirmation dialog, and with "menu" that popup menu (both live in dialogs.ts; the shared color helpers in view-kit.ts); the file sections (Merge Changes, Staged Changes, Changes) are rows of one virtual list and the Branches, Commits, Stashes, Worktrees and Graph sections are rows of a second one (column-rows.ts builds the rows, the modules in sections/ draw one row from its data alone), and the view's one click and one right-click handler for each list decide from the row's key; a click on a header folds it, and the Branches, Stashes and Worktrees headers open their "New branch…", "Stash changes…" and "New worktree…" on a right-click; the branch name and stash message input rows draw above the second list while open.
+// The focused pane's repository: the current branch, the changed files with a commit box above a draggable divider (its lower panel, whose height is remembered, scrolls the Branches, Commits, Stashes, Worktrees and Graph sections); a click on a file shows it in the diff pane, a click on a branch switches to it, a click on a commit (in Commits or Graph) turns the changed files list into that commit's files, each opening the diff pane with that file's change in the commit and a Back row returning to the working-tree changes, the branch row's buttons fetch, pull and push, a folding Commits section, open at first and read only while open, lists the current branch's commits (Outgoing and Incoming subgroups when it has an upstream, then its history 50 at a time with "Load more"), a folding Stashes section lists the stashes (its header's right-click menu stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, its header's right-click menu opens Herdr's worktree dialog), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"). A right-click on a branch, stash, worktree or commit opens a popup menu of that row's actions (switch, apply, pop, open, show changes, reset and the like, each with a copy of its name, path or SHA; the ones that lose work ask first), and a right-click on a Changes or Staged Changes file row or on the Changes or Staged Changes header opens its stage or unstage menu. With `props().role` of "confirm" the same mod is that confirmation dialog, and with "menu" that popup menu (both live in dialogs.ts; the shared color helpers in view-kit.ts); the file sections (Merge Changes, Staged Changes, Changes) are rows of one virtual list and the Branches, Commits, Stashes, Worktrees and Graph sections are rows of a second one (column-rows.ts builds the rows, the modules in sections/ draw one row from its data alone), and the view's one click and one right-click handler for each list decide from the row's key; a click on a header folds it, and the Branches, Stashes and Worktrees headers open their "New branch…", "Stash changes…" and "New worktree…" on a right-click; the branch name and stash message input rows draw above the second list while open.
 import { View, div, list } from "gpui-kit";
 import type { Context, AsyncContext } from "gpui-kit";
 import { v_flex, h_flex, v_resizable, resizable_panel, InputState, Input, Scrollbar } from "gpui-base";
@@ -18,11 +18,13 @@ import { SPLIT_KEY, lowerPanelSize } from "./split.ts";
 import { emptyMessage, type FileChange } from "./status.ts";
 import { colorsOf, type Colors } from "./view-kit.ts";
 import { Confirm, Menu } from "./dialogs.ts";
-import { figure, headerRow } from "./sections/kit.ts";
+import { countsChip, figure, headerRow, icon as drawIcon } from "./sections/kit.ts";
 import { branchRow } from "./sections/branches.ts";
 import { columnRow } from "./sections/files.ts";
-import { clickOf, filesColumnRows, menuOf, sectionClickOf, sectionMenuOf, sectionsColumnRows, selectionKey, type Entry, type Section, type SectionClick, type SectionRow } from "./column-rows.ts";
-import { commitRow, commitsMoreRow, notShownRow } from "./sections/commits.ts";
+import { clickOf, commitClickOf, commitColumnRows, commitFileKey, filesColumnRows, menuOf, sectionClickOf, sectionMenuOf, sectionsColumnRows, selectionKey, type CommitMode, type Entry, type Section, type SectionClick, type SectionRow } from "./column-rows.ts";
+import { readCommitFiles, type CommitFile } from "./commit-files.ts";
+import type { FileToShow } from "../kernel/diff-pane.ts";
+import { commitModeRow, commitRow, commitsMoreRow, notShownRow } from "./sections/commits.ts";
 import { stashRow } from "./sections/stashes.ts";
 import { worktreeRow } from "./sections/worktrees.ts";
 import { graphMoreRow, graphRow } from "./sections/graph.ts";
@@ -48,11 +50,11 @@ const location = (): Location => {
 };
 const key = (): string => JSON.stringify(location());
 
-/** What the three branch row buttons show. */
+/** What the three branch row buttons show: the name of each one's Lucide icon in this mod's folder, its tooltip and its text while it runs. */
 const SYNC_BUTTONS: readonly { kind: Sync; icon: string; label: string; busy: string }[] = [
-  { kind: "fetch", icon: "⟳", label: "Fetch", busy: "Fetching…" },
-  { kind: "pull", icon: "⇣", label: "Pull", busy: "Pulling…" },
-  { kind: "push", icon: "⇡", label: "Push", busy: "Pushing…" },
+  { kind: "fetch", icon: "refresh-cw", label: "Fetch", busy: "Fetching…" },
+  { kind: "pull", icon: "arrow-down-to-line", label: "Pull", busy: "Pulling…" },
+  { kind: "push", icon: "arrow-up-from-line", label: "Push", busy: "Pushing…" },
 ];
 
 /** Creates the branch at `start` when one is given (returning the reason it did not run), else from HEAD by the plan's steps. */
@@ -114,6 +116,10 @@ class Changes extends View {
   private graphPages = 1;
   private branchCommits: BranchCommits = { outgoing: [], incoming: [], history: [], more: false };
   private commitPages = 1;
+  /** The commit whose changed files the upper list shows in place of the working-tree changes, until Back or another folder. */
+  private commitMode: CommitMode | undefined;
+  /** Counts the commit file reads started, so only the latest one is taken into the panel. */
+  private commitRead = 0;
   /** Whether a refresh was asked while a read was running, so one more runs when it finishes. */
   private pending = false;
   /** The refs fingerprint of the last applied read with the folder and pages it was read at; its logs are the ones on screen. */
@@ -168,7 +174,7 @@ class Changes extends View {
   }
 
   private resetContext(context: string): void {
-    this.context = context; this.applied = undefined; this.root = null; this.clearFiles(); this.selected = null; this.branches = []; this.worktrees = []; this.stashes = []; this.setGraph([], 1); this.clearBranchCommits(); this.head = undefined; this.progress = undefined; this.leaveNaming(); this.leaveStashing();
+    this.context = context; this.applied = undefined; this.root = null; this.clearFiles(); this.selected = null; this.branches = []; this.worktrees = []; this.stashes = []; this.setGraph([], 1); this.clearBranchCommits(); this.head = undefined; this.progress = undefined; this.leaveNaming(); this.leaveStashing(); this.leaveCommit();
     this.message = ""; this.input.set_value(""); this.error = null; this.note = null; this.watched = null; this.limited = false;
   }
 
@@ -192,10 +198,10 @@ class Changes extends View {
   /** Takes a finished read into the panel: nothing for a stale read, the error for a folder outside a repository, else the files. */
   private apply(loaded: Loaded, on: string | null, cx: AsyncContext): void {
     if (loaded.kind === "stale") return;
-    if (loaded.kind === "none") { this.root = null; this.clearFiles(); this.selected = null; this.branches = []; this.worktrees = []; this.stashes = []; this.setGraph([], 1); this.clearBranchCommits(); this.head = undefined; this.progress = undefined; this.error = "Not a git repository"; return; }
+    if (loaded.kind === "none") { this.root = null; this.clearFiles(); this.selected = null; this.branches = []; this.worktrees = []; this.stashes = []; this.setGraph([], 1); this.clearBranchCommits(); this.head = undefined; this.progress = undefined; this.leaveCommit(); this.error = "Not a git repository"; return; }
     this.root = loaded.root; this.on = on; this.staged = loaded.staged; this.changes = loaded.changes; this.conflicts = loaded.conflicts; this.conflicted = loaded.conflicted; this.limited = loaded.limited; this.branches = loaded.branches; this.worktrees = loaded.worktrees; this.stashes = loaded.stashes; if (loaded.commits !== undefined) this.setGraph(loaded.commits, this.graphPages); if (loaded.branchCommits !== undefined) this.branchCommits = loaded.branchCommits; this.head = loaded.head; this.progress = loaded.progress; this.error = null;
     this.watch(loaded.root, cx);
-    if (this.selected && !this.entries(false).some(e => e.key === this.selected)) this.selected = null;
+    if (this.commitMode === undefined && this.selected && !this.entries(false).some(e => e.key === this.selected)) this.selected = null;
   }
 
   private clearFiles(): void {
@@ -261,12 +267,30 @@ class Changes extends View {
     else if (loaded.kind === "none") this.applied = undefined;
   }
 
-  /** Hands the file to the diff pane through the focused space's entry in the shared targets, then opens that pane when none shows; when one already shows, focus stays in the list so the arrow keys keep working. */
+  /** Shows a working-tree change in the diff pane. */
   private show(entry: Entry, cx: Context): void {
-    const f = focused(), path = entry.path;
-    if (!f || this.root === null) return;
-    this.selected = entry.key; this.note = null;
-    const targets = nextTargets(renamedKey(shared(TARGETS_KEY), shared(EARLIER_TARGETS_KEY)), f.space, { root: this.root, path, on: this.on }, spaces().map(s => s.id));
+    if (this.root === null) return;
+    this.openDiff(entry.key, { root: this.root, path: entry.path, on: this.on }, cx);
+  }
+
+  /** Shows a file's change in the open commit in the diff pane: against the first parent, against nothing for the root commit, with the old path of a rename. Nothing while the commit's files are not read. */
+  private showCommitFile(file: CommitFile, cx: Context): void {
+    const mode = this.commitMode;
+    if (this.root === null || mode === undefined || mode.state.kind !== "ready") return;
+    const { parent } = mode.state;
+    this.openDiff(commitFileKey(file.path), {
+      root: this.root, path: file.path, on: this.on, commit: mode.sha,
+      ...parent === undefined ? {} : { parent },
+      ...file.status === "R" && file.oldPath !== undefined ? { oldPath: file.oldPath } : {},
+    }, cx);
+  }
+
+  /** Hands the file to the diff pane through the focused space's entry in the shared targets, then opens that pane when none shows; when one already shows, focus stays in the list so the arrow keys keep working. `key` is the row to mark selected. */
+  private openDiff(key: string, file: FileToShow, cx: Context): void {
+    const f = focused();
+    if (!f) return;
+    this.selected = key; this.note = null;
+    const targets = nextTargets(renamedKey(shared(TARGETS_KEY), shared(EARLIER_TARGETS_KEY)), f.space, file, spaces().map(s => s.id));
     const target = targets[f.space]!;
     const tabs = spaces().find(s => s.id === f.space)?.tabs.map(t => t.id) ?? [];
     const action = diffTarget({ panes: panes(), focused: { tab: f.tab, pane: f.pane }, tabs });
@@ -517,6 +541,41 @@ class Changes extends View {
     if (handlers !== undefined && Object.hasOwn(handlers, item)) handlers[item]?.();
   }
 
+  /** Turns the upper list into the commit's changed files: the list shows "Loading files…" while git reads them, then each file or the reason they could not be read. `subject` is what the row drew, until the read gives git's. */
+  private openCommit(sha: string, subject: string, cx: Context): void {
+    if (this.root === null) return;
+    const root = this.root, on = this.on, context = this.context, read = ++this.commitRead;
+    this.commitMode = { sha, subject, state: { kind: "loading" } };
+    this.selected = null; this.note = null;
+    cx.spawn(async cx => {
+      const result = await readCommitFiles(exec, root, on, sha);
+      if (key() === context && this.commitRead === read) {
+        this.commitMode = result.kind === "failed"
+          ? { sha, subject, state: result }
+          : { sha: result.commit, subject: result.subject, state: { kind: "ready", merge: result.merge, ...result.parent === undefined ? {} : { parent: result.parent }, files: result.files, total: result.total } };
+      }
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  /** Leaves the commit mode without a redraw, dropping a read still running. */
+  private leaveCommit(): void {
+    this.commitMode = undefined; this.commitRead += 1;
+  }
+
+  /** Back to the working-tree changes. */
+  private closeCommit(cx: Context): void {
+    this.leaveCommit(); this.selected = null;
+    cx.notify();
+  }
+
+  /** The subject of a commit listed in the Commits or Graph section, none when it is in neither. */
+  private subjectOf(sha: string): string {
+    const { outgoing, incoming, history } = this.branchCommits;
+    return [...outgoing, ...incoming, ...history, ...this.commits].find(c => c.sha === sha)?.subject ?? "";
+  }
+
   /** Detaches HEAD at the commit unless a tracked file has changes; the reason shows in the note. */
   private checkout(sha: string, cx: Context): void {
     if (this.root === null || !this.idle()) return;
@@ -577,7 +636,7 @@ class Changes extends View {
     if (target.kind === "section") return this.sectionHandlers(target.section, cx);
     if (target.kind === "header") return this.headerHandlers(target.id, cx);
     const reset = (mode: ResetMode) => () => this.runAction({ kind: "reset", ...at, sha: target.sha, mode }, cx);
-    const commit: Record<CommitItemId, () => void> = { "copy-sha": () => cx.write_to_clipboard(target.sha), "checkout": () => this.checkout(target.sha, cx), "branch-here": () => this.branchHere(target.sha, cx), "cherry-pick": () => this.applyCommit("cherry-pick", target.sha, cx), "revert": () => this.applyCommit("revert", target.sha, cx), "reset-soft": reset("soft"), "reset-mixed": reset("mixed"), "reset-hard": reset("hard") };
+    const commit: Record<CommitItemId, () => void> = { "show-changes": () => this.openCommit(target.sha, this.subjectOf(target.sha), cx), "copy-sha": () => cx.write_to_clipboard(target.sha), "checkout": () => this.checkout(target.sha, cx), "branch-here": () => this.branchHere(target.sha, cx), "cherry-pick": () => this.applyCommit("cherry-pick", target.sha, cx), "revert": () => this.applyCommit("revert", target.sha, cx), "reset-soft": reset("soft"), "reset-mixed": reset("mixed"), "reset-hard": reset("hard") };
     return commit;
   }
 
@@ -780,6 +839,7 @@ class Changes extends View {
 
   /** The changed files in their own scrolling column: a virtual list that draws only the rows on screen; its one click and one right-click handler read the row's key. */
   private list(t: Colors) {
+    if (this.commitMode !== undefined) return this.commitList(this.commitMode, t);
     const rows = filesColumnRows(this.drawnSections().map(section => ({ section, files: this.filesOf(section), folded: this.isFolded(section) })));
     const draw = { t, selected: this.selected, emptyText: this.emptyText() };
     return v_flex().relative().flex_1().min_h(0)
@@ -798,6 +858,28 @@ class Changes extends View {
       .child(Scrollbar.vertical("changes-list").absolute().inset_0());
   }
 
+  /** The open commit's files in their own scrolling column: the heading, the Back row and one row per file; a click on a file shows its change in that commit in the diff pane. */
+  private commitList(mode: CommitMode, t: Colors) {
+    const rows = commitColumnRows(mode);
+    return v_flex().relative().flex_1().min_h(0)
+      .child(list("commit-files", rows.length, i => rows[i]!.key, i => commitModeRow(rows[i]!, t, this.selected))
+        .on_item_click((key, cx) => {
+          const click = commitClickOf(rows, key);
+          if (click === undefined) return;
+          this.handle.focus();
+          if (click.kind === "back") this.closeCommit(cx); else this.showCommitFile(click.file, cx);
+        })
+        .size_full().p(6))
+      .child(Scrollbar.vertical("commit-files").absolute().inset_0());
+  }
+
+  /** The note under the upper list when it holds only the first files of more: of the open commit's, or of the changed files. */
+  private cutNote(): string | undefined {
+    const state = this.commitMode?.state;
+    if (this.commitMode === undefined) return this.limited ? "Showing the first 1,000 changed files" : undefined;
+    return state?.kind === "ready" && state.total > state.files.length ? `Showing the first ${state.files.length.toLocaleString("en-US")} of ${state.total.toLocaleString("en-US")} changed files` : undefined;
+  }
+
   /** The text of an empty Changes section: the full empty message when nothing is listed anywhere, else that no changes are unstaged. */
   private emptyText(): string {
     return emptyChangesText({ staged: this.staged, changes: this.changes, conflicts: this.conflicts }) === "unstaged"
@@ -807,11 +889,11 @@ class Changes extends View {
   }
 
   /** One row of the sections column, drawn from its data alone; `now` is the time (Unix seconds) the ages are counted to. */
-  private sectionRow(row: SectionRow, t: Colors, now: number) {
+  private sectionRow(row: SectionRow, t: Colors, now: number, mono: string) {
     switch (row.kind) {
       case "header": return headerRow(row, t);
       case "branch": return branchRow(row, t);
-      case "commit": return commitRow(row, t, now);
+      case "commit": return commitRow(row, t, now, { mono, open: this.commitMode?.sha === row.commit.sha });
       case "notShown": return notShownRow(row, t);
       case "stash": return stashRow(row, t);
       case "worktree": return worktreeRow(row, t);
@@ -827,7 +909,7 @@ class Changes extends View {
     return v_flex().size_full().min_h(0)
       .when(this.naming || this.stashing, el => el.child(this.sectionInputs(t)))
       .child(v_flex().relative().flex_1().min_h(0)
-        .child(list("changes-sections", rows.length, i => rows[i]!.key, i => this.sectionRow(rows[i]!, t, now))
+        .child(list("changes-sections", rows.length, i => rows[i]!.key, (i, cx) => this.sectionRow(rows[i]!, t, now, cx.theme().typography.mono))
           .on_item_click((key, cx) => {
             const click = sectionClickOf(rows, key);
             if (click === undefined) return;
@@ -849,11 +931,12 @@ class Changes extends View {
       .when(this.stashing, el => el.child(this.inputRow("stash-message", this.stashInput, t)));
   }
 
-  /** Runs what a click on a sections row decided: fold a header, switch to a branch, open a worktree or load one more page. */
+  /** Runs what a click on a sections row decided: fold a header, switch to a branch, list a commit's files, open a worktree or load one more page. */
   private runSectionClick(click: SectionClick, cx: Context): void {
     switch (click.kind) {
       case "toggle": return this.toggle(click.id, cx);
       case "pick": return this.pick(click.branch, cx);
+      case "show-commit": return this.openCommit(click.sha, click.subject, cx);
       case "open-worktree": return this.openWorktree(click.worktree, cx);
       case "load-more": return click.list === "commits" ? this.loadMoreCommits(cx) : this.loadMore(cx);
     }
@@ -863,7 +946,7 @@ class Changes extends View {
   private split(t: Colors) {
     const upper = v_flex().size_full().min_h(0)
       .child(this.list(t))
-      .when(this.limited, el => el.child(div().px(12).py(4).text_size(11).text_color(t["dim"]!).child("Showing the first 1,000 changed files")))
+      .when(this.cutNote() !== undefined, el => el.child(div().px(12).py(4).text_size(11).text_color(t["dim"]!).child(this.cutNote() ?? "")))
       .when(Boolean(this.note), el => el.child(div().px(10).pb(8).text_size(11).text_color(t["ansi1"]!).child(this.note ?? "")))
       .child(this.commitBox(t));
     // The divider group's own height bounds the lower panel; the header and branch line above it are not the group's to share.
@@ -878,11 +961,11 @@ class Changes extends View {
   private branchLine(t: Colors) {
     const current = this.branches.find(b => b.current);
     if (this.head === undefined) return [];
-    const counts = current === undefined ? "" : rowCounts(current);
+    const counts = current === undefined ? undefined : rowCounts(current);
     return [h_flex().id("branch-line").h(28).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t["border"]!)
       .child(div().font_semibold().truncate().min_w(0).child(this.head))
       .when(this.progress !== undefined, el => el.child(this.progressChip(this.progress!, t)))
-      .when(Boolean(counts), el => el.child(div().flex_none().text_size(11).text_color(t["muted"]!).child(counts)))
+      .when(counts !== undefined, el => el.child(countsChip(counts!, t["muted"]!)))
       .child(div().flex_1())
       .children(current === undefined ? [] : SYNC_BUTTONS.map(b => this.syncButton(b, t)))];
   }
@@ -896,9 +979,9 @@ class Changes extends View {
   private syncButton({ kind, icon, label, busy }: (typeof SYNC_BUTTONS)[number], t: Colors) {
     const running = this.syncing === kind, enabled = this.idle();
     return div().id(`sync-${kind}`).w(26).h(26).flex_none().flex().items_center().justify_center().rounded(6)
-      .bg(running ? t["raised"]! : t["background"]!).text_size(14).text_color(running ? t["accent"]! : enabled ? t["foreground"]! : t["dim"]!)
+      .bg(running ? t["raised"]! : t["background"]!)
       .accessibility_label(label).tooltip(running ? busy : label).disabled(!enabled).when(enabled, el => el.cursor_pointer().hover(s => s.opacity(0.7)))
-      .on_click((_e, cx) => this.sync(kind, cx)).child(icon);
+      .on_click((_e, cx) => this.sync(kind, cx)).child(drawIcon(icon, 16, running ? t["accent"]! : enabled ? t["foreground"]! : t["dim"]!));
   }
 
   private commitBox(t: Colors) {
@@ -940,10 +1023,22 @@ class Changes extends View {
 
   private moveSelection(direction: "up" | "down" | undefined, cx: Context): void {
     if (direction === undefined) return;
-    const entries = this.entries(true), key = nextSelection(entries.map(e => e.key), this.selected ?? undefined, direction);
-    const entry = entries.find(e => e.key === key);
-    if (entry !== undefined) this.show(entry, cx);
+    if (this.commitMode !== undefined) this.moveCommitSelection(direction, cx);
+    else {
+      const entries = this.entries(true), key = nextSelection(entries.map(e => e.key), this.selected ?? undefined, direction);
+      const entry = entries.find(e => e.key === key);
+      if (entry !== undefined) this.show(entry, cx);
+    }
     cx.stop_propagation();
+  }
+
+  /** Shows the previous or next file of the open commit once its files are read. */
+  private moveCommitSelection(direction: "up" | "down", cx: Context): void {
+    const state = this.commitMode?.state;
+    if (state?.kind !== "ready") return;
+    const key = nextSelection(state.files.map(file => commitFileKey(file.path)), this.selected ?? undefined, direction);
+    const file = state.files.find(f => commitFileKey(f.path) === key);
+    if (file !== undefined) this.showCommitFile(file, cx);
   }
 
   override render(cx: Context) {

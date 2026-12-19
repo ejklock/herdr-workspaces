@@ -68,8 +68,9 @@ describe("menu items", () => {
     }
   });
 
-  it("a commit menu offers Copy SHA, Check out, Create branch here, Cherry-pick, Revert and the three resets named with the short SHA, the hard one dangerous", () => {
+  it("a commit menu offers Show changes, Copy SHA, Check out, Create branch here, Cherry-pick, Revert and the three resets named with the short SHA, the hard one dangerous", () => {
     assert.deepEqual(commitMenu("abc1234def5678abc1234def5678abc1234def56"), [
+      { id: "show-changes", label: "Show changes" },
       { id: "copy-sha", label: "Copy SHA" },
       { id: "checkout", label: "Check out" },
       { id: "branch-here", label: "Create branch here…" },
