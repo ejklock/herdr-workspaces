@@ -1,5 +1,7 @@
 // The button right of the tab bar and the chat.toggle key: both turn the focused terminal pane into that terminal's chat
 // in the same place, and a focused chat pane back into its terminal; every other pane of the tab keeps what it shows.
+// The chat view's Terminal button sends chat.back:<terminal>, which turns that terminal's chat pane back whichever pane
+// has the focus.
 // This block keeps which chat pane it opened for which terminal, stored so a restart that keeps the pane ids still knows them.
 import { View, div, svg } from "gpui-kit";
 import type { Context, AsyncContext, Element } from "gpui-kit";
@@ -7,7 +9,7 @@ import { Button, h_flex } from "gpui-base";
 import { focused, keys, nextCommand, notify, panes, run, theme } from "herdr";
 import { Palette } from "../look/palette.ts";
 import { HIGHLIGHT } from "../look/motion.ts";
-import { chatsFromText, chatsToText, decide, focusAfter, forgetClosed, landed, recovery, remembered, resolve, showsChat, type FocusRow, type PaneRow, type PendingSwap, type Step } from "./pane-swap.ts";
+import { anchorOf, backTerminalOf, chatsFromText, chatsToText, decide, decideBack, focusAfter, focusShown, forgetClosed, keepPlacement, landed, recovery, remembered, repairKeep, resolve, showsChat, type FocusRow, type PaneRow, type PendingSwap, type Step } from "./pane-swap.ts";
 import { tooltipOf } from "./tooltip.ts";
 
 const TOGGLE = "toggle";
@@ -20,6 +22,8 @@ const WATCH_MS = 100;
 /** How often, and for how long at most, the pane list is looked at for a step to land before the next one runs. */
 const LAND_POLL_MS = 50;
 const LAND_TIMEOUT_MS = 5000;
+/** How long at most a focus step is waited for before the next step runs anyway. */
+const FOCUS_TIMEOUT_MS = 1000;
 const BUTTON = 28;
 const ICON = 16;
 
@@ -42,7 +46,10 @@ export default class ChatToggle extends View {
     this.chats = chatsFromText(localStorage.getItem(CHATS_KEY));
     cx.spawn(async cx => {
       for (;;) {
-        if ((await nextCommand()) === TOGGLE) this.toggle(cx);
+        const command = await nextCommand();
+        const back = backTerminalOf(command);
+        if (command === TOGGLE) this.toggle(cx);
+        else if (back !== undefined) this.turnBack(back, cx);
       }
     });
     cx.timer.every(WATCH_MS, cx => this.watch(cx));
@@ -70,9 +77,28 @@ export default class ChatToggle extends View {
    * @param {Context} cx - The context the steps run from.
    */
   private toggle(cx: Context): void {
-    if (this.swapping) return;
-    const steps = decide({ focus: focusNow(), panes: panes(), chats: this.chats });
-    if (steps.length === 0) return;
+    this.start(decide({ focus: focusNow(), panes: panes(), chats: this.chats }), cx);
+  }
+
+  /**
+   * Turns back the chat pane that stands in for a terminal, whichever pane has the focus: the chat view's Terminal
+   * button names its terminal, so the toggle reads no focus. A terminal with no chat pane of this block is left alone.
+   *
+   * @param {string} terminal - The terminal whose chat pane is turned back.
+   * @param {Context} cx - The context the steps run from.
+   */
+  private turnBack(terminal: string, cx: Context): void {
+    this.start(decideBack(terminal, panes(), this.chats), cx);
+  }
+
+  /**
+   * Runs the steps of one toggle; a press while another toggle runs, and a decision with no steps, do nothing.
+   *
+   * @param {readonly (Step | PendingSwap)[]} steps - The commands the decision gave.
+   * @param {Context} cx - The context the steps run from.
+   */
+  private start(steps: readonly (Step | PendingSwap)[], cx: Context): void {
+    if (this.swapping || steps.length === 0) return;
     this.swapping = true;
     cx.spawn(async cx => {
       try {
@@ -89,8 +115,10 @@ export default class ChatToggle extends View {
    * background, and a step run before that would act on a pane list that is about to change. A step that never lands
    * stops the rest and is followed by the recovery the decision gives, which tries to give a parked terminal a pane
    * again and is waited on like any step; a warning names the step and says whether the terminal got its pane back. A
-   * chat pane that shows only after that is not adopted. A swap whose pane is not listed stops the rest too. After a split the new chat pane gets the focus, after a keep the terminal's pane does, and after a
-   * swap the pane it moved, whatever Herdr focused.
+   * chat pane that shows only after that is not adopted. A swap whose pane is not listed stops the rest too. After a
+   * split the new chat pane gets the focus, after a keep the terminal's pane does, and after a swap the pane it moved,
+   * whatever Herdr focused. A keep places the terminal right of the focused pane, so the step before it waits until the
+   * focus shows, and a keep that landed beside another pane is put right, or the toggle stops with a warning.
    *
    * @param {readonly (Step | PendingSwap)[]} steps - The commands the decision gave.
    * @param {AsyncContext} cx - The context that waits between looks at the pane list.
@@ -104,17 +132,68 @@ export default class ChatToggle extends View {
         notify({ title: "The chat toggle stopped", body: "Herdr did not list the pane to move left.", level: "warning" });
         return;
       }
+      if (step.command === "terminal.keep") await this.focusShows(ran.at(-1), cx);
       run(step.command, step.args);
       if (!(await this.lands(step, before, cx))) {
         await this.recover(ran, step, cx);
         return;
       }
       ran.push(step);
+      if (!(await this.keepBesideAnchor(step, ran, cx))) return;
       const after = panes();
       this.remember(remembered(this.chats, step, before, after));
       const focus = focusAfter(step, before, after);
       if (focus !== undefined) run(focus.command, focus.args);
     }
+  }
+
+  /**
+   * Waits for a focus step to show in the app's focus, for at most a second: a keep places the terminal by focus, so the
+   * step before it must have taken. A focus that does not show in time does not stop the toggle, and a step that names
+   * its own target has no focus to wait for.
+   *
+   * @param {Step | undefined} step - The step that ran before the keep; none to wait for when undefined.
+   * @param {AsyncContext} cx - The context that waits between looks at the focus.
+   */
+  private async focusShows(step: Step | undefined, cx: AsyncContext): Promise<void> {
+    for (let waited = 0; step !== undefined && !focusShown(step, focusNow()) && waited < FOCUS_TIMEOUT_MS; waited += LAND_POLL_MS) {
+      await cx.sleep(LAND_POLL_MS);
+    }
+  }
+
+  /**
+   * Checks that a keep that landed put the terminal right of the pane it was kept beside, and puts it right when it did
+   * not: the terminal is parked, the anchor pane focused and the terminal kept again, up to twice. A repair step that
+   * never lands gets the recovery any step gets; a keep still misplaced after the repairs stops the toggle with a
+   * warning, leaving the terminal where it is.
+   *
+   * @param {Step} step - The keep that landed.
+   * @param {Step[]} ran - The steps that landed before it; the repair steps are added as they land.
+   * @param {AsyncContext} cx - The context that waits between looks at the pane list.
+   * @returns {Promise<boolean>} True when the terminal is right of its anchor pane; false when the toggle stopped.
+   */
+  private async keepBesideAnchor(step: Step, ran: Step[], cx: AsyncContext): Promise<boolean> {
+    if (step.command !== "terminal.keep") return true;
+    const terminal = step.args.terminal;
+    const anchor = anchorOf(ran);
+    for (let repairs = 0; anchor !== undefined && keepPlacement(terminal, anchor, panes()) === "misplaced"; repairs += 1) {
+      const repair = repairKeep(terminal, anchor, repairs);
+      if ("warning" in repair) {
+        notify({ title: "The chat toggle stopped", body: repair.warning, level: "warning" });
+        return false;
+      }
+      for (const again of repair.steps) {
+        const prior = panes();
+        run(again.command, again.args);
+        if (!(await this.lands(again, prior, cx))) {
+          await this.recover(ran, again, cx);
+          return false;
+        }
+        ran.push(again);
+        await this.focusShows(again, cx);
+      }
+    }
+    return true;
   }
 
   /**

@@ -112,7 +112,7 @@ import { execFileSync } from "node:child_process";
 if (process.env.STUB_BUILD_FAILS) process.exit(1);
 writeFileSync("build-ran", "yes");
 const out = "../../build/agents/mods/";
-for (const f of ["chat/chat/main.js", "chat/look/palette.js", "chat-view/chat-view/main.js", "chat-view/chat-view/state.js", "chat-view/look/palette.js", "usage/usage/main.js", "usage/port/snapshot.js", "usage/reader/read.js"]) {
+for (const f of ["chat/chat/main.js", "chat/look/palette.js", "chat-view/chat-view/main.js", "chat-view/chat-view/state.js", "chat-view/chat/pane-swap.js", "chat-view/look/palette.js", "usage/usage/main.js", "usage/port/snapshot.js", "usage/reader/read.js"]) {
   mkdirSync(out + f.split("/").slice(0, -1).join("/"), { recursive: true });
   writeFileSync(out + f, "built " + f);
 }
@@ -247,6 +247,7 @@ test("with no flag the workspaces, chat, chat-view, usage, editor, editor-files,
   assert.equal(readFileSync(join(home, "mods", "chat", "chat", "main.js"), "utf8"), "built chat/chat/main.js");
   assert.equal(readFileSync(join(home, "mods", "chat", "look", "palette.js"), "utf8"), "built chat/look/palette.js");
   assert.equal(readFileSync(join(home, "mods", "chat-view", "chat-view", "state.js"), "utf8"), "built chat-view/chat-view/state.js");
+  assert.equal(readFileSync(join(home, "mods", "chat-view", "chat", "pane-swap.js"), "utf8"), "built chat-view/chat/pane-swap.js");
   assert.ok(existsSync(join(home, "mods", "chat", "message-square.svg")));
   assert.ok(existsSync(join(home, "mods", "chat-view", "bot.svg")));
   assert.ok(existsSync(join(home, "mods", "chat", "mod.json")));
@@ -915,7 +916,7 @@ test("a copy without the editor sources or its built output is refused before an
 });
 
 // The build output the agents plugin's mods load: each mod's entry module and the modules it imports.
-const agentsBuildOutput = ["chat/chat/main.js", "chat/look/palette.js", "chat-view/chat-view/main.js", "chat-view/chat-view/state.js", "chat-view/look/palette.js", "usage/usage/main.js", "usage/port/snapshot.js", "usage/reader/read.js"];
+const agentsBuildOutput = ["chat/chat/main.js", "chat/look/palette.js", "chat-view/chat-view/main.js", "chat-view/chat-view/state.js", "chat-view/chat/pane-swap.js", "chat-view/look/palette.js", "usage/usage/main.js", "usage/port/snapshot.js", "usage/reader/read.js"];
 
 for (const missing of agentsBuildOutput) {
   test(`a copy without the agents sources whose built ${missing} is missing is refused before any copy, naming it`, () => {

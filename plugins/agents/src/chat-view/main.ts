@@ -8,6 +8,7 @@ import { agents, appHome, exec, hc, knownAgents, panes, pickFiles, props, readTe
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, PULSE } from "../look/motion.ts";
 import { Palette } from "../look/palette.ts";
 import { createHelperRunners } from "../helper/runner.ts";
+import { backCommand } from "../chat/pane-swap.ts";
 import { adapterChooser } from "./adapters.ts";
 import { Arrivals } from "./arrivals.ts";
 import { fileSize } from "./attachments.ts";
@@ -572,11 +573,20 @@ export default class ChatView extends View {
     return status === "working" ? dot.loop("opacity", PULSE) : dot;
   }
 
+  /**
+   * Asks the chat toggle to turn this chat pane back into its terminal. The command names the terminal, since the pane
+   * that has the focus when the click lands is not always this one; a chat pane whose props name no terminal does nothing.
+   * The command is the one `backCommand` in `chat/pane-swap.ts` builds and the toggle reads with `backTerminalOf`.
+   */
+  private turnBackToTerminal(): void {
+    if (this.terminal !== undefined) run(backCommand(this.terminal));
+  }
+
   private terminalButton(state: ChatState, palette: Palette, top: number): Element {
     return h_flex().id("chat-terminal").h(BUTTON_HEIGHT).px(12).gap(6).mt(top).items_center().rounded_full().cursor_pointer()
       .bg(palette.get("raised")).text_color(palette.get("foreground"))
       .hover(style => style.bg(palette.get("hover")))
-      .on_click(() => run("chat.toggle"))
+      .on_click(() => this.turnBackToTerminal())
       .child(svg("mods/chat-view/square-terminal.svg").size(14).text_color(palette.get("muted")))
       .child(div().text_size(LABEL_TEXT).font_medium().child(state.action));
   }
