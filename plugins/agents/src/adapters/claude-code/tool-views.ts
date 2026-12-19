@@ -4,9 +4,9 @@
 // That record is parsed when its line is read into only the fields a view uses (`recordOf`), so a file's content
 // that Claude Code keeps in it (a Read's file, an Edit's original file) is never held. Every field is checked before
 // it is used; one of the wrong shape leaves the view to the input.
-import type { DiffHunk, DiffLine, DiffOp, ElidedPart, TextPart, ToolResult, ToolView } from "../../port/conversation.ts";
-
-type Fields = Readonly<Record<string, unknown>>;
+import type { DiffHunk, DiffLine, DiffOp, TextPart, ToolResult, ToolView } from "../../port/conversation.ts";
+import { diffLines, partLines, partOf } from "../content-parts.ts";
+import { isFields, isWhole, nameOf, type Fields } from "../record-fields.ts";
 
 /** A tool call as the view is read from it. */
 export type ToolCall = { name: string; input: Fields };
@@ -47,31 +47,6 @@ const PATCH_OPS: ReadonlyMap<string, DiffOp> = new Map([
 /** The mark jsdiff writes for a line that ends the file with no line break; it is not a line of the file. */
 const NO_NEWLINE_MARK = "\\";
 
-const isFields = (value: unknown): value is Fields => typeof value === "object" && value !== null && !Array.isArray(value);
-const isWhole = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-const nameOf = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined);
-
-const isElided = (value: unknown): value is ElidedPart =>
-  isFields(value) && value.kind === "elided" && isWhole(value.line) && isWhole(value.start) && isWhole(value.end) && isWhole(value.bytes);
-
-/** A string of a call's input or record, or the part the helper left out in its place; undefined for any other value. */
-function partOf(value: unknown): TextPart | undefined {
-  if (typeof value === "string") return { kind: "text", text: value };
-  return isElided(value) ? value : undefined;
-}
-
-/** The lines of a text; the line break that ends the last line starts no line of its own. */
-function linesOf(text: string): string[] {
-  if (text === "") return [];
-  const lines = text.split(/\r?\n/);
-  if (lines.at(-1) === "") lines.pop();
-  return lines;
-}
-
-/** The lines of a part, each as a part of its own; a part the helper left out is one line. */
-const partLines = (part: TextPart): TextPart[] => (part.kind === "text" ? linesOf(part.text).map(text => ({ kind: "text", text })) : [part]);
-
-const diffLines = (op: DiffOp, part: TextPart): DiffLine[] => partLines(part).map(text => ({ op, text }));
 
 /** One line of a patch as a diff line; "skip" for the no-line-break mark, undefined for a line of the wrong shape. */
 function patchLine(value: unknown): DiffLine | "skip" | undefined {

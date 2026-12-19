@@ -7,21 +7,10 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, terminals, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, appHome, readTextFile, writeTextFile, notify, nextCommand, pickFolder } from "herdr";
+import { spaces, machines, terminals, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, appHome, readTextFile, writeTextFile, notify, nextCommand, pickFolder } from "herdr";
 import { FOLDER_PICKER_BUTTON, FOLDER_SPACE_REQUEST_KEY, isNewWindowRequest, newSpaceIsLocal, newSpaceOffersFolder, newSpacePopupHeight, FOCUS_KEY, focusReady, firstListedSpace, storeHome, storePaths, machineOf, unplacedTerminals, visibleSpaces, activeWorkspace, sidebarMachines, newSpaceStep, addTarget, placeLabelArgs, settledStore, spaceListState, showsCoreRow, sidebarSections, arrangeRows, machineFoldKey, foldedAway, spaceGroup, moveToGroup, updateStore, spaceCardFooter, badgeFill } from "./lib.js";
 import { followWorkspaceStore, openWorkspaceDialog } from "./switcher.js";
-
-function find(node, id) {
-  if (node?.id === id) return node;
-  for (const child of node?.children ?? []) {
-    const found = find(child, id);
-    if (found) return found;
-  }
-  return null;
-}
-
-// The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
-const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
+import { narrow } from "./sidebar.js";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
