@@ -12,11 +12,12 @@ sh test/agents/run.sh pane       # no agent: whether a mod pane can take a termi
 sh test/agents/run.sh send       # how long hc send to Claude Code takes idle, over a typed draft and while it works; send/
 sh test/agents/run.sh image      # which paths a mod's image() draws, how a mod writes a picture there, how one reaches it from another machine, and what Pi and OpenCode keep of an image; image/
 sh test/agents/run.sh effect     # whether a mod bundled with Effect 4 loads and runs its timers, retry, interruption, semaphore and Schema; effect/
+sh test/agents/run.sh host-probe  # whether a zero-size layout block runs a mod's view and timer with no pane open, and whether copies share module state; host-probe/
 sh test/agents/run.sh subagents  # no Herdr: where Claude Code writes each sub-agent's conversation, how the parent names it and how its file grows; subagents/
 ```
 
 Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcripts/` and `shots/`; `pane/` for the
-`pane` mode, `send/` for the `send` mode, `image/` for the `image` mode, `effect/` for the `effect` mode, `subagents/`
+`pane` mode, `send/` for the `send` mode, `image/` for the `image` mode, `effect/` for the `effect` mode, `host-probe/` for the `host-probe` mode, `subagents/`
 for the `subagents` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
 give each its own `AGENTS_OUT` so their output does not mix.
 
@@ -602,6 +603,23 @@ two logs, or their `build:` and `bundle:` lines, as named:
   refuses without the computed-key rewrite).
 - Q8: the probe's element shows the line an Effect computed, `Effect computed 6 x 7 = 42`, on a magenta background that
   covers 43,471 px of `effect/shots/q8-result.png` in both runs.
+
+## The host-block probe
+
+`run.sh host-probe` asks, in Herdr 0.1.21, two things about copies of one mod: whether a layout block that names a mod with
+a prop and has no size runs that mod's view and its own `cx.timer.every` with no pane of the mod open, and whether such a
+copy and the mod's pane copies share module state while they are alive together. `host-probe.sh` installs this checkout's
+Workspaces layout into a scratch app home with one extra block at the end of the root's children (`{"id":"probe-host",
+"type":"block","content":{"mod":"host-probe","props":{"role":"host"}},"size":{"px":0}}`; the checkout's layout file is not
+touched) and the plain-JavaScript probe mod (`host-probe/main.js`, no build), which keeps a counter, an object made at load
+and a list of live copies in its module and logs each copy's start, its 250 ms ticks and its `localStorage` keys. The run
+prints one `Qn:` line per question: Q1 the block's copy starts with `props().role === "host"` and ticks for 60 s with no
+other copy open, per 10 s (when `px: 0` starts no copy, the app restarts with `px: 1` and the line says so); Q2 two pane
+copies opened at once see each other's entry and the same load-time object, and the block's copy sees both; Q3 the block's
+copy still ticks for 30 s after both pane copies close; Q4 it still ticks after a new space and a new tab are focused; Q5
+whether `localStorage` is shared between copies; Q6 whether the block takes visible space (pixels of its magenta colour in
+two shots). The records are in `host-probe/probe.log`, the run's log in `host-probe/host-probe.log`, the shots in
+`host-probe/shots`. The run exits 1 only when the harness's own setup breaks, whatever Herdr answers.
 
 ## Fake model server: the candidates
 
