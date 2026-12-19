@@ -13,6 +13,7 @@ import type { Palette } from "../look/palette.ts";
 import type { ImageReference } from "../port/conversation.ts";
 import { openBox, openRoom, thumbnailBox, type ImageSize } from "./image-size.ts";
 import { imageKey, type ImageState } from "./images.ts";
+import type { PendingMessage } from "./pending.ts";
 import { imageLabel, type Disclosure, type FoldedRow, type NoticeRow, type PersonRow, type ChatRow, type ToolCallRow, type ToolGroupRow, type TurnRows, type WorkedRow, type AgentTextRow } from "./rows.ts";
 import { INDENT as RESULT_IMAGE_INDENT, RAN, TOOL_TEXT, drawEdit, drawToolCall } from "./draw-tools.ts";
 
@@ -28,6 +29,7 @@ const LABEL_TEXT = 12;
 const SMALL_TEXT = 11;
 const BUBBLE_RADIUS = 18;
 const BUBBLE_FREE_SIDE = 48;
+const PENDING_LABEL = "Sending…";
 const TOOL_ROW_HEIGHT = 32;
 const WORKED_ROW_HEIGHT = 28;
 const ICON = 14;
@@ -134,6 +136,20 @@ function person(env: DrawEnv, row: PersonRow): Element {
     .child(div().text_size(BODY_TEXT).child(row.text))
     .children(images(env, row.images, BUBBLE_INSET));
   return h_flex().w_full().pl(BUBBLE_FREE_SIDE).justify_end().child(bubble);
+}
+
+/**
+ * A message just sent that the transcript does not hold yet: the person's bubble with its text in the muted color, the
+ * names of the files that went with it, and "Sending…" under it, in the column of a turn at the end of the conversation.
+ * The bubble's id is the message's own, which stays while it is pending whatever lands before it.
+ */
+export function drawPending(env: DrawEnv, message: PendingMessage): Element {
+  const bubble = v_flex().max_w("100%").gap(SPACE.small - SPACE.hair).px(SPACE.large - SPACE.hair).py(SPACE.small + SPACE.hair).rounded(BUBBLE_RADIUS).bg(env.palette.get("raised"))
+    .child(div().text_size(BODY_TEXT).text_color(env.palette.get("muted")).child(message.text))
+    .children(message.files.length === 0 ? [] : [muted(env, message.files.join(", "), SMALL_TEXT)]);
+  const sending = v_flex().items_end().gap(SPACE.hair).max_w("100%").child(bubble).child(muted(env, PENDING_LABEL, SMALL_TEXT));
+  return v_flex().id(`pending-message-${message.id}`).w_full().max_w(CONTENT_WIDTH)
+    .child(h_flex().w_full().pl(BUBBLE_FREE_SIDE).justify_end().child(sending));
 }
 
 function agentText(row: AgentTextRow): Element {
