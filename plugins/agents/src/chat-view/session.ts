@@ -417,14 +417,12 @@ export class ChatSession {
   /** Reads the transcript's first window, then waits for what the agent writes, for as long as `follower` is the one followed. */
   private async run(follower: TranscriptFollower): Promise<void> {
     const trouble: Trouble = { failures: 0, since: undefined };
-    let first = true;
-    for (;;) {
+    for (let first = true; this.follower === follower; first = false) {
       const startedAt = this.deps.clock.now();
       const heard = await this.listen(follower, first);
-      first = false;
-      if (this.follower !== follower) return;
-      if (!(await this.react(heard, startedAt, trouble))) return;
-      if (this.follower !== follower) return;
+      const pause = this.follower === follower ? this.react(heard, startedAt, trouble) : undefined;
+      if (pause === undefined) return;
+      if (pause > 0) await this.deps.clock.sleep(pause);
     }
   }
 
@@ -436,31 +434,29 @@ export class ChatSession {
   /**
    * Takes what the follower answered: lines go to the conversation, idle and failed answers wait before the next call.
    *
-   * @returns {Promise<boolean>} False when the follower will answer no more, so the loop ends.
+   * @returns {number | undefined} The wait before the next call in milliseconds; undefined when the follower will answer no more.
    */
-  private async react(heard: Heard, startedAt: number, trouble: Trouble): Promise<boolean> {
+  private react(heard: Heard, startedAt: number, trouble: Trouble): number | undefined {
     switch (heard.kind) {
       case "lines":
         trouble.failures = 0;
         trouble.since = undefined;
         this.take(heard.lines, heard.reset);
-        return true;
+        return 0;
       case "idle":
-        await this.pace(startedAt, IDLE_FLOOR_MS);
-        return true;
+        return this.pace(startedAt, IDLE_FLOOR_MS);
       case "failed":
       case "unsupported":
         trouble.failures += 1;
         trouble.since ??= this.deps.clock.now();
         this.showTrouble(heard.kind === "unsupported" ? undefined : heard.message, this.deps.clock.now() - trouble.since);
-        await this.pace(startedAt, backoffAfter(trouble.failures));
-        return true;
+        return this.pace(startedAt, backoffAfter(trouble.failures));
       case "refused":
         this.stop(heard.reason);
-        return false;
+        return undefined;
       case "closed":
         this.stop("the reader closed it");
-        return false;
+        return undefined;
     }
   }
 
@@ -473,10 +469,9 @@ export class ChatSession {
     }
   }
 
-  /** Waits until `minimum` has passed since `startedAt`; no wait when the call itself took that long. */
-  private async pace(startedAt: number, minimum: number): Promise<void> {
-    const remaining = minimum - (this.deps.clock.now() - startedAt);
-    if (remaining > 0) await this.deps.clock.sleep(remaining);
+  /** How long until `minimum` has passed since `startedAt`, in milliseconds; none when the call itself took that long. */
+  private pace(startedAt: number, minimum: number): number {
+    return Math.max(0, minimum - (this.deps.clock.now() - startedAt));
   }
 
   private take(lines: readonly FollowLine[], reset: boolean): void {
