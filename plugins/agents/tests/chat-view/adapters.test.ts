@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { adapterChooser } from "../../src/chat-view/adapters.ts";
 import type { HelperRun, HelperRunner, HelperRunners, HelperTarget } from "../../src/helper/runner.ts";
+import type { Exec } from "../../src/reader/read.ts";
 
 // The adapter the chat view chooses for the program Herdr detects in a terminal, driven through the real binder,
 // follower and conversation with a fake of the helper's runner.
@@ -26,16 +27,19 @@ function fakeRunners(answer: (args: string[]) => HelperRun): { runners: HelperRu
 
 const clock = { now: () => 0, sleep: () => Promise.resolve() };
 
+/** An exec for the tests that never run a program. */
+const noExec: Exec = () => Promise.reject(new Error("no program was expected to run"));
+
 describe("the adapter the chat view chooses", () => {
   it("reads Claude Code by the program key Herdr detects, and no other program", () => {
-    const choose = adapterChooser(fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners, clock);
+    const choose = adapterChooser(fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners, clock, noExec);
     assert.notEqual(choose("claude"), undefined);
     for (const key of ["", "shell", "pi", "opencode", "program"]) assert.equal(choose(key), undefined, key);
   });
 
   it("binds a Claude Code terminal through the helper of its machine", async () => {
     const { runners, runs } = fakeRunners(() => ({ kind: "ran", code: 0, stdout: `${SESSION}\n${TRANSCRIPT}\n`, stderr: "" }));
-    const adapter = adapterChooser(runners, clock)("claude");
+    const adapter = adapterChooser(runners, clock, noExec)("claude");
     const foreground = { pid: 4242, name: "claude", argv: ["claude"] };
     const binding = await adapter?.bind({ terminal: "box/t3", machine: "box", local: false, foreground, turn: 1 });
     assert.deepEqual(binding, { kind: "bound", agent: "claude-code", sessionId: SESSION, transcript: TRANSCRIPT });
@@ -44,7 +48,7 @@ describe("the adapter the chat view chooses", () => {
 
   it("keeps a terminal's binding until the session forgets the terminal", async () => {
     const { runners, runs } = fakeRunners(() => ({ kind: "ran", code: 0, stdout: `${SESSION}\n${TRANSCRIPT}\n`, stderr: "" }));
-    const adapter = adapterChooser(runners, clock)("claude");
+    const adapter = adapterChooser(runners, clock, noExec)("claude");
     const terminal = { terminal: "t3", machine: null, local: true, foreground: { pid: 4242, name: "claude", argv: ["claude"] }, turn: 1 };
     await adapter?.bind(terminal);
     await adapter?.bind(terminal);
@@ -56,7 +60,7 @@ describe("the adapter the chat view chooses", () => {
 
   it("follows the transcript through the helper of the terminal's machine", async () => {
     const { runners, runs } = fakeRunners(() => ({ kind: "ran", code: 0, stdout: "F\t0\t0\t0\t0\t\t801:1a2b3c\n", stderr: "" }));
-    const adapter = adapterChooser(runners, clock)("claude");
+    const adapter = adapterChooser(runners, clock, noExec)("claude");
     const follower = adapter?.follow({ terminal: "t3", machine: null, local: true }, TRANSCRIPT);
     const opened = await follower?.open();
     follower?.close();
@@ -66,7 +70,30 @@ describe("the adapter the chat view chooses", () => {
   });
 
   it("makes a conversation with no turns, for the first lines to be fed to", () => {
-    const adapter = adapterChooser(fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners, clock)("claude");
+    const adapter = adapterChooser(fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners, clock, noExec)("claude");
     assert.deepEqual(adapter?.newConversation().turns(), []);
+  });
+
+  it("asks Claude Code for its commands through the exec of the agent's machine, in its folder and config root", async () => {
+    const calls: { command: string; args: string[]; on: string | null | undefined }[] = [];
+    const stdout = JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: "commands", response: { commands: [{ name: "compact", description: "Free up context" }] } } });
+    const exec: Exec = async (command, args = [], options) => {
+      calls.push({ command, args, on: options?.on });
+      return { code: 0, stdout: `${stdout}\n`, stderr: "" };
+    };
+    const adapter = adapterChooser(fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners, clock, exec)("claude");
+    const foreground = { pid: 4242, name: "claude", argv: ["claude"], cwd: "/work" };
+    const answer = await adapter?.commands({ on: "box", folder: "/work", foreground, transcript: TRANSCRIPT });
+    assert.deepEqual(answer, { kind: "commands", commands: [{ name: "compact", description: "Free up context" }] });
+    assert.equal(calls.length, 1);
+    assert.deepEqual([calls[0]?.command, calls[0]?.on], ["sh", "box"]);
+    assert.deepEqual(calls[0]?.args.slice(2, 6), ["claude-commands", "/work", "/home/me/.claude", "claude"]);
+  });
+
+  it("answers why the commands could not be read when Claude Code gives none", async () => {
+    const exec: Exec = async () => ({ code: 1, stdout: "", stderr: "not signed in" });
+    const adapter = adapterChooser(fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners, clock, exec)("claude");
+    const answer = await adapter?.commands({ on: null, folder: "/work", foreground: null });
+    assert.deepEqual(answer, { kind: "unknown", reason: "Claude Code exited with 1 and no answer: not signed in" });
   });
 });

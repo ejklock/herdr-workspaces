@@ -1,17 +1,47 @@
 // Draws the chat's input card with gpui-kit: one rounded card under the conversation with the agent's status line on
 // top, a chip for each attached file, the text field, and under it the attach and shell-mode buttons and the round send
-// button, which becomes Stop while the agent works. Files dropped on the card are attached. It holds no state of its
-// own: the view passes in what the composer says and what to do when a button is pressed.
+// button, which becomes Stop while the agent works; between the left buttons and the send button sits the prompt line
+// (folder, git branch and account email). Files dropped on the card are attached. Above the card, while the
+// completion menu is open, the menu's rows. It holds no state of its own: the view passes in what the composer and the
+// menu say and what to do when a button is pressed, a row is clicked or the menu's key is pressed.
 import { div, svg } from "gpui-kit";
-import type { Context, Element } from "gpui-kit";
+import type { Context, Element, FocusHandle } from "gpui-kit";
 import { Button, Textarea, h_flex, v_flex } from "gpui-base";
 import type { TextareaState } from "gpui-base";
 import { ENTER, PULSE } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
 import { sizeLabel, type Attachment } from "./attachments.ts";
+import type { MenuKey, MenuRow, MenuView } from "./completion-menu.ts";
 import type { Card } from "./composer.ts";
 import { CONTENT_WIDTH } from "./draw.ts";
+import { promptLine } from "./prompt-line.ts";
 import type { Status } from "./state.ts";
+
+/**
+ * The key context the field's wrapper takes while the completion menu is open. The menu's keys are bound to it, so
+ * they reach the menu before the text field acts on them; with the menu closed the context is absent and no key is
+ * taken.
+ */
+export const MENU_CONTEXT = "ChatCompletionMenu";
+
+/** The action each key of the open menu dispatches. */
+export const MENU_ACTIONS: Readonly<Record<MenuKey, string>> = {
+  up: "chat-completion-menu.up",
+  down: "chat-completion-menu.down",
+  tab: "chat-completion-menu.tab",
+  escape: "chat-completion-menu.escape",
+  enter: "chat-completion-menu.enter",
+};
+
+/**
+ * The key bindings that route the menu's keys: each is live only for the text field (`Input`, the context of its own
+ * bindings of these keys) inside the open menu's context, and a binding in a deeper context wins over the field's.
+ */
+export const MENU_BINDINGS: readonly { keystroke: string; action: string; context: string }[] = (Object.keys(MENU_ACTIONS) as MenuKey[]).map(key => ({
+  keystroke: key,
+  action: MENU_ACTIONS[key],
+  context: `${MENU_CONTEXT} > Input`,
+}));
 
 /** The most rows the field grows to before it scrolls. */
 export const FIELD_MAX_ROWS = 8;
@@ -29,6 +59,11 @@ const CHIP_RADIUS = 12;
 const CHIP_ICON_BOX = 36;
 const CHIP_NAME_WIDTH = 150;
 const REMOVE_SIZE = 20;
+const MENU_RADIUS = CARD_RADIUS - 4;
+const MENU_PADDING = 6;
+const MENU_ROW_HEIGHT = 30;
+const MENU_ROW_RADIUS = 10;
+const MENU_ROW_PADDING = 10;
 
 /** What the view gives the drawing: the field's state, what the composer says about the terminal and what a press does. */
 export type CardEnv = {
@@ -41,6 +76,12 @@ export type CardEnv = {
   permissionLabel: string | undefined;
   /** The git branch of the terminal's folder; null when it is in none. */
   branch: string | null;
+  /** The folder the agent works in; undefined when it is not known. */
+  folder: string | undefined;
+  /** The signed-in account's email; undefined when it is not known. */
+  email: string | undefined;
+  /** The code font's family for the prompt line; empty for the app's own font. */
+  mono: string;
   /** Pressed on Send or Stop. */
   press(cx: Context): void;
   /** Pressed on the shell-mode button. */
@@ -51,6 +92,14 @@ export type CardEnv = {
   detach(path: string, cx: Context): void;
   /** Files were dropped on the card: their absolute paths. */
   drop(paths: string[], cx: Context): void;
+  /** What the completion menu shows above the card. */
+  menu: MenuView;
+  /** The focus handle of the field's wrapper, which carries the menu's key context. */
+  menuFocus: FocusHandle;
+  /** One of the menu's keys was pressed in the field while the menu is open. */
+  menuKey(key: MenuKey, cx: Context): void;
+  /** A row of the menu was clicked: its index among the rows in view. */
+  pickRow(index: number, cx: Context): void;
 };
 
 /** A thin vertical line between two parts of the status line. */
@@ -64,22 +113,32 @@ function stateLabel({ palette, card, status }: CardEnv): Element {
     .child(div().text_size(LABEL_TEXT).font_medium().text_color(palette.get(status ?? "idle")).child(card.state));
 }
 
-/** The status line: the agent's state, the permission label when there is one, the shell-mode mark and the branch. */
+/** The status line: the agent's state, the permission label when there is one and the shell-mode mark. */
 function statusLine(env: CardEnv): Element {
-  const { palette, card, branch } = env;
+  const { palette, card } = env;
   const permission = env.permissionLabel;
   const parts: Element[] = [stateLabel(env)];
   if (permission !== undefined) parts.push(divider(palette), div().text_size(LABEL_TEXT).font_medium().text_color(palette.get("accent")).child(permission));
   if (card.shell) parts.push(divider(palette), div().text_size(LABEL_TEXT).font_medium().text_color(palette.get("accent")).child("Shell mode"));
-  if (branch !== null) {
-    parts.push(
-      divider(palette),
-      h_flex().min_w(0).items_center().gap(5)
-        .child(svg("mods/chat-view/git-branch.svg").size(13).flex_shrink_0().text_color(palette.get("muted")))
-        .child(div().min_w(0).truncate().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(branch)),
-    );
-  }
   return h_flex().w_full().min_w(0).items_center().gap(10).children(parts);
+}
+
+/**
+ * The prompt line, in the look of a shell prompt: the arrow, the agent's folder, `git:(branch)` and the account's email,
+ * each in its theme color. It takes the room between the left buttons and the send button, and a line longer than that
+ * is cut at its end, so it never pushes a button.
+ */
+function promptRow(env: CardEnv): Element {
+  const { palette, mono } = env;
+  const words = promptLine({ folder: env.folder, branch: env.branch, email: env.email }).map(word =>
+    h_flex().flex_shrink_0().items_center().children(
+      word.map(run => {
+        const text = div().whitespace_nowrap().text_size(LABEL_TEXT).text_color(palette.get(run.color)).child(run.text);
+        return mono === "" ? text : text.font_family(mono);
+      }),
+    ),
+  );
+  return h_flex().id("chat-card-prompt").flex_1().min_w(0).overflow_hidden().items_center().gap(8).children(words);
 }
 
 /** The lines under the status line that say why the last press failed, why a file was left out and why the card cannot send; none when all is well. */
@@ -159,25 +218,83 @@ function sendButton(env: CardEnv): Element {
   return card.enabled ? button.cursor_pointer().on_click((_event, cx) => env.press(cx)) : button;
 }
 
+/** A description on one line: its line breaks and runs of spaces become single spaces. */
+const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+/** The content of a row: a command's name, what it takes and what it does, or a file's name and the folder it is in. */
+function rowContent(env: CardEnv, row: MenuRow): Element[] {
+  const { palette } = env;
+  const parts: Element[] = [];
+  if (row.kind === "command") {
+    parts.push(div().flex_shrink_0().text_size(BODY_TEXT).font_medium().child(`/${row.name}`));
+    if (row.argumentHint !== undefined) parts.push(div().flex_shrink_0().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(oneLine(row.argumentHint)));
+    if (row.description !== undefined) parts.push(div().flex_1().min_w(0).truncate().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(oneLine(row.description)));
+    return parts;
+  }
+  parts.push(div().flex_shrink_0().text_size(BODY_TEXT).child(row.name));
+  if (row.folder !== "") parts.push(div().flex_1().min_w(0).truncate().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(row.folder));
+  return parts;
+}
+
+/** One row of the menu, a button named for a screen reader by what it picks; the highlighted one takes the theme's selected color. */
+function menuRow(env: CardEnv, row: MenuRow, index: number, highlighted: boolean): Element {
+  const { palette } = env;
+  return Button.new(`chat-menu-row-${index}`).w_full().h(MENU_ROW_HEIGHT).px(MENU_ROW_PADDING).flex().flex_row().gap(8).items_center().flex_shrink_0().rounded(MENU_ROW_RADIUS)
+    .selected(highlighted).accessibility_label(row.kind === "command" ? `/${row.name}` : row.path)
+    .cursor_pointer().bg(highlighted ? palette.get("selected") : palette.get("raised"))
+    .hover(style => style.bg(palette.get("hover")))
+    .on_click((_event, cx) => env.pickRow(index, cx))
+    .children(rowContent(env, row));
+}
+
+/**
+ * The completion menu, above the card and as wide as it: up to eight rows, or one line that says why there is none.
+ * Nothing while the menu is closed.
+ */
+function menuBox(env: CardEnv): Element[] {
+  const { palette, menu } = env;
+  if (menu.kind === "closed") return [];
+  const content: Element[] =
+    menu.kind === "message"
+      ? [div().id("chat-menu-message").h(MENU_ROW_HEIGHT).px(MENU_ROW_PADDING).flex().items_center().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(oneLine(menu.text))]
+      : menu.rows.map((row, index) => menuRow(env, row, index, index === menu.highlighted));
+  return [
+    v_flex().id("chat-menu").w_full().max_w(CONTENT_WIDTH).mb(6).p(MENU_PADDING).rounded(MENU_RADIUS)
+      .bg(palette.get("raised")).border(1).border_color(palette.get("border")).children(content),
+  ];
+}
+
+/**
+ * The text field in a wrapper that, while the menu is open, takes the menu's key context and handles its actions, so
+ * ↑, ↓, Tab, Escape and Enter reach the menu before the field.
+ */
+function fieldBox(env: CardEnv): Element {
+  const { palette, menu } = env;
+  const wrapper = div().id("chat-field").w_full().track_focus(env.menuFocus).when(menu.kind !== "closed", element => element.key_context(MENU_CONTEXT));
+  for (const key of Object.keys(MENU_ACTIONS) as MenuKey[]) wrapper.on_action(MENU_ACTIONS[key], (_event, cx) => env.menuKey(key, cx));
+  return wrapper.child(Textarea.new(env.field).w_full().text_size(BODY_TEXT).text_color(palette.get("foreground")));
+}
+
 /**
  * The input card.
  *
- * @param {CardEnv} env - The field, the composer's card for the terminal, the agent's status, permission label and branch, and what each press and a drop do.
- * @returns {Element} The card, to be placed as the last child of the chat's column.
+ * @param {CardEnv} env - The field, the composer's card for the terminal, the agent's status and permission label, the prompt line's folder, branch and email, the completion menu, and what each press, a click on a row and a drop do.
+ * @returns {Element} The card, to be placed as the last child of the chat's column; the menu is its first child, above its body.
  */
 export function drawCard(env: CardEnv): Element {
   const { palette } = env;
-  return v_flex().id("chat-card").w_full().flex_shrink_0().items_center().px(CARD_PADDING + 2).pb(CARD_PADDING + 2).pt(4).child(
+  return v_flex().id("chat-card").w_full().flex_shrink_0().items_center().px(CARD_PADDING + 2).pb(CARD_PADDING + 2).pt(4).children(menuBox(env)).child(
     v_flex().id("chat-card-body").w_full().max_w(CONTENT_WIDTH).gap(8).p(CARD_PADDING).rounded(CARD_RADIUS)
       .bg(palette.get("raised")).border(1).border_color(palette.get("border"))
       .on_drop(({ paths }, cx) => env.drop(paths, cx))
       .child(statusLine(env))
       .children(note(env))
       .children(chips(env))
-      .child(Textarea.new(env.field).w_full().text_size(BODY_TEXT).text_color(palette.get("foreground")))
+      .child(fieldBox(env))
       .child(
-        h_flex().w_full().items_center().justify_between()
-          .child(h_flex().items_center().gap(8).child(attachButton(env)).child(shellButton(env)))
+        h_flex().w_full().items_center().gap(12)
+          .child(h_flex().flex_shrink_0().items_center().gap(8).child(attachButton(env)).child(shellButton(env)))
+          .child(promptRow(env))
           .child(sendButton(env)),
       ),
   );

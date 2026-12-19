@@ -53,3 +53,4 @@
 * [0045 — A click on a commit lists its files and each opens its diff](0045-a-click-on-a-commit-lists-its-files-and-each-opens-its-diff.md) - closed
 * [0047 — One command prepares and tags a release](0047-one-command-prepares-and-tags-a-release.md) - closed
 * [0048 — The chat toggle is a Button an accessibility test finds by its name](0048-the-chat-toggle-is-a-button-an-accessibility-test-finds-by-its-name.md) - closed
+* [0049 — Composer completes the agent's commands and files](0049-composer-completes-the-agent-s-commands-and-files.md) - closed

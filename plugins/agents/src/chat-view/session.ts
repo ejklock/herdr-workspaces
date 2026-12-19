@@ -6,8 +6,11 @@ import type { BindableTerminal, Binding } from "../bind/bind.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "../follow/follow.ts";
 import type { Foreground } from "../adapters/claude-code/recognize.ts";
 import { UNSUPPORTED_MESSAGE, type HelperTarget } from "../helper/runner.ts";
-import type { ConversationSource, Turn } from "../port/conversation.ts";
+import type { CommandsAnswer, ConversationSource, FilesAnswer, Turn } from "../port/conversation.ts";
+import type { CommandsTarget } from "../adapters/claude-code/commands.ts";
 import type { FollowLine } from "../follow/records.ts";
+import type { Exec } from "../reader/read.ts";
+import { listFolderFiles } from "./folder-files.ts";
 
 /** What the session needs from the agent in a terminal: its binder, its follower and its conversation. */
 export type SessionAdapter = {
@@ -17,6 +20,8 @@ export type SessionAdapter = {
   /** Drops what is kept of a terminal that closed. */
   forget(terminal: string): void;
   follow(target: HelperTarget, transcript: string): TranscriptFollower;
+  /** The agent's commands, asked of the agent on its machine in its folder; never rejects. */
+  commands(target: CommandsTarget): Promise<CommandsAnswer>;
 };
 
 /** What the session reaches outside the process through. */
@@ -25,6 +30,8 @@ export type SessionDeps = {
   hc(args: string[]): Promise<{ code: number; stdout: string; stderr: string }>;
   /** The adapter for the program Herdr names by its key; undefined for a program the chat cannot read. */
   adapterFor(programKey: string): SessionAdapter | undefined;
+  /** Herdr's `exec`, which lists the shown terminal's folder on its machine. */
+  exec: Exec;
   clock: Clock;
   /** Called when what `state()` says changed because of something that finished; never from `observe` itself. */
   changed(): void;
@@ -101,6 +108,17 @@ function foregroundOf(value: unknown): Foreground {
   return typeof cwd === "string" || cwd === null ? { ...found, cwd } : found;
 }
 
+/** Where an agent works: the machine to run on (null for this computer), its folder there and its foreground process; or why that is not known. */
+type Place = { kind: "at"; on: string | null; folder: string; foreground: Foreground } | { kind: "nowhere"; reason: string };
+
+/** Where the shown terminal's agent works, from what `hc get` last said about it. */
+function placeOf(shown: ShownTerminal, described: { foreground: Foreground } | undefined): Place {
+  if (described === undefined) return { kind: "nowhere", reason: "the terminal is not described yet" };
+  const folder = described.foreground?.cwd;
+  if (typeof folder !== "string" || folder === "") return { kind: "nowhere", reason: "the terminal's folder is not known" };
+  return { kind: "at", on: shown.local ? null : shown.machine, folder, foreground: described.foreground };
+}
+
 /** What `hc get` says about the terminal, or why it could not. */
 type Described = { kind: "described"; foreground: Foreground; turn: number } | { kind: "failed"; reason: string };
 
@@ -115,7 +133,9 @@ const heardOpen = (answer: OpenAnswer): Heard => (answer.kind === "lines" ? { ki
  * The session asks `hc get` for the terminal only when it is first shown and when its turn changes, however often
  * `observe` is called, binds it, opens one follower on the transcript the binding names and feeds the follower's
  * answers to the conversation. Everything it starts ends when the chat hides, another terminal is shown or the
- * terminal closes.
+ * terminal closes. `commands` and `files` tell the composer's menu what the agent offers, and `folder` tells the card
+ * where the agent works, all from the same description; only `files` of a terminal whose program has no adapter asks
+ * `hc get`, for the folder, when it is called.
  */
 export class ChatSession {
   private readonly deps: SessionDeps;
@@ -130,6 +150,8 @@ export class ChatSession {
   private refreshedTurn: number | undefined;
   private described: { foreground: Foreground; turn: number } | undefined;
   private sessionId: string | undefined;
+  /** The transcript the terminal's binding names, which tells the agent's config root. */
+  private transcript: string | undefined;
   private follower: TranscriptFollower | undefined;
   private conversation: ConversationSource | undefined;
   private loaded = false;
@@ -190,6 +212,60 @@ export class ChatSession {
     this.deps.changed();
   }
 
+  /**
+   * Asks the shown terminal's agent for its commands, through the terminal's adapter, on the agent's machine and in the
+   * folder `hc get` last said it works in. Runs nothing, and says why, when no terminal is shown, its program has no
+   * adapter, `hc get` has not answered about it yet or names no folder for it. Never rejects and never calls `changed`.
+   *
+   * @returns {Promise<CommandsAnswer>} The commands, or the reason they are not known.
+   */
+  async commands(): Promise<CommandsAnswer> {
+    const { shown, adapter, described } = this;
+    if (shown === undefined) return { kind: "unknown", reason: "no terminal is shown" };
+    if (adapter === undefined) return { kind: "unknown", reason: "this terminal's program has no commands to list" };
+    const place = placeOf(shown, described);
+    if (place.kind === "nowhere") return { kind: "unknown", reason: place.reason };
+    const transcript = this.transcript;
+    try {
+      return await adapter.commands({ on: place.on, folder: place.folder, foreground: place.foreground, ...(transcript === undefined ? {} : { transcript }) });
+    } catch (error) {
+      return { kind: "unknown", reason: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  /**
+   * Lists the files of the folder the shown terminal works in, on its machine. The folder is the one `hc get` last said;
+   * for a program with no adapter, which is never asked about otherwise, `hc get` is asked now. Runs nothing, and says
+   * why, when no terminal is shown, `hc get` has not answered about it yet or names no folder for it. Never rejects and
+   * never calls `changed`.
+   *
+   * @returns {Promise<FilesAnswer>} The paths, or the reason they are not known.
+   */
+  async files(): Promise<FilesAnswer> {
+    const shown = this.shown;
+    if (shown === undefined) return { kind: "unknown", reason: "no terminal is shown" };
+    let described = this.described;
+    if (this.adapter === undefined) {
+      const answer = await this.describe(shown);
+      if (answer.kind === "failed") return { kind: "unknown", reason: `hc get ${shown.terminal} failed: ${answer.reason}` };
+      described = { foreground: answer.foreground, turn: answer.turn };
+    }
+    const place = placeOf(shown, described);
+    if (place.kind === "nowhere") return { kind: "unknown", reason: place.reason };
+    return listFolderFiles(this.deps.exec, { on: place.on, folder: place.folder });
+  }
+
+  /**
+   * The folder the shown terminal's agent works in, as `hc get` last said it.
+   *
+   * @returns {string | undefined} The folder's path; undefined when no terminal is shown, it is not described yet or
+   *   the description names no folder.
+   */
+  folder(): string | undefined {
+    const folder = this.described?.foreground?.cwd;
+    return typeof folder === "string" && folder !== "" ? folder : undefined;
+  }
+
   /** @returns {SessionState} What the chat draws now. */
   state(): SessionState {
     if (this.loaded && this.conversation !== undefined) {
@@ -225,6 +301,7 @@ export class ChatSession {
     this.refreshedTurn = undefined;
     this.described = undefined;
     this.sessionId = undefined;
+    this.transcript = undefined;
     this.follower = undefined;
     this.conversation = undefined;
     this.loaded = false;
@@ -315,6 +392,7 @@ export class ChatSession {
     const follower = adapter.follow({ terminal: shown.terminal, machine: shown.machine, local: shown.local }, binding.transcript);
     this.follower = follower;
     this.sessionId = binding.sessionId;
+    this.transcript = binding.transcript;
     this.conversation = adapter.newConversation();
     this.loaded = false;
     this.problem = undefined;

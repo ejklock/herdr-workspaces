@@ -2,7 +2,7 @@
 // follows its transcript and draws the conversation as it grows; for any other agent it names the agent and says what
 // it can show. It never follows the focus, and its life ends with its pane.
 import { View, div, svg } from "gpui-kit";
-import type { Context, AsyncContext, Element } from "gpui-kit";
+import type { Context, AsyncContext, Element, FocusHandle } from "gpui-kit";
 import { ScrollHandle, TextareaState, v_flex, h_flex } from "gpui-base";
 import { agents, appHome, exec, hc, knownAgents, panes, pickFiles, props, readTextFile, run, settings, terminals, theme } from "herdr";
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, PULSE } from "../look/motion.ts";
@@ -11,7 +11,8 @@ import { createHelperRunners } from "../helper/runner.ts";
 import { adapterChooser } from "./adapters.ts";
 import { Arrivals } from "./arrivals.ts";
 import { fileSize } from "./attachments.ts";
-import { drawCard, FIELD_MAX_ROWS } from "./card.ts";
+import { drawCard, FIELD_MAX_ROWS, MENU_BINDINGS } from "./card.ts";
+import { CompletionMenu, type MenuKey, type MenuPress, type ReadTicket } from "./completion-menu.ts";
 import { Composer } from "./composer.ts";
 import { drawTurn, CONTENT_WIDTH, SPACE, type DrawEnv } from "./draw.ts";
 import { localMachines } from "./machines.ts";
@@ -53,6 +54,9 @@ const liveTerminals = (): TerminalRow[] =>
  */
 const statusLists = (): StatusLists => ({ agents: agents(), panes: panes(), terminals: liveTerminals() });
 
+/** Whether the completion menu's keys were bound: the keymap is the app's, so once for every chat view. */
+let menuKeysBound = false;
+
 export default class ChatView extends View {
   private entered = false;
   /** True until the chat is laid out: nothing is followed before. */
@@ -82,6 +86,12 @@ export default class ChatView extends View {
   private anchor: number | undefined;
   private field: TextareaState | undefined;
   private composer: Composer | undefined;
+  /** What the slash and the at sign complete, and whether the menu is open. */
+  private menu: CompletionMenu | undefined;
+  /** The focus handle of the field's wrapper, which carries the menu's key context. */
+  private menuFocus: FocusHandle | undefined;
+  /** What the menu showed when the view last asked for a redraw, so only a change of it asks again. */
+  private menuShown = "";
   /** The terminal the chat shows, as the last frame saw it. */
   private cardTerminal: string | undefined;
   /** Whether the terminal the chat shows has its files on this computer, as the last frame saw it. */
@@ -108,7 +118,13 @@ export default class ChatView extends View {
     });
     const clock = { now: () => Date.now(), sleep: (milliseconds: number) => cx.sleep(milliseconds) };
     const runners = createHelperRunners({ exec, hc, appHome, readTextFile });
-    this.session = new ChatSession({ hc, adapterFor: adapterChooser(runners, clock), clock, changed: () => this.sessionChanged(cx) });
+    this.session = new ChatSession({ hc, adapterFor: adapterChooser(runners, clock, exec), exec, clock, changed: () => this.sessionChanged(cx) });
+    this.menu = new CompletionMenu(clock);
+    this.menuFocus = cx.focus_handle();
+    if (!menuKeysBound) {
+      menuKeysBound = true;
+      cx.bind_keys([...MENU_BINDINGS]);
+    }
     cx.spawn(async cx => {
       this.agentPrograms = new Set((await knownAgents()).map(program => program.key));
       cx.notify();
@@ -120,6 +136,7 @@ export default class ChatView extends View {
     });
     cx.timer.every(SCROLL_POLL_MS, cx => {
       this.syncField();
+      this.followMenu(cx);
       this.watchScroll(cx);
     });
   }
@@ -134,25 +151,106 @@ export default class ChatView extends View {
     this.session?.hide();
     this.scroll?.release();
     this.field?.release();
+    this.menuFocus?.release();
   }
 
   /**
-   * The text field of the input card: one row that grows with its text up to `FIELD_MAX_ROWS`. Enter sends and
-   * Shift+Enter breaks the line; what is typed is kept as the shown terminal's draft.
+   * The text field of the input card: one row that grows with its text up to `FIELD_MAX_ROWS`. Enter sends, or picks
+   * the highlighted row while the completion menu is open, and Shift+Enter breaks the line; what is typed is kept as
+   * the shown terminal's draft.
    *
    * @returns {TextareaState} The field's state, made once.
    */
   private newField(): TextareaState {
-    const field = TextareaState.new({ placeholder: "Message the agent" });
+    const field = TextareaState.new({ placeholder: "Ask anything. @ files, / commands" });
     field.set_auto_grow(1, FIELD_MAX_ROWS);
     field.on("change", (_event, cx) => {
       if (this.fieldTerminal !== undefined) this.composer?.edit(this.fieldTerminal, field.value());
+      this.followMenu(cx);
       cx.notify();
     });
     field.on("submit", (event, cx) => {
-      if (!event.shift) this.submitCard(cx);
+      if (!event.shift) this.pressMenuKey("enter", cx, false);
     });
     return field;
+  }
+
+  /**
+   * The terminal the completion menu follows: the one whose draft the field holds, while the chat draws its
+   * conversation. Undefined otherwise, and the menu is closed.
+   */
+  private menuTerminal(): string | undefined {
+    const terminal = this.fieldTerminal;
+    if (terminal === undefined || terminal !== this.cardTerminal || this.session?.state().kind !== "conversation") return undefined;
+    return terminal;
+  }
+
+  /**
+   * Gives the menu the field's text and caret and the terminal as they are now, runs the reads it asks for, the
+   * commands among them as soon as the terminal is shown, and asks for a redraw when what the menu shows changed. A
+   * selection counts as no caret: the menu closes. In shell mode a slash starts a path and not a command, so the menu
+   * is given no text and stays closed.
+   *
+   * @param {Context} cx - The context of the poll or the field's event.
+   */
+  private followMenu(cx: Context): void {
+    const { field, menu } = this;
+    if (field === undefined || menu === undefined) return;
+    const range = field.selected_range();
+    const terminal = this.menuTerminal();
+    const shell = terminal !== undefined && this.composer?.card(terminal, undefined).shell === true;
+    menu.follow(terminal, shell ? "" : field.value(), range.start === range.end ? range.end : 0);
+    for (const read of [menu.takeRead(), menu.askCommands()]) if (read !== undefined) this.readList(read, cx);
+    const shown = JSON.stringify(menu.view());
+    if (shown === this.menuShown) return;
+    this.menuShown = shown;
+    cx.notify();
+  }
+
+  /** Reads the list a ticket asks for through the session and hands the answer to the menu, which drops it when the terminal changed meanwhile. */
+  private readList(read: ReadTicket, cx: Context): void {
+    const session = this.session;
+    if (session === undefined) return;
+    cx.spawn(async cx => {
+      const answer = read.kind === "command" ? await session.commands() : await session.files();
+      if (this.menu?.finish(read, answer) === true) {
+        this.menuShown = JSON.stringify(this.menu.view());
+        cx.notify();
+      }
+    });
+  }
+
+  /**
+   * What one of the menu's keys does. An open menu picks, moves or closes; a key it leaves alone, Enter with no row to
+   * pick, sends as it always does.
+   *
+   * @param {MenuKey} key - The key pressed.
+   * @param {Context} cx - The context of the event.
+   * @param {boolean} refresh - Whether to give the menu the field's caret first, which the arrows and Tab need and the field's own Enter does not.
+   */
+  private pressMenuKey(key: MenuKey, cx: Context, refresh: boolean): void {
+    if (refresh) this.followMenu(cx);
+    const press = this.menu?.press(key) ?? { kind: "unhandled" as const };
+    if (press.kind === "unhandled" && key === "enter") this.submitCard(cx);
+    this.afterPress(press, cx);
+  }
+
+  /** Writes a pick into the field, or just redraws for a key the menu took. */
+  private afterPress(press: MenuPress, cx: Context): void {
+    const { field, fieldTerminal } = this;
+    if (press.kind === "picked" && field !== undefined) {
+      field.set_value(press.text);
+      field.set_selected_range({ start: press.caret, end: press.caret });
+      if (fieldTerminal !== undefined) this.composer?.edit(fieldTerminal, press.text);
+      field.focus();
+      this.followMenu(cx);
+    }
+    cx.notify();
+  }
+
+  /** A click on a row of the menu: picks it. */
+  private pickRow(index: number, cx: Context): void {
+    this.afterPress(this.menu?.pickShown(index) ?? { kind: "unhandled" }, cx);
   }
 
   /**
@@ -330,6 +428,7 @@ export default class ChatView extends View {
     const open = new Set(live.map(row => row.address));
     this.session?.observe({ shown: this.hidden ? undefined : shown, open });
     this.composer?.forgetClosed(open);
+    this.menu?.retain(open);
     this.cardTerminal = shown?.terminal;
     this.cardLocal = shown?.local;
     const view: SessionState = this.session?.state() ?? { kind: "no-conversation" };
@@ -410,9 +509,9 @@ export default class ChatView extends View {
 
   /** The input card under the conversation; nothing until the chat knows which terminal it shows. */
   private inputCard(view: Extract<SessionState, { kind: "conversation" }>, palette: Palette): Element[] {
-    const { field, composer } = this;
+    const { field, composer, menu, menuFocus } = this;
     const terminal = this.targetTerminal();
-    if (field === undefined || composer === undefined || terminal === undefined) return [];
+    if (field === undefined || composer === undefined || menu === undefined || menuFocus === undefined || terminal === undefined) return [];
     const status = statusOfTerminal(terminal, statusLists());
     return [
       drawCard({
@@ -422,11 +521,18 @@ export default class ChatView extends View {
         status,
         permissionLabel: view.permissionLabel,
         branch: this.branch,
+        folder: this.session?.folder(),
+        email: menu.email(terminal),
+        mono: String(settings()["font_family"] ?? ""),
         press: cx => this.pressCard(cx),
         toggleShell: cx => this.toggleShell(cx),
         attach: () => this.chooseFiles(),
         detach: (path, cx) => this.removeFile(path, cx),
         drop: paths => this.dropFiles(paths),
+        menu: menu.view(),
+        menuFocus,
+        menuKey: (key, cx) => this.pressMenuKey(key, cx, true),
+        pickRow: (index, cx) => this.pickRow(index, cx),
       }),
     ];
   }
