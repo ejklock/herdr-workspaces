@@ -5,7 +5,10 @@
 # plugin's own bin/install-files runs this with its folder, the build folder holding its mods and its lists: the build
 # output that must exist (--built), each mod with the subfolders it copies (--mod, repeated), the folder names its mods
 # had before (--earlier), and whether its callers may ask for --check.
-# With --check nothing is written: it only refuses a missing build or a target this project did not make, so a caller
+# Each install also removes, from a mod's folder that holds this project's marker, every subfolder the mod's --mod spec
+# does not list and the build's mod folder does not hold (a link is removed as a link, never followed); files at the mod's
+# top level are synced as before.
+# With --check nothing is written or removed: it only refuses a missing build or a target this project did not make, so a caller
 # can find that out before it writes anything else.
 # Usage: bin/plugin/install-files <plugin folder> [--offer-check] --from <build mods folder> --built "<build output>..."
 #          --mod "<mod> <subfolder>..."... [--earlier "<mod>..."] -- [--check] <app home>
@@ -147,6 +150,26 @@ sync_folder() {
   done
 }
 
+# An earlier install may have copied a subfolder the mod no longer lists. In a target holding our marker, a folder that
+# is neither listed nor held by the mod's build folder is removed; a link is removed as a link, never followed. Files at
+# the target's top level are left to sync_folder. Hidden folders are covered by the second and third patterns.
+# Usage: remove_dropped_folders <mod name> <subfolder>...
+remove_dropped_folders() {
+  mod=$1
+  shift
+  for entry in "$home/mods/$mod"/* "$home/mods/$mod"/.[!.]* "$home/mods/$mod"/..?*; do
+    [ -d "$entry" ] || continue
+    name=${entry##*/}
+    [ ! -d "$build_mods/$mod/$name" ] || continue
+    listed=0
+    for sub in "$@"; do
+      if [ "$sub" = "$name" ]; then listed=1; fi
+    done
+    [ "$listed" = 0 ] || continue
+    if [ -L "$entry" ]; then rm "$entry"; else rm -rf "$entry"; fi
+  done
+}
+
 # Usage: install_mod <mod name> <subfolder>...
 install_mod() {
   mod=$1
@@ -157,6 +180,7 @@ install_mod() {
   # The marker goes first so a copy that fails partway is still recognised as ours on the next run.
   printf '%s' "$marker_text" > "$target/$marker"
   sync_folder "$build_mods/$mod" "$target"
+  remove_dropped_folders "$mod" "$@"
   for sub in "$@"; do
     sync_folder "$build_mods/$mod/$sub" "$target/$sub"
   done

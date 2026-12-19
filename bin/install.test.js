@@ -983,6 +983,70 @@ for (const [plugin, mod] of [["plugin", "editor-files"], ["agents", "chat-view"]
   });
 }
 
+// A built stub of the agents plugin and an app home whose chat-view mod is an earlier install of this project's, holding
+// folders the build no longer lists: a plain one, a link to a folder outside the home, a hidden one and a hidden link
+// to that folder (sync_folder passes over hidden names, so only the install's own removal can take it away).
+function homeWithDroppedFolders({ marker = "herdr-workspaces" } = {}) {
+  const home = freshHome();
+  const stub = stubRepo({ sources: false });
+  buildStubPlugins(stub);
+  const outside = scratchDir("install-outside-");
+  writeFileSync(join(outside, "keep.txt"), "not ours");
+  const installed = join(home, "mods", "chat-view");
+  for (const dir of ["look", "chat-view", ".cache"]) mkdirSync(join(installed, dir), { recursive: true });
+  writeFileSync(join(installed, ".installed-from"), marker);
+  writeFileSync(join(installed, "look", "old.js"), "old");
+  writeFileSync(join(installed, ".cache", "old.js"), "old");
+  writeFileSync(join(installed, "chat-view", "main.js"), "an earlier build");
+  writeFileSync(join(installed, "chat-view", "stale.js"), "gone from the build");
+  symlinkSync(outside, join(installed, "port"));
+  symlinkSync(outside, join(installed, ".port"));
+  return { home, stub, outside, installed };
+}
+
+test("an install removes the mod's folders the build no longer lists, a link as a link, and keeps and refreshes a listed one", () => {
+  const { home, stub, outside, installed } = homeWithDroppedFolders();
+  const run = spawnSync("sh", [join(stub.agents, "bin", "install-files"), home], { encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  for (const name of ["look", "port", ".port", ".cache"]) assert.throws(() => lstatSync(join(installed, name)), { code: "ENOENT" }, name);
+  assert.deepEqual(readdirSync(outside), ["keep.txt"], "the link's target is never followed");
+  assert.equal(readFileSync(join(outside, "keep.txt"), "utf8"), "not ours");
+  assert.equal(readFileSync(join(installed, "chat-view", "main.js"), "utf8"), "built chat-view/chat-view/main.js");
+  assert.ok(!existsSync(join(installed, "chat-view", "stale.js")));
+  assert.equal(readFileSync(join(installed, ".installed-from"), "utf8"), "herdr-workspaces");
+});
+
+test("an install leaves a folder the build holds even when the mod's list does not name it", () => {
+  const { home, stub, installed } = homeWithDroppedFolders();
+  mkdirSync(join(stub.build, "agents", "mods", "chat-view", "extra"));
+  mkdirSync(join(installed, "extra"));
+  writeFileSync(join(installed, "extra", "kept.js"), "kept");
+  const run = spawnSync("sh", [join(stub.agents, "bin", "install-files"), home], { encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(readFileSync(join(installed, "extra", "kept.js"), "utf8"), "kept");
+  assert.ok(!existsSync(join(installed, "look")));
+});
+
+test("an install into a mod folder without this project's marker is refused and removes nothing", () => {
+  const { home, stub, outside, installed } = homeWithDroppedFolders({ marker: "herdr-workspaces-fork" });
+  const before = tree(installed);
+  const run = spawnSync("sh", [join(stub.agents, "bin", "install-files"), home], { encoding: "utf8" });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /not a copy made by herdr-workspaces/);
+  assert.deepEqual(tree(installed), before);
+  assert.ok(lstatSync(join(installed, "port")).isSymbolicLink());
+  assert.equal(readFileSync(join(outside, "keep.txt"), "utf8"), "not ours");
+});
+
+test("an install with --check removes nothing", () => {
+  const { home, stub, installed } = homeWithDroppedFolders();
+  const before = tree(installed);
+  const run = spawnSync("sh", [join(stub.agents, "bin", "install-files"), "--check", home], { encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(tree(installed), before);
+  assert.ok(lstatSync(join(installed, "port")).isSymbolicLink());
+});
+
 // The shared installer every plugin's bin/install-files runs, driven as a plugin script drives it.
 const pluginInstaller = join(repo, "bin", "plugin", "install-files");
 

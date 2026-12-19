@@ -1,7 +1,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { bundle } from "./bundle.mjs";
@@ -156,6 +156,23 @@ test("an Effect program runs and decodes under frozen prototypes when bundled wi
   });
 });
 
+test("a mod that declares its own top-level __set, __assign and __define bundles with the shim and runs under frozen prototypes", async () => {
+  const program = `
+import * as Schema from "effect/Schema";
+const __set = "the mod's set";
+const __assign = "the mod's assign";
+const __define = "the mod's define";
+const record = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.String));
+process.stdout.write(JSON.stringify({ own: [__set, __assign, __define], decoded: record({ constructor: "x" }) }) + "\\n");
+`;
+  const run = runFrozen(await bundled("own-names", program));
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout.trim()), {
+    own: ["the mod's set", "the mod's assign", "the mod's define"],
+    decoded: { constructor: "x" },
+  });
+});
+
 test("the same program bundled without the shim fails with the read-only error", async () => {
   const run = runFrozen(await bundled("without-shim", EFFECT_PROGRAM, { shim: false }));
   assert.notEqual(run.status, 0);
@@ -225,4 +242,37 @@ test("a runtime that has only the abort classes gives the bundle its own and a p
   const run = spawnSync(process.execPath, ["--input-type=module", "-e", script, await bundled("mixed", program)], { encoding: "utf8", timeout: 60000 });
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(JSON.parse(run.stdout.trim()), { abort: true, text: true });
+});
+
+const USAGE = "usage: node bin/plugin/bundle.mjs [--no-shim] [--external <module>]... --outfile <file> <entry>";
+
+/** Runs the bundler's command line from the repository, where it finds esbuild and acorn. */
+function bundler(...args) {
+  return spawnSync(process.execPath, [join(repo, "bin", "plugin", "bundle.mjs"), ...args], { cwd: repo, encoding: "utf8", timeout: 60000 });
+}
+
+for (const [title, args] of [
+  ["no arguments", []],
+  ["an unknown flag", ["--unknown", "--outfile", "out.mjs", "entry.ts"]],
+  ["--outfile but no entry", ["--outfile", "out.mjs"]],
+  ["--external missing its value", ["--outfile", "out.mjs", "entry.ts", "--external"]],
+]) {
+  test(`the command line given ${title} exits 2 and prints the usage line, writing nothing`, () => {
+    const outfile = join(scratch, "refused.mjs");
+    const run = bundler(...args.map((arg) => (arg === "out.mjs" ? outfile : arg)));
+    assert.equal(run.status, 2, run.stderr);
+    assert.equal(run.stderr.trim(), USAGE);
+    assert.equal(run.stdout, "");
+    assert.equal(existsSync(outfile), false);
+  });
+}
+
+test("the command line given an entry and an --outfile exits 0 and writes the bundle", () => {
+  const entry = join(scratch, "cli-entry.mjs");
+  const outfile = join(scratch, "cli-out.mjs");
+  writeFileSync(entry, `process.stdout.write("from the command line\\n");`);
+  const run = bundler("--outfile", outfile, entry);
+  assert.equal(run.status, 0, run.stderr);
+  const output = spawnSync(process.execPath, [outfile], { encoding: "utf8", timeout: 60000 });
+  assert.equal(output.stdout, "from the command line\n");
 });
