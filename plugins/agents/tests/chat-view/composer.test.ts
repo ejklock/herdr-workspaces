@@ -1,9 +1,14 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { Composer, type HcAnswer } from "../../src/chat-view/composer.ts";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { readClaudeCodePrompt } from "../../src/adapters/claude-code/prompt.ts";
+import { Composer, PROMPT_POLL_MS, PROMPT_POLL_READS, type Card, type HcAnswer } from "../../src/chat-view/composer.ts";
 import type { Shown } from "../../src/chat-view/pending.ts";
 import type { Status } from "../../src/chat-view/state.ts";
 import type { Turn } from "../../src/port/conversation.ts";
+import type { ReadPrompt } from "../../src/port/prompt.ts";
 
 // The input card's state: which button it shows, whether a press does anything, what the press runs through `hc`, and
 // the drafts it keeps per terminal. `hc` is the one fake: it is the program outside the process.
@@ -27,9 +32,12 @@ type Setup = {
   picker: { next: string[] | null | Error };
   /** The local time the composer reads, in milliseconds. */
   clock: { now: number };
+  /** The reading of the prompt for the terminals' program; undefined for a program with no prompt reading. */
+  prompt: { reader: ReadPrompt | undefined };
 };
 
-function setup(): Setup {
+/** `runTimers` runs each action the composer asks to run later at the next turn of the event loop, instead of leaving it to the test. */
+function setup(runTimers = false): Setup {
   const calls: string[][] = [];
   let changed = 0;
   const answer: Setup["answer"] = { next: OK };
@@ -38,7 +46,9 @@ function setup(): Setup {
   const timers: Setup["timers"] = [];
   const picker: Setup["picker"] = { next: null };
   const clock: Setup["clock"] = { now: 1000 };
+  const prompt: Setup["prompt"] = { reader: undefined };
   const composer = new Composer({
+    promptReader: () => prompt.reader,
     now: () => clock.now,
     pickFiles: async () => {
       if (picker.next instanceof Error) throw picker.next;
@@ -52,10 +62,13 @@ function setup(): Setup {
     },
     sizeOf: async path => (sizes.has(path) ? sizes.get(path) : 1000),
     isLocal: () => place.local,
-    after: (milliseconds, action) => void timers.push({ milliseconds, action }),
+    after: (milliseconds, action) => {
+      timers.push({ milliseconds, action });
+      if (runTimers) setImmediate(action);
+    },
     changed: () => void (changed += 1),
   });
-  return { composer, calls, changes: () => changed, answer, sizes, place, timers, picker, clock };
+  return { composer, calls, changes: () => changed, answer, sizes, place, timers, picker, clock, prompt };
 }
 
 /** An `hc` that copies each file to `/landed/<name>` and accepts any send, as it does for a terminal of another machine. */
@@ -928,5 +941,709 @@ describe("the messages shown as pending after a press", () => {
     composer.forgetClosed(new Set(["t2"]));
     assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
     assert.deepEqual(texts(composer, "t2", view(EARLIER)), ["two"]);
+  });
+});
+
+const SCREENS = join(dirname(fileURLToPath(import.meta.url)), "..", "adapters", "claude-code", "fixtures");
+const screenOf = (name: string): string => readFileSync(join(SCREENS, name), "utf8");
+
+/** An `hc` that answers `read` with the screen the test sets, and accepts every other command. */
+function showing(first: string): { answer: (args: string[]) => Promise<HcAnswer>; screen: { text: string } } {
+  const screen = { text: first };
+  return { screen, answer: async args => (args[0] === "read" ? { code: 0, stdout: screen.text, stderr: "" } : OK) };
+}
+
+/** A setup whose composer reads Claude Code's prompt off the terminal's screen, which shows `first` to begin with. */
+function withPromptReading(first: string): Setup & { screen: { text: string } } {
+  const made = setup(true);
+  const terminal = showing(first);
+  made.prompt.reader = readClaudeCodePrompt;
+  made.answer.next = terminal.answer;
+  return { ...made, screen: terminal.screen };
+}
+
+/** Makes every `hc` command named `command` (with `key` among its arguments, when given) answer `replacement` from now on, the others as before. */
+function failing(made: Setup, command: string, replacement: HcAnswer, key?: string): void {
+  const before = made.answer.next;
+  made.answer.next = async args =>
+    args[0] === command && (key === undefined || args.includes(key)) ? replacement : typeof before === "function" ? before(args) : OK;
+}
+
+const HELD_MESSAGE = "The terminal's prompt has unsent text: “hello”. Send or clear it there, or";
+const heldCard = (composer: Composer): Card["held"] => composer.card("t1", "idle").held;
+/** The keys that delete the line the caret is on, which tells Herdr the draft was cleared, and the key that pastes it back. */
+const CUT = ["keys", "t1", "ctrl+e", "ctrl+u"];
+const PASTE = ["keys", "t1", "ctrl+y"];
+/** What the card says of a draft that more text would change: no way to send over it. */
+const heldWithoutAction = (quoted: string): Card["held"] => ({
+  message: `The terminal's prompt has unsent text: “${quoted}”. Send or clear it there.`,
+  action: undefined,
+});
+
+type Caret = { row: number; col: number };
+
+/**
+ * A model of Claude Code's prompt behind `hc`: the text buffer as lines, a caret, a kill ring, a prompt suggestion that
+ * shows while the buffer is empty, and a redraw lag. `read` answers the screen as Claude Code draws it (the box between
+ * two rules, which the adapter reads); after a key the screen shown stays the earlier one for `lag` reads. The keys are
+ * the ones the composer sends: ctrl+e goes to the end of the line, ctrl+u deletes to the start of the line (at the
+ * start of a line it deletes the line break before it) and keeps what it deleted, ctrl+y puts the kill back at the
+ * caret. `send` puts its text in at the caret and submits the whole buffer; Herdr's hold is modelled: a send fails
+ * while a person's typed text is in the buffer and no ctrl+u came after it.
+ */
+class ModelTerminal {
+  lines: string[];
+  row: number;
+  col: number;
+  kill: string;
+  suggestion: string | undefined;
+  lag: number;
+  width: number | undefined;
+  /** The buffers submitted by a send, in order. */
+  submitted: string[] = [];
+  /** The `hc` commands that touched the terminal's keys. */
+  keyCalls = 0;
+  /** What the terminal answers to every `read`, instead of its screen. */
+  mute: "dialog" | "fail" | undefined;
+  private held: boolean;
+  private stale = 0;
+  private shown: string;
+  private reads = 0;
+  private readonly hooks: { call: number; when: "before" | "after"; action: () => void }[] = [];
+
+  constructor(options: { draft?: string; caret?: Caret; kill?: string; suggestion?: string; lag?: number; width?: number } = {}) {
+    const draft = options.draft ?? "";
+    this.lines = draft.split("\n");
+    this.row = options.caret?.row ?? this.lines.length - 1;
+    this.col = options.caret?.col ?? (this.lines[this.row]?.length ?? 0);
+    this.kill = options.kill ?? "";
+    this.suggestion = options.suggestion;
+    this.lag = options.lag ?? 0;
+    this.width = options.width;
+    this.held = draft !== "";
+    this.shown = this.render();
+  }
+
+  /** What the buffer holds. */
+  buffer(): string {
+    return this.lines.join("\n");
+  }
+
+  /** How many times the screen was read. */
+  readCount(): number {
+    return this.reads;
+  }
+
+  /** Runs `action` just before or just after the `call`th `hc keys`, as a person's typing between two of the composer's commands. */
+  interfere(call: number, when: "before" | "after", action: () => void): void {
+    this.hooks.push({ call, when, action });
+  }
+
+  /** A person types the text at the caret. */
+  type(text: string): void {
+    this.insert(text);
+    this.held = true;
+  }
+
+  /** A person clears the prompt. */
+  clear(): void {
+    this.lines = [""];
+    this.row = 0;
+    this.col = 0;
+    this.held = false;
+  }
+
+  answer = async (args: string[]): Promise<HcAnswer> => {
+    if (args[0] === "read") return this.read();
+    if (args[0] === "keys") return this.press(args.slice(2));
+    if (args[0] === "send") return this.send(args.at(-1) ?? "");
+    return OK;
+  };
+
+  private read(): HcAnswer {
+    this.reads += 1;
+    if (this.mute === "fail") return { code: 1, stdout: "", stderr: "terminal gone" };
+    if (this.mute === "dialog") return { code: 0, stdout: screenOf("permission-dialog.txt"), stderr: "" };
+    if (this.stale > 0) this.stale -= 1;
+    else this.shown = this.render();
+    return { code: 0, stdout: this.shown, stderr: "" };
+  }
+
+  private press(keys: string[]): HcAnswer {
+    this.keyCalls += 1;
+    this.run("before");
+    for (const key of keys) this.apply(key);
+    this.stale = this.lag;
+    this.run("after");
+    return OK;
+  }
+
+  private apply(key: string): void {
+    if (key === "ctrl+e") this.col = this.lines[this.row]?.length ?? 0;
+    if (key === "ctrl+u") this.deleteToLineStart();
+    if (key === "ctrl+y") this.insert(this.kill);
+  }
+
+  private run(when: "before" | "after"): void {
+    for (const hook of this.hooks) if (hook.call === this.keyCalls && hook.when === when) hook.action();
+  }
+
+  private deleteToLineStart(): void {
+    this.held = false;
+    const line = this.lines[this.row] ?? "";
+    if (this.col > 0) {
+      this.kill = line.slice(0, this.col);
+      this.lines[this.row] = line.slice(this.col);
+      this.col = 0;
+    } else if (this.row > 0) {
+      this.kill = "\n";
+      this.col = this.lines[this.row - 1]?.length ?? 0;
+      this.lines.splice(this.row - 1, 2, (this.lines[this.row - 1] ?? "") + line);
+      this.row -= 1;
+    }
+  }
+
+  private send(text: string): HcAnswer {
+    if (this.held) return { code: 1, stdout: "", stderr: "hc took longer than 30 s and was stopped" };
+    this.insert(text);
+    this.submitted.push(this.buffer());
+    this.clear();
+    return OK;
+  }
+
+  private insert(text: string): void {
+    const line = this.lines[this.row] ?? "";
+    const head = line.slice(0, this.col);
+    const tail = line.slice(this.col);
+    const parts = text.split("\n");
+    const last = parts.at(-1) ?? "";
+    if (parts.length === 1) {
+      this.lines[this.row] = `${head}${last}${tail}`;
+      this.col += last.length;
+      return;
+    }
+    this.lines.splice(this.row, 1, `${head}${parts[0] ?? ""}`, ...parts.slice(1, -1), `${last}${tail}`);
+    this.row += parts.length - 1;
+    this.col = last.length;
+  }
+
+  /** The screen: the box between two rules as Claude Code draws it, the footer under it. */
+  private render(): string {
+    const rule = "─".repeat(60);
+    const rows = this.buffer() === "" && this.suggestion !== undefined ? [`❯\u00a0${this.suggestion}`] : this.boxRows();
+    return ["", "  Claude Code", "", rule, ...rows, rule, "  ⏵⏵ auto mode on (shift+tab to cycle)", ""].join("\n");
+  }
+
+  private boxRows(): string[] {
+    const rows = this.lines.flatMap(line => this.wrapped(line));
+    return rows.map((text, index) => (index === 0 ? `❯\u00a0${text}` : text === "" ? "" : `  ${text}`));
+  }
+
+  /** The rows one line of the buffer is drawn on: one, or more when it is wider than the terminal. */
+  private wrapped(line: string): string[] {
+    const width = this.width;
+    if (width === undefined || line.length <= width) return [line];
+    const rows: string[] = [];
+    for (let start = 0; start < line.length; start += width) rows.push(line.slice(start, start + width));
+    return rows;
+  }
+}
+
+/** A setup whose composer reads Claude Code's prompt off the model terminal. */
+function withModel(options: ConstructorParameters<typeof ModelTerminal>[0] = {}): Setup & { terminal: ModelTerminal } {
+  const made = setup(true);
+  const terminal = new ModelTerminal(options);
+  made.prompt.reader = readClaudeCodePrompt;
+  made.answer.next = terminal.answer;
+  return { ...made, terminal };
+}
+
+/** The `hc` commands a test sees, without the reads. */
+const withoutReads = (calls: string[][]): string[][] => calls.filter(call => call[0] !== "read");
+
+describe("a send over text already in the terminal's prompt", () => {
+  it("reads the screen once and then sends, when the prompt is empty", async () => {
+    const { composer, calls } = withPromptReading(screenOf("empty.txt"));
+    composer.edit("t1", "hi");
+    await composer.press("t1", "idle", BANG);
+    assert.deepEqual(calls, [["read", "t1"], ["send", "t1", "--", "hi"]]);
+    assert.equal(composer.draft("t1"), "");
+    assert.equal(heldCard(composer), undefined);
+  });
+
+  it("shows the pending message as soon as the screen was read, without waiting for the send to end", async () => {
+    const made = withPromptReading(screenOf("empty.txt"));
+    const { composer, changes } = made;
+    const inFlight = held();
+    const before = made.answer.next;
+    made.answer.next = args => (args[0] === "send" ? inFlight.answer(args) : typeof before === "function" ? before(args) : Promise.resolve(OK));
+    composer.edit("t1", "hi");
+    const press = composer.press("t1", "idle", BANG, view(EARLIER));
+    await settle();
+    assert.deepEqual(texts(composer, "t1", view(EARLIER)), ["hi"]);
+    assert.equal(changes(), 2);
+    inFlight.release();
+    await press;
+  });
+
+  it("reads the screen and sends nothing, when the prompt holds a draft, and names the draft on the card", async () => {
+    const { composer, calls } = withPromptReading(screenOf("draft-one-line.txt"));
+    composer.edit("t1", "hi");
+    await composer.press("t1", "idle", BANG, view(EARLIER));
+    assert.deepEqual(calls, [["read", "t1"]]);
+    assert.deepEqual(heldCard(composer), { message: HELD_MESSAGE, action: "Send anyway" });
+    assert.equal(composer.card("t1", "idle").error, undefined);
+  });
+
+  it("keeps the draft and the files, copies nothing and records no pending message", async () => {
+    const { composer, calls, place } = withPromptReading(screenOf("draft-one-line.txt"));
+    place.local = false;
+    composer.edit("t1", "hi");
+    await composer.attach("t1", ["/f/a.txt"]);
+    await composer.press("t1", "idle", BANG, view(EARLIER));
+    assert.deepEqual(calls, [["read", "t1"]]);
+    assert.equal(composer.draft("t1"), "hi");
+    assert.deepEqual(names(composer, "t1"), ["a.txt"]);
+    assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+  });
+
+  it("shows a long draft on one line, cut at 60 characters", async () => {
+    const { composer } = withPromptReading(screenOf("draft-wrapped.txt"));
+    composer.edit("t1", "hi");
+    await composer.press("t1", "idle", BANG);
+    assert.equal(
+      heldCard(composer)?.message,
+      "The terminal's prompt has unsent text: “x the quick brown fox jumps over the lazy dog the quick bro…”. Send or clear it there, or",
+    );
+  });
+
+  it("shows a draft of several lines on one line", async () => {
+    const { composer } = withPromptReading(screenOf("draft-two-lines.txt"));
+    composer.edit("t1", "hi");
+    await composer.press("t1", "idle", BANG);
+    assert.equal(heldCard(composer)?.message, "The terminal's prompt has unsent text: “hello second line”. Send or clear it there, or");
+  });
+
+  it("takes the notice off when the draft is edited", async () => {
+    const { composer } = withPromptReading(screenOf("draft-one-line.txt"));
+    composer.edit("t1", "hi");
+    await composer.press("t1", "idle", BANG);
+    composer.edit("t1", "hi there");
+    assert.equal(heldCard(composer), undefined);
+  });
+
+  it("takes the notice off when a later press finds the prompt empty, and sends", async () => {
+    const { composer, calls, screen } = withPromptReading(screenOf("draft-one-line.txt"));
+    composer.edit("t1", "hi");
+    await composer.press("t1", "idle", BANG);
+    screen.text = screenOf("empty.txt");
+    await composer.press("t1", "idle", BANG);
+    assert.equal(heldCard(composer), undefined);
+    assert.deepEqual(calls, [["read", "t1"], ["read", "t1"], ["send", "t1", "--", "hi"]]);
+  });
+
+  it("keeps the notice when a later press still finds the draft", async () => {
+    const { composer, calls } = withPromptReading(screenOf("draft-one-line.txt"));
+    composer.edit("t1", "hi");
+    await composer.press("t1", "idle", BANG);
+    await composer.submit("t1", "idle", BANG);
+    assert.deepEqual(calls, [["read", "t1"], ["read", "t1"]]);
+    assert.equal(heldCard(composer)?.message, HELD_MESSAGE);
+  });
+
+  it("keeps the notice for its own terminal only", async () => {
+    const { composer } = withPromptReading(screenOf("draft-one-line.txt"));
+    composer.edit("t1", "hi");
+    await composer.press("t1", "idle", BANG);
+    assert.equal(composer.card("t2", "idle").held, undefined);
+  });
+
+  it("drops the notice of a terminal that closed", async () => {
+    const { composer } = withPromptReading(screenOf("draft-one-line.txt"));
+    composer.edit("t1", "hi");
+    await composer.press("t1", "idle", BANG);
+    composer.forgetClosed(new Set());
+    assert.equal(heldCard(composer), undefined);
+  });
+
+  describe("when the reading cannot tell, or the screen cannot be read", () => {
+    const cases: { title: string; screen: string | undefined; hc: HcAnswer | Error }[] = [
+      { title: "the screen is a permission dialog", screen: "permission-dialog.txt", hc: OK },
+      { title: "the screen is the theme picker", screen: "theme-overlay.txt", hc: OK },
+      { title: "`hc read` exits with an error", screen: undefined, hc: { code: 1, stdout: "", stderr: "terminal gone" } },
+      { title: "`hc read` cannot run", screen: undefined, hc: new Error("hc not found") },
+    ];
+    for (const { title, screen, hc } of cases) {
+      it(`sends as it does with no reading when ${title}`, async () => {
+        const { composer, calls, answer, prompt } = setup();
+        prompt.reader = readClaudeCodePrompt;
+        answer.next = async args => {
+          if (args[0] !== "read") return OK;
+          if (hc instanceof Error) throw hc;
+          return screen === undefined ? hc : { code: 0, stdout: screenOf(screen), stderr: "" };
+        };
+        composer.edit("t1", "hi");
+        await composer.press("t1", "idle", BANG);
+        assert.deepEqual(calls, [["read", "t1"], ["send", "t1", "--", "hi"]]);
+        assert.equal(composer.draft("t1"), "");
+        assert.equal(heldCard(composer), undefined);
+      });
+    }
+  });
+
+  it("reads nothing for a terminal whose program has no prompt reading", async () => {
+    const { composer, calls } = setup();
+    composer.edit("t1", "hi");
+    await composer.press("t1", "idle", BANG);
+    assert.deepEqual(calls, [["send", "t1", "--", "hi"]]);
+  });
+
+  describe("a draft that more text would change", () => {
+    const cases = [
+      { title: "a bash command typed after the bang", file: "draft-shell-command.txt", quoted: "! ls" },
+      { title: "the bang alone, with bash mode on", file: "shell-mode-empty.txt", quoted: "!" },
+      { title: "a slash command with its menu open", file: "draft-slash-menu.txt", quoted: "/he" },
+    ];
+    for (const { title, file, quoted } of cases) {
+      it(`names ${title} without offering Send anyway, and sends and presses nothing more`, async () => {
+        const { composer, calls } = withPromptReading(screenOf(file));
+        composer.edit("t1", "hi");
+        await composer.press("t1", "idle", BANG, view(EARLIER));
+        assert.deepEqual(heldCard(composer), heldWithoutAction(quoted));
+        await composer.sendAnyway("t1", "idle", BANG, view(EARLIER));
+        assert.deepEqual(calls, [["read", "t1"]]);
+        assert.equal(composer.draft("t1"), "hi");
+        assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+      });
+    }
+  });
+
+  it("reads nothing for a shell command, which a draft in the prompt does not change", async () => {
+    const { composer, calls } = withPromptReading(screenOf("draft-one-line.txt"));
+    composer.edit("t1", "ls");
+    composer.toggleShell("t1");
+    await composer.press("t1", "idle", BANG);
+    assert.deepEqual(calls, [["send", "t1", "--", "!ls"]]);
+  });
+
+  it("reads nothing for Stop", async () => {
+    const { composer, calls } = withPromptReading(screenOf("draft-one-line.txt"));
+    await composer.press("t1", "working", BANG);
+    assert.deepEqual(calls, [["interrupt", "t1"]]);
+  });
+
+  it("reads nothing for a press the card refuses", async () => {
+    const { composer, calls } = withPromptReading(screenOf("draft-one-line.txt"));
+    composer.edit("t1", "hi");
+    await composer.press("t1", "blocked", BANG);
+    assert.deepEqual(calls, []);
+  });
+
+  describe("Send anyway", () => {
+    it("does nothing while the card holds no notice", async () => {
+      const { composer, calls } = withPromptReading(screenOf("draft-one-line.txt"));
+      composer.edit("t1", "hi");
+      await composer.sendAnyway("t1", "idle", BANG);
+      assert.deepEqual(calls, []);
+      assert.equal(composer.draft("t1"), "hi");
+    });
+
+    it("releases the hold with the keys that clear the line and put it back, sends the message after the draft, and counts as sent", async () => {
+      const { composer, calls, terminal } = withModel({ draft: "hello" });
+      composer.edit("t1", "hi");
+      await composer.press("t1", "idle", BANG, view(EARLIER));
+      calls.length = 0;
+      await composer.sendAnyway("t1", "idle", BANG, view(EARLIER));
+      assert.deepEqual(withoutReads(calls), [CUT, PASTE, ["send", "t1", "--", "\nhi"]]);
+      assert.deepEqual(terminal.submitted, ["hello\nhi"]);
+      assert.equal(terminal.buffer(), "");
+      assert.equal(composer.draft("t1"), "");
+      assert.equal(heldCard(composer), undefined);
+      assert.equal(composer.card("t1", "idle").error, undefined);
+      assert.deepEqual(texts(composer, "t1", view(EARLIER)), ["hi"]);
+    });
+
+    it("sends the files with the message, and clears them once sent", async () => {
+      const { composer, terminal } = withModel({ draft: "hello" });
+      composer.edit("t1", "Look");
+      await composer.attach("t1", ["/f/a.txt"]);
+      await composer.press("t1", "idle", BANG);
+      await composer.sendAnyway("t1", "idle", BANG);
+      assert.deepEqual(terminal.submitted, ["hello\nLook\n\n/f/a.txt"]);
+      assert.deepEqual(names(composer, "t1"), []);
+    });
+
+    it("sends the message alone when the person cleared the prompt in the meantime", async () => {
+      const { composer, calls, terminal } = withModel({ draft: "hello" });
+      composer.edit("t1", "hi");
+      await composer.press("t1", "idle", BANG);
+      terminal.clear();
+      calls.length = 0;
+      await composer.sendAnyway("t1", "idle", BANG);
+      assert.deepEqual(calls, [["read", "t1"], ["send", "t1", "--", "hi"]]);
+      assert.deepEqual(terminal.submitted, ["hi"]);
+      assert.equal(composer.draft("t1"), "");
+    });
+
+    it("keeps the draft, takes the pending message back and says why when the keys fail, sending nothing", async () => {
+      const made = withModel({ draft: "hello" });
+      const { composer, calls, terminal } = made;
+      composer.edit("t1", "hi");
+      await composer.press("t1", "idle", BANG, view(EARLIER));
+      failing(made, "keys", { code: 1, stdout: "", stderr: "terminal gone" });
+      calls.length = 0;
+      await composer.sendAnyway("t1", "idle", BANG, view(EARLIER));
+      assert.deepEqual(withoutReads(calls), [CUT]);
+      assert.equal(composer.draft("t1"), "hi");
+      assert.equal(composer.card("t1", "idle").error, "terminal gone");
+      assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+      assert.deepEqual(terminal.submitted, []);
+      assert.equal(terminal.buffer(), "hello");
+    });
+
+    it("keeps the draft and says why when putting the deleted line back fails, sending nothing", async () => {
+      const made = withModel({ draft: "hello" });
+      const { composer, calls, terminal } = made;
+      composer.edit("t1", "hi");
+      await composer.press("t1", "idle", BANG, view(EARLIER));
+      failing(made, "keys", { code: 1, stdout: "", stderr: "terminal gone" }, "ctrl+y");
+      calls.length = 0;
+      await composer.sendAnyway("t1", "idle", BANG, view(EARLIER));
+      assert.deepEqual(withoutReads(calls), [CUT, PASTE]);
+      assert.equal(composer.draft("t1"), "hi");
+      assert.equal(composer.card("t1", "idle").error, "terminal gone");
+      assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+      assert.deepEqual(terminal.submitted, []);
+    });
+
+    it("sends nothing, and says why, when the prompt now holds a draft that more text would change", async () => {
+      const { composer, calls, screen } = withPromptReading(screenOf("draft-one-line.txt"));
+      composer.edit("t1", "hi");
+      await composer.press("t1", "idle", BANG, view(EARLIER));
+      screen.text = screenOf("draft-shell-command.txt");
+      calls.length = 0;
+      await composer.sendAnyway("t1", "idle", BANG, view(EARLIER));
+      assert.deepEqual(calls, [["read", "t1"]]);
+      assert.equal(composer.draft("t1"), "hi");
+      assert.equal(composer.card("t1", "idle").error, "The terminal's prompt now holds text that a message added to it would change. Send or clear it there.");
+      assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+    });
+
+    it("keeps the draft, takes the pending message back and says why when the send fails", async () => {
+      const made = withModel({ draft: "hello" });
+      const { composer, terminal } = made;
+      composer.edit("t1", "hi");
+      await composer.press("t1", "idle", BANG, view(EARLIER));
+      failing(made, "send", { code: 1, stdout: "", stderr: "terminal gone" });
+      await composer.sendAnyway("t1", "idle", BANG, view(EARLIER));
+      assert.equal(composer.draft("t1"), "hi");
+      assert.equal(composer.card("t1", "idle").error, "terminal gone");
+      assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+      assert.deepEqual(terminal.submitted, []);
+      assert.equal(terminal.buffer(), "hello");
+    });
+
+    it("is refused while the agent waits for the person", async () => {
+      const { composer, calls } = withPromptReading(screenOf("draft-one-line.txt"));
+      composer.edit("t1", "hi");
+      await composer.press("t1", "idle", BANG);
+      calls.length = 0;
+      await composer.sendAnyway("t1", "blocked", BANG);
+      assert.deepEqual(calls, []);
+    });
+
+    it("goes away with the notice when shell mode is switched, as a shell command is sent as it is and would wait on the draft", async () => {
+      const { composer, calls } = withPromptReading(screenOf("draft-one-line.txt"));
+      composer.edit("t1", "ls");
+      await composer.press("t1", "idle", BANG);
+      composer.toggleShell("t1");
+      assert.equal(heldCard(composer), undefined);
+      calls.length = 0;
+      await composer.sendAnyway("t1", "idle", BANG);
+      assert.deepEqual(calls, []);
+      assert.equal(composer.draft("t1"), "ls");
+    });
+
+    it("is refused while a send is in flight", async () => {
+      const made = withModel({ draft: "hello" });
+      const { composer, calls } = made;
+      composer.edit("t1", "hi");
+      await composer.press("t1", "idle", BANG);
+      const before = made.answer.next;
+      const inFlight = held();
+      const through = (args: string[]): Promise<HcAnswer> => (typeof before === "function" ? before(args) : Promise.resolve(OK));
+      made.answer.next = args => (args[0] === "keys" ? inFlight.answer(args).then(() => through(args)) : through(args));
+      calls.length = 0;
+      const first = composer.sendAnyway("t1", "idle", BANG);
+      await settle();
+      await composer.sendAnyway("t1", "idle", BANG);
+      inFlight.release();
+      await first;
+      assert.deepEqual(calls.filter(call => call[0] === "send"), [["send", "t1", "--", "\nhi"]]);
+    });
+  });
+});
+
+describe("Send anyway against a model of Claude Code's prompt", () => {
+  const NOT_RESTORED = "The terminal's prompt did not come back as it was after the keys were sent, and the message was not sent. Check what it holds in the terminal.";
+  const UNREADABLE = "The terminal's prompt could not be read after the keys were sent, so the message was not sent. Check what it holds in the terminal.";
+  /** The most screens Send anyway reads: the one before the keys, then the bound for the cut and the bound for the paste. */
+  const MOST_READS = 1 + 2 * PROMPT_POLL_READS;
+  const readsOf = (calls: string[][]): number => calls.filter(call => call[0] === "read").length;
+
+  /** Presses Send over the model's draft, which shows the notice, then Send anyway; the commands of Send anyway are in `calls`. */
+  async function sendAnywayOver(made: Setup & { terminal: ModelTerminal }, message = "hi"): Promise<void> {
+    made.composer.edit("t1", message);
+    await made.composer.press("t1", "idle", BANG, view(EARLIER));
+    assert.equal(heldCard(made.composer)?.action, "Send anyway");
+    made.calls.length = 0;
+    await made.composer.sendAnyway("t1", "idle", BANG, view(EARLIER));
+  }
+
+  /** Nothing was sent: the card keeps the message and says only `why`. */
+  function keptWithError(made: Setup, why: string): void {
+    assert.equal(made.composer.draft("t1"), "hi");
+    assert.equal(made.composer.card("t1", "idle").error, why);
+    assert.deepEqual(made.composer.pending("t1", view(EARLIER)), []);
+  }
+
+  it("submits the draft and the message when the cut is drawn at once and the paste too, reading only until it saw each", async () => {
+    const made = withModel({ draft: "hello" });
+    await sendAnywayOver(made);
+    assert.deepEqual(made.terminal.submitted, ["hello\nhi"]);
+    assert.equal(made.terminal.buffer(), "");
+    assert.equal(readsOf(made.calls), 3);
+    assert.equal(made.composer.draft("t1"), "");
+  });
+
+  it("waits for a cut and a paste that are drawn late, as long as they are drawn within the bound", async () => {
+    const made = withModel({ draft: "hello", lag: PROMPT_POLL_READS - 1 });
+    await sendAnywayOver(made);
+    assert.deepEqual(made.terminal.submitted, ["hello\nhi"]);
+    assert.equal(readsOf(made.calls), 1 + 2 * PROMPT_POLL_READS);
+  });
+
+  it("asks the composer's timer for each wait, at the named interval", async () => {
+    const made = withModel({ draft: "hello", lag: 2 });
+    await sendAnywayOver(made);
+    const polls = made.timers.filter(timer => timer.milliseconds === PROMPT_POLL_MS);
+    assert.equal(polls.length, readsOf(made.calls) - 1);
+  });
+
+  it("sends the message alone when the cut is never drawn within the bound, and the cut line stays in the kill ring", async () => {
+    const made = withModel({ draft: "hello", lag: PROMPT_POLL_READS });
+    await sendAnywayOver(made);
+    assert.deepEqual(made.terminal.submitted, ["hi"]);
+    assert.equal(made.terminal.kill, "hello");
+    assert.deepEqual(withoutReads(made.calls), [CUT, ["send", "t1", "--", "hi"]]);
+    assert.equal(readsOf(made.calls), 1 + PROMPT_POLL_READS);
+    assert.equal(made.timers.filter(timer => timer.milliseconds === PROMPT_POLL_MS).length, PROMPT_POLL_READS);
+    assert.equal(made.composer.draft("t1"), "");
+  });
+
+  it("puts a draft that ends in an empty line back as it was, and never submits its text joined to the message", async () => {
+    const made = withModel({ draft: "hello\n" });
+    await sendAnywayOver(made);
+    assert.deepEqual(made.terminal.submitted, ["hello\n\nhi"]);
+    assert.ok(!made.terminal.submitted.includes("hellohi"));
+  });
+
+  it("sends the message alone, without pasting, when a suggestion fills the box and an older deletion is in the kill ring", async () => {
+    const made = withModel({ suggestion: "run the tests", kill: "old" });
+    await sendAnywayOver(made);
+    assert.deepEqual(made.terminal.submitted, ["hi"]);
+    assert.equal(made.terminal.kill, "old");
+    assert.equal(made.terminal.buffer(), "");
+    assert.deepEqual(withoutReads(made.calls), [CUT, ["send", "t1", "--", "hi"]]);
+    assert.equal(made.terminal.keyCalls, 1);
+    assert.equal(readsOf(made.calls), 1 + PROMPT_POLL_READS);
+  });
+
+  it("submits exactly the draft and the message when an older deletion is in the kill ring", async () => {
+    const made = withModel({ draft: "hello", kill: "old" });
+    await sendAnywayOver(made);
+    assert.deepEqual(made.terminal.submitted, ["hello\nhi"]);
+  });
+
+  it("submits both lines and the message of a draft of two lines, the caret at its end", async () => {
+    const made = withModel({ draft: "hello\nsecond line" });
+    await sendAnywayOver(made);
+    assert.deepEqual(made.terminal.submitted, ["hello\nsecond line\nhi"]);
+  });
+
+  it("puts the message in at the caret of a draft whose caret is on its first line, with nothing lost", async () => {
+    const made = withModel({ draft: "hello\nsecond line", caret: { row: 0, col: 0 } });
+    await sendAnywayOver(made);
+    assert.deepEqual(made.terminal.submitted, ["hello\nhi\nsecond line"]);
+  });
+
+  it("submits a draft that is wrapped over two rows of the screen whole, followed by the message", async () => {
+    const long = "the quick brown fox jumps over the lazy dog";
+    const made = withModel({ draft: long, width: 20 });
+    await sendAnywayOver(made);
+    assert.deepEqual(made.terminal.submitted, [`${long}\nhi`]);
+  });
+
+  it("sends nothing and loses nothing when a key was typed between the read and the cut", async () => {
+    const made = withModel({ draft: "hello" });
+    made.terminal.interfere(1, "before", () => made.terminal.type("x"));
+    await sendAnywayOver(made);
+    assert.deepEqual(made.terminal.submitted, []);
+    assert.equal(made.terminal.buffer(), "hellox");
+    assert.deepEqual(withoutReads(made.calls), [CUT, PASTE]);
+    keptWithError(made, NOT_RESTORED);
+  });
+
+  it("sends nothing and loses nothing when a key was typed between the cut and the paste", async () => {
+    const made = withModel({ draft: "hello" });
+    made.terminal.interfere(2, "before", () => made.terminal.type("x"));
+    await sendAnywayOver(made);
+    assert.deepEqual(made.terminal.submitted, []);
+    assert.equal(made.terminal.buffer(), "xhello");
+    keptWithError(made, NOT_RESTORED);
+  });
+
+  it("pastes nothing and sends nothing when the screen after the cut is a dialog", async () => {
+    const made = withModel({ draft: "hello" });
+    made.terminal.interfere(1, "after", () => (made.terminal.mute = "dialog"));
+    await sendAnywayOver(made);
+    assert.deepEqual(withoutReads(made.calls), [CUT]);
+    assert.deepEqual(made.terminal.submitted, []);
+    assert.equal(made.terminal.kill, "hello");
+    keptWithError(made, UNREADABLE);
+  });
+
+  it("pastes nothing and sends nothing when reading the screen after the cut fails", async () => {
+    const made = withModel({ draft: "hello" });
+    made.terminal.interfere(1, "after", () => (made.terminal.mute = "fail"));
+    await sendAnywayOver(made);
+    assert.deepEqual(withoutReads(made.calls), [CUT]);
+    assert.deepEqual(made.terminal.submitted, []);
+    keptWithError(made, UNREADABLE);
+  });
+
+  it("sends nothing, keeps the message and the files, and reads only up to the bound when the paste is never seen", async () => {
+    const made = withModel({ draft: "hello" });
+    made.terminal.interfere(2, "before", () => (made.terminal.lag = 1000));
+    made.composer.edit("t1", "hi");
+    await made.composer.attach("t1", ["/f/a.txt"]);
+    await made.composer.press("t1", "idle", BANG, view(EARLIER));
+    made.calls.length = 0;
+    await made.composer.sendAnyway("t1", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.terminal.submitted, []);
+    assert.equal(made.terminal.buffer(), "hello");
+    assert.deepEqual(withoutReads(made.calls), [CUT, PASTE]);
+    assert.ok(readsOf(made.calls) <= MOST_READS);
+    assert.equal(readsOf(made.calls), 1 + 1 + PROMPT_POLL_READS);
+    assert.deepEqual(names(made.composer, "t1"), ["a.txt"]);
+    keptWithError(made, NOT_RESTORED);
+  });
+
+  it("reads no more screens than the bound allows, on every path that ends without a send", async () => {
+    for (const lag of [PROMPT_POLL_READS, 3 * PROMPT_POLL_READS]) {
+      const made = withModel({ draft: "hello", lag });
+      await sendAnywayOver(made);
+      assert.ok(readsOf(made.calls) <= MOST_READS, `lag ${lag}`);
+    }
   });
 });

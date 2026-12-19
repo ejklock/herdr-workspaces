@@ -1,0 +1,42 @@
+
+ ▐▛███▛█   Claude Code v2.1.351
+▝▜██████▀  Opus 5.5 · API Usage Billing
+ ▝▝   ▝▝   /work
+
+
+❯ First message, sent to an empty prompt.
+
+● Done: fake-tool-ok
+
+  The shell tool ran and printed what was asked:
+
+  - command: echo fake-tool-ok
+  - output: fake-tool-ok
+
+  $ echo fake-tool-ok
+  fake-tool-ok
+
+✻ Cogitated for 0s · done 3:03 PM
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)

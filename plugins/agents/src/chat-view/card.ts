@@ -12,7 +12,7 @@ import { ENTER, PULSE } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
 import { sizeLabel, type Attachment } from "./attachments.ts";
 import type { MenuKey, MenuRow, MenuView } from "./completion-menu.ts";
-import type { Card } from "./composer.ts";
+import type { Card, HeldNotice } from "./composer.ts";
 import { CONTENT_WIDTH } from "./draw.ts";
 import { promptLine } from "./prompt-line.ts";
 import type { Status } from "./state.ts";
@@ -84,6 +84,8 @@ export type CardEnv = {
   mono: string;
   /** Pressed on Send or Stop. */
   press(cx: Context): void;
+  /** Pressed on the action of the notice about text in the terminal's prompt. */
+  sendAnyway(cx: Context): void;
   /** Pressed on the shell-mode button. */
   toggleShell(cx: Context): void;
   /** Pressed on the attach button. */
@@ -141,11 +143,28 @@ function promptRow(env: CardEnv): Element {
   return h_flex().id("chat-card-prompt").flex_1().min_w(0).overflow_hidden().items_center().gap(8).children(words);
 }
 
-/** The lines under the status line that say why the last press failed, why a file was left out and why the card cannot send; none when all is well. */
-function note({ palette, card }: CardEnv): Element[] {
+/** The notice that the terminal's prompt holds unsent text, ending in the action that sends the message anyway when the notice has one. */
+function heldNote(env: CardEnv, held: HeldNotice): Element {
+  const { palette } = env;
+  const action = held.action;
+  const row = h_flex().id("chat-card-held").w_full().min_w(0).flex_wrap().gap(4).text_size(LABEL_TEXT).text_color(palette.get("blocked"))
+    .child(div().min_w(0).child(held.message));
+  if (action === undefined) return row;
+  return row
+    .child(
+      Button.new("chat-card-send-anyway").flex_shrink_0().cursor_pointer().accessibility_label(action).on_click((_event, cx) => env.sendAnyway(cx))
+        .child(div().text_size(LABEL_TEXT).font_medium().text_color(palette.get("accent")).child(action)),
+    )
+    .child(div().child("."));
+}
+
+/** The lines under the status line that say why the last press failed, why a file was left out, that the terminal's prompt holds text and why the card cannot send; none when all is well. */
+function note(env: CardEnv): Element[] {
+  const { palette, card } = env;
   const lines: Element[] = [];
   if (card.error !== undefined) lines.push(div().text_size(LABEL_TEXT).text_color(palette.get("blocked")).child(`Could not send: ${card.error}`));
   if (card.notice !== undefined) lines.push(div().id("chat-card-notice").text_size(LABEL_TEXT).text_color(palette.get("blocked")).child(card.notice));
+  if (card.held !== undefined) lines.push(heldNote(env, card.held));
   if (card.hint !== undefined) lines.push(div().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(card.hint));
   return lines;
 }

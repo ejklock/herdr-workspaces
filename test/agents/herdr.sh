@@ -26,7 +26,14 @@
 # message does not reach the transcript as one user line, is not drawn as a pending bubble before the chat's reader
 # delivers the line, or is not drawn as exactly one bubble after it, Stop does not end the held turn, a toggle
 # does not put the chat pane in its terminal's place or does not give the same terminal back in its place with its size,
-# or the window reports an error. Before that it has Claude Code read a picture of flat colours (/work/picture.png)
+# or the window reports an error. After the attached file's send it types a draft into Claude Code's prompt through the window
+# with the chat off, turns the chat on and sends from the card: it fails unless the card shows "Send anyway" within 5 s with
+# the transcript still without a line and the draft in the prompt, "Send anyway" puts one user line holding the draft and the
+# message into the transcript, a send to the freed prompt puts one user line (card-draft-in-prompt.png), and over a draft
+# of two lines Send anyway releases Herdr's hold within 25 s and puts both lines and the message into one user line. It
+# logs how long Claude Code takes to draw the prompt's box after a key and fails when that is more than half of the
+# composer's bound for waiting on it, and over a draft that ends in an empty line Send anyway puts the message after the
+# empty line, never joined to the draft's last word. Before that it has Claude Code read a picture of flat colours (/work/picture.png)
 # through the fake model's Read tool, and fails unless the chat draws the result as a thumbnail, a click opens it larger in
 # place and a second click closes it (images-thumbnail.png, images-open.png, images-closed.png). Last it restarts the app
 # and logs what it restores of a chat pane, which fails nothing.
@@ -1173,6 +1180,270 @@ fi
 echo "card: shell mode changes $SHELL_ON pixels of the status line"
 press_shell_mode
 
+# --- Unsent text in the terminal's prompt. `hc send` waits for a person's unfinished draft (60 s after the last key) while
+# Herdr stops a mod's call at 30 s, so a message sent over a draft typed in the window used to be lost after 30 s. The
+# chat reads the terminal's screen before it sends: with a draft in the prompt the card sends nothing, keeps the message,
+# says why and offers "Send anyway". The draft is typed through the window as a person types it, with the chat turned
+# off, and the chat is turned on again for the sends.
+# The sends change the agent's state words on the card, which the shell-mode and attach checks compare with earlier shots,
+# so the scenario runs once the attach section is done.
+prompt_text_scenario() {
+echo "=== chat: text in the terminal's prompt"
+DRAFT_WORD=hello
+SEND_OVER_TEXT="Sent from the card over a draft."
+SEND_CLEAR_TEXT="Sent from the card to a free prompt."
+TWO_FIRST="first line of a draft"
+TWO_SECOND="second line of a draft"
+SEND_TWO_TEXT="Sent from the card over two lines."
+TRAIL_WORD="hello"
+SEND_TRAIL_TEXT="Sent from the card over an empty last line."
+# The longest Send anyway may take to put a message in over a draft, in seconds. Herdr stops `hc send` at 30 s, which is
+# what a hold that was not released would do.
+SEND_OVER_WITHIN=25
+# The longest the card may take to answer a press over a draft, in seconds, found through the accessibility tree; `hc send`
+# alone would take 30 s and fail.
+NOTICE_WITHIN=5
+
+# prompt_reading <terminal>: what the plugin's own reading of Claude Code's prompt makes of the terminal's screen, as JSON,
+# without the box (see prompt_box).
+prompt_reading() {
+  hc read "$1" | REPO_ROOT=/repo node --experimental-strip-types --disable-warning=ExperimentalWarning -e '
+    import(process.env.REPO_ROOT + "/plugins/agents/src/adapters/claude-code/prompt.ts").then(({ readClaudeCodePrompt }) => {
+      const { box, ...reading } = readClaudeCodePrompt(require("fs").readFileSync(0, "utf8"));
+      console.log(JSON.stringify(reading));
+    });
+  '
+}
+
+# prompt_box <terminal>: the exact value of the prompt's box in the plugin's reading, as a JSON string; "null" when the
+# reading cannot tell.
+prompt_box() {
+  hc read "$1" | REPO_ROOT=/repo node --experimental-strip-types --disable-warning=ExperimentalWarning -e '
+    import(process.env.REPO_ROOT + "/plugins/agents/src/adapters/claude-code/prompt.ts").then(({ readClaudeCodePrompt }) => {
+      const reading = readClaudeCodePrompt(require("fs").readFileSync(0, "utf8"));
+      console.log(JSON.stringify(reading.kind === "unknown" ? null : reading.box));
+    });
+  '
+}
+
+# draw_time <terminal> <changed|restored> <box before the cut> <keys...>: runs `hc keys` and, once it returned, reads the
+# box until it differs from the box before the cut (changed) or equals it (restored); the milliseconds from the return of
+# `hc keys` to the read that showed it, in DRAWN_MS. Fails the run when it is not shown within 6 s.
+draw_time() {
+  local terminal=$1 want=$2 pre=$3 returned now
+  shift 3
+  hc keys "$terminal" "$@" > /dev/null
+  returned=$(now_ms)
+  while :; do
+    now=$(prompt_box "$terminal")
+    if [ "$want" = changed ] && [ "$now" != "$pre" ] && [ "$now" != null ]; then break; fi
+    if [ "$want" = restored ] && [ "$now" = "$pre" ]; then break; fi
+    if [ $(($(now_ms) - returned)) -gt 6000 ]; then
+      echo "the prompt's box was not $want within 6 s after hc keys $*: $(prompt_reading "$terminal")" >&2
+      exit 1
+    fi
+  done
+  DRAWN_MS=$(($(now_ms) - returned))
+}
+
+# prompt_is <terminal> <json>: true when the reading of the terminal's prompt is exactly that JSON.
+prompt_is() {
+  [ "$(prompt_reading "$1")" = "$2" ]
+}
+
+# chat_off / chat_on: turns the chat pane into the terminal and back with the `chat.toggle` command, waiting for the chat's
+# reader to stop and to follow again; the field has the keyboard once the chat is on.
+chat_off() {
+  app_do chat.toggle > /dev/null
+  wait_for "the chat to stop following Claude Code's transcript once its pane closed" 30 helper_stopped "$CHAT_SESSION"
+}
+chat_on() {
+  app_do chat.toggle > /dev/null
+  wait_for "the chat to follow Claude Code's transcript again" 30 helper_follows "$CHAT_SESSION"
+  xdotool windowfocus "$WINDOW"
+  at_chat $((WINDOW_W / 2)) 300
+  sleep 3
+}
+
+# notice_up: true once the accessibility tree holds the button named Send anyway.
+notice_up() {
+  timeout 10 python3 /agents/atspi.py find "Send anyway" 1 > /dev/null 2>&1
+}
+
+chat_off
+# Claude Code's prompt is free before the draft: what an interrupted turn left in it is cleared first.
+hc keys "$CLAUDE_T" ctrl+u > /dev/null
+wait_for "Claude Code's prompt to be free" 10 prompt_is "$CLAUDE_T" '{"kind":"empty"}' || { echo "the prompt of $CLAUDE_T is not free: $(prompt_reading "$CLAUDE_T")" >&2; exit 1; }
+xdotool windowfocus "$WINDOW"
+at_chat 850 450
+sleep 0.3
+xdotool click 1
+sleep 0.5
+xdotool type --delay 120 -- "$DRAFT_WORD"
+wait_for "the draft in Claude Code's prompt" 10 prompt_is "$CLAUDE_T" "{\"kind\":\"draft\",\"text\":\"$DRAFT_WORD\",\"appendable\":true}" || { echo "the window did not take the typed draft: the reading is $(prompt_reading "$CLAUDE_T")" >&2; exit 1; }
+echo "terminal: the prompt holds the draft \"$DRAFT_WORD\" typed through the window"
+chat_on
+card_button "Send" > /dev/null || { echo "the card has no Send button in the accessibility tree" >&2; exit 1; }
+TEXTS_BEFORE=$(user_texts "$SECOND")
+REPLIES_BEFORE=$(reply_count "$SECOND")
+xdotool type --delay 40 -- "$SEND_OVER_TEXT"
+SENT_AT=$(now_ms)
+xdotool key Return
+if ! wait_for "the card to show the notice and Send anyway" 15 notice_up; then
+  echo "the card showed no Send anyway after the press over a draft in the prompt; the tree holds: $(timeout 30 python3 /agents/atspi.py find "Send anyway" 1 2>&1 || true)" >&2
+  exit 1
+fi
+NOTICE_MS=$(($(now_ms) - SENT_AT))
+NOTICE_SECONDS=$(awk -v ms="$NOTICE_MS" 'BEGIN { printf "%.1f", ms / 1000 }')
+if [ "$NOTICE_MS" -gt $((NOTICE_WITHIN * 1000)) ]; then
+  echo "the card showed Send anyway $NOTICE_SECONDS s after the press over a draft in the prompt, later than $NOTICE_WITHIN s" >&2
+  exit 1
+fi
+card_shot "$SHOTS/card-draft-in-prompt.png"
+sleep 3
+if [ "$(user_texts "$SECOND")" != "$TEXTS_BEFORE" ]; then
+  echo "the transcript gained a line over a draft in the prompt: $(user_texts "$SECOND")" >&2
+  exit 1
+fi
+prompt_is "$CLAUDE_T" "{\"kind\":\"draft\",\"text\":\"$DRAFT_WORD\",\"appendable\":true}" || { echo "the prompt does not hold the draft any more: $(prompt_reading "$CLAUDE_T")" >&2; exit 1; }
+echo "chat: the press over the draft in the prompt showed the notice and Send anyway after $NOTICE_SECONDS s, and the transcript gained no line"
+timeout 90 python3 /agents/atspi.py press "Send anyway" 60
+JOINED="$DRAFT_WORD"$'\n'"$SEND_OVER_TEXT"
+if ! wait_for "Claude Code's transcript to hold the draft and the message as one user line" 60 user_message_count_is "$SECOND" "$JOINED" 1; then
+  echo "the transcript's user lines were: $(user_texts "$SECOND")" >&2
+  exit 1
+fi
+echo "transcript: Send anyway put one user line holding both texts: $(node -p 'JSON.stringify(process.argv[1])' "$JOINED")"
+wait_for "Claude Code's reply to the joined message" 120 reply_count_above "$SECOND" "$REPLIES_BEFORE"
+wait_for "Claude Code's prompt to be free after Send anyway" 10 prompt_is "$CLAUDE_T" '{"kind":"empty"}' || { echo "the prompt of $CLAUDE_T is not free after Send anyway: $(prompt_reading "$CLAUDE_T")" >&2; exit 1; }
+# The keyboard went to the button pressed through the tree; turning the chat off and on gives it back to the field.
+chat_off
+chat_on
+REPLIES_BEFORE=$(reply_count "$SECOND")
+xdotool type --delay 40 -- "$SEND_CLEAR_TEXT"
+xdotool key Return
+if ! wait_for "Claude Code's transcript to hold the message sent to a free prompt as one user line" 60 user_message_count_is "$SECOND" "$SEND_CLEAR_TEXT" 1; then
+  echo "the transcript's user lines were: $(user_texts "$SECOND")" >&2
+  exit 1
+fi
+if notice_up; then
+  echo "the card still shows Send anyway after a send to a free prompt" >&2
+  exit 1
+fi
+echo "transcript: a send to a free prompt put one user line"
+wait_for "Claude Code's reply to the message sent to a free prompt" 120 reply_count_above "$SECOND" "$REPLIES_BEFORE"
+sleep 2
+card_shot "$SHOTS/card-prompt-free-after-send.png"
+
+# A draft of two lines typed through the window: Herdr holds `hc send` for it as for one line, and Send anyway must
+# release that hold and put the message after both lines. A backslash before Return is Claude Code's line break.
+chat_off
+hc keys "$CLAUDE_T" ctrl+u > /dev/null
+wait_for "Claude Code's prompt to be free" 10 prompt_is "$CLAUDE_T" '{"kind":"empty"}' || { echo "the prompt of $CLAUDE_T is not free: $(prompt_reading "$CLAUDE_T")" >&2; exit 1; }
+xdotool windowfocus "$WINDOW"
+at_chat 850 450
+sleep 0.3
+xdotool click 1
+sleep 0.5
+xdotool type --delay 120 -- "$TWO_FIRST\\"
+xdotool key Return
+sleep 0.3
+xdotool type --delay 120 -- "$TWO_SECOND"
+TWO_DRAFT="$TWO_FIRST"$'\n'"$TWO_SECOND"
+TWO_READING="{\"kind\":\"draft\",\"text\":$(node -p 'JSON.stringify(process.argv[1])' "$TWO_DRAFT"),\"appendable\":true}"
+wait_for "the two-line draft in Claude Code's prompt" 10 prompt_is "$CLAUDE_T" "$TWO_READING" || { echo "the window did not take the two-line draft: the reading is $(prompt_reading "$CLAUDE_T")" >&2; exit 1; }
+echo "terminal: the prompt holds a draft of two lines typed through the window"
+# How long Claude Code takes to draw the box again after a key, from the return of `hc keys`: the composer's bound for
+# waiting on the screen (PROMPT_POLL_READS reads PROMPT_POLL_MS apart) is set from this, and the run fails when the
+# measured time is more than half of it. The cut deletes the line the caret is on and the paste puts it back.
+DRAWN_MAX_MS=0
+for round in 1 2 3 4 5; do
+  BOX_BEFORE=$(prompt_box "$CLAUDE_T")
+  draw_time "$CLAUDE_T" changed "$BOX_BEFORE" ctrl+e ctrl+u
+  CUT_MS=$DRAWN_MS
+  draw_time "$CLAUDE_T" restored "$BOX_BEFORE" ctrl+y
+  PASTE_MS=$DRAWN_MS
+  echo "terminal: round $round: the box was drawn changed $CUT_MS ms after hc keys returned for the cut, and as it was $PASTE_MS ms after it returned for the paste (each read costs about the time of one node start)"
+  [ "$CUT_MS" -gt "$DRAWN_MAX_MS" ] && DRAWN_MAX_MS=$CUT_MS
+  [ "$PASTE_MS" -gt "$DRAWN_MAX_MS" ] && DRAWN_MAX_MS=$PASTE_MS
+done
+POLL_BOUND_MS=$(REPO_ROOT=/repo node --experimental-strip-types --disable-warning=ExperimentalWarning -e '
+  import(process.env.REPO_ROOT + "/plugins/agents/src/chat-view/composer.ts").then(({ PROMPT_POLL_READS, PROMPT_POLL_MS }) => console.log(PROMPT_POLL_READS * PROMPT_POLL_MS));
+')
+echo "terminal: the slowest draw after a key was $DRAWN_MAX_MS ms; the composer waits up to $POLL_BOUND_MS ms for it"
+if [ $((DRAWN_MAX_MS * 2)) -gt "$POLL_BOUND_MS" ]; then
+  echo "the box took $DRAWN_MAX_MS ms to be drawn, more than half of the composer's $POLL_BOUND_MS ms bound" >&2
+  exit 1
+fi
+prompt_is "$CLAUDE_T" "$TWO_READING" || { echo "the draft of two lines is not as it was after the cuts and pastes: $(prompt_reading "$CLAUDE_T")" >&2; exit 1; }
+chat_on
+card_button "Send" > /dev/null || { echo "the card has no Send button in the accessibility tree" >&2; exit 1; }
+TEXTS_BEFORE=$(user_texts "$SECOND")
+REPLIES_BEFORE=$(reply_count "$SECOND")
+xdotool type --delay 40 -- "$SEND_TWO_TEXT"
+xdotool key Return
+wait_for "the card to show the notice and Send anyway over the two-line draft" 15 notice_up || { echo "the card showed no Send anyway over the two-line draft" >&2; exit 1; }
+if [ "$(user_texts "$SECOND")" != "$TEXTS_BEFORE" ]; then
+  echo "the transcript gained a line over the two-line draft: $(user_texts "$SECOND")" >&2
+  exit 1
+fi
+PRESSED_AT=$(now_ms)
+timeout 90 python3 /agents/atspi.py press "Send anyway" 60
+TWO_JOINED="$TWO_DRAFT"$'\n'"$SEND_TWO_TEXT"
+if ! wait_for "Claude Code's transcript to hold both lines and the message as one user line" 60 user_message_count_is "$SECOND" "$TWO_JOINED" 1; then
+  echo "the transcript's user lines were: $(user_texts "$SECOND")" >&2
+  exit 1
+fi
+SEND_OVER_MS=$(($(now_ms) - PRESSED_AT))
+SEND_OVER_SECONDS=$(awk -v ms="$SEND_OVER_MS" 'BEGIN { printf "%.1f", ms / 1000 }')
+if [ "$SEND_OVER_MS" -gt $((SEND_OVER_WITHIN * 1000)) ]; then
+  echo "Send anyway over the two-line draft took $SEND_OVER_SECONDS s, later than $SEND_OVER_WITHIN s: the hold on the send was not released" >&2
+  exit 1
+fi
+echo "transcript: Send anyway released Herdr's hold after $SEND_OVER_SECONDS s and put one user line holding both lines and the message: $(node -p 'JSON.stringify(process.argv[1])' "$TWO_JOINED")"
+wait_for "Claude Code's reply to the two-line message" 120 reply_count_above "$SECOND" "$REPLIES_BEFORE"
+wait_for "Claude Code's prompt to be free after Send anyway over two lines" 10 prompt_is "$CLAUDE_T" '{"kind":"empty"}' || { echo "the prompt of $CLAUDE_T is not free after Send anyway over two lines: $(prompt_reading "$CLAUDE_T")" >&2; exit 1; }
+
+# A draft that ends in an empty line: the caret is on that empty line, where the delete takes the line break away. The
+# box must come back with its empty row before anything is sent, so the message follows the draft and its line break
+# and is never joined to its last word.
+chat_off
+hc keys "$CLAUDE_T" ctrl+u > /dev/null
+wait_for "Claude Code's prompt to be free" 10 prompt_is "$CLAUDE_T" '{"kind":"empty"}' || { echo "the prompt of $CLAUDE_T is not free: $(prompt_reading "$CLAUDE_T")" >&2; exit 1; }
+xdotool windowfocus "$WINDOW"
+at_chat 850 450
+sleep 0.3
+xdotool click 1
+sleep 0.5
+xdotool type --delay 120 -- "$TRAIL_WORD\\"
+xdotool key Return
+TRAIL_READING="{\"kind\":\"draft\",\"text\":\"$TRAIL_WORD\",\"appendable\":true}"
+wait_for "the draft with an empty last line in Claude Code's prompt" 10 prompt_is "$CLAUDE_T" "$TRAIL_READING" || { echo "the window did not take the draft with an empty last line: the reading is $(prompt_reading "$CLAUDE_T")" >&2; exit 1; }
+TRAIL_ROWS=$(node -p 'JSON.parse(process.argv[1]).split("\n").length' "$(prompt_box "$CLAUDE_T")")
+if [ "$TRAIL_ROWS" != 2 ]; then
+  echo "the box of the draft with an empty last line has $TRAIL_ROWS rows, not 2: $(prompt_box "$CLAUDE_T")" >&2
+  exit 1
+fi
+echo "terminal: the prompt holds \"$TRAIL_WORD\" and an empty last line, a box of $TRAIL_ROWS rows, typed through the window"
+chat_on
+card_button "Send" > /dev/null || { echo "the card has no Send button in the accessibility tree" >&2; exit 1; }
+REPLIES_BEFORE=$(reply_count "$SECOND")
+xdotool type --delay 40 -- "$SEND_TRAIL_TEXT"
+xdotool key Return
+wait_for "the card to show the notice and Send anyway over the draft with an empty last line" 15 notice_up || { echo "the card showed no Send anyway over the draft with an empty last line" >&2; exit 1; }
+PRESSED_AT=$(now_ms)
+timeout 90 python3 /agents/atspi.py press "Send anyway" 60
+TRAIL_JOINED="$TRAIL_WORD"$'\n\n'"$SEND_TRAIL_TEXT"
+if ! wait_for "Claude Code's transcript to hold the draft, its empty line and the message as one user line" 60 user_message_count_is "$SECOND" "$TRAIL_JOINED" 1; then
+  echo "the transcript's user lines were: $(user_texts "$SECOND")" >&2
+  exit 1
+fi
+TRAIL_SECONDS=$(awk -v ms="$(($(now_ms) - PRESSED_AT))" 'BEGIN { printf "%.1f", ms / 1000 }')
+echo "transcript: Send anyway over a draft with an empty last line took $TRAIL_SECONDS s and put one user line, the message not joined to the draft's word: $(node -p 'JSON.stringify(process.argv[1])' "$TRAIL_JOINED")"
+wait_for "Claude Code's reply to the message sent over the empty last line" 120 reply_count_above "$SECOND" "$REPLIES_BEFORE"
+wait_for "Claude Code's prompt to be free after Send anyway over an empty last line" 10 prompt_is "$CLAUDE_T" '{"kind":"empty"}' || { echo "the prompt of $CLAUDE_T is not free after Send anyway over an empty last line: $(prompt_reading "$CLAUDE_T")" >&2; exit 1; }
+}
+
 # --- Attaching a file. The "Attach files" button is pressed (by its name in the accessibility tree, else clicked where the
 # shots place it) and opens Herdr's own file picker, which
 # asks the desktop's FileChooser portal. The container has no desktop, so a small stand-in takes the portal's place on the
@@ -1383,6 +1654,8 @@ if [ "$CHIP_LEFT" -gt "$MARK_NOISE" ]; then
 fi
 echo "card: the chip is gone after the send"
 kill "$PORTAL_PID" 2>/dev/null || true
+
+prompt_text_scenario
 
 # --- The tool views. A second Claude Code, in a tab of its own, runs the edit prompt: a Write that makes
 # /work/notes.txt, a Read of it, an Edit of one line in it and a command that waits 15 s before it prints the file and

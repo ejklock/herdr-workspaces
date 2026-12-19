@@ -3,6 +3,7 @@
 // (`hc`, the files, the clock) is a fake in its tests and the view only draws what `card()` says.
 import { landedPath } from "../helper/runner.ts";
 import { addAttachment, messageOf, removeAttachment, type Attachment } from "./attachments.ts";
+import type { PromptReading, ReadPrompt } from "../port/prompt.ts";
 import { PendingMessages, type PendingMessage, type Shown } from "./pending.ts";
 import type { Status } from "./state.ts";
 
@@ -28,7 +29,18 @@ export type ComposerDeps = {
   now(): number;
   /** Called when what `card()` says changed because of something that finished or started on its own. */
   changed(): void;
+  /** How to read the prompt of the program in the terminal; undefined when the program has no prompt reading. */
+  promptReader(terminal: string): ReadPrompt | undefined;
 };
+
+/**
+ * The notice for text the terminal's prompt holds: what to say, and the name of the action that sends the message anyway;
+ * the action is undefined when the draft is one that a message put after it would change, so there is no way to send over it.
+ */
+export type HeldNotice = { message: string; action: string | undefined };
+
+/** The draft the prompt held at the last press, as its adapter read it. */
+type Draft = Extract<PromptReading, { kind: "draft" }>;
 
 /** What the card draws for one terminal. */
 export type Card = {
@@ -48,6 +60,8 @@ export type Card = {
   chips: readonly Attachment[];
   /** Why a file was left out, for a few seconds after; undefined when there is nothing to say. */
   notice: string | undefined;
+  /** What to tell the person when the last press found unsent text in the terminal's prompt; undefined until then and once it no longer holds. */
+  held: HeldNotice | undefined;
 };
 
 const STATE_WORDS: Record<Status, string> = { working: "Working", blocked: "Waiting for you", done: "Done", idle: "Idle" };
@@ -55,11 +69,58 @@ const BLOCKED_HINT = "Answer in the terminal.";
 const SHELL_FILES_HINT = "Shell mode sends a command; turn it off to send files";
 const LOCATION_UNKNOWN = "it is not known whether the terminal runs on this computer";
 
-/** What one terminal's card keeps while the window lives. `noticeId` tells a notice from an earlier one of the same words. */
-type Entry = { draft: string; shell: boolean; error: string | undefined; chips: readonly Attachment[]; notice: string | undefined; noticeId: number };
+/**
+ * What one terminal's card keeps while the window lives. `noticeId` tells a notice from an earlier one of the same
+ * words. `held` is the draft the terminal's prompt held when the last press found it there; undefined once the draft was
+ * edited, shell mode was switched or a press found the prompt free.
+ */
+type Entry = {
+  draft: string;
+  shell: boolean;
+  error: string | undefined;
+  chips: readonly Attachment[];
+  notice: string | undefined;
+  noticeId: number;
+  held: Draft | undefined;
+};
 
 /** What the card reads for a terminal nothing was typed, attached or switched for; it is only read, never changed. */
-const UNTOUCHED: Readonly<Entry> = { draft: "", shell: false, error: undefined, chips: [], notice: undefined, noticeId: 0 };
+const UNTOUCHED: Readonly<Entry> = { draft: "", shell: false, error: undefined, chips: [], notice: undefined, noticeId: 0, held: undefined };
+
+/** How a press treats text a person left in the terminal's prompt: look for it first, or send over it. */
+type PromptPolicy = "check" | "send-over";
+
+const HELD_ACTION = "Send anyway";
+/** The most characters of the terminal's draft the notice quotes, the cut mark included. */
+const HELD_QUOTE_MAX = 60;
+/**
+ * The keys that release the hold `hc send` keeps on a person's unsent draft: Claude Code's end of line, then delete to
+ * the start of the line, which tells Herdr the draft was cleared. `PASTE_BACK` puts the deleted text where it was.
+ */
+const CUT_LINE = ["ctrl+e", "ctrl+u"];
+/**
+ * How long the composer waits for the prompt to be drawn again after a key: it reads the screen up to this many times,
+ * this many milliseconds apart. The harness logs how long Claude Code takes to draw the box after a key (one read
+ * showed it every time, about 0.1 s after `hc keys` returned), and this bound is a multiple of that.
+ */
+export const PROMPT_POLL_READS = 10;
+export const PROMPT_POLL_MS = 100;
+const PASTE_BACK = ["ctrl+y"];
+const CANNOT_APPEND = "The terminal's prompt now holds text that a message added to it would change. Send or clear it there.";
+const NOT_RESTORED = "The terminal's prompt did not come back as it was after the keys were sent, and the message was not sent. Check what it holds in the terminal.";
+const PROMPT_UNREAD = "The terminal's prompt could not be read after the keys were sent, so the message was not sent. Check what it holds in the terminal.";
+
+/**
+ * What the card says of the draft the terminal's prompt holds; the draft is quoted on one line, cut when long. A draft
+ * that a message put after it would change has no action to send anyway.
+ */
+function heldNotice(held: Draft | undefined): HeldNotice | undefined {
+  if (held === undefined) return undefined;
+  const line = held.text.replace(/\s+/g, " ").trim();
+  const quoted = line.length > HELD_QUOTE_MAX ? `${line.slice(0, HELD_QUOTE_MAX - 1).trimEnd()}…` : line;
+  const message = `The terminal's prompt has unsent text: “${quoted}”. Send or clear it there`;
+  return held.appendable ? { message: `${message}, or`, action: HELD_ACTION } : { message: `${message}.`, action: undefined };
+}
 
 /** Where the files of one send can be read by the agent, or why they cannot. */
 type Landed = { paths: string[] } | { failure: string };
@@ -121,6 +182,7 @@ export class Composer {
     const entry = this.entry(terminal);
     entry.draft = text;
     entry.error = undefined;
+    entry.held = undefined;
   }
 
   /**
@@ -177,10 +239,16 @@ export class Composer {
     entry.error = undefined;
   }
 
-  /** @param {string} terminal - The terminal whose shell mode is switched. */
+  /**
+   * Switches shell mode, which takes the notice for text in the terminal's prompt off the card: a shell command is sent
+   * as it is, so the notice and its action no longer say what a press does.
+   *
+   * @param {string} terminal - The terminal whose shell mode is switched.
+   */
   toggleShell(terminal: string): void {
     const entry = this.entry(terminal);
     entry.shell = !entry.shell;
+    entry.held = undefined;
   }
 
   /**
@@ -204,6 +272,7 @@ export class Composer {
       error: entry.error,
       chips: entry.chips,
       notice: entry.notice,
+      held: heldNotice(entry.held),
     };
   }
 
@@ -216,6 +285,12 @@ export class Composer {
    * records why. A message that is not a shell command is kept as pending from the press (see `pending`) and taken back
    * if the copies or the send fail.
    *
+   * Before a message that is not a shell command goes out, the terminal's screen is read once when its program has a
+   * prompt reading: text a person left in the prompt would make `hc send` wait past the time Herdr gives a mod's call,
+   * so the press sends nothing, copies nothing, keeps the draft and the files, and the card says what the prompt holds
+   * and offers `sendAnyway`. A prompt that is free, a reading that cannot tell and a screen that cannot be read send as
+   * if there were no reading.
+   *
    * @param {string} terminal - The terminal's address.
    * @param {Status | undefined} status - The agent's status; undefined when it reports none.
    * @param {string} shellPrefix - What the agent expects before a shell command, put before the message in shell mode.
@@ -223,16 +298,29 @@ export class Composer {
    * @returns {Promise<void>} Settles when the press has ended; never rejects.
    */
   async press(terminal: string, status: Status | undefined, shellPrefix: string, shown?: Shown): Promise<void> {
-    const card = this.card(terminal, status);
-    if (!card.enabled) return;
-    const entry = this.entry(terminal);
-    this.inFlight.add(terminal);
-    entry.error = undefined;
-    this.deps.changed();
-    const failure = card.button === "stop" ? await this.run(["interrupt", terminal]) : await this.send(terminal, entry, card.shell ? shellPrefix : undefined, shown);
-    this.inFlight.delete(terminal);
-    entry.error = failure;
-    this.deps.changed();
+    await this.pressWith(terminal, status, shellPrefix, shown, "check");
+  }
+
+  /**
+   * Sends the message the card holds although the terminal's prompt holds text, which `press` found there: the message
+   * goes in after the draft and both are submitted. Does nothing unless the card shows that notice with its action
+   * (the draft is one that more text can follow) and the press would work. The screen is read again first: when the
+   * person has cleared the prompt meanwhile the message goes out alone, and when the prompt now holds a draft that more
+   * text would change nothing goes out. Then the line is deleted (which releases the hold on the draft) and pasted
+   * back, each key followed by reading the screen until the prompt's box was seen to change and then seen as it was
+   * before; the message goes out only after that. Any other outcome sends nothing, keeps the draft and the files, and
+   * records only what was seen (see `sendOverDraft`). Shell mode takes the notice away, so a shell command never comes
+   * here.
+   *
+   * @param {string} terminal - The terminal's address.
+   * @param {Status | undefined} status - The agent's status; undefined when it reports none.
+   * @param {string} shellPrefix - What the agent expects before a shell command, put before the message in shell mode.
+   * @param {Shown | undefined} shown - What the chat shows at the press; with none the message is not kept as pending.
+   * @returns {Promise<void>} Settles when the press has ended; never rejects.
+   */
+  async sendAnyway(terminal: string, status: Status | undefined, shellPrefix: string, shown?: Shown): Promise<void> {
+    if (this.entries.get(terminal)?.held?.appendable !== true) return;
+    await this.pressWith(terminal, status, shellPrefix, shown, "send-over");
   }
 
   /**
@@ -273,10 +361,23 @@ export class Composer {
     this.awaiting.forgetClosed(open);
   }
 
+  private async pressWith(terminal: string, status: Status | undefined, shellPrefix: string, shown: Shown | undefined, policy: PromptPolicy): Promise<void> {
+    const card = this.card(terminal, status);
+    if (!card.enabled) return;
+    const entry = this.entry(terminal);
+    this.inFlight.add(terminal);
+    entry.error = undefined;
+    this.deps.changed();
+    const failure = card.button === "stop" ? await this.run(["interrupt", terminal]) : await this.send(terminal, entry, card.shell ? shellPrefix : undefined, shown, policy);
+    this.inFlight.delete(terminal);
+    entry.error = failure;
+    this.deps.changed();
+  }
+
   private entry(terminal: string): Entry {
     let entry = this.entries.get(terminal);
     if (entry === undefined) {
-      entry = { draft: "", shell: false, error: undefined, chips: [], notice: undefined, noticeId: 0 };
+      entry = { draft: "", shell: false, error: undefined, chips: [], notice: undefined, noticeId: 0, held: undefined };
       this.entries.set(terminal, entry);
     }
     return entry;
@@ -301,15 +402,20 @@ export class Composer {
    *
    * @param {string | undefined} shellPrefix - What goes before a shell command; undefined when the message is not one.
    * @param {Shown | undefined} shown - What the chat shows at the press.
-   * @returns {Promise<string | undefined>} Why it failed; undefined when it worked.
+   * @param {PromptPolicy} policy - `check` looks at the terminal's prompt first and sends nothing when it holds text,
+   *   which the entry then records; `send-over` sends over that text.
+   * @returns {Promise<string | undefined>} Why it failed; undefined when it worked or when the prompt held text.
    */
-  private async send(terminal: string, entry: Entry, shellPrefix: string | undefined, shown: Shown | undefined): Promise<string | undefined> {
+  private async send(terminal: string, entry: Entry, shellPrefix: string | undefined, shown: Shown | undefined, policy: PromptPolicy): Promise<string | undefined> {
     const sent = entry.draft;
     const files = entry.chips;
-    const pending = shellPrefix === undefined && shown !== undefined
-      ? this.awaiting.record(terminal, { text: sent.trimEnd(), files: files.map(file => file.name), at: this.deps.now() }, shown)
-      : undefined;
-    const failure = await this.deliver(terminal, sent, files, shellPrefix);
+    const read = this.readerToCheck(terminal, shellPrefix, policy);
+    if (read !== undefined && (await this.holdsDraft(terminal, entry, read))) return undefined;
+    entry.held = undefined;
+    const pending = this.keepPending(terminal, sent, files, shellPrefix, shown);
+    // The press asked for a redraw before the screen was read; the view draws a message recorded after that only when told.
+    if (pending !== undefined && read !== undefined) this.deps.changed();
+    const failure = await this.deliver(terminal, sent, files, shellPrefix, policy);
     if (failure !== undefined) {
       if (pending !== undefined) this.awaiting.withdraw(terminal, pending);
       return failure;
@@ -321,10 +427,93 @@ export class Composer {
   }
 
   /** Copies the files where the agent can read them, then sends the message; why that failed, or undefined when it worked. */
-  private async deliver(terminal: string, sent: string, files: readonly Attachment[], shellPrefix: string | undefined): Promise<string | undefined> {
+  private async deliver(terminal: string, sent: string, files: readonly Attachment[], shellPrefix: string | undefined, policy: PromptPolicy): Promise<string | undefined> {
     const landed = await this.landed(terminal, files);
     if ("failure" in landed) return landed.failure;
-    return this.run(["send", terminal, "--", `${shellPrefix ?? ""}${messageOf(sent, landed.paths)}`]);
+    const message = messageOf(sent, landed.paths);
+    if (shellPrefix === undefined && policy === "send-over") return this.sendOverDraft(terminal, message);
+    return this.run(["send", terminal, "--", `${shellPrefix ?? ""}${message}`]);
+  }
+
+  /**
+   * Sends the message after the text the terminal's prompt holds, which `hc send` alone would wait on, as a handshake
+   * with the screen: nothing is submitted unless the prompt's box was seen to change after the line was deleted and
+   * then seen equal to what it was before, once the line was pasted back. The line is pasted back only after a change
+   * was seen, and every other path sends nothing and says only what was seen.
+   *
+   * A prompt that holds nothing now gets the message alone, and one that holds a draft that more text would change
+   * gets nothing. When every read within the bound shows the box as it was, nothing was deleted (a suggestion the
+   * agent drew in the empty box, say), and the message goes alone; a redraw slower than the bound looks the same, and
+   * leaves the deleted line in the agent's kill ring.
+   */
+  private async sendOverDraft(terminal: string, message: string): Promise<string | undefined> {
+    const read = this.deps.promptReader(terminal);
+    const before = read === undefined ? undefined : await this.reading(terminal, read);
+    if (read === undefined || before?.kind !== "draft") return this.run(["send", terminal, "--", message]);
+    if (!before.appendable) return CANNOT_APPEND;
+    const cut = await this.run(["keys", terminal, ...CUT_LINE]);
+    if (cut !== undefined) return cut;
+    const changed = await this.watch(terminal, read, box => box !== before.box);
+    if (changed === "unread") return PROMPT_UNREAD;
+    if (changed === "unseen") return this.run(["send", terminal, "--", message]);
+    return this.pasteBack(terminal, read, before.box, message);
+  }
+
+  /** Pastes the deleted line back and sends the message after it once the box was seen as it was before the cut; why it did not, or undefined once sent. */
+  private async pasteBack(terminal: string, read: ReadPrompt, box: string, message: string): Promise<string | undefined> {
+    const pasted = await this.run(["keys", terminal, ...PASTE_BACK]);
+    if (pasted !== undefined) return pasted;
+    const restored = await this.watch(terminal, read, now => now === box);
+    if (restored === "unread") return PROMPT_UNREAD;
+    if (restored === "unseen") return NOT_RESTORED;
+    return this.run(["send", terminal, "--", `\n${message}`]);
+  }
+
+  /**
+   * Reads the terminal's screen up to `PROMPT_POLL_READS` times, waiting `PROMPT_POLL_MS` before each, until the box
+   * satisfies `wanted`: "seen" when one did, "unseen" when every read showed a box that did not, "unread" at the first
+   * screen that could not be read or told, which is never taken for a change.
+   */
+  private async watch(terminal: string, read: ReadPrompt, wanted: (box: string) => boolean): Promise<"seen" | "unseen" | "unread"> {
+    for (let reads = 0; reads < PROMPT_POLL_READS; reads += 1) {
+      await new Promise<void>(resolve => this.deps.after(PROMPT_POLL_MS, resolve));
+      const reading = await this.reading(terminal, read);
+      if (reading.kind === "unknown") return "unread";
+      if (wanted(reading.box)) return "seen";
+    }
+    return "unseen";
+  }
+
+  /** What reads the terminal's prompt before this send: only a message that is not a shell command, under the `check` policy, and only where the program has a reader. */
+  private readerToCheck(terminal: string, shellPrefix: string | undefined, policy: PromptPolicy): ReadPrompt | undefined {
+    return shellPrefix === undefined && policy === "check" ? this.deps.promptReader(terminal) : undefined;
+  }
+
+  /** Keeps a message that is not a shell command as pending, so the chat shows it at once; undefined for a shell command. */
+  private keepPending(terminal: string, sent: string, files: readonly Attachment[], shellPrefix: string | undefined, shown: Shown | undefined): number | undefined {
+    if (shellPrefix !== undefined || shown === undefined) return undefined;
+    return this.awaiting.record(terminal, { text: sent.trimEnd(), files: files.map(file => file.name), at: this.deps.now() }, shown);
+  }
+
+  /** Reads the terminal's prompt; true when it holds text, which the entry then records for the card to show. */
+  private async holdsDraft(terminal: string, entry: Entry, read: ReadPrompt): Promise<boolean> {
+    const draft = await this.draftIn(terminal, read);
+    if (draft === undefined) return false;
+    entry.held = draft;
+    return true;
+  }
+
+  /** The draft the terminal's prompt holds, read off its screen; undefined when it holds none, cannot be told or the screen cannot be read. */
+  private async draftIn(terminal: string, read: ReadPrompt): Promise<Draft | undefined> {
+    const reading = await this.reading(terminal, read);
+    return reading.kind === "draft" ? reading : undefined;
+  }
+
+  /** What the terminal's prompt shows now, read off its screen; unknown when the screen cannot be read. */
+  private async reading(terminal: string, read: ReadPrompt): Promise<PromptReading> {
+    const asked = await this.ask(["read", terminal]);
+    if ("failure" in asked || asked.answer.code !== 0) return { kind: "unknown" };
+    return read(asked.answer.stdout);
   }
 
   /** Where the agent of the terminal can read each file: the original path on this computer, else the copy beside the terminal. */

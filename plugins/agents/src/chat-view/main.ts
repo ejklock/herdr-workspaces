@@ -10,7 +10,7 @@ import { Palette } from "../look/palette.ts";
 import { createHelperRunners, type HelperRunners } from "../helper/runner.ts";
 import type { ImageReference } from "../port/conversation.ts";
 import { backCommand } from "../chat/pane-swap.ts";
-import { adapterChooser } from "./adapters.ts";
+import { adapterChooser, promptReaderFor } from "./adapters.ts";
 import { Arrivals } from "./arrivals.ts";
 import { fileSize } from "./attachments.ts";
 import { drawCard, FIELD_MAX_ROWS, MENU_BINDINGS } from "./card.ts";
@@ -107,6 +107,8 @@ export default class ChatView extends View {
   private cardTerminal: string | undefined;
   /** Whether the terminal the chat shows has its files on this computer, as the last frame saw it. */
   private cardLocal: boolean | undefined;
+  /** The key of the program Herdr detects in the terminal the chat shows, as the last frame saw it. */
+  private cardProgram: string | undefined;
   /** The terminal whose draft the field holds; undefined until the field has been filled for the terminal shown. */
   private fieldTerminal: string | undefined;
   /** True until the field has taken the keyboard since the chat was shown. */
@@ -147,6 +149,7 @@ export default class ChatView extends View {
       pickFiles: () => pickFiles({ prompt: "Attach", multiple: true }),
       sizeOf: path => fileSize(exec, path),
       isLocal: terminal => (terminal === this.cardTerminal ? this.cardLocal : undefined),
+      promptReader: terminal => (terminal === this.cardTerminal && this.cardProgram !== undefined ? promptReaderFor(this.cardProgram) : undefined),
       after: (milliseconds, action) => cx.timer.after(milliseconds, action),
       now: () => Date.now(),
       changed: () => this.cardChanged(cx),
@@ -332,6 +335,15 @@ export default class ChatView extends View {
     const terminal = this.targetTerminal();
     if (terminal === undefined || state?.kind !== "conversation") return;
     void this.composer?.press(terminal, statusOfTerminal(terminal, statusLists()), state.shellPrefix, this.shownOf(state));
+    cx.notify();
+  }
+
+  /** Sends the draft although the terminal's prompt holds text, after the card said so. */
+  private sendAnyway(cx: Context): void {
+    const state = this.session?.state();
+    const terminal = this.targetTerminal();
+    if (terminal === undefined || state?.kind !== "conversation") return;
+    void this.composer?.sendAnyway(terminal, statusOfTerminal(terminal, statusLists()), state.shellPrefix, this.shownOf(state));
     cx.notify();
   }
 
@@ -564,6 +576,7 @@ export default class ChatView extends View {
     this.menu?.retain(open);
     this.cardTerminal = shown?.terminal;
     this.cardLocal = shown?.local;
+    this.cardProgram = shown?.programKey;
     const view: SessionState = this.session?.state() ?? { kind: "no-conversation" };
     this.zoom = Number(settings()["zoom"] ?? 1) || 1;
     return v_flex().id("chat-root").size_full().bg(palette.get("background")).text_color(palette.get("foreground"))
@@ -669,6 +682,7 @@ export default class ChatView extends View {
         email: menu.email(terminal),
         mono: String(settings()["font_family"] ?? ""),
         press: cx => this.pressCard(cx),
+        sendAnyway: cx => this.sendAnyway(cx),
         toggleShell: cx => this.toggleShell(cx),
         attach: () => this.chooseFiles(),
         detach: (path, cx) => this.removeFile(path, cx),
