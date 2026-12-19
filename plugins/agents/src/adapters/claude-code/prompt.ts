@@ -28,7 +28,9 @@ function draftOf(box: readonly string[], mark: string, firstLine: string): strin
  * conversation above it never counts. A screen with fewer than two rules, or whose box does not start with the prompt
  * mark (a dialog, a picker), is unknown. A draft is not appendable when Claude Code reads it by its start: the bang
  * mark of bash mode, or a first character `/`, a slash command. The reading's `box` is the box's rows exactly as
- * drawn, joined by line breaks, nothing trimmed.
+ * drawn, joined by line breaks, nothing trimmed. A draft may be a suggestion Claude Code drew (a grey line in the empty
+ * box) only when its text is on the box's first row alone: a row of text after the first, or an empty first row with
+ * text below it, is a person's draft.
  *
  * @param {string} screen - The terminal's screen as text.
  * @returns {PromptReading} Empty when the box holds nothing but spaces, a draft with its text when it holds any, else unknown.
@@ -45,5 +47,6 @@ export function readClaudeCodePrompt(screen: string): PromptReading {
   const text = draftOf(box, mark, (marked[2] ?? "").trimEnd());
   const exact = box.join("\n");
   if (text.trim() === "") return { kind: "empty", box: exact };
-  return { kind: "draft", text, appendable: mark !== "!" && !text.startsWith("/"), box: exact };
+  const textBelow = box.slice(1).some(line => line.trim() !== "");
+  return { kind: "draft", text, appendable: mark !== "!" && !text.startsWith("/"), mayBeSuggestion: !textBelow, box: exact };
 }
