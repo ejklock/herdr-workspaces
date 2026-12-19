@@ -4,12 +4,13 @@
 # dependencies come from package-lock.json (`npm ci`), at the exact versions package.json pins.
 #
 # The bundle goes through the product's bundler, bin/plugin/bundle.mjs, so the shim that lets Effect load under Herdr's frozen
-# prototypes (and the banner's TextEncoder, TextDecoder and AbortController) is the product's one copy; its header says what
-# it rewrites. Every rewritten site (file and property) is listed in dist/shim-sites.txt.
+# prototypes (and the maintained packages that give it TextEncoder, TextDecoder, AbortController and AbortSignal) is the
+# product's one copy; its header says what it rewrites. Every rewritten site (file and property) is listed in
+# dist/shim-sites.txt.
 #
 # After bundling, the same sources (the three runtime modules stubbed) run in Node with the same prototypes frozen and the
 # same globals missing and the timer functions refusing calls, and the probe's own checks must pass there; the banner's
-# helpers are compared with Node's own Object.assign, TextEncoder and TextDecoder. The build fails otherwise.
+# Object.assign and the packages' TextEncoder and TextDecoder are compared with Node's own. The build fails otherwise.
 # usage: sh test/agents/effect-probe/build.sh [--no-shim] [--measure]; any other argument exits 2
 #   --no-shim  bundles without the rewrite and the banner, to show the failure the shim removes (the build then exits 1)
 #   --measure  also times decoding a 10,000-key Record with and without the rewrite of computed keys
@@ -36,7 +37,7 @@ import { pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
 
-const { BANNER, FROZEN_PROTOTYPES, bundle, effectShim } = await import(pathToFileURL(process.env.BUNDLER).href);
+const { BANNER, FROZEN_PROTOTYPES, bundle, effectShim, polyfills } = await import(pathToFileURL(process.env.BUNDLER).href);
 
 const SHIM = !process.argv.includes("--no-shim");
 const RUNTIME_MODULES = ["gpui-kit", "gpui-base", "herdr"];
@@ -66,7 +67,7 @@ const stubPlugin = {
 
 // The script the Node check runs in a child process: the runtime's frozen prototypes and missing globals, then the probe.
 const CHECK_CHILD = `
-const [file, bannerFile, seconds, frozenCount, ...missing] = process.argv.slice(1);
+const [file, bannerFile, polyfillsFile, seconds, frozenCount, ...missing] = process.argv.slice(1);
 const realTimeout = setTimeout;
 const NativeEncoder = TextEncoder;
 const NativeDecoder = TextDecoder;
@@ -81,13 +82,15 @@ for (const prototype of frozen) Object.freeze(prototype);
 globalThis.__probeLog = [];
 const report = (data) => { process.stdout.write(JSON.stringify(data) + "\\n"); process.exit(0); };
 
-// The banner's helpers against Node's own Object.assign, TextEncoder and TextDecoder, with the prototypes frozen and the
-// native classes gone, so the banner declares its own.
+// The banner's Object.assign and the packages' TextEncoder and TextDecoder against Node's own, with the prototypes frozen
+// and the native classes gone, so the polyfills module takes the packages'.
 const bannerFailures = [];
 if (bannerFile !== "none") {
   const { readFileSync } = await import("node:fs");
   // Strict, as the bundle's module is: a failed assignment throws instead of being ignored.
-  const shimmed = new Function('"use strict";\\n' + readFileSync(bannerFile, "utf8") + "\\nreturn { __assign, TextEncoder, TextDecoder };")();
+  const { __assign } = new Function('"use strict";\\n' + readFileSync(bannerFile, "utf8") + "\\nreturn { __assign };")();
+  const polyfilled = await import(polyfillsFile);
+  const shimmed = { __assign, TextEncoder: polyfilled.TextEncoder, TextDecoder: polyfilled.TextDecoder };
   const check = (name, ok, detail) => { if (!ok) bannerFailures.push(name + (detail ? ": " + detail : "")); };
   const outcome = (call) => {
     try {
@@ -141,8 +144,9 @@ if (bannerFile !== "none") {
   }
   check("TextDecoder: the same text as Node's on " + (fixed.length + fuzz.length) + " byte strings", decodeDiffs === 0, decodeDiffs + " differ");
   check("TextDecoder: fatal throws as Node's does", fatalDiffs === 0, fatalDiffs + " differ");
-  for (const label of ["utf-8", "UTF-8", "utf8", " Utf8 "]) check("TextDecoder accepts the label " + JSON.stringify(label), outcome(() => new shimmed.TextDecoder(label)).threw === undefined);
-  for (const label of ["latin1", "utf-16le", "ascii", ""]) check("TextDecoder refuses the label " + JSON.stringify(label) + " with a RangeError", outcome(() => new shimmed.TextDecoder(label)).threw === "RangeError");
+  for (const label of ["utf-8", "UTF-8", "utf8", " Utf8 ", "latin1", "utf-16le", "ascii", "", "no-such-label"]) {
+    check("TextDecoder takes the label " + JSON.stringify(label) + " as Node's does", outcome(() => new shimmed.TextDecoder(label)).threw === outcome(() => new NativeDecoder(label)).threw);
+  }
   const buffer = new Uint8Array([0x68, 0xc3, 0xa9]).buffer;
   check("TextDecoder decodes an ArrayBuffer and a DataView", new shimmed.TextDecoder().decode(buffer) === "h\\u00e9" && new shimmed.TextDecoder().decode(new DataView(buffer)) === "h\\u00e9");
   const strings = ["", "abc", "h\\u00e9llo", "\\u65e5\\u672c\\u8a9e", "\\ud83d\\ude00 x", "a\\u0000b", "\\ud800 lone", "lone \\udc00", "\\ud83d"];
@@ -165,8 +169,8 @@ report({ loaded: true, records: globalThis.__probeLog, bannerFailures });
 `;
 
 /** Runs the probe from the bundle at `file` in Node with the runtime's frozen prototypes and missing globals. */
-function runInNode(file, bannerFile) {
-  const child = spawnSync(process.execPath, ["--input-type=module", "-e", CHECK_CHILD, file, bannerFile, String(CHECK_SECONDS), String(FROZEN_PROTOTYPES.length), ...MISSING_GLOBALS], { encoding: "utf8", timeout: (CHECK_SECONDS + 30) * 1000, maxBuffer: 16 * 1024 * 1024 });
+function runInNode(file, bannerFile, polyfillsFile) {
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", CHECK_CHILD, file, bannerFile, polyfillsFile, String(CHECK_SECONDS), String(FROZEN_PROTOTYPES.length), ...MISSING_GLOBALS], { encoding: "utf8", timeout: (CHECK_SECONDS + 30) * 1000, maxBuffer: 16 * 1024 * 1024 });
   const line = (child.stdout ?? "").trim().split("\n").pop() ?? "";
   try {
     return JSON.parse(line);
@@ -182,7 +186,9 @@ if (bundleBytes.length === 0) throw new Error("dist/main.js is empty");
 
 // The Node check bundles the same sources with the runtime modules stubbed.
 const checkShim = effectShim();
-await build({ ...common, outfile: "dist/check.mjs", plugins: [...(SHIM ? [checkShim.plugin] : []), stubPlugin], ...(SHIM ? { banner: { js: BANNER } } : {}) });
+const classes = await polyfills();
+writeFileSync("dist/polyfills.mjs", classes.modules.text);
+await build({ ...common, outfile: "dist/check.mjs", inject: classes.inject, plugins: [classes.plugin, ...(SHIM ? [checkShim.plugin] : []), stubPlugin], ...(SHIM ? { banner: { js: BANNER } } : {}) });
 const sitesText = [
   `# sites the shim rewrote: ${found.sites.length}, in ${new Set(found.sites.map((site) => site.file)).size} files (file, property)`,
   ...found.sites.map((site) => `${site.file}\t${site.property}`),
@@ -201,7 +207,7 @@ if (SHIM) {
 }
 
 if (SHIM) writeFileSync("dist/banner.js", BANNER);
-const result = runInNode("./dist/check.mjs", SHIM ? "./dist/banner.js" : "none");
+const result = runInNode("./dist/check.mjs", SHIM ? "./dist/banner.js" : "none", "./dist/polyfills.mjs");
 const notOk = [
   ...result.records.filter((record) => record.what !== "init" && record.what !== "job-done" && record.ok !== true).map((record) => `${record.what}: ${record.summary}`),
   ...(result.bannerFailures ?? []).map((failure) => `banner: ${failure}`),
