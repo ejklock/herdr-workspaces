@@ -24,6 +24,8 @@ const LAND_POLL_MS = 50;
 const LAND_TIMEOUT_MS = 5000;
 /** How long at most a focus step is waited for before the next step runs anyway. */
 const FOCUS_TIMEOUT_MS = 1000;
+/** How long the toggle waits after the wait for a command failed, before it waits again. */
+const COMMAND_RETRY_MS = 1000;
 const BUTTON = 28;
 const ICON = 16;
 
@@ -33,6 +35,21 @@ const ICON = 16;
  * @returns {FocusRow | undefined} The focused pane and terminal; undefined when nothing has the focus.
  */
 const focusNow = (): FocusRow | undefined => focused() ?? undefined;
+
+/**
+ * Tells the user that the toggle hit an error.
+ *
+ * @param {unknown} error - What was thrown.
+ * @param {string} then - The sentence that says what happens next.
+ */
+function reportFailure(error: unknown, then: string): void {
+  const reason = (error instanceof Error ? error.message : String(error)).trim();
+  try {
+    notify({ title: "The chat toggle hit an error", body: `${/[.!?]$/.test(reason) ? reason : `${reason}.`} ${then}`, level: "warning" });
+  } catch {
+    // Nothing is left to tell when the notification itself fails.
+  }
+}
 
 export default class ChatToggle extends View {
   /** Each chat pane this block opened, with the terminal it stands in for. */
@@ -45,14 +62,39 @@ export default class ChatToggle extends View {
   override init(_props: unknown, cx: AsyncContext): void {
     this.chats = chatsFromText(localStorage.getItem(CHATS_KEY));
     cx.spawn(async cx => {
+      let waitFailing = false;
       for (;;) {
-        const command = await nextCommand();
-        const back = backTerminalOf(command);
-        if (command === TOGGLE) this.toggle(cx);
-        else if (back !== undefined) this.turnBack(back, cx);
+        let command: string;
+        try {
+          command = await nextCommand();
+          waitFailing = false;
+        } catch (error) {
+          // Told once per run of failures; a failing wait would otherwise fail again at once, for ever.
+          if (!waitFailing) reportFailure(error, "Presses are not heard until it recovers; it tries again every second.");
+          waitFailing = true;
+          await cx.sleep(COMMAND_RETRY_MS);
+          continue;
+        }
+        this.handle(command, cx);
       }
     });
     cx.timer.every(WATCH_MS, cx => this.watch(cx));
+  }
+
+  /**
+   * Runs one command of the toggle; a throw is told to the user and leaves the next command free to run.
+   *
+   * @param {string} command - The command heard.
+   * @param {AsyncContext} cx - The block's context.
+   */
+  private handle(command: string, cx: AsyncContext): void {
+    try {
+      const back = backTerminalOf(command);
+      if (command === TOGGLE) this.toggle(cx);
+      else if (back !== undefined) this.turnBack(back, cx);
+    } catch (error) {
+      reportFailure(error, "The next press still works.");
+    }
   }
 
   /**
@@ -103,6 +145,8 @@ export default class ChatToggle extends View {
     cx.spawn(async cx => {
       try {
         await this.perform(steps, cx);
+      } catch (error) {
+        reportFailure(error, "The next press still works.");
       } finally {
         this.swapping = false;
         cx.notify();
