@@ -6,6 +6,7 @@ import { appendFile, copyFile, mkdir, mkdtemp, readFile, rename, rm, stat, trunc
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { helperTargetDir } from "./helper-target-dir.ts";
 import { createTranscriptFollower, type FollowerOptions, type FollowLine, type TranscriptFollower } from "../../src/follow/follow.ts";
 import { createHelperRunners, type HelperHost, type HelperTarget } from "../../src/helper/runner.ts";
 import { HELPER_VERSION } from "../../src/helper/version.ts";
@@ -80,7 +81,7 @@ describe("the follower against the real helper", { skip: reason }, () => {
     async () => {
       scratch = await mkdtemp(join(tmpdir(), "follow-real-"));
       appHome = join(scratch, "app-home");
-      const targetDir = join(tmpdir(), `herdr-agents-follow-helper-target-${process.getuid?.() ?? 0}`);
+      const targetDir = helperTargetDir(CRATE);
       const build = spawnSync("cargo", ["build", "--release", "--locked", "--manifest-path", join(CRATE, "Cargo.toml"), "--target-dir", targetDir], {
         encoding: "utf8",
         timeout: BUILD_TIMEOUT_MS - 10_000,
