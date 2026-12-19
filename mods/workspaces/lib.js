@@ -836,10 +836,25 @@ export function elapsedText(since, now) {
   return minutes % 60 === 0 ? `${hours}h` : `${hours}h ${minutes % 60}m`;
 }
 
-/** A name's badge letters: the first letters of its first two words (the first letter of one), each word taken after its leading symbols or emoji, a word with no letter or digit not counting; "?" when none counts. */
+// One visible character: a flag (two regional indicators), or a character with its combining marks, variation selector and
+// skin tone, and the characters joined to it by a zero-width joiner (a family emoji).
+const MODIFIERS = "\\p{M}\\u{1F3FB}-\\u{1F3FF}";
+const FIRST_CHARACTER = new RegExp(`^(?:\\p{Regional_Indicator}{2}|[\\s\\S][${MODIFIERS}]*(?:\\u200d[\\s\\S][${MODIFIERS}]*)*)`, "u");
+
+/**
+ * A name's badge letters: the first letters of its first two words (the first letter of one), each word taken after
+ * its leading symbols or emoji, a word with no letter or digit not counting. A name with no word that counts shows its
+ * first visible character, one whole character (an emoji with its joiners and modifiers stays whole); "?" for an empty
+ * name or one of only spaces.
+ *
+ * @param {string | null | undefined} name - The space's name.
+ * @returns {string} The badge text.
+ */
 export function monogram(name) {
-  const words = (name ?? "").split(/\s+/).map((word) => word.replace(/^[^\p{L}\p{N}]+/u, "")).filter(Boolean);
-  return words.length === 0 ? "?" : words.slice(0, 2).map((word) => [...word][0].toUpperCase()).join("");
+  const text = name ?? "";
+  const words = text.split(/\s+/).map((word) => word.replace(/^[^\p{L}\p{N}]+/u, "")).filter(Boolean);
+  if (words.length > 0) return words.slice(0, 2).map((word) => [...word][0].toUpperCase()).join("");
+  return FIRST_CHARACTER.exec(text.trim())?.[0] ?? "?";
 }
 
 const STATUS_LOOKS = {
@@ -896,6 +911,48 @@ export function cardFooter(address, branch) {
 export function cardDetailLine(spaceName, address, branch) {
   const footer = cardFooter(address, branch);
   return [present(spaceName), footer.machine.name, footer.branch].filter(Boolean).join(" · ");
+}
+
+/**
+ * Where a space runs: this computer, a core run on it by `sh -c`, or another machine.
+ *
+ * @param {string | null | undefined} name - The machine's name, none for this computer.
+ * @param {{ name: string, target: string }[] | undefined} machines - The parsed `hc machine ls` list.
+ * @returns {{ label: string, icon: "monitor" | "server", here: boolean }} The name to show, the icon beside it, and
+ *   whether it is this computer itself (not a core on it).
+ */
+function spaceMachine(name, machines) {
+  if (!name) return { label: "This computer", icon: "monitor", here: true };
+  const local = (machines ?? []).some((m) => m?.name === name && m.target === "sh -c");
+  return { label: name, icon: local ? "monitor" : "server", here: false };
+}
+
+/**
+ * The words of a space's card in the Spaces list besides its name and status: its badge letters, its machine, and the
+ * second line's folder, branch and commit counts.
+ *
+ * @param {{ name: string, machine?: string | null }} space - The space as `spaces()` lists it.
+ * @param {{ git?: { branch: string | null, ahead: number, behind: number } | null, machines?: { name: string, target: string }[], folder?: string }} [where] -
+ *   The git the list read for the space's place (null: not a repo, undefined: not read yet), the parsed `hc machine ls`
+ *   list, and the space's place (its first terminal's folder, else where it was made).
+ * @returns {{ badge: string, machine: { label: string, icon: "monitor" | "server", here: boolean }, folder: string | undefined, branch: string | undefined, ahead: number, behind: number, place: string }}
+ *   The badge letters (the agent cards' `monogram`); the machine; the folder's base name, undefined with no folder or at
+ *   the root; the branch, "detached" on a detached head, undefined outside a repo; the commits ahead of and behind its
+ *   upstream, 0 outside a repo; and the folder and branch joined with " · " in one text, so a long pair cuts the branch first.
+ */
+export function spaceCardFooter(space, { git, machines, folder } = {}) {
+  const name = (folder ?? "").replace(/\/+$/, "").split("/").pop() || undefined;
+  // `git status --porcelain=v2` writes "(detached)" for the head's branch.
+  const branch = git ? (!git.branch || git.branch === "(detached)" ? "detached" : git.branch) : undefined;
+  return {
+    badge: monogram(space.name),
+    machine: spaceMachine(space.machine, machines),
+    folder: name,
+    branch,
+    ahead: git?.ahead ?? 0,
+    behind: git?.behind ?? 0,
+    place: [name, branch].filter(Boolean).join(" · "),
+  };
 }
 
 /** The fill of a space's badge, as the Spaces list draws its avatar: the stored color (a hex, one of the strong hues, or a theme key), else the default hue. */
