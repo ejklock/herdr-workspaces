@@ -8,6 +8,7 @@ import { agents, appHome, exec, hc, knownAgents, panes, pickFiles, props, readTe
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, PULSE } from "../look/motion.ts";
 import { Palette } from "../look/palette.ts";
 import { createHelperRunners } from "../helper/runner.ts";
+import { backCommand } from "../chat/pane-swap.ts";
 import { adapterChooser } from "./adapters.ts";
 import { Arrivals } from "./arrivals.ts";
 import { fileSize } from "./attachments.ts";
@@ -575,11 +576,10 @@ export default class ChatView extends View {
   /**
    * Asks the chat toggle to turn this chat pane back into its terminal. The command names the terminal, since the pane
    * that has the focus when the click lands is not always this one; a chat pane whose props name no terminal does nothing.
-   * The command is the one `backCommand` in `chat/pane-swap.ts` builds and the toggle reads with `backTerminalOf`; this
-   * mod's install copies no `chat` folder, so it cannot import it and writes the same command out.
+   * The command is the one `backCommand` in `chat/pane-swap.ts` builds and the toggle reads with `backTerminalOf`.
    */
   private turnBackToTerminal(): void {
-    if (this.terminal !== undefined) run(`chat.back:${this.terminal}`);
+    if (this.terminal !== undefined) run(backCommand(this.terminal));
   }
 
   private terminalButton(state: ChatState, palette: Palette, top: number): Element {

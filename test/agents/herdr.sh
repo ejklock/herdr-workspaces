@@ -423,9 +423,8 @@ CLICK_Y=200
 # conversation linked.
 TERMINAL_BUTTON_X=563
 TERMINAL_BUTTON_Y=518
-# How many times the left cases turn A's terminal into its chat and back, the first included: CHAT_PANE_REPEAT, else the
-# number in /out/chat-pane-repeat (the output folder is the one file the run script hands the container), else once.
-CHAT_PANE_REPEAT=${CHAT_PANE_REPEAT:-$(cat /out/chat-pane-repeat 2> /dev/null || echo 1)}
+# How many times the left cases turn A's terminal into its chat and back, the first included: CHAT_PANE_REPEAT, else once.
+CHAT_PANE_REPEAT=${CHAT_PANE_REPEAT:-1}
 case $CHAT_PANE_REPEAT in
   '' | *[!0-9]* | 0) echo "CHAT_PANE_REPEAT must be a positive whole number, not '$CHAT_PANE_REPEAT'" >&2; exit 2 ;;
 esac
