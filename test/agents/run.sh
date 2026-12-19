@@ -20,11 +20,15 @@
 # card as a person does: it shows the completion menu for a slash and for an at sign, moves the highlight, closes the menu,
 # picks a command and a file and sends them, with shots, to $AGENTS_OUT/composer; it fails when a check of the script's
 # header fails (composer-proof.sh).
-# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|sidebar|commands-probe|composer>
+# `subagents` starts no Herdr: it runs Claude Code headless on a prompt that starts two sub-agents, one of them sleeping,
+# lists the config root's projects folder twice a second while it runs, and logs where Claude Code wrote each sub-agent's
+# conversation, how the parent's transcript names it and how its file grows, to $AGENTS_OUT/subagents/proof.log
+# (subagent-proof.sh).
+# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|sidebar|commands-probe|composer|subagents>
 set -eu
 case ${1:-} in
-  claude|pi|opencode|herdr|pane|send|image|sidebar|commands-probe|composer) mode=$1 ;;
-  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|sidebar|commands-probe|composer>" >&2; exit 2 ;;
+  claude|pi|opencode|herdr|pane|send|image|sidebar|commands-probe|composer|subagents) mode=$1 ;;
+  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|sidebar|commands-probe|composer|subagents>" >&2; exit 2 ;;
 esac
 DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$DIR/../.." && pwd)
@@ -48,7 +52,8 @@ docker run -d --name "$NAME" --init --network none \
 status=0
 if [ "$mode" = herdr ]; then
   # dbus-run-session: the app publishes its accessibility tree on a private session bus that herdr.sh then reads.
-  docker exec "$NAME" dbus-run-session -- bash /agents/herdr.sh || status=$?
+  # CHAT_PANE_REPEAT, when set, is how many times herdr.sh turns each left case's chat pane on and back.
+  docker exec -e CHAT_PANE_REPEAT "$NAME" dbus-run-session -- bash /agents/herdr.sh || status=$?
 elif [ "$mode" = pane ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/pane-proof.sh || status=$?
 elif [ "$mode" = send ]; then
@@ -61,6 +66,8 @@ elif [ "$mode" = composer ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/composer-proof.sh || status=$?
 elif [ "$mode" = commands-probe ]; then
   docker exec "$NAME" bash /agents/commands-probe.sh || status=$?
+elif [ "$mode" = subagents ]; then
+  docker exec "$NAME" bash /agents/subagent-proof.sh || status=$?
 else
   docker exec "$NAME" bash /agents/turn.sh "$mode" || status=$?
 fi

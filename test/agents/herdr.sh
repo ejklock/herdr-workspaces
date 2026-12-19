@@ -8,7 +8,9 @@
 # terminal that printed more lines than it has rows and then runs Pi, or only sleeps and never redraws, on the left of a
 # shell B, on its right, and alone in its tab, with a shot before, with the chat and after each, the panes() rows around
 # each toggle, the order a click on each side finds, A's columns and rows before, while parked and after, A's process and
-# its first line; and it records what a click on the chat's Terminal button focuses. It saves the chat toggle in the tab bar idle and hovered (toggle-idle.png, toggle-hover.png), finds
+# its first line; and it clicks the chat's Terminal button of the Pi A on the left while B has the focus, which has to turn
+# A's chat pane back into A. CHAT_PANE_REPEAT (default 1) turns the left cases' chat pane on and back that many times in
+# all. It saves the chat toggle in the tab bar idle and hovered (toggle-idle.png, toggle-hover.png), finds
 # the toggle in the window's accessibility tree as the one button named "Toggle chat" and presses it through that tree to
 # turn Claude Code's terminal pane into its chat, records what agents() and the sidebar's card show for the parked
 # terminal, saves what the chat shows (claude-chat.png), sends a second prompt with `hc send`
@@ -410,7 +412,7 @@ shot() {
 # --- The chat per pane. Each case turns A's terminal pane into A's chat with the toggle and back, and checks with clicks
 # which side holds what, A's columns and rows, A's process and its first line, which only the history above the screen holds.
 echo "=== chat per pane: the toggle's sequence"
-echo "the toggle (plugins/agents/src/chat/pane-swap.ts) turns a terminal pane that shares its tab into its chat with terminal.park of the terminal, pane.split \"right\" of the pane that took its width (the one before it in its tab, else the one after; mod chat-view, props {terminal}), pane.focus of the new chat pane, and pane.swap \"left\" of the chat pane when the terminal stood first; it turns that chat pane back with pane.close of the chat pane, pane.focus of the pane that took its width, terminal.keep of the terminal \"right\", pane.focus of the terminal's pane, and pane.swap \"left\" of it when the chat pane stood first. A pane alone in its tab is split first: pane.split \"right\" of the terminal's own pane, pane.focus of the chat pane, terminal.park; and back pane.focus of the chat pane, terminal.keep \"right\", pane.focus of the terminal's pane, pane.close of the chat pane. The panes() lists below show each state a mod saw on the way."
+echo "the toggle (plugins/agents/src/chat/pane-swap.ts) turns a terminal pane that shares its tab into its chat with terminal.park of the terminal, pane.split \"right\" of the pane that took its width (the one before it in its tab, else the one after; mod chat-view, props {terminal}), pane.focus of the new chat pane, and pane.swap \"left\" of the chat pane when the terminal stood first; it turns a chat pane that stands first or alone in its tab back with pane.focus of the chat pane, terminal.keep of the terminal \"right\", pane.focus of the terminal's pane and pane.close of the chat pane, which gives the chat pane's width to the terminal on its right, and any other chat pane back with pane.close of the chat pane, pane.focus of the pane that took its width, terminal.keep of the terminal \"right\" and pane.focus of the terminal's pane. No turning back moves a pane, and a keep that lands beside the wrong pane is parked and kept again. A pane alone in its tab is split first: pane.split \"right\" of the terminal's own pane, pane.focus of the chat pane, terminal.park. The panes() lists below show each state a mod saw on the way."
 
 # Where a click lands on the left and the right pane of a two-pane tab in the 1440x900 window (the sidebar takes the left
 # 268 px), high in the pane so that it misses the chat's centred message and its Terminal button.
@@ -421,6 +423,11 @@ CLICK_Y=200
 # conversation linked.
 TERMINAL_BUTTON_X=563
 TERMINAL_BUTTON_Y=518
+# How many times the left cases turn A's terminal into its chat and back, the first included: CHAT_PANE_REPEAT, else once.
+CHAT_PANE_REPEAT=${CHAT_PANE_REPEAT:-1}
+case $CHAT_PANE_REPEAT in
+  '' | *[!0-9]* | 0) echo "CHAT_PANE_REPEAT must be a positive whole number, not '$CHAT_PANE_REPEAT'" >&2; exit 2 ;;
+esac
 # A prints more lines than its terminal has rows, so its first lines are only in the history above the screen. A is Pi,
 # a program that draws its own screen, or a plain terminal that only sleeps after its lines and never redraws.
 A_LINES=200
@@ -535,8 +542,9 @@ toggle_off() {
 }
 
 # terminal_button_check <A> <B> <tab> <A's chat pane>: with B focused, clicks the chat's Terminal button and logs what
-# turned: the chat pane back into A when the click focused the chat pane before chat.toggle arrived, B into its chat when
-# it did not. Sets BUTTON_TURNED_BACK to yes when A came back.
+# turned. The button runs chat.back:<A>, which names A's chat pane whichever pane has the focus, so A's chat pane turns
+# back into A; B, which has the focus, would turn into its chat only if the button acted on the focused pane. Sets
+# BUTTON_TURNED_BACK to yes when A came back.
 terminal_button_check() {
   local others
   BUTTON_TURNED_BACK=no
@@ -550,14 +558,34 @@ terminal_button_check() {
   panes_log "after the click on the chat's Terminal button" "$3"
   if terminal_back_in "$1" "$3"; then
     BUTTON_TURNED_BACK=yes
-    echo "Terminal button: the click focused the chat pane before chat.toggle arrived, so the chat pane turned back into A"
+    echo "Terminal button: chat.back:$1 turned A's chat pane back into A while B had the focus"
   elif chat_in_place_of "$2" "$3"; then
-    echo "Terminal button: chat.toggle arrived while B still had the focus, so B turned into its chat; it is turned back"
+    echo "Terminal button: B, which had the focus, turned into its chat, so the button acted on the focused pane; it is turned back"
     others=$(probe_now "(d.panes.find(p => p.tab === \"$3\" && p.mod === \"chat-view\" && p.pane !== \"$4\") || {}).pane || \"\"")
     toggle_off "$2" "$3" "$others"
   else
     echo "Terminal button: nothing turned, so the click at $TERMINAL_BUTTON_X,$TERMINAL_BUTTON_Y missed the button or ran nothing"
   fi
+}
+
+# turn_on_and_back_again <pi|plain> <A> <B> <tab> <order before> <order with the chat> <times>: runs the left case's
+# toggle on and back <times> - 1 more times, as the first time did (the Pi A goes back by the chat's Terminal button, the
+# plain A by chat.toggle on the focused chat pane), and fails when A is not in its place after one of the backs.
+turn_on_and_back_again() {
+  local kind=$1 A=$2 B=$3 tab=$4 expect_before=$5 expect_on=$6 times=$7 round chat order
+  for round in $(seq 2 "$times"); do
+    echo "=== chat per pane: A left ($kind A), turn $round of $times"
+    toggle_on "$A" "$tab"
+    order=$(order_now)
+    [ "$order" = "$expect_on" ] || pane_fails "the chat pane is not in A's place in turn $round: $order, not $expect_on"
+    chat=$(chat_panes_in "$tab")
+    BUTTON_TURNED_BACK=no
+    [ "$kind" != pi ] || terminal_button_check "$A" "$B" "$tab" "$chat"
+    [ "$BUTTON_TURNED_BACK" = yes ] || toggle_off "$A" "$tab" "$chat"
+    order=$(order_now)
+    echo "order after back $round of $times (a click on each side, then focused()): $order"
+    [ "$order" = "$expect_before" ] || pane_fails "A is not back in its place in turn $round: $order, not $expect_before"
+  done
 }
 
 # pane_scenario <pi|plain> <left|right|alone>: A, a terminal that printed its process id and A_LINES numbered lines and
@@ -622,6 +650,7 @@ pane_scenario() {
   order=$(order_now)
   echo "order after (a click on each side, then focused()): $order"
   [ "$order" = "$expect_before" ] || pane_fails "A is not back in its place: $order, not $expect_before"
+  [ "$side" != left ] || turn_on_and_back_again "$kind" "$A" "$B" "$tab_under" "$expect_before" "$expect_on" "$CHAT_PANE_REPEAT"
   # shellcheck disable=SC2086 # B is empty when A is alone, and then names no terminal
   sizes_after=$(sizes_of "$A" $B)
   echo "terminal sizes after (columns x rows): $sizes_after"
