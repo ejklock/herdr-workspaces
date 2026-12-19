@@ -1,0 +1,17 @@
+{
+  "name": "effect-probe",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A Herdr mod that runs a small Effect program, bundled into one file, to see what the mod runtime does with it.",
+  "type": "module",
+  "scripts": {
+    "build": "sh build.sh"
+  },
+  "dependencies": {
+    "effect": "4.2.1"
+  },
+  "devDependencies": {
+    "acorn": "8.19.2",
+    "esbuild": "0.28.2"
+  }
+}

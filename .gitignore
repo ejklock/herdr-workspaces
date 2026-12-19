@@ -4,3 +4,4 @@ herdr.d.ts
 jsconfig.json
 plugins/agents/helper/target/
 /build/
+test/agents/effect-probe/dist/

@@ -11,11 +11,13 @@ sh test/agents/run.sh herdr      # all three in Herdr 0.1.21 terminals, the prom
 sh test/agents/run.sh pane       # no agent: whether a mod pane can take a terminal pane's place and give it back; pane/
 sh test/agents/run.sh send       # how long hc send to Claude Code takes idle, over a typed draft and while it works; send/
 sh test/agents/run.sh image      # which paths a mod's image() draws, how a mod writes a picture there, how one reaches it from another machine, and what Pi and OpenCode keep of an image; image/
+sh test/agents/run.sh effect     # whether a mod bundled with Effect 4 loads and runs its timers, retry, interruption, semaphore and Schema; effect/
 sh test/agents/run.sh subagents  # no Herdr: where Claude Code writes each sub-agent's conversation, how the parent names it and how its file grows; subagents/
 ```
 
 Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcripts/` and `shots/`; `pane/` for the
-`pane` mode, `send/` for the `send` mode, `image/` for the `image` mode, `subagents/` for the `subagents` mode).
+`pane` mode, `send/` for the `send` mode, `image/` for the `image` mode, `effect/` for the `effect` mode, `subagents/`
+for the `subagents` mode).
 
 ## How it runs
 
@@ -512,6 +514,92 @@ What it measured with Herdr 0.1.21, hc 0.1.23, Pi 0.73.1 and OpenCode 1.19.6:
   OpenCode's export holds a `file` part `{type, mime, url, filename, ...}` with the bytes inline as a `data:` URL, in the
   user message (beside a synthetic `text` part that says the Read tool ran), and `state.attachments[]` entries of the same
   shape under the `tool` part of its `read` tool. Each decodes to the picture's own bytes.
+
+## The Effect proof
+
+`run.sh effect` asks whether Effect 4 runs inside a Herdr mod. It first builds the probe's bundle on the host
+(`effect-probe/build.sh`: `npm ci` from `effect-probe/package-lock.json`, which pins `effect` 4.2.1, `esbuild` 0.28.2 and
+`acorn` 8.19.2, then one minified ESM file, `effect-probe/dist/main.js`, from `effect-probe/main.ts` with `gpui-kit`,
+`gpui-base` and `herdr` left external; the folder `dist/` and `node_modules/` are not in git), because the container has
+no network. The product's own build (`plugins/agents`, plain `tsc`, no runtime dependency) is untouched.
+
+The build carries a shim, because Herdr's runtime freezes the prototypes of `Object`, `Function`, `Array`, `String` and
+`Number` and lacks some globals Effect uses. At bundling time an esbuild plugin parses each of Effect's own files (the
+files on disk stay as installed) and rewrites, in the bundle, every assignment `a.<property> = v` whose property is one of
+the frozen prototypes' data properties (`toString`, `name`, `length`, `constructor`, ...) into `__set(a, "<property>", v)`,
+every `a[key] = v` whose key is an expression (it may be any of those names, as when Schema decodes an object with a
+`constructor` key) into `__set(a, key, v)`, and every `Object.assign(...)` into `__assign(...)`. They assign as before and
+fall back to `Object.defineProperty` (value, writable, enumerable, configurable) only when the assignment would hit a
+read-only property an object inherits; `__assign` converts its target and sources to objects as `Object.assign` does. The
+bundle's banner holds those two helpers and, in the bundle's own scope, a `TextEncoder`, a `TextDecoder` (UTF-8 as the
+WHATWG standard states it, `fatal` and `ignoreBOM` honoured, a label other than `utf-8` or `utf8` refused with a
+`RangeError`), an `AbortController` and an `AbortSignal`, each used only when the runtime has none. The build prints and
+writes (`dist/shim-sites.txt`, copied to `effect/shim-sites.txt` by the run) the number of rewritten sites and each one's
+file and property, and the compound, logical, `++` and `--` writes to the same properties it left alone, so an Effect
+upgrade can be judged by that number (the build line of each run's log gives the counts). After bundling the build runs the
+same sources in Node with the five prototypes frozen, the globals the runtime lacks deleted and `setTimeout` and
+`setInterval` refusing calls, and the probe's own checks must pass there; it also compares the banner's `__assign`,
+`TextEncoder` and `TextDecoder` with Node's own on fixed cases and 4,000 pseudo-random byte strings. So the build fails fast:
+`sh test/agents/effect-probe/build.sh --no-shim` builds without the shim and exits 1 with `Cannot assign to read only
+property 'toString'`, the failure Herdr gives; `--measure` also times decoding a 10,000-key Record with and without the
+rewrite of computed keys; any other argument exits 2.
+
+What the shim does not cover (kept as limits): writes that are not plain `=` on a computed key or a frozen name
+(compound, logical, `++`, `--`: listed in `shim-sites.txt`, not changed, and only harmful when the key names an inherited
+read-only property; the loaded Effect code has 12), destructuring and `for ... of` targets, `Reflect.set`, an object whose own
+`set` trap throws, `AbortController` listeners with the `once` option, `DOMException`, the static methods of
+`AbortSignal` (`abort`, `timeout`, `any`) and the `stream` option of `TextDecoder`.
+
+`effect-proof.sh` then runs
+in the same container as the `image` mode: it installs this checkout's Workspaces layout into a scratch app home, copies
+the probe mod (`effect-probe/mod.json`, the bundle as `main.js`) and a control mod with no Effect in it, opens a tab for
+each, and prints one `Qn:` line per question from their JSON-line log (`effect/probe.log`; the run's log is
+`effect/effect-proof.log`, the shot `effect/shots/q8-result.png`, the app's log `effect/app.log`). The run exits 1 when
+the bundle does not build, the layout does not install, the app does not start or the control mod never logs, and also
+when the probe never logs `init`, after it prints every answer it can; otherwise it exits 0 whatever Herdr answers. A
+`verdicts:` line gives each question's yes or no, so two runs compare.
+
+What the question set asks: Q1 which timers and other globals the runtime has and whether a resolved Promise's reaction
+runs before the next frame; Q2 the bundle's size and the time from the tab's creation to the probe's `init` record; Q3
+`Effect.sleep("200 millis")` on Effect's own clock, else once on a clock backed by the mod's `cx.sleep`; Q4 `Effect.retry`
+with `Schedule.exponential("50 millis")` on an effect failing three times; Q5 a fiber sleeping 5 s, interrupted after
+100 ms, and its finalizer; Q6 a one-permit `Semaphore` around three 100 ms tasks; Q7 a `Schema.Struct` decoding a
+transcript-like line and one missing `message`; Q8 a line an Effect computed, drawn into the probe's element on a magenta
+background the run counts in the shot.
+
+What it found with Herdr 0.1.21 and hc 0.1.23, in two runs of the shimmed bundle (run 1 and run 2) that exited 0 and gave
+the same verdicts on the `verdicts:` line (`Q1=no`, `Q2` to `Q8` yes). Every figure below is from the `Qn:` line of those
+two logs, or their `build:` and `bundle:` lines, as named:
+
+- Build (`shim:` and `build:` lines, both runs): 232 rewritten sites in 45 files, 183 of them computed-key writes, 29
+  `Object.assign` calls, 8 `name`, 8 `length`, 2 `entries`, 1 `filter`, 1 `replace`; 12 compound, logical, `++` or `--`
+  writes left alone (listed in `effect/shim-sites.txt`). The Node check printed `loaded under frozen prototypes, 6 answers,
+  all ok` in both.
+- Q1 (the `Q1:` line): the runtime has `setTimeout`, `clearTimeout`, `setInterval`, `queueMicrotask`, `performance.now`
+  and `process`, but calling `setTimeout` throws `` `setTimeout` is not available in the shell: use cx.timer.after(ms,
+  callback) `` and `setInterval` likewise (`cx.timer.every`); `queueMicrotask` works. It has no `setImmediate`,
+  `structuredClone`, `AbortController`, `AbortSignal` or `MessageChannel`, and none of `TextEncoder`, `TextDecoder`,
+  `Event`, `EventTarget`, `Headers`, `Request`, `Response`, `ReadableStream`, `Intl`, `WebAssembly` and others (the line
+  lists them). A Promise reaction queued in `init` ran 12 ms later in run 1 and 21 ms later in run 2, with one frame drawn
+  in between, so a resolved Promise does not run before the next frame. The line lists the frozen prototypes: `Object`,
+  `Function`, `Array`, `String` and `Number`; `Error`, `Promise`, `Map`, `Set`, `Date` and the typed arrays are open, no
+  constructor is frozen, `globalThis` is extensible. `Object.assign(Object.create({}), {toString() {}})` and
+  `o.toString = ...` throw `'toString' is read-only` while `Object.defineProperty` works.
+- Q2 (the `Q2:` line and the `bundle:` line of `effect-proof.sh`): the shimmed bundle is 112,345 bytes, 38,300 gzipped
+  (`gzip -9`; `build.sh` prints 38,372 with zlib level 9). Its `init` record came 25 ms after the tab was created in run 1
+  and 40 ms in run 2; the module evaluated under 1 ms before `init` ran.
+- Q3: `Effect.sleep("200 millis")` on Effect's own clock fails with the `setTimeout` text above, because Effect's clock
+  calls `setTimeout`; on a clock whose `sleep` waits with the mod's `cx.sleep` it completed after 202 ms in both runs. Q4 to
+  Q6 ran on that clock.
+- Q4: 4 tries; gaps of 51, 102 and 202 ms in run 1, 51, 112 and 200 ms in run 2. Q5: the fiber stopped as interrupted, its
+  finalizer ran, 0 ms from the interrupt to its end, in both. Q6: three 100 ms tasks ran back to back, never overlapping
+  (1-101, 102-203, 203-303 ms in run 1; 1-102, 102-203, 203-303 ms in run 2).
+- Q7: the full line decoded to its fields; the line missing `message` failed with `SchemaError: Missing key at
+  ["message"]`; a record of strings on `{constructor}` and on `{toString}`, and a struct with a `valueOf` field on
+  `{valueOf}`, decoded, in both runs (Schema writes such keys with `a[key] = v`, which a frozen `Object.prototype`
+  refuses without the computed-key rewrite).
+- Q8: the probe's element shows the line an Effect computed, `Effect computed 6 x 7 = 42`, on a magenta background that
+  covers 43,471 px of `effect/shots/q8-result.png` in both runs.
 
 ## Fake model server: the candidates
 

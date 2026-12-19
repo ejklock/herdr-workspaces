@@ -9,6 +9,10 @@
 # `image` starts no Claude Code: it tries, in Herdr, which paths and formats a mod's image() draws, how a mod writes a file
 # under the app's folder, how an image on another machine reaches it, and what Pi's session and OpenCode's export hold for
 # an image, and logs the answers to $AGENTS_OUT/image (image-proof.sh).
+# `effect` starts no Claude Code: it bundles a small Effect program into a probe mod on the host (effect-probe/build.sh, whose
+# `npm ci` installs from npm's cache, else the registry), then tries, in Herdr, whether Effect's timers, retry schedule, interruption,
+# one-permit semaphore and Schema decode run in a mod, with the bundle's size and load time, and logs the answers and a shot
+# to $AGENTS_OUT/effect (effect-proof.sh). The container stays offline.
 # `sidebar` starts Claude Code on a held turn in Herdr with this checkout's Workspaces layout and shows the sidebar's two
 # agent card styles in shots, the hover actions and the menu choice, to $AGENTS_OUT/sidebar (sidebar-proof.sh); it fails
 # when a check of the script's header fails.
@@ -24,11 +28,11 @@
 # lists the config root's projects folder twice a second while it runs, and logs where Claude Code wrote each sub-agent's
 # conversation, how the parent's transcript names it and how its file grows, to $AGENTS_OUT/subagents/proof.log
 # (subagent-proof.sh).
-# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|sidebar|commands-probe|composer|subagents>
+# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|sidebar|commands-probe|composer|subagents>
 set -eu
 case ${1:-} in
-  claude|pi|opencode|herdr|pane|send|image|sidebar|commands-probe|composer|subagents) mode=$1 ;;
-  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|sidebar|commands-probe|composer|subagents>" >&2; exit 2 ;;
+  claude|pi|opencode|herdr|pane|send|image|effect|sidebar|commands-probe|composer|subagents) mode=$1 ;;
+  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|sidebar|commands-probe|composer|subagents>" >&2; exit 2 ;;
 esac
 DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$DIR/../.." && pwd)
@@ -36,6 +40,11 @@ OUT=${AGENTS_OUT:-/tmp/claude-$(id -u)/chat-s0b}
 IMAGE=herdr-chat-s0b
 NAME=herdr-chat-s0b-$mode
 
+# The probe mod's bundle is built here, on the host, because the container has no network. The build runs `npm ci` from the
+# lockfile on every run: it installs from npm's cache when the packages are there, and from the registry otherwise.
+if [ "$mode" = effect ]; then
+  sh "$DIR/effect-probe/build.sh" || { echo "run.sh effect: the bundle did not build" >&2; exit 1; }
+fi
 docker build -q -t "$IMAGE" "$DIR" >/dev/null
 mkdir -p "$OUT"
 docker rm -f "$NAME" >/dev/null 2>&1 || true
@@ -60,6 +69,8 @@ elif [ "$mode" = send ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/send-proof.sh || status=$?
 elif [ "$mode" = image ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/image-proof.sh || status=$?
+elif [ "$mode" = effect ]; then
+  docker exec "$NAME" dbus-run-session -- bash /agents/effect-proof.sh || status=$?
 elif [ "$mode" = sidebar ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/sidebar-proof.sh || status=$?
 elif [ "$mode" = composer ]; then
