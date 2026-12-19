@@ -33,7 +33,13 @@
 # of two lines Send anyway releases Herdr's hold within 25 s and puts both lines and the message into one user line. It
 # logs how long Claude Code takes to draw the prompt's box after a key and fails when that is more than half of the
 # composer's bound for waiting on it, and over a draft that ends in an empty line Send anyway puts the message after the
-# empty line, never joined to the draft's last word. Before that it has Claude Code read a picture of flat colours (/work/picture.png)
+# empty line, never joined to the draft's last word. On a held turn it then queues a message with Ctrl+Return and steers one
+# with Return: it fails unless the card shows the Steer and Queue switch only while the agent works, lists the queued message
+# with Edit, Remove and Send now (card-queued.png) while the transcript holds no record of its text, the steered message
+# reaches the transcript during the turn (as the queue operation Claude Code records for it), and the queued one arrives as
+# one user line after it once the turn ended, with its row gone. A message queued on another held turn must be listed again
+# when the chat pane is turned back to the terminal and on again (card-queued-reopened.png), and with the pane turned back to
+# the terminal it must arrive as one user line when `hc send` ends that turn, and its row must be gone when the chat is on. Before that it has Claude Code read a picture of flat colours (/work/picture.png)
 # through the fake model's Read tool, and fails unless the chat draws the result as a thumbnail, a click opens it larger in
 # place and a second click closes it (images-thumbnail.png, images-open.png, images-closed.png). Last it restarts the app
 # and logs what it restores of a chat pane, which fails nothing.
@@ -1656,6 +1662,131 @@ echo "card: the chip is gone after the send"
 kill "$PORTAL_PID" 2>/dev/null || true
 
 prompt_text_scenario
+
+# --- Steering and queueing while the agent works. A held turn (the fake server answers its prompt with a `sleep 600` tool
+# call) keeps Claude Code working. A message typed and sent with Ctrl+Return is queued by the chat: the card lists it with
+# Edit, Remove and Send now, and the transcript holds no record of it while the turn runs. A message typed and sent
+# with Return steers: Claude Code takes it into the running turn, so the transcript holds it while the turn is open, and
+# answering it ends the turn. When the turn ends the chat sends the queued message, whose one user line arrives after the
+# steered message's record, and the row goes. A second held turn has a message queued, and the chat pane closes and opens
+# again (the row is listed again) and closes once more; `hc send` then ends the turn, and the message still goes out, with no chat
+# pane open. Everything goes through the keyboard and the accessibility tree, as a person would.
+queue_scenario() {
+echo "=== chat: steering and queueing while the agent works"
+QUEUE_TEXT="Queued from the card while the turn runs."
+STEER_TEXT="Steered from the card into the running turn."
+
+# text_line <transcript> <text>: the number of the first line of the transcript that holds the text; empty when none does.
+text_line() {
+  grep -nF -- "$2" "$1" | head -1 | cut -d: -f1
+}
+
+# record_kind <transcript> <line number>: the type of that line's record, with its operation when it has one.
+record_kind() {
+  sed -n "${2}p" "$1" | node -e 'const r = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log(r.type + (r.operation ? " " + r.operation : ""))'
+}
+
+# queued_row_gone: true once the tree is not empty (a button named Send or Stop is in it) and holds none named Send now.
+queued_row_gone() {
+  { timeout 30 python3 /agents/atspi.py find "Send" 1 > /dev/null 2>&1 || timeout 30 python3 /agents/atspi.py find "Stop" 1 > /dev/null 2>&1; } &&
+    ! timeout 30 python3 /agents/atspi.py find "Send now" 1 > /dev/null 2>&1
+}
+
+# The last scenario pressed a button through the tree, which has the keyboard now; the chat turned off and on gives it back to the field.
+chat_off
+chat_on
+card_button "Send" > /dev/null || { echo "the card has no Send button in the accessibility tree" >&2; exit 1; }
+if timeout 30 python3 /agents/atspi.py find "Steer" 1 > /dev/null 2>&1; then
+  echo "the card offers the Steer and Queue switch while the agent is idle" >&2
+  exit 1
+fi
+REPLIES_BEFORE=$(reply_count "$SECOND")
+xdotool type --delay 40 -- "$HELD_PROMPT"
+xdotool key Return
+if ! wait_for "the card to show Stop while the agent works" 90 card_button "Stop" 1; then
+  echo "the card never showed a button named Stop for the held turn; the tree holds: $(timeout 30 python3 /agents/atspi.py find "Stop" 1 2>&1 || true)" >&2
+  exit 1
+fi
+for side in Steer Queue; do
+  wait_for "the card to show the $side side of the switch while the agent works" 30 card_button "$side" 1 || { echo "the card has no button named $side while the agent works" >&2; exit 1; }
+done
+echo "card: the Steer and Queue switch is in the accessibility tree while the agent works, and not while it is idle"
+
+xdotool type --delay 40 -- "$QUEUE_TEXT"
+xdotool key ctrl+Return
+for action in "Send now" Edit Remove; do
+  wait_for "the card to list the queued message with a button named $action" 30 card_button "$action" 1 || { echo "the card lists no queued message: no button named $action; the tree holds: $(timeout 30 python3 /agents/atspi.py find "$action" 1 2>&1 || true)" >&2; exit 1; }
+done
+card_shot "$SHOTS/card-queued.png"
+echo "shot: card-queued.png"
+sleep 4
+# A message sent into a running turn is recorded as a queue operation and not as a user line, so only a search for its text
+# in the whole transcript can tell that it was sent.
+if grep -qF -- "$QUEUE_TEXT" "$SECOND"; then
+  echo "the transcript holds the queued message while the turn runs: line $(text_line "$SECOND" "$QUEUE_TEXT")" >&2
+  exit 1
+fi
+card_button "Stop" 1 > /dev/null || { echo "the held turn is not working any more, 4 s after the message was queued" >&2; exit 1; }
+echo "chat: Ctrl+Return queued the message: the card lists it with Edit, Remove and Send now, and the transcript holds no record of it in 4 s of the running turn"
+
+xdotool type --delay 40 -- "$STEER_TEXT"
+xdotool key Return
+# Claude Code takes a message sent into a running turn as a queue operation (enqueue, then remove) and writes no user line for it.
+if ! wait_for "Claude Code's transcript to hold the steered message" 60 grep -qF -- "$STEER_TEXT" "$SECOND"; then
+  echo "the transcript holds no line with the steered message; its user lines were: $(user_texts "$SECOND")" >&2
+  exit 1
+fi
+STEER_AT=$(text_line "$SECOND" "$STEER_TEXT")
+echo "transcript: the message steered with Return reached the running turn, in line $STEER_AT, a record of type $(record_kind "$SECOND" "$STEER_AT")"
+if ! wait_for "Claude Code's transcript to hold the queued message as one user line once the turn ended" 120 user_message_count_is "$SECOND" "$QUEUE_TEXT" 1; then
+  echo "the transcript's user lines were: $(user_texts "$SECOND")" >&2
+  exit 1
+fi
+QUEUE_AT=$(text_line "$SECOND" "$QUEUE_TEXT")
+if [ "$QUEUE_AT" -le "$STEER_AT" ]; then
+  echo "the queued message (line $QUEUE_AT) did not come after the steered one (line $STEER_AT)" >&2
+  exit 1
+fi
+echo "transcript: when the turn ended the queued message arrived as one user line, in line $QUEUE_AT, after the steered one"
+wait_for "the queued row to go from the card" 30 queued_row_gone || { echo "the card still lists the queued message after it was sent" >&2; exit 1; }
+echo "chat: the queued row is gone once its message was sent"
+wait_for "Claude Code's replies to both messages" 120 reply_count_above "$SECOND" $((REPLIES_BEFORE + 1))
+wait_for "Claude Code's prompt to be free after the queue was sent" 20 prompt_is "$CLAUDE_T" '{"kind":"empty"}' || { echo "the prompt of $CLAUDE_T is not free after the queue was sent: $(prompt_reading "$CLAUDE_T")" >&2; exit 1; }
+
+# A queued message outlives the chat pane. The chat is turned back to the terminal and on again while the turn runs, which
+# must list the row again; then it is turned back to the terminal, the turn is ended from outside with `hc send`, and the
+# message is sent with no chat pane open.
+AWAY_TEXT="Queued, then the pane went back to the terminal."
+ENDING_TEXT="Sent with hc send to end the held turn."
+xdotool type --delay 40 -- "$HELD_PROMPT"
+xdotool key Return
+wait_for "the card to show Stop for the second held turn" 90 card_button "Stop" 1 || { echo "the card never showed Stop for the second held turn" >&2; exit 1; }
+wait_for "the card to show the Queue side of the switch" 30 card_button "Queue" 1 || { echo "the card has no Queue button while the agent works" >&2; exit 1; }
+xdotool type --delay 40 -- "$AWAY_TEXT"
+xdotool key ctrl+Return
+wait_for "the card to list the message queued before the pane closes" 30 card_button "Send now" 1 || { echo "the card lists no queued message before the pane closes" >&2; exit 1; }
+chat_off
+chat_on
+wait_for "the reopened chat to list the queued message again" 30 card_button "Send now" 1 || { echo "the reopened chat does not list the queued message; the tree holds: $(timeout 30 python3 /agents/atspi.py find "Send now" 1 2>&1 || true)" >&2; exit 1; }
+echo "chat: the queued row is listed again when the chat pane is opened again"
+card_shot "$SHOTS/card-queued-reopened.png"
+chat_off
+if grep -qF -- "$AWAY_TEXT" "$SECOND"; then
+  echo "the transcript holds the queued message before the turn ended: line $(text_line "$SECOND" "$AWAY_TEXT")" >&2
+  exit 1
+fi
+hc send "$CLAUDE_T" -- "$ENDING_TEXT" > /dev/null
+if ! wait_for "Claude Code's transcript to hold the queued message as one user line though the chat pane was closed" 120 user_message_count_is "$SECOND" "$AWAY_TEXT" 1; then
+  echo "the transcript's user lines were: $(user_texts "$SECOND")" >&2
+  exit 1
+fi
+echo "transcript: with the chat pane closed the queued message arrived as one user line, in line $(text_line "$SECOND" "$AWAY_TEXT"), when the turn ended"
+chat_on
+wait_for "the queued row to go from the reopened card" 30 queued_row_gone || { echo "the reopened card still lists the queued message after it was sent" >&2; exit 1; }
+echo "chat: the queued row is gone once its message was sent with the chat pane closed"
+wait_for "Claude Code's prompt to be free after the second queue was sent" 120 prompt_is "$CLAUDE_T" '{"kind":"empty"}' || { echo "the prompt of $CLAUDE_T is not free after the second queue was sent: $(prompt_reading "$CLAUDE_T")" >&2; exit 1; }
+}
+queue_scenario
 
 # --- The tool views. A second Claude Code, in a tab of its own, runs the edit prompt: a Write that makes
 # /work/notes.txt, a Read of it, an Edit of one line in it and a command that waits 15 s before it prints the file and
