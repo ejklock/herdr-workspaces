@@ -14,7 +14,7 @@ import type { ImageReference } from "../port/conversation.ts";
 import { openBox, openRoom, thumbnailBox, type ImageSize } from "./image-size.ts";
 import { imageKey, type ImageState } from "./images.ts";
 import { imageLabel, type Disclosure, type FoldedRow, type NoticeRow, type PersonRow, type ChatRow, type ToolCallRow, type ToolGroupRow, type TurnRows, type WorkedRow, type AgentTextRow } from "./rows.ts";
-import { RAN, TOOL_TEXT, drawEdit, drawToolCall } from "./draw-tools.ts";
+import { INDENT as RESULT_IMAGE_INDENT, RAN, TOOL_TEXT, drawEdit, drawToolCall } from "./draw-tools.ts";
 
 /** The width of the conversation: a comfortable line for reading, centered in the area with the side padding it gives. */
 export const CONTENT_WIDTH = 760;
@@ -39,7 +39,6 @@ const DOT = 7;
  * padding on both) and a tool result (the call's indent and the result's own).
  */
 const BUBBLE_INSET = BUBBLE_FREE_SIDE + 2 * (SPACE.large - SPACE.hair);
-const RESULT_IMAGE_INDENT = 18;
 const RESULT_INSET = TOOL_INDENT + RESULT_IMAGE_INDENT;
 const PICTURE_RADIUS = 10;
 const PLACEHOLDER_ICON = 24;
@@ -175,7 +174,10 @@ function runningDot(env: DrawEnv, id: string): Element {
   return div().id(`${id}-running`).size(DOT).rounded_full().flex_shrink_0().bg(env.palette.get("working")).loop("opacity", PULSE);
 }
 
-/** One call of an open group: its terminal-look lines, and a chip for each image its result holds. */
+/**
+ * One call of an open group: its terminal-look lines, and under them a thumbnail for each image its result holds,
+ * indented as the call's output lines are.
+ */
 function call(env: DrawEnv, row: ToolCallRow): Element {
   const pictures = row.result === undefined ? [] : images(env, row.result.images, RESULT_INSET);
   return v_flex().w_full().gap(SPACE.tight).pl(TOOL_INDENT).pb(SPACE.small)

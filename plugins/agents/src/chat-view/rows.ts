@@ -25,6 +25,36 @@ export type CallContent =
 /** One call in a group; `result` is undefined while the call runs. */
 export type ToolCallRow = { id: string; name: string; content: CallContent; result: ToolResultRow | undefined };
 
+const NO_OUTPUT = "(No output)";
+
+/** What stands for a result with no text: a line saying so, unless it holds an image, which is drawn under the call. */
+const emptyLines = (result: ToolResultRow): string[] => (result.images.length > 0 ? [] : [NO_OUTPUT]);
+
+/**
+ * The lines drawn under a call for its result text.
+ *
+ * @param {ToolResultRow} result - The call's outcome.
+ * @returns {string[]} The text's lines; "(No output)" for a result with neither text nor an image; none for one that
+ *   holds only an image.
+ */
+export function callResultLines(result: ToolResultRow): string[] {
+  return result.text === "" ? emptyLines(result) : result.text.split("\n");
+}
+
+/**
+ * The lines drawn under a command for its output.
+ *
+ * @param {Extract<CallContent, { kind: "command" }>} content - The command's first lines and the rest.
+ * @param {ToolResultRow} result - The call's outcome.
+ * @param {boolean} open - Whether the rest of the lines shows.
+ * @returns {string[]} The first lines, or all of them when open; "(No output)" for a command with neither output nor an
+ *   image; none for one that holds only an image.
+ */
+export function commandOutputLines(content: Extract<CallContent, { kind: "command" }>, result: ToolResultRow, open: boolean): string[] {
+  if (content.head.length === 0) return emptyLines(result);
+  return open ? [...content.head, ...content.rest.split("\n")] : [...content.head];
+}
+
 /**
  * One line of a change as drawn: its number in the file (the new file's for an added line, the old one's for a kept or
  * removed line; undefined when the change gives none) and its text in segments, the words that differ from its paired

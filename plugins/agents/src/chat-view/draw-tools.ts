@@ -11,7 +11,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { diffTints, type ChangeTint, type DiffTints } from "../look/diff-tints.ts";
 import { PULSE } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
-import type { CallContent, DiffLineRow, Disclosure, EditRow, ToolCallRow, ToolResultRow } from "./rows.ts";
+import { callResultLines, commandOutputLines, type CallContent, type DiffLineRow, type Disclosure, type EditRow, type ToolCallRow, type ToolResultRow } from "./rows.ts";
 
 /** What the drawing of a tool call needs from the view: the colors, the font for code, and the rows it keeps open. */
 export type ToolDrawEnv = {
@@ -27,7 +27,8 @@ export const TOOL_TEXT = 13;
 const LINE_TEXT = 12;
 const GAP = 6;
 const STACK = 2;
-const INDENT = 18;
+/** How far a call's output, and a picture its result returned, sit in from the call's line. */
+export const INDENT = 18;
 const GUTTER = 38;
 const SIGN = 16;
 const HUNK_PAD = 8;
@@ -98,16 +99,17 @@ function commandOutput(env: ToolDrawEnv, row: ToolCallRow, content: Extract<Call
   if (row.result === undefined) return [];
   if (row.result.failed) return failure(env, row.result);
   const fold = { id: `${row.id}#output`, defaultOpen: false };
-  const shown = content.head.length === 0 ? ["(No output)"] : env.disclosure.isOpen(fold) ? [...content.head, ...content.rest.split("\n")] : content.head;
-  return [resultLines(env, shown, false), ...showMore(env, fold, content.more, INDENT + SIGN)];
+  const shown = commandOutputLines(content, row.result, env.disclosure.isOpen(fold));
+  return [...(shown.length === 0 ? [] : [resultLines(env, shown, false)]), ...showMore(env, fold, content.more, INDENT + SIGN)];
 }
 
 /** Another tool's input, as indented JSON, and its result. */
 function inputAndResult(env: ToolDrawEnv, row: ToolCallRow, input: string): Element[] {
   const parts = [h_flex().w_full().pl(INDENT).child(mono(env, input === "{}" ? "(no input)" : input, "dim").whitespace_normal())];
   if (row.result === undefined) return parts;
-  const text = row.result.text === "" ? "(No output)" : row.result.text;
-  return [...parts, v_flex().id(`${row.id}-output`).w_full().max_h(OUTPUT_MAX_HEIGHT).overflow_y_scrollbar().child(resultLines(env, text.split("\n"), row.result.failed))];
+  const lines = callResultLines(row.result);
+  if (lines.length === 0) return parts;
+  return [...parts, v_flex().id(`${row.id}-output`).w_full().max_h(OUTPUT_MAX_HEIGHT).overflow_y_scrollbar().child(resultLines(env, lines, row.result.failed))];
 }
 
 /** A file's folder, muted, and its name: what a read or a change acted on. */
