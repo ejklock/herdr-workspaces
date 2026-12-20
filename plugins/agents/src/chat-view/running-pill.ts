@@ -21,12 +21,20 @@ export type PillInput = {
   doneSince: number | undefined;
   /** How many sub-agents run now. */
   running: number;
+  /** Whether the next Esc would interrupt the agent (see `escape-key.ts`). */
+  escInterrupts: boolean;
 };
 
-/** The pill to draw: nothing, or its kind, its words, the turn's time and the running sub-agents, and whether it shows. */
+/**
+ * The pill to draw: nothing, or its kind, its words, the turn's time, the running sub-agents, the key hint ("Esc
+ * interrupt" while the next Esc would interrupt the working agent) and whether it shows.
+ */
 export type PillView =
   | { kind: "hidden" }
-  | { kind: "working" | "blocked" | "done"; label: string; time: string | undefined; subAgents: string | undefined; visible: boolean };
+  | { kind: "working" | "blocked" | "done"; label: string; time: string | undefined; subAgents: string | undefined; hint: string | undefined; visible: boolean };
+
+/** The key hint the pill and the card show while the next Esc would interrupt the agent. */
+export const ESC_HINT = "Esc interrupt";
 
 /** The status change the chat sees between two draws, and the stamp it holds. */
 export type DoneSeen = { before: Status | undefined; now: Status | undefined; at: number; since: number | undefined };
@@ -79,11 +87,14 @@ export function runningTime(input: Pick<PillInput, "startedAt" | "now">): string
  */
 export function pillView(input: PillInput): PillView {
   const { status } = input;
-  if (status === "working") return { kind: "working", label: "Working", time: runningTime(input), subAgents: subAgentsLabel(input.running), visible: true };
-  if (status === "blocked") return { kind: "blocked", label: "Needs you", time: runningTime(input), subAgents: undefined, visible: true };
+  if (status === "working") {
+    const hint = input.escInterrupts ? ESC_HINT : undefined;
+    return { kind: "working", label: "Working", time: runningTime(input), subAgents: subAgentsLabel(input.running), hint, visible: true };
+  }
+  if (status === "blocked") return { kind: "blocked", label: "Needs you", time: runningTime(input), subAgents: undefined, hint: undefined, visible: true };
   if (status !== "done" || input.doneSince === undefined) return { kind: "hidden" };
   const time = input.startedAt === null || input.endedAt === null ? undefined : turnTime(input.endedAt - input.startedAt);
-  return { kind: "done", label: "Done", time, subAgents: undefined, visible: input.now - input.doneSince < DONE_SHOWN_MS };
+  return { kind: "done", label: "Done", time, subAgents: undefined, hint: undefined, visible: input.now - input.doneSince < DONE_SHOWN_MS };
 }
 
 /**

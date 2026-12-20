@@ -1,6 +1,7 @@
 // Draws the pill `running-pill.ts` describes, floating at the bottom right of the conversation area, above the input
 // card: a turning ring while the agent works, a pulsing dot in the needs-you color while it waits for the person, a
-// check once it is done; then the words, the turn's time and the running sub-agents. It fades out when it stops showing.
+// check once it is done; then the words, the turn's time, the running sub-agents and, while the next Esc would interrupt
+// the agent, "Esc interrupt". It fades out when it stops showing.
 import { div, svg } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
@@ -35,7 +36,7 @@ function mark(palette: Palette, kind: keyof typeof COLOR): Element {
 export function drawPill(palette: Palette, view: PillView): Element[] {
   if (view.kind === "hidden") return [];
   const muted = (text: string): Element => div().text_size(LABEL_TEXT).whitespace_nowrap().text_color(palette.get("muted")).child(`· ${text}`);
-  const extras = [view.time, view.subAgents].filter((text): text is string => text !== undefined).map(muted);
+  const extras = [view.time, view.subAgents, view.hint].filter((text): text is string => text !== undefined).map(muted);
   return [
     h_flex().id("chat-pill").absolute().bottom(INSET).right(INSET).h(HEIGHT).px(12).gap(7).items_center().rounded_full()
       .bg(palette.get("raised")).border(1).border_color(palette.get(COLOR[view.kind])).shadow_md()

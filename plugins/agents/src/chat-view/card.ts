@@ -163,6 +163,8 @@ export type CardEnv = {
   running: string | undefined;
   /** The turn's time while the agent works ("42s"); undefined otherwise or when no line says when the turn started. */
   elapsed: string | undefined;
+  /** "Esc interrupt" while the next Esc in the chat would interrupt the agent; undefined otherwise. */
+  escHint: string | undefined;
   /** A row of the menu was clicked: its index among the rows in view. */
   pickRow(index: number, cx: Context): void;
 };
@@ -184,7 +186,7 @@ function stateLabel({ palette, card, status, elapsed }: CardEnv): Element {
 
 /**
  * The status line: the agent's state, how many sub-agents run while any does, the permission label when there is one
- * and the shell-mode mark.
+ * and the shell-mode mark; at its right, "Esc interrupt" while the next Esc would interrupt the agent.
  */
 function statusLine(env: CardEnv): Element {
   const { palette, card } = env;
@@ -193,7 +195,8 @@ function statusLine(env: CardEnv): Element {
   if (env.running !== undefined) parts.push(divider(palette), div().id("chat-card-running").text_size(LABEL_TEXT).font_medium().text_color(palette.get("foreground")).child(env.running));
   if (permission !== undefined) parts.push(divider(palette), div().text_size(LABEL_TEXT).font_medium().text_color(palette.get("accent")).child(permission));
   if (card.shell) parts.push(divider(palette), div().text_size(LABEL_TEXT).font_medium().text_color(palette.get("accent")).child("Shell mode"));
-  return h_flex().w_full().min_w(0).items_center().gap(10).children(parts);
+  const hint = env.escHint === undefined ? [] : [div().id("chat-card-esc-hint").ml_auto().flex_shrink_0().whitespace_nowrap().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(env.escHint)];
+  return h_flex().w_full().min_w(0).items_center().gap(10).children(parts).children(hint);
 }
 
 /**

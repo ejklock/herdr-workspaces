@@ -30,7 +30,8 @@ import { ScrollFollow } from "./scroll.ts";
 import { ChatSession, type SessionState } from "./session.ts";
 import { shownTerminalOf } from "./shown.ts";
 import { listKeysLive, MAIN_ENTRY, pressKeyedList, runningLabel, type ListKey } from "./subagent-keys.ts";
-import { DONE_SHOWN_MS, doneSeenAt, pillView, runningTime, type PillView } from "./running-pill.ts";
+import { DONE_SHOWN_MS, doneSeenAt, ESC_HINT, pillView, runningTime, type PillView } from "./running-pill.ts";
+import { escapeAction, escInterrupts, sameEscPress, type EscapeNow } from "./escape-key.ts";
 import { drawPill } from "./draw-pill.ts";
 import { claimsOf, claimsWith, focusArrived, ownPaneAfter, sameClaims, type PaneProof } from "./own-pane.ts";
 import { pinnedStep, SUB_AGENT_MISSING } from "./pinned.ts";
@@ -261,6 +262,8 @@ export default class ChatView extends View {
   private pillStatus: Status | undefined;
   private doneSince: number | undefined;
   private pillTick = 0;
+  /** When the chat last took an Esc, so one press that reaches it twice acts once; see `keyDown`. */
+  private lastEscAt: number | undefined;
 
   override init(_props: unknown, cx: AsyncContext): void {
     this.asyncContext = cx;
@@ -473,6 +476,8 @@ export default class ChatView extends View {
    * @param {boolean} refresh - Whether to give the menu the field's caret first, which the arrows and Tab need and the field's own Enter does not.
    */
   private pressMenuKey(key: MenuKey, cx: Context, refresh: boolean): void {
+    // The menu's Esc is that press's whole action: the chat's own Esc, should the same press reach it, does nothing.
+    if (key === "escape") this.lastEscAt = Date.now();
     if (refresh) this.followMenu(cx);
     const press = this.menu?.press(key) ?? { kind: "unhandled" as const };
     if (press.kind === "unhandled" && key === "enter") this.submitCard(cx);
@@ -1001,8 +1006,8 @@ export default class ChatView extends View {
 
   /**
    * One of the list's keys, pressed in the empty field: ↑ and ↓ move the highlight, Enter opens the highlighted entry
-   * (or sends as the field's own Enter does when none is), and Esc clears the highlight and, in a sub-agent's view, goes
-   * back to the main agent.
+   * (or sends as the field's own Enter does when none is), and Esc does what `keyDown` says: it clears the highlight,
+   * else leaves a sub-agent's view, else interrupts the working agent.
    */
   private pressListKey(key: ListKey, cx: Context): void {
     const state = this.session?.state();
@@ -1018,16 +1023,34 @@ export default class ChatView extends View {
     cx.notify();
   }
 
-  /** Esc while a sub-agent is shown goes back to the main agent, unless the completion menu is open and takes it. */
+  /**
+   * Esc does the first thing that applies (see `escape-key.ts`): the completion menu takes it, else it clears the
+   * highlight, else it leaves a sub-agent's view, else it interrupts the working agent as the card's Stop does. One
+   * press reaches the chat both as the list's key and as a key down, so a second Esc that soon after is ignored.
+   */
   private keyDown(keystroke: string, cx: Context): void {
     if (keystroke !== "escape") return;
-    if (this.menu !== undefined && this.menu.view().kind !== "closed") return;
-    if (this.highlighted !== undefined) {
-      this.highlighted = undefined;
-      cx.notify();
-    }
-    if (this.chosen === undefined || this.pinned !== undefined) return;
-    this.choose(undefined, cx);
+    const now = Date.now();
+    if (sameEscPress(this.lastEscAt, now)) return;
+    this.lastEscAt = now;
+    const terminal = this.targetTerminal();
+    const status = terminal === undefined ? undefined : statusOfTerminal(terminal, statusLists());
+    const action = escapeAction(this.escapeNow(status));
+    if (action === "clear-highlight") this.highlighted = undefined;
+    if (action === "leave-sub-agent") this.choose(undefined, cx);
+    if (action === "interrupt" && terminal !== undefined) void this.composer?.interrupt(terminal, status);
+    cx.notify();
+  }
+
+  /** What the chat holds for an Esc now, with the agent's status. */
+  private escapeNow(status: Status | undefined): EscapeNow {
+    return {
+      menuOpen: this.menu !== undefined && this.menu.view().kind !== "closed",
+      highlighted: this.highlighted !== undefined,
+      subAgentShown: this.chosen !== undefined || this.pinned !== undefined,
+      pinned: this.pinned !== undefined,
+      status,
+    };
   }
 
   /** Opens the sub-agent shown in a pane beside this one, which shows it alone. */
@@ -1046,7 +1069,8 @@ export default class ChatView extends View {
     const terminal = this.targetTerminal();
     if (terminal === undefined) return { kind: "hidden" };
     const turn = view.turns.at(-1);
-    return pillView({ status: statusOfTerminal(terminal, statusLists()), startedAt: turn?.startedAt ?? null, endedAt: turn?.endedAt ?? null, now: Date.now(), doneSince: this.doneSince, running: this.runningSubAgents() });
+    const status = statusOfTerminal(terminal, statusLists());
+    return pillView({ status, startedAt: turn?.startedAt ?? null, endedAt: turn?.endedAt ?? null, now: Date.now(), doneSince: this.doneSince, running: this.runningSubAgents(), escInterrupts: escInterrupts(this.escapeNow(status)) });
   }
 
   /**
@@ -1199,6 +1223,7 @@ export default class ChatView extends View {
         listKey: (key, cx) => this.pressListKey(key, cx),
         running: runningLabel(this.runningSubAgents()),
         elapsed: status === "working" ? runningTime({ startedAt: view.turns.at(-1)?.startedAt ?? null, now: Date.now() }) : undefined,
+        escHint: escInterrupts(this.escapeNow(status)) ? ESC_HINT : undefined,
         pickRow: (index, cx) => this.pickRow(index, cx),
       }),
     ];
