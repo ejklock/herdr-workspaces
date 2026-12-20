@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hasChatAdapter } from "../../src/adapters/chat-programs.ts";
-import { adapterChooser, promptReaderFor } from "../../src/chat-view/adapters.ts";
+import { adapterChooser, promptReaderFor, requestAdapterFor } from "../../src/chat-view/adapters.ts";
+import { claudeCodeRequestKeys, readClaudeCodeRequest } from "../../src/adapters/claude-code/request.ts";
 import type { HelperRun, HelperRunner, HelperRunners, HelperTarget } from "../../src/helper/runner.ts";
 import type { Exec } from "../../src/reader/read.ts";
 
@@ -116,5 +117,12 @@ describe("the prompt reading the chat view chooses", () => {
     assert.deepEqual(drafted?.kind === "draft" ? { text: drafted.text, appendable: drafted.appendable } : drafted, { text: "hello", appendable: true });
     assert.equal(read?.(readFileSync(join(SCREENS, "empty.txt"), "utf8"))?.kind, "empty");
     for (const key of ["", "shell", "pi", "opencode", "program"]) assert.equal(promptReaderFor(key), undefined, key);
+  });
+});
+
+describe("the request reading the chat view chooses", () => {
+  it("reads and answers Claude Code's questions, plans and permissions, and no other program's", () => {
+    assert.deepEqual(requestAdapterFor("claude"), { read: readClaudeCodeRequest, keys: claudeCodeRequestKeys });
+    for (const key of ["", "shell", "pi", "opencode", "__proto__", "toString"]) assert.equal(requestAdapterFor(key), undefined, key);
   });
 });

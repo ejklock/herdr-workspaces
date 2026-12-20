@@ -4,12 +4,13 @@ export type Binding = { section: string; keys: string; action: string };
 const TOGGLE_COMMAND = "chat.toggle";
 
 /**
- * The text the chat button shows on hover: its purpose and the keys the person bound to it.
+ * The text a chat button shows on hover: its purpose and the keys the person bound to the toggle.
  *
  * @param {readonly Binding[]} bindings - Every key binding the app lists.
- * @returns {string} "Toggle chat", followed by the bound keys in parentheses when there are any.
+ * @param {string} purpose - What the button does, such as "Show chat"; "Toggle chat" when not given.
+ * @returns {string} The purpose, followed by the bound keys in parentheses when there are any.
  */
-export function tooltipOf(bindings: readonly Binding[]): string {
+export function tooltipOf(bindings: readonly Binding[], purpose = "Toggle chat"): string {
   const keys = bindings.filter(binding => binding.action === TOGGLE_COMMAND).map(binding => binding.keys);
-  return keys.length === 0 ? "Toggle chat" : `Toggle chat (${keys.join(", ")})`;
+  return keys.length === 0 ? purpose : `${purpose} (${keys.join(", ")})`;
 }

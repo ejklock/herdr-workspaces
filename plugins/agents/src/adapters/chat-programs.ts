@@ -14,7 +14,7 @@ export type ChatProgramKey = (typeof CHAT_PROGRAM_KEYS)[number];
 
 /**
  * @param {string} programKey - The key of the program in Herdr's program table.
- * @returns {boolean} True when the chat has an adapter for the program.
+ * @returns {boolean} True when the chat has an adapter for the program, which narrows the key to `ChatProgramKey`.
  */
 export function hasChatAdapter(programKey: string): programKey is ChatProgramKey {
   return (CHAT_PROGRAM_KEYS as readonly string[]).includes(programKey);

@@ -1,5 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { PANE_BUTTONS_SHARED, paneButtons, type ButtonPane } from "../../src/chat/pane-buttons.ts";
 import { paneCommand } from "../../src/chat/pane-swap.ts";
 
@@ -7,7 +10,7 @@ import { paneCommand } from "../../src/chat/pane-swap.ts";
 // shows the button that turns it into its chat, a chat pane the toggle opened shows the one that turns it back, and no
 // other pane shows one.
 
-const TOOLTIP = "Toggle chat (ctrl-;)";
+const TOOLTIP = (label: string): string => `${label} (ctrl-;)`;
 const claudeOnly = (key: string) => key === "claude";
 
 const terminalPane = (pane: string, terminal: string, key: string): ButtonPane => ({ pane, terminal, program: { key } });
@@ -16,13 +19,13 @@ const modPane = (pane: string, mod: string): ButtonPane => ({ pane, terminal: nu
 describe("the pane headers' chat buttons", () => {
   it("gives a terminal pane running a program with a chat adapter the button that turns it into its chat", () => {
     assert.deepEqual(paneButtons([terminalPane("pA", "tA", "claude")], new Map(), claudeOnly, TOOLTIP), {
-      pA: { icon: "mods/chat/message-square.svg", label: "Show chat", tooltip: TOOLTIP, command: paneCommand("pA") },
+      pA: { icon: "mods/chat/message-square.svg", label: "Show chat", tooltip: "Show chat (ctrl-;)", command: paneCommand("pA") },
     });
   });
 
   it("gives a chat pane the toggle opened the button that turns it back into its terminal", () => {
     assert.deepEqual(paneButtons([modPane("pChat", "chat-view")], new Map([["pChat", "tA"]]), claudeOnly, TOOLTIP), {
-      pChat: { icon: "mods/chat-view/square-terminal.svg", label: "Show terminal", tooltip: TOOLTIP, command: paneCommand("pChat") },
+      pChat: { icon: "mods/chat-view/square-terminal.svg", label: "Show terminal", tooltip: "Show terminal (ctrl-;)", command: paneCommand("pChat") },
     });
   });
 
@@ -44,7 +47,8 @@ describe("the pane headers' chat buttons", () => {
     assert.deepEqual(Object.keys(paneButtons([terminalPane("pA", "tA", "claude"), terminalPane("pPi", "t2", "pi")], new Map(), both, TOOLTIP)), ["pA", "pPi"]);
   });
 
-  it("is shared under a key of the toggle's mod", () => {
-    assert.equal(PANE_BUTTONS_SHARED, "chat.pane-buttons");
+  it("is shared under the key the pane header reads", () => {
+    const header = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "mods", "pane-header", "main.js"), "utf8");
+    assert.ok(header.includes(`const CHAT_BUTTONS = "${PANE_BUTTONS_SHARED}";`), "the pane header reads the key the toggle shares");
   });
 });
