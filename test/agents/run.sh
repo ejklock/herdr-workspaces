@@ -14,8 +14,8 @@
 # one-permit semaphore and Schema decode run in a mod, with the bundle's size and load time, and logs the answers and a shot
 # to $AGENTS_OUT/effect (effect-proof.sh). The container stays offline.
 # `sidebar` starts Claude Code on a held turn in Herdr with this checkout's Workspaces layout and shows the sidebar's two
-# agent card styles in shots, the hover actions and the menu choice, to $AGENTS_OUT/sidebar (sidebar-proof.sh); it fails
-# when a check of the script's header fails.
+# agent card styles in shots, the hover actions, the menu row that opens Settings and the style chosen in Settings > Look,
+# to $AGENTS_OUT/sidebar (sidebar-proof.sh); it fails when a check of the script's header fails.
 # `commands-probe` starts no Herdr: it runs the plugin's own code that asks Claude Code for its commands and lists a
 # folder's files, on a project with a command of its own and a git work tree, and checks the answers, that no transcript
 # is written and that the fake model server sees no request; the log goes to $AGENTS_OUT/commands-probe/probe.log

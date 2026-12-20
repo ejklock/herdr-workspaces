@@ -2019,6 +2019,30 @@ test("card style: the shared value picks orb or activity, and a missing, null or
   assert.equal(lib.cardStyleOf("other"), "orb");
 });
 
+test("card style from the layout: the Agent cards option of Settings > Look picks orb or activity", () => {
+  assert.equal(lib.cardStyleFromLayout(() => ({ agent_cards: "activity" })), "activity");
+  assert.equal(lib.cardStyleFromLayout(() => ({ agent_cards: "orb", chat_width: "full" })), "orb");
+});
+
+test("card style from the layout: a missing or unknown option, or a Herdr with no layout options, gives orb and never throws", () => {
+  assert.equal(lib.cardStyleFromLayout(() => ({})), "orb");
+  assert.equal(lib.cardStyleFromLayout(() => ({ agent_cards: "rail" })), "orb");
+  assert.equal(lib.cardStyleFromLayout(() => ({ agent_cards: true })), "orb");
+  assert.equal(lib.cardStyleFromLayout(() => undefined), "orb");
+  assert.equal(lib.cardStyleFromLayout(undefined), "orb");
+  assert.equal(lib.cardStyleFromLayout(() => { throw new Error("no layout loaded"); }), "orb");
+});
+
+test("card styles: the layout's Agent cards option offers the same styles, in the same order, with orb by default", () => {
+  const layout = JSON.parse(readFileSync(new URL("../../layouts/Workspaces.json", import.meta.url), "utf8"));
+  const option = layout.options?.agent_cards;
+  assert.equal(option?.kind, "choice");
+  assert.equal(option?.label, "Agent cards");
+  assert.equal(option?.default, "orb");
+  assert.deepEqual(option?.choices.map((choice) => [choice.value, choice.label]), lib.CARD_STYLES.map((style) => [style.id, style.label]));
+  assert.equal(Object.keys(layout.options).at(-1), "agent_cards");
+});
+
 test("card styles: the menu lists orb first, then activity, each with its label", () => {
   assert.deepEqual(lib.CARD_STYLES.map((style) => style.id), ["orb", "activity"]);
   assert.deepEqual(lib.CARD_STYLES.map((style) => style.label), ["Orb and live line", "Activity cards"]);
