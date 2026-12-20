@@ -1,0 +1,11 @@
+node_modules
+coverage/
+/types/
+# Compiled output that builds before the repository's build/ folder wrote here; kept ignored so an older checkout
+# that still holds those files does not see them as untracked.
+mods/browser/*.js
+!mods/browser/main.js
+mods/browser/kernel/
+mods/browser/pane/
+mods/browser/*.d.ts
+mods/browser/jsconfig.json

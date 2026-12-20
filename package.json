@@ -47,6 +47,8 @@
     "build/agents/helper/manifest.json",
     "build/agents/helper/*/reader-helper",
     "build/agents/helper/*/reader-helper.exe",
+    "plugins/browser/bin/install-files",
+    "build/browser/mods/browser/",
     "!**/*.test.js",
     "!**/*.d.ts",
     "!**/jsconfig.json"
@@ -60,7 +62,7 @@
   ],
   "scripts": {
     "release": "node bin/release.js",
-    "prepack": "npm run build --workspace plugins/editor && npm run build --workspace plugins/agents",
+    "prepack": "npm run build --workspace plugins/editor && npm run build --workspace plugins/agents && npm run build --workspace plugins/browser",
     "test": "node --test bin mods && npm test --workspaces --if-present"
   }
 }

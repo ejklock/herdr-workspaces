@@ -2,18 +2,19 @@
 # Copies this repository's workspaces mod, its layout and the optional plugins into a Herdr app home.
 # Herdr draws a mod's SVGs and reloads its edits only from real files, so a link would not work; rerun
 # after each change.
-# Usage: bin/install [--without editor] [--without agents] <app home>
+# Usage: bin/install [--without editor] [--without agents] [--without browser] <app home>
 set -eu
 
 usage() {
   echo "$1" >&2
-  echo "usage: bin/install [--without editor] [--without agents] <app home>" >&2
+  echo "usage: bin/install [--without editor] [--without agents] [--without browser] <app home>" >&2
   exit 2
 }
 
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
 with_editor=1
 with_agents=1
+with_browser=1
 home_arg=
 while [ "$#" -gt 0 ]; do
   case $1 in
@@ -22,6 +23,7 @@ while [ "$#" -gt 0 ]; do
       case $2 in
         editor) with_editor=0 ;;
         agents) with_agents=0 ;;
+        browser) with_browser=0 ;;
         *) usage "unknown plugin: $2" ;;
       esac
       shift 2
@@ -39,6 +41,7 @@ done
 home=$(cd "$home_arg" && pwd -P)
 plugin_dir="$repo/plugins/editor"
 agents_dir="$repo/plugins/agents"
+browser_dir="$repo/plugins/browser"
 mod_target="$home/mods/workspaces"
 layout_target="$home/layouts/Workspaces.json"
 earlier_layout="$home/layouts/workspaces.json"
@@ -226,16 +229,21 @@ build_plugin() {
 
 # A plugin's installer refuses a hostile target before it writes, and this runs before any workspaces
 # copy, so a refusal leaves the home untouched; a failed build stops here too. Every build runs first and the
-# agents plugin's installer is asked to check its targets before the editor's writes, so a refusal by any plugin
-# leaves the home untouched.
+# agents and browser plugins' installers are asked to check their targets before the editor's writes, so a refusal by
+# any plugin leaves the home untouched.
 install_plugins() {
   if [ "$with_editor" = 1 ]; then build_plugin editor "$plugin_dir" || return 1; fi
   if [ "$with_agents" = 1 ]; then
     build_plugin agents "$agents_dir" || return 1
     sh "$agents_dir/bin/install-files" --check "$home" || return 1
   fi
+  if [ "$with_browser" = 1 ]; then
+    build_plugin browser "$browser_dir" || return 1
+    sh "$browser_dir/bin/install-files" --check "$home" || return 1
+  fi
   if [ "$with_editor" = 1 ]; then sh "$plugin_dir/bin/install-files" "$home" || return 1; fi
   if [ "$with_agents" = 1 ]; then sh "$agents_dir/bin/install-files" "$home" || return 1; fi
+  if [ "$with_browser" = 1 ]; then sh "$browser_dir/bin/install-files" "$home" || return 1; fi
 }
 
 check_mod && check_layout && check_anchor || exit 1
