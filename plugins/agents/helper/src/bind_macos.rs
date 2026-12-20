@@ -8,7 +8,10 @@
 //!   `LC_TIME`, `LANG` and `TZ`. `ps` runs by absolute path with an argument array and an environment of only those
 //!   variables, so one the process does not have is absent, never inherited from the helper.
 //! - `sysctl` `KERN_PROCARGS2`: the process's arguments and environment, of which only `CLAUDE_CONFIG_DIR`, `HOME`,
-//!   `TZ`, `LC_ALL`, `LC_TIME` and `LANG` are kept, never printed.
+//!   `TZ`, `LC_ALL`, `LC_TIME` and `LANG` are kept, never printed; the arguments are read only to find
+//!   `<program> attach <job id>`, for a process with no session file.
+//! - `ps -A -o pid=,uid=`: the process table, whose lines of the helper's own user are the candidates for a background
+//!   job's worker.
 //!
 //! The parsers are plain functions of bytes and text, so they are tested on every system.
 
@@ -22,17 +25,49 @@ const WANTED: [&[u8]; 6] = [b"CLAUDE_CONFIG_DIR=", b"HOME=", b"TZ=", b"LC_ALL=",
 /// How much of the environment is read, as on Linux: the first 1 MiB, an entry the cap cuts being dropped.
 const LARGEST_ENVIRONMENT: usize = 1 << 20;
 
-/// What follows the argument strings in a `KERN_PROCARGS2` buffer: the environment. The buffer is `argc` as a native
-/// `i32`, the executable path, NUL padding, `argc` NUL-terminated arguments, then the environment entries.
-fn environment_part(buffer: &[u8]) -> Option<&[u8]> {
+/// `argc` and what follows the executable path and its NUL padding in a `KERN_PROCARGS2` buffer: the arguments, then the
+/// environment. The buffer is `argc` as a native `i32`, the executable path, NUL padding, `argc` NUL-terminated
+/// arguments, then the environment entries.
+fn argument_count_and_strings(buffer: &[u8]) -> Option<(usize, &[u8])> {
     let (argc, rest) = buffer.split_first_chunk::<4>()?;
     let argc = usize::try_from(i32::from_ne_bytes(*argc)).ok()?;
     let after_path = &rest[rest.iter().position(|byte| *byte == 0)?..];
-    let mut strings = &after_path[after_path.iter().position(|byte| *byte != 0)?..];
+    Some((argc, &after_path[after_path.iter().position(|byte| *byte != 0)?..]))
+}
+
+/// What follows the argument strings in a `KERN_PROCARGS2` buffer: the environment.
+fn environment_part(buffer: &[u8]) -> Option<&[u8]> {
+    let (argc, mut strings) = argument_count_and_strings(buffer)?;
     for _ in 0..argc {
         strings = &strings[strings.iter().position(|byte| *byte == 0)? + 1..];
     }
     Some(strings)
+}
+
+/// The `argc` argument strings of a `KERN_PROCARGS2` buffer, without their NULs and never the environment; none when
+/// the buffer is not laid out as the kernel lays it out. The same known limit as `wanted_entries` holds for an empty
+/// `argv[0]`.
+pub fn argument_strings(buffer: &[u8]) -> Option<Vec<&[u8]>> {
+    let (argc, mut strings) = argument_count_and_strings(buffer)?;
+    let mut arguments = Vec::new();
+    for _ in 0..argc {
+        let end = strings.iter().position(|byte| *byte == 0)?;
+        arguments.push(&strings[..end]);
+        strings = &strings[end + 1..];
+    }
+    Some(arguments)
+}
+
+/// The pids of the processes of `own_uid` in the text of `ps -A -o pid=,uid=`: one process per line, a line that is
+/// not two whole numbers, or that names pid 0 or a pid above the largest asked about, is skipped.
+pub fn parse_process_list(text: &str, own_uid: u32) -> Vec<u64> {
+    let read = |line: &str| {
+        let mut words = line.split_whitespace();
+        let pid: u64 = words.next()?.parse().ok()?;
+        let uid: u32 = words.next()?.parse().ok()?;
+        (words.next().is_none() && uid == own_uid && pid != 0 && pid <= super::LARGEST_PID).then_some(pid)
+    };
+    text.lines().filter_map(read).collect()
 }
 
 /// The `CLAUDE_CONFIG_DIR`, `HOME`, `TZ`, `LC_ALL`, `LC_TIME` and `LANG` entries of the first 1 MiB of the
@@ -88,6 +123,29 @@ pub fn parse_ps(line: &str) -> Option<(u32, String)> {
 /// pads a one-digit day with a second space, which a recorded text may or may not have kept.
 pub fn same_start(recorded: &str, system: &str) -> bool {
     system.split_whitespace().next().is_some() && recorded.split_whitespace().eq(system.split_whitespace())
+}
+
+/// The pids of the processes of the helper's own user, from `/bin/ps -A -o pid=,uid=`, run by absolute path with an
+/// argument array and an empty environment; none when `ps` fails.
+#[cfg(target_os = "macos")]
+pub fn own_processes(own_uid: u32) -> Vec<u64> {
+    use std::process::{Command, Stdio};
+    let output = Command::new("/bin/ps").args(["-A", "-o", "pid=,uid="]).env_clear().stdin(Stdio::null()).stderr(Stdio::null()).output();
+    match output {
+        Ok(output) if output.status.success() => String::from_utf8(output.stdout).map(|text| parse_process_list(&text, own_uid)).unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
+/// The job id in the arguments `<program> attach <job id>` of `pid`, when the process belongs to `own_uid`, checked
+/// before its arguments are read; the environment that follows them is not looked at.
+#[cfg(target_os = "macos")]
+pub fn attached_job(own_uid: u32, pid: u64) -> Option<String> {
+    if ps_line(pid, &[("LC_ALL", "C".to_string())])?.0 != own_uid {
+        return None;
+    }
+    let buffer = process_arguments(pid)?;
+    super::attached_job(&argument_strings(&buffer)?)
 }
 
 /// The user the helper runs as.
@@ -559,6 +617,37 @@ mod tests {
     fn a_name_that_only_starts_with_a_wanted_one_or_has_no_equals_sign_is_not_taken() {
         let environment = ["CLAUDE_CONFIG_DIRX=/x", "XCLAUDE_CONFIG_DIR=/x", "HOMEDIR=/x", "HOME", "TZ", "TZX=/x", "XTZ=/x", "home=/x"];
         assert_eq!(wanted_entries(&buffer(1, "/bin/x", 1, &["x"], &environment)), b"");
+    }
+
+    #[test]
+    fn the_arguments_of_a_buffer_are_its_argc_strings_after_the_path_and_never_the_environment() {
+        let attach = buffer(3, "/usr/local/bin/claude", 4, &["claude", "attach", "b85ff1ae"], &["HOME=/home/me", "A=1"]);
+        assert_eq!(argument_strings(&attach), Some(vec![b"claude".as_slice(), b"attach", b"b85ff1ae"]));
+        assert_eq!(argument_strings(&buffer(1, "/bin/x", 0, &["x"], &[])), Some(vec![b"x".as_slice()]));
+        assert_eq!(argument_strings(&buffer(0, "/bin/x", 0, &[], &["A=1"])), Some(vec![]));
+    }
+
+    #[test]
+    fn the_arguments_of_a_buffer_that_is_not_laid_out_as_the_kernel_lays_it_out_are_none() {
+        assert_eq!(argument_strings(&buffer(5, "/bin/x", 1, &["x", "y"], &[])), None, "an argc larger than the strings there are");
+        assert_eq!(argument_strings(&(-1_i32).to_ne_bytes()), None, "a negative argc");
+        for length in 0..4 {
+            assert_eq!(argument_strings(&vec![1; length]), None, "length {length}");
+        }
+        let whole = buffer(3, "/bin/x", 2, &["claude", "attach", "id"], &["A=1"]);
+        for length in 0..whole.len() {
+            if let Some(arguments) = argument_strings(&whole[..length]) {
+                assert!(arguments.len() <= 3, "cut at {length}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_process_table_gives_the_pids_of_the_asked_user_only_and_skips_a_line_it_cannot_read() {
+        let table = "    1     0\n  501   501\n  502   501\n  503   502\n\nabc 501\n  504\n  505   x\n -7   501\n  0   501\n";
+        assert_eq!(parse_process_list(table, 501), vec![501, 502]);
+        assert_eq!(parse_process_list(table, 0), vec![1]);
+        assert_eq!(parse_process_list("", 501), Vec::<u64>::new());
     }
 
     #[test]

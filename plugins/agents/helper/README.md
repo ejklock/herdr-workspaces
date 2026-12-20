@@ -120,6 +120,20 @@ before its first message. The caller asks again later and gets the two lines onc
 - The session file's `pid` must be the asked one, its `procStart` must equal field 22 of `/proc/<pid>/stat` (on macOS,
   the `ps` start text, below; on Windows, the process's creation time, below), and its
   `sessionId` must be a UUID.
+- A process can show a background job rather than a session of its own, and then the answer is the session of the
+  job's worker, never the process's own. Two things show a job: a session file with a `parkedJobId` (a Claude Code
+  client parked on the job keeps the `sessionId` it held before, with `kind` interactive), and no session file at all
+  with the command line `<program> attach <job id>`, where the program's name is `claude` and the command line is
+  those three arguments (a `claude attach` writes no session file; its command line is read from `/proc/<pid>/cmdline`,
+  through the open folder, only for a process of the helper's own user, at most 64 KiB). A job id is 1 to 64 ASCII
+  letters, digits or dashes; a `parkedJobId` that is anything else is `can't tell`. The worker is the one process of
+  the helper's own user (each candidate's `/proc/<pid>` is opened once and its owner and `stat` read through it), among
+  the pids of the process table (`/proc`'s numbered folders; on macOS `ps -A -o pid=,uid=`), whose `sessions/<pid>.json` (read by name, the folder never listed) has `kind` `bg`, that `jobId`,
+  its own `pid` and a `procStart` that matches the process, and a UUID `sessionId`; its transcript is found as below,
+  and `no transcript yet <worker's session id>` is told when it is not written yet. A job with no such process, or
+  with more than one, is `can't tell`, and so is a candidate of another user, of another job, of `kind` interactive
+  or whose start does not match (it is not counted). The table is read only when a process names a job; a plain Claude
+  Code costs what it did before. On Windows there is no scan, so a parked or attached process is `can't tell`.
 - The transcript is `<config folder>/projects/<folder>/<id>.jsonl`, read by name in each project folder of `projects`;
   a symlink as a project folder or as the transcript is not followed. A session with the file in two project folders,
   or with a file of that name that is not a plain transcript, or with a symlink among the project folders (which may
@@ -156,6 +170,10 @@ other, or one that is not running, is `can't tell`):
   on them. A process whose `argv[0]` is empty loses its first environment entry, which fails safe; Claude Code's is never
   empty. The two calls into the system's C library (`sysctl` and `getuid`) are the crate's only `unsafe` code, declared
   by hand because the crate has no `libc` dependency.
+- The process table is `/bin/ps -A -o pid=,uid=` (absolute path, argument array, empty environment), keeping the helper's own
+  user's lines; the arguments of a process with no session file are read with the same `KERN_PROCARGS2` call, owner
+  checked first, for `<program> attach <job id>` only. Each worker candidate then goes through the owner and start
+  checks above.
 - The config folder and everything after it work as on Linux.
 
 A system binary such as `/bin/sleep` hands over its environment like any other process of the same user (a step test

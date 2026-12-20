@@ -22,14 +22,22 @@
 #   - how the second prompt was reached (typed into the client when it still runs, else `claude attach <id>` typed in the
 #     shell), which transcript file grew between B and C, whether its name is the worker's sessionId, and whether the
 #     client's own transcript grew,
-#   - what `claude agents --json` lists and whether one entry names the worker's pid and sessionId.
+#   - what `claude agents --json` lists and whether one entry names the worker's pid and sessionId,
+#   - the answer of the reader helper (built on the host by `sh plugins/agents/helper/bin/build`, read from /repo/build) to
+#     `bind <pid> <scratch config root>`: for the terminal's shell after /bg, and, when the client is gone and the terminal
+#     runs `claude attach <job id>`, for that process (with whether it has a session file) once it takes input and again
+#     after the second turn, against the worker's sessionId and the transcript that holds the second turn; when the client
+#     still runs after /bg, its answer after the second turn is held to the same.
 # The run fails when
 #   - the terminal, Claude Code or the first turn does not come up in time,
 #   - `/bg` shows no "backgrounded" line within the wait (the last screen is printed: it is not offered or does nothing),
 #   - the client's file before `/bg` is not found, or the files and processes do not settle,
 #   - no worker file, or more than one, has kind bg and the job's id (the files are named),
 #   - the second turn's line is found in no transcript or in more than one, or the route to the session fails,
-#   - `claude agents --json` is not an array or names no entry for the worker's pid and sessionId.
+#   - `claude agents --json` is not an array or names no entry for the worker's pid and sessionId,
+#   - the helper has not been built, the helper's answer for the terminal's shell after /bg is not "can't tell", or its answer
+#     for the attached terminal (or, when the client still runs after `/bg`, for the client) is not the worker's sessionId
+#     and the transcript that holds the second turn.
 # A fact the run did not see is printed as "not found", never guessed, and does not fail the run by itself: that is what the
 # capture reports. The scratch config root's sessions (without the `.key` files) and projects folders are copied to /out/bg/config.
 # usage: bash bg-proof.sh      (run.sh bg starts it)
@@ -203,7 +211,32 @@ settled() {
   [ "$first" = "$second" ]
 }
 
+# helper_bind <pid>: what the reader helper answers to `bind <pid> <scratch config root>`, as the plugin asks it.
+helper_bind() {
+  "$HELPER" bind "$1" "$CONFIG_ROOT" 2>&1
+}
+
+# attach_pid: the shell's child that runs `claude attach <job id>`, empty when there is none.
+attach_pid() {
+  local child
+  for child in $(pgrep -P "$TERMINAL_PID"); do
+    if tr '\0' ' ' < "/proc/$child/cmdline" 2> /dev/null | grep -qF -- "attach $JOB_ON_SCREEN"; then
+      echo "$child"
+      return 0
+    fi
+  done
+}
+
 # --- Setup: the fake model server, a scratch config root with the provider settings and the first-run answers, a core.
+# The helper is the one built on the host for this machine's CPU, a musl build first, as herdr.sh's bind_check finds it.
+HELPER=
+for candidate in /repo/build/agents/helper/"$(uname -m)"-unknown-linux-musl/reader-helper /repo/build/agents/helper/"$(uname -m)"-unknown-linux-*/reader-helper; do
+  if [ -x "$candidate" ]; then
+    HELPER=$candidate
+    break
+  fi
+done
+[ -n "$HELPER" ] || die "no helper under /repo/build/agents/helper: run sh plugins/agents/helper/bin/build on the host first"
 serve claude || die "the fake model server did not start"
 cp /agents/claude/settings.json "$CONFIG_ROOT/settings.json"
 cp /agents/claude/claude.json "$CONFIG_ROOT/.claude.json"
@@ -248,6 +281,12 @@ JOB_ON_SCREEN=$(hc read "$T" | grep -oE 'backgrounded · [0-9a-f]+' | tail -1 | 
 echo "$JOB_ON_SCREEN" > "$RAW/job-on-screen.txt"
 snapshot B
 (cd /work && claude agents --json > "$RAW/B/agents.json" 2> "$RAW/B/agents.err")
+helper_bind "$TERMINAL_PID" > "$RAW/bind-shell.txt"
+echo "helper bind of the terminal's shell $TERMINAL_PID after /bg: $(tr '\n' '|' < "$RAW/bind-shell.txt")"
+if kill -0 "$CLIENT_PID" 2> /dev/null; then
+  helper_bind "$CLIENT_PID" > "$RAW/bind-client-after-bg.txt"
+  echo "helper bind of the client $CLIENT_PID, which still runs after /bg: $(tr '\n' '|' < "$RAW/bind-client-after-bg.txt")"
+fi
 
 # --- The second prompt: into the client when it still runs, else the way the screen offers, `claude attach <id>`.
 FINAL_TEXTS_BEFORE=$(final_texts)
@@ -259,6 +298,11 @@ else
   hc send "$T" -- "claude attach $JOB_ON_SCREEN" > /dev/null 2>&1 || die "hc send of claude attach failed"
   wait_for "the attached session to take input" 60 takes_input || die "claude attach showed no prompt"
   hc read "$T" > "$RAW/screen-attached.txt" 2>&1
+  ATTACH_PID=$(attach_pid)
+  [ -n "$ATTACH_PID" ] || die "no child of the shell $TERMINAL_PID runs claude attach $JOB_ON_SCREEN"
+  echo "$ATTACH_PID" > "$RAW/attach.pid"
+  helper_bind "$ATTACH_PID" > "$RAW/bind-attached-before-turn.txt"
+  echo "helper bind of the attached terminal's process $ATTACH_PID before the second turn: $(tr '\n' '|' < "$RAW/bind-attached-before-turn.txt")"
   hc send "$T" -- "$SECOND_TURN" > /dev/null 2>&1 || die "hc send of the second prompt into the attached session failed"
 fi
 wait_for "the second prompt in a transcript" 60 transcript_has "$SECOND_TURN" || die "the second prompt reached no transcript"
@@ -266,6 +310,15 @@ wait_for "the second turn's final text" 60 another_final_text || die "the second
 wait_for "the files to settle after the second turn" 60 settled || die "the files kept changing after the second turn"
 snapshot C
 (cd /work && claude agents --json > "$RAW/C/agents.json" 2> "$RAW/C/agents.err")
+if kill -0 "$CLIENT_PID" 2> /dev/null; then
+  helper_bind "$CLIENT_PID" > "$RAW/bind-client.txt"
+  echo "helper bind of the client $CLIENT_PID after the second turn: $(tr '\n' '|' < "$RAW/bind-client.txt")"
+fi
+if [ -n "${ATTACH_PID:-}" ]; then
+  kill -0 "$ATTACH_PID" 2> /dev/null || die "the attached process $ATTACH_PID is gone after the second turn"
+  helper_bind "$ATTACH_PID" > "$RAW/bind-attached.txt"
+  echo "helper bind of the attached terminal's process $ATTACH_PID after the second turn: $(tr '\n' '|' < "$RAW/bind-attached.txt")"
+fi
 
 # --- The facts.
 RAW=$RAW TRANSITIONS=$TRANSITIONS CONFIG_ROOT=$CONFIG_ROOT SECOND_TURN=$SECOND_TURN node --input-type=module - <<'JS'
@@ -495,6 +548,30 @@ for (const [label, id] of [["worker", workerPid], ["client", clientPid]]) {
   const after = C.sessions.get(id);
   if (after?.json) fact(`after the second turn the ${label}'s file: ${describe(after.json)}`, after.path);
   else notFound(`the ${label}'s sessions/${id}.json after the second turn`, `${C.dir}/sessions`);
+}
+
+// --- The reader helper's answers.
+const answerLines = (name) => (read(join(RAW, name)) ?? "").trim().split("\n").filter(Boolean);
+const shellAnswer = answerLines("bind-shell.txt");
+fact(`the helper's answer for the terminal's shell ${terminalPid} after /bg: ${shellAnswer.join(" | ") || "nothing"}`, `${RAW}/bind-shell.txt`);
+check(shellAnswer.length === 1 && shellAnswer[0] === "can't tell", `the helper can't tell what the shell ${terminalPid} left after /bg is bound to (answered: ${shellAnswer.join(" | ") || "nothing"})`);
+const clientAfterBg = answerLines("bind-client-after-bg.txt");
+if (clientAfterBg.length > 0) fact(`the helper's answer for the client ${clientPid}, which still ran after /bg: ${clientAfterBg.join(" | ")}`, `${RAW}/bind-client-after-bg.txt`);
+const expectedAnswer = [worker.json.sessionId, holders[0].path];
+if (route === "attach") {
+  const attachPid = Number(read(join(RAW, "attach.pid")));
+  const before = answerLines("bind-attached-before-turn.txt");
+  fact(`the helper's answer for the attached terminal's process ${attachPid} before the second turn: ${before.join(" | ") || "nothing"}`, `${RAW}/bind-attached-before-turn.txt`);
+  fact(`the attached process ${attachPid} has ${C.sessions.has(attachPid) ? "a" : "no"} session file of its own`, `${C.dir}/sessions`);
+  const after = answerLines("bind-attached.txt");
+  fact(`the helper's answer for the attached terminal's process ${attachPid} after the second turn: ${after.join(" | ") || "nothing"}`, `${RAW}/bind-attached.txt`);
+  check(after.length === 2 && after[0] === expectedAnswer[0], `the helper's session for the attached terminal (${after[0] ?? "nothing"}) equals the worker's sessionId ${worker.json.sessionId}`);
+  check(after.length === 2 && after[1] === expectedAnswer[1], `the helper's transcript for the attached terminal (${after[1] ?? "nothing"}) equals the transcript that holds the second turn (${holders[0].path})`);
+} else {
+  const clientAnswer = answerLines("bind-client.txt");
+  fact(`the helper's answer for the client ${clientPid}, which still ran after the second turn: ${clientAnswer.join(" | ") || "nothing"}`, `${RAW}/bind-client.txt`);
+  check(clientAnswer.length === 2 && clientAnswer[0] === expectedAnswer[0], `the helper's session for the parked client (${clientAnswer[0] ?? "nothing"}) equals the worker's sessionId ${worker.json.sessionId}`);
+  check(clientAnswer.length === 2 && clientAnswer[1] === expectedAnswer[1], `the helper's transcript for the parked client (${clientAnswer[1] ?? "nothing"}) equals the transcript that holds the second turn (${holders[0].path})`);
 }
 
 finish();
