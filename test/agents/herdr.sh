@@ -101,7 +101,7 @@ Xvfb :99 -screen 0 1600x1000x24 > /tmp/xvfb.log 2>&1 &
 wait_for "the X display" 30 xdotool getdisplaygeometry
 # The Workspaces layout and its mods only: these turns need only the terminals. The agents plugin needs the types the
 # running app writes into its home, so it is built and installed below, once the app has started.
-sh /repo/bin/install --without editor --without agents --without browser "$HERDR_APP_HOME" > /dev/null
+sh /repo/bin/install --without editor --without agents --without browser "$HERDR_APP_HOME" > /dev/null || { echo "harness: the layout did not install" >&2; exit 1; }
 # A fresh app home opens with the welcome dialog over the window, and overlay.close does not close it. The app keeps
 # "skipped" in its shared state once the dialog's close button is pressed; the scratch home starts with that.
 node -e '
@@ -953,7 +953,7 @@ const { withChatAgents } = await import(process.argv[1]);
 const d = JSON.parse(readFileSync(0, "utf8"));
 const rows = withChatAgents(d.agents, d.terminals, d.panes, d.spaces, d.chatPanes).filter(a => a.address === process.argv[2]);
 console.log(JSON.stringify(rows.map(a => ({ address: a.address, pane: a.pane, status: a.status, chat: a.chat ?? false }))));
-' "$COPY/mods/workspaces/lib.js" "$CLAUDE_T")
+' "$COPY/plugins/workspaces/src/lib.js" "$CLAUDE_T")
 echo "sidebar agents for the parked terminal $CLAUDE_T: $SIDEBAR_ROWS"
 if [ "$(node -e 'const r = JSON.parse(process.argv[1]); console.log(r.length === 1 && r[0].pane === process.argv[2] && r[0].chat === true && ["working", "blocked", "done", "idle"].includes(r[0].status))' "$SIDEBAR_ROWS" "$CLAUDE_CHAT_PANE")" != true ]; then
   echo "the sidebar does not list the parked terminal $CLAUDE_T once, on its chat pane $CLAUDE_CHAT_PANE: $SIDEBAR_ROWS" >&2

@@ -66,6 +66,13 @@ case $mode in
     sh "$REPO/plugins/agents/helper/bin/build" >/dev/null || { echo "run.sh $mode: the reader helper did not build" >&2; exit 1; }
     ;;
 esac
+# The workspaces mod is installed from its plugin's build, which the container cannot make: it has no network, and no Herdr
+# types until the app starts. So the build's bundle is written here, on the host, without the type check, as the release does,
+# for every mode that runs bin/install; the install keeps a build that no source is newer than.
+case $mode in
+  herdr|pane|send|image|effect|host-probe|sidebar|composer|requests)
+    (cd "$REPO" && npm run emit --silent --workspace plugins/workspaces) || { echo "run.sh $mode: the workspaces plugin did not emit" >&2; exit 1; } ;;
+esac
 docker build -q -t "$IMAGE" "$DIR" >/dev/null
 mkdir -p "$OUT"
 docker rm -f "$NAME" >/dev/null 2>&1 || true

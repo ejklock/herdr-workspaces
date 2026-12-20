@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as lib from "./lib.js";
+import * as lib from "../src/lib.js";
 import {
   parseStore,
   tabPanelsNeedReset,
@@ -66,8 +66,8 @@ import {
   unplaceLabelArgs,
   newSpaceIsLocal,
   newSpacePopupHeight,
-} from "./lib.js";
-import { menuItems, menuIcon } from "./menu-items.js";
+} from "../src/lib.js";
+import { menuItems, menuIcon } from "../src/menu-items.js";
 
 // An in-memory file with the app's optimistic write: a stale snapshot is refused.
 function fakeFile(initial) {
@@ -1543,7 +1543,7 @@ test("a second open of a home being held is refused and runs nothing, while anot
 });
 
 test("the mod's sources hold no masked placeholder in place of their own text", () => {
-  const dir = new URL(".", import.meta.url);
+  const dir = new URL("../src/", import.meta.url);
   const placeholder = "MASKED by " + "secret-mask";
   const tainted = readdirSync(dir).filter((name) => name.endsWith(".js") && readFileSync(new URL(name, dir), "utf8").includes(placeholder));
   assert.deepEqual(tainted, []);
@@ -1678,7 +1678,7 @@ test("remove from space: the hc arguments clear the space label", () => {
 
 test("sidebar view: the rail lists the three views in order with icons that exist", () => {
   assert.deepEqual(SIDEBAR_VIEWS.map((v) => [v.id, v.icon]), [["sidebar-spaces", "layers"], ["files", "files"], ["changes", "git-compare"]]);
-  for (const view of SIDEBAR_VIEWS) assert.ok(existsSync(new URL(`./${view.icon}.svg`, import.meta.url)), view.icon);
+  for (const view of SIDEBAR_VIEWS) assert.ok(existsSync(new URL(`../mods/workspaces/${view.icon}.svg`, import.meta.url)), view.icon);
 });
 
 test("sidebar view: a click moves to the next view and wraps at the end", () => {
@@ -1706,7 +1706,7 @@ test("sidebar view: Search is listed after Changes only when the layout's stack 
 test("sidebar view: the Search icon exists and is not the picker's search icon", () => {
   const icon = sidebarViews(withSearch).at(-1).icon;
   assert.notEqual(icon, "search");
-  assert.ok(existsSync(new URL(`./${icon}.svg`, import.meta.url)), icon);
+  assert.ok(existsSync(new URL(`../mods/workspaces/${icon}.svg`, import.meta.url)), icon);
 });
 
 test("sidebar view: a click cycles through the views shown, Search included when present", () => {
@@ -2101,7 +2101,7 @@ test("card style from the layout: a missing or unknown option, or a Herdr with n
 });
 
 test("card styles: the layout's Agent cards option offers the same styles, in the same order, with task by default", () => {
-  const layout = JSON.parse(readFileSync(new URL("../../layouts/Workspaces.json", import.meta.url), "utf8"));
+  const layout = JSON.parse(readFileSync(new URL("../../../layouts/Workspaces.json", import.meta.url), "utf8"));
   const option = layout.options?.agent_cards;
   assert.equal(option?.kind, "choice");
   assert.equal(option?.label, "Agent cards");
