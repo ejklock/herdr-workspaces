@@ -13,12 +13,13 @@ import { backCommand } from "../chat/pane-swap.ts";
 import { adapterChooser, promptReaderFor } from "./adapters.ts";
 import { Arrivals } from "./arrivals.ts";
 import { fileSize } from "./attachments.ts";
-import { drawCard, FIELD_MAX_ROWS, LIST_BINDINGS, MENU_BINDINGS, sendOtherBinding } from "./card.ts";
+import { drawCard, FIELD_MAX_ROWS, LIST_ACTIONS, LIST_BINDINGS, LIST_PANE_BINDINGS, LIST_PANE_CONTEXT, MENU_BINDINGS, sendOtherBinding } from "./card.ts";
 import { CompletionMenu, type MenuKey, type MenuPress, type ReadTicket } from "./completion-menu.ts";
 import { fieldPlaceholder, SharedComposer, type Composer, type QueuedRow, type SendMode } from "./composer.ts";
 import { drawPending, drawQueued, drawTurn, SPACE, type DrawEnv, type ImageEnv } from "./draw.ts";
 import { chatWidth, columnWidth, MEDIUM_COLUMN, type ColumnWidth } from "./chat-width.ts";
-import { drawPromptCard, drawSubAgentHeader, drawSubAgentList, drawWorkingFooter, type SubAgentEnv } from "./draw-subagents.ts";
+import { drawPromptCard, drawSubAgentFoot, drawSubAgentHeader, drawSubAgentList, drawWorkingFooter, type SubAgentEnv } from "./draw-subagents.ts";
+import { subAgentPlace, subAgentViewParts } from "./subagent-place.ts";
 import { conversationLook } from "./conversation-look.ts";
 import { cleanImageCache, ImageStore, imageKey, type ImageSource } from "./images.ts";
 import { LaterActions, startLooking, type LookTask, type Observed } from "./looks.ts";
@@ -200,6 +201,8 @@ export default class ChatView extends View {
   private menu: CompletionMenu | undefined;
   /** The focus handle of the field's wrapper, which carries the menu's key context. */
   private menuFocus: FocusHandle | undefined;
+  /** The keyboard's place in a sub-agent's view in place of the pane, which draws no field to hold it. */
+  private paneFocus: FocusHandle | undefined;
   /** What the menu showed when the view last asked for a redraw, so only a change of it asks again. */
   private menuShown = "";
   /** The terminal the chat shows, as the last frame saw it. */
@@ -283,9 +286,10 @@ export default class ChatView extends View {
     this.session = new ChatSession({ hc, adapterFor: adapterChooser(runners, clock, exec), exec, clock, changed: () => this.sessionChanged(cx) });
     this.menu = new CompletionMenu(clock);
     this.menuFocus = cx.focus_handle();
+    this.paneFocus = cx.focus_handle();
     if (!menuKeysBound) {
       menuKeysBound = true;
-      cx.bind_keys([...MENU_BINDINGS, ...LIST_BINDINGS]);
+      cx.bind_keys([...MENU_BINDINGS, ...LIST_BINDINGS, ...LIST_PANE_BINDINGS]);
     }
     const mac = window()?.platform === "macos";
     this.modifier = mac ? COMMAND : CTRL;
@@ -503,7 +507,7 @@ export default class ChatView extends View {
     }
     if (this.focusPending && this.session?.state().kind === "conversation") {
       this.focusPending = false;
-      field.focus();
+      this.keyboardHolder().focus();
     }
   }
 
@@ -986,9 +990,16 @@ export default class ChatView extends View {
     this.chosen = callId;
     this.subTurns = -1;
     this.session?.openSubAgent(callId);
-    // The field keeps the keyboard, so Esc comes back here and what is typed still goes to the main agent.
-    this.field?.focus();
+    // The field keeps the keyboard, so Esc comes back here and what is typed still goes to the main agent; in place of
+    // the pane, where no field is drawn, the view itself takes it.
+    this.keyboardHolder().focus();
     cx.notify();
+  }
+
+  /** What takes the keyboard now: the view itself while it shows a sub-agent in place of the pane, else the card's field. */
+  private keyboardHolder(): { focus(): void } {
+    const inPane = this.chosen !== undefined && this.pinned === undefined && subAgentPlace(layoutOptions()) === "pane";
+    return (inPane ? this.paneFocus : this.field) ?? { focus: () => undefined };
   }
 
   /**
@@ -1005,7 +1016,8 @@ export default class ChatView extends View {
       this.highlighted = undefined;
       this.choose(press.key === MAIN_ENTRY ? undefined : press.key, cx);
     }
-    if (press.kind === "unhandled" && key === "enter") this.pressMenuKey("enter", cx, false);
+    const fieldShown = this.chosen === undefined || subAgentPlace(layoutOptions()) === "chat";
+    if (press.kind === "unhandled" && key === "enter" && fieldShown) this.pressMenuKey("enter", cx, false);
     if (key === "escape") this.keyDown("escape", cx);
     cx.notify();
   }
@@ -1050,15 +1062,23 @@ export default class ChatView extends View {
     const area = v_flex().id(SUB_AGENT_AREA).size_full().items_center().px(SIDE_PADDING).pt(SPACE.large).pb(SPACE.medium).gap(SPACE.section).overflow_y_scrollbar();
     const tracked = this.subScroll === undefined ? area : area.track_scroll(this.subScroll);
     const pinned = this.pinned !== undefined;
+    const parts = subAgentViewParts({ place: subAgentPlace(layoutOptions()), pinned, terminalKnown: this.terminal !== undefined });
     const header = drawSubAgentHeader(subAgents, {
       back: pinned ? undefined : cx => this.choose(undefined, cx),
-      openInPane: pinned || this.terminal === undefined ? undefined : () => this.openInPane(agent.callId),
+      openInPane: parts.openInPane ? () => this.openInPane(agent.callId) : undefined,
     }, agent, HEADER_HEIGHT);
-    return v_flex().size_full()
+    const listed = listedSubAgents(view.turns);
+    const shown = v_flex().size_full()
       .child(header)
       .child(v_flex().relative().flex_1().min_h(0).child(tracked.children(content).child(div().id("chat-sub-agent-bottom").w_full().h(1).flex_shrink_0())))
-      .children(pinned ? [] : this.inputCard(view, palette, width))
-      .children(pinned ? [] : drawSubAgentList(subAgents, listedSubAgents(view.turns), agent.callId, this.highlighted));
+      .children(parts.card ? this.inputCard(view, palette, width) : [])
+      .children(parts.list === "under-card" ? drawSubAgentList(subAgents, listed, agent.callId, this.highlighted) : [])
+      .children(parts.list === "foot" ? drawSubAgentFoot(subAgents, listed, agent.callId, this.highlighted) : []);
+    if (parts.keys !== "view" || this.paneFocus === undefined) return shown;
+    // In place of the pane no field is drawn, so the view holds the keyboard and takes the list's keys itself.
+    const keyed = shown.id("chat-sub-agent-pane").track_focus(this.paneFocus).key_context(LIST_PANE_CONTEXT);
+    for (const key of Object.keys(LIST_ACTIONS) as ListKey[]) keyed.on_action(LIST_ACTIONS[key], (_event, cx) => this.pressListKey(key, cx));
+    return keyed;
   }
 
   /**

@@ -37,7 +37,7 @@ function withoutMods(text, mods) {
 }
 
 // The Settings > Look options of the layout that only the agents plugin's mods read.
-const agentOptions = ["conversation_look", "chat_width"];
+const agentOptions = ["conversation_look", "chat_width", "subagents_view"];
 
 // The layout as an install without the agents plugin writes it: no block of its mods, none of its options, and no
 // options object left empty.
@@ -737,13 +737,33 @@ test("a full install offers the chat's width in Settings > Look: Medium by defau
   assert.deepEqual(option?.choices.map(choice => [choice.value, choice.label]), [["small", "Small"], ["medium", "Medium"], ["full", "Full"]]);
 });
 
-test("without agents the installed layout offers neither the conversation look nor the chat width, which nothing would read", () => {
+test("a full install offers where a sub-agent shows in Settings > Look: in the chat by default, or in place of the pane", () => {
+  const home = freshHome();
+  const run = install(home, { installScript: stubRepo().script });
+  assert.equal(run.status, 0, run.stderr);
+  const option = JSON.parse(installedLayout(home)).options?.subagents_view;
+  assert.equal(option?.kind, "choice");
+  assert.equal(option?.label, "Sub-agents");
+  assert.equal(option?.default, "chat");
+  assert.deepEqual(option?.choices.map(choice => [choice.value, choice.label]), [["chat", "In the chat"], ["pane", "In place of the pane"]]);
+});
+
+test("a source layout without the sub-agents option is refused before anything is written", () => {
+  const home = freshHome();
+  const run = install(home, { installScript: stubRepo({ layoutText: repoLayout.replace('"subagents_view": {', '"other_view": {') }).script });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /"subagents_view": \{ exactly once/);
+  assertNothingWritten(home);
+});
+
+test("without agents the installed layout offers neither the conversation look, the chat width nor where a sub-agent shows, which nothing would read", () => {
   const home = freshHome();
   const run = install(home, { args: ["--without", "agents"], installScript: stubRepo().script });
   assert.equal(run.status, 0, run.stderr);
   const layout = JSON.parse(installedLayout(home));
   assert.equal(layout.options?.conversation_look, undefined);
   assert.equal(layout.options?.chat_width, undefined);
+  assert.equal(layout.options?.subagents_view, undefined);
 });
 
 test("without agents a layout whose only options are the chat's keeps no empty options object", () => {
@@ -760,7 +780,7 @@ test("a full install offers the agent cards' style in Settings > Look, after the
   const run = install(home, { installScript: stubRepo().script });
   assert.equal(run.status, 0, run.stderr);
   const options = JSON.parse(installedLayout(home)).options;
-  assert.deepEqual(Object.keys(options), ["conversation_look", "chat_width", "agent_cards"]);
+  assert.deepEqual(Object.keys(options), ["conversation_look", "chat_width", "subagents_view", "agent_cards"]);
   assert.equal(options.agent_cards.kind, "choice");
   assert.equal(options.agent_cards.label, "Agent cards");
   assert.equal(options.agent_cards.default, "orb");

@@ -2216,6 +2216,39 @@ choose_appearance() {
   close_look
 }
 
+# subagents_view_saved_as <value>: true when the app's settings.json keeps that place of the sub-agents for the layout.
+subagents_view_saved_as() {
+  node -e '
+    const settings = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    process.exit((settings.layouts?.Workspaces?.subagents_view ?? "chat") === process.argv[2] ? 0 : 1);
+  ' "$HERDR_APP_HOME/settings.json" "$1"
+}
+
+# Settings > Look with the dialog at its top: each option the layout declares is a row about 84 px tall, the first one's
+# buttons 247 px below the dialog's top (Herdr 0.1.21).
+LOOK_OPTION_ROW=247
+LOOK_OPTION_STEP=84
+
+# look_option_index <id>: the place of that option among the installed Workspaces layout's options, counted from 0.
+look_option_index() {
+  node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).options ?? {}).indexOf(process.argv[2]))' "$HERDR_APP_HOME/layouts/Workspaces.json" "$1"
+}
+
+# choose_subagents_view <chat|pane> <shot name>: chooses where a sub-agent shows in Settings > Look, in the row of the
+# layout's subagents_view option, whose buttons are right-aligned: In the chat, then In place of the pane. A row's height
+# follows its description, so the rows around the expected one are tried too.
+choose_subagents_view() {
+  local x row
+  case $1 in pane) x=760 ;; *) x=642 ;; esac
+  row=$((LOOK_OPTION_ROW + LOOK_OPTION_STEP * $(look_option_index subagents_view)))
+  open_look "$2"
+  row=$(click_down "$x" "$row $((row - 8)) $((row + 8)) $((row - 16)) $((row + 16)) $((row - 24)) $((row + 24))" "the sub-agents shown $1" subagents_view_saved_as "$1") || exit 1
+  sleep 0.5
+  $H shot "$SHOTS/$2-chosen.png" > /dev/null
+  echo "shot: $2-chosen.png (the sub-agents' buttons at row $row below the dialog's top)"
+  close_look
+}
+
 # column_left <png>: the leftmost x of the chat's ink between its header and its input card, in the light theme.
 column_left() {
   local width=$((WINDOW_W - 30 - 285)) height=$((TALL_H - 360))
@@ -2572,6 +2605,76 @@ choose_chat_width small settings-width-subagents-small
 width_shot subagents-width-small
 echo "sub-agents: the list at Small and at Full differs by $(chat_differs "$SHOTS/subagents-width-small.png" "$SHOTS/subagents-width-full.png") pixels in the light theme"
 choose_chat_width medium settings-width-subagents-medium
+
+# --- Sub-agents in place of the pane, chosen in Settings > Look as a person chooses it. Every sub-agent has ended, so
+# nothing in the pane moves but what the keys change. A sub-agent opened from the keyboard (a click on the chat's empty
+# margin gives the field the keyboard, ↑ highlights the last sub-agent, Enter opens it) shows first in the chat, above
+# the input card, then in place of the pane: the card is gone and the list sits at the pane's foot, so the pane's lower
+# part changes by many pixels; Esc then shows the main conversation as it was. The same in the dark theme, where
+# "‹ main" goes back. "In the chat" is chosen again last.
+echo "=== chat: sub-agents in place of the pane"
+PLACE_PIXELS=15000
+PLACE_SAME_PIXELS=4000
+# lower_differs <png> <png>: how many pixels of the chat pane's lower part, where the input card and the list sit, differ.
+lower_differs() {
+  local answer
+  answer=$(compare -metric AE -fuzz 3% "$1[1140x330+285+540]" "$2[1140x330+285+540]" null: 2>&1 || true)
+  echo "${answer%%[ .]*}"
+}
+# open_last_sub_agent: gives the chat's field the keyboard and opens the list's last sub-agent with ↑ and Enter.
+open_last_sub_agent() {
+  at_chat 1320 420
+  xdotool click 1
+  sleep 0.5
+  xdotool key Up
+  sleep 0.4
+  xdotool key Return
+  sleep 1.2
+}
+card_shot "$SHOTS/subagents-place-main.png"
+open_last_sub_agent
+card_shot "$SHOTS/subagents-place-in-chat.png"
+xdotool key Escape
+sleep 1
+choose_subagents_view pane settings-subagents-pane
+open_last_sub_agent
+card_shot "$SHOTS/subagents-in-place.png"
+PLACE_CHANGED=$(lower_differs "$SHOTS/subagents-place-in-chat.png" "$SHOTS/subagents-in-place.png")
+if [ "${PLACE_CHANGED:-0}" -lt "$PLACE_PIXELS" ]; then
+  sub_agents_fail "in place of the pane the sub-agent's view kept its input card: only ${PLACE_CHANGED:-0} pixels of the pane's lower part changed"
+fi
+echo "sub-agents: in place of the pane the input card is gone and the list sits at the foot ($PLACE_CHANGED pixels of the pane's lower part changed)"
+xdotool key Escape
+sleep 1.2
+card_shot "$SHOTS/subagents-in-place-back.png"
+BACK_SAME=$(chat_differs "$SHOTS/subagents-place-main.png" "$SHOTS/subagents-in-place-back.png")
+BACK_MOVED=$(lower_differs "$SHOTS/subagents-in-place.png" "$SHOTS/subagents-in-place-back.png")
+if [ "${BACK_SAME:-999999}" -ge "$PLACE_SAME_PIXELS" ] || [ "${BACK_MOVED:-0}" -lt "$PLACE_PIXELS" ]; then
+  sub_agents_fail "Esc in place of the pane did not show the main conversation with its card again: ${BACK_SAME:-?} pixels differ from it, ${BACK_MOVED:-?} from the sub-agent's view"
+fi
+echo "sub-agents: Esc in place of the pane showed the main conversation with its card again ($BACK_SAME pixels differ from before, $BACK_MOVED from the sub-agent's view)"
+choose_appearance Dark settings-appearance-subagents-place-dark
+sleep 1
+card_shot "$SHOTS/dark-subagents-place-main.png"
+open_last_sub_agent
+card_shot "$SHOTS/dark-subagents-in-place.png"
+if a11y_click "Back to main"; then
+  echo "sub-agents: clicked ‹ main in place of the pane"
+else
+  # The header's ‹ main sits at the chat pane's top left, left of the sub-agent's name (Herdr 0.1.21, 1440 x 900).
+  echo "sub-agents: the tree named no Back to main (it goes empty at times); ‹ main is clicked where the header draws it"
+  at_chat 322 101
+  xdotool click 1
+fi
+sleep 1.2
+card_shot "$SHOTS/dark-subagents-in-place-back.png"
+DARK_BACK=$(lower_differs "$SHOTS/dark-subagents-in-place.png" "$SHOTS/dark-subagents-in-place-back.png")
+if [ "${DARK_BACK:-0}" -lt "$PLACE_PIXELS" ]; then
+  sub_agents_fail "‹ main in place of the pane did not bring the input card back: only ${DARK_BACK:-0} pixels of the pane's lower part changed"
+fi
+echo "sub-agents: ‹ main in place of the pane brought the main conversation and its card back in the dark theme ($DARK_BACK pixels changed)"
+choose_appearance Light settings-appearance-subagents-place-light
+choose_subagents_view chat settings-subagents-chat
 app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
 
 # --- The chat's images. Claude Code reads a picture of flat colours through the fake model's Read tool, and the turn then
