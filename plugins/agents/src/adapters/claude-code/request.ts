@@ -1,6 +1,7 @@
 // What Claude Code waits for, read off the text of its screen, and the keys that answer it. While it waits, Claude Code
 // draws its dialog in place of the input box: a rule (`─`, or `▔` over the plan-mode exit), the dialog's lines with its
-// numbered options, and a last line of key hints that ends in "esc to cancel". A set of questions starts with a line of
+// numbered options, and a last line of key hints that ends in "esc to cancel". A dialog with no numbered options may
+// name a key per choice in that hint line instead (the auto mode check). A set of questions starts with a line of
 // tabs ("Ask  Tests ✔   Branch   Submit", or "Ask · Color" for one question) and shows one question, then the review of
 // the answers; a permission or the plan-mode exit starts with its title and holds its command between two dashed rules.
 // The open tool call in the transcript tells a plan from a permission when the screen alone cannot.
@@ -13,6 +14,12 @@ const RULE = /^\s*(?:─{20,}|▔{20,})\s*$/;
 const DASHED = /^\s*╌{10,}\s*$/;
 /** The dialog's last line, its key hints. */
 const HINTS = /\besc to cancel\s*$/i;
+/** A key hint that names a choice ("enter to stay in auto mode"), between the hint line's dots; Esc's is the dismiss. */
+const KEYED_CHOICE = /^\s*([a-z]+(?:\+[a-z]+)*) to (.+?)\s*$/i;
+/** The arrow on the highlighted row of a list whose options carry no numbers (a picker, the folder trust). */
+const UNNUMBERED_CURSOR = /^\s*❯\s/;
+/** A bar Claude Code draws before a long question's text. */
+const BAR = /^│\s*/;
 /** A numbered option, with the arrow on the highlighted one. */
 const OPTION = /^\s*(❯\s+)?(\d+)\.\s+(.*?)\s*$/;
 /** The tab line of a set of questions: the word, then the questions' short names after a dot or after wide gaps. */
@@ -33,16 +40,27 @@ const DIGITS = 9;
 /** An option line as drawn: its number, its text, whether the arrow is on it, and the lines under it. */
 type Row = { number: number; text: string; highlighted: boolean; below: string[] };
 
-/** The dialog's lines between its rule and its key hints; undefined when the screen shows no dialog. */
-function dialogLines(screen: string): string[] | undefined {
+/** The dialog's lines between its rule and its key hints, and the hint line; undefined when the screen shows no dialog. */
+function dialogLines(screen: string): { lines: string[]; hints: string } | undefined {
   const lines = screen.split("\n").map(line => line.trimEnd());
   let end = lines.length - 1;
   while (end >= 0 && (lines[end] ?? "").trim() === "") end -= 1;
-  if (end < 0 || !HINTS.test(lines[end] ?? "")) return undefined;
+  const hints = lines[end] ?? "";
+  if (end < 0 || !HINTS.test(hints)) return undefined;
   let top = end - 1;
   while (top >= 0 && !RULE.test(lines[top] ?? "")) top -= 1;
   if (top < 0) return undefined;
-  return lines.slice(top + 1, end).filter(line => line.trim() !== "");
+  return { lines: lines.slice(top + 1, end).filter(line => line.trim() !== ""), hints };
+}
+
+/** The choices a hint line names with a key each, Esc's left out: their labels and keys. */
+function keyedChoices(hints: string): { label: string; keys: string[] }[] {
+  return hints.split("·").flatMap(part => {
+    const match = KEYED_CHOICE.exec(part);
+    const key = match?.[1]?.toLowerCase();
+    if (match === null || key === undefined || key === "esc") return [];
+    return [{ label: match[2] ?? "", keys: [key] }];
+  });
 }
 
 /** The dialog's lines before its first option, and its options with the lines under each. */
@@ -110,7 +128,7 @@ function questionPage(tabLine: string, rest: readonly string[], turns: readonly 
     const options = rows.map(plainOption);
     return { kind: "review", tabs, answers, options, cursor: cursorOf(rows), same: identity(["review", labels, answers, options.map(row => row.label)]) };
   }
-  const text = head.join(" ").trim();
+  const text = head.map(line => line.replace(BAR, "")).join(" ").trim();
   const multiple = rows.some(row => TICK.test(row.text));
   // Claude Code always ends a question's options with the one that takes the person's own words, whose label becomes
   // those words while they are typed.
@@ -172,11 +190,16 @@ function planText(call: { name: string; input: Record<string, unknown> } | undef
   return inside.length > 0 ? inside.join("\n") : undefined;
 }
 
-/** A permission or the plan-mode exit: a title, what it is for, the command or plan, the question and the options. */
-function choicePage(lines: readonly string[], turns: readonly Turn[]): AgentRequest | undefined {
+/**
+ * A permission or the plan-mode exit: a title, what it is for, the command or plan, the question and the options. A
+ * dialog with no numbered options whose hint line names a key per choice (the auto mode check: "enter to stay in auto
+ * mode · shift+tab to leave…") reads as a permission whose options are those choices.
+ */
+function choicePage(lines: readonly string[], hints: string, turns: readonly Turn[]): AgentRequest | undefined {
   const { head, rows } = splitRows(lines);
   const [title, ...rest] = head;
-  if (title === undefined || rows.length === 0) return undefined;
+  if (title === undefined) return undefined;
+  if (rows.length === 0) return keyedPage(title, rest, hints);
   const options = rows.map(plainOption);
   const cursor = cursorOf(rows);
   const call = openCallOf(turns);
@@ -200,21 +223,45 @@ function choicePage(lines: readonly string[], turns: readonly Turn[]): AgentRequ
 }
 
 /**
+ * A dialog whose choices are keys its hint line names; undefined when the hint line names none but Esc, or when the
+ * dialog holds a list whose options carry the arrow but no numbers, whose "enter to confirm" picks the highlighted row
+ * and is no choice of its own.
+ */
+function keyedPage(title: string, rest: readonly string[], hints: string): AgentRequest | undefined {
+  if (rest.some(line => UNNUMBERED_CURSOR.test(line))) return undefined;
+  const choices = keyedChoices(hints);
+  if (choices.length === 0) return undefined;
+  const detail = rest.join(" ").trim();
+  const options = choices.map(choice => ({ label: choice.label, description: undefined, ticked: undefined, chosen: false }));
+  return {
+    kind: "permission",
+    title,
+    detail: detail === "" ? undefined : detail,
+    subject: [],
+    question: "",
+    options,
+    cursor: undefined,
+    same: identity(["keyed", title, options.map(row => row.label)]),
+    keyed: choices.map(choice => choice.keys),
+  };
+}
+
+/**
  * What Claude Code waits for, read off its screen.
  *
  * @param {string} screen - The terminal's screen as text, as `hc read` prints it.
  * @param {readonly Turn[]} turns - The conversation's turns: the newest turn's open call tells the plan-mode exit from a
  *   permission and holds the plan.
  * @returns {AgentRequest | undefined} The question, review, plan or permission shown; undefined when the screen shows
- *   no dialog of options, or one it does not know (a question page whose tab line is not where it should be).
+ *   no dialog of options (numbered, or a key per choice in its hint line), or one it does not know (a question page whose tab line is not where it should be).
  */
 export function readClaudeCodeRequest(screen: string, turns: readonly Turn[]): AgentRequest | undefined {
-  const lines = dialogLines(screen);
-  if (lines === undefined || lines.length === 0) return undefined;
-  const [first, ...rest] = lines;
+  const dialog = dialogLines(screen);
+  if (dialog === undefined || dialog.lines.length === 0) return undefined;
+  const [first, ...rest] = dialog.lines;
   if (first !== undefined && TABS.test(first)) return questionPage(first, rest, turns);
   if (openCallOf(turns)?.name === ASK_TOOL) return undefined;
-  return choicePage(lines, turns);
+  return choicePage(dialog.lines, dialog.hints, turns);
 }
 
 /** The key that picks an option: its number up to the ninth, else the arrows from the highlighted one and Enter. */
@@ -266,9 +313,11 @@ const oneStep = (keys: readonly string[] | undefined): readonly KeyStep[] | unde
 const backKeys = (request: AgentRequest): readonly string[] | undefined =>
   request.kind === "question" || request.kind === "review" ? ["left"] : undefined;
 
-/** The key that chooses the option; not on a question of several options, which takes ticks. */
-const chooseKeys = (request: AgentRequest, option: number): readonly string[] | undefined =>
-  request.kind === "question" && request.multiple ? undefined : pickKeys(option, request.options.length, request.cursor);
+/** The key that chooses the option: the key its hint names, else its number; not on a question of several options. */
+function chooseKeys(request: AgentRequest, option: number): readonly string[] | undefined {
+  if (request.kind === "permission" && request.keyed !== undefined) return request.keyed[option];
+  return request.kind === "question" && request.multiple ? undefined : pickKeys(option, request.options.length, request.cursor);
+}
 
 /** Whether the index names one of the options a number key reaches. */
 const digitOption = (index: number, count: number): boolean => Number.isInteger(index) && index >= 0 && index < Math.min(count, DIGITS);
