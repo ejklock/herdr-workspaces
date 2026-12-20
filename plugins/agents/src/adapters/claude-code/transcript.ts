@@ -188,6 +188,19 @@ function readUser(line: Fields, uuid: string): { items: TurnItem[]; results: Res
   return { items: writtenForThePerson(line) ? personItems(uuid, blocks) : [], results: resultsOf(blocks, line.toolUseResult) };
 }
 
+/**
+ * What an attachment line adds: the message the person sent into a running turn. Claude Code writes no user line for it
+ * (its queue operations carry no id and never join the chain); it records the message it handed to the agent as an
+ * attachment of type `queued_command` that holds the text as its prompt. A message a task or a tool queued for the agent
+ * has another command mode or origin, and every other kind of attachment is context for the model.
+ */
+function readAttachment(line: Fields, uuid: string): Added {
+  const { attachment } = line;
+  if (!isFields(attachment) || attachment.type !== "queued_command" || attachment.commandMode !== "prompt") return NOTHING;
+  if (!writtenForThePerson(attachment)) return NOTHING;
+  return { items: personItems(uuid, blocksOf(attachment.prompt)), results: [] };
+}
+
 function compactionNotice(line: Fields, uuid: string): TurnItem[] {
   const text = typeof line.content === "string" && line.content.trim() !== "" ? line.content.trim() : COMPACTION_TEXT;
   return [{ kind: "notice", id: uuid, reason: "compaction", text } satisfies NoticeItem];
@@ -238,6 +251,8 @@ function addedBy(line: Fields, uuid: string): Added {
       return { items: agentItems(uuid, blocksOf(messageOf(line).content)), results: [] };
     case "user":
       return readUser(line, uuid);
+    case "attachment":
+      return readAttachment(line, uuid);
     case "system":
       return line.subtype === "compact_boundary" ? { items: compactionNotice(line, uuid), results: [] } : NOTHING;
     default:

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ClaudeCodeConversation } from "../../../src/adapters/claude-code/transcript.ts";
+import { landings, type PendingMessage } from "../../../src/chat-view/pending.ts";
 import { createTranscriptFollower, type FollowLine } from "../../../src/follow/follow.ts";
 import { helperTargetDir } from "../../follow/helper-target-dir.ts";
 import { createHelperRunners, type HelperHost, type HelperTarget } from "../../../src/helper/runner.ts";
@@ -111,6 +112,105 @@ describe("the conversation of a transcript Claude Code wrote", () => {
     assert.equal(turn.finished, true);
     assert.equal(turn.startedAt, Date.parse("2026-12-18T00:06:31.151Z"));
     assert.equal(turn.endedAt, Date.parse("2026-12-18T00:06:31.266Z"));
+  });
+});
+
+/** The text of the last reply of the steer fixture, read from the fixture's own last assistant line. */
+function replyOfSteer(): string {
+  const last = fixtureLines("harness-steer.jsonl").filter(line => line.text.includes('"type":"assistant"')).at(-1);
+  const content = (JSON.parse(last?.text ?? "{}") as { message: { content: { text: string }[] } }).message.content;
+  return content[0]?.text ?? "";
+}
+
+const STEERED = "Steered from the card into the running turn.";
+const QUEUED = "Queued from the card while the turn runs.";
+
+describe("a message the person sent into a running turn, in the transcript Claude Code wrote for it", () => {
+  it("is one person's item with its exact text, after what the agent wrote before it and before what it wrote after", () => {
+    const { source } = loaded("harness-steer.jsonl");
+    assert.deepEqual(outline(source.turns()), [
+      ["person: Wait here until I stop you.", "agent: Holding here until you stop me.", "tool: Bash"],
+      [`person: ${STEERED}`, `agent: ${replyOfSteer()}`],
+      [`person: ${QUEUED}`, `agent: ${replyOfSteer()}`],
+    ]);
+  });
+
+  it("shows the message once though a queue operation and an attachment both carry its text", () => {
+    const { source } = loaded("harness-steer.jsonl");
+    const shown = source.turns().flatMap(turn => turn.items).filter(item => item.kind === "person" && flat(item.body) === STEERED);
+    assert.equal(shown.length, 1);
+  });
+
+  it("leaves a message queued in the chat and sent after the turn as its one ordinary user line", () => {
+    const { source } = loaded("harness-steer.jsonl");
+    const sent = source.turns().flatMap(turn => turn.items).filter(item => item.kind === "person" && flat(item.body) === QUEUED);
+    assert.equal(sent.length, 1);
+  });
+
+  it("starts the turn the agent answers it in, at the time Claude Code gave it", () => {
+    const { source } = loaded("harness-steer.jsonl");
+    assert.equal(source.turns()[1]?.startedAt, Date.parse("2026-12-20T00:31:31.368Z"));
+  });
+
+  /** A question and the agent's first words, the given attachment line, and the agent going on after it, as the chain runs through the attachment. */
+  const withAttachment = (attachment: object, more: object = {}) => {
+    const source = new ClaudeCodeConversation();
+    source.reset(
+      linesOf([
+        person("p1", null, 0, "start"),
+        agent("a1", "p1", 1, "m1", [said("working")], "tool_use"),
+        { type: "attachment", uuid: "t1", parentUuid: "a1", isSidechain: false, timestamp: at(5), attachment, ...more },
+        agent("a2", "t1", 6, "m2", [said("going on")], "end_turn"),
+      ]),
+    );
+    return outline(source.turns());
+  };
+  const START_ONLY = [["person: start", "agent: working", "agent: going on"]];
+
+  it("draws the text of a queued command that the person sent, between the agent's words before it and after it", () => {
+    assert.deepEqual(withAttachment({ type: "queued_command", prompt: "say it again", commandMode: "prompt", origin: { kind: "human" } }), [
+      ["person: start", "agent: working"],
+      ["person: say it again", "agent: going on"],
+    ]);
+  });
+
+  const notThePersons: [string, object][] = [
+    ["a peer's message that the transcript marks isMeta", { type: "queued_command", prompt: "text of a peer", commandMode: "prompt", origin: { kind: "peer" }, isMeta: true }],
+    ["a message the person sent that the transcript marks isMeta", { type: "queued_command", prompt: "text marked meta", commandMode: "prompt", origin: { kind: "human" }, isMeta: true }],
+    ["a plugin's message", { type: "queued_command", prompt: "text of a plugin", commandMode: "prompt", origin: { kind: "plugin" } }],
+    ["a message of an automatic continuation", { type: "queued_command", prompt: "text of a continuation", commandMode: "prompt", origin: { kind: "auto-continuation" } }],
+    ["a task's notification", { type: "queued_command", prompt: "a task finished", commandMode: "task-notification", origin: { kind: "task-notification" } }],
+    ["a queued command with an empty prompt", { type: "queued_command", prompt: "", commandMode: "prompt", origin: { kind: "human" } }],
+    ["an attachment of another kind", { type: "date", prompt: "text of another kind of attachment", commandMode: "prompt" }],
+  ];
+  for (const [what, attachment] of notThePersons) {
+    it(`leaves out ${what}`, () => {
+      assert.deepEqual(withAttachment(attachment), START_ONLY);
+    });
+  }
+
+  it("leaves out a queued command of a sub-agent", () => {
+    assert.deepEqual(withAttachment({ type: "queued_command", prompt: "text of a sub-agent", commandMode: "prompt", origin: { kind: "human" } }, { isSidechain: true }), START_ONLY);
+  });
+
+  it("leaves out the queue operations, which carry no line of the chain", () => {
+    const source = new ClaudeCodeConversation();
+    source.reset(
+      linesOf([
+        person("p1", null, 0, "start"),
+        agent("a1", "p1", 1, "m1", [said("working")], "end_turn"),
+        { type: "queue-operation", operation: "enqueue", timestamp: at(2), content: "text of a queue operation" },
+        { type: "queue-operation", operation: "remove", timestamp: at(3) },
+      ]),
+    );
+    assert.deepEqual(outline(source.turns()), [["person: start", "agent: working"]]);
+  });
+
+  it("lands the pending row of the steered message on the line that holds it", () => {
+    const { source } = loaded("harness-steer.jsonl");
+    // At the press the transcript held the held turn up to its Bash call; its result was written after the steer.
+    const message: PendingMessage = { id: 1, text: STEERED, files: [], at: Date.parse("2026-12-20T00:31:31.374Z"), baseline: Date.parse("2026-12-20T00:31:22.000Z") };
+    assert.deepEqual([...landings([message], source.turns(), new Set())], [[1, "2be1eb88-319f-4ac0-9cdf-91749b39223b"]]);
   });
 });
 
@@ -980,6 +1080,27 @@ describe("the adapter on what the real helper delivers", { skip: skipReason() },
     assert.equal(next.reset, false);
     source.append(next.lines);
     assert.deepEqual(outline(source.turns()).at(-1), ["person: and this picture?", "agent: a nice picture"]);
+    follower.close();
+  });
+
+  it("draws a message steered into a running turn once, in its place, from the file the helper read", async () => {
+    const folder = join(scratch, "projects", "-work");
+    await mkdir(folder, { recursive: true });
+    const path = join(folder, `${randomUUID()}.jsonl`);
+    await copyFile(join(FIXTURES, "harness-steer.jsonl"), path);
+
+    const follower = createTranscriptFollower(runners, LOCAL, path, { window: 1 << 20, waitSeconds: 5 });
+    const opened = await follower.open();
+    assert.equal(opened.kind, "lines");
+    if (opened.kind !== "lines") return;
+    const source: ConversationSource = new ClaudeCodeConversation();
+    source.reset(opened.lines);
+
+    assert.deepEqual(outline(source.turns()), [
+      ["person: Wait here until I stop you.", "agent: Holding here until you stop me.", "tool: Bash"],
+      [`person: ${STEERED}`, `agent: ${replyOfSteer()}`],
+      [`person: ${QUEUED}`, `agent: ${replyOfSteer()}`],
+    ]);
     follower.close();
   });
 

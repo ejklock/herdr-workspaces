@@ -1687,6 +1687,38 @@ record_kind() {
   sed -n "${2}p" "$1" | node -e 'const r = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log(r.type + (r.operation ? " " + r.operation : ""))'
 }
 
+# drawn_turns <transcript>: what the plugin's own Claude Code reader (the adapter the chat draws from) makes of the file,
+# one list per turn, as JSON: "person: <text>" for each person's item and the item's kind for any other.
+drawn_turns() {
+  REPO_ROOT=/repo node --experimental-strip-types --disable-warning=ExperimentalWarning -e '
+    import(process.env.REPO_ROOT + "/plugins/agents/src/adapters/claude-code/transcript.ts").then(({ ClaudeCodeConversation }) => {
+      const lines = [];
+      let start = 0;
+      for (const text of require("fs").readFileSync(process.argv[1], "utf8").split("\n").slice(0, -1)) {
+        const end = start + Buffer.byteLength(text) + 1;
+        lines.push({ start, end, text });
+        start = end;
+      }
+      const source = new ClaudeCodeConversation();
+      source.reset(lines);
+      const said = (item) => (item.kind === "person" ? "person: " + item.body.map((part) => part.text ?? "").join("") : item.kind);
+      console.log(JSON.stringify(source.turns().map((turn) => turn.items.map(said))));
+    });
+  ' "$1"
+}
+
+# steered_drawn_once <transcript>: true when the drawn turns hold exactly one person's item with the steered text, and the
+# turn before it starts with the held prompt and holds a tool call.
+steered_drawn_once() {
+  drawn_turns "$1" | node -e '
+    const turns = JSON.parse(require("fs").readFileSync(0, "utf8"));
+    const steered = "person: " + process.argv[1];
+    const at = turns.flatMap((items, turn) => items.filter((item) => item === steered).map(() => turn));
+    const before = at.length === 1 ? turns[at[0] - 1] : undefined;
+    process.exit(before !== undefined && before[0] === "person: " + process.argv[2] && before.includes("tool-call") ? 0 : 1);
+  ' "$STEER_TEXT" "$HELD_PROMPT"
+}
+
 # queued_row_gone: true once the tree is not empty (a button named Send or Stop is in it) and holds none named Send now.
 queued_row_gone() {
   { timeout 30 python3 /agents/atspi.py find "Send" 1 > /dev/null 2>&1 || timeout 30 python3 /agents/atspi.py find "Stop" 1 > /dev/null 2>&1; } &&
@@ -1732,6 +1764,7 @@ echo "chat: Ctrl+Return queued the message: the card lists it with Edit, Remove 
 
 xdotool type --delay 40 -- "$STEER_TEXT"
 xdotool key Return
+STEER_PRESSED=$(date +%s)
 # Claude Code takes a message sent into a running turn as a queue operation (enqueue, then remove) and writes no user line for it.
 if ! wait_for "Claude Code's transcript to hold the steered message" 60 grep -qF -- "$STEER_TEXT" "$SECOND"; then
   echo "the transcript holds no line with the steered message; its user lines were: $(user_texts "$SECOND")" >&2
@@ -1739,6 +1772,11 @@ if ! wait_for "Claude Code's transcript to hold the steered message" 60 grep -qF
 fi
 STEER_AT=$(text_line "$SECOND" "$STEER_TEXT")
 echo "transcript: the message steered with Return reached the running turn, in line $STEER_AT, a record of type $(record_kind "$SECOND" "$STEER_AT")"
+# The chat's own reader of Claude Code's transcript must draw that message as one person's item, in a turn after the one
+# that holds the held prompt and its tool call: Claude Code records the steered text in an attachment once the running
+# command has taken it, a moment after the queue operation.
+wait_for "the plugin's reader to draw the steered message as one person's item after the held turn" 60 steered_drawn_once "$SECOND" || { echo "the plugin's reader draws the turns $(drawn_turns "$SECOND"), not the steered message once after the held turn" >&2; exit 1; }
+echo "chat reader: the steered message is one person's item in the turn after the held turn's"
 if ! wait_for "Claude Code's transcript to hold the queued message as one user line once the turn ended" 120 user_message_count_is "$SECOND" "$QUEUE_TEXT" 1; then
   echo "the transcript's user lines were: $(user_texts "$SECOND")" >&2
   exit 1
@@ -1753,6 +1791,22 @@ wait_for "the queued row to go from the card" 30 queued_row_gone || { echo "the 
 echo "chat: the queued row is gone once its message was sent"
 wait_for "Claude Code's replies to both messages" 120 reply_count_above "$SECOND" $((REPLIES_BEFORE + 1))
 wait_for "Claude Code's prompt to be free after the queue was sent" 20 prompt_is "$CLAUDE_T" '{"kind":"empty"}' || { echo "the prompt of $CLAUDE_T is not free after the queue was sent: $(prompt_reading "$CLAUDE_T")" >&2; exit 1; }
+# The records Claude Code wrote from the steered message to the end of the turn are kept, to see their exact shapes.
+sed -n "${STEER_AT},\$p" "$SECOND" > /out/steered-turn.jsonl
+echo "transcript: the records from line $STEER_AT to the end of the turn are kept in steered-turn.jsonl"
+
+# The chat draws a message just sent as pending for 30 s whatever the transcript holds, so the steered message is shot
+# once its press is 40 s old, when only the person's line that its records give it can still show it. The wheel moves the
+# chat up from its end to the place between the turn's "Worked for" row and the agent's reply, where that line stands.
+steer_aged() {
+  [ $(( $(date +%s) - STEER_PRESSED )) -ge 40 ]
+}
+wait_for "the steered message to be older than its pending row's 30 s" 60 steer_aged
+card_button "Send" > /dev/null || { echo "the card has no Send button in the accessibility tree" >&2; exit 1; }
+at_chat 800 450
+for _ in $(seq 4); do xdotool click 4; sleep 0.1; done
+card_shot "$SHOTS/card-steered.png"
+for _ in $(seq 20); do xdotool click 5; sleep 0.03; done
 
 # A queued message outlives the chat pane, and goes out when the turn ends even with every chat pane closed, through the
 # hidden host copy of the chat view the Workspaces layout holds. The message is queued and the pane is turned back to the
