@@ -78,6 +78,15 @@ describe("once the turn is done", () => {
   it("is not drawn when the chat opened on a turn already done", () => {
     assert.equal(pillView({ ...done, doneSince: undefined }).kind, "hidden");
   });
+
+  // Herdr reports a turn that ends while the person looks at the agent as idle, never as done.
+  it("shows Done when the turn the chat saw end is reported idle", () => {
+    assert.deepEqual(pillView({ ...done, status: "idle", now: 100_000 }), { kind: "done", label: "Done", time: "1m 12s", subAgents: undefined, hint: undefined, visible: true });
+  });
+
+  it("fades out at five seconds when the ended turn is reported idle", () => {
+    assert.equal(drawn({ ...done, status: "idle", now: 100_000 + DONE_SHOWN_MS }).visible, false);
+  });
 });
 
 describe("while the agent is idle or says nothing", () => {
@@ -105,6 +114,30 @@ describe("when the chat saw the turn end", () => {
 
   it("stamps nothing when the first status the chat sees is done", () => {
     assert.equal(doneSeenAt({ before: undefined, now: "done", at: 5_000, since: undefined }), undefined);
+  });
+
+  it("stamps the moment the status turns from working to idle, as Herdr reports a turn ending in view", () => {
+    assert.equal(doneSeenAt({ before: "working", now: "idle", at: 5_000, since: undefined }), 5_000);
+  });
+
+  it("stamps the moment the status turns from needs you to idle", () => {
+    assert.equal(doneSeenAt({ before: "blocked", now: "idle", at: 5_000, since: undefined }), 5_000);
+  });
+
+  it("keeps the first stamp while the status stays idle", () => {
+    assert.equal(doneSeenAt({ before: "idle", now: "idle", at: 9_000, since: 5_000 }), 5_000);
+  });
+
+  it("keeps the first stamp when a done turns idle once the person looks", () => {
+    assert.equal(doneSeenAt({ before: "done", now: "idle", at: 9_000, since: 5_000 }), 5_000);
+  });
+
+  it("stamps nothing when the first status the chat sees is idle", () => {
+    assert.equal(doneSeenAt({ before: undefined, now: "idle", at: 5_000, since: undefined }), undefined);
+  });
+
+  it("stamps nothing when an idle agent stays idle", () => {
+    assert.equal(doneSeenAt({ before: "idle", now: "idle", at: 9_000, since: undefined }), undefined);
   });
 
   it("clears the stamp when the agent works again", () => {

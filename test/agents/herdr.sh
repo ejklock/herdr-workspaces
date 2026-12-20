@@ -200,8 +200,8 @@ NODE_MODULES=/repo/node_modules
 [ -d "$NODE_MODULES" ] || NODE_MODULES=/deps/node_modules
 [ -d "$NODE_MODULES" ] || { echo "no node_modules at /repo or /deps for the plugin's build" >&2; exit 1; }
 ln -s "$NODE_MODULES" "$COPY/node_modules"
-# The probe: a mod that logs what a mod sees of the window (focused(), panes() and agents()) to PROBE_LOG each time it
-# changes, since the app's status names only the focused pane. It goes into the scratch app home only, runs in a tab of
+# The probe: a mod that logs what a mod sees of the window (focused(), panes(), agents() and terminals()) to PROBE_LOG each time it
+# changes and every five seconds, since the app's status names only the focused pane. It goes into the scratch app home only, runs in a tab of
 # its own (opened below) and keeps its timer whichever tab is shown. Its log is kept beside the shots.
 PROBE_LOG=/tmp/pane-probe.log
 : > "$PROBE_LOG"
@@ -210,7 +210,7 @@ mkdir -p "$HERDR_APP_HOME/mods/pane-probe"
 printf '{ "place": "none" }\n' > "$HERDR_APP_HOME/mods/pane-probe/mod.json"
 cat > "$HERDR_APP_HOME/mods/pane-probe/main.js" <<'PROBE'
 import { View, div } from "gpui-kit";
-import { agents, exec, focused, panes } from "herdr";
+import { agents, exec, focused, panes, terminals } from "herdr";
 
 const LOG = "/tmp/pane-probe.log";
 
@@ -221,6 +221,7 @@ function log(what, data) {
 
 export default class PaneProbe extends View {
   last = "";
+  loggedAt = 0;
 
   init(_props, cx) {
     void log("init", {});
@@ -231,12 +232,15 @@ export default class PaneProbe extends View {
     const focus = focused();
     const state = {
       focused: focus ? { tab: focus.tab, pane: focus.pane, terminal: focus.terminal } : null,
-      panes: panes().map(p => ({ pane: p.pane, tab: p.tab, terminal: p.terminal, mod: p.mod ?? null, focused: p.focused })),
+      panes: panes().map(p => ({ pane: p.pane, tab: p.tab, terminal: p.terminal, mod: p.mod ?? null, focused: p.focused, status: p.status ?? null })),
       agents: agents().map(a => ({ address: a.address, pane: a.pane ?? null, tab: a.tab ?? null, status: a.status })),
+      terminals: terminals().map(t => ({ address: String(t.address), status: t.status ?? null })),
     };
     const text = JSON.stringify(state);
-    if (text === this.last) return;
+    // The same state is logged again every five seconds, so a quiet log still shows the probe was looking.
+    if (text === this.last && Date.now() - this.loggedAt < 5000) return;
     this.last = text;
+    this.loggedAt = Date.now();
     void log("state", state);
   }
 
@@ -958,6 +962,7 @@ echo "=== chat: the input card"
 TYPED_FIRST="Please read this first line,"
 TYPED_SECOND="and then this second line."
 HELD_PROMPT=$(node -p 'require("/agents/replies.json").held.prompt')
+PILL_PROMPT=$(node -p 'require("/agents/replies.json").pill.prompt')
 
 # card_shot <png>: a shot of the window once the card has been drawn for a moment (its caret blinks, so it never settles).
 card_shot() {
@@ -994,16 +999,68 @@ running_pill_working() {
   echo "pill: shown while the agent works ($shown pixels of its corner differ from the idle chat, $(basename "$2"))"
 }
 
-# running_pill_done <terminal> <shot without the pill> <shot prefix> <transcript>: a held turn on the terminal, ended by a message
-# sent with hc send; the pill shows while it runs, says Done once the turn ends, and is gone some five seconds later.
-# agents() names no row for a terminal parked behind its chat pane, so the shots alone tell the states apart: the Working
-# pill moves (its ring turns, its time counts), the Done pill holds still. A turn shorter than a status poll would never
-# be seen working, and a Done the chat did not see arrive is not shown, so the turn is held until the ending message.
-# Every turn ends with the same reply, so once the pill is gone the corner is as it was before the turn.
+# status_timeline <terminal> <since ms>: each change in the status the app gives the terminal since then, as the probe
+# logged it (the terminals() row, its pane's and its agents() row, which a terminal parked behind a chat pane lacks), with
+# the milliseconds after since.
+status_timeline() {
+  # shellcheck disable=SC2016 # the JavaScript expands its own template strings
+  node -e '
+    const [log, terminal, since] = process.argv.slice(1);
+    let last = "";
+    for (const line of require("fs").readFileSync(log, "utf8").split("\n")) {
+      if (!line) continue;
+      const d = JSON.parse(line);
+      if (d.what !== "state") continue;
+      const row = (d.terminals ?? []).find(t => t.address === terminal);
+      const pane = d.panes.find(p => p.terminal === terminal);
+      const agent = d.agents.find(a => a.address === terminal);
+      const now = `terminals: ${row?.status ?? "-"}, pane: ${pane?.status ?? "-"}, agents: ${agent?.status ?? "-"}`;
+      if (now === last) continue;
+      last = now;
+      console.log(`  ${d.at - Number(since) >= 0 ? "+" : ""}${d.at - Number(since)} ms ${now}`);
+    }' "$PROBE_LOG" "$1" "$2" | awk '/^  -/ { before = $0; next } { if (before != "") print before; before = ""; print } END { if (before != "") print before }'
+}
+
+# turn_records <transcript> <text>: the transcript's records from the first one holding the text on, each as its time,
+# type, subtype and the start of its text, so the moment Claude Code ended the turn shows.
+turn_records() {
+  # shellcheck disable=SC2016 # the JavaScript expands its own template strings
+  node -e '
+    const [file, text] = process.argv.slice(1);
+    let on = false;
+    for (const line of require("fs").readFileSync(file, "utf8").split("\n")) {
+      if (!line) continue;
+      if (!on && !line.includes(text)) continue;
+      on = true;
+      const d = JSON.parse(line);
+      const body = JSON.stringify(d.message?.content ?? d.attachment ?? d.content ?? "").slice(0, 90);
+      console.log(`  ${d.timestamp ?? "-"} ${d.type} ${d.subtype ?? ""} ${body}`);
+    }' "$1" "$2"
+}
+
+# turn_ended_after <transcript> <text>: true once the transcript records the end of a turn (its turn_duration line) after
+# the first line holding the text.
+turn_ended_after() {
+  node -e '
+    const [file, text] = process.argv.slice(1);
+    const lines = require("fs").readFileSync(file, "utf8").split("\n");
+    const from = lines.findIndex(line => line.includes(text));
+    process.exit(from >= 0 && lines.slice(from).some(line => line.includes("\"turn_duration\"")) ? 0 : 1);
+  ' "$1" "$2"
+}
+
+# running_pill_done <terminal> <shot without the pill> <shot prefix> <transcript>: a turn on the terminal whose one shell
+# command waits 15 s and then ends by itself, with nothing left running; the pill shows while it runs, says Done once the
+# turn ends, and is gone some five seconds later. agents() names no row for a terminal parked behind its chat pane, so the
+# shots alone tell the states apart: the Working pill moves (its ring turns, its time counts), the Done pill holds still.
+# A turn shorter than a status poll would never be seen working, and a Done the chat did not see arrive is not shown,
+# hence the 15 s. Every turn ends with the same reply, so once the pill is gone the corner is as it was before the turn,
+# or holds still apart from the Done shot when the turn's lines reach the corner.
 running_pill_done() {
-  local terminal=$1 reference=$2 prefix=$3 start now shown still=0 done_at gone_at moving=0
+  local terminal=$1 reference=$2 prefix=$3 start now shown still=0 done_at gone_at moving=0 sent
   local shot=/tmp/pill-now.png previous=/tmp/pill-previous.png
-  hc send "$terminal" -- "$HELD_PROMPT" > /dev/null
+  sent=$(now_ms)
+  hc send "$terminal" -- "$PILL_PROMPT" > /dev/null
   start=$(now_ms)
   $H shot "$previous" > /dev/null
   while [ "$moving" -lt 2 ]; do
@@ -1018,9 +1075,7 @@ running_pill_done() {
     fi
   done
   cp "$shot" "$SHOTS/$prefix-working.png"
-  echo "shot: $prefix-working.png (the corner moved over 3 shots while the held turn ran)"
-  hc send "$terminal" -- "$ENDING_TEXT" > /dev/null
-  wait_for "Claude Code's transcript to hold the message that ends the held turn" 60 grep -qF -- "$ENDING_TEXT" "$4" || { echo "the transcript holds no line with the message that ends the held turn" >&2; exit 1; }
+  echo "shot: $prefix-working.png (the corner moved over 3 shots while the turn ran)"
   start=$(now_ms)
   while :; do
     sleep 0.3
@@ -1037,17 +1092,23 @@ running_pill_done() {
     # The Working pill's time changes each second, so a corner that holds still for over 1.5 s holds the Done pill.
     [ "$still" -ge 3 ] && [ $((now - done_at)) -gt 1500 ] && break
     if [ $((now - start)) -gt 60000 ]; then
-      echo "the pill never held still as Done within 60 s of the ending message ($shown pixels from the chat before the turn)" >&2
+      echo "the pill never held still as Done within 60 s of the Working shot, for a turn of a 15 s command ($shown pixels from the chat before the turn)" >&2
+      pill_turn_evidence "$terminal" "$sent" "$4" >&2
       exit 1
     fi
   done
   cp "$shot" "$SHOTS/$prefix-done.png"
+  turn_ended_after "$4" "$PILL_PROMPT" || { echo "the pill held still as Done before Claude Code's transcript recorded the turn's end" >&2; pill_turn_evidence "$terminal" "$sent" "$4" >&2; exit 1; }
   echo "shot: $prefix-done.png (the pill held still for $((now - done_at)) ms over $((still + 1)) shots, $shown pixels from the chat before the turn)"
+  # Gone: the corner is as before the turn, or, since the turn's own lines may reach the corner at a wide chat, it holds
+  # still again and differs from the Done shot by as much as a pill.
   while :; do
     sleep 0.3
     $H shot "$shot" > /dev/null
     now=$(now_ms)
     if [ "$(pill_pixels "$reference" "$shot")" -le "$PILL_NOISE" ]; then gone_at=$now; break; fi
+    if [ "$(pill_pixels "$SHOTS/$prefix-done.png" "$shot")" -ge "$PILL_PIXELS" ] && [ "$(pill_pixels "$previous" "$shot")" -le "$PILL_NOISE" ]; then gone_at=$now; break; fi
+    cp "$shot" "$previous"
     if [ $((now - done_at)) -gt 12000 ]; then
       echo "the running pill still showed $((now - done_at)) ms after the Done shot (it fades 5 s after the turn ends)" >&2
       exit 1
@@ -1060,6 +1121,17 @@ running_pill_done() {
     exit 1
   fi
   echo "pill: said Done, then its corner was back as before the turn $((gone_at - done_at)) ms after the Done shot (it fades 5 s after the chat saw the turn end)"
+  pill_turn_evidence "$terminal" "$sent" "$4"
+}
+
+# pill_turn_evidence <terminal> <ms the prompt was sent> <transcript>: what the app said of the terminal's status from
+# then on, and the transcript's records from the prompt on, kept with a copy of the transcript.
+pill_turn_evidence() {
+  echo "pill: the status of $1 from the prompt on (ms after its send):"
+  status_timeline "$1" "$2"
+  echo "pill: the transcript from the prompt on:"
+  turn_records "$3" "$PILL_PROMPT"
+  cp "$3" /out/pill-turn.jsonl 2> /dev/null || true
 }
 
 # user_texts <transcript>: the text of each user line of Claude Code's transcript, as a JSON list.

@@ -30,6 +30,15 @@ const lastUserText = (req) => {
 if (replies.held && replies.held.toolCalls[agent]) {
   mock.on((req) => req.tools.length > 0 && lastUserText(req).includes(replies.held.prompt), { toolCalls: [replies.held.toolCalls[agent]] });
 }
+// The pill prompt gets one short tool call and, once its result is back, the final text, so the turn ends by itself with
+// nothing left running in the background: the request whose newest user or tool message is the prompt gets the call.
+const newestTurn = (req) => [...req.messages].reverse().find((m) => m.role === "user" || m.role === "tool");
+if (replies.pill && replies.pill.toolCalls[agent]) {
+  mock.on((req) => {
+    const turn = newestTurn(req);
+    return req.tools.length > 0 && turn?.role === "user" && typeof turn.content === "string" && turn.content.includes(replies.pill.prompt);
+  }, { toolCalls: [replies.pill.toolCalls[agent]] });
+}
 // The edit prompt gets its calls one at a time, in order: a request that already carries n tool results gets call n, so
 // a later call can rely on what an earlier one did (an Edit needs the file a Write made). Then it gets its own final text.
 const edit = replies.edit;

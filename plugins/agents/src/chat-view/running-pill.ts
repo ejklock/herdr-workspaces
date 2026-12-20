@@ -1,6 +1,7 @@
 // What the pill at the chat pane's bottom right says about the agent now: Working with the turn's time and the running
 // sub-agents, Needs you with the turn's time, or Done with the turn's total time for a few seconds after the chat saw
-// the turn end. Idle, or a turn already done when the chat opened, draws no pill. Pure: the view passes in the status,
+// the turn end, whether Herdr then reports it done or idle. An idle agent whose turn the chat did not see end, or a turn
+// already ended when the chat opened, draws no pill. Pure: the view passes in the status,
 // the turn's times and the clock, and draws what this answers.
 import type { Status } from "./state.ts";
 
@@ -17,7 +18,7 @@ export type PillInput = {
   endedAt: number | null;
   /** This computer's clock, in milliseconds. */
   now: number;
-  /** When the chat saw the status turn to done; undefined when it has not seen that happen. */
+  /** When the chat saw the status turn to done or idle from working or needs you; undefined when it has not seen that. */
   doneSince: number | undefined;
   /** How many sub-agents run now. */
   running: number;
@@ -82,7 +83,8 @@ export function runningTime(input: Pick<PillInput, "startedAt" | "now">): string
  * What the pill shows for the agent's status and the newest turn.
  *
  * @param {PillInput} input - What the view knows.
- * @returns {PillView} The pill: hidden while the agent is idle, says nothing, or was done before the chat looked;
+ * @returns {PillView} The pill: hidden while the agent is idle with no ended turn seen, says nothing, or ended its turn
+ *   before the chat looked;
  *   otherwise its kind and words, shown, or kept with its words while it fades once Done has shown for five seconds.
  */
 export function pillView(input: PillInput): PillView {
@@ -92,21 +94,32 @@ export function pillView(input: PillInput): PillView {
     return { kind: "working", label: "Working", time: runningTime(input), subAgents: subAgentsLabel(input.running), hint, visible: true };
   }
   if (status === "blocked") return { kind: "blocked", label: "Needs you", time: runningTime(input), subAgents: undefined, hint: undefined, visible: true };
-  if (status !== "done" || input.doneSince === undefined) return { kind: "hidden" };
+  if (!turnEnded(status) || input.doneSince === undefined) return { kind: "hidden" };
   const time = input.startedAt === null || input.endedAt === null ? undefined : turnTime(input.endedAt - input.startedAt);
   return { kind: "done", label: "Done", time, subAgents: undefined, hint: undefined, visible: input.now - input.doneSince < DONE_SHOWN_MS };
 }
 
 /**
- * The moment the chat saw the turn end: stamped when the status turns to done from working or needs you, kept while it
- * stays done, and cleared on any other status. A done the chat finds when it first looks is not stamped, so opening
- * the chat on an old turn shows no Done.
+ * Whether the status is one an ended turn leaves: done while nobody looked at the agent, or idle, which Herdr reports for
+ * a turn that ends while the person looks at it.
+ *
+ * @param {Status | undefined} status - The agent's status.
+ * @returns {boolean} True for done and idle.
+ */
+function turnEnded(status: Status | undefined): boolean {
+  return status === "done" || status === "idle";
+}
+
+/**
+ * The moment the chat saw the turn end: stamped when the status turns to done or idle from working or needs you, kept
+ * while it stays done or idle, and cleared on any other status. An ended turn the chat finds when it first looks is not
+ * stamped, so opening the chat on an old turn shows no Done.
  *
  * @param {DoneSeen} seen - The status at the last draw, the status now, the clock and the stamp held.
- * @returns {number | undefined} The stamp to hold; undefined while the status is not a done the chat saw arrive.
+ * @returns {number | undefined} The stamp to hold; undefined while the status is not an end of turn the chat saw arrive.
  */
 export function doneSeenAt(seen: DoneSeen): number | undefined {
-  if (seen.now !== "done") return undefined;
-  if (seen.before === "done") return seen.since;
+  if (!turnEnded(seen.now)) return undefined;
+  if (turnEnded(seen.before)) return seen.since;
   return seen.before === "working" || seen.before === "blocked" ? seen.at : undefined;
 }
