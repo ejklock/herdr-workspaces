@@ -21,6 +21,7 @@ import type { PendingMessage } from "./pending.ts";
 import { imageLabel, type Disclosure, type FoldedRow, type NoticeRow, type PersonRow, type ChatRow, type ToolCallRow, type ToolGroupRow, type TurnRows, type WorkedRow, type AgentTextRow } from "./rows.ts";
 import { INDENT as RESULT_IMAGE_INDENT, RAN, TOOL_TEXT, drawEdit, drawToolCall } from "./draw-tools.ts";
 import { drawSubAgentRow, type SubAgentEnv } from "./draw-subagents.ts";
+import { drawRequestRow } from "./draw-request-row.ts";
 import { accentBubble, drawCardsEdit, drawCardsToolCall, groupCard } from "./draw-cards.ts";
 import type { ConversationLook } from "./conversation-look.ts";
 import type { ColumnWidth } from "./chat-width.ts";
@@ -337,6 +338,8 @@ function draw(env: DrawEnv, row: ChatRow | FoldedRow): Element {
       return worked(env, row);
     case "notice":
       return notice(env, row);
+    case "request":
+      return drawRequestRow(env.palette, row);
     case "sub-agent":
       return drawSubAgentRow(env.subAgents ?? { palette: env.palette, width: env.width, look: env.look, mono: env.mono, now: Date.now(), live: () => undefined, choose: () => undefined }, row);
   }

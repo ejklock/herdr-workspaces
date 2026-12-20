@@ -1,12 +1,14 @@
 // What each of Claude Code's tools did, as the port's views: an Edit, a MultiEdit or a Write is a change to a file, a
 // Bash call a command and its output, a Read a read, a Grep or a Glob a search, an Agent call a
 // sub-agent started, with its type, task and, once its result says so, its state, agent id, tool uses, time and the final
-// words it reported, and any other tool is other. A view is
+// words it reported, an AskUserQuestion call the questions with the answers Claude Code recorded, an ExitPlanMode call the
+// plan's title, waiting, approved or rejected, a call the person refused the tool and its command or file, and any other
+// tool is other. A view is
 // read from the call's input and, once the result line arrives, from the `toolUseResult` Claude Code writes on it.
 // That record is parsed when its line is read into only the fields a view uses (`recordOf`), so a file's content
 // that Claude Code keeps in it (a Read's file, an Edit's original file) is never held. Every field is checked before
 // it is used; one of the wrong shape leaves the view to the input.
-import type { AgentView, DiffHunk, DiffLine, DiffOp, TextPart, ToolResult, ToolView } from "../../port/conversation.ts";
+import type { AgentView, AskedQuestion, DiffHunk, DiffLine, DiffOp, TextPart, ToolResult, ToolView } from "../../port/conversation.ts";
 import { diffLines, partLines, partOf } from "../content-parts.ts";
 import { isFields, isName, isWhole, nameOf, type Fields } from "../record-fields.ts";
 
@@ -38,6 +40,8 @@ export type CallRecord = {
   readonly totalDurationMs?: number;
   /** A sub-agent's final words, as its record holds them. */
   readonly agentSummary?: string;
+  /** The answers to an AskUserQuestion call, by the question's text. */
+  readonly answers?: ReadonlyMap<string, string>;
 };
 
 /** What came back from a call: its result, and what was kept of Claude Code's record of it. */
@@ -267,8 +271,60 @@ function countFields(recorded: Fields): Pick<CallRecord, "numLines" | "numFiles"
  */
 export function recordOf(recorded: unknown): CallRecord | undefined {
   if (!isFields(recorded)) return undefined;
-  return { ...changeFields(recorded), ...commandFields(recorded), ...countFields(recorded), ...agentFields(recorded) };
+  return { ...changeFields(recorded), ...commandFields(recorded), ...countFields(recorded), ...agentFields(recorded), ...answerFields(recorded) };
 }
+
+/** The answers an AskUserQuestion record holds: each string answer by its question. */
+function answerFields(recorded: Fields): Pick<CallRecord, "answers"> {
+  const { answers } = recorded;
+  if (!isFields(answers)) return {};
+  return { answers: new Map(Object.entries(answers).flatMap(([question, answer]) => (typeof answer === "string" ? [[question, answer] as const] : []))) };
+}
+
+/** What Claude Code writes as the result of a call the person refused in its dialog. */
+const REFUSAL = "The user doesn't want to proceed with this tool use";
+
+/** Whether the person refused the call: an error result that starts with Claude Code's refusal. */
+function refused({ result }: CallOutcome): boolean {
+  if (result === null || !result.isError) return false;
+  const [first] = result.body;
+  return first?.kind === "text" && first.text.startsWith(REFUSAL);
+}
+
+/** The questions of an AskUserQuestion input, with the answers once Claude Code recorded them. */
+function askedOf(input: Fields, answers: ReadonlyMap<string, string> | undefined): AskedQuestion[] | undefined {
+  const { questions } = input;
+  if (!Array.isArray(questions)) return undefined;
+  const asked = questions.flatMap(entry => (isFields(entry) && typeof entry.question === "string" ? [{ header: typeof entry.header === "string" ? entry.header : "", question: entry.question }] : []));
+  return asked.length === 0 ? undefined : asked.map(question => ({ ...question, answer: answers?.get(question.question) ?? null }));
+}
+
+function questionsOf(input: Fields, outcome: CallOutcome): ToolView {
+  const answered = outcome.result !== null && !refused(outcome);
+  const questions = askedOf(input, answered ? outcome.record?.answers : undefined);
+  if (questions === undefined) return OTHER;
+  return { kind: "questions", questions, state: outcome.result === null ? "waiting" : answered ? "answered" : "declined" };
+}
+
+/** A plan's title: its first line that holds words, without a heading's marks; "Plan" when it has none. */
+function planTitle(plan: unknown): string {
+  const line = typeof plan === "string" ? plan.split("\n").map(each => each.replace(/^\s*#+\s*/, "").trim()).find(each => each !== "") : undefined;
+  return line ?? "Plan";
+}
+
+function planOf(input: Fields, { result }: CallOutcome): ToolView {
+  const state = result === null ? "waiting" : result.isError ? "rejected" : "approved";
+  return { kind: "plan", title: planTitle(input.plan), state };
+}
+
+/** What a refused call was for: its command, file, path or pattern; empty when its input names none. */
+function subjectOf(input: Fields): string {
+  const named = [input.command, input.file_path, input.path, input.pattern].find((value): value is string => typeof value === "string");
+  return named ?? "";
+}
+
+/** The tools whose own view says the person refused them: declined questions, a rejected plan. */
+const OWN_REFUSAL: ReadonlySet<string> = new Set(["AskUserQuestion", "ExitPlanMode"]);
 
 const VIEWS: ReadonlyMap<string, (input: Fields, outcome: CallOutcome) => ToolView> = new Map([
   ["Edit", editOf],
@@ -279,6 +335,8 @@ const VIEWS: ReadonlyMap<string, (input: Fields, outcome: CallOutcome) => ToolVi
   ["Grep", searchOf],
   ["Glob", searchOf],
   ["Agent", agentOf],
+  ["AskUserQuestion", questionsOf],
+  ["ExitPlanMode", planOf],
 ]);
 
 /**
@@ -286,9 +344,11 @@ const VIEWS: ReadonlyMap<string, (input: Fields, outcome: CallOutcome) => ToolVi
  *
  * @param {ToolCall} call - The tool's name and its input, with the parts the helper left out in their places.
  * @param {CallOutcome} outcome - The call's result (null while it runs) and the `toolUseResult` written beside it.
- * @returns {ToolView} The change, command, read or search the call made; other for a tool not listed here and for a
+ * @returns {ToolView} The change, command, read, search, sub-agent, questions or plan the call made, or the call the
+ *   person refused; other for a tool not listed here and for a
  *   call whose input lacks what its view needs. A record of the wrong shape leaves the view to the input; it never throws.
  */
 export function toolViewOf(call: ToolCall, outcome: CallOutcome): ToolView {
+  if (!OWN_REFUSAL.has(call.name) && refused(outcome)) return { kind: "denied", tool: call.name, subject: subjectOf(call.input) };
   return VIEWS.get(call.name)?.(call.input, outcome) ?? OTHER;
 }

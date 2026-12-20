@@ -591,3 +591,86 @@ describe("a sub-agent the turn started", () => {
     assert.equal(afterwards?.rows[1]?.kind === "sub-agent" ? afterwards.rows[1].state : undefined, "done");
   });
 });
+
+describe("a request the agent made of the person", () => {
+  const questions = (state: "waiting" | "answered" | "declined", answers: readonly (string | null)[]): ToolView => ({
+    kind: "questions",
+    state,
+    questions: [
+      { header: "Tests", question: "Which suites should run?", answer: answers[0] ?? null },
+      { header: "Branch", question: "Where should I commit?", answer: answers[1] ?? null },
+    ],
+  });
+  const ask = (id: string, view: ToolView, outcome: ToolResult | null): ToolCallItem => call(id, "AskUserQuestion", { questions: [{ question: "Which suites should run?" }] }, outcome, view);
+  const requestIn = (rows: readonly ChatRow[]): Extract<ChatRow, { kind: "request" }> => {
+    const row = rows.find((candidate): candidate is Extract<ChatRow, { kind: "request" }> => candidate.kind === "request");
+    assert.ok(row !== undefined, "there is a request row");
+    return row;
+  };
+
+  it("names the questions in one line while they wait, and never shows the call's input", () => {
+    const { rows } = rowsOfTurn(turnOf([person("p1", "ask"), ask("q1", questions("waiting", []), null)], { finished: false }));
+    assert.deepEqual(kinds(rows), ["person", "request"]);
+    assert.deepEqual(requestIn(rows), { kind: "request", id: "q1", request: "questions", title: "Asking 2 questions", detail: "Tests · Branch", state: "waiting", answers: [] });
+  });
+
+  it("says one question in the singular", () => {
+    const view: ToolView = { kind: "questions", state: "waiting", questions: [{ header: "Color", question: "Which color?", answer: null }] };
+    assert.equal(requestIn(rowsOfTurn(turnOf([person("p1", "ask"), ask("q1", view, null)], { finished: false })).rows).title, "Asking 1 question");
+  });
+
+  it("shows each question with its answers once answered, and stays in sight after the fold", () => {
+    const answered = ask("q1", questions("answered", ["Unit, End-to-end", "Stay on main"]), result("answered"));
+    const { rows } = rowsOfTurn(turnOf([person("p1", "ask"), call("r1", "Read"), answered, say("a1", "Thanks.")]));
+    assert.deepEqual(kinds(rows), ["person", "worked", "request", "agent-text"]);
+    assert.deepEqual(requestIn(rows), {
+      kind: "request",
+      id: "q1",
+      request: "questions",
+      title: "Asked 2 questions",
+      detail: undefined,
+      state: "answered",
+      answers: [
+        { label: "Tests", answer: "Unit, End-to-end" },
+        { label: "Branch", answer: "Stay on main" },
+      ],
+    });
+  });
+
+  it("says Skipped for a question the person skipped", () => {
+    const row = requestIn(rowsOfTurn(turnOf([person("p1", "ask"), ask("q1", questions("answered", ["Unit", null]), result("answered"))])).rows);
+    assert.deepEqual(row.answers, [{ label: "Tests", answer: "Unit" }, { label: "Branch", answer: "Skipped" }]);
+  });
+
+  it("names a question by its text when it has no header", () => {
+    const view: ToolView = { kind: "questions", state: "answered", questions: [{ header: "", question: "Which color?", answer: "teal" }] };
+    assert.deepEqual(requestIn(rowsOfTurn(turnOf([person("p1", "ask"), ask("q1", view, result("ok"))])).rows).answers, [{ label: "Which color?", answer: "teal" }]);
+  });
+
+  it("says the questions were declined when the person dismissed them", () => {
+    const row = requestIn(rowsOfTurn(turnOf([person("p1", "ask"), ask("q1", questions("declined", []), result("declined", { isError: true }))])).rows);
+    assert.deepEqual({ title: row.title, detail: row.detail, state: row.state, answers: row.answers }, { title: "Asked 2 questions", detail: "Declined", state: "declined", answers: [] });
+  });
+
+  it("shows a plan by its title, waiting, approved or rejected", () => {
+    const plan = (state: "waiting" | "approved" | "rejected"): Extract<ChatRow, { kind: "request" }> =>
+      requestIn(rowsOfTurn(turnOf([person("p1", "plan"), call("x1", "ExitPlanMode", { plan: "## Rename the parser" }, state === "waiting" ? null : result("ok"), { kind: "plan", title: "Rename the parser", state })], { finished: state === "waiting" ? false : true })).rows);
+    assert.deepEqual([plan("waiting").title, plan("approved").title, plan("rejected").title], ["Plan waiting for approval", "Plan approved", "Plan rejected"]);
+    assert.deepEqual({ request: plan("approved").request, detail: plan("approved").detail, state: plan("rejected").state }, { request: "plan", detail: "Rename the parser", state: "rejected" });
+  });
+
+  it("shows a denied call as the tool and its command, not as a failed tool", () => {
+    const denied = call("b1", "Bash", { command: "rm -rf /work/build-probe" }, result("denied", { isError: true }), { kind: "denied", tool: "Bash", subject: "rm -rf /work/build-probe" });
+    const { rows } = rowsOfTurn(turnOf([person("p1", "remove"), denied, say("a1", "Stopped.")]));
+    assert.deepEqual(kinds(rows), ["person", "request", "agent-text"]);
+    assert.deepEqual(requestIn(rows), { kind: "request", id: "b1", request: "permission", title: "Denied", detail: "Bash · rm -rf /work/build-probe", state: "denied", answers: [] });
+  });
+
+  it("is drawn anew when the questions are answered", () => {
+    const rows = new ConversationRows();
+    const waiting = rows.of([turnOf([person("p1", "ask"), ask("q1", questions("waiting", []), null)], { finished: false })]);
+    const answered = rows.of([turnOf([person("p1", "ask"), ask("q1", questions("answered", ["Unit", "Stay on main"]), result("answered"))], { finished: false })]);
+    assert.notEqual(answered[0], waiting[0]);
+    assert.equal(requestIn(answered[0]?.rows ?? []).state, "answered");
+  });
+});

@@ -26,6 +26,12 @@ describe("the line naming the call a sub-agent runs", () => {
     assert.equal(callLabel(call("Edit", { kind: "edit", path: "notes.md", change: "update", hunks: [], added: 1, removed: 0, omitted: 0 })), "Edit notes.md");
   });
 
+  it("is a plan's title and a refused call's command, and the bare name for questions", () => {
+    assert.equal(callLabel(call("ExitPlanMode", { kind: "plan", title: "Rename the parser", state: "waiting" })), "ExitPlanMode Rename the parser");
+    assert.equal(callLabel(call("Bash", { kind: "denied", tool: "Bash", subject: "rm -rf build" })), "Bash rm -rf build");
+    assert.equal(callLabel(call("AskUserQuestion", { kind: "questions", state: "waiting", questions: [] })), "AskUserQuestion");
+  });
+
   it("is the bare name for another tool, and a cut command reads as one", () => {
     assert.equal(callLabel(call("WebFetch", { kind: "other" })), "WebFetch");
     assert.equal(callLabel(call("Bash", { kind: "command", command: { kind: "elided", line: 0, start: 0, end: 9, bytes: 9000 }, output: [], exitCode: null })), "Bash …");
