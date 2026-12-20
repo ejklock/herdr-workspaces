@@ -6,7 +6,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, settings, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
 // `layoutOptions` came in Herdr 0.1.21; a named import of it would stop the mod loading on an older Herdr.
 import * as host from "herdr";
-import { visibleAgents, withChatAgents, CHAT_PANES_SHARED, elapsedText, monogram, statusLook, badgeFill, cardTitle, CARD_STYLES, cardStyleFromLayout, liveLine, cardFooter, cardDetailLine } from "./lib.js";
+import { visibleAgents, withChatAgents, CHAT_PANES_SHARED, elapsedText, monogram, statusLook, badgeFill, cardTitle, CARD_STYLES, cardStyleFromLayout, liveLine, cardFooter } from "./lib.js";
 import { followWorkspaceStore } from "./switcher.js";
 import { find, narrow, toggleSidebar } from "./sidebar.js";
 
@@ -45,7 +45,7 @@ const SWEEP_WIDTH = 56;
 const CARD_INSET = 38;
 const sweep = () => ({ from: 0, to: Math.max(0, (shared("sidebar.width") ?? 268) - CARD_INSET - SWEEP_WIDTH), period: 1600, easing: "ease-in-out" });
 // The orb's width, in px, and the turn of a working agent's ring, in ms.
-const ORB = 38;
+const ORB = 30;
 const RING_TURN = 1100;
 const SECTION = { 4: "Needs you", 3: "Done", 2: "Working", 1: "Idle" };
 const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working" };
@@ -204,13 +204,14 @@ export default class Agents extends View {
         .when(l === "└" || l === "├", el => el.border_b(1.5).rounded_bl(6))))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
       .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
-      .child(this.status(t, { status: st }, compact));
+      .child(this.status(t, { status: st }, compact, `row-${k.address}`));
   }
 
-  // compact: a ! for blocked where a header already says "Needs you".
-  status(t, a, compact = false) {
+  // compact: a ! for blocked where a header already says "Needs you". key names the spinner, so the redraw each second
+  // and a row that moves keep its turn going instead of starting it again.
+  status(t, a, compact, key) {
     const color = t[a.status] ?? t.dim;
-    if (a.status === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
+    if (a.status === "working") return svg("mods/workspace-chrome/spinner.svg").id(`status-spin-${key}`).size(12).mx(1).flex_none().text_color(t.working).spin(900);
     if (a.status === "blocked" && compact) return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
     if (a.status === "blocked") return div().flex_none().px(6).h(18).rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).flex().items_center().child("Needs you");
     // Idle: a ring; done: a dot.
@@ -328,7 +329,7 @@ export default class Agents extends View {
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("pane.focus", { pane: a.pane }))
       .child(div().flex_1().min_w(0).whitespace_nowrap().text_right().text_color(t.muted).child(String(i + 1)))
-      .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, a, true)));
+      .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, a, true, `rail-${a.address}`)));
   }
 
   // A small icon button on a card; its click does not reach the card's own click.
@@ -411,21 +412,36 @@ export default class Agents extends View {
   }
 
   // The orb: the agent's logo in a round well inside a ring in the status color. A working agent's ring turns (the spinner
-  // icon's arc over a faint ring); one that waits for the person breathes; a done or idle one is still.
+  // icon's arc over a faint ring); one that waits for the person breathes; a done or idle one is still. The ring and its
+  // arc are named by the agent, so the sidebar's redraw each second and a card that moves keep them turning.
   orb(t, a, color, subs) {
-    const pic = icon(a.program, 20, t.foreground) ?? div().text_size(13).font_bold().text_color(t.foreground).child(monogram(a.program?.name));
-    const ring = svg("mods/workspaces/circle.svg").size(ORB).absolute().inset_0().text_color(color);
+    const pic = icon(a.program, 15, t.foreground) ?? div().text_size(11).font_bold().text_color(t.foreground).child(monogram(a.program?.name));
+    const ring = svg("mods/workspaces/circle.svg").id(`orb-ring-${a.address}`).size(ORB).absolute().inset_0().text_color(color);
     return div().relative().size(ORB).flex_none().flex().items_center().justify_center().rounded_full().bg(t.raised)
       .child(a.status === "working"
         ? ring.opacity(0.28)
         : a.status === "blocked" ? ring.loop("opacity", BREATHE) : ring)
-      .when(a.status === "working", (el) => el.child(svg("mods/workspaces/loader-circle.svg").size(ORB).absolute().inset_0().text_color(color).spin(RING_TURN)))
+      .when(a.status === "working", (el) => el.child(svg("mods/workspaces/loader-circle.svg").id(`orb-spin-${a.address}`).size(ORB).absolute().inset_0().text_color(color).spin(RING_TURN)))
       .child(this.iconCell(a, pic, subs));
   }
 
-  // The orb style: the orb, then the task title, the live line and the space, machine and branch; at the right edge the time in its status, replaced by the actions while the pointer is over the card.
+  // The orb style: the orb, then three lines: the space's name in front with the machine (its icon and name), the task
+  // title, and the live line with the branch at its end; at the right edge the time in its status, replaced by the
+  // actions while the pointer is over the card. The machine and the branch have a largest width, so the space's name
+  // and the live line keep the rest.
   orbCard(t, a, card) {
     const { title, live, branch, elapsed, subs, fold, isPinned } = card;
+    const foot = cardFooter(a.address, branch);
+    const where = h_flex().h(18).gap(6).items_center().min_w(0).overflow_hidden()
+      .child(div().min_w(0).truncate().text_size(13.5).font_semibold().text_color(t.foreground).child(a.space_name || a.program?.name || ""))
+      .child(h_flex().flex_none().max_w(72).gap(3).items_center().text_size(11).text_color(t.dim)
+        .child(svg(`mods/workspace-chrome/${foot.machine.icon}.svg`).size(11).flex_none())
+        .child(div().min_w(0).truncate().child(foot.machine.name)));
+    const liveRow = h_flex().h(15).gap(6).items_center().min_w(0).overflow_hidden().text_size(11.5)
+      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(live))
+      .when(Boolean(foot.branch), (el) => el.child(h_flex().flex_none().max_w(72).gap(3).items_center().text_size(11).text_color(t.dim)
+        .child(svg("mods/workspace-chrome/git-branch.svg").size(11).flex_none())
+        .child(div().min_w(0).truncate().child(foot.branch))));
     const color = t[statusLook(a.status).color] ?? t.muted;
     const hovered = this.hovered === a.address;
     const trailing = h_flex().flex_none().gap(5).items_center()
@@ -436,9 +452,9 @@ export default class Agents extends View {
     return this.cardFrame(t, a, h_flex().h(72).px(10).gap(10).items_center().rounded(8))
       .child(this.orb(t, a, color, subs))
       .child(v_flex().flex_1().min_w(0).gap(1)
-        .child(div().h(18).truncate().text_size(13.5).font_medium().text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(title))
-        .child(div().h(16).truncate().text_size(12).text_color(t.muted).child(live))
-        .child(div().h(15).truncate().text_size(11).text_color(t.dim).child(cardDetailLine(a.space_name, a.address, branch))))
+        .child(where)
+        .child(div().h(16).truncate().text_size(12.5).text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(title))
+        .child(liveRow))
       .child(trailing);
   }
 
@@ -459,7 +475,7 @@ export default class Agents extends View {
       .when(mono !== "", (el) => el.font_family(mono))
       .child(div().min_w(0).truncate().child(live));
     const bar = div().relative().w_full().h(2).flex_none().rounded_full().overflow_hidden().bg(t.border)
-      .when(a.status === "working", (el) => el.child(div().absolute().top(0).left(0).w(SWEEP_WIDTH).h(2).rounded_full().bg(color).loop("left", sweep())));
+      .when(a.status === "working", (el) => el.child(div().absolute().top(0).left(0).w(SWEEP_WIDTH).h(2).rounded_full().bg(color).id(`ag-sweep-${a.address}`).loop("left", sweep())));
     return this.cardFrame(t, a, v_flex().mt(3).mb(3).h(110).p(10).gap(8).rounded(10).border(1).border_color(t.border), t.raised)
       .child(h_flex().h(20).gap(8).items_center().flex_none()
         .when(Boolean(pic), (el) => el.child(this.iconCell(a, pic, subs)))
@@ -546,7 +562,7 @@ export default class Agents extends View {
         .when(byPriority || !open, (el) => el.child(div().text_color(t.dim).child(String(g.members.length))))
         .child(div().flex_1())
         .when(!open, (el) => el
-          .when(!byPriority && top && top !== "idle", (el) => el.child(this.status(t, { status: top }, true)))
+          .when(!byPriority && top && top !== "idle", (el) => el.child(this.status(t, { status: top }, true, `group-${g.id}`)))
           .child(svg("mods/workspace-chrome/chevron-right.svg").size(11).flex_none().text_color(t.dim)));
     };
   }

@@ -54,7 +54,7 @@ PROBE_LOG=/tmp/pane-probe.log
 # The window is 1440x900. The sidebar is 268 px wide; its Agents section is the lower part, with the one card of the
 # agent. CARD_AREA is the sidebar's card list as a crop geometry; the card's own place and the menu's are points in it.
 CARD_AREA=268x200+0+520
-# Where the orb card's actions are (Chat, Terminal and Pin), left of the time and above the card's detail line.
+# Where the orb card's actions are (Chat, Terminal and Pin), left of the time and above the card's live line.
 ACTIONS_AREA=62x28+170+563
 # The activity card's bar, along the card's bottom edge.
 BAR_AREA=230x4+19+639
