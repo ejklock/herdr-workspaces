@@ -348,12 +348,13 @@ now_ms() {
 
 # chat_area <png>: the geometry of the chat in a shot: right of the sidebar, below the pane's header and the chat's
 # header (whose status dot pulses), above the toasts that come up in the window's bottom right corner, and left of the
-# scrollbar, which shows only just after a scroll.
+# pane's right margin, where the scrollbar shows just after a scroll and the running pill floats while the agent works
+# (its time moves each second and it fades five seconds after the turn ends; running_pill_* check it on its own).
 chat_area() {
   local width height
   width=$(identify -format %w "$1")
   height=$(identify -format %h "$1")
-  echo "$((width * 75 / 100))x$((height * 70 / 100))+$((width * 22 / 100))+$((height * 15 / 100))"
+  echo "$((width * 64 / 100))x$((height * 70 / 100))+$((width * 22 / 100))+$((height * 15 / 100))"
 }
 
 # chat_differs <png> <png>: how many pixels of the chat differ between two shots (3% colour tolerance).
@@ -966,6 +967,101 @@ card_shot() {
   echo "shot: $(basename "$1")"
 }
 
+# --- The running pill. While the agent works a pill floats at the chat pane's bottom right, above the input card and
+# right of the conversation's column (Medium): a turning ring, "Working" and the turn's time; once the turn ends it says
+# Done for five seconds and fades. PILL_AREA is that corner of the 1440x900 window, where nothing else is drawn: the
+# pill changes at least PILL_PIXELS of it, and the corner without the pill differs from another such shot by at most
+# PILL_NOISE.
+PILL_AREA="175x170+1240+556"
+PILL_PIXELS=300
+PILL_NOISE=40
+
+# pill_pixels <png> <png>: how many pixels of the pill's corner differ between two shots (5% colour tolerance).
+pill_pixels() {
+  local answer
+  answer=$(compare -metric AE -fuzz 5% "$1[$PILL_AREA]" "$2[$PILL_AREA]" null: 2>&1 || true)
+  echo "${answer%%[ .]*}"
+}
+
+# running_pill_working <shot without the pill> <shot while the agent works>: the pill shows while the agent works.
+running_pill_working() {
+  local shown
+  shown=$(pill_pixels "$1" "$2")
+  if [ "$shown" -lt "$PILL_PIXELS" ]; then
+    echo "the chat drew no running pill while the agent worked: its corner differs in $shown pixels from the idle chat (at least $PILL_PIXELS)" >&2
+    exit 1
+  fi
+  echo "pill: shown while the agent works ($shown pixels of its corner differ from the idle chat, $(basename "$2"))"
+}
+
+# running_pill_done <terminal> <shot without the pill> <shot prefix> <transcript>: a held turn on the terminal, ended by a message
+# sent with hc send; the pill shows while it runs, says Done once the turn ends, and is gone some five seconds later.
+# agents() names no row for a terminal parked behind its chat pane, so the shots alone tell the states apart: the Working
+# pill moves (its ring turns, its time counts), the Done pill holds still. A turn shorter than a status poll would never
+# be seen working, and a Done the chat did not see arrive is not shown, so the turn is held until the ending message.
+# Every turn ends with the same reply, so once the pill is gone the corner is as it was before the turn.
+running_pill_done() {
+  local terminal=$1 reference=$2 prefix=$3 start now shown still=0 done_at gone_at moving=0
+  local shot=/tmp/pill-now.png previous=/tmp/pill-previous.png
+  hc send "$terminal" -- "$HELD_PROMPT" > /dev/null
+  start=$(now_ms)
+  $H shot "$previous" > /dev/null
+  while [ "$moving" -lt 2 ]; do
+    sleep 0.3
+    $H shot "$shot" > /dev/null
+    shown=$(pill_pixels "$reference" "$shot")
+    if [ "$shown" -ge "$PILL_PIXELS" ] && [ "$(pill_pixels "$previous" "$shot")" -gt "$PILL_NOISE" ]; then moving=$((moving + 1)); else moving=0; fi
+    cp "$shot" "$previous"
+    if [ $(($(now_ms) - start)) -gt 60000 ]; then
+      echo "the pill's corner never moved while the held turn ran, within 60 s of its send ($shown pixels from the chat before the turn)" >&2
+      exit 1
+    fi
+  done
+  cp "$shot" "$SHOTS/$prefix-working.png"
+  echo "shot: $prefix-working.png (the corner moved over 3 shots while the held turn ran)"
+  hc send "$terminal" -- "$ENDING_TEXT" > /dev/null
+  wait_for "Claude Code's transcript to hold the message that ends the held turn" 60 grep -qF -- "$ENDING_TEXT" "$4" || { echo "the transcript holds no line with the message that ends the held turn" >&2; exit 1; }
+  start=$(now_ms)
+  while :; do
+    sleep 0.3
+    $H shot "$shot" > /dev/null
+    now=$(now_ms)
+    shown=$(pill_pixels "$reference" "$shot")
+    if [ "$shown" -ge "$PILL_PIXELS" ] && [ "$(pill_pixels "$previous" "$shot")" -le "$PILL_NOISE" ]; then
+      still=$((still + 1))
+      [ "$still" -eq 1 ] && done_at=$now
+    else
+      still=0
+    fi
+    cp "$shot" "$previous"
+    # The Working pill's time changes each second, so a corner that holds still for over 1.5 s holds the Done pill.
+    [ "$still" -ge 3 ] && [ $((now - done_at)) -gt 1500 ] && break
+    if [ $((now - start)) -gt 60000 ]; then
+      echo "the pill never held still as Done within 60 s of the ending message ($shown pixels from the chat before the turn)" >&2
+      exit 1
+    fi
+  done
+  cp "$shot" "$SHOTS/$prefix-done.png"
+  echo "shot: $prefix-done.png (the pill held still for $((now - done_at)) ms over $((still + 1)) shots, $shown pixels from the chat before the turn)"
+  while :; do
+    sleep 0.3
+    $H shot "$shot" > /dev/null
+    now=$(now_ms)
+    if [ "$(pill_pixels "$reference" "$shot")" -le "$PILL_NOISE" ]; then gone_at=$now; break; fi
+    if [ $((now - done_at)) -gt 12000 ]; then
+      echo "the running pill still showed $((now - done_at)) ms after the Done shot (it fades 5 s after the turn ends)" >&2
+      exit 1
+    fi
+  done
+  cp "$shot" "$SHOTS/$prefix-gone.png"
+  echo "shot: $prefix-gone.png"
+  if [ $((gone_at - done_at)) -lt 2500 ]; then
+    echo "the running pill was gone $((gone_at - done_at)) ms after the Done shot, well before its 5 s" >&2
+    exit 1
+  fi
+  echo "pill: said Done, then its corner was back as before the turn $((gone_at - done_at)) ms after the Done shot (it fades 5 s after the chat saw the turn end)"
+}
+
 # user_texts <transcript>: the text of each user line of Claude Code's transcript, as a JSON list.
 user_texts() {
   node -e '
@@ -987,8 +1083,13 @@ user_message_count_is() {
 }
 
 # card_button <name> [seconds]: the box of the one button of that name in the accessibility tree, or why there is not one.
-# The app's tree goes empty for ten seconds or so at times, so a wait is long.
+# The app's tree goes empty for ten seconds or so at times, so a wait is long. At times one lookup's tree stays empty
+# (only the window's main, herdr-app and Herdr nodes) for its whole wait, so a failed lookup is tried once more, after
+# a short pause, from a new connection to the bus.
 card_button() {
+  timeout 90 python3 /agents/atspi.py find "$1" "${2:-60}" && return 0
+  echo "card: the lookup of the $1 button found an empty tree; trying once more" >&2
+  sleep 2
   timeout 90 python3 /agents/atspi.py find "$1" "${2:-60}"
 }
 
@@ -1099,6 +1200,7 @@ if ! wait_for "the card to show Stop while the agent works" 90 card_button "Stop
   exit 1
 fi
 card_shot "$SHOTS/card-working.png"
+running_pill_working "$SHOTS/card-idle.png" "$SHOTS/card-working.png"
 timeout 90 python3 /agents/atspi.py press "Stop" 60
 if ! wait_for "Claude Code's transcript to record the interrupt" 60 grep -q 'Request interrupted by user' "$SECOND"; then
   echo "the transcript holds no interrupt after Stop was pressed" >&2
@@ -1150,6 +1252,41 @@ if [ "$SWAP_IN_PIXELS" = true ]; then
   fi
   echo "card: the button reads as Send again: $SEND_LOOKS_IDLE pixels differ from the idle card and $STOP_GONE from the card while the agent worked"
 fi
+
+# interrupts_above <transcript> <n>: true once the transcript records more than n interrupts.
+interrupts_above() {
+  [ "$(grep -c 'Request interrupted by user' "$1" || true)" -gt "$2" ]
+}
+
+# esc_interrupts <transcript>: with the agent working in the main conversation and nothing else for Esc to do (no menu,
+# no highlight, no sub-agent shown), Esc in the chat interrupts the turn as the card's Stop does: the transcript records
+# one more interrupt. The card's status line and the pill say "Esc interrupt" meanwhile (card-esc-hint.png). The field
+# gets the keyboard by a click, since pressing Stop through the tree took it to the button.
+esc_interrupts() {
+  local before
+  before=$(grep -c 'Request interrupted by user' "$1" || true)
+  at_chat 565 782
+  sleep 0.3
+  xdotool click 1
+  at_chat $((WINDOW_W / 2)) 300
+  sleep 0.5
+  xdotool type --delay 40 -- "$HELD_PROMPT"
+  xdotool key Return
+  if ! wait_for "the card to show Stop while the held turn works again" 90 card_button "Stop" 1; then
+    echo "the card never showed Stop for the second held turn" >&2
+    exit 1
+  fi
+  sleep 1.5
+  card_shot "$SHOTS/card-esc-hint.png"
+  xdotool key Escape
+  if ! wait_for "Claude Code's transcript to record the interrupt Esc made" 60 interrupts_above "$1" "$before"; then
+    echo "Esc in the chat did not interrupt the working agent: the transcript holds $(grep -c 'Request interrupted by user' "$1" || true) interrupts, as before it" >&2
+    exit 1
+  fi
+  echo "transcript: Esc in the chat interrupted the working agent, as Stop does ($before interrupts before it)"
+  wait_for "the card to show Send again after Esc" 30 send_is_back || echo "card: the tree did not show Send again within 30 s of the Esc (the transcript proves the interrupt)"
+}
+esc_interrupts "$SECOND"
 
 # press_card_button <label> <button name> <x> <y>: the button is found by its name and pressed through the tree, as a screen
 # reader does (the tree goes empty for ten seconds or so at times, and at others for minutes after a press, so the wait is
@@ -2596,6 +2733,7 @@ app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
 sleep 1.5
 settled_shot "$SHOTS/dark-claude-chat.png"
 echo "shot: dark-claude-chat.png"
+running_pill_done "$CLAUDE_T" "$SHOTS/dark-claude-chat.png" dark-pill "$SECOND"
 choose_appearance Light settings-appearance-subagents-light-done
 sleep 1
 app_do tab.select "{\"id\":\"$SUB_TAB\"}" > /dev/null

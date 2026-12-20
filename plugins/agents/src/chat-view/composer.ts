@@ -712,12 +712,35 @@ export class Composer {
       this.queueDraft(terminal, entry);
       return;
     }
+    await this.inFlightWith(terminal, entry, () => card.button === "stop" ? this.stopTurn(terminal) : this.sendDraft(terminal, entry, card.shell ? shellPrefix : undefined, shown, policy));
+  }
+
+  /**
+   * Interrupts the agent's turn for Esc, as the card's Stop button does, whatever the field holds; the draft stays. Does
+   * nothing unless the agent works, or while a press of the card is in flight.
+   *
+   * @param {string} terminal - The terminal's address.
+   * @param {Status | undefined} status - The agent's status; undefined when it reports none.
+   * @returns {Promise<void>} Settles when the interrupt has ended; never rejects.
+   */
+  async interrupt(terminal: string, status: Status | undefined): Promise<void> {
+    if (status !== "working" || this.inFlight.has(terminal)) return;
+    await this.inFlightWith(terminal, this.entry(terminal), () => this.stopTurn(terminal));
+  }
+
+  /** Stops the agent's turn: what Stop and Esc both run. */
+  private stopTurn(terminal: string): Promise<string | undefined> {
+    return this.run(["interrupt", terminal]);
+  }
+
+  /** Runs one press with the terminal marked in flight, and records its failure, if any, on the card. */
+  private async inFlightWith(terminal: string, entry: Entry, act: () => Promise<string | undefined>): Promise<void> {
     this.inFlight.set(terminal, { queued: undefined, issuedAt: undefined });
     entry.error = undefined;
     let failure: string | undefined;
     try {
       this.deps.changed();
-      failure = card.button === "stop" ? await this.run(["interrupt", terminal]) : await this.sendDraft(terminal, entry, card.shell ? shellPrefix : undefined, shown, policy);
+      failure = await act();
     } catch (error) {
       failure = thrownReason(error);
     } finally {

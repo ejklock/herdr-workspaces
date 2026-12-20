@@ -1,0 +1,112 @@
+// What the pill at the chat pane's bottom right says about the agent now: Working with the turn's time and the running
+// sub-agents, Needs you with the turn's time, or Done with the turn's total time for a few seconds after the chat saw
+// the turn end. Idle, or a turn already done when the chat opened, draws no pill. Pure: the view passes in the status,
+// the turn's times and the clock, and draws what this answers.
+import type { Status } from "./state.ts";
+
+/** How long the pill keeps saying Done after the chat saw the turn end, in milliseconds; then it fades out. */
+export const DONE_SHOWN_MS = 5000;
+
+/** What the view knows when it draws the pill. */
+export type PillInput = {
+  /** The agent's status; undefined when it reports none. */
+  status: Status | undefined;
+  /** When the newest turn started, in milliseconds; null when no line of it says. */
+  startedAt: number | null;
+  /** When the newest turn's last line was written, in milliseconds; null when no line says. */
+  endedAt: number | null;
+  /** This computer's clock, in milliseconds. */
+  now: number;
+  /** When the chat saw the status turn to done; undefined when it has not seen that happen. */
+  doneSince: number | undefined;
+  /** How many sub-agents run now. */
+  running: number;
+  /** Whether the next Esc would interrupt the agent (see `escape-key.ts`). */
+  escInterrupts: boolean;
+};
+
+/**
+ * The pill to draw: nothing, or its kind, its words, the turn's time, the running sub-agents, the key hint ("Esc
+ * interrupt" while the next Esc would interrupt the working agent) and whether it shows.
+ */
+export type PillView =
+  | { kind: "hidden" }
+  | { kind: "working" | "blocked" | "done"; label: string; time: string | undefined; subAgents: string | undefined; hint: string | undefined; visible: boolean };
+
+/** The key hint the pill and the card show while the next Esc would interrupt the agent. */
+export const ESC_HINT = "Esc interrupt";
+
+/** The status change the chat sees between two draws, and the stamp it holds. */
+export type DoneSeen = { before: Status | undefined; now: Status | undefined; at: number; since: number | undefined };
+
+const SECOND = 1000;
+const MINUTE = 60;
+const HOUR = 3600;
+
+/**
+ * A turn's time as the pill writes it: "42s", "1m 12s", "1h 5m". A negative span, from an agent's clock that runs
+ * ahead of this computer's, reads as nothing.
+ *
+ * @param {number} milliseconds - The span to write.
+ * @returns {string} The span in seconds, minutes and seconds, or hours and minutes.
+ */
+export function turnTime(milliseconds: number): string {
+  const seconds = Math.max(0, Math.floor(milliseconds / SECOND));
+  if (seconds < MINUTE) return `${seconds}s`;
+  if (seconds < HOUR) return `${Math.floor(seconds / MINUTE)}m ${seconds % MINUTE}s`;
+  return `${Math.floor(seconds / HOUR)}h ${Math.floor((seconds % HOUR) / MINUTE)}m`;
+}
+
+/**
+ * The running sub-agents as the pill names them.
+ *
+ * @param {number} running - How many sub-agents run now.
+ * @returns {string | undefined} "1 sub-agent" or "N sub-agents"; undefined while none runs.
+ */
+function subAgentsLabel(running: number): string | undefined {
+  if (running <= 0) return undefined;
+  return running === 1 ? "1 sub-agent" : `${running} sub-agents`;
+}
+
+/**
+ * The time since the turn started, while it runs.
+ *
+ * @param {PillInput} input - What the view knows.
+ * @returns {string | undefined} The time; undefined when no line says when the turn started.
+ */
+export function runningTime(input: Pick<PillInput, "startedAt" | "now">): string | undefined {
+  return input.startedAt === null ? undefined : turnTime(input.now - input.startedAt);
+}
+
+/**
+ * What the pill shows for the agent's status and the newest turn.
+ *
+ * @param {PillInput} input - What the view knows.
+ * @returns {PillView} The pill: hidden while the agent is idle, says nothing, or was done before the chat looked;
+ *   otherwise its kind and words, shown, or kept with its words while it fades once Done has shown for five seconds.
+ */
+export function pillView(input: PillInput): PillView {
+  const { status } = input;
+  if (status === "working") {
+    const hint = input.escInterrupts ? ESC_HINT : undefined;
+    return { kind: "working", label: "Working", time: runningTime(input), subAgents: subAgentsLabel(input.running), hint, visible: true };
+  }
+  if (status === "blocked") return { kind: "blocked", label: "Needs you", time: runningTime(input), subAgents: undefined, hint: undefined, visible: true };
+  if (status !== "done" || input.doneSince === undefined) return { kind: "hidden" };
+  const time = input.startedAt === null || input.endedAt === null ? undefined : turnTime(input.endedAt - input.startedAt);
+  return { kind: "done", label: "Done", time, subAgents: undefined, hint: undefined, visible: input.now - input.doneSince < DONE_SHOWN_MS };
+}
+
+/**
+ * The moment the chat saw the turn end: stamped when the status turns to done from working or needs you, kept while it
+ * stays done, and cleared on any other status. A done the chat finds when it first looks is not stamped, so opening
+ * the chat on an old turn shows no Done.
+ *
+ * @param {DoneSeen} seen - The status at the last draw, the status now, the clock and the stamp held.
+ * @returns {number | undefined} The stamp to hold; undefined while the status is not a done the chat saw arrive.
+ */
+export function doneSeenAt(seen: DoneSeen): number | undefined {
+  if (seen.now !== "done") return undefined;
+  if (seen.before === "done") return seen.since;
+  return seen.before === "working" || seen.before === "blocked" ? seen.at : undefined;
+}

@@ -138,6 +138,20 @@ describe("what a press runs", () => {
     assert.deepEqual(calls, [["interrupt", "t1"]]);
   });
 
+  it("interrupts the working agent's turn for Esc as Stop does, keeping a draft the field holds", async () => {
+    const { composer, calls } = setup();
+    composer.edit("t1", "hi");
+    await composer.interrupt("t1", "working");
+    assert.deepEqual(calls, [["interrupt", "t1"]]);
+    assert.equal(composer.draft("t1"), "hi");
+  });
+
+  it("interrupts nothing for Esc while the agent does not work", async () => {
+    const { composer, calls } = setup();
+    for (const status of ["idle", "done", "blocked", undefined] as const) await composer.interrupt("t1", status);
+    assert.deepEqual(calls, []);
+  });
+
   it("sends the draft to the terminal for Send, whether the agent is idle or working", async () => {
     const { composer, calls } = setup();
     composer.edit("t1", "hi");
