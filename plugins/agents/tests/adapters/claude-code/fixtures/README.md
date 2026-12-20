@@ -40,3 +40,10 @@
   `<session>/subagents/agent-<id>.jsonl`: every line marked `isSidechain` with the parent's `sessionId` and its
   `agentId`, the prompt the main agent gave it, its `Bash` call of `sleep 10`, the result and its final text. The same
   lines are left out and cut as in the parent's.
+- `request-*.txt` are Claude Code 2.1.351 screens read with `hc read` in the `requests` mode of the same harness
+  (`sh test/agents/run.sh requests`, script `test/agents/requests-proof.sh`), one file per step of a case named in the
+  file: the case (`questions`, `single`, `own`, `permission`, `denied`, `plan`), the step number and the key pressed
+  before the read (`open` is the dialog as it first shows, `after` the screen once the answers went in). The fake model
+  server asks the questions with `AskUserQuestion`, the permission and the denial with a `Bash` call under
+  `--permission-mode default`, and the plan with `ExitPlanMode` under `--permission-mode plan`. Each holds only the
+  container's working folder and the harness's own prompts (checked with `grep`).

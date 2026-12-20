@@ -1,0 +1,42 @@
+
+ ▐▛███▛█   Claude Code v2.1.351
+▝▜██████▀  Opus 5.5 · API Usage Billing
+ ▝▝   ▝▝   /work
+
+
+❯ Ask me one question about the color.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Color
+
+  Which color should the badge be?
+  ❯ 1. Red
+       Like a warning
+    2. Green
+       Like a pass
+    3. Blue
+       Like a link
+    4. Type something else
+
+  ↑/↓ to navigate · enter to select · esc to cancel
