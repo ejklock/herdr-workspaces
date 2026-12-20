@@ -60,17 +60,22 @@ export type AgentRequest =
     }
   | {
       kind: "permission";
-      /** What the agent asks to use, as it names it ("Bash command"). */
+      /** What the agent asks to use, as it names it ("Bash command"), or the heading of a dialog that asks about no tool. */
       title: string;
       /** What the call is for, in the agent's words; undefined when it says nothing. */
       detail: string | undefined;
-      /** The command, file or address the call acts on, one line per entry. */
+      /** The command, file or address the call acts on, one line per entry; empty when the dialog names none. */
       subject: readonly string[];
-      /** What the agent asks ("Do you want to proceed?"). */
+      /** What the agent asks ("Do you want to proceed?"); empty when the dialog asks nothing apart from its title. */
       question: string;
       options: readonly RequestOption[];
       cursor: number | undefined;
       same: string;
+      /**
+       * The keys that pick each option, by index, when the agent names a key per choice instead of numbering its
+       * options; undefined when the options are numbered. Only the adapter reads it.
+       */
+      keyed?: readonly (readonly string[])[];
     };
 
 /**
