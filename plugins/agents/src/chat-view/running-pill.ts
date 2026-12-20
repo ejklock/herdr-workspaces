@@ -1,6 +1,6 @@
-// What the pill at the chat pane's bottom right says about the agent now: Working with the turn's time and the running
-// sub-agents, Needs you with the turn's time, or Done with the turn's total time for a few seconds after the chat saw
-// the turn end, whether Herdr then reports it done or idle. An idle agent whose turn the chat did not see end, or a turn
+// What the mark at the chat pane's bottom right shows about the agent now: Working, Needs you, or Done for a few seconds
+// after the chat saw the turn end, whether Herdr then reports it done or idle. The view draws only the kind's mark; the
+// words, the turn's time, the sub-agents and the key hint stay in the model and its tests. An idle agent whose turn the chat did not see end, or a turn
 // already ended when the chat opened, draws no pill. Pure: the view passes in the status,
 // the turn's times and the clock, and draws what this answers.
 import type { Status } from "./state.ts";
@@ -27,14 +27,14 @@ export type PillInput = {
 };
 
 /**
- * The pill to draw: nothing, or its kind, its words, the turn's time, the running sub-agents, the key hint ("Esc
- * interrupt" while the next Esc would interrupt the working agent) and whether it shows.
+ * The pill to draw: nothing, or its kind (whose mark the view draws), its words, the turn's time, the running
+ * sub-agents, the key hint ("Esc interrupt" while the next Esc would interrupt the working agent) and whether it shows.
  */
 export type PillView =
   | { kind: "hidden" }
   | { kind: "working" | "blocked" | "done"; label: string; time: string | undefined; subAgents: string | undefined; hint: string | undefined; visible: boolean };
 
-/** The key hint the pill and the card show while the next Esc would interrupt the agent. */
+/** The key hint the card's status line shows while the next Esc would interrupt the agent. */
 export const ESC_HINT = "Esc interrupt";
 
 /** The status change the chat sees between two draws, and the stamp it holds. */
@@ -85,7 +85,7 @@ export function runningTime(input: Pick<PillInput, "startedAt" | "now">): string
  * @param {PillInput} input - What the view knows.
  * @returns {PillView} The pill: hidden while the agent is idle with no ended turn seen, says nothing, or ended its turn
  *   before the chat looked;
- *   otherwise its kind and words, shown, or kept with its words while it fades once Done has shown for five seconds.
+ *   otherwise its kind and words, shown, or kept while it fades once Done has shown for five seconds.
  */
 export function pillView(input: PillInput): PillView {
   const { status } = input;
