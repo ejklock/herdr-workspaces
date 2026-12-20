@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { DONE_SHOWN_MS, doneSeenAt, pillView, turnTime, type PillInput, type PillView } from "../../src/chat-view/running-pill.ts";
+import { conversationEndSpacer, DONE_SHOWN_MS, doneSeenAt, PILL_BOX, pillView, turnTime, type PillInput, type PillView } from "../../src/chat-view/running-pill.ts";
 
 /** The pill for this input, which the case expects to be drawn. */
 function drawn(input: PillInput): Exclude<PillView, { kind: "hidden" }> {
@@ -156,5 +156,20 @@ describe("the pill's Esc hint", () => {
 
   it("says nothing of Esc once the turn is done", () => {
     assert.equal(drawn({ ...base, status: "done", endedAt: 40_000, doneSince: 42_000, escInterrupts: true }).hint, undefined);
+  });
+});
+
+// The conversation ends in a spacer that the chat scrolls into view when it follows the newest turn, so the last row
+// stops above the pill at every width instead of under it. The spacer stays when the pill is hidden, so nothing moves as
+// the pill shows or fades.
+
+describe("the spacer at the conversation's end", () => {
+  it("puts the last row above the pill's top edge, with a gap, when the spacer is scrolled to the bottom", () => {
+    const gapAbove = 24;
+    assert.ok(gapAbove + conversationEndSpacer(gapAbove) >= PILL_BOX.inset + PILL_BOX.height + 8);
+  });
+
+  it("is one pixel tall when the gap above it already clears the pill", () => {
+    assert.equal(conversationEndSpacer(200), 1);
   });
 });
