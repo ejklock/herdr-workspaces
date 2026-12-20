@@ -2060,12 +2060,15 @@ echo "chat: the terminal's look came back ($BACK_CHANGED pixels differ from befo
 # the conversation look. Small, Medium and Full are each chosen there, kept in settings.json, and must move the column's
 # left edge at once: further right at Small, further left at Full than at Medium. Then the same three in the dark theme,
 # chosen through Settings > Look > Appearance, and back to the light theme and Medium. The dialog's corner is read once,
-# in the light theme, whose dialog is white; the buttons sit at offsets from it (Herdr 0.1.21). The width's row and the
-# Appearance row below it follow the height of the option's description, so each is found by clicking down a short range
-# of rows, away from every other control, until the choice shows.
+# in the light theme, whose dialog is white; the buttons sit at offsets from it (Herdr 0.1.21). The width's row follows
+# the height of the option's description, so it is found by clicking down a short range of rows, away from every other
+# control, until the choice shows; the Appearance row is found from the pixels (see find_appearance).
 echo "=== chat: width"
 WIDTH_ROW_TRIES="327 319 335 311 343 303 351 359"
-APPEARANCE_ROW_TRIES="596 588 604 580 612 572 620 564"
+# Where Appearance was found: the wheel notches that bring it into the dialog's view and its row there (see
+# find_appearance), measured once in the light dialog and reused in the dark one, whose layout is the same.
+APPEARANCE_NOTCHES=""
+APPEARANCE_ROW=""
 # A spot of the dialog's own background, left under its sections, that turns dark with the theme.
 DIALOG_BACK_AT="100 450"
 DIALOG_TOP=""
@@ -2146,16 +2149,70 @@ choose_chat_width() {
   close_look
 }
 
-# choose_appearance <Dark|Light> <shot name>: chooses the theme in Settings > Look > Appearance.
+# appearance_y <png> <x> <from y> <to y>: where the Appearance row's buttons are in a shot of Settings > Look, found from
+# the pixels and not from the options above it, whose number varies. Down the column x, which crosses the first preview
+# of "Other layouts", that preview is the last dark block of 40 to 70 px (the Workspaces layout's own preview above it is
+# 85 px); the Theme section's Appearance row follows 117 px below its bottom edge (Herdr 0.1.21). Prints that y, or
+# nothing when no such block lies between the two ys.
+appearance_y() {
+  convert "$1" -alpha off -crop "1x$(($4 - $3))+$2+$3" +repage -colorspace gray -depth 8 txt:- 2> /dev/null |
+    awk -F'[ ,:()]+' -v from="$3" '
+      NR > 1 {
+        y = $2 + from; dark = $3 < 90
+        if (dark && !run) { start = y; run = 1 }
+        if (!dark && run) { if (y - start >= 40 && y - start <= 70) last = y - 1; run = 0 }
+      }
+      END { if (last != "") print last + 117 }'
+}
+
+# scroll_look <notches>: turns the wheel down that many notches over the open dialog's content.
+scroll_look() {
+  at_chat $((DIALOG_LEFT + 500)) $((DIALOG_TOP + 300))
+  for _ in $(seq "$1"); do
+    xdotool click 5
+    sleep 0.15
+  done
+  [ "$1" -gt 0 ] && sleep 0.5
+  return 0
+}
+
+# find_appearance <shot name>: in the open, light dialog, turns the wheel one notch at a time until the Appearance row is
+# in view, at least 40 px inside the dialog's top and bottom edges (the dialog is about 620 px tall at any window height,
+# so with enough options above it Appearance starts below the fold); sets APPEARANCE_NOTCHES and APPEARANCE_ROW.
+find_appearance() {
+  local notches y bottom
+  bottom=$(convert "$SHOTS/$1.png" -alpha off -crop "1x$((TALL_H - DIALOG_TOP))+$((DIALOG_LEFT + 450))+$DIALOG_TOP" +repage -colorspace gray -depth 8 txt:- 2> /dev/null |
+    awk -F'[ ,:()]+' -v top="$DIALOG_TOP" 'NR > 1 && $3 >= 250 { last = $2 + top } END { print last }')
+  for notches in $(seq 0 12); do
+    [ "$notches" -gt 0 ] && scroll_look 1
+    $H shot /tmp/appearance-probe.png > /dev/null
+    y=$(appearance_y /tmp/appearance-probe.png $((DIALOG_LEFT + 245)) $((DIALOG_TOP + 10)) "$bottom")
+    if [ -n "$y" ] && [ "$y" -ge $((DIALOG_TOP + 40)) ] && [ "$y" -le $((bottom - 40)) ]; then
+      APPEARANCE_NOTCHES=$notches
+      APPEARANCE_ROW=$((y - DIALOG_TOP))
+      return 0
+    fi
+  done
+  echo "Settings > Look: no Appearance row came into view in 12 wheel notches (the dialog's bottom at ${bottom:-?})" >&2
+  return 1
+}
+
+# choose_appearance <Dark|Light> <shot name>: chooses the theme in Settings > Look > Appearance. The row is found from the
+# pixels the first time (in the light dialog) and reached again by the same wheel notches after that.
 choose_appearance() {
-  local x
+  local x row
   # The buttons' centres in the Appearance row: System, Light, Dark.
   case $1 in Light) x=748 ;; *) x=804 ;; esac
   open_look "$2"
-  APPEARANCE_ROW_TRIES=$(click_down "$x" "$APPEARANCE_ROW_TRIES" "the $1 appearance" dialog_is "$(echo "$1" | tr 'DL' 'dl')") || exit 1
+  if [ -z "$APPEARANCE_ROW" ]; then
+    find_appearance "$2" || exit 1
+  else
+    scroll_look "$APPEARANCE_NOTCHES"
+  fi
+  row=$(click_down "$x" "$APPEARANCE_ROW $((APPEARANCE_ROW - 6)) $((APPEARANCE_ROW + 6))" "the $1 appearance" dialog_is "$(echo "$1" | tr 'DL' 'dl')") || exit 1
   sleep 0.5
   $H shot "$SHOTS/$2-chosen.png" > /dev/null
-  echo "shot: $2-chosen.png (Appearance at row $APPEARANCE_ROW_TRIES below the dialog's top)"
+  echo "shot: $2-chosen.png (Appearance at row $row below the dialog's top after $APPEARANCE_NOTCHES wheel notches)"
   close_look
 }
 

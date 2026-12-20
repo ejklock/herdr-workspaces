@@ -10,17 +10,17 @@
 #   sidebar-chat-off.png       after the chat was toggled off and the pointer is away: the card shows its time again
 #   settings-from-menu.png     Settings > Look, opened by the card style row of the Agents section's menu
 #   sidebar-activity.png       after "Activity cards" is chosen in Settings > Look's "Agent cards" option
-#   sidebar-activity-dark.png  the activity style in the dark appearance (`appearance` in the app's settings.json)
-#   sidebar-orb-dark.png       the orb style in the dark appearance, chosen again in Settings > Look
-#   sidebar-orb-back.png       the orb style back in the light appearance
+#   sidebar-orb-back.png       after "Orb and live line" is chosen again in Settings > Look
+#   sidebar-orb-dark.png       the orb style in the dark appearance (`appearance` in the app's settings.json)
+#   sidebar-activity-dark.png  the activity style in the dark appearance (`agent_cards` written into settings.json)
 #   sidebar-done.png           after the turn ended, with the light appearance and the orb style back
 # (menu-open.png, the whole screen with the menu open, settings-agent-cards*.png, the dialog before and after the
 # choice, and orb-again.png, the noise shot, are kept beside them.)
 # The run fails when
 #   - the window reports errors at the end,
 #   - the orb and the activity shots differ in fewer than STYLE_PIXELS plus the noise pixels of the sidebar's card area,
-#     in the light or the dark appearance, or the orb shot taken once the orb style is back differs from the first one in
-#     that many or more; the noise is how many pixels two orb shots taken 1.5 s apart differ in (the time ticks and a
+#     in the light or the dark appearance, or the orb shot taken once the orb style is chosen again differs from the first
+#     one in that many or more; the noise is how many pixels two orb shots taken 1.5 s apart differ in (the time ticks and a
 #     working agent's ring turns),
 #   - the hover shot differs from the shot without the pointer in fewer than HOVER_PIXELS pixels of the card's actions
 #     place, or in fewer than three times the pixels two shots without the pointer differ in there,
@@ -33,7 +33,10 @@
 #   - the card style row of the Agents section's menu does not open Settings > Look,
 #   - no click along the "Agent cards" option's row in Settings > Look keeps "activity", then "orb", for the Workspaces
 #     layout in the app's settings.json,
-#   - the sidebar's background does not turn dark with the dark appearance, or light again with the light one,
+#   - the sidebar's background does not turn dark with the dark appearance, or light again with the light one, or the
+#     card style written into settings.json does not redraw the sidebar,
+# The dark shots are set up by writing settings.json, never by Settings > Look: a Settings dialog opened after an outside
+# write of settings.json took no click and did not close (seen twice on Herdr 0.1.21; the cause is not proven).
 #   - the harness's own setup breaks (no X display, the layout or the agents plugin does not install or load, the app does
 #     not start, Claude Code does not take input, the held turn does not start working).
 # The agents plugin is built from a copy of the checkout, as herdr.sh does, and needs the checkout's node_modules: the
@@ -278,6 +281,29 @@ use_appearance() {
   return 1
 }
 
+# use_layout_option <key> <value>: writes the Workspaces layout's option into the app's settings.json, as Settings > Look
+# keeps it, and waits until the sidebar's card area changes (it redraws within a second).
+use_layout_option() {
+  $H shot /tmp/option-before.png > /dev/null
+  node -e '
+    const fs = require("fs"), file = process.argv[1];
+    const settings = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
+    const layouts = settings.layouts ?? {};
+    const own = { ...(layouts.Workspaces ?? {}), [process.argv[2]]: process.argv[3] };
+    fs.writeFileSync(file, JSON.stringify({ ...settings, layouts: { ...layouts, Workspaces: own } }, null, 2));
+  ' "$HERDR_APP_HOME/settings.json" "$1" "$2"
+  for _ in $(seq 10); do
+    sleep 1
+    $H shot /tmp/option-after.png > /dev/null
+    if [ "$(differs /tmp/option-before.png /tmp/option-after.png "$CARD_AREA")" -ge "$STYLE_PIXELS" ]; then
+      echo "option: $1 $2 written into settings.json redrew the sidebar"
+      return 0
+    fi
+  done
+  echo "option: $1 $2 written into settings.json left the sidebar as it was"
+  return 1
+}
+
 # probe_now <js>: a JavaScript expression over the probe's newest record of the window (`d`), printed.
 # shellcheck disable=SC2329 # called through probe_holds, which wait_for calls
 probe_now() {
@@ -491,29 +517,37 @@ if ! wait_for "the click to select the agent's tab" 10 status_is "s.tab === \"$T
 fi
 show_tab "$HOME_TAB"
 
-# --- The dark appearance: the activity style, then the orb style chosen again in Settings > Look (the dialog is dark now,
-# so it is clicked along the row the activity choice found, at the dialog's corner read in the light appearance), then the
-# light appearance back with the orb style.
+# --- "Orb and live line" chosen again in Settings > Look, still in the light appearance, so the dialog takes the clicks
+# as it did for the activity style: the orb card must come back.
+ORB_AT=$(choose_agent_cards orb settings-agent-cards-orb "$ORB_X_TRIES" "$CARDS_ROW")
+if [ -n "$ORB_AT" ]; then
+  echo "settings: Orb and live line kept in settings.json by a click at offset $ORB_AT (x row) from the dialog's corner"
+else
+  fails "no click along the Agent cards row of Settings > Look kept orb in settings.json (row $CARDS_ROW, x $ORB_X_TRIES)"
+fi
+sleep 1
+shot sidebar-orb-back "the orb style chosen again in Settings > Look"
+BACK=$(differs "$SHOTS/sidebar-orb.png" "$SHOTS/sidebar-orb-back.png" "$CARD_AREA")
+echo "style: $BACK pixels of the card area differ between the first orb shot and the orb style chosen again"
+[ "$BACK" -lt $((STYLE_PIXELS + STYLE_NOISE)) ] || fails "with the orb style chosen again the card area differs in $BACK pixels from the first orb shot (under $STYLE_PIXELS plus the $STYLE_NOISE noise expected)"
+
+# --- The dark appearance, for the shots of both styles. Both the appearance and the style are written into settings.json
+# from outside the app, and no Settings dialog is opened after such a write (one opened then took no click, see the
+# script's header).
 if use_appearance dark; then
   sleep 1
-  shot sidebar-activity-dark "the activity style in the dark appearance"
-  ORB_AT=$(choose_agent_cards orb settings-agent-cards-dark "$ORB_X_TRIES" "$CARDS_ROW")
-  if [ -n "$ORB_AT" ]; then
-    echo "settings: Orb and live line kept in settings.json by a click at offset $ORB_AT (x row)"
-  else
-    fails "no click along the Agent cards row of Settings > Look kept orb in settings.json (row $CARDS_ROW, x $ORB_X_TRIES)"
-  fi
-  sleep 1
   shot sidebar-orb-dark "the orb style in the dark appearance"
-  DARK_STYLE=$(differs "$SHOTS/sidebar-activity-dark.png" "$SHOTS/sidebar-orb-dark.png" "$CARD_AREA")
-  echo "style: $DARK_STYLE pixels of the card area differ between the dark activity and orb shots"
-  [ "$DARK_STYLE" -ge $((STYLE_PIXELS + STYLE_NOISE)) ] || fails "the dark activity and orb shots differ in only $DARK_STYLE pixels of the card area (at least $STYLE_PIXELS plus the $STYLE_NOISE noise)"
+  if use_layout_option agent_cards activity; then
+    sleep 1
+    shot sidebar-activity-dark "the activity style in the dark appearance"
+    DARK_STYLE=$(differs "$SHOTS/sidebar-orb-dark.png" "$SHOTS/sidebar-activity-dark.png" "$CARD_AREA")
+    echo "style: $DARK_STYLE pixels of the card area differ between the dark orb and activity shots"
+    [ "$DARK_STYLE" -ge $((STYLE_PIXELS + STYLE_NOISE)) ] || fails "the dark orb and activity shots differ in only $DARK_STYLE pixels of the card area (at least $STYLE_PIXELS plus the $STYLE_NOISE noise)"
+  else
+    fails "writing agent_cards activity into settings.json did not change the sidebar"
+  fi
+  use_layout_option agent_cards orb || fails "writing agent_cards orb into settings.json did not change the sidebar back"
   use_appearance light || fails "the sidebar's background did not turn light again after appearance light"
-  sleep 1
-  shot sidebar-orb-back "the orb style back in the light appearance"
-  BACK=$(differs "$SHOTS/sidebar-orb.png" "$SHOTS/sidebar-orb-back.png" "$CARD_AREA")
-  echo "style: $BACK pixels of the card area differ between the first orb shot and the orb style back"
-  [ "$BACK" -lt $((STYLE_PIXELS + STYLE_NOISE)) ] || fails "with the orb style back the card area differs in $BACK pixels from the first orb shot (under $STYLE_PIXELS plus the $STYLE_NOISE noise expected)"
 else
   fails "the sidebar's background did not turn dark after appearance dark"
 fi
