@@ -304,6 +304,68 @@ test("visible agents: a workspace with no machine keeps the agents of its assign
   assert.deepEqual(addressesOf(visibleAgents(core, "loose", everyAgent, everySpace)), ["7"]);
 });
 
+// An agent whose pane turned into its chat: the terminal is parked behind the chat pane, so agents() leaves it out.
+const chatSpaces = [
+  { id: "s1", name: "acme-app", tabs: [{ id: "tab1", index: 1, name: "1" }, { id: "tab2", index: 2, name: "Coupons" }] },
+  { id: "s2", name: "acme-docs", tabs: [{ id: "tab3", index: 1, name: "1" }] },
+];
+const chatPane = { pane: "p9", terminal: null, mod: "chat-view", tab: "tab2", title: "chat-view", name: null, focused: true };
+const parkedTerminal = { address: "t5", status: "working", state: "live", title: "Coupon field", program: { name: "Claude Code" }, report: { app: "claude-code" } };
+const listedAgent = (address, space, tab, tabIndex) => ({ address, pane: `p-${address}`, space, space_name: space, tab, tab_index: tabIndex, status: "idle" });
+
+test("chat agents: an agent parked behind its chat pane is listed with its status, its space and the chat pane", () => {
+  const [parked] = lib.withChatAgents([], [parkedTerminal], [chatPane], chatSpaces, [["p9", "t5"]]);
+  assert.deepEqual(parked, {
+    address: "t5",
+    pane: "p9",
+    space: "s1",
+    space_name: "acme-app",
+    tab: "tab2",
+    tab_index: 2,
+    tab_name: "Coupons",
+    status: "working",
+    since: null,
+    app: "claude-code",
+    program: { name: "Claude Code" },
+    title: "Coupon field",
+    pane_name: null,
+    seq: 0,
+    pinned: false,
+    focused: true,
+    chat: true,
+  });
+});
+
+test("chat agents: an agent Herdr already lists is not listed twice", () => {
+  const listed = [listedAgent("t5", "s1", "tab2", 2)];
+  assert.deepEqual(addressesOf(lib.withChatAgents(listed, [parkedTerminal], [chatPane], chatSpaces, [["p9", "t5"]])), ["t5"]);
+});
+
+test("chat agents: a parked agent takes its place among its space's agents, by tab", () => {
+  const listed = [listedAgent("a", "s1", "tab1", 1), listedAgent("b", "s2", "tab3", 1)];
+  assert.deepEqual(addressesOf(lib.withChatAgents(listed, [parkedTerminal], [chatPane], chatSpaces, [["p9", "t5"]])), ["a", "t5", "b"]);
+});
+
+test("chat agents: nothing is added for a chat pane that is gone or is not a chat pane", () => {
+  assert.deepEqual(lib.withChatAgents([], [parkedTerminal], [], chatSpaces, [["p9", "t5"]]), []);
+  assert.deepEqual(lib.withChatAgents([], [parkedTerminal], [{ ...chatPane, mod: "editor-diff" }], chatSpaces, [["p9", "t5"]]), []);
+});
+
+test("chat agents: nothing is added for a terminal that reports no agent status, has ended or is not listed", () => {
+  const add = (terminal) => lib.withChatAgents([], terminal === undefined ? [] : [terminal], [chatPane], chatSpaces, [["p9", "t5"]]);
+  assert.deepEqual(add({ ...parkedTerminal, status: "unknown" }), []);
+  assert.deepEqual(add({ ...parkedTerminal, status: null }), []);
+  assert.deepEqual(add({ ...parkedTerminal, state: "exited" }), []);
+  assert.deepEqual(add(undefined), []);
+});
+
+test("chat agents: what the chat toggle shared is read only when it is a list of pane and terminal pairs", () => {
+  const listed = [listedAgent("a", "s1", "tab1", 1)];
+  for (const shared of [undefined, null, "p9", { p9: "t5" }, [["p9"]], [["p9", 5]], [null]]) {
+    assert.deepEqual(addressesOf(lib.withChatAgents(listed, [parkedTerminal], [chatPane], chatSpaces, shared)), ["a"]);
+  }
+});
+
 test("visible agents: an agent whose space is not in the given spaces is dropped", () => {
   assert.deepEqual(visibleAgents(core, "base", [agent("6", "orphan")], everySpace), []);
   assert.deepEqual(visibleAgents(core, undefined, [agent("6", "orphan")], everySpace), []);

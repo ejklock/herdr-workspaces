@@ -6,7 +6,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, settings, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
 // `layoutOptions` came in Herdr 0.1.21; a named import of it would stop the mod loading on an older Herdr.
 import * as host from "herdr";
-import { visibleAgents, elapsedText, monogram, statusLook, badgeFill, cardTitle, CARD_STYLES, cardStyleFromLayout, liveLine, cardFooter, cardDetailLine } from "./lib.js";
+import { visibleAgents, withChatAgents, CHAT_PANES_SHARED, elapsedText, monogram, statusLook, badgeFill, cardTitle, CARD_STYLES, cardStyleFromLayout, liveLine, cardFooter, cardDetailLine } from "./lib.js";
 import { followWorkspaceStore } from "./switcher.js";
 import { find, narrow, toggleSidebar } from "./sidebar.js";
 
@@ -223,10 +223,11 @@ export default class Agents extends View {
     if (props()?.sortMenu) return this.optionsMenu(t);
     const collapsed = narrow();
     const sort = sortOf();
-    const every = agents();
+    const all = terminals();
+    // An agent whose pane turned into its chat is parked behind the chat pane, which agents() leaves out.
+    const every = withChatAgents(agents(), all, panes(), spaces(), shared(CHAT_PANES_SHARED));
     let list = visibleAgents(this.store, shared("workspaces.active"), every, spaces());
     this.listed = new Map(every.map((a) => [a.address, a.status]));
-    const all = terminals();
     const shown = focused()?.agent;
     const now = Date.now();
     this.track(every, now);
@@ -367,15 +368,19 @@ export default class Agents extends View {
     this.endHover(cx);
   }
 
-  // The orb card's hover actions: Chat (only where the agents plugin is installed), Terminal and Pin.
+  // The orb card's hover actions: Chat (only where the agents plugin is installed), Terminal and Pin. An agent shown in
+  // its chat (a.chat) has the chat pane as its pane: Chat focuses it, and Terminal turns it back into the terminal.
   cardActions(t, a, { chat, isPinned }) {
     return h_flex().flex_none().gap(1).items_center()
       .when(chat, (el) => el.child(this.actionButton(t, `chat-${a.address}`, "Chat", "mods/workspaces/message-square.svg", (cx) => {
-        // The chat toggle acts on the focused pane, so the agent's pane takes the focus first. The toggle parks the terminal, whose card leaves the list.
+        // The chat toggle acts on the focused pane, so the agent's pane takes the focus first and the toggle parks the terminal.
         this.focusAgent(a, cx);
-        run("chat.toggle");
+        if (!a.chat) run("chat.toggle");
       })))
-      .child(this.actionButton(t, `terminal-${a.address}`, "Terminal", "mods/workspaces/terminal.svg", (cx) => this.focusAgent(a, cx)))
+      .child(this.actionButton(t, `terminal-${a.address}`, "Terminal", "mods/workspaces/terminal.svg", (cx) => {
+        this.focusAgent(a, cx);
+        if (a.chat) run("chat.toggle");
+      }))
       .child(this.pinButton(t, a, isPinned));
   }
 

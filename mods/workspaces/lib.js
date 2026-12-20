@@ -259,6 +259,77 @@ export function visibleAgents(store, activeId, agents, spaces) {
   return agents.filter((a) => shown.has(a.space));
 }
 
+/** The shared key where the agents plugin's chat toggle lists its chat panes, as [chat pane, terminal] pairs. */
+export const CHAT_PANES_SHARED = "chat.panes";
+const CHAT_MOD = "chat-view";
+const AGENT_STATUSES = new Set(["working", "blocked", "done", "idle"]);
+
+/** The [chat pane, terminal] pairs read from what the chat toggle shared; none for anything else. */
+function chatPairs(shared) {
+  if (!Array.isArray(shared)) return [];
+  return shared.filter((pair) => Array.isArray(pair) && pair.length === 2 && typeof pair[0] === "string" && typeof pair[1] === "string");
+}
+
+/**
+ * The agent a chat pane stands in for, as agents() would list it, with the chat pane as its pane and `chat` set; undefined when
+ * the chat pane is gone, its terminal has ended or reports no agent status, or no listed space holds the chat pane's tab.
+ */
+function chatAgent([paneId, address], terminals, panes, spaces) {
+  const pane = panes.find((p) => p.pane === paneId && p.mod === CHAT_MOD);
+  const terminal = terminals.find((t) => t.address === address);
+  if (pane === undefined || terminal === undefined || terminal.state !== "live" || !AGENT_STATUSES.has(terminal.status)) return undefined;
+  const space = spaces.find((s) => s.tabs.some((tab) => tab.id === pane.tab));
+  if (space === undefined) return undefined;
+  const tab = space.tabs.find((t) => t.id === pane.tab);
+  return {
+    address,
+    pane: paneId,
+    space: space.id,
+    space_name: space.name,
+    tab: tab.id,
+    tab_index: tab.index,
+    tab_name: tab.name,
+    status: terminal.status,
+    since: null,
+    app: terminal.report?.app ?? null,
+    program: terminal.program,
+    title: terminal.title ?? "",
+    pane_name: pane.name ?? null,
+    seq: 0,
+    pinned: false,
+    focused: Boolean(pane.focused),
+    chat: true,
+  };
+}
+
+/**
+ * The agents with those parked behind a chat pane added. Turning an agent's pane into its chat parks its terminal, and
+ * agents() lists no parked terminal; the chat toggle shares which chat pane stands in for which terminal, and
+ * terminals() still reports the parked terminal's status. An added agent takes the chat pane as its pane, so a click
+ * focuses the chat the person sees, and its place among its space's agents by tab, as agents() orders them.
+ *
+ * @param {object[]} agents - What agents() lists.
+ * @param {object[]} terminals - What terminals() lists.
+ * @param {object[]} panes - What panes() lists.
+ * @param {object[]} spaces - What spaces() lists.
+ * @param {unknown} shared - What the chat toggle shared under CHAT_PANES_SHARED; anything but a list of pairs adds nothing.
+ * @returns {object[]} The agents, with each parked one added once.
+ */
+export function withChatAgents(agents, terminals, panes, spaces, shared) {
+  const listed = new Set(agents.map((a) => a.address));
+  const added = chatPairs(shared)
+    .filter(([, address]) => !listed.has(address))
+    .map((pair) => chatAgent(pair, terminals, panes, spaces))
+    .filter((a) => a !== undefined);
+  if (added.length === 0) return agents;
+  const order = new Map(spaces.map((s, i) => [s.id, i]));
+  const key = (a) => [order.get(a.space) ?? spaces.length, a.tab_index ?? 0];
+  return [...agents, ...added]
+    .map((a, i) => ({ a, i, k: key(a) }))
+    .sort((x, y) => x.k[0] - y.k[0] || x.k[1] - y.k[1] || x.i - y.i)
+    .map(({ a }) => a);
+}
+
 /** The machine an address belongs to: the part before "/", or null for this computer. */
 export const machineOf = (address) => (address.includes("/") ? address.slice(0, address.indexOf("/")) : null);
 const ownId = (machine, label) => (machine === null ? label : `${machine}/${label}`);

@@ -11,6 +11,9 @@
 /** The mod a chat pane runs. */
 export const CHAT_MOD = "chat-view";
 
+/** The shared key that lists the chat panes the toggle opened as [chat pane, terminal] pairs; the workspaces sidebar reads it. */
+export const CHAT_PANES_SHARED = "chat.panes";
+
 /** The part of one entry of the app's pane list the toggle reads; `terminal` is null and `mod` set for a mod pane. */
 export type PaneRow = { pane: string; tab: string; terminal: string | null; mod?: string | undefined };
 
