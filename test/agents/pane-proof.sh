@@ -381,7 +381,7 @@ scenario() {
 # --- The app, as in herdr.sh: a scratch app home, the Workspaces layout and the probe mod.
 Xvfb :99 -screen 0 1600x1000x24 > /tmp/xvfb.log 2>&1 &
 wait_for "the X display" 30 xdotool getdisplaygeometry || harness_fails "no X display"
-sh /repo/bin/install --without editor --without agents "$HERDR_APP_HOME" > /dev/null || harness_fails "the layout did not install"
+sh /repo/bin/install --without editor --without agents --without browser "$HERDR_APP_HOME" > /dev/null || harness_fails "the layout did not install"
 mkdir -p "$HERDR_APP_HOME/mods/$PROBE_MOD"
 cp /agents/probe-mod/main.js /agents/probe-mod/mod.json "$HERDR_APP_HOME/mods/$PROBE_MOD/"
 node -e '
