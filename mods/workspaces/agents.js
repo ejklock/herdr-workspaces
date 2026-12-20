@@ -45,7 +45,7 @@ const SWEEP_WIDTH = 56;
 const CARD_INSET = 38;
 const sweep = () => ({ from: 0, to: Math.max(0, (shared("sidebar.width") ?? 268) - CARD_INSET - SWEEP_WIDTH), period: 1600, easing: "ease-in-out" });
 // The orb's width, in px, and the turn of a working agent's ring, in ms.
-const ORB = 24;
+const ORB = 32;
 const RING_TURN = 1100;
 const SECTION = { 4: "Needs you", 3: "Done", 2: "Working", 1: "Idle" };
 const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working" };
@@ -430,7 +430,7 @@ export default class Agents extends View {
   // icon's arc over a faint ring); one that waits for the person breathes; a done or idle one is still. The ring and its
   // arc are named by the agent, so the sidebar's redraw each second and a card that moves keep them turning.
   orb(t, a, color, subs) {
-    const pic = icon(a.program, 12, t.foreground) ?? div().text_size(10).font_bold().text_color(t.foreground).child(monogram(a.program?.name));
+    const pic = icon(a.program, 16, t.foreground) ?? div().text_size(12).font_bold().text_color(t.foreground).child(monogram(a.program?.name));
     const ring = svg("mods/workspaces/circle.svg").id(`orb-ring-${a.address}`).size(ORB).absolute().inset_0().text_color(color);
     return div().relative().size(ORB).flex_none().flex().items_center().justify_center().rounded_full().bg(t.raised)
       .child(a.status === "working"
@@ -449,12 +449,12 @@ export default class Agents extends View {
     const foot = cardFooter(a.address, branch);
     const where = h_flex().h(20).gap(6).items_center().min_w(0).overflow_hidden()
       .child(div().min_w(0).truncate().text_size(15).font_semibold().text_color(t.foreground).child(a.space_name || a.program?.name || ""))
-      .child(h_flex().flex_none().max_w(72).gap(3).items_center().text_size(11).text_color(t.dim)
+      .child(h_flex().flex_none().max_w(72).gap(3).items_center().text_size(11).text_color(t.muted)
         .child(svg(`mods/workspace-chrome/${foot.machine.icon}.svg`).size(11).flex_none())
         .child(div().min_w(0).truncate().child(foot.machine.name)));
-    const liveRow = h_flex().h(15).gap(6).items_center().min_w(0).overflow_hidden().text_size(11.5)
+    const liveRow = h_flex().h(15).gap(6).items_center().min_w(0).overflow_hidden().text_size(11)
       .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(live))
-      .when(Boolean(foot.branch), (el) => el.child(h_flex().flex_none().max_w(72).gap(3).items_center().text_size(11).text_color(t.dim)
+      .when(Boolean(foot.branch), (el) => el.child(h_flex().flex_none().max_w(72).gap(3).items_center().text_size(11).text_color(t.muted)
         .child(svg("mods/workspace-chrome/git-branch.svg").size(11).flex_none())
         .child(div().min_w(0).truncate().child(foot.branch))));
     const color = t[statusLook(a.status).color] ?? t.muted;
@@ -468,7 +468,7 @@ export default class Agents extends View {
       .child(this.orb(t, a, color, subs))
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(where)
-        .child(div().h(16).truncate().text_size(12.5).text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(title))
+        .child(div().h(17).truncate().text_size(13).text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(title))
         .child(liveRow))
       .child(trailing);
   }
