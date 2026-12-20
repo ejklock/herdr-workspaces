@@ -3,6 +3,7 @@
 // terminal's prompt. A new agent joins here with its own adapter; nothing else in the view names an agent.
 import { readClaudeCodeCommands } from "../adapters/claude-code/commands.ts";
 import { readClaudeCodePrompt } from "../adapters/claude-code/prompt.ts";
+import { listSubAgentIds, subAgentTranscript } from "../adapters/claude-code/subagents.ts";
 import { ClaudeCodeConversation } from "../adapters/claude-code/transcript.ts";
 import { TerminalBinder } from "../bind/bind.ts";
 import { createTranscriptFollower, type Clock } from "../follow/follow.ts";
@@ -38,6 +39,12 @@ export function adapterChooser(runners: HelperRunners, clock: Clock, exec: Exec)
     forget: terminal => binder.forget(terminal),
     follow: (target, transcript) => createTranscriptFollower(runners, target, transcript, { clock }),
     commands: target => readClaudeCodeCommands(exec, target),
+    subAgents: {
+      list: (target, transcript) => listSubAgentIds(runners, target, transcript),
+      path: subAgentTranscript,
+      follow: (target, path) => createTranscriptFollower(runners, target, path, { clock }),
+      newConversation: () => new ClaudeCodeConversation({ subAgent: true }),
+    },
   };
   return programKey => (programKey === CLAUDE_CODE_KEY ? claudeCode : undefined);
 }

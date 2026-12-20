@@ -28,3 +28,15 @@
   - `tool-results.jsonl`: results written as a string, as text blocks, as an error, with an image, and a call with none.
   - `images-and-elided.jsonl`: the references the helper writes for an image and for a string over 64 KiB.
   - `damaged.jsonl`: lines that are not JSON, not objects, without a uuid, with blocks of unknown or wrong shape.
+- `harness-subagents.jsonl` was written by Claude Code 2.1.351 in the `subagents` mode of the same harness
+  (`sh test/agents/run.sh subagents`, headless): one prompt whose answer starts three sub-agents with the `Agent` tool
+  in one message, a quick one (`general-purpose`, "Count the lines") and a slow one (`Explore`, "Wait for a while"), both
+  waited for, and one in the background ("Wait in the background", `run_in_background: true`); the results of the
+  waited-for ones with their `toolUseResult` (`status` `completed`, `agentId`, `totalToolUseCount`, `totalDurationMs` and
+  the final text in `content`), the background one's `async_launched` result, the parent's answer, the
+  `task-notification` user line that says the background one ended (with its `<result>` and `<usage>`) and the parent's
+  answer to it. The `api-request` lines are left out for their size and each attachment is cut to its `type`.
+- `harness-subagent.jsonl` is the slow sub-agent's own transcript from the same run, written beside the parent's as
+  `<session>/subagents/agent-<id>.jsonl`: every line marked `isSidechain` with the parent's `sessionId` and its
+  `agentId`, the prompt the main agent gave it, its `Bash` call of `sleep 10`, the result and its final text. The same
+  lines are left out and cut as in the parent's.

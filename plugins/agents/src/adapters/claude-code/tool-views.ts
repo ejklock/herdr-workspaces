@@ -1,12 +1,14 @@
 // What each of Claude Code's tools did, as the port's views: an Edit, a MultiEdit or a Write is a change to a file, a
-// Bash call a command and its output, a Read a read, a Grep or a Glob a search, and any other tool is other. A view is
+// Bash call a command and its output, a Read a read, a Grep or a Glob a search, an Agent call a
+// sub-agent started, with its type, task and, once its result says so, its state, agent id, tool uses, time and the final
+// words it reported, and any other tool is other. A view is
 // read from the call's input and, once the result line arrives, from the `toolUseResult` Claude Code writes on it.
 // That record is parsed when its line is read into only the fields a view uses (`recordOf`), so a file's content
 // that Claude Code keeps in it (a Read's file, an Edit's original file) is never held. Every field is checked before
 // it is used; one of the wrong shape leaves the view to the input.
-import type { DiffHunk, DiffLine, DiffOp, TextPart, ToolResult, ToolView } from "../../port/conversation.ts";
+import type { AgentView, DiffHunk, DiffLine, DiffOp, TextPart, ToolResult, ToolView } from "../../port/conversation.ts";
 import { diffLines, partLines, partOf } from "../content-parts.ts";
-import { isFields, isWhole, nameOf, type Fields } from "../record-fields.ts";
+import { isFields, isName, isWhole, nameOf, type Fields } from "../record-fields.ts";
 
 /** A tool call as the view is read from it. */
 export type ToolCall = { name: string; input: Fields };
@@ -28,6 +30,14 @@ export type CallRecord = {
   /** The files a search found, and the matches it counted in them. */
   readonly numFiles?: number;
   readonly numMatches?: number;
+  /** A sub-agent's id, and what its call's record says of it: `completed`, `async_launched` for one that runs on. */
+  readonly agentId?: string;
+  readonly agentStatus?: string;
+  /** The tool calls and the time a sub-agent that ended took. */
+  readonly totalToolUseCount?: number;
+  readonly totalDurationMs?: number;
+  /** A sub-agent's final words, as its record holds them. */
+  readonly agentSummary?: string;
 };
 
 /** What came back from a call: its result, and what was kept of Claude Code's record of it. */
@@ -171,6 +181,55 @@ function searchOf(input: Fields, { record }: CallOutcome): ToolView {
   return pattern === undefined ? OTHER : { kind: "search", pattern, detail: searchDetail(record) };
 }
 
+/** The agent type Claude Code gives a sub-agent whose call names none. */
+const DEFAULT_AGENT_TYPE = "general-purpose";
+
+/** A sub-agent's state from its call's result and record: running until a result says it ended, or while it runs on in the background. */
+function agentState({ result, record }: CallOutcome): AgentView["state"] {
+  if (result === null) return "running";
+  if (result.isError) return "failed";
+  if (record?.agentStatus === "async_launched") return "running";
+  return record?.agentStatus === undefined || record.agentStatus === "completed" ? "done" : "failed";
+}
+
+function agentOf(input: Fields, outcome: CallOutcome): ToolView {
+  const { record } = outcome;
+  return {
+    kind: "agent",
+    agentType: nameOf(input.subagent_type) ?? DEFAULT_AGENT_TYPE,
+    task: nameOf(input.description) ?? "",
+    background: input.run_in_background === true,
+    agentId: record?.agentId ?? null,
+    state: agentState(outcome),
+    toolUses: record?.agentStatus === "completed" ? (record.totalToolUseCount ?? null) : null,
+    durationMs: record?.agentStatus === "completed" ? (record.totalDurationMs ?? null) : null,
+    summary: record?.agentStatus === "completed" ? (record.agentSummary ?? null) : null,
+  };
+}
+
+/** The text of a sub-agent's final words, joined from the text blocks its record holds; undefined when it holds none. */
+function summaryOf(content: unknown): string | undefined {
+  if (!Array.isArray(content)) return undefined;
+  const text = content.flatMap(block => (isFields(block) && block.type === "text" && typeof block.text === "string" ? [block.text] : [])).join("\n").trim();
+  return text === "" ? undefined : text;
+}
+
+/** A sub-agent's id: letters, digits, `_` and `-`, as Claude Code names its transcript by it. */
+const AGENT_ID = /^[A-Za-z0-9_-]{1,128}$/;
+
+/** What a sub-agent call's record says of the sub-agent. */
+function agentFields(recorded: Fields): Pick<CallRecord, "agentId" | "agentStatus" | "totalToolUseCount" | "totalDurationMs" | "agentSummary"> {
+  const agentId = typeof recorded.agentId === "string" && AGENT_ID.test(recorded.agentId) ? recorded.agentId : undefined;
+  const agentSummary = agentId === undefined ? undefined : summaryOf(recorded.content);
+  return {
+    ...(agentSummary === undefined ? {} : { agentSummary }),
+    ...(agentId === undefined ? {} : { agentId }),
+    ...(isName(recorded.status) ? { agentStatus: recorded.status } : {}),
+    ...(isWhole(recorded.totalToolUseCount) ? { totalToolUseCount: recorded.totalToolUseCount } : {}),
+    ...(isWhole(recorded.totalDurationMs) ? { totalDurationMs: recorded.totalDurationMs } : {}),
+  };
+}
+
 /** The patch of a change and whether a Write made or replaced its file. */
 function changeFields(recorded: Fields): Pick<CallRecord, "type" | "hunks"> {
   const hunks = patchHunks(recorded.structuredPatch);
@@ -208,7 +267,7 @@ function countFields(recorded: Fields): Pick<CallRecord, "numLines" | "numFiles"
  */
 export function recordOf(recorded: unknown): CallRecord | undefined {
   if (!isFields(recorded)) return undefined;
-  return { ...changeFields(recorded), ...commandFields(recorded), ...countFields(recorded) };
+  return { ...changeFields(recorded), ...commandFields(recorded), ...countFields(recorded), ...agentFields(recorded) };
 }
 
 const VIEWS: ReadonlyMap<string, (input: Fields, outcome: CallOutcome) => ToolView> = new Map([
@@ -219,6 +278,7 @@ const VIEWS: ReadonlyMap<string, (input: Fields, outcome: CallOutcome) => ToolVi
   ["Read", readOf],
   ["Grep", searchOf],
   ["Glob", searchOf],
+  ["Agent", agentOf],
 ]);
 
 /**

@@ -11,6 +11,9 @@
       "Bash(sleep 15)",
       "Bash(cat -n /work/notes.txt)",
       "Bash(ls -la /work)",
+      "Bash(echo quick-helper-ok)",
+      "Bash(sleep 10)",
+      "Bash(sleep 60)",
       "Edit(//work/**)"
     ]
   }

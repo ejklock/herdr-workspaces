@@ -185,6 +185,60 @@ After the attached file's reply `herdr.sh` shows how the chat draws Claude Code'
 - The "Worked for" row is found as in the longer conversation above (the first row with ink in the column 600 px from the window's left edge) and clicked (`shots/tool-views-worked.png`), then the command's group 74 px below it (`shots/tool-views-command.png`, the command with its first output lines and "… +N lines") and the Read's group 30 px below it (`shots/tool-views-open.png`). Each click must change at least 1000 pixels of the chat, or the run fails naming the row it missed.
 - The chat pane is turned back into its terminal and the window goes back to 1440x900. The window must then report `errors: []`.
 
+## The chat's sub-agents
+
+After the tool views and before the images, `herdr.sh` starts a third Claude Code in a tab of its own, turns its chat
+on and sends the `subagents` prompt of `replies.json`, whose answer starts three sub-agents at once: a quick one and one
+whose command sleeps 10 s, both waited for, and one that sleeps 60 s in the background (as `subagent-proof.sh` runs it
+headless). The chat gives its sub-agent controls names in the accessibility tree, and `atspi.py named` finds a node of
+any role by its exact name.
+
+- While the slow sub-agent runs, its row names the command it runs ("└ ● Bash sleep 10"): the parent's transcript
+  names a waited-for sub-agent only once it ends, so the chat finds its id through the helper's `subagents` listing and
+  then follows its own transcript. The accessibility tree does not expose a label inside a button, so this is shown by
+  `shots/card-subagents-slow.png`, taken three seconds after the sub-agent's sleep call. The log says whether the
+  plugin's reader found it running and not named by the parent both before and after the shot (`subagent-check.mjs
+  --unnamed`); only then is the shot the listing's proof, and the run goes on either way. Claude Code 2.1.351 names
+  the slow sub-agent in the parent's transcript within seconds while it still runs, so the listing's proof is not made
+  in this run; with a longer sleep it also writes the parent's final text while the sub-agent sleeps, so it can hand a
+  waited-for sub-agent to the background (an inference from the reader's output). After Cards is chosen in Settings > Look, `shots/card-subagents-slow-cards.png` shows the rows in the
+  cards look while the background sub-agent runs (`--running`), and Terminal is chosen again.
+- While the sub-agents run, the tree must hold the row of the background and the slow sub-agent ("Open sub-agent
+  <type>: <task>") and the list's entries for `main` and the quick sub-agent ("Show main", "Show <type>: <task>"), and
+  the plugin's own reader (`subagent-check.mjs`, which runs `ClaudeCodeConversation`, `ConversationRows` and
+  `listedSubAgents` on the live transcript) must find three sub-agent rows and three list entries, with the states
+  it holds then (running or ended, as the timing gives).
+- `shots/card-subagents-main.png` is the main conversation with the rows and the list; it and
+  `shots/card-subagents-slow.png` show the card's status line with the count of running sub-agents ("1 sub-agent
+  running": by then only the background sub-agent runs; the plural is a unit test of `runningLabel`). After a click in the card's empty field, ↑ must highlight the last sub-agent's
+  entry (its name then ends in "(highlighted)", `shots/card-subagents-highlight.png`) and Enter open its conversation;
+  each is logged with its result, and a click on the entry stands in when Enter showed nothing in the tree. Either way
+  the background sub-agent's conversation must show ("Back to main" and "Open in pane" in the tree,
+  `shots/card-subagent-view.png`), and Esc the main one again: its rows back in the tree and "Back to main" gone
+  (`shots/card-subagents-back.png`). The tree goes empty for some seconds at times, so each lookup waits up to 60 s.
+- The entry is clicked again and then Open in pane, which must put a second chat pane in the tab
+  (`shots/card-subagent-pane.png`). Once the turn's final text and the background sub-agent's notification are in the
+  transcript, the first chat pane still shows the
+  background sub-agent (`shots/card-subagents-before-esc.png`) while the keyboard is in the new pane. After
+  `pane.focus` of the first chat pane, Esc must show its main conversation again, since that copy of the chat view
+  knows its pane and gives its field the keyboard when the focus arrives there. The tree goes empty
+  for minutes at times, so the proof is the first pane's pixels: with every sub-agent ended nothing there moves but
+  the caret, and at least 3000 pixels must change; the tree's answer (the quick sub-agent's row back, "Back to main"
+  gone) is logged too. Then `pane.go` up and right from each chat pane must leave the focus on a listed pane, never
+  on the layout's zero-size `chat-host` block, the chat view's hidden copy in the tab bar. `shots/card-subagents-done.png` then shows the ended rows with their final words and the list,
+  flat in the terminal's look, and `shots/card-subagents-done-cards.png` the same in the cards look; the reader must
+  still find the three sub-agents.
+- The dark appearance is chosen in Settings > Look as the chat's width scenario chooses it (the dialog turns dark),
+  twice. While the background sub-agent runs: `shots/dark-subagents-running-cards.png` and
+  `shots/dark-subagents-running.png` (rows, list and count, cards look then terminal look). Once all ended:
+  `shots/dark-subagent-view.png` (both panes), `shots/dark-subagents-highlight.png` (↑ in the first pane's empty
+  field), then, with the pane Open in pane made closed, the list at the Small and the Full chat width
+  (`shots/dark-subagents-width-small.png`, `shots/dark-subagents-width-full.png`), `shots/dark-subagents-cards.png`, the edit tab's tool views with their diffs in both looks
+  (`shots/dark-tool-views-cards.png`, `shots/dark-tool-views.png`) and Claude Code's tab with the steered messages
+  (`shots/dark-claude-chat.png`). The light appearance and the terminal look are chosen again after each pass; after the second, the list
+  at Full and at Small in the light theme (`shots/subagents-width-full.png`, `shots/subagents-width-small.png`), and
+  Medium is chosen again.
+
 ## The chat's images
 
 After the input card's checks and before the final `errors: []` check, `herdr.sh` has Claude Code read a picture and
@@ -310,10 +364,12 @@ Run it with `sem --id se-heavy --fg sh test/agents/run.sh composer`.
 provider settings) and a scratch folder. Its prompt is the one in `replies.json` under `subagents`; the fake server
 answers it with three `Agent` tool calls in one answer: a `general-purpose` one that runs `echo quick-helper-ok` and an
 `Explore` one that runs `sleep 10`, both with `run_in_background: false`, and a `general-purpose` one that runs
-`sleep 20` with `run_in_background: true`. `serve.mjs` tells a sub-agent's request from the parent's by the task text: a
+`sleep 60` with `run_in_background: true`. `serve.mjs` tells a sub-agent's request from the parent's by the task text: a
 sub-agent's conversation starts with its call's `prompt` as a user message, and no parent request holds it as one. The
-shell commands are allowed on the command line (`--allowedTools`), since the scratch settings allow only the other
-proofs'.
+shell commands are allowed on the command line (`--allowedTools`); `claude/settings.json`, which this proof copies too,
+allows the same three for the `herdr` mode's interactive Claude Code. That one is started with `--permission-mode
+acceptEdits`: in the auto mode it starts in, each sub-agent waits for a check that runs on Anthropic's servers and cannot
+pass through the fake server ("Auto mode can't check actions in this session").
 
 While Claude Code runs the script lists every file under `projects/` with its size twice a second and, at each sample,
 reads the parent's transcript (the line of each `Agent` call and of its tool result, the notification record, the
@@ -337,11 +393,12 @@ depend on:
   transcript at each sample while it ran, the parent's first turn did not end before it, or no notification record
   naming its call reached the parent and got a turn.
 
-Claude Code stays alive until the background sub-agent ends, so the run takes about twenty-five seconds. The log goes
+Claude Code stays alive until the background sub-agent ends, so the run takes about sixty-five seconds. The log goes
 to `$AGENTS_OUT/subagents/proof.log`, the stream to `claude-stream.jsonl` and the config root's `projects/` tree to
 `projects/` beside it. Run it with `sem --id se-heavy --fg sh test/agents/run.sh subagents`.
 
-What the run showed on Claude Code 2.1.351. Each item is a fact that `proof.log` states with its file and line (a
+What a run shows on Claude Code 2.1.351. The background sub-agent sleeps 60 s, so it outlasts the parent's first turn
+in the chat's harness too; the numbers below come from a run in which it slept 20 s. Each item is a fact that `proof.log` states with its file and line (a
 sampled value with its sample number); the numbers are from one run and vary a little from run to run; an item that is
 an inference says so:
 

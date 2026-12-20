@@ -15,7 +15,16 @@ import { recordOf, toolViewOf, type CallRecord } from "./tool-views.ts";
 export type ConversationOptions = {
   /** Reads one line's text as JSON, throwing when it is not; defaults to `JSON.parse`. */
   parse?: (text: string) => unknown;
+  /**
+   * Whether the transcript is a sub-agent's own (`<session>/subagents/agent-<id>.jsonl`), whose every line Claude Code
+   * marks as a sub-agent's; its conversation is then those lines. False by default: a session's transcript, where such
+   * lines belong to another conversation and are left out.
+   */
+  subAgent?: boolean;
 };
+
+/** How a sub-agent that runs in the background ended, as the notification Claude Code hands the parent says. */
+type Notified = { callId: string; failed: boolean; toolUses: number | null; durationMs: number | null; summary: string | null };
 
 /** The result of a tool call, as one line of the transcript carries it, with the record Claude Code wrote beside it. */
 type ResultOf = { callId: string; result: ToolResult; record: CallRecord | undefined };
@@ -55,6 +64,8 @@ type Node = {
   compaction: Compaction | null;
   items: readonly TurnItem[];
   results: readonly ResultOf[];
+  /** The background sub-agents this line says ended. */
+  notified: readonly Notified[];
 };
 
 /** A turn while it is built. */
@@ -182,10 +193,30 @@ function personItems(uuid: string, blocks: readonly unknown[]): TurnItem[] {
   return [{ kind: "person", id: uuid, body: shown, images } satisfies PersonItem];
 }
 
-/** What a user line adds: the person's message (or a notice) and the results of tool calls. */
-function readUser(line: Fields, uuid: string): { items: TurnItem[]; results: ResultOf[] } {
+/** A whole number a notification writes between `<tag>` and `</tag>`; null when it writes none. */
+function taggedNumber(text: string, tag: string): number | null {
+  const found = new RegExp(`<${tag}>(\\d{1,15})</${tag}>`).exec(text)?.[1];
+  return found === undefined ? null : Number(found);
+}
+
+/**
+ * The background sub-agent a notification line says ended: Claude Code hands the parent a `<task-notification>` naming
+ * the call that started it, how it ended and what it used. Nothing for any other line.
+ */
+function notifiedBy(blocks: readonly unknown[]): Notified[] {
+  const only = plainText(readBlocks(blocks).body);
+  if (only === undefined || !only.startsWith("<task-notification>")) return [];
+  const callId = /<tool-use-id>([A-Za-z0-9_-]{1,128})<\/tool-use-id>/.exec(only)?.[1];
+  const status = /<status>([a-z_]{1,32})<\/status>/.exec(only)?.[1];
+  if (callId === undefined || status === undefined) return [];
+  const summary = /<result>([\s\S]*?)<\/result>/.exec(only)?.[1]?.trim();
+  return [{ callId, failed: status !== "completed", toolUses: taggedNumber(only, "tool_uses"), durationMs: taggedNumber(only, "duration_ms"), summary: summary === undefined || summary === "" ? null : summary }];
+}
+
+/** What a user line adds: the person's message (or a notice), the results of tool calls and the background sub-agents it says ended. */
+function readUser(line: Fields, uuid: string): Added {
   const blocks = blocksOf(messageOf(line).content);
-  return { items: writtenForThePerson(line) ? personItems(uuid, blocks) : [], results: resultsOf(blocks, line.toolUseResult) };
+  return { items: writtenForThePerson(line) ? personItems(uuid, blocks) : [], results: resultsOf(blocks, line.toolUseResult), notified: notifiedBy(blocks) };
 }
 
 /**
@@ -198,7 +229,7 @@ function readAttachment(line: Fields, uuid: string): Added {
   const { attachment } = line;
   if (!isFields(attachment) || attachment.type !== "queued_command" || attachment.commandMode !== "prompt") return NOTHING;
   if (!writtenForThePerson(attachment)) return NOTHING;
-  return { items: personItems(uuid, blocksOf(attachment.prompt)), results: [] };
+  return { items: personItems(uuid, blocksOf(attachment.prompt)), results: [], notified: [] };
 }
 
 function compactionNotice(line: Fields, uuid: string): TurnItem[] {
@@ -226,47 +257,48 @@ function compactionOf(line: Fields): Compaction | null {
 /** The lines a system line says the agent took back (a refusal that a fallback model answered). */
 const retractedBy = (line: Fields): string[] => (line.type === "system" && Array.isArray(line.retractedMessageUuids) ? line.retractedMessageUuids.filter(isName) : []);
 
-type Added = { items: readonly TurnItem[]; results: readonly ResultOf[] };
-const NOTHING: Added = { items: [], results: [] };
+type Added = { items: readonly TurnItem[]; results: readonly ResultOf[]; notified: readonly Notified[] };
+const NOTHING: Added = { items: [], results: [], notified: [] };
 
-/** Whether a line belongs to the conversation the person has with the agent, and not to a sub-agent or a teammate. */
-const isMain = (line: Fields): boolean => line.isSidechain !== true && !isName(line.teamName);
-
-/** Which part of the conversation a line is: the main one's user or assistant side, or something else (another agent's line, a link). */
-const roleOf = (line: Fields): "assistant" | "user" | "other" => (isMain(line) && (line.type === "assistant" || line.type === "user") ? line.type : "other");
+/**
+ * Whether a line belongs to the conversation shown, and not to a teammate's or, in a session's transcript, to a
+ * sub-agent's. In a sub-agent's own transcript, `subAgent`, its lines are the conversation.
+ */
+const isMain = (line: Fields, subAgent: boolean): boolean => (subAgent || line.isSidechain !== true) && !isName(line.teamName);
 
 const messageOf = (line: Fields): Fields => (isFields(line.message) ? line.message : {});
 
 const CHAIN_TYPES: readonly unknown[] = ["user", "assistant", "system", "attachment"];
 
-/** Whether the history above a boundary may end at the line: a line of the main conversation that is a message, a system line or an attachment, but not a fork briefing. */
-const isEligible = (line: Fields): boolean =>
-  isMain(line) && CHAIN_TYPES.includes(line.type) && !(line.type === "attachment" && isFields(line.attachment) && line.attachment.type === "fork_briefing");
+/** Whether the history above a boundary may end at a line of the conversation: a message, a system line or an attachment, but not a fork briefing. */
+const isEligible = (line: Fields): boolean => CHAIN_TYPES.includes(line.type) && !(line.type === "attachment" && isFields(line.attachment) && line.attachment.type === "fork_briefing");
 
-/** What a line adds to the conversation; a line of a sub-agent or a teammate adds nothing. */
+/** What a line of the conversation adds to it. */
 function addedBy(line: Fields, uuid: string): Added {
-  if (!isMain(line)) return NOTHING;
   switch (line.type) {
     case "assistant":
-      return { items: agentItems(uuid, blocksOf(messageOf(line).content)), results: [] };
+      return { items: agentItems(uuid, blocksOf(messageOf(line).content)), results: [], notified: [] };
     case "user":
       return readUser(line, uuid);
     case "attachment":
       return readAttachment(line, uuid);
     case "system":
-      return line.subtype === "compact_boundary" ? { items: compactionNotice(line, uuid), results: [] } : NOTHING;
+      return line.subtype === "compact_boundary" ? { items: compactionNotice(line, uuid), results: [], notified: [] } : NOTHING;
     default:
       return NOTHING;
   }
 }
 
-/** Reads a line into what it adds to the conversation; undefined for a line with no uuid, which cannot join the chain. */
-function readNode(line: Fields, start: number): Node | undefined {
+/**
+ * Reads a line into what it adds to the conversation; undefined for a line with no uuid, which cannot join the chain.
+ * A line of another conversation (a teammate's, or a sub-agent's in a session's transcript) is held but adds nothing.
+ */
+function readNode(line: Fields, start: number, subAgent: boolean): Node | undefined {
   const { uuid } = line;
   if (!isName(uuid)) return undefined;
-  const role = roleOf(line);
+  const main = isMain(line, subAgent);
+  const role = main && (line.type === "assistant" || line.type === "user") ? line.type : "other";
   const message = messageOf(line);
-  const main = isMain(line);
   return {
     uuid,
     parent: nameOrNull(line.parentUuid),
@@ -275,15 +307,18 @@ function readNode(line: Fields, start: number): Node | undefined {
     at: timeOf(line.timestamp),
     main,
     ends: role !== "other",
-    eligible: isEligible(line),
     isAssistant: role === "assistant",
     messageId: role === "assistant" ? nameOrNull(message.id) : null,
     blockIndex: isWhole(line.apiBlockIndex) ? line.apiBlockIndex : null,
     stopReason: typeof message.stop_reason === "string" ? message.stop_reason : null,
-    retracted: main ? retractedBy(line) : [],
-    compaction: main ? compactionOf(line) : null,
-    ...addedBy(line, uuid),
+    ...ownFields(line, uuid, main),
   };
+}
+
+/** What a line of the conversation shown adds to it; a line of another conversation adds nothing. */
+function ownFields(line: Fields, uuid: string, main: boolean): Pick<Node, "eligible" | "retracted" | "compaction"> & Added {
+  if (!main) return { eligible: false, retracted: [], compaction: null, ...NOTHING };
+  return { eligible: isEligible(line), retracted: retractedBy(line), compaction: compactionOf(line), ...addedBy(line, uuid) };
 }
 
 type Reparent = (child: string, parent: string) => void;
@@ -457,19 +492,31 @@ function withoutDuplicateBlocks(nodes: readonly Node[], walked: ReadonlyMap<stri
   });
 }
 
+/** What became known of the calls of a conversation: each call's result, and how each background sub-agent ended. */
+type Outcomes = { results: ReadonlyMap<string, ResultOf>; notified: ReadonlyMap<string, Notified> };
+
+/** A sub-agent that ran on in the background, ended as its notification says; any other view as it is. */
+function notifiedView(view: ToolCallItem["view"], notified: Notified | undefined): ToolCallItem["view"] {
+  if (view.kind !== "agent" || view.state !== "running" || notified === undefined) return view;
+  return { ...view, state: notified.failed ? "failed" : "done", toolUses: notified.toolUses, durationMs: notified.durationMs, summary: notified.summary };
+}
+
 /** A call with its result, and its view read anew from the result and Claude Code's record of it. */
-function answered(call: ToolCallItem, answer: ResultOf | undefined): ToolCallItem {
-  return answer === undefined ? call : { ...call, result: answer.result, view: toolViewOf(call, answer) };
+function answered(call: ToolCallItem, outcomes: Outcomes): ToolCallItem {
+  const answer = outcomes.results.get(call.callId);
+  const read = answer === undefined ? call : { ...call, result: answer.result, view: toolViewOf(call, answer) };
+  const view = notifiedView(read.view, outcomes.notified.get(call.callId));
+  return view === read.view ? read : { ...read, view };
 }
 
 /** Puts an item in the open turn, after a person's message starts a new one (or when no turn is open yet); a call gets its result. */
-function place(drafts: Draft[], node: Node, item: TurnItem, results: ReadonlyMap<string, ResultOf>): void {
+function place(drafts: Draft[], node: Node, item: TurnItem, outcomes: Outcomes): void {
   let open = drafts.at(-1);
   if (open === undefined || item.kind === "person") {
     open = { id: item.id, items: [], startedAt: node.at, endedAt: node.at, ended: false };
     drafts.push(open);
   }
-  open.items.push(item.kind === "tool-call" ? answered(item, results.get(item.callId)) : item);
+  open.items.push(item.kind === "tool-call" ? answered(item, outcomes) : item);
 }
 
 /**
@@ -497,6 +544,7 @@ function pushTo(lists: Map<string, Node[]>, key: string, node: Node): void {
  */
 export class ClaudeCodeConversation implements ConversationSource {
   private readonly parse: (text: string) => unknown;
+  private readonly subAgent: boolean;
   private nodes = new Map<string, Node>();
   private seen = new Set<number>();
   private byMessage = new Map<string, Node[]>();
@@ -511,10 +559,12 @@ export class ClaudeCodeConversation implements ConversationSource {
   readonly shellPrefix = "!";
 
   /**
-   * @param {ConversationOptions} [options] - The JSON reader to use in place of `JSON.parse`.
+   * @param {ConversationOptions} [options] - The JSON reader to use in place of `JSON.parse`, and whether the
+   *   transcript is a sub-agent's own.
    */
   constructor(options: ConversationOptions = {}) {
     this.parse = options.parse ?? (text => JSON.parse(text));
+    this.subAgent = options.subAgent === true;
   }
 
   reset(lines: readonly FollowLine[]): void {
@@ -568,7 +618,7 @@ export class ClaudeCodeConversation implements ConversationSource {
 
   /** Whether a line that arrives after the ones held changes what they draw. A line nothing draws and nothing continues does not. */
   private changesDrawing(node: Node): boolean {
-    return node.items.length > 0 || node.results.length > 0 || node.ends || node.compaction !== null || node.retracted.length > 0 || this.named.has(node.uuid);
+    return node.items.length > 0 || node.results.length > 0 || node.notified.length > 0 || node.ends || node.compaction !== null || node.retracted.length > 0 || this.named.has(node.uuid);
   }
 
   private read(line: FollowLine): Node | undefined {
@@ -580,7 +630,7 @@ export class ClaudeCodeConversation implements ConversationSource {
     }
     if (!isFields(value)) return undefined;
     this.noteMode(value, line.start);
-    return readNode(value, line.start);
+    return readNode(value, line.start, this.subAgent);
   }
 
   /** Keeps the line's permission mode when it carries one and starts after the line the held mode came from. */
@@ -630,10 +680,14 @@ export class ClaudeCodeConversation implements ConversationSource {
   private draw(): readonly Turn[] {
     const nodes = this.chain();
     const results = new Map<string, ResultOf>();
-    for (const node of nodes) for (const answer of node.results) results.set(answer.callId, answer);
+    const notified = new Map<string, Notified>();
+    for (const node of nodes) {
+      for (const answer of node.results) results.set(answer.callId, answer);
+      for (const ended of node.notified) notified.set(ended.callId, ended);
+    }
     const drafts: Draft[] = [];
     for (const node of nodes) {
-      for (const item of node.items) place(drafts, node, item, results);
+      for (const item of node.items) place(drafts, node, item, { results, notified });
       const open = drafts.at(-1);
       if (open !== undefined) touch(open, node);
     }

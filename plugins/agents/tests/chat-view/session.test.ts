@@ -7,7 +7,8 @@ import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower }
 import type { FollowLine } from "../../src/follow/records.ts";
 import type { HelperTarget } from "../../src/helper/runner.ts";
 import type { CommandsTarget } from "../../src/adapters/claude-code/commands.ts";
-import type { CommandsAnswer, ConversationSource, Turn } from "../../src/port/conversation.ts";
+import type { SubAgentSource } from "../../src/chat-view/subagents.ts";
+import type { CommandsAnswer, ConversationSource, SubAgentIds, SubAgentState, Turn, TurnItem } from "../../src/port/conversation.ts";
 import type { ExecResult } from "../../src/reader/read.ts";
 
 // The session controller of the terminal the chat shows, driven by fakes of everything outside the process: Herdr's
@@ -44,7 +45,14 @@ class FakeClock implements Clock {
 
 const lineAt = (text: string, start = 0): FollowLine => ({ start, end: start + text.length + 1, text });
 type ConversationFaults = { reset?: () => void; append?: () => void };
-const turnNamed = (id: string): Turn => ({ id, items: [], startedAt: null, endedAt: null, finished: true });
+/** A line `agent:<call id>:<state>[:<agent id>]` is a turn whose one item is the call that started that sub-agent. */
+function agentItems(text: string): TurnItem[] {
+  const [mark, callId = "", state = "running", agentId] = text.split(":");
+  if (mark !== "agent") return [];
+  const view = { kind: "agent", agentType: "Explore", task: "Look", background: false, agentId: agentId ?? null, state: state as SubAgentState, toolUses: null, durationMs: null, summary: null } as const;
+  return [{ kind: "tool-call", id: `item-${callId}`, callId, name: "Agent", input: {}, result: null, view }];
+}
+const turnNamed = (id: string): Turn => ({ id, items: agentItems(id), startedAt: null, endedAt: null, finished: true });
 
 /** A conversation whose turns are the texts of the lines it was given, so what the session fed it can be read back. */
 class FakeConversation implements ConversationSource {
@@ -157,7 +165,27 @@ type Harness = {
   execAnswer: { result: ExecResult | Error };
 };
 
-function harness(): Harness {
+/** What a test sees of the sub-agent source it gave the harness: what it listed and the followers it made. */
+type SubAgentFakes = { lists: number; listing: SubAgentIds; followers: FakeFollower[] };
+
+/** A sub-agent source whose listing answers what `fakes.listing` holds, and whose followers wait for the test. */
+function subAgentSource(fakes: SubAgentFakes): SubAgentSource {
+  return {
+    list: async () => {
+      fakes.lists += 1;
+      return fakes.listing;
+    },
+    path: (transcript, agentId) => `${transcript.slice(0, -".jsonl".length)}/subagents/agent-${agentId}.jsonl`,
+    follow: (_target, path) => {
+      const made = new FakeFollower(path);
+      fakes.followers.push(made);
+      return made;
+    },
+    newConversation: () => new FakeConversation(),
+  };
+}
+
+function harness(subAgents?: SubAgentSource): Harness {
   const clock = new FakeClock();
   const hcCalls: string[][] = [];
   const bindCalls: BindableTerminal[] = [];
@@ -195,6 +223,7 @@ function harness(): Harness {
       followers.push(made);
       return made;
     },
+    ...(subAgents === undefined ? {} : { subAgents }),
   };
   const session = new ChatSession({
     hc: async args => {
@@ -1142,5 +1171,95 @@ describe("what the composer's menu lists for the shown terminal", () => {
     await h.session.commands();
     await h.session.files();
     assert.equal(h.changes(), before);
+  });
+});
+
+describe("the sub-agents of the followed conversation", () => {
+  /** A harness whose adapter lists and follows sub-agents, following a conversation that opened on `lines`. */
+  async function withSubAgents(lines: string[]) {
+    const fakes: SubAgentFakes = { lists: 0, listing: { kind: "ids", ids: new Map() }, followers: [] };
+    const h = harness(subAgentSource(fakes));
+    h.openWith.answer = { kind: "lines", lines: lines.map((text, index) => lineAt(text, index * 100)) };
+    const follower = await following(h);
+    await settle();
+    return { h, fakes, follower };
+  }
+  const followedIds = (fakes: SubAgentFakes): string[] => fakes.followers.map(made => made.transcript.slice(made.transcript.lastIndexOf("agent-") + "agent-".length, -".jsonl".length));
+
+  it("are none before the conversation is loaded, then the ones its turns started, in order", async () => {
+    const fakes: SubAgentFakes = { lists: 0, listing: { kind: "ids", ids: new Map() }, followers: [] };
+    const h = harness(subAgentSource(fakes));
+    assert.deepEqual(h.session.subAgents(), []);
+    h.openWith.answer = { kind: "lines", lines: [lineAt("first"), lineAt("agent:toolu_1:done:a1", 10), lineAt("agent:toolu_2:running:a2", 40)] };
+    await following(h);
+    assert.deepEqual(h.session.subAgents().map(agent => [agent.callId, agent.state]), [["toolu_1", "done"], ["toolu_2", "running"]]);
+  });
+
+  it("follows each running sub-agent the parent named, and says what it did through subAgentLive", async () => {
+    const { h, fakes } = await withSubAgents(["first", "agent:toolu_1:done:a1", "agent:toolu_2:running:a2"]);
+    assert.deepEqual(followedIds(fakes), ["a2"]);
+    assert.equal(h.session.subAgentLive("toolu_2")?.loaded, true);
+    assert.equal(h.session.subAgentLive("toolu_1"), undefined);
+  });
+
+  it("follows an ended sub-agent only while it is open, and stops when it is left", async () => {
+    const { h, fakes } = await withSubAgents(["agent:toolu_1:done:a1"]);
+    assert.deepEqual(followedIds(fakes), []);
+    h.session.openSubAgent("toolu_1");
+    await settle();
+    assert.deepEqual(followedIds(fakes), ["a1"]);
+    h.session.openSubAgent(undefined);
+    assert.equal(fakes.followers[0]?.closed, true);
+  });
+
+  it("hands the watch the sub-agents of lines the follower brings later, and of an earlier page", async () => {
+    const { h, fakes, follower } = await withSubAgents(["first"]);
+    follower.answerNext({ kind: "lines", lines: [lineAt("agent:toolu_3:running:a3", 200)], reset: false });
+    await settle();
+    assert.deepEqual(followedIds(fakes), ["a3"]);
+    h.session.loadEarlier();
+    await settle();
+    follower.answerEarlier({ kind: "lines", lines: [lineAt("agent:toolu_0:done:a0")] });
+    await settle();
+    h.session.openSubAgent("toolu_0");
+    await settle();
+    assert.deepEqual(followedIds(fakes), ["a3", "a0"]);
+  });
+
+  it("leaves no sub-agent follower or listing running once another terminal is shown", async () => {
+    const { h, fakes } = await withSubAgents(["agent:toolu_1:running", "agent:toolu_2:running:a2"]);
+    assert.deepEqual([followedIds(fakes), fakes.lists], [["a2"], 1]);
+    h.binding.answer = bound(SESSION_B);
+    h.openWith.answer = { kind: "lines", lines: [lineAt("first")] };
+    h.session.observe(observation({ terminal: "t8" }));
+    await settle();
+    assert.deepEqual(h.followers.map(made => made.transcript), [transcriptOf(SESSION_A), transcriptOf(SESSION_B)]);
+    assert.equal(fakes.followers.every(made => made.closed), true);
+    const lists = fakes.lists;
+    await h.clock.advance(60_000);
+    assert.equal(fakes.lists, lists);
+    assert.equal(h.session.subAgentLive("toolu_2"), undefined);
+  });
+
+  it("leaves no sub-agent follower or listing running once the chat hides", async () => {
+    const { h, fakes } = await withSubAgents(["agent:toolu_1:running", "agent:toolu_2:running:a2"]);
+    h.session.hide();
+    await settle();
+    assert.equal(fakes.followers.every(made => made.closed), true);
+    const lists = fakes.lists;
+    await h.clock.advance(60_000);
+    assert.equal(fakes.lists, lists);
+  });
+
+  it("closes the sub-agent followers of a session that /clear replaced, and opens with none open", async () => {
+    const { h, fakes } = await withSubAgents(["agent:toolu_2:done:a2"]);
+    h.session.openSubAgent("toolu_2");
+    await settle();
+    h.binding.answer = bound(SESSION_B);
+    h.hcAnswer.turn = 2;
+    h.session.observe(observation({ turn: 2 }));
+    await settle();
+    assert.equal(fakes.followers[0]?.closed, true);
+    assert.equal(h.session.subAgentLive("toolu_2"), undefined);
   });
 });

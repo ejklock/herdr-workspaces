@@ -93,7 +93,7 @@
             "name": "Agent",
             "arguments": {
               "description": "Wait in the background",
-              "prompt": "Wait twenty seconds in the background with a shell command and tell me when you are done.",
+              "prompt": "Wait sixty seconds in the background with a shell command and tell me when you are done.",
               "subagent_type": "general-purpose",
               "run_in_background": true
             }
@@ -101,8 +101,8 @@
           "toolCall": {
             "name": "Bash",
             "arguments": {
-              "command": "sleep 20",
-              "description": "Wait twenty seconds"
+              "command": "sleep 60",
+              "description": "Wait sixty seconds"
             }
           },
           "final": "The background helper waited: background-helper-ok."
