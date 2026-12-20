@@ -317,9 +317,9 @@ function planOf(input: Fields, { result }: CallOutcome): ToolView {
   return { kind: "plan", title: planTitle(input.plan), state };
 }
 
-/** What a refused call was for: its command, file, path or pattern; empty when its input names none. */
+/** What a refused call was for: its command, file, path, pattern, address or query; empty when its input names none. */
 function subjectOf(input: Fields): string {
-  const named = [input.command, input.file_path, input.path, input.pattern].find((value): value is string => typeof value === "string");
+  const named = [input.command, input.file_path, input.path, input.pattern, input.url, input.query].find((value): value is string => typeof value === "string");
   return named ?? "";
 }
 

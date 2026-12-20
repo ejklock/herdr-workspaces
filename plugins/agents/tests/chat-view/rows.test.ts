@@ -666,6 +666,11 @@ describe("a request the agent made of the person", () => {
     assert.deepEqual(requestIn(rows), { kind: "request", id: "b1", request: "permission", title: "Denied", detail: "Bash · rm -rf /work/build-probe", state: "denied", answers: [] });
   });
 
+  it("names a denied call by its tool alone when it has no command or file", () => {
+    const denied = call("w1", "WebFetch", {}, result("denied", { isError: true }), { kind: "denied", tool: "WebFetch", subject: "" });
+    assert.equal(requestIn(rowsOfTurn(turnOf([person("p1", "fetch"), denied])).rows).detail, "WebFetch");
+  });
+
   it("is drawn anew when the questions are answered", () => {
     const rows = new ConversationRows();
     const waiting = rows.of([turnOf([person("p1", "ask"), ask("q1", questions("waiting", []), null)], { finished: false })]);

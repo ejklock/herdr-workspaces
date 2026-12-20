@@ -459,6 +459,11 @@ describe("a call the person refused", () => {
     assert.deepEqual(view, { kind: "denied", tool: "Edit", subject: "/work/app.ts" });
   });
 
+  it("is the tool and its address or query for a fetch or a web search", () => {
+    assert.deepEqual(viewOf({ name: "WebFetch", input: { url: "https://example.com", prompt: "read" } }, { content: REFUSED, isError: true }), { kind: "denied", tool: "WebFetch", subject: "https://example.com" });
+    assert.deepEqual(viewOf({ name: "WebSearch", input: { query: "gpui focus" } }, { content: REFUSED, isError: true }), { kind: "denied", tool: "WebSearch", subject: "gpui focus" });
+  });
+
   it("stays a command when it was allowed, and when it failed of itself", () => {
     const allowed = viewOf({ name: "Bash", input: { command: "touch /work/probe-permission.txt" } }, { content: "(Bash completed with no output)", toolUseResult: { stdout: "", stderr: "", interrupted: false, isImage: false, noOutputExpected: true } });
     const failed = viewOf({ name: "Bash", input: { command: "false" } }, { content: "Exit code 1", isError: true });

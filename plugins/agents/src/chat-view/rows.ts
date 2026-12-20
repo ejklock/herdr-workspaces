@@ -357,7 +357,7 @@ function planRow(call: ToolCallItem, view: PlanView): RequestRow {
 }
 
 function deniedRow(call: ToolCallItem, view: DeniedView): RequestRow {
-  return { kind: "request", id: call.id, request: "permission", title: "Denied", detail: `${view.tool} · ${view.subject}`, state: "denied", answers: [] };
+  return { kind: "request", id: call.id, request: "permission", title: "Denied", detail: view.subject === "" ? view.tool : `${view.tool} · ${view.subject}`, state: "denied", answers: [] };
 }
 
 /** The row of a call that stands on its own: a change to a file, a sub-agent or a request of the person; none for others. */
