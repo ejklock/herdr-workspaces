@@ -1009,7 +1009,7 @@ export default class ChatView extends View {
         v_flex().relative().flex_1().min_h(0)
           .child(tracked.children(content).child(div().id("chat-bottom").w_full().h(conversationEndSpacer(SPACE.section)).flex_shrink_0()))
           .child(this.jumpButton(palette))
-          .children(drawPill(palette, this.pill(view))),
+          .children(drawPill(palette, this.pill(view), { column: width, sidePadding: SIDE_PADDING })),
       )
       .children(drawQueued({ palette, width, edit: (id, cx) => this.editQueued(id, cx), remove: (id, cx) => this.removeQueued(id, cx), sendNow: (id, cx) => this.sendQueuedNow(id, cx) }, this.queuedRows()))
       .children(this.inputCard(view, palette, width))
@@ -1235,7 +1235,7 @@ export default class ChatView extends View {
     const listed = listedSubAgents(view.turns);
     const shown = v_flex().size_full()
       .child(header)
-      .child(v_flex().relative().flex_1().min_h(0).child(tracked.children(content).child(div().id("chat-sub-agent-bottom").w_full().h(conversationEndSpacer(SPACE.section)).flex_shrink_0())).children(drawPill(palette, this.pill(view))))
+      .child(v_flex().relative().flex_1().min_h(0).child(tracked.children(content).child(div().id("chat-sub-agent-bottom").w_full().h(conversationEndSpacer(SPACE.section)).flex_shrink_0())).children(drawPill(palette, this.pill(view), { column: width, sidePadding: SIDE_PADDING })))
       .children(parts.card ? this.inputCard(view, palette, width) : [])
       .children(parts.list === "under-card" ? drawSubAgentList(subAgents, listed, agent.callId, this.highlighted) : [])
       .children(parts.list === "foot" ? drawSubAgentFoot(subAgents, listed, agent.callId, this.highlighted) : []);
