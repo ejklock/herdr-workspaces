@@ -178,22 +178,33 @@ describe("what a press runs", () => {
     assert.deepEqual(calls, [["send", "t1", "--", "first\nsecond"]]);
   });
 
-  it("puts the agent's shell prefix before the message only while shell mode is on", async () => {
+  it("takes a draft that starts with ! as a shell command, sent with the agent's own shell prefix in place of the !", async () => {
     const { composer, calls } = setup();
-    composer.edit("t1", "ls");
-    composer.toggleShell("t1");
+    composer.edit("t1", "!ls");
     assert.equal(composer.card("t1", "idle").shell, true);
     await composer.press("t1", "idle", BANG);
+    composer.edit("t1", "!pwd");
+    await composer.press("t1", "idle", "$ ");
     composer.edit("t1", "ls");
     await composer.press("t1", "idle", BANG);
-    assert.deepEqual(calls, [["send", "t1", "--", "!ls"], ["send", "t1", "--", "ls"]]);
+    assert.deepEqual(calls, [["send", "t1", "--", "!ls"], ["send", "t1", "--", "$ pwd"], ["send", "t1", "--", "ls"]]);
   });
 
-  it("turns shell mode off when it is toggled again", () => {
+  it("ends shell mode once the ! is deleted, and keeps it off for a ! later in the draft", () => {
     const { composer } = setup();
-    composer.toggleShell("t1");
-    composer.toggleShell("t1");
+    composer.edit("t1", "!ls");
+    composer.edit("t1", "ls");
     assert.equal(composer.card("t1", "idle").shell, false);
+    composer.edit("t1", "say hi!");
+    assert.equal(composer.card("t1", "idle").shell, false);
+  });
+
+  it("sends nothing for a lone ! or a ! followed by blanks", () => {
+    const { composer } = setup();
+    composer.edit("t1", "!");
+    assert.equal(composer.card("t1", "idle").enabled, false);
+    composer.edit("t1", "!  ");
+    assert.equal(composer.card("t1", "idle").enabled, false);
   });
 
   it("refuses a second send while one is in flight, and runs the next once it ends", async () => {
@@ -219,8 +230,7 @@ describe("what a press runs", () => {
     await composer.press("t1", "idle", BANG);
     composer.edit("t1", "--help");
     await composer.press("t1", "idle", BANG);
-    composer.edit("t1", "-h");
-    composer.toggleShell("t1");
+    composer.edit("t1", "!-h");
     await composer.press("t1", "idle", BANG);
     assert.deepEqual(calls, [["send", "t1", "--", "- item one"], ["send", "t1", "--", "--help"], ["send", "t1", "--", "!-h"]]);
     assert.equal(composer.draft("t1"), "");
@@ -299,12 +309,26 @@ describe("what Enter runs", () => {
 describe("what a send leaves behind", () => {
   it("clears the draft and ends shell mode when the send worked", async () => {
     const { composer } = setup();
-    composer.edit("t1", "ls");
-    composer.toggleShell("t1");
+    composer.edit("t1", "!ls");
     await composer.press("t1", "idle", BANG);
     assert.equal(composer.draft("t1"), "");
     assert.equal(composer.card("t1", "idle").shell, false);
     assert.equal(composer.card("t1", "idle").error, undefined);
+  });
+
+  it("keeps shell mode for a ! draft typed while a shell command was in flight", async () => {
+    const { composer, calls, answer } = setup();
+    const pending = held();
+    answer.next = pending.answer;
+    composer.edit("t1", "!ls");
+    const sending = composer.press("t1", "idle", "$ ");
+    composer.edit("t1", "!pwd");
+    pending.release();
+    await sending;
+    assert.equal(composer.card("t1", "idle").shell, true);
+    answer.next = OK;
+    await composer.press("t1", "idle", "$ ");
+    assert.deepEqual(calls, [["send", "t1", "--", "$ ls"], ["send", "t1", "--", "$ pwd"]]);
   });
 
   it("keeps what was typed while the send was in flight", async () => {
@@ -322,10 +346,9 @@ describe("what a send leaves behind", () => {
   it("keeps the draft and shell mode and says why when `hc send` refuses", async () => {
     const { composer, answer } = setup();
     answer.next = { code: 1, stdout: "", stderr: "terminal t1 is blocked; use --force\nmore detail" };
-    composer.edit("t1", "ls");
-    composer.toggleShell("t1");
+    composer.edit("t1", "!ls");
     await composer.press("t1", "idle", BANG);
-    assert.equal(composer.draft("t1"), "ls");
+    assert.equal(composer.draft("t1"), "!ls");
     const card = composer.card("t1", "idle");
     assert.equal(card.shell, true);
     assert.equal(card.error, "terminal t1 is blocked; use --force");
@@ -389,14 +412,13 @@ describe("what a send leaves behind", () => {
 describe("the drafts of the terminals", () => {
   it("keeps each terminal's draft and shell mode apart across switches", () => {
     const { composer } = setup();
-    composer.edit("a", "for a");
-    composer.toggleShell("a");
+    composer.edit("a", "!for a");
     composer.edit("b", "for b");
-    assert.equal(composer.draft("a"), "for a");
+    assert.equal(composer.draft("a"), "!for a");
     assert.equal(composer.draft("b"), "for b");
     assert.equal(composer.card("a", "idle").shell, true);
     assert.equal(composer.card("b", "idle").shell, false);
-    composer.edit("a", "for a, more");
+    composer.edit("a", "!for a, more");
     assert.equal(composer.draft("b"), "for b");
   });
 
@@ -415,8 +437,7 @@ describe("the drafts of the terminals", () => {
 
   it("drops the draft of a terminal that closed and keeps the others", () => {
     const { composer } = setup();
-    composer.edit("a", "for a");
-    composer.toggleShell("a");
+    composer.edit("a", "!for a");
     composer.edit("b", "for b");
     composer.forgetClosed(new Set(["b"]));
     assert.equal(composer.draft("a"), "");
@@ -592,19 +613,18 @@ describe("sending files", () => {
   });
 
   describe("while shell mode is on", () => {
-    const REASON = "Shell mode sends a command; turn it off to send files";
+    const REASON = "Shell mode sends a command; delete the ! to send files";
 
     async function shellWithFile(): Promise<Setup> {
       const test = setup();
-      test.composer.edit("t1", "cat");
-      test.composer.toggleShell("t1");
+      test.composer.edit("t1", "!cat");
       await test.composer.attach("t1", ["/home/me/a.txt"]);
       return test;
     }
 
     it("disables Send and says why, for a draft with a file and for a file alone", async () => {
       const { composer } = await shellWithFile();
-      for (const draft of ["cat", ""]) {
+      for (const draft of ["!cat", "!"]) {
         composer.edit("t1", draft);
         const card = composer.card("t1", "idle");
         assert.equal(card.button, "send");
@@ -618,14 +638,14 @@ describe("sending files", () => {
       await composer.press("t1", "idle", BANG);
       await composer.submit("t1", "idle", BANG);
       assert.deepEqual(calls, []);
-      assert.equal(composer.draft("t1"), "cat");
+      assert.equal(composer.draft("t1"), "!cat");
       assert.deepEqual(names(composer, "t1"), ["a.txt"]);
       assert.equal(composer.card("t1", "idle").shell, true);
     });
 
-    it("sends the draft and the file again once shell mode is turned off", async () => {
+    it("sends the draft and the file again once shell mode is turned off by deleting the !", async () => {
       const { composer, calls } = await shellWithFile();
-      composer.toggleShell("t1");
+      composer.edit("t1", "cat");
       const card = composer.card("t1", "idle");
       assert.equal(card.enabled, true);
       assert.equal(card.hint, undefined);
@@ -652,8 +672,7 @@ describe("sending files", () => {
 
     it("says nothing about files for a shell command with none attached", () => {
       const { composer } = setup();
-      composer.edit("t1", "ls");
-      composer.toggleShell("t1");
+      composer.edit("t1", "!ls");
       const card = composer.card("t1", "idle");
       assert.equal(card.enabled, true);
       assert.equal(card.hint, undefined);
@@ -937,8 +956,7 @@ describe("the messages shown as pending after a press", () => {
 
   it("are none for a shell-mode send, which is a command and not a message", async () => {
     const { composer, calls } = setup();
-    composer.edit("t1", "ls");
-    composer.toggleShell("t1");
+    composer.edit("t1", "!ls");
     await composer.press("t1", "idle", BANG, view(EARLIER));
     assert.deepEqual(calls, [["send", "t1", "--", "!ls"]]);
     assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
@@ -1338,8 +1356,7 @@ describe("a send over text already in the terminal's prompt", () => {
 
   it("reads nothing for a shell command, which a draft in the prompt does not change", async () => {
     const { composer, calls } = withPromptReading(screenOf("draft-one-line.txt"));
-    composer.edit("t1", "ls");
-    composer.toggleShell("t1");
+    composer.edit("t1", "!ls");
     await composer.press("t1", "idle", BANG);
     assert.deepEqual(calls, [["send", "t1", "--", "!ls"]]);
   });
@@ -1484,12 +1501,12 @@ describe("a send over text already in the terminal's prompt", () => {
       const { composer, calls } = withPromptReading(screenOf("draft-one-line.txt"));
       composer.edit("t1", "ls");
       await composer.press("t1", "idle", BANG);
-      composer.toggleShell("t1");
+      composer.edit("t1", "!ls");
       assert.equal(heldCard(composer), undefined);
       calls.length = 0;
       await composer.sendAnyway("t1", "idle", BANG);
       assert.deepEqual(calls, []);
-      assert.equal(composer.draft("t1"), "ls");
+      assert.equal(composer.draft("t1"), "!ls");
     });
 
     it("is refused while a send is in flight", async () => {
@@ -1871,7 +1888,7 @@ describe("a message typed while the agent works", () => {
     const offered = (status: Status | undefined): boolean => composer.card("t1", status).switchable;
     assert.equal(offered("working"), true);
     assert.deepEqual([offered("idle"), offered("done"), offered("blocked"), offered(undefined)], [false, false, false, false]);
-    composer.toggleShell("t1");
+    composer.edit("t1", "!ls");
     assert.equal(offered("working"), false);
   });
 
@@ -1894,12 +1911,10 @@ describe("a message typed while the agent works", () => {
 
   it("is sent at once as a shell command by both keys, since a shell command is never queued", async () => {
     const { composer, calls } = setup();
-    composer.toggleShell("t1");
-    composer.edit("t1", "ls");
+    composer.edit("t1", "!ls");
     await composer.submitOther("t1", "working", BANG, view(EARLIER));
     composer.setMode("t1", "queue");
-    composer.toggleShell("t1");
-    composer.edit("t1", "pwd");
+    composer.edit("t1", "!pwd");
     await composer.submit("t1", "working", BANG, view(EARLIER));
     assert.deepEqual(calls, [["send", "t1", "--", "!ls"], ["send", "t1", "--", "!pwd"]]);
     assert.deepEqual(rows(composer), []);

@@ -126,7 +126,7 @@ export function fieldPlaceholder(card: Pick<Card, "switchable" | "mode">, agent:
 
 const STATE_WORDS: Record<Status, string> = { working: "Working", blocked: "Waiting for you", done: "Done", idle: "Idle" };
 const BLOCKED_HINT = "Answer in the terminal.";
-const SHELL_FILES_HINT = "Shell mode sends a command; turn it off to send files";
+const SHELL_FILES_HINT = "Shell mode sends a command; delete the ! to send files";
 const LOCATION_UNKNOWN = "it is not known whether the terminal runs on this computer";
 
 /**
@@ -240,6 +240,15 @@ const EDIT_REFUSED = "Send or clear the draft before editing a queued message";
 
 const hasText = (draft: string): boolean => draft.trim() !== "";
 
+/**
+ * What starts a draft that is a shell command, as Claude Code's own prompt takes it: the chat's convention, whatever the
+ * agent puts before a command (`shellPrefix`), which replaces it when the command goes out.
+ */
+export const SHELL_MARK = "!";
+
+/** The command a shell-mode draft holds, the mark taken off; the draft itself otherwise. */
+const commandOf = (entry: { draft: string; shell: boolean }): string => (entry.shell ? entry.draft.slice(SHELL_MARK.length) : entry.draft);
+
 /** Whether the card shows Stop: the agent works and there is nothing to send. */
 function showsStop(status: Status | undefined, filled: boolean): boolean {
   return status === "working" && !filled;
@@ -352,6 +361,7 @@ export class Composer {
   edit(terminal: string, text: string): void {
     const entry = this.entry(terminal);
     entry.draft = text;
+    entry.shell = text.startsWith(SHELL_MARK);
     entry.error = undefined;
     entry.held = undefined;
     entry.heldFor = undefined;
@@ -412,18 +422,6 @@ export class Composer {
   }
 
   /**
-   * Switches shell mode, which takes the notice for text in the terminal's prompt off the card: a shell command is sent
-   * as it is, so the notice and its action no longer say what a press does.
-   *
-   * @param {string} terminal - The terminal whose shell mode is switched.
-   */
-  toggleShell(terminal: string): void {
-    const entry = this.entry(terminal);
-    entry.shell = !entry.shell;
-    entry.held = undefined;
-  }
-
-  /**
    * What the card draws.
    *
    * @param {string} terminal - The terminal's address.
@@ -432,7 +430,7 @@ export class Composer {
    */
   card(terminal: string, status: Status | undefined): Card {
     const entry = this.entries.get(terminal) ?? UNTOUCHED;
-    const filled = hasText(entry.draft) || entry.chips.length > 0;
+    const filled = hasText(commandOf(entry)) || entry.chips.length > 0;
     const shellFiles = entry.shell && entry.chips.length > 0;
     const stop = showsStop(status, filled);
     return {
@@ -904,14 +902,15 @@ export class Composer {
    * the prompt held text, which the entry then records.
    */
   private async sendDraft(terminal: string, entry: Entry, shellPrefix: string | undefined, shown: Shown | undefined, policy: PromptPolicy): Promise<string | undefined> {
-    const outgoing = { text: entry.draft, files: entry.chips };
+    const draft = entry.draft;
+    const outgoing = { text: shellPrefix === undefined ? draft : commandOf(entry), files: entry.chips };
     const outcome = await this.send(terminal, entry, outgoing, shellPrefix, shown, policy);
     entry.heldFor = undefined;
     if (outcome.kind === "failed") return outcome.reason;
     if (outcome.kind === "sent") {
-      if (entry.draft === outgoing.text) entry.draft = "";
+      if (entry.draft === draft) entry.draft = "";
       entry.chips = entry.chips.filter(chip => !outgoing.files.includes(chip));
-      entry.shell = false;
+      entry.shell = entry.draft.startsWith(SHELL_MARK);
     }
     return undefined;
   }
