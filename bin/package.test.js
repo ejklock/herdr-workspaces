@@ -30,6 +30,7 @@ const compiledFiles = {
   editor: ["editor/editor/main.js", "editor/kernel/machines.js", "editor-files/files/main.js", "editor-changes/list/main.js", "editor-changes/vendor/highlight.js", "editor-diff/changes/pane.js", "editor-search/search/main.js", "editor-search/search/LICENSE-vscode.txt"],
   agents: ["chat/chat/main.js", "chat-view/chat-view/main.js", "usage/usage/main.js"],
   browser: ["browser/pane/main.js", "browser/kernel/cdp.js"],
+  workspaces: ["workspaces/main.js"],
 };
 
 // A folder holding this package's manifest and what a release builds: each plugin's mods under build/<plugin>/mods
@@ -42,7 +43,7 @@ function packageWithBuild(targets = ["x86_64-unknown-linux-musl", "aarch64-apple
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "package-test-")));
   copyFileSync(join(repo, "package.json"), join(dir, "package.json"));
   copyFileSync(join(repo, ".gitignore"), join(dir, ".gitignore"));
-  for (const plugin of ["editor", "agents", "browser"]) {
+  for (const plugin of ["editor", "agents", "browser", "workspaces"]) {
     for (const path of [...trackedModFiles(plugin), ...compiledFiles[plugin], "editor/editor/main.d.ts", "editor/jsconfig.json", "editor/editor/main.test.js"]) write(dir, `build/${plugin}/mods/${path}`);
     for (const path of ["bin/install-files", "src/main.ts", "tests/main.test.ts", "types/herdr.d.ts", "mods/editor/editor/old.js"]) write(dir, `plugins/${plugin}/${path}`);
   }
@@ -62,16 +63,13 @@ function withPackage(targets, body) {
   }
 }
 
-test("the npm package carries every installer, the launcher, the layout and the workspaces mod", () => {
+test("the npm package carries every installer, the launcher and the layout", () => {
   const paths = packedPaths();
   for (const path of [
     "bin/install",
     "bin/herdr-workspaces.js",
     "bin/plugin/install-files",
     "layouts/Workspaces.json",
-    "mods/workspaces/main.js",
-    "mods/workspaces/mod.json",
-    "mods/workspaces/plus.svg",
     "plugins/editor/bin/install-files",
     "plugins/agents/bin/install-files",
     "plugins/browser/bin/install-files",
@@ -81,6 +79,15 @@ test("the npm package carries every installer, the launcher, the layout and the 
   ]) {
     assert.ok(paths.includes(path), path);
   }
+});
+
+test("the npm package carries the workspaces mod from the build folder and nothing of its sources or of a mods folder at the root", () => {
+  withPackage(undefined, paths => {
+    for (const path of ["build/workspaces/mods/workspaces/main.js", "build/workspaces/mods/workspaces/mod.json", "build/workspaces/mods/workspaces/plus.svg"]) {
+      assert.ok(paths.includes(path), path);
+    }
+    assert.deepEqual(paths.filter(path => path.startsWith("mods/") || path.startsWith("plugins/workspaces/")), []);
+  });
 });
 
 test("the npm package leaves out the release command and its test", () => {
@@ -103,10 +110,10 @@ test("npm run release with no version prints the usage and exits 2, changing not
 
 test("the npm package carries every mod file the plugins track and every compiled file, read from the build folder", () => {
   withPackage(undefined, paths => {
-    for (const plugin of ["editor", "agents", "browser"]) {
+    for (const plugin of ["editor", "agents", "browser", "workspaces"]) {
       for (const path of [...trackedModFiles(plugin), ...compiledFiles[plugin]]) assert.ok(paths.includes(`build/${plugin}/mods/${path}`), `build/${plugin}/mods/${path}`);
     }
-    for (const path of ["build/editor/mods/editor-files/LICENSE-herdr-file-icons.txt", "build/editor/mods/editor-files/icons/LICENSE-material-icon-theme.txt", "build/editor/mods/editor-search/main.js", "build/agents/mods/chat/message-square.svg", "build/agents/mods/chat-view/LICENSE-lucide.txt", "build/agents/mods/usage/mod.json", "build/browser/mods/browser/mod.json", "build/browser/mods/browser/main.js"]) {
+    for (const path of ["build/editor/mods/editor-files/LICENSE-herdr-file-icons.txt", "build/editor/mods/editor-files/icons/LICENSE-material-icon-theme.txt", "build/editor/mods/editor-search/main.js", "build/agents/mods/chat/message-square.svg", "build/agents/mods/chat-view/LICENSE-lucide.txt", "build/agents/mods/usage/mod.json", "build/browser/mods/browser/mod.json", "build/browser/mods/browser/main.js", "build/workspaces/mods/workspaces/plus.svg"]) {
       assert.ok(paths.includes(path), path);
     }
   });
@@ -177,4 +184,5 @@ test("packing builds every plugin", () => {
   assert.match(prepack, /npm run build --workspace plugins\/editor/);
   assert.match(prepack, /npm run build --workspace plugins\/agents/);
   assert.match(prepack, /npm run build --workspace plugins\/browser/);
+  assert.match(prepack, /npm run build --workspace plugins\/workspaces/);
 });

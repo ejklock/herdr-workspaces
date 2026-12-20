@@ -32,9 +32,7 @@
     "bin/herdr-workspaces.js",
     "bin/plugin/install-files",
     "layouts/Workspaces.json",
-    "mods/workspaces/*.js",
-    "mods/workspaces/*.svg",
-    "mods/workspaces/mod.json",
+    "build/workspaces/mods/workspaces/",
     "plugins/editor/bin/install-files",
     "build/editor/mods/editor/",
     "build/editor/mods/editor-files/",
@@ -64,7 +62,7 @@
   ],
   "scripts": {
     "release": "node bin/release.js",
-    "prepack": "npm run build --workspace plugins/editor && npm run build --workspace plugins/agents && npm run build --workspace plugins/browser",
-    "test": "node --test bin mods && npm test --workspaces --if-present"
+    "prepack": "npm run build --workspace plugins/workspaces && npm run build --workspace plugins/editor && npm run build --workspace plugins/agents && npm run build --workspace plugins/browser",
+    "test": "node --test bin && npm test --workspaces --if-present"
   }
 }

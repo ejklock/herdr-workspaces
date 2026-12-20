@@ -15,7 +15,7 @@ timestamp: 2026-10-30T17:22:43Z
 
 ## Decision
 
-We will ship one mod folder, `mods/workspaces/`, holding one file per role (the clones of `spaces`, `menu`, `workspace-chrome` and `workspace-status`, the switcher popup, the dialog) and the shared logic; its `main.js` picks the role from `props().role`, and every layout block and overlay names `mod: "workspaces"` with its role.
+We will ship one installed mod folder, `mods/workspaces/` (built from `plugins/workspaces/`, ADR 0003), holding one source file per role (the clones of `spaces`, `menu`, `workspace-chrome` and `workspace-status`, the switcher popup, the dialog) and the shared logic; its `main.js` picks the role from `props().role`, and every layout block and overlay names `mod: "workspaces"` with its role.
 
 Rejected: one folder per role with the logic copied into each by `bin/install`. It keeps Herdr's "one mod per idea" shape, but five copies and a sync step invite edits to the wrong copy.
 
@@ -37,6 +37,6 @@ Rejected: only the new mods merged, the clones kept apart. The cloned sidebar an
 
 ## Verification
 
-**Implementation impact:** `mods/workspaces/`, `layouts/Workspaces.json`, `bin/install`.
+**Implementation impact:** `plugins/workspaces/`, `layouts/Workspaces.json`, `bin/install`.
 
-**Verification criteria:** `mods/` holds exactly one folder; `herdr-app check` passes on it; `layouts/Workspaces.json` names no mod other than `workspaces` and Herdr's shipped ones.
+**Verification criteria:** `plugins/workspaces/mods/` holds exactly one folder; `herdr-app check` passes on the installed `mods/workspaces`; `layouts/Workspaces.json` names no mod other than `workspaces` and Herdr's shipped ones.
