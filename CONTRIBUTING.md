@@ -56,5 +56,6 @@ A mod's command is written `<mod>.<command>` in `keys.json` (`"cmd-n": "workspac
 | `group-dialog.js` | `prompt` (text field) |
 | `switcher.js` | `menu` (popup) |
 | `layouts/Workspaces.json` | `main` |
+| `plugins/agents/mods/pane-header/` (`main.js` and the SVGs) | `pane`, of Herdr 0.1.21 (`cloned_from` in its `mod.json`): the chat button added |
 
 `RECIPE.md` is the brief another agent can build the layout from.

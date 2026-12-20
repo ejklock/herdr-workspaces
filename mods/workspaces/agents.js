@@ -244,8 +244,8 @@ export default class Agents extends View {
 
     const branches = new Map(panes().map((p) => [p.pane, p.branch]));
 
-    // The chat button's block is in the layout only where the agents plugin is installed.
-    const chat = Boolean(find(layout(), "chat-button"));
+    // The chat toggle's block is in the layout only where the agents plugin is installed.
+    const chat = Boolean(find(layout(), "chat-toggle"));
 
     return this.frame({ t, collapsed, sort, byPriority, shown, all, now, list, pinned, rest, rankOf, branches, style: cardStyle(), chat });
   }

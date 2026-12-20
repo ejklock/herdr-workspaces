@@ -157,6 +157,45 @@ export function backTerminalOf(command: string): string | undefined {
   return named === "" ? undefined : named;
 }
 
+/** The start of the command that turns one pane into its chat, or a chat pane back; the pane follows it. */
+const PANE_PREFIX = "pane:";
+
+/**
+ * The command a pane header's chat button runs to turn its own pane into its chat, or a chat pane back into its
+ * terminal, whichever pane has the focus.
+ *
+ * @param {string} pane - The pane the button sits on.
+ * @returns {string} The command, to run through Herdr's `run`.
+ */
+export function paneCommand(pane: string): string {
+  return `${TOGGLE_MOD}.${PANE_PREFIX}${pane}`;
+}
+
+/**
+ * The pane a command asks to turn into its chat or back.
+ *
+ * @param {string} command - A command as the toggle block receives it, without the mod's name.
+ * @returns {string | undefined} The pane the command names; undefined for any other command and for an empty name.
+ */
+export function paneOfCommand(command: string): string | undefined {
+  const named = command.startsWith(PANE_PREFIX) ? command.slice(PANE_PREFIX.length) : "";
+  return named === "" ? undefined : named;
+}
+
+/**
+ * Decides what the toggle runs for a pane a header's button names: the steps it runs for that pane focused, whichever
+ * pane has the focus, since every step names its pane or terminal.
+ *
+ * @param {string} pane - The pane the button sits on.
+ * @param {readonly PaneRow[]} panes - Every pane, as listed now.
+ * @param {ReadonlyMap<string, string>} chats - Each chat pane the toggle opened, with its terminal.
+ * @returns {readonly (Step | PendingSwap)[]} The commands in order; none when the pane is not listed, or is neither a
+ *   terminal nor a chat pane the toggle opened.
+ */
+export function decidePane(pane: string, panes: readonly PaneRow[], chats: ReadonlyMap<string, string>): readonly (Step | PendingSwap)[] {
+  return decide({ focus: { pane, terminal: null }, panes, chats });
+}
+
 /**
  * The step a planned one runs as: a pending swap gets the chat pane it moves, from the panes and chat panes known now.
  *
@@ -398,13 +437,3 @@ export function recovery(ran: readonly Step[], failed: Step): readonly Step[] {
   return [{ command: "terminal.keep", args: { terminal, place: "right" } }];
 }
 
-/**
- * Whether the toggle shows as on: the focused pane is a chat pane.
- *
- * @param {FocusRow | undefined} focus - The app's focus.
- * @param {readonly PaneRow[]} panes - Every pane, as listed now.
- * @returns {boolean} True while a chat pane has the focus.
- */
-export function showsChat(focus: FocusRow | undefined, panes: readonly PaneRow[]): boolean {
-  return focusedRow(focus, panes)?.mod === CHAT_MOD;
-}

@@ -93,7 +93,7 @@ After the binding check, `herdr.sh` shows the chat on Claude Code's tab:
   `.git`, `node_modules` and the Rust build folders) to `/tmp/repo-copy`, links the mounted `node_modules` into it and
   runs `bin/install --without editor` there: the agents plugin is built (its build reads the types the running app
   wrote into its home) and installed into the scratch app home, with the helper from `build/agents/helper` (build it on
-  the host first, as for the binding check), and the Workspaces layout with the chat button is switched to again. A
+  the host first, as for the binding check), and the Workspaces layout with the pane headers' chat button is switched to again. A
   probe mod (`pane-probe`, written by `herdr.sh` into the scratch app home only) runs in a tab of its own and logs what a
   mod sees of the window (`focused()`, `panes()` and `agents()`) to `/tmp/pane-probe.log` each time it changes, since
   the app's `status` names only the focused pane; the log is kept as `pane-probe.log` beside the shots.
@@ -126,9 +126,20 @@ its tab.
   the click focused the chat pane before `chat.toggle` arrived (the chat pane turns back into A) or not (B turns into its
   chat, which is turned back), or that the click missed.
 - Any of these that does not hold fails the run.
-- It selects Claude Code's tab and saves the toggle in the tab bar idle (`shots/toggle-idle.png`) and with the pointer
-  on it, tooltip showing (`shots/toggle-hover.png`). It then reads the window's accessibility tree (next section),
-  presses the toggle through it, which turns Claude Code's terminal pane into its chat pane, and waits until the chat's
+- It selects Claude Code's tab and checks the chat buttons in the pane headers, in the light theme here and in the dark
+  one during the width step: the accessibility tree (next section) holds no button named "Toggle chat" (the tab bar has
+  no chat button); the chat toggle shares a "Show chat" button for Claude Code's pane (`chat.pane-buttons`, which the
+  probe logs as `paneButtons`) and something is drawn where it sits, at the right end of the pane's header (29 px from
+  the window's right edge, 65 px below its top); a click there with the pointer turns the pane into its chat pane, whose
+  header then holds the shared "Show terminal" button, drawn in the same place, and a click on it turns it back; a tab
+  running a plain `bash` has neither, shared or drawn. Herdr 0.1.21 lists a pane header's button in the accessibility
+  tree only some of the time (one run found no "Show chat" there while the header drew it, the next found "Show chat"
+  and never "Show terminal"), so the header's buttons are clicked with the pointer; the log says what the tree held
+  before each click. Shots: `shots/pane-header-claude-<theme>.png` (the tab bar and Claude Code's
+  header with its button), `pane-header-hover-<theme>.png` (the button hovered, tooltip showing),
+  `pane-header-chat-<theme>.png` (the chat pane with its own header button), `pane-header-back-<theme>.png` (the
+  terminal back) and `pane-header-shell-<theme>.png` (the plain shell, no button), for `light` and `dark`.
+  It then clicks "Show chat" again, which turns Claude Code's terminal pane into its chat pane, and waits until the chat's
   reader helper follows the transcript of the session Claude Code is writing (`reader-helper follow` in the process
   list). With the terminal parked it logs the `agents()` rows for it and saves `shots/sidebar-parked.png`; when a row
   names a pane, it runs `pane.focus` with it, as the sidebar's agent card does on a click, and logs the answer. It then
@@ -139,7 +150,7 @@ its tab.
   and the reply.
 - It sends a second prompt with `hc send`, and saves `shots/claude-chat-2.png` once the chat settles again.
 - The step fails when the plugin does not build or install, the window reports errors after the install (a mod that
-  cannot load shows there), the accessibility tree does not hold exactly one button named "Toggle chat", the helper
+  cannot load shows there), the accessibility tree holds a "Toggle chat" button, a header's chat button is not shared, not drawn or does not turn the pane, a plain shell's has one, the helper
   never follows the transcript, does not stop when the chat pane closes or stops following it later, or the second turn
   adds fewer than 1000 changed pixels to the chat. The chat has no text the harness can read, so what it shows is read from
   the shots (by eye) and checked by the pixels that changed; the follower process proves it is bound to the right file.
@@ -272,14 +283,17 @@ The chat toggle in the tab bar is found and pressed the way a screen reader or a
   starts, `atspi.py enable` sets `IsEnabled` and `ScreenReaderEnabled` on that bus's `org.a11y.Status`; the app then
   publishes its accessibility tree on the accessibility bus the session names. The image carries `at-spi2-core` and
   `python3-dbus` for this; the plugin takes no dependency, and the client is only a script of the harness.
-- `atspi.py find "Toggle chat"` waits up to 15 s for push buttons with that accessible name and succeeds only when the
-  tree holds exactly one. It prints the button's box in the window (`x y width height`), and `herdr.sh` checks that the
-  point the toggle shots aimed at lies inside it. Anything else fails the run naming what the tree held, for example
-  `expected exactly one button named 'Toggle chat', found 0` followed by the buttons and named nodes it did hold.
-- `atspi.py press "Toggle chat"` runs the button's first AT-SPI action, with no pointer, and the step then waits for
-  the chat's reader helper to follow the transcript, as the toggle's click and the `chat.toggle` command do.
+- `atspi.py find <name>` waits up to 15 s (or the seconds given) for push buttons with that accessible name and
+  succeeds only when the tree holds exactly one, printing its box in the window (`x y width height`); otherwise it
+  names what the tree held, for example `expected exactly one button named 'Toggle chat', found 0` followed by the
+  buttons and named nodes it did hold. With a wait of 3 s, `found 0` for "Toggle chat" is what `herdr.sh` expects:
+  the tab bar has no chat button. Before each click on a header's chat button the log keeps what `find` answered for
+  its name.
+- `atspi.py press <name>` runs the button's first AT-SPI action, with no pointer; the input card's buttons are pressed
+  this way.
 - Herdr applies an element's `accessibility_label` only to the `Button`, `Link` and `Checkbox` components, so the
-  toggle is a `Button`; on a `div` the label is dropped and the tree holds no such button. The chat's own text is not
+  header's chat button is a `Button` with its name; on Herdr 0.1.21 a pane header's button is in the tree only some
+  of the time, so the harness clicks it with the pointer. The chat's own text is not
   in the tree on 0.1.21, so the rest of the chat is still checked by shots and the follower process.
 - The press leaves the window's idea of the pointer on the button, which keeps it looking hovered until the pointer
   moves, so `herdr.sh` moves the pointer before the shot of the shown chat.

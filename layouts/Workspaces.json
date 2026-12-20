@@ -217,13 +217,13 @@
               "window_drag": true
             },
             {
-              "id": "chat-button",
+              "id": "chat-toggle",
               "type": "block",
               "content": {
                 "mod": "chat"
               },
               "size": {
-                "px": 42
+                "px": 0
               }
             },
             {

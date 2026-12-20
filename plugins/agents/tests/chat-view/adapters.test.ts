@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { hasChatAdapter } from "../../src/adapters/chat-programs.ts";
 import { adapterChooser, promptReaderFor } from "../../src/chat-view/adapters.ts";
 import type { HelperRun, HelperRunner, HelperRunners, HelperTarget } from "../../src/helper/runner.ts";
 import type { Exec } from "../../src/reader/read.ts";
@@ -38,6 +39,11 @@ describe("the adapter the chat view chooses", () => {
     const choose = adapterChooser(fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners, clock, noExec);
     assert.notEqual(choose("claude"), undefined);
     for (const key of ["", "shell", "pi", "opencode", "program"]) assert.equal(choose(key), undefined, key);
+  });
+
+  it("is chosen for exactly the programs the pane headers offer the chat button on", () => {
+    const choose = adapterChooser(fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners, clock, noExec);
+    for (const key of ["claude", "", "shell", "pi", "opencode", "program", "agent", "nvim"]) assert.equal(hasChatAdapter(key), choose(key) !== undefined, key);
   });
 
   it("binds a Claude Code terminal through the helper of its machine", async () => {

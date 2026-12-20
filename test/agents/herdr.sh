@@ -10,8 +10,11 @@
 # each toggle, the order a click on each side finds, A's columns and rows before, while parked and after, A's process and
 # its first line; and it clicks the chat's Terminal button of the Pi A on the left while B has the focus, which has to turn
 # A's chat pane back into A. CHAT_PANE_REPEAT (default 1) turns the left cases' chat pane on and back that many times in
-# all. It saves the chat toggle in the tab bar idle and hovered (toggle-idle.png, toggle-hover.png), finds
-# the toggle in the window's accessibility tree as the one button named "Toggle chat" and presses it through that tree to
+# all. In the light theme, and again in the dark one, it checks that the tab bar holds no chat button ("Toggle chat" is
+# not in the accessibility tree), that the chat toggle shares a "Show chat" button for Claude Code's pane and that one is
+# drawn at the right end of its header, clicks it with the pointer to turn the pane into its chat, clicks the chat pane's
+# header button "Show terminal" to turn it back, and checks that a plain shell's pane has neither, shared or drawn, with a
+# shot of each (pane-header-*-light.png and pane-header-*-dark.png). It then clicks "Show chat" again to
 # turn Claude Code's terminal pane into its chat, records what agents() and the sidebar's card show for the parked
 # terminal, saves what the chat shows (claude-chat.png), sends a second prompt with `hc send`
 # and saves the chat again (claude-chat-2.png), after timing how long the chat took to show the reply. After the press it
@@ -237,6 +240,7 @@ export default class PaneProbe extends View {
       terminals: terminals().map(t => ({ address: String(t.address), status: t.status ?? null, state: t.state ?? null, title: t.title ?? null, program: t.program ?? null, report: t.report ?? null })),
       spaces: spaces().map(s => ({ id: s.id, name: s.name, tabs: s.tabs.map(t => ({ id: t.id, index: t.index, name: t.name })) })),
       chatPanes: shared("chat.panes") ?? null,
+      paneButtons: shared("chat.pane-buttons") ?? null,
     };
     const text = JSON.stringify(state);
     // The same state is logged again every five seconds, so a quiet log still shows the probe was looking.
@@ -786,37 +790,125 @@ for kind in pi plain; do
   for side in left right alone; do pane_scenario "$kind" "$side"; done
 done
 
-echo "=== chat: the toggle in the tab bar"
-app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
-wait_for "Claude Code's tab" 10 status_is "s.tab === \"$CLAUDE_TAB\""
-# The toggle's centre: 22 px from the window's right edge and 20 px below its top. The shots show it idle, then hovered
-# with its tooltip; the pointer waits in the middle of the window otherwise.
-TOGGLE_X=$((WINDOW_W - 22))
-TOGGLE_Y=20
-wait_for "no dialog over the window" 10 status_is 's.overlays.length === 0'
-at_chat $((WINDOW_W / 2)) $((WINDOW_H / 2))
-sleep 1
-$H shot "$SHOTS/toggle-idle.png" > /dev/null
-echo "shot: toggle-idle.png"
-at_chat "$TOGGLE_X" "$TOGGLE_Y"
-sleep 1.5
-$H shot "$SHOTS/toggle-hover.png" > /dev/null
-echo "shot: toggle-hover.png"
-at_chat $((WINDOW_W / 2)) $((WINDOW_H / 2))
+# --- The chat button in the pane headers. The agents plugin's install puts the panes' header on its pane-header mod, its
+# clone of Herdr's pane header, which draws the chat toggle's button for its own pane at the header's right end: on a
+# terminal pane whose program the chat has an adapter for (Claude Code) the button "Show chat", on a chat pane the toggle
+# opened the button "Show terminal", and none on any other pane. The toggle shares which pane gets which under
+# chat.pane-buttons, which the probe logs as paneButtons. Herdr 0.1.21 lists a pane header's button in the accessibility
+# tree only some of the time (one run found none, the next found "Show chat" and never "Show terminal"), so the button is
+# clicked with the pointer where it is drawn, and the shots and the drawn pixels show it there. The tab bar holds no chat button any more.
+# The centre of the chat button in the header of a pane that has the tab's whole width: the pane's frame ends 9 px from
+# the window's right edge, the header's padding is 10 px and the button 20 px wide; the header is 30 px tall below the
+# 42 px tab bar and the 8 px above the pane's frame (Herdr 0.1.21).
+CHAT_BUTTON_X=$((WINDOW_W - 29))
+CHAT_BUTTON_Y=65
+SHELL_TAB=
+SHELL_T=
 
-echo "=== chat: Claude Code's tab shown as its conversation, by pressing the toggle in the accessibility tree"
-# The tree must hold exactly one button named "Toggle chat", and the point the shots aimed at must lie on it.
-if ! TOGGLE_BOX=$(timeout 30 python3 /agents/atspi.py find "Toggle chat"); then
-  echo "the accessibility tree does not hold exactly one button named \"Toggle chat\"" >&2
-  exit 1
-fi
-read -r BOX_X BOX_Y BOX_W BOX_H <<< "$TOGGLE_BOX"
-echo "accessibility: one button named \"Toggle chat\" at ${BOX_W}x${BOX_H}+${BOX_X}+${BOX_Y}"
-if [ "$TOGGLE_X" -lt "$BOX_X" ] || [ "$TOGGLE_X" -ge $((BOX_X + BOX_W)) ] || [ "$TOGGLE_Y" -lt "$BOX_Y" ] || [ "$TOGGLE_Y" -ge $((BOX_Y + BOX_H)) ]; then
-  echo "the toggle shots aimed at $TOGGLE_X,$TOGGLE_Y, outside the button's box ${BOX_W}x${BOX_H}+${BOX_X}+${BOX_Y}" >&2
-  exit 1
-fi
-timeout 30 python3 /agents/atspi.py press "Toggle chat"
+# button_drawn <png>: true when something is drawn where the chat button sits (the grey level varies over its square).
+button_drawn() {
+  local spread
+  spread=$(convert "$1" -crop "18x18+$((CHAT_BUTTON_X - 9))+$((CHAT_BUTTON_Y - 9))" +repage -colorspace gray -format '%[fx:standard_deviation]' info: 2> /dev/null)
+  echo "the grey level's spread where the chat button sits in $(basename "$1"): ${spread:-none}" >&2
+  awk -v s="${spread:-0}" 'BEGIN { exit !(s > 0.03) }'
+}
+
+# shared_button_is <pane> <label>: true once the toggle shares that pane's button with that name ("" for none).
+shared_button_is() {
+  probe_holds "((d.paneButtons || {})[\"$1\"] || { label: \"\" }).label === \"$2\""
+}
+
+# click_header_button <name> <what>: clicks the chat button of the pane header with the pointer, then moves the pointer
+# away; logs whether the accessibility tree lists a button of that name.
+click_header_button() {
+  local listed
+  listed=$(timeout 20 python3 /agents/atspi.py find "$1" 2 2>&1 | head -1 || true)
+  echo "accessibility, before clicking \"$1\" ($2): $listed"
+  at_chat "$CHAT_BUTTON_X" "$CHAT_BUTTON_Y"
+  sleep 0.8
+  xdotool click 1
+  sleep 0.3
+  at_chat $((WINDOW_W / 2)) $((WINDOW_H / 2))
+}
+
+# no_button <name> <where>: fails the run when the accessibility tree holds any button of that name within 3 s.
+no_button() {
+  local answer
+  answer=$(timeout 30 python3 /agents/atspi.py find "$1" 3 2>&1 || true)
+  case $answer in
+    *"found 0"*) echo "accessibility: no button named \"$1\" $2" ;;
+    *) echo "a button named \"$1\" is there $2: $answer" >&2; exit 1 ;;
+  esac
+}
+
+# pane_header_round <light|dark>: in Claude Code's tab with its terminal shown (a chat pane open there is turned back
+# first and on again after), shots the window with no chat button in the tab bar and Claude Code's header with one
+# (pane-header-claude-<theme>.png) and hovered (pane-header-hover-<theme>.png), clicks it and shots the chat pane in the
+# terminal's place with its own header button (pane-header-chat-<theme>.png), clicks that one and shots the terminal
+# back (pane-header-back-<theme>.png), then shots a plain shell's tab, whose header has no chat button
+# (pane-header-shell-<theme>.png). Each step checks what the toggle shares, what panes() lists and what is drawn.
+pane_header_round() {
+  local theme=$1 was_on pane chat shell_pane
+  app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
+  wait_for "Claude Code's tab" 10 status_is "s.tab === \"$CLAUDE_TAB\""
+  was_on=$(chat_panes_in "$CLAUDE_TAB")
+  [ -z "$was_on" ] || toggle_off "$CLAUDE_T" "$CLAUDE_TAB" "$was_on"
+  at_chat $((WINDOW_W / 2)) $((WINDOW_H / 2))
+  pane=$(pane_of "$CLAUDE_T")
+  no_button "Toggle chat" "in the tab bar"
+  wait_for "the toggle to share Show chat for Claude Code's pane $pane" 15 shared_button_is "$pane" "Show chat" || { echo "the toggle shares no Show chat button for Claude Code's pane $pane: $(probe_now 'JSON.stringify(d.paneButtons)')" >&2; exit 1; }
+  echo "shared: $(probe_now "JSON.stringify((d.paneButtons || {})[\"$pane\"])")"
+  shot "pane-header-claude-$theme"
+  button_drawn "$SHOTS/pane-header-claude-$theme.png" || { echo "nothing is drawn at the right end of Claude Code's header ($theme)" >&2; exit 1; }
+  echo "drawn: a button at the right end of Claude Code's header ($theme)"
+  at_chat "$CHAT_BUTTON_X" "$CHAT_BUTTON_Y"
+  sleep 1.5
+  shot "pane-header-hover-$theme"
+  at_chat $((WINDOW_W / 2)) $((WINDOW_H / 2))
+  click_header_button "Show chat" "Claude Code's terminal pane, $theme"
+  wait_for "a chat pane in the place of $CLAUDE_T" 15 chat_in_place_of "$CLAUDE_T" "$CLAUDE_TAB" || { panes_log "when the header's button put no chat pane in place of $CLAUDE_T" "$CLAUDE_TAB"; exit 1; }
+  wait_for "the chat to follow Claude Code's transcript" 30 helper_follows "$CHAT_SESSION"
+  chat=$(chat_panes_in "$CLAUDE_TAB")
+  echo "the header's Show chat turned Claude Code's pane into chat pane $chat: $(focus_now)"
+  wait_for "the toggle to share Show terminal for chat pane $chat" 15 shared_button_is "$chat" "Show terminal" || { echo "the toggle shares no Show terminal button for chat pane $chat: $(probe_now 'JSON.stringify(d.paneButtons)')" >&2; exit 1; }
+  settled_shot "$SHOTS/pane-header-chat-$theme.png"
+  echo "shot: pane-header-chat-$theme.png"
+  button_drawn "$SHOTS/pane-header-chat-$theme.png" || { echo "nothing is drawn at the right end of the chat pane's header ($theme)" >&2; exit 1; }
+  click_header_button "Show terminal" "Claude Code's chat pane, $theme"
+  wait_for "$CLAUDE_T back in its tab" 15 terminal_back_in "$CLAUDE_T" "$CLAUDE_TAB" || { panes_log "when the header's button did not give $CLAUDE_T back" "$CLAUDE_TAB"; exit 1; }
+  wait_for "the chat to stop following Claude Code's transcript once its pane closed" 30 helper_stopped "$CHAT_SESSION"
+  echo "the header's Show terminal gave Claude Code's terminal back: $(focus_now)"
+  pane=$(pane_of "$CLAUDE_T")
+  wait_for "the toggle to share Show chat again for Claude Code's pane $pane" 15 shared_button_is "$pane" "Show chat"
+  shot "pane-header-back-$theme"
+  if [ -z "$SHELL_TAB" ]; then
+    new_tab shell bash
+    SHELL_TAB=$TAB
+    SHELL_T=$TERM_ID
+  else
+    app_do tab.select "{\"id\":\"$SHELL_TAB\"}" > /dev/null
+    wait_for "the shell's tab" 10 status_is "s.tab === \"$SHELL_TAB\""
+  fi
+  sleep 1
+  shell_pane=$(pane_of "$SHELL_T")
+  shared_button_is "$shell_pane" "" || { echo "the toggle shares a chat button for the plain shell's pane $shell_pane" >&2; exit 1; }
+  at_chat $((WINDOW_W / 2)) $((WINDOW_H / 2))
+  shot "pane-header-shell-$theme"
+  if button_drawn "$SHOTS/pane-header-shell-$theme.png"; then
+    echo "something is drawn where a chat button would sit in the plain shell's header ($theme)" >&2
+    exit 1
+  fi
+  echo "the plain shell's pane $shell_pane has no chat button, shared or drawn ($theme)"
+  app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
+  wait_for "Claude Code's tab" 10 status_is "s.tab === \"$CLAUDE_TAB\""
+  [ -z "$was_on" ] || toggle_on "$CLAUDE_T" "$CLAUDE_TAB"
+}
+
+echo "=== chat: the chat button in the pane headers, light"
+pane_header_round light
+
+echo "=== chat: Claude Code's tab shown as its conversation, by clicking its header's chat button"
+click_header_button "Show chat" "Claude Code's terminal pane"
 wait_for "the chat to follow Claude Code's transcript" 30 helper_follows "$CHAT_SESSION"
 CLAUDE_CHAT_PANE=$(chat_panes_in "$CLAUDE_TAB")
 panes_log "after the press, Claude Code's terminal $CLAUDE_T parked" "$CLAUDE_TAB"
@@ -2604,6 +2696,10 @@ if [ "$SMALL_DARK_CHANGED" -lt "$OPENED_PIXELS" ] || [ "$FULL_DARK_CHANGED" -lt 
   exit 1
 fi
 echo "chat: the dark theme's chat follows the width ($SMALL_DARK_CHANGED pixels differ small to medium, $FULL_DARK_CHANGED full to medium)"
+echo "=== chat: the chat button in the pane headers, dark"
+pane_header_round dark
+app_do tab.select "{\"id\":\"$EDIT_TAB\"}" > /dev/null
+wait_for "the edit turn's tab" 10 status_is "s.tab === \"$EDIT_TAB\""
 choose_appearance Light settings-appearance-light
 width_shot chat-width-medium-light-again
 toggle_off "$EDIT_T" "$EDIT_TAB" "$EDIT_CHAT_PANE"
