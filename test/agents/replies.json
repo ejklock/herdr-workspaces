@@ -12,6 +12,18 @@
       }
     }
   },
+  "pill": {
+    "prompt": "Wait fifteen seconds, then say you are done.",
+    "toolCalls": {
+      "claude": {
+        "name": "Bash",
+        "arguments": {
+          "command": "sleep 15",
+          "description": "Wait fifteen seconds"
+        }
+      }
+    }
+  },
   "images": {
     "prompt": "Look at the picture in /work/picture.png.",
     "toolCalls": {
