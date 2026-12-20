@@ -59,4 +59,17 @@ if (helpers) {
   mock.on((req) => asksForHelpers(req) && !hasToolResult(req), { toolCalls: helpers.map((helper) => helper.call) });
   mock.on(asksForHelpers, subagents.final);
 }
+// Each request case (a question, a plan to approve, a permission) gets its one call when its prompt is the newest person
+// message with no tool result after it, and its own final text once the call's result came back. A session can hold
+// several cases, so only the messages after the case's own prompt count.
+for (const request of replies.requests ?? []) {
+  if (request.agent !== agent) continue;
+  const sinceThePrompt = (req) => {
+    const at = req.messages.findLastIndex((m) => m.role === "user" && (typeof m.content === "string" ? m.content : JSON.stringify(m.content)).includes(request.prompt));
+    return at < 0 ? undefined : req.messages.slice(at + 1);
+  };
+  const answered = (req) => sinceThePrompt(req)?.some((m) => m.role === "tool") ?? false;
+  mock.on((req) => req.tools.length > 0 && sinceThePrompt(req) !== undefined && !answered(req), { toolCalls: [request.call] });
+  mock.on((req) => sinceThePrompt(req) !== undefined && answered(req), request.final);
+}
 process.stdout.write(`mock-llm-server for ${agent} listening on ${mock.url}\n`);

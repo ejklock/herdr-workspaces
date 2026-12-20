@@ -1288,6 +1288,85 @@ esc_interrupts() {
 }
 esc_interrupts "$SECOND"
 
+# --- The request card. The fake model answers the questions prompt with an AskUserQuestion call of two questions, the
+# first of which takes several options, and the single prompt with one question. While Claude Code waits, the chat
+# reads its dialog off its screen and draws it in the input card's place, and every answer goes through the card's own
+# keys: on the first question 1 and 3 tick and Enter sends the ticks, on the second 2 chooses, on the review 1 submits;
+# on the single question (in the dark theme, below) the digit after the last option opens the field for the person's
+# own words. Claude Code's screen moving on after each key, and its transcript's answer, prove the keys came from the chat.
+QUESTIONS_PROMPT=$(node -p 'require("/agents/replies.json").requests.find(r => r.name === "questions").prompt')
+SINGLE_PROMPT=$(node -p 'require("/agents/replies.json").requests.find(r => r.name === "single").prompt')
+
+# chat_sends <text>: types the text into the chat's input card and sends it with Return.
+chat_sends() {
+  at_chat 565 782
+  sleep 0.3
+  xdotool click 1
+  at_chat $((WINDOW_W / 2)) 300
+  sleep 0.5
+  xdotool type --delay 40 -- "$1"
+  xdotool key Return
+}
+
+# request_dialog <text>: waits for Claude Code's dialog with the text, then for the chat's next read of the screen.
+request_dialog() {
+  if ! wait_for "Claude Code's dialog with \"$1\"" 60 screen_has "$CLAUDE_T" "$1"; then
+    hc read "$CLAUDE_T" | tail -24 >&2
+    echo "Claude Code never showed the dialog with \"$1\"" >&2
+    exit 1
+  fi
+  sleep 2.5
+}
+
+# card_keys <what Claude Code shows after> <keys...>: presses the keys in the chat, and once more after a click in the
+# conversation gives the card the keyboard when Claude Code's screen does not show the text within 10 s.
+card_keys() {
+  local after=$1
+  shift
+  xdotool key "$@"
+  if wait_for "Claude Code's screen to show \"$after\" after the chat's keys $*" 10 screen_has "$CLAUDE_T" "$after"; then
+    echo "request card: the keys $* pressed in the chat moved Claude Code to \"$after\""
+    return 0
+  fi
+  echo "request card: Claude Code did not show \"$after\" after $*; a click in the conversation gives the card the keyboard, and the keys go again" >&2
+  at_chat $((WINDOW_W / 2)) 300
+  xdotool click 1
+  sleep 1.5
+  xdotool key "$@"
+  if ! wait_for "Claude Code's screen to show \"$after\" after the keys again" 15 screen_has "$CLAUDE_T" "$after"; then
+    hc read "$CLAUDE_T" | tail -24 >&2
+    echo "the request card's keys $* never reached Claude Code: its screen does not show \"$after\"" >&2
+    exit 1
+  fi
+  echo "request card: the keys $* pressed in the chat moved Claude Code to \"$after\" (after a click in the conversation)"
+}
+
+request_card_scenario() {
+  chat_sends "$QUESTIONS_PROMPT"
+  request_dialog "Which suites should run?"
+  card_shot "$SHOTS/request-question.png"
+  if timeout 70 python3 /agents/atspi.py find "End-to-end" 30; then
+    echo "request card: the accessibility tree names the option End-to-end on the card"
+  else
+    echo "request card: the accessibility tree named no End-to-end option (the keys below prove the card)"
+  fi
+  card_keys "Where should I commit?" 1 3 Return
+  sleep 2
+  card_shot "$SHOTS/request-question-2.png"
+  card_keys "Submit answers" 2
+  sleep 2
+  card_shot "$SHOTS/request-review.png"
+  card_keys "requests-questions-ok" 1
+  if ! wait_for "the answers in Claude Code's transcript" 30 grep -q 'Unit, End-to-end' "$SECOND"; then
+    echo "Claude Code's transcript holds no answer \"Unit, End-to-end\"" >&2
+    exit 1
+  fi
+  grep -q 'Stay on main' "$SECOND" || { echo "Claude Code's transcript holds no answer \"Stay on main\"" >&2; exit 1; }
+  echo "transcript: the questions were answered from the chat's card: Unit, End-to-end; Stay on main"
+  sleep 2
+  card_shot "$SHOTS/request-answered.png"
+}
+
 # press_card_button <label> <button name> <x> <y>: the button is found by its name and pressed through the tree, as a screen
 # reader does (the tree goes empty for ten seconds or so at times, and at others for minutes after a press, so the wait is
 # 30 s); when the tree stays empty the button is clicked at x, y where the shots place it, and the log says which way it went.
@@ -1802,6 +1881,8 @@ echo "card: the chip is gone after the send"
 kill "$PORTAL_PID" 2>/dev/null || true
 
 prompt_text_scenario
+# The request card runs once the status-line checks above are done: its turn leaves the agent Done, not Idle.
+request_card_scenario
 
 # --- Steering and queueing while the agent works. A held turn (the fake server answers its prompt with a `sleep 600` tool
 # call) keeps Claude Code working. A message typed and sent with Ctrl+Return is queued by the chat: the card lists it with
@@ -2733,6 +2814,25 @@ app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
 sleep 1.5
 settled_shot "$SHOTS/dark-claude-chat.png"
 echo "shot: dark-claude-chat.png"
+# The request card in the dark theme: one question, answered in the person's own words from the card's field.
+chat_sends "$SINGLE_PROMPT"
+request_dialog "Which color should the badge be?"
+card_shot "$SHOTS/dark-request-question.png"
+xdotool key 4
+sleep 0.8
+xdotool type --delay 60 -- "teal"
+sleep 0.8
+card_shot "$SHOTS/dark-request-own.png"
+xdotool key Return
+if ! wait_for "Claude Code to take the own words from the chat" 20 screen_has "$CLAUDE_T" "requests-single-ok"; then
+  hc read "$CLAUDE_T" | tail -24 >&2
+  echo "the own words typed in the request card never reached Claude Code" >&2
+  exit 1
+fi
+wait_for "the own words in Claude Code's transcript" 30 grep -q 'teal' "$SECOND" || { echo "Claude Code's transcript holds no answer \"teal\"" >&2; exit 1; }
+echo "transcript: the single question was answered in the person's own words from the chat's card: teal"
+sleep 1.5
+settled_shot "$SHOTS/dark-claude-chat.png"
 running_pill_done "$CLAUDE_T" "$SHOTS/dark-claude-chat.png" dark-pill "$SECOND"
 choose_appearance Light settings-appearance-subagents-light-done
 sleep 1
