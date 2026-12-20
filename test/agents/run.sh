@@ -34,11 +34,15 @@
 # this checkout's Workspaces layout, and tries, in Herdr, whether that block's copy runs its view and its own timer with no
 # pane of the mod open, whether two pane copies of the mod and that copy share module state and `localStorage`, and whether
 # the block takes visible space, and logs the answers and shots to $AGENTS_OUT/host-probe (host-probe.sh).
-# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|requests>
+# `bg` starts Claude Code in a Herdr terminal on the fake server, sends one prompt, types `/bg` with hc keys, sends a second
+# prompt the way the screen after it allows, and logs which session files name which session before and after, the process
+# tree, the HC_TERMINAL_ID of each process and which transcript the second turn writes to, with the raw files and the files
+# the run produced, to $AGENTS_OUT/bg (bg-proof.sh). It starts no app: hc runs against a scratch herdr-core in the container.
+# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|requests|bg>
 set -eu
 case ${1:-} in
-  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|requests) mode=$1 ;;
-  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|requests>" >&2; exit 2 ;;
+  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|requests|bg) mode=$1 ;;
+  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|requests|bg>" >&2; exit 2 ;;
 esac
 DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$DIR/../.." && pwd)
@@ -87,6 +91,8 @@ elif [ "$mode" = composer ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/composer-proof.sh || status=$?
 elif [ "$mode" = requests ]; then
   docker exec -e REQUEST_CASES "$NAME" dbus-run-session -- bash /agents/requests-proof.sh || status=$?
+elif [ "$mode" = bg ]; then
+  docker exec "$NAME" bash /agents/bg-proof.sh || status=$?
 elif [ "$mode" = commands-probe ]; then
   docker exec "$NAME" bash /agents/commands-probe.sh || status=$?
 elif [ "$mode" = subagents ]; then

@@ -14,11 +14,12 @@ sh test/agents/run.sh image      # which paths a mod's image() draws, how a mod 
 sh test/agents/run.sh effect     # whether a mod bundled with Effect 4 loads and runs its timers, retry, interruption, semaphore and Schema; effect/
 sh test/agents/run.sh host-probe  # whether a zero-size layout block runs a mod's view and timer with no pane open, and whether copies share module state; host-probe/
 sh test/agents/run.sh subagents  # no Herdr: where Claude Code writes each sub-agent's conversation, how the parent names it and how its file grows; subagents/
+sh test/agents/run.sh bg         # no app: Claude Code in a herdr-core terminal sent to the background with /bg; which session files name which session, the process tree, HC_TERMINAL_ID and the transcript the next turn grows; bg/
 ```
 
 Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcripts/` and `shots/`; `pane/` for the
 `pane` mode, `send/` for the `send` mode, `image/` for the `image` mode, `effect/` for the `effect` mode, `host-probe/` for the `host-probe` mode, `subagents/`
-for the `subagents` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
+for the `subagents` mode, `bg/` for the `bg` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
 give each its own `AGENTS_OUT` so their output does not mix.
 
 ## How it runs
@@ -486,6 +487,29 @@ A background sub-agent (`run_in_background: true`), from the same run:
 
 Not covered: any sub-agent type other than `general-purpose` and `Explore`, a sub-agent that makes more than one tool
 call, and an interactive Claude Code (the proof is headless).
+
+## The background proof
+
+`run.sh bg` runs `bg-proof.sh` in the container with no Herdr app: `hc` (herdr-core 0.1.23) starts a terminal that runs a
+shell, and the shell runs Claude Code 2.1.351 on the fake server with a scratch config root (`CLAUDE_CONFIG_DIR`, holding
+the provider settings and the first-run answers). One prompt is sent and its turn ends (snapshot A); `/bg` is typed with
+`hc keys` and Enter while a sampler, every 0.1 s, logs each change of a `sessions/<pid>.json` and of the claude processes
+(snapshot B once the screen and the files settle); a second prompt is then sent the way the screen after `/bg` allows
+(snapshot C). A snapshot is raw files under `bg/raw/<A|B|C>`: the screen, `hc get` of the terminal,
+`ps -o pid,ppid,lstart,args`, each `sessions/<pid>.json` read by the pid's name, `/proc/<pid>/stat`, `HC_TERMINAL_ID` from
+`/proc/<pid>/environ`, the transcripts' sizes and, in B and C, `claude agents --json`. The log (`bg/bg-proof.log`) states
+each fact with the file or sample it comes from, and `not found` for a value it did not see. It fails (exit 1) when the
+terminal, Claude Code or a turn does not come up, when `/bg` prints no `backgrounded` line (it prints the screen), when
+no worker file or more than one has `kind` bg and the job's id, when the second turn's line is in no transcript or in
+more than one, or when `claude agents --json` prints no JSON array or names no entry for the worker's pid and sessionId.
+
+What the log states, for each snapshot: every session file with its `kind`, `sessionId`, `jobId`, `parkedJobId` and
+`status` and whether its `procStart` equals field 22 of its pid's stat; the process tree below the terminal's shell and
+the worker's ancestors to pid 1; the `HC_TERMINAL_ID` of the client, the worker and the daemon processes against the
+terminal's address; how the second prompt was reached; which transcript grew and whether its name is the worker's
+`sessionId`; and what `claude agents --json` lists. `bg/transitions` holds the sampler's files, `bg/config` the config
+root's session files (without the `.key` files) and its `projects` folder.
+Run it with `sem --id se-heavy --fg sh test/agents/run.sh bg`.
 
 ## The send timings
 
