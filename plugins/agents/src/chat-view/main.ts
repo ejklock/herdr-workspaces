@@ -4,7 +4,7 @@
 import { View, div, svg } from "gpui-kit";
 import type { Context, AsyncContext, Element, FocusHandle } from "gpui-kit";
 import { ScrollHandle, TextareaState, v_flex, h_flex } from "gpui-base";
-import { agents, appHome, exec, hc, knownAgents, layoutOptions, notify, panes, pickFiles, props, readTextFile, run, settings, terminals, theme, window, writeTextFile } from "herdr";
+import { agents, appHome, exec, hc, knownAgents, layoutOptions, nextCommand, notify, panes, pickFiles, props, readTextFile, run, settings, terminals, theme, window, writeTextFile } from "herdr";
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, PULSE } from "../look/motion.ts";
 import { Palette } from "../look/palette.ts";
 import { createHelperRunners, type HelperRunners } from "../helper/runner.ts";
@@ -50,6 +50,8 @@ const FINDING_SUB_AGENT = "Finding the sub-agent…";
 /** A sub-agent's turns are drawn in place, with no entrance. */
 const NOTHING_ENTERS: ReadonlySet<string> = new Set();
 const FINDING_HEADLINE = "Finding the conversation…";
+/** What a pane opened for a sub-agent says once the main conversation, read from its start, does not name it. */
+const SUB_AGENT_MISSING = { headline: "This sub-agent is not in the conversation", hint: "The main conversation, read from its start, names no sub-agent this pane was opened for." };
 const EMPTY_CONVERSATION = "No messages yet";
 
 type Unlinked = Extract<ChatState, { kind: "unlinked" }>;
@@ -283,14 +285,34 @@ export default class ChatView extends View {
       localHere = localMachines(listing);
       cx.notify();
     });
+    this.hearFocus(cx);
     cx.timer.every(SCROLL_POLL_MS, cx => {
       this.frameNow = Date.now();
       this.syncField();
       this.followMenu(cx);
       this.watchScroll(cx);
+      this.watchPinned();
       this.watchPending(cx);
       this.watchPlaceholder(cx);
       this.watchSubAgents(cx);
+    });
+  }
+
+  /**
+   * The pane is focusable: the host sends "focus" when it takes the keyboard (pane.focus, pane.go), and the field takes
+   * it on the next poll, so typing and Esc reach this chat whichever element held the keyboard before.
+   */
+  private hearFocus(cx: AsyncContext): void {
+    cx.spawn(async cx => {
+      try {
+        for (;;) {
+          if ((await nextCommand()) !== "focus") continue;
+          this.focusPending = true;
+          cx.notify();
+        }
+      } catch {
+        // The host ends the stream when this copy closes.
+      }
     });
   }
 
@@ -731,11 +753,14 @@ export default class ChatView extends View {
     return false;
   }
 
-  /** Looks at the scroll area: pins it to the newest row, shows the jump button and asks for earlier turns at the top. */
+  /**
+   * Looks at the scroll area: pins it to the newest row, shows the jump button and asks for earlier turns at the top.
+   * While a sub-agent's view stands in its place the area is not drawn, so it is left alone.
+   */
   private watchScroll(cx: AsyncContext): void {
     const state = this.session?.state();
     const scroll = this.scroll;
-    if (this.hidden || scroll === undefined || state?.kind !== "conversation") return;
+    if (this.hidden || scroll === undefined || state?.kind !== "conversation" || this.pinned !== undefined || this.chosenAgent() !== undefined) return;
     const decision = this.follow.sample(
       { offset: scroll.offset().y, viewport: scroll.viewport_size().height, content: scroll.content_size().height },
       state.earlier === "available",
@@ -847,16 +872,27 @@ export default class ChatView extends View {
 
   /**
    * What the chat draws: the conversation of the sub-agent chosen, the main conversation, or what the chat says when it
-   * has none. A pane opened for a sub-agent shows that sub-agent alone, and says it is finding it until the main
-   * conversation names it.
+   * has none. A pane opened for a sub-agent shows that sub-agent alone, says it is finding it while earlier pages of the
+   * main conversation are read, and says it is not there once the start is read without it.
    */
   private content(view: SessionState, chat: ChatState, palette: Palette): Element {
     this.session?.openSubAgent(this.chosen);
     if (view.kind !== "conversation") return this.message(view, chat, palette);
     const agent = this.chosenAgent();
     if (agent !== undefined) return this.subAgentView(view, agent, palette);
-    if (this.pinned !== undefined) return this.message({ kind: "finding" }, chat, palette);
+    if (this.pinned !== undefined) return this.message(view.earlier === "beginning" ? { kind: "stopped", text: SUB_AGENT_MISSING.headline, hint: SUB_AGENT_MISSING.hint } : { kind: "finding" }, chat, palette);
     return this.conversation(view, chat, palette);
+  }
+
+  /**
+   * A pane opened for a sub-agent the loaded part of the main conversation does not name asks for earlier turns, one
+   * page at a time, until it is named or the start is read.
+   */
+  private watchPinned(): void {
+    if (this.hidden || this.pinned === undefined) return;
+    const state = this.session?.state();
+    if (state?.kind !== "conversation" || state.earlier !== "available" || this.chosenAgent() !== undefined) return;
+    this.session?.loadEarlier();
   }
 
   /** The sub-agent chosen, as the main conversation says it now; undefined while none is or the conversation does not name it. */

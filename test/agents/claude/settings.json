@@ -13,7 +13,7 @@
       "Bash(ls -la /work)",
       "Bash(echo quick-helper-ok)",
       "Bash(sleep 10)",
-      "Bash(sleep 20)",
+      "Bash(sleep 60)",
       "Edit(//work/**)"
     ]
   }

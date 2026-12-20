@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import type { AgentView, ToolCallItem, ToolView, Turn, TurnItem } from "../../src/port/conversation.ts";
+import { subAgentsOf, type AgentView, type ToolCallItem, type ToolView, type Turn, type TurnItem } from "../../src/port/conversation.ts";
 import type { ChatRows } from "../../src/chat-view/rows.ts";
 import { callLabel, elapsedOf, firstLine, listedSubAgents, promptOf, usesAndTime, viewingPlaceholder } from "../../src/chat-view/subagent-lines.ts";
 import type { SubAgentLive } from "../../src/chat-view/subagents.ts";
@@ -47,6 +47,16 @@ describe("a sub-agent's tool uses and time", () => {
     assert.equal(elapsedOf(running, live({ startedAt: 1000 }), 9000), 8000);
     assert.equal(elapsedOf(running, undefined, 9000), null);
     assert.equal(elapsedOf(running, live({ startedAt: null }), 9000), null);
+  });
+});
+
+describe("the sub-agents of a conversation's turns", () => {
+  it("are found once per turns array: the same array asked again gives the same answer, a new array a new one", () => {
+    const turns = [turnOf("t1", [person("p1"), agent("a"), agent("b", { state: "running" })])];
+    const first = subAgentsOf(turns);
+    assert.deepEqual(first.map(entry => entry.callId), ["call-a", "call-b"]);
+    assert.equal(subAgentsOf(turns), first);
+    assert.notEqual(subAgentsOf([...turns]), first);
   });
 });
 

@@ -29,6 +29,8 @@ MAX_DEPTH = 60
 FIND_SECONDS = 15
 # Every D-Bus call carries this deadline, so one unresponsive application cannot hold a poll past the wait it serves.
 CALL_SECONDS = 2
+# How many times `find` looks a button up again when it vanished before its extents were read.
+FIND_TRIES = 5
 POLL_SECONDS = 0.5
 
 
@@ -147,6 +149,33 @@ def find_one_button(connection, name, seconds):
     return None
 
 
+def find_extents(connection, name, seconds):
+    """Prints the one button's extents in window coordinates.
+
+    A view that redraws while it is asked (a running clock in it) can replace the button between the lookup and the
+    extents, and the bus then names an object it no longer has; the button is looked up again, up to `FIND_TRIES` times.
+
+    :param connection: The accessibility bus connection.
+    :param str name: The accessible name of the button.
+    :param float seconds: How long each lookup waits for the first match.
+    :returns: 0 once the extents are printed, 1 when no one button of that name is found or it keeps vanishing.
+    """
+    for attempt in range(FIND_TRIES):
+        button = find_one_button(connection, name, seconds)
+        if button is None:
+            return 1
+        obj = connection.get_object(button[0], button[1], introspect=False)
+        try:
+            extents = dbus.Interface(obj, COMPONENT).GetExtents(dbus.UInt32(WINDOW_COORDINATES), timeout=CALL_SECONDS)
+        except dbus.DBusException as error:
+            print(f"the button {name!r} vanished before its extents were read (try {attempt + 1}): {error}", file=sys.stderr)
+            time.sleep(POLL_SECONDS)
+            continue
+        print(" ".join(str(int(value)) for value in extents))
+        return 0
+    return 1
+
+
 def wait_for_name(connection, name, seconds):
     """Waits for the tree to hold a node of any role with that accessible name.
 
@@ -201,14 +230,12 @@ def main(argv):
     try:
         if command == "named":
             return 0 if wait_for_name(connection, argv[1], seconds) else 1
+        if command == "find":
+            return find_extents(connection, argv[1], seconds)
         button = find_one_button(connection, argv[1], seconds)
         if button is None:
             return 1
         obj = connection.get_object(button[0], button[1], introspect=False)
-        if command == "find":
-            extents = dbus.Interface(obj, COMPONENT).GetExtents(dbus.UInt32(WINDOW_COORDINATES), timeout=CALL_SECONDS)
-            print(" ".join(str(int(value)) for value in extents))
-            return 0
         action = dbus.Interface(obj, ACTION)
         if not action.DoAction(0, timeout=CALL_SECONDS):
             print(f"the button {argv[1]!r} refused its action {action.GetName(0, timeout=CALL_SECONDS)!r}", file=sys.stderr)

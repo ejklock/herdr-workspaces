@@ -104,17 +104,24 @@ export type ToolView = EditView | CommandView | ReadView | SearchView | AgentVie
 /** A sub-agent of the conversation: the view of the call that started it, with the call's id. */
 export type SubAgent = AgentView & { callId: string };
 
-/**
- * The sub-agents the turns started, in the order they were started.
- *
- * @param {readonly Turn[]} turns - A conversation's turns.
- * @returns {SubAgent[]} One per call whose view is a sub-agent's.
- */
 /** The agent id of each sub-agent of a session by the id of the call that started it, or why none could be listed. */
 export type SubAgentIds = { kind: "ids"; ids: ReadonlyMap<string, string> } | { kind: "failed"; message: string };
 
-export function subAgentsOf(turns: readonly Turn[]): SubAgent[] {
-  return turns.flatMap(turn => turn.items.flatMap(item => (item.kind === "tool-call" && item.view.kind === "agent" ? [{ ...item.view, callId: item.callId }] : [])));
+/** The sub-agents found in each turns array asked about; a conversation makes a new array whenever its turns change. */
+const subAgentsByTurns = new WeakMap<readonly Turn[], readonly SubAgent[]>();
+
+/**
+ * The sub-agents the turns started, in the order they were started; the same array for the same turns array.
+ *
+ * @param {readonly Turn[]} turns - A conversation's turns.
+ * @returns {readonly SubAgent[]} One per call whose view is a sub-agent's.
+ */
+export function subAgentsOf(turns: readonly Turn[]): readonly SubAgent[] {
+  const known = subAgentsByTurns.get(turns);
+  if (known !== undefined) return known;
+  const found = turns.flatMap(turn => turn.items.flatMap(item => (item.kind === "tool-call" && item.view.kind === "agent" ? [{ ...item.view, callId: item.callId }] : [])));
+  subAgentsByTurns.set(turns, found);
+  return found;
 }
 
 /**

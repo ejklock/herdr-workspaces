@@ -16,7 +16,7 @@ Every argument is checked before anything is read. No value read from a file is 
 | `usage ROOT PATH OFFSET [KEY...]` | The token totals of a transcript from an offset on, each message once, with where to resume. |
 | `bind PID [ROOT]` | The session id and transcript path of a Claude Code process, or `no transcript yet <session id>`, or `can't tell`. |
 | `image ROOT PATH START END` | The bytes of a range of a transcript, at most 4 MiB a call. |
-| `subagents ROOT PATH` | One JSON line per sub-agent of a session, `{"agentId","toolUseId","finished"}`, read from its `<session>/subagents/agent-<id>.meta.json` files (at most 500, each a regular file of at most 64 KiB with a plain `toolUseId`); nothing when the session has no such folder. |
+| `subagents ROOT PATH` | One JSON line per sub-agent of a session, `{"agentId","toolUseId","finished"}`, read from its `<session>/subagents/agent-<id>.meta.json` files, newest first (at most the 500 newest, each a regular file of at most 64 KiB with a plain `toolUseId`); nothing when the session has no such folder. |
 
 Any other command, including `serve`, is unknown: exit 2.
 

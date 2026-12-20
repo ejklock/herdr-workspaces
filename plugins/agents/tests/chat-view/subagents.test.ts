@@ -163,6 +163,38 @@ describe("the watch over a conversation's sub-agents", () => {
     assert.equal(h.asked.lists, 9);
   });
 
+  it("stops listing after ten listings in a row that leave a running sub-agent unnamed", async () => {
+    const h = watchWith(() => ({ kind: "ids", ids: new Map([["toolu_9", "a9"]]) }));
+    h.watch.update([agentOf("toolu_2")]);
+    await settle();
+    await h.clock.advance(60_000);
+    assert.equal(h.asked.lists, 10);
+    await h.clock.advance(3_600_000);
+    assert.equal(h.asked.lists, 10);
+  });
+
+  it("lists again once the parent's conversation changes after the listing stopped, and names the sub-agent then", async () => {
+    let named = false;
+    const h = watchWith(() => ({ kind: "ids", ids: named ? new Map([["toolu_2", "a2"]]) : new Map() }));
+    h.watch.update([agentOf("toolu_2")]);
+    await settle();
+    await h.clock.advance(60_000);
+    assert.equal(h.asked.lists, 10);
+    named = true;
+    h.watch.update([agentOf("toolu_2")]);
+    await h.clock.advance(0);
+    assert.equal(h.asked.lists, 11);
+    assert.deepEqual(h.asked.follows, ["a2"]);
+  });
+
+  it("counts a failed listing as one that did not name the sub-agent", async () => {
+    const h = watchWith(() => ({ kind: "failed", message: "unknown command: subagents" }));
+    h.watch.update([agentOf("toolu_2")]);
+    await settle();
+    await h.clock.advance(3_600_000);
+    assert.equal(h.asked.lists, 10);
+  });
+
   it("follows a sub-agent that ended only while the person has it open, and stops when they leave it", async () => {
     const h = watchWith(() => assert.fail("nothing is listed"));
     const ended = agentOf("toolu_1", { agentId: "a796e7e0ec19a7c9c", state: "done", toolUses: 1 });

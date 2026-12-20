@@ -5,6 +5,10 @@
 // chat's header is "‹ main / <type>" with its task, its stats and Open in pane, the prompt the main agent gave it sits
 // on a dashed card over its conversation, and a footer says it is working while it runs. A press on a row or on the list
 // chooses a sub-agent; the view keeps which one is shown. It holds no state of its own.
+//
+// The rows and the list follow the conversation's look: in the terminal's look they are flat lines, their stats and the
+// call a sub-agent runs in the code font and the list's dots hollow; in the cards look each row is a bordered card and
+// the list a bordered panel.
 import { div, svg } from "gpui-kit";
 import type { Context, Element } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
@@ -59,9 +63,13 @@ function code(env: SubAgentEnv, value: string, color = "foreground", size = LABE
   return env.mono === "" ? line : line.font_family(env.mono);
 }
 
-/** The dot before a sub-agent's type: its state's color, pulsing while it runs. */
-function dot(env: SubAgentEnv, id: string, state: SubAgentState): Element {
-  const mark = div().id(id).size(DOT).flex_shrink_0().rounded_full().bg(env.palette.get(STATE_COLOR[state]));
+/** Whether the conversation is drawn as the terminal's flat lines rather than cards. */
+const flat = (env: SubAgentEnv): boolean => env.look === "terminal";
+
+/** The dot before a sub-agent's type: its state's color, pulsing while it runs; a ring when `hollow`. */
+function dot(env: SubAgentEnv, id: string, state: SubAgentState, hollow = false): Element {
+  const base = div().id(id).size(DOT).flex_shrink_0().rounded_full();
+  const mark = hollow ? base.border(1).border_color(env.palette.get(STATE_COLOR[state])) : base.bg(env.palette.get(STATE_COLOR[state]));
   return state === "running" ? mark.loop("opacity", PULSE) : mark;
 }
 
@@ -76,7 +84,7 @@ function stats(env: SubAgentEnv, id: string, agent: Shown, live: SubAgentLive | 
   const words = usesAndTime(toolUsesOf(agent, live), elapsedOf(agent, live, env.now));
   return h_flex().flex_shrink_0().items_center().gap(6)
     .child(stateIcon(env, `${id}-state`, agent.state))
-    .children(words === "" ? [] : [text(env, words, "muted", SMALL_TEXT)]);
+    .children(words === "" ? [] : [flat(env) ? code(env, words, "muted", SMALL_TEXT) : text(env, words, "muted", SMALL_TEXT)]);
 }
 
 /** The line under a sub-agent: the call it runs now while it runs, the first line of what it reported once it ended. */
@@ -85,13 +93,13 @@ function underLine(env: SubAgentEnv, id: string, agent: Shown, live: SubAgentLiv
     const current = live?.current;
     if (current === undefined) return [];
     return [h_flex().id(`${id}-now`).role("label").accessibility_label(`Now ${callLabel(current)}`).w_full().pl(UNDER_INDENT).gap(6).items_center().min_w(0)
-      .child(text(env, "└", "dim"))
+      .child(code(env, "└", "dim"))
       .child(div().id(`${id}-current`).size(5).flex_shrink_0().rounded_full().bg(env.palette.get("working")).loop("opacity", PULSE))
       .child(code(env, callLabel(current), "muted"))];
   }
   const words = firstLine(agent.summary) ?? (agent.state === "failed" ? FAILED_WORDS : undefined);
   if (words === undefined) return [];
-  return [h_flex().id(`${id}-said`).role("label").accessibility_label(words).w_full().pl(UNDER_INDENT).gap(6).items_center().min_w(0).child(text(env, "└", "dim")).child(text(env, words, "muted"))];
+  return [h_flex().id(`${id}-said`).role("label").accessibility_label(words).w_full().pl(UNDER_INDENT).gap(6).items_center().min_w(0).child(code(env, "└", "dim")).child(text(env, words, "muted"))];
 }
 
 /**
@@ -106,8 +114,11 @@ export function drawSubAgentRow(env: SubAgentEnv, row: SubAgentRow): Element {
     .child(code(env, row.agentType, "foreground", NAME_TEXT).font_semibold().flex_shrink_0())
     .child(div().flex_1().min_w(0).child(text(env, row.task, "muted", NAME_TEXT)))
     .child(stats(env, id, row, live));
-  return Button.new(id).accessibility_label(`Open sub-agent ${row.agentType}: ${row.task}`).w_full().flex().flex_col().items_start().justify_start().gap(4).px(10).py(8).rounded(ROW_RADIUS).cursor_pointer()
-    .border(1).border_color(env.palette.get("border")).bg(env.palette.get("background"))
+  const button = Button.new(id).accessibility_label(`Open sub-agent ${row.agentType}: ${row.task}`).w_full().flex().flex_col().items_start().justify_start().cursor_pointer();
+  const framed = flat(env)
+    ? button.gap(2).px(4).py(2).rounded(6)
+    : button.gap(4).px(10).py(8).rounded(ROW_RADIUS).border(1).border_color(env.palette.get("border")).bg(env.palette.get("background"));
+  return framed
     .hover(style => style.bg(env.palette.get("hover")))
     .on_click((_event, cx) => env.choose(row.callId, cx))
     .child(head)
@@ -116,8 +127,9 @@ export function drawSubAgentRow(env: SubAgentEnv, row: SubAgentRow): Element {
 
 /** One entry of the list under the card: the main agent, or a sub-agent with what it runs now. */
 function listEntry(env: SubAgentEnv, id: string, label: string, chosen: boolean, parts: Element[], press: (cx: Context) => void): Element {
-  return Button.new(id).accessibility_label(label).selected(chosen).w_full().h(26).px(8).flex().flex_row().justify_start().gap(8).items_center().rounded(8).cursor_pointer().min_w(0)
-    .bg(env.palette.get(chosen ? "hover" : "raised"))
+  const entry = Button.new(id).accessibility_label(label).selected(chosen).w_full().h(26).px(8).flex().flex_row().justify_start().gap(8).items_center().rounded(flat(env) ? 6 : 8).cursor_pointer().min_w(0);
+  const filled = chosen || !flat(env) ? entry.bg(env.palette.get(chosen ? "hover" : "raised")) : entry;
+  return filled
     .hover(style => style.bg(env.palette.get("hover")))
     .on_click((_event, cx) => press(cx))
     .children(parts);
@@ -141,15 +153,17 @@ export function drawSubAgentList(env: SubAgentEnv, agents: readonly SubAgent[], 
     const live = env.live(agent.callId);
     const current = agent.state === "running" ? live?.current : undefined;
     return listEntry(env, id, `Show ${agent.agentType}: ${agent.task}`, chosen === agent.callId, [
-      dot(env, `${id}-dot`, agent.state),
+      dot(env, `${id}-dot`, agent.state, flat(env)),
       code(env, agent.agentType, "foreground").font_semibold().flex_shrink_0(),
       div().flex_1().min_w(0).child(text(env, agent.task, "muted")),
       ...(current === undefined ? [] : [div().max_w(220).min_w(0).child(code(env, callLabel(current), "dim", SMALL_TEXT))]),
       stats(env, id, agent, live),
     ], cx => env.choose(agent.callId, cx));
   });
+  const panel = v_flex().w_full().max_w(CONTENT_WIDTH).gap(2);
+  const framed = flat(env) ? panel.px(4) : panel.p(4).rounded(LIST_RADIUS).border(1).border_color(env.palette.get("border")).bg(env.palette.get("raised"));
   return [h_flex().id("sub-agent-list").w_full().flex_shrink_0().justify_center().px(16).pb(12).child(
-    v_flex().w_full().max_w(CONTENT_WIDTH).p(4).gap(2).rounded(LIST_RADIUS).border(1).border_color(env.palette.get("border")).bg(env.palette.get("raised"))
+    framed
       .child(main)
       .children(entries)
       .child(div().px(8).pt(2).pb(2).child(text(env, LIST_HINT, "dim", SMALL_TEXT))),

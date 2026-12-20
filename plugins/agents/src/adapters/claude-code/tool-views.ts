@@ -1,5 +1,5 @@
 // What each of Claude Code's tools did, as the port's views: an Edit, a MultiEdit or a Write is a change to a file, a
-// Bash call a command and its output, a Read a read, a Grep or a Glob a search, an Agent (Task in older versions) a
+// Bash call a command and its output, a Read a read, a Grep or a Glob a search, an Agent call a
 // sub-agent started, with its type, task and, once its result says so, its state, agent id, tool uses, time and the final
 // words it reported, and any other tool is other. A view is
 // read from the call's input and, once the result line arrives, from the `toolUseResult` Claude Code writes on it.
@@ -279,7 +279,6 @@ const VIEWS: ReadonlyMap<string, (input: Fields, outcome: CallOutcome) => ToolVi
   ["Grep", searchOf],
   ["Glob", searchOf],
   ["Agent", agentOf],
-  ["Task", agentOf],
 ]);
 
 /**

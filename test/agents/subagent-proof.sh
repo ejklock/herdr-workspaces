@@ -1,7 +1,7 @@
 #!/bin/bash
 # Inside the container: runs Claude Code 2.1.351 headless (`claude -p`, stream-json) on the fake model server with a
 # prompt that makes it start three sub-agents in one answer: a quick one and one whose shell command sleeps ten seconds,
-# both waited for, and one that sleeps twenty seconds in the background (`run_in_background: true`),
+# both waited for, and one that sleeps sixty seconds in the background (`run_in_background: true`),
 # with a scratch config root (CLAUDE_CONFIG_DIR) and a scratch folder. While the turn runs it lists every file under
 # the config root's projects folder with its size twice a second, and reads the parent's transcript, each sub-agent
 # file and its meta file at each sample. After the turn it states, from the files the run wrote and the requests the
@@ -44,7 +44,7 @@ OUT=/out/subagents
 LOG=$OUT/proof.log
 CONFIG_ROOT=/root/subagent-config
 SCRATCH=/root/subagent-work
-# The run takes about twenty-five seconds (the background sub-agent sleeps twenty, and Claude Code waits for it); past
+# The run takes about sixty-five seconds (the background sub-agent sleeps sixty, and Claude Code waits for it); past
 # this Claude Code is stuck, not slow.
 LIMIT_MS=120000
 mkdir -p "$OUT"

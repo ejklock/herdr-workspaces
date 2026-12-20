@@ -6,7 +6,8 @@
 // Cost: one waiting follow exec at a time per running sub-agent (and per opened one), the same long poll the session's
 // own transcript uses; and, only while a running sub-agent has no id the parent has named (a waited-for one until it
 // ends), one short listing exec at most every `LIST_EVERY_MS` (backing off after failures), which stops once each
-// running one is named.
+// running one is named, or after `LIST_MISSES_MOST` listings in a row that left one unnamed (a call that never started
+// a sub-agent, or a session that stopped while one ran) until the parent's conversation changes again.
 import type { Clock, NextAnswer, OpenAnswer, TranscriptFollower } from "../follow/follow.ts";
 import type { HelperTarget } from "../helper/runner.ts";
 import type { ConversationSource, SubAgent, SubAgentIds, ToolCallItem, Turn } from "../port/conversation.ts";
@@ -53,6 +54,8 @@ export type SubAgentWatchDeps = {
 /** The least time between two listings of the session's sub-agents; it doubles after each failed one, up to `LIST_MOST_MS`. */
 const LIST_EVERY_MS = 1_000;
 const LIST_MOST_MS = 10_000;
+/** Listings in a row that leave a running sub-agent unnamed, failed ones too, after which the watch lists no more until the parent's conversation changes. */
+const LIST_MISSES_MOST = 10;
 /** The pause after a failed read of a sub-agent's transcript. */
 const RETRY_AFTER_MS = 1_000;
 
@@ -95,6 +98,8 @@ export class SubAgentWatch {
   private listAgain = false;
   /** Failed listings in a row: each one doubles the pause before the next, up to `LIST_MOST_MS`. */
   private listFailures = 0;
+  /** Listings in a row that left a running sub-agent unnamed, since the parent's conversation last changed. */
+  private listMisses = 0;
   private closed = false;
 
   /** @param {SubAgentWatchDeps} deps - The adapter's sub-agent source, the session's place, the clock and the change callback. */
@@ -104,13 +109,15 @@ export class SubAgentWatch {
 
   /**
    * Takes the parent's sub-agents as they are now: follows each running one whose id is known and the opened one,
-   * stops following the others, and lists the session's sub-agents when a running one has no id yet.
+   * stops following the others, and lists the session's sub-agents when a running one has no id yet. Each update is a
+   * change of the parent's conversation, so the listing starts again after it stopped.
    *
    * @param {readonly SubAgent[]} agents - The sub-agents the parent's conversation started, in order.
    */
   update(agents: readonly SubAgent[]): void {
     if (this.closed) return;
     this.agents = agents;
+    this.listMisses = 0;
     for (const agent of agents) this.settle(agent);
     if (agents.some(agent => agent.state === "running" && this.idOf(agent) === undefined)) this.list();
   }
@@ -230,12 +237,16 @@ export class SubAgentWatch {
     if (!this.closed) this.listed(answer);
   }
 
-  /** Takes a listing's ids, follows the sub-agents they name, and lists again while a running one is still unnamed. */
+  /**
+   * Takes a listing's ids, follows the sub-agents they name, and lists again while a running one is still unnamed, up
+   * to `LIST_MISSES_MOST` listings in a row.
+   */
   private listed(answer: SubAgentIds): void {
     this.listFailures = answer.kind === "ids" ? 0 : this.listFailures + 1;
     if (answer.kind === "ids") for (const [callId, agentId] of answer.ids) this.found.set(callId, agentId);
     const unnamed = this.agents.some(agent => agent.state === "running" && this.idOf(agent) === undefined);
+    this.listMisses = unnamed ? this.listMisses + 1 : 0;
     for (const agent of this.agents) this.settle(agent);
-    if (unnamed || this.listAgain) this.list();
+    if ((unnamed && this.listMisses < LIST_MISSES_MOST) || this.listAgain) this.list();
   }
 }

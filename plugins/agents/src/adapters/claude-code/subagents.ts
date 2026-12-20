@@ -6,8 +6,6 @@ import { projectsRootOf } from "../../follow/follow.ts";
 import type { HelperRunners, HelperTarget } from "../../helper/runner.ts";
 import type { SubAgentIds } from "../../port/conversation.ts";
 
-/** The agent id of each sub-agent by the id of the call that started it, or why they could not be listed. */
-
 /** How long one listing may run once the helper is installed; it reads a few small files. */
 const LIST_TIMEOUT_MS = 10_000;
 

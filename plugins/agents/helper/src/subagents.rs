@@ -13,10 +13,11 @@ use serde_json::Value;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::Path;
+use std::time::SystemTime;
 
 /// The largest meta file read; Claude Code writes a few hundred bytes.
 const MOST_META_BYTES: u64 = 64 * 1024;
-/// The most sub-agents listed in one answer.
+/// The most sub-agents listed in one answer: the newest ones.
 const MOST_AGENTS: usize = 500;
 const MOST_ID: usize = 128;
 
@@ -52,16 +53,23 @@ fn read_meta(path: &Path, id: &str) -> Option<Listed> {
     Some(Listed { agent_id: id.to_string(), tool_use_id: call.to_string(), finished: value.get("finished") == Some(&Value::Bool(true)) })
 }
 
-/// Prints the session's sub-agents, one JSON line each, in the order of their files' names; nothing while it has none.
+/// Prints the session's sub-agents, one JSON line each, newest meta file first (the name breaks a tie), at most
+/// `MOST_AGENTS`; nothing while it has none. A running sub-agent's file is among the newest, so the cap drops old ones.
 ///
 /// # Errors
 /// Exit 2 for a sub-agent's own transcript; exit 3 when the transcript is missing or the folder resolves outside the
 /// session; exit 4 when the folder cannot be listed or the output written.
 pub fn run(root: &Root, transcript: &Transcript, out: &mut impl Write) -> Result<(), Failure> {
     let Some(folder) = sub_agents_folder(root, transcript)? else { return Ok(()) };
-    let mut names: Vec<String> = fs::read_dir(&folder)?.filter_map(|entry| entry.ok()?.file_name().into_string().ok()).filter(|name| agent_id(name).is_some()).collect();
-    names.sort();
-    for name in names.iter().take(MOST_AGENTS) {
+    let mut names: Vec<(SystemTime, String)> = fs::read_dir(&folder)?
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let name = entry.file_name().into_string().ok().filter(|name| agent_id(name).is_some())?;
+            Some((entry.metadata().and_then(|metadata| metadata.modified()).unwrap_or(SystemTime::UNIX_EPOCH), name))
+        })
+        .collect();
+    names.sort_by(|(a_time, a_name), (b_time, b_name)| b_time.cmp(a_time).then_with(|| a_name.cmp(b_name)));
+    for (_, name) in names.iter().take(MOST_AGENTS) {
         let Some(id) = agent_id(name) else { continue };
         if let Some(listed) = read_meta(&folder.join(name), id) {
             let line = serde_json::to_string(&listed).map_err(|error| Failure::Io(error.to_string()))?;

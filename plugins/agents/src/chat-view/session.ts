@@ -603,6 +603,8 @@ export class ChatSession {
         this.earlier = "available";
         this.earlierFailures = 0;
         this.epochs += 1;
+        // An earlier page can name a sub-agent the window did not, such as the one a pane was opened for.
+        this.feedWatch(conversation);
         break;
       case "beginning":
       case "refused":

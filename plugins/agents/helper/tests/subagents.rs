@@ -1,7 +1,8 @@
 //! Drives `subagents` the way the chat does: a session's transcript in, one line per sub-agent out. Test design:
 //!
 //! | Case                    | Input                                                        | Asserts                              |
-//! | lists the meta files    | two meta files, one finished, beside other files             | one line each, by name, nothing else |
+//! | lists the meta files    | two meta files, one finished, beside other files             | one line each, newest first, nothing else |
+//! | keeps the newest 500    | 501 meta files, the newest last by name                      | 500 lines, the newest first          |
 //! | skips what is not one   | a bad id, a bad toolUseId, no toolUseId, malformed JSON, a folder named like one, an oversized file | left out |
 //! | no sub-agents yet       | no `<session>/subagents` folder                              | exit 0, nothing printed              |
 //! | a sub-agent's own path  | `<session>/subagents/agent-<id>.jsonl` as the path           | exit 2, nothing printed              |
@@ -59,16 +60,42 @@ fn meta(folder: &Path, id: &str, content: &str) {
     fs::write(folder.join(format!("agent-{id}.meta.json")), content).expect("the meta file is written");
 }
 
+/// Sets a meta file's modification time to `seconds` after the Unix epoch.
+fn written_at(folder: &Path, id: &str, seconds: u64) {
+    let file = fs::File::options().write(true).open(folder.join(format!("agent-{id}.meta.json"))).expect("the meta file opens");
+    file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds)).expect("its time is set");
+}
+
 #[test]
-fn subagents_prints_each_meta_file_as_one_line_in_name_order_and_nothing_else() {
+fn subagents_prints_each_meta_file_as_one_line_newest_first_and_nothing_else() {
     let scratch = Scratch::new();
     let (root, transcript, folder) = session(&scratch);
     meta(&folder, "b2", r#"{"agentType":"Explore","description":"Wait","toolUseId":"toolu_2"}"#);
     meta(&folder, "a1", r#"{"agentType":"general-purpose","toolUseId":"toolu_1","finished":true}"#);
+    written_at(&folder, "b2", 2_000_000_000);
+    written_at(&folder, "a1", 1_000_000_000);
     fs::write(folder.join("agent-a1.jsonl"), b"{}\n").expect("a sub-agent transcript is written");
     fs::write(folder.join("notes.txt"), b"x").expect("another file is written");
     let (code, stdout) = run(&["subagents", &root, &transcript]);
-    assert_eq!((code, stdout.as_str()), (0, "{\"agentId\":\"a1\",\"toolUseId\":\"toolu_1\",\"finished\":true}\n{\"agentId\":\"b2\",\"toolUseId\":\"toolu_2\",\"finished\":false}\n"));
+    assert_eq!((code, stdout.as_str()), (0, "{\"agentId\":\"b2\",\"toolUseId\":\"toolu_2\",\"finished\":false}\n{\"agentId\":\"a1\",\"toolUseId\":\"toolu_1\",\"finished\":true}\n"));
+}
+
+#[test]
+fn subagents_keeps_the_newest_500_when_the_session_has_more() {
+    let scratch = Scratch::new();
+    let (root, transcript, folder) = session(&scratch);
+    for index in 0..500 {
+        let id = format!("a{index:03}");
+        meta(&folder, &id, &format!(r#"{{"toolUseId":"toolu_{index}"}}"#));
+        written_at(&folder, &id, 1_000_000_000 + index);
+    }
+    meta(&folder, "z-newest", r#"{"toolUseId":"toolu_new"}"#);
+    written_at(&folder, "z-newest", 2_000_000_000);
+    let (code, stdout) = run(&["subagents", &root, &transcript]);
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!((code, lines.len()), (0, 500));
+    assert_eq!(lines[0], "{\"agentId\":\"z-newest\",\"toolUseId\":\"toolu_new\",\"finished\":false}");
+    assert!(!stdout.contains("\"a000\""), "the oldest is left out");
 }
 
 #[test]

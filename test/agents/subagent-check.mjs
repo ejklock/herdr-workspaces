@@ -4,9 +4,10 @@
 // The transcript is read by `ClaudeCodeConversation` (src/adapters/claude-code/transcript.ts), run by Node's type
 // stripping; with --sub-agent it reads a sub-agent's own transcript and prints the rows of its conversation.
 //
-// usage: node --experimental-strip-types subagent-check.mjs <transcript> [--expect N] [--running TASK] [--sub-agent]
+// usage: node --experimental-strip-types subagent-check.mjs <transcript> [--expect N] [--running TASK] [--unnamed TASK] [--sub-agent]
 //   --expect N      fail unless the transcript started N sub-agents, each a row of its own and an entry of the list
 //   --running TASK  fail unless the sub-agent with that task is running
+//   --unnamed TASK  fail unless the sub-agent with that task is running and the parent has not named its agent id yet
 //   --sub-agent     the transcript is a sub-agent's own: print its rows and fail unless its first is the prompt
 import { readFileSync } from "node:fs";
 
@@ -25,7 +26,7 @@ const fail = message => {
 };
 
 const [transcript, ...options] = process.argv.slice(2);
-if (transcript === undefined) fail("usage: subagent-check.mjs <transcript> [--expect N] [--running TASK] [--sub-agent]");
+if (transcript === undefined) fail("usage: subagent-check.mjs <transcript> [--expect N] [--running TASK] [--unnamed TASK] [--sub-agent]");
 const option = name => {
   const at = options.indexOf(name);
   return at === -1 ? undefined : options[at + 1];
@@ -72,3 +73,5 @@ if (expected !== undefined) {
 }
 const running = option("--running");
 if (running !== undefined && !listed.some(agent => agent.task === running && agent.state === "running")) fail(`the sub-agent "${running}" is not running`);
+const unnamed = option("--unnamed");
+if (unnamed !== undefined && !listed.some(agent => agent.task === unnamed && agent.state === "running" && agent.agentId === null)) fail(`the sub-agent "${unnamed}" is not running unnamed: the parent has named it or it ended`);
