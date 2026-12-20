@@ -99,7 +99,7 @@ export default class ChatToggle extends View {
     const listed = panes();
     // The pane list is empty while the app restores its tabs after a start; forgetting then would drop every chat pane.
     if (!this.swapping && listed.length > 0) this.remember(forgetClosed(this.chats, listed));
-    const buttons = paneButtons(listed, this.chats, hasChatAdapter, tooltipOf(keys()));
+    const buttons = paneButtons(listed, this.chats, hasChatAdapter, label => tooltipOf(keys(), label));
     // Every mod redraws on a shared value's change, so the list is shared only when it differs.
     if (JSON.stringify(shared(PANE_BUTTONS_SHARED) ?? {}) !== JSON.stringify(buttons)) setShared(PANE_BUTTONS_SHARED, buttons);
   }

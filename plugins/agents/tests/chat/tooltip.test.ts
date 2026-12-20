@@ -9,6 +9,11 @@ describe("the chat button's tooltip", () => {
     assert.equal(tooltipOf([binding("cmd-t", "tab.new"), binding("ctrl-;", "chat.toggle")]), "Toggle chat (ctrl-;)");
   });
 
+  it("names what a pane header's button does, with the toggle's keys", () => {
+    assert.equal(tooltipOf([binding("ctrl-;", "chat.toggle")], "Show terminal"), "Show terminal (ctrl-;)");
+    assert.equal(tooltipOf([], "Show chat"), "Show chat");
+  });
+
   it("names every key bound to the chat toggle", () => {
     assert.equal(tooltipOf([binding("ctrl-;", "chat.toggle"), binding("alt-c", "chat.toggle")]), "Toggle chat (ctrl-;, alt-c)");
   });
