@@ -2178,12 +2178,29 @@ echo "=== chat: the tool views of an edit turn"
 EDIT_PROMPT=$(node -p 'require("/agents/replies.json").edit.prompt')
 EDIT_DONE=$(node -p 'require("/agents/replies.json").edit.final')
 TALL_H=$((WINDOW_H + 100))
-# From the Worked row's first line of ink: the centre of the first group's header in its fold, and of the second one's
-# (a Worked row 28 px tall, group headers 32 px tall, 12 px apart).
+# From the Worked row's first line of ink: the centre of the first group's header in its fold (a Worked row 28 px tall).
 FIRST_GROUP_BELOW=30
-SECOND_GROUP_BELOW=74
 # How many pixels of the chat an opened row changes at the least.
 OPENED_PIXELS=1000
+# The column band of a group's fold mark (the chevron before "1 tool"), and half the mark's height.
+FOLD_MARK_X=478
+FOLD_MARK_W=7
+FOLD_MARK_HALF=6
+
+# fold_marks_y <png> <from y>: the centre y of each run of inked rows in the fold marks' column band, from that y down
+# the chat's rows: the group headers' chevrons, in order, and below them the change rows' marks.
+fold_marks_y() {
+  convert "$1" -crop "${FOLD_MARK_W}x$((CHAT_ROWS_Y + CHAT_ROWS_H - $2))+$FOLD_MARK_X+$2" +repage -depth 8 txt:- |
+    awk -v y0="$2" -F'[,:]' '
+      NR > 1 && $0 !~ /#FFFFFF/ { inked[$2] = 1 }
+      END {
+        start = -1
+        for (y = 0; y <= 4000; y++) {
+          if ((y in inked) && start < 0) start = y
+          if (!(y in inked) && start >= 0) { print int((start + y - 1) / 2) + y0; start = -1 }
+        }
+      }'
+}
 
 # edit_transcript: the transcript that holds the edit prompt; empty while none does.
 edit_transcript() {
@@ -2270,9 +2287,15 @@ echo "shot: tool-views-done.png"
 TOOLS_WORKED_Y=$(first_hairline_y "$SHOTS/tool-views-done.png")
 [ -n "$TOOLS_WORKED_Y" ] || { echo "no \"Worked for\" row in the edit turn's chat" >&2; exit 1; }
 open_and_check tool-views-worked 560 "$TOOLS_WORKED_Y" "the Worked row"
-# The lower group first, so that the upper one still sits where it was when it is clicked.
-open_and_check tool-views-command 560 $((TOOLS_WORKED_Y + SECOND_GROUP_BELOW)) "the command's group"
-open_and_check tool-views-open 560 $((TOOLS_WORKED_Y + FIRST_GROUP_BELOW)) "the read's group"
+# The upper group first, where the Worked row's fold puts it. The command's group opens a tall block that can scroll the
+# chat, so it is opened last, at the place a new shot shows its header: the second fold mark under the Worked row.
+open_and_check tool-views-read 560 $((TOOLS_WORKED_Y + FIRST_GROUP_BELOW)) "the read's group"
+$H shot /tmp/tool-views-read-open.png > /dev/null
+READ_OPEN_WORKED_Y=$(first_hairline_y /tmp/tool-views-read-open.png)
+[ -n "$READ_OPEN_WORKED_Y" ] || { echo "no \"Worked for\" row in the chat once the read's group opened" >&2; exit 1; }
+COMMAND_GROUP_Y=$(fold_marks_y /tmp/tool-views-read-open.png $((READ_OPEN_WORKED_Y + FOLD_MARK_HALF + 2)) | sed -n 2p)
+[ -n "$COMMAND_GROUP_Y" ] || { echo "no fold mark of the command's group under the read's group (tool-views-read.png)" >&2; exit 1; }
+open_and_check tool-views-open 560 "$COMMAND_GROUP_Y" "the command's group"
 # The same conversation in the cards look, chosen the way a person chooses it: Settings > Look shows the layout's options
 # in the layout's card, a click on Cards keeps the choice in the app's settings.json under the layout's name, and the open
 # chat must draw itself again in the other look without a restart, then come back to the terminal's look as it was. The
@@ -2606,7 +2629,7 @@ fi
 echo "chat: the dark theme's chat follows the width ($SMALL_DARK_CHANGED pixels differ small to medium, $FULL_DARK_CHANGED full to medium)"
 # The edit turn's command in its black block in the dark theme, in the terminal's look and then the cards look: the block
 # stays black, its command colored and broken before each top-level &&, as it is in the light shots above
-# (tool-views-command.png, tool-views-cards.png).
+# (tool-views-open.png, tool-views-cards.png).
 settled_shot "$SHOTS/shell-dark-terminal.png"
 echo "shot: shell-dark-terminal.png"
 # shellcheck disable=SC2086
