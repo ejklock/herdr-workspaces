@@ -60,7 +60,7 @@ function wholeText(body: Body): string {
  */
 export function pressHistoryKey(now: HistoryNow, key: HistoryKey): HistoryPress {
   const { text, caret, browse, entries } = now;
-  const start = text.lastIndexOf("\n", caret - 1) + 1;
+  const start = lineStart(text, caret);
   if (key === "up") {
     if (start > 0) return { kind: "caret", caret: sameColumn(text, start - 1 - lineLength(text, start - 1, true), caret - start) };
     const older = browse === undefined ? 0 : browse.index + 1;
@@ -79,6 +79,11 @@ function recall(text: string, index: number, saved: string, caretOf: (text: stri
   return { kind: "recall", text, caret: caretOf(text), browse: { index, saved, shown: text } };
 }
 
+/** The offset where the line holding offset `at` starts; 0 at the text's start, whatever its first character is. */
+function lineStart(text: string, at: number): number {
+  return at <= 0 ? 0 : text.lastIndexOf("\n", at - 1) + 1;
+}
+
 /** The end of a text's first line, where ↑ leaves the caret so the next ↑ goes on. */
 function firstLineEnd(text: string): number {
   const end = text.indexOf("\n");
@@ -87,7 +92,7 @@ function firstLineEnd(text: string): number {
 
 /** The length of the line that holds offset `at`, counted back from `at` when `back` (at is that line's end). */
 function lineLength(text: string, at: number, back: boolean): number {
-  if (back) return at - (text.lastIndexOf("\n", at - 1) + 1);
+  if (back) return at - lineStart(text, at);
   const end = text.indexOf("\n", at);
   return (end < 0 ? text.length : end) - at;
 }
@@ -110,14 +115,17 @@ export function browseAfterEdit(browse: Browse, text: string): Browse {
 }
 
 /**
- * Whether the field takes ↑ and ↓ for the sent messages now: while the completion menu is closed and the list of
- * sub-agents does not take the arrows (the list hands ↑ over itself; see `routeListKey`).
+ * Whether the field takes ↑ and ↓ for the sent messages now: while the completion menu is closed, the list of
+ * sub-agents does not take the arrows (the list hands ↑ over itself; see `routeListKey`), and the field is empty or
+ * still shows the message the arrows brought back. Over a draft the person typed or edited the field keeps its own
+ * arrows, which move the caret across its wrapped rows; the view cannot see those rows.
  *
- * @param {{ menuOpen: boolean; listKeys: boolean }} now - Whether the menu is open and whether the list takes the arrows.
+ * @param {{ menuOpen: boolean; listKeys: boolean; text: string; browse: Browse }} now - Whether the menu is open,
+ *   whether the list takes the arrows, the field's text and the browsing.
  * @returns {boolean} True when the field takes them.
  */
-export function historyKeysLive(now: { menuOpen: boolean; listKeys: boolean }): boolean {
-  return !now.menuOpen && !now.listKeys;
+export function historyKeysLive(now: { menuOpen: boolean; listKeys: boolean; text: string; browse: Browse }): boolean {
+  return !now.menuOpen && !now.listKeys && (now.text === "" || now.browse?.shown === now.text);
 }
 
 /**

@@ -257,7 +257,7 @@ export default class ChatView extends View {
   /** True until the field has taken the keyboard since the chat was shown. */
   private focusPending = true;
   /** Where ↑ and ↓ stand among the sent messages, for the terminal whose draft the field held then. */
-  private browsing: { terminal: string; browse: Browse } | undefined;
+  private browsing = new Map<string, Browse>();
   /** The width the conversation's column was measured at; its largest width until it is, so a picture opened never overflows it. */
   private column = MEDIUM_COLUMN;
   private runners: HelperRunners | undefined;
@@ -481,7 +481,7 @@ export default class ChatView extends View {
     field.on("blur", () => void (this.fieldFocused = false));
     field.on("change", (_event, cx) => {
       if (this.fieldTerminal !== undefined) this.composer?.edit(this.fieldTerminal, field.value());
-      if (this.browsing !== undefined) this.browsing = { ...this.browsing, browse: browseAfterEdit(this.browsing.browse, field.value()) };
+      if (this.fieldTerminal !== undefined && this.browsing.has(this.fieldTerminal)) this.keepBrowsing(this.fieldTerminal, browseAfterEdit(this.browsing.get(this.fieldTerminal), field.value()));
       if (field.value() !== "") this.highlighted = undefined;
       this.followMenu(cx);
       cx.notify();
@@ -516,7 +516,9 @@ export default class ChatView extends View {
     const range = field.selected_range();
     const terminal = this.menuTerminal();
     const shell = terminal !== undefined && this.composer?.card(terminal, undefined).shell === true;
-    menu.follow(terminal, shell ? "" : field.value(), range.start === range.end ? range.end : 0);
+    // A message the arrows brought back opens no menu while it is shown unchanged, so the next arrow goes on browsing.
+    const quiet = shell || this.recalledShown();
+    menu.follow(terminal, quiet ? "" : field.value(), range.start === range.end ? range.end : 0);
     for (const read of [menu.takeRead(), menu.askCommands()]) if (read !== undefined) this.readList(read, cx);
     const shown = JSON.stringify(menu.view());
     if (shown === this.menuShown) return;
@@ -1087,13 +1089,8 @@ export default class ChatView extends View {
    * (or sends as the field's own Enter does when none is), and Esc does what `keyDown` says: it clears the highlight,
    * else leaves a sub-agent's view, else interrupts the working agent.
    */
-  private pressListKey(pressed: ListKey, cx: Context): void {
+  private pressListKey(key: ListKey, cx: Context): void {
     const state = this.session?.state();
-    const key = routeListKey(pressed, this.highlighted, this.sentMessages().length);
-    if (key === "history") {
-      this.pressHistory("up", cx);
-      return;
-    }
     const agents = state?.kind === "conversation" ? listedSubAgents(state.turns) : [];
     const press = pressKeyedList([MAIN_ENTRY, ...agents.map(agent => agent.callId)], this.highlighted, key);
     if (press.kind === "highlight") this.highlighted = press.key;
@@ -1105,6 +1102,30 @@ export default class ChatView extends View {
     if (press.kind === "unhandled" && key === "enter" && fieldShown) this.pressMenuKey("enter", cx, false);
     if (key === "escape") this.keyDown("escape", cx);
     cx.notify();
+  }
+
+  /**
+   * One of the list's keys, pressed in the empty field: with nothing highlighted ↑ brings back the newest sent message
+   * when there is one (`routeListKey`); every other key is the list's. A sub-agent's view in place of the pane draws no
+   * field, so its keys go to the list directly.
+   */
+  private pressFieldListKey(pressed: ListKey, cx: Context): void {
+    const key = routeListKey(pressed, this.highlighted, this.sentMessages().length);
+    if (key === "history") this.pressHistory("up", cx);
+    else this.pressListKey(key, cx);
+  }
+
+  /** Keeps a terminal's browsing among its sent messages, or drops it once it ended. */
+  private keepBrowsing(terminal: string, browse: Browse): void {
+    if (browse === undefined) this.browsing.delete(terminal);
+    else this.browsing.set(terminal, browse);
+  }
+
+  /** Whether the field shows, unchanged, the message the arrows brought back for the terminal the card acts on. */
+  private recalledShown(): boolean {
+    const terminal = this.targetTerminal();
+    const browse = terminal === undefined ? undefined : this.browsing.get(terminal);
+    return browse !== undefined && browse.shown === this.field?.value();
   }
 
   /** The messages ↑ brings back for the terminal the card acts on, newest first; none while no conversation is drawn. */
@@ -1124,10 +1145,10 @@ export default class ChatView extends View {
     if (field === undefined || terminal === undefined) return;
     const range = field.selected_range();
     // A send or a switch of terminal can empty the field without a change event: browsing goes on only over its own text.
-    const browse = browseAfterEdit(this.browsing?.terminal === terminal ? this.browsing.browse : undefined, field.value());
+    const browse = browseAfterEdit(this.browsing.get(terminal), field.value());
     const press = pressHistoryKey({ text: field.value(), caret: key === "up" ? range.start : range.end, browse, entries: this.sentMessages() }, key);
     if (press.kind === "recall") {
-      this.browsing = { terminal, browse: press.browse };
+      this.keepBrowsing(terminal, press.browse);
       field.set_value(press.text);
       this.composer?.edit(terminal, press.text);
       this.highlighted = undefined;
@@ -1346,8 +1367,8 @@ export default class ChatView extends View {
         menuFocus,
         menuKey: (key, cx) => this.pressMenuKey(key, cx, true),
         listKeys,
-        listKey: (key, cx) => this.pressListKey(key, cx),
-        historyKeys: historyKeysLive({ menuOpen, listKeys }),
+        listKey: (key, cx) => this.pressFieldListKey(key, cx),
+        historyKeys: historyKeysLive({ menuOpen, listKeys, text: field.value(), browse: terminal === undefined ? undefined : this.browsing.get(terminal) }),
         historyKey: (key, cx) => this.pressHistory(key, cx),
         running: runningLabel(this.runningSubAgents()),
         elapsed: status === "working" ? runningTime({ startedAt: view.turns.at(-1)?.startedAt ?? null, now: Date.now() }) : undefined,

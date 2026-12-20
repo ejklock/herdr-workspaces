@@ -106,16 +106,42 @@ describe("browsing after an edit", () => {
 });
 
 describe("when the field takes the arrows for the sent messages", () => {
-  it("does while the completion menu is closed and the list of sub-agents does not take them", () => {
-    assert.equal(historyKeysLive({ menuOpen: false, listKeys: false }), true);
+  const live = (over: Partial<Parameters<typeof historyKeysLive>[0]>) => historyKeysLive({ menuOpen: false, listKeys: false, text: "", browse: undefined, ...over });
+
+  it("does in an empty field while the completion menu is closed and the list of sub-agents does not take them", () => {
+    assert.equal(live({}), true);
+  });
+
+  it("does while the field still shows the message the arrows brought back", () => {
+    assert.equal(live({ text: "two\nlines", browse: { index: 1, saved: "", shown: "two\nlines" } }), true);
+  });
+
+  it("does not over a draft the person typed or edited: the field moves its caret across its own wrapped rows", () => {
+    assert.equal(live({ text: "a long typed draft" }), false);
+    assert.equal(live({ text: "middle!", browse: { index: 1, saved: "", shown: "middle" } }), false);
   });
 
   it("does not while the completion menu is open: the arrows move the menu", () => {
-    assert.equal(historyKeysLive({ menuOpen: true, listKeys: false }), false);
+    assert.equal(live({ menuOpen: true }), false);
   });
 
   it("does not while the list takes the arrows; the list hands ↑ over itself", () => {
-    assert.equal(historyKeysLive({ menuOpen: false, listKeys: true }), false);
+    assert.equal(live({ listKeys: true }), false);
+  });
+});
+
+describe("an arrow at the very start of a text that begins with a line break", () => {
+  it("↑ there is on the first line and brings back a message", () => {
+    assert.deepEqual(pressHistoryKey({ text: "\nabc", caret: 0, browse: undefined, entries: ENTRIES }, "up"), {
+      kind: "recall", text: "newest", caret: 6, browse: { index: 0, saved: "\nabc", shown: "newest" },
+    });
+  });
+
+  it("↑ on a recalled message that begins with a line break goes on to an older one", () => {
+    const browse: Browse = { index: 0, saved: "", shown: "\nlead" };
+    assert.deepEqual(pressHistoryKey({ text: "\nlead", caret: 0, browse, entries: ["\nlead", "older"] }, "up"), {
+      kind: "recall", text: "older", caret: 5, browse: { index: 1, saved: "", shown: "older" },
+    });
   });
 });
 
