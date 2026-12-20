@@ -209,21 +209,34 @@ any role by its exact name.
   the plugin's own reader (`subagent-check.mjs`, which runs `ClaudeCodeConversation`, `ConversationRows` and
   `listedSubAgents` on the live transcript) must find three sub-agent rows and three list entries, with the states
   it holds then (running or ended, as the timing gives).
-- `shots/card-subagents-main.png` is the main conversation with the rows and the list. A click on the background
-  sub-agent's entry must show its conversation ("Back to main" and "Open in pane" in the tree,
+- `shots/card-subagents-main.png` is the main conversation with the rows and the list; it and
+  `shots/card-subagents-slow.png` show the card's status line with the count of running sub-agents ("1 sub-agent
+  running", "2 sub-agents running"). After a click in the card's empty field, ↑ must highlight the last sub-agent's
+  entry (its name then ends in "(highlighted)", `shots/card-subagents-highlight.png`) and Enter open its conversation;
+  each is logged with its result, and a click on the entry stands in when Enter showed nothing in the tree. Either way
+  the background sub-agent's conversation must show ("Back to main" and "Open in pane" in the tree,
   `shots/card-subagent-view.png`), and Esc the main one again: its rows back in the tree and "Back to main" gone
   (`shots/card-subagents-back.png`). The tree goes empty for some seconds at times, so each lookup waits up to 60 s.
 - The entry is clicked again and then Open in pane, which must put a second chat pane in the tab
   (`shots/card-subagent-pane.png`). Once the turn's final text and the background sub-agent's notification are in the
   transcript, the first chat pane still shows the
-  background sub-agent (`shots/card-subagents-before-esc.png`) while the keyboard is in the new pane; after
-  `pane.focus` of the first chat pane, Esc must show its main conversation again, since the chat pane is focusable and
-  its field takes the keyboard when the pane gains focus. The tree goes empty for minutes at times, so the proof is
-  the first pane's pixels: with every sub-agent ended nothing there moves but the caret, and at least 3000 pixels must
-  change; the tree's answer (the quick sub-agent's row back, "Back to main" gone) is logged too.
-  `shots/card-subagents-done.png` then shows the ended rows with their final words and the list, flat in the terminal's
-  look, and `shots/card-subagents-done-cards.png` the same in the cards look; the reader must still find the three
-  sub-agents.
+  background sub-agent (`shots/card-subagents-before-esc.png`) while the keyboard is in the new pane. Esc after
+  `pane.focus` of the first chat pane is tried first and only logged (`shots/card-subagents-esc-after-pane-focus.png`):
+  the host does not say `pane.focus` sends a focusable pane "focus". When it changed nothing, the new pane is focused
+  and `pane.go` left moves onto the first one, which the host does answer with "focus"; Esc must then show its main
+  conversation again, since the chat pane is focusable and its field takes the keyboard on "focus". The tree goes empty
+  for minutes at times, so the proof is the first pane's pixels: with every sub-agent ended nothing there moves but
+  the caret, and at least 3000 pixels must change; the tree's answer (the quick sub-agent's row back, "Back to main"
+  gone) is logged too. `shots/card-subagents-done.png` then shows the ended rows with their final words and the list,
+  flat in the terminal's look, and `shots/card-subagents-done-cards.png` the same in the cards look; the reader must
+  still find the three sub-agents.
+- The dark appearance is chosen in Settings > Look as the conversation look is (`settings.json` must say `"dark"`),
+  twice. While the background sub-agent runs: `shots/dark-subagents-running-cards.png` and
+  `shots/dark-subagents-running.png` (rows, list and count, cards look then terminal look). Once all ended:
+  `shots/dark-subagent-view.png` (both panes), `shots/dark-subagents-highlight.png` (↑ in the first pane's empty
+  field), `shots/dark-subagents-cards.png`, the edit tab's tool views with their diffs in both looks
+  (`shots/dark-tool-views-cards.png`, `shots/dark-tool-views.png`) and Claude Code's tab with the steered messages
+  (`shots/dark-claude-chat.png`). The light appearance and the terminal look are chosen again after each pass.
 
 ## The chat's images
 

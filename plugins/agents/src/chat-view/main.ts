@@ -13,7 +13,7 @@ import { backCommand } from "../chat/pane-swap.ts";
 import { adapterChooser, promptReaderFor } from "./adapters.ts";
 import { Arrivals } from "./arrivals.ts";
 import { fileSize } from "./attachments.ts";
-import { drawCard, FIELD_MAX_ROWS, MENU_BINDINGS, sendOtherBinding } from "./card.ts";
+import { drawCard, FIELD_MAX_ROWS, LIST_BINDINGS, MENU_BINDINGS, sendOtherBinding } from "./card.ts";
 import { CompletionMenu, type MenuKey, type MenuPress, type ReadTicket } from "./completion-menu.ts";
 import { fieldPlaceholder, SharedComposer, type Composer, type QueuedRow, type SendMode } from "./composer.ts";
 import { drawPending, drawQueued, drawTurn, CONTENT_WIDTH, SPACE, type DrawEnv, type ImageEnv } from "./draw.ts";
@@ -28,6 +28,7 @@ import { ConversationRows, Disclosure } from "./rows.ts";
 import { ScrollFollow } from "./scroll.ts";
 import { ChatSession, type SessionState } from "./session.ts";
 import { shownTerminalOf } from "./shown.ts";
+import { listKeysLive, pressListKey, runningLabel, type ListKey } from "./subagent-keys.ts";
 import { listedSubAgents, promptOf, viewingPlaceholder } from "./subagent-lines.ts";
 import { chatStateOf, programOf, statusOfTerminal, type ChatState, type Status, type StatusLists, type TerminalRow } from "./state.ts";
 
@@ -231,6 +232,8 @@ export default class ChatView extends View {
   private chosen: string | undefined;
   /** The call id of the sub-agent a pane opened with Open in pane shows, alone and for its whole life. */
   private pinned: string | undefined;
+  /** The entry of the list under the card that ↑ and ↓ highlighted (`main` is 0); undefined while none is. */
+  private highlight: number | undefined;
   /** The rows of the sub-agent shown, kept apart from the main conversation's so neither redraws the other's. */
   private readonly subRows = new ConversationRows();
   private subScroll: ScrollHandle | undefined;
@@ -268,7 +271,7 @@ export default class ChatView extends View {
     this.menuFocus = cx.focus_handle();
     if (!menuKeysBound) {
       menuKeysBound = true;
-      cx.bind_keys([...MENU_BINDINGS]);
+      cx.bind_keys([...MENU_BINDINGS, ...LIST_BINDINGS]);
     }
     const mac = window()?.platform === "macos";
     this.modifier = mac ? COMMAND : CTRL;
@@ -299,7 +302,7 @@ export default class ChatView extends View {
   }
 
   /**
-   * The pane is focusable: the host sends "focus" when it takes the keyboard (pane.focus, pane.go), and the field takes
+   * The pane is focusable: the host sends "focus" when pane.go moves onto it or a popup over it closes, and the field takes
    * it on the next poll, so typing and Esc reach this chat whichever element held the keyboard before.
    */
   private hearFocus(cx: AsyncContext): void {
@@ -353,6 +356,7 @@ export default class ChatView extends View {
     field.on("blur", () => void (this.fieldFocused = false));
     field.on("change", (_event, cx) => {
       if (this.fieldTerminal !== undefined) this.composer?.edit(this.fieldTerminal, field.value());
+      if (field.value() !== "") this.highlight = undefined;
       this.followMenu(cx);
       cx.notify();
     });
@@ -867,7 +871,7 @@ export default class ChatView extends View {
       )
       .children(drawQueued({ palette, edit: (id, cx) => this.editQueued(id, cx), remove: (id, cx) => this.removeQueued(id, cx), sendNow: (id, cx) => this.sendQueuedNow(id, cx) }, this.queuedRows()))
       .children(this.inputCard(view, palette))
-      .children(drawSubAgentList(this.subAgentEnv(palette), listedSubAgents(view.turns), undefined));
+      .children(drawSubAgentList(this.subAgentEnv(palette), listedSubAgents(view.turns), undefined, this.highlight));
   }
 
   /**
@@ -924,6 +928,25 @@ export default class ChatView extends View {
     cx.notify();
   }
 
+  /**
+   * One of the list's keys, pressed in the empty field: ↑ and ↓ move the highlight, Enter opens the highlighted entry
+   * (or sends as the field's own Enter does when none is), and Esc clears the highlight and, in a sub-agent's view, goes
+   * back to the main agent.
+   */
+  private pressListKey(key: ListKey, cx: Context): void {
+    const state = this.session?.state();
+    const agents = state?.kind === "conversation" ? listedSubAgents(state.turns) : [];
+    const press = pressListKey({ highlight: this.highlight, entries: agents.length + 1 }, key);
+    if (press.kind === "highlight") this.highlight = press.index;
+    if (press.kind === "open") {
+      this.highlight = undefined;
+      this.choose(press.index === 0 ? undefined : agents[press.index - 1]?.callId, cx);
+    }
+    if (press.kind === "unhandled" && key === "enter") this.pressMenuKey("enter", cx, false);
+    if (key === "escape") this.keyDown("escape", cx);
+    cx.notify();
+  }
+
   /** Esc while a sub-agent is shown goes back to the main agent, unless the completion menu is open and takes it. */
   private keyDown(keystroke: string, cx: Context): void {
     if (keystroke !== "escape" || this.chosen === undefined || this.pinned !== undefined) return;
@@ -966,7 +989,7 @@ export default class ChatView extends View {
       .child(header)
       .child(v_flex().relative().flex_1().min_h(0).child(tracked.children(content).child(div().id("chat-sub-agent-bottom").w_full().h(1).flex_shrink_0())))
       .children(pinned ? [] : this.inputCard(view, palette))
-      .children(pinned ? [] : drawSubAgentList(subAgents, listedSubAgents(view.turns), agent.callId));
+      .children(pinned ? [] : drawSubAgentList(subAgents, listedSubAgents(view.turns), agent.callId, this.highlight));
   }
 
   /**
@@ -1062,6 +1085,9 @@ export default class ChatView extends View {
         menu: menu.view(),
         menuFocus,
         menuKey: (key, cx) => this.pressMenuKey(key, cx, true),
+        listKeys: listKeysLive({ fieldText: field.value(), menuOpen: menu.view().kind !== "closed", entries: listedSubAgents(view.turns).length + 1 }),
+        listKey: (key, cx) => this.pressListKey(key, cx),
+        running: runningLabel(this.session?.subAgents().filter(agent => agent.state === "running").length ?? 0),
         pickRow: (index, cx) => this.pickRow(index, cx),
       }),
     ];

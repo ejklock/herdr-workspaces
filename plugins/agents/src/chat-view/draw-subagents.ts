@@ -32,7 +32,7 @@ const CONTENT_WIDTH = 760;
 /** How far the line under a row's name sits in, under its type. */
 const UNDER_INDENT = 15;
 const FAILED_WORDS = "The sub-agent stopped with an error";
-const LIST_HINT = "Click opens · Esc back to main";
+const LIST_HINT = "↑↓ choose · Esc back to main";
 
 /** What the drawing of the sub-agents asks of the view. */
 export type SubAgentEnv = {
@@ -125,10 +125,19 @@ export function drawSubAgentRow(env: SubAgentEnv, row: SubAgentRow): Element {
     .children(underLine(env, id, row, live));
 }
 
-/** One entry of the list under the card: the main agent, or a sub-agent with what it runs now. */
-function listEntry(env: SubAgentEnv, id: string, label: string, chosen: boolean, parts: Element[], press: (cx: Context) => void): Element {
-  const entry = Button.new(id).accessibility_label(label).selected(chosen).w_full().h(26).px(8).flex().flex_row().justify_start().gap(8).items_center().rounded(flat(env) ? 6 : 8).cursor_pointer().min_w(0);
-  const filled = chosen || !flat(env) ? entry.bg(env.palette.get(chosen ? "hover" : "raised")) : entry;
+/** How an entry of the list stands: the one shown, the one ↑ and ↓ highlighted. */
+type EntryMarks = { chosen: boolean; highlighted: boolean };
+
+/**
+ * One entry of the list under the card: the main agent, or a sub-agent with what it runs now. The highlighted one has
+ * an accent border and its name says so, for a screen reader and the harness.
+ */
+function listEntry(env: SubAgentEnv, id: string, label: string, marks: EntryMarks, parts: Element[], press: (cx: Context) => void): Element {
+  const { chosen, highlighted } = marks;
+  const named = highlighted ? `${label} (highlighted)` : label;
+  const base = Button.new(id).accessibility_label(named).selected(chosen).w_full().h(26).px(8).flex().flex_row().justify_start().gap(8).items_center().rounded(flat(env) ? 6 : 8).cursor_pointer().min_w(0);
+  const entry = highlighted ? base.border(1).border_color(env.palette.get("accent")) : base;
+  const filled = chosen || highlighted || !flat(env) ? entry.bg(env.palette.get(chosen || highlighted ? "hover" : "raised")) : entry;
   return filled
     .hover(style => style.bg(env.palette.get("hover")))
     .on_click((_event, cx) => press(cx))
@@ -137,26 +146,29 @@ function listEntry(env: SubAgentEnv, id: string, label: string, chosen: boolean,
 
 /**
  * The list under the input card: the main agent, then each sub-agent with its task, the call it runs now and its stats,
- * the one shown marked; a press shows its conversation. Nothing when the conversation started no sub-agent.
+ * the one shown marked and the one ↑ and ↓ highlighted outlined; a press shows its conversation. Nothing when the
+ * conversation started no sub-agent.
  *
  * @param {readonly SubAgent[]} agents - The sub-agents to list, in the order they were started.
  * @param {string | undefined} chosen - The call id of the sub-agent shown; undefined while the main agent is.
+ * @param {number | undefined} highlight - The highlighted entry, `main` being 0; undefined while none is.
  */
-export function drawSubAgentList(env: SubAgentEnv, agents: readonly SubAgent[], chosen: string | undefined): Element[] {
+export function drawSubAgentList(env: SubAgentEnv, agents: readonly SubAgent[], chosen: string | undefined, highlight: number | undefined): Element[] {
   if (agents.length === 0) return [];
-  const main = listEntry(env, "sub-agent-list-main", "Show main", chosen === undefined, [
+  const lit = highlight === undefined ? undefined : Math.min(highlight, agents.length);
+  const main = listEntry(env, "sub-agent-list-main", "Show main", { chosen: chosen === undefined, highlighted: lit === 0 }, [
     div().size(DOT).flex_shrink_0().rounded_full().bg(env.palette.get(chosen === undefined ? "accent" : "dim")),
     code(env, "main", "foreground").font_semibold(),
   ], cx => env.choose(undefined, cx));
-  const entries = agents.map(agent => {
+  const entries = agents.map((agent, index) => {
     const id = `sub-agent-list-${agent.callId}`;
     const live = env.live(agent.callId);
     const current = agent.state === "running" ? live?.current : undefined;
-    return listEntry(env, id, `Show ${agent.agentType}: ${agent.task}`, chosen === agent.callId, [
+    return listEntry(env, id, `Show ${agent.agentType}: ${agent.task}`, { chosen: chosen === agent.callId, highlighted: lit === index + 1 }, [
       dot(env, `${id}-dot`, agent.state, flat(env)),
       code(env, agent.agentType, "foreground").font_semibold().flex_shrink_0(),
       div().flex_1().min_w(0).child(text(env, agent.task, "muted")),
-      ...(current === undefined ? [] : [div().max_w(220).min_w(0).child(code(env, callLabel(current), "dim", SMALL_TEXT))]),
+      ...(current === undefined ? [] : [div().max_w(220).min_w(0).child(code(env, callLabel(current), "muted", SMALL_TEXT))]),
       stats(env, id, agent, live),
     ], cx => env.choose(agent.callId, cx));
   });

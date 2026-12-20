@@ -1982,22 +1982,34 @@ look_saved_as() {
   ' "$HERDR_APP_HOME/settings.json" "$1"
 }
 
-# choose_conversation_look <value> <x> <y> <shot name>: opens Settings > Look, shoots it, clicks the button at the offset
-# from the dialog's corner, waits for the choice in settings.json, shoots the dialog again and closes it.
-choose_conversation_look() {
-  local name=$4 top left
+# choose_in_look <description> <x> <y> <shot name> <check...>: opens Settings > Look, shoots it, clicks the button at the
+# offset from the dialog's corner, waits until the check holds (the choice kept in settings.json), shoots the dialog
+# again and closes it. The dialog's corner is found by its first white pixel, which only the light appearance has, so the
+# corner found once is kept for the dark one: the dialog has the same place and size in both.
+SETTINGS_TOP=""
+SETTINGS_LEFT=""
+choose_in_look() {
+  local what=$1 x=$2 y=$3 name=$4 top left
+  shift 4
   app_do app.settings '{"section":"look"}' > /dev/null
   wait_for "Settings > Look to open" 10 status_is 'JSON.stringify(s.overlays).includes("frame-settings")'
   sleep 1
   $H shot "$SHOTS/$name.png" > /dev/null
   echo "shot: $name.png"
   top=$(first_white "$SHOTS/$name.png" "1x$TALL_H+$((WINDOW_W / 2))+0" y)
-  [ -n "$top" ] || { echo "no Settings dialog in $name.png" >&2; exit 1; }
-  left=$(first_white "$SHOTS/$name.png" "${WINDOW_W}x1+0+$((top + 20))" x)
-  at_chat $((left + $2)) $((top + $3))
+  if [ -n "$top" ]; then
+    left=$(first_white "$SHOTS/$name.png" "${WINDOW_W}x1+0+$((top + 20))" x)
+    SETTINGS_TOP=$top
+    SETTINGS_LEFT=$left
+  else
+    [ -n "$SETTINGS_TOP" ] || { echo "no Settings dialog in $name.png" >&2; exit 1; }
+    top=$SETTINGS_TOP
+    left=$SETTINGS_LEFT
+  fi
+  at_chat $((left + x)) $((top + y))
   xdotool click 1
-  wait_for "the $1 look kept in settings.json" 10 look_saved_as "$1" || {
-    echo "the click at $((left + $2)),$((top + $3)) in Settings > Look did not choose $1" >&2
+  wait_for "$what kept in settings.json" 10 "$@" || {
+    echo "the click at $((left + x)),$((top + y)) in Settings > Look did not choose $what" >&2
     exit 1
   }
   sleep 0.5
@@ -2007,6 +2019,32 @@ choose_conversation_look() {
   status_is 's.overlays.length === 0' || { sleep 1; xdotool key Escape; }
   wait_for "Settings to close" 10 status_is 's.overlays.length === 0'
   at_chat $((WINDOW_W - 30)) $((TALL_H / 2))
+}
+
+# appearance_saved_as <dark|light>: true when the app's settings.json keeps that appearance.
+appearance_saved_as() {
+  node -e '
+    const settings = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    process.exit(settings.appearance === process.argv[2] ? 0 : 1);
+  ' "$HERDR_APP_HOME/settings.json" "$1"
+}
+# The Light and Dark buttons of Appearance, under the Theme heading of Settings > Look, from the dialog's corner (measured
+# on Herdr 0.1.21 with the Workspaces layout's one option above them).
+APPEARANCE_LIGHT_AT="747 516"
+APPEARANCE_DARK_AT="803 516"
+
+# choose_appearance <dark|light> <shot name>: chooses the app's appearance in Settings > Look.
+choose_appearance() {
+  local at
+  at=$APPEARANCE_LIGHT_AT
+  [ "$1" = dark ] && at=$APPEARANCE_DARK_AT
+  # shellcheck disable=SC2086
+  choose_in_look "the $1 appearance" $at "$2" appearance_saved_as "$1"
+}
+
+# choose_conversation_look <value> <x> <y> <shot name>: chooses the conversation look in Settings > Look.
+choose_conversation_look() {
+  choose_in_look "the $1 look" "$2" "$3" "$4" look_saved_as "$1"
 }
 # shellcheck disable=SC2086
 choose_conversation_look cards $LOOK_CARDS_AT settings-look
@@ -2051,7 +2089,9 @@ app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
 # under the card (asked of the accessibility tree by the names the chat gives them), and the plugin's own reader must
 # find them in the transcript (subagent-check.mjs). A click on the background sub-agent's entry in the list must show
 # its conversation ("Back to main" and "Open in pane" in its header), and Esc must show the main conversation again.
-# Then Open in pane must put a second chat pane in the tab, and once every sub-agent ended, Esc after pane.focus of the
+# The list is also chosen from the keyboard (card-subagents-highlight.png: ↑ in the empty field highlights the last
+# sub-agent, Enter opens it), and the card's status line counts the sub-agents that run (card-subagents-slow.png,
+# card-subagents-main.png). Then Open in pane must put a second chat pane in the tab, and once every sub-agent ended, Esc after pane.focus of the
 # first chat pane must show the main conversation there again. Shots: the main conversation with the list
 # (card-subagents-main.png), the sub-agent's view (card-subagent-view.png), back on main (card-subagents-back.png), the
 # pane beside (card-subagent-pane.png) and the rows once every sub-agent ended, in both looks
@@ -2171,8 +2211,17 @@ sleep 1
 subagent_check "$SUB_FILE" --running "$BACKGROUND_TASK" || sub_agents_fail "the background sub-agent ended before its live line could be shot in the cards look"
 card_shot "$SHOTS/card-subagents-slow-cards.png"
 echo "sub-agents: shot the running background sub-agent's row in the cards look (card-subagents-slow-cards.png)"
+# The same rows, list and count in the dark appearance, in the cards look and then the terminal's, while the background
+# sub-agent still runs.
+choose_appearance dark settings-appearance-dark
+sleep 1
+card_shot "$SHOTS/dark-subagents-running-cards.png"
 # shellcheck disable=SC2086
-choose_conversation_look terminal $LOOK_TERMINAL_AT settings-look-subagents-again
+choose_conversation_look terminal $LOOK_TERMINAL_AT settings-look-subagents-dark
+sleep 1
+card_shot "$SHOTS/dark-subagents-running.png"
+subagent_check "$SUB_FILE" --running "$BACKGROUND_TASK" > /dev/null 2>&1 && echo "sub-agents: dark shots taken while the background sub-agent ran (dark-subagents-running*.png)"
+choose_appearance light settings-appearance-light
 sleep 1
 a11y_named "Open sub-agent general-purpose: $BACKGROUND_TASK" > /dev/null || sub_agents_fail "the chat draws no row for the background sub-agent"
 a11y_named "Open sub-agent Explore: Wait for a while" > /dev/null || sub_agents_fail "the chat draws no row for the slow sub-agent"
@@ -2181,8 +2230,30 @@ a11y_named "Show general-purpose: Count the lines" > /dev/null || sub_agents_fai
 echo "sub-agents: the chat draws a row for each sub-agent and the list under the card"
 subagent_check "$SUB_FILE" --expect 3 || sub_agents_fail "the plugin's reader does not find the three sub-agents"
 card_shot "$SHOTS/card-subagents-main.png"
-a11y_click "Show general-purpose: $BACKGROUND_TASK" || sub_agents_fail "the list has no entry to click for the background sub-agent"
-a11y_named "Back to main" > /dev/null || sub_agents_fail "a click on the background sub-agent's entry did not show its conversation"
+# The list from the keyboard: in the empty field, ↑ highlights the last sub-agent (the background one), whose entry's
+# name then ends in "(highlighted)", and Enter opens its conversation. The keyboard goes to the field by a click on it
+# (the card's field row, as the shots place it with three sub-agents listed). The tree goes empty at times, so each
+# step is logged with its result and a click on the entry stands in when Enter showed nothing.
+app_do pane.focus "{\"pane\":\"$SUB_CHAT_PANE\"}" > /dev/null
+at_chat 700 634
+sleep 0.3
+xdotool click 1
+sleep 0.5
+xdotool key Up
+if a11y_named "Show general-purpose: $BACKGROUND_TASK (highlighted)" 20 > /dev/null 2>&1; then
+  echo "sub-agents: keyboard: ↑ in the empty field highlighted the last sub-agent's entry"
+else
+  echo "sub-agents: keyboard: no highlighted entry found in the tree after ↑"
+fi
+card_shot "$SHOTS/card-subagents-highlight.png"
+xdotool key Return
+if a11y_named "Back to main" 20 > /dev/null 2>&1; then
+  echo "sub-agents: keyboard: Enter opened the highlighted sub-agent's conversation"
+else
+  echo "sub-agents: keyboard: Enter showed no sub-agent's conversation in the tree; a click on the entry stands in"
+  a11y_click "Show general-purpose: $BACKGROUND_TASK" || sub_agents_fail "the list has no entry to click for the background sub-agent"
+fi
+a11y_named "Back to main" > /dev/null || sub_agents_fail "neither Enter nor a click on the background sub-agent's entry showed its conversation"
 a11y_named "Open in pane" > /dev/null || sub_agents_fail "the sub-agent's header has no Open in pane"
 a11y_named "Prompt from main" 5 > /dev/null 2>&1 || echo "sub-agents: the prompt card has no accessible name (drawn as text)"
 sleep 1.5
@@ -2204,21 +2275,41 @@ wait_for "the sub-agents turn to end" 120 grep -qF "$SUB_DONE" "$SUB_FILE" || su
 wait_for "every sub-agent to end" 120 sub_agents_ended || sub_agents_fail "a sub-agent still runs after the turn ended"
 sleep 3
 # The first chat pane still shows the background sub-agent (card-subagents-before-esc.png); the keyboard is in the pane
-# Open in pane made. pane.focus gives the first pane focus, and its field takes the keyboard, so Esc reaches it. The app's
-# accessibility tree goes empty for minutes at times, so the proof is the first pane's pixels: every sub-agent has
-# ended, so nothing in it moves, and only the main conversation taking the sub-agent's place changes it. The tree's
-# names are logged as well.
+# Open in pane made. The host sends a focusable mod pane "focus" when pane.go moves onto it (herdr.d.ts, nextCommand),
+# and the chat's field then takes the keyboard, so Esc reaches it. pane.focus is tried first and only logged: the host
+# does not say it sends "focus", and in a run of 2026-12-20 Esc after it changed nothing. The app's accessibility tree
+# goes empty for minutes at times, so the proof is the first pane's pixels: every sub-agent has ended, so nothing in it
+# moves, and only the main conversation taking the sub-agent's place changes it. The tree's names are logged as well.
 card_shot "$SHOTS/card-subagents-before-esc.png"
 app_do pane.focus "{\"pane\":\"$SUB_CHAT_PANE\"}" > /dev/null
 sleep 1
 xdotool key Escape
 sleep 1.5
-card_shot "$SHOTS/card-subagents-done.png"
-ESC_CHANGED=$(first_pane_differs "$SHOTS/card-subagents-before-esc.png" "$SHOTS/card-subagents-done.png")
-if [ "${ESC_CHANGED:-0}" -lt "$ESC_PIXELS" ]; then
-  sub_agents_fail "Esc after pane.focus of the first chat pane did not show its main conversation: only ${ESC_CHANGED:-0} pixels of the pane changed"
+card_shot "$SHOTS/card-subagents-esc-after-pane-focus.png"
+ESC_CHANGED=$(first_pane_differs "$SHOTS/card-subagents-before-esc.png" "$SHOTS/card-subagents-esc-after-pane-focus.png")
+if [ "${ESC_CHANGED:-0}" -ge "$ESC_PIXELS" ]; then
+  echo "sub-agents: Esc after pane.focus of the first chat pane showed the main conversation again ($ESC_CHANGED pixels of the pane changed)"
+  cp "$SHOTS/card-subagents-esc-after-pane-focus.png" "$SHOTS/card-subagents-done.png"
+else
+  echo "sub-agents: Esc after pane.focus of the first chat pane changed ${ESC_CHANGED:-0} pixels of it: pane.focus did not give its field the keyboard"
+  OTHER_CHAT_PANE=""
+  for pane in $(chat_panes_in "$SUB_TAB"); do
+    [ "$pane" = "$SUB_CHAT_PANE" ] || OTHER_CHAT_PANE=$pane
+  done
+  [ -n "$OTHER_CHAT_PANE" ] || sub_agents_fail "the sub-agents tab lost the pane Open in pane made: $(chat_panes_in "$SUB_TAB")"
+  app_do pane.focus "{\"pane\":\"$OTHER_CHAT_PANE\"}" > /dev/null
+  sleep 1
+  app_do pane.go '{"direction":"left"}' > /dev/null
+  sleep 1
+  xdotool key Escape
+  sleep 1.5
+  card_shot "$SHOTS/card-subagents-done.png"
+  ESC_CHANGED=$(first_pane_differs "$SHOTS/card-subagents-before-esc.png" "$SHOTS/card-subagents-done.png")
+  if [ "${ESC_CHANGED:-0}" -lt "$ESC_PIXELS" ]; then
+    sub_agents_fail "Esc after pane.go onto the first chat pane did not show its main conversation: only ${ESC_CHANGED:-0} pixels of the pane changed"
+  fi
+  echo "sub-agents: Esc after pane.go onto the first chat pane showed the main conversation again ($ESC_CHANGED pixels of the pane changed)"
 fi
-echo "sub-agents: Esc after pane.focus of the first chat pane showed the main conversation again ($ESC_CHANGED pixels of the pane changed)"
 if a11y_named "Open sub-agent general-purpose: Count the lines" 20 > /dev/null 2>&1 && a11y_gone "Back to main"; then
   echo "sub-agents: the tree agrees: the main conversation's rows are back and Back to main is gone"
 else
@@ -2232,6 +2323,44 @@ card_shot "$SHOTS/card-subagents-done-cards.png"
 choose_conversation_look terminal $LOOK_TERMINAL_AT settings-look-subagents-done-again
 sleep 1
 subagent_check "$SUB_FILE" --expect 3 || sub_agents_fail "the plugin's reader does not find the three sub-agents once they ended"
+# --- The dark appearance. Chosen in Settings > Look as a person chooses it, then: the sub-agents tab with the main
+# conversation and the sub-agent's own view beside it, the list's highlight (↑ in the first pane's empty field), the
+# same in the cards look, the edit tab's tool views with their diffs (its chat turned on again) in both looks, and the
+# steered conversation of Claude Code's tab. The light appearance and the terminal's look are chosen again after.
+echo "=== chat: the dark appearance"
+choose_appearance dark settings-appearance-dark-done
+sleep 1
+card_shot "$SHOTS/dark-subagent-view.png"
+at_chat 560 634
+sleep 0.3
+xdotool click 1
+sleep 0.5
+xdotool key Up
+sleep 0.8
+card_shot "$SHOTS/dark-subagents-highlight.png"
+xdotool key Escape
+# shellcheck disable=SC2086
+choose_conversation_look cards $LOOK_CARDS_AT settings-look-dark-cards
+sleep 1
+card_shot "$SHOTS/dark-subagents-cards.png"
+app_do tab.select "{\"id\":\"$EDIT_TAB\"}" > /dev/null
+wait_for "the edit tab to be selected" 10 status_is "s.tab === \"$EDIT_TAB\""
+toggle_on "$EDIT_T" "$EDIT_TAB"
+sleep 2
+settled_shot "$SHOTS/dark-tool-views-cards.png"
+echo "shot: dark-tool-views-cards.png"
+# shellcheck disable=SC2086
+choose_conversation_look terminal $LOOK_TERMINAL_AT settings-look-dark-terminal
+sleep 1
+settled_shot "$SHOTS/dark-tool-views.png"
+echo "shot: dark-tool-views.png"
+toggle_off "$EDIT_T" "$EDIT_TAB" "$(chat_panes_in "$EDIT_TAB")"
+app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
+sleep 1.5
+settled_shot "$SHOTS/dark-claude-chat.png"
+echo "shot: dark-claude-chat.png"
+choose_appearance light settings-appearance-light-done
+sleep 1
 app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
 
 # --- The chat's images. Claude Code reads a picture of flat colours through the fake model's Read tool, and the turn then

@@ -13,6 +13,7 @@ import { ENTER, PULSE } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
 import { sizeLabel, type Attachment } from "./attachments.ts";
 import type { MenuKey, MenuRow, MenuView } from "./completion-menu.ts";
+import type { ListKey } from "./subagent-keys.ts";
 import type { Card, HeldNotice, SendMode } from "./composer.ts";
 import { CONTENT_WIDTH } from "./draw.ts";
 import { promptLine } from "./prompt-line.ts";
@@ -42,6 +43,27 @@ export const MENU_BINDINGS: readonly { keystroke: string; action: string; contex
   keystroke: key,
   action: MENU_ACTIONS[key],
   context: `${MENU_CONTEXT} > Input`,
+}));
+
+/** The key context the field's wrapper takes while the list of sub-agents under the card takes the arrows. */
+export const LIST_CONTEXT = "ChatSubAgentList";
+
+/** The action each key of the list of sub-agents dispatches. */
+export const LIST_ACTIONS: Readonly<Record<ListKey, string>> = {
+  up: "chat-sub-agent-list.up",
+  down: "chat-sub-agent-list.down",
+  enter: "chat-sub-agent-list.enter",
+  escape: "chat-sub-agent-list.escape",
+};
+
+/**
+ * The key bindings that route the list's keys: live only for the text field inside the list's context, which the
+ * field's wrapper takes while the field is empty and the completion menu is closed, so they win over the field's own.
+ */
+export const LIST_BINDINGS: readonly { keystroke: string; action: string; context: string }[] = (Object.keys(LIST_ACTIONS) as ListKey[]).map(key => ({
+  keystroke: key,
+  action: LIST_ACTIONS[key],
+  context: `${LIST_CONTEXT} > Input`,
 }));
 
 /**
@@ -129,6 +151,12 @@ export type CardEnv = {
   menuFocus: FocusHandle;
   /** One of the menu's keys was pressed in the field while the menu is open. */
   menuKey(key: MenuKey, cx: Context): void;
+  /** Whether the list of sub-agents under the card takes ↑, ↓, Enter and Esc from the field now. */
+  listKeys: boolean;
+  /** One of the list's keys was pressed in the field while the list takes them. */
+  listKey(key: ListKey, cx: Context): void;
+  /** What the status line says of the running sub-agents ("2 sub-agents running"); undefined while none runs. */
+  running: string | undefined;
   /** A row of the menu was clicked: its index among the rows in view. */
   pickRow(index: number, cx: Context): void;
 };
@@ -144,11 +172,15 @@ function stateLabel({ palette, card, status }: CardEnv): Element {
     .child(div().text_size(LABEL_TEXT).font_medium().text_color(palette.get(status ?? "idle")).child(card.state));
 }
 
-/** The status line: the agent's state, the permission label when there is one and the shell-mode mark. */
+/**
+ * The status line: the agent's state, how many sub-agents run while any does, the permission label when there is one
+ * and the shell-mode mark.
+ */
 function statusLine(env: CardEnv): Element {
   const { palette, card } = env;
   const permission = env.permissionLabel;
   const parts: Element[] = [stateLabel(env)];
+  if (env.running !== undefined) parts.push(divider(palette), div().id("chat-card-running").text_size(LABEL_TEXT).font_medium().text_color(palette.get("foreground")).child(env.running));
   if (permission !== undefined) parts.push(divider(palette), div().text_size(LABEL_TEXT).font_medium().text_color(palette.get("accent")).child(permission));
   if (card.shell) parts.push(divider(palette), div().text_size(LABEL_TEXT).font_medium().text_color(palette.get("accent")).child("Shell mode"));
   return h_flex().w_full().min_w(0).items_center().gap(10).children(parts);
@@ -343,12 +375,16 @@ function menuBox(env: CardEnv): Element[] {
 
 /**
  * The text field in a wrapper that, while the menu is open, takes the menu's key context and handles its actions, so
- * ↑, ↓, Tab, Escape and Enter reach the menu before the field.
+ * ↑, ↓, Tab, Escape and Enter reach the menu before the field; while the list of sub-agents takes the keys it takes the
+ * list's context instead, so ↑, ↓, Enter and Escape reach the list.
  */
 function fieldBox(env: CardEnv): Element {
   const { palette, menu } = env;
-  const wrapper = div().id("chat-field").w_full().track_focus(env.menuFocus).when(menu.kind !== "closed", element => element.key_context(MENU_CONTEXT));
+  const wrapper = div().id("chat-field").w_full().track_focus(env.menuFocus)
+    .when(menu.kind !== "closed", element => element.key_context(MENU_CONTEXT))
+    .when(menu.kind === "closed" && env.listKeys, element => element.key_context(LIST_CONTEXT));
   for (const key of Object.keys(MENU_ACTIONS) as MenuKey[]) wrapper.on_action(MENU_ACTIONS[key], (_event, cx) => env.menuKey(key, cx));
+  for (const key of Object.keys(LIST_ACTIONS) as ListKey[]) wrapper.on_action(LIST_ACTIONS[key], (_event, cx) => env.listKey(key, cx));
   const field = wrapper.child(Textarea.new(env.field).w_full().text_size(BODY_TEXT).text_color(palette.get("foreground")));
   return div().w_full().key_context(SEND_CONTEXT).on_action(SEND_OTHER_ACTION, (_event, cx) => env.sendOther(cx)).child(field);
 }
