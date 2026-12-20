@@ -5,7 +5,7 @@
 // the answers; a permission or the plan-mode exit starts with its title and holds its command between two dashed rules.
 // The open tool call in the transcript tells a plan from a permission when the screen alone cannot.
 import type { Turn } from "../../port/conversation.ts";
-import type { AgentRequest, RequestAnswer, RequestOption, RequestTab } from "../../port/request.ts";
+import type { AgentRequest, KeyStep, RequestAnswer, RequestOption, RequestTab } from "../../port/request.ts";
 
 /** The rule Claude Code draws over a dialog. */
 const RULE = /^\s*(?:─{20,}|▔{20,})\s*$/;
@@ -125,6 +125,7 @@ function questionPage(tabLine: string, rest: readonly string[], turns: readonly 
     multiple,
     options,
     ownAnswer: !multiple,
+    ownOpen: !multiple && rows.at(-1)?.highlighted === true,
     cursor: cursorOf(asked),
     same: identity(["question", labels, text, options.map(row => row.label)]),
   };
@@ -236,26 +237,30 @@ function typedKeys(text: string): readonly string[] | undefined {
  *
  * @param {AgentRequest} request - The request as `readClaudeCodeRequest` read it.
  * @param {RequestAnswer} answer - The person's answer.
- * @returns {readonly string[] | undefined} The key names for `hc keys`; undefined when the answer does not fit the
- *   request: a choice on a question of several options or a tick on one of one, an option that does not exist, own
- *   words where none are taken or that hold a control character, back or skip outside a set of questions.
+ * @returns {readonly KeyStep[] | undefined} The steps for `hc keys`: one, but for own words, whose field opens first;
+ *   undefined when the answer does not fit the request: a choice on a question of several options or a tick on one of
+ *   one, an option that does not exist or a number key cannot reach, own words where none are taken or that hold a
+ *   control character, back or skip outside a set of questions.
  */
-export function claudeCodeRequestKeys(request: AgentRequest, answer: RequestAnswer): readonly string[] | undefined {
+export function claudeCodeRequestKeys(request: AgentRequest, answer: RequestAnswer): readonly KeyStep[] | undefined {
   switch (answer.kind) {
     case "dismiss":
-      return ["escape"];
+      return oneStep(["escape"]);
     case "back":
-      return backKeys(request);
+      return oneStep(backKeys(request));
     case "skip":
-      return request.kind === "question" ? ["right"] : undefined;
+      return oneStep(request.kind === "question" ? ["right"] : undefined);
     case "choose":
-      return chooseKeys(request, answer.option);
+      return oneStep(chooseKeys(request, answer.option));
     case "tick":
-      return tickKeys(request, answer.options);
+      return oneStep(tickKeys(request, answer.options));
     case "own":
-      return ownKeys(request, answer.text);
+      return ownSteps(request, answer.text);
   }
 }
+
+/** The keys as one step that waits for nothing. */
+const oneStep = (keys: readonly string[] | undefined): readonly KeyStep[] | undefined => (keys === undefined ? undefined : [{ keys }]);
 
 /** ← back to the previous question; only on a question or the review. */
 const backKeys = (request: AgentRequest): readonly string[] | undefined =>
@@ -273,13 +278,20 @@ function tickKeys(request: AgentRequest, options: readonly number[]): readonly s
   if (request.kind !== "question" || !request.multiple) return undefined;
   if (options.some(index => !digitOption(index, request.options.length))) return undefined;
   const wanted = new Set(options);
-  const toggles = request.options.flatMap((row, index) => ((row.ticked === true) !== wanted.has(index) ? [String(index + 1)] : []));
-  return [...toggles, "right"];
+  const changed = request.options.flatMap((row, index) => ((row.ticked === true) !== wanted.has(index) ? [index] : []));
+  if (changed.some(index => index >= DIGITS)) return undefined;
+  return [...changed.map(index => String(index + 1)), "right"];
 }
 
-/** The number key of "Type something else", the words key by key, then Enter; only where the question takes own words. */
-function ownKeys(request: AgentRequest, text: string): readonly string[] | undefined {
+/**
+ * The number key of "Type something else", then, once the screen shows its field open on the same question, the words
+ * key by key and Enter: words that start with a number never reach the list as a choice. Only where the question takes
+ * own words.
+ */
+function ownSteps(request: AgentRequest, text: string): readonly KeyStep[] | undefined {
   if (request.kind !== "question" || !request.ownAnswer || request.options.length >= DIGITS) return undefined;
   const typed = typedKeys(text);
-  return typed === undefined ? undefined : [String(request.options.length + 1), ...typed, "enter"];
+  if (typed === undefined) return undefined;
+  const open = (now: AgentRequest): boolean => now.kind === "question" && now.same === request.same && now.ownOpen;
+  return [{ keys: [String(request.options.length + 1)] }, { keys: [...typed, "enter"], when: open }];
 }

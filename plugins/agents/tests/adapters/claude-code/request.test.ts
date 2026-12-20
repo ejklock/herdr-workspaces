@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudeCodeRequestKeys, readClaudeCodeRequest } from "../../../src/adapters/claude-code/request.ts";
 import type { Turn } from "../../../src/port/conversation.ts";
-import type { AgentRequest, RequestAnswer } from "../../../src/port/request.ts";
+import type { AgentRequest, KeyStep, RequestAnswer } from "../../../src/port/request.ts";
 
 // What Claude Code waits for, read off its screen, and the keys that answer it. Every `request-*.txt` screen is the text
 // `hc read` printed for Claude Code 2.1.351 in the `requests` mode of the Docker harness (`sh test/agents/run.sh
@@ -166,8 +166,16 @@ describe("readClaudeCodeRequest: permissions and plans", () => {
   });
 });
 
+/** The keys of an answer that goes out in one step; undefined when the adapter refuses it. */
+const oneStep = (steps: readonly KeyStep[] | undefined): readonly string[] | undefined => {
+  if (steps === undefined) return undefined;
+  assert.equal(steps.length, 1, "one step");
+  assert.equal(steps[0]?.when, undefined, "with nothing to wait for");
+  return steps[0]?.keys;
+};
+
 describe("claudeCodeRequestKeys", () => {
-  const keys = (name: string, answer: RequestAnswer): readonly string[] | undefined => claudeCodeRequestKeys(must(name), answer);
+  const keys = (name: string, answer: RequestAnswer): readonly string[] | undefined => oneStep(claudeCodeRequestKeys(must(name), answer));
 
   it("chooses an option of a question that takes one by its number", () => {
     assert.deepEqual(keys("request-questions-3-right.txt", { kind: "choose", option: 1 }), ["2"]);
@@ -180,8 +188,22 @@ describe("claudeCodeRequestKeys", () => {
     assert.deepEqual(keys("request-questions-0-open.txt", { kind: "tick", options: [] }), ["right"]);
   });
 
-  it("answers in the person's own words through the last option, a space by its name", () => {
-    assert.deepEqual(keys("request-single-0-open.txt", { kind: "own", text: "teal x" }), ["4", "t", "e", "a", "l", "space", "x", "enter"]);
+  it("opens the own-words field with its number, and types the words only once the screen shows it open", () => {
+    const steps = claudeCodeRequestKeys(must("request-single-0-open.txt"), { kind: "own", text: "3 days" });
+    assert.ok(steps !== undefined);
+    assert.deepEqual(steps.map(step => step.keys), [["4"], ["3", "space", "d", "a", "y", "s", "enter"]]);
+    assert.equal(steps[0]?.when, undefined, "the number goes at once");
+    const open = steps[1]?.when;
+    assert.ok(open !== undefined, "the words wait for the field");
+    assert.equal(open(must("request-own-1-digit-4.txt")), true, "the field is open once the own-words row holds the highlight");
+    assert.equal(open(must("request-single-0-open.txt")), false, "not while the first option holds it");
+    assert.equal(open(must("request-questions-3-right.txt")), false, "not on another question");
+  });
+
+  it("reads whether the own-words field is open", () => {
+    const open = must("request-own-1-digit-4.txt");
+    const closed = must("request-single-0-open.txt");
+    assert.deepEqual([open.kind === "question" && open.ownOpen, closed.kind === "question" && closed.ownOpen], [true, false]);
   });
 
   it("refuses answers that do not fit the request", () => {
@@ -193,6 +215,11 @@ describe("claudeCodeRequestKeys", () => {
     assert.equal(keys("request-single-0-open.txt", { kind: "choose", option: 3 }), undefined, "past the last option");
     assert.equal(keys("request-single-0-open.txt", { kind: "choose", option: -1 }), undefined, "before the first");
     assert.equal(keys("request-questions-0-open.txt", { kind: "tick", options: [5] }), undefined, "a tick past the last option");
+    const several = must("request-questions-0-open.txt");
+    if (several.kind === "question") {
+      const ten = { ...several, options: Array.from({ length: 10 }, (_, index) => ({ ...option(`Option ${index + 1}`, undefined), ticked: index === 9 })) };
+      assert.equal(oneStep(claudeCodeRequestKeys(ten, { kind: "tick", options: [] })), undefined, "a tick to clear past the ninth option");
+    }
     assert.equal(keys("request-permission-0-open.txt", { kind: "back" }), undefined, "back on a permission");
     assert.equal(keys("request-permission-0-open.txt", { kind: "skip" }), undefined, "skip on a permission");
   });
@@ -220,8 +247,8 @@ describe("claudeCodeRequestKeys", () => {
     assert.equal(base.kind, "permission");
     if (base.kind !== "permission") return;
     const many = { ...base, options: Array.from({ length: 12 }, (_, index) => option(`Option ${index + 1}`, undefined)), cursor: 2 };
-    assert.deepEqual(claudeCodeRequestKeys(many, { kind: "choose", option: 10 }), [...Array(8).fill("down"), "enter"]);
-    assert.deepEqual(claudeCodeRequestKeys({ ...many, cursor: 11 }, { kind: "choose", option: 9 }), ["up", "up", "enter"]);
+    assert.deepEqual(oneStep(claudeCodeRequestKeys(many, { kind: "choose", option: 10 })), [...Array(8).fill("down"), "enter"]);
+    assert.deepEqual(oneStep(claudeCodeRequestKeys({ ...many, cursor: 11 }, { kind: "choose", option: 9 })), ["up", "up", "enter"]);
     assert.equal(claudeCodeRequestKeys({ ...many, cursor: undefined }, { kind: "choose", option: 10 }), undefined, "no highlight to count from");
   });
 });

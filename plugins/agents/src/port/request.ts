@@ -35,6 +35,8 @@ export type AgentRequest =
       options: readonly RequestOption[];
       /** Whether the person may answer in their own words instead. */
       ownAnswer: boolean;
+      /** Whether the agent's field for the person's own words is open: its own-words row holds the agent's highlight. */
+      ownOpen: boolean;
       cursor: number | undefined;
       same: string;
     }
@@ -94,14 +96,20 @@ export type RequestAnswer =
 export type ReadRequest = (screen: string, turns: readonly Turn[]) => AgentRequest | undefined;
 
 /**
+ * Keys pressed at once. `when`, when given, must hold of the request read off the screen again before they go: a key
+ * that opens a field, and the words typed into it, go as two steps, so no word lands before the field takes it.
+ */
+export type KeyStep = { keys: readonly string[]; when?: (request: AgentRequest) => boolean };
+
+/**
  * The keys that give the agent the answer to the request as it was read.
  *
  * @param {AgentRequest} request - The request, as the adapter read it off the screen just before.
  * @param {RequestAnswer} answer - The person's answer.
- * @returns {readonly string[] | undefined} Key names in the order to press them; undefined when the answer does not fit
- *   the request or the adapter cannot give it with keys.
+ * @returns {readonly KeyStep[] | undefined} The steps in order, each with key names in the order to press them;
+ *   undefined when the answer does not fit the request or the adapter cannot give it with keys.
  */
-export type RequestKeys = (request: AgentRequest, answer: RequestAnswer) => readonly string[] | undefined;
+export type RequestKeys = (request: AgentRequest, answer: RequestAnswer) => readonly KeyStep[] | undefined;
 
 /** How one agent's requests are read and answered. */
 export type RequestAdapter = { read: ReadRequest; keys: RequestKeys };

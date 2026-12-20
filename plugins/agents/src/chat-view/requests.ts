@@ -1,9 +1,11 @@
 // Reads what the agent of a terminal waits for and gives it the person's answer, through the agent's request adapter.
 // An answer goes out only while the terminal still shows the request the person answered: the screen is read again just
-// before the keys, and a request that changed or went away in between gets no key at all. It imports nothing from Herdr,
-// so `hc` is a fake in its tests.
+// before the keys, and a request that changed or went away in between gets no key at all. An answer in several steps
+// (a key that opens a field, then the words) sends each later step only once the screen shows what it waits for, and
+// sends nothing more when the screen does not show it within a short while. It imports nothing from Herdr, so `hc` is
+// a fake in its tests.
 import type { Turn } from "../port/conversation.ts";
-import type { AgentRequest, RequestAdapter, RequestAnswer } from "../port/request.ts";
+import type { AgentRequest, KeyStep, RequestAdapter, RequestAnswer } from "../port/request.ts";
 import type { HcAnswer } from "./composer.ts";
 
 /**
@@ -18,7 +20,13 @@ export type RequestDeskDeps = {
   hc(args: string[]): Promise<HcAnswer>;
   /** The request adapter of the agent in the terminal; undefined for an agent whose requests the chat cannot read. */
   adapterFor(terminal: string): RequestAdapter | undefined;
+  /** Waits the milliseconds between two readings of the screen. */
+  sleep(ms: number): Promise<void>;
 };
+
+/** How often, and how far apart, the screen is read for what a later step waits for: about two seconds in all. */
+const STEP_READS = 20;
+const STEP_PAUSE_MS = 100;
 
 export class RequestDesk {
   private readonly deps: RequestDeskDeps;
@@ -57,12 +65,32 @@ export class RequestDesk {
     const screen = await this.screen(terminal);
     const now = screen === undefined ? undefined : adapter.read(screen, turns);
     if (now === undefined || now.same !== request.same) return { kind: "changed" };
-    const keys = adapter.keys(now, answer);
-    if (keys === undefined) return { kind: "refused" };
-    const sent = await this.ask(["keys", terminal, ...keys]);
-    if ("failure" in sent) return { kind: "failed", reason: sent.failure };
-    if (sent.answer.code !== 0) return { kind: "failed", reason: sent.answer.stderr.trim() || sent.answer.stdout.trim() || `hc keys exited with ${sent.answer.code}` };
+    const steps = adapter.keys(now, answer);
+    if (steps === undefined) return { kind: "refused" };
+    for (const step of steps) {
+      if (step.when !== undefined && !(await this.shows(terminal, adapter, turns, step.when))) return { kind: "changed" };
+      const failure = await this.press(terminal, step);
+      if (failure !== undefined) return { kind: "failed", reason: failure };
+    }
     return { kind: "sent" };
+  }
+
+  /** Whether the screen comes to show a request the test accepts, read again until it does or the wait is over. */
+  private async shows(terminal: string, adapter: RequestAdapter, turns: readonly Turn[], accepts: (request: AgentRequest) => boolean): Promise<boolean> {
+    for (let read = 0; read < STEP_READS; read += 1) {
+      if (read > 0) await this.deps.sleep(STEP_PAUSE_MS);
+      const screen = await this.screen(terminal);
+      const now = screen === undefined ? undefined : adapter.read(screen, turns);
+      if (now !== undefined && accepts(now)) return true;
+    }
+    return false;
+  }
+
+  /** Presses the step's keys; why it failed, or undefined when they went out. */
+  private async press(terminal: string, step: KeyStep): Promise<string | undefined> {
+    const sent = await this.ask(["keys", terminal, ...step.keys]);
+    if ("failure" in sent) return sent.failure;
+    return sent.answer.code === 0 ? undefined : sent.answer.stderr.trim() || sent.answer.stdout.trim() || `hc keys exited with ${sent.answer.code}`;
   }
 
   /** The terminal's screen as text; undefined when it cannot be read. */

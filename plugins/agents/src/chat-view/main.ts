@@ -353,7 +353,7 @@ export default class ChatView extends View {
     this.menuFocus = cx.focus_handle();
     this.paneFocus = cx.focus_handle();
     this.requestFocus = cx.focus_handle();
-    this.requestDesk = new RequestDesk({ hc, adapterFor: requestAdapterOf });
+    this.requestDesk = new RequestDesk({ hc, adapterFor: requestAdapterOf, sleep: clock.sleep });
     this.ownField = this.newOwnField();
     if (!menuKeysBound) {
       menuKeysBound = true;

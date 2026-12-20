@@ -9,8 +9,8 @@ import type { AgentRequest, RequestOption } from "../../src/port/request.ts";
 const option = (label: string, ticked: boolean | undefined = undefined): RequestOption => ({ label, description: undefined, ticked, chosen: false });
 const tabs = [{ label: "Tests", answered: false }, { label: "Branch", answered: false }];
 
-const several: AgentRequest = { kind: "question", tabs, tab: 0, text: "Which suites?", multiple: true, options: [option("Unit", false), option("Integration", true), option("End-to-end", false)], ownAnswer: false, cursor: 0, same: "several" };
-const one: AgentRequest = { kind: "question", tabs, tab: 1, text: "Where?", multiple: false, options: [option("New branch"), option("Main")], ownAnswer: true, cursor: 0, same: "one" };
+const several: AgentRequest = { kind: "question", tabs, tab: 0, text: "Which suites?", multiple: true, options: [option("Unit", false), option("Integration", true), option("End-to-end", false)], ownAnswer: false, ownOpen: false, cursor: 0, same: "several" };
+const one: AgentRequest = { kind: "question", tabs, tab: 1, text: "Where?", multiple: false, options: [option("New branch"), option("Main")], ownAnswer: true, ownOpen: false, cursor: 0, same: "one" };
 const firstOfOne: AgentRequest = { ...one, tab: 0, same: "first" };
 const permission: AgentRequest = { kind: "permission", title: "Bash command", detail: undefined, subject: ["rm -rf build"], question: "Proceed?", options: [option("Yes"), option("Always"), option("No")], cursor: 0, same: "permission" };
 const review: AgentRequest = { kind: "review", tabs, answers: [], options: [option("Submit answers"), option("Cancel")], cursor: 0, same: "review" };
