@@ -123,3 +123,22 @@ export function doneSeenAt(seen: DoneSeen): number | undefined {
   if (turnEnded(seen.before)) return seen.since;
   return seen.before === "working" || seen.before === "blocked" ? seen.at : undefined;
 }
+
+/** Where the pill sits: its distance from the conversation area's bottom and right edges, and its height, in pixels. */
+export const PILL_BOX = { inset: 14, height: 30 } as const;
+
+/** The space between the conversation's last row and the pill's top edge, in pixels. */
+const PILL_GAP = 10;
+
+/**
+ * The height of the spacer that ends the conversation. The chat scrolls that spacer into view to follow the newest turn,
+ * which brings its bottom edge to the area's bottom edge, so the spacer and the gap above it keep the last row above the
+ * pill at every chat width. It keeps its height while the pill is hidden, so the conversation does not move when the pill
+ * shows or fades.
+ *
+ * @param {number} gapAbove - The space the conversation puts between its last row and the spacer, in pixels.
+ * @returns {number} The spacer's height in pixels, at least 1.
+ */
+export function conversationEndSpacer(gapAbove: number): number {
+  return Math.max(1, PILL_BOX.inset + PILL_BOX.height + PILL_GAP - gapAbove);
+}

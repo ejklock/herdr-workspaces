@@ -32,7 +32,7 @@ import { ScrollFollow } from "./scroll.ts";
 import { ChatSession, type SessionState } from "./session.ts";
 import { shownTerminalOf } from "./shown.ts";
 import { listKeysLive, MAIN_ENTRY, pressKeyedList, runningLabel, type ListKey } from "./subagent-keys.ts";
-import { DONE_SHOWN_MS, doneSeenAt, ESC_HINT, pillView, runningTime, type PillView } from "./running-pill.ts";
+import { conversationEndSpacer, DONE_SHOWN_MS, doneSeenAt, ESC_HINT, pillView, runningTime, type PillView } from "./running-pill.ts";
 import { escapeAction, escInterrupts, sameEscPress, type EscapeNow } from "./escape-key.ts";
 import { drawPill } from "./draw-pill.ts";
 import { drawRequestCard, REQUEST_BINDINGS } from "./draw-request.ts";
@@ -1002,7 +1002,7 @@ export default class ChatView extends View {
       .children(view.notice === undefined ? [] : [div().w_full().px(SIDE_PADDING).py(6).text_size(LABEL_TEXT).text_color(palette.get("blocked")).child(view.notice)])
       .child(
         v_flex().relative().flex_1().min_h(0)
-          .child(tracked.children(content).child(div().id("chat-bottom").w_full().h(1).flex_shrink_0()))
+          .child(tracked.children(content).child(div().id("chat-bottom").w_full().h(conversationEndSpacer(SPACE.section)).flex_shrink_0()))
           .child(this.jumpButton(palette))
           .children(drawPill(palette, this.pill(view))),
       )
@@ -1195,7 +1195,7 @@ export default class ChatView extends View {
     const listed = listedSubAgents(view.turns);
     const shown = v_flex().size_full()
       .child(header)
-      .child(v_flex().relative().flex_1().min_h(0).child(tracked.children(content).child(div().id("chat-sub-agent-bottom").w_full().h(1).flex_shrink_0())).children(drawPill(palette, this.pill(view))))
+      .child(v_flex().relative().flex_1().min_h(0).child(tracked.children(content).child(div().id("chat-sub-agent-bottom").w_full().h(conversationEndSpacer(SPACE.section)).flex_shrink_0())).children(drawPill(palette, this.pill(view))))
       .children(parts.card ? this.inputCard(view, palette, width) : [])
       .children(parts.list === "under-card" ? drawSubAgentList(subAgents, listed, agent.callId, this.highlighted) : [])
       .children(parts.list === "foot" ? drawSubAgentFoot(subAgents, listed, agent.callId, this.highlighted) : []);

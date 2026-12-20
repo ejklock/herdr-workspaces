@@ -7,11 +7,9 @@ import type { Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { ENTER, PULSE } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
-import type { PillView } from "./running-pill.ts";
+import { PILL_BOX, type PillView } from "./running-pill.ts";
 
 const LABEL_TEXT = 12;
-const HEIGHT = 30;
-const INSET = 14;
 const ICON = 13;
 const DOT = 8;
 const SPIN_MS = 900;
@@ -38,7 +36,7 @@ export function drawPill(palette: Palette, view: PillView): Element[] {
   const muted = (text: string): Element => div().text_size(LABEL_TEXT).whitespace_nowrap().text_color(palette.get("muted")).child(`· ${text}`);
   const extras = [view.time, view.subAgents, view.hint].filter((text): text is string => text !== undefined).map(muted);
   return [
-    h_flex().id("chat-pill").absolute().bottom(INSET).right(INSET).h(HEIGHT).px(12).gap(7).items_center().rounded_full()
+    h_flex().id("chat-pill").absolute().bottom(PILL_BOX.inset).right(PILL_BOX.inset).h(PILL_BOX.height).px(12).gap(7).items_center().rounded_full()
       .bg(palette.get("raised")).border(1).border_color(palette.get(COLOR[view.kind])).shadow_md()
       .opacity(view.visible ? 1 : 0).transition("opacity", ENTER)
       .child(mark(palette, view.kind))
