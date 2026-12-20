@@ -2060,12 +2060,11 @@ echo "chat: the terminal's look came back ($BACK_CHANGED pixels differ from befo
 # the conversation look. Small, Medium and Full are each chosen there, kept in settings.json, and must move the column's
 # left edge at once: further right at Small, further left at Full than at Medium. Then the same three in the dark theme,
 # chosen through Settings > Look > Appearance, and back to the light theme and Medium. The dialog's corner is read once,
-# in the light theme, whose dialog is white; the buttons sit at offsets from it (Herdr 0.1.21). The width's row and the
-# Appearance row below it follow the height of the option's description, so each is found by clicking down a short range
-# of rows, away from every other control, until the choice shows.
+# in the light theme, whose dialog is white; the buttons sit at offsets from it (Herdr 0.1.21). The width's row follows the
+# height of the option's description, so it is found by clicking down a short range of rows, away from every other
+# control, until the choice shows; the Appearance row, under every option, is reached by scrolling (choose_appearance).
 echo "=== chat: width"
 WIDTH_ROW_TRIES="327 319 335 311 343 303 351 359"
-APPEARANCE_ROW_TRIES="596 588 604 580 612 572 620 564"
 # A spot of the dialog's own background, left under its sections, that turns dark with the theme.
 DIALOG_BACK_AT="100 450"
 DIALOG_TOP=""
@@ -2146,16 +2145,92 @@ choose_chat_width() {
   close_look
 }
 
-# choose_appearance <Dark|Light> <shot name>: chooses the theme in Settings > Look > Appearance.
+# The Settings dialog's height, and the rows of Look the end-to-end run clicks with the dialog at its top: each option
+# the layout declares is a row 84 px tall, the first one's buttons 247 px below the dialog's top, and the Appearance
+# row's 270 px below the last option's. Rows past the dialog's height show only once its content is scrolled.
+LOOK_DIALOG_H=620
+LOOK_OPTION_ROW=247
+LOOK_OPTION_STEP=84
+LOOK_APPEARANCE_BELOW=270
+
+# look_options: how many options the installed Workspaces layout declares for Settings > Look.
+look_options() {
+  node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).options ?? {}).length)' "$HERDR_APP_HOME/layouts/Workspaces.json"
+}
+
+# rows_profile <png> <geometry>: the mean grey of each row of that area of a shot, one per line.
+rows_profile() {
+  convert "$1" -crop "$2" +repage -colorspace Gray -scale "1x$(echo "$2" | sed 's/^[0-9]*x\([0-9]*\).*/\1/')!" -depth 8 txt:- 2> /dev/null |
+    awk -F'[()]' 'NR > 1 { print int($2) }'
+}
+
+# look_scrolled <before png> <after png>: how far the open dialog's content moved up between two shots, found by where a
+# band of the first shot's rows (the first option's description) fits best among the second shot's rows.
+look_scrolled() {
+  local at
+  rows_profile "$1" "600x60+$((DIALOG_LEFT + 230))+$((DIALOG_TOP + 300))" > /tmp/look-band.txt
+  rows_profile "$2" "600x$LOOK_DIALOG_H+$((DIALOG_LEFT + 230))+$DIALOG_TOP" > /tmp/look-rows.txt
+  at=$(awk 'NR == FNR { s[n++] = $1; next } { r[m++] = $1 } END {
+    best = -1
+    for (o = 0; o + n <= m; o++) {
+      d = 0
+      for (i = 0; i < n; i++) { v = s[i] - r[o + i]; d += v < 0 ? -v : v }
+      if (best < 0 || d < bd) { bd = d; best = o }
+    }
+    print best
+  }' /tmp/look-band.txt /tmp/look-rows.txt)
+  echo $((300 - at))
+}
+
+# choose_appearance <Dark|Light> <shot name>: chooses the theme in Settings > Look > Appearance. The dialog opens at its
+# top, where the Appearance row sits under the layout's options, past the dialog's height once there are three of them;
+# the wheel scrolls the content up a notch at a time until the row is inside, measuring from shots how far it moved.
 choose_appearance() {
-  local x
+  local x want row moved notches
   # The buttons' centres in the Appearance row: System, Light, Dark.
   case $1 in Light) x=748 ;; *) x=804 ;; esac
+  want=$(echo "$1" | tr 'DL' 'dl')
   open_look "$2"
-  APPEARANCE_ROW_TRIES=$(click_down "$x" "$APPEARANCE_ROW_TRIES" "the $1 appearance" dialog_is "$(echo "$1" | tr 'DL' 'dl')") || exit 1
+  row=$((LOOK_OPTION_ROW + LOOK_OPTION_STEP * ($(look_options) - 1) + LOOK_APPEARANCE_BELOW))
+  moved=0
+  notches=0
+  while [ "$((row - moved))" -gt "$((LOOK_DIALOG_H - 60))" ] && [ "$notches" -lt 12 ]; do
+    at_chat $((DIALOG_LEFT + 600)) $((DIALOG_TOP + 300))
+    xdotool click 5
+    notches=$((notches + 1))
+    sleep 0.5
+    $H shot /tmp/look-scrolled.png > /dev/null
+    moved=$(look_scrolled "$SHOTS/$2.png" /tmp/look-scrolled.png)
+  done
+  row=$((row - moved))
+  echo "appearance: the row sits $row px below the dialog's top after $notches notches of the wheel (the content moved $moved px)"
+  [ "$row" -le "$((LOOK_DIALOG_H - 20))" ] || { echo "the wheel did not bring the Appearance row into Settings > Look" >&2; exit 1; }
+  row=$(click_down "$x" "$row $((row - 8)) $((row + 8)) $((row - 16)) $((row + 16))" "the $1 appearance" dialog_is "$want") || exit 1
   sleep 0.5
   $H shot "$SHOTS/$2-chosen.png" > /dev/null
-  echo "shot: $2-chosen.png (Appearance at row $APPEARANCE_ROW_TRIES below the dialog's top)"
+  echo "shot: $2-chosen.png (Appearance at row $row below the scrolled dialog's top)"
+  close_look
+}
+
+# subagents_view_saved_as <value>: true when the app's settings.json keeps that place of the sub-agents for the layout.
+subagents_view_saved_as() {
+  node -e '
+    const settings = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    process.exit((settings.layouts?.Workspaces?.subagents_view ?? "chat") === process.argv[2] ? 0 : 1);
+  ' "$HERDR_APP_HOME/settings.json" "$1"
+}
+
+# choose_subagents_view <chat|pane> <shot name>: chooses where a sub-agent shows in Settings > Look, in the third option's
+# row, whose buttons are right-aligned: In the chat, then In place of the pane.
+choose_subagents_view() {
+  local x row
+  case $1 in pane) x=760 ;; *) x=642 ;; esac
+  row=$((LOOK_OPTION_ROW + 2 * LOOK_OPTION_STEP))
+  open_look "$2"
+  row=$(click_down "$x" "$row $((row - 8)) $((row + 8)) $((row - 16)) $((row + 16))" "the sub-agents shown $1" subagents_view_saved_as "$1") || exit 1
+  sleep 0.5
+  $H shot "$SHOTS/$2-chosen.png" > /dev/null
+  echo "shot: $2-chosen.png (the sub-agents' buttons at row $row below the dialog's top)"
   close_look
 }
 
@@ -2515,6 +2590,74 @@ choose_chat_width small settings-width-subagents-small
 width_shot subagents-width-small
 echo "sub-agents: the list at Small and at Full differs by $(chat_differs "$SHOTS/subagents-width-small.png" "$SHOTS/subagents-width-full.png") pixels in the light theme"
 choose_chat_width medium settings-width-subagents-medium
+
+# --- Sub-agents in place of the pane, chosen in Settings > Look as a person chooses it. Every sub-agent has ended, so
+# nothing in the pane moves but what the keys change. A sub-agent opened from the keyboard (a click on the chat's empty
+# margin gives the field the keyboard, ↑ highlights the last sub-agent, Enter opens it) shows first in the chat, above
+# the input card, then in place of the pane: the card is gone and the list sits at the pane's foot, so the pane's lower
+# part changes by many pixels; Esc then shows the main conversation as it was. The same in the dark theme, where
+# "‹ main" goes back. "In the chat" is chosen again last.
+echo "=== chat: sub-agents in place of the pane"
+PLACE_PIXELS=15000
+PLACE_SAME_PIXELS=4000
+# lower_differs <png> <png>: how many pixels of the chat pane's lower part, where the input card and the list sit, differ.
+lower_differs() {
+  local answer
+  answer=$(compare -metric AE -fuzz 3% "$1[1140x330+285+540]" "$2[1140x330+285+540]" null: 2>&1 || true)
+  echo "${answer%%[ .]*}"
+}
+# open_last_sub_agent: gives the chat's field the keyboard and opens the list's last sub-agent with ↑ and Enter.
+open_last_sub_agent() {
+  at_chat 1320 420
+  xdotool click 1
+  sleep 0.5
+  xdotool key Up
+  sleep 0.4
+  xdotool key Return
+  sleep 1.2
+}
+card_shot "$SHOTS/subagents-place-main.png"
+open_last_sub_agent
+card_shot "$SHOTS/subagents-place-in-chat.png"
+xdotool key Escape
+sleep 1
+choose_subagents_view pane settings-subagents-pane
+open_last_sub_agent
+card_shot "$SHOTS/subagents-in-place.png"
+PLACE_CHANGED=$(lower_differs "$SHOTS/subagents-place-in-chat.png" "$SHOTS/subagents-in-place.png")
+if [ "${PLACE_CHANGED:-0}" -lt "$PLACE_PIXELS" ]; then
+  sub_agents_fail "in place of the pane the sub-agent's view kept its input card: only ${PLACE_CHANGED:-0} pixels of the pane's lower part changed"
+fi
+echo "sub-agents: in place of the pane the input card is gone and the list sits at the foot ($PLACE_CHANGED pixels of the pane's lower part changed)"
+xdotool key Escape
+sleep 1.2
+card_shot "$SHOTS/subagents-in-place-back.png"
+BACK_SAME=$(chat_differs "$SHOTS/subagents-place-main.png" "$SHOTS/subagents-in-place-back.png")
+BACK_MOVED=$(lower_differs "$SHOTS/subagents-in-place.png" "$SHOTS/subagents-in-place-back.png")
+if [ "${BACK_SAME:-999999}" -ge "$PLACE_SAME_PIXELS" ] || [ "${BACK_MOVED:-0}" -lt "$PLACE_PIXELS" ]; then
+  sub_agents_fail "Esc in place of the pane did not show the main conversation with its card again: ${BACK_SAME:-?} pixels differ from it, ${BACK_MOVED:-?} from the sub-agent's view"
+fi
+echo "sub-agents: Esc in place of the pane showed the main conversation with its card again ($BACK_SAME pixels differ from before, $BACK_MOVED from the sub-agent's view)"
+choose_appearance Dark settings-appearance-subagents-place-dark
+sleep 1
+card_shot "$SHOTS/dark-subagents-place-main.png"
+open_last_sub_agent
+card_shot "$SHOTS/dark-subagents-in-place.png"
+if a11y_click "Back to main"; then
+  echo "sub-agents: clicked ‹ main in place of the pane"
+else
+  echo "sub-agents: the tree named no Back to main (it goes empty at times); Esc goes back instead"
+  xdotool key Escape
+fi
+sleep 1.2
+card_shot "$SHOTS/dark-subagents-in-place-back.png"
+DARK_BACK=$(lower_differs "$SHOTS/dark-subagents-in-place.png" "$SHOTS/dark-subagents-in-place-back.png")
+if [ "${DARK_BACK:-0}" -lt "$PLACE_PIXELS" ]; then
+  sub_agents_fail "‹ main in place of the pane did not bring the input card back: only ${DARK_BACK:-0} pixels of the pane's lower part changed"
+fi
+echo "sub-agents: ‹ main in place of the pane brought the main conversation and its card back in the dark theme ($DARK_BACK pixels changed)"
+choose_appearance Light settings-appearance-subagents-place-light
+choose_subagents_view chat settings-subagents-chat
 app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
 
 # --- The chat's images. Claude Code reads a picture of flat colours through the fake model's Read tool, and the turn then
