@@ -53,7 +53,7 @@ Or from npm, with Node installed and no clone:
 npx @ejklock/herdr-workspaces ~/.config/herdr-app
 ```
 
-The package runs the same `bin/install`, takes the same `--without editor` and `--without agents` flags, and carries every plugin already built, so it needs neither TypeScript nor Herdr's type files. Run it again to update.
+The package runs the same `bin/install`, takes the same `--without editor`, `--without agents` and `--without browser` flags, and carries every plugin already built, so it needs neither TypeScript nor Herdr's type files. Run it again to update.
 
 Or by hand, from a clone of this repository:
 
@@ -70,7 +70,7 @@ link, a layout file it did not make), checking every target and the source layou
 
 ## Plugins
 
-`bin/install` also installs the editor plugin from `plugins/editor/` and the agents plugin, which holds the chat and the usage mods, from `plugins/agents/` by default; `--without` names a plugin to skip (`editor` or `agents`) and may repeat, as in `bin/install --without editor --without agents <app home>`. With `--without editor` the editor is not built and any editor, `editor-files`, `editor-changes`, `editor-diff` or `editor-search` copy already in the app home
+`bin/install` also installs the editor plugin from `plugins/editor/` and the agents plugin, which holds the chat and the usage mods, from `plugins/agents/` by default; `--without` names a plugin to skip (`editor`, `agents` or `browser`) and may repeat, as in `bin/install --without editor --without agents <app home>`. With `--without editor` the editor is not built and any editor, `editor-files`, `editor-changes`, `editor-diff` or `editor-search` copy already in the app home
 stays untouched (the layout then goes back to Herdr's `files` and `changes`), while the agents plugin is still built. The editor plugin adds:
 
 - `editor`: an editable file editor pane (save, formatters, conflict handling).
@@ -105,6 +105,10 @@ The usage mod is:
 - `usage`: a block at the right end of the tab bar that takes no room and draws nothing. About every 2 seconds it reads the usage snapshot of each terminal another mod asks for in the shared key `usage.want` (a list of `{terminal, machine}`), on that terminal's machine, and publishes them in the shared key `usage.byTerminal`, keyed by Herdr's terminal id. A terminal whose snapshot is missing, unreadable or of an unknown version is left out. Each agent's adapter writes the snapshot; `plugins/agents/README.md` describes the snapshot and the keys.
 
 The usage mod makes no network request and writes no file; for each wanted terminal it runs `sh -c` through `exec` on the terminal's machine, printing the first 262,145 bytes (256 KiB and one more: an ASCII file over the cap arrives one character too long and is dropped, and a multi-byte file cut at that byte is dropped because the cut text is not valid JSON) of `${XDG_STATE_HOME:-$HOME/.local/state}/herdr-usage/${HC_SESSION:-default}/<terminal id>.json` (the terminal's core session and its id in that core) with `head -c`, and it sets `usage.byTerminal` only when a snapshot changed. With nothing wanted it runs nothing.
+
+### Browser
+
+`bin/install --without browser <app home>` builds and copies nothing of the browser plugin and leaves any `browser` copy already in the app home untouched. The browser plugin adds `browser`: a live web browser pane that drives a separate headless Chrome (or Chromium / Microsoft Edge) over CDP (`plugins/browser/README.md`).
 
 ### Building the plugins
 
@@ -183,7 +187,7 @@ bin/install <scratch app home>
 herdr-app check <scratch app home>/mods/workspaces
 ```
 
-A release is a `vX.Y.Z` tag, a GitHub release and the npm version `X.Y.Z`. `npm run release -- X.Y.Z` creates the branch `chore/<initials>-release-X.Y.Z` from a clean, up-to-date `main`, sets the version in `package.json` and `package-lock.json`, runs the tests, pushes the branch and opens its pull request with `gh`; it refuses, changing nothing, on a dirty tree, another branch, a `main` that differs from `origin/main`, a version not above the current one or an existing tag. After the pull request merges, `npm run release -- X.Y.Z --tag` tags the merged version on `origin/main` (annotated `vX.Y.Z`), pushes the tag and prints the workflow page and the approval command. `.github/workflows/release.yml` checks the tag against the version, runs the tests, installs the packed package into a scratch app home, creates the GitHub release and stages the version on npm through trusted publishing, to be approved with 2FA (`npm stage approve`, or the Staged Packages tab on npmjs.com). The runner has no Herdr, so it writes the editor's JavaScript with `npm run emit -w plugins/editor` (no type check, same output); the type check runs with the full build, on a machine with Herdr, before the merge.
+A release is a `vX.Y.Z` tag, a GitHub release and the npm version `X.Y.Z`. `npm run release -- X.Y.Z` creates the branch `chore/<initials>-release-X.Y.Z` from a clean, up-to-date `main`, sets the version in `package.json` and `package-lock.json`, runs the tests, pushes the branch and opens its pull request with `gh`; it refuses, changing nothing, on a dirty tree, another branch, a `main` that differs from `origin/main`, a version not above the current one or an existing tag. After the pull request merges, `npm run release -- X.Y.Z --tag` tags the merged version on `origin/main` (annotated `vX.Y.Z`), pushes the tag and prints the workflow page and the approval command. `.github/workflows/release.yml` checks the tag against the version, runs the tests, installs the packed package into a scratch app home, creates the GitHub release and stages the version on npm through trusted publishing, to be approved with 2FA (`npm stage approve`, or the Staged Packages tab on npmjs.com). The runner has no Herdr, so it writes the plugins' JavaScript with `npm run emit -w plugins/editor`, `npm run emit -w plugins/agents` and `npm run emit -w plugins/browser` (no type check, same output); the type check runs with the full build, on a machine with Herdr, before the merge.
 
 `RECIPE.md` is the brief another agent can build the layout from.
 

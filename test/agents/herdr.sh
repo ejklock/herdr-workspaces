@@ -96,7 +96,7 @@ Xvfb :99 -screen 0 1600x1000x24 > /tmp/xvfb.log 2>&1 &
 wait_for "the X display" 30 xdotool getdisplaygeometry
 # The Workspaces layout and its mods only: these turns need only the terminals. The agents plugin needs the types the
 # running app writes into its home, so it is built and installed below, once the app has started.
-sh /repo/bin/install --without editor --without agents "$HERDR_APP_HOME" > /dev/null
+sh /repo/bin/install --without editor --without agents --without browser "$HERDR_APP_HOME" > /dev/null
 # A fresh app home opens with the welcome dialog over the window, and overlay.close does not close it. The app keeps
 # "skipped" in its shared state once the dialog's close button is pressed; the scratch home starts with that.
 node -e '
