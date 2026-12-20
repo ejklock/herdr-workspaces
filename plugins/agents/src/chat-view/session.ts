@@ -143,7 +143,7 @@ const heardOpen = (answer: OpenAnswer): Heard => (answer.kind === "lines" ? { ki
 /**
  * The conversation of one terminal at a time: `observe` it from each frame, and draw `state()`.
  *
- * The session asks `hc get` for the terminal when it is first shown, when its turn changes and every 30 s, however often
+ * The session asks `hc get` for the terminal when it is first shown, when its turn changes, and at its next draw once 30 s have passed on one turn, however often
  * `observe` is called, binds it, opens one follower on the transcript the binding names and feeds the follower's
  * answers to the conversation. Everything it starts ends when the chat hides, another terminal is shown or the
  * terminal closes. `commands` and `files` tell the composer's menu what the agent offers, and `folder` tells the card
@@ -189,8 +189,7 @@ export class ChatSession {
   /**
    * Tells the session which terminal the chat shows. Cheap and idempotent: a frame may call it every time it draws.
    * A terminal that is not the one shown before, or whose program changed, replaces the earlier one and ends its
-   * follower; a Claude Code terminal whose turn differs from the last one asked about, or that was last asked about
-   * 30 seconds ago, is asked about again. It never
+   * follower; a Claude Code terminal whose turn differs from the last one asked about, or that was last asked about 30 seconds ago or more, is asked about again at that draw. It never
    * calls `changed`, so it is safe to call while drawing.
    *
    * @param {Observation} observation - The terminal shown, if any, and the address of every terminal that exists.
