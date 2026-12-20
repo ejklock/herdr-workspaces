@@ -2604,6 +2604,18 @@ if [ "$SMALL_DARK_CHANGED" -lt "$OPENED_PIXELS" ] || [ "$FULL_DARK_CHANGED" -lt 
   exit 1
 fi
 echo "chat: the dark theme's chat follows the width ($SMALL_DARK_CHANGED pixels differ small to medium, $FULL_DARK_CHANGED full to medium)"
+# The edit turn's command in its black block in the dark theme, in the terminal's look and then the cards look: the block
+# stays black, its command colored and broken before each top-level && and |, as it is in the light shots above
+# (tool-views-command.png, tool-views-cards.png).
+settled_shot "$SHOTS/shell-dark-terminal.png"
+echo "shot: shell-dark-terminal.png"
+# shellcheck disable=SC2086
+choose_conversation_look cards $LOOK_CARDS_AT settings-look-shell-dark
+sleep 1
+settled_shot "$SHOTS/shell-dark-cards.png"
+echo "shot: shell-dark-cards.png"
+# shellcheck disable=SC2086
+choose_conversation_look terminal $LOOK_TERMINAL_AT settings-look-shell-dark-again
 choose_appearance Light settings-appearance-light
 width_shot chat-width-medium-light-again
 toggle_off "$EDIT_T" "$EDIT_TAB" "$EDIT_CHAT_PANE"

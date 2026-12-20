@@ -11,13 +11,16 @@ import { h_flex, v_flex } from "gpui-base";
 import { diffTints, type ChangeTint, type DiffTints } from "../look/diff-tints.ts";
 import { PULSE } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
-import { callResultLines, commandOutputLines, type CallContent, type DiffLineRow, type Disclosure, type EditRow, type ToolCallRow, type ToolResultRow } from "./rows.ts";
+import { shellCallBlock } from "./draw-shell.ts";
+import { callResultLines, type CallContent, type DiffLineRow, type Disclosure, type EditRow, type ToolCallRow, type ToolResultRow } from "./rows.ts";
 
 /** What the drawing of a tool call needs from the view: the colors, the font for code, and the rows it keeps open. */
 export type ToolDrawEnv = {
   palette: Palette;
   /** The font for code and tool output; empty for the app's own. */
   mono: string;
+  /** The conversation column's width, in pixels, which a command's block breaks its lines to. */
+  column: number;
   disclosure: Disclosure;
   toggle(row: { id: string; defaultOpen: boolean }, cx: Context): void;
 };
@@ -34,6 +37,8 @@ const SIGN = 16;
 const HUNK_PAD = 8;
 const WORD_RADIUS = 3;
 const OUTPUT_MAX_HEIGHT = 240;
+/** How far a command's block sits in from the conversation's column: the call's indent in the column, then its own. */
+const TERMINAL_INSET = 22 + INDENT;
 /** The line height of a diff's lines, as a multiple of the text size. */
 const DIFF_LINE_HEIGHT = 1.7;
 
@@ -98,15 +103,6 @@ export function showMore(env: ToolDrawEnv, fold: { id: string; defaultOpen: bool
     .child(mono(env, moreLines(count), "accent"))];
 }
 
-/** A command's first lines, wrapped, then "… +N lines", which shows the rest when pressed. */
-function commandOutput(env: ToolDrawEnv, row: ToolCallRow, content: Extract<CallContent, { kind: "command" }>): Element[] {
-  if (row.result === undefined) return [];
-  if (row.result.failed) return failure(env, row.result);
-  const fold = { id: `${row.id}#output`, defaultOpen: false };
-  const shown = commandOutputLines(content, row.result, env.disclosure.isOpen(fold));
-  return [...(shown.length === 0 ? [] : [resultLines(env, shown, false)]), ...showMore(env, fold, content.more, INDENT + SIGN)];
-}
-
 /** Another tool's input, as indented JSON, and its result. */
 function inputAndResult(env: ToolDrawEnv, row: ToolCallRow, input: string): Element[] {
   const parts = [h_flex().w_full().pl(INDENT).child(mono(env, input === "{}" ? "(no input)" : input, "dim").whitespace_normal())];
@@ -133,7 +129,7 @@ export function drawToolCall(env: ToolDrawEnv, row: ToolCallRow): Element {
   switch (content.kind) {
     case "command": {
       const status = content.status === undefined ? [] : [mono(env, content.status, "dim")];
-      return column.child(nameLine(env, row, row.name, [clipped(env, content.command)], status)).children(commandOutput(env, row, content));
+      return column.child(nameLine(env, row, row.name, [], status)).child(h_flex().w_full().pl(INDENT).child(shellCallBlock(env, row, content, TERMINAL_INSET)));
     }
     case "line": {
       const detail = content.detail === undefined ? [] : [mono(env, content.detail, "dim")];

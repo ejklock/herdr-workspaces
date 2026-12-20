@@ -11,7 +11,8 @@ import type { ChangeTint } from "../look/diff-tints.ts";
 import { PULSE } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
 import { clipped, editTints, lineWords, mono, moreLines, showMore, tintOf, type ToolDrawEnv } from "./draw-tools.ts";
-import { callResultLines, commandOutputLines, type CallContent, type DiffLineRow, type EditRow, type ToolCallRow, type ToolResultRow } from "./rows.ts";
+import { shellCallBlock } from "./draw-shell.ts";
+import { callResultLines, type CallContent, type DiffLineRow, type EditRow, type ToolCallRow, type ToolResultRow } from "./rows.ts";
 
 const CARD_RADIUS = 12;
 const WELL_RADIUS = 8;
@@ -27,6 +28,8 @@ const SIGN = 16;
 const BAR = 3;
 const PILL_PAD_X = 7;
 const OUTPUT_MAX_HEIGHT = 240;
+/** How far a command's block sits in from the conversation's column: the card's sides and padding. */
+const CARD_INSET = 2 * (PAD_X + 1);
 /** The line height of a change's lines, as a multiple of the text size. */
 const DIFF_LINE_HEIGHT = 1.7;
 
@@ -93,16 +96,6 @@ function well(env: ToolDrawEnv, id: string, lines: readonly string[], failed: bo
 const failure = (env: ToolDrawEnv, row: ToolCallRow, result: ToolResultRow | undefined): Element[] =>
   result?.failed === true ? [well(env, `${row.id}-error`, result.text.split("\n"), true)] : [];
 
-/** A command's first lines in a well, then "… +N lines" inside it, which shows the rest when pressed. */
-function commandOutput(env: ToolDrawEnv, row: ToolCallRow, content: Extract<CallContent, { kind: "command" }>): Element[] {
-  if (row.result === undefined) return [];
-  if (row.result.failed) return failure(env, row, row.result);
-  const fold = { id: `${row.id}#output`, defaultOpen: false };
-  const shown = commandOutputLines(content, row.result, env.disclosure.isOpen(fold));
-  if (shown.length === 0) return [];
-  return [well(env, `${row.id}-output`, shown, false, showMore(env, fold, content.more, 0))];
-}
-
 /** Another tool's input in a well, as indented JSON, and its result in a second well. */
 function inputAndResult(env: ToolDrawEnv, row: ToolCallRow, input: string): Element[] {
   const parts = [well(env, `${row.id}-input`, (input === "{}" ? "(no input)" : input).split("\n"), false)];
@@ -123,7 +116,7 @@ export function drawCardsToolCall(env: ToolDrawEnv, row: ToolCallRow): Element {
   const column = v_flex().w_full().gap(STACK);
   switch (content.kind) {
     case "command":
-      return column.child(callLine(env, row, [clipped(env, content.command, "muted")], content.status)).children(commandOutput(env, row, content));
+      return column.child(callLine(env, row, [], content.status)).child(shellCallBlock(env, row, content, CARD_INSET));
     case "line": {
       const target = content.folder === "" ? [clipped(env, content.target, "muted")] : [clipped(env, content.folder, "dim"), clipped(env, content.target, "muted")];
       return column.child(callLine(env, row, target, content.detail)).children(failure(env, row, row.result));
