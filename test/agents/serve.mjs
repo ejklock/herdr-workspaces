@@ -70,12 +70,16 @@ if (helpers) {
 }
 // Each request case (a question, a plan to approve, a permission) gets its one call when its prompt is the newest person
 // message with no tool result after it, and its own final text once the call's result came back. A session can hold
-// several cases, so only the messages after the case's own prompt count.
+// several cases and goes on after one, so only the messages after the case's own prompt count, and once the agent said
+// the case's final text the case is over: the session's next prompts get their own replies.
+const textOf = (m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content));
 for (const request of replies.requests ?? []) {
   if (request.agent !== agent) continue;
   const sinceThePrompt = (req) => {
-    const at = req.messages.findLastIndex((m) => m.role === "user" && (typeof m.content === "string" ? m.content : JSON.stringify(m.content)).includes(request.prompt));
-    return at < 0 ? undefined : req.messages.slice(at + 1);
+    const at = req.messages.findLastIndex((m) => m.role === "user" && textOf(m).includes(request.prompt));
+    if (at < 0) return undefined;
+    const after = req.messages.slice(at + 1);
+    return after.some((m) => m.role === "assistant" && textOf(m).includes(request.final)) ? undefined : after;
   };
   const answered = (req) => sinceThePrompt(req)?.some((m) => m.role === "tool") ?? false;
   mock.on((req) => req.tools.length > 0 && sinceThePrompt(req) !== undefined && !answered(req), { toolCalls: [request.call] });
