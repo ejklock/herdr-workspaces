@@ -447,8 +447,8 @@ export default class Agents extends View {
   orbCard(t, a, card) {
     const { title, live, branch, elapsed, subs, fold, isPinned } = card;
     const foot = cardFooter(a.address, branch);
-    const where = h_flex().h(18).gap(6).items_center().min_w(0).overflow_hidden()
-      .child(div().min_w(0).truncate().text_size(13.5).font_semibold().text_color(t.foreground).child(a.space_name || a.program?.name || ""))
+    const where = h_flex().h(20).gap(6).items_center().min_w(0).overflow_hidden()
+      .child(div().min_w(0).truncate().text_size(15).font_semibold().text_color(t.foreground).child(a.space_name || a.program?.name || ""))
       .child(h_flex().flex_none().max_w(72).gap(3).items_center().text_size(11).text_color(t.dim)
         .child(svg(`mods/workspace-chrome/${foot.machine.icon}.svg`).size(11).flex_none())
         .child(div().min_w(0).truncate().child(foot.machine.name)));
