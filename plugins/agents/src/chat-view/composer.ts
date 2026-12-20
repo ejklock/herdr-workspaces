@@ -936,7 +936,7 @@ export class Composer {
       const read = this.readerToCheck(terminal, shellPrefix, policy);
       if (read !== undefined && (await this.holdsDraft(terminal, entry, read))) return HELD;
       entry.held = undefined;
-      pending = this.keepPending(terminal, text, files, shellPrefix, shown);
+      pending = this.keepPending(terminal, { text, files, shellPrefix, policy }, shown);
       // The press asked for a redraw before the screen was read; the view draws a message recorded after that only when told.
       if (pending !== undefined && read !== undefined) this.deps.changed();
       const failure = await this.deliver(terminal, text, files, shellPrefix, policy);
@@ -1029,10 +1029,14 @@ export class Composer {
     return shellPrefix === undefined && policy === "check" ? this.deps.promptReader(terminal) : undefined;
   }
 
-  /** Keeps a message that is not a shell command as pending, so the chat shows it at once; undefined for a shell command. */
-  private keepPending(terminal: string, sent: string, files: readonly Attachment[], shellPrefix: string | undefined, shown: Shown | undefined): number | undefined {
-    if (shellPrefix !== undefined || shown === undefined) return undefined;
-    return this.awaiting.record(terminal, { text: sent.trimEnd(), files: files.map(file => file.name), at: this.deps.now() }, shown);
+  /**
+   * Keeps a message that is not a shell command as pending, so the chat shows it at once; undefined for a shell command.
+   * A message sent over a draft is marked so, as the transcript will hold it after the draft.
+   */
+  private keepPending(terminal: string, sent: { text: string; files: readonly Attachment[]; shellPrefix: string | undefined; policy: PromptPolicy }, shown: Shown | undefined): number | undefined {
+    if (sent.shellPrefix !== undefined || shown === undefined) return undefined;
+    const files = sent.files.map(file => file.name);
+    return this.awaiting.record(terminal, { text: sent.text.trimEnd(), files, at: this.deps.now(), overDraft: sent.policy === "send-over" }, shown);
   }
 
   /** Reads the terminal's prompt; true when it holds text, which the entry then records for the card to show. */

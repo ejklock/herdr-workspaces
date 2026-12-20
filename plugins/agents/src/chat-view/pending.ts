@@ -31,6 +31,11 @@ export type PendingInput = {
   files: readonly string[];
   /** The press, by the local clock, in milliseconds. */
   at: number;
+  /**
+   * Whether it went after a draft the terminal's prompt held (Send anyway): the agent then receives the draft, a line
+   * break and the message as one person message. Absent for a message sent alone.
+   */
+  overDraft?: boolean;
 };
 
 /** A message that has been sent and that the transcript does not hold yet. */
@@ -89,13 +94,24 @@ function personText(turn: Turn): string | undefined {
   return normalized(text);
 }
 
+/**
+ * The texts a person message offers as the message: the whole of it, and for a message sent over a draft also what
+ * follows each line break, since the message starts on a line of its own after the draft.
+ */
+function candidates(message: PendingMessage, text: string): string[] {
+  if (message.overDraft !== true) return [text];
+  const after: string[] = [text];
+  for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) after.push(normalized(text.slice(at + 1)));
+  return after;
+}
+
 /** Whether the turn can be the message: it started after the baseline, and says what the message said. */
 function lands(message: PendingMessage, turn: Turn, text: string): boolean {
   if (turn.startedAt === null) return false;
   if (message.baseline === undefined ? turn.startedAt < message.at - EMPTY_WINDOW_SLACK_MS : turn.startedAt <= message.baseline) return false;
   const draft = normalized(message.text);
-  if (message.files.length === 0) return text === draft;
-  return text !== "" && text.startsWith(draft);
+  const says = (candidate: string): boolean => (message.files.length === 0 ? candidate === draft : candidate !== "" && candidate.startsWith(draft));
+  return candidates(message, text).some(says);
 }
 
 /**

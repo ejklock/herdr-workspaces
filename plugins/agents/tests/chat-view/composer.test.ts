@@ -1381,6 +1381,16 @@ describe("a send over text already in the terminal's prompt", () => {
       assert.deepEqual(texts(composer, "t1", view(EARLIER)), ["hi"]);
     });
 
+    it("keeps the message pending until the transcript holds the draft and the message as one person message, then shows it no more", async () => {
+      const { composer } = withModel({ draft: "hello" });
+      composer.edit("t1", "hi");
+      await composer.press("t1", "idle", BANG, view(EARLIER));
+      await composer.sendAnyway("t1", "idle", BANG, view(EARLIER));
+      const landed = [...EARLIER, said("t2", "hello\nhi", 300)];
+      assert.deepEqual(composer.pending("t1", view(landed)), []);
+      assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+    });
+
     it("sends the files with the message, and clears them once sent", async () => {
       const { composer, terminal } = withModel({ draft: "hello" });
       composer.edit("t1", "Look");
