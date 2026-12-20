@@ -9,8 +9,8 @@ export type ColumnWidth = number | "100%";
 /** The key of the option in layouts/Workspaces.json, whose choices are "small", "medium" and "full". */
 const WIDTH_OPTION = "chat_width";
 
-/** The medium column, in pixels: a comfortable line for reading, the width the chat drew before it had a choice. */
-export const MEDIUM_COLUMN = 760;
+/** The medium column, in pixels: well wider than the small one, yet a column short of the whole pane on a wide screen. */
+export const MEDIUM_COLUMN = 960;
 
 /** The largest width of the column at each width. */
 const COLUMN: Readonly<Record<ChatWidth, ColumnWidth>> = { small: 600, medium: MEDIUM_COLUMN, full: "100%" };
