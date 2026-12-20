@@ -30,7 +30,7 @@ if [ "$1" = version ] && [ -n "$STUB_NPM_VERSION_FAILS" ]; then
 fi
 if [ "$1" = version ] && [ -n "$STUB_NPM_VERSION_STRAYS" ]; then
   "$REAL_NPM" "$@" || exit $?
-  echo stray >> plugins/a/package.json
+  echo stray >> src/plugins/a/package.json
   echo stray > leftover.txt
   exit 0
 fi
@@ -81,9 +81,9 @@ before(() => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "release-template-")));
   template.root = root;
   const seed = join(root, "seed");
-  mkdirSync(join(seed, "plugins", "a"), { recursive: true });
-  writeFileSync(join(seed, "package.json"), `${JSON.stringify({ name: "fixture", version: "0.1.0", private: true, workspaces: ["plugins/*"] }, null, 2)}\n`);
-  writeFileSync(join(seed, "plugins", "a", "package.json"), `${JSON.stringify({ name: "fixture-a", version: "0.1.0" }, null, 2)}\n`);
+  mkdirSync(join(seed, "src", "plugins", "a"), { recursive: true });
+  writeFileSync(join(seed, "package.json"), `${JSON.stringify({ name: "fixture", version: "0.1.0", private: true, workspaces: ["src/plugins/*"] }, null, 2)}\n`);
+  writeFileSync(join(seed, "src", "plugins", "a", "package.json"), `${JSON.stringify({ name: "fixture-a", version: "0.1.0" }, null, 2)}\n`);
   const installed = spawnSync(realNpm(), ["install", "--package-lock-only", "--ignore-scripts"], { cwd: seed, encoding: "utf8", env: baseEnv(root) });
   assert.equal(installed.status, 0, installed.stderr);
   git(seed, "init", "-q", "-b", "main");
@@ -330,7 +330,7 @@ test("prepare restores every file a stray version bump touched and removes the f
   const result = run(s, ["0.2.0"], { STUB_NPM_VERSION_STRAYS: "1" });
 
   assert.equal(result.status, 1, result.stdout);
-  assert.match(result.stderr, /the version bump also changed .*plugins\/a\/package\.json/);
+  assert.match(result.stderr, /the version bump also changed .*src\/plugins\/a\/package\.json/);
   assert.match(result.stderr, /leftover\.txt/);
   assert.deepEqual(snapshot(s), unchanged);
   assert.equal(existsSync(join(s.clone, "leftover.txt")), false);

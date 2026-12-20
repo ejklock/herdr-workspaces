@@ -20,7 +20,7 @@ usage() {
 plugin=$(cd "$1" && pwd -P)
 shift
 name=${plugin##*/}
-build="$plugin/../../build/$name/mods"
+build="$plugin/../../../build/$name/mods"
 
 refuse() {
   echo "refusing: $1" >&2

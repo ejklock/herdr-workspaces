@@ -12,17 +12,17 @@ name: Helper
 on:
   pull_request:
     paths:
-      - "plugins/agents/helper/**"
-      - "plugins/agents/src/helper/**"
-      - "plugins/agents/tests/helper/**"
+      - "src/plugins/agents/helper/**"
+      - "src/plugins/agents/src/helper/**"
+      - "src/plugins/agents/tests/helper/**"
       - ".github/workflows/helper.yml"
   push:
     branches:
       - main
     paths:
-      - "plugins/agents/helper/**"
-      - "plugins/agents/src/helper/**"
-      - "plugins/agents/tests/helper/**"
+      - "src/plugins/agents/helper/**"
+      - "src/plugins/agents/src/helper/**"
+      - "src/plugins/agents/tests/helper/**"
       - ".github/workflows/helper.yml"
 
 permissions:
@@ -59,7 +59,7 @@ jobs:
           rustup default "${RUST_VERSION}"
 
       - name: Test the crate
-        working-directory: plugins/agents/helper
+        working-directory: src/plugins/agents/helper
         run: cargo test --locked
 
   windows-scripts:
@@ -78,4 +78,4 @@ jobs:
           node-version: 26
 
       - name: Run the install scripts the plugin sends to a Windows machine
-        run: node --test --test-timeout=120000 plugins/agents/tests/helper/windows-scripts.test.ts
+        run: node --test --test-timeout=120000 src/plugins/agents/tests/helper/windows-scripts.test.ts

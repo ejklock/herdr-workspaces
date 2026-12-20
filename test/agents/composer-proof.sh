@@ -119,7 +119,7 @@ NODE_MODULES=/repo/node_modules
 [ -d "$NODE_MODULES" ] || NODE_MODULES=/deps/node_modules
 [ -d "$NODE_MODULES" ] || harness_fails "no node_modules at /repo or /deps for the plugin's build"
 rm -rf "$COPY"; mkdir -p "$COPY"
-tar -C /repo --exclude=./.git --exclude=./node_modules --exclude=./plugins/agents/helper/target \
+tar -C /repo --exclude=./.git --exclude=./node_modules --exclude=./src/plugins/agents/helper/target \
   --exclude=./build/agents/helper-target -cf - . | tar -C "$COPY" -xf -
 ln -s "$NODE_MODULES" "$COPY/node_modules"
 sh "$COPY/bin/install" --without editor "$HERDR_APP_HOME" > /tmp/install-agents.log 2>&1 || { tail -20 /tmp/install-agents.log >&2; harness_fails "the agents plugin did not build or install"; }
@@ -147,7 +147,7 @@ echo "=== the prompt line sits in the bottom row between the left buttons and Se
 # only when the account makes the answer carry one.
 ACCOUNT_EMAIL=$(node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module - << 'JS'
 import { execFile } from "node:child_process";
-import { readClaudeCodeCommands } from "/repo/plugins/agents/src/adapters/claude-code/commands.ts";
+import { readClaudeCodeCommands } from "/repo/src/plugins/agents/src/adapters/claude-code/commands.ts";
 const exec = (command, args = [], options = {}) =>
   new Promise((resolve, reject) => {
     execFile(command, args, { timeout: options.timeout ?? 30000, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {

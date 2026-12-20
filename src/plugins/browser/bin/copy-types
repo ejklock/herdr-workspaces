@@ -1,0 +1,8 @@
+#!/bin/sh
+# Copies Herdr's type files from the app home into this plugin's git-ignored types/ folder, which tsconfig reads;
+# bin/plugin/copy-types at the repository root does the copy and says what it refuses.
+# Usage: bin/copy-types
+set -eu
+
+plugin=$(cd "$(dirname "$0")/.." && pwd -P)
+exec sh "$plugin/../../../bin/plugin/copy-types" "$plugin"

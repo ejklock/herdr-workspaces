@@ -77,13 +77,13 @@ jobs:
           rustup default "${RUST_VERSION}"
 
       - name: Test the crate on its target
-        working-directory: plugins/agents/helper
+        working-directory: src/plugins/agents/helper
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
         run: cargo test --locked --target "${{ matrix.target }}"
 
       - name: Build the release binary
-        working-directory: plugins/agents/helper
+        working-directory: src/plugins/agents/helper
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
         run: cargo build --release --locked --target "${{ matrix.target }}"
@@ -92,7 +92,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reader-helper-${{ matrix.target }}
-          path: plugins/agents/helper/target/${{ matrix.target }}/release/reader-helper${{ matrix.exe }}
+          path: src/plugins/agents/helper/target/${{ matrix.target }}/release/reader-helper${{ matrix.exe }}
           if-no-files-found: error
           retention-days: 7
 
@@ -123,16 +123,16 @@ jobs:
       - run: npm test
 
       - name: Write the workspaces plugin's JavaScript
-        run: npm run emit --workspace plugins/workspaces
+        run: npm run emit --workspace src/plugins/workspaces
 
       - name: Write the editor plugin's JavaScript
-        run: npm run emit --workspace plugins/editor
+        run: npm run emit --workspace src/plugins/editor
 
       - name: Write the agents plugin's JavaScript
-        run: npm run emit --workspace plugins/agents
+        run: npm run emit --workspace src/plugins/agents
 
       - name: Write the browser plugin's JavaScript
-        run: npm run emit --workspace plugins/browser
+        run: npm run emit --workspace src/plugins/browser
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -151,7 +151,7 @@ jobs:
           target=x86_64-pc-windows-msvc
           mkdir -p "${dist}/${target}"
           cp "${RUNNER_TEMP}/helpers/reader-helper-${target}/reader-helper.exe" "${dist}/${target}/reader-helper.exe"
-          sh plugins/agents/helper/bin/build --manifest
+          sh src/plugins/agents/helper/bin/build --manifest
 
       - name: Pack the package
         run: |

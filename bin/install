@@ -40,11 +40,11 @@ done
 [ -n "$home_arg" ] && [ -d "$home_arg" ] || usage "the app home must be an existing folder"
 
 home=$(cd "$home_arg" && pwd -P)
-workspaces_dir="$repo/plugins/workspaces"
+workspaces_dir="$repo/src/plugins/workspaces"
 built_mod="$repo/build/workspaces/mods/workspaces"
-plugin_dir="$repo/plugins/editor"
-agents_dir="$repo/plugins/agents"
-browser_dir="$repo/plugins/browser"
+plugin_dir="$repo/src/plugins/editor"
+agents_dir="$repo/src/plugins/agents"
+browser_dir="$repo/src/plugins/browser"
 mod_target="$home/mods/workspaces"
 layout_target="$home/layouts/Workspaces.json"
 earlier_layout="$home/layouts/workspaces.json"

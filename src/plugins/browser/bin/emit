@@ -1,0 +1,10 @@
+#!/bin/sh
+# Writes the plugin's JavaScript into build/browser/mods at the repository root without type checking, for a machine with
+# no Herdr app home, such as the release runner; bin/plugin/emit at the repository root compiles this plugin's tsconfig,
+# and the plugin's assemble script then adds the tracked files.
+# Usage: bin/emit (tsc must be on PATH, as in an npm script)
+set -eu
+
+plugin=$(cd "$(dirname "$0")/.." && pwd -P)
+root=$(cd "$plugin/../../.." && pwd -P)
+exec sh "$root/bin/plugin/emit" "$plugin" tsconfig.json

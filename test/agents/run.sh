@@ -84,7 +84,7 @@ fi
 # musl) builds another target, and the container may run an older musl build left in build/agents/helper.
 case $mode in
   herdr|sidebar|composer|bg)
-    sh "$REPO/plugins/agents/helper/bin/build" >/dev/null || { echo "run.sh $mode: the reader helper did not build" >&2; exit 1; }
+    sh "$REPO/src/plugins/agents/helper/bin/build" >/dev/null || { echo "run.sh $mode: the reader helper did not build" >&2; exit 1; }
     ;;
 esac
 # The workspaces mod is installed from its plugin's build, which the container cannot make: it has no network, and no Herdr
@@ -92,7 +92,7 @@ esac
 # for every mode that runs bin/install; the install keeps a build that no source is newer than.
 case $mode in
   herdr|pane|send|image|effect|host-probe|sidebar|composer|requests)
-    (cd "$REPO" && npm run emit --silent --workspace plugins/workspaces) || { echo "run.sh $mode: the workspaces plugin did not emit" >&2; exit 1; } ;;
+    (cd "$REPO" && npm run emit --silent --workspace src/plugins/workspaces) || { echo "run.sh $mode: the workspaces plugin did not emit" >&2; exit 1; } ;;
 esac
 rm -rf "$SNAP"; mkdir -p "$SNAP"
 if [ -d "$REPO/build/workspaces" ]; then cp -R "$REPO/build/workspaces" "$SNAP/workspaces"; fi

@@ -98,7 +98,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 if (process.env.STUB_BUILD_FAILS) process.exit(1);
 writeFileSync("build-ran", "yes");
-const out = "../../build/editor/mods/";
+const out = "../../../build/editor/mods/";
 for (const f of ["editor/main.js", "format/run.js", "kernel/machines.js", "kernel/unsaved.js"]) {
   mkdirSync(out + "editor/" + f.split("/")[0], { recursive: true });
   writeFileSync(out + "editor/" + f, "built " + f);
@@ -123,7 +123,7 @@ mkdirSync(out + "editor-search/search", { recursive: true });
 writeFileSync(out + "editor-search/search/main.js", "built search/main.js");
 mkdirSync(out + "editor-search/kernel", { recursive: true });
 writeFileSync(out + "editor-search/kernel/diff-pane.js", "built kernel/diff-pane.js");
-execFileSync("sh", ["../../bin/plugin/assemble", ".", "editor", "editor-files icons", "editor-changes", "editor-diff", "editor-search"]);
+execFileSync("sh", ["../../../bin/plugin/assemble", ".", "editor", "editor-files icons", "editor-changes", "editor-diff", "editor-search"]);
 `;
 
 // The workspaces plugin's stub bundles nothing: it assembles the hand-written files, which empties the mod's build
@@ -133,8 +133,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 if (process.env.STUB_BUILD_FAILS) process.exit(1);
 writeFileSync("build-ran", "yes");
-const out = "../../build/workspaces/mods/workspaces";
-execFileSync("sh", ["../../bin/plugin/assemble", ".", "workspaces"]);
+const out = "../../../build/workspaces/mods/workspaces";
+execFileSync("sh", ["../../../bin/plugin/assemble", ".", "workspaces"]);
 mkdirSync(out, { recursive: true });
 writeFileSync(out + "/main.js", readFileSync("bundle.js", "utf8"));
 `;
@@ -144,12 +144,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 if (process.env.STUB_BUILD_FAILS) process.exit(1);
 writeFileSync("build-ran", "yes");
-const out = "../../build/agents/mods/";
+const out = "../../../build/agents/mods/";
 for (const f of ["chat/chat/main.js", "chat-view/chat-view/main.js", "usage/usage/main.js"]) {
   mkdirSync(out + f.split("/").slice(0, -1).join("/"), { recursive: true });
   writeFileSync(out + f, "built " + f);
 }
-execFileSync("sh", ["../../bin/plugin/assemble", ".", "chat", "chat-view", "usage", "pane-header"]);
+execFileSync("sh", ["../../../bin/plugin/assemble", ".", "chat", "chat-view", "usage", "pane-header"]);
 `;
 
 const browserBuildScript = `
@@ -157,18 +157,18 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 if (process.env.STUB_BUILD_FAILS) process.exit(1);
 writeFileSync("build-ran", "yes");
-const out = "../../build/browser/mods/";
+const out = "../../../build/browser/mods/";
 for (const f of ["browser/pane/main.js", "browser/kernel/cdp.js"]) {
   mkdirSync(out + f.split("/").slice(0, -1).join("/"), { recursive: true });
   writeFileSync(out + f, "built " + f);
 }
-execFileSync("sh", ["../../bin/plugin/assemble", ".", "browser"]);
+execFileSync("sh", ["../../../bin/plugin/assemble", ".", "browser"]);
 `;
 
 // The workspaces plugin of a stub repository: its build, its bundle text, and a mods folder holding the files the real
 // assembly copies and the ones it leaves out.
 function stubWorkspacesPlugin(copy, build, sources) {
-  const workspaces = join(copy, "plugins", "workspaces");
+  const workspaces = join(copy, "src", "plugins", "workspaces");
   mkdirSync(workspaces, { recursive: true });
   writeFileSync(join(workspaces, "package.json"), JSON.stringify({ name: "stub-workspaces", scripts: { build } }));
   writeFileSync(join(workspaces, "build.mjs"), workspacesBuildScript);
@@ -195,8 +195,8 @@ function stubRepo({ layoutText = repoLayout, build = "node build.mjs", sources =
   if (layoutText === null) rmSync(join(copy, "layouts", "Workspaces.json"));
   else writeFileSync(join(copy, "layouts", "Workspaces.json"), layoutText);
   const workspaces = stubWorkspacesPlugin(copy, build, sources);
-  const plugin = join(copy, "plugins", "editor");
-  cpSync(join(repo, "plugins", "editor", "bin"), join(plugin, "bin"), { recursive: true });
+  const plugin = join(copy, "src", "plugins", "editor");
+  cpSync(join(repo, "src", "plugins", "editor", "bin"), join(plugin, "bin"), { recursive: true });
   writeFileSync(join(plugin, "package.json"), JSON.stringify({ name: "stub", scripts: { build } }));
   writeFileSync(join(plugin, "build.mjs"), buildScript);
   if (sources) mkdirSync(join(plugin, "src"));
@@ -216,8 +216,8 @@ function stubRepo({ layoutText = repoLayout, build = "node build.mjs", sources =
     mkdirSync(join(plugin, path, ".."), { recursive: true });
     writeFileSync(join(plugin, path), text);
   }
-  const agents = join(copy, "plugins", "agents");
-  cpSync(join(repo, "plugins", "agents", "bin"), join(agents, "bin"), { recursive: true });
+  const agents = join(copy, "src", "plugins", "agents");
+  cpSync(join(repo, "src", "plugins", "agents", "bin"), join(agents, "bin"), { recursive: true });
   writeFileSync(join(agents, "package.json"), JSON.stringify({ name: "stub-agents", scripts: { build } }));
   writeFileSync(join(agents, "build.mjs"), agentsBuildScript);
   if (sources) mkdirSync(join(agents, "src"));
@@ -237,8 +237,8 @@ function stubRepo({ layoutText = repoLayout, build = "node build.mjs", sources =
     mkdirSync(join(agents, path, ".."), { recursive: true });
     writeFileSync(join(agents, path), text);
   }
-  const browser = join(copy, "plugins", "browser");
-  cpSync(join(repo, "plugins", "browser", "bin"), join(browser, "bin"), { recursive: true });
+  const browser = join(copy, "src", "plugins", "browser");
+  cpSync(join(repo, "src", "plugins", "browser", "bin"), join(browser, "bin"), { recursive: true });
   writeFileSync(join(browser, "package.json"), JSON.stringify({ name: "stub-browser", scripts: { build } }));
   writeFileSync(join(browser, "build.mjs"), browserBuildScript);
   if (sources) mkdirSync(join(browser, "src"));
@@ -1740,9 +1740,9 @@ test("a target folder holding both reader-helper and reader-helper.exe is refuse
 // stub's dist; the script's own repository root is the stub.
 function stubWithBuildScript() {
   const stub = stubRepo();
-  const crate = join(stub.copy, "plugins", "agents", "helper");
+  const crate = join(stub.copy, "src", "plugins", "agents", "helper");
   mkdirSync(join(crate, "bin"), { recursive: true });
-  cpSync(join(repo, "plugins", "agents", "helper", "bin", "build"), join(crate, "bin", "build"));
+  cpSync(join(repo, "src", "plugins", "agents", "helper", "bin", "build"), join(crate, "bin", "build"));
   writeFileSync(join(crate, "Cargo.toml"), `[package]\nname = "reader-helper"\nversion = "${helperVersion}"\n`);
   return { stub, buildManifest: () => spawnSync("sh", [join(crate, "bin", "build"), "--manifest"], { encoding: "utf8" }) };
 }

@@ -161,7 +161,7 @@ for agent in claude pi opencode; do
 done
 
 # bind_check <args...>: the plugin's own binding code asked about a terminal (bind-check.mjs); needs the helper that
-# run.sh builds it on the host with `plugins/agents/helper/bin/build`; this container reads it from /repo/build.
+# run.sh builds it on the host with `src/plugins/agents/helper/bin/build`; this container reads it from /repo/build.
 bind_check() {
   REPO_ROOT=/repo node --experimental-strip-types --disable-warning=ExperimentalWarning /agents/bind-check.mjs "$@"
 }
@@ -197,7 +197,7 @@ echo "=== chat: build and install the agents plugin"
 COPY=/tmp/repo-copy
 rm -rf "$COPY"; mkdir -p "$COPY"
 # .claude holds the agent's settings and worktrees, which the plugins' build does not read (and whose sandbox placeholders come and go).
-tar -C /repo --exclude=./.git --exclude=./.claude --exclude=./node_modules --exclude=./plugins/agents/helper/target \
+tar -C /repo --exclude=./.git --exclude=./.claude --exclude=./node_modules --exclude=./src/plugins/agents/helper/target \
   --exclude=./build/agents/helper-target -cf - . | tar -C "$COPY" -xf -
 # A git worktree has no node_modules of its own: run.sh mounts the main checkout's at /deps.
 NODE_MODULES=/repo/node_modules
@@ -559,7 +559,7 @@ shot() {
 # --- The chat per pane. Each case turns A's terminal pane into A's chat with the toggle and back, and checks with clicks
 # which side holds what, A's columns and rows, A's process and its first line, which only the history above the screen holds.
 echo "=== chat per pane: the toggle's sequence"
-echo "the toggle (plugins/agents/src/chat/pane-swap.ts) turns a terminal pane that shares its tab into its chat with terminal.park of the terminal, pane.split \"right\" of the pane that took its width (the one before it in its tab, else the one after; mod chat-view, props {terminal}), pane.focus of the new chat pane, and pane.swap \"left\" of the chat pane when the terminal stood first; it turns a chat pane that stands first or alone in its tab back with pane.focus of the chat pane, terminal.keep of the terminal \"right\", pane.focus of the terminal's pane and pane.close of the chat pane, which gives the chat pane's width to the terminal on its right, and any other chat pane back with pane.close of the chat pane, pane.focus of the pane that took its width, terminal.keep of the terminal \"right\" and pane.focus of the terminal's pane. No turning back moves a pane, and a keep that lands beside the wrong pane is parked and kept again. A pane alone in its tab is split first: pane.split \"right\" of the terminal's own pane, pane.focus of the chat pane, terminal.park. The panes() lists below show each state a mod saw on the way."
+echo "the toggle (src/plugins/agents/src/chat/pane-swap.ts) turns a terminal pane that shares its tab into its chat with terminal.park of the terminal, pane.split \"right\" of the pane that took its width (the one before it in its tab, else the one after; mod chat-view, props {terminal}), pane.focus of the new chat pane, and pane.swap \"left\" of the chat pane when the terminal stood first; it turns a chat pane that stands first or alone in its tab back with pane.focus of the chat pane, terminal.keep of the terminal \"right\", pane.focus of the terminal's pane and pane.close of the chat pane, which gives the chat pane's width to the terminal on its right, and any other chat pane back with pane.close of the chat pane, pane.focus of the pane that took its width, terminal.keep of the terminal \"right\" and pane.focus of the terminal's pane. No turning back moves a pane, and a keep that lands beside the wrong pane is parked and kept again. A pane alone in its tab is split first: pane.split \"right\" of the terminal's own pane, pane.focus of the chat pane, terminal.park. The panes() lists below show each state a mod saw on the way."
 
 # Where a click lands on the left and the right pane of a two-pane tab in the 1440x900 window (the sidebar takes the left
 # 268 px), high in the pane so that it misses the chat's centred message and its Terminal button.
@@ -953,7 +953,7 @@ const { withChatAgents } = await import(process.argv[1]);
 const d = JSON.parse(readFileSync(0, "utf8"));
 const rows = withChatAgents(d.agents, d.terminals, d.panes, d.spaces, d.chatPanes).filter(a => a.address === process.argv[2]);
 console.log(JSON.stringify(rows.map(a => ({ address: a.address, pane: a.pane, status: a.status, chat: a.chat ?? false }))));
-' "$COPY/plugins/workspaces/src/lib.js" "$CLAUDE_T")
+' "$COPY/src/plugins/workspaces/src/lib.js" "$CLAUDE_T")
 echo "sidebar agents for the parked terminal $CLAUDE_T: $SIDEBAR_ROWS"
 if [ "$(node -e 'const r = JSON.parse(process.argv[1]); console.log(r.length === 1 && r[0].pane === process.argv[2] && r[0].chat === true && ["working", "blocked", "done", "idle"].includes(r[0].status))' "$SIDEBAR_ROWS" "$CLAUDE_CHAT_PANE")" != true ]; then
   echo "the sidebar does not list the parked terminal $CLAUDE_T once, on its chat pane $CLAUDE_CHAT_PANE: $SIDEBAR_ROWS" >&2
@@ -1647,7 +1647,7 @@ NOTICE_WITHIN=5
 # without the box (see prompt_box).
 prompt_reading() {
   hc read "$1" | REPO_ROOT=/repo node --experimental-strip-types --disable-warning=ExperimentalWarning -e '
-    import(process.env.REPO_ROOT + "/plugins/agents/src/adapters/claude-code/prompt.ts").then(({ readClaudeCodePrompt }) => {
+    import(process.env.REPO_ROOT + "/src/plugins/agents/src/adapters/claude-code/prompt.ts").then(({ readClaudeCodePrompt }) => {
       const { box, ...reading } = readClaudeCodePrompt(require("fs").readFileSync(0, "utf8"));
       console.log(JSON.stringify(reading));
     });
@@ -1658,7 +1658,7 @@ prompt_reading() {
 # reading cannot tell.
 prompt_box() {
   hc read "$1" | REPO_ROOT=/repo node --experimental-strip-types --disable-warning=ExperimentalWarning -e '
-    import(process.env.REPO_ROOT + "/plugins/agents/src/adapters/claude-code/prompt.ts").then(({ readClaudeCodePrompt }) => {
+    import(process.env.REPO_ROOT + "/src/plugins/agents/src/adapters/claude-code/prompt.ts").then(({ readClaudeCodePrompt }) => {
       const reading = readClaudeCodePrompt(require("fs").readFileSync(0, "utf8"));
       console.log(JSON.stringify(reading.kind === "unknown" ? null : reading.box));
     });
@@ -1807,7 +1807,7 @@ for round in 1 2 3 4 5; do
   [ "$PASTE_MS" -gt "$DRAWN_MAX_MS" ] && DRAWN_MAX_MS=$PASTE_MS
 done
 POLL_BOUND_MS=$(REPO_ROOT=/repo node --experimental-strip-types --disable-warning=ExperimentalWarning -e '
-  import(process.env.REPO_ROOT + "/plugins/agents/src/chat-view/composer.ts").then(({ PROMPT_POLL_READS, PROMPT_POLL_MS }) => console.log(PROMPT_POLL_READS * PROMPT_POLL_MS));
+  import(process.env.REPO_ROOT + "/src/plugins/agents/src/chat-view/composer.ts").then(({ PROMPT_POLL_READS, PROMPT_POLL_MS }) => console.log(PROMPT_POLL_READS * PROMPT_POLL_MS));
 ')
 echo "terminal: the slowest draw after a key was $DRAWN_MAX_MS ms; the composer waits up to $POLL_BOUND_MS ms for it"
 if [ $((DRAWN_MAX_MS * 2)) -gt "$POLL_BOUND_MS" ]; then
@@ -2129,7 +2129,7 @@ record_kind() {
 # one list per turn, as JSON: "person: <text>" for each person's item and the item's kind for any other.
 drawn_turns() {
   REPO_ROOT=/repo node --experimental-strip-types --disable-warning=ExperimentalWarning -e '
-    import(process.env.REPO_ROOT + "/plugins/agents/src/adapters/claude-code/transcript.ts").then(({ ClaudeCodeConversation }) => {
+    import(process.env.REPO_ROOT + "/src/plugins/agents/src/adapters/claude-code/transcript.ts").then(({ ClaudeCodeConversation }) => {
       const lines = [];
       let start = 0;
       for (const text of require("fs").readFileSync(process.argv[1], "utf8").split("\n").slice(0, -1)) {

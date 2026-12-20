@@ -4,7 +4,7 @@
 // It reads the terminal from `hc get --json`, then asks the reader helper through the plugin's own code: the helper
 // runner (`createHelperRunners`, src/helper/runner.ts) and `TerminalBinder` (src/bind/bind.ts), run by Node's type
 // stripping. The runner runs the helper from a scratch app home that this script fills from the helper built on the
-// host (`sh plugins/agents/helper/bin/build`).
+// host (`sh src/plugins/agents/helper/bin/build`).
 //
 // usage: node --experimental-strip-types bind-check.mjs <terminal> <transcript> [--after-turn N] [--not SESSION]
 //   <terminal>       the terminal's address, as `hc ls` lists it (t7)
@@ -21,9 +21,9 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 const repo = process.env.REPO_ROOT ?? new URL("../..", import.meta.url).pathname;
-const { createHelperRunners } = await import(`${repo}/plugins/agents/src/helper/runner.ts`);
-const { HELPER_VERSION } = await import(`${repo}/plugins/agents/src/helper/version.ts`);
-const { TerminalBinder } = await import(`${repo}/plugins/agents/src/bind/bind.ts`);
+const { createHelperRunners } = await import(`${repo}/src/plugins/agents/src/helper/runner.ts`);
+const { HELPER_VERSION } = await import(`${repo}/src/plugins/agents/src/helper/version.ts`);
+const { TerminalBinder } = await import(`${repo}/src/plugins/agents/src/bind/bind.ts`);
 
 /** Prints one line of what the check found. */
 const say = text => process.stdout.write(`${text}\n`);
@@ -64,7 +64,7 @@ async function installHelper() {
   const arch = (await exec("uname", ["-m"])).stdout.trim();
   const choices = (await readdir(built).catch(() => [])).filter(name => name.startsWith(`${arch}-unknown-linux-`));
   const chosen = choices.find(name => name.endsWith("-musl")) ?? choices[0];
-  if (chosen === undefined) fail(`no helper built for ${arch} under ${built}: run sh plugins/agents/helper/bin/build on the host first`);
+  if (chosen === undefined) fail(`no helper built for ${arch} under ${built}: run sh src/plugins/agents/helper/bin/build on the host first`);
   const target = `${arch}-unknown-linux-musl`;
   const home = await mkdtemp(join(tmpdir(), "bind-check-"));
   const folder = join(home, "helpers/reader-helper", HELPER_VERSION);
