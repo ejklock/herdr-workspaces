@@ -97,7 +97,7 @@ The first makes a new space on the active workspace's core; the second turns the
 
 ## What it runs, reads and writes
 
-Herdr warns before installing a mod that reaches the network, runs programs or reads files outside its folder. Nothing here makes a network request apart from the browser pane, which loads the pages you open. In short: the workspaces mod runs `git` and `hc`, reads and writes one store file and opens new windows on request; the chat runs a small reader on the agent's machine that reads only that agent's session and transcript files, never writing them; the usage bar reads one snapshot file per agent. Each part lists every command and file in its own README: [chat and usage](src/plugins/agents/README.md), [editor](src/plugins/editor/README.md), [browser](plugins/browser/README.md).
+Herdr warns before installing a mod that reaches the network, runs programs or reads files outside its folder. Nothing here makes a network request apart from the browser pane, which loads the pages you open. In short: the workspaces mod runs `git` and `hc`, reads and writes one store file and opens new windows on request; the chat runs a small reader on the agent's machine that reads only that agent's session and transcript files, never writing them; the usage bar reads one snapshot file per agent. Each part lists every command and file in its own README: [chat and usage](src/plugins/agents/README.md), [editor](src/plugins/editor/README.md), [browser](src/plugins/browser/README.md).
 
 <details>
 <summary>The workspaces mod, command by command</summary>
