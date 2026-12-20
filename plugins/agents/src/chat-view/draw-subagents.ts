@@ -10,6 +10,7 @@ import type { Context, Element } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import { PULSE } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
+import type { ConversationLook } from "./conversation-look.ts";
 import type { SubAgent, SubAgentState } from "../port/conversation.ts";
 import type { SubAgentRow } from "./rows.ts";
 import { callLabel, elapsedOf, firstLine, toolUsesOf, usesAndTime } from "./subagent-lines.ts";
@@ -32,6 +33,8 @@ const LIST_HINT = "Click opens · Esc back to main";
 /** What the drawing of the sub-agents asks of the view. */
 export type SubAgentEnv = {
   palette: Palette;
+  /** The look the person chose for the conversation: flat lines in the terminal's, bordered cards in the cards look. */
+  look: ConversationLook;
   /** The font for code; empty for the app's own. */
   mono: string;
   /** The local time the frame is drawn at, for the time of a running sub-agent. */

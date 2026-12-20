@@ -57,10 +57,11 @@ export function commandOutputLines(content: Extract<CallContent, { kind: "comman
 
 /**
  * One line of a change as drawn: its number in the file (the new file's for an added line, the old one's for a kept or
- * removed line; undefined when the change gives none) and its text in segments, the words that differ from its paired
- * line marked.
+ * removed line; undefined when the change gives none), its numbers in the old and the new file for a look with two
+ * gutters (an added line has no old number, a removed one no new number), and its text in segments, the words that
+ * differ from its paired line marked.
  */
-export type DiffLineRow = { op: DiffOp; number: number | undefined; segments: readonly Segment[] };
+export type DiffLineRow = { op: DiffOp; number: number | undefined; oldNumber: number | undefined; newNumber: number | undefined; segments: readonly Segment[] };
 
 /**
  * A call that changed a file, drawn open where it occurred: "Update <folder>/<file>", the lines added and removed, and
@@ -257,10 +258,11 @@ function hunkRows(hunk: DiffHunk): DiffLineRow[] {
   let before = hunk.oldStart ?? undefined;
   let after = hunk.newStart ?? undefined;
   return hunk.lines.map((line, index) => {
-    const number = line.op === "add" ? after : before;
-    if (line.op !== "add" && before !== undefined) before += 1;
-    if (line.op !== "remove" && after !== undefined) after += 1;
-    return { op: line.op, number, segments: segments[index] ?? [] };
+    const oldNumber = line.op === "add" ? undefined : before;
+    const newNumber = line.op === "remove" ? undefined : after;
+    if (oldNumber !== undefined) before = oldNumber + 1;
+    if (newNumber !== undefined) after = newNumber + 1;
+    return { op: line.op, number: line.op === "add" ? newNumber : oldNumber, oldNumber, newNumber, segments: segments[index] ?? [] };
   });
 }
 

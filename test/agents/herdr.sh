@@ -98,7 +98,7 @@ Xvfb :99 -screen 0 1600x1000x24 > /tmp/xvfb.log 2>&1 &
 wait_for "the X display" 30 xdotool getdisplaygeometry
 # The Workspaces layout and its mods only: these turns need only the terminals. The agents plugin needs the types the
 # running app writes into its home, so it is built and installed below, once the app has started.
-sh /repo/bin/install --without editor --without agents "$HERDR_APP_HOME" > /dev/null
+sh /repo/bin/install --without editor --without agents --without browser "$HERDR_APP_HOME" > /dev/null
 # A fresh app home opens with the welcome dialog over the window, and overlay.close does not close it. The app keeps
 # "skipped" in its shared state once the dialog's close button is pressed; the scratch home starts with that.
 node -e '
@@ -1959,6 +1959,85 @@ open_and_check tool-views-worked 560 "$TOOLS_WORKED_Y" "the Worked row"
 # The lower group first, so that the upper one still sits where it was when it is clicked.
 open_and_check tool-views-command 560 $((TOOLS_WORKED_Y + SECOND_GROUP_BELOW)) "the command's group"
 open_and_check tool-views-open 560 $((TOOLS_WORKED_Y + FIRST_GROUP_BELOW)) "the read's group"
+# The same conversation in the cards look, chosen the way a person chooses it: Settings > Look shows the layout's options
+# in the layout's card, a click on Cards keeps the choice in the app's settings.json under the layout's name, and the open
+# chat must draw itself again in the other look without a restart, then come back to the terminal's look as it was. The
+# dialog sits in the middle of the window, over the window dimmed: its corner is the first pure white pixel down the
+# middle of the shot and then along a row below it. The option is the only one the layout declares, under the Layout
+# card that keeps its height, so its buttons sit at fixed offsets from that corner (measured on Herdr 0.1.21).
+LOOK_CARDS_AT="800 247"
+LOOK_TERMINAL_AT="730 247"
+
+# first_white <png> <crop> <x|y>: where the first pixel of at least 250 grey lies along a one-pixel line of the image.
+first_white() {
+  convert "$1" -alpha off -crop "$2" +repage -colorspace gray -depth 8 txt:- 2> /dev/null |
+    awk -F'[ ,:()]+' -v along="$3" 'NR > 1 && $3 >= 250 { print (along == "x" ? $1 : $2); exit }'
+}
+
+# look_saved_as <value>: true when the app's settings.json keeps that conversation look for the Workspaces layout.
+look_saved_as() {
+  node -e '
+    const settings = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    process.exit(settings.layouts?.Workspaces?.conversation_look === process.argv[2] ? 0 : 1);
+  ' "$HERDR_APP_HOME/settings.json" "$1"
+}
+
+# choose_conversation_look <value> <x> <y> <shot name>: opens Settings > Look, shoots it, clicks the button at the offset
+# from the dialog's corner, waits for the choice in settings.json, shoots the dialog again and closes it.
+choose_conversation_look() {
+  local name=$4 top left
+  app_do app.settings '{"section":"look"}' > /dev/null
+  wait_for "Settings > Look to open" 10 status_is 'JSON.stringify(s.overlays).includes("frame-settings")'
+  sleep 1
+  $H shot "$SHOTS/$name.png" > /dev/null
+  echo "shot: $name.png"
+  top=$(first_white "$SHOTS/$name.png" "1x$TALL_H+$((WINDOW_W / 2))+0" y)
+  [ -n "$top" ] || { echo "no Settings dialog in $name.png" >&2; exit 1; }
+  left=$(first_white "$SHOTS/$name.png" "${WINDOW_W}x1+0+$((top + 20))" x)
+  at_chat $((left + $2)) $((top + $3))
+  xdotool click 1
+  wait_for "the $1 look kept in settings.json" 10 look_saved_as "$1" || {
+    echo "the click at $((left + $2)),$((top + $3)) in Settings > Look did not choose $1" >&2
+    exit 1
+  }
+  sleep 0.5
+  $H shot "$SHOTS/$name-chosen.png" > /dev/null
+  echo "shot: $name-chosen.png"
+  app_do overlay.close > /dev/null
+  status_is 's.overlays.length === 0' || { sleep 1; xdotool key Escape; }
+  wait_for "Settings to close" 10 status_is 's.overlays.length === 0'
+  at_chat $((WINDOW_W - 30)) $((TALL_H / 2))
+}
+# shellcheck disable=SC2086
+choose_conversation_look cards $LOOK_CARDS_AT settings-look
+sleep 1
+settled_shot "$SHOTS/tool-views-cards.png"
+echo "shot: tool-views-cards.png"
+CARDS_CHANGED=$(chat_differs "$SHOTS/tool-views-open.png" "$SHOTS/tool-views-cards.png")
+if [ "$CARDS_CHANGED" -lt "$OPENED_PIXELS" ]; then
+  echo "choosing Cards in the settings did not draw the chat again: only $CARDS_CHANGED pixels of the chat changed" >&2
+  exit 1
+fi
+echo "chat: the cards look drew the open conversation again without a restart ($CARDS_CHANGED pixels changed)"
+# The cards are taller, so the person's message, in its accent bubble, is above the view: the chat is scrolled up to it
+# for a shot, then back down to the newest row.
+for _ in $(seq 20); do xdotool click 4; sleep 0.03; done
+sleep 0.6
+settled_shot "$SHOTS/tool-views-cards-top.png"
+echo "shot: tool-views-cards-top.png"
+for _ in $(seq 20); do xdotool click 5; sleep 0.03; done
+sleep 0.6
+# shellcheck disable=SC2086
+choose_conversation_look terminal $LOOK_TERMINAL_AT settings-look-again
+sleep 1
+settled_shot "$SHOTS/tool-views-terminal-again.png"
+echo "shot: tool-views-terminal-again.png"
+BACK_CHANGED=$(chat_differs "$SHOTS/tool-views-open.png" "$SHOTS/tool-views-terminal-again.png")
+if [ "$BACK_CHANGED" -ge "$OPENED_PIXELS" ]; then
+  echo "choosing Terminal again did not bring the terminal's look back: $BACK_CHANGED pixels of the chat differ from before" >&2
+  exit 1
+fi
+echo "chat: the terminal's look came back ($BACK_CHANGED pixels differ from before the switch)"
 toggle_off "$EDIT_T" "$EDIT_TAB" "$EDIT_CHAT_PANE"
 xdotool windowsize "$WINDOW" "$WINDOW_W" "$WINDOW_H"
 app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null

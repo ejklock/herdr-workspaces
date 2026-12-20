@@ -2,7 +2,9 @@
 // colors: the person's bubble, the agent's Markdown, a group of tool calls and a finished turn's "Worked for" row, which
 // open and close by height, and a change to a file, drawn open. A group's header is the terminal's: a chevron that
 // turns when the group opens, its label and the names of its tools in the code font, the names cut with "…", and its
-// state at the right. draw-tools.ts draws the calls and the changes in the terminal's look; the images of a message
+// state at the right. draw-tools.ts draws the calls and the changes in the terminal's look, draw-cards.ts in the cards
+// look the person chose in Settings > Look (env.look), which also gives the person's bubble the accent color and puts a
+// group in a rounded card; the images of a message
 // and of a tool's result are drawn here as thumbnails that open larger in place, and so are the rows of messages that
 // wait for the agent's turn to end, with their Edit, Remove and Send now. It holds no state of its own: the view passes
 // in what is open and what was measured.
@@ -19,6 +21,8 @@ import type { PendingMessage } from "./pending.ts";
 import { imageLabel, type Disclosure, type FoldedRow, type NoticeRow, type PersonRow, type ChatRow, type ToolCallRow, type ToolGroupRow, type TurnRows, type WorkedRow, type AgentTextRow } from "./rows.ts";
 import { INDENT as RESULT_IMAGE_INDENT, RAN, TOOL_TEXT, drawEdit, drawToolCall } from "./draw-tools.ts";
 import { drawSubAgentRow, type SubAgentEnv } from "./draw-subagents.ts";
+import { accentBubble, drawCardsEdit, drawCardsToolCall, groupCard } from "./draw-cards.ts";
+import type { ConversationLook } from "./conversation-look.ts";
 
 /** The width of the conversation: a comfortable line for reading, centered in the area with the side padding it gives. */
 export const CONTENT_WIDTH = 760;
@@ -33,7 +37,9 @@ const SMALL_TEXT = 11;
 const BUBBLE_RADIUS = 18;
 const BUBBLE_FREE_SIDE = 48;
 const PENDING_LABEL = "Sending…";
+const PENDING_OPACITY = 0.7;
 const TOOL_ROW_HEIGHT = 32;
+const CARD_ROW_HEIGHT = 38;
 const WORKED_ROW_HEIGHT = 28;
 const ICON = 14;
 const TOOL_INDENT = 22;
@@ -51,6 +57,8 @@ const PLACEHOLDER_ICON = 24;
 /** What the view gives the drawing: the colors, the state of the rows it keeps, and what to do when one is pressed or measured. */
 export type DrawEnv = {
   palette: Palette;
+  /** The look the person chose for the conversation: the terminal's, or rounded cards. */
+  look: ConversationLook;
   /** The font for code and tool output; empty for the app's own. */
   mono: string;
   disclosure: Disclosure;
@@ -136,8 +144,14 @@ function images(env: DrawEnv, references: readonly ImageReference[], inset: numb
   return references.length === 0 ? [] : [h_flex().flex_wrap().gap(SPACE.small).children(references.map(reference => imageOf(env, reference, inset)))];
 }
 
+/** The box of a person's message in the env's look: on the raised color in the terminal's, on the accent in the cards look. */
+function bubbleBox(env: DrawEnv): Element {
+  const box = v_flex().max_w("100%").gap(SPACE.small - SPACE.hair).px(SPACE.large - SPACE.hair).py(SPACE.small + SPACE.hair).rounded(BUBBLE_RADIUS);
+  return env.look === "cards" ? accentBubble(env.palette, box) : box.bg(env.palette.get("raised"));
+}
+
 function person(env: DrawEnv, row: PersonRow): Element {
-  const bubble = v_flex().id(`person-${row.id}`).max_w("100%").gap(SPACE.small - SPACE.hair).px(SPACE.large - SPACE.hair).py(SPACE.small + SPACE.hair).rounded(BUBBLE_RADIUS).bg(env.palette.get("raised"))
+  const bubble = bubbleBox(env).id(`person-${row.id}`)
     .child(div().text_size(BODY_TEXT).child(row.text))
     .children(images(env, row.images, BUBBLE_INSET));
   return h_flex().w_full().pl(BUBBLE_FREE_SIDE).justify_end().child(bubble);
@@ -149,9 +163,12 @@ function person(env: DrawEnv, row: PersonRow): Element {
  * The bubble's id is the message's own, which stays while it is pending whatever lands before it.
  */
 export function drawPending(env: DrawEnv, message: PendingMessage): Element {
-  const bubble = v_flex().max_w("100%").gap(SPACE.small - SPACE.hair).px(SPACE.large - SPACE.hair).py(SPACE.small + SPACE.hair).rounded(BUBBLE_RADIUS).bg(env.palette.get("raised"))
-    .child(div().text_size(BODY_TEXT).text_color(env.palette.get("muted")).child(message.text))
-    .children(message.files.length === 0 ? [] : [muted(env, message.files.join(", "), SMALL_TEXT)]);
+  // On the accent, the muted color would not read: the cards look fades the whole bubble instead.
+  const cards = env.look === "cards";
+  const ink = cards ? "accent_foreground" : "muted";
+  const bubble = bubbleBox(env).opacity(cards ? PENDING_OPACITY : 1)
+    .child(div().text_size(BODY_TEXT).text_color(env.palette.get(ink)).child(message.text))
+    .children(message.files.length === 0 ? [] : [muted(env, message.files.join(", "), SMALL_TEXT).text_color(env.palette.get(ink))]);
   const sending = v_flex().items_end().gap(SPACE.hair).max_w("100%").child(bubble).child(muted(env, PENDING_LABEL, SMALL_TEXT));
   return v_flex().id(`pending-message-${message.id}`).w_full().max_w(CONTENT_WIDTH)
     .child(h_flex().w_full().pl(BUBBLE_FREE_SIDE).justify_end().child(sending));
@@ -259,6 +276,7 @@ function runningDot(env: DrawEnv, id: string): Element {
  */
 function call(env: DrawEnv, row: ToolCallRow): Element {
   const pictures = row.result === undefined ? [] : images(env, row.result.images, RESULT_INSET);
+  if (env.look === "cards") return v_flex().w_full().gap(SPACE.tight).child(drawCardsToolCall(env, row)).children(pictures);
   return v_flex().w_full().gap(SPACE.tight).pl(TOOL_INDENT).pb(SPACE.small)
     .child(drawToolCall(env, row))
     .children(pictures.map(row => h_flex().w_full().pl(RESULT_IMAGE_INDENT).child(row)));
@@ -277,6 +295,15 @@ function toolGroup(env: DrawEnv, row: ToolGroupRow): Element {
     : row.failed
       ? icon(env, "circle-x", "blocked")
       : icon(env, "check", RAN);
+  if (env.look === "cards") {
+    const title = [
+      div().flex_shrink_0().text_size(LABEL_TEXT + 1).font_semibold().text_color(env.palette.get("foreground")).child(row.title),
+      div().min_w(0).truncate().flex_1().text_size(LABEL_TEXT + 1).text_color(env.palette.get("dim")).child(row.names),
+      status,
+    ];
+    return groupCard(env.palette, (cardHeader, cardBody) =>
+      fold(env, row, cardHeader(header(env, row, open, CARD_ROW_HEIGHT, title)), () => cardBody(row.calls.map(item => call(env, item)))));
+  }
   const title = [
     code(env, row.title, "foreground").flex_shrink_0(),
     code(env, row.names, "muted").min_w(0).truncate().flex_1(),
@@ -303,13 +330,13 @@ function draw(env: DrawEnv, row: ChatRow | FoldedRow): Element {
     case "tool-group":
       return toolGroup(env, row);
     case "edit":
-      return drawEdit(env, row);
+      return env.look === "cards" ? drawCardsEdit(env, row) : drawEdit(env, row);
     case "worked":
       return worked(env, row);
     case "notice":
       return notice(env, row);
     case "sub-agent":
-      return drawSubAgentRow(env.subAgents ?? { palette: env.palette, mono: env.mono, now: Date.now(), live: () => undefined, choose: () => undefined }, row);
+      return drawSubAgentRow(env.subAgents ?? { palette: env.palette, look: env.look, mono: env.mono, now: Date.now(), live: () => undefined, choose: () => undefined }, row);
   }
 }
 
