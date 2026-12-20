@@ -51,6 +51,6 @@ The sidebar's Agents list draws each agent as one 30px line (mods/workspaces/age
 
 ### Plan
 
-- S1: agent cards in the Agents list, still grouped by status | files: mods/workspaces/agents.js, mods/workspaces/lib.js, mods/workspaces/lib.test.js, mods/workspaces/ (Lucide SVGs), README.md | after: none
+- S1: agent cards in the Agents list, still grouped by status (done, PR #71) | files: mods/workspaces/agents.js, mods/workspaces/lib.js, mods/workspaces/lib.test.js, mods/workspaces/ (Lucide SVGs), README.md | after: none
 - S2: space cards in the Spaces list, two lines: badge, name, what needs you; machine, folder, branch (done 2026-12-19, PR #118) | files: mods/workspaces/spaces.js, mods/workspaces/lib.js | after: S1
-- S3: agent cards in two styles, "Orb and live line" (default) and "Activity cards", switched from the Agents menu; the live line shows the agent's title | files: mods/workspaces/agents.js, mods/workspaces/lib.js, mods/workspaces/lib.test.js, test/agents/sidebar-proof.sh, test/agents/run.sh | after: S1
+- S3: agent cards in two styles, "Orb and live line" (default) and "Activity cards", switched from the Agents menu; the live line shows the agent's title (done, PR #91) | files: mods/workspaces/agents.js, mods/workspaces/lib.js, mods/workspaces/lib.test.js, test/agents/sidebar-proof.sh, test/agents/run.sh | after: S1
