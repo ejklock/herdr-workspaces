@@ -994,12 +994,6 @@ export function cardFooter(address, branch) {
   return { machine: machine === null ? { icon: "monitor", name: "default" } : { icon: "server", name: machine }, branch: present(branch) };
 }
 
-/** The card's muted detail line: the space's name, the machine and the branch joined with " · ", a missing part left out with its separator. */
-export function cardDetailLine(spaceName, address, branch) {
-  const footer = cardFooter(address, branch);
-  return [present(spaceName), footer.machine.name, footer.branch].filter(Boolean).join(" · ");
-}
-
 /**
  * Where a space runs: this computer, a core run on it by `sh -c`, or another machine.
  *

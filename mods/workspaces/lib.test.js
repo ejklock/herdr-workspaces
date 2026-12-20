@@ -480,7 +480,6 @@ test("store machine: a workspace created without a machine has no machine field"
   assert.equal("machine" in store.workspaces[0], false);
 });
 
-
 test("store file: a missing file loads as an empty store", async () => {
   const { store, error } = await loadStore(fakeFile(null).read, "/p");
   assert.deepEqual(store, storeOf([]));
@@ -2143,14 +2142,6 @@ test("card footer: a missing or empty branch leaves no branch part", () => {
   assert.equal(lib.cardFooter("t1", null).branch, null);
   assert.equal(lib.cardFooter("t1", undefined).branch, null);
   assert.equal(lib.cardFooter("t1", "").branch, null);
-});
-
-test("card detail line: space, machine and branch joined with a middle dot, a missing part leaving no separator", () => {
-  assert.equal(lib.cardDetailLine("Acme", "t1", "main"), "Acme · default · main");
-  assert.equal(lib.cardDetailLine("Acme", "box/t1", "main"), "Acme · box · main");
-  assert.equal(lib.cardDetailLine("Acme", "t1", null), "Acme · default");
-  assert.equal(lib.cardDetailLine("", "t1", "main"), "default · main");
-  assert.equal(lib.cardDetailLine(undefined, "t1", undefined), "default");
 });
 
 test("badge fill: a stored hue name is its strong color, a hex stays, a theme key is the theme's color", () => {
