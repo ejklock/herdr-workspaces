@@ -306,6 +306,30 @@ describe("asking Herdr about the shown terminal", () => {
     assert.equal(h.hcCalls.length, 2);
   });
 
+  it("asks again every 30 seconds on the same turn, so a session that changed without a turn ending is found", async () => {
+    const h = harness();
+    await following(h, { turn: 1 });
+    await h.clock.advance(30_000 - 1);
+    h.session.observe(observation({ turn: 1 }));
+    await settle();
+    assert.equal(h.hcCalls.length, 1);
+    await h.clock.advance(1);
+    h.session.observe(observation({ turn: 1 }));
+    await settle();
+    assert.deepEqual([h.hcCalls.length, h.bindCalls.length], [2, 2]);
+  });
+
+  it("follows the new session's transcript when the binder names it 30 seconds later on the same turn", async () => {
+    const h = harness();
+    const old = await following(h, { turn: 1 });
+    h.binding.answer = bound(SESSION_B);
+    h.openWith.answer = { kind: "lines", lines: [lineAt("resumed")] };
+    await h.clock.advance(30_000);
+    h.session.observe(observation({ turn: 1 }));
+    await settle();
+    assert.deepEqual([old.closed, h.followers[1]?.transcript, turnsOf(h.session)], [true, transcriptOf(SESSION_B), ["resumed"]]);
+  });
+
   it("asks again when another Claude Code terminal is shown", async () => {
     const h = harness();
     await following(h, { terminal: "t7" });

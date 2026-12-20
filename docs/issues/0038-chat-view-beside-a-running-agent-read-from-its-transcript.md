@@ -194,6 +194,7 @@ An agent (Claude Code, Codex) runs in a Herdr terminal, and its own terminal UI 
 - 2026-12-20 With Open, a finished turn does not fold its work under "Worked for…", since a fold would hide the open groups; with Closed, a finished turn still folds as with Automatic, its groups closed inside.
 - 2026-12-20 (owner) the running pill becomes only its mark: a turning ring while the agent works, a pulsing dot while it needs the person, a check once done, with no words, border or background; the input card's status line keeps the time, the sub-agents and "Esc interrupt". Not taken: removing the pill; a pill with only "Working".
 - 2026-12-20 (owner) the Medium chat width is 960 px (Small stays 600 px), since 760 px looked too close to Small. Not taken: 880 px; 1100 px.
+- 2026-12-20 (session, cheap, from the owner's stuck "Sending…" and stale sub-agent list) a bound session is kept 30 s, not until the pid or turn changes, and the chat asks Herdr about the shown terminal at least every 30 s: Claude Code can move to another session inside one turn (`/resume`, a fork, `/clear` while a background command keeps it working), Herdr counts no turn then, and the chat kept following the old transcript, so a message sent landed elsewhere and stayed "Sending…" while old sub-agents stayed running. The cost is one `hc get` and one helper `bind` every 30 s per shown chat. The helper's own "can't tell" stays kept until the pid or turn changes. Not taken: refreshing only when a pending message expires unlanded (it leaves the sub-agent list stale).
 
 ### Acceptance
 
