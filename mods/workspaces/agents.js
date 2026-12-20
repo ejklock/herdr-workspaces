@@ -430,7 +430,7 @@ export default class Agents extends View {
   // icon's arc over a faint ring); one that waits for the person breathes; a done or idle one is still. The ring and its
   // arc are named by the agent, so the sidebar's redraw each second and a card that moves keep them turning.
   orb(t, a, color, subs) {
-    const pic = icon(a.program, 15, t.foreground) ?? div().text_size(11).font_bold().text_color(t.foreground).child(monogram(a.program?.name));
+    const pic = icon(a.program, 12, t.foreground) ?? div().text_size(10).font_bold().text_color(t.foreground).child(monogram(a.program?.name));
     const ring = svg("mods/workspaces/circle.svg").id(`orb-ring-${a.address}`).size(ORB).absolute().inset_0().text_color(color);
     return div().relative().size(ORB).flex_none().flex().items_center().justify_center().rounded_full().bg(t.raised)
       .child(a.status === "working"
