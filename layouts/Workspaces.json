@@ -59,6 +59,26 @@
         }
       ]
     },
+    "tool_calls": {
+      "kind": "choice",
+      "label": "Tool calls",
+      "description": "How the chat shows an agent's tool calls: open while it works and folded once it is done, always open, or each group closed to one line until clicked.",
+      "default": "automatic",
+      "choices": [
+        {
+          "value": "automatic",
+          "label": "Automatic"
+        },
+        {
+          "value": "open",
+          "label": "Open"
+        },
+        {
+          "value": "closed",
+          "label": "Closed"
+        }
+      ]
+    },
     "agent_cards": {
       "kind": "choice",
       "label": "Agent cards",

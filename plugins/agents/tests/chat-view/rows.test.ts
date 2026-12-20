@@ -679,3 +679,38 @@ describe("a request the agent made of the person", () => {
     assert.equal(requestIn(answered[0]?.rows ?? []).state, "answered");
   });
 });
+
+describe("how the tool calls show, as chosen in Settings > Look", () => {
+  const work = (over: Partial<Turn> = {}): Turn => turnOf([person("p1", "go"), call("c1", "Read"), command("c2", "ls", ["a"]), say("a1", "done")], over);
+  const rowsAs = (turn: Turn, shown: "automatic" | "open" | "closed"): TurnRows => {
+    const [only] = new ConversationRows().of([turn], shown);
+    assert.ok(only !== undefined);
+    return only;
+  };
+
+  it("keeps a working turn's groups open and folds a finished turn's work, when automatic", () => {
+    assert.equal(groupIn(rowsAs(work({ finished: false }), "automatic").rows).defaultOpen, true);
+    assert.deepEqual(kinds(rowsAs(work(), "automatic").rows), ["person", "worked", "agent-text"]);
+  });
+
+  it("keeps a finished turn's groups open and in sight, when open", () => {
+    const rows = rowsAs(work(), "open").rows;
+    assert.deepEqual(kinds(rows), ["person", "tool-group", "agent-text"]);
+    assert.equal(groupIn(rows).defaultOpen, true);
+  });
+
+  it("shows every group as one closed line, even while the agent works, when closed", () => {
+    assert.equal(groupIn(rowsAs(work({ finished: false }), "closed").rows).defaultOpen, false);
+    assert.equal(groupIn(worked(rowsAs(work(), "closed")).rows).defaultOpen, false);
+  });
+
+  it("draws the rows again when the choice changes, for the same turns", () => {
+    const model = new ConversationRows();
+    const turns = [work()];
+    const automatic = model.of(turns);
+    assert.equal(model.of(turns, "automatic"), automatic);
+    const open = model.of(turns, "open");
+    assert.notEqual(open, automatic);
+    assert.deepEqual(kinds(open[0]?.rows ?? []), ["person", "tool-group", "agent-text"]);
+  });
+});
