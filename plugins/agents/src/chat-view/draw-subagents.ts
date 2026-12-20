@@ -15,6 +15,7 @@ import { Button, h_flex, v_flex } from "gpui-base";
 import { PULSE } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
 import type { ColumnWidth } from "./chat-width.ts";
+import { MAIN_ENTRY } from "./subagent-keys.ts";
 import type { ConversationLook } from "./conversation-look.ts";
 import type { SubAgent, SubAgentState } from "../port/conversation.ts";
 import type { SubAgentRow } from "./rows.ts";
@@ -127,19 +128,20 @@ export function drawSubAgentRow(env: SubAgentEnv, row: SubAgentRow): Element {
     .children(underLine(env, id, row, live));
 }
 
-/** How an entry of the list stands: the one shown, the one ↑ and ↓ highlighted. */
-type EntryMarks = { chosen: boolean; highlighted: boolean };
+/** How an entry of the list stands: the one shown, the one ↑ and ↓ highlighted, and whether the shown one is filled. */
+type EntryMarks = { chosen: boolean; highlighted: boolean; fillChosen: boolean };
 
 /**
  * One entry of the list under the card: the main agent, or a sub-agent with what it runs now. The highlighted one has
  * an accent border and its name says so, for a screen reader and the harness.
  */
 function listEntry(env: SubAgentEnv, id: string, label: string, marks: EntryMarks, parts: Element[], press: (cx: Context) => void): Element {
-  const { chosen, highlighted } = marks;
+  const { chosen, highlighted, fillChosen } = marks;
   const named = highlighted ? `${label} (highlighted)` : label;
   const base = Button.new(id).accessibility_label(named).selected(chosen).w_full().h(26).px(8).flex().flex_row().justify_start().gap(8).items_center().rounded(flat(env) ? 6 : 8).cursor_pointer().min_w(0);
   const entry = highlighted ? base.border(1).border_color(env.palette.get("accent")) : base;
-  const filled = chosen || highlighted || !flat(env) ? entry.bg(env.palette.get(chosen || highlighted ? "hover" : "raised")) : entry;
+  const marked = highlighted || (chosen && fillChosen);
+  const filled = marked || !flat(env) ? entry.bg(env.palette.get(marked ? "hover" : "raised")) : entry;
   return filled
     .hover(style => style.bg(env.palette.get("hover")))
     .on_click((_event, cx) => press(cx))
@@ -153,20 +155,20 @@ function listEntry(env: SubAgentEnv, id: string, label: string, marks: EntryMark
  *
  * @param {readonly SubAgent[]} agents - The sub-agents to list, in the order they were started.
  * @param {string | undefined} chosen - The call id of the sub-agent shown; undefined while the main agent is.
- * @param {number | undefined} highlight - The highlighted entry, `main` being 0; undefined while none is.
+ * @param {string | undefined} highlighted - The highlighted entry's key: `MAIN_ENTRY` or a sub-agent's call id; undefined while none is.
  */
-export function drawSubAgentList(env: SubAgentEnv, agents: readonly SubAgent[], chosen: string | undefined, highlight: number | undefined): Element[] {
+export function drawSubAgentList(env: SubAgentEnv, agents: readonly SubAgent[], chosen: string | undefined, highlighted: string | undefined): Element[] {
   if (agents.length === 0) return [];
-  const lit = highlight === undefined ? undefined : Math.min(highlight, agents.length);
-  const main = listEntry(env, "sub-agent-list-main", "Show main", { chosen: chosen === undefined, highlighted: lit === 0 }, [
+  // In the terminal's look the main agent shown is marked by its dot alone, as the prototype draws it.
+  const main = listEntry(env, "sub-agent-list-main", "Show main", { chosen: chosen === undefined, highlighted: highlighted === MAIN_ENTRY, fillChosen: !flat(env) }, [
     div().size(DOT).flex_shrink_0().rounded_full().bg(env.palette.get(chosen === undefined ? "accent" : "dim")),
     code(env, "main", "foreground").font_semibold(),
   ], cx => env.choose(undefined, cx));
-  const entries = agents.map((agent, index) => {
+  const entries = agents.map(agent => {
     const id = `sub-agent-list-${agent.callId}`;
     const live = env.live(agent.callId);
     const current = agent.state === "running" ? live?.current : undefined;
-    return listEntry(env, id, `Show ${agent.agentType}: ${agent.task}`, { chosen: chosen === agent.callId, highlighted: lit === index + 1 }, [
+    return listEntry(env, id, `Show ${agent.agentType}: ${agent.task}`, { chosen: chosen === agent.callId, highlighted: highlighted === agent.callId, fillChosen: true }, [
       dot(env, `${id}-dot`, agent.state, flat(env)),
       code(env, agent.agentType, "foreground").font_semibold().flex_shrink_0(),
       div().flex_1().min_w(0).child(text(env, agent.task, "muted")),

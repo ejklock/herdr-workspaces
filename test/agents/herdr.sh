@@ -2021,27 +2021,6 @@ choose_in_look() {
   at_chat $((WINDOW_W - 30)) $((TALL_H / 2))
 }
 
-# appearance_saved_as <dark|light>: true when the app's settings.json keeps that appearance.
-appearance_saved_as() {
-  node -e '
-    const settings = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-    process.exit(settings.appearance === process.argv[2] ? 0 : 1);
-  ' "$HERDR_APP_HOME/settings.json" "$1"
-}
-# The Light and Dark buttons of Appearance, under the Theme heading of Settings > Look, from the dialog's corner (measured
-# on Herdr 0.1.21 with the Workspaces layout's one option above them).
-APPEARANCE_LIGHT_AT="747 516"
-APPEARANCE_DARK_AT="803 516"
-
-# choose_appearance <dark|light> <shot name>: chooses the app's appearance in Settings > Look.
-choose_appearance() {
-  local at
-  at=$APPEARANCE_LIGHT_AT
-  [ "$1" = dark ] && at=$APPEARANCE_DARK_AT
-  # shellcheck disable=SC2086
-  choose_in_look "the $1 appearance" $at "$2" appearance_saved_as "$1"
-}
-
 # choose_conversation_look <value> <x> <y> <shot name>: chooses the conversation look in Settings > Look.
 choose_conversation_look() {
   choose_in_look "the $1 look" "$2" "$3" "$4" look_saved_as "$1"
@@ -2295,6 +2274,11 @@ first_pane_differs() {
 # rows and list (a running and an ended view of the same sub-agent already differ by about 2000).
 ESC_PIXELS=3000
 
+# one_chat_pane: true once the sub-agents tab holds one chat pane.
+one_chat_pane() {
+  [ "$(probe_now "d.panes.filter(p => p.tab === \"$SUB_TAB\" && p.mod === \"chat-view\").length")" = 1 ]
+}
+
 # two_chat_panes: true once the sub-agents tab holds two chat panes.
 two_chat_panes() {
   [ "$(probe_now "d.panes.filter(p => p.tab === \"$SUB_TAB\" && p.mod === \"chat-view\").length")" = 2 ]
@@ -2360,7 +2344,10 @@ card_shot "$SHOTS/card-subagents-slow-cards.png"
 echo "sub-agents: shot the running background sub-agent's row in the cards look (card-subagents-slow-cards.png)"
 # The same rows, list and count in the dark appearance, in the cards look and then the terminal's, while the background
 # sub-agent still runs.
-choose_appearance dark settings-appearance-dark
+# The width scenario read the Settings dialog's corner in a taller window; the window has its own size again, so the
+# corner is read anew from this dialog, still light.
+DIALOG_TOP=""
+choose_appearance Dark settings-appearance-subagents-dark
 sleep 1
 card_shot "$SHOTS/dark-subagents-running-cards.png"
 # shellcheck disable=SC2086
@@ -2368,7 +2355,7 @@ choose_conversation_look terminal $LOOK_TERMINAL_AT settings-look-subagents-dark
 sleep 1
 card_shot "$SHOTS/dark-subagents-running.png"
 subagent_check "$SUB_FILE" --running "$BACKGROUND_TASK" > /dev/null 2>&1 && echo "sub-agents: dark shots taken while the background sub-agent ran (dark-subagents-running*.png)"
-choose_appearance light settings-appearance-light
+choose_appearance Light settings-appearance-subagents-light
 sleep 1
 a11y_named "Open sub-agent general-purpose: $BACKGROUND_TASK" > /dev/null || sub_agents_fail "the chat draws no row for the background sub-agent"
 a11y_named "Open sub-agent Explore: Wait for a while" > /dev/null || sub_agents_fail "the chat draws no row for the slow sub-agent"
@@ -2422,9 +2409,8 @@ wait_for "the sub-agents turn to end" 120 grep -qF "$SUB_DONE" "$SUB_FILE" || su
 wait_for "every sub-agent to end" 120 sub_agents_ended || sub_agents_fail "a sub-agent still runs after the turn ended"
 sleep 3
 # The first chat pane still shows the background sub-agent (card-subagents-before-esc.png); the keyboard is in the pane
-# Open in pane made. The host sends a focusable mod pane "focus" when pane.go moves onto it (herdr.d.ts, nextCommand),
-# and the chat's field then takes the keyboard, so Esc reaches it. pane.focus is tried first and only logged: the host
-# does not say it sends "focus", and in a run of 2026-12-20 Esc after it changed nothing. The app's accessibility tree
+# Open in pane made. pane.focus gives the first pane the focus, and the chat view, which watches focused() on each tick,
+# gives its field the keyboard once the focus arrives at its own pane, so Esc reaches it. The app's accessibility tree
 # goes empty for minutes at times, so the proof is the first pane's pixels: every sub-agent has ended, so nothing in it
 # moves, and only the main conversation taking the sub-agent's place changes it. The tree's names are logged as well.
 card_shot "$SHOTS/card-subagents-before-esc.png"
@@ -2432,36 +2418,40 @@ app_do pane.focus "{\"pane\":\"$SUB_CHAT_PANE\"}" > /dev/null
 sleep 1
 xdotool key Escape
 sleep 1.5
-card_shot "$SHOTS/card-subagents-esc-after-pane-focus.png"
-ESC_CHANGED=$(first_pane_differs "$SHOTS/card-subagents-before-esc.png" "$SHOTS/card-subagents-esc-after-pane-focus.png")
-if [ "${ESC_CHANGED:-0}" -ge "$ESC_PIXELS" ]; then
-  echo "sub-agents: Esc after pane.focus of the first chat pane showed the main conversation again ($ESC_CHANGED pixels of the pane changed)"
-  cp "$SHOTS/card-subagents-esc-after-pane-focus.png" "$SHOTS/card-subagents-done.png"
-else
-  echo "sub-agents: Esc after pane.focus of the first chat pane changed ${ESC_CHANGED:-0} pixels of it: pane.focus did not give its field the keyboard"
-  OTHER_CHAT_PANE=""
-  for pane in $(chat_panes_in "$SUB_TAB"); do
-    [ "$pane" = "$SUB_CHAT_PANE" ] || OTHER_CHAT_PANE=$pane
-  done
-  [ -n "$OTHER_CHAT_PANE" ] || sub_agents_fail "the sub-agents tab lost the pane Open in pane made: $(chat_panes_in "$SUB_TAB")"
-  app_do pane.focus "{\"pane\":\"$OTHER_CHAT_PANE\"}" > /dev/null
-  sleep 1
-  app_do pane.go '{"direction":"left"}' > /dev/null
-  sleep 1
-  xdotool key Escape
-  sleep 1.5
-  card_shot "$SHOTS/card-subagents-done.png"
-  ESC_CHANGED=$(first_pane_differs "$SHOTS/card-subagents-before-esc.png" "$SHOTS/card-subagents-done.png")
-  if [ "${ESC_CHANGED:-0}" -lt "$ESC_PIXELS" ]; then
-    sub_agents_fail "Esc after pane.go onto the first chat pane did not show its main conversation: only ${ESC_CHANGED:-0} pixels of the pane changed"
-  fi
-  echo "sub-agents: Esc after pane.go onto the first chat pane showed the main conversation again ($ESC_CHANGED pixels of the pane changed)"
+card_shot "$SHOTS/card-subagents-done.png"
+ESC_CHANGED=$(first_pane_differs "$SHOTS/card-subagents-before-esc.png" "$SHOTS/card-subagents-done.png")
+if [ "${ESC_CHANGED:-0}" -lt "$ESC_PIXELS" ]; then
+  sub_agents_fail "Esc after pane.focus of the first chat pane did not show its main conversation: only ${ESC_CHANGED:-0} pixels of the pane changed"
 fi
+echo "sub-agents: Esc after pane.focus of the first chat pane showed the main conversation again ($ESC_CHANGED pixels of the pane changed)"
 if a11y_named "Open sub-agent general-purpose: Count the lines" 20 > /dev/null 2>&1 && a11y_gone "Back to main"; then
   echo "sub-agents: the tree agrees: the main conversation's rows are back and Back to main is gone"
 else
   echo "sub-agents: the tree did not answer about the first pane after Esc (it goes empty at times); the pixels above are the proof"
 fi
+OTHER_CHAT_PANE=""
+for pane in $(chat_panes_in "$SUB_TAB"); do
+  [ "$pane" = "$SUB_CHAT_PANE" ] || OTHER_CHAT_PANE=$pane
+done
+[ -n "$OTHER_CHAT_PANE" ] || sub_agents_fail "the sub-agents tab lost the pane Open in pane made: $(chat_panes_in "$SUB_TAB")"
+# The layout's chat-host block, the chat view's hidden copy at the end of the tab bar (zero pixels wide), is focusable as
+# every copy of the chat view is. pane.go toward it from each chat pane, up toward the tab bar and right toward the
+# window's edge, must leave the focus on a pane, never on that block: focused() then names no listed pane.
+OFF_PANES=""
+for pane in $SUB_CHAT_PANE $OTHER_CHAT_PANE; do
+  for direction in up right; do
+    app_do pane.focus "{\"pane\":\"$pane\"}" > /dev/null
+    sleep 0.5
+    app_do pane.go "{\"direction\":\"$direction\"}" > /dev/null
+    sleep 1
+    echo "sub-agents: pane.go $direction from chat pane $pane left the focus on: $(probe_now 'd.focused ? (d.focused.pane ?? "no pane") + " (terminal " + d.focused.terminal + ")" : "nothing"')"
+    probe_holds 'd.focused && d.panes.some(p => p.pane === d.focused.pane)' || OFF_PANES="$OFF_PANES $pane:$direction"
+  done
+done
+[ -z "$OFF_PANES" ] || sub_agents_fail "pane.go moved the focus off the panes, onto a layout block such as chat-host:$OFF_PANES"
+echo "sub-agents: pane.go up and right from each chat pane kept the focus on a pane, never on the chat-host block"
+app_do pane.focus "{\"pane\":\"$SUB_CHAT_PANE\"}" > /dev/null
+sleep 0.5
 # shellcheck disable=SC2086
 choose_conversation_look cards $LOOK_CARDS_AT settings-look-subagents-done
 sleep 1
@@ -2475,7 +2465,7 @@ subagent_check "$SUB_FILE" --expect 3 || sub_agents_fail "the plugin's reader do
 # same in the cards look, the edit tab's tool views with their diffs (its chat turned on again) in both looks, and the
 # steered conversation of Claude Code's tab. The light appearance and the terminal's look are chosen again after.
 echo "=== chat: the dark appearance"
-choose_appearance dark settings-appearance-dark-done
+choose_appearance Dark settings-appearance-subagents-dark-done
 sleep 1
 card_shot "$SHOTS/dark-subagent-view.png"
 at_chat 560 634
@@ -2486,6 +2476,16 @@ xdotool key Up
 sleep 0.8
 card_shot "$SHOTS/dark-subagents-highlight.png"
 xdotool key Escape
+# The list follows the chat width: the pane Open in pane made is closed, so the main chat has the tab's whole width, and
+# Small and then Full are chosen in Settings > Look and shot in the dark theme; Medium is chosen again after the light
+# theme's shots below.
+app_do pane.close "{\"pane\":\"$OTHER_CHAT_PANE\"}" > /dev/null
+wait_for "one chat pane in the sub-agents tab" 15 one_chat_pane || sub_agents_fail "closing the pane Open in pane made left $(chat_panes_in "$SUB_TAB")"
+choose_chat_width small settings-width-subagents-small-dark
+width_shot dark-subagents-width-small
+choose_chat_width full settings-width-subagents-full-dark
+width_shot dark-subagents-width-full
+echo "sub-agents: the list at Small and at Full differs by $(chat_differs "$SHOTS/dark-subagents-width-small.png" "$SHOTS/dark-subagents-width-full.png") pixels in the dark theme"
 # shellcheck disable=SC2086
 choose_conversation_look cards $LOOK_CARDS_AT settings-look-dark-cards
 sleep 1
@@ -2506,8 +2506,15 @@ app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
 sleep 1.5
 settled_shot "$SHOTS/dark-claude-chat.png"
 echo "shot: dark-claude-chat.png"
-choose_appearance light settings-appearance-light-done
+choose_appearance Light settings-appearance-subagents-light-done
 sleep 1
+app_do tab.select "{\"id\":\"$SUB_TAB\"}" > /dev/null
+wait_for "the sub-agents tab to be selected" 10 status_is "s.tab === \"$SUB_TAB\""
+width_shot subagents-width-full
+choose_chat_width small settings-width-subagents-small
+width_shot subagents-width-small
+echo "sub-agents: the list at Small and at Full differs by $(chat_differs "$SHOTS/subagents-width-small.png" "$SHOTS/subagents-width-full.png") pixels in the light theme"
+choose_chat_width medium settings-width-subagents-medium
 app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
 
 # --- The chat's images. Claude Code reads a picture of flat colours through the fake model's Read tool, and the turn then

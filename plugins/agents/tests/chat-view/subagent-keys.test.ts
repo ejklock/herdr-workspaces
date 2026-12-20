@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { listKeysLive, pressListKey, runningLabel } from "../../src/chat-view/subagent-keys.ts";
+import { listKeysLive, MAIN_ENTRY, pressKeyedList, pressListKey, runningLabel } from "../../src/chat-view/subagent-keys.ts";
 
 // The list under the card from the keyboard, and the card's count of running sub-agents. The list holds `main` at
 // index 0 and the sub-agents after it; nothing is highlighted until ↑ is pressed in an empty field.
@@ -72,5 +72,33 @@ describe("the card's count of running sub-agents", () => {
 
   it("is plural for more", () => {
     assert.equal(runningLabel(2), "2 sub-agents running");
+  });
+});
+
+describe("the highlight, kept by the entry's call id", () => {
+  const keys = [MAIN_ENTRY, "call-a", "call-b"];
+
+  it("↑ with nothing highlighted highlights the last sub-agent's call id", () => {
+    assert.deepEqual(pressKeyedList(keys, undefined, "up"), { kind: "highlight", key: "call-b" });
+  });
+
+  it("stays on the same sub-agent when a new one joins the end of the list", () => {
+    assert.deepEqual(pressKeyedList([...keys, "call-c"], "call-a", "down"), { kind: "highlight", key: "call-b" });
+  });
+
+  it("↑ from the first sub-agent highlights main", () => {
+    assert.deepEqual(pressKeyedList(keys, "call-a", "up"), { kind: "highlight", key: MAIN_ENTRY });
+  });
+
+  it("Enter opens the highlighted entry by its key", () => {
+    assert.deepEqual(pressKeyedList(keys, "call-a", "enter"), { kind: "open", key: "call-a" });
+  });
+
+  it("counts a highlight whose sub-agent left the list as none: ↓ is left to the field", () => {
+    assert.deepEqual(pressKeyedList(keys, "call-gone", "down"), { kind: "unhandled" });
+  });
+
+  it("Esc clears the highlight", () => {
+    assert.deepEqual(pressKeyedList(keys, "call-b", "escape"), { kind: "highlight", key: undefined });
   });
 });

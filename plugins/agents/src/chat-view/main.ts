@@ -4,7 +4,7 @@
 import { View, div, svg } from "gpui-kit";
 import type { Context, AsyncContext, Element, FocusHandle } from "gpui-kit";
 import { ScrollHandle, TextareaState, v_flex, h_flex } from "gpui-base";
-import { agents, appHome, exec, hc, knownAgents, layoutOptions, nextCommand, notify, panes, pickFiles, props, readTextFile, run, settings, terminals, theme, window, writeTextFile } from "herdr";
+import { agents, appHome, exec, focused, hc, knownAgents, layoutOptions, nextCommand, notify, panes, pickFiles, props, readTextFile, run, setShared, settings, shared as sharedValue, terminals, theme, window, writeTextFile } from "herdr";
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, PULSE } from "../look/motion.ts";
 import { Palette } from "../look/palette.ts";
 import { createHelperRunners, type HelperRunners } from "../helper/runner.ts";
@@ -29,7 +29,9 @@ import { ConversationRows, Disclosure } from "./rows.ts";
 import { ScrollFollow } from "./scroll.ts";
 import { ChatSession, type SessionState } from "./session.ts";
 import { shownTerminalOf } from "./shown.ts";
-import { listKeysLive, pressListKey, runningLabel, type ListKey } from "./subagent-keys.ts";
+import { listKeysLive, MAIN_ENTRY, pressKeyedList, runningLabel, type ListKey } from "./subagent-keys.ts";
+import { claimsOf, claimsWith, focusArrived, ownPaneAfter, sameClaims, type PaneProof } from "./own-pane.ts";
+import { pinnedStep, SUB_AGENT_MISSING } from "./pinned.ts";
 import { listedSubAgents, promptOf, viewingPlaceholder } from "./subagent-lines.ts";
 import { chatStateOf, programOf, statusOfTerminal, type ChatState, type Status, type StatusLists, type TerminalRow } from "./state.ts";
 
@@ -53,7 +55,10 @@ const FINDING_SUB_AGENT = "Finding the sub-agent…";
 const NOTHING_ENTERS: ReadonlySet<string> = new Set();
 const FINDING_HEADLINE = "Finding the conversation…";
 /** What a pane opened for a sub-agent says once the main conversation, read from its start, does not name it. */
-const SUB_AGENT_MISSING = { headline: "This sub-agent is not in the conversation", hint: "The main conversation, read from its start, names no sub-agent this pane was opened for." };
+/** The shared value in which each copy of the chat view claims its pane (own-pane.ts). */
+const PANE_CLAIMS = "chat-view-panes";
+/** How long a click or a first draw counts as proof that the focused pane is this copy's, for the focus to follow it. */
+const PROOF_MS = 1500;
 const EMPTY_CONVERSATION = "No messages yet";
 
 type Unlinked = Extract<ChatState, { kind: "unlinked" }>;
@@ -233,8 +238,16 @@ export default class ChatView extends View {
   private chosen: string | undefined;
   /** The call id of the sub-agent a pane opened with Open in pane shows, alone and for its whole life. */
   private pinned: string | undefined;
-  /** The entry of the list under the card that ↑ and ↓ highlighted (`main` is 0); undefined while none is. */
-  private highlight: number | undefined;
+  /** The key of the list's entry that ↑ and ↓ highlighted (`MAIN_ENTRY` or a sub-agent's call id); undefined while none is. */
+  private highlighted: string | undefined;
+  /** This copy's token in the shared pane claims, and the pane it learned it holds (own-pane.ts). */
+  private readonly token = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  private ownPane: string | undefined;
+  /** The pane focused on the last tick, to see the focus arrive at this copy's pane. */
+  private lastFocused: string | null | undefined;
+  /** How sure this copy is, until `proofUntil`, that the focused pane is its own. */
+  private proof: PaneProof = "none";
+  private proofUntil = 0;
   /** The rows of the sub-agent shown, kept apart from the main conversation's so neither redraws the other's. */
   private readonly subRows = new ConversationRows();
   private subScroll: ScrollHandle | undefined;
@@ -299,7 +312,38 @@ export default class ChatView extends View {
       this.watchPending(cx);
       this.watchPlaceholder(cx);
       this.watchSubAgents(cx);
+      this.watchFocus();
     });
+  }
+
+  /**
+   * Counts the pane focused now as likely or surely this copy's for a moment, so the next ticks learn its pane.
+   *
+   * @param {PaneProof} proof - Sure after a "focus" command; likely after a click in the chat or its first draw.
+   */
+  private proveFocus(proof: PaneProof): void {
+    if (this.host || (proof === "likely" && this.proof === "sure" && Date.now() < this.proofUntil)) return;
+    this.proof = proof;
+    this.proofUntil = Date.now() + PROOF_MS;
+  }
+
+  /**
+   * Learns which pane is this copy's (own-pane.ts) and gives the field the keyboard when the focus arrives there, however
+   * it moved: pane.focus, pane.go or a click. The hidden copy in the layout holds no pane and never takes the keyboard.
+   */
+  private watchFocus(): void {
+    if (this.host) return;
+    const focusedPane = focused()?.pane;
+    const chatPanes = panes().filter(row => row.mod === "chat-view").map(row => row.pane);
+    const claims = claimsOf(sharedValue(PANE_CLAIMS));
+    const proof = Date.now() < this.proofUntil ? this.proof : "none";
+    const own = ownPaneAfter({ own: this.ownPane, token: this.token, claims, chatPanes, focusedPane, proof });
+    if (own !== undefined && own === focusedPane) this.proofUntil = 0;
+    if (focusArrived(own, this.lastFocused, focusedPane)) this.focusPending = true;
+    this.ownPane = own;
+    this.lastFocused = focusedPane;
+    const next = claimsWith(claims, this.token, own, chatPanes);
+    if (!sameClaims(claims, next)) setShared(PANE_CLAIMS, next);
   }
 
   /**
@@ -312,6 +356,7 @@ export default class ChatView extends View {
         for (;;) {
           if ((await nextCommand()) !== "focus") continue;
           this.focusPending = true;
+          this.proveFocus("sure");
           cx.notify();
         }
       } catch {
@@ -357,7 +402,7 @@ export default class ChatView extends View {
     field.on("blur", () => void (this.fieldFocused = false));
     field.on("change", (_event, cx) => {
       if (this.fieldTerminal !== undefined) this.composer?.edit(this.fieldTerminal, field.value());
-      if (field.value() !== "") this.highlight = undefined;
+      if (field.value() !== "") this.highlighted = undefined;
       this.followMenu(cx);
       cx.notify();
     });
@@ -612,6 +657,8 @@ export default class ChatView extends View {
   private reveal(cx: Context): void {
     if (this.hidden) {
       this.hidden = false;
+      // The pane focused at the first draw is likely this copy's: Herdr focuses a pane it just split.
+      this.proveFocus("likely");
       cx.notify();
     }
     if (this.entered) return;
@@ -806,6 +853,11 @@ export default class ChatView extends View {
     return v_flex().id("chat-root").size_full().bg(palette.get("background")).text_color(palette.get("foreground"))
       .on_size_change((_size, cx) => this.reveal(cx))
       .on_key_down((event, cx) => this.keyDown(event.keystroke, cx))
+      // A click anywhere in the chat gives the field the keyboard, so Esc then reaches it; the pane it lands on is likely this copy's.
+      .on_mouse_down("left", () => {
+        this.focusPending = true;
+        this.proveFocus("likely");
+      })
       .child(
         v_flex().id("chat-content").flex_1().min_h(0).relative()
           .opacity(this.entered ? 1 : 0).top(this.entered ? 0 : ENTER_RISE)
@@ -878,7 +930,7 @@ export default class ChatView extends View {
       )
       .children(drawQueued({ palette, width, edit: (id, cx) => this.editQueued(id, cx), remove: (id, cx) => this.removeQueued(id, cx), sendNow: (id, cx) => this.sendQueuedNow(id, cx) }, this.queuedRows()))
       .children(this.inputCard(view, palette, width))
-      .children(drawSubAgentList(this.subAgentEnv(palette, width), listedSubAgents(view.turns), undefined, this.highlight));
+      .children(drawSubAgentList(this.subAgentEnv(palette, width), listedSubAgents(view.turns), undefined, this.highlighted));
   }
 
   /**
@@ -891,7 +943,10 @@ export default class ChatView extends View {
     if (view.kind !== "conversation") return this.message(view, chat, palette);
     const agent = this.chosenAgent();
     if (agent !== undefined) return this.subAgentView(view, agent, palette);
-    if (this.pinned !== undefined) return this.message(view.earlier === "beginning" ? { kind: "stopped", text: SUB_AGENT_MISSING.headline, hint: SUB_AGENT_MISSING.hint } : { kind: "finding" }, chat, palette);
+    if (this.pinned !== undefined) {
+      const missing = pinnedStep(false, view.earlier).show === "missing";
+      return this.message(missing ? { kind: "stopped", text: SUB_AGENT_MISSING.headline, hint: SUB_AGENT_MISSING.hint } : { kind: "finding" }, chat, palette);
+    }
     return this.conversation(view, chat, palette);
   }
 
@@ -902,7 +957,7 @@ export default class ChatView extends View {
   private watchPinned(): void {
     if (this.hidden || this.pinned === undefined) return;
     const state = this.session?.state();
-    if (state?.kind !== "conversation" || state.earlier !== "available" || this.chosenAgent() !== undefined) return;
+    if (state?.kind !== "conversation" || !pinnedStep(this.chosenAgent() !== undefined, state.earlier).loadEarlier) return;
     this.session?.loadEarlier();
   }
 
@@ -944,11 +999,11 @@ export default class ChatView extends View {
   private pressListKey(key: ListKey, cx: Context): void {
     const state = this.session?.state();
     const agents = state?.kind === "conversation" ? listedSubAgents(state.turns) : [];
-    const press = pressListKey({ highlight: this.highlight, entries: agents.length + 1 }, key);
-    if (press.kind === "highlight") this.highlight = press.index;
+    const press = pressKeyedList([MAIN_ENTRY, ...agents.map(agent => agent.callId)], this.highlighted, key);
+    if (press.kind === "highlight") this.highlighted = press.key;
     if (press.kind === "open") {
-      this.highlight = undefined;
-      this.choose(press.index === 0 ? undefined : agents[press.index - 1]?.callId, cx);
+      this.highlighted = undefined;
+      this.choose(press.key === MAIN_ENTRY ? undefined : press.key, cx);
     }
     if (press.kind === "unhandled" && key === "enter") this.pressMenuKey("enter", cx, false);
     if (key === "escape") this.keyDown("escape", cx);
@@ -957,8 +1012,13 @@ export default class ChatView extends View {
 
   /** Esc while a sub-agent is shown goes back to the main agent, unless the completion menu is open and takes it. */
   private keyDown(keystroke: string, cx: Context): void {
-    if (keystroke !== "escape" || this.chosen === undefined || this.pinned !== undefined) return;
+    if (keystroke !== "escape") return;
     if (this.menu !== undefined && this.menu.view().kind !== "closed") return;
+    if (this.highlighted !== undefined) {
+      this.highlighted = undefined;
+      cx.notify();
+    }
+    if (this.chosen === undefined || this.pinned !== undefined) return;
     this.choose(undefined, cx);
   }
 
@@ -998,7 +1058,7 @@ export default class ChatView extends View {
       .child(header)
       .child(v_flex().relative().flex_1().min_h(0).child(tracked.children(content).child(div().id("chat-sub-agent-bottom").w_full().h(1).flex_shrink_0())))
       .children(pinned ? [] : this.inputCard(view, palette, width))
-      .children(pinned ? [] : drawSubAgentList(subAgents, listedSubAgents(view.turns), agent.callId, this.highlight));
+      .children(pinned ? [] : drawSubAgentList(subAgents, listedSubAgents(view.turns), agent.callId, this.highlighted));
   }
 
   /**

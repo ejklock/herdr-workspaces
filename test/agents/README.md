@@ -198,11 +198,10 @@ any role by its exact name.
   then follows its own transcript. The accessibility tree does not expose a label inside a button, so this is shown by
   `shots/card-subagents-slow.png`, taken three seconds after the sub-agent's sleep call. The log says whether the
   plugin's reader found it running and not named by the parent both before and after the shot (`subagent-check.mjs
-  --unnamed`); only then is the shot the listing's proof, and the run goes on either way. With a 40 s sleep, in two
-  runs on 2026-12-20, Claude Code 2.1.351 named the slow sub-agent in the parent's transcript within seconds while it
-  still ran, and wrote the parent's final text 12 s into the sleep: it can hand a waited-for sub-agent to the
-  background (an inference from the reader's output in those runs; the 10 s sleep of the sub-agent proof never
-  showed it). After Cards is chosen in Settings > Look, `shots/card-subagents-slow-cards.png` shows the rows in the
+  --unnamed`); only then is the shot the listing's proof, and the run goes on either way. Claude Code 2.1.351 names
+  the slow sub-agent in the parent's transcript within seconds while it still runs, so the listing's proof is not made
+  in this run; with a longer sleep it also writes the parent's final text while the sub-agent sleeps, so it can hand a
+  waited-for sub-agent to the background (an inference from the reader's output). After Cards is chosen in Settings > Look, `shots/card-subagents-slow-cards.png` shows the rows in the
   cards look while the background sub-agent runs (`--running`), and Terminal is chosen again.
 - While the sub-agents run, the tree must hold the row of the background and the slow sub-agent ("Open sub-agent
   <type>: <task>") and the list's entries for `main` and the quick sub-agent ("Show main", "Show <type>: <task>"), and
@@ -211,7 +210,7 @@ any role by its exact name.
   it holds then (running or ended, as the timing gives).
 - `shots/card-subagents-main.png` is the main conversation with the rows and the list; it and
   `shots/card-subagents-slow.png` show the card's status line with the count of running sub-agents ("1 sub-agent
-  running", "2 sub-agents running"). After a click in the card's empty field, ↑ must highlight the last sub-agent's
+  running": by then only the background sub-agent runs; the plural is a unit test of `runningLabel`). After a click in the card's empty field, ↑ must highlight the last sub-agent's
   entry (its name then ends in "(highlighted)", `shots/card-subagents-highlight.png`) and Enter open its conversation;
   each is logged with its result, and a click on the entry stands in when Enter showed nothing in the tree. Either way
   the background sub-agent's conversation must show ("Back to main" and "Open in pane" in the tree,
@@ -220,23 +219,25 @@ any role by its exact name.
 - The entry is clicked again and then Open in pane, which must put a second chat pane in the tab
   (`shots/card-subagent-pane.png`). Once the turn's final text and the background sub-agent's notification are in the
   transcript, the first chat pane still shows the
-  background sub-agent (`shots/card-subagents-before-esc.png`) while the keyboard is in the new pane. Esc after
-  `pane.focus` of the first chat pane is tried first and only logged (`shots/card-subagents-esc-after-pane-focus.png`):
-  the host does not say `pane.focus` sends a focusable pane "focus". When it changed nothing, the new pane is focused
-  and `pane.go` left moves onto the first one, which the host does answer with "focus"; Esc must then show its main
-  conversation again, since the chat pane is focusable and its field takes the keyboard on "focus". The tree goes empty
+  background sub-agent (`shots/card-subagents-before-esc.png`) while the keyboard is in the new pane. After
+  `pane.focus` of the first chat pane, Esc must show its main conversation again, since that copy of the chat view
+  knows its pane and gives its field the keyboard when the focus arrives there. The tree goes empty
   for minutes at times, so the proof is the first pane's pixels: with every sub-agent ended nothing there moves but
   the caret, and at least 3000 pixels must change; the tree's answer (the quick sub-agent's row back, "Back to main"
-  gone) is logged too. `shots/card-subagents-done.png` then shows the ended rows with their final words and the list,
+  gone) is logged too. Then `pane.go` up and right from each chat pane must leave the focus on a listed pane, never
+  on the layout's zero-size `chat-host` block, the chat view's hidden copy in the tab bar. `shots/card-subagents-done.png` then shows the ended rows with their final words and the list,
   flat in the terminal's look, and `shots/card-subagents-done-cards.png` the same in the cards look; the reader must
   still find the three sub-agents.
-- The dark appearance is chosen in Settings > Look as the conversation look is (`settings.json` must say `"dark"`),
+- The dark appearance is chosen in Settings > Look as the chat's width scenario chooses it (the dialog turns dark),
   twice. While the background sub-agent runs: `shots/dark-subagents-running-cards.png` and
   `shots/dark-subagents-running.png` (rows, list and count, cards look then terminal look). Once all ended:
   `shots/dark-subagent-view.png` (both panes), `shots/dark-subagents-highlight.png` (↑ in the first pane's empty
-  field), `shots/dark-subagents-cards.png`, the edit tab's tool views with their diffs in both looks
+  field), then, with the pane Open in pane made closed, the list at the Small and the Full chat width
+  (`shots/dark-subagents-width-small.png`, `shots/dark-subagents-width-full.png`), `shots/dark-subagents-cards.png`, the edit tab's tool views with their diffs in both looks
   (`shots/dark-tool-views-cards.png`, `shots/dark-tool-views.png`) and Claude Code's tab with the steered messages
-  (`shots/dark-claude-chat.png`). The light appearance and the terminal look are chosen again after each pass.
+  (`shots/dark-claude-chat.png`). The light appearance and the terminal look are chosen again after each pass; after the second, the list
+  at Full and at Small in the light theme (`shots/subagents-width-full.png`, `shots/subagents-width-small.png`), and
+  Medium is chosen again.
 
 ## The chat's images
 
@@ -396,8 +397,8 @@ Claude Code stays alive until the background sub-agent ends, so the run takes ab
 to `$AGENTS_OUT/subagents/proof.log`, the stream to `claude-stream.jsonl` and the config root's `projects/` tree to
 `projects/` beside it. Run it with `sem --id se-heavy --fg sh test/agents/run.sh subagents`.
 
-What the run showed on Claude Code 2.1.351, when the background sub-agent slept 20 s (since then 60 s, so it outlasts
-the parent's first turn in the chat's harness too). Each item is a fact that `proof.log` states with its file and line (a
+What a run shows on Claude Code 2.1.351. The background sub-agent sleeps 60 s, so it outlasts the parent's first turn
+in the chat's harness too; the numbers below come from a run in which it slept 20 s. Each item is a fact that `proof.log` states with its file and line (a
 sampled value with its sample number); the numbers are from one run and vary a little from run to run; an item that is
 an inference says so:
 
