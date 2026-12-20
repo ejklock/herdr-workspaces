@@ -9,6 +9,15 @@
   creates `/work/notes.txt`, a `Read` of it, an `Edit` of one line in it and a `Bash` command that waits, then prints the
   file and its folder. Each result line holds Claude Code's `toolUseResult`: the Write's `type` `create`, the Read's
   `file.numLines`, the Edit's `structuredPatch`, and the Bash call's `stdout` and `stderr`, with no exit code.
+- `harness-steer.jsonl` holds what Claude Code 2.1.351 wrote in the `herdr` mode of the same harness when a message was
+  sent with Return into a held turn (a `Bash` call of `sleep 600`) and another was queued by the chat with Ctrl+Return and
+  sent after the turn: the steered message's two queue operations (no `uuid`, so no place in the chain), the tool result
+  that moved the held command to the background, the `queued_command` attachment that holds the steered text as its
+  `prompt` and is the line the next reply hangs off, the reply, and the queued message's ordinary user line and reply.
+  The harness copies these records to `steered-turn.jsonl` in its output folder. The `api-request`, `api-request-blob`
+  and `api-request-route` lines are left out for their size; the held turn's first three lines (the prompt and the
+  assistant's text and `Bash` call, which the harness did not copy) are written by hand with the ids the captured lines
+  name.
 - Every other file was written by hand, one per deciding case, in the line shapes the file above and the performance
   generator (`test/perf/generate.mjs`) show. They keep only the fields the adapter reads.
   - `linear.jsonl`: three question and answer turns in one chain.
