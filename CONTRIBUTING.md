@@ -21,16 +21,16 @@ The end-to-end harness runs the real app in Docker with stand-in agents: `test/a
 
 The plugins are TypeScript, so installing them from a clone needs Node and the `typescript` package (`npm install` at the
 root of this repository) to build, the workspaces mod included, and the npm package ships the plugins built. The build runs `tsc` against Herdr's type files, which `bin/copy-types` copies from the app home (`HERDR_APP_HOME`, else `~/.config/herdr-app`) into the plugin's git-ignored `types/` folder (`herdr.d.ts` and `gpui-kit.d.ts`). The workspaces mod's JavaScript is checked only as each file becomes TypeScript. The install keeps a plugin's build when nothing it is built from is newer than it: no file under the plugin's `src/`, `mods/` or `bin/` folder, no `package.json` or `tsconfig*.json` of the plugin, no root `package-lock.json`, and no file under the repository's `bin/plugin/` folder.
-A build writes nothing under `plugins/`: each plugin's complete mods (the compiled JavaScript, the vendored files and copies of the tracked `mod.json`, `main.js`, icons and licenses) are assembled in `build/<plugin>/mods/<mod>/` at the root of this repository, which git ignores, and the reader helper's binaries and manifest go to `build/agents/helper/`. The install, `npm pack` and the release read `build/`, and the package ships it under the same `build/` paths.
+A build writes nothing under `src/plugins/`: each plugin's complete mods (the compiled JavaScript, the vendored files and copies of the tracked `mod.json`, `main.js`, icons and licenses) are assembled in `build/<plugin>/mods/<mod>/` at the root of this repository, which git ignores, and the reader helper's binaries and manifest go to `build/agents/helper/`. The install, `npm pack` and the release read `build/`, and the package ships it under the same `build/` paths.
 Its icons keep their own licenses:
-`plugins/editor/mods/editor-files/LICENSE-herdr-file-icons.txt` (Apache-2.0),
-`plugins/editor/mods/editor-files/icons/LICENSE-material-icon-theme.txt` (MIT) and, for the buttons and fold arrows
-drawn as SVGs, Lucide (ISC), whose license is `LICENSE-lucide.txt` in each editor mod's folder. See `plugins/editor/README.md`
+`src/plugins/editor/mods/editor-files/LICENSE-herdr-file-icons.txt` (Apache-2.0),
+`src/plugins/editor/mods/editor-files/icons/LICENSE-material-icon-theme.txt` (MIT) and, for the buttons and fold arrows
+drawn as SVGs, Lucide (ISC), whose license is `LICENSE-lucide.txt` in each editor mod's folder. See `src/plugins/editor/README.md`
 for what each mod does.
 
 ## Releasing
 
-A release is a `vX.Y.Z` tag, a GitHub release and the npm version `X.Y.Z`. `npm run release -- X.Y.Z` creates the branch `chore/<initials>-release-X.Y.Z` from a clean, up-to-date `main`, sets the version in `package.json` and `package-lock.json`, runs the tests, pushes the branch and opens its pull request with `gh`; it refuses, changing nothing, on a dirty tree, another branch, a `main` that differs from `origin/main`, a version not above the current one or an existing tag. After the pull request merges, `npm run release -- X.Y.Z --tag` tags the merged version on `origin/main` (annotated `vX.Y.Z`), pushes the tag and prints the workflow page and the approval command. `.github/workflows/release.yml` checks the tag against the version, runs the tests, installs the packed package into a scratch app home, creates the GitHub release and stages the version on npm through trusted publishing, to be approved with 2FA (`npm stage approve`, or the Staged Packages tab on npmjs.com). The runner has no Herdr, so it writes the plugins' JavaScript with `npm run emit -w plugins/editor`, `npm run emit -w plugins/agents` and `npm run emit -w plugins/browser` (no type check, same output); the type check runs with the full build, on a machine with Herdr, before the merge.
+A release is a `vX.Y.Z` tag, a GitHub release and the npm version `X.Y.Z`. `npm run release -- X.Y.Z` creates the branch `chore/<initials>-release-X.Y.Z` from a clean, up-to-date `main`, sets the version in `package.json` and `package-lock.json`, runs the tests, pushes the branch and opens its pull request with `gh`; it refuses, changing nothing, on a dirty tree, another branch, a `main` that differs from `origin/main`, a version not above the current one or an existing tag. After the pull request merges, `npm run release -- X.Y.Z --tag` tags the merged version on `origin/main` (annotated `vX.Y.Z`), pushes the tag and prints the workflow page and the approval command. `.github/workflows/release.yml` checks the tag against the version, runs the tests, installs the packed package into a scratch app home, creates the GitHub release and stages the version on npm through trusted publishing, to be approved with 2FA (`npm stage approve`, or the Staged Packages tab on npmjs.com). The runner has no Herdr, so it writes the plugins' JavaScript with `npm run emit -w src/plugins/editor`, `npm run emit -w src/plugins/agents` and `npm run emit -w src/plugins/browser` (no type check, same output); the type check runs with the full build, on a machine with Herdr, before the merge.
 
 ## The workspaces mod
 
@@ -56,6 +56,6 @@ A mod's command is written `<mod>.<command>` in `keys.json` (`"cmd-n": "workspac
 | `group-dialog.js` | `prompt` (text field) |
 | `switcher.js` | `menu` (popup) |
 | `layouts/Workspaces.json` | `main` |
-| `plugins/agents/mods/pane-header/` (`main.js` and the SVGs) | `pane`, of Herdr 0.1.21 (`cloned_from` in its `mod.json`): the chat button added |
+| `src/plugins/agents/mods/pane-header/` (`main.js` and the SVGs) | `pane`, of Herdr 0.1.21 (`cloned_from` in its `mod.json`): the chat button added |
 
 `RECIPE.md` is the brief another agent can build the layout from.

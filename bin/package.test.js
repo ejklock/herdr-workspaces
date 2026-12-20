@@ -21,9 +21,9 @@ function write(root, path, text = "x") {
 
 // The files each plugin tracks in its mods folders: what a build copies into the build folder beside the compiled output.
 function trackedModFiles(plugin) {
-  const run = spawnSync("git", ["ls-files", "-z", "--", `plugins/${plugin}/mods`], { cwd: repo, encoding: "utf8" });
+  const run = spawnSync("git", ["ls-files", "-z", "--", `src/plugins/${plugin}/mods`], { cwd: repo, encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
-  return run.stdout.split("\0").filter(Boolean).map(path => path.slice(`plugins/${plugin}/mods/`.length));
+  return run.stdout.split("\0").filter(Boolean).map(path => path.slice(`src/plugins/${plugin}/mods/`.length));
 }
 
 const compiledFiles = {
@@ -45,9 +45,9 @@ function packageWithBuild(targets = ["x86_64-unknown-linux-musl", "aarch64-apple
   copyFileSync(join(repo, ".gitignore"), join(dir, ".gitignore"));
   for (const plugin of ["editor", "agents", "browser", "workspaces"]) {
     for (const path of [...trackedModFiles(plugin), ...compiledFiles[plugin], "editor/editor/main.d.ts", "editor/jsconfig.json", "editor/editor/main.test.js"]) write(dir, `build/${plugin}/mods/${path}`);
-    for (const path of ["bin/install-files", "src/main.ts", "tests/main.test.ts", "types/herdr.d.ts", "mods/editor/editor/old.js"]) write(dir, `plugins/${plugin}/${path}`);
+    for (const path of ["bin/install-files", "src/main.ts", "tests/main.test.ts", "types/herdr.d.ts", "mods/editor/editor/old.js"]) write(dir, `src/plugins/${plugin}/${path}`);
   }
-  for (const path of ["src/main.rs", "tests/cli.rs", "target/release/reader-helper", "Cargo.toml", "Cargo.lock", "README.md", "bin/build", "dist/old/reader-helper"]) write(dir, `plugins/agents/helper/${path}`);
+  for (const path of ["src/main.rs", "tests/cli.rs", "target/release/reader-helper", "Cargo.toml", "Cargo.lock", "README.md", "bin/build", "dist/old/reader-helper"]) write(dir, `src/plugins/agents/helper/${path}`);
   write(dir, "build/agents/helper-target/x86_64-unknown-linux-musl/release/reader-helper");
   for (const target of targets) write(dir, `build/agents/helper/${target}/${helperFile(target)}`, "binary");
   write(dir, "build/agents/helper/manifest.json", "{}");
@@ -70,9 +70,9 @@ test("the npm package carries every installer, the launcher and the layout", () 
     "bin/herdr-workspaces.js",
     "bin/plugin/install-files",
     "layouts/Workspaces.json",
-    "plugins/editor/bin/install-files",
-    "plugins/agents/bin/install-files",
-    "plugins/browser/bin/install-files",
+    "src/plugins/editor/bin/install-files",
+    "src/plugins/agents/bin/install-files",
+    "src/plugins/browser/bin/install-files",
     "LICENSE",
     "NOTICE",
     "README.md",
@@ -86,7 +86,7 @@ test("the npm package carries the workspaces mod from the build folder and nothi
     for (const path of ["build/workspaces/mods/workspaces/main.js", "build/workspaces/mods/workspaces/mod.json", "build/workspaces/mods/workspaces/plus.svg"]) {
       assert.ok(paths.includes(path), path);
     }
-    assert.deepEqual(paths.filter(path => path.startsWith("mods/") || path.startsWith("plugins/workspaces/")), []);
+    assert.deepEqual(paths.filter(path => path.startsWith("mods/") || path.startsWith("src/plugins/workspaces/")), []);
   });
 });
 
@@ -138,7 +138,7 @@ test("the npm package carries no tests, type files, plugin sources, crate files,
   const unwanted = /\.test\.[jt]s$|\.d\.ts$|(^|\/)jsconfig\.json$|(^|\/)\.|\/my-[a-z]+\/|^docs\/|^preview\.png$/;
   withPackage(undefined, paths => {
     assert.deepEqual(paths.filter(path => unwanted.test(path)), []);
-    assert.deepEqual(paths.filter(path => path.startsWith("plugins/")).sort(), ["plugins/agents/bin/install-files", "plugins/browser/bin/install-files", "plugins/editor/bin/install-files"]);
+    assert.deepEqual(paths.filter(path => path.startsWith("src/plugins/")).sort(), ["src/plugins/agents/bin/install-files", "src/plugins/browser/bin/install-files", "src/plugins/editor/bin/install-files"]);
     assert.deepEqual(paths.filter(path => /\/target\//.test(path)), []);
   });
 });
@@ -151,7 +151,7 @@ test("the npm package carries the reader helper's built binaries and manifest an
       "build/agents/helper/manifest.json",
       "build/agents/helper/x86_64-unknown-linux-musl/reader-helper",
     ]);
-    assert.deepEqual(paths.filter(path => /^plugins\/agents\/helper\//.test(path)), []);
+    assert.deepEqual(paths.filter(path => /^src\/plugins\/agents\/helper\//.test(path)), []);
   });
 });
 
@@ -167,7 +167,7 @@ test("the npm package carries the Windows target's reader-helper.exe beside the 
 });
 
 test("the agents plugin's local install builds the reader helper when cargo is present and says so when it is not", () => {
-  const script = JSON.parse(readFileSync(join(repo, "plugins", "agents", "package.json"), "utf8")).scripts["install:files"];
+  const script = JSON.parse(readFileSync(join(repo, "src", "plugins", "agents", "package.json"), "utf8")).scripts["install:files"];
   assert.match(script, /command -v cargo/);
   assert.match(script, /sh helper\/bin\/build/);
   assert.match(script, /installing without the reader helper/);
@@ -175,14 +175,14 @@ test("the agents plugin's local install builds the reader helper when cargo is p
 
 test("the npm package carries the chat and usage mods only under the agents plugin", () => {
   withPackage(undefined, paths => {
-    assert.deepEqual(paths.filter(path => /^(plugins|build)\/(chat|usage)\//.test(path)), []);
+    assert.deepEqual(paths.filter(path => /^(src\/plugins|build)\/(chat|usage)\//.test(path)), []);
   });
 });
 
 test("packing builds every plugin", () => {
   const prepack = JSON.parse(readFileSync(join(repo, "package.json"), "utf8")).scripts.prepack;
-  assert.match(prepack, /npm run build --workspace plugins\/editor/);
-  assert.match(prepack, /npm run build --workspace plugins\/agents/);
-  assert.match(prepack, /npm run build --workspace plugins\/browser/);
-  assert.match(prepack, /npm run build --workspace plugins\/workspaces/);
+  assert.match(prepack, /npm run build --workspace src\/plugins\/editor/);
+  assert.match(prepack, /npm run build --workspace src\/plugins\/agents/);
+  assert.match(prepack, /npm run build --workspace src\/plugins\/browser/);
+  assert.match(prepack, /npm run build --workspace src\/plugins\/workspaces/);
 });

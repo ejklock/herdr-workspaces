@@ -23,7 +23,7 @@
 #     shell), which transcript file grew between B and C, whether its name is the worker's sessionId, and whether the
 #     client's own transcript grew,
 #   - what `claude agents --json` lists and whether one entry names the worker's pid and sessionId,
-#   - the answer of the reader helper (built on the host by run.sh through `plugins/agents/helper/bin/build`, read from /repo/build) to
+#   - the answer of the reader helper (built on the host by run.sh through `src/plugins/agents/helper/bin/build`, read from /repo/build) to
 #     `bind <pid> <scratch config root>`: for the terminal's shell after /bg, and, when the client is gone and the terminal
 #     runs `claude attach <job id>`, for that process (with whether it has a session file) once it takes input and again
 #     after the second turn, against the worker's sessionId and the transcript that holds the second turn; when the client

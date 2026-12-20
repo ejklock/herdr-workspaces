@@ -363,7 +363,7 @@ NODE_MODULES=/repo/node_modules
 [ -d "$NODE_MODULES" ] || NODE_MODULES=/deps/node_modules
 [ -d "$NODE_MODULES" ] || harness_fails "no node_modules at /repo or /deps for the plugin's build"
 rm -rf "$COPY"; mkdir -p "$COPY"
-tar -C /repo --exclude=./.git --exclude=./node_modules --exclude=./plugins/agents/helper/target \
+tar -C /repo --exclude=./.git --exclude=./node_modules --exclude=./src/plugins/agents/helper/target \
   --exclude=./build/agents/helper-target -cf - . | tar -C "$COPY" -xf -
 ln -s "$NODE_MODULES" "$COPY/node_modules"
 mkdir -p "$HERDR_APP_HOME/mods/pane-probe"

@@ -12,10 +12,10 @@
 import { readFileSync } from "node:fs";
 
 const repo = process.env.REPO_ROOT ?? new URL("../..", import.meta.url).pathname;
-const { ClaudeCodeConversation } = await import(`${repo}/plugins/agents/src/adapters/claude-code/transcript.ts`);
-const { subAgentsOf } = await import(`${repo}/plugins/agents/src/port/conversation.ts`);
-const { ConversationRows } = await import(`${repo}/plugins/agents/src/chat-view/rows.ts`);
-const { listedSubAgents, promptOf } = await import(`${repo}/plugins/agents/src/chat-view/subagent-lines.ts`);
+const { ClaudeCodeConversation } = await import(`${repo}/src/plugins/agents/src/adapters/claude-code/transcript.ts`);
+const { subAgentsOf } = await import(`${repo}/src/plugins/agents/src/port/conversation.ts`);
+const { ConversationRows } = await import(`${repo}/src/plugins/agents/src/chat-view/rows.ts`);
+const { listedSubAgents, promptOf } = await import(`${repo}/src/plugins/agents/src/chat-view/subagent-lines.ts`);
 
 /** Prints one line of what the check found. */
 const say = text => process.stdout.write(`${text}\n`);

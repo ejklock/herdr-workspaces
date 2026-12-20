@@ -618,7 +618,7 @@ What it measured with Herdr 0.1.21, hc 0.1.23, Pi 0.73.1 and OpenCode 1.19.6:
 (`effect-probe/build.sh`: `npm ci` from `effect-probe/package-lock.json`, which pins `effect` 4.2.1, `esbuild` 0.28.2 and
 `acorn` 8.19.2, then one minified ESM file, `effect-probe/dist/main.js`, from `effect-probe/main.ts` with `gpui-kit`,
 `gpui-base` and `herdr` left external; the folder `dist/` and `node_modules/` are not in git), because the container has
-no network. The product's own build (`plugins/agents`, plain `tsc`, no runtime dependency) is untouched.
+no network. The product's own build (`src/plugins/agents`, plain `tsc`, no runtime dependency) is untouched.
 
 The build carries a shim, because Herdr's runtime freezes the prototypes of `Object`, `Function`, `Array`, `String` and
 `Number` and lacks some globals Effect uses. At bundling time an esbuild plugin parses each of Effect's own files (the

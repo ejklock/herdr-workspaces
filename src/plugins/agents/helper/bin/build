@@ -1,0 +1,101 @@
+#!/bin/sh
+# Builds the reader helper for this machine's own target with the host's cargo into
+# build/agents/helper/<target>/reader-helper at the repository root and writes build/agents/helper/manifest.json for
+# the binaries that folder holds, the file the install checks each binary against; cargo's own files go to
+# build/agents/helper-target, so nothing built is written under src/plugins/. On a Linux host with the musl target of its
+# CPU installed (rustup target add), that target is built statically, the one a release ships; otherwise the host's
+# target is built as it is.
+# With --manifest nothing is built: only build/agents/helper/manifest.json is rewritten, which the release does after
+# it has placed the targets' binaries.
+# Usage: bin/build [--manifest]
+set -eu
+
+crate=$(cd "$(dirname "$0")/.." && pwd -P)
+root=$(cd "$crate/../../../.." && pwd -P)
+dist="$root/build/agents/helper"
+cargo_target="$root/build/agents/helper-target"
+
+die() {
+  echo "helper/bin/build: $1" >&2
+  exit 1
+}
+
+# The sha256 of a file as lower-case hex: Linux has sha256sum, macOS has shasum.
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d ' ' -f 1
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | cut -d ' ' -f 1
+  else
+    die "neither sha256sum nor shasum is installed"
+  fi
+}
+
+# One entry per binary under <dist>/<target>/, in the order the shell lists them: reader-helper, then reader-helper.exe,
+# which is the Windows binary. The entry is named by its target folder.
+write_manifest() {
+  version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$crate/Cargo.toml" | head -n 1)
+  [ -n "$version" ] || die "no version found in $crate/Cargo.toml"
+  # One binary a target: both names in a folder would list the target twice.
+  for folder in "$dist"/*/; do
+    if [ -f "${folder}reader-helper" ] && [ -f "${folder}reader-helper.exe" ]; then
+      die "${folder%/} holds both reader-helper and reader-helper.exe: keep one"
+    fi
+  done
+  entries=
+  for binary in "$dist"/*/reader-helper "$dist"/*/reader-helper.exe; do
+    [ -f "$binary" ] || continue
+    target=${binary%/*}
+    target=${target##*/}
+    size=$(wc -c < "$binary" | tr -d ' ')
+    entry=$(printf '    "%s": { "sha256": "%s", "size": %s }' "$target" "$(sha256_of "$binary")" "$size")
+    if [ -z "$entries" ]; then
+      entries=$entry
+    else
+      entries="$entries,
+$entry"
+    fi
+  done
+  [ -n "$entries" ] || die "no binary under $dist: build one first"
+  printf '{\n  "version": "%s",\n  "binaries": {\n%s\n  }\n}\n' "$version" "$entries" > "$dist/manifest.json"
+  echo "wrote $dist/manifest.json"
+}
+
+build_host_target() {
+  command -v cargo >/dev/null 2>&1 || die "cargo is not on PATH: install Rust (https://rustup.rs) to build the reader helper"
+  command -v rustc >/dev/null 2>&1 || die "rustc is not on PATH: install Rust (https://rustup.rs) to build the reader helper"
+  host=$(rustc -vV | sed -n 's/^host: //p')
+  [ -n "$host" ] || die "rustc did not report its host target"
+  target=$host
+  case $host in
+    *-unknown-linux-gnu)
+      musl="${host%-gnu}-musl"
+      # The target's library folder exists only when its standard library is installed.
+      if [ -d "$(rustc --print target-libdir --target "$musl" 2>/dev/null)" ]; then target=$musl; fi
+      ;;
+  esac
+  case $target in
+    *-linux-musl)
+      export RUSTFLAGS="-C target-feature=+crt-static"
+      kind="static musl build"
+      ;;
+    *) kind="host build" ;;
+  esac
+  cargo build --release --locked --target "$target" --manifest-path "$crate/Cargo.toml" --target-dir "$cargo_target" || die "cargo build failed"
+  mkdir -p "$dist/$target"
+  cp "$cargo_target/$target/release/reader-helper" "$dist/$target/reader-helper"
+  chmod 755 "$dist/$target/reader-helper"
+  echo "built $target ($kind) into $dist/$target/reader-helper"
+}
+
+case "${1:-}" in
+  "")
+    build_host_target
+    write_manifest
+    ;;
+  --manifest)
+    [ "$#" -eq 1 ] || die "usage: bin/build [--manifest]"
+    write_manifest
+    ;;
+  *) die "usage: bin/build [--manifest]" ;;
+esac

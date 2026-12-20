@@ -111,14 +111,14 @@ test("the helper job pins Rust 1.99.1 and tests the crate before it builds the r
   const test = helper.indexOf("cargo test --locked");
   const build = helper.indexOf("cargo build --release --locked --target");
   assert.ok(test !== -1 && build !== -1 && test < build, "cargo test --locked must come before cargo build --release --locked --target");
-  assert.match(helper, /working-directory: plugins\/agents\/helper/);
+  assert.match(helper, /working-directory: src\/plugins\/agents\/helper/);
 });
 
 test("the helper job uploads each target's binary as its own artifact", () => {
   const upload = stepText(jobText("helper"), "Upload the binary");
   assert.match(upload, /uses: actions\/upload-artifact@[0-9a-f]{40} # v\d/);
   assert.match(upload, /name: reader-helper-\$\{\{ matrix\.target \}\}/);
-  assert.match(upload, /path: plugins\/agents\/helper\/target\/\$\{\{ matrix\.target \}\}\/release\/reader-helper\$\{\{ matrix\.exe \}\}$/m);
+  assert.match(upload, /path: src\/plugins\/agents\/helper\/target\/\$\{\{ matrix\.target \}\}\/release\/reader-helper\$\{\{ matrix\.exe \}\}$/m);
   assert.match(upload, /if-no-files-found: error/);
 });
 
@@ -126,27 +126,27 @@ test("the release job waits for the helper job and places its five binaries and 
   const job = jobText("release");
   assert.match(job, /^ {4}needs: helper$/m);
   const download = job.indexOf("actions/download-artifact@");
-  const place = job.indexOf("plugins/agents/helper/bin/build --manifest");
+  const place = job.indexOf("src/plugins/agents/helper/bin/build --manifest");
   const pack = job.indexOf("npm pack");
   assert.ok(download !== -1 && download < place && place < pack, "download, then manifest, then npm pack");
   const placing = stepText(job, "Place the helper binaries and write their manifest");
   for (const target of helperTargets) assert.ok(placing.includes(target), target);
   assert.match(placing, /dist=build\/agents\/helper$/m);
-  assert.doesNotMatch(placing, /plugins\/agents\/helper\/dist/);
+  assert.doesNotMatch(placing, /src\/plugins\/agents\/helper\/dist/);
   assert.match(placing, /cp "\$\{RUNNER_TEMP\}\/helpers\/reader-helper-\$\{target\}\/reader-helper\.exe" "\$\{dist\}\/\$\{target\}\/reader-helper\.exe"/);
   assert.doesNotMatch(placing, /chmod .*\.exe/);
 });
 
 test("the release job writes every plugin's JavaScript into the build folder before it packs and writes nothing under plugins", () => {
   const job = jobText("release");
-  const editor = job.indexOf("npm run emit --workspace plugins/editor");
-  const agents = job.indexOf("npm run emit --workspace plugins/agents");
-  const browser = job.indexOf("npm run emit --workspace plugins/browser");
-  const workspaces = job.indexOf("npm run emit --workspace plugins/workspaces");
+  const editor = job.indexOf("npm run emit --workspace src/plugins/editor");
+  const agents = job.indexOf("npm run emit --workspace src/plugins/agents");
+  const browser = job.indexOf("npm run emit --workspace src/plugins/browser");
+  const workspaces = job.indexOf("npm run emit --workspace src/plugins/workspaces");
   const pack = job.indexOf("npm pack");
   assert.ok(editor !== -1 && agents !== -1 && browser !== -1 && workspaces !== -1 && editor < pack && agents < pack && browser < pack && workspaces < pack, "every emit runs before npm pack");
-  assert.doesNotMatch(job, /plugins\/(editor|agents|browser|workspaces)\/mods/);
-  assert.doesNotMatch(job, /plugins\/agents\/helper\/dist/);
+  assert.doesNotMatch(job, /src\/plugins\/(editor|agents|browser|workspaces)\/mods/);
+  assert.doesNotMatch(job, /src\/plugins\/agents\/helper\/dist/);
 });
 
 test("the release job's install check requires each installed mod's loader and its one bundle, and the layout", () => {
@@ -208,7 +208,7 @@ function listUnder(text, key) {
 
 test("helper.yml runs on pull requests and on pushes to main that touch the helper, the plugin's helper runner or its tests, or the workflow", () => {
   const triggers = helperSection("on");
-  const paths = ["plugins/agents/helper/**", "plugins/agents/src/helper/**", "plugins/agents/tests/helper/**", ".github/workflows/helper.yml"];
+  const paths = ["src/plugins/agents/helper/**", "src/plugins/agents/src/helper/**", "src/plugins/agents/tests/helper/**", ".github/workflows/helper.yml"];
   const pullRequest = triggers.slice(triggers.indexOf("  pull_request:"), triggers.indexOf("  push:"));
   const push = triggers.slice(triggers.indexOf("  push:"));
   assert.ok(pullRequest.startsWith("  pull_request:") && push.startsWith("  push:"), "both triggers are there");
@@ -231,7 +231,7 @@ test("helper.yml tests the crate with the pinned Rust version on ubuntu-24.04, m
   assert.match(job, /RUST_VERSION: "?1\.99\.1"?/);
   assert.match(job, /rustup toolchain install "\$\{RUST_VERSION\}"/);
   assert.match(job, /rustup default "\$\{RUST_VERSION\}"/);
-  assert.match(job, /working-directory: plugins\/agents\/helper\n\s+run: cargo test --locked$/m);
+  assert.match(job, /working-directory: src\/plugins\/agents\/helper\n\s+run: cargo test --locked$/m);
 });
 
 test("helper.yml checks the repository out without leaving the token in its git config", () => {
@@ -250,7 +250,7 @@ function helperJob(name) {
 test("helper.yml runs the install scripts for a Windows machine for real on windows-2025, with the plugin's own test file", () => {
   const job = helperJob("windows-scripts");
   assert.match(job, /^ {4}runs-on: windows-2025$/m);
-  assert.match(job, /^ {8}run: node --test --test-timeout=\d+ plugins\/agents\/tests\/helper\/windows-scripts\.test\.ts$/m);
+  assert.match(job, /^ {8}run: node --test --test-timeout=\d+ src\/plugins\/agents\/tests\/helper\/windows-scripts\.test\.ts$/m);
   assert.match(job, /uses: actions\/setup-node@[0-9a-f]{40} # v\d[\d.]*\n\s+with:\n\s+node-version: 26\n/);
   assert.match(job, /uses: actions\/checkout@[0-9a-f]{40} # v\d[\d.]*\n\s+with:\n\s+persist-credentials: false\n/);
   assert.doesNotMatch(job, /permissions:/);

@@ -1,5 +1,0 @@
-{
-  "extends": "./tsconfig.json",
-  "compilerOptions": { "outDir": "../../build/editor/mods/editor-search" },
-  "include": ["src/search/**/*.ts"]
-}
