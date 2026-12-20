@@ -76,6 +76,7 @@ test("the npm package carries every installer, the launcher, the layout and the 
     "plugins/agents/bin/install-files",
     "plugins/browser/bin/install-files",
     "LICENSE",
+    "NOTICE",
     "README.md",
   ]) {
     assert.ok(paths.includes(path), path);

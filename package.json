@@ -13,7 +13,7 @@
     "ai-agents",
     "coding-agents"
   ],
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "Evaldo Klock",
   "repository": {
     "type": "git",
@@ -27,6 +27,7 @@
     "herdr-workspaces": "bin/herdr-workspaces.js"
   },
   "files": [
+    "NOTICE",
     "bin/install",
     "bin/herdr-workspaces.js",
     "bin/plugin/install-files",
