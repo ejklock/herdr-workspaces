@@ -138,15 +138,38 @@ describe("binding a terminal to its Claude Code session", () => {
     assert.deepEqual([results, asked.length], [[bound(SESSION), bound(NEXT_SESSION), bound(SESSION)], 2]);
   });
 
-  it("remembers that the helper could not tell until the next turn, then asks again", async () => {
-    let answer = ran("can't tell\n");
-    const { runners, asked } = fakeRunners(() => answer);
-    const binder = new TerminalBinder(runners);
-    const early = await binder.bindTerminal(claude(4242, 1));
-    const sameTurn = await binder.bindTerminal(claude(4242, 1));
-    answer = bindAnswer();
-    const nextTurn = await binder.bindTerminal(claude(4242, 2));
-    assert.deepEqual([early.kind, sameTurn.kind, nextTurn, asked.length], ["cant-tell", "cant-tell", bound(), 2]);
+  describe("when the helper could not tell", () => {
+    it("answers from memory for 5 seconds on the same pid and turn", async () => {
+      let clock = 1_000;
+      const { runners, asked } = fakeRunners(ran("can't tell\n"));
+      const binder = new TerminalBinder(runners, () => clock);
+      const first = await binder.bindTerminal(claude(4242, 1));
+      clock += 5_000 - 1;
+      const justBefore = await binder.bindTerminal(claude(4242, 1));
+      assert.deepEqual([first.kind, justBefore.kind, asked.length], ["cant-tell", "cant-tell", 1]);
+    });
+
+    it("asks the helper again from 5 seconds on, and answers the session it now finds", async () => {
+      let answer = ran("can't tell\n");
+      let clock = 1_000;
+      const { runners, asked } = fakeRunners(() => answer);
+      const binder = new TerminalBinder(runners, () => clock);
+      const first = await binder.bindTerminal(claude(4242, 1));
+      answer = bindAnswer();
+      clock += 5_000;
+      const after = await binder.bindTerminal(claude(4242, 1));
+      assert.deepEqual([first.kind, after, asked.length], ["cant-tell", bound(), 2]);
+    });
+
+    it("asks again at once when the turn is higher, before the 5 seconds have passed", async () => {
+      let answer = ran("can't tell\n");
+      const { runners, asked } = fakeRunners(() => answer);
+      const binder = new TerminalBinder(runners, () => 1_000);
+      const early = await binder.bindTerminal(claude(4242, 1));
+      answer = bindAnswer();
+      const nextTurn = await binder.bindTerminal(claude(4242, 2));
+      assert.deepEqual([early.kind, nextTurn, asked.length], ["cant-tell", bound(), 2]);
+    });
   });
 
   const notClaudeCode: [string, BindableTerminal["foreground"]][] = [
@@ -394,18 +417,6 @@ describe("asking again after a temporary failure", () => {
       assert.deepEqual([first.kind, justBefore, askedBefore, justAfter, asked.length], ["cant-tell", first, 1, bound(), 2]);
     });
   }
-
-  it("keeps the helper's own can't tell until the next turn, however long it is since", async () => {
-    let clock = 0;
-    const { runners, asked } = fakeRunners(ran("can't tell\n"));
-    const binder = new TerminalBinder(runners, () => clock);
-    await binder.bindTerminal(claude(4242, 3));
-    clock += 3_600_000;
-    await binder.bindTerminal(claude(4242, 3));
-    const sameTurn = asked.length;
-    await binder.bindTerminal(claude(4242, 4));
-    assert.deepEqual([sameTurn, asked.length], [1, 2]);
-  });
 
   it("asks at once, however recently it failed, when the turn changes", async () => {
     const clock = 0;

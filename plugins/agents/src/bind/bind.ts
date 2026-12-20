@@ -43,18 +43,24 @@ const RETRY_AFTER_MS = 10_000;
 const SESSION_KEPT_MS = 20_000;
 
 /**
- * An answer, and how long it is answered again from memory: 20 seconds for a session, until the pid or turn changes
- * for the helper's own "can't tell", not at all for a session with no transcript yet.
+ * How long the helper's own "can't tell" is answered again from memory on the same pid and turn. Claude Code writes its
+ * session file only after the first message, so a terminal that could not be told apart at the start can be told later
+ * in the same turn; this is shorter than the chat's 10 s ask while it shows "can't tell", so each of those asks reaches
+ * the helper.
+ */
+const CANT_TELL_KEPT_MS = 5_000;
+
+/**
+ * An answer, and how long it is answered again from memory: 20 seconds for a session, 5 seconds for the helper's own
+ * "can't tell", not at all for a session with no transcript yet.
  */
 type Answer = { binding: Binding; keptForMs: number };
 
 /**
  * The terminal's remembered answer and what it was asked for. `retryAt` is undefined while the ask runs, then the
- * time from which the ask is made again: never for a lasting answer.
+ * time from which the ask is made again.
  */
 type Remembered = { pid: number; turn: number; binding: Promise<Binding>; retryAt: number | undefined };
-
-const LASTING = Number.POSITIVE_INFINITY;
 
 const temporary = (reason: string): Answer => ({ binding: cantTell(reason), keptForMs: RETRY_AFTER_MS });
 
@@ -85,14 +91,14 @@ const isTranscriptOf = (sessionId: string, path: string, system: MachineSystem |
  *
  * @param {string} stdout - The two lines the helper printed: the session id, then the transcript's path.
  * @param {MachineSystem | undefined} system - The system of the machine the helper ran on, when it is known.
- * @returns {Answer} Bound when the answer is exactly those two lines and they agree, kept 20 s; can't tell, lasting,
+ * @returns {Answer} Bound when the answer is exactly those two lines and they agree, kept 20 s; can't tell, kept 5 s,
  *   when the helper says so; can't tell with the session id, asked again at the next ask, when the helper says that
  *   session has no transcript yet; any other answer is a temporary can't tell that says why.
  */
 function answerOf(stdout: string, system: MachineSystem | undefined): Answer {
   const lines = (stdout.endsWith("\n") ? stdout.slice(0, -1) : stdout).split("\n");
   if (lines.length === 1 && lines[0] === CANT_TELL_ANSWER) {
-    return { binding: cantTell("the helper could not tell which session the terminal is in"), keptForMs: LASTING };
+    return { binding: cantTell("the helper could not tell which session the terminal is in"), keptForMs: CANT_TELL_KEPT_MS };
   }
   const [first] = lines;
   if (lines.length === 1 && first?.startsWith(NO_TRANSCRIPT_YET_PREFIX) === true) return noTranscriptYetOf(first.slice(NO_TRANSCRIPT_YET_PREFIX.length));
@@ -160,7 +166,8 @@ export class TerminalBinder {
   /**
    * The session and transcript of the terminal's Claude Code. The helper is asked once for a foreground pid and turn,
    * however many times this is called, and again when either changes: a higher turn is how a cleared conversation,
-   * which starts a new session in the same process, is found. The helper's own "can't tell" is kept until then; a
+   * which starts a new session in the same process, is found. The helper's own "can't tell" is kept for 5 seconds, less
+   * than the chat's 10 s ask while it shows "can't tell", so each of those asks reaches the helper; a
    * session is kept for 20 seconds, less than the chat's 30 s recheck so that recheck always reaches the helper, since the process can move to another session within one turn. A session whose transcript is not written yet is not kept: every call asks the helper again, so the
    * caller's own pace sets how soon the transcript is found. A failure that may pass (no helper on the machine,
    * an unreachable machine, a helper that exited non-zero, an answer that is no binding) is kept for 10 seconds only,
