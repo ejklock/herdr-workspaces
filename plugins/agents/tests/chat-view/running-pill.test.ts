@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { conversationEndSpacer, DONE_SHOWN_MS, doneSeenAt, PILL_BOX, pillView, turnTime, type PillInput, type PillView } from "../../src/chat-view/running-pill.ts";
+import { cardElapsed, conversationEndSpacer, DONE_SHOWN_MS, doneSeenAt, PILL_BOX, pillShape, pillView, turnTime, type PillInput, type PillView } from "../../src/chat-view/running-pill.ts";
 
 /** The pill for this input, which the case expects to be drawn. */
 function drawn(input: PillInput): Exclude<PillView, { kind: "hidden" }> {
@@ -171,5 +171,32 @@ describe("the spacer at the conversation's end", () => {
 
   it("is one pixel tall when the gap above it already clears the pill", () => {
     assert.equal(conversationEndSpacer(200), 1);
+  });
+});
+
+describe("what the pill draws, which the chat draws again only when it changes", () => {
+  it("stays the same on a second tick while the agent works, as only the clock moved", () => {
+    assert.equal(pillShape(pillView(base)), pillShape(pillView({ ...base, now: base.now + 1_000, running: 2 })));
+    assert.equal(pillShape(pillView(base)), "working:shown");
+  });
+
+  it("changes when the status changes", () => {
+    assert.notEqual(pillShape(pillView(base)), pillShape(pillView({ ...base, status: "blocked" })));
+  });
+
+  it("changes once Done starts to fade, and not before", () => {
+    const done: PillInput = { ...base, status: "done", endedAt: 40_000, doneSince: 43_000 };
+    assert.equal(pillShape(pillView(done)), pillShape(pillView({ ...done, now: done.now + DONE_SHOWN_MS - 1 })));
+    assert.equal(pillShape(pillView({ ...done, now: done.now + DONE_SHOWN_MS })), "done:fading");
+  });
+
+  it("is hidden while no pill is drawn", () => {
+    assert.equal(pillShape(pillView({ ...base, status: "idle" })), "hidden");
+  });
+});
+
+describe("the turn's time on the input card", () => {
+  it("follows a dot, as the card writes it while the agent works", () => {
+    assert.deepEqual([cardElapsed(1000, 43_000), cardElapsed(1000, 61_000)], ["· 42s", "· 1m 0s"]);
   });
 });

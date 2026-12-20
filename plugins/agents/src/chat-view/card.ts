@@ -6,7 +6,7 @@
 // completion menu is open, the menu's rows. It holds no state of its own: the view passes in what the composer and the
 // menu say and what to do when a button is pressed, a row is clicked or the menu's key is pressed.
 import { div, svg } from "gpui-kit";
-import type { Context, Element, FocusHandle } from "gpui-kit";
+import type { Context, Element, Entity, FocusHandle } from "gpui-kit";
 import { Button, Textarea, h_flex, v_flex } from "gpui-base";
 import type { TextareaState } from "gpui-base";
 import { ENTER } from "../look/motion.ts";
@@ -197,8 +197,11 @@ export type CardEnv = {
   historyKey(key: HistoryKey, cx: Context): void;
   /** What the status line says of the running sub-agents ("2 sub-agents running"); undefined while none runs. */
   running: string | undefined;
-  /** The turn's time while the agent works ("42s"); undefined otherwise or when no line says when the turn started. */
-  elapsed: string | undefined;
+  /**
+   * The turn's time after a dot while the agent works ("· 42s"), as words or as the small view that keeps it moving (see
+   * `clock-slots.ts`); undefined otherwise or when no line says when the turn started.
+   */
+  elapsed: string | Entity | undefined;
   /** "Esc interrupt" while the next Esc in the chat would interrupt the agent; undefined otherwise. */
   escHint: string | undefined;
   /** A row of the menu was clicked: its index among the rows in view. */
@@ -213,7 +216,7 @@ function stateLabel({ palette, card, status, elapsed }: CardEnv): Element {
   const mark = status === "working"
     ? svg("mods/chat-view/loader-circle.svg").id("chat-card-status-working").size(SPIN_ICON).flex_shrink_0().text_color(palette.get("working")).spin(SPIN_MS)
     : div().id(`chat-card-status-${status ?? "idle"}`).size(DOT).flex_shrink_0().rounded_full().bg(palette.get(status ?? "idle"));
-  const time = status === "working" && elapsed !== undefined ? [div().id("chat-card-elapsed").text_size(LABEL_TEXT).text_color(palette.get("muted")).child(`· ${elapsed}`)] : [];
+  const time = status === "working" && elapsed !== undefined ? [div().id("chat-card-elapsed").text_size(LABEL_TEXT).text_color(palette.get("muted")).child(elapsed)] : [];
   return h_flex().items_center().gap(6)
     .child(mark)
     .child(div().text_size(LABEL_TEXT).font_medium().text_color(palette.get(status ?? "idle")).child(card.state))

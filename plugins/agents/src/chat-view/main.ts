@@ -2,7 +2,7 @@
 // follows its transcript and draws the conversation as it grows; for any other agent it names the agent and says what
 // it can show. It never follows the focus, and its life ends with its pane.
 import { View, div, svg } from "gpui-kit";
-import type { Context, AsyncContext, Element, FocusHandle } from "gpui-kit";
+import type { Context, AsyncContext, Element, Entity, FocusHandle } from "gpui-kit";
 import { ScrollHandle, TextareaState, v_flex, h_flex } from "gpui-base";
 import { agents, appHome, exec, focused, hc, knownAgents, layoutOptions, nextCommand, notify, panes, pickFiles, props, readTextFile, run, setShared, settings, shared as sharedValue, terminals, theme, window, writeTextFile } from "herdr";
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, PULSE } from "../look/motion.ts";
@@ -34,7 +34,9 @@ import { ScrollFollow } from "./scroll.ts";
 import { ChatSession, type SessionState } from "./session.ts";
 import { shownTerminalOf } from "./shown.ts";
 import { listKeysLive, MAIN_ENTRY, pressKeyedList, runningLabel, type ListKey } from "./subagent-keys.ts";
-import { conversationEndSpacer, DONE_SHOWN_MS, doneSeenAt, ESC_HINT, pillView, runningTime, type PillView } from "./running-pill.ts";
+import { cardElapsed, conversationEndSpacer, doneSeenAt, ESC_HINT, pillShape, pillView, type PillView } from "./running-pill.ts";
+import { ClockSlots } from "./clock-slots.ts";
+import { makeClockText, type ClockEntity } from "./clock-view.ts";
 import { escapeAction, escInterrupts, sameEscPress, type EscapeNow } from "./escape-key.ts";
 import { drawPill } from "./draw-pill.ts";
 import { drawRequestCard, REQUEST_BINDINGS } from "./draw-request.ts";
@@ -58,8 +60,6 @@ const JUMP_BOTTOM = 16;
 const SCROLL_POLL_MS = 100;
 const SCROLL_AREA = "chat-scroll";
 const SUB_AGENT_AREA = "chat-sub-agent-scroll";
-/** How often the time of a running sub-agent is drawn anew. */
-const SUB_AGENT_TICK_MS = 1000;
 const FINDING_SUB_AGENT = "Finding the sub-agent…";
 /** A sub-agent's turns are drawn in place, with no entrance. */
 const NOTHING_ENTERS: ReadonlySet<string> = new Set();
@@ -303,12 +303,14 @@ export default class ChatView extends View {
   private subScroll: ScrollHandle | undefined;
   /** How many turns of the sub-agent shown were drawn, so the view follows its newest row as it grows. */
   private subTurns = -1;
-  /** When the time of a running sub-agent was last drawn. */
-  private subTick = 0;
-  /** The agent's status at the last tick, the moment the chat saw its turn end, and the pill's last redraw; see `watchPill`. */
+  /** The agent's status at the last tick, the moment the chat saw its turn end, and what the pill drew; see `watchPill`. */
   private pillStatus: Status | undefined;
   private doneSince: number | undefined;
-  private pillTick = 0;
+  private pillDrawn = "hidden";
+  /** The small views of the words that move with the clock: the turn's time and the running sub-agents' times. */
+  private readonly clocks = new ClockSlots<ClockEntity>();
+  /** The layout's options in Settings > Look, read once at the start of each draw. */
+  private options: Readonly<Record<string, boolean | string>> = {};
   /** When the chat last took an Esc, so one press that reaches it twice acts once; see `keyDown`. */
   private lastEscAt: number | undefined;
   /** Reads what the agent waits for and answers it; see `watchRequest`. */
@@ -327,6 +329,8 @@ export default class ChatView extends View {
   private requestSending = false;
   /** Why the last answer did not go out; undefined when it did. */
   private requestNote: string | undefined;
+  /** Whether the chat already asked for the draw its due session recheck needs. */
+  private recheckAsked = false;
 
   override init(_props: unknown, cx: AsyncContext): void {
     this.asyncContext = cx;
@@ -387,11 +391,25 @@ export default class ChatView extends View {
       this.watchPinned();
       this.watchPending(cx);
       this.watchPlaceholder(cx);
-      this.watchSubAgents(cx);
       this.watchPill(cx);
+      this.settleClocks(cx);
+      this.watchRecheck(cx);
       this.watchRequest(cx);
       this.watchFocus();
     });
+  }
+
+  /**
+   * Draws the chat once the session's recheck is due: the chat no longer draws each second while the agent works.
+   *
+   * @param {AsyncContext} cx - The view's context, asked for a draw.
+   * @returns {void}
+   */
+  private watchRecheck(cx: AsyncContext): void {
+    const due = !this.hidden && this.session?.recheckDue() === true;
+    // Once per recheck: a copy Herdr does not draw while it is off screen would otherwise ask ten times a second.
+    if (due && !this.recheckAsked) cx.notify();
+    this.recheckAsked = due;
   }
 
   /**
@@ -464,6 +482,7 @@ export default class ChatView extends View {
     this.field?.release();
     this.ownField?.release();
     this.menuFocus?.release();
+    this.clocks.clear();
   }
 
   /**
@@ -915,6 +934,7 @@ export default class ChatView extends View {
 
   render(): Element {
     if (this.host) return div().id("chat-host").size_full();
+    this.options = layoutOptions();
     const palette = new Palette(theme());
     this.readBranch();
     const live = liveTerminals();
@@ -927,6 +947,9 @@ export default class ChatView extends View {
     this.cardAgent = programOf(live.find(row => row.address === shown?.terminal) ?? { address: "" })?.name ?? "the agent";
     const view: SessionState = this.session?.state() ?? { kind: "no-conversation" };
     this.zoom = Number(settings()["zoom"] ?? 1) || 1;
+    this.clocks.begin();
+    const content = this.content(view, chat, palette);
+    this.clocks.end();
     return v_flex().id("chat-root").size_full().bg(palette.get("background")).text_color(palette.get("foreground"))
       .on_size_change((_size, cx) => this.reveal(cx))
       .on_key_down((event, cx) => this.keyDown(event.keystroke, cx))
@@ -939,7 +962,7 @@ export default class ChatView extends View {
         v_flex().id("chat-content").flex_1().min_h(0).relative()
           .opacity(this.entered ? 1 : 0).top(this.entered ? 0 : ENTER_RISE)
           .transition("opacity", ENTER).transition("top", ENTER)
-          .child(this.content(view, chat, palette)),
+          .child(content),
       );
   }
 
@@ -955,9 +978,9 @@ export default class ChatView extends View {
       .child(v_flex().w_full().max_w(this.columnWidth()).items_center().gap(10).children(rows));
   }
 
-  /** The chat column's largest width; read while drawing, so Herdr draws the chat again when the person changes it in Settings > Look. */
+  /** The chat column's largest width, from the options read at the start of the draw. */
   private columnWidth(): ColumnWidth {
-    return columnWidth(chatWidth(layoutOptions()));
+    return columnWidth(chatWidth(this.options));
   }
 
   private wording(view: SessionState, chat: ChatState): { headline: string; hint: string | undefined } {
@@ -988,7 +1011,7 @@ export default class ChatView extends View {
         cx.notify();
       },
     };
-    const turns = this.rowModel.of(view.turns, toolCallsShown(layoutOptions())).map(turn => drawTurn(env, turn));
+    const turns = this.rowModel.of(view.turns, toolCallsShown(this.options)).map(turn => drawTurn(env, turn));
     const pending = this.pendingOf(view);
     this.pendingDrawn = pending.length;
     pending.forEach(message => turns.push(drawPending(env, message)));
@@ -1050,9 +1073,10 @@ export default class ChatView extends View {
     return {
       palette,
       width,
-      look: conversationLook(layoutOptions()),
+      look: conversationLook(this.options),
       mono: String(settings()["font_family"] ?? ""),
       now: Date.now(),
+      ticking: (key, read) => this.ticking(key, read),
       live: callId => this.session?.subAgentLive(callId),
       choose: (callId, cx) => this.choose(callId, cx),
     };
@@ -1202,31 +1226,52 @@ export default class ChatView extends View {
   }
 
   /**
-   * Notes when the agent's turn ends, so the pill says Done for a few seconds, and draws the chat anew each second
-   * while the pill shows, so its time moves and it fades on time.
+   * Notes when the agent's turn ends, so the pill says Done for a few seconds, and draws the chat anew only when the status
+   * changed or what the pill draws did: Done fading out on time. The pill draws no time, and the card's and the sub-agents'
+   * times move in small views of their own (see `settleClocks`), so a tick that moves only the clock draws nothing.
    */
   private watchPill(cx: AsyncContext): void {
     const terminal = this.targetTerminal();
     const status = terminal === undefined ? undefined : statusOfTerminal(terminal, statusLists());
-    const now = Date.now();
-    const since = doneSeenAt({ before: this.pillStatus, now: status, at: now, since: this.doneSince });
+    const since = doneSeenAt({ before: this.pillStatus, now: status, at: Date.now(), since: this.doneSince });
     const changed = status !== this.pillStatus || since !== this.doneSince;
     this.pillStatus = status;
     this.doneSince = since;
-    const showing = status === "working" || status === "blocked" || (since !== undefined && now - since <= DONE_SHOWN_MS + SUB_AGENT_TICK_MS);
-    if (this.hidden || (!changed && (!showing || now - this.pillTick < SUB_AGENT_TICK_MS))) return;
-    this.pillTick = now;
-    cx.notify();
+    const state = this.session?.state();
+    const drawn = state?.kind === "conversation" ? pillShape(this.pill(state)) : "hidden";
+    if (!changed && drawn === this.pillDrawn) return;
+    this.pillDrawn = drawn;
+    if (!this.hidden) cx.notify();
   }
 
-  /** Draws the chat anew each second while a sub-agent runs, so its time moves. */
-  private watchSubAgents(cx: AsyncContext): void {
-    if (this.hidden || this.session?.state().kind !== "conversation") return;
-    const now = Date.now();
-    if (now - this.subTick < SUB_AGENT_TICK_MS) return;
-    if (!(this.session?.subAgents().some(agent => agent.state === "running") ?? false)) return;
-    this.subTick = now;
-    cx.notify();
+  /**
+   * What a draw mounts where words move with the clock: the place's small view once the timer made it, else the words now.
+   *
+   * @param {string} key - The place, unique in one draw.
+   * @param {() => string} read - The place's words now.
+   */
+  private ticking(key: string, read: () => string): Entity | string {
+    const slot = this.clocks.slot(key, read);
+    return typeof slot === "string" ? slot : slot.entity;
+  }
+
+  /**
+   * The turn's time after a dot, as the card writes it while the agent works ("· 42s"): its small view, or the words.
+   *
+   * @param {number | null} startedAt - When the newest turn started; null when no line of it says.
+   * @returns {Entity | string | undefined} Undefined while no line says when the turn started.
+   */
+  private turnElapsed(startedAt: number | null): Entity | string | undefined {
+    if (startedAt === null) return undefined;
+    return this.ticking("card-elapsed", () => cardElapsed(startedAt, Date.now()));
+  }
+
+  /**
+   * Makes the small views the last draw asked for and releases those it no longer did, from the timer, where Herdr allows
+   * that; a view made draws the chat once more, so it is mounted in place of the words.
+   */
+  private settleClocks(cx: AsyncContext): void {
+    if (this.clocks.settle((_key, read) => makeClockText(cx, read))) cx.notify();
   }
 
   /**
@@ -1241,7 +1286,7 @@ export default class ChatView extends View {
     const area = v_flex().id(SUB_AGENT_AREA).size_full().items_center().px(SIDE_PADDING).pt(SPACE.large).pb(SPACE.medium).gap(SPACE.section).overflow_y_scrollbar();
     const tracked = this.subScroll === undefined ? area : area.track_scroll(this.subScroll);
     const pinned = this.pinned !== undefined;
-    const parts = subAgentViewParts({ place: subAgentPlace(layoutOptions()), pinned, terminalKnown: this.terminal !== undefined });
+    const parts = subAgentViewParts({ place: subAgentPlace(this.options), pinned, terminalKnown: this.terminal !== undefined });
     const header = drawSubAgentHeader(subAgents, {
       back: pinned ? undefined : cx => this.choose(undefined, cx),
       openInPane: parts.openInPane ? () => this.openInPane(agent.callId) : undefined,
@@ -1363,7 +1408,7 @@ export default class ChatView extends View {
         historyKeys: historyKeysLive({ menuOpen, listKeys, text: field.value(), browse: terminal === undefined ? undefined : this.browsing.get(terminal) }),
         historyKey: (key, cx) => this.pressHistory(key, cx),
         running: runningLabel(this.runningSubAgents()),
-        elapsed: status === "working" ? runningTime({ startedAt: view.turns.at(-1)?.startedAt ?? null, now: Date.now() }) : undefined,
+        elapsed: status === "working" ? this.turnElapsed(view.turns.at(-1)?.startedAt ?? null) : undefined,
         escHint: escInterrupts(this.escapeNow(status)) ? ESC_HINT : undefined,
         pickRow: (index, cx) => this.pickRow(index, cx),
       }),
