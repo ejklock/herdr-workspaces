@@ -252,3 +252,42 @@ describe("claudeCodeRequestKeys", () => {
     assert.equal(claudeCodeRequestKeys({ ...many, cursor: undefined }, { kind: "choose", option: 10 }), undefined, "no highlight to count from");
   });
 });
+
+describe("readClaudeCodeRequest: a dialog that names a key per choice", () => {
+  const request = (): AgentRequest => must("request-auto-check-0-open.txt");
+
+  it("reads the auto mode check as a permission whose options are its key hints, without Esc", () => {
+    const shown = request();
+    assert.equal(shown.kind, "permission");
+    assert.equal(shown.kind === "permission" ? shown.title : undefined, "Auto mode can't check actions in this session");
+    assert.deepEqual(shown.options.map(row => row.label), ["stay in auto mode", "leave for accept edits mode and stop"]);
+  });
+
+  it("answers each option with the key its hint names", () => {
+    assert.deepEqual(claudeCodeRequestKeys(request(), { kind: "choose", option: 0 }), [{ keys: ["enter"] }]);
+    assert.deepEqual(claudeCodeRequestKeys(request(), { kind: "choose", option: 1 }), [{ keys: ["shift+tab"] }]);
+    assert.equal(claudeCodeRequestKeys(request(), { kind: "choose", option: 2 }), undefined);
+  });
+});
+
+describe("readClaudeCodeRequest: a long question", () => {
+  it("reads the question without the bar drawn before it, and finds its tab by the open call", () => {
+    const text = "Question number 1: which option fits the release plan for the long-running migration of the workspace store?";
+    const shown = must("request-questions-long-0-open.txt", openCall("AskUserQuestion", { questions: [{ question: "other" }, { question: text }] }));
+    assert.equal(shown.kind, "question");
+    assert.equal(shown.kind === "question" ? shown.text : undefined, text);
+    assert.equal(shown.kind === "question" ? shown.tab : undefined, 1);
+  });
+});
+
+describe("readClaudeCodeRequest: a dialog with no numbered options that is no keyed choice", () => {
+  it("reads no request over a picker whose options carry the arrow but no numbers, though its hint names a key", () => {
+    assert.equal(read("theme-overlay.txt"), undefined);
+    assert.equal(read("trust-dialog.txt"), undefined);
+  });
+
+  it("reads no request when the hint line names only Esc", () => {
+    const rule = "─".repeat(40);
+    assert.equal(readClaudeCodeRequest(["", rule, "  Something happened", "  It has no choices", "", "  esc to cancel"].join("\n"), []), undefined);
+  });
+});
