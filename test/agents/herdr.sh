@@ -1741,6 +1741,10 @@ TRAIL_SECONDS=$(awk -v ms="$(($(now_ms) - PRESSED_AT))" 'BEGIN { printf "%.1f", 
 echo "transcript: Send anyway over a draft with an empty last line took $TRAIL_SECONDS s and put one user line, the message not joined to the draft's word: $(node -p 'JSON.stringify(process.argv[1])' "$TRAIL_JOINED")"
 wait_for "Claude Code's reply to the message sent over the empty last line" 120 reply_count_above "$SECOND" "$REPLIES_BEFORE"
 wait_for "Claude Code's prompt to be free after Send anyway over an empty last line" 10 prompt_is "$CLAUDE_T" '{"kind":"empty"}' || { echo "the prompt of $CLAUDE_T is not free after Send anyway over an empty last line: $(prompt_reading "$CLAUDE_T")" >&2; exit 1; }
+# Within the 30 s a message that never lands stays drawn: the message sent over the draft shows once, in the person
+# message that holds the draft, and no copy with "Sending…" under it follows the reply.
+settled_shot "$SHOTS/claude-chat-sent-over.png"
+echo "shot: claude-chat-sent-over.png ($(( ($(now_ms) - PRESSED_AT) / 1000 )) s after Send anyway, under the 30 s a message that never lands stays drawn)"
 }
 
 # --- Attaching a file. The "Attach files" button is pressed (by its name in the accessibility tree, else clicked where the

@@ -243,6 +243,54 @@ describe("a message sent with files", () => {
   });
 });
 
+describe("a message sent over a draft the terminal's prompt held", () => {
+  const over = (text: string, files: string[] = []): { text: string; files: string[]; at: number; overDraft: boolean } => ({ ...sent(text, AT, files), overDraft: true });
+
+  it("lands on the person message that holds the draft, a line break and the message", () => {
+    const pending = new PendingMessages();
+    pending.record(T, over("Sent from the card over an empty last line."), shown([]));
+    const landed = [turn("t1", "hello\n\nSent from the card over an empty last line.", AT + 10)];
+    assert.deepEqual(pending.current(T, shown(landed), AT + 20), []);
+  });
+
+  it("lands after a draft of two lines", () => {
+    const pending = new PendingMessages();
+    pending.record(T, over("Sent from the card over two lines."), shown([]));
+    const landed = [turn("t1", "first\nsecond\nSent from the card over two lines.", AT + 10)];
+    assert.deepEqual(pending.current(T, shown(landed), AT + 20), []);
+  });
+
+  it("lands on the message alone, when the prompt was cleared before it went", () => {
+    const pending = new PendingMessages();
+    pending.record(T, over("hi"), shown([]));
+    assert.deepEqual(pending.current(T, shown([turn("t1", "hi", AT + 10)]), AT + 20), []);
+  });
+
+  it("lands with its files after the draft", () => {
+    const pending = new PendingMessages();
+    pending.record(T, over("Look", ["a.txt"]), shown([]));
+    assert.deepEqual(pending.current(T, shown([turn("t1", "hello\nLook\n\n/f/a.txt", AT + 10)]), AT + 20), []);
+  });
+
+  it("stays when the message is joined to the draft's last word, not after a line break", () => {
+    const pending = new PendingMessages();
+    pending.record(T, over("hi"), shown([]));
+    assert.deepEqual(texts(pending.current(T, shown([turn("t1", "hellohi", AT + 10)]), AT + 20)), ["hi"]);
+  });
+
+  it("stays when the person message only holds the message in its middle", () => {
+    const pending = new PendingMessages();
+    pending.record(T, over("hi"), shown([]));
+    assert.deepEqual(texts(pending.current(T, shown([turn("t1", "hello\nhi\nmore", AT + 10)]), AT + 20)), ["hi"]);
+  });
+
+  it("is told apart from a message sent alone, which never lands on a draft before it", () => {
+    const pending = new PendingMessages();
+    pending.record(T, sent("hi"), shown([]));
+    assert.deepEqual(texts(pending.current(T, shown([turn("t1", "hello\nhi", AT + 10)]), AT + 20)), ["hi"]);
+  });
+});
+
 describe("how long a message is kept", () => {
   it("is 30 s from its own press: shown at 29.9 s, dropped at 30 s", () => {
     const pending = new PendingMessages();
