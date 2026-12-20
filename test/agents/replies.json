@@ -151,7 +151,7 @@
         {
           "name": "Bash",
           "arguments": {
-            "command": "sleep 15 && cat -n /work/notes.txt && ls -la /work",
+            "command": "sleep 15 && cat -n /work/notes.txt && ls -la /work && grep -c count /work/notes.txt && wc -l /work/notes.txt && head -n 2 /work/notes.txt",
             "description": "Show notes.txt and the folder"
           }
         }

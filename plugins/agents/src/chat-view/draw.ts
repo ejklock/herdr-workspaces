@@ -23,6 +23,8 @@ import { INDENT as RESULT_IMAGE_INDENT, RAN, TOOL_TEXT, drawEdit, drawToolCall }
 import { drawSubAgentRow, type SubAgentEnv } from "./draw-subagents.ts";
 import { drawRequestRow } from "./draw-request-row.ts";
 import { accentBubble, drawCardsEdit, drawCardsToolCall, groupCard } from "./draw-cards.ts";
+import { fenceBlock } from "./draw-shell.ts";
+import { shellFences } from "./shell-syntax.ts";
 import type { ConversationLook } from "./conversation-look.ts";
 import type { ColumnWidth } from "./chat-width.ts";
 
@@ -235,8 +237,12 @@ export function drawQueued(env: QueueEnv, rows: readonly QueuedRow[]): Element[]
   ];
 }
 
-function agentText(row: AgentTextRow): Element {
-  return TextView.markdown(`text-${row.id}`, row.markdown).raw_html(false).w_full().text_size(BODY_TEXT).selectable(true);
+function agentText(env: DrawEnv, row: AgentTextRow): Element {
+  const parts = shellFences(row.markdown);
+  const drawn = parts.map((part, index) => part.kind === "shell"
+    ? fenceBlock(env, `text-${row.id}-shell-${index}`, part)
+    : TextView.markdown(`text-${row.id}${index === 0 ? "" : `-${index}`}`, part.text).raw_html(false).w_full().text_size(BODY_TEXT).selectable(true));
+  return drawn.length === 1 && parts[0]?.kind === "markdown" ? (drawn[0] as Element) : v_flex().w_full().gap(SPACE.small).children(drawn);
 }
 
 function notice(env: DrawEnv, row: NoticeRow): Element {
@@ -329,7 +335,7 @@ function draw(env: DrawEnv, row: ChatRow | FoldedRow): Element {
     case "person":
       return person(env, row);
     case "agent-text":
-      return agentText(row);
+      return agentText(env, row);
     case "tool-group":
       return toolGroup(env, row);
     case "edit":
