@@ -75,7 +75,7 @@ Settings > Look lists the layout's own options under "Workspaces options":
 | Option | Choices |
 | --- | --- |
 | Conversation look | Terminal (default), as the agent's terminal draws it; Cards, in rounded cards |
-| Chat width | Small (600 px), Medium (default, 760 px), Full (the pane's width) |
+| Chat width | Small (600 px), Medium (default, 960 px), Full (the pane's width) |
 | Sub-agents | In the chat (default), above the input card; In place of the pane, with no input card and the list at the foot |
 | Tool calls | Automatic (default): open while the agent works, folded under "Worked for…" once done; Open: every group stays open and in sight; Closed: each group is one line until clicked |
 | Agent cards | Orb and live line (default); Activity cards. The card style row of the sidebar's Agents menu opens Settings > Look here |

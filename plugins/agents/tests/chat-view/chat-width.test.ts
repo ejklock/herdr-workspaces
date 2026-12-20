@@ -44,8 +44,9 @@ describe("the chat's width", () => {
 });
 
 describe("the column a width draws", () => {
-  it("keeps medium at the 760 px reading column the chat always drew", () => {
-    assert.equal(columnWidth("medium"), 760);
+  it("draws medium at 960 px, well wider than small's 600 px", () => {
+    assert.equal(columnWidth("medium"), 960);
+    assert.equal(columnWidth("small"), 600);
   });
 
   it("draws small as a narrower centered column", () => {
