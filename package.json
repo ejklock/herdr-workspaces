@@ -45,6 +45,7 @@
     "build/agents/mods/chat/",
     "build/agents/mods/chat-view/",
     "build/agents/mods/usage/",
+    "build/agents/mods/pane-header/",
     "build/agents/helper/manifest.json",
     "build/agents/helper/*/reader-helper",
     "build/agents/helper/*/reader-helper.exe",
