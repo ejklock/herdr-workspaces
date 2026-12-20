@@ -21,7 +21,7 @@ All product code moves under a root `src/` as private workspace packages, so sha
 
 ### Decision
 
-- 2026-12-20 (session, cheap) the move is a rename-only change, so every file keeps 100% similarity and `git log --follow` passes through it; path edits touch only files that do not move.
+- 2026-12-20 (session, cheap) the move is a rename: a moved file changes only where a relative path climbs out of its plugin (to `build/`, `bin/plugin/` or `layouts/`), which gains one `../` in the same commit, so every commit builds and each moved file stays far above git's rename threshold, letting `git log --follow` pass through it. Other path edits touch only files that do not move. Not taken: a rename-only commit followed by a path-fix commit (the first would not build, which breaks bisect).
 - 2026-12-20 (session, cheap) the move runs after issue 0050 S1 has merged and while issue 0039 S1 is not in flight, alone in its wave. Not taken: retargeting issue 0050 S1 to `src/plugins/workspaces` while it is in a worktree (its proof would no longer hold).
 
 ### Acceptance
