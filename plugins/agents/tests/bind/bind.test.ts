@@ -90,6 +90,38 @@ describe("binding a terminal to its Claude Code session", () => {
     assert.deepEqual([before, after, asked.length], [bound(SESSION), bound(NEXT_SESSION), 2]);
   });
 
+  it("asks again once a session answer is 20 seconds old though the pid and turn are the same: /resume or a fork in a long turn", async () => {
+    let id = SESSION;
+    let clock = 1_000;
+    const { runners, asked } = fakeRunners(() => bindAnswer(id));
+    const binder = new TerminalBinder(runners, () => clock);
+    const first = await binder.bindTerminal(claude(4242, 3));
+    id = NEXT_SESSION;
+    clock += 20_000 - 1;
+    const justBefore = await binder.bindTerminal(claude(4242, 3));
+    clock += 1;
+    const after = await binder.bindTerminal(claude(4242, 3));
+    assert.deepEqual([first, justBefore, after, asked.length], [bound(SESSION), bound(SESSION), bound(NEXT_SESSION), 2]);
+  });
+
+  it("asks the helper again at the chat's 30 s recheck even when the asks take time, so the recheck is not answered from memory", async () => {
+    let id = SESSION;
+    let clock = 0;
+    // Each ask takes 50 ms, as `hc get` and the helper do: the first answer lands at 100 ms, the recheck reaches the
+    // binder 50 ms after its 30 s mark.
+    const { runners, asked } = fakeRunners(() => {
+      clock += 50;
+      return bindAnswer(id);
+    });
+    const binder = new TerminalBinder(runners, () => clock);
+    clock = 50;
+    const first = await binder.bindTerminal(claude(4242, 3));
+    id = NEXT_SESSION;
+    clock = 30_050;
+    const recheck = await binder.bindTerminal(claude(4242, 3));
+    assert.deepEqual([first, recheck, asked.length], [bound(SESSION), bound(NEXT_SESSION), 2]);
+  });
+
   it("asks again when the foreground pid changed", async () => {
     const { runners, asked } = fakeRunners(bindAnswer());
     const binder = new TerminalBinder(runners);
@@ -362,15 +394,6 @@ describe("asking again after a temporary failure", () => {
       assert.deepEqual([first.kind, justBefore, askedBefore, justAfter, asked.length], ["cant-tell", first, 1, bound(), 2]);
     });
   }
-
-  it("keeps a bound answer however long it is since, until the pid or turn changes", async () => {
-    let clock = 0;
-    const { runners, asked } = fakeRunners(bindAnswer());
-    const binder = new TerminalBinder(runners, () => clock);
-    await binder.bindTerminal(claude(4242, 3));
-    clock += 3_600_000;
-    assert.deepEqual([await binder.bindTerminal(claude(4242, 3)), asked.length], [bound(), 1]);
-  });
 
   it("keeps the helper's own can't tell until the next turn, however long it is since", async () => {
     let clock = 0;

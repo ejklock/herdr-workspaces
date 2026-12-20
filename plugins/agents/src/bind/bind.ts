@@ -36,8 +36,15 @@ const isWholePid = (pid: number): boolean => Number.isInteger(pid) && pid >= 1 &
 const RETRY_AFTER_MS = 10_000;
 
 /**
- * An answer, and how long it is answered again from memory: until the pid or turn changes for a session or the
- * helper's own "can't tell", not at all for a session with no transcript yet.
+ * How long a session is answered again from memory on the same pid and turn. Claude Code can move to another session
+ * in the same process without a turn ending (`/resume`, a fork, `/clear` while a background command keeps the agent
+ * working), so a kept session is asked about again after this long.
+ */
+const SESSION_KEPT_MS = 20_000;
+
+/**
+ * An answer, and how long it is answered again from memory: 20 seconds for a session, until the pid or turn changes
+ * for the helper's own "can't tell", not at all for a session with no transcript yet.
  */
 type Answer = { binding: Binding; keptForMs: number };
 
@@ -78,7 +85,7 @@ const isTranscriptOf = (sessionId: string, path: string, system: MachineSystem |
  *
  * @param {string} stdout - The two lines the helper printed: the session id, then the transcript's path.
  * @param {MachineSystem | undefined} system - The system of the machine the helper ran on, when it is known.
- * @returns {Answer} Bound when the answer is exactly those two lines and they agree, and lasting; can't tell, lasting,
+ * @returns {Answer} Bound when the answer is exactly those two lines and they agree, kept 20 s; can't tell, lasting,
  *   when the helper says so; can't tell with the session id, asked again at the next ask, when the helper says that
  *   session has no transcript yet; any other answer is a temporary can't tell that says why.
  */
@@ -97,7 +104,7 @@ function answerOf(stdout: string, system: MachineSystem | undefined): Answer {
  *
  * @param {string[]} lines - The answer's lines: the session id, then the transcript's path.
  * @param {MachineSystem | undefined} system - The system of the machine the helper ran on, when it is known.
- * @returns {Answer} Bound, lasting, when there are exactly those two lines and they agree; otherwise a temporary
+ * @returns {Answer} Bound, kept 20 s, when there are exactly those two lines and they agree; otherwise a temporary
  *   can't tell that says the answer was malformed.
  */
 function boundOf(lines: string[], system: MachineSystem | undefined): Answer {
@@ -105,7 +112,7 @@ function boundOf(lines: string[], system: MachineSystem | undefined): Answer {
   if (lines.length !== 2 || sessionId === undefined || transcript === undefined || !SESSION_ID.test(sessionId) || !isTranscriptOf(sessionId, transcript, system)) {
     return temporary("the helper's answer was not a session id and the path of its transcript");
   }
-  return { binding: { kind: "bound", agent: "claude-code", sessionId, transcript }, keptForMs: LASTING };
+  return { binding: { kind: "bound", agent: "claude-code", sessionId, transcript }, keptForMs: SESSION_KEPT_MS };
 }
 
 /**
@@ -153,8 +160,8 @@ export class TerminalBinder {
   /**
    * The session and transcript of the terminal's Claude Code. The helper is asked once for a foreground pid and turn,
    * however many times this is called, and again when either changes: a higher turn is how a cleared conversation,
-   * which starts a new session in the same process, is found. A session, and the helper's own "can't tell", are kept
-   * until then. A session whose transcript is not written yet is not kept: every call asks the helper again, so the
+   * which starts a new session in the same process, is found. The helper's own "can't tell" is kept until then; a
+   * session is kept for 20 seconds, less than the chat's 30 s recheck so that recheck always reaches the helper, since the process can move to another session within one turn. A session whose transcript is not written yet is not kept: every call asks the helper again, so the
    * caller's own pace sets how soon the transcript is found. A failure that may pass (no helper on the machine,
    * an unreachable machine, a helper that exited non-zero, an answer that is no binding) is kept for 10 seconds only,
    * so a caller that polls asks a failing machine at most once in that time.

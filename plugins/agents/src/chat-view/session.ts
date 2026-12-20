@@ -88,6 +88,13 @@ const FAILURE_SHOWN_AFTER_MS = 3_000;
 /** How long a terminal the binder could not place waits before it is asked again. */
 const REBIND_AFTER_MS = 10_000;
 
+/**
+ * How long the shown terminal goes without being asked about on one turn. Herdr counts a turn only when one ends, and
+ * the agent can move to another session within a turn (`/resume`, a fork, `/clear` while a background command keeps
+ * it working); asking again this often finds the new session's transcript.
+ */
+const RECHECK_AFTER_MS = 30_000;
+
 const CANT_TELL_HEADLINE = "Can't tell which conversation this is";
 const NO_CONVERSATION_HEADLINE = "No conversation to show";
 
@@ -136,7 +143,7 @@ const heardOpen = (answer: OpenAnswer): Heard => (answer.kind === "lines" ? { ki
 /**
  * The conversation of one terminal at a time: `observe` it from each frame, and draw `state()`.
  *
- * The session asks `hc get` for the terminal only when it is first shown and when its turn changes, however often
+ * The session asks `hc get` for the terminal when it is first shown, when its turn changes, and at its next draw once 30 s have passed on one turn, however often
  * `observe` is called, binds it, opens one follower on the transcript the binding names and feeds the follower's
  * answers to the conversation. Everything it starts ends when the chat hides, another terminal is shown or the
  * terminal closes. `commands` and `files` tell the composer's menu what the agent offers, and `folder` tells the card
@@ -154,6 +161,8 @@ export class ChatSession {
   private shown: ShownTerminal | undefined;
   private adapter: SessionAdapter | undefined;
   private refreshedTurn: number | undefined;
+  /** When the terminal was last asked about, by the session's clock. */
+  private refreshedAt = 0;
   private described: { foreground: Foreground; turn: number } | undefined;
   private sessionId: string | undefined;
   /** The transcript the terminal's binding names, which tells the agent's config root. */
@@ -180,7 +189,7 @@ export class ChatSession {
   /**
    * Tells the session which terminal the chat shows. Cheap and idempotent: a frame may call it every time it draws.
    * A terminal that is not the one shown before, or whose program changed, replaces the earlier one and ends its
-   * follower; a Claude Code terminal whose turn differs from the last one asked about is asked about again. It never
+   * follower; a Claude Code terminal whose turn differs from the last one asked about, or that was last asked about 30 seconds ago or more, is asked about again at that draw. It never
    * calls `changed`, so it is safe to call while drawing.
    *
    * @param {Observation} observation - The terminal shown, if any, and the address of every terminal that exists.
@@ -198,8 +207,10 @@ export class ChatSession {
       this.finding = this.adapter !== undefined;
     }
     this.shown = next;
-    if (this.adapter !== undefined && this.refreshedTurn !== next.turn) {
+    const now = this.deps.clock.now();
+    if (this.adapter !== undefined && (this.refreshedTurn !== next.turn || now - this.refreshedAt >= RECHECK_AFTER_MS)) {
       this.refreshedTurn = next.turn;
+      this.refreshedAt = now;
       void this.refresh();
     }
   }
