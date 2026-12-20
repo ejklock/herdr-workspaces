@@ -1131,3 +1131,62 @@ describe("the adapter on what the real helper delivers", { skip: skipReason() },
     follower.close();
   });
 });
+
+describe("the sub-agents a turn starts, in the transcript Claude Code wrote for three of them", () => {
+  /** What the view of each sub-agent call says, by its call id, after the lines of `lines`. */
+  const agentsAfter = (lines: readonly FollowLine[]) => {
+    const source = new ClaudeCodeConversation();
+    source.reset(lines);
+    return source.turns().flatMap(turn => turn.items).flatMap(item => (item.kind === "tool-call" && item.view.kind === "agent" ? [{ callId: item.callId, ...item.view }] : []));
+  };
+  const all = fixtureLines("harness-subagents.jsonl");
+  /** The fixture's lines up to the first one that holds `text`, which is left out. */
+  const before = (text: string): FollowLine[] => all.slice(0, all.findIndex(line => line.text.includes(text)));
+
+  it("reads each Agent call as a sub-agent with its type, task, way of running, agent id, state and tool count once it ended", () => {
+    assert.deepEqual(agentsAfter(all), [
+      { callId: "toolu_mock_1", kind: "agent", agentType: "general-purpose", task: "Count the lines", background: false, agentId: "a796e7e0ec19a7c9c", state: "done", toolUses: 1, durationMs: 147, summary: "The quick helper counted its lines: quick-helper-ok." },
+      { callId: "toolu_mock_2", kind: "agent", agentType: "Explore", task: "Wait for a while", background: false, agentId: "ac76b39b71e01fa72", state: "done", toolUses: 1, durationMs: 10109, summary: "The slow helper waited: slow-helper-ok." },
+      { callId: "toolu_mock_3", kind: "agent", agentType: "general-purpose", task: "Wait in the background", background: true, agentId: "ae9e21d4d65dacae9", state: "done", toolUses: 1, durationMs: 20097, summary: "The background helper waited: background-helper-ok." },
+    ]);
+  });
+
+  it("keeps a waited-for sub-agent running with no agent id until its tool result comes", () => {
+    const states = agentsAfter(before('"tool_use_id":"toolu_mock_1"')).map(({ callId, state, agentId }) => [callId, state, agentId]);
+    assert.deepEqual(states, [
+      ["toolu_mock_1", "running", null],
+      ["toolu_mock_2", "running", null],
+      ["toolu_mock_3", "running", "ae9e21d4d65dacae9"],
+    ]);
+  });
+
+  it("keeps a background sub-agent running, with the agent id its launch gave, until the notification that it ended", () => {
+    const background = agentsAfter(before("<task-notification>")).find(view => view.callId === "toolu_mock_3");
+    assert.deepEqual(background, { callId: "toolu_mock_3", kind: "agent", agentType: "general-purpose", task: "Wait in the background", background: true, agentId: "ae9e21d4d65dacae9", state: "running", toolUses: null, durationMs: null, summary: null });
+  });
+
+  it("ends a background sub-agent as failed when the notification says it did not complete, and ignores one for another call", () => {
+    const notified = (status: string, call: string) =>
+      all.map(line => ({ ...line, text: line.text.includes("<task-notification>") ? line.text.replace("<status>completed</status>", `<status>${status}</status>`).replace("<tool-use-id>toolu_mock_3</tool-use-id>", `<tool-use-id>${call}</tool-use-id>`) : line.text }));
+    assert.equal(agentsAfter(notified("killed", "toolu_mock_3")).find(view => view.callId === "toolu_mock_3")?.state, "failed");
+    assert.equal(agentsAfter(notified("completed", "toolu_other")).find(view => view.callId === "toolu_mock_3")?.state, "running");
+  });
+
+  it("reads a sub-agent call whose tool result is an error as failed", () => {
+    const failed = all.map(line => ({ ...line, text: line.text.includes('"tool_use_id":"toolu_mock_2"') ? line.text.replace('"is_error":false', '"is_error":true').replace('"type":"tool_result",', '"type":"tool_result","is_error":true,') : line.text }));
+    assert.equal(agentsAfter(failed).find(view => view.callId === "toolu_mock_2")?.state, "failed");
+  });
+
+  it("draws nothing of a sub-agent's own transcript as the session's conversation", () => {
+    const source = new ClaudeCodeConversation();
+    source.reset(fixtureLines("harness-subagent.jsonl"));
+    assert.deepEqual(source.turns(), []);
+  });
+
+  it("draws a sub-agent's own transcript when told it is one: the prompt it was given, its tool call and its answer", () => {
+    const source = new ClaudeCodeConversation({ subAgent: true });
+    source.reset(fixtureLines("harness-subagent.jsonl"));
+    assert.deepEqual(outline(source.turns()), [["person: Wait ten seconds with a shell command and tell me when you are done.", "tool: Bash", "agent: The slow helper waited: slow-helper-ok."]]);
+    assert.equal(source.turns()[0]?.finished, true);
+  });
+});

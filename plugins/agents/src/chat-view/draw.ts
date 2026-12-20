@@ -18,6 +18,7 @@ import { imageKey, type ImageState } from "./images.ts";
 import type { PendingMessage } from "./pending.ts";
 import { imageLabel, type Disclosure, type FoldedRow, type NoticeRow, type PersonRow, type ChatRow, type ToolCallRow, type ToolGroupRow, type TurnRows, type WorkedRow, type AgentTextRow } from "./rows.ts";
 import { INDENT as RESULT_IMAGE_INDENT, RAN, TOOL_TEXT, drawEdit, drawToolCall } from "./draw-tools.ts";
+import { drawSubAgentRow, type SubAgentEnv } from "./draw-subagents.ts";
 
 /** The width of the conversation: a comfortable line for reading, centered in the area with the side padding it gives. */
 export const CONTENT_WIDTH = 760;
@@ -65,6 +66,8 @@ export type DrawEnv = {
   column: number;
   columnMeasured(width: number, cx: Context): void;
   images: ImageEnv;
+  /** What a sub-agent's row asks of the view; a row drawn without it shows only what the parent's transcript says. */
+  subAgents?: SubAgentEnv;
 };
 
 /** What the drawing asks of the view about the conversation's images. */
@@ -305,6 +308,8 @@ function draw(env: DrawEnv, row: ChatRow | FoldedRow): Element {
       return worked(env, row);
     case "notice":
       return notice(env, row);
+    case "sub-agent":
+      return drawSubAgentRow(env.subAgents ?? { palette: env.palette, mono: env.mono, now: Date.now(), live: () => undefined, choose: () => undefined }, row);
   }
 }
 

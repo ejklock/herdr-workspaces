@@ -185,6 +185,28 @@ After the attached file's reply `herdr.sh` shows how the chat draws Claude Code'
 - The "Worked for" row is found as in the longer conversation above (the first row with ink in the column 600 px from the window's left edge) and clicked (`shots/tool-views-worked.png`), then the command's group 74 px below it (`shots/tool-views-command.png`, the command with its first output lines and "… +N lines") and the Read's group 30 px below it (`shots/tool-views-open.png`). Each click must change at least 1000 pixels of the chat, or the run fails naming the row it missed.
 - The chat pane is turned back into its terminal and the window goes back to 1440x900. The window must then report `errors: []`.
 
+## The chat's sub-agents
+
+After the tool views and before the images, `herdr.sh` starts a third Claude Code in a tab of its own, turns its chat
+on and sends the `subagents` prompt of `replies.json`, whose answer starts three sub-agents at once: a quick one and one
+whose command sleeps 10 s, both waited for, and one that sleeps 20 s in the background (as `subagent-proof.sh` runs it
+headless). The chat gives its sub-agent controls names in the accessibility tree, and `atspi.py named` finds a node of
+any role by its exact name.
+
+- While the sub-agents run, the tree must hold the row of the background and the slow sub-agent ("Open sub-agent
+  <type>: <task>") and the list's entries for `main` and the quick sub-agent ("Show main", "Show <type>: <task>"), and
+  the plugin's own reader (`subagent-check.mjs`, which runs `ClaudeCodeConversation`, `ConversationRows` and
+  `listedSubAgents` on the live transcript) must find three sub-agent rows and three list entries, with the states
+  it holds then (running or ended, as the timing gives). The log says whether the slow sub-agent's row named its command ("Now Bash sleep 10") within 9 s of the
+  call; the chat can know it only through the helper's `subagents` listing, and the sub-agent may end first.
+- `shots/card-subagents-main.png` is the main conversation with the rows and the list. A click on the background
+  sub-agent's entry must show its conversation ("Back to main" and "Open in pane" in the tree,
+  `shots/card-subagent-view.png`), and Esc the main one again: its rows back in the tree and "Back to main" gone
+  (`shots/card-subagents-back.png`). The tree goes empty for some seconds at times, so each lookup waits up to 60 s.
+- The entry is clicked again and then Open in pane, which must put a second chat pane in the tab
+  (`shots/card-subagent-pane.png`). Once the turn's final text is in the transcript, `shots/card-subagents-done.png`
+  shows the ended rows with their final words, and the reader must still find the three sub-agents.
+
 ## The chat's images
 
 After the input card's checks and before the final `errors: []` check, `herdr.sh` has Claude Code read a picture and
@@ -312,8 +334,10 @@ answers it with three `Agent` tool calls in one answer: a `general-purpose` one 
 `Explore` one that runs `sleep 10`, both with `run_in_background: false`, and a `general-purpose` one that runs
 `sleep 20` with `run_in_background: true`. `serve.mjs` tells a sub-agent's request from the parent's by the task text: a
 sub-agent's conversation starts with its call's `prompt` as a user message, and no parent request holds it as one. The
-shell commands are allowed on the command line (`--allowedTools`), since the scratch settings allow only the other
-proofs'.
+shell commands are allowed on the command line (`--allowedTools`); `claude/settings.json`, which this proof copies too,
+allows the same three for the `herdr` mode's interactive Claude Code. That one is started with `--permission-mode
+acceptEdits`: in the auto mode it starts in, each sub-agent waits for a check that runs on Anthropic's servers and cannot
+pass through the fake server ("Auto mode can't check actions in this session").
 
 While Claude Code runs the script lists every file under `projects/` with its size twice a second and, at each sample,
 reads the parent's transcript (the line of each `Agent` call and of its tool result, the notification record, the

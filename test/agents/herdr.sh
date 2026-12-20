@@ -40,7 +40,9 @@
 # one user line after it once the turn ended, with its row gone. A message queued on another held turn must be listed again
 # when the chat pane is turned back to the terminal and on again (card-queued-reopened.png), and with the pane turned back to
 # the terminal it must arrive once as one user line within 15 s of the end of that turn, which `hc send` brings about, and its
-# row must be gone when the chat is on again. Before that it has Claude Code read a picture of flat colours (/work/picture.png)
+# row must be gone when the chat is on again. A third Claude Code starts three sub-agents with its chat on: the chat must
+# draw a row for each and the list under the card, a click on an entry must show that sub-agent's conversation and Esc the
+# main one, and Open in pane must add a chat pane (card-subagent*.png; see the README). Then it has Claude Code read a picture of flat colours (/work/picture.png)
 # through the fake model's Read tool, and fails unless the chat draws the result as a thumbnail, a click opens it larger in
 # place and a second click closes it (images-thumbnail.png, images-open.png, images-closed.png). Last it restarts the app
 # and logs what it restores of a chat pane, which fails nothing.
@@ -1959,6 +1961,135 @@ open_and_check tool-views-command 560 $((TOOLS_WORKED_Y + SECOND_GROUP_BELOW)) "
 open_and_check tool-views-open 560 $((TOOLS_WORKED_Y + FIRST_GROUP_BELOW)) "the read's group"
 toggle_off "$EDIT_T" "$EDIT_TAB" "$EDIT_CHAT_PANE"
 xdotool windowsize "$WINDOW" "$WINDOW_W" "$WINDOW_H"
+app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
+
+# --- The sub-agents. A third Claude Code, in a tab of its own with its chat on, runs the sub-agents prompt: three
+# sub-agents at once, a quick one and one whose command sleeps ten seconds, both waited for, and one that sleeps twenty
+# seconds in the background. While they run, the chat must draw a row for each sub-agent and the list under the card
+# (asked of the accessibility tree by the names the chat gives them), the plugin's own reader must find them in the
+# transcript (subagent-check.mjs), and the row of the slow sub-agent should name the command it runs, which the chat can
+# only know once the reader helper lists the sub-agents' files (logged; that window is ten seconds). A click on the
+# background sub-agent's entry in the list must show its conversation ("Back to main" and "Open in pane" in its header),
+# and Esc must show the main conversation again. Then Open in pane must put a second chat pane in the tab. Shots: the
+# main conversation with the list (card-subagents-main.png), the sub-agent's view (card-subagent-view.png), back on main
+# (card-subagents-back.png), the pane beside (card-subagent-pane.png) and the rows once every sub-agent ended
+# (card-subagents-done.png).
+echo "=== chat: the sub-agents of a turn"
+SUB_PROMPT=$(node -p 'require("/agents/replies.json").subagents.prompt')
+SUB_DONE=$(node -p 'require("/agents/replies.json").subagents.final')
+BACKGROUND_TASK="Wait in the background"
+
+# sub_transcript: the parent's transcript that holds the sub-agents prompt; empty while none does.
+sub_transcript() {
+  grep -rlF --include='*.jsonl' -- "$SUB_PROMPT" "$HOME/.claude/projects" 2> /dev/null | grep -v '/subagents/' | head -1 || true
+}
+
+sub_transcript_written() {
+  [ -n "$(sub_transcript)" ]
+}
+
+# slow_sub_agent_running: true once the slow sub-agent's own transcript holds its sleep call.
+slow_sub_agent_running() {
+  grep -qlF '"sleep 10"' "${SUB_FILE%.jsonl}"/subagents/agent-*.jsonl 2> /dev/null
+}
+
+# subagent_check <args...>: the plugin's own reader asked about a transcript's sub-agents (subagent-check.mjs).
+subagent_check() {
+  REPO_ROOT=/repo node --experimental-strip-types --disable-warning=ExperimentalWarning /agents/subagent-check.mjs "$@"
+}
+
+# a11y_named <name> [seconds]: true once the accessibility tree holds a node of that name. The app's tree goes empty for
+# ten seconds or so at times, so a wait is long, as card_button's is.
+a11y_named() {
+  timeout 90 python3 /agents/atspi.py named "$1" "${2:-60}"
+}
+
+# a11y_gone <name>: true while the accessibility tree holds no node of that name.
+a11y_gone() {
+  ! timeout 30 python3 /agents/atspi.py named "$1" 1 > /dev/null 2>&1
+}
+
+# two_chat_panes: true once the sub-agents tab holds two chat panes.
+two_chat_panes() {
+  [ "$(probe_now "d.panes.filter(p => p.tab === \"$SUB_TAB\" && p.mod === \"chat-view\").length")" = 2 ]
+}
+
+# a11y_click <name>: clicks the middle of the one button of that name.
+a11y_click() {
+  local box x y w h
+  box=$(card_button "$1" 30) || return 1
+  read -r x y w h <<< "$box"
+  at_chat $((x + w / 2)) $((y + h / 2))
+  xdotool click 1
+}
+
+# sub_agents_fail <message>: prints what the parent's transcript holds of its sub-agents and fails naming what did not happen.
+sub_agents_fail() {
+  echo "$1" >&2
+  [ -n "${SUB_FILE:-}" ] && subagent_check "$SUB_FILE" >&2 || true
+  ls -la "${SUB_FILE%.jsonl}/subagents" 2> /dev/null >&2 || true
+  $H shot "$SHOTS/card-subagents-failed.png" > /dev/null 2>&1 || true
+  echo "Claude Code's screen holds:" >&2
+  hc read "$SUB_T" | grep -v '^[[:space:]]*$' | tail -40 >&2
+  exit 1
+}
+
+# Claude Code 2.1.351 starts in auto mode, whose check of each sub-agent runs on Anthropic's servers and cannot pass
+# through the fake server ("Auto mode can't check actions in this session"); in accept-edits mode sub-agents run
+# without asking, and their shell commands are allowed by exact rules in claude/settings.json.
+MADE=$(app_do tab.new "{\"name\":\"subagents\",\"argv\":[\"bash\",\"-c\",\"exec /tmp/in-work ${COMMAND[claude]} --permission-mode acceptEdits\"]}")
+SUB_T=$(echo "$MADE" | terminal_of)
+SUB_TAB=$(echo "$MADE" | tab_of)
+app_do tab.select "{\"id\":\"$SUB_TAB\"}" > /dev/null
+wait_for "the sub-agents tab to be selected" 10 status_is "s.tab === \"$SUB_TAB\""
+wait_for "Claude Code to take input in the sub-agents tab" 60 screen_has "$SUB_T" "${READY[claude]}"
+toggle_on "$SUB_T" "$SUB_TAB"
+SUB_CHAT_PANE=$(chat_panes_in "$SUB_TAB")
+hc send "$SUB_T" "$SUB_PROMPT" > /dev/null
+wait_for "Claude Code to write the sub-agents turn's transcript" 60 sub_transcript_written
+SUB_FILE=$(sub_transcript)
+SUB_SESSION=$(basename "$SUB_FILE" .jsonl)
+echo "sub-agents: transcript $SUB_FILE"
+wait_for "the chat to follow the sub-agents turn's transcript" 30 helper_follows "$SUB_SESSION" || sub_agents_fail "the chat never followed the sub-agents turn"
+wait_for "the slow sub-agent's sleep call" 60 slow_sub_agent_running || sub_agents_fail "the slow sub-agent never called its command"
+if a11y_named "Now Bash sleep 10" 9 2> /dev/null; then
+  echo "sub-agents: the slow sub-agent's row names the command it runs (Now Bash sleep 10), found through the helper's listing"
+else
+  echo "sub-agents: the slow sub-agent's row did not name its command within 9 s of its call (the sub-agent may have ended)"
+fi
+a11y_named "Open sub-agent general-purpose: $BACKGROUND_TASK" > /dev/null || sub_agents_fail "the chat draws no row for the background sub-agent"
+a11y_named "Open sub-agent Explore: Wait for a while" > /dev/null || sub_agents_fail "the chat draws no row for the slow sub-agent"
+a11y_named "Show main" > /dev/null || sub_agents_fail "the list under the card has no entry for the main agent"
+a11y_named "Show general-purpose: Count the lines" > /dev/null || sub_agents_fail "the list under the card has no entry for the quick sub-agent"
+echo "sub-agents: the chat draws a row for each sub-agent and the list under the card"
+subagent_check "$SUB_FILE" --expect 3 || sub_agents_fail "the plugin's reader does not find the three sub-agents"
+card_shot "$SHOTS/card-subagents-main.png"
+a11y_click "Show general-purpose: $BACKGROUND_TASK" || sub_agents_fail "the list has no entry to click for the background sub-agent"
+a11y_named "Back to main" > /dev/null || sub_agents_fail "a click on the background sub-agent's entry did not show its conversation"
+a11y_named "Open in pane" > /dev/null || sub_agents_fail "the sub-agent's header has no Open in pane"
+a11y_named "Prompt from main" 5 > /dev/null 2>&1 || echo "sub-agents: the prompt card has no accessible name (drawn as text)"
+sleep 1.5
+card_shot "$SHOTS/card-subagent-view.png"
+echo "sub-agents: the click showed the background sub-agent's conversation"
+xdotool key Escape
+# The main conversation is back once its rows are: a sub-agent's own view holds no sub-agent row.
+a11y_named "Open sub-agent general-purpose: Count the lines" > /dev/null || sub_agents_fail "Esc did not show the main conversation again"
+a11y_gone "Back to main" || sub_agents_fail "Esc left the sub-agent's header in the tree"
+card_shot "$SHOTS/card-subagents-back.png"
+echo "sub-agents: Esc showed the main conversation again"
+a11y_click "Show general-purpose: $BACKGROUND_TASK" || sub_agents_fail "the list has no entry to click for the background sub-agent"
+a11y_click "Open in pane" || sub_agents_fail "the sub-agent's header has no Open in pane to click"
+wait_for "a second chat pane in the sub-agents tab" 15 two_chat_panes || sub_agents_fail "Open in pane put no second chat pane in the tab: $(chat_panes_in "$SUB_TAB")"
+sleep 2
+card_shot "$SHOTS/card-subagent-pane.png"
+echo "sub-agents: Open in pane put chat pane(s) $(chat_panes_in "$SUB_TAB") in the tab"
+wait_for "the sub-agents turn to end" 120 grep -qF "$SUB_DONE" "$SUB_FILE" || sub_agents_fail "the sub-agents turn never wrote its final text"
+sleep 3
+app_do pane.focus "{\"pane\":\"$SUB_CHAT_PANE\"}" > /dev/null || true
+xdotool key Escape
+sleep 1.5
+card_shot "$SHOTS/card-subagents-done.png"
+subagent_check "$SUB_FILE" --expect 3 || sub_agents_fail "the plugin's reader does not find the three sub-agents once they ended"
 app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
 
 # --- The chat's images. Claude Code reads a picture of flat colours through the fake model's Read tool, and the turn then

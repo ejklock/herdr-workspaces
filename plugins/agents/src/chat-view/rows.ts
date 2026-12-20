@@ -1,6 +1,6 @@
 // The rows a chat view draws from a conversation's turns, whatever the agent: the port's turns in, plain rows out. It
 // knows no gpui and no agent, so what is drawn can be tested as data.
-import type { Body, CommandView, DiffHunk, DiffOp, EditView, ImageReference, NoticeItem, TextPart, ToolCallItem, ToolResult, Turn, TurnItem } from "../port/conversation.ts";
+import type { AgentView, Body, CommandView, DiffHunk, DiffOp, EditView, ImageReference, NoticeItem, TextPart, ToolCallItem, ToolResult, Turn, TurnItem } from "../port/conversation.ts";
 import { changedWords, type Segment } from "./word-diff.ts";
 
 /** What the person wrote: a bubble with the text and each image attached, in the order attached. */
@@ -96,14 +96,20 @@ export type ToolGroupRow = {
   calls: readonly ToolCallRow[];
 };
 
+/**
+ * A sub-agent the turn started, drawn as a live row of its own: its type, its task, its state, and once it ended what it
+ * reported. `callId` names it to the chat, which adds what the sub-agent does now from its own transcript.
+ */
+export type SubAgentRow = Omit<AgentView, "kind" | "agentId"> & { kind: "sub-agent"; id: string; callId: string };
+
 /** Something that happened to the conversation that is neither speech nor a tool call, drawn as one muted line. */
 export type NoticeRow = { kind: "notice"; id: string; text: string };
 
 /** The work of a finished turn behind one row, closed by default. */
 export type WorkedRow = { kind: "worked"; id: string; label: string; defaultOpen: false; rows: readonly FoldedRow[] };
 
-export type FoldedRow = AgentTextRow | ToolGroupRow | EditRow | NoticeRow;
-export type ChatRow = PersonRow | AgentTextRow | ToolGroupRow | EditRow | WorkedRow | NoticeRow;
+export type FoldedRow = AgentTextRow | ToolGroupRow | EditRow | NoticeRow | SubAgentRow;
+export type ChatRow = PersonRow | AgentTextRow | ToolGroupRow | EditRow | WorkedRow | NoticeRow | SubAgentRow;
 
 /** The rows of one turn, named by the turn's id. */
 export type TurnRows = { id: string; rows: readonly ChatRow[] };
@@ -308,13 +314,22 @@ function noticeRow(item: NoticeItem): NoticeRow {
   return { kind: "notice", id: item.id, text: item.text.trim() === "" ? NOTICE_TEXT[item.reason] : item.text };
 }
 
-/** Whether an item joins the group of the calls around it: any call but a change to a file. */
-const joinsGroup = (item: TurnItem): item is ToolCallItem => item.kind === "tool-call" && item.view.kind !== "edit";
+/** Whether an item joins the group of the calls around it: any call but a change to a file or a sub-agent started. */
+const joinsGroup = (item: TurnItem): item is ToolCallItem => item.kind === "tool-call" && item.view.kind !== "edit" && item.view.kind !== "agent";
+
+function subAgentRow(call: ToolCallItem, view: AgentView): SubAgentRow {
+  const { kind: _kind, agentId: _agentId, ...shown } = view;
+  return { kind: "sub-agent", id: call.id, callId: call.callId, ...shown };
+}
+
+/** Whether a row stays in sight after its turn ends, outside the fold of the turn's work. */
+const staysInSight = (entry: FoldedRow): boolean => entry.kind === "edit" || entry.kind === "sub-agent";
 
 /** The row of an item that stands on its own: a change to a file, the agent's text or a notice; none for a person's message. */
 function soloRow(item: TurnItem): FoldedRow | undefined {
   switch (item.kind) {
     case "tool-call":
+      if (item.view.kind === "agent") return subAgentRow(item, item.view);
       return item.view.kind === "edit" ? editRow(item, item.view) : undefined;
     case "agent-text":
       return { kind: "agent-text", id: item.id, markdown: textOf(item.body) };
@@ -382,9 +397,9 @@ function turnRows(turn: Turn): TurnRows {
   if (!turn.finished) return { id: turn.id, rows: [...rows, ...entries] };
   const end = foldEnd(entries);
   const work = entries.slice(0, end);
-  const folded = work.filter(entry => entry.kind !== "edit");
+  const folded = work.filter(entry => !staysInSight(entry));
   if (folded.length > 0) rows.push(workedRow(turn, person?.id ?? turn.id, folded));
-  return { id: turn.id, rows: [...rows, ...work.filter(entry => entry.kind === "edit"), ...entries.slice(end)] };
+  return { id: turn.id, rows: [...rows, ...work.filter(staysInSight), ...entries.slice(end)] };
 }
 
 const bodyLength = (body: Body): number => body.reduce((sum, part) => sum + (part.kind === "text" ? part.text.length : part.bytes + 1_000_000), 0);
@@ -405,6 +420,7 @@ function signatureOf(turn: Turn): string {
         break;
       case "tool-call":
         parts.push(`c${item.callId}:${item.result === null ? "-" : `${bodyLength(item.result.body)}:${item.result.isError}:${item.result.images.length}`}`);
+        if (item.view.kind === "agent") parts.push(`s${item.view.state}:${String(item.view.toolUses)}:${String(item.view.durationMs)}`);
         break;
       case "notice":
         parts.push(`n${item.id}:${item.text.length}`);

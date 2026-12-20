@@ -5,7 +5,8 @@
 //! - `follow [--tick MS] ROOT SECONDS BUDGET (PATH WHERE)...`: the whole new lines, filtered (see `follow`);
 //! - `usage ROOT PATH OFFSET [KEY...]`: usage totals, each message once, with a checkpoint (see `usage`);
 //! - `bind PID [ROOT]`: the session id and transcript path of a process, or "can't tell" (see `bind`);
-//! - `image ROOT PATH START END`: the bytes of a range, one chunk at most (see `image`).
+//! - `image ROOT PATH START END`: the bytes of a range, one chunk at most (see `image`);
+//! - `subagents ROOT PATH`: the sub-agents a session started, from their meta files (see `subagents`).
 //!
 //! `--tick MS` (a whole number from 10 to 1000) is how often `follow` looks at its files while it waits; the default
 //! is 20.
@@ -19,6 +20,7 @@ pub mod elide;
 pub mod failure;
 pub mod follow;
 pub mod image;
+pub mod subagents;
 pub mod usage;
 
 use failure::Failure;
@@ -99,13 +101,22 @@ fn image_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
     image::run(&root, &path, args::number(start, "start")?, args::number(end, "end")?, out)
 }
 
+fn subagents_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
+    let [root, path] = rest else {
+        return Err(Failure::refused("usage: subagents ROOT PATH"));
+    };
+    let root = args::root(root)?;
+    let path = args::transcript(&root, path)?;
+    subagents::run(&root, &path, out)
+}
+
 /// Runs the command named by the first argument.
 ///
 /// # Errors
 /// A [`Failure`] whose exit code says what went wrong; nothing is printed for a refused argument.
 pub fn dispatch(arguments: &[String], out: &mut impl Write) -> Result<(), Failure> {
     let Some((command, rest)) = arguments.split_first() else {
-        return Err(Failure::refused("usage: follow|usage|bind|image ..."));
+        return Err(Failure::refused("usage: follow|usage|bind|image|subagents ..."));
     };
     match command.as_str() {
         "follow" => follow_command(rest, out),
@@ -116,6 +127,7 @@ pub fn dispatch(arguments: &[String], out: &mut impl Write) -> Result<(), Failur
             _ => Err(Failure::refused("usage: bind PID [ROOT]")),
         },
         "image" => image_command(rest, out),
+        "subagents" => subagents_command(rest, out),
         other => Err(Failure::refused(format!("unknown command: {other}"))),
     }
 }

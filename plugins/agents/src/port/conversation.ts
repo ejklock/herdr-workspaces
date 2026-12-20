@@ -74,11 +74,48 @@ export type ReadView = { kind: "read"; path: string; detail: string | null };
 /** A search of the files by a pattern, and what the agent reports of it ("3 files"); null while nothing says. */
 export type SearchView = { kind: "search"; pattern: string; detail: string | null };
 
+/** Where a sub-agent is: at work, ended, or ended without finishing its task (an error, a stop). */
+export type SubAgentState = "running" | "done" | "failed";
+
 /**
- * What a tool call did, in a shape that names no agent: a change to a file, a shell command, a read, a search, or
- * another tool, which a view shows by its input and result.
+ * A sub-agent the call started, as the parent's transcript tells it: the kind of agent (`agentType`), its task in a few
+ * words, whether the parent goes on without waiting for it, and the id its own transcript is named by once the parent
+ * says it (null before). `toolUses`, `durationMs` and `summary` (its final words) are what it reported when it ended;
+ * null before.
  */
-export type ToolView = EditView | CommandView | ReadView | SearchView | { kind: "other" };
+export type AgentView = {
+  kind: "agent";
+  agentType: string;
+  task: string;
+  background: boolean;
+  agentId: string | null;
+  state: SubAgentState;
+  toolUses: number | null;
+  durationMs: number | null;
+  summary: string | null;
+};
+
+/**
+ * What a tool call did, in a shape that names no agent: a change to a file, a shell command, a read, a search, a
+ * sub-agent started, or another tool, which a view shows by its input and result.
+ */
+export type ToolView = EditView | CommandView | ReadView | SearchView | AgentView | { kind: "other" };
+
+/** A sub-agent of the conversation: the view of the call that started it, with the call's id. */
+export type SubAgent = AgentView & { callId: string };
+
+/**
+ * The sub-agents the turns started, in the order they were started.
+ *
+ * @param {readonly Turn[]} turns - A conversation's turns.
+ * @returns {SubAgent[]} One per call whose view is a sub-agent's.
+ */
+/** The agent id of each sub-agent of a session by the id of the call that started it, or why none could be listed. */
+export type SubAgentIds = { kind: "ids"; ids: ReadonlyMap<string, string> } | { kind: "failed"; message: string };
+
+export function subAgentsOf(turns: readonly Turn[]): SubAgent[] {
+  return turns.flatMap(turn => turn.items.flatMap(item => (item.kind === "tool-call" && item.view.kind === "agent" ? [{ ...item.view, callId: item.callId }] : [])));
+}
 
 /**
  * One call of a tool. `input` is the call's arguments as the agent wrote them; a string in it that the helper left out

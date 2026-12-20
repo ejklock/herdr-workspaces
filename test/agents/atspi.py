@@ -10,6 +10,8 @@ usage:
                                    tree holds exactly one, and prints its extents in the window as "x y width height"
   atspi.py press <name>            finds the one button named <name> and runs its first AT-SPI action, as a screen
                                    reader's "press" does, with no pointer
+  atspi.py named <name> [seconds]  waits up to `seconds` for a node of any role named <name>; succeeds when the tree
+                                   holds at least one
 """
 import sys
 import time
@@ -145,6 +147,28 @@ def find_one_button(connection, name, seconds):
     return None
 
 
+def wait_for_name(connection, name, seconds):
+    """Waits for the tree to hold a node of any role with that accessible name.
+
+    :param connection: The accessibility bus connection.
+    :param str name: The accessible name.
+    :param float seconds: How long to wait.
+    :returns: True once a node holds the name; False after printing what the tree held instead.
+    """
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            if any(label == name for _, _, _, label in walk(connection, *ROOT)):
+                return True
+        except dbus.DBusException as error:
+            print(f"reading the tree failed: {error}", file=sys.stderr)
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(POLL_SECONDS)
+    print(f"no node named {name!r}; the tree holds: {describe_tree(connection)}", file=sys.stderr)
+    return False
+
+
 def seconds_from(argv):
     """Reads the optional wait of the `find` command.
 
@@ -170,11 +194,13 @@ def main(argv):
         enable()
         return 0
     seconds = seconds_from(argv)
-    if command not in ("find", "press") or len(argv) < 2 or seconds is None:
+    if command not in ("find", "press", "named") or len(argv) < 2 or seconds is None:
         print(__doc__, file=sys.stderr)
         return 2
     connection = accessibility_connection()
     try:
+        if command == "named":
+            return 0 if wait_for_name(connection, argv[1], seconds) else 1
         button = find_one_button(connection, argv[1], seconds)
         if button is None:
             return 1

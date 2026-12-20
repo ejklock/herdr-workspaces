@@ -6,12 +6,13 @@ import type { BindableTerminal, Binding } from "../bind/bind.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "../follow/follow.ts";
 import type { Foreground } from "../adapters/claude-code/recognize.ts";
 import { UNSUPPORTED_MESSAGE, type HelperTarget } from "../helper/runner.ts";
-import type { CommandsAnswer, ConversationSource, FilesAnswer, Turn } from "../port/conversation.ts";
+import { subAgentsOf, type CommandsAnswer, type ConversationSource, type FilesAnswer, type SubAgent, type Turn } from "../port/conversation.ts";
 import type { CommandsTarget } from "../adapters/claude-code/commands.ts";
 import type { FollowLine } from "../follow/records.ts";
 import type { ImageSource } from "./images.ts";
 import type { Exec } from "../reader/read.ts";
 import { listFolderFiles } from "./folder-files.ts";
+import { SubAgentWatch, type SubAgentLive, type SubAgentSource } from "./subagents.ts";
 
 /** What the session needs from the agent in a terminal: its binder, its follower and its conversation. */
 export type SessionAdapter = {
@@ -23,6 +24,8 @@ export type SessionAdapter = {
   follow(target: HelperTarget, transcript: string): TranscriptFollower;
   /** The agent's commands, asked of the agent on its machine in its folder; never rejects. */
   commands(target: CommandsTarget): Promise<CommandsAnswer>;
+  /** Where the agent keeps its sub-agents' transcripts and how to read them; absent for an agent the chat shows none of. */
+  subAgents?: SubAgentSource;
 };
 
 /** What the session reaches outside the process through. */
@@ -165,6 +168,9 @@ export class ChatSession {
   private earlierFailures = 0;
   private earlierNotBefore = 0;
   private finding = false;
+  /** The watch over the followed conversation's sub-agents, and the turns it was last given. */
+  private watch: SubAgentWatch | undefined;
+  private watchedTurns: readonly Turn[] | undefined;
 
   /** @param {SessionDeps} deps - `hc`, the adapter of each program, the clock and the function that says the state changed. */
   constructor(deps: SessionDeps) {
@@ -270,6 +276,35 @@ export class ChatSession {
     return typeof folder === "string" && folder !== "" ? folder : undefined;
   }
 
+  /**
+   * The sub-agents the conversation started, in the order it started them, as its transcript says them.
+   *
+   * @returns {readonly SubAgent[]} None while no conversation is loaded.
+   */
+  subAgents(): readonly SubAgent[] {
+    const conversation = this.conversation;
+    return this.loaded && conversation !== undefined ? subAgentsOf(conversation.turns()) : [];
+  }
+
+  /**
+   * @param {string} callId - The id of the call that started the sub-agent.
+   * @returns {SubAgentLive | undefined} What the sub-agent did so far, from its own transcript; undefined while it was
+   *   never read, and for an agent the chat shows no sub-agents of.
+   */
+  subAgentLive(callId: string): SubAgentLive | undefined {
+    return this.watch?.live(callId);
+  }
+
+  /**
+   * The sub-agent the person looks at in full, which is followed whatever its state; undefined when they went back to
+   * the conversation. A conversation followed anew starts with none open.
+   *
+   * @param {string | undefined} callId - The id of the call that started it.
+   */
+  openSubAgent(callId: string | undefined): void {
+    this.watch?.open(callId);
+  }
+
   /** @returns {SessionState} What the chat draws now. */
   state(): SessionState {
     const { conversation, source } = this;
@@ -301,6 +336,7 @@ export class ChatSession {
   private detach(): void {
     this.generation += 1;
     this.follower?.close();
+    this.closeWatch();
     this.shown = undefined;
     this.adapter = undefined;
     this.refreshedTurn = undefined;
@@ -395,8 +431,12 @@ export class ChatSession {
   private follow(adapter: SessionAdapter, shown: ShownTerminal, binding: Extract<Binding, { kind: "bound" }>): void {
     if (binding.sessionId === this.sessionId && this.follower !== undefined) return;
     this.follower?.close();
+    this.closeWatch();
     const target = { terminal: shown.terminal, machine: shown.machine, local: shown.local };
     const follower = adapter.follow(target, binding.transcript);
+    if (adapter.subAgents !== undefined) {
+      this.watch = new SubAgentWatch({ source: adapter.subAgents, target, transcript: binding.transcript, clock: this.deps.clock, changed: () => this.deps.changed() });
+    }
     this.follower = follower;
     this.source = { target, transcript: binding.transcript };
     this.sessionId = binding.sessionId;
@@ -503,7 +543,25 @@ export class ChatSession {
     this.finding = false;
     this.problem = undefined;
     this.notice = undefined;
+    this.feedWatch(conversation);
     this.deps.changed();
+  }
+
+  /** Gives the watch the conversation's sub-agents when its turns changed. */
+  private feedWatch(conversation: ConversationSource): void {
+    const watch = this.watch;
+    if (watch === undefined) return;
+    const turns = conversation.turns();
+    if (turns === this.watchedTurns) return;
+    this.watchedTurns = turns;
+    watch.update(subAgentsOf(turns));
+  }
+
+  /** Ends the watch over the sub-agents of the conversation that is no longer followed. */
+  private closeWatch(): void {
+    this.watch?.close();
+    this.watch = undefined;
+    this.watchedTurns = undefined;
   }
 
   /**
