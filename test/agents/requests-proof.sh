@@ -17,7 +17,7 @@ OUT=/out/requests
 SCREENS=$OUT/screens
 rm -rf "$OUT"; mkdir -p "$SCREENS" "$XDG_RUNTIME_DIR" "$HERDR_APP_HOME"; chmod 700 "$XDG_RUNTIME_DIR"
 exec > >(tee "$OUT/requests-proof.log") 2>&1
-trap 'cp /tmp/app.log "$OUT/app.log" 2> /dev/null; cp /tmp/server-claude.log "$OUT/server.log" 2> /dev/null' EXIT
+trap 'cp /tmp/app.log "$OUT/app.log" 2> /dev/null; cp /tmp/server-claude.log "$OUT/server.log" 2> /dev/null; cp -r "$HOME/.claude/projects" "$OUT/transcripts" 2> /dev/null' EXIT
 
 # wait_for <what> <seconds> <command...>: reruns the command each second until it succeeds, else says so and fails.
 wait_for() {
@@ -259,6 +259,5 @@ save plan 2-after ExitPlanMode
 fi
 
 if status_is 's.errors.length === 0'; then echo "window: no errors at the end"; else echo "window: errors at the end: $($H status | tr -d '\n ' | cut -c1-400)"; fi
-cp -r "$HOME/.claude/projects" "$OUT/transcripts" 2> /dev/null
 echo "log: $OUT/requests-proof.log, screens: $SCREENS"
 exit 0

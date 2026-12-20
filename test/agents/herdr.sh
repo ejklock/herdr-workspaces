@@ -1350,6 +1350,7 @@ request_card_scenario() {
   else
     echo "request card: the accessibility tree named no End-to-end option (the keys below prove the card)"
   fi
+  echo "shot: request-question.png (the conversation's \"Asking 2 questions\" line above the card)"
   card_keys "Where should I commit?" 1 3 Return
   sleep 2
   card_shot "$SHOTS/request-question-2.png"
@@ -1365,6 +1366,7 @@ request_card_scenario() {
   echo "transcript: the questions were answered from the chat's card: Unit, End-to-end; Stay on main"
   sleep 2
   card_shot "$SHOTS/request-answered.png"
+  echo "shot: request-answered.png (the conversation's \"Asked 2 questions\" row with each answer)"
 }
 
 # press_card_button <label> <button name> <x> <y>: the button is found by its name and pressed through the tree, as a screen
@@ -2832,6 +2834,8 @@ fi
 wait_for "the own words in Claude Code's transcript" 30 grep -q 'teal' "$SECOND" || { echo "Claude Code's transcript holds no answer \"teal\"" >&2; exit 1; }
 echo "transcript: the single question was answered in the person's own words from the chat's card: teal"
 sleep 1.5
+card_shot "$SHOTS/dark-request-answered.png"
+echo "shot: dark-request-answered.png (the conversation's \"Asked 1 question\" row with the own words)"
 settled_shot "$SHOTS/dark-claude-chat.png"
 running_pill_done "$CLAUDE_T" "$SHOTS/dark-claude-chat.png" dark-pill "$SECOND"
 choose_appearance Light settings-appearance-subagents-light-done
