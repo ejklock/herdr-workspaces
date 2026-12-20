@@ -962,6 +962,7 @@ echo "=== chat: the input card"
 TYPED_FIRST="Please read this first line,"
 TYPED_SECOND="and then this second line."
 HELD_PROMPT=$(node -p 'require("/agents/replies.json").held.prompt')
+PILL_PROMPT=$(node -p 'require("/agents/replies.json").pill.prompt')
 
 # card_shot <png>: a shot of the window once the card has been drawn for a moment (its caret blinks, so it never settles).
 card_shot() {
@@ -1037,16 +1038,29 @@ turn_records() {
     }' "$1" "$2"
 }
 
-# running_pill_done <terminal> <shot without the pill> <shot prefix> <transcript>: a held turn on the terminal, ended by a message
-# sent with hc send; the pill shows while it runs, says Done once the turn ends, and is gone some five seconds later.
-# agents() names no row for a terminal parked behind its chat pane, so the shots alone tell the states apart: the Working
-# pill moves (its ring turns, its time counts), the Done pill holds still. A turn shorter than a status poll would never
-# be seen working, and a Done the chat did not see arrive is not shown, so the turn is held until the ending message.
-# Every turn ends with the same reply, so once the pill is gone the corner is as it was before the turn.
+# turn_ended_after <transcript> <text>: true once the transcript records the end of a turn (its turn_duration line) after
+# the first line holding the text.
+turn_ended_after() {
+  node -e '
+    const [file, text] = process.argv.slice(1);
+    const lines = require("fs").readFileSync(file, "utf8").split("\n");
+    const from = lines.findIndex(line => line.includes(text));
+    process.exit(from >= 0 && lines.slice(from).some(line => line.includes("\"turn_duration\"")) ? 0 : 1);
+  ' "$1" "$2"
+}
+
+# running_pill_done <terminal> <shot without the pill> <shot prefix> <transcript>: a turn on the terminal whose one shell
+# command waits 15 s and then ends by itself, with nothing left running; the pill shows while it runs, says Done once the
+# turn ends, and is gone some five seconds later. agents() names no row for a terminal parked behind its chat pane, so the
+# shots alone tell the states apart: the Working pill moves (its ring turns, its time counts), the Done pill holds still.
+# A turn shorter than a status poll would never be seen working, and a Done the chat did not see arrive is not shown,
+# hence the 15 s. Every turn ends with the same reply, so once the pill is gone the corner is as it was before the turn,
+# or holds still apart from the Done shot when the turn's lines reach the corner.
 running_pill_done() {
   local terminal=$1 reference=$2 prefix=$3 start now shown still=0 done_at gone_at moving=0 sent
   local shot=/tmp/pill-now.png previous=/tmp/pill-previous.png
-  hc send "$terminal" -- "$HELD_PROMPT" > /dev/null
+  sent=$(now_ms)
+  hc send "$terminal" -- "$PILL_PROMPT" > /dev/null
   start=$(now_ms)
   $H shot "$previous" > /dev/null
   while [ "$moving" -lt 2 ]; do
@@ -1061,10 +1075,7 @@ running_pill_done() {
     fi
   done
   cp "$shot" "$SHOTS/$prefix-working.png"
-  echo "shot: $prefix-working.png (the corner moved over 3 shots while the held turn ran)"
-  sent=$(now_ms)
-  hc send "$terminal" -- "$ENDING_TEXT" > /dev/null
-  wait_for "Claude Code's transcript to hold the message that ends the held turn" 60 grep -qF -- "$ENDING_TEXT" "$4" || { echo "the transcript holds no line with the message that ends the held turn" >&2; exit 1; }
+  echo "shot: $prefix-working.png (the corner moved over 3 shots while the turn ran)"
   start=$(now_ms)
   while :; do
     sleep 0.3
@@ -1081,12 +1092,13 @@ running_pill_done() {
     # The Working pill's time changes each second, so a corner that holds still for over 1.5 s holds the Done pill.
     [ "$still" -ge 3 ] && [ $((now - done_at)) -gt 1500 ] && break
     if [ $((now - start)) -gt 60000 ]; then
-      echo "the pill never held still as Done within 60 s of the ending message ($shown pixels from the chat before the turn)" >&2
+      echo "the pill never held still as Done within 60 s of the Working shot, for a turn of a 15 s command ($shown pixels from the chat before the turn)" >&2
       pill_turn_evidence "$terminal" "$sent" "$4" >&2
       exit 1
     fi
   done
   cp "$shot" "$SHOTS/$prefix-done.png"
+  turn_ended_after "$4" "$PILL_PROMPT" || { echo "the pill held still as Done before Claude Code's transcript recorded the turn's end" >&2; pill_turn_evidence "$terminal" "$sent" "$4" >&2; exit 1; }
   echo "shot: $prefix-done.png (the pill held still for $((now - done_at)) ms over $((still + 1)) shots, $shown pixels from the chat before the turn)"
   # Gone: the corner is as before the turn, or, since the turn's own lines may reach the corner at a wide chat, it holds
   # still again and differs from the Done shot by as much as a pill.
@@ -1112,13 +1124,13 @@ running_pill_done() {
   pill_turn_evidence "$terminal" "$sent" "$4"
 }
 
-# pill_turn_evidence <terminal> <ms the ending message was sent> <transcript>: what the app said of the terminal's status
-# from then on, and the transcript's records from that message on, kept with a copy of the transcript.
+# pill_turn_evidence <terminal> <ms the prompt was sent> <transcript>: what the app said of the terminal's status from
+# then on, and the transcript's records from the prompt on, kept with a copy of the transcript.
 pill_turn_evidence() {
-  echo "pill: the status of $1 from the ending message on (ms after its send):"
+  echo "pill: the status of $1 from the prompt on (ms after its send):"
   status_timeline "$1" "$2"
-  echo "pill: the transcript from the ending message on:"
-  turn_records "$3" "$ENDING_TEXT"
+  echo "pill: the transcript from the prompt on:"
+  turn_records "$3" "$PILL_PROMPT"
   cp "$3" /out/pill-turn.jsonl 2> /dev/null || true
 }
 
