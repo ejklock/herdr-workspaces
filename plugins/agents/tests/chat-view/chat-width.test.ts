@@ -49,9 +49,7 @@ describe("the column a width draws", () => {
   });
 
   it("draws small as a narrower centered column", () => {
-    const small = columnWidth("small");
-    assert.equal(typeof small, "number");
-    assert.ok(typeof small === "number" && small < 760 && small >= 480, String(small));
+    assert.equal(columnWidth("small"), 600);
   });
 
   it("lets full take the pane's whole width", () => {
