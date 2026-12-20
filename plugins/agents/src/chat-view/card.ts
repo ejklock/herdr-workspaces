@@ -13,6 +13,7 @@ import { ENTER } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
 import { sizeLabel, type Attachment } from "./attachments.ts";
 import type { MenuKey, MenuRow, MenuView } from "./completion-menu.ts";
+import type { HistoryKey } from "./input-history.ts";
 import type { ListKey } from "./subagent-keys.ts";
 import type { Card, HeldNotice, SendMode } from "./composer.ts";
 import type { ColumnWidth } from "./chat-width.ts";
@@ -64,6 +65,25 @@ export const LIST_BINDINGS: readonly { keystroke: string; action: string; contex
   keystroke: key,
   action: LIST_ACTIONS[key],
   context: `${LIST_CONTEXT} > Input`,
+}));
+
+/**
+ * The key context the field's wrapper takes while the completion menu is closed and the list of sub-agents does not
+ * take the arrows, so ↑ and ↓ reach the sent messages (`input-history.ts`) before the field.
+ */
+export const HISTORY_CONTEXT = "ChatInputHistory";
+
+/** The action each arrow dispatches while the field takes them for the sent messages. */
+export const HISTORY_ACTIONS: Readonly<Record<HistoryKey, string>> = {
+  up: "chat-input-history.up",
+  down: "chat-input-history.down",
+};
+
+/** The key bindings of the sent messages' arrows: live only for the text field inside the history's context. */
+export const HISTORY_BINDINGS: readonly { keystroke: string; action: string; context: string }[] = (Object.keys(HISTORY_ACTIONS) as HistoryKey[]).map(key => ({
+  keystroke: key,
+  action: HISTORY_ACTIONS[key],
+  context: `${HISTORY_CONTEXT} > Input`,
 }));
 
 /** The key context a sub-agent's view takes in place of the pane, where no field is drawn and the view takes the list's keys. */
@@ -169,6 +189,10 @@ export type CardEnv = {
   listKeys: boolean;
   /** One of the list's keys was pressed in the field while the list takes them. */
   listKey(key: ListKey, cx: Context): void;
+  /** Whether the field takes ↑ and ↓ for the sent messages now (`historyKeysLive`). */
+  historyKeys: boolean;
+  /** ↑ or ↓ was pressed in the field while it takes them for the sent messages. */
+  historyKey(key: HistoryKey, cx: Context): void;
   /** What the status line says of the running sub-agents ("2 sub-agents running"); undefined while none runs. */
   running: string | undefined;
   /** The turn's time while the agent works ("42s"); undefined otherwise or when no line says when the turn started. */
@@ -399,15 +423,18 @@ function menuBox(env: CardEnv): Element[] {
 /**
  * The text field in a wrapper that, while the menu is open, takes the menu's key context and handles its actions, so
  * ↑, ↓, Tab, Escape and Enter reach the menu before the field; while the list of sub-agents takes the keys it takes the
- * list's context instead, so ↑, ↓, Enter and Escape reach the list.
+ * list's context instead, so ↑, ↓, Enter and Escape reach the list; otherwise it takes the sent messages' context, so
+ * ↑ and ↓ reach them.
  */
 function fieldBox(env: CardEnv): Element {
   const { palette, menu } = env;
   const wrapper = div().id("chat-field").w_full().track_focus(env.menuFocus)
     .when(menu.kind !== "closed", element => element.key_context(MENU_CONTEXT))
-    .when(menu.kind === "closed" && env.listKeys, element => element.key_context(LIST_CONTEXT));
+    .when(menu.kind === "closed" && env.listKeys, element => element.key_context(LIST_CONTEXT))
+    .when(env.historyKeys, element => element.key_context(HISTORY_CONTEXT));
   for (const key of Object.keys(MENU_ACTIONS) as MenuKey[]) wrapper.on_action(MENU_ACTIONS[key], (_event, cx) => env.menuKey(key, cx));
   for (const key of Object.keys(LIST_ACTIONS) as ListKey[]) wrapper.on_action(LIST_ACTIONS[key], (_event, cx) => env.listKey(key, cx));
+  for (const key of Object.keys(HISTORY_ACTIONS) as HistoryKey[]) wrapper.on_action(HISTORY_ACTIONS[key], (_event, cx) => env.historyKey(key, cx));
   const field = wrapper.child(Textarea.new(env.field).w_full().text_size(BODY_TEXT).text_color(palette.get("foreground")));
   return div().w_full().key_context(SEND_CONTEXT).on_action(SEND_OTHER_ACTION, (_event, cx) => env.sendOther(cx)).child(field);
 }

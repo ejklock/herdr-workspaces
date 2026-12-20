@@ -14,7 +14,8 @@ import { backCommand } from "../chat/pane-swap.ts";
 import { adapterChooser, promptReaderFor, requestAdapterFor } from "./adapters.ts";
 import { Arrivals } from "./arrivals.ts";
 import { fileSize } from "./attachments.ts";
-import { drawCard, FIELD_MAX_ROWS, LIST_ACTIONS, LIST_BINDINGS, LIST_PANE_BINDINGS, LIST_PANE_CONTEXT, MENU_BINDINGS, sendOtherBinding } from "./card.ts";
+import { drawCard, FIELD_MAX_ROWS, HISTORY_BINDINGS, LIST_ACTIONS, LIST_BINDINGS, LIST_PANE_BINDINGS, LIST_PANE_CONTEXT, MENU_BINDINGS, sendOtherBinding } from "./card.ts";
+import { browseAfterEdit, historyKeysLive, historyOf, pressHistoryKey, routeListKey, type Browse, type HistoryKey } from "./input-history.ts";
 import { CompletionMenu, type MenuKey, type MenuPress, type ReadTicket } from "./completion-menu.ts";
 import { fieldPlaceholder, SharedComposer, type Composer, type QueuedRow, type SendMode } from "./composer.ts";
 import { drawPending, drawQueued, drawTurn, SPACE, type DrawEnv, type ImageEnv } from "./draw.ts";
@@ -255,6 +256,8 @@ export default class ChatView extends View {
   private fieldTerminal: string | undefined;
   /** True until the field has taken the keyboard since the chat was shown. */
   private focusPending = true;
+  /** Where ↑ and ↓ stand among the sent messages, for the terminal whose draft the field held then. */
+  private browsing = new Map<string, Browse>();
   /** The width the conversation's column was measured at; its largest width until it is, so a picture opened never overflows it. */
   private column = MEDIUM_COLUMN;
   private runners: HelperRunners | undefined;
@@ -358,7 +361,7 @@ export default class ChatView extends View {
     this.ownField = this.newOwnField();
     if (!menuKeysBound) {
       menuKeysBound = true;
-      cx.bind_keys([...MENU_BINDINGS, ...LIST_BINDINGS, ...LIST_PANE_BINDINGS, ...REQUEST_BINDINGS]);
+      cx.bind_keys([...MENU_BINDINGS, ...LIST_BINDINGS, ...LIST_PANE_BINDINGS, ...REQUEST_BINDINGS, ...HISTORY_BINDINGS]);
     }
     const mac = window()?.platform === "macos";
     this.modifier = mac ? COMMAND : CTRL;
@@ -478,6 +481,7 @@ export default class ChatView extends View {
     field.on("blur", () => void (this.fieldFocused = false));
     field.on("change", (_event, cx) => {
       if (this.fieldTerminal !== undefined) this.composer?.edit(this.fieldTerminal, field.value());
+      if (this.fieldTerminal !== undefined && this.browsing.has(this.fieldTerminal)) this.keepBrowsing(this.fieldTerminal, browseAfterEdit(this.browsing.get(this.fieldTerminal), field.value()));
       if (field.value() !== "") this.highlighted = undefined;
       this.followMenu(cx);
       cx.notify();
@@ -512,7 +516,9 @@ export default class ChatView extends View {
     const range = field.selected_range();
     const terminal = this.menuTerminal();
     const shell = terminal !== undefined && this.composer?.card(terminal, undefined).shell === true;
-    menu.follow(terminal, shell ? "" : field.value(), range.start === range.end ? range.end : 0);
+    // A message the arrows brought back opens no menu while it is shown unchanged, so the next arrow goes on browsing.
+    const quiet = shell || this.recalledShown();
+    menu.follow(terminal, quiet ? "" : field.value(), range.start === range.end ? range.end : 0);
     for (const read of [menu.takeRead(), menu.askCommands()]) if (read !== undefined) this.readList(read, cx);
     const shown = JSON.stringify(menu.view());
     if (shown === this.menuShown) return;
@@ -1099,6 +1105,60 @@ export default class ChatView extends View {
   }
 
   /**
+   * One of the list's keys, pressed in the empty field: with nothing highlighted ↑ brings back the newest sent message
+   * when there is one (`routeListKey`); every other key is the list's. A sub-agent's view in place of the pane draws no
+   * field, so its keys go to the list directly.
+   */
+  private pressFieldListKey(pressed: ListKey, cx: Context): void {
+    const key = routeListKey(pressed, this.highlighted, this.sentMessages().length);
+    if (key === "history") this.pressHistory("up", cx);
+    else this.pressListKey(key, cx);
+  }
+
+  /** Keeps a terminal's browsing among its sent messages, or drops it once it ended. */
+  private keepBrowsing(terminal: string, browse: Browse): void {
+    if (browse === undefined) this.browsing.delete(terminal);
+    else this.browsing.set(terminal, browse);
+  }
+
+  /** Whether the field shows, unchanged, the message the arrows brought back for the terminal the card acts on. */
+  private recalledShown(): boolean {
+    const terminal = this.targetTerminal();
+    const browse = terminal === undefined ? undefined : this.browsing.get(terminal);
+    return browse !== undefined && browse.shown === this.field?.value();
+  }
+
+  /** The messages ↑ brings back for the terminal the card acts on, newest first; none while no conversation is drawn. */
+  private sentMessages(): string[] {
+    const state = this.session?.state();
+    if (state?.kind !== "conversation") return [];
+    return historyOf(state.turns, this.pendingOf(state).map(message => message.text));
+  }
+
+  /**
+   * ↑ or ↓ in the field while it takes them for the sent messages: moves the caret a line, or puts a sent message (or
+   * the draft kept before browsing) in the field as the draft, as `input-history.ts` says.
+   */
+  private pressHistory(key: HistoryKey, cx: Context): void {
+    const { field } = this;
+    const terminal = this.targetTerminal();
+    if (field === undefined || terminal === undefined) return;
+    const range = field.selected_range();
+    // A send or a switch of terminal can empty the field without a change event: browsing goes on only over its own text.
+    const browse = browseAfterEdit(this.browsing.get(terminal), field.value());
+    const press = pressHistoryKey({ text: field.value(), caret: key === "up" ? range.start : range.end, browse, entries: this.sentMessages() }, key);
+    if (press.kind === "recall") {
+      this.keepBrowsing(terminal, press.browse);
+      field.set_value(press.text);
+      this.composer?.edit(terminal, press.text);
+      this.highlighted = undefined;
+    }
+    field.set_selected_range({ start: press.caret, end: press.caret });
+    this.followMenu(cx);
+    cx.notify();
+  }
+
+  /**
    * Esc does the first thing that applies (see `escape-key.ts`): the completion menu takes it, else it clears the
    * highlight, else it leaves a sub-agent's view, else it interrupts the working agent as the card's Stop does. One
    * press reaches the chat both as the list's key and as a key down, so a second Esc that soon after is ignored.
@@ -1280,6 +1340,8 @@ export default class ChatView extends View {
     const asked = this.requestCard(terminal, palette, width);
     if (asked !== undefined) return [asked];
     const status = statusOfTerminal(terminal, statusLists());
+    const menuOpen = menu.view().kind !== "closed";
+    const listKeys = listKeysLive({ fieldText: field.value(), menuOpen, entries: listedSubAgents(view.turns).length + 1 });
     return [
       drawCard({
         palette,
@@ -1304,8 +1366,10 @@ export default class ChatView extends View {
         menu: menu.view(),
         menuFocus,
         menuKey: (key, cx) => this.pressMenuKey(key, cx, true),
-        listKeys: listKeysLive({ fieldText: field.value(), menuOpen: menu.view().kind !== "closed", entries: listedSubAgents(view.turns).length + 1 }),
-        listKey: (key, cx) => this.pressListKey(key, cx),
+        listKeys,
+        listKey: (key, cx) => this.pressFieldListKey(key, cx),
+        historyKeys: historyKeysLive({ menuOpen, listKeys, text: field.value(), browse: terminal === undefined ? undefined : this.browsing.get(terminal) }),
+        historyKey: (key, cx) => this.pressHistory(key, cx),
         running: runningLabel(this.runningSubAgents()),
         elapsed: status === "working" ? runningTime({ startedAt: view.turns.at(-1)?.startedAt ?? null, now: Date.now() }) : undefined,
         escHint: escInterrupts(this.escapeNow(status)) ? ESC_HINT : undefined,
