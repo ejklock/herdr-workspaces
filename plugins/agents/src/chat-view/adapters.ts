@@ -1,7 +1,7 @@
 // The one place the chat view chooses an agent: the program key Herdr detects in a terminal picks the adapter that
 // binds the terminal, follows its transcript and turns the lines into the port's conversation, and the reading of the
 // terminal's prompt. A new agent joins here with its own adapter; nothing else in the view names an agent.
-import { CLAUDE_CODE_KEY } from "../adapters/chat-programs.ts";
+import { CLAUDE_CODE_KEY, hasChatAdapter, type ChatProgramKey } from "../adapters/chat-programs.ts";
 import { readClaudeCodeCommands } from "../adapters/claude-code/commands.ts";
 import { readClaudeCodePrompt } from "../adapters/claude-code/prompt.ts";
 import { claudeCodeRequestKeys, readClaudeCodeRequest } from "../adapters/claude-code/request.ts";
@@ -21,11 +21,17 @@ import type { SessionAdapter } from "./session.ts";
  *   prompt the chat cannot read.
  */
 export function promptReaderFor(programKey: string): ReadPrompt | undefined {
-  return programKey === CLAUDE_CODE_KEY ? readClaudeCodePrompt : undefined;
+  return hasChatAdapter(programKey) ? PROMPT_READERS[programKey] : undefined;
 }
+
+/** How each program's prompt is read off its screen. */
+const PROMPT_READERS: Record<ChatProgramKey, ReadPrompt> = { [CLAUDE_CODE_KEY]: readClaudeCodePrompt };
 
 /** How Claude Code's questions, plans and permissions are read and answered. */
 const CLAUDE_CODE_REQUESTS: RequestAdapter = { read: readClaudeCodeRequest, keys: claudeCodeRequestKeys };
+
+/** How each program's questions, plans and permissions are read and answered. */
+const REQUEST_ADAPTERS: Record<ChatProgramKey, RequestAdapter> = { [CLAUDE_CODE_KEY]: CLAUDE_CODE_REQUESTS };
 
 /**
  * @param {string} programKey - The key of the program in Herdr's program table.
@@ -33,7 +39,7 @@ const CLAUDE_CODE_REQUESTS: RequestAdapter = { read: readClaudeCodeRequest, keys
  *   answered with keys; undefined for a program whose requests the chat cannot read.
  */
 export function requestAdapterFor(programKey: string): RequestAdapter | undefined {
-  return programKey === CLAUDE_CODE_KEY ? CLAUDE_CODE_REQUESTS : undefined;
+  return hasChatAdapter(programKey) ? REQUEST_ADAPTERS[programKey] : undefined;
 }
 
 /**
@@ -58,5 +64,6 @@ export function adapterChooser(runners: HelperRunners, clock: Clock, exec: Exec)
       newConversation: () => new ClaudeCodeConversation({ subAgent: true }),
     },
   };
-  return programKey => (programKey === CLAUDE_CODE_KEY ? claudeCode : undefined);
+  const adapters: Record<ChatProgramKey, SessionAdapter> = { [CLAUDE_CODE_KEY]: claudeCode };
+  return programKey => (hasChatAdapter(programKey) ? adapters[programKey] : undefined);
 }
