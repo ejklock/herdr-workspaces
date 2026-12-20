@@ -4,24 +4,24 @@
 # server with a held turn (replies.json `held`: a tool call that runs far longer than the run), so its card shows Working.
 # Its tab is never the shown one while the shots are taken, so the card is not the focused one. The shots go to
 # /out/sidebar/shots:
-#   sidebar-orb.png            the default style, "Orb and live line", while the agent works
-#   sidebar-orb-hover.png      the pointer over the card: the Chat, Terminal and Pin actions replace the time
+#   sidebar-task.png            the default style, "Task and live line", while the agent works
+#   sidebar-task-hover.png      the pointer over the card: the Chat, Terminal and Pin actions replace the time
 #   sidebar-chat.png           after the Chat action: the agent's chat in the place of its terminal
 #   sidebar-chat-off.png       after the chat was toggled off and the pointer is away: the card shows its time again
 #   settings-from-menu.png     Settings > Look, opened by the card style row of the Agents section's menu
 #   sidebar-activity.png       after "Activity cards" is chosen in Settings > Look's "Agent cards" option
-#   sidebar-orb-back.png       after "Orb and live line" is chosen again in Settings > Look
-#   sidebar-orb-dark.png       the orb style in the dark appearance (`appearance` in the app's settings.json)
+#   sidebar-task-back.png       after "Task and live line" is chosen again in Settings > Look
+#   sidebar-task-dark.png       the task style in the dark appearance (`appearance` in the app's settings.json)
 #   sidebar-activity-dark.png  the activity style in the dark appearance (`agent_cards` written into settings.json)
-#   sidebar-done.png           after the turn ended, with the light appearance and the orb style back
+#   sidebar-done.png           after the turn ended, with the light appearance and the task style back
 # (menu-open.png, the whole screen with the menu open, settings-agent-cards*.png, the dialog before and after the
-# choice, and orb-again.png, the noise shot, are kept beside them.)
+# choice, and task-again.png, the noise shot, are kept beside them.)
 # The run fails when
 #   - the window reports errors at the end,
-#   - the orb and the activity shots differ in fewer than STYLE_PIXELS plus the noise pixels of the sidebar's card area,
-#     in the light or the dark appearance, or the orb shot taken once the orb style is chosen again differs from the first
-#     one in that many or more; the noise is how many pixels two orb shots taken 1.5 s apart differ in (the time ticks and a
-#     working agent's ring turns),
+#   - the task and the activity shots differ in fewer than STYLE_PIXELS plus the noise pixels of the sidebar's card area,
+#     in the light or the dark appearance, or the task shot taken once the task style is chosen again differs from the first
+#     one in that many or more; the noise is how many pixels two task shots taken 1.5 s apart differ in (the time ticks and a
+#     working agent's dots pulse),
 #   - the hover shot differs from the shot without the pointer in fewer than HOVER_PIXELS pixels of the card's actions
 #     place, or in fewer than three times the pixels two shots without the pointer differ in there,
 #   - the Chat action puts no chat pane in the place of the agent's terminal, or the chat does not turn back into the
@@ -31,7 +31,7 @@
 #   - the activity card's bar does not move between three shots 0.3 s apart (it sweeps while the agent works),
 #   - a click on the card does not select the tab of the agent's pane,
 #   - the card style row of the Agents section's menu does not open Settings > Look,
-#   - no click along the "Agent cards" option's row in Settings > Look keeps "activity", then "orb", for the Workspaces
+#   - no click along the "Agent cards" option's row in Settings > Look keeps "activity", then "task", for the Workspaces
 #     layout in the app's settings.json,
 #   - the sidebar's background does not turn dark with the dark appearance, or light again with the light one, or the
 #     card style written into settings.json does not redraw the sidebar,
@@ -54,8 +54,9 @@ PROBE_LOG=/tmp/pane-probe.log
 # The window is 1440x900. The sidebar is 268 px wide; its Agents section is the lower part, with the one card of the
 # agent. CARD_AREA is the sidebar's card list as a crop geometry; the card's own place and the menu's are points in it.
 CARD_AREA=268x200+0+520
-# Where the orb card's actions are (Chat, Terminal and Pin), left of the time and above the card's live line.
-ACTIONS_AREA=62x28+170+563
+# Where the task card's actions are (Chat, Terminal and Pin): at the right end of its live line, after the logo, in place
+# of the time (and the pin); the area stops short of the time's box, which ticks.
+ACTIONS_AREA=54x28+170+563
 # The activity card's bar, along the card's bottom edge.
 BAR_AREA=230x4+19+639
 # A style change moves a card's logo, ring, text and footer: far more than this many pixels of the card area, beyond the noise.
@@ -75,12 +76,12 @@ WINDOW_W=1440
 WINDOW_H=900
 # Settings > Look: the dialog sits in the middle of the window, over it dimmed, and its corner is the first pure white
 # pixel down the middle of a shot and then along a row below it (the light appearance's dialog is white). "Agent cards"
-# is the layout's last option, under the chat's look and width, so its row follows the heights of the descriptions above
-# it: a choice is found by clicking a short range of rows at a few places along the row, away from every other control,
-# until the app's settings.json keeps it (offsets from the dialog's corner, Herdr 0.1.21).
-CARDS_ROW_TRIES="407 399 415 391 423 383 431 439 447 455 463 471"
+# is the layout's last option, under the chat's look, width, sub-agents and tool calls, so its row follows the heights of
+# the descriptions above it: a choice is found by clicking a short range of rows at a few places along the row, away from
+# every other control, until the app's settings.json keeps it (offsets from the dialog's corner, Herdr 0.1.21).
+CARDS_ROW_TRIES="600 596 604 592 608 588 612"
 ACTIVITY_X_TRIES="790 772 808 754"
-ORB_X_TRIES="660 645 675 630 690"
+TASK_X_TRIES="660 645 675 630 690"
 DIALOG_TOP=""
 DIALOG_LEFT=""
 HELD_PROMPT=$(node -p 'require("/agents/replies.json").held.prompt')
@@ -200,12 +201,12 @@ first_white() {
 }
 
 # cards_saved_as <value>: true when the app's settings.json keeps that agent card style for the Workspaces layout. Choosing
-# the option's default ("orb") takes the key out of settings.json rather than writing it, so a missing key is orb.
+# the option's default ("task") takes the key out of settings.json rather than writing it, so a missing key is task.
 # shellcheck disable=SC2329 # called through wait_for
 cards_saved_as() {
   node -e '
     const settings = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-    process.exit((settings.layouts?.Workspaces?.agent_cards ?? "orb") === process.argv[2] ? 0 : 1);
+    process.exit((settings.layouts?.Workspaces?.agent_cards ?? "task") === process.argv[2] ? 0 : 1);
   ' "$HERDR_APP_HOME/settings.json" "$1" 2> /dev/null
 }
 
@@ -231,7 +232,7 @@ close_look() {
   point "${AWAY_POINT[@]}"
 }
 
-# choose_agent_cards <orb|activity> <shot name> <x tries> <row tries>: opens Settings > Look and clicks at each x offset of
+# choose_agent_cards <task|activity> <shot name> <x tries> <row tries>: opens Settings > Look and clicks at each x offset of
 # each row offset from the dialog's corner until settings.json keeps the style; prints "<x> <row>" of the click that
 # worked, or nothing when none did.
 choose_agent_cards() {
@@ -427,15 +428,15 @@ show_tab "$HOME_TAB"
 sleep 2
 
 # --- The default style, while the agent works, then the pointer over the card.
-shot sidebar-orb "the default style, the agent working"
+shot sidebar-task "the default style, the agent working"
 sleep 1.5
-$H shot "$SHOTS/orb-again.png" > /dev/null
-NOISE=$(differs "$SHOTS/sidebar-orb.png" "$SHOTS/orb-again.png" "$ACTIONS_AREA")
-STYLE_NOISE=$(differs "$SHOTS/sidebar-orb.png" "$SHOTS/orb-again.png" "$CARD_AREA")
+$H shot "$SHOTS/task-again.png" > /dev/null
+NOISE=$(differs "$SHOTS/sidebar-task.png" "$SHOTS/task-again.png" "$ACTIONS_AREA")
+STYLE_NOISE=$(differs "$SHOTS/sidebar-task.png" "$SHOTS/task-again.png" "$CARD_AREA")
 point "${CARD_POINT[@]}"
 sleep 1
-shot sidebar-orb-hover "the pointer over the card"
-HOVER=$(differs "$SHOTS/sidebar-orb.png" "$SHOTS/sidebar-orb-hover.png" "$ACTIONS_AREA")
+shot sidebar-task-hover "the pointer over the card"
+HOVER=$(differs "$SHOTS/sidebar-task.png" "$SHOTS/sidebar-task-hover.png" "$ACTIONS_AREA")
 echo "hover: $HOVER pixels of the actions place differ from the shot without the pointer; two shots without it differ in $NOISE"
 if [ "$HOVER" -lt "$HOVER_PIXELS" ] || [ "$HOVER" -lt $((NOISE * 3)) ]; then
   fails "the hover shot differs in only $HOVER pixels of the actions place from the shot without the pointer (at least $HOVER_PIXELS, and three times the $NOISE two shots without it differ in)"
@@ -460,7 +461,7 @@ fi
 show_tab "$HOME_TAB"
 sleep 2
 shot sidebar-chat-off "the chat toggled off, the pointer away"
-STUCK=$(differs "$SHOTS/sidebar-orb.png" "$SHOTS/sidebar-chat-off.png" "$ACTIONS_AREA")
+STUCK=$(differs "$SHOTS/sidebar-task.png" "$SHOTS/sidebar-chat-off.png" "$ACTIONS_AREA")
 echo "chat: $STUCK pixels of the actions place differ between the card before the hover and after the chat round trip"
 [ "$STUCK" -lt "$HOVER_PIXELS" ] || fails "after the chat round trip the actions place differs in $STUCK pixels from the card before the hover (under $HOVER_PIXELS): the actions stayed in place of the time"
 
@@ -493,9 +494,9 @@ else
 fi
 sleep 1
 shot sidebar-activity "after Activity cards was chosen in Settings > Look"
-STYLE=$(differs "$SHOTS/sidebar-orb.png" "$SHOTS/sidebar-activity.png" "$CARD_AREA")
-echo "style: $STYLE pixels of the card area differ between the orb and the activity shot; two orb shots differ in $STYLE_NOISE"
-[ "$STYLE" -ge $((STYLE_PIXELS + STYLE_NOISE)) ] || fails "the orb and activity shots differ in only $STYLE pixels of the card area (at least $STYLE_PIXELS plus the $STYLE_NOISE two orb shots differ in)"
+STYLE=$(differs "$SHOTS/sidebar-task.png" "$SHOTS/sidebar-activity.png" "$CARD_AREA")
+echo "style: $STYLE pixels of the card area differ between the task and the activity shot; two task shots differ in $STYLE_NOISE"
+[ "$STYLE" -ge $((STYLE_PIXELS + STYLE_NOISE)) ] || fails "the task and activity shots differ in only $STYLE pixels of the card area (at least $STYLE_PIXELS plus the $STYLE_NOISE two task shots differ in)"
 
 # --- The bar of the activity card moves while the agent works.
 $H shot "$SHOTS/bar-1.png" > /dev/null
@@ -517,36 +518,36 @@ if ! wait_for "the click to select the agent's tab" 10 status_is "s.tab === \"$T
 fi
 show_tab "$HOME_TAB"
 
-# --- "Orb and live line" chosen again in Settings > Look, still in the light appearance, so the dialog takes the clicks
-# as it did for the activity style: the orb card must come back.
-ORB_AT=$(choose_agent_cards orb settings-agent-cards-orb "$ORB_X_TRIES" "$CARDS_ROW")
-if [ -n "$ORB_AT" ]; then
-  echo "settings: Orb and live line kept in settings.json by a click at offset $ORB_AT (x row) from the dialog's corner"
+# --- "Task and live line" chosen again in Settings > Look, still in the light appearance, so the dialog takes the clicks
+# as it did for the activity style: the task card must come back.
+TASK_AT=$(choose_agent_cards task settings-agent-cards-task "$TASK_X_TRIES" "$CARDS_ROW")
+if [ -n "$TASK_AT" ]; then
+  echo "settings: Task and live line kept in settings.json by a click at offset $TASK_AT (x row) from the dialog's corner"
 else
-  fails "no click along the Agent cards row of Settings > Look kept orb in settings.json (row $CARDS_ROW, x $ORB_X_TRIES)"
+  fails "no click along the Agent cards row of Settings > Look kept task in settings.json (row $CARDS_ROW, x $TASK_X_TRIES)"
 fi
 sleep 1
-shot sidebar-orb-back "the orb style chosen again in Settings > Look"
-BACK=$(differs "$SHOTS/sidebar-orb.png" "$SHOTS/sidebar-orb-back.png" "$CARD_AREA")
-echo "style: $BACK pixels of the card area differ between the first orb shot and the orb style chosen again"
-[ "$BACK" -lt $((STYLE_PIXELS + STYLE_NOISE)) ] || fails "with the orb style chosen again the card area differs in $BACK pixels from the first orb shot (under $STYLE_PIXELS plus the $STYLE_NOISE noise expected)"
+shot sidebar-task-back "the task style chosen again in Settings > Look"
+BACK=$(differs "$SHOTS/sidebar-task.png" "$SHOTS/sidebar-task-back.png" "$CARD_AREA")
+echo "style: $BACK pixels of the card area differ between the first task shot and the task style chosen again"
+[ "$BACK" -lt $((STYLE_PIXELS + STYLE_NOISE)) ] || fails "with the task style chosen again the card area differs in $BACK pixels from the first task shot (under $STYLE_PIXELS plus the $STYLE_NOISE noise expected)"
 
 # --- The dark appearance, for the shots of both styles. Both the appearance and the style are written into settings.json
 # from outside the app, and no Settings dialog is opened after such a write (one opened then took no click, see the
 # script's header).
 if use_appearance dark; then
   sleep 1
-  shot sidebar-orb-dark "the orb style in the dark appearance"
+  shot sidebar-task-dark "the task style in the dark appearance"
   if use_layout_option agent_cards activity; then
     sleep 1
     shot sidebar-activity-dark "the activity style in the dark appearance"
-    DARK_STYLE=$(differs "$SHOTS/sidebar-orb-dark.png" "$SHOTS/sidebar-activity-dark.png" "$CARD_AREA")
-    echo "style: $DARK_STYLE pixels of the card area differ between the dark orb and activity shots"
-    [ "$DARK_STYLE" -ge $((STYLE_PIXELS + STYLE_NOISE)) ] || fails "the dark orb and activity shots differ in only $DARK_STYLE pixels of the card area (at least $STYLE_PIXELS plus the $STYLE_NOISE noise)"
+    DARK_STYLE=$(differs "$SHOTS/sidebar-task-dark.png" "$SHOTS/sidebar-activity-dark.png" "$CARD_AREA")
+    echo "style: $DARK_STYLE pixels of the card area differ between the dark task and activity shots"
+    [ "$DARK_STYLE" -ge $((STYLE_PIXELS + STYLE_NOISE)) ] || fails "the dark task and activity shots differ in only $DARK_STYLE pixels of the card area (at least $STYLE_PIXELS plus the $STYLE_NOISE noise)"
   else
     fails "writing agent_cards activity into settings.json did not change the sidebar"
   fi
-  use_layout_option agent_cards orb || fails "writing agent_cards orb into settings.json did not change the sidebar back"
+  use_layout_option agent_cards task || fails "writing agent_cards task into settings.json did not change the sidebar back"
   use_appearance light || fails "the sidebar's background did not turn light again after appearance light"
 else
   fails "the sidebar's background did not turn dark after appearance dark"
@@ -564,5 +565,5 @@ if [ -n "$FAILURES" ]; then
   printf 'FAILED:\n%s' "$FAILURES"
   exit 1
 fi
-echo "sidebar proof: passed (style $STYLE pixels light and ${DARK_STYLE:-?} dark against a noise of $STYLE_NOISE, orb back $BACK pixels, Agent cards row at ${CARDS_ROW} below the dialog's top, hover $HOVER pixels against a noise of $NOISE, chat round trip $STUCK pixels, bar $BAR_FIRST and $BAR_SECOND pixels); shots: $SHOTS"
+echo "sidebar proof: passed (style $STYLE pixels light and ${DARK_STYLE:-?} dark against a noise of $STYLE_NOISE, task back $BACK pixels, Agent cards row at ${CARDS_ROW} below the dialog's top, hover $HOVER pixels against a noise of $NOISE, chat round trip $STUCK pixels, bar $BAR_FIRST and $BAR_SECOND pixels); shots: $SHOTS"
 exit 0

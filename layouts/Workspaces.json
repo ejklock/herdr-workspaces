@@ -82,12 +82,12 @@
     "agent_cards": {
       "kind": "choice",
       "label": "Agent cards",
-      "description": "How the sidebar draws each running agent: a round orb with a live line, or a card in soft relief.",
-      "default": "orb",
+      "description": "How the sidebar draws each running agent: its task with what it is doing now, or a card in soft relief.",
+      "default": "task",
       "choices": [
         {
-          "value": "orb",
-          "label": "Orb and live line"
+          "value": "task",
+          "label": "Task and live line"
         },
         {
           "value": "activity",

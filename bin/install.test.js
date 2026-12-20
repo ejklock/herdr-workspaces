@@ -867,7 +867,7 @@ test("without agents a layout whose only options are the chat's keeps no empty o
   assert.equal(JSON.parse(installedLayout(home)).options, undefined);
 });
 
-test("a full install offers the agent cards' style in Settings > Look, after the chat's options: Orb and live line by default, or Activity cards", () => {
+test("a full install offers the agent cards' style in Settings > Look, after the chat's options: Task and live line by default, or Activity cards", () => {
   const home = freshHome();
   const run = install(home, { installScript: stubRepo().script });
   assert.equal(run.status, 0, run.stderr);
@@ -875,8 +875,8 @@ test("a full install offers the agent cards' style in Settings > Look, after the
   assert.deepEqual(Object.keys(options), ["conversation_look", "chat_width", "subagents_view", "tool_calls", "agent_cards"]);
   assert.equal(options.agent_cards.kind, "choice");
   assert.equal(options.agent_cards.label, "Agent cards");
-  assert.equal(options.agent_cards.default, "orb");
-  assert.deepEqual(options.agent_cards.choices.map(choice => [choice.value, choice.label]), [["orb", "Orb and live line"], ["activity", "Activity cards"]]);
+  assert.equal(options.agent_cards.default, "task");
+  assert.deepEqual(options.agent_cards.choices.map(choice => [choice.value, choice.label]), [["task", "Task and live line"], ["activity", "Activity cards"]]);
 });
 
 test("without agents the installed layout keeps the agent cards' style, which the sidebar reads, as its only option", () => {

@@ -939,25 +939,67 @@ const STATUS_LOOKS = {
 /** How an agent's status shows: its Lucide icon name, the theme color key and the label; an unknown status looks idle. */
 export const statusLook = (status) => STATUS_LOOKS[status] ?? STATUS_LOOKS.idle;
 
-/** A card's task title: the tab's detail, else the agent's own title without leading symbols; "" when both are missing. */
-export function cardTitle(detail, agentTitle) {
-  return detail || (agentTitle ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
+/**
+ * Whether a text only names the agent's program: its whole name or the name's first word ("Claude Code", "claude"), in
+ * any case and with leading symbols aside. The card's logo already says that, so such a text is never shown as words.
+ *
+ * @param {string} text - A title or live line.
+ * @param {string | null | undefined} programName - The program's name, as the app's program table gives it.
+ * @returns {boolean} True when the text says nothing but the program's name.
+ */
+function namesProgram(text, programName) {
+  const name = (programName ?? "").trim().toLowerCase();
+  if (name === "") return false;
+  const said = withoutLeadingSymbols(text).toLowerCase();
+  return said === name || said === name.split(/\s+/)[0];
+}
+
+/**
+ * A card's task title: the tab's detail, else the agent's own title without leading symbols; a text that only names the
+ * agent's program is skipped.
+ *
+ * @param {string | null | undefined} detail - The tab's detail.
+ * @param {string | null | undefined} agentTitle - The title the agent's terminal carries.
+ * @param {string | null | undefined} [programName] - The agent's program name.
+ * @returns {string} The title, "" when none is left.
+ */
+export function cardTitle(detail, agentTitle, programName) {
+  return [detail, withoutLeadingSymbols(agentTitle ?? "")].find((text) => Boolean(text) && !namesProgram(text, programName)) ?? "";
+}
+
+/**
+ * A title cut to fit two lines of about `perLine` characters: a title that fits stays whole; a longer one ends at the
+ * last word that fits, with an ellipsis, or mid-word when one word is longer than both lines. The UI kit wraps text but
+ * cannot end its second line with an ellipsis, so the cut happens before.
+ *
+ * @param {string} text - The card's title.
+ * @param {number} perLine - About how many characters one line holds; 0 or less keeps the title whole.
+ * @returns {string} The title as the card shows it.
+ */
+export function clampTitle(text, perLine) {
+  const max = perLine * 2;
+  if (!(perLine > 0) || text.length <= max) return text;
+  const cut = text.lastIndexOf(" ", max - 1);
+  return `${(cut > 0 ? text.slice(0, cut) : text.slice(0, max - 1)).trimEnd()}…`;
 }
 
 /** The two looks of an agent card, in the order Settings > Look lists them; the first is the default. */
 export const CARD_STYLES = [
-  { id: "orb", label: "Orb and live line" },
+  { id: "task", label: "Task and live line" },
   { id: "activity", label: "Activity cards" },
 ];
 
-/** The card style a shared value names: "orb" or "activity"; a missing, null or unknown value is "orb". */
+/**
+ * The card style a shared value names: "task" or "activity"; a missing, null or unknown value, the retired "orb"
+ * included, is "task".
+ */
 export const cardStyleOf = (value) => CARD_STYLES.find((style) => style.id === value)?.id ?? CARD_STYLES[0].id;
 
 /**
  * The card style the Workspaces layout's "Agent cards" option (`agent_cards`) names in Settings > Look.
  * A Herdr older than 0.1.21 has no layout options, and one that fails to read them gives the default too.
  * @param {(() => Record<string, unknown> | undefined) | undefined} readOptions - Herdr's `layoutOptions`, when it has one.
- * @returns {string} "orb" or "activity".
+ * @returns {string} "task" or "activity".
  */
 export function cardStyleFromLayout(readOptions) {
   if (typeof readOptions !== "function") return cardStyleOf(undefined);
@@ -974,17 +1016,18 @@ const withoutLeadingSymbols = (text) => text.replace(/^[^\p{L}\p{N}]+/u, "").tri
 /**
  * What the card's live line says: the agent's own title, else the tab's detail, else the status word. Text of only spaces
  * counts as missing, so the line is never empty; text equal to `shownTitle` (the card's title line, leading symbols aside)
- * is skipped too, so the card never says the same thing on two lines.
+ * is skipped too, so the card never says the same thing on two lines, and so is text that only names the agent's program.
  *
  * @param {string | null | undefined} agentTitle - The title the agent's terminal carries.
  * @param {string | null | undefined} detail - The tab's detail.
  * @param {string} status - The agent's status.
  * @param {string} [shownTitle] - The card's title line.
+ * @param {string | null | undefined} [programName] - The agent's program name.
  * @returns {string} The live line.
  */
-export function liveLine(agentTitle, detail, status, shownTitle = "") {
+export function liveLine(agentTitle, detail, status, shownTitle = "", programName = undefined) {
   const shown = withoutLeadingSymbols(shownTitle);
-  const fresh = [present(agentTitle), present(detail)].find((text) => text !== null && (shown === "" || withoutLeadingSymbols(text) !== shown));
+  const fresh = [present(agentTitle), present(detail)].find((text) => text !== null && (shown === "" || withoutLeadingSymbols(text) !== shown) && !namesProgram(text, programName));
   return fresh ?? statusLook(status).label;
 }
 

@@ -2073,41 +2073,71 @@ test("card title: the tab's detail first, else the agent's own title without its
   assert.equal(lib.cardTitle(undefined, undefined), "");
 });
 
-test("card style: the shared value picks orb or activity, and a missing, null or unknown value is orb", () => {
-  assert.equal(lib.cardStyleOf("orb"), "orb");
+test("card style: the shared value picks task or activity, and a missing, null or unknown value is task", () => {
+  assert.equal(lib.cardStyleOf("task"), "task");
   assert.equal(lib.cardStyleOf("activity"), "activity");
-  assert.equal(lib.cardStyleOf(undefined), "orb");
-  assert.equal(lib.cardStyleOf(null), "orb");
-  assert.equal(lib.cardStyleOf("other"), "orb");
+  assert.equal(lib.cardStyleOf(undefined), "task");
+  assert.equal(lib.cardStyleOf(null), "task");
+  assert.equal(lib.cardStyleOf("other"), "task");
 });
 
-test("card style from the layout: the Agent cards option of Settings > Look picks orb or activity", () => {
+test("card style: a settings file that still names the retired orb style gets the task card", () => {
+  assert.equal(lib.cardStyleOf("orb"), "task");
+  assert.equal(lib.cardStyleFromLayout(() => ({ agent_cards: "orb" })), "task");
+});
+
+test("card style from the layout: the Agent cards option of Settings > Look picks task or activity", () => {
   assert.equal(lib.cardStyleFromLayout(() => ({ agent_cards: "activity" })), "activity");
-  assert.equal(lib.cardStyleFromLayout(() => ({ agent_cards: "orb", chat_width: "full" })), "orb");
+  assert.equal(lib.cardStyleFromLayout(() => ({ agent_cards: "task", chat_width: "full" })), "task");
 });
 
-test("card style from the layout: a missing or unknown option, or a Herdr with no layout options, gives orb and never throws", () => {
-  assert.equal(lib.cardStyleFromLayout(() => ({})), "orb");
-  assert.equal(lib.cardStyleFromLayout(() => ({ agent_cards: "rail" })), "orb");
-  assert.equal(lib.cardStyleFromLayout(() => ({ agent_cards: true })), "orb");
-  assert.equal(lib.cardStyleFromLayout(() => undefined), "orb");
-  assert.equal(lib.cardStyleFromLayout(undefined), "orb");
-  assert.equal(lib.cardStyleFromLayout(() => { throw new Error("no layout loaded"); }), "orb");
+test("card style from the layout: a missing or unknown option, or a Herdr with no layout options, gives task and never throws", () => {
+  assert.equal(lib.cardStyleFromLayout(() => ({})), "task");
+  assert.equal(lib.cardStyleFromLayout(() => ({ agent_cards: "rail" })), "task");
+  assert.equal(lib.cardStyleFromLayout(() => ({ agent_cards: true })), "task");
+  assert.equal(lib.cardStyleFromLayout(() => undefined), "task");
+  assert.equal(lib.cardStyleFromLayout(undefined), "task");
+  assert.equal(lib.cardStyleFromLayout(() => { throw new Error("no layout loaded"); }), "task");
 });
 
-test("card styles: the layout's Agent cards option offers the same styles, in the same order, with orb by default", () => {
+test("card styles: the layout's Agent cards option offers the same styles, in the same order, with task by default", () => {
   const layout = JSON.parse(readFileSync(new URL("../../layouts/Workspaces.json", import.meta.url), "utf8"));
   const option = layout.options?.agent_cards;
   assert.equal(option?.kind, "choice");
   assert.equal(option?.label, "Agent cards");
-  assert.equal(option?.default, "orb");
+  assert.equal(option?.default, "task");
   assert.deepEqual(option?.choices.map((choice) => [choice.value, choice.label]), lib.CARD_STYLES.map((style) => [style.id, style.label]));
   assert.equal(Object.keys(layout.options).at(-1), "agent_cards");
 });
 
-test("card styles: the menu lists orb first, then activity, each with its label", () => {
-  assert.deepEqual(lib.CARD_STYLES.map((style) => style.id), ["orb", "activity"]);
-  assert.deepEqual(lib.CARD_STYLES.map((style) => style.label), ["Orb and live line", "Activity cards"]);
+test("card styles: the menu lists task first, then activity, each with its label", () => {
+  assert.deepEqual(lib.CARD_STYLES.map((style) => style.id), ["task", "activity"]);
+  assert.deepEqual(lib.CARD_STYLES.map((style) => style.label), ["Task and live line", "Activity cards"]);
+});
+
+test("card title: a title that only names the agent's program says nothing, so the card never repeats its logo in words", () => {
+  assert.equal(lib.cardTitle("claude", "✳ Claude Code", "Claude Code"), "");
+  assert.equal(lib.cardTitle(null, "✳ Claude Code", "Claude Code"), "");
+  assert.equal(lib.cardTitle("CLAUDE", "", "Claude Code"), "");
+  assert.equal(lib.cardTitle("claude", "✳ Fix the login", "Claude Code"), "Fix the login");
+  assert.equal(lib.cardTitle("Claude Code review", "", "Claude Code"), "Claude Code review");
+  assert.equal(lib.cardTitle("codex", "", undefined), "codex");
+});
+
+test("live line: text that only names the agent's program gives way to the status word", () => {
+  assert.equal(lib.liveLine("✳ Claude Code", "claude", "working", "", "Claude Code"), "Working");
+  assert.equal(lib.liveLine("Claude Code", "Fix login", "blocked", "", "Claude Code"), "Fix login");
+  assert.equal(lib.liveLine("✳ Editing agents.js", null, "working", "", "Claude Code"), "✳ Editing agents.js");
+});
+
+test("clamped title: a title that fits two lines stays whole; a longer one ends at a word with an ellipsis within them", () => {
+  assert.equal(lib.clampTitle("Fix the login", 10), "Fix the login");
+  assert.equal(lib.clampTitle("a".repeat(20), 10), "a".repeat(20));
+  assert.equal(lib.clampTitle("Migrate auth to OAuth and rotate tokens", 10), "Migrate auth to…");
+  assert.equal(lib.clampTitle("a".repeat(21), 10), `${"a".repeat(19)}…`);
+  assert.equal(lib.clampTitle("aaaa bbbb ccc", 5), "aaaa bbbb…");
+  assert.equal(lib.clampTitle("Fix the login", 0), "Fix the login");
+  assert.equal(lib.clampTitle("", 10), "");
 });
 
 test("live line: the agent's own title first, else the tab's detail, else the status word", () => {
