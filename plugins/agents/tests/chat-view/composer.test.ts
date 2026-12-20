@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readClaudeCodePrompt } from "../../src/adapters/claude-code/prompt.ts";
-import { Composer, PROMPT_POLL_MS, PROMPT_POLL_READS, type Card, type HcAnswer } from "../../src/chat-view/composer.ts";
+import { Composer, fieldPlaceholder, PROMPT_POLL_MS, PROMPT_POLL_READS, queuedActions, SharedComposer, type Card, type ComposerView, type HcAnswer } from "../../src/chat-view/composer.ts";
 import type { Shown } from "../../src/chat-view/pending.ts";
 import type { Status } from "../../src/chat-view/state.ts";
 import type { Turn } from "../../src/port/conversation.ts";
@@ -970,6 +970,8 @@ function failing(made: Setup, command: string, replacement: HcAnswer, key?: stri
 }
 
 const HELD_MESSAGE = "The terminal's prompt has unsent text: “hello”. Send or clear it there, or";
+/** What the card says when the message that waits is a queued one, and its draft is one that more text can follow. */
+const QUEUED_HELD_MESSAGE = "A queued message waits: the terminal's prompt has unsent text: “hello”. Send or clear it there and it goes out, or";
 const heldCard = (composer: Composer): Card["held"] => composer.card("t1", "idle").held;
 /** The keys that delete the line the caret is on, which tells Herdr the draft was cleared, and the key that pastes it back. */
 const CUT = ["keys", "t1", "ctrl+e", "ctrl+u"];
@@ -1005,6 +1007,8 @@ class ModelTerminal {
   keyCalls = 0;
   /** What the terminal answers to every `read`, instead of its screen. */
   mute: "dialog" | "fail" | undefined;
+  /** Whether the `n`th read of the terminal (the first is 1) fails, as one `hc read` may while the others work. */
+  unreadable: (n: number) => boolean = () => false;
   private held: boolean;
   private stale = 0;
   private shown: string;
@@ -1062,7 +1066,7 @@ class ModelTerminal {
 
   private read(): HcAnswer {
     this.reads += 1;
-    if (this.mute === "fail") return { code: 1, stdout: "", stderr: "terminal gone" };
+    if (this.mute === "fail" || this.unreadable(this.reads)) return { code: 1, stdout: "", stderr: "terminal gone" };
     if (this.mute === "dialog") return { code: 0, stdout: screenOf("permission-dialog.txt"), stderr: "" };
     if (this.stale > 0) this.stale -= 1;
     else this.shown = this.render();
@@ -1262,7 +1266,7 @@ describe("a send over text already in the terminal's prompt", () => {
     const { composer } = withPromptReading(screenOf("draft-one-line.txt"));
     composer.edit("t1", "hi");
     await composer.press("t1", "idle", BANG);
-    composer.forgetClosed(new Set());
+    composer.forgetClosed(new Set(["t2"]));
     assert.equal(heldCard(composer), undefined);
   });
 
@@ -1486,7 +1490,7 @@ describe("a send over text already in the terminal's prompt", () => {
 
 describe("Send anyway against a model of Claude Code's prompt", () => {
   const NOT_RESTORED = "The terminal's prompt did not come back as it was after the keys were sent, and the message was not sent. Check what it holds in the terminal.";
-  const UNREADABLE = "The terminal's prompt could not be read after the keys were sent, so the message was not sent. Check what it holds in the terminal.";
+  const UNREADABLE = "The terminal's prompt could not be read after its line was cut, so the message was not sent. If a line is missing there, Ctrl+Y in the terminal puts it back.";
   /** The most screens Send anyway reads: the one before the keys, then the bound for the cut and the bound for the paste. */
   const MOST_READS = 1 + 2 * PROMPT_POLL_READS;
   const readsOf = (calls: string[][]): number => calls.filter(call => call[0] === "read").length;
@@ -1645,5 +1649,1255 @@ describe("Send anyway against a model of Claude Code's prompt", () => {
       await sendAnywayOver(made);
       assert.ok(readsOf(made.calls) <= MOST_READS, `lag ${lag}`);
     }
+  });
+
+  describe("a box that cannot be a suggestion, where the cut shows no change", () => {
+    const NOT_MOVED = "The terminal's prompt did not change after its line was cut, so the message was not sent. If a line is missing there, Ctrl+Y in the terminal puts it back.";
+    const EMPTY_FIRST_ROW = { draft: "\nsecond line", caret: { row: 0, col: 0 } };
+
+    /** Nothing was sent or pasted, the notice says why, and the card keeps the message and stays enabled. */
+    function movedNothing(made: Setup & { terminal: ModelTerminal }): void {
+      assert.deepEqual(made.terminal.submitted, []);
+      assert.deepEqual(withoutReads(made.calls), [CUT]);
+      keptWithError(made, NOT_MOVED);
+      assert.equal(made.composer.card("t1", "idle").enabled, true);
+    }
+
+    it("sends nothing when the draft's first row is empty with the caret on it, where the cut deletes nothing, though the box holds text below", async () => {
+      const made = withModel(EMPTY_FIRST_ROW);
+      await sendAnywayOver(made);
+      movedNothing(made);
+      assert.equal(made.terminal.buffer(), EMPTY_FIRST_ROW.draft);
+      assert.equal(readsOf(made.calls), 1 + PROMPT_POLL_READS);
+    });
+
+    it("sends nothing when a draft of two rows is cut and the redraw comes later than the bound", async () => {
+      const made = withModel({ draft: "hello\nsecond line", lag: PROMPT_POLL_READS });
+      await sendAnywayOver(made);
+      movedNothing(made);
+      assert.equal(made.terminal.kill, "second line");
+    });
+
+    it("keeps a queued message first, with the card enabled, and sends nothing", async () => {
+      const made = withModel(EMPTY_FIRST_ROW);
+      made.composer.edit("t1", "one");
+      await made.composer.submitOther("t1", "working", BANG, view(EARLIER));
+      made.composer.edit("t1", "typing");
+      await turnEnds(made.composer);
+      assert.equal(heldCard(made.composer)?.action, "Send anyway");
+      made.calls.length = 0;
+      await made.composer.sendAnyway("t1", "idle", BANG, view(EARLIER));
+      assert.deepEqual(made.terminal.submitted, []);
+      assert.deepEqual(sendsOf(made.calls), []);
+      assert.deepEqual(rows(made.composer, "idle"), ["one"]);
+      assert.equal(made.composer.card("t1", "idle").error, NOT_MOVED);
+      assert.equal(made.composer.card("t1", "idle").enabled, true);
+    });
+
+    it("sends the message alone over a box of one row that may be a suggestion, as before", async () => {
+      const made = withModel({ draft: "hello", lag: PROMPT_POLL_READS });
+      await sendAnywayOver(made);
+      assert.deepEqual(made.terminal.submitted, ["hi"]);
+      assert.deepEqual(withoutReads(made.calls), [CUT, ["send", "t1", "--", "hi"]]);
+    });
+
+    it("still puts a two-row draft back and sends the message after it when the cut is drawn", async () => {
+      const made = withModel({ draft: "hello\nsecond line" });
+      await sendAnywayOver(made);
+      assert.deepEqual(made.terminal.submitted, ["hello\nsecond line\nhi"]);
+    });
+  });
+
+  describe("a screen that cannot be read after the cut", () => {
+    /** The read before the cut is the second (the press that showed the notice read first), so the bound starts at the third. */
+    const FIRST_AFTER_CUT = 3;
+    const LAST_IN_BOUND = FIRST_AFTER_CUT + PROMPT_POLL_READS - 1;
+    const pollsOf = (made: Setup): number => made.timers.filter(timer => timer.milliseconds === PROMPT_POLL_MS).length;
+
+    it("is one of the bound's reads, and the paste and the send follow once a later read shows the cut", async () => {
+      const made = withModel({ draft: "hello" });
+      made.terminal.unreadable = n => n === FIRST_AFTER_CUT;
+      await sendAnywayOver(made);
+      assert.deepEqual(made.terminal.submitted, ["hello\nhi"]);
+      assert.deepEqual(withoutReads(made.calls).map(call => call[0]), ["keys", "keys", "send"]);
+    });
+
+    it("sends nothing and pastes nothing when every read after the cut fails, and says the prompt could not be read", async () => {
+      const made = withModel({ draft: "hello" });
+      made.terminal.unreadable = n => n >= FIRST_AFTER_CUT;
+      await sendAnywayOver(made);
+      assert.deepEqual(withoutReads(made.calls), [CUT]);
+      assert.deepEqual(made.terminal.submitted, []);
+      assert.equal(made.terminal.kill, "hello");
+      keptWithError(made, UNREADABLE);
+      assert.equal(readsOf(made.calls), 1 + PROMPT_POLL_READS);
+      assert.equal(pollsOf(made), PROMPT_POLL_READS);
+    });
+
+    it("is unseen, not unread, when failing reads alternate with unchanged ones to the end of the bound: the message goes alone", async () => {
+      const made = withModel({ draft: "hello", lag: 3 * PROMPT_POLL_READS });
+      made.terminal.unreadable = n => n >= FIRST_AFTER_CUT && (n - FIRST_AFTER_CUT) % 2 === 0;
+      await sendAnywayOver(made);
+      assert.deepEqual(made.terminal.submitted, ["hi"]);
+      assert.deepEqual(withoutReads(made.calls), [CUT, ["send", "t1", "--", "hi"]]);
+      assert.equal(readsOf(made.calls), 1 + PROMPT_POLL_READS);
+      assert.equal(pollsOf(made), PROMPT_POLL_READS);
+    });
+
+    it("is unread when the bound ends on a read that fails after reads that could be told", async () => {
+      const made = withModel({ draft: "hello", lag: 3 * PROMPT_POLL_READS });
+      made.terminal.unreadable = n => n === LAST_IN_BOUND;
+      await sendAnywayOver(made);
+      assert.deepEqual(withoutReads(made.calls), [CUT]);
+      assert.deepEqual(made.terminal.submitted, []);
+      keptWithError(made, UNREADABLE);
+      assert.equal(readsOf(made.calls), 1 + PROMPT_POLL_READS);
+    });
+
+    it("counts a failed read after the paste as one of that bound's reads too", async () => {
+      const made = withModel({ draft: "hello" });
+      made.terminal.unreadable = n => n === FIRST_AFTER_CUT + 2;
+      await sendAnywayOver(made);
+      assert.deepEqual(made.terminal.submitted, ["hello\nhi"]);
+      assert.deepEqual(withoutReads(made.calls).map(call => call[0]), ["keys", "keys", "send"]);
+    });
+  });
+});
+
+const sendsOf = (calls: string[][]): string[][] => calls.filter(call => call[0] === "send");
+const rows = (composer: Composer, status: Status | undefined = "working"): string[] => composer.card("t1", status).queued.map(row => row.text);
+
+/** The agent's turn ends: it was seen working, then seen in `status`. */
+async function turnEnds(composer: Composer, status: Status = "idle", shown: Shown = view(EARLIER)): Promise<void> {
+  await composer.observe("t1", "working", shown);
+  await composer.observe("t1", status, shown);
+}
+
+describe("a message typed while the agent works", () => {
+  it("is steered by Enter, sent at once, by default", async () => {
+    const { composer, calls } = setup();
+    composer.edit("t1", "hi");
+    await composer.submit("t1", "working", BANG, view(EARLIER));
+    assert.deepEqual(calls, [["send", "t1", "--", "hi"]]);
+    assert.deepEqual(rows(composer), []);
+    assert.equal(composer.card("t1", "working").mode, "steer");
+  });
+
+  it("is steered with the terminal's prompt checked first and the pending bubble shown", async () => {
+    const { composer, calls } = withPromptReading(screenOf("empty.txt"));
+    composer.edit("t1", "hi");
+    await composer.submit("t1", "working", BANG, view(EARLIER));
+    assert.deepEqual(calls, [["read", "t1"], ["send", "t1", "--", "hi"]]);
+    assert.deepEqual(texts(composer, "t1", view(EARLIER)), ["hi"]);
+  });
+
+  it("is queued by Cmd/Ctrl+Enter: nothing is sent, the draft and the files clear and a row appears", async () => {
+    const { composer, calls } = setup();
+    composer.edit("t1", "later");
+    await composer.attach("t1", ["/f/a.txt"]);
+    await composer.submitOther("t1", "working", BANG, view(EARLIER));
+    assert.deepEqual(calls, []);
+    assert.equal(composer.draft("t1"), "");
+    assert.deepEqual(names(composer, "t1"), []);
+    const [row] = composer.card("t1", "working").queued;
+    assert.deepEqual({ text: row?.text, files: row?.files }, { text: "later", files: ["a.txt"] });
+    assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+  });
+
+  it("asks the view to redraw when it is queued", async () => {
+    const { composer, changes } = setup();
+    composer.edit("t1", "later");
+    const before = changes();
+    await composer.submitOther("t1", "working", BANG, view(EARLIER));
+    assert.ok(changes() > before);
+  });
+
+  it("is queued by Enter, and steered by Cmd/Ctrl+Enter, once the switch is on Queue", async () => {
+    const { composer, calls } = setup();
+    composer.setMode("t1", "queue");
+    assert.equal(composer.card("t1", "working").mode, "queue");
+    composer.edit("t1", "waits");
+    await composer.submit("t1", "working", BANG, view(EARLIER));
+    composer.edit("t1", "now");
+    await composer.submitOther("t1", "working", BANG, view(EARLIER));
+    assert.deepEqual(calls, [["send", "t1", "--", "now"]]);
+    assert.deepEqual(rows(composer), ["waits"]);
+  });
+
+  it("follows the switch when the round send button is pressed", async () => {
+    const { composer, calls } = setup();
+    composer.edit("t1", "steered");
+    await composer.press("t1", "working", BANG, view(EARLIER));
+    composer.setMode("t1", "queue");
+    composer.edit("t1", "queued");
+    await composer.press("t1", "working", BANG, view(EARLIER));
+    assert.deepEqual(calls, [["send", "t1", "--", "steered"]]);
+    assert.deepEqual(rows(composer), ["queued"]);
+  });
+
+  it("keeps the switch for each terminal, and across the agent's turns", () => {
+    const { composer } = setup();
+    composer.setMode("t1", "queue");
+    assert.equal(composer.card("t2", "working").mode, "steer");
+    assert.equal(composer.card("t1", "idle").mode, "queue");
+  });
+
+  it("offers the switch only while the agent works and shell mode is off", () => {
+    const { composer } = setup();
+    const offered = (status: Status | undefined): boolean => composer.card("t1", status).switchable;
+    assert.equal(offered("working"), true);
+    assert.deepEqual([offered("idle"), offered("done"), offered("blocked"), offered(undefined)], [false, false, false, false]);
+    composer.toggleShell("t1");
+    assert.equal(offered("working"), false);
+  });
+
+  it("is sent at once by both keys while the agent is idle, whichever the switch says", async () => {
+    const { composer, calls } = setup();
+    composer.edit("t1", "one");
+    await composer.submit("t1", "idle", BANG, view(EARLIER));
+    composer.edit("t1", "two");
+    await composer.submitOther("t1", "idle", BANG, view(EARLIER));
+    composer.setMode("t1", "queue");
+    composer.edit("t1", "three");
+    await composer.submit("t1", "idle", BANG, view(EARLIER));
+    composer.edit("t1", "four");
+    await composer.submitOther("t1", "done", BANG, view(EARLIER));
+    composer.edit("t1", "five");
+    await composer.submitOther("t1", undefined, BANG, view(EARLIER));
+    assert.deepEqual(sendsOf(calls).map(call => call[3]), ["one", "two", "three", "four", "five"]);
+    assert.deepEqual(rows(composer, "idle"), []);
+  });
+
+  it("is sent at once as a shell command by both keys, since a shell command is never queued", async () => {
+    const { composer, calls } = setup();
+    composer.toggleShell("t1");
+    composer.edit("t1", "ls");
+    await composer.submitOther("t1", "working", BANG, view(EARLIER));
+    composer.setMode("t1", "queue");
+    composer.toggleShell("t1");
+    composer.edit("t1", "pwd");
+    await composer.submit("t1", "working", BANG, view(EARLIER));
+    assert.deepEqual(calls, [["send", "t1", "--", "!ls"], ["send", "t1", "--", "!pwd"]]);
+    assert.deepEqual(rows(composer), []);
+  });
+
+  it("is not queued while the agent waits for the person, or when there is nothing to queue", async () => {
+    const { composer, calls } = setup();
+    composer.edit("t1", "hi");
+    await composer.submitOther("t1", "blocked", BANG, view(EARLIER));
+    composer.edit("t1", "  ");
+    await composer.submitOther("t1", "working", BANG, view(EARLIER));
+    assert.deepEqual(calls, []);
+    assert.deepEqual(rows(composer, "blocked"), []);
+    assert.equal(composer.draft("t1"), "  ");
+  });
+
+  it("can be queued with files alone", async () => {
+    const { composer } = setup();
+    await composer.attach("t1", ["/f/a.png"]);
+    await composer.submitOther("t1", "working", BANG, view(EARLIER));
+    assert.deepEqual(composer.card("t1", "working").queued.map(row => [row.text, row.files]), [["", ["a.png"]]]);
+  });
+
+  it("is not queued while a send is in flight, which keeps the draft", async () => {
+    const { composer, answer } = setup();
+    const inFlight = held();
+    answer.next = inFlight.answer;
+    composer.edit("t1", "first");
+    const sending = composer.submit("t1", "working", BANG, view(EARLIER));
+    composer.edit("t1", "second");
+    await composer.submitOther("t1", "working", BANG, view(EARLIER));
+    assert.deepEqual(rows(composer), []);
+    assert.equal(composer.draft("t1"), "second");
+    inFlight.release();
+    await sending;
+  });
+
+  it("still stops the agent for an empty draft, whichever the switch says, and the empty draft queues nothing", async () => {
+    const { composer, calls } = setup();
+    composer.setMode("t1", "queue");
+    await composer.press("t1", "working", BANG, view(EARLIER));
+    await composer.submitOther("t1", "working", BANG, view(EARLIER));
+    assert.deepEqual(calls, [["interrupt", "t1"]]);
+    assert.deepEqual(rows(composer), []);
+  });
+});
+
+describe("the queued messages when the turn ends", () => {
+  async function queued(composer: Composer, ...messages: string[]): Promise<void> {
+    for (const text of messages) {
+      composer.edit("t1", text);
+      await composer.submitOther("t1", "working", BANG, view(EARLIER));
+    }
+  }
+
+  it("sends the oldest once, through the pending bubble, and the next waits for the turn that send starts", async () => {
+    const { composer, calls } = setup();
+    await queued(composer, "one", "two");
+    await turnEnds(composer);
+    assert.deepEqual(calls, [["send", "t1", "--", "one"]]);
+    assert.deepEqual(rows(composer, "idle"), ["two"]);
+    assert.deepEqual(texts(composer, "t1", view(EARLIER)), ["one"]);
+    await composer.observe("t1", "idle", view(EARLIER));
+    await composer.observe("t1", "idle", view(EARLIER));
+    assert.equal(sendsOf(calls).length, 1);
+    await turnEnds(composer, "done");
+    assert.deepEqual(sendsOf(calls).map(call => call[3]), ["one", "two"]);
+    assert.deepEqual(rows(composer, "idle"), []);
+  });
+
+  it("sends nothing while the agent works", async () => {
+    const { composer, calls } = setup();
+    await queued(composer, "one");
+    await composer.observe("t1", "working", view(EARLIER));
+    await composer.observe("t1", "working", view(EARLIER));
+    assert.deepEqual(calls, []);
+    await composer.observe("t1", "idle", view(EARLIER));
+    assert.equal(sendsOf(calls).length, 1);
+  });
+
+  it("sends at the first idle look after queueing, though the agent was never seen working", async () => {
+    const { composer, calls } = setup();
+    await queued(composer, "one");
+    await composer.observe("t1", "idle", view(EARLIER));
+    assert.deepEqual(sendsOf(calls).map(call => call[3]), ["one"]);
+  });
+
+  it("sends nothing for a terminal that never queued anything, whatever the agent's states", async () => {
+    const { composer, calls } = setup();
+    await composer.observe("t1", "idle", view(EARLIER));
+    await turnEnds(composer);
+    assert.deepEqual(calls, []);
+  });
+
+  it("sends nothing while the agent waits for the person, and sends once the turn it was in ends", async () => {
+    const { composer, calls } = setup();
+    await queued(composer, "one");
+    await composer.observe("t1", "working", view(EARLIER));
+    await composer.observe("t1", "blocked", view(EARLIER));
+    await composer.observe("t1", "blocked", view(EARLIER));
+    await composer.observe("t1", undefined, view(EARLIER));
+    assert.deepEqual(calls, []);
+    await composer.observe("t1", "working", view(EARLIER));
+    await composer.observe("t1", "idle", view(EARLIER));
+    assert.deepEqual(sendsOf(calls).map(call => call[3]), ["one"]);
+  });
+
+  it("sends the files that were queued with the message", async () => {
+    const { composer, calls } = setup();
+    composer.edit("t1", "look");
+    await composer.attach("t1", ["/f/a.txt"]);
+    await composer.submitOther("t1", "working", BANG, view(EARLIER));
+    await turnEnds(composer);
+    assert.deepEqual(calls, [["send", "t1", "--", "look\n\n/f/a.txt"]]);
+    assert.deepEqual(composer.pending("t1", view(EARLIER)).map(message => message.files), [["a.txt"]]);
+  });
+
+  it("does not touch the draft the person is typing", async () => {
+    const { composer } = setup();
+    await queued(composer, "one");
+    composer.edit("t1", "typing");
+    await turnEnds(composer);
+    assert.equal(composer.draft("t1"), "typing");
+  });
+
+  it("keeps a message in its place and says why when `hc send` fails", async () => {
+    const { composer, answer } = setup();
+    await queued(composer, "one", "two");
+    answer.next = { code: 1, stdout: "", stderr: "terminal t1 is gone" };
+    await turnEnds(composer);
+    assert.deepEqual(rows(composer, "idle"), ["one", "two"]);
+    assert.equal(composer.card("t1", "idle").error, "terminal t1 is gone");
+    assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+  });
+
+  it("tries again at the next look when a send of the person's is in flight at the turn's end", async () => {
+    const { composer, calls, answer } = setup();
+    await queued(composer, "one");
+    const inFlight = held();
+    answer.next = inFlight.answer;
+    composer.edit("t1", "mine");
+    const sending = composer.submit("t1", "idle", BANG, view(EARLIER));
+    await turnEnds(composer);
+    assert.deepEqual(rows(composer, "idle"), ["one"]);
+    inFlight.release();
+    await sending;
+    answer.next = OK;
+    await composer.observe("t1", "idle", view(EARLIER));
+    assert.deepEqual(sendsOf(calls).map(call => call[3]), ["mine", "one"]);
+  });
+
+  it("keeps each terminal's queue apart", async () => {
+    const { composer, calls } = setup();
+    await queued(composer, "one");
+    composer.edit("t2", "elsewhere");
+    await composer.submitOther("t2", "working", BANG, view(EARLIER));
+    await turnEnds(composer);
+    assert.deepEqual(sendsOf(calls).map(call => call[1]), ["t1"]);
+    assert.deepEqual(composer.card("t2", "idle").queued.map(row => row.text), ["elsewhere"]);
+    composer.forgetClosed(new Set(["t1"]));
+    assert.deepEqual(composer.card("t2", "idle").queued, []);
+  });
+});
+
+describe("a queued message when the terminal's prompt holds text", () => {
+  it("stays first in the queue with the notice, and nothing is sent", async () => {
+    const { composer, calls } = withPromptReading(screenOf("draft-one-line.txt"));
+    composer.edit("t1", "one");
+    await composer.submitOther("t1", "working", BANG, view(EARLIER));
+    composer.edit("t1", "two");
+    await composer.submitOther("t1", "working", BANG, view(EARLIER));
+    await turnEnds(composer);
+    assert.deepEqual(calls, [["read", "t1"]]);
+    assert.deepEqual(rows(composer, "idle"), ["one", "two"]);
+    assert.deepEqual(heldCard(composer), { message: QUEUED_HELD_MESSAGE, action: "Send anyway" });
+    assert.deepEqual(composer.pending("t1", view(EARLIER)), []);
+  });
+
+  it("says the message that waits is a queued one, and that it goes out once the prompt is free, with no way to send over a draft that more text would change", async () => {
+    const { composer } = withPromptReading(screenOf("draft-shell-command.txt"));
+    composer.edit("t1", "one");
+    await composer.submitOther("t1", "working", BANG, view(EARLIER));
+    await turnEnds(composer);
+    assert.deepEqual(heldCard(composer), {
+      message: "A queued message waits: the terminal's prompt has unsent text: “! ls”. Send or clear it there and it goes out.",
+      action: undefined,
+    });
+  });
+
+  it("is sent by Send anyway, in front of the message after it", async () => {
+    const made = withModel({ draft: "hello" });
+    made.composer.edit("t1", "one");
+    await made.composer.submitOther("t1", "working", BANG, view(EARLIER));
+    made.composer.edit("t1", "two");
+    await made.composer.submitOther("t1", "working", BANG, view(EARLIER));
+    await turnEnds(made.composer);
+    assert.equal(heldCard(made.composer)?.action, "Send anyway");
+    await made.composer.sendAnyway("t1", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.terminal.submitted, ["hello\none"]);
+    assert.deepEqual(rows(made.composer, "idle"), ["two"]);
+    assert.equal(heldCard(made.composer), undefined);
+  });
+});
+
+describe("a queued message that was held back at the turn's end", () => {
+  const RETRY_MS = 1000;
+
+  async function heldBack(): Promise<ReturnType<typeof withPromptReading>> {
+    const made = withPromptReading(screenOf("draft-one-line.txt"));
+    made.composer.edit("t1", "one");
+    await made.composer.submitOther("t1", "working", BANG, view(EARLIER));
+    await turnEnds(made.composer);
+    assert.deepEqual(made.calls, [["read", "t1"]]);
+    return made;
+  }
+
+  it("is sent at the next look, once the prompt reads empty, though the agent stays idle", async () => {
+    const { composer, calls, screen, clock } = await heldBack();
+    screen.text = screenOf("empty.txt");
+    clock.now += RETRY_MS;
+    await composer.observe("t1", "idle", view(EARLIER));
+    assert.deepEqual(calls, [["read", "t1"], ["read", "t1"], ["read", "t1"], ["send", "t1", "--", "one"]]);
+    assert.deepEqual(rows(composer, "idle"), []);
+    assert.equal(heldCard(composer), undefined);
+    assert.deepEqual(texts(composer, "t1", view(EARLIER)), ["one"]);
+  });
+
+  it("looks at the prompt once an interval, and stays queued with the notice while it holds text", async () => {
+    const { composer, calls, screen, clock } = await heldBack();
+    await composer.observe("t1", "idle", view(EARLIER));
+    clock.now += RETRY_MS - 1;
+    await composer.observe("t1", "idle", view(EARLIER));
+    assert.deepEqual(calls, [["read", "t1"]]);
+    clock.now += 1;
+    await composer.observe("t1", "idle", view(EARLIER));
+    assert.deepEqual(calls, [["read", "t1"], ["read", "t1"]]);
+    assert.deepEqual(rows(composer, "idle"), ["one"]);
+    assert.deepEqual(heldCard(composer), { message: QUEUED_HELD_MESSAGE, action: "Send anyway" });
+    screen.text = screenOf("empty.txt");
+    await composer.observe("t1", "idle", view(EARLIER));
+    assert.equal(sendsOf(calls).length, 0);
+  });
+
+  it("is tried while the agent is idle or done, and never while it works or waits for the person", async () => {
+    const { composer, calls, screen, clock } = await heldBack();
+    screen.text = screenOf("empty.txt");
+    clock.now += RETRY_MS;
+    await composer.observe("t1", "blocked", view(EARLIER));
+    await composer.observe("t1", undefined, view(EARLIER));
+    assert.deepEqual(calls, [["read", "t1"]]);
+    await composer.observe("t1", "done", view(EARLIER));
+    assert.deepEqual(sendsOf(calls).map(call => call[3]), ["one"]);
+  });
+
+  it("is still sent after the person edited the draft, which took the notice away, and leaves their draft alone", async () => {
+    const { composer, calls, screen, clock } = await heldBack();
+    composer.edit("t1", "typing");
+    assert.equal(heldCard(composer), undefined);
+    screen.text = screenOf("empty.txt");
+    clock.now += RETRY_MS;
+    await composer.observe("t1", "idle", view(EARLIER));
+    assert.deepEqual(sendsOf(calls).map(call => call[3]), ["one"]);
+    assert.equal(composer.draft("t1"), "typing");
+  });
+
+  it("goes on with the message behind it when the person removed the held one", async () => {
+    const { composer, calls, screen, clock } = await heldBack();
+    composer.edit("t1", "two");
+    await composer.submitOther("t1", "working", BANG, view(EARLIER));
+    composer.removeQueued("t1", composer.card("t1", "idle").queued[0]?.id ?? -1);
+    assert.deepEqual(rows(composer, "idle"), ["two"]);
+    screen.text = screenOf("empty.txt");
+    clock.now += RETRY_MS;
+    await composer.observe("t1", "idle", view(EARLIER));
+    assert.deepEqual(sendsOf(calls).map(call => call[3]), ["two"]);
+    assert.deepEqual(rows(composer, "idle"), []);
+  });
+
+  it("is not tried again when it failed to send, which the card says", async () => {
+    const { composer, calls, screen, clock, answer } = await heldBack();
+    screen.text = screenOf("empty.txt");
+    const reading = answer.next;
+    answer.next = async args => (args[0] === "send" ? { code: 1, stdout: "", stderr: "gone" } : typeof reading === "function" ? reading(args) : OK);
+    clock.now += RETRY_MS;
+    await composer.observe("t1", "idle", view(EARLIER));
+    assert.equal(composer.card("t1", "idle").error, "gone");
+    const before = calls.length;
+    clock.now += RETRY_MS;
+    await composer.observe("t1", "idle", view(EARLIER));
+    assert.equal(calls.length, before);
+    assert.deepEqual(rows(composer, "idle"), ["one"]);
+  });
+});
+
+describe("whether the composer has something to watch the agents for", () => {
+  it("is idle with nothing queued, busy while a message waits, and idle again once it was sent", async () => {
+    const { composer } = setup();
+    assert.equal(composer.busy(), false);
+    composer.edit("t1", "one");
+    await composer.submitOther("t1", "working", BANG, view(EARLIER));
+    assert.equal(composer.busy(), true);
+    await turnEnds(composer);
+    assert.equal(composer.busy(), false);
+  });
+
+  it("stays busy while a queued message is being sent, so the watch does not stop before its answer", async () => {
+    const { composer, answer } = setup();
+    composer.edit("t1", "one");
+    await composer.submitOther("t1", "working", BANG, view(EARLIER));
+    const inFlight = held();
+    answer.next = inFlight.answer;
+    const ending = turnEnds(composer);
+    await settle();
+    assert.deepEqual(rows(composer, "idle"), ["one"]);
+    assert.equal(composer.busy(), true);
+    inFlight.release();
+    await ending;
+    assert.equal(composer.busy(), false);
+  });
+
+  it("is busy again when the send of a queued message was held back, and while a send of the person's is in flight", async () => {
+    const made = withPromptReading(screenOf("draft-one-line.txt"));
+    made.composer.edit("t1", "one");
+    await made.composer.submitOther("t1", "working", BANG, view(EARLIER));
+    await turnEnds(made.composer);
+    assert.equal(made.composer.busy(), true);
+    const other = setup();
+    const inFlight = held();
+    other.answer.next = inFlight.answer;
+    other.composer.edit("t1", "mine");
+    const sending = other.composer.press("t1", "idle", BANG, view(EARLIER));
+    assert.equal(other.composer.busy(), true);
+    inFlight.release();
+    await sending;
+    assert.equal(other.composer.busy(), false);
+  });
+});
+
+describe("the chat's composer when no chat pane is open", () => {
+  function sharedSetup(): { shared: SharedComposer; calls: string[][] } {
+    const calls: string[][] = [];
+    const shared = new SharedComposer({
+      hc: async args => {
+        calls.push(args);
+        return OK;
+      },
+      pickFiles: async () => null,
+      sizeOf: async () => 1000,
+      isLocal: () => true,
+      after: (_milliseconds, action) => void setImmediate(action),
+      now: () => 1000,
+      promptReader: () => undefined,
+    });
+    return { shared, calls };
+  }
+
+  /** A chat pane for `terminal` that shows `EARLIER`, and the names of the redraws it was asked for. */
+  function pane(terminal: string | undefined, asked: string[] = [], name = "pane"): ComposerView {
+    return { terminal: () => terminal, shown: () => view(EARLIER), changed: () => void asked.push(name) };
+  }
+
+  async function queuedOn(shared: SharedComposer, text: string): Promise<void> {
+    shared.composer.edit("t1", text);
+    await shared.composer.submitOther("t1", "working", BANG, view(EARLIER));
+  }
+
+  it("sends the queued message when the turn ends, though the pane closed before", async () => {
+    const { shared, calls } = sharedSetup();
+    const close = shared.open(pane("t1"));
+    await queuedOn(shared, "one");
+    await shared.watch([["t1", "working"]]);
+    close();
+    await shared.watch([["t1", "working"]]);
+    assert.deepEqual(calls, []);
+    await shared.watch([["t1", "idle"]]);
+    assert.deepEqual(sendsOf(calls), [["send", "t1", "--", "one"]]);
+    assert.deepEqual(shared.composer.card("t1", "idle").queued, []);
+  });
+
+  it("shows the queued rows and the draft again when a pane opens for the terminal again", async () => {
+    const { shared } = sharedSetup();
+    const close = shared.open(pane("t1"));
+    await queuedOn(shared, "one");
+    await queuedOn(shared, "two");
+    shared.composer.edit("t1", "unsent draft");
+    close();
+    shared.open(pane("t1"));
+    assert.deepEqual(rows(shared.composer), ["one", "two"]);
+    assert.equal(shared.composer.draft("t1"), "unsent draft");
+  });
+
+  it("tells each open pane what changed, and no pane that closed", async () => {
+    const { shared } = sharedSetup();
+    const asked: string[] = [];
+    const closeFirst = shared.open(pane("t1", asked, "first"));
+    shared.open(pane("t1", asked, "second"));
+    await queuedOn(shared, "one");
+    assert.deepEqual([...new Set(asked)].sort(), ["first", "second"]);
+    closeFirst();
+    asked.length = 0;
+    await queuedOn(shared, "two");
+    assert.deepEqual([...new Set(asked)], ["second"]);
+  });
+
+  it("keeps the sent message as pending only when a pane for its terminal is open to show it", async () => {
+    const { shared } = sharedSetup();
+    const close = shared.open(pane("t1"));
+    await queuedOn(shared, "one");
+    await shared.watch([["t1", "working"]]);
+    await shared.watch([["t1", "idle"]]);
+    assert.deepEqual(texts(shared.composer, "t1", view(EARLIER)), ["one"]);
+    close();
+    await queuedOn(shared, "two");
+    await shared.watch([["t1", "working"]]);
+    await shared.watch([["t1", "idle"]]);
+    assert.deepEqual(texts(shared.composer, "t1", view(EARLIER)), ["one"]);
+  });
+
+  it("keeps no pending message for a terminal when the only pane open shows another terminal", async () => {
+    const { shared, calls } = sharedSetup();
+    shared.open(pane("t2"));
+    await queuedOn(shared, "one");
+    await shared.watch([["t1", "working"]]);
+    await shared.watch([["t1", "idle"]]);
+    assert.equal(sendsOf(calls).length, 1);
+    assert.deepEqual(texts(shared.composer, "t1", view(EARLIER)), []);
+  });
+});
+
+describe("a queued message's row", () => {
+  async function withRow(text = "later"): Promise<Setup & { id: number }> {
+    const made = setup();
+    made.composer.edit("t1", text);
+    await made.composer.submitOther("t1", "working", BANG, view(EARLIER));
+    const id = made.composer.card("t1", "working").queued[0]?.id;
+    assert.notEqual(id, undefined);
+    return { ...made, id: id ?? -1 };
+  }
+
+  it("Edit moves the text and the files into an empty draft and takes the row away", async () => {
+    const { composer, calls } = setup();
+    composer.edit("t1", "later");
+    await composer.attach("t1", ["/f/a.txt"]);
+    await composer.submitOther("t1", "working", BANG, view(EARLIER));
+    const id = composer.card("t1", "working").queued[0]?.id ?? -1;
+    assert.deepEqual([composer.draft("t1"), names(composer, "t1")], ["", []]);
+    composer.editQueued("t1", id);
+    assert.equal(composer.draft("t1"), "later");
+    assert.deepEqual(names(composer, "t1"), ["a.txt"]);
+    assert.deepEqual(rows(composer), []);
+    assert.deepEqual(calls, []);
+    await turnEnds(composer);
+    assert.deepEqual(calls, []);
+  });
+
+  it("Edit is refused with a reason when the draft has text, and nothing moves", async () => {
+    const { composer, id } = await withRow();
+    composer.edit("t1", "typing");
+    composer.editQueued("t1", id);
+    assert.equal(composer.card("t1", "working").notice, "Send or clear the draft before editing a queued message");
+    assert.equal(composer.draft("t1"), "typing");
+    assert.deepEqual(rows(composer), ["later"]);
+  });
+
+  it("Edit is refused when only files are attached, and keeps them", async () => {
+    const { composer, id } = await withRow();
+    await composer.attach("t1", ["/f/a.txt"]);
+    composer.editQueued("t1", id);
+    assert.ok(composer.card("t1", "working").notice !== undefined);
+    assert.deepEqual(names(composer, "t1"), ["a.txt"]);
+    assert.deepEqual(rows(composer), ["later"]);
+  });
+
+  it("Edit puts the second row's text in the draft and leaves the first in place", async () => {
+    const { composer } = setup();
+    for (const text of ["one", "two", "three"]) {
+      composer.edit("t1", text);
+      await composer.submitOther("t1", "working", BANG, view(EARLIER));
+    }
+    composer.editQueued("t1", composer.card("t1", "working").queued[1]?.id ?? -1);
+    assert.equal(composer.draft("t1"), "two");
+    assert.deepEqual(rows(composer), ["one", "three"]);
+  });
+
+  it("Remove drops the row without a call, and the message is never sent", async () => {
+    const { composer, calls, id } = await withRow();
+    composer.removeQueued("t1", id);
+    assert.deepEqual(rows(composer), []);
+    await turnEnds(composer);
+    assert.deepEqual(calls, []);
+  });
+
+  it("Send now sends it at once, while the agent works, and takes the row away", async () => {
+    const { composer, calls, id } = await withRow();
+    await composer.sendQueuedNow("t1", id, "working", view(EARLIER));
+    assert.deepEqual(calls, [["send", "t1", "--", "later"]]);
+    assert.deepEqual(rows(composer), []);
+    assert.deepEqual(texts(composer, "t1", view(EARLIER)), ["later"]);
+  });
+
+  it("Send now keeps the row and says why when `hc send` fails", async () => {
+    const { composer, answer, id } = await withRow();
+    answer.next = { code: 1, stdout: "", stderr: "no such terminal" };
+    await composer.sendQueuedNow("t1", id, "working", view(EARLIER));
+    assert.deepEqual(rows(composer), ["later"]);
+    assert.equal(composer.card("t1", "working").error, "no such terminal");
+  });
+
+  it("Send now does nothing while the agent waits for the person", async () => {
+    const { composer, calls, id } = await withRow();
+    await composer.sendQueuedNow("t1", id, "blocked", view(EARLIER));
+    assert.equal(sendsOf(calls).length, 0);
+    assert.deepEqual(rows(composer, "blocked"), ["later"]);
+  });
+
+  it("Send now keeps the row when the terminal's prompt holds text", async () => {
+    const made = withPromptReading(screenOf("draft-one-line.txt"));
+    made.composer.edit("t1", "later");
+    await made.composer.submitOther("t1", "working", BANG, view(EARLIER));
+    const id = made.composer.card("t1", "working").queued[0]?.id ?? -1;
+    await made.composer.sendQueuedNow("t1", id, "working", view(EARLIER));
+    assert.deepEqual(made.calls, [["read", "t1"]]);
+    assert.deepEqual(rows(made.composer), ["later"]);
+    assert.equal(heldCard(made.composer)?.action, "Send anyway");
+  });
+
+  it("does nothing for an id that is not queued", async () => {
+    const { composer, calls } = await withRow();
+    composer.editQueued("t1", 9999);
+    composer.removeQueued("t1", 9999);
+    await composer.sendQueuedNow("t1", 9999, "working", view(EARLIER));
+    assert.deepEqual(calls, []);
+    assert.deepEqual(rows(composer), ["later"]);
+  });
+});
+
+/** A reader of the prompt that throws the first time it is asked, and reads as `reader` does after. */
+const throwsOnce = (reader: ReadPrompt): ReadPrompt => {
+  let thrown = false;
+  return screen => {
+    if (!thrown) {
+      thrown = true;
+      throw new Error("reader broke");
+    }
+    return reader(screen);
+  };
+};
+
+/** An `hc` whose `send` never answers and which answers every other command as `OK`. */
+const sendNeverAnswers = (args: string[]): Promise<HcAnswer> => (args[0] === "send" ? new Promise<HcAnswer>(() => undefined) : Promise.resolve(OK));
+
+describe("a queued message until its send is known to have landed", () => {
+  /** A queue of one message, "one", behind a turn of terminal t1, and the draft "typing" in the card. */
+  async function queuedOne(made: Setup): Promise<void> {
+    made.composer.edit("t1", "one");
+    await made.composer.submitOther("t1", "working", BANG, view(EARLIER));
+    made.composer.edit("t1", "typing");
+  }
+
+  const rowIdOf = (composer: Composer): number => composer.card("t1", "idle").queued[0]?.id ?? -1;
+
+  it("stays first in the queue, with the card enabled, when the prompt reader throws during its send, and Send now sends it once", async () => {
+    const made = withPromptReading(screenOf("empty.txt"));
+    made.prompt.reader = throwsOnce(readClaudeCodePrompt);
+    await queuedOne(made);
+    await assert.doesNotReject(turnEnds(made.composer));
+    assert.deepEqual(rows(made.composer, "idle"), ["one"]);
+    assert.equal(made.composer.card("t1", "idle").enabled, true);
+    assert.equal(made.composer.card("t1", "idle").error, "reader broke");
+    assert.equal(sendsOf(made.calls).length, 0);
+    await made.composer.sendQueuedNow("t1", rowIdOf(made.composer), "idle", view(EARLIER));
+    assert.deepEqual(sendsOf(made.calls).map(call => call[3]), ["one"]);
+    assert.deepEqual(rows(made.composer, "idle"), []);
+    assert.deepEqual(texts(made.composer, "t1", view(EARLIER)), ["one"]);
+  });
+
+  it("stays first in the queue, with the card enabled, when `hc send` rejects, and Send now sends it once", async () => {
+    const made = setup();
+    await queuedOne(made);
+    made.answer.next = async () => {
+      throw new Error("socket closed");
+    };
+    await turnEnds(made.composer);
+    assert.deepEqual(rows(made.composer, "idle"), ["one"]);
+    assert.equal(made.composer.card("t1", "idle").enabled, true);
+    assert.equal(made.composer.card("t1", "idle").error, "socket closed");
+    made.answer.next = OK;
+    await made.composer.sendQueuedNow("t1", rowIdOf(made.composer), "idle", view(EARLIER));
+    assert.equal(sendsOf(made.calls).length, 2);
+    assert.deepEqual(rows(made.composer, "idle"), []);
+  });
+
+  it("stays listed while its send is in flight, and is not sent a second time by the looks that come meanwhile", async () => {
+    const made = setup();
+    await queuedOne(made);
+    const inFlight = held();
+    made.answer.next = inFlight.answer;
+    const ending = turnEnds(made.composer);
+    await settle();
+    assert.deepEqual(made.composer.card("t1", "idle").queued.map(row => [row.text, row.state]), [["one", "sending"]]);
+    await made.composer.observe("t1", "idle", view(EARLIER));
+    await made.composer.observe("t1", "done", view(EARLIER));
+    assert.equal(sendsOf(made.calls).length, 1);
+    inFlight.release();
+    await ending;
+    assert.deepEqual(rows(made.composer, "idle"), []);
+  });
+
+  it("is listed as waiting before its turn ends, and again after a send that failed", async () => {
+    const made = setup();
+    await queuedOne(made);
+    assert.deepEqual(made.composer.card("t1", "working").queued.map(row => row.state), ["waiting"]);
+    made.answer.next = { code: 1, stdout: "", stderr: "gone" };
+    await turnEnds(made.composer);
+    assert.deepEqual(made.composer.card("t1", "idle").queued.map(row => row.state), ["waiting"]);
+  });
+
+  it("is listed as unknown once its send has not answered for 15 seconds, and is never sent again by a look", async () => {
+    const made = setup();
+    await queuedOne(made);
+    made.answer.next = sendNeverAnswers;
+    void turnEnds(made.composer);
+    await settle();
+    made.clock.now += 14_999;
+    assert.deepEqual(made.composer.card("t1", "idle").queued.map(row => row.state), ["sending"]);
+    made.clock.now += 1;
+    assert.deepEqual(made.composer.card("t1", "idle").queued.map(row => [row.text, row.state]), [["one", "unknown"]]);
+    await made.composer.observe("t1", "working", view(EARLIER));
+    await made.composer.observe("t1", "idle", view(EARLIER));
+    await made.composer.observe("t1", "done", view(EARLIER));
+    assert.equal(sendsOf(made.calls).length, 1);
+    assert.deepEqual(rows(made.composer, "idle"), ["one"]);
+  });
+
+  it("asks the view to redraw when the 15 seconds have passed, so the card can say the outcome is unknown", async () => {
+    const made = setup();
+    await queuedOne(made);
+    made.answer.next = sendNeverAnswers;
+    void turnEnds(made.composer);
+    await settle();
+    const before = made.changes();
+    const later = made.timers.find(timer => timer.milliseconds === 15_000);
+    assert.ok(later);
+    later.action();
+    assert.ok(made.changes() > before);
+  });
+
+  it("leaves the queue when an unknown send answers that it landed", async () => {
+    const made = setup();
+    await queuedOne(made);
+    const inFlight = held();
+    made.answer.next = inFlight.answer;
+    const ending = turnEnds(made.composer);
+    await settle();
+    made.clock.now += 20_000;
+    inFlight.release(OK);
+    await ending;
+    assert.deepEqual(rows(made.composer, "idle"), []);
+  });
+
+  it("stays listed as unknown when a send that went unanswered for 20 seconds answers that it failed, and a look never sends it again", async () => {
+    const made = setup();
+    await queuedOne(made);
+    const inFlight = held();
+    made.answer.next = inFlight.answer;
+    const ending = turnEnds(made.composer);
+    await settle();
+    made.clock.now += 20_000;
+    inFlight.release({ code: 1, stdout: "", stderr: "gone" });
+    await ending;
+    made.answer.next = OK;
+    assert.deepEqual(made.composer.card("t1", "idle").queued.map(row => [row.text, row.state]), [["one", "unknown"]]);
+    assert.equal(made.composer.card("t1", "idle").error, undefined);
+    await turnEnds(made.composer);
+    await made.composer.observe("t1", "done", view(EARLIER));
+    assert.equal(sendsOf(made.calls).length, 1);
+  });
+
+  it("can be removed once its outcome is unknown, but neither removed nor edited while its send is still in flight", async () => {
+    const made = setup();
+    made.composer.edit("t1", "one");
+    await made.composer.submitOther("t1", "working", BANG, view(EARLIER));
+    made.answer.next = sendNeverAnswers;
+    void turnEnds(made.composer);
+    await settle();
+    const id = rowIdOf(made.composer);
+    made.composer.removeQueued("t1", id);
+    made.composer.editQueued("t1", id);
+    assert.deepEqual(rows(made.composer, "idle"), ["one"]);
+    assert.equal(made.composer.draft("t1"), "");
+    made.clock.now += 15_000;
+    made.composer.removeQueued("t1", id);
+    assert.deepEqual(rows(made.composer, "idle"), []);
+  });
+
+  it("sends once when the turn ended while nobody looked, at the first look, though the person sent a message by hand meanwhile", async () => {
+    const made = setup();
+    made.composer.edit("t1", "one");
+    await made.composer.submitOther("t1", "working", BANG, view(EARLIER));
+    made.composer.edit("t1", "mine");
+    await made.composer.press("t1", "idle", BANG, view(EARLIER));
+    await made.composer.observe("t1", "done", view(EARLIER));
+    await made.composer.observe("t1", "done", view(EARLIER));
+    await made.composer.observe("t1", "idle", view(EARLIER));
+    assert.deepEqual(sendsOf(made.calls).map(call => call[3]), ["mine", "one"]);
+    assert.deepEqual(rows(made.composer, "idle"), []);
+  });
+});
+
+/** An `hc` whose `send` answers only when the test says so, with a failure or a result; the other commands answer `OK`. */
+function heldSend(): { answer: (args: string[]) => Promise<HcAnswer>; release: (answer: HcAnswer) => void; reject: (error: Error) => void } {
+  let release: (answer: HcAnswer) => void = () => undefined;
+  let reject: (error: Error) => void = () => undefined;
+  const waiting = new Promise<HcAnswer>((resolve, fail) => {
+    release = resolve;
+    reject = fail;
+  });
+  return { answer: args => (args[0] === "send" ? waiting : Promise.resolve(OK)), release, reject };
+}
+
+describe("a queued message while the terminal's prompt is read and its send is made ready", () => {
+  /** A queue of one message, "one", behind a turn of terminal t1 whose `read` answers only when the test says so; the card's draft is empty. */
+  async function readStalls(): Promise<Setup & { read: ReturnType<typeof held> }> {
+    const made = setup();
+    made.prompt.reader = readClaudeCodePrompt;
+    const read = held();
+    made.answer.next = args => (args[0] === "read" ? read.answer(args) : Promise.resolve(OK));
+    made.composer.edit("t1", "one");
+    await made.composer.submitOther("t1", "working", BANG, view(EARLIER));
+    return { ...made, read };
+  }
+  const EMPTY: HcAnswer = { code: 0, stdout: screenOf("empty.txt"), stderr: "" };
+  const idRow = (composer: Composer): number => composer.card("t1", "idle").queued[0]?.id ?? -1;
+
+  it("is still sending, not unknown, when the read of the prompt stalls for 15 seconds, and is sent once the read answers", async () => {
+    const made = await readStalls();
+    const ending = turnEnds(made.composer);
+    await settle();
+    made.clock.now += 15_000;
+    assert.deepEqual(made.composer.card("t1", "idle").queued.map(row => row.state), ["sending"]);
+    made.read.release(EMPTY);
+    await ending;
+    assert.deepEqual(sendsOf(made.calls).map(call => call[3]), ["one"]);
+    assert.deepEqual(rows(made.composer, "idle"), []);
+  });
+
+  it("sends nothing and keeps the queue empty when Remove is pressed while the prompt is read, even after 15 seconds", async () => {
+    const made = await readStalls();
+    const ending = turnEnds(made.composer);
+    await settle();
+    made.clock.now += 15_000;
+    made.composer.removeQueued("t1", idRow(made.composer));
+    assert.deepEqual(rows(made.composer, "idle"), []);
+    made.read.release(EMPTY);
+    await ending;
+    assert.deepEqual(sendsOf(made.calls), []);
+    assert.deepEqual(rows(made.composer, "idle"), []);
+    assert.equal(made.composer.card("t1", "idle").error, undefined);
+  });
+
+  it("never sends the old text when Edit is pressed while the prompt is read", async () => {
+    const made = await readStalls();
+    const ending = turnEnds(made.composer);
+    await settle();
+    made.composer.editQueued("t1", idRow(made.composer));
+    assert.equal(made.composer.draft("t1"), "one");
+    made.read.release(EMPTY);
+    await ending;
+    assert.deepEqual(sendsOf(made.calls), []);
+    assert.deepEqual(rows(made.composer, "idle"), []);
+    assert.equal(made.composer.draft("t1"), "one");
+  });
+
+  it("sends nothing when Remove is pressed during the handshake of Send anyway", async () => {
+    const made = withPromptReading(screenOf("draft-one-line.txt"));
+    made.composer.edit("t1", "one");
+    await made.composer.submitOther("t1", "working", BANG, view(EARLIER));
+    await turnEnds(made.composer);
+    assert.equal(heldCard(made.composer)?.action, "Send anyway");
+    const keys = held();
+    const before = made.answer.next;
+    made.answer.next = args => (args[0] === "keys" ? keys.answer(args) : typeof before === "function" ? before(args) : Promise.resolve(OK));
+    const anyway = made.composer.sendAnyway("t1", "idle", BANG, view(EARLIER));
+    await settle();
+    made.composer.removeQueued("t1", idRow(made.composer));
+    keys.release();
+    await anyway;
+    assert.deepEqual(sendsOf(made.calls), []);
+    assert.deepEqual(rows(made.composer, "idle"), []);
+  });
+
+  it("counts the 15 seconds from the moment `hc send` was issued, not from the start of the dispatch", async () => {
+    const made = await readStalls();
+    const answered = heldSend();
+    const before = made.answer.next;
+    made.answer.next = args => (args[0] === "send" ? answered.answer(args) : typeof before === "function" ? before(args) : Promise.resolve(OK));
+    void turnEnds(made.composer);
+    await settle();
+    made.clock.now += 10_000;
+    made.read.release(EMPTY);
+    await settle();
+    assert.equal(sendsOf(made.calls).length, 1);
+    made.clock.now += 14_999;
+    assert.deepEqual(made.composer.card("t1", "idle").queued.map(row => row.state), ["sending"]);
+    made.clock.now += 1;
+    assert.deepEqual(made.composer.card("t1", "idle").queued.map(row => row.state), ["unknown"]);
+  });
+
+  it("is not sent again, and raises no notice, when a removed unknown row's send answers later", async () => {
+    for (const answered of [OK, { code: 1, stdout: "", stderr: "gone" }]) {
+      const made = setup();
+      const send = heldSend();
+      made.answer.next = send.answer;
+      made.composer.edit("t1", "one");
+      await made.composer.submitOther("t1", "working", BANG, view(EARLIER));
+      const ending = turnEnds(made.composer);
+      await settle();
+      made.clock.now += 15_000;
+      made.composer.removeQueued("t1", idRow(made.composer));
+      assert.deepEqual(rows(made.composer, "idle"), []);
+      send.release(answered);
+      await ending;
+      await turnEnds(made.composer);
+      assert.equal(sendsOf(made.calls).length, 1);
+      assert.deepEqual(made.composer.card("t1", "idle").queued, []);
+      assert.equal(made.composer.card("t1", "idle").error, undefined);
+    }
+  });
+});
+
+describe("a queued message whose send is answered with a failure", () => {
+  async function issued(): Promise<Setup & { send: ReturnType<typeof heldSend>; ending: Promise<void> }> {
+    const made = setup();
+    const send = heldSend();
+    made.answer.next = send.answer;
+    made.composer.edit("t1", "one");
+    await made.composer.submitOther("t1", "working", BANG, view(EARLIER));
+    const ending = turnEnds(made.composer);
+    await settle();
+    return { ...made, send, ending };
+  }
+  const states = (composer: Composer): string[] => composer.card("t1", "idle").queued.map(row => row.state);
+
+  it("is failed, waits and is sent once at the next turn end when `hc send` rejects 14,999 ms after it was issued", async () => {
+    const made = await issued();
+    made.clock.now += 14_999;
+    made.send.reject(new Error("socket closed"));
+    await made.ending;
+    assert.deepEqual(states(made.composer), ["waiting"]);
+    assert.equal(made.composer.card("t1", "idle").error, "socket closed");
+    made.answer.next = OK;
+    await turnEnds(made.composer);
+    assert.equal(sendsOf(made.calls).length, 2);
+    assert.deepEqual(rows(made.composer, "idle"), []);
+  });
+
+  it("is unknown, and never sent by a look, when `hc send` rejects 15,000 ms after it was issued", async () => {
+    const made = await issued();
+    made.clock.now += 15_000;
+    made.send.reject(new Error("cut"));
+    await made.ending;
+    assert.deepEqual(states(made.composer), ["unknown"]);
+    assert.equal(made.composer.card("t1", "idle").error, undefined);
+    made.answer.next = OK;
+    await turnEnds(made.composer);
+    await made.composer.observe("t1", "done", view(EARLIER));
+    assert.equal(sendsOf(made.calls).length, 1);
+    assert.deepEqual(states(made.composer), ["unknown"]);
+  });
+
+  it("is unknown when `hc send` exits non-zero 15,001 ms after it was issued", async () => {
+    const made = await issued();
+    made.clock.now += 15_001;
+    made.send.release({ code: 1, stdout: "", stderr: "timed out" });
+    await made.ending;
+    assert.deepEqual(states(made.composer), ["unknown"]);
+  });
+
+  it("can be sent again by the person's Send now once it is unknown", async () => {
+    const made = await issued();
+    made.clock.now += 15_000;
+    made.send.reject(new Error("cut"));
+    await made.ending;
+    made.answer.next = OK;
+    await made.composer.sendQueuedNow("t1", made.composer.card("t1", "idle").queued[0]?.id ?? -1, "idle", view(EARLIER));
+    assert.equal(sendsOf(made.calls).length, 2);
+    assert.deepEqual(rows(made.composer, "idle"), []);
+  });
+});
+
+describe("the buttons of a queued row", () => {
+  const row = (state: "waiting" | "sending" | "unknown", issued = false) => ({ id: 1, text: "one", files: [], state, issued });
+
+  it("keep the usual text and all three buttons while the row waits", () => {
+    assert.deepEqual(queuedActions(row("waiting")), { note: "Queued · sends when the turn ends", edit: true, remove: true, sendNow: true });
+  });
+
+  it("read Sending… with only Remove enabled while the row is sending and `hc send` was not issued yet", () => {
+    assert.deepEqual(queuedActions(row("sending")), { note: "Sending…", edit: false, remove: true, sendNow: false });
+  });
+
+  it("read Sending… with Edit, Remove and Send now disabled once `hc send` was issued and the outcome is not unknown yet", () => {
+    assert.deepEqual(queuedActions(row("sending", true)), { note: "Sending…", edit: false, remove: false, sendNow: false });
+  });
+
+  it("say the message may have been sent, with only Remove enabled, once the outcome is unknown", () => {
+    assert.deepEqual(queuedActions(row("unknown", true)), { note: "May have been sent · check the terminal", edit: false, remove: true, sendNow: false });
+  });
+
+  it("are listed as issued only from the moment `hc send` was issued", async () => {
+    const made = setup();
+    made.prompt.reader = readClaudeCodePrompt;
+    const readAnswer = held();
+    const sendAnswer = held();
+    made.answer.next = args => (args[0] === "read" ? readAnswer.answer(args) : args[0] === "send" ? sendAnswer.answer(args) : Promise.resolve(OK));
+    made.composer.edit("t1", "one");
+    await made.composer.submitOther("t1", "working", BANG, view(EARLIER));
+    const ending = turnEnds(made.composer);
+    await settle();
+    assert.deepEqual(made.composer.card("t1", "idle").queued.map(listed => [listed.state, listed.issued]), [["sending", false]]);
+    readAnswer.release({ code: 0, stdout: screenOf("empty.txt"), stderr: "" });
+    await settle();
+    assert.deepEqual(made.composer.card("t1", "idle").queued.map(listed => [listed.state, listed.issued]), [["sending", true]]);
+    sendAnswer.release();
+    await ending;
+  });
+});
+
+describe("a throw during a send from the card", () => {
+  it("leaves the send button enabled, with the draft kept and the reason on the card, after a press", async () => {
+    const made = withPromptReading(screenOf("empty.txt"));
+    made.prompt.reader = throwsOnce(readClaudeCodePrompt);
+    made.composer.edit("t1", "hi");
+    await assert.doesNotReject(made.composer.press("t1", "idle", BANG, view(EARLIER)));
+    const card = made.composer.card("t1", "idle");
+    assert.equal(card.enabled, true);
+    assert.equal(card.error, "reader broke");
+    assert.equal(made.composer.draft("t1"), "hi");
+    assert.deepEqual(made.composer.pending("t1", view(EARLIER)), []);
+    assert.equal(made.composer.busy(), false);
+    await made.composer.press("t1", "idle", BANG, view(EARLIER));
+    assert.deepEqual(sendsOf(made.calls).map(call => call[3]), ["hi"]);
+  });
+
+  it("leaves the send button enabled after Send anyway", async () => {
+    const made = withPromptReading(screenOf("draft-one-line.txt"));
+    let broken = false;
+    made.prompt.reader = screen => {
+      if (broken) throw new Error("reader broke");
+      return readClaudeCodePrompt(screen);
+    };
+    made.composer.edit("t1", "hi");
+    await made.composer.press("t1", "idle", BANG, view(EARLIER));
+    assert.equal(heldCard(made.composer)?.action, "Send anyway");
+    broken = true;
+    await assert.doesNotReject(made.composer.sendAnyway("t1", "idle", BANG, view(EARLIER)));
+    assert.equal(made.composer.card("t1", "idle").enabled, true);
+    assert.equal(made.composer.card("t1", "idle").error, "reader broke");
+    assert.equal(sendsOf(made.calls).length, 0);
+  });
+
+  it("leaves the send button enabled after Send now, with the message still first in the queue", async () => {
+    const made = withPromptReading(screenOf("empty.txt"));
+    made.prompt.reader = throwsOnce(readClaudeCodePrompt);
+    made.composer.edit("t1", "later");
+    await made.composer.submitOther("t1", "working", BANG, view(EARLIER));
+    made.composer.edit("t1", "typing");
+    const id = made.composer.card("t1", "working").queued[0]?.id ?? -1;
+    await assert.doesNotReject(made.composer.sendQueuedNow("t1", id, "working", view(EARLIER)));
+    assert.equal(made.composer.card("t1", "working").enabled, true);
+    assert.deepEqual(rows(made.composer), ["later"]);
+    assert.equal(made.composer.busy(), true);
+    await made.composer.sendQueuedNow("t1", id, "working", view(EARLIER));
+    assert.deepEqual(sendsOf(made.calls).map(call => call[3]), ["later"]);
+  });
+
+  it("leaves the send button enabled after a look at a held-back queued message whose prompt cannot be read", async () => {
+    const made = withPromptReading(screenOf("draft-one-line.txt"));
+    made.composer.edit("t1", "one");
+    await made.composer.submitOther("t1", "working", BANG, view(EARLIER));
+    await turnEnds(made.composer);
+    made.prompt.reader = throwsOnce(readClaudeCodePrompt);
+    made.composer.edit("t1", "typing");
+    made.clock.now += 1000;
+    await assert.doesNotReject(made.composer.observe("t1", "idle", view(EARLIER)));
+    assert.equal(made.composer.card("t1", "idle").enabled, true);
+    assert.deepEqual(rows(made.composer, "idle"), ["one"]);
+  });
+});
+
+describe("forgetting the terminals that closed", () => {
+  it("keeps every queue, draft and notice when the list of terminals is empty", async () => {
+    const made = withPromptReading(screenOf("draft-one-line.txt"));
+    made.composer.edit("t1", "one");
+    await made.composer.submitOther("t1", "working", BANG, view(EARLIER));
+    made.composer.edit("t1", "unsent");
+    await made.composer.press("t1", "idle", BANG, view(EARLIER));
+    assert.ok(heldCard(made.composer) !== undefined);
+    made.composer.forgetClosed(new Set());
+    assert.deepEqual(rows(made.composer, "idle"), ["one"]);
+    assert.equal(made.composer.draft("t1"), "unsent");
+    assert.ok(heldCard(made.composer) !== undefined);
+  });
+
+  it("forgets a terminal's queue and draft when the list holds other terminals only", async () => {
+    const made = setup();
+    made.composer.edit("t1", "one");
+    await made.composer.submitOther("t1", "working", BANG, view(EARLIER));
+    made.composer.edit("t1", "unsent");
+    made.composer.forgetClosed(new Set(["t2"]));
+    assert.deepEqual(rows(made.composer), []);
+    assert.equal(made.composer.draft("t1"), "");
+  });
+});
+
+describe("the field's placeholder", () => {
+  it("names the agent and the two keys while it works, swapped with the switch", () => {
+    assert.equal(fieldPlaceholder({ switchable: true, mode: "steer" }, "Claude Code", "⌘"), "Message Claude Code — Enter to steer, ⌘Enter to queue");
+    assert.equal(fieldPlaceholder({ switchable: true, mode: "queue" }, "Claude Code", "Ctrl+"), "Message Claude Code — Enter to queue, Ctrl+Enter to steer");
+  });
+
+  it("is the usual one when the switch is not offered", () => {
+    assert.equal(fieldPlaceholder({ switchable: false, mode: "queue" }, "Claude Code", "⌘"), "Ask anything. @ files, / commands");
   });
 });

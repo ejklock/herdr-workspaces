@@ -17,7 +17,7 @@ const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 const screen = (name: string): string => readFileSync(join(FIXTURES, name), "utf8");
 
 /** A reading without its `box`, which only the tests that look at it compare; the rest compare what the reading says. */
-type Boxless = { kind: "empty" } | { kind: "draft"; text: string; appendable: boolean } | { kind: "unknown" };
+type Boxless = { kind: "empty" } | { kind: "draft"; text: string; appendable: boolean; mayBeSuggestion: boolean } | { kind: "unknown" };
 const withoutBox = (reading: PromptReading): Boxless => {
   if (reading.kind === "unknown") return reading;
   const { box: _box, ...rest } = reading;
@@ -33,8 +33,11 @@ const boxOf = (text: string): string | undefined => {
 
 const EMPTY: Boxless = { kind: "empty" };
 const UNKNOWN: Boxless = { kind: "unknown" };
-/** A draft; `appendable` is false for a mode that reads the start of the line, where more text changes what is submitted. */
-const draft = (text: string, appendable = true): Boxless => ({ kind: "draft", text, appendable });
+/**
+ * A draft; `appendable` is false for a mode that reads the start of the line, where more text changes what is submitted,
+ * and `mayBeSuggestion` is false for a box whose text is not confined to its first row.
+ */
+const draft = (text: string, appendable = true, mayBeSuggestion = true): Boxless => ({ kind: "draft", text, appendable, mayBeSuggestion });
 
 describe("Claude Code's prompt read off a captured screen", () => {
   const cases: { title: string; file: string; reading: Boxless }[] = [
@@ -43,18 +46,20 @@ describe("Claude Code's prompt read off a captured screen", () => {
     { title: "an empty prompt under a finished turn whose message line starts with the arrow is empty", file: "history-empty.txt", reading: EMPTY },
     { title: "an empty prompt while the agent works is empty", file: "working-empty.txt", reading: EMPTY },
     { title: "one typed word is a draft of that word", file: "draft-one-line.txt", reading: draft("hello") },
-    { title: "a two-line draft holds both lines", file: "draft-two-lines.txt", reading: draft("hello\nsecond line") },
-    { title: "a three-line draft holds all three lines", file: "draft-three-lines.txt", reading: draft("hello\nsecond line\nthird") },
+    { title: "a two-line draft holds both lines", file: "draft-two-lines.txt", reading: draft("hello\nsecond line", true, false) },
+    { title: "a three-line draft holds all three lines", file: "draft-three-lines.txt", reading: draft("hello\nsecond line\nthird", true, false) },
     {
       title: "a draft longer than the line holds the wrapped lines",
       file: "draft-wrapped.txt",
       reading: draft(
         "x the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog\nthe quick brown fox jumps over the lazy dog",
+        true,
+        false,
       ),
     },
     { title: "a draft under a finished turn reads only the box, not the arrow line of the earlier message", file: "history-draft.txt", reading: draft("hi") },
     { title: "a draft typed while the agent works is a draft", file: "working-draft.txt", reading: draft("wip") },
-    { title: "a draft with the command menu open above the box reads only the box", file: "draft-slash-menu.txt", reading: draft("/he", false) },
+    { title: "a draft with the command menu open above the box reads only the box", file: "draft-slash-menu.txt", reading: draft("/he", false, true) },
     { title: "a shell-mode draft keeps its bang", file: "draft-shell-command.txt", reading: draft("! ls", false) },
     { title: "shell mode with nothing typed after the bang is a draft of the bang", file: "shell-mode-empty.txt", reading: draft("!", false) },
     { title: "a permission dialog is unknown", file: "permission-dialog.txt", reading: UNKNOWN },
@@ -69,16 +74,43 @@ describe("Claude Code's prompt read off a captured screen", () => {
 
   it("reads an arrow drawn as > the same way", () => {
     assert.deepEqual(readAs(screen("empty.txt").replace("❯", ">")), EMPTY);
-    assert.deepEqual(readAs(screen("draft-two-lines.txt").replace("❯", ">")), draft("hello\nsecond line"));
+    assert.deepEqual(readAs(screen("draft-two-lines.txt").replace("❯", ">")), draft("hello\nsecond line", true, false));
   });
 
   it("marks a draft that starts with a slash as one that more text would change, however many lines it has", () => {
-    assert.deepEqual(readAs(screen("draft-two-lines.txt").replace("hello", "/hello")), draft("/hello\nsecond line", false));
+    assert.deepEqual(readAs(screen("draft-two-lines.txt").replace("hello", "/hello")), draft("/hello\nsecond line", false, false));
   });
 
   it("marks a draft with a slash after its first character, or a bang that is not the mark, as one more text can follow", () => {
     assert.deepEqual(readAs(screen("draft-one-line.txt").replace("hello", "a/b")), draft("a/b"));
-    assert.deepEqual(readAs(screen("draft-two-lines.txt").replace("second line", "! ls")), draft("hello\n! ls"));
+    assert.deepEqual(readAs(screen("draft-two-lines.txt").replace("second line", "! ls")), draft("hello\n! ls", true, false));
+  });
+
+  describe("whether the box could be a suggestion the agent drew", () => {
+    it("could be one when the text is on the first row alone, whatever follows it as blank rows", () => {
+      assert.deepEqual(readAs(screen("draft-one-line.txt")), draft("hello", true, true));
+      assert.deepEqual(readAs(screen("draft-trailing-empty-line.txt")), draft("hello", true, true));
+    });
+
+    it("is never one when the text spans two rows or more", () => {
+      assert.deepEqual(readAs(screen("draft-two-lines.txt")), draft("hello\nsecond line", true, false));
+      assert.deepEqual(readAs(screen("draft-three-lines.txt")), draft("hello\nsecond line\nthird", true, false));
+    });
+
+    it("is never one when the first row is empty and a later row holds text", () => {
+      const reading = readAs(screen("draft-two-lines.txt").replace(/❯\shello/, "❯\u00a0"));
+      assert.deepEqual(reading, draft("\nsecond line", true, false));
+    });
+
+    it("leaves a box whose first row is empty and later rows are blank as empty", () => {
+      assert.deepEqual(readAs(screen("empty.txt").replace(/(❯\s*\n)/, "$1\n\n")), EMPTY);
+    });
+
+    it("follows the same rows rule for a draft that more text would change", () => {
+      assert.deepEqual(readAs(screen("draft-slash-menu.txt")), draft("/he", false, true));
+      assert.deepEqual(readAs(screen("draft-shell-command.txt")), draft("! ls", false, true));
+      assert.deepEqual(readAs(screen("draft-two-lines.txt").replace(/❯\shello/, "!")), draft("!\nsecond line", false, false));
+    });
   });
 
   it("treats a prompt line of spaces as empty", () => {

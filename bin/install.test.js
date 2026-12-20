@@ -23,8 +23,8 @@ function withoutSearch(text) {
 const shippedLayout = withoutSearch(repoLayout);
 
 const agentMods = ["chat", "chat-view", "usage"];
-// The agents plugin's mods that the layout names in a block of its own; a chat-view pane is split off at run time.
-const agentBlocks = ["chat", "usage"];
+// The agents plugin's mods that the layout names in a block of its own; the chat-view block is the hidden host copy, and the panes are split off at run time.
+const agentBlocks = ["chat", "chat-view", "usage"];
 
 // The layout without the blocks whose content names one of the mods, written the way the file is.
 function withoutMods(text, mods) {
@@ -282,7 +282,7 @@ test("with no flag the workspaces, chat, chat-view, usage, browser, editor, edit
   assert.ok(existsSync(join(home, "mods", "usage", "mod.json")));
 });
 
-test("the installed layout puts the chat button and the usage block, which takes no room, right of the tabs, and the tab's panes alone in the main area with no chat view block", () => {
+test("the installed layout puts the chat button and the usage and chat host blocks, which take no room, right of the tabs, and the tab's panes alone in the main area", () => {
   const home = freshHome();
   const run = install(home, { installScript: stubRepo().script });
   assert.equal(run.status, 0, run.stderr);
@@ -293,13 +293,26 @@ test("the installed layout puts the chat button and the usage block, which takes
     ["tabs", "tabs", { weight: 1 }],
     ["chat-button", "chat", { px: 42 }],
     ["usage", "usage", { px: 0 }],
+    ["chat-host", "chat-view", { px: 0 }],
   ]);
   assert.equal(bar.children[0].window_drag, true);
   assert.equal(nodeById(installedLayout(home), "main-stack"), undefined);
   assert.deepEqual(nodeById(installedLayout(home), "work-body").children.map(child => [child.id, child.type, child.content.mod, child.content.tab]), [
     ["main", "block", undefined, "active"],
   ]);
-  assert.doesNotMatch(installedLayout(home), /"mod": "chat-view"/);
+});
+
+test("a full install writes the chat host block once, with the host role and no size", () => {
+  const home = freshHome();
+  const run = install(home, { installScript: stubRepo().script });
+  assert.equal(run.status, 0, run.stderr);
+  const text = installedLayout(home);
+  assert.equal(text.split('"mod": "chat-view"').length - 1, 1);
+  assert.equal(text.split('"role": "host"').length - 1, 1);
+  const host = nodeById(text, "chat-host");
+  assert.equal(host.type, "block");
+  assert.deepEqual(host.content, { mod: "chat-view", props: { role: "host" } });
+  assert.deepEqual(host.size, { px: 0 });
 });
 
 test("the installed layout swaps only the Files, Changes and Search mods to editor-files, editor-changes and editor-search", () => {
@@ -678,13 +691,15 @@ test("without agents builds nothing of the agents plugin, copies no chat, chat-v
   assert.deepEqual(nodeById(installedLayout(home), "work-body").children.map(child => child.id), ["main"]);
 });
 
-test("a source layout that has no chat view block installs, with or without agents", () => {
-  for (const args of [[], ["--without", "agents"]]) {
-    const home = freshHome();
-    const run = install(home, { args, installScript: stubRepo().script });
-    assert.equal(run.status, 0, run.stderr);
-    assert.doesNotMatch(run.stderr, /chat-view/);
-  }
+test("without agents the installed layout has no chat host, chat or usage block and is still valid JSON", () => {
+  const home = freshHome();
+  const run = install(home, { args: ["--without", "agents"], installScript: stubRepo().script });
+  assert.equal(run.status, 0, run.stderr);
+  const text = installedLayout(home);
+  assert.doesNotThrow(() => JSON.parse(text));
+  for (const id of ["chat-host", "chat-button", "usage"]) assert.equal(nodeById(text, id), undefined);
+  assert.doesNotMatch(text, /"mod": "chat-view"/);
+  assert.doesNotMatch(text, /"role": "host"/);
 });
 
 test("without editor and without agents together install only the workspaces and browser mods on the shipped layout with neither the search, the chat nor the usage blocks", () => {

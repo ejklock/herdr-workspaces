@@ -3,11 +3,13 @@
 // open and close by height, and a change to a file, drawn open. A group's header is the terminal's: a chevron that
 // turns when the group opens, its label and the names of its tools in the code font, the names cut with "…", and its
 // state at the right. draw-tools.ts draws the calls and the changes in the terminal's look; the images of a message
-// and of a tool's result are drawn here as thumbnails that open larger in place. It holds no state of its own: the
-// view passes in what is open and what was measured.
+// and of a tool's result are drawn here as thumbnails that open larger in place, and so are the rows of messages that
+// wait for the agent's turn to end, with their Edit, Remove and Send now. It holds no state of its own: the view passes
+// in what is open and what was measured.
 import { div, image, svg } from "gpui-kit";
 import type { Context, Element } from "gpui-kit";
-import { TextView, h_flex, v_flex } from "gpui-base";
+import { Button, TextView, h_flex, v_flex } from "gpui-base";
+import { queuedActions, type QueuedRow } from "./composer.ts";
 import { ENTER, ENTER_RISE, FOLD, PULSE } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
 import type { ImageReference } from "../port/conversation.ts";
@@ -150,6 +152,64 @@ export function drawPending(env: DrawEnv, message: PendingMessage): Element {
   const sending = v_flex().items_end().gap(SPACE.hair).max_w("100%").child(bubble).child(muted(env, PENDING_LABEL, SMALL_TEXT));
   return v_flex().id(`pending-message-${message.id}`).w_full().max_w(CONTENT_WIDTH)
     .child(h_flex().w_full().pl(BUBBLE_FREE_SIDE).justify_end().child(sending));
+}
+
+/** What the drawing of the queued messages asks of the view: the theme and what each row's buttons do. */
+export type QueueEnv = {
+  palette: Palette;
+  /** Pressed on Edit: the queued message's id. */
+  edit(id: number, cx: Context): void;
+  /** Pressed on Remove. */
+  remove(id: number, cx: Context): void;
+  /** Pressed on Send now. */
+  sendNow(id: number, cx: Context): void;
+};
+
+/** The most the rows may take of the window's height, in pixels, before they scroll. */
+const QUEUE_MAX_HEIGHT = 200;
+const DISABLED_OPACITY = 0.4;
+
+/** A small text button of a queued row, named for a screen reader; a disabled one is faded and does nothing. */
+function queueAction(env: QueueEnv, id: string, label: string, enabled: boolean, press: (cx: Context) => void): Element {
+  const button = Button.new(id).accessibility_label(label).disabled(!enabled).opacity(enabled ? 1 : DISABLED_OPACITY)
+    .child(div().text_size(SMALL_TEXT).font_medium().text_color(env.palette.get("accent")).child(label));
+  return enabled ? button.cursor_pointer().on_click((_event, cx) => press(cx)) : button;
+}
+
+/**
+ * One queued message: its text in a bubble as a person's message is drawn, but outlined and in the muted colour so that
+ * a message still waiting reads differently from one that was sent, and under it the note and the actions that act on it
+ * (`queuedActions` says which work: none while it is being sent, only Remove once it may have been sent).
+ */
+function queuedRow(env: QueueEnv, row: QueuedRow): Element {
+  const bubble = v_flex().max_w("100%").gap(SPACE.small - SPACE.hair).px(SPACE.large - SPACE.hair).py(SPACE.small + SPACE.hair).rounded(BUBBLE_RADIUS).bg(env.palette.get("raised"))
+    .border(1).border_color(env.palette.get("border"))
+    .child(div().text_size(BODY_TEXT).text_color(env.palette.get("muted")).child(row.text))
+    .children(row.files.length === 0 ? [] : [div().text_size(SMALL_TEXT).text_color(env.palette.get("muted")).child(row.files.join(", "))]);
+  const shown = queuedActions(row);
+  const actions = h_flex().gap(SPACE.medium).items_center().justify_end()
+    .child(div().text_size(SMALL_TEXT).text_color(env.palette.get("muted")).child(shown.note))
+    .child(queueAction(env, `queued-edit-${row.id}`, "Edit", shown.edit, cx => env.edit(row.id, cx)))
+    .child(queueAction(env, `queued-remove-${row.id}`, "Remove", shown.remove, cx => env.remove(row.id, cx)))
+    .child(queueAction(env, `queued-send-now-${row.id}`, "Send now", shown.sendNow, cx => env.sendNow(row.id, cx)));
+  const column = v_flex().items_end().gap(SPACE.hair).max_w("100%").child(bubble).child(actions);
+  return v_flex().id(`queued-${row.id}`).w_full().child(h_flex().w_full().pl(BUBBLE_FREE_SIDE).justify_end().child(column));
+}
+
+/**
+ * The messages waiting for the agent's turn to end, in the order they will be sent, as the rows between the conversation and the
+ * input card, in the column of a turn. They take at most `QUEUE_MAX_HEIGHT` and scroll past it.
+ *
+ * @param {QueueEnv} env - The theme and what each row's buttons do.
+ * @param {readonly QueuedRow[]} rows - The card's queued messages.
+ * @returns {Element[]} The block of rows; none when nothing is queued.
+ */
+export function drawQueued(env: QueueEnv, rows: readonly QueuedRow[]): Element[] {
+  if (rows.length === 0) return [];
+  return [
+    v_flex().id("chat-queued").w_full().flex_shrink_0().items_center().px(SPACE.large + SPACE.small).pb(SPACE.small)
+      .child(v_flex().id("chat-queued-rows").w_full().max_w(CONTENT_WIDTH).max_h(QUEUE_MAX_HEIGHT).gap(SPACE.medium).overflow_y_scrollbar().children(rows.map(row => queuedRow(env, row)))),
+  ];
 }
 
 function agentText(row: AgentTextRow): Element {

@@ -4,29 +4,9 @@ import { theme, run, props, window, shared, setShared, updates, layout, openOver
 import { activeWorkspace, DEFAULT_ICON, sidebarViews, shownSidebarView, nextSidebarView, tabPanelsNeedReset, isNewWindowRequest } from "./lib.js";
 import { openWorkspaceWindow } from "./window.js";
 import { ACTIVE_KEY, OPEN_REQUEST_KEY, followWorkspaceStore, iconPath, switcherHeight, workspaceColor } from "./switcher.js";
-
-function find(node, id) {
-  if (node?.id === id) return node;
-  for (const child of node?.children ?? []) {
-    const found = find(child, id);
-    if (found) return found;
-  }
-  return null;
-}
+import { find, narrow, toggleSidebar } from "./sidebar.js";
 
 const PANELS_KEY = "workspace.panels";
-
-// The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
-const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
-
-// To the rail (on macOS wide enough for the traffic lights), or back to the width it had.
-function toggleSidebar() {
-  const width = find(layout(), "sidebar")?.size?.px;
-  if (!narrow()) setShared("sidebar.width", width);
-  // Mods edited before the rail went by width still read the flag.
-  setShared("sidebar.collapsed", !narrow());
-  run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 268) : window()?.platform === "macos" ? 76 : 44 });
-}
 
 export default class WorkspaceChrome extends View {
   init(p, cx) {

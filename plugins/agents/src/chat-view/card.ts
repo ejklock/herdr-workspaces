@@ -1,7 +1,8 @@
 // Draws the chat's input card with gpui-kit: one rounded card under the conversation with the agent's status line on
 // top, a chip for each attached file, the text field, and under it the attach and shell-mode buttons and the round send
 // button, which becomes Stop while the agent works; between the left buttons and the send button sits the prompt line
-// (folder, git branch and account email). Files dropped on the card are attached. Above the card, while the
+// (folder, git branch and account email), and while the agent works the Steer and Queue switch with the key that does
+// the other. Files dropped on the card are attached. Above the card, while the
 // completion menu is open, the menu's rows. It holds no state of its own: the view passes in what the composer and the
 // menu say and what to do when a button is pressed, a row is clicked or the menu's key is pressed.
 import { div, svg } from "gpui-kit";
@@ -12,7 +13,7 @@ import { ENTER, PULSE } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
 import { sizeLabel, type Attachment } from "./attachments.ts";
 import type { MenuKey, MenuRow, MenuView } from "./completion-menu.ts";
-import type { Card, HeldNotice } from "./composer.ts";
+import type { Card, HeldNotice, SendMode } from "./composer.ts";
 import { CONTENT_WIDTH } from "./draw.ts";
 import { promptLine } from "./prompt-line.ts";
 import type { Status } from "./state.ts";
@@ -42,6 +43,28 @@ export const MENU_BINDINGS: readonly { keystroke: string; action: string; contex
   action: MENU_ACTIONS[key],
   context: `${MENU_CONTEXT} > Input`,
 }));
+
+/**
+ * The key context the field's wrapper always takes, which Cmd+Enter (Ctrl+Enter off macOS) is bound to, so the
+ * keystroke reaches the card before the text field inserts a line.
+ */
+export const SEND_CONTEXT = "ChatCardField";
+
+/** The action the Cmd/Ctrl+Enter keystroke dispatches: the send that Enter does not do. */
+export const SEND_OTHER_ACTION = "chat-card.send-other";
+
+/**
+ * The key binding of the send that Enter does not do, live only for the text field inside the card's field wrapper:
+ * Cmd+Enter on macOS, Ctrl+Enter elsewhere.
+ *
+ * @param {boolean} mac - Whether the app runs on macOS.
+ * @returns {{ keystroke: string; action: string; context: string }} The binding for `cx.bind_keys`.
+ */
+export const sendOtherBinding = (mac: boolean): { keystroke: string; action: string; context: string } => ({
+  keystroke: mac ? "cmd-enter" : "ctrl-enter",
+  action: SEND_OTHER_ACTION,
+  context: `${SEND_CONTEXT} > Input`,
+});
 
 /** The most rows the field grows to before it scrolls. */
 export const FIELD_MAX_ROWS = 8;
@@ -86,6 +109,12 @@ export type CardEnv = {
   press(cx: Context): void;
   /** Pressed on the action of the notice about text in the terminal's prompt. */
   sendAnyway(cx: Context): void;
+  /** How the key held with Enter is written in the hint, as `⌘` or `Ctrl+`. */
+  modifier: string;
+  /** Pressed on a side of the Steer and Queue switch. */
+  setMode(mode: SendMode, cx: Context): void;
+  /** Cmd/Ctrl+Enter was pressed in the field: the send that Enter does not do. */
+  sendOther(cx: Context): void;
   /** Pressed on the shell-mode button. */
   toggleShell(cx: Context): void;
   /** Pressed on the attach button. */
@@ -143,6 +172,9 @@ function promptRow(env: CardEnv): Element {
   return h_flex().id("chat-card-prompt").flex_1().min_w(0).overflow_hidden().items_center().gap(8).children(words);
 }
 
+/** What the card says while the send of a queued message has gone unanswered for long: the message may still arrive, so it is not sent again by itself. */
+const UNKNOWN_OUTCOME = "A queued message may have been sent: it is not known whether it arrived. Check the terminal; Remove drops it from the list.";
+
 /** The notice that the terminal's prompt holds unsent text, ending in the action that sends the message anyway when the notice has one. */
 function heldNote(env: CardEnv, held: HeldNotice): Element {
   const { palette } = env;
@@ -158,13 +190,14 @@ function heldNote(env: CardEnv, held: HeldNotice): Element {
     .child(div().child("."));
 }
 
-/** The lines under the status line that say why the last press failed, why a file was left out, that the terminal's prompt holds text and why the card cannot send; none when all is well. */
+/** The lines under the status line that say why the last press failed, why a file was left out, that the terminal's prompt holds text, that a queued message's send is unconfirmed and why the card cannot send; none when all is well. */
 function note(env: CardEnv): Element[] {
   const { palette, card } = env;
   const lines: Element[] = [];
   if (card.error !== undefined) lines.push(div().text_size(LABEL_TEXT).text_color(palette.get("blocked")).child(`Could not send: ${card.error}`));
   if (card.notice !== undefined) lines.push(div().id("chat-card-notice").text_size(LABEL_TEXT).text_color(palette.get("blocked")).child(card.notice));
   if (card.held !== undefined) lines.push(heldNote(env, card.held));
+  if (card.queued.some(row => row.state === "unknown")) lines.push(div().id("chat-card-unknown").text_size(LABEL_TEXT).text_color(palette.get("blocked")).child(UNKNOWN_OUTCOME));
   if (card.hint !== undefined) lines.push(div().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(card.hint));
   return lines;
 }
@@ -225,6 +258,31 @@ function shellButton(env: CardEnv): Element {
     .bg(palette.get("hover")).border(1).border_color(palette.get(card.shell ? "accent" : "hover"))
     .on_click((_event, cx) => env.toggleShell(cx))
     .child(div().text_size(BODY_TEXT).font_semibold().text_color(palette.get(card.shell ? "accent" : "muted")).child("!"));
+}
+
+/** One side of the Steer and Queue switch, a button named for a screen reader; the side that is on takes the theme's selected color. */
+function modeSide(env: CardEnv, mode: SendMode, label: string): Element {
+  const { palette, card } = env;
+  const on = card.mode === mode;
+  return Button.new(`chat-card-mode-${mode}`).px(10).py(3).rounded(7).selected(on).accessibility_label(label).cursor_pointer()
+    .bg(on ? palette.get("selected") : palette.get("hover"))
+    .on_click((_event, cx) => env.setMode(mode, cx))
+    .child(div().text_size(LABEL_TEXT).font_medium().text_color(palette.get(on ? "foreground" : "muted")).child(label));
+}
+
+/**
+ * The Steer and Queue switch and, beside it, the key that does the other: shown only while the agent works and shell
+ * mode is off, since only then is there a turn to queue behind.
+ */
+function sendSwitch(env: CardEnv): Element[] {
+  const { palette, card } = env;
+  if (!card.switchable) return [];
+  const other = card.mode === "steer" ? "queue" : "steer";
+  return [
+    h_flex().id("chat-card-mode").flex_shrink_0().p(2).gap(2).rounded(9).bg(palette.get("hover"))
+      .child(modeSide(env, "steer", "Steer")).child(modeSide(env, "queue", "Queue")),
+    div().id("chat-card-mode-hint").flex_shrink_0().whitespace_nowrap().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(`${env.modifier}↵ ${other}`),
+  ];
 }
 
 /** The round send button; while the agent works and nothing is typed it is Stop. A disabled one is faded and does nothing. */
@@ -291,7 +349,8 @@ function fieldBox(env: CardEnv): Element {
   const { palette, menu } = env;
   const wrapper = div().id("chat-field").w_full().track_focus(env.menuFocus).when(menu.kind !== "closed", element => element.key_context(MENU_CONTEXT));
   for (const key of Object.keys(MENU_ACTIONS) as MenuKey[]) wrapper.on_action(MENU_ACTIONS[key], (_event, cx) => env.menuKey(key, cx));
-  return wrapper.child(Textarea.new(env.field).w_full().text_size(BODY_TEXT).text_color(palette.get("foreground")));
+  const field = wrapper.child(Textarea.new(env.field).w_full().text_size(BODY_TEXT).text_color(palette.get("foreground")));
+  return div().w_full().key_context(SEND_CONTEXT).on_action(SEND_OTHER_ACTION, (_event, cx) => env.sendOther(cx)).child(field);
 }
 
 /**
@@ -313,6 +372,7 @@ export function drawCard(env: CardEnv): Element {
       .child(
         h_flex().w_full().items_center().gap(12)
           .child(h_flex().flex_shrink_0().items_center().gap(8).child(attachButton(env)).child(shellButton(env)))
+          .children(sendSwitch(env))
           .child(promptRow(env))
           .child(sendButton(env)),
       ),

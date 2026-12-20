@@ -165,6 +165,19 @@
               "size": {
                 "px": 0
               }
+            },
+            {
+              "id": "chat-host",
+              "type": "block",
+              "content": {
+                "mod": "chat-view",
+                "props": {
+                  "role": "host"
+                }
+              },
+              "size": {
+                "px": 0
+              }
             }
           ],
           "size": {
