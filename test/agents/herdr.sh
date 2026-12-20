@@ -371,6 +371,30 @@ chat_differs() {
   echo "${answer%%[ .]*}"
 }
 
+# block_top_y <png>: the y of the first row whose pixel at x 900 is a shell block's black (#0C0C0C); empty when none is.
+block_top_y() {
+  convert "$1" -crop "1x$(identify -format %h "$1")+900+0" +repage -depth 8 txt:- | awk -F'[,:]' 'NR > 1 && /#0C0C0C/ { print $2; exit }'
+}
+
+# chat_differs_aligned <png> <png>: how many pixels of the chat differ (3% colour tolerance) between two shots of one
+# conversation, each cut from 80 px above the top of its first shell block to 480 px below it, so a chat that scrolled a
+# few pixels between the shots compares as the same; a shot with no shell block differs by every pixel.
+chat_differs_aligned() {
+  local first second width left band=560 answer
+  first=$(block_top_y "$1")
+  second=$(block_top_y "$2")
+  width=$(identify -format %w "$1")
+  if [ -z "$first" ] || [ -z "$second" ]; then
+    echo $((width * band))
+    return
+  fi
+  left=$((width * 22 / 100))
+  convert "$1" -crop "$((width * 64 / 100))x$band+$left+$((first - 80))" +repage /tmp/aligned-first.png
+  convert "$2" -crop "$((width * 64 / 100))x$band+$left+$((second - 80))" +repage /tmp/aligned-second.png
+  answer=$(compare -metric AE -fuzz 3% /tmp/aligned-first.png /tmp/aligned-second.png null: 2>&1 || true)
+  echo "${answer%%[ .]*}"
+}
+
 # The chat column's rows between the chat's header and the input card, as the shots of a 1440x900 window place them: the
 # chat pane fills Claude Code's tab under the pane's 30 px header.
 CHAT_ROWS_Y=131
@@ -2386,7 +2410,9 @@ choose_conversation_look terminal $LOOK_TERMINAL_AT settings-look-again
 sleep 1
 settled_shot "$SHOTS/tool-views-terminal-again.png"
 echo "shot: tool-views-terminal-again.png"
-BACK_CHANGED=$(chat_differs "$SHOTS/tool-views-open.png" "$SHOTS/tool-views-terminal-again.png")
+# The chat may sit a few pixels higher or lower after the round through the cards look, so the two shots are compared
+# aligned on the command's black block.
+BACK_CHANGED=$(chat_differs_aligned "$SHOTS/tool-views-open.png" "$SHOTS/tool-views-terminal-again.png")
 if [ "$BACK_CHANGED" -ge "$OPENED_PIXELS" ]; then
   echo "choosing Terminal again did not bring the terminal's look back: $BACK_CHANGED pixels of the chat differ from before" >&2
   exit 1
