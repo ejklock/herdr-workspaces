@@ -707,13 +707,6 @@ export default class ChatView extends View {
     cx.notify();
   }
 
-  private toggleShell(cx: Context): void {
-    const terminal = this.targetTerminal();
-    if (terminal === undefined) return;
-    this.composer?.toggleShell(terminal);
-    cx.notify();
-  }
-
   /** Opens the file picker and attaches what the person chooses to the terminal the card acts for. */
   private chooseFiles(): void {
     const terminal = this.targetTerminal();
@@ -1359,7 +1352,6 @@ export default class ChatView extends View {
         modifier: this.modifier,
         setMode: (mode, cx) => this.setMode(mode, cx),
         sendOther: cx => this.sendOtherCard(cx),
-        toggleShell: cx => this.toggleShell(cx),
         attach: () => this.chooseFiles(),
         detach: (path, cx) => this.removeFile(path, cx),
         drop: paths => this.dropFiles(paths),

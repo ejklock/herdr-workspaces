@@ -1,5 +1,5 @@
 // Draws the chat's input card with gpui-kit: one rounded card under the conversation with the agent's status line on
-// top, a chip for each attached file, the text field, and under it the attach and shell-mode buttons and the round send
+// top, a chip for each attached file, the text field, and under it the attach button and the round send
 // button, which becomes Stop while the agent works; between the left buttons and the send button sits the prompt line
 // (folder, git branch and account email), and while the agent works the Steer and Queue switch with the key that does
 // the other. Files dropped on the card are attached. Above the card, while the
@@ -125,6 +125,10 @@ const CARD_RADIUS = 20;
 const CARD_PADDING = 14;
 const BODY_TEXT = 14;
 const LABEL_TEXT = 12;
+/** The theme's red, which the card's border and its status mark take while the draft is a shell command, as Claude Code marks its own. */
+const SHELL_COLOR = "ansi1";
+/** What the status line says while the draft is a shell command. */
+const SHELL_LABEL = "! Shell command";
 const BUTTON_SIZE = 32;
 const ICON = 16;
 const DOT = 7;
@@ -171,8 +175,6 @@ export type CardEnv = {
   setMode(mode: SendMode, cx: Context): void;
   /** Cmd/Ctrl+Enter was pressed in the field: the send that Enter does not do. */
   sendOther(cx: Context): void;
-  /** Pressed on the shell-mode button. */
-  toggleShell(cx: Context): void;
   /** Pressed on the attach button. */
   attach(cx: Context): void;
   /** Pressed on the x of a chip: the path of its file. */
@@ -228,7 +230,7 @@ function statusLine(env: CardEnv): Element {
   const parts: Element[] = [stateLabel(env)];
   if (env.running !== undefined) parts.push(divider(palette), div().id("chat-card-running").text_size(LABEL_TEXT).font_medium().text_color(palette.get("foreground")).child(env.running));
   if (permission !== undefined) parts.push(divider(palette), div().text_size(LABEL_TEXT).font_medium().text_color(palette.get("accent")).child(permission));
-  if (card.shell) parts.push(divider(palette), div().text_size(LABEL_TEXT).font_medium().text_color(palette.get("accent")).child("Shell mode"));
+  if (card.shell) parts.push(divider(palette), div().id("chat-card-shell-mark").text_size(LABEL_TEXT).font_semibold().text_color(palette.get(SHELL_COLOR)).child(SHELL_LABEL));
   const hint = env.escHint === undefined ? [] : [div().id("chat-card-esc-hint").ml_auto().flex_shrink_0().whitespace_nowrap().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(env.escHint)];
   return h_flex().w_full().min_w(0).items_center().gap(10).children(parts).children(hint);
 }
@@ -328,15 +330,6 @@ function attachButton(env: CardEnv): Element {
 /** A round button of the card's bottom row, named for a screen reader. */
 function roundButton(id: string, label: string): Element {
   return Button.new(id).size(BUTTON_SIZE).flex_shrink_0().relative().flex().items_center().justify_center().rounded_full().accessibility_label(label);
-}
-
-/** The shell-mode button: a "!" that takes the accent color, and an accent ring, while the mode is on. */
-function shellButton(env: CardEnv): Element {
-  const { palette, card } = env;
-  return roundButton("chat-card-shell", "Shell mode").selected(card.shell).cursor_pointer()
-    .bg(palette.get("hover")).border(1).border_color(palette.get(card.shell ? "accent" : "hover"))
-    .on_click((_event, cx) => env.toggleShell(cx))
-    .child(div().text_size(BODY_TEXT).font_semibold().text_color(palette.get(card.shell ? "accent" : "muted")).child("!"));
 }
 
 /** One side of the Steer and Queue switch, a button named for a screen reader; the side that is on takes the theme's selected color. */
@@ -449,7 +442,7 @@ export function drawCard(env: CardEnv): Element {
   const { palette } = env;
   return v_flex().id("chat-card").w_full().flex_shrink_0().items_center().px(CARD_PADDING + 2).pb(CARD_PADDING + 2).pt(4).children(menuBox(env)).child(
     v_flex().id("chat-card-body").w_full().max_w(env.width).gap(8).p(CARD_PADDING).rounded(CARD_RADIUS)
-      .bg(palette.get("raised")).border(1).border_color(palette.get("border"))
+      .bg(palette.get("raised")).border(1).border_color(palette.get(env.card.shell ? SHELL_COLOR : "border"))
       .on_drop(({ paths }, cx) => env.drop(paths, cx))
       .child(statusLine(env))
       .children(note(env))
@@ -457,7 +450,7 @@ export function drawCard(env: CardEnv): Element {
       .child(fieldBox(env))
       .child(
         h_flex().w_full().items_center().gap(12)
-          .child(h_flex().flex_shrink_0().items_center().gap(8).child(attachButton(env)).child(shellButton(env)))
+          .child(h_flex().flex_shrink_0().items_center().gap(8).child(attachButton(env)))
           .children(sendSwitch(env))
           .child(promptRow(env))
           .child(sendButton(env)),
