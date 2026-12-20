@@ -16,7 +16,7 @@ use std::fmt;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How often `follow` looks at the files while it waits, unless `--tick` says otherwise.
 pub const TICK: Duration = Duration::from_millis(20);
@@ -202,14 +202,45 @@ pub fn run(root: &Root, seconds: u64, budget: u64, wanted: &[Wanted], tick: Dura
     if first.advanced || !waits {
         return Ok(());
     }
-    let steps = (u128::from(seconds) * 1000).div_ceil(tick.as_millis().max(1));
-    for _ in 0..steps {
-        thread::sleep(tick);
-        if look_again(root, budget, wanted, &mut first.examined, out)? {
+    wait_for(&mut RealClock, seconds, tick, || look_again(root, budget, wanted, &mut first.examined, out))
+}
+
+/// The time a wait reads and the sleep it takes; a seam, so a test can make every sleep run late.
+trait Clock {
+    fn now(&self) -> Instant;
+    fn sleep(&mut self, duration: Duration);
+}
+
+/// The machine's own clock.
+struct RealClock;
+
+impl Clock for RealClock {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+    fn sleep(&mut self, duration: Duration) {
+        thread::sleep(duration);
+    }
+}
+
+/// Sleeps a tick, then looks, until a look finds a change or `seconds` have passed on the clock. The end is a deadline,
+/// not a count of ticks, so a machine whose sleeps run late still answers within about a tick of `seconds`.
+///
+/// # Errors
+///
+/// The first error a look returns.
+fn wait_for(clock: &mut impl Clock, seconds: u64, tick: Duration, mut look: impl FnMut() -> Result<bool, Failure>) -> Result<(), Failure> {
+    let deadline = clock.now() + Duration::from_secs(seconds);
+    loop {
+        let left = deadline.saturating_duration_since(clock.now());
+        if left.is_zero() {
+            return Ok(());
+        }
+        clock.sleep(tick.min(left));
+        if look()? {
             return Ok(());
         }
     }
-    Ok(())
 }
 
 /// What the first look at every wanted file left: whether it has an answer, what each file was seen to be, and the
@@ -256,4 +287,78 @@ fn look_again(root: &Root, budget: u64, wanted: &[Wanted], examined: &mut [Seen]
         examined[index] = seen;
     }
     Ok(advanced)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A clock whose every sleep runs `overshoot` past what was asked, as a loaded machine's does.
+    struct SlowClock {
+        start: Instant,
+        passed: Duration,
+        overshoot: Duration,
+    }
+
+    impl Clock for SlowClock {
+        fn now(&self) -> Instant {
+            self.start + self.passed
+        }
+        fn sleep(&mut self, duration: Duration) {
+            self.passed += duration + self.overshoot;
+        }
+    }
+
+    fn slow(overshoot_ms: u64) -> SlowClock {
+        SlowClock { start: Instant::now(), passed: Duration::ZERO, overshoot: Duration::from_millis(overshoot_ms) }
+    }
+
+    #[test]
+    fn a_wait_ends_by_the_clock_when_every_sleep_runs_late() {
+        let mut clock = slow(66);
+        let mut looks = 0;
+        wait_for(&mut clock, 1, Duration::from_millis(20), || {
+            looks += 1;
+            Ok(false)
+        })
+        .unwrap();
+        assert!(clock.passed >= Duration::from_secs(1) && clock.passed < Duration::from_millis(1086), "waited {:?}", clock.passed);
+        assert_eq!(looks, 12);
+    }
+
+    #[test]
+    fn a_wait_on_time_looks_every_tick_and_once_more_at_its_end() {
+        let mut clock = slow(0);
+        let mut looks = 0;
+        wait_for(&mut clock, 1, Duration::from_millis(20), || {
+            looks += 1;
+            Ok(false)
+        })
+        .unwrap();
+        assert_eq!((clock.passed, looks), (Duration::from_secs(1), 50));
+    }
+
+    #[test]
+    fn a_tick_that_does_not_divide_the_wait_sleeps_only_what_is_left_at_its_end() {
+        let mut clock = slow(0);
+        let mut looks = 0;
+        wait_for(&mut clock, 1, Duration::from_millis(300), || {
+            looks += 1;
+            Ok(false)
+        })
+        .unwrap();
+        assert_eq!((clock.passed, looks), (Duration::from_secs(1), 4));
+    }
+
+    #[test]
+    fn a_wait_ends_at_the_first_look_that_finds_a_change() {
+        let mut clock = slow(0);
+        let mut looks = 0;
+        wait_for(&mut clock, 1, Duration::from_millis(20), || {
+            looks += 1;
+            Ok(looks == 3)
+        })
+        .unwrap();
+        assert_eq!((clock.passed, looks), (Duration::from_millis(60), 3));
+    }
 }
