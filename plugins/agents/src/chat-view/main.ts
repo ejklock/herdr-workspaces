@@ -8,9 +8,10 @@ import { agents, appHome, exec, focused, hc, knownAgents, layoutOptions, nextCom
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, PULSE } from "../look/motion.ts";
 import { Palette } from "../look/palette.ts";
 import { createHelperRunners, type HelperRunners } from "../helper/runner.ts";
-import type { ImageReference, SubAgent } from "../port/conversation.ts";
+import type { ImageReference, SubAgent, Turn } from "../port/conversation.ts";
+import type { AgentRequest, RequestAnswer } from "../port/request.ts";
 import { backCommand } from "../chat/pane-swap.ts";
-import { adapterChooser, promptReaderFor } from "./adapters.ts";
+import { adapterChooser, promptReaderFor, requestAdapterFor } from "./adapters.ts";
 import { Arrivals } from "./arrivals.ts";
 import { fileSize } from "./attachments.ts";
 import { drawCard, FIELD_MAX_ROWS, LIST_ACTIONS, LIST_BINDINGS, LIST_PANE_BINDINGS, LIST_PANE_CONTEXT, MENU_BINDINGS, sendOtherBinding } from "./card.ts";
@@ -34,6 +35,9 @@ import { listKeysLive, MAIN_ENTRY, pressKeyedList, runningLabel, type ListKey } 
 import { DONE_SHOWN_MS, doneSeenAt, ESC_HINT, pillView, runningTime, type PillView } from "./running-pill.ts";
 import { escapeAction, escInterrupts, sameEscPress, type EscapeNow } from "./escape-key.ts";
 import { drawPill } from "./draw-pill.ts";
+import { drawRequestCard, REQUEST_BINDINGS } from "./draw-request.ts";
+import { choiceFor, clickOption, pressCardKey, type CardChoice, type CardKey, type CardPress } from "./request-card.ts";
+import { RequestDesk, type AnswerOutcome } from "./requests.ts";
 import { claimsOf, claimsWith, focusArrived, ownPaneAfter, sameClaims, type PaneProof } from "./own-pane.ts";
 import { pinnedStep, SUB_AGENT_MISSING } from "./pinned.ts";
 import { listedSubAgents, promptOf, viewingPlaceholder } from "./subagent-lines.ts";
@@ -64,6 +68,11 @@ const PANE_CLAIMS = "chat-view-panes";
 /** How long a click or a first draw counts as proof that the focused pane is this copy's, for the focus to follow it. */
 const PROOF_MS = 1500;
 const EMPTY_CONVERSATION = "No messages yet";
+/** How often the screen of an agent that waits for the person is read for its request, in milliseconds. */
+const REQUEST_LOOK_MS = 1000;
+/** How soon after an answer went out the screen is read again, for the next page or the agent's going on, in milliseconds. */
+const REQUEST_AGAIN_MS = 300;
+const OWN_PLACEHOLDER = "Type your own answer, then Enter";
 
 type Unlinked = Extract<ChatState, { kind: "unlinked" }>;
 
@@ -147,6 +156,37 @@ function sharedComposer(): SharedComposer {
     now: () => Date.now(),
   });
   return shared;
+}
+
+/**
+ * Where the terminal's program has a request adapter, from the app's lists now.
+ *
+ * @param {string} terminal - The terminal's address.
+ * @returns {ReturnType<typeof requestAdapterFor>} How the program's requests are read and answered; undefined for a program with none.
+ */
+function requestAdapterOf(terminal: string): ReturnType<typeof requestAdapterFor> {
+  const row = liveTerminals().find(candidate => candidate.address === terminal);
+  const key = row === undefined ? undefined : programOf(row)?.key;
+  return key === undefined ? undefined : requestAdapterFor(key);
+}
+
+/**
+ * What the card says of an answer that did not go out; undefined for one that did.
+ *
+ * @param {AnswerOutcome} outcome - What the answer came to.
+ * @returns {string | undefined} The note.
+ */
+function answerNote(outcome: AnswerOutcome): string | undefined {
+  switch (outcome.kind) {
+    case "sent":
+      return undefined;
+    case "changed":
+      return "The terminal showed something else when the answer was about to go out, so nothing was sent. The card shows it as it is now.";
+    case "refused":
+      return "This answer cannot be given from the chat. Answer it in the terminal.";
+    case "failed":
+      return `Could not answer: ${outcome.reason}`;
+  }
 }
 
 /**
@@ -267,6 +307,22 @@ export default class ChatView extends View {
   private pillTick = 0;
   /** When the chat last took an Esc, so one press that reaches it twice acts once; see `keyDown`. */
   private lastEscAt: number | undefined;
+  /** Reads what the agent waits for and answers it; see `watchRequest`. */
+  private requestDesk: RequestDesk | undefined;
+  /** The request the card shows in the input card's place, and the terminal it is from; undefined while none shows. */
+  private shownRequest: { terminal: string; request: AgentRequest } | undefined;
+  /** The person's highlight and ticks on the request card. */
+  private requestChoice: CardChoice | undefined;
+  /** The keyboard's place on the request card, which draws no field to hold it. */
+  private requestFocus: FocusHandle | undefined;
+  /** The field for the person's own words on a question that takes them. */
+  private ownField: TextareaState | undefined;
+  /** When the screen was last read for a request, whether a read is on its way, and whether an answer is. */
+  private requestLookAt = 0;
+  private requestLooking = false;
+  private requestSending = false;
+  /** Why the last answer did not go out; undefined when it did. */
+  private requestNote: string | undefined;
 
   override init(_props: unknown, cx: AsyncContext): void {
     this.asyncContext = cx;
@@ -296,9 +352,12 @@ export default class ChatView extends View {
     this.menu = new CompletionMenu(clock);
     this.menuFocus = cx.focus_handle();
     this.paneFocus = cx.focus_handle();
+    this.requestFocus = cx.focus_handle();
+    this.requestDesk = new RequestDesk({ hc, adapterFor: requestAdapterOf });
+    this.ownField = this.newOwnField();
     if (!menuKeysBound) {
       menuKeysBound = true;
-      cx.bind_keys([...MENU_BINDINGS, ...LIST_BINDINGS, ...LIST_PANE_BINDINGS]);
+      cx.bind_keys([...MENU_BINDINGS, ...LIST_BINDINGS, ...LIST_PANE_BINDINGS, ...REQUEST_BINDINGS]);
     }
     const mac = window()?.platform === "macos";
     this.modifier = mac ? COMMAND : CTRL;
@@ -326,6 +385,7 @@ export default class ChatView extends View {
       this.watchPlaceholder(cx);
       this.watchSubAgents(cx);
       this.watchPill(cx);
+      this.watchRequest(cx);
       this.watchFocus();
     });
   }
@@ -398,6 +458,7 @@ export default class ChatView extends View {
     this.scroll?.release();
     this.subScroll?.release();
     this.field?.release();
+    this.ownField?.release();
     this.menuFocus?.release();
   }
 
@@ -1011,6 +1072,7 @@ export default class ChatView extends View {
 
   /** What takes the keyboard now: the view itself while it shows a sub-agent in place of the pane, else the card's field. */
   private keyboardHolder(): { focus(): void } {
+    if (this.shownRequest !== undefined && this.requestFocus !== undefined) return this.requestFocus;
     const inPane = this.chosen !== undefined && this.pinned === undefined && subAgentPlace(layoutOptions()) === "pane";
     return (inPane ? this.paneFocus : this.field) ?? { focus: () => undefined };
   }
@@ -1214,6 +1276,8 @@ export default class ChatView extends View {
     const { field, composer, menu, menuFocus } = this;
     const terminal = this.targetTerminal();
     if (field === undefined || composer === undefined || menu === undefined || menuFocus === undefined || terminal === undefined) return [];
+    const asked = this.requestCard(terminal, palette, width);
+    if (asked !== undefined) return [asked];
     const status = statusOfTerminal(terminal, statusLists());
     return [
       drawCard({
@@ -1247,6 +1311,133 @@ export default class ChatView extends View {
         pickRow: (index, cx) => this.pickRow(index, cx),
       }),
     ];
+  }
+
+  /** The field for the person's own words: one line that grows to three; Enter gives the words as the answer. */
+  private newOwnField(): TextareaState {
+    const field = TextareaState.new({ placeholder: OWN_PLACEHOLDER });
+    field.set_auto_grow(1, 3);
+    field.on("submit", (event, cx) => {
+      if (event.shift) return;
+      const text = field.value().trim();
+      if (text !== "") this.answerRequest({ kind: "own", text }, cx);
+    });
+    return field;
+  }
+
+  /** The terminal and the conversation of the agent the chat shows, while it waits for the person; else undefined. */
+  private waitingAgent(): { terminal: string; turns: readonly Turn[] } | undefined {
+    const terminal = this.targetTerminal();
+    const state = this.session?.state();
+    if (this.hidden || terminal === undefined || state?.kind !== "conversation") return undefined;
+    return statusOfTerminal(terminal, statusLists()) === "blocked" ? { terminal, turns: state.turns } : undefined;
+  }
+
+  /**
+   * Reads the screen of the agent the chat shows once a second while it waits for the person, so the card shows the
+   * request it waits on, page by page; the card goes once the agent no longer waits. Nothing is read while an answer is
+   * on its way.
+   */
+  private watchRequest(cx: AsyncContext): void {
+    const waiting = this.waitingAgent();
+    if (waiting === undefined) {
+      if (this.shownRequest !== undefined) this.takeRequest(this.shownRequest.terminal, undefined, cx);
+      return;
+    }
+    const now = Date.now();
+    const desk = this.requestDesk;
+    if (desk === undefined || this.requestLooking || this.requestSending || now - this.requestLookAt < REQUEST_LOOK_MS) return;
+    this.requestLooking = true;
+    this.requestLookAt = now;
+    const { terminal, turns } = waiting;
+    cx.spawn(async cx => {
+      const request = await desk.look(terminal, turns);
+      this.requestLooking = false;
+      if (terminal === this.targetTerminal()) this.takeRequest(terminal, request, cx);
+    });
+  }
+
+  /** Shows the request read, or none; a new request starts the card over and takes the keyboard. */
+  private takeRequest(terminal: string, request: AgentRequest | undefined, cx: { notify(): void }): void {
+    const before = this.shownRequest;
+    if (before !== undefined && request !== undefined && before.terminal === terminal && JSON.stringify(before.request) === JSON.stringify(request)) return;
+    const other = request?.same !== before?.request.same || terminal !== before?.terminal;
+    this.shownRequest = request === undefined ? undefined : { terminal, request };
+    this.requestChoice = request === undefined ? undefined : choiceFor(request, other ? undefined : this.requestChoice);
+    if (other) {
+      this.requestNote = undefined;
+      this.ownField?.set_value("");
+      this.focusPending = true;
+    }
+    cx.notify();
+  }
+
+  /** A key pressed on the request card; its Esc is that press's whole action, as the menu's is. */
+  private pressRequestKey(key: CardKey, cx: Context): void {
+    const shown = this.shownRequest;
+    const choice = this.requestChoice;
+    if (shown === undefined || choice === undefined || this.requestSending) return;
+    if (key === "escape") this.lastEscAt = Date.now();
+    this.afterRequestPress(pressCardKey(shown.request, choice, key), cx);
+  }
+
+  /** A click on an option of the request card. */
+  private clickRequestOption(index: number, cx: Context): void {
+    const shown = this.shownRequest;
+    const choice = this.requestChoice;
+    if (shown === undefined || choice === undefined || this.requestSending) return;
+    this.afterRequestPress(clickOption(shown.request, choice, index), cx);
+  }
+
+  /** Keeps the card's place, gives the own-words field the keyboard when asked, and sends the answer a press gave. */
+  private afterRequestPress(press: CardPress, cx: Context): void {
+    this.requestChoice = press.choice;
+    if (press.own) this.ownField?.focus();
+    if (press.answer !== undefined) this.answerRequest(press.answer, cx);
+    cx.notify();
+  }
+
+  /**
+   * Gives the agent the answer, through the desk, which sends it only while the terminal still shows the request the card
+   * showed; the screen is read again soon after, for the next page or for the agent's going on.
+   */
+  private answerRequest(answer: RequestAnswer, cx: Context): void {
+    const shown = this.shownRequest;
+    const desk = this.requestDesk;
+    const state = this.session?.state();
+    if (shown === undefined || desk === undefined || this.requestSending || state?.kind !== "conversation") return;
+    const turns: readonly Turn[] = state.turns;
+    this.requestSending = true;
+    this.requestNote = undefined;
+    cx.notify();
+    this.asyncContext?.spawn(async cx => {
+      const outcome = await desk.answer(shown.terminal, shown.request, answer, turns);
+      this.requestSending = false;
+      this.requestNote = answerNote(outcome);
+      if (outcome.kind === "sent") this.ownField?.set_value("");
+      this.requestLookAt = outcome.kind === "sent" ? Date.now() - REQUEST_LOOK_MS + REQUEST_AGAIN_MS : 0;
+      cx.notify();
+    });
+  }
+
+  /** The request card for the terminal, while the agent waits on a request; undefined otherwise. */
+  private requestCard(terminal: string, palette: Palette, width: ColumnWidth): Element | undefined {
+    const shown = this.shownRequest;
+    const { requestChoice: choice, requestFocus: focus } = this;
+    if (shown === undefined || shown.terminal !== terminal || choice === undefined || focus === undefined) return undefined;
+    return drawRequestCard({
+      palette,
+      width,
+      mono: String(settings()["font_family"] ?? ""),
+      request: shown.request,
+      choice,
+      own: this.ownField,
+      focus,
+      sending: this.requestSending,
+      note: this.requestNote,
+      key: (key, cx) => this.pressRequestKey(key, cx),
+      click: (index, cx) => this.clickRequestOption(index, cx),
+    });
   }
 
   private header(chat: ChatState, palette: Palette): Element {
