@@ -53,10 +53,13 @@ function parseLine(text: string): Branch | undefined {
   return { name, short: name.slice(slash + 1), remote: name.slice(0, slash), current: false, gone: false };
 }
 
-/** What a local branch row shows after its name: "70↓ 2↑" (behind, ahead), "upstream gone", or nothing without an upstream. */
-export function rowCounts(branch: Branch): string {
-  if (branch.upstream === undefined) return "";
-  return branch.gone ? "upstream gone" : `${branch.behind ?? 0}↓ ${branch.ahead ?? 0}↑`;
+/** What a local branch row shows after its name: how far it is behind and ahead of its upstream, or that the upstream is gone. */
+export type RowCounts = { behind: number; ahead: number } | { gone: true };
+
+/** The counts a local branch row shows after its name, or none without an upstream. */
+export function rowCounts(branch: Branch): RowCounts | undefined {
+  if (branch.upstream === undefined) return undefined;
+  return branch.gone ? { gone: true } : { behind: branch.behind ?? 0, ahead: branch.ahead ?? 0 };
 }
 
 /** The branches of a `BRANCH_ARGS` output; a malformed line and a remote's HEAD are skipped. */

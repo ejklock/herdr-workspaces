@@ -1,6 +1,24 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { RowsCache, Sequence, clickOf, planOf, requestOf, rowsOf, segmentsOf, summaryOf, toggled, type PanelRow, type SearchInputs } from "../../src/search/panel.ts";
+import {
+  RowsCache,
+  Sequence,
+  allTargetsOf,
+  clickOf,
+  countsOf,
+  fileTargetOf,
+  matchTargetOf,
+  planOf,
+  replaceQueryOf,
+  requestOf,
+  rowsOf,
+  segmentsOf,
+  summaryOf,
+  toggled,
+  type PanelRow,
+  type ReplacePreview,
+  type SearchInputs,
+} from "../../src/search/panel.ts";
 import { DEFAULT_SEARCH_OPTIONS } from "../../src/search/rg-args.ts";
 import type { SearchOutcome } from "../../src/search/run.ts";
 import type { LineMatch, Range } from "../../src/search/rg-parser.ts";
@@ -10,7 +28,7 @@ const blank: SearchInputs = { pattern: "hello", matchCase: false, wholeWord: fal
 const range = (line: number, startColumn: number, endLine = line, endColumn = startColumn + 5): Range => ({ startLine: line, startColumn, endLine, endColumn });
 const hit = (path: string, line: number, text: string, from = 0, to = 5): LineMatch => ({
   path,
-  ranges: [{ source: range(line, from, line, to), preview: range(0, from, 0, to) }],
+  ranges: [{ source: range(line, from, line, to), preview: range(0, from, 0, to), text: text.slice(from, to) }],
   previewText: text,
 });
 const results = (files: { path: string; matches: LineMatch[] }[], truncated = false): SearchOutcome => ({ kind: "results", files, truncated });
@@ -129,7 +147,7 @@ describe("the rows of a search outcome", () => {
   });
 
   it("counts every submatch of a file in its row", () => {
-    const twice: LineMatch = { path: "/w/a", ranges: [{ source: range(0, 0), preview: range(0, 0) }, { source: range(0, 6), preview: range(0, 6) }], previewText: "hello hello" };
+    const twice: LineMatch = { path: "/w/a", ranges: [{ source: range(0, 0), preview: range(0, 0), text: "hello" }, { source: range(0, 6), preview: range(0, 6), text: "hello" }], previewText: "hello hello" };
     const rows = rowsOf(results([{ path: "/w/a", matches: [twice] }]), "/w", new Set());
     assert.equal(rows[0]?.kind === "file" && rows[0].count, 2);
     assert.deepEqual(rows[1]?.kind === "match" && rows[1].marks, [{ start: 0, end: 5 }, { start: 6, end: 11 }]);
@@ -160,7 +178,7 @@ describe("the rows of a search outcome", () => {
   });
 
   it("shows the first line of a multiline match with the highlight cut to it", () => {
-    const spanning: LineMatch = { path: "/w/a", ranges: [{ source: range(3, 4, 5, 2), preview: range(0, 4, 2, 2) }], previewText: "let x = {\n  y\n}" };
+    const spanning: LineMatch = { path: "/w/a", ranges: [{ source: range(3, 4, 5, 2), preview: range(0, 4, 2, 2), text: "x\n  y\n}" }], previewText: "let x = {\n  y\n}" };
     const row = rowsOf(results([{ path: "/w/a", matches: [spanning] }]), "/w", new Set())[1];
     assert.deepEqual(row, { kind: "match", key: row?.key, line: 4, text: "let x = {", marks: [{ start: 4, end: 9 }] });
   });
@@ -168,7 +186,7 @@ describe("the rows of a search outcome", () => {
   it("leaves out the highlight of a range that starts on a later line of a multiline preview", () => {
     const spanning: LineMatch = {
       path: "/w/a",
-      ranges: [{ source: range(3, 4, 5, 2), preview: range(0, 4, 2, 2) }, { source: range(6, 1, 6, 4), preview: range(1, 1, 1, 4) }],
+      ranges: [{ source: range(3, 4, 5, 2), preview: range(0, 4, 2, 2), text: "x\n  y\n}" }, { source: range(6, 1, 6, 4), preview: range(1, 1, 1, 4), text: "bar" }],
       previewText: "let x = {\n  y\n}",
     };
     const row = rowsOf(results([{ path: "/w/a", matches: [spanning] }]), "/w", new Set())[1];
@@ -185,7 +203,7 @@ describe("the rows of a search outcome", () => {
 });
 
 describe("what a click on a row does", () => {
-  const multiline: LineMatch = { path: "/w/src/a.ts", ranges: [{ source: range(3, 4, 5, 2), preview: range(0, 4, 2, 2) }], previewText: "x\ny\nz" };
+  const multiline: LineMatch = { path: "/w/src/a.ts", ranges: [{ source: range(3, 4, 5, 2), preview: range(0, 4, 2, 2), text: "x\ny\nz" }], previewText: "x\ny\nz" };
   const outcome = results([{ path: "/w/src/a.ts", matches: [hit("/w/src/a.ts", 2, "const hello", 6, 11), multiline] }]);
   const rows = rowsOf(outcome, "/w", new Set());
   const place = { root: "/w", on: "box" };
@@ -445,5 +463,116 @@ describe("which reply of a stopped search is kept", () => {
     assert.equal(runs.accepts(searching), true);
     runs.begin();
     assert.equal(runs.accepts(searching), false);
+  });
+});
+
+describe("replace preview clicks and target extraction", () => {
+  const pair0 = { source: range(1, 0, 1, 3), preview: range(0, 0, 0, 3), text: "foo" };
+  const pair1 = { source: range(1, 5, 1, 8), preview: range(0, 5, 0, 8), text: "FOO" };
+  const pair2 = { source: range(4, 2, 4, 5), preview: range(0, 20, 0, 23), text: "Foo" };
+  const fileA: LineMatch[] = [
+    { path: "/w/src/a.ts", ranges: [pair0, pair1], previewText: "foo  FOO" },
+    { path: "/w/src/a.ts", ranges: [pair2], previewText: "⟪ 10 characters skipped ⟫Foo" },
+  ];
+  const pairB = { source: range(0, 0, 0, 3), preview: range(0, 0, 0, 3), text: "foo" };
+  const fileB: LineMatch[] = [{ path: "/w/b.ts", ranges: [pairB], previewText: "foo" }];
+  const outcome = results([
+    { path: "/w/src/a.ts", matches: fileA },
+    { path: "/w/b.ts", matches: fileB },
+  ]);
+  const preview: ReplacePreview = {
+    query: replaceQueryOf({ ...blank, pattern: "foo", matchCase: false, wholeWord: true, regex: false }),
+    replace: "bar",
+    preserveCase: true,
+  };
+  const place = { root: "/w", on: "box" };
+
+  it("opens a ReplaceTarget with all file ranges, exact texts and focused match index when in replace mode", () => {
+    const rows = rowsOf(outcome, "/w", new Set());
+    const clickSecondLine = clickOf(outcome, rows[2]!.key, place, preview);
+    assert.deepEqual(clickSecondLine, {
+      kind: "show",
+      target: {
+        kind: "replace",
+        root: "/w",
+        path: "src/a.ts",
+        on: "box",
+        query: preview.query,
+        replace: "bar",
+        preserveCase: true,
+        matches: [pair0.source, pair1.source, pair2.source],
+        texts: ["foo", "FOO", "Foo"],
+        focus: 2,
+      },
+    });
+    const clickFirstLine = clickOf(outcome, rows[1]!.key, place, preview);
+    assert.equal(clickFirstLine?.kind === "show" && clickFirstLine.target.kind === "replace" && clickFirstLine.target.focus, 0);
+  });
+
+  it("keeps find-mode clicks returning AtTarget and file-row clicks toggling collapse in replace mode", () => {
+    const rows = rowsOf(outcome, "/w", new Set());
+    assert.deepEqual(clickOf(outcome, rows[2]!.key, place), {
+      kind: "show",
+      target: { kind: "at", root: "/w", path: "src/a.ts", on: "box", line: 4, column: 2, endLine: 4, endColumn: 5 },
+    });
+    assert.deepEqual(clickOf(outcome, rows[0]!.key, place, preview), { kind: "toggle", path: "src/a.ts" });
+  });
+
+  it("extracts match, file and all-files replace targets and occurrence/file counts", () => {
+    const cache = new RowsCache();
+    const rows = cache.rows(outcome, "/w", new Set(["src/a.ts"]));
+    const fileRowKey = rows[0]!.key;
+    const unfolded = rowsOf(outcome, "/w", new Set());
+    const firstMatchKey = unfolded[1]!.key;
+    const secondMatchKey = unfolded[2]!.key;
+
+    assert.equal(cache.rowKind(fileRowKey), "file");
+    assert.equal(cache.rowKind(firstMatchKey), "match");
+    assert.equal(cache.rowKind("missing"), undefined);
+
+    assert.deepEqual(matchTargetOf(outcome, "/w", firstMatchKey), {
+      fullPath: "/w/src/a.ts",
+      path: "src/a.ts",
+      ranges: [pair0, pair1],
+    });
+    assert.deepEqual(matchTargetOf(outcome, "/w", secondMatchKey), {
+      fullPath: "/w/src/a.ts",
+      path: "src/a.ts",
+      ranges: [pair2],
+    });
+    assert.equal(matchTargetOf(outcome, "/w", fileRowKey), undefined);
+
+    assert.deepEqual(fileTargetOf(outcome, "/w", fileRowKey), {
+      fullPath: "/w/src/a.ts",
+      path: "src/a.ts",
+      ranges: [pair0, pair1, pair2],
+    });
+    assert.deepEqual(fileTargetOf(outcome, "/w", secondMatchKey), {
+      fullPath: "/w/src/a.ts",
+      path: "src/a.ts",
+      ranges: [pair0, pair1, pair2],
+    });
+
+    assert.deepEqual(allTargetsOf(outcome, "/w"), [
+      { fullPath: "/w/src/a.ts", path: "src/a.ts", ranges: [pair0, pair1, pair2] },
+      { fullPath: "/w/b.ts", path: "b.ts", ranges: [pairB] },
+    ]);
+    assert.deepEqual(countsOf(outcome), { occurrences: 4, files: 2 });
+    assert.deepEqual(cache.totals(), { occurrences: 4, files: 2 });
+    assert.deepEqual(countsOf(undefined), { occurrences: 0, files: 0 });
+  });
+
+  it("normalizes trailing slashes on target.root for replace and find clicks while preserving root", () => {
+    const slashedPlace = { root: "/w///", on: "box" };
+    const slashedRows = rowsOf(outcome, slashedPlace.root, new Set());
+    const replaceClick = clickOf(outcome, slashedRows[1]!.key, slashedPlace, preview);
+    assert.equal(replaceClick?.kind === "show" && replaceClick.target.kind === "replace" && replaceClick.target.root, "/w");
+    const findClick = clickOf(outcome, slashedRows[1]!.key, slashedPlace);
+    assert.equal(findClick?.kind === "show" && findClick.target.kind === "at" && findClick.target.root, "/w");
+
+    const rootOutcome = results([{ path: "/top.ts", matches: [hit("/top.ts", 0, "foo", 0, 3)] }]);
+    const rootRows = rowsOf(rootOutcome, "/", new Set());
+    const rootClick = clickOf(rootOutcome, rootRows[1]!.key, { root: "/", on: null }, preview);
+    assert.equal(rootClick?.kind === "show" && rootClick.target.kind === "replace" && rootClick.target.root, "/");
   });
 });

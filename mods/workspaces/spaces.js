@@ -1,13 +1,14 @@
-// Workspace spaces: stable colored avatars, worktrees under their checkout,
-// under a header per other machine (one no workspace owns), the spaces in no group first and then each group
-// of the workspace under a header that folds. After a space's name, the repo
-// its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
-// switch, right-click for its menu, drag to reorder, or onto a group's header or rows to move it into the group.
+// Workspace spaces as two-line cards: the badge in the space's color, the name and a mark when something in the space
+// needs you; then its machine, the folder its first terminal is in now and that folder's branch with ahead/behind.
+// Worktrees go under their checkout, under a header per other machine (one no workspace owns), the spaces in no group
+// first and then each group of the workspace under a header that folds. The narrow rail keeps numbered rows. Agent
+// state lives in the agents list, not here. Click to switch, right-click for its menu, drag to reorder, or onto a
+// group's header or rows to move it into the group.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, terminals, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, appHome, readTextFile, writeTextFile, notify, nextCommand, pickFolder } from "herdr";
-import { FOLDER_PICKER_BUTTON, FOLDER_SPACE_REQUEST_KEY, isNewWindowRequest, newSpaceIsLocal, newSpacePopupHeight, FOCUS_KEY, focusReady, firstListedSpace, storeHome, storePaths, machineOf, unplacedTerminals, visibleSpaces, activeWorkspace, sidebarMachines, newSpaceStep, addTarget, placeLabelArgs, settledStore, spaceListState, showsCoreRow, sidebarSections, arrangeRows, machineFoldKey, foldedAway, spaceGroup, moveToGroup, updateStore } from "./lib.js";
+import { FOLDER_PICKER_BUTTON, FOLDER_SPACE_REQUEST_KEY, isNewWindowRequest, newSpaceIsLocal, newSpaceOffersFolder, newSpacePopupHeight, FOCUS_KEY, focusReady, firstListedSpace, storeHome, storePaths, machineOf, unplacedTerminals, visibleSpaces, activeWorkspace, sidebarMachines, newSpaceStep, addTarget, placeLabelArgs, settledStore, spaceListState, showsCoreRow, sidebarSections, arrangeRows, machineFoldKey, foldedAway, spaceGroup, moveToGroup, updateStore, spaceCardFooter, badgeFill } from "./lib.js";
 import { followWorkspaceStore, openWorkspaceDialog } from "./switcher.js";
 
 function find(node, id) {
@@ -28,20 +29,19 @@ function place(s, ps) {
   const tabs = new Set((s.tabs ?? []).map((c) => c.id));
   return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
 }
-const rowHeight = ({ tree }) => (tree ? 28 : 30);
+// Two lines, the badge's and the footer's; a worktree's card a little lower, under its checkout's.
+const rowHeight = ({ tree }) => (tree ? 46 : 48);
 const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
 const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 // Changes made outside Herdr (an editor's save, a commit in another app): looked
 // for this often, in repos the list shows, while the window is in front.
 const FALLBACK = 60000;
 
-// What a stored color name looks like on an avatar (the same in every mod
-// that draws space avatars): one strong color per hue, light and dark alike.
-const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
-
 // A space speaks up only when something in it needs you.
+const needsYou = (status) => status === "blocked" || status === "done";
+
 export function glyph(status) {
-  return status === "blocked" || status === "done" ? "●" : "·";
+  return needsYou(status) ? "●" : "·";
 }
 
 export function tone(t, status) {
@@ -94,7 +94,7 @@ export default class Spaces extends View {
     cx.spawn(async () => { await this.newSpaceInFolder(); });
   }
 
-  // Makes a space in a folder the person picks, on the active workspace's core; opens Edit when it names none, and does nothing when its core is not this computer or the picker is cancelled.
+  // Makes a space in a folder the person picks, on the active workspace's core; opens Edit when it names none. On this computer the system picker chooses (nothing is made when it is cancelled); on a remote core the folder chooser lists that machine's folders.
   async newSpaceInFolder() {
     const store = await settledStore(this.store, readTextFile, storePaths(storeHome(shared("workspaces.home"), appHome())).file).catch(() => this.store);
     const step = newSpaceStep(store, shared("workspaces.active"));
@@ -102,18 +102,21 @@ export default class Spaces extends View {
       openWorkspaceDialog(step.edit);
       return;
     }
-    if (!newSpaceIsLocal(store, shared("workspaces.active"), this.machines)) return;
+    if (!newSpaceIsLocal(store, shared("workspaces.active"), this.machines)) {
+      openOverlay({ mod: "workspaces", kind: "dialog", width: 520, height: 440, props: { role: "folder-chooser", machine: step.create.machine, create: step.create } });
+      return;
+    }
     const folder = await pickFolder({ prompt: FOLDER_PICKER_BUTTON });
     if (folder) run("space.new", { ...step.create, folder });
   }
 
-  // Opens the "+" menu at the pointer; the folder item is offered only when the new space's core runs on this computer.
+  // Opens the "+" menu at the pointer; the folder item is offered whenever the active workspace names a core.
   openNewSpaceMenu() {
-    const local = newSpaceIsLocal(this.store, shared("workspaces.active"), this.machines);
-    openOverlay({ mod: "workspaces", kind: "popup", width: 220, height: newSpacePopupHeight(local ? 2 : 1), props: { role: "menu", tab: "spaces-new", local } });
+    const rows = newSpaceOffersFolder(this.store, shared("workspaces.active")) ? 2 : 1;
+    openOverlay({ mod: "workspaces", kind: "popup", width: 220, height: newSpacePopupHeight(rows), props: { role: "menu", tab: "spaces-new" } });
   }
 
-  // The key command "workspaces:new-space" reaches every copy of this mod; only this role acts on it.
+  // The key command "workspaces.new-space" reaches every copy of this mod; only this role acts on it.
   followCommands(cx) {
     cx.spawn(async () => {
       for (;;) {
@@ -293,7 +296,7 @@ export default class Spaces extends View {
     const sp = visibleSpaces(this.store, shared("workspaces.active"), all);
     const ready = (w) => this.shown.has(w.id) || where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
     for (const w of all) if (!this.shown.has(w.id) && ready(w)) this.shown.add(w.id);
-    const list = sp.map((w) => ({ w, i: all.findIndex((s) => s.id === w.id), g: this.git[where(w, ps)] ?? null })).filter((r) => this.shown.has(r.w.id));
+    const list = sp.map((w) => ({ w, i: all.findIndex((s) => s.id === w.id), g: this.git[where(w, ps)] ?? null, folder: place(w, ps) })).filter((r) => this.shown.has(r.w.id));
     const out = arrangeRows(list);
     this.anchors = new Map(out.map((r) => [r.w.id, r.groupSpace]));
     return out;
@@ -385,26 +388,39 @@ export default class Spaces extends View {
         .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none()));
   }
 
-  // Only what's unusual, after the name: "herdr \u00b7 spike \u21912 \u21931". The repo or
-  // branch goes when the name already says it (a worktree is named after its branch),
-  // and master/main go: nearly every space is on one.
-  gitTail(g, tree, name, t) {
-    const raw = g.branch ?? "detached";
-    const same = (a) => a.toLowerCase() === name.toLowerCase();
-    const branch = same(raw) || raw === "master" || raw === "main" ? "" : raw;
-    const repo = tree || same(g.name) ? "" : g.name;
-    const where = [repo, branch].filter(Boolean).join(" \u00b7 ");
+  // A card's first line: the badge in the space's color (a worktree's indent and branch icon instead), the name, and
+  // the mark when something in the space needs you.
+  cardHead(w, foot, tree, t) {
+    const fill = badgeFill((shared("space.colors") ?? {})[w.id], t);
     return h_flex()
-      .flex_1()
-      .min_w(0)
-      .gap(5)
-      .justify_end()
+      .h(18)
+      .gap(9)
       .items_center()
-      .text_size(11.5)
+      .when(Boolean(tree), (el) => el.pl(22).child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(t.dim)))
+      .when(!tree, (el) => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(9.5).font_bold().text_color("#ffffff").child(foot.badge)))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(w.name))
+      .when(needsYou(w.status), (el) => el.child(div().flex_none().text_color(tone(t, w.status)).child(glyph(w.status))));
+  }
+
+  // A card's second line, under the name: the machine (this computer by its icon alone, its name in the tooltip), the
+  // folder and branch in one text that ends in "…" when too long, and the commits ahead and behind its upstream.
+  cardFoot(w, foot, tree, t) {
+    return h_flex()
+      .h(16)
+      .pl(tree ? 44 : 27)
+      .gap(6)
+      .items_center()
+      .text_size(11)
       .text_color(t.dim)
-      .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().child(where)))
-      .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
-      .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
+      .child(h_flex().id(`space-machine-${w.id}`).min_w(0).gap(4).items_center()
+        .when(foot.machine.here, (el) => el.flex_none())
+        .when(!foot.machine.here, (el) => el.flex_shrink_1())
+        .tooltip(foot.machine.label)
+        .child(svg(`mods/workspace-chrome/${foot.machine.icon}.svg`).size(11).flex_none())
+        .when(!foot.machine.here, (el) => el.child(div().min_w(0).truncate().child(foot.machine.label))))
+      .when(foot.place !== "", (el) => el.child(div().min_w(0).flex_shrink_1().truncate().child(foot.place)))
+      .when(foot.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${foot.ahead}`)))
+      .when(foot.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${foot.behind}`)));
   }
 
   // Releasing a dragged space on a row moves it there and into that row's group (none for the rows in no group).
@@ -414,11 +430,9 @@ export default class Spaces extends View {
     void this.setGroup(this.groupSpaceOf(dragged.id), groupId);
   }
 
-  row({ w, i, g, tree, groupSpace }, t, groupId) {
+  row({ w, i, g, folder, tree, groupSpace }, t, groupId) {
     const on = w.active;
-    const colors = shared("space.colors") ?? {};
-    const color = colors[w.id] ?? "ansi6";
-    const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
+    const foot = spaceCardFooter(w, { git: g, machines: this.machines, folder });
     return v_flex()
       .relative()
       .id(`space-${w.id}`)
@@ -426,6 +440,7 @@ export default class Spaces extends View {
       .h(rowHeight({ tree }))
       .flex_none()
       .justify_center()
+      .gap(4)
       .rounded(8)
       .when(on, (el) => el.bg(t.selected))
       .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
@@ -442,15 +457,8 @@ export default class Spaces extends View {
         cx.notify();
       })
       .on_mouse_down("right", () => this.menu(w, groupSpace))
-      .child(
-        h_flex()
-          .gap(9)
-          .items_center()
-          .when(Boolean(tree), el => el.pl(22).child(svg("mods/workspace-chrome/branch.svg").size(13).text_color(t.dim)))
-          .when(!tree, el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child([...w.name][0]?.toUpperCase() ?? "?")))
-          .child(div().flex_shrink(0).max_w(150).truncate().text_color(t.foreground).child(w.name))
-          .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1()),
-      );
+      .child(this.cardHead(w, foot, tree, t))
+      .child(this.cardFoot(w, foot, tree, t));
   }
 
   compact({ w, i }, t) {

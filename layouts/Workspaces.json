@@ -132,15 +132,44 @@
       "type": "column",
       "children": [
         {
-          "id": "tabs",
-          "type": "block",
-          "content": {
-            "mod": "tabs"
-          },
+          "id": "tab-bar",
+          "type": "row",
+          "children": [
+            {
+              "id": "tabs",
+              "type": "block",
+              "content": {
+                "mod": "tabs"
+              },
+              "size": {
+                "weight": 1
+              },
+              "window_drag": true
+            },
+            {
+              "id": "chat-button",
+              "type": "block",
+              "content": {
+                "mod": "chat"
+              },
+              "size": {
+                "px": 42
+              }
+            },
+            {
+              "id": "usage",
+              "type": "block",
+              "content": {
+                "mod": "usage"
+              },
+              "size": {
+                "px": 0
+              }
+            }
+          ],
           "size": {
             "px": 42
-          },
-          "window_drag": true
+          }
         },
         {
           "id": "work-body",

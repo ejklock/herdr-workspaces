@@ -18,8 +18,8 @@ import { Buffer } from "buffer";
 /** A 0-based line and UTF-16 column span. */
 export type Range = { startLine: number; startColumn: number; endLine: number; endColumn: number };
 
-/** A submatch in the file (`source`) and in the preview text (`preview`). */
-export type RangePair = { source: Range; preview: Range };
+/** A submatch in the file (`source`), in the preview text (`preview`), and its LF-normalized matched text (`text`). */
+export type RangePair = { source: Range; preview: Range; text: string };
 
 /** The submatches of one line (or of one multiline match) in a file, with the text to show for them. */
 export type LineMatch = { path: string; ranges: RangePair[]; previewText: string };
@@ -66,15 +66,19 @@ function joinPath(root: string, relative: string): string {
   return `${root.replace(/\/+$/, "")}/${relative.replace(/^(\.\/)+/, "")}`;
 }
 
-const isSingleLine = (ranges: Range[]): boolean => ranges.every(range => range.startLine === ranges[0]?.startLine && range.endLine === range.startLine);
+type MatchedRange = { source: Range; text: string };
+
+const isSingleLine = (matches: readonly MatchedRange[]): boolean =>
+  matches.every(({ source }) => source.startLine === matches[0]?.source.startLine && source.endLine === source.startLine);
 
 /** The preview of a line of matches: one line, long stretches between and around the matches cut out; multiline matches keep the whole text. */
-function preview(text: string, ranges: Range[], options: PreviewOptions): { previewText: string; pairs: RangePair[] } {
-  const firstMatchLine = ranges[0]?.startLine ?? 0;
-  if (!isSingleLine(ranges)) {
-    const pairs = ranges.map(source => ({
+function preview(text: string, matches: readonly MatchedRange[], options: PreviewOptions): { previewText: string; pairs: RangePair[] } {
+  const firstMatchLine = matches[0]?.source.startLine ?? 0;
+  if (!isSingleLine(matches)) {
+    const pairs = matches.map(({ source, text: matchedText }) => ({
       source,
       preview: { startLine: source.startLine - firstMatchLine, startColumn: source.startColumn, endLine: source.endLine - firstMatchLine, endColumn: source.endColumn },
+      text: matchedText,
     }));
     return { previewText: text, pairs };
   }
@@ -83,7 +87,7 @@ function preview(text: string, ranges: Range[], options: PreviewOptions): { prev
   const leadingChars = Math.floor(options.charsPerLine / 5);
   const pairs: RangePair[] = [];
   let result = "", shift = 0, lastEnd = 0;
-  for (const source of ranges) {
+  for (const { source, text: matchedText } of matches) {
     const previewStart = Math.max(source.startColumn - leadingChars, 0);
     const previewEnd = source.startColumn + options.charsPerLine;
     if (previewStart > lastEnd + leadingChars + SEARCH_ELIDED_MIN_LEN) {
@@ -92,7 +96,7 @@ function preview(text: string, ranges: Range[], options: PreviewOptions): { prev
       shift += previewStart - (lastEnd + elision.length);
     } else result += oneLine.slice(lastEnd, previewEnd);
     lastEnd = previewEnd;
-    pairs.push({ source, preview: { startLine: 0, startColumn: source.startColumn - shift, endLine: 0, endColumn: source.endColumn - shift } });
+    pairs.push({ source, preview: { startLine: 0, startColumn: source.startColumn - shift, endLine: 0, endColumn: source.endColumn - shift }, text: matchedText });
   }
   return { previewText: result, pairs };
 }
@@ -112,7 +116,7 @@ function lineMatch(data: RgMatchData, path: string, counter: { count: number; hi
     : [fullText.length ? { start: 0, end: 1, match: { text: fullText[0] ?? "" } } : { start: 0, end: 0, match: { text: "" } }];
 
   let prevEnd = 0, prevEndColumn = 0, prevEndLine = lineNumber;
-  const ranges: Range[] = [];
+  const ranges: MatchedRange[] = [];
   for (const submatch of submatches) {
     if (counter.hit) break;
     counter.count++;
@@ -120,7 +124,8 @@ function lineMatch(data: RgMatchData, path: string, counter: { count: number; hi
 
     const between = getNumLinesAndLastNewlineLength(decode(fullBytes, prevEnd, submatch.start));
     const startColumn = between.numLines > 0 ? between.lastLineLength : between.lastLineLength + prevEndColumn;
-    const matched = getNumLinesAndLastNewlineLength(textOf(submatch.match));
+    const matchText = textOf(submatch.match);
+    const matched = getNumLinesAndLastNewlineLength(matchText);
     const startLine = between.numLines + prevEndLine;
     const endLine = matched.numLines + startLine;
     const endColumn = matched.numLines > 0 ? matched.lastLineLength : matched.lastLineLength + startColumn;
@@ -128,7 +133,7 @@ function lineMatch(data: RgMatchData, path: string, counter: { count: number; hi
     prevEnd = submatch.end;
     prevEndColumn = endColumn;
     prevEndLine = endLine;
-    ranges.push({ startLine, startColumn, endLine, endColumn });
+    ranges.push({ source: { startLine, startColumn, endLine, endColumn }, text: matchText.replace(/\r\n/g, "\n") });
   }
   if (!ranges.length) return undefined;
   const { previewText, pairs } = preview(fullText, ranges, options);

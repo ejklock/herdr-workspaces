@@ -1,0 +1,37 @@
+[package]
+name = "reader-helper"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+description = "Reads Claude Code transcripts on the machine they live on: follows, elides, counts usage, binds a process to its session."
+publish = false
+
+[lib]
+name = "reader_helper"
+path = "src/lib.rs"
+
+[[bin]]
+name = "reader-helper"
+path = "src/main.rs"
+
+# serde and serde_json read the two values-out commands (usage, bind); the byte-preserving filter of `follow` is
+# std only. Both are pinned to the versions the lock file holds.
+[dependencies]
+serde = { version = "=1.0.230", default-features = false, features = ["derive", "std"] }
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
+
+# On Windows the identity of an open file (volume serial and 128-bit file id) comes from GetFileInformationByHandleEx,
+# and an open that must not follow a reparse point from the file flags and attributes (Win32_Storage_FileSystem). The
+# binding of a process reads its creation time, exit state and token user with OpenProcess, GetProcessTimes,
+# GetExitCodeProcess, OpenProcessToken, GetTokenInformation and EqualSid (Win32_Foundation, Win32_Security,
+# Win32_System_Threading). Only those parts of the Win32 API are enabled. Pinned like serde to the version the lock
+# file holds.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

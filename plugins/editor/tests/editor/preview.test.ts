@@ -17,6 +17,14 @@ describe("previewName", () => {
 
   it("gives different paths different names", () => assert.notEqual(previewName("/r/a.png"), previewName("/s/a.png")));
 
+  it("gives one path on different machines different names, and keeps a local path's name", () => {
+    const names = [previewName("/r/a.png"), previewName("/r/a.png", "box"), previewName("/r/a.png", "vps")];
+    assert.equal(new Set(names).size, 3);
+    assert.equal(previewName("/r/a.png", null), previewName("/r/a.png"));
+    assert.equal(previewName("/r/a.png", "box"), previewName("/r/a.png", "box"));
+    assert.ok(names.every(name => name.endsWith(".png")));
+  });
+
   it("lowercases the source extension", () => assert.ok(previewName("/r/A.PNG").endsWith(".png")));
 
   it("names the copy img when the extension holds anything but letters and digits", () => {

@@ -1,0 +1,89 @@
+#!/bin/sh
+# Runs Claude Code, Pi or OpenCode for one real turn in the chat's Docker harness, offline, against a fake model server
+# that answers with canned replies (replies.json): the agent calls its shell tool once, then writes the final text.
+# Each agent's own transcript goes to $AGENTS_OUT/transcripts; `herdr` starts all three in Herdr terminals instead and
+# saves a shot of each finished turn to $AGENTS_OUT/shots. `pane` starts no agent: it tries, in Herdr, whether a mod pane
+# can take a terminal pane's place and give it back, and logs what Herdr answered to $AGENTS_OUT/pane (pane-proof.sh).
+# `send` starts Claude Code in Herdr terminals on its fake server and times `hc send` to it idle, over a typed draft and
+# while it works, with shots, to $AGENTS_OUT/send (send-proof.sh).
+# `image` starts no Claude Code: it tries, in Herdr, which paths and formats a mod's image() draws, how a mod writes a file
+# under the app's folder, how an image on another machine reaches it, and what Pi's session and OpenCode's export hold for
+# an image, and logs the answers to $AGENTS_OUT/image (image-proof.sh).
+# `effect` starts no Claude Code: it bundles a small Effect program into a probe mod on the host (effect-probe/build.sh, whose
+# `npm ci` installs from npm's cache, else the registry), then tries, in Herdr, whether Effect's timers, retry schedule, interruption,
+# one-permit semaphore and Schema decode run in a mod, with the bundle's size and load time, and logs the answers and a shot
+# to $AGENTS_OUT/effect (effect-proof.sh). The container stays offline.
+# `sidebar` starts Claude Code on a held turn in Herdr with this checkout's Workspaces layout and shows the sidebar's two
+# agent card styles in shots, the hover actions and the menu choice, to $AGENTS_OUT/sidebar (sidebar-proof.sh); it fails
+# when a check of the script's header fails.
+# `commands-probe` starts no Herdr: it runs the plugin's own code that asks Claude Code for its commands and lists a
+# folder's files, on a project with a command of its own and a git work tree, and checks the answers, that no transcript
+# is written and that the fake model server sees no request; the log goes to $AGENTS_OUT/commands-probe/probe.log
+# (commands-probe.sh).
+# `composer` starts Claude Code on the fake server in Herdr with this checkout's chat beside it and types into the input
+# card as a person does: it shows the completion menu for a slash and for an at sign, moves the highlight, closes the menu,
+# picks a command and a file and sends them, with shots, to $AGENTS_OUT/composer; it fails when a check of the script's
+# header fails (composer-proof.sh).
+# `subagents` starts no Herdr: it runs Claude Code headless on a prompt that starts two sub-agents, one of them sleeping,
+# lists the config root's projects folder twice a second while it runs, and logs where Claude Code wrote each sub-agent's
+# conversation, how the parent's transcript names it and how its file grows, to $AGENTS_OUT/subagents/proof.log
+# (subagent-proof.sh).
+# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|sidebar|commands-probe|composer|subagents>
+set -eu
+case ${1:-} in
+  claude|pi|opencode|herdr|pane|send|image|effect|sidebar|commands-probe|composer|subagents) mode=$1 ;;
+  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|sidebar|commands-probe|composer|subagents>" >&2; exit 2 ;;
+esac
+DIR=$(cd "$(dirname "$0")" && pwd)
+REPO=$(cd "$DIR/../.." && pwd)
+OUT=${AGENTS_OUT:-/tmp/claude-$(id -u)/chat-s0b}
+IMAGE=herdr-chat-s0b
+# One container per run, named with this shell's pid, so two runs (of one mode or two) can share the machine; the trap
+# below removes it when the run ends.
+NAME=herdr-chat-s0b-$mode-$$
+
+# The probe mod's bundle is built here, on the host, because the container has no network. The build runs `npm ci` from the
+# lockfile on every run: it installs from npm's cache when the packages are there, and from the registry otherwise.
+if [ "$mode" = effect ]; then
+  sh "$DIR/effect-probe/build.sh" || { echo "run.sh effect: the bundle did not build" >&2; exit 1; }
+fi
+docker build -q -t "$IMAGE" "$DIR" >/dev/null
+mkdir -p "$OUT"
+docker rm -f "$NAME" >/dev/null 2>&1 || true
+trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true' EXIT
+# The plugins' build reads node_modules: this checkout's, else the main checkout's (a git worktree has none of its own),
+# which the container sees at /deps/node_modules.
+NODE_MODULES=$REPO/node_modules
+[ -d "$NODE_MODULES" ] || NODE_MODULES=$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)/../node_modules
+set --
+[ -d "$NODE_MODULES" ] && set -- -v "$(cd "$NODE_MODULES" && pwd):/deps/node_modules:ro"
+# --network none: the agents reach only the fake server on the container's own loopback.
+docker run -d --name "$NAME" --init --network none \
+  -v "$DIR:/agents:ro" -v "$REPO:/repo:ro" -v "$OUT:/out" "$@" "$IMAGE" sleep infinity >/dev/null
+status=0
+if [ "$mode" = herdr ]; then
+  # dbus-run-session: the app publishes its accessibility tree on a private session bus that herdr.sh then reads.
+  # CHAT_PANE_REPEAT, when set, is how many times herdr.sh turns each left case's chat pane on and back.
+  docker exec -e CHAT_PANE_REPEAT "$NAME" dbus-run-session -- bash /agents/herdr.sh || status=$?
+elif [ "$mode" = pane ]; then
+  docker exec "$NAME" dbus-run-session -- bash /agents/pane-proof.sh || status=$?
+elif [ "$mode" = send ]; then
+  docker exec "$NAME" dbus-run-session -- bash /agents/send-proof.sh || status=$?
+elif [ "$mode" = image ]; then
+  docker exec "$NAME" dbus-run-session -- bash /agents/image-proof.sh || status=$?
+elif [ "$mode" = effect ]; then
+  docker exec "$NAME" dbus-run-session -- bash /agents/effect-proof.sh || status=$?
+elif [ "$mode" = sidebar ]; then
+  docker exec "$NAME" dbus-run-session -- bash /agents/sidebar-proof.sh || status=$?
+elif [ "$mode" = composer ]; then
+  docker exec "$NAME" dbus-run-session -- bash /agents/composer-proof.sh || status=$?
+elif [ "$mode" = commands-probe ]; then
+  docker exec "$NAME" bash /agents/commands-probe.sh || status=$?
+elif [ "$mode" = subagents ]; then
+  docker exec "$NAME" bash /agents/subagent-proof.sh || status=$?
+else
+  docker exec "$NAME" bash /agents/turn.sh "$mode" || status=$?
+fi
+docker exec "$NAME" chown -R "$(id -u):$(id -g)" /out
+echo "run.sh $mode: exit $status"
+exit "$status"

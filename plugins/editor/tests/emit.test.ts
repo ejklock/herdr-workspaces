@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 
 const source = resolve(import.meta.dirname, "..");
 const compilerBin = resolve(source, "..", "..", "node_modules", ".bin");
+const helpers = resolve(source, "..", "..", "bin", "plugin");
 const configs = ["tsconfig.json", "tsconfig.files.json", "tsconfig.diff.json", "tsconfig.list.json", "tsconfig.search.json"];
 const entries = ["editor/editor/main.js", "editor-files/files/main.js", "editor-changes/list/main.js", "editor-diff/changes/pane.js", "editor-search/search/main.js", "editor-search/kernel/diff-pane.js"];
 
@@ -20,10 +21,12 @@ const emit = () =>
     env: { PATH: `${compilerBin}:${process.env["PATH"] ?? ""}`, HOME: root },
   });
 
-// A copy of the plugin's sources and build configs, with no Herdr type files, as on a CI runner.
+// A copy of the plugin's sources and build configs, with no Herdr type files, as on a CI runner, at the place a
+// checkout holds it, beside the repository's shared plugin scripts.
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "emit-")));
-  plugin = join(root, "plugin");
+  plugin = join(root, "plugins", "editor");
+  cpSync(helpers, join(root, "bin", "plugin"), { recursive: true });
   cpSync(join(source, "src"), join(plugin, "src"), { recursive: true });
   cpSync(join(source, "bin"), join(plugin, "bin"), { recursive: true });
   for (const config of configs) cpSync(join(source, config), join(plugin, config));
@@ -35,14 +38,14 @@ describe("emitting the plugin without Herdr's type files", () => {
   it("writes every mod's JavaScript and leaves no stand-in type file behind", () => {
     const run = emit();
     assert.equal(run.status, 0, run.stderr);
-    for (const entry of entries) assert.ok(existsSync(join(plugin, "mods", entry)), entry);
+    for (const entry of entries) assert.ok(existsSync(join(root, "build", "editor", "mods", entry)), entry);
     assert.ok(!existsSync(types()));
   });
 
   it("ships the search engine's license beside its built files", () => {
     const run = emit();
     assert.equal(run.status, 0, run.stderr);
-    assert.equal(readFileSync(join(plugin, "mods", "editor-search", "search", "LICENSE-vscode.txt"), "utf8"), readFileSync(join(source, "src", "search", "LICENSE-vscode.txt"), "utf8"));
+    assert.equal(readFileSync(join(root, "build", "editor", "mods", "editor-search", "search", "LICENSE-vscode.txt"), "utf8"), readFileSync(join(source, "src", "search", "LICENSE-vscode.txt"), "utf8"));
   });
 
   it("keeps real type files in place and unchanged", () => {
@@ -71,7 +74,7 @@ describe("emitting the plugin without Herdr's type files", () => {
     assert.notEqual(run.status, 0);
     assert.match(run.stderr, /symlink/);
     assert.deepEqual(readdirSync(outside), []);
-    assert.ok(!existsSync(join(plugin, "mods")));
+    assert.ok(!existsSync(join(root, "build")));
   });
 
   it("stops at a compile error and still removes the stand-in type files", () => {

@@ -1,0 +1,234 @@
+#!/bin/sh
+# Copies an optional plugin's built mods into a Herdr app home. The mods are read from the build folder the plugin's
+# build assembled (--from), never from the plugin's own mods folder, which holds the tracked files only. Herdr draws a
+# mod's SVGs and reloads its edits only from real files, so a link would not work; rerun after each build. Each
+# plugin's own bin/install-files runs this with its folder, the build folder holding its mods and its lists: the build
+# output that must exist (--built), each mod with the subfolders it copies (--mod, repeated), the folder names its mods
+# had before (--earlier), and whether its callers may ask for --check.
+# Each install also removes, from a mod's folder that holds this project's marker, every subfolder the mod's --mod spec
+# does not list and the build's mod folder does not hold (a link is removed as a link, never followed); files at the mod's
+# top level are synced as before.
+# With --check nothing is written or removed: it only refuses a missing build or a target this project did not make, so a caller
+# can find that out before it writes anything else.
+# Usage: bin/plugin/install-files <plugin folder> [--offer-check] --from <build mods folder> --built "<build output>..."
+#          --mod "<mod> <subfolder>..."... [--earlier "<mod>..."] -- [--check] <app home>
+set -eu
+
+# A mistake in a plugin's own call, never in the user's: it names the mistake and this script's usage.
+usage() {
+  echo "bin/plugin/install-files: $1" >&2
+  echo 'usage: bin/plugin/install-files <plugin folder> [--offer-check] --from <build mods folder> --built "<build output>..." --mod "<mod> <subfolder>..."... [--earlier "<mod>..."] -- [--check] <app home>' >&2
+  exit 2
+}
+
+[ "$#" -ge 1 ] || usage "a plugin folder is needed"
+plugin_arg=$1
+shift
+newline='
+'
+offer_check=0
+from_arg=
+built_list=
+mods=
+earlier=
+while [ "$#" -gt 0 ]; do
+  case $1 in
+    --offer-check) offer_check=1; shift ;;
+    --from | --built | --mod | --earlier)
+      [ "$#" -ge 2 ] || usage "$1 needs a value"
+      case $1 in
+        --from) from_arg=$2 ;;
+        --built) built_list=$2 ;;
+        --mod) mods="$mods$2$newline" ;;
+        --earlier) earlier=$2 ;;
+      esac
+      shift 2
+      ;;
+    --) shift; break ;;
+    *) usage "unknown option $1" ;;
+  esac
+done
+
+[ -n "$from_arg" ] || usage "--from is needed: the build folder holding the plugin's mods"
+check_only=0
+usage_line="usage: bin/install-files <app home>"
+if [ "$offer_check" = 1 ]; then
+  usage_line="usage: bin/install-files [--check] <app home>"
+  if [ "${1:-}" = --check ]; then
+    check_only=1
+    shift
+  fi
+fi
+if [ "$#" -ne 1 ] || [ ! -d "$1" ]; then
+  echo "$usage_line" >&2
+  exit 2
+fi
+
+repo=$(cd "$plugin_arg" && pwd -P)
+# The build folder may not exist: that is a missing build, named below, and not a mistake in the call.
+case $from_arg in
+  /*) build_mods=$from_arg ;;
+  *) build_mods=$PWD/$from_arg ;;
+esac
+home=$(cd "$1" && pwd -P)
+marker=.installed-from
+# Names the project, not the checkout, so a copy made from any other checkout of it is still ours. An earlier
+# install wrote the plugin's absolute path instead; only these installers ever wrote the file.
+marker_text=herdr-workspaces
+
+# The build output paths hold no spaces, so the list splits on them; globbing is off while it does, so a name is never
+# read as a pattern.
+set -f
+for built in $built_list; do
+  if [ ! -f "$build_mods/$built" ]; then
+    echo "the build output $build_mods/$built is missing: run npm run build first" >&2
+    exit 1
+  fi
+done
+set +f
+
+# True for an existing path this project made: a link into this plugin, or a folder holding our marker.
+is_ours() {
+  if [ -L "$1" ]; then
+    case $(readlink "$1") in
+      "$repo"/*) return 0 ;;
+    esac
+    return 1
+  fi
+  # A marker that is a link proves nothing and would send the marker write outside the target.
+  if [ ! -L "$1/$marker" ] && [ -f "$1/$marker" ]; then
+    case $(cat "$1/$marker") in
+      "$marker_text" | /*) return 0 ;;
+    esac
+  fi
+  return 1
+}
+
+# A target may be absent, an earlier link into this plugin, or a copy this project made. Extra words are the mod's
+# subfolders, which only the install reads.
+check_target() {
+  target="$home/mods/$1"
+  if [ ! -L "$target" ] && [ ! -e "$target" ]; then return 0; fi
+  if is_ours "$target"; then return 0; fi
+  if [ -L "$target" ]; then
+    echo "refusing $target: a symlink pointing elsewhere" >&2
+  else
+    echo "refusing $target: not a copy made by herdr-workspaces" >&2
+  fi
+  return 1
+}
+
+wanted() {
+  case $1 in
+    *.test.js | *.d.ts | jsconfig.json) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
+# A link inside the copy would send a write outside the target, so it is removed before writing.
+unlink_if_link() {
+  if [ -L "$1" ]; then rm "$1"; fi
+}
+
+# Files are overwritten in place so Herdr's watcher sees a change; files gone from the source are removed.
+sync_folder() {
+  from=$1
+  to=$2
+  unlink_if_link "$to"
+  mkdir -p "$to"
+  for file in "$to"/*; do
+    [ -f "$file" ] || [ -L "$file" ] || continue
+    name=${file##*/}
+    if [ ! -f "$from/$name" ] || ! wanted "$name"; then rm "$file"; fi
+  done
+  for file in "$from"/*; do
+    [ -f "$file" ] || continue
+    name=${file##*/}
+    wanted "$name" || continue
+    unlink_if_link "$to/$name"
+    cp "$file" "$to/"
+  done
+}
+
+# An earlier install may have copied a subfolder the mod no longer lists. In a target holding our marker, a folder that
+# is neither listed nor held by the mod's build folder is removed; a link is removed as a link, never followed. Files at
+# the target's top level are left to sync_folder. Hidden folders are covered by the second and third patterns.
+# Usage: remove_dropped_folders <mod name> <subfolder>...
+remove_dropped_folders() {
+  mod=$1
+  shift
+  for entry in "$home/mods/$mod"/* "$home/mods/$mod"/.[!.]* "$home/mods/$mod"/..?*; do
+    [ -d "$entry" ] || continue
+    name=${entry##*/}
+    [ ! -d "$build_mods/$mod/$name" ] || continue
+    listed=0
+    for sub in "$@"; do
+      if [ "$sub" = "$name" ]; then listed=1; fi
+    done
+    [ "$listed" = 0 ] || continue
+    if [ -L "$entry" ]; then rm "$entry"; else rm -rf "$entry"; fi
+  done
+}
+
+# Usage: install_mod <mod name> <subfolder>...
+install_mod() {
+  mod=$1
+  shift
+  target="$home/mods/$mod"
+  if [ -L "$target" ]; then rm "$target"; fi
+  mkdir -p "$target"
+  # The marker goes first so a copy that fails partway is still recognised as ours on the next run.
+  printf '%s' "$marker_text" > "$target/$marker"
+  sync_folder "$build_mods/$mod" "$target"
+  remove_dropped_folders "$mod" "$@"
+  for sub in "$@"; do
+    sync_folder "$build_mods/$mod/$sub" "$target/$sub"
+  done
+  echo "copied $target"
+}
+
+# Runs the function with each --mod's words, in the order given. It is never called inside a condition, so set -e
+# stops the script at the first failure, as a direct call would. The words are split with globbing off, so none is read
+# as a pattern, and globbing is back on before the function runs, since the copy lists folders with a pattern.
+each_mod() {
+  each_function=$1
+  rest=$mods
+  while [ -n "$rest" ]; do
+    spec=${rest%%"$newline"*}
+    rest=${rest#*"$newline"}
+    set -f
+    # shellcheck disable=SC2086 # a mod's words hold no spaces, so the spec splits on them
+    set -- $spec
+    set +f
+    "$each_function" "$@"
+  done
+}
+
+# Every mod ships its manifest, so a build folder without one was never assembled.
+check_built_mod() {
+  if [ ! -f "$build_mods/$1/mod.json" ]; then
+    echo "the build output $build_mods/$1/mod.json is missing: run npm run build first" >&2
+    return 1
+  fi
+}
+
+each_mod check_built_mod
+each_mod check_target
+if [ "$check_only" = 1 ]; then exit 0; fi
+mkdir -p "$home/mods"
+each_mod install_mod
+
+# The mods' earlier names no longer collide with anything installed, so one this project made is removed (a link
+# itself, never its target) and any other is left alone. Globbing is off while the names split, so none is a pattern.
+set -f
+for old in $earlier; do
+  target="$home/mods/$old"
+  if [ ! -L "$target" ] && [ ! -e "$target" ]; then continue; fi
+  if is_ours "$target"; then
+    if [ -L "$target" ]; then rm "$target"; else rm -rf "$target"; fi
+    echo "removed $target"
+  else
+    echo "left $target in place: not made by herdr-workspaces" >&2
+  fi
+done
+set +f

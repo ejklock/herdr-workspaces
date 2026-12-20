@@ -1,0 +1,18 @@
+node_modules
+coverage/
+/types/
+# Compiled output that builds before the repository's build/ folder wrote here; kept ignored so an older checkout
+# that still holds those files does not see them as untracked.
+mods/chat/*.js
+!mods/chat/main.js
+mods/chat/chat/
+mods/chat/look/
+mods/chat-view/*.js
+!mods/chat-view/main.js
+mods/chat-view/chat-view/
+mods/chat-view/look/
+mods/usage/*.js
+!mods/usage/main.js
+mods/usage/usage/
+mods/usage/port/
+mods/usage/reader/

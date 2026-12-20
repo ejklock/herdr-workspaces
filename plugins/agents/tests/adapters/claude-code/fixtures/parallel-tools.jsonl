@@ -1,0 +1,6 @@
+{"type":"user","uuid":"u1","parentUuid":null,"isSidechain":false,"timestamp":"2026-12-17T10:00:00.000Z","message":{"role":"user","content":"run two commands"}}
+{"type":"assistant","uuid":"a1","parentUuid":"u1","isSidechain":false,"timestamp":"2026-12-17T10:00:01.000Z","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"echo one"}}],"stop_reason":"tool_use"}}
+{"type":"assistant","uuid":"a2","parentUuid":"a1","isSidechain":false,"timestamp":"2026-12-17T10:00:02.000Z","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_2","name":"Bash","input":{"command":"echo two"}}],"stop_reason":"tool_use"}}
+{"type":"user","uuid":"r1","parentUuid":"a1","isSidechain":false,"timestamp":"2026-12-17T10:00:03.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"one"}]}}
+{"type":"user","uuid":"r2","parentUuid":"a2","isSidechain":false,"timestamp":"2026-12-17T10:00:04.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_2","content":"two"}]}}
+{"type":"assistant","uuid":"a3","parentUuid":"r2","isSidechain":false,"timestamp":"2026-12-17T10:00:05.000Z","message":{"id":"m2","role":"assistant","content":[{"type":"text","text":"both ran"}],"stop_reason":"end_turn"}}

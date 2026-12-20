@@ -6,8 +6,9 @@
   "type": "module",
   "scripts": {
     "prebuild": "bin/copy-types && bin/copy-highlight",
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.files.json && tsc -p tsconfig.diff.json && tsc -p tsconfig.list.json && tsc -p tsconfig.search.json && cp src/search/LICENSE-vscode.txt mods/editor-search/search/LICENSE-vscode.txt",
-    "emit": "bin/copy-highlight && bin/emit",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.files.json && tsc -p tsconfig.diff.json && tsc -p tsconfig.list.json && tsc -p tsconfig.search.json && cp src/search/LICENSE-vscode.txt ../../build/editor/mods/editor-search/search/LICENSE-vscode.txt && npm run assemble",
+    "assemble": "sh ../../bin/plugin/assemble . editor \"editor-files icons\" editor-changes editor-diff editor-search",
+    "emit": "bin/copy-highlight && bin/emit && npm run assemble",
     "install:files": "npm run build && bin/install-files \"$HOME/.config/herdr-app\"",
     "pretypecheck": "bin/copy-types",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.files.json --noEmit && tsc -p tsconfig.diff.json --noEmit && tsc -p tsconfig.list.json --noEmit && tsc -p tsconfig.search.json --noEmit && tsc -p tsconfig.test.json",

@@ -1,0 +1,636 @@
+# Agents on a fake model server
+
+Claude Code, Pi and OpenCode each run one real turn offline in Docker against a fake model server, call their shell
+tool once and write their own transcript. The transcripts are the fixtures the chat view renders.
+
+```sh
+sh test/agents/run.sh claude     # Claude Code, headless; transcript: claude.jsonl
+sh test/agents/run.sh pi         # Pi, headless; transcript: pi.jsonl
+sh test/agents/run.sh opencode   # OpenCode, headless; transcript: opencode.json (opencode export)
+sh test/agents/run.sh herdr      # all three in Herdr 0.1.21 terminals, the prompt sent with hc send; shots/*.png, then the chat
+sh test/agents/run.sh pane       # no agent: whether a mod pane can take a terminal pane's place and give it back; pane/
+sh test/agents/run.sh send       # how long hc send to Claude Code takes idle, over a typed draft and while it works; send/
+sh test/agents/run.sh image      # which paths a mod's image() draws, how a mod writes a picture there, how one reaches it from another machine, and what Pi and OpenCode keep of an image; image/
+sh test/agents/run.sh effect     # whether a mod bundled with Effect 4 loads and runs its timers, retry, interruption, semaphore and Schema; effect/
+sh test/agents/run.sh subagents  # no Herdr: where Claude Code writes each sub-agent's conversation, how the parent names it and how its file grows; subagents/
+```
+
+Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcripts/` and `shots/`; `pane/` for the
+`pane` mode, `send/` for the `send` mode, `image/` for the `image` mode, `effect/` for the `effect` mode, `subagents/`
+for the `subagents` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
+give each its own `AGENTS_OUT` so their output does not mix.
+
+## How it runs
+
+- The image `herdr-chat-s0b` (`Dockerfile`) builds from this folder alone: `ubuntu:24.04` by tag and digest, Xvfb,
+  at-spi2-core and python3-dbus (the accessibility check below), Node 22.11.0, herdr-core 0.1.23 and the Herdr app
+  0.1.21 from releases.herdr.dev, each download checked by sha256,
+  then `npm i -g` of Claude Code 2.1.351, Pi 0.73.1 and OpenCode 1.19.6 and `mock-llm-server@0.2.2` under
+  `/opt/fake-server`, at exact versions. The build stops when an installed version is not the pinned one.
+- What is pinned: the apt packages come from the Ubuntu archive as it stood on one date (`UBUNTU_SNAPSHOT`, a
+  snapshot.ubuntu.com snapshot of the base's release), so a rebuild installs the same packages. The agents' and the
+  fake server's own npm dependencies are not pinned: `npm i` resolves them anew on each build, so a rebuild can bring
+  newer versions of them.
+- The container runs with `--network none`: each agent reaches only its own fake server on the container's loopback
+  (Claude Code 8787, Pi 8788, OpenCode 8789). The only key is the dummy `fake-key-for-the-fake-model-server`.
+- `replies.json` holds the canned turn: the prompt, each agent's shell tool call (`echo fake-tool-ok`) and the final
+  Markdown text with a list and a code block. `serve.mjs` answers the request that carries the prompt and no tool
+  result with the tool call, and every other request (the one carrying the tool result, a title request) with the
+  final text. It uses the server's rule API because the server's JSON script matches only the last user message, and
+  Claude Code ends each request with a system message.
+- A turn counts only when it happened: `verify.mjs` requires that the fake server's request log
+  (`/__mock/requests`) holds a request whose tool message is exactly `fake-tool-ok` once trimmed, and that the saved
+  transcript holds the prompt, the tool call, the tool result and the final text. The tool result counts only when its
+  trimmed text is exactly `fake-tool-ok` and the agent did not mark it an error (Claude Code `is_error`, Pi
+  `isError`, OpenCode a `tool` part whose `state.status` is not `completed`), so a denied or failed command whose
+  message quotes `echo fake-tool-ok` fails the run. The `herdr` mode waits for that request before it looks for the
+  final text on the screen, takes each shot only with no dialog open, and fails unless the window's `status` reports
+  `errors: []`.
+- A fresh app home opens with the welcome dialog over the window. The `herdr` mode skips it by writing
+  `"frame.welcomed": "skipped"` into the scratch app home's `shared.json` before the app starts; that file is app
+  state the Workspaces mod also writes, and only the scratch home inside the container gets the key.
+- Provider configs, each in the agent's documented place: `claude/settings.json` (`ANTHROPIC_BASE_URL`,
+  `ANTHROPIC_API_KEY`, exact allow rules for the commands the fake model asks for and edits under `/work`); `pi/models.json` and `pi/settings.json` (a
+  custom `openai-completions` provider); `opencode/opencode.json` (a custom `@ai-sdk/openai-compatible` provider,
+  bash allowed).
+- `claude/claude.json` is copied to `~/.claude.json` in the `herdr` and `send` modes only. Its keys (onboarding done, the dummy
+  key approved, `/work` trusted) are Claude Code's own internal state, not documented settings; without them the
+  interactive first run stops on a connectivity check against api.anthropic.com. `claude -p` needs none of them.
+- The `herdr` mode installs this checkout's Workspaces layout with `bin/install --without editor --without agents` into
+  a scratch `HERDR_APP_HOME` inside the container, so the owner's app home and herdr-core sessions are never touched.
+  The agents plugin is installed later, from the chat step below.
+
+## The binding check
+
+After the three turns, the `herdr` mode binds Claude Code's terminal to its session with the agents plugin's own code
+(`bind-check.mjs`, run by `herdr.sh`), clears the conversation and binds it again:
+
+```sh
+sh plugins/agents/helper/bin/build   # once, on the host: the helper the check runs, under build/agents/helper
+sh test/agents/run.sh herdr
+```
+
+- The check reads the terminal from `hc get <terminal> --json` (`foreground`, `turn`; `hc ls --json` lists a short
+  form without the foreground), waits until its `turn` is above the one it
+  was told (Herdr counts a turn each time the status leaves `working`), and asks through the plugin's runner
+  (`createHelperRunners` in `src/helper/runner.ts`) and `TerminalBinder` (`src/bind/bind.ts`), which Node 22 runs with
+  `--experimental-strip-types`. The runner runs the helper from a scratch app home that the check fills from
+  `build/agents/helper`, the way the installer would; the host's build is a glibc one when the host has no musl target,
+  and the check installs it under the musl target's name, which the runner looks for on Linux.
+- It compares the answer with the transcript the harness found Claude Code writing: the path must be that file and the
+  session id must equal both the file's name and the `sessionId` inside it.
+- Then `herdr.sh` sends `/clear` and the prompt again with `hc send`, waits for a turn of a new session in the
+  transcripts, and asks again after the terminal's next turn: the answer must be the new session and its file, and
+  differ from the first.
+- The run stops with a message when `build/agents/helper/manifest.json` is missing.
+
+## The chat beside Claude Code
+
+After the binding check, `herdr.sh` shows the chat on Claude Code's tab:
+
+- `/repo` is mounted read-only and the build writes under the checkout, so the step copies the checkout (without
+  `.git`, `node_modules` and the Rust build folders) to `/tmp/repo-copy`, links the mounted `node_modules` into it and
+  runs `bin/install --without editor` there: the agents plugin is built (its build reads the types the running app
+  wrote into its home) and installed into the scratch app home, with the helper from `build/agents/helper` (build it on
+  the host first, as for the binding check), and the Workspaces layout with the chat button is switched to again. A
+  probe mod (`pane-probe`, written by `herdr.sh` into the scratch app home only) runs in a tab of its own and logs what a
+  mod sees of the window (`focused()`, `panes()` and `agents()`) to `/tmp/pane-probe.log` each time it changes, since
+  the app's `status` names only the focused pane; the log is kept as `pane-probe.log` beside the shots.
+
+## The chat per pane
+
+Before the toggle in the tab bar, `herdr.sh` turns terminal panes into their chat and back with `chat.toggle` in six
+tabs: A, a terminal that printed its process id and 200 numbered lines (more than its terminal has rows) and then runs Pi
+(`pane-<side>`) or only sleeps and never redraws (`plain-<side>`), on the left of a shell B, on its right, and alone in
+its tab.
+
+- Each case logs the `panes()` rows of the tab and the focus (`focused()` and the app's `status`) before and after each
+  toggle, and every list of the tab's panes the probe saw on the way, and the log names the sequence the toggle uses.
+  With B beside it: `terminal.park` of A, `pane.split` "right" of the pane that took A's width with the `chat-view`
+  mod, `pane.focus` of the new chat pane, and `pane.swap` "left" of it when A stood first; back, `pane.close` of the
+  chat pane, `pane.focus` of the pane that took its width, `terminal.keep` "right", `pane.focus` of A's pane, and
+  `pane.swap` "left" of it when the chat pane stood first. Alone in its tab A is split first (`pane.split`, then
+  `terminal.park`), and back kept beside the chat pane before the chat pane closes. It also logs the `agents()` rows
+  of A while A is parked.
+- A click high on each side of the tab, read back through the probe's `focused()`, gives the order: with the chat on,
+  the chat pane must be where A was and B where it was; after the toggle back the order, the columns and rows `hc get`
+  reports for A and B, and A's process (`kill -0` on the id A printed) must be the same as before. A's first numbered
+  line is read back through `hc read --lines 500`: the run fails when the plain A had it before and not after, and logs
+  what the Pi A keeps. The log also gives A's columns and rows while parked (`hc get`): Herdr sizes a parked terminal
+  200x120, and Pi, which redraws itself on the resize, comes back without the lines above its screen, while the plain A
+  keeps all 200. The shots are
+  `pane-<left|right|alone>-1-before.png` and `plain-<left|right|alone>-1-before.png`, `-2-chat.png` and `-3-back.png`, and the log prints how many pixels differ
+  between the first and the last (the focus colour included).
+- With the Pi A on the left, B is focused and the chat's Terminal button clicked where the shots place it; the log says whether
+  the click focused the chat pane before `chat.toggle` arrived (the chat pane turns back into A) or not (B turns into its
+  chat, which is turned back), or that the click missed.
+- Any of these that does not hold fails the run.
+- It selects Claude Code's tab and saves the toggle in the tab bar idle (`shots/toggle-idle.png`) and with the pointer
+  on it, tooltip showing (`shots/toggle-hover.png`). It then reads the window's accessibility tree (next section),
+  presses the toggle through it, which turns Claude Code's terminal pane into its chat pane, and waits until the chat's
+  reader helper follows the transcript of the session Claude Code is writing (`reader-helper follow` in the process
+  list). With the terminal parked it logs the `agents()` rows for it and saves `shots/sidebar-parked.png`; when a row
+  names a pane, it runs `pane.focus` with it, as the sidebar's agent card does on a click, and logs the answer. It then
+  runs `chat.toggle` on the chat pane, waits until that helper no longer runs (the chat pane closed), and runs
+  `chat.toggle` again on the terminal's pane, which the toggle focused, until the helper follows once more, logging the
+  focus after each. It saves `shots/claude-chat.png`
+  once the chat stopped changing between two shots 300 ms apart: the person's prompt, the folded "Worked for" row
+  and the reply.
+- It sends a second prompt with `hc send`, and saves `shots/claude-chat-2.png` once the chat settles again.
+- The step fails when the plugin does not build or install, the window reports errors after the install (a mod that
+  cannot load shows there), the accessibility tree does not hold exactly one button named "Toggle chat", the helper
+  never follows the transcript, does not stop when the chat pane closes or stops following it later, or the second turn
+  adds fewer than 1000 changed pixels to the chat. The chat has no text the harness can read, so what it shows is read from
+  the shots (by eye) and checked by the pixels that changed; the follower process proves it is bound to the right file.
+- The time the chat takes to show the reply is measured with the shots themselves: a Node loop polls the transcript every
+  2 ms and prints the time it first saw Claude Code's reply line (t0) while shots are taken back to back (about
+  40 ms each, each stamped with the time asked for and the time it came back). The first shot after t0 whose chat area
+  (right of the sidebar, below the header, above the toast) equals the settled picture gives the time to the reply
+  on screen, including the 150 ms fade of a new turn and the shot's own duration; the first shot that differs from the
+  last one before t0 gives the earliest it showed. Both are printed as `latency:` lines.
+
+## The input card
+
+After the long conversation, `herdr.sh` drives the chat's input card with the keyboard and the accessibility tree:
+
+- The agents start through a small launcher that prints the OSC 7 folder sequence, and `/work` is a git repository on the branch `feat/input-card`, so Herdr knows the folder; the card's prompt line takes the branch from the pane's `branch`.
+- The chat pane is turned back into Claude Code's terminal and on again with `chat.toggle`, because the clicks of the earlier steps took the keyboard from the field; a new chat pane's field has it. The tree must hold a button named "Send". `shots/card-idle.png` shows the card idle and empty.
+- The keyboard types one line, Shift+Return, a second line (`shots/card-draft.png`), then Return. Before Return the step freezes the chat's reader helper (`hold_follow`: SIGSTOP on the `reader-helper follow` process of the chat's session, repeated every 50 ms so a helper started meanwhile is frozen too, and checked to be stopped, the process ids it saw being recorded and required to be stopped still, those very processes, when the pending bubble is shot and again after the shot), so the chat cannot learn of the transcript's new line; only the harness does this. The step waits until Claude Code's transcript holds exactly one user line with both lines and the line break, and fails printing the user lines it did find. Then it waits until the chat draws a two-line bubble (`shots/claude-chat-pending.png`): the chat holds none before the send, and the reader is frozen, so the bubble is the pending one, drawn from what was sent, and exactly one is drawn. The reader is then released. `shots/claude-chat-typed.png` must hold exactly one two-line message bubble, the chat before the send holding none (the tallest bubble, read in the column at the content's right edge, is at least 45 px, where a one-line bubble is 31 px there; the reply alone adds none): the pending bubble is gone once the transcript holds the message. The card is empty again (`shots/card-idle-after-send.png`). The shots read the bubble's shape and grey; the unit tests (`pending.test.ts`, `composer.test.ts`) pin which messages are pending and when they go, not the drawing (`draw.ts` needs the app's GPU modules): the "Sending…" label and the bubble's text are not asserted anywhere, and `shots/claude-chat-pending.png` is there to be looked at.
+- The keyboard types the held prompt of `replies.json` and Return. For that prompt (and no other) `serve.mjs` answers Claude Code with a shell call of `sleep 600`, so the turn stays open. The step waits until the tree holds one button named "Stop" (`shots/card-working.png`), presses it through the tree, and waits until the transcript holds "[Request interrupted by user" and the tree shows "Send" again in place of "Stop" (a "Stop" still in the tree fails; a tree that holds neither button, which it does at times, is logged and then checked in the pixels: after `shots/card-after-stop.png` the card's button place must read as in `shots/card-idle.png`, at most 50 differing pixels in a 50x50 area, and not as in `shots/card-working.png`, at least 200). `shots/claude-chat-interrupted.png` must hold the centred notice that the typed chat did not (at least 6 rows with ink between x 740 and 975 and none left of 735 or right of 980, which no message, code block or bubble makes). A turn stopped before the agent answered at all would be taken back into Claude Code's input box with no interrupt line, which is why the held reply is a tool call.
+- The button named "Shell mode" is pressed through the tree for `shots/card-shell.png` (the card marks the mode) and pressed again. The app's tree often stays empty for minutes, so when a press finds no button within 30 seconds the button is clicked where the shots place it, and the log says `shell mode: pressed through the accessibility tree` or `shell mode: the accessibility tree was empty, so the button was clicked`. A click proves nothing by itself, so after one the status line of `shots/card-shell.png` must differ from the one of `shots/card-after-stop.png` in at least 30 pixels (runs measured 65 to 345) or the run fails; the log prints the count as `card: shell mode changes N pixels of the status line`.
+- Last, a file is attached (see below).
+- The tree of the app goes empty for about ten seconds at times, and for minutes at others. The steps that find a button by name (Send, Stop) wait up to 60 seconds for it; the steps that press one (Shell mode, Attach files, Remove <file>) wait 30 seconds and then click where the shots place the button, and each logs which route it took. The jump button is pressed at a place that accounts for the card's height (`CARD_BLOCK`).
+- The caret blinks, so the card shots are taken after a short pause and are looked at, not compared.
+
+### Attaching a file
+
+After the shell-mode step `herdr.sh` attaches a file through the card's "+" button and sends it with text:
+
+- A 200x120 png is made in `/tmp/attach`. The button named "Attach files" is pressed through the tree, else the "+" is clicked where the shots place it (the log says `attach: pressed through the accessibility tree` or `attach: the accessibility tree was empty, so the button was clicked`), and the app opens its own file picker (`pickFiles`), which asks the desktop's FileChooser portal. The container has no desktop and no portal, so a stand-in (`/tmp/portal.py`, written by `herdr.sh` and run with `python3-dbus`, with the GLib main loop reached through `ctypes`) takes the portal's name on the session bus just before the click and answers `OpenFile` with that one file. Everything on the app's side of the portal, the picker call included, is the real one; the run prints the `OpenFile` request the app made (title, `multiple`, `accept_label`) and fails when there is none. No dialog window is shown, so nothing is typed into one, and a file dropped on the card is not driven: neither a drop nor a GTK dialog can be made from outside the app in this image.
+- `shots/card-attached.png` must differ from `shots/card-before-attach.png` in at least 400 pixels of the card's lower part (the run before the chip measured 767; the same card with no chip must differ in at most 100) (a chip pushes the status line and the field up and covers where they were), and the chip must still be there after a click in the field gave it the keyboard back from the Attach button (`shots/card-attached-draft.png`, taken with the text typed). Turning the chat back into its terminal would close the chat pane, and the draft and its chip with it.
+- Before anything is sent the chip is removed: the button named "Remove photo.png" is pressed through the tree, else the x is clicked where the shots place it (`remove chip: ...`, with the same two logs). `shots/card-detached.png` must read as the card before the chip (at most 100 differing pixels, logged as `card: the chip is gone after it was removed`), and the file is attached again (`shots/card-attached-again.png`, the chip drawn again) for the send.
+- The text "Here is the picture." and Return send the message. The run waits for a user line of Claude Code's transcript that holds the text and prints how it holds the file: the run fails unless that line has an image block or the file's path in its text, and the log states which (`transcript: Claude Code kept N image block(s) and ... the path as text`). With Claude Code 2.1.351 the line is `[Image #1] Here is the picture.` with one image block and no path.
+- After the reply, `shots/card-after-attached-send.png` must read as the empty card after the typed message's reply (`shots/card-idle-after-send.png`, at most 100 differing pixels): both follow a finished turn, so their status lines say the same word, where the card before the chip followed the stopped turn. Claude Code's terminal is parked behind its chat pane and not seen, so its status stays "done" after a reply.
+- Last, after the tool views below and `errors: []`, the app is quit with Claude Code's chat pane open and started again. The log says what it restores: the `panes()` rows (read by a new probe tab), whether the chat pane is listed, whether a pane shows Claude Code's terminal, and, on a restored chat pane, what the toggle does (`shots/restart-after-toggle.png`). This step fails nothing.
+- The chip shows an icon, not the picture: the app's `image()` element loads only files inside its own folder (a probe with the same png inside the app folder drew; the file's absolute path, a `file://` path and a `../` path each drew nothing).
+
+### The tool views
+
+After the attached file's reply `herdr.sh` shows how the chat draws Claude Code's tool calls:
+
+- The window is made 100 px taller (1440x1000), so the opened turn fits in the chat without scrolling. A second Claude Code starts in a tab of its own and is sent the edit prompt of `replies.json`, for which `serve.mjs` answers one call at a time: a Write that makes `/work/notes.txt`, a Read of it, an Edit of one line in it and a shell command that waits 15 s, then prints the file and its folder. Once the turn's transcript exists, the tab's terminal pane is turned into its chat with `chat.toggle`, and the run waits until the chat's reader helper follows that transcript.
+- `shots/tool-views-running.png` is taken 3 s after the transcript holds the command's call, while it waits: the changes open, the Read and the running command in their open groups. When the turn has already ended by then, the log says so and there is no such shot.
+- `shots/tool-views-done.png` is taken once the transcript holds the turn's final text and the chat settles: the two changes open below the closed "Worked for" row, then the final text.
+- The "Worked for" row is found as in the longer conversation above (the first row with ink in the column 600 px from the window's left edge) and clicked (`shots/tool-views-worked.png`), then the command's group 74 px below it (`shots/tool-views-command.png`, the command with its first output lines and "… +N lines") and the Read's group 30 px below it (`shots/tool-views-open.png`). Each click must change at least 1000 pixels of the chat, or the run fails naming the row it missed.
+- The chat pane is turned back into its terminal and the window goes back to 1440x900. The window must then report `errors: []`.
+
+## The chat's images
+
+After the input card's checks and before the final `errors: []` check, `herdr.sh` has Claude Code read a picture and
+checks that the chat draws it. `herdr.sh` replaces Claude Code's fake server with one it writes inline
+(`/opt/fake-server/read-picture-claude.mjs`, as `image-proof.sh` writes its own): a request that carries the `images`
+prompt of `replies.json` gets a `Read` of `/work/picture.png`, and once the tool result is back it gets the held
+reply's call (a `Bash` that waits for a permission), so the turn stays open and its tool group stays open too; any other
+request gets the final text. It is a function rule, not a queue, so a request Claude Code makes on its own cannot use
+the replies up.
+
+- The picture is made in the run with ImageMagick: 600x400, the left half flat magenta (`#ff00ff`) and the right half
+  flat cyan. Nothing else in the window is magenta, so a shot's magenta pixels (8% tolerance, inside the chat's area) say
+  how large the picture is drawn: a thumbnail of it is 300x200 and holds 150x200 = 30,000 magenta pixels, the picture
+  opened is 600x400 and holds four times as many.
+- `hc send` gives Claude Code the prompt. The run waits for an image block in Claude Code's transcript (it fails, naming
+  how many requests the fake server saw, when there is none; only an image block inside a tool result counts, not the
+  picture attached earlier in the run, and a failed wait or a missing thumbnail leaves the transcript in
+  `shots/images-transcript.jsonl`), then for a shot of the chat with at least two thirds of
+  the thumbnail's pixels (the chat reads the bytes through the helper's `image` command, writes them as text into
+  `cache/chat-image-parts` of the app home, decodes them into `cache/chat-images` and fades the picture in).
+- `shots/images-thumbnail.png` must hold between 20,000 and 40,000 magenta pixels, and the app home must hold at least
+  one picture in `cache/chat-images` and no file in `cache/chat-image-parts`. A click on the middle of the magenta half, found in the shot,
+  gives `shots/images-open.png`, which must hold at least twice the thumbnail's pixels. A second click on the magenta of
+  that shot gives `shots/images-closed.png`, whose count must be within a tenth of the thumbnail's.
+
+## The accessibility check
+
+The chat toggle in the tab bar is found and pressed the way a screen reader or an AT-SPI test does, by role and name:
+
+- `run.sh herdr` runs `herdr.sh` under `dbus-run-session`, so the container has a private session bus. Before the app
+  starts, `atspi.py enable` sets `IsEnabled` and `ScreenReaderEnabled` on that bus's `org.a11y.Status`; the app then
+  publishes its accessibility tree on the accessibility bus the session names. The image carries `at-spi2-core` and
+  `python3-dbus` for this; the plugin takes no dependency, and the client is only a script of the harness.
+- `atspi.py find "Toggle chat"` waits up to 15 s for push buttons with that accessible name and succeeds only when the
+  tree holds exactly one. It prints the button's box in the window (`x y width height`), and `herdr.sh` checks that the
+  point the toggle shots aimed at lies inside it. Anything else fails the run naming what the tree held, for example
+  `expected exactly one button named 'Toggle chat', found 0` followed by the buttons and named nodes it did hold.
+- `atspi.py press "Toggle chat"` runs the button's first AT-SPI action, with no pointer, and the step then waits for
+  the chat's reader helper to follow the transcript, as the toggle's click and the `chat.toggle` command do.
+- Herdr applies an element's `accessibility_label` only to the `Button`, `Link` and `Checkbox` components, so the
+  toggle is a `Button`; on a `div` the label is dropped and the tree holds no such button. The chat's own text is not
+  in the tree on 0.1.21, so the rest of the chat is still checked by shots and the follower process.
+- The press leaves the window's idea of the pointer on the button, which keeps it looking hovered until the pointer
+  moves, so `herdr.sh` moves the pointer before the shot of the shown chat.
+
+## The pane proof
+
+`run.sh pane` runs `pane-proof.sh` in the same container as the `herdr` mode, with no agent and no fake server. It
+installs the Workspaces layout without the agents plugin into a scratch app home and adds the probe mod
+(`probe-mod/`, installed as `probe-view`), a mod that draws its own name and appends one JSON line per record to
+`/tmp/pane-probe.log`: its `props()`, and `focused()`, `panes()` and the terminals each time they change, its own
+size, and on its `probe-view.tab-new` command what `run("tab.new", …)` returned and the `terminals()` rows after it.
+The probe, not chat-view, takes the terminal's place: chat-view ignores the props it is given and shows the focused
+terminal.
+
+- With two terminals A and B in a tab, A on the left and then A on the right, it parks A (`terminal.park`), splits B's
+  pane with the probe (`pane.split` with `mod` and `props: {terminal: A}`), moves the mod pane with `pane.swap`
+  when it landed on B's other side, closes it (`pane.close`) and gives A a pane again (`terminal.keep`, each
+  `place` in turn until A is back on its side, else `pane.swap`). The side each pane sits on is read by clicking each
+  half of the window and asking `focused()`; widths come from `hc get` (columns and rows) and the probe's own size.
+  A prints its process id and 200 numbered lines, more than its 42 rows, and `hc read --lines 500` reads them back
+  from the screen and the history above it, before the park and after A is back.
+- The props are checked on the copy of the probe the split started (the first `init` record after it), and a click
+  counts as on the mod pane only when `focused()` names the pane id `pane.split` returned.
+- Then the probe's `tab.new` command, and `hc ls --json` for comparison; last, a tab with a single pane is parked
+  and split.
+- Each question ends in a `Q1:` … `Q5:` line (`Q1b` to `Q3b` for A on the right), `panes()` rows are logged before,
+  during and after each step, and the shots go to `pane/shots` (`A-on-the-left-*`, `A-on-the-right-*`,
+  `single-*`). The log is `pane/pane-proof.log`, beside the probe's records (`probe.log`) and the app's log. A
+  command Herdr refuses is logged as an answer. The run fails only when its own setup breaks: no X display, the layout
+  does not install or load, the app does not start, the probe never reports, `tab.new` or `terminal.open` answers no
+  id, or a terminal never prints its marker.
+
+What Herdr 0.1.21 answers:
+
+- `pane.split` takes `direction` "right" or "down" only ("left" is refused), so the mod lands right of B; with A on
+  the left, `pane.swap {pane: the mod pane, direction: "left"}` puts it in A's place. Measured beside it: the probe
+  572x782 logical px, B 67 or 68 columns by 42 rows, as before the park.
+- The copy the split started gets the props in `props()` (its `terminal` is A's); the view's constructor argument is
+  null. A click on the mod pane makes `focused()` name that pane, by the id `pane.split` returned, with
+  `terminal: null`.
+- `terminal.keep` with `place` "right" brings A back beside the focused pane of the shown tab; with "left" or no place
+  it opens A in a new tab. With A on the left a `pane.swap` then restores the order. A comes back with the columns and
+  rows it had, the same process, and all 200 lines, its first one included, in its history.
+- In a mod, `run("tab.new", …)` resolves to null and still opens the tab; the CLI answers the same command with
+  `space`, `tab` and `terminal`. `terminals()` rows carry `argv` (Herdr's shell wrapper, then the command);
+  `hc ls --json` rows do not.
+- Parking a tab's only terminal removes the tab; `terminals()` still lists the terminal and its process is alive (the
+  sidebar shows it under Unplaced), and its old pane id is gone, so nothing can be split in its place.
+
+## The composer proof
+
+`run.sh composer` runs `composer-proof.sh` in the same container as the `herdr` mode: Claude Code on its fake server in
+a Herdr 0.1.21 terminal, in `/work`, a git repository with two project commands (`hello-there` and `hello-world`) and
+the file `notes/plan.md`, with the chat shown beside it and the keyboard driven by `xdotool`, as a person types. The
+menu's rows are buttons named by what they pick, so the accessibility tree is read for them. It fails (exit 1) on the
+first check that does not hold:
+
+- The input card's bottom row holds a prompt line between the Shell mode button and the Send button: the shot of that room
+  holds ink that does not fill it. The line is read from `00-prompt-line.png`, which must show `➜ work git:(main)` in the
+  theme's green, cyan, blue and red, and the status line above it without the branch. The email part shows only when
+  Claude Code's answer carries one: the run asks the plugin's own commands read in the container and logs `account:`
+  with the email or with none. In this container it carries none: an `oauthAccount` with an `emailAddress` in the
+  scratch `~/.claude.json` changed nothing, because the answer's `account` holds `tokenSource`, `apiKeySource` and
+  `apiProvider` for a dummy API key and no email, so the email part is proved by the unit tests alone.
+- Typing `/hel` opens a menu with a row named `/hello-there` whose y in the window is above the Send button's. A down
+  arrow changes the shot (the highlight moved to `hello-world`); Escape removes the row from the tree.
+- Ctrl+A and Backspace, then `/hello-th`, open the menu again; Enter picks without sending (the transcript holds no
+  command record yet) and a second Enter sends: the transcript holds `<command-name>/hello-there</command-name>`, or the
+  fake model server was sent the command's text. The pick's shot shows the field as `/hello-there `.
+- Typing `@pla` opens the files with a row named `notes/plan.md`, again above Send; Tab picks it, `please` is typed and
+  Return sends: a user line of the transcript reads exactly `@notes/plan.md please`.
+
+The shots, `00-prompt-line.png` to `08-after-send.png`, go to `$AGENTS_OUT/composer/shots` and the log to
+`$AGENTS_OUT/composer/composer-proof.log`. The accessibility tree names only buttons, so what no check reads is read
+from the shots: the placeholder (`Ask anything. @ files, / commands`), which row is highlighted and the look of the rows.
+Run it with `sem --id se-heavy --fg sh test/agents/run.sh composer`.
+
+## The sub-agent proof
+
+`run.sh subagents` runs `subagent-proof.sh` in the container with no Herdr: Claude Code 2.1.351 headless (`claude -p`,
+`--output-format stream-json`) on the fake server, with a scratch config root (`CLAUDE_CONFIG_DIR`, holding only the
+provider settings) and a scratch folder. Its prompt is the one in `replies.json` under `subagents`; the fake server
+answers it with three `Agent` tool calls in one answer: a `general-purpose` one that runs `echo quick-helper-ok` and an
+`Explore` one that runs `sleep 10`, both with `run_in_background: false`, and a `general-purpose` one that runs
+`sleep 20` with `run_in_background: true`. `serve.mjs` tells a sub-agent's request from the parent's by the task text: a
+sub-agent's conversation starts with its call's `prompt` as a user message, and no parent request holds it as one. The
+shell commands are allowed on the command line (`--allowedTools`), since the scratch settings allow only the other
+proofs'.
+
+While Claude Code runs the script lists every file under `projects/` with its size twice a second and, at each sample,
+reads the parent's transcript (the line of each `Agent` call and of its tool result, the notification record, the
+records that end a turn, the output file a tool result names), each sub-agent file (records, the tool call still
+without a result) and meta file. Afterwards it prints each finding as a `fact:` line with the file and line it comes
+from (a sampled value with its sample number, a meta file by its name), and a `check` line (`ok` or `FAIL`) where the
+run compares two files. It fails (exit 1) on a fact it did not find, and stops at the first one that later facts
+depend on:
+
+- Claude Code does not exit 0, or a result event of its stream is an error or not the parent's final text;
+- the request the fake server received has no `Agent` tool, has a `Task` tool, or has no `run_in_background` input
+  whose description says agents run in the background by default;
+- the parent's transcript is not written, lacks its prompt record, holds a record with `isSidechain` true, or lacks a
+  tool result for one of the three `Agent` calls;
+- a sub-agent's transcript or meta file is not written under `projects/`, they disagree with the parent (call id, task
+  text, description, type, agent id, session id), the last answer is not the canned text, or the meta file does not say
+  `finished` at the end;
+- fewer than two samples fall in the waited-for slow sub-agent's run, or the parent's file holds that call's tool
+  result in one of them;
+- the background sub-agent's result came after it ended or says `completed`, its output file is not a symlink to its
+  transcript at each sample while it ran, the parent's first turn did not end before it, or no notification record
+  naming its call reached the parent and got a turn.
+
+Claude Code stays alive until the background sub-agent ends, so the run takes about twenty-five seconds. The log goes
+to `$AGENTS_OUT/subagents/proof.log`, the stream to `claude-stream.jsonl` and the config root's `projects/` tree to
+`projects/` beside it. Run it with `sem --id se-heavy --fg sh test/agents/run.sh subagents`.
+
+What the run showed on Claude Code 2.1.351. Each item is a fact that `proof.log` states with its file and line (a
+sampled value with its sample number); the numbers are from one run and vary a little from run to run; an item that is
+an inference says so:
+
+- The request the fake server received carries the tool list `Agent`, `Bash`, `Edit`, `ListAgents`, `Read`,
+  `ReportFindings`, `ScheduleWakeup`, `Skill`, `ToolSearch`, `Workflow`, `DeferredToolPlaceholder`, `Write`: there is
+  an `Agent` tool and no `Task` tool. The `Agent` tool's inputs are `description`, `prompt`, `subagent_type`, `model`,
+  `effort`, `run_in_background` and `isolation`, with `description` and `prompt` required. The schema of
+  `run_in_background` is `{"type":"boolean"}` with no `default` key; its description says "Agents run in the
+  background by default", and that is the only place the run shows the default.
+- The parent's transcript is `projects/<folder of the cwd>/<session id>.jsonl`. Each sub-agent has its own pair of
+  files in a folder named by that session id: `projects/<folder>/<session id>/subagents/agent-<agent id>.jsonl` (its
+  conversation) and `agent-<agent id>.meta.json`. None of the parent's records (0 of 44 in one run) has
+  `isSidechain: true`; it holds the calls and the results with each sub-agent's final text.
+- The parent names a sub-agent twice: the assistant record's `tool_use` block has `id` (`toolu_...`), `name` `Agent`
+  and `input` with `description`, `prompt`, `subagent_type`; the user record that answers it has a `tool_result` block
+  with the same id and a `toolUseResult` whose keys include `status` (`completed`), `agentId`, `agentType`, `prompt`,
+  `toolsUsed`, `totalDurationMs`, `totalTokens` and `totalToolUseCount`. The `agentId` is the sub-agent file's name.
+  The result record of a waited-for sub-agent is written within a tenth of a second of the sub-agent's last record.
+  At each of the 20 samples while the slow one ran, the parent's file held its `tool_use` and no `tool_result` for it,
+  and held the quick one's result from the first sample on. While one runs, the link from the parent's file to its
+  files is therefore the `tool_use` id, which its meta file holds as `toolUseId`.
+- The sub-agent's records name the parent by `sessionId`, which is the parent's session id: every record carries it
+  (20 of 20 in one file) and every record carries `agentId`, the sub-agent's own id; a sub-agent has no session id of
+  its own. Most records have `isSidechain: true` (14 of 20 in that file), the first record has `parentUuid: null`, and
+  its `promptId` is the one of the parent's prompt record. The meta file holds `agentType`, `isBuiltIn`,
+  `description`, `toolUseId`, `spawnDepth`, `requestShape` (`foreground` for these two) and, once it finished,
+  `finished: true`; while it runs the `finished` key is absent.
+- The task text is the first record's user message, exactly the call's `prompt`; the type and short description are in
+  the meta file and in the call's `input` (`subagent_type`, `description`).
+- The sub-agents' files and meta files are all listed at the first sample (half a second in) and their records
+  overlap in time (the files were written at once). The meta file is there while the sub-agent runs, without the
+  `finished` key, so a running sub-agent is one whose meta file has no `finished`.
+- While the slow sub-agent ran (twenty samples over ten seconds) its file did not grow: it held the user record, the
+  attachments, the request records and the assistant record with the `Bash` `tool_use` (14 records, about 55 KB in
+  one run), and the `tool_result` and the final answer were written when the command ended (18 records). The tool it
+  runs is the last `tool_use` with no `tool_result` after it, as the log's `open tool` shows. That a sub-agent that
+  makes many calls grows between its tool calls, not during one, is an inference from the record order: this run has
+  one call per sub-agent.
+- What marks a sub-agent finished: the meta file's `finished: true`, an assistant record with `stop_reason`
+  `end_turn` as the file's last conversation record, and the parent's `tool_result` with `status` `completed`. The
+  last two are written within a tenth of a second of each other; the meta file shows `finished` from the next
+  sample on, within half a second.
+
+A background sub-agent (`run_in_background: true`), from the same run:
+
+- Its files land in the same folder, named the same way, as a waited-for one's. Its meta file differs in
+  `requestShape` (`background`, against `foreground`) and in `launchedWithDefaults: true`, a key the waited-for ones'
+  meta files do not have. While it ran (40 samples over twenty seconds) the meta file had no `finished` key, as for a
+  waited-for one, and got `finished: true` at the end.
+- Its file did not grow while it ran either: 14 records (about 55 KB in one run) with the open `Bash` `sleep 20`,
+  then 20 records when the command ended. Its records overlap in time with the other two sub-agents' (the files were
+  written at once).
+- The parent's tool result for it came a few milliseconds after the call, not at the end: a user record whose
+  `toolUseResult` has `isAsync: true`, `status: "async_launched"`, the `agentId` (the file's name), `description`,
+  `prompt`, `outputFile` and `canReadOutputFile: true`, and whose text says "The agent is working in the background.
+  You will be notified automatically when it completes." So for a background sub-agent the parent's file names the
+  file's `agentId` from the start, and `status` is `async_launched`, never `completed`.
+- `outputFile` is `/tmp/claude-0/<cwd folder>/<session id>/tasks/<agent id>.output` (`claude-0` is the user id of the
+  container's process), outside the config root. In the container it was a symlink to the sub-agent's own `.jsonl` file
+  under the config root at every sample while the sub-agent ran.
+- The parent's first turn (an assistant record with `stop_reason` `end_turn`) ended about ten seconds before the
+  sub-agent did, when the waited-for ones were done; it did not wait for the background one. `claude -p` then stayed
+  alive: when the sub-agent ended, the parent's file got a `queue-operation` record with `operation: "enqueue"` whose
+  `content` is a `<task-notification>` with `task-id` (the agent id), `tool-use-id` (the call's id), `output-file`,
+  `status` (`completed`), `summary` (`Agent "<description>" finished`), `result` (the sub-agent's final text) and
+  `usage` (`subagent_tokens`, `tool_uses`, `duration_ms`), within tens of milliseconds of the sub-agent's last record.
+  A `dequeue` record, a user record with the same text and a second parent turn (an assistant record) followed within
+  tens of milliseconds, and Claude Code exited within tens of milliseconds after that. The stream holds two `result`
+  events, one per parent turn. That `claude -p` waits for the background sub-agent is what this run showed; whether an
+  interactive session behaves the same way was not run.
+
+Not covered: any sub-agent type other than `general-purpose` and `Explore`, a sub-agent that makes more than one tool
+call, and an interactive Claude Code (the proof is headless).
+
+## The send timings
+
+`run.sh send` runs `send-proof.sh` in the same container as the `herdr` mode: Claude Code on its fake server, in
+Herdr 0.1.21 terminals; `hc --version` reports `hc 0.1.23` (herdr-core). There is no `config.toml`, so hc runs on
+its defaults; `hc --help` gives `draft_wait = 60` ("seconds a draft holds sends and notes after your last key"), and
+the run prints that line. It times `hc send <terminal> -- <text>`, the command the chat's input card runs, under
+`timeout -k 5 45` (Herdr stops a mod's `herdr.hc` call after 30 s; exit 124, or 137 once killed, reads as stopped).
+S1, S2, S3, S5 and S7 each start a Claude Code in a tab of its own; S4 sends to S3's, and S6 starts none:
+
+- `S1` idle with an empty prompt; `S2` idle with `hello` typed at the prompt by `hc keys` and no Enter; `S3` working
+  on the held turn of `replies.json` (the `sleep 600` tool call, allowed with `--allowedTools "Bash(sleep 600)"` on
+  Claude Code's command line), checked to be still working 20 s after the tool call showed with nothing sent; `S4` a
+  second send as soon as S3's returned, before anything is looked at, so the turn may still be working (its line
+  carries the status hc reported just then); `S5` as S2 with `--force`; `S7` idle with `hello` typed through the
+  window as a person types it (a click in the pane, then `xdotool type`, no Enter; the run fails unless the screen then
+  shows `❯ hello`); `S6`, last, for each send still running at 45 s, Claude Code's prompt and whether the text
+  arrived, 75 s after that send started (15 s past the 60 s draft hold).
+- Each scenario logs one `Sn:` line (the seconds the send took or `still blocked at 45 s`, its exit code, its stdout
+  and stderr), then the states `hc get` reported over the next 10 s, the bottom of the screen and the transcript
+  lines that hold the sent text (a user message with its whole text, or a `queue-operation`). The shots go to
+  `send/shots`: `s1-idle-empty`, `s2-draft-before`, `s2-idle-draft`, `s3-working-before`, `s3-working` (after S3's
+  and S4's sends), `s4-working-again`, `s5-draft-before`, `s5-idle-draft-force`, `s7-draft-before`,
+  `s7-idle-draft-window`, and `s6-after-sn` per blocked send. The log is `send/send-proof.log` and ends with a
+  summary of the `Sn:` lines; `run.sh` then prints `run.sh send: exit <status>`. The run exits 0 whatever `hc send`
+  does; it fails only when its own setup breaks (no X display, the layout or the app, Claude Code never taking input,
+  the held turn not staying open by itself, or the window not taking the typed draft).
+
+What it measured with Claude Code 2.1.351:
+
+- A click and a draft typed through the window hold the send: S7 was still running at 45 s and stopped (exit 124,
+  nothing printed). Once stopped, the text never arrived: 75 s after the send started the prompt still shows
+  `❯ hello`, hc reports `idle`, and no transcript line holds the text (`s6-after-s7.png`). The run does not separate
+  the draft from the person's last key or click, which is how `hc --help` words `draft_wait`. Inferred, not driven
+  here: the chat card runs the same `hc send` and stops it at 30 s, so its send is lost the same way.
+- A draft typed with `hc keys` does not hold the send, with or without `--force`: S2 and S5 returned in 0.4 s and the
+  text is pasted after the draft, so Claude Code receives one user message `helloSecond message, sent over a typed
+  draft.`.
+- With an empty prompt the send returns at once, idle (S1, 1.4 s) or working (S3 and S4, 0.2 s each, both reporting
+  `"status":"working"`). Claude Code queues both messages (`queue-operation` enqueue, then remove), moves the running
+  `sleep 600` to the background (`1 shell still running`) and answers them; hc reported the turn `done` 1.1 s after
+  S4's send returned.
+- Not measured here: a core on another machine.
+
+## The image proof
+
+`run.sh image` runs `image-proof.sh` in the same container as the `herdr` mode, with the probe mod `image-probe/`
+(`main.js`, `mod.json`) copied into a scratch app home (`/tmp/herdr-home`), and answers four questions with one `Qn:`
+line each. The probe draws `image(path)` for each `{label, path}` of its props (a tab per case, `tab.new` with `mod` and
+`props`), re-reads a cells file if it is given one, draws again every 500 ms, and runs two jobs a tab starts with its
+props: the write routes (Q2) and the pull from a machine (Q3). A picture counts as drawn when its flat colour (one colour
+per format) covers more than 2000 pixels of the shot: the probe draws each 160x100 px, so a drawn picture covers about
+14,500 (about 3,300 for the large pictures of 700 KB and more, which colour only a strip) and a missing one 0. The shots go to `image/shots` (`q1-form-<form>`, `q1-names`, `q1-late-1-missing`,
+`q1-late-2-appeared`, `q1-late-3-new-path`, `q1-swap-1` to `-3`, `q1-broken`, `q2-written-*`, `q3-remote-*-drawn`); the
+log is `image/image-proof.log` with the probe's records (`probe.log`), Pi's and OpenCode's transcripts of the image
+turns and the app's log beside it. The run fails only when its own setup breaks (no X display, the layout or the app, a
+fixture picture that cannot be made, the probe mod never starting); what Herdr does is the answer.
+
+- Q1 draws four pictures (png, jpeg, gif, webp, 120x80 each) through nine path forms, then names, a late file, a replaced
+  file and broken files. Q2 times the largest `exec` argument and `writeTextFile` text, and three routes for a picture's
+  bytes. Q3 adds a second hc core as the machine `other` (`hc machine add --session machine-b --via 'env -u HC_SOCKET
+  HOME=... XDG_RUNTIME_DIR=... sh -c'`, as the image has no ssh), so a transfer measures the route, not a network, and
+  moves a 1 MB picture (about 1,014,000 bytes of random pixels, which a PNG cannot shrink) to and from it. Q4 runs Pi
+  and OpenCode each twice on the fake server, with a model set to take images (the copies of `pi/models.json` and
+  `opencode/opencode.json` under `$HOME` are edited, not the repository's): once with the picture attached (`pi
+  @file`, `opencode run -f file`) and once with a turn where the agent calls its `read` tool on the picture.
+
+What it measured with Herdr 0.1.21, hc 0.1.23, Pi 0.73.1 and OpenCode 1.19.6:
+
+- Q1: `image()` loads a file by a path relative to the app's folder, whether it names the folder
+  (`cache/chat-images/a.png`), `./` it or the folder's root (`a.png`), for png, jpeg, gif and webp. An absolute path
+  inside the folder, a `file://` path, a `../` path (inside or outside the folder) and an absolute path outside draw
+  nothing, as the app logs `asset paths resolve against the application directory`; a symlink inside the folder to a file
+  outside it draws. The format comes from the bytes: a PNG named `.jpg`, a JPEG named `.png`, a file with no extension, a
+  name in capitals and a name with a space all draw. A 1 MB PNG draws too.
+- Q1: an element drawn while its file is missing draws nothing and the app logs a WARN and an ERROR on every draw; the
+  picture shows by itself once the file exists at that path (at most 3 s later, the probe drawing every 0.5 s), with no new
+  path. A path the element has drawn keeps its picture: a file replaced under it, by a rename or in place, does not show
+  (the old picture stays), so a cache must give each picture a name that never holds other bytes (a hash of them). An
+  empty file, a text file, a truncated PNG and a folder draw nothing and log an ERROR each (the log names an SVG parse
+  failure for the empty and the text file); the window's `errors` stays empty.
+- Q2: one `exec` argument may hold 131,071 bytes and no more (131,072 fails with `Argument list too long`), and the
+  arguments together have a limit between 524,284 bytes (four of 131,071 pass) and 2,097,136 bytes (sixteen fail). `writeTextFile` takes at most 1 MiB of
+  text (`Text file exceeds 1 MiB`), writes UTF-8 only (U+00FF becomes two bytes), makes missing folders, refuses to
+  replace a file unless `expected` is its current text, and a relative path lands where the app was started, not in the
+  app folder, so use `appHome()`. `hc(["file","write",path])` has no stdin and makes an empty file. No other function of
+  `herdr.d.ts` writes a file from bytes (the `feedback*` ones are frame-only). Bytes reach the folder as base64 text: one
+  `writeTextFile` file (so an image under about 768 KiB) and `base64 -d` through `exec`, two files for the 1 MB picture, or 14 `exec` runs
+  of 96 KiB chunks; each result has the source's SHA-256 and draws by its path. The times differ from run to run and
+  were taken while the probe's other tabs kept running `exec` every 0.5 s, so they are upper bounds under load; one
+  run gave 62 ms for one file, 62 ms for two files and 370 ms for the chunks (`image-proof.log` has each run's own).
+- Q3: `hc` has no command that copies a file from a machine to this computer. `hc put <machine/terminal> <file>` sends
+  this computer's file to the terminal's machine and prints where it landed (under that machine's hc state folder; 62 ms
+  for the 1 MB picture); `hc file read --on` is text only (it refuses a picture and says `for bytes: hc exec cat`);
+  `hc exec --on <machine> cat <file>` returns the bytes untouched (87, 88 and 160 ms for 1 MB in one run's three tries, the same SHA-256). From a mod,
+  `exec("base64", ["-w0", file], {on: machine})` prints the text (`herdr.d.ts` gives 8 MiB of output, not measured here), and the Q2 steps write it: 193 ms in all for the 1 MB picture in that run, drawn by its path.
+- Q4: Pi's session file holds an image in a message's `content` as `{type: "image", mimeType, data}` with the bytes as
+  inline base64, in the user message when the person attaches it and in the `toolResult` message of its `read` tool.
+  OpenCode's export holds a `file` part `{type, mime, url, filename, ...}` with the bytes inline as a `data:` URL, in the
+  user message (beside a synthetic `text` part that says the Read tool ran), and `state.attachments[]` entries of the same
+  shape under the `tool` part of its `read` tool. Each decodes to the picture's own bytes.
+
+## The Effect proof
+
+`run.sh effect` asks whether Effect 4 runs inside a Herdr mod. It first builds the probe's bundle on the host
+(`effect-probe/build.sh`: `npm ci` from `effect-probe/package-lock.json`, which pins `effect` 4.2.1, `esbuild` 0.28.2 and
+`acorn` 8.19.2, then one minified ESM file, `effect-probe/dist/main.js`, from `effect-probe/main.ts` with `gpui-kit`,
+`gpui-base` and `herdr` left external; the folder `dist/` and `node_modules/` are not in git), because the container has
+no network. The product's own build (`plugins/agents`, plain `tsc`, no runtime dependency) is untouched.
+
+The build carries a shim, because Herdr's runtime freezes the prototypes of `Object`, `Function`, `Array`, `String` and
+`Number` and lacks some globals Effect uses. At bundling time an esbuild plugin parses each of Effect's own files (the
+files on disk stay as installed) and rewrites, in the bundle, every assignment `a.<property> = v` whose property is one of
+the frozen prototypes' data properties (`toString`, `name`, `length`, `constructor`, ...) into `__herdrShim_set(a, "<property>", v)`,
+every `a[key] = v` whose key is an expression (it may be any of those names, as when Schema decodes an object with a
+`constructor` key) into `__herdrShim_set(a, key, v)`, and every `Object.assign(...)` into `__herdrShim_assign(...)`. They assign as before and
+fall back to `Object.defineProperty` (value, writable, enumerable, configurable) only when the assignment would hit a
+read-only property an object inherits; `__herdrShim_assign` converts its target and sources to objects as `Object.assign` does. The
+bundle's banner holds those helpers (and the one they share), each named with the prefix `__herdrShim_` so that no name a
+mod declares at its top level can clash with one. The bundle gets `TextEncoder`, `TextDecoder`, `AbortController` and
+`AbortSignal` from maintained packages (`bin/plugin/polyfills.mjs`) through esbuild's `inject`, in its own scope and each used
+only when the runtime has none. The build prints and
+writes (`dist/shim-sites.txt`, copied to `effect/shim-sites.txt` by the run) the number of rewritten sites and each one's
+file and property, and the compound, logical, `++` and `--` writes to the same properties it left alone, so an Effect
+upgrade can be judged by that number (the build line of each run's log gives the counts). After bundling the build runs the
+same sources in Node with the five prototypes frozen, the globals the runtime lacks deleted and `setTimeout` and
+`setInterval` refusing calls, and the probe's own checks must pass there; it also compares the banner's `__herdrShim_assign`,
+the packages' `TextEncoder` and `TextDecoder` with Node's own on fixed cases and 4,000 pseudo-random byte strings. So the build fails fast:
+`sh test/agents/effect-probe/build.sh --no-shim` builds without the shim and exits 1 with `Cannot assign to read only
+property 'toString'`, the failure Herdr gives; `--measure` also times decoding a 10,000-key Record with and without the
+rewrite of computed keys; any other argument exits 2.
+
+What the shim does not cover (kept as limits): writes that are not plain `=` on a computed key or a frozen name
+(compound, logical, `++`, `--`: listed in `shim-sites.txt`, not changed, and only harmful when the key names an inherited
+read-only property; the loaded Effect code has 12), destructuring and `for ... of` targets, `Reflect.set`, an object whose own
+`set` trap throws, `AbortController` listeners with the `once` option, `DOMException`, the static methods of
+`AbortSignal` (`abort`, `timeout`, `any`) and the `stream` option of `TextDecoder`.
+
+`effect-proof.sh` then runs
+in the same container as the `image` mode: it installs this checkout's Workspaces layout into a scratch app home, copies
+the probe mod (`effect-probe/mod.json`, the bundle as `main.js`) and a control mod with no Effect in it, opens a tab for
+each, and prints one `Qn:` line per question from their JSON-line log (`effect/probe.log`; the run's log is
+`effect/effect-proof.log`, the shot `effect/shots/q8-result.png`, the app's log `effect/app.log`). The run exits 1 when
+the bundle does not build, the layout does not install, the app does not start or the control mod never logs, and also
+when the probe never logs `init`, after it prints every answer it can; otherwise it exits 0 whatever Herdr answers. A
+`verdicts:` line gives each question's yes or no, so two runs compare.
+
+What the question set asks: Q1 which timers and other globals the runtime has and whether a resolved Promise's reaction
+runs before the next frame; Q2 the bundle's size and the time from the tab's creation to the probe's `init` record; Q3
+`Effect.sleep("200 millis")` on Effect's own clock, else once on a clock backed by the mod's `cx.sleep`; Q4 `Effect.retry`
+with `Schedule.exponential("50 millis")` on an effect failing three times; Q5 a fiber sleeping 5 s, interrupted after
+100 ms, and its finalizer; Q6 a one-permit `Semaphore` around three 100 ms tasks; Q7 a `Schema.Struct` decoding a
+transcript-like line and one missing `message`; Q8 a line an Effect computed, drawn into the probe's element on a magenta
+background the run counts in the shot.
+
+What it found with Herdr 0.1.21 and hc 0.1.23, in two runs of the shimmed bundle (run 1 and run 2) that exited 0 and gave
+the same verdicts on the `verdicts:` line (`Q1=no`, `Q2` to `Q8` yes). Every figure below is from the `Qn:` line of those
+two logs, or their `build:` and `bundle:` lines, as named:
+
+- Build (`shim:` and `build:` lines, both runs): 232 rewritten sites in 45 files, 183 of them computed-key writes, 29
+  `Object.assign` calls, 8 `name`, 8 `length`, 2 `entries`, 1 `filter`, 1 `replace`; 12 compound, logical, `++` or `--`
+  writes left alone (listed in `effect/shim-sites.txt`). The Node check printed `loaded under frozen prototypes, 6 answers,
+  all ok` in both.
+- Q1 (the `Q1:` line): the runtime has `setTimeout`, `clearTimeout`, `setInterval`, `queueMicrotask`, `performance.now`
+  and `process`, but calling `setTimeout` throws `` `setTimeout` is not available in the shell: use cx.timer.after(ms,
+  callback) `` and `setInterval` likewise (`cx.timer.every`); `queueMicrotask` works. It has no `setImmediate`,
+  `structuredClone`, `AbortController`, `AbortSignal` or `MessageChannel`, and none of `TextEncoder`, `TextDecoder`,
+  `Event`, `EventTarget`, `Headers`, `Request`, `Response`, `ReadableStream`, `Intl`, `WebAssembly` and others (the line
+  lists them). A Promise reaction queued in `init` ran 12 ms later in run 1 and 21 ms later in run 2, with one frame drawn
+  in between, so a resolved Promise does not run before the next frame. The line lists the frozen prototypes: `Object`,
+  `Function`, `Array`, `String` and `Number`; `Error`, `Promise`, `Map`, `Set`, `Date` and the typed arrays are open, no
+  constructor is frozen, `globalThis` is extensible. `Object.assign(Object.create({}), {toString() {}})` and
+  `o.toString = ...` throw `'toString' is read-only` while `Object.defineProperty` works.
+- Q2 (the `Q2:` line and the `bundle:` line of `effect-proof.sh`): the shimmed bundle is 112,345 bytes, 38,300 gzipped
+  (`gzip -9`; `build.sh` prints 38,372 with zlib level 9). Its `init` record came 25 ms after the tab was created in run 1
+  and 40 ms in run 2; the module evaluated under 1 ms before `init` ran.
+- Q3: `Effect.sleep("200 millis")` on Effect's own clock fails with the `setTimeout` text above, because Effect's clock
+  calls `setTimeout`; on a clock whose `sleep` waits with the mod's `cx.sleep` it completed after 202 ms in both runs. Q4 to
+  Q6 ran on that clock.
+- Q4: 4 tries; gaps of 51, 102 and 202 ms in run 1, 51, 112 and 200 ms in run 2. Q5: the fiber stopped as interrupted, its
+  finalizer ran, 0 ms from the interrupt to its end, in both. Q6: three 100 ms tasks ran back to back, never overlapping
+  (1-101, 102-203, 203-303 ms in run 1; 1-102, 102-203, 203-303 ms in run 2).
+- Q7: the full line decoded to its fields; the line missing `message` failed with `SchemaError: Missing key at
+  ["message"]`; a record of strings on `{constructor}` and on `{toString}`, and a struct with a `valueOf` field on
+  `{valueOf}`, decoded, in both runs (Schema writes such keys with `a[key] = v`, which a frozen `Object.prototype`
+  refuses without the computed-key rewrite).
+- Q8: the probe's element shows the line an Effect computed, `Effect computed 6 x 7 = 42`, on a magenta background that
+  covers 43,471 px of `effect/shots/q8-result.png` in both runs.
+
+## Fake model server: the candidates
+
+Compared on 2026-12-16. Needed: a permissive license, Anthropic Messages streaming with `tool_use`, OpenAI chat
+completions streaming with `tool_calls`, and a scripted sequence (turn 1 a tool call, turn 2 text after the tool
+result).
+
+| Candidate | License | Last release | Anthropic stream + tool_use | OpenAI stream + tool_calls | Scripted sequence | Runtime |
+| --- | --- | --- | --- | --- | --- | --- |
+| [mock-llm-server](https://github.com/acus9345/mock-llm-server) | MIT | 0.2.2, 2026-12-07 | yes | yes | queue, rules on the last user message, function rules on the whole request | Node 20+, zero dependencies |
+| [llm-mock-server](https://github.com/theblixguy/llm-mock-server) | MIT | 1.1.0, 2026-06-12 | yes | yes | `replySequence` per rule, `whenToolResult` | Node 22+, fastify, zod and four more |
+| [fakellm](https://github.com/1dg618/fakellm) | MIT | 0.3.5, 2026-05-22 | yes | yes | rules on `turn` and `tool_result_contains` per conversation | Python 3.10+, FastAPI, uvicorn |
+| [llmposter](https://github.com/SkillDoAI/llmposter) | AGPL-3.0 | 0.5.0, 2026-07-07 | yes | yes | named state machines | Rust binary |
+| [MockServer](https://www.mock-server.com/mock_server/llm_response_mocking.html) | Apache-2.0 (its repository; the LLM page states none) | not stated on the LLM page | tool calls yes; streamed tool calls not documented | same | `conversationPredicates` with `turnIndex` | Java |
+
+Chosen: **mock-llm-server 0.2.2**. It covers both APIs with streamed tool calls (tested by its author against the
+official SDKs), has the newest release, needs no dependency beyond the Node already in the image, and its function
+rules see the whole conversation, which Claude Code's trailing system message requires. llmposter is out on its
+license; MockServer does not document streamed tool calls for these two APIs; fakellm and llm-mock-server would also
+work but bring a Python stack or six npm dependencies.
+
+## What each transcript holds
+
+Each holds the user prompt, the shell tool call, its result `fake-tool-ok` and the final text:
+
+- Claude Code: `~/.claude/projects/-work/<session>.jsonl` (`user`, `assistant` with `tool_use`, `user` with
+  `tool_result`, `assistant` with text, among its bookkeeping lines).
+- Pi: `~/.pi/agent/sessions/--work--/<session>.jsonl` (`message` lines with roles `user`, `assistant` with a
+  `toolCall`, `toolResult`, `assistant`).
+- OpenCode: `opencode export <session>`, its documented export (a user `text` part, a `tool` part with input and
+  output, a `text` part). Its database is never opened.
+

@@ -1,12 +1,14 @@
 // An editable text file pane: syntax colors, line numbers, folding, Cmd+S, and no silent overwrite of a file that changed on disk.
-import { View, div, image } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import type { Context, AsyncContext, Element, FocusHandle, KeyEvent, ScrollWheelEvent } from "gpui-kit";
 import { v_flex, h_flex, Button, Editor, EditorState, TextView } from "gpui-base";
+import { writeFile } from "fs/promises";
 import { props, focused, panes, spaces, shared, setShared, run, exec, hc, appHome, readTextFile, writeTextFile, theme, settings, nextCommand, openOverlay, closeOverlay } from "herdr";
 import { initialViewer, svgSize, viewerKey, viewerStep, wheelZoom, type Size, type ViewerAction, type ViewerKey, type ViewerSizes, type ViewerState } from "./viewer.ts";
 import { EditorDocument, textToShow } from "./document.ts";
 import { baseName, editorFontSize, initialView, isMarkdown, languageFor, syntaxColors, type FileView } from "./language.ts";
 import { isImage, previewName, splitFrontmatter, splitMermaid, type Segment } from "./preview.ts";
+import { fetchRemoteImage } from "./remote-image.ts";
 import { createDiagramRenderer, diagramLabel, diagramNames, type DiagramResult } from "./mermaid.ts";
 import { routePane, isLocalPane, localMachines, machineToReach, type Claims } from "./routing.ts";
 import { UNSAVED_KEY, nextUnsaved, type UnsavedEntry } from "../kernel/unsaved.ts";
@@ -195,10 +197,16 @@ export default class Editing extends View {
     cx.notify();
   }
 
-  /** The host draws images only from the app's own folder, so a local image is copied there first; another machine's file cannot be. */
+  /**
+   * Shows the pane's image: the host draws images only from the app's own folder, so a local image is copied there
+   * and another machine's image is read there and its bytes written there.
+   *
+   * @param {string | null} machine - The machine that holds the file, or null when it is on this computer.
+   * @param {number} generation - The open this call belongs to; a later open discards its result.
+   * @returns {Promise<void>} Resolves once the picture or a notice is set.
+   */
   private async showImage(machine: string | null, generation: number): Promise<void> {
-    if (machine !== null) { this.pictureNotice = "Image preview needs a file on this computer"; return; }
-    const name = previewName(this.path);
+    const name = previewName(this.path, machine);
     const folder = `${appHome()}/editor-preview`;
     const copy = async (command: string, args: string[]): Promise<string | undefined> => {
       try {
@@ -209,8 +217,13 @@ export default class Editing extends View {
       }
     };
     // Copied under a name of its own, then renamed over the final one, so another pane drawing the same image never reads a half-written file.
-    const staged = `${appHome()}/${name}.${this.token}.tmp`;
-    const failed = await copy("mkdir", ["-p", "--", folder]) ?? await copy("cp", ["--", this.path, staged]) ?? await copy("mv", ["-f", "--", staged, `${appHome()}/${name}`]);
+    // The open's generation is in the name, so a Reload during a slow fetch never shares, or removes, the earlier open's staged file.
+    const staged = `${appHome()}/${name}.${this.token}.${generation}.tmp`;
+    const stage = (): Promise<string | undefined> =>
+      machine === null ? copy("cp", ["--", this.path, staged]) : fetchRemoteImage({ exec, writeFile }, { machine, path: this.path, target: staged });
+    const failed = await copy("mkdir", ["-p", "--", folder]) ?? await stage() ?? await copy("mv", ["-f", "--", staged, `${appHome()}/${name}`]);
+    // A copy that failed partway leaves no half-written file behind.
+    if (failed) await exec("rm", ["-f", "--", staged]).catch(() => undefined);
     if (generation !== this.generation) return;
     if (failed) this.pictureNotice = failed; else this.picture = name;
   }
@@ -390,8 +403,8 @@ export default class Editing extends View {
     this.perform(viewer, key, target, cx);
   }
 
-  /** One toolbar control: a focusable button with an accessible name and a tooltip. */
-  private control(viewer: Viewer, target: ViewerTarget, id: string, text: string, label: string, key: ViewerKey, t: Colors): Element {
+  /** One toolbar control: a focusable button with an accessible name and a tooltip, showing a text or an icon. */
+  private control(viewer: Viewer, target: ViewerTarget, id: string, text: string | Element, label: string, key: ViewerKey, t: Colors): Element {
     return Button.new(`${id}-${this.viewerKeyOf(target)}`).px(8).h(24).flex().items_center().rounded(6).cursor_pointer().bg(hex(t, "raised")).hover(s => s.bg(hex(t, "hover")))
       .accessibility_label(label).tooltip(label)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -403,7 +416,7 @@ export default class Editing extends View {
       .child(this.control(viewer, target, "viewer-out", "−", "Zoom out", { kind: "out" }, t))
       .child(this.control(viewer, target, "viewer-in", "+", "Zoom in", { kind: "in" }, t))
       .child(this.control(viewer, target, "viewer-fit", "Fit", "Fit", { kind: "fit" }, t))
-      .child(this.control(viewer, target, "viewer-full", "⤢", target.full ? "Exit full screen" : "Full screen", { kind: "fullScreen" }, t))
+      .child(this.control(viewer, target, "viewer-full", svg(`mods/editor/${target.full ? "minimize-2" : "maximize-2"}.svg`).size(14).flex_none().text_color(hex(t, "foreground")), target.full ? "Exit full screen" : "Full screen", { kind: "fullScreen" }, t))
       .child(this.control(viewer, target, "viewer-copy", "Copy", "Copy source", { kind: "copy" }, t));
   }
 

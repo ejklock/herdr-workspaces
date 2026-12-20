@@ -34,14 +34,14 @@ function bytesOf(text: string, needle: string): Sub {
 }
 
 const range = (startLine: number, startColumn: number, endLine: number, endColumn: number) => ({ startLine, startColumn, endLine, endColumn });
-const pair = (source: RangePair["source"], preview: RangePair["preview"]): RangePair => ({ source, preview });
+const pair = (source: RangePair["source"], preview: RangePair["preview"], text = ""): RangePair => ({ source, preview, text });
 const only = (output: string, max = 1000, preview = PREVIEW): LineMatch[] => parseRgOutput(output, ROOT, max, preview).matches;
 
 describe("ripgrep output parser", () => {
   it("reads one match line into a path joined to the root, a 0-based line and the submatch columns", () => {
     const result = parseRgOutput(rgMatch("./app/file1.js", "foobar", 4, [{ start: 3, end: 6 }]), ROOT, 1000, PREVIEW);
     assert.deepEqual(result, {
-      matches: [{ path: "/foo/bar/app/file1.js", ranges: [pair(range(3, 3, 3, 6), range(0, 3, 0, 6))], previewText: "foobar" }],
+      matches: [{ path: "/foo/bar/app/file1.js", ranges: [pair(range(3, 3, 3, 6), range(0, 3, 0, 6), "bar")], previewText: "foobar" }],
       truncated: false,
     });
   });
@@ -69,7 +69,7 @@ describe("ripgrep output parser", () => {
   it("gives one range per submatch on a line, each from its own end", () => {
     const text = "foobarbazquux";
     const [match] = only(rgMatch("./f", text, 4, [{ start: 0, end: 4 }, { start: 6, end: 10 }]));
-    assert.deepEqual(match?.ranges, [pair(range(3, 0, 3, 4), range(0, 0, 0, 4)), pair(range(3, 6, 3, 10), range(0, 6, 0, 10))]);
+    assert.deepEqual(match?.ranges, [pair(range(3, 0, 3, 4), range(0, 0, 0, 4), "foob"), pair(range(3, 6, 3, 10), range(0, 6, 0, 10), "bazq")]);
   });
 
   it("decodes a match given as bytes, with the columns of the text around invalid UTF-8", () => {
@@ -87,14 +87,14 @@ describe("ripgrep output parser", () => {
   it("gives a multiline match its start and end lines and keeps the whole text as the preview", () => {
     const text = "foo\nbar\nbaz\nquux";
     const [match] = only(rgMatch("./f", text, 4, [{ start: 0, end: 5 }, { start: 8, end: 13 }]));
-    assert.deepEqual(match?.ranges, [pair(range(3, 0, 4, 1), range(0, 0, 1, 1)), pair(range(5, 0, 6, 1), range(2, 0, 3, 1))]);
+    assert.deepEqual(match?.ranges, [pair(range(3, 0, 4, 1), range(0, 0, 1, 1), "foo\nb"), pair(range(5, 0, 6, 1), range(2, 0, 3, 1), "baz\nq")]);
     assert.equal(match?.previewText, text);
   });
 
   it("keeps a line that matched with no submatch as a one-character range, and an empty one as an empty range", () => {
     const [first, second] = only(rgMatch("./f", "foobar", 4, []) + rgMatch("./f", "", 5, []));
-    assert.deepEqual(first?.ranges, [pair(range(3, 0, 3, 1), range(0, 0, 0, 1))]);
-    assert.deepEqual(second?.ranges, [pair(range(4, 0, 4, 0), range(0, 0, 0, 0))]);
+    assert.deepEqual(first?.ranges, [pair(range(3, 0, 3, 1), range(0, 0, 0, 1), "f")]);
+    assert.deepEqual(second?.ranges, [pair(range(4, 0, 4, 0), range(0, 0, 0, 0), "")]);
   });
 
   it("ignores begin, end, summary and context lines", () => {
@@ -157,6 +157,24 @@ describe("ripgrep output parser", () => {
     const [match] = only(rgMatch("./f", text, 1, [{ start: 20, end: 23 }]), 1000, { charsPerLine: 10 });
     assert.equal(match?.previewText, text.slice(0, 30));
     assert.deepEqual(match?.ranges[0]?.preview, range(0, 20, 0, 23));
+  });
+
+  it("keeps each submatch's exact LF-normalized text on every RangePair", () => {
+    const single = only(rgMatch("./f", "const foo = 1", 1, [bytesOf("const foo = 1", "foo")]))[0];
+    assert.equal(single?.ranges[0]?.text, "foo");
+
+    const multi = only(rgMatch("./f", "alpha beta gamma", 1, [bytesOf("alpha beta gamma", "alpha"), bytesOf("alpha beta gamma", "gamma")]))[0];
+    assert.deepEqual(multi?.ranges.map(r => r.text), ["alpha", "gamma"]);
+
+    const crlfText = "first\r\nsecond\r\nthird";
+    const crlfMatch = only(rgMatch("./f", crlfText, 1, [{ start: 0, end: crlfText.indexOf("\r\nthird") }]))[0];
+    assert.equal(crlfMatch?.ranges[0]?.text, "first\nsecond");
+
+    const longMatch = "m".repeat(30);
+    const longLine = "a".repeat(100) + longMatch + "b".repeat(50);
+    const elided = only(rgMatch("./f", longLine, 1, [{ start: 100, end: 130 }]), 1000, { charsPerLine: 10 })[0];
+    assert.ok(elided?.previewText.includes("skipped"));
+    assert.equal(elided?.ranges[0]?.text, longMatch);
   });
 });
 

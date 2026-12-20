@@ -1,0 +1,78 @@
+#!/bin/sh
+# Completes an optional plugin's mods in the repository's build folder: copies each mod's hand-written files from the
+# plugin's mods folder into build/<plugin name>/mods/<mod>/, beside the compiled output the plugin's tsconfigs write
+# there, so that folder holds each mod exactly as it is installed. The files are chosen by name, not by what git tracks:
+# the mod's top-level files other than JavaScript but main.js, declaration files and jsconfig.json, and the subfolders
+# named for the mod without those files. So a compiled file an earlier build left in the plugin's mods folder is never
+# copied, and a file gone from the plugin is gone from the build folder after the next run.
+# Each plugin's own package.json runs this with its folder and one argument per mod: "<mod> [<tracked subfolder>...]".
+# Usage: bin/plugin/assemble <plugin folder> "<mod> [<tracked subfolder>...]"...
+set -eu
+
+usage() {
+  echo "bin/plugin/assemble: $1" >&2
+  echo 'usage: bin/plugin/assemble <plugin folder> "<mod> [<tracked subfolder>...]"...' >&2
+  exit 2
+}
+
+[ "$#" -ge 2 ] || usage "a plugin folder and at least one mod are needed"
+[ -d "$1" ] || usage "$1 is not a folder"
+plugin=$(cd "$1" && pwd -P)
+shift
+name=${plugin##*/}
+build="$plugin/../../build/$name/mods"
+
+refuse() {
+  echo "refusing: $1" >&2
+  exit 1
+}
+
+# True for a file that is build output and never tracked: JavaScript other than a mod's own main.js, a declaration file
+# or a tsconfig's stand-in jsconfig.json.
+is_compiled() {
+  case $1 in
+    *.d.ts | jsconfig.json) return 0 ;;
+    main.js) return 1 ;;
+    *.js) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Copies the plugin's hand-written files of one mod, chosen by name. A word that is not a folder in the plugin's mods folder is a mistake in
+# the call, not in the checkout.
+# Usage: assemble_mod <mod> <tracked subfolder>...
+assemble_mod() {
+  mod=$1
+  shift
+  from="$plugin/mods/$mod"
+  to="$build/$mod"
+  [ -d "$from" ] || refuse "$from is not a folder"
+  if [ -L "$to" ]; then refuse "$to is a symlink and nothing is written through it"; fi
+  mkdir -p "$to"
+  for file in "$to"/*; do
+    [ -f "$file" ] || [ -L "$file" ] || continue
+    rm "$file"
+  done
+  for file in "$from"/*; do
+    [ -f "$file" ] || continue
+    is_compiled "${file##*/}" && continue
+    cp "$file" "$to/"
+  done
+  for sub in "$@"; do
+    [ -d "$from/$sub" ] || refuse "$from/$sub is not a folder"
+    rm -rf "${to:?}/$sub"
+    mkdir -p "$to/$sub"
+    cp -R "$from/$sub/." "$to/$sub/"
+    find "$to/$sub" \( -name '*.d.ts' -o -name '*.js' -o -name jsconfig.json \) -type f -exec rm {} +
+  done
+}
+
+mkdir -p "$build"
+for spec in "$@"; do
+  # The words are the mod and its subfolders, which hold no spaces; globbing is off while they split.
+  set -f
+  # shellcheck disable=SC2086 # a mod's words hold no spaces, so the spec splits on them
+  set -- $spec
+  set +f
+  assemble_mod "$@"
+done

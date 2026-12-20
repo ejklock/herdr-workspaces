@@ -1,0 +1,150 @@
+{
+  "prompt": "Run the shell command `echo fake-tool-ok` and tell me what it printed.",
+  "held": {
+    "prompt": "Wait here until I stop you.",
+    "toolCalls": {
+      "claude": {
+        "name": "Bash",
+        "arguments": {
+          "command": "sleep 600",
+          "description": "Wait"
+        }
+      }
+    }
+  },
+  "images": {
+    "prompt": "Look at the picture in /work/picture.png.",
+    "toolCalls": {
+      "claude": {
+        "name": "Read",
+        "arguments": {
+          "file_path": "/work/picture.png"
+        }
+      }
+    }
+  },
+  "toolCalls": {
+    "claude": {
+      "name": "Bash",
+      "arguments": {
+        "command": "echo fake-tool-ok",
+        "description": "Print fake-tool-ok"
+      }
+    },
+    "pi": {
+      "name": "bash",
+      "arguments": {
+        "command": "echo fake-tool-ok"
+      }
+    },
+    "opencode": {
+      "name": "bash",
+      "arguments": {
+        "command": "echo fake-tool-ok",
+        "description": "Print fake-tool-ok"
+      }
+    }
+  },
+  "final": "Done: fake-tool-ok\n\nThe shell tool ran and printed what was asked:\n\n- command: `echo fake-tool-ok`\n- output: `fake-tool-ok`\n\n```sh\n$ echo fake-tool-ok\nfake-tool-ok\n```",
+  "subagents": {
+    "prompt": "Start three helpers at once, one to count the lines of a file, one to wait for a while and one to wait in the background, then tell me what each said.",
+    "claude": {
+      "agents": [
+        {
+          "call": {
+            "name": "Agent",
+            "arguments": {
+              "description": "Count the lines",
+              "prompt": "Count the lines of /etc/hostname with a shell command and tell me the number.",
+              "subagent_type": "general-purpose",
+              "run_in_background": false
+            }
+          },
+          "toolCall": {
+            "name": "Bash",
+            "arguments": {
+              "command": "echo quick-helper-ok",
+              "description": "Print quick-helper-ok"
+            }
+          },
+          "final": "The quick helper counted its lines: quick-helper-ok."
+        },
+        {
+          "call": {
+            "name": "Agent",
+            "arguments": {
+              "description": "Wait for a while",
+              "prompt": "Wait ten seconds with a shell command and tell me when you are done.",
+              "subagent_type": "Explore",
+              "run_in_background": false
+            }
+          },
+          "toolCall": {
+            "name": "Bash",
+            "arguments": {
+              "command": "sleep 10",
+              "description": "Wait ten seconds"
+            }
+          },
+          "final": "The slow helper waited: slow-helper-ok."
+        },
+        {
+          "call": {
+            "name": "Agent",
+            "arguments": {
+              "description": "Wait in the background",
+              "prompt": "Wait twenty seconds in the background with a shell command and tell me when you are done.",
+              "subagent_type": "general-purpose",
+              "run_in_background": true
+            }
+          },
+          "toolCall": {
+            "name": "Bash",
+            "arguments": {
+              "command": "sleep 20",
+              "description": "Wait twenty seconds"
+            }
+          },
+          "final": "The background helper waited: background-helper-ok."
+        }
+      ]
+    },
+    "final": "The helpers are done: the quick one said quick-helper-ok, the slow one said slow-helper-ok and the background one said background-helper-ok."
+  },
+  "edit": {
+    "prompt": "Write notes.txt in /work, then raise the count in it to 4.",
+    "calls": {
+      "claude": [
+        {
+          "name": "Write",
+          "arguments": {
+            "file_path": "/work/notes.txt",
+            "content": "# Notes\ncount = [3]\nname = \"alpha\"\ndone = false\n"
+          }
+        },
+        {
+          "name": "Read",
+          "arguments": {
+            "file_path": "/work/notes.txt"
+          }
+        },
+        {
+          "name": "Edit",
+          "arguments": {
+            "file_path": "/work/notes.txt",
+            "old_string": "count = [3]",
+            "new_string": "count = [4]"
+          }
+        },
+        {
+          "name": "Bash",
+          "arguments": {
+            "command": "sleep 15 && cat -n /work/notes.txt && ls -la /work",
+            "description": "Show notes.txt and the folder"
+          }
+        }
+      ]
+    },
+    "final": "Done: notes.txt holds count = [4]."
+  }
+}

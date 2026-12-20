@@ -1,5 +1,6 @@
 import { groupBranches, type Branch, type Labeled } from "./branches.ts";
 import { moreNotShown, type BranchCommit } from "./commits.ts";
+import { commitHeading, type CommitFile } from "./commit-files.ts";
 import { hasMore, type Commit, type Row } from "./graph.ts";
 import { branchMenu, commitMenu, stashMenu, worktreeMenu, type MenuItem, type MenuTarget, type Section } from "./menus.ts";
 import type { BranchCommits } from "./ops.ts";
@@ -23,6 +24,60 @@ export type SectionFiles = { section: Section; files: readonly FileChange[]; fol
 
 /** What a click on a row does: fold or unfold its section, or show its file. */
 export type Click = { kind: "toggle"; section: Section } | { kind: "show"; entry: Entry };
+
+/**
+ * The commit the files column lists in place of the working-tree changes: its id and subject, and what has been read of its files.
+ * A ready state names the first parent the files are compared with (none for the root commit) and the count of every changed file, which can exceed the listed ones.
+ */
+export type CommitMode = {
+  sha: string;
+  subject: string;
+  state: { kind: "loading" } | { kind: "failed"; reason: string } | { kind: "ready"; merge: boolean; parent?: string; files: readonly CommitFile[]; total: number };
+};
+
+/** One row of the files column in the commit mode: the heading (with a note for a merge), the Back row, a changed file, or one line of text in place of the files. */
+export type CommitColumnRow =
+  | { kind: "commit-head"; key: string; title: string; note?: string }
+  | { kind: "back"; key: string }
+  | { kind: "commit-file"; key: string; file: CommitFile }
+  | { kind: "empty"; key: string; text: string };
+
+/** What a click on a commit mode row does: go back to the working-tree changes, or show a file's change in the commit. */
+export type CommitClick = { kind: "back" } | { kind: "show-file"; file: CommitFile };
+
+/** The selection key of a commit's file row: the path alone, since a commit lists a path once. */
+export const commitFileKey = (path: string): string => `commit-file:${path}`;
+
+/**
+ * The rows of the files column in the commit mode, in order: the heading, the Back row, then one row per changed file,
+ * or one line of text while the files load, when they could not be read and for a commit that changed no file.
+ *
+ * @param mode - The commit and what has been read of its files.
+ * @returns The column rows; every key is the same for the same row across builds.
+ */
+export function commitColumnRows({ sha, subject, state }: CommitMode): CommitColumnRow[] {
+  const head: CommitColumnRow = { kind: "commit-head", key: "commit-head", ...commitHeading({ id: sha, subject, merge: state.kind === "ready" && state.merge }) };
+  const rows: CommitColumnRow[] = [head, { kind: "back", key: "commit-back" }];
+  const text = (line: string): CommitColumnRow => ({ kind: "empty", key: "commit-message", text: line });
+  if (state.kind === "loading") return [...rows, text("Loading files…")];
+  if (state.kind === "failed") return [...rows, text(state.reason)];
+  if (state.files.length === 0) return [...rows, text("No files changed")];
+  return [...rows, ...state.files.map((file): CommitColumnRow => ({ kind: "commit-file", key: commitFileKey(file.path), file }))];
+}
+
+/**
+ * What a click on the commit mode row with `key` does.
+ *
+ * @param rows - The commit mode rows as drawn.
+ * @param key - The key the list reported.
+ * @returns Back for the Back row, the file to show for a file row, or none for the heading, a text row or a key no longer listed.
+ */
+export function commitClickOf(rows: readonly CommitColumnRow[], key: string): CommitClick | undefined {
+  const row = rows.find(r => r.key === key);
+  if (row?.kind === "back") return { kind: "back" };
+  if (row?.kind === "commit-file") return { kind: "show-file", file: row.file };
+  return undefined;
+}
 
 /** The popup menu a right-click on a row opens: the row it names and its items. */
 export type RowMenu = { target: MenuTarget; items: MenuItem[] };
@@ -80,9 +135,10 @@ export type SectionsData = {
   isFolded: (id: string) => boolean;
 };
 
-/** What a click on a sections row does: fold or unfold a header, switch to a branch, open a worktree, or ask for one more page. */
+/** What a click on a sections row does: fold or unfold a header, switch to a branch, list a commit's files, open a worktree, or ask for one more page. */
 export type SectionClick =
   | { kind: "toggle"; id: string }
+  | { kind: "show-commit"; sha: string; subject: string }
   | { kind: "pick"; branch: Branch }
   | { kind: "open-worktree"; worktree: Worktree }
   | { kind: "load-more"; list: "commits" | "graph" };
@@ -175,12 +231,14 @@ function graphRows({ commits, rows, width, pages }: SectionsData["graph"], isFol
  *
  * @param rows - The sections rows as drawn.
  * @param key - The key the list reported.
- * @returns The fold of a header, the branch to switch to, the worktree to open, the list to load more of, or none for a commit, graph or stash row, the not-shown line or a key no longer listed.
+ * @returns The fold of a header, the branch to switch to, the commit whose files to list (a commit row or a graph row, with the subject the row drew), the worktree to open, the list to load more of, or none for a stash row, the not-shown line or a key no longer listed.
  */
 export function sectionClickOf(rows: readonly SectionRow[], key: string): SectionClick | undefined {
   const row = rows.find(r => r.key === key);
   if (row?.kind === "header") return { kind: "toggle", id: row.id };
   if (row?.kind === "branch") return { kind: "pick", branch: row.branch };
+  if (row?.kind === "commit") return { kind: "show-commit", sha: row.commit.sha, subject: row.commit.subject };
+  if (row?.kind === "graph") return { kind: "show-commit", sha: row.row.commit.sha, subject: row.row.commit.subject };
   if (row?.kind === "worktree") return { kind: "open-worktree", worktree: row.worktree };
   if (row?.kind === "more") return { kind: "load-more", list: row.list };
   return undefined;

@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import * as lib from "./lib.js";
 import {
   parseStore,
@@ -1170,13 +1173,13 @@ test("window shared: the four window keys win over the main home's text", () => 
   assert.deepEqual([result.layout, result["workspaces.active"], result["workspaces.home"], result["workspaces.focus-first"]], ["Workspaces", "a", "/h", true]);
 });
 
-const planInput = { userHome: "/Users/x", mainHome: "/Users/x/.config/herdr-app", id: "acme", appHome: "/Users/x/.config/herdr-app", present: ["mods/editor", "mods/editor-files", "mods/editor-changes", "mods/editor-diff", "mods/auto-tabs", "layouts/.state", "themes", "keys.json", "settings.json"] };
+const planInput = { userHome: "/Users/x", mainHome: "/Users/x/.config/herdr-app", id: "acme", appHome: "/Users/x/.config/herdr-app", present: ["mods/editor", "mods/editor-files", "mods/editor-changes", "mods/editor-diff", "mods/editor-search", "mods/chat", "mods/chat-view", "mods/usage", "mods/auto-tabs", "layouts/.state", "themes", "keys.json", "settings.json"] };
 const WIN = "/Users/x/.config/herdr-app-windows/acme";
 const targetsOf = (step) => [step.paths, step.to, step.path].flat().filter((p) => typeof p === "string");
 
 test("open plan: checks the window is not running, makes folders, mirrors, writes shared state, then launches", () => {
   const plan = openPlan(planInput);
-  assert.deepEqual(plan.map((s) => s.kind), ["running", "folders", "removeFolders", "remove", ...Array(11).fill("mirror"), "shared", "launch"]);
+  assert.deepEqual(plan.map((s) => s.kind), ["running", "folders", "removeFolders", "remove", ...Array(15).fill("mirror"), "shared", "launch"]);
   assert.equal(plan[0].socket, `${WIN}/herdr-app.sock`);
   assert.deepEqual(plan.filter((s) => s.kind === "mirror").map((s) => [s.from, s.to, s.dir]), [
     ["/Users/x/.config/herdr-app/mods/workspaces", `${WIN}/mods/workspaces`, true],
@@ -1184,6 +1187,10 @@ test("open plan: checks the window is not running, makes folders, mirrors, write
     ["/Users/x/.config/herdr-app/mods/editor-files", `${WIN}/mods/editor-files`, true],
     ["/Users/x/.config/herdr-app/mods/editor-changes", `${WIN}/mods/editor-changes`, true],
     ["/Users/x/.config/herdr-app/mods/editor-diff", `${WIN}/mods/editor-diff`, true],
+    ["/Users/x/.config/herdr-app/mods/editor-search", `${WIN}/mods/editor-search`, true],
+    ["/Users/x/.config/herdr-app/mods/chat", `${WIN}/mods/chat`, true],
+    ["/Users/x/.config/herdr-app/mods/chat-view", `${WIN}/mods/chat-view`, true],
+    ["/Users/x/.config/herdr-app/mods/usage", `${WIN}/mods/usage`, true],
     ["/Users/x/.config/herdr-app/mods/auto-tabs", `${WIN}/mods/auto-tabs`, true],
     ["/Users/x/.config/herdr-app/layouts/Workspaces.json", `${WIN}/layouts/Workspaces.json`, false],
     ["/Users/x/.config/herdr-app/layouts/.state", `${WIN}/layouts/.state`, true],
@@ -1214,14 +1221,22 @@ test("open plan: the auto-tabs mod is mirrored as a folder only when present, an
   assert.ok(!OPTIONAL_WINDOW_SOURCES.includes("layouts/Workspaces.json"));
   const without = openPlan({ ...planInput, present: planInput.present.filter((p) => p !== "mods/auto-tabs") });
   assert.ok(!without.some((s) => s.to === `${WIN}/mods/auto-tabs`));
-  assert.equal(without.filter((s) => s.kind === "mirror").length, 10);
+  assert.equal(without.filter((s) => s.kind === "mirror").length, 14);
+});
+
+test("open plan: every mod the mirrored layout names is probed as optional, the editor's search, the chat's two and the usage mod included", () => {
+  for (const mod of ["mods/editor-search", "mods/chat", "mods/chat-view", "mods/usage"]) {
+    assert.ok(OPTIONAL_WINDOW_SOURCES.includes(mod), mod);
+    const without = openPlan({ ...planInput, present: planInput.present.filter((p) => p !== mod) });
+    assert.ok(!without.some((s) => s.to === `${WIN}/${mod}`), mod);
+  }
 });
 
 test("open plan: the layout clicks folder is optional and only listed when present", () => {
   assert.ok(OPTIONAL_WINDOW_SOURCES.includes("layouts/.state"));
   const without = openPlan({ ...planInput, present: planInput.present.filter((p) => p !== "layouts/.state") });
   assert.ok(!without.some((s) => s.to === `${WIN}/layouts/.state`));
-  assert.equal(without.filter((s) => s.kind === "mirror").length, 10);
+  assert.equal(without.filter((s) => s.kind === "mirror").length, 14);
 });
 
 test("open plan: the earlier lower-case layout file is removed before the mirror copies the new one", () => {
@@ -1715,12 +1730,20 @@ test("folder space local: malformed machines", () => {
   assert.equal(newSpaceIsLocal(cores, "base", [{ target: "sh -c" }, null, "x"]), false);
 });
 
-test("spaces new menu: the folder item shows only for a core that runs on this computer", () => {
-  const rows = (p) => menuItems(p, null, cores, "base", []).map((i) => i.slice(0, 3));
-  const plain = ["New space", "space.new", { machine: "base-digital" }];
-  assert.deepEqual(rows({ tab: "spaces-new", local: true }), [plain, ["New space from folder…", "workspaces.new-space-from-folder", {}]]);
-  assert.deepEqual(rows({ tab: "spaces-new", local: false }), [plain]);
-  assert.deepEqual(rows({ tab: "spaces-new" }), [plain]);
+test("spaces new menu: the folder item shows for a core on this computer and for an ssh core, never for a workspace with no core", () => {
+  const rows = (activeId) => menuItems({ tab: "spaces-new" }, null, cores, activeId, []).map((i) => i.slice(0, 3));
+  const folder = ["New space from folder…", "workspaces.new-space-from-folder", {}];
+  assert.deepEqual(rows("base"), [["New space", "space.new", { machine: "base-digital" }], folder]);
+  assert.deepEqual(rows("argon"), [["New space", "space.new", { machine: "planet-argon" }], folder]);
+  assert.deepEqual(rows(undefined), [["New space", "space.new", {}], folder]);
+  assert.deepEqual(rows("free"), [["New space", "space.new", {}]]);
+});
+
+test("spaces new menu: the folder item count the popup is sized for", () => {
+  assert.equal(lib.newSpaceOffersFolder(cores, "base"), true);
+  assert.equal(lib.newSpaceOffersFolder(cores, "argon"), true);
+  assert.equal(lib.newSpaceOffersFolder(cores, undefined), true);
+  assert.equal(lib.newSpaceOffersFolder(cores, "free"), false);
 });
 
 test("folder space local: a core target other than exactly sh -c is not this computer", () => {
@@ -1741,4 +1764,385 @@ test("menu icon: the new space from folder command shows the folder-plus icon", 
 
 test("folder picker button: the confirm button reads Create space", () => {
   assert.equal(lib.FOLDER_PICKER_BUTTON, "Create space");
+});
+
+const folderListRun = (folder, hidden, cwd) => {
+  const [flag, script, ...rest] = lib.folderListArgs(folder, hidden);
+  return spawnSync("sh", [flag, script, ...rest], { cwd, encoding: "utf8" });
+};
+
+test("folder list arguments: the folder is one positional argument and never part of the script", () => {
+  assert.deepEqual(lib.folderListArgs("~", false), ["-c", lib.FOLDER_LIST_SCRIPT, "sh", "~", "0"]);
+  assert.deepEqual(lib.folderListArgs("~", true), ["-c", lib.FOLDER_LIST_SCRIPT, "sh", "~", "1"]);
+  for (const folder of ["~", "/a b", "x'y\"z", "$(id)", "-dash", "a\nb"]) {
+    const args = lib.folderListArgs(folder, false);
+    assert.deepEqual(args, ["-c", lib.FOLDER_LIST_SCRIPT, "sh", folder, "0"]);
+    if (folder !== "~") assert.equal(lib.FOLDER_LIST_SCRIPT.includes(folder), false);
+  }
+});
+
+test("folder list script: lists the folders of a real directory, marks a git one and keeps odd names exact", () => {
+  const root = mkdtempSync(join(tmpdir(), "folder-list-"));
+  try {
+    const names = ["plain", "sp ace", "q'uote", 'dq"x', "dol$HOME", "-dash", "nl\nx", "Beta", "alpha"];
+    for (const name of names) mkdirSync(join(root, name));
+    mkdirSync(join(root, "repo", ".git"), { recursive: true });
+    mkdirSync(join(root, ".hid"));
+    writeFileSync(join(root, "file.txt"), "x");
+    const shown = folderListRun(root, false, tmpdir());
+    assert.equal(shown.status, 0);
+    const parsed = lib.parseFolderList(shown.stdout);
+    assert.equal(parsed.folder, realpathSync(root));
+    assert.deepEqual(parsed.rows.map((r) => r.name), ["-dash", "alpha", "Beta", "dol$HOME", 'dq"x', "nl\nx", "plain", "q'uote", "repo", "sp ace"]);
+    assert.deepEqual(parsed.rows.filter((r) => r.git).map((r) => r.name), ["repo"]);
+    const withHidden = lib.parseFolderList(folderListRun(root, true, tmpdir()).stdout);
+    assert.equal(withHidden.rows.some((r) => r.name === ".hid"), true);
+    assert.equal(parsed.rows.some((r) => r.name === ".hid"), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("folder list script: a folder named like an option or a command is only a folder", () => {
+  const root = mkdtempSync(join(tmpdir(), "folder-list-"));
+  try {
+    mkdirSync(join(root, "-dash"));
+    mkdirSync(join(root, "$(touch pwned)"));
+    mkdirSync(join(root, "inner"));
+    writeFileSync(join(root, "inner", "keep"), "");
+    const dash = folderListRun("-dash", false, root);
+    assert.equal(dash.status, 0);
+    assert.equal(lib.parseFolderList(dash.stdout).folder, realpathSync(join(root, "-dash")));
+    const dollar = folderListRun("$(touch pwned)", false, root);
+    assert.equal(dollar.status, 0);
+    assert.equal(existsSync(join(root, "pwned")), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("folder list script: a path that is not a folder exits 3 and lists nothing", () => {
+  const root = mkdtempSync(join(tmpdir(), "folder-list-"));
+  try {
+    writeFileSync(join(root, "file.txt"), "x");
+    for (const target of [join(root, "file.txt"), join(root, "missing")]) {
+      const out = folderListRun(target, false, tmpdir());
+      assert.equal(out.status, 3);
+      assert.equal(out.stdout, "");
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("folder list script: ~ is the home folder and ~/name is a folder under it", () => {
+  const home = mkdtempSync(join(tmpdir(), "folder-home-"));
+  try {
+    mkdirSync(join(home, "work"));
+    const run = (folder) => spawnSync("sh", lib.folderListArgs(folder, false), { env: { ...process.env, HOME: home }, encoding: "utf8" });
+    assert.equal(lib.parseFolderList(run("~").stdout).folder, realpathSync(home));
+    assert.equal(lib.parseFolderList(run("~/work").stdout).folder, realpathSync(join(home, "work")));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+const record = (...parts) => parts.join("\0");
+
+test("folder list parse: the first record is the folder and each next one a marked child", () => {
+  assert.deepEqual(lib.parseFolderList(record("/srv", "-a", "gb", "")), { folder: "/srv", rows: [{ name: "a", git: false }, { name: "b", git: true }], more: 0 });
+  assert.deepEqual(lib.parseFolderList(record("/srv", "-a", "gb")), { folder: "/srv", rows: [{ name: "a", git: false }, { name: "b", git: true }], more: 0 });
+});
+
+test("folder list parse: names with spaces, quotes, a dollar, a leading dash and a newline come back exactly", () => {
+  const names = ["sp ace", "q'uote", 'dq"x', "dol$HOME", "-dash", "nl\nx", "g-leading"];
+  const parsed = lib.parseFolderList(record("/a b", ...names.map((n) => `-${n}`), ""));
+  assert.equal(parsed.folder, "/a b");
+  assert.deepEqual(parsed.rows.map((r) => r.name).sort(), [...names].sort());
+});
+
+test("folder list parse: an empty listing is the folder and no rows", () => {
+  assert.deepEqual(lib.parseFolderList("/srv\0"), { folder: "/srv", rows: [], more: 0 });
+  assert.deepEqual(lib.parseFolderList("/srv"), { folder: "/srv", rows: [], more: 0 });
+});
+
+test("folder list parse: rows sort by name ignoring case", () => {
+  const parsed = lib.parseFolderList(record("/", "-b", "-A", "-c", "-D", "-e", ""));
+  assert.deepEqual(parsed.rows.map((r) => r.name), ["A", "b", "c", "D", "e"]);
+});
+
+test("folder list parse: more than 2,000 child folders shows the first 2,000 and counts the rest", () => {
+  const listing = (n) => lib.parseFolderList(record("/big", ...Array.from({ length: n }, (_, i) => `-d${String(i).padStart(5, "0")}`), ""));
+  assert.equal(listing(1999).rows.length, 1999);
+  assert.equal(listing(1999).more, 0);
+  assert.equal(listing(2000).rows.length, 2000);
+  assert.equal(listing(2000).more, 0);
+  const over = listing(2001);
+  assert.equal(over.rows.length, 2000);
+  assert.equal(over.more, 1);
+  assert.equal(over.rows[0].name, "d00000");
+  assert.equal(lib.folderMoreLine(1), "and 1 more; type a path to narrow");
+  assert.equal(lib.folderMoreLine(1234), "and 1234 more; type a path to narrow");
+});
+
+test("folder list message: not a folder, no answer, another failure, and success", () => {
+  assert.equal(lib.folderListMessage({ code: 3, stdout: "", stderr: "" }, "remote", "/etc/hostname"), "Not a folder on remote: /etc/hostname");
+  assert.equal(lib.folderListMessage(new Error("`herdr.exec`: sh took longer than 10 s on remote and was stopped"), "remote", "~"), "remote did not answer");
+  assert.equal(lib.folderListMessage({ code: 255, stdout: "", stderr: "ssh: connect failed" }, "remote", "/srv"), "Could not list /srv on remote");
+  assert.equal(lib.folderListMessage({ code: 0, stdout: "/srv\0", stderr: "" }, "remote", "/srv"), undefined);
+});
+
+test("folder list parent: the folder above a path, absent at the root", () => {
+  assert.equal(lib.folderParent("/a/b"), "/a");
+  assert.equal(lib.folderParent("/a"), "/");
+  assert.equal(lib.folderParent("/"), undefined);
+});
+
+test("folder list child: a name under a folder, with no doubled slash at the root", () => {
+  assert.equal(lib.folderChild("/a", "b c"), "/a/b c");
+  assert.equal(lib.folderChild("/", "b"), "/b");
+});
+
+const onScreen = { typed: "/srv/app", folder: "/srv/app", selected: undefined, pending: false, failed: false };
+
+test("folder to create: nothing selected makes the space in the folder on screen", () => {
+  assert.equal(lib.folderToCreate(onScreen), "/srv/app");
+  assert.equal(lib.folderToCreate({ ...onScreen, typed: "  /srv/app  " }), "/srv/app");
+});
+
+test("folder to create: a selected row makes the space in that child folder, the up row in the folder above", () => {
+  assert.equal(lib.folderToCreate({ ...onScreen, selected: { name: "web app" } }), "/srv/app/web app");
+  assert.equal(lib.folderToCreate({ ...onScreen, selected: { up: true } }), "/srv");
+  assert.equal(lib.folderToCreate({ ...onScreen, folder: "/", typed: "/", selected: { name: "etc" } }), "/etc");
+});
+
+test("folder to create: text typed but not listed gives no folder, with or without a selected row", () => {
+  assert.equal(lib.folderToCreate({ ...onScreen, typed: "/srv/ap" }), undefined);
+  assert.equal(lib.folderToCreate({ ...onScreen, typed: "~", selected: { name: "x" } }), undefined);
+  assert.equal(lib.folderToCreate({ ...onScreen, typed: "/srv/app/" }), undefined);
+});
+
+test("folder to create: a pending listing, a failed one or no listing yet gives no folder", () => {
+  assert.equal(lib.folderToCreate({ ...onScreen, pending: true }), undefined);
+  assert.equal(lib.folderToCreate({ ...onScreen, failed: true }), undefined);
+  assert.equal(lib.folderToCreate({ ...onScreen, folder: undefined }), undefined);
+});
+
+test("elapsed text: seconds, then minutes, then hours with leftover minutes", () => {
+  const at = 1_000_000;
+  const after = (seconds) => lib.elapsedText(at, at + seconds * 1000);
+  assert.equal(after(0), "0s");
+  assert.equal(after(59), "59s");
+  assert.equal(after(60), "1m");
+  assert.equal(after(3599), "59m");
+  assert.equal(after(3600), "1h");
+  assert.equal(after(3900), "1h 5m");
+});
+
+test("elapsed text: a missing or future stamp gives no time", () => {
+  assert.equal(lib.elapsedText(undefined, 5000), "");
+  assert.equal(lib.elapsedText(null, 5000), "");
+  assert.equal(lib.elapsedText(0, 5000), "");
+  assert.equal(lib.elapsedText(-1, 5000), "");
+  assert.equal(lib.elapsedText(6000, 5000), "");
+});
+
+test("monogram: the first letters of up to two words, a lone letter for one, a question mark for none", () => {
+  assert.equal(lib.monogram("herdr workspaces"), "HW");
+  assert.equal(lib.monogram("api"), "A");
+  assert.equal(lib.monogram(""), "?");
+  assert.equal(lib.monogram(undefined), "?");
+  assert.equal(lib.monogram("a b c"), "AB");
+});
+
+test("monogram: a leading emoji or space is skipped", () => {
+  assert.equal(lib.monogram("🚀 api"), "A");
+  assert.equal(lib.monogram("  api"), "A");
+  assert.equal(lib.monogram("🚀 herdr workspaces"), "HW");
+});
+
+test("monogram: a word with no letter or digit is not counted, and each word's leading symbols are skipped", () => {
+  assert.equal(lib.monogram("herdr - main"), "HM");
+  assert.equal(lib.monogram("web 🚀"), "W");
+  assert.equal(lib.monogram("api-v2 (old)"), "AO");
+});
+
+test("monogram: a name with no letter or digit shows its first visible character, a space before it skipped", () => {
+  assert.equal(lib.monogram("~"), "~");
+  assert.equal(lib.monogram("  ~"), "~");
+  assert.equal(lib.monogram("- + *"), "-");
+  assert.equal(lib.monogram("~ ~"), "~");
+});
+
+test("monogram: a name with a letter or digit after leading symbols keeps the letters rule", () => {
+  assert.equal(lib.monogram("  ~/x"), "X");
+  assert.equal(lib.monogram("~/herdr workspaces"), "HW");
+});
+
+test("monogram: an empty name or one of only spaces is still a question mark", () => {
+  assert.equal(lib.monogram(""), "?");
+  assert.equal(lib.monogram("   "), "?");
+  assert.equal(lib.monogram("\t\n"), "?");
+  assert.equal(lib.monogram(null), "?");
+});
+
+test("monogram: an emoji as the whole name shows as one whole character, never half a surrogate pair", () => {
+  assert.equal(lib.monogram("🚀"), "🚀");
+  assert.equal(lib.monogram("🚀🚀"), "🚀");
+  assert.equal(lib.monogram(" 🚀 "), "🚀");
+  assert.equal(lib.monogram("👨‍👩‍👧"), "👨‍👩‍👧");
+  assert.equal(lib.monogram("🇧🇷"), "🇧🇷");
+});
+
+test("status look: each status has its icon, theme key and label, and an unknown one looks idle", () => {
+  assert.deepEqual(lib.statusLook("blocked"), { icon: "circle-alert", color: "blocked", label: "Needs you" });
+  assert.deepEqual(lib.statusLook("working"), { icon: "loader-circle", color: "accent", label: "Working" });
+  assert.deepEqual(lib.statusLook("done"), { icon: "circle-check", color: "done", label: "Done" });
+  assert.deepEqual(lib.statusLook("idle"), { icon: "circle", color: "muted", label: "Idle" });
+  assert.deepEqual(lib.statusLook("unknown"), lib.statusLook("idle"));
+  assert.deepEqual(lib.statusLook(undefined), lib.statusLook("idle"));
+});
+
+test("card title: the tab's detail first, else the agent's own title without its leading symbol, else none", () => {
+  assert.equal(lib.cardTitle("fix login", "✳ Other"), "fix login");
+  assert.equal(lib.cardTitle(null, "✳ Fix the login"), "Fix the login");
+  assert.equal(lib.cardTitle("", "  Fix the login "), "Fix the login");
+  assert.equal(lib.cardTitle(null, ""), "");
+  assert.equal(lib.cardTitle(undefined, undefined), "");
+});
+
+test("card style: the shared value picks orb or activity, and a missing, null or unknown value is orb", () => {
+  assert.equal(lib.cardStyleOf("orb"), "orb");
+  assert.equal(lib.cardStyleOf("activity"), "activity");
+  assert.equal(lib.cardStyleOf(undefined), "orb");
+  assert.equal(lib.cardStyleOf(null), "orb");
+  assert.equal(lib.cardStyleOf("other"), "orb");
+});
+
+test("card styles: the menu lists orb first, then activity, each with its label", () => {
+  assert.deepEqual(lib.CARD_STYLES.map((style) => style.id), ["orb", "activity"]);
+  assert.deepEqual(lib.CARD_STYLES.map((style) => style.label), ["Orb and live line", "Activity cards"]);
+});
+
+test("live line: the agent's own title first, else the tab's detail, else the status word", () => {
+  assert.equal(lib.liveLine("✳ Fixing the tests", "fix login", "working"), "✳ Fixing the tests");
+  assert.equal(lib.liveLine("", "fix login", "working"), "fix login");
+  assert.equal(lib.liveLine(undefined, "fix login", "blocked"), "fix login");
+  assert.equal(lib.liveLine("", null, "working"), "Working");
+  assert.equal(lib.liveLine(undefined, undefined, "blocked"), "Needs you");
+  assert.equal(lib.liveLine(null, "", "done"), "Done");
+});
+
+test("live line: a title or detail of only spaces counts as missing, and a kept one loses its edge spaces", () => {
+  assert.equal(lib.liveLine("   ", "fix login", "working"), "fix login");
+  assert.equal(lib.liveLine("   ", "  ", "idle"), "Idle");
+  assert.equal(lib.liveLine("  Fixing  ", "fix login", "working"), "Fixing");
+});
+
+test("live line: text equal to the title line shown above it, leading symbols aside, gives the status word instead", () => {
+  assert.equal(lib.liveLine("✳ Fixing the tests", "", "working", "Fixing the tests"), "Working");
+  assert.equal(lib.liveLine("Claude Code", "", "blocked", "Claude Code"), "Needs you");
+  assert.equal(lib.liveLine("", "fix login", "done", "fix login"), "Done");
+  assert.equal(lib.liveLine("✳ Fixing the tests", "fix login", "working", "fix login"), "✳ Fixing the tests");
+  assert.equal(lib.liveLine("Claude Code", "", "working", ""), "Claude Code");
+});
+
+test("card footer: this computer is 'default' with the monitor icon, another machine its name with the server icon", () => {
+  assert.deepEqual(lib.cardFooter("t1", "main"), { machine: { icon: "monitor", name: "default" }, branch: "main" });
+  assert.deepEqual(lib.cardFooter("build-box/t7", "feat/x"), { machine: { icon: "server", name: "build-box" }, branch: "feat/x" });
+});
+
+test("card footer: a missing or empty branch leaves no branch part", () => {
+  assert.equal(lib.cardFooter("t1", null).branch, null);
+  assert.equal(lib.cardFooter("t1", undefined).branch, null);
+  assert.equal(lib.cardFooter("t1", "").branch, null);
+});
+
+test("card detail line: space, machine and branch joined with a middle dot, a missing part leaving no separator", () => {
+  assert.equal(lib.cardDetailLine("Acme", "t1", "main"), "Acme · default · main");
+  assert.equal(lib.cardDetailLine("Acme", "box/t1", "main"), "Acme · box · main");
+  assert.equal(lib.cardDetailLine("Acme", "t1", null), "Acme · default");
+  assert.equal(lib.cardDetailLine("", "t1", "main"), "default · main");
+  assert.equal(lib.cardDetailLine(undefined, "t1", undefined), "default");
+});
+
+test("badge fill: a stored hue name is its strong color, a hex stays, a theme key is the theme's color", () => {
+  const theme = { accent: "#123456", ansi7: "#abcdef" };
+  assert.equal(lib.badgeFill("ansi4", theme), lib.WORKSPACE_COLORS.ansi4);
+  assert.equal(lib.badgeFill("#ff0000", theme), "#ff0000");
+  assert.equal(lib.badgeFill("ansi7", theme), "#abcdef");
+});
+
+test("badge fill: no stored color, or a name that is neither a hue nor a theme key, is the Spaces list's default hue", () => {
+  const theme = { accent: "#123456" };
+  assert.equal(lib.badgeFill(undefined, theme), "#22a99a");
+  assert.equal(lib.badgeFill("", theme), "#22a99a");
+  assert.equal(lib.badgeFill("no-such-color", theme), "#22a99a");
+});
+
+const repoGit = (over = {}) => ({ name: "web", branch: "feat/cards", ahead: 0, behind: 0, repo: '[null,"/root/web/.git"]', linked: false, ...over });
+const coreList = [{ name: "base-digital", target: "sh -c" }, { name: "vps", target: "ssh vps" }];
+
+test("space card footer: a space of this computer shows the monitor icon alone, This computer in its tooltip", () => {
+  const here = { label: "This computer", icon: "monitor", here: true };
+  assert.deepEqual(lib.spaceCardFooter({ name: "web", machine: null }, { folder: "/root/web" }).machine, here);
+  assert.deepEqual(lib.spaceCardFooter({ name: "web" }, { folder: "/root/web", machines: coreList }).machine, here);
+});
+
+test("space card footer: a space on a core run on this computer by sh -c shows the monitor icon and the core's name", () => {
+  assert.deepEqual(lib.spaceCardFooter({ name: "web", machine: "base-digital" }, { machines: coreList }).machine, { label: "base-digital", icon: "monitor", here: false });
+});
+
+test("space card footer: a space on another machine shows the server icon and the machine's name, listed or not", () => {
+  const vps = { label: "vps", icon: "server", here: false };
+  assert.deepEqual(lib.spaceCardFooter({ name: "web", machine: "vps" }, { machines: coreList }).machine, vps);
+  assert.deepEqual(lib.spaceCardFooter({ name: "web", machine: "vps" }, {}).machine, vps);
+});
+
+test("space card footer: the folder is the base name of the space's place, a trailing slash ignored", () => {
+  assert.equal(lib.spaceCardFooter({ name: "web" }, { folder: "/root/work/web" }).folder, "web");
+  assert.equal(lib.spaceCardFooter({ name: "web" }, { folder: "/root/work/web//" }).folder, "web");
+});
+
+test("space card footer: a space with no folder, or at the root, has no folder part", () => {
+  for (const folder of [undefined, "", "/"]) assert.equal(lib.spaceCardFooter({ name: "web" }, { folder }).folder, undefined);
+});
+
+test("space card footer: main and master show as any other branch", () => {
+  assert.equal(lib.spaceCardFooter({ name: "web" }, { git: repoGit({ branch: "main" }) }).branch, "main");
+  assert.equal(lib.spaceCardFooter({ name: "web" }, { git: repoGit({ branch: "master" }) }).branch, "master");
+  assert.equal(lib.spaceCardFooter({ name: "web" }, { git: repoGit() }).branch, "feat/cards");
+});
+
+test("space card footer: a clean branch shows no counts; 2 ahead and 1 behind both; 0 ahead and 3 behind only the behind", () => {
+  const counts = (over) => {
+    const { ahead, behind } = lib.spaceCardFooter({ name: "web" }, { git: repoGit(over) });
+    return [ahead, behind];
+  };
+  assert.deepEqual(counts({}), [0, 0]);
+  assert.deepEqual(counts({ ahead: 2, behind: 1 }), [2, 1]);
+  assert.deepEqual(counts({ ahead: 0, behind: 3 }), [0, 3]);
+  assert.deepEqual(counts({ ahead: 4, behind: 0 }), [4, 0]);
+});
+
+test("space card footer: a folder that is no repo, or whose git is not read yet, has the folder alone", () => {
+  for (const git of [null, undefined]) {
+    const footer = lib.spaceCardFooter({ name: "docs" }, { git, folder: "/root/docs" });
+    assert.deepEqual([footer.branch, footer.ahead, footer.behind, footer.place], [undefined, 0, 0, "docs"]);
+  }
+});
+
+test("space card footer: a detached head reads detached, as git status reports it or with no branch at all", () => {
+  assert.equal(lib.spaceCardFooter({ name: "web" }, { git: repoGit({ branch: "(detached)" }) }).branch, "detached");
+  assert.equal(lib.spaceCardFooter({ name: "web" }, { git: repoGit({ branch: null }) }).branch, "detached");
+});
+
+test("space card footer: folder and branch are one text joined with a middle dot, so a long pair is cut at its end, the branch first", () => {
+  const long = "feature/a-very-long-branch-name-that-does-not-fit-the-card";
+  assert.equal(lib.spaceCardFooter({ name: "web" }, { git: repoGit({ branch: long }), folder: "/root/web" }).place, `web · ${long}`);
+  assert.equal(lib.spaceCardFooter({ name: "web" }, { git: repoGit(), folder: "" }).place, "feat/cards");
+});
+
+test("space card footer: the badge letters are the monogram of the space's name, as its agents' cards show", () => {
+  for (const name of ["herdr workspaces", "api", "🚀 api", "~", "🚀", ""]) assert.equal(lib.spaceCardFooter({ name }, {}).badge, lib.monogram(name));
 });

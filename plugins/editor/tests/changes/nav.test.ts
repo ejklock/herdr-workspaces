@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { currentBlock, stepsOf, stops, step, clampCursor, editorTarget, wrapsLines, rulerMarks, isNewFile, openLabel } from "../../src/changes/nav.ts";
+import { currentBlock, stepsOf, stops, step, clampCursor, editorTarget, wrapsLines, rulerMarks, isNewFile, openLabel, openButtonLabel } from "../../src/changes/nav.ts";
 import type { DisplayRow } from "../../src/changes/rows.ts";
 import type { Row } from "../../src/changes/diff.ts";
 
@@ -184,5 +184,16 @@ describe("open button label", () => {
     assert.equal(openLabel("docs/.md"), "Open in editor");
     assert.equal(openLabel("docs\\.md"), "Open in editor");
     assert.equal(openLabel(""), "Open in editor");
+  });
+});
+
+describe("open button tooltip", () => {
+  it("says it opens the current file for a diff of a commit, a Markdown file included", () => {
+    assert.equal(openButtonLabel("src/a.ts", true), "Open the current file");
+    assert.equal(openButtonLabel("docs/a.md", true), "Open the current file");
+  });
+  it("keeps the open label for a working-tree diff", () => {
+    assert.equal(openButtonLabel("docs/a.md", false), "Open preview");
+    assert.equal(openButtonLabel("src/a.ts", false), "Open in editor");
   });
 });

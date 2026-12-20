@@ -1,8 +1,10 @@
 import { DEFAULT_SEARCH_OPTIONS } from "./rg-args.ts";
 import type { SearchOptions, SearchQuery } from "./rg-args.ts";
-import type { LineMatch } from "./rg-parser.ts";
+import type { LineMatch, RangePair } from "./rg-parser.ts";
 import type { FileMatches, SearchOutcome } from "./run.ts";
 import type { FileToShow } from "../kernel/diff-pane.ts";
+import type { ReplaceQuery } from "../kernel/view-targets.ts";
+import type { FileToReplace } from "./replace-run.ts";
 
 /** What the panel shows: a search's outcome, or that the focused space has no folder to search. */
 export type Shown = SearchOutcome | { kind: "no-folder" };
@@ -23,6 +25,20 @@ export type PanelRow =
 
 /** What a click does: fold or unfold a file, or show a file at a range. */
 export type Click = { kind: "toggle"; path: string } | { kind: "show"; target: FileToShow };
+
+/** Replace parameters passed to `RowsCache.click` when replace mode is open. */
+export type ReplacePreview = { query: ReplaceQuery; replace: string; preserveCase: boolean };
+
+/** Occurrence and file totals across a search outcome. */
+export type ResultCounts = { occurrences: number; files: number };
+
+/** Converts panel inputs into the kernel's `ReplaceQuery` shape. */
+export const replaceQueryOf = (inputs: SearchInputs): ReplaceQuery => ({
+  pattern: inputs.pattern,
+  isRegExp: inputs.regex,
+  isCaseSensitive: inputs.matchCase,
+  isWordMatch: inputs.wholeWord,
+});
 
 /** The comma-separated globs of a field: trimmed, empty entries dropped. */
 function globsOf(field: string): string[] {
@@ -84,11 +100,11 @@ function previewOf(match: LineMatch): { text: string; marks: { start: number; en
   return { text, marks };
 }
 
-/** What the rows hold of one file: its matches made into rows so far, their submatches, and where its file row sits. */
-type FileState = { path: string; file: FileMatches; seen: number; count: number; fileRow: number };
+/** What the rows hold of one file: its matches made into rows so far, their submatches, their pairs, and where its file row sits. */
+type FileState = { path: string; file: FileMatches; seen: number; count: number; fileRow: number; pairs: RangePair[] };
 
-/** What a row's key stands for: a file to fold (no match), or a match of a file. */
-type Found = { path: string; match: LineMatch | undefined };
+/** What a row's key stands for: a file to fold (no match), or a match of a file with its first range index in that file. */
+type Found = { path: string; state: FileState; match: LineMatch | undefined; focus: number };
 
 /**
  * The rows of a search's results, kept between renders. The same inputs give the same array. Results that grew since the
@@ -130,15 +146,66 @@ export class RowsCache {
    *
    * @param {string} key - The key of the clicked row.
    * @param {{ root: string; on: string | null }} place - The folder searched and its machine, null for this one.
+   * @param {ReplacePreview} [preview] - Replace parameters when replace mode is open.
    * @returns {Click | undefined} The click's effect, or undefined for a key no row has.
    */
-  click(key: string, place: { root: string; on: string | null }): Click | undefined {
+  click(key: string, place: { root: string; on: string | null }, preview?: ReplacePreview): Click | undefined {
     const found = this.found.get(key);
     if (found === undefined) return undefined;
     if (found.match === undefined) return { kind: "toggle", path: found.path };
     const range = found.match.ranges[0]?.source;
     if (range === undefined) return undefined;
-    return { kind: "show", target: { kind: "at", root: place.root, path: found.path, on: place.on, line: range.startLine, column: range.startColumn, endLine: range.endLine, endColumn: range.endColumn } };
+    const root = place.root === "" ? "" : (place.root.replace(/\/+$/, "") || "/");
+    if (preview !== undefined) {
+      return {
+        kind: "show",
+        target: {
+          kind: "replace",
+          root,
+          path: found.path,
+          on: place.on,
+          query: preview.query,
+          replace: preview.replace,
+          preserveCase: preview.preserveCase,
+          matches: found.state.pairs.map(p => p.source),
+          texts: found.state.pairs.map(p => p.text),
+          focus: found.focus,
+        },
+      };
+    }
+    return { kind: "show", target: { kind: "at", root, path: found.path, on: place.on, line: range.startLine, column: range.startColumn, endLine: range.endLine, endColumn: range.endColumn } };
+  }
+
+  /** Whether `key` refers to a row in the current results, and what kind of row it is. */
+  rowKind(key: string): "file" | "match" | undefined {
+    const found = this.found.get(key);
+    if (found === undefined) return undefined;
+    return found.match === undefined ? "file" : "match";
+  }
+
+  /** Target covering every submatch of one `LineMatch` row, or undefined for a file or missing key. */
+  matchTarget(key: string): FileToReplace | undefined {
+    const found = this.found.get(key);
+    if (found?.match === undefined || found.match.ranges.length === 0) return undefined;
+    return { fullPath: found.state.file.path, path: found.path, ranges: found.match.ranges };
+  }
+
+  /** Target covering every submatch in the file of a file or match row key, or undefined if missing. */
+  fileTarget(key: string): FileToReplace | undefined {
+    const found = this.found.get(key);
+    if (found === undefined || found.state.pairs.length === 0) return undefined;
+    return { fullPath: found.state.file.path, path: found.path, ranges: found.state.pairs };
+  }
+
+  /** Replace targets for every file in the current results, in display order. */
+  allTargets(): FileToReplace[] {
+    return this.files.filter(state => state.pairs.length > 0).map(state => ({ fullPath: state.file.path, path: state.path, ranges: state.pairs }));
+  }
+
+  /** Total submatch occurrences and file count across the current results. */
+  totals(): ResultCounts {
+    const occurrences = this.files.reduce((sum, state) => sum + state.count, 0);
+    return { occurrences, files: this.files.length };
   }
 
   private reset(): void {
@@ -160,13 +227,13 @@ export class RowsCache {
     const edit = (): PanelRow[] => (rows ??= this.list.slice());
     for (let index = Math.max(this.files.length - 1, 0); index < files.length; index++) {
       const file = files[index]!;
-      const state = this.files[index] ?? { path: file.path.startsWith(prefix) ? file.path.slice(prefix.length) : file.path, file, seen: 0, count: 0, fileRow: -1 };
+      const state = this.files[index] ?? { path: file.path.startsWith(prefix) ? file.path.slice(prefix.length) : file.path, file, seen: 0, count: 0, fileRow: -1, pairs: [] };
       if (state.fileRow >= 0 && state.seen === file.matches.length) continue;
       const folded = collapsed.has(state.path);
       const added = this.newMatches(state, file, folded);
       const fileRow: PanelRow = { kind: "file", key: `file:${state.path}`, path: state.path, count: state.count, collapsed: folded };
       if (state.fileRow < 0) {
-        this.found.set(fileRow.key, { path: state.path, match: undefined });
+        this.found.set(fileRow.key, { path: state.path, state, match: undefined, focus: 0 });
         this.files.push(state);
         state.fileRow = edit().push(fileRow) - 1;
       } else edit()[state.fileRow] = fileRow;
@@ -188,7 +255,8 @@ export class RowsCache {
     for (let at = state.seen; at < file.matches.length; at++) {
       const match = file.matches[at]!;
       const key = `match:${state.path}:${at}`;
-      this.found.set(key, { path: state.path, match });
+      this.found.set(key, { path: state.path, state, match, focus: state.count });
+      state.pairs.push(...match.ranges);
       state.count += match.ranges.length;
       if (!folded) added.push({ kind: "match", key, line: (match.ranges[0]?.source.startLine ?? 0) + 1, ...previewOf(match) });
     }
@@ -261,8 +329,36 @@ export function toggled(collapsed: ReadonlySet<string>, path: string): Set<strin
  * @param {{ root: string; on: string | null }} place - The folder searched and its machine, null for this one.
  * @returns {Click | undefined} The click's effect, or undefined for a key no row has.
  */
-export function clickOf(outcome: Shown | undefined, key: string, place: { root: string; on: string | null }): Click | undefined {
+export function clickOf(outcome: Shown | undefined, key: string, place: { root: string; on: string | null }, preview?: ReplacePreview): Click | undefined {
   const cache = new RowsCache();
   cache.rows(outcome, place.root, new Set());
-  return cache.click(key, place);
+  return cache.click(key, place, preview);
+}
+
+function cacheOf(outcome: Shown | undefined, folder: string): RowsCache {
+  const cache = new RowsCache();
+  cache.rows(outcome, folder, new Set());
+  return cache;
+}
+
+/** Extracts the `FileToReplace` target for one `LineMatch` row key. */
+export function matchTargetOf(outcome: Shown | undefined, folder: string, key: string): FileToReplace | undefined {
+  return cacheOf(outcome, folder).matchTarget(key);
+}
+
+/** Extracts the `FileToReplace` target for the file of a file or match row key. */
+export function fileTargetOf(outcome: Shown | undefined, folder: string, key: string): FileToReplace | undefined {
+  return cacheOf(outcome, folder).fileTarget(key);
+}
+
+/** Extracts `FileToReplace` targets for every file in `outcome`. */
+export function allTargetsOf(outcome: Shown | undefined, folder: string): FileToReplace[] {
+  return cacheOf(outcome, folder).allTargets();
+}
+
+/** Counts total submatch occurrences and files in `outcome`. */
+export function countsOf(outcome: Shown | undefined): ResultCounts {
+  if (outcome?.kind !== "results") return { occurrences: 0, files: 0 };
+  const occurrences = outcome.files.reduce((sum, file) => sum + resultsIn(file.matches), 0);
+  return { occurrences, files: outcome.files.length };
 }

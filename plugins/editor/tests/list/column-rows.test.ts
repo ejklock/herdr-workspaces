@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { clickOf, filesColumnRows, menuOf, sectionClickOf, sectionMenuOf, sectionsColumnRows, selectionKey, type ColumnRow, type SectionRow } from "../../src/list/column-rows.ts";
+import { clickOf, commitClickOf, commitColumnRows, filesColumnRows, menuOf, sectionClickOf, sectionMenuOf, sectionsColumnRows, selectionKey, type ColumnRow, type CommitColumnRow, type CommitMode, type SectionRow } from "../../src/list/column-rows.ts";
 import { branchMenu, commitMenu, stashMenu, worktreeMenu } from "../../src/list/menus.ts";
 import type { Branch } from "../../src/list/branches.ts";
 import type { Worktree } from "../../src/list/worktrees.ts";
@@ -102,6 +102,48 @@ describe("files column menu", () => {
     assert.equal(menuOf(none, none.find(r => r.kind === "header")!.key), undefined);
     assert.equal(menuOf(none, none.find(r => r.kind === "empty")!.key), undefined);
     assert.equal(menuOf(rows, "changes:gone"), undefined);
+  });
+});
+
+describe("commit mode column rows", () => {
+  const files = [{ status: "M" as const, path: "src/a.ts" }, { status: "R" as const, path: "b.ts", oldPath: "old b.ts" }, { status: "D" as const, path: "gone" }];
+  const ready = (over: Partial<Extract<CommitMode["state"], { kind: "ready" }>> = {}): CommitMode => ({ sha: "a".repeat(40), subject: "feat: x", state: { kind: "ready", merge: false, parent: "b".repeat(40), files, total: 3, ...over } });
+  const shapeOf = (rows: readonly CommitColumnRow[]) => rows.map(r => (r.kind === "commit-file" ? `file ${r.file.status} ${r.file.path}` : r.kind));
+
+  it("gives the heading, the Back row, then one row per file in order", () => {
+    const rows = commitColumnRows(ready());
+    assert.deepEqual(shapeOf(rows), ["commit-head", "back", "file M src/a.ts", "file R b.ts", "file D gone"]);
+    assert.deepEqual(rows[0], { kind: "commit-head", key: "commit-head", title: "Commit aaaaaaa · feat: x" });
+  });
+
+  it("says in the heading that a merge is compared with its first parent", () => {
+    const head = commitColumnRows(ready({ merge: true }))[0];
+    assert.deepEqual(head, { kind: "commit-head", key: "commit-head", title: "Commit aaaaaaa · feat: x", note: "Merge: compared with its first parent" });
+  });
+
+  it("gives a message row in place of the files while loading, after a failure and for a commit with no files", () => {
+    const text = (mode: CommitMode) => commitColumnRows(mode).filter(r => r.kind === "empty").map(r => r.kind === "empty" ? r.text : "");
+    assert.deepEqual(text({ sha: "a".repeat(40), subject: "s", state: { kind: "loading" } }), ["Loading files…"]);
+    assert.deepEqual(text({ sha: "a".repeat(40), subject: "s", state: { kind: "failed", reason: "fatal: bad object" } }), ["fatal: bad object"]);
+    assert.deepEqual(text(ready({ files: [], total: 0 })), ["No files changed"]);
+  });
+
+  it("keys a file row by its path and keeps the key when another file is listed above it", () => {
+    const keyOfB = (list: typeof files) => commitColumnRows(ready({ files: list })).find(r => r.kind === "commit-file" && r.file.path === "b.ts")?.key;
+    assert.equal(keyOfB(files), "commit-file:b.ts");
+    assert.equal(keyOfB(files.slice(1)), "commit-file:b.ts");
+  });
+
+  it("goes back on the Back row and shows the file, with its old path, of a file row", () => {
+    const rows = commitColumnRows(ready());
+    assert.deepEqual(commitClickOf(rows, "commit-back"), { kind: "back" });
+    assert.deepEqual(commitClickOf(rows, "commit-file:b.ts"), { kind: "show-file", file: { status: "R", path: "b.ts", oldPath: "old b.ts" } });
+  });
+
+  it("does nothing on the heading, a message row or a stale key", () => {
+    const rows = commitColumnRows(ready({ files: [], total: 0 }));
+    for (const row of rows.filter(r => r.kind === "commit-head" || r.kind === "empty")) assert.equal(commitClickOf(rows, row.key), undefined);
+    assert.equal(commitClickOf(rows, "commit-file:gone"), undefined);
   });
 });
 
@@ -259,8 +301,13 @@ describe("sections column click", () => {
     assert.deepEqual(sectionClickOf(rows, keyOf(r => r.kind === "more" && r.list === "graph")), { kind: "load-more", list: "graph" });
   });
 
-  it("does nothing on a commit, graph or stash row, the not-shown line or a stale key", () => {
-    for (const pred of [(r: SectionRow) => r.kind === "commit", (r: SectionRow) => r.kind === "graph", (r: SectionRow) => r.kind === "stash", (r: SectionRow) => r.kind === "notShown"]) {
+  it("shows the changes of a commit row and of a graph row, with the subject the row drew", () => {
+    assert.deepEqual(sectionClickOf(rows, keyOf(r => r.kind === "commit" && r.commit.sha === "h1")), { kind: "show-commit", sha: "h1", subject: "h1" });
+    assert.deepEqual(sectionClickOf(rows, keyOf(r => r.kind === "graph" && r.row.commit.sha === "g1")), { kind: "show-commit", sha: "g1", subject: "g1" });
+  });
+
+  it("does nothing on a stash row, the not-shown line or a stale key", () => {
+    for (const pred of [(r: SectionRow) => r.kind === "stash", (r: SectionRow) => r.kind === "notShown"]) {
       assert.equal(sectionClickOf(rows, keyOf(pred)), undefined);
     }
     assert.equal(sectionClickOf(rows, "branch:local:gone"), undefined);

@@ -354,6 +354,99 @@ export function newSpacePopupHeight(rows) {
   return 10 + 31 * rows;
 }
 
+/** Whether the "+" menu offers "New space from folder…": for any core of the active workspace, this computer or a remote machine, and not for a workspace that names none (that opens Edit). */
+export function newSpaceOffersFolder(store, activeId) {
+  return newSpaceStep(store, activeId).edit === undefined;
+}
+
+/**
+ * The shell script that lists one folder on a machine, run as `sh -c SCRIPT sh <folder> <hidden>`: the folder
+ * is `$1`, never part of the script. It expands a leading `~`, enters the folder, and writes NUL-separated
+ * records: the resolved folder, then `g<name>` for each child folder holding `.git` and `-<name>` for the rest.
+ * It exits 3 when the path is not a folder.
+ */
+export const FOLDER_LIST_SCRIPT = [
+  "p=$1; h=$2",
+  'case $p in "~") p=$HOME;; "~/"*) p=$HOME/${p#"~/"};; esac',
+  "cd -- \"$p\" 2>/dev/null || { printf 'not a folder: %s\\n' \"$1\" >&2; exit 3; }",
+  "printf '%s\\0' \"$PWD\"",
+  'if [ "$h" = 1 ]; then set -- * .[!.]* ..?*; else set -- *; fi',
+  "for d do",
+  '  [ -d "$d" ] || continue',
+  '  if [ -e "$d/.git" ]; then m=g; else m=-; fi',
+  "  printf '%s%s\\0' \"$m\" \"$d\"",
+  "done",
+  "",
+].join("\n");
+
+/** The most child folders a listing shows. */
+export const FOLDER_LIST_LIMIT = 2000;
+
+/** The arguments of `exec("sh", …)` that list `folder` (`~` or a path) on a machine, with dot folders when `hidden`. */
+export function folderListArgs(folder, hidden) {
+  return ["-c", FOLDER_LIST_SCRIPT, "sh", folder, hidden ? "1" : "0"];
+}
+
+const compareFolderNames = (a, b) => {
+  const [x, y] = [a.toLowerCase(), b.toLowerCase()];
+  if (x !== y) return x < y ? -1 : 1;
+  return a < b ? -1 : a > b ? 1 : 0;
+};
+
+/**
+ * Parses what `FOLDER_LIST_SCRIPT` wrote to stdout: `{ folder, rows, more }`, the resolved folder, its child
+ * folders `{ name, git }` sorted by name ignoring case (at most `FOLDER_LIST_LIMIT`), and how many more there are.
+ * `undefined` when stdout holds no folder.
+ */
+export function parseFolderList(stdout) {
+  const records = String(stdout).split("\0");
+  if (records.at(-1) === "") records.pop();
+  const [folder, ...children] = records;
+  if (!folder) return undefined;
+  const all = children.map((r) => ({ name: r.slice(1), git: r[0] === "g" })).sort((a, b) => compareFolderNames(a.name, b.name));
+  return { folder, rows: all.slice(0, FOLDER_LIST_LIMIT), more: Math.max(0, all.length - FOLDER_LIST_LIMIT) };
+}
+
+/** The line under a capped listing that says how many child folders it leaves out. */
+export function folderMoreLine(more) {
+  return `and ${more} more; type a path to narrow`;
+}
+
+/**
+ * The message for a listing that failed, or `undefined` when it succeeded. `outcome` is what `exec` resolved
+ * (`{ code }`) or the error it rejected with (a timeout or an unreachable machine).
+ */
+export function folderListMessage(outcome, machine, path) {
+  if (typeof outcome?.code !== "number") return `${machine} did not answer`;
+  if (outcome.code === 0) return undefined;
+  if (outcome.code === 3) return `Not a folder on ${machine}: ${path}`;
+  return `Could not list ${path} on ${machine}`;
+}
+
+/** The folder above an absolute `folder`, or `undefined` at the root. */
+export function folderParent(folder) {
+  if (folder === "/") return undefined;
+  return folder.slice(0, folder.lastIndexOf("/")) || "/";
+}
+
+/** The absolute path of the child folder `name` of the absolute `folder`. */
+export function folderChild(folder, name) {
+  return folder === "/" ? `/${name}` : `${folder}/${name}`;
+}
+
+/**
+ * The folder "Create space" makes the space in, or `undefined` when it must not create. `folder` is the
+ * folder the last successful listing resolved and `typed` the text in the path field: text that differs from
+ * it was never listed, so nothing is created. A `selected` row is `{ name }` (a child of `folder`) or
+ * `{ up: true }` (the folder above); with none selected it is `folder` itself. A pending or failed listing gives none.
+ */
+export function folderToCreate({ typed, folder, selected, pending, failed }) {
+  if (folder === undefined || pending || failed) return undefined;
+  if (typed.trim() !== folder) return undefined;
+  if (selected === undefined) return folder;
+  return selected.up ? folderParent(folder) : folderChild(folder, selected.name);
+}
+
 // The confirm button text of the folder picker opened for a new space.
 export const FOLDER_PICKER_BUTTON = "Create space";
 
@@ -456,6 +549,10 @@ const WINDOW_SOURCES = [
   { path: "mods/editor-files", dir: true, optional: true },
   { path: "mods/editor-changes", dir: true, optional: true },
   { path: "mods/editor-diff", dir: true, optional: true },
+  { path: "mods/editor-search", dir: true, optional: true },
+  { path: "mods/chat", dir: true, optional: true },
+  { path: "mods/chat-view", dir: true, optional: true },
+  { path: "mods/usage", dir: true, optional: true },
   { path: "mods/auto-tabs", dir: true, optional: true },
   { path: "layouts/Workspaces.json", dir: false },
   { path: "layouts/.state", dir: true, optional: true },
@@ -727,3 +824,140 @@ export const nextWindowRequestSeq = (stored) => (Number.isFinite(stored?.seq) ? 
 
 /** Switcher popup height: 5 px padding twice, the 9 px separator, a row per workspace plus Default, "New workspace…" and "Open in new window", within what a window can show. */
 export const switcherPopupHeight = (workspaces, rowHeight = 32) => Math.min(480, 10 + 9 + (workspaces + 3) * rowHeight);
+
+/** The time since `since` (ms) as "12s", "4m", "1h" or "1h 5m"; "" when `since` is missing or not before `now`. */
+export function elapsedText(since, now) {
+  if (!(since > 0) || now < since) return "";
+  const seconds = Math.floor((now - since) / 1000);
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  return minutes % 60 === 0 ? `${hours}h` : `${hours}h ${minutes % 60}m`;
+}
+
+// One visible character: a flag (two regional indicators), or a character with its combining marks, variation selector and
+// skin tone, and the characters joined to it by a zero-width joiner (a family emoji).
+const MODIFIERS = "\\p{M}\\u{1F3FB}-\\u{1F3FF}";
+const FIRST_CHARACTER = new RegExp(`^(?:\\p{Regional_Indicator}{2}|[\\s\\S][${MODIFIERS}]*(?:\\u200d[\\s\\S][${MODIFIERS}]*)*)`, "u");
+
+/**
+ * A name's badge letters: the first letters of its first two words (the first letter of one), each word taken after
+ * its leading symbols or emoji, a word with no letter or digit not counting. A name with no word that counts shows its
+ * first visible character, one whole character (an emoji with its joiners and modifiers stays whole); "?" for an empty
+ * name or one of only spaces.
+ *
+ * @param {string | null | undefined} name - The space's name.
+ * @returns {string} The badge text.
+ */
+export function monogram(name) {
+  const text = name ?? "";
+  const words = text.split(/\s+/).map((word) => word.replace(/^[^\p{L}\p{N}]+/u, "")).filter(Boolean);
+  if (words.length > 0) return words.slice(0, 2).map((word) => [...word][0].toUpperCase()).join("");
+  return FIRST_CHARACTER.exec(text.trim())?.[0] ?? "?";
+}
+
+const STATUS_LOOKS = {
+  blocked: { icon: "circle-alert", color: "blocked", label: "Needs you" },
+  working: { icon: "loader-circle", color: "accent", label: "Working" },
+  done: { icon: "circle-check", color: "done", label: "Done" },
+  idle: { icon: "circle", color: "muted", label: "Idle" },
+};
+
+/** How an agent's status shows: its Lucide icon name, the theme color key and the label; an unknown status looks idle. */
+export const statusLook = (status) => STATUS_LOOKS[status] ?? STATUS_LOOKS.idle;
+
+/** A card's task title: the tab's detail, else the agent's own title without leading symbols; "" when both are missing. */
+export function cardTitle(detail, agentTitle) {
+  return detail || (agentTitle ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
+}
+
+/** The two looks of an agent card, in the order the Agents menu lists them; the first is the default. */
+export const CARD_STYLES = [
+  { id: "orb", label: "Orb and live line" },
+  { id: "activity", label: "Activity cards" },
+];
+
+/** The card style a shared value names: "orb" or "activity"; a missing, null or unknown value is "orb". */
+export const cardStyleOf = (value) => CARD_STYLES.find((style) => style.id === value)?.id ?? CARD_STYLES[0].id;
+const present = (text) => (typeof text === "string" && text.trim() !== "" ? text.trim() : null);
+
+const withoutLeadingSymbols = (text) => text.replace(/^[^\p{L}\p{N}]+/u, "").trim();
+
+/**
+ * What the card's live line says: the agent's own title, else the tab's detail, else the status word. Text of only spaces
+ * counts as missing, so the line is never empty; text equal to `shownTitle` (the card's title line, leading symbols aside)
+ * is skipped too, so the card never says the same thing on two lines.
+ *
+ * @param {string | null | undefined} agentTitle - The title the agent's terminal carries.
+ * @param {string | null | undefined} detail - The tab's detail.
+ * @param {string} status - The agent's status.
+ * @param {string} [shownTitle] - The card's title line.
+ * @returns {string} The live line.
+ */
+export function liveLine(agentTitle, detail, status, shownTitle = "") {
+  const shown = withoutLeadingSymbols(shownTitle);
+  const fresh = [present(agentTitle), present(detail)].find((text) => text !== null && (shown === "" || withoutLeadingSymbols(text) !== shown));
+  return fresh ?? statusLook(status).label;
+}
+
+/** The card footer's parts: the machine with its icon (`monitor` and "default" for this computer, `server` and its name for another) and the git branch, null when there is none. */
+export function cardFooter(address, branch) {
+  const machine = machineOf(address);
+  return { machine: machine === null ? { icon: "monitor", name: "default" } : { icon: "server", name: machine }, branch: present(branch) };
+}
+
+/** The card's muted detail line: the space's name, the machine and the branch joined with " · ", a missing part left out with its separator. */
+export function cardDetailLine(spaceName, address, branch) {
+  const footer = cardFooter(address, branch);
+  return [present(spaceName), footer.machine.name, footer.branch].filter(Boolean).join(" · ");
+}
+
+/**
+ * Where a space runs: this computer, a core run on it by `sh -c`, or another machine.
+ *
+ * @param {string | null | undefined} name - The machine's name, none for this computer.
+ * @param {{ name: string, target: string }[] | undefined} machines - The parsed `hc machine ls` list.
+ * @returns {{ label: string, icon: "monitor" | "server", here: boolean }} The name to show, the icon beside it, and
+ *   whether it is this computer itself (not a core on it).
+ */
+function spaceMachine(name, machines) {
+  if (!name) return { label: "This computer", icon: "monitor", here: true };
+  const local = (machines ?? []).some((m) => m?.name === name && m.target === "sh -c");
+  return { label: name, icon: local ? "monitor" : "server", here: false };
+}
+
+/**
+ * The words of a space's card in the Spaces list besides its name and status: its badge letters, its machine, and the
+ * second line's folder, branch and commit counts.
+ *
+ * @param {{ name: string, machine?: string | null }} space - The space as `spaces()` lists it.
+ * @param {{ git?: { branch: string | null, ahead: number, behind: number } | null, machines?: { name: string, target: string }[], folder?: string }} [where] -
+ *   The git the list read for the space's place (null: not a repo, undefined: not read yet), the parsed `hc machine ls`
+ *   list, and the space's place (its first terminal's folder, else where it was made).
+ * @returns {{ badge: string, machine: { label: string, icon: "monitor" | "server", here: boolean }, folder: string | undefined, branch: string | undefined, ahead: number, behind: number, place: string }}
+ *   The badge letters (the agent cards' `monogram`); the machine; the folder's base name, undefined with no folder or at
+ *   the root; the branch, "detached" on a detached head, undefined outside a repo; the commits ahead of and behind its
+ *   upstream, 0 outside a repo; and the folder and branch joined with " · " in one text, so a long pair cuts the branch first.
+ */
+export function spaceCardFooter(space, { git, machines, folder } = {}) {
+  const name = (folder ?? "").replace(/\/+$/, "").split("/").pop() || undefined;
+  // `git status --porcelain=v2` writes "(detached)" for the head's branch.
+  const branch = git ? (!git.branch || git.branch === "(detached)" ? "detached" : git.branch) : undefined;
+  return {
+    badge: monogram(space.name),
+    machine: spaceMachine(space.machine, machines),
+    folder: name,
+    branch,
+    ahead: git?.ahead ?? 0,
+    behind: git?.behind ?? 0,
+    place: [name, branch].filter(Boolean).join(" · "),
+  };
+}
+
+/** The fill of a space's badge, as the Spaces list draws its avatar: the stored color (a hex, one of the strong hues, or a theme key), else the default hue. */
+export function badgeFill(stored, theme) {
+  const fallback = WORKSPACE_COLORS[DEFAULT_COLOR];
+  if (!stored) return fallback;
+  return stored.startsWith("#") ? stored : (WORKSPACE_COLORS[stored] ?? theme[stored] ?? fallback);
+}

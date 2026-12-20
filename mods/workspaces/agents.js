@@ -3,8 +3,8 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
-import { visibleAgents } from "./lib.js";
+import { agents, terminals, panes, focused, spaces, run, theme, settings, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
+import { visibleAgents, elapsedText, monogram, statusLook, badgeFill, cardTitle, CARD_STYLES, cardStyleOf, liveLine, cardFooter, cardDetailLine } from "./lib.js";
 import { followWorkspaceStore } from "./switcher.js";
 
 function find(node, id) {
@@ -53,16 +53,19 @@ const SORTS = [
   { id: "grouped", label: "Grouped by space", icon: "layers" },
 ];
 const sortOf = () => SORTS.find((s) => s.id === shared("agents.sort")) ?? SORTS[0];
+const cardStyle = () => cardStyleOf(shared("agents.cardStyle"));
+// A ring that waits for the person breathes (an opacity swing, 2.4 s there and back).
+const BREATHE = { from: 0.3, to: 1, period: 2400, easing: "ease-in-out" };
+// The activity card's bar while the agent works: a segment of SWEEP_WIDTH px sweeps along the track, 1.6 s there and
+// back. The track is the sidebar's width less the card's margins and padding (CARD_INSET), so it follows a resize.
+const SWEEP_WIDTH = 56;
+const CARD_INSET = 38;
+const sweep = () => ({ from: 0, to: Math.max(0, (shared("sidebar.width") ?? 268) - CARD_INSET - SWEEP_WIDTH), period: 1600, easing: "ease-in-out" });
+// The orb's width, in px, and the turn of a working agent's ring, in ms.
+const ORB = 38;
+const RING_TURN = 1100;
 const SECTION = { 4: "Needs you", 3: "Done", 2: "Working", 1: "Idle" };
 const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working" };
-
-function duration(ms) {
-  const m = Math.floor(ms / 60000);
-  if (m < 1) return "<1m";
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
-}
 
 // The agent's icon from the app's program table: a one-color glyph or a picture.
 function icon(p, size, color) {
@@ -78,7 +81,10 @@ export default class Agents extends View {
     // Each agent's last state and when it changed (ms), kept across restarts.
     this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}");
     this.pins = JSON.parse(localStorage.getItem("pins") ?? "[]");
-    cx.timer.every(30000, (cx) => cx.notify());
+    // The cards' times tick each second, but only while the window is in front and the cards (not the rail) are drawn.
+    cx.timer.every(1000, (cx) => {
+      if (window()?.visible !== false && !narrow()) cx.notify();
+    });
   }
 
   // Stamps agents whose state changed. Done and idle count as one: looking at a
@@ -131,30 +137,43 @@ export default class Agents extends View {
     return sawDone ? RANK.done : RANK[a.status] ?? 0;
   }
 
-  sortMenu(t) {
-    const on = sortOf().id;
+  // The Agents section's menu: how the list is sorted and which style its cards have.
+  optionsMenu(t) {
+    const pick = (key, value) => () => {
+      setShared(key, value);
+      closeOverlay(props().overlay);
+    };
     return v_flex()
       .w_full()
       .p(5)
       .bg(t.popover)
       .text_size(12.8)
-      .child(div().px(8).pt(4).pb(6).text_size(11).text_color(t.dim).child("Sort agents"))
-      .children(SORTS.map((s) => h_flex()
-        .id(`sort-${s.id}`)
-        .h(31)
-        .px(8)
-        .gap(9)
-        .rounded(7)
-        .items_center()
-        .text_color(t.foreground)
-        .hover((el) => el.bg(t.hover))
-        .on_click(() => {
-          setShared("agents.sort", s.id);
-          closeOverlay(props().overlay);
-        })
-        .child(svg(`mods/workspace-chrome/${s.icon}.svg`).size(14).flex_none().text_color(t.muted))
-        .child(div().flex_1().child(s.label))
-        .when(s.id === on, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(14).flex_none().text_color(t.foreground)))));
+      .child(this.menuHeading(t, "Sort agents"))
+      .children(SORTS.map((s) => this.menuRow(t, `sort-${s.id}`, s.label, s.icon, s.id === sortOf().id, pick("agents.sort", s.id))))
+      .child(div().h(1).mx(8).my(4).bg(t.border))
+      .child(this.menuHeading(t, "Card style"))
+      .children(CARD_STYLES.map((s) => this.menuRow(t, `style-${s.id}`, s.label, null, s.id === cardStyle(), pick("agents.cardStyle", s.id))));
+  }
+
+  menuHeading(t, text) {
+    return div().px(8).pt(4).pb(6).text_size(11).text_color(t.dim).child(text);
+  }
+
+  // One choice of the menu: its icon when it has one, its label, and a check when it is the current one.
+  menuRow(t, id, label, iconName, on, choose) {
+    return h_flex()
+      .id(id)
+      .h(31)
+      .px(8)
+      .gap(9)
+      .rounded(7)
+      .items_center()
+      .text_color(t.foreground)
+      .hover((el) => el.bg(t.hover))
+      .on_click(choose)
+      .when(Boolean(iconName), (el) => el.child(svg(`mods/workspace-chrome/${iconName}.svg`).size(14).flex_none().text_color(t.muted)))
+      .child(div().flex_1().child(label))
+      .when(on, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(14).flex_none().text_color(t.foreground)));
   }
 
   peek(addr) {
@@ -212,7 +231,7 @@ export default class Agents extends View {
 
   render(cx) {
     const t = theme();
-    if (props()?.sortMenu) return this.sortMenu(t);
+    if (props()?.sortMenu) return this.optionsMenu(t);
     const collapsed = narrow();
     const sort = sortOf();
     const every = agents();
@@ -233,7 +252,12 @@ export default class Agents extends View {
     list = [...pinned, ...rest];
     setAgentOrder(list.map((a) => a.address));
 
-    return this.frame({ t, collapsed, sort, byPriority, shown, all, now, list, pinned, rest, rankOf });
+    const branches = new Map(panes().map((p) => [p.pane, p.branch]));
+
+    // The chat button's block is in the layout only where the agents plugin is installed.
+    const chat = Boolean(find(layout(), "chat-button"));
+
+    return this.frame({ t, collapsed, sort, byPriority, shown, all, now, list, pinned, rest, rankOf, branches, style: cardStyle(), chat });
   }
 
   // The list's rows under the panel's header and footer.
@@ -243,7 +267,7 @@ export default class Agents extends View {
     return this.panel(t, collapsed, sort, list, rows);
   }
 
-  // The rows of the list: each group's header, then its agents with their sub-agents.
+  // The rows of the list: each group's header (none for a space's group), then its agents with their sub-agents.
   agentRows(c) {
     const { t, collapsed, byPriority, shown, all, list } = c;
     const { label, detail } = this.labels(list);
@@ -317,29 +341,58 @@ export default class Agents extends View {
       .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, a, true)));
   }
 
-  pinButton(t, a, isPinned) {
+  // A small icon button on a card; its click does not reach the card's own click.
+  actionButton(t, id, tip, iconPath, act) {
     return div()
-      .id(`pin-${a.address}`)
+      .id(id)
       .flex_none()
-      .p(2)
-      .rounded(4)
+      .p(3)
+      .rounded(5)
       .text_color(t.dim)
       .cursor_pointer()
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .tooltip(isPinned ? "Unpin" : "Pin to the top")
+      .tooltip(tip)
       .on_click((_e, cx) => {
         cx.stop_propagation();
-        this.setPins(isPinned ? this.pins.filter((p) => p !== a.address) : [...this.pins, a.address]);
-        // The row moves away from under the pointer, and no hover-out comes.
-        this.hovered = null;
-        cx.notify();
+        act(cx);
       })
-      .child(svg(`mods/workspace-chrome/${isPinned ? "pin-off" : "pin"}.svg`).size(13));
+      .child(svg(iconPath).size(13));
+  }
+
+  // The card stops showing its hover actions: after an action or a click the card may move, hide or change under the pointer, and no hover-out comes.
+  endHover(cx) {
+    this.hovered = null;
+    cx.notify();
+  }
+
+  pinButton(t, a, isPinned) {
+    return this.actionButton(t, `pin-${a.address}`, isPinned ? "Unpin" : "Pin to the top", `mods/workspace-chrome/${isPinned ? "pin-off" : "pin"}.svg`, (cx) => {
+      this.setPins(isPinned ? this.pins.filter((p) => p !== a.address) : [...this.pins, a.address]);
+      this.endHover(cx);
+    });
+  }
+
+  // Focuses the agent's pane, which a click on its card and the Terminal action both do.
+  focusAgent(a, cx) {
+    run("pane.focus", { pane: a.pane });
+    this.endHover(cx);
+  }
+
+  // The orb card's hover actions: Chat (only where the agents plugin is installed), Terminal and Pin.
+  cardActions(t, a, { chat, isPinned }) {
+    return h_flex().flex_none().gap(1).items_center()
+      .when(chat, (el) => el.child(this.actionButton(t, `chat-${a.address}`, "Chat", "mods/workspaces/message-square.svg", (cx) => {
+        // The chat toggle acts on the focused pane, so the agent's pane takes the focus first. The toggle parks the terminal, whose card leaves the list.
+        this.focusAgent(a, cx);
+        run("chat.toggle");
+      })))
+      .child(this.actionButton(t, `terminal-${a.address}`, "Terminal", "mods/workspaces/terminal.svg", (cx) => this.focusAgent(a, cx)))
+      .child(this.pinButton(t, a, isPinned));
   }
 
   // The program's icon; with sub-agents, clicking it folds them.
   iconCell(a, pic, subs) {
-    return div().id(`agent-fold-${a.address}`)
+    return div().id(`agent-fold-${a.address}`).flex_none()
       .when(subs.length > 0, el => el.on_click((_e, cx) => {
         cx.stop_propagation();
         this.folded.has(a.address) ? this.folded.delete(a.address) : this.folded.add(a.address);
@@ -347,23 +400,12 @@ export default class Agents extends View {
       })).child(pic);
   }
 
-  nameCell(t, { name, more, full, idle }) {
-    return h_flex().flex_1().min_w(0).gap(5).items_center()
-      .child(div().flex_none().max_w(full && more ? 120 : 200).truncate().text_color(idle ? t.muted : t.foreground).child(name))
-      .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`· ${more}`)));
-  }
-
-  // The row's box: focus highlight, hover tracking (for the pin) and the click that focuses the agent.
-  rowFrame(t, a) {
-    return h_flex()
+  // What both card styles share: the focus highlight over the card's resting background, hover tracking (for the actions) and the click that focuses the agent.
+  cardFrame(t, a, base, resting) {
+    return base
       .id(`ag-${a.address}`)
-      .px(8)
-      .h(30)
       .flex_none()
-      .rounded(8)
-      .items_center()
-      .gap(9)
-      .when(a.focused, (el) => el.bg(t.selected))
+      .when(a.focused || Boolean(resting), (el) => el.bg(a.focused ? t.selected : resting))
       .cursor_pointer()
       .hover((s) => s.bg(t.hover))
       .on_hover((on, cx) => {
@@ -371,39 +413,102 @@ export default class Agents extends View {
         else if (this.hovered === a.address) this.hovered = null;
         cx.notify();
       })
-      .on_click(() => run("pane.focus", { pane: a.pane }));
+      .on_click((_e, cx) => this.focusAgent(a, cx));
   }
 
-  rowName(a, label, more, full) {
-    if (full) return a.space_name || label(a);
-    return more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
+  // The orb: the agent's logo in a round well inside a ring in the status color. A working agent's ring turns (the spinner
+  // icon's arc over a faint ring); one that waits for the person breathes; a done or idle one is still.
+  orb(t, a, color, subs) {
+    const pic = icon(a.program, 20, t.foreground) ?? div().text_size(13).font_bold().text_color(t.foreground).child(monogram(a.program?.name));
+    const ring = svg("mods/workspaces/circle.svg").size(ORB).absolute().inset_0().text_color(color);
+    return div().relative().size(ORB).flex_none().flex().items_center().justify_center().rounded_full().bg(t.raised)
+      .child(a.status === "working"
+        ? ring.opacity(0.28)
+        : a.status === "blocked" ? ring.loop("opacity", BREATHE) : ring)
+      .when(a.status === "working", (el) => el.child(svg("mods/workspaces/loader-circle.svg").size(ORB).absolute().inset_0().text_color(color).spin(RING_TURN)))
+      .child(this.iconCell(a, pic, subs));
   }
 
+  // The orb style: the orb, then the task title, the live line and the space, machine and branch; at the right edge the time in its status, replaced by the actions while the pointer is over the card.
+  orbCard(t, a, card) {
+    const { title, live, branch, elapsed, subs, fold, isPinned } = card;
+    const color = t[statusLook(a.status).color] ?? t.muted;
+    const hovered = this.hovered === a.address;
+    const trailing = h_flex().flex_none().gap(5).items_center()
+      .when(!hovered && Boolean(elapsed), (el) => el.child(div().text_size(11).text_color(color).child(elapsed)))
+      .when(subs.length > 0, (el) => el.child(fold(a, subs)))
+      .when(!hovered && isPinned, (el) => el.child(svg("mods/workspace-chrome/pin.svg").size(12).flex_none().text_color(t.dim)))
+      .when(hovered, (el) => el.child(this.cardActions(t, a, card)));
+    return this.cardFrame(t, a, h_flex().h(72).px(10).gap(10).items_center().rounded(8))
+      .child(this.orb(t, a, color, subs))
+      .child(v_flex().flex_1().min_w(0).gap(1)
+        .child(div().h(18).truncate().text_size(13.5).font_medium().text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(title))
+        .child(div().h(16).truncate().text_size(12).text_color(t.muted).child(live))
+        .child(div().h(15).truncate().text_size(11).text_color(t.dim).child(cardDetailLine(a.space_name, a.address, branch))))
+      .child(trailing);
+  }
+
+  // The activity style: a card in soft relief. Header: logo, title, status in a pill. A monospace well with the live line.
+  // Footer: the space's badge and name, the time, the machine and the branch (the pin while the pointer is over the card).
+  // A thin bar at the bottom runs while the agent works.
+  activityCard(t, a, card) {
+    const { title, live, branch, elapsed, fill, subs, fold, isPinned } = card;
+    const look = statusLook(a.status);
+    const color = t[look.color] ?? t.muted;
+    const foot = cardFooter(a.address, branch);
+    const pic = icon(a.program, 16, t.foreground);
+    const mono = String(settings()?.font_family ?? "");
+    const pill = h_flex().flex_none().h(18).px(7).gap(5).rounded_full().items_center().bg(color + "26").text_size(10.5).font_semibold().text_color(color)
+      .child(div().size(6).flex_none().rounded_full().bg(color))
+      .child(look.label);
+    const well = h_flex().w_full().h(26).px(8).flex_none().items_center().rounded(6).bg(t.chrome).text_size(11.5).text_color(t.muted)
+      .when(mono !== "", (el) => el.font_family(mono))
+      .child(div().min_w(0).truncate().child(live));
+    const bar = div().relative().w_full().h(2).flex_none().rounded_full().overflow_hidden().bg(t.border)
+      .when(a.status === "working", (el) => el.child(div().absolute().top(0).left(0).w(SWEEP_WIDTH).h(2).rounded_full().bg(color).loop("left", sweep())));
+    return this.cardFrame(t, a, v_flex().mt(3).mb(3).h(110).p(10).gap(8).rounded(10).border(1).border_color(t.border), t.raised)
+      .child(h_flex().h(20).gap(8).items_center().flex_none()
+        .when(Boolean(pic), (el) => el.child(this.iconCell(a, pic, subs)))
+        .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(title))
+        .when(subs.length > 0, (el) => el.child(fold(a, subs)))
+        .child(pill))
+      .child(well)
+      .child(h_flex().h(16).gap(8).items_center().flex_none().text_size(11).text_color(t.dim)
+        .child(h_flex().flex_1().min_w(0).gap(5).items_center()
+          .child(h_flex().size(14).flex_none().rounded(4).bg(fill).items_center().justify_center().text_size(8).font_bold().text_color("#ffffff").child(monogram(a.space_name)))
+          .child(div().min_w(0).truncate().child(a.space_name || a.program?.name || "")))
+        .when(Boolean(elapsed), (el) => el.child(div().flex_none().text_color(color).child(elapsed)))
+        .child(h_flex().flex_none().max_w(72).gap(4).items_center()
+          .child(svg(`mods/workspace-chrome/${foot.machine.icon}.svg`).size(12).flex_none())
+          .child(div().min_w(0).truncate().child(foot.machine.name)))
+        .when(Boolean(foot.branch), (el) => el.child(h_flex().flex_none().max_w(84).gap(4).items_center()
+          .child(svg("mods/workspace-chrome/git-branch.svg").size(12).flex_none())
+          .child(div().min_w(0).truncate().child(foot.branch))))
+        .when(this.hovered === a.address, (el) => el.child(this.pinButton(t, a, isPinned)))
+        .when(this.hovered !== a.address && isPinned, (el) => el.child(svg("mods/workspace-chrome/pin.svg").size(12).flex_none().text_color(t.dim))))
+      .child(bar);
+  }
+
+  // The agent as a card in the chosen style, grouped under its status header.
   rowOf(c) {
-    const { t, collapsed, byPriority, now, label, detail } = c;
+    const { t, collapsed, now, detail, branches, style, chat } = c;
     const fold = this.foldOf(t);
+    const colors = shared("space.colors") ?? {};
     return (a, i, subs = []) => {
-      const pic = icon(a.program, 16, t.foreground);
-      const more = detail.get(a.address);
-      // An agent on another machine (`vps/t7`) says which.
-      const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
       if (collapsed) return this.collapsedRow(t, a, i);
-      const when = this.since(a);
-      const idle = a.status === "idle" && !a.focused;
-      const isPinned = this.pins.includes(a.address);
-      const pin = this.pinButton(t, a, isPinned);
-      // Under a space header the space goes without saying; an automatic tab number says nothing.
-      // Without a space header above (priority, pinned) the row names its space.
-      const full = byPriority || isPinned;
-      const name = this.rowName(a, label, more, full);
-      return this.rowFrame(t, a)
-        .when(Boolean(pic), el => el.child(this.iconCell(a, pic, subs)))
-        .child(this.nameCell(t, { name, more, full, idle }))
-        .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
-        .when(subs.length > 0, el => el.child(fold(a, subs)))
-        .when(this.hovered === a.address, el => el.child(pin))
-        .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
-        .child(this.status(t, a, byPriority && !isPinned));
+      const title = cardTitle(detail.get(a.address), a.title);
+      const card = {
+        title,
+        live: liveLine(a.title, detail.get(a.address), a.status, title),
+        branch: branches.get(a.pane),
+        elapsed: elapsedText(this.since(a), now),
+        fill: badgeFill(colors[a.space], t),
+        subs,
+        fold,
+        chat,
+        isPinned: this.pins.includes(a.address),
+      };
+      return style === "activity" ? this.activityCard(t, a, card) : this.orbCard(t, a, card);
     };
   }
 
@@ -452,12 +557,15 @@ export default class Agents extends View {
     };
   }
 
+  // A space's group has no header: each card already names its space on its first line.
   groupsOf(c, groups, withKids) {
     const { collapsed, list } = c;
     const header = this.headerOf(c);
     return collapsed
       ? list.flatMap(withKids)
-      : groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] : g.members.flatMap(withKids))]);
+      : groups.flatMap((g) => g.id.startsWith("sp-")
+        ? g.members.flatMap(withKids)
+        : [header(g), ...(this.folded.has(g.id) ? [] : g.members.flatMap(withKids))]);
   }
 
   panel(t, collapsed, sort, list, rows) {
@@ -485,8 +593,8 @@ export default class Agents extends View {
                 .text_size(11)
                 .text_color(t.dim)
                 .hover((s) => s.text_color(t.foreground))
-                .on_click(() => openOverlay({ mod: "workspaces", kind: "popup", width: 200, height: 140, props: { role: "agents", sortMenu: true } }))
-                .tooltip(`Sort agents: ${sort.label}`)
+                .on_click(() => openOverlay({ mod: "workspaces", kind: "popup", width: 200, height: 220, props: { role: "agents", sortMenu: true } }))
+                .tooltip(`Sort agents: ${sort.label}. Card style: ${CARD_STYLES.find((s) => s.id === cardStyle()).label}`)
                 .child(svg(`mods/workspace-chrome/${sort.icon}.svg`).size(14)),
             ),
         ),
