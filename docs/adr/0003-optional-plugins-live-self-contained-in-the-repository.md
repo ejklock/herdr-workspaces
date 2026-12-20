@@ -31,7 +31,7 @@ Rejected: every mod flat in the root `mods/`, TypeScript sources in a root `src/
 **Harder / accepted trade-offs:**
 - Two `package.json` files (an npm workspace at the root); `npm test` at the root runs both suites.
 - `bin/install` needs Node and the plugin's dev dependencies to build `plugins/editor` unless it is skipped.
-- herdr-workspaces is public under MIT on GitHub: the first push after the merge publishes the editor's code under that license, with the file icons' own license file kept beside them.
+- herdr-workspaces is public on GitHub under the Apache License 2.0 (MIT until 2026-12-20): the editor's code is published under that license, with the file icons' own license file kept beside them.
 - The owner's `~/.config/herdr-app/mods/editor`, today a link into herdr-editor, is replaced by a copy at the next install.
 
 **Follow-ups:**
