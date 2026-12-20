@@ -57,6 +57,15 @@ NAME=herdr-chat-s0b-$mode-$$
 if [ "$mode" = effect ]; then
   sh "$DIR/effect-probe/build.sh" || { echo "run.sh effect: the bundle did not build" >&2; exit 1; }
 fi
+# These modes install the chat with the reader helper the container reads from build/agents/helper, which is built on
+# the host: it is built from this checkout's source on every run (cargo keeps it when nothing changed). On a Linux x86_64
+# host with the musl target the container runs that fresh build; a host without that target (macOS, or Linux without
+# musl) builds another target, and the container may run an older musl build left in build/agents/helper.
+case $mode in
+  herdr|sidebar|composer|bg)
+    sh "$REPO/plugins/agents/helper/bin/build" >/dev/null || { echo "run.sh $mode: the reader helper did not build" >&2; exit 1; }
+    ;;
+esac
 docker build -q -t "$IMAGE" "$DIR" >/dev/null
 mkdir -p "$OUT"
 docker rm -f "$NAME" >/dev/null 2>&1 || true

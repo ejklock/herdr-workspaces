@@ -68,8 +68,7 @@ After the three turns, the `herdr` mode binds Claude Code's terminal to its sess
 (`bind-check.mjs`, run by `herdr.sh`), clears the conversation and binds it again:
 
 ```sh
-sh plugins/agents/helper/bin/build   # once, on the host: the helper the check runs, under build/agents/helper
-sh test/agents/run.sh herdr
+sh test/agents/run.sh herdr   # builds the helper on the host first, under build/agents/helper
 ```
 
 - The check reads the terminal from `hc get <terminal> --json` (`foreground`, `turn`; `hc ls --json` lists a short
@@ -84,7 +83,8 @@ sh test/agents/run.sh herdr
 - Then `herdr.sh` sends `/clear` and the prompt again with `hc send`, waits for a turn of a new session in the
   transcripts, and asks again after the terminal's next turn: the answer must be the new session and its file, and
   differ from the first.
-- The run stops with a message when `build/agents/helper/manifest.json` is missing.
+- `run.sh` builds the helper on the host first and stops with a message when the build fails; the run also stops when
+  `build/agents/helper/manifest.json` is missing.
 
 ## The chat beside Claude Code
 
@@ -93,8 +93,8 @@ After the binding check, `herdr.sh` shows the chat on Claude Code's tab:
 - `/repo` is mounted read-only and the build writes under the checkout, so the step copies the checkout (without
   `.git`, `node_modules` and the Rust build folders) to `/tmp/repo-copy`, links the mounted `node_modules` into it and
   runs `bin/install --without editor` there: the agents plugin is built (its build reads the types the running app
-  wrote into its home) and installed into the scratch app home, with the helper from `build/agents/helper` (build it on
-  the host first, as for the binding check), and the Workspaces layout with the pane headers' chat button is switched to again. A
+  wrote into its home) and installed into the scratch app home, with the helper from `build/agents/helper` (which `run.sh`
+  builds on the host before the container starts), and the Workspaces layout with the pane headers' chat button is switched to again. A
   probe mod (`pane-probe`, written by `herdr.sh` into the scratch app home only) runs in a tab of its own and logs what a
   mod sees of the window (`focused()`, `panes()` and `agents()`) to `/tmp/pane-probe.log` each time it changes, since
   the app's `status` names only the focused pane; the log is kept as `pane-probe.log` beside the shots.
@@ -168,16 +168,16 @@ After the long conversation, `herdr.sh` drives the chat's input card with the ke
 
 - The agents start through a small launcher that prints the OSC 7 folder sequence, and `/work` is a git repository on the branch `feat/input-card`, so Herdr knows the folder; the card's prompt line takes the branch from the pane's `branch`.
 - The chat pane is turned back into Claude Code's terminal and on again with `chat.toggle`, because the clicks of the earlier steps took the keyboard from the field; a new chat pane's field has it. The tree must hold a button named "Send". `shots/card-idle.png` shows the card idle and empty.
-- The keyboard types one line, Shift+Return, a second line (`shots/card-draft.png`), then Return. Before Return the step freezes the chat's reader helper (`hold_follow`: SIGSTOP on the `reader-helper follow` process of the chat's session, repeated every 50 ms so a helper started meanwhile is frozen too, and checked to be stopped, the process ids it saw being recorded and required to be stopped still, those very processes, when the pending bubble is shot and again after the shot), so the chat cannot learn of the transcript's new line; only the harness does this. The step waits until Claude Code's transcript holds exactly one user line with both lines and the line break, and fails printing the user lines it did find. Then it waits until the chat draws a two-line bubble (`shots/claude-chat-pending.png`): the chat holds none before the send, and the reader is frozen, so the bubble is the pending one, drawn from what was sent, and exactly one is drawn. The reader is then released. `shots/claude-chat-typed.png` must hold exactly one two-line message bubble, the chat before the send holding none (the tallest bubble, read in the column at the content's right edge, is at least 45 px, where a one-line bubble is 31 px there; the reply alone adds none): the pending bubble is gone once the transcript holds the message. The card is empty again (`shots/card-idle-after-send.png`). The shots read the bubble's shape and grey; the unit tests (`pending.test.ts`, `composer.test.ts`) pin which messages are pending and when they go, not the drawing (`draw.ts` needs the app's GPU modules): the "Sending…" label and the bubble's text are not asserted anywhere, and `shots/claude-chat-pending.png` is there to be looked at.
+- The keyboard types one line, Shift+Return, a second line (`shots/card-draft.png`), then Return. Before Return the step freezes the chat's reader helper (`hold_follow`: SIGSTOP on the `reader-helper follow` process of the chat's session, repeated every 50 ms so a helper started meanwhile is frozen too, and checked to be stopped, the process ids it saw being recorded and required to be stopped still, those very processes, once the transcript holds the message after the pending bubble was shot), so the chat cannot learn of the transcript's new line; only the harness does this. Within 2.5 s of the send the chat must draw a two-line bubble (`shots/claude-chat-pending.png`, a shot that ended after 2.5 s does not count): from 3 s on, a send the chat does not show makes it read the transcript again past the frozen reader. The chat holds none before the send and the reader is frozen, so the bubble is the pending one, drawn from what was sent, and exactly one is drawn in that shot. Then the step waits until Claude Code's transcript holds exactly one user line with both lines and the line break, and fails printing the user lines it did find. The reader is then released. `shots/claude-chat-typed.png` must hold exactly one two-line message bubble, the chat before the send holding none (the tallest bubble, read in the column at the content's right edge, is at least 45 px, where a one-line bubble is 31 px there; the reply alone adds none): the pending bubble is gone once the transcript holds the message. The card is empty again (`shots/card-idle-after-send.png`). The shots read the bubble's shape and grey; the unit tests (`pending.test.ts`, `composer.test.ts`) pin which messages are pending and when they go, not the drawing (`draw.ts` needs the app's GPU modules): the "Sending…" label and the bubble's text are not asserted anywhere, and `shots/claude-chat-pending.png` is there to be looked at.
 - The keyboard types the held prompt of `replies.json` and Return. For that prompt (and no other) `serve.mjs` answers Claude Code with a shell call of `sleep 600`, so the turn stays open. The step waits until the tree holds one button named "Stop" (`shots/card-working.png`), presses it through the tree, and waits until the transcript holds "[Request interrupted by user" and the tree shows "Send" again in place of "Stop" (a "Stop" still in the tree fails; a tree that holds neither button, which it does at times, is logged and then checked in the pixels: after `shots/card-after-stop.png` the card's button place must read as in `shots/card-idle.png`, at most 50 differing pixels in a 50x50 area, and not as in `shots/card-working.png`, at least 200). `shots/claude-chat-interrupted.png` must hold the centred notice that the typed chat did not (at least 6 rows with ink between x 740 and 975 and none left of 735 or right of 980, which no message, code block or bubble makes). A turn stopped before the agent answered at all would be taken back into Claude Code's input box with no interrupt line, which is why the held reply is a tool call.
-- The button named "Shell mode" is pressed through the tree for `shots/card-shell.png` (the card marks the mode) and pressed again. The app's tree often stays empty for minutes, so when a press finds no button within 30 seconds the button is clicked where the shots place it, and the log says `shell mode: pressed through the accessibility tree` or `shell mode: the accessibility tree was empty, so the button was clicked`. A click proves nothing by itself, so after one the status line of `shots/card-shell.png` must differ from the one of `shots/card-after-stop.png` in at least 30 pixels (runs measured 65 to 345) or the run fails; the log prints the count as `card: shell mode changes N pixels of the status line`.
+- A `!` is typed into the field for `shots/card-shell.png`: a draft that starts with `!` is a shell command, and the card's status line carries a red "! Shell command" mark. That line must differ from the one of `shots/card-before-shell.png`, taken just before the `!` is typed, in at least 30 pixels or the run fails; the log prints the count as `card: a typed ! marks a shell command, N pixels of the status line`. The `!` is then deleted, and before the attach step the status line must read as it did before the `!` again.
 - Last, a file is attached (see below).
-- The tree of the app goes empty for about ten seconds at times, and for minutes at others. The steps that find a button by name (Send, Stop) wait up to 60 seconds for it; the steps that press one (Shell mode, Attach files, Remove <file>) wait 30 seconds and then click where the shots place the button, and each logs which route it took. The jump button is pressed at a place that accounts for the card's height (`CARD_BLOCK`).
+- The tree of the app goes empty for about ten seconds at times, and for minutes at others. The steps that find a button by name (Send, Stop) wait up to 60 seconds for it; the steps that press one (Attach files, Remove <file>) wait 30 seconds and then click where the shots place the button, and each logs which route it took. The jump button is pressed at a place that accounts for the card's height (`CARD_BLOCK`).
 - The caret blinks, so the card shots are taken after a short pause and are looked at, not compared.
 
 ### Attaching a file
 
-After the shell-mode step `herdr.sh` attaches a file through the card's "+" button and sends it with text:
+After the shell-command step `herdr.sh` attaches a file through the card's "+" button and sends it with text:
 
 - A 200x120 png is made in `/tmp/attach`. The button named "Attach files" is pressed through the tree, else the "+" is clicked where the shots place it (the log says `attach: pressed through the accessibility tree` or `attach: the accessibility tree was empty, so the button was clicked`), and the app opens its own file picker (`pickFiles`), which asks the desktop's FileChooser portal. The container has no desktop and no portal, so a stand-in (`/tmp/portal.py`, written by `herdr.sh` and run with `python3-dbus`, with the GLib main loop reached through `ctypes`) takes the portal's name on the session bus just before the click and answers `OpenFile` with that one file. Everything on the app's side of the portal, the picker call included, is the real one; the run prints the `OpenFile` request the app made (title, `multiple`, `accept_label`) and fails when there is none. No dialog window is shown, so nothing is typed into one, and a file dropped on the card is not driven: neither a drop nor a GTK dialog can be made from outside the app in this image.
 - `shots/card-attached.png` must differ from `shots/card-before-attach.png` in at least 400 pixels of the card's lower part (the run before the chip measured 767; the same card with no chip must differ in at most 100) (a chip pushes the status line and the field up and covers where they were), and the chip must still be there after a click in the field gave it the keyboard back from the Attach button (`shots/card-attached-draft.png`, taken with the text typed). Turning the chat back into its terminal would close the chat pane, and the draft and its chip with it.
@@ -222,7 +222,7 @@ any role by its exact name.
   it holds then (running or ended, as the timing gives).
 - `shots/card-subagents-main.png` is the main conversation with the rows and the list; it and
   `shots/card-subagents-slow.png` show the card's status line with the count of running sub-agents ("1 sub-agent
-  running": by then only the background sub-agent runs; the plural is a unit test of `runningLabel`). After a click in the card's empty field, ↑ must highlight the last sub-agent's
+  running": by then only the background sub-agent runs; the plural is a unit test of `runningLabel`). After a click in the card's empty field, ↓ must highlight the last sub-agent's
   entry (its name then ends in "(highlighted)", `shots/card-subagents-highlight.png`) and Enter open its conversation;
   each is logged with its result, and a click on the entry stands in when Enter showed nothing in the tree. Either way
   the background sub-agent's conversation must show ("Back to main" and "Open in pane" in the tree,
@@ -243,7 +243,7 @@ any role by its exact name.
 - The dark appearance is chosen in Settings > Look as the chat's width scenario chooses it (the dialog turns dark),
   twice. While the background sub-agent runs: `shots/dark-subagents-running-cards.png` and
   `shots/dark-subagents-running.png` (rows, list and count, cards look then terminal look). Once all ended:
-  `shots/dark-subagent-view.png` (both panes), `shots/dark-subagents-highlight.png` (↑ in the first pane's empty
+  `shots/dark-subagent-view.png` (both panes), `shots/dark-subagents-highlight.png` (↓ in the first pane's empty
   field), then, with the pane Open in pane made closed, the list at the Small and the Full chat width
   (`shots/dark-subagents-width-small.png`, `shots/dark-subagents-width-full.png`), `shots/dark-subagents-cards.png`, the edit tab's tool views with their diffs in both looks
   (`shots/dark-tool-views-cards.png`, `shots/dark-tool-views.png`) and Claude Code's tab with the steered messages
@@ -352,7 +352,7 @@ the file `notes/plan.md`, with the chat shown beside it and the keyboard driven 
 menu's rows are buttons named by what they pick, so the accessibility tree is read for them. It fails (exit 1) on the
 first check that does not hold:
 
-- The input card's bottom row holds a prompt line between the Shell mode button and the Send button: the shot of that room
+- The input card's bottom row holds a prompt line between the Attach files button and the Send button: the shot of that room
   holds ink that does not fill it. The line is read from `00-prompt-line.png`, which must show `➜ work git:(main)` in the
   theme's green, cyan, blue and red, and the status line above it without the branch. The email part shows only when
   Claude Code's answer carries one: the run asks the plugin's own commands read in the container and logs `account:`

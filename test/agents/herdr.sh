@@ -21,7 +21,7 @@
 # turns the chat back and on again once with the `chat.toggle` command. After a longer conversation it drives the chat's input
 # card with the keyboard and the accessibility tree: a two-line message (Shift+Return between the lines, then Return),
 # which the chat shows as a pending bubble while its reader helper is frozen and as exactly one bubble once the helper
-# runs again, a held reply that the card's Stop button ends, and the shell-mode button, with a shot of each state (card-*.png). A
+# runs again, a held reply that the card's Stop button ends, and a draft that starts with ! marked as a shell command, with a shot of each state (card-*.png). A
 # second Claude Code then runs the edit prompt in a tab of its own, and its chat pane is shot while the turn's command
 # runs, once the turn is done and with its folded work opened (tool-views-*.png). It fails when a
 # turn did not reach the tool result, a click on the edit turn's "Worked for" row or one of its groups opens nothing, a binding does not equal the transcript Claude Code wrote, the tree does not hold
@@ -161,7 +161,7 @@ for agent in claude pi opencode; do
 done
 
 # bind_check <args...>: the plugin's own binding code asked about a terminal (bind-check.mjs); needs the helper that
-# `sh plugins/agents/helper/bin/build` builds on the host, which this container reads from /repo/build.
+# run.sh builds it on the host with `plugins/agents/helper/bin/build`; this container reads it from /repo/build.
 bind_check() {
   REPO_ROOT=/repo node --experimental-strip-types --disable-warning=ExperimentalWarning /agents/bind-check.mjs "$@"
 }
@@ -175,7 +175,7 @@ cleared_turn_written() {
 
 echo "=== bind: Claude Code's terminal $CLAUDE_T"
 if [ ! -f /repo/build/agents/helper/manifest.json ]; then
-  echo "no helper under /repo/build/agents/helper: run sh plugins/agents/helper/bin/build on the host first" >&2
+  echo "no helper under /repo/build/agents/helper: run.sh builds it on the host before the container starts" >&2
   exit 1
 fi
 FIRST=$(newest "$HOME/.claude/projects" '*.jsonl')
@@ -196,7 +196,8 @@ bind_check "$CLAUDE_T" "$SECOND" --after-turn "$FIRST_TURN" --not "$FIRST_ID"
 echo "=== chat: build and install the agents plugin"
 COPY=/tmp/repo-copy
 rm -rf "$COPY"; mkdir -p "$COPY"
-tar -C /repo --exclude=./.git --exclude=./node_modules --exclude=./plugins/agents/helper/target \
+# .claude holds the agent's settings and worktrees, which the plugins' build does not read (and whose sandbox placeholders come and go).
+tar -C /repo --exclude=./.git --exclude=./.claude --exclude=./node_modules --exclude=./plugins/agents/helper/target \
   --exclude=./build/agents/helper-target -cf - . | tar -C "$COPY" -xf -
 # A git worktree has no node_modules of its own: run.sh mounts the main checkout's at /deps.
 NODE_MODULES=/repo/node_modules
@@ -403,8 +404,9 @@ chat_differs_aligned() {
 # chat pane fills Claude Code's tab under the pane's 30 px header.
 CHAT_ROWS_Y=131
 CHAT_ROWS_H=594
-# The chat's content runs from x 474 to 1234: the user's bubbles sit at its right edge, the notices at its middle.
-BUBBLE_EDGE_X=1228
+# The chat's content runs from x 374 to 1334 (the Medium column, 960 px): the user's bubbles sit at its right edge, the
+# notices at its middle.
+BUBBLE_EDGE_X=1328
 BUBBLE_INSIDE_X=1000
 # A one-line bubble is 42 px tall (31 at the column the check reads, for its rounded corners), a two-line one 66 (54).
 TWO_LINE_BUBBLE=45
@@ -444,8 +446,8 @@ ink_rows() {
 # which no message, code block or bubble makes (they all start at the left edge or end at the right one).
 notice_rows() {
   ink_rows "$1" 740 235 | sort > /tmp/ink-middle.txt
-  ink_rows "$1" 474 262 > /tmp/ink-left.txt
-  ink_rows "$1" 980 254 > /tmp/ink-right.txt
+  ink_rows "$1" 374 362 > /tmp/ink-left.txt
+  ink_rows "$1" 980 354 > /tmp/ink-right.txt
   sort -u /tmp/ink-left.txt /tmp/ink-right.txt | comm -23 /tmp/ink-middle.txt - | wc -l
 }
 
@@ -1090,8 +1092,8 @@ fi
 echo "chat: the jump button brought it back to the newest row"
 
 # --- The input card, under the conversation. Everything goes through the keyboard and the accessibility tree, as a
-# person or a screen reader would: the field has the keyboard when the chat is shown, and Send, Stop and Shell mode are
-# buttons the tree names.
+# person or a screen reader would: the field has the keyboard when the chat is shown, and Send and Stop are buttons the
+# tree names.
 echo "=== chat: the input card"
 TYPED_FIRST="Please read this first line,"
 TYPED_SECOND="and then this second line."
@@ -1107,13 +1109,16 @@ card_shot() {
 }
 
 # --- The running pill. While the agent works a pill floats at the chat pane's bottom right, above the input card and
-# right of the conversation's column (Medium): a turning ring, "Working" and the turn's time; once the turn ends it says
-# Done for five seconds and fades. PILL_AREA is that corner of the 1440x900 window, where nothing else is drawn: the
+# at the right edge of the conversation's column: a turning ring with no words; once the turn ends a check for five
+# seconds, and it fades. PILL_AREA is that corner of the 1440x900 window, where nothing else is drawn: the
 # pill changes at least PILL_PIXELS of it, and the corner without the pill differs from another such shot by at most
 # PILL_NOISE.
 PILL_AREA="175x170+1240+556"
 PILL_PIXELS=300
 PILL_NOISE=40
+# The Done pill is a bare check of about 20 pixels at the 5% tolerance: once it faded, a corner that holds the turn's own
+# lines differs from the Done shot by at least this many pixels while two shots in a row are the same.
+PILL_CHECK_PIXELS=10
 
 # pill_pixels <png> <png>: how many pixels of the pill's corner differ between two shots (5% colour tolerance).
 pill_pixels() {
@@ -1184,9 +1189,9 @@ turn_ended_after() {
 }
 
 # running_pill_done <terminal> <shot without the pill> <shot prefix> <transcript>: a turn on the terminal whose one shell
-# command waits 15 s and then ends by itself, with nothing left running; the pill shows while it runs, says Done once the
+# command waits 15 s and then ends by itself, with nothing left running; the pill shows while it runs, shows a check once the
 # turn ends, and is gone some five seconds later. agents() names no row for a terminal parked behind its chat pane, so the
-# shots alone tell the states apart: the Working pill moves (its ring turns, its time counts), the Done pill holds still.
+# shots alone tell the states apart: the Working pill moves (its ring turns), the Done pill (a check) holds still.
 # A turn shorter than a status poll would never be seen working, and a Done the chat did not see arrive is not shown,
 # hence the 15 s. Every turn ends with the same reply, so once the pill is gone the corner is as it was before the turn,
 # or holds still apart from the Done shot when the turn's lines reach the corner.
@@ -1223,7 +1228,7 @@ running_pill_done() {
       still=0
     fi
     cp "$shot" "$previous"
-    # The Working pill's time changes each second, so a corner that holds still for over 1.5 s holds the Done pill.
+    # The Working pill's ring turns, so a corner that holds still for over 1.5 s holds the Done pill.
     [ "$still" -ge 3 ] && [ $((now - done_at)) -gt 1500 ] && break
     if [ $((now - start)) -gt 60000 ]; then
       echo "the pill never held still as Done within 60 s of the Working shot, for a turn of a 15 s command ($shown pixels from the chat before the turn)" >&2
@@ -1235,13 +1240,13 @@ running_pill_done() {
   turn_ended_after "$4" "$PILL_PROMPT" || { echo "the pill held still as Done before Claude Code's transcript recorded the turn's end" >&2; pill_turn_evidence "$terminal" "$sent" "$4" >&2; exit 1; }
   echo "shot: $prefix-done.png (the pill held still for $((now - done_at)) ms over $((still + 1)) shots, $shown pixels from the chat before the turn)"
   # Gone: the corner is as before the turn, or, since the turn's own lines may reach the corner at a wide chat, it holds
-  # still again and differs from the Done shot by as much as a pill.
+  # exactly still again and differs from the Done shot by as much as the check.
   while :; do
     sleep 0.3
     $H shot "$shot" > /dev/null
     now=$(now_ms)
     if [ "$(pill_pixels "$reference" "$shot")" -le "$PILL_NOISE" ]; then gone_at=$now; break; fi
-    if [ "$(pill_pixels "$SHOTS/$prefix-done.png" "$shot")" -ge "$PILL_PIXELS" ] && [ "$(pill_pixels "$previous" "$shot")" -le "$PILL_NOISE" ]; then gone_at=$now; break; fi
+    if [ "$(pill_pixels "$SHOTS/$prefix-done.png" "$shot")" -ge "$PILL_CHECK_PIXELS" ] && [ "$(pill_pixels "$previous" "$shot")" -eq 0 ]; then gone_at=$now; break; fi
     cp "$shot" "$previous"
     if [ $((now - done_at)) -gt 12000 ]; then
       echo "the running pill still showed $((now - done_at)) ms after the Done shot (it fades 5 s after the turn ends)" >&2
@@ -1348,25 +1353,30 @@ FROZEN_HELPERS=$(follow_pids "$CHAT_SESSION")
 [ -n "${FROZEN_HELPERS// /}" ] || { release_follow "$CHAT_SESSION" || true; echo "no reader helper followed the chat's session just after it was seen frozen" >&2; exit 1; }
 echo "chat: the reader helper(s) frozen before the send: pid ${FROZEN_HELPERS}"
 xdotool key Return
+# Looked for within 2.5 s of the send: from 3 s on, a send the chat does not show makes it read its terminal's
+# transcript again, past the frozen reader.
+# A shot counts only when it ended before the deadline, so a slow shot cannot catch the bubble drawn from the transcript.
+PENDING_DEADLINE=$(( $(date +%s%N) / 1000000 + 2500 ))
+pending_bubble_drawn() {
+  timeout 2 "$H" shot "$SHOTS/claude-chat-pending.png" > /dev/null && [ "$(tallest_bubble "$SHOTS/claude-chat-pending.png")" -ge "$TWO_LINE_BUBBLE" ]
+}
+until pending_bubble_drawn && [ $(( $(date +%s%N) / 1000000 )) -lt "$PENDING_DEADLINE" ]; do
+  if [ $(( $(date +%s%N) / 1000000 )) -ge "$PENDING_DEADLINE" ]; then
+    release_follow "$CHAT_SESSION" || true
+    echo "the chat drew no two-line bubble within 2.5 s of the send while its reader was frozen: the tallest bubble is $(tallest_bubble "$SHOTS/claude-chat-pending.png") px" >&2
+    exit 1
+  fi
+  sleep 0.2
+done
+echo "shot: claude-chat-pending.png"
+PENDING_BUBBLES=$(bubbles_at_least "$SHOTS/claude-chat-pending.png" "$TWO_LINE_BUBBLE")
 if ! wait_for "Claude Code's transcript to hold the typed message as one user line" 60 user_message_count_is "$SECOND" "$TYPED_FIRST"$'\n'"$TYPED_SECOND" 1; then
   release_follow "$CHAT_SESSION" || true
   echo "the transcript's user lines were: $(user_texts "$SECOND")" >&2
   exit 1
 fi
 echo "transcript: one user line holds both typed lines"
-pending_bubble_drawn() {
-  timeout 30 "$H" shot "$SHOTS/claude-chat-pending.png" > /dev/null && [ "$(tallest_bubble "$SHOTS/claude-chat-pending.png")" -ge "$TWO_LINE_BUBBLE" ]
-}
-if ! wait_for "the chat to draw the message as a pending bubble while its reader is frozen" 30 pending_bubble_drawn; then
-  release_follow "$CHAT_SESSION" || true
-  echo "the chat drew no two-line bubble while the transcript held the message and the chat's reader was frozen: the tallest bubble is $(tallest_bubble "$SHOTS/claude-chat-pending.png") px" >&2
-  exit 1
-fi
-pids_stopped "$FROZEN_HELPERS" || { release_follow "$CHAT_SESSION" || true; echo "a reader helper that was frozen before the send (pid ${FROZEN_HELPERS}) ran or ended before the pending bubble was looked for" >&2; exit 1; }
-settled_shot "$SHOTS/claude-chat-pending.png"
-echo "shot: claude-chat-pending.png"
-PENDING_BUBBLES=$(bubbles_at_least "$SHOTS/claude-chat-pending.png" "$TWO_LINE_BUBBLE")
-pids_stopped "$FROZEN_HELPERS" || { release_follow "$CHAT_SESSION" || true; echo "a reader helper that was frozen before the send (pid ${FROZEN_HELPERS}) ran or ended while the pending bubble was shot" >&2; exit 1; }
+pids_stopped "$FROZEN_HELPERS" || { release_follow "$CHAT_SESSION" || true; echo "a reader helper that was frozen before the send (pid ${FROZEN_HELPERS}) ran or ended while the pending bubble was looked for" >&2; exit 1; }
 release_follow "$CHAT_SESSION" || exit 1
 if [ "$PENDING_BUBBLES" != 1 ]; then
   echo "the chat drew $PENDING_BUBBLES two-line bubbles while the message was pending, not one" >&2
@@ -1389,7 +1399,7 @@ echo "chat: the typed message is drawn as one bubble $BUBBLE_AFTER px tall (the 
 card_shot "$SHOTS/card-idle-after-send.png"
 # The field is empty again once the message went: its first row (the placeholder, left of where the caret blinks)
 # looks as it did before anything was typed, and as it did not with the draft in it.
-FIELD_ROW="140x24+495+770"
+FIELD_ROW="140x24+395+770"
 FIELD_EMPTY=$(compare -metric AE -fuzz 5% "$SHOTS/card-idle.png[$FIELD_ROW]" "$SHOTS/card-idle-after-send.png[$FIELD_ROW]" null: 2>&1 || true)
 FIELD_DRAFT=$(compare -metric AE -fuzz 5% "$SHOTS/card-idle.png[$FIELD_ROW]" "$SHOTS/card-draft.png[$FIELD_ROW]" null: 2>&1 || true)
 if [ "${FIELD_EMPTY%%[ .]*}" != 0 ] || [ "${FIELD_DRAFT%%[ .]*}" -lt 100 ]; then
@@ -1415,7 +1425,7 @@ fi
 echo "transcript: the interrupt is recorded"
 # The button's place at the card's right end, which holds Stop while the agent works and a disabled Send once it is idle
 # and the field is empty: the same pixels as in card-idle.png for Send, and others for Stop.
-BUTTON_AREA="50x50+1178+791"
+BUTTON_AREA="50x50+1278+791"
 BUTTON_NOISE=50
 BUTTON_PIXELS=200
 SWAP_IN_PIXELS=false
@@ -1580,10 +1590,8 @@ request_card_scenario() {
 # 30 s); when the tree stays empty the button is clicked at x, y where the shots place it, and the log says which way it went.
 press_card_button() {
   if timeout 60 python3 /agents/atspi.py press "$2" 30; then
-    PRESS_ROUTE=tree
     echo "$1: pressed through the accessibility tree"
   else
-    PRESS_ROUTE=click
     echo "$1: the accessibility tree was empty, so the button was clicked"
     at_chat "$3" "$4"
     sleep 0.5
@@ -1593,32 +1601,30 @@ press_card_button() {
   fi
 }
 
-# SHELL_X, SHELL_Y: the centre of the Shell mode button, the second of the card's bottom row.
-SHELL_X=545
-SHELL_Y=817
-# The status line, which carries the mode: with it on, the line differs in at least SHELL_PIXELS pixels (runs measured 65 to 345).
-STATUS_LINE="300x24+489+741"
+# A draft that starts with ! is a shell command: the card's status line carries a red "! Shell command" mark while it does.
+# With the mark, the line differs in at least SHELL_PIXELS pixels from the card just before the ! was typed.
+STATUS_LINE="300x24+389+741"
 SHELL_PIXELS=30
-press_shell_mode() {
-  press_card_button "shell mode" "Shell mode" "$SHELL_X" "$SHELL_Y"
-}
-press_shell_mode
+at_chat $((WINDOW_W / 2)) 300
+card_shot "$SHOTS/card-before-shell.png"
+xdotool type --delay 40 -- "!"
+sleep 1
 card_shot "$SHOTS/card-shell.png"
-# A click proves nothing by itself, so after one the card must show the mode: its status line differs from the one after Stop.
-SHELL_ON=$(area_pixels "$SHOTS/card-after-stop.png" "$SHOTS/card-shell.png" "$STATUS_LINE")
-if [ "$PRESS_ROUTE" = click ] && [ "$SHELL_ON" -lt "$SHELL_PIXELS" ]; then
-  echo "shell mode did not come on: the status line differs in only $SHELL_ON pixels from the card before the click, and the mode changes at least $SHELL_PIXELS" >&2
+SHELL_ON=$(area_pixels "$SHOTS/card-before-shell.png" "$SHOTS/card-shell.png" "$STATUS_LINE")
+if [ "$SHELL_ON" -lt "$SHELL_PIXELS" ]; then
+  echo "a typed ! did not mark the draft as a shell command: the status line differs in only $SHELL_ON pixels from the card before the ! was typed, and the mark changes at least $SHELL_PIXELS" >&2
   exit 1
 fi
-echo "card: shell mode changes $SHELL_ON pixels of the status line"
-press_shell_mode
+echo "card: a typed ! marks a shell command, $SHELL_ON pixels of the status line"
+xdotool key BackSpace
+sleep 1
 
 # --- Unsent text in the terminal's prompt. `hc send` waits for a person's unfinished draft (60 s after the last key) while
 # Herdr stops a mod's call at 30 s, so a message sent over a draft typed in the window used to be lost after 30 s. The
 # chat reads the terminal's screen before it sends: with a draft in the prompt the card sends nothing, keeps the message,
 # says why and offers "Send anyway". The draft is typed through the window as a person types it, with the chat turned
 # off, and the chat is turned on again for the sends.
-# The sends change the agent's state words on the card, which the shell-mode and attach checks compare with earlier shots,
+# The sends change the agent's state words on the card, which the shell-command and attach checks compare with earlier shots,
 # so the scenario runs once the attach section is done.
 prompt_text_scenario() {
 echo "=== chat: text in the terminal's prompt"
@@ -1894,12 +1900,12 @@ ATTACH_FILE=$ATTACH_DIR/$ATTACH_NAME
 ATTACH_TEXT="Here is the picture."
 # The lower part of the card as the shots of a 1440x900 window place it: with no chip it holds the status line and the
 # field's first row; a chip, which sits above the field, pushes both of them up and covers the place they were in.
-CHIP_AREA="271x65+489+735"
+CHIP_AREA="271x65+389+735"
 # A chip changes at least this many pixels of that area, and an empty card as it was changes at most MARK_NOISE.
 CHIP_PIXELS=400
 MARK_NOISE=100
 # The centre of the Attach button, the first of the card's bottom row, with one row in the field and no chip.
-ATTACH_X=505
+ATTACH_X=405
 ATTACH_Y=817
 rm -rf "$ATTACH_DIR"; mkdir -p "$ATTACH_DIR"
 convert -size 200x120 xc:'#dd3333' -fill '#3366cc' -draw 'rectangle 100,0 199,119' "$ATTACH_FILE"
@@ -1986,10 +1992,10 @@ PORTAL
 
 # The chat shown with the field empty and no chip: the baseline for the chip.
 card_shot "$SHOTS/card-before-attach.png"
-# Shell mode is off again: the status line reads as it did before the mode was pressed on.
-SHELL_OFF=$(compare -metric AE -fuzz 5% "$SHOTS/card-after-stop.png[$STATUS_LINE]" "$SHOTS/card-before-attach.png[$STATUS_LINE]" null: 2>&1 || true)
+# The ! is deleted again: the status line reads as it did before it was typed.
+SHELL_OFF=$(compare -metric AE -fuzz 5% "$SHOTS/card-before-shell.png[$STATUS_LINE]" "$SHOTS/card-before-attach.png[$STATUS_LINE]" null: 2>&1 || true)
 if [ "${SHELL_OFF%%[ .]*}" -gt 20 ]; then
-  echo "shell mode is still on before the file is attached: $SHELL_OFF pixels of the status line differ from the card before the mode was pressed" >&2
+  echo "the shell command mark is still on before the file is attached: $SHELL_OFF pixels of the status line differ from the card before the ! was typed" >&2
   exit 1
 fi
 python3 /tmp/portal.py "$ATTACH_FILE" > /tmp/portal.log 2>&1 &
@@ -2028,7 +2034,7 @@ attach_through_card "$SHOTS/card-attached.png"
 
 # The chip's × removes it: pressed by the name "Remove photo.png" in the tree, else clicked where the shots place it (the
 # right end of the chip's first row). The card reads as it did before the file was attached, and nothing was sent.
-REMOVE_X=614
+REMOVE_X=514
 REMOVE_Y=736
 press_card_button "remove chip" "Remove $ATTACH_NAME" "$REMOVE_X" "$REMOVE_Y"
 sleep 1
@@ -2044,7 +2050,7 @@ attach_through_card "$SHOTS/card-attached-again.png"
 
 # The Attach button took the keyboard; a click in the field's first row gives it back, and the chip stays. (Turning the
 # chat back into its terminal and on again would close the chat pane, and the draft and its chip with it.)
-FIELD_CLICK_X=565
+FIELD_CLICK_X=465
 FIELD_CLICK_Y=782
 xdotool windowfocus "$WINDOW"
 at_chat "$FIELD_CLICK_X" "$FIELD_CLICK_Y"
@@ -2299,7 +2305,7 @@ FIRST_GROUP_BELOW=30
 # How many pixels of the chat an opened row changes at the least.
 OPENED_PIXELS=1000
 # The column band of a group's fold mark (the chevron before "1 tool"), and half the mark's height.
-FOLD_MARK_X=478
+FOLD_MARK_X=378
 FOLD_MARK_W=7
 FOLD_MARK_HALF=6
 
@@ -2607,17 +2613,20 @@ choose_chat_width() {
 # appearance_y <png> <x> <from y> <to y>: where the Appearance row's buttons are in a shot of Settings > Look, found from
 # the pixels and not from the options above it, whose number varies. Down the column x, which crosses the first preview
 # of "Other layouts", that preview is the last dark block of 40 to 70 px (the Workspaces layout's own preview above it is
-# 85 px); the Theme section's Appearance row follows 117 px below its bottom edge (Herdr 0.1.21). Prints that y, or
-# nothing when no such block lies between the two ys.
+# 85 px); the Theme section's Appearance row follows 117 px below its bottom edge (Herdr 0.1.21). A preview draws thin
+# light lines (its panes' rows) across the column, so light runs of at most 3 px do not end a block; a block that starts
+# on the first row looked at, or runs into the last one, is a preview partly out of view, never counted. Prints that y, or nothing
+# when no such block lies between the two ys.
 appearance_y() {
   convert "$1" -alpha off -crop "1x$(($4 - $3))+$2+$3" +repage -colorspace gray -depth 8 txt:- 2> /dev/null |
     awk -F'[ ,:()]+' -v from="$3" '
+      function close_block() { if (start > from && end - start + 1 >= 40 && end - start + 1 <= 70) last = end; run = 0 }
       NR > 1 {
         y = $2 + from; dark = $3 < 90
-        if (dark && !run) { start = y; run = 1 }
-        if (!dark && run) { if (y - start >= 40 && y - start <= 70) last = y - 1; run = 0 }
+        if (dark) { if (!run) { start = y; run = 1 }; end = y; gap = 0 }
+        else if (run && ++gap > 3) close_block()
       }
-      END { if (last != "") print last + 117 }'
+      END { if (run && gap > 0) close_block(); if (last != "") print last + 117 }'
 }
 
 # scroll_look <notches>: turns the wheel down that many notches over the open dialog's content.
@@ -2645,6 +2654,8 @@ find_appearance() {
     if [ -n "$y" ] && [ "$y" -ge $((DIALOG_TOP + 40)) ] && [ "$y" -le $((bottom - 40)) ]; then
       APPEARANCE_NOTCHES=$notches
       APPEARANCE_ROW=$((y - DIALOG_TOP))
+      cp /tmp/appearance-probe.png "$SHOTS/$1-found.png"
+      echo "shot: $1-found.png (Appearance found at y $y after $notches wheel notches)"
       return 0
     fi
   done
@@ -2653,7 +2664,8 @@ find_appearance() {
 }
 
 # choose_appearance <Dark|Light> <shot name>: chooses the theme in Settings > Look > Appearance. The row is found from the
-# pixels the first time (in the light dialog) and reached again by the same wheel notches after that.
+# pixels the first time (in the light dialog) and reached again by the same wheel notches after that. (Herdr 0.1.21 puts
+# no node of the Settings dialog in the accessibility tree, so its buttons cannot be pressed by name.)
 choose_appearance() {
   local x row
   # The buttons' centres in the Appearance row: System, Light, Dark.
@@ -2925,8 +2937,9 @@ a11y_named "Show general-purpose: Count the lines" > /dev/null || sub_agents_fai
 echo "sub-agents: the chat draws a row for each sub-agent and the list under the card"
 subagent_check "$SUB_FILE" --expect 3 || sub_agents_fail "the plugin's reader does not find the three sub-agents"
 card_shot "$SHOTS/card-subagents-main.png"
-# The list from the keyboard: in the empty field, ↑ highlights the last sub-agent (the background one), whose entry's
-# name then ends in "(highlighted)", and Enter opens its conversation. The keyboard goes to the field by a click on it
+# The list from the keyboard: in the empty field, ↓ highlights the last sub-agent (the background one), whose entry's
+# name then ends in "(highlighted)", and Enter opens its conversation; ↑ there brings back the newest sent message
+# instead, as this chat has some. The keyboard goes to the field by a click on it
 # (the card's field row, as the shots place it with three sub-agents listed). The tree goes empty at times, so each
 # step is logged with its result and a click on the entry stands in when Enter showed nothing.
 app_do pane.focus "{\"pane\":\"$SUB_CHAT_PANE\"}" > /dev/null
@@ -2934,11 +2947,11 @@ at_chat 700 634
 sleep 0.3
 xdotool click 1
 sleep 0.5
-xdotool key Up
+xdotool key Down
 if a11y_named "Show general-purpose: $BACKGROUND_TASK (highlighted)" 20 > /dev/null 2>&1; then
-  echo "sub-agents: keyboard: ↑ in the empty field highlighted the last sub-agent's entry"
+  echo "sub-agents: keyboard: ↓ in the empty field highlighted the last sub-agent's entry"
 else
-  echo "sub-agents: keyboard: no highlighted entry found in the tree after ↑"
+  echo "sub-agents: keyboard: no highlighted entry found in the tree after ↓"
 fi
 card_shot "$SHOTS/card-subagents-highlight.png"
 xdotool key Return
@@ -3033,7 +3046,7 @@ at_chat 560 634
 sleep 0.3
 xdotool click 1
 sleep 0.5
-xdotool key Up
+xdotool key Down
 sleep 0.8
 card_shot "$SHOTS/dark-subagents-highlight.png"
 xdotool key Escape
@@ -3107,6 +3120,7 @@ choose_chat_width medium settings-width-subagents-medium
 # "‹ main" goes back. "In the chat" is chosen again last.
 echo "=== chat: sub-agents in place of the pane"
 PLACE_PIXELS=15000
+OPEN_PIXELS=3000
 PLACE_SAME_PIXELS=4000
 # lower_differs <png> <png>: how many pixels of the chat pane's lower part, where the input card and the list sit, differ.
 lower_differs() {
@@ -3114,19 +3128,32 @@ lower_differs() {
   answer=$(compare -metric AE -fuzz 3% "$1[1140x330+285+540]" "$2[1140x330+285+540]" null: 2>&1 || true)
   echo "${answer%%[ .]*}"
 }
-# open_last_sub_agent: gives the chat's field the keyboard and opens the list's last sub-agent with ↑ and Enter.
+# open_last_sub_agent: gives the chat's field the keyboard with a click on it (the card's field row, as for the keyboard
+# step above), then opens the list's last sub-agent with ↓ and Enter; a click on its entry stands in when Enter showed
+# no sub-agent's conversation.
 open_last_sub_agent() {
-  at_chat 1320 420
+  app_do pane.focus "{\"pane\":\"$SUB_CHAT_PANE\"}" > /dev/null
+  at_chat 700 634
+  sleep 0.3
   xdotool click 1
   sleep 0.5
-  xdotool key Up
+  xdotool key Down
   sleep 0.4
   xdotool key Return
+  # The tree is empty for minutes at times: then the pixel checks after this decide whether the conversation opened.
+  a11y_named "Back to main" 10 > /dev/null 2>&1 || a11y_click "Show general-purpose: $BACKGROUND_TASK" ||
+    echo "sub-agents: the tree named neither Back to main nor the background sub-agent's entry; the pixels decide"
   sleep 1.2
 }
 card_shot "$SHOTS/subagents-place-main.png"
 open_last_sub_agent
 card_shot "$SHOTS/subagents-place-in-chat.png"
+# The sub-agent's conversation replaces the main one in the chat, so most of the chat area is drawn again.
+OPENED_PIXELS=$(chat_differs "$SHOTS/subagents-place-main.png" "$SHOTS/subagents-place-in-chat.png")
+if [ "${OPENED_PIXELS:-0}" -lt "$OPEN_PIXELS" ]; then
+  sub_agents_fail "the sub-agent's conversation did not open in the chat: only ${OPENED_PIXELS:-0} pixels of the chat changed"
+fi
+echo "sub-agents: the sub-agent's conversation opened in the chat ($OPENED_PIXELS pixels of the chat changed)"
 xdotool key Escape
 sleep 1
 choose_subagents_view pane settings-subagents-pane
@@ -3223,10 +3250,16 @@ picture_center() {
   echo "$((left + ${rest%%+*} + width / 2)) $((top + ${rest#*+} + height / 2))"
 }
 
-# picture_in_transcript <transcript>: true once Claude Code wrote an image block into the result of a tool (the picture
-# the person attached earlier is in a user message, not in a result).
+# picture_in_transcript <transcript>: true once Claude Code wrote a user line whose tool result holds an image block. The
+# picture the person attached earlier is a block of the message itself, and Claude Code's api-request-blob lines carry a
+# copy of earlier results beside it, so neither counts.
 picture_in_transcript() {
-  grep -q '"tool_use_id".*"type":"image"' "$1"
+  node -e '
+    const results = require("fs").readFileSync(process.argv[1], "utf8").split("\n").flatMap(line => {
+      try { const entry = JSON.parse(line); return entry.type === "user" && Array.isArray(entry.message?.content) ? entry.message.content : []; } catch { return []; }
+    });
+    process.exit(results.some(block => block?.type === "tool_result" && Array.isArray(block.content) && block.content.some(part => part?.type === "image")) ? 0 : 1);
+  ' "$1"
 }
 
 # picture_shot <png>: a shot of the window once the pointer rests in the middle of the chat and no dialog covers the window.
