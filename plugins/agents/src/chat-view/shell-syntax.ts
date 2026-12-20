@@ -32,7 +32,8 @@ type Scan = { src: string; at: number; tokens: ShellToken[]; commandNext: boolea
 const OPERATOR = /^(?:&&|\|\||\|&|;;|\||;)/;
 const HEREDOC = /^<<(?!<)(-?)[ \t]*(['"]?)([\w.-]+)\2/;
 const SYMBOL = /^(?:\d*(?:>&|<&)(?:\d+|-)?|\d*(?:>>|>\||<<<|<>|>|<)|&>>|&>|&|\(|\))/;
-const BLANK = /^[ \t]+/;
+/** Any whitespace but a line end, the carriage return of a CRLF and a no-break space included. */
+const BLANK = /^[^\S\n]+/;
 const PLAIN = /^[^\s'"`$\\&|;<>()]+/;
 const ASSIGNMENT = /^[A-Za-z_]\w*=/;
 const NAMED_VARIABLE = /^\$(?:[A-Za-z_]\w*|\d|[?@#$!*-])/;
@@ -236,7 +237,13 @@ function readRedirection(scan: Scan): boolean {
 export function shellTokens(command: string): ShellToken[] {
   const scan: Scan = { src: command, at: 0, tokens: [], commandNext: true, heredocs: [] };
   while (scan.at < command.length) {
+    const before = scan.at;
     if (!readControl(scan)) readWord(scan);
+    // A character no reader takes stays a word of its own, so the scan always moves on.
+    if (scan.at === before) {
+      scan.tokens.push({ kind: "word", text: command[before] ?? "" });
+      scan.at += 1;
+    }
   }
   return scan.tokens;
 }
@@ -254,13 +261,22 @@ function trimEnd(line: ShellToken[]): ShellToken[] {
   return line.slice(0, end);
 }
 
-/** One of the command's own lines, broken before each operator when it is wider than `columns`. */
+/** How a token changes the depth of subshells and brace groups: +1 for `(` or `{`, -1 for `)` or `}`, else 0. */
+function nesting(token: ShellToken): number {
+  if (token.text === "(" || (token.text === "{" && token.kind !== "string")) return 1;
+  if (token.text === ")" || (token.text === "}" && token.kind !== "string")) return -1;
+  return 0;
+}
+
+/** One of the command's own lines, broken before each top-level operator when it is wider than `columns`. */
 function breakLine(line: ShellToken[], columns: number): ShellToken[][] {
   if (lineWidth(line) <= columns || !line.some(token => token.kind === "operator")) return [line];
   const lines: ShellToken[][] = [];
   let current: ShellToken[] = [];
+  let depth = 0;
   for (const token of line) {
-    if (token.kind === "operator" && current.some(kept => kept.kind !== "space")) {
+    depth = Math.max(0, depth + nesting(token));
+    if (token.kind === "operator" && depth === 0 && current.some(kept => kept.kind !== "space")) {
       lines.push(trimEnd(current));
       current = [CONTINUATION];
     }

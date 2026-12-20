@@ -19,6 +19,17 @@ describe("a command's tokens", () => {
     assert.equal(shellTokens(command).map(token => token.text).join(""), command);
   });
 
+  it("give back every command when joined, whatever whitespace it holds", () => {
+    const alphabet = ["a", "-", " ", "\t", "\n", "\r", "\v", "\f", "\u00a0", "\u2003", "&", "|", ";", "(", ")", "{", "}", "'", '"', "$", "`", "\\", "<", ">", "#", "="];
+    let seed = 7;
+    const next = (): number => (seed = (seed * 1103515245 + 12345) % 2147483648);
+    for (let round = 0; round < 500; round += 1) {
+      const command = Array.from({ length: next() % 40 }, () => alphabet[next() % alphabet.length]).join("");
+      assert.equal(shellTokens(command).map(token => token.text).join(""), command, JSON.stringify(command));
+    }
+    for (const command of ["ls\r\necho hi", "echo\u00a0hi", "echo a\u000bb", "echo a\fb", "\r", ""]) assert.equal(shellTokens(command).map(token => token.text).join(""), command, JSON.stringify(command));
+  });
+
   it("mark the command name, its flags and its words", () => {
     assert.deepEqual(marked("git commit -m msg --amend"), ["command:git", "word:commit", "flag:-m", "word:msg", "flag:--amend"]);
   });
@@ -86,6 +97,11 @@ describe("a command's lines in the block", () => {
 
   it("break each of the command's own lines apart", () => {
     assert.deepEqual(lineTexts(shellLines(shellTokens("a && b\nshort"), 5)), ["a", "  && b", "short"]);
+  });
+
+  it("never breaks inside a subshell or a brace group", () => {
+    assert.deepEqual(lineTexts(shellLines(shellTokens("(cd app && npm ci) && npm test --long"), 20)), ["(cd app && npm ci)", "  && npm test --long"]);
+    assert.deepEqual(lineTexts(shellLines(shellTokens("{ a; b; } || echo failed_here_long"), 20)), ["{ a; b; }", "  || echo failed_here_long"]);
   });
 
   it("keep a heredoc's body lines as they are", () => {
