@@ -16,7 +16,8 @@ import { fileSize } from "./attachments.ts";
 import { drawCard, FIELD_MAX_ROWS, MENU_BINDINGS, sendOtherBinding } from "./card.ts";
 import { CompletionMenu, type MenuKey, type MenuPress, type ReadTicket } from "./completion-menu.ts";
 import { fieldPlaceholder, SharedComposer, type Composer, type QueuedRow, type SendMode } from "./composer.ts";
-import { drawPending, drawQueued, drawTurn, CONTENT_WIDTH, SPACE, type DrawEnv, type ImageEnv } from "./draw.ts";
+import { drawPending, drawQueued, drawTurn, SPACE, type DrawEnv, type ImageEnv } from "./draw.ts";
+import { chatWidth, columnWidth, MEDIUM_COLUMN, type ColumnWidth } from "./chat-width.ts";
 import { conversationLook } from "./conversation-look.ts";
 import { cleanImageCache, ImageStore, imageKey, type ImageSource } from "./images.ts";
 import { LaterActions, startLooking, type LookTask, type Observed } from "./looks.ts";
@@ -192,7 +193,7 @@ export default class ChatView extends View {
   /** True until the field has taken the keyboard since the chat was shown. */
   private focusPending = true;
   /** The width the conversation's column was measured at; its largest width until it is, so a picture opened never overflows it. */
-  private column = CONTENT_WIDTH;
+  private column = MEDIUM_COLUMN;
   private runners: HelperRunners | undefined;
   private asyncContext: AsyncContext | undefined;
   /** The images of the conversation shown, and where they lie; both are made anew when another session is shown. */
@@ -765,7 +766,12 @@ export default class ChatView extends View {
     if (hint !== undefined) rows.push(div().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(hint));
     rows.push(this.terminalButton(chat, palette, 6));
     return v_flex().size_full().items_center().justify_center().px(SIDE_PADDING)
-      .child(v_flex().w_full().max_w(CONTENT_WIDTH).items_center().gap(10).children(rows));
+      .child(v_flex().w_full().max_w(this.columnWidth()).items_center().gap(10).children(rows));
+  }
+
+  /** The chat column's largest width; read while drawing, so Herdr draws the chat again when the person changes it in Settings > Look. */
+  private columnWidth(): ColumnWidth {
+    return columnWidth(chatWidth(layoutOptions()));
   }
 
   private wording(view: SessionState, chat: ChatState): { headline: string; hint: string | undefined } {
@@ -785,8 +791,10 @@ export default class ChatView extends View {
 
   /** The agent's header and, under it, the conversation in a scroll area that follows its newest row. */
   private conversation(view: Extract<SessionState, { kind: "conversation" }>, chat: ChatState, palette: Palette): Element {
+    const width = this.columnWidth();
     const env: DrawEnv = {
       palette,
+      width,
       // Read while drawing, so Herdr draws the chat again when the person changes the look in Settings > Look.
       look: conversationLook(layoutOptions()),
       mono: String(settings()["font_family"] ?? ""),
@@ -830,8 +838,8 @@ export default class ChatView extends View {
           .child(tracked.children(content).child(div().id("chat-bottom").w_full().h(1).flex_shrink_0()))
           .child(this.jumpButton(palette)),
       )
-      .children(drawQueued({ palette, edit: (id, cx) => this.editQueued(id, cx), remove: (id, cx) => this.removeQueued(id, cx), sendNow: (id, cx) => this.sendQueuedNow(id, cx) }, this.queuedRows()))
-      .children(this.inputCard(view, palette));
+      .children(drawQueued({ palette, width, edit: (id, cx) => this.editQueued(id, cx), remove: (id, cx) => this.removeQueued(id, cx), sendNow: (id, cx) => this.sendQueuedNow(id, cx) }, this.queuedRows()))
+      .children(this.inputCard(view, palette, width));
   }
 
   /** The messages waiting for the turn to end, for the terminal the card acts for. */
@@ -842,7 +850,7 @@ export default class ChatView extends View {
   }
 
   /** The input card under the conversation; nothing until the chat knows which terminal it shows. */
-  private inputCard(view: Extract<SessionState, { kind: "conversation" }>, palette: Palette): Element[] {
+  private inputCard(view: Extract<SessionState, { kind: "conversation" }>, palette: Palette, width: ColumnWidth): Element[] {
     const { field, composer, menu, menuFocus } = this;
     const terminal = this.targetTerminal();
     if (field === undefined || composer === undefined || menu === undefined || menuFocus === undefined || terminal === undefined) return [];
@@ -850,6 +858,7 @@ export default class ChatView extends View {
     return [
       drawCard({
         palette,
+        width,
         field,
         card: composer.card(terminal, status),
         status,
