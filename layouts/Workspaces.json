@@ -22,6 +22,26 @@
           "label": "Cards"
         }
       ]
+    },
+    "chat_width": {
+      "kind": "choice",
+      "label": "Chat width",
+      "description": "How wide the chat draws the conversation and its input card: a narrow column, a medium one, or the pane's whole width.",
+      "default": "medium",
+      "choices": [
+        {
+          "value": "small",
+          "label": "Small"
+        },
+        {
+          "value": "medium",
+          "label": "Medium"
+        },
+        {
+          "value": "full",
+          "label": "Full"
+        }
+      ]
     }
   },
   "children": [
