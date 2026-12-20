@@ -20,7 +20,7 @@ The end-to-end harness runs the real app in Docker with stand-in agents: `test/a
 ## Building the plugins
 
 The plugins are TypeScript, so installing them from a clone needs Node and the `typescript` package (`npm install` at the
-root of this repository) to build; the workspaces mod needs neither, and the npm package ships the plugins built. The build reads Herdr's type files from the app home (`HERDR_APP_HOME`, else `~/.config/herdr-app`).
+root of this repository) to build, the workspaces mod included, and the npm package ships the plugins built. The build runs `tsc` against Herdr's type files, which `bin/copy-types` copies from the app home (`HERDR_APP_HOME`, else `~/.config/herdr-app`) into the plugin's git-ignored `types/` folder (`herdr.d.ts` and `gpui-kit.d.ts`). The workspaces mod's JavaScript is checked only as each file becomes TypeScript. The install keeps a plugin's build when nothing it is built from is newer than it: no file under the plugin's `src/`, `mods/` or `bin/` folder, no `package.json` or `tsconfig*.json` of the plugin, no root `package-lock.json`, and no file under the repository's `bin/plugin/` folder.
 A build writes nothing under `plugins/`: each plugin's complete mods (the compiled JavaScript, the vendored files and copies of the tracked `mod.json`, `main.js`, icons and licenses) are assembled in `build/<plugin>/mods/<mod>/` at the root of this repository, which git ignores, and the reader helper's binaries and manifest go to `build/agents/helper/`. The install, `npm pack` and the release read `build/`, and the package ships it under the same `build/` paths.
 Its icons keep their own licenses:
 `plugins/editor/mods/editor-files/LICENSE-herdr-file-icons.txt` (Apache-2.0),

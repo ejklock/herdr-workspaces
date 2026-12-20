@@ -34,11 +34,15 @@
 # this checkout's Workspaces layout, and tries, in Herdr, whether that block's copy runs its view and its own timer with no
 # pane of the mod open, whether two pane copies of the mod and that copy share module state and `localStorage`, and whether
 # the block takes visible space, and logs the answers and shots to $AGENTS_OUT/host-probe (host-probe.sh).
-# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|requests>
+# `bg` starts Claude Code in a Herdr terminal on the fake server, sends one prompt, types `/bg` with hc keys, sends a second
+# prompt the way the screen after it allows, and logs which session files name which session before and after, the process
+# tree, the HC_TERMINAL_ID of each process and which transcript the second turn writes to, with the raw files and the files
+# the run produced, to $AGENTS_OUT/bg (bg-proof.sh). It starts no app: hc runs against a scratch herdr-core in the container.
+# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|requests|bg>
 set -eu
 case ${1:-} in
-  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|requests) mode=$1 ;;
-  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|requests>" >&2; exit 2 ;;
+  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|requests|bg) mode=$1 ;;
+  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|requests|bg>" >&2; exit 2 ;;
 esac
 DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$DIR/../.." && pwd)
@@ -48,21 +52,64 @@ IMAGE=herdr-chat-s0b
 # below removes it when the run ends.
 NAME=herdr-chat-s0b-$mode-$$
 
+# Two runs share this checkout's build folder. The host builds below run under one lock file at a time, created by the
+# shell's noclobber (an exclusive create, which an external mkdir is not on every system): a run waits for the other's
+# builds, up to ten minutes, and removes the lock when its builds end or it is stopped. Each run then copies
+# build/workspaces and build/agents/helper to its own folder under $OUT, which its container sees in their place, so a
+# later run's builds never change those files while a container reads them. The effect probe's bundle is not copied: two
+# effect runs at once can still rebuild it under each other.
+LOCK=$REPO/build/.agents-host-lock
+SNAP=$OUT/.build-$$
+mkdir -p "$REPO/build" "$OUT"
+waited=0
+until (set -C; : > "$LOCK") 2>/dev/null; do
+  # No lock to wait for and a build folder this run cannot write: waiting would not help, so say so at once.
+  if [ ! -e "$LOCK" ] && [ ! -w "$REPO/build" ]; then echo "run.sh $mode: cannot write $REPO/build" >&2; exit 1; fi
+  if [ "$waited" -ge 600 ]; then
+    echo "run.sh $mode: another run has held $LOCK for ten minutes; remove that file if no run is building" >&2; exit 1
+  fi
+  sleep 1; waited=$((waited + 1))
+done
+trap 'rm -f "$LOCK"; rm -rf "$SNAP"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 # The probe mod's bundle is built here, on the host, because the container has no network. The build runs `npm ci` from the
 # lockfile on every run: it installs from npm's cache when the packages are there, and from the registry otherwise.
 if [ "$mode" = effect ]; then
   sh "$DIR/effect-probe/build.sh" || { echo "run.sh effect: the bundle did not build" >&2; exit 1; }
 fi
+# These modes install the chat with the reader helper the container reads from build/agents/helper, which is built on
+# the host: it is built from this checkout's source on every run (cargo keeps it when nothing changed). On a Linux x86_64
+# host with the musl target the container runs that fresh build; a host without that target (macOS, or Linux without
+# musl) builds another target, and the container may run an older musl build left in build/agents/helper.
+case $mode in
+  herdr|sidebar|composer|bg)
+    sh "$REPO/plugins/agents/helper/bin/build" >/dev/null || { echo "run.sh $mode: the reader helper did not build" >&2; exit 1; }
+    ;;
+esac
+# The workspaces mod is installed from its plugin's build, which the container cannot make: it has no network, and no Herdr
+# types until the app starts. So the build's bundle is written here, on the host, without the type check, as the release does,
+# for every mode that runs bin/install; the install keeps a build that no source is newer than.
+case $mode in
+  herdr|pane|send|image|effect|host-probe|sidebar|composer|requests)
+    (cd "$REPO" && npm run emit --silent --workspace plugins/workspaces) || { echo "run.sh $mode: the workspaces plugin did not emit" >&2; exit 1; } ;;
+esac
+rm -rf "$SNAP"; mkdir -p "$SNAP"
+if [ -d "$REPO/build/workspaces" ]; then cp -R "$REPO/build/workspaces" "$SNAP/workspaces"; fi
+if [ -d "$REPO/build/agents/helper" ]; then cp -R "$REPO/build/agents/helper" "$SNAP/helper"; fi
+trap 'rm -rf "$SNAP"' EXIT
+rm -f "$LOCK"
 docker build -q -t "$IMAGE" "$DIR" >/dev/null
-mkdir -p "$OUT"
 docker rm -f "$NAME" >/dev/null 2>&1 || true
-trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true' EXIT
+trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true; rm -rf "$SNAP"' EXIT
 # The plugins' build reads node_modules: this checkout's, else the main checkout's (a git worktree has none of its own),
 # which the container sees at /deps/node_modules.
 NODE_MODULES=$REPO/node_modules
 [ -d "$NODE_MODULES" ] || NODE_MODULES=$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)/../node_modules
 set --
 [ -d "$NODE_MODULES" ] && set -- -v "$(cd "$NODE_MODULES" && pwd):/deps/node_modules:ro"
+if [ -d "$SNAP/workspaces" ]; then set -- "$@" -v "$SNAP/workspaces:/repo/build/workspaces:ro"; fi
+if [ -d "$SNAP/helper" ]; then set -- "$@" -v "$SNAP/helper:/repo/build/agents/helper:ro"; fi
 # --network none: the agents reach only the fake server on the container's own loopback.
 docker run -d --name "$NAME" --init --network none \
   -v "$DIR:/agents:ro" -v "$REPO:/repo:ro" -v "$OUT:/out" "$@" "$IMAGE" sleep infinity >/dev/null
@@ -87,6 +134,8 @@ elif [ "$mode" = composer ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/composer-proof.sh || status=$?
 elif [ "$mode" = requests ]; then
   docker exec -e REQUEST_CASES "$NAME" dbus-run-session -- bash /agents/requests-proof.sh || status=$?
+elif [ "$mode" = bg ]; then
+  docker exec "$NAME" bash /agents/bg-proof.sh || status=$?
 elif [ "$mode" = commands-probe ]; then
   docker exec "$NAME" bash /agents/commands-probe.sh || status=$?
 elif [ "$mode" = subagents ]; then

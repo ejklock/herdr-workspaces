@@ -400,12 +400,16 @@ export default class ChatView extends View {
   }
 
   /**
-   * Draws the chat once the session's recheck is due: the chat no longer draws each second while the agent works.
+   * Draws the chat once the session's recheck is due: 30 s on one turn, or 3 s after a send the conversation does not
+   * show yet. The chat no longer draws each second while the agent works.
    *
    * @param {AsyncContext} cx - The view's context, asked for a draw.
    * @returns {void}
    */
   private watchRecheck(cx: AsyncContext): void {
+    const state = this.session?.state();
+    const sent = this.pendingDrawn > 0 && state?.kind === "conversation" ? this.pendingOf(state).map(message => message.at) : [];
+    this.session?.awaitSent(sent);
     const due = !this.hidden && this.session?.recheckDue() === true;
     // Once per recheck: a copy Herdr does not draw while it is off screen would otherwise ask ten times a second.
     if (due && !this.recheckAsked) cx.notify();

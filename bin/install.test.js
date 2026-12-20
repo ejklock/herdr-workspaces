@@ -1,7 +1,7 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -126,6 +126,19 @@ writeFileSync(out + "editor-search/kernel/diff-pane.js", "built kernel/diff-pane
 execFileSync("sh", ["../../bin/plugin/assemble", ".", "editor", "editor-files icons", "editor-changes", "editor-diff", "editor-search"]);
 `;
 
+// The workspaces plugin's stub bundles nothing: it assembles the hand-written files, which empties the mod's build
+// folder first, then writes bundle.js as the mod's main.js, as the real build's one bundle holds the mod's code.
+const workspacesBuildScript = `
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+if (process.env.STUB_BUILD_FAILS) process.exit(1);
+writeFileSync("build-ran", "yes");
+const out = "../../build/workspaces/mods/workspaces";
+execFileSync("sh", ["../../bin/plugin/assemble", ".", "workspaces"]);
+mkdirSync(out, { recursive: true });
+writeFileSync(out + "/main.js", readFileSync("bundle.js", "utf8"));
+`;
+
 const agentsBuildScript = `
 import { mkdirSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -152,13 +165,36 @@ for (const f of ["browser/pane/main.js", "browser/kernel/cdp.js"]) {
 execFileSync("sh", ["../../bin/plugin/assemble", ".", "browser"]);
 `;
 
+// The workspaces plugin of a stub repository: its build, its bundle text, and a mods folder holding the files the real
+// assembly copies and the ones it leaves out.
+function stubWorkspacesPlugin(copy, build, sources) {
+  const workspaces = join(copy, "plugins", "workspaces");
+  mkdirSync(workspaces, { recursive: true });
+  writeFileSync(join(workspaces, "package.json"), JSON.stringify({ name: "stub-workspaces", scripts: { build } }));
+  writeFileSync(join(workspaces, "build.mjs"), workspacesBuildScript);
+  writeFileSync(join(workspaces, "bundle.js"), "export {};");
+  if (sources) mkdirSync(join(workspaces, "src"));
+  for (const [path, text] of [
+    ["mods/workspaces/mod.json", "{}"],
+    ["mods/workspaces/plus.svg", "<svg/>"],
+    ["mods/workspaces/jsconfig.json", "{}"],
+    ["mods/workspaces/gpui-kit.d.ts", "declare const x: number;"],
+    ["mods/workspaces/lib.js", "not a mod file"],
+  ]) {
+    mkdirSync(join(workspaces, path, ".."), { recursive: true });
+    writeFileSync(join(workspaces, path), text);
+  }
+  return workspaces;
+}
+
 // A copy of the repository with plugins whose builds write small files, so a test can alter the
 // source layout or the builds before installing without compiling the real plugins.
 function stubRepo({ layoutText = repoLayout, build = "node build.mjs", sources = true } = {}) {
   const copy = scratchDir("install-repo-");
-  for (const dir of ["bin", "mods", "layouts"]) cpSync(join(repo, dir), join(copy, dir), { recursive: true });
+  for (const dir of ["bin", "layouts"]) cpSync(join(repo, dir), join(copy, dir), { recursive: true });
   if (layoutText === null) rmSync(join(copy, "layouts", "Workspaces.json"));
   else writeFileSync(join(copy, "layouts", "Workspaces.json"), layoutText);
+  const workspaces = stubWorkspacesPlugin(copy, build, sources);
   const plugin = join(copy, "plugins", "editor");
   cpSync(join(repo, "plugins", "editor", "bin"), join(plugin, "bin"), { recursive: true });
   writeFileSync(join(plugin, "package.json"), JSON.stringify({ name: "stub", scripts: { build } }));
@@ -213,7 +249,7 @@ function stubRepo({ layoutText = repoLayout, build = "node build.mjs", sources =
     mkdirSync(join(browser, path, ".."), { recursive: true });
     writeFileSync(join(browser, path), text);
   }
-  return { copy, plugin, agents, browser, build: join(copy, "build"), helper: join(copy, "build", "agents", "helper"), script: join(copy, "bin", "install") };
+  return { copy, plugin, agents, browser, workspaces, build: join(copy, "build"), helper: join(copy, "build", "agents", "helper"), script: join(copy, "bin", "install") };
 }
 
 const replaceableMarkers = [
@@ -538,26 +574,58 @@ test("rerunning updates a copy in place and removes a file gone from the source"
   const stub = stubRepo();
   assert.equal(install(home, { installScript: stub.script }).status, 0);
   const first = installedLayout(home);
-  writeFileSync(join(stub.copy, "mods", "workspaces", "extra.js"), "x");
+  writeFileSync(join(stub.workspaces, "mods", "workspaces", "extra.svg"), "<svg/>");
   assert.equal(install(home, { installScript: stub.script }).status, 0);
-  assert.ok(existsSync(join(home, "mods", "workspaces", "extra.js")));
-  rmSync(join(stub.copy, "mods", "workspaces", "extra.js"));
+  assert.ok(existsSync(join(home, "mods", "workspaces", "extra.svg")));
+  rmSync(join(stub.workspaces, "mods", "workspaces", "extra.svg"));
   rmSync(join(stub.plugin, "mods", "editor-files", "icons", "a.svg"));
   writeFileSync(join(stub.plugin, "mods", "editor-files", "main.js"), "changed");
   const run = install(home, { installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
-  assert.ok(!existsSync(join(home, "mods", "workspaces", "extra.js")));
+  assert.ok(!existsSync(join(home, "mods", "workspaces", "extra.svg")));
   assert.ok(!existsSync(join(home, "mods", "editor-files", "icons", "a.svg")));
   assert.equal(readFileSync(join(home, "mods", "editor-files", "main.js"), "utf8"), "changed");
   assert.equal(installedLayout(home), first);
 });
 
-test("the workspaces mod is copied without test files", () => {
+test("the workspaces mod is installed from the plugin's build: the bundle, the SVGs and mod.json, and no source module, declaration file or jsconfig.json", () => {
   const home = freshHome();
-  install(home, { args: ["--without", "editor"], installScript: stubRepo().script });
+  const stub = stubRepo();
+  const run = install(home, { args: ["--without", "editor"], installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
   const mod = join(home, "mods", "workspaces");
-  assert.ok(existsSync(join(mod, "main.js")));
-  assert.ok(!existsSync(join(mod, "lib.test.js")));
+  assert.deepEqual(readdirSync(mod).sort(), [".installed-from", "main.js", "mod.json", "plus.svg"]);
+  assert.equal(readFileSync(join(mod, "main.js"), "utf8"), "export {};");
+});
+
+test("the workspaces plugin is built before any other plugin", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  const order = join(stub.copy, "order");
+  for (const [name, dir] of [["workspaces", stub.workspaces], ["editor", stub.plugin], ["agents", stub.agents], ["browser", stub.browser]]) {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "stub", scripts: { build: `echo ${name} >> ${order} && node build.mjs` } }));
+  }
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(readFileSync(order, "utf8").split("\n")[0], "workspaces");
+});
+
+test("a failed workspaces build refuses the install before anything is written", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  const run = install(home, { installScript: stub.script, env: { STUB_BUILD_FAILS: "1" } });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /the workspaces plugin build failed/);
+  assertNothingWritten(home);
+});
+
+test("a copy without the workspaces sources whose built main.js is missing is refused before any copy, naming it", () => {
+  const home = freshHome();
+  const stub = stubRepo({ sources: false });
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 1);
+  assert.ok(run.stderr.includes(`the build output ${join(stub.build, "workspaces", "mods", "workspaces", "main.js")} is missing: run npm run build first`), run.stderr);
+  assertNothingWritten(home);
 });
 
 test("without editor installs only the workspaces, chat, usage and browser mods and the layout on the shipped Files and Changes mods with no search block, building no editor", () => {
@@ -867,7 +935,7 @@ test("without agents a layout whose only options are the chat's keeps no empty o
   assert.equal(JSON.parse(installedLayout(home)).options, undefined);
 });
 
-test("a full install offers the agent cards' style in Settings > Look, after the chat's options: Orb and live line by default, or Activity cards", () => {
+test("a full install offers the agent cards' style in Settings > Look, after the chat's options: Task and live line by default, or Activity cards", () => {
   const home = freshHome();
   const run = install(home, { installScript: stubRepo().script });
   assert.equal(run.status, 0, run.stderr);
@@ -875,8 +943,8 @@ test("a full install offers the agent cards' style in Settings > Look, after the
   assert.deepEqual(Object.keys(options), ["conversation_look", "chat_width", "subagents_view", "tool_calls", "agent_cards"]);
   assert.equal(options.agent_cards.kind, "choice");
   assert.equal(options.agent_cards.label, "Agent cards");
-  assert.equal(options.agent_cards.default, "orb");
-  assert.deepEqual(options.agent_cards.choices.map(choice => [choice.value, choice.label]), [["orb", "Orb and live line"], ["activity", "Activity cards"]]);
+  assert.equal(options.agent_cards.default, "task");
+  assert.deepEqual(options.agent_cards.choices.map(choice => [choice.value, choice.label]), [["task", "Task and live line"], ["activity", "Activity cards"]]);
 });
 
 test("without agents the installed layout keeps the agent cards' style, which the sidebar reads, as its only option", () => {
@@ -1043,6 +1111,22 @@ test("no app home, two app homes and an app home that is not a folder are refuse
   assertNothingWritten(other);
 });
 
+test("a workspaces link pointing outside the repository is refused before the workspaces build writes anything", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  const elsewhere = scratchDir("install-elsewhere-");
+  mkdirSync(join(home, "mods"));
+  symlinkSync(elsewhere, join(home, "mods", "workspaces"));
+  const run = install(home, { installScript: stub.script });
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, /refusing/);
+  assert.ok(!existsSync(join(stub.workspaces, "build-ran")));
+  assert.equal(lstatSync(join(home, "mods", "workspaces")).isSymbolicLink(), true);
+  assert.deepEqual(readdirSync(elsewhere), []);
+  assert.deepEqual(readdirSync(join(home, "mods")), ["workspaces"]);
+  assert.ok(!existsSync(join(home, "layouts")));
+});
+
 for (const mod of ["chat", "chat-view", "usage", "browser", "editor", "editor-files", "editor-changes", "editor-diff", "editor-search"]) {
   test(`a ${mod} link pointing outside the repository is refused and nothing is written`, () => {
     const home = freshHome();
@@ -1142,14 +1226,14 @@ test("an install from a second checkout replaces the copy made from the first an
   const home = freshHome();
   const first = stubRepo();
   const second = stubRepo();
-  writeFileSync(join(first.copy, "mods", "workspaces", "only-first.js"), "x");
-  writeFileSync(join(second.copy, "mods", "workspaces", "main.js"), "from second");
+  writeFileSync(join(first.workspaces, "mods", "workspaces", "only-first.svg"), "<svg/>");
+  writeFileSync(join(second.workspaces, "bundle.js"), "from second");
   writeFileSync(join(second.plugin, "mods", "editor-files", "main.js"), "from second");
   writeFileSync(join(second.plugin, "mods", "editor-changes", "main.js"), "from second");
   assert.equal(install(home, { installScript: first.script }).status, 0);
   const run = install(home, { installScript: second.script });
   assert.equal(run.status, 0, run.stderr);
-  assert.ok(!existsSync(join(home, "mods", "workspaces", "only-first.js")));
+  assert.ok(!existsSync(join(home, "mods", "workspaces", "only-first.svg")));
   assert.equal(readFileSync(join(home, "mods", "workspaces", "main.js"), "utf8"), "from second");
   assert.equal(readFileSync(join(home, "mods", "editor-files", "main.js"), "utf8"), "from second");
   assert.equal(readFileSync(join(home, "mods", "editor-changes", "main.js"), "utf8"), "from second");
@@ -1178,7 +1262,7 @@ test("a build that fails in the browser plugin alone stops the install before an
 test("a copy without the editor sources installs the editor's built output and runs no build", () => {
   const home = freshHome();
   const stub = stubRepo({ sources: false });
-  for (const cwd of [stub.plugin, stub.agents, stub.browser]) {
+  for (const cwd of [stub.workspaces, stub.plugin, stub.agents, stub.browser]) {
     assert.equal(spawnSync("node", ["build.mjs"], { cwd }).status, 0);
     rmSync(join(cwd, "build-ran"));
   }
@@ -1214,7 +1298,7 @@ for (const missing of agentsBuildOutput) {
   test(`a copy without the agents sources whose built ${missing} is missing is refused before any copy, naming it`, () => {
     const home = freshHome();
     const stub = stubRepo({ sources: false });
-    for (const cwd of [stub.plugin, stub.agents, stub.browser]) {
+    for (const cwd of [stub.workspaces, stub.plugin, stub.agents, stub.browser]) {
       assert.equal(spawnSync("node", ["build.mjs"], { cwd }).status, 0);
       rmSync(join(cwd, "build-ran"));
     }
@@ -1226,14 +1310,128 @@ for (const missing of agentsBuildOutput) {
   });
 }
 
-// Builds both stub plugins into the stub's build folder, as a package ships them, so an install of a copy with no
+// Sets the modification time of every file under the folder, in seconds since the epoch.
+function setModificationTime(dir, seconds) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) setModificationTime(path, seconds);
+    else utimesSync(path, seconds, seconds);
+  }
+}
+
+// Builds every stub plugin into the stub's build folder, as a package ships them, so an install of a copy with no
 // sources reads only that folder.
 function buildStubPlugins(stub) {
-  for (const cwd of [stub.plugin, stub.agents, stub.browser]) {
+  for (const cwd of [stub.workspaces, stub.plugin, stub.agents, stub.browser]) {
     assert.equal(spawnSync("node", ["build.mjs"], { cwd }).status, 0);
     rmSync(join(cwd, "build-ran"));
   }
 }
+
+// A stub repository whose plugins are built, with every file under their sources and mods folders, and the lockfile,
+// dated before the build. An earlier file of the agents sources is there, so a test can remove it.
+function stubWithFreshBuilds() {
+  const stub = stubRepo();
+  writeFileSync(join(stub.copy, "package-lock.json"), "{}");
+  writeFileSync(join(stub.agents, "src", "earlier.js"), "export {};");
+  buildStubPlugins(stub);
+  utimesSync(join(stub.copy, "package-lock.json"), 1_000_000_000, 1_000_000_000);
+  for (const plugin of [stub.workspaces, stub.plugin, stub.agents, stub.browser]) {
+    setModificationTime(join(plugin, "src"), 1_000_000_000);
+    setModificationTime(join(plugin, "mods"), 1_000_000_000);
+  }
+  return stub;
+}
+
+const stubBuildRan = stub => [stub.workspaces, stub.plugin, stub.agents, stub.browser].filter(dir => existsSync(join(dir, "build-ran")));
+
+test("an install keeps a plugin's build when its build output is newer than everything it is built from, and runs no build", () => {
+  const home = freshHome();
+  const stub = stubWithFreshBuilds();
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(stubBuildRan(stub), []);
+  assert.equal(readFileSync(join(home, "mods", "workspaces", "main.js"), "utf8"), "export {};");
+});
+
+test("an install builds only the plugin that has a source file changed after its build", () => {
+  const home = freshHome();
+  const stub = stubWithFreshBuilds();
+  writeFileSync(join(stub.agents, "src", "chat.js"), "export {};");
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(stubBuildRan(stub), [stub.agents]);
+});
+
+// Sets the modification time of one file ten seconds after the stub builds ran.
+function touchAfterBuild(path) {
+  const later = Date.now() / 1000 + 10;
+  utimesSync(path, later, later);
+}
+
+test("an install builds only the plugin that has a source file removed after its build", () => {
+  const home = freshHome();
+  const stub = stubWithFreshBuilds();
+  rmSync(join(stub.agents, "src", "earlier.js"));
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(stubBuildRan(stub), [stub.agents]);
+});
+
+test("an install builds the plugin whose own bin folder changed after its build, and no other", () => {
+  const home = freshHome();
+  const stub = stubWithFreshBuilds();
+  touchAfterBuild(join(stub.agents, "bin", "emit"));
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(stubBuildRan(stub), [stub.agents]);
+});
+
+test("an install builds every plugin when the lockfile changed after their builds", () => {
+  const home = freshHome();
+  const stub = stubWithFreshBuilds();
+  touchAfterBuild(join(stub.copy, "package-lock.json"));
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(stubBuildRan(stub), [stub.workspaces, stub.plugin, stub.agents, stub.browser]);
+});
+
+test("an install builds the plugin whose package.json changed after its build, and no other", () => {
+  const home = freshHome();
+  const stub = stubWithFreshBuilds();
+  touchAfterBuild(join(stub.browser, "package.json"));
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(stubBuildRan(stub), [stub.browser]);
+});
+
+test("an install builds the plugin whose tsconfig file changed after its build, and no other", () => {
+  const home = freshHome();
+  const stub = stubWithFreshBuilds();
+  writeFileSync(join(stub.agents, "tsconfig.view.json"), "{}");
+  touchAfterBuild(join(stub.agents, "tsconfig.view.json"));
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(stubBuildRan(stub), [stub.agents]);
+});
+
+test("an install builds every plugin when a file of the shared bin/plugin scripts changed after their builds", () => {
+  const home = freshHome();
+  const stub = stubWithFreshBuilds();
+  touchAfterBuild(join(stub.copy, "bin", "plugin", "bundle.mjs"));
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(stubBuildRan(stub), [stub.workspaces, stub.plugin, stub.agents, stub.browser]);
+});
+
+test("an install builds the plugin whose build output is missing, and no other", () => {
+  const home = freshHome();
+  const stub = stubWithFreshBuilds();
+  rmSync(join(stub.build, "workspaces"), { recursive: true });
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(stubBuildRan(stub), [stub.workspaces]);
+});
 
 test("a mod's tracked files and compiled output are installed from the build folder and the plugin's own mods folder is never read", () => {
   const home = freshHome();
@@ -1808,8 +2006,8 @@ test("the real repository installs every mod with its built output", { skip: !he
   const run = install(home);
   assert.equal(run.status, 0, run.stderr);
   const mods = join(home, "mods");
-  assert.deepEqual(readdirSync(mods).sort(), ["browser", "chat", "chat-view", "editor", "editor-changes", "editor-diff", "editor-files", "editor-search", "usage", "workspaces"]);
-  for (const path of ["browser/pane/main.js", "browser/kernel/cdp.js", "browser/mod.json", "chat/chat/main.js", "chat/message-square.svg", "chat/LICENSE-lucide.txt", "chat-view/chat-view/main.js", "chat-view/bot.svg", "chat-view/square-terminal.svg", "chat-view/LICENSE-lucide.txt", "editor/editor/main.js", "editor/format/index.js", "editor/kernel/machines.js", "editor/kernel/unsaved.js", "editor-files/files/main.js", "editor-files/icons", "editor-changes/list/main.js", "editor-changes/list/sections/commits.js", "editor-changes/vendor/vscode-scm-history.js", "editor-changes/kernel/git.js", "editor-diff/changes/pane.js", "editor-search/search/main.js", "editor-search/kernel/diff-pane.js", "usage/usage/main.js", "workspaces/main.js"]) {
+  assert.deepEqual(readdirSync(mods).sort(), ["browser", "chat", "chat-view", "editor", "editor-changes", "editor-diff", "editor-files", "editor-search", "pane-header", "usage", "workspaces"]);
+  for (const path of ["browser/pane/main.js", "browser/kernel/cdp.js", "browser/mod.json", "chat/chat/main.js", "chat/message-square.svg", "chat/LICENSE-lucide.txt", "chat-view/chat-view/main.js", "chat-view/bot.svg", "chat-view/square-terminal.svg", "chat-view/LICENSE-lucide.txt", "editor/editor/main.js", "editor/format/index.js", "editor/kernel/machines.js", "editor/kernel/unsaved.js", "editor-files/files/main.js", "editor-files/icons", "editor-changes/list/main.js", "editor-changes/list/sections/commits.js", "editor-changes/vendor/vscode-scm-history.js", "editor-changes/kernel/git.js", "editor-diff/changes/pane.js", "editor-search/search/main.js", "editor-search/kernel/diff-pane.js", "usage/usage/main.js", "workspaces/main.js", "workspaces/mod.json", "workspaces/circle.svg"]) {
     assert.ok(existsSync(join(mods, path)), path);
   }
   assert.match(installedLayout(home), /"mod": "editor-files"/);

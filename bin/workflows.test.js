@@ -142,9 +142,10 @@ test("the release job writes every plugin's JavaScript into the build folder bef
   const editor = job.indexOf("npm run emit --workspace plugins/editor");
   const agents = job.indexOf("npm run emit --workspace plugins/agents");
   const browser = job.indexOf("npm run emit --workspace plugins/browser");
+  const workspaces = job.indexOf("npm run emit --workspace plugins/workspaces");
   const pack = job.indexOf("npm pack");
-  assert.ok(editor !== -1 && agents !== -1 && browser !== -1 && editor < pack && agents < pack && browser < pack, "every emit runs before npm pack");
-  assert.doesNotMatch(job, /plugins\/(editor|agents|browser)\/mods/);
+  assert.ok(editor !== -1 && agents !== -1 && browser !== -1 && workspaces !== -1 && editor < pack && agents < pack && browser < pack && workspaces < pack, "every emit runs before npm pack");
+  assert.doesNotMatch(job, /plugins\/(editor|agents|browser|workspaces)\/mods/);
   assert.doesNotMatch(job, /plugins\/agents\/helper\/dist/);
 });
 

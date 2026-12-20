@@ -6,7 +6,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, settings, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
 // `layoutOptions` came in Herdr 0.1.21; a named import of it would stop the mod loading on an older Herdr.
 import * as host from "herdr";
-import { visibleAgents, withChatAgents, CHAT_PANES_SHARED, elapsedText, monogram, statusLook, badgeFill, cardTitle, CARD_STYLES, cardStyleFromLayout, liveLine, cardFooter } from "./lib.js";
+import { visibleAgents, withChatAgents, CHAT_PANES_SHARED, elapsedText, monogram, statusLook, badgeFill, cardTitle, clampTitle, CARD_STYLES, cardStyleFromLayout, liveLine, cardFooter, kidAsAgent, isAgentTerminal, cardTarget } from "./lib.js";
 import { followWorkspaceStore } from "./switcher.js";
 import { find, narrow, toggleSidebar } from "./sidebar.js";
 
@@ -37,16 +37,27 @@ const SORTS = [
 const sortOf = () => SORTS.find((s) => s.id === shared("agents.sort")) ?? SORTS[0];
 // The style is chosen in Settings > Look; the cards' 1 s tick draws a new choice within a second.
 const cardStyle = () => cardStyleFromLayout(host.layoutOptions);
-// A ring that waits for the person breathes (an opacity swing, 2.4 s there and back).
-const BREATHE = { from: 0.3, to: 1, period: 2400, easing: "ease-in-out" };
 // The activity card's bar while the agent works: a segment of SWEEP_WIDTH px sweeps along the track, 1.6 s there and
 // back. The track is the sidebar's width less the card's margins and padding (CARD_INSET), so it follows a resize.
 const SWEEP_WIDTH = 56;
 const CARD_INSET = 38;
 const sweep = () => ({ from: 0, to: Math.max(0, (shared("sidebar.width") ?? 268) - CARD_INSET - SWEEP_WIDTH), period: 1600, easing: "ease-in-out" });
-// The orb's width, in px, and the turn of a working agent's ring, in ms.
-const ORB = 30;
-const RING_TURN = 1100;
+// The task card's padding, the gap between its lines and the space above and below it, in px: the cards breathe apart
+// without a border between them.
+const TASK_PAD_X = 12;
+const TASK_PAD_Y = 9;
+const TASK_LINE_GAP = 4;
+const TASK_MARGIN_Y = 1;
+// The task card's title wraps on up to two lines, cut before the kit wraps it: about TITLE_CHAR px per character of the
+// 13.5 px semibold face, across the sidebar's width less the list's padding (LIST_INSET) and the card's own.
+const TITLE_CHAR = 7.2;
+const LIST_INSET = 16;
+// A working agent's three dots pulse in turns: the outer two brighten while the middle one dims, 1.2 s there and back.
+/** @type {{ period: number, easing: "ease-in-out" }} */
+const DOT_PULSE = { period: 1200, easing: "ease-in-out" };
+// The time's box on the task card, in px: three monospaced characters ("59s", "12m") right-aligned, so the logo before it
+// stays put while the time grows each second.
+const TIME_WIDTH = 24;
 const SECTION = { 4: "Needs you", 3: "Done", 2: "Working", 1: "Idle" };
 const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working" };
 
@@ -181,6 +192,21 @@ export default class Agents extends View {
     });
   }
 
+  // The live terminals under agents that are agents themselves and have no pane, with the status their cards show, so their
+  // time in that status is kept as a listed agent's is.
+  kidAgents(all) {
+    return all.filter((k) => k.parent && k.state === "live" && isAgentTerminal(k) && !this.listed.has(k.address))
+      .map((k) => ({ address: k.address, status: kidStatus(k, this.listed) }));
+  }
+
+  // A sub-agent that is an agent itself (it reports what it is) as a card like its parent's, indented by its depth in the tree.
+  kidCard(t, s, parent, row, shown) {
+    const kid = kidAsAgent(s.t, parent, kidStatus(s.t, this.listed), shown);
+    return h_flex().id(`kid-${kid.address}`).flex_none().pl(14 * s.lines.length)
+      .child(div().w(2).flex_none().self_stretch().my(8).mr(4).rounded_full().bg(t.input))
+      .child(div().flex_1().min_w(0).child(row(kid, 0, [])));
+  }
+
   subRow(t, s, shown, compact) {
     const k = s.t;
     const st = kidStatus(k, this.listed);
@@ -231,7 +257,7 @@ export default class Agents extends View {
     this.listed = new Map(every.map((a) => [a.address, a.status]));
     const shown = focused()?.agent;
     const now = Date.now();
-    this.track(every, now);
+    this.track([...every, ...this.kidAgents(all)], now);
     this.hold(every);
     const byPriority = sort.id === "priority";
     const urgency = new Map(list.map((a) => [a.address, Math.max(this.rank(a), ...this.tree(all, a.address).map((s) => RANK[kidStatus(s.t, this.listed)] ?? 0))]));
@@ -267,7 +293,7 @@ export default class Agents extends View {
       const subs = collapsed ? [] : this.tree(all, a.address);
       const r = row(a, i, subs);
       if (this.folded.has(a.address)) return [r];
-      return [r, ...subs.map((s) => this.subRow(t, s, shown, byPriority))];
+      return [r, ...subs.map((s) => (isAgentTerminal(s.t) ? this.kidCard(t, s, a, row, shown) : this.subRow(t, s, shown, byPriority)))];
     };
     return this.groupRows(c, withKids);
   }
@@ -369,7 +395,7 @@ export default class Agents extends View {
     this.endHover(cx);
   }
 
-  // The orb card's hover actions: Chat (only where the agents plugin is installed), Terminal and Pin. An agent shown in
+  // The task card's hover actions: Chat (only where the agents plugin is installed), Terminal and Pin. An agent shown in
   // its chat (a.chat) has the chat pane as its pane: Chat focuses it, and Terminal turns it back into the terminal.
   cardActions(t, a, { chat, isPinned }) {
     return h_flex().flex_none().gap(1).items_center()
@@ -408,54 +434,74 @@ export default class Agents extends View {
         else if (this.hovered === a.address) this.hovered = null;
         cx.notify();
       })
-      .on_click((_e, cx) => this.focusAgent(a, cx));
+      .on_click((_e, cx) => (cardTarget(a).kind === "peek" ? this.peek(a.address) : this.focusAgent(a, cx)));
   }
 
-  // The orb: the agent's logo in a round well inside a ring in the status color. A working agent's ring turns (the spinner
-  // icon's arc over a faint ring); one that waits for the person breathes; a done or idle one is still. The ring and its
-  // arc are named by the agent, so the sidebar's redraw each second and a card that moves keep them turning.
-  orb(t, a, color, subs) {
-    const pic = icon(a.program, 15, t.foreground) ?? div().text_size(11).font_bold().text_color(t.foreground).child(monogram(a.program?.name));
-    const ring = svg("mods/workspaces/circle.svg").id(`orb-ring-${a.address}`).size(ORB).absolute().inset_0().text_color(color);
-    return div().relative().size(ORB).flex_none().flex().items_center().justify_center().rounded_full().bg(t.raised)
-      .child(a.status === "working"
-        ? ring.opacity(0.28)
-        : a.status === "blocked" ? ring.loop("opacity", BREATHE) : ring)
-      .when(a.status === "working", (el) => el.child(svg("mods/workspaces/loader-circle.svg").id(`orb-spin-${a.address}`).size(ORB).absolute().inset_0().text_color(color).spin(RING_TURN)))
-      .child(this.iconCell(a, pic, subs));
+  // The mark that leads a task card's live line and says the agent's status: three dots pulsing in turns while it works,
+  // a question mark on a tinted square while it waits for the person, a check once it is done, a hollow dot while idle.
+  // The dots are named by the agent, so the sidebar's redraw each second keeps them pulsing.
+  liveMark(t, a, color) {
+    if (a.status === "working") {
+      return h_flex().flex_none().gap(2).items_center().children([0, 1, 2].map((i) =>
+        div().id(`ag-dot-${a.address}-${i}`).size(4).rounded_full().bg(color)
+          .loop("opacity", i === 1 ? { from: 1, to: 0.25, ...DOT_PULSE } : { from: 0.25, to: 1, ...DOT_PULSE })));
+    }
+    if (a.status === "blocked") {
+      return div().size(14).flex_none().rounded(4).bg(color + "29").flex().items_center().justify_center().text_size(10).font_bold().text_color(color).child("?");
+    }
+    if (a.status === "done") return svg("mods/workspaces/check.svg").size(12).flex_none().text_color(color);
+    return div().size(6).mx(1).flex_none().rounded_full().border(1).border_color(t.dim);
   }
 
-  // The orb style: the orb, then three lines: the space's name in front with the machine (its icon and name), the task
-  // title, and the live line with the branch at its end; at the right edge the time in its status, replaced by the
-  // actions while the pointer is over the card. The machine and the branch have a largest width, so the space's name
-  // and the live line keep the rest.
-  orbCard(t, a, card) {
-    const { title, live, branch, elapsed, subs, fold, isPinned } = card;
-    const foot = cardFooter(a.address, branch);
-    const where = h_flex().h(18).gap(6).items_center().min_w(0).overflow_hidden()
-      .child(div().min_w(0).truncate().text_size(13.5).font_semibold().text_color(t.foreground).child(a.space_name || a.program?.name || ""))
-      .child(h_flex().flex_none().max_w(72).gap(3).items_center().text_size(11).text_color(t.dim)
-        .child(svg(`mods/workspace-chrome/${foot.machine.icon}.svg`).size(11).flex_none())
-        .child(div().min_w(0).truncate().child(foot.machine.name)));
-    const liveRow = h_flex().h(15).gap(6).items_center().min_w(0).overflow_hidden().text_size(11.5)
-      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(live))
-      .when(Boolean(foot.branch), (el) => el.child(h_flex().flex_none().max_w(72).gap(3).items_center().text_size(11).text_color(t.dim)
-        .child(svg("mods/workspace-chrome/git-branch.svg").size(11).flex_none())
-        .child(div().min_w(0).truncate().child(foot.branch))));
-    const color = t[statusLook(a.status).color] ?? t.muted;
-    const hovered = this.hovered === a.address;
-    const trailing = h_flex().flex_none().gap(5).items_center()
-      .when(!hovered && Boolean(elapsed), (el) => el.child(div().text_size(11).text_color(color).child(elapsed)))
+  // The terminal's monospaced face for an element, when the app names one; else the element as it is.
+  inMono(el) {
+    const mono = String(settings()?.font_family ?? "");
+    return mono === "" ? el : el.font_family(mono);
+  }
+
+  // The task card's live line: the status mark, the live text (in the status color while the agent waits for the
+  // person), the agent's logo (its monogram when the program has no icon; a click folds the sub-agents), the fold, the
+  // pin and the time in its fixed box, which the actions replace while the pointer is over the card.
+  taskLiveRow(t, a, card, color) {
+    const { live, elapsed, subs, fold, isPinned } = card;
+    const hovered = this.hovered === a.address && cardTarget(a).kind === "pane";
+    const pic = icon(a.program, 12, t.dim) ?? div().text_size(9).font_bold().text_color(t.dim).child(monogram(a.program?.name));
+    return h_flex().h(16).gap(6).items_center().min_w(0)
+      .child(this.liveMark(t, a, color))
+      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(a.status === "blocked" ? color : t.muted).child(live))
+      .child(this.iconCell(a, pic, subs))
       .when(subs.length > 0, (el) => el.child(fold(a, subs)))
       .when(!hovered && isPinned, (el) => el.child(svg("mods/workspace-chrome/pin.svg").size(12).flex_none().text_color(t.dim)))
+      .when(!hovered && Boolean(elapsed), (el) => el.child(this.inMono(div().w(TIME_WIDTH).flex_none().text_right().text_size(11).text_color(color).child(elapsed))))
       .when(hovered, (el) => el.child(this.cardActions(t, a, card)));
-    return this.cardFrame(t, a, h_flex().h(72).px(10).gap(10).items_center().rounded(8))
-      .child(this.orb(t, a, color, subs))
-      .child(v_flex().flex_1().min_w(0).gap(1)
-        .child(where)
-        .child(div().h(16).truncate().text_size(12.5).text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(title))
-        .child(liveRow))
-      .child(trailing);
+  }
+
+  // The task card's last line, in the terminal's monospaced face: the space's badge and name, the machine and the branch.
+  taskWhereRow(t, a, card) {
+    const foot = cardFooter(a.address, card.branch);
+    const tag = (iconName, text) => h_flex().flex_none().max_w(72).gap(3).items_center()
+      .child(svg(`mods/workspace-chrome/${iconName}.svg`).size(11).flex_none())
+      .child(div().min_w(0).truncate().child(text));
+    return this.inMono(h_flex().h(16).gap(6).items_center().min_w(0).text_size(11).text_color(t.muted))
+      .child(h_flex().size(14).flex_none().rounded(4).bg(card.fill).items_center().justify_center().text_size(8).font_bold().text_color("#ffffff").child(monogram(a.space_name)))
+      .child(div().flex_1().min_w(0).truncate().child(a.space_name || ""))
+      .child(tag(foot.machine.icon, foot.machine.name))
+      .when(Boolean(foot.branch), (el) => el.child(tag("git-branch", foot.branch)));
+  }
+
+  // The task style: three lines with no status icon. The task's title leads, on up to two lines across the whole card
+  // (the program's name once when no title is left); then the live line (`taskLiveRow`) and the space, machine and branch
+  // (`taskWhereRow`). It shows what the activity card shows, laid out otherwise.
+  taskCard(t, a, card) {
+    const color = t[statusLook(a.status).color] ?? t.muted;
+    const perLine = Math.floor(((shared("sidebar.width") ?? 268) - LIST_INSET - 2 * TASK_PAD_X) / TITLE_CHAR);
+    const heading = div().w_full().max_h(36).overflow_hidden().text_size(13.5).line_height("18px").font_semibold()
+      .text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground)
+      .child(clampTitle(card.title || a.program?.name || "", perLine));
+    return this.cardFrame(t, a, v_flex().px(TASK_PAD_X).py(TASK_PAD_Y).my(TASK_MARGIN_Y).gap(TASK_LINE_GAP).rounded(8))
+      .child(heading)
+      .child(this.taskLiveRow(t, a, card, color))
+      .child(this.taskWhereRow(t, a, card));
   }
 
   // The activity style: a card in soft relief. Header: logo, title, status in a pill. A monospace well with the live line.
@@ -494,7 +540,7 @@ export default class Agents extends View {
         .when(Boolean(foot.branch), (el) => el.child(h_flex().flex_none().max_w(84).gap(4).items_center()
           .child(svg("mods/workspace-chrome/git-branch.svg").size(12).flex_none())
           .child(div().min_w(0).truncate().child(foot.branch))))
-        .when(this.hovered === a.address, (el) => el.child(this.pinButton(t, a, isPinned)))
+        .when(this.hovered === a.address && cardTarget(a).kind === "pane", (el) => el.child(this.pinButton(t, a, isPinned)))
         .when(this.hovered !== a.address && isPinned, (el) => el.child(svg("mods/workspace-chrome/pin.svg").size(12).flex_none().text_color(t.dim))))
       .child(bar);
   }
@@ -506,10 +552,10 @@ export default class Agents extends View {
     const colors = shared("space.colors") ?? {};
     return (a, i, subs = []) => {
       if (collapsed) return this.collapsedRow(t, a, i);
-      const title = cardTitle(detail.get(a.address), a.title);
+      const title = cardTitle(detail.get(a.address), a.title, a.program?.name);
       const card = {
         title,
-        live: liveLine(a.title, detail.get(a.address), a.status, title),
+        live: liveLine(a.title, detail.get(a.address), a.status, title, a.program?.name),
         branch: branches.get(a.pane),
         elapsed: elapsedText(this.since(a), now),
         fill: badgeFill(colors[a.space], t),
@@ -518,7 +564,7 @@ export default class Agents extends View {
         chat,
         isPinned: this.pins.includes(a.address),
       };
-      return style === "activity" ? this.activityCard(t, a, card) : this.orbCard(t, a, card);
+      return style === "activity" ? this.activityCard(t, a, card) : this.taskCard(t, a, card);
     };
   }
 
@@ -567,7 +613,7 @@ export default class Agents extends View {
     };
   }
 
-  // A space's group has no header: each card already names its space on its first line.
+  // A space's group has no header: each card already names its space on its last line.
   groupsOf(c, groups, withKids) {
     const { collapsed, list } = c;
     const header = this.headerOf(c);

@@ -13,3 +13,7 @@
 * [0009 — Agent usage reaches Herdr through one snapshot port, with a reader per agent and nothing installed in it](0009-agent-usage-reaches-herdr-through-one-snapshot-port-with-a-reader-per-agent-and-nothing-installed-in-it.md) - Accepted
 * [0010 — Agent integrations live in one agents plugin with an adapter per harness](0010-agent-integrations-live-in-one-agents-plugin-with-an-adapter-per-harness.md) - Accepted
 * [0011 — The agents plugin runs a Rust helper on the agent's machine](0011-the-agents-plugin-runs-a-rust-helper-on-the-agent-s-machine.md) - Accepted
+* [0012 — Views are programs with a pure update, run by one loop per mod](0012-views-are-programs-with-a-pure-update-run-by-one-loop-per-mod.md) - Accepted
+* [0013 — Code lives under a root src as private workspace packages reached through their exports](0013-code-lives-under-a-root-src-as-private-workspace-packages-reached-through-their-exports.md) - Accepted
+* [0014 — Architecture boundaries are dependency-cruiser rules run through the gate](0014-architecture-boundaries-are-dependency-cruiser-rules-run-through-the-gate.md) - Accepted
+* [0015 — Oxc lints and formats the code, and other Oxc tools enter only by measurement](0015-oxc-lints-and-formats-the-code-and-other-oxc-tools-enter-only-by-measurement.md) - Accepted

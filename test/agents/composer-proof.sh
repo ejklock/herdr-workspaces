@@ -4,7 +4,7 @@
 # (`notes/plan.md`), with the chat shown beside it and the keyboard driven with xdotool, as a person types. It shows the
 # composer's completion menu on screen and checks four things.
 #   0. The input card's bottom row shows a prompt line (an arrow, the folder's name, `git:(main)` and, when Claude Code's
-#      answer carries one, the account's email) in the room between the Shell mode button and the Send button: the shot
+#      answer carries one, the account's email) in the room between the Attach files button and the Send button: the shot
 #      holds ink there that does not fill the room. Its look is read from 00-prompt-line.png.
 #   1. A slash opens a menu of commands above the input card, with one row named `/hello-there` that sits higher in the
 #      window than the card's Send button. A down arrow moves the highlight, so the shot changes. Escape closes the menu.
@@ -161,12 +161,12 @@ console.log(answer.kind === "commands" && answer.email !== undefined ? answer.em
 JS
 )
 if [ -n "$ACCOUNT_EMAIL" ]; then echo "account: Claude Code's answer carries the email $ACCOUNT_EMAIL, so the line must end with it"; else echo "account: Claude Code's answer carries no email, so the line shows none"; fi
-SHELL_BOX=$(row_box "Shell mode" 5) || check_fails "no Shell mode button"
-read -r SHELL_X _ SHELL_W _ <<< "$SHELL_BOX"
+ATTACH_BOX=$(row_box "Attach files" 5) || check_fails "no Attach files button"
+read -r ATTACH_X _ ATTACH_W _ <<< "$ATTACH_BOX"
 SEND_BOX=$(row_box Send 5) || check_fails "no Send button"
 read -r SEND_X ROW_Y SEND_W ROW_H <<< "$SEND_BOX"
 # The tree's extents are counted in the shot's own pixels.
-LINE_X=$((SHELL_X + SHELL_W + 8))
+LINE_X=$((ATTACH_X + ATTACH_W + 8))
 LINE_W=$((SEND_X - 8 - LINE_X))
 LINE_Y=$ROW_Y
 echo "prompt line: the room between the buttons is $LINE_W px wide at x $LINE_X, y $LINE_Y, $ROW_H px high (Send ends at $((SEND_X + SEND_W)))"
