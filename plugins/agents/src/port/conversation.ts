@@ -96,10 +96,26 @@ export type AgentView = {
 };
 
 /**
- * What a tool call did, in a shape that names no agent: a change to a file, a shell command, a read, a search, a
- * sub-agent started, or another tool, which a view shows by its input and result.
+ * A question the agent asked the person: its short header, its text, and the answer as the agent took it (the options
+ * chosen, or the person's own words); null while unanswered and for a question the person skipped.
  */
-export type ToolView = EditView | CommandView | ReadView | SearchView | AgentView | { kind: "other" };
+export type AskedQuestion = { header: string; question: string; answer: string | null };
+
+/** The agent's questions to the person: waiting for the answers, answered, or declined (the person dismissed them). */
+export type QuestionsView = { kind: "questions"; questions: readonly AskedQuestion[]; state: "waiting" | "answered" | "declined" };
+
+/** A plan the agent asked the person to approve: its title, and whether it waits, was approved or was rejected. */
+export type PlanView = { kind: "plan"; title: string; state: "waiting" | "approved" | "rejected" };
+
+/** A tool call the person did not allow: the tool, and the command or file it was for. */
+export type DeniedView = { kind: "denied"; tool: string; subject: string };
+
+/**
+ * What a tool call did, in a shape that names no agent: a change to a file, a shell command, a read, a search, a
+ * sub-agent started, questions to the person, a plan to approve, a call the person denied, or another tool, which a view
+ * shows by its input and result.
+ */
+export type ToolView = EditView | CommandView | ReadView | SearchView | AgentView | QuestionsView | PlanView | DeniedView | { kind: "other" };
 
 /** A sub-agent of the conversation: the view of the call that started it, with the call's id. */
 export type SubAgent = AgentView & { callId: string };

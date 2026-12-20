@@ -367,3 +367,106 @@ describe("any other tool", () => {
     assert.deepEqual(viewOf({ name: "WebSearch", input: { query: "gpui flex wrap" } }, { content: "results" }), { kind: "other" });
   });
 });
+
+// The results below are what Claude Code 2.1.351 wrote in the harness's requests mode (`sh test/agents/run.sh requests`):
+// the answered questions with their `answers` record, an approved plan-mode exit, a Bash call allowed in the permission
+// dialog and one refused with Esc. A question skipped and a plan or questions refused were not captured; they follow
+// the refusal Claude Code wrote for the Bash call (an inference).
+const REFUSED = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.";
+
+describe("an AskUserQuestion call", () => {
+  const asked = [
+    { question: "Which suites should run?", header: "Tests", multiSelect: true, options: [{ label: "Unit", description: "About 20 seconds" }, { label: "End-to-end", description: "About 9 minutes" }] },
+    { question: "Where should I commit?", header: "Branch", multiSelect: false, options: [{ label: "Stay on main", description: "No pull request" }] },
+  ];
+  const call = { name: "AskUserQuestion", input: { questions: asked } };
+  const record = (answers: Record<string, string>) => ({ questions: asked, answers, annotations: {} });
+
+  it("names its questions, unanswered, while it waits", () => {
+    assert.deepEqual(viewOf(call), {
+      kind: "questions",
+      state: "waiting",
+      questions: [
+        { header: "Tests", question: "Which suites should run?", answer: null },
+        { header: "Branch", question: "Where should I commit?", answer: null },
+      ],
+    });
+  });
+
+  it("holds each answer as Claude Code recorded it", () => {
+    const content = 'Your questions have been answered: "Which suites should run?"="Unit, End-to-end", "Where should I commit?"="Stay on main". You can now continue with these answers in mind.';
+    const view = viewOf(call, { content, toolUseResult: record({ "Which suites should run?": "Unit, End-to-end", "Where should I commit?": "Stay on main" }) });
+    assert.deepEqual(view, {
+      kind: "questions",
+      state: "answered",
+      questions: [
+        { header: "Tests", question: "Which suites should run?", answer: "Unit, End-to-end" },
+        { header: "Branch", question: "Where should I commit?", answer: "Stay on main" },
+      ],
+    });
+  });
+
+  it("holds the person's own words as the answer", () => {
+    const one = { name: "AskUserQuestion", input: { questions: [{ question: "Which color should the badge be?", header: "Color", multiSelect: false, options: [] }] } };
+    const view = viewOf(one, { content: 'The user answered: "Which color should the badge be?"="teal".', toolUseResult: { questions: [], answers: { "Which color should the badge be?": "teal" }, annotations: {} } });
+    assert.deepEqual(view?.kind === "questions" ? view.questions.map(question => question.answer) : undefined, ["teal"]);
+  });
+
+  it("leaves a question the answers do not hold unanswered", () => {
+    const view = viewOf(call, { content: "answered", toolUseResult: record({ "Which suites should run?": "Unit" }) });
+    assert.deepEqual(view?.kind === "questions" ? [view.state, ...view.questions.map(question => question.answer)] : undefined, ["answered", "Unit", null]);
+  });
+
+  it("is declined when the person refused it", () => {
+    const view = viewOf(call, { content: REFUSED, isError: true, toolUseResult: "User rejected tool use" });
+    assert.equal(view?.kind === "questions" ? view.state : undefined, "declined");
+  });
+
+  it("is another tool when its input holds no questions", () => {
+    assert.deepEqual(viewOf({ name: "AskUserQuestion", input: { questions: "x" } }), { kind: "other" });
+  });
+});
+
+describe("an ExitPlanMode call", () => {
+  const call = { name: "ExitPlanMode", input: { plan: "## Rename the parser\n\n1. Rename `parse` to `parseRange` in `src/range.ts`.\n2. Run the unit tests." } };
+
+  it("is the plan's title, waiting for approval", () => {
+    assert.deepEqual(viewOf(call), { kind: "plan", title: "Rename the parser", state: "waiting" });
+  });
+
+  it("is approved when Claude Code says the person approved it", () => {
+    const toolUseResult = { plan: null, isAgent: false, filePath: "/root/.claude/plans/plan.md" };
+    assert.deepEqual(viewOf(call, { content: "User has approved exiting plan mode. You can now proceed.", toolUseResult }), { kind: "plan", title: "Rename the parser", state: "approved" });
+  });
+
+  it("is rejected when the person refused it", () => {
+    assert.deepEqual(viewOf(call, { content: REFUSED, isError: true }), { kind: "plan", title: "Rename the parser", state: "rejected" });
+  });
+
+  it("is called Plan when it holds no plan text", () => {
+    assert.deepEqual(viewOf({ name: "ExitPlanMode", input: {} }), { kind: "plan", title: "Plan", state: "waiting" });
+  });
+});
+
+describe("a call the person refused", () => {
+  it("is the tool and its command for a Bash call", () => {
+    const view = viewOf({ name: "Bash", input: { command: "rm -rf /work/build-probe", description: "Remove the build folder" } }, { content: REFUSED, isError: true, toolUseResult: "User rejected tool use" });
+    assert.deepEqual(view, { kind: "denied", tool: "Bash", subject: "rm -rf /work/build-probe" });
+  });
+
+  it("is the tool and its file for a change to a file", () => {
+    const view = viewOf({ name: "Edit", input: { file_path: "/work/app.ts", old_string: "a", new_string: "b" } }, { content: REFUSED, isError: true });
+    assert.deepEqual(view, { kind: "denied", tool: "Edit", subject: "/work/app.ts" });
+  });
+
+  it("is the tool and its address or query for a fetch or a web search", () => {
+    assert.deepEqual(viewOf({ name: "WebFetch", input: { url: "https://example.com", prompt: "read" } }, { content: REFUSED, isError: true }), { kind: "denied", tool: "WebFetch", subject: "https://example.com" });
+    assert.deepEqual(viewOf({ name: "WebSearch", input: { query: "gpui focus" } }, { content: REFUSED, isError: true }), { kind: "denied", tool: "WebSearch", subject: "gpui focus" });
+  });
+
+  it("stays a command when it was allowed, and when it failed of itself", () => {
+    const allowed = viewOf({ name: "Bash", input: { command: "touch /work/probe-permission.txt" } }, { content: "(Bash completed with no output)", toolUseResult: { stdout: "", stderr: "", interrupted: false, isImage: false, noOutputExpected: true } });
+    const failed = viewOf({ name: "Bash", input: { command: "false" } }, { content: "Exit code 1", isError: true });
+    assert.deepEqual([allowed?.kind, failed?.kind], ["command", "command"]);
+  });
+});

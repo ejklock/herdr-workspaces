@@ -1,6 +1,6 @@
 // The rows a chat view draws from a conversation's turns, whatever the agent: the port's turns in, plain rows out. It
 // knows no gpui and no agent, so what is drawn can be tested as data.
-import type { AgentView, Body, CommandView, DiffHunk, DiffOp, EditView, ImageReference, NoticeItem, TextPart, ToolCallItem, ToolResult, Turn, TurnItem } from "../port/conversation.ts";
+import type { AgentView, Body, CommandView, DeniedView, DiffHunk, DiffOp, EditView, ImageReference, NoticeItem, PlanView, QuestionsView, TextPart, ToolCallItem, ToolResult, Turn, TurnItem } from "../port/conversation.ts";
 import { changedWords, type Segment } from "./word-diff.ts";
 
 /** What the person wrote: a bubble with the text and each image attached, in the order attached. */
@@ -103,14 +103,29 @@ export type ToolGroupRow = {
  */
 export type SubAgentRow = Omit<AgentView, "kind" | "agentId"> & { kind: "sub-agent"; id: string; callId: string };
 
+/**
+ * What the agent asked of the person, as one line of its own: its questions (named while they wait, each with its answer
+ * once answered, "Skipped" for one answered with nothing), its plan (by its title) or a call the person denied (the tool
+ * and its command or file). It never shows the call's input.
+ */
+export type RequestRow = {
+  kind: "request";
+  id: string;
+  request: "questions" | "plan" | "permission";
+  title: string;
+  detail: string | undefined;
+  state: QuestionsView["state"] | PlanView["state"] | "denied";
+  answers: readonly { label: string; answer: string }[];
+};
+
 /** Something that happened to the conversation that is neither speech nor a tool call, drawn as one muted line. */
 export type NoticeRow = { kind: "notice"; id: string; text: string };
 
 /** The work of a finished turn behind one row, closed by default. */
 export type WorkedRow = { kind: "worked"; id: string; label: string; defaultOpen: false; rows: readonly FoldedRow[] };
 
-export type FoldedRow = AgentTextRow | ToolGroupRow | EditRow | NoticeRow | SubAgentRow;
-export type ChatRow = PersonRow | AgentTextRow | ToolGroupRow | EditRow | WorkedRow | NoticeRow | SubAgentRow;
+export type FoldedRow = AgentTextRow | ToolGroupRow | EditRow | NoticeRow | SubAgentRow | RequestRow;
+export type ChatRow = PersonRow | AgentTextRow | ToolGroupRow | EditRow | WorkedRow | NoticeRow | SubAgentRow | RequestRow;
 
 /** The rows of one turn, named by the turn's id. */
 export type TurnRows = { id: string; rows: readonly ChatRow[] };
@@ -316,8 +331,53 @@ function noticeRow(item: NoticeItem): NoticeRow {
   return { kind: "notice", id: item.id, text: item.text.trim() === "" ? NOTICE_TEXT[item.reason] : item.text };
 }
 
-/** Whether an item joins the group of the calls around it: any call but a change to a file or a sub-agent started. */
-const joinsGroup = (item: TurnItem): item is ToolCallItem => item.kind === "tool-call" && item.view.kind !== "edit" && item.view.kind !== "agent";
+/** The views of calls that stand on their own rather than join the group of the calls around them. */
+const SOLO_VIEWS: ReadonlySet<string> = new Set(["edit", "agent", "questions", "plan", "denied"]);
+
+/** Whether an item joins the group of the calls around it: any call but a change to a file, a sub-agent started or a request of the person. */
+const joinsGroup = (item: TurnItem): item is ToolCallItem => item.kind === "tool-call" && !SOLO_VIEWS.has(item.view.kind);
+
+const counted = (amount: number, noun: string): string => `${amount} ${noun}${amount === 1 ? "" : "s"}`;
+
+/** The questions: named by their headers while they wait, each with its answer once answered. */
+function questionsRow(call: ToolCallItem, view: QuestionsView): RequestRow {
+  const label = (question: QuestionsView["questions"][number]): string => (question.header.trim() === "" ? question.question : question.header);
+  const count = counted(view.questions.length, "question");
+  const base = { kind: "request", id: call.id, request: "questions", state: view.state } as const;
+  if (view.state === "waiting") return { ...base, title: `Asking ${count}`, detail: view.questions.map(label).join(" · "), answers: [] };
+  if (view.state === "declined") return { ...base, title: `Asked ${count}`, detail: "Declined", answers: [] };
+  const answers = view.questions.map(question => ({ label: label(question), answer: question.answer === null || question.answer.trim() === "" ? "Skipped" : question.answer }));
+  return { ...base, title: `Asked ${count}`, detail: undefined, answers };
+}
+
+const PLAN_TITLES: Readonly<Record<PlanView["state"], string>> = { waiting: "Plan waiting for approval", approved: "Plan approved", rejected: "Plan rejected" };
+
+function planRow(call: ToolCallItem, view: PlanView): RequestRow {
+  return { kind: "request", id: call.id, request: "plan", title: PLAN_TITLES[view.state], detail: view.title, state: view.state, answers: [] };
+}
+
+function deniedRow(call: ToolCallItem, view: DeniedView): RequestRow {
+  return { kind: "request", id: call.id, request: "permission", title: "Denied", detail: view.subject === "" ? view.tool : `${view.tool} · ${view.subject}`, state: "denied", answers: [] };
+}
+
+/** The row of a call that stands on its own: a change to a file, a sub-agent or a request of the person; none for others. */
+function soloCallRow(item: ToolCallItem): FoldedRow | undefined {
+  const { view } = item;
+  switch (view.kind) {
+    case "agent":
+      return subAgentRow(item, view);
+    case "edit":
+      return editRow(item, view);
+    case "questions":
+      return questionsRow(item, view);
+    case "plan":
+      return planRow(item, view);
+    case "denied":
+      return deniedRow(item, view);
+    default:
+      return undefined;
+  }
+}
 
 function subAgentRow(call: ToolCallItem, view: AgentView): SubAgentRow {
   const { kind: _kind, agentId: _agentId, ...shown } = view;
@@ -325,14 +385,13 @@ function subAgentRow(call: ToolCallItem, view: AgentView): SubAgentRow {
 }
 
 /** Whether a row stays in sight after its turn ends, outside the fold of the turn's work. */
-const staysInSight = (entry: FoldedRow): boolean => entry.kind === "edit" || entry.kind === "sub-agent";
+const staysInSight = (entry: FoldedRow): boolean => entry.kind === "edit" || entry.kind === "sub-agent" || entry.kind === "request";
 
 /** The row of an item that stands on its own: a change to a file, the agent's text or a notice; none for a person's message. */
 function soloRow(item: TurnItem): FoldedRow | undefined {
   switch (item.kind) {
     case "tool-call":
-      if (item.view.kind === "agent") return subAgentRow(item, item.view);
-      return item.view.kind === "edit" ? editRow(item, item.view) : undefined;
+      return soloCallRow(item);
     case "agent-text":
       return { kind: "agent-text", id: item.id, markdown: textOf(item.body) };
     case "notice":

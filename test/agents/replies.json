@@ -158,5 +158,124 @@
       ]
     },
     "final": "Done: notes.txt holds count = [4]."
-  }
+  },
+  "requests": [
+    {
+      "agent": "claude",
+      "name": "questions",
+      "prompt": "Ask me two questions about the release.",
+      "call": {
+        "name": "AskUserQuestion",
+        "arguments": {
+          "questions": [
+            {
+              "question": "Which suites should run?",
+              "header": "Tests",
+              "multiSelect": true,
+              "options": [
+                {
+                  "label": "Unit",
+                  "description": "About 20 seconds"
+                },
+                {
+                  "label": "Integration",
+                  "description": "About 2 minutes"
+                },
+                {
+                  "label": "End-to-end",
+                  "description": "About 9 minutes"
+                }
+              ]
+            },
+            {
+              "question": "Where should I commit?",
+              "header": "Branch",
+              "multiSelect": false,
+              "options": [
+                {
+                  "label": "A new branch",
+                  "description": "And open a pull request"
+                },
+                {
+                  "label": "Stay on main",
+                  "description": "No pull request"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "final": "Answers received: requests-questions-ok."
+    },
+    {
+      "agent": "claude",
+      "name": "single",
+      "prompt": "Ask me one question about the color.",
+      "call": {
+        "name": "AskUserQuestion",
+        "arguments": {
+          "questions": [
+            {
+              "question": "Which color should the badge be?",
+              "header": "Color",
+              "multiSelect": false,
+              "options": [
+                {
+                  "label": "Red",
+                  "description": "Like a warning"
+                },
+                {
+                  "label": "Green",
+                  "description": "Like a pass"
+                },
+                {
+                  "label": "Blue",
+                  "description": "Like a link"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "final": "Color received: requests-single-ok."
+    },
+    {
+      "agent": "claude",
+      "name": "permission",
+      "prompt": "Make the probe file.",
+      "call": {
+        "name": "Bash",
+        "arguments": {
+          "command": "touch /work/probe-permission.txt",
+          "description": "Create the probe file"
+        }
+      },
+      "final": "Permission answered: requests-permission-ok."
+    },
+    {
+      "agent": "claude",
+      "name": "denied",
+      "prompt": "Remove the build folder.",
+      "call": {
+        "name": "Bash",
+        "arguments": {
+          "command": "rm -rf /work/build-probe",
+          "description": "Remove the build folder"
+        }
+      },
+      "final": "Denial answered: requests-denied-ok."
+    },
+    {
+      "agent": "claude",
+      "name": "plan",
+      "prompt": "Plan the rename of the parser.",
+      "call": {
+        "name": "ExitPlanMode",
+        "arguments": {
+          "plan": "## Rename the parser\n\n1. Rename `parse` to `parseRange` in `src/range.ts`.\n2. Run the unit tests."
+        }
+      },
+      "final": "Plan answered: requests-plan-ok."
+    }
+  ]
 }

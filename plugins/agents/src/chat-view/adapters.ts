@@ -3,12 +3,14 @@
 // terminal's prompt. A new agent joins here with its own adapter; nothing else in the view names an agent.
 import { readClaudeCodeCommands } from "../adapters/claude-code/commands.ts";
 import { readClaudeCodePrompt } from "../adapters/claude-code/prompt.ts";
+import { claudeCodeRequestKeys, readClaudeCodeRequest } from "../adapters/claude-code/request.ts";
 import { listSubAgentIds, subAgentTranscript } from "../adapters/claude-code/subagents.ts";
 import { ClaudeCodeConversation } from "../adapters/claude-code/transcript.ts";
 import { TerminalBinder } from "../bind/bind.ts";
 import { createTranscriptFollower, type Clock } from "../follow/follow.ts";
 import type { HelperRunners } from "../helper/runner.ts";
 import type { ReadPrompt } from "../port/prompt.ts";
+import type { RequestAdapter } from "../port/request.ts";
 import type { Exec } from "../reader/read.ts";
 import type { SessionAdapter } from "./session.ts";
 
@@ -22,6 +24,18 @@ const CLAUDE_CODE_KEY = "claude";
  */
 export function promptReaderFor(programKey: string): ReadPrompt | undefined {
   return programKey === CLAUDE_CODE_KEY ? readClaudeCodePrompt : undefined;
+}
+
+/** How Claude Code's questions, plans and permissions are read and answered. */
+const CLAUDE_CODE_REQUESTS: RequestAdapter = { read: readClaudeCodeRequest, keys: claudeCodeRequestKeys };
+
+/**
+ * @param {string} programKey - The key of the program in Herdr's program table.
+ * @returns {RequestAdapter | undefined} How the program's questions, plans and permissions are read off its screen and
+ *   answered with keys; undefined for a program whose requests the chat cannot read.
+ */
+export function requestAdapterFor(programKey: string): RequestAdapter | undefined {
+  return programKey === CLAUDE_CODE_KEY ? CLAUDE_CODE_REQUESTS : undefined;
 }
 
 /**

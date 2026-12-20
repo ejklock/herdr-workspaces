@@ -1,7 +1,7 @@
 // What the chat writes about a sub-agent, apart from how it is drawn: the line naming the call it runs now, its tool uses
 // and time, the sub-agents the list under the input card shows, the prompt the main agent gave it (drawn on its own card
 // over the sub-agent's conversation), and the field's words while a sub-agent is viewed.
-import { subAgentsOf, type SubAgent, type ToolCallItem, type Turn } from "../port/conversation.ts";
+import { subAgentsOf, type SubAgent, type ToolCallItem, type ToolView, type Turn } from "../port/conversation.ts";
 import { formatDuration, type ChatRows } from "./rows.ts";
 import type { SubAgentLive } from "./subagents.ts";
 
@@ -12,24 +12,34 @@ export const LISTED_MOST = 8;
  * The line naming a call, as the row of a running sub-agent shows the call it runs now.
  *
  * @param {ToolCallItem} call - The call.
- * @returns {string} Its tool's name and what it acts on: a command's first line, a file, a pattern in quotes; the bare
- *   name for another tool.
+ * @returns {string} Its tool's name and what it acts on: a command's first line, a file, a pattern in quotes, a plan's
+ *   title, a refused call's command or file; the bare name for questions and another tool.
  */
 export function callLabel(call: ToolCallItem): string {
-  const view = call.view;
+  const target = targetOf(call.view);
+  return target === undefined ? call.name : `${call.name} ${target}`;
+}
+
+/** What a call acts on, as its label writes it after the tool's name; undefined for questions and another tool. */
+function targetOf(view: ToolView): string | undefined {
   switch (view.kind) {
     case "command":
-      return `${call.name} ${view.command.kind === "text" ? (view.command.text.split("\n")[0] ?? "") : "…"}`;
+      return view.command.kind === "text" ? (view.command.text.split("\n")[0] ?? "") : "…";
     case "read":
     case "edit":
-      return `${call.name} ${view.path}`;
+      return view.path;
     case "search":
-      return `${call.name} "${view.pattern}"`;
-    case "agent":
-      return `${call.name} ${view.task}`;
-    case "other":
-      return call.name;
+      return `"${view.pattern}"`;
+    default:
+      return otherTarget(view);
   }
+}
+
+/** What a sub-agent, a plan or a refused call acts on: its task, its title, its command or file. */
+function otherTarget(view: ToolView): string | undefined {
+  if (view.kind === "agent") return view.task;
+  if (view.kind === "plan") return view.title;
+  return view.kind === "denied" ? view.subject : undefined;
 }
 
 /**
