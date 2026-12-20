@@ -52,6 +52,27 @@ IMAGE=herdr-chat-s0b
 # below removes it when the run ends.
 NAME=herdr-chat-s0b-$mode-$$
 
+# Two runs share this checkout's build folder. The host builds below run under one lock file at a time, created by the
+# shell's noclobber (an exclusive create, which an external mkdir is not on every system): a run waits for the other's
+# builds, up to ten minutes, and removes the lock when its builds end or it is stopped. Each run then copies
+# build/workspaces and build/agents/helper to its own folder under $OUT, which its container sees in their place, so a
+# later run's builds never change those files while a container reads them. The effect probe's bundle is not copied: two
+# effect runs at once can still rebuild it under each other.
+LOCK=$REPO/build/.agents-host-lock
+SNAP=$OUT/.build-$$
+mkdir -p "$REPO/build" "$OUT"
+waited=0
+until (set -C; : > "$LOCK") 2>/dev/null; do
+  # No lock to wait for and a build folder this run cannot write: waiting would not help, so say so at once.
+  if [ ! -e "$LOCK" ] && [ ! -w "$REPO/build" ]; then echo "run.sh $mode: cannot write $REPO/build" >&2; exit 1; fi
+  if [ "$waited" -ge 600 ]; then
+    echo "run.sh $mode: another run has held $LOCK for ten minutes; remove that file if no run is building" >&2; exit 1
+  fi
+  sleep 1; waited=$((waited + 1))
+done
+trap 'rm -f "$LOCK"; rm -rf "$SNAP"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 # The probe mod's bundle is built here, on the host, because the container has no network. The build runs `npm ci` from the
 # lockfile on every run: it installs from npm's cache when the packages are there, and from the registry otherwise.
 if [ "$mode" = effect ]; then
@@ -73,16 +94,22 @@ case $mode in
   herdr|pane|send|image|effect|host-probe|sidebar|composer|requests)
     (cd "$REPO" && npm run emit --silent --workspace plugins/workspaces) || { echo "run.sh $mode: the workspaces plugin did not emit" >&2; exit 1; } ;;
 esac
+rm -rf "$SNAP"; mkdir -p "$SNAP"
+if [ -d "$REPO/build/workspaces" ]; then cp -R "$REPO/build/workspaces" "$SNAP/workspaces"; fi
+if [ -d "$REPO/build/agents/helper" ]; then cp -R "$REPO/build/agents/helper" "$SNAP/helper"; fi
+trap 'rm -rf "$SNAP"' EXIT
+rm -f "$LOCK"
 docker build -q -t "$IMAGE" "$DIR" >/dev/null
-mkdir -p "$OUT"
 docker rm -f "$NAME" >/dev/null 2>&1 || true
-trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true' EXIT
+trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true; rm -rf "$SNAP"' EXIT
 # The plugins' build reads node_modules: this checkout's, else the main checkout's (a git worktree has none of its own),
 # which the container sees at /deps/node_modules.
 NODE_MODULES=$REPO/node_modules
 [ -d "$NODE_MODULES" ] || NODE_MODULES=$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)/../node_modules
 set --
 [ -d "$NODE_MODULES" ] && set -- -v "$(cd "$NODE_MODULES" && pwd):/deps/node_modules:ro"
+if [ -d "$SNAP/workspaces" ]; then set -- "$@" -v "$SNAP/workspaces:/repo/build/workspaces:ro"; fi
+if [ -d "$SNAP/helper" ]; then set -- "$@" -v "$SNAP/helper:/repo/build/agents/helper:ro"; fi
 # --network none: the agents reach only the fake server on the container's own loopback.
 docker run -d --name "$NAME" --init --network none \
   -v "$DIR:/agents:ro" -v "$REPO:/repo:ro" -v "$OUT:/out" "$@" "$IMAGE" sleep infinity >/dev/null
