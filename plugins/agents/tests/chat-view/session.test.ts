@@ -328,7 +328,55 @@ describe("asking Herdr about the shown terminal", () => {
     const due = h.session.recheckDue();
     h.session.observe(observation({ turn: 1 }));
     await settle();
-    assert.deepEqual([before, due, h.session.recheckDue()], [false, true, false]);
+    assert.deepEqual([before, due, h.session.recheckDue(), h.forgotten], [false, true, false, []]);
+  });
+
+  it("asks again once, 3 seconds after a send the conversation does not show yet, past the binding kept", async () => {
+    const h = harness();
+    await following(h, { turn: 1 });
+    h.session.awaitSent([h.clock.now()]);
+    await h.clock.advance(3_000 - 1);
+    const early = h.session.recheckDue();
+    h.session.observe(observation({ turn: 1 }));
+    await settle();
+    const before = h.hcCalls.length;
+    await h.clock.advance(1);
+    const due = h.session.recheckDue();
+    h.session.observe(observation({ turn: 1 }));
+    await settle();
+    await h.clock.advance(5_000);
+    h.session.observe(observation({ turn: 1 }));
+    await settle();
+    assert.deepEqual([early, before, due, h.hcCalls.length, h.session.recheckDue()], [false, 1, true, 2, false]);
+    assert.deepEqual([h.bindCalls.length, h.forgotten], [2, ["t7"]]);
+  });
+
+  it("asks again 3 seconds after a later send, while an earlier one is still not shown", async () => {
+    const h = harness();
+    await following(h, { turn: 1 });
+    const first = h.clock.now();
+    h.session.awaitSent([first]);
+    await h.clock.advance(3_000);
+    h.session.observe(observation({ turn: 1 }));
+    await settle();
+    await h.clock.advance(7_000);
+    h.session.awaitSent([first, h.clock.now()]);
+    await h.clock.advance(3_000);
+    const due = h.session.recheckDue();
+    h.session.observe(observation({ turn: 1 }));
+    await settle();
+    assert.deepEqual([due, h.hcCalls.length, h.forgotten], [true, 3, ["t7", "t7"]]);
+  });
+
+  it("asks nothing early once the conversation shows every message sent", async () => {
+    const h = harness();
+    await following(h, { turn: 1 });
+    h.session.awaitSent([h.clock.now()]);
+    h.session.awaitSent([]);
+    await h.clock.advance(3_000);
+    h.session.observe(observation({ turn: 1 }));
+    await settle();
+    assert.deepEqual([h.session.recheckDue(), h.hcCalls.length], [false, 1]);
   });
 
   it("never says a recheck is due for a terminal no adapter reads, nor once no terminal is shown", async () => {

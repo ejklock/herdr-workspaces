@@ -19,7 +19,7 @@ export type SessionAdapter = {
   newConversation(): ConversationSource;
   /** Which session and transcript the terminal's agent is in; never rejects. */
   bind(terminal: BindableTerminal): Promise<Binding>;
-  /** Drops what is kept of a terminal that closed. */
+  /** Drops what is kept of a terminal: one that closed, or one whose kept binding a send that did not land doubts. */
   forget(terminal: string): void;
   follow(target: HelperTarget, transcript: string): TranscriptFollower;
   /** The agent's commands, asked of the agent on its machine in its folder; never rejects. */
@@ -95,6 +95,12 @@ const REBIND_AFTER_MS = 10_000;
  */
 const RECHECK_AFTER_MS = 30_000;
 
+/**
+ * How long a sent message may stay out of the conversation before the shown terminal is asked about again, once: a
+ * message that does not land likely went to a session the chat no longer follows.
+ */
+const UNSEEN_SEND_AFTER_MS = 3_000;
+
 const CANT_TELL_HEADLINE = "Can't tell which conversation this is";
 const NO_CONVERSATION_HEADLINE = "No conversation to show";
 
@@ -163,6 +169,8 @@ export class ChatSession {
   private refreshedTurn: number | undefined;
   /** When the terminal was last asked about, by the session's clock. */
   private refreshedAt = 0;
+  /** When the newest message the conversation does not show yet was sent; undefined while it shows every one. */
+  private unseenSince: number | undefined;
   private described: { foreground: Foreground; turn: number } | undefined;
   private sessionId: string | undefined;
   /** The transcript the terminal's binding names, which tells the agent's config root. */
@@ -189,7 +197,7 @@ export class ChatSession {
   /**
    * Tells the session which terminal the chat shows. Cheap and idempotent: a frame may call it every time it draws.
    * A terminal that is not the one shown before, or whose program changed, replaces the earlier one and ends its
-   * follower; a Claude Code terminal whose turn differs from the last one asked about, or that was last asked about 30 seconds ago or more, is asked about again at that draw. It never
+   * follower; a Claude Code terminal whose turn differs from the last one asked about, that was last asked about 30 seconds ago or more, or that holds a message sent 3 seconds ago or more that the conversation does not show yet (once per send, past the kept binding), is asked about again at that draw. It never
    * calls `changed`, so it is safe to call while drawing.
    *
    * @param {Observation} observation - The terminal shown, if any, and the address of every terminal that exists.
@@ -208,7 +216,9 @@ export class ChatSession {
     }
     this.shown = next;
     const now = this.deps.clock.now();
-    if (this.adapter !== undefined && (this.refreshedTurn !== next.turn || now - this.refreshedAt >= RECHECK_AFTER_MS)) {
+    if (this.adapter !== undefined && (this.refreshedTurn !== next.turn || this.due(now))) {
+      // The binder keeps a session for 20 s; a send that did not land asks the helper itself.
+      if (this.unseenSendDue(now)) this.adapter.forget(next.terminal);
       this.refreshedTurn = next.turn;
       this.refreshedAt = now;
       void this.refresh();
@@ -216,13 +226,45 @@ export class ChatSession {
   }
 
   /**
-   * Whether the shown terminal is due to be asked about again: 30 s have passed on one turn since it last was. The chat
+   * Whether the shown terminal is due to be asked about again: 30 s have passed on one turn since it last was, or 3 s since a send the conversation does not show yet. The chat
    * draws once when this turns true, so its `observe` asks even while nothing else redraws it.
    *
    * @returns {boolean} True when the next `observe` would ask Herdr about the terminal again.
    */
   recheckDue(): boolean {
-    return this.adapter !== undefined && this.shown !== undefined && this.deps.clock.now() - this.refreshedAt >= RECHECK_AFTER_MS;
+    return this.adapter !== undefined && this.shown !== undefined && this.due(this.deps.clock.now());
+  }
+
+  /**
+   * Tells the session when the messages the conversation does not show yet were sent, so it asks about the terminal
+   * again 3 s after the newest of them, once: each later send asks again.
+   *
+   * @param {readonly number[]} sentAt - Each such send, by the session's clock; empty while the conversation shows every message sent.
+   */
+  awaitSent(sentAt: readonly number[]): void {
+    this.unseenSince = sentAt.length === 0 ? undefined : Math.max(...sentAt);
+  }
+
+  /**
+   * Whether the terminal is due to be asked about again: 30 s since it last was, or 3 s after a send the conversation
+   * does not show yet when it was not asked since then.
+   *
+   * @param {number} now - The time now, by the session's clock.
+   * @returns {boolean} True when it is due.
+   */
+  private due(now: number): boolean {
+    return now - this.refreshedAt >= RECHECK_AFTER_MS || this.unseenSendDue(now);
+  }
+
+  /**
+   * Whether 3 s passed since a send the conversation does not show yet, and the terminal was not asked about since then.
+   *
+   * @param {number} now - The time now, by the session's clock.
+   * @returns {boolean} True when that send calls for asking again.
+   */
+  private unseenSendDue(now: number): boolean {
+    const sent = this.unseenSince;
+    return sent !== undefined && now - sent >= UNSEEN_SEND_AFTER_MS && this.refreshedAt < sent + UNSEEN_SEND_AFTER_MS;
   }
 
   /** Ends everything the session started, as when the chat pane closes; the next `observe` starts over. */
