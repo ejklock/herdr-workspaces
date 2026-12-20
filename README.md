@@ -133,7 +133,7 @@ Fair warning: I'm far more at home in the backend than the frontend, so making t
 - **[t3code](https://github.com/pingdotgg/t3code)** (MIT): the agent cards in the sidebar, the chat's Cards look, the folded "Worked for" turn, and keeping a long thread pinned to its newest rows.
 - **[oh-my-zsh](https://github.com/ohmyzsh/ohmyzsh)**'s robbyrussell theme (MIT): the look of the prompt line in the chat's input card.
 - **[Apache Maka](https://github.com/apache/maka)** (Apache-2.0): the study behind the chat's coming turn and wait states; no code is taken from it.
-- My own `token-usage` mod: the parts of the usage bar.
+- **[claude-usage-mod](https://github.com/ejklock/claude-usage-mod)**, my own Claude Code mod: the parts of the usage bar (prompt cache, tokens, cost, rate limits).
 
 Each of these lent an idea, a look or a behavior; none of their code is copied, except the third-party files below, which keep their licenses.
 
