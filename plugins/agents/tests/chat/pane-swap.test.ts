@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { anchorOf, backCommand, backTerminalOf, chatsFromText, chatsToText, decide, decideBack, focusAfter, focusShown, forgetClosed, keepPlacement, landed, openedChatPane, recovery, remembered, repairKeep, resolve, showsChat, type PaneRow, type PendingSwap, type Step } from "../../src/chat/pane-swap.ts";
+import { anchorOf, backCommand, backTerminalOf, chatsFromText, chatsToText, decide, decideBack, decidePane, focusAfter, focusShown, forgetClosed, keepPlacement, landed, openedChatPane, paneCommand, paneOfCommand, recovery, remembered, repairKeep, resolve, type PaneRow, type PendingSwap, type Step } from "../../src/chat/pane-swap.ts";
 
 const terminalPane = (pane: string, terminal: string, tab = "tab-1"): PaneRow => ({ pane, tab, terminal });
 const modPane = (pane: string, mod: string, tab = "tab-1"): PaneRow => ({ pane, tab, terminal: null, mod });
@@ -185,6 +185,30 @@ describe("the command the chat view's Terminal button sends", () => {
 
   it("names no terminal for the toggle key's command, another command or an empty name", () => {
     assert.deepEqual([backTerminalOf("toggle"), backTerminalOf("back:"), backTerminalOf("focus")], [undefined, undefined, undefined]);
+  });
+});
+
+describe("the command a pane header's chat button sends", () => {
+  /** What Herdr delivers to the mod's nextCommand() for run("<mod>.<command>"): the command after the mod's name. */
+  const deliveredTo = (name: string) => name.slice(name.indexOf(".") + 1);
+
+  it("names the pane after the command, on the toggle's mod, and the toggle reads it back whole", () => {
+    assert.equal(paneCommand("p5").startsWith("chat."), true);
+    assert.equal(paneOfCommand(deliveredTo(paneCommand("p5"))), "p5");
+    assert.equal(paneOfCommand(deliveredTo(paneCommand("box/p5"))), "box/p5");
+  });
+
+  it("names no pane for the toggle key's command, the Terminal button's command or an empty name", () => {
+    assert.deepEqual([paneOfCommand("toggle"), paneOfCommand("back:tA"), paneOfCommand("pane:")], [undefined, undefined, undefined]);
+  });
+
+  it("decides for the pane it names as the toggle decides for that pane focused, whichever pane has the focus", () => {
+    const panes = [terminalPane("pA", "tA"), terminalPane("pB", "tB")];
+    assert.deepEqual(decidePane("pB", panes, new Map()), decide({ focus: focusOn("pB", "tB"), panes, chats: new Map() }));
+    const chats = new Map([["pChat", "tA"]]);
+    const withChat = [modPane("pChat", "chat-view"), terminalPane("pB", "tB")];
+    assert.deepEqual(decidePane("pChat", withChat, chats), decide({ focus: focusOn("pChat"), panes: withChat, chats }));
+    assert.deepEqual(decidePane("pGone", panes, new Map()), []);
   });
 });
 
@@ -516,12 +540,3 @@ describe("the chat panes kept across a restart", () => {
   });
 });
 
-describe("whether the toggle shows as on", () => {
-  it("is on while the focused pane is a chat pane and off on a terminal or another mod", () => {
-    const panes = [modPane("pChat", "chat-view"), terminalPane("pB", "tB"), modPane("pFiles", "editor-files")];
-    assert.deepEqual(
-      [showsChat(focusOn("pChat"), panes), showsChat(focusOn("pB", "tB"), panes), showsChat(focusOn("pFiles"), panes), showsChat(undefined, panes)],
-      [true, false, false, false],
-    );
-  });
-});

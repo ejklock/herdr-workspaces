@@ -1,23 +1,22 @@
-// The button right of the tab bar and the chat.toggle key: both turn the focused terminal pane into that terminal's chat
-// in the same place, and a focused chat pane back into its terminal; every other pane of the tab keeps what it shows.
-// The chat view's Terminal button sends chat.back:<terminal>, which turns that terminal's chat pane back whichever pane
-// has the focus.
-// This block keeps which chat pane it opened for which terminal, stored so a restart that keeps the pane ids still knows them.
-import { View, div, svg } from "gpui-kit";
+// The chat toggle: the chat.toggle key turns the focused terminal pane into that terminal's chat in the same place, and a
+// focused chat pane back into its terminal; every other pane of the tab keeps what it shows. The chat button in a pane's
+// header sends chat.pane:<pane>, which does the same for that pane whichever pane has the focus, and the chat view's
+// Terminal button sends chat.back:<terminal>, which turns that terminal's chat pane back.
+// The block takes no room and draws nothing: Herdr runs a mod only in a layout block. It shares which pane header shows a
+// chat button, and keeps which chat pane it opened for which terminal, stored so a restart that keeps the pane ids still
+// knows them.
+import { View, div } from "gpui-kit";
 import type { Context, AsyncContext, Element } from "gpui-kit";
-import { Button, h_flex } from "gpui-base";
-import { focused, keys, nextCommand, notify, panes, run, setShared, shared, theme } from "herdr";
-import { Palette } from "../look/palette.ts";
-import { HIGHLIGHT } from "../look/motion.ts";
-import { anchorOf, backTerminalOf, CHAT_PANES_SHARED, chatsFromText, chatsToText, decide, decideBack, focusAfter, focusShown, forgetClosed, keepPlacement, landed, recovery, remembered, repairKeep, resolve, showsChat, type FocusRow, type PaneRow, type PendingSwap, type Step } from "./pane-swap.ts";
+import { focused, keys, nextCommand, notify, panes, run, setShared, shared } from "herdr";
+import { hasChatAdapter } from "../adapters/chat-programs.ts";
+import { PANE_BUTTONS_SHARED, paneButtons } from "./pane-buttons.ts";
+import { anchorOf, backTerminalOf, CHAT_PANES_SHARED, chatsFromText, chatsToText, decide, decideBack, decidePane, focusAfter, focusShown, forgetClosed, keepPlacement, landed, paneOfCommand, recovery, remembered, repairKeep, resolve, type FocusRow, type PaneRow, type PendingSwap, type Step } from "./pane-swap.ts";
 import { tooltipOf } from "./tooltip.ts";
 
 const TOGGLE = "toggle";
 /** The storage key of the chat panes the toggle opened. */
 const CHATS_KEY = "chat-panes";
-/** How much of the hover highlight shows while the focused pane is a chat pane. */
-const SHOWING_HIGHLIGHT = 0.6;
-/** How often the pane list is looked at, to forget closed chat panes and to redraw the button when the focus moves. */
+/** How often the pane list is looked at, to forget closed chat panes and to share the pane headers' chat buttons. */
 const WATCH_MS = 100;
 /** How often, and for how long at most, the pane list is looked at for a step to land before the next one runs. */
 const LAND_POLL_MS = 50;
@@ -26,8 +25,6 @@ const LAND_TIMEOUT_MS = 5000;
 const FOCUS_TIMEOUT_MS = 1000;
 /** How long the toggle waits after the wait for a command failed, before it waits again. */
 const COMMAND_RETRY_MS = 1000;
-const BUTTON = 28;
-const ICON = 16;
 
 /**
  * The app's focus, as the toggle reads it.
@@ -56,8 +53,6 @@ export default class ChatToggle extends View {
   private chats: ReadonlyMap<string, string> = new Map();
   /** True while the steps of one toggle run, so a second press waits for none of them and is ignored. */
   private swapping = false;
-  private showing = false;
-  private hovered = false;
 
   override init(_props: unknown, cx: AsyncContext): void {
     this.chats = chatsFromText(localStorage.getItem(CHATS_KEY));
@@ -78,7 +73,7 @@ export default class ChatToggle extends View {
         this.handle(command, cx);
       }
     });
-    cx.timer.every(WATCH_MS, cx => this.watch(cx));
+    cx.timer.every(WATCH_MS, () => this.watch());
   }
 
   /**
@@ -90,27 +85,23 @@ export default class ChatToggle extends View {
   private handle(command: string, cx: AsyncContext): void {
     try {
       const back = backTerminalOf(command);
+      const pane = paneOfCommand(command);
       if (command === TOGGLE) this.toggle(cx);
       else if (back !== undefined) this.turnBack(back, cx);
+      else if (pane !== undefined) this.start(decidePane(pane, panes(), this.chats), cx);
     } catch (error) {
       reportFailure(error, "The next press still works.");
     }
   }
 
-  /**
-   * Forgets the chat panes that are gone and redraws the button when the focus moved onto or off a chat pane.
-   *
-   * @param {Context} cx - The context that redraws the button.
-   */
-  private watch(cx: Context): void {
+  /** Forgets the chat panes that are gone and shares the pane headers' chat buttons when they changed. */
+  private watch(): void {
     const listed = panes();
     // The pane list is empty while the app restores its tabs after a start; forgetting then would drop every chat pane.
     if (!this.swapping && listed.length > 0) this.remember(forgetClosed(this.chats, listed));
-    const showing = showsChat(focusNow(), listed);
-    if (showing !== this.showing) {
-      this.showing = showing;
-      cx.notify();
-    }
+    const buttons = paneButtons(listed, this.chats, hasChatAdapter, tooltipOf(keys()));
+    // Every mod redraws on a shared value's change, so the list is shared only when it differs.
+    if (JSON.stringify(shared(PANE_BUTTONS_SHARED) ?? {}) !== JSON.stringify(buttons)) setShared(PANE_BUTTONS_SHARED, buttons);
   }
 
   /**
@@ -289,31 +280,8 @@ export default class ChatToggle extends View {
     if (JSON.stringify(shared(CHAT_PANES_SHARED) ?? []) !== text) setShared(CHAT_PANES_SHARED, [...chats]);
   }
 
+  /** The block takes no room in the layout and draws nothing: the chat buttons sit in the pane headers. */
   render(): Element {
-    const palette = new Palette(theme());
-    const showing = this.showing;
-    // The block ends the tab bar's bottom hairline, which the tabs block draws up to its own edge. The toggle is a
-    // Button because Herdr gives an accessible name only to a Button, a Link or a Checkbox: a div's label is dropped,
-    // so a screen reader or an AT-SPI test finds nothing to press.
-    return h_flex().id("chat-button-bar").size_full().items_center().justify_center().bg(palette.get("chrome"))
-      .border_b(1).border_color(palette.get("border")).child(
-        Button.new("chat-toggle").size(BUTTON).relative().flex().items_center().justify_center().rounded(7).cursor_pointer()
-          .tooltip(tooltipOf(keys()))
-          .accessibility_label("Toggle chat")
-          .on_click((_event, cx) => this.toggle(cx))
-          .on_hover((hovered, cx) => {
-            this.hovered = hovered;
-            cx.notify();
-          })
-          .child(this.highlight(palette, showing))
-          .child(svg("mods/chat/message-square.svg").size(ICON).text_color(palette.get(showing ? "accent" : "muted"))),
-      );
-  }
-
-  /** The button's background: a layer whose opacity eases between idle, showing and hovered. */
-  private highlight(palette: Palette, showing: boolean): Element {
-    return div().id("chat-toggle-highlight").absolute().inset_0().rounded(7).bg(palette.get("hover"))
-      .opacity(this.hovered ? 1 : showing ? SHOWING_HIGHLIGHT : 0)
-      .transition("opacity", HIGHLIGHT);
+    return div();
   }
 }
