@@ -4,7 +4,9 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, settings, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
-import { visibleAgents, elapsedText, monogram, statusLook, badgeFill, cardTitle, CARD_STYLES, cardStyleOf, liveLine, cardFooter, cardDetailLine } from "./lib.js";
+// `layoutOptions` came in Herdr 0.1.21; a named import of it would stop the mod loading on an older Herdr.
+import * as host from "herdr";
+import { visibleAgents, elapsedText, monogram, statusLook, badgeFill, cardTitle, CARD_STYLES, cardStyleFromLayout, liveLine, cardFooter, cardDetailLine } from "./lib.js";
 import { followWorkspaceStore } from "./switcher.js";
 import { find, narrow, toggleSidebar } from "./sidebar.js";
 
@@ -33,7 +35,8 @@ const SORTS = [
   { id: "grouped", label: "Grouped by space", icon: "layers" },
 ];
 const sortOf = () => SORTS.find((s) => s.id === shared("agents.sort")) ?? SORTS[0];
-const cardStyle = () => cardStyleOf(shared("agents.cardStyle"));
+// The style is chosen in Settings > Look; the cards' 1 s tick draws a new choice within a second.
+const cardStyle = () => cardStyleFromLayout(host.layoutOptions);
 // A ring that waits for the person breathes (an opacity swing, 2.4 s there and back).
 const BREATHE = { from: 0.3, to: 1, period: 2400, easing: "ease-in-out" };
 // The activity card's bar while the agent works: a segment of SWEEP_WIDTH px sweeps along the track, 1.6 s there and
@@ -117,12 +120,18 @@ export default class Agents extends View {
     return sawDone ? RANK.done : RANK[a.status] ?? 0;
   }
 
-  // The Agents section's menu: how the list is sorted and which style its cards have.
+  // The Agents section's menu: how the list is sorted, and the cards' style, whose row opens Settings > Look where it is
+  // chosen (a mod reads the layout's options but cannot write them).
   optionsMenu(t) {
     const pick = (key, value) => () => {
       setShared(key, value);
       closeOverlay(props().overlay);
     };
+    const openLook = () => {
+      closeOverlay(props().overlay);
+      run("app.settings", { section: "look" });
+    };
+    const style = CARD_STYLES.find((s) => s.id === cardStyle());
     return v_flex()
       .w_full()
       .p(5)
@@ -132,7 +141,7 @@ export default class Agents extends View {
       .children(SORTS.map((s) => this.menuRow(t, `sort-${s.id}`, s.label, s.icon, s.id === sortOf().id, pick("agents.sort", s.id))))
       .child(div().h(1).mx(8).my(4).bg(t.border))
       .child(this.menuHeading(t, "Card style"))
-      .children(CARD_STYLES.map((s) => this.menuRow(t, `style-${s.id}`, s.label, null, s.id === cardStyle(), pick("agents.cardStyle", s.id))));
+      .child(this.menuRow(t, "style-settings", `${style.label} · Settings`, null, false, openLook));
   }
 
   menuHeading(t, text) {

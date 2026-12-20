@@ -2060,11 +2060,15 @@ echo "chat: the terminal's look came back ($BACK_CHANGED pixels differ from befo
 # the conversation look. Small, Medium and Full are each chosen there, kept in settings.json, and must move the column's
 # left edge at once: further right at Small, further left at Full than at Medium. Then the same three in the dark theme,
 # chosen through Settings > Look > Appearance, and back to the light theme and Medium. The dialog's corner is read once,
-# in the light theme, whose dialog is white; the buttons sit at offsets from it (Herdr 0.1.21). The width's row follows the
-# height of the option's description, so it is found by clicking down a short range of rows, away from every other
-# control, until the choice shows; the Appearance row, under every option, is reached by scrolling (choose_appearance).
+# in the light theme, whose dialog is white; the buttons sit at offsets from it (Herdr 0.1.21). The width's row follows
+# the height of the option's description, so it is found by clicking down a short range of rows, away from every other
+# control, until the choice shows; the Appearance row is found from the pixels (see find_appearance).
 echo "=== chat: width"
 WIDTH_ROW_TRIES="327 319 335 311 343 303 351 359"
+# Where Appearance was found: the wheel notches that bring it into the dialog's view and its row there (see
+# find_appearance), measured once in the light dialog and reused in the dark one, whose layout is the same.
+APPEARANCE_NOTCHES=""
+APPEARANCE_ROW=""
 # A spot of the dialog's own background, left under its sections, that turns dark with the theme.
 DIALOG_BACK_AT="100 450"
 DIALOG_TOP=""
@@ -2145,70 +2149,70 @@ choose_chat_width() {
   close_look
 }
 
-# The Settings dialog's height, and the rows of Look the end-to-end run clicks with the dialog at its top: each option
-# the layout declares is a row 84 px tall, the first one's buttons 247 px below the dialog's top, and the Appearance
-# row's 270 px below the last option's. Rows past the dialog's height show only once its content is scrolled.
-LOOK_DIALOG_H=620
-LOOK_OPTION_ROW=247
-LOOK_OPTION_STEP=84
-LOOK_APPEARANCE_BELOW=270
-
-# look_options: how many options the installed Workspaces layout declares for Settings > Look.
-look_options() {
-  node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).options ?? {}).length)' "$HERDR_APP_HOME/layouts/Workspaces.json"
+# appearance_y <png> <x> <from y> <to y>: where the Appearance row's buttons are in a shot of Settings > Look, found from
+# the pixels and not from the options above it, whose number varies. Down the column x, which crosses the first preview
+# of "Other layouts", that preview is the last dark block of 40 to 70 px (the Workspaces layout's own preview above it is
+# 85 px); the Theme section's Appearance row follows 117 px below its bottom edge (Herdr 0.1.21). Prints that y, or
+# nothing when no such block lies between the two ys.
+appearance_y() {
+  convert "$1" -alpha off -crop "1x$(($4 - $3))+$2+$3" +repage -colorspace gray -depth 8 txt:- 2> /dev/null |
+    awk -F'[ ,:()]+' -v from="$3" '
+      NR > 1 {
+        y = $2 + from; dark = $3 < 90
+        if (dark && !run) { start = y; run = 1 }
+        if (!dark && run) { if (y - start >= 40 && y - start <= 70) last = y - 1; run = 0 }
+      }
+      END { if (last != "") print last + 117 }'
 }
 
-# rows_profile <png> <geometry>: the mean grey of each row of that area of a shot, one per line.
-rows_profile() {
-  convert "$1" -crop "$2" +repage -colorspace Gray -scale "1x$(echo "$2" | sed 's/^[0-9]*x\([0-9]*\).*/\1/')!" -depth 8 txt:- 2> /dev/null |
-    awk -F'[()]' 'NR > 1 { print int($2) }'
+# scroll_look <notches>: turns the wheel down that many notches over the open dialog's content.
+scroll_look() {
+  at_chat $((DIALOG_LEFT + 500)) $((DIALOG_TOP + 300))
+  for _ in $(seq "$1"); do
+    xdotool click 5
+    sleep 0.15
+  done
+  [ "$1" -gt 0 ] && sleep 0.5
+  return 0
 }
 
-# look_scrolled <before png> <after png>: how far the open dialog's content moved up between two shots, found by where a
-# band of the first shot's rows (the first option's description) fits best among the second shot's rows.
-look_scrolled() {
-  local at
-  rows_profile "$1" "600x60+$((DIALOG_LEFT + 230))+$((DIALOG_TOP + 300))" > /tmp/look-band.txt
-  rows_profile "$2" "600x$LOOK_DIALOG_H+$((DIALOG_LEFT + 230))+$DIALOG_TOP" > /tmp/look-rows.txt
-  at=$(awk 'NR == FNR { s[n++] = $1; next } { r[m++] = $1 } END {
-    best = -1
-    for (o = 0; o + n <= m; o++) {
-      d = 0
-      for (i = 0; i < n; i++) { v = s[i] - r[o + i]; d += v < 0 ? -v : v }
-      if (best < 0 || d < bd) { bd = d; best = o }
-    }
-    print best
-  }' /tmp/look-band.txt /tmp/look-rows.txt)
-  echo $((300 - at))
+# find_appearance <shot name>: in the open, light dialog, turns the wheel one notch at a time until the Appearance row is
+# in view, at least 40 px inside the dialog's top and bottom edges (the dialog is about 620 px tall at any window height,
+# so with enough options above it Appearance starts below the fold); sets APPEARANCE_NOTCHES and APPEARANCE_ROW.
+find_appearance() {
+  local notches y bottom
+  bottom=$(convert "$SHOTS/$1.png" -alpha off -crop "1x$((TALL_H - DIALOG_TOP))+$((DIALOG_LEFT + 450))+$DIALOG_TOP" +repage -colorspace gray -depth 8 txt:- 2> /dev/null |
+    awk -F'[ ,:()]+' -v top="$DIALOG_TOP" 'NR > 1 && $3 >= 250 { last = $2 + top } END { print last }')
+  for notches in $(seq 0 12); do
+    [ "$notches" -gt 0 ] && scroll_look 1
+    $H shot /tmp/appearance-probe.png > /dev/null
+    y=$(appearance_y /tmp/appearance-probe.png $((DIALOG_LEFT + 245)) $((DIALOG_TOP + 10)) "$bottom")
+    if [ -n "$y" ] && [ "$y" -ge $((DIALOG_TOP + 40)) ] && [ "$y" -le $((bottom - 40)) ]; then
+      APPEARANCE_NOTCHES=$notches
+      APPEARANCE_ROW=$((y - DIALOG_TOP))
+      return 0
+    fi
+  done
+  echo "Settings > Look: no Appearance row came into view in 12 wheel notches (the dialog's bottom at ${bottom:-?})" >&2
+  return 1
 }
 
-# choose_appearance <Dark|Light> <shot name>: chooses the theme in Settings > Look > Appearance. The dialog opens at its
-# top, where the Appearance row sits under the layout's options, past the dialog's height once there are three of them;
-# the wheel scrolls the content up a notch at a time until the row is inside, measuring from shots how far it moved.
+# choose_appearance <Dark|Light> <shot name>: chooses the theme in Settings > Look > Appearance. The row is found from the
+# pixels the first time (in the light dialog) and reached again by the same wheel notches after that.
 choose_appearance() {
-  local x want row moved notches
+  local x row
   # The buttons' centres in the Appearance row: System, Light, Dark.
   case $1 in Light) x=748 ;; *) x=804 ;; esac
-  want=$(echo "$1" | tr 'DL' 'dl')
   open_look "$2"
-  row=$((LOOK_OPTION_ROW + LOOK_OPTION_STEP * ($(look_options) - 1) + LOOK_APPEARANCE_BELOW))
-  moved=0
-  notches=0
-  while [ "$((row - moved))" -gt "$((LOOK_DIALOG_H - 60))" ] && [ "$notches" -lt 12 ]; do
-    at_chat $((DIALOG_LEFT + 600)) $((DIALOG_TOP + 300))
-    xdotool click 5
-    notches=$((notches + 1))
-    sleep 0.5
-    $H shot /tmp/look-scrolled.png > /dev/null
-    moved=$(look_scrolled "$SHOTS/$2.png" /tmp/look-scrolled.png)
-  done
-  row=$((row - moved))
-  echo "appearance: the row sits $row px below the dialog's top after $notches notches of the wheel (the content moved $moved px)"
-  [ "$row" -le "$((LOOK_DIALOG_H - 20))" ] || { echo "the wheel did not bring the Appearance row into Settings > Look" >&2; exit 1; }
-  row=$(click_down "$x" "$row $((row - 8)) $((row + 8)) $((row - 16)) $((row + 16))" "the $1 appearance" dialog_is "$want") || exit 1
+  if [ -z "$APPEARANCE_ROW" ]; then
+    find_appearance "$2" || exit 1
+  else
+    scroll_look "$APPEARANCE_NOTCHES"
+  fi
+  row=$(click_down "$x" "$APPEARANCE_ROW $((APPEARANCE_ROW - 6)) $((APPEARANCE_ROW + 6))" "the $1 appearance" dialog_is "$(echo "$1" | tr 'DL' 'dl')") || exit 1
   sleep 0.5
   $H shot "$SHOTS/$2-chosen.png" > /dev/null
-  echo "shot: $2-chosen.png (Appearance at row $row below the scrolled dialog's top)"
+  echo "shot: $2-chosen.png (Appearance at row $row below the dialog's top after $APPEARANCE_NOTCHES wheel notches)"
   close_look
 }
 
@@ -2220,14 +2224,25 @@ subagents_view_saved_as() {
   ' "$HERDR_APP_HOME/settings.json" "$1"
 }
 
-# choose_subagents_view <chat|pane> <shot name>: chooses where a sub-agent shows in Settings > Look, in the third option's
-# row, whose buttons are right-aligned: In the chat, then In place of the pane.
+# Settings > Look with the dialog at its top: each option the layout declares is a row about 84 px tall, the first one's
+# buttons 247 px below the dialog's top (Herdr 0.1.21).
+LOOK_OPTION_ROW=247
+LOOK_OPTION_STEP=84
+
+# look_option_index <id>: the place of that option among the installed Workspaces layout's options, counted from 0.
+look_option_index() {
+  node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).options ?? {}).indexOf(process.argv[2]))' "$HERDR_APP_HOME/layouts/Workspaces.json" "$1"
+}
+
+# choose_subagents_view <chat|pane> <shot name>: chooses where a sub-agent shows in Settings > Look, in the row of the
+# layout's subagents_view option, whose buttons are right-aligned: In the chat, then In place of the pane. A row's height
+# follows its description, so the rows around the expected one are tried too.
 choose_subagents_view() {
   local x row
   case $1 in pane) x=760 ;; *) x=642 ;; esac
-  row=$((LOOK_OPTION_ROW + 2 * LOOK_OPTION_STEP))
+  row=$((LOOK_OPTION_ROW + LOOK_OPTION_STEP * $(look_option_index subagents_view)))
   open_look "$2"
-  row=$(click_down "$x" "$row $((row - 8)) $((row + 8)) $((row - 16)) $((row + 16))" "the sub-agents shown $1" subagents_view_saved_as "$1") || exit 1
+  row=$(click_down "$x" "$row $((row - 8)) $((row + 8)) $((row - 16)) $((row + 16)) $((row - 24)) $((row + 24))" "the sub-agents shown $1" subagents_view_saved_as "$1") || exit 1
   sleep 0.5
   $H shot "$SHOTS/$2-chosen.png" > /dev/null
   echo "shot: $2-chosen.png (the sub-agents' buttons at row $row below the dialog's top)"
@@ -2646,8 +2661,10 @@ card_shot "$SHOTS/dark-subagents-in-place.png"
 if a11y_click "Back to main"; then
   echo "sub-agents: clicked ‹ main in place of the pane"
 else
-  echo "sub-agents: the tree named no Back to main (it goes empty at times); Esc goes back instead"
-  xdotool key Escape
+  # The header's ‹ main sits at the chat pane's top left, left of the sub-agent's name (Herdr 0.1.21, 1440 x 900).
+  echo "sub-agents: the tree named no Back to main (it goes empty at times); ‹ main is clicked where the header draws it"
+  at_chat 322 101
+  xdotool click 1
 fi
 sleep 1.2
 card_shot "$SHOTS/dark-subagents-in-place-back.png"

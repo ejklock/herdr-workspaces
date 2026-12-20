@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 description = "Reads Claude Code transcripts on the machine they live on: follows, elides, counts usage, binds a process to its session."
+license = "Apache-2.0"
 publish = false
 
 [lib]

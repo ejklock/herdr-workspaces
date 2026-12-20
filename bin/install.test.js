@@ -756,7 +756,7 @@ test("a source layout without the sub-agents option is refused before anything i
   assertNothingWritten(home);
 });
 
-test("without agents the installed layout offers neither the conversation look, the chat width nor where a sub-agent shows, which nothing would read, and keeps no empty options", () => {
+test("without agents the installed layout offers neither the conversation look, the chat width nor where a sub-agent shows, which nothing would read", () => {
   const home = freshHome();
   const run = install(home, { args: ["--without", "agents"], installScript: stubRepo().script });
   assert.equal(run.status, 0, run.stderr);
@@ -764,17 +764,59 @@ test("without agents the installed layout offers neither the conversation look, 
   assert.equal(layout.options?.conversation_look, undefined);
   assert.equal(layout.options?.chat_width, undefined);
   assert.equal(layout.options?.subagents_view, undefined);
-  assert.equal(layout.options, undefined);
 });
+
+test("without agents a layout whose only options are the chat's keeps no empty options object", () => {
+  const home = freshHome();
+  const layout = JSON.parse(repoLayout);
+  const { agent_cards: _cards, ...chatOnly } = layout.options;
+  const run = install(home, { args: ["--without", "agents"], installScript: stubRepo({ layoutText: `${JSON.stringify({ ...layout, options: chatOnly }, null, 2)}\n` }).script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(JSON.parse(installedLayout(home)).options, undefined);
+});
+
+test("a full install offers the agent cards' style in Settings > Look, after the chat's options: Orb and live line by default, or Activity cards", () => {
+  const home = freshHome();
+  const run = install(home, { installScript: stubRepo().script });
+  assert.equal(run.status, 0, run.stderr);
+  const options = JSON.parse(installedLayout(home)).options;
+  assert.deepEqual(Object.keys(options), ["conversation_look", "chat_width", "subagents_view", "agent_cards"]);
+  assert.equal(options.agent_cards.kind, "choice");
+  assert.equal(options.agent_cards.label, "Agent cards");
+  assert.equal(options.agent_cards.default, "orb");
+  assert.deepEqual(options.agent_cards.choices.map(choice => [choice.value, choice.label]), [["orb", "Orb and live line"], ["activity", "Activity cards"]]);
+});
+
+test("without agents the installed layout keeps the agent cards' style, which the sidebar reads, as its only option", () => {
+  const home = freshHome();
+  const run = install(home, { args: ["--without", "agents"], installScript: stubRepo().script });
+  assert.equal(run.status, 0, run.stderr);
+  const installed = JSON.parse(installedLayout(home));
+  assert.deepEqual(Object.keys(installed.options), ["agent_cards"]);
+  assert.deepEqual(installed.options.agent_cards, JSON.parse(repoLayout).options.agent_cards);
+});
+
+for (const option of agentOptions) {
+  const anchor = `"${option}": {`;
+
+  test(`a source layout without the ${option} option is refused before anything is written`, () => {
+    const home = freshHome();
+    const run = install(home, { installScript: stubRepo({ layoutText: repoLayout.replace(anchor, '"renamed_option": {') }).script });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, new RegExp(`${anchor} exactly once`));
+    assertNothingWritten(home);
+  });
+}
 
 test("without agents a layout whose last options are the chat's drops them with the comma before them, so the layout stays valid JSON", () => {
   const home = freshHome();
   const layout = JSON.parse(repoLayout);
-  const reordered = { ...layout, options: { compact: { kind: "switch", label: "Compact", default: false }, ...layout.options } };
+  const { conversation_look, chat_width, ...others } = layout.options;
+  const reordered = { ...layout, options: { compact: { kind: "switch", label: "Compact", default: false }, ...others, conversation_look, chat_width } };
   const run = install(home, { args: ["--without", "agents"], installScript: stubRepo({ layoutText: `${JSON.stringify(reordered, null, 2)}\n` }).script });
   assert.equal(run.status, 0, run.stderr);
   const installed = JSON.parse(installedLayout(home));
-  assert.deepEqual(Object.keys(installed.options), ["compact"]);
+  assert.deepEqual(Object.keys(installed.options), ["compact", "agent_cards"]);
 });
 
 test("without editor and without agents together install only the workspaces and browser mods on the shipped layout with neither the search, the chat nor the usage blocks", () => {

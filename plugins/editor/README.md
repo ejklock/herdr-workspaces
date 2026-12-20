@@ -2,6 +2,14 @@
 
 An `editor` mod for the Herdr desktop app: a pane that shows one local text file, editable, with line numbers and folding. The twelve syntax colors come from the Herdr theme and the code font size is the `font_size` setting (12 when it is missing or unusable); the pane draws no frame of its own inside the Herdr pane.
 
+## The mods
+
+- `editor`: an editable file editor pane (save, formatters, conflict handling).
+- `editor-files`: the file tree in the left sidebar's Files view, whose click opens a file in the editor, with a colored icon for each file type.
+- `editor-changes`: the list of changed files in the left sidebar's Changes view, whose click opens the file in `editor-diff`.
+- `editor-diff`: a side-by-side diff pane of one file, HEAD against the working tree, or a file shown read-only at a match with the match highlighted.
+- `editor-search`: the left sidebar's Search view: it searches the focused space's folder with ripgrep (`rg`, which must be installed on the machine the space lives on) as you type, with match case, whole word and regular expression toggles and include and exclude globs, lists the matches by file, and opens a clicked match in `editor-diff`. With `--without editor` the installed layout has no Search block.
+
 ## Safety
 
 - A save writes with `writeTextFile(target, text, expected)`, where `expected` is the text last read or saved. A file changed on disk is never overwritten silently: the pane shows a conflict bar with Reload and Overwrite.
