@@ -21,6 +21,7 @@ import { drawPending, drawQueued, drawTurn, SPACE, type DrawEnv, type ImageEnv }
 import { chatWidth, columnWidth, MEDIUM_COLUMN, type ColumnWidth } from "./chat-width.ts";
 import { drawPromptCard, drawSubAgentFoot, drawSubAgentHeader, drawSubAgentList, drawWorkingFooter, type SubAgentEnv } from "./draw-subagents.ts";
 import { subAgentPlace, subAgentViewParts } from "./subagent-place.ts";
+import { toolCallsShown } from "./tool-calls.ts";
 import { conversationLook } from "./conversation-look.ts";
 import { cleanImageCache, ImageStore, imageKey, type ImageSource } from "./images.ts";
 import { LaterActions, startLooking, type LookTask, type Observed } from "./looks.ts";
@@ -988,7 +989,7 @@ export default class ChatView extends View {
         cx.notify();
       },
     };
-    const turns = this.rowModel.of(view.turns).map(turn => drawTurn(env, turn));
+    const turns = this.rowModel.of(view.turns, toolCallsShown(layoutOptions())).map(turn => drawTurn(env, turn));
     const pending = this.pendingOf(view);
     this.pendingDrawn = pending.length;
     pending.forEach(message => turns.push(drawPending(env, message)));

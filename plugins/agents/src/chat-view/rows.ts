@@ -1,6 +1,7 @@
 // The rows a chat view draws from a conversation's turns, whatever the agent: the port's turns in, plain rows out. It
 // knows no gpui and no agent, so what is drawn can be tested as data.
 import type { AgentView, Body, CommandView, DeniedView, DiffHunk, DiffOp, EditView, ImageReference, NoticeItem, PlanView, QuestionsView, TextPart, ToolCallItem, ToolResult, Turn, TurnItem } from "../port/conversation.ts";
+import type { ToolCallsShown } from "./tool-calls.ts";
 import { changedWords, type Segment } from "./word-diff.ts";
 
 /** What the person wrote: a bubble with the text and each image attached, in the order attached. */
@@ -447,15 +448,17 @@ function lastIndexOf(entries: readonly FoldedRow[], accepts: (entry: FoldedRow) 
 
 /**
  * The rows of a turn: the person's message, then its work. A finished turn folds the work before its end behind one
- * Worked row, except its changes to files, which stay in sight after that row in the order they were made.
+ * Worked row, except its changes to files, which stay in sight after that row in the order they were made; with the
+ * tool calls shown open nothing folds. Its groups start open or closed as the tool calls are shown.
  */
-function turnRows(turn: Turn): TurnRows {
+function turnRows(turn: Turn, shown: ToolCallsShown): TurnRows {
   const [first, ...later] = turn.items;
   const person = first?.kind === "person" ? first : undefined;
-  const entries = entriesOf(person === undefined ? turn.items : later, !turn.finished);
+  const groupsOpen = shown === "automatic" ? !turn.finished : shown === "open";
+  const entries = entriesOf(person === undefined ? turn.items : later, groupsOpen);
   const rows: ChatRow[] = [];
   if (person !== undefined) rows.push({ kind: "person", id: person.id, text: textOf(person.body), images: person.images });
-  if (!turn.finished) return { id: turn.id, rows: [...rows, ...entries] };
+  if (!turn.finished || shown === "open") return { id: turn.id, rows: [...rows, ...entries] };
   const end = foldEnd(entries);
   const work = entries.slice(0, end);
   const folded = work.filter(entry => !staysInSight(entry));
@@ -498,28 +501,32 @@ function signatureOf(turn: Turn): string {
  */
 export class ConversationRows {
   private turns: readonly Turn[] | undefined;
+  private shown: ToolCallsShown = "automatic";
   private rows: ChatRows = [];
   private readonly known = new Map<string, { signature: string; rows: TurnRows }>();
 
   /**
    * @param {readonly Turn[]} turns - The conversation's turns, as the port gave them.
+   * @param {ToolCallsShown} shown - How the person chose to see the tool calls; a new choice draws every turn again.
    * @returns {ChatRows} One entry per turn: the person's bubble, a "Worked for" row folding a finished turn's work,
    *   the agent's text and the groups of tool calls. The same object as the last call's when `turns` is the same
    *   array, so a caller can tell that nothing changed.
    */
-  of(turns: readonly Turn[]): ChatRows {
-    if (turns === this.turns) return this.rows;
+  of(turns: readonly Turn[], shown: ToolCallsShown = "automatic"): ChatRows {
+    if (turns === this.turns && shown === this.shown) return this.rows;
+    if (shown !== this.shown) this.known.clear();
     const kept = new Map<string, { signature: string; rows: TurnRows }>();
     this.rows = turns.map(turn => {
       const signature = signatureOf(turn);
       const before = this.known.get(turn.id);
-      const entry = before?.signature === signature ? before : { signature, rows: turnRows(turn) };
+      const entry = before?.signature === signature ? before : { signature, rows: turnRows(turn, shown) };
       kept.set(turn.id, entry);
       return entry.rows;
     });
     this.known.clear();
     for (const [id, entry] of kept) this.known.set(id, entry);
     this.turns = turns;
+    this.shown = shown;
     return this.rows;
   }
 }
