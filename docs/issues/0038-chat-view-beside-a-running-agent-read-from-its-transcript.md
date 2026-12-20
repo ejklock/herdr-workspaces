@@ -227,6 +227,7 @@ An agent (Claude Code, Codex) runs in a Herdr terminal, and its own terminal UI 
 
 ### Plan
 
+
 - S0: a spike in Docker proves whether a layout stack accepts the `main` block beside a probe mod and swaps them with `layout.select` (done) | files: docs/issues/0038-chat-view-beside-a-running-agent-read-from-its-transcript.md | after: none
 - S1a: the chat plugin's skeleton and the per-tab swap (done, PR #53) | files: plugins/chat/ | after: S0
 - S0b: a fake model server in the Docker harness runs Claude Code, Pi and OpenCode offline with one tool call (done, 7b0f700) | files: test/agents/ | after: S0
@@ -330,3 +331,4 @@ An agent (Claude Code, Codex) runs in a Herdr terminal, and its own terminal UI 
 - C21 (release 0.1.23) (done, PR #151): shell blocks are black in both themes and both looks (a shell tool's command and output, and the agent's `sh`/`bash`/`shell`/`zsh`/`console` fences), the command colored by its syntax and broken before its top-level `&&`, `||`, `|` and `;` when it does not fit | files: plugins/agents/src/chat-view/ (shell-syntax.ts, draw-shell.ts, draw-tools.ts, draw-cards.ts, draw.ts), plugins/agents/tests/chat-view/, test/agents/ | after: C10b
 - C22 (release 0.1.23) (done, PR #152): the Settings > Look option "Tool calls" (Automatic by default, Open, Closed) decides whether a tool group starts open or folded | files: layouts/Workspaces.json, bin/install, bin/install.test.js, plugins/agents/src/chat-view/, test/agents/ | after: C21
 - C23 (release 0.1.23) (done, PR #150): the chat toggle's button sits only in the header of a terminal pane whose program has a chat adapter, and leaves the tab bar | files: layouts/Workspaces.json, bin/install, the pane header clone, plugins/agents/src/chat/, CONTRIBUTING.md, test/agents/ | after: none
+- C24: a paste in the chat's input that holds no text (an image, a screenshot, a copied file) reaches the agent: the input's `paste_other` sends Ctrl+V to the terminal, so Claude Code attaches what the clipboard holds itself, and the draft's text follows it; on a remote core Claude Code reads that machine's clipboard. A paste with text stays in the input as today. Proof: the composer's tests (a paste with no text sends Ctrl+V, then the draft; a text paste sends nothing); the composer harness step that pastes an image into the input and shows Claude Code's own "[Image #1]" in the terminal. | files: the agents plugin's chat-view/composer.ts and chat-view/main.ts and their tests, test/agents/composer-proof.sh | after: issue 0051 S1

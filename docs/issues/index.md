@@ -21,6 +21,7 @@
 * [0054 — The chat view becomes programs](0054-the-chat-view-becomes-programs.md) - open
 * [0055 — The editor's views become programs](0055-the-editor-s-views-become-programs.md) - open
 * [0056 — The browser pane becomes a program](0056-the-browser-pane-becomes-a-program.md) - open
+* [0057 — A finished background sub-agent leaves the chat's running list](0057-a-finished-background-sub-agent-leaves-the-chat-s-running-list.md) - open
 
 ## Closed
 
