@@ -6,7 +6,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, settings, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
 // `layoutOptions` came in Herdr 0.1.21; a named import of it would stop the mod loading on an older Herdr.
 import * as host from "herdr";
-import { visibleAgents, withChatAgents, CHAT_PANES_SHARED, elapsedText, monogram, statusLook, badgeFill, cardTitle, CARD_STYLES, cardStyleFromLayout, liveLine, cardFooter } from "./lib.js";
+import { visibleAgents, withChatAgents, CHAT_PANES_SHARED, elapsedText, monogram, statusLook, badgeFill, cardTitle, CARD_STYLES, cardStyleFromLayout, liveLine, cardFooter, kidAsAgent, isAgentTerminal, cardTarget } from "./lib.js";
 import { followWorkspaceStore } from "./switcher.js";
 import { find, narrow, toggleSidebar } from "./sidebar.js";
 
@@ -181,6 +181,21 @@ export default class Agents extends View {
     });
   }
 
+  // The live terminals under agents that are agents themselves and have no pane, with the status their cards show, so their
+  // time in that status is kept as a listed agent's is.
+  kidAgents(all) {
+    return all.filter((k) => k.parent && k.state === "live" && isAgentTerminal(k) && !this.listed.has(k.address))
+      .map((k) => ({ address: k.address, status: kidStatus(k, this.listed) }));
+  }
+
+  // A sub-agent that is an agent itself (it reports what it is) as a card like its parent's, indented by its depth in the tree.
+  kidCard(t, s, parent, row, shown) {
+    const kid = kidAsAgent(s.t, parent, kidStatus(s.t, this.listed), shown);
+    return h_flex().id(`kid-${kid.address}`).flex_none().pl(14 * s.lines.length)
+      .child(div().w(2).flex_none().self_stretch().my(8).mr(4).rounded_full().bg(t.input))
+      .child(div().flex_1().min_w(0).child(row(kid, 0, [])));
+  }
+
   subRow(t, s, shown, compact) {
     const k = s.t;
     const st = kidStatus(k, this.listed);
@@ -231,7 +246,7 @@ export default class Agents extends View {
     this.listed = new Map(every.map((a) => [a.address, a.status]));
     const shown = focused()?.agent;
     const now = Date.now();
-    this.track(every, now);
+    this.track([...every, ...this.kidAgents(all)], now);
     this.hold(every);
     const byPriority = sort.id === "priority";
     const urgency = new Map(list.map((a) => [a.address, Math.max(this.rank(a), ...this.tree(all, a.address).map((s) => RANK[kidStatus(s.t, this.listed)] ?? 0))]));
@@ -267,7 +282,7 @@ export default class Agents extends View {
       const subs = collapsed ? [] : this.tree(all, a.address);
       const r = row(a, i, subs);
       if (this.folded.has(a.address)) return [r];
-      return [r, ...subs.map((s) => this.subRow(t, s, shown, byPriority))];
+      return [r, ...subs.map((s) => (isAgentTerminal(s.t) ? this.kidCard(t, s, a, row, shown) : this.subRow(t, s, shown, byPriority)))];
     };
     return this.groupRows(c, withKids);
   }
@@ -408,7 +423,7 @@ export default class Agents extends View {
         else if (this.hovered === a.address) this.hovered = null;
         cx.notify();
       })
-      .on_click((_e, cx) => this.focusAgent(a, cx));
+      .on_click((_e, cx) => (cardTarget(a).kind === "peek" ? this.peek(a.address) : this.focusAgent(a, cx)));
   }
 
   // The orb: the agent's logo in a round well inside a ring in the status color. A working agent's ring turns (the spinner
@@ -443,7 +458,7 @@ export default class Agents extends View {
         .child(svg("mods/workspace-chrome/git-branch.svg").size(11).flex_none())
         .child(div().min_w(0).truncate().child(foot.branch))));
     const color = t[statusLook(a.status).color] ?? t.muted;
-    const hovered = this.hovered === a.address;
+    const hovered = this.hovered === a.address && cardTarget(a).kind === "pane";
     const trailing = h_flex().flex_none().gap(5).items_center()
       .when(!hovered && Boolean(elapsed), (el) => el.child(div().text_size(11).text_color(color).child(elapsed)))
       .when(subs.length > 0, (el) => el.child(fold(a, subs)))
@@ -494,7 +509,7 @@ export default class Agents extends View {
         .when(Boolean(foot.branch), (el) => el.child(h_flex().flex_none().max_w(84).gap(4).items_center()
           .child(svg("mods/workspace-chrome/git-branch.svg").size(12).flex_none())
           .child(div().min_w(0).truncate().child(foot.branch))))
-        .when(this.hovered === a.address, (el) => el.child(this.pinButton(t, a, isPinned)))
+        .when(this.hovered === a.address && cardTarget(a).kind === "pane", (el) => el.child(this.pinButton(t, a, isPinned)))
         .when(this.hovered !== a.address && isPinned, (el) => el.child(svg("mods/workspace-chrome/pin.svg").size(12).flex_none().text_color(t.dim))))
       .child(bar);
   }

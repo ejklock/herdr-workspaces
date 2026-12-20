@@ -2224,3 +2224,28 @@ test("space card footer: folder and branch are one text joined with a middle dot
 test("space card footer: the badge letters are the monogram of the space's name, as its agents' cards show", () => {
   for (const name of ["herdr workspaces", "api", "🚀 api", "~", "🚀", ""]) assert.equal(lib.spaceCardFooter({ name }, {}).badge, lib.monogram(name));
 });
+
+test("sub-agent card: a terminal started with hc under an agent reads as an agent of the parent's space, with its own name and status", () => {
+  const parent = { address: "t2", space: "s1", space_name: "api", tab: "w1", status: "working" };
+  const kid = { address: "t9", state: "live", name: "formal-proofs", title: "Provas formais", status: "error", program: { name: "Claude Code" }, report: { app: "claude-code" } };
+  const card = lib.kidAsAgent(kid, parent, "blocked", "t9");
+  assert.deepEqual(
+    [card.address, card.space, card.space_name, card.tab, card.status, card.title, card.app, card.program.name, card.focused, card.pane],
+    ["t9", "s1", "formal-proofs", "w1", "blocked", "Provas formais", "claude-code", "Claude Code", true, null],
+  );
+  assert.equal(lib.kidAsAgent({ address: "t8", state: "live", template: "shell" }, parent, "idle", "t2").space_name, "shell");
+  assert.equal(lib.kidAsAgent({ address: "t7", state: "live" }, parent, "idle", undefined).space_name, "t7");
+});
+
+test("sub-agent card: only a terminal whose program reported itself gets a card; a plain one keeps the slim row", () => {
+  assert.equal(lib.isAgentTerminal({ address: "t9", report: { app: "claude-code" } }), true);
+  assert.equal(lib.isAgentTerminal({ address: "t8", report: {} }), false);
+  assert.equal(lib.isAgentTerminal({ address: "t7", status: "idle" }), false);
+});
+
+test("agent card click: a card with a pane focuses it and offers actions; a sub-agent card with none peeks its terminal", () => {
+  assert.deepEqual(lib.cardTarget({ address: "t2", pane: "p4" }), { kind: "pane", pane: "p4" });
+  assert.deepEqual(lib.cardTarget({ address: "t9", pane: null }), { kind: "peek", terminal: "t9" });
+  const kid = lib.kidAsAgent({ address: "t9", state: "live", report: { app: "claude-code" } }, { space: "s1", tab: "w1" }, "working", undefined);
+  assert.deepEqual(lib.cardTarget(kid), { kind: "peek", terminal: "t9" });
+});

@@ -995,6 +995,54 @@ export function cardFooter(address, branch) {
 }
 
 /**
+ * Whether a terminal under an agent is an agent itself: its program reports what it is (`report.app`, from the
+ * terminal's status report). Such a terminal gets a card like its parent's; any other one keeps the slim row.
+ *
+ * @param {{ report?: { app?: string } }} terminal - The terminal from Herdr's list.
+ * @returns {boolean} True when the terminal's program reported itself.
+ */
+export function isAgentTerminal(terminal) {
+  return Boolean(terminal.report?.app);
+}
+
+/**
+ * What a click on an agent card reaches: the agent's pane when it has one, else its terminal, which a peek shows. Only a
+ * card that reaches a pane offers the hover actions (Chat, Terminal, Pin), which all act on that pane.
+ *
+ * @param {{ address: string, pane: string | null }} agent - The agent the card shows.
+ * @returns {{ kind: "pane", pane: string } | { kind: "peek", terminal: string }} The pane to focus, or the terminal to peek.
+ */
+export function cardTarget(agent) {
+  return agent.pane === null ? { kind: "peek", terminal: agent.address } : { kind: "pane", pane: agent.pane };
+}
+
+/**
+ * A terminal started with `hc run` under an agent, read as an agent card of the parent's space and tab. It is a terminal
+ * of its own, so its card bears its own name; it has no pane, so `pane` is null.
+ *
+ * @param {{ address: string, name?: string, template?: string, title?: string, program?: object, report?: { app?: string } }} kid - The terminal from Herdr's list.
+ * @param {{ space: string, tab: string }} parent - The agent it runs under.
+ * @param {string} status - The kid's status as the sidebar shows it.
+ * @param {string | undefined} focusedAddress - The terminal focused now.
+ * @returns {{ address: string, pane: null, space: string, space_name: string, tab: string, status: string, app: string | null, program: object | undefined, title: string, seq: number, focused: boolean }} The fields an agent card reads.
+ */
+export function kidAsAgent(kid, parent, status, focusedAddress) {
+  return {
+    address: kid.address,
+    pane: null,
+    space: parent.space,
+    space_name: kid.name || kid.template || kid.program?.name || kid.address,
+    tab: parent.tab,
+    status,
+    app: kid.report?.app ?? null,
+    program: kid.program,
+    title: kid.title ?? "",
+    seq: 0,
+    focused: kid.address === focusedAddress,
+  };
+}
+
+/**
  * Where a space runs: this computer, a core run on it by `sh -c`, or another machine.
  *
  * @param {string | null | undefined} name - The machine's name, none for this computer.
