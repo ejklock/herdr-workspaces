@@ -12,20 +12,49 @@ export type Job = { pid: number; profile: string; grouped: boolean };
 /** What the process functions need from the host: a command runner, a file reader and a timer. */
 export type Ports = { exec: Exec; read: ReadFile; sleep: Sleep };
 
-/** How to start: the browser's path, the window size, how long to wait for it to publish its port and how often to look. */
-export type StartOptions = { browser: string; width: number; height: number; timeoutMs?: number; pollMs?: number };
+/**
+ * How to start: the browser's path, the window size, how long to wait for it to publish its port and how often to look,
+ * and the watchdog beside the browser: how long a tick is, in whole seconds (20 by default), how many consecutive ticks
+ * with no heartbeat end the browser (9 by default) and how many seconds beyond a tick a tick may take before the
+ * watchdog takes it for a sleep or a clock jump and starts its count again (10 by default).
+ */
+export type StartOptions = {
+  browser: string;
+  width: number;
+  height: number;
+  timeoutMs?: number;
+  pollMs?: number;
+  watchdogTickSeconds?: number;
+  watchdogMissedTicks?: number;
+  watchdogSlackSeconds?: number;
+};
 
 /** A browser that is up, with the debugging port it chose and the path of its browser-level socket, or the reason it did not start. */
 export type Launch = { kind: "started"; job: Job; port: number; path: string } | { kind: "failed"; message: string };
 
-/** The file a heartbeat refreshes inside the profile; it holds the process group to kill when the profile is swept. */
+/**
+ * The file a heartbeat writes inside the profile: the process (group) of the browser and its kind. The watchdog takes
+ * each one it finds as a beat, reading the identity from it and deleting it.
+ */
 const HEARTBEAT_FILE = "herdr-alive";
-
-/** How old a heartbeat may get before its profile is swept, in minutes. */
-const STALE_MINUTES = 2;
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_POLL_MS = 50;
+
+/** How often the watchdog beside a browser looks for a beat, in seconds. */
+const DEFAULT_WATCHDOG_TICK_SECONDS = 20;
+
+/**
+ * How many consecutive ticks with no beat end the browser: nine ticks of twenty seconds, three of the pane's
+ * one-minute beats missed.
+ */
+const DEFAULT_WATCHDOG_MISSED_TICKS = 9;
+
+/** How many seconds beyond a tick a tick may take before the watchdog counts the time as slept through. */
+const DEFAULT_WATCHDOG_SLACK_SECONDS = 10;
+
+/** How old a leftover folder must be before a sweep may remove it, in minutes: a start's `mktemp` makes the folder before the runner shows in `ps`. */
+const SWEEP_MIN_AGE_MINUTES = 5;
 
 /** How long `exec` waits for a script that only reads, writes and signals, in ms. */
 const EXEC_TIMEOUT_MS = 30_000;
@@ -144,13 +173,85 @@ export async function findBrowser(exec: Exec, platform: Platform): Promise<Found
   return code === 0 && path !== "" ? { kind: "found", path } : { kind: "none", advice: ADVICE[platform] };
 }
 
+/** What the watchdog's finisher runs: it stops the browser with the ps-verified kill and removes the profile. The profile, pid and kind are its arguments. */
+const FINISHER = [
+  KILL_HELPERS,
+  `kill_profile "$2" "$3" "$1"`,
+  `for i in 1 2 3 4 5; do rm -rf "$1" >/dev/null 2>&1; [ -e "$1" ] || break; sleep 0.1; done`,
+].join("\n");
+
+/** How the watchdog counts: the length of a tick, the consecutive ticks with no beat that end the browser, and the seconds a tick may overrun. */
+type WatchdogCount = { tickSeconds: number; missedTicks: number; slackSeconds: number };
+
 /**
- * What runs in the background for the browser: the profile is its first argument, the browser's own the rest. The
- * browser's process id goes to `pid` (so a stop reaches it when no process group could be made), its stderr through a
- * pipe that keeps the first bytes in `err` and drains the rest (so the browser is never cut off by it), and only after
- * that pipe finishes does `code` get renamed into place, so early-exit stderr is never missed.
+ * The watchdog that runs beside a browser, in the browser's group and with its stdio detached. It alone decides that
+ * the browser's owner is gone, and keeps what it knows only in its own shell variables. Every tick of `tickSeconds`
+ * it ends when the profile is gone or the browser has exited. A beat is the heartbeat file: when it exists the
+ * watchdog reads the browser's identity from it, deletes it and starts its count again; when it does not, the tick
+ * counts as one more tick with no beat, unless the wall-clock gap since the previous tick is shorter than a tick or
+ * longer than a tick plus `slackSeconds` (the machine slept, the watchdog was stopped or the clock jumped), in which
+ * case the count starts again. The clock only ever starts the count again, it never ends a browser: the browser
+ * ends after `missedTicks` consecutive ticks with no beat, that is that much continuous awake time. It is stopped with
+ * the ps-verified kill, through a finisher in a group of its own (the browser's group, the watchdog included, dies with
+ * the kill, and the profile must still be removed), or, with no way to make a group, the profile is removed first and
+ * the kill follows when the browser has a group (the kill takes the watchdog too), and the kill comes first when it has
+ * not (the kill reads the browser's pid from the profile, and does not reach the watchdog). A group is killed only when
+ * one of its members holds the profile path, and the kill reaches every member of the group. An orphaned browser
+ * therefore ends within `missedTicks + 1` ticks of awake time after its last beat.
  */
-const RUNNER = `dir=$1; shift; { "$@" >/dev/null & echo $! >"$dir/pid"; wait $!; echo $? >"$dir/code.tmp"; } 2>&1 | { head -c ${STDERR_CAP_BYTES} >"$dir/err"; cat >/dev/null; }; mv "$dir/code.tmp" "$dir/code"`;
+function watchdogScript({ tickSeconds, missedTicks, slackSeconds }: WatchdogCount): string {
+  const finish = [
+    `if command -v setsid >/dev/null 2>&1; then`,
+    `  setsid sh -c ${shellQuote(FINISHER)} sh "$d" "$pid" "$kind" >/dev/null 2>&1 </dev/null &`,
+    `elif command -v perl >/dev/null 2>&1; then`,
+    `  perl -e 'setpgrp(0, 0); exec @ARGV' sh -c ${shellQuote(FINISHER)} sh "$d" "$pid" "$kind" >/dev/null 2>&1 </dev/null &`,
+    `elif [ "$kind" = group ]; then`,
+    `  rm -rf "$d" >/dev/null 2>&1; kill_profile "$pid" "$kind" "$d"`,
+    `else`,
+    `  kill_profile "$pid" "$kind" "$d"; rm -rf "$d" >/dev/null 2>&1`,
+    `fi`,
+    `exit 0`,
+  ];
+  return [
+    `(`,
+    `d=$dir; f="$d/${HEARTBEAT_FILE}"`,
+    KILL_HELPERS,
+    `n=0; pid=; kind=; prev=$(date +%s 2>/dev/null)`,
+    `case $prev in ''|*[!0-9]*) prev= ;; esac`,
+    `while :; do`,
+    `  sleep ${tickSeconds}`,
+    `  [ -d "$d" ] || exit 0`,
+    `  [ -e "$d/code" ] && exit 0`,
+    `  now=$(date +%s 2>/dev/null)`,
+    `  case $now in ''|*[!0-9]*) now= ;; esac`,
+    `  case "$prev:$now" in ?*:?*) gap=$((now - prev)) ;; *) gap= ;; esac`,
+    `  prev=$now`,
+    `  if [ -e "$f" ]; then`,
+    `    p=; k=; read -r p k <"$f" 2>/dev/null`,
+    `    if [ -n "$p" ] && [ -n "$k" ]; then pid=$p; kind=$k; fi`,
+    `    rm -f "$f" 2>/dev/null`,
+    `    n=0`,
+    `  elif [ -n "$gap" ] && [ "$gap" -ge ${tickSeconds} ] && [ "$gap" -le ${tickSeconds + slackSeconds} ]; then`,
+    `    n=$((n + 1))`,
+    `  else`,
+    `    n=0`,
+    `  fi`,
+    `  [ "$n" -ge ${missedTicks} ] || continue`,
+    ...finish.map((line) => `  ${line}`),
+    `done`,
+    `) >/dev/null 2>&1 </dev/null &`,
+  ].join("\n");
+}
+
+/**
+ * What runs in the background for the browser: the profile is its first argument, the browser's own the rest. First the
+ * watchdog, whose script the start hands over in the environment so the runner's own arguments stay short enough for
+ * `ps` to show the profile path in full, starts beside it. The browser's process id goes to `pid` (so a stop reaches it
+ * when no process group could be made), its stderr through a pipe that keeps the first bytes in `err` and drains the
+ * rest (so the browser is never cut off by it), and only after that pipe finishes does `code` get renamed into place,
+ * so early-exit stderr is never missed.
+ */
+const RUNNER = `dir=$1; shift; eval "$HERDR_WATCHDOG"; unset HERDR_WATCHDOG; { "$@" >/dev/null & echo $! >"$dir/pid"; wait $!; echo $? >"$dir/code.tmp"; } 2>&1 | { head -c ${STDERR_CAP_BYTES} >"$dir/err"; cat >/dev/null; }; mv "$dir/code.tmp" "$dir/code"`;
 
 /**
  * The `sh -c` script that starts the browser and returns at once, printing the process group id, the profile and
@@ -159,7 +260,7 @@ const RUNNER = `dir=$1; shift; { "$@" >/dev/null & echo $! >"$dir/pid"; wait $!;
  * shells and so is used only when `ps` confirms the group; failing all three it runs in the shell's group and only its
  * own process can be stopped. The profile is made private (mode 700) and holds everything the start records.
  */
-function startScript(browser: string, width: number, height: number): string {
+function startScript(browser: string, width: number, height: number, count: WatchdogCount): string {
   const args = ["--headless=new", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1"].map(shellQuote);
   const rest = ["--no-first-run", "--no-default-browser-check", `--window-size=${width},${height}`, "about:blank"].map(shellQuote);
   const run = `sh -c "$runner" sh "$dir" ${shellQuote(browser)} ${args.join(" ")} "--user-data-dir=$dir" ${rest.join(" ")} >/dev/null 2>&1 </dev/null &`;
@@ -167,6 +268,7 @@ function startScript(browser: string, width: number, height: number): string {
     `base="\${TMPDIR:-/tmp}"; base="\${base%/}"`,
     `dir=$(umask 077; mktemp -d "$base/herdr-browser-XXXXXX") || exit 1`,
     `runner=${shellQuote(RUNNER)}`,
+    `HERDR_WATCHDOG=${shellQuote(watchdogScript(count))}; export HERDR_WATCHDOG`,
     `kind=single`,
     `if command -v setsid >/dev/null 2>&1; then`,
     `  setsid ${run}`,
@@ -183,6 +285,9 @@ function startScript(browser: string, width: number, height: number): string {
     `printf '%s\\n' "$!" "$dir" "$kind"`,
   ].join("\n");
 }
+
+/** A whole number of seconds that is at least `least`, else the fallback, so no option can put anything but digits into a script. */
+const wholeSeconds = (value: number | undefined, least: number, fallback: number): number => (value !== undefined && Number.isInteger(value) && value >= least ? value : fallback);
 
 /** The job a start script printed, or undefined for anything else. */
 function parseStart(stdout: string): Job | undefined {
@@ -214,7 +319,13 @@ async function exitMessage(read: ReadFile, job: Job, code: string): Promise<stri
  */
 export async function startBrowser(ports: Ports, options: StartOptions): Promise<Launch> {
   const { exec, read, sleep } = ports;
-  const { code, stdout, stderr } = await exec("sh", ["-c", startScript(options.browser, options.width, options.height)], { timeout: EXEC_TIMEOUT_MS });
+  const tickSeconds = wholeSeconds(options.watchdogTickSeconds, 1, DEFAULT_WATCHDOG_TICK_SECONDS);
+  const count: WatchdogCount = {
+    tickSeconds,
+    missedTicks: wholeSeconds(options.watchdogMissedTicks, 1, DEFAULT_WATCHDOG_MISSED_TICKS),
+    slackSeconds: wholeSeconds(options.watchdogSlackSeconds, 0, DEFAULT_WATCHDOG_SLACK_SECONDS),
+  };
+  const { code, stdout, stderr } = await exec("sh", ["-c", startScript(options.browser, options.width, options.height, count)], { timeout: EXEC_TIMEOUT_MS });
   const job = code === 0 ? parseStart(stdout) : undefined;
   if (job === undefined) return { kind: "failed", message: stderr.trim() || "the browser could not be started" };
   try {
@@ -277,8 +388,8 @@ export async function stopBrowser(exec: Exec, job: Job): Promise<void> {
 }
 
 /**
- * The script of one heartbeat: rewrites the heartbeat file of a profile that still exists with the job's group, so its
- * modification time says the browser's owner is alive.
+ * The script of one heartbeat: writes the heartbeat file of a profile that still exists with the job's group. The
+ * watchdog takes the file's presence as the beat and deletes it; it never reads the file's age.
  */
 function heartbeatScript(job: Job): string {
   const profile = shellQuote(job.profile);
@@ -286,7 +397,7 @@ function heartbeatScript(job: Job): string {
 }
 
 /**
- * Says the browser's owner is alive: refreshes the heartbeat a sweep reads. Call it about every minute while the browser runs.
+ * Says the browser's owner is alive: writes the beat the watchdog beside the browser takes. Call it about every minute while the browser runs.
  *
  * @param {Exec} exec - Runs the heartbeat.
  * @param {Job} job - The started browser.
@@ -298,20 +409,20 @@ export async function heartbeat(exec: Exec, job: Job): Promise<void> {
 }
 
 /**
- * The script of a sweep. For each of the user's own `herdr-browser-*` folders in TMPDIR whose heartbeat is older than
- * two minutes (or, with no heartbeat, the folder itself), it verifies the recorded group or process still belongs to
- * the profile before sending `SIGKILL`, removes the folder and prints its path.
+ * The script of a sweep. It makes no judgement about time or about who is alive: it lists the processes with their
+ * arguments, and ends having touched nothing unless the listing is whole (it names the sweep's own process). It then
+ * removes each of the user's own `herdr-browser-*` folders in TMPDIR that is older than `SWEEP_MIN_AGE_MINUTES` and whose
+ * unique folder name no process holds in its arguments, and prints its path. It matches the name, not the whole path, so
+ * a TMPDIR reached through a symlink or a different spelling still finds the browser that holds it. It kills nothing.
  */
 function sweepScript(): string {
   return [
-    KILL_HELPERS,
     `base="\${TMPDIR:-/tmp}"; base="\${base%/}"`,
-    `find "$base/" -maxdepth 1 -type d -name 'herdr-browser-*' -user "$(id -u)" 2>/dev/null | while IFS= read -r d; do`,
-    `  f="$d/${HEARTBEAT_FILE}"`,
-    `  if [ -f "$f" ]; then probe="$f"; else probe="$d"; fi`,
-    `  [ -n "$(find "$probe" -maxdepth 0 -mmin +${STALE_MINUTES} 2>/dev/null)" ] || continue`,
-    `  pid=; kind=; read -r pid kind <"$f" 2>/dev/null`,
-    `  kill_profile "$pid" "$kind" "$d"`,
+    `if ps -ww -o pid= -p $$ >/dev/null 2>&1; then list=$(ps -ww -eo pid=,args= 2>/dev/null); else list=$(ps -o pid=,args= 2>/dev/null); fi`,
+    `whole=$(printf '%s\\n' "$list" | while read -r p _; do if [ "$p" = "$$" ]; then echo 1; break; fi; done)`,
+    `[ -n "$whole" ] || exit 0`,
+    `find "$base/" -maxdepth 1 -type d -name 'herdr-browser-*' -user "$(id -u)" -mmin +${SWEEP_MIN_AGE_MINUTES} 2>/dev/null | while IFS= read -r d; do`,
+    `  case "$list" in *"\${d##*/}"*) continue ;; esac`,
     `  for i in 1 2 3 4 5; do rm -rf "$d" >/dev/null 2>&1; [ -e "$d" ] || break; sleep 0.1; done`,
     `  printf '%s\\n' "$d"`,
     `done`,
@@ -320,8 +431,11 @@ function sweepScript(): string {
 }
 
 /**
- * Removes the scratch profiles an earlier run left (a crash, or a reload that did not stop its browser): each of the
- * user's own `herdr-browser-*` folders whose heartbeat is older than two minutes, after killing the group recorded in it.
+ * Removes the scratch profile folders an earlier run left that no process holds any more (a stop that failed to remove
+ * the folder, or a kill that came before the removal): each of the user's own `herdr-browser-*` folders in TMPDIR that
+ * is older than a few minutes and whose path appears in no process's arguments, judged from a `ps` listing that must
+ * show the sweep itself; with no usable listing nothing is removed. It judges nothing about time or liveness and kills
+ * nothing: a browser whose owner is gone is ended by the watchdog started with it.
  *
  * @param {Exec} exec - Runs the sweep.
  * @returns {Promise<string[]>} The folders removed.

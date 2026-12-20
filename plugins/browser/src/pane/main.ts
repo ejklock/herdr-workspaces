@@ -5,7 +5,7 @@ import { appHome, checking, exec, focused, nextCommand, panes, props, setShared,
 import { WebSocket } from "websocket";
 import { mkdir, readdir, unlink, writeFile } from "fs/promises";
 import { Buffer } from "buffer";
-import { claimPane, claimsEqual, focusProof, framesOf, jobKeyFor, parseClaims, reapToken, releaseClaim, sweepLeftovers, tokenOfJobKey } from "./claims.ts";
+import { claimPane, claimsEqual, focusProof, framesOf, parseClaims, parseJobRecords, parseStamps, reapToken, releaseClaim, stampDue, sweepLeftovers, tokenOfJobKey, withEntry, withoutEntry } from "./claims.ts";
 import type { LeftoverPorts, ReapPorts } from "./claims.ts";
 import { BrowserController, type BrowserState, type FramesPort, type StoragePort } from "./controller.ts";
 import { parseJob, readThroughExec, stopBrowser } from "../kernel/process.ts";
@@ -19,6 +19,9 @@ const BUTTON_SIZE = 26;
 const RESIZE_DEBOUNCE_MS = 120;
 const VISIBILITY_POLL_MS = 500;
 const HEARTBEAT_MS = 60_000;
+const STAMP_CHECK_MS = 1_000;
+const STAMPS_KEY = "browser.seen";
+const JOBS_KEY = "browser.jobs";
 const CLAIMS_KEY = "browser.claims";
 const MOUSE_BUTTONS = ["left", "middle", "right"] as const;
 
@@ -48,6 +51,8 @@ export default class Browser extends View {
   private resizeTimer: Task | undefined;
   private visibilityTimer: Task | undefined;
   private beatTimer: Task | undefined;
+  private stampTimer: Task | undefined;
+  private lastStampAt: number | undefined;
   private lastVisible = true;
   private closing = false;
 
@@ -67,6 +72,7 @@ export default class Browser extends View {
     this.lastVisible = this.isPaneVisible();
     this.startController(initialUrl, cx);
     this.startLoops(cx);
+    void sweepLeftovers(this.token, this.leftoverPorts());
   }
 
   private suppliedPane(): string | undefined {
@@ -88,8 +94,9 @@ export default class Browser extends View {
 
   private reapPorts(): ReapPorts {
     return {
-      readJob: (token) => localStorage.getItem(jobKeyFor(token)) ?? undefined,
-      removeJob: (token) => localStorage.removeItem(jobKeyFor(token)),
+      readJob: (token) => this.readJobs()[token],
+      removeJob: (token) => this.storeJob(token, undefined),
+      removeStamp: (token) => this.removeStamp(token),
       stop: (job) => stopBrowser(exec, job),
       removeFrames: async (token) => {
         const entries = await readdir(this.framesDir).catch(() => []);
@@ -102,18 +109,36 @@ export default class Browser extends View {
     return Promise.all(names.map((name) => unlink(`${this.framesDir}/${name}`).catch(() => undefined)));
   }
 
+  /** The job records of every copy, kept in shared host state because a copy's `localStorage` is not visible to the others. */
+  private readJobs(): Record<string, string> {
+    return parseJobRecords(shared(JOBS_KEY));
+  }
+
+  private storeJob(token: string, stored: string | undefined): void {
+    const jobs = this.readJobs();
+    setShared(JOBS_KEY, stored === undefined ? withoutEntry(jobs, token) : withEntry(jobs, token, stored));
+  }
+
+  /** Refreshes this copy's liveness stamp only while it holds a pane, so a copy with none never makes every mod re-render; `stampDue` sets the pace. */
+  private stampSelf(): void {
+    const now = Date.now();
+    if (!stampDue({ holdsPane: this.paneId !== undefined, now, lastStampAt: this.lastStampAt })) return;
+    this.lastStampAt = now;
+    setShared(STAMPS_KEY, withEntry(parseStamps(shared(STAMPS_KEY)), this.token, now));
+  }
+
+  private removeStamp(token: string): void {
+    const stamps = parseStamps(shared(STAMPS_KEY));
+    if (Object.hasOwn(stamps, token)) setShared(STAMPS_KEY, withoutEntry(stamps, token));
+  }
+
   private jobTokens(): string[] {
-    const tokens: string[] = [];
-    for (let index = 0; index < localStorage.length; index++) {
-      const token = tokenOfJobKey(localStorage.key(index) ?? "");
-      if (token !== undefined) tokens.push(token);
-    }
-    return tokens;
+    return Object.keys(this.readJobs());
   }
 
   private hasLiveProfile = async (token: string): Promise<boolean> => {
-    const stored = localStorage.getItem(jobKeyFor(token));
-    const job = stored === null ? undefined : parseJob(stored);
+    const stored = this.readJobs()[token];
+    const job = stored === undefined ? undefined : parseJob(stored);
     if (job === undefined) return false;
     const result = await exec("test", ["-d", job.profile], { timeout: 10_000 });
     if (result.code === 0) return true;
@@ -125,8 +150,11 @@ export default class Browser extends View {
     return {
       listFrames: () => readdir(this.framesDir),
       jobTokens: () => this.jobTokens(),
+      stampTokens: () => Object.keys(parseStamps(shared(STAMPS_KEY))),
+      claimedTokens: () => Object.values(parseClaims(shared(CLAIMS_KEY))),
       alive: this.hasLiveProfile,
-      removeJob: (token) => localStorage.removeItem(jobKeyFor(token)),
+      removeJob: (token) => this.storeJob(token, undefined),
+      removeStamp: (token) => this.removeStamp(token),
       removeFrames: async (token) => {
         const entries = await readdir(this.framesDir).catch(() => []);
         await this.unlinkFrames(framesOf(entries, token));
@@ -142,10 +170,13 @@ export default class Browser extends View {
     const open = panes().filter((pane) => pane.mod === "browser").map((pane) => pane.pane);
     const currentClaims = parseClaims(shared(CLAIMS_KEY));
     const proof = this.proofOfPane(open);
-    const next = claimPane({ open, claims: currentClaims, token: this.token, current: this.paneId, proof, displaced: this.displaced });
+    const stamps = parseStamps(shared(STAMPS_KEY));
+    const next = claimPane({ open, claims: currentClaims, token: this.token, current: this.paneId, proof, displaced: this.displaced, stamps, now: Date.now() });
     if (!claimsEqual(currentClaims, next.claims)) setShared(CLAIMS_KEY, next.claims);
     this.paneId = next.paneId;
     this.displaced = next.displaced;
+    if (this.paneId === undefined) this.lastStampAt = undefined;
+    this.stampSelf();
     for (const dead of next.evicted) void reapToken(dead, this.reapPorts());
   }
 
@@ -182,8 +213,14 @@ export default class Browser extends View {
 
   private startController(initialUrl: string | undefined, cx: AsyncContext): void {
     const storage: StoragePort = {
-      set: (key, value) => localStorage.setItem(key, value),
-      remove: (key) => localStorage.removeItem(key),
+      set: (key, value) => {
+        const token = tokenOfJobKey(key);
+        if (token !== undefined) this.storeJob(token, value);
+      },
+      remove: (key) => {
+        const token = tokenOfJobKey(key);
+        if (token !== undefined) this.storeJob(token, undefined);
+      },
     };
     const frames = this.createFramesPort();
     this.controller = new BrowserController({
@@ -221,6 +258,9 @@ export default class Browser extends View {
 
   private startLoops(cx: AsyncContext): void {
     this.visibilityTimer = cx.timer.every(VISIBILITY_POLL_MS, () => this.syncVisibility());
+    this.stampTimer = cx.timer.every(STAMP_CHECK_MS, () => {
+      if (!this.closing) this.stampSelf();
+    });
     this.beatTimer = cx.timer.every(HEARTBEAT_MS, () => {
       if (!this.closing) this.syncClaim();
       void this.beat();
@@ -301,11 +341,16 @@ export default class Browser extends View {
    */
   override async close(_cx: AsyncContext): Promise<void> {
     this.closing = true;
-    if (!checking()) this.releaseOwnClaim();
+    if (!checking()) {
+      this.releaseOwnClaim();
+      this.removeStamp(this.token);
+    }
     this.visibilityTimer?.cancel();
     this.visibilityTimer = undefined;
     this.beatTimer?.cancel();
     this.beatTimer = undefined;
+    this.stampTimer?.cancel();
+    this.stampTimer = undefined;
     this.resizeTimer?.cancel();
     this.resizeTimer = undefined;
     this.addressInput?.release();

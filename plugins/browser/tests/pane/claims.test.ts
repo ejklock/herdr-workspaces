@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { claimPane, claimsEqual, focusProof, framesOf, jobKeyFor, parseClaims, reapToken, releaseClaim, sweepLeftovers, tokenOfJobKey } from "../../src/pane/claims.ts";
+import { claimPane, claimsEqual, focusProof, framesOf, jobKeyFor, parseClaims, parseJobRecords, parseStamps, withEntry, withoutEntry, reapToken, releaseClaim, stampDue, STAMP_INTERVAL_MS, sweepLeftovers, tokenOfJobKey } from "../../src/pane/claims.ts";
 import type { LeftoverPorts, ReapPorts } from "../../src/pane/claims.ts";
 import { serializeJob } from "../../src/kernel/process.ts";
 import type { Job } from "../../src/kernel/process.ts";
@@ -113,10 +113,12 @@ describe("reaping a dead copy", () => {
       [jobKeyFor("new"), "keep"],
     ]);
     const frames = new Set(["old-f1.jpg", "old-f2.jpg", "new-f1.jpg"]);
+    const stamps = new Set(["old", "new"]);
     const stopped: Job[] = [];
     const ports: ReapPorts = {
       readJob: (token) => storage.get(jobKeyFor(token)),
       removeJob: (token) => void storage.delete(jobKeyFor(token)),
+      removeStamp: (token) => void stamps.delete(token),
       stop: async (target) => {
         stopped.push(target);
         await stop(target);
@@ -125,7 +127,7 @@ describe("reaping a dead copy", () => {
         for (const name of [...frames]) if (name.startsWith(`${token}-`)) frames.delete(name);
       },
     };
-    return { storage, frames, stopped, ports };
+    return { storage, frames, stamps, stopped, ports };
   }
 
   it("stops the dead copy's job and removes only its record and frames", async () => {
@@ -134,6 +136,7 @@ describe("reaping a dead copy", () => {
     assert.deepEqual(h.stopped, [job]);
     assert.deepEqual([...h.storage.keys()], [jobKeyFor("new")]);
     assert.deepEqual([...h.frames], ["new-f1.jpg"]);
+    assert.deepEqual([...h.stamps], ["new"]);
   });
 
   it("still removes the record and frames when the stop rejects", async () => {
@@ -206,6 +209,80 @@ describe("a copy that lost its pane", () => {
   });
 });
 
+describe("a pane held by a copy that is still alive", () => {
+  const NOW = 1_000_000;
+  const open = { open: ["p1"], claims: { p1: "holder" }, token: "newcomer" };
+
+  it("takes nothing and evicts nothing while the holder's stamp is younger than 15 s", () => {
+    const result = claimPane({ ...open, now: NOW, stamps: { holder: NOW - 14_999 } });
+    assert.equal(result.paneId, undefined);
+    assert.deepEqual(result.claims, { p1: "holder" });
+    assert.deepEqual(result.evicted, []);
+  });
+
+  it("takes the pane and evicts the holder once its stamp is 15 s old", () => {
+    const result = claimPane({ ...open, now: NOW, stamps: { holder: NOW - 15_000 } });
+    assert.equal(result.paneId, "p1");
+    assert.deepEqual(result.claims, { p1: "newcomer" });
+    assert.deepEqual(result.evicted, ["holder"]);
+  });
+
+  it("takes the pane from a holder whose stamp is older than 15 s", () => {
+    const result = claimPane({ ...open, now: NOW, stamps: { holder: NOW - 15_001 } });
+    assert.equal(result.paneId, "p1");
+    assert.deepEqual(result.evicted, ["holder"]);
+  });
+
+  it("counts a stamp more than 15 s in the future as dead and one less than 15 s in the future as alive", () => {
+    const dead = claimPane({ ...open, now: NOW, stamps: { holder: NOW + 15_001 } });
+    assert.equal(dead.paneId, "p1");
+    assert.deepEqual(dead.evicted, ["holder"]);
+    const alive = claimPane({ ...open, now: NOW, stamps: { holder: NOW + 14_999 } });
+    assert.equal(alive.paneId, undefined);
+    assert.deepEqual(alive.evicted, []);
+  });
+
+  it("takes the pane from a holder that has no stamp, and ignores another token's stamp", () => {
+    const result = claimPane({ ...open, now: NOW, stamps: { someoneElse: NOW } });
+    assert.equal(result.paneId, "p1");
+    assert.deepEqual(result.evicted, ["holder"]);
+  });
+
+  it("still takes a live holder's pane from a focus proof", () => {
+    const result = claimPane({ ...open, now: NOW, stamps: { holder: NOW }, proof: "p1" });
+    assert.equal(result.paneId, "p1");
+    assert.deepEqual(result.claims, { p1: "newcomer" });
+    assert.deepEqual(result.evicted, ["holder"]);
+  });
+
+  it("does not mark a copy displaced for a pane it never owned", () => {
+    const result = claimPane({ ...open, now: NOW, stamps: { holder: NOW } });
+    assert.equal(result.displaced, false);
+  });
+});
+
+describe("the shared per-token maps", () => {
+  it("keeps only well-formed liveness stamps and counts a malformed entry as no stamp", () => {
+    assert.deepEqual(parseStamps(undefined), {});
+    assert.deepEqual(parseStamps(["a"]), {});
+    assert.deepEqual(parseStamps({ a: 1_000, b: "1000", c: -5, d: 0, e: 1.5, f: null, g: Number.NaN, "": 7, h: 2_000 }), { a: 1_000, h: 2_000 });
+  });
+
+  it("keeps only non-empty job records under a non-empty token", () => {
+    assert.deepEqual(parseJobRecords(null), {});
+    assert.deepEqual(parseJobRecords({ a: "{\"pid\":1}", b: "", c: 5, "": "x" }), { a: "{\"pid\":1}" });
+  });
+
+  it("sets and removes only the given token's entry and never changes the map it was given", () => {
+    const stamps = { a: 1, b: 2 };
+    assert.deepEqual(withEntry(stamps, "a", 9), { a: 9, b: 2 });
+    assert.deepEqual(withEntry(stamps, "c", 3), { a: 1, b: 2, c: 3 });
+    assert.deepEqual(withoutEntry(stamps, "a"), { b: 2 });
+    assert.deepEqual(withoutEntry(stamps, "zzz"), stamps);
+    assert.deepEqual(stamps, { a: 1, b: 2 });
+  });
+});
+
 describe("frame names of one copy", () => {
   it("keeps only the frames named <token>-f<n>.jpg", () => {
     const entries = ["a-f1.jpg", "ab-f1.jpg", "a-f2.jpg", "xa-f1.jpg", "a-.jpg", "a-f1.jpg.tmp"];
@@ -219,20 +296,56 @@ describe("frame names of one copy", () => {
   });
 });
 
+describe("when a copy stamps its liveness", () => {
+  it("never stamps while it holds no pane, at any sync", () => {
+    for (let now = 1_000; now < 1_000 + 3 * STAMP_INTERVAL_MS; now += 250) {
+      assert.equal(stampDue({ holdsPane: false, now, lastStampAt: undefined }), false);
+      assert.equal(stampDue({ holdsPane: false, now, lastStampAt: now - 2 * STAMP_INTERVAL_MS }), false);
+    }
+  });
+
+  it("stamps once right after it takes a pane, before it has any stamp", () => {
+    assert.equal(stampDue({ holdsPane: true, now: 1_000, lastStampAt: undefined }), true);
+  });
+
+  it("stamps a held pane at most every 5 s", () => {
+    assert.equal(STAMP_INTERVAL_MS, 5_000);
+    const last = 10_000;
+    assert.equal(stampDue({ holdsPane: true, now: last, lastStampAt: last }), false);
+    assert.equal(stampDue({ holdsPane: true, now: last + 4_999, lastStampAt: last }), false);
+    assert.equal(stampDue({ holdsPane: true, now: last + 5_000, lastStampAt: last }), true);
+  });
+
+  it("writes one stamp per interval across a run of syncs every 500 ms", () => {
+    let last: number | undefined;
+    let writes = 0;
+    for (let now = 1_000; now <= 1_000 + 20_000; now += 500) {
+      if (!stampDue({ holdsPane: true, now, lastStampAt: last })) continue;
+      last = now;
+      writes += 1;
+    }
+    assert.equal(writes, 5);
+  });
+});
+
 describe("sweeping what copies with no live browser left", () => {
-  function setup(alive: (token: string) => boolean) {
+  function setup(alive: (token: string) => boolean, claimed: readonly string[] = []) {
     const frames = new Set(["own-f1.jpg", "live-f1.jpg", "dead1-f1.jpg", "dead1-f2.jpg", "dead2-f1.jpg"]);
     const jobs = new Set(["own", "live", "dead1"]);
+    const stamps = new Set(["own", "live", "dead1", "dead2"]);
     const ports: LeftoverPorts = {
       listFrames: async () => [...frames],
       jobTokens: () => [...jobs],
+      stampTokens: () => [...stamps],
+      claimedTokens: () => [...claimed],
       alive: async (token) => alive(token),
       removeJob: (token) => void jobs.delete(token),
+      removeStamp: (token) => void stamps.delete(token),
       removeFrames: async (token) => {
         for (const name of framesOf([...frames], token)) frames.delete(name);
       },
     };
-    return { frames, jobs, ports };
+    return { frames, jobs, stamps, ports };
   }
 
   it("removes frames and records of dead tokens and never touches its own or a live copy's", async () => {
@@ -240,6 +353,113 @@ describe("sweeping what copies with no live browser left", () => {
     await sweepLeftovers("own", h.ports);
     assert.deepEqual([...h.frames].sort(), ["live-f1.jpg", "own-f1.jpg"]);
     assert.deepEqual([...h.jobs].sort(), ["live", "own"]);
+    assert.deepEqual([...h.stamps].sort(), ["live", "own"]);
+  });
+
+  it("drops the stamp of a token with no claim, no job record and no frames, and keeps the stamp of a claim holder", async () => {
+    const h = setup((token) => token === "live", ["holder"]);
+    h.stamps.add("ghost");
+    h.stamps.add("holder");
+    await sweepLeftovers("own", h.ports);
+    assert.deepEqual([...h.stamps].sort(), ["holder", "live", "own"]);
+  });
+
+  it("drops no stamp when the claims cannot be read", async () => {
+    const h = setup((token) => token === "live");
+    h.stamps.add("ghost");
+    await sweepLeftovers("own", {
+      ...h.ports,
+      claimedTokens: () => {
+        throw new Error("claims unreadable");
+      },
+    });
+    assert.equal(h.stamps.has("ghost"), true);
+  });
+
+  it("keeps the frames, job record and stamp of a claim holder whose browser is not alive, so no other copy takes its pane without proof", async () => {
+    const h = setup(() => false, ["dead1"]);
+    await sweepLeftovers("own", h.ports);
+    assert.deepEqual(framesOf([...h.frames], "dead1"), ["dead1-f1.jpg", "dead1-f2.jpg"]);
+    assert.equal(h.jobs.has("dead1"), true);
+    assert.equal(h.stamps.has("dead1"), true);
+    assert.equal(h.frames.has("dead2-f1.jpg"), false);
+    assert.equal(h.stamps.has("dead2"), false);
+    const taken = claimPane({
+      open: ["p1"],
+      claims: { p1: "dead1" },
+      token: "newcomer",
+      stamps: Object.fromEntries([...h.stamps].map((token) => [token, 1_000_000])),
+      now: 1_000_000,
+    });
+    assert.equal(taken.paneId, undefined);
+    assert.deepEqual(taken.claims, { p1: "dead1" });
+    assert.deepEqual(taken.evicted, []);
+  });
+
+  it("keeps the frames, job record and stamp of a token another copy claims while its browser is being probed", async () => {
+    const frames = new Set(["dead1-f1.jpg", "dead1-f2.jpg"]);
+    const jobs = new Set(["dead1"]);
+    const stamps = new Set(["dead1"]);
+    let claimReads = 0;
+    await sweepLeftovers("own", {
+      listFrames: async () => [...frames],
+      jobTokens: () => [...jobs],
+      stampTokens: () => [...stamps],
+      claimedTokens: () => (++claimReads === 1 ? [] : ["dead1"]),
+      alive: async () => false,
+      removeJob: (token) => void jobs.delete(token),
+      removeStamp: (token) => void stamps.delete(token),
+      removeFrames: async (token) => {
+        for (const name of framesOf([...frames], token)) frames.delete(name);
+      },
+    });
+    assert.deepEqual([...frames].sort(), ["dead1-f1.jpg", "dead1-f2.jpg"]);
+    assert.deepEqual([...jobs], ["dead1"]);
+    assert.deepEqual([...stamps], ["dead1"]);
+  });
+
+  it("keeps everything of a claim holder whose browser is alive", async () => {
+    const h = setup((token) => token === "live" || token === "dead1", ["dead1"]);
+    await sweepLeftovers("own", h.ports);
+    assert.deepEqual(framesOf([...h.frames], "dead1"), ["dead1-f1.jpg", "dead1-f2.jpg"]);
+    assert.equal(h.jobs.has("dead1"), true);
+    assert.equal(h.stamps.has("dead1"), true);
+  });
+
+  it("removes nothing, by either pass, when the claims cannot be read", async () => {
+    const h = setup(() => false);
+    h.stamps.add("ghost");
+    await sweepLeftovers("own", {
+      ...h.ports,
+      claimedTokens: () => {
+        throw new Error("claims unreadable");
+      },
+    });
+    assert.deepEqual([...h.frames].sort(), ["dead1-f1.jpg", "dead1-f2.jpg", "dead2-f1.jpg", "live-f1.jpg", "own-f1.jpg"]);
+    assert.deepEqual([...h.jobs].sort(), ["dead1", "live", "own"]);
+    assert.deepEqual([...h.stamps].sort(), ["dead1", "dead2", "ghost", "live", "own"]);
+  });
+
+  it("drops no stamp when the job records cannot be read", async () => {
+    const h = setup(() => false);
+    h.frames.clear();
+    h.stamps.add("ghost");
+    await sweepLeftovers("own", {
+      ...h.ports,
+      jobTokens: () => {
+        throw new Error("records unreadable");
+      },
+    });
+    assert.deepEqual([...h.stamps].sort(), ["dead1", "dead2", "ghost", "live", "own"]);
+  });
+
+  it("keeps the stamp of a token that has a job record while its browser is alive", async () => {
+    const h = setup((token) => token === "recorded");
+    h.stamps.add("recorded");
+    h.jobs.add("recorded");
+    await sweepLeftovers("own", h.ports);
+    assert.equal(h.stamps.has("recorded"), true);
+    assert.equal(h.jobs.has("recorded"), true);
   });
 
   it("leaves the files of a token whose liveness check throws and still cleans the others", async () => {

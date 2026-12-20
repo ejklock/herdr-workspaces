@@ -10,7 +10,41 @@ export type ClaimInput = {
   proof?: string | undefined;
   /** True once another copy took this copy's pane; such a copy never takes a pane without proof. */
   displaced?: boolean | undefined;
+  /** Epoch milliseconds of each copy's latest liveness stamp, by token; a token with no entry has none. */
+  stamps?: Readonly<Record<string, number>> | undefined;
+  /** Epoch milliseconds of this reading, against which the stamps are aged. */
+  now?: number | undefined;
 };
+
+/** How long a liveness stamp keeps its copy alive: a holder stamped less than this long ago is never displaced without proof. */
+export const LIVENESS_WINDOW_MS = 15_000;
+
+/** How long a copy that holds a pane waits between its liveness stamps. */
+export const STAMP_INTERVAL_MS = 5_000;
+
+/** Inputs for deciding whether a copy writes a liveness stamp now. */
+export type StampInput = {
+  /** True while this copy holds a pane. */
+  holdsPane: boolean;
+  /** Epoch milliseconds of this reading. */
+  now: number;
+  /** Epoch milliseconds of this copy's latest stamp since it took its pane, or undefined when it has not stamped since. */
+  lastStampAt: number | undefined;
+};
+
+/**
+ * Decides whether a copy writes a liveness stamp now.
+ *
+ * Only a copy that holds a pane is ever stamped, because only a claim holder's stamp is read; it stamps once right after
+ * it takes the pane and then at most every `STAMP_INTERVAL_MS`.
+ *
+ * @param {StampInput} input - Whether the copy holds a pane, the current time and its latest stamp.
+ * @returns {boolean} True when the stamp is due.
+ */
+export function stampDue(input: StampInput): boolean {
+  if (!input.holdsPane) return false;
+  return input.lastStampAt === undefined || input.now - input.lastStampAt >= STAMP_INTERVAL_MS;
+}
 
 /** Proven pane identity (when known), the updated pane-to-token claims map and the tokens whose copies are gone. */
 export type ClaimResult = {
@@ -27,8 +61,13 @@ export type FocusReading = { pane: string | null } | null | undefined;
 export type LeftoverPorts = {
   listFrames: () => Promise<string[]>;
   jobTokens: () => string[];
+  /** Tokens that hold a liveness stamp. */
+  stampTokens: () => string[];
+  /** Tokens that hold a pane claim. */
+  claimedTokens: () => string[];
   alive: (token: string) => Promise<boolean>;
   removeJob: (token: string) => void;
+  removeStamp: (token: string) => void;
   removeFrames: (token: string) => Promise<void>;
 };
 
@@ -39,6 +78,7 @@ const JOB_KEY_PREFIX = "browser.job:";
 export type ReapPorts = {
   readJob: (token: string) => string | undefined;
   removeJob: (token: string) => void;
+  removeStamp: (token: string) => void;
   stop: (job: Job) => Promise<void>;
   removeFrames: (token: string) => Promise<void>;
 };
@@ -60,6 +100,65 @@ export function parseClaims(raw: unknown): Record<string, string> {
     if (paneId !== "" && typeof owner === "string" && owner !== "") result[paneId] = owner;
   }
   return result;
+}
+
+/**
+ * Parses an untrusted shared liveness-stamp value into a token-to-time map.
+ *
+ * @param {unknown} raw - Raw value read from shared host state.
+ * @returns {Record<string, number>} Entries with a positive whole number of epoch milliseconds only.
+ */
+export function parseStamps(raw: unknown): Record<string, number> {
+  const record = asPlainObject(raw);
+  const result: Record<string, number> = {};
+  if (record === undefined) return result;
+  for (const [token, stamp] of Object.entries(record)) {
+    if (token !== "" && typeof stamp === "number" && Number.isSafeInteger(stamp) && stamp > 0) result[token] = stamp;
+  }
+  return result;
+}
+
+/**
+ * Parses an untrusted shared job-record value into a token-to-record map.
+ *
+ * @param {unknown} raw - Raw value read from shared host state.
+ * @returns {Record<string, string>} Entries with a non-empty token and a non-empty string record only.
+ */
+export function parseJobRecords(raw: unknown): Record<string, string> {
+  const record = asPlainObject(raw);
+  const result: Record<string, string> = {};
+  if (record === undefined) return result;
+  for (const [token, stored] of Object.entries(record)) {
+    if (token !== "" && typeof stored === "string" && stored !== "") result[token] = stored;
+  }
+  return result;
+}
+
+/**
+ * Sets one token's entry in a shared per-token map, leaving every other token's entry as it was.
+ *
+ * @param {Readonly<Record<string, T>>} map - Current map.
+ * @param {string} token - Token whose entry is set.
+ * @param {T} value - The entry.
+ * @returns {Record<string, T>} A new map.
+ */
+export function withEntry<T>(map: Readonly<Record<string, T>>, token: string, value: T): Record<string, T> {
+  return { ...map, [token]: value };
+}
+
+/**
+ * Removes one token's entry from a shared per-token map, leaving every other token's entry as it was.
+ *
+ * @param {Readonly<Record<string, T>>} map - Current map.
+ * @param {string} token - Token whose entry is removed.
+ * @returns {Record<string, T>} A new map.
+ */
+export function withoutEntry<T>(map: Readonly<Record<string, T>>, token: string): Record<string, T> {
+  const next: Record<string, T> = {};
+  for (const [owner, entry] of Object.entries(map)) {
+    if (owner !== token) next[owner] = entry;
+  }
+  return next;
 }
 
 /**
@@ -108,11 +207,23 @@ function contradictsOwnPane(proof: string, pruned: Record<string, string>, token
   return holder !== undefined && holder !== token;
 }
 
+function holderIsAlive(input: ClaimInput, holder: string | undefined): boolean {
+  const { stamps, now } = input;
+  const stamp = holder === undefined ? undefined : stamps?.[holder];
+  return stamp !== undefined && now !== undefined && Math.abs(now - stamp) < LIVENESS_WINDOW_MS;
+}
+
+function onlyOpenPane(input: ClaimInput, displaced: boolean, pruned: Record<string, string>): string | undefined {
+  const { open, current } = input;
+  const [only] = open;
+  if (current !== undefined || displaced || open.length !== 1 || only === undefined) return undefined;
+  return holderIsAlive(input, pruned[only]) ? undefined : only;
+}
+
 function provenPane(input: ClaimInput, displaced: boolean, pruned: Record<string, string>): string | undefined {
   const { open, current, proof, token } = input;
   if (proof !== undefined && open.includes(proof)) return contradictsOwnPane(proof, pruned, token, current) ? undefined : proof;
-  if (current === undefined && !displaced && open.length === 1) return open[0];
-  return undefined;
+  return onlyOpenPane(input, displaced, pruned);
 }
 
 function lostPane(pruned: Record<string, string>, token: string, current: string | undefined): boolean {
@@ -143,9 +254,10 @@ export function focusProof(pending: boolean, focus: FocusReading, open: readonly
  * A proof (or the only open pane) wins over any other claim on that pane; the displaced token and every token
  * whose pane closed come back in `evicted`. Without proof a copy keeps a pane it still owns and never guesses;
  * a copy that lost its pane to another token never takes the only open pane back without proof, and a copy that
- * still owns its pane ignores a proof naming another token's pane.
+ * still owns its pane ignores a proof naming another token's pane. The only open pane is never taken from a holder
+ * whose liveness stamp is younger than `LIVENESS_WINDOW_MS`; a holder with no stamp or an older one counts as dead.
  *
- * @param {ClaimInput} input - Open pane IDs, existing claims, copy token, current pane, proven pane and displaced flag.
+ * @param {ClaimInput} input - Open pane IDs, existing claims, copy token, current pane, proven pane, displaced flag, liveness stamps and the current time.
  * @returns {ClaimResult} Proven pane ID (or undefined), updated claims, evicted tokens and the displaced flag.
  */
 export function claimPane(input: ClaimInput): ClaimResult {
@@ -176,7 +288,7 @@ export function releaseClaim(claims: Record<string, string>, token: string): Rec
 }
 
 /**
- * Derives the `localStorage` key of one copy's job record.
+ * Derives the storage key of one copy's job record, which the pane stores under that copy's token in the shared job map.
  *
  * @param {string} token - Unique copy token.
  * @returns {string} Storage key owned by that copy alone.
@@ -186,7 +298,7 @@ export function jobKeyFor(token: string): string {
 }
 
 /**
- * Stops a dead copy's browser job and removes its job record and frames; a failing stop never blocks the removal.
+ * Stops a dead copy's browser job and removes its job record, liveness stamp and frames; a failing stop never blocks the removal.
  *
  * @param {string} token - Token of the dead copy.
  * @param {ReapPorts} ports - Storage, process and frame effects.
@@ -197,6 +309,7 @@ export async function reapToken(token: string, ports: ReapPorts): Promise<void> 
   const job = stored === undefined ? undefined : parseJob(stored);
   if (job !== undefined) await ports.stop(job).catch(() => undefined);
   ports.removeJob(token);
+  ports.removeStamp(token);
   await ports.removeFrames(token).catch(() => undefined);
 }
 
@@ -233,10 +346,31 @@ export function tokenOfJobKey(key: string): string | undefined {
   return key.startsWith(JOB_KEY_PREFIX) && key.length > JOB_KEY_PREFIX.length ? key.slice(JOB_KEY_PREFIX.length) : undefined;
 }
 
+function readTokens(read: () => string[]): string[] {
+  try {
+    return read();
+  } catch {
+    return [];
+  }
+}
+
+/** True when the token holds a pane claim, or when the claims cannot be read: an unreadable list never reads as "none". */
+function holdsClaimOrUnknown(token: string, ports: LeftoverPorts): boolean {
+  try {
+    return ports.claimedTokens().includes(token);
+  } catch {
+    return true;
+  }
+}
+
 async function sweepToken(token: string, ports: LeftoverPorts): Promise<void> {
   try {
+    if (holdsClaimOrUnknown(token, ports)) return;
     if (await ports.alive(token)) return;
+    // A claim taken while the liveness probe ran protects the copy too.
+    if (holdsClaimOrUnknown(token, ports)) return;
     ports.removeJob(token);
+    ports.removeStamp(token);
     await ports.removeFrames(token);
   } catch {
     // A token whose state cannot be read or removed is left for the next sweep.
@@ -244,7 +378,10 @@ async function sweepToken(token: string, ports: LeftoverPorts): Promise<void> {
 }
 
 /**
- * Removes the frames and job record of every copy, other than this one, whose browser is gone.
+ * Removes the frames, job record and liveness stamp of every copy, other than this one, whose browser is gone, and the
+ * stamp of every other copy that holds no pane claim and has no job record, since such a copy is gone too.
+ * A copy that holds a pane claim is never swept, and when the claims cannot be read nothing is swept: the leftovers of
+ * a claim holder go once the claim leaves it.
  *
  * @param {string} own - Token of the calling copy, never touched.
  * @param {LeftoverPorts} ports - Listing, liveness and removal effects.
@@ -252,14 +389,16 @@ async function sweepToken(token: string, ports: LeftoverPorts): Promise<void> {
  */
 export async function sweepLeftovers(own: string, ports: LeftoverPorts): Promise<void> {
   const entries = await ports.listFrames().catch(() => []);
-  const recorded = (() => {
-    try {
-      return ports.jobTokens();
-    } catch {
-      return [];
-    }
-  })();
-  const tokens = new Set([...frameTokens(entries), ...recorded]);
+  const tokens = new Set([...frameTokens(entries), ...readTokens(ports.jobTokens)]);
   tokens.delete(own);
   for (const token of tokens) await sweepToken(token, ports);
+  try {
+    // Unreadable claims or records must never read as "none", or a live holder's stamp would be dropped.
+    const kept = new Set([own, ...tokens, ...ports.claimedTokens(), ...ports.jobTokens()]);
+    for (const token of ports.stampTokens()) {
+      if (!kept.has(token)) ports.removeStamp(token);
+    }
+  } catch {
+    // Stamps that cannot be judged are left for the next sweep.
+  }
 }

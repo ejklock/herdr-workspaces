@@ -93,7 +93,7 @@ export class BrowserController {
   private launching: Promise<Launch> | undefined;
 
   /**
-   * Creates the controller and immediately starts sweeping orphans and launching the browser.
+   * Creates the controller and immediately starts removing leftover profile folders and launching the browser.
    *
    * @param {ControllerPorts} ports - Host ports, callbacks and initial viewport/navigation options.
    */
@@ -392,7 +392,7 @@ export class BrowserController {
     if (this.page !== undefined && this.currentState.phase === "ready") await this.applyVisibility(this.page);
   }
 
-  /** Refreshes the running browser's scratch profile heartbeat, then sweeps orphaned browsers of dead copies. */
+  /** Writes the running browser's beat, which its watchdog takes, then removes the leftover profile folders no process holds. */
   async beat(): Promise<void> {
     if (this.closed) return;
     if (this.job !== undefined) await heartbeat(this.ports.exec, this.job).catch(() => undefined);
@@ -430,7 +430,7 @@ export class BrowserController {
   }
 
   /**
-   * Idempotently stops screencast, closes CDP, waits for an in-flight launch, kills the browser process group, clears storage and removes frames.
+   * Idempotently removes the frames first, so none survive a close the host cuts short, then stops screencast, closes CDP, waits for an in-flight launch, kills the browser process group and clears storage.
    *
    * @returns {Promise<void>} Resolves when cleanup completes.
    */
@@ -449,6 +449,8 @@ export class BrowserController {
     this.page = undefined;
     this.cdp = undefined;
     this.job = undefined;
+    await this.frameChain;
+    await this.ports.frames.clearAll().catch(() => undefined);
     if (page !== undefined && this.screencasting) {
       this.screencasting = false;
       await Promise.race([
@@ -459,11 +461,9 @@ export class BrowserController {
     if (cdp !== undefined) await cdp.close().catch(() => undefined);
     const launch = await this.launching?.catch(() => undefined);
     const started = launch?.kind === "started" ? launch.job : undefined;
-    await this.frameChain;
     await this.cleanupChain;
     const target = job ?? started;
     if (target !== undefined) await stopBrowser(this.ports.exec, target).catch(() => undefined);
     this.removeJobRecord();
-    await this.ports.frames.clearAll().catch(() => undefined);
   }
 }

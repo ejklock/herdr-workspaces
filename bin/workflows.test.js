@@ -137,13 +137,14 @@ test("the release job waits for the helper job and places its five binaries and 
   assert.doesNotMatch(placing, /chmod .*\.exe/);
 });
 
-test("the release job writes both plugins' JavaScript into the build folder before it packs and writes nothing under plugins", () => {
+test("the release job writes every plugin's JavaScript into the build folder before it packs and writes nothing under plugins", () => {
   const job = jobText("release");
   const editor = job.indexOf("npm run emit --workspace plugins/editor");
   const agents = job.indexOf("npm run emit --workspace plugins/agents");
+  const browser = job.indexOf("npm run emit --workspace plugins/browser");
   const pack = job.indexOf("npm pack");
-  assert.ok(editor !== -1 && agents !== -1 && editor < pack && agents < pack, "both emits run before npm pack");
-  assert.doesNotMatch(job, /plugins\/(editor|agents)\/mods/);
+  assert.ok(editor !== -1 && agents !== -1 && browser !== -1 && editor < pack && agents < pack && browser < pack, "every emit runs before npm pack");
+  assert.doesNotMatch(job, /plugins\/(editor|agents|browser)\/mods/);
   assert.doesNotMatch(job, /plugins\/agents\/helper\/dist/);
 });
 
@@ -162,6 +163,8 @@ test("the release job's install check requires each installed mod's loader and i
     "mods/chat-view/chat-view/main.js",
     "mods/usage/main.js",
     "mods/usage/usage/main.js",
+    "mods/browser/pane/main.js",
+    "mods/browser/kernel/cdp.js",
     "layouts/Workspaces.json",
   ]);
 });

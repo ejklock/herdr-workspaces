@@ -127,18 +127,21 @@ for (const shell of SHELLS) {
       return { exec: realExec(shell, { tmp, cwd: scratch, ...env }), read, sleep };
     }
 
-    async function start(browser: string, env: Env = {}, options: { width?: number; height?: number; timeoutMs?: number; pollMs?: number } = {}): Promise<Launch> {
+    async function start(browser: string, env: Env = {}, options: { width?: number; height?: number; timeoutMs?: number; pollMs?: number; watchdogTickSeconds?: number; watchdogMissedTicks?: number; watchdogSlackSeconds?: number } = {}): Promise<Launch> {
       const launch = await startBrowser(launcher(env), { browser, width: 1280, height: 800, timeoutMs: 10_000, pollMs: 20, ...options });
       if (launch.kind === "started") jobs.push(launch.job);
       return launch;
     }
 
-    /** A PATH that finds only the tools a start needs, none of them `omit`. */
+    /**
+     * A PATH that finds only the tools a start needs, none of them `omit`; its `sh` is the shell under test, so a script
+     * that starts another `sh -c` runs it under the same shell.
+     */
     function toolsWithout(...omit: string[]): string {
       const dir = fresh("tools");
-      for (const tool of ["sh", "mktemp", "rm", "mv", "head", "cat", "sleep", "ps", "tr", "id", "find", "printf", "touch", "perl", "setsid"]) {
+      for (const tool of ["sh", "mktemp", "rm", "mv", "head", "cat", "sleep", "ps", "tr", "id", "find", "printf", "touch", "date", "perl", "setsid"]) {
         if (omit.includes(tool)) continue;
-        const found = (process.env["PATH"] ?? "").split(":").map((folder) => join(folder, tool)).find((file) => existsSync(file));
+        const found = tool === "sh" ? shell.program : (process.env["PATH"] ?? "").split(":").map((folder) => join(folder, tool)).find((file) => existsSync(file));
         if (found !== undefined) symlinkSync(found, join(dir, tool));
       }
       return dir;
@@ -419,32 +422,84 @@ for (const shell of SHELLS) {
         return { a: a.job, b: b.job, pidsA: pidsOf(pidsA), pidsB: pidsOf(pidsB) };
       }
 
-      it("removes a folder whose heartbeat is older than two minutes, killing its group first, and keeps a fresh one", async () => {
+      /** A folder named like a profile that nothing holds, last changed `minutes` ago. */
+      function leftover(tmpDir: string, name: string, minutes: number): string {
+        const folder = join(tmpDir, `herdr-browser-${name}`);
+        mkdirSync(folder);
+        writeFileSync(join(folder, "herdr-alive"), "1 group\n");
+        utimesSync(folder, minutesAgo(minutes), minutesAgo(minutes));
+        return folder;
+      }
+
+      /** A PATH whose `ps` is the script `body`, and which has every other tool a sweep needs. */
+      function pathWithPs(body: string | undefined): string {
+        const tools = toolsWithout("ps");
+        if (body !== undefined) writeFileSync(join(tools, "ps"), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+        return tools;
+      }
+
+      it("removes and prints a folder no process holds that is older than a few minutes, and keeps a younger one, a held one however old, and other folders", async () => {
         const tmpDir = fresh("tmp");
-        const { a, b, pidsA, pidsB } = await twoBrowsers(tmpDir);
-        utimesSync(join(a.profile, "herdr-alive"), minutesAgo(3), minutesAgo(3));
-        utimesSync(join(b.profile, "herdr-alive"), minutesAgo(1), minutesAgo(1));
-        const decoy = join(tmpDir, "other-folder");
-        mkdirSync(decoy);
-        utimesSync(decoy, minutesAgo(30), minutesAgo(30));
-        const removed = await sweepBrowsers(realExec(shell, { tmp: tmpDir }));
-        assert.deepEqual(removed, [a.profile]);
-        await waitFor("the stale browser to be gone", () => [...pidsA, a.pid].every((pid) => !alive(pid)), 5000);
-        assert.equal(existsSync(a.profile), false);
-        assert.ok(existsSync(b.profile) && existsSync(decoy));
-        assert.ok([...pidsB, b.pid].every(alive));
+        const { a, pidsA } = await twoBrowsers(tmpDir);
+        utimesSync(join(a.profile, "herdr-alive"), minutesAgo(30), minutesAgo(30));
+        utimesSync(a.profile, minutesAgo(30), minutesAgo(30));
+        const old = leftover(tmpDir, "oldFree", 30);
+        const young = leftover(tmpDir, "newFree", 0);
+        const other = join(tmpDir, "other-folder");
+        mkdirSync(other);
+        utimesSync(other, minutesAgo(30), minutesAgo(30));
+        assert.deepEqual(await sweepBrowsers(realExec(shell, { tmp: tmpDir })), [old]);
+        assert.equal(existsSync(old), false);
+        assert.ok(existsSync(young) && existsSync(other) && existsSync(a.profile));
+        assert.ok([...pidsA, a.pid].every(alive));
       });
 
-      it("keeps what a heartbeat refreshed", async () => {
+      it("keeps the profile of a browser that has had no beat for any time while a process holds its path", async () => {
+        const tmpDir = fresh("tmp");
+        const { a, b, pidsA, pidsB } = await twoBrowsers(tmpDir);
+        for (const job of [a, b]) {
+          rmSync(join(job.profile, "herdr-alive"));
+          utimesSync(job.profile, minutesAgo(300), minutesAgo(300));
+        }
+        assert.deepEqual(await sweepBrowsers(realExec(shell, { tmp: tmpDir })), []);
+        assert.ok(existsSync(a.profile) && existsSync(b.profile) && [...pidsA, ...pidsB, a.pid, b.pid].every(alive));
+      });
+
+      it("keeps a held profile when the sweep reaches its TMPDIR through another path, such as a symlink", async () => {
+        const tmpDir = fresh("tmp");
+        const { a, pidsA } = await twoBrowsers(tmpDir);
+        utimesSync(a.profile, minutesAgo(30), minutesAgo(30));
+        const alias = join(fresh("alias"), "tmp");
+        symlinkSync(tmpDir, alias);
+        assert.deepEqual(await sweepBrowsers(realExec(shell, { tmp: alias })), []);
+        assert.ok(existsSync(a.profile) && [...pidsA, a.pid].every(alive));
+      });
+
+      /** busybox's shell runs its own `ps` whatever PATH holds, so no PATH can take `ps` away from it or replace it. */
+      const ownPs = shell.name.startsWith("busybox") ? "this shell runs its own ps applet, whatever PATH holds" : false;
+
+      it("touches nothing when ps is not there to ask", { skip: ownPs }, async () => {
+        const tmpDir = fresh("tmp");
+        const old = leftover(tmpDir, "oldFree", 30);
+        assert.deepEqual(await sweepBrowsers(realExec(shell, { tmp: tmpDir, path: toolsWithout("ps") })), []);
+        assert.ok(existsSync(old));
+      });
+
+      it("touches nothing when ps lists nothing, fails, or does not list the sweep itself", { skip: ownPs }, async () => {
+        const tmpDir = fresh("tmp");
+        const old = leftover(tmpDir, "oldFree", 30);
+        for (const body of ["exit 0", "echo nothing >&2; exit 1", "echo '    1 /sbin/init'; echo '  2 other'", "echo '1 /sbin/init'; exit 3"]) {
+          assert.deepEqual(await sweepBrowsers(realExec(shell, { tmp: tmpDir, path: pathWithPs(body) })), [], body);
+          assert.ok(existsSync(old), body);
+        }
+      });
+
+      it("writes the process and kind the watchdog reads when the owner beats", async () => {
         const tmpDir = fresh("tmp");
         const { a } = await twoBrowsers(tmpDir);
-        const old = minutesAgo(5);
-        utimesSync(join(a.profile, "herdr-alive"), old, old);
-        const exec = realExec(shell, { tmp: tmpDir });
-        await heartbeat(exec, a);
-        assert.ok(statSync(join(a.profile, "herdr-alive")).mtimeMs > Date.now() - 30_000);
-        assert.deepEqual(await sweepBrowsers(exec), []);
-        assert.ok(existsSync(a.profile));
+        rmSync(join(a.profile, "herdr-alive"));
+        await heartbeat(realExec(shell, { tmp: tmpDir }), a);
+        assert.equal(readFileSync(join(a.profile, "herdr-alive"), "utf8"), `${a.pid} group\n`);
       });
 
       it("does not fail on a heartbeat for a profile that is gone", async () => {
@@ -453,47 +508,43 @@ for (const shell of SHELLS) {
         assert.deepEqual(readdirSync(tmpDir), []);
       });
 
-      it("removes a stale profile without killing an unrelated process group or pid", async () => {
+      it("removes a leftover folder without killing any process, whatever its heartbeat file names", async () => {
         const tmpDir = fresh("tmp");
         const decoyGroup = spawnDecoyGroup();
         const decoyRunner = spawnDecoyGroup();
         const decoyChild = spawnDecoyGroup();
         await waitFor("decoy groups to start", () => [decoyGroup, decoyRunner, decoyChild].every((pid) => groupOf(pid) === pid), 5000);
 
-        const staleGroup = join(tmpDir, "herdr-browser-decoyG1");
-        mkdirSync(staleGroup);
-        writeFileSync(join(staleGroup, "herdr-alive"), `${decoyGroup} group\n`);
-        utimesSync(join(staleGroup, "herdr-alive"), minutesAgo(3), minutesAgo(3));
-
-        const staleSingle = join(tmpDir, "herdr-browser-decoyS1");
-        mkdirSync(staleSingle);
-        writeFileSync(join(staleSingle, "herdr-alive"), `${decoyRunner} single\n`);
-        writeFileSync(join(staleSingle, "pid"), `${decoyChild}\n`);
-        utimesSync(join(staleSingle, "herdr-alive"), minutesAgo(3), minutesAgo(3));
+        const ofGroup = leftover(tmpDir, "decoyG1", 30);
+        writeFileSync(join(ofGroup, "herdr-alive"), `${decoyGroup} group\n`);
+        utimesSync(ofGroup, minutesAgo(30), minutesAgo(30));
+        const ofProcess = leftover(tmpDir, "decoyS1", 30);
+        writeFileSync(join(ofProcess, "herdr-alive"), `${decoyRunner} single\n`);
+        writeFileSync(join(ofProcess, "pid"), `${decoyChild}\n`);
+        utimesSync(ofProcess, minutesAgo(30), minutesAgo(30));
 
         const removed = await sweepBrowsers(realExec(shell, { tmp: tmpDir }));
         await sleep(50);
-        assert.deepEqual([...removed].sort(), [staleGroup, staleSingle].sort());
+        assert.deepEqual([...removed].sort(), [ofGroup, ofProcess].sort());
         assert.deepEqual(leftIn(tmpDir), []);
         assert.ok(alive(decoyGroup) && alive(decoyRunner) && alive(decoyChild));
       });
 
-      it("sweeps a stale browser with quotes, spaces, substitutions and brackets in its profile path", async () => {
+      it("sweeps with quotes, spaces, substitutions and brackets in the folder path: removes the leftover, keeps the held profile", async () => {
         const pids = join(scratch, `pids-${++counter}`);
         const clean = fresh("clean");
         const tmpDir = join(fresh("tmp"), "it's $(touch marker-a) `touch marker-b` [x] a\\e");
         mkdirSync(tmpDir);
         const launch = started(await start(livingBrowser(pids, join(scratch, `args-${counter}`)), { tmp: tmpDir, cwd: clean }));
         pidsToKill.push(...pidsOf(pids), launch.job.pid);
-        utimesSync(join(launch.job.profile, "herdr-alive"), minutesAgo(3), minutesAgo(3));
-        const removed = await sweepBrowsers(realExec(shell, { tmp: tmpDir, cwd: clean }));
-        assert.deepEqual(removed, [launch.job.profile]);
-        await waitFor("the stale hostile-path browser to be gone", () => [...pidsOf(pids), launch.job.pid].every((pid) => !alive(pid)), 5000);
-        assert.deepEqual(leftIn(tmpDir), []);
+        utimesSync(launch.job.profile, minutesAgo(30), minutesAgo(30));
+        const old = leftover(tmpDir, "oldFree", 30);
+        assert.deepEqual(await sweepBrowsers(realExec(shell, { tmp: tmpDir, cwd: clean })), [old]);
+        assert.ok(existsSync(launch.job.profile) && [...pidsOf(pids), launch.job.pid].every(alive));
         assert.deepEqual(readdirSync(clean), []);
       });
 
-      it("sweeps a stale ungrouped browser by process id", { skip: shell.name === "dash" ? false : "this shell makes the group itself, through job control or its own setsid" }, async () => {
+      it("keeps the profile an ungrouped browser holds, however old", { skip: shell.name === "dash" ? false : "this shell makes the group itself, through job control or its own setsid" }, async () => {
         const pids = join(scratch, `pids-${++counter}`);
         const tmpDir = fresh("tmp");
         const body = `echo $$ >'${pids}'\nprintf '9222\\n/devtools/browser/abc\\n' >"$d/DevToolsActivePort"\nwhile :; do sleep 0.1; done`;
@@ -501,10 +552,259 @@ for (const shell of SHELLS) {
         const [browser = 0] = pidsOf(pids);
         pidsToKill.push(browser, launch.job.pid);
         assert.equal(launch.job.grouped, false);
-        utimesSync(join(launch.job.profile, "herdr-alive"), minutesAgo(3), minutesAgo(3));
-        const removed = await sweepBrowsers(realExec(shell, { tmp: tmpDir }));
-        assert.deepEqual(removed, [launch.job.profile]);
-        await waitFor("the stale ungrouped browser and runner to be gone", () => !alive(browser) && !alive(launch.job.pid), 5000);
+        utimesSync(launch.job.profile, minutesAgo(30), minutesAgo(30));
+        assert.deepEqual(await sweepBrowsers(realExec(shell, { tmp: tmpDir })), []);
+        assert.ok(alive(browser) && alive(launch.job.pid) && existsSync(launch.job.profile));
+      });
+    });
+
+    describe("the watchdog that counts its own ticks without a heartbeat", () => {
+      const TICK_SECONDS = 1;
+      const MISSED_TICKS = 3;
+      const SLACK_SECONDS = 2;
+      const tickMs = TICK_SECONDS * 1000;
+      /** A sleep of the machine, as the watchdog sees it: it is stopped for longer than the ticks that would end the browser, plus two. */
+      const asleepMs = (MISSED_TICKS + 2) * tickMs + 200;
+
+      /** The browser's group, runner and every process of the profile hold the path; this one is the one whose child is the tick's `sleep`. */
+      async function watchdogOf(profile: string): Promise<number> {
+        let found: number | undefined;
+        await waitFor("the watchdog sleeping between two ticks", () => {
+          const rows = spawnSync("ps", ["-ww", "-eo", "pid=,ppid=,args="], { encoding: "utf8" }).stdout.split("\n").flatMap((line) => {
+            const [, pid = "", ppid = "", args = ""] = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line) ?? [];
+            return pid === "" ? [] : [{ pid: Number(pid), ppid: Number(ppid), args }];
+          });
+          const holder = rows.find((row) => row.args.startsWith("sh -c") && row.args.includes(profile) && rows.some((child) => child.ppid === row.pid && /^(\S*\/)?sleep 1$/.test(child.args)));
+          found = holder?.pid;
+          return found !== undefined;
+        }, 5000);
+        assert.ok(found !== undefined);
+        return found;
+      }
+
+      /** A watched browser under the shell being tested: in a group of its own, or, with `ungrouped`, with neither setsid nor perl to make one. */
+      async function watched(tmpDir: string, ungrouped = false) {
+        const pids = join(scratch, `pids-${++counter}`);
+        const path = toolsWithout(...(ungrouped ? ["setsid", "perl"] : []));
+        const body = `echo $$ >'${pids}'\nprintf '9222\\n/devtools/browser/abc\\n' >"$d/DevToolsActivePort"\nwhile :; do sleep 0.1; done`;
+        const browser = ungrouped ? fakeBrowser(body) : livingBrowser(pids, join(scratch, `args-${counter}`));
+        const launch = started(await start(browser, { tmp: tmpDir, path }, { watchdogTickSeconds: TICK_SECONDS, watchdogMissedTicks: MISSED_TICKS, watchdogSlackSeconds: SLACK_SECONDS }));
+        const members = pidsOf(pids);
+        pidsToKill.push(...members, launch.job.pid);
+        assert.equal(launch.job.grouped, !ungrouped);
+        const all = [...members, launch.job.pid];
+        const exec = realExec(shell, { tmp: tmpDir });
+        const watchdog = await watchdogOf(launch.job.profile);
+        return {
+          job: launch.job,
+          watchdog,
+          living: () => all.every(alive) && existsSync(launch.job.profile),
+          gone: () => all.every((pid) => !alive(pid)) && !existsSync(launch.job.profile),
+          /** The owner's beat. */
+          beat: () => heartbeat(exec, launch.job),
+          /** The machine sleeps with no beat from its owner: once the watchdog took the starting beat, it stops for `asleepMs`. */
+          async sleepThrough(ms = asleepMs) {
+            await waitFor("the watchdog to take the starting beat", () => !existsSync(join(launch.job.profile, "herdr-alive")), 2 * tickMs + 1000);
+            process.kill(watchdog, "SIGSTOP");
+            await sleep(ms);
+            process.kill(watchdog, "SIGCONT");
+          },
+          /** The machine sleeps again, without a beat. */
+          async sleepAgain(ms = asleepMs) {
+            process.kill(watchdog, "SIGSTOP");
+            await sleep(ms);
+            process.kill(watchdog, "SIGCONT");
+          },
+        };
+      }
+
+      /** Beats every two ticks for `ms`, asserting the browser lives after each. */
+      async function beatingFor(box: Awaited<ReturnType<typeof watched>>, ms: number): Promise<void> {
+        const end = Date.now() + ms;
+        while (Date.now() < end) {
+          await box.beat();
+          await sleep(2 * tickMs);
+          assert.ok(box.living(), "the browser died while its owner kept beating");
+        }
+      }
+
+      /** The moment at which the watchdog has had `ticks` of its own ticks, plus half a tick: the last one that cannot end the browser. */
+      const justBeforeTheEnd = async (since: number): Promise<void> => sleep(Math.max(0, since + (MISSED_TICKS - 1) * tickMs + tickMs / 2 - Date.now()));
+
+      for (const ungrouped of [false, true]) {
+        const kind = ungrouped ? "an ungrouped browser" : "a browser";
+        const skip = ungrouped && shell.name !== "dash" ? "this shell makes the group itself, through job control or its own setsid" : false;
+
+        it(`keeps ${kind} that was asleep with no beat, over the ticks that follow, and while the beats then resume`, { skip }, async () => {
+          const box = await watched(fresh("tmp"), ungrouped);
+          await box.sleepThrough();
+          const woke = Date.now();
+          await justBeforeTheEnd(woke);
+          assert.ok(box.living(), "the browser died in the ticks after the machine woke");
+          await beatingFor(box, 2 * MISSED_TICKS * tickMs);
+          assert.ok(box.living());
+        });
+
+        it(`keeps ${kind} through two sleeps with a short wake between them, over the ticks that follow, and while the beats then resume`, { skip }, async () => {
+          const box = await watched(fresh("tmp"), ungrouped);
+          await box.sleepThrough();
+          await sleep(1.5 * tickMs);
+          await box.sleepAgain();
+          const woke = Date.now();
+          await justBeforeTheEnd(woke);
+          assert.ok(box.living(), "the browser died in the ticks after the second wake");
+          await beatingFor(box, 2 * MISSED_TICKS * tickMs);
+          assert.ok(box.living());
+        });
+
+        it(`ends ${kind} with no beat after two sleeps only once its own awake ticks reach the count, from the second wake`, { skip }, async () => {
+          const box = await watched(fresh("tmp"), ungrouped);
+          await box.sleepThrough();
+          await sleep(1.5 * tickMs);
+          await box.sleepAgain();
+          const woke = Date.now();
+          await justBeforeTheEnd(woke);
+          assert.ok(box.living(), "the browser died before the count of ticks since the second wake");
+          await waitFor("the orphaned browser to stop itself", box.gone, 2 * tickMs + 3000);
+          assert.ok(Date.now() - woke >= (MISSED_TICKS - 1) * tickMs);
+        });
+      }
+    });
+
+    describe("the watchdog that stops a browser whose owner stopped beating", () => {
+      const TICK_SECONDS = 1;
+      const MISSED_TICKS = 3;
+      const SLACK_SECONDS = 2;
+      const tickMs = TICK_SECONDS * 1000;
+      const minutesAgo = (minutes: number): Date => new Date(Date.now() - minutes * 60_000);
+
+      /** The lines of `ps` whose arguments hold the profile path. */
+      const holdingProfile = (profile: string): string[] =>
+        spawnSync("ps", ["-ww", "-eo", "pid=,args="], { encoding: "utf8" }).stdout.split("\n").filter((line) => line.includes(profile));
+
+      /** A watched browser under the shell being tested; `without` names tools its PATH lacks. */
+      async function watched(tmpDir: string, without: string[] = []) {
+        const pids = join(scratch, `pids-${++counter}`);
+        const launch = started(await start(livingBrowser(pids, join(scratch, `args-${counter}`)), { tmp: tmpDir, path: toolsWithout(...without) }, { watchdogTickSeconds: TICK_SECONDS, watchdogMissedTicks: MISSED_TICKS, watchdogSlackSeconds: SLACK_SECONDS }));
+        const members = pidsOf(pids);
+        pidsToKill.push(...members, launch.job.pid);
+        return { job: launch.job, members, begun: Date.now() };
+      }
+
+      /** The options of a fake browser that lives with no child of its own and so leaves nothing holding the profile once it is killed. */
+      async function watchedUngrouped(tmpDir: string) {
+        const pids = join(scratch, `pids-${++counter}`);
+        const body = `echo $$ >'${pids}'\nprintf '9222\\n/devtools/browser/abc\\n' >"$d/DevToolsActivePort"\nwhile :; do sleep 0.1; done`;
+        const path = toolsWithout("setsid", "perl");
+        const { job } = started(await start(fakeBrowser(body), { tmp: tmpDir, path }, { watchdogTickSeconds: TICK_SECONDS, watchdogMissedTicks: MISSED_TICKS, watchdogSlackSeconds: SLACK_SECONDS }));
+        const [browser = 0] = pidsOf(pids);
+        pidsToKill.push(browser, job.pid);
+        assert.equal(job.grouped, false);
+        return { job, browser, path, begun: Date.now() };
+      }
+
+      it("keeps a browser whose owner beats every other tick for over twice the count of ticks, whatever age the heartbeat file claims", async () => {
+        const tmpDir = fresh("tmp");
+        const { job, members } = await watched(tmpDir);
+        const exec = realExec(shell, { tmp: tmpDir });
+        for (let beats = 0; beats < MISSED_TICKS + 1; beats++) {
+          await heartbeat(exec, job);
+          utimesSync(join(job.profile, "herdr-alive"), minutesAgo(30), minutesAgo(30));
+          await sleep(2 * tickMs);
+          assert.ok([...members, job.pid].every(alive) && existsSync(job.profile), `the browser died after ${beats + 1} beats`);
+        }
+      });
+
+      it("takes each beat it finds: the heartbeat file is gone by the next tick", async () => {
+        const tmpDir = fresh("tmp");
+        const { job } = await watched(tmpDir);
+        const exec = realExec(shell, { tmp: tmpDir });
+        for (let beats = 0; beats < 2; beats++) {
+          await heartbeat(exec, job);
+          assert.ok(existsSync(join(job.profile, "herdr-alive")));
+          await waitFor("the watchdog to take the beat", () => !existsSync(join(job.profile, "herdr-alive")), 2 * tickMs + 500);
+        }
+      });
+
+      it("keeps a browser with no beat for one tick less than the count, and ends it with its profile within one tick more", async () => {
+        const tmpDir = fresh("tmp");
+        const { job, members, begun } = await watched(tmpDir);
+        await sleep(Math.max(0, begun + (MISSED_TICKS - 1) * tickMs - Date.now()));
+        assert.ok([...members, job.pid].every(alive) && existsSync(job.profile), "the browser ended before the count of ticks");
+        await waitFor("the orphaned browser to stop itself", () => [...members, job.pid].every((pid) => !alive(pid)) && !existsSync(job.profile), 2 * tickMs + 3000);
+        assert.deepEqual(leftIn(tmpDir), []);
+        assert.deepEqual(holdingProfile(job.profile), []);
+      });
+
+      it("leaves a process outside the browser's group, whose arguments do not hold the profile path, running", async () => {
+        const tmpDir = fresh("tmp");
+        const decoy = spawnDecoyGroup();
+        const { job, members } = await watched(tmpDir);
+        await waitFor("the orphaned browser to stop itself", () => members.every((pid) => !alive(pid)) && !existsSync(job.profile), (MISSED_TICKS + 2) * tickMs + 3000);
+        assert.ok(alive(decoy));
+      });
+
+      it("stops an orphaned browser removing the profile first, when it can make no group of its own but its shell can", { skip: shell.name === "bash" ? false : "only bash makes the group through job control with no terminal" }, async () => {
+        const tmpDir = fresh("tmp");
+        const { job, members } = await watched(tmpDir, ["setsid", "perl"]);
+        assert.equal(job.grouped, true);
+        await waitFor("the orphaned browser to stop itself", () => [...members, job.pid].every((pid) => !alive(pid)) && !existsSync(job.profile), (MISSED_TICKS + 2) * tickMs + 3000);
+        assert.deepEqual(leftIn(tmpDir), []);
+        assert.deepEqual(holdingProfile(job.profile), []);
+      });
+
+      it("exits within two ticks, leaving no process that holds the profile path, once the browser exited on its own", async () => {
+        const tmpDir = fresh("tmp");
+        const launch = started(await start(fakeBrowser(`printf '9222\\n/devtools/browser/abc\\n' >"$d/DevToolsActivePort"\nsleep 1`), { tmp: tmpDir, path: toolsWithout() }, { watchdogTickSeconds: TICK_SECONDS }));
+        pidsToKill.push(launch.job.pid);
+        await waitFor("the browser and the watchdog to be gone", () => holdingProfile(launch.job.profile).length === 0, 2 * tickMs + 2500);
+        assert.ok(existsSync(launch.job.profile));
+      });
+
+      it("exits within two ticks once stopBrowser removed the profile", async () => {
+        const tmpDir = fresh("tmp");
+        const { job } = await watched(tmpDir);
+        await stopBrowser(realExec(shell, { tmp: tmpDir }), job);
+        await waitFor("no process to hold the profile path", () => holdingProfile(job.profile).length === 0, 2 * tickMs + 1500);
+        assert.deepEqual(leftIn(tmpDir), []);
+      });
+
+      it("still returns at once with the same three lines, whatever the watchdog does", async () => {
+        const tmpDir = fresh("tmp");
+        const pids = join(scratch, `pids-${++counter}`);
+        const browser = livingBrowser(pids, join(scratch, `args-${counter}`));
+        const inner = realExec(shell, { tmp: tmpDir, cwd: scratch, path: toolsWithout() });
+        const runs: { ms: number; code: number; stdout: string }[] = [];
+        const exec: Exec = async (command, args, options) => {
+          const begun = Date.now();
+          const result = await inner(command, args, options);
+          runs.push({ ms: Date.now() - begun, code: result.code, stdout: result.stdout });
+          return result;
+        };
+        const launch = started(await startBrowser({ exec, read, sleep }, { browser, width: 1280, height: 800, timeoutMs: 10_000, pollMs: 20, watchdogTickSeconds: TICK_SECONDS }));
+        jobs.push(launch.job);
+        pidsToKill.push(...pidsOf(pids), launch.job.pid);
+        const [start] = runs;
+        assert.ok(start !== undefined && start.ms < 2000, `the start script took ${start?.ms} ms`);
+        assert.equal(start.code, 0);
+        assert.equal(start.stdout, `${launch.job.pid}\n${launch.job.profile}\ngroup\n`);
+      });
+
+      it("stops an ungrouped orphaned browser by process id and removes the profile, keeping it until the count of ticks", { skip: shell.name === "dash" ? false : "this shell makes the group itself, through job control or its own setsid" }, async () => {
+        const tmpDir = fresh("tmp");
+        const { job, browser, begun } = await watchedUngrouped(tmpDir);
+        await sleep(Math.max(0, begun + (MISSED_TICKS - 1) * tickMs - Date.now()));
+        assert.ok(alive(browser) && alive(job.pid) && existsSync(job.profile), "the browser ended before the count of ticks");
+        await waitFor("the orphaned ungrouped browser to stop itself", () => !alive(browser) && !alive(job.pid) && !existsSync(job.profile), 2 * tickMs + 3000);
+        await waitFor("no process to hold the profile path", () => holdingProfile(job.profile).length === 0, tickMs + 1500);
+      });
+
+      it("exits within two ticks once stopBrowser removed the profile of an ungrouped browser", { skip: shell.name === "dash" ? false : "this shell makes the group itself, through job control or its own setsid" }, async () => {
+        const tmpDir = fresh("tmp");
+        const { job, path } = await watchedUngrouped(tmpDir);
+        await stopBrowser(realExec(shell, { tmp: tmpDir, path }), job);
+        assert.equal(existsSync(job.profile), false);
+        await waitFor("no process to hold the profile path", () => holdingProfile(job.profile).length === 0, 2 * tickMs + 1500);
         assert.deepEqual(leftIn(tmpDir), []);
       });
     });
@@ -567,7 +867,7 @@ describe("starting a browser with injected ports", () => {
     const stops: string[] = [];
     const exec: Exec = async (_command, args = []) => {
       const script = args[1] ?? args[0] ?? "";
-      if (script.includes("kill_profile")) {
+      if (script.includes("kill_profile") && !script.includes("mktemp -d")) {
         stops.push(script);
         return ok("");
       }
@@ -628,7 +928,8 @@ describe("starting a browser with injected ports", () => {
 
   /** An Exec that answers the start script with a job and rejects every stop script. */
   const execRejectingStop: Exec = async (_command, args = []) => {
-    if ((args[1] ?? args[0] ?? "").includes("kill_profile")) throw new Error("the stop was denied");
+    const script = args[1] ?? args[0] ?? "";
+    if (script.includes("kill_profile") && !script.includes("mktemp -d")) throw new Error("the stop was denied");
     return ok(`4242\n${profile}\ngroup\n`);
   };
 

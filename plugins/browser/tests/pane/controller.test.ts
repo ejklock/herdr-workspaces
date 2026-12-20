@@ -158,7 +158,9 @@ function socketOptionsFrom(opts: HarnessOptions): SocketOptions {
 }
 
 function handleLifecycleScript(script: string, opts: HarnessOptions, execCalls: string[]): Promise<ExecResult> | undefined {
-  if (script.includes("herdr-alive") && script.includes("-mmin")) {
+  // The start script carries the stop helpers for the watchdog it starts, so it is told apart first.
+  if (script.includes("mktemp -d")) return undefined;
+  if (script.includes("-name 'herdr-browser-*'")) {
     execCalls.push("sweep");
     const out = opts.swept === undefined ? "" : opts.swept.join("\n");
     return Promise.resolve({ code: 0, stdout: out, stderr: "" });
@@ -269,7 +271,7 @@ describe("BrowserController startup and missing browser", () => {
     });
   });
 
-  it("sweeps stale profiles, reads no prior job, persists the new job under its own key, opens CDP page, sets viewport and starts screencast", async () => {
+  it("sweeps leftover profiles, reads no prior job, persists the new job under its own key, opens CDP page, sets viewport and starts screencast", async () => {
     const h = setupHarness({
       browserPath: "/usr/bin/google-chrome",
       swept: ["/tmp/herdr-browser-STALE1"],
@@ -593,6 +595,50 @@ describe("BrowserController close lifecycle", () => {
     assert.equal(h.storage.value, undefined);
     assert.equal(h.frames.cleared, 1);
     assert.equal(h.frames.files.size, 0);
+  });
+
+  it("clears the frame files before it stops the screencast, closes CDP or stops the browser", async () => {
+    const h = setupHarness({ browserPath: "/usr/bin/google-chrome" });
+    await h.controller.settled;
+    pushScreencastFrame(h.socket, 1, "AQID");
+    await tick();
+    assert.equal(h.frames.files.size, 1);
+    h.execCalls.length = 0;
+    h.socket.sent.length = 0;
+
+    const seenAtFirstClear: { sent: string[]; stops: number; closed: number }[] = [];
+    const clearAll = h.frames.clearAll.bind(h.frames);
+    h.frames.clearAll = async () => {
+      seenAtFirstClear.push({
+        sent: h.socket.sent.map((m) => m.method),
+        stops: h.execCalls.filter((call) => call.startsWith("stop:")).length,
+        closed: h.socket.getCloseCalls(),
+      });
+      await clearAll();
+    };
+
+    await h.controller.close();
+
+    assert.deepEqual(seenAtFirstClear[0], { sent: [], stops: 0, closed: 0 });
+    assert.equal(h.frames.files.size, 0);
+  });
+
+  it("leaves no frame files even while the browser stop never returns", async () => {
+    const hangStop = makeDeferred<ExecResult>();
+    const h = setupHarness({ browserPath: "/usr/bin/google-chrome", hangStop });
+    await h.controller.settled;
+    pushScreencastFrame(h.socket, 1, "AQID");
+    await tick();
+    assert.equal(h.frames.files.size, 1);
+
+    const closing = h.controller.close();
+    await tick();
+    await tick();
+    assert.equal(h.execCalls.some((call) => call.startsWith("stop:")), true);
+    assert.equal(h.frames.files.size, 0);
+
+    hangStop.resolve({ code: 0, stdout: "", stderr: "" });
+    await closing;
   });
 
   it("returns from close() only after the pending start resolved and its new job was stopped", async () => {
