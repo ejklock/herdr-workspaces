@@ -6,10 +6,10 @@
 import { View, div, svg } from "gpui-kit";
 import type { Context, AsyncContext, Element } from "gpui-kit";
 import { Button, h_flex } from "gpui-base";
-import { focused, keys, nextCommand, notify, panes, run, theme } from "herdr";
+import { focused, keys, nextCommand, notify, panes, run, setShared, shared, theme } from "herdr";
 import { Palette } from "../look/palette.ts";
 import { HIGHLIGHT } from "../look/motion.ts";
-import { anchorOf, backTerminalOf, chatsFromText, chatsToText, decide, decideBack, focusAfter, focusShown, forgetClosed, keepPlacement, landed, recovery, remembered, repairKeep, resolve, showsChat, type FocusRow, type PaneRow, type PendingSwap, type Step } from "./pane-swap.ts";
+import { anchorOf, backTerminalOf, CHAT_PANES_SHARED, chatsFromText, chatsToText, decide, decideBack, focusAfter, focusShown, forgetClosed, keepPlacement, landed, recovery, remembered, repairKeep, resolve, showsChat, type FocusRow, type PaneRow, type PendingSwap, type Step } from "./pane-swap.ts";
 import { tooltipOf } from "./tooltip.ts";
 
 const TOGGLE = "toggle";
@@ -285,6 +285,8 @@ export default class ChatToggle extends View {
     const text = chatsToText(chats);
     if (text !== chatsToText(this.chats)) localStorage.setItem(CHATS_KEY, text);
     this.chats = chats;
+    // The sidebar lists an agent whose terminal is parked behind its chat pane from these pairs.
+    if (JSON.stringify(shared(CHAT_PANES_SHARED) ?? []) !== text) setShared(CHAT_PANES_SHARED, [...chats]);
   }
 
   render(): Element {

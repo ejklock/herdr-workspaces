@@ -210,7 +210,7 @@ mkdir -p "$HERDR_APP_HOME/mods/pane-probe"
 printf '{ "place": "none" }\n' > "$HERDR_APP_HOME/mods/pane-probe/mod.json"
 cat > "$HERDR_APP_HOME/mods/pane-probe/main.js" <<'PROBE'
 import { View, div } from "gpui-kit";
-import { agents, exec, focused, panes, terminals } from "herdr";
+import { agents, exec, focused, panes, shared, spaces, terminals } from "herdr";
 
 const LOG = "/tmp/pane-probe.log";
 
@@ -234,7 +234,9 @@ export default class PaneProbe extends View {
       focused: focus ? { tab: focus.tab, pane: focus.pane, terminal: focus.terminal } : null,
       panes: panes().map(p => ({ pane: p.pane, tab: p.tab, terminal: p.terminal, mod: p.mod ?? null, focused: p.focused, status: p.status ?? null })),
       agents: agents().map(a => ({ address: a.address, pane: a.pane ?? null, tab: a.tab ?? null, status: a.status })),
-      terminals: terminals().map(t => ({ address: String(t.address), status: t.status ?? null })),
+      terminals: terminals().map(t => ({ address: String(t.address), status: t.status ?? null, state: t.state ?? null, title: t.title ?? null, program: t.program ?? null, report: t.report ?? null })),
+      spaces: spaces().map(s => ({ id: s.id, name: s.name, tabs: s.tabs.map(t => ({ id: t.id, index: t.index, name: t.name })) })),
+      chatPanes: shared("chat.panes") ?? null,
     };
     const text = JSON.stringify(state);
     // The same state is logged again every five seconds, so a quiet log still shows the probe was looking.
@@ -824,6 +826,22 @@ panes_log "after the press, Claude Code's terminal $CLAUDE_T parked" "$CLAUDE_TA
 echo "=== chat: Claude Code's terminal parked behind its chat pane"
 PARKED_ROW=$(probe_settled "JSON.stringify(d.agents.filter(a => a.address === \"$CLAUDE_T\"))")
 echo "agents() rows for the parked terminal $CLAUDE_T: $PARKED_ROW"
+# The sidebar lists the parked agent from the pairs the chat toggle shares and the terminal's status in terminals(): the
+# same function the sidebar runs, on what the window gives a mod now, must list it once, on its chat pane.
+wait_for "the chat toggle to share Claude Code's chat pane" 15 probe_holds "Array.isArray(d.chatPanes) && d.chatPanes.some(p => p[1] === \"$CLAUDE_T\")"
+SIDEBAR_ROWS=$(grep '"what":"state"' "$PROBE_LOG" | tail -1 | node --input-type=module -e '
+import { readFileSync } from "node:fs";
+const { withChatAgents } = await import(process.argv[1]);
+const d = JSON.parse(readFileSync(0, "utf8"));
+const rows = withChatAgents(d.agents, d.terminals, d.panes, d.spaces, d.chatPanes).filter(a => a.address === process.argv[2]);
+console.log(JSON.stringify(rows.map(a => ({ address: a.address, pane: a.pane, status: a.status, chat: a.chat ?? false }))));
+' "$COPY/mods/workspaces/lib.js" "$CLAUDE_T")
+echo "sidebar agents for the parked terminal $CLAUDE_T: $SIDEBAR_ROWS"
+if [ "$(node -e 'const r = JSON.parse(process.argv[1]); console.log(r.length === 1 && r[0].pane === process.argv[2] && r[0].chat === true && ["working", "blocked", "done", "idle"].includes(r[0].status))' "$SIDEBAR_ROWS" "$CLAUDE_CHAT_PANE")" != true ]; then
+  echo "the sidebar does not list the parked terminal $CLAUDE_T once, on its chat pane $CLAUDE_CHAT_PANE: $SIDEBAR_ROWS" >&2
+  exit 1
+fi
+echo "sidebar card: the parked terminal $CLAUDE_T keeps its card, on its chat pane $CLAUDE_CHAT_PANE"
 shot sidebar-parked
 PARKED_PANE=$(probe_now "(d.agents.find(a => a.address === \"$CLAUDE_T\") || {}).pane || \"\"")
 if [ -z "$PARKED_PANE" ]; then
