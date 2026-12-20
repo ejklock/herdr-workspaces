@@ -268,8 +268,8 @@ export type ComposerView = { terminal(): string | undefined; shown(): Shown | un
  * The one composer every chat pane shares, so what a terminal keeps (its draft, files, shell mode, queue) outlives the
  * pane that showed it: a pane closes when the person switches the pane back to the terminal, and opens again later.
  * The panes that are open tell it who they are, so it asks each to redraw when something changed, and each open pane's
- * own timer gives it the agents' statuses (see `watch`), so a queued message goes out when its turn has ended and a chat
- * pane is open; with none open it waits for the next pane to open.
+ * own timer, or that of the hidden host copy the layout holds, gives it the agents' statuses (see `watch`), so a queued
+ * message goes out when its turn has ended, with every chat pane closed too.
  */
 export class SharedComposer {
   /** The composer itself, whose card, draft and queue every pane reads and changes. */

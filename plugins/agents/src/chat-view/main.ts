@@ -19,6 +19,7 @@ import { fieldPlaceholder, SharedComposer, type Composer, type QueuedRow, type S
 import { drawPending, drawQueued, drawTurn, CONTENT_WIDTH, SPACE, type DrawEnv, type ImageEnv } from "./draw.ts";
 import { cleanImageCache, ImageStore, imageKey, type ImageSource } from "./images.ts";
 import { LaterActions, startLooking, type LookTask, type Observed } from "./looks.ts";
+import { isHostCopy } from "./host.ts";
 import { localMachines } from "./machines.ts";
 import { sessionKey, type PendingMessage, type Shown } from "./pending.ts";
 import { ConversationRows, Disclosure } from "./rows.ts";
@@ -90,8 +91,8 @@ let localHere: ReadonlySet<string> | undefined;
 let shared: SharedComposer | undefined;
 
 /**
- * The shared composer's waits (a note taken off the card, the reads of a prompt after a key), kept until an open pane's
- * own timer runs them: no timer of the shared composer belongs to a pane that may close before it ticks.
+ * The shared composer's waits (a note taken off the card, the reads of a prompt after a key), kept until an open copy's
+ * own timer, a pane's or the host copy's, runs them: no timer of the shared composer belongs to a pane that may close before it ticks.
  */
 const later = new LaterActions(() => Date.now());
 
@@ -175,7 +176,7 @@ export default class ChatView extends View {
   private composer: Composer | undefined;
   /** Takes this pane off the shared composer's list of open panes. */
   private leaveComposer: (() => void) | undefined;
-  /** This pane's own look at the agents for the messages queued behind a turn; its timer ends with the pane. */
+  /** This copy's own look at the agents for the messages queued behind a turn; its timer ends with the copy. */
   private looking: LookTask | undefined;
   /** What the slash and the at sign complete, and whether the menu is open. */
   private menu: CompletionMenu | undefined;
@@ -212,8 +213,16 @@ export default class ChatView extends View {
   /** Whether the cache was cleaned: once for this chat view, when it first shows a conversation that can hold images. */
   private cacheCleaned = false;
 
+  /** Whether this copy is the hidden one in the layout, which only looks at the queue and draws nothing. */
+  private host = false;
+
   override init(_props: unknown, cx: AsyncContext): void {
     this.asyncContext = cx;
+    this.host = isHostCopy(props());
+    if (this.host) {
+      this.lookAtQueue(cx);
+      return;
+    }
     // A pane split off with a mod hands its props to props(), not to init.
     const named: unknown = props()?.terminal;
     this.terminal = typeof named === "string" && named !== "" ? named : undefined;
@@ -223,7 +232,7 @@ export default class ChatView extends View {
     const composers = sharedComposer();
     this.composer = composers.composer;
     this.leaveComposer = composers.open({ terminal: () => this.targetTerminal(), shown: () => this.shownNow(), changed: () => this.cardChanged(cx) });
-    this.looking = startLooking({ every: (milliseconds, tick) => cx.timer.every(milliseconds, () => tick()), terminals: observedTerminals, shared: composers, later, report: error => void notify({ title: "The chat view could not look at the agents", body: error instanceof Error ? error.message : String(error), level: "error" }) });
+    this.lookAtQueue(cx);
     const clock = { now: () => Date.now(), sleep: (milliseconds: number) => cx.sleep(milliseconds) };
     const runners = createHelperRunners({ exec, hc, appHome, readTextFile });
     this.runners = runners;
@@ -257,6 +266,11 @@ export default class ChatView extends View {
       this.watchPending(cx);
       this.watchPlaceholder(cx);
     });
+  }
+
+  /** Starts this copy's own look at the agents for the messages queued behind a turn, on the shared composer and the shared waits. */
+  private lookAtQueue(cx: AsyncContext): void {
+    this.looking = startLooking({ every: (milliseconds, tick) => cx.timer.every(milliseconds, () => tick()), terminals: observedTerminals, shared: sharedComposer(), later, report: error => void notify({ title: "The chat view could not look at the agents", body: error instanceof Error ? error.message : String(error), level: "error" }) });
   }
 
   /** Takes the branch from the pane that shows the terminal, when one does; a parked terminal keeps the branch read last. */
@@ -718,6 +732,7 @@ export default class ChatView extends View {
   }
 
   render(): Element {
+    if (this.host) return div().id("chat-host").size_full();
     const palette = new Palette(theme());
     this.readBranch();
     const live = liveTerminals();

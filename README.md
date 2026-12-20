@@ -81,7 +81,7 @@ stays untouched (the layout then goes back to Herdr's `files` and `changes`), wh
 
 ### Agents
 
-`bin/install --without agents <app home>` builds and copies none of the agents plugin's mods, leaves any `chat`, `chat-view` or `usage` copy already in the app home untouched, and writes a layout without the chat button block and the usage block (the layout has no chat view block: the chat button splits the chat view into a tab as a pane). The agents plugin adds the chat and the usage mods.
+`bin/install --without agents <app home>` builds and copies none of the agents plugin's mods, leaves any `chat`, `chat-view` or `usage` copy already in the app home untouched, and writes a layout without the chat button block, the usage block and the chat host block (the chat host is a hidden zero-size copy of the chat view that sends a queued message at the end of the agent's turn when no chat pane is open; the chat panes themselves have no block: the chat button splits the chat view into a tab as a pane). The agents plugin adds the chat and the usage mods.
 
 #### Chat
 

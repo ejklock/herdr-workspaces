@@ -28,11 +28,15 @@
 # lists the config root's projects folder twice a second while it runs, and logs where Claude Code wrote each sub-agent's
 # conversation, how the parent's transcript names it and how its file grows, to $AGENTS_OUT/subagents/proof.log
 # (subagent-proof.sh).
-# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|sidebar|commands-probe|composer|subagents>
+# `host-probe` starts no Claude Code: it adds a zero-size layout block that names a probe mod with a prop to a scratch copy of
+# this checkout's Workspaces layout, and tries, in Herdr, whether that block's copy runs its view and its own timer with no
+# pane of the mod open, whether two pane copies of the mod and that copy share module state and `localStorage`, and whether
+# the block takes visible space, and logs the answers and shots to $AGENTS_OUT/host-probe (host-probe.sh).
+# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents>
 set -eu
 case ${1:-} in
-  claude|pi|opencode|herdr|pane|send|image|effect|sidebar|commands-probe|composer|subagents) mode=$1 ;;
-  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|sidebar|commands-probe|composer|subagents>" >&2; exit 2 ;;
+  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents) mode=$1 ;;
+  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents>" >&2; exit 2 ;;
 esac
 DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$DIR/../.." && pwd)
@@ -73,6 +77,8 @@ elif [ "$mode" = image ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/image-proof.sh || status=$?
 elif [ "$mode" = effect ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/effect-proof.sh || status=$?
+elif [ "$mode" = host-probe ]; then
+  docker exec "$NAME" dbus-run-session -- bash /agents/host-probe.sh || status=$?
 elif [ "$mode" = sidebar ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/sidebar-proof.sh || status=$?
 elif [ "$mode" = composer ]; then

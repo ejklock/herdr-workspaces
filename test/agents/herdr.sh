@@ -39,7 +39,8 @@
 # reaches the transcript during the turn (as the queue operation Claude Code records for it), and the queued one arrives as
 # one user line after it once the turn ended, with its row gone. A message queued on another held turn must be listed again
 # when the chat pane is turned back to the terminal and on again (card-queued-reopened.png), and with the pane turned back to
-# the terminal it must arrive as one user line when `hc send` ends that turn, and its row must be gone when the chat is on. Before that it has Claude Code read a picture of flat colours (/work/picture.png)
+# the terminal it must arrive once as one user line within 15 s of the end of that turn, which `hc send` brings about, and its
+# row must be gone when the chat is on again. Before that it has Claude Code read a picture of flat colours (/work/picture.png)
 # through the fake model's Read tool, and fails unless the chat draws the result as a thumbnail, a click opens it larger in
 # place and a second click closes it (images-thumbnail.png, images-open.png, images-closed.png). Last it restarts the app
 # and logs what it restores of a chat pane, which fails nothing.
@@ -1753,14 +1754,15 @@ echo "chat: the queued row is gone once its message was sent"
 wait_for "Claude Code's replies to both messages" 120 reply_count_above "$SECOND" $((REPLIES_BEFORE + 1))
 wait_for "Claude Code's prompt to be free after the queue was sent" 20 prompt_is "$CLAUDE_T" '{"kind":"empty"}' || { echo "the prompt of $CLAUDE_T is not free after the queue was sent: $(prompt_reading "$CLAUDE_T")" >&2; exit 1; }
 
-# A queued message outlives the chat pane, and goes out when a chat pane is open. The message is queued and the pane is
-# turned back to the terminal at once, with no wait between (the pane closes while its card is still changing), and turned
-# on again while the turn runs, which must list the row again; then it is turned back to the terminal, the turn is ended
-# from outside with `hc send`, and the message must not be sent in the 10 s while no chat pane is open. It is sent once
-# the chat pane is opened again, within 15 s.
+# A queued message outlives the chat pane, and goes out when the turn ends even with every chat pane closed, through the
+# hidden host copy of the chat view the Workspaces layout holds. The message is queued and the pane is turned back to the
+# terminal at once, with no wait between (the pane closes while its card is still changing), and turned on again while the
+# turn runs, which must list the row again; then it is turned back to the terminal, the turn is ended from outside with
+# `hc send`, and the message must arrive as one user line within 15 s of the turn's end with no chat pane open, and fails
+# if it comes only once a chat pane is opened again. The chat pane is then opened again: its row must be gone, and the
+# message must have been sent once.
 AWAY_TEXT="Queued, then the pane went back to the terminal."
-CLOSED_WATCH=10
-REOPEN_WITHIN=15
+CLOSED_WITHIN=15
 ENDING_TEXT="Sent with hc send to end the held turn."
 xdotool type --delay 40 -- "$HELD_PROMPT"
 xdotool key Return
@@ -1778,23 +1780,15 @@ if grep -qF -- "$AWAY_TEXT" "$SECOND"; then
   echo "the transcript holds the queued message before the turn ended: line $(text_line "$SECOND" "$AWAY_TEXT")" >&2
   exit 1
 fi
+wait_for "every chat pane to be closed before the held turn is ended" 15 probe_holds '!d.panes.some(p => p.mod === "chat-view")' || { echo "a chat pane is still open, so the queued message could be sent by it and not by the host copy" >&2; exit 1; }
 hc send "$CLAUDE_T" -- "$ENDING_TEXT" > /dev/null
 wait_for "Claude Code's transcript to hold the message that ended the held turn" 60 grep -qF -- "$ENDING_TEXT" "$SECOND" || { echo "the transcript holds no line with the message that ended the held turn" >&2; exit 1; }
-CLOSED_UNTIL=$((SECONDS + CLOSED_WATCH))
-while [ "$SECONDS" -lt "$CLOSED_UNTIL" ]; do
-  if grep -qF -- "$AWAY_TEXT" "$SECOND"; then
-    echo "the queued message was sent while no chat pane was open: line $(text_line "$SECOND" "$AWAY_TEXT")" >&2
-    exit 1
-  fi
-  sleep 1
-done
-echo "transcript: the queued message was not sent in the $CLOSED_WATCH s after the turn ended, with no chat pane open"
-chat_on
-if ! wait_for "Claude Code's transcript to hold the queued message as one user line once the chat pane opened" "$REOPEN_WITHIN" user_message_count_is "$SECOND" "$AWAY_TEXT" 1; then
-  echo "the transcript's user lines were: $(user_texts "$SECOND")" >&2
+if ! wait_for "Claude Code's transcript to hold the queued message as one user line with every chat pane closed" "$CLOSED_WITHIN" user_message_count_is "$SECOND" "$AWAY_TEXT" 1; then
+  echo "the queued message did not arrive within $CLOSED_WITHIN s of the turn's end with every chat pane closed; the transcript's user lines were: $(user_texts "$SECOND")" >&2
   exit 1
 fi
-echo "transcript: within $REOPEN_WITHIN s of opening the chat pane the queued message arrived as one user line, in line $(text_line "$SECOND" "$AWAY_TEXT")"
+echo "transcript: within $CLOSED_WITHIN s of the turn's end, with every chat pane closed, the queued message arrived as one user line, in line $(text_line "$SECOND" "$AWAY_TEXT")"
+chat_on
 wait_for "the queued row to go from the reopened card" 30 queued_row_gone || { echo "the reopened card still lists the queued message after it was sent" >&2; exit 1; }
 echo "chat: the queued row is gone once its message was sent"
 sleep 5
