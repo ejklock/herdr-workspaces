@@ -161,7 +161,7 @@ Herdr warns installers about mods that reach the network, run programs or read f
 
 ## Requirements
 
-- The Herdr app, built and checked on `herdr-app` 0.1.10 (the shipped mods and layout it derives from are 0.1.9).
+- The Herdr app 0.1.21 or later: the chat view reads the layout's Settings > Look options with `layoutOptions()`, which older versions lack, and its build checks against the `herdr.d.ts` the app writes into its home. The end-to-end harness runs `herdr-app` 0.1.21; the shipped mods and layout the Workspaces mod derives from are 0.1.9.
 - `git` on the machine of each space, for the branch marks.
 - `hc` to attach other cores as machines (optional).
 
