@@ -45,7 +45,7 @@ const SWEEP_WIDTH = 56;
 const CARD_INSET = 38;
 const sweep = () => ({ from: 0, to: Math.max(0, (shared("sidebar.width") ?? 268) - CARD_INSET - SWEEP_WIDTH), period: 1600, easing: "ease-in-out" });
 // The orb's width, in px, and the turn of a working agent's ring, in ms.
-const ORB = 30;
+const ORB = 24;
 const RING_TURN = 1100;
 const SECTION = { 4: "Needs you", 3: "Done", 2: "Working", 1: "Idle" };
 const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working" };
