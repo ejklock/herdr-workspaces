@@ -66,6 +66,16 @@ export const LIST_BINDINGS: readonly { keystroke: string; action: string; contex
   context: `${LIST_CONTEXT} > Input`,
 }));
 
+/** The key context a sub-agent's view takes in place of the pane, where no field is drawn and the view takes the list's keys. */
+export const LIST_PANE_CONTEXT = "ChatSubAgentPane";
+
+/** The key bindings that route the list's keys in a sub-agent's view in place of the pane, to the same actions as the field's. */
+export const LIST_PANE_BINDINGS: readonly { keystroke: string; action: string; context: string }[] = (Object.keys(LIST_ACTIONS) as ListKey[]).map(key => ({
+  keystroke: key,
+  action: LIST_ACTIONS[key],
+  context: LIST_PANE_CONTEXT,
+}));
+
 /**
  * The key context the field's wrapper always takes, which Cmd+Enter (Ctrl+Enter off macOS) is bound to, so the
  * keystroke reaches the card before the text field inserts a line.

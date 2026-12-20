@@ -76,6 +76,7 @@ Settings > Look lists the layout's own options under "Workspaces options":
 | --- | --- |
 | Conversation look | Terminal (default), as the agent's terminal draws it; Cards, in rounded cards |
 | Chat width | Small (600 px), Medium (default, 760 px), Full (the pane's width) |
+| Sub-agents | In the chat (default), above the input card; In place of the pane, with no input card and the list at the foot |
 | Agent cards | Orb and live line (default); Activity cards. The card style row of the sidebar's Agents menu opens Settings > Look here |
 
 The installer never writes `keys.json`. Two bindings worth adding:

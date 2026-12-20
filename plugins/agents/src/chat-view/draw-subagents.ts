@@ -34,6 +34,7 @@ const SPIN_MS = 900;
 const UNDER_INDENT = 15;
 const FAILED_WORDS = "The sub-agent stopped with an error";
 const LIST_HINT = "↑↓ choose · Esc back to main";
+const FOOT_NOTICE = "Sub-agents take no messages. ‹ main or Esc gives the agent's chat back.";
 
 /** What the drawing of the sub-agents asks of the view. */
 export type SubAgentEnv = {
@@ -193,6 +194,24 @@ export type SubAgentHeaderEnv = {
   /** Undefined in a pane that shows only the sub-agent. */
   openInPane: ((cx: Context) => void) | undefined;
 };
+
+/**
+ * The foot of a sub-agent's view in place of the pane, which has no input card: a line under a rule saying a sub-agent
+ * takes no messages and how to go back, then the list.
+ *
+ * @param {SubAgentEnv} env - What the drawing asks of the view.
+ * @param {readonly SubAgent[]} agents - The sub-agents the main conversation names, in order.
+ * @param {string} chosen - The call id of the sub-agent shown.
+ * @param {string | undefined} highlighted - The key of the list's highlighted entry; undefined while none is.
+ * @returns {Element[]} The foot, or nothing while the conversation names no sub-agent.
+ */
+export function drawSubAgentFoot(env: SubAgentEnv, agents: readonly SubAgent[], chosen: string, highlighted: string | undefined): Element[] {
+  const list = drawSubAgentList(env, agents, chosen, highlighted);
+  if (list.length === 0) return [];
+  const notice = h_flex().w_full().justify_center().px(16).pt(12).pb(8)
+    .child(div().w_full().max_w(env.width).px(12).child(text(env, FOOT_NOTICE, "muted")));
+  return [v_flex().id("sub-agent-foot").w_full().flex_shrink_0().border_t(1).border_color(env.palette.get("border")).child(notice).children(list)];
+}
 
 /** The header of a sub-agent's view: "‹ main / <type>", its task, its state and stats, and Open in pane. */
 export function drawSubAgentHeader(env: SubAgentEnv, actions: SubAgentHeaderEnv, agent: SubAgent, height: number): Element {
