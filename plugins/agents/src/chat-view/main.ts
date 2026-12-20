@@ -4,7 +4,7 @@
 import { View, div, svg } from "gpui-kit";
 import type { Context, AsyncContext, Element, FocusHandle } from "gpui-kit";
 import { ScrollHandle, TextareaState, v_flex, h_flex } from "gpui-base";
-import { agents, appHome, exec, hc, knownAgents, notify, panes, pickFiles, props, readTextFile, run, settings, terminals, theme, window, writeTextFile } from "herdr";
+import { agents, appHome, exec, hc, knownAgents, layoutOptions, notify, panes, pickFiles, props, readTextFile, run, settings, terminals, theme, window, writeTextFile } from "herdr";
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, PULSE } from "../look/motion.ts";
 import { Palette } from "../look/palette.ts";
 import { createHelperRunners, type HelperRunners } from "../helper/runner.ts";
@@ -17,6 +17,7 @@ import { drawCard, FIELD_MAX_ROWS, MENU_BINDINGS, sendOtherBinding } from "./car
 import { CompletionMenu, type MenuKey, type MenuPress, type ReadTicket } from "./completion-menu.ts";
 import { fieldPlaceholder, SharedComposer, type Composer, type QueuedRow, type SendMode } from "./composer.ts";
 import { drawPending, drawQueued, drawTurn, CONTENT_WIDTH, SPACE, type DrawEnv, type ImageEnv } from "./draw.ts";
+import { conversationLook } from "./conversation-look.ts";
 import { cleanImageCache, ImageStore, imageKey, type ImageSource } from "./images.ts";
 import { LaterActions, startLooking, type LookTask, type Observed } from "./looks.ts";
 import { isHostCopy } from "./host.ts";
@@ -786,6 +787,8 @@ export default class ChatView extends View {
   private conversation(view: Extract<SessionState, { kind: "conversation" }>, chat: ChatState, palette: Palette): Element {
     const env: DrawEnv = {
       palette,
+      // Read while drawing, so Herdr draws the chat again when the person changes the look in Settings > Look.
+      look: conversationLook(layoutOptions()),
       mono: String(settings()["font_family"] ?? ""),
       disclosure: this.disclosure,
       mounted: this.mounted,

@@ -36,6 +36,19 @@ function withoutMods(text, mods) {
   return `${JSON.stringify(prune(JSON.parse(text)), null, 2)}\n`;
 }
 
+// The Settings > Look options of the layout that only the agents plugin's mods read.
+const agentOptions = ["conversation_look"];
+
+// The layout as an install without the agents plugin writes it: no block of its mods, none of its options, and no
+// options object left empty.
+function withoutAgents(text) {
+  const layout = JSON.parse(withoutMods(text, agentMods));
+  const options = Object.fromEntries(Object.entries(layout.options ?? {}).filter(([key]) => !agentOptions.includes(key)));
+  const { options: _dropped, ...rest } = layout;
+  const pruned = Object.keys(options).length === 0 ? rest : { ...layout, options };
+  return `${JSON.stringify(pruned, null, 2)}\n`;
+}
+
 // The layout text as a full install writes it: the sidebar's Files, Changes and Search blocks on the editor's mods.
 const withEditorMods = text => text.replace('"mod": "files"', '"mod": "editor-files"').replace('"mod": "changes"', '"mod": "editor-changes"').replace('"mod": "search"', '"mod": "editor-search"');
 
@@ -655,7 +668,7 @@ test("without agents builds nothing of the agents plugin, copies no chat, chat-v
   assert.ok(!existsSync(join(stub.agents, "build-ran")));
   assert.ok(existsSync(join(stub.plugin, "build-ran")));
   assert.deepEqual(readdirSync(join(home, "mods")).sort(), ["editor", "editor-changes", "editor-diff", "editor-files", "editor-search", "workspaces"]);
-  assert.equal(installedLayout(home), withEditorMods(withoutMods(repoLayout, agentMods)));
+  assert.equal(installedLayout(home), withEditorMods(withoutAgents(repoLayout)));
   assert.equal(nodeById(installedLayout(home), "chat-button"), undefined);
   assert.equal(nodeById(installedLayout(home), "usage"), undefined);
   assert.deepEqual(nodeById(installedLayout(home), "tab-bar").children.map(child => child.id), ["tabs"]);
@@ -673,13 +686,43 @@ test("without agents the installed layout has no chat host, chat or usage block 
   assert.doesNotMatch(text, /"role": "host"/);
 });
 
+test("a full install offers the conversation's look in Settings > Look: Terminal by default, or Cards", () => {
+  const home = freshHome();
+  const run = install(home, { installScript: stubRepo().script });
+  assert.equal(run.status, 0, run.stderr);
+  const option = JSON.parse(installedLayout(home)).options?.conversation_look;
+  assert.equal(option?.kind, "choice");
+  assert.equal(option?.label, "Conversation look");
+  assert.equal(option?.default, "terminal");
+  assert.deepEqual(option?.choices.map(choice => [choice.value, choice.label]), [["terminal", "Terminal"], ["cards", "Cards"]]);
+});
+
+test("without agents the installed layout offers no conversation look, which nothing would read, and keeps no empty options", () => {
+  const home = freshHome();
+  const run = install(home, { args: ["--without", "agents"], installScript: stubRepo().script });
+  assert.equal(run.status, 0, run.stderr);
+  const layout = JSON.parse(installedLayout(home));
+  assert.equal(layout.options?.conversation_look, undefined);
+  assert.equal(layout.options, undefined);
+});
+
+test("without agents a layout whose last option is the conversation look drops it with the comma before it, so the layout stays valid JSON", () => {
+  const home = freshHome();
+  const layout = JSON.parse(repoLayout);
+  const reordered = { ...layout, options: { compact: { kind: "switch", label: "Compact", default: false }, ...layout.options } };
+  const run = install(home, { args: ["--without", "agents"], installScript: stubRepo({ layoutText: `${JSON.stringify(reordered, null, 2)}\n` }).script });
+  assert.equal(run.status, 0, run.stderr);
+  const installed = JSON.parse(installedLayout(home));
+  assert.deepEqual(Object.keys(installed.options), ["compact"]);
+});
+
 test("without editor and without agents together install only the workspaces mod on the shipped layout with neither the search, the chat nor the usage blocks", () => {
   const home = freshHome();
   const stub = stubRepo();
   const run = install(home, { args: ["--without", "editor", "--without", "agents"], installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(readdirSync(join(home, "mods")), ["workspaces"]);
-  assert.equal(installedLayout(home), withoutMods(shippedLayout, agentMods));
+  assert.equal(installedLayout(home), withoutAgents(shippedLayout));
   assert.ok(!existsSync(join(stub.plugin, "build-ran")));
   assert.ok(!existsSync(join(stub.agents, "build-ran")));
 });
@@ -694,7 +737,7 @@ test("without agents leaves the chat, chat-view and usage copies of an earlier f
   assert.equal(readFileSync(join(home, "mods", "chat", "chat", "main.js"), "utf8"), "built chat/chat/main.js");
   assert.equal(readFileSync(join(home, "mods", "chat-view", "chat-view", "main.js"), "utf8"), "built chat-view/chat-view/main.js");
   assert.equal(readFileSync(join(home, "mods", "usage", "usage", "main.js"), "utf8"), "built usage/usage/main.js");
-  assert.equal(installedLayout(home), withEditorMods(withoutMods(repoLayout, agentMods)));
+  assert.equal(installedLayout(home), withEditorMods(withoutAgents(repoLayout)));
   assert.ok(!existsSync(join(stub.agents, "build-ran")));
 });
 

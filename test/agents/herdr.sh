@@ -1957,6 +1957,45 @@ open_and_check tool-views-worked 560 "$TOOLS_WORKED_Y" "the Worked row"
 # The lower group first, so that the upper one still sits where it was when it is clicked.
 open_and_check tool-views-command 560 $((TOOLS_WORKED_Y + SECOND_GROUP_BELOW)) "the command's group"
 open_and_check tool-views-open 560 $((TOOLS_WORKED_Y + FIRST_GROUP_BELOW)) "the read's group"
+# The same conversation in the cards look: the person's choice in Settings > Look is kept in the app's settings.json
+# under the layout's name, and the open chat must draw itself again in the other look without a restart, then come
+# back to the terminal's look as it was.
+use_conversation_look() {
+  node -e '
+    const fs = require("fs"), file = process.argv[1];
+    const settings = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
+    const layouts = settings.layouts ?? {};
+    fs.writeFileSync(file, JSON.stringify({ ...settings, layouts: { ...layouts, Workspaces: { ...(layouts.Workspaces ?? {}), conversation_look: process.argv[2] } } }, null, 2));
+  ' "$HERDR_APP_HOME/settings.json" "$1"
+}
+use_conversation_look cards
+sleep 1
+settled_shot "$SHOTS/tool-views-cards.png"
+echo "shot: tool-views-cards.png"
+CARDS_CHANGED=$(chat_differs "$SHOTS/tool-views-open.png" "$SHOTS/tool-views-cards.png")
+if [ "$CARDS_CHANGED" -lt "$OPENED_PIXELS" ]; then
+  echo "choosing Cards in the settings did not draw the chat again: only $CARDS_CHANGED pixels of the chat changed" >&2
+  exit 1
+fi
+echo "chat: the cards look drew the open conversation again without a restart ($CARDS_CHANGED pixels changed)"
+# The cards are taller, so the person's message, in its accent bubble, is above the view: the chat is scrolled up to it
+# for a shot, then back down to the newest row.
+for _ in $(seq 20); do xdotool click 4; sleep 0.03; done
+sleep 0.6
+settled_shot "$SHOTS/tool-views-cards-top.png"
+echo "shot: tool-views-cards-top.png"
+for _ in $(seq 20); do xdotool click 5; sleep 0.03; done
+sleep 0.6
+use_conversation_look terminal
+sleep 1
+settled_shot "$SHOTS/tool-views-terminal-again.png"
+echo "shot: tool-views-terminal-again.png"
+BACK_CHANGED=$(chat_differs "$SHOTS/tool-views-open.png" "$SHOTS/tool-views-terminal-again.png")
+if [ "$BACK_CHANGED" -ge "$OPENED_PIXELS" ]; then
+  echo "choosing Terminal again did not bring the terminal's look back: $BACK_CHANGED pixels of the chat differ from before" >&2
+  exit 1
+fi
+echo "chat: the terminal's look came back ($BACK_CHANGED pixels differ from before the switch)"
 toggle_off "$EDIT_T" "$EDIT_TAB" "$EDIT_CHAT_PANE"
 xdotool windowsize "$WINDOW" "$WINDOW_W" "$WINDOW_H"
 app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null

@@ -41,16 +41,16 @@ const MARK = "⏺";
 const RESULT_MARK = "⎿";
 
 /** A run of monospace text in the env's code font, on one line. */
-function mono(env: ToolDrawEnv, text: string, color = "foreground"): Element {
+export function mono(env: ToolDrawEnv, text: string, color = "foreground"): Element {
   const line = div().text_size(LINE_TEXT).text_color(env.palette.get(color)).whitespace_nowrap().child(text);
   return env.mono === "" ? line : line.font_family(env.mono);
 }
 
 /** Monospace text that ends in "…" when the space left is too narrow for it. */
-const clipped = (env: ToolDrawEnv, text: string, color = "foreground"): Element => mono(env, text, color).min_w(0).truncate();
+export const clipped = (env: ToolDrawEnv, text: string, color = "foreground"): Element => mono(env, text, color).min_w(0).truncate();
 
 /** "+N lines", the count after the "…" of something cut. */
-const moreLines = (count: number): string => `+${count} ${count === 1 ? "line" : "lines"}`;
+export const moreLines = (count: number): string => `+${count} ${count === 1 ? "line" : "lines"}`;
 
 /** The theme's terminal green (ANSI 2), which the agent's terminal gives the mark of a call that ran. */
 export const RAN = "ansi2";
@@ -85,9 +85,13 @@ const failure = (env: ToolDrawEnv, result: ToolResultRow | undefined): Element[]
 /**
  * "… +N lines" under the first lines of something long, pressed once to show the rest; it is gone once the rest shows.
  *
+ * @param {ToolDrawEnv} env - The colors, the code font and the rows kept open.
+ * @param {{ id: string; defaultOpen: boolean }} fold - The row that keeps whether the rest shows.
+ * @param {number} count - How many lines are hidden.
+ * @param {number} indent - How far the button sits in, in pixels.
  * @returns {Element[]} The button while the rest is hidden; nothing when there is no rest or it shows.
  */
-function showMore(env: ToolDrawEnv, fold: { id: string; defaultOpen: boolean }, count: number, indent: number): Element[] {
+export function showMore(env: ToolDrawEnv, fold: { id: string; defaultOpen: boolean }, count: number, indent: number): Element[] {
   if (count === 0 || env.disclosure.isOpen(fold)) return [];
   return [h_flex().id(`${fold.id}-toggle`).pl(indent).gap(STACK * 2).cursor_pointer().on_click((_event, cx) => env.toggle(fold, cx))
     .child(mono(env, "…", "dim"))
@@ -140,23 +144,48 @@ export function drawToolCall(env: ToolDrawEnv, row: ToolCallRow): Element {
   }
 }
 
-/** The tint of a changed line; none for a line kept as it was. */
-const tintOf = (tints: DiffTints, line: DiffLineRow): ChangeTint | undefined =>
+/**
+ * The tint of a changed line; none for a line kept as it was.
+ *
+ * @param {DiffTints} tints - The colors of added and removed lines.
+ * @param {DiffLineRow} line - The line.
+ * @returns {ChangeTint | undefined} The removed or added tint, or undefined for a kept line.
+ */
+export const tintOf = (tints: DiffTints, line: DiffLineRow): ChangeTint | undefined =>
   line.op === "remove" ? tints.removed : line.op === "add" ? tints.added : undefined;
 
-function diffLine(env: ToolDrawEnv, tints: DiffTints, line: DiffLineRow): Element {
-  const tint = tintOf(tints, line);
-  const text = (value: string): Element => {
-    const run = mono(env, value);
-    return tint === undefined ? run : run.text_color(tint.text);
-  };
-  // The last run gives way to the edge and ends in "…"; the runs before it keep their width.
+/**
+ * The colors of a change's lines, mixed from the theme's background, text and terminal red and green.
+ *
+ * @param {ToolDrawEnv} env - The colors.
+ * @returns {DiffTints} The tints of added and removed lines.
+ */
+export function editTints(env: ToolDrawEnv): DiffTints {
+  const names = ["background", "foreground", "ansi1", "ansi2"] as const;
+  return diffTints(Object.fromEntries(names.map(name => [name, env.palette.get(name)])));
+}
+
+/**
+ * A changed line's text as runs in the code font, its changed words on the tint's word color; the last run gives way
+ * to the edge and ends in "…", the runs before it keep their width.
+ *
+ * @param {ToolDrawEnv} env - The colors and the code font.
+ * @param {ChangeTint | undefined} tint - The line's tint; undefined for a kept line.
+ * @param {DiffLineRow} line - The line.
+ * @returns {Element[]} The runs, in order.
+ */
+export function lineWords(env: ToolDrawEnv, tint: ChangeTint | undefined, line: DiffLineRow): Element[] {
   const last = line.segments.length - 1;
-  const words = line.segments.map((segment, index) => {
-    const run = text(segment.text);
+  return line.segments.map((segment, index) => {
+    const run = tint === undefined ? mono(env, segment.text) : mono(env, segment.text).text_color(tint.text);
     const sized = index === last ? run.min_w(0).truncate() : run.flex_shrink_0();
     return segment.changed && tint !== undefined ? sized.bg(tint.word).rounded(WORD_RADIUS) : sized;
   });
+}
+
+function diffLine(env: ToolDrawEnv, tints: DiffTints, line: DiffLineRow): Element {
+  const tint = tintOf(tints, line);
+  const words = lineWords(env, tint, line);
   const accent = (value: string): Element => (tint === undefined ? mono(env, value, "dim") : mono(env, value).text_color(tint.accent));
   const row = h_flex().w_full().items_center().line_height(DIFF_LINE_HEIGHT)
     .child(div().w(GUTTER).flex_none().flex().justify_end().child(accent(line.number === undefined ? "" : String(line.number))))
@@ -186,8 +215,7 @@ function changeCounts(env: ToolDrawEnv, row: EditRow, tints: DiffTints): Element
  * @returns {Element} The ⏺ line over the diff; the count of the lines left out, and the error of a failed change, under it.
  */
 export function drawEdit(env: ToolDrawEnv, row: EditRow): Element {
-  const names = ["background", "foreground", "ansi1", "ansi2"] as const;
-  const tints = diffTints(Object.fromEntries(names.map(name => [name, env.palette.get(name)])));
+  const tints = editTints(env);
   const fold = { id: `${row.id}#more`, defaultOpen: false };
   const lines = hunkLines(env, tints, row.more > 0 && !env.disclosure.isOpen(fold) ? row.head : row.hunks);
   const omitted = row.omitted === 0 ? [] : [h_flex().pl(GUTTER + SIGN).child(mono(env, `… ${moreLines(row.omitted)}`, "dim"))];
