@@ -2076,6 +2076,153 @@ if [ "$BACK_CHANGED" -ge "$OPENED_PIXELS" ]; then
   exit 1
 fi
 echo "chat: the terminal's look came back ($BACK_CHANGED pixels differ from before the switch)"
+
+# --- The chat's width, chosen the way a person chooses it: Settings > Look shows it as the layout's second option, under
+# the conversation look. Small, Medium and Full are each chosen there, kept in settings.json, and must move the column's
+# left edge at once: further right at Small, further left at Full than at Medium. Then the same three in the dark theme,
+# chosen through Settings > Look > Appearance, and back to the light theme and Medium. The dialog's corner is read once,
+# in the light theme, whose dialog is white; the buttons sit at offsets from it (Herdr 0.1.21). The width's row and the
+# Appearance row below it follow the height of the option's description, so each is found by clicking down a short range
+# of rows, away from every other control, until the choice shows.
+echo "=== chat: width"
+WIDTH_ROW_TRIES="327 319 335 311 343 303 351 359"
+APPEARANCE_ROW_TRIES="596 588 604 580 612 572 620 564"
+# A spot of the dialog's own background, left under its sections, that turns dark with the theme.
+DIALOG_BACK_AT="100 450"
+DIALOG_TOP=""
+DIALOG_LEFT=""
+
+# width_saved_as <value>: true when the app's settings.json keeps that chat width for the Workspaces layout.
+width_saved_as() {
+  node -e '
+    const settings = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    process.exit(settings.layouts?.Workspaces?.chat_width === process.argv[2] ? 0 : 1);
+  ' "$HERDR_APP_HOME/settings.json" "$1"
+}
+
+# grey_at <png> <x> <y>: the grey level (0 to 255) of one pixel.
+grey_at() {
+  convert "$1" -crop "1x1+$2+$3" +repage -colorspace Gray -depth 8 txt:- 2> /dev/null | awk -F'[()]' 'NR > 1 { print int($2) }'
+}
+
+# dialog_is <dark|light>: true when the open Settings dialog is drawn in that theme.
+dialog_is() {
+  local grey
+  $H shot /tmp/dialog-theme.png > /dev/null
+  # shellcheck disable=SC2086
+  set -- "$1" $DIALOG_BACK_AT
+  grey=$(grey_at /tmp/dialog-theme.png $((DIALOG_LEFT + $2)) $((DIALOG_TOP + $3)))
+  if [ "$1" = dark ]; then [ "${grey:-255}" -lt 100 ]; else [ "${grey:-0}" -gt 200 ]; fi
+}
+
+# open_look <shot name>: opens Settings > Look and shoots it; the first time, reads the dialog's corner from that shot.
+open_look() {
+  app_do app.settings '{"section":"look"}' > /dev/null
+  wait_for "Settings > Look to open" 10 status_is 'JSON.stringify(s.overlays).includes("frame-settings")'
+  sleep 1
+  $H shot "$SHOTS/$1.png" > /dev/null
+  echo "shot: $1.png"
+  [ -n "$DIALOG_TOP" ] && return 0
+  DIALOG_TOP=$(first_white "$SHOTS/$1.png" "1x$TALL_H+$((WINDOW_W / 2))+0" y)
+  [ -n "$DIALOG_TOP" ] || { echo "no Settings dialog in $1.png" >&2; exit 1; }
+  DIALOG_LEFT=$(first_white "$SHOTS/$1.png" "${WINDOW_W}x1+0+$((DIALOG_TOP + 20))" x)
+}
+
+# close_look: closes the Settings dialog and puts the pointer back over the chat.
+close_look() {
+  app_do overlay.close > /dev/null
+  status_is 's.overlays.length === 0' || { sleep 1; xdotool key Escape; }
+  wait_for "Settings to close" 10 status_is 's.overlays.length === 0'
+  at_chat $((WINDOW_W - 30)) $((TALL_H / 2))
+}
+
+# click_down <x> <rows> <what> <check...>: clicks at the x offset from the dialog's corner on each row offset in turn until
+# the check holds; prints the row that worked, or fails naming what it could not choose.
+click_down() {
+  local x=$1 rows=$2 what=$3 row
+  shift 3
+  for row in $rows; do
+    at_chat $((DIALOG_LEFT + x)) $((DIALOG_TOP + row))
+    xdotool click 1
+    sleep 0.3
+    if wait_for "$what" 2 "$@" 2> /dev/null; then
+      echo "$row"
+      return 0
+    fi
+  done
+  echo "no click at x $((DIALOG_LEFT + x)) on rows $rows below $DIALOG_TOP in Settings > Look chose $what" >&2
+  return 1
+}
+
+# choose_chat_width <small|medium|full> <shot name>: chooses the width in Settings > Look and shoots the dialog chosen.
+choose_chat_width() {
+  local x
+  # The buttons' centres, right-aligned in the option's row: Small, Medium, Full.
+  case $1 in small) x=672 ;; medium) x=742 ;; *) x=806 ;; esac
+  open_look "$2"
+  WIDTH_ROW_TRIES=$(click_down "$x" "$WIDTH_ROW_TRIES" "the $1 chat width" width_saved_as "$1") || exit 1
+  sleep 0.5
+  $H shot "$SHOTS/$2-chosen.png" > /dev/null
+  echo "shot: $2-chosen.png (the width's buttons at row $WIDTH_ROW_TRIES below the dialog's top)"
+  close_look
+}
+
+# choose_appearance <Dark|Light> <shot name>: chooses the theme in Settings > Look > Appearance.
+choose_appearance() {
+  local x
+  # The buttons' centres in the Appearance row: System, Light, Dark.
+  case $1 in Light) x=748 ;; *) x=804 ;; esac
+  open_look "$2"
+  APPEARANCE_ROW_TRIES=$(click_down "$x" "$APPEARANCE_ROW_TRIES" "the $1 appearance" dialog_is "$(echo "$1" | tr 'DL' 'dl')") || exit 1
+  sleep 0.5
+  $H shot "$SHOTS/$2-chosen.png" > /dev/null
+  echo "shot: $2-chosen.png (Appearance at row $APPEARANCE_ROW_TRIES below the dialog's top)"
+  close_look
+}
+
+# column_left <png>: the leftmost x of the chat's ink between its header and its input card, in the light theme.
+column_left() {
+  local width=$((WINDOW_W - 30 - 285)) height=$((TALL_H - 360))
+  convert "$1" -crop "${width}x$height+285+140" +repage -colorspace Gray -threshold 55% -negate -scale "${width}x1!" -threshold 0 -depth 8 txt:- 2> /dev/null |
+    awk -F'[,:]' 'NR > 1 && /#F+ / { print $1 + 285; exit }'
+}
+
+# width_shot <name>: a settled shot of the chat at the width chosen.
+width_shot() {
+  sleep 1
+  settled_shot "$SHOTS/$1.png"
+  echo "shot: $1.png"
+}
+
+width_shot chat-width-medium
+choose_chat_width small settings-width-small
+width_shot chat-width-small
+choose_chat_width full settings-width-full
+width_shot chat-width-full
+MEDIUM_LEFT=$(column_left "$SHOTS/chat-width-medium.png")
+SMALL_LEFT=$(column_left "$SHOTS/chat-width-small.png")
+FULL_LEFT=$(column_left "$SHOTS/chat-width-full.png")
+if [ -z "$MEDIUM_LEFT" ] || [ -z "$SMALL_LEFT" ] || [ -z "$FULL_LEFT" ] ||
+  [ "$SMALL_LEFT" -le "$MEDIUM_LEFT" ] || [ "$FULL_LEFT" -ge "$MEDIUM_LEFT" ]; then
+  echo "the chat's column did not follow the width: its left edge at x ${SMALL_LEFT:-none} small, ${MEDIUM_LEFT:-none} medium, ${FULL_LEFT:-none} full" >&2
+  exit 1
+fi
+echo "chat: the column's left edge follows the width at once: x $SMALL_LEFT small, $MEDIUM_LEFT medium, $FULL_LEFT full"
+choose_appearance Dark settings-appearance-dark
+width_shot chat-width-full-dark
+choose_chat_width small settings-width-small-dark
+width_shot chat-width-small-dark
+choose_chat_width medium settings-width-medium-dark
+width_shot chat-width-medium-dark
+SMALL_DARK_CHANGED=$(chat_differs "$SHOTS/chat-width-medium-dark.png" "$SHOTS/chat-width-small-dark.png")
+FULL_DARK_CHANGED=$(chat_differs "$SHOTS/chat-width-medium-dark.png" "$SHOTS/chat-width-full-dark.png")
+if [ "$SMALL_DARK_CHANGED" -lt "$OPENED_PIXELS" ] || [ "$FULL_DARK_CHANGED" -lt "$OPENED_PIXELS" ]; then
+  echo "in the dark theme the chat did not follow the width: $SMALL_DARK_CHANGED pixels differ small to medium, $FULL_DARK_CHANGED full to medium" >&2
+  exit 1
+fi
+echo "chat: the dark theme's chat follows the width ($SMALL_DARK_CHANGED pixels differ small to medium, $FULL_DARK_CHANGED full to medium)"
+choose_appearance Light settings-appearance-light
+width_shot chat-width-medium-light-again
 toggle_off "$EDIT_T" "$EDIT_TAB" "$EDIT_CHAT_PANE"
 xdotool windowsize "$WINDOW" "$WINDOW_W" "$WINDOW_H"
 app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null

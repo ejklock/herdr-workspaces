@@ -14,6 +14,7 @@ import type { Context, Element } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import { PULSE } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
+import type { ColumnWidth } from "./chat-width.ts";
 import type { ConversationLook } from "./conversation-look.ts";
 import type { SubAgent, SubAgentState } from "../port/conversation.ts";
 import type { SubAgentRow } from "./rows.ts";
@@ -28,7 +29,6 @@ const ICON = 13;
 const ROW_RADIUS = 10;
 const LIST_RADIUS = 12;
 const SPIN_MS = 900;
-const CONTENT_WIDTH = 760;
 /** How far the line under a row's name sits in, under its type. */
 const UNDER_INDENT = 15;
 const FAILED_WORDS = "The sub-agent stopped with an error";
@@ -37,6 +37,8 @@ const LIST_HINT = "↑↓ choose · Esc back to main";
 /** What the drawing of the sub-agents asks of the view. */
 export type SubAgentEnv = {
   palette: Palette;
+  /** The conversation column's width the person chose, which the list, the prompt card and the working footer keep. */
+  width: ColumnWidth;
   /** The look the person chose for the conversation: flat lines in the terminal's, bordered cards in the cards look. */
   look: ConversationLook;
   /** The font for code; empty for the app's own. */
@@ -172,7 +174,7 @@ export function drawSubAgentList(env: SubAgentEnv, agents: readonly SubAgent[], 
       stats(env, id, agent, live),
     ], cx => env.choose(agent.callId, cx));
   });
-  const panel = v_flex().w_full().max_w(CONTENT_WIDTH).gap(2);
+  const panel = v_flex().w_full().max_w(env.width).gap(2);
   const framed = flat(env) ? panel.px(4) : panel.p(4).rounded(LIST_RADIUS).border(1).border_color(env.palette.get("border")).bg(env.palette.get("raised"));
   return [h_flex().id("sub-agent-list").w_full().flex_shrink_0().justify_center().px(16).pb(12).child(
     framed
@@ -222,7 +224,7 @@ export function drawSubAgentHeader(env: SubAgentEnv, actions: SubAgentHeaderEnv,
 
 /** The prompt the main agent gave the sub-agent, on a dashed card over its conversation. */
 export function drawPromptCard(env: SubAgentEnv, prompt: string): Element {
-  return v_flex().id("sub-agent-prompt").w_full().max_w(CONTENT_WIDTH).gap(6).px(14).py(10).rounded(LIST_RADIUS)
+  return v_flex().id("sub-agent-prompt").w_full().max_w(env.width).gap(6).px(14).py(10).rounded(LIST_RADIUS)
     .border(1).border_dashed().border_color(env.palette.get("border"))
     .child(text(env, "Prompt from main", "dim", SMALL_TEXT))
     .child(div().text_size(14).text_color(env.palette.get("foreground")).child(prompt));
@@ -233,7 +235,7 @@ export function drawWorkingFooter(env: SubAgentEnv, agent: SubAgent): Element[] 
   if (agent.state !== "running") return [];
   const live = env.live(agent.callId);
   const words = usesAndTime(toolUsesOf(agent, live), elapsedOf(agent, live, env.now));
-  return [h_flex().id("sub-agent-working").w_full().max_w(CONTENT_WIDTH).gap(8).items_center()
+  return [h_flex().id("sub-agent-working").w_full().max_w(env.width).gap(8).items_center()
     .child(stateIcon(env, "sub-agent-working-state", "running"))
     .child(text(env, "Working", "foreground"))
     .children(words === "" ? [] : [text(env, words, "muted", SMALL_TEXT)])];

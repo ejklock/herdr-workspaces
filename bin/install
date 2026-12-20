@@ -108,6 +108,7 @@ chat_anchor='"mod": "chat"'
 usage_anchor='"mod": "usage"'
 chat_host_anchor='"mod": "chat-view"'
 look_option_anchor='"conversation_look": {'
+width_option_anchor='"chat_width": {'
 
 check_one_anchor() {
   count=$(grep -cF "$1" "$source_layout" 2>/dev/null || true)
@@ -117,7 +118,7 @@ check_one_anchor() {
 }
 
 check_anchor() {
-  check_one_anchor "$anchor" && check_one_anchor "$changes_anchor" && check_one_anchor "$tabs_anchor" && check_one_anchor "$search_anchor" && check_one_anchor "$chat_anchor" && check_one_anchor "$usage_anchor" && check_one_anchor "$chat_host_anchor" && check_one_anchor "$look_option_anchor"
+  check_one_anchor "$anchor" && check_one_anchor "$changes_anchor" && check_one_anchor "$tabs_anchor" && check_one_anchor "$search_anchor" && check_one_anchor "$chat_anchor" && check_one_anchor "$usage_anchor" && check_one_anchor "$chat_host_anchor" && check_one_anchor "$look_option_anchor" && check_one_anchor "$width_option_anchor"
 }
 
 wanted() {
@@ -172,9 +173,10 @@ copy_layout() {
     if [ "${listed##*/}" = 'workspaces.json' ]; then rm -f "$earlier_layout"; break; fi
   done
   # The Search block needs the editor's mod and the chat button, usage and chat host blocks the agents plugin's, so each goes when
-  # its plugin is skipped; so does the conversation's look in Settings > Look, which only the chat reads.
+  # its plugin is skipped; so do the conversation's look and the chat's width in Settings > Look, which only the chat reads.
   cat "$source_layout" | unless "$with_editor" "$search_anchor" | unless "$with_agents" "$chat_anchor" |
     unless "$with_agents" "$usage_anchor" | unless "$with_agents" "$chat_host_anchor" | unless "$with_agents" "$look_option_anchor" 1 |
+    unless "$with_agents" "$width_option_anchor" 1 |
     sed -e "s/\"mod\": \"tabs\"/\"mod\": \"$tabs_mod\"/" \
       -e "s/\"mod\": \"files\"/\"mod\": \"$files_mod\"/" -e "s/\"mod\": \"changes\"/\"mod\": \"$changes_mod\"/" -e "s/\"mod\": \"search\"/\"mod\": \"$search_mod\"/" > "$layout_target"
   echo "copied $layout_target (Files mod: $files_mod, Changes mod: $changes_mod, Search mod: ${search_mod:-none}, Tabs mod: $tabs_mod, Chat: $([ "$with_agents" = 1 ] && echo yes || echo no), Usage: $([ "$with_agents" = 1 ] && echo yes || echo no), Chat host: $([ "$with_agents" = 1 ] && echo yes || echo no))"

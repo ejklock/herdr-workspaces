@@ -15,7 +15,7 @@ import { sizeLabel, type Attachment } from "./attachments.ts";
 import type { MenuKey, MenuRow, MenuView } from "./completion-menu.ts";
 import type { ListKey } from "./subagent-keys.ts";
 import type { Card, HeldNotice, SendMode } from "./composer.ts";
-import { CONTENT_WIDTH } from "./draw.ts";
+import type { ColumnWidth } from "./chat-width.ts";
 import { promptLine } from "./prompt-line.ts";
 import type { Status } from "./state.ts";
 
@@ -113,6 +113,8 @@ const MENU_ROW_PADDING = 10;
 /** What the view gives the drawing: the field's state, what the composer says about the terminal and what a press does. */
 export type CardEnv = {
   palette: Palette;
+  /** The column's largest width, as the conversation's, so the card lines up with it. */
+  width: ColumnWidth;
   field: TextareaState;
   card: Card;
   /** The agent's status; undefined when it reports none. */
@@ -368,7 +370,7 @@ function menuBox(env: CardEnv): Element[] {
       ? [div().id("chat-menu-message").h(MENU_ROW_HEIGHT).px(MENU_ROW_PADDING).flex().items_center().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(oneLine(menu.text))]
       : menu.rows.map((row, index) => menuRow(env, row, index, index === menu.highlighted));
   return [
-    v_flex().id("chat-menu").w_full().max_w(CONTENT_WIDTH).mb(6).p(MENU_PADDING).rounded(MENU_RADIUS)
+    v_flex().id("chat-menu").w_full().max_w(env.width).mb(6).p(MENU_PADDING).rounded(MENU_RADIUS)
       .bg(palette.get("raised")).border(1).border_color(palette.get("border")).children(content),
   ];
 }
@@ -398,7 +400,7 @@ function fieldBox(env: CardEnv): Element {
 export function drawCard(env: CardEnv): Element {
   const { palette } = env;
   return v_flex().id("chat-card").w_full().flex_shrink_0().items_center().px(CARD_PADDING + 2).pb(CARD_PADDING + 2).pt(4).children(menuBox(env)).child(
-    v_flex().id("chat-card-body").w_full().max_w(CONTENT_WIDTH).gap(8).p(CARD_PADDING).rounded(CARD_RADIUS)
+    v_flex().id("chat-card-body").w_full().max_w(env.width).gap(8).p(CARD_PADDING).rounded(CARD_RADIUS)
       .bg(palette.get("raised")).border(1).border_color(palette.get("border"))
       .on_drop(({ paths }, cx) => env.drop(paths, cx))
       .child(statusLine(env))

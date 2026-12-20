@@ -23,9 +23,7 @@ import { INDENT as RESULT_IMAGE_INDENT, RAN, TOOL_TEXT, drawEdit, drawToolCall }
 import { drawSubAgentRow, type SubAgentEnv } from "./draw-subagents.ts";
 import { accentBubble, drawCardsEdit, drawCardsToolCall, groupCard } from "./draw-cards.ts";
 import type { ConversationLook } from "./conversation-look.ts";
-
-/** The width of the conversation: a comfortable line for reading, centered in the area with the side padding it gives. */
-export const CONTENT_WIDTH = 760;
+import type { ColumnWidth } from "./chat-width.ts";
 
 /** The spacing scale every gap and padding takes from. */
 export const SPACE = { hair: 2, tight: 4, small: 8, medium: 12, large: 16, section: 24 } as const;
@@ -70,6 +68,8 @@ export type DrawEnv = {
   entering: ReadonlySet<string>;
   toggle(row: { id: string; defaultOpen: boolean }, cx: Context): void;
   measured(id: string, height: number, cx: Context): void;
+  /** The column's largest width, from the chat width the person chose in Settings > Look: pixels, or the pane's whole width. */
+  width: ColumnWidth;
   /** The width the conversation's column was measured at; the column's own largest width until it is. */
   column: number;
   columnMeasured(width: number, cx: Context): void;
@@ -170,13 +170,15 @@ export function drawPending(env: DrawEnv, message: PendingMessage): Element {
     .child(div().text_size(BODY_TEXT).text_color(env.palette.get(ink)).child(message.text))
     .children(message.files.length === 0 ? [] : [muted(env, message.files.join(", "), SMALL_TEXT).text_color(env.palette.get(ink))]);
   const sending = v_flex().items_end().gap(SPACE.hair).max_w("100%").child(bubble).child(muted(env, PENDING_LABEL, SMALL_TEXT));
-  return v_flex().id(`pending-message-${message.id}`).w_full().max_w(CONTENT_WIDTH)
+  return v_flex().id(`pending-message-${message.id}`).w_full().max_w(env.width)
     .child(h_flex().w_full().pl(BUBBLE_FREE_SIDE).justify_end().child(sending));
 }
 
 /** What the drawing of the queued messages asks of the view: the theme and what each row's buttons do. */
 export type QueueEnv = {
   palette: Palette;
+  /** The column's largest width, as the conversation's. */
+  width: ColumnWidth;
   /** Pressed on Edit: the queued message's id. */
   edit(id: number, cx: Context): void;
   /** Pressed on Remove. */
@@ -228,7 +230,7 @@ export function drawQueued(env: QueueEnv, rows: readonly QueuedRow[]): Element[]
   if (rows.length === 0) return [];
   return [
     v_flex().id("chat-queued").w_full().flex_shrink_0().items_center().px(SPACE.large + SPACE.small).pb(SPACE.small)
-      .child(v_flex().id("chat-queued-rows").w_full().max_w(CONTENT_WIDTH).max_h(QUEUE_MAX_HEIGHT).gap(SPACE.medium).overflow_y_scrollbar().children(rows.map(row => queuedRow(env, row)))),
+      .child(v_flex().id("chat-queued-rows").w_full().max_w(env.width).max_h(QUEUE_MAX_HEIGHT).gap(SPACE.medium).overflow_y_scrollbar().children(rows.map(row => queuedRow(env, row)))),
   ];
 }
 
@@ -336,7 +338,7 @@ function draw(env: DrawEnv, row: ChatRow | FoldedRow): Element {
     case "notice":
       return notice(env, row);
     case "sub-agent":
-      return drawSubAgentRow(env.subAgents ?? { palette: env.palette, look: env.look, mono: env.mono, now: Date.now(), live: () => undefined, choose: () => undefined }, row);
+      return drawSubAgentRow(env.subAgents ?? { palette: env.palette, width: env.width, look: env.look, mono: env.mono, now: Date.now(), live: () => undefined, choose: () => undefined }, row);
   }
 }
 
@@ -346,7 +348,7 @@ function draw(env: DrawEnv, row: ChatRow | FoldedRow): Element {
  */
 export function drawTurn(env: DrawEnv, turn: TurnRows): Element {
   const entering = env.entering.has(turn.id);
-  return v_flex().id(`turn-${turn.id}`).w_full().max_w(CONTENT_WIDTH).gap(SPACE.medium).relative()
+  return v_flex().id(`turn-${turn.id}`).w_full().max_w(env.width).gap(SPACE.medium).relative()
     .opacity(entering ? 0 : 1).top(entering ? ENTER_RISE : 0).transition("opacity", ENTER).transition("top", ENTER)
     .on_size_change((size, cx) => env.columnMeasured(size.width, cx))
     .children(turn.rows.map(row => draw(env, row)));
