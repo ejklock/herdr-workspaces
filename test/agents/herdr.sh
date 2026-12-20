@@ -348,12 +348,13 @@ now_ms() {
 
 # chat_area <png>: the geometry of the chat in a shot: right of the sidebar, below the pane's header and the chat's
 # header (whose status dot pulses), above the toasts that come up in the window's bottom right corner, and left of the
-# scrollbar, which shows only just after a scroll.
+# pane's right margin, where the scrollbar shows just after a scroll and the running pill floats while the agent works
+# (its time moves each second and it fades five seconds after the turn ends; running_pill_* check it on its own).
 chat_area() {
   local width height
   width=$(identify -format %w "$1")
   height=$(identify -format %h "$1")
-  echo "$((width * 75 / 100))x$((height * 70 / 100))+$((width * 22 / 100))+$((height * 15 / 100))"
+  echo "$((width * 64 / 100))x$((height * 70 / 100))+$((width * 22 / 100))+$((height * 15 / 100))"
 }
 
 # chat_differs <png> <png>: how many pixels of the chat differ between two shots (3% colour tolerance).
@@ -966,6 +967,93 @@ card_shot() {
   echo "shot: $(basename "$1")"
 }
 
+# --- The running pill. While the agent works a pill floats at the chat pane's bottom right, above the input card and
+# right of the conversation's column (Medium): a turning ring, "Working" and the turn's time; once the turn ends it says
+# Done for five seconds and fades. PILL_AREA is that corner of the 1440x900 window, where nothing else is drawn: the
+# pill changes at least PILL_PIXELS of it, and the corner without the pill differs from another such shot by at most
+# PILL_NOISE.
+PILL_AREA="175x170+1240+556"
+PILL_PIXELS=300
+PILL_NOISE=40
+
+# pill_pixels <png> <png>: how many pixels of the pill's corner differ between two shots (5% colour tolerance).
+pill_pixels() {
+  local answer
+  answer=$(compare -metric AE -fuzz 5% "$1[$PILL_AREA]" "$2[$PILL_AREA]" null: 2>&1 || true)
+  echo "${answer%%[ .]*}"
+}
+
+# running_pill_working <shot without the pill> <shot while the agent works>: the pill shows while the agent works.
+running_pill_working() {
+  local shown
+  shown=$(pill_pixels "$1" "$2")
+  if [ "$shown" -lt "$PILL_PIXELS" ]; then
+    echo "the chat drew no running pill while the agent worked: its corner differs in $shown pixels from the idle chat (at least $PILL_PIXELS)" >&2
+    exit 1
+  fi
+  echo "pill: shown while the agent works ($shown pixels of its corner differ from the idle chat, $(basename "$2"))"
+}
+
+# running_pill_done <terminal> <shot without the pill> <shot prefix>: a short turn on the terminal; the pill shows while
+# it runs, says Done once the turn ends, and is gone some five seconds later. agents() names no row for a terminal
+# parked behind its chat pane, so the shots alone tell the states apart: the Working pill moves (its ring turns, its
+# time counts), the Done pill holds still. The turn may be too short to shoot it working, which the held turn above
+# proves already.
+running_pill_done() {
+  local terminal=$1 reference=$2 prefix=$3 start now shown still=0 done_at gone_at working=no
+  local shot=/tmp/pill-now.png previous=/tmp/pill-previous.png
+  rm -f "$previous"
+  hc send "$terminal" "Say it again." > /dev/null
+  start=$(now_ms)
+  while :; do
+    sleep 0.3
+    $H shot "$shot" > /dev/null
+    now=$(now_ms)
+    shown=$(pill_pixels "$reference" "$shot")
+    if [ "$shown" -ge "$PILL_PIXELS" ] && [ -f "$previous" ]; then
+      if [ "$(pill_pixels "$previous" "$shot")" -le "$PILL_NOISE" ]; then
+        still=$((still + 1))
+        [ "$still" -eq 1 ] && done_at=$now
+      else
+        still=0
+        if [ "$working" = no ]; then
+          cp "$shot" "$SHOTS/$prefix-working.png"
+          echo "shot: $prefix-working.png"
+          working=yes
+        fi
+      fi
+    else
+      still=0
+    fi
+    [ "$still" -ge 3 ] && [ $((now - start)) -gt 1500 ] && break
+    if [ $((now - start)) -gt 60000 ]; then
+      echo "the pill never held still as Done within 60 s of the turn's send (last: $shown pixels from the chat before the turn, seen working: $working)" >&2
+      exit 1
+    fi
+    if [ "$shown" -ge "$PILL_PIXELS" ]; then cp "$shot" "$previous"; else rm -f "$previous"; fi
+  done
+  [ "$working" = yes ] && echo "pill: shown and moving while the short turn ran" || echo "pill: the short turn ended before a shot caught it working"
+  cp "$shot" "$SHOTS/$prefix-done.png"
+  echo "shot: $prefix-done.png (the pill held still over 4 shots, $shown pixels from the chat before the turn)"
+  while :; do
+    sleep 0.3
+    $H shot "$shot" > /dev/null
+    now=$(now_ms)
+    if [ "$(pill_pixels "$reference" "$shot")" -le "$PILL_NOISE" ]; then gone_at=$now; break; fi
+    if [ $((now - done_at)) -gt 12000 ]; then
+      echo "the running pill still showed $((now - done_at)) ms after the Done shot (it fades 5 s after the turn ends)" >&2
+      exit 1
+    fi
+  done
+  cp "$shot" "$SHOTS/$prefix-gone.png"
+  echo "shot: $prefix-gone.png"
+  if [ $((gone_at - done_at)) -lt 2500 ]; then
+    echo "the running pill was gone $((gone_at - done_at)) ms after the Done shot, well before its 5 s" >&2
+    exit 1
+  fi
+  echo "pill: said Done, then its corner was back as before the turn $((gone_at - done_at)) ms after the Done shot (it fades 5 s after the chat saw the turn end)"
+}
+
 # user_texts <transcript>: the text of each user line of Claude Code's transcript, as a JSON list.
 user_texts() {
   node -e '
@@ -1099,6 +1187,7 @@ if ! wait_for "the card to show Stop while the agent works" 90 card_button "Stop
   exit 1
 fi
 card_shot "$SHOTS/card-working.png"
+running_pill_working "$SHOTS/card-idle.png" "$SHOTS/card-working.png"
 timeout 90 python3 /agents/atspi.py press "Stop" 60
 if ! wait_for "Claude Code's transcript to record the interrupt" 60 grep -q 'Request interrupted by user' "$SECOND"; then
   echo "the transcript holds no interrupt after Stop was pressed" >&2
@@ -2506,6 +2595,7 @@ app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
 sleep 1.5
 settled_shot "$SHOTS/dark-claude-chat.png"
 echo "shot: dark-claude-chat.png"
+running_pill_done "$CLAUDE_T" "$SHOTS/dark-claude-chat.png" dark-pill
 choose_appearance Light settings-appearance-subagents-light-done
 sleep 1
 app_do tab.select "{\"id\":\"$SUB_TAB\"}" > /dev/null

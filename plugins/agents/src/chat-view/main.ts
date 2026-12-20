@@ -30,6 +30,8 @@ import { ScrollFollow } from "./scroll.ts";
 import { ChatSession, type SessionState } from "./session.ts";
 import { shownTerminalOf } from "./shown.ts";
 import { listKeysLive, MAIN_ENTRY, pressKeyedList, runningLabel, type ListKey } from "./subagent-keys.ts";
+import { DONE_SHOWN_MS, doneSeenAt, pillView, runningTime, type PillView } from "./running-pill.ts";
+import { drawPill } from "./draw-pill.ts";
 import { claimsOf, claimsWith, focusArrived, ownPaneAfter, sameClaims, type PaneProof } from "./own-pane.ts";
 import { pinnedStep, SUB_AGENT_MISSING } from "./pinned.ts";
 import { listedSubAgents, promptOf, viewingPlaceholder } from "./subagent-lines.ts";
@@ -255,6 +257,10 @@ export default class ChatView extends View {
   private subTurns = -1;
   /** When the time of a running sub-agent was last drawn. */
   private subTick = 0;
+  /** The agent's status at the last tick, the moment the chat saw its turn end, and the pill's last redraw; see `watchPill`. */
+  private pillStatus: Status | undefined;
+  private doneSince: number | undefined;
+  private pillTick = 0;
 
   override init(_props: unknown, cx: AsyncContext): void {
     this.asyncContext = cx;
@@ -312,6 +318,7 @@ export default class ChatView extends View {
       this.watchPending(cx);
       this.watchPlaceholder(cx);
       this.watchSubAgents(cx);
+      this.watchPill(cx);
       this.watchFocus();
     });
   }
@@ -926,7 +933,8 @@ export default class ChatView extends View {
       .child(
         v_flex().relative().flex_1().min_h(0)
           .child(tracked.children(content).child(div().id("chat-bottom").w_full().h(1).flex_shrink_0()))
-          .child(this.jumpButton(palette)),
+          .child(this.jumpButton(palette))
+          .children(drawPill(palette, this.pill(view))),
       )
       .children(drawQueued({ palette, width, edit: (id, cx) => this.editQueued(id, cx), remove: (id, cx) => this.removeQueued(id, cx), sendNow: (id, cx) => this.sendQueuedNow(id, cx) }, this.queuedRows()))
       .children(this.inputCard(view, palette, width))
@@ -1028,6 +1036,37 @@ export default class ChatView extends View {
     void run("pane.split", { direction: "right", mod: "chat-view", props: { terminal: this.terminal, subAgent: callId } });
   }
 
+  /** How many of the conversation's sub-agents run now. */
+  private runningSubAgents(): number {
+    return this.session?.subAgents().filter(agent => agent.state === "running").length ?? 0;
+  }
+
+  /** What the pill at the bottom right shows for the agent the chat shows and its newest turn. */
+  private pill(view: Extract<SessionState, { kind: "conversation" }>): PillView {
+    const terminal = this.targetTerminal();
+    if (terminal === undefined) return { kind: "hidden" };
+    const turn = view.turns.at(-1);
+    return pillView({ status: statusOfTerminal(terminal, statusLists()), startedAt: turn?.startedAt ?? null, endedAt: turn?.endedAt ?? null, now: Date.now(), doneSince: this.doneSince, running: this.runningSubAgents() });
+  }
+
+  /**
+   * Notes when the agent's turn ends, so the pill says Done for a few seconds, and draws the chat anew each second
+   * while the pill shows, so its time moves and it fades on time.
+   */
+  private watchPill(cx: AsyncContext): void {
+    const terminal = this.targetTerminal();
+    const status = terminal === undefined ? undefined : statusOfTerminal(terminal, statusLists());
+    const now = Date.now();
+    const since = doneSeenAt({ before: this.pillStatus, now: status, at: now, since: this.doneSince });
+    const changed = status !== this.pillStatus || since !== this.doneSince;
+    this.pillStatus = status;
+    this.doneSince = since;
+    const showing = status === "working" || status === "blocked" || (since !== undefined && now - since <= DONE_SHOWN_MS + SUB_AGENT_TICK_MS);
+    if (this.hidden || (!changed && (!showing || now - this.pillTick < SUB_AGENT_TICK_MS))) return;
+    this.pillTick = now;
+    cx.notify();
+  }
+
   /** Draws the chat anew each second while a sub-agent runs, so its time moves. */
   private watchSubAgents(cx: AsyncContext): void {
     if (this.hidden || this.session?.state().kind !== "conversation") return;
@@ -1056,7 +1095,7 @@ export default class ChatView extends View {
     }, agent, HEADER_HEIGHT);
     return v_flex().size_full()
       .child(header)
-      .child(v_flex().relative().flex_1().min_h(0).child(tracked.children(content).child(div().id("chat-sub-agent-bottom").w_full().h(1).flex_shrink_0())))
+      .child(v_flex().relative().flex_1().min_h(0).child(tracked.children(content).child(div().id("chat-sub-agent-bottom").w_full().h(1).flex_shrink_0())).children(drawPill(palette, this.pill(view))))
       .children(pinned ? [] : this.inputCard(view, palette, width))
       .children(pinned ? [] : drawSubAgentList(subAgents, listedSubAgents(view.turns), agent.callId, this.highlighted));
   }
@@ -1158,7 +1197,8 @@ export default class ChatView extends View {
         menuKey: (key, cx) => this.pressMenuKey(key, cx, true),
         listKeys: listKeysLive({ fieldText: field.value(), menuOpen: menu.view().kind !== "closed", entries: listedSubAgents(view.turns).length + 1 }),
         listKey: (key, cx) => this.pressListKey(key, cx),
-        running: runningLabel(this.session?.subAgents().filter(agent => agent.state === "running").length ?? 0),
+        running: runningLabel(this.runningSubAgents()),
+        elapsed: status === "working" ? runningTime({ startedAt: view.turns.at(-1)?.startedAt ?? null, now: Date.now() }) : undefined,
         pickRow: (index, cx) => this.pickRow(index, cx),
       }),
     ];

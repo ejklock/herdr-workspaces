@@ -9,7 +9,7 @@ import { div, svg } from "gpui-kit";
 import type { Context, Element, FocusHandle } from "gpui-kit";
 import { Button, Textarea, h_flex, v_flex } from "gpui-base";
 import type { TextareaState } from "gpui-base";
-import { ENTER, PULSE } from "../look/motion.ts";
+import { ENTER } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
 import { sizeLabel, type Attachment } from "./attachments.ts";
 import type { MenuKey, MenuRow, MenuView } from "./completion-menu.ts";
@@ -98,6 +98,8 @@ const LABEL_TEXT = 12;
 const BUTTON_SIZE = 32;
 const ICON = 16;
 const DOT = 7;
+const SPIN_ICON = 12;
+const SPIN_MS = 900;
 const DIVIDER_HEIGHT = 12;
 const DISABLED_OPACITY = 0.35;
 const CHIP_RADIUS = 12;
@@ -159,6 +161,8 @@ export type CardEnv = {
   listKey(key: ListKey, cx: Context): void;
   /** What the status line says of the running sub-agents ("2 sub-agents running"); undefined while none runs. */
   running: string | undefined;
+  /** The turn's time while the agent works ("42s"); undefined otherwise or when no line says when the turn started. */
+  elapsed: string | undefined;
   /** A row of the menu was clicked: its index among the rows in view. */
   pickRow(index: number, cx: Context): void;
 };
@@ -166,12 +170,16 @@ export type CardEnv = {
 /** A thin vertical line between two parts of the status line. */
 const divider = (palette: Palette): Element => div().w(1).h(DIVIDER_HEIGHT).flex_shrink_0().bg(palette.get("border"));
 
-/** The agent's state: a dot, pulsing while the agent works, and its name. */
-function stateLabel({ palette, card, status }: CardEnv): Element {
-  const dot = div().id(`chat-card-status-${status ?? "idle"}`).size(DOT).flex_shrink_0().rounded_full().bg(palette.get(status ?? "idle"));
+/** The agent's state: a turning ring while the agent works, else a dot; its name; and while it works the turn's time. */
+function stateLabel({ palette, card, status, elapsed }: CardEnv): Element {
+  const mark = status === "working"
+    ? svg("mods/chat-view/loader-circle.svg").id("chat-card-status-working").size(SPIN_ICON).flex_shrink_0().text_color(palette.get("working")).spin(SPIN_MS)
+    : div().id(`chat-card-status-${status ?? "idle"}`).size(DOT).flex_shrink_0().rounded_full().bg(palette.get(status ?? "idle"));
+  const time = status === "working" && elapsed !== undefined ? [div().id("chat-card-elapsed").text_size(LABEL_TEXT).text_color(palette.get("muted")).child(`· ${elapsed}`)] : [];
   return h_flex().items_center().gap(6)
-    .child(status === "working" ? dot.loop("opacity", PULSE) : dot)
-    .child(div().text_size(LABEL_TEXT).font_medium().text_color(palette.get(status ?? "idle")).child(card.state));
+    .child(mark)
+    .child(div().text_size(LABEL_TEXT).font_medium().text_color(palette.get(status ?? "idle")).child(card.state))
+    .children(time);
 }
 
 /**
