@@ -10,7 +10,7 @@
 // call a sub-agent runs in the code font and the list's dots hollow; in the cards look each row is a bordered card and
 // the list a bordered panel.
 import { div, svg } from "gpui-kit";
-import type { Context, Element } from "gpui-kit";
+import type { Context, Element, Entity } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import { PULSE } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
@@ -19,7 +19,7 @@ import { MAIN_ENTRY } from "./subagent-keys.ts";
 import type { ConversationLook } from "./conversation-look.ts";
 import type { SubAgent, SubAgentState } from "../port/conversation.ts";
 import type { SubAgentRow } from "./rows.ts";
-import { callLabel, elapsedOf, firstLine, toolUsesOf, usesAndTime } from "./subagent-lines.ts";
+import { callLabel, firstLine, statsOf } from "./subagent-lines.ts";
 import type { SubAgentLive } from "./subagents.ts";
 
 const LABEL_TEXT = 12;
@@ -47,6 +47,11 @@ export type SubAgentEnv = {
   mono: string;
   /** The local time the frame is drawn at, for the time of a running sub-agent. */
   now: number;
+  /**
+   * What a place mounts for a running sub-agent's moving words: a small view that keeps them moving, or the words now
+   * (see `clock-slots.ts`). Absent, the words are drawn as they read at `now`.
+   */
+  ticking?(key: string, read: () => string): Entity | string;
   /** What a sub-agent did so far, from its own transcript; undefined while it is not read. */
   live(callId: string): SubAgentLive | undefined;
   /** Shows a sub-agent's conversation, or the main agent's for undefined. */
@@ -58,11 +63,11 @@ type Shown = Pick<SubAgent, "callId" | "agentType" | "task" | "state" | "toolUse
 
 const STATE_COLOR: Readonly<Record<SubAgentState, string>> = { running: "working", done: "ansi2", failed: "blocked" };
 
-function text(env: SubAgentEnv, value: string, color: string, size = LABEL_TEXT): Element {
+function text(env: SubAgentEnv, value: string | Entity, color: string, size = LABEL_TEXT): Element {
   return div().text_size(size).text_color(env.palette.get(color)).whitespace_nowrap().min_w(0).truncate().child(value);
 }
 
-function code(env: SubAgentEnv, value: string, color = "foreground", size = LABEL_TEXT): Element {
+function code(env: SubAgentEnv, value: string | Entity, color = "foreground", size = LABEL_TEXT): Element {
   const line = text(env, value, color, size);
   return env.mono === "" ? line : line.font_family(env.mono);
 }
@@ -83,9 +88,21 @@ function stateIcon(env: SubAgentEnv, id: string, state: SubAgentState): Element 
   return svg(`mods/chat-view/${state === "done" ? "check" : "circle-x"}.svg`).size(ICON).flex_shrink_0().text_color(env.palette.get(STATE_COLOR[state]));
 }
 
+/**
+ * A sub-agent's "N tool uses · time" as a place draws it: while it runs and its time is known, the place's small view,
+ * which keeps the time moving without drawing the chat again; else the words now.
+ *
+ * @returns {string | Entity} Empty when neither its tool uses nor its time is known.
+ */
+function statWords(env: SubAgentEnv, key: string, agent: Shown, live: SubAgentLive | undefined): string | Entity {
+  const { words, later } = statsOf(agent, live, env.now, () => env.live(agent.callId));
+  if (env.ticking === undefined || later === undefined) return words;
+  return env.ticking(key, () => later(Date.now()));
+}
+
 /** The state icon and "N tool uses · time" at the right of a sub-agent's line. */
 function stats(env: SubAgentEnv, id: string, agent: Shown, live: SubAgentLive | undefined): Element {
-  const words = usesAndTime(toolUsesOf(agent, live), elapsedOf(agent, live, env.now));
+  const words = statWords(env, `${id}-stats`, agent, live);
   return h_flex().flex_shrink_0().items_center().gap(6)
     .child(stateIcon(env, `${id}-state`, agent.state))
     .children(words === "" ? [] : [flat(env) ? code(env, words, "muted", SMALL_TEXT) : text(env, words, "muted", SMALL_TEXT)]);
@@ -254,8 +271,7 @@ export function drawPromptCard(env: SubAgentEnv, prompt: string): Element {
 /** The footer of a running sub-agent's conversation: a spinner, "Working" and its stats. */
 export function drawWorkingFooter(env: SubAgentEnv, agent: SubAgent): Element[] {
   if (agent.state !== "running") return [];
-  const live = env.live(agent.callId);
-  const words = usesAndTime(toolUsesOf(agent, live), elapsedOf(agent, live, env.now));
+  const words = statWords(env, "sub-agent-working-stats", agent, env.live(agent.callId));
   return [h_flex().id("sub-agent-working").w_full().max_w(env.width).gap(8).items_center()
     .child(stateIcon(env, "sub-agent-working-state", "running"))
     .child(text(env, "Working", "foreground"))

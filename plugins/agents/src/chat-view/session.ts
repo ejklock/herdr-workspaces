@@ -215,6 +215,16 @@ export class ChatSession {
     }
   }
 
+  /**
+   * Whether the shown terminal is due to be asked about again: 30 s have passed on one turn since it last was. The chat
+   * draws once when this turns true, so its `observe` asks even while nothing else redraws it.
+   *
+   * @returns {boolean} True when the next `observe` would ask Herdr about the terminal again.
+   */
+  recheckDue(): boolean {
+    return this.adapter !== undefined && this.shown !== undefined && this.deps.clock.now() - this.refreshedAt >= RECHECK_AFTER_MS;
+  }
+
   /** Ends everything the session started, as when the chat pane closes; the next `observe` starts over. */
   hide(): void {
     this.detach();

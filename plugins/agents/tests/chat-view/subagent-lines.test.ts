@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { subAgentsOf, type AgentView, type ToolCallItem, type ToolView, type Turn, type TurnItem } from "../../src/port/conversation.ts";
 import type { ChatRows } from "../../src/chat-view/rows.ts";
-import { callLabel, elapsedOf, firstLine, listedSubAgents, promptOf, usesAndTime, viewingPlaceholder } from "../../src/chat-view/subagent-lines.ts";
+import { callLabel, elapsedOf, firstLine, listedSubAgents, promptOf, statsOf, usesAndTime, viewingPlaceholder } from "../../src/chat-view/subagent-lines.ts";
 import type { SubAgentLive } from "../../src/chat-view/subagents.ts";
 
 // What the chat writes about a sub-agent: the line naming the call it runs now, its tool uses and time, the sub-agents
@@ -53,6 +53,19 @@ describe("a sub-agent's tool uses and time", () => {
     assert.equal(elapsedOf(running, live({ startedAt: 1000 }), 9000), 8000);
     assert.equal(elapsedOf(running, undefined, 9000), null);
     assert.equal(elapsedOf(running, live({ startedAt: null }), 9000), null);
+  });
+
+  it("moves later only while it runs with a known start, reading its own transcript again each time", () => {
+    const done = { ...(agent("a").view as AgentView), callId: "call-a" };
+    const running = { ...done, state: "running" as const, durationMs: null, toolUses: null };
+    let reading = live({ startedAt: 1000, toolUses: 2 });
+    const moving = statsOf(running, reading, 9000, () => reading);
+    reading = live({ startedAt: 1000, toolUses: 3 });
+    assert.deepEqual([moving.words, moving.later?.(61_000)], ["2 tool uses · 8 s", "3 tool uses · 1 min"]);
+    const ended = statsOf(done, live(), 9000, () => live());
+    assert.deepEqual([ended.words, ended.later], ["3 tool uses · 5 s", undefined]);
+    const unstarted = statsOf(running, live({ startedAt: null, toolUses: 1 }), 9000, () => live());
+    assert.deepEqual([unstarted.words, unstarted.later], ["1 tool use", undefined]);
   });
 });
 

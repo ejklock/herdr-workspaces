@@ -319,6 +319,31 @@ describe("asking Herdr about the shown terminal", () => {
     assert.deepEqual([h.hcCalls.length, h.bindCalls.length], [2, 2]);
   });
 
+  it("says a recheck is due once 30 seconds passed on one turn, so a chat that does not draw still asks", async () => {
+    const h = harness();
+    await following(h, { turn: 1 });
+    await h.clock.advance(30_000 - 1);
+    const before = h.session.recheckDue();
+    await h.clock.advance(1);
+    const due = h.session.recheckDue();
+    h.session.observe(observation({ turn: 1 }));
+    await settle();
+    assert.deepEqual([before, due, h.session.recheckDue()], [false, true, false]);
+  });
+
+  it("never says a recheck is due for a terminal no adapter reads, nor once no terminal is shown", async () => {
+    const h = harness();
+    h.session.observe(observation({ programKey: "codex" }));
+    await settle();
+    await h.clock.advance(30_000);
+    const unread = h.session.recheckDue();
+    await following(h, { turn: 1 });
+    h.session.observe(observation(null));
+    await settle();
+    await h.clock.advance(30_000);
+    assert.deepEqual([unread, h.session.recheckDue()], [false, false]);
+  });
+
   it("follows the new session's transcript when the binder names it 30 seconds later on the same turn", async () => {
     const h = harness();
     const old = await following(h, { turn: 1 });

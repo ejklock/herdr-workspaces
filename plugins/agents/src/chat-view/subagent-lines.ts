@@ -71,6 +71,34 @@ export function elapsedOf(agent: Pick<SubAgent, "state" | "durationMs">, live: S
 export const toolUsesOf = (agent: Pick<SubAgent, "toolUses">, live: SubAgentLive | undefined): number | null => agent.toolUses ?? live?.toolUses ?? null;
 
 /**
+ * A sub-agent's tool uses and time now, and, while its time moves, how to write them again later.
+ *
+ * @param {Pick<SubAgent, "state" | "durationMs" | "toolUses">} agent - The sub-agent as the parent's transcript tells it.
+ * @param {SubAgentLive | undefined} live - Its own transcript's reading at this draw.
+ * @param {number} now - The time of this draw.
+ * @param {() => SubAgentLive | undefined} latest - Reads its own transcript's reading again, at a later time.
+ * @returns {{ words: string, later: ((now: number) => string) | undefined }} The words now; `later` only while it runs and
+ *   its start is known, so its time moves.
+ */
+export function statsOf(
+  agent: Pick<SubAgent, "state" | "durationMs" | "toolUses">,
+  live: SubAgentLive | undefined,
+  now: number,
+  latest: () => SubAgentLive | undefined,
+): { words: string; later: ((now: number) => string) | undefined } {
+  const elapsed = elapsedOf(agent, live, now);
+  const words = usesAndTime(toolUsesOf(agent, live), elapsed);
+  if (agent.state !== "running" || elapsed === null) return { words, later: undefined };
+  return {
+    words,
+    later: at => {
+      const reading = latest();
+      return usesAndTime(toolUsesOf(agent, reading), elapsedOf(agent, reading, at));
+    },
+  };
+}
+
+/**
  * The sub-agents the list under the card shows: those the last turn that started any started, after those still
  * running from earlier turns, in the order they were started.
  *

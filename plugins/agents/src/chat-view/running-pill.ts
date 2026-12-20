@@ -70,6 +70,15 @@ function subAgentsLabel(running: number): string | undefined {
 }
 
 /**
+ * The turn's time as the input card writes it while the agent works.
+ *
+ * @param {number} startedAt - When the turn started.
+ * @param {number} now - The time now.
+ * @returns {string} The time after a dot, such as "· 42s".
+ */
+export const cardElapsed = (startedAt: number, now: number): string => `· ${turnTime(now - startedAt)}`;
+
+/**
  * The time since the turn started, while it runs.
  *
  * @param {PillInput} input - What the view knows.
@@ -141,4 +150,15 @@ const PILL_GAP = 10;
  */
 export function conversationEndSpacer(gapAbove: number): number {
   return Math.max(1, PILL_BOX.inset + PILL_BOX.height + PILL_GAP - gapAbove);
+}
+
+/**
+ * What the pill draws, as one word: its kind and whether it shows. The pill draws only its mark, so its words and time
+ * are left out, and a tick that moves only the clock gives the same word; the chat draws itself again only when it changes.
+ *
+ * @param {PillView} view - The pill now.
+ * @returns {string} "hidden", or the kind and "shown" or "fading": "working:shown", "done:fading".
+ */
+export function pillShape(view: PillView): string {
+  return view.kind === "hidden" ? "hidden" : `${view.kind}:${view.visible ? "shown" : "fading"}`;
 }
