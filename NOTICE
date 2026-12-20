@@ -1,0 +1,18 @@
+herdr-workspaces
+Copyright 2026 Evaldo Klock
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes third-party files that keep their own licenses,
+each shipped beside the files it covers:
+
+- Lucide icons (ISC): LICENSE-lucide.txt in each mod folder that draws them.
+- Material Icon Theme file icons (MIT):
+  plugins/editor/mods/editor-files/icons/LICENSE-material-icon-theme.txt
+- herdr file icons (Apache-2.0):
+  plugins/editor/mods/editor-files/LICENSE-herdr-file-icons.txt
+- highlight.js (BSD-3-Clause):
+  plugins/editor/mods/editor-diff/vendor/LICENSE-highlight.js.txt
+- Visual Studio Code's ripgrep result parsing and source control graph
+  lanes (MIT): plugins/editor/src/search/LICENSE-vscode.txt and
+  plugins/editor/src/vendor/LICENSE-vscode.txt

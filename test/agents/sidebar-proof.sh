@@ -8,15 +8,20 @@
 #   sidebar-orb-hover.png      the pointer over the card: the Chat, Terminal and Pin actions replace the time
 #   sidebar-chat.png           after the Chat action: the agent's chat in the place of its terminal
 #   sidebar-chat-off.png       after the chat was toggled off and the pointer is away: the card shows its time again
-#   sidebar-activity.png       after "Activity cards" is chosen in the Agents section's menu
-#   sidebar-activity-dark.png  the activity style in the dark appearance (`appearance` in the app's settings.json)
-#   sidebar-orb-dark.png       the orb style in the dark appearance, chosen again in the menu
+#   settings-from-menu.png     Settings > Look, opened by the card style row of the Agents section's menu
+#   sidebar-activity.png       after "Activity cards" is chosen in Settings > Look's "Agent cards" option
+#   sidebar-orb-back.png       after "Orb and live line" is chosen again in Settings > Look
+#   sidebar-orb-dark.png       the orb style in the dark appearance (`appearance` in the app's settings.json)
+#   sidebar-activity-dark.png  the activity style in the dark appearance (`agent_cards` written into settings.json)
 #   sidebar-done.png           after the turn ended, with the light appearance and the orb style back
-# (menu-open.png, the whole screen with the menu open, and orb-again.png, the noise shot, are kept beside them.)
+# (menu-open.png, the whole screen with the menu open, settings-agent-cards*.png, the dialog before and after the
+# choice, and orb-again.png, the noise shot, are kept beside them.)
 # The run fails when
 #   - the window reports errors at the end,
-#   - the orb and the activity shots differ in fewer than STYLE_PIXELS plus the noise pixels of the sidebar's card area;
-#     the noise is how many pixels two orb shots taken 1.5 s apart differ in (the time ticks and a working agent's ring turns),
+#   - the orb and the activity shots differ in fewer than STYLE_PIXELS plus the noise pixels of the sidebar's card area,
+#     in the light or the dark appearance, or the orb shot taken once the orb style is chosen again differs from the first
+#     one in that many or more; the noise is how many pixels two orb shots taken 1.5 s apart differ in (the time ticks and a
+#     working agent's ring turns),
 #   - the hover shot differs from the shot without the pointer in fewer than HOVER_PIXELS pixels of the card's actions
 #     place, or in fewer than three times the pixels two shots without the pointer differ in there,
 #   - the Chat action puts no chat pane in the place of the agent's terminal, or the chat does not turn back into the
@@ -25,8 +30,13 @@
 #     before the hover (the actions stayed in place of the time),
 #   - the activity card's bar does not move between three shots 0.3 s apart (it sweeps while the agent works),
 #   - a click on the card does not select the tab of the agent's pane,
-#   - the choice of "Activity cards" is not kept: the shared value `agents.cardStyle` is not "activity" afterwards,
-#   - the sidebar's background does not turn dark with the dark appearance, or light again with the light one,
+#   - the card style row of the Agents section's menu does not open Settings > Look,
+#   - no click along the "Agent cards" option's row in Settings > Look keeps "activity", then "orb", for the Workspaces
+#     layout in the app's settings.json,
+#   - the sidebar's background does not turn dark with the dark appearance, or light again with the light one, or the
+#     card style written into settings.json does not redraw the sidebar,
+# The dark shots are set up by writing settings.json, never by Settings > Look: a Settings dialog opened after an outside
+# write of settings.json took no click and did not close (seen twice on Herdr 0.1.21; the cause is not proven).
 #   - the harness's own setup breaks (no X display, the layout or the agents plugin does not install or load, the app does
 #     not start, Claude Code does not take input, the held turn does not start working).
 # The agents plugin is built from a copy of the checkout, as herdr.sh does, and needs the checkout's node_modules: the
@@ -55,13 +65,24 @@ HOVER_PIXELS=20
 # The bar's segment is 56 px by 2 px, so a move changes about as many pixels as it covers and uncovers.
 BAR_PIXELS=40
 # Where the pointer goes: over the card's middle, off the sidebar, on the Agents section's menu button, on the Chat action,
-# and on the menu's "Orb and live line" and "Activity cards" rows.
+# and on the menu's card style row, under its heading.
 CARD_POINT=(134 577)
 AWAY_POINT=(900 500)
 MENU_BUTTON=(245 495)
 CHAT_ACTION=(201 577)
-ORB_ROW=(298 643)
-ACTIVITY_ROW=(298 674)
+STYLE_ROW=(298 643)
+WINDOW_W=1440
+WINDOW_H=900
+# Settings > Look: the dialog sits in the middle of the window, over it dimmed, and its corner is the first pure white
+# pixel down the middle of a shot and then along a row below it (the light appearance's dialog is white). "Agent cards"
+# is the layout's last option, under the chat's look and width, so its row follows the heights of the descriptions above
+# it: a choice is found by clicking a short range of rows at a few places along the row, away from every other control,
+# until the app's settings.json keeps it (offsets from the dialog's corner, Herdr 0.1.21).
+CARDS_ROW_TRIES="407 399 415 391 423 383 431 439 447 455 463 471"
+ACTIVITY_X_TRIES="790 772 808 754"
+ORB_X_TRIES="660 645 675 630 690"
+DIALOG_TOP=""
+DIALOG_LEFT=""
 HELD_PROMPT=$(node -p 'require("/agents/replies.json").held.prompt')
 rm -rf "$OUT"; mkdir -p "$SHOTS" "$XDG_RUNTIME_DIR" "$HERDR_APP_HOME"; chmod 700 "$XDG_RUNTIME_DIR"
 : > "$PROBE_LOG"
@@ -166,16 +187,70 @@ show_tab() {
   point "${AWAY_POINT[@]}"
 }
 
-# choose_card_style <row x> <row y>: opens the Agents section's menu, saves the whole screen with it open, and clicks the row.
-choose_card_style() {
-  click_at "${MENU_BUTTON[@]}"
+# settings_open: true while the Settings dialog is open.
+# shellcheck disable=SC2329 # called through wait_for
+settings_open() {
+  status_is 'JSON.stringify(s.overlays).includes("frame-settings")'
+}
+
+# first_white <png> <crop> <x|y>: where the first pixel of at least 250 grey lies along a one-pixel line of the image.
+first_white() {
+  convert "$1" -alpha off -crop "$2" +repage -colorspace gray -depth 8 txt:- 2> /dev/null |
+    awk -F'[ ,:()]+' -v along="$3" 'NR > 1 && $3 >= 250 { print (along == "x" ? $1 : $2); exit }'
+}
+
+# cards_saved_as <value>: true when the app's settings.json keeps that agent card style for the Workspaces layout. Choosing
+# the option's default ("orb") takes the key out of settings.json rather than writing it, so a missing key is orb.
+# shellcheck disable=SC2329 # called through wait_for
+cards_saved_as() {
+  node -e '
+    const settings = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    process.exit((settings.layouts?.Workspaces?.agent_cards ?? "orb") === process.argv[2] ? 0 : 1);
+  ' "$HERDR_APP_HOME/settings.json" "$1" 2> /dev/null
+}
+
+# open_look <shot name>: opens Settings > Look and shoots it; the first time, reads the dialog's corner from that shot.
+open_look() {
+  app_do app.settings '{"section":"look"}' > /dev/null
+  wait_for "Settings > Look to open" 10 settings_open || harness_fails "Settings > Look did not open"
   sleep 1
-  # The menu is an overlay, which the window's own shot may not hold: the whole screen is saved.
-  import -window root "$SHOTS/menu-open.png"
-  click_at "$1" "$2"
-  sleep 1
+  $H shot "$SHOTS/$1.png" > /dev/null
+  echo "shot: $SHOTS/$1.png"
+  [ -n "$DIALOG_TOP" ] && return 0
+  DIALOG_TOP=$(first_white "$SHOTS/$1.png" "1x$WINDOW_H+$((WINDOW_W / 2))+0" y)
+  [ -n "$DIALOG_TOP" ] || harness_fails "no Settings dialog in $1.png"
+  DIALOG_LEFT=$(first_white "$SHOTS/$1.png" "${WINDOW_W}x1+0+$((DIALOG_TOP + 20))" x)
+  echo "settings: the dialog's corner is at $DIALOG_LEFT,$DIALOG_TOP"
+}
+
+# close_look: closes the Settings dialog and moves the pointer off the sidebar.
+close_look() {
+  app_do overlay.close > /dev/null
+  settings_open && { sleep 1; xdotool key Escape; }
+  wait_for "Settings to close" 10 status_is 's.overlays.length === 0' || harness_fails "Settings did not close"
   point "${AWAY_POINT[@]}"
-  sleep 1
+}
+
+# choose_agent_cards <orb|activity> <shot name> <x tries> <row tries>: opens Settings > Look and clicks at each x offset of
+# each row offset from the dialog's corner until settings.json keeps the style; prints "<x> <row>" of the click that
+# worked, or nothing when none did.
+choose_agent_cards() {
+  local value=$1 name=$2 xs=$3 rows=$4 x row
+  open_look "$name" >&2
+  for row in $rows; do
+    for x in $xs; do
+      click_at $((DIALOG_LEFT + x)) $((DIALOG_TOP + row))
+      if wait_for "the $value agent cards" 1 cards_saved_as "$value" 2> /dev/null; then
+        sleep 0.5
+        $H shot "$SHOTS/$name-chosen.png" > /dev/null
+        echo "shot: $SHOTS/$name-chosen.png" >&2
+        close_look >&2
+        echo "$x $row"
+        return 0
+      fi
+    done
+  done
+  close_look >&2
 }
 
 # luminance: the brightness (0 to 1) of the sidebar's background in a new shot, where nothing is drawn.
@@ -203,6 +278,29 @@ use_appearance() {
     fi
   done
   echo "appearance: $1 leaves the sidebar's brightness at $bright"
+  return 1
+}
+
+# use_layout_option <key> <value>: writes the Workspaces layout's option into the app's settings.json, as Settings > Look
+# keeps it, and waits until the sidebar's card area changes (it redraws within a second).
+use_layout_option() {
+  $H shot /tmp/option-before.png > /dev/null
+  node -e '
+    const fs = require("fs"), file = process.argv[1];
+    const settings = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
+    const layouts = settings.layouts ?? {};
+    const own = { ...(layouts.Workspaces ?? {}), [process.argv[2]]: process.argv[3] };
+    fs.writeFileSync(file, JSON.stringify({ ...settings, layouts: { ...layouts, Workspaces: own } }, null, 2));
+  ' "$HERDR_APP_HOME/settings.json" "$1" "$2"
+  for _ in $(seq 10); do
+    sleep 1
+    $H shot /tmp/option-after.png > /dev/null
+    if [ "$(differs /tmp/option-before.png /tmp/option-after.png "$CARD_AREA")" -ge "$STYLE_PIXELS" ]; then
+      echo "option: $1 $2 written into settings.json redrew the sidebar"
+      return 0
+    fi
+  done
+  echo "option: $1 $2 written into settings.json left the sidebar as it was"
   return 1
 }
 
@@ -366,15 +464,38 @@ STUCK=$(differs "$SHOTS/sidebar-orb.png" "$SHOTS/sidebar-chat-off.png" "$ACTIONS
 echo "chat: $STUCK pixels of the actions place differ between the card before the hover and after the chat round trip"
 [ "$STUCK" -lt "$HOVER_PIXELS" ] || fails "after the chat round trip the actions place differs in $STUCK pixels from the card before the hover (under $HOVER_PIXELS): the actions stayed in place of the time"
 
-# --- The Agents section's menu, and "Activity cards" in it.
-choose_card_style "${ACTIVITY_ROW[@]}"
-shot sidebar-activity "after Activity cards was chosen in the menu"
+# --- The Agents section's menu: its card style row opens Settings > Look, where the style is chosen.
+click_at "${MENU_BUTTON[@]}"
+sleep 1
+# The menu is an overlay, which the window's own shot may not hold: the whole screen is saved.
+import -window root "$SHOTS/menu-open.png"
+click_at "${STYLE_ROW[@]}"
+if wait_for "the menu's card style row to open Settings" 10 settings_open; then
+  sleep 1
+  $H shot "$SHOTS/settings-from-menu.png" > /dev/null
+  echo "menu: the card style row opened Settings (shot: $SHOTS/settings-from-menu.png)"
+  close_look
+else
+  fails "the card style row of the Agents section's menu did not open Settings"
+  xdotool key Escape
+  point "${AWAY_POINT[@]}"
+fi
+sleep 1
+
+# --- "Activity cards" chosen in Settings > Look.
+ACTIVITY_AT=$(choose_agent_cards activity settings-agent-cards "$ACTIVITY_X_TRIES" "$CARDS_ROW_TRIES")
+if [ -n "$ACTIVITY_AT" ]; then
+  CARDS_ROW=${ACTIVITY_AT#* }
+  echo "settings: Activity cards kept in settings.json by a click at offset $ACTIVITY_AT (x row) from the dialog's corner"
+else
+  fails "no click along the Agent cards row of Settings > Look kept activity in settings.json (rows $CARDS_ROW_TRIES, x $ACTIVITY_X_TRIES)"
+  CARDS_ROW=${CARDS_ROW_TRIES%% *}
+fi
+sleep 1
+shot sidebar-activity "after Activity cards was chosen in Settings > Look"
 STYLE=$(differs "$SHOTS/sidebar-orb.png" "$SHOTS/sidebar-activity.png" "$CARD_AREA")
 echo "style: $STYLE pixels of the card area differ between the orb and the activity shot; two orb shots differ in $STYLE_NOISE"
 [ "$STYLE" -ge $((STYLE_PIXELS + STYLE_NOISE)) ] || fails "the orb and activity shots differ in only $STYLE pixels of the card area (at least $STYLE_PIXELS plus the $STYLE_NOISE two orb shots differ in)"
-KEPT=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))["agents.cardStyle"]' "$HERDR_APP_HOME/shared.json" 2> /dev/null || echo unreadable)
-echo "kept: agents.cardStyle in shared.json is $KEPT"
-[ "$KEPT" = activity ] || fails "choosing Activity cards left agents.cardStyle as $KEPT in the shared state, not activity"
 
 # --- The bar of the activity card moves while the agent works.
 $H shot "$SHOTS/bar-1.png" > /dev/null
@@ -396,12 +517,36 @@ if ! wait_for "the click to select the agent's tab" 10 status_is "s.tab === \"$T
 fi
 show_tab "$HOME_TAB"
 
-# --- The dark appearance: the activity style, then the orb style chosen again in the menu, then the light one back.
+# --- "Orb and live line" chosen again in Settings > Look, still in the light appearance, so the dialog takes the clicks
+# as it did for the activity style: the orb card must come back.
+ORB_AT=$(choose_agent_cards orb settings-agent-cards-orb "$ORB_X_TRIES" "$CARDS_ROW")
+if [ -n "$ORB_AT" ]; then
+  echo "settings: Orb and live line kept in settings.json by a click at offset $ORB_AT (x row) from the dialog's corner"
+else
+  fails "no click along the Agent cards row of Settings > Look kept orb in settings.json (row $CARDS_ROW, x $ORB_X_TRIES)"
+fi
+sleep 1
+shot sidebar-orb-back "the orb style chosen again in Settings > Look"
+BACK=$(differs "$SHOTS/sidebar-orb.png" "$SHOTS/sidebar-orb-back.png" "$CARD_AREA")
+echo "style: $BACK pixels of the card area differ between the first orb shot and the orb style chosen again"
+[ "$BACK" -lt $((STYLE_PIXELS + STYLE_NOISE)) ] || fails "with the orb style chosen again the card area differs in $BACK pixels from the first orb shot (under $STYLE_PIXELS plus the $STYLE_NOISE noise expected)"
+
+# --- The dark appearance, for the shots of both styles. Both the appearance and the style are written into settings.json
+# from outside the app, and no Settings dialog is opened after such a write (one opened then took no click, see the
+# script's header).
 if use_appearance dark; then
   sleep 1
-  shot sidebar-activity-dark "the activity style in the dark appearance"
-  choose_card_style "${ORB_ROW[@]}"
   shot sidebar-orb-dark "the orb style in the dark appearance"
+  if use_layout_option agent_cards activity; then
+    sleep 1
+    shot sidebar-activity-dark "the activity style in the dark appearance"
+    DARK_STYLE=$(differs "$SHOTS/sidebar-orb-dark.png" "$SHOTS/sidebar-activity-dark.png" "$CARD_AREA")
+    echo "style: $DARK_STYLE pixels of the card area differ between the dark orb and activity shots"
+    [ "$DARK_STYLE" -ge $((STYLE_PIXELS + STYLE_NOISE)) ] || fails "the dark orb and activity shots differ in only $DARK_STYLE pixels of the card area (at least $STYLE_PIXELS plus the $STYLE_NOISE noise)"
+  else
+    fails "writing agent_cards activity into settings.json did not change the sidebar"
+  fi
+  use_layout_option agent_cards orb || fails "writing agent_cards orb into settings.json did not change the sidebar back"
   use_appearance light || fails "the sidebar's background did not turn light again after appearance light"
 else
   fails "the sidebar's background did not turn dark after appearance dark"
@@ -419,5 +564,5 @@ if [ -n "$FAILURES" ]; then
   printf 'FAILED:\n%s' "$FAILURES"
   exit 1
 fi
-echo "sidebar proof: passed (style $STYLE pixels against a noise of $STYLE_NOISE, hover $HOVER pixels against a noise of $NOISE, chat round trip $STUCK pixels, bar $BAR_FIRST and $BAR_SECOND pixels); shots: $SHOTS"
+echo "sidebar proof: passed (style $STYLE pixels light and ${DARK_STYLE:-?} dark against a noise of $STYLE_NOISE, orb back $BACK pixels, Agent cards row at ${CARDS_ROW} below the dialog's top, hover $HOVER pixels against a noise of $NOISE, chat round trip $STUCK pixels, bar $BAR_FIRST and $BAR_SECOND pixels); shots: $SHOTS"
 exit 0

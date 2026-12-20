@@ -872,7 +872,7 @@ export function cardTitle(detail, agentTitle) {
   return detail || (agentTitle ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
 }
 
-/** The two looks of an agent card, in the order the Agents menu lists them; the first is the default. */
+/** The two looks of an agent card, in the order Settings > Look lists them; the first is the default. */
 export const CARD_STYLES = [
   { id: "orb", label: "Orb and live line" },
   { id: "activity", label: "Activity cards" },
@@ -880,6 +880,21 @@ export const CARD_STYLES = [
 
 /** The card style a shared value names: "orb" or "activity"; a missing, null or unknown value is "orb". */
 export const cardStyleOf = (value) => CARD_STYLES.find((style) => style.id === value)?.id ?? CARD_STYLES[0].id;
+
+/**
+ * The card style the Workspaces layout's "Agent cards" option (`agent_cards`) names in Settings > Look.
+ * A Herdr older than 0.1.21 has no layout options, and one that fails to read them gives the default too.
+ * @param {(() => Record<string, unknown> | undefined) | undefined} readOptions - Herdr's `layoutOptions`, when it has one.
+ * @returns {string} "orb" or "activity".
+ */
+export function cardStyleFromLayout(readOptions) {
+  if (typeof readOptions !== "function") return cardStyleOf(undefined);
+  try {
+    return cardStyleOf(readOptions()?.agent_cards);
+  } catch {
+    return cardStyleOf(undefined);
+  }
+}
 const present = (text) => (typeof text === "string" && text.trim() !== "" ? text.trim() : null);
 
 const withoutLeadingSymbols = (text) => text.replace(/^[^\p{L}\p{N}]+/u, "").trim();
