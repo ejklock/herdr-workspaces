@@ -15,6 +15,12 @@
 * [0043 — Usage plugin: each agent's usage through a port and one adapter per agent](0043-usage-plugin-each-agent-s-usage-through-a-port-and-one-adapter-per-agent.md) - open
 * [0046 — The TypeScript plugins compile into build outside their sources](0046-the-typescript-plugins-compile-into-build-outside-their-sources.md) - open
 * [0050 — mods/workspaces moves to TypeScript with a build](0050-mods-workspaces-moves-to-typescript-with-a-build.md) - open
+* [0051 — The repository moves to a root src with core packages](0051-the-repository-moves-to-a-root-src-with-core-packages.md) - open
+* [0052 — Lint, format and architecture rules run on every change](0052-lint-format-and-architecture-rules-run-on-every-change.md) - open
+* [0053 — A shared view loop, the look and the shared kernel](0053-a-shared-view-loop-the-look-and-the-shared-kernel.md) - open
+* [0054 — The chat view becomes programs](0054-the-chat-view-becomes-programs.md) - open
+* [0055 — The editor's views become programs](0055-the-editor-s-views-become-programs.md) - open
+* [0056 — The browser pane becomes a program](0056-the-browser-pane-becomes-a-program.md) - open
 
 ## Closed
 

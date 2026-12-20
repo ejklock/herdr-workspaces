@@ -1,0 +1,41 @@
+---
+type: Issue
+title: The repository moves to a root src with core packages
+description: plugins/* moves under src/, the workspace gains core packages and import maps, and every mod is bundled the same way.
+status: open
+timestamp: 2026-12-20T20:30:48Z
+---
+
+## 0051. The repository moves to a root src with core packages
+
+All product code moves under a root `src/` as private workspace packages, so shared code has one home and every mod is built the same way. Implements [ADR 0013](../adr/0013-code-lives-under-a-root-src-as-private-workspace-packages-reached-through-their-exports.md).
+
+### Scope
+
+- `plugins/*` moves to `src/plugins/*`; `bin/`, `test/`, `layouts/`, `docs/`, `RECIPE.md`, `preview.png` and `build/` keep their place.
+- The workspace gains `src/core/{view-program,look,kernel}` as manifests and empty entry files, every package gets its `imports` map, and each mod gets its entry under `src/mods/`.
+- Herdr's typings are copied once into a git-ignored `types/` at the root.
+- The editor and the browser build one `main.js` per mod through `bin/plugin/bundle.mjs`.
+- Kept: one published package, its `files` list of built mods, `bin/install --without <plugin>`.
+- Not included: the content of the core packages (issue 0053) and any view change.
+
+### Decision
+
+- 2026-12-20 (session, cheap) the move is a rename-only change, so every file keeps 100% similarity and `git log --follow` passes through it; path edits touch only files that do not move.
+- 2026-12-20 (session, cheap) the move runs after issue 0050 S1 has merged and while issue 0039 S1 is not in flight, alone in its wave. Not taken: retargeting issue 0050 S1 to `src/plugins/workspaces` while it is in a worktree (its proof would no longer hold).
+
+### Acceptance
+
+- A1: Every plugin's sources, tests and mods live under `src/plugins/<name>/`, and the installed product behaves as before (the Docker harness passes).
+- A2: `npm test` at the root runs every package's tests; each package's `test` script runs its own.
+- A3: `git log --follow` on a moved editor file reaches herdr-editor's commits.
+- A4: Every mod folder under `build/` holds one `main.js`; no mod is emitted by `tsc`.
+- A5: One `types/` folder holds Herdr's typings; no plugin keeps a copy.
+
+### Plan
+
+Approach: three slices in three waves, each the only owner of the shared files it edits. Waves are numbered across the whole migration (issues 0052, 0053, 0050, 0054, 0055, 0056); slices of one wave run in parallel worktrees from one base commit and touch disjoint files.
+
+- S1: wave W1, alone. Every plugin lives under `src/plugins/` and the installed product is unchanged (A1, A3). Proof: `node --test bin`, each plugin's tests and typecheck, `bin/install` into a scratch app home, `git log --follow` on one editor file. | files: plugins/** (renames to src/plugins/**), package.json, package-lock.json, .gitignore, bin/install, bin/plugin/*, bin/*.test.js, src/plugins/*/bin/*, src/plugins/*/se-gates.config.json, .github/workflows/*, test/agents/*, test/perf/*, README.md | after: none
+- S2: wave W3. The workspace has its three core packages as manifests and empty entry files, every package has its `imports` map and one entry file per mod, and the typings are copied once (A2, A5). Proof: `npm ci`, `node --test bin`, every package's tests and typecheck, a workspace `.ts` import under `node --test`. | files: package.json, package-lock.json, tsconfig.base.json, .gitignore, bin/plugin/copy-types, src/core/*/package.json, src/core/*/tsconfig.json, src/core/*/src/*.ts, src/plugins/*/package.json, src/plugins/*/tsconfig*.json, src/plugins/*/bin/emit, src/plugins/*/src/mods/** | after: S1
+- S3: wave W4. The editor and the browser build one `main.js` per mod through the bundler, with highlight.js and the swimlane code inlined and their licenses kept beside the bundle; no screen changes (A4). Proof: the two plugins' tests and typecheck, `bin/install` into a scratch app home, each mod folder's size before and after. | files: src/plugins/editor/package.json, src/plugins/editor/tsconfig*.json, src/plugins/editor/bin/*, src/plugins/editor/tests/emit.test.ts, src/plugins/browser/package.json, src/plugins/browser/tsconfig*.json, src/plugins/browser/bin/* | after: S2
