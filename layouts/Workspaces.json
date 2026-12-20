@@ -6,6 +6,24 @@
     "version": "0.1.9"
   },
   "type": "row",
+  "options": {
+    "conversation_look": {
+      "kind": "choice",
+      "label": "Conversation look",
+      "description": "How the chat draws an agent's conversation: as its terminal does, or in rounded cards.",
+      "default": "terminal",
+      "choices": [
+        {
+          "value": "terminal",
+          "label": "Terminal"
+        },
+        {
+          "value": "cards",
+          "label": "Cards"
+        }
+      ]
+    }
+  },
   "children": [
     {
       "id": "sidebar",

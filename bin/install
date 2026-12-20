@@ -107,6 +107,7 @@ search_anchor='"mod": "search"'
 chat_anchor='"mod": "chat"'
 usage_anchor='"mod": "usage"'
 chat_host_anchor='"mod": "chat-view"'
+look_option_anchor='"conversation_look": {'
 
 check_one_anchor() {
   count=$(grep -cF "$1" "$source_layout" 2>/dev/null || true)
@@ -116,7 +117,7 @@ check_one_anchor() {
 }
 
 check_anchor() {
-  check_one_anchor "$anchor" && check_one_anchor "$changes_anchor" && check_one_anchor "$tabs_anchor" && check_one_anchor "$search_anchor" && check_one_anchor "$chat_anchor" && check_one_anchor "$usage_anchor" && check_one_anchor "$chat_host_anchor"
+  check_one_anchor "$anchor" && check_one_anchor "$changes_anchor" && check_one_anchor "$tabs_anchor" && check_one_anchor "$search_anchor" && check_one_anchor "$chat_anchor" && check_one_anchor "$usage_anchor" && check_one_anchor "$chat_host_anchor" && check_one_anchor "$look_option_anchor"
 }
 
 wanted() {
@@ -171,24 +172,26 @@ copy_layout() {
     if [ "${listed##*/}" = 'workspaces.json' ]; then rm -f "$earlier_layout"; break; fi
   done
   # The Search block needs the editor's mod and the chat button, usage and chat host blocks the agents plugin's, so each goes when
-  # its plugin is skipped.
+  # its plugin is skipped; so does the conversation's look in Settings > Look, which only the chat reads.
   cat "$source_layout" | unless "$with_editor" "$search_anchor" | unless "$with_agents" "$chat_anchor" |
-    unless "$with_agents" "$usage_anchor" | unless "$with_agents" "$chat_host_anchor" |
+    unless "$with_agents" "$usage_anchor" | unless "$with_agents" "$chat_host_anchor" | unless "$with_agents" "$look_option_anchor" 1 |
     sed -e "s/\"mod\": \"tabs\"/\"mod\": \"$tabs_mod\"/" \
       -e "s/\"mod\": \"files\"/\"mod\": \"$files_mod\"/" -e "s/\"mod\": \"changes\"/\"mod\": \"$changes_mod\"/" -e "s/\"mod\": \"search\"/\"mod\": \"$search_mod\"/" > "$layout_target"
   echo "copied $layout_target (Files mod: $files_mod, Changes mod: $changes_mod, Search mod: ${search_mod:-none}, Tabs mod: $tabs_mod, Chat: $([ "$with_agents" = 1 ] && echo yes || echo no), Usage: $([ "$with_agents" = 1 ] && echo yes || echo no), Chat host: $([ "$with_agents" = 1 ] && echo yes || echo no))"
 }
 
-# Passes the layout through when the plugin is kept (1), else prints it without the block whose content names the anchor.
+# Passes the layout through when the plugin is kept (1), else prints it without the object around the anchor: the block
+# whose content names it, or with a third argument of 1 the option whose line it is.
 unless() {
-  if [ "$1" = 1 ]; then cat; else without_block "$2"; fi
+  if [ "$1" = 1 ]; then cat; else without_block "$2" "${3:-2}"; fi
 }
 
-# The layout on standard input without the block whose content names the anchor's mod. The line naming the mod sits
-# in the block's content object, so the block is the object two levels out, found by counting braces upward and then
-# downward; when it is the last of its list, the comma after the block before it goes with it.
+# The layout on standard input without the object the anchor sits in, that many levels out (2 for a block, whose content
+# object holds the line naming its mod; 1 for an option, whose own line opens it), found by counting braces upward and
+# then downward. An object left empty by it goes too (the options object once its last option is gone), and when what
+# goes is the last of its list, the comma after the entry before it goes with it.
 without_block() {
-  awk -v anchor="$1" '
+  awk -v anchor="$1" -v levels="$2" '
     function net(text, rest, opened, closed) {
       rest = text; opened = gsub(/\{/, "", rest)
       rest = text; closed = gsub(/\}/, "", rest)
@@ -200,13 +203,14 @@ without_block() {
       depth = 0
       for (first = hit; first > 1; first--) {
         depth -= net(lines[first])
-        if (depth <= -2) break
+        if (depth <= -levels) break
       }
       depth = 0
       for (last = first; last < NR; last++) {
         depth += net(lines[last])
         if (depth == 0) break
       }
+      while (lines[first - 1] ~ /\{[ \t]*$/ && lines[last + 1] ~ /^[ \t]*\},?[ \t]*$/) { first--; last++ }
       last_of_list = lines[last] !~ /,[ \t]*$/
       for (i = 1; i <= NR; i++) {
         if (i >= first && i <= last) continue
