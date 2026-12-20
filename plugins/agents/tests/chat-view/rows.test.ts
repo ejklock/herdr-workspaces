@@ -555,3 +555,39 @@ describe("which rows are open", () => {
   });
 });
 
+
+describe("a sub-agent the turn started", () => {
+  const agentView = (over: Partial<Extract<ToolView, { kind: "agent" }>> = {}): ToolView => ({
+    kind: "agent",
+    agentType: "reviewer",
+    task: "Review chat per pane",
+    background: false,
+    agentId: null,
+    state: "running",
+    toolUses: null,
+    durationMs: null,
+    summary: null,
+    ...over,
+  });
+  const subAgent = (id: string, over: Partial<Extract<ToolView, { kind: "agent" }>> = {}): ToolCallItem => call(id, "Agent", { description: "Review chat per pane" }, null, agentView(over));
+
+  it("is a row of its own between the groups of the calls around it, with its call id, type, task and state", () => {
+    const { rows } = rowsOfTurn(turnOf([person("p", "go"), call("c1", "Read"), subAgent("s1"), call("c2", "Grep")], { finished: false }));
+    assert.deepEqual(kinds(rows), ["person", "tool-group", "sub-agent", "tool-group"]);
+    const row = rows[2];
+    assert.deepEqual(row, { kind: "sub-agent", id: "s1", callId: "call-s1", agentType: "reviewer", task: "Review chat per pane", background: false, state: "running", toolUses: null, durationMs: null, summary: null });
+  });
+
+  it("stays in sight after its turn ends, after the fold of the other work and before the last text", () => {
+    const { rows } = rowsOfTurn(turnOf([person("p", "go"), call("c1", "Read"), subAgent("s1", { state: "done", toolUses: 2, durationMs: 42_000, summary: "No failure." }), say("t", "Done.")]));
+    assert.deepEqual(kinds(rows), ["person", "worked", "sub-agent", "agent-text"]);
+  });
+
+  it("is drawn anew when the sub-agent ends though its call's result did not change", () => {
+    const model = new ConversationRows();
+    const [before] = model.of([turnOf([person("p", "go"), subAgent("s1", { background: true })], { finished: false })]);
+    const [afterwards] = model.of([turnOf([person("p", "go"), subAgent("s1", { background: true, state: "done", toolUses: 1 })], { finished: false })]);
+    assert.notEqual(afterwards, before);
+    assert.equal(afterwards?.rows[1]?.kind === "sub-agent" ? afterwards.rows[1].state : undefined, "done");
+  });
+});

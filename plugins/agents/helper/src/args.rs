@@ -195,7 +195,7 @@ pub fn transcript(root: &Root, text: &str) -> Result<Transcript, Failure> {
 /// # Errors
 /// `ErrorKind::NotFound` when the last name is a symlink, as when it is gone; the error of the open otherwise.
 #[cfg(unix)]
-fn open_without_following(path: &Path) -> io::Result<File> {
+pub(crate) fn open_without_following(path: &Path) -> io::Result<File> {
     OpenOptions::new().read(true).custom_flags(O_NOFOLLOW | O_NONBLOCK).open(path).map_err(|error| {
         if error.raw_os_error() == Some(ELOOP) { ErrorKind::NotFound.into() } else { error }
     })
@@ -212,7 +212,7 @@ fn open_without_following(path: &Path) -> io::Result<File> {
 /// # Errors
 /// `ErrorKind::NotFound` when the opened file is a reparse point, as when it is gone; the error of the open otherwise.
 #[cfg(windows)]
-fn open_without_following(path: &Path) -> io::Result<File> {
+pub(crate) fn open_without_following(path: &Path) -> io::Result<File> {
     let file = OpenOptions::new().read(true).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(path)?;
     if file.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         return Err(ErrorKind::NotFound.into());
@@ -245,6 +245,39 @@ impl Root {
             return Err(Failure::missing(format!("not a regular file: {text}")));
         }
         Ok(file)
+    }
+}
+
+/// The folder Claude Code writes a session's sub-agents into, `<folder>/<session>/subagents` beside the session's
+/// transcript, resolved under the root.
+///
+/// # Arguments
+/// * `root` - The projects folder.
+/// * `transcript` - The session's own transcript, `<folder>/<session>.jsonl`.
+///
+/// # Returns
+/// The folder's resolved path; none while it does not exist.
+///
+/// # Errors
+/// Exit 2 when the transcript is a sub-agent's own; exit 3 when the folder resolves outside the root or to another
+/// place than the session's `subagents` folder; exit 4 when it cannot be resolved for another reason.
+pub fn sub_agents_folder(root: &Root, transcript: &Transcript) -> Result<Option<PathBuf>, Failure> {
+    let text = transcript.text();
+    let relative = text.strip_prefix(root.lexical.as_str()).and_then(|rest| rest.strip_prefix(MAIN_SEPARATOR)).unwrap_or_default();
+    let session = match relative.split(MAIN_SEPARATOR).collect::<Vec<_>>().as_slice() {
+        [_, file] => file.strip_suffix(".jsonl").unwrap_or_default().to_string(),
+        _ => return Err(Failure::refused(format!("path is not a session's own transcript: {text}"))),
+    };
+    let folder = format!("{}{MAIN_SEPARATOR}subagents", text.strip_suffix(".jsonl").unwrap_or(text));
+    let real = match fs::canonicalize(&folder) {
+        Ok(real) => real,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let inside = real.strip_prefix(&root.real).ok().and_then(Path::to_str).map(|rest| rest.split(MAIN_SEPARATOR).collect::<Vec<_>>());
+    match inside.as_deref() {
+        Some([name, id, "subagents"]) if is_folder_name(name) && *id == session => Ok(Some(real)),
+        _ => Err(Failure::missing(format!("the sub-agents folder resolves elsewhere: {folder}"))),
     }
 }
 
