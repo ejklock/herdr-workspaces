@@ -843,14 +843,17 @@ describe("formatting on save", () => {
     await clean();
   });
 
-  it("clears an earlier notice on the next save", async () => {
+  it("clears an earlier notice on the next save, which writes the formatter's output", async () => {
     await prettier("exit 2");
-    const { doc } = await opened("a.ts", "one\n");
+    const { doc, path } = await opened("a.ts", "one\n");
     await doc.save("two\n");
     assert.ok(doc.notice);
+    assert.equal(await onDisk(path), "two\n");
     await prettier(UPPER);
     await doc.save("three\n");
     assert.equal(doc.notice, undefined);
+    assert.equal(await onDisk(path), "THREE\n");
+    assert.equal(doc.snapshot, "THREE\n");
   });
 });
 
@@ -1148,6 +1151,28 @@ describe("unlocking a file on another machine", () => {
     doc.unlock();
     assert.equal(doc.canHandOff(), false);
     assert.deepEqual(await doc.handOff("abc"), { open: false, shown: undefined });
+  });
+});
+
+describe("whether a file on another machine can be unlocked", () => {
+  it("is true for a valid text file read from another machine, until it is unlocked", async () => {
+    const { doc } = await openedRemote("abc");
+    assert.equal(doc.canUnlock(), true);
+    doc.unlock();
+    assert.equal(doc.canUnlock(), false);
+  });
+
+  it("is false for a file that is not valid UTF-8, one that is too large, one that is absent or binary, and one that is not opened yet", async () => {
+    assert.equal((await openedRemote("a\uFFFDb")).doc.canUnlock(), false);
+    assert.equal((await openedRemote("a".repeat(262145))).doc.canUnlock(), false);
+    assert.equal((await openedRemote(null)).doc.canUnlock(), false);
+    assert.equal((await openedRemote("a\0b")).doc.canUnlock(), false);
+    assert.equal(new EditorDocument(realHost().host, "/x", "box").canUnlock(), false);
+  });
+
+  it("is false for files on this machine, read-only or editable", async () => {
+    assert.equal((await opened("big.txt", "x".repeat(LIMIT + 10))).doc.canUnlock(), false);
+    assert.equal((await opened("a.txt", "one\n")).doc.canUnlock(), false);
   });
 });
 

@@ -1,7 +1,19 @@
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
-import { chmod, lstat, mkdtemp, readdir, readFile, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  readlink,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { posixCksum, writeRemoteText, type RemoteWrite } from "../../src/editor/remote-write.ts";
@@ -13,6 +25,7 @@ type Call = { command: string; args: string[]; on: string | null | undefined; ti
 const FIXED_ARGUMENTS = 5;
 
 let dir = "";
+let wrappers = "";
 let calls: Call[] = [];
 
 /** An exec that runs the command on this computer's real `sh` in the test folder, whatever machine it is asked for. */
@@ -26,12 +39,26 @@ const exec: Exec = (command, args = [], options) => {
   });
 };
 
+/** An exec as above, with the wrappers' folder first on the PATH. */
+const withWrappers =
+  (): Exec =>
+  (command, args = []) =>
+    new Promise((resolve) => {
+      const env = { ...process.env, PATH: `${wrappers}:${process.env["PATH"]}` };
+      execFile(command, args, { cwd: dir, env, encoding: "utf8" }, (error, stdout, stderr) => {
+        const code = error === null ? 0 : typeof error.code === "number" ? error.code : 1;
+        resolve({ code, stdout, stderr });
+      });
+    });
+
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "remote-write-"));
+  wrappers = await mkdtemp(join(tmpdir(), "remote-write-bin-"));
   calls = [];
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
+  await rm(wrappers, { recursive: true, force: true });
 });
 
 const write = (path: string, text: string, expected: string | null): RemoteWrite => ({
@@ -111,6 +138,81 @@ describe("a file that changed", () => {
     assert.equal(await writeRemoteText(exec, write(path, "new", "old")), "conflict");
     assert.deepEqual(await readdir(dir), []);
   });
+});
+
+describe("a file that cannot be read", () => {
+  it("is a failure with the reason, not a conflict, for a folder at the path, and leaves no temporary file", async () => {
+    const path = join(dir, "folder");
+    await mkdir(path);
+    await assert.rejects(writeRemoteText(exec, write(path, "new", "old")), (error: Error) => {
+      assert.match(error.message, /directory/i);
+      return true;
+    });
+    assert.deepEqual(await readdir(dir), ["folder"]);
+  });
+
+  it("is a failure, not a conflict, for a file its reader may not read, and leaves it untouched", async (context) => {
+    if (process.getuid?.() === 0) return context.skip("root reads every file");
+    const path = join(dir, "secret.txt");
+    await writeFile(path, "old");
+    await chmod(path, 0o200);
+    await assert.rejects(writeRemoteText(exec, write(path, "new", "old")));
+    await chmod(path, 0o600);
+    assert.equal(await readFile(path, "utf8"), "old");
+    assert.deepEqual(await readdir(dir), ["secret.txt"]);
+  });
+});
+
+describe("the order of the replacement", () => {
+  /** An exec whose PATH starts with wrappers that note each `chmod`, `cksum` and `mv` run, then run the real tool. */
+  async function noting(): Promise<{ run: Exec; seen: () => Promise<string[]> }> {
+    const log = join(wrappers, "log");
+    for (const tool of ["chmod", "cksum", "mv"]) {
+      const wrapper = join(wrappers, tool);
+      await writeFile(wrapper, `#!/bin/sh\necho ${tool} >> "${log}"\nPATH=${process.env["PATH"]} exec ${tool} "$@"\n`);
+      await chmod(wrapper, 0o755);
+    }
+    const seen = async (): Promise<string[]> =>
+      (await readFile(log, "utf8").catch(() => "")).split("\n").filter(Boolean);
+    return { run: withWrappers(), seen };
+  }
+
+  it("sets the mode before the file is compared, so that only the rename follows the compare", async () => {
+    const path = join(dir, "a.txt");
+    await writeFile(path, "old");
+    const { run, seen } = await noting();
+    assert.equal(await writeRemoteText(run, write(path, "new", "old")), "written");
+    assert.deepEqual(await seen(), ["chmod", "cksum", "mv"]);
+  });
+
+  it("makes no replacement when the compare finds another text", async () => {
+    const path = join(dir, "a.txt");
+    await writeFile(path, "theirs");
+    const { run, seen } = await noting();
+    assert.equal(await writeRemoteText(run, write(path, "new", "old")), "conflict");
+    assert.deepEqual(await seen(), ["chmod", "cksum"]);
+    assert.equal(await readFile(path, "utf8"), "theirs");
+  });
+});
+
+describe("a command that is stopped", () => {
+  /** An exec whose `chmod` sends `signal` to the script and returns, so the script is stopped with its temporary file made. */
+  async function stoppedBy(signal: string): Promise<Exec> {
+    await writeFile(join(wrappers, "chmod"), `#!/bin/sh\nkill -s ${signal} "$PPID"\nexit 0\n`);
+    await chmod(join(wrappers, "chmod"), 0o755);
+    return withWrappers();
+  }
+
+  for (const signal of ["HUP", "INT", "TERM"]) {
+    it(`on ${signal} fails, leaves the file as it was and removes the temporary file`, async () => {
+      const path = join(dir, "a.txt");
+      await writeFile(path, "old");
+      const stopped = await stoppedBy(signal);
+      await assert.rejects(writeRemoteText(stopped, write(path, "new", "old")));
+      assert.equal(await readFile(path, "utf8"), "old");
+      assert.deepEqual(await readdir(dir), ["a.txt"]);
+    });
+  }
 });
 
 describe("creating a file", () => {

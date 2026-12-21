@@ -14,7 +14,8 @@ An `editor` mod for the Herdr desktop app: a pane that shows one local text file
 
 - A save writes with `writeTextFile(target, text, expected)`, where `expected` is the text last read or saved. A file changed on disk is never overwritten silently: the pane shows a conflict bar with Reload and Overwrite.
 - A symlink is read and written through its resolved target, so the link stays a link.
-- Read-only, never written: a local path whose real location cannot be resolved, files of 1 MiB or more, files whose size is unknown, binary files, text that is not valid UTF-8, and files on another machine.
+- Read-only, never written: a local path whose real location cannot be resolved, files of 1 MiB or more, files whose size is unknown, binary files, and text that is not valid UTF-8.
+- A file on another machine opens read-only with an Edit button when its text is valid UTF-8 and at most 256 KiB (`REMOTE_EDIT_LIMIT`); after Edit, Save writes it on that machine through one `exec` with `on` (`src/editor/remote-write.ts`): refused when the file there no longer holds the opened text, and replaced atomically (a temporary file beside it, then a rename). A larger or not valid UTF-8 file on another machine stays read-only.
 
 ## Format on save
 

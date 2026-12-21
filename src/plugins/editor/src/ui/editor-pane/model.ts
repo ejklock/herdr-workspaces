@@ -41,6 +41,8 @@ export type DocFacts = {
   readonly notice: string | undefined;
   /** Whether another program may be given this file. */
   readonly handOff: boolean;
+  /** Whether the file is read-only only for being on another machine, so that Edit makes it editable. */
+  readonly unlockable: boolean;
 };
 
 /** What a diagram shows: waiting for its turn or drawn, missing the renderer or failed. */
@@ -152,6 +154,7 @@ export type EditorPaneCommand =
     }
   | { readonly type: "write"; readonly mode: "save" | "overwrite"; readonly text: string; readonly generation: number }
   | { readonly type: "handOff"; readonly text: string; readonly generation: number }
+  | { readonly type: "unlock"; readonly generation: number }
   | { readonly type: "openInFresh"; readonly pane: string; readonly path: string }
   | { readonly type: "openField"; readonly generation: number; readonly options: FieldOptions }
   | { readonly type: "releaseField" }
@@ -184,6 +187,7 @@ export type EditorPaneMsg =
   | { readonly type: "textEdited"; readonly text: string }
   | { readonly type: "saveKeyPressed" }
   | { readonly type: "overwritePressed" }
+  | { readonly type: "editPressed" }
   | { readonly type: "reloadPressed" }
   | { readonly type: "freshPressed" }
   | { readonly type: "viewChosen"; readonly view: FileView }
@@ -201,6 +205,7 @@ export type EditorPaneMsg =
       readonly shown: string | undefined;
       readonly facts: DocFacts;
     }
+  | { readonly type: "unlocked"; readonly generation: number; readonly facts: DocFacts }
   | { readonly type: "freshOpened" }
   | { readonly type: "freshFailed"; readonly message: string }
   | { readonly type: "diagramDrawn"; readonly key: string; readonly result: DiagramResult }
@@ -232,6 +237,7 @@ const LOADING: DocFacts = {
   failure: undefined,
   notice: undefined,
   handOff: false,
+  unlockable: false,
 };
 
 const START: EditorPaneModel = {

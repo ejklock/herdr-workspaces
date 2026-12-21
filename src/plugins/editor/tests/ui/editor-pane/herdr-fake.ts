@@ -34,6 +34,8 @@ export const world = {
   writeFails: undefined as Error | undefined,
   /** Holds every write until it settles, when set. */
   writeHeld: undefined as Promise<void> | undefined,
+  /** Holds every file read until it settles, when set. */
+  readHeld: undefined as Promise<void> | undefined,
   /** Throws from the named `run` command when set. */
   failRun: undefined as { name: string; error: Error } | undefined,
   /** The machines `hc machine ls --json` lists. */
@@ -63,6 +65,7 @@ export function resetWorld(): void {
   world.exec = undefined;
   world.writeFails = undefined;
   world.writeHeld = undefined;
+  world.readHeld = undefined;
   world.failRun = undefined;
   world.machines = '{"machines":[]}';
   for (const list of [
@@ -124,6 +127,7 @@ export const exec = async (command: string, args: string[] = [], options?: objec
 export const hc = async (): Promise<ExecReply> => ({ code: 0, stdout: world.machines, stderr: "" });
 export const readTextFile = async (path: string, options?: object): Promise<string | null> => {
   readCalls.push({ path, options });
+  await world.readHeld;
   return world.files.get(path) ?? null;
 };
 export const writeTextFile = async (path: string, text: string, expected: string | null): Promise<null> => {

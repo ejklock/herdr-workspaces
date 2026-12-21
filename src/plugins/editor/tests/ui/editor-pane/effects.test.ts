@@ -157,6 +157,7 @@ describe("loading a file", () => {
         failure: undefined,
         notice: undefined,
         handOff: true,
+        unlockable: false,
       },
     });
     assert.deepEqual(first?.type === "fileLoaded" && [...first.local], ["local-box"]);
@@ -294,6 +295,56 @@ describe("writing", () => {
     const over = await t.run({ type: "write", mode: "overwrite", text: "two\n", generation: 1 });
     assert.deepEqual(t.state.writes, [{ path: "/w/a.ts", text: "two\n", expected: "elsewhere\n" }]);
     assert.equal(over?.type === "written" && over.facts.conflict, undefined);
+  });
+});
+
+describe("unlocking a file on another machine", () => {
+  const remote = (generation = 1) => load("/srv/a.ts", { on: "far-box", generation });
+
+  it("says a valid file on another machine can be unlocked, and answers it editable on the text it was read with", async () => {
+    const t = rig({ "/srv/a.ts": "one\n" });
+    const read = await t.run(remote());
+    assert.equal(read?.type === "fileLoaded" && read.result.kind === "document" && read.result.facts.unlockable, true);
+    const answer = await t.run({ type: "unlock", generation: 1 });
+    assert.deepEqual(answer, {
+      type: "unlocked",
+      generation: 1,
+      facts: {
+        status: { kind: "editable" },
+        snapshot: "one\n",
+        conflict: undefined,
+        failure: undefined,
+        notice: undefined,
+        handOff: false,
+        unlockable: false,
+      },
+    });
+  });
+
+  it("says no file that cannot be unlocked can be, and answers nothing for it", async () => {
+    const t = rig({ "/srv/a.ts": "not \uFFFD valid\n", "/w/a.ts": "one\n" });
+    const invalid = await t.run(remote());
+    assert.equal(
+      invalid?.type === "fileLoaded" && invalid.result.kind === "document" && invalid.result.facts.unlockable,
+      false,
+    );
+    assert.equal(await t.run({ type: "unlock", generation: 1 }), undefined);
+    const local = await t.run(load("/w/a.ts", { generation: 2 }));
+    assert.equal(
+      local?.type === "fileLoaded" && local.result.kind === "document" && local.result.facts.unlockable,
+      false,
+    );
+    assert.equal(await t.run({ type: "unlock", generation: 2 }), undefined);
+  });
+
+  it("answers nothing when a newer load began, and nothing when no file is open", async () => {
+    const none = rig();
+    assert.equal(await none.run({ type: "unlock", generation: 1 }), undefined);
+    const t = rig({ "/srv/a.ts": "one\n" });
+    await t.run(remote(1));
+    const newer = t.run(remote(2));
+    assert.equal(await t.run({ type: "unlock", generation: 1 }), undefined);
+    await newer;
   });
 });
 

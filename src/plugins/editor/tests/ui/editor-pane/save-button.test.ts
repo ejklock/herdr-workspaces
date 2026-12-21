@@ -8,7 +8,12 @@
 // | a failed write          | mounted | the disk refuses                                             | the error shows and Save stays, to press again                         |
 // | not editable            | mounted | a file that is read-only, one that is missing, one loading   | never a Save button                                                    |
 // | a changed file          | mounted | the file changes on disk, then a save is asked               | the conflict banner shows, no Save button, a press writes nothing      |
+// | pressed twice           | mounted | the button twice and the save key, while the first write is held | one write; no error shows once it settles                           |
 // | the message             | update  | the message both send, with and without a changed file       | the placement is read, then one write of the text; none for a changed file |
+// | a write in flight       | update  | a save asked and not answered, then a second save, the answer, a failed run | no Save and no second write; Save again after the answer and an edit; a failed run frees the save |
+// | a reload in flight      | update  | a save asked, then a reload, its load and an edit, before the old write answers | no Save and no write asked until the old write answers           |
+// | a second overwrite      | update  | an overwrite of a changed file asked twice                    | one write                                                              |
+// | a failed hand-off       | update  | the hand-off to Fresh asked, then its command fails to run    | the hand-off is not running any more, the error shows, and the next press asks it again |
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { driveUpdate, type ScriptedHost } from "../diff-pane/loop.ts";
@@ -198,6 +203,7 @@ describe("the message the Save button and the save key send", () => {
     failure: undefined,
     notice: undefined,
     handOff: true,
+    unlockable: false,
   };
   const placement: Placement = {
     editors: [PANE],
@@ -320,6 +326,18 @@ describe("the message the Save button and the save key send", () => {
       assert.deepEqual(asksSave(settled), [{ type: "write", mode: "save", text: "three", generation: 2 }]);
     });
 
+    it("refuses a second save after a reload, its load and an edit, before the old write answers", () => {
+      const reloaded = run(
+        saving(),
+        { type: "reloadPressed" },
+        loaded(2),
+        { type: "fieldOpened", generation: 2 },
+        { type: "textEdited", text: "three" },
+      ).model;
+      assert.equal(canSave(reloaded), false);
+      assert.deepEqual(asksSave(reloaded), []);
+    });
+
     it("refuses a second overwrite of a file that changed on disk", () => {
       const conflicted = run(typed(), {
         type: "written",
@@ -333,6 +351,35 @@ describe("the message the Save button and the save key send", () => {
         { type: "write", mode: "overwrite", text: "two", generation: 1 },
       ]);
       assert.deepEqual(writes(run(overwriting.model, { type: "overwritePressed" }).commands), []);
+    });
+  });
+
+  describe("a hand-off whose command fails to run", () => {
+    const asksHandOff = (model: EditorPaneModel): readonly EditorPaneCommand[] =>
+      run(run(model, { type: "freshPressed" }).model, {
+        type: "placementRead",
+        placement,
+        adopt: "fresh",
+      }).commands.filter((command) => command.type === "handOff");
+
+    it("is not running any more, shows the error, and is asked again by the next press", () => {
+      const handing = run(run(typed(), { type: "freshPressed" }).model, {
+        type: "placementRead",
+        placement,
+        adopt: "fresh",
+      });
+      const command: EditorPaneCommand = { type: "handOff", text: "two", generation: 1 };
+      assert.deepEqual(
+        handing.commands.filter((asked) => asked.type === "handOff"),
+        [command],
+      );
+      assert.equal(handing.model.handingOff, true);
+      assert.deepEqual(asksHandOff(handing.model), []);
+
+      const failed = run(handing.model, { type: "commandFailed", command, error: new Error("boom") }).model;
+      assert.equal(failed.handingOff, false);
+      assert.equal(failed.doc.failure, "Could not save: boom");
+      assert.deepEqual(asksHandOff(failed), [command]);
     });
   });
 });

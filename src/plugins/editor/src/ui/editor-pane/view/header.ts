@@ -1,5 +1,5 @@
 // The editor pane's header and the notices under it: the file's name and path, the unsaved mark, the Markdown view switch, the
-// Save button, the hand-off button, the banner for a file that changed on disk, and the notice. Builds elements only.
+// Edit button of a file on another machine, the Save button, the hand-off button, the banner for a file that changed on disk, and the notice. Builds elements only.
 import { div } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
@@ -45,8 +45,8 @@ function viewSwitch(model: EditorPaneModel, ctx: Ctx): Element {
 }
 
 /**
- * The row above the file: its name, an unsaved mark, its path, and the controls the file allows, Save among them while its
- * changes are unsaved.
+ * The row above the file: its name, an unsaved mark, its path, and the controls the file allows: Edit for a file on another machine
+ * that is read-only only for being there, Save while its changes are unsaved.
  *
  * @param {EditorPaneModel} model - The pane's model.
  * @param {Ctx} ctx - How to send a message.
@@ -73,6 +73,9 @@ export function header(model: EditorPaneModel, ctx: Ctx): Element {
       div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(themeHex(t, "dim")).child(model.path),
     )
     .when(isMarkdown(model.path), (el) => el.child(viewSwitch(model, ctx)))
+    .when(model.doc.unlockable, (el) =>
+      el.child(button("Edit", "editor-edit", () => ctx.dispatch({ type: "editPressed" }), t)),
+    )
     .when(canSave(model), (el) =>
       el.child(button("Save", "editor-save", () => ctx.dispatch({ type: "saveKeyPressed" }), t)),
     )

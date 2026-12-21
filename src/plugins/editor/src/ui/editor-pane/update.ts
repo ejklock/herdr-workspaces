@@ -35,6 +35,7 @@ const LOADING: DocFacts = {
   failure: undefined,
   notice: undefined,
   handOff: false,
+  unlockable: false,
 };
 
 /**
@@ -103,6 +104,12 @@ function requestOverwrite(model: EditorPaneModel): Step {
     { ...model, saving: true },
     [{ type: "write", mode: "overwrite", text: model.text, generation: model.generation }],
   ];
+}
+
+/** The file on another machine is made editable, when it was opened read-only only for being there. */
+function requestEdit(model: EditorPaneModel): Step {
+  if (!model.doc.unlockable) return stay(model);
+  return [model, [{ type: "unlock", generation: model.generation }]];
 }
 
 /**
@@ -220,6 +227,12 @@ function written(model: EditorPaneModel, msg: Msg<"written">): Step {
   const shown = model.editing ? textToShow(msg.sent, model.text, msg.written) : undefined;
   const next = { ...model, doc: msg.facts, text: shown ?? model.text, saving: false };
   return [next, shown === undefined ? [] : [{ type: "setText", text: shown }]];
+}
+
+/** The unlock's answer: the field is opened again, editable, on the text it held; an answer of an older load, or for a file already editable, changes nothing. */
+function unlocked(model: EditorPaneModel, msg: Msg<"unlocked">): Step {
+  if (msg.generation !== model.generation || model.doc.status.kind !== "readonly") return stay(model);
+  return [{ ...model, doc: msg.facts }, fieldCommand(model, msg.generation, msg.facts)];
 }
 
 /** The hand-off's answer: the file's facts, the text a formatter wrote, and the terminal that takes the pane's place when the disk holds the text. */
@@ -436,6 +449,18 @@ function pressedMsg(model: EditorPaneModel, msg: EditorPaneMsg): Step | undefine
   }
 }
 
+/** The step for a message that is about making a file on another machine editable: the press of Edit, and the answer of the unlock. */
+function editMsg(model: EditorPaneModel, msg: EditorPaneMsg): Step | undefined {
+  switch (msg.type) {
+    case "editPressed":
+      return requestEdit(model);
+    case "unlocked":
+      return unlocked(model, msg);
+    default:
+      return undefined;
+  }
+}
+
 /** The step for a message that is the answer of a command. */
 function answerMsg(model: EditorPaneModel, msg: EditorPaneMsg): Step | undefined {
   switch (msg.type) {
@@ -482,7 +507,12 @@ function viewChosen(model: EditorPaneModel, view: EditorPaneModel["view"]): Step
 /** The step for a message, from the first group that knows it; a message none knows changes nothing. */
 function reduce(model: EditorPaneModel, msg: EditorPaneMsg): Step {
   return (
-    viewerMsg(model, msg) ?? readingMsg(model, msg) ?? pressedMsg(model, msg) ?? answerMsg(model, msg) ?? stay(model)
+    viewerMsg(model, msg) ??
+    readingMsg(model, msg) ??
+    pressedMsg(model, msg) ??
+    editMsg(model, msg) ??
+    answerMsg(model, msg) ??
+    stay(model)
   );
 }
 

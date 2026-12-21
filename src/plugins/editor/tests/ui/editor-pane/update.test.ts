@@ -52,6 +52,7 @@ const EDITABLE: DocFacts = {
   failure: undefined,
   notice: undefined,
   handOff: true,
+  unlockable: false,
 };
 
 const THEME = { foreground: "#eeeeee", background: "#101010", raised: "#252525", border: "#2a2a2a", dim: "#777777" };

@@ -106,12 +106,22 @@ export class EditorDocument {
   }
 
   /**
+   * Whether a file opened from another machine can be made editable: it was opened read-only only for being on another machine,
+   * so its text can travel to that machine and back unchanged.
+   *
+   * @returns {boolean} True for a read-only document of another machine whose text fits and holds no lost bytes.
+   */
+  canUnlock(): boolean {
+    return this.status.kind === "readonly" && !!this.on && remoteBlocker(this.snapshot) === undefined;
+  }
+
+  /**
    * Makes a file opened from another machine editable, when its text can travel to that machine and back unchanged.
    *
    * @returns {boolean} True when the document is now editable; false, with nothing changed, for any other document.
    */
   unlock(): boolean {
-    if (this.status.kind !== "readonly" || !this.on || remoteBlocker(this.snapshot) !== undefined) return false;
+    if (!this.canUnlock()) return false;
     this.status = { kind: "editable" };
     return true;
   }

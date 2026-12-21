@@ -20,22 +20,29 @@ const CONFLICT_EXIT = 75;
  * base64 chunks, joined by `printf %s "$@"` so a chunk edge needs no alignment.
  * A relative path gets `./` so a leading dash is never read as an option; a link is followed so it stays a link.
  * The text goes to a temporary file beside the target, which takes the target's mode (GNU `stat -c`, else BSD `stat -f`;
- * a new file gets what the umask allows), and `mv` replaces the target in one step. `cksum`, `mktemp`, `readlink -f` and
- * `base64 -d` are what GNU, busybox and macOS share.
+ * a new file gets what the umask allows) before the target is compared, so that `mv` alone replaces the target, in one step.
+ * A target that cannot be summed (unreadable, or a folder) is a failure, never a conflict. The temporary file is removed when
+ * the script ends or is stopped by HUP, INT or TERM. `cksum`, `mktemp`, `readlink -f` and `base64 -d` are what GNU, busybox
+ * and macOS share, `readlink -f` from macOS 12.3 and `base64 -d` from macOS 13.
  */
 const SCRIPT = [
   "path=$1; want=$2; shift 2; case $path in /*) ;; *) path=./$path ;; esac",
   'if [ -L "$path" ]; then real=$(readlink -f "$path" && echo x) || exit 1; path=${real%?x}; fi',
-  'tmp=$(mktemp "$path.XXXXXX") || exit 1; trap \'rm -f "$tmp"\' EXIT',
+  'tmp=$(mktemp "$path.XXXXXX") || exit 1; trap \'rm -f "$tmp"\' EXIT; trap "exit 1" HUP INT TERM',
   'printf %s "$@" | base64 -d > "$tmp" || exit 1',
   'if [ -e "$path" ]; then',
-  '  mode=$(stat -c %a "$path" 2>/dev/null || stat -f %Lp "$path") || exit 1',
-  `  [ "$(cksum < "$path")" = "$want" ] || exit ${CONFLICT_EXIT}`,
+  '  have=1; mode=$(stat -c %a "$path" 2>/dev/null || stat -f %Lp "$path") || exit 1',
+  "else",
+  "  have=; mode=$(printf %o $((0666 & ~$(umask))))",
+  "fi",
+  'chmod "$mode" "$tmp" || exit 1',
+  'if [ -n "$have" ]; then',
+  '  sum=$(cksum < "$path") || exit 1',
+  `  [ "$sum" = "$want" ] || exit ${CONFLICT_EXIT}`,
   "else",
   `  [ -z "$want" ] || exit ${CONFLICT_EXIT}`,
-  "  mode=$(printf %o $((0666 & ~$(umask))))",
   "fi",
-  'chmod "$mode" "$tmp" && mv "$tmp" "$path"',
+  'mv "$tmp" "$path"',
 ].join("\n");
 
 const CRC_TABLE = Array.from({ length: 256 }, (_, index) => {

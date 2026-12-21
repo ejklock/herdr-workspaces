@@ -77,10 +77,28 @@ function factsOf(doc: EditorDocument): DocFacts {
     failure: doc.failure,
     notice: doc.notice,
     handOff: doc.canHandOff(),
+    unlockable: doc.canUnlock(),
   };
 }
 
 type LoadCommand = Extract<EditorPaneCommand, { type: "loadFile" }>;
+
+/**
+ * Makes the open document editable, when it is the one of the load being shown and it can be unlocked.
+ *
+ * @param {EditorDocument | undefined} doc - The document of the newest load that finished, if any.
+ * @param {number} latest - The number of the newest load that began.
+ * @param {number} generation - The load the person pressed Edit in.
+ * @returns {EditorPaneMsg | undefined} The document's facts once it is editable; nothing when no document, an older load or a file that cannot be unlocked.
+ */
+function unlockDocument(
+  doc: EditorDocument | undefined,
+  latest: number,
+  generation: number,
+): EditorPaneMsg | undefined {
+  if (doc === undefined || latest !== generation || !doc.unlock()) return undefined;
+  return { type: "unlocked", generation, facts: factsOf(doc) };
+}
 
 /**
  * Makes the pane's image visible to the host, which draws images only from the app's own folder: a local image is copied there
@@ -251,6 +269,8 @@ export function editorPaneAdapters(effects: EditorPaneEffects, handles: () => Pa
         command.mode === "save" ? await current.save(command.text) : await current.overwrite(command.text);
       return { type: "written", generation: command.generation, sent: command.text, written, facts: factsOf(current) };
     },
+    unlock: (command: Extract<EditorPaneCommand, { type: "unlock" }>): EditorPaneMsg | undefined =>
+      unlockDocument(doc, latest, command.generation),
     handOff: async (command: Extract<EditorPaneCommand, { type: "handOff" }>): Promise<EditorPaneMsg> => {
       const current = doc;
       if (current === undefined) return { type: "freshFailed", message: "the file is not open" };
