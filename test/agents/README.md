@@ -13,13 +13,15 @@ sh test/agents/run.sh send       # how long hc send to Claude Code takes idle, o
 sh test/agents/run.sh image      # which paths a mod's image() draws, how a mod writes a picture there, how one reaches it from another machine, and what Pi and OpenCode keep of an image; image/
 sh test/agents/run.sh effect     # whether a mod bundled with Effect 4 loads and runs its timers, retry, interruption, semaphore and Schema; effect/
 sh test/agents/run.sh host-probe  # whether a zero-size layout block runs a mod's view and timer with no pane open, and whether copies share module state; host-probe/
+sh test/agents/run.sh loops      # whether a promise resolved in render resumes a task right after it, which places accept set_props on a retained child, and which readings re-render a mod's root; loops/
+sh test/agents/run.sh engine     # the bytes and the time to first draw of one sidebar-sized view on a plain view loop and on an Effect loop, beside today's sidebar bundle; engine/
 sh test/agents/run.sh subagents  # no Herdr: where Claude Code writes each sub-agent's conversation, how the parent names it and how its file grows; subagents/
 sh test/agents/run.sh bg         # no app: Claude Code in a herdr-core terminal sent to the background with /bg; which session files name which session, the process tree, HC_TERMINAL_ID and the transcript the next turn grows; bg/
 ```
 
 Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcripts/` and `shots/`; `pane/` for the
-`pane` mode, `send/` for the `send` mode, `image/` for the `image` mode, `effect/` for the `effect` mode, `host-probe/` for the `host-probe` mode, `subagents/`
-for the `subagents` mode, `bg/` for the `bg` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
+`pane` mode, `send/` for the `send` mode, `image/` for the `image` mode, `effect/` for the `effect` mode, `host-probe/` for the `host-probe` mode, `loops/` for the `loops` mode,
+`engine/` for the `engine` mode, `subagents/` for the `subagents` mode, `bg/` for the `bg` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
 give each its own `AGENTS_OUT` so their output does not mix.
 
 ## How it runs
@@ -715,6 +717,53 @@ copy still ticks for 30 s after both pane copies close; Q4 it still ticks after 
 whether `localStorage` is shared between copies; Q6 whether the block takes visible space (pixels of its magenta colour in
 two shots). The records are in `host-probe/probe.log`, the run's log in `host-probe/host-probe.log`, the shots in
 `host-probe/shots`. The run exits 1 only when the harness's own setup breaks, whatever Herdr answers.
+
+## The loop probe
+
+`run.sh loops` asks, in Herdr 0.1.21, three things a shared view loop is built on. `loop-proof.sh` installs this checkout's
+Workspaces layout and the plain-JavaScript probe mod (`loop-probe/main.js`, no build) into a scratch app home and prints one
+`Qn:` line per question from the probe's own log. Q1: a task started with `cx.spawn` awaits a promise that is resolved
+inside `render`; the line gives values and no verdict: for each kind of trial (resolved in `render` with a timer
+invalidating the view every 8 ms, resolved in `render` after one `notify` and no timer, resolved in a `cx.timer.after`
+callback as the comparison) whether the task resumed, the time from the resolve to the resume, the `cx.phase()` where it
+resumed, the frames drawn between them and the timer callbacks that ran between them (none means no other host entry came
+in between). Q2: `entity.set_props` on a retained child, called from init, a promise continuation, a task before and after an
+await, a `cx.timer.after` callback, a `setTimeout` callback, `render`, an `on_click` handler (the proof clicks the view with
+xdotool, once the probe has logged the Q1 answer, and again every second until it logs the Q2 answer) and an `on_size_change` callback; the attempt in `render` also waits for the Q1
+trials to end; for each the line gives the phase `cx.phase()` reported, whether the call threw
+(with the message) and whether the child's `update(props)` ran with the props given. Q3: seven copies of the probe share a
+tab, each reading one thing in `render` (`agents()`, `panes()`, `terminals()`, `focused()`, `spaces()`, the shared value,
+nothing), beside a driver copy that reads nothing in `render` and does the harness's own reading (`panes()`) and writing
+(`setShared`) in its timer, so that no counted copy does either; the proof causes one change at a time and counts each
+counted copy's renders in the 4 s after it: a stand-in agent
+(`loop-probe/standin.sh`, which reports over OSC 7501) told to work with `hc send`, a label set with `hc label`, a terminal
+started with `hc run --bg`, a pane renamed, the focus moved, a space renamed (the app's own commands), and a `setShared`
+write by the driver copy; a quiet window comes first, during which every copy's 250 ms timer runs without a notify (a timer tick alone). One change can touch more than one reading, and a change
+that re-renders every mod shows in the copy that reads nothing too, so the line credits a reading with the causes whose
+window held more of its renders than the reads-nothing copy's in the same window (that copy against its own quiet window),
+marks a cause whose command answered an error, and the `Q3 matrix:` line under it holds every count.
+The records are in `loops/probe.log`, the run's log in `loops/loop-proof.log`, the shots in `loops/shots`. The run exits 1
+only when the harness's own setup breaks, whatever Herdr answers.
+
+## The engine probe
+
+`run.sh engine` measures what an Effect engine costs a view loop. `engine-probe/` holds one view the size of the sidebar's
+agents list (twelve cards, each a row with a title, a status line and two actions, one card's status line changing once a
+second) and two mods that draw it: `plain.ts` on the smallest loop that can (a model, the pure `update` of `program.ts`, the
+view, one redraw each time the queue of messages is drained) and `effect.ts` on a loop whose commands are Effects, whose timer
+is a Stream, whose stored pins are decoded by a Schema and whose ports come from a Layer, run on the mod's own clock with
+microtask scheduling as the agents plugin runs Effect. `engine-probe/build.sh` builds both on the host, since the container
+is offline (`npm ci` from `engine-probe/package-lock.json`, then the product's bundler, `bin/plugin/bundle.mjs`, into
+`engine-probe/dist/plain/main.js` and `dist/effect/main.js`, each with its `mod.json`, and minified copies in
+`dist/minified/`), prints each bundle's bytes, gzipped bytes and sha256, and runs `check.mjs`: both bundles in Node under the
+mod runtime's limits (frozen prototypes, missing globals, timer functions that refuse the call) must draw twelve cards and the
+same tree after the open, a timer period, a pin and a focus. `engine-proof.sh` opens each mod in a tab five times, alternating
+which goes first, and prints `Q1:` the bytes of both bundles beside today's Workspaces sidebar bundle, `Q2:` the milliseconds
+from the call that created the tab to the copy's `init`, its first `render` and its first layout (the root's first size
+report, which stands in for the first paint), every round's value with the median (a throwaway mod is opened and closed
+first, so the first mod opened after the start costs neither bundle), and `Q3:` whether each loop keeps drawing from its timer, with the pixels that
+differ between the two shots. The records are in `engine/probe.log`, the rounds in `engine/trials.txt`, the run's log in
+`engine/engine-proof.log`, the shots in `engine/shots`. The run exits 1 only when the harness's own setup breaks.
 
 ## Fake model server: the candidates
 

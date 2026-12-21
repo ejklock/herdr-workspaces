@@ -38,11 +38,19 @@
 # prompt the way the screen after it allows, and logs which session files name which session before and after, the process
 # tree, the HC_TERMINAL_ID of each process and which transcript the second turn writes to, with the raw files and the files
 # the run produced, to $AGENTS_OUT/bg (bg-proof.sh). It starts no app: hc runs against a scratch herdr-core in the container.
-# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|requests|bg>
+# `loops` starts no Claude Code: it installs this checkout's Workspaces layout and a probe mod into a scratch app home and
+# tries, in Herdr, whether a promise resolved inside `render` resumes a task right after it, in which places of a mod's code `set_props` on a
+# retained child is accepted, and which readings (agents(), panes(), terminals(), focused(), spaces(), a setShared write)
+# re-render a mod's root, and logs the answers to $AGENTS_OUT/loops (loop-proof.sh).
+# `engine` starts no Claude Code: it bundles one sidebar-sized view on a plain view loop and on an Effect loop on the host
+# (engine-probe/build.sh, whose `npm ci` installs from npm's cache, else the registry), then opens each as a mod in Herdr and
+# logs the bytes of each bundle beside today's sidebar bundle and the time from the tab's creation to the first draw of each,
+# with shots, to $AGENTS_OUT/engine (engine-proof.sh). The container stays offline.
+# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|requests|bg|loops|engine>
 set -eu
 case ${1:-} in
-  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|requests|bg) mode=$1 ;;
-  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|requests|bg>" >&2; exit 2 ;;
+  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|requests|bg|loops|engine) mode=$1 ;;
+  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|requests|bg|loops|engine>" >&2; exit 2 ;;
 esac
 DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$DIR/../.." && pwd)
@@ -56,8 +64,8 @@ NAME=herdr-chat-s0b-$mode-$$
 # shell's noclobber (an exclusive create, which an external mkdir is not on every system): a run waits for the other's
 # builds, up to ten minutes, and removes the lock when its builds end or it is stopped. Each run then copies
 # build/workspaces and build/agents/helper to its own folder under $OUT, which its container sees in their place, so a
-# later run's builds never change those files while a container reads them. The effect probe's bundle is not copied: two
-# effect runs at once can still rebuild it under each other.
+# later run's builds never change those files while a container reads them. The effect and engine probes' bundles are not
+# copied: two runs of one of them at once can still rebuild its bundles under each other.
 LOCK=$REPO/build/.agents-host-lock
 SNAP=$OUT/.build-$$
 mkdir -p "$REPO/build" "$OUT"
@@ -78,6 +86,10 @@ trap 'exit 143' TERM
 if [ "$mode" = effect ]; then
   sh "$DIR/effect-probe/build.sh" || { echo "run.sh effect: the bundle did not build" >&2; exit 1; }
 fi
+# The engine probe's two bundles are built here for the same reason, and the build checks that both draw the same tree.
+if [ "$mode" = engine ]; then
+  sh "$DIR/engine-probe/build.sh" || { echo "run.sh engine: the bundles did not build" >&2; exit 1; }
+fi
 # These modes install the chat with the reader helper the container reads from build/agents/helper, which is built on
 # the host: it is built from this checkout's source on every run (cargo keeps it when nothing changed). On a Linux x86_64
 # host with the musl target the container runs that fresh build; a host without that target (macOS, or Linux without
@@ -91,7 +103,7 @@ esac
 # types until the app starts. So the build's bundle is written here, on the host, without the type check, as the release does,
 # for every mode that runs bin/install; the install keeps a build that no source is newer than.
 case $mode in
-  herdr|pane|send|image|effect|host-probe|sidebar|composer|requests)
+  herdr|pane|send|image|effect|host-probe|sidebar|composer|requests|loops|engine)
     (cd "$REPO" && npm run emit --silent --workspace src/plugins/workspaces) || { echo "run.sh $mode: the workspaces plugin did not emit" >&2; exit 1; } ;;
 esac
 rm -rf "$SNAP"; mkdir -p "$SNAP"
@@ -126,6 +138,10 @@ elif [ "$mode" = image ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/image-proof.sh || status=$?
 elif [ "$mode" = effect ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/effect-proof.sh || status=$?
+elif [ "$mode" = loops ]; then
+  docker exec "$NAME" dbus-run-session -- bash /agents/loop-proof.sh || status=$?
+elif [ "$mode" = engine ]; then
+  docker exec "$NAME" dbus-run-session -- bash /agents/engine-proof.sh || status=$?
 elif [ "$mode" = host-probe ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/host-probe.sh || status=$?
 elif [ "$mode" = sidebar ]; then
