@@ -1,11 +1,13 @@
 // The shared composer and the composer's text field as the root program reaches them: the input card's commands, each run by
-// one method of the store, the field's commands, each run on the field's handle, and the sources of the store's changes and
-// of the field's events. It imports nothing from Herdr or the kit, so a node test runs it against a store whose host calls
-// are fakes and a field that records what it was told.
+// one method of the store, the field's commands, each run on the field's handle, the completion menu's list reads and picks,
+// and the sources of the store's changes and of the field's events. It imports nothing from Herdr or the kit, so a node test
+// runs it against a store whose host calls are fakes and a field that records what it was told.
+import type { CommandsAnswer, FilesAnswer } from "@herdr-ade/agent-port";
 import type { Adapters, SourceSub } from "@herdr-ade/view-program";
 import type { Composer, ComposerView, SharedComposer } from "#chat-view/composer.ts";
 import type { ComposerField } from "#ui/composer/field.ts";
-import type { ComposerCommand, FieldCommand } from "#ui/composer/model.ts";
+import type { ReadTicket } from "#ui/composer/menu.ts";
+import type { ComposerCommand, FieldCommand, MenuCommand, MenuSeen } from "#ui/composer/model.ts";
 import type { Msg } from "#ui/conversation/model.ts";
 
 /** The key of the source that carries the store's changes. */
@@ -142,7 +144,7 @@ export function composerSource(shared: ComposerHost, seat: ComposerSeat, field: 
 
 /** What the screen does for the field's commands, which are calls into the part of the chat that is not yet a program. */
 export type FieldScreen = {
-  /** Enter in the field: the completion menu takes it, or the text the field held is sent. */
+  /** Enter that the completion menu left: the text the field held is sent. */
   readonly enter: (text: string) => void;
   /** Gives the keyboard to what holds it now. */
   readonly takeKeyboard: () => void;
@@ -184,19 +186,76 @@ export function fieldAdapters(
   };
 }
 
+/** What the completion menu's commands need of the host. */
+export type MenuDeps = {
+  /** The session's reads of the lists the menu shows; neither rejects in practice, but a read that does is answered all the same. */
+  readonly lists: { commands(): Promise<CommandsAnswer>; files(): Promise<FilesAnswer> };
+  /** The composer's text field, which a pick is written into. */
+  readonly field: ComposerField;
+  /** The store, which keeps the draft a pick writes. */
+  readonly store: Pick<Composer, "edit">;
+  /** What the menu follows now, which a pick's answer carries so that the menu follows the field it wrote. */
+  readonly seen: () => MenuSeen;
+  /** The time, which an answer of a read is stamped with. */
+  readonly now: () => number;
+  /** Where the line about a read that rejected is written. */
+  readonly report: (message: string) => void;
+};
+
+/**
+ * The adapters of the completion menu's commands. A list read waits for the session and answers with what it came to; one
+ * that rejects answers that the list could not be read, with why, and is written to the log, so the menu never waits on
+ * a read for ever. A pick writes into the field at once and answers whether it landed.
+ *
+ * @param {MenuDeps} deps - What the menu's commands read and write.
+ * @returns {Adapters<MenuCommand, Msg>} One adapter for each command of the menu; each answers a message.
+ */
+export function menuAdapters(deps: MenuDeps): Adapters<MenuCommand, Msg> {
+  const { lists, field, store, report } = deps;
+  const answer = (ticket: ReadTicket, result: CommandsAnswer | FilesAnswer): Msg => ({
+    type: "composer",
+    msg: { type: "menuAnswered", ticket, answer: result, now: deps.now() },
+  });
+  return {
+    "composer.readList": async (c) => {
+      try {
+        return answer(c.ticket, c.ticket.kind === "command" ? await lists.commands() : await lists.files());
+      } catch (error) {
+        report(`The command "${c.type}" failed: ${String(error)}`);
+        const reason = error instanceof Error ? error.message : String(error);
+        return answer(c.ticket, { kind: "unknown", reason });
+      }
+    },
+    "composer.pickRow": (c) => {
+      // The pick was made from the text the menu followed: a field that holds another terminal, or text that moved on, is left.
+      const landed = field.holds() === c.terminal && field.value() === c.from;
+      if (landed) {
+        field.set(c.text, c.caret);
+        store.edit(c.terminal, c.text);
+        field.focus();
+      }
+      return { type: "composer", msg: { type: "menuPicked", landed, seen: deps.seen() } };
+    },
+  };
+}
+
 /** What the field's source asks of the pane: the terminal whose draft the field holds, and where an edit of its text goes. */
 export type FieldSeat = {
   readonly terminal: () => string | undefined;
   /** Runs for each change of the field's text, before its message is sent: where the draft the field holds is kept. */
   readonly edited: (text: string) => void;
+  /** What the completion menu follows now, with the time: the field's own source stamps each change and each Enter with it. */
+  readonly menu: () => MenuSeen;
 };
 
 /**
  * The source that sends one message for each event of the field, in the order the events happen: a change and an Enter in
- * the same frame reach `update` as two messages, the change first. It stops with the view.
+ * the same frame reach `update` as two messages, the change first. A change and an Enter carry what the completion menu
+ * follows, read when the event is heard, so that `update` follows the field in the same step and reads no clock. It stops
+ * with the view.
  *
  * @param {ComposerField} field - The composer's text field.
- * @param {FieldSeat} seat - Where an edit of the text goes, and the terminal a paste with no text is for.
+ * @param {FieldSeat} seat - Where an edit of the text goes, what the menu follows, and the terminal a paste with no text is for.
  * @returns {SourceSub<Msg>} The source.
  */
 export function composerFieldSource(field: ComposerField, seat: FieldSeat): SourceSub<Msg> {
@@ -207,9 +266,10 @@ export function composerFieldSource(field: ComposerField, seat: FieldSeat): Sour
       field.listen({
         changed: (text) => {
           seat.edited(text);
-          send({ type: "composer", msg: { type: "fieldChanged", text } });
+          send({ type: "composer", msg: { type: "fieldChanged", text, menu: seat.menu() } });
         },
-        submitted: (shift, text) => send({ type: "composer", msg: { type: "fieldSubmitted", shift, text } }),
+        submitted: (shift, text) =>
+          send({ type: "composer", msg: { type: "fieldSubmitted", shift, text, menu: seat.menu() } }),
         focused: (focused) => send({ type: "composer", msg: { type: "fieldFocused", focused } }),
         pastedOther: () => send({ type: "composer", msg: { type: "pasteWithoutText", terminal: seat.terminal() } }),
       }),

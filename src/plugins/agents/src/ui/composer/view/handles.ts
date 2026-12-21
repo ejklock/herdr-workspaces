@@ -59,7 +59,14 @@ export function makeComposerField(placeholder: string, maxRows: number): Compose
       holds = terminal;
       state.set_value(text);
     },
-    set: (text) => state.set_value(text),
+    caret: () => {
+      const range = state.selected_range();
+      return range.start === range.end ? range.end : 0;
+    },
+    set: (text, caret) => {
+      state.set_value(text);
+      if (caret !== undefined) state.set_selected_range({ start: caret, end: caret });
+    },
     focus: () => state.focus(),
     remake: (next, focused) => {
       // The keyboard is passed on only if the field still has it: `focused` is what the program last heard, and the keyboard

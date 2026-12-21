@@ -20,8 +20,10 @@ export type ComposerField = {
   readonly placeholder: () => string;
   /** Makes the field the terminal's and replaces its text with that terminal's draft. */
   readonly fill: (terminal: string, text: string) => void;
-  /** Replaces the field's text. */
-  readonly set: (text: string) => void;
+  /** The caret's offset in the field's text, in UTF-16 units; 0 while a range is selected, which counts as no caret. */
+  readonly caret: () => number;
+  /** Replaces the field's text, and puts the caret at `caret` when one is given. */
+  readonly set: (text: string, caret?: number) => void;
   /** Gives the field the keyboard. */
   readonly focus: () => void;
   /**

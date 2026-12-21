@@ -13,6 +13,7 @@ import {
   menuView,
   pickMenuRow,
   pressMenu,
+  reopenMenu,
   retainMenu,
   takeMenuRead,
   type MenuKey,
@@ -170,6 +171,41 @@ describe("followMenu", () => {
     const narrowed = menuView(followMenu(scrolled, T1, "/cmd-1", 6));
     assert.equal(narrowed.kind === "rows" ? narrowed.above : -1, 0);
   });
+
+  it("returns the same model for a draft, a caret and a terminal it already follows", () => {
+    const closed = typed("hello");
+    assert.equal(followMenu(closed, T1, "hello", 5), closed);
+    const open = answered("/co", commands("compact", "clear"));
+    assert.equal(followMenu(open, T1, "/co", 3), open);
+    const scrolled = pressMenu(answered("/", manyCommands(12)), "down").model;
+    assert.equal(followMenu(scrolled, T1, "/", 1), scrolled);
+    assert.equal(followMenu(initialMenu, undefined, "", 0), initialMenu);
+  });
+
+  it("returns the same model for a dismissed trigger it follows again", () => {
+    const dismissed = pressMenu(answered("/co", commands("compact")), "escape").model;
+    assert.equal(followMenu(dismissed, T1, "/co", 3), dismissed);
+  });
+
+  it("returns a new model when the caret alone moves the trigger's word, and when the terminal changes", () => {
+    const open = answered("/compact", commands("compact", "clear"));
+    assert.notEqual(followMenu(open, T1, "/compact", 2), open);
+    assert.notEqual(followMenu(open, T2, "/compact", 8), open);
+    assert.notEqual(followMenu(open, T1, "/compact other", 14), open);
+  });
+});
+
+describe("reopenMenu", () => {
+  it("ends the dismissal, so that the next follow opens the menu again for the same trigger", () => {
+    const dismissed = pressMenu(answered("/co", commands("compact")), "escape").model;
+    assert.equal(menuView(followMenu(dismissed, T1, "/co", 3)).kind, "closed");
+    assert.deepEqual(names(followMenu(reopenMenu(dismissed), T1, "/co", 3)), ["compact"]);
+  });
+
+  it("returns the same model when nothing was dismissed", () => {
+    const open = answered("/co", commands("compact"));
+    assert.equal(reopenMenu(open), open);
+  });
 });
 
 describe("takeMenuRead", () => {
@@ -264,7 +300,7 @@ describe("menuEmail", () => {
     assert.equal(menuEmail(model, T1), undefined);
   });
 
-  it("is undefined after an answer with none, and is not taken from a files answer", () => {
+  it("is undefined after a files answer, which carries no email", () => {
     const read = taken(typed("@"));
     const filed = finishMenuRead(read.model, read.ticket, files("a.ts"), NOW).model;
     assert.equal(menuEmail(filed, T1), undefined);

@@ -7,6 +7,7 @@ import {
   type ComposerModel,
   type ComposerMsg,
   type FieldCommand,
+  type MenuCommand,
 } from "#ui/composer/model.ts";
 
 /**
@@ -48,8 +49,11 @@ export type ObserveCommand = {
   readonly open: readonly string[];
 };
 
-/** What the program asks of the host: the session's look, a method of the shared composer, or something done to the composer's field. */
-export type Command = ObserveCommand | ComposerCommand | FieldCommand;
+/**
+ * What the program asks of the host: the session's look, a method of the shared composer, something done to the composer's
+ * field, or a read or a pick of the completion menu.
+ */
+export type Command = ObserveCommand | ComposerCommand | FieldCommand | MenuCommand;
 
 /** The model before the session has said anything. */
 export const initialModel: Model = { session: { kind: "no-conversation" }, seen: undefined, composer: initialComposer };

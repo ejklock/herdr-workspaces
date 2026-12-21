@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import type { SourceHost } from "@herdr-ade/view-program";
 import { composerFieldSource, fieldAdapters, FIELD_SOURCE, type FieldScreen } from "#adapters/composer.ts";
 import type { FieldEvents } from "#ui/composer/field.ts";
-import type { FieldCommand } from "#ui/composer/model.ts";
+import type { FieldCommand, MenuSeen } from "#ui/composer/model.ts";
 import type { Msg } from "#ui/conversation/model.ts";
 import { recordingField } from "./recording-field.ts";
 
@@ -102,7 +102,7 @@ describe("the adapters of the field's commands", () => {
     assert.deepEqual(asked, ["takeKeyboard"]);
   });
 
-  it("asks the screen to take Enter with the text the field held, and answers nothing", () => {
+  it("asks the screen to send the text the field held for Enter the menu left, and answers nothing", () => {
     const { screen, asked } = recordingScreen();
     const adapters = fieldAdapters(recordingField().field, { draft: () => "" }, screen);
     assert.equal(run(adapters, { type: "composer.enterKey", text: "hello" }), undefined);
@@ -111,9 +111,16 @@ describe("the adapters of the field's commands", () => {
 });
 
 describe("the field as a source of messages", () => {
+  /** What the menu follows when an event is sent: the time is the seat's, stamped when the message is made. */
+  const FOLLOWED: MenuSeen = { terminal: "t1", draft: "he", caret: 2, now: 9_000 };
+
   const seat = (log: string[] = [], terminal: string | undefined = "t1") => ({
     terminal: () => terminal,
     edited: (text: string) => void log.push(`edited ${JSON.stringify(text)}`),
+    menu: () => {
+      log.push("followed");
+      return FOLLOWED;
+    },
   });
 
   const heardFrom = (events: (listener: FieldEvents) => void, log: string[] = []) => {
@@ -142,21 +149,21 @@ describe("the field as a source of messages", () => {
     assert.equal(recording.started(), 1);
   });
 
-  it("sends the text of each change, after the hook that keeps it", () => {
+  it("sends the text of each change with what the menu follows, after the hook that keeps the draft", () => {
     const log: string[] = [];
     const heard = heardFrom((listener) => listener.changed("he"), log);
-    assert.deepEqual(heard, [{ type: "composer", msg: { type: "fieldChanged", text: "he" } }]);
-    assert.deepEqual(log, ['edited "he"', "message"]);
+    assert.deepEqual(heard, [{ type: "composer", msg: { type: "fieldChanged", text: "he", menu: FOLLOWED } }]);
+    assert.deepEqual(log, ['edited "he"', "followed", "message"]);
   });
 
-  it("sends Enter with the text the field held, with Shift or without", () => {
+  it("sends Enter with the text the field held and what the menu follows, with Shift or without", () => {
     const heard = heardFrom((listener) => {
       listener.submitted(false, "hello");
       listener.submitted(true, "hello\n");
     });
     assert.deepEqual(heard, [
-      { type: "composer", msg: { type: "fieldSubmitted", shift: false, text: "hello" } },
-      { type: "composer", msg: { type: "fieldSubmitted", shift: true, text: "hello\n" } },
+      { type: "composer", msg: { type: "fieldSubmitted", shift: false, text: "hello", menu: FOLLOWED } },
+      { type: "composer", msg: { type: "fieldSubmitted", shift: true, text: "hello\n", menu: FOLLOWED } },
     ]);
   });
 
@@ -179,10 +186,11 @@ describe("the field as a source of messages", () => {
   it("sends a paste that held no text with no terminal while the field acts for none", () => {
     const recording = recordingField();
     const heard: Msg[] = [];
-    composerFieldSource(recording.field, { terminal: () => undefined, edited: () => undefined }).start(
-      (msg) => void heard.push(msg),
-      host,
-    );
+    composerFieldSource(recording.field, {
+      terminal: () => undefined,
+      edited: () => undefined,
+      menu: () => FOLLOWED,
+    }).start((msg) => void heard.push(msg), host);
     recording.heard()?.pastedOther();
     assert.deepEqual(heard, [{ type: "composer", msg: { type: "pasteWithoutText", terminal: undefined } }]);
   });

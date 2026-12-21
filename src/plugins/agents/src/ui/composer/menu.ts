@@ -1,9 +1,10 @@
 // The completion menu's state as an immutable model and the pure functions over it: whether the menu is open, what it lists,
 // which row is highlighted, what each key does to it, and when each terminal's lists are read again. Each function takes the
 // model and what it needs and answers a new model, with its answer where it has one; the time is an argument, never read.
-// The view follows the draft and the caret into it, draws what `menuView` says and does what `pressMenu` answers; reading a
-// list is the view's job, through the session, and the answer comes back to `finishMenuRead`. The commands are also read when
-// a terminal is first shown with the menu closed, and the account's email that answer carries is kept for the terminal.
+// The composer's program follows the draft and the caret into it, the card draws what `menuView` says, and the program does
+// what `pressMenu` answers; reading a list is a command of the program, run through the session, and its answer comes back
+// to `finishMenuRead`. The commands are also read when a terminal is first shown with the menu closed, and the account's
+// email that answer carries is kept for the terminal.
 // Pure: it imports no Herdr and no kit.
 import type { AgentCommand, CommandsAnswer, FilesAnswer } from "@herdr-ade/agent-port";
 import { applyPick, rankCommands, rankFiles, triggerAt, type Trigger } from "#chat-view/completions.ts";
@@ -211,7 +212,7 @@ function stillDismissed(
  * @param {string | undefined} terminal - The shown terminal; undefined when none is shown.
  * @param {string} draft - The text in the field.
  * @param {number} caret - The caret's offset in `draft`, in UTF-16 units.
- * @returns {MenuModel} The menu after.
+ * @returns {MenuModel} The menu after; the same one when the draft, the caret and the terminal change nothing it holds.
  */
 export function followMenu(model: MenuModel, terminal: string | undefined, draft: string, caret: number): MenuModel {
   const left = terminal === model.terminal ? model : leave(model);
@@ -221,7 +222,40 @@ export function followMenu(model: MenuModel, terminal: string | undefined, draft
   let opened = left.opened;
   if (shownKind === undefined) opened = false;
   else if (shownKind !== left.shownKind) opened = true;
-  return settle({ ...left, terminal, draft, trigger: found, dismissed, opened, shownKind });
+  const next = settle({ ...left, terminal, draft, trigger: found, dismissed, opened, shownKind });
+  return sameFollow(model, next) ? model : next;
+}
+
+/** Whether two triggers are the same word of the draft. */
+function sameTrigger(a: Trigger | undefined, b: Trigger | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return a.kind === b.kind && a.query === b.query && a.start === b.start && a.end === b.end;
+}
+
+/** What a follow may change besides the trigger and the rows, compared by identity: a follow never touches the lists or the next token. */
+const FOLLOWED_FIELDS = [
+  "terminal",
+  "draft",
+  "dismissed",
+  "opened",
+  "shownKind",
+  "highlightKey",
+  "top",
+  "commandsAsked",
+  "lists",
+] as const satisfies readonly (keyof MenuModel)[];
+
+/**
+ * Whether following the draft left the menu as it was. The rows are ranked from the lists and the trigger, so the same
+ * rows by key are the same rows.
+ */
+function sameFollow(before: MenuModel, after: MenuModel): boolean {
+  return (
+    FOLLOWED_FIELDS.every((field) => before[field] === after[field]) &&
+    sameTrigger(before.trigger, after.trigger) &&
+    before.rows.length === after.rows.length &&
+    before.rows.every((row, at) => keyOf(row) === keyOf(after.rows[at] as MenuRow))
+  );
 }
 
 /** The read of a kind of list for a terminal, when the list is due and none is in flight; the read is then marked in flight. */
@@ -396,6 +430,16 @@ export function pressMenu(model: MenuModel, key: MenuKey): MenuPressed {
  */
 export function pickMenuRow(model: MenuModel, index: number): MenuPressed {
   return picked(model, model.top + index) ?? { model, press: { kind: "unhandled" } };
+}
+
+/**
+ * Ends the dismissal of the trigger Escape or a pick closed the menu for, so that the next follow opens the menu again.
+ *
+ * @param {MenuModel} model - The menu before.
+ * @returns {MenuModel} The menu after; the same one when nothing was dismissed.
+ */
+export function reopenMenu(model: MenuModel): MenuModel {
+  return model.dismissed === undefined ? model : { ...model, dismissed: undefined };
 }
 
 /**

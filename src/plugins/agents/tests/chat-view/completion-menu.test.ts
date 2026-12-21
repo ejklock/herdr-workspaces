@@ -1,13 +1,113 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { CompletionMenu, type MenuView, type ReadTicket } from "../../src/chat-view/completion-menu.ts";
 import type { AgentCommand, CommandsAnswer, FilesAnswer } from "@herdr-ade/agent-port";
+import type { SessionState } from "#chat-view/session.ts";
+import {
+  menuEmail,
+  menuView,
+  type MenuKey,
+  type MenuPress,
+  type MenuView,
+  type ReadTicket,
+} from "#ui/composer/menu.ts";
+import { initialComposer, type ComposerModel, type ComposerMsg } from "#ui/composer/model.ts";
+import { updateComposer } from "#ui/composer/update.ts";
 
-// The state of the composer's completion menu, driven as the chat view drives it: follow the draft and the caret, take the
-// read the open menu asks for, hand in the answer, press keys, and read what to draw. The clock is the test's.
+// The state of the composer's completion menu, driven as the chat view drives it: the composer's `update` takes the messages
+// the field, the card and the answers of the reads send, and the test reads what the menu would draw. The clock is the test's.
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
+
+const parent: SessionState = { kind: "no-conversation" };
+
+/**
+ * The composer's menu as a caller of `update` sees it: each call sends one message and keeps the model it answers and the
+ * reads it asks for, which the test takes one at a time, the one the open menu asks for or the one for a closed menu.
+ */
+class CompletionMenu {
+  private readonly clock: { now(): number };
+  private model: ComposerModel = initialComposer;
+  private terminal: string | undefined;
+  private draft = "";
+  private caret = 0;
+  private readonly reads: ReadTicket[] = [];
+
+  /** @param {{ now(): number }} clock - The time each message carries. */
+  constructor(clock: { now(): number }) {
+    this.clock = clock;
+  }
+
+  private send(msg: ComposerMsg): readonly { type: string }[] {
+    const [model, commands] = updateComposer(this.model, msg, parent);
+    this.model = model;
+    for (const command of commands) if (command.type === "composer.readList") this.reads.push(command.ticket);
+    return commands;
+  }
+
+  private seen() {
+    return { terminal: this.terminal, draft: this.draft, caret: this.caret, now: this.clock.now() };
+  }
+
+  follow(terminal: string | undefined, draft: string, caret: number): void {
+    this.terminal = terminal;
+    this.draft = draft;
+    this.caret = caret;
+    this.send({ type: "menuFollow", seen: this.seen() });
+  }
+
+  /** The read the open menu asked for, once. */
+  takeRead(): ReadTicket | undefined {
+    const kind = this.model.menu.shownKind;
+    const at = this.reads.findIndex((read) => read.kind === kind && read.terminal === this.terminal);
+    return kind === undefined || at < 0 ? undefined : this.reads.splice(at, 1)[0];
+  }
+
+  /** The read of the commands that the shown terminal asked for while the menu was closed, once. */
+  askCommands(): ReadTicket | undefined {
+    const at = this.reads.findIndex((read) => read.kind === "command" && read.terminal === this.terminal);
+    return at < 0 ? undefined : this.reads.splice(at, 1)[0];
+  }
+
+  email(terminal: string | undefined): string | undefined {
+    return menuEmail(this.model.menu, terminal);
+  }
+
+  /** Whether the answer was kept: the list of that terminal holds that very answer afterwards. */
+  finish(ticket: ReadTicket, answer: CommandsAnswer | FilesAnswer): boolean {
+    this.send({ type: "menuAnswered", ticket, answer, now: this.clock.now() });
+    const lists = this.model.menu.lists.get(ticket.terminal);
+    return (ticket.kind === "command" ? lists?.commands.answer : lists?.files.answer) === answer;
+  }
+
+  view(): MenuView {
+    return menuView(this.model.menu);
+  }
+
+  press(key: MenuKey): MenuPress {
+    const open = this.view().kind !== "closed";
+    const commands = this.send({ type: "menuKey", key, text: this.draft, seen: this.seen() });
+    return this.pressed(commands, open);
+  }
+
+  pickShown(index: number): MenuPress {
+    return this.pressed(this.send({ type: "menuRow", index }), false);
+  }
+
+  retain(terminals: ReadonlySet<string>): void {
+    this.send({ type: "menuRetain", terminals: [...terminals] });
+  }
+
+  /** What a key or a click did: the pick it asked the field for, Enter it left to the card, or the menu taking the key. */
+  private pressed(commands: readonly { type: string }[], open: boolean): MenuPress {
+    const pick = commands.find((command) => command.type === "composer.pickRow") as
+      | { text: string; caret: number }
+      | undefined;
+    if (pick !== undefined) return { kind: "picked", text: pick.text, caret: pick.caret };
+    const leftEnter = commands.some((command) => command.type === "composer.enterKey");
+    return open && !leftEnter ? { kind: "handled" } : { kind: "unhandled" };
+  }
+}
 
 class FakeClock {
   time = 1_000_000;

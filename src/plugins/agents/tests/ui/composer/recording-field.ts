@@ -14,6 +14,7 @@ export function recordingField(initial: { holds?: string; text?: string; placeho
   let listeners = 0;
   let holds = initial.holds;
   let text = initial.text ?? "";
+  let caret = text.length;
   let says = initial.placeholder ?? "Ask anything";
   const field: ComposerField = {
     holds: () => holds,
@@ -24,9 +25,11 @@ export function recordingField(initial: { holds?: string; text?: string; placeho
       text = next;
       told.push(`fill ${terminal} ${JSON.stringify(next)}`);
     },
-    set: (next) => {
+    caret: () => caret,
+    set: (next, at) => {
       text = next;
-      told.push(`set ${JSON.stringify(next)}`);
+      if (at !== undefined) caret = at;
+      told.push(at === undefined ? `set ${JSON.stringify(next)}` : `set ${JSON.stringify(next)} ${at}`);
     },
     focus: () => void told.push("focus"),
     remake: (placeholder, focused) => {

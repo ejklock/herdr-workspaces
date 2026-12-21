@@ -1,14 +1,16 @@
 // The input card's actions as data: the messages the card and its text field send, the commands they ask for (a method of
 // the shared composer, or something done to the field), and the model that tells the root program the composer changed.
 // Pure: it imports no Herdr and no kit.
+import type { CommandsAnswer, FilesAnswer } from "@herdr-ade/agent-port";
 import type { Button, SendMode } from "#chat-view/composer.ts";
 import type { Shown } from "#chat-view/pending.ts";
 import type { Status } from "#chat-view/state.ts";
+import { initialMenu, type MenuKey, type MenuModel, type ReadTicket } from "#ui/composer/menu.ts";
 
 /**
- * What the program holds of the composer: nothing the card draws of its own, since the composer's own store keeps every
- * draft, file and queue and the card reads it at each draw. A change of the store, or of what the field holds, is a new
- * model, so that each one is drawn once.
+ * What the program holds of the composer: the completion menu, and nothing else the card draws of its own, since the
+ * composer's own store keeps every draft, file and queue and the card reads it at each draw. A change of the store, or of
+ * what the field holds, is a new model, so that each one is drawn once.
  */
 export type ComposerModel = {
   /** How many changes of the store and of the field's text the program has seen. */
@@ -17,10 +19,27 @@ export type ComposerModel = {
   readonly pressed: boolean;
   /** Whether the field has the keyboard, so a field made anew for another placeholder takes it back. */
   readonly focused: boolean;
+  /** What the slash and the at sign complete: the rows, the highlight and the lists read for each terminal. */
+  readonly menu: MenuModel;
 };
 
-/** The composer before the store reported anything and before the field had the keyboard. */
-export const initialComposer: ComposerModel = { changes: 0, pressed: false, focused: false };
+/** The composer before the store reported anything, before the field had the keyboard and with the menu closed. */
+export const initialComposer: ComposerModel = { changes: 0, pressed: false, focused: false, menu: initialMenu };
+
+/**
+ * What the menu follows, as it was when a message was sent: the terminal the menu follows, the text in the field, the
+ * caret's offset in it and the time, which the lists' freshness is told by.
+ */
+export type MenuSeen = {
+  /** The terminal whose draft the field holds while the chat draws its conversation; undefined otherwise, and the menu is closed. */
+  readonly terminal: string | undefined;
+  /** The text the menu follows; empty while the menu must stay closed. */
+  readonly draft: string;
+  /** The caret's offset in the field's text, in UTF-16 units; 0 while a selection is held. */
+  readonly caret: number;
+  /** The time, in milliseconds. */
+  readonly now: number;
+};
 
 /**
  * What the chat reads of the field and of what decides its terminal, its placeholder and its keyboard, at each draw. The
@@ -58,10 +77,32 @@ type Press = Target & { readonly text: string; readonly button: Button };
 export type ComposerMsg =
   /** The store reported a change, or an action finished that the store reports none for: the card is drawn again. */
   | { readonly type: "changed" }
-  /** The field's text changed: the card is drawn again. */
-  | { readonly type: "fieldChanged"; readonly text: string }
-  /** Enter in the field, with the text it held; Shift and Enter breaks the line and sends nothing. */
-  | { readonly type: "fieldSubmitted"; readonly shift: boolean; readonly text: string }
+  /** The field's text changed: the card is drawn again, and the menu follows what the field holds now. */
+  | { readonly type: "fieldChanged"; readonly text: string; readonly menu: MenuSeen }
+  /** Enter in the field, with the text it held and what the menu follows; Shift and Enter breaks the line and sends nothing. */
+  | {
+      readonly type: "fieldSubmitted";
+      readonly shift: boolean;
+      readonly text: string;
+      readonly menu: MenuSeen;
+    }
+  /** The menu follows what the field holds now: sent on each tick of the follow and after a change nobody else reports. */
+  | { readonly type: "menuFollow"; readonly seen: MenuSeen }
+  /** A key the menu may take before the text box: with the text the field held, which a send carries when the menu leaves Enter. */
+  | { readonly type: "menuKey"; readonly key: MenuKey; readonly text: string; readonly seen: MenuSeen }
+  /** A click on the row drawn at the index among the rows in view. */
+  | { readonly type: "menuRow"; readonly index: number }
+  /** A list read ended, with its answer and the time it came. */
+  | {
+      readonly type: "menuAnswered";
+      readonly ticket: ReadTicket;
+      readonly answer: CommandsAnswer | FilesAnswer;
+      readonly now: number;
+    }
+  /** A pick was asked of the field and ended: written (landed) or dropped, with what the menu follows after it. */
+  | { readonly type: "menuPicked"; readonly landed: boolean; readonly seen: MenuSeen }
+  /** The terminals the app still has, so that the menu forgets what it read for the others. */
+  | { readonly type: "menuRetain"; readonly terminals: readonly string[] }
   /** The field gained or lost the keyboard. */
   | { readonly type: "fieldFocused"; readonly focused: boolean }
   /** What the chat read of the field changed. */
@@ -140,5 +181,21 @@ export type FieldCommand =
   | { readonly type: "composer.remakeField"; readonly placeholder: string; readonly focus: boolean }
   /** Gives the keyboard to what holds it now: the field, or the view while it shows no field. */
   | { readonly type: "composer.takeKeyboard" }
-  /** Enter in the field: the completion menu takes it, or it sends the text the field held. */
+  /** Enter that the completion menu left to the card: it sends the text the field held. */
   | { readonly type: "composer.enterKey"; readonly text: string };
+
+/** The composer after one message, and the commands to run after the draw that shows it. */
+export type ComposerStep = readonly [ComposerModel, readonly (ComposerCommand | FieldCommand | MenuCommand)[]];
+
+/** What the composer's part of the program asks of the completion menu's reads and of the field a pick is written into. */
+export type MenuCommand =
+  /** Reads the list the ticket asks for, and answers `menuAnswered` whatever the read comes to. */
+  | { readonly type: "composer.readList"; readonly ticket: ReadTicket }
+  /** Writes a picked draft and its caret into the field of the terminal, when the field still holds `from` there; answers `menuPicked`. */
+  | {
+      readonly type: "composer.pickRow";
+      readonly terminal: string;
+      readonly from: string;
+      readonly text: string;
+      readonly caret: number;
+    };

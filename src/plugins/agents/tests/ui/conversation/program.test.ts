@@ -8,8 +8,8 @@ import type { SessionAdapter, SessionState, ShownTerminal } from "#chat-view/ses
 import { composerAdapters, type ComposerStore } from "#adapters/composer.ts";
 import { conversationAdapters, linkSession, sessionSource, type SessionLink } from "#adapters/session.ts";
 import type { Command, Msg, ObserveCommand, Seen } from "#ui/conversation/model.ts";
-import { conversationProgram } from "#ui/conversation/program.ts";
-import { idleField, restingField, restingFieldAdapters } from "./resting-field.ts";
+import { conversationProgram, MENU_FOLLOW_MS } from "#ui/conversation/program.ts";
+import { idleField, restingField, restingFieldAdapters, restingMenu } from "./resting-field.ts";
 
 /** The composer's source for a test that has no composer: it starts, and says nothing. */
 const idleComposer: SourceSub<Msg> = { key: "composer", kind: "source", start: () => () => undefined };
@@ -85,6 +85,7 @@ describe("the session as the root program's source", () => {
         session: sessionSource(link, () => undefined),
         composer: idleComposer,
         fieldSeen: restingField,
+        menuSeen: restingMenu,
         field: idleField,
       },
       screen.handles,
@@ -116,6 +117,7 @@ describe("the session as the root program's source", () => {
         session: sessionSource(counted, () => undefined),
         composer: idleComposer,
         fieldSeen: restingField,
+        menuSeen: restingMenu,
         field: idleField,
       },
       screen.handles,
@@ -150,6 +152,7 @@ describe("the session as the root program's source", () => {
         session: sessionSource(counted, () => undefined),
         composer: idleComposer,
         fieldSeen: restingField,
+        menuSeen: restingMenu,
         field: idleField,
       },
       screen.handles,
@@ -188,6 +191,7 @@ describe("telling the session what the chat sees", () => {
         session: sessionSource(link, () => undefined),
         composer: idleComposer,
         fieldSeen: restingField,
+        menuSeen: restingMenu,
         field: idleField,
       },
       screen.handles,
@@ -217,5 +221,45 @@ describe("telling the session what the chat sees", () => {
     await settled(host);
     assert.equal(state.observed.length, 2);
     assert.deepEqual(state.observed[1], { type: "observe", shown: { ...T1, turn: 2 }, open: ["t1"] });
+  });
+});
+
+describe("the completion menu's follow on the root program", () => {
+  it("is a tick of its own that carries what the host reads then, and asks for each list once", async () => {
+    const link = failingLink();
+    const screen = fakeScreen();
+    let time = 1_000;
+    const read: string[] = [];
+    const program = conversationProgram(
+      {
+        seen: () => nothingShown,
+        session: sessionSource(link, () => undefined),
+        composer: idleComposer,
+        fieldSeen: restingField,
+        menuSeen: () => ({ terminal: "t1", draft: "/", caret: 1, now: time }),
+        field: idleField,
+      },
+      screen.handles,
+    );
+    const adapters = {
+      ...withComposer(conversationAdapters(link)),
+      "composer.readList": (command: Extract<Command, { type: "composer.readList" }>) => {
+        read.push(`${command.ticket.kind} ${command.ticket.terminal} ${command.ticket.token}`);
+        return {
+          type: "composer",
+          msg: { type: "menuAnswered", ticket: command.ticket, answer: { kind: "unknown", reason: "none" }, now: time },
+        } satisfies Msg;
+      },
+    } as Adapters<Command, Msg>;
+    const host = mountOnScriptedHost(program, { adapters, commandFailed });
+    await settled(host);
+    assert.deepEqual(read, []);
+    host.advance(MENU_FOLLOW_MS);
+    await host.idle();
+    assert.deepEqual(read, ["command t1 1"]);
+    time += MENU_FOLLOW_MS;
+    host.advance(10 * MENU_FOLLOW_MS);
+    await host.idle();
+    assert.deepEqual(read, ["command t1 1"], "a follow that changes nothing asked for another read");
   });
 });

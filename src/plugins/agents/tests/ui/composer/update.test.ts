@@ -13,12 +13,16 @@ import {
   type ComposerModel,
   type ComposerMsg,
   type FieldSeen,
+  type MenuSeen,
 } from "#ui/composer/model.ts";
 import { updateComposer } from "#ui/composer/update.ts";
 import { initialModel, type Model } from "#ui/conversation/model.ts";
 import { update } from "#ui/conversation/update.ts";
 
 type Conversation = Extract<SessionState, { kind: "conversation" }>;
+
+/** What the menu follows while no terminal is shown: nothing, so no list is read. */
+const NO_MENU: MenuSeen = { terminal: undefined, draft: "", caret: 0, now: 0 };
 
 const source: ImageSource = { target: { terminal: "t1", machine: null, local: true }, transcript: "/work/one.jsonl" };
 const turns: readonly Turn[] = [{ id: "turn-1", items: [], startedAt: 1, endedAt: 2, finished: true }];
@@ -348,14 +352,18 @@ describe("a change of the store", () => {
 
 describe("what the field tells the composer", () => {
   it("draws the card again for a change of its text, and asks for nothing", () => {
-    const [model, commands] = updateComposer(initialComposer, { type: "fieldChanged", text: "h" }, conversation);
+    const [model, commands] = updateComposer(
+      initialComposer,
+      { type: "fieldChanged", text: "h", menu: NO_MENU },
+      conversation,
+    );
     assert.notEqual(model, initialComposer);
     assert.deepEqual(commands, []);
   });
 
   it("draws again for each change of its text", () => {
-    const [first] = updateComposer(initialComposer, { type: "fieldChanged", text: "h" }, conversation);
-    const [second] = updateComposer(first, { type: "fieldChanged", text: "he" }, conversation);
+    const [first] = updateComposer(initialComposer, { type: "fieldChanged", text: "h", menu: NO_MENU }, conversation);
+    const [second] = updateComposer(first, { type: "fieldChanged", text: "he", menu: NO_MENU }, conversation);
     assert.notEqual(second, first);
   });
 
@@ -365,14 +373,18 @@ describe("what the field tells the composer", () => {
       { type: "submit", terminal: "t1", status: "idle", text: "hello", button: "send" },
       conversation,
     );
-    const [model] = updateComposer(pressed, { type: "fieldChanged", text: "hello and more" }, conversation);
+    const [model] = updateComposer(
+      pressed,
+      { type: "fieldChanged", text: "hello and more", menu: NO_MENU },
+      conversation,
+    );
     assert.equal(model.pressed, true);
   });
 
-  it("asks the completion menu and the send to take Enter, with the text the field held", () => {
+  it("asks the card to send for Enter that the menu leaves, with the text the field held", () => {
     const [model, commands] = updateComposer(
       initialComposer,
-      { type: "fieldSubmitted", shift: false, text: "hello" },
+      { type: "fieldSubmitted", shift: false, text: "hello", menu: NO_MENU },
       conversation,
     );
     assert.equal(model, initialComposer);
@@ -382,7 +394,7 @@ describe("what the field tells the composer", () => {
   it("asks for nothing for Enter with Shift held, which breaks the line", () => {
     const [model, commands] = updateComposer(
       initialComposer,
-      { type: "fieldSubmitted", shift: true, text: "hello" },
+      { type: "fieldSubmitted", shift: true, text: "hello", menu: NO_MENU },
       conversation,
     );
     assert.equal(model, initialComposer);

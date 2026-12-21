@@ -1,11 +1,15 @@
 // The chat view's root program: the session's changes arrive as the source `session`, the shared composer's as the source
 // `composer`, the composer's text field's events as the source `field`, what the chat sees and what its field holds are read
-// at each draw, and the screen it was lent draws the state the session last reported.
-import { reading, type Program, type SourceSub } from "@herdr-ade/view-program";
-import type { FieldSeen } from "#ui/composer/model.ts";
+// at each draw, the completion menu follows the field's caret on a tick of its own, and the screen it was lent draws the
+// state the session last reported.
+import { reading, type Program, type SourceSub, type TickSub } from "@herdr-ade/view-program";
+import type { FieldSeen, MenuSeen } from "#ui/composer/model.ts";
 import { initialModel, type Command, type Model, type Msg, type Seen } from "#ui/conversation/model.ts";
 import { update } from "#ui/conversation/update.ts";
 import { conversationView, type ScreenHandles } from "#ui/conversation/view.ts";
+
+/** How often the completion menu follows the field, which tells the program of an edit but not of a caret that moved. */
+export const MENU_FOLLOW_MS = 100;
 
 /**
  * What the host lends the program: a way to look at what the chat sees and at what its field holds, and the sources of
@@ -16,6 +20,8 @@ export type ConversationHost = {
   readonly seen: () => Seen;
   /** Reads what decides the field's text, placeholder and keyboard, and what the field is now. */
   readonly fieldSeen: () => FieldSeen;
+  /** Reads what the completion menu follows, with the time, at each tick of the follow. */
+  readonly menuSeen: () => MenuSeen;
   readonly session: SourceSub<Msg>;
   readonly composer: SourceSub<Msg>;
   readonly field: SourceSub<Msg>;
@@ -32,6 +38,12 @@ export function conversationProgram(
   host: ConversationHost,
   handles: ScreenHandles,
 ): Program<Model, Msg, Command, ScreenHandles> {
+  const followMenu: TickSub<Msg> = {
+    key: "menuFollow",
+    kind: "tick",
+    ms: MENU_FOLLOW_MS,
+    toMsg: (): Msg => ({ type: "composer", msg: { type: "menuFollow", seen: host.menuSeen() } }),
+  };
   return {
     init: () => [initialModel, []],
     update,
@@ -40,6 +52,7 @@ export function conversationProgram(
       host.session,
       host.composer,
       host.field,
+      followMenu,
       reading("seen", host.seen, (seen): Msg => ({ type: "seen", seen })),
       reading("fieldSeen", host.fieldSeen, (seen): Msg => ({ type: "composer", msg: { type: "fieldSeen", seen } })),
     ],

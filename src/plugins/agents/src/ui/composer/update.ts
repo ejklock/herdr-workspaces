@@ -1,11 +1,18 @@
 // The composer's part of the program: which command each action of the card or its field asks for, under its guard, and what
-// the field needs once what the chat reads of it changes. The model only counts the changes of the store and of the field's
-// text, and keeps whether a send was pressed and whether the field has the keyboard.
+// the field needs once what the chat reads of it changes. The model counts the changes of the store and of the field's
+// text, keeps whether a send was pressed and whether the field has the keyboard, and holds the completion menu, which
+// `menu-update.ts` moves.
 import { sessionKey, type Shown } from "#chat-view/pending.ts";
 import type { SessionState } from "#chat-view/session.ts";
-import type { ComposerCommand, ComposerModel, ComposerMsg, FieldCommand, FieldSeen } from "#ui/composer/model.ts";
-
-type Step = readonly [ComposerModel, readonly (ComposerCommand | FieldCommand)[]];
+import { followed, isMenuMsg, pressedKey, updateMenu } from "#ui/composer/menu-update.ts";
+import type {
+  ComposerCommand,
+  ComposerModel,
+  ComposerMsg,
+  ComposerStep as Step,
+  FieldCommand,
+  FieldSeen,
+} from "#ui/composer/model.ts";
 type Conversation = Extract<SessionState, { kind: "conversation" }>;
 type Sending = Extract<ComposerMsg, { type: "press" | "sendAnyway" | "submit" | "submitOther" }>;
 type Action = Extract<ComposerMsg, { terminal: string | undefined }>;
@@ -118,16 +125,18 @@ function remakeCommands({ placeholder, field }: FieldSeen, focused: boolean): re
  * press and is a new model, so the card is drawn again; so is a change of the field's text. An action asks for its
  * command, which the store answers with a change; a send also switches the card's Send off from the press, and a send
  * pressed again before the store's change is dropped, which is for the drawing: the store alone refuses a text it already
- * sent or queued, whatever reaches it.
+ * sent or queued, whatever reaches it. The completion menu follows what the field holds in the same update as the edit or
+ * the submit that carries it, so Enter picks from the rows of what is typed now.
  *
  * @param {ComposerModel} model - The model before the message.
  * @param {ComposerMsg} msg - What the card or the field sent.
  * @param {SessionState} parent - The session's state, which a send takes the shell prefix and the shown turns from.
- * @returns {readonly [ComposerModel, readonly (ComposerCommand | FieldCommand)[]]} The model, the same object when nothing is to be drawn, and the commands to run after the draw.
+ * @returns {ComposerStep} The model, the same object when nothing is to be drawn, and the commands to run after the draw.
  */
 export function updateComposer(model: ComposerModel, msg: ComposerMsg, parent: SessionState): Step {
   if (msg.type === "changed") return [{ ...model, changes: model.changes + 1, pressed: false }, []];
   if (isFieldMsg(msg)) return updateField(model, msg);
+  if (isMenuMsg(msg)) return updateMenu(model, msg);
   if (model.pressed && SENDS.has(msg.type)) return [model, []];
   const command = commandFor(msg, parent);
   if (command === undefined) return [model, []];
@@ -142,12 +151,18 @@ const isFieldMsg = (msg: ComposerMsg): msg is FieldMsg => msg.type.startsWith("f
 /** The model after one message of the field and the commands it asks for. */
 function updateField(model: ComposerModel, msg: FieldMsg): Step {
   switch (msg.type) {
-    case "fieldChanged":
-      return [{ ...model, changes: model.changes + 1 }, []];
+    case "fieldChanged": {
+      const next = followed(model, msg.menu);
+      return [{ ...next.model, changes: next.model.changes + 1 }, next.reads];
+    }
     case "fieldFocused":
       return [msg.focused === model.focused ? model : { ...model, focused: msg.focused }, []];
-    case "fieldSubmitted":
-      return [model, msg.shift ? [] : [{ type: "composer.enterKey", text: msg.text }]];
+    case "fieldSubmitted": {
+      const next = followed(model, msg.menu);
+      if (msg.shift) return [next.model, next.reads];
+      const [after, commands] = pressedKey(next.model, "enter", msg.text);
+      return [after, [...next.reads, ...commands]];
+    }
     case "fieldSeen":
       return [model, fieldCommands(msg.seen, model.focused)];
   }

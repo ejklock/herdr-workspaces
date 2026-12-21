@@ -36,9 +36,15 @@ import type { AgentRequest, HelperRunners, ImageReference, RequestAnswer, SubAge
 import { backCommand } from "../chat/pane-swap.ts";
 import { adapterChooser, promptReaderFor, requestAdapterFor } from "#adapters/registry.ts";
 import { SystemClipboard, sweepPastedImages } from "#adapters/clipboard.ts";
-import { composerAdapters, composerFieldSource, composerSource, fieldAdapters } from "#adapters/composer.ts";
+import {
+  composerAdapters,
+  composerFieldSource,
+  composerSource,
+  fieldAdapters,
+  menuAdapters,
+} from "#adapters/composer.ts";
 import { conversationAdapters, linkSession, loopReports, sessionSource } from "#adapters/session.ts";
-import type { ComposerModel, ComposerMsg, FieldSeen } from "#ui/composer/model.ts";
+import type { ComposerModel, ComposerMsg, FieldSeen, MenuSeen } from "#ui/composer/model.ts";
 import { makeComposerField, type ComposerFieldHandle } from "#ui/composer/view/handles.ts";
 import type { Seen } from "#ui/conversation/model.ts";
 import { conversationProgram } from "#ui/conversation/program.ts";
@@ -64,7 +70,7 @@ import {
   type Browse,
   type HistoryKey,
 } from "./input-history.ts";
-import { CompletionMenu, type MenuKey, type MenuPress, type ReadTicket } from "./completion-menu.ts";
+import { initialMenu, menuEmail, menuView, type MenuKey, type MenuModel } from "#ui/composer/menu.ts";
 import {
   fieldPlaceholder,
   SharedComposer,
@@ -354,16 +360,16 @@ class ChatScreen {
   private sendComposer: ((msg: ComposerMsg) => void) | undefined;
   /** This copy's own look at the agents for the messages queued behind a turn; its timer ends with the copy. */
   private looking: LookTask | undefined;
-  /** The poll that follows the scroll, the menu, the pending rows and the clocks every `SCROLL_POLL_MS`; it ends with the copy, so a closed copy asks for no draw. */
+  /** The poll that follows the scroll, the pending rows and the clocks every `SCROLL_POLL_MS`; it ends with the copy, so a closed copy asks for no draw. */
   private polling: LookTask | undefined;
-  /** What the slash and the at sign complete, and whether the menu is open. */
-  private menu: CompletionMenu | undefined;
+  /** The time the completion menu's lists are told fresh by; undefined for the hidden copy. */
+  private clock: Clock | undefined;
+  /** What the slash and the at sign complete, as the last draw showed it: what a key or the card's drawing reads at event time. */
+  private drawnMenu: MenuModel = initialMenu;
   /** The focus handle of the field's wrapper, which carries the menu's key context. */
   private menuFocus: FocusHandle | undefined;
   /** The keyboard's place in a sub-agent's view in place of the pane, which draws no field to hold it. */
   private paneFocus: FocusHandle | undefined;
-  /** What the menu showed when the view last asked for a redraw, so only a change of it asks again. */
-  private menuShown = "";
   /** The terminal the chat shows, as the last frame saw it. */
   private cardTerminal: string | undefined;
   /** True until the field has taken the keyboard since the chat was shown. */
@@ -470,7 +476,7 @@ class ChatScreen {
     const { clock } = parts;
     this.runners = parts.runners;
     this.session = parts.session;
-    this.menu = new CompletionMenu(clock);
+    this.clock = clock;
     this.menuFocus = cx.focus_handle();
     this.paneFocus = cx.focus_handle();
     this.requestFocus = cx.focus_handle();
@@ -507,7 +513,6 @@ class ChatScreen {
     this.hearFocus(cx);
     this.polling = cx.timer.every(SCROLL_POLL_MS, (cx) => {
       this.frameNow = Date.now();
-      this.followMenu(cx);
       this.watchScroll(cx);
       this.watchPinned();
       this.watchPending(cx);
@@ -641,8 +646,7 @@ class ChatScreen {
 
   /**
    * Runs for each change of the field's text, before the root program is told: keeps the text as the shown terminal's
-   * draft, keeps a browsing among the sent messages going only over its own text, clears the list's highlight and
-   * follows the completion menu.
+   * draft, keeps a browsing among the sent messages going only over its own text and clears the list's highlight.
    *
    * @param {string} text - The whole text the field holds.
    */
@@ -653,21 +657,39 @@ class ChatScreen {
       if (this.browsing.has(terminal)) this.keepBrowsing(terminal, browseAfterEdit(this.browsing.get(terminal), text));
     }
     if (text !== "") this.highlighted = undefined;
-    const cx = this.asyncContext;
-    if (cx === undefined) return;
-    this.followMenu(cx);
-    cx.notify();
+    this.asyncContext?.notify();
   }
 
   /**
-   * What Enter in the field does: an open completion menu picks, moves or closes; otherwise the text the field held at the
-   * press is sent.
+   * What the completion menu follows now: the terminal it follows, the field's text and caret, and the time. A selection
+   * counts as no caret, so the menu closes. In shell mode a slash starts a path and not a command, and a message the
+   * arrows brought back opens no menu while it is shown unchanged, so the menu is given no text and stays closed.
+   *
+   * @returns {MenuSeen} The reading, which the field's source, the follow's tick and a key of the menu send to the program.
+   */
+  menuSeen(): MenuSeen {
+    const { field, clock } = this;
+    const now = clock?.now() ?? 0;
+    if (field === undefined) return { terminal: undefined, draft: "", caret: 0, now };
+    const terminal = this.menuTerminal();
+    const shell = terminal !== undefined && this.composer?.card(terminal, undefined).shell === true;
+    const quiet = shell || this.recalledShown();
+    const range = field.selected_range();
+    return {
+      terminal,
+      draft: quiet ? "" : field.value(),
+      caret: range.start === range.end ? range.end : 0,
+      now,
+    };
+  }
+
+  /**
+   * Enter that the completion menu left: the text the field held at the press is sent.
    *
    * @param {string} text - What the field held when Enter was pressed.
    */
   pressEnter(text: string): void {
-    const cx = this.asyncContext;
-    if (cx !== undefined) this.pressMenuKey("enter", cx, false, text);
+    this.submitCard(text);
   }
 
   /** Gives the keyboard to what holds it now, once the root program asked for it. */
@@ -731,77 +753,26 @@ class ChatScreen {
     return terminal;
   }
 
-  /**
-   * Gives the menu the field's text and caret and the terminal as they are now, runs the reads it asks for, the
-   * commands among them as soon as the terminal is shown, and asks for a redraw when what the menu shows changed. A
-   * selection counts as no caret: the menu closes. In shell mode a slash starts a path and not a command, so the menu
-   * is given no text and stays closed.
-   *
-   * @param {Context} cx - The context of the poll or the field's event.
-   */
-  private followMenu(cx: Context): void {
-    const { field, menu } = this;
-    if (field === undefined || menu === undefined) return;
-    const range = field.selected_range();
-    const terminal = this.menuTerminal();
-    const shell = terminal !== undefined && this.composer?.card(terminal, undefined).shell === true;
-    // A message the arrows brought back opens no menu while it is shown unchanged, so the next arrow goes on browsing.
-    const quiet = shell || this.recalledShown();
-    menu.follow(terminal, quiet ? "" : field.value(), range.start === range.end ? range.end : 0);
-    for (const read of [menu.takeRead(), menu.askCommands()]) if (read !== undefined) this.readList(read, cx);
-    const shown = JSON.stringify(menu.view());
-    if (shown === this.menuShown) return;
-    this.menuShown = shown;
-    cx.notify();
-  }
-
-  /** Reads the list a ticket asks for through the session and hands the answer to the menu, which drops it when the terminal changed meanwhile. */
-  private readList(read: ReadTicket, cx: Context): void {
-    const session = this.session;
-    if (session === undefined) return;
-    cx.spawn(async (cx) => {
-      const answer = read.kind === "command" ? await session.commands() : await session.files();
-      if (this.menu?.finish(read, answer) === true) {
-        this.menuShown = JSON.stringify(this.menu.view());
-        cx.notify();
-      }
-    });
+  /** Tells the program the menu follows what the field holds now, for a change of the field that no event of it reports. */
+  private followMenu(): void {
+    this.sendComposer?.({ type: "menuFollow", seen: this.menuSeen() });
   }
 
   /**
-   * What one of the menu's keys does. An open menu picks, moves or closes; a key it leaves alone, Enter with no row to
-   * pick, sends as it always does.
+   * One of the menu's keys: the program takes it with what the field holds, and the menu picks, moves or closes, or leaves
+   * Enter to be sent as it always was.
    *
    * @param {MenuKey} key - The key pressed.
-   * @param {Context} cx - The context of the event.
-   * @param {boolean} refresh - Whether to give the menu the field's caret first, which the arrows and Tab need and the field's own Enter does not.
-   * @param {string} [text] - What the field held when Enter was pressed, which a send then carries; the field's text now when none is given.
    */
-  private pressMenuKey(key: MenuKey, cx: Context, refresh: boolean, text?: string): void {
+  private pressMenuKey(key: MenuKey): void {
     // The menu's Esc is that press's whole action: the chat's own Esc, should the same press reach it, does nothing.
     if (key === "escape") this.lastEscAt = Date.now();
-    if (refresh) this.followMenu(cx);
-    const press = this.menu?.press(key) ?? { kind: "unhandled" as const };
-    if (press.kind === "unhandled" && key === "enter") this.submitCard(text);
-    this.afterPress(press, cx);
-  }
-
-  /** Writes a pick into the field, or just redraws for a key the menu took. */
-  private afterPress(press: MenuPress, cx: Context): void {
-    const { field, fieldTerminal } = this;
-    if (press.kind === "picked" && field !== undefined) {
-      field.set_value(press.text);
-      field.set_selected_range({ start: press.caret, end: press.caret });
-      if (fieldTerminal !== undefined) this.composer?.edit(fieldTerminal, press.text);
-      field.focus();
-      this.followMenu(cx);
-    }
-    cx.notify();
+    this.sendComposer?.({ type: "menuKey", key, text: this.fieldText(), seen: this.menuSeen() });
   }
 
   /** A click on a row of the menu: picks it. */
-  private pickRow(index: number, cx: Context): void {
-    this.afterPress(this.menu?.pickShown(index) ?? { kind: "unhandled" }, cx);
+  private pickRow(index: number): void {
+    this.sendComposer?.({ type: "menuRow", index });
   }
 
   /**
@@ -1154,8 +1125,7 @@ class ChatScreen {
       agentPrograms: this.agentPrograms,
     });
     const shown = shownTerminalOf({ terminal: this.terminal, terminals: live, local: localHere });
-    const open = new Set(live.map((row) => row.address));
-    this.menu?.retain(open);
+    this.drawnMenu = composerModel.menu;
     this.cardTerminal = shown?.terminal;
     this.cardAgent =
       programOf(live.find((row) => row.address === shown?.terminal) ?? { address: "" })?.name ?? "the agent";
@@ -1397,7 +1367,7 @@ class ChatScreen {
       this.choose(press.key === MAIN_ENTRY ? undefined : press.key, cx);
     }
     const fieldShown = this.chosen === undefined || subAgentPlace(layoutOptions()) === "chat";
-    if (press.kind === "unhandled" && key === "enter" && fieldShown) this.pressMenuKey("enter", cx, false);
+    if (press.kind === "unhandled" && key === "enter" && fieldShown) this.pressMenuKey("enter");
     if (key === "escape") this.keyDown("escape", cx);
     cx.notify();
   }
@@ -1458,7 +1428,7 @@ class ChatScreen {
       this.highlighted = undefined;
     }
     field.set_selected_range({ start: press.caret, end: press.caret });
-    this.followMenu(cx);
+    this.followMenu();
     cx.notify();
   }
 
@@ -1484,7 +1454,7 @@ class ChatScreen {
   /** What the chat holds for an Esc now, with the agent's status. */
   private escapeNow(status: Status | undefined): EscapeNow {
     return {
-      menuOpen: this.menu !== undefined && this.menu.view().kind !== "closed",
+      menuOpen: menuView(this.drawnMenu).kind !== "closed",
       highlighted: this.highlighted !== undefined,
       subAgentShown: this.chosen !== undefined || this.pinned !== undefined,
       pinned: this.pinned !== undefined,
@@ -1726,20 +1696,14 @@ class ChatScreen {
     palette: Palette,
     width: ColumnWidth,
   ): Element[] {
-    const { field, composer, menu, menuFocus } = this;
+    const { field, composer, menuFocus, drawnMenu } = this;
     const terminal = this.targetTerminal();
-    if (
-      field === undefined ||
-      composer === undefined ||
-      menu === undefined ||
-      menuFocus === undefined ||
-      terminal === undefined
-    )
-      return [];
+    if (field === undefined || composer === undefined || menuFocus === undefined || terminal === undefined) return [];
     const asked = this.requestCard(terminal, palette, width);
     if (asked !== undefined) return [asked];
     const status = statusOfTerminal(terminal, statusLists());
-    const menuOpen = menu.view().kind !== "closed";
+    const menu = menuView(drawnMenu);
+    const menuOpen = menu.kind !== "closed";
     const listKeys = listKeysLive({
       fieldText: field.value(),
       menuOpen,
@@ -1756,7 +1720,7 @@ class ChatScreen {
         permissionLabel: view.permissionLabel,
         branch: this.branch,
         folder: this.session?.folder(),
-        email: menu.email(terminal),
+        email: menuEmail(drawnMenu, terminal),
         mono: String(settings()["font_family"] ?? ""),
         press: () => this.pressCard(card.button),
         sendAnyway: () => this.sendAnyway(card.button),
@@ -1766,9 +1730,9 @@ class ChatScreen {
         attach: () => this.chooseFiles(),
         detach: (path) => this.removeFile(path),
         drop: (paths) => this.dropFiles(paths),
-        menu: menu.view(),
+        menu,
         menuFocus,
-        menuKey: (key, cx) => this.pressMenuKey(key, cx, true),
+        menuKey: (key) => this.pressMenuKey(key),
         listKeys,
         listKey: (key, cx) => this.pressFieldListKey(key, cx),
         historyKeys: historyKeysLive({
@@ -1781,7 +1745,7 @@ class ChatScreen {
         running: runningLabel(this.runningSubAgents()),
         elapsed: status === "working" ? this.turnElapsed(view.turns.at(-1)?.startedAt ?? null) : undefined,
         escHint: escInterrupts(this.escapeNow(status)) ? ESC_HINT : undefined,
-        pickRow: (index, cx) => this.pickRow(index, cx),
+        pickRow: (index) => this.pickRow(index),
       }),
     ];
   }
@@ -2039,11 +2003,13 @@ export default class ChatView extends View {
       {
         seen: () => screen.seen(),
         fieldSeen: () => screen.fieldSeen(),
+        menuSeen: () => screen.menuSeen(),
         session: sessionSource(link, (state) => screen.sessionArrived(state)),
         composer: composerSource(store, screen.composerSeat(), field),
         field: composerFieldSource(field, {
           terminal: () => screen.composerSeat().terminal(),
           edited: (text) => screen.fieldEdited(text),
+          menu: () => screen.menuSeen(),
         }),
       },
       { screen },
@@ -2059,6 +2025,14 @@ export default class ChatView extends View {
           ...fieldAdapters(field, store.composer, {
             enter: (text) => screen.pressEnter(text),
             takeKeyboard: () => screen.takeKeyboard(),
+          }),
+          ...menuAdapters({
+            lists: { commands: () => link.session.commands(), files: () => link.session.files() },
+            field,
+            store: store.composer,
+            seen: () => screen.menuSeen(),
+            now: clock.now,
+            report: (message) => log.write("chat-view", message),
           }),
         },
         ...loopReports(log, "chat-view"),

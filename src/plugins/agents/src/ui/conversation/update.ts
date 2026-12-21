@@ -68,6 +68,13 @@ function seenStep(model: Model, seen: Seen): Step {
   return [{ ...model, seen }, asks ? [{ type: "observe", shown: seen.shown, open: seen.open }] : []];
 }
 
+/** A new reading of the app, which also tells the completion menu the terminals the app still has. */
+function seenAndMenu(model: Model, seen: Seen): Step {
+  const [next, commands] = seenStep(model, seen);
+  if (next === model) return [next, commands];
+  return [composerStep(next, { type: "menuRetain", terminals: seen.open })[0], commands];
+}
+
 /** The input card's part of the program takes the message, with the session's state as the one it hangs from. */
 function composerStep(model: Model, msg: ComposerMsg): Step {
   const [composer, commands] = updateComposer(model.composer, msg, model.session);
@@ -88,7 +95,7 @@ export function update(model: Model, msg: Msg): Step {
     case "sessionRead":
       return sameSession(model.session, msg.state) ? [model, []] : [{ ...model, session: msg.state }, []];
     case "seen":
-      return seenStep(model, msg.seen);
+      return seenAndMenu(model, msg.seen);
     case "composer":
       return composerStep(model, msg.msg);
     case "commandFailed":
