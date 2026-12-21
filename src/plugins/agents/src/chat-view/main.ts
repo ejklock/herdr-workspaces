@@ -35,9 +35,10 @@ import type { Clock } from "#follow/follow.ts";
 import type { AgentRequest, HelperRunners, ImageReference, RequestAnswer, SubAgent, Turn } from "@herdr-ade/agent-port";
 import { backCommand } from "../chat/pane-swap.ts";
 import { adapterChooser, promptReaderFor, requestAdapterFor } from "#adapters/registry.ts";
-import { composerAdapters, composerSource } from "#adapters/composer.ts";
+import { composerAdapters, composerFieldSource, composerSource, fieldAdapters } from "#adapters/composer.ts";
 import { conversationAdapters, linkSession, loopReports, sessionSource } from "#adapters/session.ts";
-import type { ComposerMsg } from "#ui/composer/model.ts";
+import type { ComposerModel, ComposerMsg, FieldSeen } from "#ui/composer/model.ts";
+import { makeComposerField, type ComposerFieldHandle } from "#ui/composer/view/handles.ts";
 import type { Seen } from "#ui/conversation/model.ts";
 import { conversationProgram } from "#ui/conversation/program.ts";
 import { Arrivals } from "./arrivals.ts";
@@ -63,7 +64,14 @@ import {
   type HistoryKey,
 } from "./input-history.ts";
 import { CompletionMenu, type MenuKey, type MenuPress, type ReadTicket } from "./completion-menu.ts";
-import { fieldPlaceholder, SharedComposer, type Composer, type QueuedRow, type SendMode } from "./composer.ts";
+import {
+  fieldPlaceholder,
+  SharedComposer,
+  type Card,
+  type Composer,
+  type QueuedRow,
+  type SendMode,
+} from "./composer.ts";
 import { drawPending, drawQueued, drawTurn, SPACE, type DrawEnv, type ImageEnv } from "./draw.ts";
 import {
   chatWidth,
@@ -291,7 +299,13 @@ function observedTerminals(): Observed {
 /** What a screen is built from besides the context and the props: the hidden copy's none, or the session and what runs it. */
 type ScreenParts =
   | { readonly host: true }
-  | { readonly host: false; readonly runners: HelperRunners; readonly session: ChatSession; readonly clock: Clock };
+  | {
+      readonly host: false;
+      readonly runners: HelperRunners;
+      readonly session: ChatSession;
+      readonly clock: Clock;
+      readonly field: ComposerFieldHandle;
+    };
 
 /**
  * Everything the chat draws and does besides the root program's own state: the fields, the timers and the drawing of one
@@ -323,11 +337,10 @@ class ChatScreen {
   private epoch: number | undefined;
   /** How many turns were drawn when earlier turns were asked for, so the turn the person was at can be shown again. */
   private anchor: number | undefined;
-  private field: TextareaState | undefined;
-  /** What the field says while empty; Herdr gives a field its placeholder only when it is made, so another text means another field. */
-  private placeholder = fieldPlaceholder({ switchable: false, mode: "steer" }, "", "");
-  /** Whether the field has the keyboard, so a field made anew for another placeholder takes it back. */
-  private fieldFocused = false;
+  /** The composer's text field, which the root program fills, remakes and gives the keyboard through commands; undefined for the hidden copy. */
+  private fieldHandle: ComposerFieldHandle | undefined;
+  /** Whether the card's Send is switched off from a press the store has not reported on yet; lent at each draw. */
+  private pressed = false;
   /** How the key held with Enter is written: `⌘` on macOS, `Ctrl+` elsewhere, as the window's platform says. */
   private modifier = CTRL;
   /** The name of the program in the terminal the chat shows, as the last frame saw it. */
@@ -348,8 +361,6 @@ class ChatScreen {
   private menuShown = "";
   /** The terminal the chat shows, as the last frame saw it. */
   private cardTerminal: string | undefined;
-  /** The terminal whose draft the field holds; undefined until the field has been filled for the terminal shown. */
-  private fieldTerminal: string | undefined;
   /** True until the field has taken the keyboard since the chat was shown. */
   private focusPending = true;
   /** Where ↑ and ↓ stand among the sent messages, for the terminal whose draft the field held then. */
@@ -448,7 +459,7 @@ class ChatScreen {
     this.subScroll = ScrollHandle.new();
     this.readBranch();
     this.scroll = ScrollHandle.new();
-    this.field = this.newField(this.placeholder);
+    this.fieldHandle = parts.field;
     this.composer = sharedComposer().composer;
     this.lookAtQueue(cx);
     const { clock } = parts;
@@ -491,12 +502,10 @@ class ChatScreen {
     this.hearFocus(cx);
     cx.timer.every(SCROLL_POLL_MS, (cx) => {
       this.frameNow = Date.now();
-      this.syncField();
       this.followMenu(cx);
       this.watchScroll(cx);
       this.watchPinned();
       this.watchPending(cx);
-      this.watchPlaceholder(cx);
       this.watchPill(cx);
       this.settleClocks(cx);
       this.watchRecheck(cx);
@@ -548,7 +557,7 @@ class ChatScreen {
     const proof = Date.now() < this.proofUntil ? this.proof : "none";
     const own = ownPaneAfter({ own: this.ownPane, token: this.token, claims, chatPanes, focusedPane, proof });
     if (own !== undefined && own === focusedPane) this.proofUntil = 0;
-    if (focusArrived(own, this.lastFocused, focusedPane)) this.focusPending = true;
+    if (focusArrived(own, this.lastFocused, focusedPane)) this.wantKeyboard();
     this.ownPane = own;
     this.lastFocused = focusedPane;
     const next = claimsWith(claims, this.token, own, chatPanes);
@@ -603,43 +612,108 @@ class ChatScreen {
     this.images?.close();
     this.scroll?.release();
     this.subScroll?.release();
-    this.field?.release();
+    this.fieldHandle?.release();
     this.ownField?.release();
     this.menuFocus?.release();
     this.clocks.clear();
   }
 
-  /**
-   * The text field of the input card: one row that grows with its text up to `FIELD_MAX_ROWS`. Enter sends, or picks
-   * the highlighted row while the completion menu is open, and Shift+Enter breaks the line; what is typed is kept as
-   * the shown terminal's draft.
-   *
-   * @param {string} placeholder - What the field says while it is empty.
-   * @returns {TextareaState} The field's state.
-   */
-  private newField(placeholder: string): TextareaState {
-    const field = TextareaState.new({ placeholder });
-    field.set_auto_grow(1, FIELD_MAX_ROWS);
-    field.on("focus", () => void (this.fieldFocused = true));
-    field.on("blur", () => void (this.fieldFocused = false));
-    field.on("change", (_event, cx) => {
-      if (this.fieldTerminal !== undefined) this.composer?.edit(this.fieldTerminal, field.value());
-      if (this.fieldTerminal !== undefined && this.browsing.has(this.fieldTerminal))
-        this.keepBrowsing(this.fieldTerminal, browseAfterEdit(this.browsing.get(this.fieldTerminal), field.value()));
-      if (field.value() !== "") this.highlighted = undefined;
-      this.followMenu(cx);
-      cx.notify();
-    });
-    field.on("submit", (event, cx) => {
-      if (!event.shift) this.pressMenuKey("enter", cx, false);
-    });
-    field.on("paste_other", () => this.pasteWithoutText());
-    return field;
+  /** The kit's state of the input card's text field in use now, which the card draws and the menu and the history read; undefined for the hidden copy. */
+  private get field(): TextareaState | undefined {
+    return this.fieldHandle?.state();
   }
 
-  /** Forwards a paste that held no text (an image, say) to the shown terminal as Ctrl+V, so the agent attaches it itself. */
-  private pasteWithoutText(): void {
-    this.sendComposer?.({ type: "pasteWithoutText", terminal: this.targetTerminal() });
+  /** The terminal whose draft the field holds; undefined until the field has been filled for the terminal shown. */
+  private get fieldTerminal(): string | undefined {
+    return this.fieldHandle?.holds();
+  }
+
+  /** What the field holds now: the text a press of the card carries. */
+  private fieldText(): string {
+    return this.field?.value() ?? "";
+  }
+
+  /**
+   * Runs for each change of the field's text, before the root program is told: keeps the text as the shown terminal's
+   * draft, keeps a browsing among the sent messages going only over its own text, clears the list's highlight and
+   * follows the completion menu.
+   *
+   * @param {string} text - The whole text the field holds.
+   */
+  fieldEdited(text: string): void {
+    const terminal = this.fieldTerminal;
+    if (terminal !== undefined) {
+      this.composer?.edit(terminal, text);
+      if (this.browsing.has(terminal)) this.keepBrowsing(terminal, browseAfterEdit(this.browsing.get(terminal), text));
+    }
+    if (text !== "") this.highlighted = undefined;
+    const cx = this.asyncContext;
+    if (cx === undefined) return;
+    this.followMenu(cx);
+    cx.notify();
+  }
+
+  /**
+   * What Enter in the field does: an open completion menu picks, moves or closes; otherwise the text the field held at the
+   * press is sent.
+   *
+   * @param {string} text - What the field held when Enter was pressed.
+   */
+  pressEnter(text: string): void {
+    const cx = this.asyncContext;
+    if (cx !== undefined) this.pressMenuKey("enter", cx, false, text);
+  }
+
+  /** Gives the keyboard to what holds it now, once the root program asked for it. */
+  takeKeyboard(): void {
+    this.focusPending = false;
+    this.keyboardHolder().focus();
+  }
+
+  /** Asks for the field to take the keyboard when the chat is next drawn. */
+  private wantKeyboard(): void {
+    this.focusPending = true;
+    this.asyncContext?.notify();
+  }
+
+  /**
+   * What the chat reads of its field at each draw: the terminal shown, whether a conversation is drawn, whether the
+   * keyboard is asked for, the placeholder the card calls for and what the field is now. The root program decides from it
+   * what the field is asked to do.
+   *
+   * @returns {FieldSeen} The reading.
+   */
+  fieldSeen(): FieldSeen {
+    const handle = this.fieldHandle;
+    const conversation = this.session?.state().kind === "conversation";
+    const holds = handle?.holds();
+    return {
+      shown: this.hidden ? undefined : this.seen().shown?.terminal,
+      conversation,
+      keyboard: this.focusPending,
+      placeholder: this.wantedPlaceholder(conversation),
+      field: {
+        terminal: holds,
+        text: handle?.value() ?? "",
+        draft: holds === undefined ? "" : (this.composer?.draft(holds) ?? ""),
+        placeholder: handle?.placeholder() ?? "",
+      },
+    };
+  }
+
+  /**
+   * What the empty field should say: what the card's state calls for, or a sub-agent's viewing line while one is viewed.
+   * Herdr gives a field its placeholder when it is made, so a new text is a new field. Undefined while the chat is not
+   * laid out, shows no conversation or acts for no terminal.
+   */
+  private wantedPlaceholder(conversation: boolean): string | undefined {
+    const { composer } = this;
+    const terminal = this.targetTerminal();
+    if (composer === undefined || this.hidden || terminal === undefined || !conversation) return undefined;
+    const viewed = this.chosenAgent();
+    if (viewed !== undefined) return viewingPlaceholder(viewed.agentType);
+    const status = statusOfTerminal(terminal, statusLists());
+    return fieldPlaceholder(composer.card(terminal, status), this.cardAgent, this.modifier);
   }
 
   /**
@@ -697,13 +771,14 @@ class ChatScreen {
    * @param {MenuKey} key - The key pressed.
    * @param {Context} cx - The context of the event.
    * @param {boolean} refresh - Whether to give the menu the field's caret first, which the arrows and Tab need and the field's own Enter does not.
+   * @param {string} [text] - What the field held when Enter was pressed, which a send then carries; the field's text now when none is given.
    */
-  private pressMenuKey(key: MenuKey, cx: Context, refresh: boolean): void {
+  private pressMenuKey(key: MenuKey, cx: Context, refresh: boolean, text?: string): void {
     // The menu's Esc is that press's whole action: the chat's own Esc, should the same press reach it, does nothing.
     if (key === "escape") this.lastEscAt = Date.now();
     if (refresh) this.followMenu(cx);
     const press = this.menu?.press(key) ?? { kind: "unhandled" as const };
-    if (press.kind === "unhandled" && key === "enter") this.submitCard();
+    if (press.kind === "unhandled" && key === "enter") this.submitCard(text);
     this.afterPress(press, cx);
   }
 
@@ -723,39 +798,6 @@ class ChatScreen {
   /** A click on a row of the menu: picks it. */
   private pickRow(index: number, cx: Context): void {
     this.afterPress(this.menu?.pickShown(index) ?? { kind: "unhandled" }, cx);
-  }
-
-  /**
-   * Fills the field with the draft of the terminal the chat shows once that terminal changes, and gives it the keyboard
-   * once the conversation is drawn. A draft that was sent is cleared from the field here too.
-   */
-  private syncField(): void {
-    const { field, composer, cardTerminal } = this;
-    if (field === undefined || composer === undefined || this.hidden || cardTerminal === undefined) return;
-    if (this.fieldTerminal !== cardTerminal) {
-      this.fieldTerminal = cardTerminal;
-      field.set_value(composer.draft(cardTerminal));
-    }
-    if (this.focusPending && this.session?.state().kind === "conversation") {
-      this.focusPending = false;
-      this.keyboardHolder().focus();
-    }
-  }
-
-  /**
-   * Runs before each change of the shared composer reaches the program, when a send or a stop started or ended: gives the
-   * field the draft the composer holds, which empties it after a send that worked. The program draws once it is told.
-   */
-  takeDraft(): void {
-    const { field, composer, fieldTerminal } = this;
-    if (
-      field !== undefined &&
-      composer !== undefined &&
-      fieldTerminal !== undefined &&
-      field.value() !== composer.draft(fieldTerminal)
-    ) {
-      field.set_value(composer.draft(fieldTerminal));
-    }
   }
 
   /**
@@ -789,22 +831,26 @@ class ChatScreen {
 
   /** Sends the draft or stops the turn, as the card's button says. */
   private pressCard(): void {
-    this.sendComposer?.({ type: "press", ...this.target() });
+    this.sendComposer?.({ type: "press", text: this.fieldText(), ...this.target() });
   }
 
   /** Sends the draft although the terminal's prompt holds text, after the card said so. */
   private sendAnyway(): void {
-    this.sendComposer?.({ type: "sendAnyway", ...this.target() });
+    this.sendComposer?.({ type: "sendAnyway", text: this.fieldText(), ...this.target() });
   }
 
-  /** What Enter in the field does: sends the draft, and never stops the turn. */
-  private submitCard(): void {
-    this.sendComposer?.({ type: "submit", ...this.target() });
+  /**
+   * What Enter in the field does: sends the text the field held at the press, and never stops the turn.
+   *
+   * @param {string} [text] - What the field held at the press; its text now when none is given.
+   */
+  private submitCard(text: string = this.fieldText()): void {
+    this.sendComposer?.({ type: "submit", text, ...this.target() });
   }
 
   /** What Cmd/Ctrl+Enter in the field does: the send that Enter does not do, which is queueing while the switch is on Steer. */
   private sendOtherCard(): void {
-    this.sendComposer?.({ type: "submitOther", ...this.target() });
+    this.sendComposer?.({ type: "submitOther", text: this.fieldText(), ...this.target() });
   }
 
   private setMode(mode: SendMode): void {
@@ -831,41 +877,6 @@ class ChatScreen {
   private shownNow(): Shown | undefined {
     const state = this.session?.state();
     return this.hidden || state?.kind !== "conversation" ? undefined : this.shownOf(state);
-  }
-
-  /**
-   * Gives the field the placeholder the card's state calls for, at each poll. Herdr gives a field its placeholder when
-   * it is made, so a new text is a new field, made only while the field is empty and taking the keyboard back when it
-   * had it. The agent's status itself is watched for every terminal at once (see `startLooking`).
-   *
-   * @param {AsyncContext} cx - The context of the poll.
-   */
-  private watchPlaceholder(cx: AsyncContext): void {
-    const { composer, field } = this;
-    const state = this.session?.state();
-    const terminal = this.targetTerminal();
-    if (
-      composer === undefined ||
-      field === undefined ||
-      this.hidden ||
-      terminal === undefined ||
-      state?.kind !== "conversation"
-    )
-      return;
-    const status = statusOfTerminal(terminal, statusLists());
-    const viewed = this.chosenAgent();
-    const wanted =
-      viewed === undefined
-        ? fieldPlaceholder(composer.card(terminal, status), this.cardAgent, this.modifier)
-        : viewingPlaceholder(viewed.agentType);
-    if (wanted === this.placeholder || field.value() !== "") return;
-    const focused = this.fieldFocused;
-    this.placeholder = wanted;
-    field.release();
-    const made = this.newField(wanted);
-    this.field = made;
-    if (focused) made.focus();
-    cx.notify();
   }
 
   /** Opens the file picker and attaches what the person chooses to the terminal the card acts for. */
@@ -1103,11 +1114,13 @@ class ChatScreen {
    * Draws the chat for the state the session last reported. It calls nothing of the session that starts work.
    *
    * @param {SessionState} view - The state to draw.
+   * @param {ComposerModel} composerModel - The composer's part of the program's model, which says whether a send was pressed that the store has not reported on yet.
    * @param {(msg: ComposerMsg) => void} send - Sends a message of the input card to the root program; the card's actions use the one the last draw was lent.
    * @returns {Element} The chat's root element.
    */
-  draw(view: SessionState, send: (msg: ComposerMsg) => void): Element {
+  draw(view: SessionState, composerModel: ComposerModel, send: (msg: ComposerMsg) => void): Element {
     this.sendComposer = send;
+    this.pressed = composerModel.pressed;
     this.options = layoutOptions();
     const palette = new Palette(theme());
     this.readBranch();
@@ -1138,7 +1151,7 @@ class ChatScreen {
         .on_key_down((event, cx) => this.keyDown(event.keystroke, cx))
         // A click anywhere in the chat gives the field the keyboard, so Esc then reaches it; the pane it lands on is likely this copy's.
         .on_mouse_down("left", () => {
-          this.focusPending = true;
+          this.wantKeyboard();
           this.proveFocus("likely");
         })
         .child(
@@ -1680,6 +1693,11 @@ class ChatScreen {
     return this.composer.card(terminal, statusOfTerminal(terminal, statusLists())).queued;
   }
 
+  /** The card as drawn: its Send is off from a press until the store reports on it, whatever the store says yet. */
+  private cardShown(card: Card): Card {
+    return this.pressed ? { ...card, enabled: false } : card;
+  }
+
   /** The input card under the conversation; nothing until the chat knows which terminal it shows. */
   private inputCard(
     view: Extract<SessionState, { kind: "conversation" }>,
@@ -1710,7 +1728,7 @@ class ChatScreen {
         palette,
         width,
         field,
-        card: composer.card(terminal, status),
+        card: this.cardShown(composer.card(terminal, status)),
         status,
         permissionLabel: view.permissionLabel,
         branch: this.branch,
@@ -1991,13 +2009,19 @@ export default class ChatView extends View {
     const clock = { now: () => Date.now(), sleep: (milliseconds: number) => cx.sleep(milliseconds) };
     const runners = createHelperRunners({ exec, hc, appHome, readTextFile });
     const link = linkSession({ hc, adapterFor: adapterChooser(runners, clock, exec), exec, clock });
-    const screen = new ChatScreen(cx, given, { host: false, runners, session: link.session, clock });
+    const field = makeComposerField(fieldPlaceholder({ switchable: false, mode: "steer" }, "", ""), FIELD_MAX_ROWS);
+    const screen = new ChatScreen(cx, given, { host: false, runners, session: link.session, clock, field });
     const store = sharedComposer();
     const program = conversationProgram(
       {
         seen: () => screen.seen(),
+        fieldSeen: () => screen.fieldSeen(),
         session: sessionSource(link, (state) => screen.sessionArrived(state)),
-        composer: composerSource(store, screen.composerSeat(), () => screen.takeDraft()),
+        composer: composerSource(store, screen.composerSeat()),
+        field: composerFieldSource(field, {
+          terminal: () => screen.composerSeat().terminal(),
+          edited: (text) => screen.fieldEdited(text),
+        }),
       },
       { screen },
     );
@@ -2006,6 +2030,10 @@ export default class ChatView extends View {
       adapters: {
         ...conversationAdapters(link),
         ...composerAdapters(store.composer, (message) => log.write("chat-view", message)),
+        ...fieldAdapters(field, store.composer, {
+          enter: (text) => screen.pressEnter(text),
+          takeKeyboard: () => screen.takeKeyboard(),
+        }),
       },
       ...loopReports(log, "chat-view"),
       started: (viewCx) => log.useSleep((milliseconds) => viewCx.sleep(milliseconds)),

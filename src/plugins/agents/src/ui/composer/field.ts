@@ -1,0 +1,35 @@
+// The composer's text field as a program sees it: what the field tells the program, and what the program asks of the field.
+// Pure: the kit's retained text state sits behind it, in `view/handles.ts`, so a program and its tests never load the kit's field.
+
+/** What the field tells the program: its text changed, Enter was pressed, it gained or lost the keyboard, or a paste held no text. */
+export type FieldEvents = {
+  readonly changed: (text: string) => void;
+  /** Enter was pressed with or without Shift, and the text the field held then. */
+  readonly submitted: (shift: boolean, text: string) => void;
+  readonly focused: (focused: boolean) => void;
+  readonly pastedOther: () => void;
+};
+
+/** The retained text field: filled, remade and focused by commands, heard through its events. */
+export type ComposerField = {
+  /** The terminal whose draft the field holds; undefined until the field was filled once. */
+  readonly holds: () => string | undefined;
+  /** The field's text now. */
+  readonly value: () => string;
+  /** What the field says while empty, as it was made. */
+  readonly placeholder: () => string;
+  /** Makes the field the terminal's and replaces its text with that terminal's draft. */
+  readonly fill: (terminal: string, text: string) => void;
+  /** Replaces the field's text. */
+  readonly set: (text: string) => void;
+  /** Gives the field the keyboard. */
+  readonly focus: () => void;
+  /** Makes the field again with another placeholder, with the keyboard when `focused` says so. */
+  readonly remake: (placeholder: string, focused: boolean) => void;
+  /**
+   * Starts sending the field's events to `events`, through every field the handle makes.
+   *
+   * @returns {() => void} What stops them.
+   */
+  readonly listen: (events: FieldEvents) => () => void;
+};

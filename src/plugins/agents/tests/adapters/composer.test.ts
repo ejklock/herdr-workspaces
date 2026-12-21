@@ -46,24 +46,31 @@ const changed: Msg = { type: "composer", msg: { type: "changed" } };
 /** Every command with the store method it runs and the arguments that method takes. */
 const TABLE: readonly { command: ComposerCommand; method: string; args: unknown[] }[] = [
   {
-    command: { type: "composer.press", terminal: "t1", status: "idle", shellPrefix: "!", shown },
+    command: { type: "composer.press", terminal: "t1", status: "idle", text: "hello", shellPrefix: "!", shown },
     method: "press",
-    args: ["t1", "idle", "!", shown],
+    args: ["t1", "hello", "idle", "!", shown],
   },
   {
-    command: { type: "composer.sendAnyway", terminal: "t1", status: "working", shellPrefix: "!", shown },
+    command: {
+      type: "composer.sendAnyway",
+      terminal: "t1",
+      status: "working",
+      text: "hello",
+      shellPrefix: "!",
+      shown,
+    },
     method: "sendAnyway",
-    args: ["t1", "working", "!", shown],
+    args: ["t1", "hello", "working", "!", shown],
   },
   {
-    command: { type: "composer.submit", terminal: "t1", status: undefined, shellPrefix: "$", shown },
+    command: { type: "composer.submit", terminal: "t1", status: undefined, text: "hello", shellPrefix: "$", shown },
     method: "submit",
-    args: ["t1", undefined, "$", shown],
+    args: ["t1", "hello", undefined, "$", shown],
   },
   {
-    command: { type: "composer.submitOther", terminal: "t1", status: "done", shellPrefix: "!", shown },
+    command: { type: "composer.submitOther", terminal: "t1", status: "done", text: "hello", shellPrefix: "!", shown },
     method: "submitOther",
-    args: ["t1", "done", "!", shown],
+    args: ["t1", "hello", "done", "!", shown],
   },
   {
     command: { type: "composer.sendQueuedNow", terminal: "t1", id: 4, status: "working", shown },
@@ -217,10 +224,7 @@ describe("the store as a source of messages", () => {
 
   it("is the source named composer", () => {
     const { shared } = recordingShared();
-    assert.equal(
-      composerSource(shared, { terminal: () => "t1", shown: () => undefined }, () => undefined).key,
-      COMPOSER_SOURCE,
-    );
+    assert.equal(composerSource(shared, { terminal: () => "t1", shown: () => undefined }).key, COMPOSER_SOURCE);
     assert.equal(COMPOSER_SOURCE, "composer");
   });
 
@@ -228,10 +232,7 @@ describe("the store as a source of messages", () => {
     const { shared, views } = recordingShared();
     let terminal: string | undefined = "t1";
     let current: Shown | undefined = shown;
-    composerSource(shared, { terminal: () => terminal, shown: () => current }, () => undefined).start(
-      () => undefined,
-      host,
-    );
+    composerSource(shared, { terminal: () => terminal, shown: () => current }).start(() => undefined, host);
     assert.equal(views.length, 1);
     assert.equal(views[0]?.terminal(), "t1");
     assert.equal(views[0]?.shown(), shown);
@@ -243,22 +244,19 @@ describe("the store as a source of messages", () => {
 
   it("opens the store when the loop starts it, and not before", () => {
     const { shared, views } = recordingShared();
-    composerSource(shared, { terminal: () => "t1", shown: () => undefined }, () => undefined);
+    composerSource(shared, { terminal: () => "t1", shown: () => undefined });
     assert.equal(views.length, 0);
   });
 
   it("leaves the store when stopped, once", () => {
     const { shared, leaves } = recordingShared();
-    const stop = composerSource(shared, { terminal: () => "t1", shown: () => undefined }, () => undefined).start(
-      () => undefined,
-      host,
-    );
+    const stop = composerSource(shared, { terminal: () => "t1", shown: () => undefined }).start(() => undefined, host);
     assert.equal(leaves(), 0);
     stop();
     assert.equal(leaves(), 1);
   });
 
-  it("sends a change for each change of the store, after running the hook that resyncs the field", async () => {
+  it("sends a change for each change of the store", async () => {
     const store = new SharedComposer({
       hc: async () => ({ code: 0, stdout: "", stderr: "" }),
       pickFiles: async () => null,
@@ -269,13 +267,13 @@ describe("the store as a source of messages", () => {
       now: () => 0,
     });
     const log: string[] = [];
-    composerSource(store, { terminal: () => "t1", shown: () => undefined }, () => log.push("hook")).start(
+    composerSource(store, { terminal: () => "t1", shown: () => undefined }).start(
       (msg: Msg) => log.push(msg.type === "composer" ? msg.msg.type : msg.type),
       host,
     );
     await store.composer.attach("t1", []);
     await store.composer.attach("t1", []);
-    assert.deepEqual(log, ["hook", "changed", "hook", "changed"]);
+    assert.deepEqual(log, ["changed", "changed"]);
   });
 
   it("hears the store no more once stopped, and still the store of the pane that has not", async () => {
@@ -290,8 +288,8 @@ describe("the store as a source of messages", () => {
     });
     const heard: string[] = [];
     const seat = { terminal: () => "t1", shown: () => undefined };
-    const stopFirst = composerSource(store, seat, () => undefined).start(() => heard.push("first"), host);
-    composerSource(store, seat, () => undefined).start(() => heard.push("second"), host);
+    const stopFirst = composerSource(store, seat).start(() => heard.push("first"), host);
+    composerSource(store, seat).start(() => heard.push("second"), host);
     stopFirst();
     await store.composer.attach("t1", []);
     assert.deepEqual(heard, ["second"]);

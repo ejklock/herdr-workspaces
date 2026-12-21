@@ -1,13 +1,18 @@
-// The shared composer as the root program reaches it: the input card's commands, each run by one method of the store, and
-// a source of the store's changes. It imports nothing from Herdr or the kit, so a node test runs it against a store whose
-// host calls are fakes.
+// The shared composer and the composer's text field as the root program reaches them: the input card's commands, each run by
+// one method of the store, the field's commands, each run on the field's handle, and the sources of the store's changes and
+// of the field's events. It imports nothing from Herdr or the kit, so a node test runs it against a store whose host calls
+// are fakes and a field that records what it was told.
 import type { Adapters, SourceSub } from "@herdr-ade/view-program";
 import type { Composer, ComposerView, SharedComposer } from "#chat-view/composer.ts";
-import type { ComposerCommand } from "#ui/composer/model.ts";
+import type { ComposerField } from "#ui/composer/field.ts";
+import type { ComposerCommand, FieldCommand } from "#ui/composer/model.ts";
 import type { Msg } from "#ui/conversation/model.ts";
 
 /** The key of the source that carries the store's changes. */
 export const COMPOSER_SOURCE = "composer";
+
+/** The key of the source that carries the field's events. */
+export const FIELD_SOURCE = "field";
 
 /** The methods of the store that the card's commands run. */
 export type ComposerStore = Pick<
@@ -63,12 +68,14 @@ export function composerAdapters(
   report: (message: string) => void,
 ): Adapters<ComposerCommand, Msg> {
   return {
-    "composer.press": (c) => detached(report, c.type, store.press(c.terminal, c.status, c.shellPrefix, c.shown)),
+    "composer.press": (c) =>
+      detached(report, c.type, store.press(c.terminal, c.text, c.status, c.shellPrefix, c.shown)),
     "composer.sendAnyway": (c) =>
-      detached(report, c.type, store.sendAnyway(c.terminal, c.status, c.shellPrefix, c.shown)),
-    "composer.submit": (c) => detached(report, c.type, store.submit(c.terminal, c.status, c.shellPrefix, c.shown)),
+      detached(report, c.type, store.sendAnyway(c.terminal, c.text, c.status, c.shellPrefix, c.shown)),
+    "composer.submit": (c) =>
+      detached(report, c.type, store.submit(c.terminal, c.text, c.status, c.shellPrefix, c.shown)),
     "composer.submitOther": (c) =>
-      detached(report, c.type, store.submitOther(c.terminal, c.status, c.shellPrefix, c.shown)),
+      detached(report, c.type, store.submitOther(c.terminal, c.text, c.status, c.shellPrefix, c.shown)),
     "composer.sendQueuedNow": (c) => detached(report, c.type, store.sendQueuedNow(c.terminal, c.id, c.status, c.shown)),
     "composer.interrupt": (c) => detached(report, c.type, store.interrupt(c.terminal, c.status)),
     "composer.pasteWithoutText": (c) => detached(report, c.type, store.pasteWithoutText(c.terminal)),
@@ -99,14 +106,9 @@ export function composerAdapters(
  *
  * @param {Pick<SharedComposer, "open">} shared - The shared composer, which asks every open pane to redraw on a change.
  * @param {ComposerSeat} seat - The terminal the pane's card acts for and what its chat shows.
- * @param {() => void} beforeSend - Runs for each change, before its message is sent: where the field takes the draft the store now holds.
  * @returns {SourceSub<Msg>} The source, which leaves the store when the loop stops it.
  */
-export function composerSource(
-  shared: Pick<SharedComposer, "open">,
-  seat: ComposerSeat,
-  beforeSend: () => void,
-): SourceSub<Msg> {
+export function composerSource(shared: Pick<SharedComposer, "open">, seat: ComposerSeat): SourceSub<Msg> {
   return {
     key: COMPOSER_SOURCE,
     kind: "source",
@@ -114,10 +116,89 @@ export function composerSource(
       shared.open({
         terminal: () => seat.terminal(),
         shown: () => seat.shown(),
-        changed: () => {
-          beforeSend();
-          send(CHANGED);
+        changed: () => send(CHANGED),
+      }),
+  };
+}
+
+/** What the screen does for the field's commands, which are calls into the part of the chat that is not yet a program. */
+export type FieldScreen = {
+  /** Enter in the field: the completion menu takes it, or the text the field held is sent. */
+  readonly enter: (text: string) => void;
+  /** Gives the keyboard to what holds it now. */
+  readonly takeKeyboard: () => void;
+};
+
+/**
+ * The adapters of the field's commands. Each acts on the field's handle once and answers that the card is to be drawn again
+ * when it changed something the card draws; one that found nothing to do answers nothing.
+ *
+ * @param {ComposerField} field - The composer's text field.
+ * @param {Pick<Composer, "draft">} store - The store, which keeps the draft each terminal's field is filled with.
+ * @param {FieldScreen} screen - What the field's commands that are not about the field itself call.
+ * @returns {Adapters<FieldCommand, Msg>} One adapter for each command of the field.
+ */
+export function fieldAdapters(
+  field: ComposerField,
+  store: Pick<Composer, "draft">,
+  screen: FieldScreen,
+): Adapters<FieldCommand, Msg> {
+  return {
+    "composer.fillField": (c) => {
+      field.fill(c.terminal, store.draft(c.terminal));
+      return CHANGED;
+    },
+    "composer.takeDraft": (c) => {
+      const draft = store.draft(c.terminal);
+      if (field.holds() !== c.terminal || field.value() === draft) return undefined;
+      field.set(draft);
+      return CHANGED;
+    },
+    "composer.remakeField": (c) => {
+      // Text typed since the placeholder was read stays in the field it was typed in.
+      if (field.value() !== "" || field.placeholder() === c.placeholder) return undefined;
+      field.remake(c.placeholder, c.focus);
+      return CHANGED;
+    },
+    "composer.takeKeyboard": () => {
+      screen.takeKeyboard();
+      return CHANGED;
+    },
+    "composer.enterKey": (c) => {
+      screen.enter(c.text);
+      return undefined;
+    },
+  };
+}
+
+/** What the field's source asks of the pane: the terminal whose draft the field holds, and where an edit of its text goes. */
+export type FieldSeat = {
+  readonly terminal: () => string | undefined;
+  /** Runs for each change of the field's text, before its message is sent: where the draft the field holds is kept. */
+  readonly edited: (text: string) => void;
+};
+
+/**
+ * The source that sends one message for each event of the field, in the order the events happen: a change and an Enter in
+ * the same frame reach `update` as two messages, the change first. It stops with the view.
+ *
+ * @param {ComposerField} field - The composer's text field.
+ * @param {FieldSeat} seat - Where an edit of the text goes, and the terminal a paste with no text is for.
+ * @returns {SourceSub<Msg>} The source.
+ */
+export function composerFieldSource(field: ComposerField, seat: FieldSeat): SourceSub<Msg> {
+  return {
+    key: FIELD_SOURCE,
+    kind: "source",
+    start: (send) =>
+      field.listen({
+        changed: (text) => {
+          seat.edited(text);
+          send({ type: "composer", msg: { type: "fieldChanged", text } });
         },
+        submitted: (shift, text) => send({ type: "composer", msg: { type: "fieldSubmitted", shift, text } }),
+        focused: (focused) => send({ type: "composer", msg: { type: "fieldFocused", focused } }),
+        pastedOther: () => send({ type: "composer", msg: { type: "pasteWithoutText", terminal: seat.terminal() } }),
       }),
   };
 }

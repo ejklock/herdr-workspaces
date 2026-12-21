@@ -2,15 +2,17 @@
 // itself is the screen's, so the view needs only the shape of what it was lent.
 import type { Element } from "gpui-kit";
 import type { SessionState } from "#chat-view/session.ts";
-import type { ComposerMsg } from "#ui/composer/model.ts";
+import type { ComposerModel, ComposerMsg } from "#ui/composer/model.ts";
 import type { Model, Msg } from "#ui/conversation/model.ts";
 
 /**
- * The retained host objects the root program draws through: the screen, which draws a state of the session and is lent the
- * way to send the input card's messages to the program.
+ * The retained host objects the root program draws through: the screen, which draws a state of the session and the
+ * composer's model, and is lent the way to send the input card's messages to the program.
  */
 export type ScreenHandles = {
-  readonly screen: { draw(session: SessionState, send: (msg: ComposerMsg) => void): Element };
+  readonly screen: {
+    draw(session: SessionState, composer: ComposerModel, send: (msg: ComposerMsg) => void): Element;
+  };
 };
 
 /**
@@ -22,4 +24,4 @@ export type ScreenHandles = {
  * @returns {Element} The chat's root element.
  */
 export const conversationView = (model: Model, handles: ScreenHandles, dispatch: (msg: Msg) => void): Element =>
-  handles.screen.draw(model.session, (msg) => dispatch({ type: "composer", msg }));
+  handles.screen.draw(model.session, model.composer, (msg) => dispatch({ type: "composer", msg }));

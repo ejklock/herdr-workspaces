@@ -1,7 +1,13 @@
 // The chat view's root program as data: what the model holds, the messages that change it and the commands it asks for.
 // Pure: it imports no Herdr and no kit (the session's types are type-only), so it runs under Node.
 import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
-import { initialComposer, type ComposerCommand, type ComposerModel, type ComposerMsg } from "#ui/composer/model.ts";
+import {
+  initialComposer,
+  type ComposerCommand,
+  type ComposerModel,
+  type ComposerMsg,
+  type FieldCommand,
+} from "#ui/composer/model.ts";
 
 /**
  * What the chat saw of the app at a draw: the terminal it shows, the address of every terminal that exists, and whether
@@ -42,8 +48,8 @@ export type ObserveCommand = {
   readonly open: readonly string[];
 };
 
-/** What the program asks of the host: the session's look, or a method of the shared composer. */
-export type Command = ObserveCommand | ComposerCommand;
+/** What the program asks of the host: the session's look, a method of the shared composer, or something done to the composer's field. */
+export type Command = ObserveCommand | ComposerCommand | FieldCommand;
 
 /** The model before the session has said anything. */
 export const initialModel: Model = { session: { kind: "no-conversation" }, seen: undefined, composer: initialComposer };

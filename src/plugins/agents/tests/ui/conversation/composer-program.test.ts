@@ -12,9 +12,10 @@ import { conversationAdapters, loopReports, sessionSource, type SessionLink } fr
 import { SharedComposer } from "#chat-view/composer.ts";
 import type { ImageSource } from "#chat-view/images.ts";
 import type { ChatSession, SessionState } from "#chat-view/session.ts";
-import type { ComposerMsg } from "#ui/composer/model.ts";
+import type { ComposerModel, ComposerMsg } from "#ui/composer/model.ts";
 import type { Command, Msg, Seen } from "#ui/conversation/model.ts";
 import { conversationProgram } from "#ui/conversation/program.ts";
+import { idleField, restingField, restingFieldAdapters } from "./resting-field.ts";
 
 const answered = { code: 0, stdout: "", stderr: "" };
 
@@ -73,11 +74,13 @@ function mounted(store: SharedComposer) {
   const lines: string[] = [];
   const failed: string[] = [];
   const draws: SessionState[] = [];
+  const models: ComposerModel[] = [];
   const sender: { send: ((msg: ComposerMsg) => void) | undefined } = { send: undefined };
   const handles = {
     screen: {
-      draw: (session: SessionState, send: (msg: ComposerMsg) => void) => {
+      draw: (session: SessionState, composer: ComposerModel, send: (msg: ComposerMsg) => void) => {
         draws.push(session);
+        models.push(composer);
         sender.send = send;
         return session.kind as never;
       },
@@ -86,8 +89,10 @@ function mounted(store: SharedComposer) {
   const program = conversationProgram(
     {
       seen: () => nothingShown,
+      fieldSeen: restingField,
       session: sessionSource(link, () => undefined),
-      composer: composerSource(store, { terminal: () => "t1", shown: () => undefined }, () => undefined),
+      composer: composerSource(store, { terminal: () => "t1", shown: () => undefined }),
+      field: idleField,
     },
     handles,
   );
@@ -104,6 +109,7 @@ function mounted(store: SharedComposer) {
   const counted: string[] = [];
   const adapters = {
     ...conversationAdapters(link),
+    ...restingFieldAdapters(),
     ...Object.fromEntries(
       Object.entries(composer).map(([type, adapter]) => [
         type,
@@ -121,7 +127,7 @@ function mounted(store: SharedComposer) {
       return reports.commandFailed(cmd, error);
     },
   });
-  return { host, lines, failed, draws, sender, counted };
+  return { host, lines, failed, draws, models, sender, counted };
 }
 
 /** Draws what the host would, then lets the commands that wait and their answers through. */
@@ -130,7 +136,7 @@ async function settled(host: ScriptedHost): Promise<void> {
   await host.idle();
 }
 
-const submit: ComposerMsg = { type: "submit", terminal: "t1", status: "idle" };
+const submit: ComposerMsg = { type: "submit", terminal: "t1", status: "idle", text: "hello" };
 const sends = (calls: string[][]): string[][] => calls.filter((call) => call[0] === "send");
 
 describe("a send of the card on the root program", () => {
@@ -186,6 +192,34 @@ describe("a send of the card on the root program", () => {
     release();
     await settled(chat.host);
     assert.equal(sends(calls).length, 1);
+  });
+
+  it("sends the text the press carried and leaves what was typed after the press in the draft", async () => {
+    const { store, calls, release } = holdingStore();
+    const chat = mounted(store);
+    await settled(chat.host);
+    store.composer.edit("t1", "hello");
+    chat.sender.send?.(submit);
+    store.composer.edit("t1", "hello and more");
+    await settled(chat.host);
+    assert.deepEqual(sends(calls), [["send", "t1", "--", "hello"]]);
+    release();
+    await settled(chat.host);
+    assert.equal(store.composer.draft("t1"), "hello and more");
+  });
+
+  it("draws the card without its Send from the press, before the command has run, and with it again once the store reports", async () => {
+    const { store, release } = holdingStore({ code: 1, stdout: "", stderr: "the terminal refused it" });
+    const chat = mounted(store);
+    await settled(chat.host);
+    assert.equal(chat.models.at(-1)?.pressed, false);
+    store.composer.edit("t1", "hello");
+    chat.sender.send?.(submit);
+    chat.host.render();
+    assert.equal(chat.models.at(-1)?.pressed, true, "the card was drawn for the press as if nothing was pressed");
+    await settled(chat.host);
+    assert.equal(chat.models.at(-1)?.pressed, false, "the store reported a change and the card kept Send off");
+    release();
   });
 
   it("draws again for a press the store changes nothing for, as the adapter answers a change", async () => {

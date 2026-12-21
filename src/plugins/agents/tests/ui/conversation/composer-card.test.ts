@@ -3,13 +3,11 @@
 // one; the host's `hc` is the stand-in, which a test can hold so that a send does not answer.
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
-import type { RecordedField } from "./bench-base.ts";
+import { findNode } from "@herdr-ade/view-program/testing";
 import {
   afterTest,
   drawn,
   drawnUntil,
-  fields,
   files,
   hcCalls,
   holdSends,
@@ -18,131 +16,28 @@ import {
   listTerminals,
   notices,
   resetBench,
-  start,
-  transcript,
-  type Cx,
-  type View,
 } from "./bench-mounted.ts";
-import { longTranscript } from "./long-transcript.ts";
+import {
+  begin,
+  click,
+  enter,
+  enterWithModifier,
+  escape,
+  fieldOf,
+  freshTerminal,
+  handlerOf,
+  idOf,
+  interrupts,
+  openChat,
+  opened,
+  quiet,
+  sends,
+  type,
+  works,
+  type Chat,
+} from "./card-driver.ts";
 
 afterEach(resetBench);
-
-type Chat = { readonly view: View; readonly cx: Cx; readonly terminal: string; readonly from: number };
-
-let counter = 0;
-
-/** A terminal address no other test uses, since the composer keeps what a terminal holds for as long as the process lives. */
-const freshTerminal = (): string => {
-  counter += 1;
-  return `card-${counter}`;
-};
-
-/** The field a chat types into: the newest one it made that is not the field for an answer's own words. */
-function fieldOf(chat: Chat): RecordedField {
-  const field = fields
-    .slice(chat.from)
-    .filter((candidate) => !candidate.released && !candidate.placeholder.startsWith("Type your own"))
-    .at(-1);
-  assert.ok(field !== undefined, "the chat made no field");
-  return field;
-}
-
-/** The kit's events carry what the elements recorded: the handler registered for an event name, from the first element that has one. */
-function handlerOf(node: ElementNode | undefined, event: string): (payload: unknown, cx: Cx) => void {
-  const handler = node?.calls.find((call) => call.name === event)?.args.at(-1);
-  assert.equal(typeof handler, "function", `nothing listens to ${event}`);
-  return handler as (payload: unknown, cx: Cx) => void;
-}
-
-const labelled = (label: string) => (node: ElementNode) =>
-  node.calls.some((call) => call.name === "accessibility_label" && call.args[0] === label);
-
-/** Whether a button with the label is drawn and does something when clicked. */
-const works = (tree: ElementNode, label: string): boolean =>
-  findNode(tree, (node) => labelled(label)(node) && node.calls.some((call) => call.name === "on_click")) !== undefined;
-
-/** Clicks the button with the label, which must be drawn enabled. */
-function click(chat: Chat, label: string): void {
-  const tree = drawn(chat.view, chat.cx);
-  const button = findNode(tree, (node) => labelled(label)(node) && node.calls.some((call) => call.name === "on_click"));
-  assert.ok(button !== undefined, `no enabled "${label}" button is drawn`);
-  handlerOf(button, "on_click")({}, chat.cx);
-}
-
-/** What the person types: the field's text becomes `text` and the field says it changed. */
-function type(chat: Chat, text: string): void {
-  const field = fieldOf(chat);
-  field.text = text;
-  field.handlers.get("change")?.({}, chat.cx);
-}
-
-/** Enter in the field. */
-function enter(chat: Chat): void {
-  fieldOf(chat).handlers.get("submit")?.({ shift: false }, chat.cx);
-}
-
-/** Cmd or Ctrl and Enter in the field: the element that listens for that action is the one with one action and a key context. */
-function enterWithModifier(chat: Chat): void {
-  const tree = drawn(chat.view, chat.cx);
-  const listener = findNode(
-    tree,
-    (node) =>
-      node.calls.some((call) => call.name === "key_context") &&
-      node.calls.filter((call) => call.name === "on_action").length === 1,
-  );
-  handlerOf(listener, "on_action")({}, chat.cx);
-}
-
-/** Esc, as the chat's root hears it. */
-function escape(chat: Chat): void {
-  handlerOf(
-    findNode(drawn(chat.view, chat.cx), (node) => node.calls.some((call) => call.name === "on_key_down")),
-    "on_key_down",
-  )({ keystroke: "escape" }, chat.cx);
-}
-
-const sends = (): string[][] => hcCalls.filter((call) => call[0] === "send");
-const interrupts = (): string[][] => hcCalls.filter((call) => call[0] === "interrupt");
-
-/** Draws until the person could use the card: its terminal is shown, its conversation is drawn and its field holds the draft. */
-async function opened(chat: Chat): Promise<Chat> {
-  layOut(chat.view, chat.cx);
-  await drawnUntil(
-    chat.view,
-    chat.cx,
-    () => findNode(drawn(chat.view, chat.cx), (node) => idOf(node) === "chat-card") !== undefined,
-  );
-  await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).sets.length > 0);
-  return chat;
-}
-
-const idOf = (node: ElementNode): unknown => node.calls.find((call) => call.name === "id")?.args[0];
-
-/** Starts a chat pane for a terminal that reports the status, and draws it until its card is usable. */
-async function openChat(status = "idle", terminal = freshTerminal()): Promise<Chat> {
-  listTerminals([terminal], status);
-  transcript.lines = longTranscript(2);
-  return opened(begin(terminal));
-}
-
-/** Starts a chat pane for the terminal without drawing it. */
-function begin(terminal: string): Chat {
-  const from = fields.length;
-  const { view, cx } = start({ terminal });
-  return { view, cx, terminal, from };
-}
-
-/** Draws until the draws that follow ask for nothing more, so a later ask is the action's. */
-async function quiet(chat: Chat): Promise<void> {
-  let stillFor = 0;
-  let asked = chat.cx.notifies;
-  while (stillFor < 4) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- each draw must settle before the next is compared
-    await drawnUntil(chat.view, chat.cx, () => false, 2);
-    stillFor = chat.cx.notifies === asked ? stillFor + 1 : 0;
-    asked = chat.cx.notifies;
-  }
-}
 
 describe("the actions of the input card", () => {
   it("sends the draft to the shown terminal on Enter", async () => {
@@ -200,6 +95,7 @@ describe("the actions of the input card", () => {
     type(chat, "first");
     enterWithModifier(chat);
     await drawnUntil(chat.view, chat.cx, () => works(drawn(chat.view, chat.cx), "Edit"));
+    await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).text === "");
     click(chat, "Edit");
     await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).text === "first");
     assert.equal(fieldOf(chat).text, "first");

@@ -1,0 +1,159 @@
+// The input card's text field on the mounted chat view: what it holds when a terminal is shown, what it says while empty,
+// what Enter does in it, and what a send carries from the press. The field is the bench's recording field, so a test
+// reads the text it was set to, the keyboard it was given and whether it was let go.
+import { afterEach, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { drawn, drawnUntil, fields, listTerminals, resetBench } from "./bench-mounted.ts";
+import {
+  begin,
+  click,
+  enter,
+  enterWithModifier,
+  fieldOf,
+  openChat,
+  opened,
+  sends,
+  type,
+  works,
+  type Chat,
+} from "./card-driver.ts";
+
+afterEach(resetBench);
+
+const IDLE_PLACEHOLDER = "Ask anything. @ files, / commands";
+const WORKING_PLACEHOLDER = "Message Claude Code — Enter to steer, Ctrl+Enter to queue";
+
+/** Makes the app report the status for the chat's terminal and draws until the field says `placeholder`. */
+async function becomes(chat: Chat, status: string, placeholder: string): Promise<void> {
+  listTerminals([chat.terminal], status);
+  await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).placeholder === placeholder);
+  assert.equal(fieldOf(chat).placeholder, placeholder);
+}
+
+describe("what the field holds when a terminal is shown", () => {
+  it("is the draft the terminal keeps, typed in another pane before this one showed it", async () => {
+    const first = await openChat();
+    type(first, "kept for later");
+    const second = await opened(begin(first.terminal));
+    assert.equal(fieldOf(second).text, "kept for later");
+  });
+
+  it("is empty for a terminal nothing was typed for", async () => {
+    const chat = await openChat();
+    assert.equal(fieldOf(chat).text, "");
+    assert.deepEqual(fieldOf(chat).sets, [""]);
+  });
+});
+
+describe("what the field says while empty", () => {
+  it("is the idle line while no switch applies, and the steer line once the agent works", async () => {
+    const chat = await openChat("idle");
+    assert.equal(fieldOf(chat).placeholder, IDLE_PLACEHOLDER);
+    await becomes(chat, "working", WORKING_PLACEHOLDER);
+  });
+
+  it("is made again for a new line, and lets go of the field it replaces", async () => {
+    const chat = await openChat("idle");
+    const old = fieldOf(chat);
+    await becomes(chat, "working", WORKING_PLACEHOLDER);
+    assert.equal(old.released, true);
+    assert.notEqual(fieldOf(chat), old);
+  });
+
+  it("gives the new field the keyboard when the old one had it", async () => {
+    const chat = await openChat("idle");
+    fieldOf(chat).handlers.get("focus")?.({}, chat.cx);
+    await becomes(chat, "working", WORKING_PLACEHOLDER);
+    assert.ok(fieldOf(chat).focuses >= 1, "the field that replaced the focused one has no keyboard");
+  });
+
+  it("leaves the new field without the keyboard when the old one had lost it", async () => {
+    const chat = await openChat("idle");
+    fieldOf(chat).handlers.get("focus")?.({}, chat.cx);
+    fieldOf(chat).handlers.get("blur")?.({}, chat.cx);
+    await becomes(chat, "working", WORKING_PLACEHOLDER);
+    assert.equal(fieldOf(chat).focuses, 0);
+  });
+
+  it("keeps the field that holds text, and makes the new line once it is emptied", async () => {
+    const chat = await openChat("idle");
+    type(chat, "half a thought");
+    const kept = fieldOf(chat);
+    listTerminals([chat.terminal], "working");
+    await drawnUntil(chat.view, chat.cx, () => false, 10);
+    assert.equal(fieldOf(chat), kept);
+    assert.equal(kept.released, false);
+    assert.equal(kept.placeholder, IDLE_PLACEHOLDER);
+    type(chat, "");
+    await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).placeholder === WORKING_PLACEHOLDER);
+    assert.equal(fieldOf(chat).placeholder, WORKING_PLACEHOLDER);
+  });
+});
+
+describe("Enter in the field", () => {
+  it("does not send with Shift held", async () => {
+    const chat = await openChat();
+    type(chat, "hello");
+    fieldOf(chat).handlers.get("submit")?.({ shift: true }, chat.cx);
+    await drawnUntil(chat.view, chat.cx, () => sends().length > 0, 20);
+    assert.deepEqual(sends(), []);
+    assert.equal(fieldOf(chat).text, "hello");
+    enter(chat);
+    await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
+    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
+  });
+});
+
+describe("what a send carries from the press", () => {
+  it("is the text Enter saw, with what is typed before the command runs left in the field", async () => {
+    const chat = await openChat();
+    type(chat, "hello");
+    enter(chat);
+    type(chat, "hello and more");
+    await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
+    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
+    await drawnUntil(chat.view, chat.cx, () => false, 10);
+    assert.equal(fieldOf(chat).text, "hello and more");
+  });
+
+  it("is the text the Send button saw, with what is typed before the command runs left in the field", async () => {
+    const chat = await openChat();
+    type(chat, "hello");
+    click(chat, "Send");
+    type(chat, "hello and more");
+    await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
+    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
+    await drawnUntil(chat.view, chat.cx, () => false, 10);
+    assert.equal(fieldOf(chat).text, "hello and more");
+  });
+
+  it("queues the text Cmd or Ctrl and Enter saw while the agent works", async () => {
+    const chat = await openChat("working");
+    type(chat, "later");
+    enterWithModifier(chat);
+    type(chat, "later and more");
+    await drawnUntil(chat.view, chat.cx, () => works(drawn(chat.view, chat.cx), "Send now"));
+    click(chat, "Send now");
+    await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
+    assert.deepEqual(sends(), [["send", chat.terminal, "--", "later"]]);
+    assert.equal(fieldOf(chat).text, "later and more");
+  });
+
+  it("switches the card's Send off from the press, before the store has started the send", async () => {
+    const chat = await openChat();
+    type(chat, "hello");
+    click(chat, "Send");
+    assert.equal(works(drawn(chat.view, chat.cx), "Send"), false);
+  });
+});
+
+describe("the fields the chat made", () => {
+  it("are all let go of but the one in use after the chat remade its field", async () => {
+    const chat = await openChat("idle");
+    await becomes(chat, "working", WORKING_PLACEHOLDER);
+    const live = fields
+      .slice(chat.from)
+      .filter((field) => !field.released && !field.placeholder.startsWith("Type your own"));
+    assert.equal(live.length, 1);
+  });
+});
