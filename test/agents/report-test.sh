@@ -198,5 +198,82 @@ if ! grep -q "^- failed: herdr-app check passes on the mod broken: .*expecting '
   FAILED=$((FAILED + 1)); echo "FAIL: mods-2: the broken mod's check line carries the app's message" >&2; cat "$WORK/mods.md" >&2
 fi
 
+# A failed check of a probe that takes shots names the frame it left, relative to the report's folder.
+probe shots '
+report_shot() { mkdir -p "$(dirname "$1")"; echo png > "$1"; }
+REPORT_SHOT_DIR="'"$WORK"'/shots"
+breaks() { echo "it broke" >&2; exit 1; }
+holds() { :; }
+unit "A broken check" breaks
+unit "A check that holds" holds
+'
+expect shots-1 "$WORK/shots.md" '- failed: A broken check: it broke [screenshot: shots/failed-a-broken-check.png]'
+expect shots-2 "$WORK/shots.md" '- passed: A check that holds'
+[ -s "$WORK/shots/failed-a-broken-check.png" ] || { FAILED=$((FAILED + 1)); echo "FAIL: shots-3: the failed check left no frame" >&2; }
+
+# Every probe that run.sh dispatches into the container ends with report_end as its last command, or its run has no count
+# line and run.sh fails it. The probes are the files run.sh names after `bash /agents/`.
+dispatched=$(grep -o 'bash /agents/[A-Za-z0-9._-]*\.sh' "$DIR/run.sh" | sed 's|^bash /agents/||' | sort -u)
+if [ -z "$dispatched" ]; then
+  FAILED=$((FAILED + 1)); echo "FAIL: dispatched-1: run.sh names no probe" >&2
+fi
+for name in $dispatched; do
+  if [ ! -f "$DIR/$name" ]; then
+    FAILED=$((FAILED + 1)); echo "FAIL: dispatched-2: run.sh dispatches $name, which is not in $DIR" >&2
+  elif [ "$(awk 'NF { last = $0 } END { print last }' "$DIR/$name")" != report_end ]; then
+    FAILED=$((FAILED + 1)); echo "FAIL: dispatched-3: $name does not end with report_end" >&2
+  fi
+done
+
+# run.sh's closing block, run on what a probe left behind: a probe that stopped before its count line, with whatever status
+# and whatever report, gets a failed check of its own and a count line, and the run exits non-zero; a report that is
+# complete passes the probe's status through.
+sed -n '/^report=\$OUT\/report\.md$/,$p' "$DIR/run.sh" > "$WORK/closing.sh"
+[ -s "$WORK/closing.sh" ] || { FAILED=$((FAILED + 1)); echo "FAIL: closing-1: run.sh has no closing block" >&2; }
+
+# closing <name> <status> [<report body>]: runs the block with that probe status and, when given, that report.
+closing() {
+  mkdir -p "$WORK/$1"
+  if [ "$#" -ge 3 ]; then printf '%s' "$3" > "$WORK/$1/report.md"; fi
+  printf 'set -eu\nmode=%s\nOUT=%s/%s\nstatus=%s\n. %s/closing.sh\n' "$1" "$WORK" "$1" "$2" "$WORK" > "$WORK/$1.run.sh"
+  sh "$WORK/$1.run.sh" > "$WORK/$1.out" 2> "$WORK/$1.err"
+  echo "$?" > "$WORK/$1.status"
+}
+
+closing stopped_clean 0 '# stopped_clean
+- passed: the first check
+- failed: the second check: it broke
+'
+expect closing-2 "$WORK/stopped_clean/report.md" '- failed: the probe ends its run: it stopped with exit 0 before it counted its checks'
+expect_last closing-3 "$WORK/stopped_clean/report.md" 'Checks: 1 passed, 2 failed, 0 skipped'
+expect_last closing-4 "$WORK/stopped_clean.out" 'Checks: 1 passed, 2 failed, 0 skipped'
+expect_status closing-5 stopped_clean 1
+
+closing stopped_failing 1 '# stopped_failing
+- passed: the first check
+'
+expect closing-6 "$WORK/stopped_failing/report.md" '- failed: the probe ends its run: it stopped with exit 1 before it counted its checks'
+expect_last closing-7 "$WORK/stopped_failing/report.md" 'Checks: 1 passed, 1 failed, 0 skipped'
+expect_status closing-8 stopped_failing 1
+
+closing no_report 0
+expect closing-9 "$WORK/no_report/report.md" '# no_report'
+expect_last closing-10 "$WORK/no_report/report.md" 'Checks: 0 passed, 1 failed, 0 skipped'
+expect_status closing-11 no_report 1
+
+closing counted_clean 0 '# counted_clean
+- passed: the first check
+Checks: 1 passed, 0 failed, 0 skipped
+'
+expect_last closing-12 "$WORK/counted_clean/report.md" 'Checks: 1 passed, 0 failed, 0 skipped'
+expect_status closing-13 counted_clean 0
+
+closing counted_failed 1 '# counted_failed
+- failed: the first check: it broke
+Checks: 0 passed, 1 failed, 0 skipped
+'
+expect_last closing-14 "$WORK/counted_failed/report.md" 'Checks: 0 passed, 1 failed, 0 skipped'
+expect_status closing-15 counted_failed 1
+
 if [ "$FAILED" -ne 0 ]; then echo "report-test: $FAILED failed" >&2; exit 1; fi
 echo "report-test: every report as expected"

@@ -337,4 +337,4 @@ shot 10-after-image-send.png
 }
 unit "an image pasted into the input reaches Claude Code as its own attachment and what is typed after it goes out behind it" --needs "an at sign opens the folder's files, Tab picks one and what follows goes out with it" check_paste_image
 
-echo "composer proof: done"
+report_end

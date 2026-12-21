@@ -63,7 +63,7 @@
 # add --via`), with this checkout's chat beside it, puts a PNG and then two files on the X display's clipboard and presses ctrl+v in
 # the chat's field as a person does: it checks a chip per paste, that no key reaches the terminal, that the send delivers the
 # picture to the agent's transcript on the machine and copies the files beside the terminal, and that the picture's file is gone
-# after the send, with shots, to $AGENTS_OUT/paste (paste-proof.sh); it ends "the run found every fact" or names the failed fact.
+# after the send, with shots, to $AGENTS_OUT/paste (paste-proof.sh); it ends with the report's count line.
 # Every mode writes one report, $AGENTS_OUT/report.md, with a line per check: passed, failed with its message and the shot
 # it took, or skipped, naming the failed check it waits on. Its last line counts them, and it is also the last line of the
 # output. report.sh does this; the probe goes on past a failed check that the next checks do not wait on.
@@ -148,7 +148,7 @@ if [ -d "$REPO/build/workspaces" ]; then cp -R "$REPO/build/workspaces" "$SNAP/w
 if [ -d "$REPO/build/agents/helper" ]; then cp -R "$REPO/build/agents/helper" "$SNAP/helper"; fi
 trap 'rm -rf "$SNAP"' EXIT
 rm -f "$LOCK"
-docker build -q -t "$IMAGE" "$DIR" >/dev/null
+docker build -q -t "$IMAGE" "$DIR" >/dev/null || host_fails "docker build of the harness image failed"
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true; rm -rf "$SNAP"' EXIT
 set --
@@ -156,7 +156,8 @@ if [ -d "$SNAP/workspaces" ]; then set -- "$@" -v "$SNAP/workspaces:/repo/build/
 if [ -d "$SNAP/helper" ]; then set -- "$@" -v "$SNAP/helper:/repo/build/agents/helper:ro"; fi
 # --network none: the agents reach only the fake server on the container's own loopback.
 docker run -d --name "$NAME" --init --network none \
-  -v "$DIR:/agents:ro" -v "$REPO:/repo:ro" -v "$OUT:/out" "$@" "$IMAGE" sleep infinity >/dev/null
+  -v "$DIR:/agents:ro" -v "$REPO:/repo:ro" -v "$OUT:/out" "$@" "$IMAGE" sleep infinity >/dev/null \
+  || host_fails "docker run could not start the container"
 status=0
 if [ "$mode" = herdr ]; then
   # dbus-run-session: the app publishes its accessibility tree on a private session bus that herdr.sh then reads.
@@ -199,7 +200,9 @@ elif [ "$mode" = midcall ]; then
 else
   docker exec "$NAME" bash /agents/turn.sh "$mode" || status=$?
 fi
-docker exec "$NAME" chown -R "$(id -u):$(id -g)" /out
+# The chown only gives the host user the files the container wrote; a container that died mid-run cannot run it, and the
+# count line below still has to come.
+docker exec "$NAME" chown -R "$(id -u):$(id -g)" /out || true
 # A probe that stopped outside every check (the script ended, or the container died) left no count line: that is a failed
 # check of its own, and the report ends with the count.
 report=$OUT/report.md
