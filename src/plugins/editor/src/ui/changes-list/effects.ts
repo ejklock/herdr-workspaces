@@ -1,22 +1,50 @@
-// What the commands of the files and the commit box do against git, Herdr and the list that hosts the program: hand a file to the diff
-// pane, stage, unstage and commit, open a dialog or a menu, fold a section; the sections' own are in `section-effects.ts`. The calls
-// are handed in, so nothing here imports Herdr or the kit: the entry gives `exec`, the shared values and the rest, and the list gives
-// the seam.
+// What the commands of the files and the commit box do against git, Herdr and the old view: read the repository, list a commit's files,
+// hand a file to the diff pane, stage, unstage and commit, open a dialog or a menu, fold a section; the sections' own are in
+// `section-effects.ts`. The calls are handed in, so nothing here imports Herdr or the kit: the entry gives `exec`, the shared values and
+// the rest, and the old view gives the seam. A command that works in the repository carries the repository it was decided for, so it
+// runs there whatever place the list shows by the time it runs.
 import type { Exec } from "@herdr-ade/kernel";
 import { diffTarget, nextTargets, paneProps, renamedKey } from "#kernel/diff-pane.ts";
 import { EARLIER_TARGETS_KEY, TARGETS_KEY } from "#kernel/view-targets.ts";
 import { FOLDED_KEY, toggleFolded } from "#list/branches.ts";
+import { readCommitFiles } from "#list/commit-files.ts";
 import { commitAllProps } from "#list/confirm.ts";
+import { toggleGraph } from "#list/graph.ts";
 import { menuHeight, menuProps } from "#list/menus.ts";
-import { commitChanges, stageAll, stageAllAndCommit, stageFiles, unstageFiles } from "#list/ops.ts";
-import type { ChangeOp, ChangesCommand, ChangesMsg } from "./model.ts";
-import type { ChangesEffects, Claim } from "./ports.ts";
+import {
+  commitChanges,
+  loadChanges,
+  stageAll,
+  stageAllAndCommit,
+  stageFiles,
+  syncBranch,
+  unstageFiles,
+} from "#list/ops.ts";
+import { placeKey, type ChangeOp, type ChangesCommand, type ChangesMsg, type Claim } from "./model.ts";
+import { stillAt, type ChangesEffects } from "./ports.ts";
 import { sectionAdapters } from "./section-effects.ts";
+import { syncFailure } from "./sync.ts";
 
 type Command<Type extends ChangesCommand["type"]> = Extract<ChangesCommand, { readonly type: Type }>;
 
-/** The mod that draws the dialogs and the menus the column opens. */
+/** The mod that draws the dialogs and the menus the program opens. */
 const MOD = "editor-changes";
+
+/** Reads the repository of the place, as far as the place still is the one that was read. */
+async function read(
+  fx: ChangesEffects,
+  { cwd, on, context, graphPages, commitPages, known }: Command<"read">,
+): Promise<ChangesMsg> {
+  const current = () => placeKey(fx.seam.readLocation()) === context;
+  const loaded = await loadChanges(fx.exec, cwd, on, current, graphPages, commitPages, known);
+  return { type: "loaded", context, on, loaded, graphPages, commitPages, current: current() };
+}
+
+/** Reads the files a commit changed. */
+async function openCommit(fx: ChangesEffects, { at, epoch, sha, subject }: Command<"openCommit">): Promise<ChangesMsg> {
+  const result = await readCommitFiles(fx.exec, at.root, at.on, sha);
+  return { type: "commitFilesRead", epoch, sha, subject, result };
+}
 
 /** Hands the file to the diff pane through the focused space's entry in the shared targets, then opens that pane when none shows; when one already shows, the keyboard stays with the list so its arrow keys keep working. */
 function openDiff(fx: ChangesEffects, { key, file }: Command<"openDiff">): ChangesMsg | undefined {
@@ -47,8 +75,7 @@ function openDiff(fx: ChangesEffects, { key, file }: Command<"openDiff">): Chang
   } catch (error) {
     note = `Cannot open the diff: ${String(error)}`;
   }
-  fx.seam.say(note);
-  return { type: "diffOpened", key };
+  return { type: "diffOpened", key, note };
 }
 
 /** Runs the change to the index; the note it returns, if any, is the one to show. */
@@ -61,66 +88,80 @@ async function runOp(exec: Exec, { root, on }: Claim, op: ChangeOp): Promise<str
   return undefined;
 }
 
-/** Runs the stage or unstage operation on the repository the list shows, then has it read again; a refusal shows in the note ("Cannot stage: …"), and so does the note the operation returns. While the list is busy it runs nothing and says it was refused, so the program puts the work back to wait. */
-async function change(fx: ChangesEffects, { op }: Command<"change">): Promise<ChangesMsg> {
-  const claim = fx.seam.claim();
-  if (claim === undefined) return { type: "commandRefused" };
+/** Runs the stage or unstage operation in the repository the command names, then has it read again; a refusal shows in the note ("Cannot stage: …"), and so does the note the operation returns. */
+async function change(fx: ChangesEffects, { op, at }: Command<"change">): Promise<ChangesMsg> {
+  let note: string | undefined;
   try {
-    const note = await runOp(fx.exec, claim, op);
-    if (note !== undefined && fx.seam.still(claim.context)) fx.seam.say(note);
+    note = await runOp(fx.exec, at, op);
   } catch (error) {
-    if (fx.seam.still(claim.context))
-      fx.seam.say(`Cannot ${op.kind === "unstage" ? "unstage" : "stage"}: ${String(error)}`);
-  } finally {
-    fx.seam.release(true);
+    note = `Cannot ${op.kind === "unstage" ? "unstage" : "stage"}: ${String(error)}`;
   }
-  return { type: "opSettled" };
+  return { type: "opSettled", context: at.context, note, reload: true };
 }
 
-/** Commits the index, or with a plan stages by it first; a note of the plan shows after a successful commit, a failure shows as "Commit failed: …". While the list is busy it commits nothing and says it was refused, so the program puts the work back to wait. */
-async function commit(fx: ChangesEffects, { message, plan }: Command<"commit">): Promise<ChangesMsg> {
-  const claim = fx.seam.claim();
-  if (claim === undefined) return { type: "commandRefused" };
+/** Commits the index, or with a plan stages by it first; a note of the plan shows after a successful commit, a failure shows as "Commit failed: …". The message box is emptied only while the list still shows the place the commit was made for. */
+async function commit(fx: ChangesEffects, { message, plan, at }: Command<"commit">): Promise<ChangesMsg> {
   let cleared = false;
+  let note: string | undefined;
   try {
-    if (plan === undefined) await commitChanges(fx.exec, claim.root, claim.on, message);
-    else await stageAllAndCommit(fx.exec, claim.root, claim.on, message, plan);
-    if (fx.seam.still(claim.context)) {
+    if (plan === undefined) await commitChanges(fx.exec, at.root, at.on, message);
+    else await stageAllAndCommit(fx.exec, at.root, at.on, message, plan);
+    if (stillAt(fx, at)) {
       cleared = true;
-      if (plan?.kind === "paths" && plan.note !== undefined) fx.seam.say(plan.note);
+      if (plan?.kind === "paths") note = plan.note;
     }
   } catch (error) {
-    if (fx.seam.still(claim.context)) fx.seam.say(`Commit failed: ${String(error)}`);
-  } finally {
-    fx.seam.release(true);
+    note = `Commit failed: ${String(error)}`;
   }
-  return { type: "commitSettled", cleared };
+  return { type: "commitSettled", cleared, context: at.context, note };
 }
 
-/** Folds or opens a section: the choice is kept in the shared value the list's other sections use. */
-function toggleFold(fx: ChangesEffects, { id }: Command<"toggleFold">): ChangesMsg | undefined {
+/** Fetches, pulls or pushes the current branch; a push of a branch with no upstream opens the dialog that asks before publishing it. */
+async function sync(fx: ChangesEffects, { kind, branch, at }: Command<"sync">): Promise<ChangesMsg> {
+  let note: string | undefined;
   try {
-    const value = toggleFolded(fx.readShared(FOLDED_KEY), id);
-    fx.setShared(FOLDED_KEY, value);
-    return { type: "foldWritten", value };
+    const publish = await syncBranch(fx.exec, kind, at.root, at.on, branch);
+    if (publish !== undefined)
+      fx.openOverlay({ mod: MOD, kind: "dialog", modal: true, width: 420, height: 170, props: publish });
   } catch (error) {
-    fx.seam.say(`Cannot keep the folded state: ${String(error)}`);
-    return undefined;
+    note = syncFailure(kind, error);
   }
+  return { type: "opSettled", context: at.context, note, reload: true };
+}
+
+/** Folds or opens a section: the choice is kept in the shared value the program's other sections use. */
+function toggleFold(fx: ChangesEffects, { id }: Command<"toggleFold">): ChangesMsg {
+  try {
+    const stored = fx.readShared(FOLDED_KEY);
+    const value = id === "graph" ? toggleGraph(stored) : toggleFolded(stored, id);
+    fx.setShared(FOLDED_KEY, value);
+    return { type: "foldWritten", value, id };
+  } catch (error) {
+    return { type: "noted", note: `Cannot keep the folded state: ${String(error)}` };
+  }
+}
+
+/** Runs a git flow of the old view in the repository the command names; the old view says how it ended. */
+async function runLegacy(fx: ChangesEffects, { run, at }: Command<"runLegacy">): Promise<ChangesMsg> {
+  const done = await fx.seam.runLegacy(run, at);
+  return { type: "opSettled", context: at.context, note: done.note, reload: done.reload };
 }
 
 /**
- * The adapters of the column's commands, for one view.
+ * The adapters of the program's commands, for one view.
  *
- * @param {ChangesEffects} fx - The calls of Herdr and of the machine, and the list's seam.
+ * @param {ChangesEffects} fx - The calls of Herdr and of the machine, and the old view's seam.
  * @returns {object} The adapter of each command, by the command's type.
  */
 export function changesAdapters(fx: ChangesEffects) {
   return {
     ...sectionAdapters(fx),
+    read: (command: Command<"read">) => read(fx, command),
+    openCommit: (command: Command<"openCommit">) => openCommit(fx, command),
     openDiff: (command: Command<"openDiff">) => openDiff(fx, command),
     change: (command: Command<"change">) => change(fx, command),
     commit: (command: Command<"commit">) => commit(fx, command),
+    sync: (command: Command<"sync">) => sync(fx, command),
     askCommitAll: ({ root, on, message }: Command<"askCommitAll">): void => {
       fx.openOverlay({
         mod: MOD,
@@ -142,12 +183,11 @@ export function changesAdapters(fx: ChangesEffects) {
     },
     toggleFold: (command: Command<"toggleFold">) => toggleFold(fx, command),
     focusFrame: (): void => fx.seam.focusFrame(),
-    closeCommit: (): void => fx.seam.closeCommit(),
-    say: ({ note }: Command<"say">): void => fx.seam.say(note),
     setMessage: ({ text }: Command<"setMessage">): void => fx.field()?.set(text),
     rememberAlways: (): void => fx.rememberAlways(),
-    runLegacy: ({ run }: Command<"runLegacy">): ChangesMsg =>
-      fx.seam.runLegacy(run) ? { type: "opSettled" } : { type: "commandRefused" },
+    runLegacy: (command: Command<"runLegacy">) => runLegacy(fx, command),
+    openRow: ({ row }: Command<"openRow">): void => fx.seam.openRow(row),
+    closeRows: (): void => fx.seam.closeRows(),
   };
 }
 

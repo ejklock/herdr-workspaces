@@ -55,7 +55,7 @@ export function sections(model: ChangesModel, { dispatch, handles }: Ctx): Eleme
   const t = model.colors;
   const rows = sectionRowsOf(model);
   const now = Math.floor(Date.now() / 1000);
-  const open = model.snapshot.commitMode?.sha;
+  const open = model.commitMode?.sha;
   const inputs = handles.inputRows(t);
   return v_flex()
     .size_full()

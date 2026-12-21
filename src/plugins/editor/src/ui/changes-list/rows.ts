@@ -16,9 +16,16 @@ import { emptyChangesText } from "#list/target.ts";
 import type { ChangesModel } from "./model.ts";
 
 /** The files of one section of the working tree. */
-export function filesOf({ snapshot }: ChangesModel, section: Section): readonly FileChange[] {
-  return section === "merge" ? snapshot.conflicts : section === "staged" ? snapshot.staged : snapshot.changes;
+export function filesOf({ repository }: ChangesModel, section: Section): readonly FileChange[] {
+  return section === "merge" ? repository.conflicts : section === "staged" ? repository.staged : repository.changes;
 }
+
+/** Every listed file of the three groups, a file changed on both sides twice. */
+export const everyChange = ({ repository }: ChangesModel): FileChange[] => [
+  ...repository.conflicts,
+  ...repository.staged,
+  ...repository.changes,
+];
 
 /** The sections to draw in order: Merge Changes and Staged Changes only while they hold files, Changes always. */
 export function drawnSections(model: ChangesModel): Section[] {
@@ -49,8 +56,8 @@ export function rowsOf(model: ChangesModel): ColumnRow[] {
 }
 
 /** The rows of the sections column in draw order: Branches, Commits, Stashes, Worktrees and Graph, each with its fold state from the shared value. */
-export function sectionRowsOf({ snapshot, folded: stored }: ChangesModel): SectionRow[] {
-  const { branches, branchCommits, stashes, worktrees, graph } = snapshot;
+export function sectionRowsOf({ repository, folded: stored }: ChangesModel): SectionRow[] {
+  const { branches, branchCommits, stashes, worktrees, graph } = repository;
   return sectionsColumnRows({
     branches,
     commits: branchCommits,
@@ -62,17 +69,19 @@ export function sectionRowsOf({ snapshot, folded: stored }: ChangesModel): Secti
 }
 
 /** The text of an empty Changes section: the full empty message when nothing is listed anywhere, else that no changes are unstaged. */
-export function emptyText({ snapshot }: ChangesModel): string {
-  return emptyChangesText({ staged: snapshot.staged, changes: snapshot.changes, conflicts: snapshot.conflicts }) ===
-    "unstaged"
+export function emptyText({ repository, loading }: ChangesModel): string {
+  return emptyChangesText({
+    staged: repository.staged,
+    changes: repository.changes,
+    conflicts: repository.conflicts,
+  }) === "unstaged"
     ? "No unstaged changes"
-    : emptyMessage({ error: snapshot.error, loading: snapshot.loading, root: snapshot.root });
+    : emptyMessage({ error: repository.error, loading, root: repository.root });
 }
 
 /** The note under the files when they are only the first of more: of the open commit's, or of the changed files. */
-export function cutNote({ snapshot }: ChangesModel): string | undefined {
-  const mode = snapshot.commitMode;
-  if (mode === undefined) return snapshot.limited ? "Showing the first 1,000 changed files" : undefined;
+export function cutNote({ repository, commitMode: mode }: ChangesModel): string | undefined {
+  if (mode === undefined) return repository.limited ? "Showing the first 1,000 changed files" : undefined;
   return mode.state.kind === "ready" && mode.state.total > mode.state.files.length
     ? `Showing the first ${mode.state.files.length.toLocaleString("en-US")} of ${mode.state.total.toLocaleString("en-US")} changed files`
     : undefined;

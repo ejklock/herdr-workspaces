@@ -5,21 +5,16 @@
 // | Case                   | Scenario                                                                   | Asserts                                                              |
 // | confirmed while idle   | each of the six confirmed actions; the same request read again             | one command that runs it; none for the repeat                        |
 // | not confirmed          | a request stored before the view started, a request already taken, a pick that only asks | no command that runs anything                                  |
-// | while busy or reading  | each action confirmed while a command or a read runs                       | nothing at first; one command once a read shows the list idle        |
+// | while busy or reading  | each action confirmed while a command or a read runs                       | nothing at first; one command once the read ends or the command answers |
 // | another folder or machine | each action for another folder, for another machine                     | nothing, now or on any later read                                    |
-// | refused by the list    | each action whose command the list refused because it was busy again      | nothing by itself; one command once a read shows the list idle      |
-// | what asks              | a picked Delete, Remove and Drop for a listed row, a row no longer listed, the current branch, the main checkout, a locked worktree, while busy, for another folder | one dialog command and no run; none for the rest; a pick that arrives while busy waits for an idle list |
+// | what asks              | a picked Delete, Remove and Drop for a listed row, a row no longer listed, the current branch, the main checkout, a locked worktree, while busy, for another folder, for another machine | one dialog command and no run; none for the rest; a pick that arrives while busy waits for an idle list |
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { driveUpdate } from "../diff-pane/loop.ts";
 import type { Branch } from "#list/branches.ts";
 import type { Stash } from "#list/stashes.ts";
 import type { Worktree } from "#list/worktrees.ts";
-import { EMPTY_SNAPSHOT, init, type ChangesCommand, type ChangesMsg, type Snapshot } from "#ui/changes-list/model.ts";
-import { update } from "#ui/changes-list/update.ts";
-
-const [START] = init(undefined);
-const after = (model: typeof START, ...msgs: ChangesMsg[]) => driveUpdate(update, model, msgs);
+import type { ChangesCommand, ChangesMsg } from "#ui/changes-list/model.ts";
+import { AT, HERE, START, after, loadingOf, read, workingOf } from "./loading.ts";
 
 const main: Branch = { name: "main", short: "main", current: true, gone: false };
 const topic: Branch = { name: "topic", short: "topic", current: false, gone: false };
@@ -35,21 +30,13 @@ const linked: Worktree = {
 const checkout: Worktree = { path: "/w", branch: "main", main: true, locked: false, prunable: false, current: true };
 const locked: Worktree = { ...linked, path: "/w-locked", locked: true };
 
-const snapshot = (extra: Partial<Snapshot> = {}): Snapshot => ({
-  ...EMPTY_SNAPSHOT,
-  context: "ctx",
-  root: "/w",
-  on: null,
-  idle: true,
-  branches: [main, topic],
-  stashes: [stash],
-  worktrees: [checkout, linked, locked],
-  ...extra,
-});
-
-const idle = (): ChangesMsg => ({ type: "snapshotRead", snapshot: snapshot() });
-const busy = (): ChangesMsg => ({ type: "snapshotRead", snapshot: snapshot({ busy: true, idle: false }) });
-const reading = (): ChangesMsg => ({ type: "snapshotRead", snapshot: snapshot({ loading: true, idle: false }) });
+/** A read of the repository ends, and shows it idle. */
+const idle = (): ChangesMsg[] =>
+  read({ branches: [main, topic], stashes: [stash], worktrees: [checkout, linked, locked] });
+/** A read of the repository starts, and has not answered. */
+const busy = (): ChangesMsg => ({ type: "refreshAsked", place: HERE });
+/** What the commands ask other than a read of the repository. */
+const ranOnly = (commands: readonly ChangesCommand[]) => commands.filter((command) => command.type !== "read");
 
 const request = (action: object, seq = 2): ChangesMsg => ({ type: "confirmedRead", value: { seq, action } });
 const picked = (target: object, item: string, seq = 2): ChangesMsg => ({
@@ -76,7 +63,9 @@ const flows: readonly (readonly [string, object])[] = [
   ["a stash pop over a conflict", { kind: "stash-restore", ...at, ref: "stash@{0}", sha: "def5678", pop: true }],
 ];
 
-const runs = (action: object): ChangesCommand[] => [{ type: "runAction", action, current: "main" } as ChangesCommand];
+const runs = (action: object): ChangesCommand[] => [
+  { type: "runAction", action, current: "main", at: AT } as ChangesCommand,
+];
 const runsOf = (commands: readonly ChangesCommand[]) => commands.filter((command) => command.type === "runAction");
 
 for (const [name, action] of flows) {
@@ -84,7 +73,7 @@ for (const [name, action] of flows) {
     it("runs once while the list is idle, and not again however often the list is read after it", () => {
       const run = after(started(), request(action));
       assert.deepEqual(run.commands, runs(action));
-      assert.equal(run.model.working, true);
+      assert.equal(run.model.working?.type, "runAction");
       const later = after(run.model, request(action), { type: "opSettled" }, idle(), idle());
       assert.deepEqual(runsOf(later.commands), []);
     });
@@ -97,12 +86,20 @@ for (const [name, action] of flows) {
       assert.deepEqual(runsOf(after(taken.model, request(action), idle()).commands), []);
     });
 
-    it("waits while a command or a read runs, and runs once when a read shows the list idle", () => {
-      for (const running of [busy(), reading()]) {
-        const waiting = after(started(), running, request(action));
+    it("waits while a command or a read runs, and runs once when the read ends or the command answers", () => {
+      const waits: readonly (readonly [ReturnType<typeof loadingOf>, ChangesMsg | ChangesMsg[]])[] = [
+        [loadingOf(started()), idle()],
+        [workingOf(started()), { type: "opSettled" }],
+      ];
+      for (const [running, ends] of waits) {
+        const waiting = after(running, request(action));
         assert.deepEqual(waiting.commands, []);
-        assert.deepEqual(after(waiting.model, running).commands, [], "still waiting while it runs");
-        const run = after(waiting.model, idle());
+        assert.deepEqual(
+          after(waiting.model, busy()).commands.filter((c) => c.type !== "read"),
+          [],
+          "still waiting while it runs",
+        );
+        const run = after(waiting.model, ends);
         assert.deepEqual(run.commands, runs(action));
         assert.deepEqual(runsOf(after(run.model, { type: "opSettled" }, idle(), idle()).commands), []);
       }
@@ -112,19 +109,21 @@ for (const [name, action] of flows) {
       for (const other of [{ root: "/elsewhere" }, { on: "remote-1" }]) {
         const run = after(started(), request({ ...action, ...other }), idle(), busy(), idle());
         assert.deepEqual(runsOf(run.commands), []);
-        assert.equal(run.model.working, false);
+        assert.equal(run.model.working, undefined);
       }
     });
 
-    it("is put back once when the list refused the command, and runs when a read shows the list idle", () => {
-      const run = after(started(), request(action));
-      const refused = after(run.model, { type: "commandRefused" });
-      assert.deepEqual(refused.commands, [], "a refusal starts nothing by itself");
-      assert.equal(refused.model.working, false);
-      assert.deepEqual(after(refused.model, busy()).commands, []);
-      const again = after(refused.model, idle());
-      assert.deepEqual(again.commands, runs(action));
-      assert.deepEqual(runsOf(after(again.model, { type: "opSettled" }, idle(), idle()).commands), [], "it runs once");
+    it("runs when it waited behind another command that failed, with no read between", () => {
+      const holder = after(started(), request(action)).model.working;
+      assert.notEqual(holder, undefined);
+      const waiting = after(workingOf(started()), request(action));
+      assert.deepEqual(waiting.commands, []);
+      const failed = after(waiting.model, {
+        type: "commandFailed",
+        command: waiting.model.working as ChangesCommand,
+        error: "boom",
+      });
+      assert.deepEqual(failed.commands, runs(action));
     });
   });
 }
@@ -137,7 +136,7 @@ describe("a pick that asks before a destructive flow", () => {
   it("asks for a branch that is not checked out and runs nothing", () => {
     const run = after(started(), delete_("topic"));
     assert.deepEqual(run.commands, [{ type: "askDeleteBranch", root: "/w", on: null, name: "topic" }]);
-    assert.equal(run.model.working, false, "a dialog holds nothing");
+    assert.equal(run.model.working, undefined, "a dialog holds nothing");
   });
 
   it("asks for a linked worktree that is not locked, naming its branch", () => {
@@ -148,8 +147,8 @@ describe("a pick that asks before a destructive flow", () => {
 
   it("asks for a listed stash once the list is idle, and holds the list while it counts the files", () => {
     const run = after(started(), drop("def5678"));
-    assert.deepEqual(run.commands, [{ type: "askDropStash", stash }]);
-    assert.equal(run.model.working, true);
+    assert.deepEqual(run.commands, [{ type: "askDropStash", stash, at: AT }]);
+    assert.equal(run.model.working?.type, "askDropStash");
   });
 
   it("asks nothing for the branch that is checked out, the main checkout or a locked worktree", () => {
@@ -166,16 +165,28 @@ describe("a pick that asks before a destructive flow", () => {
 
   it("waits while a command or a read runs, then asks once", () => {
     const waiting = after(started(), busy(), drop("def5678"));
-    assert.deepEqual(waiting.commands, []);
-    assert.deepEqual(after(waiting.model, idle()).commands, [{ type: "askDropStash", stash }]);
+    assert.deepEqual(ranOnly(waiting.commands), []);
+    assert.deepEqual(after(waiting.model, idle()).commands, [{ type: "askDropStash", stash, at: AT }]);
   });
 
-  it("asks nothing for another folder", () => {
-    const other = (target: object, item: string): ChangesMsg => ({
-      type: "pickedRead",
-      value: { seq: 2, pick: { root: "/elsewhere", on: null, target, item } },
-    });
-    const run = after(started(), other({ kind: "branch", name: "topic" }, "delete"), idle(), idle());
-    assert.deepEqual(run.commands, []);
-  });
+  const elsewhere: readonly (readonly [string, { root: string; on: string | null }])[] = [
+    ["another folder", { root: "/elsewhere", on: null }],
+    ["another machine", { root: "/w", on: "remote-1" }],
+    ["another folder on another machine", { root: "/elsewhere", on: "remote-1" }],
+  ];
+  const targets: readonly (readonly [string, object, string])[] = [
+    ["a branch delete", { kind: "branch", name: "topic" }, "delete"],
+    ["a worktree remove", { kind: "worktree", path: "/w-topic" }, "remove"],
+    ["a stash drop", { kind: "stash", sha: "def5678" }, "drop"],
+  ];
+  for (const [where, place] of elsewhere) {
+    for (const [what, target, item] of targets) {
+      it(`asks nothing for ${what} picked for ${where}, however the list is read after it`, () => {
+        const pick: ChangesMsg = { type: "pickedRead", value: { seq: 2, pick: { ...place, target, item } } };
+        const run = after(started(), pick, idle(), busy(), idle());
+        assert.deepEqual(ranOnly(run.commands), []);
+        assert.equal(run.model.working, undefined);
+      });
+    }
+  }
 });

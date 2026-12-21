@@ -1,6 +1,6 @@
-// The Changes list below its header drawn from its model: the two columns over a draggable divider. The upper one holds the changed
-// files or the open commit's files in a virtual list, the note of a cut list, the note line and the commit box; the lower one the
-// sections (`view/sections.ts`). Builds elements only.
+// The Changes list drawn from its model: the header and the branch line (`view/frame.ts`) over the two columns, which sit over a
+// draggable divider in a frame that measures itself. The upper column holds the changed files or the open commit's files in a virtual
+// list, the note of a cut list, the note line and the commit box; the lower one the sections (`view/sections.ts`). Builds elements only.
 import { div, list } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { h_flex, v_flex, v_resizable, resizable_panel, Scrollbar } from "gpui-base";
@@ -13,6 +13,7 @@ import type { Colors } from "#list/view-kit.ts";
 import type { ChangesModel, ChangesMsg } from "./model.ts";
 import { cutNote, emptyText, rowsOf } from "./rows.ts";
 import { ready } from "./update.ts";
+import { branchLine, header } from "./view/frame.ts";
 import type { ChangesHandles } from "./view/handles.ts";
 import { sections } from "./view/sections.ts";
 
@@ -107,9 +108,9 @@ function commitBox(model: ChangesModel, { dispatch, handles }: Ctx, t: Colors): 
 /** The upper column: the list, the note of a cut list, the note line and the commit box. */
 function upperColumn(model: ChangesModel, ctx: Ctx): Element {
   const t = model.colors;
-  const mode = model.snapshot.commitMode;
+  const mode = model.commitMode;
   const cut = cutNote(model);
-  const note = model.snapshot.note;
+  const note = model.note;
   return v_flex()
     .size_full()
     .min_h(0)
@@ -137,15 +138,8 @@ function upperColumn(model: ChangesModel, ctx: Ctx): Element {
     .child(commitBox(model, ctx, t));
 }
 
-/**
- * Draws the two columns over a divider: the upper one and the sections. The divider's place is the shared value the program reads,
- * held between the 100 px and the frame's height less 160 px; dragging it sends the new height of the lower column.
- *
- * @param {ChangesModel} model - What the program holds.
- * @param {Ctx} ctx - How to send a message, and the handles of the commit field and of the list's input rows.
- * @returns {Element} The divider group's element.
- */
-export function view(model: ChangesModel, ctx: Ctx): Element {
+/** The two columns over a divider: the upper one and the sections. The divider's place is the shared value the program reads, held between the 100 px and the frame's height less 160 px; dragging it sends the new height of the lower column. */
+function columns(model: ChangesModel, ctx: Ctx): Element {
   return v_resizable("changes-split")
     .size_full()
     .on_resize((sizes) => {
@@ -154,9 +148,30 @@ export function view(model: ChangesModel, ctx: Ctx): Element {
     })
     .child(resizable_panel().size_range(160).child(upperColumn(model, ctx)))
     .child(
-      resizable_panel()
-        .size(lowerPanelSize(model.split, model.snapshot.height))
-        .size_range(100)
-        .child(sections(model, ctx)),
+      resizable_panel().size(lowerPanelSize(model.split, model.height)).size_range(100).child(sections(model, ctx)),
+    );
+}
+
+/**
+ * Draws the frame: the header, the branch line and, under them, the two columns in a frame that measures itself so the divider's
+ * lower column is held to the room there is.
+ *
+ * @param {ChangesModel} model - What the program holds.
+ * @param {Ctx} ctx - How to send a message, and the handles of the commit field and of the old view's input rows.
+ * @returns {Element} The frame's element.
+ */
+export function view(model: ChangesModel, ctx: Ctx): Element {
+  return v_flex()
+    .size_full()
+    .min_h(0)
+    .child(header(model))
+    .children(branchLine(model, ctx))
+    .child(
+      v_flex()
+        .id("changes-split-frame")
+        .flex_1()
+        .min_h(0)
+        .on_size_change((size) => ctx.dispatch({ type: "heightMeasured", height: size.height }))
+        .child(columns(model, ctx)),
     );
 }

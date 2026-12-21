@@ -1,8 +1,16 @@
-// What the program reaches without the kit and without Herdr: its commit field, the list that hosts it, and the calls of Herdr and of the
-// machine its commands make. The kit's text state sits behind the field port in `view/handles.ts`, and the hosting list gives the
-// seam, so the program and its tests never load either.
+// What the program reaches without the kit and without Herdr: its commit field, the old view it shares the screen with, and the calls of
+// Herdr and of the machine its commands make. The kit's text state sits behind the field port in `view/handles.ts`, and the old view
+// gives the seam, so the program and its tests never load either.
 import type { Exec } from "@herdr-ade/kernel";
-import type { LegacyClick, ChangesMsg, Legacy, Snapshot } from "./model.ts";
+import {
+  placeKey,
+  type ChangesMsg,
+  type Claim,
+  type InputRow,
+  type Legacy,
+  type LegacyDone,
+  type Place,
+} from "./model.ts";
 
 /** A dialog or a popup Herdr opens over the window. */
 export type Overlay = {
@@ -34,45 +42,47 @@ export type TextField = {
   readonly set: (text: string) => void;
 };
 
-/** The repository a command works in, as the list held it when the command was given the list's busy mark. */
-export type Claim = {
-  readonly root: string;
-  readonly on: string | null;
-  /** Names the folder and machine; what the command's note is kept for, until the list shows another one. */
-  readonly context: string | undefined;
+/** One pending watch of a folder: it settles with the paths that changed, and `cancel` ends it. */
+export type FolderWatch = PromiseLike<readonly string[]> & { readonly cancel: () => void };
+
+/** What the old view takes from the program while the program runs: a git flow of its input rows to run, and a note to show. */
+export type Inbox = {
+  readonly ask: (run: Legacy) => void;
+  readonly say: (note: string | null) => void;
 };
 
 /**
- * What the list that hosts the column lends it. The list owns the load of the repository and the one busy mark that keeps a
- * read from running over a git command, so every command that works in the repository goes through it.
+ * What the old view lends the program: the two reads of Herdr it still holds, the input rows and the git flows that end in them, the
+ * keyboard and the clipboard. The program holds the busy mark, so a flow of the old view runs only when the program started it.
  */
 export type Seam = {
-  /** A plain copy of what the list holds and the column shows. */
-  readonly readSnapshot: () => Snapshot;
-  /** Gives the list's busy mark to the command and clears the note; none when a read or command runs, or no repository is read. */
-  readonly claim: () => Claim | undefined;
-  /** Ends what `claim` began; with `reload`, the list reads the repository again, its history logs too. */
-  readonly release: (reload: boolean) => void;
-  /** Sets the note under the files; none clears it. */
-  readonly say: (note: string | null) => void;
-  /** Whether the list still shows the folder and machine named by `context`. */
-  readonly still: (context: string | undefined) => boolean;
-  /** Gives the keyboard back to the list's frame, so its arrow keys keep working. */
+  /** Where the focus is: the folder and machine the list shows. */
+  readonly readLocation: () => Place;
+  /** Waits for a change in a folder; the watch ends when its `cancel` is called. */
+  readonly watchFolder: (path: string) => FolderWatch;
+  /** Gives the keyboard back to the old view's frame, so its arrow keys keep working. */
   readonly focusFrame: () => void;
-  /** Turns the files column back into the working-tree changes. */
-  readonly closeCommit: () => void;
-  /**
-   * Runs what the column does not handle itself, with the list's own handler, only while the list is idle and still shows the
-   * repository the request or the pick names.
-   *
-   * @param {Legacy} run - The confirmed action or the picked item.
-   * @returns {boolean} False when the list refused it and nothing ran.
-   */
-  readonly runLegacy: (run: Legacy) => boolean;
-  /** Runs what a click on a row of the Commits or Graph section asks: the list's own handler of the fold, the commit or "Load more". */
-  readonly runSectionClick: (click: LegacyClick) => void;
   /** Puts a text on the clipboard. */
   readonly copy: (text: string) => void;
+  /** Closes the branch name and stash message rows, for another place. */
+  readonly closeRows: () => void;
+  /** Opens one of the input rows above the sections. */
+  readonly openRow: (row: InputRow) => void;
+  /**
+   * Runs a git flow of the old view in the repository `at` names, while the program holds the list for it. It never rejects: a
+   * failure comes back as the note.
+   *
+   * @param {Legacy} run - What to run.
+   * @param {Claim} at - The repository it works in.
+   * @returns {Promise<LegacyDone>} How it ended.
+   */
+  readonly runLegacy: (run: Legacy, at: Claim) => Promise<LegacyDone>;
+  /**
+   * Gives the old view its way into the program, once the program has started; none when it stops.
+   *
+   * @param {Inbox | undefined} inbox - What the old view may ask of the program.
+   */
+  readonly connect: (inbox: Inbox | undefined) => void;
 };
 
 /** The calls of Herdr and of the machine the commands make, and the list's seam. */
@@ -105,6 +115,15 @@ export type ChangesEffects = {
   /** Opens a dialog or a popup. */
   readonly openOverlay: (spec: Overlay) => void;
 };
+
+/**
+ * Whether the list still shows the place a command was decided for.
+ *
+ * @param {ChangesEffects} fx - The calls the command makes.
+ * @param {Claim} at - The repository the command was decided for.
+ * @returns {boolean} True while the focus is at the place the command's repository was read for.
+ */
+export const stillAt = (fx: ChangesEffects, at: Claim): boolean => placeKey(fx.seam.readLocation()) === at.context;
 
 /** A key pressed in the list, as the host reports it. */
 export type KeyPress = { readonly key: string; readonly keystroke: string };

@@ -9,16 +9,12 @@
 // | the divider     | the shared value read, a drag                                                    | the model holds the value; the drag asks to keep the height       |
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { driveUpdate } from "../diff-pane/loop.ts";
 import type { Branch } from "#list/branches.ts";
 import type { Stash } from "#list/stashes.ts";
 import type { Worktree } from "#list/worktrees.ts";
-import { EMPTY_SNAPSHOT, init, type ChangesCommand, type ChangesMsg, type Snapshot } from "#ui/changes-list/model.ts";
+import type { ChangesCommand, ChangesModel, ChangesMsg } from "#ui/changes-list/model.ts";
 import { sectionRowsOf } from "#ui/changes-list/rows.ts";
-import { update } from "#ui/changes-list/update.ts";
-
-const [START] = init(undefined);
-const after = (model: typeof START, ...msgs: ChangesMsg[]) => driveUpdate(update, model, msgs);
+import { AT, START, after, reading, workingOf, type Found } from "./loading.ts";
 
 const main: Branch = { name: "main", short: "main", current: true, gone: false };
 const topic: Branch = { name: "topic", short: "topic", current: false, gone: false };
@@ -32,21 +28,14 @@ const linked: Worktree = {
   current: false,
 };
 
-const snapshot = (extra: Partial<Snapshot> = {}): Snapshot => ({
-  ...EMPTY_SNAPSHOT,
-  context: "ctx",
-  root: "/w",
-  on: null,
-  idle: true,
-  branches: [main, topic],
-  stashes: [stash],
-  worktrees: [linked],
-  branchCommits: { outgoing: [], incoming: [], history: [], more: true },
-  ...extra,
-});
-
-const listing = (extra: Partial<Snapshot> = {}) =>
-  after(START, { type: "snapshotRead", snapshot: snapshot(extra) }).model;
+const listing = (extra: Found = {}): ChangesModel =>
+  reading({
+    branches: [main, topic],
+    stashes: [stash],
+    worktrees: [linked],
+    branchCommits: { outgoing: [], incoming: [], history: [], more: true },
+    ...extra,
+  });
 const FOCUS: ChangesCommand = { type: "focusFrame" };
 const pickedItem = (target: object, item: string): ChangesMsg => ({
   type: "pickedRead",
@@ -93,27 +82,18 @@ describe("a click on a row of the sections", () => {
 
   it("takes the focus, then switches to the branch, once the list is idle", () => {
     const run = after(listing(), click("branch:local:topic"));
-    assert.deepEqual(run.commands, [FOCUS, { type: "switchBranch", branch: topic, branches: [main, topic] }]);
-    assert.equal(run.model.working, true);
+    assert.deepEqual(run.commands, [FOCUS, { type: "switchBranch", branch: topic, branches: [main, topic], at: AT }]);
+    assert.equal(run.model.working?.type, "switchBranch");
   });
 
   it("only takes the focus while a command or a read runs", () => {
-    assert.deepEqual(after(listing({ busy: true, idle: false }), click("branch:local:topic")).commands, [FOCUS]);
+    assert.deepEqual(after(workingOf(listing()), click("branch:local:topic")).commands, [FOCUS]);
   });
 
-  it("folds the Branches, Stashes and Worktrees headers itself, and hands the Commits and Graph folds to the list", () => {
-    assert.deepEqual(after(listing(), click("header:stashes")).commands, [
-      FOCUS,
-      { type: "toggleFold", id: "stashes" },
-    ]);
-    assert.deepEqual(after(listing(), click("header:commits")).commands, [
-      FOCUS,
-      { type: "runSectionClick", click: { kind: "toggle", id: "commits" } },
-    ]);
-    assert.deepEqual(after(listing(), click("header:graph")).commands, [
-      FOCUS,
-      { type: "runSectionClick", click: { kind: "toggle", id: "graph" } },
-    ]);
+  it("folds the header of each section by its id", () => {
+    for (const id of ["stashes", "commits", "graph"]) {
+      assert.deepEqual(after(listing(), click(`header:${id}`)).commands, [FOCUS, { type: "toggleFold", id }]);
+    }
   });
 
   it("opens the worktree's folder for the machine shown", () => {
@@ -123,20 +103,22 @@ describe("a click on a row of the sections", () => {
     ]);
   });
 
-  it("hands Load more to the list, and asks nothing for a stash row or a key that is no row", () => {
+  it("reads one more page of the commits for Load more, and asks nothing for a stash row or a key that is no row", () => {
     const more = sectionRowsOf(listing()).find((row) => row.kind === "more")?.key ?? "";
-    assert.deepEqual(after(listing(), click(more)).commands, [
-      FOCUS,
-      { type: "runSectionClick", click: { kind: "load-more", list: "commits" } },
-    ]);
+    const run = after(listing(), click(more));
+    assert.deepEqual(
+      run.commands.map((command) => command.type),
+      ["focusFrame", "read"],
+    );
+    assert.equal(run.model.repository.commitPages, 2);
+    assert.equal(run.model.loading, true);
     assert.deepEqual(after(listing(), click("stash:def5678")).commands, []);
     assert.deepEqual(after(listing(), click("nothing")).commands, []);
   });
 });
 
 describe("a right-click on a row of the sections", () => {
-  const menu = (key: string, extra: Partial<Snapshot> = {}) =>
-    after(listing(extra), { type: "sectionMenuAsked", key }).commands;
+  const menu = (key: string, extra: Found = {}) => after(listing(extra), { type: "sectionMenuAsked", key }).commands;
 
   it("opens the menu of a branch for the repository", () => {
     const [open] = menu("branch:local:topic");
@@ -151,7 +133,7 @@ describe("a right-click on a row of the sections", () => {
 
   it("opens none for the Graph header, while busy, or for a key that is no row", () => {
     assert.deepEqual(menu("header:graph"), []);
-    assert.deepEqual(menu("branch:local:topic", { busy: true, idle: false }), []);
+    assert.deepEqual(after(workingOf(listing()), { type: "sectionMenuAsked", key: "branch:local:topic" }).commands, []);
     assert.deepEqual(menu("nothing"), []);
   });
 });
@@ -162,15 +144,15 @@ describe("an item picked on a row of the sections", () => {
 
   it("switches to a branch and merges it, each taking the list", () => {
     assert.deepEqual(commandsFor(onBranch, "switch"), [
-      { type: "switchBranch", branch: topic, branches: [main, topic] },
+      { type: "switchBranch", branch: topic, branches: [main, topic], at: AT },
     ]);
-    assert.deepEqual(commandsFor(onBranch, "merge"), [{ type: "mergeBranch", name: "topic" }]);
+    assert.deepEqual(commandsFor(onBranch, "merge"), [{ type: "mergeBranch", name: "topic", at: AT }]);
   });
 
   it("copies the name of a branch and the path of a worktree without taking the list", () => {
     const copy = after(ready(), pickedItem(onBranch, "copy-name"));
     assert.deepEqual(copy.commands, [{ type: "copyText", text: "topic" }]);
-    assert.equal(copy.model.working, false);
+    assert.equal(copy.model.working, undefined);
     assert.deepEqual(commandsFor({ kind: "worktree", path: "/w-topic" }, "copy-path"), [
       { type: "copyText", text: "/w-topic" },
     ]);
@@ -178,8 +160,8 @@ describe("an item picked on a row of the sections", () => {
 
   it("applies and pops a stash by what the list read", () => {
     const onStash = { kind: "stash", sha: "def5678" };
-    assert.deepEqual(commandsFor(onStash, "apply"), [{ type: "restoreStash", kind: "apply", stash }]);
-    assert.deepEqual(commandsFor(onStash, "pop"), [{ type: "restoreStash", kind: "pop", stash }]);
+    assert.deepEqual(commandsFor(onStash, "apply"), [{ type: "restoreStash", kind: "apply", stash, at: AT }]);
+    assert.deepEqual(commandsFor(onStash, "pop"), [{ type: "restoreStash", kind: "pop", stash, at: AT }]);
   });
 
   it("opens a worktree, and Herdr's dialog for a new one", () => {
@@ -189,20 +171,23 @@ describe("an item picked on a row of the sections", () => {
     assert.deepEqual(commandsFor({ kind: "header", id: "worktrees" }, "new-worktree"), [{ type: "addWorktree" }]);
   });
 
-  it("hands a rename and the headers that open an input row to the list", () => {
-    const run = (target: object, item: string) => {
-      const pick = { root: "/w", on: null, target, item };
-      return [{ type: "runLegacy", run: { kind: "pick", pick } }];
-    };
-    assert.deepEqual(commandsFor(onBranch, "rename"), run(onBranch, "rename"));
-    assert.deepEqual(
-      commandsFor({ kind: "header", id: "branches" }, "new-branch"),
-      run({ kind: "header", id: "branches" }, "new-branch"),
+  it("opens the input row for a rename and for the headers that ask for a name, and holds nothing", () => {
+    assert.deepEqual(commandsFor(onBranch, "rename"), [{ type: "openRow", row: { kind: "rename", name: "topic" } }]);
+    assert.deepEqual(commandsFor({ kind: "header", id: "branches" }, "new-branch"), [
+      { type: "openRow", row: { kind: "branch" } },
+    ]);
+  });
+
+  it("opens the stash row for the Stashes header only while there are changes to stash, else says so", () => {
+    const onHeader = { kind: "header", id: "stashes" };
+    assert.deepEqual(commandsFor(onHeader, "stash"), []);
+    assert.equal(after(ready(), pickedItem(onHeader, "stash")).model.note, "No changes to stash");
+    const changed = after(
+      listing({ changes: [{ path: "a.ts", status: "M", add: 1, del: 0 }] }),
+      { type: "pickedRead", value: { seq: 1, pick: {} } },
+      pickedItem(onHeader, "stash"),
     );
-    assert.deepEqual(
-      commandsFor({ kind: "header", id: "stashes" }, "stash"),
-      run({ kind: "header", id: "stashes" }, "stash"),
-    );
+    assert.deepEqual(changed.commands, [{ type: "openRow", row: { kind: "stash" } }]);
   });
 });
 

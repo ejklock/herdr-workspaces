@@ -1,24 +1,39 @@
-// The Changes list below its header as a program: the model, the messages that change it and the commands it asks for. The upper
-// column holds the changed files (or a commit's files), the note of a cut list, the note line and the commit box; the lower one the
-// Branches, Commits, Stashes, Worktrees and Graph sections. Pure: no Herdr, no kit.
+// The Changes list as a program: the model, the messages that change it and the commands it asks for. The program loads the
+// repository itself and draws the frame and the two columns under it: the changed files (or a commit's files), the note of a cut list,
+// the note line and the commit box above a draggable divider, and the Branches, Commits, Stashes, Worktrees and Graph sections below
+// it. Pure: no Herdr, no kit.
 import type { FileToShow } from "#kernel/diff-pane.ts";
 import type { Branch } from "#list/branches.ts";
-import type { CommitMode, SectionClick, SectionsData } from "#list/column-rows.ts";
+import type { CommitMode, SectionsData } from "#list/column-rows.ts";
+import type { CommitRead } from "#list/commit-files.ts";
 import type { Action, BranchDelete, CommitAll, StashDrop, StashRestore, WorktreeRemove } from "#list/confirm.ts";
-import type { MenuItem, MenuPick, MenuTarget } from "#list/menus.ts";
-import type { BranchCommits } from "#list/ops.ts";
+import type { CommitItemId, MenuItem, MenuTarget } from "#list/menus.ts";
+import type { BranchCommits, Loaded, Sync } from "#list/ops.ts";
+import type { Progress } from "#list/progress.ts";
+import type { Known } from "#list/refresh.ts";
 import type { Stash } from "#list/stashes.ts";
 import type { Worktree } from "#list/worktrees.ts";
 import type { FileChange } from "#list/status.ts";
 import type { StageAllPlan } from "#list/target.ts";
 import type { Colors } from "#list/view-kit.ts";
 
-/**
- * What the list that hosts the column holds and the column shows: the repository read, the state of the work in it and the note.
- * The list owns the load, so the column is given this plain copy at each draw and never changes it.
- */
-export type Snapshot = {
-  /** Names the folder and machine the list shows; another name is another repository. */
+/** The folder the focus gives and the machine it is on, as the list reads them; another place is another repository. */
+export type Place = { readonly cwd: string | null | undefined; readonly on: string | null };
+
+/** The name of a place: two places with the same name show the same repository. */
+export const placeKey = (place: Place): string => JSON.stringify(place);
+
+/** The repository a command works in, as the program held it when it gave the command the list. */
+export type Claim = {
+  readonly root: string;
+  readonly on: string | null;
+  /** Names the folder and machine; what the command's note is kept for, until the list shows another one. */
+  readonly context: string | undefined;
+};
+
+/** What the last read stored of the repository the list shows; another place empties it. */
+export type Repository = {
+  /** Names the place the list shows; the lists below are of it. */
   readonly context: string | undefined;
   readonly root: string | null;
   readonly on: string | null;
@@ -29,34 +44,24 @@ export type Snapshot = {
   readonly conflicted: boolean;
   /** Whether the Changes list was cut off at its limit. */
   readonly limited: boolean;
-  /** Whether a merge, cherry-pick or revert is unfinished in the repository. */
-  readonly inProgress: boolean;
+  /** The merge, cherry-pick or revert git left unfinished in the repository. */
+  readonly progress: Progress | undefined;
+  /** What the branch line names: the current branch, or the commit a detached HEAD is at. */
+  readonly head: string | undefined;
   readonly error: string | null;
-  readonly loading: boolean;
-  readonly busy: boolean;
-  /** Whether no read or git command runs and the list still shows the folder it loaded. */
-  readonly idle: boolean;
-  /** The line under the files: why the last command did not run, or what it left to say. */
-  readonly note: string | null;
-  /** The commit whose files the column lists in place of the working-tree changes, until Back or another folder. */
-  readonly commitMode: CommitMode | undefined;
-  /** Counts the times the commit mode was opened or left, so the column knows its rows are another list. */
-  readonly epoch: number;
-  /** Goes up each time the list gives its busy mark to a command or takes it back and each time a read ends, so a change of what the list holds is always a new snapshot, even when the lists read are the same. */
-  readonly revision: number;
-  /** The height in pixels of the frame that holds the two columns, as the list measured it; 0 until measured. */
-  readonly height: number;
   readonly branches: readonly Branch[];
   readonly stashes: readonly Stash[];
   readonly worktrees: readonly Worktree[];
   /** The current branch's commit lists, which the Commits section draws. */
   readonly branchCommits: BranchCommits;
-  /** The history graph, which the Graph section draws. */
+  /** How many pages of the Commits section's history a read asks for. */
+  readonly commitPages: number;
+  /** The history graph, which the Graph section draws, with how many pages of it a read asks for. */
   readonly graph: SectionsData["graph"];
 };
 
-/** The snapshot before the list has read anything. */
-export const EMPTY_SNAPSHOT: Snapshot = {
+/** The repository before anything is read. */
+export const EMPTY_REPOSITORY: Repository = {
   context: undefined,
   root: null,
   on: null,
@@ -65,26 +70,40 @@ export const EMPTY_SNAPSHOT: Snapshot = {
   conflicts: [],
   conflicted: false,
   limited: false,
-  inProgress: false,
+  progress: undefined,
+  head: undefined,
   error: null,
-  loading: false,
-  busy: false,
-  idle: false,
-  note: null,
-  commitMode: undefined,
-  epoch: 0,
-  revision: 0,
-  height: 0,
   branches: [],
   stashes: [],
   worktrees: [],
   branchCommits: { outgoing: [], incoming: [], history: [], more: false },
+  commitPages: 1,
   graph: { commits: [], rows: [], width: 1, pages: 1 },
 };
 
-/** What the column holds and where it stands; a message that changes nothing gives back the same object. */
+/** What the list holds and where it stands; a message that changes nothing gives back the same object. */
 export type ChangesModel = {
-  readonly snapshot: Snapshot;
+  readonly repository: Repository;
+  /** Where the focus is, as last read; none before the first read. */
+  readonly place: Place | undefined;
+  /** Whether a read of the repository runs. */
+  readonly loading: boolean;
+  /** Whether a read was asked while one ran, so one more runs when it ends. */
+  readonly pending: boolean;
+  /** Whether the next read must read the history logs whatever the refs say: set by every own change, cleared when a read starts. */
+  readonly full: boolean;
+  /** The refs fingerprint of the last applied read, with the place and pages it was read at; its logs are the ones on screen. */
+  readonly known: Known | undefined;
+  /** Whether the folder watch ended with a failure; the next read that finds the repository starts it again. */
+  readonly watchLost: boolean;
+  /** The line under the files: why the last command did not run, or what it left to say. */
+  readonly note: string | null;
+  /** The commit whose files the upper column lists in place of the working-tree changes, until Back or another folder. */
+  readonly commitMode: CommitMode | undefined;
+  /** Counts the times the commit mode was opened or left, so only the latest read of a commit's files is taken. */
+  readonly epoch: number;
+  /** The height in pixels of the frame that holds the two columns, as the frame measured it; 0 until measured. */
+  readonly height: number;
   readonly colors: Colors;
   /** The shared value of the folded sections, as Herdr holds it. */
   readonly folded: unknown;
@@ -106,39 +125,76 @@ export type ChangesModel = {
   readonly typing: boolean;
   /** Whether a commit is running, for the button's label. */
   readonly committing: boolean;
-  /** Whether a command this column asked of the list has not answered yet: nothing else starts meanwhile. */
-  readonly working: boolean;
-  /** The confirmed request or the pick the command in flight runs, so a command the list refuses puts it back to wait. */
-  readonly taken: Taken | undefined;
+  /** The command that holds the list until it answers: nothing else that works in the repository starts meanwhile. */
+  readonly working: ChangesCommand | undefined;
 };
 
-/** Which shared value the command in flight takes its work from, and the seq it took. */
-export type Taken = { readonly from: "request" | "pick"; readonly seq: number };
-
-/** A change to the index the column asks of the list: stage or unstage paths, or stage everything. */
+/** A change to the index the list asks for: stage or unstage paths, or stage everything. */
 export type ChangeOp =
   | { readonly kind: "stage"; readonly paths: readonly string[]; readonly note?: string }
   | { readonly kind: "unstage"; readonly paths: readonly string[] }
   | { readonly kind: "stageAll" };
 
-/** The confirmed actions of the Branches, Stashes and Worktrees sections, which the column runs itself. */
+/** The confirmed actions of the Branches, Stashes and Worktrees sections. */
 export type SectionAction = BranchDelete | WorktreeRemove | StashDrop | StashRestore;
 
-/** What the list's own handler runs for a confirmed action or a picked item the column does not handle. */
+/** The actions the old view still runs: a reset or a publish. */
+export type LegacyAction = Exclude<Action, CommitAll | SectionAction>;
+
+/** The commit menu's items that run git in the old view and may open its branch name row. */
+export type LegacyItem = Extract<CommitItemId, "checkout" | "branch-here" | "cherry-pick" | "revert">;
+
+/** What the old view still runs with the list held for it: it works in the repository and tells how it ended. */
 export type Legacy =
-  | { readonly kind: "action"; readonly action: Exclude<Action, CommitAll | SectionAction> }
-  | { readonly kind: "pick"; readonly pick: MenuPick };
+  | { readonly kind: "action"; readonly action: LegacyAction; readonly current: string | undefined }
+  | { readonly kind: "item"; readonly item: LegacyItem; readonly sha: string }
+  | { readonly kind: "stash"; readonly message: string }
+  | {
+      readonly kind: "create";
+      readonly name: string;
+      readonly steps: readonly (readonly string[])[];
+      readonly start: string | undefined;
+    }
+  | { readonly kind: "rename"; readonly from: string; readonly name: string };
 
-/** What a click on a row of the sections column asks of the list when the row is one the list still owns: a fold of the Commits or Graph section, a commit, or one more page. */
-export type LegacyClick = Exclude<SectionClick, { readonly kind: "pick" | "open-worktree" }>;
+/** The input row the old view opens above the sections: for a new branch, for a stash message, or to rename a branch. */
+export type InputRow =
+  | { readonly kind: "branch" }
+  | { readonly kind: "stash" }
+  | { readonly kind: "rename"; readonly name: string };
 
-/** What the column asks of Herdr and of the list that hosts it; each runs after the draw that shows the model that asked. */
+/** How a command of the old view ended: the note it leaves, if any, and whether the repository changed so it is read again. */
+export type LegacyDone = { readonly note?: string; readonly reload: boolean };
+
+/** What the program asks of Herdr and of the old view; each runs after the draw that shows the model that asked. */
 export type ChangesCommand =
+  | {
+      readonly type: "read";
+      readonly cwd: string;
+      readonly on: string | null;
+      readonly context: string;
+      readonly graphPages: number;
+      readonly commitPages: number;
+      /** The fingerprint whose logs are on screen when this read can reuse them. */
+      readonly known: string | undefined;
+    }
+  | {
+      readonly type: "openCommit";
+      readonly at: Claim;
+      readonly epoch: number;
+      readonly sha: string;
+      readonly subject: string;
+    }
   | { readonly type: "openDiff"; readonly key: string; readonly file: FileToShow }
-  | { readonly type: "switchBranch"; readonly branch: Branch; readonly branches: readonly Branch[] }
-  | { readonly type: "mergeBranch"; readonly name: string }
-  | { readonly type: "restoreStash"; readonly kind: "apply" | "pop"; readonly stash: Stash }
-  | { readonly type: "askDropStash"; readonly stash: Stash }
+  | {
+      readonly type: "switchBranch";
+      readonly branch: Branch;
+      readonly branches: readonly Branch[];
+      readonly at: Claim;
+    }
+  | { readonly type: "mergeBranch"; readonly name: string; readonly at: Claim }
+  | { readonly type: "restoreStash"; readonly kind: "apply" | "pop"; readonly stash: Stash; readonly at: Claim }
+  | { readonly type: "askDropStash"; readonly stash: Stash; readonly at: Claim }
   | { readonly type: "askDeleteBranch"; readonly root: string; readonly on: string | null; readonly name: string }
   | {
       readonly type: "askRemoveWorktree";
@@ -147,14 +203,19 @@ export type ChangesCommand =
       readonly path: string;
       readonly branch?: string;
     }
-  | { readonly type: "runAction"; readonly action: SectionAction; readonly current: string | undefined }
+  | {
+      readonly type: "runAction";
+      readonly action: SectionAction;
+      readonly current: string | undefined;
+      readonly at: Claim;
+    }
+  | { readonly type: "sync"; readonly kind: Sync; readonly branch: Branch; readonly at: Claim }
   | { readonly type: "openWorktree"; readonly path: string; readonly on: string | null }
   | { readonly type: "addWorktree" }
   | { readonly type: "copyText"; readonly text: string }
-  | { readonly type: "runSectionClick"; readonly click: LegacyClick }
   | { readonly type: "keepSplit"; readonly lower: number }
-  | { readonly type: "change"; readonly op: ChangeOp }
-  | { readonly type: "commit"; readonly message: string; readonly plan?: StageAllPlan }
+  | { readonly type: "change"; readonly op: ChangeOp; readonly at: Claim }
+  | { readonly type: "commit"; readonly message: string; readonly plan?: StageAllPlan; readonly at: Claim }
   | { readonly type: "askCommitAll"; readonly root: string; readonly on: string | null; readonly message: string }
   | {
       readonly type: "openMenu";
@@ -165,15 +226,39 @@ export type ChangesCommand =
     }
   | { readonly type: "toggleFold"; readonly id: string }
   | { readonly type: "focusFrame" }
-  | { readonly type: "closeCommit" }
-  | { readonly type: "say"; readonly note: string }
   | { readonly type: "setMessage"; readonly text: string }
   | { readonly type: "rememberAlways" }
-  | { readonly type: "runLegacy"; readonly run: Legacy };
+  | { readonly type: "runLegacy"; readonly run: Legacy; readonly at: Claim }
+  | { readonly type: "openRow"; readonly row: InputRow }
+  | { readonly type: "closeRows" };
 
-/** What the column is told: what the list and Herdr hold, what a person did, and how its commands ended. */
+/** What the program is told: what Herdr holds, what a person did, and how its commands ended. */
 export type ChangesMsg =
-  | { readonly type: "snapshotRead"; readonly snapshot: Snapshot }
+  | { readonly type: "placeRead"; readonly place: Place }
+  | { readonly type: "refreshAsked"; readonly place: Place }
+  | {
+      readonly type: "loaded";
+      readonly context: string;
+      readonly on: string | null;
+      readonly loaded: Loaded;
+      /** The pages of the graph and of the commit list the read asked for. */
+      readonly graphPages: number;
+      readonly commitPages: number;
+      /** Whether the place was still the one read when the read ended. */
+      readonly current: boolean;
+    }
+  | { readonly type: "watchFailed" }
+  | {
+      readonly type: "commitFilesRead";
+      readonly epoch: number;
+      readonly sha: string;
+      readonly subject: string;
+      readonly result: CommitRead;
+    }
+  | { readonly type: "heightMeasured"; readonly height: number }
+  | { readonly type: "syncClicked"; readonly kind: Sync }
+  | { readonly type: "legacyAsked"; readonly run: Legacy }
+  | { readonly type: "noted"; readonly note: string | null }
   | { readonly type: "colorsRead"; readonly colors: Colors }
   | { readonly type: "foldedRead"; readonly value: unknown }
   | { readonly type: "alwaysRead"; readonly value: boolean }
@@ -191,23 +276,44 @@ export type ChangesMsg =
   | { readonly type: "fieldFocused"; readonly focused: boolean }
   | { readonly type: "fieldSubmitted" }
   | { readonly type: "commitClicked" }
-  | { readonly type: "diffOpened"; readonly key: string }
-  | { readonly type: "foldWritten"; readonly value: unknown }
-  | { readonly type: "opSettled" }
-  | { readonly type: "commitSettled"; readonly cleared: boolean }
-  | { readonly type: "commandRefused" }
+  | { readonly type: "diffOpened"; readonly key: string; readonly note?: string | null }
+  | { readonly type: "foldWritten"; readonly value: unknown; readonly id?: string }
+  | {
+      readonly type: "opSettled";
+      /** The place the command ran for: its note is kept only while the list still shows it. */
+      readonly context?: string | undefined;
+      readonly note?: string | undefined;
+      /** Whether the command changed the repository, so the list reads it again, its history logs too. */
+      readonly reload?: boolean;
+    }
+  | {
+      readonly type: "commitSettled";
+      readonly cleared: boolean;
+      readonly context?: string | undefined;
+      readonly note?: string | undefined;
+    }
   | { readonly type: "commandFailed"; readonly command: ChangesCommand; readonly error: string };
 
 /**
  * The model before anything is read.
  *
- * @param {unknown} _props - What the host gave the view; the column takes none.
- * @returns {readonly [ChangesModel, readonly ChangesCommand[]]} The model and no command.
+ * @param {unknown} _props - What the host gave the view; the list takes none.
+ * @returns {readonly [ChangesModel, readonly ChangesCommand[]]} The model and no command: the first read starts with the first place the list reads.
  */
 export function init(_props: unknown): readonly [ChangesModel, readonly ChangesCommand[]] {
   return [
     {
-      snapshot: EMPTY_SNAPSHOT,
+      repository: EMPTY_REPOSITORY,
+      place: undefined,
+      loading: false,
+      pending: false,
+      full: false,
+      known: undefined,
+      watchLost: false,
+      note: null,
+      commitMode: undefined,
+      epoch: 0,
+      height: 0,
       colors: {},
       folded: undefined,
       always: false,
@@ -220,8 +326,7 @@ export function init(_props: unknown): readonly [ChangesModel, readonly ChangesC
       message: "",
       typing: false,
       committing: false,
-      working: false,
-      taken: undefined,
+      working: undefined,
     },
     [],
   ];

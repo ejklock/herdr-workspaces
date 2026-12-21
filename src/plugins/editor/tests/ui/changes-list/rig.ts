@@ -3,7 +3,6 @@
 import { registerHooks } from "node:module";
 import { ScriptedHost, elementTree, findNode, type ElementNode } from "../diff-pane/loop.ts";
 import { READ_FLAGS } from "#kernel/git.ts";
-import type { Seam } from "#ui/changes-list/ports.ts";
 
 // The loop's testing entry, imported above, answers the kit's modules, base components included, with its stand-in; Herdr's module
 // is the fake.
@@ -38,71 +37,6 @@ export function focusTerminalIn(folder: string): void {
 /** The list as the mod ships it, mounted on a scripted host; the first draw and the work it starts have run. */
 export async function mountChanges(): Promise<ScriptedHost> {
   const { default: Changes } = (await import(ENTRY)) as { default: Mounted };
-  const host = new ScriptedHost(Changes, undefined, {}, []);
-  await work(host);
-  return host;
-}
-
-// The entry's sources import the kit, whose types the tests' typecheck does not follow, so each specifier of the entry's modules is a
-// variable and the few shapes used are declared.
-const load = async <Module>(specifier: string): Promise<Module> => (await import(specifier)) as Module;
-
-type Panel = { start: (cx: unknown) => unknown; press: (press: { key: string; keystroke: string }) => boolean };
-
-/**
- * The list mounted with the seam it lends its column wrapped by `wrap`, so a test can stand in for what takes the list's busy mark
- * between the column's decision and its command. The column is made as the mod's entry makes it.
- */
-export async function mountChangesOver(wrap: (seam: Seam) => Seam): Promise<ScriptedHost> {
-  const { routerOf, SMART_COMMIT_KEY } = await load<{
-    routerOf: (makePanel: (seam: Seam) => Panel) => Mounted;
-    SMART_COMMIT_KEY: string;
-  }>("#list/main.ts");
-  const { changesPanel, commandFailed } = await load<{
-    changesPanel: (world: object) => { program: object; adapters: object; press: Panel["press"] };
-    commandFailed: unknown;
-  }>("#ui/changes-list/index.ts");
-  const { makeChangesHandles } = await load<{ makeChangesHandles: () => unknown }>("#ui/changes-list/view/handles.ts");
-  const { startProgram } = await load<{
-    startProgram: (program: object, options: object, props: undefined, cx: unknown) => unknown;
-  }>("@herdr-ade/view-program");
-  const { hostExec, runHost } = await load<{ hostExec: unknown; runHost: (command: object) => unknown }>(
-    "#adapters/host.ts",
-  );
-  const { themeHexColors } = await load<{ themeHexColors: (theme: unknown) => unknown }>("@herdr-ade/look");
-  const Changes = routerOf((seam) => {
-    const {
-      program,
-      adapters,
-      press: pressKey,
-    } = changesPanel({
-      seam: wrap(seam),
-      exec: hostExec,
-      readColors: () => themeHexColors(runHost({ verb: "theme" })),
-      readAlways: () => runHost({ verb: "shared", key: SMART_COMMIT_KEY }) === true,
-      rememberAlways: () => {
-        runHost({ verb: "setShared", key: SMART_COMMIT_KEY, value: true });
-      },
-      readShared: (key: string) => runHost({ verb: "shared", key }),
-      setShared: (key: string, value: unknown) => {
-        runHost({ verb: "setShared", key, value });
-      },
-      readFocus: () => runHost({ verb: "focused" }),
-      readSpaces: () => runHost({ verb: "spaces" }),
-      readPanes: () => runHost({ verb: "panes" }),
-      run: (name: string, args: unknown) => {
-        runHost({ verb: "run", name, args });
-      },
-      openOverlay: (spec: unknown) => {
-        runHost({ verb: "openOverlay", spec });
-      },
-      makeHandles: () => makeChangesHandles(),
-    });
-    return {
-      start: (cx) => startProgram(program, { adapters, commandFailed, warn: () => {} }, undefined, cx),
-      press: pressKey,
-    };
-  });
   const host = new ScriptedHost(Changes, undefined, {}, []);
   await work(host);
   return host;

@@ -1,68 +1,58 @@
-// The focused pane's repository: the current branch, the changed files with a commit box above a draggable divider (its lower panel, whose height is remembered, scrolls the Branches, Commits, Stashes, Worktrees and Graph sections); a click on a file shows it in the diff pane, a click on a branch switches to it, a click on a commit (in Commits or Graph) turns the changed files list into that commit's files, each opening the diff pane with that file's change in the commit and a Back row returning to the working-tree changes, the branch row's buttons fetch, pull and push, a folding Commits section, open at first and read only while open, lists the current branch's commits (Outgoing and Incoming subgroups when it has an upstream, then its history 50 at a time with "Load more"), a folding Stashes section lists the stashes (its header's right-click menu stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, its header's right-click menu opens Herdr's worktree dialog), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"). A right-click on a branch, stash, worktree or commit opens a popup menu of that row's actions (switch, apply, pop, open, show changes, reset and the like, each with a copy of its name, path or SHA; the ones that lose work ask first), and a right-click on a Changes or Staged Changes file row or on the Changes or Staged Changes header opens its stage or unstage menu. With `props().role` of "confirm" the same mod is that confirmation dialog, and with "menu" that popup menu (both live in dialogs.ts; the `Colors` type alias in view-kit.ts, with the theme's colors made hex by the look's `themeHexColors`); everything under the branch line (the upper column with the file sections Merge Changes, Staged Changes and Changes as rows of one virtual list, the open commit's files, the notes and the commit box, and the lower one with the Branches, Commits, Stashes, Worktrees and Graph sections as rows of a second list, over the draggable divider) is the program in ui/changes-list/, which this view hosts and gives a plain copy of what it loaded (the view keeps the load, the busy mark, the note, the Commits and Graph handlers, the branch name and stash message rows and the frame, and lends the program a seam to claim the busy mark); column-rows.ts builds the rows, the modules in sections/ draw one row from its data alone, and the program decides from the row's key what a click and a right-click do: a click on a header folds it, a click on a branch switches to it, and the Branches, Stashes and Worktrees headers open their "New branch…", "Stash changes…" and "New worktree…" on a right-click; the branch name and stash message input rows draw above the second list while open.
+// The focused pane's repository, as a window with a frame around the program in ui/changes-list/: that program loads the repository
+// (its ten-second tick and its folder watch stop with the view) and draws everything inside the frame: the header, the current
+// branch line with its fetch, pull and push buttons, and below them the changed files with a commit box above a draggable divider
+// (its lower panel, whose height is remembered, scrolls the Branches, Commits, Stashes, Worktrees and Graph sections). A click on a
+// file shows it in the diff pane, a click on a branch switches to it, a click on a commit (in Commits or Graph) turns the changed
+// files list into that commit's files, each opening the diff pane with that file's change in the commit, and a Back row returns to the
+// working-tree changes. A right-click on a branch, stash, worktree or commit opens a popup menu of that row's actions (switch, apply,
+// pop, open, show changes, reset and the like, each with a copy of its name, path or SHA; the ones that lose work ask first), and a
+// right-click on a Changes or Staged Changes file row or header opens its stage or unstage menu. With `props().role` of "confirm" the
+// same mod is that confirmation dialog, and with "menu" that popup menu (both live in dialogs.ts; the `Colors` type alias in
+// view-kit.ts, with the theme's colors made hex by the look's `themeHexColors`). What this view still holds is the window's chrome (the
+// keyboard focus and the keys), the Branches header's "New branch…", a branch's "Rename…" and the Stashes header's "Stash changes…"
+// input rows with the git flows that end in them, and the git flows of a commit's checkout, branch here, cherry-pick, revert and reset
+// and of a reset or a publish a dialog confirmed; the program holds the list for each of them and the view tells it how each ended.
 import { View, div } from "gpui-kit";
-import type { Context, AsyncContext, Task } from "gpui-kit";
+import type { Context, AsyncContext } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import type { FocusHandle } from "gpui";
 import type { Delegate, ProgramCopy } from "@herdr-ade/view-program";
 import { runHost, hostExec } from "#adapters/host.ts";
-import type { ChangesSeam, LegacyClick, Snapshot } from "#ui/changes-list/index.ts";
-import { distinctFiles, panelLocation, totals } from "./target.ts";
 import {
-  FOLDED_KEY,
-  createPlan,
-  isFolded,
-  rowCounts,
-  shortSha,
-  toggleFolded,
-  type ApplyKind,
-  type Branch,
-} from "./branches.ts";
-import type { Action, CommitAll } from "./confirm.ts";
-import { coalesce, readsLogs, type Known } from "./refresh.ts";
-import { progressChip, type Progress } from "./progress.ts";
+  placeKey,
+  type ChangesSeam,
+  type Claim,
+  type InputRow,
+  type Inbox,
+  type Legacy,
+  type LegacyDone,
+  type Place,
+} from "#ui/changes-list/index.ts";
+import { panelLocation } from "./target.ts";
+import { FOLDED_KEY, createPlan, isFolded, shortSha, toggleFolded, type ApplyKind } from "./branches.ts";
 import {
   FAILED,
   applyCommit,
-  type BranchCommits,
   branchAtBlock,
   checkoutCommit,
   createBranch,
   createBranchAt,
-  loadChanges,
   renameBranch,
   noteOf,
   runRequest,
   stashChanges,
-  syncBranch,
-  type Loaded,
-  type Sync,
 } from "./ops.ts";
-import type { Stash } from "./stashes.ts";
-import type { Worktree } from "./worktrees.ts";
-import { graphFolded, layoutGraph, toggleGraph, type Commit, type ResetMode, type Row } from "./graph.ts";
-import { findBranch, type HeaderId, type CommitItemId, type MenuPick, type MenuTarget } from "./menus.ts";
-import type { FileChange } from "./status.ts";
 import { themeHexColors } from "@herdr-ade/look";
 import type { Colors } from "./view-kit.ts";
 import { Confirm, Menu } from "./dialogs.ts";
-import { countsChip, figure, icon as drawIcon } from "./sections/kit.ts";
-import type { CommitMode } from "./column-rows.ts";
-import { readCommitFiles } from "./commit-files.ts";
 
 /** The shared key that remembers "Always": once true, Commit with nothing staged stages all without asking. */
-export const SMART_COMMIT_KEY = "editor-changes.smart-commit";
+export const SMART_COMMIT_KEY = "[MASKED by secret-mask: original value hidden for security]";
 
-type Location = { cwd: string | null | undefined; on: string | null };
+let lastTerminal: { space: string; at: Place } | undefined;
 
-/** The folder watch that waits for a change, and the task that waits on it, so closing the view can end both. */
-type Watching = { task?: Task | undefined; watch?: { cancel: () => void } | undefined };
-
-let lastTerminal: { space: string; at: Location } | undefined;
-
-/** How long after the last watch batch the refresh waits, so a burst of file events costs one read. */
-const WATCH_WINDOW = 200;
-
-const location = (): Location => {
+/** Where the focus is: the folder and the machine the list shows. */
+const location = (): Place => {
   const space = runHost({ verb: "spaces" }).find((s) => s.active),
     f = runHost({ verb: "focused" });
   const pane = f?.pane ? runHost({ verb: "panes" }).find((p) => p.pane === f.pane) : undefined;
@@ -77,85 +67,40 @@ const location = (): Location => {
   lastTerminal = last;
   return at;
 };
-const key = (): string => JSON.stringify(location());
 
-/** What the three branch row buttons show: the name of each one's Lucide icon in this mod's folder, its tooltip and its text while it runs. */
-const SYNC_BUTTONS: readonly { kind: Sync; icon: string; label: string; busy: string }[] = [
-  { kind: "fetch", icon: "refresh-cw", label: "Fetch", busy: "Fetching…" },
-  { kind: "pull", icon: "arrow-down-to-line", label: "Pull", busy: "Pulling…" },
-  { kind: "push", icon: "arrow-up-from-line", label: "Push", busy: "Pushing…" },
-];
+/** Whether the list still shows the place named by `context`. */
+const still = (context: string | undefined): boolean => placeKey(location()) === context;
 
 /** Creates the branch at `start` when one is given (returning the reason it did not run), else from HEAD by the plan's steps. */
 const makeBranch = async (
   root: string,
   on: string | null,
   name: string,
-  steps: string[][],
+  steps: readonly (readonly string[])[],
   start: string | undefined,
 ): Promise<string | undefined> => {
   if (start !== undefined) return createBranchAt(hostExec, root, on, name, start);
-  await createBranch(hostExec, root, on, steps);
+  await createBranch(
+    hostExec,
+    root,
+    on,
+    steps.map((step) => [...step]),
+  );
   return undefined;
-};
-
-const header = (files: readonly FileChange[], t: Colors) => {
-  const { add, del } = totals(files);
-  return h_flex()
-    .h(42)
-    .flex_none()
-    .px(14)
-    .gap(8)
-    .items_center()
-    .border_b(1)
-    .border_color(t["border"]!)
-    .child(div().font_semibold().child("Changes"))
-    .child(
-      div()
-        .px(5)
-        .py(1)
-        .rounded(4)
-        .border_1()
-        .border_color(t["border"]!)
-        .text_size(10)
-        .text_color(t["muted"]!)
-        .child(`${distinctFiles([files])} files`),
-    )
-    .child(div().flex_1())
-    .child(figure(`+${add}`, t["ansi2"]!))
-    .child(figure(`−${del}`, t["ansi1"]!));
 };
 
 /** How the note opens when git refuses a cherry-pick or a revert for a reason other than a conflict. */
 const APPLY_REFUSAL: Record<ApplyKind, string> = { "cherry-pick": "Cannot cherry-pick", revert: "Cannot revert" };
 
+/** What a flow of this view says when it ends: the note, if there is one, and that the repository changed. */
+const done = (note?: string): LegacyDone => ({ reload: true, ...(note === undefined ? {} : { note }) });
+
 class Changes implements Delegate {
-  private staged: FileChange[] = [];
-  private changes: FileChange[] = [];
-  private conflicts: FileChange[] = [];
-  /** Whether any status entry is conflicted, including entries past the listed ones. */
-  private conflicted = false;
   private handle!: FocusHandle;
   private panel!: Panel;
   private mounted!: ProgramCopy;
-  private viewHeight = 0;
-  /** Goes up with each claim of the busy mark, each release and each read that ends, so the column sees every change of what the list holds. */
-  private revision = 0;
-  private context: string | undefined;
-  private root: string | null = null;
-  private on: string | null = null;
-  private watched: string | null | undefined;
-  private loading = false;
-  private busy = false;
-  private syncing: Sync | undefined;
-  private limited = false;
-  private error: string | null = null;
-  private note: string | null = null;
-  private branches: Branch[] = [];
-  private worktrees: Worktree[] = [];
-  private head: string | undefined;
-  /** The merge, cherry-pick or revert git left unfinished in the repository. */
-  private progress: Progress | undefined;
+  /** What the program lets this view ask of it, while it runs. */
+  private inbox: Inbox | undefined;
   private naming = false;
   /** The full sha the open name row creates its branch at; none for the row "New branch…" opens, which branches from HEAD. */
   private startAt: string | undefined;
@@ -163,29 +108,9 @@ class Changes implements Delegate {
   private renaming: string | undefined;
   private nameFocused = false;
   private nameInput!: InputState;
-  private stashes: Stash[] = [];
-  private commits: Commit[] = [];
-  private rows: Row[] = [];
-  private graphPages = 1;
-  private branchCommits: BranchCommits = { outgoing: [], incoming: [], history: [], more: false };
-  private commitPages = 1;
-  /** The commit whose changed files the upper list shows in place of the working-tree changes, until Back or another folder. */
-  private commitMode: CommitMode | undefined;
-  /** Counts the commit file reads started, so only the latest one is taken into the panel. */
-  private commitRead = 0;
-  /** Whether a refresh was asked while a read was running, so one more runs when it finishes. */
-  private pending = false;
-  /** The refs fingerprint of the last applied read with the folder and pages it was read at; its logs are the ones on screen. */
-  private applied: Known | undefined;
-  /** Whether the next read must read the history logs whatever the refs say: set by every own mutation, cleared when a read starts. */
-  private full = false;
-  private graphWidth = 1;
   private stashing = false;
   private stashFocused = false;
   private stashInput!: InputState;
-  /** The ten-second tick and the folder watch, so closing the view can stop them. */
-  private tick: Task | undefined;
-  private watching: Watching | undefined;
 
   private readonly makePanel: PanelMaker;
 
@@ -207,7 +132,7 @@ class Changes implements Delegate {
       if (!this.nameInput.value().trim()) this.closeNaming(cx);
     });
     this.stashInput = InputState.new({ placeholder: "Stash message (optional)" });
-    this.stashInput.on("submit", (_e, cx) => this.stashChanges(cx));
+    this.stashInput.on("submit", () => this.inbox?.ask({ kind: "stash", message: this.stashInput.value() }));
     this.stashInput.on("focus", () => {
       this.stashFocused = true;
     });
@@ -215,295 +140,172 @@ class Changes implements Delegate {
       this.stashFocused = false;
       if (!this.stashInput.value().trim()) this.closeStashing(cx);
     });
-    this.refresh(cx);
-    this.tick = cx.timer.every(10000, (cx) => this.refresh(cx));
   }
 
-  /** Stops the column, the ten-second tick and the folder watch with the view. */
+  /** Stops the program, and with it the ten-second tick and the folder watch. */
   close(): void {
     this.mounted.close();
-    this.tick?.cancel();
-    this.tick = undefined;
-    this.watched = null;
-    this.stopWatching();
   }
 
-  /** What the column is lent of this view: a plain copy of what it holds, the busy mark that keeps a read from running over a git command, the note and the keyboard. */
+  /** What the program is lent of this view: where the focus is and a folder watch, the keyboard and the clipboard, the input rows and the git flows that end in them. */
   private seam(cx: AsyncContext): ChangesSeam {
     return {
-      readSnapshot: () => this.snapshot(),
-      claim: () => this.claim(),
-      release: (reload) => this.release(reload, cx),
-      say: (note) => {
-        this.note = note;
+      readLocation: location,
+      watchFolder: (path) => runHost({ verb: "watchFolder", path }),
+      focusFrame: () => this.handle.focus(),
+      copy: (text) => cx.write_to_clipboard(text),
+      closeRows: () => {
+        this.leaveNaming();
+        this.leaveStashing();
         cx.notify();
       },
-      still: (context) => key() === context,
-      focusFrame: () => this.handle.focus(),
-      closeCommit: () => this.closeCommit(cx),
-      runLegacy: (run) => this.runLegacy(run, cx),
-      runSectionClick: (click) => this.runSectionClick(click, cx),
-      copy: (text) => cx.write_to_clipboard(text),
+      openRow: (row) => this.openRow(row, cx),
+      runLegacy: (run, at) => this.runLegacy(run, at, cx),
+      connect: (inbox) => {
+        this.inbox = inbox;
+      },
       inputRows: (t) => (this.naming || this.stashing ? this.sectionInputs(t) : undefined),
     };
   }
 
-  /** Takes the busy mark for one git command and clears the note; undefined when there is no repository or something already runs. */
-  private claim(): ReturnType<ChangesSeam["claim"]> {
-    if (this.root === null || !this.idle()) return undefined;
-    this.busy = true;
-    this.note = null;
-    this.revision += 1;
-    return { root: this.root, on: this.on, context: this.context };
-  }
-
-  /** Gives the busy mark back, reading the list again when the command changed something. */
-  private release(reload: boolean, cx: AsyncContext): void {
-    this.busy = false;
-    this.revision += 1;
-    if (reload) this.reload(cx);
-    cx.notify();
-  }
-
-  /** Runs an action or a pick the column left to this view, unless it was meant for another folder or machine or something runs. */
-  private runLegacy(run: Parameters<ChangesSeam["runLegacy"]>[0], cx: AsyncContext): boolean {
-    const { root, on } = run.kind === "action" ? run.action : run.pick;
-    if (!this.idle() || root !== this.root || on !== this.on) return false;
-    if (run.kind === "action") this.runAction(run.action, cx);
-    else this.runPick(run.pick, cx);
-    return true;
-  }
-
-  /** The state the column shows, as plain data: the lists and flags it draws and decides from. */
-  private snapshot(): Snapshot {
-    return {
-      context: this.context,
-      root: this.root,
-      on: this.on,
-      staged: this.staged,
-      changes: this.changes,
-      conflicts: this.conflicts,
-      conflicted: this.conflicted,
-      limited: this.limited,
-      inProgress: this.progress !== undefined,
-      error: this.error,
-      loading: this.loading,
-      busy: this.busy,
-      idle: this.idle(),
-      note: this.note,
-      commitMode: this.commitMode,
-      epoch: this.commitRead,
-      revision: this.revision,
-      height: this.viewHeight,
-      branches: this.branches,
-      stashes: this.stashes,
-      worktrees: this.worktrees,
-      branchCommits: this.branchCommits,
-      graph: { commits: this.commits, rows: this.rows, width: this.graphWidth, pages: this.graphPages },
-    };
-  }
-
-  private watch(root: string, cx: AsyncContext): void {
-    if (this.on || this.watched === root) return;
-    this.watched = root;
-    this.stopWatching();
-    const watching: Watching = {};
-    this.watching = watching;
-    watching.task = cx.spawn(async (cx) => {
-      const poke = coalesce<AsyncContext>(
-        (ms, fire) => {
-          cx.timer.after(ms, fire);
-        },
-        (timerCx) => {
-          if (this.watched === root) this.refresh(timerCx);
-        },
-        WATCH_WINDOW,
-      );
-      try {
-        while (this.watched === root) {
-          watching.watch = runHost({ verb: "watchFolder", path: root });
-          await watching.watch;
-          if (this.watched === root) poke();
-        }
-      } catch {
-        this.watched = null;
+  /** Runs a git flow the program started for the repository `at` names; it ends with the note it leaves, never with a failure. */
+  private async runLegacy(run: Legacy, at: Claim, cx: AsyncContext): Promise<LegacyDone> {
+    try {
+      switch (run.kind) {
+        case "action":
+          return await this.runAction(run);
+        case "item":
+          return await this.runItem(run, at, cx);
+        case "stash":
+          return await this.stash(run.message, at);
+        case "create":
+          return await this.createNamed(run, at);
+        case "rename":
+          return await this.rename(run, at);
       }
-    });
-  }
-
-  /** Cancels the folder watch that waits, and the task that waits on it. */
-  private stopWatching(): void {
-    this.watching?.watch?.cancel();
-    this.watching?.task?.cancel();
-    this.watching = undefined;
-  }
-
-  private resetContext(context: string): void {
-    this.context = context;
-    this.applied = undefined;
-    this.root = null;
-    this.clearFiles();
-    this.branches = [];
-    this.worktrees = [];
-    this.stashes = [];
-    this.setGraph([], 1);
-    this.clearBranchCommits();
-    this.head = undefined;
-    this.progress = undefined;
-    this.leaveNaming();
-    this.leaveStashing();
-    this.leaveCommit();
-    this.error = null;
-    this.note = null;
-    this.watched = null;
-    this.limited = false;
-  }
-
-  /** Keeps the commits read so far and the rows laid out from them; the lanes are computed over the whole list, so the earlier pages' rows stay. */
-  private setGraph(commits: Commit[], pages: number): void {
-    this.commits = commits;
-    this.graphPages = pages;
-    this.rows = layoutGraph(commits);
-    this.graphWidth = Math.max(1, ...this.rows.map((r) => r.width));
-  }
-
-  /** The pages of the Graph and of the Commits section a refresh reads; a folded section reads none. */
-  private pagesToRead(): [graph: number, commits: number] {
-    return [
-      graphFolded(runHost({ verb: "shared", key: FOLDED_KEY })) ? 0 : this.graphPages,
-      this.isFolded("commits") ? 0 : this.commitPages,
-    ];
-  }
-
-  /** Forgets the Commits section's lists and pages, as for another repository. */
-  private clearBranchCommits(): void {
-    this.branchCommits = { outgoing: [], incoming: [], history: [], more: false };
-    this.commitPages = 1;
-  }
-
-  /** Takes a finished read into the panel: nothing for a stale read, the error for a folder outside a repository, else the files. */
-  private apply(loaded: Loaded, on: string | null, cx: AsyncContext): void {
-    if (loaded.kind === "stale") return;
-    if (loaded.kind === "none") {
-      this.root = null;
-      this.clearFiles();
-      this.branches = [];
-      this.worktrees = [];
-      this.stashes = [];
-      this.setGraph([], 1);
-      this.clearBranchCommits();
-      this.head = undefined;
-      this.progress = undefined;
-      this.leaveCommit();
-      this.error = "Not a git repository";
-      return;
-    }
-    this.root = loaded.root;
-    this.on = on;
-    this.staged = loaded.staged;
-    this.changes = loaded.changes;
-    this.conflicts = loaded.conflicts;
-    this.conflicted = loaded.conflicted;
-    this.limited = loaded.limited;
-    this.branches = loaded.branches;
-    this.worktrees = loaded.worktrees;
-    this.stashes = loaded.stashes;
-    if (loaded.commits !== undefined) this.setGraph(loaded.commits, this.graphPages);
-    if (loaded.branchCommits !== undefined) this.branchCommits = loaded.branchCommits;
-    this.head = loaded.head;
-    this.progress = loaded.progress;
-    this.error = null;
-    this.watch(loaded.root, cx);
-  }
-
-  private clearFiles(): void {
-    this.staged = [];
-    this.changes = [];
-    this.conflicts = [];
-    this.conflicted = false;
-  }
-
-  /** Every listed file of the three groups, a file changed on both sides twice. */
-  private everyChange(): FileChange[] {
-    return [...this.conflicts, ...this.staged, ...this.changes];
-  }
-
-  /** Refreshes after an own change: the history logs are read again whatever the refs say. */
-  private reload(cx: AsyncContext): void {
-    this.full = true;
-    this.refresh(cx);
-  }
-
-  private refresh(cx: AsyncContext): void {
-    if (this.loading) this.pending = true;
-    if (this.loading || this.busy) return;
-    const { cwd, on } = location(),
-      context = key();
-    if (context !== this.context) this.resetContext(context);
-    if (!cwd) return;
-    this.loading = true;
-    const [graphPages, commitPages] = this.pagesToRead();
-    const known = this.heldFingerprint(context, graphPages, commitPages);
-    cx.spawn(async (cx) => {
-      try {
-        await this.read(cwd, on, context, graphPages, commitPages, known, cx);
-      } catch (e) {
-        if (key() === context) this.error = String(e);
-      } finally {
-        this.loading = false;
-        this.revision += 1;
-        cx.notify();
-        if (this.pending) {
-          this.pending = false;
-          this.refresh(cx);
-        }
-      }
-    });
-  }
-
-  /** The fingerprint whose logs are on screen when a read at these pages can reuse them, else none; consumes the request for a full read. */
-  private heldFingerprint(context: string, graphPages: number, commitPages: number): string | undefined {
-    const full = this.full,
-      held = this.applied;
-    this.full = false;
-    if (full || held === undefined) return undefined;
-    return readsLogs(held, { fingerprint: held.fingerprint, context, graphPages, commitPages })
-      ? undefined
-      : held.fingerprint;
-  }
-
-  /** Reads the repository, takes the result into the panel and remembers the refs it read, forgetting them for a folder outside a repository. */
-  private async read(
-    cwd: string,
-    on: string | null,
-    context: string,
-    graphPages: number,
-    commitPages: number,
-    known: string | undefined,
-    cx: AsyncContext,
-  ): Promise<void> {
-    const loaded = await loadChanges(hostExec, cwd, on, () => key() === context, graphPages, commitPages, known);
-    this.apply(loaded, on, cx);
-    if (loaded.kind === "ok" && key() === context)
-      this.applied = { fingerprint: loaded.fingerprint, context, graphPages, commitPages };
-    else if (loaded.kind === "none") this.applied = undefined;
-  }
-
-  /** Whether no read or git command is running and the panel still shows the folder it loaded. */
-  private idle(): boolean {
-    return !this.busy && !this.loading && this.context === key();
-  }
-
-  /** Opens the message row, unless there is nothing to stash. */
-  private openStashing(cx: Context): void {
-    if (this.everyChange().length === 0) {
-      this.note = "No changes to stash";
+    } finally {
       cx.notify();
-      return;
     }
+  }
+
+  /** Runs a confirmed or chosen action; a hard reset opens its dialog instead of running. */
+  private async runAction({ action, current }: Extract<Legacy, { kind: "action" }>): Promise<LegacyDone> {
+    try {
+      const again = await runRequest(hostExec, action, current);
+      if (again !== undefined)
+        runHost({
+          verb: "openOverlay",
+          spec: { mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: again },
+        });
+      return done();
+    } catch (e) {
+      return done(noteOf(FAILED[action.kind], e));
+    }
+  }
+
+  /** Runs the git command of a commit's menu item; checkout and branch here keep the tracked changes safe, and the reason they did not run is the note. */
+  private async runItem(
+    { item, sha }: Extract<Legacy, { kind: "item" }>,
+    at: Claim,
+    cx: AsyncContext,
+  ): Promise<LegacyDone> {
+    const { root, on } = at;
+    switch (item) {
+      case "checkout":
+        return this.guarded(
+          async () => done(await checkoutCommit(hostExec, root, on, sha)),
+          (e) => `Check out failed: ${String(e)}`,
+        );
+      case "cherry-pick":
+      case "revert":
+        return this.guarded(
+          async () => done(await applyCommit(hostExec, root, on, item, sha)),
+          (e) => `${APPLY_REFUSAL[item]}: ${String(e)}`,
+        );
+      case "branch-here":
+        return this.branchHere(sha, at, cx);
+    }
+  }
+
+  /** Runs `body`, ending with `failed`'s note when it throws. */
+  private async guarded(body: () => Promise<LegacyDone>, failed: (error: unknown) => string): Promise<LegacyDone> {
+    try {
+      return await body();
+    } catch (e) {
+      return done(failed(e));
+    }
+  }
+
+  /** Opens the name row at the commit unless a tracked file has changes; then the reason is the note and the row stays closed. */
+  private async branchHere(sha: string, at: Claim, cx: AsyncContext): Promise<LegacyDone> {
+    try {
+      const blocked = await branchAtBlock(hostExec, at.root, at.on, sha);
+      if (!still(at.context)) return done();
+      if (blocked === undefined) {
+        this.openNaming(cx, sha);
+        return done();
+      }
+      return done(this.refuseBranchHere(sha, blocked));
+    } catch (e) {
+      return done(still(at.context) ? this.refuseBranchHere(sha, `Cannot create the branch: ${String(e)}`) : undefined);
+    }
+  }
+
+  /** Why the branch cannot start at `sha`; a name row still open at another commit closes, so the row never names a commit the note does not. */
+  private refuseBranchHere(sha: string, text: string): string {
+    if (this.naming && this.startAt !== sha) this.leaveNaming();
+    return text;
+  }
+
+  /** Stashes every pending change, untracked files included, with the typed message; git's refusal is the note. */
+  private async stash(message: string, at: Claim): Promise<LegacyDone> {
+    try {
+      await stashChanges(hostExec, at.root, at.on, message);
+      if (still(at.context)) this.leaveStashing();
+      return done();
+    } catch (e) {
+      return done(`Cannot stash the changes: ${String(e)}`);
+    }
+  }
+
+  /** Creates the named branch (at the remembered commit, else from HEAD) and switches to it; a start commit with tracked changes keeps the row and the reason is the note; a name git rejects stays in the row with git's message. */
+  private async createNamed(
+    { name, steps, start }: Extract<Legacy, { kind: "create" }>,
+    at: Claim,
+  ): Promise<LegacyDone> {
+    try {
+      const blocked = await makeBranch(at.root, at.on, name, steps, start);
+      return done(still(at.context) ? this.endNaming(blocked) : undefined);
+    } catch (e) {
+      return done(`Cannot create the branch: ${String(e)}`);
+    }
+  }
+
+  /** Renames the branch the open row names; an unchanged name closes the row, a refused name stays in it with the reason. */
+  private async rename({ from, name }: Extract<Legacy, { kind: "rename" }>, at: Claim): Promise<LegacyDone> {
+    try {
+      const reason = await renameBranch(hostExec, at.root, at.on, from, name);
+      return done(still(at.context) ? this.endNaming(reason) : undefined);
+    } catch (e) {
+      return done(`Cannot rename the branch: ${String(e)}`);
+    }
+  }
+
+  /** Opens the input row a pick asked for. */
+  private openRow(row: InputRow, cx: AsyncContext): void {
+    if (row.kind === "branch") this.openNaming(cx);
+    else if (row.kind === "stash") this.openStashing(cx);
+    else {
+      this.openNaming(cx);
+      this.renaming = row.name;
+      this.nameInput.set_value(row.name);
+    }
+  }
+
+  /** Opens the stash message row, with the Stashes section open. */
+  private openStashing(cx: Context): void {
     this.stashing = true;
-    this.note = null;
-    if (isFolded(runHost({ verb: "shared", key: FOLDED_KEY }), "stashes")) this.toggle("stashes", cx);
+    this.unfold("stashes");
     this.stashInput.focus();
     cx.notify();
   }
@@ -522,297 +324,24 @@ class Changes implements Delegate {
     cx.notify();
   }
 
-  /** Stashes every pending change, untracked files included, with the typed message; git's refusal stays in the row's note. */
-  private stashChanges(cx: Context): void {
-    if (this.root === null || !this.idle()) return;
-    const root = this.root,
-      on = this.on,
-      context = this.context,
-      message = this.stashInput.value();
-    this.busy = true;
-    this.note = null;
-    cx.spawn(async (cx) => {
-      try {
-        await stashChanges(hostExec, root, on, message);
-        if (key() === context) this.leaveStashing();
-      } catch (e) {
-        if (key() === context) this.note = `Cannot stash the changes: ${String(e)}`;
-      } finally {
-        this.busy = false;
-        this.reload(cx);
-        cx.notify();
-      }
-    });
-    cx.notify();
-  }
-
-  /** Runs a fetch, pull or push for the current branch; the buttons stay disabled until it ends and the view refreshes after. */
-  private sync(kind: Sync, cx: Context): void {
-    const branch = this.branches.find((b) => b.current);
-    if (this.root === null || branch === undefined || !this.idle()) return;
-    const root = this.root,
-      on = this.on,
-      context = this.context;
-    this.busy = true;
-    this.syncing = kind;
-    this.note = null;
-    cx.spawn(async (cx) => {
-      try {
-        const publish = await syncBranch(hostExec, kind, root, on, branch);
-        if (publish !== undefined)
-          runHost({
-            verb: "openOverlay",
-            spec: { mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: publish },
-          });
-      } catch (e) {
-        if (key() === context) this.note = `${SYNC_BUTTONS.find((b) => b.kind === kind)!.label} failed: ${String(e)}`;
-      } finally {
-        this.busy = false;
-        this.syncing = undefined;
-        this.reload(cx);
-        cx.notify();
-      }
-    });
-    cx.notify();
-  }
-
-  /** Runs a confirmed or chosen action; a hard reset opens its dialog instead of running. A confirmed commit of everything is the column's. */
-  private runAction(action: Exclude<Action, CommitAll>, cx: Context): void {
-    const context = this.context,
-      current = this.branches.find((b) => b.current)?.name;
-    this.busy = true;
-    this.note = null;
-    cx.spawn(async (cx) => {
-      try {
-        const again = await runRequest(hostExec, action, current);
-        if (again !== undefined)
-          runHost({
-            verb: "openOverlay",
-            spec: { mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: again },
-          });
-      } catch (e) {
-        if (key() === context) this.note = noteOf(FAILED[action.kind], e);
-      } finally {
-        this.busy = false;
-        this.reload(cx);
-        cx.notify();
-      }
-    });
-  }
-
-  /** Runs the handler of the picked item, when the row it was picked on is still listed. The column takes the picks of a file and of a Changes or Staged Changes header. */
-  private runPick({ target, item, root, on }: MenuPick, cx: Context): void {
-    const handlers = this.handlersOf(target, { root, on }, cx);
-    if (handlers !== undefined && Object.hasOwn(handlers, item)) handlers[item]?.();
-  }
-
-  /** Turns the upper list into the commit's changed files: the list shows "Loading files…" while git reads them, then each file or the reason they could not be read. `subject` is what the row drew, until the read gives git's. */
-  private openCommit(sha: string, subject: string, cx: Context): void {
-    if (this.root === null) return;
-    const root = this.root,
-      on = this.on,
-      context = this.context,
-      read = ++this.commitRead;
-    this.commitMode = { sha, subject, state: { kind: "loading" } };
-    this.note = null;
-    cx.spawn(async (cx) => {
-      const result = await readCommitFiles(hostExec, root, on, sha);
-      if (key() === context && this.commitRead === read) {
-        this.commitMode =
-          result.kind === "failed"
-            ? { sha, subject, state: result }
-            : {
-                sha: result.commit,
-                subject: result.subject,
-                state: {
-                  kind: "ready",
-                  merge: result.merge,
-                  ...(result.parent === undefined ? {} : { parent: result.parent }),
-                  files: result.files,
-                  total: result.total,
-                },
-              };
-      }
-      cx.notify();
-    });
-    cx.notify();
-  }
-
-  /** Leaves the commit mode without a redraw, dropping a read still running. */
-  private leaveCommit(): void {
-    this.commitMode = undefined;
-    this.commitRead += 1;
-  }
-
-  /** Back to the working-tree changes. */
-  private closeCommit(cx: Context): void {
-    this.leaveCommit();
-    cx.notify();
-  }
-
-  /** The subject of a commit listed in the Commits or Graph section, none when it is in neither. */
-  private subjectOf(sha: string): string {
-    const { outgoing, incoming, history } = this.branchCommits;
-    return [...outgoing, ...incoming, ...history, ...this.commits].find((c) => c.sha === sha)?.subject ?? "";
-  }
-
-  /** Detaches HEAD at the commit unless a tracked file has changes; the reason shows in the note. */
-  private checkout(sha: string, cx: Context): void {
-    if (this.root === null || !this.idle()) return;
-    const root = this.root,
-      on = this.on,
-      context = this.context;
-    this.busy = true;
-    this.note = null;
-    cx.spawn(async (cx) => {
-      try {
-        const blocked = await checkoutCommit(hostExec, root, on, sha);
-        if (blocked !== undefined && key() === context) this.note = blocked;
-      } catch (e) {
-        if (key() === context) this.note = `Check out failed: ${String(e)}`;
-      } finally {
-        this.busy = false;
-        this.reload(cx);
-        cx.notify();
-      }
-    });
-    cx.notify();
-  }
-
-  /** Cherry-picks or reverts the commit unless a tracked file has changes; the reason, or the note of a conflict git left in the repository, shows in the note. */
-  private applyCommit(kind: ApplyKind, sha: string, cx: Context): void {
-    if (this.root === null || !this.idle()) return;
-    const root = this.root,
-      on = this.on,
-      context = this.context;
-    this.busy = true;
-    this.note = null;
-    cx.spawn(async (cx) => {
-      try {
-        const note = await applyCommit(hostExec, root, on, kind, sha);
-        if (note !== undefined && key() === context) this.note = note;
-      } catch (e) {
-        if (key() === context) this.note = `${APPLY_REFUSAL[kind]}: ${String(e)}`;
-      } finally {
-        this.busy = false;
-        this.reload(cx);
-        cx.notify();
-      }
-    });
-    cx.notify();
-  }
-
-  /** Opens the name row at the commit unless a tracked file has changes; then the reason shows in the note and the row stays closed. */
-  private branchHere(sha: string, cx: Context): void {
-    if (this.root === null || !this.idle()) return;
-    const root = this.root,
-      on = this.on,
-      context = this.context;
-    this.busy = true;
-    this.note = null;
-    cx.spawn(async (cx) => {
-      try {
-        const blocked = await branchAtBlock(hostExec, root, on, sha);
-        if (key() === context) {
-          if (blocked === undefined) this.openNaming(cx, sha);
-          else this.refuseBranchHere(sha, blocked);
-        }
-      } catch (e) {
-        if (key() === context) this.refuseBranchHere(sha, `Cannot create the branch: ${String(e)}`);
-      } finally {
-        this.busy = false;
-        this.reload(cx);
-        cx.notify();
-      }
-    });
-    cx.notify();
-  }
-
-  /** Shows why the branch cannot start at `sha`; a name row still open at another commit closes, so the row never names a commit the note does not. */
-  private refuseBranchHere(sha: string, text: string): void {
-    if (this.naming && this.startAt !== sha) this.leaveNaming();
-    this.note = text;
-  }
-
-  /** The handler of each item id of the row's menu, none when the row is no longer listed. */
-  private handlersOf(
-    target: MenuTarget,
-    at: { root: string; on: string | null },
-    cx: Context,
-  ): Record<string, () => void> | undefined {
-    if (target.kind === "branch") return this.branchHandlers(target, cx);
-    if (target.kind === "header") return this.headerHandlers(target.id, cx);
-    if (target.kind !== "commit") return undefined;
-    const reset = (mode: ResetMode) => () => this.runAction({ kind: "reset", ...at, sha: target.sha, mode }, cx);
-    const commit: Record<CommitItemId, () => void> = {
-      "show-changes": () => this.openCommit(target.sha, this.subjectOf(target.sha), cx),
-      "copy-sha": () => cx.write_to_clipboard(target.sha),
-      checkout: () => this.checkout(target.sha, cx),
-      "branch-here": () => this.branchHere(target.sha, cx),
-      "cherry-pick": () => this.applyCommit("cherry-pick", target.sha, cx),
-      revert: () => this.applyCommit("revert", target.sha, cx),
-      "reset-soft": reset("soft"),
-      "reset-mixed": reset("mixed"),
-      "reset-hard": reset("hard"),
-    };
-    return commit;
-  }
-
-  /** The one action of the Branches or Stashes header's menu that opens an input row: the name row or the stash message row. The Worktrees header's is the column's. */
-  private headerHandlers(id: HeaderId, cx: Context): Record<string, () => void> | undefined {
-    if (id === "branches") return { "new-branch": () => this.openNaming(cx) };
-    return id === "stashes" ? { stash: () => this.openStashing(cx) } : undefined;
-  }
-
-  /** The one item of a branch's menu that opens an input row: Rename. The column runs the others. */
-  private branchHandlers(
-    target: { name: string; remote?: string },
-    cx: Context,
-  ): Record<string, () => void> | undefined {
-    const branch = findBranch(this.branches, target);
-    return branch && { rename: () => this.openRename(branch, cx) };
-  }
-
-  /** Opens the name row prefilled with the branch's name; Enter renames it. */
-  private openRename(branch: Branch, cx: Context): void {
-    this.openNaming(cx);
-    this.renaming = branch.name;
-    this.nameInput.set_value(branch.name);
-  }
-
-  /** Renames the branch the open row names; an unchanged name closes the row, a refused name stays in it with the reason. */
-  private rename(old: string, cx: Context): void {
-    if (this.root === null || !this.idle()) return;
-    const root = this.root,
-      on = this.on,
-      context = this.context,
-      name = this.nameInput.value();
-    this.busy = true;
-    this.note = null;
-    cx.spawn(async (cx) => {
-      try {
-        const reason = await renameBranch(hostExec, root, on, old, name);
-        if (key() === context) this.endNaming(reason);
-      } catch (e) {
-        if (key() === context) this.note = `Cannot rename the branch: ${String(e)}`;
-      } finally {
-        this.busy = false;
-        this.reload(cx);
-        cx.notify();
-      }
-    });
-    cx.notify();
-  }
-
   /** Opens the name row; with `start` the branch is created at that commit, without it from HEAD. */
   private openNaming(cx: Context, start?: string): void {
     this.naming = true;
-    this.note = null;
     this.startAt = start;
     this.renaming = undefined;
-    if (isFolded(runHost({ verb: "shared", key: FOLDED_KEY }), "branches")) this.toggle("branches", cx);
+    this.unfold("branches");
     this.nameInput.focus();
     cx.notify();
+  }
+
+  /** Opens a section that is folded, so the row above it has its list in sight; a refusal to keep that is the note. */
+  private unfold(id: string): void {
+    try {
+      const stored = runHost({ verb: "shared", key: FOLDED_KEY });
+      if (isFolded(stored, id)) runHost({ verb: "setShared", key: FOLDED_KEY, value: toggleFolded(stored, id) });
+    } catch (e) {
+      this.inbox?.say(`Cannot keep the folded state: ${String(e)}`);
+    }
   }
 
   /** Closes the name row; when its input has focus, focus returns to the list so the arrow keys work again. */
@@ -831,16 +360,16 @@ class Changes implements Delegate {
     cx.notify();
   }
 
-  /** Closes the name row once the branch exists; when it was not created, keeps the row and shows why. */
-  private endNaming(reason: string | undefined): void {
+  /** Closes the name row once the branch exists; when it was not created, keeps the row and gives the reason as the note. */
+  private endNaming(reason: string | undefined): string | undefined {
     if (reason === undefined) this.leaveNaming();
-    else this.note = reason;
+    return reason;
   }
 
-  /** Creates the named branch (at the remembered commit, else from HEAD) and switches to it; a start commit with tracked changes keeps the row and shows the reason; an empty name closes the row, and a name git rejects stays in the row with git's message. */
+  /** What Enter in the name row asks of the program: rename the branch the row names, or create the named one (at the remembered commit, else from HEAD); an empty name closes the row. */
   private create(cx: Context): void {
     if (this.renaming !== undefined) {
-      this.rename(this.renaming, cx);
+      this.inbox?.ask({ kind: "rename", from: this.renaming, name: this.nameInput.value() });
       return;
     }
     const name = this.nameInput.value();
@@ -848,56 +377,9 @@ class Changes implements Delegate {
       this.closeNaming(cx);
       return;
     }
-    if (this.root === null || !this.idle()) return;
     const plan = createPlan(name);
-    if (plan.kind === "refused") {
-      this.note = plan.message;
-      cx.notify();
-      return;
-    }
-    if (plan.kind !== "run") return;
-    const root = this.root,
-      on = this.on,
-      context = this.context,
-      start = this.startAt;
-    this.busy = true;
-    this.note = null;
-    cx.spawn(async (cx) => {
-      try {
-        const blocked = await makeBranch(root, on, name, plan.steps, start);
-        if (key() === context) this.endNaming(blocked);
-      } catch (e) {
-        if (key() === context) this.note = `Cannot create the branch: ${String(e)}`;
-      } finally {
-        this.busy = false;
-        this.reload(cx);
-        cx.notify();
-      }
-    });
-    cx.notify();
-  }
-
-  private toggle(id: string, cx: Context): void {
-    try {
-      runHost({
-        verb: "setShared",
-        key: FOLDED_KEY,
-        value:
-          id === "graph"
-            ? toggleGraph(runHost({ verb: "shared", key: FOLDED_KEY }))
-            : toggleFolded(runHost({ verb: "shared", key: FOLDED_KEY }), id),
-      });
-    } catch (e) {
-      this.note = `Cannot keep the folded state: ${String(e)}`;
-    }
-    if ((id === "graph" || id === "commits") && !this.isFolded(id)) this.refresh(cx);
-    cx.notify();
-  }
-
-  private isFolded(id: string): boolean {
-    return id === "graph"
-      ? graphFolded(runHost({ verb: "shared", key: FOLDED_KEY }))
-      : isFolded(runHost({ verb: "shared", key: FOLDED_KEY }), id);
+    if (plan.kind === "refused") this.inbox?.say(plan.message);
+    else if (plan.kind === "run") this.inbox?.ask({ kind: "create", name, steps: plan.steps, start: this.startAt });
   }
 
   /** The label of the name row: the commit the branch starts at, none for a branch from HEAD. */
@@ -941,24 +423,6 @@ class Changes implements Delegate {
       );
   }
 
-  /** Asks for one more page of the history: the refresh that follows reads every page in one git call, and the lanes are laid out over the whole list. */
-  private loadMore(cx: Context): void {
-    if (this.root === null || !this.idle()) return;
-    this.graphPages += 1;
-    this.note = null;
-    this.refresh(cx);
-    cx.notify();
-  }
-
-  /** Asks for one more page of the current branch's history; the refresh that follows reads every page in one git call. */
-  private loadMoreCommits(cx: Context): void {
-    if (this.root === null || !this.idle()) return;
-    this.commitPages += 1;
-    this.note = null;
-    this.refresh(cx);
-    cx.notify();
-  }
-
   /** The branch name row and the stash message row, each while open, above the sections list. */
   private sectionInputs(t: Colors) {
     return v_flex()
@@ -967,93 +431,6 @@ class Changes implements Delegate {
       .pt(6)
       .when(this.naming, (el) => el.child(this.inputRow("branch-name", this.nameInput, t, this.nameLabel())))
       .when(this.stashing, (el) => el.child(this.inputRow("stash-message", this.stashInput, t)));
-  }
-
-  /** Runs what a click on a row of the Commits or Graph section decided: fold the section, list a commit's files or load one more page. */
-  private runSectionClick(click: LegacyClick, cx: Context): void {
-    switch (click.kind) {
-      case "toggle":
-        return this.toggle(click.id, cx);
-      case "show-commit":
-        return this.openCommit(click.sha, click.subject, cx);
-      case "load-more":
-        return click.list === "commits" ? this.loadMoreCommits(cx) : this.loadMore(cx);
-    }
-  }
-
-  /** The frame the program draws in: it measures it, so the divider's lower column is held to the room there is. */
-  private split() {
-    return v_flex()
-      .id("changes-split-frame")
-      .flex_1()
-      .min_h(0)
-      .on_size_change((size, cx) => {
-        if (size.height !== this.viewHeight) {
-          this.viewHeight = size.height;
-          cx.notify();
-        }
-      })
-      .child(this.mounted.render());
-  }
-
-  private branchLine(t: Colors) {
-    const current = this.branches.find((b) => b.current);
-    if (this.head === undefined) return [];
-    const counts = current === undefined ? undefined : rowCounts(current);
-    return [
-      h_flex()
-        .id("branch-line")
-        .h(28)
-        .flex_none()
-        .px(14)
-        .gap(8)
-        .items_center()
-        .border_b(1)
-        .border_color(t["border"]!)
-        .child(div().font_semibold().truncate().min_w(0).child(this.head))
-        .when(this.progress !== undefined, (el) => el.child(this.progressChip(this.progress!, t)))
-        .when(counts !== undefined, (el) => el.child(countsChip(counts!, t["muted"]!)))
-        .child(div().flex_1())
-        .children(current === undefined ? [] : SYNC_BUTTONS.map((b) => this.syncButton(b, t))),
-    ];
-  }
-
-  private progressChip(kind: Progress, t: Colors) {
-    const { label, tooltip } = progressChip(kind);
-    return div()
-      .id("branch-progress")
-      .flex_none()
-      .px(6)
-      .h(18)
-      .flex()
-      .items_center()
-      .rounded(9)
-      .bg(t["raised"]!)
-      .text_size(11)
-      .text_color(t["ansi1"]!)
-      .tooltip(tooltip)
-      .child(label);
-  }
-
-  private syncButton({ kind, icon, label, busy }: (typeof SYNC_BUTTONS)[number], t: Colors) {
-    const running = this.syncing === kind,
-      enabled = this.idle();
-    return div()
-      .id(`sync-${kind}`)
-      .w(26)
-      .h(26)
-      .flex_none()
-      .flex()
-      .items_center()
-      .justify_center()
-      .rounded(6)
-      .bg(running ? t["raised"]! : t["background"]!)
-      .accessibility_label(label)
-      .tooltip(running ? busy : label)
-      .disabled(!enabled)
-      .when(enabled, (el) => el.cursor_pointer().hover((s) => s.opacity(0.7)))
-      .on_click((_e, cx) => this.sync(kind, cx))
-      .child(drawIcon(icon, 16, running ? t["accent"]! : enabled ? t["foreground"]! : t["dim"]!));
   }
 
   /** Closes the branch-name or stash-message row whose input has focus; false when neither has it. */
@@ -1065,15 +442,14 @@ class Changes implements Delegate {
     return true;
   }
 
-  /** Escape closes the branch-name or stash-message row whose input has focus; every other key is the column's: its arrows, its Space and Escape in the commit box. */
+  /** Escape closes the branch-name or stash-message row whose input has focus; every other key is the program's: its arrows, its Space and Escape in the commit box. */
   private key_down(e: { key: string; keystroke: string }, cx: Context): void {
     if (e.key === "escape" && this.leaveInputRow(cx)) return;
     if (this.nameFocused || this.stashFocused) return;
     if (this.panel.press(e)) cx.stop_propagation();
   }
 
-  render(cx: Context) {
-    if (key() !== this.context) this.refresh(cx);
+  render(_cx: Context) {
     const t = themeHexColors(runHost({ verb: "theme" }));
     return v_flex()
       .id("changes")
@@ -1088,25 +464,23 @@ class Changes implements Delegate {
       .text_size(13)
       .track_focus(this.handle)
       .on_key_down((e, cx) => this.key_down(e, cx))
-      .child(header(this.everyChange(), t))
-      .children(this.branchLine(t))
-      .child(this.split());
+      .child(this.mounted.render());
   }
 }
 
-/** What the mod entry gives the list for one view: the way to start the column made over the seam the list lends it, and the way a key reaches it. */
+/** What the mod entry gives the list for one view: the way to start the program made over the seam this view lends it, and the way a key reaches it. */
 export type Panel = {
   start: (cx: AsyncContext) => ProgramCopy;
   press: (press: { key: string; keystroke: string }) => boolean;
 };
 
-/** Makes the column for one view from the seam that view lends it. */
+/** Makes the program for one view from the seam that view lends it. */
 export type PanelMaker = (seam: ChangesSeam) => Panel;
 
 /**
  * The class of the mod's view: the Changes view, or the confirmation dialog or a row's menu when an overlay opens the mod with that role.
  *
- * @param {PanelMaker} makePanel - Makes the upper column of a Changes view.
+ * @param {PanelMaker} makePanel - Makes the program of a Changes view.
  * @returns {new (props?: Record<string, unknown>) => View} The class the mod entry default-exports.
  */
 export function routerOf(makePanel: PanelMaker): new (props?: Record<string, unknown>) => View {
