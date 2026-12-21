@@ -24,12 +24,21 @@ export function makeComposerField(placeholder: string, maxRows: number): Compose
   let events: FieldEvents | undefined;
   let holds: string | undefined;
   let says = placeholder;
+  // Whether the field in use has the keyboard now, as its own focus and blur events last said; what the program was told of
+  // them may be a frame behind.
+  let holdsKeyboard = false;
 
   const make = (text: string): TextareaState => {
     const made = TextareaState.new({ placeholder: text });
     made.set_auto_grow(1, maxRows);
-    made.on("focus", () => events?.focused(true));
-    made.on("blur", () => events?.focused(false));
+    made.on("focus", () => {
+      if (made === state) holdsKeyboard = true;
+      events?.focused(true);
+    });
+    made.on("blur", () => {
+      if (made === state) holdsKeyboard = false;
+      events?.focused(false);
+    });
     made.on("change", () => events?.changed(made.value()));
     made.on("submit", (event) => events?.submitted(event.shift === true, made.value()));
     made.on("paste_other", () => events?.pastedOther());
@@ -50,10 +59,14 @@ export function makeComposerField(placeholder: string, maxRows: number): Compose
     set: (text) => state.set_value(text),
     focus: () => state.focus(),
     remake: (next, focused) => {
+      // The keyboard is passed on only if the field still has it: `focused` is what the program last heard, and the keyboard
+      // may have gone to another element since.
+      const keyboard = focused && holdsKeyboard;
       says = next;
       state.release();
       state = make(next);
-      if (focused) state.focus();
+      holdsKeyboard = false;
+      if (keyboard) state.focus();
     },
     listen: (listener) => {
       events = listener;

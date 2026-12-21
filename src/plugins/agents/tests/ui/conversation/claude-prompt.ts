@@ -1,10 +1,12 @@
 // A model of Claude Code's prompt behind `hc`, for the bench: the box it draws between two rules, Ctrl+V that attaches the
 // clipboard's image and puts its numbered token in the box, Ctrl+E and Ctrl+U that cut the line, Ctrl+Y that pastes the
-// cut back, and `hc send`, which Herdr refuses while a person's unsent text sits in the box.
+// cut back, and `hc send`, which Herdr holds while text a person typed in the box is unsent (the Docker probe of an image
+// pasted with Ctrl+V showed no hold after it: `hc send` answered at once). The model answers a held send with a refusal
+// at once, standing for the wait that Herdr ends only some seconds after the last key.
 type Answer = { code: number; stdout: string; stderr: string };
 
 const OK: Answer = { code: 0, stdout: "", stderr: "" };
-const REFUSED: Answer = { code: 1, stdout: "", stderr: "hc took longer than 30 s and was stopped" };
+const REFUSED: Answer = { code: 1, stdout: "", stderr: "hc send was held: the prompt has typed text that is unsent" };
 const RULE = "─".repeat(60);
 
 /** The prompt of one terminal; its `answers` is what the bench's `program.answers` is set to. */
@@ -43,7 +45,6 @@ export class ClaudePrompt {
       if (key === "ctrl+v") {
         this.images += 1;
         this.text += `[Image #${this.images}] `;
-        this.held = true;
       }
     }
     return OK;

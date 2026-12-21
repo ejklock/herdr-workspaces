@@ -3,7 +3,7 @@
 // reads the text it was set to, the keyboard it was given and whether it was let go.
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { drawn, drawnUntil, fields, listTerminals, resetBench } from "./bench-mounted.ts";
+import { drawn, drawnUntil, fields, keyboard, listTerminals, resetBench } from "./bench-mounted.ts";
 import {
   begin,
   click,
@@ -74,6 +74,23 @@ describe("what the field says while empty", () => {
     fieldOf(chat).handlers.get("blur")?.({}, chat.cx);
     await becomes(chat, "working", WORKING_PLACEHOLDER);
     assert.equal(fieldOf(chat).focuses, 0);
+  });
+
+  it("leaves the new field without the keyboard when it went elsewhere between the draw that read the new line and the field being made again", async () => {
+    const chat = await openChat("idle");
+    await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).focuses > 0);
+    const old = fieldOf(chat);
+    // Herdr moves the keyboard after that draw and tells the old field it lost it; the chat's own record of the field's
+    // keyboard still says it has it when the field is made again.
+    const elsewhere = { focus: () => undefined };
+    listTerminals([chat.terminal], "working");
+    chat.view.render(chat.cx);
+    keyboard.holder = elsewhere;
+    old.handlers.get("blur")?.({}, chat.cx);
+    await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).placeholder === WORKING_PLACEHOLDER);
+    assert.equal(fieldOf(chat).placeholder, WORKING_PLACEHOLDER);
+    assert.equal(fieldOf(chat).focuses, 0, "the field made again took the keyboard from what holds it");
+    assert.equal(keyboard.holder, elsewhere);
   });
 
   it("keeps the field that holds text, and makes the new line once it is emptied", async () => {
