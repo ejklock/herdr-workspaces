@@ -32,7 +32,7 @@ import {
 } from "./rows.ts";
 import { INDENT as RESULT_IMAGE_INDENT, TOOL_TEXT, drawEdit, drawToolCall } from "./draw-tools.ts";
 import { drawSubAgentRow, type SubAgentEnv } from "./draw-subagents.ts";
-import { drawRequestRow } from "./draw-request-row.ts";
+import { drawRequestRow } from "#ui/request/view/draw-request-row.ts";
 import { accentBubble, drawCardsEdit, drawCardsToolCall, groupCard } from "./draw-cards.ts";
 import { fenceBlock } from "./draw-shell.ts";
 import { shellFences } from "./shell-syntax.ts";

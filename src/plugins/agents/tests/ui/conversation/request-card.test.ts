@@ -1,7 +1,7 @@
 // The card an agent's request shows in the input card's place, driven through the mounted chat view the way a person
 // does: keys and clicks on the card, words typed into its field. The agent's screen is a stand-in that holds the request
 // itself, which the stand-in adapter reads back, and the keys the card answers with are those `hc keys` was given.
-import { afterEach, describe, it } from "node:test";
+import { afterEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import type { AgentRequest, RequestAdapter, RequestAnswer } from "@herdr-ade/agent-port";
 import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
@@ -21,7 +21,18 @@ import {
   resetBench,
   screen,
 } from "./bench-mounted.ts";
-import { click, fieldOf, handlerOf, idOf, openChat, quiet, says, type Chat } from "./card-driver.ts";
+import {
+  click,
+  escape,
+  fieldOf,
+  handlerOf,
+  idOf,
+  interrupts,
+  openChat,
+  quiet,
+  says,
+  type Chat,
+} from "./card-driver.ts";
 
 afterEach(resetBench);
 
@@ -156,6 +167,39 @@ function answerInOwnWords(chat: Chat, words: string): void {
   const field = ownFieldOf(chat);
   field.text = words;
   field.handlers.get("submit")?.({ shift: false }, chat.cx);
+}
+
+/** Esc in the field for the person's own words, which that field's wrapper hears as the card's Esc. */
+function escapeInOwnField(chat: Chat): void {
+  const wrapper = nodeWithId(chat, "chat-request-own");
+  const call = wrapper?.calls.find(
+    (candidate) => candidate.name === "on_action" && candidate.args[0] === "chat-request-card.escape",
+  );
+  assert.ok(call !== undefined, "the own field listens to no Esc");
+  handlerOf(wrapper, "on_action")({}, chat.cx);
+}
+
+/**
+ * An Esc on the request card, then the chat's own Esc `later` milliseconds after it on a clock that stands still in
+ * between. The agent is reported working just before, with the card still drawn, so the chat's Esc would interrupt it.
+ */
+function escapeThenChatEscape(chat: Chat, onCard: () => void, later: number): void {
+  listTerminals([chat.terminal], "working");
+  let time = Date.now();
+  const clock = mock.method(Date, "now", () => time);
+  try {
+    onCard();
+    time += later;
+    escape(chat);
+  } finally {
+    clock.mock.restore();
+  }
+}
+
+/** Draws until the card's answer went out and whatever else the two presses set going has run. */
+async function answeredAndStill(chat: Chat): Promise<void> {
+  await drawnUntil(chat.view, chat.cx, () => keysSent().length > 0);
+  await quiet(chat);
 }
 
 describe("the request card of a blocked agent", () => {
@@ -336,6 +380,44 @@ describe("the request card of a blocked agent", () => {
     listTerminals([chat.terminal], "blocked");
     await drawnUntil(chat.view, chat.cx, () => nodeWithId(chat, "chat-request") !== undefined, MANY_DRAWS);
     await drawnUntil(chat.view, chat.cx, () => cardHoldsKeyboard(chat));
+  });
+
+  for (const later of [0, 149]) {
+    it(`dismisses once on Esc and interrupts nothing with the chat's own Esc ${later} ms after it`, async () => {
+      const chat = await asked(question());
+      escapeThenChatEscape(chat, () => press(chat, "escape"), later);
+      await answeredAndStill(chat);
+      assert.deepEqual(keysSent(), [["keys", chat.terminal, "dismiss"]]);
+      assert.deepEqual(interrupts(), []);
+    });
+  }
+
+  it("dismisses on Esc and interrupts the working agent with the chat's own Esc 150 ms after it", async () => {
+    const chat = await asked(question());
+    escapeThenChatEscape(chat, () => press(chat, "escape"), 150);
+    await answeredAndStill(chat);
+    assert.deepEqual(keysSent(), [["keys", chat.terminal, "dismiss"]]);
+    assert.deepEqual(interrupts(), [["interrupt", chat.terminal]]);
+  });
+
+  it("dismisses on Esc in the own field holding words, and that press interrupts nothing", async () => {
+    const chat = await asked(question({ ownAnswer: true }));
+    press(chat, "4");
+    assert.equal(keyboard.holder, holderOf(ownFieldOf(chat)));
+    ownFieldOf(chat).text = "half typed";
+    escapeThenChatEscape(chat, () => escapeInOwnField(chat), 0);
+    await answeredAndStill(chat);
+    assert.deepEqual(keysSent(), [["keys", chat.terminal, "dismiss"]]);
+    assert.deepEqual(interrupts(), []);
+  });
+
+  it("sends nothing on Esc while an answer is on its way, and the chat's own Esc interrupts", async () => {
+    const chat = await asked(question());
+    press(chat, "enter");
+    escapeThenChatEscape(chat, () => press(chat, "escape"), 0);
+    await answeredAndStill(chat);
+    assert.deepEqual(keysSent(), [["keys", chat.terminal, "choose-0"]]);
+    assert.deepEqual(interrupts(), [["interrupt", chat.terminal]]);
   });
 
   it("leaves once the agent is no longer blocked, and the input card comes back", async () => {

@@ -16,7 +16,7 @@ import {
   REQUEST_CONTEXT,
   type CardChoice,
   type CardKey,
-} from "./request-card.ts";
+} from "#chat-view/request-card.ts";
 
 const CARD_RADIUS = 20;
 const CARD_PADDING = 14;

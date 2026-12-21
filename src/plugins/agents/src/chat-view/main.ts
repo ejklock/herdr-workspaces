@@ -114,7 +114,7 @@ import { makeClockText, type ClockEntity } from "./clock-view.ts";
 import { escInterrupts, type EscapeNow } from "#ui/composer/escape-key.ts";
 import { cardInputs, escapeNow } from "#ui/composer/card-inputs.ts";
 import { drawPill } from "./draw-pill.ts";
-import { drawRequestCard } from "./draw-request.ts";
+import { drawRequestCard } from "#ui/request/view/draw-request.ts";
 import { pressCardKey, REQUEST_BINDINGS, type CardKey } from "./request-card.ts";
 import { RequestDesk } from "./requests.ts";
 import { initialRequest, type RequestModel, type RequestMsg, type WaitingAgent } from "#ui/request/model.ts";

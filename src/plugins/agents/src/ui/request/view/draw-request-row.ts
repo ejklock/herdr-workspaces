@@ -6,7 +6,7 @@ import { div, svg } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { TOOL_RAN_THEME_KEY, type Palette } from "@herdr-ade/look";
-import type { RequestRow } from "./rows.ts";
+import type { RequestRow } from "#chat-view/rows.ts";
 
 const ROW_RADIUS = 12;
 const TITLE_TEXT = 13;
