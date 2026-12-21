@@ -39,6 +39,8 @@ The chat's Docker harness (`test/agents/run.sh`) runs one report per run with ev
 
 - 2026-12-21 (session, cheap, from the release harness on d3b34c8) The image mode failed one check (`png: unbound variable` at `image-proof.sh:421`): S1 moved the fixtures into `make_fixtures`, where `declare -A` makes `COLOR` and `NAME` local, so the path-form checks read unset arrays. Fixed in c0b1771 with `declare -gA`; no other probe declares a shared array inside a function (`bg-proof.sh`'s `seen` is local by intent). The other 20 modes that finished passed with 0 failed checks.
 
+- 2026-12-21 (owner) The full harness passed all 22 modes on d3b34c8 with c0b1771 on top (image re-run: 32 passed, 0 failed). The release branch is that proven tree: d3b34c8 plus the image fix; the chat migration from S3d3 on waits for the next release. Not taken: the whole local main (S3d3 never ran in the harness), and waiting.
+
 ### Acceptance
 
 - A1: A run of any mode writes `report.md` with one line per check and ends with a line counting passed and failed checks.
