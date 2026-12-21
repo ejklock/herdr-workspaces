@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { hasChatAdapter } from "../../src/adapters/chat-programs.ts";
+import { CHAT_PROGRAM_KEYS, hasChatAdapter } from "../../src/adapters/chat-programs.ts";
 import { adapterChooser, harnessFor, promptReaderFor, requestAdapterFor } from "../../src/adapters/registry.ts";
 import { claudeCodeRequestKeys, readClaudeCodeRequest } from "@herdr-ade/agent-claude-code";
 import type { Exec, HelperRun, HelperRunner, HelperRunners, HelperTarget } from "@herdr-ade/agent-port";
@@ -223,6 +223,14 @@ describe("the registry's adapter object per harness", () => {
       assert.equal(promptReaderFor(key), undefined, key);
       assert.equal(requestAdapterFor(key), undefined, key);
       assert.equal(adapterChooser(runners, clock, noExec)(key), undefined, key);
+    }
+  });
+
+  it("holds a harness with a chat for every key the chat toggle offers, and chooses a session adapter for it (Proves: no offered chat key goes without a harness)", () => {
+    const choose = adapterChooser(runners, clock, noExec);
+    for (const key of CHAT_PROGRAM_KEYS) {
+      assert.notEqual(harnessFor(key)?.chat, undefined, `${key} has a harness with a chat`);
+      assert.notEqual(choose(key), undefined, `${key} has a session adapter`);
     }
   });
 
