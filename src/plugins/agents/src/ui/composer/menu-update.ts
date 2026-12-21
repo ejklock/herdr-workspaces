@@ -14,13 +14,14 @@ import {
   type MenuModel,
   type MenuPress,
 } from "#ui/composer/menu.ts";
-import type {
-  ComposerModel,
-  ComposerMsg,
-  ComposerStep,
-  FieldCommand,
-  MenuCommand,
-  MenuSeen,
+import {
+  browseOf,
+  type ComposerModel,
+  type ComposerMsg,
+  type ComposerStep,
+  type FieldCommand,
+  type MenuCommand,
+  type MenuSeen,
 } from "#ui/composer/model.ts";
 
 /** The messages that are the menu's own. */
@@ -42,7 +43,8 @@ function withMenu(model: ComposerModel, menu: MenuModel): ComposerModel {
 
 /**
  * The composer once its menu follows what the field holds, with the reads the menu asks for: the one the menu just
- * opened for, and the commands of a terminal just shown.
+ * opened for, and the commands of a terminal just shown. A message the arrows brought back opens no menu while the field
+ * shows it unchanged, wherever the caret is, so the menu follows no text then.
  *
  * @param {ComposerModel} model - The composer before.
  * @param {MenuSeen} seen - What the field held, and when.
@@ -52,7 +54,8 @@ export function followed(
   model: ComposerModel,
   seen: MenuSeen,
 ): { readonly model: ComposerModel; readonly reads: readonly MenuCommand[] } {
-  const opened = takeMenuRead(followMenu(model.menu, seen.terminal, seen.draft, seen.caret), seen.now);
+  const quiet = browseOf(model, seen.terminal)?.shown === seen.draft;
+  const opened = takeMenuRead(followMenu(model.menu, seen.terminal, quiet ? "" : seen.draft, seen.caret), seen.now);
   const asked = askMenuCommands(opened.model, seen.now);
   const reads = [opened.ticket, asked.ticket].flatMap((ticket): MenuCommand[] =>
     ticket === undefined ? [] : [{ type: "composer.readList", ticket }],

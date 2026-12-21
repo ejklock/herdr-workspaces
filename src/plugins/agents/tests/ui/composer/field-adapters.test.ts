@@ -152,8 +152,20 @@ describe("the field as a source of messages", () => {
   it("sends the text of each change with what the menu follows, after the hook that keeps the draft", () => {
     const log: string[] = [];
     const heard = heardFrom((listener) => listener.changed("he"), log);
-    assert.deepEqual(heard, [{ type: "composer", msg: { type: "fieldChanged", text: "he", menu: FOLLOWED } }]);
+    assert.deepEqual(heard, [
+      { type: "composer", msg: { type: "fieldChanged", terminal: undefined, text: "he", menu: FOLLOWED } },
+    ]);
     assert.deepEqual(log, ['edited "he"', "followed", "message"]);
+  });
+
+  it("sends each change with the terminal whose draft the field holds, which the seat's terminal may not be", () => {
+    const recording = recordingField({ holds: "t2" });
+    const heard: Msg[] = [];
+    composerFieldSource(recording.field, seat()).start((msg) => void heard.push(msg), host);
+    recording.heard()?.changed("he");
+    assert.deepEqual(heard, [
+      { type: "composer", msg: { type: "fieldChanged", terminal: "t2", text: "he", menu: FOLLOWED } },
+    ]);
   });
 
   it("sends Enter with the text the field held and what the menu follows, with Shift or without", () => {

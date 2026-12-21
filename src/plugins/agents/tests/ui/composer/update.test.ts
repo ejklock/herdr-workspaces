@@ -43,7 +43,9 @@ const noConversation: SessionState = { kind: "no-conversation" };
 /** What a press of the card is shown as: which session and which turns the chat drew. */
 const shown = { session: sessionKey(source), turns };
 
-type Action = Extract<ComposerMsg, { terminal: string | undefined }>;
+type Action = Extract<ComposerMsg, { terminal: string | undefined }> & {
+  type: Exclude<ComposerMsg["type"], "fieldChanged" | "historyKey" | "listKey" | "historyRecalled">;
+};
 
 /** Every action of the card with the data it carries, a terminal named. */
 const ACTIONS: readonly {
@@ -354,7 +356,7 @@ describe("what the field tells the composer", () => {
   it("draws the card again for a change of its text, and asks for nothing", () => {
     const [model, commands] = updateComposer(
       initialComposer,
-      { type: "fieldChanged", text: "h", menu: NO_MENU },
+      { type: "fieldChanged", terminal: "t1", text: "h", menu: NO_MENU },
       conversation,
     );
     assert.notEqual(model, initialComposer);
@@ -362,8 +364,16 @@ describe("what the field tells the composer", () => {
   });
 
   it("draws again for each change of its text", () => {
-    const [first] = updateComposer(initialComposer, { type: "fieldChanged", text: "h", menu: NO_MENU }, conversation);
-    const [second] = updateComposer(first, { type: "fieldChanged", text: "he", menu: NO_MENU }, conversation);
+    const [first] = updateComposer(
+      initialComposer,
+      { type: "fieldChanged", terminal: "t1", text: "h", menu: NO_MENU },
+      conversation,
+    );
+    const [second] = updateComposer(
+      first,
+      { type: "fieldChanged", terminal: "t1", text: "he", menu: NO_MENU },
+      conversation,
+    );
     assert.notEqual(second, first);
   });
 
@@ -375,7 +385,7 @@ describe("what the field tells the composer", () => {
     );
     const [model] = updateComposer(
       pressed,
-      { type: "fieldChanged", text: "hello and more", menu: NO_MENU },
+      { type: "fieldChanged", terminal: "t1", text: "hello and more", menu: NO_MENU },
       conversation,
     );
     assert.equal(model.pressed, true);

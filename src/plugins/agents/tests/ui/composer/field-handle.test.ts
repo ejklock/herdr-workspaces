@@ -5,6 +5,8 @@ import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { FieldEvents } from "#ui/composer/field.ts";
 import { fields, resetBench } from "../conversation/bench-mounted.ts";
+// The bench's field keeps no caret of its own: this wraps it with one, as the kit's field has.
+import "./completion-menu-driver.ts";
 
 // The handle loads the kit's field once the bench registered its stand-in, which a static import would not wait for.
 const { makeComposerField } = await import("#ui/composer/view/handles.ts");
@@ -31,6 +33,16 @@ function tell(field: (typeof fields)[number], event: "focus" | "blur"): void {
   assert.ok(handler !== undefined, `the field listens to no ${event}`);
   handler({}, undefined);
 }
+
+describe("the field handle's caret", () => {
+  it("is placed with the text left as it is, and a selection dropped", () => {
+    const handle = makeComposerField("Ask", 4);
+    handle.set("hello world", 11);
+    handle.placeCaret(3);
+    assert.equal(handle.value(), "hello world");
+    assert.equal(handle.caret(), 3);
+  });
+});
 
 describe("the field handle's focus events", () => {
   it("passes on the focus and the blur of the field in use", () => {

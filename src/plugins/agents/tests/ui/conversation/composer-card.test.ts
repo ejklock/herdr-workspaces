@@ -391,6 +391,8 @@ async function highlighted(): Promise<Chat> {
   transcript.lines = transcriptWithSubAgent(2);
   const chat = await opened(begin(terminal));
   listKey(chat, "down");
+  // The list's key is run by the program's command after a draw, so the highlight shows once the chat has drawn.
+  await quiet(chat);
   return chat;
 }
 

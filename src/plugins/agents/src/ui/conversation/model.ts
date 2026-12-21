@@ -7,6 +7,7 @@ import {
   type ComposerModel,
   type ComposerMsg,
   type FieldCommand,
+  type HistoryCommand,
   type MenuCommand,
 } from "#ui/composer/model.ts";
 
@@ -51,9 +52,9 @@ export type ObserveCommand = {
 
 /**
  * What the program asks of the host: the session's look, a method of the shared composer, something done to the composer's
- * field, or a read or a pick of the completion menu.
+ * field, a read or a pick of the completion menu, or a recall, a caret or a key of the list.
  */
-export type Command = ObserveCommand | ComposerCommand | FieldCommand | MenuCommand;
+export type Command = ObserveCommand | ComposerCommand | FieldCommand | MenuCommand | HistoryCommand;
 
 /** The model before the session has said anything. */
 export const initialModel: Model = { session: { kind: "no-conversation" }, seen: undefined, composer: initialComposer };

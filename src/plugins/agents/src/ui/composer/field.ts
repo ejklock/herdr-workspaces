@@ -24,6 +24,8 @@ export type ComposerField = {
   readonly caret: () => number;
   /** Replaces the field's text, and puts the caret at `caret` when one is given. */
   readonly set: (text: string, caret?: number) => void;
+  /** Puts the caret at `caret` with the text as it is, which drops a selection. */
+  readonly placeCaret: (caret: number) => void;
   /** Gives the field the keyboard. */
   readonly focus: () => void;
   /**

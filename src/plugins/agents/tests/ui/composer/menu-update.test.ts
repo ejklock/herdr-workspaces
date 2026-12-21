@@ -12,6 +12,7 @@ import {
   type ComposerModel,
   type ComposerMsg,
   type FieldCommand,
+  type HistoryCommand,
   type MenuCommand,
   type MenuSeen,
 } from "#ui/composer/model.ts";
@@ -24,7 +25,7 @@ const NOW = 1_000_000;
 const T1 = "t1";
 const T2 = "t2";
 
-type Any = ComposerCommand | FieldCommand | MenuCommand;
+type Any = ComposerCommand | FieldCommand | MenuCommand | HistoryCommand;
 
 /** What the composer's part of the program is told the field holds: the shown terminal, its text and caret, and the time. */
 const seen = (draft: string, over: Partial<MenuSeen> = {}): MenuSeen => ({
@@ -151,14 +152,19 @@ describe("the menu's follow", () => {
 
 describe("a field edit and a submit", () => {
   it("carry the menu's reading: the edit follows the draft in the same update", () => {
-    const { model, commands } = run(initialComposer, { type: "fieldChanged", text: "/", menu: seen("/") });
+    const { model, commands } = run(initialComposer, {
+      type: "fieldChanged",
+      terminal: T1,
+      text: "/",
+      menu: seen("/"),
+    });
     assert.deepEqual(viewOf(model), { kind: "message", text: "Reading the commands…" });
     assert.deepEqual(readsOf(commands), [{ kind: "command", terminal: T1, token: 1 }]);
   });
 
   it("are a new model for each edit, so that each one is drawn", () => {
-    const first = run(initialComposer, { type: "fieldChanged", text: "h", menu: seen("h") }).model;
-    const second = run(first, { type: "fieldChanged", text: "he", menu: seen("he") }).model;
+    const first = run(initialComposer, { type: "fieldChanged", terminal: T1, text: "h", menu: seen("h") }).model;
+    const second = run(first, { type: "fieldChanged", terminal: T1, text: "he", menu: seen("he") }).model;
     assert.notEqual(second, first);
   });
 
@@ -387,7 +393,7 @@ describe("every input of the menu's messages", () => {
     assert.ok(ticket !== undefined);
     const msgs: ComposerMsg[] = [
       follow("/co"),
-      { type: "fieldChanged", text: "/c", menu: seen("/c") },
+      { type: "fieldChanged", terminal: T1, text: "/c", menu: seen("/c") },
       { type: "fieldSubmitted", shift: false, text: "/", menu: seen("/") },
       { type: "menuKey", key: "down", text: "/", seen: seen("/") },
       { type: "menuKey", key: "enter", text: "/", seen: seen("/") },

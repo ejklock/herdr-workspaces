@@ -41,10 +41,19 @@ import {
   composerFieldSource,
   composerSource,
   fieldAdapters,
+  historyAdapters,
   menuAdapters,
 } from "#adapters/composer.ts";
 import { conversationAdapters, linkSession, loopReports, sessionSource } from "#adapters/session.ts";
-import type { ComposerModel, ComposerMsg, FieldSeen, MenuSeen } from "#ui/composer/model.ts";
+import {
+  browseOf,
+  initialComposer,
+  type ComposerModel,
+  type ComposerMsg,
+  type FieldSeen,
+  type HistoryReading,
+  type MenuSeen,
+} from "#ui/composer/model.ts";
 import { makeComposerField, type ComposerFieldHandle } from "#ui/composer/view/handles.ts";
 import type { Seen } from "#ui/conversation/model.ts";
 import { conversationProgram } from "#ui/conversation/program.ts";
@@ -61,15 +70,7 @@ import {
   MENU_BINDINGS,
   sendOtherBinding,
 } from "./card.ts";
-import {
-  browseAfterEdit,
-  historyKeysLive,
-  historyOf,
-  pressHistoryKey,
-  routeListKey,
-  type Browse,
-  type HistoryKey,
-} from "#ui/composer/input-history.ts";
+import { historyKeysLive, historyOf, type HistoryKey } from "#ui/composer/input-history.ts";
 import { initialMenu, menuEmail, menuView, type MenuKey, type MenuModel } from "#ui/composer/menu.ts";
 import {
   fieldPlaceholder,
@@ -202,6 +203,9 @@ const liveTerminals = (): TerminalRow[] =>
  * @returns {StatusLists} The agents, the panes and the terminals.
  */
 const statusLists = (): StatusLists => ({ agents: agents(), panes: panes(), terminals: liveTerminals() });
+
+/** What a key of the list needs of the view to have the chat drawn again: a press from the field's key bindings has the key's context, one the root program's command runs has the view's. */
+type Notifier = Pick<Context, "notify">;
 
 /** Whether the completion menu's keys were bound: the keymap is the app's, so once for every chat view. */
 let menuKeysBound = false;
@@ -374,8 +378,8 @@ class ChatScreen {
   private cardTerminal: string | undefined;
   /** True until the field has taken the keyboard since the chat was shown. */
   private focusPending = true;
-  /** Where ↑ and ↓ stand among the sent messages, for the terminal whose draft the field held then. */
-  private browsing = new Map<string, Browse>();
+  /** The composer's part of the program's model as the last draw showed it: where ↑ and ↓ stand, which the card's key context reads. */
+  private drawnComposer: ComposerModel = initialComposer;
   /** The width the conversation's column was measured at; its largest width until it is, so a picture opened never overflows it. */
   private column = MEDIUM_COLUMN;
   private runners: HelperRunners | undefined;
@@ -646,24 +650,23 @@ class ChatScreen {
 
   /**
    * Runs for each change of the field's text, before the root program is told: keeps the text as the shown terminal's
-   * draft, keeps a browsing among the sent messages going only over its own text and clears the list's highlight.
+   * draft and, for a text that is not empty, clears the list's highlight. The root program ends the arrows' walk
+   * through the sent messages once the edit reaches it.
    *
    * @param {string} text - The whole text the field holds.
    */
   fieldEdited(text: string): void {
     const terminal = this.fieldTerminal;
-    if (terminal !== undefined) {
-      this.composer?.edit(terminal, text);
-      if (this.browsing.has(terminal)) this.keepBrowsing(terminal, browseAfterEdit(this.browsing.get(terminal), text));
-    }
+    if (terminal !== undefined) this.composer?.edit(terminal, text);
     if (text !== "") this.highlighted = undefined;
     this.asyncContext?.notify();
   }
 
   /**
    * What the completion menu follows now: the terminal it follows, the field's text and caret, and the time. A selection
-   * counts as no caret, so the menu closes. In shell mode a slash starts a path and not a command, and a message the
-   * arrows brought back opens no menu while it is shown unchanged, so the menu is given no text and stays closed.
+   * counts as no caret, so the menu closes. In shell mode a slash starts a path and not a command, so the menu is given
+   * no text and stays closed. A message the arrows brought back opens no menu while it is shown unchanged: the root
+   * program decides that from where the arrows stand.
    *
    * @returns {MenuSeen} The reading, which the field's source, the follow's tick and a key of the menu send to the program.
    */
@@ -673,11 +676,10 @@ class ChatScreen {
     if (field === undefined) return { terminal: undefined, draft: "", caret: 0, now };
     const terminal = this.menuTerminal();
     const shell = terminal !== undefined && this.composer?.card(terminal, undefined).shell === true;
-    const quiet = shell || this.recalledShown();
     const range = field.selected_range();
     return {
       terminal,
-      draft: quiet ? "" : field.value(),
+      draft: shell ? "" : field.value(),
       caret: range.start === range.end ? range.end : 0,
       now,
     };
@@ -751,11 +753,6 @@ class ChatScreen {
     if (terminal === undefined || terminal !== this.cardTerminal || this.session?.state().kind !== "conversation")
       return undefined;
     return terminal;
-  }
-
-  /** Tells the program the menu follows what the field holds now, for a change of the field that no event of it reports. */
-  private followMenu(): void {
-    this.sendComposer?.({ type: "menuFollow", seen: this.menuSeen() });
   }
 
   /**
@@ -1126,6 +1123,7 @@ class ChatScreen {
     });
     const shown = shownTerminalOf({ terminal: this.terminal, terminals: live, local: localHere });
     this.drawnMenu = composerModel.menu;
+    this.drawnComposer = composerModel;
     this.cardTerminal = shown?.terminal;
     this.cardAgent =
       programOf(live.find((row) => row.address === shown?.terminal) ?? { address: "" })?.name ?? "the agent";
@@ -1334,7 +1332,7 @@ class ChatScreen {
   }
 
   /** Shows a sub-agent's conversation, or the main agent's for undefined; a pane opened for a sub-agent keeps it. */
-  private choose(callId: string | undefined, cx: Context): void {
+  private choose(callId: string | undefined, cx: Notifier): void {
     if (this.pinned !== undefined || callId === this.chosen) return;
     this.chosen = callId;
     this.subTurns = -1;
@@ -1357,7 +1355,7 @@ class ChatScreen {
    * (or sends as the field's own Enter does when none is), and Esc does what `keyDown` says: it clears the highlight,
    * else leaves a sub-agent's view, else interrupts the working agent.
    */
-  private pressListKey(key: ListKey, cx: Context): void {
+  private pressListKey(key: ListKey, cx: Notifier): void {
     const state = this.session?.state();
     const agents = state?.kind === "conversation" ? listedSubAgents(state.turns) : [];
     const press = pressKeyedList([MAIN_ENTRY, ...agents.map((agent) => agent.callId)], this.highlighted, key);
@@ -1373,27 +1371,29 @@ class ChatScreen {
   }
 
   /**
-   * One of the list's keys, pressed in the empty field: with nothing highlighted ↑ brings back the newest sent message
-   * when there is one (`routeListKey`); every other key is the list's. A sub-agent's view in place of the pane draws no
-   * field, so its keys go to the list directly.
+   * One of the list's keys, pressed in the empty field: the root program takes it with what the press saw. With nothing
+   * highlighted ↑ brings back the newest sent message when there is one; every other key is the list's, which the
+   * program hands back through `runListKey`. A sub-agent's view in place of the pane draws no field, so its keys go to
+   * the list directly.
    */
-  private pressFieldListKey(pressed: ListKey, cx: Context): void {
-    const key = routeListKey(pressed, this.highlighted, this.sentMessages().length);
-    if (key === "history") this.pressHistory("up", cx);
-    else this.pressListKey(key, cx);
+  private pressFieldListKey(key: ListKey): void {
+    const reading = this.historyReading();
+    if (reading !== undefined) this.sendComposer?.({ type: "listKey", key, highlighted: this.highlighted, ...reading });
   }
 
-  /** Keeps a terminal's browsing among its sent messages, or drops it once it ended. */
-  private keepBrowsing(terminal: string, browse: Browse): void {
-    if (browse === undefined) this.browsing.delete(terminal);
-    else this.browsing.set(terminal, browse);
+  /**
+   * Runs one key of the list the root program gave to it.
+   *
+   * @param {ListKey} key - The key, as the program routed it.
+   */
+  runListKey(key: ListKey): void {
+    this.pressListKey(key, { notify: () => this.asyncContext?.notify() });
   }
 
-  /** Whether the field shows, unchanged, the message the arrows brought back for the terminal the card acts on. */
-  private recalledShown(): boolean {
-    const terminal = this.targetTerminal();
-    const browse = terminal === undefined ? undefined : this.browsing.get(terminal);
-    return browse !== undefined && browse.shown === this.field?.value();
+  /** Clears the list's highlight, once a sent message was brought back into the field. */
+  clearHighlight(): void {
+    this.highlighted = undefined;
+    this.asyncContext?.notify();
   }
 
   /** The messages ↑ brings back for the terminal the card acts on, newest first; none while no conversation is drawn. */
@@ -1407,29 +1407,31 @@ class ChatScreen {
   }
 
   /**
-   * ↑ or ↓ in the field while it takes them for the sent messages: moves the caret a line, or puts a sent message (or
-   * the draft kept before browsing) in the field as the draft, as `input-history.ts` says.
+   * What an arrow or a key of the list reads of the field and of the conversation at the press.
+   *
+   * @returns {HistoryReading | undefined} The reading; undefined for the copy that draws no field.
    */
-  private pressHistory(key: HistoryKey, cx: Context): void {
+  private historyReading(): HistoryReading | undefined {
     const { field } = this;
-    const terminal = this.targetTerminal();
-    if (field === undefined || terminal === undefined) return;
-    const range = field.selected_range();
-    // A send or a switch of terminal can empty the field without a change event: browsing goes on only over its own text.
-    const browse = browseAfterEdit(this.browsing.get(terminal), field.value());
-    const press = pressHistoryKey(
-      { text: field.value(), caret: key === "up" ? range.start : range.end, browse, entries: this.sentMessages() },
-      key,
-    );
-    if (press.kind === "recall") {
-      this.keepBrowsing(terminal, press.browse);
-      field.set_value(press.text);
-      this.composer?.edit(terminal, press.text);
-      this.highlighted = undefined;
-    }
-    field.set_selected_range({ start: press.caret, end: press.caret });
-    this.followMenu();
-    cx.notify();
+    if (field === undefined) return undefined;
+    const { start, end } = field.selected_range();
+    return {
+      terminal: this.targetTerminal(),
+      text: field.value(),
+      selection: { start, end },
+      sent: this.sentMessages(),
+    };
+  }
+
+  /**
+   * ↑ or ↓ in the field while it takes them for the sent messages: the root program moves the caret a line, or puts a
+   * sent message (or the draft kept before the arrows) in the field as the draft, as `input-history.ts` says.
+   *
+   * @param {HistoryKey} key - The arrow pressed.
+   */
+  private pressArrow(key: HistoryKey): void {
+    const reading = this.historyReading();
+    if (reading !== undefined) this.sendComposer?.({ type: "historyKey", key, ...reading });
   }
 
   /**
@@ -1437,7 +1439,7 @@ class ChatScreen {
    * highlight, else it leaves a sub-agent's view, else it interrupts the working agent as the card's Stop does. One
    * press reaches the chat both as the list's key and as a key down, so a second Esc that soon after is ignored.
    */
-  private keyDown(keystroke: string, cx: Context): void {
+  private keyDown(keystroke: string, cx: Notifier): void {
     if (keystroke !== "escape") return;
     const now = Date.now();
     if (sameEscPress(this.lastEscAt, now)) return;
@@ -1736,14 +1738,14 @@ class ChatScreen {
         menuFocus,
         menuKey: (key) => this.pressMenuKey(key),
         listKeys,
-        listKey: (key, cx) => this.pressFieldListKey(key, cx),
+        listKey: (key) => this.pressFieldListKey(key),
         historyKeys: historyKeysLive({
           menuOpen,
           listKeys,
           text: field.value(),
-          browse: terminal === undefined ? undefined : this.browsing.get(terminal),
+          browse: browseOf(this.drawnComposer, terminal),
         }),
-        historyKey: (key, cx) => this.pressHistory(key, cx),
+        historyKey: (key) => this.pressArrow(key),
         running: runningLabel(this.runningSubAgents()),
         elapsed: status === "working" ? this.turnElapsed(view.turns.at(-1)?.startedAt ?? null) : undefined,
         escHint: escInterrupts(this.escapeNow(status)) ? ESC_HINT : undefined,
@@ -2034,6 +2036,13 @@ export default class ChatView extends View {
             store: store.composer,
             seen: () => screen.menuSeen(),
             now: clock.now,
+            report: (message) => log.write("chat-view", message),
+          }),
+          ...historyAdapters({
+            field,
+            store: store.composer,
+            screen: { clearHighlight: () => screen.clearHighlight(), listKey: (key) => screen.runListKey(key) },
+            seen: () => screen.menuSeen(),
             report: (message) => log.write("chat-view", message),
           }),
         },

@@ -2,9 +2,16 @@
 // completion menu follows is nothing, and the adapters of its commands are there over a field and a store nothing calls.
 import type { Adapters, SourceSub } from "@herdr-ade/view-program";
 import type { Composer } from "#ui/composer/store.ts";
-import { fieldAdapters, FIELD_SOURCE, menuAdapters, type FieldScreen } from "#adapters/composer.ts";
+import {
+  fieldAdapters,
+  FIELD_SOURCE,
+  historyAdapters,
+  menuAdapters,
+  type FieldScreen,
+  type HistoryScreen,
+} from "#adapters/composer.ts";
 import type { ComposerField } from "#ui/composer/field.ts";
-import type { FieldCommand, FieldSeen, MenuCommand, MenuSeen } from "#ui/composer/model.ts";
+import type { FieldCommand, FieldSeen, HistoryCommand, MenuCommand, MenuSeen } from "#ui/composer/model.ts";
 import type { Msg } from "#ui/conversation/model.ts";
 
 /** The source of a field's events for a test that has no field. */
@@ -30,8 +37,8 @@ export const restingField = (): FieldSeen => ({
  */
 export const restingMenu = (): MenuSeen => ({ terminal: undefined, draft: "", caret: 0, now: 0 });
 
-/** The adapters of the field's commands and of the menu's, over a field, a store and a session that nothing calls. */
-export const restingFieldAdapters = (): Adapters<FieldCommand | MenuCommand, Msg> => ({
+/** The adapters of the field's commands, of the menu's and of the sent messages', over a field, a store, a screen and a session that nothing calls. */
+export const restingFieldAdapters = (): Adapters<FieldCommand | MenuCommand | HistoryCommand, Msg> => ({
   ...fieldAdapters({} as ComposerField, {} as Pick<Composer, "draft">, {} as FieldScreen),
   ...menuAdapters({
     lists: { commands: () => Promise.reject(new Error("no list")), files: () => Promise.reject(new Error("no list")) },
@@ -39,6 +46,13 @@ export const restingFieldAdapters = (): Adapters<FieldCommand | MenuCommand, Msg
     store: {} as Pick<Composer, "edit">,
     seen: restingMenu,
     now: () => 0,
+    report: () => undefined,
+  }),
+  ...historyAdapters({
+    field: {} as ComposerField,
+    store: {} as Pick<Composer, "edit">,
+    screen: {} as HistoryScreen,
+    seen: restingMenu,
     report: () => undefined,
   }),
 });

@@ -3,7 +3,7 @@
 // one; ↓ on the last line goes newer, and past the newest gives back the draft the person had before browsing. On any
 // other line the arrows move the caret a line, at the same column or the line's end. The messages come from the
 // transcript, so they survive closing the chat, and from the messages still pending after it. An edit to a message
-// brought back ends the browsing: the edited text is the draft. Pure: the view keeps the browsing and writes the field.
+// brought back ends the browsing: the edited text is the draft. Pure: the composer's program keeps the browsing (`history-update.ts`) and its commands write the field.
 
 import type { Body, Turn } from "@herdr-ade/agent-port";
 import type { ListKey } from "#chat-view/subagent-keys.ts";
