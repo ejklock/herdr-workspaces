@@ -70,14 +70,23 @@
 # button is pressed and then saved, the changes list showing the saved file and a commit typed in its commit box landing in
 # the scratch repository, the file tree drawing a new file and the search finding a typed text, with shots, to
 # $AGENTS_OUT/editor (editor-proof.sh); it ends with the report's count line.
+# `chat-remote` starts Claude Code on the fake server idle in a Herdr tab with a second pane, on this computer and on a second
+# herdr-core reached as another machine (`hc machine add --via`), turns its pane into its chat and back five times with
+# chat.toggle, then twice more after one finished turn, and on the second core installs the mods again over the running app
+# with a chat pane open and turns the pane back and on again. After each toggle it records the shared chat.panes pairs, the
+# terminal's terminals() row, agents(), the sidebar's agent card, whether an Unplaced row names the terminal (the sidebar's
+# rule over the window's data, and a shot of the drawn sidebar), the toggle's `chat-toggle:` log lines and the time the toggle
+# took to land, and checks that no Unplaced row names it, that it keeps its card and that each toggle lands within 5 s, with
+# shots, to $AGENTS_OUT/chat-remote (chat-remote-proof.sh); a check that fails is a finding and stays failed. It observes: it
+# changes no file of the checkout. It ends with the report's count line.
 # Every mode writes one report, $AGENTS_OUT/report.md, with a line per check: passed, failed with its message and the shot
 # it took, or skipped, naming the failed check it waits on. Its last line counts them, and it is also the last line of the
 # output. report.sh does this; the probe goes on past a failed check that the next checks do not wait on.
-# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor>
+# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote>
 set -eu
 case ${1:-} in
-  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor) mode=$1 ;;
-  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor>" >&2; exit 2 ;;
+  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote) mode=$1 ;;
+  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote>" >&2; exit 2 ;;
 esac
 DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$DIR/../.." && pwd)
@@ -138,7 +147,7 @@ fi
 # host with the musl target the container runs that fresh build; a host without that target (macOS, or Linux without
 # musl) builds another target, and the container may run an older musl build left in build/agents/helper.
 case $mode in
-  herdr|sidebar|composer|paste|bg)
+  herdr|sidebar|composer|paste|bg|chat-remote)
     sh "$REPO/src/plugins/agents/helper/bin/build" >/dev/null || host_fails "the reader helper did not build"
     ;;
 esac
@@ -146,7 +155,7 @@ esac
 # types until the app starts. So the build's bundle is written here, on the host, without the type check, as the release does,
 # for every mode that runs bin/install; the install keeps a build that no source is newer than.
 case $mode in
-  herdr|pane|send|image|effect|host-probe|sidebar|composer|paste|requests|loops|engine|editor)
+  herdr|pane|send|image|effect|host-probe|sidebar|composer|paste|requests|loops|engine|editor|chat-remote)
     (cd "$REPO" && npm run emit --silent --workspace src/plugins/workspaces) || host_fails "the workspaces plugin did not emit" ;;
 esac
 # The editor's five mods are bundled the same way for the mode that installs them.
@@ -189,6 +198,8 @@ elif [ "$mode" = engine ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/engine-proof.sh || status=$?
 elif [ "$mode" = editor ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/editor-proof.sh || status=$?
+elif [ "$mode" = chat-remote ]; then
+  docker exec "$NAME" dbus-run-session -- bash /agents/chat-remote-proof.sh || status=$?
 elif [ "$mode" = host-probe ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/host-probe.sh || status=$?
 elif [ "$mode" = sidebar ]; then

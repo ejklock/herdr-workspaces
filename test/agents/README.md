@@ -21,11 +21,12 @@ sh test/agents/run.sh midcall    # no Herdr: how the parent's transcript holds t
 sh test/agents/run.sh paste      # the chat's field for Claude Code on a second core reached as another machine: ctrl+v with a PNG and then two files on the X clipboard draws the chips, sends no key, and the send delivers the picture to the machine's transcript and copies the files beside the terminal; paste/
 sh test/agents/run.sh bg         # no app: Claude Code in a herdr-core terminal sent to the background with /bg; which session files name which session, the process tree, HC_TERMINAL_ID and the transcript the next turn grows; bg/
 sh test/agents/run.sh editor     # no agent: the editor mods installed with bin/install into a scratch app home; a typed change saved with cmd-s and with the Save button, a file on another machine read-only until Edit, the changes list and a commit from its box, the file tree with a new file, the search; editor/
+sh test/agents/run.sh chat-remote  # an idle Claude Code's pane turned into its chat and back five times on this computer and on a second core, and after the mods are installed over the running app: its Unplaced row, its agent card, the chat toggle's log and how long each toggle took; chat-remote/
 ```
 
 Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcripts/` and `shots/`; `pane/` for the
 `pane` mode, `send/` for the `send` mode, `image/` for the `image` mode, `effect/` for the `effect` mode, `host-probe/` for the `host-probe` mode, `loops/` for the `loops` mode,
-`engine/` for the `engine` mode, `subagents/` for the `subagents` mode, `handback/` for the `handback` mode, `bg/` for the `bg` mode, `editor/` for the `editor` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
+`engine/` for the `engine` mode, `subagents/` for the `subagents` mode, `handback/` for the `handback` mode, `bg/` for the `bg` mode, `editor/` for the `editor` mode, `chat-remote/` for the `chat-remote` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
 give each its own `AGENTS_OUT` so their output does not mix.
 
 ## The report
@@ -879,6 +880,44 @@ The image carries ripgrep (a layer of its own in the `Dockerfile`), which the Se
 outside the repository (`/tmp/editor-local`, `/tmp/editor-remote`) keep the repository's one change the cmd-s file. Shots
 go to `$AGENTS_OUT/editor/shots`, the log to `editor-proof.log`. Run it with `sem --id se-heavy -j 1 --fg sh
 test/agents/run.sh editor`; a run takes about two minutes.
+
+## The chat-remote proof
+
+`run.sh chat-remote` runs `chat-remote-proof.sh`: Claude Code on the fake server, idle (no prompt sent), in a tab with a
+second pane (a `sleep` terminal on its right), first on this computer and then on a second herdr-core reached as another
+machine (`hc machine add --via`, as `paste` does), with this checkout's Workspaces layout, the agents plugin and the
+probe mod (`probe-lib.sh`, the probe `herdr.sh` also reads) installed in a scratch app home. For each place the pane is turned
+into its chat and back five times with `chat.toggle`, then one prompt finishes a turn and the pane is turned into its chat and
+back twice more; on the second core the mods are then installed again over the running app with `bin/install`, with the chat
+pane open, and the pane is turned back and on again. It observes: it changes no file of the checkout, and a check that
+fails is a finding, kept failed.
+
+After each toggle, once the probe has logged the window, the run writes one record to `$AGENTS_OUT/chat-remote/states.jsonl`
+and prints it: the shared `chat.panes` pairs, the parked terminal's `terminals()` row (address as written, `status`, `state`,
+labels) and any other row with the same terminal id, `agents()` for it, the sidebar's agent card for it (`withChatAgents` of the
+checkout's workspaces plugin over the window's own `agents()`, `terminals()`, `panes()`, `spaces()` and the pairs; the function
+the sidebar runs), whether an Unplaced row names it, the `chat-toggle:` lines of every `<app home>/logs/*.log` not printed
+before (read from `agents.log` and from `chat-toggle.log`), and the milliseconds from `chat.toggle` until the probe shows the
+chat pane in the terminal's place or the terminal back in its tab (the probe looks every 300 ms, so a time is good to about
+half a second; a toggle not landed after 20 s is recorded as lost and ends that run of toggles).
+
+An Unplaced row is read two ways, because the accessibility tree names only buttons and the header is plain text: the
+sidebar's own rule (`unplacedTerminals` over the same window data), and the drawn row, a search of the sidebar's crop of a
+shot (`shots/*.png`) for the pixels of the "Unplaced" header. Those pixels are cut from a control shot taken while a terminal no
+space holds exists (`hc run --bg`), and two checks prove the oracle: the rule lists that terminal, and the header is found in the
+shot with it and not in the shot without it; the drawn checks wait on them.
+
+| Check (for this computer and for the second core) | Held when |
+|---|---|
+| an idle terminal turned into its chat is under no Unplaced row | the rule and the shots name none of the five parked states |
+| after a finished turn, the same | none of the two parked states |
+| it keeps its agent card, idle and after a finished turn | the sidebar lists the terminal once, on its chat pane, in every parked state |
+| each toggle lands within 5 s | ten idle toggles, four after the turn |
+| in each of the five idle round trips, no `chat-toggle:` line says an earlier toggle was overridden, and every toggle that started has its end line before the next press | one line of the report per round trip and kind; the lines are the toggle's, read from every `logs/*.log`, and the press time is the harness's own |
+| after the install over the running app (second core) | the toggle turns the pane back and on again within 5 s, and no Unplaced row and the card hold around it |
+
+Shots, the log (`chat-remote-proof.log`), the records, the app's logs (`app-logs/`), the probe's log and the installs' output go
+to `$AGENTS_OUT/chat-remote`. Run it with `sem --id se-heavy -j 1 --fg sh test/agents/run.sh chat-remote`.
 
 ## Fake model server: the candidates
 
