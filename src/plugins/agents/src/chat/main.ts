@@ -4,7 +4,8 @@
 // Terminal button sends chat.back:<terminal>, which turns that terminal's chat pane back.
 // The block takes no room and draws nothing: Herdr runs a mod only in a layout block. It shares which pane header shows a
 // chat button, and keeps which chat pane it opened for which terminal, stored so a restart that keeps the pane ids still
-// knows them.
+// knows them. Before it parks a terminal it stores that it is about to, and the next instance of the block gives its pane
+// back to a terminal a mods reload left parked with no chat pane.
 import { View, div } from "gpui-kit";
 import type { Context, AsyncContext, Element } from "gpui-kit";
 import {
@@ -18,6 +19,7 @@ import {
   run,
   setShared,
   shared,
+  terminals,
   writeTextFile,
 } from "herdr";
 import { CHAT_PANES_SHARED, LogWriter } from "@herdr-ade/kernel";
@@ -41,6 +43,7 @@ import {
   remembered,
   repairKeep,
   resolve,
+  terminalsOf,
   type FocusRow,
   type PaneRow,
   type PendingSwap,
@@ -54,15 +57,19 @@ import {
   notLandedLine,
   overrideLine,
   recoveryLine,
+  repairLine,
   startLine,
   stoppedLine,
 } from "./toggle-log.ts";
+import { decideRepair, pendingAt, pendingFromText, withoutPending, withPending } from "./toggle-intent.ts";
 import { ToggleLock } from "./toggle-lock.ts";
 import { tooltipOf } from "./tooltip.ts";
 
 const TOGGLE = "toggle";
 /** The storage key of the chat panes the toggle opened. */
 const CHATS_KEY = "chat-panes";
+/** The storage key of the intents: the terminals a toggle parked and has not ended for. */
+const PENDING_KEY = "chat-pending";
 /** How often the pane list is looked at, to forget closed chat panes and to share the pane headers' chat buttons. */
 const WATCH_MS = 100;
 /** How often, and for how long at most, the pane list is looked at for a step to land before the next one runs. */
@@ -112,6 +119,8 @@ export default class ChatToggle extends View {
     { appHome, readTextFile: (path) => readTextFile(path), writeTextFile },
     "chat-toggle.log",
   );
+  /** Whether this instance still has to look for terminals an earlier one left parked. */
+  private repairDue = true;
 
   override init(_props: unknown, cx: AsyncContext): void {
     this.chats = chatsFromText(localStorage.getItem(CHATS_KEY));
@@ -136,7 +145,7 @@ export default class ChatToggle extends View {
         this.handle(command, cx);
       }
     });
-    cx.timer.every(WATCH_MS, () => this.watch());
+    cx.timer.every(WATCH_MS, (cx) => this.watch(cx));
   }
 
   /**
@@ -168,8 +177,13 @@ export default class ChatToggle extends View {
     this.log.write("chat-toggle", toggle === undefined ? message : `#${toggle} ${message}`);
   }
 
-  /** Forgets the chat panes that are gone and shares the pane headers' chat buttons when they changed. */
-  private watch(): void {
+  /**
+   * Forgets the chat panes that are gone and shares the pane headers' chat buttons when they changed. The first time the
+   * pane list is filled and no toggle runs, it also repairs what an earlier instance left.
+   *
+   * @param {Context} cx - The context the repair's steps run from.
+   */
+  private watch(cx: Context): void {
     const listed = panes();
     // The pane list is empty while the app restores its tabs after a start; forgetting then would drop every chat pane.
     if (!this.lock.held() && listed.length > 0) this.remember(forgetClosed(this.chats, listed));
@@ -178,6 +192,64 @@ export default class ChatToggle extends View {
     // Every mod redraws on a shared value's change, so the list is shared only when it differs.
     if (JSON.stringify(shared(PANE_BUTTONS_SHARED) ?? {}) !== JSON.stringify(buttons))
       setShared(PANE_BUTTONS_SHARED, buttons);
+    if (this.repairDue && !this.lock.held() && listed.length > 0) {
+      this.repairDue = false;
+      this.repair(listed, cx);
+    }
+  }
+
+  /**
+   * Gives its pane back to each terminal an earlier instance parked and left with neither its pane nor a chat pane. The
+   * intents that need nothing are cleared at once, those of the repaired terminals when the repair ends.
+   *
+   * @param {readonly PaneRow[]} listed - Every pane, as listed now.
+   * @param {Context} cx - The context the repair's steps run from.
+   */
+  private repair(listed: readonly PaneRow[], cx: Context): void {
+    const { repairs, cleared } = decideRepair(pendingFromText(localStorage.getItem(PENDING_KEY)), {
+      panes: listed,
+      chats: this.chats,
+      terminals: terminals().map((row) => String(row.address)),
+    });
+    const repaired = repairs.map(({ terminal }) => terminal);
+    this.storePending((stored) =>
+      withoutPending(
+        stored,
+        cleared.filter((terminal) => !repaired.includes(terminal)),
+      ),
+    );
+    for (const { terminal, steps } of repairs) this.say(undefined, repairLine(terminal, steps));
+    this.start(
+      repairs.flatMap(({ steps }) => steps),
+      cx,
+    );
+  }
+
+  /**
+   * Stores the intents a change leaves. Storage that fails is logged and never stops the toggle.
+   *
+   * @param {(stored: string | null) => string} change - Gives the text to store from the stored one.
+   */
+  private storePending(change: (stored: string | null) => string): void {
+    try {
+      const stored = localStorage.getItem(PENDING_KEY);
+      const text = change(stored);
+      if (text !== (stored ?? "[]")) localStorage.setItem(PENDING_KEY, text);
+    } catch (error) {
+      this.say(undefined, errorLine(error));
+    }
+  }
+
+  /**
+   * Runs one step; before a park it stores the intent, so a reload after the park still leaves what to repair.
+   *
+   * @param {Step} step - The step to run.
+   */
+  private command(step: Step): void {
+    if (step.command === "terminal.park") {
+      this.storePending((stored) => withPending(stored, pendingAt(step.args.terminal, panes())));
+    }
+    run(step.command, step.args);
   }
 
   /**
@@ -225,6 +297,7 @@ export default class ChatToggle extends View {
         reportFailure(error, "The next press still works.");
       } finally {
         this.say(id, endLine(Date.now() - startedAt));
+        this.storePending((stored) => withoutPending(stored, terminalsOf(steps)));
         this.lock.release(id);
         cx.notify();
       }
@@ -257,7 +330,7 @@ export default class ChatToggle extends View {
         return;
       }
       if (step.command === "terminal.keep") await this.focusShows(ran.at(-1), cx);
-      run(step.command, step.args);
+      this.command(step);
       if (!(await this.lands(step, before, cx, toggle))) {
         await this.recover(ran, step, cx, toggle);
         return;
@@ -318,7 +391,7 @@ export default class ChatToggle extends View {
       }
       for (const again of repair.steps) {
         const prior = panes();
-        run(again.command, again.args);
+        this.command(again);
         if (!(await this.lands(again, prior, cx, toggle))) {
           await this.recover(ran, again, cx, toggle);
           return false;

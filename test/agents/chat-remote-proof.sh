@@ -12,6 +12,12 @@
 # installs the mods over the running app: a `cp` first on the install's PATH presses it as the install is about to write the
 # chat toggle's mod. The pane is then turned into its chat and back five more times.
 #
+# Last, a reload cuts the toggle while it turns the second core's pane into its chat, between terminal.park and pane.split:
+# the same `cp` writes the chat toggle's manifest, waits for almost as long as the app takes to reload the mod (measured
+# first, by writing the manifest over itself), presses the toggle and holds the install until the reload is over. Up to three
+# installs move the press until the cut falls there; the one that does, or the third, is recorded with the window right after
+# the reload and after the next instance's repair. The pane is then turned into its chat and back five more times.
+#
 # The workspace: no harness mode makes one active, so the run writes the store the sidebar follows
 # (<app home>/workspaces/workspaces.json) with one workspace whose core is the machine, and chooses it in the workspace
 # popup with the pointer, after this computer's runs.
@@ -45,6 +51,8 @@
 #   - in the five idle round trips and the five after the reinstall, no line says an earlier toggle was overridden and every
 #     toggle that started has its end line before the next press
 #   - during the reinstall, the mods were written between the toggle's start and end lines
+#   - for the cut turn into the chat, the reload fell between park and split, the window showed the terminal in no pane and
+#     its tab no chat pane right after it, and the repair put the terminal back in its tab
 # Shots go to /out/chat-remote/shots, the log to /out/chat-remote/chat-remote-proof.log, the records to
 # /out/chat-remote/states.jsonl, and the app's logs, the probe's log and the installs' output beside them. Run it under
 # `dbus-run-session` (run.sh does).
@@ -78,11 +86,17 @@ HEADER_Y=77
 ROW_X=150
 ROW_Y=130
 # How many times the pane is turned into its chat and back while Claude Code is idle, after a finished turn, while a turn
-# runs, and after the reinstall.
+# runs, after the reinstall, and after the repair of a cut toggle.
 IDLE_CYCLES=5
 TURN_CYCLES=2
 WORKING_CYCLES=1
 REINSTALLED_CYCLES=5
+REPAIRED_CYCLES=5
+# How long before the measured reload the toggle is pressed to cut it, in ms: time for the app to hear the command and
+# run the park, and less than the park takes to show, which the toggle waits for before it splits.
+CUT_MARGIN_MS=70
+# How long the install is held after that press, so no later write of it moves the reload or reloads the mod again.
+CUT_HOLD_S=2
 # A toggle must land within this many milliseconds; one that has not landed after LAND_WAIT_S seconds is recorded as lost.
 LAND_LIMIT_MS=5000
 LAND_WAIT_S=20
@@ -520,9 +534,9 @@ const [file, place, phases, kind, expected, limit] = process.argv.slice(2);
 const wanted = phases.split(",");
 const placeRows = readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)).filter((r) => r.place === place);
 const rows = placeRows.filter((r) => wanted.includes(r.phase));
-// The states whose terminal has to show nowhere as Unplaced and keep its card: parked behind its chat, and the state a
-// toggle pressed during the reinstall left, whatever it is.
-const heldRows = rows.filter((r) => r.parked || r.phase === "install-inflight");
+// The states whose terminal has to show nowhere as Unplaced and keep its card: parked behind its chat, and the states a
+// toggle pressed during the reinstall and a cut toggle's repair left, whatever they are.
+const heldRows = rows.filter((r) => r.parked || r.phase === "install-inflight" || r.phase === "on-cut");
 const PLACES = { "this-computer": "this computer", "second-core": "second core" };
 const PHASES = {
   idle: "idle",
@@ -531,6 +545,8 @@ const PHASES = {
   "install-open": "before the reinstall",
   "install-inflight": "pressed during the reinstall",
   reinstalled: "after the reinstall",
+  "on-cut": "cut while it turns into its chat",
+  repaired: "after the repair",
 };
 const where = `${PLACES[place] ?? place}, ${wanted.map((p) => PHASES[p] ?? p).join(" and ")}`;
 const short = (value) => JSON.stringify(value);
@@ -545,19 +561,38 @@ const OVERRIDE = /never finished|starts anyway|overrid/i;
 // A step that did not show, a toggle that gave up or threw, what it undid, and a press over a toggle that never ended.
 const FAULT = /did not land|^stopped:|^error:|^recovery:|never finished/;
 
-// The toggle a record's press started: the first start line written from the press on, and the lines of its number up to the
-// next start of that number (a mod loaded again counts its toggles from 1).
+// The toggle a record's press started: the first start line written from the press on, or the first of those `picks` takes,
+// and the lines of its number up to the next start of that number (a mod loaded again counts its toggles from 1).
 const allLines = placeRows.flatMap((r) => r.toggle_lines).flatMap((line) => {
   const m = TOGGLE_LINE.exec(line);
   return m === null ? [] : [{ at: Date.parse(m[1]), n: m[2], message: m[3] }];
 }).sort((a, b) => a.at - b.at);
-function toggleOf(r) {
+function toggleOf(r, picks = () => true) {
   const next = placeRows[placeRows.indexOf(r) + 1]?.pressed_at ?? Infinity;
-  const start = allLines.find((l) => l.message.startsWith("started") && l.at >= r.pressed_at - 50 && l.at < next);
+  const start = allLines.find((l) => l.message.startsWith("started") && picks(l.message) && l.at >= r.pressed_at - 50 && l.at < next);
   if (start === undefined) return undefined;
   const again = allLines.find((l) => l.n === start.n && l.message.startsWith("started") && l.at > start.at);
   const lines = allLines.filter((l) => l.n === start.n && l.at >= start.at && l.at < (again?.at ?? Infinity));
   return { n: start.n, start, lines, end: lines.find((l) => l.message.startsWith("ended after")) };
+}
+
+// The steps a toggle's start line names with fewer `landed` lines than it names them.
+function unlanded(toggle) {
+  const named = /steps (.*)$/.exec(toggle.start.message)?.[1].split(", ") ?? [];
+  const shown = toggle.lines.flatMap((l) => /^(\S+) landed after /.exec(l.message)?.[1] ?? []);
+  const count = (list, name) => list.filter((item) => item === name).length;
+  if (named.length === 0) return [`#${toggle.n} names no step`];
+  return [...new Set(named)]
+    .filter((name) => count(shown, name) < count(named, name))
+    .map((name) => `#${toggle.n} names ${name} ${count(named, name)} time(s) and logs it landed ${count(shown, name)}`);
+}
+
+// What is wrong with a toggle's log: a fault line, a named step with no landed line, or no end line.
+function logFaults(toggle) {
+  const wrong = toggle.lines.filter((l) => FAULT.test(l.message)).map((l) => `#${l.n} ${l.message}`);
+  wrong.push(...unlanded(toggle));
+  if (toggle.end === undefined) wrong.push(`#${toggle.n} has no end line`);
+  return wrong;
 }
 
 // What is wrong with a record's toggle; nothing when it showed in time and its log starts it, lands every step and ends it.
@@ -567,9 +602,30 @@ function faults(r) {
   else if (r.toggle_ms > Number(limit)) wrong.push(`showed after ${r.toggle_ms} ms`);
   const toggle = toggleOf(r);
   if (toggle === undefined) return [...wrong, "no start line for this press"];
-  wrong.push(...toggle.lines.filter((l) => FAULT.test(l.message)).map((l) => `#${l.n} ${l.message}`));
-  if (toggle.end === undefined) wrong.push(`#${toggle.n} has no end line`);
+  return [...wrong, ...logFaults(toggle)];
+}
+
+const repairSaid = (r) => r.toggle_lines.some((l) => l.includes(`chat-toggle: repair: terminal ${r.terminal} `));
+const chatPaneStands = (r) => r.panes_of_tab.includes("chat-view");
+
+// What keeps a record from showing a reload that cut the toggle after its park and before its split: the next instance says
+// it repairs the terminal only when it found it in no pane and in no chat pane of the toggle's.
+function cutFaults(r) {
+  const wrong = [];
+  if (!repairSaid(r)) wrong.push("no repair line names the terminal");
+  if (r.toggle_lines.some((l) => l.includes(" pane.split landed "))) wrong.push("the split landed before the cut");
+  if (chatPaneStands(r)) wrong.push("the tab holds a chat pane, so the split ran");
   return wrong;
+}
+
+// What is wrong with the window and the log a repair left.
+function repairFaults(r) {
+  const wrong = [];
+  if (!r.panes_of_tab.includes(r.terminal)) wrong.push("no pane of its tab shows the terminal");
+  if (chatPaneStands(r)) wrong.push("the tab holds a chat pane");
+  const repair = toggleOf(r, (message) => message.includes("terminal.keep") && !message.includes("terminal.park"));
+  if (repair === undefined) return [...wrong, "no toggle of a repair started"];
+  return [...wrong, ...logFaults(repair)];
 }
 
 // verdict <text>, <records that broke it>, <how one breaks it>, <how many records the run should have>, <the records judged>
@@ -661,6 +717,15 @@ if (kind === "overrides" || kind === "lock-released") {
 } else if (kind === "working") {
   verdict("the terminal reports working", rows.filter((r) => r.terminal_row?.status !== "working"),
     (r) => `terminals() row ${short(r.terminal_row)}`, wantedCount, rows);
+} else if (kind === "cut") {
+  verdict("the reload cut the toggle after terminal.park and before pane.split", rows.filter((r) => cutFaults(r).length > 0),
+    (r) => `attempt ${r.attempt}: ${cutFaults(r).join(", ")}; panes of the tab ${short(r.panes_of_tab)}; toggle log: ${toggleLog(r)}`, wantedCount, rows);
+} else if (kind === "parked") {
+  verdict("right after the reload the window showed the terminal in no pane and its tab no chat pane", rows.filter((r) => r.after_reload === null),
+    (r) => `attempt ${r.attempt}: no record of the window from the reload on shows that; toggle log: ${toggleLog(r)}`, wantedCount, rows);
+} else if (kind === "repaired") {
+  verdict("the repair put the terminal back in its tab with no chat pane, landing every step and ending", rows.filter((r) => repairFaults(r).length > 0),
+    (r) => `attempt ${r.attempt}: ${repairFaults(r).join(", ")}; panes of the tab ${short(r.panes_of_tab)}; toggle log: ${toggleLog(r)}`, wantedCount, rows);
 } else if (kind === "in-flight") {
   const during = (r) => {
     const toggle = toggleOf(r);
@@ -763,6 +828,8 @@ tar -C /repo --exclude=./.git --exclude=./.claude --exclude=./node_modules --exc
 ln -s /repo/node_modules "$COPY/node_modules"
 : > "$PROBE_LOG"
 install_pane_probe "$HERDR_APP_HOME"
+# The probe looks more often here: after a cut toggle the window holds the state to record only until the repair lands.
+sed -i 's/cx\.timer\.every(300,/cx.timer.every(100,/' "$HERDR_APP_HOME/mods/pane-probe/main.js"
 sh "$COPY/bin/install" --without editor "$HERDR_APP_HOME" > "$OUT/install.log" 2>&1 || { tail -20 "$OUT/install.log" >&2; harness_fails "the agents plugin did not build or install"; }
 app_do layout.switch '{"name":"Workspaces"}' > /dev/null
 wait_for "the Workspaces layout with the chat" 30 status_is 's.layout === "Workspaces" && s.errors.length === 0' || { $H status >&2; harness_fails "the layout did not load"; }
@@ -1027,8 +1094,10 @@ check_machine_working() {
 unit "the second core: the facts of each state while a turn runs" --needs "the second core: Claude Code starts idle in a tab with a second pane" check_machine_working
 
 # --- The mods installed again over the running app while a toggle runs on the second core.
-# A cp first on the install's PATH: as the install is about to write the chat toggle's mod it presses the toggle, waits
-# PRESS_LEAD_S seconds for the toggle to start its steps, notes the time and copies.
+# A cp first on the install's PATH. With $PRESS_DIR/armed, as the install is about to write the chat toggle's mod it presses
+# the toggle, waits PRESS_LEAD_S seconds for the toggle to start its steps, notes the time and copies. With $PRESS_DIR/cut,
+# it writes the mod's manifest, the last of its files, notes the time, waits PRESS_LEAD_S seconds, presses the toggle and
+# holds the install PRESS_HOLD_S seconds more.
 write_cp_shim() {
   mkdir -p "$SCRATCH/shim"
   cat > "$SCRATCH/shim/cp" <<'SHIM'
@@ -1042,6 +1111,16 @@ case $last in
       "$APP" do chat.toggle > /dev/null
       sleep "$PRESS_LEAD_S"
       date +%s%3N > "$PRESS_DIR/write_at"
+    fi
+    if [ -e "$PRESS_DIR/cut" ] && [ "${1##*/}" = mod.json ]; then
+      rm "$PRESS_DIR/cut"
+      /bin/cp "$@" || exit
+      date +%s%3N > "$PRESS_DIR/write_at"
+      sleep "$PRESS_LEAD_S"
+      date +%s%3N > "$PRESS_DIR/pressed_at"
+      "$APP" do chat.toggle > /dev/null
+      sleep "$PRESS_HOLD_S"
+      exit 0
     fi ;;
 esac
 exec /bin/cp "$@"
@@ -1138,6 +1217,152 @@ check_reinstall() {
   judge second-core reinstalled lock-released "$REINSTALLED_CYCLES"
 }
 unit "the second core: the facts of the toggle pressed during the reinstall and of each state after it" --needs "the second core: Claude Code starts idle in a tab with a second pane" check_reinstall
+
+# --- A reload that cuts the toggle while it turns the second core's pane into its chat.
+# reload_after <since, ms>: the time, in ms, of the app's first warning from then on that a reload stranded script tasks, within
+# three seconds; empty when there is none.
+reload_after() {
+  app_log_between "$1" $(($1 + 3000)) | node -e '
+    const line = JSON.parse(require("fs").readFileSync(0, "utf8")).find((l) => l.includes("a reload stranded script tasks"));
+    if (line !== undefined) console.log(Date.parse(line.split(" ")[0]));
+  '
+}
+
+# reload_delay_ms: how long after the chat toggle's manifest is written the app reloads the mod: the middle one of three
+# writes of the same bytes over it; empty when no write was followed by a warning. Each delay is printed to stderr.
+reload_delay_ms() {
+  local mod=$HERDR_APP_HOME/mods/chat/mod.json copy=$SCRATCH/mod.json since at delays=""
+  for _ in 1 2 3; do
+    /bin/cp "$mod" "$copy"
+    since=$(now_ms)
+    /bin/cp "$copy" "$mod"
+    sleep 3
+    at=$(reload_after "$since")
+    echo "cut: the manifest written at $since, the reload's warning at ${at:-never}" >&2
+    [ -z "$at" ] || delays="$delays $((at - since))"
+  done
+  node -p 'const d = process.argv[1].trim().split(/\s+/).filter(Boolean).map(Number).sort((a, b) => a - b); d.length === 0 ? "" : d[Math.floor(d.length / 2)]' "$delays"
+}
+
+# toggle_log_since <ms>: the `chat-toggle:` lines written from then on.
+toggle_log_since() {
+  toggle_log | node -e '
+    const since = Number(process.argv[1]) - 50;
+    const lines = require("fs").readFileSync(0, "utf8").split("\n").filter((l) => Date.parse(l.split(" ")[0]) >= since);
+    console.log(lines.sort().join("\n"));
+  ' "$1"
+}
+
+# parked_state <tab> <terminal> <since, ms>: the first record of the window from then on in which no pane shows the terminal
+# and its tab holds no chat pane, as {at, panes}; null when there is none.
+parked_state() {
+  grep '"what":"state"' "$PROBE_LOG" | node -e '
+    const [tab, terminal, since] = process.argv.slice(1);
+    const found = require("fs").readFileSync(0, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((d) =>
+      d.at >= Number(since) && !d.panes.some((p) => p.terminal === terminal) && !d.panes.some((p) => p.tab === tab && p.mod === "chat-view"));
+    console.log(JSON.stringify(found === undefined ? null : { at: found.at, panes: found.panes.filter((p) => p.tab === tab).map((p) => p.mod ?? p.terminal) }));
+  ' "$1" "$2" "$3"
+}
+
+# cut_outcome <pressed, ms> <reload, ms or empty>: what the press of a cut attempt came to:
+#   cut          the next instance repaired the terminal and the tab holds no chat pane
+#   unrepaired   the terminal is in no pane, the tab holds no chat pane and no repair was logged
+#   split-ran    a repair was logged, but the split had already been run, so its chat pane stands too
+#   before-park  the terminal kept its pane: the reload came before the park
+#   late         the turn into the chat started after the reload, so the next instance ran it whole
+#   early        the pane turned into its chat before the reload
+cut_outcome() {
+  local lines times
+  lines=$(toggle_log_since "$1")
+  if grep -qF "chat-toggle: repair: terminal $MACHINE_TERM " <<< "$lines"; then
+    if [ -n "$(chat_panes_in "$MACHINE_TAB")" ]; then echo split-ran; else echo cut; fi
+    return 0
+  fi
+  if [ -n "$(pane_of "$MACHINE_TERM")" ]; then echo before-park; return 0; fi
+  if [ -z "$(chat_panes_in "$MACHINE_TAB")" ]; then echo unrepaired; return 0; fi
+  times=$(toggle_times "$1")
+  if [ -n "$2" ] && [ "${times% *}" -ge "$2" ]; then echo late; else echo early; fi
+}
+
+# press_to_cut <attempt> <lead seconds>: the install run over the running app with the toggle pressed that long after the
+# chat toggle's manifest is written, the Claude Code pane focused. Sets PRESSED_AT, WRITE_AT and RELOAD_AT (empty when the
+# app warned of no reload).
+press_to_cut() {
+  local attempt=$1 lead=$2 pane dir=$SCRATCH/cut-$1
+  new_toggle_lines
+  app_do tab.select "{\"id\":\"$MACHINE_TAB\"}" > /dev/null
+  pane=$(pane_of "$MACHINE_TERM")
+  [ -n "$pane" ] || { echo "no pane shows $MACHINE_TERM to turn into its chat: $(probe_now 'JSON.stringify(d.panes)')" >&2; return 1; }
+  app_do pane.focus "{\"pane\":\"$pane\"}" > /dev/null
+  sleep 0.5
+  mkdir -p "$dir"
+  : > "$dir/cut"
+  PATH="$SCRATCH/shim:$PATH" PRESS_DIR=$dir APP=$H PRESS_LEAD_S=$lead PRESS_HOLD_S=$CUT_HOLD_S sh "$COPY/bin/install" --without editor "$HERDR_APP_HOME" > "$OUT/install-cut-$attempt.log" 2>&1 || { tail -20 "$OUT/install-cut-$attempt.log" >&2; harness_fails "bin/install failed over the running app"; }
+  [ -s "$dir/pressed_at" ] || { echo "the install never wrote the chat toggle's manifest through cp, so the toggle was not pressed" >&2; return 1; }
+  PRESSED_AT=$(cat "$dir/pressed_at")
+  WRITE_AT=$(cat "$dir/write_at")
+  wait_for "the app to load the layout again" 60 status_is 's.layout === "Workspaces" && s.errors.length === 0' || echo "note: the layout shows errors after the install: $($H status | tr '\n' ' ' | cut -c1-400)" >&2
+  sleep 4
+  RELOAD_AT=$(reload_after "$WRITE_AT")
+}
+
+# Cuts the turn into the chat, records the window it left, and turns the pane into its chat and back five times more.
+cut_while_turning_on() {
+  local attempt delay lead_ms outcome="" step pane extra
+  write_cp_shim
+  [ -z "$(chat_panes_in "$MACHINE_TAB")" ] || toggle_to back "$MACHINE_TAB" "$MACHINE_TERM"
+  delay=$(reload_delay_ms)
+  echo "cut: the app reloads the chat mod ${delay:-an unmeasured number of} ms after its manifest is written"
+  lead_ms=$((${delay:-450} - CUT_MARGIN_MS))
+  for attempt in 1 2 3; do
+    [ "$lead_ms" -ge 0 ] || lead_ms=0
+    press_to_cut "$attempt" "$(node -p '(Number(process.argv[1]) / 1000).toFixed(3)' "$lead_ms")"
+    outcome=$(cut_outcome "$PRESSED_AT" "$RELOAD_AT")
+    echo "cut: attempt $attempt, pressed $lead_ms ms after the write at $WRITE_AT (at $PRESSED_AT), reload's warning at ${RELOAD_AT:-never}: $outcome"
+    echo "cut: app.log from the press: $(app_log_between $((PRESSED_AT - 100)) $((PRESSED_AT + 2000)))"
+    echo "cut: chat-toggle lines from the press: $(toggle_log_since "$PRESSED_AT" | tr '\n' '|')"
+    case $outcome in
+      cut | unrepaired) break ;;
+      split-ran | early) step=60 ;;
+      late | before-park) step=-60 ;;
+    esac
+    [ "$attempt" -lt 3 ] || break
+    lead_ms=$((lead_ms + step))
+    if [ "$outcome" = split-ran ]; then
+      pane=$(chat_panes_in "$MACHINE_TAB")
+      app_do pane.close "{\"pane\":\"${pane%% *}\"}" > /dev/null
+      sleep 1
+    elif [ -n "$(chat_panes_in "$MACHINE_TAB")" ]; then
+      toggle_to back "$MACHINE_TAB" "$MACHINE_TERM"
+    fi
+  done
+  extra=$(node -e 'const [attempt, lead, outcome, writeAt, reloadAt, state, appLog] = process.argv.slice(1); console.log(JSON.stringify({ attempt: Number(attempt), lead_ms: Number(lead), outcome, write_at: Number(writeAt), reload_at: reloadAt === "" ? null : Number(reloadAt), after_reload: JSON.parse(state), app_log: JSON.parse(appLog) }))' \
+    "$attempt" "$lead_ms" "$outcome" "$WRITE_AT" "$RELOAD_AT" "$(parked_state "$MACHINE_TAB" "$MACHINE_TERM" "${RELOAD_AT:-$((WRITE_AT + ${delay:-450}))}")" "$(app_log_between $((PRESSED_AT - 100)) $((PRESSED_AT + 2000)))")
+  record_state second-core on-cut "cut while turning into its chat, after the repair" "$MACHINE_TAB" "$MACHINE_TERM" no 0 no "$PRESSED_AT" "$extra"
+  # The record holds what the cut left; the round trips start from the terminal in its pane. A chat pane whose split ran
+  # before the cut is one the toggle does not know, so only closing it takes it away.
+  pane=$(chat_panes_in "$MACHINE_TAB")
+  if [ "$outcome" = split-ran ]; then
+    app_do pane.close "{\"pane\":\"${pane%% *}\"}" > /dev/null
+    sleep 1
+  elif [ -n "$pane" ]; then
+    toggle_to back "$MACHINE_TAB" "$MACHINE_TERM"
+  fi
+  run_cycles second-core repaired "$REPAIRED_CYCLES" "$MACHINE_TAB" "$MACHINE_TERM"
+  return 0
+}
+unit "the second core: a reload cuts the toggle while it turns the pane into its chat, then the pane is turned into its chat and back five times" --needs "the second core: Claude Code starts idle in a tab with a second pane" cut_while_turning_on
+
+check_cut() {
+  local kind
+  for kind in cut parked repaired unplaced-rule unplaced-drawn card card-drawn; do
+    judge second-core on-cut "$kind" 1
+  done
+  judge_phase second-core repaired "$REPAIRED_CYCLES" $((REPAIRED_CYCLES * 2))
+  judge second-core repaired overrides "$REPAIRED_CYCLES"
+  judge second-core repaired lock-released "$REPAIRED_CYCLES"
+}
+unit "the second core: the facts of the cut toggle, its repair and each state after it" --needs "the second core: Claude Code starts idle in a tab with a second pane" check_cut
 
 echo "chat-remote proof: done"
 report_end

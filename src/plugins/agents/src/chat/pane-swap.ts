@@ -63,7 +63,7 @@ const focusedRow = (focus: FocusRow | undefined, panes: readonly PaneRow[]): Pan
  * @returns {{ pane: string; first: boolean } | undefined} That pane, and whether the pane that goes is the first of its
  *   tab; undefined when it is alone in its tab.
  */
-function heir(row: PaneRow, panes: readonly PaneRow[]): { pane: string; first: boolean } | undefined {
+export function heir(row: PaneRow, panes: readonly PaneRow[]): { pane: string; first: boolean } | undefined {
   const tab = panes.filter((other) => other.tab === row.tab);
   const at = tab.findIndex((other) => other.pane === row.pane);
   const before = tab[at - 1];
@@ -228,6 +228,21 @@ export function resolve(
   if (!("swapLeft" in planned)) return planned;
   const moved = panes.find((row) => row.mod === CHAT_MOD && chats.get(row.pane) === planned.terminal);
   return moved === undefined ? undefined : { command: "pane.swap", args: { pane: moved.pane, direction: "left" } };
+}
+
+/**
+ * The terminals a decision's steps are about.
+ *
+ * @param {readonly (Step | PendingSwap)[]} steps - The commands the decision gave.
+ * @returns {readonly string[]} Each terminal a step names, once, in the order first named.
+ */
+export function terminalsOf(steps: readonly (Step | PendingSwap)[]): readonly string[] {
+  const named = steps.flatMap((step) => {
+    if ("swapLeft" in step) return [step.terminal];
+    if (step.command === "pane.split") return [step.args.props.terminal];
+    return step.command === "terminal.park" || step.command === "terminal.keep" ? [step.args.terminal] : [];
+  });
+  return [...new Set(named)];
 }
 
 /** How many times a keep that landed beside the wrong pane is put right before the toggle stops. */

@@ -73,7 +73,8 @@
 # `chat-remote` starts Claude Code on the fake server idle in a Herdr tab with a second pane, on this computer and on a second
 # herdr-core reached as another machine (`hc machine add --via`), turns its pane into its chat and back five times with
 # chat.toggle, then twice more after one finished turn, and on the second core installs the mods again over the running app
-# with a chat pane open and turns the pane back and on again. After each toggle it records the shared chat.panes pairs, the
+# with a chat pane open and turns the pane back and on again, and last has such a reinstall cut a toggle between the park and
+# the split, so the next instance has to give the terminal its pane back. After each toggle it records the shared chat.panes pairs, the
 # terminal's terminals() row, agents(), the sidebar's agent card, whether an Unplaced row names the terminal (the sidebar's
 # rule over the window's data, and a shot of the drawn sidebar), the toggle's `chat-toggle:` log lines and the time the toggle
 # took to land, and checks that no Unplaced row names it, that it keeps its card and that each toggle lands within 5 s, with

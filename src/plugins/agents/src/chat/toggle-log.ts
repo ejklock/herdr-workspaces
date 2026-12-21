@@ -1,24 +1,9 @@
 // The lines the chat toggle writes to the app's `chat-toggle.log`, one pure function per kind of line, so what a toggle leaves
 // behind when it stops is readable without the app. Every line is one line of text.
-import type { PendingSwap, Step } from "./pane-swap.ts";
+import { terminalsOf, type PendingSwap, type Step } from "./pane-swap.ts";
 
 /** The longest a line that carries an error's message may be, in characters. */
 const MAX_ERROR_LINE = 300;
-
-/**
- * The terminal a decision's steps are about: the first step that names one.
- *
- * @param {readonly (Step | PendingSwap)[]} steps - The commands the decision gave.
- * @returns {string | undefined} The terminal; undefined when no step names one.
- */
-function terminalOf(steps: readonly (Step | PendingSwap)[]): string | undefined {
-  for (const step of steps) {
-    if ("swapLeft" in step) return step.terminal;
-    if (step.command === "pane.split") return step.args.props.terminal;
-    if (step.command === "terminal.park" || step.command === "terminal.keep") return step.args.terminal;
-  }
-  return undefined;
-}
 
 /**
  * Puts text on one line.
@@ -53,7 +38,7 @@ const messageOf = (error: unknown): string => oneLine(error instanceof Error ? e
  */
 export function startLine(steps: readonly (Step | PendingSwap)[]): string {
   const names = steps.map((step) => ("swapLeft" in step ? "pane.swap" : step.command)).join(", ");
-  const terminal = terminalOf(steps);
+  const [terminal] = terminalsOf(steps);
   return terminal === undefined ? `started: steps ${names}` : `started: terminal ${terminal}; steps ${names}`;
 }
 
@@ -86,6 +71,18 @@ export const notLandedLine = (step: Step, limitMs: number): string =>
 export function recoveryLine(undone: number, restored: boolean): string {
   if (undone === 0) return "recovery: nothing to undo";
   return restored ? "recovery: the terminal was put back in the tab" : "recovery: the terminal has no pane yet";
+}
+
+/**
+ * The line the repair of a terminal an earlier toggle left parked writes.
+ *
+ * @param {string} terminal - The terminal, as its address is written.
+ * @param {readonly Step[]} steps - The commands the repair runs, in order.
+ * @returns {string} The terminal and the names of the commands, on one line.
+ */
+export function repairLine(terminal: string, steps: readonly Step[]): string {
+  const names = steps.map((step) => step.command).join(", ");
+  return oneLine(`repair: terminal ${terminal} had no pane and no chat pane; runs ${names}`);
 }
 
 /**

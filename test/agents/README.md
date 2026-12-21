@@ -898,6 +898,16 @@ mods over the running app: a `cp` first on the install's `PATH` presses it as th
 mod. Up to three reinstalls move the press against that write until it falls between the toggle's start and end lines. The
 pane is then turned into its chat and back five more times.
 
+Last, a reload cuts the toggle while it turns the second core's pane into its chat, between `terminal.park` and
+`pane.split`. The app reloads a mod some hundreds of milliseconds after its files are written, longer than a whole
+toggle, so the run first measures that delay (it writes the chat mod's manifest over itself three times and reads the
+app's warning of stranded script tasks) and then has the `cp` shim write the manifest, the last of the mod's files, wait
+the delay less 70 ms, press the toggle and hold the install for 2 s, so no later write moves the reload. Up to three
+installs move the press by 60 ms until the next instance of the chat mod repairs the terminal and no chat pane stands.
+The one that does, or the third, is recorded with the first state of the window from the reload on that shows the terminal
+in no pane and no chat pane, and the state after the repair. The pane is then turned into its chat and back five more
+times. The probe mod looks every 100 ms in this mode.
+
 After each toggle, once it has ended in its log (or 20 s passed) and the probe has logged the window, the run writes one
 record to `$AGENTS_OUT/chat-remote/states.jsonl` and prints it: the active workspace, the shared `chat.panes` pairs, the
 terminal's `terminals()` row (address as written, `status`, `state`, labels) and any other row with the same terminal id,
@@ -925,10 +935,11 @@ itself) fails its check.
 |---|---|
 | no Unplaced row names the terminal | the rule and the shots name none of the states where the pane is turned into its chat, nor the one the toggle pressed during the reinstall leaves |
 | the terminal keeps its agent card | in those same states the sidebar's rule lists it once (on its chat pane while parked) and the shot holds the card's pixels |
-| each toggle shows within 5 s | the panes show it in time, and its log lines start it, land every step and end it, with no override |
+| each toggle shows within 5 s | the panes show it in time, and its log lines start it, hold one `landed` line for each step the start line names and end it, with no override |
 | while a turn runs | the terminal reports `working` in both states |
 | in the five idle round trips and the five after the reinstall | no `chat-toggle:` line says an earlier toggle was overridden, and every toggle that started has its end line before the next press |
 | the toggle pressed during the reinstall | the install wrote the chat toggle's mod between the toggle's start and end lines |
+| the cut toggle | the next instance logs a `repair:` line, no split landed and the tab holds no chat pane; from the reload on the window showed the terminal in no pane and no chat pane; after the repair it is back in its tab, the repair lands every step and ends, no Unplaced row names it and it keeps its card |
 
 Shots, the log (`chat-remote-proof.log`), the records, the app's logs (`app-logs/`), the probe's log and the installs' output go
 to `$AGENTS_OUT/chat-remote`. Run it with `sem --id se-heavy -j 1 --fg sh test/agents/run.sh chat-remote`.

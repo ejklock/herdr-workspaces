@@ -8,6 +8,7 @@ import {
   notLandedLine,
   overrideLine,
   recoveryLine,
+  repairLine,
   startLine,
   stoppedLine,
 } from "../../src/chat/toggle-log.ts";
@@ -70,6 +71,25 @@ describe("the line the recovery writes", () => {
 
   it("says nothing was undone when the recovery has no step", () => {
     assert.equal(recoveryLine(0, true), "recovery: nothing to undo");
+  });
+});
+
+describe("the line a repair writes", () => {
+  const focus: Step = { command: "pane.focus", args: { pane: "p2" } };
+  const keep: Step = { command: "terminal.keep", args: { terminal: "dev/t5", place: "right" } };
+
+  it("names the terminal whole, its machine included, and what it runs", () => {
+    assert.equal(
+      repairLine("dev/t5", [focus, keep]),
+      "repair: terminal dev/t5 had no pane and no chat pane; runs pane.focus, terminal.keep",
+    );
+  });
+
+  it("stays on one line", () => {
+    assert.equal(
+      repairLine("dev/t5\nx", [keep]),
+      "repair: terminal dev/t5 x had no pane and no chat pane; runs terminal.keep",
+    );
   });
 });
 
