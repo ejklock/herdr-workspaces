@@ -350,9 +350,9 @@ describe("what Enter runs", () => {
 
   it("never stops the agent: an empty draft while it works runs nothing", async () => {
     const { composer, calls } = setup();
-    await composer.submit("t1", composer.draft("t1"), "send", "working", BANG);
+    await composer.submit("t1", composer.draft("t1"), "stop", "working", BANG);
     composer.edit("t1", "  \n ");
-    await composer.submit("t1", composer.draft("t1"), "send", "working", BANG);
+    await composer.submit("t1", composer.draft("t1"), "stop", "working", BANG);
     assert.deepEqual(calls, []);
   });
 

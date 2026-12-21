@@ -242,6 +242,58 @@ describe("a press of the Stop button", () => {
     assert.deepEqual(interrupts(), [["interrupt", chat.terminal]]);
     assert.deepEqual(sends(), []);
   });
+
+  it("stops the turn once for two clicks, the second after the first stop was answered and before the status changed", async () => {
+    const chat = await chatIn("steer");
+    click(chat, "Stop");
+    await drawnUntil(chat.view, chat.cx, () => interrupts().length > 0);
+    await settled(chat);
+    click(chat, "Stop");
+    await settled(chat);
+    assert.deepEqual(interrupts(), [["interrupt", chat.terminal]]);
+    assert.deepEqual(sends(), []);
+  });
+
+  it("stops the turn once for two clicks of the Stop button as drawn before the first, the second after the first stop was answered", async () => {
+    const chat = await chatIn("steer");
+    const stop = drawnButton(chat, "Stop");
+    stop();
+    await drawnUntil(chat.view, chat.cx, () => interrupts().length > 0);
+    await settled(chat);
+    stop();
+    await settled(chat);
+    assert.deepEqual(interrupts(), [["interrupt", chat.terminal]]);
+  });
+
+  it("stops the turn again once the agent went idle and works again", async () => {
+    const chat = await chatIn("steer");
+    click(chat, "Stop");
+    await drawnUntil(chat.view, chat.cx, () => interrupts().length > 0);
+    // The look at the agents runs on the chat's own timer, so each status is held for several of its turns.
+    listTerminals([chat.terminal], "idle");
+    await drawnUntil(chat.view, chat.cx, () => false, 40);
+    listTerminals([chat.terminal], "working");
+    await drawnUntil(chat.view, chat.cx, () => false, 40);
+    click(chat, "Stop");
+    await drawnUntil(chat.view, chat.cx, () => interrupts().length > 1);
+    assert.deepEqual(interrupts(), [
+      ["interrupt", chat.terminal],
+      ["interrupt", chat.terminal],
+    ]);
+  });
+});
+
+describe("Enter while the card shows Stop", () => {
+  it("stops nothing when the draft is empty and the agent works", async () => {
+    const chat = await chatIn("steer");
+    assert.ok(works(drawn(chat.view, chat.cx), "Stop"));
+    enter(chat);
+    await settled(chat);
+    enterWithModifier(chat);
+    await settled(chat);
+    assert.deepEqual(interrupts(), []);
+    assert.deepEqual(sends(), []);
+  });
 });
 
 describe("a second press while the first send has not answered", () => {

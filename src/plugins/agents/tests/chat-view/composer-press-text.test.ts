@@ -278,6 +278,110 @@ describe("a press of the button the card no longer shows", () => {
   }
 });
 
+describe("Enter while the card shows Stop", () => {
+  for (const producer of ["submit", "submitOther"] as const) {
+    it(`${producer} carrying Stop stops nothing while the agent works and the draft is empty`, async () => {
+      const made = setup();
+      assert.equal(made.composer.card("t1", "working").button, "stop");
+      const before = made.announced.count;
+      await made.composer[producer]("t1", "", "stop", "working", BANG);
+      assert.deepEqual(made.calls, []);
+      assert.equal(made.announced.count, before + 1);
+    });
+  }
+});
+
+describe("the Stop button pressed more than once", () => {
+  it("stops the turn once for one press", async () => {
+    const made = setup();
+    await stopped(made, "", "working");
+    assert.deepEqual(interruptsOf(made.calls), [["interrupt", "t1"]]);
+  });
+
+  it("stops the turn once for two presses while the first stop is in flight", async () => {
+    const made = setup();
+    const release = made.hold();
+    const first = stopped(made, "", "working");
+    await stopped(made, "", "working");
+    release();
+    await first;
+    assert.deepEqual(interruptsOf(made.calls), [["interrupt", "t1"]]);
+  });
+
+  it("stops the turn once for two presses when the first stop was answered and the agent still works", async () => {
+    const made = setup();
+    await stopped(made, "", "working");
+    await stopped(made, "", "working");
+    assert.deepEqual(interruptsOf(made.calls), [["interrupt", "t1"]]);
+  });
+
+  it("announces the store's change for the press it refuses", async () => {
+    const made = setup();
+    await stopped(made, "", "working");
+    const before = made.announced.count;
+    await stopped(made, "", "working");
+    assert.equal(made.announced.count, before + 1);
+  });
+
+  it("stops the turn again once the agent was seen idle and works again", async () => {
+    const made = setup();
+    await stopped(made, "", "working");
+    await made.composer.observe("t1", "working");
+    await made.composer.observe("t1", "idle");
+    await made.composer.observe("t1", "working");
+    await stopped(made, "", "working");
+    assert.deepEqual(interruptsOf(made.calls), [
+      ["interrupt", "t1"],
+      ["interrupt", "t1"],
+    ]);
+  });
+
+  it("stops the turn again after a stop that failed", async () => {
+    const made = setup();
+    made.answers.next = async () => REFUSED;
+    await stopped(made, "", "working");
+    made.answers.next = async () => OK;
+    await stopped(made, "", "working");
+    assert.deepEqual(interruptsOf(made.calls), [
+      ["interrupt", "t1"],
+      ["interrupt", "t1"],
+    ]);
+  });
+
+  it("asks for a look at the agents while a stop waits for the status to change, and no longer once it changed", async () => {
+    const made = setup();
+    assert.equal(made.composer.busy(), false);
+    await stopped(made, "", "working");
+    assert.equal(made.composer.busy(), true);
+    await made.composer.observe("t1", "working");
+    assert.equal(made.composer.busy(), true);
+    await made.composer.observe("t1", "idle");
+    assert.equal(made.composer.busy(), false);
+  });
+
+  it("stops the turn again for a terminal that closed and came back", async () => {
+    const made = setup();
+    await stopped(made, "", "working");
+    made.composer.forgetClosed(new Set(["t2"]));
+    assert.equal(made.composer.busy(), false);
+    await stopped(made, "", "working");
+    assert.deepEqual(interruptsOf(made.calls), [
+      ["interrupt", "t1"],
+      ["interrupt", "t1"],
+    ]);
+  });
+
+  it("keeps the stop of one terminal from refusing the stop of another", async () => {
+    const made = setup();
+    await stopped(made, "", "working");
+    await made.composer.press("t2", "", "stop", "working", BANG);
+    assert.deepEqual(interruptsOf(made.calls), [
+      ["interrupt", "t1"],
+      ["interrupt", "t2"],
+    ]);
+  });
+});
+
 describe("a press the store refuses", () => {
   for (const producer of PRODUCERS) {
     it(`${producer} of a text that is not the draft announces the store's change`, async () => {

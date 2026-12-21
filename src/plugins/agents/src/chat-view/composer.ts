@@ -377,6 +377,8 @@ export class Composer {
   private readonly inFlight = new Map<string, Flight>();
   /** The ids of the queued messages whose send may have landed, which no look sends again. */
   private readonly unconfirmed = new Set<number>();
+  /** The terminals whose Stop button was answered with success and whose agent has not been seen to leave work since. */
+  private readonly stopped = new Set<string>();
   private readonly awaiting = new PendingMessages();
   private readonly queue = new MessageQueue();
 
@@ -528,6 +530,7 @@ export class Composer {
       this.entry(terminal).turnRunning = true;
       return;
     }
+    this.stopped.delete(terminal);
     const entry = this.entries.get(terminal);
     if (entry === undefined || (status !== "idle" && status !== "done") || this.inFlight.has(terminal)) return;
     try {
@@ -578,12 +581,13 @@ export class Composer {
 
   /**
    * Whether the agents need to be looked at (see `observe`): a message waits in some terminal's queue, or a send is in
-   * flight, which may put its queued message back. With neither, a look has nothing to do.
+   * flight, which may put its queued message back, or a Stop succeeded and waits for the agent to be seen out of work.
+   * With none of them, a look has nothing to do.
    *
-   * @returns {boolean} True while a queued message may still have to go out.
+   * @returns {boolean} True while a queued message may still have to go out or a Stop waits for the agent's status to change.
    */
   busy(): boolean {
-    return this.queue.waiting() || this.inFlight.size > 0;
+    return this.queue.waiting() || this.inFlight.size > 0 || this.stopped.size > 0;
   }
 
   /**
@@ -634,7 +638,8 @@ export class Composer {
 
   /**
    * Presses the card's button: Stop interrupts the agent's turn, Send puts the draft and the attached files into the
-   * terminal. The press carries the text the field held and the button the card showed, and is acted on only while that
+   * terminal. A Stop that succeeded is not repeated: another Stop does nothing until the agent has been seen out of
+   * work (see `observe`), and a Stop that failed can be pressed again. The press carries the text the field held and the button the card showed, and is acted on only while that
    * text is the terminal's draft and the card shows that button: a text that was sent or queued already, typed over
    * since, or that belongs to another pane's field does nothing, and neither does a press of a button the card no
    * longer shows (a Send whose card turned into Stop, which never stops the turn). A press that does nothing for either
@@ -784,6 +789,7 @@ export class Composer {
   forgetClosed(open: ReadonlySet<string>): void {
     if (open.size === 0) return;
     for (const terminal of this.entries.keys()) if (!open.has(terminal)) this.entries.delete(terminal);
+    this.forgetClosedStops(open);
     this.awaiting.forgetClosed(open);
     this.queue.forgetClosed(open);
     const kept = new Set<number>();
@@ -815,7 +821,7 @@ export class Composer {
     }
     await this.inFlightWith(terminal, entry, () =>
       card.button === "stop"
-        ? this.stopTurn(terminal)
+        ? this.stopFromCard(terminal)
         : this.sendDraft(terminal, entry, text, card.shell ? shellPrefix : undefined, shown, policy),
     );
   }
@@ -915,9 +921,21 @@ export class Composer {
     await this.inFlightWith(terminal, this.entry(terminal), () => this.stopTurn(terminal));
   }
 
+  /** Forgets the Stop of each terminal that no longer exists, so one that comes back can be stopped. */
+  private forgetClosedStops(open: ReadonlySet<string>): void {
+    for (const terminal of this.stopped) if (!open.has(terminal)) this.stopped.delete(terminal);
+  }
+
   /** Stops the agent's turn: what Stop and Esc both run. */
   private stopTurn(terminal: string): Promise<string | undefined> {
     return this.run(["interrupt", terminal]);
+  }
+
+  /** What the Stop button runs: the stop, remembered once it succeeded so that no second Stop repeats it before the agent's status changes. */
+  private async stopFromCard(terminal: string): Promise<string | undefined> {
+    const failure = await this.stopTurn(terminal);
+    if (failure === undefined) this.stopped.add(terminal);
+    return failure;
   }
 
   /** Runs one press with the terminal marked in flight, and records its failure, if any, on the card. */
@@ -938,12 +956,13 @@ export class Composer {
   }
 
   /**
-   * Whether a press is refused: the text it carries is not the terminal's draft now, or the card does not show the button
-   * it carries. A refused press announces the store's change, so every pane's field takes the draft, whichever way it
-   * was refused.
+   * Whether a press is refused: the text it carries is not the terminal's draft now, the card does not show the button
+   * it carries, or it is a Stop and the terminal's last Stop succeeded with the agent not seen to leave work since. A
+   * refused press announces the store's change, so every pane's field takes the draft, whichever way it was refused.
    */
   private refuses(terminal: string, text: string, button: Button, status: Status | undefined): boolean {
-    if (this.isDraft(terminal, text) && this.card(terminal, status).button === button) return false;
+    const repeatsStop = button === "stop" && this.stopped.has(terminal);
+    if (!repeatsStop && this.isDraft(terminal, text) && this.card(terminal, status).button === button) return false;
     this.deps.changed();
     return true;
   }
