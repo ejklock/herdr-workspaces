@@ -1,7 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -19,30 +29,32 @@ function write(root, path, text = "x") {
   writeFileSync(join(root, path), text);
 }
 
-// The files each plugin tracks in its mods folders: what a build copies into the build folder beside the compiled output.
+// The files each plugin tracks in its mods folders that are still on disk: what a build copies into the build folder
+// beside the bundle.
 function trackedModFiles(plugin) {
   const run = spawnSync("git", ["ls-files", "-z", "--", `src/plugins/${plugin}/mods`], { cwd: repo, encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
   return run.stdout
     .split("\0")
     .filter(Boolean)
+    .filter((path) => existsSync(join(repo, path)))
     .map((path) => path.slice(`src/plugins/${plugin}/mods/`.length));
 }
 
 const compiledFiles = {
   editor: [
-    "editor/editor/main.js",
-    "editor-files/files/main.js",
-    "editor-changes/list/main.js",
-    "editor-changes/list/LICENSE-vscode.txt",
-    "editor-diff/changes/main.js",
-    "editor-diff/changes/LICENSE-highlight.js.txt",
-    "editor-diff/changes/LICENSE-vscode.txt",
-    "editor-search/search/main.js",
-    "editor-search/search/LICENSE-vscode.txt",
+    "editor/main.js",
+    "editor-files/main.js",
+    "editor-changes/main.js",
+    "editor-changes/LICENSE-vscode.txt",
+    "editor-diff/main.js",
+    "editor-diff/LICENSE-highlight.js.txt",
+    "editor-diff/LICENSE-vscode.txt",
+    "editor-search/main.js",
+    "editor-search/LICENSE-vscode.txt",
   ],
-  agents: ["chat/chat/main.js", "chat-view/chat-view/main.js", "usage/usage/main.js"],
-  browser: ["browser/pane/main.js"],
+  agents: ["chat/main.js", "chat-view/main.js", "usage/main.js", "pane-header/main.js"],
+  browser: ["browser/main.js"],
   workspaces: ["workspaces/main.js"],
 };
 
@@ -175,6 +187,18 @@ test("the npm package carries every mod file the plugins track and every compile
       assert.ok(paths.includes(path), path);
     }
   });
+});
+
+test("no plugin tracks a main.js in a mod folder, so the bundle a build writes is the folder's only one", () => {
+  const tracked = [];
+  for (const plugin of readdirSync(join(repo, "src", "plugins"))) {
+    const mods = join(repo, "src", "plugins", plugin, "mods");
+    if (!existsSync(mods)) continue;
+    for (const mod of readdirSync(mods)) {
+      if (existsSync(join(mods, mod, "main.js"))) tracked.push(`${plugin}/mods/${mod}/main.js`);
+    }
+  }
+  assert.deepEqual(tracked, []);
 });
 
 test("the npm package carries each editor mod's Lucide icons beside Lucide's license", () => {

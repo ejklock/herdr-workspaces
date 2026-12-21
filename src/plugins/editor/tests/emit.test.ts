@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -18,8 +19,8 @@ import { join, resolve } from "node:path";
 const source = resolve(import.meta.dirname, "..");
 const repository = resolve(source, "..", "..", "..");
 
-// Each mod with the folder inside it that holds the bundle its tracked main.js re-exports.
-const bundles: Record<string, string> = {
+// Each mod, and the folder an earlier build put its bundle in.
+const mods: Record<string, string> = {
   editor: "editor",
   "editor-files": "files",
   "editor-changes": "list",
@@ -64,13 +65,13 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("emitting the plugin without Herdr's type files", () => {
-  it("writes each mod's tracked main.js and one bundle main.js, and no stand-in type file", () => {
+  it("writes one main.js in each mod's folder, the bundle itself, and no stand-in type file", () => {
     const run = emit();
     assert.equal(run.status, 0, run.stderr);
-    for (const [mod, folder] of Object.entries(bundles)) {
+    for (const mod of Object.keys(mods)) {
       const scripts = filesUnder(built(mod)).filter((file) => file.endsWith(".js"));
-      assert.deepEqual(scripts, ["main.js", `${folder}/main.js`].sort(), mod);
-      assert.equal(readFileSync(built(mod, "main.js"), "utf8"), `export { default } from "./${folder}/main.js";\n`);
+      assert.deepEqual(scripts, ["main.js"], mod);
+      assert.doesNotMatch(readFileSync(built(mod, "main.js"), "utf8"), /^export \{ default \} from "\.\//, mod);
     }
     assert.ok(!existsSync(join(plugin, "types")));
     assert.ok(!existsSync(join(root, "types")));
@@ -83,8 +84,8 @@ describe("emitting the plugin without Herdr's type files", () => {
   it("keeps only the host's modules as imports of each bundle", () => {
     const run = emit();
     assert.equal(run.status, 0, run.stderr);
-    for (const [mod, folder] of Object.entries(bundles)) {
-      const imports = importedModules(readFileSync(built(mod, folder, "main.js"), "utf8"));
+    for (const mod of Object.keys(mods)) {
+      const imports = importedModules(readFileSync(built(mod, "main.js"), "utf8"));
       assert.deepEqual(
         imports.filter((specifier) => !HOST_MODULES.has(specifier)),
         [],
@@ -96,10 +97,10 @@ describe("emitting the plugin without Herdr's type files", () => {
   it("inlines highlight.js into the diff pane's bundle and ships its license beside it", () => {
     const run = emit();
     assert.equal(run.status, 0, run.stderr);
-    const bundle = readFileSync(built("editor-diff", "changes", "main.js"), "utf8");
+    const bundle = readFileSync(built("editor-diff", "main.js"), "utf8");
     assert.match(bundle, /registerLanguage/);
     assert.equal(
-      readFileSync(built("editor-diff", "changes", "LICENSE-highlight.js.txt"), "utf8"),
+      readFileSync(built("editor-diff", "LICENSE-highlight.js.txt"), "utf8"),
       readFileSync(join(repository, "node_modules", "@highlightjs", "cdn-assets", "LICENSE"), "utf8"),
     );
   });
@@ -107,18 +108,30 @@ describe("emitting the plugin without Herdr's type files", () => {
   it("ships the VS Code license beside the bundles that hold code ported from it", () => {
     const run = emit();
     assert.equal(run.status, 0, run.stderr);
-    const license = readFileSync(join(source, "src", "search", "LICENSE-vscode.txt"), "utf8");
-    assert.equal(readFileSync(built("editor-search", "search", "LICENSE-vscode.txt"), "utf8"), license);
-    assert.equal(readFileSync(built("editor-changes", "list", "LICENSE-vscode.txt"), "utf8"), license);
-    assert.equal(readFileSync(built("editor-diff", "changes", "LICENSE-vscode.txt"), "utf8"), license);
+    const search = readFileSync(join(source, "src", "search", "LICENSE-vscode.txt"), "utf8");
+    const vendor = readFileSync(join(source, "src", "vendor", "LICENSE-vscode.txt"), "utf8");
+    assert.equal(readFileSync(built("editor-search", "LICENSE-vscode.txt"), "utf8"), search);
+    assert.equal(readFileSync(built("editor-changes", "LICENSE-vscode.txt"), "utf8"), vendor);
+    assert.equal(readFileSync(built("editor-diff", "LICENSE-vscode.txt"), "utf8"), search);
   });
 
   it("empties a mod's build folder first, so no file of an earlier build stays beside the bundle", () => {
     assert.equal(emit().status, 0);
-    writeFileSync(built("editor-diff", "changes", "stale.js"), "export {};\n");
+    writeFileSync(built("editor-diff", "stale.js"), "export {};\n");
     const run = emit();
     assert.equal(run.status, 0, run.stderr);
-    assert.ok(!existsSync(built("editor-diff", "changes", "stale.js")));
+    assert.ok(!existsSync(built("editor-diff", "stale.js")));
+  });
+
+  it("removes the folder an earlier build put each bundle in", () => {
+    assert.equal(emit().status, 0);
+    for (const [mod, folder] of Object.entries(mods)) {
+      mkdirSync(built(mod, folder), { recursive: true });
+      writeFileSync(built(mod, folder, "main.js"), "export {};\n");
+    }
+    const run = emit();
+    assert.equal(run.status, 0, run.stderr);
+    for (const [mod, folder] of Object.entries(mods)) assert.ok(!existsSync(built(mod, folder)), mod);
   });
 
   it("stops at a syntax error in a source", () => {
@@ -129,6 +142,6 @@ describe("emitting the plugin without Herdr's type files", () => {
     );
     const run = emit();
     assert.notEqual(run.status, 0);
-    assert.ok(!existsSync(built("editor", "editor", "main.js")));
+    assert.ok(!existsSync(built("editor", "main.js")));
   });
 });

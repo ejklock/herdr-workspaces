@@ -1,9 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { PANE_BUTTONS_SHARED, paneButtons, type ButtonPane } from "../../src/chat/pane-buttons.ts";
+import { paneButtons, type ButtonPane } from "../../src/chat/pane-buttons.ts";
 import { paneCommand } from "../../src/chat/pane-swap.ts";
 
 // Which pane header shows the chat button, and what it runs: a terminal pane whose program the chat has an adapter for
@@ -83,17 +80,6 @@ describe("the pane headers' chat buttons", () => {
         paneButtons([terminalPane("pA", "tA", "claude"), terminalPane("pPi", "t2", "pi")], new Map(), both, TOOLTIP),
       ),
       ["pA", "pPi"],
-    );
-  });
-
-  it("is shared under the key the pane header reads", () => {
-    const header = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), "..", "..", "mods", "pane-header", "main.js"),
-      "utf8",
-    );
-    assert.ok(
-      header.includes(`const CHAT_BUTTONS = "${PANE_BUTTONS_SHARED}";`),
-      "the pane header reads the key the toggle shares",
     );
   });
 });

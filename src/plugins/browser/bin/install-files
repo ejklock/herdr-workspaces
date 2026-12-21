@@ -1,7 +1,7 @@
 #!/bin/sh
 # Copies this plugin's built browser mod into a Herdr app home. The mod is read from build/browser/mods at the repository
-# root, where the build assembled it; bin/plugin/install-files at the repository root does the copy and says what it
-# refuses. Rerun after each build.
+# root, where the build assembled it, its bundle as the folder's one main.js; bin/plugin/install-files at the repository
+# root does the copy and says what it refuses. Rerun after each build.
 # With --check nothing is written: it only refuses a missing build or a target this project did not make.
 # Usage: bin/install-files [--check] <app home>
 set -eu
@@ -10,6 +10,6 @@ plugin=$(cd "$(dirname "$0")/.." && pwd -P)
 root=$(cd "$plugin/../../.." && pwd -P)
 exec sh "$root/bin/plugin/install-files" "$plugin" --offer-check \
   --from "$root/build/browser/mods" \
-  --built "browser/pane/main.js" \
-  --mod "browser pane" \
+  --built "browser/main.js" \
+  --mod "browser" \
   -- "$@"

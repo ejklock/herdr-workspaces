@@ -1,6 +1,7 @@
 #!/bin/sh
-# Copies this plugin's built chat, chat-view and usage mods and its pane-header mod from build/agents/mods at the repository root into a Herdr app
-# home; bin/plugin/install-files at the repository root does the copy and says what it refuses. Rerun after each build.
+# Copies this plugin's built chat, chat-view, usage and pane-header mods from build/agents/mods at the repository root
+# into a Herdr app home, each mod's bundle as its folder's one main.js; bin/plugin/install-files at the repository root
+# does the copy and says what it refuses. Rerun after each build.
 # It also copies the reader helper the plugin sends to the agent's machine: each binary under
 # build/agents/helper/<target>/ goes to <app home>/helpers/reader-helper/<version>/<target>/reader-helper (mode 0755), or
 # to .../<target>/reader-helper.exe (no mode set) where the target's build is a Windows one, and
@@ -208,10 +209,10 @@ verify_helper "$home_arg" || exit 1
 
 sh "$root/bin/plugin/install-files" "$plugin" --offer-check \
   --from "$root/build/agents/mods" \
-  --built "chat/chat/main.js chat-view/chat-view/main.js usage/usage/main.js" \
-  --mod "chat chat" \
-  --mod "chat-view chat-view" \
-  --mod "usage usage" \
+  --built "chat/main.js chat-view/main.js usage/main.js pane-header/main.js" \
+  --mod "chat" \
+  --mod "chat-view" \
+  --mod "usage" \
   --mod "pane-header" \
   -- "$@"
 

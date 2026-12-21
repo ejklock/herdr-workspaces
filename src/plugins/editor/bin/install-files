@@ -1,7 +1,8 @@
 #!/bin/sh
 # Copies this plugin's built editor, editor-files, editor-changes, editor-diff and editor-search mods into a Herdr app
 # home and removes the copies this project made under the mods' earlier names, my-files, my-changes and my-diff. The mods
-# are read from build/editor/mods at the repository root, where the build assembled them.
+# are read from build/editor/mods at the repository root, where the build assembled them: each mod's folder holds its
+# bundle as its one main.js, and the install removes the folder an earlier install put the bundle in.
 # bin/plugin/install-files at the repository root does the copy and says what it refuses. Rerun after each build.
 # Usage: bin/install-files <app home>
 set -eu
@@ -10,11 +11,11 @@ plugin=$(cd "$(dirname "$0")/.." && pwd -P)
 root=$(cd "$plugin/../../.." && pwd -P)
 exec sh "$root/bin/plugin/install-files" "$plugin" \
   --from "$root/build/editor/mods" \
-  --built "editor/editor/main.js editor-files/files/main.js editor-changes/list/main.js editor-diff/changes/main.js editor-search/search/main.js" \
-  --mod "editor editor" \
-  --mod "editor-files files icons" \
-  --mod "editor-changes list" \
-  --mod "editor-diff changes" \
-  --mod "editor-search search" \
+  --built "editor/main.js editor-files/main.js editor-changes/main.js editor-diff/main.js editor-search/main.js" \
+  --mod "editor" \
+  --mod "editor-files icons" \
+  --mod "editor-changes" \
+  --mod "editor-diff" \
+  --mod "editor-search" \
   --earlier "my-files my-changes my-diff" \
   -- "$@"

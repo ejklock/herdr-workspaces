@@ -8,22 +8,45 @@
 // It adds one button: the chat toggle's mod shares, under "chat.pane-buttons", a button for each pane that has one (a
 // terminal pane whose program the chat has an adapter for, and a chat pane the toggle opened), and the header draws it
 // and runs its command. Which pane gets a button, and what the command does, is the toggle's: the header only draws.
-
 import { View, div, svg, image } from "gpui-kit";
+import type { Color, Context, Element } from "gpui-kit";
 import { Button, h_flex } from "gpui-base";
 import { panes, props, run, theme, home, layout, shared } from "herdr";
+import type { PaneInfo, Program } from "herdr";
+import { PANE_BUTTONS_SHARED, type PaneButton } from "#chat/pane-buttons.ts";
 
-// The shared key the chat toggle lists its pane buttons under: { [pane]: { icon, label, tooltip, command } }.
-const CHAT_BUTTONS = "chat.pane-buttons";
+/** The theme colors the header draws with. */
+type HeaderColors = Record<
+  "background" | "border" | "dim" | "foreground" | "hover" | "working" | "blocked" | "done",
+  Color
+>;
 
-// Match the first visible tab frame, including the active child of a stack.
-function paneFrame(node) {
+/** The part of a tab's pane frame the header reads: where its header sits. */
+type PaneFrame = { header?: { position?: string } };
+
+/** The part of a node of the layout tree the header reads to find the frame of its tab. */
+type LayoutNode = {
+  hidden?: boolean;
+  id?: string;
+  type?: string;
+  active?: string;
+  content?: { tab?: unknown; pane?: PaneFrame };
+  children?: LayoutNode[];
+};
+
+/**
+ * Finds the first visible tab frame, including the active child of a stack.
+ *
+ * @param {LayoutNode | null | undefined} node - A node of the layout tree.
+ * @returns {PaneFrame | null} The frame of the first visible tab under the node, or null when there is none.
+ */
+function paneFrame(node: LayoutNode | null | undefined): PaneFrame | null {
   if (!node || node.hidden) return null;
   if (node.content?.tab && node.content.pane) return node.content.pane;
   let children = node.children ?? [];
   if (node.type === "stack") {
     const visible = children.filter((child) => !child.hidden);
-    children = [visible.find((child) => child.id === node.active) ?? visible[0]];
+    children = [visible.find((child) => child.id === node.active) ?? visible[0]] as LayoutNode[];
   }
   for (const child of children) {
     const frame = paneFrame(child);
@@ -32,27 +55,75 @@ function paneFrame(node) {
   return null;
 }
 
-function icon(p, size, color) {
-  if (!p?.icon) return null;
-  return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
+/**
+ * Draws a program's icon.
+ *
+ * @param {Program | null | undefined} program - The pane's program, which names the icon and whether it takes the text color.
+ * @param {number} size - The icon's width and height.
+ * @param {Color} color - The color a tinted icon takes.
+ * @returns {Element | null} The icon, or null when the program has none.
+ */
+function icon(program: Program | null | undefined, size: number, color: Color): Element | null {
+  if (!program?.icon) return null;
+  return program.tint
+    ? svg(program.icon).size(size).flex_none().text_color(color)
+    : image(program.icon).w(size).h(size).flex_none();
 }
 
-function folder(cwd) {
+/**
+ * Shortens a folder under the home folder to `~`.
+ *
+ * @param {string | null} cwd - The pane's folder.
+ * @returns {string} The folder as shown, empty when there is none.
+ */
+function folder(cwd: string | null): string {
   if (!cwd) return "";
   const h = home();
   return cwd === h ? "~" : cwd.startsWith(h + "/") ? "~" + cwd.slice(h.length) : cwd;
 }
 
+/**
+ * Names a pane for its header: the name someone gave it, else the agent's or the shell's program name, else the
+ * terminal's title, else the program's name, else "shell".
+ *
+ * @param {PaneInfo} p - The pane.
+ * @returns {string} The name the header shows.
+ */
+function paneName(p: PaneInfo): string {
+  return p.name || ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";
+}
+
+/**
+ * Tells whether the layout puts the pane headers of the first visible tab at the bottom of their panes.
+ *
+ * @returns {boolean} True when that tab's header position is "bottom".
+ */
+function headerAtBottom(): boolean {
+  return paneFrame(layout() as LayoutNode | null)?.header?.position === "bottom";
+}
+
+/**
+ * Finds the chat toggle's button for a pane among the buttons it shares.
+ *
+ * @param {string} pane - The pane's id.
+ * @returns {PaneButton | undefined} The pane's button, or undefined when the toggle shared none for it.
+ */
+function chatButtonOf(pane: string): PaneButton | undefined {
+  return (shared(PANE_BUTTONS_SHARED) as Record<string, PaneButton> | undefined)?.[pane];
+}
+
 export default class Pane extends View {
-  init() {
+  declare private hovered: boolean;
+
+  override init(): void {
     this.hovered = false;
   }
 
-  me() {
+  private me(): PaneInfo | undefined {
     return panes().find((p) => p.pane === props()?.pane);
   }
 
-  button(t, id, icon, command, args) {
+  private button(t: HeaderColors, id: string, name: string, command: string, args: Record<string, unknown>): Element {
     return div()
       .id(id)
       .p(3)
@@ -63,12 +134,12 @@ export default class Pane extends View {
         cx.stop_propagation();
         run(command, args);
       })
-      .child(svg(`mods/pane-header/${icon}.svg`).size(14));
+      .child(svg(`mods/pane-header/${name}.svg`).size(14));
   }
 
   // The chat toggle's button for this pane: a Button, so it has an accessible name, which Herdr gives only to a Button,
   // a Link or a Checkbox.
-  chatButton(t, pane, chat) {
+  private chatButton(t: HeaderColors, pane: string, chat: PaneButton): Element {
     return Button.new(`ph-c-${pane}`)
       .p(3)
       .rounded(4)
@@ -85,17 +156,17 @@ export default class Pane extends View {
       .child(svg(chat.icon).size(14));
   }
 
-  render(_cx) {
-    const t = theme();
+  render(_cx: Context): Element {
+    // The host names every color of the theme, and the header draws only with names it documents.
+    const t = theme() as HeaderColors;
     const p = this.me();
     if (!p) return div();
-    const name =
-      p.name || ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";
+    const name = paneName(p);
     const pic = icon(p.program, 14, t.dim);
     const st = p.status;
     const pane = p.pane;
-    const bottom = paneFrame(layout())?.header?.position === "bottom";
-    const chat = shared(CHAT_BUTTONS)?.[pane];
+    const bottom = headerAtBottom();
+    const chat = chatButtonOf(pane);
     return (
       h_flex()
         .id(`pane-head-${pane}`)
@@ -113,7 +184,7 @@ export default class Pane extends View {
           cx.notify();
         })
         .on_click(() => run("pane.focus", { pane }))
-        .when(Boolean(pic), (el) => el.child(pic))
+        .when(Boolean(pic), (el) => (pic ? el.child(pic) : el))
         .child(div().flex_none().truncate().max_w(260).font_medium().text_color(t.foreground).child(name))
         .child(div().flex_1().truncate().text_color(t.dim).child(folder(p.cwd)))
         .when(st === "working", (el) =>
@@ -128,7 +199,7 @@ export default class Pane extends View {
               .flex()
               .items_center()
               .rounded(5)
-              .bg(t.blocked + "26")
+              .bg(`${t.blocked}26`)
               .text_size(10.5)
               .font_semibold()
               .text_color(t.blocked)
@@ -144,7 +215,7 @@ export default class Pane extends View {
             .child(this.button(t, `ph-x-${pane}`, "close", "pane.close", { pane })),
         )
         // Last, so the hover buttons open to its left and it stays where the pointer found it.
-        .when(Boolean(chat), (el) => el.child(this.chatButton(t, pane, chat)))
+        .when(Boolean(chat), (el) => (chat ? el.child(this.chatButton(t, pane, chat)) : el))
     );
   }
 }

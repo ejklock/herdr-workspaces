@@ -21,7 +21,7 @@ The end-to-end harness runs the real app in Docker with stand-in agents: `test/a
 
 The plugins are TypeScript, so installing them from a clone needs Node and the `typescript` package (`npm install` at the
 root of this repository) to build, the workspaces mod included, and the npm package ships the plugins built. The build runs `tsc` against Herdr's type files, which `bin/plugin/copy-types` copies from the app home (`HERDR_APP_HOME`, else `~/.config/herdr-app`) into the git-ignored `types/` folder at the repository root, the one copy every package reads (`herdr.d.ts` and `gpui-kit.d.ts`). The workspaces mod's JavaScript is checked only as each file becomes TypeScript. The install keeps a plugin's build when nothing it is built from is newer than it: no file under the plugin's `src/`, `mods/` or `bin/` folder, no `package.json` or `tsconfig*.json` of the plugin, no root `package-lock.json`, and no file under the repository's `bin/plugin/` folder.
-A build writes nothing under `src/plugins/`: each plugin's complete mods (the compiled JavaScript, the vendored files and copies of the tracked `mod.json`, `main.js`, icons and licenses) are assembled in `build/<plugin>/mods/<mod>/` at the root of this repository, which git ignores, and the reader helper's binaries and manifest go to `build/agents/helper/`. The install, `npm pack` and the release read `build/`, and the package ships it under the same `build/` paths.
+A build writes nothing under `src/plugins/`: each plugin's complete mods (each mod's bundle as its one `main.js`, the licenses of the code it holds, and copies of the tracked `mod.json`, icons and licenses) are assembled in `build/<plugin>/mods/<mod>/` at the root of this repository, which git ignores, and the reader helper's binaries and manifest go to `build/agents/helper/`. The install, `npm pack` and the release read `build/`, and the package ships it under the same `build/` paths.
 Its icons keep their own licenses:
 `src/plugins/editor/mods/editor-files/LICENSE-herdr-file-icons.txt` (Apache-2.0),
 `src/plugins/editor/mods/editor-files/icons/LICENSE-material-icon-theme.txt` (MIT) and, for the buttons and fold arrows
@@ -56,6 +56,6 @@ A mod's command is written `<mod>.<command>` in `keys.json` (`"cmd-n": "workspac
 | `group-dialog.js` | `prompt` (text field) |
 | `switcher.js` | `menu` (popup) |
 | `layouts/Workspaces.json` | `main` |
-| `src/plugins/agents/mods/pane-header/` (`main.js` and the SVGs) | `pane`, of Herdr 0.1.21 (`cloned_from` in its `mod.json`): the chat button added |
+| `src/plugins/agents/src/pane-header/main.ts` and `src/plugins/agents/mods/pane-header/` (the SVGs) | `pane`, of Herdr 0.1.21 (`cloned_from` in its `mod.json`): the chat button added |
 
 `RECIPE.md` is the brief another agent can build the layout from.

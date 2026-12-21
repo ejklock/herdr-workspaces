@@ -12,7 +12,7 @@ each shipped beside the files it covers:
 - herdr file icons (Apache-2.0):
   src/plugins/editor/mods/editor-files/LICENSE-herdr-file-icons.txt
 - highlight.js (BSD-3-Clause):
-  build/editor/mods/editor-diff/changes/LICENSE-highlight.js.txt
+  build/editor/mods/editor-diff/LICENSE-highlight.js.txt
 - Visual Studio Code's ripgrep result parsing and source control graph
   lanes (MIT): src/plugins/editor/src/search/LICENSE-vscode.txt and
   src/plugins/editor/src/vendor/LICENSE-vscode.txt

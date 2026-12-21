@@ -113,19 +113,20 @@ function install(home, { args = [], installScript = script, env = {} } = {}) {
   return spawnSync("sh", [installScript, ...args, home], { encoding: "utf8", env: { ...process.env, ...env } });
 }
 
-// The stub builds write the compiled files into the repository's build folder and then run the real assembly of the
-// plugin's tracked mod files into it, as the plugin's own build does.
+// The stub builds run the real assembly of the plugin's tracked mod files into the repository's build folder, which
+// empties each mod's folder first, and then write each mod's bundle as the folder's main.js, as the plugin's own build
+// does.
 const buildScript = `
 import { mkdirSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 if (process.env.STUB_BUILD_FAILS) process.exit(1);
 writeFileSync("build-ran", "yes");
 const out = "../../../build/editor/mods/";
-for (const f of ["editor/editor/main.js", "editor-files/files/main.js", "editor-changes/list/main.js", "editor-diff/changes/main.js", "editor-search/search/main.js"]) {
+execFileSync("sh", ["../../../bin/plugin/assemble", ".", "editor", "editor-files icons", "editor-changes", "editor-diff", "editor-search"]);
+for (const f of ["editor/main.js", "editor-files/main.js", "editor-changes/main.js", "editor-diff/main.js", "editor-search/main.js"]) {
   mkdirSync(out + f.split("/").slice(0, -1).join("/"), { recursive: true });
   writeFileSync(out + f, "built " + f);
 }
-execFileSync("sh", ["../../../bin/plugin/assemble", ".", "editor", "editor-files icons", "editor-changes", "editor-diff", "editor-search"]);
 `;
 
 // The workspaces plugin's stub bundles nothing: it assembles the hand-written files, which empties the mod's build
@@ -147,11 +148,11 @@ import { execFileSync } from "node:child_process";
 if (process.env.STUB_BUILD_FAILS) process.exit(1);
 writeFileSync("build-ran", "yes");
 const out = "../../../build/agents/mods/";
-for (const f of ["chat/chat/main.js", "chat-view/chat-view/main.js", "usage/usage/main.js"]) {
+execFileSync("sh", ["../../../bin/plugin/assemble", ".", "chat", "chat-view", "usage", "pane-header"]);
+for (const f of ["chat/main.js", "chat-view/main.js", "usage/main.js", "pane-header/main.js"]) {
   mkdirSync(out + f.split("/").slice(0, -1).join("/"), { recursive: true });
   writeFileSync(out + f, "built " + f);
 }
-execFileSync("sh", ["../../../bin/plugin/assemble", ".", "chat", "chat-view", "usage", "pane-header"]);
 `;
 
 const browserBuildScript = `
@@ -160,11 +161,11 @@ import { execFileSync } from "node:child_process";
 if (process.env.STUB_BUILD_FAILS) process.exit(1);
 writeFileSync("build-ran", "yes");
 const out = "../../../build/browser/mods/";
-for (const f of ["browser/pane/main.js"]) {
+execFileSync("sh", ["../../../bin/plugin/assemble", ".", "browser"]);
+for (const f of ["browser/main.js"]) {
   mkdirSync(out + f.split("/").slice(0, -1).join("/"), { recursive: true });
   writeFileSync(out + f, "built " + f);
 }
-execFileSync("sh", ["../../../bin/plugin/assemble", ".", "browser"]);
 `;
 
 // The workspaces plugin of a stub repository: its build, its bundle text, and a mods folder holding the files the real
@@ -203,16 +204,11 @@ function stubRepo({ layoutText = repoLayout, build = "node build.mjs", sources =
   writeFileSync(join(plugin, "build.mjs"), buildScript);
   if (sources) mkdirSync(join(plugin, "src"));
   for (const [path, text] of [
-    ["mods/editor/main.js", "export { default } from './editor/main.js';"],
     ["mods/editor/mod.json", "{}"],
-    ["mods/editor-files/main.js", "export {};"],
     ["mods/editor-files/mod.json", "{}"],
     ["mods/editor-files/icons/a.svg", "<svg/>"],
-    ["mods/editor-changes/main.js", "export {};"],
     ["mods/editor-changes/mod.json", "{}"],
-    ["mods/editor-diff/main.js", "export {};"],
     ["mods/editor-diff/mod.json", "{}"],
-    ["mods/editor-search/main.js", "export {};"],
     ["mods/editor-search/mod.json", "{}"],
   ]) {
     mkdirSync(join(plugin, path, ".."), { recursive: true });
@@ -224,15 +220,11 @@ function stubRepo({ layoutText = repoLayout, build = "node build.mjs", sources =
   writeFileSync(join(agents, "build.mjs"), agentsBuildScript);
   if (sources) mkdirSync(join(agents, "src"));
   for (const [path, text] of [
-    ["mods/chat/main.js", "export { default } from './chat/main.js';"],
     ["mods/chat/mod.json", "{}"],
     ["mods/chat/message-square.svg", "<svg/>"],
-    ["mods/chat-view/main.js", "export { default } from './chat-view/main.js';"],
     ["mods/chat-view/mod.json", "{}"],
     ["mods/chat-view/bot.svg", "<svg/>"],
-    ["mods/usage/main.js", "export { default } from './usage/main.js';"],
     ["mods/usage/mod.json", "{}"],
-    ["mods/pane-header/main.js", "export default class {}"],
     ["mods/pane-header/mod.json", "{}"],
     ["mods/pane-header/split-right.svg", "<svg/>"],
   ]) {
@@ -244,10 +236,7 @@ function stubRepo({ layoutText = repoLayout, build = "node build.mjs", sources =
   writeFileSync(join(browser, "package.json"), JSON.stringify({ name: "stub-browser", scripts: { build } }));
   writeFileSync(join(browser, "build.mjs"), browserBuildScript);
   if (sources) mkdirSync(join(browser, "src"));
-  for (const [path, text] of [
-    ["mods/browser/main.js", "export { default } from './pane/main.js';"],
-    ["mods/browser/mod.json", '{"place":"none","title":"Browser","focusable":true}'],
-  ]) {
+  for (const [path, text] of [["mods/browser/mod.json", '{"place":"none","title":"Browser","focusable":true}']]) {
     mkdirSync(join(browser, path, ".."), { recursive: true });
     writeFileSync(join(browser, path), text);
   }
@@ -337,42 +326,72 @@ test("with no flag the workspaces, chat, chat-view, usage, pane-header, browser,
     assert.equal(readFileSync(join(dir, ".installed-from"), "utf8"), "herdr-workspaces");
   }
   assert.ok(existsSync(join(home, "mods", "workspaces", "main.js")));
-  assert.equal(readFileSync(join(home, "mods", "browser", "pane", "main.js"), "utf8"), "built browser/pane/main.js");
+  assert.equal(readFileSync(join(home, "mods", "browser", "main.js"), "utf8"), "built browser/main.js");
   assert.ok(existsSync(join(home, "mods", "browser", "mod.json")));
-  assert.equal(readFileSync(join(home, "mods", "editor", "editor", "main.js"), "utf8"), "built editor/editor/main.js");
-  assert.equal(
-    readFileSync(join(home, "mods", "editor-files", "files", "main.js"), "utf8"),
-    "built editor-files/files/main.js",
-  );
+  assert.equal(readFileSync(join(home, "mods", "editor", "main.js"), "utf8"), "built editor/main.js");
+  assert.equal(readFileSync(join(home, "mods", "editor-files", "main.js"), "utf8"), "built editor-files/main.js");
   assert.ok(existsSync(join(home, "mods", "editor-files", "icons", "a.svg")));
-  assert.equal(
-    readFileSync(join(home, "mods", "editor-changes", "list", "main.js"), "utf8"),
-    "built editor-changes/list/main.js",
-  );
-  assert.equal(
-    readFileSync(join(home, "mods", "editor-diff", "changes", "main.js"), "utf8"),
-    "built editor-diff/changes/main.js",
-  );
+  assert.equal(readFileSync(join(home, "mods", "editor-changes", "main.js"), "utf8"), "built editor-changes/main.js");
+  assert.equal(readFileSync(join(home, "mods", "editor-diff", "main.js"), "utf8"), "built editor-diff/main.js");
   assert.ok(existsSync(join(home, "mods", "editor-changes", "mod.json")));
   assert.ok(existsSync(join(home, "mods", "editor-diff", "mod.json")));
-  assert.equal(
-    readFileSync(join(home, "mods", "editor-search", "search", "main.js"), "utf8"),
-    "built editor-search/search/main.js",
-  );
+  assert.equal(readFileSync(join(home, "mods", "editor-search", "main.js"), "utf8"), "built editor-search/main.js");
   assert.ok(existsSync(join(home, "mods", "editor-search", "mod.json")));
-  assert.equal(readFileSync(join(home, "mods", "chat", "chat", "main.js"), "utf8"), "built chat/chat/main.js");
-  assert.equal(
-    readFileSync(join(home, "mods", "chat-view", "chat-view", "main.js"), "utf8"),
-    "built chat-view/chat-view/main.js",
-  );
+  assert.equal(readFileSync(join(home, "mods", "chat", "main.js"), "utf8"), "built chat/main.js");
+  assert.equal(readFileSync(join(home, "mods", "chat-view", "main.js"), "utf8"), "built chat-view/main.js");
   assert.ok(existsSync(join(home, "mods", "chat", "message-square.svg")));
   assert.ok(existsSync(join(home, "mods", "chat-view", "bot.svg")));
   assert.ok(existsSync(join(home, "mods", "chat", "mod.json")));
   assert.ok(existsSync(join(home, "mods", "chat-view", "mod.json")));
-  assert.equal(readFileSync(join(home, "mods", "usage", "usage", "main.js"), "utf8"), "built usage/usage/main.js");
+  assert.equal(readFileSync(join(home, "mods", "usage", "main.js"), "utf8"), "built usage/main.js");
   assert.ok(existsSync(join(home, "mods", "usage", "mod.json")));
   for (const file of ["main.js", "mod.json", "split-right.svg"])
     assert.ok(existsSync(join(home, "mods", "pane-header", file)), file);
+});
+
+test("every installed mod folder holds one main.js and no sub-folder named for a mod's bundle", () => {
+  const home = freshHome();
+  const run = install(home, { installScript: stubRepo().script });
+  assert.equal(run.status, 0, run.stderr);
+  for (const mod of readdirSync(join(home, "mods"))) {
+    const scripts = tree(join(home, "mods", mod)).filter((file) => file.endsWith("main.js"));
+    assert.deepEqual(scripts, ["main.js"], mod);
+  }
+});
+
+test("an install over an earlier layout leaves exactly the files a fresh install writes, nested ones included", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  const earlier = {
+    chat: "chat",
+    "chat-view": "chat-view",
+    usage: "usage",
+    browser: "pane",
+    editor: "editor",
+    "editor-files": "files",
+    "editor-changes": "list",
+    "editor-diff": "changes",
+    "editor-search": "search",
+  };
+  for (const [mod, folder] of Object.entries(earlier)) {
+    mkdirSync(join(home, "mods", mod, folder), { recursive: true });
+    writeFileSync(join(home, "mods", mod, ".installed-from"), "herdr-workspaces");
+    writeFileSync(join(home, "mods", mod, "main.js"), "a loader");
+    writeFileSync(join(home, "mods", mod, folder, "main.js"), "an earlier bundle");
+    mkdirSync(join(home, "mods", mod, folder, "sections"), { recursive: true });
+    writeFileSync(join(home, "mods", mod, folder, "sections", "old.js"), "an earlier section");
+  }
+  mkdirSync(join(home, "mods", "editor-files", "icons", "nested"), { recursive: true });
+  writeFileSync(join(home, "mods", "editor-files", "icons", "nested", "old.js"), "an earlier nested file");
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  for (const [mod, folder] of Object.entries(earlier)) {
+    assert.ok(!existsSync(join(home, "mods", mod, folder)), mod);
+    assert.equal(readFileSync(join(home, "mods", mod, "main.js"), "utf8"), `built ${mod}/main.js`, mod);
+  }
+  const fresh = freshHome();
+  assert.equal(install(fresh, { installScript: stub.script }).status, 0);
+  assert.deepEqual(tree(join(home, "mods")), tree(join(fresh, "mods")));
 });
 
 test("the installed layout puts the chat toggle, the usage and the chat host blocks, which take no room, right of the tabs, and the tab's panes alone in the main area", () => {
@@ -640,12 +659,12 @@ test("rerunning updates a copy in place and removes a file gone from the source"
   assert.ok(existsSync(join(home, "mods", "workspaces", "extra.svg")));
   rmSync(join(stub.workspaces, "mods", "workspaces", "extra.svg"));
   rmSync(join(stub.plugin, "mods", "editor-files", "icons", "a.svg"));
-  writeFileSync(join(stub.plugin, "mods", "editor-files", "main.js"), "changed");
+  writeFileSync(join(stub.plugin, "mods", "editor-files", "mod.json"), "changed");
   const run = install(home, { installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
   assert.ok(!existsSync(join(home, "mods", "workspaces", "extra.svg")));
   assert.ok(!existsSync(join(home, "mods", "editor-files", "icons", "a.svg")));
-  assert.equal(readFileSync(join(home, "mods", "editor-files", "main.js"), "utf8"), "changed");
+  assert.equal(readFileSync(join(home, "mods", "editor-files", "mod.json"), "utf8"), "changed");
   assert.equal(installedLayout(home), first);
 });
 
@@ -754,7 +773,7 @@ test("without editor leaves the editor, editor-files, editor-changes, editor-dif
   const stub = stubRepo();
   assert.equal(install(home, { installScript: stub.script }).status, 0);
   rmSync(join(stub.plugin, "build-ran"));
-  writeFileSync(join(stub.plugin, "mods", "editor", "main.js"), "changed after the first install");
+  writeFileSync(join(stub.plugin, "mods", "editor", "mod.json"), "changed after the first install");
   const run = install(home, { args: ["--without", "editor"], installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(readdirSync(join(home, "mods")).sort(), [
@@ -770,14 +789,10 @@ test("without editor leaves the editor, editor-files, editor-changes, editor-dif
     "usage",
     "workspaces",
   ]);
-  assert.equal(
-    readFileSync(join(home, "mods", "editor", "main.js"), "utf8"),
-    "export { default } from './editor/main.js';",
-  );
-  assert.ok(existsSync(join(home, "mods", "editor-files", "files", "main.js")));
-  assert.ok(existsSync(join(home, "mods", "editor-changes", "list", "main.js")));
-  assert.ok(existsSync(join(home, "mods", "editor-diff", "changes", "main.js")));
-  assert.ok(existsSync(join(home, "mods", "editor-search", "search", "main.js")));
+  assert.equal(readFileSync(join(home, "mods", "editor", "main.js"), "utf8"), "built editor/main.js");
+  assert.equal(readFileSync(join(home, "mods", "editor", "mod.json"), "utf8"), "{}");
+  for (const mod of ["editor-files", "editor-changes", "editor-diff", "editor-search"])
+    assert.ok(existsSync(join(home, "mods", mod, "main.js")), mod);
   assert.equal(installedLayout(home), withAgentsHeader(shippedLayout));
   assert.ok(!existsSync(join(stub.plugin, "build-ran")));
 });
@@ -1217,7 +1232,7 @@ test("without browser leaves the browser copy of an earlier full install on disk
   rmSync(join(stub.browser, "build-ran"));
   const run = install(home, { args: ["--without", "browser"], installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
-  assert.equal(readFileSync(join(home, "mods", "browser", "pane", "main.js"), "utf8"), "built browser/pane/main.js");
+  assert.equal(readFileSync(join(home, "mods", "browser", "main.js"), "utf8"), "built browser/main.js");
   assert.ok(!existsSync(join(stub.browser, "build-ran")));
 });
 
@@ -1240,12 +1255,9 @@ test("without agents leaves the chat, chat-view and usage copies of an earlier f
   rmSync(join(stub.agents, "build-ran"));
   const run = install(home, { args: ["--without", "agents"], installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
-  assert.equal(readFileSync(join(home, "mods", "chat", "chat", "main.js"), "utf8"), "built chat/chat/main.js");
-  assert.equal(
-    readFileSync(join(home, "mods", "chat-view", "chat-view", "main.js"), "utf8"),
-    "built chat-view/chat-view/main.js",
-  );
-  assert.equal(readFileSync(join(home, "mods", "usage", "usage", "main.js"), "utf8"), "built usage/usage/main.js");
+  assert.equal(readFileSync(join(home, "mods", "chat", "main.js"), "utf8"), "built chat/main.js");
+  assert.equal(readFileSync(join(home, "mods", "chat-view", "main.js"), "utf8"), "built chat-view/main.js");
+  assert.equal(readFileSync(join(home, "mods", "usage", "main.js"), "utf8"), "built usage/main.js");
   assert.equal(installedLayout(home), withEditorMods(withoutAgents(repoLayout)));
   assert.ok(!existsSync(join(stub.agents, "build-ran")));
 });
@@ -1454,15 +1466,15 @@ test("an install from a second checkout replaces the copy made from the first an
   const second = stubRepo();
   writeFileSync(join(first.workspaces, "mods", "workspaces", "only-first.svg"), "<svg/>");
   writeFileSync(join(second.workspaces, "bundle.js"), "from second");
-  writeFileSync(join(second.plugin, "mods", "editor-files", "main.js"), "from second");
-  writeFileSync(join(second.plugin, "mods", "editor-changes", "main.js"), "from second");
+  writeFileSync(join(second.plugin, "mods", "editor-files", "mod.json"), "from second");
+  writeFileSync(join(second.plugin, "mods", "editor-changes", "mod.json"), "from second");
   assert.equal(install(home, { installScript: first.script }).status, 0);
   const run = install(home, { installScript: second.script });
   assert.equal(run.status, 0, run.stderr);
   assert.ok(!existsSync(join(home, "mods", "workspaces", "only-first.svg")));
   assert.equal(readFileSync(join(home, "mods", "workspaces", "main.js"), "utf8"), "from second");
-  assert.equal(readFileSync(join(home, "mods", "editor-files", "main.js"), "utf8"), "from second");
-  assert.equal(readFileSync(join(home, "mods", "editor-changes", "main.js"), "utf8"), "from second");
+  assert.equal(readFileSync(join(home, "mods", "editor-files", "mod.json"), "utf8"), "from second");
+  assert.equal(readFileSync(join(home, "mods", "editor-changes", "mod.json"), "utf8"), "from second");
   for (const mod of [
     "workspaces",
     "chat",
@@ -1507,13 +1519,10 @@ test("a copy without the editor sources installs the editor's built output and r
   assert.equal(run.status, 0, run.stderr);
   assert.ok(!existsSync(join(stub.plugin, "build-ran")));
   assert.ok(!existsSync(join(stub.agents, "build-ran")));
-  assert.equal(readFileSync(join(home, "mods", "chat", "chat", "main.js"), "utf8"), "built chat/chat/main.js");
-  assert.equal(readFileSync(join(home, "mods", "usage", "usage", "main.js"), "utf8"), "built usage/usage/main.js");
-  assert.equal(readFileSync(join(home, "mods", "editor", "editor", "main.js"), "utf8"), "built editor/editor/main.js");
-  assert.equal(
-    readFileSync(join(home, "mods", "editor-diff", "changes", "main.js"), "utf8"),
-    "built editor-diff/changes/main.js",
-  );
+  assert.equal(readFileSync(join(home, "mods", "chat", "main.js"), "utf8"), "built chat/main.js");
+  assert.equal(readFileSync(join(home, "mods", "usage", "main.js"), "utf8"), "built usage/main.js");
+  assert.equal(readFileSync(join(home, "mods", "editor", "main.js"), "utf8"), "built editor/main.js");
+  assert.equal(readFileSync(join(home, "mods", "editor-diff", "main.js"), "utf8"), "built editor-diff/main.js");
   assert.match(installedLayout(home), /"mod": "editor-files"/);
 });
 
@@ -1528,7 +1537,7 @@ test("a copy without the editor sources or its built output is refused before an
 });
 
 // The build output the agents plugin's mods load: each mod's bundle, which holds every module the mod imports.
-const agentsBuildOutput = ["chat/chat/main.js", "chat-view/chat-view/main.js", "usage/usage/main.js"];
+const agentsBuildOutput = ["chat/main.js", "chat-view/main.js", "usage/main.js", "pane-header/main.js"];
 
 for (const missing of agentsBuildOutput) {
   test(`a copy without the agents sources whose built ${missing} is missing is refused before any copy, naming it`, () => {
@@ -1683,7 +1692,7 @@ test("a mod's tracked files and compiled output are installed from the build fol
   const run = install(home, { installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
   assert.equal(readFileSync(join(home, "mods", "editor", "mod.json"), "utf8"), "{}");
-  assert.equal(readFileSync(join(home, "mods", "editor", "editor", "main.js"), "utf8"), "built editor/editor/main.js");
+  assert.equal(readFileSync(join(home, "mods", "editor", "main.js"), "utf8"), "built editor/main.js");
   assert.equal(readFileSync(join(home, "mods", "chat", "message-square.svg"), "utf8"), "<svg/>");
   assert.equal(readFileSync(join(home, "mods", "editor-files", "icons", "a.svg"), "utf8"), "<svg/>");
 });
@@ -1707,7 +1716,7 @@ test("a compiled file an old build left under a plugin's mods folder is never as
     assert.ok(!existsSync(join(stub.build, path.startsWith("editor") ? "editor" : "agents", "mods", path)), path);
   }
   assert.ok(existsSync(join(home, "mods", "editor", "main.js")));
-  assert.ok(existsSync(join(home, "mods", "editor", "editor", "main.js")));
+  assert.ok(!existsSync(join(home, "mods", "editor", "editor")));
 });
 
 for (const [plugin, mod] of [
@@ -1728,8 +1737,9 @@ for (const [plugin, mod] of [
 }
 
 // A built stub of the agents plugin and an app home whose chat-view mod is an earlier install of this project's, holding
-// folders the build no longer lists: a plain one, a link to a folder outside the home, a hidden one and a hidden link
-// to that folder (sync_folder passes over hidden names, so only the install's own removal can take it away).
+// folders the build no longer lists: the sub-folder an earlier build put the bundle in, a plain one, a link to a folder
+// outside the home, a hidden one and a hidden link to that folder (sync_folder passes over hidden names, so only the
+// install's own removal can take it away).
 function homeWithDroppedFolders({ marker = "herdr-workspaces" } = {}) {
   const home = freshHome();
   const stub = stubRepo({ sources: false });
@@ -1748,16 +1758,15 @@ function homeWithDroppedFolders({ marker = "herdr-workspaces" } = {}) {
   return { home, stub, outside, installed };
 }
 
-test("an install removes the mod's folders the build no longer lists, a link as a link, and keeps and refreshes a listed one", () => {
+test("an install removes the mod's folders the build no longer lists, a link as a link, and refreshes the mod's main.js", () => {
   const { home, stub, outside, installed } = homeWithDroppedFolders();
   const run = spawnSync("sh", [join(stub.agents, "bin", "install-files"), home], { encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
-  for (const name of ["look", "port", ".port", ".cache"])
+  for (const name of ["look", "chat-view", "port", ".port", ".cache"])
     assert.throws(() => lstatSync(join(installed, name)), { code: "ENOENT" }, name);
   assert.deepEqual(readdirSync(outside), ["keep.txt"], "the link's target is never followed");
   assert.equal(readFileSync(join(outside, "keep.txt"), "utf8"), "not ours");
-  assert.equal(readFileSync(join(installed, "chat-view", "main.js"), "utf8"), "built chat-view/chat-view/main.js");
-  assert.ok(!existsSync(join(installed, "chat-view", "stale.js")));
+  assert.equal(readFileSync(join(installed, "main.js"), "utf8"), "built chat-view/main.js");
   assert.equal(readFileSync(join(installed, ".installed-from"), "utf8"), "herdr-workspaces");
 });
 
@@ -2361,35 +2370,36 @@ test(
     ]);
     for (const path of [
       "browser/main.js",
-      "browser/pane/main.js",
       "browser/mod.json",
-      "chat/chat/main.js",
+      "chat/main.js",
       "chat/message-square.svg",
       "chat/LICENSE-lucide.txt",
-      "chat-view/chat-view/main.js",
+      "chat-view/main.js",
       "chat-view/bot.svg",
       "chat-view/square-terminal.svg",
       "chat-view/LICENSE-lucide.txt",
       "editor/main.js",
-      "editor/editor/main.js",
       "editor-files/main.js",
-      "editor-files/files/main.js",
       "editor-files/icons",
       "editor-changes/main.js",
-      "editor-changes/list/main.js",
-      "editor-changes/list/LICENSE-vscode.txt",
+      "editor-changes/LICENSE-vscode.txt",
       "editor-diff/main.js",
-      "editor-diff/changes/main.js",
-      "editor-diff/changes/LICENSE-highlight.js.txt",
+      "editor-diff/LICENSE-highlight.js.txt",
+      "editor-diff/LICENSE-vscode.txt",
       "editor-search/main.js",
-      "editor-search/search/main.js",
-      "editor-search/search/LICENSE-vscode.txt",
-      "usage/usage/main.js",
+      "editor-search/LICENSE-vscode.txt",
+      "usage/main.js",
+      "pane-header/main.js",
+      "pane-header/mod.json",
       "workspaces/main.js",
       "workspaces/mod.json",
       "workspaces/circle.svg",
     ]) {
       assert.ok(existsSync(join(mods, path)), path);
+    }
+    for (const mod of readdirSync(mods)) {
+      const scripts = tree(join(mods, mod)).filter((file) => file.endsWith("main.js"));
+      assert.deepEqual(scripts, ["main.js"], mod);
     }
     assert.match(installedLayout(home), /"mod": "editor-files"/);
   },

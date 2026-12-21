@@ -13,7 +13,7 @@
     "prebuild": "sh ../../../bin/plugin/copy-types",
     "build": "tsc -p tsconfig.json && npm run emit",
     "assemble": "sh ../../../bin/plugin/assemble . browser",
-    "emit": "bin/emit && npm run assemble",
+    "emit": "npm run assemble && bin/emit",
     "install:files": "npm run build && bin/install-files \"$HOME/.config/herdr-app\"",
     "pretypecheck": "sh ../../../bin/plugin/copy-types",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
