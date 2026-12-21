@@ -1,1 +1,1 @@
-export { default } from "../../usage/main.ts";
+export { default } from "#usage/main.ts";

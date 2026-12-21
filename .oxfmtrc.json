@@ -3,7 +3,7 @@
   "printWidth": 120,
   "ignorePatterns": [
     "build/",
-    "src/plugins/*/types/",
+    "/types/",
     "src/plugins/*/src/vendor/",
     ".claude/",
     "**/*.md",

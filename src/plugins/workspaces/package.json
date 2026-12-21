@@ -5,7 +5,8 @@
   "description": "The Workspaces sidebar mod for the Herdr desktop app: the spaces, the workspace switcher and the agents list",
   "type": "module",
   "imports": {
-    "#mods/*": "./src/mods/*"
+    "#mods/*": "./src/mods/*",
+    "#sidebar/*": "./src/*"
   },
   "scripts": {
     "prebuild": "sh ../../../bin/plugin/copy-types",

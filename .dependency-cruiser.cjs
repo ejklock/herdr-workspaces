@@ -194,7 +194,12 @@ const forbidden = [
     comment:
       "Inside a package, a file reaches another top-level folder of its src through a # import declared in the package's imports, not through ../. Replace the relative path with the alias (#kernel/*, #ui/*, #adapters/*).",
     from: { path: "^(src/(?:core|plugins)/[^/]+/src)/([^/]+)/" },
-    to: { path: "^$1/", pathNot: "^$1/$2/", dependencyTypes: ["local"] },
+    to: {
+      path: "^$1/",
+      pathNot: "^$1/$2/",
+      dependencyTypes: ["local"],
+      dependencyTypesNot: ["aliased-subpath-import"],
+    },
   },
   {
     name: "shipped-code-imports-no-test",

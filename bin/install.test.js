@@ -2420,3 +2420,60 @@ test(
     assert.match(installedLayout(home), /"mod": "editor-files"/);
   },
 );
+
+// A stub repository with fresh builds and, dated before them, the root tsconfig.base.json and one file of a core
+// package, the way a checkout holds them.
+function stubWithFreshBuildsAndCorePackage() {
+  const stub = stubWithFreshBuilds();
+  const core = join(stub.copy, "src", "core", "kernel", "src");
+  mkdirSync(core, { recursive: true });
+  writeFileSync(join(stub.copy, "tsconfig.base.json"), "{}");
+  writeFileSync(join(core, "index.ts"), "export {};");
+  for (const path of [
+    join(stub.copy, "tsconfig.base.json"),
+    join(core, "index.ts"),
+    core,
+    join(core, ".."),
+    join(core, "..", ".."),
+  ]) {
+    utimesSync(path, 1_000_000_000, 1_000_000_000);
+  }
+  return { ...stub, core };
+}
+
+const everyStubPlugin = (stub) => [stub.workspaces, stub.plugin, stub.agents, stub.browser];
+
+test("an install builds every plugin when the root tsconfig.base.json changed after their builds", () => {
+  const home = freshHome();
+  const stub = stubWithFreshBuildsAndCorePackage();
+  touchAfterBuild(join(stub.copy, "tsconfig.base.json"));
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(stubBuildRan(stub), everyStubPlugin(stub));
+});
+
+test("an install builds every plugin when a file of a core package changed after their builds", () => {
+  const home = freshHome();
+  const stub = stubWithFreshBuildsAndCorePackage();
+  touchAfterBuild(join(stub.core, "index.ts"));
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(stubBuildRan(stub), everyStubPlugin(stub));
+});
+
+test("an install keeps every build when the tsconfig.base.json and the core package files are older than the builds", () => {
+  const home = freshHome();
+  const stub = stubWithFreshBuildsAndCorePackage();
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(stubBuildRan(stub), []);
+});
+
+test("an install without a tsconfig.base.json or a core package folder, as in an npm package, keeps the builds and fails on neither", () => {
+  const home = freshHome();
+  const stub = stubWithFreshBuilds();
+  assert.ok(!existsSync(join(stub.copy, "src", "core")));
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(stubBuildRan(stub), []);
+});

@@ -1,6 +1,11 @@
 {
   "extends": "../../../tsconfig.base.json",
-  "compilerOptions": { "rootDir": "src", "outDir": "../../../build/agents/mods/chat" },
+  "compilerOptions": {
+    "rootDir": "src",
+    "noEmit": true,
+    "rewriteRelativeImportExtensions": false,
+    "allowImportingTsExtensions": true
+  },
   "files": ["../../../types/gpui-kit.d.ts"],
   "include": ["src/chat/**/*.ts", "src/look/**/*.ts", "src/mods/chat/**/*.ts"]
 }

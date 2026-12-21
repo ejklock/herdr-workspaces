@@ -1303,48 +1303,6 @@
   },
   {
     "type": "dependency",
-    "from": "src/plugins/agents/src/mods/chat-view/main.ts",
-    "to": "src/plugins/agents/src/chat-view/main.ts",
-    "unresolvedTo": "../../chat-view/main.ts",
-    "dependencyTypes": [
-      "local",
-      "export"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/mods/chat/main.ts",
-    "to": "src/plugins/agents/src/chat/main.ts",
-    "unresolvedTo": "../../chat/main.ts",
-    "dependencyTypes": [
-      "local",
-      "export"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/mods/usage/main.ts",
-    "to": "src/plugins/agents/src/usage/main.ts",
-    "unresolvedTo": "../../usage/main.ts",
-    "dependencyTypes": [
-      "local",
-      "export"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "src/plugins/agents/src/port/conversation.ts",
     "to": "src/plugins/agents/src/follow/records.ts",
     "unresolvedTo": "../follow/records.ts",
@@ -1883,20 +1841,6 @@
     "dependencyTypes": [
       "local",
       "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/workspaces/src/mods/workspaces/main.js",
-    "to": "src/plugins/workspaces/src/main.js",
-    "unresolvedTo": "../../main.js",
-    "dependencyTypes": [
-      "local",
-      "export"
     ],
     "rule": {
       "severity": "error",

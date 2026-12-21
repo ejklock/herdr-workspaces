@@ -6,6 +6,7 @@
     "checkJs": false,
     "erasableSyntaxOnly": false,
     "rewriteRelativeImportExtensions": false,
+    "allowImportingTsExtensions": true,
     "noEmit": true
   },
   "files": ["../../../types/gpui-kit.d.ts"],
