@@ -1,0 +1,253 @@
+// A host a test scripts: a virtual clock with the host's timers, tasks that can be cancelled, a notify that invalidates the
+// view (or, when told, draws nothing), and the call phases the real host reports. It runs a mod's mounted view with no Herdr.
+import type { AsyncContext, Task } from "gpui-kit";
+import { mount } from "#view-program/mount.ts";
+import type { CmdBase, MountOptions, Program, RenderGuard } from "#view-program/program.ts";
+import { elementTree } from "#view-program/testing/element-tree.ts";
+import type { ElementNode } from "#view-program/testing/element-tree.ts";
+import { View } from "#view-program/testing/kit-standin.ts";
+
+/** How the scripted host orders what the real host leaves unordered. */
+export type ScriptedHostOptions = {
+  /** Run the due timers before the draw instead of after it, as a host may. */
+  readonly timersFirst?: boolean;
+};
+
+type Phase = "render" | "event" | "task" | "none";
+
+type Timer = {
+  due: number;
+  readonly every: number | null;
+  readonly handler: (cx: AsyncContext) => void;
+  cancelled: boolean;
+  fired: boolean;
+};
+
+/** The most frames one `settle` runs; a loop that never quiets is a test failure, not a hang. */
+const SETTLE_LIMIT = 1000;
+
+/** How many promise turns `idle` lets pass between two settles; an adapter's answer needs a few. */
+const IDLE_TURNS = 20;
+
+/** One view mounted on a scripted host. */
+export class ScriptedHost {
+  /** What the last render drew: text, or the element tree the stand-in kit recorded; `null` before the first render. */
+  drawn: ElementNode | string | null = null;
+  /** How many times the view was drawn. */
+  renders = 0;
+  /** How many times `notify` was called, whether or not it was answered with a draw. */
+  notifies = 0;
+  /** The warnings the loop logged, in order; the array fills as the loop warns. */
+  readonly warnings: readonly string[];
+
+  private now = 0;
+  private phase: Phase = "none";
+  private invalidated = false;
+  private dropped = 0;
+  private readonly timers: Timer[] = [];
+  private readonly tasks: { cancelled: boolean; done: boolean }[] = [];
+  private readonly timersFirst: boolean;
+  private readonly cx: AsyncContext;
+  private readonly view: { render: (cx: AsyncContext) => unknown; close: (cx: AsyncContext) => void | Promise<void> };
+
+  constructor(
+    mounted: new () => {
+      init(props: unknown, cx: AsyncContext): void;
+      render(cx: AsyncContext): unknown;
+      close(cx: AsyncContext): void | Promise<void>;
+    },
+    props: unknown,
+    options: ScriptedHostOptions,
+    warnings: readonly string[],
+  ) {
+    this.warnings = warnings;
+    this.timersFirst = options.timersFirst ?? false;
+    this.cx = this.makeContext();
+    const view = new mounted();
+    this.view = view;
+    this.within("event", () => view.init(props, this.cx));
+    // The host draws a view once after it starts, with no notify.
+    this.invalidated = true;
+  }
+
+  /** The timers that have not fired (or, for a repeating one, not been cancelled). */
+  get activeTimers(): number {
+    return this.timers.filter((timer) => !timer.cancelled && !timer.fired).length;
+  }
+
+  /** The tasks that have neither finished nor been cancelled. */
+  get activeTasks(): number {
+    return this.tasks.filter((task) => !task.cancelled && !task.done).length;
+  }
+
+  /** Makes the next `count` notifies draw nothing, as the real host does now and then. */
+  dropNotifies(count: number): void {
+    this.dropped = count;
+  }
+
+  /** Invalidates the view as a change of a shared value does, with no notify from the view. */
+  invalidate(): void {
+    this.invalidated = true;
+  }
+
+  /** Draws the view once, now, in the host's render phase. */
+  render(): void {
+    this.invalidated = false;
+    const result = this.within("render", () => this.view.render(this.cx));
+    this.renders += 1;
+    this.drawn = elementTree(result);
+  }
+
+  /** Runs the timers that are due now, once each; a timer a handler arms for now waits for the next call. */
+  runDueTimers(): boolean {
+    const due = this.timers.filter((timer) => !timer.cancelled && !timer.fired && timer.due <= this.now);
+    due.sort((a, b) => a.due - b.due);
+    for (const timer of due) {
+      if (timer.cancelled) continue;
+      if (timer.every === null) timer.fired = true;
+      else timer.due = this.now + timer.every;
+      this.within("task", () => timer.handler(this.cx));
+    }
+    return due.length > 0;
+  }
+
+  /** Lets the host work until nothing is invalidated and no timer is due at the current time. */
+  settle(): void {
+    for (let frame = 0; frame < SETTLE_LIMIT; frame += 1) {
+      if (!this.frame()) return;
+    }
+    throw new Error(`the host was still busy after ${SETTLE_LIMIT} frames`);
+  }
+
+  /** Moves the clock forward, settling at every instant a timer falls due. */
+  advance(ms: number): void {
+    const target = this.now + ms;
+    for (;;) {
+      const next = this.earliestDue();
+      if (next === null || next > target) break;
+      this.now = Math.max(this.now, next);
+      this.settle();
+    }
+    this.now = target;
+    this.settle();
+  }
+
+  /** Lets answers of commands that are still running arrive, drawing what they change. */
+  async idle(): Promise<void> {
+    for (let turn = 0; turn < IDLE_TURNS; turn += 1) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- each turn must finish before the host settles
+      await Promise.resolve();
+      this.settle();
+    }
+  }
+
+  /** Closes the view, as the host does when a copy ends. */
+  close(): void {
+    this.within("event", () => {
+      void this.view.close(this.cx);
+    });
+  }
+
+  private frame(): boolean {
+    let worked = false;
+    if (!this.timersFirst) worked = this.drawIfInvalidated();
+    if (this.runDueTimers()) worked = true;
+    if (this.timersFirst && this.drawIfInvalidated()) worked = true;
+    return worked;
+  }
+
+  private drawIfInvalidated(): boolean {
+    if (!this.invalidated) return false;
+    this.render();
+    return true;
+  }
+
+  private earliestDue(): number | null {
+    const dues = this.timers.filter((timer) => !timer.cancelled && !timer.fired).map((timer) => timer.due);
+    return dues.length === 0 ? null : Math.min(...dues);
+  }
+
+  /** Runs `body` with the call phase `cx.phase()` reports set to `phase`, and puts the earlier phase back. */
+  private within<Result>(phase: Phase, body: () => Result): Result {
+    const before = this.phase;
+    this.phase = phase;
+    try {
+      return body();
+    } finally {
+      this.phase = before;
+    }
+  }
+
+  private notify(): void {
+    if (this.phase === "render") throw new Error("cx.notify() is refused during render");
+    this.notifies += 1;
+    if (this.dropped > 0) this.dropped -= 1;
+    else this.invalidated = true;
+  }
+
+  private arm(ms: number, every: number | null, handler: (cx: AsyncContext) => void): Task {
+    const timer: Timer = { due: this.now + ms, every, handler, cancelled: false, fired: false };
+    this.timers.push(timer);
+    return {
+      cancel: () => {
+        timer.cancelled = true;
+      },
+      is_done: () => timer.cancelled || timer.fired,
+    };
+  }
+
+  private spawn(body: (cx: AsyncContext) => unknown): Task {
+    const task = { cancelled: false, done: false };
+    this.tasks.push(task);
+    const finish = () => {
+      task.done = true;
+    };
+    const result = this.within("task", () => body(this.cx));
+    if (result instanceof Promise) result.then(finish, finish);
+    else finish();
+    return {
+      cancel: () => {
+        task.cancelled = true;
+      },
+      is_done: () => task.cancelled || task.done,
+    };
+  }
+
+  /** The one context every call gets: only what the loop uses, so a call outside that fails loudly. */
+  private makeContext(): AsyncContext {
+    const parts = {
+      notify: () => this.notify(),
+      phase: () => this.phase,
+      timer: {
+        after: (ms: number, handler: (cx: AsyncContext) => void) => this.arm(ms, null, handler),
+        every: (ms: number, handler: (cx: AsyncContext) => void) => this.arm(ms, ms, handler),
+      },
+      spawn: (body: (cx: AsyncContext) => unknown) => this.spawn(body),
+    };
+    return parts as unknown as AsyncContext;
+  }
+}
+
+/**
+ * Mounts a program on a scripted host, with the render guard set to throw, and runs its `init`.
+ *
+ * @param {Program<Model, Msg, Command, Handles>} program - The program to run.
+ * @param {MountOptions<Command, Msg>} options - The mod's adapters and failure message; `renderGuard` defaults to `throw`.
+ * @param {ScriptedHostOptions} host - How the scripted host orders its draws and timers.
+ * @param {unknown} props - What the host gives the view when it starts.
+ * @returns {ScriptedHost} The host, started and not yet drawn.
+ */
+export function mountOnScriptedHost<Model, Msg, Command extends CmdBase, Handles>(
+  program: Program<Model, Msg, Command, Handles>,
+  options: Omit<MountOptions<Command, Msg>, "warn" | "renderGuard"> & { readonly renderGuard?: RenderGuard },
+  host: ScriptedHostOptions = {},
+  props?: unknown,
+): ScriptedHost {
+  const warnings: string[] = [];
+  const Mounted = mount(View, program, {
+    renderGuard: "throw",
+    ...options,
+    warn: (message) => warnings.push(message),
+  });
+  return new ScriptedHost(Mounted, props, host, warnings);
+}
