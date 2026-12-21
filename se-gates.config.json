@@ -1,0 +1,19 @@
+{
+  "quality": {
+    "mode": "blocking",
+    "thresholds": {
+      "min_blocking_severity": "error"
+    },
+    "ignore": [
+      "src/plugins/agents/mods/chat",
+      "src/plugins/agents/mods/chat-view",
+      "src/plugins/agents/mods/usage",
+      "src/plugins/editor/mods/editor",
+      "src/plugins/editor/mods/editor-files",
+      "src/plugins/editor/mods/editor-diff",
+      "src/plugins/editor/mods/editor-changes",
+      "src/plugins/editor/mods/editor-search"
+    ],
+    "ignore_reason": "The mods folders hold the mod manifests and loaders the app reads (tsc writes to the repository's build/ folder); the sources are under each plugin's src"
+  }
+}

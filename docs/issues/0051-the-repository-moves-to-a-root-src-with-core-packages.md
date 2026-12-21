@@ -26,6 +26,7 @@ All product code moves under a root `src/` as private workspace packages, so sha
 - 2026-12-20 (session, cheap) the core packages are named `@herdr-ade/view-program`, `@herdr-ade/look` and `@herdr-ade/kernel` (private, never published), after ADR 0008's name. Not taken: `@ejklock/*` (reads as publishable); unscoped names (could shadow a registry package).
 - 2026-12-20 (session, cheap) S2 gives a `src/mods/<mod>/main.*` entry, re-exporting today's mod class, only to the mods already bundled (agents' chat, chat-view and usage; the workspaces sidebar), and their `bin/emit` bundles from it; the editor's and the browser's entries arrive with S3, when they move to the bundler. Not taken: entries for the tsc-emitted mods now (no build would read them, and knip would report them as unused files).
 - 2026-12-20 (owner: "estamos perdendo tempo rodando coisas pesadas") a slice's proof is its packages' typecheck and the tests it adds or touches; no full suite, Docker or cargo inside a slice of this issue.
+- 2026-12-21 (session, cheap) a bundled package's tsconfig turns `rewriteRelativeImportExtensions` off and `allowImportingTsExtensions` on, as the core packages do, because tsc refuses a `#folder/file.ts` import while the rewrite is on (TS2877); a package that only typechecks emits nothing for the rewrite to act on. The agents plugin and the sidebar take it in the W3 follow-up slice that moves the `src/mods` entries to `#` imports; the editor and the browser take it in S3, when they leave tsc emit.
 
 ### Acceptance
 

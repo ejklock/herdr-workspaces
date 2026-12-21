@@ -71,6 +71,7 @@
     "arch": "depcruise src --config .dependency-cruiser.cjs --ignore-known"
   },
   "devDependencies": {
+    "@swc/core": "1.16.32",
     "dependency-cruiser": "18.1.0",
     "oxfmt": "0.83.0",
     "oxlint": "1.98.0"
