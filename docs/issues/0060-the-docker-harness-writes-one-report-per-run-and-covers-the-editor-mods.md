@@ -28,6 +28,7 @@ The chat's Docker harness (`test/agents/run.sh`) runs one report per run with ev
 
 
 
+
 - 2026-12-21 (owner) keep the Docker harness and give it one pass/fail report and an `editor` mode; not taken: an evaluation framework, a new test framework.
 - 2026-12-21 (owner) a failed check that later checks depend on marks each of them skipped with a "skipped" line naming the check it waits on, and the run goes on with the independent checks; not taken: stopping the mode at the failure, making every check independent.
 - 2026-12-21 (owner) the `editor` mode proves, beyond saving with cmd-s and the Save button: the Edit button on a read-only file (no Save until Edit, then the typed change saved to disk), the changes list showing the saved file and a commit from its commit box landing in the scratch repository, and the file tree showing a new file and the search finding a typed text; not taken: Save and cmd-s only.
@@ -35,6 +36,8 @@ The chat's Docker harness (`test/agents/run.sh`) runs one report per run with ev
 - 2026-12-21 (session, cheap, from the review of c922b6f, changes requested) S1 round 2: `composer-proof.sh` lost its last line and never calls `report_end`, so every composer run would fail with all checks passed; `report-test.sh` gains a check that every probe `run.sh` dispatches ends with `report_end`, a case for a probe that dies before counting and one for a failure screenshot; the host's `docker build`, `docker run` and the closing `chown` report instead of exiting without a count; `run.sh`'s paste line names the count, not "found every fact". Converted modes that never ran in Docker (all but `herdr`) are a risk for the end-of-feature run, and "Send anyway" failed 2 of 5 `herdr` runs.
 
 - 2026-12-21 (session, cheap, from the review of 319021c, approved) S1 is done: a probe without `report_end` is caught by name, and the closing-block test drives `run.sh`'s real block. Follow-up for S2, which edits `test/agents/**`: when the container dies after the probe wrote `report.md` as root, the host cannot append the failed line, so the run ends non-zero but without a count line (`run.sh:203-211`); write the report to a temp file and move it over, since `$OUT` is the host user's. Also for S2: after S3d2 (4cbf671) the card's button reads "Stopping…" while a stop waits, so `herdr.sh`'s check "Stop still there after the interrupt" no longer matches a button stuck in that state by name.
+
+- 2026-12-21 (owner) a release (v0.1.27) goes out only after the full Docker harness, every mode run one at a time, passes on a fixed commit of local main; then a PR, green CI, the owner's word on the merge, and the publish. The chat migration goes on beside it and stays out of that release. Not taken: a release at once without the harness, only a preview package, waiting for the end of the migration.
 
 ### Acceptance
 
