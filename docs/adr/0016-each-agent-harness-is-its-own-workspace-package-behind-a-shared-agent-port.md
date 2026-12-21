@@ -9,8 +9,6 @@ timestamp: 2026-12-21T01:59:21Z
 
 # 0016. Each agent harness is its own workspace package behind a shared agent port
 
-# 0016. Each agent harness is its own workspace package behind a shared agent port
-
 ## Context
 
 The agents plugin holds one adapter folder per agent harness ([ADR 0010](0010-agent-integrations-live-in-one-agents-plugin-with-an-adapter-per-harness.md)): `src/plugins/agents/src/adapters/claude-code/` (binding evidence, transcript, tool views, request dialogs, prompt, commands, sub-agents) and `adapters/pi/` (transcript, tool views); OpenCode has none yet, and the usage readers of [issue 0043](../issues/0043-usage-plugin-each-agent-s-usage-through-a-port-and-one-adapter-per-agent.md) will add one more part per harness. Nothing stops one harness's adapter from importing another's, and the adapters reach into the plugin's own folders (`follow/`, `helper/`, `reader/`). Every harness shares the plugin's manifest, tests and typecheck, so a change to one runs them all. On 2026-12-21 the owner chose one package per agent over a folder per agent with a boundary rule.

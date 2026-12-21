@@ -8,8 +8,6 @@ timestamp: 2026-12-21T02:00:47Z
 
 ## 0058. Each agent harness becomes its own package
 
-## 0058. Each agent harness becomes its own package
-
 Implements [ADR 0016](../adr/0016-each-agent-harness-is-its-own-workspace-package-behind-a-shared-agent-port.md). The Claude Code and Pi adapters leave the agents plugin's `src/adapters/` for packages under `src/agents/`, behind one agent port package, with no change a person sees.
 
 ### Scope
