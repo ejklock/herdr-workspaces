@@ -17,9 +17,9 @@ herdr-app do layout.switch '{"name":"main"}'
 
 The end-to-end harness runs the real app in Docker with stand-in agents: `test/agents/README.md`.
 
-Once per clone, `bin/git-hooks/install` points git at the versioned hooks in `bin/git-hooks/`: after a commit or a merge in
-the main checkout they run `codegraph sync -q` in the background, so a local [codegraph](https://github.com/colbymchenry/codegraph)
-index (`codegraph init -y`, kept out of git under `.codegraph/`) stays current. A worktree, or a clone with no index or no
+Once per clone, `bin/git-hooks/install` points git at the versioned hooks in `bin/git-hooks/`: after a commit or a merge on
+`main` in the main checkout they run `codegraph sync -q` in the background, so a local [codegraph](https://github.com/colbymchenry/codegraph)
+index (`codegraph init -y`, kept out of git under `.codegraph/`) stays current. Another branch, a worktree, or a clone with no index or no
 `codegraph`, skips them.
 
 ## Building the plugins
