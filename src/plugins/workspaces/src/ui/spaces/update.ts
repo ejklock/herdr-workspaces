@@ -6,7 +6,7 @@ import { newSpaceOffersFolder, newSpacePopupHeight } from "#kernel/new-space.ts"
 import { addTarget, firstListedSpace, placeLabelArgs } from "#kernel/rows.ts";
 import { activeWorkspace, spaceGroup } from "#kernel/store.ts";
 import { FOCUS_KEY, focusReady, isNewWindowRequest } from "#kernel/window.ts";
-import { withColors, writeSettled } from "#ui/spaces/colors.ts";
+import { COLORS_KEY, withColors, writeSettled } from "#ui/spaces/colors.ts";
 import { adopt, flipped, unchanged } from "#ui/spaces/data.ts";
 import { finishCheck, findDue, repoChanged, requestChecks } from "#ui/spaces/git.ts";
 import { groupSpaceOf, isLoading, listedRows, unplacedOf } from "#ui/spaces/listing.ts";
@@ -151,8 +151,9 @@ const handlers: { readonly [T in Msg["type"]]: (model: Model, msg: Extract<Msg, 
     watching.delete(repo);
     return stay({ ...model, watching });
   },
-  // A failed write of the colors is asked for again the next time the readings change.
-  commandFailed: (model, { command }) => stay(command === "setShared" ? writeSettled(model) : model),
+  // A failed write of the colors is asked for again the next time the readings change; a failed write of another key leaves it.
+  commandFailed: (model, { command, key }) =>
+    stay(command === "setShared" && key === COLORS_KEY ? writeSettled(model) : model),
   newSpaceMenuAsked: (model) => {
     const rows = newSpaceOffersFolder(model.store, model.active) ? 2 : 1;
     return [model, [popup(220, newSpacePopupHeight(rows), { role: "menu", tab: "spaces-new" })]];

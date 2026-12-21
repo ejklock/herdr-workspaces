@@ -187,7 +187,7 @@ export type Msg =
   | { readonly type: "gitChecked"; readonly key: string; readonly startedAt: number; readonly answer: GitAnswer }
   | { readonly type: "repoChanged"; readonly repo: string }
   | { readonly type: "watchFailed"; readonly repo: string }
-  | { readonly type: "commandFailed"; readonly command: string }
+  | { readonly type: "commandFailed"; readonly command: string; readonly key?: string }
   | { readonly type: "newSpaceMenuAsked" }
   | { readonly type: "spaceMenuAsked"; readonly id: string; readonly groupSpace: string }
   | { readonly type: "groupMenuAsked"; readonly id: string }

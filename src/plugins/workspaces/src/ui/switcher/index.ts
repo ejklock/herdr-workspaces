@@ -1,5 +1,5 @@
 // The workspace popup, and what the header chip and the popup share, as the sidebar's other files read them.
-export { followSubscriptions, switcherProgram, type StoreSource, type SwitcherReads } from "./program.ts";
+export { switcherProgram, type SwitcherReads } from "./program.ts";
 export type { SwitcherCommand, SwitcherModel, SwitcherMsg } from "./model.ts";
 export { ACTIVE_KEY, OPEN_REQUEST_KEY, STORE_CACHE_KEY } from "./keys.ts";
 export {

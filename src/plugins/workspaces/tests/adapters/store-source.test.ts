@@ -5,6 +5,7 @@
 // | host calls in a task    | the source starts                                     | one view task holds the follow; no call before it    |
 // | a change while open     | the file changes, the folder watch answers            | the new store arrives once                           |
 // | a change after close    | the view closes, then the file changes                | no store arrives, no task is left, no further read   |
+// | closed during a read    | the view closes while the first read has no answer yet| no folder watch starts, nothing is delivered         |
 // | a read that rejects     | the file cannot be read; later it can                 | the last store stays; the next change is delivered   |
 // | a watch that rejects    | the folder watch rejects                              | the task fails, the program keeps its model          |
 // | the shared copy         | a read differs from the shared copy; one equals it    | the copy is refreshed only for the one that differs  |
@@ -106,6 +107,23 @@ describe("the store file's source", () => {
     assert.equal(called("readTextFile").length, reads);
     assert.equal(host.activeTasks, 0);
     assert.equal(stub.state.watchers.at(-1)?.cancelled, true);
+  });
+
+  it("starts no folder watch and delivers nothing when the view closes while a read is still in flight", async () => {
+    stub.state.files[FILE] = JSON.stringify(storeOf(workspace("a", "Alpha")));
+    let release = () => {};
+    stub.state.readGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const host = mountListing(followFile);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(called("readTextFile").length, 1, "the read is in flight");
+    host.close();
+    release();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(called("watchFolder"), []);
+    assert.equal(stub.state.watchers.length, 0);
+    assert.equal(host.drawn, "none/0");
   });
 
   it("keeps the last store when a read rejects, and delivers the next change", async () => {

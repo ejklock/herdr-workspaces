@@ -15,7 +15,7 @@ import {
   type Store,
 } from "#kernel/store.ts";
 import { STORE_CACHE_KEY } from "#ui/switcher/keys.ts";
-import type { StoreSource } from "#ui/switcher/program.ts";
+import type { StoreSource } from "#ui/store-follow/program.ts";
 
 /** What a follow starts from, worked out inside its task: the store's folder and file, the store to keep while a read fails, and who is told of each store read. */
 type Following = {

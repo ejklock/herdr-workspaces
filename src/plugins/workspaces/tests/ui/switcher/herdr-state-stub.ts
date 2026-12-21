@@ -30,6 +30,16 @@ export const state = {
   pickedFolder: null as string | null,
   /** Whether reading a file rejects. */
   readFails: false,
+  /** How many of the next file reads never settle, as when the host does not answer. */
+  readHangs: 0,
+  /** How many of the next file writes never settle. */
+  writeHangs: 0,
+  /** Holds every file read until it settles, so a test can close a view while a read is in flight. */
+  readGate: null as null | Promise<void>,
+  /** Whether `/bin/sleep` waits until a test lets it go (`sleeps`), instead of ending at once. */
+  holdSleeps: false,
+  /** The waits `/bin/sleep` is holding, oldest first; calling one ends that wait. */
+  sleeps: [] as (() => void)[],
   /** Whether a write rejects when the text it expects is not what the file holds, as Herdr's does for a stale snapshot. */
   checkExpected: false,
   /** Runs after each file read, so a test can change the file as another window would. */
@@ -59,6 +69,11 @@ export function reset(): void {
   state.pickedFolder = null;
   state.keyCommands = [];
   state.readFails = false;
+  state.readHangs = 0;
+  state.writeHangs = 0;
+  state.readGate = null;
+  state.holdSleeps = false;
+  state.sleeps = [];
   state.checkExpected = false;
   state.afterRead = null;
   state.watchFails = false;
@@ -92,6 +107,10 @@ export const run = (name: string, args?: Record<string, unknown>): null => {
 };
 export const exec = async (command: string, args?: string[], options?: object) => {
   record("exec", options === undefined ? [command, args] : [command, args, options]);
+  if (state.holdSleeps && command === "/bin/sleep")
+    return new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
+      state.sleeps.push(() => resolve({ code: 0, stdout: "", stderr: "" }));
+    });
   if (state.execAnswer !== null) return state.execAnswer(command, args ?? [], options);
   return { code: state.exitCode, stdout: "", stderr: "" };
 };
@@ -101,6 +120,11 @@ export const notify = (notice: object): string => {
 };
 export const readTextFile = async (path: string): Promise<string | null> => {
   record("readTextFile", [path]);
+  if (state.readHangs > 0) {
+    state.readHangs -= 1;
+    return new Promise<string | null>(() => {});
+  }
+  if (state.readGate !== null) await state.readGate;
   if (state.readFails) throw new Error("cannot read");
   const text = state.files[path] ?? null;
   state.afterRead?.(path);
@@ -108,6 +132,10 @@ export const readTextFile = async (path: string): Promise<string | null> => {
 };
 export const writeTextFile = async (path: string, text: string, expected: string | null): Promise<null> => {
   record("writeTextFile", [path, text, expected]);
+  if (state.writeHangs > 0) {
+    state.writeHangs -= 1;
+    return new Promise<null>(() => {});
+  }
   if (state.checkExpected && expected !== (state.files[path] ?? null))
     throw new Error("the file changed since it was read");
   state.files[path] = text;

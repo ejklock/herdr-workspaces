@@ -8,13 +8,18 @@
 // | second stale write  | the retry is stale too                                 | the line is dropped and the next warning still lands  |
 // | unreadable file     | the read rejects                                       | nothing is thrown, nothing is written                 |
 // | two in a row        | two warnings with no wait between them                 | both land, in the order they were given               |
+// | read never settles  | the first read gets no answer, the wait runs out       | that line is dropped and the next warning still lands |
+// | write never settles | the first write gets no answer, the wait runs out      | that line is dropped and the next warning still lands |
+// | too many waiting    | more warnings than the bound arrive while one is held  | the earliest land in order, the newest are dropped    |
+// | room again          | the held warnings are done                             | a later warning lands                                 |
+// | no wait available   | the program that waits cannot start                    | the warning is written without a deadline             |
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 
 register("../ui/switcher/herdr-state-hooks.mjs", import.meta.url);
 const stub = await import("../ui/switcher/herdr-state-stub.ts");
-const { LOG_LINES, roleWarning } = await import("#adapters/host.ts");
+const { LOG_LINES, LOG_PENDING, roleWarning } = await import("#adapters/host.ts");
 
 const LOG = "/users/me/.config/herdr-app/logs/workspaces.log";
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z /;
@@ -25,11 +30,14 @@ const settled = () => new Promise<void>((resolve) => setImmediate(resolve));
 const linesOf = (text: string | null | undefined): string[] => (text ?? "").split("\n").filter((line) => line !== "");
 const logged = () => linesOf(stub.state.files[LOG]);
 const withoutTime = (line: string) => line.replace(ISO, "");
+/** The host verbs the log's file reads and writes used, apart from the waits that bound them. */
+const fileVerbs = () => stub.calls.map((call) => call.verb).filter((verb) => verb !== "exec");
 
 describe("the role warning", () => {
   beforeEach(() => {
     stub.reset();
     stub.state.checkExpected = true;
+    stub.state.holdSleeps = true;
   });
 
   it("makes the log file with one line when it is the first warning: the time, the role and the message", async () => {
@@ -40,11 +48,9 @@ describe("the role warning", () => {
     assert.match(lines[0]!, ISO);
     assert.equal(withoutTime(lines[0]!), "chrome: 1 command(s) reached the host during a render; they run after it");
     assert.ok(stub.state.files[LOG]!.endsWith("\n"), "the file ends with a newline");
-    assert.deepEqual(
-      stub.calls.map((call) => call.verb),
-      ["readTextFile", "writeTextFile"],
-    );
-    assert.deepEqual(stub.calls[1]?.args.slice(2), [null], "the file was absent, so the write expects no file");
+    assert.deepEqual(fileVerbs(), ["readTextFile", "writeTextFile"]);
+    const write = stub.calls.find((call) => call.verb === "writeTextFile");
+    assert.deepEqual(write?.args.slice(2), [null], "the file was absent, so the write expects no file");
   });
 
   it("keeps one line for a message that spans lines", async () => {
@@ -74,10 +80,7 @@ describe("the role warning", () => {
     roleWarning("agents")("mine");
     await settled();
     assert.deepEqual(logged().map(withoutTime), ["other: from another window", "agents: mine"]);
-    assert.deepEqual(
-      stub.calls.map((call) => call.verb),
-      ["readTextFile", "writeTextFile", "readTextFile", "writeTextFile"],
-    );
+    assert.deepEqual(fileVerbs(), ["readTextFile", "writeTextFile", "readTextFile", "writeTextFile"]);
   });
 
   it("drops the line when the second write is stale too, and the next warning is still written", async () => {
@@ -90,7 +93,7 @@ describe("the role warning", () => {
     roleWarning("agents")("lost");
     await settled();
     assert.deepEqual(
-      stub.calls.map((call) => call.verb),
+      fileVerbs(),
       ["readTextFile", "writeTextFile", "readTextFile", "writeTextFile"],
       "tried twice and no more",
     );
@@ -121,5 +124,60 @@ describe("the role warning", () => {
     warn("three");
     await settled();
     assert.deepEqual(logged().map(withoutTime), ["switcher: one", "switcher: two", "switcher: three"]);
+  });
+
+  it("drops a line whose read never settles once the wait runs out, and the next warning still lands", async () => {
+    stub.state.readHangs = 1;
+    const warn = roleWarning("agents");
+    warn("lost");
+    warn("kept");
+    await settled();
+    assert.deepEqual(logged(), [], "nothing moves while the read has no answer");
+    assert.equal(stub.state.sleeps.length, 1, "the read has a wait that bounds it");
+    stub.state.sleeps[0]!();
+    await settled();
+    assert.deepEqual(logged().map(withoutTime), ["agents: kept"]);
+  });
+
+  it("drops a line whose write never settles once the wait runs out, and the next warning still lands", async () => {
+    stub.state.writeHangs = 1;
+    const warn = roleWarning("agents");
+    warn("lost");
+    warn("kept");
+    await settled();
+    assert.deepEqual(logged(), [], "nothing moves while the write has no answer");
+    assert.equal(stub.state.sleeps.length, 2, "the read and the write each have their own wait");
+    stub.state.sleeps[1]!();
+    await settled();
+    assert.deepEqual(logged().map(withoutTime), ["agents: kept"]);
+  });
+
+  it("drops the newest warnings beyond the bound while one is held, and writes the earlier ones in order", async () => {
+    let release = () => {};
+    stub.state.readGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const warn = roleWarning("spaces");
+    const given = Array.from({ length: LOG_PENDING + 4 }, (_, i) => `line ${i}`);
+    for (const message of given) warn(message);
+    release();
+    await settled();
+    assert.deepEqual(
+      logged().map(withoutTime),
+      given.slice(0, LOG_PENDING).map((message) => `spaces: ${message}`),
+    );
+    warn("later");
+    await settled();
+    assert.equal(withoutTime(logged().at(-1)!), "spaces: later", "room is free again once the held ones are done");
+  });
+
+  it("writes the warning with no deadline when the program that waits cannot be started", async () => {
+    stub.state.holdSleeps = false;
+    stub.state.execAnswer = () => {
+      throw new Error("not installed");
+    };
+    roleWarning("chrome")("still logged");
+    await settled();
+    assert.deepEqual(logged().map(withoutTime), ["chrome: still logged"]);
   });
 });

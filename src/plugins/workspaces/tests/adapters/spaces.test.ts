@@ -277,6 +277,14 @@ describe("the message of a command that failed", () => {
   it("names the command and carries no reason", () => {
     assert.deepEqual(spacesCommandFailed({ type: "listMachines" }), { type: "commandFailed", command: "listMachines" });
   });
+
+  it("names the shared key as well when the command that failed wrote one", () => {
+    assert.deepEqual(spacesCommandFailed({ type: "setShared", key: "space.colors", value: {} }), {
+      type: "commandFailed",
+      command: "setShared",
+      key: "space.colors",
+    });
+  });
 });
 
 describe("the commands that reach Herdr and the person's storage", () => {

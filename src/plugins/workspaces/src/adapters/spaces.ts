@@ -239,9 +239,13 @@ export const spacesAdapters: Adapters<Command, Msg> = {
 };
 
 /**
- * What the list is told when a command's adapter throws or rejects: the failure carries no message the list acts on.
+ * What the list is told when a command's adapter throws or rejects: the command's type, and the shared key when it was a
+ * write of one; the failure carries no message the list acts on.
  *
  * @param {Command} cmd - The command that failed.
  * @returns {Msg} The message.
  */
-export const spacesCommandFailed = (cmd: Command): Msg => ({ type: "commandFailed", command: cmd.type });
+export const spacesCommandFailed = (cmd: Command): Msg =>
+  cmd.type === "setShared"
+    ? { type: "commandFailed", command: cmd.type, key: cmd.key }
+    : { type: "commandFailed", command: cmd.type };

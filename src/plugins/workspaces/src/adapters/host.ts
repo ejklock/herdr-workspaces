@@ -78,13 +78,42 @@ const verbs: { [V in HostCommand["verb"]]: (command: Extract<HostCommand, { verb
 /** How many lines the warning log keeps: the newest ones. */
 export const LOG_LINES = 200;
 
+/** How many warnings may wait to be written, the one being written included; the newest beyond are dropped. */
+export const LOG_PENDING = 8;
+
+/** How many seconds a read or a write of the log file may take before its line is dropped. */
+export const LOG_STEP_SECONDS = 5;
+
+/** What a step of the log gives when it ran past its seconds. */
+const TIMED_OUT = Symbol("the log step timed out");
+
 /** Where the warnings go, under the window's app home. */
 const logPath = (): string => `${appHome()}/logs/workspaces.log`;
 
 /**
+ * Gives what a step of the log gives, or `TIMED_OUT` when it has not settled after `LOG_STEP_SECONDS`. The mod's runtime has
+ * no timers, so the deadline is a `/bin/sleep` run through the host, as the window open's does; when that program cannot be
+ * started the step simply has no deadline. A step that never settles stays pending: it cannot be cancelled.
+ *
+ * @param {Promise<T>} step - The host call to wait for.
+ * @returns {Promise<T | typeof TIMED_OUT>} What the step gave, or `TIMED_OUT`; rejects as the step does.
+ */
+function withinLimit<T>(step: Promise<T>): Promise<T | typeof TIMED_OUT> {
+  const deadline: Promise<typeof TIMED_OUT> = runHost({
+    verb: "exec",
+    command: "/bin/sleep",
+    args: [String(LOG_STEP_SECONDS)],
+  }).then(
+    () => TIMED_OUT,
+    () => new Promise<never>(() => {}),
+  );
+  return Promise.race([step, deadline]);
+}
+
+/**
  * Adds one line to the log. The file is read and written back whole with the text read as the snapshot to write over, so a
  * write that another window made stale rejects; it is tried again once from a fresh read, and the line is dropped when that
- * rejects too, or when the file cannot be read.
+ * rejects too, when the file cannot be read, or when a read or a write does not settle within `LOG_STEP_SECONDS`.
  *
  * @param {string} line - The line to add.
  * @returns {Promise<void>} Settles when the line is written or dropped; never rejects.
@@ -93,10 +122,13 @@ async function appendLine(line: string): Promise<void> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const path = logPath();
-      const before = await runHost({ verb: "readTextFile", path });
+      // oxlint-disable-next-line eslint/no-await-in-loop -- the retry starts from a fresh read
+      const before = await withinLimit(runHost({ verb: "readTextFile", path }));
+      if (before === TIMED_OUT) return;
       const kept = before === null ? [] : before.split("\n").filter((entry) => entry !== "");
       const text = `${[...kept, line].slice(-LOG_LINES).join("\n")}\n`;
-      await runHost({ verb: "writeTextFile", path, text, expected: before });
+      // oxlint-disable-next-line eslint/no-await-in-loop -- the write goes over the snapshot just read
+      await withinLimit(runHost({ verb: "writeTextFile", path, text, expected: before }));
       return;
     } catch {
       // A stale snapshot is tried once more; a warning that cannot be written has nowhere else to go.
@@ -107,18 +139,28 @@ async function appendLine(line: string): Promise<void> {
 /** The line being written; the next warning waits for it, so two warnings in a row do not race over the file. */
 let writing: Promise<void> = Promise.resolve();
 
+/** The warnings given and not yet written or dropped. */
+let pending = 0;
+
 /**
  * The warning a role passes to the loop: one line, `<ISO time> <role>: <message>`, added to the end of the window's
  * `logs/workspaces.log` and led by the role's name so a line says which copy of the sidebar wrote it. The file keeps the last
- * `LOG_LINES` lines. The write runs after the call returns, one at a time, so the loop's render is not held up.
+ * `LOG_LINES` lines. The write runs after the call returns, one at a time on one chain, so the loop's render is not held up;
+ * at most `LOG_PENDING` warnings wait on it, and a newer one is dropped, so a host that stops answering cannot grow the queue.
  *
  * @param {string} role - The role's name.
  * @returns {(message: string) => void} Logs one warning line.
  */
 export function roleWarning(role: string): (message: string) => void {
   return (message) => {
+    if (pending >= LOG_PENDING) return;
+    pending += 1;
     const line = `${new Date().toISOString()} ${role}: ${message.replaceAll("\n", " ")}`;
-    writing = writing.then(() => appendLine(line));
+    writing = writing
+      .then(() => appendLine(line))
+      .finally(() => {
+        pending -= 1;
+      });
   };
 }
 

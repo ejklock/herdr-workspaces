@@ -44,6 +44,8 @@ const PORT = "^src/agents/port/src/";
 // Every file of a program's folder is pure but the ones that build elements (`view.ts`, `view/`), assemble the program
 // (`program.ts`) and name what it exports (`index.ts`).
 const PROGRAM_LOGIC = `${PLUGIN}/src/ui/[^/]+/(?!view\\.ts$|view/|program\\.ts$|index\\.ts$)`;
+// The files of a program's folder that assemble it and name what it exports: they read from Herdr only through the loop.
+const PROGRAM_ASSEMBLY = `${PLUGIN}/src/ui/[^/]+/(program|index)\\.ts$`;
 const VIEW = `${PLUGIN}/src/ui/[^/]+/(view\\.ts$|view/)`;
 const ADAPTER = `${PLUGIN}/src/adapters/`;
 const ENTRY = `${PLUGIN}/src/mods/`;
@@ -100,7 +102,7 @@ const forbidden = [
     severity: "error",
     comment:
       "Herdr is imported only by adapters, mod entries and the loop. Move the host call into an adapter and reach it as a command or a subscription.",
-    from: { path: [KERNEL, PORT, PROGRAM_LOGIC, VIEW, LOOK] },
+    from: { path: [KERNEL, PORT, PROGRAM_LOGIC, VIEW, PROGRAM_ASSEMBLY, LOOK] },
     to: { couldNotResolve: true, path: HERDR },
   },
   {

@@ -2,7 +2,7 @@
 // loop looks at each reading when the view is drawn and sends a message only when the value changed. Each block of the
 // layout asks only for what it draws from.
 import { reading, type Program, type Sub } from "@herdr-ade/view-program";
-import { followSubscriptions, type StoreSource } from "#ui/switcher/program.ts";
+import { followSubscriptions, type StoreSource } from "#ui/store-follow/program.ts";
 import type { FollowReads } from "#ui/switcher/store-follow.ts";
 import type { Theme } from "#ui/switcher/workspace-look.ts";
 import { init, type ChromeCommand, type ChromeModel, type ChromeMsg } from "./model.ts";

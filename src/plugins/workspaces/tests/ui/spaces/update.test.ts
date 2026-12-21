@@ -756,10 +756,19 @@ describe("the badge colors", () => {
 
   it("writes again on the next change of the readings after a write failed, and not before", () => {
     const [model] = initModel(seed({ spaces: [space("s1")] }));
-    const failed = feed(model, { type: "commandFailed", command: "setShared" });
+    const failed = feed(model, { type: "commandFailed", command: "setShared", key: COLORS_KEY });
     assert.deepEqual(failed.commands, []);
     const next = feed(failed.model, { type: "colorsRead", colors: {} });
     assert.deepEqual(next.commands, [{ type: "setShared", key: COLORS_KEY, value: { s1: "ansi6" } }]);
+  });
+
+  it("keeps the write of the colors pending when the write that failed was another shared key's", () => {
+    const [model] = initModel(seed({ spaces: [space("s1")] }));
+    assert.equal(model.colorsPending, true);
+    const failed = feed(model, { type: "commandFailed", command: "setShared", key: FOCUS_KEY });
+    assert.equal(failed.model, model);
+    const changed = feed(failed.model, { type: "spacesRead", spaces: [space("s1"), space("s2")] });
+    assert.deepEqual(changed.commands, [], "no second write of the colors while the first is pending");
   });
 
   it("asks for no redraw when a command other than a write of the colors failed", () => {
