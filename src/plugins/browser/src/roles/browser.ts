@@ -10,15 +10,18 @@ import {
   nextCommand,
   panes,
   props as hostProps,
+  readTextFile,
   setShared,
   shared,
   spaces,
   theme,
   window,
+  writeTextFile,
 } from "herdr";
 import { WebSocket } from "websocket";
 import { mount, type MountedView } from "@herdr-ade/view-program";
-import { dropWarning, failTheTask } from "#adapters/loop-options.ts";
+import { failTheTask } from "#adapters/loop-options.ts";
+import { warnIntoBrowserLog } from "#adapters/log.ts";
 import { hostSnapshot } from "#adapters/host-reading.ts";
 import { SharedState } from "#adapters/shared-state.ts";
 import type { BrowserSession } from "#adapters/session.ts";
@@ -62,7 +65,15 @@ export default class Browser extends View {
       makeHandles: makeBrowserHandles,
     });
     this.#session = session;
-    const Mounted = mount(View, program, { adapters, commandFailed: failTheTask, warn: dropWarning });
+    const warn = warnIntoBrowserLog(
+      {
+        appHome: () => appHome(),
+        readTextFile: (path) => readTextFile(path),
+        writeTextFile: (path, text, expected) => writeTextFile(path, text, expected),
+      },
+      (ms) => cx.sleep(ms),
+    );
+    const Mounted = mount(View, program, { adapters, commandFailed: failTheTask, warn });
     this.#mounted = new Mounted();
     this.#mounted.init(props, cx);
   }

@@ -24,6 +24,8 @@ export type World = {
   focused: { pane: string | null } | null;
   theme: Record<string, string>;
   shared: Map<string, unknown>;
+  /** The text files the mod wrote through `writeTextFile`, by path. */
+  files: Map<string, string>;
   /** Each `setShared` call, in order. */
   sharedWrites: { key: string; value: unknown }[];
   exec: StubExec;
@@ -52,6 +54,7 @@ export const world: World = {
   focused: null,
   theme: DEFAULT_THEME,
   shared: new Map(),
+  files: new Map(),
   sharedWrites: [],
   exec: refuse,
   connect: refuse,
@@ -71,6 +74,7 @@ export function resetWorld(appHome: string): void {
   world.focused = null;
   world.theme = DEFAULT_THEME;
   world.shared = new Map();
+  world.files = new Map();
   world.sharedWrites = [];
   world.exec = refuse;
   world.connect = refuse;
@@ -101,6 +105,14 @@ export const spaces = (): StubSpace[] => world.spaces;
 export const theme = (): Record<string, string> => world.theme;
 export const window = (): World["window"] => world.window;
 export const shared = (key: string): unknown => world.shared.get(key);
+
+export const readTextFile = async (path: string): Promise<string | null> => world.files.get(path) ?? null;
+
+export const writeTextFile = async (path: string, text: string, expected: string | null): Promise<null> => {
+  if ((world.files.get(path) ?? null) !== expected) throw new Error("the file changed since it was read");
+  world.files.set(path, text);
+  return null;
+};
 
 export const setShared = (key: string, value: unknown): null => {
   world.shared.set(key, value);

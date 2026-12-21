@@ -1,5 +1,4 @@
-// What the loop does with a command whose adapter failed and with the one warning it may give. The browser pane has no log of
-// its own to write either to.
+// What the loop does with a command whose adapter failed. Its one warning goes to the pane's log (`./log.ts`).
 import type { CmdBase } from "@herdr-ade/view-program";
 
 /**
@@ -15,11 +14,3 @@ import type { CmdBase } from "@herdr-ade/view-program";
 export function failTheTask(_command: CmdBase, error: unknown): never {
   throw error;
 }
-
-/**
- * Where the loop's one warning goes. The pane keeps no log, so the warning, which only says that a command waited out a render
- * it reached the host during, is dropped.
- *
- * @param {string} _message - The warning.
- */
-export function dropWarning(_message: string): void {}
