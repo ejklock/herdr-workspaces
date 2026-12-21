@@ -8,11 +8,9 @@ timestamp: 2026-11-29T20:37:05Z
 
 ## 0033. Publish to npm as @ejklock/herdr-workspaces
 
-## 0033. Publish to npm as @ejklock/herdr-workspaces
-
 ## What / Why
 
-The project installs only from a clone. The owner asked on 2026-11-29 to publish it on npm and to release through `gh`. See [ADR 0007](/adr/0007-distribute-through-npm-as-ejklock-herdr-workspaces.md).
+The project installs only from a clone. The owner asked on 2026-11-29 to publish it on npm and to release through `gh`. See [ADR 0007](../adr/0007-distribute-through-npm-as-ejklock-herdr-workspaces.md).
 
 ### Scope
 

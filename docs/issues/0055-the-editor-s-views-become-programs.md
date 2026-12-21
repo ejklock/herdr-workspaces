@@ -29,7 +29,7 @@ The editor's five mods become programs, starting with the smallest, and the chan
 - A1: Each mod behaves as before; its existing tests pass and it opens from a scratch app home.
 - A2: Every destructive flow (reset, stash drop, branch delete, worktree remove) has its guard in an `update` table test.
 - A3: A second search query stops the first run before its results arrive (a test against a fake `Exec`).
-- A4: `src/list/main.ts` is gone and the cruiser's baseline has no entry under `src/plugins/editor`.
+- A4: `src/plugins/editor/src/list/main.ts` is gone and the cruiser's baseline has no entry under `src/plugins/editor`.
 - A5: The diff pane and the commit graph scroll no slower than before (`test/perf`).
 
 ### Plan

@@ -10,7 +10,7 @@ timestamp: 2026-11-02T13:33:35Z
 
 ### What / Why
 
-With the machine headers gone ([issue 0002](/issues/0002-sidebar-without-machine-headers-each-workspace-bound-to-its-core.md)), a workspace's spaces are one flat list; BASE alone holds 16. The owner asked on 2026-11-02 for a way to organise them: folders, dividers or groups.
+With the machine headers gone ([issue 0002](0002-sidebar-without-machine-headers-each-workspace-bound-to-its-core.md)), a workspace's spaces are one flat list; BASE alone holds 16. The owner asked on 2026-11-02 for a way to organise them: folders, dividers or groups.
 
 ### Scope
 

@@ -11,7 +11,7 @@ timestamp: 2026-11-02T13:32:02Z
 
 ## Context
 
-The editor pane and the my-files tree live in their own repository, herdr-editor (5 commits, no remote, TypeScript built by `tsc`, its build output ignored by git). The owner asked on 2026-11-02 for one repository: "quero sim que o workspaces venha com opção de plugins dentro dele. onde vamos colocar o editor.. não quero dois separados". Herdr refuses a mod import that resolves outside the mod's own folder ([ADR 0002](/adr/0002-one-mod-folder-with-a-role-per-block.md)), so the editor and my-files stay separate mod folders whatever the layout, and my-files only makes sense with the editor: its file click opens an editor pane, and it reads the editor's `shared("editor.claims")`.
+The editor pane and the my-files tree live in their own repository, herdr-editor (5 commits, no remote, TypeScript built by `tsc`, its build output ignored by git). The owner asked on 2026-11-02 for one repository: "quero sim que o workspaces venha com opção de plugins dentro dele. onde vamos colocar o editor.. não quero dois separados". Herdr refuses a mod import that resolves outside the mod's own folder ([ADR 0002](0002-one-mod-folder-with-a-role-per-block.md)), so the editor and my-files stay separate mod folders whatever the layout, and my-files only makes sense with the editor: its file click opens an editor pane, and it reads the editor's `shared("editor.claims")`.
 
 ## Decision
 
@@ -35,7 +35,7 @@ Rejected: every mod flat in the root `mods/`, TypeScript sources in a root `src/
 - The owner's `~/.config/herdr-app/mods/editor`, today a link into herdr-editor, is replaced by a copy at the next install.
 
 **Follow-ups:**
-- [Issue 0004](/issues/0004-editor-plugin-moved-into-the-repository.md): the move and the install.
+- [Issue 0004](../issues/0004-editor-plugin-moved-into-the-repository.md): the move and the install.
 
 ## Verification
 

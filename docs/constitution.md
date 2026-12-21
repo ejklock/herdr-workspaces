@@ -62,9 +62,9 @@ Amendments are appended here as `## Amendment N — YYYY-MM-DD: summary`; the se
 
 The owner chose on 2026-11-02 to hide the machine layer and to bring the editor into this repository.
 
-- A workspace may name its core (`machine`, an attached `sh -c` machine no other workspace names); every space on that core belongs to the workspace without an assignment, and Default is the local core's spaces. A space's assignment (`assign`) is kept only for spaces on another machine, one no workspace names, such as an SSH server ([issue 0002](/issues/0002-sidebar-without-machine-headers-each-workspace-bound-to-its-core.md)).
-- A workspace holds named groups, one level deep, and a space is in at most one group of its workspace ([issue 0003](/issues/0003-space-groups-in-the-sidebar.md)).
-- In scope: optional plugins kept self-contained under `plugins/`, installed by the same `bin/install`, the first being the editor and my-files mods ([ADR 0003](/adr/0003-optional-plugins-live-self-contained-in-the-repository.md)).
+- A workspace may name its core (`machine`, an attached `sh -c` machine no other workspace names); every space on that core belongs to the workspace without an assignment, and Default is the local core's spaces. A space's assignment (`assign`) is kept only for spaces on another machine, one no workspace names, such as an SSH server ([issue 0002](issues/0002-sidebar-without-machine-headers-each-workspace-bound-to-its-core.md)).
+- A workspace holds named groups, one level deep, and a space is in at most one group of its workspace ([issue 0003](issues/0003-space-groups-in-the-sidebar.md)).
+- In scope: optional plugins kept self-contained under `plugins/`, installed by the same `bin/install`, the first being the editor and my-files mods ([ADR 0003](adr/0003-optional-plugins-live-self-contained-in-the-repository.md)).
 
 ```mermaid
 erDiagram
@@ -90,7 +90,7 @@ erDiagram
 
 ## Amendment 2 — 2026-11-02: a workspace can open in a window of its own
 
-The owner chose on 2026-11-02 to open a workspace in its own Herdr window, which is phase 2 ([issue 0008](/issues/0008-open-the-active-workspace-in-a-new-herdr-window.md)).
+The owner chose on 2026-11-02 to open a workspace in its own Herdr window, which is phase 2 ([issue 0008](issues/0008-open-the-active-workspace-in-a-new-herdr-window.md)).
 
 - Herdr runs one window per app home. A workspace window is therefore a second instance of the same `Herdr.app`, started with its own app home under `~/.config/herdr-app-windows/<id>`. That home shares the main home's workspace store.
 - This narrows "distinct Dock or Cmd+Tab entries per workspace" out of scope. While a workspace window is open, Herdr can show a second entry, with Herdr's own icon and name.
@@ -98,6 +98,6 @@ The owner chose on 2026-11-02 to open a workspace in its own Herdr window, which
 
 ## Amendment 3 — 2026-11-06: any attached machine can be a workspace's core
 
-- The core named in Amendment 1 may be any attached machine that is not temporary, an SSH one included ([issue 0015](/issues/0015-ssh-machine-can-be-a-workspace-s-core.md)).
+- The core named in Amendment 1 may be any attached machine that is not temporary, an SSH one included ([issue 0015](issues/0015-ssh-machine-can-be-a-workspace-s-core.md)).
 - A bound machine loses its header and "Move to workspace…" like a local core.
 - The editor still treats only `sh -c` machines as this computer.

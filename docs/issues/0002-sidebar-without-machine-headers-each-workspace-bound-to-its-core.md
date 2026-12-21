@@ -10,7 +10,7 @@ timestamp: 2026-11-02T13:33:34Z
 
 ### What / Why
 
-Builds on [ADR 0001](/adr/0001-one-core-per-workspace-attached-as-a-machine.md) and [issue 0001](/issues/0001-workspace-switcher-in-the-sidebar.md). The owner does not want the attached cores listed as machines in the sidebar (2026-11-02 screenshot: base-digital, inovatec and planet-argon headers, each with "New space there", under Default). The data already pairs them one to one: in the owner's store every live assigned space of BASE is on base-digital (16), of Planet Argon on planet-argon (10), of Inovatec on inovatec (3); the two other assignments name spaces that no longer exist. So a workspace becomes its core, and the machine layer leaves the screen while each workspace keeps its own core.
+Builds on [ADR 0001](../adr/0001-one-core-per-workspace-attached-as-a-machine.md) and [issue 0001](0001-workspace-switcher-in-the-sidebar.md). The owner does not want the attached cores listed as machines in the sidebar (2026-11-02 screenshot: base-digital, inovatec and planet-argon headers, each with "New space there", under Default). The data already pairs them one to one: in the owner's store every live assigned space of BASE is on base-digital (16), of Planet Argon on planet-argon (10), of Inovatec on inovatec (3); the two other assignments name spaces that no longer exist. So a workspace becomes its core, and the machine layer leaves the screen while each workspace keeps its own core.
 
 ### Scope
 

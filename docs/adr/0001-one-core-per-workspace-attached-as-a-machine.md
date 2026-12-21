@@ -35,7 +35,7 @@ Rejected: patched copies of Herdr.app per workspace (own Dock icon and name). Th
 - Space order is fixed by Herdr: local machine first, then machines by name.
 
 **Follow-ups:**
-- [Issue 0001](/issues/0001-workspace-switcher-in-the-sidebar.md): the workspace switcher that filters the sidebar by a user-defined workspace.
+- [Issue 0001](../issues/0001-workspace-switcher-in-the-sidebar.md): the workspace switcher that filters the sidebar by a user-defined workspace.
 
 ## Verification
 

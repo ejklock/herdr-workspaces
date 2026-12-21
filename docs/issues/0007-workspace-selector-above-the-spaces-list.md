@@ -14,7 +14,7 @@ The sidebar's "Workspace" selector moves from the footer to the top of the sideb
 
 ### Decision
 
-- The owner asked on 2026-11-02 for the selector to sit above the spaces "to be a bit more organized". That reverses the choice in [issue 0001](/issues/0001-workspace-switcher-in-the-sidebar.md), which had not taken a selector at the top of the sidebar.
+- The owner asked on 2026-11-02 for the selector to sit above the spaces "to be a bit more organized". That reverses the choice in [issue 0001](0001-workspace-switcher-in-the-sidebar.md), which had not taken a selector at the top of the sidebar.
 - The selector gets its own layout block, `workspace-selector`, between `brand` and `sidebar-lists`. It is drawn by the `chrome` role with a `selector` prop. The footer block keeps the `footer` prop and loses the selector. The layout is chosen over a header inside the spaces block because the spaces block scrolls and the selector must not.
 
 ### Acceptance

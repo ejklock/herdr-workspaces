@@ -10,7 +10,7 @@ timestamp: 2026-11-04T14:03:24Z
 
 ## What / Why
 
-On 2026-11-04 the owner opened a workspace in a new window (the ⧉ button, [issue 0008](/issues/0008-open-the-active-workspace-in-a-new-herdr-window.md)). The window started like a fresh Herdr: it showed the welcome tutorial, it did not have the main window's theme, and Changes and Files were missing.
+On 2026-11-04 the owner opened a workspace in a new window (the ⧉ button, [issue 0008](0008-open-the-active-workspace-in-a-new-herdr-window.md)). The window started like a fresh Herdr: it showed the welcome tutorial, it did not have the main window's theme, and Changes and Files were missing.
 
 Cause, read from the files without opening a window:
 - Herdr keeps a layout's clicks (sizes, shown or hidden, theme picks, background, text size, pane header look) in `layouts/.state/` (`~/.config/herdr-app/AGENTS.md:210-212`).

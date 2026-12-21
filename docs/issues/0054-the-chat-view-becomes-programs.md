@@ -16,7 +16,7 @@ The chat view, one class of 1,601 lines with about 75 fields and seven timers, b
 - Merges into deep modules: one `kernel/options.ts` for the four files that each read one layout option; one `adapters/registry.ts` returning one adapter object per harness for the five lookups of `chat-view/adapters.ts` and `adapters/chat-programs.ts`.
 - The agents plugin imports the look and the shared kernel from `src/core/` and drops its copies.
 - The `chat` mod as a program over the pure decisions of `pane-swap.ts`.
-- Kept: the ports under `src/port/`, the harness adapters, the Rust helper, the send that never times out, every behavior the harness proves. `usage` and `pane-header` stay as they are: a mod with no view state is not made a program.
+- Kept: the ports under `src/plugins/agents/src/port/`, the harness adapters, the Rust helper, the send that never times out, every behavior the harness proves. `usage` and `pane-header` stay as they are: a mod with no view state is not made a program.
 
 ### Decision
 
@@ -28,7 +28,7 @@ The chat view, one class of 1,601 lines with about 75 fields and seven timers, b
 - A1: The chat behaves as before: `composer-proof.sh`, `send-proof.sh`, `requests-proof.sh`, `subagent-proof.sh`, `pane-proof.sh`, `image-proof.sh` and `bg-proof.sh` pass.
 - A2: Every program's `update` has table tests that import neither the kit nor Herdr.
 - A3: A tick of an elapsed text or of the pill redraws only its own entity.
-- A4: `src/chat-view/main.ts` is gone and the cruiser's baseline has no entry under `src/plugins/agents`.
+- A4: `src/plugins/agents/src/chat-view/main.ts` is gone and the cruiser's baseline has no entry under `src/plugins/agents`.
 - A5: A long transcript draws a frame no slower than before the move (the reading taken at S2 and at S8).
 
 ### Plan

@@ -21,7 +21,7 @@ timestamp: 2026-12-19T23:35:12Z
 ### Decision
 
 - 2026-12-19 (owner) migrate `mods/workspaces` to TypeScript with a build, after release 0.1.23. Not taken: keeping plain JavaScript to diff against Herdr's shipped mods (never used in 28 commits); dropping the comparison and migrating before the release (moves the release).
-- 2026-12-19 (session, cheap) the sidebar's shared helpers (`find`, `narrow`, `toggleSidebar`) move into `mods/workspaces/sidebar.js` now, imported by `agents.js`, `chrome.js` and `spaces.js`, ending their duplication; the file becomes TypeScript with the rest.
+- 2026-12-19 (session, cheap) the sidebar's shared helpers (`find`, `narrow`, `toggleSidebar`) move into `src/plugins/workspaces/src/sidebar.js` now, imported by `agents.js`, `chrome.js` and `spaces.js`, ending their duplication; the file becomes TypeScript with the rest.
 - 2026-12-20 (owner) start the migration now, before the chat parity slices of issue 0038. Not taken: after the chat parity slices (each visual tweak keeps editing loose numbers meanwhile); alternating one slice of each (both fronts slow down).
 - 2026-12-20 (owner) the sidebar becomes a plugin folder, `plugins/workspaces/src/`, under the same build, lint and typecheck as the other plugins, with components in their own files (the agent card, its orb, its actions, the agents section) and font and size values as named tokens. Not taken: keeping `mods/workspaces` with a second build that emits the `.js` in place (a second build system unlike the plugins').
 

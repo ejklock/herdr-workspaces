@@ -15,7 +15,7 @@ Herdr's native Changes panel (`~/.config/herdr-app/mods/changes`) opens a file's
 - `my-changes`: a copy of the native `changes` mod that keeps the list and the commit box; a click on a changed file opens the diff pane beside it, one pane reused for every file.
 - The diff pane: HEAD against the working tree, side by side, with line numbers on each side; unchanged runs fold into "N hidden lines" that a click expands; word-level highlight inside changed lines; red and green from the Herdr theme (`ansi1`/`ansi2`, a stronger alpha for changed words); syntax colors from a light per-language tokenizer of its own.
 - Header actions: open the file in the editor, next and previous change; the diff refreshes live; files on other machines open read-only.
-- Lives in the editor plugin, `plugins/editor/` ([ADR 0003](/adr/0003-optional-plugins-live-self-contained-in-the-repository.md)); the workspaces layout shows `my-changes` in place of `changes`.
+- Lives in the editor plugin, `plugins/editor/` ([ADR 0003](../adr/0003-optional-plugins-live-self-contained-in-the-repository.md)); the workspaces layout shows `my-changes` in place of `changes`.
 
 ### Decision
 
