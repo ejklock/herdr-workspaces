@@ -2,8 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { ClaudeCodeConversation } from "#claude-code/transcript.ts";
 import { recordOf } from "#claude-code/tool-views.ts";
-import type { FollowLine } from "@herdr-ade/agent-port/follow-line.ts";
-import type { DiffLine, ElidedPart, TextPart, ToolView } from "@herdr-ade/agent-port/conversation.ts";
+import type { DiffLine, ElidedPart, FollowLine, TextPart, ToolView } from "@herdr-ade/agent-port";
 
 // What each of Claude Code's tool calls looks like as a view, read through the adapter from transcript lines. The Edit
 // and Write results follow fixtures/harness-edit.jsonl, which Claude Code 2.1.351 wrote; the Bash result follows

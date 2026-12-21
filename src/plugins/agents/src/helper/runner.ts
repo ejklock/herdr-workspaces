@@ -2,17 +2,16 @@
 // the binary for that machine's system and CPU once, checking its sha256 and installing it into a folder only the user
 // can open. A Unix machine does that with `sh` scripts; a Windows machine with PowerShell, started directly with no
 // shell, and `icacls`.
-import type { Exec, ExecResult } from "@herdr-ade/agent-port/exec.ts";
 import type {
+  Exec,
+  ExecResult,
   HelperRun,
   HelperRunner,
   HelperRunners,
   HelperTarget,
   MachineSystem,
-} from "@herdr-ade/agent-port/helper.ts";
+} from "@herdr-ade/agent-port";
 import { HELPER_VERSION } from "./version.ts";
-
-export type { HelperRun, HelperRunner, HelperRunners, HelperTarget, MachineSystem };
 
 /** What the runner needs of Herdr's mod API. */
 export type HelperHost = {

@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { TerminalBinder, type BindableTerminal, type Binding } from "../../src/bind/bind.ts";
-import type { HelperRun, HelperRunner, HelperRunners, HelperTarget, MachineSystem } from "../../src/helper/runner.ts";
+import type { HelperRun, HelperRunner, HelperRunners, HelperTarget, MachineSystem } from "@herdr-ade/agent-port";
 
 const SESSION = "11111111-2222-4333-8444-555555555555";
 const NEXT_SESSION = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";

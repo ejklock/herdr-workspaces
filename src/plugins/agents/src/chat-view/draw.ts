@@ -13,7 +13,7 @@ import type { Context, Element } from "gpui-kit";
 import { Button, TextView, h_flex, v_flex } from "gpui-base";
 import { queuedActions, type QueuedRow } from "./composer.ts";
 import { ENTER, ENTER_RISE, FOLD, STATUS_PULSE, TOOL_RAN_THEME_KEY, type Palette } from "@herdr-ade/look";
-import type { ImageReference } from "@herdr-ade/agent-port/conversation.ts";
+import type { ImageReference } from "@herdr-ade/agent-port";
 import { openBox, openRoom, thumbnailBox, type ImageSize } from "./image-size.ts";
 import { imageKey, type ImageState } from "./images.ts";
 import type { PendingMessage } from "./pending.ts";

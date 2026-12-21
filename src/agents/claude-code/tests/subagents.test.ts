@@ -5,9 +5,14 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ClaudeCodeConversation } from "#claude-code/transcript.ts";
 import { listSubAgentIds, subAgentTranscript } from "#claude-code/subagents.ts";
-import { subAgentsOf, type SubAgent } from "@herdr-ade/agent-port/conversation.ts";
-import type { FollowLine } from "@herdr-ade/agent-port/follow-line.ts";
-import type { HelperRun, HelperRunners, HelperTarget } from "@herdr-ade/agent-port/helper.ts";
+import {
+  subAgentsOf,
+  type FollowLine,
+  type HelperRun,
+  type HelperRunners,
+  type HelperTarget,
+  type SubAgent,
+} from "@herdr-ade/agent-port";
 
 // Where a session's sub-agents are on the agent's machine: the ids the helper lists, and the path of each one's own
 // transcript. The helper is a fake that records each run.

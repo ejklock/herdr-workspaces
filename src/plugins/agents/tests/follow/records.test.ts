@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { parseFollowOutput, type FollowLine } from "../../src/follow/records.ts";
+import type { FollowLine } from "@herdr-ade/agent-port";
+import { parseFollowOutput } from "../../src/follow/records.ts";
 
 const FIELD_COUNT_FOR_F = 7;
 const IDENTITY = "801:1a2b3c";

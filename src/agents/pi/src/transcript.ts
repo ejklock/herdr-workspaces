@@ -9,27 +9,29 @@
 // before the first word), and each tool result is an entry of its own. The session header has an `id` too, the session's
 // UUID, and no parent, so it is a root of its own that the chain never reaches. It and the entries that carry no message
 // (model and thinking changes, labels, names, extension data) add nothing to the conversation.
-import type { FollowLine } from "@herdr-ade/agent-port/follow-line.ts";
-import type {
-  ConversationSource,
-  ImageReference,
-  NoticeItem,
-  PersonItem,
-  ToolCallItem,
-  ToolResult,
-  Turn,
-  TurnItem,
-} from "@herdr-ade/agent-port/conversation.ts";
 import {
   addBlock,
   addValue,
   elidedOf,
   imageReferenceOf,
+  isFields,
+  isName,
+  nameOrNull,
   reviveInput,
   textItem,
+  timeOf,
   type Content,
-} from "@herdr-ade/agent-port/content-parts.ts";
-import { isFields, isName, nameOrNull, timeOf, type Fields } from "@herdr-ade/agent-port/record-fields.ts";
+  type ConversationSource,
+  type Fields,
+  type FollowLine,
+  type ImageReference,
+  type NoticeItem,
+  type PersonItem,
+  type ToolCallItem,
+  type ToolResult,
+  type Turn,
+  type TurnItem,
+} from "@herdr-ade/agent-port";
 import { diffOf, toolViewOf } from "./tool-views.ts";
 
 /** What the adapter can be given in place of its defaults. */

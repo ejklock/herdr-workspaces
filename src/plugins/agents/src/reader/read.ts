@@ -1,14 +1,12 @@
 // Reads a terminal's usage snapshot on the machine the terminal runs on, through an exec Herdr routes there.
-import type { Exec, ExecResult } from "@herdr-ade/agent-port/exec.ts";
 import {
   BY_TERMINAL_KEY,
   MAX_SNAPSHOT_CHARS,
   WANT_KEY,
   parseSnapshot,
+  type Exec,
   type UsageSnapshot,
-} from "@herdr-ade/agent-port/snapshot.ts";
-
-export type { Exec, ExecResult };
+} from "@herdr-ade/agent-port";
 
 /** A terminal whose usage a consumer shows: Herdr's terminal id and the machine it runs on, null for this computer. */
 export type UsageTarget = { terminal: string; machine: string | null };

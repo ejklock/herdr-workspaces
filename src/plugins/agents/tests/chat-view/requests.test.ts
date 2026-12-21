@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { RequestDesk } from "../../src/chat-view/requests.ts";
 import type { HcAnswer } from "../../src/chat-view/composer.ts";
-import type { AgentRequest, RequestAdapter } from "@herdr-ade/agent-port/request.ts";
+import type { AgentRequest, RequestAdapter } from "@herdr-ade/agent-port";
 
 // Reading what the agent waits for, and answering it only while the terminal still shows that same request. `hc` and the
 // adapter are fakes: the adapter reads a screen whose text is the request's identity ("request:a"), with the agent's

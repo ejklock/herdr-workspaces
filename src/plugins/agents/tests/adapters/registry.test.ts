@@ -6,8 +6,7 @@ import { fileURLToPath } from "node:url";
 import { hasChatAdapter } from "../../src/adapters/chat-programs.ts";
 import { adapterChooser, harnessFor, promptReaderFor, requestAdapterFor } from "../../src/adapters/registry.ts";
 import { claudeCodeRequestKeys, readClaudeCodeRequest } from "@herdr-ade/agent-claude-code";
-import type { HelperRun, HelperRunner, HelperRunners, HelperTarget } from "../../src/helper/runner.ts";
-import type { Exec } from "../../src/reader/read.ts";
+import type { Exec, HelperRun, HelperRunner, HelperRunners, HelperTarget } from "@herdr-ade/agent-port";
 
 // The adapter the chat view chooses for the program Herdr detects in a terminal, driven through the real binder,
 // follower and conversation with a fake of the helper's runner.

@@ -4,8 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PiConversation } from "#pi/transcript.ts";
-import type { FollowLine } from "@herdr-ade/agent-port/follow-line.ts";
-import type { Body, ToolCallItem, Turn, TurnItem } from "@herdr-ade/agent-port/conversation.ts";
+import type { Body, FollowLine, ToolCallItem, Turn, TurnItem } from "@herdr-ade/agent-port";
 
 // The adapter on the session files Pi 0.73.1 wrote in the Docker harness (fixtures/README.md says how), and on small
 // hand-written lines for what those turns do not hold: a branch, a compaction, a reasoning block, a part the reader

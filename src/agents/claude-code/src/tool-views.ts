@@ -8,18 +8,24 @@
 // That record is parsed when its line is read into only the fields a view uses (`recordOf`), so a file's content
 // that Claude Code keeps in it (a Read's file, an Edit's original file) is never held. Every field is checked before
 // it is used; one of the wrong shape leaves the view to the input.
-import type {
-  AgentView,
-  AskedQuestion,
-  DiffHunk,
-  DiffLine,
-  DiffOp,
-  TextPart,
-  ToolResult,
-  ToolView,
-} from "@herdr-ade/agent-port/conversation.ts";
-import { diffLines, partLines, partOf } from "@herdr-ade/agent-port/content-parts.ts";
-import { isFields, isName, isWhole, nameOf, type Fields } from "@herdr-ade/agent-port/record-fields.ts";
+import {
+  diffLines,
+  isFields,
+  isName,
+  isWhole,
+  nameOf,
+  partLines,
+  partOf,
+  type AgentView,
+  type AskedQuestion,
+  type DiffHunk,
+  type DiffLine,
+  type DiffOp,
+  type Fields,
+  type TextPart,
+  type ToolResult,
+  type ToolView,
+} from "@herdr-ade/agent-port";
 
 /** A tool call as the view is read from it. */
 export type ToolCall = { name: string; input: Fields };

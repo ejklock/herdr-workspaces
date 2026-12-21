@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 
 const repo = process.env.REPO_ROOT ?? new URL("../..", import.meta.url).pathname;
 const { ClaudeCodeConversation } = await import(`${repo}/src/agents/claude-code/src/transcript.ts`);
-const { subAgentsOf } = await import(`${repo}/src/agents/port/src/conversation.ts`);
+const { subAgentsOf } = await import(`${repo}/src/agents/port/src/index.ts`);
 const { ConversationRows } = await import(`${repo}/src/plugins/agents/src/chat-view/rows.ts`);
 const { listedSubAgents, promptOf } = await import(`${repo}/src/plugins/agents/src/chat-view/subagent-lines.ts`);
 

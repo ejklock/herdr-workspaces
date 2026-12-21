@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { listFolderFiles } from "../../src/chat-view/folder-files.ts";
-import type { Exec, ExecResult } from "../../src/reader/read.ts";
+import type { Exec, ExecResult } from "@herdr-ade/agent-port";
 
 // Listing an agent's working folder: Herdr's `exec` is faked for the parsing and the failures; the script that lists the
 // files is run for real, in a git work tree and in a folder that is not one.

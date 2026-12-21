@@ -14,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readClaudeCodeCommands, type CommandsTarget } from "#claude-code/commands.ts";
-import type { Exec, ExecResult } from "@herdr-ade/agent-port/exec.ts";
+import type { Exec, ExecResult } from "@herdr-ade/agent-port";
 
 // Asking Claude Code for its commands: Herdr's `exec` is the only fake. Parsing is driven through canned output; the
 // script that starts the agent is run for real against a stand-in `claude` that records how it was started.

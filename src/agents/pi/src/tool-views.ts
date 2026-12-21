@@ -3,9 +3,20 @@
 // the result arrives, from what Pi wrote with it: the result's text (a failed command's exit code is the last line of
 // it) and, for an edit, the `diff` Pi keeps in the result's `details`. Every field is checked before it is used; one
 // of the wrong shape leaves the view to the input, and a call that lacks what its view needs is other.
-import type { DiffHunk, DiffLine, DiffOp, TextPart, ToolResult, ToolView } from "@herdr-ade/agent-port/conversation.ts";
-import { diffLines, partLines, partOf } from "@herdr-ade/agent-port/content-parts.ts";
-import { isFields, nameOf, type Fields } from "@herdr-ade/agent-port/record-fields.ts";
+import {
+  diffLines,
+  isFields,
+  nameOf,
+  partLines,
+  partOf,
+  type DiffHunk,
+  type DiffLine,
+  type DiffOp,
+  type Fields,
+  type TextPart,
+  type ToolResult,
+  type ToolView,
+} from "@herdr-ade/agent-port";
 
 /** A tool call as the view is read from it. */
 export type ToolCall = { name: string; input: Fields };

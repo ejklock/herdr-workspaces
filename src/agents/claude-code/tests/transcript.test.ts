@@ -4,8 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ClaudeCodeConversation } from "#claude-code/transcript.ts";
-import type { Body, Turn, TurnItem } from "@herdr-ade/agent-port/conversation.ts";
-import type { FollowLine } from "@herdr-ade/agent-port/follow-line.ts";
+import type { Body, FollowLine, Turn, TurnItem } from "@herdr-ade/agent-port";
 // The adapter on the transcript Claude Code 2.1.351 wrote in the Docker harness, on small hand-written transcripts for
 // the cases that harness turn does not hold (see fixtures/README.md), and with the real helper between the file and
 // the adapter. Nothing here touches a real Claude Code session.

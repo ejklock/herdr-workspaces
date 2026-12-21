@@ -7,11 +7,9 @@ import {
   createHelperRunners,
   landedPath,
   type HelperHost,
-  type HelperRun,
-  type HelperTarget,
 } from "../../src/helper/runner.ts";
 import { HELPER_VERSION } from "../../src/helper/version.ts";
-import type { ExecResult } from "../../src/reader/read.ts";
+import type { ExecResult, HelperRun, HelperTarget } from "@herdr-ade/agent-port";
 
 type Call = { command: string; args: string[]; on: string | null | undefined; timeout: number | undefined };
 type Responder = (call: Call) => ExecResult | Promise<ExecResult>;

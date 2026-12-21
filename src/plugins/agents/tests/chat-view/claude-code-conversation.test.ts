@@ -4,8 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ClaudeCodeConversation } from "@herdr-ade/agent-claude-code";
-import type { FollowLine } from "@herdr-ade/agent-port/follow-line.ts";
-import { subAgentsOf } from "@herdr-ade/agent-port/conversation.ts";
+import { subAgentsOf, type FollowLine } from "@herdr-ade/agent-port";
 import { landings, type PendingMessage } from "../../src/chat-view/pending.ts";
 import { runningLabel } from "../../src/chat-view/subagent-keys.ts";
 

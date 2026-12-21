@@ -1,8 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { ClaudeCodeConversation } from "#claude-code/transcript.ts";
-import type { FollowLine } from "@herdr-ade/agent-port/follow-line.ts";
-import type { ConversationSource, Turn } from "@herdr-ade/agent-port/conversation.ts";
+import type { ConversationSource, FollowLine, Turn } from "@herdr-ade/agent-port";
 
 // The contract every agent's conversation adapter keeps, run against each adapter: a view drives the source with the
 // follower's answers and draws what `turns()` says, whatever the agent.

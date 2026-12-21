@@ -11,9 +11,14 @@ import {
   type ImageSource,
   type ImageState,
 } from "../../src/chat-view/images.ts";
-import type { HelperRun, HelperRunner, HelperTarget, MachineSystem } from "../../src/helper/runner.ts";
-import type { ImageReference } from "@herdr-ade/agent-port/conversation.ts";
-import type { ExecResult } from "../../src/reader/read.ts";
+import type {
+  ExecResult,
+  HelperRun,
+  HelperRunner,
+  HelperTarget,
+  ImageReference,
+  MachineSystem,
+} from "@herdr-ade/agent-port";
 
 // The image store, driven the way the view drives it. What lies outside the process is faked as little as possible:
 // the helper is a function that serves byte ranges of a transcript held in memory, and `exec` runs the real programs

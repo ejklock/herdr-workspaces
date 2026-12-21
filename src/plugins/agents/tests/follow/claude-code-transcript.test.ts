@@ -7,12 +7,11 @@ import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Body, ConversationSource, Turn, TurnItem } from "@herdr-ade/agent-port/conversation.ts";
+import type { Body, ConversationSource, Exec, HelperTarget, Turn, TurnItem } from "@herdr-ade/agent-port";
 import { ClaudeCodeConversation } from "@herdr-ade/agent-claude-code";
 import { createTranscriptFollower } from "../../src/follow/follow.ts";
-import { createHelperRunners, type HelperHost, type HelperTarget } from "../../src/helper/runner.ts";
+import { createHelperRunners, type HelperHost } from "../../src/helper/runner.ts";
 import { HELPER_VERSION } from "../../src/helper/version.ts";
-import type { Exec } from "../../src/reader/read.ts";
 import { helperTargetDir } from "./helper-target-dir.ts";
 
 // The Claude Code adapter on the lines of the harness turn that the real helper delivers: the follower reads each

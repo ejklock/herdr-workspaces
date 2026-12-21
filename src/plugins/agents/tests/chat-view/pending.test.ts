@@ -8,7 +8,7 @@ import {
   type PendingMessage,
   type Shown,
 } from "../../src/chat-view/pending.ts";
-import type { Body, Turn, TurnItem } from "@herdr-ade/agent-port/conversation.ts";
+import type { Body, Turn, TurnItem } from "@herdr-ade/agent-port";
 
 // The messages sent from the card and not yet in the transcript. Each is kept from the press, with the newest time the
 // loaded transcript held then. It lands on a turn led by a person message with the same text that starts after that time,

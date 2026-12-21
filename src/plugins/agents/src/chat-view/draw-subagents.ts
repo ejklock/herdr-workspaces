@@ -15,7 +15,7 @@ import { Button, h_flex, v_flex } from "gpui-base";
 import { STATUS_PULSE, SUB_AGENT_STATE_THEME_KEYS, type Palette } from "@herdr-ade/look";
 import type { ColumnWidth, ConversationLook } from "#kernel/options.ts";
 import { MAIN_ENTRY } from "./subagent-keys.ts";
-import type { SubAgent, SubAgentState } from "@herdr-ade/agent-port/conversation.ts";
+import type { SubAgent, SubAgentState } from "@herdr-ade/agent-port";
 import type { SubAgentRow } from "./rows.ts";
 import { callLabel, firstLine, statsOf } from "./subagent-lines.ts";
 import type { SubAgentLive } from "./subagents.ts";

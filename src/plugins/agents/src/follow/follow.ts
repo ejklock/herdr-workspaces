@@ -6,11 +6,15 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import type { ModClock } from "../effect/clock.ts";
 import { runOnClock } from "../effect/run.ts";
-import type { HelperRun, HelperRunner, HelperRunners, HelperTarget } from "@herdr-ade/agent-port/helper.ts";
-import { projectsRootOf } from "@herdr-ade/agent-port/transcript-path.ts";
-import { parseFollowOutput, type FileAnswer, type FollowLine } from "./records.ts";
-
-export type { FollowLine } from "./records.ts";
+import {
+  projectsRootOf,
+  type FollowLine,
+  type HelperRun,
+  type HelperRunner,
+  type HelperRunners,
+  type HelperTarget,
+} from "@herdr-ade/agent-port";
+import { parseFollowOutput, type FileAnswer } from "./records.ts";
 
 /** The follower's tunable numbers; each default is what a chat view wants. */
 export type FollowerOptions = {

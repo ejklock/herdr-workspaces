@@ -10,19 +10,19 @@ import {
 import type { ImageSource } from "../../src/chat-view/images.ts";
 import type { BindableTerminal, Binding } from "../../src/bind/bind.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "../../src/follow/follow.ts";
-import type { FollowLine } from "../../src/follow/records.ts";
-import type { HelperTarget } from "../../src/helper/runner.ts";
 import type { CommandsTarget } from "@herdr-ade/agent-claude-code";
 import type { SubAgentSource } from "../../src/chat-view/subagents.ts";
 import type {
   CommandsAnswer,
   ConversationSource,
+  ExecResult,
+  FollowLine,
+  HelperTarget,
   SubAgentIds,
   SubAgentState,
   Turn,
   TurnItem,
-} from "@herdr-ade/agent-port/conversation.ts";
-import type { ExecResult } from "../../src/reader/read.ts";
+} from "@herdr-ade/agent-port";
 
 // The session controller of the terminal the chat shows, driven by fakes of everything outside the process: Herdr's
 // `hc`, the agent's adapter (binder, follower, conversation) and the clock.

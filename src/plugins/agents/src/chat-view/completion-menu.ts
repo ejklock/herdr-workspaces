@@ -3,7 +3,7 @@
 // draws what `view()` says and does what `press()` answers; reading a list is the view's job, through the session, and
 // the answer comes back to `finish()`. The commands are also read when a terminal is first shown with the menu closed,
 // and the account's email that answer carries is kept for the terminal. Time is the clock's.
-import type { AgentCommand, CommandsAnswer, FilesAnswer } from "@herdr-ade/agent-port/conversation.ts";
+import type { AgentCommand, CommandsAnswer, FilesAnswer } from "@herdr-ade/agent-port";
 import { applyPick, rankCommands, rankFiles, triggerAt, type Trigger } from "./completions.ts";
 
 /** The most rows the menu shows at once; a longer list scrolls to keep the highlighted row in view. */

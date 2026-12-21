@@ -1,6 +1,6 @@
 // The composer's completion rules, all pure: what the draft is completing at the caret, which items match and in what
 // order, and what text a pick puts back. Offsets are UTF-16 units, as the text box's `selected_range()` gives them.
-import type { AgentCommand } from "@herdr-ade/agent-port/conversation.ts";
+import type { AgentCommand } from "@herdr-ade/agent-port";
 
 /**
  * What the draft is completing at the caret. The word to replace runs from `start`, where its trigger character is,

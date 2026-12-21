@@ -16,7 +16,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { createHelperRunner, type HelperHost, type HelperRun, type HelperTarget } from "../../src/helper/runner.ts";
+import type { HelperRun, HelperTarget } from "@herdr-ade/agent-port";
+import { createHelperRunner, type HelperHost } from "../../src/helper/runner.ts";
 import { HELPER_VERSION } from "../../src/helper/version.ts";
 
 // These tests run the PowerShell and icacls commands the runner sends to a Windows machine, for real, against a

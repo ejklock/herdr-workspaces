@@ -1,6 +1,6 @@
 // The files attached to a message: which ones the chip list takes, what a chip says, how the files go into the message
 // and how a file's size is read. It imports nothing from Herdr or gpui, so the composer and the view share it.
-import type { Exec } from "../reader/read.ts";
+import type { Exec } from "@herdr-ade/agent-port";
 
 const KILOBYTE = 1024;
 const MEGABYTE = KILOBYTE * KILOBYTE;

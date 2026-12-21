@@ -17,8 +17,7 @@ import {
 } from "../../src/chat-view/composer.ts";
 import type { Shown } from "../../src/chat-view/pending.ts";
 import type { Status } from "../../src/chat-view/state.ts";
-import type { Turn } from "@herdr-ade/agent-port/conversation.ts";
-import type { ReadPrompt } from "@herdr-ade/agent-port/prompt.ts";
+import type { ReadPrompt, Turn } from "@herdr-ade/agent-port";
 
 // The input card's state: which button it shows, whether a press does anything, what the press runs through `hc`, and
 // the drafts it keeps per terminal. `hc` is the one fake: it is the program outside the process.

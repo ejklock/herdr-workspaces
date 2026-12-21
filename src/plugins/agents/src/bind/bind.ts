@@ -1,14 +1,8 @@
 // Binds a Herdr terminal running Claude Code to its session and transcript, asking the reader helper on the terminal's
 // own machine, which answers only when the process's own session file and its start time agree.
 import { isClaudeCode, type Foreground } from "@herdr-ade/agent-claude-code";
-import {
-  isWindowsAbsolutePath,
-  type HelperRun,
-  type HelperRunner,
-  type HelperRunners,
-  type HelperTarget,
-  type MachineSystem,
-} from "../helper/runner.ts";
+import type { HelperRun, HelperRunner, HelperRunners, HelperTarget, MachineSystem } from "@herdr-ade/agent-port";
+import { isWindowsAbsolutePath } from "../helper/runner.ts";
 
 /** A Herdr terminal to bind: where its helper runs, what runs in its foreground and how many turns it has finished. */
 export type BindableTerminal = HelperTarget & { foreground: Foreground; turn: number };

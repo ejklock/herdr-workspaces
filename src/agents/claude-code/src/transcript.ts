@@ -5,26 +5,29 @@
 // Each line is one JSON record with a `uuid` and a `parentUuid`; the records form a tree, and the conversation shown is
 // the branch that ends at the latest user or assistant line. Claude Code writes one assistant line per content block of
 // a message, all with the message's id, and the result of a tool call as a user line of its own.
-import type { FollowLine } from "@herdr-ade/agent-port/follow-line.ts";
-import type {
-  ConversationSource,
-  NoticeItem,
-  PersonItem,
-  TextPart,
-  ToolCallItem,
-  ToolResult,
-  Turn,
-  TurnItem,
-} from "@herdr-ade/agent-port/conversation.ts";
 import {
   addBlock,
   addValue,
   imageReferenceOf,
+  isFields,
+  isName,
+  isWhole,
+  nameOrNull,
   reviveInput,
   textItem,
+  timeOf,
   type Content,
-} from "@herdr-ade/agent-port/content-parts.ts";
-import { isFields, isName, isWhole, nameOrNull, timeOf, type Fields } from "@herdr-ade/agent-port/record-fields.ts";
+  type ConversationSource,
+  type Fields,
+  type FollowLine,
+  type NoticeItem,
+  type PersonItem,
+  type TextPart,
+  type ToolCallItem,
+  type ToolResult,
+  type Turn,
+  type TurnItem,
+} from "@herdr-ade/agent-port";
 import { recordOf, toolViewOf, type CallRecord } from "./tool-views.ts";
 
 /** What the adapter can be given in place of its defaults. */

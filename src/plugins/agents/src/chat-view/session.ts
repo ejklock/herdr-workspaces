@@ -5,18 +5,19 @@
 import type { BindableTerminal, Binding } from "../bind/bind.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "../follow/follow.ts";
 import type { CommandsTarget, Foreground } from "@herdr-ade/agent-claude-code";
-import { UNSUPPORTED_MESSAGE, type HelperTarget } from "../helper/runner.ts";
+import { UNSUPPORTED_MESSAGE } from "../helper/runner.ts";
 import {
   subAgentsOf,
   type CommandsAnswer,
   type ConversationSource,
+  type Exec,
   type FilesAnswer,
+  type FollowLine,
+  type HelperTarget,
   type SubAgent,
   type Turn,
-} from "@herdr-ade/agent-port/conversation.ts";
-import type { FollowLine } from "../follow/records.ts";
+} from "@herdr-ade/agent-port";
 import type { ImageSource } from "./images.ts";
-import type { Exec } from "../reader/read.ts";
 import { listFolderFiles } from "./folder-files.ts";
 import { SubAgentWatch, type SubAgentLive, type SubAgentSource } from "./subagents.ts";
 

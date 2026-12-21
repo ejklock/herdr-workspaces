@@ -7,9 +7,7 @@
 //                                                   offset was read from: a reset means a shorter or replaced file
 // Offsets are bytes of the file and come only from these records: a JavaScript string's length is not a byte count.
 
-import type { FollowLine } from "@herdr-ade/agent-port/follow-line.ts";
-
-export type { FollowLine };
+import type { FollowLine } from "@herdr-ade/agent-port";
 
 /** What the helper said about one file it was asked for. */
 export type FileAnswer = {

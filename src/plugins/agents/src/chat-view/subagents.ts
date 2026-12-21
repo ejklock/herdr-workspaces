@@ -9,14 +9,14 @@
 // running one is named, or after `LIST_MISSES_MOST` listings in a row that left one unnamed (a call that never started
 // a sub-agent, or a session that stopped while one ran) until the parent's conversation changes again.
 import type { Clock, NextAnswer, OpenAnswer, TranscriptFollower } from "../follow/follow.ts";
-import type { HelperTarget } from "../helper/runner.ts";
 import type {
   ConversationSource,
+  HelperTarget,
   SubAgent,
   SubAgentIds,
   ToolCallItem,
   Turn,
-} from "@herdr-ade/agent-port/conversation.ts";
+} from "@herdr-ade/agent-port";
 import type { ImageSource } from "./images.ts";
 
 /** What the watch asks of the agent's adapter. */

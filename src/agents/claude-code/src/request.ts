@@ -5,8 +5,7 @@
 // tabs ("Ask  Tests ✔   Branch   Submit", or "Ask · Color" for one question) and shows one question, then the review of
 // the answers; a permission or the plan-mode exit starts with its title and holds its command between two dashed rules.
 // The open tool call in the transcript tells a plan from a permission when the screen alone cannot.
-import type { Turn } from "@herdr-ade/agent-port/conversation.ts";
-import type { AgentRequest, KeyStep, RequestAnswer, RequestOption, RequestTab } from "@herdr-ade/agent-port/request.ts";
+import type { AgentRequest, KeyStep, RequestAnswer, RequestOption, RequestTab, Turn } from "@herdr-ade/agent-port";
 
 /** The rule Claude Code draws over a dialog. */
 const RULE = /^\s*(?:─{20,}|▔{20,})\s*$/;

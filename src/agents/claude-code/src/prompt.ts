@@ -1,7 +1,7 @@
 // Claude Code's prompt, read off the text of its screen. Claude Code draws its input box between two rules of `─`; the
 // first line of the box starts with the prompt mark, and the lines of a draft that follow are indented under it. Above
 // the box lies the conversation, whose own lines may start with the same mark, and below it one line of footer.
-import type { PromptReading } from "@herdr-ade/agent-port/prompt.ts";
+import type { PromptReading } from "@herdr-ade/agent-port";
 
 const RULE = /^\s*─{10,}\s*$/;
 /**

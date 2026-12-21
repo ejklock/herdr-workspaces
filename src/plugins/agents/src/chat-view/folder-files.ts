@@ -1,6 +1,5 @@
 // The files of an agent's working folder, listed on the agent's machine for the composer to complete a name from.
-import type { FilesAnswer } from "@herdr-ade/agent-port/conversation.ts";
-import type { Exec } from "../reader/read.ts";
+import type { Exec, FilesAnswer } from "@herdr-ade/agent-port";
 
 /** The most paths kept: the rest of a longer list is left out and the answer says so. */
 const MAX_PATHS = 20_000;

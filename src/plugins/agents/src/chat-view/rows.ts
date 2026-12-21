@@ -17,7 +17,7 @@ import type {
   ToolResult,
   Turn,
   TurnItem,
-} from "@herdr-ade/agent-port/conversation.ts";
+} from "@herdr-ade/agent-port";
 import type { ToolCallsShown } from "#kernel/options.ts";
 import { changedWords, type Segment } from "./word-diff.ts";
 

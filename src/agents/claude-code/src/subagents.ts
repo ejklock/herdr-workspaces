@@ -2,9 +2,7 @@
 // `<session>/subagents/agent-<id>.jsonl` beside the session's own, and the meta file beside it names the parent's call
 // that started it. The parent's transcript gives a waited-for sub-agent's id only once it has ended, so a running one
 // is found through the helper's `subagents` command, which reads those meta files.
-import type { SubAgentIds } from "@herdr-ade/agent-port/conversation.ts";
-import type { HelperRunners, HelperTarget } from "@herdr-ade/agent-port/helper.ts";
-import { projectsRootOf } from "@herdr-ade/agent-port/transcript-path.ts";
+import { projectsRootOf, type HelperRunners, type HelperTarget, type SubAgentIds } from "@herdr-ade/agent-port";
 
 /** How long one listing may run once the helper is installed; it reads a few small files. */
 const LIST_TIMEOUT_MS = 10_000;

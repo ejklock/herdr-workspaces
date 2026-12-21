@@ -7,7 +7,7 @@ import {
   type ToolView,
   type Turn,
   type TurnItem,
-} from "@herdr-ade/agent-port/conversation.ts";
+} from "@herdr-ade/agent-port";
 import type { ChatRows } from "../../src/chat-view/rows.ts";
 import {
   callLabel,

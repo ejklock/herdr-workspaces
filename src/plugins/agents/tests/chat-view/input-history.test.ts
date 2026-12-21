@@ -8,7 +8,7 @@ import {
   routeListKey,
   type Browse,
 } from "../../src/chat-view/input-history.ts";
-import type { Turn } from "@herdr-ade/agent-port/conversation.ts";
+import type { Turn } from "@herdr-ade/agent-port";
 
 // ↑ and ↓ in the card's field bring back the messages the person sent, newest first, as a shell does: only from the
 // draft's first line (↑) or its last (↓); elsewhere they move the caret a line. ↓ past the newest gives back the draft

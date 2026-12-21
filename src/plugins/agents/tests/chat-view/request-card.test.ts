@@ -10,7 +10,7 @@ import {
   REQUEST_CONTEXT,
   type CardChoice,
 } from "../../src/chat-view/request-card.ts";
-import type { AgentRequest, RequestOption } from "@herdr-ade/agent-port/request.ts";
+import type { AgentRequest, RequestOption } from "@herdr-ade/agent-port";
 
 // The request card's own state (which option is highlighted, which are ticked) and what a key or a click on it answers.
 // The requests are written as an adapter reads them; the card never looks at the agent.

@@ -14,15 +14,11 @@ import {
   subAgentTranscript,
 } from "@herdr-ade/agent-claude-code";
 import { PiConversation } from "@herdr-ade/agent-pi";
-import type { ConversationSource } from "@herdr-ade/agent-port/conversation.ts";
-import type { ReadPrompt } from "@herdr-ade/agent-port/prompt.ts";
-import type { RequestAdapter } from "@herdr-ade/agent-port/request.ts";
+import type { ConversationSource, Exec, HelperRunners, ReadPrompt, RequestAdapter } from "@herdr-ade/agent-port";
 import { CLAUDE_CODE_KEY, hasChatAdapter, type ChatProgramKey } from "./chat-programs.ts";
 import { TerminalBinder } from "#bind/bind.ts";
 import type { SessionAdapter } from "#chat-view/session.ts";
 import { createTranscriptFollower, type Clock } from "#follow/follow.ts";
-import type { HelperRunners } from "#helper/runner.ts";
-import type { Exec } from "#reader/read.ts";
 
 /** What a harness's session adapter is built from: the mod's helper runners, the clock, Herdr's `exec` and the binder. */
 export type SessionWiring = { runners: HelperRunners; clock: Clock; exec: Exec; binder: TerminalBinder };

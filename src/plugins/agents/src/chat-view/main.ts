@@ -29,9 +29,8 @@ import {
 } from "herdr";
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, Palette, STATUS_PULSE } from "@herdr-ade/look";
 import { localMachines } from "@herdr-ade/kernel";
-import { createHelperRunners, type HelperRunners } from "../helper/runner.ts";
-import type { ImageReference, SubAgent, Turn } from "@herdr-ade/agent-port/conversation.ts";
-import type { AgentRequest, RequestAnswer } from "@herdr-ade/agent-port/request.ts";
+import { createHelperRunners } from "../helper/runner.ts";
+import type { AgentRequest, HelperRunners, ImageReference, RequestAnswer, SubAgent, Turn } from "@herdr-ade/agent-port";
 import { backCommand } from "../chat/pane-swap.ts";
 import { adapterChooser, promptReaderFor, requestAdapterFor } from "#adapters/registry.ts";
 import { Arrivals } from "./arrivals.ts";

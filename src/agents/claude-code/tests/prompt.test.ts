@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readClaudeCodePrompt } from "#claude-code/prompt.ts";
-import type { PromptReading } from "@herdr-ade/agent-port/prompt.ts";
+import type { PromptReading } from "@herdr-ade/agent-port";
 
 // Claude Code's prompt read off its screen. Every screen under fixtures/ is the text `hc read` printed for a Claude Code
 // 2.1.351 in the Docker harness of `test/agents` (fake model server, Xvfb window): the empty prompt right after launch

@@ -18,15 +18,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { helperTargetDir } from "./helper-target-dir.ts";
-import {
-  createTranscriptFollower,
-  type FollowerOptions,
-  type FollowLine,
-  type TranscriptFollower,
-} from "../../src/follow/follow.ts";
-import { createHelperRunners, type HelperHost, type HelperTarget } from "../../src/helper/runner.ts";
+import type { Exec, FollowLine, HelperTarget } from "@herdr-ade/agent-port";
+import { createTranscriptFollower, type FollowerOptions, type TranscriptFollower } from "../../src/follow/follow.ts";
+import { createHelperRunners, type HelperHost } from "../../src/helper/runner.ts";
 import { HELPER_VERSION } from "../../src/helper/version.ts";
-import type { Exec } from "../../src/reader/read.ts";
 
 // The follower against the real helper binary, built from the crate in src/plugins/agents/helper, on scratch files under a
 // scratch app home: nothing here touches a real Claude Code session or the user's own app home.

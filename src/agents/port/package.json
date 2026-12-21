@@ -5,7 +5,7 @@
   "description": "The agent port: the contracts every agent harness's adapter fills and every view draws from, whatever the agent",
   "type": "module",
   "exports": {
-    "./*": "./src/*"
+    ".": "./src/index.ts"
   },
   "imports": {
     "#port/*": "./src/*"

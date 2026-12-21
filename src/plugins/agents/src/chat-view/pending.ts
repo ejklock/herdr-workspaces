@@ -3,7 +3,7 @@
 // the agent wrote for it: one led by a person message with the same text that starts after that time. Only the
 // transcript's own times are compared, so an agent on another machine, whose clock is not ours, lands its messages too;
 // the local clock only ends a message that never lands.
-import type { Turn } from "@herdr-ade/agent-port/conversation.ts";
+import type { Turn } from "@herdr-ade/agent-port";
 
 /** How long a pending message is kept when the transcript never shows it, by the local clock. */
 const EXPIRY_MS = 30_000;

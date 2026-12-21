@@ -6,8 +6,7 @@ import { fileURLToPath } from "node:url";
 import { ClaudeCodeConversation } from "@herdr-ade/agent-claude-code";
 import { SubAgentWatch, type SubAgentSource } from "../../src/chat-view/subagents.ts";
 import type { Clock, NextAnswer, OpenAnswer, TranscriptFollower } from "../../src/follow/follow.ts";
-import type { FollowLine } from "../../src/follow/records.ts";
-import type { SubAgent, SubAgentIds } from "@herdr-ade/agent-port/conversation.ts";
+import type { FollowLine, SubAgent, SubAgentIds } from "@herdr-ade/agent-port";
 
 // The watch over a conversation's sub-agents: it finds the id of a running one the parent has not named yet, follows
 // each running one's own transcript (and the one the person opened), and says what each did so far. The helper and the

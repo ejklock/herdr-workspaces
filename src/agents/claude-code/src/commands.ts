@@ -1,9 +1,7 @@
 // Claude Code's own list of commands and skills, read the way its SDK does: the user's own `claude` is started in the
 // agent's working folder with no prompt and no saved session, asked to `initialize`, and ends when its input does. It
 // makes no model request and writes no transcript.
-import type { AgentCommand, CommandsAnswer } from "@herdr-ade/agent-port/conversation.ts";
-import type { Exec } from "@herdr-ade/agent-port/exec.ts";
-import { projectsRootOf } from "@herdr-ade/agent-port/transcript-path.ts";
+import { projectsRootOf, type AgentCommand, type CommandsAnswer, type Exec } from "@herdr-ade/agent-port";
 import { isClaudeCode, type Foreground } from "./recognize.ts";
 
 /** Where the agent runs and how to find it: its machine, its working folder, the program it runs and the transcript it writes. */

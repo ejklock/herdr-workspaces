@@ -4,14 +4,8 @@ import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  parseWant,
-  readSnapshot,
-  readWanted,
-  UsagePublisher,
-  type Exec,
-  type ExecResult,
-} from "../../src/reader/read.ts";
+import type { Exec, ExecResult } from "@herdr-ade/agent-port";
+import { parseWant, readSnapshot, readWanted, UsagePublisher } from "../../src/reader/read.ts";
 
 type Call = { command: string; args: string[]; on: string | null | undefined };
 

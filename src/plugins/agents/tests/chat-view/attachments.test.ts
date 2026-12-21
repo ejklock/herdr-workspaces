@@ -10,7 +10,7 @@ import {
   sizeLabel,
   type Attachment,
 } from "../../src/chat-view/attachments.ts";
-import type { ExecResult } from "../../src/reader/read.ts";
+import type { ExecResult } from "@herdr-ade/agent-port";
 
 // The files attached to a message: which ones a chip list accepts, what each chip says, how the files go into the
 // message, and how a file's size is read. The only fake is `exec`, the program outside the process.

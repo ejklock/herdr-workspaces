@@ -4,8 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudeCodeRequestKeys, readClaudeCodeRequest } from "#claude-code/request.ts";
-import type { Turn } from "@herdr-ade/agent-port/conversation.ts";
-import type { AgentRequest, KeyStep, RequestAnswer } from "@herdr-ade/agent-port/request.ts";
+import type { AgentRequest, KeyStep, RequestAnswer, Turn } from "@herdr-ade/agent-port";
 
 // What Claude Code waits for, read off its screen, and the keys that answer it. Every `request-*.txt` screen is the text
 // `hc read` printed for Claude Code 2.1.351 in the `requests` mode of the Docker harness (`sh test/agents/run.sh

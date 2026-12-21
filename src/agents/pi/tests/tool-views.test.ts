@@ -4,8 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PiConversation } from "#pi/transcript.ts";
-import type { FollowLine } from "@herdr-ade/agent-port/follow-line.ts";
-import type { DiffLine, ElidedPart, TextPart, ToolView, Turn } from "@herdr-ade/agent-port/conversation.ts";
+import type { DiffLine, ElidedPart, FollowLine, TextPart, ToolView, Turn } from "@herdr-ade/agent-port";
 
 // What each of Pi's tool calls looks like as a view, read through the adapter from session lines. The write, read, edit
 // and bash results follow fixtures/edit.jsonl and fixtures/bash-resumed.jsonl, which Pi 0.73.1 wrote; the others are

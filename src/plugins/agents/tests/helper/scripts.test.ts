@@ -27,7 +27,7 @@ import {
   createHelperRunner,
   type HelperHost,
 } from "../../src/helper/runner.ts";
-import type { ExecResult } from "../../src/reader/read.ts";
+import type { ExecResult } from "@herdr-ade/agent-port";
 
 const VERSION = "0.1.0";
 const SYSTEMS: { uname: [string, string]; target: string }[] = [
