@@ -24,6 +24,7 @@
 * [0057 — A finished background sub-agent leaves the chat's running list](0057-a-finished-background-sub-agent-leaves-the-chat-s-running-list.md) - open
 * [0058 — Each agent harness becomes its own package](0058-each-agent-harness-becomes-its-own-package.md) - open
 * [0059 — The editor pane saves with a button and edits a file on another machine](0059-the-editor-pane-saves-with-a-button-and-edits-a-file-on-another-machine.md) - open
+* [0060 — The Docker harness writes one report per run and covers the editor mods](0060-the-docker-harness-writes-one-report-per-run-and-covers-the-editor-mods.md) - open
 
 ## Closed
 
