@@ -5,8 +5,8 @@ import { join, posix, relative, sep } from "node:path";
 
 // The import rules the repository's dependency cruiser (`npm run arch`) does not report for the editor: an editor kernel
 // file importing only kernel siblings and the shared kernel, a file in a folder this test does not know, a mod entry
-// importing only through the `#` imports map, where the host's modules may be imported from, where `buffer` may, and
-// which arms own a vendored file. The cruiser reports the rest: the shared kernel and the adapters importing no kit, a
+// importing only through the `#` imports map and the host's `herdr`, where the host's modules may be imported from,
+// where `buffer` may, and which arms own a vendored file, a mod entry's included. The cruiser reports the rest: the shared kernel and the adapters importing no kit, a
 // kernel file importing Herdr, and a file reaching another folder through a relative path. Imports between the
 // editor's own folders through a `#` alias are guarded by neither.
 
@@ -177,8 +177,9 @@ function breach(path: string, specifier: string): string | undefined {
   if (host !== undefined) return host;
   const target = targetOf(path, specifier);
   if (folderOf(path) === "kernel") return kernelBreach(target, specifier);
-  if (folderOf(path) === "mods") return entryBreach(specifier);
   if (folderOf(path) === "vendor") return vendorBreach(path, target);
+  const entry = folderOf(path) === "mods" ? entryBreach(specifier) : undefined;
+  if (entry !== undefined) return entry;
   const owners = target === undefined ? undefined : VENDOR_OWNERS[target];
   return owners !== undefined && !owners.includes(folderOf(path)) ? "is vendor code another arm owns" : undefined;
 }
@@ -355,6 +356,17 @@ describe("import rules the cruiser does not report", () => {
   it("lets a mod entry import through a # alias and the host's herdr", () => {
     assert.deepEqual(violations("mods/editor/main.ts", 'export { default } from "#editor/main.ts";'), []);
     assert.deepEqual(violations("mods/editor/main.ts", 'import { a } from "herdr";'), []);
+  });
+
+  it("keeps vendor code with the arm that owns it for a mod entry too", () => {
+    assert.deepEqual(violations("mods/editor/planted.ts", 'import a from "#vendor/vscode-scm-history.ts";'), [
+      'mods/editor/planted.ts: "#vendor/vscode-scm-history.ts" is vendor code another arm owns',
+    ]);
+    assert.deepEqual(violations("mods/editor/planted.ts", 'import a from "node:fs";'), [
+      'mods/editor/planted.ts: "node:fs" is outside the imports map',
+    ]);
+    assert.deepEqual(violations("mods/editor/planted.ts", 'import a from "#vendor/highlight.js";'), []);
+    assert.deepEqual(violations("mods/editor/planted.ts", 'import a from "herdr";'), []);
   });
 
   it("ignores specifiers in comments and in strings that are not imports", () => {
