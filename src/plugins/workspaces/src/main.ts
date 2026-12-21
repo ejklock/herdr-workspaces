@@ -11,6 +11,7 @@
 //   folder-chooser  the dialog that lists a remote machine's folders and makes a space in the one chosen
 
 import { View, div } from "gpui-kit";
+import type { AsyncContext, Context, Element, Entity } from "gpui-kit";
 import { props } from "herdr";
 import Spaces from "#roles/spaces.ts";
 import Agents from "#roles/agents.ts";
@@ -22,7 +23,8 @@ import Dialog from "#roles/dialog.ts";
 import GroupDialog from "#roles/group-dialog.ts";
 import FolderChooser from "#roles/folder-chooser.ts";
 
-const ROLES = {
+/** The role of each name the layout and the overlays give in `props.role`: a view the entry hands its life to. */
+const ROLES: Readonly<Record<string, new () => View>> = {
   spaces: Spaces,
   agents: Agents,
   chrome: Chrome,
@@ -35,19 +37,23 @@ const ROLES = {
 };
 
 export default class Workspaces extends View {
-  init(p, cx) {
-    const pr = props() ?? p ?? {};
-    const Role = ROLES[pr.role];
-    this.role = Role ? new Role() : null;
-    this.role?.init?.(pr, cx);
+  #role: View | null = null;
+
+  /** Starts the role the host's props name, or the one named by the argument when the host gives none. */
+  override init(given: Record<string, unknown> | undefined, cx: AsyncContext): void {
+    const pr: Record<string, unknown> = props() ?? given ?? {};
+    const name = pr["role"];
+    const Role = typeof name === "string" && Object.hasOwn(ROLES, name) ? ROLES[name] : undefined;
+    this.#role = Role ? new Role() : null;
+    this.#role?.init?.(pr, cx);
   }
 
-  render(cx) {
-    if (!this.role) return div().child(`workspaces: no role "${props()?.role}"`);
-    return this.role.render(cx);
+  render(cx: Context): Element | Entity | string {
+    if (!this.#role) return div().child(`workspaces: no role "${props()?.role}"`);
+    return this.#role.render(cx);
   }
 
-  async close(cx) {
-    await this.role?.close?.(cx);
+  override async close(cx: AsyncContext): Promise<void> {
+    await this.#role?.close?.(cx);
   }
 }

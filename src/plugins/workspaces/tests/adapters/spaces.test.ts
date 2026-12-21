@@ -300,6 +300,17 @@ describe("the commands that reach Herdr and the person's storage", () => {
     ]);
   });
 
+  it("opens the dialog that edits a workspace as an overlay that carries the workspace in its props", () => {
+    const workspace = { id: "w1", name: "Planet Argon", icon: "server", color: "ansi3", machine: "planet-argon" };
+    spacesAdapters.openWorkspaceDialog({ type: "openWorkspaceDialog", workspace });
+    assert.deepEqual(stub.calls, [
+      {
+        verb: "openOverlay",
+        args: [{ mod: "workspaces", kind: "dialog", width: 420, height: 500, props: { role: "dialog", ...workspace } }],
+      },
+    ]);
+  });
+
   it("keeps the folds in the copy's storage as text a restart reads back", () => {
     spacesAdapters.saveFolds({ type: "saveFolds", key: "groups.folded", ids: ["g1", "g2"] });
     assert.deepEqual(JSON.parse(saved["groups.folded"] ?? ""), ["g1", "g2"]);

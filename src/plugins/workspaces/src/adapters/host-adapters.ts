@@ -1,7 +1,7 @@
 // The adapters of the commands in `host-commands.ts`: each runs one command against Herdr through the host interpreter.
 import type { CmdBase } from "@herdr-ade/view-program";
 import { runHost } from "#adapters/host.ts";
-import { toggleSidebar } from "#sidebar/sidebar.js";
+import { toggleSidebar } from "#adapters/sidebar.ts";
 import type {
   CloseOverlayCommand,
   OpenOverlayCommand,

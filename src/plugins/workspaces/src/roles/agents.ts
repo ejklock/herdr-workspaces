@@ -17,7 +17,7 @@ import { STORE_CACHE_KEY } from "#ui/switcher/keys.ts";
 import { storeFromShared } from "#kernel/store.ts";
 import type { Fleet, Layout, Look, Msg, Stored, TerminalFact, Theme } from "#ui/agents/model.ts";
 import { agentsProgram, type AgentsHost } from "#ui/agents/program.ts";
-import { find, narrow, toggleSidebar } from "#sidebar/sidebar.js";
+import { find, narrow, toggleSidebar } from "#adapters/sidebar.ts";
 
 /** The sidebar's width when the window shares none, as a number when the shared value is one. */
 const asWidth = (value: unknown): number | undefined => (typeof value === "number" ? value : undefined);

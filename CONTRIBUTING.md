@@ -20,7 +20,7 @@ The end-to-end harness runs the real app in Docker with stand-in agents: `test/a
 ## Building the plugins
 
 The plugins are TypeScript, so installing them from a clone needs Node and the `typescript` package (`npm install` at the
-root of this repository) to build, the workspaces mod included, and the npm package ships the plugins built. The build runs `tsc` against Herdr's type files, which `bin/plugin/copy-types` copies from the app home (`HERDR_APP_HOME`, else `~/.config/herdr-app`) into the git-ignored `types/` folder at the repository root, the one copy every package reads (`herdr.d.ts` and `gpui-kit.d.ts`). The workspaces mod's JavaScript is checked only as each file becomes TypeScript. The install keeps a plugin's build when nothing it is built from is newer than it: no file under the plugin's `src/`, `mods/` or `bin/` folder, no `package.json` or `tsconfig*.json` of the plugin, no root `package-lock.json`, and no file under the repository's `bin/plugin/` folder.
+root of this repository) to build, the workspaces mod included, and the npm package ships the plugins built. The build runs `tsc` against Herdr's type files, which `bin/plugin/copy-types` copies from the app home (`HERDR_APP_HOME`, else `~/.config/herdr-app`) into the git-ignored `types/` folder at the repository root, the one copy every package reads (`herdr.d.ts` and `gpui-kit.d.ts`). The workspaces mod's sources are TypeScript, checked like the other plugins', so a change to Herdr's mod API that breaks the sidebar fails the type check. The install keeps a plugin's build when nothing it is built from is newer than it: no file under the plugin's `src/`, `mods/` or `bin/` folder, no `package.json` or `tsconfig*.json` of the plugin, no root `package-lock.json`, and no file under the repository's `bin/plugin/` folder.
 A build writes nothing under `src/plugins/`: each plugin's complete mods (each mod's bundle as its one `main.js`, the licenses of the code it holds, and copies of the tracked `mod.json`, icons and licenses) are assembled in `build/<plugin>/mods/<mod>/` at the root of this repository, which git ignores, and the reader helper's binaries and manifest go to `build/agents/helper/`. The install, `npm pack` and the release read `build/`, and the package ships it under the same `build/` paths.
 Its icons keep their own licenses:
 `src/plugins/editor/mods/editor-files/LICENSE-herdr-file-icons.txt` (Apache-2.0),
@@ -34,7 +34,7 @@ A release is a `vX.Y.Z` tag, a GitHub release and the npm version `X.Y.Z`. `npm 
 
 ## The workspaces mod
 
-`main.js` picks a role from `props().role` (spaces, agents, chrome, status, menu, switcher, dialog) and delegates
+`src/main.ts` (the mod's entry, `src/mods/workspaces/main.ts`, re-exports it) picks a role from `props().role` (spaces, agents, chrome, status, menu, switcher, dialog, group-dialog, folder-chooser) and delegates
 to that role's file in `src/roles/`. A role that draws is a program in `src/ui/<role>/`, and `src/adapters/` holds what runs its commands on the host, among them the one that opens a workspace in a new window (`open-window.ts`). `src/kernel/` holds the pure store logic; `npm test` runs `tests/kernel/` and the other tests.
 
 The store is `<store home>/workspaces/workspaces.json`, where the store home is the app home unless the
@@ -49,11 +49,11 @@ A mod's command is written `<mod>.<command>` in `keys.json` (`"cmd-n": "workspac
 |---|---|
 | `ui/spaces/` | `spaces` |
 | `ui/agents/` | `agents` |
-| `menu.js` | `menu` |
+| `ui/menu/` | `menu` |
 | `ui/chrome/` and the SVGs | `workspace-chrome` |
 | `ui/status/` | `workspace-status` |
-| `dialog.js` | `prompt` (text field) |
-| `group-dialog.js` | `prompt` (text field) |
+| `ui/dialog/` | `prompt` (text field) |
+| `ui/group-dialog/` | `prompt` (text field) |
 | `ui/switcher/` | `menu` (popup) |
 | `layouts/Workspaces.json` | `main` |
 | `src/plugins/agents/src/pane-header/main.ts` and `src/plugins/agents/mods/pane-header/` (the SVGs) | `pane`, of Herdr 0.1.21 (`cloned_from` in its `mod.json`): the chat button added |

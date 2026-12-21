@@ -9,10 +9,10 @@ import { FOLDER_PICKER_BUTTON } from "#kernel/folders.ts";
 import { moveToGroup, settledStore, storeFromShared, updateStore } from "#kernel/store.ts";
 import { FOCUS_KEY } from "#kernel/window.ts";
 import { FOLDER_SPACE_REQUEST_KEY } from "#kernel/new-space.ts";
-import { openWorkspaceDialog } from "#sidebar/switcher.js";
-import { narrow } from "#sidebar/sidebar.js";
+import { narrow } from "#adapters/sidebar.ts";
 import { COLORS_KEY } from "#ui/spaces/colors.ts";
 import { STORE_CACHE_KEY } from "#ui/switcher/keys.ts";
+import { workspaceDialogSpec } from "#ui/switcher/workspace-look.ts";
 import type {
   Command,
   GitAnswer,
@@ -205,7 +205,7 @@ export const spacesAdapters: Adapters<Command, Msg> = {
     runHost({ verb: "openOverlay", spec: cmd.spec });
   },
   openWorkspaceDialog: (cmd) => {
-    openWorkspaceDialog(cmd.workspace);
+    runHost({ verb: "openOverlay", spec: workspaceDialogSpec(cmd.workspace) });
   },
   listMachines: async () => ({ type: "machinesListed", machines: await listMachines() }),
   awaitKeyCommand: async () => ({ type: "keyCommand", name: await runHost({ verb: "nextCommand" }) }),

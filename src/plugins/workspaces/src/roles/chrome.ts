@@ -3,7 +3,7 @@
 import { View } from "gpui-kit";
 import { appHome, home, layout, shared, theme, updates, window } from "herdr";
 import { mount } from "@herdr-ade/view-program";
-import { find } from "#sidebar/sidebar.js";
+import { find } from "#adapters/sidebar.ts";
 import { PANELS_KEY, chromeProgram, railOf, type ChromeReads, type ViewsStack } from "#ui/chrome/index.ts";
 import { roleWarning } from "#adapters/host.ts";
 import { failTheTask, hostAdapters, toggleSidebarAdapter } from "#adapters/host-adapters.ts";
