@@ -1,7 +1,14 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { runningLabel } from "../../../src/chat-view/subagent-keys.ts";
+import { ClaudeCodeConversation } from "../../../src/adapters/claude-code/transcript.ts";
 import { listSubAgentIds, subAgentTranscript } from "../../../src/adapters/claude-code/subagents.ts";
+import type { FollowLine } from "../../../src/follow/follow.ts";
 import type { HelperRun, HelperRunners, HelperTarget } from "../../../src/helper/runner.ts";
+import { subAgentsOf, type SubAgent } from "../../../src/port/conversation.ts";
 
 // Where a session's sub-agents are on the agent's machine: the ids the helper lists, and the path of each one's own
 // transcript. The helper is a fake that records each run.
@@ -83,5 +90,144 @@ describe("the path of a sub-agent's own transcript", () => {
     assert.equal(subAgentTranscript(SESSION, "../x"), undefined);
     assert.equal(subAgentTranscript(SESSION, ""), undefined);
     assert.equal(subAgentTranscript("/home/u/notes.txt", "a1"), undefined);
+  });
+});
+
+// How the chat reads the end of a background sub-agent from the parent's transcript, on two fixtures:
+// - harness-handback.jsonl, captured: Claude Code 2.1.351 in the Docker harness (`sh test/agents/run.sh handback`). One
+//   prompt started four background sub-agents. The first ended and was resumed through SendMessage and ended again; its
+//   second notice names the SendMessage call, not the Agent call that started it. The second ended with an ordinary
+//   notice, the third had no notice when the run stopped, and the fourth Agent call was refused before it launched.
+// - handback-notice.jsonl, written by hand and NOT captured: the notice of a sub-agent that ended through its hand-back,
+//   which names its task id and no call (the shape seen on 2026-12-20; the pinned Claude Code offers no sub-agent the
+//   hand-back tool offline, so the harness cannot write one).
+
+const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
+
+/** The lines of a text with the byte range each holds in its file, from byte `from`, as the helper reports them. */
+function linesOfText(text: string, from = 0): FollowLine[] {
+  const lines: FollowLine[] = [];
+  let start = from;
+  for (const part of text.split("\n").slice(0, -1)) {
+    const end = start + Buffer.byteLength(part) + 1;
+    lines.push({ start, end, text: part });
+    start = end;
+  }
+  return lines;
+}
+
+const fixtureLines = (name: string): FollowLine[] => linesOfText(readFileSync(join(FIXTURES, name), "utf8"));
+
+/** The sub-agents of the conversation the lines make, in the order their calls were made. */
+function subAgentsAfter(lines: readonly FollowLine[]): readonly SubAgent[] {
+  const source = new ClaudeCodeConversation();
+  source.reset(lines);
+  return subAgentsOf(source.turns());
+}
+
+const callOf = (agents: readonly SubAgent[], callId: string): SubAgent | undefined =>
+  agents.find((agent) => agent.callId === callId);
+
+/** The entries the list under the input card shows besides main: the sub-agents that run. */
+const listed = (agents: readonly SubAgent[]): string[] =>
+  agents.filter((agent) => agent.state === "running").map((agent) => agent.callId);
+
+const CAPTURED = fixtureLines("harness-handback.jsonl");
+
+/** The captured transcript followed by one more line: a message the person typed, which hangs off the last answer. */
+function capturedThen(personText: string): FollowLine[] {
+  const last: { uuid: string; sessionId: string } = JSON.parse(CAPTURED.at(-1)?.text ?? "{}");
+  const typed = {
+    parentUuid: last.uuid,
+    isSidechain: false,
+    promptId: "c2000000-0000-4000-8000-000000000001",
+    type: "user",
+    message: { role: "user", content: personText },
+    uuid: "c1000000-0000-4000-8000-000000000001",
+    timestamp: "2026-12-21T01:53:00.000Z",
+    userType: "external",
+    cwd: "/root/handback-work",
+    sessionId: last.sessionId,
+    version: "2.1.351",
+  };
+  return [...CAPTURED, ...linesOfText(`${JSON.stringify(typed)}\n`, CAPTURED.at(-1)?.end ?? 0)];
+}
+
+/** The notice Claude Code would write for the third sub-agent had it ended: the text a person might quote. */
+const NOTICE_OF_THE_RUNNING_ONE = [
+  "<task-notification>",
+  "<task-id>a5b0013a6f899692f</task-id>",
+  "<tool-use-id>toolu_handback_running</tool-use-id>",
+  "<status>completed</status>",
+  '<summary>Agent "Wait for a long time" finished</summary>',
+  "<result>The third helper waited: running-helper-ok.</result>",
+  "<usage><subagent_tokens>7474</subagent_tokens><tool_uses>1</tool_uses><duration_ms>300000</duration_ms></usage>",
+  "</task-notification>",
+].join("\n");
+
+describe("a resumed sub-agent that ended again, in the transcript Claude Code wrote for it", () => {
+  it("shows on its card the result, tool uses and time of its second end, whose notice names the SendMessage call and not the Agent call", () => {
+    assert.deepEqual(callOf(subAgentsAfter(CAPTURED), "toolu_handback_resumed"), {
+      callId: "toolu_handback_resumed",
+      kind: "agent",
+      agentType: "general-purpose",
+      task: "Report twice",
+      background: true,
+      agentId: "a56f5bca417acbe36",
+      state: "done",
+      toolUses: 1,
+      durationMs: 246,
+      summary: "The first helper reported again: second-report-ok.",
+    });
+  });
+});
+
+describe("a sub-agent that ended through its hand-back, in a notice written by hand that names its task id and no call", () => {
+  const handback = subAgentsAfter(fixtureLines("handback-notice.jsonl"));
+
+  it("shows its card done, with its tool uses, time and what it handed back", () => {
+    assert.deepEqual(callOf(handback, "toolu_handback_card"), {
+      callId: "toolu_handback_card",
+      kind: "agent",
+      agentType: "general-purpose",
+      task: "Report and hand back",
+      background: true,
+      agentId: "a7c3e91d2f4b6085a",
+      state: "done",
+      toolUses: 3,
+      durationMs: 41250,
+      summary: "Report delivered to your caller.",
+    });
+  });
+
+  it("leaves the list under the input card, and the status line counts it no more", () => {
+    assert.deepEqual(listed(handback), []);
+    assert.equal(runningLabel(listed(handback).length), undefined);
+  });
+});
+
+describe("the sub-agents that ended, the one with no end notice and the call refused, in the captured transcript", () => {
+  it("keeps the sub-agent with no end notice listed and running while the ones that ended leave the list", () => {
+    const agents = subAgentsAfter(CAPTURED);
+    assert.deepEqual(listed(agents), ["toolu_handback_running"]);
+    assert.equal(runningLabel(listed(agents).length), "1 sub-agent running");
+    assert.equal(callOf(agents, "toolu_handback_ordinary")?.state, "done");
+  });
+
+  it("ends nothing for a person's message that quotes a notice after some words of their own", () => {
+    const agents = subAgentsAfter(capturedThen(`Did this one end? ${NOTICE_OF_THE_RUNNING_ONE}`));
+    assert.deepEqual(listed(agents), ["toolu_handback_running"]);
+  });
+
+  it("ends nothing for a person's message that quotes a notice and nothing else", () => {
+    const agents = subAgentsAfter(capturedThen(NOTICE_OF_THE_RUNNING_ONE));
+    assert.deepEqual(listed(agents), ["toolu_handback_running"]);
+  });
+
+  it("never lists an Agent call that was refused before it launched, which has an error result and no agent id", () => {
+    const refused = callOf(subAgentsAfter(CAPTURED), "toolu_handback_refused");
+    assert.equal(refused?.state, "failed");
+    assert.equal(refused?.agentId, null);
+    assert.ok(!listed(subAgentsAfter(CAPTURED)).includes("toolu_handback_refused"));
   });
 });

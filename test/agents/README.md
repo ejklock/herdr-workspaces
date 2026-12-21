@@ -16,12 +16,13 @@ sh test/agents/run.sh host-probe  # whether a zero-size layout block runs a mod'
 sh test/agents/run.sh loops      # whether a promise resolved in render resumes a task right after it, which places accept set_props on a retained child, and which readings re-render a mod's root; loops/
 sh test/agents/run.sh engine     # the bytes and the time to first draw of one sidebar-sized view on a plain view loop and on an Effect loop, beside today's sidebar bundle; engine/
 sh test/agents/run.sh subagents  # no Herdr: where Claude Code writes each sub-agent's conversation, how the parent names it and how its file grows; subagents/
+sh test/agents/run.sh handback   # no Herdr: what the parent's transcript holds when a finished background sub-agent is resumed through SendMessage and ends again, beside an ordinary notice, a sub-agent with none and a refused Agent call; handback/
 sh test/agents/run.sh bg         # no app: Claude Code in a herdr-core terminal sent to the background with /bg; which session files name which session, the process tree, HC_TERMINAL_ID and the transcript the next turn grows; bg/
 ```
 
 Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcripts/` and `shots/`; `pane/` for the
 `pane` mode, `send/` for the `send` mode, `image/` for the `image` mode, `effect/` for the `effect` mode, `host-probe/` for the `host-probe` mode, `loops/` for the `loops` mode,
-`engine/` for the `engine` mode, `subagents/` for the `subagents` mode, `bg/` for the `bg` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
+`engine/` for the `engine` mode, `subagents/` for the `subagents` mode, `handback/` for the `handback` mode, `bg/` for the `bg` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
 give each its own `AGENTS_OUT` so their output does not mix.
 
 ## How it runs
@@ -764,6 +765,32 @@ report, which stands in for the first paint), every round's value with the media
 first, so the first mod opened after the start costs neither bundle), and `Q3:` whether each loop keeps drawing from its timer, with the pixels that
 differ between the two shots. The records are in `engine/probe.log`, the rounds in `engine/trials.txt`, the run's log in
 `engine/engine-proof.log`, the shots in `engine/shots`. The run exits 1 only when the harness's own setup breaks.
+
+## The hand-back proof
+
+`run.sh handback` runs `handback-proof.sh` in the container with no Herdr: Claude Code 2.1.351 headless on a fake server of
+its own, `handback-capture/serve.mjs`, which reads `handback-capture/scenario.json` (the shared `serve.mjs` cannot give
+it: the parent's answer depends on the notices the conversation holds so far). One prompt makes the parent start four
+sub-agents in the background in one answer, each call with an id the scenario names:
+
+- `resumed` prints a line and ends. When its notice reaches the parent, the parent loads the `SendMessage` tool (a
+  deferred tool, which Claude Code accepts only after `ToolSearch` loaded it) and sends the finished sub-agent a message.
+  Claude Code resumes it; it answers and ends again.
+- `ordinary` waits twenty seconds and ends with an ordinary notice.
+- `running` waits five minutes, so it still runs when the proof stops Claude Code.
+- `refused` is an `Agent` call of a sub-agent type that does not exist, answered with an error result and no agent id.
+
+The proof stops Claude Code (SIGKILL) two seconds after the parent answered the last of the three notices. It then prints
+each finding as a `fact:` line with the file and line it comes from, and a `check` line (`ok` or `FAIL`) where the run
+compares two records: the launch record of each sub-agent (the parent's tool result and the agent id it names), the
+first notice of `resumed`, the `SendMessage` call and its tool result, the second notice of `resumed` with its
+`<task-id>` and the `<tool-use-id>` of the `SendMessage` call, the ordinary notice, the absence of any notice for
+`running` and its files that say it still runs, and the error result of the refused call. It also prints one line per
+record of the parent's transcript. It fails (exit 1) on a fact it did not find, and stops at the first one that later
+facts depend on. The log goes to `$AGENTS_OUT/handback/proof.log`, the fake server's log to `server.log`, the config
+root's `projects/` tree to `projects/`, and the parent's transcript as the agents plugin's fixture keeps it (no
+`api-request` line, each attachment cut to its type, strings over 400 characters cut) to `parent.trimmed.jsonl`. Run it
+with `sem --id se-heavy -j 2 --fg sh test/agents/run.sh handback`.
 
 ## Fake model server: the candidates
 

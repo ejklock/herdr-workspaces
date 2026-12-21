@@ -40,6 +40,23 @@
   `<session>/subagents/agent-<id>.jsonl`: every line marked `isSidechain` with the parent's `sessionId` and its
   `agentId`, the prompt the main agent gave it, its `Bash` call of `sleep 10`, the result and its final text. The same
   lines are left out and cut as in the parent's.
+- `harness-handback.jsonl` was written by Claude Code 2.1.351 in the `handback` mode of the same harness
+  (`sh test/agents/run.sh handback`, headless, script `test/agents/handback-proof.sh`, scenario in
+  `test/agents/handback-capture/`): one prompt whose answer starts four background sub-agents with the `Agent` tool, the
+  parent's lines only. The first ended with its notice (which names the call that started it), was then resumed through
+  `SendMessage` (the parent loads the tool with `ToolSearch`, calls it with the agent id, and the tool result says it
+  resumed the agent) and ended again: its second notice carries the same `<task-id>` and the `<tool-use-id>` of the
+  `SendMessage` call. The second ended with an ordinary notice. The third had no notice when the run stopped. The fourth
+  Agent call (a sub-agent type that does not exist) came back as an error result with no agent id. The harness writes the
+  file as `parent.trimmed.jsonl`: the `api-request` lines are left out, each attachment is cut to its `type` and strings
+  over 400 characters are cut; every id is kept. It holds the container's working folder (`/root/handback-work`) and no
+  host path, user name or key (checked with `grep`).
+- `handback-notice.jsonl` is written by hand and was NOT captured. The pinned Claude Code offers the hand-back tool to
+  no sub-agent offline (its gate is not reachable from the fake model server), so the harness cannot write the notice that
+  follows a hand-back. The file holds one Agent call that ran in the background, its launch result with the agent id, the
+  parent's answer and then a `<task-notification>` that names the agent id as its `<task-id>`, has no `<tool-use-id>` and
+  says `completed`, as a session of 2026-12-20 showed (issue 0057, Evidence). Its lines take the shapes of
+  `harness-handback.jsonl` and keep only the fields the adapter reads.
 - `request-*.txt` are Claude Code 2.1.351 screens read with `hc read` in the `requests` mode of the same harness
   (`sh test/agents/run.sh requests`, script `test/agents/requests-proof.sh`), one file per step of a case named in the
   file: the case (`questions`, `single`, `own`, `permission`, `denied`, `plan`), the step number and the key pressed

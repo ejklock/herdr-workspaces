@@ -46,11 +46,16 @@
 # (engine-probe/build.sh, whose `npm ci` installs from npm's cache, else the registry), then opens each as a mod in Herdr and
 # logs the bytes of each bundle beside today's sidebar bundle and the time from the tab's creation to the first draw of each,
 # with shots, to $AGENTS_OUT/engine (engine-proof.sh). The container stays offline.
-# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|requests|bg|loops|engine>
+# `handback` starts no Herdr: it runs Claude Code headless on the scenario of handback-capture/, which starts four background
+# sub-agents (one that ends, is resumed through SendMessage and ends again, one that ends, one still running, one refused before
+# it launched), stops Claude Code once the parent answered the last notice, and logs what the parent's transcript holds for each
+# (its notices with their task and call ids), with the files the run wrote and the trimmed parent transcript, to
+# $AGENTS_OUT/handback/proof.log (handback-proof.sh).
+# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|handback|requests|bg|loops|engine>
 set -eu
 case ${1:-} in
-  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|requests|bg|loops|engine) mode=$1 ;;
-  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|requests|bg|loops|engine>" >&2; exit 2 ;;
+  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|handback|requests|bg|loops|engine) mode=$1 ;;
+  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|handback|requests|bg|loops|engine>" >&2; exit 2 ;;
 esac
 DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$DIR/../.." && pwd)
@@ -156,6 +161,8 @@ elif [ "$mode" = commands-probe ]; then
   docker exec "$NAME" bash /agents/commands-probe.sh || status=$?
 elif [ "$mode" = subagents ]; then
   docker exec "$NAME" bash /agents/subagent-proof.sh || status=$?
+elif [ "$mode" = handback ]; then
+  docker exec "$NAME" bash /agents/handback-proof.sh || status=$?
 else
   docker exec "$NAME" bash /agents/turn.sh "$mode" || status=$?
 fi
