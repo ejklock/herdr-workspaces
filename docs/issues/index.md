@@ -25,6 +25,7 @@
 * [0058 — Each agent harness becomes its own package](0058-each-agent-harness-becomes-its-own-package.md) - open
 * [0059 — The editor pane saves with a button and edits a file on another machine](0059-the-editor-pane-saves-with-a-button-and-edits-a-file-on-another-machine.md) - open
 * [0060 — The Docker harness writes one report per run and covers the editor mods](0060-the-docker-harness-writes-one-report-per-run-and-covers-the-editor-mods.md) - open
+* [0061 — A paste with no text in the chat reaches an agent on another machine](0061-a-paste-with-no-text-in-the-chat-reaches-an-agent-on-another-machine.md) - open
 
 ## Closed
 
