@@ -27,8 +27,19 @@ export const STATUS_DOT = { size: 6, radius: 3 } as const;
 /** A working agent's dots in the sidebar's task card: three of 4 px, 2 px apart. */
 export const WORKING_DOTS = { count: 3, size: 4, gap: 2 } as const;
 
-/** The mark of an agent that waits for the person: a "?" on a rounded square tinted with the status color. */
+/**
+ * The mark of an agent that waits for the person on the live mark of the sidebar's agent card: a "?" on a rounded
+ * square tinted with the status color. The compact rows, where a header already says "Needs you", draw
+ * `COMPACT_BLOCKED_MARK` instead.
+ */
 export const BLOCKED_MARK = { size: 14, radius: 4, tint: "29", glyph: "?", glyphSize: 10 } as const;
+
+/**
+ * The mark of an agent that waits for the person in the sidebar's compact rows (a sub-agent row, the rail and a
+ * group's row), where a header already says "Needs you": a bold "!" on a rounded square tinted with the status color.
+ * The agent card's live mark draws `BLOCKED_MARK` instead.
+ */
+export const COMPACT_BLOCKED_MARK = { size: 14, radius: 4, tint: "26", glyph: "!", glyphSize: 10.5 } as const;
 
 /** The alpha, as two hex digits, that tints a status pill with its status color. */
 export const STATUS_PILL_TINT = "26";

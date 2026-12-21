@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   BLOCKED_MARK,
+  COMPACT_BLOCKED_MARK,
   STATUS_DOT,
   STATUS_LOOKS,
   STATUS_PILL_TINT,
@@ -40,6 +41,10 @@ describe("the marks that say a status", () => {
 
   it("draws the needs-you mark on a 14 px rounded square tinted at 16%", () => {
     assert.deepEqual(BLOCKED_MARK, { size: 14, radius: 4, tint: "29", glyph: "?", glyphSize: 10 });
+  });
+
+  it("draws the compact needs-you mark as a bold exclamation mark on a 14 px rounded square tinted at 15%", () => {
+    assert.deepEqual(COMPACT_BLOCKED_MARK, { size: 14, radius: 4, tint: "26", glyph: "!", glyphSize: 10.5 });
   });
 
   it("tints a status pill at 15%", () => {

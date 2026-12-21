@@ -1,7 +1,7 @@
-import { DEFAULT_SIDEBAR_WIDTH } from "./motion.ts";
 import type { Color } from "./palette.ts";
 
-export { DEFAULT_SIDEBAR_WIDTH };
+/** The sidebar's width until the window shares one, in pixels. */
+export const DEFAULT_SIDEBAR_WIDTH = 268;
 
 /**
  * The task card's measures, in pixels: its padding, the gap between its lines, the space above and below it, how wide

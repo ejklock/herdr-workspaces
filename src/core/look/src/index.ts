@@ -4,6 +4,7 @@ export {
   ENTER_RISE,
   FOLD,
   HIGHLIGHT,
+  SPINNER_PERIOD_MS,
   STATUS_PULSE,
   SWEEP_WIDTH,
   WORKING_DOT_BRIGHTENS,
@@ -36,6 +37,7 @@ export {
 export { TYPE_SCALE } from "./type-scale.ts";
 export {
   BLOCKED_MARK,
+  COMPACT_BLOCKED_MARK,
   STATUS_DOT,
   STATUS_LOOKS,
   STATUS_PILL_TINT,

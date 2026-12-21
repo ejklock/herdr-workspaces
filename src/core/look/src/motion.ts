@@ -1,3 +1,5 @@
+import { DEFAULT_SIDEBAR_WIDTH } from "./sidebar-card.ts";
+
 /** How a value eases: quickly then slowing (`ease-out`), or slowly at both ends (`ease-in-out`). */
 export type Easing = "ease-out" | "ease-in-out";
 
@@ -28,6 +30,9 @@ export const HIGHLIGHT: TransitionPolicy = { duration: 120, easing: "ease-out" }
 /** The pulse of a working agent's status dot in the chat: its opacity swings and returns over the period. */
 export const STATUS_PULSE: LoopPolicy = { from: 0.35, to: 1, period: 1200, easing: "ease-in-out" };
 
+/** How long a loading spinner takes to turn once, in milliseconds: in the chat's pills and cards and in the sidebar. */
+export const SPINNER_PERIOD_MS = 900;
+
 /** How long a working agent's three dots in the sidebar take to swing there and back, in milliseconds. */
 const WORKING_DOTS_PERIOD_MS = 1200;
 
@@ -49,9 +54,6 @@ export const WORKING_DOT_DIMS: LoopPolicy = {
 
 /** The width of the segment that sweeps along an activity card's bar while its agent works, in pixels. */
 export const SWEEP_WIDTH = 56;
-
-/** The sidebar's width until the window shares one, in pixels. */
-export const DEFAULT_SIDEBAR_WIDTH = 268;
 
 /** The sidebar's width less the card's track: the card's margins and padding, in pixels. */
 const CARD_INSET = 38;

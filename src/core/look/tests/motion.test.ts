@@ -6,6 +6,7 @@ import {
   ENTER_RISE,
   FOLD,
   HIGHLIGHT,
+  SPINNER_PERIOD_MS,
   STATUS_PULSE,
   SWEEP_WIDTH,
   WORKING_DOT_BRIGHTENS,
@@ -25,6 +26,10 @@ describe("the motion policies of the chat and the tab bar", () => {
       assert.deepEqual(actual, policy);
     });
   }
+
+  it("turns the spinner once per 900 milliseconds", () => {
+    assert.equal(SPINNER_PERIOD_MS, 900);
+  });
 
   it("starts the entrance 6 pixels below its place, after 8 milliseconds", () => {
     assert.equal(ENTER_RISE, 6);
