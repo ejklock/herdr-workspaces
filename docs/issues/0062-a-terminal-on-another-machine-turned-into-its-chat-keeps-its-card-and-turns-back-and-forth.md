@@ -1,0 +1,40 @@
+---
+type: Issue
+title: A terminal on another machine turned into its chat keeps its card and turns back and forth
+description: The chat toggle on another machine leaves a parked terminal under Unplaced, drops its agent card and can stop answering every press; each cause is proved and fixed, and the toggle logs its steps.
+status: open
+timestamp: 2026-12-21T19:34:38Z
+---
+
+## 0062. A terminal on another machine turned into its chat keeps its card and turns back and forth
+
+## A terminal on another machine turned into its chat keeps its card and turns back and forth
+
+The owner turned an idle Claude Code session on another machine (`dev-home`) into its chat: its terminal showed under the sidebar's "Unplaced", its card left the Agents list until the pane turned back into the terminal, and after several turns the toggle no longer turned the pane into the chat. The chat toggle parks the terminal behind a chat pane ([issue 0038](0038-chat-view-beside-a-running-agent-read-from-its-transcript.md)); the sidebar adds the parked agent back from the toggle's shared pairs ([issue 0041](0041-agent-cards-in-the-sidebar-as-t3code-shows-them.md) S5), but the Unplaced rows do not know them.
+
+### Scope
+
+- The sidebar's Unplaced rows leave out a terminal parked behind a listed chat pane, on any machine.
+- The agent of a terminal parked behind its chat pane keeps its card in the Agents list and its count in the status bar, idle or working, on this computer or another machine.
+- The chat toggle turns a terminal on another machine into its chat and back, as many times as it is pressed; a toggle that never finishes no longer blocks every later press.
+- The chat toggle writes each toggle's steps, their time and where it stopped to `<app home>/logs/agents.log`.
+- Not yet specified: the causes of the lost card and of the toggle that stops; each is proved before its fix.
+
+### Decision
+
+- 2026-12-21 (session, from a diagnosis) The Unplaced part is reproduced: the release harness's `shots/sidebar-parked.png` (herdr mode, d3b34c8) shows the parked Claude Code under "Unplaced (1)" while its card stays; the check passed because it looks only at the card. Cause: `unplacedTerminals` (`src/plugins/workspaces/src/kernel/rows.ts:216`) lists every live terminal no space holds and does not read the toggle's shared [chat pane, terminal] pairs, while a parked terminal sits in no tab. The lost card and the stuck toggle are not reproduced yet; hypotheses: the parked idle terminal reports no agent status in `terminals()`, so `chatAgent` drops it; on another machine the shared pair's address and the `terminals()` address differ; a toggle step on another machine does not show in `panes()` within its wait.
+
+- 2026-12-21 (owner) After the owner reported that no session turned into its chat or back any more, the diagnosis goes through a local log, not Sentry: the chat toggle writes each toggle to `<app home>/logs/agents.log` (the file the chat view already writes through the kernel's `LogWriter`), and a press 30 s after a toggle that has not finished starts anyway and logs that the earlier one never finished. Not taken: Sentry (data leaves each machine that installs the public package, which needs consent and a privacy policy, and a mod reaches the network only through `exec`); both, with Sentry as an opt-in later. Third hypothesis (inference from `src/plugins/agents/src/chat/main.ts:163`): one `swapping` flag guards every toggle of the window, and each wait is bounded at 5 s, so the flag stays set only if the toggle's task stops without reaching its `finally`; every later press is then ignored in silence. Until a fix ships, restarting the Herdr app clears it.
+
+### Acceptance
+
+- A1 — On this computer and on a second core, a terminal turned into its chat shows in no Unplaced row, keeps its agent card idle and working, and turns into its chat and back five times in a row; proved by a harness mode.
+
+### Plan
+
+Fix the reproduced part first, with its failing test; log the toggle and free its lock so the owner's machine shows where it stops; prove each other cause in the harness before its fix.
+
+- S1: the Unplaced rows leave out a terminal parked behind a listed chat pane | files: src/plugins/workspaces/src/kernel/rows.ts, src/plugins/workspaces/src/ui/spaces/listing.ts, src/plugins/workspaces/src/ui/spaces/model.ts, src/plugins/workspaces/tests/** | after: none
+- S2: the chat toggle logs each toggle's steps to `agents.log`, and a press 30 s after an unfinished toggle starts anyway | files: src/plugins/agents/src/chat/**, src/plugins/agents/tests/chat/** | after: none
+- S3: a harness probe on a second core records, for an idle Claude Code turned into its chat and back five times, the shared pairs, the `terminals()` row of the parked terminal, `agents()`, the Unplaced rows and each toggle step | files: test/agents/** | after: S2
+- S4: the causes S2's log and S3 prove are fixed, each with its failing test | files: from S3 | after: S3
