@@ -15,7 +15,7 @@ import type { ChatSession, SessionState } from "#chat-view/session.ts";
 import type { ComposerModel, ComposerMsg } from "#ui/composer/model.ts";
 import type { Command, Msg, Seen } from "#ui/conversation/model.ts";
 import { conversationProgram } from "#ui/conversation/program.ts";
-import type { Lent } from "#ui/conversation/view.ts";
+import type { LentParts } from "#ui/conversation/view.ts";
 import { recordingField } from "../composer/recording-field.ts";
 import { idleField, restingAgent, restingField, restingFieldAdapters, restingMenu } from "./resting-field.ts";
 
@@ -80,7 +80,7 @@ function mounted(store: SharedComposer) {
   const sender: { send: ((msg: ComposerMsg) => void) | undefined } = { send: undefined };
   const handles = {
     screen: {
-      draw: (session: SessionState, composer: Lent<ComposerModel, ComposerMsg>) => {
+      draw: (session: SessionState, { composer }: LentParts) => {
         draws.push(session);
         models.push(composer.model);
         sender.send = composer.send;

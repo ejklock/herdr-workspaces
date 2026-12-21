@@ -8,7 +8,7 @@ import { highlightedIn } from "#ui/composer/list-update.ts";
 import { menuEmail, menuView, type MenuView } from "#ui/composer/menu.ts";
 import { browseOf, type ComposerModel } from "#ui/composer/model.ts";
 import type { Card } from "#ui/composer/store.ts";
-import { ESC_HINT } from "#chat-view/running-pill.ts";
+import { ESC_HINT } from "#ui/pill/running-pill.ts";
 import type { Status } from "#chat-view/state.ts";
 import { listKeysLive, runningLabel } from "#chat-view/subagent-keys.ts";
 

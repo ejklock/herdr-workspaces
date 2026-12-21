@@ -1,9 +1,10 @@
 // What the mark at the chat pane's bottom right shows about the agent now: Working, Needs you, or Done for a few seconds
 // after the chat saw the turn end, whether Herdr then reports it done or idle. The view draws only the kind's mark; the
-// words, the turn's time, the sub-agents and the key hint stay in the model and its tests. An idle agent whose turn the chat did not see end, or a turn
-// already ended when the chat opened, draws no pill. Pure: the view passes in the status,
-// the turn's times and the clock, and draws what this answers.
-import type { Status } from "./state.ts";
+// words, the turn's time, the sub-agents and the key hint stay in this answer and its tests. An idle agent whose turn the
+// chat did not see end, or a turn already ended when the chat opened, draws no pill. Pure: the pill's update passes in the
+// status and the clock, and keeps the mark of what this answers.
+import type { Status } from "#chat-view/state.ts";
+import type { PillMark } from "#ui/pill/model.ts";
 
 /** How long the pill keeps saying Done after the chat saw the turn end, in milliseconds; then it fades out. */
 export const DONE_SHOWN_MS = 5000;
@@ -186,9 +187,9 @@ export function conversationEndSpacer(gapAbove: number): number {
  * What the pill draws, as one word: its kind and whether it shows. The pill draws only its mark, so its words and time
  * are left out, and a tick that moves only the clock gives the same word; the chat draws itself again only when it changes.
  *
- * @param {PillView} view - The pill now.
+ * @param {PillMark} view - The pill now, or its mark alone.
  * @returns {string} "hidden", or the kind and "shown" or "fading": "working:shown", "done:fading".
  */
-export function pillShape(view: PillView): string {
+export function pillShape(view: PillMark): string {
   return view.kind === "hidden" ? "hidden" : `${view.kind}:${view.visible ? "shown" : "fading"}`;
 }

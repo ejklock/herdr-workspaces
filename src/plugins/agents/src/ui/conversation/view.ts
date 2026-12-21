@@ -4,23 +4,25 @@ import type { Element } from "gpui-kit";
 import type { SessionState } from "#chat-view/session.ts";
 import type { ComposerModel, ComposerMsg } from "#ui/composer/model.ts";
 import type { Model, Msg } from "#ui/conversation/model.ts";
+import type { PillMark } from "#ui/pill/model.ts";
 import type { RequestModel, RequestMsg } from "#ui/request/model.ts";
 
 /** One child of the program as the screen is lent it: its part of the model and the way to send it a message. */
 export type Lent<ChildModel, ChildMsg> = { readonly model: ChildModel; readonly send: (msg: ChildMsg) => void };
 
 /**
- * The retained host objects the root program draws through: the screen, which draws a state of the session with the
- * composer's model and the request card's, and is lent the way to send each of the two its messages.
+ * The parts of the program's model the screen draws besides the session's state: the input card's and the request card's,
+ * each with the way to send it a message, and the running pill's mark, which takes none.
  */
+export type LentParts = {
+  readonly composer: Lent<ComposerModel, ComposerMsg>;
+  readonly request: Lent<RequestModel, RequestMsg>;
+  readonly pill: PillMark;
+};
+
+/** The retained host objects the root program draws through: the screen, which draws a state of the session with those parts. */
 export type ScreenHandles = {
-  readonly screen: {
-    draw(
-      session: SessionState,
-      composer: Lent<ComposerModel, ComposerMsg>,
-      request: Lent<RequestModel, RequestMsg>,
-    ): Element;
-  };
+  readonly screen: { draw(session: SessionState, parts: LentParts): Element };
 };
 
 /**
@@ -32,8 +34,8 @@ export type ScreenHandles = {
  * @returns {Element} The chat's root element.
  */
 export const conversationView = (model: Model, handles: ScreenHandles, dispatch: (msg: Msg) => void): Element =>
-  handles.screen.draw(
-    model.session,
-    { model: model.composer, send: (msg) => dispatch({ type: "composer", msg }) },
-    { model: model.request, send: (msg) => dispatch({ type: "request", msg }) },
-  );
+  handles.screen.draw(model.session, {
+    composer: { model: model.composer, send: (msg) => dispatch({ type: "composer", msg }) },
+    request: { model: model.request, send: (msg) => dispatch({ type: "request", msg }) },
+    pill: model.pill.mark,
+  });

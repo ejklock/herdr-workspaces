@@ -108,18 +108,19 @@ import { ScrollFollow } from "./scroll.ts";
 import { ChatSession, type SessionState } from "./session.ts";
 import { shownTerminalOf } from "./shown.ts";
 import { MAIN_ENTRY, type ListKey } from "./subagent-keys.ts";
-import { cardElapsed, conversationEndSpacer, doneSeenAt, pillShape, pillView, type PillView } from "./running-pill.ts";
+import { cardElapsed, conversationEndSpacer } from "#ui/pill/running-pill.ts";
 import { ClockSlots } from "./clock-slots.ts";
 import { makeClockText, type ClockEntity } from "./clock-view.ts";
-import { escInterrupts, type EscapeNow } from "#ui/composer/escape-key.ts";
+import type { EscapeNow } from "#ui/composer/escape-key.ts";
 import { cardInputs, escapeNow } from "#ui/composer/card-inputs.ts";
-import { drawPill } from "./draw-pill.ts";
+import { initialPill, type PillLook, type PillMark } from "#ui/pill/model.ts";
+import { drawPill } from "#ui/pill/view/draw-pill.ts";
 import { drawRequestCard } from "#ui/request/view/draw-request.ts";
 import { pressCardKey, REQUEST_BINDINGS, type CardKey } from "./request-card.ts";
 import { RequestDesk } from "./requests.ts";
 import { initialRequest, type RequestModel, type RequestMsg, type WaitingAgent } from "#ui/request/model.ts";
 import { requestAdapters } from "#adapters/request.ts";
-import type { Lent } from "#ui/conversation/view.ts";
+import type { LentParts } from "#ui/conversation/view.ts";
 import { claimsOf, claimsWith, focusArrived, ownPaneAfter, sameClaims, type PaneProof } from "./own-pane.ts";
 import { pinnedStep, SUB_AGENT_MISSING } from "./pinned.ts";
 import { listedSubAgents, promptOf, viewingPlaceholder } from "./subagent-lines.ts";
@@ -383,10 +384,8 @@ class ChatScreen {
   private subScroll: ScrollHandle | undefined;
   /** How many turns of the sub-agent shown were drawn, so the view follows its newest row as it grows. */
   private subTurns = -1;
-  /** The agent's status at the last tick, the moment the chat saw its turn end, and what the pill drew; see `watchPill`. */
-  private pillStatus: Status | undefined;
-  private doneSince: number | undefined;
-  private pillDrawn = "hidden";
+  /** The running pill's mark as the last draw was lent it. */
+  private drawnPill: PillMark = initialPill.mark;
   /** The small views of the words that move with the clock: the turn's time and the running sub-agents' times. */
   private readonly clocks = new ClockSlots<ClockEntity>();
   /** The layout's options in Settings > Look, read once at the start of each draw. */
@@ -467,7 +466,6 @@ class ChatScreen {
       this.watchScroll(cx);
       this.watchPinned();
       this.watchPending(cx);
-      this.watchPill(cx);
       this.settleClocks(cx);
       this.watchRecheck(cx);
       this.watchFocus();
@@ -1071,15 +1069,11 @@ class ChatScreen {
    * Draws the chat for the state the session last reported. It calls nothing of the session that starts work.
    *
    * @param {SessionState} view - The state to draw.
-   * @param {Lent<ComposerModel, ComposerMsg>} composer - The composer's part of the program's model, which says whether a send was pressed that the store has not reported on yet, and the way to send it a message of the input card.
-   * @param {Lent<RequestModel, RequestMsg>} request - The request card's part and the way to send it a message. Each card's actions use the sender the last draw was lent.
+   * @param {LentParts} parts - The composer's part of the program's model, which says whether a send was pressed that the store has not reported on yet, the request card's part, each with the way to send it a message, and the running pill's mark. Each card's actions use the sender the last draw was lent.
    * @returns {Element} The chat's root element.
    */
-  draw(
-    view: SessionState,
-    composer: Lent<ComposerModel, ComposerMsg>,
-    request: Lent<RequestModel, RequestMsg>,
-  ): Element {
+  draw(view: SessionState, { composer, request, pill }: LentParts): Element {
+    this.drawnPill = pill;
     this.sendComposer = composer.send;
     this.sendRequest = request.send;
     this.drawnRequest = request.model;
@@ -1228,7 +1222,7 @@ class ChatScreen {
               .child(div().id("chat-bottom").w_full().h(conversationEndSpacer(SPACE.section)).flex_shrink_0()),
           )
           .child(this.jumpButton(palette))
-          .children(drawPill(palette, this.pill(view), { column: width, sidePadding: SIDE_PADDING })),
+          .children(drawPill(palette, this.drawnPill, { column: width, sidePadding: SIDE_PADDING })),
       )
       .children(
         drawQueued(
@@ -1449,7 +1443,7 @@ class ChatScreen {
   /**
    * What the chat holds for an Esc now, with the agent's status: the menu and the highlight as the last draw showed them
    * (a highlight counts while the list still holds its entry), and what only the screen knows of a sub-agent's view and of
-   * a stop that waits, whatever the card's button shows. It tells the pill and what an Esc carries to the program. The
+   * a stop that waits, whatever the card's button shows. It is what an Esc carries to the program. The
    * list's entries are read, a walk through the transcript, only while a highlight waits to be checked against them.
    *
    * @param {Status | undefined} status - The agent's status; undefined when it reports none.
@@ -1487,40 +1481,14 @@ class ChatScreen {
     return this.session?.subAgents().filter((agent) => agent.state === "running").length ?? 0;
   }
 
-  /** What the pill at the bottom right shows for the agent the chat shows and its newest turn. */
-  private pill(view: Extract<SessionState, { kind: "conversation" }>): PillView {
-    const terminal = this.targetTerminal();
-    if (terminal === undefined) return { kind: "hidden" };
-    const turn = view.turns.at(-1);
-    const status = statusOfTerminal(terminal, statusLists());
-    return pillView({
-      status,
-      startedAt: turn?.startedAt ?? null,
-      endedAt: turn?.endedAt ?? null,
-      now: Date.now(),
-      doneSince: this.doneSince,
-      running: this.runningSubAgents(),
-      escInterrupts: escInterrupts(this.escapeSaw(status)),
-    });
-  }
-
   /**
-   * Notes when the agent's turn ends, so the pill says Done for a few seconds, and draws the chat anew only when the status
-   * changed or what the pill draws did: Done fading out on time. The pill draws no time, and the card's and the sub-agents'
-   * times move in small views of their own (see `settleClocks`), so a tick that moves only the clock draws nothing.
+   * What a tick of the running pill's watch reads: the shown agent's status and the time. Undefined until the chat is laid
+   * out, so the pill notes nothing and asks for no draw before that.
+   *
+   * @returns {PillLook | undefined} The reading.
    */
-  private watchPill(cx: AsyncContext): void {
-    const terminal = this.targetTerminal();
-    const status = terminal === undefined ? undefined : statusOfTerminal(terminal, statusLists());
-    const since = doneSeenAt({ before: this.pillStatus, now: status, at: Date.now(), since: this.doneSince });
-    const changed = status !== this.pillStatus || since !== this.doneSince;
-    this.pillStatus = status;
-    this.doneSince = since;
-    const state = this.session?.state();
-    const drawn = state?.kind === "conversation" ? pillShape(this.pill(state)) : "hidden";
-    if (!changed && drawn === this.pillDrawn) return;
-    this.pillDrawn = drawn;
-    if (!this.hidden) cx.notify();
+  pillLook(): PillLook | undefined {
+    return this.hidden ? undefined : { status: this.target().status, at: Date.now() };
   }
 
   /**
@@ -1608,7 +1576,7 @@ class ChatScreen {
                 div().id("chat-sub-agent-bottom").w_full().h(conversationEndSpacer(SPACE.section)).flex_shrink_0(),
               ),
           )
-          .children(drawPill(palette, this.pill(view), { column: width, sidePadding: SIDE_PADDING })),
+          .children(drawPill(palette, this.drawnPill, { column: width, sidePadding: SIDE_PADDING })),
       )
       .children(parts.card ? this.inputCard(view, palette, width) : [])
       .children(parts.list === "under-card" ? drawSubAgentList(subAgents, listed, agent.callId, highlighted) : [])
@@ -1931,6 +1899,7 @@ export default class ChatView extends View {
         fieldSeen: () => screen.fieldSeen(),
         menuSeen: () => screen.menuSeen(),
         waiting: () => screen.waitingAgent(),
+        pillLook: () => screen.pillLook(),
         session: sessionSource(link, (state) => screen.sessionArrived(state)),
         composer: composerSource(store, screen.composerSeat(), field),
         field: composerFieldSource(field, {

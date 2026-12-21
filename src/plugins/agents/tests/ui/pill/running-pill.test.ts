@@ -11,7 +11,7 @@ import {
   turnTime,
   type PillInput,
   type PillView,
-} from "../../src/chat-view/running-pill.ts";
+} from "#ui/pill/running-pill.ts";
 
 /** The pill for this input, which the case expects to be drawn. */
 function drawn(input: PillInput): Exclude<PillView, { kind: "hidden" }> {

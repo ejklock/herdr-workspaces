@@ -14,9 +14,17 @@ const idle = () =>
     setTimeout(() => resolve({ kind: "idle" }), IDLE_MS).unref();
   });
 
+/** Lines the next follower asked for more gives, once; a test sets them to grow the conversation shown. */
+export const arriving: { lines: FollowLine[] } = { lines: [] };
+
+const next = async () => {
+  if (arriving.lines.length === 0) return idle();
+  return { kind: "lines" as const, lines: arriving.lines.splice(0), reset: false };
+};
+
 const follower = () => ({
   open: async () => ({ kind: "lines" as const, lines: transcript.lines }),
-  next: idle,
+  next,
   earlier: async () => ({ kind: "beginning" as const }),
   close: () => undefined,
 });

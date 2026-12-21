@@ -11,6 +11,7 @@ import {
   type ListCommand,
   type MenuCommand,
 } from "#ui/composer/model.ts";
+import { initialPill, type PillLook, type PillModel } from "#ui/pill/model.ts";
 import { initialRequest, type RequestHostCommand, type RequestModel, type RequestMsg } from "#ui/request/model.ts";
 
 /**
@@ -26,8 +27,8 @@ export type Seen = {
 };
 
 /**
- * The state the session last reported, the last reading of the app that the session was told about, the input card's part
- * and the request card's.
+ * The state the session last reported, the last reading of the app that the session was told about, the input card's part,
+ * the request card's and the running pill's.
  */
 export type Model = {
   readonly session: SessionState;
@@ -35,6 +36,7 @@ export type Model = {
   readonly seen: Seen | undefined;
   readonly composer: ComposerModel;
   readonly request: RequestModel;
+  readonly pill: PillModel;
 };
 
 /** What reaches the root program. */
@@ -49,6 +51,8 @@ export type Msg =
   | { readonly type: "composer"; readonly msg: ComposerMsg }
   /** What the request card's part of the program is sent: the watch of a waiting agent, what the person does on the card and what its commands answered. */
   | { readonly type: "request"; readonly msg: RequestMsg }
+  /** What a tick of the running pill's watch read; undefined while the chat is not laid out, when nothing is noted. */
+  | { readonly type: "pill"; readonly look: PillLook | undefined }
   | { readonly type: "commandFailed"; readonly command: string; readonly why: string };
 
 /** Tell the session what the chat sees, after the draw that showed it. */
@@ -78,4 +82,5 @@ export const initialModel: Model = {
   seen: undefined,
   composer: initialComposer,
   request: initialRequest,
+  pill: initialPill,
 };

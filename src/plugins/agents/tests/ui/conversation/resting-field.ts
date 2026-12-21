@@ -47,8 +47,8 @@ export const restingField = (): FieldSeen => ({
  */
 export const restingMenu = (): MenuSeen => ({ terminal: undefined, draft: "", caret: 0, now: 0 });
 
-/** What the request card watches in a chat where no agent waits for the person. */
-export const restingAgent = { waiting: (): undefined => undefined };
+/** What the request card and the running pill watch in a chat that is not laid out and where no agent waits for the person. */
+export const restingAgent = { waiting: (): undefined => undefined, pillLook: (): undefined => undefined };
 
 /** The adapters of the field's commands, of the menu's, of the sent messages' and of the request card's, over a field, a store, a screen, a desk and a session that nothing calls. */
 export const restingFieldAdapters = (): Adapters<

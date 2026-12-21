@@ -1,4 +1,4 @@
-// Draws the mark `running-pill.ts` describes, floating at the bottom right of the chat's column, above the input
+// Draws the mark `../running-pill.ts` describes, floating at the bottom right of the chat's column, above the input
 // card, so it lines up with the conversation and the card at any chat width: a turning ring while the agent works, a pulsing dot in the needs-you color while it waits for the person, a
 // check once it is done. It carries no words: the input card's status line says what the agent does, for how long and
 // with how many sub-agents. It fades out when it stops showing.
@@ -7,7 +7,8 @@ import type { Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { ENTER, STATUS_PULSE, type Palette } from "@herdr-ade/look";
 import type { ColumnWidth } from "#kernel/options.ts";
-import { PILL_BOX, type PillView } from "./running-pill.ts";
+import type { PillMark } from "#ui/pill/model.ts";
+import { PILL_BOX } from "#ui/pill/running-pill.ts";
 
 const ICON = 18;
 const DOT = 9;
@@ -41,25 +42,25 @@ function mark(palette: Palette, kind: keyof typeof COLOR): Element {
  * chat's centered column.
  *
  * @param {Palette} palette - The theme's colors.
- * @param {PillView} view - What the mark shows.
+ * @param {PillMark} pill - What the mark shows.
  * @param {{ column: ColumnWidth; sidePadding: number }} place - The column's largest width and the pane's side padding,
  *   as the conversation and the card take them.
  * @returns {Element[]} The mark, or nothing when it is hidden.
  */
 export function drawPill(
   palette: Palette,
-  view: PillView,
+  pill: PillMark,
   place: { column: ColumnWidth; sidePadding: number },
 ): Element[] {
-  if (view.kind === "hidden") return [];
+  if (pill.kind === "hidden") return [];
   const markBox = h_flex()
     .id("chat-pill")
     .size(PILL_BOX.height)
     .justify_center()
     .items_center()
-    .opacity(view.visible ? 1 : 0)
+    .opacity(pill.visible ? 1 : 0)
     .transition("opacity", ENTER)
-    .child(mark(palette, view.kind));
+    .child(mark(palette, pill.kind));
   return [
     h_flex()
       .absolute()

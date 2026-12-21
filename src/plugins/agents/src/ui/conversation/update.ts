@@ -1,9 +1,12 @@
 // The chat view's root program: the session's reports become the model, a change of what the chat sees asks the session
-// to look again, the input card's messages go to the composer's part of the program and the request card's to its own.
+// to look again, the input card's messages go to the composer's part of the program, the request card's to its own and the
+// looks of the running pill's watch to the pill's.
 import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
 import type { ComposerMsg } from "#ui/composer/model.ts";
 import { updateComposer } from "#ui/composer/update.ts";
 import type { Command, Model, Msg, Seen } from "#ui/conversation/model.ts";
+import type { PillLook } from "#ui/pill/model.ts";
+import { updatePill } from "#ui/pill/update.ts";
 import type { RequestMsg } from "#ui/request/model.ts";
 import { updateRequest } from "#ui/request/update.ts";
 
@@ -98,6 +101,13 @@ function requestStep(model: Model, msg: RequestMsg): Step {
   return [next, commands];
 }
 
+/** The pill's part of the program takes a look, with whether the session's state is a conversation; none takes nothing. */
+function pillStep(model: Model, look: PillLook | undefined): Step {
+  if (look === undefined) return [model, []];
+  const pill = updatePill(model.pill, { ...look, conversation: model.session.kind === "conversation" });
+  return [pill === model.pill ? model : { ...model, pill }, []];
+}
+
 /**
  * The model after one message and the commands it asks for.
  *
@@ -117,6 +127,8 @@ export function update(model: Model, msg: Msg): Step {
       return composerStep(model, msg.msg);
     case "request":
       return requestStep(model, msg.msg);
+    case "pill":
+      return pillStep(model, msg.look);
     case "commandFailed":
       return [model, []];
   }

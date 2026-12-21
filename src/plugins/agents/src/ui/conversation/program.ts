@@ -1,12 +1,14 @@
 // The chat view's root program: the session's changes arrive as the source `session`, the shared composer's as the source
 // `composer`, the composer's text field's events as the source `field`, what the chat sees and what its field holds are read
 // at each draw, the completion menu follows the field's caret on a tick of its own, the request card watches for an agent
-// that waits on another, and the screen it was lent draws the state the session last reported.
+// that waits on another and the running pill for the agent's status on a third, and the screen it was lent draws the state
+// the session last reported.
 import { reading, type Program, type SourceSub, type TickSub } from "@herdr-ade/view-program";
 import type { FieldSeen, MenuSeen } from "#ui/composer/model.ts";
 import { initialModel, type Command, type Model, type Msg, type Seen } from "#ui/conversation/model.ts";
 import { update } from "#ui/conversation/update.ts";
 import { conversationView, type ScreenHandles } from "#ui/conversation/view.ts";
+import type { PillLook } from "#ui/pill/model.ts";
 import type { WaitingAgent } from "#ui/request/model.ts";
 
 /** How often the completion menu follows the field, which tells the program of an edit but not of a caret that moved. */
@@ -21,9 +23,13 @@ export const REQUEST_WATCH_MS = 100;
 /** Names the tick of that watch among the program's subscriptions. */
 const WATCH_TICK = "requestWatch";
 
+/** How often the running pill looks at the agent's status, which no message of the host says, and at its Done time. */
+export const PILL_WATCH_MS = 100;
+
 /**
- * What the host lends the program: a way to look at what the chat sees, at what its field holds and at the agent that
- * waits for the person, and the sources of the session's, the composer's and the field's messages.
+ * What the host lends the program: a way to look at what the chat sees, at what its field holds, at the agent that waits
+ * for the person and at the status the running pill follows, and the sources of the session's, the composer's and the
+ * field's messages.
  */
 export type ConversationHost = {
   /** Reads the terminal shown, the terminals open and whether the session is due, from Herdr, now. */
@@ -34,6 +40,8 @@ export type ConversationHost = {
   readonly menuSeen: () => MenuSeen;
   /** Reads the agent the chat shows while it waits for the person, at each tick of the request card's watch. */
   readonly waiting: () => WaitingAgent | undefined;
+  /** Reads the shown agent's status and the time at each tick of the pill's watch; undefined until the chat is laid out. */
+  readonly pillLook: () => PillLook | undefined;
   readonly session: SourceSub<Msg>;
   readonly composer: SourceSub<Msg>;
   readonly field: SourceSub<Msg>;
@@ -62,6 +70,12 @@ export function conversationProgram(
     ms: REQUEST_WATCH_MS,
     toMsg: (): Msg => ({ type: "request", msg: { type: "watch", waiting: host.waiting() } }),
   };
+  const watchPill: TickSub<Msg> = {
+    key: "pillWatch",
+    kind: "tick",
+    ms: PILL_WATCH_MS,
+    toMsg: (): Msg => ({ type: "pill", look: host.pillLook() }),
+  };
   return {
     init: () => [initialModel, []],
     update,
@@ -72,6 +86,7 @@ export function conversationProgram(
       host.field,
       followMenu,
       watchRequest,
+      watchPill,
       reading("seen", host.seen, (seen): Msg => ({ type: "seen", seen })),
       reading("fieldSeen", host.fieldSeen, (seen): Msg => ({ type: "composer", msg: { type: "fieldSeen", seen } })),
     ],

@@ -49,7 +49,7 @@ export const {
 export { keyboard };
 export const { links } = await import("./bench-session-link.ts");
 export const { fields, starting, holderOf } = await import("./bench-base.ts");
-export const { transcript, prompt, requests } = await import("./bench-registry.ts");
+export const { transcript, arriving, prompt, requests } = await import("./bench-registry.ts");
 
 const cleanups: (() => void)[] = [];
 
@@ -65,6 +65,7 @@ export function resetBench(): void {
   hcCalls.length = 0;
   fields.length = 0;
   transcript.lines = [];
+  arriving.lines = [];
   prompt.reader = undefined;
   requests.adapter = undefined;
   screen.text = "";
