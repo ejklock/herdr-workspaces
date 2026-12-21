@@ -1,0 +1,9 @@
+#!/bin/sh
+# Keeps the codegraph index of the main checkout current after each commit or merge on it. Runs in the background so the
+# commit returns at once; a worktree (no index of its own) and a missing codegraph are skipped.
+[ "$(git rev-parse --git-dir)" = "$(git rev-parse --git-common-dir)" ] || exit 0
+command -v codegraph >/dev/null 2>&1 || exit 0
+root=$(git rev-parse --show-toplevel)
+[ -f "$root/.codegraph/codegraph.db" ] || exit 0
+(cd "$root" && nohup codegraph sync -q . >/dev/null 2>&1 &)
+exit 0

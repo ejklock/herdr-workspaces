@@ -1,0 +1,3 @@
+#!/bin/sh
+# A merge into the main checkout keeps the codegraph index current the same way a commit does.
+exec "$(dirname "$0")/post-commit"
