@@ -8,6 +8,7 @@
     "#adapters/*": "./src/adapters/*",
     "#kernel/*": "./src/kernel/*",
     "#mods/*": "./src/mods/*",
+    "#roles/*": "./src/roles/*",
     "#sidebar/*": "./src/*"
   },
   "scripts": {

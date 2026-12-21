@@ -12,15 +12,15 @@
 
 import { View, div } from "gpui-kit";
 import { props } from "herdr";
-import Spaces from "#mods/workspaces/roles/spaces.ts";
-import Agents from "#mods/workspaces/roles/agents.ts";
-import Chrome from "#mods/workspaces/roles/chrome.ts";
-import Status from "#mods/workspaces/roles/status.ts";
-import Menu from "#mods/workspaces/roles/menu.ts";
-import Switcher from "#mods/workspaces/roles/switcher.ts";
-import Dialog from "#mods/workspaces/roles/dialog.ts";
-import GroupDialog from "#mods/workspaces/roles/group-dialog.ts";
-import FolderChooser from "#mods/workspaces/roles/folder-chooser.ts";
+import Spaces from "#roles/spaces.ts";
+import Agents from "#roles/agents.ts";
+import Chrome from "#roles/chrome.ts";
+import Status from "#roles/status.ts";
+import Menu from "#roles/menu.ts";
+import Switcher from "#roles/switcher.ts";
+import Dialog from "#roles/dialog.ts";
+import GroupDialog from "#roles/group-dialog.ts";
+import FolderChooser from "#roles/folder-chooser.ts";
 
 const ROLES = {
   spaces: Spaces,

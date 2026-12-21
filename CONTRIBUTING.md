@@ -35,7 +35,7 @@ A release is a `vX.Y.Z` tag, a GitHub release and the npm version `X.Y.Z`. `npm 
 ## The workspaces mod
 
 `main.js` picks a role from `props().role` (spaces, agents, chrome, status, menu, switcher, dialog) and delegates
-to that role's file; `window.js` opens a workspace in a new window. `lib.js` holds the pure store logic; `npm test` runs `lib.test.js`.
+to that role's file; `window.js` opens a workspace in a new window. `src/kernel/` holds the pure store logic; `npm test` runs `tests/kernel/` and the other tests.
 
 The store is `<store home>/workspaces/workspaces.json`, where the store home is the app home unless the
 shared value `workspaces.home` holds an absolute path; the active workspace of a window is the shared

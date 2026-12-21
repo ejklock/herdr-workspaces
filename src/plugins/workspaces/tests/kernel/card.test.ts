@@ -289,6 +289,18 @@ test("space card footer: a space on another machine shows the server icon and th
   assert.deepEqual(spaceCardFooter({ name: "web", machine: "vps" }, {}).machine, vps);
 });
 
+test("space card footer: a machines value that is not a list counts as not loaded, so the machine shows the server icon", () => {
+  assert.deepEqual(spaceCardFooter({ name: "web", machine: "base-digital" }, { machines: {} as never }), {
+    badge: "W",
+    machine: { label: "base-digital", icon: "server", here: false },
+    folder: undefined,
+    branch: undefined,
+    ahead: 0,
+    behind: 0,
+    place: "",
+  });
+});
+
 test("space card footer: the folder is the base name of the space's place, a trailing slash ignored", () => {
   assert.equal(spaceCardFooter({ name: "web" }, { folder: "/root/work/web" }).folder, "web");
   assert.equal(spaceCardFooter({ name: "web" }, { folder: "/root/work/web//" }).folder, "web");

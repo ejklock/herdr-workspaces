@@ -953,7 +953,7 @@ const { withChatAgents } = await import(process.argv[1]);
 const d = JSON.parse(readFileSync(0, "utf8"));
 const rows = withChatAgents(d.agents, d.terminals, d.panes, d.spaces, d.chatPanes).filter(a => a.address === process.argv[2]);
 console.log(JSON.stringify(rows.map(a => ({ address: a.address, pane: a.pane, status: a.status, chat: a.chat ?? false }))));
-' "$COPY/src/plugins/workspaces/src/lib.js" "$CLAUDE_T")
+' "$COPY/src/plugins/workspaces/src/kernel/rows.ts" "$CLAUDE_T")
 echo "sidebar agents for the parked terminal $CLAUDE_T: $SIDEBAR_ROWS"
 if [ "$(node -e 'const r = JSON.parse(process.argv[1]); console.log(r.length === 1 && r[0].pane === process.argv[2] && r[0].chat === true && ["working", "blocked", "done", "idle"].includes(r[0].status))' "$SIDEBAR_ROWS" "$CLAUDE_CHAT_PANE")" != true ]; then
   echo "the sidebar does not list the parked terminal $CLAUDE_T once, on its chat pane $CLAUDE_CHAT_PANE: $SIDEBAR_ROWS" >&2
