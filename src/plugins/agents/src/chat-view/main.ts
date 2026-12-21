@@ -354,6 +354,8 @@ class ChatScreen {
   private sendComposer: ((msg: ComposerMsg) => void) | undefined;
   /** This copy's own look at the agents for the messages queued behind a turn; its timer ends with the copy. */
   private looking: LookTask | undefined;
+  /** The poll that follows the scroll, the menu, the pending rows and the clocks every `SCROLL_POLL_MS`; it ends with the copy, so a closed copy asks for no draw. */
+  private polling: LookTask | undefined;
   /** What the slash and the at sign complete, and whether the menu is open. */
   private menu: CompletionMenu | undefined;
   /** The focus handle of the field's wrapper, which carries the menu's key context. */
@@ -503,7 +505,7 @@ class ChatScreen {
       cx.notify();
     });
     this.hearFocus(cx);
-    cx.timer.every(SCROLL_POLL_MS, (cx) => {
+    this.polling = cx.timer.every(SCROLL_POLL_MS, (cx) => {
       this.frameNow = Date.now();
       this.followMenu(cx);
       this.watchScroll(cx);
@@ -611,6 +613,7 @@ class ChatScreen {
   /** Releases what the screen holds: the timers of the hidden copy, the session and the host handles. */
   close(): void {
     this.looking?.cancel();
+    this.polling?.cancel();
     this.session?.hide();
     this.images?.close();
     this.scroll?.release();

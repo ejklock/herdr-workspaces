@@ -70,6 +70,8 @@ describe("the copy in a chat pane", () => {
       link.session.observe({ shown, open: new Set([TERMINAL]) });
     }
     await waitUntil(() => open.cx.notifies > (askedBefore[0] ?? 0));
+    // The open copy draws until it is still, so every timer of the closed one has had its chances to ask.
+    await drawnUntilStill(open.view, open.cx);
     assert.equal(closed.cx.notifies, askedBefore[1], "a closed view asked for a draw");
     assert.ok(open.cx.notifies > (askedBefore[0] ?? 0), "an open view asked for no draw: the check proves nothing");
   });
@@ -99,6 +101,7 @@ describe("what the chat tells the session it sees", () => {
     assert.equal(told.length, 1, "the chat showed a terminal before it was laid out");
     layOut(view, cx);
     await drawnUntil(view, cx, () => told.length > 1);
+    await drawnUntilStill(view, cx);
     assert.equal(told.length, 2);
     assert.deepEqual(told[1], {
       shown: { terminal: TERMINAL, machine: null, local: true, programKey: CLAUDE_CODE_KEY, turn: 3 },

@@ -217,6 +217,7 @@ describe("Enter in the field", () => {
     assert.equal(fieldOf(chat).text, "hello");
     enter(chat);
     await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
+    await quiet(chat);
     assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
   });
 });
@@ -233,6 +234,7 @@ describe("a press followed by typing before its command runs", () => {
     assert.equal(works(drawn(chat.view, chat.cx), "Send"), true);
     enter(chat);
     await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
+    await quiet(chat);
     assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello and more"]]);
   });
 
