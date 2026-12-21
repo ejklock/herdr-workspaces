@@ -17,7 +17,8 @@ import {
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Exec, ExecResult, ReadFile } from "../../src/kernel/exec.ts";
+import type { Exec, ExecResult } from "@herdr-ade/kernel";
+import type { ReadFile } from "../../src/kernel/exec.ts";
 import {
   findBrowser,
   heartbeat,
@@ -230,7 +231,7 @@ for (const shell of SHELLS) {
         const found =
           tool === "sh"
             ? shell.program
-            : (process.env["PATH"] ?? "")
+            : String(process.env["PATH"] ?? "")
                 .split(":")
                 .map((folder) => join(folder, tool))
                 .find((file) => existsSync(file));

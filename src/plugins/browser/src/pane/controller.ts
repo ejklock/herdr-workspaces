@@ -1,8 +1,9 @@
-import { browserSocketUrl, Cdp, normalizeUrl, Page, parseFrame } from "../kernel/cdp.ts";
-import type { CdpEvent, Frame } from "../kernel/cdp.ts";
-import type { Connect, Exec, ReadFile, Sleep } from "../kernel/exec.ts";
-import { findBrowser, heartbeat, serializeJob, startBrowser, stopBrowser, sweepBrowsers } from "../kernel/process.ts";
-import type { Job, Launch, Platform } from "../kernel/process.ts";
+import type { Exec } from "@herdr-ade/kernel";
+import { browserSocketUrl, Cdp, normalizeUrl, Page, parseFrame } from "#kernel/cdp.ts";
+import type { CdpEvent, Frame } from "#kernel/cdp.ts";
+import type { Connect, ReadFile, Sleep } from "#kernel/exec.ts";
+import { findBrowser, heartbeat, serializeJob, startBrowser, stopBrowser, sweepBrowsers } from "#kernel/process.ts";
+import type { Job, Launch, Platform } from "#kernel/process.ts";
 import { jobKeyFor } from "./claims.ts";
 import { mapKey, mapMouse } from "./input-map.ts";
 import type { GpuiKeyAction, GpuiMouseEvent } from "./input-map.ts";

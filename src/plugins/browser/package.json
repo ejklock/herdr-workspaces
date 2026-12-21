@@ -5,8 +5,12 @@
   "description": "A browser pane for the Herdr desktop app that shows a page by driving a separate headless Chrome",
   "type": "module",
   "imports": {
+    "#adapters/*": "./src/adapters/*",
     "#kernel/*": "./src/kernel/*",
-    "#pane/*": "./src/pane/*"
+    "#mods/*": "./src/mods/*",
+    "#pane/*": "./src/pane/*",
+    "#roles/*": "./src/roles/*",
+    "#ui/*": "./src/ui/*"
   },
   "scripts": {
     "types": "sh ../../../bin/plugin/copy-types",
@@ -18,6 +22,11 @@
     "pretypecheck": "sh ../../../bin/plugin/copy-types",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
     "test": "node --test"
+  },
+  "dependencies": {
+    "@herdr-ade/kernel": "*",
+    "@herdr-ade/look": "*",
+    "@herdr-ade/view-program": "*"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

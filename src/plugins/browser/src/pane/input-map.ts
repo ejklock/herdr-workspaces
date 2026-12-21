@@ -1,5 +1,5 @@
-import { charParams, keyParams, mouseParams } from "../kernel/input.ts";
-import type { Button, Modifiers, NamedKey, View } from "../kernel/input.ts";
+import { charParams, keyParams, mouseParams } from "#kernel/input.ts";
+import type { Button, Modifiers, NamedKey, View } from "#kernel/input.ts";
 
 /** A 2D coordinate or delta in logical pane pixels. */
 export type GpuiPoint = { x: number; y: number };

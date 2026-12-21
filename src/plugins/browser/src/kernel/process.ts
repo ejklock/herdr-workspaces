@@ -1,4 +1,5 @@
-import type { Exec, ReadFile, Sleep } from "./exec.ts";
+import type { Exec } from "@herdr-ade/kernel";
+import type { ReadFile, Sleep } from "./exec.ts";
 
 /** The operating system the browser is looked up on; anything that is not macOS is Linux. */
 export type Platform = "linux" | "darwin";

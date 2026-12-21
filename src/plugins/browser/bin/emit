@@ -1,6 +1,6 @@
 #!/bin/sh
 # Bundles the browser mod into one JavaScript file, without type checking, for a machine with no Herdr app home, such as
-# the release runner. The mod's entry is src/mods/browser/main.ts, which re-exports the pane class from src/pane/main.ts;
+# the release runner. The mod's entry is src/mods/browser/main.ts, which re-exports the pane class from src/roles/browser.ts;
 # its bundle is build/browser/mods/browser/main.js at the repository root, the mod's own entry file, which holds every
 # module the entry imports. gpui-kit, gpui-base, herdr and the runtime's websocket, buffer and fs/promises stay imports of
 # the bundle, as Herdr's mod runtime provides them; the shared bundler, bin/plugin/bundle.mjs at the repository root,

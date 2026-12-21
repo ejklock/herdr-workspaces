@@ -1,1 +1,1 @@
-export { default } from "#pane/main.ts";
+export { default } from "#roles/browser.ts";

@@ -1,5 +1,5 @@
-import { parseJob } from "../kernel/process.ts";
-import type { Job } from "../kernel/process.ts";
+import { parseJob } from "#kernel/process.ts";
+import type { Job } from "#kernel/process.ts";
 
 /** Inputs for deciding which open browser pane a copy owns; `proof` is the pane the host showed this copy renders in. */
 export type ClaimInput = {
