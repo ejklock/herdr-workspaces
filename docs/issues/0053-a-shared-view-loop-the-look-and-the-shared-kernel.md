@@ -22,6 +22,7 @@ One loop runs every view as a program, and the tokens and the shared contracts g
 
 - 2026-12-20 (session, cheap) the packages arrive as new files only; the copies in the plugins stay until each plugin's own slice removes them. Not taken: one slice that edits all four plugins.
 - 2026-12-20 (session, cheap) a view test maps `gpui-kit` and `gpui-base` to the stand-in through a resolve hook registered by the `testing` entry. Not taken: an alias in every package's `imports`.
+- 2026-12-21 (owner: "vale proibirmos lançar processos pesados dos render de tela?", then "ok") no host call starts during a render: besides the cruiser rules that keep `herdr` and adapters out of views and updates, the loop marks its render phase, and a command that reaches an adapter while the mark is set fails the test under the scripted host and, in a mod, is deferred to after the render with a logged warning. Not taken: the static rules alone (legacy code outside the layers would not be covered until its own slice, and an indirect call would not show).
 - Not yet specified: the loop's size budget per bundle, set once the first measurement exists.
 
 ### Acceptance

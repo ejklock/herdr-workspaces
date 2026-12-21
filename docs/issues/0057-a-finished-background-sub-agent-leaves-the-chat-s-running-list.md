@@ -21,6 +21,7 @@ A background sub-agent that ended through its hand-back stays "Working" in the c
 
 - 2026-12-20 (session, cheap) the cause is reproduced in the Docker harness with the Claude Code version it pins before any fix; the owner's real sessions are never read.
 - 2026-12-20 (owner) a sub-agent that ended, done or failed, leaves the list under the input card, as Claude Code's own list does: the list holds main and the live sub-agents only, and a finished one's conversation opens from its card in the transcript. Not taken: keeping finished ones listed below the live ones; keeping them for a few minutes before they leave.
+- 2026-12-21 (owner: "ok" to the session's recommendation) the Claude Code the harness pins (2.1.351) carries the hand-back code but offers the hand-back tool to no sub-agent offline (its gate is not reachable from the fake model server), so S1 captures in Docker the case with the same cause it can produce: a finished background sub-agent resumed through `SendMessage` notifies again with its `<task-id>` and a `<tool-use-id>` naming the `SendMessage` call, which a match by call id misses; the hand-back's own notice (`<task-id>` with no `<tool-use-id>`, from the 2026-12-20 evidence) joins the fixtures written by hand and labeled as not captured. Matching by the agent id recorded at launch (A2) covers both. Not taken: the resumed case alone; waiting until the hand-back can be enabled in the harness.
 
 ### Acceptance
 
