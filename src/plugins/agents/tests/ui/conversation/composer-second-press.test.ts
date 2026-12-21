@@ -1,0 +1,317 @@
+// A second press of the same text, driven through the mounted chat view the way a person makes it: the Send button, the
+// field's Enter, Cmd or Ctrl and Enter, and Send anyway, with the agent idle and working on Steer and on Queue, pressed again
+// at each gap between the first press and the store's answer. Whatever the gap, the text goes out or is queued once.
+import { afterEach, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { readClaudeCodePrompt } from "@herdr-ade/agent-claude-code";
+import { findNode } from "@herdr-ade/view-program/testing";
+import {
+  afterTest,
+  drawn,
+  drawnUntil,
+  hcCalls,
+  holdSends,
+  prompt,
+  resetBench,
+  screen,
+  turns,
+} from "./bench-mounted.ts";
+import {
+  begin,
+  click,
+  enter,
+  enterWithModifier,
+  handlerOf,
+  idOf,
+  interrupts,
+  openChat,
+  opened,
+  sends,
+  type,
+  works,
+  worksCount,
+  type Chat,
+} from "./card-driver.ts";
+
+afterEach(resetBench);
+
+const SCREENS = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+  "..",
+  "..",
+  "..",
+  "agents",
+  "claude-code",
+  "tests",
+  "fixtures",
+);
+const screenOf = (name: string): string => readFileSync(join(SCREENS, name), "utf8");
+
+type Mode = "idle" | "steer" | "queue";
+type Effect = "send" | "queue";
+
+/** What the agent does and what the switch says: the chat for an idle agent, or for a working one on Steer or on Queue. */
+async function chatIn(mode: Mode): Promise<Chat> {
+  const chat = await openChat(mode === "idle" ? "idle" : "working");
+  if (mode === "queue") click(chat, "Queue");
+  return chat;
+}
+
+/** Clicks the Send button if one that works is drawn now, as a person can only click a button that is on the card. */
+function clickSend(chat: Chat): void {
+  if (works(drawn(chat.view, chat.cx), "Send")) click(chat, "Send");
+}
+
+type Producer = { readonly name: string; readonly press: (chat: Chat) => void; readonly effect: Record<Mode, Effect> };
+
+const PRODUCERS: readonly Producer[] = [
+  { name: "the Send button", press: clickSend, effect: { idle: "send", steer: "send", queue: "queue" } },
+  { name: "Enter in the field", press: enter, effect: { idle: "send", steer: "send", queue: "queue" } },
+  {
+    name: "Cmd or Ctrl and Enter",
+    press: enterWithModifier,
+    effect: { idle: "send", steer: "queue", queue: "send" },
+  },
+];
+
+/** How many times the text went out or was queued: the sends made, and the queued rows the card draws. */
+const effectsOf = (chat: Chat): number => sends().length + worksCount(drawn(chat.view, chat.cx), "Send now");
+
+/** One draw of the chat and the answers of the stand-ins that follow it, without waiting for anything to settle. */
+async function oneDraw(chat: Chat): Promise<void> {
+  drawn(chat.view, chat.cx);
+  await turns();
+}
+
+/** Where the second press falls: what the test lets happen between the first and the second. */
+const GAPS: readonly { readonly name: string; readonly between: (chat: Chat, effect: Effect) => Promise<void> }[] = [
+  { name: "in the same tick", between: async () => undefined },
+  { name: "after one draw", between: oneDraw },
+  {
+    name: "after the store answered, before the next draw",
+    between: async (chat, effect) => {
+      if (effect === "send") await drawnUntil(chat.view, chat.cx, () => hcCalls.some((call) => call[0] === "send"));
+      else await drawnUntil(chat.view, chat.cx, () => effectsOf(chat) > 0);
+      await turns();
+    },
+  },
+  {
+    name: "after the store answered and one more draw",
+    between: async (chat, effect) => {
+      await drawnUntil(chat.view, chat.cx, () => effectsOf(chat) > 0);
+      await oneDraw(chat);
+      assert.equal(effect === "send" ? sends().length : worksCount(drawn(chat.view, chat.cx), "Send now"), 1);
+    },
+  },
+];
+
+/** The chat is drawn until nothing more happens, so a second command that was waiting has run. */
+const settled = (chat: Chat): Promise<void> => drawnUntil(chat.view, chat.cx, () => false, 15);
+
+/** What the first press did: the one text sent, or the one row queued, and the turn never stopped. */
+function assertOnce(chat: Chat, effect: Effect): void {
+  assert.deepEqual(interrupts(), []);
+  if (effect === "send") {
+    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
+    assert.equal(worksCount(drawn(chat.view, chat.cx), "Send now"), 0);
+  } else {
+    assert.deepEqual(sends(), []);
+    assert.equal(worksCount(drawn(chat.view, chat.cx), "Send now"), 1);
+  }
+}
+
+describe("a second press of the text the first one sent or queued", () => {
+  for (const mode of ["idle", "steer", "queue"] as const) {
+    for (const producer of PRODUCERS) {
+      for (const gap of GAPS) {
+        const effect = producer.effect[mode];
+        it(`${effect === "send" ? "sends" : "queues"} once for ${producer.name} pressed twice, the agent ${mode === "idle" ? "idle" : `working on ${mode}`}, the second ${gap.name}`, async () => {
+          const chat = await chatIn(mode);
+          type(chat, "hello");
+          producer.press(chat);
+          await gap.between(chat, effect);
+          producer.press(chat);
+          await settled(chat);
+          assertOnce(chat, effect);
+        });
+      }
+    }
+  }
+
+  it("queues once for Enter, a draw and the answers, then Enter again, on Queue", async () => {
+    const chat = await chatIn("queue");
+    type(chat, "later");
+    enter(chat);
+    await oneDraw(chat);
+    enter(chat);
+    await settled(chat);
+    assert.equal(worksCount(drawn(chat.view, chat.cx), "Send now"), 1);
+    assert.deepEqual(sends(), []);
+  });
+
+  it("sends once for Enter, a draw and the answers, then Enter again, while idle", async () => {
+    const chat = await chatIn("idle");
+    type(chat, "hello");
+    enter(chat);
+    await oneDraw(chat);
+    enter(chat);
+    await settled(chat);
+    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
+  });
+
+  it("sends once for the Send button of a card drawn before the first press, clicked again after the send settled", async () => {
+    const chat = await chatIn("idle");
+    type(chat, "hello");
+    const button = findNode(
+      drawn(chat.view, chat.cx),
+      (node) =>
+        node.calls.some((call) => call.name === "accessibility_label" && call.args[0] === "Send") &&
+        node.calls.some((call) => call.name === "on_click"),
+    );
+    const clickDrawn = (): void => handlerOf(button, "on_click")({}, chat.cx);
+    clickDrawn();
+    await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
+    clickDrawn();
+    await settled(chat);
+    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
+  });
+});
+
+describe("a second press while the first send has not answered", () => {
+  for (const producer of PRODUCERS.filter((candidate) => candidate.effect.idle === "send")) {
+    it(`sends once for ${producer.name} pressed again after the send was issued, and the send let go before the second command ran`, async () => {
+      const chat = await chatIn("idle");
+      const release = holdSends();
+      afterTest(release);
+      type(chat, "hello");
+      producer.press(chat);
+      await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
+      producer.press(chat);
+      release();
+      await settled(chat);
+      assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
+    });
+
+    it(`sends once for ${producer.name} pressed again after the send was issued and a draw, and the send let go after`, async () => {
+      const chat = await chatIn("idle");
+      const release = holdSends();
+      afterTest(release);
+      type(chat, "hello");
+      producer.press(chat);
+      await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
+      producer.press(chat);
+      await oneDraw(chat);
+      producer.press(chat);
+      release();
+      await settled(chat);
+      assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
+    });
+  }
+});
+
+describe("a press followed by typing before its command runs", () => {
+  it("sends nothing and keeps the card enabled, and a press after it sends what was typed once", async () => {
+    const chat = await chatIn("idle");
+    type(chat, "hello");
+    enter(chat);
+    type(chat, "hello and more");
+    await settled(chat);
+    assert.deepEqual(sends(), []);
+    assert.equal(works(drawn(chat.view, chat.cx), "Send"), true);
+    enter(chat);
+    await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
+    await settled(chat);
+    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello and more"]]);
+  });
+});
+
+describe("a store change between a press and its command", () => {
+  it("sends the text once when a file was attached in between, and the second press is the one dropped", async () => {
+    const chat = await chatIn("idle");
+    type(chat, "hello");
+    enter(chat);
+    const body = findNode(drawn(chat.view, chat.cx), (node) => idOf(node) === "chat-card-body");
+    handlerOf(body, "on_drop")({ paths: ["/work/notes.txt"] }, chat.cx);
+    await turns();
+    enter(chat);
+    await settled(chat);
+    assert.equal(sends().length, 1);
+    assert.equal(sends()[0]?.[3]?.startsWith("hello"), true);
+  });
+});
+
+describe("two panes on one terminal", () => {
+  it("send the text once when both press Enter", async () => {
+    const first = await chatIn("idle");
+    type(first, "hello");
+    const second = await opened(begin(first.terminal));
+    enter(first);
+    enter(second);
+    await settled(first);
+    await settled(second);
+    assert.deepEqual(sends(), [["send", first.terminal, "--", "hello"]]);
+  });
+
+  it("queue the text once when both press Cmd or Ctrl and Enter on Steer", async () => {
+    const first = await chatIn("steer");
+    type(first, "later");
+    const second = await opened(begin(first.terminal));
+    enterWithModifier(first);
+    enterWithModifier(second);
+    await settled(first);
+    await settled(second);
+    assert.equal(worksCount(drawn(first.view, first.cx), "Send now"), 1);
+    assert.deepEqual(sends(), []);
+  });
+});
+
+/** A card whose first send was held by text in the terminal's prompt, which the prompt no longer holds. */
+async function heldCard(): Promise<Chat> {
+  prompt.reader = readClaudeCodePrompt;
+  screen.text = screenOf("draft-one-line.txt");
+  const chat = await chatIn("idle");
+  type(chat, "hello");
+  click(chat, "Send");
+  await drawnUntil(chat.view, chat.cx, () => works(drawn(chat.view, chat.cx), "Send anyway"));
+  assert.deepEqual(sends(), []);
+  screen.text = screenOf("empty.txt");
+  return chat;
+}
+
+/** Presses the Send anyway button of the card drawn when this was called, again and again, as a click on a card that was drawn before. */
+function sendAnywayOfDrawnCard(chat: Chat): () => void {
+  const button = findNode(
+    drawn(chat.view, chat.cx),
+    (node) =>
+      node.calls.some((call) => call.name === "accessibility_label" && call.args[0] === "Send anyway") &&
+      node.calls.some((call) => call.name === "on_click"),
+  );
+  return () => handlerOf(button, "on_click")({}, chat.cx);
+}
+
+describe("Send anyway pressed twice", () => {
+  it("sends the text once when the second press is in the same tick", async () => {
+    const chat = await heldCard();
+    const press = sendAnywayOfDrawnCard(chat);
+    press();
+    press();
+    await settled(chat);
+    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
+  });
+
+  it("sends the text once when the second press comes after the first send settled", async () => {
+    const chat = await heldCard();
+    const press = sendAnywayOfDrawnCard(chat);
+    press();
+    await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
+    await oneDraw(chat);
+    press();
+    await settled(chat);
+    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
+  });
+});

@@ -108,8 +108,9 @@ export type ComposerHost = Pick<SharedComposer, "open"> & { readonly composer: P
  * the source, and leaves it when the loop stops the source.
  *
  * A press carries the text the field holds, so the field takes the draft the store now keeps for its terminal before the
- * change is sent: a press that follows reaches `update` with the emptied text of a send that worked, or the text an Edit
- * of the queue put back, however soon it comes. A field that holds another terminal's draft, or none yet, is left as it is.
+ * change is sent: a press that follows carries the emptied text of a send that worked, or the text an Edit of the queue
+ * put back, however soon it comes. That is for the drawing; the store alone decides whether a press is acted on, by the
+ * text being its draft. A field that holds another terminal's draft, or none yet, is left as it is.
  *
  * @param {ComposerHost} shared - The shared composer, which asks every open pane to redraw on a change and keeps each terminal's draft.
  * @param {ComposerSeat} seat - The terminal the pane's card acts for and what its chat shows.

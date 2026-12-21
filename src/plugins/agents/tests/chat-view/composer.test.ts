@@ -2359,6 +2359,54 @@ describe("a queued message when the terminal's prompt holds text", () => {
   });
 });
 
+describe("Send anyway pressed with a text that is no longer the draft, or pressed twice", () => {
+  it("sends the draft over the prompt once when pressed twice", async () => {
+    const made = withModel({ draft: "hello" });
+    made.composer.edit("t1", "hi");
+    await made.composer.press("t1", "hi", "idle", BANG, view(EARLIER));
+    assert.equal(heldCard(made.composer)?.action, "Send anyway");
+    await made.composer.sendAnyway("t1", "hi", "idle", BANG, view(EARLIER));
+    await made.composer.sendAnyway("t1", "hi", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.terminal.submitted, ["hello\nhi"]);
+  });
+
+  it("sends nothing over the prompt for a text that is not the draft, and keeps the notice", async () => {
+    const made = withModel({ draft: "hello" });
+    made.composer.edit("t1", "hi");
+    await made.composer.press("t1", "hi", "idle", BANG, view(EARLIER));
+    made.calls.length = 0;
+    await made.composer.sendAnyway("t1", "other", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.calls, []);
+    assert.equal(made.composer.draft("t1"), "hi");
+    assert.equal(heldCard(made.composer)?.action, "Send anyway");
+    await made.composer.sendAnyway("t1", "hi", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.terminal.submitted, ["hello\nhi"]);
+  });
+
+  it("sends the held queued message over the prompt once when pressed twice", async () => {
+    const made = withModel({ draft: "hello" });
+    made.composer.edit("t1", "one");
+    await made.composer.submitOther("t1", "one", "working", BANG, view(EARLIER));
+    await turnEnds(made.composer);
+    assert.equal(heldCard(made.composer)?.action, "Send anyway");
+    await made.composer.sendAnyway("t1", "", "idle", BANG, view(EARLIER));
+    await made.composer.sendAnyway("t1", "", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.terminal.submitted, ["hello\none"]);
+    assert.deepEqual(rows(made.composer, "idle"), []);
+  });
+
+  it("sends the held queued message over the prompt for no text but the draft's own", async () => {
+    const made = withModel({ draft: "hello" });
+    made.composer.edit("t1", "one");
+    await made.composer.submitOther("t1", "one", "working", BANG, view(EARLIER));
+    await turnEnds(made.composer);
+    made.calls.length = 0;
+    await made.composer.sendAnyway("t1", "typed meanwhile", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.calls, []);
+    assert.deepEqual(rows(made.composer, "idle"), ["one"]);
+  });
+});
+
 describe("a queued message that was held back at the turn's end", () => {
   const RETRY_MS = 1000;
 

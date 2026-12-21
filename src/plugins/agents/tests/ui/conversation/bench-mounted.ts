@@ -32,11 +32,11 @@ const { default: ChatView } = (await import(ENTRY)) as {
     close(cx: unknown): void;
   };
 };
-export const { world, TERMINAL, files, notices, hcCalls, holdSends, listTerminals, listedPanes } =
+export const { world, TERMINAL, files, notices, hcCalls, holdSends, listTerminals, listedPanes, screen } =
   await import("./bench-herdr.ts");
 export const { links } = await import("./bench-session-link.ts");
 export const { fields } = await import("./bench-base.ts");
-export const { transcript } = await import("./bench-registry.ts");
+export const { transcript, prompt } = await import("./bench-registry.ts");
 
 const cleanups: (() => void)[] = [];
 
@@ -51,6 +51,8 @@ export function resetBench(): void {
   hcCalls.length = 0;
   fields.length = 0;
   transcript.lines = [];
+  prompt.reader = undefined;
+  screen.text = "";
   listTerminals([TERMINAL]);
   listedPanes.length = 0;
   world.props = { terminal: TERMINAL };

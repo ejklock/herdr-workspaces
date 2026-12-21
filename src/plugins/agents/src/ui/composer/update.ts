@@ -116,7 +116,8 @@ function remakeCommands({ placeholder, field }: FieldSeen, focused: boolean): re
  * The model after one message of the card or its field and the commands it asks for. A change of the store clears the
  * press and is a new model, so the card is drawn again; so is a change of the field's text. An action asks for its
  * command, which the store answers with a change; a send also switches the card's Send off from the press, and a send
- * pressed again before the store's change is dropped, since it carries the text the first one already sent or queued.
+ * pressed again before the store's change is dropped, which is for the drawing: the store alone refuses a text it already
+ * sent or queued, whatever reaches it.
  *
  * @param {ComposerModel} model - The model before the message.
  * @param {ComposerMsg} msg - What the card or the field sent.

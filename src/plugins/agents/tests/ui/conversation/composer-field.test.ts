@@ -1,5 +1,5 @@
 // The input card's text field on the mounted chat view: what it holds when a terminal is shown, what it says while empty,
-// what Enter does in it, and what a send carries from the press. The field is the bench's recording field, so a test
+// what Enter does in it, and what a press followed by typing does. The field is the bench's recording field, so a test
 // reads the text it was set to, the keyboard it was given and whether it was let go.
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -104,38 +104,40 @@ describe("Enter in the field", () => {
   });
 });
 
-describe("what a send carries from the press", () => {
-  it("is the text Enter saw, with what is typed before the command runs left in the field", async () => {
+describe("a press followed by typing before its command runs", () => {
+  it("sends nothing for Enter, leaves what was typed in the field, and sends it on the next Enter", async () => {
     const chat = await openChat();
     type(chat, "hello");
     enter(chat);
     type(chat, "hello and more");
-    await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
-    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
-    await drawnUntil(chat.view, chat.cx, () => false, 10);
+    await drawnUntil(chat.view, chat.cx, () => sends().length > 0, 20);
+    assert.deepEqual(sends(), []);
     assert.equal(fieldOf(chat).text, "hello and more");
+    assert.equal(works(drawn(chat.view, chat.cx), "Send"), true);
+    enter(chat);
+    await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
+    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello and more"]]);
   });
 
-  it("is the text the Send button saw, with what is typed before the command runs left in the field", async () => {
+  it("sends nothing for the Send button, leaves what was typed in the field, and keeps the button working", async () => {
     const chat = await openChat();
     type(chat, "hello");
     click(chat, "Send");
     type(chat, "hello and more");
-    await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
-    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
-    await drawnUntil(chat.view, chat.cx, () => false, 10);
+    await drawnUntil(chat.view, chat.cx, () => sends().length > 0, 20);
+    assert.deepEqual(sends(), []);
     assert.equal(fieldOf(chat).text, "hello and more");
+    assert.equal(works(drawn(chat.view, chat.cx), "Send"), true);
   });
 
-  it("queues the text Cmd or Ctrl and Enter saw while the agent works", async () => {
+  it("queues nothing for Cmd or Ctrl and Enter while the agent works, and leaves what was typed in the field", async () => {
     const chat = await openChat("working");
     type(chat, "later");
     enterWithModifier(chat);
     type(chat, "later and more");
-    await drawnUntil(chat.view, chat.cx, () => works(drawn(chat.view, chat.cx), "Send now"));
-    click(chat, "Send now");
-    await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
-    assert.deepEqual(sends(), [["send", chat.terminal, "--", "later"]]);
+    await drawnUntil(chat.view, chat.cx, () => works(drawn(chat.view, chat.cx), "Send now"), 20);
+    assert.equal(works(drawn(chat.view, chat.cx), "Send now"), false);
+    assert.deepEqual(sends(), []);
     assert.equal(fieldOf(chat).text, "later and more");
   });
 

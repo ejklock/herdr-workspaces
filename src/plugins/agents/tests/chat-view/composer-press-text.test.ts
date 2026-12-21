@@ -1,142 +1,264 @@
-// What a send carries: the text the caller names at the press, which the store sends whatever the draft became by the time
-// the send ran, so that what was typed after the press stays in the draft. `hc` is the one fake: the program outside the process.
+// What a press carries: the text the caller saw in the field. The store acts on it only while that text is the terminal's
+// draft, so a text that was already sent or queued, was typed over, or belongs to another pane is never sent again, whoever
+// presses and however late the press arrives. `hc` is the one fake: the program outside the process.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { Composer, type HcAnswer } from "../../src/chat-view/composer.ts";
+import { Composer, type HcAnswer, type SendMode } from "../../src/chat-view/composer.ts";
+import type { Status } from "../../src/chat-view/state.ts";
 
 const OK: HcAnswer = { code: 0, stdout: "", stderr: "" };
+const REFUSED: HcAnswer = { code: 1, stdout: "", stderr: "the terminal refused it" };
 const BANG = "!";
 
-/** A composer whose `hc` records its calls and answers at once, or when the test lets it go. */
-function setup(hold = false) {
+type Producer = "press" | "submit" | "submitOther";
+const PRODUCERS: readonly Producer[] = ["press", "submit", "submitOther"];
+
+/** A composer whose `hc` records its calls and answers what the test sets, at once or when the test lets a held send go. */
+function setup() {
   const calls: string[][] = [];
-  let release: (answer: HcAnswer) => void = () => undefined;
-  const waiting = new Promise<HcAnswer>((resolve) => {
-    release = resolve;
-  });
+  const answers: { next: (args: string[]) => Promise<HcAnswer> } = { next: async () => OK };
   const composer = new Composer({
     promptReader: () => undefined,
     now: () => 1000,
     pickFiles: async () => null,
     hc: async (args) => {
       calls.push(args);
-      return hold ? waiting : OK;
+      return answers.next(args);
     },
     sizeOf: async () => 1000,
     isLocal: () => true,
     after: () => undefined,
     changed: () => undefined,
   });
-  return { composer, calls, release: () => release(OK) };
+  /** Makes every `hc` answer wait until the returned function is called. */
+  const hold = (): (() => void) => {
+    let release: () => void = () => undefined;
+    const waiting = new Promise<HcAnswer>((resolve) => {
+      release = () => resolve(OK);
+    });
+    answers.next = () => waiting;
+    return release;
+  };
+  return { composer, calls, answers, hold };
 }
 
+type Made = ReturnType<typeof setup>;
+
 const sendsOf = (calls: string[][]): string[][] => calls.filter((call) => call[0] === "send");
+const interruptsOf = (calls: string[][]): string[][] => calls.filter((call) => call[0] === "interrupt");
+const queuedTexts = (composer: Composer, status: Status = "working"): string[] =>
+  composer.card("t1", status).queued.map((row) => row.text);
 
-describe("a press that names its text", () => {
-  it("sends that text and leaves what was typed since in the draft", async () => {
-    const { composer, calls } = setup();
-    composer.edit("t1", "hello and more");
-    await composer.press("t1", "hello", "idle", BANG);
-    assert.deepEqual(sendsOf(calls), [["send", "t1", "--", "hello"]]);
-    assert.equal(composer.draft("t1"), "hello and more");
+/** One press of the producer, as the chat makes it: the text it saw, then the store's method. */
+function pressed(
+  { composer }: Made,
+  producer: Producer,
+  text: string,
+  status: Status,
+  shellPrefix: string = BANG,
+): Promise<void> {
+  return composer[producer]("t1", text, status, shellPrefix);
+}
+
+describe("a press the store has already answered", () => {
+  for (const producer of PRODUCERS) {
+    it(`${producer} of a text sent while the agent is idle, pressed again after the send settled, sends nothing`, async () => {
+      const made = setup();
+      made.composer.edit("t1", "hello");
+      await pressed(made, producer, "hello", "idle");
+      await pressed(made, producer, "hello", "idle");
+      assert.deepEqual(sendsOf(made.calls), [["send", "t1", "--", "hello"]]);
+      assert.equal(made.composer.draft("t1"), "");
+    });
+  }
+
+  const working: { mode: SendMode; producer: Producer; effect: "queue" | "send" }[] = [
+    { mode: "steer", producer: "press", effect: "send" },
+    { mode: "steer", producer: "submit", effect: "send" },
+    { mode: "steer", producer: "submitOther", effect: "queue" },
+    { mode: "queue", producer: "press", effect: "queue" },
+    { mode: "queue", producer: "submit", effect: "queue" },
+    { mode: "queue", producer: "submitOther", effect: "send" },
+  ];
+  for (const { mode, producer, effect } of working) {
+    it(`${producer} of a text ${effect === "queue" ? "queued" : "sent"} while the agent works on ${mode}, pressed again, ${effect === "queue" ? "queues" : "sends"} nothing more and stops nothing`, async () => {
+      const made = setup();
+      made.composer.setMode("t1", mode);
+      made.composer.edit("t1", "later");
+      await pressed(made, producer, "later", "working");
+      await pressed(made, producer, "later", "working");
+      assert.deepEqual(queuedTexts(made.composer), effect === "queue" ? ["later"] : []);
+      assert.deepEqual(sendsOf(made.calls), effect === "send" ? [["send", "t1", "--", "later"]] : []);
+      assert.deepEqual(interruptsOf(made.calls), []);
+      assert.equal(made.composer.draft("t1"), "");
+    });
+  }
+
+  it("a press that arrives after the send it started was refused sends the text again", async () => {
+    const made = setup();
+    made.answers.next = async () => REFUSED;
+    made.composer.edit("t1", "hello");
+    await pressed(made, "press", "hello", "idle");
+    assert.equal(made.composer.card("t1", "idle").error, "the terminal refused it");
+    assert.equal(made.composer.draft("t1"), "hello");
+    made.answers.next = async () => OK;
+    await pressed(made, "press", "hello", "idle");
+    assert.deepEqual(sendsOf(made.calls), [
+      ["send", "t1", "--", "hello"],
+      ["send", "t1", "--", "hello"],
+    ]);
+    assert.equal(made.composer.draft("t1"), "");
   });
 
-  it("clears the draft when nothing was typed since", async () => {
-    const { composer } = setup();
-    composer.edit("t1", "hello");
-    await composer.press("t1", "hello", "idle", BANG);
-    assert.equal(composer.draft("t1"), "");
+  it("the same text typed again after a send goes out again", async () => {
+    const made = setup();
+    made.composer.edit("t1", "hello");
+    await pressed(made, "submit", "hello", "idle");
+    made.composer.edit("t1", "hello");
+    await pressed(made, "submit", "hello", "idle");
+    assert.deepEqual(sendsOf(made.calls), [
+      ["send", "t1", "--", "hello"],
+      ["send", "t1", "--", "hello"],
+    ]);
+  });
+});
+
+describe("a press whose text is no longer the draft", () => {
+  for (const producer of PRODUCERS) {
+    it(`${producer} sends nothing when more was typed after it, keeps the card enabled, and a press with the new text sends once`, async () => {
+      const made = setup();
+      made.composer.edit("t1", "hello");
+      made.composer.edit("t1", "hello and more");
+      await pressed(made, producer, "hello", "idle");
+      assert.deepEqual(made.calls, []);
+      assert.equal(made.composer.draft("t1"), "hello and more");
+      assert.equal(made.composer.card("t1", "idle").enabled, true);
+      await pressed(made, producer, "hello and more", "idle");
+      assert.deepEqual(sendsOf(made.calls), [["send", "t1", "--", "hello and more"]]);
+      assert.equal(made.composer.draft("t1"), "");
+    });
+
+    it(`${producer} queues nothing when more was typed after it while the agent works`, async () => {
+      const made = setup();
+      made.composer.setMode("t1", "queue");
+      made.composer.edit("t1", "later and more");
+      await pressed(made, producer, "later", "working");
+      assert.equal(made.composer.draft("t1"), "later and more");
+      assert.equal(made.composer.card("t1", "working").enabled, true);
+      assert.deepEqual(queuedTexts(made.composer), []);
+      assert.deepEqual(made.calls, []);
+    });
+  }
+
+  it("a press of the Stop button stops nothing once a text was typed after it", async () => {
+    const made = setup();
+    made.composer.edit("t1", "typed after");
+    await pressed(made, "press", "", "working");
+    assert.deepEqual(made.calls, []);
+    assert.equal(made.composer.draft("t1"), "typed after");
+    assert.equal(made.composer.card("t1", "working").enabled, true);
   });
 
-  it("keeps what is typed while the send is on its way", async () => {
-    const { composer, calls, release } = setup(true);
-    composer.edit("t1", "hello");
-    const sending = composer.press("t1", "hello", "idle", BANG);
-    composer.edit("t1", "hello and more");
+  it("a press of the Stop button stops the turn while the draft is still empty", async () => {
+    const made = setup();
+    await pressed(made, "press", "", "working");
+    assert.deepEqual(made.calls, [["interrupt", "t1"]]);
+  });
+
+  it("a text that belongs to another pane's field sends nothing", async () => {
+    const made = setup();
+    made.composer.edit("t1", "mine");
+    await pressed(made, "press", "theirs", "idle");
+    await pressed(made, "submit", "theirs", "idle");
+    await pressed(made, "submitOther", "theirs", "idle");
+    assert.deepEqual(made.calls, []);
+    assert.equal(made.composer.draft("t1"), "mine");
+  });
+
+  it("an empty text sends nothing while the draft holds some", async () => {
+    const made = setup();
+    made.composer.edit("t1", "typed after");
+    await pressed(made, "press", "", "idle");
+    await pressed(made, "press", "  \n ", "idle");
+    assert.deepEqual(made.calls, []);
+    assert.equal(made.composer.draft("t1"), "typed after");
+  });
+
+  it("the text typed while the send is on its way stays in the draft", async () => {
+    const made = setup();
+    const release = made.hold();
+    made.composer.edit("t1", "hello");
+    const sending = pressed(made, "press", "hello", "idle");
+    made.composer.edit("t1", "hello and more");
     release();
     await sending;
-    assert.deepEqual(sendsOf(calls), [["send", "t1", "--", "hello"]]);
-    assert.equal(composer.draft("t1"), "hello and more");
+    assert.deepEqual(sendsOf(made.calls), [["send", "t1", "--", "hello"]]);
+    assert.equal(made.composer.draft("t1"), "hello and more");
   });
 
-  it("refuses an empty text although the draft holds some", async () => {
-    const { composer, calls } = setup();
-    composer.edit("t1", "typed after");
-    await composer.press("t1", "", "idle", BANG);
-    await composer.press("t1", "  \n ", "idle", BANG);
-    assert.deepEqual(calls, []);
-    assert.equal(composer.draft("t1"), "typed after");
-  });
-
-  it("sends a text with a shell mark as a command of the agent's shell, whatever the draft is", async () => {
-    const { composer, calls } = setup();
-    composer.edit("t1", "plain words");
-    await composer.press("t1", "!ls", "idle", "$ ");
-    assert.deepEqual(sendsOf(calls), [["send", "t1", "--", "$ ls"]]);
-    assert.equal(composer.draft("t1"), "plain words");
-  });
-
-  it("stops the turn for Stop when the text is empty, whatever the draft holds", async () => {
-    const { composer, calls } = setup();
-    composer.edit("t1", "typed after");
-    await composer.press("t1", "", "working", BANG);
-    assert.deepEqual(calls, [["interrupt", "t1"]]);
-    assert.equal(composer.draft("t1"), "typed after");
+  it("a press with the text of a draft that was edited back sends it", async () => {
+    const made = setup();
+    made.composer.edit("t1", "hello");
+    made.composer.edit("t1", "hello!");
+    made.composer.edit("t1", "hello");
+    await pressed(made, "press", "hello", "idle");
+    assert.deepEqual(sendsOf(made.calls), [["send", "t1", "--", "hello"]]);
   });
 });
 
-describe("Enter that names its text", () => {
-  it("sends that text and leaves what was typed since in the draft", async () => {
-    const { composer, calls } = setup();
-    composer.edit("t1", "hello and more");
-    await composer.submit("t1", "hello", "idle", BANG);
-    assert.deepEqual(sendsOf(calls), [["send", "t1", "--", "hello"]]);
-    assert.equal(composer.draft("t1"), "hello and more");
-  });
-
-  it("never stops the agent: an empty text while it works runs nothing, whatever the draft holds", async () => {
-    const { composer, calls } = setup();
-    composer.edit("t1", "typed after");
-    await composer.submit("t1", "", "working", BANG);
-    assert.deepEqual(calls, []);
-  });
-});
-
-describe("the other Enter that names its text", () => {
-  it("queues that text while the agent works, and leaves what was typed since in the draft", async () => {
-    const { composer, calls } = setup();
-    composer.edit("t1", "later and more");
-    await composer.submitOther("t1", "later", "working", BANG);
-    assert.deepEqual(
-      composer.card("t1", "working").queued.map((row) => row.text),
-      ["later"],
-    );
-    assert.equal(composer.draft("t1"), "later and more");
-    assert.deepEqual(calls, []);
-  });
-
-  it("sends that text at once while the agent is idle", async () => {
-    const { composer, calls } = setup();
-    composer.edit("t1", "hello and more");
-    await composer.submitOther("t1", "hello", "idle", BANG);
-    assert.deepEqual(sendsOf(calls), [["send", "t1", "--", "hello"]]);
-    assert.equal(composer.draft("t1"), "hello and more");
+describe("a press that arrives after Edit put a queued message in the draft", () => {
+  it("stops nothing and sends nothing, and a second Edit is refused", async () => {
+    const made = setup();
+    for (const text of ["one", "two"]) {
+      made.composer.edit("t1", text);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- each message is queued before the next is typed
+      await pressed(made, "submitOther", text, "working");
+    }
+    const [first, second] = made.composer.card("t1", "working").queued;
+    assert.ok(first !== undefined && second !== undefined);
+    // The Stop button is on the card while the draft is empty: this press was made then.
+    made.composer.editQueued("t1", first.id);
+    await pressed(made, "press", "", "working");
+    assert.deepEqual(made.calls, []);
+    assert.equal(made.composer.draft("t1"), "one");
+    made.composer.editQueued("t1", second.id);
+    assert.equal(made.composer.card("t1", "working").notice, "Send or clear the draft before editing a queued message");
+    assert.deepEqual(queuedTexts(made.composer), ["two"]);
+    assert.equal(made.composer.draft("t1"), "one");
   });
 });
 
-describe("a queued message", () => {
-  it("is queued with the text of the press, and the draft is cleared only when it is that text", async () => {
-    const { composer } = setup();
-    composer.edit("t1", "later");
-    composer.setMode("t1", "queue");
-    await composer.press("t1", "later", "working", BANG);
-    assert.equal(composer.draft("t1"), "");
-    composer.edit("t1", "second and more");
-    await composer.press("t1", "second", "working", BANG);
-    assert.deepEqual(
-      composer.card("t1", "working").queued.map((row) => row.text),
-      ["later", "second"],
-    );
-    assert.equal(composer.draft("t1"), "second and more");
+describe("a press with files or a shell command", () => {
+  it("sends the attached files alone for the empty text of a draft that holds none", async () => {
+    const made = setup();
+    await made.composer.attach("t1", ["/f/a.txt"]);
+    await pressed(made, "press", "", "idle");
+    await pressed(made, "press", "", "idle");
+    assert.deepEqual(sendsOf(made.calls), [["send", "t1", "--", "/f/a.txt"]]);
+    assert.deepEqual(made.composer.card("t1", "idle").chips, []);
+  });
+
+  it("sends the text of a draft that starts with the shell mark as a command of the agent's shell", async () => {
+    const made = setup();
+    made.composer.edit("t1", "!ls");
+    await pressed(made, "press", "!ls", "idle", "$ ");
+    assert.deepEqual(sendsOf(made.calls), [["send", "t1", "--", "$ ls"]]);
+    assert.equal(made.composer.draft("t1"), "");
+  });
+
+  it("sends a shell command once for a press that arrives after the first was sent", async () => {
+    const made = setup();
+    made.composer.edit("t1", "!ls");
+    await pressed(made, "submit", "!ls", "idle", "$ ");
+    await pressed(made, "submit", "!ls", "idle", "$ ");
+    assert.deepEqual(sendsOf(made.calls), [["send", "t1", "--", "$ ls"]]);
+  });
+
+  it("sends nothing for the text of a shell command when the draft is plain words", async () => {
+    const made = setup();
+    made.composer.edit("t1", "plain words");
+    await pressed(made, "press", "!ls", "idle", "$ ");
+    assert.deepEqual(made.calls, []);
+    assert.equal(made.composer.draft("t1"), "plain words");
   });
 });

@@ -38,9 +38,13 @@ export function holdSends(answer: typeof answered = answered): () => void {
   };
 }
 
-/** `hc get` says the terminal runs in a folder; a `send` answers once it is let go; anything else gets an empty answer. */
+/** What `hc read` answers for the terminal's screen. */
+export const screen: { text: string } = { text: "" };
+
+/** `hc get` says the terminal runs in a folder; `read` answers with the screen; a `send` answers once it is let go; anything else gets an empty answer. */
 export const hc = async (args: string[]) => {
   hcCalls.push(args);
+  if (args[0] === "read") return { ...answered, stdout: screen.text };
   if (args[0] === "send") {
     const { gate, answer } = sends;
     await gate;

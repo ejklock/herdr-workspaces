@@ -468,20 +468,7 @@ export class Composer {
    * @returns {Card} The button, whether it works, the status line's words, shell mode and the last error.
    */
   card(terminal: string, status: Status | undefined): Card {
-    return this.cardOf(terminal, status, this.entries.get(terminal) ?? UNTOUCHED);
-  }
-
-  /**
-   * What the card would draw for a text typed for the terminal, as a press that carries that text sees it: the draft and
-   * shell mode are the text's, and what else the terminal keeps (files, notice, queue) is the store's.
-   */
-  private cardFor(terminal: string, status: Status | undefined, text: string): Card {
     const entry = this.entries.get(terminal) ?? UNTOUCHED;
-    return this.cardOf(terminal, status, { ...entry, draft: text, shell: text.startsWith(SHELL_MARK) });
-  }
-
-  /** What the card draws for the terminal, reading the draft and shell mode from the entry given. */
-  private cardOf(terminal: string, status: Status | undefined, entry: Readonly<Entry>): Card {
     const filled = hasText(commandOf(entry)) || entry.chips.length > 0;
     const shellFiles = entry.shell && entry.chips.length > 0;
     const stop = showsStop(status, filled);
@@ -643,11 +630,14 @@ export class Composer {
   }
 
   /**
-   * Presses the card's button: Stop interrupts the agent's turn, Send puts the text of the press and the attached files into
-   * the terminal. The text is the one the field held at the press, so what is typed between the press and the send is not
-   * in it and stays in the draft. Does nothing when the button is disabled, which includes an empty text and shell mode
-   * with files attached: a shell command has no way to carry files. A send first copies each file beside a terminal of
-   * another machine, one after the other, and sends nothing if a copy fails. A send that worked clears the draft (unless
+   * Presses the card's button: Stop interrupts the agent's turn, Send puts the draft and the attached files into the
+   * terminal. The press carries the text the field held, and is acted on only while that text is the terminal's draft: a
+   * text that was sent or queued already, typed over since, or that belongs to another pane's field does nothing, and the
+   * card stays as it is, so a second press of the same text never goes out twice and a press that was followed by typing
+   * is made again. What is typed after the send started stays in the draft. Does nothing when the button is disabled,
+   * which includes an empty text and shell mode with files attached: a shell command has no way to carry files. A send
+   * first copies each file beside a terminal of another machine, one after the other, and sends nothing if a copy fails.
+   * A send that worked clears the draft (unless
    * more was typed meanwhile), the files it carried and shell mode; a press that failed keeps the draft and the files and
    * records why. A message that is not a shell command is kept as pending from the press (see `pending`) and taken back
    * if the copies or the send fail.
@@ -664,7 +654,7 @@ export class Composer {
    * ends (see `observe`). Shell mode never queues, and an idle agent has no turn to queue behind.
    *
    * @param {string} terminal - The terminal's address.
-   * @param {string} text - What the field held at the press: the text that is sent or queued, whatever is typed after it.
+   * @param {string} text - What the field held at the press; the press does nothing unless it is the terminal's draft now.
    * @param {Status | undefined} status - The agent's status; undefined when it reports none.
    * @param {string} shellPrefix - What the agent expects before a shell command, put before the message in shell mode.
    * @param {Shown | undefined} shown - What the chat shows at the press; with none the message is not kept as pending.
@@ -683,8 +673,8 @@ export class Composer {
   /**
    * Sends the message the card holds although the terminal's prompt holds text, which `press` found there: the message
    * goes in after the draft and both are submitted. Does nothing unless the card shows that notice with its action
-   * (the draft is one that more text can follow) and the press would work. The screen is read again first: when the
-   * person has cleared the prompt meanwhile the message goes out alone, and when the prompt now holds a draft that more
+   * (the draft is one that more text can follow), the text the press carries is the draft, and the press would work. The
+   * screen is read again first: when the person has cleared the prompt meanwhile the message goes out alone, and when the prompt now holds a draft that more
    * text would change nothing goes out. Then the line is deleted (which releases the hold on the draft) and pasted
    * back, each key followed by reading the screen until the prompt's box was seen to change and then seen as it was
    * before; the message goes out only after that. Any other outcome sends nothing, keeps the draft and the files, and
@@ -692,7 +682,7 @@ export class Composer {
    * here. When the notice came from a queued message's send, that message is the one sent over the draft.
    *
    * @param {string} terminal - The terminal's address.
-   * @param {string} text - What the field held at the press: the text that is sent, whatever is typed after it.
+   * @param {string} text - What the field held at the press; the press does nothing unless it is the terminal's draft now.
    * @param {Status | undefined} status - The agent's status; undefined when it reports none.
    * @param {string} shellPrefix - What the agent expects before a shell command, put before the message in shell mode.
    * @param {Shown | undefined} shown - What the chat shows at the press; with none the message is not kept as pending.
@@ -706,7 +696,7 @@ export class Composer {
     shown?: Shown,
   ): Promise<void> {
     const entry = this.entries.get(terminal);
-    if (entry?.held?.appendable !== true) return;
+    if (entry?.held?.appendable !== true || !this.isDraft(terminal, text)) return;
     if (entry.heldFor !== undefined) await this.sendQueued(terminal, entry.heldFor, status, shown, "send-over");
     else await this.pressWith(terminal, text, status, shellPrefix, shown, "send-over", false);
   }
@@ -730,7 +720,7 @@ export class Composer {
    * pressed again after a send, does nothing; only the Stop button stops.
    *
    * @param {string} terminal - The terminal's address.
-   * @param {string} text - What the field held at the press: the text that is sent or queued, whatever is typed after it.
+   * @param {string} text - What the field held at the press; the press does nothing unless it is the terminal's draft now.
    * @param {Status | undefined} status - The agent's status; undefined when it reports none.
    * @param {string} shellPrefix - What the agent expects before a shell command, put before the message in shell mode.
    * @param {Shown | undefined} shown - What the chat shows at the press; with none the message is not kept as pending.
@@ -743,7 +733,7 @@ export class Composer {
     shellPrefix: string,
     shown?: Shown,
   ): Promise<void> {
-    if (this.cardFor(terminal, status, text).button !== "send") return;
+    if (this.card(terminal, status).button !== "send") return;
     await this.press(terminal, text, status, shellPrefix, shown);
   }
 
@@ -753,7 +743,7 @@ export class Composer {
    * queue behind and it sends at once, as Enter does. It never stops the agent.
    *
    * @param {string} terminal - The terminal's address.
-   * @param {string} text - What the field held at the press: the text that is sent or queued, whatever is typed after it.
+   * @param {string} text - What the field held at the press; the press does nothing unless it is the terminal's draft now.
    * @param {Status | undefined} status - The agent's status; undefined when it reports none.
    * @param {string} shellPrefix - What the agent expects before a shell command, put before the message in shell mode.
    * @param {Shown | undefined} shown - What the chat shows at the press; with none the message is not kept as pending.
@@ -766,7 +756,7 @@ export class Composer {
     shellPrefix: string,
     shown?: Shown,
   ): Promise<void> {
-    if (this.cardFor(terminal, status, text).button !== "send") return;
+    if (this.card(terminal, status).button !== "send") return;
     await this.pressWith(terminal, text, status, shellPrefix, shown, "check", true);
   }
 
@@ -799,11 +789,12 @@ export class Composer {
     policy: PromptPolicy,
     other: boolean,
   ): Promise<void> {
-    const card = this.cardFor(terminal, status, text);
+    if (!this.isDraft(terminal, text)) return;
+    const card = this.card(terminal, status);
     if (!card.enabled) return;
     const entry = this.entry(terminal);
     if (card.button === "send" && card.switchable && (card.mode === "queue") !== other) {
-      this.queueDraft(terminal, entry, text);
+      this.queueDraft(terminal, entry);
       return;
     }
     await this.inFlightWith(terminal, entry, () =>
@@ -931,12 +922,18 @@ export class Composer {
   }
 
   /**
-   * Moves the text of the press and the files into the terminal's queue, where they wait for the turn to end. The draft
-   * is cleared only when it is still that text: what was typed after the press stays.
+   * Whether the text a press carries is the terminal's draft now. A press is acted on only while it is: a text that was
+   * already sent or queued, was typed over, or belongs to another pane's field is not the draft, so it is never sent or
+   * queued again, whichever way and however late the press reached the store.
    */
-  private queueDraft(terminal: string, entry: Entry, text: string): void {
-    this.queue.add(terminal, { text, files: entry.chips });
-    if (entry.draft === text) entry.draft = "";
+  private isDraft(terminal: string, text: string): boolean {
+    return (this.entries.get(terminal)?.draft ?? "") === text;
+  }
+
+  /** Moves the draft and the files into the terminal's queue, where they wait for the turn to end. */
+  private queueDraft(terminal: string, entry: Entry): void {
+    this.queue.add(terminal, { text: entry.draft, files: entry.chips });
+    entry.draft = "";
     entry.chips = [];
     entry.error = undefined;
     entry.pasteBase = undefined;

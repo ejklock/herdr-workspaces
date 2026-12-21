@@ -180,8 +180,8 @@ describe("a send of the card on the root program", () => {
     assert.deepEqual(chat.failed, []);
   });
 
-  it("gives one command and one `hc send` for two Enters, the second pressed before the store's change", async () => {
-    const { store, calls, release } = holdingStore();
+  it("asks for one command for two Enters, the second pressed before the store's change", async () => {
+    const { store, release } = holdingStore();
     const chat = mounted(store);
     await settled(chat.host);
     store.composer.edit("t1", "hello");
@@ -189,13 +189,24 @@ describe("a send of the card on the root program", () => {
     chat.sender.send?.(submit);
     await settled(chat.host);
     assert.deepEqual(chat.counted, ["composer.submit"]);
+    release();
+  });
+
+  it("makes one `hc send` for two Enters, the second pressed before the store's change", async () => {
+    const { store, calls, release } = holdingStore();
+    const chat = mounted(store);
+    await settled(chat.host);
+    store.composer.edit("t1", "hello");
+    chat.sender.send?.(submit);
+    chat.sender.send?.(submit);
+    await settled(chat.host);
     assert.equal(sends(calls).length, 1);
     release();
     await settled(chat.host);
     assert.equal(sends(calls).length, 1);
   });
 
-  it("sends the text the press carried and leaves what was typed after the press in the draft", async () => {
+  it("sends nothing for a press whose text was typed over before its command ran, and leaves the card enabled", async () => {
     const { store, calls, release } = holdingStore();
     const chat = mounted(store);
     await settled(chat.host);
@@ -203,10 +214,11 @@ describe("a send of the card on the root program", () => {
     chat.sender.send?.(submit);
     store.composer.edit("t1", "hello and more");
     await settled(chat.host);
-    assert.deepEqual(sends(calls), [["send", "t1", "--", "hello"]]);
+    assert.deepEqual(sends(calls), []);
     release();
     await settled(chat.host);
     assert.equal(store.composer.draft("t1"), "hello and more");
+    assert.equal(store.composer.card("t1", "idle").enabled, true);
   });
 
   it("draws the card without its Send from the press, before the command has run, and with it again once the store reports", async () => {
