@@ -22,8 +22,8 @@ The chat view, one class of 1,601 lines with about 75 fields and seven timers, b
 
 - 2026-12-20 (session, cheap) the chat view's slices run one per wave: each edits the root program and what is left of `main.ts`. Not taken: stub child programs created up front so the children could run in parallel (the first slice would move every field at once).
 - 2026-12-20 (session, cheap) images become a source keyed by the shown terminal; Effect enters it only if the time-to-picture measurement passes issue 0038's four conditions.
+- 2026-12-21 (session, cheap) Pi stays registered in the chat registry until Pi's own chat slice, though only the registry tests call `PiConversation` today; it costs about 9.5 KB minified in the chat-view bundle (review of 130478e).
 
-- Pi stays registered in the chat registry until Pi's own chat slice, though only the registry tests call `PiConversation` today; it costs about 9.5 KB minified in the chat-view bundle (review of 130478e).
 ### Acceptance
 
 - A1: The chat behaves as before: `composer-proof.sh`, `send-proof.sh`, `requests-proof.sh`, `subagent-proof.sh`, `pane-proof.sh`, `image-proof.sh` and `bg-proof.sh` pass.
