@@ -49,8 +49,14 @@ export type Seam = {
   readonly focusFrame: () => void;
   /** Turns the files column back into the working-tree changes. */
   readonly closeCommit: () => void;
-  /** Runs what the column does not handle itself, with the list's own handler. */
-  readonly runLegacy: (run: Legacy) => void;
+  /**
+   * Runs what the column does not handle itself, with the list's own handler, only while the list is idle and still shows the
+   * repository the request or the pick names.
+   *
+   * @param {Legacy} run - The confirmed action or the picked item.
+   * @returns {boolean} False when the list refused it and nothing ran.
+   */
+  readonly runLegacy: (run: Legacy) => boolean;
 };
 
 /** A key pressed in the list, as the host reports it. */

@@ -279,8 +279,11 @@ class Changes implements Delegate {
       focusFrame: () => this.handle.focus(),
       closeCommit: () => this.closeCommit(cx),
       runLegacy: (run) => {
+        const { root, on } = run.kind === "action" ? run.action : run.pick;
+        if (!this.idle() || root !== this.root || on !== this.on) return false;
         if (run.kind === "action") this.runAction(run.action, cx);
         else this.runPick(run.pick, cx);
+        return true;
       },
     };
   }

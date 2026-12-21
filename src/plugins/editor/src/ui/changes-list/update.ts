@@ -224,7 +224,7 @@ function takeRequest(step: Step): Step {
     request.action.kind === "commit-all"
       ? commitAll(handled, request.action)
       : handOn(handled, { kind: "action", action: request.action });
-  return [next[0], [...commands, ...next[1]]];
+  return [takenBy(next[0], "request", request.seq), [...commands, ...next[1]]];
 }
 
 /** The step of a picked item of a file row: stage a Changes file, unstage a Staged Changes file, when the row is still listed. */
@@ -264,11 +264,27 @@ function takePick(step: Step): Step {
     target.kind === "file" || target.kind === "section"
       ? pickedFileOrSection(handled, picked.pick)
       : handOn(handled, { kind: "pick", pick: picked.pick });
-  return [next[0], [...commands, ...next[1]]];
+  return [takenBy(next[0], "pick", picked.seq), [...commands, ...next[1]]];
 }
 
-/** What waits for the list to be idle: the confirmed request, then the picked item. */
+/** What waits for the list to be idle: the confirmed request, then the picked item. It starts only from a list read, so a command's answer, which comes before the list is read again, starts nothing. */
 const settle = (step: Step): Step => takePick(takeRequest(step));
+
+/** The model once the command in flight is over, whatever it came to. */
+const ended = (model: ChangesModel): ChangesModel => ({ ...model, working: false, taken: undefined });
+
+/** The model with the request or the pick the command just started takes remembered; a step that started no command remembers none. */
+const takenBy = (model: ChangesModel, from: "request" | "pick", seq: number): ChangesModel =>
+  model.working ? { ...model, taken: { from, seq } } : model;
+
+/** The step after the list refused a command because it was busy again: what the command took goes back to wait for the next read that shows the list idle. */
+function refused(model: ChangesModel): Step {
+  const { taken } = model;
+  const free = { ...ended(model), committing: false };
+  if (taken === undefined) return [free, []];
+  const before = taken.seq - 1;
+  return [taken.from === "request" ? { ...free, handled: before } : { ...free, pickHandled: before }, []];
+}
 
 /** The model after the list's snapshot changed: another folder starts the box and the selection over, and a selection that is no longer listed goes. */
 function snapshotRead(model: ChangesModel, snapshot: Snapshot): Step {
@@ -313,14 +329,13 @@ const HANDLERS: Handlers = {
   fieldSubmitted: (model) => pressCommit(model),
   commitClicked: (model) => pressCommit(model),
   diffOpened: (model, msg) => [{ ...model, selected: msg.key }, []],
-  opSettled: (model) => settle([{ ...model, working: false }, []]),
-  commitSettled: (model, msg) =>
-    settle([
-      { ...model, working: false, committing: false, message: msg.cleared ? "" : model.message },
-      msg.cleared ? [{ type: "setMessage", text: "" }] : [],
-    ]),
-  commandFailed: (model, msg) =>
-    settle([{ ...model, working: false, committing: false }, [{ type: "say", note: msg.error }]]),
+  opSettled: (model) => [ended(model), []],
+  commitSettled: (model, msg) => [
+    { ...ended(model), committing: false, message: msg.cleared ? "" : model.message },
+    msg.cleared ? [{ type: "setMessage", text: "" }] : [],
+  ],
+  commandRefused: (model) => refused(model),
+  commandFailed: (model, msg) => [{ ...ended(model), committing: false }, [{ type: "say", note: msg.error }]],
 };
 
 /**

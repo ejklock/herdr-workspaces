@@ -83,7 +83,12 @@ export type ChangesModel = {
   readonly committing: boolean;
   /** Whether a command this column asked of the list has not answered yet: nothing else starts meanwhile. */
   readonly working: boolean;
+  /** The confirmed request or the pick the command in flight runs, so a command the list refuses puts it back to wait. */
+  readonly taken: Taken | undefined;
 };
+
+/** Which shared value the command in flight takes its work from, and the seq it took. */
+export type Taken = { readonly from: "request" | "pick"; readonly seq: number };
 
 /** A change to the index the column asks of the list: stage or unstage paths, or stage everything. */
 export type ChangeOp =
@@ -137,6 +142,7 @@ export type ChangesMsg =
   | { readonly type: "foldWritten"; readonly value: unknown }
   | { readonly type: "opSettled" }
   | { readonly type: "commitSettled"; readonly cleared: boolean }
+  | { readonly type: "commandRefused" }
   | { readonly type: "commandFailed"; readonly command: ChangesCommand; readonly error: string };
 
 /**
@@ -161,6 +167,7 @@ export function init(_props: unknown): readonly [ChangesModel, readonly ChangesC
       typing: false,
       committing: false,
       working: false,
+      taken: undefined,
     },
     [],
   ];

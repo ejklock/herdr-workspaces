@@ -95,10 +95,10 @@ async function runOp(exec: Exec, { root, on }: Claim, op: ChangeOp): Promise<str
   return undefined;
 }
 
-/** Runs the stage or unstage operation on the repository the list shows, then has it read again; a refusal shows in the note ("Cannot stage: …"), and so does the note the operation returns. */
+/** Runs the stage or unstage operation on the repository the list shows, then has it read again; a refusal shows in the note ("Cannot stage: …"), and so does the note the operation returns. While the list is busy it runs nothing and says it was refused, so the program puts the work back to wait. */
 async function change(fx: ChangesEffects, { op }: Command<"change">): Promise<ChangesMsg> {
   const claim = fx.seam.claim();
-  if (claim === undefined) return { type: "opSettled" };
+  if (claim === undefined) return { type: "commandRefused" };
   try {
     const note = await runOp(fx.exec, claim, op);
     if (note !== undefined && fx.seam.still(claim.context)) fx.seam.say(note);
@@ -111,10 +111,10 @@ async function change(fx: ChangesEffects, { op }: Command<"change">): Promise<Ch
   return { type: "opSettled" };
 }
 
-/** Commits the index, or with a plan stages by it first; a note of the plan shows after a successful commit, a failure shows as "Commit failed: …". */
+/** Commits the index, or with a plan stages by it first; a note of the plan shows after a successful commit, a failure shows as "Commit failed: …". While the list is busy it commits nothing and says it was refused, so the program puts the work back to wait. */
 async function commit(fx: ChangesEffects, { message, plan }: Command<"commit">): Promise<ChangesMsg> {
   const claim = fx.seam.claim();
-  if (claim === undefined) return { type: "commitSettled", cleared: false };
+  if (claim === undefined) return { type: "commandRefused" };
   let cleared = false;
   try {
     if (plan === undefined) await commitChanges(fx.exec, claim.root, claim.on, message);
@@ -179,10 +179,8 @@ export function changesAdapters(fx: ChangesEffects) {
     say: ({ note }: Command<"say">): void => fx.seam.say(note),
     setMessage: ({ text }: Command<"setMessage">): void => fx.field()?.set(text),
     rememberAlways: (): void => fx.rememberAlways(),
-    runLegacy: ({ run }: Command<"runLegacy">): ChangesMsg => {
-      fx.seam.runLegacy(run);
-      return { type: "opSettled" };
-    },
+    runLegacy: ({ run }: Command<"runLegacy">): ChangesMsg =>
+      fx.seam.runLegacy(run) ? { type: "opSettled" } : { type: "commandRefused" },
   };
 }
 
