@@ -23,9 +23,11 @@ A paste that holds no text (an image, a screenshot, files copied in the file man
 
 ### Decision
 
+
 - 2026-12-21 (owner, from testing the preview of b586052) the failing paste was in a chat whose agent runs on another machine, and nothing happened at all on Cmd+V; not taken: an agent on this Mac, both.
 - 2026-12-21 (owner) the playback is confirmed: for a terminal on another machine a paste with no text reads this computer's clipboard and attaches it as chips; a terminal on this machine keeps Ctrl+V; two slices, the clipboard read with the chips, then the Docker proof with a second core as the other machine; not taken: chips for a terminal on this machine too, another design.
 - 2026-12-21 (session, cheap) the pasted image is written under the app's folder (`<app home>/tmp/chat-paste/`, one file per paste, named by time) and removed once its chip is removed or its send settles.
+- 2026-12-21 (session, cheap, from the review of 88f8844, changes requested) S1 round 2: a Finder copy puts file reference URLs (`file:///.file/id=…`) on the pasteboard, so the macOS listing resolves each URL to its path (`NSURL` `filePathURL.path`) and the TypeScript side refuses a `/.file/id=` path with a notice, testable on Linux; a pasted picture is also removed when its terminal closes (`forgetClosed`), and once at start the chat view removes leftover `paste-*.png` files under `<app home>/tmp/chat-paste/`, as the image cache already does; macOS also takes a TIFF picture, which `the clipboard as «class PNGf»` converts; a failure that is not a missing tool no longer says the tool is not installed. The macOS scripts are proved only on a Mac, by the owner with the preview.
 
 ### Acceptance
 
