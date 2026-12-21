@@ -135,7 +135,10 @@ async function listLocalMachines(effects: EditorPaneEffects): Promise<ReadonlySe
   }
 }
 
-/** Opens the file in Fresh beside the pane and closes the pane; the message says why Fresh did not open. */
+/**
+ * Opens the file in Fresh beside the pane and closes the pane; the message says why Fresh did not open. A pane that cannot be
+ * closed leaves Fresh open and the pane in place, and still ends the hand-off so the next Fresh asks for it again.
+ */
 function openInFresh(
   effects: EditorPaneEffects,
   command: Extract<EditorPaneCommand, { type: "openInFresh" }>,
@@ -147,7 +150,11 @@ function openInFresh(
   } catch (error) {
     return { type: "freshFailed", message: messageOf(error) };
   }
-  effects.run("pane.close", { pane: command.pane });
+  try {
+    effects.run("pane.close", { pane: command.pane });
+  } catch {
+    // Fresh is open; a pane Herdr could not close stays on screen for the person to close, and shows no error.
+  }
   return { type: "freshOpened" };
 }
 

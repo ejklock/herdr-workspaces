@@ -689,6 +689,37 @@ describe("the diagrams", () => {
     assert.equal(second.model.drawing, undefined);
   });
 
+  it("marks a diagram failed when the renderer fails on it, and draws the next one", () => {
+    const opened = previewOf(text(ONE, TWO));
+    const [asked] = ofType(opened.commands, "drawDiagram");
+    assert.equal(asked?.job.key, keyOf(ONE));
+    const failed = after(opened.model, {
+      type: "commandFailed",
+      command: asked ?? assert.fail("the first diagram was not asked"),
+      error: new Error("renderer crashed"),
+    });
+    assert.deepEqual(failed.model.diagrams.get(keyOf(ONE)), { kind: "failed", message: "renderer crashed" });
+    assert.deepEqual(
+      ofType(failed.commands, "drawDiagram").map((c) => c.job.key),
+      [keyOf(TWO)],
+    );
+    assert.equal(failed.model.drawing, keyOf(TWO));
+  });
+
+  it("asks for no diagram when the one that failed is no longer in the preview", () => {
+    const opened = previewOf(text(ONE));
+    const [asked] = ofType(opened.commands, "drawDiagram");
+    const edited = after(opened.model, { type: "textEdited", text: "# title\n\nno diagram left\n" });
+    const failed = after(edited.model, {
+      type: "commandFailed",
+      command: asked ?? assert.fail("the diagram was not asked"),
+      error: new Error("renderer crashed"),
+    });
+    assert.deepEqual(failed.commands, []);
+    assert.equal(failed.model.drawing, undefined);
+    assert.deepEqual(failed.model.drawQueue, []);
+  });
+
   it("drops a diagram that is edited away from the queue, and draws none twice", () => {
     const opened = previewOf(text(ONE, TWO));
     const edited = after(opened.model, { type: "textEdited", text: text(ONE) });

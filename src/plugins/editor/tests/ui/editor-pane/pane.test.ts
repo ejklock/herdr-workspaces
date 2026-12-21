@@ -280,6 +280,28 @@ describe("Open in Fresh", () => {
     );
   });
 
+  it("opens Fresh again after a hand-off whose pane could not be closed", async () => {
+    const host = await open();
+    await typeInto(host, "two\n");
+    fake.world.failRun = { name: "pane.close", error: new Error("pane is gone") };
+    await click(host, "editor-fresh");
+    assert.deepEqual(
+      fake.runs.map((run) => run.name),
+      ["pane.focus", "terminal.open"],
+    );
+    assert.equal(
+      texts(drawn(host)).some((line) => line.startsWith("Could not")),
+      false,
+    );
+
+    fake.world.failRun = undefined;
+    await click(host, "editor-fresh");
+    assert.deepEqual(
+      fake.runs.map((run) => run.name),
+      ["pane.focus", "terminal.open", "pane.focus", "terminal.open", "pane.close"],
+    );
+  });
+
   it("offers no button in a pane on another machine, and does nothing for the command", async () => {
     fake.world.spaces = [{ id: SPACE, machine: "far-box", tabs: [{ id: TAB }] }];
     const host = await open();

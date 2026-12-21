@@ -327,6 +327,19 @@ describe("the hand-off", () => {
     ]);
   });
 
+  it("answers that Fresh opened when the pane could not be closed, so the hand-off ends", async () => {
+    const t = rig();
+    t.state.failRun = { name: "pane.close", error: new Error("pane is gone") };
+    const answer = await t
+      .run({ type: "openInFresh", pane: "p1", path: "/w/src/a.ts" })
+      .catch((error: unknown) => error);
+    assert.deepEqual(answer, { type: "freshOpened" });
+    assert.deepEqual(
+      t.state.runs.map((run) => run.name),
+      ["pane.focus", "terminal.open"],
+    );
+  });
+
   it("opens Fresh in the root folder for a file there, and closes nothing when Fresh did not open", async () => {
     const t = rig();
     t.state.failRun = { name: "terminal.open", error: new Error("no terminal") };
