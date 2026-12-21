@@ -4,7 +4,7 @@
 import { View, type AsyncContext, type Context, type Element, type Entity } from "gpui-kit";
 import { theme } from "herdr";
 import { mount, type Adapters, type MountedView } from "@herdr-ade/view-program";
-import { roleWarning, startWarningLog } from "#adapters/host.ts";
+import { roleWarning } from "#adapters/host.ts";
 import { failTheTask, hostAdapters } from "#adapters/host-adapters.ts";
 import { changeStoreForDialog } from "#adapters/store-file.ts";
 import { groupDialogProgram } from "#ui/group-dialog/index.ts";
@@ -28,7 +28,6 @@ export default class GroupDialog extends View {
       adapters,
       commandFailed: failTheTask,
       warn: roleWarning("group-dialog"),
-      started: startWarningLog,
     });
     this.#mounted = new Mounted();
     this.#mounted.init(props, cx);

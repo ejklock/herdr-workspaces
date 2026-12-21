@@ -5,7 +5,7 @@ import { appHome, home, layout, shared, theme, updates, window } from "herdr";
 import { mount } from "@herdr-ade/view-program";
 import { find } from "#adapters/sidebar.ts";
 import { PANELS_KEY, chromeProgram, railOf, type ChromeReads, type ViewsStack } from "#ui/chrome/index.ts";
-import { roleWarning, startWarningLog } from "#adapters/host.ts";
+import { roleWarning, runHost, startWarningLog } from "#adapters/host.ts";
 import { failTheTask, hostAdapters, toggleSidebarAdapter } from "#adapters/host-adapters.ts";
 import { ACTIVE_KEY, OPEN_REQUEST_KEY, STORE_CACHE_KEY } from "#ui/switcher/keys.ts";
 import { followStoreFile } from "#adapters/store-source.ts";
@@ -35,13 +35,19 @@ const reads: ChromeReads = {
   homes: () => ({ userHome: home(), appHome: appHome(), sharedHome: shared("workspaces.home") }),
 };
 
+/** The sleep of the chrome view that started last: the window open waits on it, the view that runs the open. */
+let chromeSleep: ((ms: number) => Promise<void>) | undefined;
+
 export default mount(View, chromeProgram(reads, followStoreFile), {
   adapters: {
     ...hostAdapters,
     toggleSidebar: toggleSidebarAdapter,
-    openWindow: (command) => openWorkspaceWindow(command),
+    openWindow: (command) => openWorkspaceWindow(command, runHost, chromeSleep),
   },
   commandFailed: failTheTask,
   warn: roleWarning("chrome"),
-  started: startWarningLog,
+  started: (cx) => {
+    chromeSleep = (ms) => cx.sleep(ms);
+    startWarningLog(cx);
+  },
 });

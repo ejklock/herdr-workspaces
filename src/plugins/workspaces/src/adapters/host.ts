@@ -1,6 +1,6 @@
 // The sidebar's host commands, run: a command is a plain object with a `verb`, and each verb is run by one function that
 // calls the matching Herdr function. The file also holds the one warning every role passes to the loop, which it writes to
-// a log file through the same verbs.
+// a log file through the same verbs, and the starter a long-lived role passes to give that log its sleep.
 
 import {
   appHome,
@@ -86,38 +86,22 @@ const warningLog = new LogWriter(
   "workspaces.log",
 );
 
-/** The sleep of the view that started last; none until a view has started. */
-let viewSleep: ((ms: number) => Promise<unknown>) | undefined;
+/** Whether a long-lived view has already given the warning log its sleep. */
+let logHasSleep = false;
 
 /**
- * Gives the sleep of the view that started to the warning log and to the window open: a line's deadline and the open's
- * waits go to it, so neither runs a process to wait. Each role passes it to its mount, which calls it with the view's root
- * context, and a later view's sleep replaces the one before.
+ * Gives the sleep of a long-lived view to the warning log, so a line's deadline does not run a process to wait. Only a view
+ * that lives as long as the window passes it to its mount, which calls it with the view's root context: the first one to
+ * start keeps the log's sleep and a later one leaves it. A popup passes no starter, because its view closes and the log
+ * would be left waiting on a closed view; its warning is written with no deadline until a long-lived view has started.
  *
- * @param {{ sleep: (ms: number) => Promise<void> }} cx - The root context of the view, as far as the log and the open need it.
+ * @param {{ sleep: (ms: number) => Promise<void> }} cx - The root context of the view, as far as the log needs it.
  * @returns {void} Nothing.
  */
 export function startWarningLog(cx: { sleep: (ms: number) => Promise<void> }): void {
-  const sleep = (ms: number) => cx.sleep(ms);
-  warningLog.useSleep(sleep);
-  viewSleep = sleep;
-}
-
-/**
- * Waits on the sleep of the view that started last, or on `fallback` when no view has started or that view's sleep throws
- * or rejects, as a closed view's does.
- *
- * @param {number} ms - How long to wait, in milliseconds.
- * @param {(ms: number) => Promise<unknown>} fallback - Waits for the milliseconds it is given without a view.
- * @returns {Promise<unknown>} Settles once the wait is over.
- */
-export async function sleepOnView(ms: number, fallback: (ms: number) => Promise<unknown>): Promise<unknown> {
-  if (viewSleep === undefined) return fallback(ms);
-  try {
-    return await viewSleep(ms);
-  } catch {
-    return fallback(ms);
-  }
+  if (logHasSleep) return;
+  logHasSleep = true;
+  warningLog.useSleep((ms) => cx.sleep(ms));
 }
 
 /**

@@ -1,8 +1,8 @@
-// Test design: the menu role mounted whole, over the menu's stand-in for Herdr. Once its view has started, a warning's line has a
-// deadline on the clock of that view, so the log runs no program to wait.
+// Test design: the menu role mounted whole, over the menu's stand-in for Herdr. The menu is a popup, so its view gives the log
+// no clock: a warning's line is written with no deadline, and the menu's clock holds no wait for it.
 //
-// | Case              | Scenario                                                     | Asserts                                              |
-// | the view's clock  | the role starts; the log's read never settles; two warnings   | at 4999 ms nothing is written; at 5000 ms the second |
+// | Case            | Scenario                                    | Asserts                                                  |
+// | no clock given  | the role starts, then a warning is written  | the line is written; the view's clock holds no new wait  |
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
@@ -25,7 +25,7 @@ beforeEach(() => {
 });
 
 describe("the menu role", () => {
-  it("bounds a warning's line by its view's own clock: 4999 ms hold the next line, 5000 ms free it", async () => {
+  it("gives the warning log no clock: a line is written with no deadline on the menu's view", async () => {
     const host = new ScriptedHost(
       Menu as ConstructorParameters<typeof ScriptedHost>[0],
       { role: "menu", overlay: "ov1" },
@@ -33,20 +33,13 @@ describe("the menu role", () => {
       [],
     );
     host.settle();
-    stub.state.readHangs = 1;
-    const warn = roleWarning("menu");
-    warn("lost");
-    warn("kept");
-    await settled();
-    assert.deepEqual(logged(), [], "nothing moves while the read has no answer");
-    host.advance(4999);
-    await settled();
-    assert.deepEqual(logged(), [], "the line's deadline is not over yet");
-    host.advance(1);
+    const before = host.activeTimers;
+    roleWarning("menu")("from the menu");
     await settled();
     assert.deepEqual(
       logged().map((line) => line.replace(/^\S+ /, "")),
-      ["menu: kept"],
+      ["menu: from the menu"],
     );
+    assert.equal(host.activeTimers, before, "the menu's clock holds no wait for the line");
   });
 });

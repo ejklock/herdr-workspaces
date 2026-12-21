@@ -1,7 +1,7 @@
 // Opens a workspace in its own Herdr window: a separate Herdr process whose app home is a folder of its own, holding a
 // mirror of this home's mods and settings, and sharing this home's workspace store. `planOpen` decides the steps; this
 // runs them through the host interpreter and reports the one that failed.
-import { runHost, sleepOnView } from "#adapters/host.ts";
+import { runHost } from "#adapters/host.ts";
 import {
   OPTIONAL_WINDOW_SOURCES,
   runOpen,
@@ -107,6 +107,28 @@ async function startOpen(host: Host, command: OpenWindowCommand): Promise<OpenSt
   }
 }
 
+/** Waits for the milliseconds it is given. */
+type Sleep = (ms: number) => Promise<unknown>;
+
+/**
+ * The open's wait: the sleep it was given, or a `/bin/sleep` process when it has none or the one it has throws or rejects.
+ *
+ * @param {Host} host - The host interpreter, which runs the process.
+ * @param {Sleep | undefined} sleep - The sleep of the view running the open.
+ * @returns {Sleep} Waits for the milliseconds it is given.
+ */
+function waitWith(host: Host, sleep: Sleep | undefined): Sleep {
+  const onProcess: Sleep = (ms) => host({ verb: "exec", command: "/bin/sleep", args: [String(ms / 1000)] });
+  if (sleep === undefined) return onProcess;
+  return async (ms) => {
+    try {
+      return await sleep(ms);
+    } catch {
+      return onProcess(ms);
+    }
+  };
+}
+
 /**
  * Opens the workspace in a new Herdr window, or says so when that window is already open. A failed step stops the open and
  * shows as a notification naming the step and its error. The window's home stays held in `opening` until the new Herdr
@@ -114,9 +136,14 @@ async function startOpen(host: Host, command: OpenWindowCommand): Promise<OpenSt
  *
  * @param {OpenWindowCommand} command - The workspace to open and the homes the open starts from.
  * @param {Host} [host] - The host interpreter.
+ * @param {(ms: number) => Promise<unknown>} [sleep] - The sleep of the view running the open, which the open's waits go to; with none, a `/bin/sleep` process does the waiting.
  * @returns {Promise<void>} Resolves once the open has ended, having notified when it did not open.
  */
-export async function openWorkspaceWindow(command: OpenWindowCommand, host: Host = runHost): Promise<void> {
+export async function openWorkspaceWindow(
+  command: OpenWindowCommand,
+  host: Host = runHost,
+  sleep?: Sleep,
+): Promise<void> {
   let socket = "";
   const result = await runOpen({
     opening,
@@ -127,8 +154,7 @@ export async function openWorkspaceWindow(command: OpenWindowCommand, host: Host
       return started;
     },
     probe: () => isRunning(host, socket),
-    sleep: (ms) =>
-      sleepOnView(ms, (wait) => host({ verb: "exec", command: "/bin/sleep", args: [String(wait / 1000)] })),
+    sleep: waitWith(host, sleep),
     now: Date.now,
   });
   if (result.error !== undefined)

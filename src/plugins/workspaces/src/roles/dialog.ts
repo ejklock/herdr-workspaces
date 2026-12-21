@@ -4,7 +4,7 @@
 import { View, type AsyncContext, type Context, type Element, type Entity } from "gpui-kit";
 import { shared, theme } from "herdr";
 import { mount, type Adapters, type MountedView } from "@herdr-ade/view-program";
-import { roleWarning, startWarningLog, runHost } from "#adapters/host.ts";
+import { roleWarning, runHost } from "#adapters/host.ts";
 import { failTheTask, hostAdapters } from "#adapters/host-adapters.ts";
 import { changeStoreForDialog, storeFile } from "#adapters/store-file.ts";
 import { dialogCores, loadStore, type Store } from "#kernel/store.ts";
@@ -64,7 +64,6 @@ export default class Dialog extends View {
       adapters,
       commandFailed: failTheTask,
       warn: roleWarning("dialog"),
-      started: startWarningLog,
     });
     this.#mounted = new Mounted();
     this.#mounted.init(props, cx);

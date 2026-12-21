@@ -1,6 +1,6 @@
 // Test design: the warning every role passes to the loop, over the stand-in for Herdr that holds files. A warning is one
 // line in the window's log file, read and written back whole through the host verbs; its deadline waits on the sleep of the
-// view the role runs in.
+// view the role runs in. The roles' own clocks are tested in the files that mount them.
 //
 // | Case                | Scenario                                               | Asserts                                               |
 // | first warning       | no log file yet                                        | the file is made with one line: time, role, message   |
@@ -17,11 +17,9 @@
 // | room again          | the held warnings are done                             | a later warning lands                                 |
 // | the view's sleep    | the view's sleep throws                                | the warning is written without a deadline             |
 // | no process          | any warning                                            | no program is run on the host to wait                 |
-// | every role          | each role is mounted, then a warning is written        | the role's view gave its sleep to the log             |
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { ScriptedHost } from "@herdr-ade/view-program/testing";
 
 register("../ui/switcher/herdr-state-hooks.mjs", import.meta.url);
 const stub = await import("../ui/switcher/herdr-state-stub.ts");
@@ -47,8 +45,9 @@ const viewSleep = (ms: number): Promise<void> => {
   return new Promise<void>((resolve) => ends.push(resolve));
 };
 
-/** A view's context as far as the log needs it. */
-const contextSleeping = (sleep: (ms: number) => Promise<void>) => ({ sleep });
+/** What the started view's sleep does now: the log keeps the first view's sleep, so a test swaps what that sleep does. */
+let sleeping: (ms: number) => Promise<void> = viewSleep;
+startWarningLog({ sleep: (ms) => sleeping(ms) });
 
 describe("the role warning", () => {
   beforeEach(() => {
@@ -56,7 +55,7 @@ describe("the role warning", () => {
     stub.state.checkExpected = true;
     asked.length = 0;
     ends.length = 0;
-    startWarningLog(contextSleeping(viewSleep));
+    sleeping = viewSleep;
   });
 
   it("makes the log file with one line when it is the first warning: the time, the role and the message", async () => {
@@ -210,47 +209,11 @@ describe("the role warning", () => {
   });
 
   it("writes the warning with no deadline when the view's sleep throws, as a closed view's does", async () => {
-    startWarningLog(
-      contextSleeping(() => {
-        throw new Error("the view is closed");
-      }),
-    );
+    sleeping = () => {
+      throw new Error("the view is closed");
+    };
     roleWarning("chrome")("still logged");
     await settled();
     assert.deepEqual(logged().map(withoutTime), ["chrome: still logged"]);
   });
-});
-
-describe("a role mounted whole", () => {
-  // The agents and menu roles read more of Herdr than this stand-in holds; their own files in this folder mount them.
-  const ROLES = ["chrome", "dialog", "folder-chooser", "group-dialog", "spaces", "status", "switcher"] as const;
-
-  beforeEach(() => {
-    stub.reset();
-    startWarningLog(
-      contextSleeping(() => {
-        throw new Error("the log has no sleep yet");
-      }),
-    );
-  });
-
-  for (const role of ROLES) {
-    it(`bounds a warning's line by the ${role} view's own clock: 4999 ms hold the next line, 5000 ms free it`, async () => {
-      const { default: Role } = await import(`#roles/${role}.ts`);
-      const host = new ScriptedHost(Role as ConstructorParameters<typeof ScriptedHost>[0], {}, {}, []);
-      host.settle();
-      stub.state.readHangs = 1;
-      const warn = roleWarning(role);
-      warn("lost");
-      warn("kept");
-      await settled();
-      assert.deepEqual(logged(), [], "nothing moves while the read has no answer");
-      host.advance(4999);
-      await settled();
-      assert.deepEqual(logged(), [], "the line's deadline is not over yet");
-      host.advance(1);
-      await settled();
-      assert.deepEqual(logged().map(withoutTime), [`${role}: kept`]);
-    });
-  }
 });

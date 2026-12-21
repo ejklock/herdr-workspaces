@@ -3,7 +3,7 @@
 //
 // | Case                | Scenario                                                    | Asserts                                              |
 // | line format         | no file yet, a message with line breaks                     | one line: ISO time, who, message on one line         |
-// | line time           | the host gives a clock, and gives none                      | the line starts with the clock's time; else any ISO  |
+// | line time           | the host gives a clock, gives none, or one that is broken   | the clock's time; else the current time, no throw    |
 // | line cap            | the file holds 199, 200 and 201 lines                       | the last 200 stay, the new one is last               |
 // | pending bound       | nine lines while the first is being written                 | the first eight land in order, the ninth is dropped  |
 // | room again          | the held lines are done                                     | a later line lands                                   |
@@ -145,6 +145,30 @@ describe("the time of a line", () => {
     const stamp = Date.parse((state.files.get(PATH) ?? "").split(" ")[0] ?? "");
     assert.ok(stamp >= before && stamp <= Date.now(), "the time is the moment of the write");
   });
+
+  for (const [name, now] of [
+    [
+      "throws",
+      () => {
+        throw new Error("the clock is broken");
+      },
+    ],
+    ["is not a number", () => Number.NaN],
+    ["is infinite", () => Number.POSITIVE_INFINITY],
+  ] as const) {
+    it(`is the current time, and write does not throw, when the host's clock ${name}`, async () => {
+      const { host, state, advance } = rig();
+      const before = Date.now();
+      const writer = writerOver({ ...host, now });
+      assert.doesNotThrow(() => writer.write("chat-view", "tick"));
+      await advance(0);
+      const text = state.files.get(PATH) ?? "";
+      assert.match(text, ISO);
+      assert.equal(text.split("\n").length, 2, "one line");
+      const stamp = Date.parse(text.split(" ")[0] ?? "");
+      assert.ok(stamp >= before && stamp <= Date.now(), "the time is the moment of the write");
+    });
+  }
 });
 
 describe("the size of the file", () => {

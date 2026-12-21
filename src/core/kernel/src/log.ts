@@ -23,7 +23,7 @@ export type LogHost = {
   readTextFile: (path: string) => Promise<string | null>;
   /** Rejects when the file is no longer the text `expected` (null for no file); it makes the missing folders. */
   writeTextFile: (path: string, text: string, expected: string | null) => Promise<unknown>;
-  /** The time a line is stamped with, in milliseconds since the epoch; `Date.now` when the host gives none. */
+  /** The time a line is stamped with, in milliseconds since the epoch; `Date.now` when the host gives none, or when this one throws or gives no finite time. */
   now?: () => number;
 };
 
@@ -78,10 +78,19 @@ export class LogWriter {
    */
   write(who: string, message: string): void {
     if (this.pending.length >= LOG_PENDING_LINES) return;
-    this.pending.push(
-      `${new Date((this.host.now ?? Date.now)()).toISOString()} ${who}: ${message.replaceAll("\n", " ")}`,
-    );
+    this.pending.push(`${this.stamp()} ${who}: ${message.replaceAll("\n", " ")}`);
     if (!this.draining) void this.drain();
+  }
+
+  /** @returns {string} The ISO time of the host's clock, or of `Date.now` when that clock throws or gives no finite time. */
+  private stamp(): string {
+    try {
+      const time = new Date((this.host.now ?? Date.now)());
+      if (Number.isFinite(time.getTime())) return time.toISOString();
+    } catch {
+      // A clock that throws is the same as one that gives no time: the line takes the current time.
+    }
+    return new Date(Date.now()).toISOString();
   }
 
   /** Writes the waiting lines in order, until none is left. */

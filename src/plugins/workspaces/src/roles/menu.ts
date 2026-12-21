@@ -4,7 +4,7 @@
 import { View } from "gpui-kit";
 import { appHome, home, keys, panes, shared, spaces, terminals, theme } from "herdr";
 import { mount, type Adapters } from "@herdr-ade/view-program";
-import { roleWarning, startWarningLog, runHost } from "#adapters/host.ts";
+import { roleWarning, runHost } from "#adapters/host.ts";
 import { failTheTask, hostAdapters } from "#adapters/host-adapters.ts";
 import { changeStoreFile, storeFile } from "#adapters/store-file.ts";
 import { followStoreFile } from "#adapters/store-source.ts";
@@ -141,5 +141,4 @@ export default mount(View, menuProgram(reads, followStoreFile), {
   adapters,
   commandFailed: failTheTask,
   warn: roleWarning("menu"),
-  started: startWarningLog,
 });
