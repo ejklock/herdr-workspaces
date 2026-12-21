@@ -9,6 +9,7 @@ import type { RecordedField } from "./bench-base.ts";
 import {
   drawn,
   drawnFor,
+  drawnOnce,
   drawnUntil,
   fields,
   hcCalls,
@@ -26,6 +27,9 @@ afterEach(resetBench);
 
 /** Draws enough for the chat to read the screen again, which it does once a second. */
 const MANY_DRAWS = 600;
+
+/** How long the chat is drawn so that it reads the screen at least twice. */
+const TWO_READS_MS = 2200;
 
 /** The answer as the one key name the stand-in adapter turns it into. */
 function keyFor(answer: RequestAnswer): string {
@@ -126,6 +130,16 @@ const ticked = (chat: Chat, labels = ["Alpha", "Beta", "Gamma"]): string[] =>
 
 const keysSent = (): string[][] => hcCalls.filter((call) => call[0] === "keys");
 
+const screenReads = (): number => hcCalls.filter((call) => call[0] === "read").length;
+
+/** Draws the chat for long enough for two reads of the screen, and counts the reads it made and the draws it asked for. */
+async function overTwoReads(chat: Chat): Promise<{ reads: number; asks: number }> {
+  const before = { reads: screenReads(), asks: chat.cx.notifies };
+  const until = performance.now() + TWO_READS_MS;
+  while (performance.now() < until) await drawnFor(chat.view, chat.cx, 1);
+  return { reads: screenReads() - before.reads, asks: chat.cx.notifies - before.asks };
+}
+
 const note = (chat: Chat): ElementNode | undefined => nodeWithId(chat, "chat-request-note");
 
 function ownFieldOf(chat: Chat): RecordedField {
@@ -164,12 +178,13 @@ describe("the request card of a blocked agent", () => {
     requests.adapter = adapter;
     const own = ownFieldOf(chat);
     const composerField = fieldOf(chat);
+    own.text = "half typed";
     const before = { sets: own.sets.length, focuses: composerField.focuses };
     listTerminals([chat.terminal], "blocked");
-    const until = performance.now() + 2000;
-    while (performance.now() < until) await drawnFor(chat.view, chat.cx, 1);
-    assert.ok(hcCalls.filter((call) => call[0] === "read").length >= 2, "the screen was not read over and over");
+    const { reads } = await overTwoReads(chat);
+    assert.ok(reads >= 2, "the screen was not read over and over");
     assert.equal(own.sets.length, before.sets, "the own field was cleared");
+    assert.equal(own.text, "half typed");
     assert.equal(composerField.focuses, before.focuses, "the keyboard was taken again");
     assert.equal(keyboard.holder, holderOf(composerField));
   });
@@ -264,6 +279,63 @@ describe("the request card of a blocked agent", () => {
     await drawnUntil(chat.view, chat.cx, () => keysSent().length > 0 && !shows(chat, "Sending…"));
     assert.deepEqual(keysSent(), [["keys", chat.terminal, "choose-0"]]);
     assert.equal(note(chat), undefined);
+  });
+
+  it("asks for no draw over two reads of the screen while its card shows", async () => {
+    const chat = await asked(question());
+    await quiet(chat);
+    const { reads, asks } = await overTwoReads(chat);
+    assert.ok(reads >= 2, `the screen was read ${reads} times`);
+    assert.equal(asks, 0);
+  });
+
+  it("asks for no draw over two reads of a blocked agent whose request cannot be read", async () => {
+    const chat = await openChat();
+    requests.adapter = adapter;
+    listTerminals([chat.terminal], "blocked");
+    await quiet(chat);
+    const { reads, asks } = await overTwoReads(chat);
+    assert.ok(reads >= 2, `the screen was read ${reads} times`);
+    assert.equal(asks, 0);
+  });
+
+  it("asks for one draw for one ↓", async () => {
+    const chat = await asked(question());
+    await quiet(chat);
+    const asks = chat.cx.notifies;
+    press(chat, "down");
+    await quiet(chat);
+    assert.equal(chat.cx.notifies - asks, 1);
+    assert.deepEqual(highlighted(chat), ["Beta"]);
+  });
+
+  it("keeps the words typed into its field once the sent answer has arrived", async () => {
+    const chat = await asked(question({ ownAnswer: true }));
+    await quiet(chat);
+    const own = ownFieldOf(chat);
+    own.text = "half typed";
+    press(chat, "enter");
+    // The one draw lets the answer go out; its arrival empties the field, and nothing is drawn until the words are typed.
+    await drawnOnce(chat.view, chat.cx, () => own.text === "");
+    own.text = "and one more thing";
+    await quiet(chat);
+    assert.deepEqual(keysSent(), [["keys", chat.terminal, "choose-0"]]);
+    assert.equal(ownFieldOf(chat).text, "and one more thing");
+  });
+
+  it("gives the keyboard to no field while its terminal is gone from the app, and to the card once it is back", async () => {
+    const chat = await asked(question());
+    await quiet(chat);
+    const composerField = fieldOf(chat);
+    const focuses = composerField.focuses;
+    listTerminals([]);
+    // The first look for the card's node draws at once, so the chat reads the app's list before the card's next tick.
+    await drawnUntil(chat.view, chat.cx, () => nodeWithId(chat, "chat-request") === undefined);
+    await quiet(chat);
+    assert.equal(composerField.focuses, focuses, "the keyboard went to a field that is not drawn");
+    listTerminals([chat.terminal], "blocked");
+    await drawnUntil(chat.view, chat.cx, () => nodeWithId(chat, "chat-request") !== undefined, MANY_DRAWS);
+    await drawnUntil(chat.view, chat.cx, () => cardHoldsKeyboard(chat));
   });
 
   it("leaves once the agent is no longer blocked, and the input card comes back", async () => {

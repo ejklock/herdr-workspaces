@@ -14,7 +14,7 @@ export const MENU_FOLLOW_MS = 100;
 
 /**
  * How often the request card looks at whether the agent the chat shows waits for the person, which no message of the host
- * says; the card reads the agent's screen only when a read is due.
+ * says; the card asks for a read of the agent's screen at each look, and its adapter makes one only when due.
  */
 export const REQUEST_WATCH_MS = 100;
 
@@ -34,8 +34,6 @@ export type ConversationHost = {
   readonly menuSeen: () => MenuSeen;
   /** Reads the agent the chat shows while it waits for the person, at each tick of the request card's watch. */
   readonly waiting: () => WaitingAgent | undefined;
-  /** The time each tick of that watch comes at. */
-  readonly now: () => number;
   readonly session: SourceSub<Msg>;
   readonly composer: SourceSub<Msg>;
   readonly field: SourceSub<Msg>;
@@ -62,7 +60,7 @@ export function conversationProgram(
     key: WATCH_TICK,
     kind: "tick",
     ms: REQUEST_WATCH_MS,
-    toMsg: (): Msg => ({ type: "request", msg: { type: "watch", waiting: host.waiting(), now: host.now() } }),
+    toMsg: (): Msg => ({ type: "request", msg: { type: "watch", waiting: host.waiting() } }),
   };
   return {
     init: () => [initialModel, []],

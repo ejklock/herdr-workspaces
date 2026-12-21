@@ -1,7 +1,8 @@
 // The request card's `update`: what each message makes of the card's model and which commands it asks for. A new request
-// starts the card over; the screen of a waiting agent is read once a second; a key or a click moves the person's place
-// and may give the answer, which the card sends one at a time. What a key or a click answers is `request-card.ts`'s. Every
-// time comes in a message. Pure: it imports no Herdr and no kit.
+// starts the card over; each tick of a waiting agent asks for a read of its screen, and the adapter decides when one is
+// due; a key or a click moves the person's place and may give the answer, which the card sends one at a time. What a key
+// or a click answers is `request-card.ts`'s. A message that changes nothing drawn gives back the same model, so nothing
+// is drawn for it. Pure: it imports no Herdr and no kit.
 import type { AgentRequest, RequestAnswer, Turn } from "@herdr-ade/agent-port";
 import { choiceFor, clickOption, pressCardKey, type CardPress } from "#chat-view/request-card.ts";
 import type { AnswerOutcome } from "#chat-view/requests.ts";
@@ -13,13 +14,6 @@ import type {
   ShownRequest,
   WaitingAgent,
 } from "#ui/request/model.ts";
-
-/** How often the screen of an agent that waits for the person is read for its request, in milliseconds. */
-const REQUEST_LOOK_MS = 1000;
-/** How soon after an answer went out the screen is read again, for the next page or the agent's going on, in milliseconds. */
-const REQUEST_AGAIN_MS = 300;
-
-const REDRAW: RequestCommand = { type: "request.redraw" };
 
 /** The model as it is, with nothing to do. */
 const unmoved = (model: RequestModel): RequestStep => [model, []];
@@ -62,19 +56,18 @@ function taken(model: RequestModel, terminal: string, request: AgentRequest | un
     request === undefined
       ? undefined
       : { terminal, request, choice: choiceFor(request, other ? undefined : before?.choice) };
-  if (!other) return [{ ...model, shown }, [REDRAW]];
+  if (!other) return [{ ...model, shown }, []];
   return [
     { ...model, shown, note: undefined },
-    [{ type: "request.clearOwn" }, { type: "request.takeKeyboard", request }, REDRAW],
+    [{ type: "request.clearOwn" }, { type: "request.takeKeyboard", request }],
   ];
 }
 
-/** A tick of the program's watch: the card goes once no agent waits; else the screen is read when a read is due. */
-function watched(model: RequestModel, waiting: WaitingAgent | undefined, now: number): RequestStep {
+/** A tick of the program's watch: the card goes once no agent waits; else a read is asked for unless an answer is sent. */
+function watched(model: RequestModel, waiting: WaitingAgent | undefined): RequestStep {
   if (waiting === undefined)
     return model.shown === undefined ? unmoved(model) : taken(model, model.shown.terminal, undefined);
-  if (model.looking || model.sending || now - model.lookAt < REQUEST_LOOK_MS) return unmoved(model);
-  return [{ ...model, looking: true, lookAt: now }, [{ type: "request.look", ...waiting }]];
+  return model.sending ? unmoved(model) : [model, [{ type: "request.look", ...waiting }]];
 }
 
 /** The answer on its way, when the card shows a request, sends no other and the chat has a conversation. */
@@ -95,7 +88,7 @@ function pressed(
   const placed = { ...model, shown: { ...shown, choice: press.choice } };
   const own: readonly RequestCommand[] = press.own ? [{ type: "request.focusOwn" }] : [];
   const [next, sent] = press.answer === undefined ? unmoved(placed) : answering(placed, press.answer, turns);
-  return [next, [...own, ...sent, REDRAW]];
+  return [next, [...own, ...sent]];
 }
 
 /** A key or a click on the card, which takes none while an answer is on its way; its Esc is that press's whole action. */
@@ -115,19 +108,7 @@ function onPress(model: RequestModel, msg: Extract<RequestMsg, { type: "key" | "
 /** The person's own words as the answer; words that are only space answer nothing. */
 function worded(model: RequestModel, text: string, turns: readonly Turn[] | undefined): RequestStep {
   const words = text.trim();
-  if (words === "") return unmoved(model);
-  const [next, sent] = answering(model, { kind: "own", text: words }, turns);
-  return sent.length === 0 ? unmoved(next) : [next, [...sent, REDRAW]];
-}
-
-/** What an answer came to: a sent one empties the own field and the screen is read soon; any other at once. */
-function answered(model: RequestModel, outcome: AnswerOutcome, now: number): RequestStep {
-  const sent = outcome.kind === "sent";
-  const lookAt = sent ? now - REQUEST_LOOK_MS + REQUEST_AGAIN_MS : 0;
-  return [
-    { ...model, sending: false, note: answerNote(outcome), lookAt },
-    sent ? [{ type: "request.clearOwn" }, REDRAW] : [REDRAW],
-  ];
+  return words === "" ? unmoved(model) : answering(model, { kind: "own", text: words }, turns);
 }
 
 /**
@@ -140,19 +121,17 @@ function answered(model: RequestModel, outcome: AnswerOutcome, now: number): Req
 export function updateRequest(model: RequestModel, msg: RequestMsg): RequestStep {
   switch (msg.type) {
     case "watch":
-      return watched(model, msg.waiting, msg.now);
-    case "looked": {
-      const settled = { ...model, looking: false };
-      return msg.terminal === msg.current ? taken(settled, msg.terminal, msg.request) : unmoved(settled);
-    }
+      return watched(model, msg.waiting);
+    case "looked":
+      return msg.terminal === msg.current ? taken(model, msg.terminal, msg.request) : unmoved(model);
     case "lookFailed":
-      return unmoved({ ...model, looking: false });
+      return unmoved(model);
     case "key":
     case "click":
       return onPress(model, msg);
     case "words":
       return worded(model, msg.text, msg.turns);
     case "answered":
-      return answered(model, msg.outcome, msg.now);
+      return [{ ...model, sending: false, note: answerNote(msg.outcome) }, []];
   }
 }

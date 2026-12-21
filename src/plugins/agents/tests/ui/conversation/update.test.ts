@@ -214,21 +214,15 @@ describe("a message of the request card", () => {
     const { model, commands } = run([read]);
     assert.deepEqual(model.request.shown?.request, request);
     assert.strictEqual(model.composer, initialModel.composer);
-    assert.deepEqual(commands, [
-      [{ type: "request.clearOwn" }, { type: "request.takeKeyboard", request }, { type: "request.redraw" }],
-    ]);
+    assert.deepEqual(commands, [[{ type: "request.clearOwn" }, { type: "request.takeKeyboard", request }]]);
   });
 
-  it("asks for a read of the screen at the tick of a waiting agent, and keeps the model when none is due", () => {
-    const watch = (now: number): Msg => ({
-      type: "request",
-      msg: { type: "watch", waiting: { terminal: "t1", turns }, now },
-    });
-    const first = run([watch(5000)]);
-    assert.deepEqual(first.commands, [[{ type: "request.look", terminal: "t1", turns }]]);
-    const again = run([watch(5100)], first.model);
-    assert.strictEqual(again.model, first.model);
-    assert.deepEqual(again.commands, [[]]);
+  it("asks for a read of the screen at each tick of a waiting agent, and keeps the model", () => {
+    const watch: Msg = { type: "request", msg: { type: "watch", waiting: { terminal: "t1", turns } } };
+    const asked = [{ type: "request.look", terminal: "t1", turns }];
+    const ticks = run([watch, watch]);
+    assert.strictEqual(ticks.model, initialModel);
+    assert.deepEqual(ticks.commands, [asked, asked]);
   });
 
   it("takes the card's Esc for the whole chat in the same step, so the chat's own Esc does nothing for that press", () => {
@@ -236,7 +230,7 @@ describe("a message of the request card", () => {
     const escaped = run([{ type: "request", msg: { type: "key", key: "escape", turns, at: 5000 } }], card);
     assert.deepEqual(
       escaped.commands[0]?.map((command) => command.type),
-      ["request.answer", "request.redraw"],
+      ["request.answer"],
     );
     const interrupting: Msg = {
       type: "composer",

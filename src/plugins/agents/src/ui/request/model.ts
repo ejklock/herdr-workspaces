@@ -1,7 +1,7 @@
 // What the request card holds, what moves it and what it asks of the host: the request shown with the person's place on
-// it, the reads of the agent's screen and the answer on its way. The host reads (the screen, the answer's keys, the time,
-// the keyboard and the own-words field) are the adapters' (`#adapters/request.ts`); what they gave comes in the messages,
-// and what they are to do next goes out as commands. Pure: it imports no Herdr and no kit.
+// it and the answer on its way. The host reads (the screen, the answer's keys, the keyboard and the own-words field) are
+// the adapters' (`#adapters/request.ts`), and so is the time the reads of the screen are spaced by; what they gave comes
+// in the messages, and what they are to do next goes out as commands. Pure: it imports no Herdr and no kit.
 import type { AgentRequest, RequestAnswer, Turn } from "@herdr-ade/agent-port";
 import type { CardChoice, CardKey } from "#chat-view/request-card.ts";
 import type { AnswerOutcome } from "#chat-view/requests.ts";
@@ -17,10 +17,6 @@ export type ShownRequest = {
 export type RequestModel = {
   /** What the card shows in the input card's place; undefined while none shows. */
   readonly shown: ShownRequest | undefined;
-  /** When the screen was last read for a request. */
-  readonly lookAt: number;
-  /** Whether a read of the screen is on its way. */
-  readonly looking: boolean;
   /** Whether an answer is on its way. */
   readonly sending: boolean;
   /** Why the last answer did not go out; undefined when it did. */
@@ -29,8 +25,6 @@ export type RequestModel = {
 
 export const initialRequest: RequestModel = {
   shown: undefined,
-  lookAt: 0,
-  looking: false,
   sending: false,
   note: undefined,
 };
@@ -44,7 +38,7 @@ export type WaitingAgent = { readonly terminal: string; readonly turns: readonly
  * answered.
  */
 export type RequestMsg =
-  | { readonly type: "watch"; readonly waiting: WaitingAgent | undefined; readonly now: number }
+  | { readonly type: "watch"; readonly waiting: WaitingAgent | undefined }
   | {
       readonly type: "looked";
       /** The terminal read. */
@@ -64,7 +58,7 @@ export type RequestMsg =
     }
   | { readonly type: "click"; readonly option: number; readonly turns: readonly Turn[] | undefined }
   | { readonly type: "words"; readonly text: string; readonly turns: readonly Turn[] | undefined }
-  | { readonly type: "answered"; readonly outcome: AnswerOutcome; readonly now: number };
+  | { readonly type: "answered"; readonly outcome: AnswerOutcome };
 
 /** What the host is to do after a message. */
 export type RequestHostCommand =
@@ -79,8 +73,7 @@ export type RequestHostCommand =
   | { readonly type: "request.focusOwn" }
   | { readonly type: "request.clearOwn" }
   /** The keyboard for the card of this request, or back from a card that goes, where `request` is undefined. */
-  | { readonly type: "request.takeKeyboard"; readonly request: AgentRequest | undefined }
-  | { readonly type: "request.redraw" };
+  | { readonly type: "request.takeKeyboard"; readonly request: AgentRequest | undefined };
 
 /**
  * What the card asks for after a message: what the host is to do, and the Esc pressed on the card at the time given, which

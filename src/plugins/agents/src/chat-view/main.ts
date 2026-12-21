@@ -666,11 +666,6 @@ class ChatScreen {
     if (this.ownField !== undefined && this.ownField.value() !== "") this.ownField.set_value("");
   }
 
-  /** Asks for a draw. */
-  redraw(): void {
-    this.asyncContext?.notify();
-  }
-
   /** Asks for the field to take the keyboard when the chat is next drawn. */
   private wantKeyboard(): void {
     this.focusPending = true;
@@ -1936,7 +1931,6 @@ export default class ChatView extends View {
         fieldSeen: () => screen.fieldSeen(),
         menuSeen: () => screen.menuSeen(),
         waiting: () => screen.waitingAgent(),
-        now: clock.now,
         session: sessionSource(link, (state) => screen.sessionArrived(state)),
         composer: composerSource(store, screen.composerSeat(), field),
         field: composerFieldSource(field, {
@@ -1984,7 +1978,6 @@ export default class ChatView extends View {
               takeKeyboard: (request) => screen.takeRequestKeyboard(request),
               focusOwn: () => screen.focusOwnField(),
               clearOwn: () => screen.clearOwnField(),
-              redraw: () => screen.redraw(),
             },
             now: clock.now,
             report: (message) => log.write("chat-view", message),
