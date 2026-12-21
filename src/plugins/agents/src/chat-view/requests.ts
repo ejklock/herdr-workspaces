@@ -5,7 +5,7 @@
 // sends nothing more when the screen does not show it within a short while. It imports nothing from Herdr, so `hc` is
 // a fake in its tests.
 import type { AgentRequest, KeyStep, RequestAdapter, RequestAnswer, Turn } from "@herdr-ade/agent-port";
-import type { HcAnswer } from "./composer.ts";
+import type { HcAnswer } from "#ui/composer/store.ts";
 
 /**
  * What an answer came to: its keys were sent; the terminal shows another request or none, so nothing was sent; the

@@ -4,7 +4,7 @@
 // runs it against a store whose host calls are fakes and a field that records what it was told.
 import type { CommandsAnswer, FilesAnswer } from "@herdr-ade/agent-port";
 import type { Adapters, SourceSub } from "@herdr-ade/view-program";
-import type { Composer, ComposerView, SharedComposer } from "#chat-view/composer.ts";
+import type { Composer, ComposerView, SharedComposer } from "#ui/composer/store.ts";
 import type { ComposerField } from "#ui/composer/field.ts";
 import type { ReadTicket } from "#ui/composer/menu.ts";
 import type { ComposerCommand, FieldCommand, MenuCommand, MenuSeen } from "#ui/composer/model.ts";

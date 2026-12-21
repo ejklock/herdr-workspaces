@@ -7,7 +7,7 @@ import {
   pressHistoryKey,
   routeListKey,
   type Browse,
-} from "../../src/chat-view/input-history.ts";
+} from "#ui/composer/input-history.ts";
 import type { Turn } from "@herdr-ade/agent-port";
 
 // ↑ and ↓ in the card's field bring back the messages the person sent, newest first, as a shell does: only from the

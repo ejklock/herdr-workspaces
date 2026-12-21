@@ -1907,7 +1907,7 @@ for round in 1 2 3 4 5; do
   [ "$PASTE_MS" -gt "$DRAWN_MAX_MS" ] && DRAWN_MAX_MS=$PASTE_MS
 done
 POLL_BOUND_MS=$(REPO_ROOT=/repo node --experimental-strip-types --disable-warning=ExperimentalWarning -e '
-  import(process.env.REPO_ROOT + "/src/plugins/agents/src/chat-view/composer.ts").then(({ PROMPT_POLL_READS, PROMPT_POLL_MS }) => console.log(PROMPT_POLL_READS * PROMPT_POLL_MS));
+  import(process.env.REPO_ROOT + "/src/plugins/agents/src/ui/composer/store.ts").then(({ PROMPT_POLL_READS, PROMPT_POLL_MS }) => console.log(PROMPT_POLL_READS * PROMPT_POLL_MS));
 ')
 echo "terminal: the slowest draw after a key was $DRAWN_MAX_MS ms; the composer waits up to $POLL_BOUND_MS ms for it"
 if [ $((DRAWN_MAX_MS * 2)) -gt "$POLL_BOUND_MS" ]; then

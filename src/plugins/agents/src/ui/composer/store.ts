@@ -1,12 +1,12 @@
 // The state of the chat's input card: the draft and the attached files each terminal keeps, which button the card shows,
 // and what pressing it runs through `hc`. It imports nothing from Herdr or gpui, so everything outside the process
 // (`hc`, the files, the clock) is a fake in its tests and the view only draws what `card()` says.
-import { landedPath } from "../helper/runner.ts";
+import { landedPath } from "#helper/runner.ts";
 import { addAttachment, messageOf, removeAttachment, type Attachment } from "./attachments.ts";
 import type { PromptReading, ReadPrompt } from "@herdr-ade/agent-port";
-import { PendingMessages, type PendingMessage, type Shown } from "./pending.ts";
+import { PendingMessages, type PendingMessage, type Shown } from "#chat-view/pending.ts";
 import { MessageQueue, type QueuedMessage } from "./queue.ts";
-import type { Status } from "./state.ts";
+import type { Status } from "#chat-view/state.ts";
 
 /** What `hc` answered: its exit code and what it printed. */
 export type HcAnswer = { code: number; stdout: string; stderr: string };

@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { SourceHost } from "@herdr-ade/view-program";
 import { composerAdapters, composerSource, COMPOSER_SOURCE, type ComposerStore } from "#adapters/composer.ts";
-import { SharedComposer, type ComposerView } from "#chat-view/composer.ts";
+import { SharedComposer, type ComposerView } from "#ui/composer/store.ts";
 import type { Shown } from "#chat-view/pending.ts";
 import type { ComposerCommand } from "#ui/composer/model.ts";
 import type { Msg } from "#ui/conversation/model.ts";

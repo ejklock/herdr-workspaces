@@ -1,7 +1,7 @@
 // What Esc does in the chat: the first thing that applies of closing the completion menu, clearing the sub-agent
 // highlight, leaving a sub-agent's view and, last, interrupting the working agent as the card's Stop button does.
 
-import type { Status } from "./state.ts";
+import type { Status } from "#chat-view/state.ts";
 
 /** What Esc does now; "close-menu" is the menu's own key, which takes the Esc before the chat sees it. */
 export type EscapeAction = "close-menu" | "clear-highlight" | "leave-sub-agent" | "interrupt" | "none";

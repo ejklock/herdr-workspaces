@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import type { Attachment } from "../../src/chat-view/attachments.ts";
-import { MessageQueue, type QueuedMessage } from "../../src/chat-view/queue.ts";
+import type { Attachment } from "#ui/composer/attachments.ts";
+import { MessageQueue, type QueuedMessage } from "#ui/composer/queue.ts";
 
 // The messages the chat keeps for each terminal until the agent's turn ends: an ordered list per terminal, oldest first.
 

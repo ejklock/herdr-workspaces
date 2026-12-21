@@ -6,7 +6,7 @@
 // brought back ends the browsing: the edited text is the draft. Pure: the view keeps the browsing and writes the field.
 
 import type { Body, Turn } from "@herdr-ade/agent-port";
-import type { ListKey } from "./subagent-keys.ts";
+import type { ListKey } from "#chat-view/subagent-keys.ts";
 
 /** The arrow pressed. */
 export type HistoryKey = "up" | "down";

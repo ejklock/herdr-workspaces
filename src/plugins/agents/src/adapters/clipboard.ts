@@ -3,7 +3,7 @@
 // which Herdr's `exec` can do only through a tool that writes it (a mod reads and writes text alone); copied files are
 // returned by their paths.
 import type { Exec } from "@herdr-ade/agent-port";
-import type { ClipboardContent, PasteSource } from "#chat-view/composer.ts";
+import type { ClipboardContent, PasteSource } from "#ui/composer/store.ts";
 
 /** What the adapter needs of the app. */
 export type ClipboardHost = {

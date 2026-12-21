@@ -4,7 +4,7 @@
 // and the system outside the process.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { Composer, type ClipboardContent, type HcAnswer } from "../../src/chat-view/composer.ts";
+import { Composer, type ClipboardContent, type HcAnswer } from "#ui/composer/store.ts";
 
 const OK: HcAnswer = { code: 0, stdout: "", stderr: "" };
 const T = "box/t1";

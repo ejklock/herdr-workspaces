@@ -1,7 +1,7 @@
 // The composer's field for a test that has none: its source starts and says nothing, its reading asks for nothing, what the
 // completion menu follows is nothing, and the adapters of its commands are there over a field and a store nothing calls.
 import type { Adapters, SourceSub } from "@herdr-ade/view-program";
-import type { Composer } from "#chat-view/composer.ts";
+import type { Composer } from "#ui/composer/store.ts";
 import { fieldAdapters, FIELD_SOURCE, menuAdapters, type FieldScreen } from "#adapters/composer.ts";
 import type { ComposerField } from "#ui/composer/field.ts";
 import type { FieldCommand, FieldSeen, MenuCommand, MenuSeen } from "#ui/composer/model.ts";

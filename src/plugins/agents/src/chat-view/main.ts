@@ -49,7 +49,7 @@ import { makeComposerField, type ComposerFieldHandle } from "#ui/composer/view/h
 import type { Seen } from "#ui/conversation/model.ts";
 import { conversationProgram } from "#ui/conversation/program.ts";
 import { Arrivals } from "./arrivals.ts";
-import { fileSize } from "./attachments.ts";
+import { fileSize } from "#ui/composer/attachments.ts";
 import {
   drawCard,
   FIELD_MAX_ROWS,
@@ -69,7 +69,7 @@ import {
   routeListKey,
   type Browse,
   type HistoryKey,
-} from "./input-history.ts";
+} from "#ui/composer/input-history.ts";
 import { initialMenu, menuEmail, menuView, type MenuKey, type MenuModel } from "#ui/composer/menu.ts";
 import {
   fieldPlaceholder,
@@ -79,7 +79,7 @@ import {
   type Composer,
   type QueuedRow,
   type SendMode,
-} from "./composer.ts";
+} from "#ui/composer/store.ts";
 import { drawPending, drawQueued, drawTurn, SPACE, type DrawEnv, type ImageEnv } from "./draw.ts";
 import {
   chatWidth,
@@ -119,7 +119,7 @@ import {
 } from "./running-pill.ts";
 import { ClockSlots } from "./clock-slots.ts";
 import { makeClockText, type ClockEntity } from "./clock-view.ts";
-import { escapeAction, escInterrupts, sameEscPress, type EscapeNow } from "./escape-key.ts";
+import { escapeAction, escInterrupts, sameEscPress, type EscapeNow } from "#ui/composer/escape-key.ts";
 import { drawPill } from "./draw-pill.ts";
 import { drawRequestCard } from "./draw-request.ts";
 import {

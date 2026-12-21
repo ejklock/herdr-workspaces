@@ -4,8 +4,8 @@
 // whoever presses and however late the press arrives. `hc` is the one fake: the program outside the process.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { Composer, type HcAnswer, type SendMode } from "../../src/chat-view/composer.ts";
-import type { Status } from "../../src/chat-view/state.ts";
+import { Composer, type HcAnswer, type SendMode } from "#ui/composer/store.ts";
+import type { Status } from "#chat-view/state.ts";
 
 const OK: HcAnswer = { code: 0, stdout: "", stderr: "" };
 const REFUSED: HcAnswer = { code: 1, stdout: "", stderr: "the terminal refused it" };

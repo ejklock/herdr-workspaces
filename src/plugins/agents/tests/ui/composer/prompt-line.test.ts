@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { promptLine, type PromptRun } from "../../src/chat-view/prompt-line.ts";
+import { promptLine, type PromptRun } from "#ui/composer/prompt-line.ts";
 
 // The line in the input card's bottom row, in the look of a shell prompt: which parts show for what is known, and the
 // theme color each is drawn in. Each part is a word of runs; the runs of a word touch, the words are spaced apart.

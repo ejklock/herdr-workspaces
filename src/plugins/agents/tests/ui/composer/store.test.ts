@@ -14,9 +14,9 @@ import {
   type Card,
   type ComposerView,
   type HcAnswer,
-} from "../../src/chat-view/composer.ts";
-import type { Shown } from "../../src/chat-view/pending.ts";
-import type { Status } from "../../src/chat-view/state.ts";
+} from "#ui/composer/store.ts";
+import type { Shown } from "#chat-view/pending.ts";
+import type { Status } from "#chat-view/state.ts";
 import type { ReadPrompt, Turn } from "@herdr-ade/agent-port";
 
 // The input card's state: which button it shows, whether a press does anything, what the press runs through `hc`, and
@@ -1112,6 +1112,7 @@ describe("the messages shown as pending after a press", () => {
 
 const SCREENS = join(
   dirname(fileURLToPath(import.meta.url)),
+  "..",
   "..",
   "..",
   "..",

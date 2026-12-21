@@ -9,7 +9,7 @@ import type { Adapters } from "@herdr-ade/view-program";
 import type { Turn } from "@herdr-ade/agent-port";
 import { composerAdapters, composerSource } from "#adapters/composer.ts";
 import { conversationAdapters, loopReports, sessionSource, type SessionLink } from "#adapters/session.ts";
-import { SharedComposer } from "#chat-view/composer.ts";
+import { SharedComposer } from "#ui/composer/store.ts";
 import type { ImageSource } from "#chat-view/images.ts";
 import type { ChatSession, SessionState } from "#chat-view/session.ts";
 import type { ComposerModel, ComposerMsg } from "#ui/composer/model.ts";

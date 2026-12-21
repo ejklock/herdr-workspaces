@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { SharedComposer, type ComposerView, type HcAnswer } from "../../src/chat-view/composer.ts";
+import { SharedComposer, type ComposerView, type HcAnswer } from "#ui/composer/store.ts";
 import { LaterActions, startLooking, type LookTask } from "../../src/chat-view/looks.ts";
 import type { Shown } from "../../src/chat-view/pending.ts";
 import type { Status } from "../../src/chat-view/state.ts";

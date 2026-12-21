@@ -2,7 +2,7 @@
 // the shared composer, or something done to the field), and the model that tells the root program the composer changed.
 // Pure: it imports no Herdr and no kit.
 import type { CommandsAnswer, FilesAnswer } from "@herdr-ade/agent-port";
-import type { Button, SendMode } from "#chat-view/composer.ts";
+import type { Button, SendMode } from "#ui/composer/store.ts";
 import type { Shown } from "#chat-view/pending.ts";
 import type { Status } from "#chat-view/state.ts";
 import { initialMenu, type MenuKey, type MenuModel, type ReadTicket } from "#ui/composer/menu.ts";

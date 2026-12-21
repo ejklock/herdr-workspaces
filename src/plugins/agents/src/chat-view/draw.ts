@@ -11,7 +11,7 @@
 import { div, image, svg } from "gpui-kit";
 import type { Context, Element } from "gpui-kit";
 import { Button, TextView, h_flex, v_flex } from "gpui-base";
-import { queuedActions, type QueuedRow } from "./composer.ts";
+import { queuedActions, type QueuedRow } from "#ui/composer/store.ts";
 import { ENTER, ENTER_RISE, FOLD, STATUS_PULSE, TOOL_RAN_THEME_KEY, type Palette } from "@herdr-ade/look";
 import type { ImageReference } from "@herdr-ade/agent-port";
 import { openBox, openRoom, thumbnailBox, type ImageSize } from "./image-size.ts";

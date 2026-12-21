@@ -7,7 +7,7 @@
 // email that answer carries is kept for the terminal.
 // Pure: it imports no Herdr and no kit.
 import type { AgentCommand, CommandsAnswer, FilesAnswer } from "@herdr-ade/agent-port";
-import { applyPick, rankCommands, rankFiles, triggerAt, type Trigger } from "#chat-view/completions.ts";
+import { applyPick, rankCommands, rankFiles, triggerAt, type Trigger } from "#ui/composer/completions.ts";
 
 /** The most rows the menu shows at once; a longer list scrolls to keep the highlighted row in view. */
 export const MENU_ROWS = 8;

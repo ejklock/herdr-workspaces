@@ -6,7 +6,7 @@ import {
   escInterrupts,
   sameEscPress,
   type EscapeNow,
-} from "../../src/chat-view/escape-key.ts";
+} from "#ui/composer/escape-key.ts";
 
 // Esc in the chat does the first thing that applies: close the completion menu, clear the sub-agent highlight, leave a
 // sub-agent's view, and only then interrupt the working agent as the card's Stop button does.

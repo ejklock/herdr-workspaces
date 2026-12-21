@@ -1,7 +1,7 @@
 // How a copy of the chat view, a pane or the hidden host copy in the layout, looks at the agents for the messages queued
 // behind a turn: from the copy's own timer, so a message goes out with every chat pane closed too. It imports nothing
 // from Herdr or gpui, so its tests drive it with a fake timer registry whose tasks can be killed without a word.
-import type { SharedComposer } from "./composer.ts";
+import type { SharedComposer } from "#ui/composer/store.ts";
 import type { Status } from "./state.ts";
 
 /** What a timer started for a copy of the chat view hands back: the copy cancels it when it closes. */

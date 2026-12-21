@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { applyPick, rankCommands, rankFiles, triggerAt, type Trigger } from "../../src/chat-view/completions.ts";
+import { applyPick, rankCommands, rankFiles, triggerAt, type Trigger } from "#ui/composer/completions.ts";
 import type { AgentCommand } from "@herdr-ade/agent-port";
 
 // The rules of the composer's completion: what a draft is completing at its caret, which items match it and in what

@@ -15,34 +15,6 @@
   },
   {
     "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/attachments.ts",
-    "to": "src/plugins/agents/src/reader/read.ts",
-    "unresolvedTo": "../reader/read.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/composer.ts",
-    "to": "src/plugins/agents/src/helper/runner.ts",
-    "unresolvedTo": "../helper/runner.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "src/plugins/agents/src/chat-view/folder-files.ts",
     "to": "src/plugins/agents/src/reader/read.ts",
     "unresolvedTo": "../reader/read.ts",

@@ -9,7 +9,7 @@ import {
   removeAttachment,
   sizeLabel,
   type Attachment,
-} from "../../src/chat-view/attachments.ts";
+} from "#ui/composer/attachments.ts";
 import type { ExecResult } from "@herdr-ade/agent-port";
 
 // The files attached to a message: which ones a chip list accepts, what each chip says, how the files go into the

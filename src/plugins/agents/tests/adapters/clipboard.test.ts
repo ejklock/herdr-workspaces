@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { SystemClipboard, sweepPastedImages } from "../../src/adapters/clipboard.ts";
-import type { ClipboardContent } from "../../src/chat-view/composer.ts";
+import type { ClipboardContent } from "#ui/composer/store.ts";
 import type { ExecResult } from "@herdr-ade/agent-port";
 
 // This computer's clipboard as the chat reads it. The system's tools are the programs outside the process: on Linux they
