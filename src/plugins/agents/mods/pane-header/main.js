@@ -83,7 +83,7 @@ export default class Pane extends View {
       .child(svg(chat.icon).size(14));
   }
 
-  render(cx) {
+  render(_cx) {
     const t = theme();
     const p = this.me();
     if (!p) return div();

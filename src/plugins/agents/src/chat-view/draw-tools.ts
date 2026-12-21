@@ -12,7 +12,7 @@ import { diffTints, type ChangeTint, type DiffTints } from "../look/diff-tints.t
 import { PULSE } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
 import { shellCallBlock } from "./draw-shell.ts";
-import { callResultLines, type CallContent, type DiffLineRow, type Disclosure, type EditRow, type ToolCallRow, type ToolResultRow } from "./rows.ts";
+import { callResultLines, type DiffLineRow, type Disclosure, type EditRow, type ToolCallRow, type ToolResultRow } from "./rows.ts";
 
 /** What the drawing of a tool call needs from the view: the colors, the font for code, and the rows it keeps open. */
 export type ToolDrawEnv = {

@@ -124,7 +124,7 @@ describe("reaping a dead copy", () => {
         await stop(target);
       },
       removeFrames: async (token) => {
-        for (const name of [...frames]) if (name.startsWith(`${token}-`)) frames.delete(name);
+        for (const name of frames) if (name.startsWith(`${token}-`)) frames.delete(name);
       },
     };
     return { storage, frames, stamps, stopped, ports };

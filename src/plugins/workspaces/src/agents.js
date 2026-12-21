@@ -245,7 +245,7 @@ export default class Agents extends View {
     return div().size(7).mx(3).flex_none().rounded(4).bg(a.status === "done" ? color : t.dim + "00");
   }
 
-  render(cx) {
+  render(_cx) {
     const t = theme();
     if (props()?.sortMenu) return this.optionsMenu(t);
     const collapsed = narrow();
@@ -318,7 +318,8 @@ export default class Agents extends View {
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => {
           cx.stop_propagation();
-          open ? this.folded.add(a.address) : this.folded.delete(a.address);
+          if (open) this.folded.add(a.address);
+          else this.folded.delete(a.address);
           cx.notify();
         })
         .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none())
@@ -416,7 +417,8 @@ export default class Agents extends View {
     return div().id(`agent-fold-${a.address}`).flex_none()
       .when(subs.length > 0, el => el.on_click((_e, cx) => {
         cx.stop_propagation();
-        this.folded.has(a.address) ? this.folded.delete(a.address) : this.folded.add(a.address);
+        if (this.folded.has(a.address)) this.folded.delete(a.address);
+        else this.folded.add(a.address);
         cx.notify();
       })).child(pic);
   }
@@ -601,7 +603,8 @@ export default class Agents extends View {
         .cursor_pointer()
         .hover((s) => s.text_color(t.foreground))
         .on_click((_e, cx) => {
-          open ? this.folded.add(g.id) : this.folded.delete(g.id);
+          if (open) this.folded.add(g.id);
+          else this.folded.delete(g.id);
           cx.notify();
         })
         .child(div().truncate().text_color(t[g.status] ?? t.dim).child(g.label))

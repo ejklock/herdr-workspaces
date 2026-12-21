@@ -93,8 +93,8 @@ function lengthTable(a: string[], b: string[]): Uint16Array {
 /** Walks the table from the start, keeping equal tokens and stepping past the side with the longer remainder. */
 function walkTable(a: string[], b: string[], table: Uint16Array): { left: boolean[]; right: boolean[] } {
   const width = b.length + 1;
-  const left = new Array<boolean>(a.length).fill(false);
-  const right = new Array<boolean>(b.length).fill(false);
+  const left = Array.from({ length: a.length }, () => false);
+  const right = Array.from({ length: b.length }, () => false);
   let i = 0;
   let j = 0;
   while (i < a.length && j < b.length) {

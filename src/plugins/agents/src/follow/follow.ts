@@ -181,6 +181,7 @@ function subAgentRootOf(parts: readonly string[]): string | undefined {
 /** Whether a path is absolute, names a `.jsonl` file and holds no control character. */
 const isPlainJsonlPath = (path: string): boolean => path.startsWith("/") && path.endsWith(".jsonl") && !CONTROL_CHARACTER.test(path);
 
+/* oxlint-disable no-unused-private-class-members -- every member is read through `this` inside `Effect.gen({ self: this }, …)`, which the rule does not follow */
 class Follower implements TranscriptFollower {
   private readonly runner: HelperRunner;
   private readonly transcript: string;
@@ -416,6 +417,7 @@ class Follower implements TranscriptFollower {
     return { kind, message };
   }
 }
+/* oxlint-enable no-unused-private-class-members */
 
 /** The follower that cannot be made as asked: every call answers `refused` with the reason, and nothing runs. */
 class RefusedFollower implements TranscriptFollower {

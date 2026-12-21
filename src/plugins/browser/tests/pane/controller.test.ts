@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { BrowserController } from "../../src/pane/controller.ts";
 import type { BrowserState, ControllerPorts, FramesPort, StoragePort } from "../../src/pane/controller.ts";
-import type { Exec, ExecResult, Socket } from "../../src/kernel/exec.ts";
+import type { ExecResult, Socket } from "../../src/kernel/exec.ts";
 import { jobKeyFor } from "../../src/pane/claims.ts";
 import { serializeJob } from "../../src/kernel/process.ts";
 

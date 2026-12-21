@@ -275,6 +275,7 @@ function pickKeys(option: number, count: number, cursor: number | undefined): re
 
 /** The key names that type the words: a space by its name, every other character as itself. */
 function typedKeys(text: string): readonly string[] | undefined {
+  // oxlint-disable-next-line no-control-regex -- the control characters are what the pattern rejects
   if (text.trim() === "" || /[\u0000-\u001f\u007f]/.test(text)) return undefined;
   return [...text].map(character => (character === " " ? "space" : character));
 }

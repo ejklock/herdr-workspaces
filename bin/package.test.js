@@ -151,7 +151,7 @@ test("the npm package carries the reader helper's built binaries and manifest an
       "build/agents/helper/manifest.json",
       "build/agents/helper/x86_64-unknown-linux-musl/reader-helper",
     ]);
-    assert.deepEqual(paths.filter(path => /^src\/plugins\/agents\/helper\//.test(path)), []);
+    assert.deepEqual(paths.filter(path => path.startsWith("src/plugins/agents/helper/")), []);
   });
 });
 

@@ -318,7 +318,7 @@ async function exitMessage(read: ReadFile, job: Job, code: string): Promise<stri
  * @returns {Promise<Launch>} The job, port and socket path of a browser that is up; else the reason, with the browser's stderr when it exited.
  */
 export async function startBrowser(ports: Ports, options: StartOptions): Promise<Launch> {
-  const { exec, read, sleep } = ports;
+  const { exec } = ports;
   const tickSeconds = wholeSeconds(options.watchdogTickSeconds, 1, DEFAULT_WATCHDOG_TICK_SECONDS);
   const count: WatchdogCount = {
     tickSeconds,

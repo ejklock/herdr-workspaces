@@ -226,7 +226,7 @@ export class CompletionMenu {
    * @param {ReadonlySet<string>} terminals - The terminals Herdr still has.
    */
   retain(terminals: ReadonlySet<string>): void {
-    for (const id of [...this.lists.keys()]) if (!terminals.has(id)) this.lists.delete(id);
+    for (const id of this.lists.keys()) if (!terminals.has(id)) this.lists.delete(id);
   }
 
   private isOpen(): boolean {

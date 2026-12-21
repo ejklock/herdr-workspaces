@@ -493,7 +493,7 @@ async function probeMachine(exec: Exec, on: string | null): Promise<Machine> {
   try {
     const answer = await exec(POWERSHELL, [...POWERSHELL_OPTIONS, WINDOWS_PROBE_SCRIPT], options);
     return answer.code === 0 ? windowsMachineOf(answer.stdout) : UNKNOWN_MACHINE;
-  } catch (error) {
+  } catch {
     if (unameDidNotStart !== undefined) throw unameDidNotStart.reason;
     return UNKNOWN_MACHINE;
   }

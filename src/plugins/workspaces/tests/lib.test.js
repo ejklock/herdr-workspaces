@@ -1030,7 +1030,7 @@ test("menu: a space's menu offers Move to group… after rename", () => {
 test("menu: the group-move tab lists the listing workspace's groups, checks the current, then No group and New group…", () => {
   const store = groupedStore([grp("g1", "Alpha", "base"), grp("g2", "Beta", "base"), grp("g3", "Loose")], { s1: "g2" });
   const items = menuItems(menuProps("group-move"), null, store, "base", []);
-  assert.deepEqual(items.map((i) => [...i.slice(0, 4)]), [
+  assert.deepEqual(items.map((i) => i.slice(0, 4)), [
     ["Alpha", "workspaces.group", { space: "s1", group: "g1" }, false],
     ["Beta", "workspaces.group", { space: "s1", group: "g2" }, true],
     ["No group", "workspaces.group", { space: "s1" }, false],

@@ -312,7 +312,6 @@ describe("how long a message is kept", () => {
   });
 
   it("keeps an expired message as the one a late person message lands on for ten minutes, and no longer", () => {
-    const pending = new PendingMessages();
     const within = new PendingMessages();
     within.record(T, sent("ok", 1000), shown([]));
     within.record(T, sent("ok", 590_000), shown([]));

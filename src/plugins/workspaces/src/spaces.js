@@ -343,7 +343,8 @@ export default class Spaces extends View {
   }
 
   toggleGroup(id) {
-    this.foldedGroups.has(id) ? this.foldedGroups.delete(id) : this.foldedGroups.add(id);
+    if (this.foldedGroups.has(id)) this.foldedGroups.delete(id);
+    else this.foldedGroups.add(id);
     localStorage.setItem("groups.folded", JSON.stringify([...this.foldedGroups]));
   }
 
@@ -364,7 +365,8 @@ export default class Spaces extends View {
     return h_flex().id(`machine-${at}`).h(26).flex_none().px(collapsed ? 2 : 8).gap(7).items_center().text_size(11).text_color(t.dim)
       .cursor_pointer().hover(s => s.bg(t.hover))
       .on_click((_e, cx) => {
-        folded ? this.folded.delete(key) : this.folded.add(key);
+        if (folded) this.folded.delete(key);
+        else this.folded.add(key);
         localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
         cx.notify();
       })

@@ -131,7 +131,7 @@ export default class Menu extends View {
     return menuItems(p, this.git, this.store, shared("workspaces.active"), p?.tab === "pane" ? terminals() : [], spaces());
   }
 
-  choose(i, cx) {
+  choose(i, _cx) {
     const it = this.items()[i];
     if (!it) return;
     const overlay = props()?.overlay;
@@ -180,7 +180,7 @@ export default class Menu extends View {
     cx.notify();
   }
 
-  render(cx) {
+  render(_cx) {
     const t = theme();
     const list = this.items();
     return v_flex()

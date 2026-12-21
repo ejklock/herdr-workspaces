@@ -321,6 +321,7 @@ export class SharedComposer {
   }
 
   private changed(): void {
+    // oxlint-disable-next-line unicorn/no-useless-spread -- a view that changes may subscribe or unsubscribe, so the loop walks a snapshot
     for (const view of [...this.views]) view.changed();
   }
 }

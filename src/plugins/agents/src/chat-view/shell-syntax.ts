@@ -395,6 +395,7 @@ export function consoleLines(code: string): ConsoleLine[] {
 
 /** A color's red, green and blue, 0 to 255; a short `#rgb` is read as `#rrggbb`, and an alpha is ignored. */
 function channels(color: Color): [number, number, number] {
+  // oxlint-disable-next-line unicorn/no-useless-spread -- `color` is a string, so the spread splits it into its characters
   const hex = color.length === 4 ? [...color.slice(1)].map(digit => digit + digit).join("") : color.slice(1, 7);
   return [0, 2, 4].map(at => Number.parseInt(hex.slice(at, at + 2), 16) || 0) as [number, number, number];
 }
