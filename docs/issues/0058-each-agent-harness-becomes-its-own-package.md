@@ -23,7 +23,7 @@ Implements [ADR 0016](../adr/0016-each-agent-harness-is-its-own-workspace-packag
 ### Decision
 
 - 2026-12-21 (owner: "Um pacote por agente") one package per harness behind a shared agent port (ADR 0016). Not taken: a folder per harness inside the plugin with a boundary rule; one Herdr plugin per harness.
-- 2026-12-21 (session, cheap) the move runs after the slices in flight that edit the Claude Code adapter or its tests (issue 0057 S1, issue 0038 C25), and before issue 0057 S2, issue 0043 U2 and issue 0054 S1, which then work in the new packages.
+- 2026-12-21 (session, cheap) the move runs after the slices that edit the Claude Code adapter or its tests (issue 0057 S1 and S2, issue 0038 C25), and before issue 0043 U2 and issue 0054 S1, which then work in the new packages.
 
 ### Acceptance
 
@@ -33,5 +33,5 @@ Implements [ADR 0016](../adr/0016-each-agent-harness-is-its-own-workspace-packag
 
 ### Plan
 
-- S1: the port and the two harness packages hold the code and tests of today's adapters and port; the plugin reaches them through `exports`; the follow and helper types the adapters used come from the port (A1, A2). Proof: each new package's tests and typecheck, the agents plugin's tests and typecheck, the bundles compared minified, `npm run arch`. | files: src/agents/** (create), src/plugins/agents/src/{adapters,port}/** (moved), src/plugins/agents/tests/adapters/** (moved), src/plugins/agents/src/{bind,chat,chat-view,follow,helper,reader,usage}/** (imports only), src/plugins/agents/package.json, package.json, package-lock.json, tsconfig.base.json | after: issue 0057 S1, issue 0038 C25
+- S1: the port and the two harness packages hold the code and tests of today's adapters and port; the plugin reaches them through `exports`; the follow and helper types the adapters used come from the port (A1, A2). Proof: each new package's tests and typecheck, the agents plugin's tests and typecheck, the bundles compared minified, `npm run arch`. | files: src/agents/** (create), src/plugins/agents/src/{adapters,port}/** (moved), src/plugins/agents/tests/adapters/** (moved), src/plugins/agents/src/{bind,chat,chat-view,follow,helper,reader,usage}/** (imports only), src/plugins/agents/package.json, package.json, package-lock.json, tsconfig.base.json | after: issue 0057 S2, issue 0038 C25
 - S2: the cruiser rules for the agent packages, each fired by a planted violation (A3). Proof: `npm run arch` exits 0; one planted import per rule is reported. | files: .dependency-cruiser.cjs, .dependency-cruiser-known-violations.json | after: S1
