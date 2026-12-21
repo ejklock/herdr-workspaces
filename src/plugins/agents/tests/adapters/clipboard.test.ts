@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runInNewContext } from "node:vm";
 import { SystemClipboard, sweepPastedImages } from "../../src/adapters/clipboard.ts";
 import type { ClipboardContent } from "../../src/chat-view/composer.ts";
 import type { ExecResult } from "@herdr-ade/agent-port";
@@ -403,12 +404,15 @@ describe("reading the clipboard on macOS", () => {
   const INFO_PICTURE = "«class PNGf», 48213, TIFF picture, 91234, «class utf8», 4\n";
   const INFO_FILES = "«class furl», 112, «class PNGf», 2210, string, 9\n";
   const INFO_TEXT = "string, 12, «class utf8», 12\n";
+  const INFO_FILES_WITH_ICON = "«class furl», 112, «class PNGf», 2210, TIFF picture, 8800, string, 9\n";
   const REFERENCES = ["file:///.file/id=6571367.4833", "file:///.file/id=6571367.4834"];
 
   type Asked = "info" | "write" | "files";
   type Reply = ExecResult | Error;
-  /** The pasteboard: the classes `clipboard info` lists, the file URLs Finder stores on it (references, which only NSURL turns into paths) and the paths they stand for. */
-  type Board = { info: string; references: string[]; paths: string[] };
+  /** A file URL Finder stored on the pasteboard, and the path it stands for, which is none once the file or its volume is gone. */
+  type Stored = { url: string; path?: string };
+  /** The pasteboard: the classes `clipboard info` lists and the file URLs Finder stores on it, which only NSURL turns into paths. */
+  type Board = { info: string; stored: Stored[] };
   type Mac = { clipboard: SystemClipboard; calls: Call[]; board: Board; reply: Partial<Record<Asked, Reply>> };
 
   /** Which of the three scripts the adapter may run an `osascript` call is. */
@@ -422,10 +426,33 @@ describe("reading the clipboard on macOS", () => {
     return reply;
   }
 
-  /** What the system prints for the listing script: the strings Finder stored, unless the script reads each URL as an NSURL, which gives the path it stands for. */
-  function listing(script: string, board: Board): ExecResult {
-    const resolves = script.includes("filePathURL") || script.includes("NSPasteboardURLReadingFileURLsOnlyKey");
-    return answered((resolves ? board.paths : board.references).map((line) => `${line}\n`).join(""));
+  /** What the system prints for the listing script: the script itself runs, against a pasteboard that holds the stored URLs, and its last value is what `osascript` prints. */
+  function listing(args: string[], board: Board): ExecResult {
+    const nil = { isNil: () => true };
+    const text = (value: string) => ({ isNil: () => false, value });
+    const url = ({ url: stored, path }: Stored) => ({
+      isNil: () => false,
+      filePathURL: path === undefined ? nil : { isNil: () => false, path: text(path) },
+      absoluteString: text(stored),
+    });
+    const items = {
+      count: board.stored.length,
+      objectAtIndex: (index: number) => ({ stringForType: () => text(board.stored[index]?.url ?? "") }),
+    };
+    const objc = {
+      import: () => undefined,
+      unwrap: (made: { value: string }) => made.value,
+    };
+    const dollar = {
+      NSPasteboard: { generalPasteboard: { pasteboardItems: items } },
+      NSURL: {
+        URLWithString: (asked: { value: string }) =>
+          url(board.stored.find((one) => one.url === asked.value) ?? { url: asked.value }),
+      },
+    };
+    const source = args.filter((arg, at) => args[at - 1] === "-e" && arg !== "-e").join("\n");
+    const printed: unknown = runInNewContext(source, { $: dollar, ObjC: objc });
+    return answered(`${String(printed)}\n`);
   }
 
   /** What the system does for the script that writes the clipboard as a PNG: it converts a PNG or a TIFF, and fails for anything else. */
@@ -439,7 +466,7 @@ describe("reading the clipboard on macOS", () => {
   /** An `osascript` that answers the three scripts the adapter may run from the pasteboard, or from `reply` where a case sets one; `mkdir` is the real one. */
   function onMac(info: string | Error): Mac {
     const calls: Call[] = [];
-    const board: Board = { info: info instanceof Error ? "" : info, references: [], paths: [] };
+    const board: Board = { info: info instanceof Error ? "" : info, stored: [] };
     const reply: Mac["reply"] = info instanceof Error ? { info } : {};
     const exec = async (command: string, args: string[] = []): Promise<ExecResult> => {
       calls.push({ command, args });
@@ -450,7 +477,7 @@ describe("reading the clipboard on macOS", () => {
       const set = reply[asked];
       if (set !== undefined) return given(set);
       if (asked === "info") return answered(board.info);
-      return asked === "files" ? listing(script, board) : writing(args, board);
+      return asked === "files" ? listing(args, board) : writing(args, board);
     };
     return {
       clipboard: new SystemClipboard({ exec, platform: () => "macos", appHome: () => home, now: () => NOW }),
@@ -484,8 +511,10 @@ describe("reading the clipboard on macOS", () => {
 
   it("returns the path each file Finder copied stands for, though Finder stores file references, and writes no image", async () => {
     const mac = onMac(INFO_FILES);
-    mac.board.references = REFERENCES;
-    mac.board.paths = ["/Users/me/My Docs/a b.pdf", "/Users/me/c.txt"];
+    mac.board.stored = [
+      { url: REFERENCES[0] ?? "", path: "/Users/me/My Docs/a b.pdf" },
+      { url: REFERENCES[1] ?? "", path: "/Users/me/c.txt" },
+    ];
     assert.deepEqual(await mac.clipboard.read(), {
       kind: "files",
       paths: ["/Users/me/My Docs/a b.pdf", "/Users/me/c.txt"],
@@ -502,6 +531,21 @@ describe("reading the clipboard on macOS", () => {
       paths: ["/Users/me/My Docs/a b.pdf", "/Users/me/c d.txt"],
     });
     assert.deepEqual(pasted(), []);
+    assert.equal(wroteImage(mac), false);
+  });
+
+  it("attaches no chip and no picture for a Finder copy whose file is gone, and counts it so the notice shows, though Finder also lists its icon", async () => {
+    const mac = onMac(INFO_FILES_WITH_ICON);
+    mac.board.stored = [{ url: REFERENCES[0] ?? "" }];
+    assert.deepEqual(await mac.clipboard.read(), { kind: "files", paths: [], unlocated: 1 });
+    assert.equal(wroteImage(mac), false, "the file's icon was kept as a picture");
+    assert.deepEqual(pasted(), []);
+  });
+
+  it("keeps the files a Finder copy still has, and counts the ones that are gone", async () => {
+    const mac = onMac(INFO_FILES_WITH_ICON);
+    mac.board.stored = [{ url: REFERENCES[0] ?? "", path: "/Users/me/a.pdf" }, { url: REFERENCES[1] ?? "" }];
+    assert.deepEqual(await mac.clipboard.read(), { kind: "files", paths: ["/Users/me/a.pdf"], unlocated: 1 });
     assert.equal(wroteImage(mac), false);
   });
 

@@ -221,6 +221,29 @@ describe("a paste whose copied files could not all be located", () => {
     await made.composer.pasteWithoutText(T);
     assert.match(made.notices() ?? "", /over 20 MB.*could not be located/);
   });
+
+  it("replaces an unrelated notice still showing, which the paste did not cause, instead of joining it", async () => {
+    const made = setup();
+    made.held.content = { kind: "empty" };
+    await made.composer.pasteWithoutText(T);
+    assert.match(made.notices() ?? "", /nothing to attach/i);
+    made.held.content = { kind: "files", paths: [], unlocated: 1 };
+    await made.composer.pasteWithoutText(T);
+    assert.equal(made.notices(), "A copied file could not be located, so it was not attached");
+  });
+
+  it("goes away with its own timer when it replaced an earlier notice", async () => {
+    const made = setup();
+    made.held.content = { kind: "empty" };
+    await made.composer.pasteWithoutText(T);
+    made.held.content = { kind: "files", paths: [], unlocated: 1 };
+    await made.composer.pasteWithoutText(T);
+    const [earlier, latest] = made.timers;
+    earlier?.action();
+    assert.match(made.notices() ?? "", /could not be located/);
+    latest?.action();
+    assert.equal(made.notices(), undefined);
+  });
 });
 
 describe("a paste with no text that has nothing to attach", () => {

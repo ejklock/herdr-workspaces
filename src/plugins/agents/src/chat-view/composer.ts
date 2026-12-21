@@ -905,11 +905,20 @@ export class Composer {
     });
   }
 
-  /** Adds to the card's note that some copied files had no path that could be found, so none was attached for them. */
-  private noteUnlocated(terminal: string, count: number): void {
+  /**
+   * Says on the card that some copied files had no path that could be found, so none was attached for them. The note
+   * joins the card's notice only when that notice is the refusal this paste's own files drew; an unrelated notice still
+   * showing is replaced.
+   *
+   * @param {string} terminal - The terminal's address.
+   * @param {number} count - How many copied files could not be located.
+   * @param {number} noticeBefore - The card's `noticeId` before the paste attached its files.
+   */
+  private noteUnlocated(terminal: string, count: number, noticeBefore: number): void {
     const entry = this.entry(terminal);
     const note = `${count === 1 ? "A copied file" : `${count} copied files`} could not be located, so ${count === 1 ? "it was" : "they were"} not attached`;
-    this.showNotice(entry, entry.notice === undefined ? note : `${entry.notice}; ${note}`);
+    const refused = entry.noticeId !== noticeBefore && entry.notice !== undefined;
+    this.showNotice(entry, refused ? `${entry.notice}; ${note}` : note);
   }
 
   /** Reads the clipboard and attaches what it holds; the card says why when there is nothing to attach. Never rejects, and never fails the press. */
@@ -918,10 +927,12 @@ export class Composer {
       .read()
       .catch((error: unknown): ClipboardContent => ({ kind: "failed", reason: thrownReason(error) }));
     switch (content.kind) {
-      case "files":
+      case "files": {
+        const noticeBefore = this.entry(terminal).noticeId;
         await this.attach(terminal, content.paths);
-        if (content.unlocated !== undefined) this.noteUnlocated(terminal, content.unlocated);
+        if (content.unlocated !== undefined) this.noteUnlocated(terminal, content.unlocated, noticeBefore);
         return undefined;
+      }
       case "image":
         this.pasted.add(content.path);
         await this.attach(terminal, [content.path]);

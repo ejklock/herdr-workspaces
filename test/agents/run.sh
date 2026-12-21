@@ -59,11 +59,16 @@
 # sub-agents and runs a slow shell command while two of them end, resumes one through SendMessage and runs a second slow command
 # while it ends again, and logs how the parent's transcript holds each notice and where it lies against the slow commands, with the
 # trimmed parent transcript, to $AGENTS_OUT/midcall/proof.log (midcall-proof.sh).
-# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|subagents|handback|midcall|requests|bg|loops|engine>
+# `paste` starts Claude Code on the fake server in a Herdr terminal on a second herdr-core reached as another machine (`hc machine
+# add --via`), with this checkout's chat beside it, puts a PNG and then two files on the X display's clipboard and presses ctrl+v in
+# the chat's field as a person does: it checks a chip per paste, that no key reaches the terminal, that the send delivers the
+# picture to the agent's transcript on the machine and copies the files beside the terminal, and that the picture's file is gone
+# after the send, with shots, to $AGENTS_OUT/paste (paste-proof.sh); it ends "the run found every fact" or names the failed fact.
+# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine>
 set -eu
 case ${1:-} in
-  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|subagents|handback|midcall|requests|bg|loops|engine) mode=$1 ;;
-  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|subagents|handback|midcall|requests|bg|loops|engine>" >&2; exit 2 ;;
+  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine) mode=$1 ;;
+  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine>" >&2; exit 2 ;;
 esac
 DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$DIR/../.." && pwd)
@@ -115,7 +120,7 @@ fi
 # host with the musl target the container runs that fresh build; a host without that target (macOS, or Linux without
 # musl) builds another target, and the container may run an older musl build left in build/agents/helper.
 case $mode in
-  herdr|sidebar|composer|bg)
+  herdr|sidebar|composer|paste|bg)
     sh "$REPO/src/plugins/agents/helper/bin/build" >/dev/null || { echo "run.sh $mode: the reader helper did not build" >&2; exit 1; }
     ;;
 esac
@@ -123,7 +128,7 @@ esac
 # types until the app starts. So the build's bundle is written here, on the host, without the type check, as the release does,
 # for every mode that runs bin/install; the install keeps a build that no source is newer than.
 case $mode in
-  herdr|pane|send|image|effect|host-probe|sidebar|composer|requests|loops|engine)
+  herdr|pane|send|image|effect|host-probe|sidebar|composer|paste|requests|loops|engine)
     (cd "$REPO" && npm run emit --silent --workspace src/plugins/workspaces) || { echo "run.sh $mode: the workspaces plugin did not emit" >&2; exit 1; } ;;
 esac
 rm -rf "$SNAP"; mkdir -p "$SNAP"
@@ -165,6 +170,8 @@ elif [ "$mode" = composer ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/composer-proof.sh || status=$?
 elif [ "$mode" = attach ]; then
   docker exec "$NAME" bash /agents/attach-proof.sh || status=$?
+elif [ "$mode" = paste ]; then
+  docker exec "$NAME" dbus-run-session -- bash /agents/paste-proof.sh || status=$?
 elif [ "$mode" = requests ]; then
   docker exec -e REQUEST_CASES "$NAME" dbus-run-session -- bash /agents/requests-proof.sh || status=$?
 elif [ "$mode" = bg ]; then

@@ -199,7 +199,8 @@ const WRITE_PNG = [
 /**
  * The script that prints the path of each file on the clipboard, one per line, whatever their number. A Finder copy
  * stores a file reference URL (`file:///.file/id=…`), so each URL is read as an NSURL and turned into the file path URL
- * it stands for; an item that is no file URL, or has no path, is skipped.
+ * it stands for; a URL with no path (its file was deleted, or its volume ejected) is printed as it is, so the count of
+ * files that could not be located includes it; an item that is no file URL is skipped.
  */
 const LIST_FILE_URLS = [
   'ObjC.import("AppKit");',
@@ -211,7 +212,7 @@ const LIST_FILE_URLS = [
   "  const url = $.NSURL.URLWithString(text);",
   "  if (url.isNil()) continue;",
   "  const located = url.filePathURL;",
-  "  if (!located.isNil()) paths.push(ObjC.unwrap(located.path));",
+  "  paths.push(ObjC.unwrap(located.isNil() ? text : located.path));",
   "}",
   'paths.join("\\n");',
 ];
