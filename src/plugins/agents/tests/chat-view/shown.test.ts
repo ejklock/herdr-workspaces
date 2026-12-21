@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { localMachines, machineToReach } from "../../src/chat-view/machines.ts";
+import { localMachines, machineToReach } from "@herdr-ade/kernel";
 import { shownTerminalOf, type ShownInput } from "../../src/chat-view/shown.ts";
 import type { TerminalRow } from "../../src/chat-view/state.ts";
 

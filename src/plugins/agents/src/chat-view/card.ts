@@ -9,14 +9,13 @@ import { div, svg } from "gpui-kit";
 import type { Context, Element, Entity, FocusHandle } from "gpui-kit";
 import { Button, Textarea, h_flex, v_flex } from "gpui-base";
 import type { TextareaState } from "gpui-base";
-import { ENTER } from "../look/motion.ts";
-import type { Palette } from "../look/palette.ts";
+import { ENTER, SHELL_DRAFT_THEME_KEY, type Palette } from "@herdr-ade/look";
 import { sizeLabel, type Attachment } from "./attachments.ts";
 import type { MenuKey, MenuRow, MenuView } from "./completion-menu.ts";
 import type { HistoryKey } from "./input-history.ts";
 import type { ListKey } from "./subagent-keys.ts";
 import type { Card, HeldNotice, SendMode } from "./composer.ts";
-import type { ColumnWidth } from "./chat-width.ts";
+import type { ColumnWidth } from "#kernel/options.ts";
 import { promptLine } from "./prompt-line.ts";
 import type { Status } from "./state.ts";
 
@@ -133,8 +132,6 @@ const CARD_RADIUS = 20;
 const CARD_PADDING = 14;
 const BODY_TEXT = 14;
 const LABEL_TEXT = 12;
-/** The theme's red, which the card's border and its status mark take while the draft is a shell command, as Claude Code marks its own. */
-const SHELL_COLOR = "ansi1";
 /** What the status line says while the draft is a shell command. */
 const SHELL_LABEL = "! Shell command";
 const BUTTON_SIZE = 32;
@@ -283,7 +280,7 @@ function statusLine(env: CardEnv): Element {
         .id("chat-card-shell-mark")
         .text_size(LABEL_TEXT)
         .font_semibold()
-        .text_color(palette.get(SHELL_COLOR))
+        .text_color(palette.get(SHELL_DRAFT_THEME_KEY))
         .child(SHELL_LABEL),
     );
   const hint =
@@ -690,7 +687,7 @@ export function drawCard(env: CardEnv): Element {
         .rounded(CARD_RADIUS)
         .bg(palette.get("raised"))
         .border(1)
-        .border_color(palette.get(env.card.shell ? SHELL_COLOR : "border"))
+        .border_color(palette.get(env.card.shell ? SHELL_DRAFT_THEME_KEY : "border"))
         .on_drop(({ paths }, cx) => env.drop(paths, cx))
         .child(statusLine(env))
         .children(note(env))

@@ -5,9 +5,8 @@
 import { div, svg } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { ENTER, PULSE } from "../look/motion.ts";
-import type { Palette } from "../look/palette.ts";
-import type { ColumnWidth } from "./chat-width.ts";
+import { ENTER, STATUS_PULSE, type Palette } from "@herdr-ade/look";
+import type { ColumnWidth } from "#kernel/options.ts";
 import { PILL_BOX, type PillView } from "./running-pill.ts";
 
 const ICON = 18;
@@ -33,7 +32,7 @@ function mark(palette: Palette, kind: keyof typeof COLOR): Element {
       .flex_shrink_0()
       .rounded_full()
       .bg(palette.get("blocked"))
-      .loop("opacity", PULSE);
+      .loop("opacity", STATUS_PULSE);
   return svg("mods/chat-view/check.svg").size(ICON).flex_shrink_0().text_color(palette.get("done"));
 }
 

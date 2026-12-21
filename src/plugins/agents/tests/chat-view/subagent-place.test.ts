@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { subAgentPlace, subAgentViewParts } from "../../src/chat-view/subagent-place.ts";
+import { subAgentPlace, subAgentViewParts } from "../../src/kernel/options.ts";
 
 // Where a chosen sub-agent's conversation shows, from the Workspaces layout's options as Herdr's layoutOptions() resolves
 // them: in the chat, above the input card that still writes to the main agent, or in place of the chat pane, with no

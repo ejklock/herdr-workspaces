@@ -7,9 +7,7 @@
 import { div, svg } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import type { ChangeTint } from "../look/diff-tints.ts";
-import { PULSE } from "../look/motion.ts";
-import type { Palette } from "../look/palette.ts";
+import { STATUS_PULSE, type ChangeTint, type Palette } from "@herdr-ade/look";
 import { clipped, editTints, lineWords, mono, moreLines, showMore, tintOf, type ToolDrawEnv } from "./draw-tools.ts";
 import { shellCallBlock } from "./draw-shell.ts";
 import {
@@ -107,7 +105,7 @@ function callIconOf(env: ToolDrawEnv, row: ToolCallRow): Element {
     .id(`${row.id}-mark`)
     .flex_shrink_0()
     .child(icon(env.palette, callIcon(row.content), color));
-  return row.result === undefined ? mark.loop("opacity", PULSE) : mark;
+  return row.result === undefined ? mark.loop("opacity", STATUS_PULSE) : mark;
 }
 
 /** A call's line: its icon, its name in the app's font, what it acted on cut at the right edge, and a detail at the right. */

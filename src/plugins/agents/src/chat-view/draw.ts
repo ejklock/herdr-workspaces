@@ -12,8 +12,7 @@ import { div, image, svg } from "gpui-kit";
 import type { Context, Element } from "gpui-kit";
 import { Button, TextView, h_flex, v_flex } from "gpui-base";
 import { queuedActions, type QueuedRow } from "./composer.ts";
-import { ENTER, ENTER_RISE, FOLD, PULSE } from "../look/motion.ts";
-import type { Palette } from "../look/palette.ts";
+import { ENTER, ENTER_RISE, FOLD, STATUS_PULSE, TOOL_RAN_THEME_KEY, type Palette } from "@herdr-ade/look";
 import type { ImageReference } from "@herdr-ade/agent-port/conversation.ts";
 import { openBox, openRoom, thumbnailBox, type ImageSize } from "./image-size.ts";
 import { imageKey, type ImageState } from "./images.ts";
@@ -31,14 +30,13 @@ import {
   type WorkedRow,
   type AgentTextRow,
 } from "./rows.ts";
-import { INDENT as RESULT_IMAGE_INDENT, RAN, TOOL_TEXT, drawEdit, drawToolCall } from "./draw-tools.ts";
+import { INDENT as RESULT_IMAGE_INDENT, TOOL_TEXT, drawEdit, drawToolCall } from "./draw-tools.ts";
 import { drawSubAgentRow, type SubAgentEnv } from "./draw-subagents.ts";
 import { drawRequestRow } from "./draw-request-row.ts";
 import { accentBubble, drawCardsEdit, drawCardsToolCall, groupCard } from "./draw-cards.ts";
 import { fenceBlock } from "./draw-shell.ts";
 import { shellFences } from "./shell-syntax.ts";
-import type { ConversationLook } from "./conversation-look.ts";
-import type { ColumnWidth } from "./chat-width.ts";
+import type { ColumnWidth, ConversationLook } from "#kernel/options.ts";
 
 /** The spacing scale every gap and padding takes from. */
 export const SPACE = { hair: 2, tight: 4, small: 8, medium: 12, large: 16, section: 24 } as const;
@@ -441,7 +439,7 @@ function runningDot(env: DrawEnv, id: string): Element {
     .rounded_full()
     .flex_shrink_0()
     .bg(env.palette.get("working"))
-    .loop("opacity", PULSE);
+    .loop("opacity", STATUS_PULSE);
 }
 
 /**
@@ -473,7 +471,7 @@ function toolGroup(env: DrawEnv, row: ToolGroupRow): Element {
     ? runningDot(env, row.id)
     : row.failed
       ? icon(env, "circle-x", "blocked")
-      : icon(env, "check", RAN);
+      : icon(env, "check", TOOL_RAN_THEME_KEY);
   if (env.look === "cards") {
     const title = [
       div()

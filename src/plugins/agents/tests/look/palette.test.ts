@@ -1,7 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { diffTints } from "../../src/look/diff-tints.ts";
-import { Palette } from "../../src/look/palette.ts";
+import { diffTints, Palette } from "@herdr-ade/look";
 
 describe("the palette read from the theme", () => {
   it("returns the theme's color for a name", () => {
@@ -31,17 +30,35 @@ describe("the palette read from the theme", () => {
 
 describe("the colors of a diff's changed lines", () => {
   it("are the terminal's solid red and green on a dark theme, with pale text and the theme's red and green as accent", () => {
-    assert.deepEqual(diffTints({ background: "#0f1218", foreground: "#dfe3ea", ansi1: "#f7768e", ansi2: "#9ece6a" }), {
-      removed: { line: "#380701", word: "#5f0e04", text: "#f9d2d9", accent: "#f7768e" },
-      added: { line: "#0b2700", word: "#194302", text: "#d7f5c9", accent: "#9ece6a" },
+    const { removed, added } = diffTints({
+      background: "#0f1218",
+      foreground: "#dfe3ea",
+      ansi1: "#f7768e",
+      ansi2: "#9ece6a",
     });
+    assert.deepEqual(
+      { removed, added },
+      {
+        removed: { line: "#380701", word: "#5f0e04", text: "#f9d2d9", accent: "#f7768e" },
+        added: { line: "#0b2700", word: "#194302", text: "#d7f5c9", accent: "#9ece6a" },
+      },
+    );
   });
 
   it("are the theme's own red and green at 30% for a line and 35% for a word on a light theme, with its foreground as text", () => {
-    assert.deepEqual(diffTints({ background: "#ffffff", foreground: "#202020", ansi1: "#c0392b", ansi2: "#27ae60" }), {
-      removed: { line: "#c0392b4D", word: "#c0392b59", text: "#202020", accent: "#c0392b" },
-      added: { line: "#27ae604D", word: "#27ae6059", text: "#202020", accent: "#27ae60" },
+    const { removed, added } = diffTints({
+      background: "#ffffff",
+      foreground: "#202020",
+      ansi1: "#c0392b",
+      ansi2: "#27ae60",
     });
+    assert.deepEqual(
+      { removed, added },
+      {
+        removed: { line: "#c0392b4D", word: "#c0392b59", text: "#202020", accent: "#c0392b" },
+        added: { line: "#27ae604D", word: "#27ae6059", text: "#202020", accent: "#27ae60" },
+      },
+    );
   });
 
   it("read a short or translucent hex color by its six digits", () => {

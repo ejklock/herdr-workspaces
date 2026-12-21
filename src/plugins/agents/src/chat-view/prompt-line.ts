@@ -2,6 +2,7 @@
 // in `git:(` and `)`, and the account's email. Pure: it says which parts show for what is known and the name of the
 // theme color each is drawn in; the card draws it. The colors are the theme's terminal colors, so the line follows any
 // light or dark theme.
+import { PROMPT_LINE_THEME_KEYS } from "@herdr-ade/look";
 
 /** A piece of text and the name of the theme color it is drawn in. */
 export type PromptRun = { text: string; color: string };
@@ -16,11 +17,7 @@ export type PromptKnown = {
   email: string | undefined;
 };
 
-const ARROW = "ansi10";
-const FOLDER = "ansi6";
-const GIT = "ansi12";
-const BRANCH = "ansi1";
-const EMAIL = "muted";
+const { arrow: ARROW, folder: FOLDER, git: GIT, branch: BRANCH, email: EMAIL } = PROMPT_LINE_THEME_KEYS;
 
 /**
  * The last segment of a folder's path; a trailing slash is ignored and the root stays a slash.

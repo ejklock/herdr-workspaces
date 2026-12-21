@@ -27,13 +27,13 @@ import {
   window,
   writeTextFile,
 } from "herdr";
-import { ENTER, ENTER_DELAY_MS, ENTER_RISE, PULSE } from "../look/motion.ts";
-import { Palette } from "../look/palette.ts";
+import { ENTER, ENTER_DELAY_MS, ENTER_RISE, Palette, STATUS_PULSE } from "@herdr-ade/look";
+import { localMachines } from "@herdr-ade/kernel";
 import { createHelperRunners, type HelperRunners } from "../helper/runner.ts";
 import type { ImageReference, SubAgent, Turn } from "@herdr-ade/agent-port/conversation.ts";
 import type { AgentRequest, RequestAnswer } from "@herdr-ade/agent-port/request.ts";
 import { backCommand } from "../chat/pane-swap.ts";
-import { adapterChooser, promptReaderFor, requestAdapterFor } from "./adapters.ts";
+import { adapterChooser, promptReaderFor, requestAdapterFor } from "#adapters/registry.ts";
 import { Arrivals } from "./arrivals.ts";
 import { fileSize } from "./attachments.ts";
 import {
@@ -59,7 +59,16 @@ import {
 import { CompletionMenu, type MenuKey, type MenuPress, type ReadTicket } from "./completion-menu.ts";
 import { fieldPlaceholder, SharedComposer, type Composer, type QueuedRow, type SendMode } from "./composer.ts";
 import { drawPending, drawQueued, drawTurn, SPACE, type DrawEnv, type ImageEnv } from "./draw.ts";
-import { chatWidth, columnWidth, MEDIUM_COLUMN, type ColumnWidth } from "./chat-width.ts";
+import {
+  chatWidth,
+  columnWidth,
+  conversationLook,
+  MEDIUM_COLUMN,
+  subAgentPlace,
+  subAgentViewParts,
+  toolCallsShown,
+  type ColumnWidth,
+} from "#kernel/options.ts";
 import {
   drawPromptCard,
   drawSubAgentFoot,
@@ -68,13 +77,9 @@ import {
   drawWorkingFooter,
   type SubAgentEnv,
 } from "./draw-subagents.ts";
-import { subAgentPlace, subAgentViewParts } from "./subagent-place.ts";
-import { toolCallsShown } from "./tool-calls.ts";
-import { conversationLook } from "./conversation-look.ts";
 import { cleanImageCache, ImageStore, imageKey, type ImageSource } from "./images.ts";
 import { LaterActions, startLooking, type LookTask, type Observed } from "./looks.ts";
 import { isHostCopy } from "./host.ts";
-import { localMachines } from "./machines.ts";
 import { sessionKey, type PendingMessage, type Shown } from "./pending.ts";
 import { ConversationRows, Disclosure } from "./rows.ts";
 import { ScrollFollow } from "./scroll.ts";
@@ -1947,7 +1952,7 @@ export default class ChatView extends View {
   /** A working agent's dot pulses; any other status holds still. */
   private statusDot(status: Status, palette: Palette): Element {
     const dot = div().id(`chat-status-${status}`).size(DOT).rounded_full().bg(palette.get(status));
-    return status === "working" ? dot.loop("opacity", PULSE) : dot;
+    return status === "working" ? dot.loop("opacity", STATUS_PULSE) : dot;
   }
 
   /**

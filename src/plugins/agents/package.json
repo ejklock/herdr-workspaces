@@ -12,7 +12,7 @@
     "#effect/*": "./src/effect/*",
     "#follow/*": "./src/follow/*",
     "#helper/*": "./src/helper/*",
-    "#look/*": "./src/look/*",
+    "#kernel/*": "./src/kernel/*",
     "#mods/*": "./src/mods/*",
     "#pane-header/*": "./src/pane-header/*",
     "#reader/*": "./src/reader/*",
@@ -31,7 +31,9 @@
   "dependencies": {
     "@herdr-ade/agent-claude-code": "*",
     "@herdr-ade/agent-pi": "*",
-    "@herdr-ade/agent-port": "*"
+    "@herdr-ade/agent-port": "*",
+    "@herdr-ade/kernel": "*",
+    "@herdr-ade/look": "*"
   },
   "devDependencies": {
     "@exodus/bytes": "1.16.0",

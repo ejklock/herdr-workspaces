@@ -6,10 +6,9 @@ import { div, svg } from "gpui-kit";
 import type { Context, Element, FocusHandle } from "gpui-kit";
 import { Button, Textarea, h_flex, v_flex } from "gpui-base";
 import type { TextareaState } from "gpui-base";
-import { ENTER } from "../look/motion.ts";
-import type { Palette } from "../look/palette.ts";
+import { ENTER, type Palette } from "@herdr-ade/look";
 import type { AgentRequest, RequestOption } from "@herdr-ade/agent-port/request.ts";
-import type { ColumnWidth } from "./chat-width.ts";
+import type { ColumnWidth } from "#kernel/options.ts";
 import {
   CARD_KEYS,
   OWN_FIELD_CONTEXT,

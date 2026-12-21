@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hasChatAdapter } from "../../src/adapters/chat-programs.ts";
-import { adapterChooser, promptReaderFor, requestAdapterFor } from "../../src/chat-view/adapters.ts";
+import { adapterChooser, harnessFor, promptReaderFor, requestAdapterFor } from "../../src/adapters/registry.ts";
 import { claudeCodeRequestKeys, readClaudeCodeRequest } from "@herdr-ade/agent-claude-code";
 import type { HelperRun, HelperRunner, HelperRunners, HelperTarget } from "../../src/helper/runner.ts";
 import type { Exec } from "../../src/reader/read.ts";
@@ -187,5 +187,66 @@ describe("the request reading the chat view chooses", () => {
     assert.deepEqual(requestAdapterFor("claude"), { read: readClaudeCodeRequest, keys: claudeCodeRequestKeys });
     for (const key of ["", "shell", "pi", "opencode", "__proto__", "toString"])
       assert.equal(requestAdapterFor(key), undefined, key);
+  });
+});
+
+describe("the registry's adapter object per harness", () => {
+  const runners = fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners;
+
+  it("holds Claude Code's adapter under the program key Herdr detects, with a chat to offer (Proves: the five lookups for Claude Code)", () => {
+    const adapter = harnessFor("claude");
+    assert.notEqual(adapter, undefined);
+    assert.equal(adapter?.programKey, "claude");
+    assert.deepEqual(adapter?.newConversation().turns(), []);
+    assert.notEqual(adapter?.chat, undefined);
+    assert.equal(hasChatAdapter("claude"), true);
+    assert.notEqual(promptReaderFor("claude"), undefined);
+    assert.notEqual(requestAdapterFor("claude"), undefined);
+    assert.notEqual(adapterChooser(runners, clock, noExec)("claude"), undefined);
+  });
+
+  it("holds Pi's adapter, which reads a conversation but offers the chat no prompt, request or session yet (Proves: the five lookups for Pi)", () => {
+    const adapter = harnessFor("pi");
+    assert.notEqual(adapter, undefined);
+    assert.equal(adapter?.programKey, "pi");
+    assert.deepEqual(adapter?.newConversation().turns(), []);
+    assert.equal(adapter?.chat, undefined);
+    assert.equal(hasChatAdapter("pi"), false);
+    assert.equal(promptReaderFor("pi"), undefined);
+    assert.equal(requestAdapterFor("pi"), undefined);
+    assert.equal(adapterChooser(runners, clock, noExec)("pi"), undefined);
+  });
+
+  it("answers every lookup with nothing for a harness it does not hold, whatever the key (Proves: the five lookups for an unknown harness)", () => {
+    for (const key of ["", "shell", "opencode", "program", "Claude", "__proto__", "toString", "constructor"]) {
+      assert.equal(harnessFor(key), undefined, key);
+      assert.equal(hasChatAdapter(key), false, key);
+      assert.equal(promptReaderFor(key), undefined, key);
+      assert.equal(requestAdapterFor(key), undefined, key);
+      assert.equal(adapterChooser(runners, clock, noExec)(key), undefined, key);
+    }
+  });
+
+  it("gives one binder to every call of the chooser it returned, and a new one to each chooser (Proves: one binder per chooser)", async () => {
+    const answer = (): HelperRun => ({
+      kind: "ran",
+      code: 0,
+      stdout: `${SESSION}\n${TRANSCRIPT}\n`,
+      stderr: "",
+    });
+    const { runners: counted, runs } = fakeRunners(answer);
+    const choose = adapterChooser(counted, clock, noExec);
+    const terminal = {
+      terminal: "t3",
+      machine: null,
+      local: true,
+      foreground: { pid: 4242, name: "claude", argv: ["claude"] },
+      turn: 1,
+    };
+    await choose("claude")?.bind(terminal);
+    await choose("claude")?.bind(terminal);
+    assert.equal(runs.length, 1);
+    await adapterChooser(counted, clock, noExec)("claude")?.bind(terminal);
+    assert.equal(runs.length, 2);
   });
 });

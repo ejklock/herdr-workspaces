@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { toolCallsShown } from "../../src/chat-view/tool-calls.ts";
+import { toolCallsShown } from "../../src/kernel/options.ts";
 
 // How the chat shows its tool calls, read from the Workspaces layout's "tool_calls" option.
 

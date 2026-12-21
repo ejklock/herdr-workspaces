@@ -3,14 +3,19 @@
 // wrapped, over a "… +N lines" that shows the rest once pressed. A read is its file name after its muted folder, a
 // search its pattern, each with its detail at the right. A change to a file is its "Update <folder>/<file> +A −R" line
 // over its diff: one gutter of line numbers (the old file's for a kept or removed line, the new file's for an added
-// one), the - or + mark, the lines and their changed words on the colors of look/diff-tints.ts. A line cut at the right
+// one), the - or + mark, the lines and their changed words on the colors of the look package's `diffTints`. A line cut at the right
 // edge ends in "…".
 import { div } from "gpui-kit";
 import type { Context, Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { diffTints, type ChangeTint, type DiffTints } from "../look/diff-tints.ts";
-import { PULSE } from "../look/motion.ts";
-import type { Palette } from "../look/palette.ts";
+import {
+  diffTints,
+  STATUS_PULSE,
+  TOOL_RAN_THEME_KEY,
+  type ChangeTint,
+  type DiffTints,
+  type Palette,
+} from "@herdr-ade/look";
 import { shellCallBlock } from "./draw-shell.ts";
 import {
   callResultLines,
@@ -65,19 +70,16 @@ export const clipped = (env: ToolDrawEnv, text: string, color = "foreground"): E
 /** "+N lines", the count after the "…" of something cut. */
 export const moreLines = (count: number): string => `+${count} ${count === 1 ? "line" : "lines"}`;
 
-/** The theme's terminal green (ANSI 2), which the agent's terminal gives the mark of a call that ran. */
-export const RAN = "ansi2";
-
 /** The ⏺ before a tool's name: the theme's terminal green, its blocked color for a failure, pulsing while the call runs. */
 function mark(env: ToolDrawEnv, id: string, result: ToolResultRow | undefined): Element {
-  const color = result === undefined ? "working" : result.failed ? "blocked" : RAN;
+  const color = result === undefined ? "working" : result.failed ? "blocked" : TOOL_RAN_THEME_KEY;
   const dot = div()
     .id(`${id}-mark`)
     .flex_shrink_0()
     .text_size(LINE_TEXT)
     .text_color(env.palette.get(color))
     .child(MARK);
-  return result === undefined ? dot.loop("opacity", PULSE) : dot;
+  return result === undefined ? dot.loop("opacity", STATUS_PULSE) : dot;
 }
 
 /** The ⏺ line of a call: its name in bold, what it acted on, cut at the right edge, and a detail at the right. */

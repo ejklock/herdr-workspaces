@@ -18,7 +18,7 @@ import type {
   Turn,
   TurnItem,
 } from "@herdr-ade/agent-port/conversation.ts";
-import type { ToolCallsShown } from "./tool-calls.ts";
+import type { ToolCallsShown } from "#kernel/options.ts";
 import { changedWords, type Segment } from "./word-diff.ts";
 
 /** What the person wrote: a bubble with the text and each image attached, in the order attached. */

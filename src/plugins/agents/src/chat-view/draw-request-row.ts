@@ -5,9 +5,8 @@
 import { div, svg } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import type { Palette } from "../look/palette.ts";
+import { TOOL_RAN_THEME_KEY, type Palette } from "@herdr-ade/look";
 import type { RequestRow } from "./rows.ts";
-import { RAN } from "./draw-tools.ts";
 
 const ROW_RADIUS = 12;
 const TITLE_TEXT = 13;
@@ -23,7 +22,7 @@ const ICONS: Readonly<Record<RequestRow["request"], string>> = {
 /** The icon's color: the needs-you color while it waits, the ran color once answered or approved, muted otherwise. */
 function tone(row: RequestRow): string {
   if (row.state === "waiting") return "blocked";
-  return row.state === "answered" || row.state === "approved" ? RAN : "muted";
+  return row.state === "answered" || row.state === "approved" ? TOOL_RAN_THEME_KEY : "muted";
 }
 
 /** One question's line: its name, muted, and its answer; "Skipped" in the faint color. */

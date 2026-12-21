@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { chatWidth, columnWidth } from "../../src/chat-view/chat-width.ts";
+import { chatWidth, columnWidth } from "../../src/kernel/options.ts";
 
 // How wide the chat draws its conversation and its card, from the Workspaces layout's options as Herdr's layoutOptions()
 // resolves them: the person's choice in Settings > Look, else the layout's default.

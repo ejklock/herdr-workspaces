@@ -1,12 +1,12 @@
-// The programs the chat has an adapter for, by their key in Herdr's program table. The chat view picks its adapter by
-// this key (`chat-view/adapters.ts`), and the chat toggle offers the chat button in a pane's header only on a terminal
-// whose program is one of them. A new agent joins the list below, and the type checker then asks for its adapter in
-// every table of `chat-view/adapters.ts`.
-
+// The programs the chat has an adapter for, by their key in Herdr's program table. The registry (`registry.ts`) picks
+// its adapter by this key, and the chat toggle offers the chat button in a pane's header only on a terminal whose
+// program is one of them. The list stands apart from the registry because the toggle's mod reads only the list: the
+// registry holds each harness's whole adapter, which the toggle's bundle must not carry. A new agent joins the list
+// below, and the type checker then asks for its chat support in the registry.
 /** The key of Claude Code in Herdr's program table. */
 export const CLAUDE_CODE_KEY = "claude";
 
-/** Every program the chat has an adapter for; `chat-view/adapters.ts` keys its tables by this list's type. */
+/** Every program the chat has an adapter for; the registry keys its chat support by this list's type. */
 export const CHAT_PROGRAM_KEYS = [CLAUDE_CODE_KEY] as const;
 
 /** The key of a program the chat has an adapter for. */

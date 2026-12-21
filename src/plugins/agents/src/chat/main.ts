@@ -8,12 +8,12 @@
 import { View, div } from "gpui-kit";
 import type { Context, AsyncContext, Element } from "gpui-kit";
 import { focused, keys, nextCommand, notify, panes, run, setShared, shared } from "herdr";
-import { hasChatAdapter } from "../adapters/chat-programs.ts";
+import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
+import { hasChatAdapter } from "#adapters/chat-programs.ts";
 import { PANE_BUTTONS_SHARED, paneButtons } from "./pane-buttons.ts";
 import {
   anchorOf,
   backTerminalOf,
-  CHAT_PANES_SHARED,
   chatsFromText,
   chatsToText,
   decide,

@@ -1,5 +1,5 @@
 // Which terminal the chat shows and what the session needs to know about it, read from Herdr's lists.
-import { machineToReach } from "./machines.ts";
+import { machineToReach } from "@herdr-ade/kernel";
 import type { ShownTerminal } from "./session.ts";
 import { programOf, type TerminalRow } from "./state.ts";
 

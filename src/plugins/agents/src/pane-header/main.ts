@@ -43,10 +43,10 @@ type LayoutNode = {
 function paneFrame(node: LayoutNode | null | undefined): PaneFrame | null {
   if (!node || node.hidden) return null;
   if (node.content?.tab && node.content.pane) return node.content.pane;
-  let children = node.children ?? [];
+  let children: (LayoutNode | undefined)[] = node.children ?? [];
   if (node.type === "stack") {
-    const visible = children.filter((child) => !child.hidden);
-    children = [visible.find((child) => child.id === node.active) ?? visible[0]] as LayoutNode[];
+    const visible = (node.children ?? []).filter((child) => !child.hidden);
+    children = [visible.find((child) => child.id === node.active) ?? visible[0]];
   }
   for (const child of children) {
     const frame = paneFrame(child);

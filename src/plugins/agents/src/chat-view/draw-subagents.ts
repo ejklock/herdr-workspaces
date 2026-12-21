@@ -12,11 +12,9 @@
 import { div, svg } from "gpui-kit";
 import type { Context, Element, Entity } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
-import { PULSE } from "../look/motion.ts";
-import type { Palette } from "../look/palette.ts";
-import type { ColumnWidth } from "./chat-width.ts";
+import { STATUS_PULSE, SUB_AGENT_STATE_THEME_KEYS, type Palette } from "@herdr-ade/look";
+import type { ColumnWidth, ConversationLook } from "#kernel/options.ts";
 import { MAIN_ENTRY } from "./subagent-keys.ts";
-import type { ConversationLook } from "./conversation-look.ts";
 import type { SubAgent, SubAgentState } from "@herdr-ade/agent-port/conversation.ts";
 import type { SubAgentRow } from "./rows.ts";
 import { callLabel, firstLine, statsOf } from "./subagent-lines.ts";
@@ -61,8 +59,6 @@ export type SubAgentEnv = {
 /** What a sub-agent's drawing needs of it: a row in the conversation and an entry of the list hold the same. */
 type Shown = Pick<SubAgent, "callId" | "agentType" | "task" | "state" | "toolUses" | "durationMs" | "summary">;
 
-const STATE_COLOR: Readonly<Record<SubAgentState, string>> = { running: "working", done: "ansi2", failed: "blocked" };
-
 function text(env: SubAgentEnv, value: string | Entity, color: string, size = LABEL_TEXT): Element {
   return div().text_size(size).text_color(env.palette.get(color)).whitespace_nowrap().min_w(0).truncate().child(value);
 }
@@ -79,9 +75,9 @@ const flat = (env: SubAgentEnv): boolean => env.look === "terminal";
 function dot(env: SubAgentEnv, id: string, state: SubAgentState, hollow = false): Element {
   const base = div().id(id).size(DOT).flex_shrink_0().rounded_full();
   const mark = hollow
-    ? base.border(1).border_color(env.palette.get(STATE_COLOR[state]))
-    : base.bg(env.palette.get(STATE_COLOR[state]));
-  return state === "running" ? mark.loop("opacity", PULSE) : mark;
+    ? base.border(1).border_color(env.palette.get(SUB_AGENT_STATE_THEME_KEYS[state]))
+    : base.bg(env.palette.get(SUB_AGENT_STATE_THEME_KEYS[state]));
+  return state === "running" ? mark.loop("opacity", STATUS_PULSE) : mark;
 }
 
 /** A spinner while the sub-agent runs, a check once it is done, an x when it failed. */
@@ -96,7 +92,7 @@ function stateIcon(env: SubAgentEnv, id: string, state: SubAgentState): Element 
   return svg(`mods/chat-view/${state === "done" ? "check" : "circle-x"}.svg`)
     .size(ICON)
     .flex_shrink_0()
-    .text_color(env.palette.get(STATE_COLOR[state]));
+    .text_color(env.palette.get(SUB_AGENT_STATE_THEME_KEYS[state]));
 }
 
 /**
@@ -147,7 +143,7 @@ function underLine(env: SubAgentEnv, id: string, agent: Shown, live: SubAgentLiv
             .flex_shrink_0()
             .rounded_full()
             .bg(env.palette.get("working"))
-            .loop("opacity", PULSE),
+            .loop("opacity", STATUS_PULSE),
         )
         .child(code(env, callLabel(current), "muted")),
     ];

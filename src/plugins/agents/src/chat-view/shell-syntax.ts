@@ -3,7 +3,7 @@
 // command as written; its lines broken before each top-level &&, ||, | and ; when a line does not fit the block; the
 // agent's Markdown cut around its shell fences; and a syntax color lightened until it reads on the black. Pure: the
 // view draws what this answers.
-import type { Color } from "../look/palette.ts";
+import type { Color } from "@herdr-ade/look";
 
 /** What a run of a shell command is, which picks its color. */
 export type ShellTokenKind =

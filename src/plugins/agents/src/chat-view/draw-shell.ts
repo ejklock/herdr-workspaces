@@ -6,7 +6,14 @@
 import { div, svg } from "gpui-kit";
 import type { Context, Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import type { Color, Palette } from "../look/palette.ts";
+import {
+  SHELL_BLACK,
+  SHELL_DIM_BASE,
+  SHELL_TEXT,
+  SHELL_TOKEN_THEME_KEYS,
+  type Color,
+  type Palette,
+} from "@herdr-ade/look";
 import { commandOutputLines, type CallContent, type Disclosure, type ToolCallRow } from "./rows.ts";
 import {
   consoleLines,
@@ -17,24 +24,11 @@ import {
   type ShellTokenKind,
 } from "./shell-syntax.ts";
 
-/** The block's black: a terminal's own, the same in light and dark themes. */
-export const SHELL_BLACK: Color = "#0c0c0c";
-/** The block's text: a terminal's light gray. */
-export const SHELL_TEXT: Color = "#e4e4e4";
 /** The prompt, the comments and the "…": the text at half strength. */
-const SHELL_DIM: Color = legibleOn(SHELL_BLACK, "#787878");
+const SHELL_DIM: Color = legibleOn(SHELL_BLACK, SHELL_DIM_BASE);
 
 /** The theme's color each kind of token takes; a kind left out is drawn in the block's text color. */
-const SYNTAX: Partial<Record<ShellTokenKind, string>> = {
-  command: "ansi10",
-  flag: "ansi14",
-  string: "ansi11",
-  heredoc: "ansi11",
-  variable: "ansi13",
-  substitution: "ansi13",
-  operator: "ansi12",
-  symbol: "ansi12",
-};
+const SYNTAX: Partial<Record<ShellTokenKind, string>> = SHELL_TOKEN_THEME_KEYS;
 
 const CODE_TEXT = 12;
 /** A character's width in the code font, as a share of its size. */
