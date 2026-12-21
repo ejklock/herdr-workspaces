@@ -2,6 +2,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import type { Context, AsyncContext, Element } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
+import { themeHexColors, type Color } from "@herdr-ade/look";
 import { runHost, hostExec } from "#adapters/host.ts";
 import { iconId } from "./icons.ts";
 import iconTable from "./icon-table.ts";
@@ -17,13 +18,9 @@ import {
   type TreeClaims,
 } from "./tree.ts";
 
-type Hex = `#${string}`;
-type Colors = Record<string, Hex>;
+type Colors = Record<string, Color>;
 
-const colorsOf = (t: Record<string, string>): Colors =>
-  Object.fromEntries(Object.entries(t).map(([name, v]) => [name, v.startsWith("#") ? (v as Hex) : "#808080"]));
-
-const markColor = (mark: string | undefined, t: Colors): Hex =>
+const markColor = (mark: string | undefined, t: Colors): Color =>
   mark === "A" ? t["ansi2"]! : mark === "D" || mark === "U" ? t["ansi1"]! : t["blocked"]!;
 
 /**
@@ -283,7 +280,7 @@ export default class Files extends View {
 
   override render(cx: Context): Element {
     if (this.key() !== this.context) this.refresh(cx);
-    const t = colorsOf(runHost({ verb: "theme" }));
+    const t = themeHexColors(runHost({ verb: "theme" }));
     this.dark = Boolean(runHost({ verb: "settings" })["dark"]);
     return v_flex()
       .id("files")

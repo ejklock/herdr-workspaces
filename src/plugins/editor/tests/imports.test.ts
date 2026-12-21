@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, posix, relative, sep } from "node:path";
 
-// The import rules the repository's dependency cruiser (`npm run arch`) does not report for the editor: where the host's
-// modules may be imported from, where `buffer` may, and which arms own a vendored file. The cruiser reports the rest: the
-// shared kernel and the adapters importing no kit, a kernel file importing Herdr, and a file reaching another folder
-// through a relative path.
+// The import rules the repository's dependency cruiser (`npm run arch`) does not report for the editor: an editor kernel
+// file importing only kernel siblings and the shared kernel, a file in a folder this test does not know, a mod entry
+// importing only through the `#` imports map, where the host's modules may be imported from, where `buffer` may, and
+// which arms own a vendored file. The cruiser reports the rest: the shared kernel and the adapters importing no kit, a
+// kernel file importing Herdr, and a file reaching another folder through a relative path. Imports between the
+// editor's own folders through a `#` alias are guarded by neither.
 
 type Source = { path: string; text: string };
 
@@ -24,6 +26,24 @@ const ROW_DRAWING_FOLDER = "list/sections/";
 
 // The folders that may import "herdr": the adapters run every host command, and a mod entry is where the host starts the code.
 const HERDR_FOLDERS: ReadonlySet<string> = new Set(["adapters", "mods"]);
+
+// Every folder under `src` the rules know; a file in any other folder is a violation until it is added on purpose.
+const KNOWN_FOLDERS: ReadonlySet<string> = new Set([
+  "adapters",
+  "changes",
+  "editor",
+  "files",
+  "format",
+  "kernel",
+  "list",
+  "mods",
+  "search",
+  "ui",
+  "vendor",
+]);
+
+// The shared kernel package, the one module outside the editor's own kernel folder that a kernel file imports.
+const SHARED_KERNEL = "@herdr-ade/kernel";
 
 // The folders that decode bytes with the host's `buffer`: search reads rg's output, the editor an image fetched from another machine.
 const BUFFER_FOLDERS: ReadonlySet<string> = new Set(["search", "editor"]);
@@ -122,9 +142,33 @@ function vendorBreach(path: string, target: string | undefined): string | undefi
 }
 
 /**
+ * The rule an import breaks in the editor's kernel folder, if any: a kernel file imports only its kernel siblings,
+ * through a relative path or `#kernel`, and the shared kernel package.
+ *
+ * @param {string | undefined} target - The resolved target inside the plugin, undefined for a bare module.
+ * @param {string} specifier - The module specifier it imports.
+ * @returns {string | undefined} What is wrong with the import, or undefined when it is allowed.
+ */
+function kernelBreach(target: string | undefined, specifier: string): string | undefined {
+  const inside = target !== undefined && folderOf(target) === "kernel";
+  return inside || specifier === SHARED_KERNEL ? undefined : "is outside the kernel";
+}
+
+/**
+ * The rule an import breaks in a mod entry, if any: an entry imports only through the package's `#` imports map,
+ * and the host's `herdr`.
+ *
+ * @param {string} specifier - The module specifier it imports.
+ * @returns {string | undefined} What is wrong with the import, or undefined when it is allowed.
+ */
+function entryBreach(specifier: string): string | undefined {
+  return specifier.startsWith("#") || specifier === "herdr" ? undefined : "is outside the imports map";
+}
+
+/**
  * The rule a single import breaks, if any.
  *
- * @param {string} path - The importing file, relative to `src`.
+ * @param {string} path - The importing file, relative to `src`, in a known folder.
  * @param {string} specifier - The module specifier it imports.
  * @returns {string | undefined} What is wrong with the import, or undefined when it is allowed.
  */
@@ -132,6 +176,8 @@ function breach(path: string, specifier: string): string | undefined {
   const host = hostBreach(path, specifier);
   if (host !== undefined) return host;
   const target = targetOf(path, specifier);
+  if (folderOf(path) === "kernel") return kernelBreach(target, specifier);
+  if (folderOf(path) === "mods") return entryBreach(specifier);
   if (folderOf(path) === "vendor") return vendorBreach(path, target);
   const owners = target === undefined ? undefined : VENDOR_OWNERS[target];
   return owners !== undefined && !owners.includes(folderOf(path)) ? "is vendor code another arm owns" : undefined;
@@ -144,12 +190,13 @@ function breach(path: string, specifier: string): string | undefined {
  * @returns {string[]} One message per violation, naming the file and the offending specifier.
  */
 function importViolations(sources: Source[]): string[] {
-  return sources.flatMap(({ path, text }) =>
-    specifiersOf(text).flatMap((specifier) => {
+  return sources.flatMap(({ path, text }) => {
+    if (!KNOWN_FOLDERS.has(folderOf(path))) return [`${path}: is in a folder the import rule does not know`];
+    return specifiersOf(text).flatMap((specifier) => {
       const broken = breach(path, specifier);
       return broken === undefined ? [] : [`${path}: "${specifier}" ${broken}`];
-    }),
-  );
+    });
+  });
 }
 
 const violations = (path: string, text: string) => importViolations([{ path, text }]);
@@ -244,6 +291,70 @@ describe("import rules the cruiser does not report", () => {
     assert.deepEqual(violations("vendor/highlight.d.ts", 'import type { A } from "../changes/pane.ts";'), [
       'vendor/highlight.d.ts: "../changes/pane.ts" is outside the vendor code',
     ]);
+  });
+
+  it("flags a kernel file importing anything but a kernel sibling or the shared kernel", () => {
+    const outside = (specifier: string) => [`kernel/x.ts: "${specifier}" is outside the kernel`];
+    assert.deepEqual(violations("kernel/x.ts", 'import { a } from "#list/ops.ts";'), outside("#list/ops.ts"));
+    assert.deepEqual(violations("kernel/x.ts", 'import { a } from "node:fs";'), outside("node:fs"));
+    assert.deepEqual(violations("kernel/x.ts", 'import { a } from "../list/ops.ts";'), outside("../list/ops.ts"));
+    assert.deepEqual(violations("kernel/x.ts", 'import { a } from "@herdr-ade/kernel/exec";'), [
+      'kernel/x.ts: "@herdr-ade/kernel/exec" is outside the kernel',
+    ]);
+    assert.deepEqual(violations("kernel/x.ts", 'import { a } from "@herdr-ade/look";'), [
+      'kernel/x.ts: "@herdr-ade/look" is outside the kernel',
+    ]);
+  });
+
+  it("lets a kernel file import a sibling, a #kernel alias and the shared kernel", () => {
+    assert.deepEqual(violations("kernel/git.ts", 'import type { Exec } from "./view-targets.ts";'), []);
+    assert.deepEqual(violations("kernel/git.ts", 'import type { Exec } from "#kernel/view-targets.ts";'), []);
+    assert.deepEqual(violations("kernel/git.ts", 'import type { Exec } from "@herdr-ade/kernel";'), []);
+  });
+
+  it("flags a file in a folder the rule does not know, with or without imports", () => {
+    const unknown = (path: string) => [`${path}: is in a folder the import rule does not know`];
+    assert.deepEqual(
+      violations("browser/planted.ts", 'import { a } from "../kernel/git.ts";'),
+      unknown("browser/planted.ts"),
+    );
+    assert.deepEqual(violations("browser/planted.ts", "export const a = 1;"), unknown("browser/planted.ts"));
+    assert.deepEqual(violations("util.ts", "export const a = 1;"), unknown("util.ts"));
+  });
+
+  it("lets every folder the editor has hold files", () => {
+    for (const folder of [
+      "adapters",
+      "changes",
+      "editor",
+      "files",
+      "format",
+      "kernel",
+      "list",
+      "mods",
+      "search",
+      "vendor",
+    ])
+      assert.deepEqual(violations(`${folder}/x.ts`, "export const a = 1;"), [], folder);
+  });
+
+  it("lets a file under the programs' ui folder with no imports pass the unknown-folder rule", () => {
+    assert.deepEqual(violations("ui/diff-pane/model.ts", "export const a = 1;"), []);
+  });
+
+  it("flags a mod entry importing outside the imports map", () => {
+    const outside = (specifier: string) => [`mods/editor/planted.ts: "${specifier}" is outside the imports map`];
+    assert.deepEqual(violations("mods/editor/planted.ts", 'import { a } from "node:fs";'), outside("node:fs"));
+    assert.deepEqual(
+      violations("mods/editor/planted.ts", 'export { default } from "../../editor/main.ts";'),
+      outside("../../editor/main.ts"),
+    );
+    assert.deepEqual(violations("mods/editor/planted.ts", 'import { a } from "lodash";'), outside("lodash"));
+  });
+
+  it("lets a mod entry import through a # alias and the host's herdr", () => {
+    assert.deepEqual(violations("mods/editor/main.ts", 'export { default } from "#editor/main.ts";'), []);
+    assert.deepEqual(violations("mods/editor/main.ts", 'import { a } from "herdr";'), []);
   });
 
   it("ignores specifiers in comments and in strings that are not imports", () => {

@@ -9,6 +9,7 @@ import { runHost, hostExec, hostReadTextFile, hostWriteTextFile } from "#adapter
 import { diffTarget, nextTargets, paneProps, renamedKey } from "../kernel/diff-pane.ts";
 import type { FileToShow } from "../kernel/diff-pane.ts";
 import { localMachines, machineToReach } from "@herdr-ade/kernel";
+import { themeHexColors, type Color } from "@herdr-ade/look";
 import { UNSAVED_KEY } from "../kernel/unsaved.ts";
 import { TARGETS_KEY, EARLIER_TARGETS_KEY, type ReplaceQuery } from "../kernel/view-targets.ts";
 import {
@@ -38,14 +39,10 @@ import {
 import { resolvePathsThroughExec } from "./resolve-paths.ts";
 import { POLL_INTERVAL_MS, SearchRun, isRunning } from "./run.ts";
 
-type Hex = `#${string}`;
-type Colors = Record<string, Hex>;
-
-const colorsOf = (t: Record<string, string>): Colors =>
-  Object.fromEntries(Object.entries(t).map(([name, v]) => [name, v.startsWith("#") ? (v as Hex) : "#808080"]));
+type Colors = Record<string, Color>;
 
 /** The arrow of a fold: a Lucide icon of this mod's folder, right while folded and down while open, drawn in `color`. */
-const foldArrow = (folded: boolean, color: Hex): Element =>
+const foldArrow = (folded: boolean, color: Color): Element =>
   svg(`mods/editor-search/chevron-${folded ? "right" : "down"}.svg`)
     .size(12)
     .flex_none()
@@ -629,7 +626,7 @@ export default class Search extends View {
       // A render cannot notify, so the new search starts from a timer.
       if (requestOf(this.inputs()) !== undefined) cx.timer.after(0, (timerCx) => this.search(timerCx));
     }
-    const t = colorsOf(runHost({ verb: "theme" }));
+    const t = themeHexColors(runHost({ verb: "theme" }));
     const rows = this.rowsCache.rows(this.outcome, this.searched?.root ?? "", this.collapsed);
     const totals = this.rowsCache.totals();
     const selectedKind = this.selectedKey !== undefined ? this.rowsCache.rowKind(this.selectedKey) : undefined;

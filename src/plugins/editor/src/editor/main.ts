@@ -31,9 +31,9 @@ import { fetchRemoteImage } from "./remote-image.ts";
 import { createDiagramRenderer, diagramLabel, diagramNames, type DiagramResult } from "./mermaid.ts";
 import { routePane, isLocalPane, localMachines, machineToReach, type Claims } from "./routing.ts";
 import { UNSAVED_KEY, nextUnsaved, type UnsavedEntry } from "../kernel/unsaved.ts";
+import { diagramColors, themeHex } from "@herdr-ade/look";
 
 type Colors = Record<string, string>;
-type Hex = `#${string}`;
 type DiagramState = { kind: "pending" } | DiagramResult;
 type DiagramJob = { key: string; source: string; palette: Colors; fontFamily: string };
 /** A diagram's viewer: where its picture is, how big it is, and the box that shows it. */
@@ -52,16 +52,6 @@ type ViewerTarget = { index: number; path: string; source: string; label: string
 const PREVIEW_MAX_HEIGHT = 480;
 const PREVIEW_MIN_HEIGHT = 48;
 const FULL_SCREEN_SHARE = 0.8;
-
-const hex = (t: Colors, name: string): Hex => {
-  const v = t[name];
-  return v?.startsWith("#") ? (v as Hex) : "#808080";
-};
-
-/** The theme colors a diagram is drawn with; only these, so an unrelated color change never redraws. */
-const DIAGRAM_COLORS = ["background", "raised", "surface", "border", "foreground", "dim"];
-const diagramPalette = (t: Colors): Colors =>
-  Object.fromEntries(DIAGRAM_COLORS.flatMap((name) => (t[name]?.startsWith("#") ? [[name, t[name]]] : [])));
 
 export default class Editing extends View {
   private doc = new EditorDocument(
@@ -400,8 +390,8 @@ export default class Editing extends View {
       .items_center()
       .rounded(6)
       .cursor_pointer()
-      .bg(hex(t, "raised"))
-      .hover((s) => s.bg(hex(t, "hover")))
+      .bg(themeHex(t, "raised"))
+      .hover((s) => s.bg(themeHex(t, "hover")))
       .on_click((_e, cx) => handler(cx))
       .child(label);
   }
@@ -416,8 +406,8 @@ export default class Editing extends View {
         .items_center()
         .rounded(6)
         .cursor_pointer()
-        .bg(hex(t, this.view === view ? "hover" : "raised"))
-        .hover((s) => s.bg(hex(t, "hover")))
+        .bg(themeHex(t, this.view === view ? "hover" : "raised"))
+        .hover((s) => s.bg(themeHex(t, "hover")))
         .on_click((_e, cx) => {
           this.view = view;
           cx.notify();
@@ -595,8 +585,8 @@ export default class Editing extends View {
       .items_center()
       .rounded(6)
       .cursor_pointer()
-      .bg(hex(t, "raised"))
-      .hover((s) => s.bg(hex(t, "hover")))
+      .bg(themeHex(t, "raised"))
+      .hover((s) => s.bg(themeHex(t, "hover")))
       .accessibility_label(label)
       .tooltip(label)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -621,7 +611,7 @@ export default class Editing extends View {
           svg(`mods/editor/${target.full ? "minimize-2" : "maximize-2"}.svg`)
             .size(14)
             .flex_none()
-            .text_color(hex(t, "foreground")),
+            .text_color(themeHex(t, "foreground")),
           target.full ? "Exit full screen" : "Full screen",
           { kind: "fullScreen" },
           t,
@@ -708,8 +698,8 @@ export default class Editing extends View {
         .when(target.full, (el) => el.flex_1().min_h(0))
         .rounded(6)
         .border(focused ? 2 : 1)
-        .border_color(hex(t, focused ? "foreground" : "border"))
-        .bg(hex(t, "raised"))
+        .border_color(themeHex(t, focused ? "foreground" : "border"))
+        .bg(themeHex(t, "raised"))
         .overflow_hidden()
         .accessibility_label(target.label)
         // The handle is made once the picture's size read ends (or at once in the full screen window, or when the pointer reaches the block first); then the block is a tab stop.
@@ -735,7 +725,7 @@ export default class Editing extends View {
       return div()
         .my(8)
         .child(this.viewer({ index, path: state.path, source, label: diagramLabel(source), full: false }, t, cx));
-    if (state.kind === "pending") return div().my(8).text_color(hex(t, "dim")).child("Rendering diagram…");
+    if (state.kind === "pending") return div().my(8).text_color(themeHex(t, "dim")).child("Rendering diagram…");
     const note =
       state.kind === "missing" ? "Install @mermaid-js/mermaid-cli (mmdc) to draw this diagram" : state.message;
     return v_flex()
@@ -746,8 +736,8 @@ export default class Editing extends View {
           .p(10)
           .rounded(6)
           .border(1)
-          .border_color(hex(t, "border"))
-          .bg(hex(t, "raised"))
+          .border_color(themeHex(t, "border"))
+          .bg(themeHex(t, "raised"))
           .font_family(font)
           .text_size(12)
           .children(
@@ -761,7 +751,7 @@ export default class Editing extends View {
               ),
           ),
       )
-      .child(div().text_size(12).text_color(hex(t, "dim")).child(note));
+      .child(div().text_size(12).text_color(themeHex(t, "dim")).child(note));
   }
 
   private segment(segment: Segment, index: number, font: string, t: Colors, cx: Context): Element {
@@ -769,7 +759,7 @@ export default class Editing extends View {
       return TextView.markdown(index === 0 ? "editor-markdown" : `editor-markdown-${index}`, segment.text).selectable(
         true,
       );
-    const palette = diagramPalette(t);
+    const palette = diagramColors(t);
     return this.diagram(
       index,
       segment.source,
@@ -787,7 +777,7 @@ export default class Editing extends View {
     const font = String(runHost({ verb: "settings" })["font_family"] ?? "") || cx.theme().typography.mono;
     const split = splitMermaid(body);
     const segments: Segment[] = split.length > 0 ? split : [{ kind: "text", text: body }];
-    const palette = diagramPalette(t);
+    const palette = diagramColors(t);
     const sans = cx.theme().typography.sans;
     this.keepQueued(
       new Set(
@@ -802,8 +792,8 @@ export default class Editing extends View {
       .min_h(0)
       .overflow_y_scroll()
       .p(16)
-      .bg(hex(t, "background"))
-      .text_color(hex(t, "foreground"))
+      .bg(themeHex(t, "background"))
+      .text_color(themeHex(t, "foreground"))
       .when(frontmatter !== undefined, (el) =>
         el.child(
           v_flex()
@@ -812,11 +802,11 @@ export default class Editing extends View {
             .p(10)
             .rounded(6)
             .border(1)
-            .border_color(hex(t, "border"))
-            .bg(hex(t, "raised"))
+            .border_color(themeHex(t, "border"))
+            .bg(themeHex(t, "raised"))
             .font_family(font)
             .text_size(12)
-            .text_color(hex(t, "dim"))
+            .text_color(themeHex(t, "dim"))
             .children(
               (frontmatter ?? []).map((line) =>
                 div()
@@ -834,7 +824,7 @@ export default class Editing extends View {
       if (!this.picture)
         return div()
           .p(14)
-          .text_color(hex(t, "dim"))
+          .text_color(themeHex(t, "dim"))
           .child(this.pictureNotice ? "" : "Loading image…");
       return div()
         .id("editor-image")
@@ -845,13 +835,13 @@ export default class Editing extends View {
         .justify_center()
         .overflow_hidden()
         .p(16)
-        .bg(hex(t, "background"))
+        .bg(themeHex(t, "background"))
         .child(image(this.picture).max_w("100%").max_h("100%"));
     }
     if (!this.code)
       return div()
         .p(14)
-        .text_color(hex(t, "dim"))
+        .text_color(themeHex(t, "dim"))
         .child(loading ? "Loading file…" : "");
     if (this.view === "preview" && isMarkdown(this.path)) return this.markdownPreview(t, cx);
     return Editor.new(this.code).flex_1().min_h(0);
@@ -865,8 +855,8 @@ export default class Editing extends View {
         .size_full()
         .min_h(0)
         .p(8)
-        .bg(hex(t, "background"))
-        .text_color(hex(t, "foreground"))
+        .bg(themeHex(t, "background"))
+        .text_color(themeHex(t, "foreground"))
         .text_size(13)
         .child(this.viewer({ index: 0, ...this.shown, full: true }, t, cx));
     }
@@ -888,8 +878,8 @@ export default class Editing extends View {
       .size_full()
       .min_h(0)
       .overflow_hidden()
-      .bg(hex(t, "background"))
-      .text_color(hex(t, "foreground"))
+      .bg(themeHex(t, "background"))
+      .text_color(themeHex(t, "foreground"))
       .text_size(13)
       .child(
         h_flex()
@@ -899,16 +889,23 @@ export default class Editing extends View {
           .gap(8)
           .items_center()
           .border_b(1)
-          .border_color(hex(t, "border"))
+          .border_color(themeHex(t, "border"))
           .child(
             div()
               .font_semibold()
               .truncate()
               .child(this.path ? baseName(this.path) : "Editor"),
           )
-          .when(dirty, (el) => el.child(div().text_color(hex(t, "blocked")).child("●")))
+          .when(dirty, (el) => el.child(div().text_color(themeHex(t, "blocked")).child("●")))
           .child(
-            div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(hex(t, "dim")).child(this.path),
+            div()
+              .flex_1()
+              .min_w(0)
+              .truncate()
+              .text_right()
+              .text_size(12)
+              .text_color(themeHex(t, "dim"))
+              .child(this.path),
           )
           .when(isMarkdown(this.path), (el) => el.child(this.viewSwitch(t)))
           .when(this.canHandOff(), (el) =>
@@ -934,14 +931,14 @@ export default class Editing extends View {
             .gap(8)
             .items_center()
             .border_b(1)
-            .border_color(hex(t, "border"))
-            .bg(hex(t, "surface"))
+            .border_color(themeHex(t, "border"))
+            .bg(themeHex(t, "surface"))
             .child(
               div()
                 .flex_1()
                 .min_w(0)
                 .text_size(12)
-                .text_color(hex(t, "blocked"))
+                .text_color(themeHex(t, "blocked"))
                 .child("This file changed on disk since you opened it."),
             )
             .child(
@@ -964,7 +961,7 @@ export default class Editing extends View {
             .px(14)
             .py(6)
             .text_size(12)
-            .text_color(hex(t, "dim"))
+            .text_color(themeHex(t, "dim"))
             .child(notice ?? ""),
         ),
       )

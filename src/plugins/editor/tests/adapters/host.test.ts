@@ -4,6 +4,7 @@ import { register } from "node:module";
 
 register("./herdr-hooks.mjs", import.meta.url);
 const { runHost, hostExec, hostReadTextFile, hostWriteTextFile } = await import("#adapters/host.ts");
+import type { HostCommand } from "#adapters/host.ts";
 const { calls } = await import("./herdr-stub.ts");
 
 const seen = async (command: Parameters<typeof runHost>[0]) => {
@@ -133,4 +134,66 @@ test("host: the dependencies handed to logic modules run through the same verbs"
     { verb: "writeTextFile", args: ["/f", "new", "old"] },
   ]);
   await assert.rejects(hostWriteTextFile("/f", "new", "stale"), { message: "stale snapshot" });
+});
+
+// The commands that read Herdr's state or act on it at once; their answer is a value, never a promise.
+const SYNCHRONOUS_COMMANDS: HostCommand[] = [
+  { verb: "props" },
+  { verb: "focused" },
+  { verb: "panes" },
+  { verb: "spaces" },
+  { verb: "shared", key: "k1" },
+  { verb: "theme" },
+  { verb: "settings" },
+  { verb: "window" },
+  { verb: "appHome" },
+  { verb: "openOverlay", spec: { mod: "editor-changes", kind: "dialog", modal: true, props: {} } },
+  { verb: "closeOverlay", id: "o1" },
+];
+
+/**
+ * The verbs among the synchronous commands whose answer comes back as a promise.
+ *
+ * @param {typeof runHost} runner - The function that runs a host command.
+ * @returns {string[]} The verbs answered with a promise.
+ */
+const promisedVerbs = (runner: typeof runHost): string[] =>
+  SYNCHRONOUS_COMMANDS.filter((command) => runner(command) instanceof Promise).map((command) => command.verb);
+
+test("host: the synchronous reads answer with a value, not a promise", () => {
+  assert.deepEqual(promisedVerbs(runHost), []);
+});
+
+test("host: a synchronous read wrapped in a promise is told apart from the plain value", () => {
+  const wrapped = ((command: HostCommand) => Promise.resolve(runHost(command))) as typeof runHost;
+  assert.deepEqual(
+    promisedVerbs(wrapped),
+    SYNCHRONOUS_COMMANDS.map((command) => command.verb),
+  );
+});
+
+test("host: exec, hc, readTextFile, writeTextFile and nextCommand answer with a promise", async () => {
+  const commands: HostCommand[] = [
+    { verb: "exec", command: "git" },
+    { verb: "hc", args: [] },
+    { verb: "readTextFile", path: "/present" },
+    { verb: "writeTextFile", path: "/f", text: "new", expected: "old" },
+    { verb: "nextCommand" },
+  ];
+  for (const command of commands) {
+    const answer = runHost(command);
+    assert.ok(answer instanceof Promise, command.verb);
+    await answer;
+  }
+});
+
+test("host: a file read on no machine reaches Herdr as on: null, and one that names none reaches it with no options", async () => {
+  assert.deepEqual((await seen({ verb: "readTextFile", path: "/f", on: null })).call, {
+    verb: "readTextFile",
+    args: ["/f", { on: null }],
+  });
+  assert.deepEqual((await seen({ verb: "readTextFile", path: "/f" })).call, {
+    verb: "readTextFile",
+    args: ["/f", undefined],
+  });
 });

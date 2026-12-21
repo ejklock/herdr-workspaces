@@ -1,3 +1,4 @@
+import type { Color } from "@herdr-ade/look";
 import type { Row } from "./diff.ts";
 
 export type SyntaxName =
@@ -155,8 +156,6 @@ export function cachedSyntaxLines(text: string, path: string): SyntaxSpan[][] | 
   return cache.get(keyOf(extensionOf(path), text))?.lines;
 }
 
-type Hex = `#${string}`;
-
 // The editor draws the same names in the same colors (src/editor/language.ts); a mod cannot import another
 // mod's folder, so the table is repeated here and the two stay in step by hand.
 const PALETTE_KEYS: Record<SyntaxName, string> = {
@@ -177,11 +176,11 @@ const PALETTE_KEYS: Record<SyntaxName, string> = {
 const HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
 /** The color of each syntax name from the theme; a name whose theme value is missing or not hex is left out. */
-export function syntaxPalette(theme: Record<string, string>): Partial<Record<SyntaxName, Hex>> {
-  const palette: Partial<Record<SyntaxName, Hex>> = {};
+export function syntaxPalette(theme: Record<string, string>): Partial<Record<SyntaxName, Color>> {
+  const palette: Partial<Record<SyntaxName, Color>> = {};
   for (const [name, key] of Object.entries(PALETTE_KEYS) as [SyntaxName, string][]) {
     const value = theme[key];
-    if (value !== undefined && HEX.test(value)) palette[name] = value as Hex;
+    if (value !== undefined && HEX.test(value)) palette[name] = value as Color;
   }
   return palette;
 }

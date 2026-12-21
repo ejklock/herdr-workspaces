@@ -4,9 +4,12 @@
 // derives from its own hues: a changed line at 30% (0x4D), a changed word a further 35% (0x59)
 // stacked on the line. On both, the empty side of a change row is an 8% (0x14) foreground wash
 // standing in for its diagonal hatch, which gpui-kit cannot draw.
-export type Hex = `#${string}`;
-export type Tint = { line: Hex; word: Hex };
-export type DiffTints = { removed: Tint; added: Tint; filler: Hex };
+import type { Color } from "@herdr-ade/look";
+
+/** A theme color written as hex; the look's `Color` under the name this folder's importers use. */
+export type Hex = Color;
+export type Tint = { line: Color; word: Color };
+export type DiffTints = { removed: Tint; added: Tint; filler: Color };
 
 const LINE_ALPHA = "4D";
 const WORD_ALPHA = "59";
@@ -39,7 +42,7 @@ const luminance = (base: string): number => {
 };
 
 export const diffTints = (colors: Record<string, string>): DiffTints => {
-  const filler: Hex = `#${rgb(colors["foreground"])}${FILLER_ALPHA}`;
+  const filler: Color = `#${rgb(colors["foreground"])}${FILLER_ALPHA}`;
   if (luminance(rgb(colors["background"])) <= DARK_MAX_LUMINANCE) return { ...DARK, filler };
   return { removed: tint(colors["ansi1"]), added: tint(colors["ansi2"]), filler };
 };
