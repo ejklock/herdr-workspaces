@@ -31,6 +31,7 @@ The editor pane gets a Save button while a file has unsaved changes, and a file 
 - 2026-12-21 (session, cheap) the slices run after issue 0055's test stand-in slice (S2c), which edits the same test folder `src/plugins/editor/tests/ui/editor-pane/`.
 - 2026-12-21 (owner) the playback is confirmed: the three slices and their order as planned; not taken: another order, another scope.
 - 2026-12-21 (session, cheap, from the review of 30e0201) the remote write's follow-ups join S3, which touches the same area: a `cksum` that fails (an unreadable file, a folder at the path) answers a failure, not a conflict; `chmod` moves before the compare so only `mv` follows it; the temporary file is also removed on HUP, INT and TERM; the portability comment names the macOS versions (`readlink -f` from 12.3, `base64 -d` from 13); the duplicated test title and the formatter test that cannot fail are fixed. Whether the argument list reaches the remote machine intact (a file over about 96 KiB on an SSH machine) is proved in S3 against a real machine, with the owner's leave.
+- 2026-12-21 (session, cheap, from S1's hand-back) a save in flight refuses a second save: the model gains a `saving` flag, set when a write is asked and cleared when it answers or fails, read by `canSave` and by the save and overwrite requests, like `handingOff`. So a second `cmd-s` during a save asks no second write either; not taken: hiding only the button (the shortcut keeps the double write), dropping the case.
 
 ### Acceptance
 
