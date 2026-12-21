@@ -20,17 +20,6 @@ The chat view, one class of 1,601 lines with about 75 fields and seven timers, b
 
 ### Decision
 
-
-
-
-
-
-
-
-
-
-
-
 - 2026-12-20 (session, cheap) the chat view's slices run one per wave: each edits the root program and what is left of `main.ts`. Not taken: stub child programs created up front so the children could run in parallel (the first slice would move every field at once).
 - 2026-12-20 (session, cheap) images become a source keyed by the shown terminal; Effect enters it only if the time-to-picture measurement passes issue 0038's four conditions.
 - 2026-12-21 (session, cheap) Pi stays registered in the chat registry until Pi's own chat slice, though only the registry tests call `PiConversation` today; it costs about 9.5 KB minified in the chat-view bundle (review of 130478e).
@@ -71,6 +60,8 @@ The chat view, one class of 1,601 lines with about 75 fields and seven timers, b
 
 - 2026-12-21 (session, cheap, from the review of 4cbf671, approved) S3d2 is done: mutants that stop Esc recording, let `enabled` ignore the stop or let the Esc decision ignore it each turn a named test red, and no path other than Esc changed what it records. `Composer.stopPending` stays public until S3d4 carries `stopping` in the program's model. Nits for S3d4, which touches the store and these tests: `refuses`' repeated-Stop clause is now covered by the disabled button (a mutant dropping it survives), the second-pane case checks "Stopping…" only inside its wait, and `stopPending`'s docblock has no summary sentence.
 
+- 2026-12-21 (session, cheap, from the review of b20098f, approved) S3d3 is done: every criterion command is green and ten planted mutants (the recall's text and terminal guards, the highlight clear, the store write, the browse given back, the quiet rule, the edit ending the browse, the caret, the sent list) each turn a test red. The recall writes the field only while it still holds the text the press read, as the pick does; typing between ↑ and its command is no longer overwritten. Accepted gap until S3d4: the press reads the drawn highlight and browse while `composer.listKey` and the recall land a tick or a frame later, so two keys inside that window act on stale state (reproduced on the bench, not in the real app): ↓ then ↑ recalls instead of moving the highlight, ↓ then Esc interrupts a working agent, ↑ ↑ goes only one message older. S3d4 owns the fix: the highlight and the browse are read from the model in `update`, and those three cases are pinned as mounted cases. Nits for S3d4: the `await quiet(chat)` added to `highlighted()` in `composer-card.test.ts` and its comment are not needed (the file passes without it); the recall adapter's `store.edit` and `clearHighlight` may repeat what `field.set`'s change event does (inference).
+
 ### Acceptance
 
 - A1: The chat behaves as before: `composer-proof.sh`, `send-proof.sh`, `requests-proof.sh`, `subagent-proof.sh`, `pane-proof.sh`, `image-proof.sh` and `bg-proof.sh` pass.
@@ -80,10 +71,6 @@ The chat view, one class of 1,601 lines with about 75 fields and seven timers, b
 - A5: A long transcript draws a frame no slower than before the move (the reading taken at S2 and at S8).
 
 ### Plan
-
-
-
-
 
 Approach: strangle the class from the outside in. The root program first wraps the existing draw code; each later slice lifts one region into a child program and deletes its fields from the class.
 
@@ -108,7 +95,7 @@ Approach: strangle the class from the outside in. The root program first wraps t
 - S3d1: the composer's pure modules move under `ui/composer/` with their tests, with no behaviour change: `chat-view/composer.ts` as `store.ts`, `completions.ts`, `input-history.ts`, `attachments.ts`, `queue.ts`, `prompt-line.ts`, `escape-key.ts`; the barrel `chat-view/completion-menu.ts` deleted; composer.ts's baseline entry dropped (and the stale `attachments.ts` one if the cruiser confirms it); the harness's path import of `PROMPT_POLL_*` in `test/agents/herdr.sh` and the README follow. Proof: the plugin's tests and typecheck, `npm run arch`, renames in `git diff -M --stat`. | files: src/plugins/agents/src/ui/composer/**, src/plugins/agents/src/chat-view/**, src/plugins/agents/src/adapters/{composer,clipboard}.ts, src/plugins/agents/tests/**, src/plugins/agents/README.md, test/agents/herdr.sh, .dependency-cruiser-known-violations.json | after: S3c4
 - S3d2: while a Stop waits for the status to leave "working", the card draws its button disabled as "Stopping…", and Esc is remembered like a Stop click both ways (Esc then Stop, or Stop then Esc, interrupts once); the Esc hint is not drawn while Esc would be refused. Red first. Proof: the plugin's tests and typecheck. | files: src/plugins/agents/src/ui/composer/{store,escape-key}.ts, src/plugins/agents/src/chat-view/{card,main}.ts, src/plugins/agents/tests/ui/** | after: S3d1
 - S3d3: history and the list-key split join the composer: ↑/↓ recall, the kept draft, the browse that an edit ends and the history key context become composer messages and commands, characterization first. Proof: the plugin's tests and typecheck, update tables for each message and command outcome. | files: src/plugins/agents/src/ui/composer/**, src/plugins/agents/src/adapters/composer.ts, src/plugins/agents/src/chat-view/main.ts, src/plugins/agents/tests/ui/**, src/plugins/agents/tests/adapters/composer.test.ts | after: S3d2
-- S3d4: the Esc decision joins the composer: one `escape` message carrying what the press saw (the drawn menu, the highlight, the sub-agent, the pin, stopping), the same-press stamp in the model, characterization first; the request card's stamp is table-tested only until S4. Proof: the plugin's tests and typecheck, tables at 149 and 150 ms. | files: src/plugins/agents/src/ui/composer/**, src/plugins/agents/src/adapters/composer.ts, src/plugins/agents/src/chat-view/main.ts, src/plugins/agents/tests/ui/**, src/plugins/agents/tests/adapters/composer.test.ts | after: S3d3
+- S3d4: the Esc decision joins the composer: one `escape` message carrying what the press saw (the drawn menu, the highlight, the sub-agent, the pin, stopping), the same-press stamp in the model, the list highlight and the history browse read from the model in `update` so two keys inside one tick act as one after another (mounted cases: ↓ then ↑ moves the highlight, ↓ then Esc interrupts nothing, ↑ ↑ goes two messages older), characterization first; the request card's stamp is table-tested only until S4. Proof: the plugin's tests and typecheck, tables at 149 and 150 ms. | files: src/plugins/agents/src/ui/composer/**, src/plugins/agents/src/adapters/composer.ts, src/plugins/agents/src/chat-view/main.ts, src/plugins/agents/tests/ui/**, src/plugins/agents/tests/adapters/composer.test.ts | after: S3d3
 - S3d5: the card's drawing joins the composer: `chat-view/card.ts` moves to `ui/composer/view/card.ts` and a composer view function replaces the assembly in `inputCard`, characterization first of each draw input. Proof: the plugin's tests and typecheck, `npm run arch`. | files: src/plugins/agents/src/ui/composer/**, src/plugins/agents/src/chat-view/{main,card}.ts, src/plugins/agents/tests/ui/** | after: S3d4
 - S4: wave W8. The request card is a child program (A1, A2). Proof: the plugin's tests and typecheck. | files: src/plugins/agents/src/ui/request/**, src/plugins/agents/src/ui/conversation/**, src/plugins/agents/src/chat-view/{main,requests,request-card,draw-request,draw-request-row}.ts, src/plugins/agents/tests/ui/request/** | after: S3d
 - S5: wave W9. The running pill and the elapsed texts are child programs on the loop's keyed slots, each redrawing alone (A3). Proof: the plugin's tests and typecheck. | files: src/plugins/agents/src/ui/{pill,elapsed}/**, src/plugins/agents/src/ui/conversation/**, src/plugins/agents/src/chat-view/{main,running-pill,draw-pill,clock-view,clock-slots}.ts, src/plugins/agents/tests/ui/{pill,elapsed}/** | after: S4
