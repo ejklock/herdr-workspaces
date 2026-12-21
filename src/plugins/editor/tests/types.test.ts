@@ -18,15 +18,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const script = join(import.meta.dirname, "..", "bin", "copy-types");
 const helper = join(import.meta.dirname, "..", "..", "..", "..", "bin", "plugin", "copy-types");
 const names = ["herdr.d.ts", "gpui-kit.d.ts"];
 
 let root: string;
-let plugin: string;
 let appHome: string;
 
-const types = (name = "") => join(plugin, "types", name);
+const types = (name = "") => join(root, "types", name);
 const fill = (dir: string) => {
   mkdirSync(dir, { recursive: true });
   for (const name of names) writeFileSync(join(dir, name), `declare const ${name.replace(/\W/g, "_")}: 1;\n`);
@@ -34,7 +32,10 @@ const fill = (dir: string) => {
 const run = (env: Record<string, string | undefined>) => {
   const merged: Record<string, string | undefined> = { PATH: process.env["PATH"], HOME: join(root, "home"), ...env };
   for (const key of Object.keys(merged)) if (merged[key] === undefined) delete merged[key];
-  return spawnSync("sh", [join(plugin, "bin", "copy-types")], { encoding: "utf8", env: merged as NodeJS.ProcessEnv });
+  return spawnSync("sh", [join(root, "bin", "plugin", "copy-types")], {
+    encoding: "utf8",
+    env: merged as NodeJS.ProcessEnv,
+  });
 };
 const snapshot = (): string[] =>
   existsSync(types())
@@ -45,11 +46,7 @@ const snapshot = (): string[] =>
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "copy-types-")));
-  plugin = join(root, "src", "plugins", "editor");
   appHome = join(root, "app home");
-  mkdirSync(join(plugin, "bin"), { recursive: true });
-  copyFileSync(script, join(plugin, "bin", "copy-types"));
-  chmodSync(join(plugin, "bin", "copy-types"), 0o755);
   mkdirSync(join(root, "bin", "plugin"), { recursive: true });
   copyFileSync(helper, join(root, "bin", "plugin", "copy-types"));
   mkdirSync(join(root, "home"));
@@ -218,7 +215,7 @@ describe("refusing to copy", () => {
     assert.deepEqual(readdirSync(types("gpui-kit.d.ts")), []);
   });
 
-  it("a types folder that is a symlink pointing outside the plugin, writing nothing through it", () => {
+  it("a types folder that is a symlink pointing outside the repository, writing nothing through it", () => {
     fill(appHome);
     const outside = join(root, "outside");
     mkdirSync(outside);

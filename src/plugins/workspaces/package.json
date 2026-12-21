@@ -4,12 +4,15 @@
   "private": true,
   "description": "The Workspaces sidebar mod for the Herdr desktop app: the spaces, the workspace switcher and the agents list",
   "type": "module",
+  "imports": {
+    "#mods/*": "./src/mods/*"
+  },
   "scripts": {
-    "prebuild": "bin/copy-types",
+    "prebuild": "sh ../../../bin/plugin/copy-types",
     "build": "tsc -p tsconfig.json --noEmit && npm run emit",
     "assemble": "sh ../../../bin/plugin/assemble . workspaces",
     "emit": "npm run assemble && bin/emit",
-    "pretypecheck": "bin/copy-types",
+    "pretypecheck": "sh ../../../bin/plugin/copy-types",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test tests"
   },

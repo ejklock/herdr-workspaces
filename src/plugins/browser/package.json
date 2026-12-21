@@ -4,14 +4,18 @@
   "private": true,
   "description": "A browser pane for the Herdr desktop app that shows a page by driving a separate headless Chrome",
   "type": "module",
+  "imports": {
+    "#kernel/*": "./src/kernel/*",
+    "#pane/*": "./src/pane/*"
+  },
   "scripts": {
-    "types": "bin/copy-types",
-    "prebuild": "bin/copy-types",
+    "types": "sh ../../../bin/plugin/copy-types",
+    "prebuild": "sh ../../../bin/plugin/copy-types",
     "build": "tsc -p tsconfig.json && npm run assemble",
     "assemble": "sh ../../../bin/plugin/assemble . browser",
     "emit": "bin/emit && npm run assemble",
     "install:files": "npm run build && bin/install-files \"$HOME/.config/herdr-app\"",
-    "pretypecheck": "bin/copy-types",
+    "pretypecheck": "sh ../../../bin/plugin/copy-types",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
     "test": "node --test"
   },

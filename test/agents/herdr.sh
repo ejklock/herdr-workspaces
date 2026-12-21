@@ -192,7 +192,7 @@ bind_check "$CLAUDE_T" "$SECOND" --after-turn "$FIRST_TURN" --not "$FIRST_ID"
 
 # --- The chat: the agents plugin built from a copy of this checkout and installed into the running app's home.
 # /repo is read-only, and the build writes under the checkout, so it runs in a copy; node_modules stays the mounted one.
-# The build reads the types the running app wrote into its home (the plugin's bin/copy-types).
+# The build reads the types the running app wrote into its home (bin/plugin/copy-types).
 echo "=== chat: build and install the agents plugin"
 COPY=/tmp/repo-copy
 rm -rf "$COPY"; mkdir -p "$COPY"

@@ -1,4 +1,5 @@
 node_modules/
+/types/
 gpui-kit.d.ts
 herdr.d.ts
 jsconfig.json

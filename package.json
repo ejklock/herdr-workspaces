@@ -58,6 +58,7 @@
   },
   "type": "module",
   "workspaces": [
+    "src/core/*",
     "src/plugins/*"
   ],
   "scripts": {

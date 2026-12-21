@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "outDir": "../../../build/agents/mods/usage" },
-  "include": ["src/usage/**/*.ts", "src/port/**/*.ts", "src/reader/**/*.ts"]
+  "include": ["src/usage/**/*.ts", "src/port/**/*.ts", "src/reader/**/*.ts", "src/mods/usage/**/*.ts"]
 }
