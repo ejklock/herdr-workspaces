@@ -30,6 +30,7 @@ The chat view, one class of 1,601 lines with about 75 fields and seven timers, b
 
 
 
+
 - 2026-12-20 (session, cheap) the chat view's slices run one per wave: each edits the root program and what is left of `main.ts`. Not taken: stub child programs created up front so the children could run in parallel (the first slice would move every field at once).
 - 2026-12-20 (session, cheap) images become a source keyed by the shown terminal; Effect enters it only if the time-to-picture measurement passes issue 0038's four conditions.
 - 2026-12-21 (session, cheap) Pi stays registered in the chat registry until Pi's own chat slice, though only the registry tests call `PiConversation` today; it costs about 9.5 KB minified in the chat-view bundle (review of 130478e).
@@ -67,6 +68,8 @@ The chat view, one class of 1,601 lines with about 75 fields and seven timers, b
 - 2026-12-21 (session, cheap, from a design pass over S3d) S3d is split into five slices: the pure file move first (S3d1), so the later slices write against `ui/composer/` paths and their stricter cruiser layer; then "Stopping…" (S3d2), history (S3d3), the Esc decision (S3d4) and the card's drawing (S3d5). "Stopping…" had not landed: S3h's store refuses a second Stop, but the card still draws Stop enabled and Esc ignores it. Cheap calls for S3d2: the words show as the button's own label, disabled; Stop then Esc is refused too, so the rule is symmetric. Suspected for S3d4 (inference): the list's Esc with a highlight on a working agent clears the highlight and then interrupts; its characterization decides.
 
 - 2026-12-21 (session, cheap, from the review of bcfc2ff, approved) S3d1 is done: every changed line is an import, every literal survived, and the dropped `attachments.ts` baseline entry was stale. A nit waits for S3d4, which touches Esc: four docblocks in `chat-view/` (`card.ts`, `main.ts` twice, `running-pill.ts`) name `input-history.ts` or `escape-key.ts` by bare file name, as siblings. Pre-existing: dependency-cruiser warns that it supports TypeScript below 7, so type-only imports may go unseen.
+
+- 2026-12-21 (session, cheap, from the review of 4cbf671, approved) S3d2 is done: mutants that stop Esc recording, let `enabled` ignore the stop or let the Esc decision ignore it each turn a named test red, and no path other than Esc changed what it records. `Composer.stopPending` stays public until S3d4 carries `stopping` in the program's model. Nits for S3d4, which touches the store and these tests: `refuses`' repeated-Stop clause is now covered by the disabled button (a mutant dropping it survives), the second-pane case checks "Stopping…" only inside its wait, and `stopPending`'s docblock has no summary sentence.
 
 ### Acceptance
 
