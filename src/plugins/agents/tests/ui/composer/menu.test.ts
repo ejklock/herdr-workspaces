@@ -369,7 +369,8 @@ describe("finishMenuRead", () => {
     const lost = retainMenu(read.model, new Set([T2]));
     const done = finishMenuRead(lost, read.ticket, commands("a"), NOW);
     assert.equal(done.kept, false);
-    assert.equal(menuView(done.model).kind, "message");
+    assert.equal(menuView(done.model).kind, "closed");
+    assert.deepEqual(menuView(followMenu(done.model, T1, "/", 1)), { kind: "message", text: "Reading the commands…" });
   });
 
   it("drops an answer of the other kind than the ticket's, and keeps an unknown one for either", () => {
@@ -612,9 +613,64 @@ describe("retainMenu", () => {
     assert.equal(takeMenuRead(reopened, NOW).ticket?.kind, "command");
   });
 
-  it("keeps what the menu shows for the terminal in view, even when the set lost it", () => {
-    const model = answered("/", commands("a"));
-    assert.deepEqual(names(retainMenu(model, new Set<string>())), ["a"]);
+  it("returns the same model when every terminal it holds is in the set", () => {
+    const model = busyModel();
+    assert.equal(retainMenu(model, new Set([T1, T2])), model);
+    assert.equal(retainMenu(model, new Set([T1, T2, "t3"])), model);
+  });
+
+  it("changes only the lists when it drops a terminal the menu does not follow", () => {
+    const model = busyModel();
+    const kept = retainMenu(model, new Set([T1]));
+    assert.deepEqual([...kept.lists.keys()], [T1]);
+    assert.deepEqual({ ...kept, lists: undefined }, { ...model, lists: undefined });
+    assert.equal(kept.lists.get(T1), model.lists.get(T1));
+  });
+
+  it("resets the opened state, the shown kind and the asked commands together when it drops the terminal the menu follows", () => {
+    const model = busyModel();
+    assert.equal(model.commandsAsked, true);
+    assert.equal(model.shownKind, "command");
+    const dropped = retainMenu(model, new Set([T2]));
+    assert.deepEqual([...dropped.lists.keys()], [T2]);
+    assert.equal(dropped.opened, initialMenu.opened);
+    assert.equal(dropped.shownKind, initialMenu.shownKind);
+    assert.equal(dropped.commandsAsked, initialMenu.commandsAsked);
+    assert.equal(menuView(dropped).kind, "closed");
+  });
+
+  it("hands out the read the menu showed again when the followed terminal was dropped and is followed again", () => {
+    const dropped = retainMenu(busyModel(), new Set([T2]));
+    const back = followMenu(dropped, T1, "/cmd", 4);
+    assert.deepEqual(menuView(back), { kind: "message", text: "Reading the commands…" });
+    assert.equal(takeMenuRead(back, NOW).ticket?.kind, "command");
+  });
+
+  it("hands out the commands read again for a closed menu when the followed terminal was dropped and is followed again", () => {
+    const asked = askMenuCommands(followMenu(initialMenu, T1, "hello", 5), NOW);
+    assert.equal(asked.ticket?.kind, "command");
+    assert.equal(askMenuCommands(asked.model, NOW).ticket, undefined);
+    const dropped = retainMenu(asked.model, new Set<string>());
+    const back = followMenu(dropped, T1, "hello", 5);
+    assert.equal(askMenuCommands(back, NOW).ticket?.kind, "command");
+  });
+
+  it("drops every list and resets the menu when no terminal is in the set", () => {
+    const dropped = retainMenu(busyModel(), new Set<string>());
+    assert.equal(dropped.lists.size, 0);
+    assert.equal(dropped.opened, initialMenu.opened);
+    assert.equal(dropped.shownKind, initialMenu.shownKind);
+    assert.equal(dropped.commandsAsked, initialMenu.commandsAsked);
+  });
+
+  it("leaves a frozen input as it was", () => {
+    for (const set of [new Set([T1]), new Set([T2]), new Set<string>(), new Set([T1, T2])]) {
+      const model = busyModel();
+      const before = structuredClone(model);
+      deepFreeze(model);
+      retainMenu(model, set);
+      assert.deepEqual(model, before);
+    }
   });
 });
 

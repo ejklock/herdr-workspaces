@@ -443,13 +443,19 @@ export function reopenMenu(model: MenuModel): MenuModel {
 }
 
 /**
- * Forgets the lists of the terminals that are not in the set; their reads in flight are dropped with them.
+ * Forgets the lists of the terminals that are not in the set; their reads in flight are dropped with them. When the
+ * terminal the menu follows is one of them, the menu opens afresh on its next follow: what it showed, the read it opened
+ * for and the commands it asked for belonged to the list that is gone, so the follow reads again.
  *
  * @param {MenuModel} model - The menu before.
  * @param {ReadonlySet<string>} terminals - The terminals Herdr still has.
- * @returns {MenuModel} The menu after.
+ * @returns {MenuModel} The menu after; the same one when no list is dropped.
  */
 export function retainMenu(model: MenuModel, terminals: ReadonlySet<string>): MenuModel {
   const kept = new Map([...model.lists].filter(([terminal]) => terminals.has(terminal)));
-  return kept.size === model.lists.size ? model : { ...model, lists: kept };
+  if (kept.size === model.lists.size) return model;
+  const lostFollowed = model.terminal !== undefined && model.lists.has(model.terminal) && !kept.has(model.terminal);
+  return lostFollowed
+    ? { ...model, lists: kept, opened: false, shownKind: undefined, commandsAsked: false }
+    : { ...model, lists: kept };
 }

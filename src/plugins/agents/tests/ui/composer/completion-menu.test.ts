@@ -320,6 +320,47 @@ describe("the terminal the menu follows", () => {
   });
 });
 
+describe("a terminal that leaves the app's list for one draw", () => {
+  it("reads the commands again once it is back, before any slash, and lists them for a slash with no further read", async () => {
+    const { chat, lists } = await openWithLists();
+    listTerminals([]);
+    drawn(chat.view, chat.cx);
+    drawn(chat.view, chat.cx);
+    listTerminals([chat.terminal]);
+    await drawFor(chat, 400);
+    await still(chat);
+    assert.deepEqual(lists.reads, ["command", "command"]);
+    assert.deepEqual(await opensRows(chat, "/"), ["/clear", "/review", "/compact"]);
+    await still(chat);
+    assert.deepEqual(lists.reads, ["command", "command"]);
+  });
+
+  it("reads the commands again when it comes back while the menu is open", async () => {
+    const { chat, lists } = await openWithLists();
+    await opensRows(chat, "/c");
+    listTerminals([]);
+    drawn(chat.view, chat.cx);
+    drawn(chat.view, chat.cx);
+    listTerminals([chat.terminal]);
+    await drawFor(chat, 400);
+    await still(chat);
+    assert.deepEqual(lists.reads, ["command", "command"]);
+    assert.deepEqual(rowsOf(chat), ["/clear", "/compact"]);
+    assert.deepEqual(lists.reads, ["command", "command"]);
+  });
+
+  it("reads nothing again for the shown terminal when another terminal leaves", async () => {
+    const { chat, lists } = await openWithLists();
+    listTerminals([chat.terminal, "other-terminal"]);
+    await still(chat);
+    listTerminals([chat.terminal]);
+    await still(chat);
+    assert.deepEqual(await opensRows(chat, "/"), ["/clear", "/review", "/compact"]);
+    await still(chat);
+    assert.deepEqual(lists.reads, ["command"]);
+  });
+});
+
 describe("a list answer that arrives after the terminal changed", () => {
   it("is dropped: the terminal's return reads the list again and shows that answer, not the late one", async () => {
     const { chat, lists } = await openWithLists();
