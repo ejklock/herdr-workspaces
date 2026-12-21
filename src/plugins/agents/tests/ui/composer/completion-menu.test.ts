@@ -419,6 +419,16 @@ describe("the keys of an open menu", () => {
     assert.deepEqual(interrupts(), []);
   });
 
+  it("read the menu the last draw showed for the chat's own Esc alone, so it keeps the draft and interrupts nothing", async () => {
+    const { chat } = await openWithLists("working");
+    typeWithCaret(chat, "/c");
+    await drawnUntil(chat.view, chat.cx, () => menuOf(chat).kind !== "closed");
+    escape(chat);
+    await still(chat);
+    assert.equal(fieldOf(chat).text, "/c");
+    assert.deepEqual(interrupts(), []);
+  });
+
   it("have an Esc that closed the menu not also interrupt the working agent, while a later Esc does", async () => {
     const { chat } = await openWithLists("working");
     await opensRows(chat, "/c");

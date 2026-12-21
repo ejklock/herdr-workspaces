@@ -23,6 +23,7 @@ function adapters(
     files?: () => Promise<FilesAnswer>;
     field?: ReturnType<typeof recordingField>;
     clock?: () => number;
+    edit?: (terminal: string, text: string) => void;
   } = {},
 ) {
   const field = over.field ?? recordingField({ holds: "t1", text: "/" });
@@ -34,7 +35,9 @@ function adapters(
       files: over.files ?? (() => Promise.resolve(files)),
     },
     field: field.field,
-    store: { edit: (terminal, text) => void edits.push(`${terminal} ${JSON.stringify(text)}`) },
+    store: {
+      edit: over.edit ?? ((terminal, text) => void edits.push(`${terminal} ${JSON.stringify(text)}`)),
+    },
     seen: () => after,
     now: over.clock ?? (() => NOW),
     report: (message) => void reports.push(message),
@@ -110,6 +113,37 @@ describe("a pick", () => {
     assert.equal(field.field.caret(), 7);
     assert.deepEqual(edits, ['t1 "/clear "']);
     assert.deepEqual(field.told, ['set "/clear " 7', "focus"]);
+  });
+
+  it("is dropped, with why written to the log, when the write into the field throws", () => {
+    const recording = recordingField({ holds: "t1", text: "/" });
+    const field = {
+      ...recording,
+      field: {
+        ...recording.field,
+        set: () => {
+          throw new Error("the field is gone");
+        },
+      },
+    };
+    const { built, reports, edits } = adapters({ field });
+    let answer: unknown;
+    assert.doesNotThrow(() => void (answer = run(built, PICK)));
+    assert.deepEqual(answer, { type: "composer", msg: { type: "menuPicked", landed: false, seen: after } });
+    assert.deepEqual(reports, ['The command "composer.pickRow" failed: Error: the field is gone']);
+    assert.deepEqual(edits, []);
+  });
+
+  it("is dropped, with why written to the log, when keeping the draft throws", () => {
+    const { built, reports } = adapters({
+      edit: () => {
+        throw new Error("the store is full");
+      },
+    });
+    let answer: unknown;
+    assert.doesNotThrow(() => void (answer = run(built, PICK)));
+    assert.deepEqual(answer, { type: "composer", msg: { type: "menuPicked", landed: false, seen: after } });
+    assert.deepEqual(reports, ['The command "composer.pickRow" failed: Error: the store is full']);
   });
 
   it("is dropped, writing nothing, when the field holds another terminal's draft", () => {

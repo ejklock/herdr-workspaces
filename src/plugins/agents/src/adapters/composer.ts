@@ -228,11 +228,17 @@ export function menuAdapters(deps: MenuDeps): Adapters<MenuCommand, Msg> {
     },
     "composer.pickRow": (c) => {
       // The pick was made from the text the menu followed: a field that holds another terminal, or text that moved on, is left.
-      const landed = field.holds() === c.terminal && field.value() === c.from;
+      // A write that throws is a pick that did not land: the menu answers it as dropped and reopens.
+      let landed = field.holds() === c.terminal && field.value() === c.from;
       if (landed) {
-        field.set(c.text, c.caret);
-        store.edit(c.terminal, c.text);
-        field.focus();
+        try {
+          field.set(c.text, c.caret);
+          store.edit(c.terminal, c.text);
+          field.focus();
+        } catch (error) {
+          report(`The command "${c.type}" failed: ${String(error)}`);
+          landed = false;
+        }
       }
       return { type: "composer", msg: { type: "menuPicked", landed, seen: deps.seen() } };
     },
