@@ -9,6 +9,7 @@
 // | the git marks      | mounted                | a repository with a modified and an untracked file    | each row carries its mark                                        |
 // | the states         | mounted                | no folder; a folder that cannot be listed             | "No folder"; the error                                           |
 // | the watch          | mounted                | a local folder, a folder on a machine, the view closing | watched locally only; cancelled when the view closes             |
+// | a folder is gone   | mounted                | an open folder deleted on the machine; one that fails while listed; git unreadable | the new file drawn and the folder's children not; the rows kept and the error drawn; the rows drawn |
 // | a pointer move     | mounted                | the pointer over a row                                | the row only restyles; no redraw                                 |
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -161,7 +162,52 @@ describe("the tree is refreshed", () => {
     fake.world.failWatch = undefined;
     host.advance(10_000);
     await host.idle();
-    assert.equal(fake.watches.length >= 2, true);
+    assert.equal(fake.watches.length, 2);
+  });
+
+  it("draws a new file and no longer the children of an open folder that was deleted", async () => {
+    const host = await mountTree();
+    await clickRow(host, "src");
+    assert.ok(rowIds(host).includes("file-src/index.ts"));
+    machine.folders.delete("/w/src");
+    machine.folders.set("/w", listed("f", "package.json") + listed("f", "a.ts") + listed("f", "new.ts"));
+    host.advance(10_000);
+    await host.idle();
+    assert.deepEqual(rowIds(host), ["file-a.ts", "file-new.ts", "file-package.json"]);
+    assert.equal(
+      texts(drawn(host)).some((text) => text.startsWith("Error")),
+      false,
+    );
+  });
+
+  it("keeps the rows of an open folder that cannot be listed while the root still holds it, and draws the error", async () => {
+    const host = await mountTree();
+    await clickRow(host, "src");
+    machine.folders.delete("/w/src");
+    machine.folders.set("/w", listed("f", "package.json") + listed("d", "src") + listed("f", "new.ts"));
+    host.advance(10_000);
+    await host.idle();
+    assert.deepEqual(rowIds(host), [
+      "file-src",
+      "file-src/lib",
+      "file-src/index.ts",
+      "file-new.ts",
+      "file-package.json",
+    ]);
+    assert.ok(texts(drawn(host)).includes("Error: no such folder"));
+  });
+
+  it("draws the rows without git marks when git cannot be read", async () => {
+    fake.world.exec = (call) => {
+      if (call.command === "git") throw new Error("git is not installed");
+      return { code: 0, stdout: machine.folders.get(call.args.at(-1) ?? "") ?? "", stderr: "" };
+    };
+    const host = await mountTree();
+    assert.deepEqual(rowIds(host), ["file-src", "file-a.ts", "file-package.json"]);
+    assert.equal(
+      texts(drawn(host)).some((text) => text.startsWith("Error")),
+      false,
+    );
   });
 });
 
@@ -239,7 +285,7 @@ describe("the folder watch", () => {
 });
 
 describe("a pointer moves over the tree", () => {
-  it("restyles the row and draws nothing again", async () => {
+  it("styles a row's hover only, with no pointer handler on it, and draws nothing again", async () => {
     const host = await mountTree();
     const rendered = host.renders;
     const row = byId(drawn(host), "file-a.ts");

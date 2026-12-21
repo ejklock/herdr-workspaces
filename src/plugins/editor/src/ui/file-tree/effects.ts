@@ -3,9 +3,11 @@
 import type { Exec } from "@herdr-ade/kernel";
 import { gitMarks, parseDirectory, type Entry } from "#files/tree.ts";
 import type {
+  FailedListing,
   FileTreeCommand,
   FileTreeMsg,
   ListFolderCommand,
+  Listing,
   Placement,
   ReadPlacementCommand,
   RefreshCommand,
@@ -91,12 +93,21 @@ async function readMarks(exec: Exec, cwd: string, on: string | null): Promise<Re
  */
 export function fileTreeAdapters(effects: FileTreeEffects) {
   return {
-    /** Lists the root and each open folder one after the other, then reads the marks; a folder that cannot be listed fails the refresh. */
+    /**
+     * Lists the root and then each open folder one after the other, then reads the marks. A root that cannot be listed fails the
+     * refresh; an open folder that cannot be listed is answered with its error, and the others are listed all the same.
+     */
     refresh: async (command: RefreshCommand): Promise<FileTreeMsg> => {
-      const listings = [];
-      for (const path of ["", ...command.folders]) {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- one folder at a time keeps the load on a remote machine small
-        listings.push({ path, entries: await directory(effects, at(command.root, path), command.on) });
+      const listings: (Listing | FailedListing)[] = [
+        { path: "", entries: await directory(effects, command.root, command.on) },
+      ];
+      for (const path of command.folders) {
+        try {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- one folder at a time keeps the load on a remote machine small
+          listings.push({ path, entries: await directory(effects, at(command.root, path), command.on) });
+        } catch (error) {
+          listings.push({ path, error: String(error) });
+        }
       }
       const marks = await readMarks(effects.exec, command.root, command.on);
       return { type: "refreshed", context: command.context, listings, marks };

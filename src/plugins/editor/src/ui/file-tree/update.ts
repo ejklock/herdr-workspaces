@@ -1,6 +1,6 @@
 // What a message does to the file tree's model, and the commands it asks for. Pure: no Herdr, no kit.
-import { limitEntries, openTarget, treeLocation, type Entry } from "#files/tree.ts";
-import type { FileTreeCommand, FileTreeModel, FileTreeMsg, Placement } from "./model.ts";
+import { limitEntries, openTarget, PER_FOLDER, treeLocation, type Entry } from "#files/tree.ts";
+import type { FailedListing, FileTreeCommand, FileTreeModel, FileTreeMsg, Placement } from "./model.ts";
 
 type Step = readonly [FileTreeModel, readonly FileTreeCommand[]];
 
@@ -101,18 +101,42 @@ function listed(model: FileTreeModel, msg: Extract<FileTreeMsg, { type: "listed"
   });
 }
 
-/** Replaces the rows of the root and of the folders still open with what the refresh listed. */
+/**
+ * Whether the folder at `path` is gone: the same refresh listed its parent and the parent no longer holds it as a folder. A
+ * parent that was not listed, or whose listing was cut at one entry past the limit, cannot say.
+ */
+function isGone(path: string, lists: ReadonlyMap<string, readonly Entry[]>): boolean {
+  const slash = path.lastIndexOf("/");
+  const parent = lists.get(slash < 0 ? "" : path.slice(0, slash));
+  if (parent === undefined || parent.length > PER_FOLDER) return false;
+  const name = path.slice(slash + 1);
+  return !parent.some((entry) => entry.dir && entry.name === name);
+}
+
+/**
+ * Applies what the refresh answered: the rows of the root and of the folders still open that listed, the marks, and the folding of
+ * a folder that is gone. A folder that failed and is not gone keeps its rows, and the first such failure is shown.
+ */
 function refreshed(model: FileTreeModel, msg: Extract<FileTreeMsg, { type: "refreshed" }>): Step {
   if (msg.context !== model.context) return stay(model);
-  const entries = new Map(model.entries);
-  let limited = model.limited;
+  const lists = new Map<string, readonly Entry[]>();
+  const failures: FailedListing[] = [];
   for (const listing of msg.listings) {
-    if (listing.path !== "" && !model.folders.has(listing.path)) continue;
-    const kept = limitEntries(listing.entries, usedBy(entries, listing.path));
-    entries.set(listing.path, kept.entries);
+    if ("error" in listing) failures.push(listing);
+    else lists.set(listing.path, listing.entries);
+  }
+  let open = model;
+  for (const { path } of failures) if (isGone(path, lists)) open = collapse(open, path);
+  const entries = new Map(open.entries);
+  let limited = open.limited;
+  for (const [path, listing] of lists) {
+    if (path !== "" && !open.folders.has(path)) continue;
+    const kept = limitEntries(listing, usedBy(entries, path));
+    entries.set(path, kept.entries);
     limited ||= kept.limited;
   }
-  return stay({ ...model, entries, marks: msg.marks, limited, error: undefined, loading: false, lostWatch: undefined });
+  const error = failures.find(({ path }) => open.folders.has(path))?.error;
+  return stay({ ...open, entries, marks: msg.marks, limited, error, loading: false, lostWatch: undefined });
 }
 
 /**

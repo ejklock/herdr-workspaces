@@ -22,6 +22,9 @@ export type Where = {
 /** One folder's listing, by its path under the root (empty for the root itself). */
 export type Listing = { readonly path: string; readonly entries: readonly Entry[] };
 
+/** One open folder a refresh could not list, by its path under the root, and why. */
+export type FailedListing = { readonly path: string; readonly error: string };
+
 /** What the tree shows and where it stands; a message that changes nothing gives back the same object. */
 export type FileTreeModel = {
   /** Names the folder and machine shown; an answer that carries another name is for a view that is gone. */
@@ -97,7 +100,8 @@ export type FileTreeMsg =
   | {
       readonly type: "refreshed";
       readonly context: string;
-      readonly listings: readonly Listing[];
+      /** What the refresh made of the root and of each open folder it asked for: its listing, or why it could not list it. */
+      readonly listings: readonly (Listing | FailedListing)[];
       readonly marks: Readonly<Record<string, string>>;
     }
   | { readonly type: "listed"; readonly context: string; readonly path: string; readonly entries: readonly Entry[] }

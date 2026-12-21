@@ -9,6 +9,7 @@
 // | a failed listing    | a folder of the context shown, a folder of an older context             | the folder is collapsed with nothing listed and the error shown; an older one is dropped |
 // | the refresh         | the tick and the folder wake: idle, loading, no folder                  | every expanded folder asked again; nothing while loading or without a folder |
 // | the refresh answers | the listings and marks, a failure, an answer of an older context        | rows and marks replaced, the error cleared; the failure shown; the older one dropped |
+// | a folder fails      | an open folder the root no longer holds, one it still holds, a nested one, a cut parent listing, an error to clear | what listed applies; a folder gone is folded without an error, any other keeps its rows and shows the error |
 // | opening a file      | a click, then where the focus and the claims send it                    | focus, split or tab as a run with the file's path and machine; nothing without a focus |
 // | the look            | a theme and the dark setting                                            | the model holds both                                                     |
 import { describe, it } from "node:test";
@@ -328,6 +329,142 @@ describe("the refresh answers", () => {
     assert.equal(failed.error, "Error: Cannot list this folder");
     assert.equal(failed.loading, false);
     assert.equal(after(asked, refresh("an older context")).model, asked);
+  });
+});
+
+describe("the refresh lists some folders and not others", () => {
+  const GONE = "Error: no such folder";
+  const failure = (path: string) => ({ path, error: GONE });
+
+  /** The tree with `src` open (and `src/deep` inside it, when `deep`), showing the rows it listed before, and a refresh asked. */
+  function asking(deep = false, error?: string): FileTreeModel {
+    const entries = new Map<string, readonly Entry[]>([
+      ["", [dir("src"), file("readme.md")]],
+      ["src", deep ? [dir("deep"), file("old.ts")] : [file("old.ts")]],
+      ...(deep ? ([["src/deep", [file("x.ts")]]] as const) : []),
+    ]);
+    const open = new Set(deep ? ["src", "src/deep"] : ["src"]);
+    return after({ ...shown({ folders: open, entries }), error }, { type: "refreshTicked" }).model;
+  }
+
+  /** The model after the refresh answers with `listings`. */
+  const answered = (asked: FileTreeModel, listings: Extract<FileTreeMsg, { type: "refreshed" }>["listings"]) =>
+    after(asked, { type: "refreshed", context: contextOf(asked), listings, marks: { "/a/new.ts": "A" } }).model;
+
+  it("folds an open folder the root no longer holds, applies the root's new rows and shows no error", () => {
+    const run = answered(asking(), [{ path: "", entries: [file("new.ts"), file("readme.md")] }, failure("src")]);
+    assert.deepEqual(run.entries.get(""), [file("new.ts"), file("readme.md")]);
+    assert.deepEqual([...run.folders], []);
+    assert.equal(run.entries.has("src"), false);
+    assert.equal(run.error, undefined);
+    assert.equal(run.loading, false);
+    assert.deepEqual(run.marks, { "/a/new.ts": "A" });
+  });
+
+  it("folds an open folder that the root now lists as a file", () => {
+    const run = answered(asking(), [{ path: "", entries: [file("src"), file("readme.md")] }, failure("src")]);
+    assert.deepEqual([...run.folders], []);
+    assert.equal(run.error, undefined);
+  });
+
+  it("keeps an open folder the root still holds, with its previous rows, and shows its error", () => {
+    const run = answered(asking(), [{ path: "", entries: [dir("src"), file("new.ts")] }, failure("src")]);
+    assert.deepEqual(run.entries.get(""), [dir("src"), file("new.ts")]);
+    assert.deepEqual([...run.folders], ["src"]);
+    assert.deepEqual(run.entries.get("src"), [file("old.ts")]);
+    assert.equal(run.error, GONE);
+    assert.equal(run.loading, false);
+  });
+
+  it("applies the listing of a folder that listed beside one that failed", () => {
+    const run = answered(asking(true), [
+      { path: "", entries: [dir("src"), file("readme.md")] },
+      { path: "src", entries: [dir("deep"), file("fresh.ts")] },
+      failure("src/deep"),
+    ]);
+    assert.deepEqual(run.entries.get("src"), [dir("deep"), file("fresh.ts")]);
+    assert.deepEqual(run.entries.get("src/deep"), [file("x.ts")]);
+    assert.equal(run.error, GONE);
+  });
+
+  it("folds a nested open folder that its open parent's fresh listing no longer holds", () => {
+    const run = answered(asking(true), [
+      { path: "", entries: [dir("src"), file("readme.md")] },
+      { path: "src", entries: [file("fresh.ts")] },
+      failure("src/deep"),
+    ]);
+    assert.deepEqual([...run.folders], ["src"]);
+    assert.equal(run.entries.has("src/deep"), false);
+    assert.deepEqual(run.entries.get("src"), [file("fresh.ts")]);
+    assert.equal(run.error, undefined);
+  });
+
+  it("folds a folder and the folders inside it when the root no longer holds the folder and neither can be listed", () => {
+    const run = answered(asking(true), [
+      { path: "", entries: [file("readme.md")] },
+      failure("src"),
+      failure("src/deep"),
+    ]);
+    assert.deepEqual([...run.folders], []);
+    assert.deepEqual([...run.entries.keys()], [""]);
+    assert.equal(run.error, undefined);
+  });
+
+  it("keeps a nested folder open and shows its error when its parent failed to list too and the root still holds the parent", () => {
+    const run = answered(asking(true), [
+      { path: "", entries: [dir("src"), file("readme.md")] },
+      failure("src"),
+      failure("src/deep"),
+    ]);
+    assert.deepEqual([...run.folders], ["src", "src/deep"]);
+    assert.deepEqual(run.entries.get("src/deep"), [file("x.ts")]);
+    assert.equal(run.error, GONE);
+  });
+
+  it("keeps a folder open and shows its error when its parent's listing was cut at 501 entries and cannot show whether it holds it", () => {
+    const many = Array.from({ length: 501 }, (_, i) => file(`f${String(i).padStart(3, "0")}`));
+    const run = answered(asking(), [{ path: "", entries: many }, failure("src")]);
+    assert.deepEqual([...run.folders], ["src"]);
+    assert.equal(run.error, GONE);
+  });
+
+  it("clears the error of an earlier refresh once every folder lists", () => {
+    const run = answered(asking(false, GONE), [
+      { path: "", entries: [dir("src"), file("readme.md")] },
+      { path: "src", entries: [file("old.ts")] },
+    ]);
+    assert.equal(run.error, undefined);
+    assert.deepEqual([...run.folders], ["src"]);
+  });
+
+  it("clears the error of an earlier refresh when the folder that failed is gone", () => {
+    const run = answered(asking(false, GONE), [{ path: "", entries: [file("readme.md")] }, failure("src")]);
+    assert.equal(run.error, undefined);
+  });
+
+  it("applies nothing and shows the error when the root's listing fails, as the whole refresh failing", () => {
+    const asked = asking();
+    const run = after(asked, {
+      type: "commandFailed",
+      command: { type: "refresh", context: contextOf(asked), root: "/a", on: null, folders: ["src"] },
+      error: new Error("Cannot list this folder"),
+    }).model;
+    assert.equal(run.error, "Error: Cannot list this folder");
+    assert.equal(run.loading, false);
+    assert.deepEqual(run.entries, asked.entries);
+    assert.deepEqual([...run.folders], ["src"]);
+  });
+
+  it("drops an answer with failures that is for a context no longer shown", () => {
+    const first = after(START, { type: "whereRead", where: A }).model;
+    const moved = after(first, { type: "whereRead", where: B }).model;
+    const run = after(moved, {
+      type: "refreshed",
+      context: contextOf(first),
+      listings: [{ path: "", entries: [file("a")] }, failure("src")],
+      marks: {},
+    });
+    assert.equal(run.model, moved);
   });
 });
 
