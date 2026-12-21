@@ -742,16 +742,18 @@ started with `hc run --bg`, a pane renamed, the focus moved, a space renamed (th
 write by the driver copy; a quiet window comes first, during which every copy's 250 ms timer runs without a notify (a timer tick alone). One change can touch more than one reading, and a change
 that re-renders every mod shows in the copy that reads nothing too, so the line credits a reading with the causes whose
 window held more of its renders than the reads-nothing copy's in the same window (that copy against its own quiet window),
-marks a cause whose command answered an error, and the `Q3 matrix:` line under it holds every count; without the reads-nothing
-copy the counts have no baseline, and the line says so with the verdict no. Q4: a copy of its own, alone in a tab, calls
+marks a cause whose command answered an error, and the `Q3 matrix:` line under it holds every count; unless the reads-nothing
+copy logged its init and drew at least once, the counts have no baseline, and the line says so with the verdict no. Q4: a copy of its own, alone in a tab, calls
 `cx.timer.after(0, callback)` and `cx.spawn(task)` once each from inside `render`; for each the line gives the phase
 `cx.phase()` reported there, whether the call threw (with the message) and whether its callback or task ran later, in which phase and
 how many milliseconds after (the task also awaits a sleep and says in which phase it resumed). Q5: a copy that notifies itself from its own
-timer every 100 ms sits in a tab; the proof opens another tab, which hides it (`tab.new` selects the new tab), counts the
-copy's timer callbacks and its renders over the 3 s it stays hidden, then selects the copy's tab again with `tab.select` and
-gives the time from that command to the copy's first render, and its renders in the 2 s after it. The `verdicts:` line says yes
-only when the measure held: Q1 needs at least one trial whose promise resolved, Q2 every place exercised, Q3 the reads-nothing
-copy, Q4 both calls made in a render, Q5 renders before the hide, timer callbacks while hidden and a window still on the other tab.
+timer every 100 ms sits in a tab; the proof opens and selects another tab, which hides it, checks every 0.5 s that the window
+is still on the other tab, counts the copy's timer callbacks and its renders over the 3 s it stays hidden, then selects the
+copy's tab again with `tab.select` and gives the time from that command to the copy's first render, and its renders in the 2 s
+after the select is confirmed; the gap between each select and the status that confirms it is in neither window. The `verdicts:`
+line says yes only when the measure held: Q1 needs at least one trial whose promise a render resolved (a timer's resolve does not
+count), Q2 every place exercised, Q3 the reads-nothing copy, having drawn, Q4 both calls made in a render, Q5 renders before the
+hide, timer callbacks while hidden and a window that stayed on the other tab at every check.
 The records are in `loops/probe.log`, the run's log in `loops/loop-proof.log`, the shots in `loops/shots`. The run exits 1
 only when the harness's own setup breaks, whatever Herdr answers.
 

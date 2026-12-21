@@ -18,6 +18,7 @@
 //              reports where it resumed, how many frames were drawn in between and how many callbacks of the timer that
 //              invalidates the view every PULSE_MS ran in between (none means no other host entry came between the resolve and
 //              the resume); one kind of trial has no timer and one `notify` only
+//              `ok` holds only when a trial whose promise a render resolved did resolve it; the timer trials do not count
 //   q2         `set_props` on a retained child tried from each place the typings name a phase for: the phase `cx.phase()` reported
 //              there, whether the call threw (its message) and whether the child's `update(props)` ran with the props given
 //   q4         the calls made from inside `render`: for `cx.timer.after(0, callback)` and `cx.spawn(task)` the phase `cx.phase()`
@@ -26,6 +27,7 @@
 //   renders    a reading copy's renders since its last record: when each began (`stamps`, Date.now()), their total, and a digest
 //              of what the last render read, so a harness can tell which render saw which value; a hidden copy's record also
 //              holds when each of its own timer's notifies was called (`notifies`)
+//   notify-threw  a hidden copy's own timer called `notify` and it threw: the message; that call is not in `notifies`
 //   state      the driver copy's panes() each time it changes: pane id, tab, mod, name and focus
 //   setshared  the driver copy wrote the shared value after the harness changed the trigger file
 //   close      the host closed the copy
@@ -232,8 +234,12 @@ export default class LoopProbe extends View {
     cx.timer.every(TICK_MS, () => this.tick());
     if (this.role !== "hidden") return;
     cx.timer.every(HIDDEN_NOTIFY_MS, (timer) => {
-      this.notifies.push(Date.now());
-      timer.notify();
+      try {
+        timer.notify();
+        this.notifies.push(Date.now());
+      } catch (error) {
+        void this.log("notify-threw", { message: messageOf(error) });
+      }
     });
   }
 
@@ -302,7 +308,7 @@ export default class LoopProbe extends View {
       .map((kind) => resumeSentence(trials, kind))
       .join("; ")}; clock ${hasPerformance() ? "performance.now" : "Date.now"}`;
     await this.log("q1", {
-      ok: trials.some((trial) => trial.resolvedAt !== null),
+      ok: trials.some((trial) => trial.kind !== "timer" && trial.resolvedAt !== null),
       summary,
       trials,
     });
