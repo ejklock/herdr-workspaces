@@ -435,6 +435,23 @@ describe("a stop that succeeded and whose agent has not been seen to leave work"
     assert.deepEqual([typed.button, typed.stopping, typed.enabled], ["send", false, true]);
   });
 
+  it("waits for the agent to leave work on the card whatever the button shows, so typing hides no wait", async () => {
+    const { composer } = setup();
+    assert.equal(composer.card("t1", "working").stopWaits, false);
+    await stopClick(composer);
+    composer.edit("t1", "hi");
+    const typed = composer.card("t1", "working");
+    assert.deepEqual([typed.button, typed.stopping, typed.stopWaits], ["send", false, true]);
+    await composer.observe("t1", "idle");
+    assert.equal(composer.card("t1", "working").stopWaits, false);
+  });
+
+  it("does not wait for the agent on the card of another terminal", async () => {
+    const { composer } = setup();
+    await stopClick(composer);
+    assert.equal(composer.card("t2", "working").stopWaits, false);
+  });
+
   it("is not stopping on the card of another terminal", async () => {
     const { composer } = setup();
     await stopClick(composer);

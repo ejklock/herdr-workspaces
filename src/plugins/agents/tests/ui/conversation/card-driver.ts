@@ -93,6 +93,14 @@ export function listKey(chat: Chat, key: "up" | "down" | "enter" | "escape"): vo
   (handler as (payload: unknown, cx: Cx) => void)({}, chat.cx);
 }
 
+/** The label of the list's entry drawn highlighted, without the mark that says so; undefined while none is. */
+export function entryHighlighted(chat: Chat): string | undefined {
+  const label = findNode(drawn(chat.view, chat.cx), (node) =>
+    node.calls.some((call) => call.name === "accessibility_label" && String(call.args[0]).endsWith(" (highlighted)")),
+  )?.calls.find((call) => call.name === "accessibility_label")?.args[0];
+  return typeof label === "string" ? label.replace(/ \(highlighted\)$/, "") : undefined;
+}
+
 /** Clicks the button with the label, which must be drawn enabled. */
 export function click(chat: Chat, label: string): void {
   const tree = drawn(chat.view, chat.cx);

@@ -74,6 +74,8 @@ export type Card = {
   enabled: boolean;
   /** Whether the button is Stop and a stop that succeeded waits for the agent's status to leave working; the card draws it disabled meanwhile. */
   stopping: boolean;
+  /** Whether a stop that succeeded waits for the agent's status to leave working, whatever the button shows: Esc is refused meanwhile. */
+  stopWaits: boolean;
   /** The agent's state in words, for the status line. */
   state: string;
   /** What to tell the person to do about the state, or why Send is off while shell mode is on with files attached; undefined when there is nothing to say. */
@@ -512,11 +514,13 @@ export class Composer {
     const filled = hasText(commandOf(entry)) || entry.chips.length > 0;
     const shellFiles = entry.shell && entry.chips.length > 0;
     const stop = showsStop(status, filled);
-    const stopping = stop && this.stopped.has(terminal);
+    const stopWaits = this.stopped.has(terminal);
+    const stopping = stop && stopWaits;
     return {
       button: stop ? "stop" : "send",
       enabled: !stopping && !this.inFlight.has(terminal) && pressWorks(stop, status, filled, shellFiles),
       stopping,
+      stopWaits,
       state: STATE_WORDS[status ?? "idle"],
       hint: hintOf(status, shellFiles),
       shell: entry.shell,

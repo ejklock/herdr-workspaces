@@ -138,12 +138,17 @@ function asked(first: ComposerModel, ...msgs: ComposerMsg[]): readonly Any[] {
 /** What the menu follows, for a field that holds the text with the caret at its end. */
 const seen = (draft: string): MenuSeen => ({ terminal: T1, draft, caret: draft.length, now: AT });
 
-/** An Esc as the chat's press reads it: a working agent in the main conversation, nothing stopping, unless said otherwise. */
+/**
+ * An Esc as the chat's press reads it: a working agent in the main conversation, the drawn menu closed, the list holding
+ * the main agent and one sub-agent, nothing stopping, unless said otherwise.
+ */
 const esc = (at: number, over: Partial<Extract<ComposerMsg, { type: "escape" }>> = {}): ComposerMsg => ({
   type: "escape",
   at,
   terminal: T1,
   status: "working",
+  menuOpen: false,
+  entries: ENTRIES,
   subAgentShown: false,
   pinned: false,
   stopping: false,
@@ -189,10 +194,32 @@ const highlighting = (): ComposerModel => run(initialComposer, listed("up")).mod
 describe("Esc decided in the composer's update, the first thing that applies", () => {
   it("leaves the menu's close to the menu, with an entry highlighted and the agent working", () => {
     const open = run(withMenuOpen(), listed("up")).model;
-    const { model, commands } = run(open, esc(AT));
+    const { model, commands } = run(open, esc(AT, { menuOpen: true }));
     assert.deepEqual(commands, []);
     assert.equal(model.highlighted, "toolu_agent_1");
     assert.equal(menuView(model.menu).kind, "rows");
+  });
+
+  it("leaves the close to the menu the last draw showed, though the model's menu is closed", () => {
+    const { model, commands } = run(highlighting(), esc(AT, { menuOpen: true }));
+    assert.deepEqual(commands, []);
+    assert.equal(model.highlighted, "toolu_agent_1");
+  });
+
+  it("goes on to the next rule when the last draw showed no menu, though the model's menu is open", () => {
+    const { commands } = run(withMenuOpen(), esc(AT, { menuOpen: false }));
+    assert.deepEqual(commands, [{ type: "composer.interrupt", terminal: T1, status: "working" }]);
+  });
+
+  it("counts a highlighted entry the list no longer holds as none, so the working agent is interrupted", () => {
+    const { commands } = run(highlighting(), esc(AT, { entries: ["main"] }));
+    assert.deepEqual(commands, [{ type: "composer.interrupt", terminal: T1, status: "working" }]);
+  });
+
+  it("counts a highlighted entry the list holds, so Esc only clears it", () => {
+    const { model, commands } = run(highlighting(), esc(AT, { entries: ["main", "toolu_agent_1", "toolu_agent_2"] }));
+    assert.deepEqual(commands, []);
+    assert.equal(model.highlighted, undefined);
   });
 
   it("clears a highlighted entry and interrupts nothing while the agent works", () => {
@@ -311,7 +338,14 @@ describe("every input of the Esc's messages", () => {
 
   it("is left unchanged by each message", () => {
     const start = highlighting();
-    for (const msg of [esc(AT), esc(AT, { subAgentShown: true }), { type: "escapeTaken", at: AT } as const]) {
+    const msgs = [
+      esc(AT),
+      esc(AT, { subAgentShown: true }),
+      esc(AT, { menuOpen: true }),
+      esc(AT, { entries: ["main"] }),
+      { type: "escapeTaken", at: AT } as const,
+    ];
+    for (const msg of msgs) {
       const before = structuredClone(start);
       const frozen = deepFreeze(structuredClone(start));
       updateComposer(frozen, deepFreeze(structuredClone(msg)), parent);

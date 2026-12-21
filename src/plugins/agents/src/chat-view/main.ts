@@ -122,6 +122,7 @@ import {
 import { ClockSlots } from "./clock-slots.ts";
 import { makeClockText, type ClockEntity } from "./clock-view.ts";
 import { escInterrupts, type EscapeNow } from "#ui/composer/escape-key.ts";
+import { highlightedIn } from "#ui/composer/list-update.ts";
 import { drawPill } from "./draw-pill.ts";
 import { drawRequestCard } from "./draw-request.ts";
 import {
@@ -1457,12 +1458,14 @@ class ChatScreen {
   private pressEscape(): void {
     const terminal = this.targetTerminal();
     const status = terminal === undefined ? undefined : statusOfTerminal(terminal, statusLists());
-    const { subAgentShown, pinned, stopping } = this.escapeSaw(status);
+    const { menuOpen, subAgentShown, pinned, stopping, entries } = this.escapeSaw(status);
     this.sendComposer?.({
       type: "escape",
       at: this.clock?.now() ?? 0,
       terminal,
       status,
+      menuOpen,
+      entries,
       subAgentShown,
       pinned,
       stopping,
@@ -1470,22 +1473,25 @@ class ChatScreen {
   }
 
   /**
-   * What the chat holds for an Esc now, with the agent's status: what the root program holds of the menu and the list as
-   * the last draw showed it, and what only the screen knows of a sub-agent's view and of a stop that waits. It tells the
-   * card's "Esc interrupt" and the pill, and is what an Esc carries to the program besides.
+   * What the chat holds for an Esc now, with the agent's status: the menu and the highlight as the last draw showed them
+   * (a highlight counts while the list still holds its entry), and what only the screen knows of a sub-agent's view and of
+   * a stop that waits, whatever the card's button shows. It tells the card's "Esc interrupt" and the pill, and is what an
+   * Esc carries to the program besides, with the list's entries.
    *
    * @param {Status | undefined} status - The agent's status; undefined when it reports none.
-   * @returns {EscapeNow} What the next Esc would find.
+   * @returns {EscapeNow & { entries: string[] }} What the next Esc would find, and the list's entries it was read against.
    */
-  private escapeSaw(status: Status | undefined): EscapeNow {
+  private escapeSaw(status: Status | undefined): EscapeNow & { entries: string[] } {
     const terminal = this.targetTerminal();
+    const entries = this.listEntryKeys();
     return {
       menuOpen: menuView(this.drawnMenu).kind !== "closed",
-      highlighted: this.drawnComposer.highlighted !== undefined,
+      highlighted: highlightedIn(this.drawnComposer, entries) !== undefined,
       subAgentShown: this.chosen !== undefined || this.pinned !== undefined,
       pinned: this.pinned !== undefined,
-      stopping: terminal !== undefined && this.composer?.card(terminal, status).stopping === true,
+      stopping: terminal !== undefined && this.composer?.card(terminal, status).stopWaits === true,
       status,
+      entries,
     };
   }
 

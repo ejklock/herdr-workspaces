@@ -7,6 +7,7 @@ import { findNode } from "@herdr-ade/view-program/testing";
 import {
   afterTest,
   drawn,
+  drawnFor,
   drawnUntil,
   drawnUntilStill,
   fields,
@@ -27,6 +28,7 @@ import {
   click,
   enter,
   enterWithModifier,
+  entryHighlighted,
   escape,
   fieldOf,
   freshTerminal,
@@ -419,14 +421,6 @@ describe("typing in the field while a sub-agent is highlighted", () => {
   });
 });
 
-/** The label of the list's entry drawn highlighted, without the mark that says so; undefined while none is. */
-function entryHighlighted(chat: Chat): string | undefined {
-  const label = findNode(drawn(chat.view, chat.cx), (node) =>
-    node.calls.some((call) => call.name === "accessibility_label" && String(call.args[0]).endsWith(" (highlighted)")),
-  )?.calls.find((call) => call.name === "accessibility_label")?.args[0];
-  return typeof label === "string" ? label.replace(/ \(highlighted\)$/, "") : undefined;
-}
-
 /** A chat whose agent has started a sub-agent and has sent two messages, with the field empty and nothing highlighted. */
 async function listed(status: "idle" | "working"): Promise<Chat> {
   const terminal = freshTerminal();
@@ -540,5 +534,51 @@ describe("two keys pressed before the chat draws", () => {
     listKey(chat, "up");
     await quiet(chat);
     assert.equal(fieldOf(chat).text, OLDER);
+  });
+});
+
+/** Whether the card's status line says "Esc interrupt" now (the pill draws a mark and no words). */
+const escHint = (chat: Chat): boolean => says(drawn(chat.view, chat.cx), "Esc interrupt");
+
+describe("Esc interrupt while a stop waits and text is typed", () => {
+  /** A working agent whose stop succeeded, with "more" typed so that the card's button shows Send. */
+  async function stoppedAndTyped(): Promise<Chat> {
+    const chat = await openChat("working");
+    click(chat, "Stop");
+    await drawnUntil(chat.view, chat.cx, () => isDisabled(drawn(chat.view, chat.cx), "Stopping…"));
+    type(chat, "more");
+    await quiet(chat);
+    return chat;
+  }
+
+  it("draws Esc interrupt for a working agent with text typed and no stop", async () => {
+    const chat = await openChat("working");
+    type(chat, "more");
+    await quiet(chat);
+    assert.equal(escHint(chat), true);
+  });
+
+  it("does not draw it once the stop waits, though the button shows Send", async () => {
+    const chat = await stoppedAndTyped();
+    assert.equal(works(drawn(chat.view, chat.cx), "Send"), true);
+    assert.equal(escHint(chat), false);
+  });
+
+  it("sends no second interrupt on Esc while the stop waits", async () => {
+    const chat = await stoppedAndTyped();
+    escape(chat);
+    await quiet(chat);
+    assert.deepEqual(interrupts(), [["interrupt", chat.terminal]]);
+  });
+
+  it("draws it again for a new working turn after the agent left work", async () => {
+    const chat = await stoppedAndTyped();
+    // The look at the agents runs on the chat's own timer, so each status is held for several turns of it.
+    listTerminals([chat.terminal], "idle");
+    await drawnFor(chat.view, chat.cx, 40);
+    assert.equal(escHint(chat), false);
+    listTerminals([chat.terminal], "working");
+    await drawnUntil(chat.view, chat.cx, () => escHint(chat));
+    assert.equal(escHint(chat), true);
   });
 });

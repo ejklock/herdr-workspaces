@@ -10,7 +10,19 @@ import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { findNode } from "@herdr-ade/view-program/testing";
 import { drawn, drawnUntil, keyboard, layout, listTerminals, resetBench, transcript } from "./bench-mounted.ts";
-import { begin, escape, freshTerminal, idOf, listKey, opened, quiet, works, type Chat } from "./card-driver.ts";
+import {
+  begin,
+  entryHighlighted,
+  escape,
+  freshTerminal,
+  idOf,
+  listKey,
+  opened,
+  quiet,
+  says,
+  works,
+  type Chat,
+} from "./card-driver.ts";
 import { transcriptWithSubAgent } from "./sub-agent-transcript.ts";
 
 afterEach(resetBench);
@@ -39,12 +51,12 @@ function escapeFromKeyboard(chat: Chat): void {
   else if (keyboardOnDrawnField(chat)) escape(chat);
 }
 
-/** A chat whose agent works and has started a sub-agent, with that sub-agent's conversation opened where the layout says. */
-async function withSubAgentOpen(place: Place): Promise<Chat> {
+/** A chat whose agent works and has started sub-agents, with the last one's conversation opened where the layout says. */
+async function withSubAgentOpen(place: Place, subAgents: 1 | 2 = 1): Promise<Chat> {
   layout.options = { subagents_view: place };
   const terminal = freshTerminal();
   listTerminals([terminal], "working");
-  transcript.lines = transcriptWithSubAgent(2);
+  transcript.lines = transcriptWithSubAgent(2, subAgents);
   const chat = await opened(begin(terminal));
   // The chat has given its field the keyboard before the list's keys are pressed, as it has once a person clicked there.
   await quiet(chat);
@@ -105,5 +117,28 @@ describe("Esc from the keyboard's holder in a sub-agent's conversation", () => {
     await quiet(chat);
     assert.equal(subAgentShown(chat), false, "the second Esc left the sub-agent's conversation shown");
     assert.equal(hasCard(chat), true);
+  });
+});
+
+/** The type of the sub-agent whose conversation is shown, read from the header of its view; undefined while none is. */
+function shownType(chat: Chat): string | undefined {
+  const header = findNode(drawn(chat.view, chat.cx), (node) => idOf(node) === "sub-agent-header");
+  return header === undefined ? undefined : ["reviewer", "writer"].find((type) => says(header, type));
+}
+
+describe("the list's keys in a sub-agent's view in place of the pane, with two sub-agents listed", () => {
+  it("move the highlight onto the sub-agents' entries and open the one highlighted", async () => {
+    const chat = await withSubAgentOpen("pane", 2);
+    assert.equal(shownType(chat), "writer");
+    await quiet(chat);
+    listKey(chat, "up");
+    await quiet(chat);
+    assert.equal(entryHighlighted(chat), "Show writer: write the parser's tests");
+    listKey(chat, "up");
+    await quiet(chat);
+    assert.equal(entryHighlighted(chat), "Show reviewer: review the parser");
+    listKey(chat, "enter");
+    await drawnUntil(chat.view, chat.cx, () => shownType(chat) === "reviewer");
+    assert.equal(shownType(chat), "reviewer");
   });
 });

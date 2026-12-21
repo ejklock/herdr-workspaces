@@ -627,6 +627,34 @@ describe("two arrows pressed before the first recall landed", () => {
     assert.deepEqual(browseOf(model), { index: 0, saved: "", shown: "one\ntwo" });
   });
 
+  it("moves the caret on from where the press before it left it, while the first recall is in flight", () => {
+    const sent = ["one\ntwo", "older"];
+    const moved = run(initialComposer, arrow("up", "", { sent }), arrow("down", "", { sent }));
+    assert.deepEqual(moved.commands, [{ type: "composer.placeCaret", caret: 7 }]);
+    const { commands, model } = run(
+      initialComposer,
+      arrow("up", "", { sent }),
+      arrow("down", "", { sent }),
+      arrow("up", "", { sent }),
+    );
+    assert.deepEqual(commands, [{ type: "composer.placeCaret", caret: 3 }]);
+    assert.deepEqual(browseOf(model), { index: 0, saved: "", shown: "one\ntwo" });
+  });
+
+  it("takes the draft a recall started from as the text the person left, after an edit to another text and back", () => {
+    const { commands, model } = run(
+      initialComposer,
+      arrow("up", ""),
+      { type: "fieldChanged", terminal: T1, text: "x", menu: seen("x") },
+      { type: "fieldChanged", terminal: T1, text: "", menu: seen("") },
+      arrow("up", ""),
+    );
+    assert.deepEqual(commands, [
+      { type: "composer.recall", terminal: T1, from: "", text: "newest", caret: 6, before: undefined },
+    ]);
+    assert.deepEqual(browseOf(model), { index: 0, saved: "", shown: "newest" });
+  });
+
   it("asks for the second recall from the text the first one writes, so that the two land one after the other", () => {
     const fieldAfterFirst = "newest";
     const [, one] = updateComposer(initialComposer, arrow("up", STALE), parent);

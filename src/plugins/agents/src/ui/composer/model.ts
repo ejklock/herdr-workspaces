@@ -186,14 +186,17 @@ export type ComposerMsg =
   | { readonly type: "paneListKey"; readonly key: ListMove; readonly entries: readonly string[] }
   /**
    * An Esc as the chat took it, with what it saw that the model does not hold: when it came, the terminal the card acts for
-   * and its agent's status, whether a sub-agent's view is shown and whether it is the pane's only one, and whether a stop
-   * that succeeded still waits for the agent to leave work.
+   * and its agent's status, whether the menu the last draw showed is open, the keys of the list's entries (a highlight
+   * counts only while its entry is among them), whether a sub-agent's view is shown and whether it is the pane's only
+   * one, and whether a stop that succeeded still waits for the agent to leave work, whatever the card's button shows.
    */
   | {
       readonly type: "escape";
       readonly at: number;
       readonly terminal: string | undefined;
       readonly status: Status | undefined;
+      readonly menuOpen: boolean;
+      readonly entries: readonly string[];
       readonly subAgentShown: boolean;
       readonly pinned: boolean;
       readonly stopping: boolean;
