@@ -35,6 +35,7 @@ import type { Clock } from "#follow/follow.ts";
 import type { AgentRequest, HelperRunners, ImageReference, RequestAnswer, SubAgent, Turn } from "@herdr-ade/agent-port";
 import { backCommand } from "../chat/pane-swap.ts";
 import { adapterChooser, promptReaderFor, requestAdapterFor } from "#adapters/registry.ts";
+import { SystemClipboard } from "#adapters/clipboard.ts";
 import { composerAdapters, composerFieldSource, composerSource, fieldAdapters } from "#adapters/composer.ts";
 import { conversationAdapters, linkSession, loopReports, sessionSource } from "#adapters/session.ts";
 import type { ComposerModel, ComposerMsg, FieldSeen } from "#ui/composer/model.ts";
@@ -248,6 +249,7 @@ function sharedComposer(): SharedComposer {
     hc,
     pickFiles: () => pickFiles({ prompt: "Attach", multiple: true }),
     sizeOf: (path) => fileSize(exec, path),
+    clipboard: new SystemClipboard({ exec, platform: () => window()?.platform, appHome, now: () => Date.now() }),
     isLocal: (terminal) => shownTerminalOf({ terminal, terminals: liveTerminals(), local: localHere })?.local,
     promptReader: promptReaderOf,
     after: (milliseconds, action) => later.after(milliseconds, action),

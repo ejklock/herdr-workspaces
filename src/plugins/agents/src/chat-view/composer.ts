@@ -14,6 +14,21 @@ export type HcAnswer = { code: number; stdout: string; stderr: string };
 /** How long the note on a file that was left out stays on the card, in milliseconds. */
 const NOTICE_MS = 5000;
 
+/** What this computer's clipboard holds that a message can carry: a picture written to a file, or the files that were copied, or why there is nothing to attach. */
+export type ClipboardContent =
+  | { kind: "image"; path: string }
+  | { kind: "files"; paths: readonly string[] }
+  | { kind: "empty" }
+  | { kind: "failed"; reason: string };
+
+/** This computer's clipboard, read for a paste into a chat whose agent's files are on another machine. */
+export type PasteSource = {
+  /** Reads the clipboard; a picture on it is written to a file of its own. Never rejects. */
+  read(): Promise<ClipboardContent>;
+  /** Removes a file that `read` wrote; one that is already gone is not an error. Never rejects. */
+  discard(path: string): Promise<void>;
+};
+
 /** What the composer reaches outside the process through. */
 export type ComposerDeps = {
   /** Runs `hc` with the arguments; may reject when it cannot run. */
@@ -24,6 +39,8 @@ export type ComposerDeps = {
   sizeOf(path: string): Promise<number | undefined>;
   /** Whether the terminal's files are on this computer, so a file needs no copy; undefined when that is not known. */
   isLocal(terminal: string): boolean | undefined;
+  /** This computer's clipboard, which a paste with no text reads for a terminal on another machine; undefined when it cannot be read, so the paste goes to the terminal as Ctrl+V. */
+  clipboard?: PasteSource;
   /** Runs the action once the milliseconds have passed. */
   after(milliseconds: number, action: () => void): void;
   /** The local time, in milliseconds since the epoch. */
@@ -275,6 +292,7 @@ const HELD: Outcome = { kind: "held" };
 /** What a send of a queued message that was removed or edited before `hc send` ends as; nothing was sent. */
 const WITHDRAWN: Outcome = { kind: "withdrawn" };
 const EDIT_REFUSED = "Send or clear the draft before editing a queued message";
+const NOTHING_TO_ATTACH = "Nothing to attach: the clipboard holds no image or file";
 
 const hasText = (draft: string): boolean => draft.trim() !== "";
 
@@ -381,6 +399,8 @@ export class Composer {
   private readonly stopped = new Set<string>();
   private readonly awaiting = new PendingMessages();
   private readonly queue = new MessageQueue();
+  /** The pictures read off the clipboard that a chip or a queued message still holds; each is removed once nothing holds it. */
+  private readonly pasted = new Set<string>();
 
   /** @param {ComposerDeps} deps - `hc`, the files' sizes, where a terminal runs, a timer, the clock and the function that says the card changed. */
   constructor(deps: ComposerDeps) {
@@ -463,6 +483,16 @@ export class Composer {
     const entry = this.entry(terminal);
     entry.chips = removeAttachment(entry.chips, path);
     entry.error = undefined;
+    this.release([path]);
+  }
+
+  /** Removes each of the paths that is a picture read off the clipboard, now that no chip or queued message holds it. */
+  private release(paths: readonly string[]): void {
+    const clipboard = this.deps.clipboard;
+    for (const path of paths) {
+      if (!this.pasted.delete(path)) continue;
+      clipboard?.discard(path).catch(() => undefined);
+    }
   }
 
   /**
@@ -619,7 +649,10 @@ export class Composer {
    * @param {number} id - The queued message's id.
    */
   removeQueued(terminal: string, id: number): void {
-    if (this.takeQueued(terminal, this.entry(terminal), id) !== undefined) this.deps.changed();
+    const message = this.takeQueued(terminal, this.entry(terminal), id);
+    if (message === undefined) return;
+    this.release(message.files.map((file) => file.path));
+    this.deps.changed();
   }
 
   /**
@@ -827,8 +860,14 @@ export class Composer {
   }
 
   /**
-   * Forwards a paste that held no text (an image, a screenshot, a copied file) to the terminal as Ctrl+V, so the agent
-   * attaches what the clipboard holds itself; on a terminal of another machine the agent reads that machine's clipboard.
+   * Handles a paste that held no text (an image, a screenshot, a copied file). For a terminal whose files are on another
+   * machine, and where this computer's clipboard can be read, the clipboard is read here and what it holds is attached
+   * as chips, which the next send copies beside the terminal as it does dropped files: a picture as a PNG file kept
+   * under the app's folder until its chip is removed or its send has gone out, copied files by their paths. A clipboard
+   * with nothing to attach, or one that cannot be read, attaches nothing and says why on the card for a few seconds; no
+   * key is sent to the terminal.
+   * For any other terminal (on this computer, or whose place is not known) the paste goes to the terminal as Ctrl+V, so
+   * the agent attaches what the clipboard holds itself.
    * The draft stays the field's text. What the agent put in its prompt (the image's token) stays before the draft. The
    * prompt is read first, where the program has a reading, to keep the text it held before the paste: the next send of
    * the card puts the draft after the prompt, as `sendAnyway` does, only while the prompt reads that text followed by
@@ -839,17 +878,45 @@ export class Composer {
    * key that fails is recorded on the card with the draft kept.
    *
    * @param {string | undefined} terminal - The terminal's address; undefined when no terminal is shown.
-   * @returns {Promise<void>} Settles when the key was sent; never rejects.
+   * @returns {Promise<void>} Settles when the key was sent or the clipboard's contents were attached; never rejects.
    */
   async pasteWithoutText(terminal: string | undefined): Promise<void> {
     if (terminal === undefined || this.inFlight.has(terminal)) return;
     const entry = this.entry(terminal);
+    const clipboard = this.deps.clipboard;
+    if (clipboard !== undefined && this.deps.isLocal(terminal) === false) {
+      await this.inFlightWith(terminal, entry, () => this.attachClipboard(terminal, entry, clipboard));
+      return;
+    }
     await this.inFlightWith(terminal, entry, async () => {
       const before = await this.promptTextBeforePaste(terminal, entry);
       const failure = await this.run(["keys", terminal, ...PASTE_CLIPBOARD]);
       if (failure === undefined) entry.pasteBase = { base: before };
       return failure;
     });
+  }
+
+  /** Reads the clipboard and attaches what it holds; the card says why when there is nothing to attach. Never rejects, and never fails the press. */
+  private async attachClipboard(terminal: string, entry: Entry, clipboard: PasteSource): Promise<undefined> {
+    const content = await clipboard
+      .read()
+      .catch((error: unknown): ClipboardContent => ({ kind: "failed", reason: thrownReason(error) }));
+    switch (content.kind) {
+      case "files":
+        await this.attach(terminal, content.paths);
+        return undefined;
+      case "image":
+        this.pasted.add(content.path);
+        await this.attach(terminal, [content.path]);
+        if (!this.entry(terminal).chips.some((chip) => chip.path === content.path)) this.release([content.path]);
+        return undefined;
+      case "empty":
+        this.showNotice(entry, NOTHING_TO_ATTACH);
+        return undefined;
+      case "failed":
+        this.showNotice(entry, `Could not read the clipboard: ${content.reason}`);
+        return undefined;
+    }
   }
 
   /**
@@ -1107,6 +1174,7 @@ export class Composer {
       if (outcome.kind === "sent") {
         entry.error = undefined;
         entry.pasteBase = undefined;
+        this.release(message.files.map((file) => file.path));
       }
       return;
     }
@@ -1180,6 +1248,7 @@ export class Composer {
       if (entry.draft === text) entry.draft = "";
       entry.pasteBase = undefined;
       entry.chips = entry.chips.filter((chip) => !outgoing.files.includes(chip));
+      this.release(outgoing.files.map((file) => file.path));
       entry.shell = entry.draft.startsWith(SHELL_MARK);
     }
     return undefined;
