@@ -1367,9 +1367,15 @@ reply_count_above() {
   [ "$(reply_count "$1")" -gt "$2" ]
 }
 
-# send_is_back: true once the accessibility tree holds a button named Send again and none named Stop.
+# stop_button_drawn: true while the accessibility tree holds a button named Stop, or one named Stopping…, which the card
+# draws while a stop waits for the agent to leave work.
+stop_button_drawn() {
+  timeout 30 python3 /agents/atspi.py find "Stop" 1 > /dev/null 2>&1 || timeout 30 python3 /agents/atspi.py find "Stopping…" 1 > /dev/null 2>&1
+}
+
+# send_is_back: true once the accessibility tree holds a button named Send again and none named Stop or Stopping….
 send_is_back() {
-  timeout 30 python3 /agents/atspi.py find "Send" 1 > /dev/null 2>&1 && ! timeout 30 python3 /agents/atspi.py find "Stop" 1 > /dev/null 2>&1
+  timeout 30 python3 /agents/atspi.py find "Send" 1 > /dev/null 2>&1 && ! stop_button_drawn
 }
 
 pending_bubble_drawn() {
@@ -1563,10 +1569,11 @@ SWAP_IN_PIXELS=false
 if wait_for "the card to show Send again in place of Stop" 30 send_is_back; then
   echo "card: Send is back in place of Stop, found in the accessibility tree"
 else
-  # An empty tree (no Send and no Stop) says nothing about the card, so only a Stop that is still there fails here; the
-  # pixels of the button's place are compared with the shots below, once card-after-stop.png is taken.
-  if timeout 30 python3 /agents/atspi.py find "Stop" 1 > /dev/null 2>&1; then
-    echo "the card did not go back from Stop to Send after the turn was interrupted" >&2
+  # An empty tree (no Send, no Stop and no Stopping…) says nothing about the card, so only a Stop, or a Stopping… that a
+  # stop left drawn, fails here; the pixels of the button's place are compared with the shots below, once
+  # card-after-stop.png is taken.
+  if stop_button_drawn; then
+    echo "the card did not go back from Stop to Send after the turn was interrupted: its button is still drawn as Stop or Stopping…" >&2
     exit 1
   fi
   echo "card: the accessibility tree was empty, so the swap from Stop to Send is checked in the pixels of the button"

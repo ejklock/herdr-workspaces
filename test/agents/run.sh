@@ -64,14 +64,20 @@
 # the chat's field as a person does: it checks a chip per paste, that no key reaches the terminal, that the send delivers the
 # picture to the agent's transcript on the machine and copies the files beside the terminal, and that the picture's file is gone
 # after the send, with shots, to $AGENTS_OUT/paste (paste-proof.sh); it ends with the report's count line.
+# `editor` starts no agent: it installs this checkout's editor mods and layout with bin/install into a scratch app home (the
+# mods are bundled on the host first, as the release does) and drives the editor in Herdr as a person does, with the pointer
+# and the keyboard: a typed change saved with cmd-s and with the Save button, a file on another machine read-only until its Edit
+# button is pressed and then saved, the changes list showing the saved file and a commit typed in its commit box landing in
+# the scratch repository, the file tree drawing a new file and the search finding a typed text, with shots, to
+# $AGENTS_OUT/editor (editor-proof.sh); it ends with the report's count line.
 # Every mode writes one report, $AGENTS_OUT/report.md, with a line per check: passed, failed with its message and the shot
 # it took, or skipped, naming the failed check it waits on. Its last line counts them, and it is also the last line of the
 # output. report.sh does this; the probe goes on past a failed check that the next checks do not wait on.
-# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine>
+# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor>
 set -eu
 case ${1:-} in
-  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine) mode=$1 ;;
-  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine>" >&2; exit 2 ;;
+  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor) mode=$1 ;;
+  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor>" >&2; exit 2 ;;
 esac
 DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$DIR/../.." && pwd)
@@ -140,11 +146,16 @@ esac
 # types until the app starts. So the build's bundle is written here, on the host, without the type check, as the release does,
 # for every mode that runs bin/install; the install keeps a build that no source is newer than.
 case $mode in
-  herdr|pane|send|image|effect|host-probe|sidebar|composer|paste|requests|loops|engine)
+  herdr|pane|send|image|effect|host-probe|sidebar|composer|paste|requests|loops|engine|editor)
     (cd "$REPO" && npm run emit --silent --workspace src/plugins/workspaces) || host_fails "the workspaces plugin did not emit" ;;
 esac
+# The editor's five mods are bundled the same way for the mode that installs them.
+if [ "$mode" = editor ]; then
+  (cd "$REPO" && npm run emit --silent --workspace src/plugins/editor) || host_fails "the editor plugin did not emit"
+fi
 rm -rf "$SNAP"; mkdir -p "$SNAP"
 if [ -d "$REPO/build/workspaces" ]; then cp -R "$REPO/build/workspaces" "$SNAP/workspaces"; fi
+if [ "$mode" = editor ] && [ -d "$REPO/build/editor" ]; then cp -R "$REPO/build/editor" "$SNAP/editor"; fi
 if [ -d "$REPO/build/agents/helper" ]; then cp -R "$REPO/build/agents/helper" "$SNAP/helper"; fi
 trap 'rm -rf "$SNAP"' EXIT
 rm -f "$LOCK"
@@ -154,6 +165,7 @@ trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true; rm -rf "$SNAP"' EXIT
 set --
 if [ -d "$SNAP/workspaces" ]; then set -- "$@" -v "$SNAP/workspaces:/repo/build/workspaces:ro"; fi
 if [ -d "$SNAP/helper" ]; then set -- "$@" -v "$SNAP/helper:/repo/build/agents/helper:ro"; fi
+if [ -d "$SNAP/editor" ]; then set -- "$@" -v "$SNAP/editor:/repo/build/editor:ro"; fi
 # --network none: the agents reach only the fake server on the container's own loopback.
 docker run -d --name "$NAME" --init --network none \
   -v "$DIR:/agents:ro" -v "$REPO:/repo:ro" -v "$OUT:/out" "$@" "$IMAGE" sleep infinity >/dev/null \
@@ -175,6 +187,8 @@ elif [ "$mode" = loops ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/loop-proof.sh || status=$?
 elif [ "$mode" = engine ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/engine-proof.sh || status=$?
+elif [ "$mode" = editor ]; then
+  docker exec "$NAME" dbus-run-session -- bash /agents/editor-proof.sh || status=$?
 elif [ "$mode" = host-probe ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/host-probe.sh || status=$?
 elif [ "$mode" = sidebar ]; then
@@ -207,10 +221,15 @@ docker exec "$NAME" chown -R "$(id -u):$(id -g)" /out || true
 # check of its own, and the report ends with the count.
 report=$OUT/report.md
 if [ ! -f "$report" ] || ! tail -n 1 "$report" | grep -q '^Checks: '; then
-  [ -f "$report" ] || printf '# %s\n' "$mode" > "$report"
-  printf -- '- failed: the probe ends its run: it stopped with exit %s before it counted its checks\n' "$status" >> "$report"
-  printf 'Checks: %s passed, %s failed, %s skipped\n' "$(grep -c '^- passed: ' "$report" || true)" "$(grep -c '^- failed: ' "$report" || true)" \
-    "$(grep -c '^- skipped: ' "$report" || true)" >> "$report"
+  # The probe wrote report.md as the container's user, so the host may not be allowed to append to it, but $OUT is the host
+  # user's: the closed report is written to a file beside it and moved over the old one.
+  closed=$(mktemp "$OUT/.report.XXXXXX")
+  if [ -f "$report" ]; then cat "$report" > "$closed"; else printf '# %s\n' "$mode" > "$closed"; fi
+  printf -- '- failed: the probe ends its run: it stopped with exit %s before it counted its checks\n' "$status" >> "$closed"
+  printf 'Checks: %s passed, %s failed, %s skipped\n' "$(grep -c '^- passed: ' "$closed" || true)" "$(grep -c '^- failed: ' "$closed" || true)" \
+    "$(grep -c '^- skipped: ' "$closed" || true)" >> "$closed"
+  chmod 644 "$closed"
+  mv -f "$closed" "$report"
   [ "$status" -ne 0 ] || status=1
 fi
 echo "run.sh $mode: exit $status, report $report"

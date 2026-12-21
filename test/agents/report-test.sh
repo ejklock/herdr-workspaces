@@ -231,10 +231,12 @@ done
 sed -n '/^report=\$OUT\/report\.md$/,$p' "$DIR/run.sh" > "$WORK/closing.sh"
 [ -s "$WORK/closing.sh" ] || { FAILED=$((FAILED + 1)); echo "FAIL: closing-1: run.sh has no closing block" >&2; }
 
-# closing <name> <status> [<report body>]: runs the block with that probe status and, when given, that report.
+# closing <name> <status> [<report body>]: runs the block with that probe status and, when given, that report, which is
+# read-only when CLOSING_READ_ONLY is set (the container wrote it as another user).
 closing() {
   mkdir -p "$WORK/$1"
   if [ "$#" -ge 3 ]; then printf '%s' "$3" > "$WORK/$1/report.md"; fi
+  if [ -n "${CLOSING_READ_ONLY:-}" ]; then chmod 444 "$WORK/$1/report.md"; fi
   printf 'set -eu\nmode=%s\nOUT=%s/%s\nstatus=%s\n. %s/closing.sh\n' "$1" "$WORK" "$1" "$2" "$WORK" > "$WORK/$1.run.sh"
   sh "$WORK/$1.run.sh" > "$WORK/$1.out" 2> "$WORK/$1.err"
   echo "$?" > "$WORK/$1.status"
@@ -274,6 +276,19 @@ Checks: 0 passed, 1 failed, 0 skipped
 '
 expect_last closing-14 "$WORK/counted_failed/report.md" 'Checks: 0 passed, 1 failed, 0 skipped'
 expect_status closing-15 counted_failed 1
+
+# A report the host cannot write to (the container wrote it as root): the closing block writes the closed report to a temp
+# file beside it and moves that over the old one, so the probe's lines stay, the failed line is added and the count comes last.
+CLOSING_READ_ONLY=1 closing read_only 0 '# read_only
+- passed: the first check
+- failed: the second check: it broke
+'
+expect closing-16 "$WORK/read_only/report.md" '- passed: the first check'
+expect closing-17 "$WORK/read_only/report.md" '- failed: the probe ends its run: it stopped with exit 0 before it counted its checks'
+expect_last closing-18 "$WORK/read_only/report.md" 'Checks: 1 passed, 2 failed, 0 skipped'
+expect_last closing-19 "$WORK/read_only.out" 'Checks: 1 passed, 2 failed, 0 skipped'
+expect_status closing-20 read_only 1
+[ -z "$(find "$WORK/read_only" -name '.report*')" ] || { FAILED=$((FAILED + 1)); echo "FAIL: closing-21: the closing block left a temp file in the report's folder" >&2; }
 
 if [ "$FAILED" -ne 0 ]; then echo "report-test: $FAILED failed" >&2; exit 1; fi
 echo "report-test: every report as expected"

@@ -20,11 +20,12 @@ sh test/agents/run.sh handback   # no Herdr: what the parent's transcript holds 
 sh test/agents/run.sh midcall    # no Herdr: how the parent's transcript holds the end notices of background sub-agents that end while it is inside a tool call, one resumed through SendMessage and ended again; midcall/
 sh test/agents/run.sh paste      # the chat's field for Claude Code on a second core reached as another machine: ctrl+v with a PNG and then two files on the X clipboard draws the chips, sends no key, and the send delivers the picture to the machine's transcript and copies the files beside the terminal; paste/
 sh test/agents/run.sh bg         # no app: Claude Code in a herdr-core terminal sent to the background with /bg; which session files name which session, the process tree, HC_TERMINAL_ID and the transcript the next turn grows; bg/
+sh test/agents/run.sh editor     # no agent: the editor mods installed with bin/install into a scratch app home; a typed change saved with cmd-s and with the Save button, a file on another machine read-only until Edit, the changes list and a commit from its box, the file tree with a new file, the search; editor/
 ```
 
 Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcripts/` and `shots/`; `pane/` for the
 `pane` mode, `send/` for the `send` mode, `image/` for the `image` mode, `effect/` for the `effect` mode, `host-probe/` for the `host-probe` mode, `loops/` for the `loops` mode,
-`engine/` for the `engine` mode, `subagents/` for the `subagents` mode, `handback/` for the `handback` mode, `bg/` for the `bg` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
+`engine/` for the `engine` mode, `subagents/` for the `subagents` mode, `handback/` for the `handback` mode, `bg/` for the `bg` mode, `editor/` for the `editor` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
 give each its own `AGENTS_OUT` so their output does not mix.
 
 ## The report
@@ -49,7 +50,9 @@ Checks: 12 passed, 1 failed, 3 skipped
 - A step that shoots the window leaves `shots/failed-<check>.png` when it fails, and its report line names the file.
 - When the host cannot prepare the run (no `node_modules`, the helper build, the bundles), the report holds one failed
   check, "the host prepares the run", with the reason. When a probe stops before it counts its checks, `run.sh` adds a
-  failed check with the probe's exit status.
+  failed check with the probe's exit status. The probe wrote `report.md` as the container's user, which the host may not
+  be allowed to append to, so `run.sh` writes the closed report to a temporary file in `$AGENTS_OUT` and moves it over
+  the old one.
 - `report.sh` is the library (mounted in the container at `/agents/report.sh`): `report_start <mode>` plans the checks
   it finds as `unit "<name>"` and `setup "<name>"` lines of the probe, `unit <name> [--needs <check>]... <function>
   [args]` runs the function in a subshell and carries its variables, functions and working directory over to the
@@ -58,7 +61,8 @@ Checks: 12 passed, 1 failed, 3 skipped
   `report_end` writes the count line. A probe that runs under Node prints `ok`, `FAIL`, `fact:` and `SKIP <check> ::
   <the check it waits on>` lines, which `report_node_checks` turns into report lines.
 - `bash test/agents/report-test.sh` tests the library on small probes, with no Docker: planted failures, the skipped
-  dependents, the setup that ends the run, the state a check carries over and the mod checks.
+  dependents, the setup that ends the run, the state a check carries over, the mod checks, that every probe `run.sh`
+  dispatches ends with `report_end`, and `run.sh`'s closing block, including a report the host cannot write to.
 
 ## How it runs
 
@@ -66,7 +70,8 @@ Checks: 12 passed, 1 failed, 3 skipped
   at-spi2-core and python3-dbus (the accessibility check below), Node 22.11.0, herdr-core 0.1.23 and the Herdr app
   0.1.21 from releases.herdr.dev, each download checked by sha256,
   then `npm i -g` of Claude Code 2.1.351, Pi 0.73.1 and OpenCode 1.19.6 and `mock-llm-server@0.2.2` under
-  `/opt/fake-server`, at exact versions. The build stops when an installed version is not the pinned one.
+  `/opt/fake-server`, at exact versions. The build stops when an installed version is not the pinned one. ripgrep, which
+  the editor's Search view runs, comes from the same apt snapshot, in a layer of its own at the end.
 - What is pinned: the apt packages come from the Ubuntu archive as it stood on one date (`UBUNTU_SNAPSHOT`, a
   snapshot.ubuntu.com snapshot of the base's release), so a rebuild installs the same packages. The agents' and the
   fake server's own npm dependencies are not pinned: `npm i` resolves them anew on each build, so a rebuild can bring
@@ -850,6 +855,30 @@ after a ctrl+v sent with `hc keys` answered in about 0.2 s, so no draft hold app
 ctrl+a then ctrl+u puts the sent text before the token (`E3-line-start`), ctrl+e alone after it (`E3-line-end`). It fails
 only when the terminal, Claude Code or a turn does not come up. The log goes to `$AGENTS_OUT/attach/attach-proof.log` with
 the transcript and the fake server's log beside it. Run it with `sem --id se-heavy -j 1 --fg sh test/agents/run.sh attach`.
+
+## The editor proof
+
+`run.sh editor` runs `editor-proof.sh`: this checkout's editor mods and Workspaces layout installed with `bin/install
+--without agents --without browser` into a scratch app home (the five mods are bundled on the host first, by `npm run emit`
+of the editor plugin, as the release does), then the real app driven with the pointer and the keyboard. The mods' views
+publish no accessibility nodes (the tree holds the window alone), so a button is found by the dark pixels at its place in a
+shot of the 1440x900 window, and every fact is proved where it lands, never by the probe's own say-so:
+
+| Check | Proved by |
+|---|---|
+| the mods install, `herdr-app check` passes on each | the install's exit, the app's check on every mod folder |
+| a typed change saved with cmd-s (Super+S on Linux) | the typed text in the file, and the unsaved mark and Save gone |
+| a typed change saved with the Save button | the typed text in the file, and Save gone |
+| a read-only file shows no Save until Edit | a file on another machine (a second herdr-core added with `hc machine add --via`, as `paste` does; its files are the container's): typing changes neither the file nor the button, Edit then typing draws Save, and Save writes the text on the machine |
+| the changes list shows the saved file | one row under Changes while `git status` lists the one change `a.txt` |
+| a commit from the commit box | the newest commit of the scratch repository has the typed message and holds `a.txt`; the list is empty after it (the confirmation "Stage all and commit" is answered) |
+| the file tree shows a new file | one more row once the file exists on disk |
+| the search finds a typed text | the match's highlight is drawn for the text typed by cmd-s, and none for a text that is in no file |
+
+The image carries ripgrep (a layer of its own in the `Dockerfile`), which the Search view runs. The files the editor saves
+outside the repository (`/tmp/editor-local`, `/tmp/editor-remote`) keep the repository's one change the cmd-s file. Shots
+go to `$AGENTS_OUT/editor/shots`, the log to `editor-proof.log`. Run it with `sem --id se-heavy -j 1 --fg sh
+test/agents/run.sh editor`; a run takes about two minutes.
 
 ## Fake model server: the candidates
 
