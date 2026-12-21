@@ -7,10 +7,11 @@ import { isMainChain } from "./main-chain.ts";
 export type ContextReading = { model: string; used: number };
 
 /**
- * What a transcript's newest sign of the context is: a reply's reading, `"compacted"` when the conversation was
- * compacted after its last reply (the context is empty until the next reply), or undefined when there is neither.
+ * What a transcript's newest sign of the context is: a reply's reading; `{ compacted: true }` when the conversation was
+ * compacted after its last reply (the context is empty until the next reply), with the model of the nearest main-chain
+ * reply before that compaction in the same lines when there is one; or undefined when there is neither.
  */
-export type LatestContext = ContextReading | "compacted" | undefined;
+export type LatestContext = ContextReading | { compacted: true; model?: string } | undefined;
 
 /** The model name Claude Code gives a line it writes itself, which no model answered. */
 const WRITTEN_BY_THE_AGENT = "<synthetic>";
@@ -36,17 +37,28 @@ function replyReading(line: Fields): ContextReading | undefined {
   return used === undefined ? undefined : { model, used };
 }
 
-/** What one transcript line says about the context; undefined when it is neither a main-chain reply with a readable usage nor a main-chain compaction boundary. */
-function contextOfLine(text: string): LatestContext {
+/** The main-chain conversation line a transcript line holds; undefined when it is not JSON, not an object or not of the main chain. */
+function mainChainLine(text: string): Fields | undefined {
   let line: unknown;
   try {
     line = JSON.parse(text);
   } catch {
     return undefined;
   }
-  if (!isFields(line) || !isMainChain(line)) return undefined;
-  if (line.type === "system" && line.subtype === "compact_boundary") return "compacted";
-  return line.type === "assistant" ? replyReading(line) : undefined;
+  return isFields(line) && isMainChain(line) ? line : undefined;
+}
+
+/** Whether a main-chain line is the boundary Claude Code writes when it compacts the conversation. */
+const isCompactBoundary = (line: Fields): boolean => line.type === "system" && line.subtype === "compact_boundary";
+
+/** The model of the nearest main-chain reply among the lines before `end`; undefined when there is none. */
+function modelBefore(lines: readonly string[], end: number): string | undefined {
+  for (let at = end - 1; at >= 0; at -= 1) {
+    const line = mainChainLine(lines[at] ?? "");
+    const reading = line?.type === "assistant" ? replyReading(line) : undefined;
+    if (reading !== undefined) return reading.model;
+  }
+  return undefined;
 }
 
 /**
@@ -54,14 +66,21 @@ function contextOfLine(text: string): LatestContext {
  *
  * @param {readonly string[]} lines - The transcript's lines, oldest first.
  * @returns {LatestContext} The model and the input, cache read and cache creation tokens of the last reply of the main
- *   conversation (the last block's numbers when a reply is written as several lines); `"compacted"` when the main
- *   conversation's last compaction boundary is newer than every such reply; undefined when there is neither. A
- *   sub-agent's or a teammate's reply or boundary, a line Claude Code wrote itself, a line that is not JSON or not an
- *   object and a reply whose usage holds a count that is not a number are skipped.
+ *   conversation (the last block's numbers when a reply is written as several lines); `{ compacted: true }` when the
+ *   main conversation's last compaction boundary is newer than every such reply, with the model of the nearest such
+ *   reply before the boundary when the lines hold one; undefined when there is neither. A sub-agent's or a teammate's
+ *   reply or boundary, a line Claude Code wrote itself, a line that is not JSON or not an object and a reply whose
+ *   usage holds a count that is not a number are skipped.
  */
 export function latestContextOf(lines: readonly string[]): LatestContext {
   for (let at = lines.length - 1; at >= 0; at -= 1) {
-    const reading = contextOfLine(lines[at] ?? "");
+    const line = mainChainLine(lines[at] ?? "");
+    if (line === undefined) continue;
+    if (isCompactBoundary(line)) {
+      const model = modelBefore(lines, at);
+      return model === undefined ? { compacted: true } : { compacted: true, model };
+    }
+    const reading = line.type === "assistant" ? replyReading(line) : undefined;
     if (reading !== undefined) return reading;
   }
   return undefined;

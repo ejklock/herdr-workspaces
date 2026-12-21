@@ -1,7 +1,8 @@
 // The watch of one Claude Code terminal: it finds the terminal's session, follows the session's transcript for the model
 // and the context its latest reply shows, counts the session's tokens when the transcript grows, and hands the usage
-// snapshot of what it knows to its publisher. It is plain code over what it is given (Herdr's `hc`, the binder, the
-// follower, the token totals and the clock), so every wait is the clock's.
+// snapshot of what it knows to its publisher. It asks for the terminal's session again every 30 s, so a `/clear`, a
+// `/resume`, a fork or a restart of `claude` moves it to the new session's transcript. It is plain code over what it is
+// given (Herdr's `hc`, the binder, the follower, the token totals and the clock), so every wait is the clock's.
 import {
   SNAPSHOT_VERSION,
   type ContextUse,
@@ -38,7 +39,7 @@ const FIRST_WINDOW_BYTES = 256 * 1024;
 /** How far back from the transcript's end, in bytes, a reply is looked for before the model and the context stay unknown. */
 const LOOK_BACK_LIMIT_BYTES = 8 * 1024 * 1024;
 
-/** How long a terminal that could not be described or bound waits before it is asked about again. */
+/** How long the watch waits before it asks again which session the terminal is in, whether or not it found one. */
 const ASK_AGAIN_MS = 30_000;
 
 /** The least time between the end of one token read and the start of the next one that the transcript's growth asks for. */
@@ -68,14 +69,22 @@ type Answer = OpenAnswer | NextAnswer | EarlierAnswer;
 /** What a watch knows of the session; each part is null until it is read. */
 type Known = { model: string | null; context: ContextUse | null; tokens: TokenTally | null };
 
+const NOTHING_KNOWN: Known = { model: null, context: null, tokens: null };
+
+/** The session a watch follows now; a loop of an earlier session ends when it sees another object here. */
+type Session = { id: string; transcript: string };
+
 /** Watches one Claude Code terminal and publishes the snapshot of its usage each time what it knows changes. */
 export class ClaudeWatch implements UsageWatch {
   private readonly deps: ClaudeWatchDeps;
   private readonly terminal: WatchedTerminal;
   private readonly publish: (snapshot: UsageSnapshot) => void;
   private closed = false;
+  private session: Session | undefined;
   private follower: TranscriptFollower | undefined;
-  private known: Known = { model: null, context: null, tokens: null };
+  /** Whether the follower answered that it can follow no transcript, so the next check builds another. */
+  private refused = false;
+  private known: Known = NOTHING_KNOWN;
   /** What was last published, as text, so that a state that did not change is not published again. */
   private lastPublished: string | undefined;
   /** Whether the transcript grew since the last token read began. */
@@ -103,7 +112,10 @@ export class ClaudeWatch implements UsageWatch {
     this.run().catch(() => this.close());
   }
 
-  /** Ends every loop and closes the follower. A snapshot still on its way is dropped, and nothing is asked afterwards. */
+  /**
+   * Ends every loop and closes the follower. A snapshot still on its way is dropped, and nothing is asked afterwards;
+   * a loop that waits on the clock ends when its wait does.
+   */
   close(): void {
     if (this.closed) return;
     this.closed = true;
@@ -111,45 +123,81 @@ export class ClaudeWatch implements UsageWatch {
     this.wakeReader?.();
   }
 
-  /** Finds the terminal's session, asking again after a wait while it cannot be found, then watches its transcript. */
+  /**
+   * Asks which session the terminal is in, now and every 30 s, and follows the answer: the same session keeps its
+   * follower unless that refused, another one replaces the old session's follower and token loop, and an answer that
+   * cannot be had keeps what is followed.
+   */
   private async run(): Promise<void> {
     const target: HelperTarget = { ...this.terminal, local: this.terminal.machine === null };
     while (!this.closed) {
-      const transcript = await this.findTranscript(target);
+      const binding = await this.findBinding(target);
       if (this.closed) return;
-      if (transcript !== undefined) {
-        await this.watchTranscript(target, transcript);
-        return;
-      }
+      if (binding !== undefined) this.follow(target, binding);
       await this.deps.clock.sleep(ASK_AGAIN_MS);
     }
   }
 
-  /** The transcript of the session the terminal is in; undefined when it cannot be described or told, or the watch closed meanwhile. */
-  private async findTranscript(target: HelperTarget): Promise<string | undefined> {
+  /** The binding of the session the terminal is in; undefined when it cannot be described or told, or the watch closed meanwhile. */
+  private async findBinding(target: HelperTarget): Promise<Extract<Binding, { kind: "bound" }> | undefined> {
     const described = await describeTerminal(this.deps.hc, target.terminal, 0);
     if (this.closed || described.kind !== "described") return undefined;
     const binding = await this.deps.bind({ ...target, foreground: described.foreground, turn: described.turn });
-    return !this.closed && binding.kind === "bound" ? binding.transcript : undefined;
+    return !this.closed && binding.kind === "bound" ? binding : undefined;
   }
 
-  private async watchTranscript(target: HelperTarget, transcript: string): Promise<void> {
-    const follower = this.deps.follow(target, transcript, { window: FIRST_WINDOW_BYTES });
+  /** Follows the bound session: a new one starts afresh, the one followed already is given another follower only when its follower refused. */
+  private follow(target: HelperTarget, binding: Extract<Binding, { kind: "bound" }>): void {
+    if (this.session?.id === binding.sessionId) {
+      if (this.refused) this.startFollower(target, this.session);
+      return;
+    }
+    const session: Session = { id: binding.sessionId, transcript: binding.transcript };
+    this.session = session;
+    this.wakeReader?.();
+    this.wakeReader = undefined;
+    this.known = NOTHING_KNOWN;
+    this.paging = false;
+    this.looked = 0;
+    this.failures = 0;
+    this.grown = true;
+    this.emit();
+    this.startFollower(target, session);
+    this.keep(this.countTokens(target, session));
+  }
+
+  private startFollower(target: HelperTarget, session: Session): void {
+    this.follower?.close();
+    const follower = this.deps.follow(target, session.transcript, { window: FIRST_WINDOW_BYTES });
     this.follower = follower;
-    await Promise.all([this.followTranscript(follower), this.countTokens(target, transcript)]);
+    this.refused = false;
+    this.keep(this.followTranscript(follower));
+  }
+
+  /** Lets a loop run on its own; it ends on a throw only when the clock's own sleep rejects, and the watch is over then. */
+  private keep(loop: Promise<void>): void {
+    loop.catch(() => this.close());
   }
 
   /** Reads the transcript's first window, then what the agent writes, until the follower says it will answer no more. */
   private async followTranscript(follower: TranscriptFollower): Promise<void> {
-    for (let call: Call = "open"; !this.closed; call = this.paging ? "page" : "next") {
+    for (let call: Call = "open"; this.follows(follower); call = this.paging ? "page" : "next") {
       const startedAt = this.deps.clock.now();
       const answer = await this.ask(follower, call);
-      if (this.closed) return;
+      if (!this.follows(follower)) return;
       const pause = this.take(call, answer);
-      if (pause === undefined) return;
+      if (pause === undefined) {
+        this.refused = answer.kind === "refused";
+        return;
+      }
       const wait = pause - (this.deps.clock.now() - startedAt);
       if (wait > 0) await this.deps.clock.sleep(wait);
     }
+  }
+
+  /** Whether the follower is the one the watch follows with, and the watch is open. */
+  private follows(follower: TranscriptFollower): boolean {
+    return !this.closed && this.follower === follower;
   }
 
   /** One call of the follower; a call that throws, which it should not, is a failed one. */
@@ -220,12 +268,13 @@ export class ClaudeWatch implements UsageWatch {
 
   /**
    * Keeps the model and the context of a reply; the window of a model the table does not list is unknown. A
-   * compaction empties the context and leaves the model as it was.
+   * compaction empties the context and takes the model of the reply before it, or leaves the model as it was when the
+   * lines hold none.
    */
   private learn(reading: LatestContext): void {
     if (reading === undefined) return;
-    if (reading === "compacted") {
-      this.known = { ...this.known, context: null };
+    if ("compacted" in reading) {
+      this.known = { ...this.known, model: reading.model ?? this.known.model, context: null };
       return;
     }
     const size = contextWindowOf(reading.model, reading.used);
@@ -246,9 +295,9 @@ export class ClaudeWatch implements UsageWatch {
    * Counts the session's tokens once, then again 2 s after the last read ended when the transcript grew, and every
    * 30 s when it did not. A read never starts while another runs.
    */
-  private async countTokens(target: HelperTarget, transcript: string): Promise<void> {
+  private async countTokens(target: HelperTarget, session: Session): Promise<void> {
     let endedAt: number | undefined;
-    while (!this.closed) {
+    while (!this.closed && this.session === session) {
       const due = endedAt === undefined ? 0 : endedAt + (this.grown ? READ_GAP_MS : RECHECK_MS);
       const wait = due - this.deps.clock.now();
       if (wait > 0) {
@@ -256,9 +305,9 @@ export class ClaudeWatch implements UsageWatch {
         continue;
       }
       this.grown = false;
-      const read = await this.deps.totals(target, transcript);
+      const read = await this.deps.totals(target, session.transcript);
       endedAt = this.deps.clock.now();
-      if (this.closed) return;
+      if (this.closed || this.session !== session) return;
       if (read.kind === "totals") {
         const { input, output, cacheRead, cacheWrite } = read.totals;
         this.known = { ...this.known, tokens: { input, output, cacheRead, cacheWrite } };

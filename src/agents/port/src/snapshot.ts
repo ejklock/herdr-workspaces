@@ -1,5 +1,5 @@
-// The usage snapshot: the one document every agent's adapter writes and this plugin reads, whatever the agent. Its
-// fields are JSON, so a part the agent does not report is null rather than absent.
+// The usage snapshot: the one document a usage watch computes for a terminal's agent, whatever the agent, and the usage
+// mod publishes to every mod. Its fields are JSON, so a part the agent does not report is null rather than absent.
 
 /** The only snapshot version this reader knows; any other is read as no snapshot. */
 export const SNAPSHOT_VERSION = 1;

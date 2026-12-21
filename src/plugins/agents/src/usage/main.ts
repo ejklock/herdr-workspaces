@@ -28,7 +28,10 @@ export default class UsageReader extends View {
     return div().id("usage-reader").size_full();
   }
 
-  /** Ends every watch, so that nothing runs once the window is gone. */
+  /**
+   * Ends every watch. Herdr may not call this for a tab-bar block; the watches then end at their next sleep, which
+   * throws once the block's build is closed or reloaded.
+   */
   override close(): void {
     this.publisher?.close();
   }

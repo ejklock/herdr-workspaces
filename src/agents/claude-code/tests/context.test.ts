@@ -125,7 +125,7 @@ const boundary = (fields: Record<string, unknown> = {}): string =>
 describe("the context after a compaction", () => {
   it("is compacted when the boundary comes after the last reply", () => {
     const lines = [replyWith("claude-opus-4-8", usageOf(1, 1, 1)), boundary()];
-    assert.equal(latestContextOf(lines), "compacted");
+    assert.deepEqual(latestContextOf(lines), { compacted: true, model: "claude-opus-4-8" });
   });
 
   it("is compacted when the lines after the boundary hold no reply", () => {
@@ -134,7 +134,7 @@ describe("the context after a compaction", () => {
       boundary(),
       JSON.stringify({ type: "user", message: { content: "go on" } }),
     ];
-    assert.equal(latestContextOf(lines), "compacted");
+    assert.deepEqual(latestContextOf(lines), { compacted: true, model: "claude-opus-4-8" });
   });
 
   it("is the reply that comes after the boundary", () => {
@@ -147,7 +147,41 @@ describe("the context after a compaction", () => {
   });
 
   it("is compacted when there is a boundary and no reply anywhere", () => {
-    assert.equal(latestContextOf([boundary()]), "compacted");
+    assert.deepEqual(latestContextOf([boundary()]), { compacted: true });
+  });
+
+  it("carries the model of the nearest main-chain reply before the boundary", () => {
+    const lines = [
+      replyWith("claude-opus-4-8", usageOf(1, 1, 1)),
+      replyWith("claude-sonnet-5", usageOf(2, 2, 2)),
+      JSON.stringify({ type: "user" }),
+      boundary(),
+    ];
+    assert.deepEqual(latestContextOf(lines), { compacted: true, model: "claude-sonnet-5" });
+  });
+
+  it("carries no model when the only reply before the boundary is a sub-agent's", () => {
+    const lines = [replyWith("claude-haiku-4-5", usageOf(1, 1, 1), { isSidechain: true }), boundary()];
+    assert.deepEqual(latestContextOf(lines), { compacted: true });
+  });
+
+  it("carries no model when the only reply before the boundary is a teammate's", () => {
+    const lines = [replyWith("claude-haiku-4-5", usageOf(1, 1, 1), { teamName: "reviewers" }), boundary()];
+    assert.deepEqual(latestContextOf(lines), { compacted: true });
+  });
+
+  it("skips a sub-agent's reply between the main reply and the boundary", () => {
+    const lines = [
+      replyWith("claude-opus-4-8", usageOf(1, 1, 1)),
+      replyWith("claude-haiku-4-5", usageOf(1, 1, 1), { isSidechain: true }),
+      boundary(),
+    ];
+    assert.deepEqual(latestContextOf(lines), { compacted: true, model: "claude-opus-4-8" });
+  });
+
+  it("carries the reply's model past an older boundary", () => {
+    const lines = [boundary(), replyWith("claude-opus-4-8", usageOf(1, 1, 1)), boundary()];
+    assert.deepEqual(latestContextOf(lines), { compacted: true, model: "claude-opus-4-8" });
   });
 
   it("is none when there is neither a boundary nor a reply", () => {

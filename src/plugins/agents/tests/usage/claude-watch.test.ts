@@ -17,6 +17,8 @@ import type { ClaudeUsageRead } from "../../src/usage/claude-usage.ts";
 
 const SESSION = "11111111-2222-4333-8444-555555555555";
 const TRANSCRIPT = `/home/me/.claude/projects/-work/${SESSION}.jsonl`;
+const OTHER_SESSION = "99999999-8888-4777-8666-555555555555";
+const OTHER_TRANSCRIPT = `/home/me/.claude/projects/-work/${OTHER_SESSION}.jsonl`;
 const KIB = 1024;
 const MIB = 1024 * KIB;
 const START = Date.parse("2026-12-21T10:00:00.000Z");
@@ -109,6 +111,13 @@ class FakeFollower implements TranscriptFollower {
   }
 }
 
+/** A follower that goes on answering what is waiting on it after it was closed, as one whose answer was already on its way. */
+class LateFollower extends FakeFollower {
+  override close(): void {
+    this.closed = true;
+  }
+}
+
 /** One reply of the main conversation, as Claude Code writes it into the transcript. */
 const reply = (model: string, input: number, cacheRead = 0, cacheWrite = 0, extra: object = {}): string =>
   JSON.stringify({
@@ -152,6 +161,12 @@ const CLAUDE_FOREGROUND = { pid: 4242, name: "claude", argv: ["claude"], cwd: "/
 const hcAnswers = (turn = 3): ReturnType<HcRun> =>
   Promise.resolve({ code: 0, stdout: JSON.stringify({ foreground: CLAUDE_FOREGROUND, turn }), stderr: "" });
 const bound: Binding = { kind: "bound", agent: "claude-code", sessionId: SESSION, transcript: TRANSCRIPT };
+const boundToOther: Binding = {
+  kind: "bound",
+  agent: "claude-code",
+  sessionId: OTHER_SESSION,
+  transcript: OTHER_TRANSCRIPT,
+};
 
 /** Everything a watch reaches, with what it was asked of each. */
 class Rig {
@@ -165,11 +180,17 @@ class Rig {
     this.described.push(args);
     return hcAnswers();
   };
+  /** What the next binds answer, each used once; the last one is used again. */
+  bindings: Binding[] = [bound];
   bind: (terminal: BindableTerminal) => Promise<Binding> = (terminal) => {
     this.binds.push(terminal);
-    return Promise.resolve(bound);
+    return Promise.resolve((this.bindings.length > 1 ? this.bindings.shift() : this.bindings[0]) ?? bound);
   };
   follower = new FakeFollower([lines(line(reply("claude-opus-4-1", 100, 1000, 50)))]);
+  /** The followers the next follows get, each used once; when none is left the current one is used again. */
+  nextFollowers: FakeFollower[] = [];
+  /** What the token reads of a transcript give, when it is listed; the others are answered by `readAnswers`. */
+  readsOf = new Map<string, (ClaudeUsageRead | Promise<ClaudeUsageRead>)[]>();
   /** What the next token reads give, each used once; the last one is used again. */
   readAnswers: (ClaudeUsageRead | Promise<ClaudeUsageRead>)[] = [counted(1)];
   watch: ClaudeWatch | undefined;
@@ -180,11 +201,13 @@ class Rig {
       bind: (terminal) => this.bind(terminal),
       follow: (target, transcript, options) => {
         this.follows.push({ target, transcript, options });
+        this.follower = this.nextFollowers.shift() ?? this.follower;
         return this.follower;
       },
       totals: (target, transcript) => {
         this.reads.push({ target, transcript });
-        const answer = this.readAnswers.length > 1 ? this.readAnswers.shift() : this.readAnswers[0];
+        const listed = this.readsOf.get(transcript) ?? this.readAnswers;
+        const answer = listed.length > 1 ? listed.shift() : listed[0];
         return answer === undefined ? Promise.resolve(counted(0)) : Promise.resolve(answer);
       },
       clock: this.clock,
@@ -362,6 +385,31 @@ describe("a watch reads the model and the context from the transcript", () => {
     rig.watch?.close();
   });
 
+  it("stops after exactly 8 MiB from the end of the file, the window and every page counted", async () => {
+    const rig = new Rig();
+    const pages: EarlierAnswer[] = Array.from({ length: 30 }, () => ({ kind: "lines", lines: [filler(MIB)] }));
+    pages[0] = { kind: "lines", lines: [filler(768 * KIB)] };
+    pages[8] = { kind: "lines", lines: [line(reply("claude-opus-4-1", 40))] };
+    rig.follower = new FakeFollower([lines(filler(256 * KIB))], pages);
+    await rig.start();
+    // 256 KiB, one page of 768 KiB and seven of 1 MiB are 8 MiB: the eighth call reaches the limit, and no ninth follows.
+    assert.equal(rig.follower.earliers, 8);
+    assert.equal(rig.last?.model, null);
+    rig.watch?.close();
+  });
+
+  it("does not page back when the window alone is 8 MiB", async () => {
+    const rig = new Rig();
+    rig.follower = new FakeFollower(
+      [lines(filler(8 * MIB))],
+      [{ kind: "lines", lines: [line(reply("claude-opus-4-1", 40))] }],
+    );
+    await rig.start();
+    assert.equal(rig.follower.earliers, 0);
+    assert.equal(rig.last?.model, null);
+    rig.watch?.close();
+  });
+
   it("looks back at most 8 MiB from the end of the file, the window included, and then leaves them null", async () => {
     const rig = new Rig();
     const pages: EarlierAnswer[] = Array.from({ length: 30 }, () => ({ kind: "lines", lines: [filler(MIB)] }));
@@ -396,12 +444,12 @@ describe("a watch reads the model and the context from the transcript", () => {
     rig.watch?.close();
   });
 
-  it("gives no context for a window that ends in a compaction, and does not page back", async () => {
+  it("gives the model of the reply before a compaction, and no context, for a window that ends in one, without paging back", async () => {
     const rig = new Rig();
     rig.follower = new FakeFollower([lines(line(reply("claude-opus-4-1", 100, 1000, 50)), line(boundary()))]);
     await rig.start();
     assert.equal(rig.follower.earliers, 0);
-    assert.equal(rig.last?.model, null);
+    assert.equal(rig.last?.model, "claude-opus-4-1");
     assert.equal(rig.last?.context, null);
     assert.deepEqual(rig.last?.tokens, tallyOf(1));
     rig.watch?.close();
@@ -415,7 +463,7 @@ describe("a watch reads the model and the context from the transcript", () => {
     rig.watch?.close();
   });
 
-  it("stops paging at a page whose newest conversation line is a compaction, leaving the context null", async () => {
+  it("stops paging at a page whose newest conversation line is a compaction, taking the model of the reply before it", async () => {
     const rig = new Rig();
     rig.follower = new FakeFollower(
       [lines(filler(100 * KIB))],
@@ -427,7 +475,7 @@ describe("a watch reads the model and the context from the transcript", () => {
     );
     await rig.start();
     assert.equal(rig.follower.earliers, 2);
-    assert.equal(rig.last?.model, null);
+    assert.equal(rig.last?.model, "claude-opus-4-1");
     assert.equal(rig.last?.context, null);
     rig.watch?.close();
   });
@@ -465,11 +513,11 @@ describe("a watch reads the model and the context from the transcript", () => {
     rig.watch?.close();
   });
 
-  it("empties the context for a window after a reset that ends in a compaction", async () => {
+  it("empties the context for a window after a reset that ends in a compaction, with the model of the reply before it", async () => {
     const rig = await new Rig().start();
     rig.follower.say(reset(line(reply("claude-haiku-4-5", 55)), line(boundary())));
     await settle();
-    assert.equal(rig.last?.model, null);
+    assert.equal(rig.last?.model, "claude-haiku-4-5");
     assert.equal(rig.last?.context, null);
     assert.equal(rig.follower.earliers, 0);
     rig.watch?.close();
@@ -544,15 +592,16 @@ describe("a watch reads the model and the context from the transcript", () => {
     rig.watch?.close();
   });
 
-  it("follows no more once the follower refuses, or has closed, and keeps what it published", async () => {
+  it("asks a follower no more once it refuses, or has closed, and keeps what it published", async () => {
     for (const stop of [{ kind: "refused", reason: "not a transcript" }, { kind: "closed" }] as const) {
       const rig = await new Rig().start();
       const published = rig.published.length;
+      const first = rig.follower;
       rig.follower.say(stop);
       await settle();
-      const nexts = rig.follower.nexts;
-      await rig.clock.advance(60_000);
-      assert.equal(rig.follower.nexts, nexts, stop.kind);
+      const nexts = first.nexts;
+      await rig.clock.advance(29_999);
+      assert.equal(first.nexts, nexts, stop.kind);
       assert.equal(rig.published.length, published, stop.kind);
       rig.watch?.close();
     }
@@ -568,6 +617,219 @@ describe("a watch reads the model and the context from the transcript", () => {
     assert.equal(rig.follower.nexts, nexts);
     await rig.clock.advance(100);
     assert.equal(rig.follower.nexts, nexts + 1);
+    rig.watch?.close();
+  });
+});
+
+describe("a watch follows the session its terminal is in now", () => {
+  it("asks the binder again 30 s after it bound, and every 30 s after", async () => {
+    const rig = await new Rig().start();
+    assert.equal(rig.binds.length, 1);
+    await rig.clock.advance(29_999);
+    assert.equal(rig.binds.length, 1);
+    await rig.clock.advance(1);
+    assert.equal(rig.binds.length, 2);
+    assert.equal(rig.described.length, 2);
+    await rig.clock.advance(30_000);
+    assert.equal(rig.binds.length, 3);
+    rig.watch?.close();
+  });
+
+  it("starts no new follower and keeps what it published when the session is the same", async () => {
+    const rig = await new Rig().start();
+    const published = rig.published.length;
+    await rig.clock.advance(65_000);
+    assert.equal(rig.binds.length >= 3, true);
+    assert.equal(rig.follows.length, 1);
+    assert.equal(rig.follower.closed, false);
+    assert.equal(rig.published.length, published);
+    assert.equal(rig.last?.model, "claude-opus-4-1");
+    rig.watch?.close();
+  });
+
+  it("keeps the follower and what it read when the binder cannot tell", async () => {
+    const rig = new Rig();
+    rig.bindings = [bound, { kind: "cant-tell", reason: "not yet", sessionId: OTHER_SESSION }];
+    await rig.start();
+    await rig.clock.advance(30_000);
+    assert.equal(rig.binds.length, 2);
+    assert.equal(rig.follows.length, 1);
+    assert.equal(rig.follower.closed, false);
+    assert.equal(rig.last?.model, "claude-opus-4-1");
+    assert.deepEqual(rig.last?.context, { used: 1150, size: 200_000 });
+    rig.follower.say(more(line(reply("claude-opus-4-1", 40, 60, 0))));
+    await settle();
+    assert.deepEqual(rig.last?.context, { used: 100, size: 200_000 });
+    rig.watch?.close();
+  });
+
+  it("keeps the follower and what it read when the terminal cannot be described", async () => {
+    const rig = new Rig();
+    rig.hc = (args) => {
+      rig.described.push(args);
+      return rig.described.length === 1 ? hcAnswers() : Promise.reject(new Error("hc is not installed"));
+    };
+    await rig.start();
+    await rig.clock.advance(30_000);
+    assert.equal(rig.described.length, 2);
+    assert.equal(rig.binds.length, 1);
+    assert.equal(rig.follows.length, 1);
+    assert.equal(rig.follower.closed, false);
+    assert.equal(rig.last?.model, "claude-opus-4-1");
+    rig.watch?.close();
+  });
+
+  it("moves to the transcript of another session, closing the old follower and counting the new transcript's tokens", async () => {
+    const rig = new Rig();
+    rig.bindings = [bound, boundToOther];
+    rig.readsOf.set(TRANSCRIPT, [counted(1)]);
+    rig.readsOf.set(OTHER_TRANSCRIPT, [counted(2)]);
+    const old = rig.follower;
+    const next = new FakeFollower([lines(line(reply("claude-sonnet-5-5", 300)))]);
+    rig.nextFollowers = [old, next];
+    await rig.start();
+    assert.equal(rig.last?.model, "claude-opus-4-1");
+    await rig.clock.advance(30_000);
+    assert.equal(rig.follows.length, 2);
+    assert.equal(rig.follows[1]?.transcript, OTHER_TRANSCRIPT);
+    assert.equal(old.closed, true);
+    assert.equal(next.closed, false);
+    assert.equal(rig.last?.model, "claude-sonnet-5-5");
+    assert.deepEqual(rig.last?.context, { used: 300, size: 1_000_000 });
+    assert.deepEqual(rig.last?.tokens, tallyOf(2));
+    assert.equal(rig.reads.at(-1)?.transcript, OTHER_TRANSCRIPT);
+    rig.watch?.close();
+    assert.equal(next.closed, true);
+  });
+
+  it("drops the old session's model, context and tokens at once, before the new transcript has told anything", async () => {
+    const rig = new Rig();
+    rig.bindings = [bound, boundToOther];
+    rig.readsOf.set(TRANSCRIPT, [counted(1)]);
+    rig.readsOf.set(OTHER_TRANSCRIPT, [{ kind: "failed", message: "the helper stopped" }]);
+    rig.nextFollowers = [new FakeFollower([lines(filler(KIB))])];
+    await rig.start();
+    assert.deepEqual(rig.last?.tokens, tallyOf(1));
+    await rig.clock.advance(30_000);
+    assert.equal(rig.last?.model, null);
+    assert.equal(rig.last?.context, null);
+    assert.equal(rig.last?.tokens, null);
+    rig.watch?.close();
+  });
+
+  it("looks for the new session's reply from its own start, not from what the old one had read", async () => {
+    const rig = new Rig();
+    rig.bindings = [bound, boundToOther];
+    rig.follower = new FakeFollower([lines(filler(7 * MIB))], [{ kind: "lines", lines: [filler(512 * KIB)] }]);
+    const next = new FakeFollower(
+      [lines(filler(KIB))],
+      [{ kind: "lines", lines: [line(reply("claude-opus-4-1", 40))] }],
+    );
+    rig.nextFollowers = [rig.follower, next];
+    await rig.start();
+    await rig.clock.advance(30_000);
+    assert.equal(next.earliers, 1);
+    assert.equal(rig.last?.model, "claude-opus-4-1");
+    rig.watch?.close();
+  });
+
+  it("changes nothing for an answer of the old follower that arrives after the swap", async () => {
+    const rig = new Rig();
+    rig.bindings = [bound, boundToOther];
+    const old = new LateFollower([lines(line(reply("claude-opus-4-1", 100, 1000, 50)))]);
+    rig.follower = old;
+    rig.nextFollowers = [old, new FakeFollower([lines(line(reply("claude-sonnet-5-5", 300)))])];
+    await rig.start();
+    await rig.clock.advance(30_000);
+    assert.equal(rig.follows.length, 2);
+    const published = rig.published.length;
+    old.say(more(line(reply("claude-haiku-4-5", 55))));
+    await settle();
+    assert.equal(rig.published.length, published);
+    assert.equal(rig.last?.model, "claude-sonnet-5-5");
+    await rig.clock.advance(1000);
+    assert.equal(old.nexts, 1);
+    rig.watch?.close();
+  });
+
+  it("changes nothing for a token read of the old session that ends after the swap, and reads it no more", async () => {
+    const rig = new Rig();
+    rig.bindings = [bound, boundToOther];
+    const slow = new Deferred<ClaudeUsageRead>();
+    rig.readsOf.set(TRANSCRIPT, [slow.promise]);
+    rig.readsOf.set(OTHER_TRANSCRIPT, [counted(2)]);
+    rig.nextFollowers = [rig.follower, new FakeFollower([lines(line(reply("claude-sonnet-5-5", 300)))])];
+    await rig.start();
+    await rig.clock.advance(30_000);
+    assert.deepEqual(rig.last?.tokens, tallyOf(2));
+    const published = rig.published.length;
+    slow.resolve(counted(9));
+    await settle();
+    assert.deepEqual(rig.last?.tokens, tallyOf(2));
+    assert.equal(rig.published.length, published);
+    await rig.clock.advance(120_000);
+    assert.equal(rig.reads.filter((read) => read.transcript === TRANSCRIPT).length, 1);
+    assert.equal(rig.reads.filter((read) => read.transcript === OTHER_TRANSCRIPT).length >= 2, true);
+    rig.watch?.close();
+  });
+
+  it("rebuilds a follower that refused at the next check, though the session is the same", async () => {
+    const rig = new Rig();
+    const refusing = rig.follower;
+    const rebuilt = new FakeFollower([lines(line(reply("claude-sonnet-5-5", 300)))]);
+    rig.nextFollowers = [refusing, rebuilt];
+    await rig.start();
+    refusing.say({ kind: "refused", reason: "not a transcript" });
+    await rig.clock.advance(29_999);
+    assert.equal(rig.follows.length, 1);
+    await rig.clock.advance(1);
+    assert.equal(rig.follows.length, 2);
+    assert.equal(rig.follows[1]?.transcript, TRANSCRIPT);
+    assert.equal(refusing.closed, true);
+    assert.equal(rig.last?.model, "claude-sonnet-5-5");
+    await rig.clock.advance(30_000);
+    assert.equal(rig.follows.length, 2);
+    rig.watch?.close();
+  });
+
+  it("keeps the tokens of a session whose follower is rebuilt", async () => {
+    const rig = new Rig();
+    const refusing = rig.follower;
+    rig.nextFollowers = [refusing, new FakeFollower([lines(filler(KIB))])];
+    await rig.start();
+    refusing.say({ kind: "refused", reason: "not a transcript" });
+    await rig.clock.advance(30_000);
+    assert.equal(rig.follows.length, 2);
+    assert.deepEqual(rig.last?.tokens, tallyOf(1));
+    rig.watch?.close();
+  });
+
+  it("starts nothing when it is closed while the binder answers a check", async () => {
+    const rig = new Rig();
+    const binding = new Deferred<Binding>();
+    await rig.start();
+    rig.bind = () => binding.promise;
+    await rig.clock.advance(30_000);
+    const published = rig.published.length;
+    rig.watch?.close();
+    binding.resolve(boundToOther);
+    await rig.clock.advance(120_000);
+    assert.equal(rig.follows.length, 1);
+    assert.equal(rig.published.length, published);
+    assert.equal(rig.binds.length, 1);
+  });
+
+  it("asks the binder again when the terminal first could not be bound, then follows the session it finds, still checking it", async () => {
+    const rig = new Rig();
+    rig.bindings = [{ kind: "cant-tell", reason: "not yet" }, bound, boundToOther];
+    rig.nextFollowers = [rig.follower, new FakeFollower([lines(line(reply("claude-sonnet-5-5", 300)))])];
+    await rig.start();
+    assert.equal(rig.follows.length, 0);
+    await rig.clock.advance(30_000);
+    assert.equal(rig.follows.length, 1);
+    await rig.clock.advance(30_000);
+    assert.equal(rig.follows.length, 2);
+    assert.equal(rig.last?.model, "claude-sonnet-5-5");
     rig.watch?.close();
   });
 });

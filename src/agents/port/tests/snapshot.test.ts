@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { parseSnapshot } from "#port/snapshot.ts";
 
-/** A snapshot as an adapter writes it, with every field reported. */
+/** A snapshot as a usage watch computes it, with every field reported. */
 const full = () => ({
   version: 1,
   agent: "claude-code",
