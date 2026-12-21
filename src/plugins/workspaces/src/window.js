@@ -1,9 +1,11 @@
 // Opens a workspace in its own Herdr window: a separate Herdr process whose app home is a folder of its own,
 // holding a mirror of this home's mods and settings, and sharing this home's workspace store.
-// `openPlan` (lib.js) decides the steps; this runs them and reports the one that failed.
+// `openPlan` (kernel/window.ts) decides the steps; this runs them and reports the one that failed.
 
-import { exec, home, appHome, readTextFile, writeTextFile, notify, shared } from "herdr";
-import { OPTIONAL_WINDOW_SOURCES, openPlan, runOpen, storeHome, windowHome, windowShared } from "./lib.js";
+import { exec, home, appHome, notify, shared } from "herdr";
+import { runHost } from "#adapters/host.ts";
+import { storeHome } from "#kernel/store.ts";
+import { OPTIONAL_WINDOW_SOURCES, openPlan, runOpen, windowHome, windowShared } from "#kernel/window.ts";
 
 // The window homes whose open is in progress: a second request for one of them does nothing until its new window
 // answers on its socket (or a deadline passes) or its open fails.
@@ -33,10 +35,15 @@ const isRunning = async (socket) =>
   (await exec("/bin/sh", ["-c", 'exec /usr/bin/nc -w 2 -U "$0" </dev/null', socket])).code === 0;
 
 async function writeShared({ path, id, mainHome }) {
-  const text = await readTextFile(path);
+  const text = await runHost({ verb: "readTextFile", path });
   // The main home's file only lends the welcome state; one that cannot be read must not fail the open.
-  const mainText = await readTextFile(`${mainHome}/shared.json`).catch(() => undefined);
-  await writeTextFile(path, `${JSON.stringify(windowShared(text, id, mainHome, mainText), null, 2)}\n`, text);
+  const mainText = await runHost({ verb: "readTextFile", path: `${mainHome}/shared.json` }).catch(() => undefined);
+  await runHost({
+    verb: "writeTextFile",
+    path,
+    text: `${JSON.stringify(windowShared(text, id, mainHome, mainText), null, 2)}\n`,
+    expected: text,
+  });
 }
 
 const pause = (ms) => exec("/bin/sleep", [String(ms / 1000)]);

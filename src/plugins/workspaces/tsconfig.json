@@ -1,5 +1,5 @@
 {
-  "// why": "JavaScript is not checked until each file moves to TypeScript; the files that have moved are checked with every flag below.",
+  "// why": "JavaScript is not checked until each file moves to TypeScript; the files that have moved (the kernel, the host adapter and the role table) are checked with every flag below.",
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
     "allowJs": true,
@@ -10,5 +10,5 @@
     "noEmit": true
   },
   "files": ["../../../types/gpui-kit.d.ts"],
-  "include": ["src/**/*.js"]
+  "include": ["src/**/*.js", "src/**/*.ts"]
 }

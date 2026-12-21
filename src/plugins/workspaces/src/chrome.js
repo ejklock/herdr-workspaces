@@ -1,15 +1,14 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, run, props, window, shared, setShared, updates, layout, openOverlay } from "herdr";
+import { DEFAULT_ICON, activeWorkspace } from "#kernel/store.ts";
 import {
-  activeWorkspace,
-  DEFAULT_ICON,
-  sidebarViews,
-  shownSidebarView,
-  nextSidebarView,
-  tabPanelsNeedReset,
   isNewWindowRequest,
-} from "./lib.js";
+  nextSidebarView,
+  shownSidebarView,
+  sidebarViews,
+  tabPanelsNeedReset,
+} from "#kernel/window.ts";
 import { openWorkspaceWindow } from "./window.js";
 import {
   ACTIVE_KEY,

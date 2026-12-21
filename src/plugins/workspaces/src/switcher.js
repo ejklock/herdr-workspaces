@@ -16,20 +16,19 @@ import {
   watchFolder,
   exec,
 } from "herdr";
+import { WORKSPACE_COLORS } from "@herdr-ade/look";
 import {
+  DEFAULT_ICON,
+  WORKSPACE_ICONS,
+  activeWorkspace,
   ensureStoreDir,
   readStoreOnce,
+  serializeStore,
+  storeFromShared,
   storeHome,
   storePaths,
-  storeFromShared,
-  serializeStore,
-  activeWorkspace,
-  switcherPopupHeight,
-  nextWindowRequestSeq,
-  DEFAULT_ICON,
-  WORKSPACE_COLORS,
-  WORKSPACE_ICONS,
-} from "./lib.js";
+} from "#kernel/store.ts";
+import { nextWindowRequestSeq, switcherPopupHeight } from "#kernel/window.ts";
 
 export const ACTIVE_KEY = "workspaces.active";
 export const ROW_HEIGHT = 32;

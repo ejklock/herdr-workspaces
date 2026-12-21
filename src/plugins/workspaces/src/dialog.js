@@ -4,20 +4,20 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { props, theme, closeOverlay, setShared, shared, appHome, readTextFile, writeTextFile, exec, hc } from "herdr";
+import { WORKSPACE_COLORS } from "@herdr-ade/look";
 import {
+  WORKSPACE_ICONS,
+  createWorkspace,
+  deleteWorkspace,
+  dialogCores,
   ensureStoreDir,
+  loadStore,
+  newWorkspaceId,
+  renameWorkspace,
   storeHome,
   storePaths,
-  loadStore,
-  dialogCores,
   updateStore,
-  createWorkspace,
-  renameWorkspace,
-  deleteWorkspace,
-  newWorkspaceId,
-  WORKSPACE_ICONS,
-  WORKSPACE_COLORS,
-} from "./lib.js";
+} from "#kernel/store.ts";
 import { ACTIVE_KEY, iconPath, workspaceColor } from "./switcher.js";
 
 const files = { read: readTextFile, write: writeTextFile };

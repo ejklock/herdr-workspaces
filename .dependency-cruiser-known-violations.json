@@ -1,6 +1,150 @@
 [
   {
     "type": "dependency",
+    "from": "src/plugins/workspaces/src/main.js",
+    "to": "src/plugins/workspaces/src/mods/workspaces/roles/agents.ts",
+    "unresolvedTo": "#mods/workspaces/roles/agents.ts",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-subpath-import",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "entries-are-roots"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/plugins/workspaces/src/main.js",
+    "to": "src/plugins/workspaces/src/mods/workspaces/roles/chrome.ts",
+    "unresolvedTo": "#mods/workspaces/roles/chrome.ts",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-subpath-import",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "entries-are-roots"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/plugins/workspaces/src/main.js",
+    "to": "src/plugins/workspaces/src/mods/workspaces/roles/dialog.ts",
+    "unresolvedTo": "#mods/workspaces/roles/dialog.ts",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-subpath-import",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "entries-are-roots"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/plugins/workspaces/src/main.js",
+    "to": "src/plugins/workspaces/src/mods/workspaces/roles/folder-chooser.ts",
+    "unresolvedTo": "#mods/workspaces/roles/folder-chooser.ts",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-subpath-import",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "entries-are-roots"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/plugins/workspaces/src/main.js",
+    "to": "src/plugins/workspaces/src/mods/workspaces/roles/group-dialog.ts",
+    "unresolvedTo": "#mods/workspaces/roles/group-dialog.ts",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-subpath-import",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "entries-are-roots"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/plugins/workspaces/src/main.js",
+    "to": "src/plugins/workspaces/src/mods/workspaces/roles/menu.ts",
+    "unresolvedTo": "#mods/workspaces/roles/menu.ts",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-subpath-import",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "entries-are-roots"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/plugins/workspaces/src/main.js",
+    "to": "src/plugins/workspaces/src/mods/workspaces/roles/spaces.ts",
+    "unresolvedTo": "#mods/workspaces/roles/spaces.ts",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-subpath-import",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "entries-are-roots"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/plugins/workspaces/src/main.js",
+    "to": "src/plugins/workspaces/src/mods/workspaces/roles/status.ts",
+    "unresolvedTo": "#mods/workspaces/roles/status.ts",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-subpath-import",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "entries-are-roots"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/plugins/workspaces/src/main.js",
+    "to": "src/plugins/workspaces/src/mods/workspaces/roles/switcher.ts",
+    "unresolvedTo": "#mods/workspaces/roles/switcher.ts",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-subpath-import",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "entries-are-roots"
+    }
+  },
+  {
+    "type": "dependency",
     "from": "src/plugins/agents/src/adapters/claude-code/commands.ts",
     "to": "src/plugins/agents/src/follow/follow.ts",
     "unresolvedTo": "../../follow/follow.ts",

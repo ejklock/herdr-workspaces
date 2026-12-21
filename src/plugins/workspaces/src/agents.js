@@ -14,7 +14,6 @@ import {
   settings,
   shared,
   setShared,
-  setAgentOrder,
   openOverlay,
   closeOverlay,
   props,
@@ -23,24 +22,23 @@ import {
 } from "herdr";
 // `layoutOptions` came in Herdr 0.1.21; a named import of it would stop the mod loading on an older Herdr.
 import * as host from "herdr";
+import { runHost } from "#adapters/host.ts";
+import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
+import { badgeFill, statusLook } from "@herdr-ade/look";
 import {
-  visibleAgents,
-  withChatAgents,
-  CHAT_PANES_SHARED,
-  elapsedText,
-  monogram,
-  statusLook,
-  badgeFill,
+  CARD_STYLES,
+  cardFooter,
+  cardStyleFromLayout,
+  cardTarget,
   cardTitle,
   clampTitle,
-  CARD_STYLES,
-  cardStyleFromLayout,
-  liveLine,
-  cardFooter,
-  kidAsAgent,
+  elapsedText,
   isAgentTerminal,
-  cardTarget,
-} from "./lib.js";
+  kidAsAgent,
+  liveLine,
+  monogram,
+} from "#kernel/card.ts";
+import { visibleAgents, withChatAgents } from "#kernel/rows.ts";
 import { followWorkspaceStore } from "./switcher.js";
 import { find, narrow, toggleSidebar } from "./sidebar.js";
 
@@ -389,7 +387,7 @@ export default class Agents extends View {
     const pinned = this.pins.map((p) => list.find((a) => a.address === p)).filter(Boolean);
     const rest = list.filter((a) => !this.pins.includes(a.address));
     list = [...pinned, ...rest];
-    setAgentOrder(list.map((a) => a.address));
+    runHost({ verb: "setAgentOrder", addresses: list.map((a) => a.address) });
 
     const branches = new Map(panes().map((p) => [p.pane, p.branch]));
 

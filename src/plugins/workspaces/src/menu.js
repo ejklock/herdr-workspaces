@@ -24,19 +24,18 @@ import {
   readTextFile,
   writeTextFile,
 } from "herdr";
+import { FOLDER_SPACE_REQUEST_KEY, newSpaceStep } from "#kernel/new-space.ts";
+import { unplaceLabelArgs } from "#kernel/rows.ts";
 import {
-  FOLDER_SPACE_REQUEST_KEY,
-  nextWindowRequestSeq,
   assignSpace,
   deleteGroup,
   moveToGroup,
-  newSpaceStep,
-  unplaceLabelArgs,
   settledStore,
   storeHome,
   storePaths,
   updateStore,
-} from "./lib.js";
+} from "#kernel/store.ts";
+import { nextWindowRequestSeq } from "#kernel/window.ts";
 import { menuItems, menuIcon, NEW_SPACE_FROM_FOLDER } from "./menu-items.js";
 import { followWorkspaceStore, iconPath, openWorkspaceDialog, workspaceColor } from "./switcher.js";
 

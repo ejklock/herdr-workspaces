@@ -5,16 +5,16 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { props, theme, closeOverlay, shared, spaces, appHome, readTextFile, writeTextFile, exec } from "herdr";
 import {
+  activeWorkspace,
+  createGroup,
   ensureStoreDir,
+  moveToGroup,
+  newGroupId,
+  renameGroup,
   storeHome,
   storePaths,
   updateStore,
-  createGroup,
-  renameGroup,
-  moveToGroup,
-  newGroupId,
-  activeWorkspace,
-} from "./lib.js";
+} from "#kernel/store.ts";
 
 const files = { read: readTextFile, write: writeTextFile };
 

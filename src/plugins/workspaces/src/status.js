@@ -1,7 +1,8 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { spaces, agents, terminals, panes, shared, theme, run, window } from "herdr";
-import { withChatAgents, CHAT_PANES_SHARED } from "./lib.js";
+import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
+import { withChatAgents } from "#kernel/rows.ts";
 
 export default class WorkspaceStatus extends View {
   render() {

@@ -1,7 +1,8 @@
 // The context menus' item lists, pure so Node can test them. An item is
 // [label, command, args, checked, workspace]; `terms` is the live terminal list, `git` the space's checkout kind.
 
-import { newSpaceArgs, newSpaceOffersFolder, canMoveSpace, spaceGroup, workspaceGroups } from "./lib.js";
+import { newSpaceArgs, newSpaceOffersFolder } from "#kernel/new-space.ts";
+import { canMoveSpace, spaceGroup, workspaceGroups } from "#kernel/store.ts";
 
 function workspaceMoveItems(tg, store) {
   const current = store.assign[tg.id];

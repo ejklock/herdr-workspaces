@@ -9,14 +9,14 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { props, theme, closeOverlay, run, exec } from "herdr";
 import {
   FOLDER_PICKER_BUTTON,
+  folderChild,
   folderListArgs,
   folderListMessage,
   folderMoreLine,
   folderParent,
-  folderChild,
   folderToCreate,
   parseFolderList,
-} from "./lib.js";
+} from "#kernel/folders.ts";
 
 const ROW_HEIGHT = 32;
 const LIST_TIMEOUT_MS = 10000;

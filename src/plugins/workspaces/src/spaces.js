@@ -25,42 +25,43 @@ import {
   readTextFile,
   writeTextFile,
   notify,
-  nextCommand,
-  pickFolder,
 } from "herdr";
+import { runHost } from "#adapters/host.ts";
+import { badgeFill } from "@herdr-ade/look";
+import { spaceCardFooter } from "#kernel/card.ts";
+import { FOLDER_PICKER_BUTTON } from "#kernel/folders.ts";
 import {
-  FOLDER_PICKER_BUTTON,
   FOLDER_SPACE_REQUEST_KEY,
-  isNewWindowRequest,
   newSpaceIsLocal,
   newSpaceOffersFolder,
   newSpacePopupHeight,
-  FOCUS_KEY,
-  focusReady,
+  newSpaceStep,
+} from "#kernel/new-space.ts";
+import {
+  addTarget,
+  arrangeRows,
   firstListedSpace,
+  foldedAway,
+  machineFoldKey,
+  machineOf,
+  placeLabelArgs,
+  sidebarMachines,
+  sidebarSections,
+  spaceListState,
+  unplacedTerminals,
+} from "#kernel/rows.ts";
+import {
+  activeWorkspace,
+  moveToGroup,
+  settledStore,
+  showsCoreRow,
+  spaceGroup,
   storeHome,
   storePaths,
-  machineOf,
-  unplacedTerminals,
-  visibleSpaces,
-  activeWorkspace,
-  sidebarMachines,
-  newSpaceStep,
-  addTarget,
-  placeLabelArgs,
-  settledStore,
-  spaceListState,
-  showsCoreRow,
-  sidebarSections,
-  arrangeRows,
-  machineFoldKey,
-  foldedAway,
-  spaceGroup,
-  moveToGroup,
   updateStore,
-  spaceCardFooter,
-  badgeFill,
-} from "./lib.js";
+  visibleSpaces,
+} from "#kernel/store.ts";
+import { FOCUS_KEY, focusReady, isNewWindowRequest } from "#kernel/window.ts";
 import { followWorkspaceStore, openWorkspaceDialog } from "./switcher.js";
 import { narrow } from "./sidebar.js";
 
@@ -163,7 +164,7 @@ export default class Spaces extends View {
       });
       return;
     }
-    const folder = await pickFolder({ prompt: FOLDER_PICKER_BUTTON });
+    const folder = await runHost({ verb: "pickFolder", prompt: FOLDER_PICKER_BUTTON });
     if (folder) run("space.new", { ...step.create, folder });
   }
 
@@ -183,7 +184,7 @@ export default class Spaces extends View {
   followCommands(cx) {
     cx.spawn(async () => {
       for (;;) {
-        if ((await nextCommand()) === "new-space") await this.newSpace();
+        if ((await runHost({ verb: "nextCommand" })) === "new-space") await this.newSpace();
       }
     });
   }
