@@ -29,6 +29,7 @@ The chat's Docker harness (`test/agents/run.sh`) runs one report per run with ev
 
 
 
+
 - 2026-12-21 (owner) keep the Docker harness and give it one pass/fail report and an `editor` mode; not taken: an evaluation framework, a new test framework.
 - 2026-12-21 (owner) a failed check that later checks depend on marks each of them skipped with a "skipped" line naming the check it waits on, and the run goes on with the independent checks; not taken: stopping the mode at the failure, making every check independent.
 - 2026-12-21 (owner) the `editor` mode proves, beyond saving with cmd-s and the Save button: the Edit button on a read-only file (no Save until Edit, then the typed change saved to disk), the changes list showing the saved file and a commit from its commit box landing in the scratch repository, and the file tree showing a new file and the search finding a typed text; not taken: Save and cmd-s only.
@@ -38,6 +39,8 @@ The chat's Docker harness (`test/agents/run.sh`) runs one report per run with ev
 - 2026-12-21 (session, cheap, from the review of 319021c, approved) S1 is done: a probe without `report_end` is caught by name, and the closing-block test drives `run.sh`'s real block. Follow-up for S2, which edits `test/agents/**`: when the container dies after the probe wrote `report.md` as root, the host cannot append the failed line, so the run ends non-zero but without a count line (`run.sh:203-211`); write the report to a temp file and move it over, since `$OUT` is the host user's. Also for S2: after S3d2 (4cbf671) the card's button reads "Stopping…" while a stop waits, so `herdr.sh`'s check "Stop still there after the interrupt" no longer matches a button stuck in that state by name.
 
 - 2026-12-21 (owner) a release (v0.1.27) goes out only after the full Docker harness, every mode run one at a time, passes on a fixed commit of local main; then a PR, green CI, the owner's word on the merge, and the publish. The chat migration goes on beside it and stays out of that release. Not taken: a release at once without the harness, only a preview package, waiting for the end of the migration.
+
+- 2026-12-21 (session, cheap, from the review of 3b9087c, approved) S2 is done: each editor check proves its fact on disk, in git or by a drawn change, except the changes-list check, which passes on any row drawn where the list's first row sits (a missed click leaves the Spaces view, whose rows match); its dependent commit check still fails then, so the run cannot go green. It waits for the next change to `editor-proof.sh`: compare the sidebar before and after the click. The Edit check drives a file on a second core, the only case where the product draws Edit (`header.ts` `unlockable`); the brief's "out of scope: remote editing (issue 0059)" meant building it, not driving what 0059 shipped. The editor mods publish no accessibility nodes, so the mode clicks by pixels at 1440x900; labels on the editor's buttons would let it click by name, a change under `src/` left as a suggestion.
 
 ### Acceptance
 
