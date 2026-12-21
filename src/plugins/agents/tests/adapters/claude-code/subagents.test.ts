@@ -195,9 +195,10 @@ describe("a sub-agent resumed through SendMessage, between that call and its nex
     durationMs: null,
     summary: null,
   };
-  // The fixture's lines: 36 is the SendMessage call, 39 its result, 43 the second end notice.
-  const SEND_CALL = 36;
-  const SECOND_NOTICE = 43;
+  // Where the SendMessage call is, and where the second end notice the session wrote is (the first came before the call).
+  const SEND_CALL = CAPTURED.findIndex((line) => line.text.includes('"id":"toolu_handback_send","name":"SendMessage"'));
+  const SECOND_NOTICE =
+    CAPTURED.flatMap((line, at) => (line.text.includes('"kind":"task-notification"') ? [at] : []))[1] ?? -1;
 
   it("shows its card running and lists it from the SendMessage call, before the call has a result", () => {
     const agents = subAgentsAfter(CAPTURED.slice(0, SEND_CALL + 1));
@@ -218,6 +219,18 @@ describe("a sub-agent resumed through SendMessage, between that call and its nex
     }));
     const agents = subAgentsAfter(strangers.slice(0, SECOND_NOTICE));
     assert.equal(callOf(agents, "toolu_handback_resumed")?.state, "done");
+  });
+
+  it("leaves a sub-agent that ended done when the SendMessage call was refused, so nothing resumed it", () => {
+    const refused = CAPTURED.map((line) => ({
+      ...line,
+      text: line.text.includes('"tool_use_id":"toolu_handback_send"')
+        ? line.text.replace('"type":"tool_result",', '"type":"tool_result","is_error":true,')
+        : line.text,
+    }));
+    const agents = subAgentsAfter(refused.slice(0, SECOND_NOTICE));
+    assert.equal(callOf(agents, "toolu_handback_resumed")?.state, "done");
+    assert.ok(!listed(agents).includes("toolu_handback_resumed"));
   });
 });
 

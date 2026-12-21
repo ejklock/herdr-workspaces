@@ -641,9 +641,9 @@ function answered(call: ToolCallItem, outcomes: Outcomes): ToolCallItem {
 /**
  * Where each background sub-agent of the lines stands, read in the order the lines were written. A `SendMessage` to a
  * sub-agent of the lines puts it back to running until its next notification. A notification that names a call is
- * matched to the sub-agent that call started, or that a `SendMessage` call resumed; one that names a call of no
- * sub-agent of the lines ends nothing. A notification that names no call (a hand-back) is matched by its task id against
- * the agent id the launch result recorded.
+ * matched to the sub-agent that call started, or that a `SendMessage` call resumed. A notification that names no such
+ * call (a hand-back names none, and one may name a call of no sub-agent) is matched by its task id against the agent id
+ * the launch result recorded; one whose task id matches no sub-agent of the lines ends nothing.
  */
 class Standings {
   /** The agent id each Agent call's launch result recorded; undefined for a call whose result recorded none. */
@@ -685,11 +685,17 @@ class Standings {
     this.resumedBy.set(item.callId, call);
   }
 
-  /** A notification ends the sub-agent it is for, when it is one of the lines. */
+  /**
+   * A notification ends the sub-agent it is for, when it is one of the lines. The call it names decides first: an Agent
+   * call of the lines, or a `SendMessage` call that resumed one. When it names no such call (none at all, or a call of
+   * no sub-agent), its task id decides, matched against the agent id each launch recorded. A task id that matches no
+   * agent id, such as a background shell task's, ends nothing.
+   */
   private end(ended: Notified): void {
     const { callId, agentId } = ended;
     const named = callId !== null && this.agentOf.has(callId) ? callId : undefined;
-    const call = callId === null ? this.callOf(agentId ?? "") : (named ?? this.resumedBy.get(callId));
+    const resumed = callId === null ? undefined : this.resumedBy.get(callId);
+    const call = named ?? resumed ?? this.callOf(agentId ?? "");
     if (call !== undefined) this.byCall.set(call, ended);
   }
 }

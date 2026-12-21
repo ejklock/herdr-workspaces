@@ -1533,24 +1533,30 @@ describe("the sub-agents a turn starts, in the transcript Claude Code wrote for 
     });
   });
 
-  it("ends a background sub-agent as failed when the notification says it did not complete, and ignores one for another call", () => {
-    const notified = (status: string, call: string) =>
-      all.map((line) => ({
-        ...line,
-        text: line.text.includes("<task-notification>")
-          ? line.text
-              .replace("<status>completed</status>", `<status>${status}</status>`)
-              .replace("<tool-use-id>toolu_mock_3</tool-use-id>", `<tool-use-id>${call}</tool-use-id>`)
-          : line.text,
-      }));
-    assert.equal(
-      agentsAfter(notified("killed", "toolu_mock_3")).find((view) => view.callId === "toolu_mock_3")?.state,
-      "failed",
-    );
-    assert.equal(
-      agentsAfter(notified("completed", "toolu_other")).find((view) => view.callId === "toolu_mock_3")?.state,
-      "running",
-    );
+  /** The harness lines with the third sub-agent's end notice rewritten: its status, the task id and the call id it names. */
+  const noticeOfThirdAgent = (status: string, taskId: string, callId: string) =>
+    all.map((line) => ({
+      ...line,
+      text: line.text.includes("<task-notification>")
+        ? line.text
+            .replace("<status>completed</status>", `<status>${status}</status>`)
+            .replace("<task-id>ae9e21d4d65dacae9</task-id>", `<task-id>${taskId}</task-id>`)
+            .replace("<tool-use-id>toolu_mock_3</tool-use-id>", `<tool-use-id>${callId}</tool-use-id>`)
+        : line.text,
+    }));
+  const stateOfThird = (lines: ReturnType<typeof noticeOfThirdAgent>) =>
+    agentsAfter(lines).find((view) => view.callId === "toolu_mock_3")?.state;
+
+  it("ends a background sub-agent as failed when the notification says it did not complete", () => {
+    assert.equal(stateOfThird(noticeOfThirdAgent("killed", "ae9e21d4d65dacae9", "toolu_mock_3")), "failed");
+  });
+
+  it("ignores a notification for another sub-agent, whose call and task id are both not this one's", () => {
+    assert.equal(stateOfThird(noticeOfThirdAgent("completed", "a0000000000000000", "toolu_other")), "running");
+  });
+
+  it("ends a background sub-agent whose notification names a call that is no sub-agent's but names its task id", () => {
+    assert.equal(stateOfThird(noticeOfThirdAgent("completed", "ae9e21d4d65dacae9", "toolu_other")), "done");
   });
 
   it("reads a sub-agent call whose tool result is an error as failed", () => {
