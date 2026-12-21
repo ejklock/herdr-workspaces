@@ -51,6 +51,18 @@
   file as `parent.trimmed.jsonl`: the `api-request` lines are left out, each attachment is cut to its `type` and strings
   over 400 characters are cut; every id is kept. It holds the container's working folder (`/root/handback-work`) and no
   host path, user name or key (checked with `grep`).
+- `harness-midcall.jsonl` was written by Claude Code 2.1.351 in the `midcall` mode of the same harness
+  (`sh test/agents/run.sh midcall`, headless, script `test/agents/midcall-proof.sh`, scenario in the `midcall` entry of
+  `test/agents/replies.json`): one prompt whose answer starts three background sub-agents with the `Agent` tool, then a
+  slow `Bash` call (`sleep 12`), the parent's lines only. The first two sub-agents ended while that call ran, and Claude
+  Code wrote each end as an attachment of type `queued_command` (`commandMode` and `origin.kind` `task-notification`,
+  the notice as its `prompt`) right after the call's result, not as a user line; the queue operations before it carry the
+  same notice. The parent then loaded `SendMessage` with `ToolSearch`, resumed the second one and ran a second slow
+  call (`sleep 13`) during which it ended again: that notice names the `SendMessage` call's id and was written the same
+  way. The third had no notice when the run stopped. The harness writes the file as `parent.trimmed.jsonl`: the
+  `api-request` lines are left out, an attachment is cut to its `type` unless it is a queued command (kept whole but for
+  its `renderedInHumanTurn` copy) and strings over 400 characters are cut; every id is kept. It holds the container's
+  working folder (`/root/midcall-work`) and no host path, user name or key (checked with `grep`).
 - `handback-notice.jsonl` is written by hand and was NOT captured. The pinned Claude Code offers the hand-back tool to
   no sub-agent offline (its gate is not reachable from the fake model server), so the harness cannot write the notice that
   follows a hand-back. The file holds one Agent call that ran in the background, its launch result with the agent id, the

@@ -17,6 +17,7 @@ sh test/agents/run.sh loops      # whether a promise resolved in render resumes 
 sh test/agents/run.sh engine     # the bytes and the time to first draw of one sidebar-sized view on a plain view loop and on an Effect loop, beside today's sidebar bundle; engine/
 sh test/agents/run.sh subagents  # no Herdr: where Claude Code writes each sub-agent's conversation, how the parent names it and how its file grows; subagents/
 sh test/agents/run.sh handback   # no Herdr: what the parent's transcript holds when a finished background sub-agent is resumed through SendMessage and ends again, beside an ordinary notice, a sub-agent with none and a refused Agent call; handback/
+sh test/agents/run.sh midcall    # no Herdr: how the parent's transcript holds the end notices of background sub-agents that end while it is inside a tool call, one resumed through SendMessage and ended again; midcall/
 sh test/agents/run.sh bg         # no app: Claude Code in a herdr-core terminal sent to the background with /bg; which session files name which session, the process tree, HC_TERMINAL_ID and the transcript the next turn grows; bg/
 ```
 

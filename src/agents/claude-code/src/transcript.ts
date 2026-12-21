@@ -80,7 +80,10 @@ type Node = {
   at: number | null;
   /** Not a sub-agent's line and not a teammate's: a line of the conversation the person has with the agent. */
   main: boolean;
-  /** A user or assistant line of the main conversation: a line the chain can end at. */
+  /**
+   * A user or assistant line of the main conversation, or an attachment that says a background sub-agent ended: a line
+   * the chain can end at, so the end shows before the agent writes its next line.
+   */
   ends: boolean;
   /** A line the history above a compaction boundary may end at: not a progress line, a fork briefing or a line of a type this adapter does not know. */
   eligible: boolean;
@@ -279,17 +282,20 @@ function readUser(line: Fields, uuid: string): Added {
 }
 
 /**
- * What an attachment line adds: the message the person sent into a running turn. Claude Code writes no user line for it
- * (its queue operations carry no id and never join the chain); it records the message it handed to the agent as an
- * attachment of type `queued_command` that holds the text as its prompt. A message a task or a tool queued for the agent
- * has another command mode or origin, and every other kind of attachment is context for the model.
+ * What an attachment line adds. Claude Code writes no user line for what it hands the agent while a turn runs (its queue
+ * operations carry no id and never join the chain); it records it as an attachment of type `queued_command` that holds
+ * the text as its prompt. In the `prompt` command mode that is the message the person sent into the running turn. A
+ * background sub-agent's end notice that reaches the parent while it is inside a tool call is written the same way,
+ * marked as a task notification by its origin, and ends the sub-agent as a notice written as a user line does. Any other
+ * queued command (a task's or a tool's message) adds nothing, and every other kind of attachment is context for the model.
  */
 function readAttachment(line: Fields, uuid: string): Added {
   const { attachment } = line;
-  if (!isFields(attachment) || attachment.type !== "queued_command" || attachment.commandMode !== "prompt")
-    return NOTHING;
+  if (!isFields(attachment) || attachment.type !== "queued_command") return NOTHING;
+  const prompt = blocksOf(attachment.prompt);
+  if (attachment.commandMode !== "prompt") return { items: [], results: [], notified: notifiedBy(attachment, prompt) };
   if (!writtenForThePerson(attachment)) return NOTHING;
-  return { items: personItems(uuid, blocksOf(attachment.prompt)), results: [], notified: [] };
+  return { items: personItems(uuid, prompt), results: [], notified: [] };
 }
 
 function compactionNotice(line: Fields, uuid: string): TurnItem[] {
@@ -362,6 +368,7 @@ function readNode(line: Fields, start: number, subAgent: boolean): Node | undefi
   const main = isMainChain(line, subAgent);
   const role = main && (line.type === "assistant" || line.type === "user") ? line.type : "other";
   const message = messageOf(line);
+  const own = ownFields(line, uuid, main);
   return {
     uuid,
     parent: nameOrNull(line.parentUuid),
@@ -369,12 +376,12 @@ function readNode(line: Fields, start: number, subAgent: boolean): Node | undefi
     start,
     at: timeOf(line.timestamp),
     main,
-    ends: role !== "other",
+    ends: role !== "other" || own.notified.length > 0,
     isAssistant: role === "assistant",
     messageId: role === "assistant" ? nameOrNull(message.id) : null,
     blockIndex: isWhole(line.apiBlockIndex) ? line.apiBlockIndex : null,
     stopReason: typeof message.stop_reason === "string" ? message.stop_reason : null,
-    ...ownFields(line, uuid, main),
+    ...own,
   };
 }
 

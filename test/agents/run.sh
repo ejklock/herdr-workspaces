@@ -55,11 +55,15 @@
 # it launched), stops Claude Code once the parent answered the last notice, and logs what the parent's transcript holds for each
 # (its notices with their task and call ids), with the files the run wrote and the trimmed parent transcript, to
 # $AGENTS_OUT/handback/proof.log (handback-proof.sh).
-# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|subagents|handback|requests|bg|loops|engine>
+# `midcall` starts no Herdr: it runs Claude Code headless on the `midcall` scenario of replies.json, which starts three background
+# sub-agents and runs a slow shell command while two of them end, resumes one through SendMessage and runs a second slow command
+# while it ends again, and logs how the parent's transcript holds each notice and where it lies against the slow commands, with the
+# trimmed parent transcript, to $AGENTS_OUT/midcall/proof.log (midcall-proof.sh).
+# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|subagents|handback|midcall|requests|bg|loops|engine>
 set -eu
 case ${1:-} in
-  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|subagents|handback|requests|bg|loops|engine) mode=$1 ;;
-  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|subagents|handback|requests|bg|loops|engine>" >&2; exit 2 ;;
+  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|subagents|handback|midcall|requests|bg|loops|engine) mode=$1 ;;
+  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|subagents|handback|midcall|requests|bg|loops|engine>" >&2; exit 2 ;;
 esac
 DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$DIR/../.." && pwd)
@@ -171,6 +175,8 @@ elif [ "$mode" = subagents ]; then
   docker exec "$NAME" bash /agents/subagent-proof.sh || status=$?
 elif [ "$mode" = handback ]; then
   docker exec "$NAME" bash /agents/handback-proof.sh || status=$?
+elif [ "$mode" = midcall ]; then
+  docker exec "$NAME" bash /agents/midcall-proof.sh || status=$?
 else
   docker exec "$NAME" bash /agents/turn.sh "$mode" || status=$?
 fi

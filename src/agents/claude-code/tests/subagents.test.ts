@@ -285,3 +285,113 @@ describe("the sub-agents that ended, the one with no end notice and the call ref
     assert.ok(!listed(subAgentsAfter(CAPTURED)).includes("toolu_handback_refused"));
   });
 });
+
+// The ends the parent was told of while it was inside a tool call, on harness-midcall.jsonl, captured: Claude Code 2.1.351
+// in the Docker harness (`sh test/agents/run.sh midcall`). One prompt started three background sub-agents, then ran a slow
+// shell command. Two sub-agents ended during it; Claude Code wrote each end as an attachment of a queued command (its
+// mode and origin say task notification) right after the command's result, not as a user line. The parent then resumed
+// the second one through SendMessage and ran a second slow command, during which it ended again; that notice names the
+// SendMessage call and was written the same way. The third sub-agent had no notice when the run stopped.
+const MIDCALL = fixtureLines("harness-midcall.jsonl");
+const ENDED = "toolu_midcall_ended";
+const RESUMED_ONE = "toolu_midcall_resumed";
+const STILL_RUNNING = "toolu_midcall_running";
+/** Where the lines that deliver a notice are, in the order they were written: first end of each, then the second end of the resumed one. */
+const NOTICE_LINES = MIDCALL.flatMap((line, at) =>
+  line.text.includes('"commandMode":"task-notification"') ? [at] : [],
+);
+const MIDCALL_SEND = MIDCALL.findIndex((line) => line.text.includes('"id":"toolu_midcall_send","name":"SendMessage"'));
+
+describe("a background sub-agent whose end notice came while the parent was inside a tool call, in the transcript Claude Code wrote for it", () => {
+  it("shows its card done, with its tool uses, time and what it reported", () => {
+    assert.deepEqual(callOf(subAgentsAfter(MIDCALL), ENDED), {
+      callId: ENDED,
+      kind: "agent",
+      agentType: "general-purpose",
+      task: "Report once",
+      background: true,
+      agentId: "adc644544604bf97d",
+      state: "done",
+      toolUses: 1,
+      durationMs: 142,
+      summary: "The first helper reported: first-helper-ok.",
+    });
+  });
+
+  it("keeps its card running until its notice is written", () => {
+    assert.equal(callOf(subAgentsAfter(MIDCALL.slice(0, NOTICE_LINES[0])), ENDED)?.state, "running");
+  });
+
+  it("shows its card done as soon as its notice is written, before the parent writes another line", () => {
+    const ended = MIDCALL.slice(0, (NOTICE_LINES[0] ?? 0) + 1);
+    assert.equal(callOf(subAgentsAfter(ended), ENDED)?.state, "done");
+  });
+
+  it("keeps the sub-agent with no notice listed and running once every end is read", () => {
+    assert.deepEqual(listed(subAgentsAfter(MIDCALL)), [STILL_RUNNING]);
+  });
+
+  it("ends nothing for a message the person sent into the turn that quotes the notice", () => {
+    const typed = MIDCALL.map((line, at) =>
+      at === NOTICE_LINES[0]
+        ? {
+            ...line,
+            text: line.text
+              .replace('"commandMode":"task-notification"', '"commandMode":"prompt"')
+              .replace('"origin":{"kind":"task-notification","producer":"session-task"},', ""),
+          }
+        : line,
+    );
+    assert.equal(callOf(subAgentsAfter(typed), ENDED)?.state, "running");
+  });
+});
+
+describe("a background sub-agent resumed through SendMessage and ended again while the parent was inside a tool call, in the transcript Claude Code wrote for it", () => {
+  it("shows its card done with its first end from the first notice until the call that resumes it", () => {
+    const agent = callOf(subAgentsAfter(MIDCALL.slice(0, MIDCALL_SEND)), RESUMED_ONE);
+    assert.equal(agent?.state, "done");
+    assert.equal(agent?.summary, "The second helper reported: second-helper-ok.");
+  });
+
+  it("shows its card running and lists it from the resuming call until its second notice", () => {
+    const agents = subAgentsAfter(MIDCALL.slice(0, NOTICE_LINES[2]));
+    assert.equal(callOf(agents, RESUMED_ONE)?.state, "running");
+    assert.deepEqual(listed(agents), [RESUMED_ONE, STILL_RUNNING]);
+  });
+
+  it("shows its card done with the tool uses, time and words of its second end, which names the SendMessage call", () => {
+    assert.deepEqual(callOf(subAgentsAfter(MIDCALL), RESUMED_ONE), {
+      callId: RESUMED_ONE,
+      kind: "agent",
+      agentType: "general-purpose",
+      task: "Report twice",
+      background: true,
+      agentId: "a07afe0c0e29eba33",
+      state: "done",
+      toolUses: 2,
+      durationMs: 16209,
+      summary: "The second helper reported again: second-report-ok.",
+    });
+  });
+});
+
+describe("the background sub-agents after earlier pages of the transcript are read, in the transcript Claude Code wrote for them", () => {
+  /** The sub-agents of a conversation that loaded the lines from `cut` on first and the lines before it as an earlier page. */
+  function afterReadingBack(cut: number): readonly SubAgent[] {
+    const source = new ClaudeCodeConversation();
+    source.reset(MIDCALL.slice(cut));
+    source.prepend(MIDCALL.slice(0, cut));
+    return subAgentsOf(source.turns());
+  }
+
+  it("shows every sub-agent as it shows after the whole transcript was read, whichever line the first page began at", () => {
+    const whole = subAgentsAfter(MIDCALL);
+    for (let cut = 1; cut < MIDCALL.length; cut += 1)
+      assert.deepEqual(afterReadingBack(cut), whole, `first page from line ${cut}`);
+  });
+
+  it("lists only the sub-agent with no notice when the first page held every notice and the page read after it the calls", () => {
+    const calls = MIDCALL.findIndex((line) => line.text.includes('"id":"toolu_midcall_slow","name":"Bash"'));
+    assert.deepEqual(listed(afterReadingBack(calls)), [STILL_RUNNING]);
+  });
+});

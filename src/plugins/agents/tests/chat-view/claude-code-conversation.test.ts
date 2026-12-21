@@ -7,6 +7,7 @@ import { ClaudeCodeConversation } from "@herdr-ade/agent-claude-code";
 import { subAgentsOf, type FollowLine } from "@herdr-ade/agent-port";
 import { landings, type PendingMessage } from "../../src/chat-view/pending.ts";
 import { runningLabel } from "../../src/chat-view/subagent-keys.ts";
+import { listedSubAgents } from "../../src/chat-view/subagent-lines.ts";
 
 // What the chat view makes of the conversation a Claude Code transcript gives it, on the transcripts Claude Code wrote
 // in the Docker harness, which are the Claude Code package's own fixtures.
@@ -63,5 +64,29 @@ describe("the status line's count of the sub-agents that run, on the transcripts
 
   it("counts the sub-agent with no end notice and none of the ones that ended, in the captured transcript", () => {
     assert.equal(runningLabel(runningIn("harness-handback.jsonl")), "1 sub-agent running");
+  });
+
+  it("counts the sub-agent with no end notice and none of the ones whose end came while the parent was inside a tool call", () => {
+    assert.equal(runningLabel(runningIn("harness-midcall.jsonl")), "1 sub-agent running");
+  });
+});
+
+describe("the list under the input card after the earlier pages of a transcript are read, on the transcript Claude Code wrote while sub-agents ended inside a tool call", () => {
+  const lines = fixtureLines("harness-midcall.jsonl");
+  /** Each entry the list shows, with its state, once the lines from `cut` on were read first and the lines before them as an earlier page. */
+  function listedAfterReadingBack(cut: number): string[] {
+    const source = new ClaudeCodeConversation();
+    source.reset(lines.slice(cut));
+    source.prepend(lines.slice(0, cut));
+    return listedSubAgents(source.turns()).map((entry) => `${entry.callId} ${entry.state}`);
+  }
+
+  it("shows the sub-agents that ended as done and only the one with no end notice as running, whichever line the first page began at", () => {
+    for (let cut = 1; cut < lines.length; cut += 1)
+      assert.deepEqual(
+        listedAfterReadingBack(cut),
+        ["toolu_midcall_ended done", "toolu_midcall_resumed done", "toolu_midcall_running running"],
+        `first page from line ${cut}`,
+      );
   });
 });
