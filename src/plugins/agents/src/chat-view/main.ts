@@ -686,16 +686,14 @@ class ChatScreen {
   fieldSeen(): FieldSeen {
     const handle = this.fieldHandle;
     const conversation = this.session?.state().kind === "conversation";
-    const holds = handle?.holds();
     return {
       shown: this.hidden ? undefined : this.seen().shown?.terminal,
       conversation,
       keyboard: this.focusPending,
       placeholder: this.wantedPlaceholder(conversation),
       field: {
-        terminal: holds,
+        terminal: handle?.holds(),
         text: handle?.value() ?? "",
-        draft: holds === undefined ? "" : (this.composer?.draft(holds) ?? ""),
         placeholder: handle?.placeholder() ?? "",
       },
     };
@@ -2017,7 +2015,7 @@ export default class ChatView extends View {
         seen: () => screen.seen(),
         fieldSeen: () => screen.fieldSeen(),
         session: sessionSource(link, (state) => screen.sessionArrived(state)),
-        composer: composerSource(store, screen.composerSeat()),
+        composer: composerSource(store, screen.composerSeat(), field),
         field: composerFieldSource(field, {
           terminal: () => screen.composerSeat().terminal(),
           edited: (text) => screen.fieldEdited(text),

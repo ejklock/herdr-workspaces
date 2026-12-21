@@ -205,13 +205,38 @@ describe("the card's Send from the press", () => {
     assert.equal(updateComposer(initialComposer, withoutTerminal(send), conversation)[0], initialComposer);
   });
 
-  it("stays switched off for a second press before the store reports, with the same model", () => {
+  it("stays switched off for a second press before the store reports, with the same model and no command", () => {
     const send = ACTIONS[0]?.msg;
     assert.ok(send !== undefined);
     const [first] = updateComposer(initialComposer, send, conversation);
     const [second, commands] = updateComposer(first, send, conversation);
     assert.equal(second, first);
-    assert.equal(commands.length, 1);
+    assert.deepEqual(commands, []);
+  });
+
+  for (const { msg } of ACTIONS.filter((action) => action.sends)) {
+    it(`drops ${msg.type} while another send is pressed and the store has not reported`, () => {
+      const [pressed] = updateComposer(initialComposer, { ...msg, type: "press" } as ComposerMsg, conversation);
+      assert.equal(pressed.pressed, true);
+      assert.deepEqual(updateComposer(pressed, msg, conversation), [pressed, []]);
+    });
+  }
+
+  it("asks for the command of a press that comes after the store's change", () => {
+    const send = ACTIONS[0]?.msg;
+    const command = ACTIONS[0]?.command;
+    assert.ok(send !== undefined && command !== undefined);
+    const [pressed] = updateComposer(initialComposer, send, conversation);
+    const [released] = updateComposer(pressed, { type: "changed" }, conversation);
+    assert.deepEqual(updateComposer(released, send, conversation)[1], [command]);
+  });
+
+  it("does not refuse a queued row's Send now while a send is pressed", () => {
+    const send = ACTIONS[0]?.msg;
+    const now = ACTIONS.find((action) => action.msg.type === "sendQueuedNow");
+    assert.ok(send !== undefined && now !== undefined);
+    const [pressed] = updateComposer(initialComposer, send, conversation);
+    assert.deepEqual(updateComposer(pressed, now.msg, conversation), [pressed, [now.command]]);
   });
 
   it("is switched on again by the store's next change", () => {
@@ -342,7 +367,7 @@ const seen = (over: Partial<Omit<FieldSeen, "field">> & { field?: Partial<FieldS
   keyboard: false,
   placeholder: "Ask anything",
   ...over,
-  field: { terminal: "t1", text: "", draft: "", placeholder: "Ask anything", ...over.field },
+  field: { terminal: "t1", text: "", placeholder: "Ask anything", ...over.field },
 });
 
 const asked = (reading: FieldSeen, model: ComposerModel = initialComposer) =>
@@ -371,16 +396,9 @@ describe("what the field is asked for once what the chat reads of it changed", (
     assert.deepEqual(asked(seen({ shown: undefined, field: { terminal: "t1" } }))[1], []);
   });
 
-  it("is to take the draft the store keeps when the field's text is not it", () => {
-    assert.deepEqual(asked(seen({ field: { text: "hello", draft: "" } }))[1], [
-      { type: "composer.takeDraft", terminal: "t1" },
-    ]);
-  });
-
-  it("is to take the draft of its own terminal when that terminal is no longer shown", () => {
-    assert.deepEqual(asked(seen({ shown: undefined, field: { terminal: "t1", text: "hello", draft: "" } }))[1], [
-      { type: "composer.takeDraft", terminal: "t1" },
-    ]);
+  it("is nothing for the text the field holds, whatever the store keeps: the field takes the draft on the store's change", () => {
+    assert.deepEqual(asked(seen({ field: { text: "hello" } }))[1], []);
+    assert.deepEqual(asked(seen({ shown: undefined, field: { terminal: "t1", text: "hello" } }))[1], []);
   });
 
   it("is to give the keyboard once the conversation is drawn and the chat asks for it", () => {
@@ -421,7 +439,7 @@ describe("what the field is asked for when its placeholder is not the one wanted
   });
 
   it("is to stay as it is while the field holds text", () => {
-    assert.deepEqual(asked(seen({ placeholder: wanted, field: { text: "typed", draft: "typed" } }))[1], []);
+    assert.deepEqual(asked(seen({ placeholder: wanted, field: { text: "typed" } }))[1], []);
   });
 
   it("is to stay as it is when the field says what is wanted", () => {

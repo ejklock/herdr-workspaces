@@ -85,9 +85,10 @@ function commandFor(msg: Action, parent: SessionState): ComposerCommand | undefi
 
 /**
  * What the field needs for what the chat reads of it. A field that is not the shown terminal's is filled with that
- * terminal's draft, and one that differs from its terminal's draft takes the draft; either way the keyboard goes to what
- * holds it once the conversation is drawn. Only when none of that is asked, an empty field made for another placeholder is
- * made again: each of the others is answered by a new reading, so the placeholder waits for the keyboard the field gets.
+ * terminal's draft; either way the keyboard goes to what holds it once the conversation is drawn. Only when none of that
+ * is asked, an empty field made for another placeholder is made again: each of the others is answered by a new reading,
+ * so the placeholder waits for the keyboard the field gets. A field whose text is not its terminal's draft is left: it
+ * takes the draft when the store reports a change.
  *
  * @param {FieldSeen} seen - What the chat read.
  * @param {boolean} focused - Whether the field has the keyboard now, which a field made again takes back.
@@ -99,11 +100,9 @@ function fieldCommands(seen: FieldSeen, focused: boolean): readonly FieldCommand
   return commands.length > 0 ? commands : remakeCommands(seen, focused);
 }
 
-/** The command that makes the field's text its terminal's draft: the fill for the terminal shown, or the draft the store now keeps. */
+/** The command that fills the field with the draft of the terminal shown, when the field holds another's or none. */
 function textCommands({ shown, field }: FieldSeen): readonly FieldCommand[] {
   if (shown !== undefined && field.terminal !== shown) return [{ type: "composer.fillField", terminal: shown }];
-  if (field.terminal !== undefined && field.text !== field.draft)
-    return [{ type: "composer.takeDraft", terminal: field.terminal }];
   return [];
 }
 
@@ -113,13 +112,11 @@ function remakeCommands({ placeholder, field }: FieldSeen, focused: boolean): re
   return [{ type: "composer.remakeField", placeholder, focus: focused }];
 }
 
-/** The model once a send was pressed: the card's Send is off, and a second press of the same change leaves it as it is. */
-const pressedModel = (model: ComposerModel): ComposerModel => (model.pressed ? model : { ...model, pressed: true });
-
 /**
  * The model after one message of the card or its field and the commands it asks for. A change of the store clears the
  * press and is a new model, so the card is drawn again; so is a change of the field's text. An action asks for its
- * command, which the store answers with a change; a send also switches the card's Send off from the press.
+ * command, which the store answers with a change; a send also switches the card's Send off from the press, and a send
+ * pressed again before the store's change is dropped, since it carries the text the first one already sent or queued.
  *
  * @param {ComposerModel} model - The model before the message.
  * @param {ComposerMsg} msg - What the card or the field sent.
@@ -129,9 +126,10 @@ const pressedModel = (model: ComposerModel): ComposerModel => (model.pressed ? m
 export function updateComposer(model: ComposerModel, msg: ComposerMsg, parent: SessionState): Step {
   if (msg.type === "changed") return [{ ...model, changes: model.changes + 1, pressed: false }, []];
   if (isFieldMsg(msg)) return updateField(model, msg);
+  if (model.pressed && SENDS.has(msg.type)) return [model, []];
   const command = commandFor(msg, parent);
   if (command === undefined) return [model, []];
-  return [SENDS.has(msg.type) ? pressedModel(model) : model, [command]];
+  return [SENDS.has(msg.type) ? { ...model, pressed: true } : model, [command]];
 }
 
 /** What the field tells the program. */

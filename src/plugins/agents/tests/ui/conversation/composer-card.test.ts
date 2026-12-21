@@ -16,6 +16,8 @@ import {
   listTerminals,
   notices,
   resetBench,
+  transcript,
+  turns,
 } from "./bench-mounted.ts";
 import {
   begin,
@@ -32,10 +34,13 @@ import {
   opened,
   quiet,
   sends,
+  listKey,
   type,
   works,
+  worksCount,
   type Chat,
 } from "./card-driver.ts";
+import { transcriptWithSubAgent } from "./sub-agent-transcript.ts";
 
 afterEach(resetBench);
 
@@ -95,7 +100,6 @@ describe("the actions of the input card", () => {
     type(chat, "first");
     enterWithModifier(chat);
     await drawnUntil(chat.view, chat.cx, () => works(drawn(chat.view, chat.cx), "Edit"));
-    await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).text === "");
     click(chat, "Edit");
     await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).text === "first");
     assert.equal(fieldOf(chat).text, "first");
@@ -266,5 +270,69 @@ describe("a send that does not answer", () => {
     release();
     await drawnUntil(second.view, second.cx, () => works(drawn(second.view, second.cx), "Send"));
     assert.equal(works(drawn(second.view, second.cx), "Send"), true, "the other pane stays disabled for ever");
+  });
+});
+
+describe("a second press before the field has caught up with the store", () => {
+  it("sends the text once for an Enter pressed right after the first send settled", async () => {
+    const chat = await openChat();
+    type(chat, "hello");
+    enter(chat);
+    await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
+    enter(chat);
+    await drawnUntil(chat.view, chat.cx, () => false, 10);
+    assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
+  });
+
+  it("queues the text once for two Cmd or Ctrl and Enter pressed before any draw", async () => {
+    const chat = await openChat("working");
+    type(chat, "later");
+    enterWithModifier(chat);
+    enterWithModifier(chat);
+    await drawnUntil(chat.view, chat.cx, () => works(drawn(chat.view, chat.cx), "Send now"));
+    await drawnUntil(chat.view, chat.cx, () => false, 10);
+    assert.equal(worksCount(drawn(chat.view, chat.cx), "Send now"), 1);
+  });
+
+  it("queues the text once for a Cmd or Ctrl and Enter pressed after one draw of the first", async () => {
+    const chat = await openChat("working");
+    type(chat, "later");
+    enterWithModifier(chat);
+    drawn(chat.view, chat.cx);
+    await turns();
+    enterWithModifier(chat);
+    await drawnUntil(chat.view, chat.cx, () => false, 10);
+    assert.equal(worksCount(drawn(chat.view, chat.cx), "Send now"), 1);
+  });
+});
+
+/**
+ * A chat whose agent works and has started a sub-agent, with the list's last entry highlighted: ↓ in the empty field
+ * reaches the list, where ↑ would bring back the newest sent message.
+ */
+async function highlighted(): Promise<Chat> {
+  const terminal = freshTerminal();
+  listTerminals([terminal], "working");
+  transcript.lines = transcriptWithSubAgent(2);
+  const chat = await opened(begin(terminal));
+  listKey(chat, "down");
+  return chat;
+}
+
+describe("typing in the field while a sub-agent is highlighted", () => {
+  it("clears the highlight for a non-empty text, so Esc stops the turn", async () => {
+    const chat = await highlighted();
+    type(chat, "x");
+    escape(chat);
+    await drawnUntil(chat.view, chat.cx, () => interrupts().length > 0);
+    assert.deepEqual(interrupts(), [["interrupt", chat.terminal]]);
+  });
+
+  it("keeps the highlight for an empty text, so Esc only clears it", async () => {
+    const chat = await highlighted();
+    type(chat, "");
+    escape(chat);
+    await drawnUntil(chat.view, chat.cx, () => interrupts().length > 0, 10);
+    assert.deepEqual(interrupts(), []);
   });
 });

@@ -9,6 +9,7 @@ import { SharedComposer, type ComposerView } from "#chat-view/composer.ts";
 import type { Shown } from "#chat-view/pending.ts";
 import type { ComposerCommand } from "#ui/composer/model.ts";
 import type { Msg } from "#ui/conversation/model.ts";
+import { recordingField } from "../ui/composer/recording-field.ts";
 
 const never = <T>(): Promise<T> => new Promise<T>(() => {});
 
@@ -206,25 +207,34 @@ describe("a store method that rejects", () => {
 describe("the store as a source of messages", () => {
   const host: SourceHost = { spawn: () => ({ cancel: () => undefined, is_done: () => true }) };
 
-  /** A shared composer whose seats a test can look at: it keeps each view opened and counts the leaves. */
+  /**
+   * A shared composer whose seats and drafts a test can look at: it keeps each view opened, counts the leaves, keeps the
+   * draft of each terminal and tells every view that opened that the store changed.
+   */
   function recordingShared() {
     const views: ComposerView[] = [];
+    const drafts = new Map<string, string>();
     let leaves = 0;
     return {
       views,
+      drafts,
+      changed: () => views.forEach((view) => view.changed()),
       leaves: () => leaves,
       shared: {
         open: (view: ComposerView) => {
           views.push(view);
           return () => void (leaves += 1);
         },
+        composer: { draft: (terminal: string) => drafts.get(terminal) ?? "" },
       },
     };
   }
 
+  const seatOf = { terminal: () => "t1", shown: () => undefined };
+
   it("is the source named composer", () => {
     const { shared } = recordingShared();
-    assert.equal(composerSource(shared, { terminal: () => "t1", shown: () => undefined }).key, COMPOSER_SOURCE);
+    assert.equal(composerSource(shared, seatOf, recordingField().field).key, COMPOSER_SOURCE);
     assert.equal(COMPOSER_SOURCE, "composer");
   });
 
@@ -232,7 +242,10 @@ describe("the store as a source of messages", () => {
     const { shared, views } = recordingShared();
     let terminal: string | undefined = "t1";
     let current: Shown | undefined = shown;
-    composerSource(shared, { terminal: () => terminal, shown: () => current }).start(() => undefined, host);
+    composerSource(shared, { terminal: () => terminal, shown: () => current }, recordingField().field).start(
+      () => undefined,
+      host,
+    );
     assert.equal(views.length, 1);
     assert.equal(views[0]?.terminal(), "t1");
     assert.equal(views[0]?.shown(), shown);
@@ -244,13 +257,13 @@ describe("the store as a source of messages", () => {
 
   it("opens the store when the loop starts it, and not before", () => {
     const { shared, views } = recordingShared();
-    composerSource(shared, { terminal: () => "t1", shown: () => undefined });
+    composerSource(shared, seatOf, recordingField().field);
     assert.equal(views.length, 0);
   });
 
   it("leaves the store when stopped, once", () => {
     const { shared, leaves } = recordingShared();
-    const stop = composerSource(shared, { terminal: () => "t1", shown: () => undefined }).start(() => undefined, host);
+    const stop = composerSource(shared, seatOf, recordingField().field).start(() => undefined, host);
     assert.equal(leaves(), 0);
     stop();
     assert.equal(leaves(), 1);
@@ -267,7 +280,7 @@ describe("the store as a source of messages", () => {
       now: () => 0,
     });
     const log: string[] = [];
-    composerSource(store, { terminal: () => "t1", shown: () => undefined }).start(
+    composerSource(store, seatOf, recordingField().field).start(
       (msg: Msg) => log.push(msg.type === "composer" ? msg.msg.type : msg.type),
       host,
     );
@@ -288,10 +301,69 @@ describe("the store as a source of messages", () => {
     });
     const heard: string[] = [];
     const seat = { terminal: () => "t1", shown: () => undefined };
-    const stopFirst = composerSource(store, seat).start(() => heard.push("first"), host);
-    composerSource(store, seat).start(() => heard.push("second"), host);
+    const stopFirst = composerSource(store, seat, recordingField().field).start(() => heard.push("first"), host);
+    composerSource(store, seat, recordingField().field).start(() => heard.push("second"), host);
     stopFirst();
     await store.composer.attach("t1", []);
     assert.deepEqual(heard, ["second"]);
+  });
+
+  describe("the field the store's change reaches first", () => {
+    /** Starts a pane's source over the field; what the field held when each change message was sent is logged. */
+    function started(recording: ReturnType<typeof recordingShared>, field: ReturnType<typeof recordingField>["field"]) {
+      const sent: string[] = [];
+      composerSource(recording.shared, seatOf, field).start(
+        () => void sent.push(`message after ${field.value()}`),
+        host,
+      );
+      return sent;
+    }
+
+    it("takes the draft the store keeps for its terminal before the change is sent", () => {
+      const store = recordingShared();
+      const { field, told } = recordingField({ holds: "t1", text: "hello" });
+      const sent = started(store, field);
+      store.drafts.set("t1", "");
+      store.changed();
+      assert.deepEqual(told, ['set ""']);
+      assert.deepEqual(sent, ["message after "]);
+    });
+
+    it("sends the change though the field already holds the draft, and leaves the field alone", () => {
+      const store = recordingShared();
+      const { field, told } = recordingField({ holds: "t1", text: "hello" });
+      const sent = started(store, field);
+      store.drafts.set("t1", "hello");
+      store.changed();
+      assert.deepEqual(told, []);
+      assert.deepEqual(sent, ["message after hello"]);
+    });
+
+    it("takes the draft of the terminal it holds, which the seat's terminal may not be, and leaves a field that holds none yet", () => {
+      const store = recordingShared();
+      const other = recordingField({ holds: "t2", text: "other" });
+      const unfilled = recordingField({ text: "typed" });
+      const sentOther = started(store, other.field);
+      const sentUnfilled = started(store, unfilled.field);
+      store.drafts.set("t1", "of the seat");
+      store.drafts.set("t2", "of the field");
+      store.changed();
+      assert.deepEqual(other.told, ['set "of the field"']);
+      assert.deepEqual(unfilled.told, []);
+      assert.deepEqual(sentOther, ["message after of the field"]);
+      assert.deepEqual(sentUnfilled, ["message after typed"]);
+    });
+
+    it("is taken by each pane on the terminal on the store's change, and by none while the store reports none", () => {
+      const store = recordingShared();
+      const first = recordingField({ holds: "t1", text: "hello" });
+      const second = recordingField({ holds: "t1", text: "hello" });
+      started(store, first.field);
+      started(store, second.field);
+      store.drafts.set("t1", "");
+      assert.deepEqual([first.told, second.told], [[], []]);
+      store.changed();
+      assert.deepEqual([first.told, second.told], [['set ""'], ['set ""']]);
+    });
   });
 });

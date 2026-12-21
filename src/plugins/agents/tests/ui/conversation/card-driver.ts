@@ -52,6 +52,26 @@ const labelled = (label: string) => (node: ElementNode) =>
 export const works = (tree: ElementNode, label: string): boolean =>
   findNode(tree, (node) => labelled(label)(node) && node.calls.some((call) => call.name === "on_click")) !== undefined;
 
+/** How many buttons with the label are drawn and do something when clicked: the queue draws one "Send now" for each queued row. */
+export function worksCount(tree: ElementNode, label: string): number {
+  const own = labelled(label)(tree) && tree.calls.some((call) => call.name === "on_click") ? 1 : 0;
+  return tree.children.reduce<number>(
+    (total, child) => total + (typeof child === "string" ? 0 : worksCount(child, label)),
+    own,
+  );
+}
+
+/** One of the sub-agent list's keys, as the field's wrapper hears it. */
+export function listKey(chat: Chat, key: "up" | "down" | "enter" | "escape"): void {
+  const wrapper = findNode(drawn(chat.view, chat.cx), (node) => idOf(node) === "chat-field");
+  const call = wrapper?.calls.find(
+    (candidate) => candidate.name === "on_action" && candidate.args[0] === `chat-sub-agent-list.${key}`,
+  );
+  const handler = call?.args.at(-1);
+  assert.equal(typeof handler, "function", `the field listens to no list key ${key}`);
+  (handler as (payload: unknown, cx: Cx) => void)({}, chat.cx);
+}
+
 /** Clicks the button with the label, which must be drawn enabled. */
 export function click(chat: Chat, label: string): void {
   const tree = drawn(chat.view, chat.cx);

@@ -13,7 +13,7 @@ import type { Status } from "#chat-view/state.ts";
 export type ComposerModel = {
   /** How many changes of the store and of the field's text the program has seen. */
   readonly changes: number;
-  /** True from a press of a send until the store reports its next change: the card's Send is off meanwhile. */
+  /** True from a press of a send until the store reports its next change: the card's Send is off meanwhile, and another send is dropped. */
   readonly pressed: boolean;
   /** Whether the field has the keyboard, so a field made anew for another placeholder takes it back. */
   readonly focused: boolean;
@@ -22,7 +22,10 @@ export type ComposerModel = {
 /** The composer before the store reported anything and before the field had the keyboard. */
 export const initialComposer: ComposerModel = { changes: 0, pressed: false, focused: false };
 
-/** What the chat reads of the field and of what decides its text, its placeholder and its keyboard, at each draw. */
+/**
+ * What the chat reads of the field and of what decides its terminal, its placeholder and its keyboard, at each draw. The
+ * text the field holds is not asked for here: it takes the store's draft when the store reports a change.
+ */
 export type FieldSeen = {
   /** The terminal the chat shows; undefined while it is not laid out or the app lists none. */
   readonly shown: string | undefined;
@@ -37,8 +40,6 @@ export type FieldSeen = {
     /** The terminal whose draft the field holds; undefined until it was filled once. */
     readonly terminal: string | undefined;
     readonly text: string;
-    /** The draft the store keeps for that terminal. */
-    readonly draft: string;
     /** What the field says while empty, as it was made. */
     readonly placeholder: string;
   };
@@ -133,8 +134,6 @@ export type ComposerCommand =
 export type FieldCommand =
   /** Makes the field the terminal's, holding the draft the store keeps for it. */
   | { readonly type: "composer.fillField"; readonly terminal: string }
-  /** Gives the field the draft the store now keeps for its terminal, after a send or an edit of the queue changed it. */
-  | { readonly type: "composer.takeDraft"; readonly terminal: string }
   /** Makes the empty field again, for the placeholder it was not made with. */
   | { readonly type: "composer.remakeField"; readonly placeholder: string; readonly focus: boolean }
   /** Gives the keyboard to what holds it now: the field, or the view while it shows no field. */

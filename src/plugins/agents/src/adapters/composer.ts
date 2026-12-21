@@ -100,15 +100,29 @@ export function composerAdapters(
   };
 }
 
+/** The shared composer as the source of the store's changes reaches it: where a pane opens, and the drafts it keeps. */
+export type ComposerHost = Pick<SharedComposer, "open"> & { readonly composer: Pick<Composer, "draft"> };
+
 /**
  * The source that sends a message for each change of the store: the pane takes its seat on the store when the loop starts
  * the source, and leaves it when the loop stops the source.
  *
- * @param {Pick<SharedComposer, "open">} shared - The shared composer, which asks every open pane to redraw on a change.
+ * A press carries the text the field holds, so the field takes the draft the store now keeps for its terminal before the
+ * change is sent: a press that follows reaches `update` with the emptied text of a send that worked, or the text an Edit
+ * of the queue put back, however soon it comes. A field that holds another terminal's draft, or none yet, is left as it is.
+ *
+ * @param {ComposerHost} shared - The shared composer, which asks every open pane to redraw on a change and keeps each terminal's draft.
  * @param {ComposerSeat} seat - The terminal the pane's card acts for and what its chat shows.
+ * @param {ComposerField} field - The pane's text field, which takes the draft on each change.
  * @returns {SourceSub<Msg>} The source, which leaves the store when the loop stops it.
  */
-export function composerSource(shared: Pick<SharedComposer, "open">, seat: ComposerSeat): SourceSub<Msg> {
+export function composerSource(shared: ComposerHost, seat: ComposerSeat, field: ComposerField): SourceSub<Msg> {
+  const takeDraft = (): void => {
+    const terminal = field.holds();
+    if (terminal === undefined) return;
+    const draft = shared.composer.draft(terminal);
+    if (field.value() !== draft) field.set(draft);
+  };
   return {
     key: COMPOSER_SOURCE,
     kind: "source",
@@ -116,7 +130,10 @@ export function composerSource(shared: Pick<SharedComposer, "open">, seat: Compo
       shared.open({
         terminal: () => seat.terminal(),
         shown: () => seat.shown(),
-        changed: () => send(CHANGED),
+        changed: () => {
+          takeDraft();
+          send(CHANGED);
+        },
       }),
   };
 }
@@ -146,12 +163,6 @@ export function fieldAdapters(
   return {
     "composer.fillField": (c) => {
       field.fill(c.terminal, store.draft(c.terminal));
-      return CHANGED;
-    },
-    "composer.takeDraft": (c) => {
-      const draft = store.draft(c.terminal);
-      if (field.holds() !== c.terminal || field.value() === draft) return undefined;
-      field.set(draft);
       return CHANGED;
     },
     "composer.remakeField": (c) => {

@@ -15,6 +15,7 @@ import type { ChatSession, SessionState } from "#chat-view/session.ts";
 import type { ComposerModel, ComposerMsg } from "#ui/composer/model.ts";
 import type { Command, Msg, Seen } from "#ui/conversation/model.ts";
 import { conversationProgram } from "#ui/conversation/program.ts";
+import { recordingField } from "../composer/recording-field.ts";
 import { idleField, restingField, restingFieldAdapters } from "./resting-field.ts";
 
 const answered = { code: 0, stdout: "", stderr: "" };
@@ -91,7 +92,7 @@ function mounted(store: SharedComposer) {
       seen: () => nothingShown,
       fieldSeen: restingField,
       session: sessionSource(link, () => undefined),
-      composer: composerSource(store, { terminal: () => "t1", shown: () => undefined }),
+      composer: composerSource(store, { terminal: () => "t1", shown: () => undefined }, recordingField().field),
       field: idleField,
     },
     handles,
@@ -179,7 +180,7 @@ describe("a send of the card on the root program", () => {
     assert.deepEqual(chat.failed, []);
   });
 
-  it("gives two commands and one `hc send` for two Enters before the commands run", async () => {
+  it("gives one command and one `hc send` for two Enters, the second pressed before the store's change", async () => {
     const { store, calls, release } = holdingStore();
     const chat = mounted(store);
     await settled(chat.host);
@@ -187,7 +188,7 @@ describe("a send of the card on the root program", () => {
     chat.sender.send?.(submit);
     chat.sender.send?.(submit);
     await settled(chat.host);
-    assert.deepEqual(chat.counted, ["composer.submit", "composer.submit"]);
+    assert.deepEqual(chat.counted, ["composer.submit"]);
     assert.equal(sends(calls).length, 1);
     release();
     await settled(chat.host);

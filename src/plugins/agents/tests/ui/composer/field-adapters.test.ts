@@ -5,54 +5,12 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { SourceHost } from "@herdr-ade/view-program";
 import { composerFieldSource, fieldAdapters, FIELD_SOURCE, type FieldScreen } from "#adapters/composer.ts";
-import type { ComposerField, FieldEvents } from "#ui/composer/field.ts";
+import type { FieldEvents } from "#ui/composer/field.ts";
 import type { FieldCommand } from "#ui/composer/model.ts";
 import type { Msg } from "#ui/conversation/model.ts";
+import { recordingField } from "./recording-field.ts";
 
 const host: SourceHost = { spawn: () => ({ cancel: () => undefined, is_done: () => true }) };
-
-/** A field that keeps what it holds and says, and what it was asked to do, in order. */
-function recordingField(initial: { holds?: string; text?: string; placeholder?: string } = {}) {
-  const told: string[] = [];
-  let listener: FieldEvents | undefined;
-  let listeners = 0;
-  let holds = initial.holds;
-  let text = initial.text ?? "";
-  let says = initial.placeholder ?? "Ask anything";
-  const field: ComposerField = {
-    holds: () => holds,
-    value: () => text,
-    placeholder: () => says,
-    fill: (terminal, next) => {
-      holds = terminal;
-      text = next;
-      told.push(`fill ${terminal} ${JSON.stringify(next)}`);
-    },
-    set: (next) => {
-      text = next;
-      told.push(`set ${JSON.stringify(next)}`);
-    },
-    focus: () => void told.push("focus"),
-    remake: (placeholder, focused) => {
-      says = placeholder;
-      told.push(`remake ${placeholder} ${focused}`);
-    },
-    listen: (events) => {
-      listener = events;
-      listeners += 1;
-      return () => {
-        listener = undefined;
-      };
-    },
-  };
-  return {
-    field,
-    told,
-    heard: () => listener,
-    started: () => listeners,
-    typed: (next: string) => void (text = next),
-  };
-}
 
 /** What the screen was asked, in order. */
 function recordingScreen(): { screen: FieldScreen; asked: string[] } {
@@ -75,7 +33,6 @@ function run(adapters: ReturnType<typeof fieldAdapters>, command: FieldCommand):
 
 const COMMANDS: readonly FieldCommand[] = [
   { type: "composer.fillField", terminal: "t1" },
-  { type: "composer.takeDraft", terminal: "t1" },
   { type: "composer.remakeField", placeholder: "Message", focus: true },
   { type: "composer.takeKeyboard" },
   { type: "composer.enterKey", text: "hello" },
@@ -102,27 +59,6 @@ describe("the adapters of the field's commands", () => {
     });
     assert.deepEqual(told, ['fill t1 ""']);
     assert.equal(field.holds(), "t1");
-  });
-
-  it("gives the field the draft its terminal now keeps, and has the card drawn again", () => {
-    const { field, told } = recordingField({ holds: "t1", text: "hello" });
-    const adapters = fieldAdapters(field, { draft: () => "" }, recordingScreen().screen);
-    assert.deepEqual(run(adapters, { type: "composer.takeDraft", terminal: "t1" }), changed);
-    assert.deepEqual(told, ['set ""']);
-  });
-
-  it("leaves a field that already holds the draft, and answers nothing", () => {
-    const { field, told } = recordingField({ holds: "t1", text: "hello" });
-    const adapters = fieldAdapters(field, { draft: () => "hello" }, recordingScreen().screen);
-    assert.equal(run(adapters, { type: "composer.takeDraft", terminal: "t1" }), undefined);
-    assert.deepEqual(told, []);
-  });
-
-  it("leaves a field that holds another terminal's draft, and answers nothing", () => {
-    const { field, told } = recordingField({ holds: "t2", text: "other" });
-    const adapters = fieldAdapters(field, { draft: () => "" }, recordingScreen().screen);
-    assert.equal(run(adapters, { type: "composer.takeDraft", terminal: "t1" }), undefined);
-    assert.deepEqual(told, []);
   });
 
   it("makes an empty field again for the placeholder, with the keyboard the command names", () => {

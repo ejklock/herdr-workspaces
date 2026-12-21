@@ -20,7 +20,7 @@ export const restingField = (): FieldSeen => ({
   conversation: false,
   keyboard: false,
   placeholder: undefined,
-  field: { terminal: undefined, text: "", draft: "", placeholder: "" },
+  field: { terminal: undefined, text: "", placeholder: "" },
 });
 
 /** The adapters of the field's commands, over a field, a store and a screen that nothing calls. */
