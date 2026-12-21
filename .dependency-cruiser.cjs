@@ -40,7 +40,7 @@ const PLUGIN = "^src/plugins/[^/]+";
 
 // The layers, as the paths that hold them.
 const KERNEL = `^src/core/kernel/src/|${PLUGIN}/src/kernel/`;
-const PORT = `${PLUGIN}/src/port/|^src/agents/port/src/`;
+const PORT = "^src/agents/port/src/";
 const MODEL_OR_UPDATE = `${PLUGIN}/src/ui/[^/]+/(model|update)\\.ts$`;
 const VIEW = `${PLUGIN}/src/ui/[^/]+/(view\\.ts$|view/)`;
 const ADAPTER = `${PLUGIN}/src/adapters/`;
