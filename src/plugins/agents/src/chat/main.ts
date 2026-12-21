@@ -7,8 +7,20 @@
 // knows them.
 import { View, div } from "gpui-kit";
 import type { Context, AsyncContext, Element } from "gpui-kit";
-import { focused, keys, nextCommand, notify, panes, run, setShared, shared } from "herdr";
-import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
+import {
+  appHome,
+  focused,
+  keys,
+  nextCommand,
+  notify,
+  panes,
+  readTextFile,
+  run,
+  setShared,
+  shared,
+  writeTextFile,
+} from "herdr";
+import { CHAT_PANES_SHARED, LogWriter } from "@herdr-ade/kernel";
 import { hasChatAdapter } from "#adapters/chat-programs.ts";
 import { PANE_BUTTONS_SHARED, paneButtons } from "./pane-buttons.ts";
 import {
@@ -34,6 +46,18 @@ import {
   type PendingSwap,
   type Step,
 } from "./pane-swap.ts";
+import {
+  commandWaitLine,
+  endLine,
+  errorLine,
+  landedLine,
+  notLandedLine,
+  overrideLine,
+  recoveryLine,
+  startLine,
+  stoppedLine,
+} from "./toggle-log.ts";
+import { pressOutcome } from "./toggle-press.ts";
 import { tooltipOf } from "./tooltip.ts";
 
 const TOGGLE = "toggle";
@@ -78,12 +102,23 @@ function reportFailure(error: unknown, then: string): void {
 export default class ChatToggle extends View {
   /** Each chat pane this block opened, with the terminal it stands in for. */
   private chats: ReadonlyMap<string, string> = new Map();
-  /** True while the steps of one toggle run, so a second press waits for none of them and is ignored. */
-  private swapping = false;
+  /**
+   * The toggle whose steps run now, and when it started: a press while it runs is ignored, until it has run for the
+   * limit and is taken to have stopped without finishing.
+   */
+  private running: { id: number; since: number } | undefined;
+  /** How many toggles started, so each line of the log says which toggle wrote it. */
+  private started = 0;
+  /** The toggle's lines in `logs/agents.log`; a write is never waited for. */
+  private readonly log = new LogWriter(
+    { appHome, readTextFile: (path) => readTextFile(path), writeTextFile },
+    "agents.log",
+  );
 
   override init(_props: unknown, cx: AsyncContext): void {
     this.chats = chatsFromText(localStorage.getItem(CHATS_KEY));
     cx.spawn(async (cx) => {
+      this.log.useSleep((ms) => cx.sleep(ms));
       let waitFailing = false;
       for (;;) {
         let command: string;
@@ -92,8 +127,10 @@ export default class ChatToggle extends View {
           waitFailing = false;
         } catch (error) {
           // Told once per run of failures; a failing wait would otherwise fail again at once, for ever.
-          if (!waitFailing)
+          if (!waitFailing) {
+            this.say(undefined, commandWaitLine(error));
             reportFailure(error, "Presses are not heard until it recovers; it tries again every second.");
+          }
           waitFailing = true;
           await cx.sleep(COMMAND_RETRY_MS);
           continue;
@@ -118,15 +155,26 @@ export default class ChatToggle extends View {
       else if (back !== undefined) this.turnBack(back, cx);
       else if (pane !== undefined) this.start(decidePane(pane, panes(), this.chats), cx);
     } catch (error) {
+      this.say(undefined, errorLine(error));
       reportFailure(error, "The next press still works.");
     }
+  }
+
+  /**
+   * Adds one line to the toggle's log, after this call returns.
+   *
+   * @param {number | undefined} toggle - The toggle the line belongs to; undefined for a line that belongs to none.
+   * @param {string} message - What to say.
+   */
+  private say(toggle: number | undefined, message: string): void {
+    this.log.write("chat-toggle", toggle === undefined ? message : `#${toggle} ${message}`);
   }
 
   /** Forgets the chat panes that are gone and shares the pane headers' chat buttons when they changed. */
   private watch(): void {
     const listed = panes();
     // The pane list is empty while the app restores its tabs after a start; forgetting then would drop every chat pane.
-    if (!this.swapping && listed.length > 0) this.remember(forgetClosed(this.chats, listed));
+    if (this.running === undefined && listed.length > 0) this.remember(forgetClosed(this.chats, listed));
     const bound = keys();
     const buttons = paneButtons(listed, this.chats, hasChatAdapter, (label) => tooltipOf(bound, label));
     // Every mod redraws on a shared value's change, so the list is shared only when it differs.
@@ -155,21 +203,32 @@ export default class ChatToggle extends View {
   }
 
   /**
-   * Runs the steps of one toggle; a press while another toggle runs, and a decision with no steps, do nothing.
+   * Runs the steps of one toggle and writes each toggle's start, steps, end and the error it threw to the log. A press
+   * while another toggle runs, and a decision with no steps, do nothing; a press while a toggle has run for the limit
+   * starts anyway and says in the log that the earlier one never finished. The earlier toggle, if it ever ends, leaves
+   * the later one's claim as it is.
    *
    * @param {readonly (Step | PendingSwap)[]} steps - The commands the decision gave.
    * @param {Context} cx - The context the steps run from.
    */
   private start(steps: readonly (Step | PendingSwap)[], cx: Context): void {
-    if (this.swapping || steps.length === 0) return;
-    this.swapping = true;
+    const startedAt = Date.now();
+    const press = pressOutcome({ steps: steps.length, runningSince: this.running?.since, now: startedAt });
+    if (!press.starts) return;
+    this.started += 1;
+    const id = this.started;
+    if (press.overriddenAfter !== undefined) this.say(id, overrideLine(press.overriddenAfter));
+    this.running = { id, since: startedAt };
+    this.say(id, startLine(steps));
     cx.spawn(async (cx) => {
       try {
-        await this.perform(steps, cx);
+        await this.perform(steps, cx, id);
       } catch (error) {
+        this.say(id, errorLine(error));
         reportFailure(error, "The next press still works.");
       } finally {
-        this.swapping = false;
+        this.say(id, endLine(Date.now() - startedAt));
+        if (this.running?.id === id) this.running = undefined;
         cx.notify();
       }
     });
@@ -187,28 +246,27 @@ export default class ChatToggle extends View {
    *
    * @param {readonly (Step | PendingSwap)[]} steps - The commands the decision gave.
    * @param {AsyncContext} cx - The context that waits between looks at the pane list.
+   * @param {number} toggle - The toggle's number in the log.
    */
-  private async perform(steps: readonly (Step | PendingSwap)[], cx: AsyncContext): Promise<void> {
+  private async perform(steps: readonly (Step | PendingSwap)[], cx: AsyncContext, toggle: number): Promise<void> {
     const ran: Step[] = [];
     for (const planned of steps) {
       const before = panes();
       const step = resolve(planned, before, this.chats);
       if (step === undefined) {
-        notify({
-          title: "The chat toggle stopped",
-          body: "Herdr did not list the pane to move left.",
-          level: "warning",
-        });
+        const reason = "Herdr did not list the pane to move left.";
+        this.say(toggle, stoppedLine(reason));
+        notify({ title: "The chat toggle stopped", body: reason, level: "warning" });
         return;
       }
       if (step.command === "terminal.keep") await this.focusShows(ran.at(-1), cx);
       run(step.command, step.args);
-      if (!(await this.lands(step, before, cx))) {
-        await this.recover(ran, step, cx);
+      if (!(await this.lands(step, before, cx, toggle))) {
+        await this.recover(ran, step, cx, toggle);
         return;
       }
       ran.push(step);
-      if (!(await this.keepBesideAnchor(step, ran, cx))) return;
+      if (!(await this.keepBesideAnchor(step, ran, cx, toggle))) return;
       const after = panes();
       this.remember(remembered(this.chats, step, before, after));
       const focus = focusAfter(step, before, after);
@@ -243,9 +301,10 @@ export default class ChatToggle extends View {
    * @param {Step} step - The keep that landed.
    * @param {Step[]} ran - The steps that landed before it; the repair steps are added as they land.
    * @param {AsyncContext} cx - The context that waits between looks at the pane list.
+   * @param {number} toggle - The toggle's number in the log.
    * @returns {Promise<boolean>} True when the terminal is right of its anchor pane; false when the toggle stopped.
    */
-  private async keepBesideAnchor(step: Step, ran: Step[], cx: AsyncContext): Promise<boolean> {
+  private async keepBesideAnchor(step: Step, ran: Step[], cx: AsyncContext, toggle: number): Promise<boolean> {
     if (step.command !== "terminal.keep") return true;
     const terminal = step.args.terminal;
     const anchor = anchorOf(ran);
@@ -256,14 +315,15 @@ export default class ChatToggle extends View {
     ) {
       const repair = repairKeep(terminal, anchor, repairs);
       if ("warning" in repair) {
+        this.say(toggle, stoppedLine(repair.warning));
         notify({ title: "The chat toggle stopped", body: repair.warning, level: "warning" });
         return false;
       }
       for (const again of repair.steps) {
         const prior = panes();
         run(again.command, again.args);
-        if (!(await this.lands(again, prior, cx))) {
-          await this.recover(ran, again, cx);
+        if (!(await this.lands(again, prior, cx, toggle))) {
+          await this.recover(ran, again, cx, toggle);
           return false;
         }
         ran.push(again);
@@ -280,15 +340,17 @@ export default class ChatToggle extends View {
    * @param {readonly Step[]} ran - The steps that landed before it.
    * @param {Step} failed - The step that never landed.
    * @param {AsyncContext} cx - The context that waits between looks at the pane list.
+   * @param {number} toggle - The toggle's number in the log.
    */
-  private async recover(ran: readonly Step[], failed: Step, cx: AsyncContext): Promise<void> {
+  private async recover(ran: readonly Step[], failed: Step, cx: AsyncContext, toggle: number): Promise<void> {
     const undo = recovery(ran, failed);
     let restored = true;
     for (const back of undo) {
       const prior = panes();
       run(back.command, back.args);
-      restored = (await this.lands(back, prior, cx)) && restored;
+      restored = (await this.lands(back, prior, cx, toggle)) && restored;
     }
+    this.say(toggle, recoveryLine(undo.length, restored));
     const outcome =
       undo.length === 0
         ? ""
@@ -303,18 +365,24 @@ export default class ChatToggle extends View {
   }
 
   /**
-   * Waits for a step to show in the pane list.
+   * Waits for a step to show in the pane list, and writes to the log how long it took, or that it did not show.
    *
    * @param {Step} step - The step that ran.
    * @param {readonly PaneRow[]} before - The panes listed before it ran.
    * @param {AsyncContext} cx - The context that waits between looks at the pane list.
+   * @param {number} toggle - The toggle's number in the log.
    * @returns {Promise<boolean>} True once it shows; false when it has not after the landing timeout.
    */
-  private async lands(step: Step, before: readonly PaneRow[], cx: AsyncContext): Promise<boolean> {
+  private async lands(step: Step, before: readonly PaneRow[], cx: AsyncContext, toggle: number): Promise<boolean> {
+    const began = Date.now();
     for (let waited = 0; !landed(step, before, panes()); waited += LAND_POLL_MS) {
-      if (waited >= LAND_TIMEOUT_MS) return false;
+      if (waited >= LAND_TIMEOUT_MS) {
+        this.say(toggle, notLandedLine(step, LAND_TIMEOUT_MS));
+        return false;
+      }
       await cx.sleep(LAND_POLL_MS);
     }
+    this.say(toggle, landedLine(step, Date.now() - began));
     return true;
   }
 
