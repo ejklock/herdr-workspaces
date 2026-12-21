@@ -1,0 +1,37 @@
+{
+  "name": "herdr-browser",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A browser pane for the Herdr desktop app that shows a page by driving a separate headless Chrome",
+  "type": "module",
+  "imports": {
+    "#adapters/*": "./src/adapters/*",
+    "#kernel/*": "./src/kernel/*",
+    "#mods/*": "./src/mods/*",
+    "#pane/*": "./src/pane/*",
+    "#roles/*": "./src/roles/*",
+    "#ui/*": "./src/ui/*"
+  },
+  "scripts": {
+    "types": "sh ../../../bin/plugin/copy-types",
+    "prebuild": "sh ../../../bin/plugin/copy-types",
+    "build": "tsc -p tsconfig.json && npm run emit",
+    "assemble": "sh ../../../bin/plugin/assemble . browser",
+    "emit": "npm run assemble && bin/emit",
+    "install:files": "npm run build && bin/install-files \"$HOME/.config/herdr-app\"",
+    "pretypecheck": "sh ../../../bin/plugin/copy-types",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@herdr-ade/kernel": "*",
+    "@herdr-ade/look": "*",
+    "@herdr-ade/view-program": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "acorn": "8.19.2",
+    "esbuild": "0.28.2",
+    "typescript": "^7.0.2"
+  }
+}

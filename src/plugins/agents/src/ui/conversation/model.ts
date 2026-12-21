@@ -1,0 +1,59 @@
+// The chat view's root program as data: what the model holds, the messages that change it and the commands it asks for.
+// Pure: it imports no Herdr and no kit (the session's types are type-only), so it runs under Node.
+import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
+import {
+  initialComposer,
+  type ComposerCommand,
+  type ComposerModel,
+  type ComposerMsg,
+  type FieldCommand,
+  type MenuCommand,
+} from "#ui/composer/model.ts";
+
+/**
+ * What the chat saw of the app at a draw: the terminal it shows, the address of every terminal that exists, and whether
+ * the session is due to be looked at again.
+ */
+export type Seen = {
+  /** The terminal shown; undefined while the chat is not laid out or the app lists none. */
+  readonly shown: ShownTerminal | undefined;
+  readonly open: readonly string[];
+  /** True once the session's recheck is due: the session asks about the terminal again at the next look. */
+  readonly recheck: boolean;
+};
+
+/** The state the session last reported, the last reading of the app that the session was told about, and the input card's part. */
+export type Model = {
+  readonly session: SessionState;
+  /** Undefined until the first reading, which is always passed to the session. */
+  readonly seen: Seen | undefined;
+  readonly composer: ComposerModel;
+};
+
+/** What reaches the root program. */
+export type Msg =
+  /** The session's state changed because something finished; always a new model, so each change is drawn once. */
+  | { readonly type: "sessionChanged"; readonly state: SessionState }
+  /** What the session said after it was told what the chat sees; the same model when it says what is shown. */
+  | { readonly type: "sessionRead"; readonly state: SessionState }
+  /** The reading of the app, taken at each draw and sent when it differs from the last. */
+  | { readonly type: "seen"; readonly seen: Seen }
+  /** What the input card's part of the program is sent: an action of the card, or a change of the shared composer. */
+  | { readonly type: "composer"; readonly msg: ComposerMsg }
+  | { readonly type: "commandFailed"; readonly command: string; readonly why: string };
+
+/** Tell the session what the chat sees, after the draw that showed it. */
+export type ObserveCommand = {
+  readonly type: "observe";
+  readonly shown: ShownTerminal | undefined;
+  readonly open: readonly string[];
+};
+
+/**
+ * What the program asks of the host: the session's look, a method of the shared composer, something done to the composer's
+ * field, or a read or a pick of the completion menu.
+ */
+export type Command = ObserveCommand | ComposerCommand | FieldCommand | MenuCommand;
+
+/** The model before the session has said anything. */
+export const initialModel: Model = { session: { kind: "no-conversation" }, seen: undefined, composer: initialComposer };

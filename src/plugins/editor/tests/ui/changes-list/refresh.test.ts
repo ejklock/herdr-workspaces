@@ -1,0 +1,208 @@
+// Test design: when the Changes list reads its repository again, as the mod ships it, mounted on the loop's scripted host over a fake
+// Herdr and a fake git repository: its first read, the ten-second tick, the folder watch with its quiet window, a read that is
+// still running, and a focus that moves to another folder. These pin today's behavior.
+//
+// | Case               | Level                  | Scenario                                              | Asserts                                                         |
+// | the first read     | mounted, scripted host | the view starts                                       | one read; one watch of the repository's folder                  |
+// | the tick           | mounted                | 9.999 s, 10 s, 20 s                                   | a read each full ten seconds, drawing what changed              |
+// | the watch          | mounted                | one wake, a burst of wakes, wakes spread apart        | a read 200 ms after the last wake: none before, one per burst   |
+// | a read that runs   | mounted                | a tick, or two, while a read is held                  | no second read starts; one more starts when the first ends      |
+// | another folder     | mounted                | the focus moves to a terminal in another folder       | the list reads that folder and forgets the first's files        |
+// | the view closes    | mounted                | the view is closed, then twenty seconds and a wake pass | the watch is cancelled; no read starts                          |
+import { beforeEach, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { FakeRepo, ROOT, fake, fileRows, focusTerminalIn, mountChanges, work } from "./rig.ts";
+
+let repo: FakeRepo;
+
+beforeEach(() => {
+  fake.resetWorld();
+  focusTerminalIn(ROOT);
+  repo = new FakeRepo();
+  repo.install();
+  repo.entries = [{ xy: " M", path: "a.ts", add: 1, del: 0 }];
+});
+
+const keys = (host: Awaited<ReturnType<typeof mountChanges>>) => fileRows(host).map((row) => row.key);
+
+/** Moves the clock on and lets the answers of what that started arrive. */
+async function elapse(host: Awaited<ReturnType<typeof mountChanges>>, ms: number): Promise<void> {
+  host.advance(ms);
+  await work(host);
+}
+
+describe("the first read", () => {
+  it("reads the repository once and watches its folder", async () => {
+    await mountChanges();
+    assert.equal(repo.reads, 1);
+    assert.deepEqual(
+      fake.watches.map((watch) => watch.path),
+      [ROOT],
+    );
+  });
+});
+
+describe("the ten-second tick", () => {
+  it("reads again when ten seconds have passed, and not before", async () => {
+    const host = await mountChanges();
+    await elapse(host, 9999);
+    assert.equal(repo.reads, 1);
+    await elapse(host, 1);
+    assert.equal(repo.reads, 2);
+  });
+
+  it("reads again at every ten seconds", async () => {
+    const host = await mountChanges();
+    await elapse(host, 10000);
+    await elapse(host, 10000);
+    await elapse(host, 10000);
+    assert.equal(repo.reads, 4);
+  });
+
+  it("draws what the repository holds at the read", async () => {
+    const host = await mountChanges();
+    repo.entries = [
+      { xy: " M", path: "a.ts", add: 1, del: 0 },
+      { xy: "??", path: "z.ts", add: 3 },
+    ];
+    assert.deepEqual(keys(host), ["header:changes", "changes:a.ts"]);
+    await elapse(host, 10000);
+    assert.deepEqual(keys(host), ["header:changes", "changes:a.ts", "changes:z.ts"]);
+  });
+});
+
+describe("the folder watch", () => {
+  it("reads again 200 ms after the folder changed, and not at once", async () => {
+    const host = await mountChanges();
+    fake.watches[0]?.wake(["a.ts"]);
+    await work(host);
+    assert.equal(repo.reads, 1);
+    await elapse(host, 199);
+    assert.equal(repo.reads, 1);
+    await elapse(host, 1);
+    assert.equal(repo.reads, 2);
+  });
+
+  it("draws what changed in the folder", async () => {
+    const host = await mountChanges();
+    repo.entries = [{ xy: "M ", path: "a.ts", add: 1, del: 0 }];
+    fake.watches[0]?.wake(["a.ts"]);
+    await work(host);
+    await elapse(host, 200);
+    assert.deepEqual(keys(host), ["header:staged", "staged:a.ts", "header:changes", "empty:changes"]);
+  });
+
+  it("reads once for a burst of changes inside the window", async () => {
+    const host = await mountChanges();
+    fake.watches[0]?.wake(["a.ts"]);
+    await work(host);
+    await elapse(host, 100);
+    fake.watches[1]?.wake(["b.ts"]);
+    await work(host);
+    await elapse(host, 100);
+    assert.equal(repo.reads, 1, "the second change moved the window");
+    await elapse(host, 100);
+    assert.equal(repo.reads, 2);
+  });
+
+  it("goes on watching after a change, one watch at a time, and reads for each change that follows", async () => {
+    const host = await mountChanges();
+    fake.watches[0]?.wake(["a.ts"]);
+    await work(host);
+    await elapse(host, 200);
+    assert.equal(fake.watches.length, 2);
+    fake.watches[1]?.wake(["a.ts"]);
+    await work(host);
+    await elapse(host, 200);
+    assert.equal(repo.reads, 3);
+    assert.equal(fake.watches.length, 3);
+  });
+
+  it("watches the repository's folder, not the focused folder, when the repository is above it", async () => {
+    focusTerminalIn("/w/src");
+    await mountChanges();
+    assert.deepEqual(
+      fake.watches.map((watch) => watch.path),
+      [ROOT],
+    );
+  });
+
+  it("watches no folder outside a repository", async () => {
+    repo.isRepository = false;
+    await mountChanges();
+    assert.deepEqual(fake.watches, []);
+  });
+});
+
+describe("a read that is still running", () => {
+  it("starts no second read for the tick, and reads once more when the first ends", async () => {
+    const host = await mountChanges();
+    const release = repo.holdReads();
+    await elapse(host, 10000);
+    assert.equal(repo.reads, 2);
+    await elapse(host, 10000);
+    assert.equal(repo.reads, 2, "the tick starts nothing while a read runs");
+    release();
+    await work(host);
+    assert.equal(repo.reads, 3, "the refresh asked meanwhile runs once the read ends");
+    await work(host);
+    assert.equal(repo.reads, 3);
+  });
+
+  it("asks for one more read, however many ticks and changes come meanwhile", async () => {
+    const host = await mountChanges();
+    const release = repo.holdReads();
+    await elapse(host, 10000);
+    fake.watches[0]?.wake(["a.ts"]);
+    await work(host);
+    await elapse(host, 200);
+    await elapse(host, 10000);
+    assert.equal(repo.reads, 2);
+    release();
+    await work(host);
+    assert.equal(repo.reads, 3);
+  });
+
+  it("shows the files of the first read when it ends, then those of the one that followed", async () => {
+    const host = await mountChanges();
+    const releaseFirst = repo.holdReads();
+    await elapse(host, 10000);
+    await elapse(host, 10000);
+    const releaseFollowing = repo.holdReads();
+    releaseFirst();
+    await work(host);
+    assert.equal(repo.reads, 3, "the follow-up read has started and is held");
+    assert.deepEqual(keys(host), ["header:changes", "changes:a.ts"]);
+    repo.entries = [{ xy: " M", path: "later.ts", add: 1, del: 0 }];
+    releaseFollowing();
+    await work(host);
+    assert.deepEqual(keys(host), ["header:changes", "changes:later.ts"]);
+  });
+});
+
+describe("the view is closed", () => {
+  it("cancels the folder watch and starts no read for the tick or a change that comes after", async () => {
+    const host = await mountChanges();
+    const watch = fake.watches[0];
+    host.close();
+    assert.equal(watch?.cancelled, true);
+    await elapse(host, 10000);
+    await elapse(host, 10000);
+    watch?.wake(["a.ts"]);
+    await elapse(host, 200);
+    assert.equal(repo.reads, 1);
+  });
+});
+
+describe("the focus moves to another folder", () => {
+  it("reads the other folder and draws its files, not the first one's", async () => {
+    const host = await mountChanges();
+    assert.deepEqual(keys(host), ["header:changes", "changes:a.ts"]);
+    repo.entries = [{ xy: " M", path: "other.ts", add: 1, del: 0 }];
+    focusTerminalIn("/elsewhere");
+    host.invalidate();
+    await work(host);
+    assert.equal(repo.reads, 2);
+    assert.deepEqual(keys(host), ["header:changes", "changes:other.ts"]);
+  });
+});

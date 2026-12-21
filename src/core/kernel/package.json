@@ -1,0 +1,21 @@
+{
+  "name": "@herdr-ade/kernel",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The shared kernel: the plain logic the plugins reuse",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "imports": {
+    "#kernel/*": "./src/*"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2"
+  }
+}

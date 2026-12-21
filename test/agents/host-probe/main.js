@@ -45,7 +45,7 @@ function log(copy, what, data) {
 
 /** The ids of the copies in the module's list. */
 function liveCopies() {
-  return copies.map(entry => entry.copy);
+  return copies.map((entry) => entry.copy);
 }
 
 /** The keys of `localStorage` that start with PREFIX, sorted. */
@@ -82,8 +82,8 @@ export default class HostProbe extends View {
       props: own,
       viewProps: viewProps ?? null,
       token: loadObject.token,
-      seen: others.map(entry => entry.copy),
-      sameObject: others.every(entry => entry.loadObject === loadObject),
+      seen: others.map((entry) => entry.copy),
+      sameObject: others.every((entry) => entry.loadObject === loadObject),
     });
     localStorage.setItem(`${PREFIX}${this.copy}`, this.role);
     localStorage.setItem(SHARED_KEY, this.copy);
@@ -98,7 +98,7 @@ export default class HostProbe extends View {
       role: this.role,
       k: this.ticks,
       live: liveCopies(),
-      sameObject: copies.every(entry => entry.loadObject === loadObject),
+      sameObject: copies.every((entry) => entry.loadObject === loadObject),
       renders: this.renders,
     });
     if (this.ticks % STORAGE_EVERY === 0) this.logStorage("tick");
@@ -110,7 +110,7 @@ export default class HostProbe extends View {
   }
 
   watchState() {
-    const rows = panes().map(p => ({ pane: p.pane, tab: p.tab, mod: p.mod ?? null, terminal: p.terminal ?? null }));
+    const rows = panes().map((p) => ({ pane: p.pane, tab: p.tab, mod: p.mod ?? null, terminal: p.terminal ?? null }));
     const text = JSON.stringify(rows);
     if (text === this.lastState) return;
     this.lastState = text;
@@ -118,7 +118,7 @@ export default class HostProbe extends View {
   }
 
   close() {
-    const at = copies.findIndex(entry => entry.copy === this.copy);
+    const at = copies.findIndex((entry) => entry.copy === this.copy);
     if (at >= 0) copies.splice(at, 1);
     return log(this.copy, "close", { live: liveCopies() });
   }
@@ -126,11 +126,16 @@ export default class HostProbe extends View {
   render() {
     this.renders += 1;
     const color = this.role === "host" ? HOST_COLOR : PANE_COLOR;
-    return div().id("host-probe").size_full().bg(color).on_size_change(size => {
-      const text = `${Math.round(size.width)}x${Math.round(size.height)}`;
-      if (text === this.size) return;
-      this.size = text;
-      void log(this.copy, "size", { size: text });
-    }).child(`probe ${this.copy} ${this.role}`);
+    return div()
+      .id("host-probe")
+      .size_full()
+      .bg(color)
+      .on_size_change((size) => {
+        const text = `${Math.round(size.width)}x${Math.round(size.height)}`;
+        if (text === this.size) return;
+        this.size = text;
+        void log(this.copy, "size", { size: text });
+      })
+      .child(`probe ${this.copy} ${this.role}`);
   }
 }

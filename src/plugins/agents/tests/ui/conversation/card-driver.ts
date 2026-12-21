@@ -1,0 +1,180 @@
+// What a person does to the chat's input card, driven through the mounted chat view: typing into the field, pressing
+// Enter, clicking the card's buttons, pressing Esc. The helpers read the field the chat made last, so a field the chat
+// remakes for another placeholder is the one a test types into next.
+import assert from "node:assert/strict";
+import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
+import type { RecordedField } from "./bench-base.ts";
+import {
+  drawn,
+  drawnUntil,
+  drawnUntilStill,
+  fields,
+  hcCalls,
+  layOut,
+  listTerminals,
+  start,
+  transcript,
+  type Cx,
+  type View,
+} from "./bench-mounted.ts";
+import { longTranscript } from "./long-transcript.ts";
+
+export type Chat = { readonly view: View; readonly cx: Cx; readonly terminal: string; readonly from: number };
+
+let counter = 0;
+
+/** A terminal address no other test uses, since the composer keeps what a terminal holds for as long as the process lives. */
+export const freshTerminal = (): string => {
+  counter += 1;
+  return `card-${counter}`;
+};
+
+/** The field a chat types into: the newest one its own view made that is not the field for an answer's own words. */
+export function fieldOf(chat: Chat): RecordedField {
+  const field = fields
+    .slice(chat.from)
+    .filter(
+      (candidate) =>
+        candidate.owner === chat.view && !candidate.released && !candidate.placeholder.startsWith("Type your own"),
+    )
+    .at(-1);
+  assert.ok(field !== undefined, "the chat made no field");
+  return field;
+}
+
+/** The kit's events carry what the elements recorded: the handler registered for an event name, from the first element that has one. */
+export function handlerOf(node: ElementNode | undefined, event: string): (payload: unknown, cx: Cx) => void {
+  const handler = node?.calls.find((call) => call.name === event)?.args.at(-1);
+  assert.equal(typeof handler, "function", `nothing listens to ${event}`);
+  return handler as (payload: unknown, cx: Cx) => void;
+}
+
+const labelled = (label: string) => (node: ElementNode) =>
+  node.calls.some((call) => call.name === "accessibility_label" && call.args[0] === label);
+
+/** Whether a button with the label is drawn and does something when clicked. */
+export const works = (tree: ElementNode, label: string): boolean =>
+  findNode(tree, (node) => labelled(label)(node) && node.calls.some((call) => call.name === "on_click")) !== undefined;
+
+/** Whether a button with the label is drawn disabled: it says so to the kit and does nothing when clicked. */
+export const isDisabled = (tree: ElementNode, label: string): boolean =>
+  findNode(
+    tree,
+    (node) =>
+      labelled(label)(node) &&
+      node.calls.some((call) => call.name === "disabled" && call.args[0] === true) &&
+      !node.calls.some((call) => call.name === "on_click"),
+  ) !== undefined;
+
+/** Whether any element of the tree holds the text as a line of its own. */
+export const says = (tree: ElementNode, text: string): boolean =>
+  tree.children.some((child) => (typeof child === "string" ? child === text : says(child, text)));
+
+/** How many buttons with the label are drawn and do something when clicked: the queue draws one "Send now" for each queued row. */
+export function worksCount(tree: ElementNode, label: string): number {
+  const own = labelled(label)(tree) && tree.calls.some((call) => call.name === "on_click") ? 1 : 0;
+  return tree.children.reduce<number>(
+    (total, child) => total + (typeof child === "string" ? 0 : worksCount(child, label)),
+    own,
+  );
+}
+
+/** One of the sub-agent list's keys, as the field's wrapper hears it, or the sub-agent's view in place of the pane. */
+export function listKey(chat: Chat, key: "up" | "down" | "enter" | "escape"): void {
+  // The field's wrapper hears the keys; in place of the pane, where no field is drawn, the sub-agent's view does.
+  const wrapper = findNode(drawn(chat.view, chat.cx), (node) =>
+    ["chat-field", "chat-sub-agent-pane"].includes(String(idOf(node))),
+  );
+  const call = wrapper?.calls.find(
+    (candidate) => candidate.name === "on_action" && candidate.args[0] === `chat-sub-agent-list.${key}`,
+  );
+  const handler = call?.args.at(-1);
+  assert.equal(typeof handler, "function", `the field listens to no list key ${key}`);
+  (handler as (payload: unknown, cx: Cx) => void)({}, chat.cx);
+}
+
+/** Clicks the button with the label, which must be drawn enabled. */
+export function click(chat: Chat, label: string): void {
+  const tree = drawn(chat.view, chat.cx);
+  const button = findNode(tree, (node) => labelled(label)(node) && node.calls.some((call) => call.name === "on_click"));
+  assert.ok(button !== undefined, `no enabled "${label}" button is drawn`);
+  handlerOf(button, "on_click")({}, chat.cx);
+}
+
+/** What the person types: the field's text becomes `text` and the field says it changed. */
+export function type(chat: Chat, text: string): void {
+  const field = fieldOf(chat);
+  field.text = text;
+  field.handlers.get("change")?.({}, chat.cx);
+}
+
+/** The name a chip shows for a file: the last part of its path. */
+const nameOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+
+/** Files dropped on the card, drawn again until every one is attached: the store reads each file's size before it adds the chip. */
+export async function dropFiles(chat: Chat, paths: readonly string[]): Promise<void> {
+  const body = findNode(drawn(chat.view, chat.cx), (node) => idOf(node) === "chat-card-body");
+  handlerOf(body, "on_drop")({ paths }, chat.cx);
+  const attached = (): boolean => paths.every((path) => works(drawn(chat.view, chat.cx), `Remove ${nameOf(path)}`));
+  await drawnUntil(chat.view, chat.cx, attached);
+  assert.ok(attached(), `the card drew no chip for every one of ${paths.join(", ")}`);
+}
+
+/** Enter in the field. */
+export function enter(chat: Chat): void {
+  fieldOf(chat).handlers.get("submit")?.({ shift: false }, chat.cx);
+}
+
+/** Cmd or Ctrl and Enter in the field: the element that listens for that action is the one with one action and a key context. */
+export function enterWithModifier(chat: Chat): void {
+  const tree = drawn(chat.view, chat.cx);
+  const listener = findNode(
+    tree,
+    (node) =>
+      node.calls.some((call) => call.name === "key_context") &&
+      node.calls.filter((call) => call.name === "on_action").length === 1,
+  );
+  handlerOf(listener, "on_action")({}, chat.cx);
+}
+
+/** Esc, as the chat's root hears it. */
+export function escape(chat: Chat): void {
+  handlerOf(
+    findNode(drawn(chat.view, chat.cx), (node) => node.calls.some((call) => call.name === "on_key_down")),
+    "on_key_down",
+  )({ keystroke: "escape" }, chat.cx);
+}
+
+export const sends = (): string[][] => hcCalls.filter((call) => call[0] === "send");
+export const interrupts = (): string[][] => hcCalls.filter((call) => call[0] === "interrupt");
+
+export const idOf = (node: ElementNode): unknown => node.calls.find((call) => call.name === "id")?.args[0];
+
+/** Draws until the person could use the card: its terminal is shown, its conversation is drawn and its field holds the draft. */
+export async function opened(chat: Chat): Promise<Chat> {
+  layOut(chat.view, chat.cx);
+  await drawnUntil(
+    chat.view,
+    chat.cx,
+    () => findNode(drawn(chat.view, chat.cx), (node) => idOf(node) === "chat-card") !== undefined,
+  );
+  await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).sets.length > 0);
+  return chat;
+}
+
+/** Starts a chat pane for the terminal without drawing it. */
+export function begin(terminal: string): Chat {
+  const from = fields.length;
+  const { view, cx } = start({ terminal });
+  return { view, cx, terminal, from };
+}
+
+/** Starts a chat pane for a terminal that reports the status, and draws it until its card is usable. */
+export async function openChat(status = "idle", terminal = freshTerminal()): Promise<Chat> {
+  listTerminals([terminal], status);
+  transcript.lines = longTranscript(2);
+  return opened(begin(terminal));
+}
+
+/** Draws until the draws that follow ask for nothing more, so a later ask is the action's; fails if they never stop. */
+export const quiet = (chat: Chat): Promise<void> => drawnUntilStill(chat.view, chat.cx);

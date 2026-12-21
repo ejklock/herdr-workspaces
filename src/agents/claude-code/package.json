@@ -1,0 +1,24 @@
+{
+  "name": "@herdr-ade/agent-claude-code",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Claude Code's adapter: its transcript, tool views, request dialogs, prompt, commands and sub-agents behind the agent port",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "imports": {
+    "#claude-code/*": "./src/*"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@herdr-ade/agent-port": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2"
+  }
+}

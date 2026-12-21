@@ -1,0 +1,487 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { findNode, mountOnScriptedHost, type ElementNode, type ScriptedHost } from "@herdr-ade/view-program/testing";
+import type { Store } from "#kernel/store.ts";
+import type { Command, Fleet, Layout, Msg, Stored } from "#ui/agents/model.ts";
+import type { AgentsHost } from "#ui/agents/program.ts";
+import { agent, emptyStore, fleet, layout, look, noStored } from "./fixtures.ts";
+
+// Importing the testing entry registered the recording stand-in for the kit, so the program loads after it.
+const { agentsProgram } = await import("#ui/agents/program.ts");
+
+/** What the fake Herdr holds: a test changes it, then asks the host to draw. */
+type World = {
+  fleet: Fleet;
+  layout: Layout;
+  sort: unknown;
+  stored: Stored;
+  now: number;
+  cardsDrawn: boolean;
+  /** The shared copy of the store, which seeds the list until the file is read. */
+  storeCache: Store;
+};
+
+const TYPES: readonly Command["type"][] = [
+  "focusPane",
+  "peekTerminal",
+  "toggleChat",
+  "setShared",
+  "closeOverlay",
+  "openSettings",
+  "openOverlay",
+  "toggleSidebar",
+  "savePins",
+  "saveChanged",
+  "setAgentOrder",
+];
+
+const tabs = [
+  { id: "tab-a", index: 1, name: "Fix the login bug" },
+  { id: "tab-b", index: 2, name: "Write the docs" },
+  { id: "tab-c", index: 3, name: "Review" },
+];
+
+function agents() {
+  return [
+    agent("a", "blocked", { tab: "tab-a", seq: 3 }),
+    agent("b", "working", { tab: "tab-b", seq: 2 }),
+    agent("c", "idle", { tab: "tab-c", seq: 1 }),
+  ];
+}
+
+function start(props: unknown = {}, change: (world: World) => void = () => {}) {
+  const world: World = {
+    fleet: fleet(agents(), { spaces: [{ id: "s1", name: "One", tabs }] }),
+    layout,
+    sort: undefined,
+    stored: noStored,
+    now: 10_000,
+    cardsDrawn: true,
+    storeCache: emptyStore,
+  };
+  change(world);
+  const followers: ((store: Store) => void)[] = [];
+  let stops = 0;
+  const host: AgentsHost = {
+    now: () => world.now,
+    look: () => look,
+    layout: () => world.layout,
+    sort: () => world.sort,
+    fleet: () => world.fleet,
+    store: () => world.storeCache,
+    followStore: (onStore) => {
+      followers.push(onStore);
+      return () => {
+        stops += 1;
+      };
+    },
+    stored: () => world.stored,
+    cardsDrawn: () => world.cardsDrawn,
+  };
+  const commands: Command[] = [];
+  const adapters = Object.fromEntries(
+    TYPES.map((type) => [
+      type,
+      (command: Command) => {
+        commands.push(command);
+      },
+    ]),
+  );
+  const scripted = mountOnScriptedHost(
+    agentsProgram(host),
+    {
+      adapters: adapters as never,
+      commandFailed: (command, error): Msg => ({ type: "commandFailed", command: command.type, why: String(error) }),
+    },
+    {},
+    props,
+  );
+  scripted.settle();
+  return { world, host: scripted, commands, followers, stops: () => stops };
+}
+
+/** Every element under a node, the node first, depth first. */
+function nodes(node: ElementNode | string): ElementNode[] {
+  if (typeof node === "string") return [];
+  return [node, ...node.children.flatMap(nodes)];
+}
+
+function root(host: ScriptedHost): ElementNode {
+  const drawn = host.drawn;
+  assert.ok(drawn !== null && typeof drawn !== "string", "the view drew no element");
+  return drawn;
+}
+
+const idOf = (node: ElementNode): string | undefined =>
+  node.calls.find((c) => c.name === "id")?.args[0] as string | undefined;
+
+function byId(host: ScriptedHost, id: string): ElementNode {
+  const found = nodes(root(host)).find((n) => idOf(n) === id);
+  assert.ok(found, `no element with the id ${id}`);
+  return found;
+}
+
+/** The ids of the cards, headers and rows in the list, in the order they are drawn. */
+function listIds(host: ScriptedHost): string[] {
+  return (byId(host, "ag-list").children as ElementNode[]).map((n) => idOf(n) ?? "");
+}
+
+/** The text the element holds anywhere under it. */
+function texts(node: ElementNode | string): string[] {
+  return typeof node === "string" ? [node] : node.children.flatMap(texts);
+}
+
+function handler(node: ElementNode, name: string): (...args: unknown[]) => void {
+  const call = node.calls.find((c) => c.name === name);
+  assert.ok(call, `no ${name} on the element`);
+  return call.args[0] as (...args: unknown[]) => void;
+}
+
+const click = (node: ElementNode) => handler(node, "on_click")({}, { stop_propagation: () => {} });
+
+/** What the element is built of, as each element's tag and child count: it shows which conditional parts were built. */
+const shape = (node: ElementNode): string[] => nodes(node).map((n) => `${n.tag}/${n.children.length}`);
+
+describe("the agents list on the loop", () => {
+  it("draws the cards under their priority sections, the most urgent first", () => {
+    const { host } = start();
+    assert.deepEqual(listIds(host), ["sec-4", "ag-a", "sec-2", "ag-b", "sec-1", "ag-c"]);
+  });
+
+  it("says each section's name and its card's title from the tab's name", () => {
+    const { host } = start();
+    assert.ok(texts(byId(host, "sec-4")).includes("Needs you"));
+    assert.ok(texts(byId(host, "ag-a")).includes("Fix the login bug"));
+    assert.ok(texts(byId(host, "ag-b")).includes("Write the docs"));
+  });
+
+  it("puts a pin kept in the person's storage first, in a Pinned group, from the first draw", () => {
+    const { host } = start({}, (world) => {
+      world.stored = { pins: ["c"], changed: {} };
+    });
+    assert.deepEqual(listIds(host), ["pinned", "ag-c", "sec-4", "ag-a", "sec-2", "ag-b"]);
+  });
+
+  it("draws the agents grouped by space, with no header, when the sort says so", () => {
+    const { host } = start({}, (world) => {
+      world.sort = "grouped";
+    });
+    assert.deepEqual(listIds(host), ["ag-a", "ag-b", "ag-c"]);
+  });
+
+  it("draws the rail as one numbered row per agent, with no title and no headers", () => {
+    const { host } = start({}, (world) => {
+      world.layout = { ...layout, collapsed: true };
+    });
+    assert.deepEqual(listIds(host), ["ag-a", "ag-b", "ag-c"]);
+    // The number, and the "!" mark of an agent that needs the person.
+    assert.deepEqual(texts(byId(host, "ag-a")), ["1", "!"]);
+    assert.equal(
+      nodes(root(host)).some((n) => idOf(n) === "ag-sort"),
+      false,
+    );
+  });
+
+  it("says there is no agent status yet when Herdr lists none", () => {
+    const { host } = start({}, (world) => {
+      world.fleet = fleet([]);
+    });
+    assert.ok(texts(root(host)).some((text) => text.startsWith("No agent status yet.")));
+  });
+
+  it("draws what Herdr lists later, on the render its change causes", () => {
+    const { host, world } = start();
+    world.fleet = fleet([agent("d", "done", { tab: "tab-c" }), ...agents()], {
+      spaces: [{ id: "s1", name: "One", tabs }],
+    });
+    host.invalidate();
+    host.settle();
+    assert.deepEqual(listIds(host), ["sec-4", "ag-a", "sec-3", "ag-d", "sec-2", "ag-b", "sec-1", "ag-c"]);
+  });
+
+  it("sends the order the agents are navigated in once, and again only when it changes", async () => {
+    const { host, world, commands } = start();
+    await host.idle();
+    const orders = () => commands.filter((c) => c.type === "setAgentOrder");
+    assert.deepEqual(orders(), [{ type: "setAgentOrder", addresses: ["a", "b", "c"] }]);
+    host.invalidate();
+    host.settle();
+    await host.idle();
+    assert.equal(orders().length, 1);
+    world.fleet = fleet([agent("b", "blocked", { tab: "tab-b" }), agent("a", "working", { tab: "tab-a" })], {
+      spaces: [{ id: "s1", name: "One", tabs }],
+    });
+    host.invalidate();
+    host.settle();
+    await host.idle();
+    assert.deepEqual(orders().at(-1), { type: "setAgentOrder", addresses: ["b", "a"] });
+  });
+
+  it("saves the stamps of the agents it saw, once, and no command waits for a draw it asked for", async () => {
+    const { host, commands } = start();
+    await host.idle();
+    const saves = commands.filter((c) => c.type === "saveChanged");
+    assert.equal(saves.length, 1);
+    assert.deepEqual(saves[0], {
+      type: "saveChanged",
+      changed: { a: { s: "blocked", at: 10_000 }, b: { s: "working", at: 10_000 }, c: { s: "idle", at: 10_000 } },
+    });
+  });
+});
+
+describe("the cards' clock", () => {
+  it("draws again each second while the cards are drawn", () => {
+    const { host } = start();
+    const before = host.renders;
+    host.advance(1000);
+    assert.equal(host.renders, before + 1);
+    host.advance(2000);
+    assert.equal(host.renders, before + 3);
+  });
+
+  it("does not draw again while the window is hidden or the rail is showing", () => {
+    const { host, world } = start();
+    world.cardsDrawn = false;
+    const before = host.renders;
+    host.advance(3000);
+    assert.equal(host.renders, before);
+  });
+
+  it("stops with the view", () => {
+    const { host } = start();
+    host.close();
+    assert.equal(host.activeTimers, 0);
+  });
+});
+
+describe("what a person does on the list", () => {
+  it("a click on a card focuses its agent's pane", async () => {
+    const { host, commands } = start();
+    click(byId(host, "ag-b"));
+    host.settle();
+    await host.idle();
+    assert.deepEqual(
+      commands.filter((c) => c.type === "focusPane"),
+      [{ type: "focusPane", pane: "pane-b" }],
+    );
+  });
+
+  it("a click on a rail row focuses its agent's pane", async () => {
+    const { host, commands } = start({}, (world) => {
+      world.layout = { ...layout, collapsed: true };
+    });
+    click(byId(host, "ag-c"));
+    host.settle();
+    await host.idle();
+    assert.deepEqual(
+      commands.filter((c) => c.type === "focusPane"),
+      [{ type: "focusPane", pane: "pane-c" }],
+    );
+  });
+
+  it("a click on a group's header folds the group and a second one opens it", () => {
+    const { host } = start();
+    click(byId(host, "sec-4"));
+    host.settle();
+    assert.deepEqual(listIds(host), ["sec-4", "sec-2", "ag-b", "sec-1", "ag-c"]);
+    click(byId(host, "sec-4"));
+    host.settle();
+    assert.deepEqual(listIds(host), ["sec-4", "ag-a", "sec-2", "ag-b", "sec-1", "ag-c"]);
+  });
+
+  it("the pointer over a card builds its live row with the actions, and leaving it builds the row as before", () => {
+    const { host } = start();
+    const resting = shape(byId(host, "ag-a"));
+    handler(byId(host, "ag-a"), "on_hover")(true, {});
+    host.settle();
+    const over = shape(byId(host, "ag-a"));
+    assert.notDeepEqual(over, resting);
+    handler(byId(host, "ag-a"), "on_hover")(false, {});
+    host.settle();
+    assert.deepEqual(shape(byId(host, "ag-a")), resting);
+  });
+
+  it("the pointer over a card draws its Chat, Terminal and Pin actions, each lit by the hover colour and sending its own request", async () => {
+    const { host, commands } = start({}, (world) => {
+      world.layout = { ...layout, chat: true };
+    });
+    const actionIds = ["chat-a", "terminal-a", "pin-a"];
+    const actionIn = (id: string) => findNode(root(host), (node) => idOf(node) === id);
+    assert.deepEqual(
+      actionIds.map((id) => actionIn(id)),
+      [undefined, undefined, undefined],
+      "a card at rest draws no action",
+    );
+    handler(byId(host, "ag-a"), "on_hover")(true, {});
+    host.settle();
+    const [chat, terminal, pin] = actionIds.map((id) => actionIn(id));
+    assert.ok(chat && terminal && pin, "the card under the pointer draws all three actions");
+    const tooltipOf = (node: ElementNode) => node.calls.find((c) => c.name === "tooltip")?.args[0];
+    assert.deepEqual([chat, terminal, pin].map(tooltipOf), ["Chat", "Terminal", "Pin to the top"]);
+    for (const action of [chat, terminal, pin]) {
+      const lit = action.calls.find((c) => c.name === "hover")?.args[0] as ElementNode;
+      assert.deepEqual(
+        lit.calls.find((c) => c.name === "bg")?.args,
+        [look.theme.hover],
+        "hovering the action lights it",
+      );
+    }
+    click(chat);
+    host.settle();
+    await host.idle();
+    assert.deepEqual(
+      commands.filter((c) => c.type === "focusPane" || c.type === "toggleChat"),
+      [{ type: "focusPane", pane: "pane-a" }, { type: "toggleChat" }],
+    );
+  });
+
+  it("the pointer over a card without the chat toggle in the layout draws Terminal and Pin, and a click on Pin pins the agent", async () => {
+    const { host, commands } = start();
+    handler(byId(host, "ag-b"), "on_hover")(true, {});
+    host.settle();
+    const actionIn = (id: string) => findNode(root(host), (node) => idOf(node) === id);
+    assert.equal(actionIn("chat-b"), undefined);
+    assert.ok(actionIn("terminal-b"));
+    click(actionIn("pin-b") as ElementNode);
+    host.settle();
+    await host.idle();
+    assert.deepEqual(
+      commands.filter((c) => c.type === "savePins"),
+      [{ type: "savePins", pins: ["b"] }],
+    );
+  });
+
+  it("lists the agents of the workspace the store file names once its store arrives, and stops following the file with the view", () => {
+    const farTabs = [{ id: "far/tab-9", index: 1, name: "Far work" }];
+    const { host, followers, stops } = start({}, (world) => {
+      world.fleet = fleet(
+        [agent("t1", "working", { tab: "tab-a" }), agent("far/t9", "idle", { space: "far/f1", tab: "far/tab-9" })],
+        {
+          active: "w1",
+          spaces: [
+            { id: "s1", name: "One", tabs },
+            { id: "far/f1", name: "Far", machine: "far", tabs: farTabs },
+          ],
+        },
+      );
+    });
+    assert.equal(followers.length, 1);
+    assert.deepEqual(listIds(host), ["sec-2", "ag-t1"], "before the file is read, the store is empty");
+    followers[0]?.({
+      version: 1,
+      workspaces: [{ id: "w1", name: "Far", icon: "server", color: "ansi1", machine: "far" }],
+      assign: {},
+    });
+    host.settle();
+    assert.deepEqual(listIds(host), ["sec-1", "ag-far/t9"]);
+    host.close();
+    assert.equal(stops(), 1);
+  });
+
+  it("draws the shared copy of the store on its first frame, and takes the file's store over it", () => {
+    const farTabs = [{ id: "far/tab-9", index: 1, name: "Far work" }];
+    const copy: Store = {
+      version: 1,
+      workspaces: [{ id: "w1", name: "Far", icon: "server", color: "ansi1", machine: "far" }],
+      assign: {},
+    };
+    const { host, followers } = start({}, (world) => {
+      world.storeCache = copy;
+      world.fleet = fleet(
+        [agent("t1", "working", { tab: "tab-a" }), agent("far/t9", "idle", { space: "far/f1", tab: "far/tab-9" })],
+        {
+          active: "w1",
+          spaces: [
+            { id: "s1", name: "One", tabs },
+            { id: "far/f1", name: "Far", machine: "far", tabs: farTabs },
+          ],
+        },
+      );
+    });
+    assert.deepEqual(listIds(host), ["sec-1", "ag-far/t9"]);
+    followers[0]?.({ version: 1, workspaces: [], assign: {} });
+    host.settle();
+    assert.deepEqual(listIds(host), ["sec-2", "ag-t1"]);
+  });
+
+  it("the sort button opens the menu as a popup", async () => {
+    const { host, commands } = start();
+    click(byId(host, "ag-sort"));
+    host.settle();
+    await host.idle();
+    assert.deepEqual(
+      commands.filter((c) => c.type === "openOverlay"),
+      [
+        {
+          type: "openOverlay",
+          spec: {
+            mod: "workspaces",
+            kind: "popup",
+            width: 200,
+            height: 220,
+            props: { role: "agents", sortMenu: true },
+          },
+        },
+      ],
+    );
+  });
+
+  it("the foot's control collapses the sidebar", async () => {
+    const { host, commands } = start();
+    click(byId(host, "collapse"));
+    host.settle();
+    await host.idle();
+    assert.deepEqual(
+      commands.filter((c) => c.type === "toggleSidebar"),
+      [{ type: "toggleSidebar" }],
+    );
+  });
+});
+
+describe("the menu of the sort and the card style", () => {
+  const menu = { sortMenu: true, overlay: "o7" };
+
+  it("lists the sorts and the card style's row to Settings, and draws no agent", () => {
+    const { host } = start(menu);
+    const ids = nodes(root(host))
+      .map(idOf)
+      .filter((id) => id !== undefined);
+    assert.deepEqual(ids, ["sort-priority", "sort-grouped", "style-settings"]);
+    assert.ok(texts(byId(host, "style-settings")).includes("Task and live line · Settings"));
+  });
+
+  it("names the card style the layout chose", () => {
+    const { host } = start(menu, (world) => {
+      world.layout = { ...layout, cardStyle: "activity" };
+    });
+    assert.ok(texts(byId(host, "style-settings")).includes("Activity cards · Settings"));
+  });
+
+  it("a choice of sort is shared and closes the popup", async () => {
+    const { host, commands } = start(menu);
+    click(byId(host, "sort-grouped"));
+    host.settle();
+    await host.idle();
+    assert.deepEqual(commands, [
+      { type: "setShared", key: "agents.sort", value: "grouped" },
+      { type: "closeOverlay", id: "o7" },
+    ]);
+  });
+
+  it("the style's row opens Settings at Look after closing the popup", async () => {
+    const { host, commands } = start(menu);
+    click(byId(host, "style-settings"));
+    host.settle();
+    await host.idle();
+    assert.deepEqual(commands, [
+      { type: "closeOverlay", id: "o7" },
+      { type: "openSettings", section: "look" },
+    ]);
+  });
+
+  it("neither reads the stored pins nor ticks", () => {
+    const { host } = start(menu);
+    host.advance(5000);
+    assert.equal(host.renders, 1);
+  });
+});

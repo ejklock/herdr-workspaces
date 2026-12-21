@@ -54,14 +54,20 @@ function collect(command, args) {
     child.stdout.on("data", (chunk) => out.push(chunk));
     child.stderr.on("data", (chunk) => err.push(chunk));
     child.on("error", reject);
-    child.on("close", (code) => resolve({ code, stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8") }));
+    child.on("close", (code) =>
+      resolve({ code, stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8") }),
+    );
   });
 }
 
 /** Runs `hc` and returns its JSON answer; rejects, with the exit status as `code`, when it fails. */
 async function hcJson(args) {
   const { code, stdout, stderr } = await collect("hc", args);
-  if (code !== 0) throw Object.assign(new Error(`hc ${args.slice(0, 3).join(" ")} exited ${code}: ${stderr.slice(0, 300)}${stdout.slice(0, 300)}`), { code });
+  if (code !== 0)
+    throw Object.assign(
+      new Error(`hc ${args.slice(0, 3).join(" ")} exited ${code}: ${stderr.slice(0, 300)}${stdout.slice(0, 300)}`),
+      { code },
+    );
   return JSON.parse(stdout);
 }
 
@@ -78,7 +84,17 @@ export const hcTerminals = {
    * @returns {Promise<{address: string, name: string, pid: number}>} The terminal's address and its program's pid.
    */
   async start({ name, argv, on }) {
-    const started = await hcJson(["run", "--bg", "--rm", "--no-parent", "--name", name, ...(on ? ["--on", on] : []), "--", ...argv]);
+    const started = await hcJson([
+      "run",
+      "--bg",
+      "--rm",
+      "--no-parent",
+      "--name",
+      name,
+      ...(on ? ["--on", on] : []),
+      "--",
+      ...argv,
+    ]);
     const { pid } = await hcJson(["get", started.address, "--json"]);
     return { address: started.address, name, pid };
   },
@@ -124,7 +140,10 @@ async function readReady({ exec, on, terminals, terminal, timeoutMs }) {
   const deadline = performance.now() + timeoutMs;
   for (let attempt = 0; ; attempt += 1) {
     try {
-      const { stdout } = await exec("sh", ["-c", READY_SCRIPT, "reader-helper", String(terminal.pid)], { on, timeout: 30 });
+      const { stdout } = await exec("sh", ["-c", READY_SCRIPT, "reader-helper", String(terminal.pid)], {
+        on,
+        timeout: 30,
+      });
       const found = READY_LINE.exec(stdout.toString("utf8"));
       if (found) return { port: Number(found[1]), token: found[2] };
     } catch {
@@ -149,14 +168,44 @@ async function readReady({ exec, on, terminals, terminal, timeoutMs }) {
  *   that ends it and says whether it is gone.
  * @throws {Error} When the server does not write its ready file or ends first.
  */
-export async function startServer({ exec, put, on, root, budget, wanted, terminals = hcTerminals, tick = DEFAULT_TICK_MS, timeoutMs = 15_000, installed = false }) {
+export async function startServer({
+  exec,
+  put,
+  on,
+  root,
+  budget,
+  wanted,
+  terminals = hcTerminals,
+  tick = DEFAULT_TICK_MS,
+  timeoutMs = 15_000,
+  installed = false,
+}) {
   if (!installed) await installHelper({ exec, put, on });
-  const argv = ["sh", "-c", RUN_SCRIPT, "reader-helper", helperFolder(), "serve", "--tick", String(tick), root, String(budget), ...wanted.flatMap(({ path, offset }) => [path, String(offset)])];
+  const argv = [
+    "sh",
+    "-c",
+    RUN_SCRIPT,
+    "reader-helper",
+    helperFolder(),
+    "serve",
+    "--tick",
+    String(tick),
+    root,
+    String(budget),
+    ...wanted.flatMap(({ path, offset }) => [path, String(offset)]),
+  ];
   const began = performance.now();
   const terminal = await terminals.start({ name: terminalName(), argv, on });
   try {
     const { port, token } = await readReady({ exec, on, terminals, terminal, timeoutMs });
-    return { port, token, terminal, startedAt: began, serveToReadyMs: performance.now() - began, stop: () => stopTerminal(terminals, terminal) };
+    return {
+      port,
+      token,
+      terminal,
+      startedAt: began,
+      serveToReadyMs: performance.now() - began,
+      stop: () => stopTerminal(terminals, terminal),
+    };
   } catch (error) {
     await stopTerminal(terminals, terminal);
     throw error;
@@ -248,7 +297,8 @@ export async function connectChannel({ port, path, token, tunnel, timeoutMs = 15
       return { socket, connectedAt, tokenSentAt: performance.now() };
     } catch (error) {
       if (tunnel?.exited) throw new Error(`the ssh tunnel ended: ${tunnel.stderr.trim()}`);
-      if (performance.now() > deadline) throw new Error(`could not connect to ${path ?? `127.0.0.1:${port}`}: ${error.message}`);
+      if (performance.now() > deadline)
+        throw new Error(`could not connect to ${path ?? `127.0.0.1:${port}`}: ${error.message}`);
       await pause(10);
     }
   }
@@ -360,7 +410,17 @@ async function startServerFor(session) {
     if (!cursors.has(path)) throw new Error("open() comes before follow()");
     return { path, offset: cursors.get(path) };
   });
-  const server = await startServer({ exec, put, on, root, budget: budgetFor(files.length), wanted, terminals, tick, installed: session.opened });
+  const server = await startServer({
+    exec,
+    put,
+    on,
+    root,
+    budget: budgetFor(files.length),
+    wanted,
+    terminals,
+    tick,
+    installed: session.opened,
+  });
   session.held.server = server;
   timings.serveToReadyMs ??= server.serveToReadyMs;
   return server;
@@ -373,7 +433,11 @@ async function reachServer(session, server) {
   held.tunnel = on ? await openTunnel({ on, port: server.port, sshHost: session.sshHost }) : undefined;
   refuseWhenClosed(session);
   const target = held.tunnel ? { path: held.tunnel.path } : { port: server.port };
-  const { socket, connectedAt, tokenSentAt } = await connectChannel({ ...target, token: server.token, tunnel: held.tunnel });
+  const { socket, connectedAt, tokenSentAt } = await connectChannel({
+    ...target,
+    token: server.token,
+    tunnel: held.tunnel,
+  });
   held.socket = socket;
   timings.connectMs ??= connectedAt - connecting;
   if (held.tunnel) timings.tunnel = "up";
@@ -399,7 +463,10 @@ async function addCpu(session, held) {
   const { exec, on, timings } = session;
   try {
     if (held.server) {
-      const { stdout } = await exec("sh", ["-c", CPU_SCRIPT, "reader-helper", String(held.server.terminal.pid)], { on, timeout: 30 });
+      const { stdout } = await exec("sh", ["-c", CPU_SCRIPT, "reader-helper", String(held.server.terminal.pid)], {
+        on,
+        timeout: 30,
+      });
       const [stat, ticks] = stdout.toString("utf8").trim().split("\n");
       timings.serveCpuMs = (timings.serveCpuMs ?? 0) + cpuMsOfStat(stat, Number(ticks));
     }

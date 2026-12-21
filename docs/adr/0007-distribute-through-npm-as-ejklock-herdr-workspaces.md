@@ -34,7 +34,7 @@ Rejected: the unscoped name `herdr-workspaces`. It is shorter, but it takes a gl
 - A published version is permanent: a bad one is deprecated and followed by a new version, never replaced.
 
 **Follow-ups:**
-- [Issue 0033](/issues/0033-publish-to-npm-as-ejklock-herdr-workspaces.md): the package and the first published version.
+- [Issue 0033](../issues/0033-publish-to-npm-as-ejklock-herdr-workspaces.md): the package and the first published version.
 - ADR 0008 (2026-12-16) renames the package to `@ejklock/herdr-ade`; the rest of this decision holds under the new name.
 
 ## Verification

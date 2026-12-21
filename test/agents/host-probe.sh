@@ -18,9 +18,12 @@
 # Shots go to /out/host-probe/shots, the probe's records to /out/host-probe/probe.log. What Herdr does is the answer: the run
 # fails only when the harness's own setup breaks (no X display, the layout does not install or load, the app does not
 # start, no space opens, a command that must give an id gives none). Run it under `dbus-run-session` (run.sh does).
+# shellcheck disable=SC2329 # each check and its helpers run through unit and wait_for, which shellcheck cannot follow
 set -uo pipefail
 # shellcheck source=agent-env.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
 . /agents/agent-env.sh
+# shellcheck source=report.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
+. /agents/report.sh
 V=0.1.21
 H=herdr-app-$V
 export DISPLAY=:99 XDG_RUNTIME_DIR=/tmp/xdg HERDR_APP_HOME=/tmp/herdr-home
@@ -153,6 +156,11 @@ window_errors() {
 host_copy() {
   log_node 'const r = recs.find((x) => x.what === "init" && x.role === "host"); return r ? r.copy : "";'
 }
+# Each section below is a check of the run's report, run in order.
+export REPORT_SHOT_DIR=$SHOTS
+report_shot() { "$H" shot "$1"; }
+report_start host-probe
+bring_up_app() {
 
 # --- The app, as in effect-proof.sh: a scratch app home, the Workspaces layout and the probe mod.
 Xvfb :99 -screen 0 1600x1000x24 > /tmp/xvfb.log 2>&1 &
@@ -216,6 +224,12 @@ if ! wait_for "a copy of the host block (px $HOST_PX)" "$HOST_WAIT" grep -q '"wh
 fi
 HOST=$(host_copy)
 echo "host block copy: ${HOST:-none}; window errors: $(window_errors)"
+  return 0
+}
+setup "the layout with the host block and the probe mod install, and the app starts" bring_up_app
+check_installed_mods "$HERDR_APP_HOME" "the layout with the host block and the probe mod install, and the app starts"
+
+question_alone() {
 
 # --- Q1, and the shot of the block alone.
 echo "=== Q1: the host block alone"
@@ -240,6 +254,11 @@ else
   echo "Q1: no host copy"
 fi
 ALONE_PIXELS=$(pixels_of "$SHOTS/q6-host-block-alone.png" "$HOST_COLOR")
+  return 0
+}
+unit "Q1: the host block alone runs its view and its timer" --needs "the layout with the host block and the probe mod install, and the app starts" question_alone
+
+question_two_copies() {
 
 # --- Q2: two pane copies at once.
 echo "=== Q2: two pane copies at once"
@@ -273,6 +292,11 @@ answer Q2 '
   const ok = p1Sees && p2Sees && same && hostSees !== false;
   return { ok, summary: "pane copy " + p1.copy + " (n=" + p1.n + ", saw [" + p1.seen.join(" ") + "] at init) lists " + show(v1) + " and sees " + p2.copy + (p1Sees ? ": yes" : ": no") + "; pane copy " + p2.copy + " (n=" + p2.n + ", saw [" + p2.seen.join(" ") + "] at init, same object at init: " + (p2.sameObject ? "yes" : "no") + ") lists " + show(v2) + " and sees " + p1.copy + (p2Sees ? ": yes" : ": no") + "; host copy " + (host || "none") + " lists " + show(vh) + (hostSees === null ? "" : " and sees both: " + (hostSees ? "yes" : "no")) + "; the module was evaluated " + loads + " time(s), its token per copy: " + tokens.join(" ") + " (" + (tokens.every((t) => t === tokens[0]) ? "one token" : "different tokens") + ")" };
 ' "$HOST" "$PANE_INITS_BEFORE"
+  return 0
+}
+unit "Q2: two pane copies run at once" --needs "the layout with the host block and the probe mod install, and the app starts" question_two_copies
+
+question_copies_close() {
 
 # --- Q3: both pane copies close.
 echo "=== Q3: after both pane copies close"
@@ -299,6 +323,11 @@ else
   VERDICTS+="Q3=no "
   echo "Q3: no host copy"
 fi
+  return 0
+}
+unit "Q3: the host block after both pane copies close" --needs "Q2: two pane copies run at once" question_copies_close
+
+question_new_space() {
 
 # --- Q4: a new space, then a new tab, each focused.
 echo "=== Q4: a new space and a new tab"
@@ -329,6 +358,11 @@ else
   VERDICTS+="Q4=no "
   echo "Q4: no host copy"
 fi
+  return 0
+}
+unit "Q4: a new space and a new tab, each focused" --needs "the layout with the host block and the probe mod install, and the app starts" question_new_space
+
+question_local_storage() {
 
 # --- Q5: whether localStorage is shared between the copies.
 echo "=== Q5: localStorage"
@@ -349,6 +383,11 @@ answer Q5 '
   const unchecked = pairs.filter((p) => p.s === undefined).length;
   return { ok, summary: (ok ? "shared between every pair of copies" : "not shared between every pair of copies") + " (each copy wrote host-probe.<its id> and host-probe.last-writer at init and listed its keys again every 5 s; a copy sees another when a listing taken after the other started holds the other key): " + lines.join("; ") + (unchecked ? "; pairs with no listing after the other started: " + unchecked : "") };
 '
+  return 0
+}
+unit "Q5: whether localStorage is shared between the copies" --needs "the layout with the host block and the probe mod install, and the app starts" question_local_storage
+
+question_space() {
 
 # --- Q6: whether the host block takes visible space.
 echo "=== Q6: the host block's space"
@@ -364,6 +403,10 @@ Q6_FACTS=$(log_node '
 ANSWERS+="Q6: $Q6_VERDICT: with the block at px $HOST_PX its colour covers $ALONE_PIXELS px of the shot with no pane copy open ($SHOTS/q6-host-block-alone.png) and $AFTER_PIXELS px of the shot after the new tab ($SHOTS/q6-host-block-after-new-tab.png); more than $SEEN counts as visible; $Q6_FACTS"$'\n'
 VERDICTS+="Q6=$Q6_VERDICT "
 echo "Q6: $Q6_VERDICT"
+  return 0
+}
+unit "Q6: whether the host block takes visible space" --needs "the layout with the host block and the probe mod install, and the app starts" question_space
+
 
 echo "=== end"
 echo "window errors: $(window_errors)"
@@ -372,4 +415,4 @@ echo "=== answers"
 printf '%s' "$ANSWERS"
 echo "verdicts: $VERDICTS"
 echo "log: $OUT/host-probe.log, probe records: $OUT/probe.log, shots: $SHOTS"
-exit 0
+report_end

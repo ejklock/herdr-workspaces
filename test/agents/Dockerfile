@@ -1,6 +1,6 @@
 # The agents image of the chat's Docker harness: Ubuntu 24.04 with Xvfb, Herdr 0.1.21 and herdr-core 0.1.23, Claude
 # Code, Pi and OpenCode, plus the fake model server the agents answer to offline, and at-spi2-core with python3-dbus for
-# the accessibility check that finds and presses the chat's toggle by name. apt reads a dated Ubuntu snapshot;
+# the accessibility check that finds and presses the chat's toggle by name, and ripgrep for the editor's search. apt reads a dated Ubuntu snapshot;
 # Node, herdr-core and the app are pinned by version and checked by sha256; the agents and the fake server are pinned
 # by version while their own npm dependencies float. The build stops when an installed version is not the pinned one.
 # Build: docker build -t herdr-chat-s0b test/agents
@@ -18,7 +18,7 @@ RUN sed -i -E "s#http://(archive|security)\.ubuntu\.com/ubuntu/?#https://snapsho
  && apt-get -o Acquire::https::snapshot.ubuntu.com::Verify-Peer=false update \
  && apt-get -o Acquire::https::snapshot.ubuntu.com::Verify-Peer=false install -y --no-install-recommends ca-certificates \
  && apt-get update && apt-get install -y --no-install-recommends \
-    curl tar xz-utils xvfb xdotool x11-apps imagemagick procps \
+    curl tar xz-utils xvfb xdotool xclip x11-apps imagemagick procps \
     libvulkan1 mesa-vulkan-drivers libxkbcommon0 libxkbcommon-x11-0 libxcb1 \
     libxcb-xkb1 libx11-6 libx11-xcb1 libwayland-client0 fonts-dejavu-core fonts-noto-core \
     dbus-x11 at-spi2-core python3 python3-dbus git \
@@ -63,4 +63,10 @@ RUN npm i -g @anthropic-ai/claude-code@2.1.351 @mariozechner/pi-coding-agent@0.7
 RUN mkdir -p /opt/fake-server \
  && npm i --prefix /opt/fake-server --save-exact mock-llm-server@0.2.2 \
  && test "$(node -p 'require("/opt/fake-server/node_modules/mock-llm-server/package.json").version')" = "0.2.2"
+
+# ripgrep, which the editor's Search view runs (`rg --json`) in the folder it searches; without it the view says rg is not
+# installed. It is a layer of its own so a change here does not rebuild the agents above. apt reads the same dated snapshot.
+RUN apt-get update && apt-get install -y --no-install-recommends ripgrep \
+ && rm -rf /var/lib/apt/lists/* \
+ && rg --version > /dev/null
 COPY serve.mjs /opt/fake-server/serve.mjs

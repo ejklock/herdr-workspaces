@@ -1,0 +1,121 @@
+// A stand-in for the "herdr" module for the frame-time bench: one terminal, t1, that runs Claude Code in a folder, and
+// calls that never answer or answer at once with nothing. The bench resolves "herdr" to this file.
+import { CLAUDE_CODE_KEY } from "#adapters/chat-programs.ts";
+
+/** The one terminal the chat shows. */
+export const TERMINAL = "t1";
+
+const terminal = {
+  address: TERMINAL,
+  turn: 3,
+  status: "idle",
+  program: { name: "Claude Code", key: CLAUDE_CODE_KEY, agent: true },
+};
+
+const answered = { code: 0, stdout: "", stderr: "" };
+
+/** Every `hc` call the chat made, in order. */
+export const hcCalls: string[][] = [];
+
+/** What an `hc send` waits for before it answers, and what it then answers; undefined while it answers at once. */
+const sends: { gate: Promise<void> | undefined; answer: typeof answered } = { gate: undefined, answer: answered };
+
+/**
+ * Makes every `hc send` from now on wait, as one to a busy terminal does.
+ *
+ * @param {typeof answered} [answer] - What the sends answer once let go; success by default.
+ * @returns {() => void} Lets the sends that wait, and the ones after, answer.
+ */
+export function holdSends(answer: typeof answered = answered): () => void {
+  let release: () => void = () => undefined;
+  sends.gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  sends.answer = answer;
+  return () => {
+    sends.gate = undefined;
+    release();
+  };
+}
+
+/** What `hc read` answers for the terminal's screen. */
+export const screen: { text: string } = { text: "" };
+
+/** A stand-in for the terminal's program: the answer it gives an `hc` call, or undefined to leave the call to the stand-in's own answer. */
+export const program: { answers: ((args: string[]) => typeof answered | undefined) | undefined } = {
+  answers: undefined,
+};
+
+/** `hc get` says the terminal runs in a folder; `read` answers with the screen; a `send` answers once it is let go; anything else gets an empty answer. */
+export const hc = async (args: string[]) => {
+  hcCalls.push(args);
+  const modelled = program.answers?.(args);
+  if (modelled !== undefined) return modelled;
+  if (args[0] === "read") return { ...answered, stdout: screen.text };
+  if (args[0] === "send") {
+    const { gate, answer } = sends;
+    await gate;
+    return gate === undefined ? answered : answer;
+  }
+  return args[0] === "get"
+    ? {
+        ...answered,
+        stdout: JSON.stringify({
+          turn: terminal.turn,
+          foreground: { pid: 100, name: "claude", argv: ["claude"], cwd: "/work" },
+        }),
+      }
+    : answered;
+};
+
+/** `wc` says every file is twelve bytes long; anything else gets an empty answer. */
+export const exec = async (program: string) =>
+  program === "wc" ? { code: 0, stdout: "12 file", stderr: "" } : answered;
+export const agents = () => [];
+/** The panes the app lists, which a test sets when a terminal's status must come from a pane and not from the terminal list. */
+export const listedPanes: unknown[] = [];
+export const panes = () => listedPanes;
+let rows = [terminal];
+
+/**
+ * Names the terminals the app lists, each the same agent in the same folder as `TERMINAL`.
+ *
+ * @param {readonly string[]} addresses - The terminals' addresses.
+ * @param {string} [status] - What every one of them reports; idle by default.
+ */
+export function listTerminals(addresses: readonly string[], status = terminal.status): void {
+  rows = addresses.map((address) => ({ ...terminal, address, status }));
+}
+
+export const terminals = () => rows;
+export const focused = () => null;
+export const knownAgents = async () => [];
+/** The options the layout gives the chat, which a test sets; none by default. */
+export const layout: { options: Record<string, unknown> } = { options: {} };
+export const layoutOptions = () => layout.options;
+export const nextCommand = () => new Promise<string>(() => {});
+/** What the host was given to show the person. */
+export const notices: unknown[] = [];
+export const notify = (notice: unknown) => {
+  notices.push(notice);
+  return "notice";
+};
+export const pickFiles = async () => null;
+/** What `props()` answers: the terminal the chat pane was opened for, until a test says otherwise. */
+export const world: { props: Record<string, unknown> } = { props: { terminal: TERMINAL } };
+export const props = () => world.props;
+/** The text files the host holds, by path; a write over a file that is not the text the writer read is refused, as Herdr's is. */
+export const files = new Map<string, string>();
+export const readTextFile = async (path: string) => files.get(path) ?? null;
+export const writeTextFile = async (path: string, text: string, expected: string | null) => {
+  if ((files.get(path) ?? null) !== expected) throw new Error("the file changed since it was read");
+  files.set(path, text);
+  return null;
+};
+export const run = () => null;
+export const setShared = () => null;
+export const shared = () => undefined;
+export const settings = () => ({ zoom: 1, font_family: "" });
+export const theme = () => ({ foreground: "#e6e6e6", background: "#101010", muted: "#8a8a8a", accent: "#4f8cff" });
+export const window = () => ({ platform: "linux", visible: true });
+export const appHome = () => "/home/app";

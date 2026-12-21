@@ -1,0 +1,19 @@
+{
+  "name": "engine-probe",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Herdr mods that draw one sidebar-sized view on a plain view loop and on an Effect loop, bundled to compare their size and time to first draw.",
+  "type": "module",
+  "scripts": {
+    "build": "sh build.sh"
+  },
+  "dependencies": {
+    "effect": "4.2.1"
+  },
+  "devDependencies": {
+    "@exodus/bytes": "1.16.0",
+    "abortcontroller-polyfill": "1.7.8",
+    "acorn": "8.19.2",
+    "esbuild": "0.28.2"
+  }
+}

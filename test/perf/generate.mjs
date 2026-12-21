@@ -7,7 +7,16 @@
  *   node generate.mjs write --scenario short|long|subagents --agent claude|pi --seed 1 --out DIR
  *   node generate.mjs append --dir DIR --seconds 8 --rate 8 --seed 2
  */
-import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync, writeSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -118,9 +127,16 @@ function sentence(rng, low = 6, high = 16) {
 
 function markdownReply(rng) {
   const items = Array.from({ length: rng.int(2, 4) }, () => `- ${sentence(rng, 3, 8)}`);
-  return [sentence(rng), "", ...items, "", "```sh", `$ npm test -- ${rng.pick(WORDS)}`, `ok ${rng.int(1, 400)}`, "```"].join(
-    "\n",
-  );
+  return [
+    sentence(rng),
+    "",
+    ...items,
+    "",
+    "```sh",
+    `$ npm test -- ${rng.pick(WORDS)}`,
+    `ok ${rng.int(1, 400)}`,
+    "```",
+  ].join("\n");
 }
 
 /**
@@ -309,12 +325,23 @@ class ClaudeTranscript {
   }
 
   tail() {
-    return { userType: "external", entrypoint: "sdk-cli", cwd: CWD, sessionId: this.sessionId, version: VERSION, gitBranch: "main" };
+    return {
+      userType: "external",
+      entrypoint: "sdk-cli",
+      cwd: CWD,
+      sessionId: this.sessionId,
+      version: VERSION,
+      gitBranch: "main",
+    };
   }
 
   chained(fields, extra = {}) {
     const uuid = this.rng.uuid();
-    const head = { parentUuid: this.leaf, isSidechain: Boolean(this.agentId), ...(this.agentId ? { agentId: this.agentId } : {}) };
+    const head = {
+      parentUuid: this.leaf,
+      isSidechain: Boolean(this.agentId),
+      ...(this.agentId ? { agentId: this.agentId } : {}),
+    };
     const line = { ...head, ...fields(uuid), ...extra, ...this.tail() };
     this.leaf = uuid;
     this.sink.push(line);
@@ -336,22 +363,59 @@ class ClaudeTranscript {
   sessionAttachments() {
     const rng = this.rng;
     const names = Array.from({ length: 11 }, () => rng.pick(WORDS));
-    const env = { workingDirectory: CWD, isWorktree: false, isGitRepo: true, additionalWorkingDirectories: [], platform: "linux", shell: "bash", osVersion: "Linux 6.8.0" };
-    this.attachment({ type: "environment", snapshot: env }, this.systemRendered(`# Environment\n${sentence(rng, 60, 90)}`));
+    const env = {
+      workingDirectory: CWD,
+      isWorktree: false,
+      isGitRepo: true,
+      additionalWorkingDirectories: [],
+      platform: "linux",
+      shell: "bash",
+      osVersion: "Linux 6.8.0",
+    };
+    this.attachment(
+      { type: "environment", snapshot: env },
+      this.systemRendered(`# Environment\n${sentence(rng, 60, 90)}`),
+    );
     const identity = { modelId: MODEL, marketingName: "Opus 5.5", knowledgeCutoff: "June 2026" };
     this.attachment({ type: "model", identity, text: sentence(rng) }, this.systemRendered(sentence(rng)));
     this.attachment(
-      { type: "deferred_tools_delta", addedNames: names, addedLines: names, removedNames: [], wireHiddenNames: [], readdedNames: [], pendingMcpServers: [], needsAuthMcpServers: [], failedMcpServers: [] },
+      {
+        type: "deferred_tools_delta",
+        addedNames: names,
+        addedLines: names,
+        removedNames: [],
+        wireHiddenNames: [],
+        readdedNames: [],
+        pendingMcpServers: [],
+        needsAuthMcpServers: [],
+        failedMcpServers: [],
+      },
       this.systemRendered(sentence(rng, 30, 50)),
     );
     const types = ["claude", "Explore", "general-purpose", "Plan", "statusline-setup"];
     this.attachment(
-      { type: "agent_listing_delta", addedTypes: types, addedLines: types.map((type) => `- ${type}: ${sentence(rng, 20, 60)}`), builtInTypes: types, builtInPluginTypes: [], removedTypes: [], isInitial: true, showConcurrencyNote: true },
+      {
+        type: "agent_listing_delta",
+        addedTypes: types,
+        addedLines: types.map((type) => `- ${type}: ${sentence(rng, 20, 60)}`),
+        builtInTypes: types,
+        builtInPluginTypes: [],
+        removedTypes: [],
+        isInitial: true,
+        showConcurrencyNote: true,
+      },
       this.systemRendered(sentence(rng, 200, 260)),
     );
     const skills = Array.from({ length: 13 }, () => rng.pick(WORDS));
     this.attachment(
-      { type: "skill_listing", content: sentence(rng, 800, 1000), skillCount: skills.length, isInitial: true, names: skills, digests: skills.map(() => rng.hex(16)) },
+      {
+        type: "skill_listing",
+        content: sentence(rng, 800, 1000),
+        skillCount: skills.length,
+        isInitial: true,
+        names: skills,
+        digests: skills.map(() => rng.hex(16)),
+      },
       this.systemRendered(sentence(rng, 800, 1000)),
     );
   }
@@ -361,17 +425,45 @@ class ClaudeTranscript {
     this.attachment({ type: "session_context", context: {} });
     this.attachment({ type: "date", date: "2026-12-17" }, this.systemRendered("Today's date is 2026-12-17."));
     this.attachment(
-      { type: "remote_session_change", url: null, commit: sentence(rng, 4, 6), pr: sentence(rng, 4, 8), sendUserFileHint: false, managedCommit: false, managedPr: false },
+      {
+        type: "remote_session_change",
+        url: null,
+        commit: sentence(rng, 4, 6),
+        pr: sentence(rng, 4, 8),
+        sendUserFileHint: false,
+        managedCommit: false,
+        managedPr: false,
+      },
       { rendered: [{ content: sentence(rng, 70, 90) }], renderedRole: "user", renderedBesideToolResult: true },
     );
-    this.attachment({ type: "prompt_snapshot", systemPrompt: [sentence(rng, 300, 400), sentence(rng, 50, 70)], reminderFold: false, echoWireToolInputs: false, contextRendering: "announced" });
+    this.attachment({
+      type: "prompt_snapshot",
+      systemPrompt: [sentence(rng, 300, 400), sentence(rng, 50, 70)],
+      reminderFold: false,
+      echoWireToolInputs: false,
+      contextRendering: "announced",
+    });
   }
 
   fullSnapshot() {
     const rng = this.rng;
     const tools = TOOLS.map((name) => {
       const description = sentence(rng, 300, 500);
-      return { name, description, schema: { name, description, input_schema: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: {}, required: [], additionalProperties: false } } };
+      return {
+        name,
+        description,
+        schema: {
+          name,
+          description,
+          input_schema: {
+            $schema: "https://json-schema.org/draft/2020-12/schema",
+            type: "object",
+            properties: {},
+            required: [],
+            additionalProperties: false,
+          },
+        },
+      };
     });
     this.attachment({
       type: "prompt_snapshot",
@@ -391,8 +483,25 @@ class ClaudeTranscript {
   requestShape() {
     const rng = this.rng;
     this.shapeHash = rng.hex(64);
-    const tools = TOOLS.map((name) => ({ name, description: sentence(rng, 300, 400), input_schema: { type: "object", properties: {}, required: [], additionalProperties: false } }));
-    this.bookkeeping({ type: "api-request-shape", sessionId: this.sessionId, shapeHash: this.shapeHash, timestamp: this.stamp(), version: VERSION, shape: { system: [{ type: "text", text: sentence(rng) }, { type: "text", text: sentence(rng, 900, 1100) }], tools } });
+    const tools = TOOLS.map((name) => ({
+      name,
+      description: sentence(rng, 300, 400),
+      input_schema: { type: "object", properties: {}, required: [], additionalProperties: false },
+    }));
+    this.bookkeeping({
+      type: "api-request-shape",
+      sessionId: this.sessionId,
+      shapeHash: this.shapeHash,
+      timestamp: this.stamp(),
+      version: VERSION,
+      shape: {
+        system: [
+          { type: "text", text: sentence(rng) },
+          { type: "text", text: sentence(rng, 900, 1100) },
+        ],
+        tools,
+      },
+    });
   }
 
   requestBlob(role, text) {
@@ -404,10 +513,33 @@ class ClaudeTranscript {
   request() {
     const rng = this.rng;
     const id = rng.uuid();
-    const params = { model: MODEL, betas: ["claude-code-20250219", "interleaved-thinking-2025-05-14", "context-management-2025-06-27"], max_tokens: 128000, thinking: { type: "adaptive", display: "omitted" }, context_management: { edits: [{ type: "clear_thinking_20251015", keep: "all" }] }, output_config: { effort: "medium" } };
-    const line = { type: "api-request", sessionId: this.sessionId, id, timestamp: this.stamp(), version: VERSION, querySource: "sdk", shapeHash: this.shapeHash, params, thread: { type: "none" }, echoWireToolInputs: false };
+    const params = {
+      model: MODEL,
+      betas: ["claude-code-20250219", "interleaved-thinking-2025-05-14", "context-management-2025-06-27"],
+      max_tokens: 128000,
+      thinking: { type: "adaptive", display: "omitted" },
+      context_management: { edits: [{ type: "clear_thinking_20251015", keep: "all" }] },
+      output_config: { effort: "medium" },
+    };
+    const line = {
+      type: "api-request",
+      sessionId: this.sessionId,
+      id,
+      timestamp: this.stamp(),
+      version: VERSION,
+      querySource: "sdk",
+      shapeHash: this.shapeHash,
+      params,
+      thread: { type: "none" },
+      echoWireToolInputs: false,
+    };
     if (this.lastRequest) line.base = this.lastRequest;
-    Object.assign(line, { keep: this.lastRequest ? 2 : 0, tail: [rng.hex(64), rng.hex(64)], cacheControl: [{ path: ["system", 0], value: { type: "ephemeral" } }], requestDigest: rng.hex(64) });
+    Object.assign(line, {
+      keep: this.lastRequest ? 2 : 0,
+      tail: [rng.hex(64), rng.hex(64)],
+      cacheControl: [{ path: ["system", 0], value: { type: "ephemeral" } }],
+      requestDigest: rng.hex(64),
+    });
     this.bookkeeping(line);
     this.lastRequest = id;
     this.requests += 1;
@@ -416,16 +548,37 @@ class ClaudeTranscript {
 
   latches() {
     this.bookkeeping({ type: "atis-latch", atis: "", sessionId: this.sessionId });
-    this.bookkeeping({ type: "api-request-route", provider: "customEndpoint", credential: "apiKey", sessionId: this.sessionId });
+    this.bookkeeping({
+      type: "api-request-route",
+      provider: "customEndpoint",
+      credential: "apiKey",
+      sessionId: this.sessionId,
+    });
   }
 
   userPrompt(text, imageBase64) {
     const rng = this.rng;
-    this.bookkeeping({ type: "queue-operation", operation: "enqueue", timestamp: this.stamp(), sessionId: this.sessionId, content: text });
-    this.bookkeeping({ type: "queue-operation", operation: "dequeue", timestamp: this.stamp(1), sessionId: this.sessionId });
+    this.bookkeeping({
+      type: "queue-operation",
+      operation: "enqueue",
+      timestamp: this.stamp(),
+      sessionId: this.sessionId,
+      content: text,
+    });
+    this.bookkeeping({
+      type: "queue-operation",
+      operation: "dequeue",
+      timestamp: this.stamp(1),
+      sessionId: this.sessionId,
+    });
     this.promptId = rng.uuid();
     this.lastPrompt = text;
-    const content = imageBase64 ? [{ type: "text", text }, { type: "image", source: { type: "base64", media_type: "image/png", data: imageBase64 } }] : text;
+    const content = imageBase64
+      ? [
+          { type: "text", text },
+          { type: "image", source: { type: "base64", media_type: "image/png", data: imageBase64 } },
+        ]
+      : text;
     const position = { promptIndex: this.prompts, turnIndex: this.prompts + 1 };
     this.prompts += 1;
     this.lastConversation = this.chained((uuid) => ({
@@ -476,7 +629,17 @@ class ClaudeTranscript {
     const shared = usage(rng);
     const uuids = blocks.map((block, index) =>
       this.chained((uuid) => ({
-        message: { id, type: "message", role: "assistant", model: MODEL, content: [block], stop_reason: stopReason, stop_sequence: null, usage: shared, stop_details: null },
+        message: {
+          id,
+          type: "message",
+          role: "assistant",
+          model: MODEL,
+          content: [block],
+          stop_reason: stopReason,
+          stop_sequence: null,
+          usage: shared,
+          stop_details: null,
+        },
         ...(block.type === "tool_use" ? { toolInputStreamMs: rng.int(1, 900) } : {}),
         apiBlockIndex: index,
         requestId: `req_${rng.hex(24)}`,
@@ -492,7 +655,12 @@ class ClaudeTranscript {
       })),
     );
     this.lastConversation = uuids.at(-1);
-    this.bookkeeping({ type: "last-prompt", lastPrompt: this.lastPrompt, leafUuid: this.lastConversation, sessionId: this.sessionId });
+    this.bookkeeping({
+      type: "last-prompt",
+      lastPrompt: this.lastPrompt,
+      leafUuid: this.lastConversation,
+      sessionId: this.sessionId,
+    });
     return uuids;
   }
 
@@ -500,14 +668,22 @@ class ClaudeTranscript {
     this.lastConversation = this.chained((uuid) => ({
       promptId: this.promptId,
       type: "user",
-      message: { role: "user", content: [{ tool_use_id: call.id, type: "tool_result", content: output, is_error: false }] },
+      message: {
+        role: "user",
+        content: [{ tool_use_id: call.id, type: "tool_result", content: output, is_error: false }],
+      },
       uuid,
       timestamp: this.stamp(this.rng.int(50, 6000)),
       toolUseResult,
       sandboxed: false,
       sourceToolAssistantUUID: call.assistantUuid,
       toolResultScreened: false,
-      permissionDecision: { decision: "accept", source: "user_permanent", reasonType: "rule", ruleSource: "userSettings" },
+      permissionDecision: {
+        decision: "accept",
+        source: "user_permanent",
+        reasonType: "rule",
+        ruleSource: "userSettings",
+      },
     }));
   }
 
@@ -540,7 +716,16 @@ class ClaudeTranscript {
     const output = logOutput(rng, outputLength);
     const result =
       name === "Read"
-        ? { type: "text", file: { filePath: blocks.at(-1).input.file_path, content: output, numLines: output.split("\n").length, startLine: 1, totalLines: output.split("\n").length } }
+        ? {
+            type: "text",
+            file: {
+              filePath: blocks.at(-1).input.file_path,
+              content: output,
+              numLines: output.split("\n").length,
+              startLine: 1,
+              totalLines: output.split("\n").length,
+            },
+          }
         : { stdout: output, stderr: "", interrupted: false, isImage: false, noOutputExpected: false };
     this.toolResult({ id, assistantUuid }, output, result);
     this.toolCalls += 1;
@@ -566,7 +751,8 @@ class ClaudeTranscript {
 
   nextPrompt(text, imageBase64) {
     this.userPrompt(text, imageBase64);
-    if (this.prompts % 10 === 0) this.attachment({ type: "date", date: "2026-12-17" }, this.systemRendered("Today's date is 2026-12-17."));
+    if (this.prompts % 10 === 0)
+      this.attachment({ type: "date", date: "2026-12-17" }, this.systemRendered("Today's date is 2026-12-17."));
     this.requestBlob("user", text);
     this.request();
     this.latches();
@@ -584,7 +770,19 @@ class ClaudeTranscript {
       totalLinesRemoved: 0,
       totalDuration: this.clock - START,
       startTime: START,
-      modelUsage: { [MODEL]: { inputTokens: this.requests * 12000, outputTokens: this.requests * 300, thinkingTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, cacheCreationEphemeral5mInputTokens: 0, cacheCreationEphemeral1hInputTokens: 0, webSearchRequests: 0, costUSD: this.requests * 0.05 } },
+      modelUsage: {
+        [MODEL]: {
+          inputTokens: this.requests * 12000,
+          outputTokens: this.requests * 300,
+          thinkingTokens: 0,
+          cacheReadInputTokens: 0,
+          cacheCreationInputTokens: 0,
+          cacheCreationEphemeral5mInputTokens: 0,
+          cacheCreationEphemeral1hInputTokens: 0,
+          webSearchRequests: 0,
+          costUSD: this.requests * 0.05,
+        },
+      },
       hasUnknownModelCost: false,
     });
   }
@@ -637,13 +835,31 @@ class PiTranscript {
     const input = rng.int(1000, 90000);
     const output = rng.int(10, 2000);
     const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
-    this.message({ role: "assistant", content, api: "openai-completions", provider: "fake", model: "fake-model", usage: { input, output, cacheRead: 0, cacheWrite: 0, totalTokens: input + output, cost }, stopReason, responseId: `chatcmpl-${rng.hex(12)}` });
+    this.message({
+      role: "assistant",
+      content,
+      api: "openai-completions",
+      provider: "fake",
+      model: "fake-model",
+      usage: { input, output, cacheRead: 0, cacheWrite: 0, totalTokens: input + output, cost },
+      stopReason,
+      responseId: `chatcmpl-${rng.hex(12)}`,
+    });
   }
 
   toolCycle(outputLength) {
     const id = `call_${this.rng.hex(12)}`;
-    this.assistant([{ type: "toolCall", id, name: "bash", arguments: { command: `npm test -- ${this.rng.pick(WORDS)}` } }], "toolUse");
-    this.message({ role: "toolResult", toolCallId: id, toolName: "bash", content: [{ type: "text", text: logOutput(this.rng, outputLength) }], isError: false });
+    this.assistant(
+      [{ type: "toolCall", id, name: "bash", arguments: { command: `npm test -- ${this.rng.pick(WORDS)}` } }],
+      "toolUse",
+    );
+    this.message({
+      role: "toolResult",
+      toolCallId: id,
+      toolName: "bash",
+      content: [{ type: "text", text: logOutput(this.rng, outputLength) }],
+      isError: false,
+    });
     this.calls += 1;
   }
 
@@ -676,7 +892,13 @@ function claudeLongTurns(transcript, sink) {
 function claudeSubAgent(rng, folder, parent, index) {
   const agentId = parent.agentIds[index];
   const sink = new FileSink(join(folder, `agent-${agentId}.jsonl`));
-  const transcript = new ClaudeTranscript({ rng, sink, sessionId: parent.sessionId, clock: parent.clock + index, agentId });
+  const transcript = new ClaudeTranscript({
+    rng,
+    sink,
+    sessionId: parent.sessionId,
+    clock: parent.clock + index,
+    agentId,
+  });
   transcript.subAgentPrompt(`Sub-task ${index + 1}: ${sentence(rng)}`);
   transcript.attachment({ type: "date", date: "2026-12-17" }, transcript.systemRendered("Today's date is 2026-12-17."));
   transcript.requestShape();
@@ -684,14 +906,36 @@ function claudeSubAgent(rng, folder, parent, index) {
   transcript.request();
   for (let call = 0; call < 3; call += 1) transcript.toolCycle(regularOutputLength(rng));
   sink.close();
-  const meta = { agentType: "general-purpose", isBuiltIn: true, launchedWithDefaults: true, description: `Sub-task ${index + 1}`, toolUseId: parent.calls[index], spawnDepth: 1, requestShape: "background", requestNonInteractive: true, model: MODEL, modelNotNamed: true, pickedEffortModel: MODEL };
+  const meta = {
+    agentType: "general-purpose",
+    isBuiltIn: true,
+    launchedWithDefaults: true,
+    description: `Sub-task ${index + 1}`,
+    toolUseId: parent.calls[index],
+    spawnDepth: 1,
+    requestShape: "background",
+    requestNonInteractive: true,
+    model: MODEL,
+    modelNotNamed: true,
+    pickedEffortModel: MODEL,
+  };
   writeFileSync(join(folder, `agent-${agentId}.meta.json`), JSON.stringify(meta));
   return { agentId, transcript };
 }
 
 function launchSubAgents(transcript, agentIds, sessionDir) {
   const rng = transcript.rng;
-  const calls = agentIds.map((_, index) => ({ type: "tool_use", id: `toolu_${rng.hex(24)}`, name: "Agent", input: { description: `Sub-task ${index + 1}`, prompt: sentence(rng), subagent_type: "general-purpose", run_in_background: true } }));
+  const calls = agentIds.map((_, index) => ({
+    type: "tool_use",
+    id: `toolu_${rng.hex(24)}`,
+    name: "Agent",
+    input: {
+      description: `Sub-task ${index + 1}`,
+      prompt: sentence(rng),
+      subagent_type: "general-purpose",
+      run_in_background: true,
+    },
+  }));
   transcript.usedTools.add("Agent");
   transcript.bookkeeping({ type: "tools-used", tools: ["Agent"], sessionId: transcript.sessionId });
   const uuids = transcript.assistant(calls, "tool_use");
@@ -699,7 +943,17 @@ function launchSubAgents(transcript, agentIds, sessionDir) {
   calls.forEach((call, index) => {
     const agentId = agentIds[index];
     const text = `Async agent launched successfully. agentId: ${agentId}`;
-    const result = { isAsync: true, status: "async_launched", agentId, description: call.input.description, resolvedModel: MODEL, prompt: call.input.prompt, outputFile: `/tmp/claude-0/-work/${sessionDir}/tasks/${agentId}.output`, canReadOutputFile: true, canContinueAgent: true };
+    const result = {
+      isAsync: true,
+      status: "async_launched",
+      agentId,
+      description: call.input.description,
+      resolvedModel: MODEL,
+      prompt: call.input.prompt,
+      outputFile: `/tmp/claude-0/-work/${sessionDir}/tasks/${agentId}.output`,
+      canReadOutputFile: true,
+      canContinueAgent: true,
+    };
     transcript.toolResult({ id: call.id, assistantUuid: uuids[index] }, text, result);
   });
   transcript.request();
@@ -707,7 +961,14 @@ function launchSubAgents(transcript, agentIds, sessionDir) {
 }
 
 function fileRecord(dir, path, sink, transcript, extra = {}) {
-  return { path, lines: sink.lines, bytes: statSync(join(dir, path)).size, leafId: transcript.leaf, lastConversationId: transcript.lastConversation, ...extra };
+  return {
+    path,
+    lines: sink.lines,
+    bytes: statSync(join(dir, path)).size,
+    leafId: transcript.leaf,
+    lastConversationId: transcript.lastConversation,
+    ...extra,
+  };
 }
 
 function writeClaude(scenario, rng, dir) {
@@ -733,7 +994,9 @@ function writeClaude(scenario, rng, dir) {
     for (let index = 0; index < SUB_AGENTS; index += 1) {
       const sub = claudeSubAgent(new Random(rng.u32()), folder, parent, index);
       const subPath = join("-work", sessionId, "subagents", `agent-${sub.agentId}.jsonl`);
-      subAgents.push(fileRecord(dir, subPath, sub.transcript.sink, sub.transcript, { sessionId, agentId: sub.agentId }));
+      subAgents.push(
+        fileRecord(dir, subPath, sub.transcript.sink, sub.transcript, { sessionId, agentId: sub.agentId }),
+      );
     }
   }
   sink.close();
@@ -753,7 +1016,8 @@ function writePi(scenario, rng, dir) {
     const image = scenario === "long" && turn % IMAGE_EVERY === 0 ? pngBase64(rng) : undefined;
     transcript.user(sentence(rng), image);
     const calls = scenario === "long" ? rng.int(1, 8) : 1;
-    for (let call = 0; call < calls; call += 1) transcript.toolCycle(scenario === "long" ? longOutputLength(rng, transcript.calls) : 13);
+    for (let call = 0; call < calls; call += 1)
+      transcript.toolCycle(scenario === "long" ? longOutputLength(rng, transcript.calls) : 13);
     transcript.finalText();
   } while (scenario === "long" && sink.lines < LONG_LINES);
   sink.close();
@@ -838,7 +1102,10 @@ function conversationId(line) {
  */
 export async function appendLines({ dir, manifest, seconds, rate, seed }) {
   const rng = new Random(seed);
-  const writers = manifest.files.map((file) => ({ file, next: worker(manifest.agent, file, new Random(rng.u32())).next }));
+  const writers = manifest.files.map((file) => ({
+    file,
+    next: worker(manifest.agent, file, new Random(rng.u32())).next,
+  }));
   const writes = [];
   const begin = Date.now();
   const ticks = Math.round(seconds * rate);
@@ -870,13 +1137,24 @@ async function main(argv) {
     },
   });
   if (command === "write") {
-    const manifest = await writeScenario({ scenario: values.scenario, agent: values.agent, seed: Number(values.seed), dir: values.out });
+    const manifest = await writeScenario({
+      scenario: values.scenario,
+      agent: values.agent,
+      seed: Number(values.seed),
+      dir: values.out,
+    });
     process.stdout.write(`${JSON.stringify(manifest)}\n`);
     return;
   }
   if (command === "append") {
     const manifest = JSON.parse(readFileSync(join(values.dir, "manifest.json"), "utf8"));
-    const writes = await appendLines({ dir: values.dir, manifest, seconds: Number(values.seconds), rate: Number(values.rate), seed: Number(values.seed) });
+    const writes = await appendLines({
+      dir: values.dir,
+      manifest,
+      seconds: Number(values.seconds),
+      rate: Number(values.rate),
+      seed: Number(values.seed),
+    });
     process.stdout.write(writes.map((write) => `${JSON.stringify(write)}\n`).join(""));
     return;
   }

@@ -11,7 +11,7 @@ timestamp: 2026-11-02T13:33:36Z
 
 ### What / Why
 
-Implements [ADR 0003](/adr/0003-optional-plugins-live-self-contained-in-the-repository.md): the editor and my-files mods, today in the herdr-editor repository, move into `plugins/editor/` with their history, and one install covers them.
+Implements [ADR 0003](../adr/0003-optional-plugins-live-self-contained-in-the-repository.md): the editor and my-files mods, today in the herdr-editor repository, move into `plugins/editor/` with their history, and one install covers them.
 
 ### Scope
 

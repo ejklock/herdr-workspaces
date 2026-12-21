@@ -49,11 +49,17 @@
 # through the fake model's Read tool, and fails unless the chat draws the result as a thumbnail, a click opens it larger in
 # place and a second click closes it (images-thumbnail.png, images-open.png, images-closed.png). Last it restarts the app
 # and logs what it restores of a chat pane, which fails nothing.
+# Each section is a check of the run's report (/out/report.md): a failed one is reported with its message and a shot, and
+# the checks that wait on it are reported as skipped, while the others still run. A section the rest of the run needs
+# (the app start, the install, the chat's helpers) ends the run when it fails, with every later check skipped.
 # Run it under `dbus-run-session` (run.sh does): the app publishes its tree on that session bus.
+# shellcheck disable=SC2329 # each check and its helpers run through unit and wait_for, which shellcheck cannot follow
 set -euo pipefail
 # agent-env.sh is mounted at /agents in the container, a path shellcheck cannot follow from the checkout.
 # shellcheck disable=SC1091
 . /agents/agent-env.sh
+# shellcheck source=report.sh disable=SC1091
+. /agents/report.sh
 V=0.1.21
 H=herdr-app-$V
 
@@ -88,6 +94,17 @@ screen_has() {
   hc read "$1" | grep -qF "$2"
 }
 
+terminal_of() { sed -n 's/.*"terminal": "\(t[0-9]*\)".*/\1/p'; }
+
+tab_of() { sed -n 's/.*"tab": "\([A-Za-z0-9]*\)".*/\1/p'; }
+
+# Each section below is a check of the run's report (/out/report.md), run in order; one that waits on another is skipped when it fails.
+export REPORT_SHOT_DIR=$SHOTS
+report_shot() { "$H" shot "$1"; }
+# The EXIT trap runs in the shell that runs every check, so it is set here and not inside one.
+trap 'release_held_follow 2> /dev/null || true; cp "$PROBE_LOG" /out/pane-probe.log 2> /dev/null || true' EXIT
+report_start herdr
+start_app() {
 for agent in claude pi opencode; do serve "$agent"; configure "$agent"; done
 skip_claude_first_run
 # The folder the agents run in is a git repository on a branch, which the card's status line names. Herdr learns a
@@ -123,15 +140,13 @@ WINDOW_H=900
 app_do layout.switch '{"name":"Workspaces"}' > /dev/null
 wait_for "the Workspaces layout" 30 status_is 's.layout === "Workspaces"'
 
-terminal_of() { sed -n 's/.*"terminal": "\(t[0-9]*\)".*/\1/p'; }
-tab_of() { sed -n 's/.*"tab": "\([A-Za-z0-9]*\)".*/\1/p'; }
-declare -A COMMAND=(
+declare -gA COMMAND=(
   [claude]="claude"
   [pi]="pi --offline --no-context-files"
   [opencode]="opencode"
 )
 # What each agent shows once it takes input.
-declare -A READY=(
+declare -gA READY=(
   [claude]="shift+tab"
   [pi]="escape interrupt"
   [opencode]="ctrl+p commands"
@@ -139,7 +154,13 @@ declare -A READY=(
 FINAL=$(node -p 'require("/agents/replies.json").final.split("\n")[2]')
 app_do space.new '{"name":"agents","argv":["bash","-c","cd /work; exec sleep infinity"]}' > /dev/null
 wait_for "the agents space" 30 status_is 's.space !== null'
-for agent in claude pi opencode; do
+  return 0
+}
+setup "the X display, the fake model servers, the Workspaces layout and the app start" start_app
+
+# agent_turn <claude|pi|opencode>: the agent takes the prompt in a Herdr terminal and shows its final text; a shot is saved.
+agent_turn() {
+  local agent=$1
   echo "=== $agent"
   MADE=$(app_do tab.new "{\"name\":\"$agent\",\"argv\":[\"bash\",\"-c\",\"exec /tmp/in-work ${COMMAND[$agent]}\"]}")
   T=$(echo "$MADE" | terminal_of)
@@ -158,10 +179,14 @@ for agent in claude pi opencode; do
   wait_for "no dialog over the window" 10 status_is 's.overlays.length === 0'
   $H shot "$SHOTS/$agent.png" > /dev/null
   echo "shot: $agent.png"
-done
+  return 0
+}
+unit "Claude Code takes the prompt and shows its final text in a Herdr terminal" agent_turn claude
+unit "Pi takes the prompt and shows its final text in a Herdr terminal" agent_turn pi
+unit "OpenCode takes the prompt and shows its final text in a Herdr terminal" agent_turn opencode
 
 # bind_check <args...>: the plugin's own binding code asked about a terminal (bind-check.mjs); needs the helper that
-# run.sh builds it on the host with `plugins/agents/helper/bin/build`; this container reads it from /repo/build.
+# run.sh builds it on the host with `src/plugins/agents/helper/bin/build`; this container reads it from /repo/build.
 bind_check() {
   REPO_ROOT=/repo node --experimental-strip-types --disable-warning=ExperimentalWarning /agents/bind-check.mjs "$@"
 }
@@ -173,6 +198,7 @@ cleared_turn_written() {
   [ "$(basename "$file" .jsonl)" != "$1" ] && node /agents/verify.mjs transcript claude "$file"
 }
 
+check_binding() {
 echo "=== bind: Claude Code's terminal $CLAUDE_T"
 if [ ! -f /repo/build/agents/helper/manifest.json ]; then
   echo "no helper under /repo/build/agents/helper: run.sh builds it on the host before the container starts" >&2
@@ -189,27 +215,28 @@ hc send "$CLAUDE_T" "$PROMPT" > /dev/null
 wait_for "Claude Code to write a turn of the cleared conversation" 120 cleared_turn_written "$FIRST_ID"
 SECOND=$(newest "$HOME/.claude/projects" '*.jsonl')
 bind_check "$CLAUDE_T" "$SECOND" --after-turn "$FIRST_TURN" --not "$FIRST_ID"
+  return 0
+}
+unit "the plugin's binding code answers Claude Code's terminal with the transcript Claude Code wrote, before and after /clear" --needs "Claude Code takes the prompt and shows its final text in a Herdr terminal" check_binding
 
+install_chat() {
 # --- The chat: the agents plugin built from a copy of this checkout and installed into the running app's home.
 # /repo is read-only, and the build writes under the checkout, so it runs in a copy; node_modules stays the mounted one.
-# The build reads the types the running app wrote into its home (the plugin's bin/copy-types).
+# The build reads the types the running app wrote into its home (bin/plugin/copy-types).
 echo "=== chat: build and install the agents plugin"
 COPY=/tmp/repo-copy
 rm -rf "$COPY"; mkdir -p "$COPY"
 # .claude holds the agent's settings and worktrees, which the plugins' build does not read (and whose sandbox placeholders come and go).
-tar -C /repo --exclude=./.git --exclude=./.claude --exclude=./node_modules --exclude=./plugins/agents/helper/target \
+tar -C /repo --exclude=./.git --exclude=./.claude --exclude=./node_modules --exclude=./src/plugins/agents/helper/target \
   --exclude=./build/agents/helper-target -cf - . | tar -C "$COPY" -xf -
-# A git worktree has no node_modules of its own: run.sh mounts the main checkout's at /deps.
 NODE_MODULES=/repo/node_modules
-[ -d "$NODE_MODULES" ] || NODE_MODULES=/deps/node_modules
-[ -d "$NODE_MODULES" ] || { echo "no node_modules at /repo or /deps for the plugin's build" >&2; exit 1; }
+[ -d "$NODE_MODULES" ] || { echo "no node_modules at /repo for the plugin's build" >&2; exit 1; }
 ln -s "$NODE_MODULES" "$COPY/node_modules"
 # The probe: a mod that logs what a mod sees of the window (focused(), panes(), agents() and terminals()) to PROBE_LOG each time it
 # changes and every five seconds, since the app's status names only the focused pane. It goes into the scratch app home only, runs in a tab of
 # its own (opened below) and keeps its timer whichever tab is shown. Its log is kept beside the shots.
 PROBE_LOG=/tmp/pane-probe.log
 : > "$PROBE_LOG"
-trap 'release_held_follow 2> /dev/null || true; cp "$PROBE_LOG" /out/pane-probe.log 2> /dev/null || true' EXIT
 mkdir -p "$HERDR_APP_HOME/mods/pane-probe"
 printf '{ "place": "none" }\n' > "$HERDR_APP_HOME/mods/pane-probe/mod.json"
 cat > "$HERDR_APP_HOME/mods/pane-probe/main.js" <<'PROBE'
@@ -259,6 +286,10 @@ PROBE
 sh "$COPY/bin/install" --without editor "$HERDR_APP_HOME" | sed 's/^/  /'
 app_do layout.switch '{"name":"Workspaces"}' > /dev/null
 wait_for "the Workspaces layout with the chat" 30 status_is 's.layout === "Workspaces" && s.errors.length === 0'
+  return 0
+}
+setup "the agents plugin builds and installs from a copy of the checkout, and the Workspaces layout loads with the chat" install_chat
+check_installed_mods "$HERDR_APP_HOME" "the agents plugin builds and installs from a copy of the checkout, and the Workspaces layout loads with the chat"
 
 # reply_count_is <transcript> <n>: true once the transcript holds n of Claude Code's final replies.
 reply_count_is() {
@@ -400,19 +431,6 @@ chat_differs_aligned() {
   echo "${answer%%[ .]*}"
 }
 
-# The chat column's rows between the chat's header and the input card, as the shots of a 1440x900 window place them: the
-# chat pane fills Claude Code's tab under the pane's 30 px header.
-CHAT_ROWS_Y=131
-CHAT_ROWS_H=594
-# The chat's content runs from x 374 to 1334 (the Medium column, 960 px): the user's bubbles sit at its right edge, the
-# notices at its middle.
-BUBBLE_EDGE_X=1328
-BUBBLE_INSIDE_X=1000
-# A one-line bubble is 42 px tall (31 at the column the check reads, for its rounded corners), a two-line one 66 (54).
-TWO_LINE_BUBBLE=45
-# The notice's line of text: its glyphs span about a dozen rows.
-NOTICE_TEXT_ROWS=6
-
 # column <png> <x> <y> <height>: the grey level (0 to 255) of each pixel of a column, one per line.
 column() {
   convert "$1" -crop "1x$4+$2+$3" +repage -colorspace Gray -depth 8 txt:- 2>/dev/null | awk -F'[()]' 'NR > 1 { print $2 }'
@@ -471,14 +489,6 @@ at_chat() {
   eval "$(xdotool getwindowgeometry --shell "$WINDOW")"
   xdotool mousemove $((X + $1)) $((Y + $2))
 }
-
-DONE_TEXT=$(node -p 'require("/agents/replies.json").final.split("\n")[0]')
-CHAT_SESSION=$(basename "$SECOND" .jsonl)
-
-# --- The probe, written into the app home before the plugin's install above: a tab of its own that logs the window.
-PROBE_TAB=$(app_do tab.new '{"name":"probe","mod":"pane-probe"}' | tab_of)
-wait_for "the probe to log the window" 30 grep -q '"what":"state"' "$PROBE_LOG"
-echo "probe: tab $PROBE_TAB logs the window to $PROBE_LOG"
 
 # probe_now <js>: a JavaScript expression over the probe's newest record of the window (`d`), printed.
 probe_now() {
@@ -555,40 +565,6 @@ shot() {
   $H shot "$SHOTS/$1.png" > /dev/null
   echo "shot: $1.png"
 }
-
-# --- The chat per pane. Each case turns A's terminal pane into A's chat with the toggle and back, and checks with clicks
-# which side holds what, A's columns and rows, A's process and its first line, which only the history above the screen holds.
-echo "=== chat per pane: the toggle's sequence"
-echo "the toggle (plugins/agents/src/chat/pane-swap.ts) turns a terminal pane that shares its tab into its chat with terminal.park of the terminal, pane.split \"right\" of the pane that took its width (the one before it in its tab, else the one after; mod chat-view, props {terminal}), pane.focus of the new chat pane, and pane.swap \"left\" of the chat pane when the terminal stood first; it turns a chat pane that stands first or alone in its tab back with pane.focus of the chat pane, terminal.keep of the terminal \"right\", pane.focus of the terminal's pane and pane.close of the chat pane, which gives the chat pane's width to the terminal on its right, and any other chat pane back with pane.close of the chat pane, pane.focus of the pane that took its width, terminal.keep of the terminal \"right\" and pane.focus of the terminal's pane. No turning back moves a pane, and a keep that lands beside the wrong pane is parked and kept again. A pane alone in its tab is split first: pane.split \"right\" of the terminal's own pane, pane.focus of the chat pane, terminal.park. The panes() lists below show each state a mod saw on the way."
-
-# Where a click lands on the left and the right pane of a two-pane tab in the 1440x900 window (the sidebar takes the left
-# 268 px), high in the pane so that it misses the chat's centred message and its Terminal button.
-LEFT_X=520
-RIGHT_X=1160
-CLICK_Y=200
-# The chat's Terminal button in the left pane of a two-pane tab, under the message a chat shows for an agent with no
-# conversation linked.
-TERMINAL_BUTTON_X=563
-TERMINAL_BUTTON_Y=518
-# How many times the left cases turn A's terminal into its chat and back, the first included: CHAT_PANE_REPEAT, else once.
-CHAT_PANE_REPEAT=${CHAT_PANE_REPEAT:-1}
-case $CHAT_PANE_REPEAT in
-  '' | *[!0-9]* | 0) echo "CHAT_PANE_REPEAT must be a positive whole number, not '$CHAT_PANE_REPEAT'" >&2; exit 2 ;;
-esac
-# A prints more lines than its terminal has rows, so its first lines are only in the history above the screen. A is Pi,
-# a program that draws its own screen, or a plain terminal that only sleeps after its lines and never redraws.
-A_LINES=200
-HISTORY_LINES=500
-A_LINES_COMMAND="echo \"A marker \$\$\"; seq 1 $A_LINES | sed \"s/^/A scrollback line /\""
-declare -A A_COMMAND=(
-  [pi]="$A_LINES_COMMAND; exec /tmp/in-work ${COMMAND[pi]}"
-  [plain]="$A_LINES_COMMAND; exec sleep infinity"
-)
-declare -A A_READY=(
-  [pi]="${READY[pi]}"
-  [plain]="A scrollback line $A_LINES"
-)
-PANE_B_COMMAND='echo "B marker $$"; exec bash'
 
 # pane_fails <message>: a chat-per-pane check failed.
 pane_fails() {
@@ -812,24 +788,88 @@ pane_scenario() {
   echo "shots: ${differing%%[ .]*} pixels differ between $name-1-before.png and $name-3-back.png (3% tolerance, the focus colour included)"
 }
 
-for kind in pi plain; do
-  for side in left right alone; do pane_scenario "$kind" "$side"; done
-done
+ready_chat() {
+# The chat column's rows between the chat's header and the input card, as the shots of a 1440x900 window place them: the
+# chat pane fills Claude Code's tab under the pane's 30 px header.
+CHAT_ROWS_Y=131
+CHAT_ROWS_H=594
+# The chat's content runs from x 374 to 1334 (the Medium column, 960 px): the user's bubbles sit at its right edge, the
+# notices at its middle.
+BUBBLE_EDGE_X=1328
+BUBBLE_INSIDE_X=1000
+# A one-line bubble is 42 px tall (31 at the column the check reads, for its rounded corners), a two-line one 66 (54).
+TWO_LINE_BUBBLE=45
+# The notice's line of text: its glyphs span about a dozen rows.
+NOTICE_TEXT_ROWS=6
 
-# --- The chat button in the pane headers. The agents plugin's install puts the panes' header on its pane-header mod, its
-# clone of Herdr's pane header, which draws the chat toggle's button for its own pane at the header's right end: on a
-# terminal pane whose program the chat has an adapter for (Claude Code) the button "Show chat", on a chat pane the toggle
-# opened the button "Show terminal", and none on any other pane. The toggle shares which pane gets which under
-# chat.pane-buttons, which the probe logs as paneButtons. Herdr 0.1.21 lists a pane header's button in the accessibility
-# tree only some of the time (one run found none, the next found "Show chat" and never "Show terminal"), so the button is
-# clicked with the pointer where it is drawn, and the shots and the drawn pixels show it there. The tab bar holds no chat button any more.
-# The centre of the chat button in the header of a pane that has the tab's whole width: the pane's frame ends 9 px from
-# the window's right edge, the header's padding is 10 px and the button 20 px wide; the header is 30 px tall below the
-# 42 px tab bar and the 8 px above the pane's frame (Herdr 0.1.21).
-CHAT_BUTTON_X=$((WINDOW_W - 29))
-CHAT_BUTTON_Y=65
-SHELL_TAB=
-SHELL_T=
+
+
+
+
+
+
+
+DONE_TEXT=$(node -p 'require("/agents/replies.json").final.split("\n")[0]')
+CHAT_SESSION=$(basename "$SECOND" .jsonl)
+
+# --- The probe, written into the app home before the plugin's install above: a tab of its own that logs the window.
+PROBE_TAB=$(app_do tab.new '{"name":"probe","mod":"pane-probe"}' | tab_of)
+wait_for "the probe to log the window" 30 grep -q '"what":"state"' "$PROBE_LOG"
+echo "probe: tab $PROBE_TAB logs the window to $PROBE_LOG"
+
+
+
+
+
+
+
+
+
+
+
+
+# --- The chat per pane. Each case turns A's terminal pane into A's chat with the toggle and back, and checks with clicks
+# which side holds what, A's columns and rows, A's process and its first line, which only the history above the screen holds.
+echo "=== chat per pane: the toggle's sequence"
+echo "the toggle (src/plugins/agents/src/chat/pane-swap.ts) turns a terminal pane that shares its tab into its chat with terminal.park of the terminal, pane.split \"right\" of the pane that took its width (the one before it in its tab, else the one after; mod chat-view, props {terminal}), pane.focus of the new chat pane, and pane.swap \"left\" of the chat pane when the terminal stood first; it turns a chat pane that stands first or alone in its tab back with pane.focus of the chat pane, terminal.keep of the terminal \"right\", pane.focus of the terminal's pane and pane.close of the chat pane, which gives the chat pane's width to the terminal on its right, and any other chat pane back with pane.close of the chat pane, pane.focus of the pane that took its width, terminal.keep of the terminal \"right\" and pane.focus of the terminal's pane. No turning back moves a pane, and a keep that lands beside the wrong pane is parked and kept again. A pane alone in its tab is split first: pane.split \"right\" of the terminal's own pane, pane.focus of the chat pane, terminal.park. The panes() lists below show each state a mod saw on the way."
+
+# Where a click lands on the left and the right pane of a two-pane tab in the 1440x900 window (the sidebar takes the left
+# 268 px), high in the pane so that it misses the chat's centred message and its Terminal button.
+LEFT_X=520
+RIGHT_X=1160
+CLICK_Y=200
+# The chat's Terminal button in the left pane of a two-pane tab, under the message a chat shows for an agent with no
+# conversation linked.
+TERMINAL_BUTTON_X=563
+TERMINAL_BUTTON_Y=518
+# How many times the left cases turn A's terminal into its chat and back, the first included: CHAT_PANE_REPEAT, else once.
+CHAT_PANE_REPEAT=${CHAT_PANE_REPEAT:-1}
+case $CHAT_PANE_REPEAT in
+  '' | *[!0-9]* | 0) echo "CHAT_PANE_REPEAT must be a positive whole number, not '$CHAT_PANE_REPEAT'" >&2; exit 2 ;;
+esac
+# A prints more lines than its terminal has rows, so its first lines are only in the history above the screen. A is Pi,
+# a program that draws its own screen, or a plain terminal that only sleeps after its lines and never redraws.
+A_LINES=200
+HISTORY_LINES=500
+A_LINES_COMMAND="echo \"A marker \$\$\"; seq 1 $A_LINES | sed \"s/^/A scrollback line /\""
+declare -gA A_COMMAND=(
+  [pi]="$A_LINES_COMMAND; exec /tmp/in-work ${COMMAND[pi]}"
+  [plain]="$A_LINES_COMMAND; exec sleep infinity"
+)
+declare -gA A_READY=(
+  [pi]="${READY[pi]}"
+  [plain]="A scrollback line $A_LINES"
+)
+PANE_B_COMMAND='echo "B marker $$"; exec bash'
+  return 0
+}
+setup "the chat's helpers, the probe tab and the per-pane constants are ready" ready_chat
+
+for kind in pi plain; do
+  for side in left right alone; do
+    unit "chat per pane: A ($kind) $side" pane_scenario "$kind" "$side"
+  done
+done
 
 # button_drawn <png>: true when something is drawn where the chat button sits (the grey level varies over its square).
 button_drawn() {
@@ -930,9 +970,34 @@ pane_header_round() {
   [ -z "$was_on" ] || toggle_on "$CLAUDE_T" "$CLAUDE_TAB"
 }
 
+check_header_buttons_light() {
+# --- The chat button in the pane headers. The agents plugin's install puts the panes' header on its pane-header mod, its
+# clone of Herdr's pane header, which draws the chat toggle's button for its own pane at the header's right end: on a
+# terminal pane whose program the chat has an adapter for (Claude Code) the button "Show chat", on a chat pane the toggle
+# opened the button "Show terminal", and none on any other pane. The toggle shares which pane gets which under
+# chat.pane-buttons, which the probe logs as paneButtons. Herdr 0.1.21 lists a pane header's button in the accessibility
+# tree only some of the time (one run found none, the next found "Show chat" and never "Show terminal"), so the button is
+# clicked with the pointer where it is drawn, and the shots and the drawn pixels show it there. The tab bar holds no chat button any more.
+# The centre of the chat button in the header of a pane that has the tab's whole width: the pane's frame ends 9 px from
+# the window's right edge, the header's padding is 10 px and the button 20 px wide; the header is 30 px tall below the
+# 42 px tab bar and the 8 px above the pane's frame (Herdr 0.1.21).
+CHAT_BUTTON_X=$((WINDOW_W - 29))
+CHAT_BUTTON_Y=65
+SHELL_TAB=
+SHELL_T=
+
+
+
+
+
+
 echo "=== chat: the chat button in the pane headers, light"
 pane_header_round light
+  return 0
+}
+unit "the chat button in the pane headers, in the light theme, is shared, drawn, clickable and absent on a plain shell" --needs "Claude Code takes the prompt and shows its final text in a Herdr terminal" check_header_buttons_light
 
+check_header_button_opens_chat() {
 echo "=== chat: Claude Code's tab shown as its conversation, by clicking its header's chat button"
 click_header_button "Show chat" "Claude Code's terminal pane"
 wait_for "the chat to follow Claude Code's transcript" 30 helper_follows "$CHAT_SESSION"
@@ -941,19 +1006,29 @@ panes_log "after the press, Claude Code's terminal $CLAUDE_T parked" "$CLAUDE_TA
 
 # What the window offers for a terminal parked behind its chat pane: agents() rows, and the sidebar's agent card, whose
 # click runs pane.focus with the pane its agents() row names.
+  return 0
+}
+unit "a click on the header's chat button turns Claude Code's pane into its conversation" --needs "Claude Code takes the prompt and shows its final text in a Herdr terminal" --needs "the chat button in the pane headers, in the light theme, is shared, drawn, clickable and absent on a plain shell" check_header_button_opens_chat
+
+# first_hairline_y <png>: the y of the first row below the chat's header that is not white in the column 600 px from the left.
+first_hairline_y() {
+  convert "$1" -crop "1x$CHAT_ROWS_H+600+$CHAT_ROWS_Y" +repage -depth 8 txt:- | awk -v y0="$CHAT_ROWS_Y" -F'[,:]' 'NR > 1 && $0 !~ /#FFFFFF/ { print $2 + y0; exit }'
+}
+
+check_parked_and_long_chat() {
 echo "=== chat: Claude Code's terminal parked behind its chat pane"
 PARKED_ROW=$(probe_settled "JSON.stringify(d.agents.filter(a => a.address === \"$CLAUDE_T\"))")
 echo "agents() rows for the parked terminal $CLAUDE_T: $PARKED_ROW"
 # The sidebar lists the parked agent from the pairs the chat toggle shares and the terminal's status in terminals(): the
 # same function the sidebar runs, on what the window gives a mod now, must list it once, on its chat pane.
 wait_for "the chat toggle to share Claude Code's chat pane" 15 probe_holds "Array.isArray(d.chatPanes) && d.chatPanes.some(p => p[1] === \"$CLAUDE_T\")"
-SIDEBAR_ROWS=$(grep '"what":"state"' "$PROBE_LOG" | tail -1 | node --input-type=module -e '
+SIDEBAR_ROWS=$(grep '"what":"state"' "$PROBE_LOG" | tail -1 | node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module -e '
 import { readFileSync } from "node:fs";
 const { withChatAgents } = await import(process.argv[1]);
 const d = JSON.parse(readFileSync(0, "utf8"));
 const rows = withChatAgents(d.agents, d.terminals, d.panes, d.spaces, d.chatPanes).filter(a => a.address === process.argv[2]);
 console.log(JSON.stringify(rows.map(a => ({ address: a.address, pane: a.pane, status: a.status, chat: a.chat ?? false }))));
-' "$COPY/plugins/workspaces/src/lib.js" "$CLAUDE_T")
+' "$COPY/src/plugins/workspaces/src/kernel/rows.ts" "$CLAUDE_T")
 echo "sidebar agents for the parked terminal $CLAUDE_T: $SIDEBAR_ROWS"
 if [ "$(node -e 'const r = JSON.parse(process.argv[1]); console.log(r.length === 1 && r[0].pane === process.argv[2] && r[0].chat === true && ["working", "blocked", "done", "idle"].includes(r[0].status))' "$SIDEBAR_ROWS" "$CLAUDE_CHAT_PANE")" != true ]; then
   echo "the sidebar does not list the parked terminal $CLAUDE_T once, on its chat pane $CLAUDE_CHAT_PANE: $SIDEBAR_ROWS" >&2
@@ -1059,10 +1134,6 @@ for number in 3 4 5 6 7; do
   sleep 1
 done
 settled_shot "$SHOTS/claude-chat-bottom.png"
-# first_hairline_y <png>: the y of the first row below the chat's header that is not white in the column 600 px from the left.
-first_hairline_y() {
-  convert "$1" -crop "1x$CHAT_ROWS_H+600+$CHAT_ROWS_Y" +repage -depth 8 txt:- | awk -v y0="$CHAT_ROWS_Y" -F'[,:]' 'NR > 1 && $0 !~ /#FFFFFF/ { print $2 + y0; exit }'
-}
 at_chat 800 450
 for _ in $(seq 100); do xdotool click 4; sleep 0.03; done
 settled_shot "$SHOTS/claude-chat-scrolled.png"
@@ -1090,15 +1161,9 @@ if [ "$JUMPED" != 0 ]; then
   exit 1
 fi
 echo "chat: the jump button brought it back to the newest row"
-
-# --- The input card, under the conversation. Everything goes through the keyboard and the accessibility tree, as a
-# person or a screen reader would: the field has the keyboard when the chat is shown, and Send and Stop are buttons the
-# tree names.
-echo "=== chat: the input card"
-TYPED_FIRST="Please read this first line,"
-TYPED_SECOND="and then this second line."
-HELD_PROMPT=$(node -p 'require("/agents/replies.json").held.prompt')
-PILL_PROMPT=$(node -p 'require("/agents/replies.json").pill.prompt')
+  return 0
+}
+unit "the parked terminal keeps its card, the chat draws the second turn and a long conversation scrolls and jumps back" --needs "Claude Code takes the prompt and shows its final text in a Herdr terminal" --needs "a click on the header's chat button turns Claude Code's pane into its conversation" --needs "the plugin's binding code answers Claude Code's terminal with the transcript Claude Code wrote, before and after /clear" check_parked_and_long_chat
 
 # card_shot <png>: a shot of the window once the card has been drawn for a moment (its caret blinks, so it never settles).
 card_shot() {
@@ -1107,18 +1172,6 @@ card_shot() {
   $H shot "$1" > /dev/null
   echo "shot: $(basename "$1")"
 }
-
-# --- The running pill. While the agent works a pill floats at the chat pane's bottom right, above the input card and
-# at the right edge of the conversation's column: a turning ring with no words; once the turn ends a check for five
-# seconds, and it fades. PILL_AREA is that corner of the 1440x900 window, where nothing else is drawn: the
-# pill changes at least PILL_PIXELS of it, and the corner without the pill differs from another such shot by at most
-# PILL_NOISE.
-PILL_AREA="175x170+1240+556"
-PILL_PIXELS=300
-PILL_NOISE=40
-# The Done pill is a bare check of about 20 pixels at the 5% tolerance: once it faded, a corner that holds the turn's own
-# lines differs from the Done shot by at least this many pixels while two shots in a row are the same.
-PILL_CHECK_PIXELS=10
 
 # pill_pixels <png> <png>: how many pixels of the pill's corner differ between two shots (5% colour tolerance).
 pill_pixels() {
@@ -1314,10 +1367,97 @@ reply_count_above() {
   [ "$(reply_count "$1")" -gt "$2" ]
 }
 
-# send_is_back: true once the accessibility tree holds a button named Send again and none named Stop.
-send_is_back() {
-  timeout 30 python3 /agents/atspi.py find "Send" 1 > /dev/null 2>&1 && ! timeout 30 python3 /agents/atspi.py find "Stop" 1 > /dev/null 2>&1
+# stop_button_drawn: true while the accessibility tree holds a button named Stop, or one named Stopping…, which the card
+# draws while a stop waits for the agent to leave work.
+stop_button_drawn() {
+  timeout 30 python3 /agents/atspi.py find "Stop" 1 > /dev/null 2>&1 || timeout 30 python3 /agents/atspi.py find "Stopping…" 1 > /dev/null 2>&1
 }
+
+# send_is_back: true once the accessibility tree holds a button named Send again and none named Stop or Stopping….
+send_is_back() {
+  timeout 30 python3 /agents/atspi.py find "Send" 1 > /dev/null 2>&1 && ! stop_button_drawn
+}
+
+pending_bubble_drawn() {
+  timeout 2 "$H" shot "$SHOTS/claude-chat-pending.png" > /dev/null && [ "$(tallest_bubble "$SHOTS/claude-chat-pending.png")" -ge "$TWO_LINE_BUBBLE" ]
+}
+
+# area_pixels <png> <png> <area>: how many pixels of the area differ between two shots (5% colour tolerance).
+area_pixels() {
+  local answer
+  answer=$(compare -metric AE -fuzz 5% "$1[$3]" "$2[$3]" null: 2>&1 || true)
+  echo "${answer%%[ .]*}"
+}
+
+# interrupts_above <transcript> <n>: true once the transcript records more than n interrupts.
+interrupts_above() {
+  [ "$(grep -c 'Request interrupted by user' "$1" || true)" -gt "$2" ]
+}
+
+# esc_interrupts <transcript>: with the agent working in the main conversation and nothing else for Esc to do (no menu,
+# no highlight, no sub-agent shown), Esc in the chat interrupts the turn as the card's Stop does: the transcript records
+# one more interrupt. The card's status line and the pill say "Esc interrupt" meanwhile (card-esc-hint.png). The field
+# gets the keyboard by a click, since pressing Stop through the tree took it to the button.
+esc_interrupts() {
+  local before
+  before=$(grep -c 'Request interrupted by user' "$1" || true)
+  at_chat 565 782
+  sleep 0.3
+  xdotool click 1
+  at_chat $((WINDOW_W / 2)) 300
+  sleep 0.5
+  xdotool type --delay 40 -- "$HELD_PROMPT"
+  xdotool key Return
+  if ! wait_for "the card to show Stop while the held turn works again" 90 card_button "Stop" 1; then
+    echo "the card never showed Stop for the second held turn" >&2
+    exit 1
+  fi
+  sleep 1.5
+  card_shot "$SHOTS/card-esc-hint.png"
+  xdotool key Escape
+  if ! wait_for "Claude Code's transcript to record the interrupt Esc made" 60 interrupts_above "$1" "$before"; then
+    echo "Esc in the chat did not interrupt the working agent: the transcript holds $(grep -c 'Request interrupted by user' "$1" || true) interrupts, as before it" >&2
+    exit 1
+  fi
+  echo "transcript: Esc in the chat interrupted the working agent, as Stop does ($before interrupts before it)"
+  wait_for "the card to show Send again after Esc" 30 send_is_back || echo "card: the tree did not show Send again within 30 s of the Esc (the transcript proves the interrupt)"
+}
+
+check_input_card() {
+# --- The input card, under the conversation. Everything goes through the keyboard and the accessibility tree, as a
+# person or a screen reader would: the field has the keyboard when the chat is shown, and Send and Stop are buttons the
+# tree names.
+echo "=== chat: the input card"
+TYPED_FIRST="Please read this first line,"
+TYPED_SECOND="and then this second line."
+HELD_PROMPT=$(node -p 'require("/agents/replies.json").held.prompt')
+PILL_PROMPT=$(node -p 'require("/agents/replies.json").pill.prompt')
+
+
+# --- The running pill. While the agent works a pill floats at the chat pane's bottom right, above the input card and
+# at the right edge of the conversation's column: a turning ring with no words; once the turn ends a check for five
+# seconds, and it fades. PILL_AREA is that corner of the 1440x900 window, where nothing else is drawn: the
+# pill changes at least PILL_PIXELS of it, and the corner without the pill differs from another such shot by at most
+# PILL_NOISE.
+PILL_AREA="175x170+1240+556"
+PILL_PIXELS=300
+PILL_NOISE=40
+# The Done pill is a bare check of about 20 pixels at the 5% tolerance: once it faded, a corner that holds the turn's own
+# lines differs from the Done shot by at least this many pixels while two shots in a row are the same.
+PILL_CHECK_PIXELS=10
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 # The clicks above took the keyboard away from the field. Turning the chat pane back into Claude Code's terminal and on
 # again opens a new chat pane, whose field has the keyboard, as it has whenever a chat pane opens.
@@ -1357,9 +1497,6 @@ xdotool key Return
 # transcript again, past the frozen reader.
 # A shot counts only when it ended before the deadline, so a slow shot cannot catch the bubble drawn from the transcript.
 PENDING_DEADLINE=$(( $(date +%s%N) / 1000000 + 2500 ))
-pending_bubble_drawn() {
-  timeout 2 "$H" shot "$SHOTS/claude-chat-pending.png" > /dev/null && [ "$(tallest_bubble "$SHOTS/claude-chat-pending.png")" -ge "$TWO_LINE_BUBBLE" ]
-}
 until pending_bubble_drawn && [ $(( $(date +%s%N) / 1000000 )) -lt "$PENDING_DEADLINE" ]; do
   if [ $(( $(date +%s%N) / 1000000 )) -ge "$PENDING_DEADLINE" ]; then
     release_follow "$CHAT_SESSION" || true
@@ -1432,10 +1569,11 @@ SWAP_IN_PIXELS=false
 if wait_for "the card to show Send again in place of Stop" 30 send_is_back; then
   echo "card: Send is back in place of Stop, found in the accessibility tree"
 else
-  # An empty tree (no Send and no Stop) says nothing about the card, so only a Stop that is still there fails here; the
-  # pixels of the button's place are compared with the shots below, once card-after-stop.png is taken.
-  if timeout 30 python3 /agents/atspi.py find "Stop" 1 > /dev/null 2>&1; then
-    echo "the card did not go back from Stop to Send after the turn was interrupted" >&2
+  # An empty tree (no Send, no Stop and no Stopping…) says nothing about the card, so only a Stop, or a Stopping… that a
+  # stop left drawn, fails here; the pixels of the button's place are compared with the shots below, once
+  # card-after-stop.png is taken.
+  if stop_button_drawn; then
+    echo "the card did not go back from Stop to Send after the turn was interrupted: its button is still drawn as Stop or Stopping…" >&2
     exit 1
   fi
   echo "card: the accessibility tree was empty, so the swap from Stop to Send is checked in the pixels of the button"
@@ -1453,12 +1591,6 @@ if [ "$NOTICE_BEFORE" -gt 0 ] || [ "$NOTICE_AFTER" -lt "$NOTICE_TEXT_ROWS" ]; th
 fi
 echo "chat: the interrupt is drawn as a notice $NOTICE_AFTER rows tall"
 card_shot "$SHOTS/card-after-stop.png"
-# area_pixels <png> <png> <area>: how many pixels of the area differ between two shots (5% colour tolerance).
-area_pixels() {
-  local answer
-  answer=$(compare -metric AE -fuzz 5% "$1[$3]" "$2[$3]" null: 2>&1 || true)
-  echo "${answer%%[ .]*}"
-}
 if [ "$SWAP_IN_PIXELS" = true ]; then
   SEND_LOOKS_IDLE=$(area_pixels "$SHOTS/card-idle.png" "$SHOTS/card-after-stop.png" "$BUTTON_AREA")
   STOP_GONE=$(area_pixels "$SHOTS/card-working.png" "$SHOTS/card-after-stop.png" "$BUTTON_AREA")
@@ -1469,49 +1601,11 @@ if [ "$SWAP_IN_PIXELS" = true ]; then
   echo "card: the button reads as Send again: $SEND_LOOKS_IDLE pixels differ from the idle card and $STOP_GONE from the card while the agent worked"
 fi
 
-# interrupts_above <transcript> <n>: true once the transcript records more than n interrupts.
-interrupts_above() {
-  [ "$(grep -c 'Request interrupted by user' "$1" || true)" -gt "$2" ]
-}
 
-# esc_interrupts <transcript>: with the agent working in the main conversation and nothing else for Esc to do (no menu,
-# no highlight, no sub-agent shown), Esc in the chat interrupts the turn as the card's Stop does: the transcript records
-# one more interrupt. The card's status line and the pill say "Esc interrupt" meanwhile (card-esc-hint.png). The field
-# gets the keyboard by a click, since pressing Stop through the tree took it to the button.
-esc_interrupts() {
-  local before
-  before=$(grep -c 'Request interrupted by user' "$1" || true)
-  at_chat 565 782
-  sleep 0.3
-  xdotool click 1
-  at_chat $((WINDOW_W / 2)) 300
-  sleep 0.5
-  xdotool type --delay 40 -- "$HELD_PROMPT"
-  xdotool key Return
-  if ! wait_for "the card to show Stop while the held turn works again" 90 card_button "Stop" 1; then
-    echo "the card never showed Stop for the second held turn" >&2
-    exit 1
-  fi
-  sleep 1.5
-  card_shot "$SHOTS/card-esc-hint.png"
-  xdotool key Escape
-  if ! wait_for "Claude Code's transcript to record the interrupt Esc made" 60 interrupts_above "$1" "$before"; then
-    echo "Esc in the chat did not interrupt the working agent: the transcript holds $(grep -c 'Request interrupted by user' "$1" || true) interrupts, as before it" >&2
-    exit 1
-  fi
-  echo "transcript: Esc in the chat interrupted the working agent, as Stop does ($before interrupts before it)"
-  wait_for "the card to show Send again after Esc" 30 send_is_back || echo "card: the tree did not show Send again within 30 s of the Esc (the transcript proves the interrupt)"
-}
 esc_interrupts "$SECOND"
-
-# --- The request card. The fake model answers the questions prompt with an AskUserQuestion call of two questions, the
-# first of which takes several options, and the single prompt with one question. While Claude Code waits, the chat
-# reads its dialog off its screen and draws it in the input card's place, and every answer goes through the card's own
-# keys: on the first question 1 and 3 tick and Enter sends the ticks, on the second 2 chooses, on the review 1 submits;
-# on the single question (in the dark theme, below) the digit after the last option opens the field for the person's
-# own words. Claude Code's screen moving on after each key, and its transcript's answer, prove the keys came from the chat.
-QUESTIONS_PROMPT=$(node -p 'require("/agents/replies.json").requests.find(r => r.name === "questions").prompt')
-SINGLE_PROMPT=$(node -p 'require("/agents/replies.json").requests.find(r => r.name === "single").prompt')
+  return 0
+}
+unit "the input card sends a two-line message, shows the pending bubble, stops a held turn and shows the running pill" --needs "the plugin's binding code answers Claude Code's terminal with the transcript Claude Code wrote, before and after /clear" check_input_card
 
 # chat_sends <text>: types the text into the chat's input card and sends it with Return.
 chat_sends() {
@@ -1601,6 +1695,16 @@ press_card_button() {
   fi
 }
 
+check_shell_mark() {
+# --- The request card. The fake model answers the questions prompt with an AskUserQuestion call of two questions, the
+# first of which takes several options, and the single prompt with one question. While Claude Code waits, the chat
+# reads its dialog off its screen and draws it in the input card's place, and every answer goes through the card's own
+# keys: on the first question 1 and 3 tick and Enter sends the ticks, on the second 2 chooses, on the review 1 submits;
+# on the single question (in the dark theme, below) the digit after the last option opens the field for the person's
+# own words. Claude Code's screen moving on after each key, and its transcript's answer, prove the keys came from the chat.
+QUESTIONS_PROMPT=$(node -p 'require("/agents/replies.json").requests.find(r => r.name === "questions").prompt')
+SINGLE_PROMPT=$(node -p 'require("/agents/replies.json").requests.find(r => r.name === "single").prompt')
+
 # A draft that starts with ! is a shell command: the card's status line carries a red "! Shell command" mark while it does.
 # With the mark, the line differs in at least SHELL_PIXELS pixels from the card just before the ! was typed.
 STATUS_LINE="300x24+389+741"
@@ -1618,6 +1722,9 @@ fi
 echo "card: a typed ! marks a shell command, $SHELL_ON pixels of the status line"
 xdotool key BackSpace
 sleep 1
+  return 0
+}
+unit "a draft that starts with ! is marked as a shell command in the card" --needs "the input card sends a two-line message, shows the pending bubble, stops a held turn and shows the running pill" check_shell_mark
 
 # --- Unsent text in the terminal's prompt. `hc send` waits for a person's unfinished draft (60 s after the last key) while
 # Herdr stops a mod's call at 30 s, so a message sent over a draft typed in the window used to be lost after 30 s. The
@@ -1647,7 +1754,7 @@ NOTICE_WITHIN=5
 # without the box (see prompt_box).
 prompt_reading() {
   hc read "$1" | REPO_ROOT=/repo node --experimental-strip-types --disable-warning=ExperimentalWarning -e '
-    import(process.env.REPO_ROOT + "/plugins/agents/src/adapters/claude-code/prompt.ts").then(({ readClaudeCodePrompt }) => {
+    import(process.env.REPO_ROOT + "/src/agents/claude-code/src/prompt.ts").then(({ readClaudeCodePrompt }) => {
       const { box, ...reading } = readClaudeCodePrompt(require("fs").readFileSync(0, "utf8"));
       console.log(JSON.stringify(reading));
     });
@@ -1658,7 +1765,7 @@ prompt_reading() {
 # reading cannot tell.
 prompt_box() {
   hc read "$1" | REPO_ROOT=/repo node --experimental-strip-types --disable-warning=ExperimentalWarning -e '
-    import(process.env.REPO_ROOT + "/plugins/agents/src/adapters/claude-code/prompt.ts").then(({ readClaudeCodePrompt }) => {
+    import(process.env.REPO_ROOT + "/src/agents/claude-code/src/prompt.ts").then(({ readClaudeCodePrompt }) => {
       const reading = readClaudeCodePrompt(require("fs").readFileSync(0, "utf8"));
       console.log(JSON.stringify(reading.kind === "unknown" ? null : reading.box));
     });
@@ -1807,7 +1914,7 @@ for round in 1 2 3 4 5; do
   [ "$PASTE_MS" -gt "$DRAWN_MAX_MS" ] && DRAWN_MAX_MS=$PASTE_MS
 done
 POLL_BOUND_MS=$(REPO_ROOT=/repo node --experimental-strip-types --disable-warning=ExperimentalWarning -e '
-  import(process.env.REPO_ROOT + "/plugins/agents/src/chat-view/composer.ts").then(({ PROMPT_POLL_READS, PROMPT_POLL_MS }) => console.log(PROMPT_POLL_READS * PROMPT_POLL_MS));
+  import(process.env.REPO_ROOT + "/src/plugins/agents/src/ui/composer/store.ts").then(({ PROMPT_POLL_READS, PROMPT_POLL_MS }) => console.log(PROMPT_POLL_READS * PROMPT_POLL_MS));
 ')
 echo "terminal: the slowest draw after a key was $DRAWN_MAX_MS ms; the composer waits up to $POLL_BOUND_MS ms for it"
 if [ $((DRAWN_MAX_MS * 2)) -gt "$POLL_BOUND_MS" ]; then
@@ -1885,30 +1992,8 @@ wait_for "Claude Code's prompt to be free after Send anyway over an empty last l
 # message that holds the draft, and no copy with "Sending…" under it follows the reply.
 settled_shot "$SHOTS/claude-chat-sent-over.png"
 echo "shot: claude-chat-sent-over.png ($(( ($(now_ms) - PRESSED_AT) / 1000 )) s after Send anyway, under the 30 s a message that never lands stays drawn)"
+  return 0
 }
-
-# --- Attaching a file. The "Attach files" button is pressed (by its name in the accessibility tree, else clicked where the
-# shots place it) and opens Herdr's own file picker, which
-# asks the desktop's FileChooser portal. The container has no desktop, so a small stand-in takes the portal's place on the
-# session bus at that moment and answers the picker with the one file (an image) the harness made; everything on this
-# side of the portal is the app's and the plugin's own code. The chip is checked in a shot by the pixels it adds to the
-# card, the file goes with typed text, and the transcript shows what Claude Code received.
-echo "=== chat: attaching a file"
-ATTACH_DIR=/tmp/attach
-ATTACH_NAME=photo.png
-ATTACH_FILE=$ATTACH_DIR/$ATTACH_NAME
-ATTACH_TEXT="Here is the picture."
-# The lower part of the card as the shots of a 1440x900 window place it: with no chip it holds the status line and the
-# field's first row; a chip, which sits above the field, pushes both of them up and covers the place they were in.
-CHIP_AREA="271x65+389+735"
-# A chip changes at least this many pixels of that area, and an empty card as it was changes at most MARK_NOISE.
-CHIP_PIXELS=400
-MARK_NOISE=100
-# The centre of the Attach button, the first of the card's bottom row, with one row in the field and no chip.
-ATTACH_X=405
-ATTACH_Y=817
-rm -rf "$ATTACH_DIR"; mkdir -p "$ATTACH_DIR"
-convert -size 200x120 xc:'#dd3333' -fill '#3366cc' -draw 'rectangle 100,0 199,119' "$ATTACH_FILE"
 
 # area_differs <png> <png>: how many pixels of the card's lower part differ between two shots (5% colour tolerance).
 area_differs() {
@@ -1939,6 +2024,62 @@ attached_user_entry() {
     console.log(JSON.stringify(found));
   ' "$1" "$2" "$3"
 }
+
+# picker_requests: how many file chooser requests the stand-in has logged so far.
+picker_requests() {
+  grep -c '^OpenFile' /tmp/portal.log || true
+}
+
+# picker_asked_again <n>: true once the stand-in has logged more than n file chooser requests.
+picker_asked_again() {
+  [ "$(picker_requests)" -gt "$1" ]
+}
+
+# attach_through_card <png>: presses the Attach button (by name in the tree, else by a click), waits for the picker's
+# request to the portal and for the chip, and takes the shot; the chip must change at least CHIP_PIXELS of the card.
+attach_through_card() {
+  local asked
+  asked=$(picker_requests)
+  press_card_button "attach" "Attach files" "$ATTACH_X" "$ATTACH_Y"
+  wait_for "the picker to ask the portal for a file chooser" 30 picker_asked_again "$asked" || { echo "the picker never asked the portal to open a file chooser; the stand-in logged:" >&2; cat /tmp/portal.log >&2; exit 1; }
+  echo "portal: $(grep '^OpenFile' /tmp/portal.log | tail -n 1)"
+  sleep 3
+  at_chat $((WINDOW_W / 2)) 300
+  card_shot "$1"
+  CHIP_DRAWN=$(area_differs "$SHOTS/card-before-attach.png" "$1")
+  if [ "$CHIP_DRAWN" -lt "$CHIP_PIXELS" ]; then
+    echo "the chip is not drawn: only $CHIP_DRAWN pixels of the card's lower part differ from the card without it, and a chip changes at least $CHIP_PIXELS" >&2
+    exit 1
+  fi
+  echo "card: the chip changes $CHIP_DRAWN pixels of the card's lower part"
+}
+
+check_attach() {
+# --- Attaching a file. The "Attach files" button is pressed (by its name in the accessibility tree, else clicked where the
+# shots place it) and opens Herdr's own file picker, which
+# asks the desktop's FileChooser portal. The container has no desktop, so a small stand-in takes the portal's place on the
+# session bus at that moment and answers the picker with the one file (an image) the harness made; everything on this
+# side of the portal is the app's and the plugin's own code. The chip is checked in a shot by the pixels it adds to the
+# card, the file goes with typed text, and the transcript shows what Claude Code received.
+echo "=== chat: attaching a file"
+ATTACH_DIR=/tmp/attach
+ATTACH_NAME=photo.png
+ATTACH_FILE=$ATTACH_DIR/$ATTACH_NAME
+ATTACH_TEXT="Here is the picture."
+# The lower part of the card as the shots of a 1440x900 window place it: with no chip it holds the status line and the
+# field's first row; a chip, which sits above the field, pushes both of them up and covers the place they were in.
+CHIP_AREA="271x65+389+735"
+# A chip changes at least this many pixels of that area, and an empty card as it was changes at most MARK_NOISE.
+CHIP_PIXELS=400
+MARK_NOISE=100
+# The centre of the Attach button, the first of the card's bottom row, with one row in the field and no chip.
+ATTACH_X=405
+ATTACH_Y=817
+rm -rf "$ATTACH_DIR"; mkdir -p "$ATTACH_DIR"
+convert -size 200x120 xc:'#dd3333' -fill '#3366cc' -draw 'rectangle 100,0 199,119' "$ATTACH_FILE"
+
+
+
 
 cat > /tmp/portal.py <<'PORTAL'
 """A stand-in for the desktop's FileChooser portal: answers OpenFile with the files named on its command line."""
@@ -2002,34 +2143,8 @@ python3 /tmp/portal.py "$ATTACH_FILE" > /tmp/portal.log 2>&1 &
 PORTAL_PID=$!
 wait_for "the portal stand-in on the session bus" 20 portal_is_up
 
-# picker_requests: how many file chooser requests the stand-in has logged so far.
-picker_requests() {
-  grep -c '^OpenFile' /tmp/portal.log || true
-}
 
-# picker_asked_again <n>: true once the stand-in has logged more than n file chooser requests.
-picker_asked_again() {
-  [ "$(picker_requests)" -gt "$1" ]
-}
 
-# attach_through_card <png>: presses the Attach button (by name in the tree, else by a click), waits for the picker's
-# request to the portal and for the chip, and takes the shot; the chip must change at least CHIP_PIXELS of the card.
-attach_through_card() {
-  local asked
-  asked=$(picker_requests)
-  press_card_button "attach" "Attach files" "$ATTACH_X" "$ATTACH_Y"
-  wait_for "the picker to ask the portal for a file chooser" 30 picker_asked_again "$asked" || { echo "the picker never asked the portal to open a file chooser; the stand-in logged:" >&2; cat /tmp/portal.log >&2; exit 1; }
-  echo "portal: $(grep '^OpenFile' /tmp/portal.log | tail -n 1)"
-  sleep 3
-  at_chat $((WINDOW_W / 2)) 300
-  card_shot "$1"
-  CHIP_DRAWN=$(area_differs "$SHOTS/card-before-attach.png" "$1")
-  if [ "$CHIP_DRAWN" -lt "$CHIP_PIXELS" ]; then
-    echo "the chip is not drawn: only $CHIP_DRAWN pixels of the card's lower part differ from the card without it, and a chip changes at least $CHIP_PIXELS" >&2
-    exit 1
-  fi
-  echo "card: the chip changes $CHIP_DRAWN pixels of the card's lower part"
-}
 attach_through_card "$SHOTS/card-attached.png"
 
 # The chip's × removes it: pressed by the name "Remove photo.png" in the tree, else clicked where the shots place it (the
@@ -2097,10 +2212,14 @@ if [ "$CHIP_LEFT" -gt "$MARK_NOISE" ]; then
 fi
 echo "card: the chip is gone after the send"
 kill "$PORTAL_PID" 2>/dev/null || true
+  return 0
+}
+unit "attaching a file through the picker sends it with typed text" --needs "Claude Code takes the prompt and shows its final text in a Herdr terminal" --needs "the plugin's binding code answers Claude Code's terminal with the transcript Claude Code wrote, before and after /clear" --needs "a draft that starts with ! is marked as a shell command in the card" check_attach
 
-prompt_text_scenario
-# The request card runs once the status-line checks above are done: its turn leaves the agent Done, not Idle.
-request_card_scenario
+unit "the card sends over text in the terminal's prompt with Send anyway" --needs "attaching a file through the picker sends it with typed text" prompt_text_scenario
+
+unit "the request card answers questions, a permission and a plan through the keyboard" --needs "a draft that starts with ! is marked as a shell command in the card" --needs "the plugin's binding code answers Claude Code's terminal with the transcript Claude Code wrote, before and after /clear" --needs "Claude Code takes the prompt and shows its final text in a Herdr terminal" --needs "the card sends over text in the terminal's prompt with Send anyway" request_card_scenario
+
 
 # --- Steering and queueing while the agent works. A held turn (the fake server answers its prompt with a `sleep 600` tool
 # call) keeps Claude Code working. A message typed and sent with Ctrl+Return is queued by the chat: the card lists it with
@@ -2129,7 +2248,7 @@ record_kind() {
 # one list per turn, as JSON: "person: <text>" for each person's item and the item's kind for any other.
 drawn_turns() {
   REPO_ROOT=/repo node --experimental-strip-types --disable-warning=ExperimentalWarning -e '
-    import(process.env.REPO_ROOT + "/plugins/agents/src/adapters/claude-code/transcript.ts").then(({ ClaudeCodeConversation }) => {
+    import(process.env.REPO_ROOT + "/src/agents/claude-code/src/transcript.ts").then(({ ClaudeCodeConversation }) => {
       const lines = [];
       let start = 0;
       for (const text of require("fs").readFileSync(process.argv[1], "utf8").split("\n").slice(0, -1)) {
@@ -2287,27 +2406,9 @@ sleep 5
 user_message_count_is "$SECOND" "$AWAY_TEXT" 1 || { echo "the queued message was sent more than once; the transcript's user lines were: $(user_texts "$SECOND")" >&2; exit 1; }
 echo "transcript: the queued message was sent once"
 wait_for "Claude Code's prompt to be free after the second queue was sent" 120 prompt_is "$CLAUDE_T" '{"kind":"empty"}' || { echo "the prompt of $CLAUDE_T is not free after the second queue was sent: $(prompt_reading "$CLAUDE_T")" >&2; exit 1; }
+  return 0
 }
-queue_scenario
-
-# --- The tool views. A second Claude Code, in a tab of its own, runs the edit prompt: a Write that makes
-# /work/notes.txt, a Read of it, an Edit of one line in it and a command that waits 15 s before it prints the file and
-# its folder. Its chat pane is shot while the command runs (the turn's groups are open then), once the turn is done (the
-# changes open below the closed "Worked for" row) and with that row and both of its groups opened. The window is made
-# 100 px taller for these shots, so the opened turn fits in the chat without scrolling and each click lands where the
-# rows were before it.
-echo "=== chat: the tool views of an edit turn"
-EDIT_PROMPT=$(node -p 'require("/agents/replies.json").edit.prompt')
-EDIT_DONE=$(node -p 'require("/agents/replies.json").edit.final')
-TALL_H=$((WINDOW_H + 100))
-# From the Worked row's first line of ink: the centre of the first group's header in its fold (a Worked row 28 px tall).
-FIRST_GROUP_BELOW=30
-# How many pixels of the chat an opened row changes at the least.
-OPENED_PIXELS=1000
-# The column band of a group's fold mark (the chevron before "1 tool"), and half the mark's height.
-FOLD_MARK_X=378
-FOLD_MARK_W=7
-FOLD_MARK_HALF=6
+unit "the card queues and steers messages while the agent works" --needs "the plugin's binding code answers Claude Code's terminal with the transcript Claude Code wrote, before and after /clear" --needs "the input card sends a two-line message, shows the pending bubble, stops a held turn and shows the running pill" --needs "Claude Code takes the prompt and shows its final text in a Herdr terminal" --needs "the request card answers questions, a permission and a plan through the keyboard" queue_scenario
 
 # fold_marks_y <png> <from y>: the centre y of each run of inked rows in the fold marks' column band, from that y down
 # the chat's rows: the group headers' chevrons, in order, and below them the change rows' marks.
@@ -2379,6 +2480,84 @@ open_and_check() {
   echo "chat: the click at $2,$3 opened $4 ($changed pixels changed)"
 }
 
+# first_white <png> <crop> <x|y>: where the first pixel of at least 250 grey lies along a one-pixel line of the image.
+first_white() {
+  convert "$1" -alpha off -crop "$2" +repage -colorspace gray -depth 8 txt:- 2> /dev/null |
+    awk -F'[ ,:()]+' -v along="$3" 'NR > 1 && $3 >= 250 { print (along == "x" ? $1 : $2); exit }'
+}
+
+# look_saved_as <value>: true when the app's settings.json keeps that conversation look for the Workspaces layout.
+look_saved_as() {
+  node -e '
+    const settings = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    process.exit(settings.layouts?.Workspaces?.conversation_look === process.argv[2] ? 0 : 1);
+  ' "$HERDR_APP_HOME/settings.json" "$1"
+}
+
+choose_in_look() {
+  local what=$1 x=$2 y=$3 name=$4 top left
+  shift 4
+  app_do app.settings '{"section":"look"}' > /dev/null
+  wait_for "Settings > Look to open" 10 status_is 'JSON.stringify(s.overlays).includes("frame-settings")'
+  sleep 1
+  $H shot "$SHOTS/$name.png" > /dev/null
+  echo "shot: $name.png"
+  top=$(first_white "$SHOTS/$name.png" "1x$TALL_H+$((WINDOW_W / 2))+0" y)
+  if [ -n "$top" ]; then
+    left=$(first_white "$SHOTS/$name.png" "${WINDOW_W}x1+0+$((top + 20))" x)
+    SETTINGS_TOP=$top
+    SETTINGS_LEFT=$left
+  else
+    [ -n "$SETTINGS_TOP" ] || { echo "no Settings dialog in $name.png" >&2; exit 1; }
+    top=$SETTINGS_TOP
+    left=$SETTINGS_LEFT
+  fi
+  at_chat $((left + x)) $((top + y))
+  xdotool click 1
+  wait_for "$what kept in settings.json" 10 "$@" || {
+    echo "the click at $((left + x)),$((top + y)) in Settings > Look did not choose $what" >&2
+    exit 1
+  }
+  sleep 0.5
+  $H shot "$SHOTS/$name-chosen.png" > /dev/null
+  echo "shot: $name-chosen.png"
+  app_do overlay.close > /dev/null
+  status_is 's.overlays.length === 0' || { sleep 1; xdotool key Escape; }
+  wait_for "Settings to close" 10 status_is 's.overlays.length === 0'
+  at_chat $((WINDOW_W - 30)) $((TALL_H / 2))
+}
+
+# choose_conversation_look <value> <x> <y> <shot name>: chooses the conversation look in Settings > Look.
+choose_conversation_look() {
+  choose_in_look "the $1 look" "$2" "$3" "$4" look_saved_as "$1"
+}
+
+check_tool_views() {
+# --- The tool views. A second Claude Code, in a tab of its own, runs the edit prompt: a Write that makes
+# /work/notes.txt, a Read of it, an Edit of one line in it and a command that waits 15 s before it prints the file and
+# its folder. Its chat pane is shot while the command runs (the turn's groups are open then), once the turn is done (the
+# changes open below the closed "Worked for" row) and with that row and both of its groups opened. The window is made
+# 100 px taller for these shots, so the opened turn fits in the chat without scrolling and each click lands where the
+# rows were before it.
+echo "=== chat: the tool views of an edit turn"
+EDIT_PROMPT=$(node -p 'require("/agents/replies.json").edit.prompt')
+EDIT_DONE=$(node -p 'require("/agents/replies.json").edit.final')
+TALL_H=$((WINDOW_H + 100))
+# From the Worked row's first line of ink: the centre of the first group's header in its fold (a Worked row 28 px tall).
+FIRST_GROUP_BELOW=30
+# How many pixels of the chat an opened row changes at the least.
+OPENED_PIXELS=1000
+# The column band of a group's fold mark (the chevron before "1 tool"), and half the mark's height.
+FOLD_MARK_X=378
+FOLD_MARK_W=7
+FOLD_MARK_HALF=6
+
+
+
+
+
+
+
 xdotool windowsize "$WINDOW" "$WINDOW_W" "$TALL_H"
 MADE=$(app_do tab.new "{\"name\":\"edit\",\"argv\":[\"bash\",\"-c\",\"exec /tmp/in-work ${COMMAND[claude]}\"]}")
 EDIT_T=$(echo "$MADE" | terminal_of)
@@ -2427,19 +2606,7 @@ open_and_check tool-views-open 560 "$COMMAND_GROUP_Y" "the command's group"
 LOOK_CARDS_AT="800 247"
 LOOK_TERMINAL_AT="730 247"
 
-# first_white <png> <crop> <x|y>: where the first pixel of at least 250 grey lies along a one-pixel line of the image.
-first_white() {
-  convert "$1" -alpha off -crop "$2" +repage -colorspace gray -depth 8 txt:- 2> /dev/null |
-    awk -F'[ ,:()]+' -v along="$3" 'NR > 1 && $3 >= 250 { print (along == "x" ? $1 : $2); exit }'
-}
 
-# look_saved_as <value>: true when the app's settings.json keeps that conversation look for the Workspaces layout.
-look_saved_as() {
-  node -e '
-    const settings = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-    process.exit(settings.layouts?.Workspaces?.conversation_look === process.argv[2] ? 0 : 1);
-  ' "$HERDR_APP_HOME/settings.json" "$1"
-}
 
 # choose_in_look <description> <x> <y> <shot name> <check...>: opens Settings > Look, shoots it, clicks the button at the
 # offset from the dialog's corner, waits until the check holds (the choice kept in settings.json), shoots the dialog
@@ -2447,43 +2614,7 @@ look_saved_as() {
 # corner found once is kept for the dark one: the dialog has the same place and size in both.
 SETTINGS_TOP=""
 SETTINGS_LEFT=""
-choose_in_look() {
-  local what=$1 x=$2 y=$3 name=$4 top left
-  shift 4
-  app_do app.settings '{"section":"look"}' > /dev/null
-  wait_for "Settings > Look to open" 10 status_is 'JSON.stringify(s.overlays).includes("frame-settings")'
-  sleep 1
-  $H shot "$SHOTS/$name.png" > /dev/null
-  echo "shot: $name.png"
-  top=$(first_white "$SHOTS/$name.png" "1x$TALL_H+$((WINDOW_W / 2))+0" y)
-  if [ -n "$top" ]; then
-    left=$(first_white "$SHOTS/$name.png" "${WINDOW_W}x1+0+$((top + 20))" x)
-    SETTINGS_TOP=$top
-    SETTINGS_LEFT=$left
-  else
-    [ -n "$SETTINGS_TOP" ] || { echo "no Settings dialog in $name.png" >&2; exit 1; }
-    top=$SETTINGS_TOP
-    left=$SETTINGS_LEFT
-  fi
-  at_chat $((left + x)) $((top + y))
-  xdotool click 1
-  wait_for "$what kept in settings.json" 10 "$@" || {
-    echo "the click at $((left + x)),$((top + y)) in Settings > Look did not choose $what" >&2
-    exit 1
-  }
-  sleep 0.5
-  $H shot "$SHOTS/$name-chosen.png" > /dev/null
-  echo "shot: $name-chosen.png"
-  app_do overlay.close > /dev/null
-  status_is 's.overlays.length === 0' || { sleep 1; xdotool key Escape; }
-  wait_for "Settings to close" 10 status_is 's.overlays.length === 0'
-  at_chat $((WINDOW_W - 30)) $((TALL_H / 2))
-}
 
-# choose_conversation_look <value> <x> <y> <shot name>: chooses the conversation look in Settings > Look.
-choose_conversation_look() {
-  choose_in_look "the $1 look" "$2" "$3" "$4" look_saved_as "$1"
-}
 # shellcheck disable=SC2086
 choose_conversation_look cards $LOOK_CARDS_AT settings-look
 sleep 1
@@ -2516,24 +2647,9 @@ if [ "$BACK_CHANGED" -ge "$OPENED_PIXELS" ]; then
   exit 1
 fi
 echo "chat: the terminal's look came back ($BACK_CHANGED pixels differ from before the switch)"
-
-# --- The chat's width, chosen the way a person chooses it: Settings > Look shows it as the layout's second option, under
-# the conversation look. Small, Medium and Full are each chosen there, kept in settings.json, and must move the column's
-# left edge at once: further right at Small, further left at Full than at Medium. Then the same three in the dark theme,
-# chosen through Settings > Look > Appearance, and back to the light theme and Medium. The dialog's corner is read once,
-# in the light theme, whose dialog is white; the buttons sit at offsets from it (Herdr 0.1.21). The width's row follows
-# the height of the option's description, so it is found by clicking down a short range of rows, away from every other
-# control, until the choice shows; the Appearance row is found from the pixels (see find_appearance).
-echo "=== chat: width"
-WIDTH_ROW_TRIES="327 319 335 311 343 303 351 359"
-# Where Appearance was found: the wheel notches that bring it into the dialog's view and its row there (see
-# find_appearance), measured once in the light dialog and reused in the dark one, whose layout is the same.
-APPEARANCE_NOTCHES=""
-APPEARANCE_ROW=""
-# A spot of the dialog's own background, left under its sections, that turns dark with the theme.
-DIALOG_BACK_AT="100 450"
-DIALOG_TOP=""
-DIALOG_LEFT=""
+  return 0
+}
+unit "the tool views of an edit turn open, with diffs" check_tool_views
 
 # width_saved_as <value>: true when the app's settings.json keeps that chat width for the Workspaces layout.
 width_saved_as() {
@@ -2691,11 +2807,6 @@ subagents_view_saved_as() {
   ' "$HERDR_APP_HOME/settings.json" "$1"
 }
 
-# Settings > Look with the dialog at its top: each option the layout declares is a row about 84 px tall, the first one's
-# buttons 247 px below the dialog's top (Herdr 0.1.21).
-LOOK_OPTION_ROW=247
-LOOK_OPTION_STEP=84
-
 # look_option_index <id>: the place of that option among the installed Workspaces layout's options, counted from 0.
 look_option_index() {
   node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).options ?? {}).indexOf(process.argv[2]))' "$HERDR_APP_HOME/layouts/Workspaces.json" "$1"
@@ -2729,6 +2840,46 @@ width_shot() {
   settled_shot "$SHOTS/$1.png"
   echo "shot: $1.png"
 }
+
+check_width() {
+# --- The chat's width, chosen the way a person chooses it: Settings > Look shows it as the layout's second option, under
+# the conversation look. Small, Medium and Full are each chosen there, kept in settings.json, and must move the column's
+# left edge at once: further right at Small, further left at Full than at Medium. Then the same three in the dark theme,
+# chosen through Settings > Look > Appearance, and back to the light theme and Medium. The dialog's corner is read once,
+# in the light theme, whose dialog is white; the buttons sit at offsets from it (Herdr 0.1.21). The width's row follows
+# the height of the option's description, so it is found by clicking down a short range of rows, away from every other
+# control, until the choice shows; the Appearance row is found from the pixels (see find_appearance).
+echo "=== chat: width"
+WIDTH_ROW_TRIES="327 319 335 311 343 303 351 359"
+# Where Appearance was found: the wheel notches that bring it into the dialog's view and its row there (see
+# find_appearance), measured once in the light dialog and reused in the dark one, whose layout is the same.
+APPEARANCE_NOTCHES=""
+APPEARANCE_ROW=""
+# A spot of the dialog's own background, left under its sections, that turns dark with the theme.
+DIALOG_BACK_AT="100 450"
+DIALOG_TOP=""
+DIALOG_LEFT=""
+
+
+
+
+
+
+
+
+
+
+
+
+
+# Settings > Look with the dialog at its top: each option the layout declares is a row about 84 px tall, the first one's
+# buttons 247 px below the dialog's top (Herdr 0.1.21).
+LOOK_OPTION_ROW=247
+LOOK_OPTION_STEP=84
+
+
+
+
 
 width_shot chat-width-medium
 choose_chat_width small settings-width-small
@@ -2769,8 +2920,18 @@ settled_shot "$SHOTS/shell-dark-cards.png"
 echo "shot: shell-dark-cards.png"
 # shellcheck disable=SC2086
 choose_conversation_look terminal $LOOK_TERMINAL_AT settings-look-shell-dark-again
+  return 0
+}
+unit "the chat's width and look chosen in Settings move the column" --needs "the tool views of an edit turn open, with diffs" check_width
+
+check_header_buttons_dark() {
 echo "=== chat: the chat button in the pane headers, dark"
 pane_header_round dark
+  return 0
+}
+unit "the chat button in the pane headers, in the dark theme, is shared, drawn, clickable and absent on a plain shell" --needs "Claude Code takes the prompt and shows its final text in a Herdr terminal" --needs "the chat button in the pane headers, in the light theme, is shared, drawn, clickable and absent on a plain shell" check_header_buttons_dark
+
+check_width_restored() {
 app_do tab.select "{\"id\":\"$EDIT_TAB\"}" > /dev/null
 wait_for "the edit turn's tab" 10 status_is "s.tab === \"$EDIT_TAB\""
 choose_appearance Light settings-appearance-light
@@ -2778,27 +2939,9 @@ width_shot chat-width-medium-light-again
 toggle_off "$EDIT_T" "$EDIT_TAB" "$EDIT_CHAT_PANE"
 xdotool windowsize "$WINDOW" "$WINDOW_W" "$WINDOW_H"
 app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
-
-# --- The sub-agents. A third Claude Code, in a tab of its own with its chat on, runs the sub-agents prompt: three
-# sub-agents at once, a quick one and one whose command sleeps ten seconds, both waited for, and one that sleeps
-# sixty seconds in the background, so it outlasts the parent's first turn. While the slow one runs, the chat draws its row with the command it runs
-# ("└ ● Bash sleep 10"), which the chat can only know once the reader helper lists the sub-agents' files, names it and
-# follows its own transcript: shot in the terminal's look (card-subagents-slow.png); the cards look, chosen in Settings >
-# Look, is shot while the background one runs (card-subagents-slow-cards.png). The chat must draw a row for each sub-agent and the list
-# under the card (asked of the accessibility tree by the names the chat gives them), and the plugin's own reader must
-# find them in the transcript (subagent-check.mjs). A click on the background sub-agent's entry in the list must show
-# its conversation ("Back to main" and "Open in pane" in its header), and Esc must show the main conversation again.
-# The list is also chosen from the keyboard (card-subagents-highlight.png: ↑ in the empty field highlights the last
-# sub-agent, Enter opens it), and the card's status line counts the sub-agents that run (card-subagents-slow.png,
-# card-subagents-main.png). Then Open in pane must put a second chat pane in the tab, and once every sub-agent ended, Esc after pane.focus of the
-# first chat pane must show the main conversation there again. Shots: the main conversation with the list
-# (card-subagents-main.png), the sub-agent's view (card-subagent-view.png), back on main (card-subagents-back.png), the
-# pane beside (card-subagent-pane.png) and the rows once every sub-agent ended, in both looks
-# (card-subagents-done.png, card-subagents-done-cards.png).
-echo "=== chat: the sub-agents of a turn"
-SUB_PROMPT=$(node -p 'require("/agents/replies.json").subagents.prompt')
-SUB_DONE=$(node -p 'require("/agents/replies.json").subagents.final')
-BACKGROUND_TASK="Wait in the background"
+  return 0
+}
+unit "the light theme, Medium width and the window's size are back after the dark header check" --needs "the tool views of an edit turn open, with diffs" --needs "Claude Code takes the prompt and shows its final text in a Herdr terminal" --needs "the chat's width and look chosen in Settings move the column" check_width_restored
 
 # sub_transcript: the parent's transcript that holds the sub-agents prompt; empty while none does.
 sub_transcript() {
@@ -2842,10 +2985,6 @@ first_pane_differs() {
   answer=$(compare -metric AE -fuzz 3% "$1[560x770+285+85]" "$2[560x770+285+85]" null: 2>&1 || true)
   echo "${answer%%[ .]*}"
 }
-# The least change of the first pane that counts as the main conversation taking a sub-agent's place: once every
-# sub-agent ended only the field's caret moves there (some dozens of pixels), and the two views differ in their header,
-# rows and list (a running and an ended view of the same sub-agent already differ by about 2000).
-ESC_PIXELS=3000
 
 # one_chat_pane: true once the sub-agents tab holds one chat pane.
 one_chat_pane() {
@@ -2876,6 +3015,44 @@ sub_agents_fail() {
   hc read "$SUB_T" | grep -v '^[[:space:]]*$' | tail -40 >&2
   exit 1
 }
+
+check_sub_agents() {
+# --- The sub-agents. A third Claude Code, in a tab of its own with its chat on, runs the sub-agents prompt: three
+# sub-agents at once, a quick one and one whose command sleeps ten seconds, both waited for, and one that sleeps
+# sixty seconds in the background, so it outlasts the parent's first turn. While the slow one runs, the chat draws its row with the command it runs
+# ("└ ● Bash sleep 10"), which the chat can only know once the reader helper lists the sub-agents' files, names it and
+# follows its own transcript: shot in the terminal's look (card-subagents-slow.png); the cards look, chosen in Settings >
+# Look, is shot while the background one runs (card-subagents-slow-cards.png). The chat must draw a row for each sub-agent and the list
+# under the card (asked of the accessibility tree by the names the chat gives them), and the plugin's own reader must
+# find them in the transcript (subagent-check.mjs). A click on the background sub-agent's entry in the list must show
+# its conversation ("Back to main" and "Open in pane" in its header), and Esc must show the main conversation again.
+# The list is also chosen from the keyboard (card-subagents-highlight.png: ↑ in the empty field highlights the last
+# sub-agent, Enter opens it), and the card's status line counts the sub-agents that run (card-subagents-slow.png,
+# card-subagents-main.png). Then Open in pane must put a second chat pane in the tab, and once every sub-agent ended, Esc after pane.focus of the
+# first chat pane must show the main conversation there again. Shots: the main conversation with the list
+# (card-subagents-main.png), the sub-agent's view (card-subagent-view.png), back on main (card-subagents-back.png), the
+# pane beside (card-subagent-pane.png) and the rows once every sub-agent ended, in both looks
+# (card-subagents-done.png, card-subagents-done-cards.png).
+echo "=== chat: the sub-agents of a turn"
+SUB_PROMPT=$(node -p 'require("/agents/replies.json").subagents.prompt')
+SUB_DONE=$(node -p 'require("/agents/replies.json").subagents.final')
+BACKGROUND_TASK="Wait in the background"
+
+
+
+
+
+
+
+
+# The least change of the first pane that counts as the main conversation taking a sub-agent's place: once every
+# sub-agent ended only the field's caret moves there (some dozens of pixels), and the two views differ in their header,
+# rows and list (a running and an ended view of the same sub-agent already differ by about 2000).
+ESC_PIXELS=3000
+
+
+
+
 
 # Claude Code 2.1.351 starts in auto mode, whose check of each sub-agent runs on Anthropic's servers and cannot pass
 # through the fake server ("Auto mode can't check actions in this session"); in accept-edits mode sub-agents run
@@ -3034,6 +3211,11 @@ card_shot "$SHOTS/card-subagents-done-cards.png"
 choose_conversation_look terminal $LOOK_TERMINAL_AT settings-look-subagents-done-again
 sleep 1
 subagent_check "$SUB_FILE" --expect 3 || sub_agents_fail "the plugin's reader does not find the three sub-agents once they ended"
+  return 0
+}
+unit "the chat lists the sub-agents of a turn and opens them" --needs "the tool views of an edit turn open, with diffs" --needs "the light theme, Medium width and the window's size are back after the dark header check" --needs "the chat's width and look chosen in Settings move the column" check_sub_agents
+
+check_dark_appearance() {
 # --- The dark appearance. Chosen in Settings > Look as a person chooses it, then: the sub-agents tab with the main
 # conversation and the sub-agent's own view beside it, the list's highlight (↑ in the first pane's empty field), the
 # same in the cards look, the edit tab's tool views with their diffs (its chat turned on again) in both looks, and the
@@ -3111,23 +3293,17 @@ choose_chat_width small settings-width-subagents-small
 width_shot subagents-width-small
 echo "sub-agents: the list at Small and at Full differs by $(chat_differs "$SHOTS/subagents-width-small.png" "$SHOTS/subagents-width-full.png") pixels in the light theme"
 choose_chat_width medium settings-width-subagents-medium
+  return 0
+}
+unit "the dark appearance draws the chat, the sub-agents and the tool views" --needs "the chat lists the sub-agents of a turn and opens them" --needs "the tool views of an edit turn open, with diffs" --needs "Claude Code takes the prompt and shows its final text in a Herdr terminal" --needs "a draft that starts with ! is marked as a shell command in the card" --needs "the plugin's binding code answers Claude Code's terminal with the transcript Claude Code wrote, before and after /clear" --needs "the chat's width and look chosen in Settings move the column" --needs "the input card sends a two-line message, shows the pending bubble, stops a held turn and shows the running pill" --needs "the card queues and steers messages while the agent works" check_dark_appearance
 
-# --- Sub-agents in place of the pane, chosen in Settings > Look as a person chooses it. Every sub-agent has ended, so
-# nothing in the pane moves but what the keys change. A sub-agent opened from the keyboard (a click on the chat's empty
-# margin gives the field the keyboard, ↑ highlights the last sub-agent, Enter opens it) shows first in the chat, above
-# the input card, then in place of the pane: the card is gone and the list sits at the pane's foot, so the pane's lower
-# part changes by many pixels; Esc then shows the main conversation as it was. The same in the dark theme, where
-# "‹ main" goes back. "In the chat" is chosen again last.
-echo "=== chat: sub-agents in place of the pane"
-PLACE_PIXELS=15000
-OPEN_PIXELS=3000
-PLACE_SAME_PIXELS=4000
 # lower_differs <png> <png>: how many pixels of the chat pane's lower part, where the input card and the list sit, differ.
 lower_differs() {
   local answer
   answer=$(compare -metric AE -fuzz 3% "$1[1140x330+285+540]" "$2[1140x330+285+540]" null: 2>&1 || true)
   echo "${answer%%[ .]*}"
 }
+
 # open_last_sub_agent: gives the chat's field the keyboard with a click on it (the card's field row, as for the keyboard
 # step above), then opens the list's last sub-agent with ↓ and Enter; a click on its entry stands in when Enter showed
 # no sub-agent's conversation.
@@ -3145,6 +3321,18 @@ open_last_sub_agent() {
     echo "sub-agents: the tree named neither Back to main nor the background sub-agent's entry; the pixels decide"
   sleep 1.2
 }
+
+check_sub_agents_in_place() {
+# --- Sub-agents in place of the pane, chosen in Settings > Look as a person chooses it. Every sub-agent has ended, so
+# nothing in the pane moves but what the keys change. A sub-agent opened from the keyboard (a click on the chat's empty
+# margin gives the field the keyboard, ↑ highlights the last sub-agent, Enter opens it) shows first in the chat, above
+# the input card, then in place of the pane: the card is gone and the list sits at the pane's foot, so the pane's lower
+# part changes by many pixels; Esc then shows the main conversation as it was. The same in the dark theme, where
+# "‹ main" goes back. "In the chat" is chosen again last.
+echo "=== chat: sub-agents in place of the pane"
+PLACE_PIXELS=15000
+OPEN_PIXELS=3000
+PLACE_SAME_PIXELS=4000
 card_shot "$SHOTS/subagents-place-main.png"
 open_last_sub_agent
 card_shot "$SHOTS/subagents-place-in-chat.png"
@@ -3196,39 +3384,9 @@ echo "sub-agents: ‹ main in place of the pane brought the main conversation an
 choose_appearance Light settings-appearance-subagents-place-light
 choose_subagents_view chat settings-subagents-chat
 app_do tab.select "{\"id\":\"$CLAUDE_TAB\"}" > /dev/null
-
-# --- The chat's images. Claude Code reads a picture of flat colours through the fake model's Read tool, and the turn then
-# waits for a permission, so it stays open and its tool group stays open too. The chat must show the Read result's
-# picture as a thumbnail, a click must open it larger in place and a second click close it again. The shots are counted
-# in magenta, the colour of the picture's left half, which nothing else in the window has: a thumbnail of the 600x400
-# picture is 300x200 and holds 150x200 magenta pixels, the picture opened is 600x400 and holds four times as many.
-echo "=== chat: images"
-PICTURE=/work/picture.png
-convert \( -size 300x400 xc:'#ff00ff' \) \( -size 300x400 xc:'#00ffff' \) +append -depth 8 "$PICTURE" || { echo "convert made no picture" >&2; exit 1; }
-PICTURE_PROMPT=$(node -p 'require("/agents/replies.json").images.prompt')
-# Claude Code's fake server is replaced by one that answers the picture prompt with a call of the Read tool on the picture
-# and, once the result is back, with the held reply's call that waits for a permission; any other request gets the final
-# text, as serve.mjs answers it. (The server's queue and rules cannot tell Claude Code's own side requests from these.)
-cat > /opt/fake-server/read-picture-claude.mjs <<'SERVER'
-import { readFileSync } from "node:fs";
-import { startMockLLM } from "mock-llm-server";
-const [port, file] = process.argv.slice(2);
-const replies = JSON.parse(readFileSync(file, "utf8"));
-const lastAskIndex = (req) => req.messages.findLastIndex((m) => m.role === "user" && JSON.stringify(m.content).includes(replies.images.prompt));
-const asks = (req) => req.tools.length > 0 && lastAskIndex(req) >= 0;
-const hasResult = (req) => req.messages.slice(lastAskIndex(req) + 1).some((m) => m.role === "tool");
-const mock = await startMockLLM({ port: Number(port), fallback: replies.final });
-mock.on((req) => asks(req) && !hasResult(req), { toolCalls: [replies.images.toolCalls.claude] });
-mock.on((req) => asks(req) && hasResult(req), { toolCalls: [replies.held.toolCalls.claude] });
-process.stdout.write("listening\n");
-SERVER
-pkill -f "serve.mjs claude ${PORT[claude]}" || { echo "Claude Code's fake server was not running" >&2; exit 1; }
-sleep 1
-(cd /opt/fake-server && exec node read-picture-claude.mjs "${PORT[claude]}" /agents/replies.json > /tmp/server-claude-picture.log 2>&1) &
-wait_for "the picture server for Claude Code" 20 curl -sf "http://127.0.0.1:${PORT[claude]}/__mock/requests" || { cat /tmp/server-claude-picture.log >&2; exit 1; }
-# The magenta pixels the picture's thumbnail holds when it is drawn whole; the thumbnail must hold at least two thirds of them.
-THUMBNAIL_PIXELS=30000
-THUMBNAIL_LEAST=$((THUMBNAIL_PIXELS * 2 / 3))
+  return 0
+}
+unit "a sub-agent opens in place of the pane and Esc brings the main conversation back" --needs "Claude Code takes the prompt and shows its final text in a Herdr terminal" --needs "the chat lists the sub-agents of a turn and opens them" --needs "the dark appearance draws the chat, the sub-agents and the tool views" --needs "the tool views of an edit turn open, with diffs" --needs "the chat's width and look chosen in Settings move the column" check_sub_agents_in_place
 
 # picture_pixels <png>: how many magenta pixels the chat holds in a shot (8% tolerance).
 picture_pixels() {
@@ -3285,6 +3443,84 @@ click_picture() {
   xdotool click 1
 }
 
+# restart_log: quits the app with Claude Code's chat pane open, starts it again and logs what it restores: the panes, the
+# chat pane, and whether the toggle on a restored chat pane gives Claude Code's terminal back. It fails nothing.
+restart_log() {
+  local chat_before probe_lines restored_chat
+  chat_before=$(chat_panes_in "$CLAUDE_TAB")
+  echo "before the restart: chat pane(s) [$chat_before] in Claude Code's tab $CLAUDE_TAB, terminal $CLAUDE_T parked behind them"
+  pkill -f "^$H\$" || return 1
+  wait_for "the app to quit" 30 bash -c "! $H status" || return 1
+  echo "the core still lists $(hc ls 2> /dev/null | grep -c . || true) line(s) for its terminals after the app quit"
+  setsid nohup "$H" >> /tmp/app.log 2>&1 &
+  wait_for "the app window after the restart" 60 "$H" status || return 1
+  WINDOW=$(xdotool search --onlyvisible --name Herdr | head -1)
+  xdotool windowsize "$WINDOW" "$WINDOW_W" "$WINDOW_H"
+  sleep 3
+  echo "after the restart the app's status says: $($H status | node -e 'const s = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log("layout " + s.layout + ", tab " + s.tab + ", focused pane " + s.focused_pane + ", errors " + JSON.stringify(s.errors))')"
+  probe_lines=$(grep -c . "$PROBE_LOG" || true)
+  app_do tab.new '{"name":"probe-after-restart","mod":"pane-probe"}' > /dev/null || return 1
+  wait_for "the probe to log the restarted window" 30 bash -c "[ \"\$(grep -c '\"what\":\"state\"' $PROBE_LOG)\" -gt 0 ] && [ \"\$(grep -c . $PROBE_LOG)\" -gt $probe_lines ]" || return 1
+  sleep 1.5
+  echo "panes() after the restart:"
+  probe_now 'd.panes.map(p => "    " + p.pane + " tab=" + p.tab + " terminal=" + p.terminal + " mod=" + p.mod).join("\n")'
+  echo "agents() after the restart: $(probe_now "JSON.stringify(d.agents.filter(a => a.address === \"$CLAUDE_T\"))")"
+  echo "the chat pane(s) [$chat_before] listed after the restart: $(probe_now "\"$chat_before\".split(\" \").filter(c => c && d.panes.some(p => p.pane === c)).join(\" \") || \"none\"")"
+  echo "a pane shows Claude Code's terminal $CLAUDE_T after the restart: $(probe_now "(d.panes.find(p => p.terminal === \"$CLAUDE_T\") || {}).pane || \"none\"")"
+  restored_chat=$(probe_now '(d.panes.find(p => p.mod === "chat-view") || {}).pane || ""')
+  if [ -z "$restored_chat" ]; then
+    echo "after the restart no pane shows a chat"
+    return 0
+  fi
+  app_do tab.select "{\"id\":\"$(probe_now "d.panes.find(p => p.pane === \"$restored_chat\").tab")\"}" > /dev/null || true
+  app_do pane.focus "{\"pane\":\"$restored_chat\"}" > /dev/null || true
+  sleep 1
+  app_do chat.toggle > /dev/null || true
+  sleep 6
+  echo "after the toggle on the restored chat pane $restored_chat: Claude Code's terminal shows in pane $(probe_now "(d.panes.find(p => p.terminal === \"$CLAUDE_T\") || {}).pane || \"none\""), the chat pane is $(probe_now "d.panes.some(p => p.pane === \"$restored_chat\") ? \"still listed\" : \"gone\"")"
+  shot restart-after-toggle
+}
+
+check_images() {
+# --- The chat's images. Claude Code reads a picture of flat colours through the fake model's Read tool, and the turn then
+# waits for a permission, so it stays open and its tool group stays open too. The chat must show the Read result's
+# picture as a thumbnail, a click must open it larger in place and a second click close it again. The shots are counted
+# in magenta, the colour of the picture's left half, which nothing else in the window has: a thumbnail of the 600x400
+# picture is 300x200 and holds 150x200 magenta pixels, the picture opened is 600x400 and holds four times as many.
+echo "=== chat: images"
+PICTURE=/work/picture.png
+convert \( -size 300x400 xc:'#ff00ff' \) \( -size 300x400 xc:'#00ffff' \) +append -depth 8 "$PICTURE" || { echo "convert made no picture" >&2; exit 1; }
+PICTURE_PROMPT=$(node -p 'require("/agents/replies.json").images.prompt')
+# Claude Code's fake server is replaced by one that answers the picture prompt with a call of the Read tool on the picture
+# and, once the result is back, with the held reply's call that waits for a permission; any other request gets the final
+# text, as serve.mjs answers it. (The server's queue and rules cannot tell Claude Code's own side requests from these.)
+cat > /opt/fake-server/read-picture-claude.mjs <<'SERVER'
+import { readFileSync } from "node:fs";
+import { startMockLLM } from "mock-llm-server";
+const [port, file] = process.argv.slice(2);
+const replies = JSON.parse(readFileSync(file, "utf8"));
+const lastAskIndex = (req) => req.messages.findLastIndex((m) => m.role === "user" && JSON.stringify(m.content).includes(replies.images.prompt));
+const asks = (req) => req.tools.length > 0 && lastAskIndex(req) >= 0;
+const hasResult = (req) => req.messages.slice(lastAskIndex(req) + 1).some((m) => m.role === "tool");
+const mock = await startMockLLM({ port: Number(port), fallback: replies.final });
+mock.on((req) => asks(req) && !hasResult(req), { toolCalls: [replies.images.toolCalls.claude] });
+mock.on((req) => asks(req) && hasResult(req), { toolCalls: [replies.held.toolCalls.claude] });
+process.stdout.write("listening\n");
+SERVER
+pkill -f "serve.mjs claude ${PORT[claude]}" || { echo "Claude Code's fake server was not running" >&2; exit 1; }
+sleep 1
+(cd /opt/fake-server && exec node read-picture-claude.mjs "${PORT[claude]}" /agents/replies.json > /tmp/server-claude-picture.log 2>&1) &
+wait_for "the picture server for Claude Code" 20 curl -sf "http://127.0.0.1:${PORT[claude]}/__mock/requests" || { cat /tmp/server-claude-picture.log >&2; exit 1; }
+# The magenta pixels the picture's thumbnail holds when it is drawn whole; the thumbnail must hold at least two thirds of them.
+THUMBNAIL_PIXELS=30000
+THUMBNAIL_LEAST=$((THUMBNAIL_PIXELS * 2 / 3))
+
+
+
+
+
+
+
 hc send "$CLAUDE_T" "$PICTURE_PROMPT" > /dev/null
 wait_for "Claude Code's transcript to hold the picture the Read tool returned" 120 picture_in_transcript "$SECOND" || { cp "$SECOND" "$SHOTS/images-transcript.jsonl"; echo "the transcript holds no image block in a tool result:$(grep -c . "$SECOND") lines; the server saw $(curl -s "http://127.0.0.1:${PORT[claude]}/__mock/requests" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).length') requests" >&2; exit 1; }
 wait_for "the chat to draw the thumbnail" 60 picture_at_least "$THUMBNAIL_LEAST" || { echo "the chat drew no thumbnail: $(picture_pixels /tmp/picture-probe.png) magenta pixels, at least $THUMBNAIL_LEAST expected" >&2; cp /tmp/picture-probe.png "$SHOTS/images-missing.png"; cp "$SECOND" "$SHOTS/images-transcript.jsonl"; exit 1; }
@@ -3334,44 +3570,15 @@ if ! status_is 'Array.isArray(s.errors) && s.errors.length === 0'; then
   exit 1
 fi
 echo 'errors: []'
-
-# restart_log: quits the app with Claude Code's chat pane open, starts it again and logs what it restores: the panes, the
-# chat pane, and whether the toggle on a restored chat pane gives Claude Code's terminal back. It fails nothing.
-restart_log() {
-  local chat_before probe_lines restored_chat
-  chat_before=$(chat_panes_in "$CLAUDE_TAB")
-  echo "before the restart: chat pane(s) [$chat_before] in Claude Code's tab $CLAUDE_TAB, terminal $CLAUDE_T parked behind them"
-  pkill -f "^$H\$" || return 1
-  wait_for "the app to quit" 30 bash -c "! $H status" || return 1
-  echo "the core still lists $(hc ls 2> /dev/null | grep -c . || true) line(s) for its terminals after the app quit"
-  setsid nohup "$H" >> /tmp/app.log 2>&1 &
-  wait_for "the app window after the restart" 60 "$H" status || return 1
-  WINDOW=$(xdotool search --onlyvisible --name Herdr | head -1)
-  xdotool windowsize "$WINDOW" "$WINDOW_W" "$WINDOW_H"
-  sleep 3
-  echo "after the restart the app's status says: $($H status | node -e 'const s = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log("layout " + s.layout + ", tab " + s.tab + ", focused pane " + s.focused_pane + ", errors " + JSON.stringify(s.errors))')"
-  probe_lines=$(grep -c . "$PROBE_LOG" || true)
-  app_do tab.new '{"name":"probe-after-restart","mod":"pane-probe"}' > /dev/null || return 1
-  wait_for "the probe to log the restarted window" 30 bash -c "[ \"\$(grep -c '\"what\":\"state\"' $PROBE_LOG)\" -gt 0 ] && [ \"\$(grep -c . $PROBE_LOG)\" -gt $probe_lines ]" || return 1
-  sleep 1.5
-  echo "panes() after the restart:"
-  probe_now 'd.panes.map(p => "    " + p.pane + " tab=" + p.tab + " terminal=" + p.terminal + " mod=" + p.mod).join("\n")'
-  echo "agents() after the restart: $(probe_now "JSON.stringify(d.agents.filter(a => a.address === \"$CLAUDE_T\"))")"
-  echo "the chat pane(s) [$chat_before] listed after the restart: $(probe_now "\"$chat_before\".split(\" \").filter(c => c && d.panes.some(p => p.pane === c)).join(\" \") || \"none\"")"
-  echo "a pane shows Claude Code's terminal $CLAUDE_T after the restart: $(probe_now "(d.panes.find(p => p.terminal === \"$CLAUDE_T\") || {}).pane || \"none\"")"
-  restored_chat=$(probe_now '(d.panes.find(p => p.mod === "chat-view") || {}).pane || ""')
-  if [ -z "$restored_chat" ]; then
-    echo "after the restart no pane shows a chat"
-    return 0
-  fi
-  app_do tab.select "{\"id\":\"$(probe_now "d.panes.find(p => p.pane === \"$restored_chat\").tab")\"}" > /dev/null || true
-  app_do pane.focus "{\"pane\":\"$restored_chat\"}" > /dev/null || true
-  sleep 1
-  app_do chat.toggle > /dev/null || true
-  sleep 6
-  echo "after the toggle on the restored chat pane $restored_chat: Claude Code's terminal shows in pane $(probe_now "(d.panes.find(p => p.terminal === \"$CLAUDE_T\") || {}).pane || \"none\""), the chat pane is $(probe_now "d.panes.some(p => p.pane === \"$restored_chat\") ? \"still listed\" : \"gone\"")"
-  shot restart-after-toggle
+  return 0
 }
+unit "the chat draws a picture a tool returned as a thumbnail that opens and closes" --needs "Claude Code takes the prompt and shows its final text in a Herdr terminal" --needs "the plugin's binding code answers Claude Code's terminal with the transcript Claude Code wrote, before and after /clear" --needs "the card queues and steers messages while the agent works" check_images
+
+log_restart() {
 echo "=== restart: what the app restores of a chat pane (logged, fails nothing)"
 restart_log || echo "restart: a step of the restart log did not finish; see the lines above"
+  return 0
+}
+unit "what the app restores of a chat pane after a restart is logged" --needs "Claude Code takes the prompt and shows its final text in a Herdr terminal" log_restart
 
+report_end

@@ -80,7 +80,12 @@ const RECORD_READERS = {
   },
   F(record, answer) {
     const [, index, next, size, more, first] = fields(record);
-    Object.assign(answer.entry(Number(index)), { next: Number(next), size: Number(size), more: more === "1", first: first === "" ? undefined : Number(first) });
+    Object.assign(answer.entry(Number(index)), {
+      next: Number(next),
+      size: Number(size),
+      more: more === "1",
+      first: first === "" ? undefined : Number(first),
+    });
   },
   S(record, answer) {
     const [, index, size] = fields(record);
@@ -201,8 +206,23 @@ function pause(ms) {
 
 /** The reader's options with their defaults. */
 function followSettings(options) {
-  const { retries = 3, backoffMs = 100, minGapMs = 100, window = 1 << 20, olderPage = 512 << 10, maximumOlderPage = 8 << 20 } = options;
-  return { retries, backoffMs, minGapMs, window, olderPage, maximumOlderPage, seconds: options.seconds ?? FOLLOW_WAIT_SECONDS };
+  const {
+    retries = 3,
+    backoffMs = 100,
+    minGapMs = 100,
+    window = 1 << 20,
+    olderPage = 512 << 10,
+    maximumOlderPage = 8 << 20,
+  } = options;
+  return {
+    retries,
+    backoffMs,
+    minGapMs,
+    window,
+    olderPage,
+    maximumOlderPage,
+    seconds: options.seconds ?? FOLLOW_WAIT_SECONDS,
+  };
 }
 
 /** Ends every pending wait. */
@@ -237,7 +257,14 @@ async function sendWithRetries(send, args, timeout, { retries, backoffMs }, stat
 function createContext(options, makeRunner) {
   const { exec, put, on, stats } = options;
   const settings = followSettings(options);
-  const state = { closed: false, files: [...options.files], root: options.root, generation: 0, lastCall: -Infinity, wakers: new Set() };
+  const state = {
+    closed: false,
+    files: [...options.files],
+    root: options.root,
+    generation: 0,
+    lastCall: -Infinity,
+    wakers: new Set(),
+  };
   let runner;
   const run = async (args, timeout) => {
     runner ??= makeRunner({ exec, put, on });
@@ -249,7 +276,10 @@ function createContext(options, makeRunner) {
 /** One follow exec for the wanted files, parsed. */
 async function ask(context, wanted, waitSeconds) {
   const budget = budgetFor(wanted.length);
-  const { stdout } = await context.run(followArguments(context.state.root, waitSeconds, budget, wanted), waitSeconds + 10);
+  const { stdout } = await context.run(
+    followArguments(context.state.root, waitSeconds, budget, wanted),
+    waitSeconds + 10,
+  );
   return parseFollowOutput(stdout);
 }
 
@@ -259,7 +289,7 @@ function keepCursor(context, file, entry) {
 
 /** Reads on from `entry` while the file has more to give, adding the turns and moving the file's offset. */
 async function drainFile(context, file, entry, turns) {
-  for (let current = entry; current.more; ) {
+  for (let current = entry; current.more;) {
     const next = await ask(context, [{ path: file, where: String(current.next) }], 0);
     current = next.files[0];
     if (!current) break;
@@ -284,7 +314,11 @@ async function openFiles(context, targets) {
   const turns = [];
   let pending = targets;
   for (let width = window; pending.length > 0; width = Math.min(width * 2, maximumOlderPage)) {
-    const parsed = await ask(context, pending.map((path) => ({ path, where: `tail:${width}` })), 0);
+    const parsed = await ask(
+      context,
+      pending.map((path) => ({ path, where: `tail:${width}` })),
+      0,
+    );
     const outcome = windowOutcome(pending, parsed, width, maximumOlderPage);
     await adoptWindows(context, outcome, turns);
     pending = outcome.widen;

@@ -1,0 +1,42 @@
+{
+  "name": "herdr-editor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An editable file editor pane for the Herdr desktop app",
+  "type": "module",
+  "imports": {
+    "#adapters/*": "./src/adapters/*",
+    "#changes/*": "./src/changes/*",
+    "#editor/*": "./src/editor/*",
+    "#files/*": "./src/files/*",
+    "#format/*": "./src/format/*",
+    "#kernel/*": "./src/kernel/*",
+    "#list/*": "./src/list/*",
+    "#search/*": "./src/search/*",
+    "#ui/*": "./src/ui/*",
+    "#vendor/*": "./src/vendor/*"
+  },
+  "scripts": {
+    "prebuild": "sh ../../../bin/plugin/copy-types",
+    "build": "tsc -p tsconfig.json && npm run emit",
+    "assemble": "sh ../../../bin/plugin/assemble . editor \"editor-files icons\" editor-changes editor-diff editor-search",
+    "emit": "npm run assemble && bin/emit",
+    "install:files": "npm run build && bin/install-files \"$HOME/.config/herdr-app\"",
+    "pretypecheck": "sh ../../../bin/plugin/copy-types",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "test": "node --test",
+    "coverage": "mkdir -p coverage && node --test --experimental-test-coverage --test-coverage-include='src/**/*.ts' --test-reporter=lcov --test-reporter-destination=coverage/lcov.info --test-reporter=spec --test-reporter-destination=stdout && se-gates qg coverage-receipt"
+  },
+  "dependencies": {
+    "@herdr-ade/kernel": "*",
+    "@herdr-ade/look": "*",
+    "@herdr-ade/view-program": "*"
+  },
+  "devDependencies": {
+    "@highlightjs/cdn-assets": "11.12.0",
+    "@types/node": "^26.6.6",
+    "acorn": "8.19.2",
+    "esbuild": "0.28.2",
+    "typescript": "^7.0.2"
+  }
+}

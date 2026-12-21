@@ -23,7 +23,7 @@
 #     shell), which transcript file grew between B and C, whether its name is the worker's sessionId, and whether the
 #     client's own transcript grew,
 #   - what `claude agents --json` lists and whether one entry names the worker's pid and sessionId,
-#   - the answer of the reader helper (built on the host by run.sh through `plugins/agents/helper/bin/build`, read from /repo/build) to
+#   - the answer of the reader helper (built on the host by run.sh through `src/plugins/agents/helper/bin/build`, read from /repo/build) to
 #     `bind <pid> <scratch config root>`: for the terminal's shell after /bg, and, when the client is gone and the terminal
 #     runs `claude attach <job id>`, for that process (with whether it has a session file) once it takes input and again
 #     after the second turn, against the worker's sessionId and the transcript that holds the second turn; when the client
@@ -41,9 +41,12 @@
 # A fact the run did not see is printed as "not found", never guessed, and does not fail the run by itself: that is what the
 # capture reports. The scratch config root's sessions (without the `.key` files) and projects folders are copied to /out/bg/config.
 # usage: bash bg-proof.sh      (run.sh bg starts it)
+# shellcheck disable=SC2329 # each check and its helpers run through unit and wait_for, which shellcheck cannot follow
 set -uo pipefail
 # shellcheck source=agent-env.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
 . /agents/agent-env.sh
+# shellcheck source=report.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
+. /agents/report.sh
 OUT=/out/bg
 RAW=$OUT/raw
 TRANSITIONS=$OUT/transitions
@@ -229,6 +232,8 @@ attach_pid() {
 
 # --- Setup: the fake model server, a scratch config root with the provider settings and the first-run answers, a core.
 # The helper is the one built on the host for this machine's CPU, a musl build first, as herdr.sh's bind_check finds it.
+# Each section below is a check of the run's report, run in order; a section waits on the one before it.
+start_services() {
 HELPER=
 for candidate in /repo/build/agents/helper/"$(uname -m)"-unknown-linux-musl/reader-helper /repo/build/agents/helper/"$(uname -m)"-unknown-linux-*/reader-helper; do
   if [ -x "$candidate" ]; then
@@ -242,8 +247,10 @@ cp /agents/claude/settings.json "$CONFIG_ROOT/settings.json"
 cp /agents/claude/claude.json "$CONFIG_ROOT/.claude.json"
 hc server start > /dev/null 2>&1 || die "herdr-core did not start"
 echo "app: $(hc --version), $(claude --version), config root $CONFIG_ROOT"
+}
 
 # --- The terminal runs a shell, and the shell runs claude, as a person starts it.
+start_claude() {
 ANSWER=$(hc run --bg --name bgproof --cwd /work -- env "CLAUDE_CONFIG_DIR=$CONFIG_ROOT" bash --norc -i 2>&1)
 T=$(node -p 'JSON.parse(process.argv[1]).address' "$ANSWER" 2> /dev/null) || die "hc run answered no address: $ANSWER"
 TERMINAL_PID=$(hc get "$T" --json | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).pid')
@@ -255,8 +262,10 @@ wait_for "Claude Code to take input" 60 takes_input || die "Claude Code did not 
 CLIENT_PID=$(for child in $(pgrep -P "$TERMINAL_PID"); do [ -f "$CONFIG_ROOT/sessions/$child.json" ] && echo "$child"; done | head -1)
 [ -n "$CLIENT_PID" ] || die "no child of the shell $TERMINAL_PID has a sessions/<pid>.json"
 echo "client: pid $CLIENT_PID"
+}
 
 # --- Snapshot A: one prompt sent, its turn ended.
+first_turn() {
 hc send "$T" -- "$PROMPT" > /dev/null 2>&1 || die "hc send of the first prompt failed"
 wait_for "the first turn's final text in a transcript" 60 transcript_has 'Done: fake-tool-ok' || die "the first turn did not end"
 wait_for "the client's file to say idle" 30 client_idle || die "the client's file never said idle"
@@ -264,8 +273,10 @@ snapshot A
 echo "$CLIENT_PID" > "$RAW/client.pid"
 echo "$T" > "$RAW/terminal.address"
 echo "$TERMINAL_PID" > "$RAW/terminal.pid"
+}
 
 # --- /bg typed with hc keys and Enter, the sampler running.
+background_the_session() {
 sample_changes &
 SAMPLER_PID=$!
 sleep 0.5
@@ -287,8 +298,10 @@ if kill -0 "$CLIENT_PID" 2> /dev/null; then
   helper_bind "$CLIENT_PID" > "$RAW/bind-client-after-bg.txt"
   echo "helper bind of the client $CLIENT_PID, which still runs after /bg: $(tr '\n' '|' < "$RAW/bind-client-after-bg.txt")"
 fi
+}
 
 # --- The second prompt: into the client when it still runs, else the way the screen offers, `claude attach <id>`.
+second_turn() {
 FINAL_TEXTS_BEFORE=$(final_texts)
 if kill -0 "$CLIENT_PID" 2> /dev/null; then
   echo "typed" > "$RAW/route.txt"
@@ -319,9 +332,12 @@ if [ -n "${ATTACH_PID:-}" ]; then
   helper_bind "$ATTACH_PID" > "$RAW/bind-attached.txt"
   echo "helper bind of the attached terminal's process $ATTACH_PID after the second turn: $(tr '\n' '|' < "$RAW/bind-attached.txt")"
 fi
+}
 
-# --- The facts.
-RAW=$RAW TRANSITIONS=$TRANSITIONS CONFIG_ROOT=$CONFIG_ROOT SECOND_TURN=$SECOND_TURN node --input-type=module - <<'JS'
+# --- The facts: each `ok` and `fact` line the script prints is a fact that held, each `FAIL` line one that did not.
+facts() {
+local status=0
+RAW=$RAW TRANSITIONS=$TRANSITIONS CONFIG_ROOT=$CONFIG_ROOT SECOND_TURN=$SECOND_TURN node --input-type=module - <<'JS' 2>&1 | tee "$OUT/facts.log" || status=${PIPESTATUS[0]}
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -340,7 +356,10 @@ const finish = () => {
 // A check the facts after it need: when it fails the run stops there.
 const need = (ok, message) => {
   check(ok, message);
-  if (!ok) finish();
+  if (!ok) {
+    console.log(`SKIP the facts and checks stated after "${message}" :: ${message}`);
+    finish();
+  }
 };
 
 const read = (path) => (existsSync(path) ? readFileSync(path, "utf8") : null);
@@ -576,4 +595,14 @@ if (route === "attach") {
 
 finish();
 JS
-exit $?
+report_node_checks "$OUT/facts.log" "$status"
+}
+
+report_start bg
+setup "the reader helper, the fake model server and herdr-core are ready" start_services
+setup "Claude Code runs in a herdr-core terminal under a shell" start_claude
+unit "the first turn ends and the client's session file says idle" first_turn
+unit "/bg backgrounds the session and the session files and processes settle" --needs "the first turn ends and the client's session file says idle" background_the_session
+unit "the second prompt reaches a transcript, its turn ends and the files settle" --needs "/bg backgrounds the session and the session files and processes settle" second_turn
+unit "the session files, processes, transcripts and the helper's answers hold the facts the proof lists" --needs "the second prompt reaches a transcript, its turn ends and the files settle" facts
+report_end

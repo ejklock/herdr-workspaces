@@ -29,10 +29,18 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 // The standard prototypes Herdr's runtime freezes, as the control mod's record in the Effect proof's log lists them.
-export const FROZEN_PROTOTYPES = [Object.prototype, Function.prototype, Array.prototype, String.prototype, Number.prototype];
+export const FROZEN_PROTOTYPES = [
+  Object.prototype,
+  Function.prototype,
+  Array.prototype,
+  String.prototype,
+  Number.prototype,
+];
 // The data properties the frozen prototypes hold: assigning one to an object that inherits it throws once they are frozen.
 const READ_ONLY_WHEN_FROZEN = new Set(
-  FROZEN_PROTOTYPES.flatMap((prototype) => Object.getOwnPropertyNames(prototype).filter((name) => "value" in Object.getOwnPropertyDescriptor(prototype, name))),
+  FROZEN_PROTOTYPES.flatMap((prototype) =>
+    Object.getOwnPropertyNames(prototype).filter((name) => "value" in Object.getOwnPropertyDescriptor(prototype, name)),
+  ),
 );
 const EFFECT_FILES = /[\\/]node_modules[\\/]effect[\\/]dist[\\/].*\.js$/;
 
@@ -97,7 +105,11 @@ export async function polyfills({ nodePaths = [] } = {}) {
     setup(builder) {
       builder.onResolve({ filter: POLYFILL_PACKAGES }, async (args) => {
         if (args.pluginData) return undefined;
-        const found = await builder.resolve(args.path, { resolveDir: args.resolveDir, kind: args.kind, pluginData: true });
+        const found = await builder.resolve(args.path, {
+          resolveDir: args.resolveDir,
+          kind: args.kind,
+          pluginData: true,
+        });
         return { ...found, sideEffects: false };
       });
     },
@@ -105,7 +117,10 @@ export async function polyfills({ nodePaths = [] } = {}) {
   const modules = {};
   for (const [group, names] of Object.entries(POLYFILL_GROUPS)) {
     const built = await build({
-      stdin: { contents: `export { ${names.join(", ")} } from ${JSON.stringify(POLYFILLS_ENTRY)};`, resolveDir: process.cwd() },
+      stdin: {
+        contents: `export { ${names.join(", ")} } from ${JSON.stringify(POLYFILLS_ENTRY)};`,
+        resolveDir: process.cwd(),
+      },
       outfile: `${group}.js`,
       write: false,
       bundle: true,
@@ -123,8 +138,15 @@ export async function polyfills({ nodePaths = [] } = {}) {
   const plugin = {
     name: "polyfills",
     setup(builder) {
-      builder.onResolve({ filter: /^bundle-polyfills:/ }, (args) => ({ path: args.path.slice("bundle-polyfills:".length), namespace: "polyfills", sideEffects: false }));
-      builder.onLoad({ filter: /.*/, namespace: "polyfills" }, (args) => ({ contents: modules[args.path], loader: "js" }));
+      builder.onResolve({ filter: /^bundle-polyfills:/ }, (args) => ({
+        path: args.path.slice("bundle-polyfills:".length),
+        namespace: "polyfills",
+        sideEffects: false,
+      }));
+      builder.onLoad({ filter: /.*/, namespace: "polyfills" }, (args) => ({
+        contents: modules[args.path],
+        loader: "js",
+      }));
     },
   };
   return { plugin, inject: Object.keys(modules).map((group) => `bundle-polyfills:${group}`), modules };
@@ -158,14 +180,22 @@ const COMPUTED = "[computed]";
  */
 function writtenProperty(member, computedKeys) {
   const { property } = member;
-  if (!member.computed) return property.type === "Identifier" && READ_ONLY_WHEN_FROZEN.has(property.name) ? property.name : null;
-  if (property.type === "Literal") return typeof property.value === "string" && READ_ONLY_WHEN_FROZEN.has(property.value) ? property.value : null;
+  if (!member.computed)
+    return property.type === "Identifier" && READ_ONLY_WHEN_FROZEN.has(property.name) ? property.name : null;
+  if (property.type === "Literal")
+    return typeof property.value === "string" && READ_ONLY_WHEN_FROZEN.has(property.value) ? property.value : null;
   return computedKeys ? COMPUTED : null;
 }
 
 /** Whether the callee is `Object.assign`. */
 function isObjectAssign(callee) {
-  return callee.type === "MemberExpression" && !callee.computed && callee.object.type === "Identifier" && callee.object.name === "Object" && callee.property.name === "assign";
+  return (
+    callee.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.object.type === "Identifier" &&
+    callee.object.name === "Object" &&
+    callee.property.name === "assign"
+  );
 }
 
 /**
@@ -195,12 +225,16 @@ function rewrite(text, file, computedKeys, parse) {
  */
 function inspect(node, file, computedKeys) {
   if (node.type === "CallExpression" && isObjectAssign(node.callee)) {
-    return { edits: [{ start: node.callee.start, end: node.callee.end, text: ASSIGN_HELPER }], site: { file, property: "Object.assign" } };
+    return {
+      edits: [{ start: node.callee.start, end: node.callee.end, text: ASSIGN_HELPER }],
+      site: { file, property: "Object.assign" },
+    };
   }
   const target = writeTarget(node);
   const property = target === null ? null : writtenProperty(target, computedKeys);
   if (property === null) return { edits: [] };
-  if (node.type === "UpdateExpression" || node.operator !== "=") return { edits: [], skip: { file, property, operator: node.operator } };
+  if (node.type === "UpdateExpression" || node.operator !== "=")
+    return { edits: [], skip: { file, property, operator: node.operator } };
   return { edits: setEdits(node, property), site: { file, property } };
 }
 
@@ -298,7 +332,9 @@ export async function bundle({ entry, outfile, external = [], shim = true, nodeP
 async function main(args) {
   const parsed = parsedArguments(args);
   if (parsed === null) {
-    process.stderr.write("usage: node bin/plugin/bundle.mjs [--no-shim] [--external <module>]... --outfile <file> <entry>\n");
+    process.stderr.write(
+      "usage: node bin/plugin/bundle.mjs [--no-shim] [--external <module>]... --outfile <file> <entry>\n",
+    );
     process.exit(2);
   }
   await bundle(parsed);
@@ -310,13 +346,23 @@ function parsedArguments(args) {
     const { values, positionals } = parseArgs({
       args,
       allowPositionals: true,
-      options: { "no-shim": { type: "boolean" }, external: { type: "string", multiple: true }, outfile: { type: "string" } },
+      options: {
+        "no-shim": { type: "boolean" },
+        external: { type: "string", multiple: true },
+        outfile: { type: "string" },
+      },
     });
     if (positionals.length !== 1 || values.outfile === undefined) return null;
-    return { entry: positionals[0], outfile: values.outfile, external: values.external ?? [], shim: !values["no-shim"] };
+    return {
+      entry: positionals[0],
+      outfile: values.outfile,
+      external: values.external ?? [],
+      shim: !values["no-shim"],
+    };
   } catch {
     return null;
   }
 }
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.filename) await main(process.argv.slice(2));
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.filename)
+  await main(process.argv.slice(2));

@@ -1,0 +1,10 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rewriteRelativeImportExtensions": false,
+    "allowImportingTsExtensions": true,
+    "noEmit": true
+  },
+  "files": ["../../../types/gpui-kit.d.ts"],
+  "include": ["src/**/*.ts"]
+}

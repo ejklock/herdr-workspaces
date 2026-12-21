@@ -64,15 +64,21 @@ export function keySetsByShape(lines, shapeOf) {
     if (!families.has(shape)) families.set(shape, new Set());
     families.get(shape).add(keySet(line));
   }
-  return Object.fromEntries([...families].toSorted(([a], [b]) => (a < b ? -1 : 1)).map(([shape, sets]) => [shape, [...sets].toSorted()]));
+  return Object.fromEntries(
+    [...families].toSorted(([a], [b]) => (a < b ? -1 : 1)).map(([shape, sets]) => [shape, [...sets].toSorted()]),
+  );
 }
 
 function parseLines(path) {
-  return readFileSync(path, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  return readFileSync(path, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const folder = process.argv[2] ?? join(process.env.AGENTS_OUT ?? `/tmp/claude-${process.getuid()}/chat-s0b`, "transcripts");
+  const folder =
+    process.argv[2] ?? join(process.env.AGENTS_OUT ?? `/tmp/claude-${process.getuid()}/chat-s0b`, "transcripts");
   const fixture = {
     source:
       "claude.jsonl and pi.jsonl, the transcripts Claude Code 2.1.351 and Pi 0.73.1 wrote in the agents harness " +
@@ -80,5 +86,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     claude: keySetsByShape(parseLines(join(folder, "claude.jsonl")), claudeShape),
     pi: keySetsByShape(parseLines(join(folder, "pi.jsonl")), piShape),
   };
-  writeFileSync(join(dirname(fileURLToPath(import.meta.url)), "key-sets.json"), `${JSON.stringify(fixture, null, 2)}\n`);
+  writeFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), "key-sets.json"),
+    `${JSON.stringify(fixture, null, 2)}\n`,
+  );
 }

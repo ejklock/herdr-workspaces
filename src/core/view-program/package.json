@@ -1,0 +1,22 @@
+{
+  "name": "@herdr-ade/view-program",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The shared view program: the structure every mod's view is written in",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "imports": {
+    "#view-program/*": "./src/*"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2"
+  }
+}

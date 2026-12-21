@@ -34,7 +34,10 @@ const NEWLINE = 0x0a;
 
 function roleOf(line) {
   if (line.type === "assistant") return "assistant";
-  if (line.type === "user") return Array.isArray(line.message?.content) && line.message.content.some((block) => block.type === "tool_result") ? "tool" : "user";
+  if (line.type === "user")
+    return Array.isArray(line.message?.content) && line.message.content.some((block) => block.type === "tool_result")
+      ? "tool"
+      : "user";
   if (line.type !== "message") return undefined;
   if (line.message?.role === "toolResult") return "tool";
   return line.message?.role === "assistant" ? "assistant" : "user";
@@ -104,7 +107,14 @@ async function followEvery(state, interval, poll) {
 async function readWhole(exec, file, on) {
   const pieces = [];
   do {
-    const args = [`if=${file}`, `bs=${EXEC_OUTPUT_LIMIT}`, `skip=${pieces.length}`, "count=1", "iflag=fullblock", "status=none"];
+    const args = [
+      `if=${file}`,
+      `bs=${EXEC_OUTPUT_LIMIT}`,
+      `skip=${pieces.length}`,
+      "count=1",
+      "iflag=fullblock",
+      "status=none",
+    ];
     pieces.push((await exec("dd", args, { on, timeout: 60 })).stdout);
   } while (pieces.at(-1).length >= EXEC_OUTPUT_LIMIT);
   return Buffer.concat(pieces);
@@ -163,8 +173,8 @@ const READ_RANGE = 'dd if="$1" iflag=skip_bytes,count_bytes skip="$2" count="$3"
 const POLL = [
   'size=$(stat -c %s -- "$1")',
   'if [ "$2" -lt 0 ] || [ "$size" -lt "$2" ] || [ $((size - $2)) -gt "$3" ]; then',
-  '  start=$((size > $4 ? size - $4 : 0)); count=$4',
-  'else start=$2; count=$3; fi',
+  "  start=$((size > $4 ? size - $4 : 0)); count=$4",
+  "else start=$2; count=$3; fi",
   'echo "$size $start"',
   `set -- "$1" "$start" "$count"; ${READ_RANGE}`,
 ].join("\n");

@@ -277,5 +277,54 @@
       },
       "final": "Plan answered: requests-plan-ok."
     }
-  ]
+  ],
+  "midcall": {
+    "prompt": "Start three helpers in the background, wait for the first two while you run a slow command, resume the second one with a message, wait again, then say what each one said.",
+    "launchedText": "The helpers are started.",
+    "slowCommand": { "name": "Bash", "arguments": { "command": "sleep 12", "description": "Wait twelve seconds" } },
+    "slowCommandAgain": { "name": "Bash", "arguments": { "command": "sleep 13", "description": "Wait thirteen seconds" } },
+    "resumeMessage": "Wait a few seconds, then report once more with the words second-report-ok.",
+    "resumedText": "I asked the second helper to report once more.",
+    "finalText": "Both helpers that ended have reported.",
+    "resumedShellCall": { "name": "Bash", "arguments": { "command": "sleep 4", "description": "Wait four seconds" } },
+    "helpers": [
+      {
+        "key": "ended",
+        "callId": "toolu_midcall_ended",
+        "call": {
+          "description": "Report once",
+          "prompt": "Print first-helper-ok with a shell command and tell me you are done.",
+          "subagent_type": "general-purpose",
+          "run_in_background": true
+        },
+        "toolCall": { "name": "Bash", "arguments": { "command": "echo first-helper-ok", "description": "Print first-helper-ok" } },
+        "final": "The first helper reported: first-helper-ok."
+      },
+      {
+        "key": "resumed",
+        "callId": "toolu_midcall_resumed",
+        "call": {
+          "description": "Report twice",
+          "prompt": "Print second-helper-ok with a shell command and tell me you are done.",
+          "subagent_type": "general-purpose",
+          "run_in_background": true
+        },
+        "toolCall": { "name": "Bash", "arguments": { "command": "echo second-helper-ok", "description": "Print second-helper-ok" } },
+        "final": "The second helper reported: second-helper-ok.",
+        "resumedFinal": "The second helper reported again: second-report-ok."
+      },
+      {
+        "key": "running",
+        "callId": "toolu_midcall_running",
+        "call": {
+          "description": "Wait for a long time",
+          "prompt": "Wait five minutes with a shell command and tell me when you are done.",
+          "subagent_type": "general-purpose",
+          "run_in_background": true
+        },
+        "toolCall": { "name": "Bash", "arguments": { "command": "sleep 300", "description": "Wait five minutes" } },
+        "final": "The third helper waited: running-helper-ok."
+      }
+    ]
+  }
 }

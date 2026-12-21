@@ -1,0 +1,44 @@
+// The composer's field for a test that has none: its source starts and says nothing, its reading asks for nothing, what the
+// completion menu follows is nothing, and the adapters of its commands are there over a field and a store nothing calls.
+import type { Adapters, SourceSub } from "@herdr-ade/view-program";
+import type { Composer } from "#ui/composer/store.ts";
+import { fieldAdapters, FIELD_SOURCE, menuAdapters, type FieldScreen } from "#adapters/composer.ts";
+import type { ComposerField } from "#ui/composer/field.ts";
+import type { FieldCommand, FieldSeen, MenuCommand, MenuSeen } from "#ui/composer/model.ts";
+import type { Msg } from "#ui/conversation/model.ts";
+
+/** The source of a field's events for a test that has no field. */
+export const idleField: SourceSub<Msg> = { key: FIELD_SOURCE, kind: "source", start: () => () => undefined };
+
+/**
+ * What a chat that shows no terminal reads of its field: nothing is asked of it.
+ *
+ * @returns {FieldSeen} The reading.
+ */
+export const restingField = (): FieldSeen => ({
+  shown: undefined,
+  conversation: false,
+  keyboard: false,
+  placeholder: undefined,
+  field: { terminal: undefined, text: "", placeholder: "" },
+});
+
+/**
+ * What the completion menu follows while no terminal is shown: nothing, so it stays closed and reads no list.
+ *
+ * @returns {MenuSeen} The reading.
+ */
+export const restingMenu = (): MenuSeen => ({ terminal: undefined, draft: "", caret: 0, now: 0 });
+
+/** The adapters of the field's commands and of the menu's, over a field, a store and a session that nothing calls. */
+export const restingFieldAdapters = (): Adapters<FieldCommand | MenuCommand, Msg> => ({
+  ...fieldAdapters({} as ComposerField, {} as Pick<Composer, "draft">, {} as FieldScreen),
+  ...menuAdapters({
+    lists: { commands: () => Promise.reject(new Error("no list")), files: () => Promise.reject(new Error("no list")) },
+    field: {} as ComposerField,
+    store: {} as Pick<Composer, "edit">,
+    seen: restingMenu,
+    now: () => 0,
+    report: () => undefined,
+  }),
+});

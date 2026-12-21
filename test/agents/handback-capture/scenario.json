@@ -1,0 +1,56 @@
+{
+  "prompt": "Start four helpers at once in the background: one to report twice, one to wait for a while, one to wait for a long time and one of a kind that does not exist. Then say what each one said.",
+  "launchedText": "The helpers are started.",
+  "resumeMessage": "Report once more, with the words second-report-ok.",
+  "resumedText": "I asked the first helper to report once more.",
+  "noticeText": "A helper finished.",
+  "helpers": [
+    {
+      "key": "resumed",
+      "callId": "toolu_handback_resumed",
+      "call": {
+        "description": "Report twice",
+        "prompt": "Print first-report-ok with a shell command and tell me you are done.",
+        "subagent_type": "general-purpose",
+        "run_in_background": true
+      },
+      "toolCall": { "name": "Bash", "arguments": { "command": "echo first-report-ok", "description": "Print first-report-ok" } },
+      "final": "The first helper reported: first-report-ok.",
+      "resumedFinal": "The first helper reported again: second-report-ok."
+    },
+    {
+      "key": "ordinary",
+      "callId": "toolu_handback_ordinary",
+      "call": {
+        "description": "Wait for a while",
+        "prompt": "Wait twenty seconds with a shell command and tell me when you are done.",
+        "subagent_type": "general-purpose",
+        "run_in_background": true
+      },
+      "toolCall": { "name": "Bash", "arguments": { "command": "sleep 20", "description": "Wait twenty seconds" } },
+      "final": "The second helper waited: ordinary-helper-ok."
+    },
+    {
+      "key": "running",
+      "callId": "toolu_handback_running",
+      "call": {
+        "description": "Wait for a long time",
+        "prompt": "Wait five minutes with a shell command and tell me when you are done.",
+        "subagent_type": "general-purpose",
+        "run_in_background": true
+      },
+      "toolCall": { "name": "Bash", "arguments": { "command": "sleep 300", "description": "Wait five minutes" } },
+      "final": "The third helper waited: running-helper-ok."
+    },
+    {
+      "key": "refused",
+      "callId": "toolu_handback_refused",
+      "call": {
+        "description": "A kind that does not exist",
+        "prompt": "Do nothing; this kind of helper does not exist.",
+        "subagent_type": "no-such-kind",
+        "run_in_background": true
+      }
+    }
+  ]
+}

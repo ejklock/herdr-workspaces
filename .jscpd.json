@@ -1,6 +1,6 @@
 {
   "minLines": 10,
   "minTokens": 100,
-  "ignore": ["plugins/agents/src/chat-view/machines.ts", "plugins/editor/src/kernel/machines.ts"],
-  "ignore_reason": "plugins/agents and plugins/editor each stay self-contained and never import each other's sources, so each keeps its own copy of the rule that names the machines running on this computer; only that pair is skipped"
+  "ignore": ["src/plugins/agents/src/chat-view/machines.ts", "src/plugins/editor/src/kernel/machines.ts"],
+  "ignore_reason": "src/plugins/agents and src/plugins/editor each stay self-contained and never import each other's sources, so each keeps its own copy of the rule that names the machines running on this computer; only that pair is skipped"
 }

@@ -33,13 +33,13 @@
     "bin/plugin/install-files",
     "layouts/Workspaces.json",
     "build/workspaces/mods/workspaces/",
-    "plugins/editor/bin/install-files",
+    "src/plugins/editor/bin/install-files",
     "build/editor/mods/editor/",
     "build/editor/mods/editor-files/",
     "build/editor/mods/editor-changes/",
     "build/editor/mods/editor-diff/",
     "build/editor/mods/editor-search/",
-    "plugins/agents/bin/install-files",
+    "src/plugins/agents/bin/install-files",
     "build/agents/mods/chat/",
     "build/agents/mods/chat-view/",
     "build/agents/mods/usage/",
@@ -47,7 +47,7 @@
     "build/agents/helper/manifest.json",
     "build/agents/helper/*/reader-helper",
     "build/agents/helper/*/reader-helper.exe",
-    "plugins/browser/bin/install-files",
+    "src/plugins/browser/bin/install-files",
     "build/browser/mods/browser/",
     "!**/*.test.js",
     "!**/*.d.ts",
@@ -58,11 +58,23 @@
   },
   "type": "module",
   "workspaces": [
-    "plugins/*"
+    "src/agents/*",
+    "src/core/*",
+    "src/plugins/*"
   ],
   "scripts": {
     "release": "node bin/release.js",
-    "prepack": "npm run build --workspace plugins/workspaces && npm run build --workspace plugins/editor && npm run build --workspace plugins/agents && npm run build --workspace plugins/browser",
-    "test": "node --test bin && npm test --workspaces --if-present"
+    "prepack": "npm run build --workspace src/plugins/workspaces && npm run build --workspace src/plugins/editor && npm run build --workspace src/plugins/agents && npm run build --workspace src/plugins/browser",
+    "test": "node --test bin && npm test --workspaces --if-present",
+    "lint": "oxlint",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
+    "arch": "depcruise src --config .dependency-cruiser.cjs --ignore-known"
+  },
+  "devDependencies": {
+    "@swc/core": "1.16.32",
+    "dependency-cruiser": "18.1.0",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0"
   }
 }

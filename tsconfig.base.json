@@ -1,0 +1,22 @@
+{
+  "// why": "The compiler options every package shares; a package's tsconfig extends this and keeps only what differs. paths resolves against this file, so every package reads the one root types/ folder that bin/plugin/copy-types fills.",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ES2022",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022"],
+    "types": [],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "erasableSyntaxOnly": true,
+    "rewriteRelativeImportExtensions": true,
+    "skipLibCheck": true,
+    "paths": { "herdr": ["./types/herdr.d.ts"] }
+  }
+}

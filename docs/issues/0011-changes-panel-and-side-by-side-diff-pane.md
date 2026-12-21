@@ -10,7 +10,7 @@ timestamp: 2026-11-02T19:51:45Z
 
 ## What / Why
 
-[Issue 0006](/issues/0006-changes-panel-opens-a-side-by-side-diff-in-a-pane.md) closed after its first slice. It delivered `plugins/editor/src/changes/diff.ts`, which parses a whole-file git diff into side-by-side rows and folds unchanged runs, but none of the panel or the pane. The workspaces layout still shows Herdr's native `changes` mod, whose diff opens as one unified column under the list. On 2026-11-02 the owner asked why Changes still looks the old way, and chose to build the rest ("sim.. vamos fazer").
+[Issue 0006](0006-changes-panel-opens-a-side-by-side-diff-in-a-pane.md) closed after its first slice. It delivered `plugins/editor/src/changes/diff.ts`, which parses a whole-file git diff into side-by-side rows and folds unchanged runs, but none of the panel or the pane. The workspaces layout still shows Herdr's native `changes` mod, whose diff opens as one unified column under the list. On 2026-11-02 the owner asked why Changes still looks the old way, and chose to build the rest ("sim.. vamos fazer").
 
 0006's Scope, Decision and Acceptance still stand. A read-only survey of Herdr 0.1.9 found these points that the build has to provide itself:
 - No mod reuses a pane today: a Files click opens a new editor pane each time, and the editor reads its file once from `props()`. The reused diff pane needs its own channel.

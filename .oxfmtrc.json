@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 120,
+  "ignorePatterns": [
+    "build/",
+    "/types/",
+    "src/plugins/*/src/vendor/",
+    ".claude/",
+    "**/*.md",
+    "**/*.json",
+    "**/*.jsonc",
+    "**/*.json5",
+    "**/*.toml",
+    "**/*.yml",
+    "**/*.yaml"
+  ]
+}

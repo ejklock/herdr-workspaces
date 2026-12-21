@@ -1,0 +1,15 @@
+#!/bin/sh
+# Bundles the workspaces mod's sources into one JavaScript file, without type checking, for a machine with no Herdr app
+# home, such as the release runner. The mod's entry is src/mods/workspaces/main.ts, which re-exports the mod class from src/main.ts; its bundle is build/workspaces/mods/workspaces/main.js,
+# the mod's own entry file, which holds every module main.ts imports. The sources use only erasable TypeScript syntax, so the
+# output is the same as after the type check, which stays with `npm run build` on a machine with Herdr. gpui-kit, gpui-base and herdr stay imports of the
+# bundle, as Herdr's mod runtime provides them; the shared bundler, bin/plugin/bundle.mjs at the repository root, bundles
+# everything else.
+# The plugin's assemble script runs first: it empties the mod's folder in the build folder, bundle included, before it copies
+# the hand-written files in, so no file of an earlier build stays beside the new bundle.
+# Usage: bin/emit (node and the plugin's node_modules must be there, as in an npm script)
+set -eu
+
+plugin=$(cd "$(dirname "$0")/.." && pwd -P)
+cd "$plugin"
+node ../../../bin/plugin/bundle.mjs --external herdr --external gpui-kit --external gpui-base --outfile ../../../build/workspaces/mods/workspaces/main.js src/mods/workspaces/main.ts

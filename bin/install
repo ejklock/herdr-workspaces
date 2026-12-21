@@ -40,11 +40,11 @@ done
 [ -n "$home_arg" ] && [ -d "$home_arg" ] || usage "the app home must be an existing folder"
 
 home=$(cd "$home_arg" && pwd -P)
-workspaces_dir="$repo/plugins/workspaces"
+workspaces_dir="$repo/src/plugins/workspaces"
 built_mod="$repo/build/workspaces/mods/workspaces"
-plugin_dir="$repo/plugins/editor"
-agents_dir="$repo/plugins/agents"
-browser_dir="$repo/plugins/browser"
+plugin_dir="$repo/src/plugins/editor"
+agents_dir="$repo/src/plugins/agents"
+browser_dir="$repo/src/plugins/browser"
 mod_target="$home/mods/workspaces"
 layout_target="$home/layouts/Workspaces.json"
 earlier_layout="$home/layouts/workspaces.json"
@@ -235,8 +235,11 @@ without_block() {
 
 # Succeeds when the plugin's build output holds no file, or when one of the build's inputs was changed after the output's
 # oldest file: something under the plugin's src/, mods/ or bin/ folder (a file written, or a file or folder added or
-# removed, which moves its folder's time), the plugin's package.json or a tsconfig*.json, the root package-lock.json, or
-# something under the repository's bin/plugin/ folder, whose scripts every plugin's build runs. That build is out of date.
+# removed, which moves its folder's time), the plugin's package.json or a tsconfig*.json, the root package-lock.json, the
+# root tsconfig.base.json every package's tsconfig extends, something under the repository's src/core/ folder, whose
+# packages every bundle inlines, or something under the repository's bin/plugin/ folder, whose scripts every plugin's
+# build runs. That build is out of date. A checkout without src/core or tsconfig.base.json, as an npm package is, has
+# neither input.
 # A build whose every file is newer than every input is current. The inputs are compared once, with the oldest output.
 # Usage: source_changed_since_build <plugin name> <plugin folder>
 source_changed_since_build() {
@@ -249,7 +252,7 @@ source_changed_since_build() {
   done <<EOF
 $built
 EOF
-  [ -z "$(find "$2/src" "$2/mods" "$2/bin" "$2/package.json" "$2"/tsconfig*.json "$repo/package-lock.json" "$repo/bin/plugin" -newer "$oldest" 2>/dev/null | head -n 1)" ] || return 0
+  [ -z "$(find "$2/src" "$2/mods" "$2/bin" "$2/package.json" "$2"/tsconfig*.json "$repo/package-lock.json" "$repo/tsconfig.base.json" "$repo/src/core" "$repo/bin/plugin" -newer "$oldest" 2>/dev/null | head -n 1)" ] || return 0
   return 1
 }
 

@@ -1,7 +1,12 @@
 node_modules/
+/types/
 gpui-kit.d.ts
 herdr.d.ts
 jsconfig.json
-plugins/agents/helper/target/
+# Build output wherever it sits: cargo's target folders (debug, release, a target triple), coverage reports, and the
+# harness's write markers.
+target/
+coverage/
+.cc-writes/
 /build/
 test/agents/effect-probe/dist/

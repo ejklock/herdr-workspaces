@@ -19,7 +19,16 @@
  */
 import { fork, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, createReadStream, openSync, readFileSync, readSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  createReadStream,
+  openSync,
+  readFileSync,
+  readSync,
+  statSync,
+  truncateSync,
+  writeFileSync,
+} from "node:fs";
 import { cpus, loadavg } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -101,10 +110,15 @@ export function createExec(stats, { measureCpu = false } = {}) {
     });
     stats.execs += 1;
     stats.bytes += stdout.length;
-    const timing = measureCpu ? /^TIMING (\d+\.\d+) (\d+\.\d+)$/m.exec(stderr.toString("latin1").split("\n").slice(-4).join("\n")) : null;
+    const timing = measureCpu
+      ? /^TIMING (\d+\.\d+) (\d+\.\d+)$/m.exec(stderr.toString("latin1").split("\n").slice(-4).join("\n"))
+      : null;
     if (timing) stats.agentCpuMs += (Number(timing[1]) + Number(timing[2])) * 1000;
     if (code !== 0) {
-      throw Object.assign(new Error(`hc ${argv.slice(0, 6).join(" ")} exited ${code}: ${stderr.toString().slice(0, 300)}`), { code, stdout, stderr });
+      throw Object.assign(
+        new Error(`hc ${argv.slice(0, 6).join(" ")} exited ${code}: ${stderr.toString().slice(0, 300)}`),
+        { code, stdout, stderr },
+      );
     }
     return { stdout, stderr };
   };
@@ -120,11 +134,17 @@ export function createExec(stats, { measureCpu = false } = {}) {
 export function createPut() {
   return (path, bytes, { on } = {}) =>
     new Promise((done, fail) => {
-      const child = spawn("hc", ["file", "write", ...(on ? ["--on", on] : []), path], { stdio: ["pipe", "ignore", "pipe"] });
+      const child = spawn("hc", ["file", "write", ...(on ? ["--on", on] : []), path], {
+        stdio: ["pipe", "ignore", "pipe"],
+      });
       const err = [];
       child.stderr.on("data", (chunk) => err.push(chunk));
       child.on("error", fail);
-      child.on("close", (code) => (code === 0 ? done() : fail(new Error(`hc file write exited ${code}: ${Buffer.concat(err).toString().slice(0, 300)}`))));
+      child.on("close", (code) =>
+        code === 0
+          ? done()
+          : fail(new Error(`hc file write exited ${code}: ${Buffer.concat(err).toString().slice(0, 300)}`)),
+      );
       child.stdin.on("error", () => {});
       child.stdin.end(bytes);
     });
@@ -240,7 +260,9 @@ async function measureReader(reader, job, stats) {
       open: { ...open, value: undefined, turns: open.value.length },
       latestFound: job.latest.filter((id) => openedIds.has(id)).length,
       page: { ...page, value: undefined, turns: page.value.length },
-      latencies: expectation.writes.filter((write) => delivered.has(write.id)).map((write) => delivered.get(write.id) - write.t),
+      latencies: expectation.writes
+        .filter((write) => delivered.has(write.id))
+        .map((write) => delivered.get(write.id) - write.t),
       expected: expectation.writes.length,
       updates,
     };
@@ -258,7 +280,15 @@ async function runWorker() {
   const job = await nextMessage(process, "job", 60_000);
   const stats = counters();
   const { create } = await readerFactory(job.arm);
-  const reader = create({ exec: createExec(stats, { measureCpu: true }), put: createPut(), files: job.files, on: job.on, interval: job.interval, stats, root: job.root });
+  const reader = create({
+    exec: createExec(stats, { measureCpu: true }),
+    put: createPut(),
+    files: job.files,
+    on: job.on,
+    interval: job.interval,
+    stats,
+    root: job.root,
+  });
   process.on("message", async (message) => {
     if (message.type !== "abort") return;
     await Promise.resolve(reader.close()).catch(() => {});
@@ -311,7 +341,9 @@ function hcRun(args, timeoutMs) {
  */
 function cgroupCpuMs(on) {
   try {
-    const text = on ? hcRun(["exec", "--on", on, "--", "cat", "/sys/fs/cgroup/cpu.stat"], 30_000) : readFileSync("/sys/fs/cgroup/cpu.stat", "utf8");
+    const text = on
+      ? hcRun(["exec", "--on", on, "--", "cat", "/sys/fs/cgroup/cpu.stat"], 30_000)
+      : readFileSync("/sys/fs/cgroup/cpu.stat", "utf8");
     const match = /^usage_usec (\d+)/m.exec(text);
     return match ? Number(match[1]) / 1000 : undefined;
   } catch {
@@ -342,11 +374,38 @@ async function runOnce(cell, options) {
     const cgroupBefore = cgroupCpuMs(on);
     const files = manifest.files.map((file) => join(dir, file.path));
     const latest = manifest.files.map((file) => file.lastConversationId);
-    worker.send({ type: "job", arm: cell.arm, files, on, root: dir, interval: options.interval, latest, clockTicks: options.clockTicks });
+    worker.send({
+      type: "job",
+      arm: cell.arm,
+      files,
+      on,
+      root: dir,
+      interval: options.interval,
+      latest,
+      clockTicks: options.clockTicks,
+    });
     await nextMessage(worker, "opened", 300_000);
-    const append = ["node", join(HERE, "generate.mjs"), "append", "--dir", dir, "--seconds", String(options.seconds), "--rate", String(options.rate), "--seed", String(cell.round)];
-    const output = hcRun(["exec", ...(on ? ["--on", on] : []), "--timeout", String(options.seconds + 60), "--", ...append], (options.seconds + 90) * 1000);
-    const writes = output.split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    const append = [
+      "node",
+      join(HERE, "generate.mjs"),
+      "append",
+      "--dir",
+      dir,
+      "--seconds",
+      String(options.seconds),
+      "--rate",
+      String(options.rate),
+      "--seed",
+      String(cell.round),
+    ];
+    const output = hcRun(
+      ["exec", ...(on ? ["--on", on] : []), "--timeout", String(options.seconds + 60), "--", ...append],
+      (options.seconds + 90) * 1000,
+    );
+    const writes = output
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
     worker.send({ type: "expect", writes, graceMs: options.graceMs });
     const result = await nextMessage(worker, "result", options.graceMs + 300_000);
     finished = true;
@@ -392,17 +451,23 @@ function mean(values) {
 }
 
 function readBound(phases) {
-  if (median(phases.map((phase) => phase.execs)) === 0) return "no read: what was shown already starts at the file's first line";
+  if (median(phases.map((phase) => phase.execs)) === 0)
+    return "no read: what was shown already starts at the file's first line";
   const exec = median(phases.map((phase) => phase.execBusyMs));
   const parse = median(phases.map((phase) => phase.parseMs));
   const moved = `${median(phases.map((phase) => phase.execs))} × hc exec moving ${size(median(phases.map((phase) => phase.bytes)))}`;
-  return exec >= parse ? `transfer: ${moved}, ${ms(exec)} ms busy; parse ${ms(parse)} ms` : `parse: ${ms(parse)} ms over ${size(median(phases.map((phase) => phase.bytes)))}; transfer ${ms(exec)} ms (${moved})`;
+  return exec >= parse
+    ? `transfer: ${moved}, ${ms(exec)} ms busy; parse ${ms(parse)} ms`
+    : `parse: ${ms(parse)} ms over ${size(median(phases.map((phase) => phase.bytes)))}; transfer ${ms(exec)} ms (${moved})`;
 }
 
 function followBound(updates, interval, waiting, trips, machine, options) {
   if (updates.length === 0) return "no update arrived";
   if (waiting?.kind === "push") {
-    const path = machine === "ssh" ? `${options.delay} of added delay one way on the agent machine's interface, then the tunnel's two ssh hops` : "the loopback";
+    const path =
+      machine === "ssh"
+        ? `${options.delay} of added delay one way on the agent machine's interface, then the tunnel's two ssh hops`
+        : "the loopback";
     return `push: the server on the agent machine looks at each file every ${waiting.lookStepMs} ms and writes at once, so a line waits for that step plus the way to the reader (${path}); no exec in the wait`;
   }
   if (waiting?.kind === "long poll") {
@@ -413,7 +478,10 @@ function followBound(updates, interval, waiting, trips, machine, options) {
   if (work < interval) return `poll cadence: one look every ${interval} ms; a look takes ${ms(work)} ms`;
   const parse = median(updates.map((update) => update.parseMs));
   const exec = median(updates.map((update) => update.execBusyMs));
-  const what = exec >= parse ? `transfer of ${size(median(updates.map((update) => update.bytes)))} (${ms(exec)} ms)` : `parse (${ms(parse)} ms)`;
+  const what =
+    exec >= parse
+      ? `transfer of ${size(median(updates.map((update) => update.bytes)))} (${ms(exec)} ms)`
+      : `parse (${ms(parse)} ms)`;
   return `each update's re-read: ${what}, longer than the ${interval} ms cadence`;
 }
 
@@ -430,7 +498,16 @@ function openTable(groups) {
     const opens = runs.map((run) => run.open);
     const found = runs.reduce((sum, run) => sum + run.latestFound, 0);
     const wanted = runs.reduce((sum, run) => sum + run.latestWanted, 0);
-    return `${cellName(runs)} ${spread(opens.map((open) => open.ms))} | ${found}/${wanted} | ${spread(opens.map((open) => open.turns), String)} | ${spread(opens.map((open) => open.bytes), size)} | ${spread(opens.map((open) => open.execs), String)} | ${readBound(opens)} |`;
+    return `${cellName(runs)} ${spread(opens.map((open) => open.ms))} | ${found}/${wanted} | ${spread(
+      opens.map((open) => open.turns),
+      String,
+    )} | ${spread(
+      opens.map((open) => open.bytes),
+      size,
+    )} | ${spread(
+      opens.map((open) => open.execs),
+      String,
+    )} | ${readBound(opens)} |`;
   });
   return [
     "| scenario | machine | arm | time to latest turns, ms | latest turn shown | turns returned | bytes read | execs | bounded by |",
@@ -442,7 +519,16 @@ function openTable(groups) {
 function pageTable(groups) {
   const rows = [...groups.values()].map((runs) => {
     const pages = runs.map((run) => run.page);
-    return `${cellName(runs)} ${spread(pages.map((page) => page.ms))} | ${spread(pages.map((page) => page.turns), String)} | ${spread(pages.map((page) => page.bytes), size)} | ${spread(pages.map((page) => page.execs), String)} | ${readBound(pages)} |`;
+    return `${cellName(runs)} ${spread(pages.map((page) => page.ms))} | ${spread(
+      pages.map((page) => page.turns),
+      String,
+    )} | ${spread(
+      pages.map((page) => page.bytes),
+      size,
+    )} | ${spread(
+      pages.map((page) => page.execs),
+      String,
+    )} | ${readBound(pages)} |`;
   });
   return [
     "| scenario | machine | arm | time to one earlier page, ms | turns returned | bytes read | execs | bounded by |",
@@ -459,7 +545,10 @@ function followTable(groups, interval, waitings, trips, options) {
     const updates = runs.flatMap((run) => run.updates);
     const bytes = runs.map((run) => mean(run.updates.map((update) => update.bytes)));
     const execs = runs.map((run) => mean(run.updates.map((update) => update.execs)));
-    const pooled = latencies.length === 0 ? "none" : `${ms(quantile(latencies, 0.5))} / ${ms(quantile(latencies, 0.95))} / ${ms(quantile(latencies, 0.99))} (n=${latencies.length})`;
+    const pooled =
+      latencies.length === 0
+        ? "none"
+        : `${ms(quantile(latencies, 0.5))} / ${ms(quantile(latencies, 0.95))} / ${ms(quantile(latencies, 0.99))} (n=${latencies.length})`;
     return `${cellName(runs)} ${pooled} | ${spread(perRunP95)} | ${delivered} | ${spread(bytes, size)} | ${spread(execs, (value) => value.toFixed(1))} | ${followBound(updates, interval, waitings.get(runs[0].arm), trips, runs[0].machine, options)} |`;
   });
   return [
@@ -471,9 +560,16 @@ function followTable(groups, interval, waitings, trips, options) {
 
 function processTable(groups) {
   const rows = [...groups.values()].map((runs) => {
-    const largest = runs.map((run) => Math.max(run.open.bytes, run.page.bytes, ...run.updates.map((update) => update.bytes)));
-    const parseShare = runs.map((run) => run.open.parseMs + run.page.parseMs + run.updates.reduce((sum, update) => sum + update.parseMs, 0));
-    return `${cellName(runs)} ${spread(runs.map((run) => run.peakRssKiB * 1024), size)} | ${spread(runs.map((run) => run.cpuMs))} | ${spread(runs.map((run) => run.childCpuMs))} | RSS: largest read held at once ${size(median(largest))}; CPU: parse ${ms(median(parseShare))} ms of it |`;
+    const largest = runs.map((run) =>
+      Math.max(run.open.bytes, run.page.bytes, ...run.updates.map((update) => update.bytes)),
+    );
+    const parseShare = runs.map(
+      (run) => run.open.parseMs + run.page.parseMs + run.updates.reduce((sum, update) => sum + update.parseMs, 0),
+    );
+    return `${cellName(runs)} ${spread(
+      runs.map((run) => run.peakRssKiB * 1024),
+      size,
+    )} | ${spread(runs.map((run) => run.cpuMs))} | ${spread(runs.map((run) => run.childCpuMs))} | RSS: largest read held at once ${size(median(largest))}; CPU: parse ${ms(median(parseShare))} ms of it |`;
   });
   return [
     "| scenario | machine | arm | peak RSS of the reading process | CPU of the reading process, ms | CPU of its hc exec clients, ms | bounded by |",
@@ -486,7 +582,11 @@ function agentTable(groups, trips) {
   const rows = [...groups.values()].map((runs) => {
     const machine = runs[0].machine;
     const served = runs.map((run) => run.channel?.serveCpuMs).filter((value) => value !== undefined);
-    const perUpdate = runs.map((run) => mean(run.updates.map((update) => update.agentCpuMs)) + (run.channel?.serveCpuMs ?? 0) / Math.max(run.updates.length, 1));
+    const perUpdate = runs.map(
+      (run) =>
+        mean(run.updates.map((update) => update.agentCpuMs)) +
+        (run.channel?.serveCpuMs ?? 0) / Math.max(run.updates.length, 1),
+    );
     const execsPerUpdate = runs.map((run) => mean(run.updates.map((update) => update.execs)));
     const clients = runs.filter((run) => run.updates.length > 0).map((run) => run.childCpuMs / run.updates.length);
     const container = runs.map((run) => run.agentCgroupCpuMs).filter((value) => value !== undefined);
@@ -515,11 +615,15 @@ function channelTable(groups, options) {
       const channels = runs.map((run) => run.channel);
       const figure = (key) => spread(channels.map((channel) => channel[key]).filter((value) => value !== undefined));
       const up = channels.filter((channel) => channel.tunnel === "up").length;
-      const tunnel = runs[0].machine === "ssh" ? `up in ${up} of ${channels.length} runs` : "none: the local machine is reached directly";
+      const tunnel =
+        runs[0].machine === "ssh"
+          ? `up in ${up} of ${channels.length} runs`
+          : "none: the local machine is reached directly";
       const stopped = channels.filter((channel) => channel.stopped === true).length;
-      const bound = runs[0].machine === "ssh"
-        ? `the server's start is one \`hc run\`, one \`hc get\` and polled \`cat\` execs over ssh (each a round trip with ${options.delay} on the way back); connecting starts the tunnel's ssh process, one handshake, and then connects through its socket`
-        : "the server's start is one `hc run`, one `hc get` and polled `cat` execs; the first record waits for the first line the appender writes";
+      const bound =
+        runs[0].machine === "ssh"
+          ? `the server's start is one \`hc run\`, one \`hc get\` and polled \`cat\` execs over ssh (each a round trip with ${options.delay} on the way back); connecting starts the tunnel's ssh process, one handshake, and then connects through its socket`
+          : "the server's start is one `hc run`, one `hc get` and polled `cat` execs; the first record waits for the first line the appender writes";
       return `${cellName(runs)} ${figure("serveToReadyMs")} | ${figure("connectMs")} | ${figure("startToFirstByteMs")} | ${figure("tokenToFirstRecordMs")} | ${tunnel} | ${stopped} of ${channels.length} | ${figure("tunnelCpuMs")} | ${bound} |`;
     });
   return [
@@ -532,8 +636,19 @@ function channelTable(groups, options) {
 function usageTable(usage) {
   const groups = Map.groupBy(usage.runs, (run) => `${run.machine}\u0000${run.method}`);
   const rows = [...groups.values()].map((runs) => {
-    const move = runs[0].method === "reading-side scan" ? "moves the whole file through hc exec" : runs[0].method === "rust usage" ? "scans where the file is and returns one line; its first exec also hashes the binary" : "scans where the file is and returns one line";
-    return `| ${runs[0].machine} | ${runs[0].method} | ${spread(runs.map((run) => run.ms))} | ${spread(runs.map((run) => run.bytes), size)} | ${spread(runs.map((run) => run.execs), String)} | ${spread(runs.map((run) => run.agentCpuMs))} | ${spread(runs.map((run) => run.parseMs))} | ${move}; file ${size(runs[0].size)} |`;
+    const move =
+      runs[0].method === "reading-side scan"
+        ? "moves the whole file through hc exec"
+        : runs[0].method === "rust usage"
+          ? "scans where the file is and returns one line; its first exec also hashes the binary"
+          : "scans where the file is and returns one line";
+    return `| ${runs[0].machine} | ${runs[0].method} | ${spread(runs.map((run) => run.ms))} | ${spread(
+      runs.map((run) => run.bytes),
+      size,
+    )} | ${spread(
+      runs.map((run) => run.execs),
+      String,
+    )} | ${spread(runs.map((run) => run.agentCpuMs))} | ${spread(runs.map((run) => run.parseMs))} | ${move}; file ${size(runs[0].size)} |`;
   });
   return [
     "| machine | method | time for the whole file, ms | bytes over hc exec | execs | agent-machine CPU, ms | parse CPU on the reading side, ms | bounded by |",
@@ -544,8 +659,13 @@ function usageTable(usage) {
 
 function sendTable(send) {
   const groups = Map.groupBy(send.runs, (run) => run.machine);
-  const rows = [...groups.values()].map((runs) =>
-    `| ${runs[0].machine} | ${spread(runs.map((run) => run.firstMs))} | ${spread(runs.map((run) => run.checkMs))} | ${spread(runs.map((run) => run.firstExecs), String)} | ${spread(runs.map((run) => run.agentCpuMs))} | the ${size(send.size)} binary through \`hc file write\`; the check is one exec and a hash |`);
+  const rows = [...groups.values()].map(
+    (runs) =>
+      `| ${runs[0].machine} | ${spread(runs.map((run) => run.firstMs))} | ${spread(runs.map((run) => run.checkMs))} | ${spread(
+        runs.map((run) => run.firstExecs),
+        String,
+      )} | ${spread(runs.map((run) => run.agentCpuMs))} | the ${size(send.size)} binary through \`hc file write\`; the check is one exec and a hash |`,
+  );
   return [
     "| machine | first send (hash, write, chmod, hash), ms | check of a binary already there, ms | execs of the first send | agent-machine CPU of the first send, ms | bounded by |",
     "| --- | --- | --- | --- | --- | --- |",
@@ -569,7 +689,10 @@ async function sha256(path) {
  */
 async function roundTrips(remote) {
   const result = { timerCpu: {} };
-  for (const [machine, on] of [["local", undefined], ["ssh", remote]]) {
+  for (const [machine, on] of [
+    ["local", undefined],
+    ["ssh", remote],
+  ]) {
     const exec = createExec(counters());
     const samples = [];
     for (let index = 0; index < 20; index += 1) {
@@ -639,7 +762,15 @@ async function firstDifference(module, options) {
 async function differenceOnMachine(module, { dir, paths, on }) {
   const exec = createExec(counters());
   const wanted = paths.map((path) => ({ path, where: `tail:${MiB}` }));
-  const got = await module.followRange({ exec, put: createPut(), on, root: dir, seconds: 0, budget: DEFAULT_BUDGET, wanted });
+  const got = await module.followRange({
+    exec,
+    put: createPut(),
+    on,
+    root: dir,
+    seconds: 0,
+    budget: DEFAULT_BUDGET,
+    wanted,
+  });
   for (const [index, path] of paths.entries()) {
     const difference = fileDifference(got, index, path);
     if (difference) return `${path}: ${difference}`;
@@ -668,7 +799,13 @@ function sameAnswer(file, want, size) {
   );
 }
 
-const USAGE_KEYS = ["messages", "input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"];
+const USAGE_KEYS = [
+  "messages",
+  "input_tokens",
+  "output_tokens",
+  "cache_creation_input_tokens",
+  "cache_read_input_tokens",
+];
 
 /**
  * The reading side's scan: the transcript read in ranges of `chunk` bytes through `dd`, each scanned here for usage,
@@ -680,7 +817,11 @@ async function readingSideUsage({ exec, on, path, size, stats }) {
   let recent = [];
   let chunk = 2 * MiB;
   while (offset < size) {
-    const { stdout } = await exec("dd", [`if=${path}`, "iflag=skip_bytes,count_bytes", `skip=${offset}`, `count=${chunk}`, "bs=1048576", "status=none"], { on, timeout: 120 });
+    const { stdout } = await exec(
+      "dd",
+      [`if=${path}`, "iflag=skip_bytes,count_bytes", `skip=${offset}`, `count=${chunk}`, "bs=1048576", "status=none"],
+      { on, timeout: 120 },
+    );
     const started = performance.now();
     const part = scanUsage(stdout, { base: offset, recent });
     stats.parseMs += performance.now() - started;
@@ -722,14 +863,26 @@ async function usageScans(options) {
   const runs = [];
   for (let round = 1; round <= options.usageRounds; round += 1) {
     const names = round % 2 === 1 ? Object.keys(methods) : Object.keys(methods).reverse();
-    for (const [machine, on] of [["local", undefined], ["ssh", options.remote]]) {
+    for (const [machine, on] of [
+      ["local", undefined],
+      ["ssh", options.remote],
+    ]) {
       for (const method of names) {
         const stats = counters();
         const started = performance.now();
-        const answer = await methods[method]({ exec: createExec(stats, { measureCpu: true }), put: createPut(), on, stats });
+        const answer = await methods[method]({
+          exec: createExec(stats, { measureCpu: true }),
+          put: createPut(),
+          on,
+          stats,
+        });
         const ms = performance.now() - started;
         const differs = USAGE_KEYS.filter((key) => answer[key] !== oracle[key]);
-        if (differs.length > 0) return { runs, mismatch: `${method} on ${machine}: ${differs.map((key) => `${key} ${answer[key]} against ${oracle[key]}`).join(", ")}` };
+        if (differs.length > 0)
+          return {
+            runs,
+            mismatch: `${method} on ${machine}: ${differs.map((key) => `${key} ${answer[key]} against ${oracle[key]}`).join(", ")}`,
+          };
         runs.push({ method, machine, round, ms, size, ...stats });
       }
     }
@@ -749,7 +902,10 @@ async function firstSends(options) {
   const { size, sha256: hash } = rust.helperInfo();
   const runs = [];
   for (let index = 0; index < options.sendRuns; index += 1) {
-    for (const [machine, on] of [["local", undefined], ["ssh", options.remote]]) {
+    for (const [machine, on] of [
+      ["local", undefined],
+      ["ssh", options.remote],
+    ]) {
       const plain = createExec(counters());
       await plain("sh", ["-c", 'rm -rf "$HOME/.cache/herdr-workspaces/reader-helper"'], { on });
       const stats = counters();
@@ -760,7 +916,14 @@ async function firstSends(options) {
       const again = counters();
       started = performance.now();
       await rust.installHelper({ exec: createExec(again), put: createPut(), on });
-      runs.push({ machine, round: index + 1, firstMs: first, checkMs: performance.now() - started, firstExecs: stats.execs, agentCpuMs: stats.agentCpuMs });
+      runs.push({
+        machine,
+        round: index + 1,
+        firstMs: first,
+        checkMs: performance.now() - started,
+        firstExecs: stats.execs,
+        agentCpuMs: stats.agentCpuMs,
+      });
     }
   }
   return { size, sha256: hash, runs };
@@ -786,13 +949,23 @@ function artifactLines(arm) {
   if (usesHelper(arm)) {
     const binary = join(ARTIFACTS, "reader-helper");
     const binaryHash = createHash("sha256").update(readFileSync(binary)).digest("hex");
-    const built = new Map(text("reader-helper.build.txt").split("; ").map((line) => line.split(/: (.*)/s).slice(0, 2)));
+    const built = new Map(
+      text("reader-helper.build.txt")
+        .split("; ")
+        .map((line) => line.split(/: (.*)/s).slice(0, 2)),
+    );
     const crateNow = process.env.PERF_CRATE_HASH ?? "";
     const state = process.env.PERF_ARTIFACT_STATE || "not recorded";
-    const sources = crateNow === "" ? "the crate's sources were not hashed for this run" : built.get("crate") === crateNow
-      ? `the crate's sources hash ${crateNow} matches the build file's`
-      : `the crate's sources hash ${crateNow} DIFFERS from the build file's ${built.get("crate")}`;
-    const binaryMatches = built.get("sha256") === binaryHash ? "matches the build file's" : `DIFFERS from the build file's ${built.get("sha256")}`;
+    const sources =
+      crateNow === ""
+        ? "the crate's sources were not hashed for this run"
+        : built.get("crate") === crateNow
+          ? `the crate's sources hash ${crateNow} matches the build file's`
+          : `the crate's sources hash ${crateNow} DIFFERS from the build file's ${built.get("crate")}`;
+    const binaryMatches =
+      built.get("sha256") === binaryHash
+        ? "matches the build file's"
+        : `DIFFERS from the build file's ${built.get("sha256")}`;
     return [
       `- Binary: \`${binary}\`, sha256 ${binaryHash} (${binaryMatches}), ${statSync(binary).size} bytes`,
       `- Binary build: ${text("reader-helper.build.txt")}`,
@@ -817,7 +990,9 @@ async function evidence(options, arms, startLoad) {
       `- Repository revision: ${process.env.PERF_REVISION ?? "unknown"}; dirty: ${process.env.PERF_DIRTY ?? "unknown"}`,
       `- Toolchain: Node ${process.version}, ${hc}, image ${process.env.PERF_IMAGE ?? "unknown"}`,
       `- Command: \`${process.env.PERF_COMMAND ?? process.argv.join(" ")}\``,
-      `- Machine: ${machine.cpu}, ${machine.cores} cores, governor ${machine.governor}; no isolation: the containers share the host with its other work (load average ${startLoad.map((value) => value.toFixed(1)).join(" ")} at start, ${loadavg().map((value) => value.toFixed(1)).join(" ")} at end)`,
+      `- Machine: ${machine.cpu}, ${machine.cores} cores, governor ${machine.governor}; no isolation: the containers share the host with its other work (load average ${startLoad.map((value) => value.toFixed(1)).join(" ")} at start, ${loadavg()
+        .map((value) => value.toFixed(1))
+        .join(" ")} at end)`,
       `- Rounds: ${options.rounds}, interleaved; medians with [min–max] and n in the tables above`,
       "",
     );
@@ -826,12 +1001,17 @@ async function evidence(options, arms, startLoad) {
 }
 
 async function scenarioText(options) {
-  const lines = ["| scenario | files | lines | bytes | sha256 of the main transcript |", "| --- | --- | --- | --- | --- |"];
+  const lines = [
+    "| scenario | files | lines | bytes | sha256 of the main transcript |",
+    "| --- | --- | --- | --- | --- |",
+  ];
   for (const scenario of options.scenarios) {
     const dir = join(options.data, scenario);
     const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
     const total = (key) => manifest.files.reduce((sum, file) => sum + file[key], 0);
-    lines.push(`| ${scenario} (${manifest.agent}, seed ${manifest.seed}) | ${manifest.files.length} | ${total("lines")} | ${size(total("bytes"))} | ${(await sha256(join(dir, manifest.files[0].path))).slice(0, 16)} |`);
+    lines.push(
+      `| ${scenario} (${manifest.agent}, seed ${manifest.seed}) | ${manifest.files.length} | ${total("lines")} | ${size(total("bytes"))} | ${(await sha256(join(dir, manifest.files[0].path))).slice(0, 16)} |`,
+    );
   }
   return lines;
 }
@@ -896,18 +1076,22 @@ async function report({ runs, usage, send, parity, roundLoads, leftovers }, opti
       : [
           "## The push channel: first connection",
           "",
-          "The server starts on the first `follow()`. \"Start of serve\" is the moment `hc run` is asked for; \"first byte\" and \"first record\" wait for the first line the appender writes, so they include that wait. Each cell is a median with [min–max] and n.",
+          'The server starts on the first `follow()`. "Start of serve" is the moment `hc run` is asked for; "first byte" and "first record" wait for the first line the appender writes, so they include that wait. Each cell is a median with [min–max] and n.',
           "",
           ...channelTable(groups, options),
           "",
         ]),
     "## First usage scan of the long session",
     "",
-    ...(usage.mismatch ? [`Not reported: ${usage.mismatch}`] : [`Totals equal a scan of the whole file here: ${JSON.stringify(usage.oracle)}.`, "", ...usageTable(usage)]),
+    ...(usage.mismatch
+      ? [`Not reported: ${usage.mismatch}`]
+      : [`Totals equal a scan of the whole file here: ${JSON.stringify(usage.oracle)}.`, "", ...usageTable(usage)]),
     "",
     "## The Rust binary: size and first send",
     "",
-    ...(send ? [`Binary ${send.size} bytes (${size(send.size)}), sha256 ${send.sha256}.`, "", ...sendTable(send)] : ["Not measured: the Rust arm is not among the arms."]),
+    ...(send
+      ? [`Binary ${send.size} bytes (${size(send.size)}), sha256 ${send.sha256}.`, "", ...sendTable(send)]
+      : ["Not measured: the Rust arm is not among the arms."]),
     "",
     ...(await evidence(options, arms, startLoad)),
   ].join("\n");
@@ -977,7 +1161,8 @@ function schedule(options) {
  * @returns {string} A sentence with the counts.
  */
 function leftoversAfterRuns(remote) {
-  const count = (on, command) => Number(hcRun(["exec", ...(on ? ["--on", on] : []), "--", "sh", "-c", command], 30_000).trim() || 0);
+  const count = (on, command) =>
+    Number(hcRun(["exec", ...(on ? ["--on", on] : []), "--", "sh", "-c", command], 30_000).trim() || 0);
   const terminals = JSON.parse(hcRun(["ls", "--json"], 30_000)).terminals.length;
   const serve = "pgrep -f '[r]eader-helper.* serve' | wc -l";
   const tunnels = "pgrep -f '[s]sh -N' | wc -l";
@@ -996,14 +1181,23 @@ async function main(argv) {
   const roundLoads = new Map();
   for (const cell of schedule({ ...options, arms: measured })) {
     const started = performance.now();
-    if (!roundLoads.has(cell.round)) roundLoads.set(cell.round, { start: loadavg()[0], end: undefined, at: new Date().toISOString() });
+    if (!roundLoads.has(cell.round))
+      roundLoads.set(cell.round, { start: loadavg()[0], end: undefined, at: new Date().toISOString() });
     const run = await runOnce(cell, options);
     roundLoads.get(cell.round).end = loadavg()[0];
-    runs.push({ ...run, latestWanted: JSON.parse(readFileSync(join(options.data, cell.scenario, "manifest.json"), "utf8")).files.length });
-    process.stderr.write(`round ${cell.round} ${cell.scenario} ${cell.machine} ${cell.arm}: ${ms(performance.now() - started)} ms\n`);
+    runs.push({
+      ...run,
+      latestWanted: JSON.parse(readFileSync(join(options.data, cell.scenario, "manifest.json"), "utf8")).files.length,
+    });
+    process.stderr.write(
+      `round ${cell.round} ${cell.scenario} ${cell.machine} ${cell.arm}: ${ms(performance.now() - started)} ms\n`,
+    );
   }
   const leftovers = leftoversAfterRuns(options.remote);
-  const usage = options.scenarios.includes("long") && measured.some(usesHelper) ? await usageScans(options) : { runs: [], mismatch: "needs the long scenario and the Rust arm" };
+  const usage =
+    options.scenarios.includes("long") && measured.some(usesHelper)
+      ? await usageScans(options)
+      : { runs: [], mismatch: "needs the long scenario and the Rust arm" };
   const send = measured.some(usesHelper) ? await firstSends(options) : undefined;
   const results = { runs, usage, send, parity: [...parity], trips, roundLoads: [...roundLoads], leftovers };
   writeFileSync(options.out.replace(/\.md$/, ".json"), JSON.stringify(results));

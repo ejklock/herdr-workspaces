@@ -15,7 +15,7 @@ The chat (issue 0038) and the usage bar (issue 0043, ADR 0009) read the same fil
 
 ## Decision
 
-We will hold every agent integration in one optional plugin, `plugins/agents`: the per-harness adapters (binding, the follow script that runs on the agent's machine, the conversation and usage parsers), the usage mod that publishes the snapshot (ADR 0009), and the chat's mods (`chat` and `chat-view`), as `plugins/editor` holds several mods built from one source tree. `plugins/chat` and `plugins/usage` move into it; `bin/install --without agents` skips them together. A new harness joins with one adapter folder in this plugin; the chat and the usage bar name no agent.
+We will hold every agent integration in one optional plugin, `plugins/agents`: the per-harness adapters (binding, the follow script that runs on the agent's machine, the conversation and usage parsers), the usage mod that publishes the snapshot (ADR 0009), and the chat's mods (`chat` and `chat-view`), as `plugins/editor` holds several mods built from one source tree. `plugins/chat` and `plugins/usage` move into it; `bin/install --without agents` skips them together. A new harness joins with one package under `src/agents/` and one line in this plugin's registry ([ADR 0016](0016-each-agent-harness-is-its-own-workspace-package-behind-a-shared-agent-port.md)); the chat and the usage bar name no agent.
 
 Rejected alternatives:
 

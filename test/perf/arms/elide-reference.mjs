@@ -70,7 +70,8 @@ export const BOOKKEEPING_ATTACHMENT_TYPES = [
 const QUOTE = 0x22;
 const BACKSLASH = 0x5c;
 const NEWLINE = 0x0a;
-const IMAGE_PART = /\{"type":"image","source":\{"type":"base64","media_type":"([A-Za-z0-9.+/-]+)","data":"([A-Za-z0-9+/=]*)"\}\}/y;
+const IMAGE_PART =
+  /\{"type":"image","source":\{"type":"base64","media_type":"([A-Za-z0-9.+/-]+)","data":"([A-Za-z0-9+/=]*)"\}\}/y;
 const ID = /^[A-Za-z0-9_.-]{1,128}$/;
 
 function isWhitespace(byte) {
@@ -115,7 +116,11 @@ function imageSpanAt(line, at) {
   if (!image) return undefined;
   const [whole, mediaType, data] = image;
   const start = at + whole.length - 3 - data.length;
-  return { from: at, to: at + whole.length, image: { mediaType, start, end: start + data.length, bytes: decodedSize(data) } };
+  return {
+    from: at,
+    to: at + whole.length,
+    image: { mediaType, start, end: start + data.length, bytes: decodedSize(data) },
+  };
 }
 
 /** Notes an object key that opens a value: the root key being read, and the `type` of the line or of its attachment. */
@@ -125,7 +130,8 @@ function noteKey(line, after, content, scan) {
   const value = stringValueAfter(line, after + 1);
   if (value === undefined) return;
   if (scan.depth === 1 && scan.lineType === undefined) scan.lineType = value;
-  if (scan.depth === 2 && scan.rootKey === "attachment" && scan.attachmentType === undefined) scan.attachmentType = value;
+  if (scan.depth === 2 && scan.rootKey === "attachment" && scan.attachmentType === undefined)
+    scan.attachmentType = value;
 }
 
 /** Reads the string that opens at `at`; returns where the walk goes on, or none when the string never closes. */
@@ -135,7 +141,8 @@ function scanString(line, at, scan) {
   const content = line.slice(at + 1, end);
   const after = skipWhitespace(line, end + 1);
   if (line.charCodeAt(after) === COLON) noteKey(line, after, content, scan);
-  else if (content.length > OVERSIZED_PART_BYTES) scan.spans.push({ from: at, to: end + 1, oversized: { start: at + 1, end } });
+  else if (content.length > OVERSIZED_PART_BYTES)
+    scan.spans.push({ from: at, to: end + 1, oversized: { start: at + 1, end } });
   return end + 1;
 }
 
@@ -168,7 +175,7 @@ function scanStep(line, at, scan) {
  */
 function scanLine(line) {
   const scan = { spans: [], depth: 0, rootKey: "", lineType: undefined, attachmentType: undefined };
-  for (let at = 0; at < line.length; ) {
+  for (let at = 0; at < line.length;) {
     at = scanStep(line, at, scan);
     if (at === undefined) return undefined;
   }
@@ -264,7 +271,9 @@ function usageOfLine(text) {
   const usage = line?.message?.usage;
   const id = line?.message?.id;
   const requestId = line?.requestId;
-  return isPlainObject(usage) && isMessageId(id) && isMessageId(requestId) ? { key: `${id}:${requestId}`, usage } : undefined;
+  return isPlainObject(usage) && isMessageId(id) && isMessageId(requestId)
+    ? { key: `${id}:${requestId}`, usage }
+    : undefined;
 }
 
 const USAGE_FIELDS = ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"];
@@ -291,7 +300,13 @@ function addUsage(totals, usage) {
 export function scanUsage(bytes, { base = 0, recent = [] } = {}) {
   const seen = new Set(recent);
   const order = [...recent];
-  const totals = { messages: 0, input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+  const totals = {
+    messages: 0,
+    input_tokens: 0,
+    output_tokens: 0,
+    cache_creation_input_tokens: 0,
+    cache_read_input_tokens: 0,
+  };
   let start = 0;
   for (let end = bytes.indexOf(NEWLINE); end !== -1; end = bytes.indexOf(NEWLINE, start)) {
     const text = bytes.toString("utf8", start, end);

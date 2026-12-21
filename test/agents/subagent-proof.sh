@@ -37,9 +37,12 @@
 #     notification record naming its tool call after it, or no parent turn answers it.
 # The whole run's files are copied to /out/subagents/projects.
 # usage: bash subagent-proof.sh      (run.sh subagents starts it)
+# shellcheck disable=SC2329 # each check and its helpers run through unit and wait_for, which shellcheck cannot follow
 set -euo pipefail
 # shellcheck source=agent-env.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
 . /agents/agent-env.sh
+# shellcheck source=report.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
+. /agents/report.sh
 OUT=/out/subagents
 LOG=$OUT/proof.log
 CONFIG_ROOT=/root/subagent-config
@@ -85,7 +88,10 @@ const finish = () => {
 // A check the facts after it need: when it fails the run stops there, so a fact is never stated from what was not found.
 const need = (ok, message) => {
   check(ok, message);
-  if (!ok) finish();
+  if (!ok) {
+    console.log(`SKIP the facts and checks stated after "${message}" :: ${message}`);
+    finish();
+  }
 };
 
 const rel = (path) => relative(CONFIG_ROOT, path);
@@ -395,17 +401,24 @@ finish();
 JS
 }
 
-proof() {
+scenario_ready() {
   serve claude
   prepare
+}
+
+# findings: the run; each `ok` and `fact` line it prints is a fact that held, each `FAIL` line one that did not.
+findings() {
   local status=0
-  drive || status=$?
+  drive 2>&1 | tee "$OUT/drive.log" || status=${PIPESTATUS[0]}
   mkdir -p "$OUT/projects"
   cp -a "$CONFIG_ROOT/projects/." "$OUT/projects/" 2>/dev/null || true
   echo "drive exit: $status"
-  echo "log: $LOG"
-  return "$status"
+  report_node_checks "$OUT/drive.log" "$status"
 }
 
-proof 2>&1 | tee "$LOG"
-exit "${PIPESTATUS[0]}"
+exec > >(tee "$LOG") 2>&1
+report_start subagents
+setup "the fake model server and the scratch config root are ready" scenario_ready
+unit "the sub-agents' files and the parent's transcript hold the facts the proof lists" findings
+echo "log: $LOG"
+report_end

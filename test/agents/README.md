@@ -13,14 +13,56 @@ sh test/agents/run.sh send       # how long hc send to Claude Code takes idle, o
 sh test/agents/run.sh image      # which paths a mod's image() draws, how a mod writes a picture there, how one reaches it from another machine, and what Pi and OpenCode keep of an image; image/
 sh test/agents/run.sh effect     # whether a mod bundled with Effect 4 loads and runs its timers, retry, interruption, semaphore and Schema; effect/
 sh test/agents/run.sh host-probe  # whether a zero-size layout block runs a mod's view and timer with no pane open, and whether copies share module state; host-probe/
+sh test/agents/run.sh loops      # whether a promise resolved in render resumes a task right after it, which places accept set_props on a retained child, and which readings re-render a mod's root; loops/
+sh test/agents/run.sh engine     # the bytes and the time to first draw of one sidebar-sized view on a plain view loop and on an Effect loop, beside today's sidebar bundle; engine/
 sh test/agents/run.sh subagents  # no Herdr: where Claude Code writes each sub-agent's conversation, how the parent names it and how its file grows; subagents/
+sh test/agents/run.sh handback   # no Herdr: what the parent's transcript holds when a finished background sub-agent is resumed through SendMessage and ends again, beside an ordinary notice, a sub-agent with none and a refused Agent call; handback/
+sh test/agents/run.sh midcall    # no Herdr: how the parent's transcript holds the end notices of background sub-agents that end while it is inside a tool call, one resumed through SendMessage and ended again; midcall/
+sh test/agents/run.sh paste      # the chat's field for Claude Code on a second core reached as another machine: ctrl+v with a PNG and then two files on the X clipboard draws the chips, sends no key, and the send delivers the picture to the machine's transcript and copies the files beside the terminal; paste/
 sh test/agents/run.sh bg         # no app: Claude Code in a herdr-core terminal sent to the background with /bg; which session files name which session, the process tree, HC_TERMINAL_ID and the transcript the next turn grows; bg/
+sh test/agents/run.sh editor     # no agent: the editor mods installed with bin/install into a scratch app home; a typed change saved with cmd-s and with the Save button, a file on another machine read-only until Edit, the changes list and a commit from its box, the file tree with a new file, the search; editor/
 ```
 
 Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcripts/` and `shots/`; `pane/` for the
-`pane` mode, `send/` for the `send` mode, `image/` for the `image` mode, `effect/` for the `effect` mode, `host-probe/` for the `host-probe` mode, `subagents/`
-for the `subagents` mode, `bg/` for the `bg` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
+`pane` mode, `send/` for the `send` mode, `image/` for the `image` mode, `effect/` for the `effect` mode, `host-probe/` for the `host-probe` mode, `loops/` for the `loops` mode,
+`engine/` for the `engine` mode, `subagents/` for the `subagents` mode, `handback/` for the `handback` mode, `bg/` for the `bg` mode, `editor/` for the `editor` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
 give each its own `AGENTS_OUT` so their output does not mix.
+
+## The report
+
+Every mode writes one report per run, `$AGENTS_OUT/report.md`, with one line per check:
+
+```
+- passed: <the check>
+- failed: <the check>: <the message, with the line that failed> [screenshot: shots/failed-<check>.png]
+- skipped: <the check>: waits on "<the failed check>" (failed)
+Checks: 12 passed, 1 failed, 3 skipped
+```
+
+- The report ends with the count line, and that line is also the last line `run.sh` prints. The run exits 1 when any
+  check failed, and 0 otherwise.
+- A failed check does not stop the run. A check that waits on another one (`--needs`) is skipped, naming the failed
+  check, when that check failed or was itself skipped; every other check still runs. A setup step that every later check
+  needs (the X display and the app, the plugin's install, the fake model's servers) still ends the run: it is reported
+  as a failed check and every remaining check as skipped.
+- A mode that installs mods runs `herdr-app check` on each installed mod, and reports one check per mod
+  ("herdr-app check passes on the mod <name>"), the probe mods of the scratch app home included.
+- A step that shoots the window leaves `shots/failed-<check>.png` when it fails, and its report line names the file.
+- When the host cannot prepare the run (no `node_modules`, the helper build, the bundles), the report holds one failed
+  check, "the host prepares the run", with the reason. When a probe stops before it counts its checks, `run.sh` adds a
+  failed check with the probe's exit status. The probe wrote `report.md` as the container's user, which the host may not
+  be allowed to append to, so `run.sh` writes the closed report to a temporary file in `$AGENTS_OUT` and moves it over
+  the old one.
+- `report.sh` is the library (mounted in the container at `/agents/report.sh`): `report_start <mode>` plans the checks
+  it finds as `unit "<name>"` and `setup "<name>"` lines of the probe, `unit <name> [--needs <check>]... <function>
+  [args]` runs the function in a subshell and carries its variables, functions and working directory over to the
+  later checks even when it fails, `setup` is a `unit` whose failure ends the run, `fact`, `unmet` and `unmet_here`
+  add a passed or a failed line inside a check, `check_installed_mods <app home>` adds the `herdr-app check` lines, and
+  `report_end` writes the count line. A probe that runs under Node prints `ok`, `FAIL`, `fact:` and `SKIP <check> ::
+  <the check it waits on>` lines, which `report_node_checks` turns into report lines.
+- `bash test/agents/report-test.sh` tests the library on small probes, with no Docker: planted failures, the skipped
+  dependents, the setup that ends the run, the state a check carries over, the mod checks, that every probe `run.sh`
+  dispatches ends with `report_end`, and `run.sh`'s closing block, including a report the host cannot write to.
 
 ## How it runs
 
@@ -28,7 +70,8 @@ give each its own `AGENTS_OUT` so their output does not mix.
   at-spi2-core and python3-dbus (the accessibility check below), Node 22.11.0, herdr-core 0.1.23 and the Herdr app
   0.1.21 from releases.herdr.dev, each download checked by sha256,
   then `npm i -g` of Claude Code 2.1.351, Pi 0.73.1 and OpenCode 1.19.6 and `mock-llm-server@0.2.2` under
-  `/opt/fake-server`, at exact versions. The build stops when an installed version is not the pinned one.
+  `/opt/fake-server`, at exact versions. The build stops when an installed version is not the pinned one. ripgrep, which
+  the editor's Search view runs, comes from the same apt snapshot, in a layer of its own at the end.
 - What is pinned: the apt packages come from the Ubuntu archive as it stood on one date (`UBUNTU_SNAPSHOT`, a
   snapshot.ubuntu.com snapshot of the base's release), so a rebuild installs the same packages. The agents' and the
   fake server's own npm dependencies are not pinned: `npm i` resolves them anew on each build, so a rebuild can bring
@@ -83,8 +126,8 @@ sh test/agents/run.sh herdr   # builds the helper on the host first, under build
 - Then `herdr.sh` sends `/clear` and the prompt again with `hc send`, waits for a turn of a new session in the
   transcripts, and asks again after the terminal's next turn: the answer must be the new session and its file, and
   differ from the first.
-- `run.sh` builds the helper on the host first and stops with a message when the build fails; the run also stops when
-  `build/agents/helper/manifest.json` is missing.
+- `run.sh` builds the helper on the host first and ends with a report of one failed check, "the host prepares the run",
+  when the build fails; the run also ends that way when `build/agents/helper/manifest.json` is missing.
 
 ## The chat beside Claude Code
 
@@ -349,8 +392,8 @@ What Herdr 0.1.21 answers:
 `run.sh composer` runs `composer-proof.sh` in the same container as the `herdr` mode: Claude Code on its fake server in
 a Herdr 0.1.21 terminal, in `/work`, a git repository with two project commands (`hello-there` and `hello-world`) and
 the file `notes/plan.md`, with the chat shown beside it and the keyboard driven by `xdotool`, as a person types. The
-menu's rows are buttons named by what they pick, so the accessibility tree is read for them. It fails (exit 1) on the
-first check that does not hold:
+menu's rows are buttons named by what they pick, so the accessibility tree is read for them. Each check that does not
+hold is a failed line of the report, and the checks that wait on it are skipped:
 
 - The input card's bottom row holds a prompt line between the Attach files button and the Send button: the shot of that room
   holds ink that does not fill it. The line is read from `00-prompt-line.png`, which must show `➜ work git:(main)` in the
@@ -391,8 +434,8 @@ reads the parent's transcript (the line of each `Agent` call and of its tool res
 records that end a turn, the output file a tool result names), each sub-agent file (records, the tool call still
 without a result) and meta file. Afterwards it prints each finding as a `fact:` line with the file and line it comes
 from (a sampled value with its sample number, a meta file by its name), and a `check` line (`ok` or `FAIL`) where the
-run compares two files. It fails (exit 1) on a fact it did not find, and stops at the first one that later facts
-depend on:
+run compares two files. A fact it did not find is a failed line of the report, and the facts that wait on it are
+skipped:
 
 - Claude Code does not exit 0, or a result event of its stream is an error or not the parent's final text;
 - the request the fake server received has no `Agent` tool, has a `Task` tool, or has no `run_in_background` input
@@ -534,7 +577,7 @@ S1, S2, S3, S5 and S7 each start a Claude Code in a tab of its own; S4 sends to 
   `send/shots`: `s1-idle-empty`, `s2-draft-before`, `s2-idle-draft`, `s3-working-before`, `s3-working` (after S3's
   and S4's sends), `s4-working-again`, `s5-draft-before`, `s5-idle-draft-force`, `s7-draft-before`,
   `s7-idle-draft-window`, and `s6-after-sn` per blocked send. The log is `send/send-proof.log` and ends with a
-  summary of the `Sn:` lines; `run.sh` then prints `run.sh send: exit <status>`. The run exits 0 whatever `hc send`
+  summary of the `Sn:` lines; `run.sh` then prints `run.sh send: exit <status>` and the report's count line. The run exits 0 whatever `hc send`
   does; it fails only when its own setup breaks (no X display, the layout or the app, Claude Code never taking input,
   the held turn not staying open by itself, or the window not taking the typed draft).
 
@@ -618,7 +661,7 @@ What it measured with Herdr 0.1.21, hc 0.1.23, Pi 0.73.1 and OpenCode 1.19.6:
 (`effect-probe/build.sh`: `npm ci` from `effect-probe/package-lock.json`, which pins `effect` 4.2.1, `esbuild` 0.28.2 and
 `acorn` 8.19.2, then one minified ESM file, `effect-probe/dist/main.js`, from `effect-probe/main.ts` with `gpui-kit`,
 `gpui-base` and `herdr` left external; the folder `dist/` and `node_modules/` are not in git), because the container has
-no network. The product's own build (`plugins/agents`, plain `tsc`, no runtime dependency) is untouched.
+no network. The product's own build (`src/plugins/agents`, plain `tsc`, no runtime dependency) is untouched.
 
 The build carries a shim, because Herdr's runtime freezes the prototypes of `Object`, `Function`, `Array`, `String` and
 `Number` and lacks some globals Effect uses. At bundling time an esbuild plugin parses each of Effect's own files (the
@@ -716,6 +759,127 @@ whether `localStorage` is shared between copies; Q6 whether the block takes visi
 two shots). The records are in `host-probe/probe.log`, the run's log in `host-probe/host-probe.log`, the shots in
 `host-probe/shots`. The run exits 1 only when the harness's own setup breaks, whatever Herdr answers.
 
+## The loop probe
+
+`run.sh loops` asks, in Herdr 0.1.21, five things a shared view loop is built on. `loop-proof.sh` installs this checkout's
+Workspaces layout and the plain-JavaScript probe mod (`loop-probe/main.js`, no build) into a scratch app home and prints one
+`Qn:` line per question from the probe's own log. Q1: a task started with `cx.spawn` awaits a promise that is resolved
+inside `render`; the line gives values and no verdict: for each kind of trial (resolved in `render` with a timer
+invalidating the view every 8 ms, resolved in `render` after one `notify` and no timer, resolved in a `cx.timer.after`
+callback as the comparison) whether the task resumed, the time from the resolve to the resume, the `cx.phase()` where it
+resumed, the frames drawn between them and the timer callbacks that ran between them (none means no other host entry came
+in between). Q2: `entity.set_props` on a retained child, called from init, a promise continuation, a task before and after an
+await, a `cx.timer.after` callback, a `setTimeout` callback, `render`, an `on_click` handler (the proof clicks the view with
+xdotool, once the probe has logged the Q1 answer, and again every second until it logs the Q2 answer) and an `on_size_change` callback; the attempt in `render` also waits for the Q1
+trials to end; for each the line gives the phase `cx.phase()` reported, whether the call threw
+(with the message) and whether the child's `update(props)` ran with the props given. Q3: seven copies of the probe share a
+tab, each reading one thing in `render` (`agents()`, `panes()`, `terminals()`, `focused()`, `spaces()`, the shared value,
+nothing), beside a driver copy that reads nothing in `render` and does the harness's own reading (`panes()`) and writing
+(`setShared`) in its timer, so that no counted copy does either; the proof causes one change at a time and counts each
+counted copy's renders in the 4 s after it: a stand-in agent
+(`loop-probe/standin.sh`, which reports over OSC 7501) told to work with `hc send`, a label set with `hc label`, a terminal
+started with `hc run --bg`, a pane renamed, the focus moved, a space renamed (the app's own commands), and a `setShared`
+write by the driver copy; a quiet window comes first, during which every copy's 250 ms timer runs without a notify (a timer tick alone). One change can touch more than one reading, and a change
+that re-renders every mod shows in the copy that reads nothing too, so the line credits a reading with the causes whose
+window held more of its renders than the reads-nothing copy's in the same window (that copy against its own quiet window),
+marks a cause whose command answered an error, and the `Q3 matrix:` line under it holds every count; unless the reads-nothing
+copy logged its init and drew at least once, the counts have no baseline, and the line says so with the verdict no. Q4: a copy of its own, alone in a tab, calls
+`cx.timer.after(0, callback)` and `cx.spawn(task)` once each from inside `render`; for each the line gives the phase
+`cx.phase()` reported there, whether the call threw (with the message) and whether its callback or task ran later, in which phase and
+how many milliseconds after (the task also awaits a sleep and says in which phase it resumed). Q5: a copy that notifies itself from its own
+timer every 100 ms sits in a tab; the proof opens and selects another tab, which hides it, checks every 0.5 s that the window
+is still on the other tab, counts the copy's timer callbacks and its renders over the 3 s it stays hidden, then selects the
+copy's tab again with `tab.select` and gives the time from that command to the copy's first render, and its renders in the 2 s
+after the select is confirmed; the gap between each select and the status that confirms it is in neither window. The `verdicts:`
+line says yes only when the measure held: Q1 needs at least one trial whose promise a render resolved (a timer's resolve does not
+count), Q2 every place exercised, Q3 the reads-nothing copy, having drawn, Q4 both calls made in a render, Q5 renders before the
+hide, timer callbacks while hidden and a window that stayed on the other tab at every check.
+The records are in `loops/probe.log`, the run's log in `loops/loop-proof.log`, the shots in `loops/shots`. The run exits 1
+only when the harness's own setup breaks, whatever Herdr answers.
+
+## The engine probe
+
+`run.sh engine` measures what an Effect engine costs a view loop. `engine-probe/` holds one view the size of the sidebar's
+agents list (twelve cards, each a row with a title, a status line and two actions, one card's status line changing once a
+second) and two mods that draw it: `plain.ts` on the smallest loop that can (a model, the pure `update` of `program.ts`, the
+view, one redraw each time the queue of messages is drained) and `effect.ts` on a loop whose commands are Effects, whose timer
+is a Stream, whose stored pins are decoded by a Schema and whose ports come from a Layer, run on the mod's own clock with
+microtask scheduling as the agents plugin runs Effect. `engine-probe/build.sh` builds both on the host, since the container
+is offline (`npm ci` from `engine-probe/package-lock.json`, then the product's bundler, `bin/plugin/bundle.mjs`, into
+`engine-probe/dist/plain/main.js` and `dist/effect/main.js`, each with its `mod.json`, and minified copies in
+`dist/minified/`), prints each bundle's bytes, gzipped bytes and sha256, and runs `check.mjs`: both bundles in Node under the
+mod runtime's limits (frozen prototypes, missing globals, timer functions that refuse the call) must draw twelve cards and the
+same tree after the open, a timer period, a pin and a focus. `engine-proof.sh` opens each mod in a tab five times, alternating
+which goes first, and prints `Q1:` the bytes of both bundles beside today's Workspaces sidebar bundle, `Q2:` the milliseconds
+from the call that created the tab to the copy's `init`, its first `render` and its first layout (the root's first size
+report, which stands in for the first paint), every round's value with the median (a throwaway mod is opened and closed
+first, so the first mod opened after the start costs neither bundle), and `Q3:` whether each loop keeps drawing from its timer, with the pixels that
+differ between the two shots. The records are in `engine/probe.log`, the rounds in `engine/trials.txt`, the run's log in
+`engine/engine-proof.log`, the shots in `engine/shots`. The run exits 1 only when the harness's own setup breaks.
+
+## The hand-back proof
+
+`run.sh handback` runs `handback-proof.sh` in the container with no Herdr: Claude Code 2.1.351 headless on a fake server of
+its own, `handback-capture/serve.mjs`, which reads `handback-capture/scenario.json` (the shared `serve.mjs` cannot give
+it: the parent's answer depends on the notices the conversation holds so far). One prompt makes the parent start four
+sub-agents in the background in one answer, each call with an id the scenario names:
+
+- `resumed` prints a line and ends. When its notice reaches the parent, the parent loads the `SendMessage` tool (a
+  deferred tool, which Claude Code accepts only after `ToolSearch` loaded it) and sends the finished sub-agent a message.
+  Claude Code resumes it; it answers and ends again.
+- `ordinary` waits twenty seconds and ends with an ordinary notice.
+- `running` waits five minutes, so it still runs when the proof stops Claude Code.
+- `refused` is an `Agent` call of a sub-agent type that does not exist, answered with an error result and no agent id.
+
+The proof stops Claude Code (SIGKILL) two seconds after the parent answered the last of the three notices. It then prints
+each finding as a `fact:` line with the file and line it comes from, and a `check` line (`ok` or `FAIL`) where the run
+compares two records: the launch record of each sub-agent (the parent's tool result and the agent id it names), the
+first notice of `resumed`, the `SendMessage` call and its tool result, the second notice of `resumed` with its
+`<task-id>` and the `<tool-use-id>` of the `SendMessage` call, the ordinary notice, the absence of any notice for
+`running` and its files that say it still runs, and the error result of the refused call. It also prints one line per
+record of the parent's transcript. A fact it did not find is a failed line of the report, and the facts that wait on it
+are skipped. The log goes to `$AGENTS_OUT/handback/proof.log`, the fake server's log to `server.log`, the config
+root's `projects/` tree to `projects/`, and the parent's transcript as the agents plugin's fixture keeps it (no
+`api-request` line, each attachment cut to its type, strings over 400 characters cut) to `parent.trimmed.jsonl`. Run it
+with `sem --id se-heavy -j 2 --fg sh test/agents/run.sh handback`.
+
+## The attach proof
+
+`run.sh attach` runs `attach-proof.sh`: Claude Code on the fake model server in a scratch herdr-core terminal, with an
+image on the container's X clipboard (xclip) and no app, driven with `hc keys` and `hc send` as the chat drives it. Each
+experiment starts from an idle prompt, changes one thing and prints one `E<n>:` line with the user records the transcript
+gained (place, meta or not, parts, the start of the text); the predictions are in the script's header. The run of
+2026-12-21 answered: a ctrl+v, then the cut and yank of the line (ctrl+e, ctrl+u, ctrl+y), then `hc send` of a newline
+and text keeps the image part in the record that holds the text (`E1-cut-yank`, as `E1-control` without the cut); `hc send`
+after a ctrl+v sent with `hc keys` answered in about 0.2 s, so no draft hold applies (read from `E1-control`'s timing);
+ctrl+a then ctrl+u puts the sent text before the token (`E3-line-start`), ctrl+e alone after it (`E3-line-end`). It fails
+only when the terminal, Claude Code or a turn does not come up. The log goes to `$AGENTS_OUT/attach/attach-proof.log` with
+the transcript and the fake server's log beside it. Run it with `sem --id se-heavy -j 1 --fg sh test/agents/run.sh attach`.
+
+## The editor proof
+
+`run.sh editor` runs `editor-proof.sh`: this checkout's editor mods and Workspaces layout installed with `bin/install
+--without agents --without browser` into a scratch app home (the five mods are bundled on the host first, by `npm run emit`
+of the editor plugin, as the release does), then the real app driven with the pointer and the keyboard. The mods' views
+publish no accessibility nodes (the tree holds the window alone), so a button is found by the dark pixels at its place in a
+shot of the 1440x900 window, and every fact is proved where it lands, never by the probe's own say-so:
+
+| Check | Proved by |
+|---|---|
+| the mods install, `herdr-app check` passes on each | the install's exit, the app's check on every mod folder |
+| a typed change saved with cmd-s (Super+S on Linux) | the typed text in the file, and the unsaved mark and Save gone |
+| a typed change saved with the Save button | the typed text in the file, and Save gone |
+| a read-only file shows no Save until Edit | a file on another machine (a second herdr-core added with `hc machine add --via`, as `paste` does; its files are the container's): typing changes neither the file nor the button, Edit then typing draws Save, and Save writes the text on the machine |
+| the changes list shows the saved file | one row under Changes while `git status` lists the one change `a.txt` |
+| a commit from the commit box | the newest commit of the scratch repository has the typed message and holds `a.txt`; the list is empty after it (the confirmation "Stage all and commit" is answered) |
+| the file tree shows a new file | one more row once the file exists on disk |
+| the search finds a typed text | the match's highlight is drawn for the text typed by cmd-s, and none for a text that is in no file |
+
+The image carries ripgrep (a layer of its own in the `Dockerfile`), which the Search view runs. The files the editor saves
+outside the repository (`/tmp/editor-local`, `/tmp/editor-remote`) keep the repository's one change the cmd-s file. Shots
+go to `$AGENTS_OUT/editor/shots`, the log to `editor-proof.log`. Run it with `sem --id se-heavy -j 1 --fg sh
+test/agents/run.sh editor`; a run takes about two minutes.
+
 ## Fake model server: the candidates
 
 Compared on 2026-12-16. Needed: a permissive license, Anthropic Messages streaming with `tool_use`, OpenAI chat
@@ -741,7 +905,9 @@ work but bring a Python stack or six npm dependencies.
 Each holds the user prompt, the shell tool call, its result `fake-tool-ok` and the final text:
 
 - Claude Code: `~/.claude/projects/-work/<session>.jsonl` (`user`, `assistant` with `tool_use`, `user` with
-  `tool_result`, `assistant` with text, among its bookkeeping lines).
+  `tool_result`, `assistant` with text, among its bookkeeping lines). A message sent with a pasted image is followed by
+  a second `user` record with `isMeta: true` and only the text `[Image: source: <path>]`, so a check for the message's
+  image part reads the last user record that is not meta (`last_user_has_image` in `composer-proof.sh`).
 - Pi: `~/.pi/agent/sessions/--work--/<session>.jsonl` (`message` lines with roles `user`, `assistant` with a
   `toolCall`, `toolResult`, `assistant`).
 - OpenCode: `opencode export <session>`, its documented export (a user `text` part, a `tool` part with input and

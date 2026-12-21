@@ -1,0 +1,196 @@
+// The one place the plugin chooses an agent: the program key Herdr detects in a terminal picks the agent's adapter object,
+// which holds what the plugin has of the harness. A harness the chat has an adapter for (`chat-programs.ts` lists them)
+// has a `chat` part: how its prompt is read off the screen, how its questions, plans and permissions are read and
+// answered, and the session adapter that binds the terminal, follows its transcript and turns the lines into the port's
+// conversation. A harness that only reads a conversation has none, and the chat offers nothing for it. A harness whose
+// usage is computed has a `usage` part: the watch of one terminal. A new harness joins the list below with its own
+// adapter; nothing else in the plugin names an agent.
+import {
+  ClaudeCodeConversation,
+  claudeCodeRequestKeys,
+  listSubAgentIds,
+  readClaudeCodeCommands,
+  readClaudeCodePrompt,
+  readClaudeCodeRequest,
+  subAgentTranscript,
+} from "@herdr-ade/agent-claude-code";
+import { PiConversation } from "@herdr-ade/agent-pi";
+import type {
+  ConversationSource,
+  Exec,
+  HelperRunners,
+  ReadPrompt,
+  RequestAdapter,
+  UsageSnapshot,
+} from "@herdr-ade/agent-port";
+import { CLAUDE_CODE_KEY, hasChatAdapter, type ChatProgramKey } from "./chat-programs.ts";
+import { TerminalBinder, type HcRun } from "#bind/bind.ts";
+import type { SessionAdapter } from "#chat-view/session.ts";
+import { createTranscriptFollower, type Clock } from "#follow/follow.ts";
+import type { StartWatch, UsageTarget, UsageWatch } from "#reader/read.ts";
+import { ClaudeUsage, type UsageHost } from "#usage/claude-usage.ts";
+import { ClaudeWatch } from "#usage/claude-watch.ts";
+
+/** What a harness's session adapter is built from: the mod's helper runners, the clock, Herdr's `exec` and the binder. */
+export type SessionWiring = { runners: HelperRunners; clock: Clock; exec: Exec; binder: TerminalBinder };
+
+/** What the chat has of a harness it can show. */
+export type ChatSupport = {
+  /** How the harness's prompt is read off its screen. */
+  prompt: ReadPrompt;
+  /** How the harness's questions, plans and permissions are read off its screen and answered with keys. */
+  requests: RequestAdapter;
+  /** The session adapter for a mod's wiring: it binds the terminal, follows its transcript and asks for its commands. */
+  session(wiring: SessionWiring): SessionAdapter;
+};
+
+/** One agent harness: the key of its program in Herdr's program table, its conversation and what the chat has of it. */
+export type HarnessAdapter = {
+  programKey: string;
+  newConversation(): ConversationSource;
+  /** Absent for a harness whose conversation is read but which the chat cannot show yet. */
+  chat: ChatSupport | undefined;
+  /** Absent for a harness whose usage the plugin does not compute yet. */
+  usage: UsageSupport | undefined;
+};
+
+/** What a harness's usage watch is built from: the helper runners, the clock, Herdr's `hc` and the app home. */
+export type UsageWiring = { runners: HelperRunners; clock: Clock; hc: HcRun; host: UsageHost };
+
+/** The watch of one terminal of a harness: it publishes the terminal's usage snapshot each time it changes. */
+export type TerminalWatcher = (target: UsageTarget, publish: (snapshot: UsageSnapshot) => void) => UsageWatch;
+
+/** What the plugin has of a harness's usage. */
+export type UsageSupport = {
+  /** The watcher for a wiring; what the watches of its terminals share (the binder, the token totals) is made once. */
+  watcher(wiring: UsageWiring): TerminalWatcher;
+};
+
+/** The key of Pi in Herdr's program table. */
+const PI_KEY = "pi";
+
+const newClaudeCodeConversation = (): ConversationSource => new ClaudeCodeConversation();
+
+const CLAUDE_USAGE: UsageSupport = {
+  watcher: ({ runners, clock, hc, host }) => {
+    const binder = new TerminalBinder(runners, clock.now);
+    const usage = new ClaudeUsage(runners, host);
+    return (target, publish) =>
+      new ClaudeWatch(
+        {
+          hc,
+          bind: (terminal) => binder.bindTerminal(terminal),
+          follow: (followed, transcript, options) =>
+            createTranscriptFollower(runners, followed, transcript, { ...options, clock }),
+          totals: (counted, transcript) => usage.read(counted, transcript),
+          clock,
+        },
+        target,
+        publish,
+      );
+  },
+};
+
+/** What the chat has of each harness it has an adapter for; the type checker asks for an entry per program key listed. */
+const CHAT_SUPPORT: Record<ChatProgramKey, ChatSupport> = {
+  [CLAUDE_CODE_KEY]: {
+    prompt: readClaudeCodePrompt,
+    requests: { read: readClaudeCodeRequest, keys: claudeCodeRequestKeys },
+    session: ({ runners, clock, exec, binder }) => ({
+      newConversation: newClaudeCodeConversation,
+      bind: (terminal) => binder.bindTerminal(terminal),
+      forget: (terminal) => binder.forget(terminal),
+      follow: (target, transcript) => createTranscriptFollower(runners, target, transcript, { clock }),
+      commands: (target) => readClaudeCodeCommands(exec, target),
+      subAgents: {
+        list: (target, transcript) => listSubAgentIds(runners, target, transcript),
+        path: subAgentTranscript,
+        follow: (target, path) => createTranscriptFollower(runners, target, path, { clock }),
+        newConversation: () => new ClaudeCodeConversation({ subAgent: true }),
+      },
+    }),
+  },
+};
+
+/**
+ * @param {string} programKey - The key of the harness's program in Herdr's program table.
+ * @param {() => ConversationSource} newConversation - Makes the harness's conversation source.
+ * @param {UsageSupport} [usage] - What the plugin has of the harness's usage; absent when it computes none.
+ * @returns {HarnessAdapter} The harness's adapter, with a chat part when the program is one the chat has an adapter for.
+ */
+function harness(programKey: string, newConversation: () => ConversationSource, usage?: UsageSupport): HarnessAdapter {
+  return {
+    programKey,
+    newConversation,
+    chat: hasChatAdapter(programKey) ? CHAT_SUPPORT[programKey] : undefined,
+    usage,
+  };
+}
+
+const claudeCode = harness(CLAUDE_CODE_KEY, newClaudeCodeConversation, CLAUDE_USAGE);
+const pi = harness(PI_KEY, () => new PiConversation());
+
+/** Every harness the plugin knows, by the key of its program in Herdr's program table. */
+const HARNESSES: ReadonlyMap<string, HarnessAdapter> = new Map(
+  [claudeCode, pi].map((adapter) => [adapter.programKey, adapter]),
+);
+
+/**
+ * @param {string} programKey - The key of the program in Herdr's program table.
+ * @returns {HarnessAdapter | undefined} The harness's adapter; undefined for a program the plugin knows no harness of.
+ */
+export function harnessFor(programKey: string): HarnessAdapter | undefined {
+  return HARNESSES.get(programKey);
+}
+
+/**
+ * @param {string} programKey - The key of the program in Herdr's program table.
+ * @returns {ReadPrompt | undefined} The reading of the program's prompt off its screen; undefined for a program whose
+ *   prompt the chat cannot read.
+ */
+export function promptReaderFor(programKey: string): ReadPrompt | undefined {
+  return harnessFor(programKey)?.chat?.prompt;
+}
+
+/**
+ * @param {string} programKey - The key of the program in Herdr's program table.
+ * @returns {RequestAdapter | undefined} How the program's questions, plans and permissions are read off its screen and
+ *   answered with keys; undefined for a program whose requests the chat cannot read.
+ */
+export function requestAdapterFor(programKey: string): RequestAdapter | undefined {
+  return harnessFor(programKey)?.chat?.requests;
+}
+
+/**
+ * @param {HelperRunners} runners - The helper runners of the mod, shared by every terminal.
+ * @param {Clock} clock - The time and the pause the binder and the followers use.
+ * @param {Exec} exec - Herdr's `exec`, which an adapter asks its agent for its commands through.
+ * @returns {(programKey: string) => SessionAdapter | undefined} The session adapter for the program Herdr's program
+ *   table names by that key; undefined for a program the chat cannot read. The binder of an adapter is one for every call.
+ */
+export function adapterChooser(
+  runners: HelperRunners,
+  clock: Clock,
+  exec: Exec,
+): (programKey: string) => SessionAdapter | undefined {
+  const wiring: SessionWiring = { runners, clock, exec, binder: new TerminalBinder(runners, clock.now) };
+  const sessions = new Map<string, SessionAdapter>();
+  for (const [key, adapter] of HARNESSES) {
+    if (adapter.chat !== undefined) sessions.set(key, adapter.chat.session(wiring));
+  }
+  return (programKey) => sessions.get(programKey);
+}
+
+/**
+ * @param {UsageWiring} wiring - The helper runners, the clock, Herdr's `hc` and the app home the watches are built from.
+ * @returns {StartWatch} Starts the watch of a wanted terminal for the harness its program key names; starts nothing,
+ *   and gives undefined, for a program with no harness or a harness with no usage part. The watches share one binder
+ *   and one token count for each harness.
+ */
+export function usageWatcherOf(wiring: UsageWiring): StartWatch {
+  const watchers = new Map<string, TerminalWatcher>();
+  for (const [key, adapter] of HARNESSES) {
+    if (adapter.usage !== undefined) watchers.set(key, adapter.usage.watcher(wiring));
+  }
+  return (target, publish) => watchers.get(target.program)?.(target, publish);
+}

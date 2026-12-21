@@ -10,12 +10,17 @@
 //                             a second time dispatches the event again and replaces `reason`; the standard makes it a no-op.
 // The two abort classes come from the same side, so a signal always belongs to the controller that made it.
 import * as text from "@exodus/bytes/encoding-lite.js";
-import { AbortController as PackageAbortController, AbortSignal as PackageAbortSignal } from "abortcontroller-polyfill/dist/cjs-ponyfill";
+import {
+  AbortController as PackageAbortController,
+  AbortSignal as PackageAbortSignal,
+} from "abortcontroller-polyfill/dist/cjs-ponyfill";
 
 // Each value is a call marked pure, so a bundle that never names a class carries neither the choice nor the package's code.
-const hasAbort = /* @__PURE__ */ (() => globalThis.AbortController !== undefined && globalThis.AbortSignal !== undefined)();
+const hasAbort = /* @__PURE__ */ (() =>
+  globalThis.AbortController !== undefined && globalThis.AbortSignal !== undefined)();
 
 export const TextEncoder = /* @__PURE__ */ (() => globalThis.TextEncoder ?? text.TextEncoder)();
 export const TextDecoder = /* @__PURE__ */ (() => globalThis.TextDecoder ?? text.TextDecoder)();
-export const AbortController = /* @__PURE__ */ (() => (hasAbort ? globalThis.AbortController : PackageAbortController))();
+export const AbortController = /* @__PURE__ */ (() =>
+  hasAbort ? globalThis.AbortController : PackageAbortController)();
 export const AbortSignal = /* @__PURE__ */ (() => (hasAbort ? globalThis.AbortSignal : PackageAbortSignal))();

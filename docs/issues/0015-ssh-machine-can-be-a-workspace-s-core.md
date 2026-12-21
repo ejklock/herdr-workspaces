@@ -10,12 +10,12 @@ timestamp: 2026-11-07T02:27:37Z
 
 ## What / Why
 
-The owner cannot put the SSH machine `dev-home` in a workspace (reported 2026-11-06). The workspace "Dev Home" exists in `~/.config/herdr-app/workspaces/workspaces.json` with no `machine`, and `hc machine ls --json` lists `dev-home` as connected with `target: "dev-home"`. Two rules of [issue 0002](/issues/0002-sidebar-without-machine-headers-each-workspace-bound-to-its-core.md) block it together:
+The owner cannot put the SSH machine `dev-home` in a workspace (reported 2026-11-06). The workspace "Dev Home" exists in `~/.config/herdr-app/workspaces/workspaces.json` with no `machine`, and `hc machine ls --json` lists `dev-home` as connected with `target: "dev-home"`. Two rules of [issue 0002](0002-sidebar-without-machine-headers-each-workspace-bound-to-its-core.md) block it together:
 
 - The dialog's Core row offers only `sh -c` machines (`mods/workspaces/lib.js` › `dialogCores`), so `dev-home` cannot be bound.
 - A space of a machine that no workspace names, and that nobody moved, shows nowhere (`visibleSpaces`), so its right-click menu, which holds "Move to workspace…", never opens.
 
-"+" in the unbound workspace opens Edit ([issue 0013](/issues/0013-new-space-in-a-workspace-with-no-core-opens-edit.md)), which leads back to the first rule.
+"+" in the unbound workspace opens Edit ([issue 0013](0013-new-space-in-a-workspace-with-no-core-opens-edit.md)), which leads back to the first rule.
 
 ### Scope
 

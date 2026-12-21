@@ -18,9 +18,12 @@
 # Shots go to /out/image/shots. What Herdr does is the answer: the run fails only when the harness's own setup breaks (no X
 # display, the layout does not install or load, the app does not start, a fixture picture cannot be made, the probe mod
 # never reports). Run it under `dbus-run-session` (run.sh does).
+# shellcheck disable=SC2329 # each check and its helpers run through unit and wait_for, which shellcheck cannot follow
 set -uo pipefail
 # shellcheck source=agent-env.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
 . /agents/agent-env.sh
+# shellcheck source=report.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
+. /agents/report.sh
 V=0.1.21
 H=herdr-app-$V
 export DISPLAY=:99 XDG_RUNTIME_DIR=/tmp/xdg HERDR_APP_HOME=/tmp/herdr-home
@@ -162,10 +165,15 @@ probe_tab() {
   wait_for "the tab to be shown" 10 status_is "s.tab === \"$TAB\""
   wait_for "the probe copy of $1 to start" 20 bash -c "[ \"\$(grep -c '\"what\":\"init\"' $PROBE_LOG)\" -gt $before ]" || harness_fails "the probe copy of $1 never started; the app's log ends: $(tail -3 /tmp/app.log | tr '\n' ' ')"
 }
+# Each section below is a check of the run's report, run in order.
+export REPORT_SHOT_DIR=$SHOTS
+report_shot() { "$H" shot "$1"; }
+report_start image
+make_fixtures() {
 
 # --- Fixtures: pictures in every format, each of its own flat colour, and the places each case draws them from.
 # The colour of each format's picture: a 120x80 file of that colour, in the format its extension names.
-declare -A COLOR=([png]=ff00ff [jpg]=00ffff [gif]=ffff00 [webp]=00ff00)
+declare -gA COLOR=([png]=ff00ff [jpg]=00ffff [gif]=ffff00 [webp]=00ff00)
 
 for ext in png jpg gif webp; do
   convert -size 120x80 "xc:#${COLOR[$ext]}" "$SAMPLES/x.$ext" || harness_fails "convert could not make a $ext picture"
@@ -175,7 +183,7 @@ done
 head -c 6 "$SAMPLES/x.gif" | grep -q '^GIF8' || harness_fails "convert did not write a GIF file"
 head -c 3 "$SAMPLES/x.jpg" | od -An -tx1 | grep -q 'ff d8 ff' || harness_fails "convert did not write a JPEG file"
 head -c 4 "$SAMPLES/x.png" | od -An -c | grep -q 'P *N *G' || harness_fails "convert did not write a PNG file"
-declare -A NAME=([png]=a.png [jpg]=b.jpg [gif]=c.gif [webp]=d.webp)
+declare -gA NAME=([png]=a.png [jpg]=b.jpg [gif]=c.gif [webp]=d.webp)
 mkdir -p "$APP_HOME/$FOLDER"
 for ext in png jpg gif webp; do
   cp "$SAMPLES/x.$ext" "$APP_HOME/$FOLDER/${NAME[$ext]}"
@@ -195,6 +203,11 @@ MEDIUM_BYTES=$(wc -c < "$SAMPLES/medium.png")
 MEDIUM_SHA=$(sha256sum "$SAMPLES/medium.png" | cut -d' ' -f1)
 [ $((MEDIUM_BYTES * 4 / 3 + 4)) -lt 1048576 ] || harness_fails "the medium picture is $MEDIUM_BYTES bytes, so its base64 text is over 1 MiB"
 echo "fixtures: png a.png ff00ff, jpeg b.jpg 00ffff, gif c.gif ffff00, webp d.webp 00ff00, 120x80 each; $SAMPLES/big.png $BIG_BYTES bytes (sha256 $BIG_SHA), $SAMPLES/medium.png $MEDIUM_BYTES bytes (sha256 $MEDIUM_SHA)"
+  return 0
+}
+setup "the pictures in every format and the places each case draws them from are made" make_fixtures
+
+question_session_images() {
 
 # --- Q4 first, with no app running: what Pi's session and OpenCode's export hold for an image.
 # The fake server answers a prompt holding SHOW-PICTURE with a call of the agent's read tool on the picture and any other
@@ -298,6 +311,11 @@ squash() {
   printf '%s\n' "$1" | one_line
 }
 say Q4 "Pi's session file (JSONL): an image the person attaches is a block of the user message's content, $(squash "$Q4_PI_ATTACH"); an image its read tool returns is a block of the toolResult message's content, $(squash "$Q4_PI_READ"). OpenCode's export (opencode export): an attached image is a part of the user message, $(squash "$Q4_OC_ATTACH"); one its read tool returns: $(squash "$Q4_OC_READ"). Full paths and fields are in the lines above."
+  return 0
+}
+unit "Q4: what Pi's session and OpenCode's export hold for an image" --needs "the pictures in every format and the places each case draws them from are made" question_session_images
+
+start_app() {
 
 # --- The app, as in pane-proof.sh: a scratch app home, the Workspaces layout and the probe mod.
 Xvfb :99 -screen 0 1600x1000x24 > /tmp/xvfb.log 2>&1 &
@@ -321,6 +339,12 @@ wait_for "the Workspaces layout" 30 status_is 's.layout === "Workspaces" && s.er
 app_do space.new '{"name":"proof","argv":["bash","-c","exec sleep infinity"]}' > /dev/null
 wait_for "the proof space" 30 status_is 's.space !== null' || harness_fails "no space"
 echo "app: Herdr $V, $(hc --version), app folder $APP_HOME"
+  return 0
+}
+setup "the app starts with the Workspaces layout and the probe mod" start_app
+check_installed_mods "$HERDR_APP_HOME" "the app starts with the Workspaces layout and the probe mod"
+
+question_paths() {
 
 # --- Q1: the paths and formats.
 echo "=== Q1: late file"
@@ -427,6 +451,11 @@ LATE_SENTENCE="an element drawn while its file is missing draws nothing (${LATE_
 SWAP_SENTENCE="a file replaced under a drawn path: by a rename the new picture shows: ${SWAP_RENAMED} and the old one still shows: ${SWAP_RENAMED_OLD}; rewritten in place the new picture shows: ${SWAP_REWRITTEN}"
 BROKEN_SENTENCE="an empty file, a text file, a truncated PNG and a folder: the shot ${BROKEN_ERRORS:+(window errors $BROKEN_ERRORS) }shows no picture, app log: ${BROKEN_LOG:-nothing new}"
 say Q1 "paths and formats drawn (a format listed is drawn, one missing is not; shots q1-form-<form>.png): ${FORM_SUMMARY}file names: ${NAMES_SUMMARY}$LATE_SENTENCE; $SWAP_SENTENCE; $BROKEN_SENTENCE"
+  return 0
+}
+unit "Q1: which paths and formats a mod's image() draws" --needs "the app starts with the Workspaces layout and the probe mod" --needs "the pictures in every format and the places each case draws them from are made" question_paths
+
+question_writes() {
 
 # --- Q2: how a mod writes a file from bytes it holds.
 echo "=== Q2: write routes"
@@ -484,6 +513,11 @@ EXISTING=$(rows_node write-text-existing 'd.map((r) => "a second write with expe
 BYTES_TEXT=$(rows_node write-text-bytes 'd.map((r) => "text U+00FF U+0080 is written as bytes " + (r.hex.stdout || r.rejected)).join("")')
 HC_WRITE=$(rows_node hc-file-write 'd.map((r) => "hc([\"file\",\"write\",path]) gets no stdin: exit " + (r.hc.code ?? "rejected") + ", the file it makes is " + ((r.file.stdout || r.file.stderr || r.file.rejected || "").split(" ")[0]) + " bytes").join("")')
 say Q2 "one exec argument: $ARG_LIMIT_TEXT; several: $ARG_TOTAL_TEXT; writeTextFile (UTF-8 text only; the functions of herdr.d.ts named like a writer are $D_TS_WRITERS, so writeTextFile is the one that writes a file from a string, besides the programs exec and hc run): $WRITE_TEXT; $MISSING_FOLDER; $RELATIVE; $EXISTING; $BYTES_TEXT; $HC_WRITE. A picture's bytes reach the app folder as base64 text: (a) one text file for writeTextFile and a program decoding it, the medium picture ($MEDIUM_BYTES bytes): $MEDIUM_ROUTE, and the 1 MB picture ($BIG_BYTES bytes): $BIG_FILE_ROUTE; (b) the text over several files of at most 1000000 chars: $CHUNKED_ROUTE; (c) chunks passed as exec arguments: $ARGS_ROUTE. Drawn by their paths under the app folder: ${WRITTEN_DRAWN}(shots q2-written-*.png)"
+  return 0
+}
+unit "Q2: how a mod writes a file from bytes it holds" --needs "the app starts with the Workspaces layout and the probe mod" --needs "the pictures in every format and the places each case draws them from are made" question_writes
+
+question_machine() {
 
 # --- Q3: bytes of an image on another machine.
 echo "=== Q3: another machine"
@@ -559,6 +593,10 @@ if [ "$MACHINE_UP" = yes ]; then
 else
   say Q3 "no machine could be added in this image (hc machine add: $MACHINE_ADD), so nothing was measured; hc offers (hc --help) $HC_OFFERS; $PUT_HELP"
 fi
+  return 0
+}
+unit "Q3: how the bytes of an image reach another machine" --needs "the app starts with the Workspaces layout and the probe mod" --needs "the pictures in every format and the places each case draws them from are made" question_machine
+
 
 echo "=== end"
 if status_is 's.errors.length === 0'; then echo "window: no errors at the end"; else echo "window: errors at the end: $($H status | tr -d '\n ' | cut -c1-400)"; fi
@@ -566,4 +604,4 @@ if status_is 's.errors.length === 0'; then echo "window: no errors at the end"; 
 echo "=== answers"
 printf '%s' "$ANSWERS"
 echo "log: $OUT/image-proof.log, shots: $SHOTS"
-exit 0
+report_end

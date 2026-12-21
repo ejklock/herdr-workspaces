@@ -5,10 +5,14 @@
 # model server's canned call (replies.json `requests`). After each step the run saves the screen as `hc read` prints it
 # to /out/requests/screens/<case>-<step>.txt and logs the status hc reports and whether Claude Code's transcript already
 # holds the open call. These screens are the fixtures of the chat's request cards. The run fails only when its own setup
-# breaks or a case's dialog never shows; what a key does is the answer. Run it under `dbus-run-session` (run.sh does).
+# breaks or a case's dialog never shows; what a key does is the answer. Each case is a check of the run's report (/out/report.md).
+# Run it under `dbus-run-session` (run.sh does).
+# shellcheck disable=SC2329 # each check and its helpers run through unit and wait_for, which shellcheck cannot follow
 set -uo pipefail
 # shellcheck source=agent-env.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
 . /agents/agent-env.sh
+# shellcheck source=report.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
+. /agents/report.sh
 V=0.1.21
 H=herdr-app-$V
 export DISPLAY=:99 XDG_RUNTIME_DIR=/tmp/xdg HERDR_APP_HOME=/tmp/herdr-home
@@ -148,6 +152,11 @@ ends_with() {
     echo "$1: no \"$2\" on the screen 30 s after the last key"
   fi
 }
+# Each section below is a check of the run's report, run in order; a case that is not asked for in REQUEST_CASES is left out.
+export REPORT_SHOT_DIR=$OUT/shots
+report_shot() { mkdir -p "$REPORT_SHOT_DIR" && "$H" shot "$1"; }
+report_start requests
+start_app() {
 
 serve claude || harness_fails "the fake model server did not start"
 configure claude
@@ -174,8 +183,8 @@ echo "app: Herdr $V, $(hc --version), $(claude --version)"
 echo "hc keys --help:"
 hc keys --help 2>&1 | head -40
 
-# The cases to run, all by default; REQUEST_CASES names a few (`questions single own permission denied plan`).
-CASES=" ${REQUEST_CASES:-questions single own permission denied plan} "
+# The cases to run, all by default; REQUEST_CASES names a few (`questions single own ownback permission denied plan`).
+CASES=" ${REQUEST_CASES:-questions single own ownback permission denied plan} "
 wanted() {
   [[ $CASES == *" $1 "* ]]
 }
@@ -186,6 +195,12 @@ prompt_of() {
 final_of() {
   node -p "require('/agents/replies.json').requests.find(r => r.name === '$1').final"
 }
+  return 0
+}
+setup "the fake model server, the X display, the Workspaces layout and the app start" start_app
+check_installed_mods "$HERDR_APP_HOME" "the fake model server, the X display, the Workspaces layout and the app start"
+
+case_questions() {
 
 # --- Two questions, the first of several choices: toggle 1 and 3, move on, pick 2, submit.
 if wanted questions; then
@@ -208,6 +223,11 @@ press questions 7-digit-1 AskUserQuestion 1
 ends_with questions "$(final_of questions)"
 save questions 8-after AskUserQuestion
 fi
+  return 0
+}
+wanted questions && unit "the questions case: toggling, moving on, picking and submitting two questions ends in the final text" case_questions
+
+case_single() {
 
 # --- One question of one choice: does a digit pick and submit at once?
 if wanted single; then
@@ -220,6 +240,11 @@ fi
 ends_with single "$(final_of single)"
 save single 3-after AskUserQuestion
 fi
+  return 0
+}
+wanted single && unit "the single case: one question of one choice is answered by a digit" case_single
+
+case_own() {
 
 # --- One question answered in its own words: the last option opens a field, the words are typed, Enter sends them.
 if wanted own; then
@@ -231,6 +256,39 @@ press own 3-enter AskUserQuestion enter
 ends_with own "$(final_of single)"
 save own 4-after AskUserQuestion
 fi
+  return 0
+}
+wanted own && unit "the own case: the last option opens a field and the typed words are sent" case_own
+
+case_ownback() {
+
+# --- Own words on the second of two questions, then back to it and other words: the field keeps the first words, so the
+# keys the chat sends (the number opens the field, ctrl+e ctrl+u empty it, the words, Enter) must leave only the new ones.
+if wanted ownback; then
+echo "=== ownback"
+start_case ownback "$(prompt_of questions)" "Which suites should run?" AskUserQuestion
+press ownback 1-digit-1 AskUserQuestion 1
+press ownback 2-right AskUserQuestion right
+press ownback 3-digit-3 AskUserQuestion 3
+press ownback 4-typed AskUserQuestion t e a l
+press ownback 5-enter AskUserQuestion enter
+press ownback 6-left AskUserQuestion left
+press ownback 7-digit-3 AskUserQuestion 3
+if screen_has "$CASE_T" "teal"; then echo "ownback: the field kept the old words"; else echo "ownback: the field came back empty"; fi
+press ownback 8-cleared AskUserQuestion ctrl+e ctrl+u
+press ownback 9-typed AskUserQuestion b l u e
+press ownback 10-enter AskUserQuestion enter
+save ownback 11-review AskUserQuestion
+if screen_has "$CASE_T" "teal"; then echo "ownback: the old words are still on the screen"; fi
+press ownback 12-digit-1 AskUserQuestion 1
+ends_with ownback "$(final_of questions)"
+save ownback 13-after AskUserQuestion
+fi
+  return 0
+}
+wanted ownback && unit "the ownback case: the field of the second question is emptied and refilled with new words" case_ownback
+
+case_permission() {
 
 # --- A permission allowed with its first option.
 if wanted permission; then
@@ -240,6 +298,11 @@ press permission 1-digit-1 Bash 1
 ends_with permission "$(final_of permission)"
 save permission 2-after Bash
 fi
+  return 0
+}
+wanted permission && unit "the permission case: the first option allows the command" case_permission
+
+case_denied() {
 
 # --- A permission declined with Esc.
 if wanted denied; then
@@ -248,6 +311,11 @@ start_case denied "$(prompt_of denied)" "Do you want to proceed?" Bash --permiss
 press denied 1-escape Bash escape
 save denied 2-after Bash
 fi
+  return 0
+}
+wanted denied && unit "the denied case: Escape declines the permission" case_denied
+
+case_plan() {
 
 # --- A plan in plan mode, approved with its first option.
 if wanted plan; then
@@ -257,7 +325,11 @@ press plan 1-digit-1 ExitPlanMode 1
 ends_with plan "$(final_of plan)"
 save plan 2-after ExitPlanMode
 fi
+  return 0
+}
+wanted plan && unit "the plan case: the first option approves the plan" case_plan
+
 
 if status_is 's.errors.length === 0'; then echo "window: no errors at the end"; else echo "window: errors at the end: $($H status | tr -d '\n ' | cut -c1-400)"; fi
 echo "log: $OUT/requests-proof.log, screens: $SCREENS"
-exit 0
+report_end

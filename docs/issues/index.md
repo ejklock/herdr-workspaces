@@ -21,6 +21,11 @@
 * [0054 — The chat view becomes programs](0054-the-chat-view-becomes-programs.md) - open
 * [0055 — The editor's views become programs](0055-the-editor-s-views-become-programs.md) - open
 * [0056 — The browser pane becomes a program](0056-the-browser-pane-becomes-a-program.md) - open
+* [0057 — A finished background sub-agent leaves the chat's running list](0057-a-finished-background-sub-agent-leaves-the-chat-s-running-list.md) - open
+* [0058 — Each agent harness becomes its own package](0058-each-agent-harness-becomes-its-own-package.md) - open
+* [0059 — The editor pane saves with a button and edits a file on another machine](0059-the-editor-pane-saves-with-a-button-and-edits-a-file-on-another-machine.md) - open
+* [0060 — The Docker harness writes one report per run and covers the editor mods](0060-the-docker-harness-writes-one-report-per-run-and-covers-the-editor-mods.md) - open
+* [0061 — A paste with no text in the chat reaches an agent on another machine](0061-a-paste-with-no-text-in-the-chat-reaches-an-agent-on-another-machine.md) - open
 
 ## Closed
 

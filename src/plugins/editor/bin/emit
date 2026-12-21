@@ -1,0 +1,45 @@
+#!/bin/sh
+# Bundles each of the editor's five mods into one JavaScript file, without type checking, for a machine with no Herdr app
+# home, such as the release runner. A mod's entry is src/mods/<mod>/main.ts, which re-exports the view class from the
+# mod's own folder under src; its bundle is build/editor/mods/<mod>/main.js at the repository root, the mod's own entry
+# file, which holds every module the entry imports. gpui-kit, gpui-base, herdr and the runtime's buffer, crypto and
+# fs/promises stay imports of the bundle, as Herdr's mod runtime provides them; the shared bundler, bin/plugin/bundle.mjs
+# at the repository root, bundles everything else, so highlight.js is inlined in the diff pane's bundle. The sources use
+# only erasable TypeScript syntax, so the output is the same as after the type check, which stays with `npm run build` on
+# a machine with Herdr.
+# The plugin's assemble script runs first: it empties each mod's folder in the build folder, bundle included, before it
+# copies the hand-written files in, so no file of an earlier build stays beside the new bundle.
+# The licenses of the code a bundle holds travel beside it, under names that do not meet a mod's own license files
+# (LICENSE-lucide.txt and LICENSE-herdr-file-icons.txt, which the assemble script copies): VS Code's (the search engine's
+# and the source control graph's lanes, and the replace engine the search and the diff pane share) and highlight.js's,
+# which is read from the installed @highlightjs/cdn-assets package.
+# Usage: bin/emit (node and the plugin's node_modules must be there, as in an npm script)
+set -eu
+
+plugin=$(cd "$(dirname "$0")/.." && pwd -P)
+cd "$plugin"
+build=../../../build/editor/mods
+
+highlight_manifest=$(node -p "require.resolve('@highlightjs/cdn-assets/package.json')" 2>/dev/null) || {
+  echo "refusing: @highlightjs/cdn-assets is not installed (run npm install at the repository root)" >&2
+  exit 1
+}
+highlight_license=$(dirname "$highlight_manifest")/LICENSE
+[ -f "$highlight_license" ] || {
+  echo "refusing: $highlight_license is not a file" >&2
+  exit 1
+}
+
+# Usage: bundle <mod>
+bundle() {
+  node ../../../bin/plugin/bundle.mjs --external herdr --external gpui-kit --external gpui-base --external buffer --external crypto --external fs/promises --outfile "$build/$1/main.js" "src/mods/$1/main.ts"
+}
+
+for mod in editor editor-files editor-changes editor-diff editor-search; do
+  bundle "$mod"
+done
+
+cp src/vendor/LICENSE-vscode.txt "$build/editor-changes/LICENSE-vscode.txt"
+cp src/search/LICENSE-vscode.txt "$build/editor-search/LICENSE-vscode.txt"
+cp src/search/LICENSE-vscode.txt "$build/editor-diff/LICENSE-vscode.txt"
+cp "$highlight_license" "$build/editor-diff/LICENSE-highlight.js.txt"

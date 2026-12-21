@@ -7,7 +7,8 @@
 # had before (--earlier), and whether its callers may ask for --check.
 # Each install also removes, from a mod's folder that holds this project's marker, every subfolder the mod's --mod spec
 # does not list and the build's mod folder does not hold (a link is removed as a link, never followed); files at the mod's
-# top level are synced as before.
+# top level are synced as before. A listed subfolder holds only the files the build's one holds: a folder or a hidden
+# file an earlier install left inside it is removed too, so an install over an older layout leaves what a fresh one writes.
 # With --check nothing is written or removed: it only refuses a missing build or a target this project did not make, so a caller
 # can find that out before it writes anything else.
 # Usage: bin/plugin/install-files <plugin folder> [--offer-check] --from <build mods folder> --built "<build output>..."
@@ -170,6 +171,21 @@ remove_dropped_folders() {
   done
 }
 
+# A listed subfolder's copy holds files only, so a folder, a link or a hidden file an earlier install left inside it is
+# removed; a link is removed as a link, never followed.
+# Usage: remove_nested_entries <copied subfolder>
+remove_nested_entries() {
+  for entry in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+    if [ -L "$entry" ]; then
+      rm "$entry"
+    elif [ -d "$entry" ]; then
+      rm -rf "$entry"
+    elif [ -f "$entry" ]; then
+      case ${entry##*/} in .*) rm "$entry" ;; esac
+    fi
+  done
+}
+
 # Usage: install_mod <mod name> <subfolder>...
 install_mod() {
   mod=$1
@@ -183,6 +199,7 @@ install_mod() {
   remove_dropped_folders "$mod" "$@"
   for sub in "$@"; do
     sync_folder "$build_mods/$mod/$sub" "$target/$sub"
+    remove_nested_entries "$target/$sub"
   done
   echo "copied $target"
 }

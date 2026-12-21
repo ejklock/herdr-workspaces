@@ -22,7 +22,7 @@ An advisor review the same day found, in the working tree:
 ## Decision
 
 - The code is organized as a kernel and four arms, in this repository: kernel (`plugins/editor/src/kernel/`), workspaces (`plugins/workspaces`), editor (mods `editor`, `editor-files`), version control (mods `editor-changes`, `editor-diff`) and browser (`src/browser/`, an adapter over the third-party `browser-panel`).
-- The kernel holds only types and pure functions with no `herdr` import: `Exec`, `ExecResult`, `Machine`, the git runner `gitAt`, the shared-key registry and their schemas. `tsc` emits it into each mod folder that uses it, as `src/vendor` is today, so ADR 0002 holds.
+- The kernel holds only types and pure functions with no `herdr` import: `Exec`, `ExecResult`, `Machine`, the git runner `gitAt`, the shared-key registry and their schemas. `tsc` emits it into each mod folder that uses it, as `src/plugins/editor/src/vendor` is today, so ADR 0002 holds.
 - Arms import the kernel and never each other. Arm-to-arm traffic is a shared key whose schema lives in the kernel, or a Herdr command such as `tab.new`. Inside an arm only view files import `herdr`; a Node test enforces the import rules.
 - Ports are functions or plain objects injected into pure code: `Exec`, `Git`, `Highlighter`, `Host`, `DiagramRenderer` and `PagePreview`. The Herdr view API, `shared`/`setShared`, `watchFolder` and timers are not wrapped: there is one host and its typings are regenerated each release.
 - `plugins/workspaces` is built like the other plugins, with no rule that keeps it plain JavaScript; it shares contracts with the editor plugin by duplicated constants that a Node test compares.

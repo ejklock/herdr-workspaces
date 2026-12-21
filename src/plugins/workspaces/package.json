@@ -1,0 +1,34 @@
+{
+  "name": "herdr-workspaces-sidebar",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Workspaces sidebar mod for the Herdr desktop app: the spaces, the workspace switcher and the agents list",
+  "type": "module",
+  "imports": {
+    "#adapters/*": "./src/adapters/*",
+    "#kernel/*": "./src/kernel/*",
+    "#mods/*": "./src/mods/*",
+    "#roles/*": "./src/roles/*",
+    "#sidebar/*": "./src/*",
+    "#ui/*": "./src/ui/*"
+  },
+  "scripts": {
+    "prebuild": "sh ../../../bin/plugin/copy-types",
+    "build": "tsc -p tsconfig.json --noEmit && npm run emit",
+    "assemble": "sh ../../../bin/plugin/assemble . workspaces",
+    "emit": "npm run assemble && bin/emit",
+    "pretypecheck": "sh ../../../bin/plugin/copy-types",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@herdr-ade/kernel": "*",
+    "@herdr-ade/look": "*",
+    "@herdr-ade/view-program": "*"
+  },
+  "devDependencies": {
+    "acorn": "8.19.2",
+    "esbuild": "0.28.2",
+    "typescript": "^7.0.2"
+  }
+}

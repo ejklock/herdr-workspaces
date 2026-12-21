@@ -9,8 +9,6 @@ timestamp: 2026-11-28T01:46:03Z
 
 # 0004. Diff pane vendors highlight.js for syntax colors
 
-# 0004. Diff pane vendors highlight.js for syntax colors
-
 ## Context
 
 On 2026-11-27 the owner chose a VS Code-style redesign of the my-diff pane and asked for the editor's syntax colors in it, reversing the 2026-11-02 choice in [issue 0011](../issues/0011-changes-panel-and-side-by-side-diff-pane.md) to drop syntax colors. Herdr gives a mod no syntax tokens: gpui-base `EditorState` (`plugins/editor/types/gpui-kit.d.ts`, "HERDR: built-in source editing") takes only `language` and `syntax` colors and draws its own lines, with no per-line background or decoration, and gpui-kit `TextView.html` supports no CSS. The diff's tinted rows and changed-word highlights must stay, so the tokens have to come from inside the mod.
@@ -45,5 +43,5 @@ Rejected:
 **Implementation impact:** `plugins/editor/package.json`, the build step that copies the vendored file, `plugins/editor/src/changes/`, `plugins/editor/bin/install-files`.
 
 **Verification criteria:**
-- `npm run build` leaves `mods/my-diff/vendor/highlight.js` and its license file; `bin/install-files` copies both.
+- `npm run build` leaves `mods/my-diff/vendor/highlight.js` and its license file; `src/plugins/editor/bin/install-files` copies both.
 - A test tokenizes a TypeScript and a PHP sample and maps the tokens to the editor's syntax color names.

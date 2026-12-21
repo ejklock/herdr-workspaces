@@ -1,0 +1,41 @@
+// The composer's text field as a program sees it: what the field tells the program, and what the program asks of the field.
+// Pure: the kit's retained text state sits behind it, in `view/handles.ts`, so a program and its tests never load the kit's field.
+
+/** What the field tells the program: its text changed, Enter was pressed, it gained or lost the keyboard, or a paste held no text. */
+export type FieldEvents = {
+  readonly changed: (text: string) => void;
+  /** Enter was pressed with or without Shift, and the text the field held then. */
+  readonly submitted: (shift: boolean, text: string) => void;
+  readonly focused: (focused: boolean) => void;
+  readonly pastedOther: () => void;
+};
+
+/** The retained text field: filled, remade and focused by commands, heard through its events. */
+export type ComposerField = {
+  /** The terminal whose draft the field holds; undefined until the field was filled once. */
+  readonly holds: () => string | undefined;
+  /** The field's text now. */
+  readonly value: () => string;
+  /** What the field says while empty, as it was made. */
+  readonly placeholder: () => string;
+  /** Makes the field the terminal's and replaces its text with that terminal's draft. */
+  readonly fill: (terminal: string, text: string) => void;
+  /** The caret's offset in the field's text, in UTF-16 units; 0 while a range is selected, which counts as no caret. */
+  readonly caret: () => number;
+  /** Replaces the field's text, and puts the caret at `caret` when one is given. */
+  readonly set: (text: string, caret?: number) => void;
+  /** Gives the field the keyboard. */
+  readonly focus: () => void;
+  /**
+   * Makes the field again with another placeholder. The new field gets the keyboard only if `focused` says the program last
+   * heard that the field had it and the field still holds it, since the keyboard may have gone elsewhere since. Events of the
+   * field it replaced, whenever they arrive, are not heard.
+   */
+  readonly remake: (placeholder: string, focused: boolean) => void;
+  /**
+   * Starts sending the field's events to `events`, through every field the handle makes.
+   *
+   * @returns {() => void} What stops them.
+   */
+  readonly listen: (events: FieldEvents) => () => void;
+};

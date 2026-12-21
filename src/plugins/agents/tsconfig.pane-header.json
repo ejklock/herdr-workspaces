@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["src/pane-header/**/*.ts", "src/mods/pane-header/**/*.ts"]
+}

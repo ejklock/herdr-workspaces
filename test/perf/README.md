@@ -97,7 +97,7 @@ repository read-only in the containers, and `measure.mjs` loads the module's `cr
 of the module, add `#name`:
 
 ```sh
-sh test/perf/run.sh control plugins/agents/src/follow/reader.mjs
+sh test/perf/run.sh control src/plugins/agents/src/follow/reader.mjs
 sh test/perf/run.sh control test/perf/control-reader.mjs#createTailWindowReader
 ```
 

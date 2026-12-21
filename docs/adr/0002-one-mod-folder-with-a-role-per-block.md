@@ -11,7 +11,7 @@ timestamp: 2026-10-30T17:22:43Z
 
 ## Context
 
-[Issue 0001](/issues/0001-workspace-switcher-in-the-sidebar.md) needs the same workspace logic (parse and write the store, filter the visible spaces) in the sidebar list, the space menu, the footer switcher, the switcher popup and the create/edit dialog. Herdr 0.1.9 refuses a mod import that resolves outside the mod's own folder ("resolves outside the application directory"), and resolves symlinks to their real path first, so a shared `ws-lib` folder cannot be imported by the other mods (probed 2026-10-30 with `herdr-app check` in a scratch app home).
+[Issue 0001](../issues/0001-workspace-switcher-in-the-sidebar.md) needs the same workspace logic (parse and write the store, filter the visible spaces) in the sidebar list, the space menu, the footer switcher, the switcher popup and the create/edit dialog. Herdr 0.1.9 refuses a mod import that resolves outside the mod's own folder ("resolves outside the application directory"), and resolves symlinks to their real path first, so a shared `ws-lib` folder cannot be imported by the other mods (probed 2026-10-30 with `herdr-app check` in a scratch app home).
 
 ## Decision
 

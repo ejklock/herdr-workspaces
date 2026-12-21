@@ -1,6 +1,6 @@
 #!/bin/bash
 # Inside the container: runs the plugin's own code that asks Claude Code 2.1.351 for its commands and lists a folder's
-# files (plugins/agents/src/adapters/claude-code/commands.ts and src/chat-view/folder-files.ts, read from /repo), with a
+# files (src/agents/claude-code/src/commands.ts and src/chat-view/folder-files.ts, read from /repo), with a
 # stand-in for Herdr's exec that starts real programs. Claude Code runs on a dummy key with the fake model server on its
 # own loopback and no network; the run writes its log to /out/commands-probe/probe.log.
 # The run fails when
@@ -13,10 +13,14 @@
 #   - the git work tree's listing does not hold its tracked file with a space in its name and its untracked file, or
 #     holds the ignored one; a folder that is not a git work tree is not listed whole and without .git; a missing folder
 #     is not "can't tell".
+# Each of these is a check of the run's report (/out/report.md), one line each; the run goes on past a failed one.
 # usage: bash commands-probe.sh      (run.sh commands-probe starts it)
+# shellcheck disable=SC2329 # each check and its helpers run through unit and wait_for, which shellcheck cannot follow
 set -euo pipefail
 # shellcheck source=agent-env.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
 . /agents/agent-env.sh
+# shellcheck source=report.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
+. /agents/report.sh
 OUT=/out/commands-probe
 LOG=$OUT/probe.log
 PLAIN=/tmp/plain-folder
@@ -24,6 +28,7 @@ USER_CONFIG=/root/probe-config
 # The probe's own timeout is 20 s; a run past this is stuck, not slow.
 LIMIT=120
 mkdir -p "$OUT"
+exec > >(tee "$LOG") 2>&1
 
 # prepare: the project (a git work tree with a project command), a folder that is not a work tree, and a second config
 # root with a user command of its own.
@@ -53,8 +58,8 @@ prepare() {
 drive() {
   WORK=$WORK PLAIN=$PLAIN USER_CONFIG=$USER_CONFIG timeout "$LIMIT" node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module - <<'JS'
 import { execFile } from "node:child_process";
-import { readClaudeCodeCommands } from "/repo/plugins/agents/src/adapters/claude-code/commands.ts";
-import { listFolderFiles } from "/repo/plugins/agents/src/chat-view/folder-files.ts";
+import { readClaudeCodeCommands } from "/repo/src/agents/claude-code/src/commands.ts";
+import { listFolderFiles } from "/repo/src/plugins/agents/src/chat-view/folder-files.ts";
 
 const { WORK, PLAIN, USER_CONFIG } = process.env;
 const PROBE_TIMEOUT_MS = 20000;
@@ -122,28 +127,52 @@ process.exit(failures.length === 0 ? 0 : 1);
 JS
 }
 
-# Whatever the stand-in saw is checked after it ends: no transcript, no model request, no `claude` left running.
-verify() {
-  local transcripts requests
-  transcripts=$({ find "$HOME/.claude/projects" "$USER_CONFIG/projects" -name '*.jsonl' 2>/dev/null || true; } | wc -l)
-  echo "transcripts under the config roots' projects folders: $transcripts"
-  requests=$(node -e 'fetch("http://127.0.0.1:8787/__mock/requests").then((r) => r.json()).then((b) => console.log((Array.isArray(b) ? b : b.requests).length))')
-  echo "requests the fake model server saw: $requests"
-  if pgrep -f -- '--input-format stream-json' > /dev/null; then echo "a claude process is still running"; return 1; fi
-  [ "$transcripts" -eq 0 ] && [ "$requests" -eq 0 ]
-}
-
-probe() {
+# fixtures: the fake model server, Claude Code's config and the folders the plugin's code reads.
+fixtures() {
   serve claude
   configure claude
   prepare
-  local status=0
-  drive || status=$?
-  echo "drive exit: $status"
-  verify || status=1
-  echo "log: $LOG"
-  return "$status"
 }
 
-probe 2>&1 | tee "$LOG"
-exit "${PIPESTATUS[0]}"
+# answers: runs the plugin's code; each of its `ok` lines is a fact that held and each `FAIL` line one that did not.
+answers() {
+  local status=0 line
+  drive > "$OUT/drive.log" 2>&1 || status=$?
+  cat "$OUT/drive.log"
+  echo "drive exit: $status"
+  while IFS= read -r line; do
+    case $line in
+      "ok   "*) fact "${line#ok   }" ;;
+      "FAIL "*) unmet "${line#FAIL }" "the plugin's code answered otherwise (see drive.log)" ;;
+    esac
+  done < "$OUT/drive.log"
+  [ "$status" -eq 0 ] || grep -q '^FAIL ' "$OUT/drive.log"
+}
+
+# Whatever the stand-in saw is checked after it ends: no transcript, no model request, no `claude` left running.
+no_transcript_written() {
+  local transcripts
+  transcripts=$({ find "$HOME/.claude/projects" "$USER_CONFIG/projects" -name '*.jsonl' 2>/dev/null || true; } | wc -l)
+  echo "transcripts under the config roots' projects folders: $transcripts"
+  [ "$transcripts" -eq 0 ] || { echo "$transcripts transcripts were written under the config roots' projects folders" >&2; return 1; }
+}
+
+no_model_request() {
+  local requests
+  requests=$(node -e 'fetch("http://127.0.0.1:8787/__mock/requests").then((r) => r.json()).then((b) => console.log((Array.isArray(b) ? b : b.requests).length))')
+  echo "requests the fake model server saw: $requests"
+  [ "$requests" -eq 0 ] || { echo "the fake model server saw $requests requests" >&2; return 1; }
+}
+
+no_claude_left_running() {
+  if pgrep -f -- '--input-format stream-json' > /dev/null; then echo "a claude process is still running" >&2; return 1; fi
+}
+
+report_start commands-probe
+setup "the fake model server, Claude Code's config and the probe's folders are ready" fixtures
+unit "the plugin's code answers the commands and the folders' files as the probe expects" answers
+unit "no transcript is written under either config root" no_transcript_written
+unit "the fake model server is sent no request" no_model_request
+unit "no claude process is left running" no_claude_left_running
+echo "log: $LOG"
+report_end

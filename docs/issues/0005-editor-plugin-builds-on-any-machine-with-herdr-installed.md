@@ -8,7 +8,7 @@ timestamp: 2026-11-02T14:37:11Z
 
 ## 0005. Editor plugin builds on any machine with Herdr installed
 
-Follows [issue 0004](/issues/0004-editor-plugin-moved-into-the-repository.md): `plugins/editor/tsconfig.json` points `herdr` and `gpui-kit.d.ts` at `/Users/ejklock/.config/herdr-app`, carried over from herdr-editor. In a public repository the build, typecheck and tests then only run on the author's machine, and `bin/install` builds the plugin by default.
+Follows [issue 0004](0004-editor-plugin-moved-into-the-repository.md): `plugins/editor/tsconfig.json` points `herdr` and `gpui-kit.d.ts` at `/Users/ejklock/.config/herdr-app`, carried over from herdr-editor. In a public repository the build, typecheck and tests then only run on the author's machine, and `bin/install` builds the plugin by default.
 
 ### Scope
 
