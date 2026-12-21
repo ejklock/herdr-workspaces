@@ -67,15 +67,23 @@ export class SubscriptionSet<Msg> {
     return false;
   }
 
-  /** Stops the ticks and sources whose key left (or changed kind) and starts the ones whose key appeared. */
+  /**
+   * Stops the ticks and sources whose key left (or changed kind) and starts the ones whose key appeared.
+   *
+   * A source may send a message from `start`, and that message may replace the wanted set. The keys to start are the ones wanted
+   * when the pass began, each looked up again in the set as it is now: a key that left meanwhile is never started, and a key
+   * that appeared meanwhile waits for the next call, which the loop makes because the set no longer matches the running one.
+   */
   settle(host: StartHost<Msg>): void {
     for (const [key, held] of this.held) {
       if (this.wanted.get(key)?.kind === held.kind) continue;
       this.held.delete(key);
       held.stop();
     }
-    for (const sub of this.wanted.values()) {
-      if (sub.kind === "reading" || this.held.has(sub.key)) continue;
+    // `want` replaces the map and never edits it, so this iterates the keys of the set as it was when the pass began.
+    for (const key of this.wanted.keys()) {
+      const sub = this.wanted.get(key);
+      if (sub === undefined || sub.kind === "reading" || this.held.has(key)) continue;
       if (sub.kind === "tick") {
         const task = host.timer.every(sub.ms, () => host.send(sub.toMsg()));
         this.held.set(sub.key, { kind: "tick", stop: () => task.cancel() });

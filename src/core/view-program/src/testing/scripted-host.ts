@@ -1,6 +1,9 @@
 // A host a test scripts: a virtual clock with the host's timers, tasks that can be cancelled, a notify that invalidates the
 // view (or, when told, draws nothing), and the call phases the real host reports. It runs a mod's mounted view with no Herdr.
-import type { AsyncContext, Task } from "gpui-kit";
+//
+// In a render it refuses what Herdr refuses there (`cx.notify`, `cx.new`, `entity.set_props`) and accepts what Herdr accepts
+// (`cx.timer.after`, `cx.spawn`); the first part of a task spawned in a render runs in the render, so it is refused the same.
+import type { AsyncContext, Entity, Task } from "gpui-kit";
 import { mount } from "#view-program/mount.ts";
 import type { CmdBase, MountOptions, Program, RenderGuard } from "#view-program/program.ts";
 import { elementTree } from "#view-program/testing/element-tree.ts";
@@ -44,6 +47,7 @@ export class ScriptedHost {
   private phase: Phase = "none";
   private invalidated = false;
   private dropped = 0;
+  private readonly failedTasks: unknown[] = [];
   private readonly timers: Timer[] = [];
   private readonly tasks: { cancelled: boolean; done: boolean }[] = [];
   private readonly timersFirst: boolean;
@@ -73,6 +77,11 @@ export class ScriptedHost {
   /** The timers that have not fired (or, for a repeating one, not been cancelled). */
   get activeTimers(): number {
     return this.timers.filter((timer) => !timer.cancelled && !timer.fired).length;
+  }
+
+  /** What the tasks that rejected threw, in order: the real host reports a rejection, and a test reads it here. */
+  get taskErrors(): readonly unknown[] {
+    return this.failedTasks;
   }
 
   /** The tasks that have neither finished nor been cancelled. */
@@ -178,8 +187,13 @@ export class ScriptedHost {
     }
   }
 
+  /** Throws for a host call that the real host refuses while it draws. */
+  private refuseInRender(call: string): void {
+    if (this.phase === "render") throw new Error(`${call} is refused during render`);
+  }
+
   private notify(): void {
-    if (this.phase === "render") throw new Error("cx.notify() is refused during render");
+    this.refuseInRender("cx.notify()");
     this.notifies += 1;
     if (this.dropped > 0) this.dropped -= 1;
     else this.invalidated = true;
@@ -196,14 +210,37 @@ export class ScriptedHost {
     };
   }
 
+  /** A child view with no content: the host only checks the phase, so `set_props` takes the props and does nothing else. */
+  private makeEntity(): Entity {
+    return {
+      set_props: () => this.refuseInRender("entity.set_props()"),
+      release: () => true,
+    };
+  }
+
+  /**
+   * Starts a task. As in the real host, the first part of its body (up to the first `await`) runs at once, and inside the
+   * draw when the spawn was made in one, so a host call refused in a render is refused there too; a throw in that part comes
+   * out of `spawn`. What the body rejects with is kept in `taskErrors`.
+   */
   private spawn(body: (cx: AsyncContext) => unknown): Task {
     const task = { cancelled: false, done: false };
     this.tasks.push(task);
     const finish = () => {
       task.done = true;
     };
-    const result = this.within("task", () => body(this.cx));
-    if (result instanceof Promise) result.then(finish, finish);
+    const fail = (error: unknown) => {
+      this.failedTasks.push(error);
+      finish();
+    };
+    let result: unknown;
+    try {
+      result = this.within(this.phase === "render" ? "render" : "task", () => body(this.cx));
+    } catch (error) {
+      finish();
+      throw error;
+    }
+    if (result instanceof Promise) result.then(finish, fail);
     else finish();
     return {
       cancel: () => {
@@ -213,11 +250,15 @@ export class ScriptedHost {
     };
   }
 
-  /** The one context every call gets: only what the loop uses, so a call outside that fails loudly. */
+  /** The one context every call gets: what the loop and a view's handles use, so a call outside that fails loudly. */
   private makeContext(): AsyncContext {
     const parts = {
       notify: () => this.notify(),
       phase: () => this.phase,
+      new: () => {
+        this.refuseInRender("cx.new()");
+        return this.makeEntity();
+      },
       timer: {
         after: (ms: number, handler: (cx: AsyncContext) => void) => this.arm(ms, null, handler),
         every: (ms: number, handler: (cx: AsyncContext) => void) => this.arm(ms, ms, handler),

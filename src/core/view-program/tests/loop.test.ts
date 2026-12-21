@@ -71,11 +71,13 @@ describe("the messages the loop runs", () => {
   it("give one redraw for three messages sent in one turn", () => {
     const { host, dispatch } = start();
     const before = host.renders;
+    const notifiesBefore = host.notifies;
     dispatch({ type: "add", text: "a" });
     dispatch({ type: "add", text: "b" });
     dispatch({ type: "add", text: "c" });
     host.settle();
     assert.equal(host.renders - before, 1);
+    assert.equal(host.notifies - notifiesBefore, 1, "one notify asked for that redraw");
   });
 
   it("give no redraw when update returns the same model object", () => {
