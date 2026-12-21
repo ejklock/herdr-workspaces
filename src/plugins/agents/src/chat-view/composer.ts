@@ -141,8 +141,11 @@ const LOCATION_UNKNOWN = "it is not known whether the terminal runs on this comp
  * send found the draft there, undefined when it was the card's own draft. `turnRunning` is true from the moment the agent
  * was seen working (or a message was queued behind its turn) until the turn ends. `heldBack` is true from the moment a
  * queued message's send found text in the prompt until one goes out or fails, and `triedAt` is when a queued message
- * was last sent, to space the retries. `pasted` is true from the moment a paste with no text was forwarded to the
- * terminal until a message went out: what the agent put in its prompt for it (an image's token) goes before the draft.
+ * was last sent, to space the retries. `pasteBase` is the text the terminal's prompt held before a paste with no text
+ * was forwarded to the terminal, and is undefined when no such paste waits. It is kept until a message went out, the
+ * draft was emptied, or a look at the prompt found it holding something other than that text and the agent's image
+ * tokens: while it is kept and the prompt reads that way, what the agent put in its prompt for the paste (an image's
+ * token) goes before the draft.
  */
 type Entry = {
   draft: string;
@@ -157,7 +160,7 @@ type Entry = {
   turnRunning: boolean;
   heldBack: boolean;
   triedAt: number;
-  pasted: boolean;
+  pasteBase: string | undefined;
 };
 
 /** What the card reads for a terminal nothing was typed, attached or switched for; it is only read, never changed. */
@@ -174,7 +177,7 @@ const UNTOUCHED: Readonly<Entry> = {
   turnRunning: false,
   heldBack: false,
   triedAt: 0,
-  pasted: false,
+  pasteBase: undefined,
 };
 
 /** How a press treats text a person left in the terminal's prompt: look for it first, or send over it. */
@@ -202,6 +205,20 @@ export const PROMPT_POLL_MS = 100;
 const PASTE_BACK = ["ctrl+y"];
 /** The key that makes the agent paste what the clipboard holds, an image included. */
 const PASTE_CLIPBOARD = ["ctrl+v"];
+/** What the agent puts in its prompt for the images it attached: one or more numbered tokens, each with the white space after it. */
+const IMAGE_TOKENS = /^\s*(?:\[Image #\d+\]\s*)+$/;
+const IMAGE_TOKEN = /\[Image #\d+\]/;
+const IMAGE_BEFORE_SHELL =
+  "The terminal's prompt holds an image, and a shell command typed after it would not run as one. Remove the image there, or delete the ! to send a message.";
+
+/**
+ * Whether the prompt's text is what it held before a paste followed by the agent's image tokens. A prompt that holds
+ * only tokens counts too: the agent's suggestion, which the first token replaced, is not told from typed text, and a
+ * prompt with nothing but tokens holds nothing a person typed.
+ */
+function holdsOnlyImageTokensAfter(base: string, text: string): boolean {
+  return (text.startsWith(base) && IMAGE_TOKENS.test(text.slice(base.length))) || IMAGE_TOKENS.test(text);
+}
 const CANNOT_APPEND =
   "The terminal's prompt now holds text that a message added to it would change. Send or clear it there.";
 const NOT_RESTORED =
@@ -384,6 +401,7 @@ export class Composer {
     entry.error = undefined;
     entry.held = undefined;
     entry.heldFor = undefined;
+    if (!hasText(text)) entry.pasteBase = undefined;
   }
 
   /**
@@ -622,7 +640,8 @@ export class Composer {
    * prompt reading: text a person left in the prompt would make `hc send` wait past the time Herdr gives a mod's call,
    * so the press sends nothing, copies nothing, keeps the draft and the files, and the card says what the prompt holds
    * and offers `sendAnyway`. A prompt that is free, a reading that cannot tell and a screen that cannot be read send as
-   * if there were no reading.
+   * if there were no reading. After a paste with no text (see `pasteWithoutText`) a prompt that reads what it held
+   * before the paste followed by image tokens is not held: the message goes over it, as `sendAnyway` does.
    *
    * While the agent works and the draft is filled the switch decides: in steer mode the message goes at once as above, in
    * queue mode it joins the terminal's queue with its files, the draft and the files clear, and it is sent when the turn
@@ -745,22 +764,20 @@ export class Composer {
     await this.inFlightWith(terminal, entry, () =>
       card.button === "stop"
         ? this.stopTurn(terminal)
-        : this.sendDraft(
-            terminal,
-            entry,
-            card.shell ? shellPrefix : undefined,
-            shown,
-            entry.pasted ? "send-over" : policy,
-          ),
+        : this.sendDraft(terminal, entry, card.shell ? shellPrefix : undefined, shown, policy),
     );
   }
 
   /**
    * Forwards a paste that held no text (an image, a screenshot, a copied file) to the terminal as Ctrl+V, so the agent
    * attaches what the clipboard holds itself; on a terminal of another machine the agent reads that machine's clipboard.
-   * The draft stays the field's text. What the agent put in its prompt (the image's token) stays before the draft, which
-   * the next send of the card puts after it, as `sendAnyway` does. Does nothing when no terminal is shown or a press of
-   * the card is in flight, whose keys a Ctrl+V would cut into. A key that fails is recorded on the card with the draft kept.
+   * The draft stays the field's text. What the agent put in its prompt (the image's token) stays before the draft. The
+   * prompt is read first, where the program has a reading, to keep the text it held before the paste: the next send of
+   * the card puts the draft after the prompt, as `sendAnyway` does, only while the prompt reads that text followed by
+   * image tokens, and otherwise looks at the prompt as any send does. A prompt that cannot be read first leaves nothing
+   * to compare with, so the next send looks at it. A send of a shell command is refused while the prompt holds a token.
+   * Does nothing when no terminal is shown or a press of the card is in flight, whose keys a Ctrl+V would cut into. A
+   * key that fails is recorded on the card with the draft kept.
    *
    * @param {string | undefined} terminal - The terminal's address; undefined when no terminal is shown.
    * @returns {Promise<void>} Settles when the key was sent; never rejects.
@@ -769,10 +786,66 @@ export class Composer {
     if (terminal === undefined || this.inFlight.has(terminal)) return;
     const entry = this.entry(terminal);
     await this.inFlightWith(terminal, entry, async () => {
+      const before = await this.promptTextBeforePaste(terminal, entry);
       const failure = await this.run(["keys", terminal, ...PASTE_CLIPBOARD]);
-      if (failure === undefined) entry.pasted = true;
+      if (failure === undefined) entry.pasteBase = before;
       return failure;
     });
+  }
+
+  /**
+   * The text the terminal's prompt holds before a paste; the one a paste before it left, when the prompt still reads that
+   * followed by tokens. Undefined when the program has no prompt reading, the screen cannot be read, or the prompt
+   * holds a draft that text cannot follow (a shell or slash command).
+   */
+  private async promptTextBeforePaste(terminal: string, entry: Entry): Promise<string | undefined> {
+    const read = this.deps.promptReader(terminal);
+    if (read === undefined) return undefined;
+    const reading = await this.reading(terminal, read);
+    if (reading.kind === "empty") return "";
+    if (reading.kind !== "draft" || !reading.appendable) return undefined;
+    const earlier = entry.pasteBase;
+    return earlier !== undefined && holdsOnlyImageTokensAfter(earlier, reading.text) ? earlier : reading.text;
+  }
+
+  /**
+   * How a card's send treats the terminal's prompt while a paste waits: a shell command is refused while the prompt
+   * holds an image token, and any other message follows `policyAfterPaste`.
+   */
+  private async policyWhilePasteWaits(
+    terminal: string,
+    entry: Entry,
+    base: string,
+    shellPrefix: string | undefined,
+    policy: PromptPolicy,
+  ): Promise<PromptPolicy | "refused"> {
+    if (shellPrefix !== undefined) return (await this.imageWaits(terminal, entry)) ? "refused" : policy;
+    return policy === "check" ? this.policyAfterPaste(terminal, entry, base) : policy;
+  }
+
+  /**
+   * How a card's send treats the terminal's prompt after a paste: it sends over the prompt only while the prompt reads
+   * what it held before the paste followed by image tokens. A prompt read any other way ends the paste's mark, and the
+   * send looks at the prompt as any send does.
+   */
+  private async policyAfterPaste(terminal: string, entry: Entry, base: string): Promise<PromptPolicy> {
+    const read = this.deps.promptReader(terminal);
+    if (read === undefined) return "check";
+    const reading = await this.reading(terminal, read);
+    if (reading.kind === "draft" && reading.appendable && holdsOnlyImageTokensAfter(base, reading.text))
+      return "send-over";
+    entry.pasteBase = undefined;
+    return "check";
+  }
+
+  /** Whether the terminal's prompt holds an image token; a prompt read without one ends the paste's mark. */
+  private async imageWaits(terminal: string, entry: Entry): Promise<boolean> {
+    const read = this.deps.promptReader(terminal);
+    if (read === undefined) return false;
+    const reading = await this.reading(terminal, read);
+    if (reading.kind === "draft" && IMAGE_TOKEN.test(reading.text)) return true;
+    if (reading.kind !== "unknown") entry.pasteBase = undefined;
+    return false;
   }
 
   /**
@@ -816,6 +889,7 @@ export class Composer {
     entry.draft = "";
     entry.chips = [];
     entry.error = undefined;
+    entry.pasteBase = undefined;
     entry.turnRunning = true;
     if (entry.heldFor === undefined) entry.held = undefined;
     this.deps.changed();
@@ -937,7 +1011,10 @@ export class Composer {
       entry.heldBack = false;
       entry.heldFor = undefined;
       if (!listed && outcome.kind === "held") entry.held = undefined;
-      if (outcome.kind === "sent") entry.error = undefined;
+      if (outcome.kind === "sent") {
+        entry.error = undefined;
+        entry.pasteBase = undefined;
+      }
       return;
     }
     const unknown = this.mayHaveLanded(outcome, flight);
@@ -984,6 +1061,22 @@ export class Composer {
     shown: Shown | undefined,
     policy: PromptPolicy,
   ): Promise<string | undefined> {
+    const base = entry.pasteBase;
+    if (base === undefined) return this.sendDraftWith(terminal, entry, shellPrefix, shown, policy);
+    const chosen = await this.policyWhilePasteWaits(terminal, entry, base, shellPrefix, policy);
+    if (chosen !== "refused") return this.sendDraftWith(terminal, entry, shellPrefix, shown, chosen);
+    this.showNotice(entry, IMAGE_BEFORE_SHELL);
+    return undefined;
+  }
+
+  /** Sends the card's draft and files under the policy, and on success clears what went; see `sendDraft`. */
+  private async sendDraftWith(
+    terminal: string,
+    entry: Entry,
+    shellPrefix: string | undefined,
+    shown: Shown | undefined,
+    policy: PromptPolicy,
+  ): Promise<string | undefined> {
     const draft = entry.draft;
     const outgoing = { text: shellPrefix === undefined ? draft : commandOf(entry), files: entry.chips };
     const outcome = await this.send(terminal, entry, outgoing, shellPrefix, shown, policy);
@@ -991,7 +1084,7 @@ export class Composer {
     if (outcome.kind === "failed") return outcome.reason;
     if (outcome.kind === "sent") {
       if (entry.draft === draft) entry.draft = "";
-      entry.pasted = false;
+      entry.pasteBase = undefined;
       entry.chips = entry.chips.filter((chip) => !outgoing.files.includes(chip));
       entry.shell = entry.draft.startsWith(SHELL_MARK);
     }

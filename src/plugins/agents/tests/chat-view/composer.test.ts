@@ -1185,6 +1185,7 @@ class ModelTerminal {
   private stale = 0;
   private shown: string;
   private reads = 0;
+  private images = 0;
   private readonly hooks: { call: number; when: "before" | "after"; action: () => void }[] = [];
 
   constructor(
@@ -1263,9 +1264,10 @@ class ModelTerminal {
     if (key === "ctrl+v") this.pasteImage();
   }
 
-  /** Claude Code attaches the clipboard's image and puts its token at the caret, which holds the prompt like typed text does. */
+  /** Claude Code attaches the clipboard's image and puts its numbered token at the caret, which holds the prompt like typed text does. */
   private pasteImage(): void {
-    this.insert("[Image #1] ");
+    this.images += 1;
+    this.insert(`[Image #${this.images}] `);
     this.held = true;
   }
 
@@ -3282,6 +3284,22 @@ describe("the field's placeholder", () => {
 describe("a paste with no text in the field", () => {
   const CTRL_V = ["keys", "t1", "ctrl+v"];
 
+  /** Queues "queued" behind the agent's turn, then pastes an image, so the message waits with the token in the prompt. */
+  async function queuedBeforePaste(made: ReturnType<typeof withModel>): Promise<void> {
+    made.composer.edit("t1", "queued");
+    await made.composer.submitOther("t1", "working", BANG, view(EARLIER));
+    await made.composer.pasteWithoutText("t1");
+  }
+
+  const queuedId = (composer: Composer): number => composer.card("t1", "idle").queued[0]?.id ?? -1;
+
+  /** The person pastes an image into the terminal's own prompt, types a new draft in the field and presses Send. */
+  async function typedTokenThenPress(made: ReturnType<typeof withModel>): Promise<void> {
+    made.terminal.type("[Image #2] ");
+    made.composer.edit("t1", "next");
+    await made.composer.press("t1", "idle", BANG, view(EARLIER));
+  }
+
   it("sends Ctrl+V to the terminal, once, when the draft is empty", async () => {
     const { composer, calls } = setup();
     await composer.pasteWithoutText("t1");
@@ -3310,12 +3328,144 @@ describe("a paste with no text in the field", () => {
     assert.equal(made.composer.card("t1", "idle").error, undefined);
   });
 
-  it("sends the image alone after the text the person typed in the terminal, and the draft after both", async () => {
+  it("sends the draft over the text the terminal's prompt held before the paste and the image's token after it", async () => {
     const made = withModel({ draft: "see" });
     made.composer.edit("t1", "this");
     await made.composer.pasteWithoutText("t1");
     await made.composer.press("t1", "idle", BANG, view(EARLIER));
     assert.deepEqual(made.terminal.submitted, ["see[Image #1] \nthis"]);
+  });
+
+  it("sends the draft over the tokens of two pastes", async () => {
+    const made = withModel();
+    made.composer.edit("t1", "compare");
+    await made.composer.pasteWithoutText("t1");
+    await made.composer.pasteWithoutText("t1");
+    assert.equal(made.terminal.buffer(), "[Image #1] [Image #2] ");
+    await made.composer.press("t1", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.terminal.submitted, ["[Image #1] [Image #2] \ncompare"]);
+  });
+
+  it("sends the draft over the token when the box held a suggestion before the paste, which the token replaced", async () => {
+    const made = withModel({ suggestion: "run the tests" });
+    made.composer.edit("t1", "describe it");
+    await made.composer.pasteWithoutText("t1");
+    await made.composer.press("t1", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.terminal.submitted, ["[Image #1] \ndescribe it"]);
+  });
+
+  it("holds the draft with the unsent-text notice when the prompt gained other text after the paste, and Send anyway sends it over", async () => {
+    const made = withModel({ draft: "see" });
+    made.composer.edit("t1", "this");
+    await made.composer.pasteWithoutText("t1");
+    made.terminal.type("more");
+    await made.composer.press("t1", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.terminal.submitted, []);
+    assert.equal(made.composer.draft("t1"), "this");
+    assert.deepEqual(heldCard(made.composer), {
+      message: "The terminal's prompt has unsent text: “see[Image #1] more”. Send or clear it there, or",
+      action: "Send anyway",
+    });
+    await made.composer.sendAnyway("t1", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.terminal.submitted, ["see[Image #1] more\nthis"]);
+  });
+
+  it("holds the draft when text was left in the prompt after a paste whose send went out", async () => {
+    const made = withModel();
+    made.composer.edit("t1", "first");
+    await made.composer.pasteWithoutText("t1");
+    await made.composer.press("t1", "idle", BANG, view(EARLIER));
+    made.terminal.type("[Image #2] ");
+    made.composer.edit("t1", "second");
+    await made.composer.press("t1", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.terminal.submitted, ["[Image #1] \nfirst"]);
+    assert.equal(heldCard(made.composer)?.action, "Send anyway");
+  });
+
+  it("holds the draft when text was left in the prompt after a paste whose queued message went out by Send anyway", async () => {
+    const made = withModel();
+    await queuedBeforePaste(made);
+    await made.composer.sendQueuedNow("t1", queuedId(made.composer), "idle", view(EARLIER));
+    assert.equal(heldCard(made.composer)?.action, "Send anyway");
+    await made.composer.sendAnyway("t1", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.terminal.submitted, ["[Image #1] \nqueued"]);
+    await typedTokenThenPress(made);
+    assert.deepEqual(made.terminal.submitted, ["[Image #1] \nqueued"]);
+    assert.equal(heldCard(made.composer)?.action, "Send anyway");
+  });
+
+  it("holds the draft when text was left in the prompt after a paste whose queued message went out by Send now", async () => {
+    const made = withModel();
+    await queuedBeforePaste(made);
+    made.terminal.clear();
+    await made.composer.sendQueuedNow("t1", queuedId(made.composer), "idle", view(EARLIER));
+    assert.deepEqual(made.terminal.submitted, ["queued"]);
+    await typedTokenThenPress(made);
+    assert.deepEqual(made.terminal.submitted, ["queued"]);
+    assert.equal(heldCard(made.composer)?.action, "Send anyway");
+  });
+
+  it("holds the draft when the draft was emptied after the paste and typed again", async () => {
+    const made = withModel();
+    made.composer.edit("t1", "first");
+    await made.composer.pasteWithoutText("t1");
+    made.composer.edit("t1", "");
+    made.composer.edit("t1", "second");
+    await made.composer.press("t1", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.terminal.submitted, []);
+    assert.equal(heldCard(made.composer)?.action, "Send anyway");
+  });
+
+  it("holds the draft when the person deleted the token in the terminal and typed other text there", async () => {
+    const made = withModel();
+    made.composer.edit("t1", "this");
+    await made.composer.pasteWithoutText("t1");
+    made.terminal.clear();
+    made.terminal.type("typed");
+    await made.composer.press("t1", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.terminal.submitted, []);
+    assert.deepEqual(heldCard(made.composer), {
+      message: "The terminal's prompt has unsent text: “typed”. Send or clear it there, or",
+      action: "Send anyway",
+    });
+  });
+
+  it("holds the draft when the prompt could not be read before the paste", async () => {
+    const made = withModel();
+    made.composer.edit("t1", "this");
+    made.terminal.mute = "fail";
+    await made.composer.pasteWithoutText("t1");
+    made.terminal.mute = undefined;
+    await made.composer.press("t1", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.terminal.submitted, []);
+    assert.equal(heldCard(made.composer)?.action, "Send anyway");
+  });
+
+  describe("with a shell command in the field and the token waiting", () => {
+    const REFUSED =
+      "The terminal's prompt holds an image, and a shell command typed after it would not run as one. Remove the image there, or delete the ! to send a message.";
+
+    it("sends nothing, keeps the draft and says to remove the image or the !", async () => {
+      const made = withModel();
+      made.composer.edit("t1", "!ls");
+      await made.composer.pasteWithoutText("t1");
+      await made.composer.press("t1", "idle", BANG, view(EARLIER));
+      assert.equal(made.calls.filter((call) => call[0] === "send").length, 0);
+      assert.deepEqual(made.terminal.submitted, []);
+      assert.equal(made.composer.draft("t1"), "!ls");
+      assert.equal(made.composer.card("t1", "idle").notice, REFUSED);
+      assert.equal(made.composer.card("t1", "idle").error, undefined);
+    });
+
+    it("sends the command once the person removed the image in the terminal", async () => {
+      const made = withModel();
+      made.composer.edit("t1", "!ls");
+      await made.composer.pasteWithoutText("t1");
+      made.terminal.clear();
+      await made.composer.press("t1", "idle", BANG, view(EARLIER));
+      assert.deepEqual(made.terminal.submitted, ["!ls"]);
+      assert.equal(made.composer.card("t1", "idle").notice, undefined);
+    });
   });
 
   it("sends the draft alone when the person cleared the terminal's prompt after the paste", async () => {

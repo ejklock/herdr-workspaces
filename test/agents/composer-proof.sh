@@ -83,6 +83,18 @@ user_texts() {
 }
 # user_text_has <needle>: true once a user line of the transcript holds the needle.
 user_text_has() { user_texts | grep -qF -- "$1"; }
+# last_user_has_image: true once the last user record of the transcript holds an image part, which user_texts leaves out.
+# shellcheck disable=SC2329 # called through wait_for
+last_user_has_image() {
+  node -e '
+    const fs = require("fs");
+    let last;
+    for (const line of fs.readFileSync(process.argv[1], "utf8").split("\n")) {
+      let record; try { record = JSON.parse(line); } catch { continue; }
+      if (record.type === "user" && record.message) last = record.message.content;
+    }
+    process.exit(Array.isArray(last) && last.some(part => part.type === "image") ? 0 : 1);' "$(transcript)"
+}
 # assistant_lines: how many assistant lines the transcript holds.
 assistant_lines() { grep -c '"type":"assistant"' "$(transcript)" || true; }
 # shellcheck disable=SC2329 # called through wait_for
@@ -258,7 +270,8 @@ shot 09-image-pasted.png
 xdotool type --delay 80 -- "describe it"
 xdotool key Return
 wait_for "the transcript to hold the text sent after the image" 60 user_text_has "describe it" || check_fails "no user line holds the text sent after the image; user lines: $(user_texts | tail -3)"
-echo "send: the transcript's user message holds the text typed after the pasted image"
+wait_for "the last user record to hold the image as an image part" 30 last_user_has_image || check_fails "the last user record holds no image part, so the attachment did not reach Claude Code; user lines: $(user_texts | tail -3)"
+echo "send: the transcript's user message holds the text typed after the pasted image, and the image as its own part"
 shot 10-after-image-send.png
 echo "composer proof: all checks held"
 exit 0
