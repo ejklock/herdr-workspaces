@@ -17,3 +17,4 @@
 * [0013 — Code lives under a root src as private workspace packages reached through their exports](0013-code-lives-under-a-root-src-as-private-workspace-packages-reached-through-their-exports.md) - Accepted
 * [0014 — Architecture boundaries are dependency-cruiser rules run through the gate](0014-architecture-boundaries-are-dependency-cruiser-rules-run-through-the-gate.md) - Accepted
 * [0015 — Oxc lints and formats the code, and other Oxc tools enter only by measurement](0015-oxc-lints-and-formats-the-code-and-other-oxc-tools-enter-only-by-measurement.md) - Accepted
+* [0016 — Each agent harness is its own workspace package behind a shared agent port](0016-each-agent-harness-is-its-own-workspace-package-behind-a-shared-agent-port.md) - Accepted
