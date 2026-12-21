@@ -4,14 +4,15 @@
 // Terminal button sends chat.back:<terminal>, which turns that terminal's chat pane back.
 // The block takes no room and draws nothing: Herdr runs a mod only in a layout block. It shares which pane header shows a
 // chat button, and keeps which chat pane it opened for which terminal, stored so a restart that keeps the pane ids still
-// knows them. Before it parks a terminal it stores that it is about to, and the next instance of the block gives its pane
-// back to a terminal a mods reload left parked with no chat pane.
+// knows them. Before it parks a terminal or closes a chat pane it stores that it is about to, and the next instance of the
+// block gives its pane back to a terminal a mods reload left with neither its pane nor a chat pane.
 import { View, div } from "gpui-kit";
 import type { Context, AsyncContext, Element } from "gpui-kit";
 import {
   appHome,
   focused,
   keys,
+  machines,
   nextCommand,
   notify,
   panes,
@@ -61,20 +62,26 @@ import {
   startLine,
   stoppedLine,
 } from "./toggle-log.ts";
-import { decideRepair, pendingAt, pendingFromText, withoutPending, withPending } from "./toggle-intent.ts";
+import {
+  decideRepair,
+  LAND_TIMEOUT_MS,
+  pendingBefore,
+  pendingFromText,
+  withoutPending,
+  withPending,
+} from "./toggle-intent.ts";
 import { ToggleLock } from "./toggle-lock.ts";
 import { tooltipOf } from "./tooltip.ts";
 
 const TOGGLE = "toggle";
 /** The storage key of the chat panes the toggle opened. */
 const CHATS_KEY = "chat-panes";
-/** The storage key of the intents: the terminals a toggle parked and has not ended for. */
+/** The storage key of the intents: the terminals a toggle took a pane from and has not ended for. */
 const PENDING_KEY = "chat-pending";
 /** How often the pane list is looked at, to forget closed chat panes and to share the pane headers' chat buttons. */
 const WATCH_MS = 100;
-/** How often, and for how long at most, the pane list is looked at for a step to land before the next one runs. */
+/** How often the pane list is looked at for a step to land before the next one runs. */
 const LAND_POLL_MS = 50;
-const LAND_TIMEOUT_MS = 5000;
 /** How long at most a focus step is waited for before the next step runs anyway. */
 const FOCUS_TIMEOUT_MS = 1000;
 /** How long the toggle waits after the wait for a command failed, before it waits again. */
@@ -119,7 +126,7 @@ export default class ChatToggle extends View {
     { appHome, readTextFile: (path) => readTextFile(path), writeTextFile },
     "chat-toggle.log",
   );
-  /** Whether this instance still has to look for terminals an earlier one left parked. */
+  /** Whether an intent an earlier instance left may still wait to be decided or repaired. */
   private repairDue = true;
 
   override init(_props: unknown, cx: AsyncContext): void {
@@ -178,8 +185,9 @@ export default class ChatToggle extends View {
   }
 
   /**
-   * Forgets the chat panes that are gone and shares the pane headers' chat buttons when they changed. The first time the
-   * pane list is filled and no toggle runs, it also repairs what an earlier instance left.
+   * Forgets the chat panes that are gone and shares the pane headers' chat buttons when they changed. While an intent an
+   * earlier instance left is undecided or unrepaired, each look with a filled pane list and no toggle running also takes
+   * it up.
    *
    * @param {Context} cx - The context the repair's steps run from.
    */
@@ -192,24 +200,25 @@ export default class ChatToggle extends View {
     // Every mod redraws on a shared value's change, so the list is shared only when it differs.
     if (JSON.stringify(shared(PANE_BUTTONS_SHARED) ?? {}) !== JSON.stringify(buttons))
       setShared(PANE_BUTTONS_SHARED, buttons);
-    if (this.repairDue && !this.lock.held() && listed.length > 0) {
-      this.repairDue = false;
-      this.repair(listed, cx);
-    }
+    if (this.repairDue && !this.lock.held() && listed.length > 0) this.repairDue = this.repair(listed, cx);
   }
 
   /**
-   * Gives its pane back to each terminal an earlier instance parked and left with neither its pane nor a chat pane. The
-   * intents that need nothing are cleared at once, those of the repaired terminals when the repair ends.
+   * Gives its pane back to a terminal an earlier instance left with neither its pane nor a chat pane, one terminal at a
+   * time, so a keep that never lands does not drop the others. The intents that need nothing are cleared at once, that of
+   * the repaired terminal when its repair ends.
    *
    * @param {readonly PaneRow[]} listed - Every pane, as listed now.
    * @param {Context} cx - The context the repair's steps run from.
+   * @returns {boolean} True while an intent waits or another repair is left, so the pane list is looked at again.
    */
-  private repair(listed: readonly PaneRow[], cx: Context): void {
-    const { repairs, cleared } = decideRepair(pendingFromText(localStorage.getItem(PENDING_KEY)), {
+  private repair(listed: readonly PaneRow[], cx: Context): boolean {
+    const { repairs, cleared, waiting } = decideRepair(pendingFromText(localStorage.getItem(PENDING_KEY)), {
       panes: listed,
       chats: this.chats,
       terminals: terminals().map((row) => String(row.address)),
+      machines: machines(),
+      now: Date.now(),
     });
     const repaired = repairs.map(({ terminal }) => terminal);
     this.storePending((stored) =>
@@ -218,11 +227,12 @@ export default class ChatToggle extends View {
         cleared.filter((terminal) => !repaired.includes(terminal)),
       ),
     );
-    for (const { terminal, steps } of repairs) this.say(undefined, repairLine(terminal, steps));
-    this.start(
-      repairs.flatMap(({ steps }) => steps),
-      cx,
-    );
+    const [next, ...left] = repairs;
+    if (next !== undefined) {
+      this.say(undefined, repairLine(next.terminal, next.steps));
+      this.start(next.steps, cx);
+    }
+    return waiting.length > 0 || left.length > 0;
   }
 
   /**
@@ -241,14 +251,13 @@ export default class ChatToggle extends View {
   }
 
   /**
-   * Runs one step; before a park it stores the intent, so a reload after the park still leaves what to repair.
+   * Runs one step; before a park or a close it stores the intent, so a reload after it still leaves what to repair.
    *
    * @param {Step} step - The step to run.
    */
   private command(step: Step): void {
-    if (step.command === "terminal.park") {
-      this.storePending((stored) => withPending(stored, pendingAt(step.args.terminal, panes())));
-    }
+    const intent = pendingBefore(step, { panes: panes(), chats: this.chats, now: Date.now() });
+    if (intent !== undefined) this.storePending((stored) => withPending(stored, intent));
     run(step.command, step.args);
   }
 
