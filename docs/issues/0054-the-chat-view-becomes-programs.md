@@ -26,6 +26,7 @@ The chat view, one class of 1,601 lines with about 75 fields and seven timers, b
 
 
 
+
 - 2026-12-20 (session, cheap) the chat view's slices run one per wave: each edits the root program and what is left of `main.ts`. Not taken: stub child programs created up front so the children could run in parallel (the first slice would move every field at once).
 - 2026-12-20 (session, cheap) images become a source keyed by the shown terminal; Effect enters it only if the time-to-picture measurement passes issue 0038's four conditions.
 - 2026-12-21 (session, cheap) Pi stays registered in the chat registry until Pi's own chat slice, though only the registry tests call `PiConversation` today; it costs about 9.5 KB minified in the chat-view bundle (review of 130478e).
@@ -55,6 +56,8 @@ The chat view, one class of 1,601 lines with about 75 fields and seven timers, b
 - 2026-12-21 (session, cheap, from the review of cc9d320, changes requested) S3c3 round 2: the new mounted Esc case presses the menu's Esc first, so the chat's own Esc stops at the same-press stamp and never reads `menuOpen`; replacing that read with `false` survives the whole suite. Round 2 adds a case that presses only the chat's Esc in the first draw where the menu is open (the draft stays, no interrupt). The pick adapter also answers a dropped pick when writing the field throws, as the list read does. A pick on text that moved on since the menu followed it now reopens the menu instead of overwriting the newer typing.
 
 - 2026-12-21 (session, cheap, from the review of f848ee9, approved) S3c3 is done: the chat's own Esc alone in the first draw with the menu open fails on a mutant that reads the menu as closed, and a pick whose field write throws reopens the menu through update. Two nits wait for a slice that touches their files: when `field.set` works and `store.edit` then throws, the field keeps the picked text and the menu stays closed, so the pick adapter's comment in `adapters/composer.ts` claims more than it does; the "keeps the draft" half of the new Esc case does not catch that mutant, only its interrupt half does.
+
+- 2026-12-21 (session, cheap, from the review of 9e780d5, approved with one normal finding) S3c4 round 2: the reset in `retainMenu` closes the menu but keeps its rows, so the model's rule "rows are empty while it is closed" breaks and a row click handled before the next draw picks from a menu no longer shown. The reset also empties the rows, the highlight and the scroll, as closing does; the `commandsAsked` docblock names the new reset; a mounted case for the file menu ("@") proves the full reset, which the slash case alone cannot tell from a reset of `commandsAsked` only.
 
 ### Acceptance
 
