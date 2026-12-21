@@ -32,9 +32,14 @@ export type ConversationOptions = {
   subAgent?: boolean;
 };
 
-/** How a sub-agent that runs in the background ended, as the notification Claude Code hands the parent says. */
+/**
+ * How a sub-agent that runs in the background ended, as the notification Claude Code hands the parent says. The
+ * notification names the call that started the sub-agent, or the call that resumed it (a `SendMessage`), or neither; it
+ * always names the sub-agent's task id, which is the agent id the launch result recorded.
+ */
 type Notified = {
-  callId: string;
+  callId: string | null;
+  agentId: string | null;
   failed: boolean;
   toolUses: number | null;
   durationMs: number | null;
@@ -221,20 +226,29 @@ function taggedNumber(text: string, tag: string): number | null {
   return found === undefined ? null : Number(found);
 }
 
+/** The id a notification writes between `<tag>` and `</tag>`: letters, digits, `_` and `-`; undefined when it writes none. */
+const taggedId = (text: string, tag: string): string | undefined =>
+  new RegExp(`<${tag}>([A-Za-z0-9_-]{1,128})</${tag}>`).exec(text)?.[1];
+
 /**
  * The background sub-agent a notification line says ended: Claude Code hands the parent a `<task-notification>` naming
- * the call that started it, how it ended and what it used. Nothing for any other line.
+ * the sub-agent's task id (its agent id), the call that started or resumed it when it names one, how it ended and what
+ * it used. Only a line Claude Code marked as a task notification (`origin.kind`) counts, so a message the person typed
+ * or pasted that holds a notice ends nothing. Nothing for any other line.
  */
-function notifiedBy(blocks: readonly unknown[]): Notified[] {
+function notifiedBy(line: Fields, blocks: readonly unknown[]): Notified[] {
+  if (!isFields(line.origin) || line.origin.kind !== "task-notification") return [];
   const only = plainText(readBlocks(blocks).body);
   if (only === undefined || !only.startsWith("<task-notification>")) return [];
-  const callId = /<tool-use-id>([A-Za-z0-9_-]{1,128})<\/tool-use-id>/.exec(only)?.[1];
+  const callId = taggedId(only, "tool-use-id") ?? null;
+  const agentId = taggedId(only, "task-id") ?? null;
   const status = /<status>([a-z_]{1,32})<\/status>/.exec(only)?.[1];
-  if (callId === undefined || status === undefined) return [];
+  if ((callId === null && agentId === null) || status === undefined) return [];
   const summary = /<result>([\s\S]*?)<\/result>/.exec(only)?.[1]?.trim();
   return [
     {
       callId,
+      agentId,
       failed: status !== "completed",
       toolUses: taggedNumber(only, "tool_uses"),
       durationMs: taggedNumber(only, "duration_ms"),
@@ -249,7 +263,7 @@ function readUser(line: Fields, uuid: string): Added {
   return {
     items: writtenForThePerson(line) ? personItems(uuid, blocks) : [],
     results: resultsOf(blocks, line.toolUseResult),
-    notified: notifiedBy(blocks),
+    notified: notifiedBy(line, blocks),
   };
 }
 
@@ -585,18 +599,34 @@ function withoutDuplicateBlocks(nodes: readonly Node[], walked: ReadonlyMap<stri
   });
 }
 
-/** What became known of the calls of a conversation: each call's result, and how each background sub-agent ended. */
-type Outcomes = { results: ReadonlyMap<string, ResultOf>; notified: ReadonlyMap<string, Notified> };
+/** A background sub-agent that a `SendMessage` resumed and no notification has ended since. */
+const RESUMED = "resumed";
 
-/** A sub-agent that ran on in the background, ended as its notification says; any other view as it is. */
-function notifiedView(view: ToolCallItem["view"], notified: Notified | undefined): ToolCallItem["view"] {
-  if (view.kind !== "agent" || view.state !== "running" || notified === undefined) return view;
+/**
+ * Where a background sub-agent stands at the end of the lines: ended, as its last notification says, or `resumed` when
+ * a `SendMessage` woke it after that and it has not ended since.
+ */
+type Standing = Notified | typeof RESUMED;
+
+/**
+ * What became known of the calls of a conversation: each call's result, and where each background sub-agent stands,
+ * by the id of the Agent call that started it.
+ */
+type Outcomes = { results: ReadonlyMap<string, ResultOf>; standing: ReadonlyMap<string, Standing> };
+
+/**
+ * A sub-agent that ran on in the background, as its last notification says it ended, or running again when a
+ * `SendMessage` resumed it; any other view as it is.
+ */
+function standingView(view: ToolCallItem["view"], standing: Standing | undefined): ToolCallItem["view"] {
+  if (view.kind !== "agent" || standing === undefined) return view;
+  if (standing === RESUMED) return { ...view, state: "running", toolUses: null, durationMs: null, summary: null };
   return {
     ...view,
-    state: notified.failed ? "failed" : "done",
-    toolUses: notified.toolUses,
-    durationMs: notified.durationMs,
-    summary: notified.summary,
+    state: standing.failed ? "failed" : "done",
+    toolUses: standing.toolUses,
+    durationMs: standing.durationMs,
+    summary: standing.summary,
   };
 }
 
@@ -604,8 +634,64 @@ function notifiedView(view: ToolCallItem["view"], notified: Notified | undefined
 function answered(call: ToolCallItem, outcomes: Outcomes): ToolCallItem {
   const answer = outcomes.results.get(call.callId);
   const read = answer === undefined ? call : { ...call, result: answer.result, view: toolViewOf(call, answer) };
-  const view = notifiedView(read.view, outcomes.notified.get(call.callId));
+  const view = standingView(read.view, outcomes.standing.get(call.callId));
   return view === read.view ? read : { ...read, view };
+}
+
+/**
+ * Where each background sub-agent of the lines stands, read in the order the lines were written. A `SendMessage` to a
+ * sub-agent of the lines puts it back to running until its next notification. A notification that names a call is
+ * matched to the sub-agent that call started, or that a `SendMessage` call resumed; one that names a call of no
+ * sub-agent of the lines ends nothing. A notification that names no call (a hand-back) is matched by its task id against
+ * the agent id the launch result recorded.
+ */
+class Standings {
+  /** The agent id each Agent call's launch result recorded; undefined for a call whose result recorded none. */
+  private readonly agentOf = new Map<string, string | undefined>();
+  /** The Agent call each `SendMessage` call resumed the sub-agent of. */
+  private readonly resumedBy = new Map<string, string>();
+  private readonly byCall = new Map<string, Standing>();
+  private readonly results: ReadonlyMap<string, ResultOf>;
+
+  constructor(nodes: readonly Node[], results: ReadonlyMap<string, ResultOf>) {
+    this.results = results;
+    for (const node of nodes)
+      for (const item of node.items)
+        if (item.kind === "tool-call" && item.view.kind === "agent")
+          this.agentOf.set(item.callId, results.get(item.callId)?.record?.agentId);
+    for (const node of nodes) {
+      node.items.forEach((item) => this.resume(item));
+      node.notified.forEach((ended) => this.end(ended));
+    }
+  }
+
+  /** Where each sub-agent stands, by the id of the Agent call that started it; a sub-agent with no entry has no news. */
+  get standing(): ReadonlyMap<string, Standing> {
+    return this.byCall;
+  }
+
+  /** The Agent call that started the sub-agent with this agent id. */
+  private callOf(agentId: string): string | undefined {
+    return [...this.agentOf].find(([, recorded]) => recorded === agentId)?.[0];
+  }
+
+  /** A `SendMessage` call that was not refused and names a sub-agent of the lines puts that sub-agent back to running. */
+  private resume(item: TurnItem): void {
+    if (item.kind !== "tool-call" || item.name !== "SendMessage") return;
+    if (this.results.get(item.callId)?.result.isError === true || !isName(item.input.to)) return;
+    const call = this.callOf(item.input.to);
+    if (call === undefined) return;
+    this.byCall.set(call, RESUMED);
+    this.resumedBy.set(item.callId, call);
+  }
+
+  /** A notification ends the sub-agent it is for, when it is one of the lines. */
+  private end(ended: Notified): void {
+    const { callId, agentId } = ended;
+    const named = callId !== null && this.agentOf.has(callId) ? callId : undefined;
+    const call = callId === null ? this.callOf(agentId ?? "") : (named ?? this.resumedBy.get(callId));
+    if (call !== undefined) this.byCall.set(call, ended);
+  }
 }
 
 /** Puts an item in the open turn, after a person's message starts a new one (or when no turn is open yet); a call gets its result. */
@@ -800,14 +886,11 @@ export class ClaudeCodeConversation implements ConversationSource {
   private draw(): readonly Turn[] {
     const nodes = this.chain();
     const results = new Map<string, ResultOf>();
-    const notified = new Map<string, Notified>();
-    for (const node of nodes) {
-      for (const answer of node.results) results.set(answer.callId, answer);
-      for (const ended of node.notified) notified.set(ended.callId, ended);
-    }
+    for (const node of nodes) for (const answer of node.results) results.set(answer.callId, answer);
+    const { standing } = new Standings(nodes, results);
     const drafts: Draft[] = [];
     for (const node of nodes) {
-      for (const item of node.items) place(drafts, node, item, { results, notified });
+      for (const item of node.items) place(drafts, node, item, { results, standing });
       const open = drafts.at(-1);
       if (open !== undefined) touch(open, node);
     }

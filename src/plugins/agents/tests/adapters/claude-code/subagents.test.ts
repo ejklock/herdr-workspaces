@@ -182,6 +182,45 @@ describe("a resumed sub-agent that ended again, in the transcript Claude Code wr
   });
 });
 
+describe("a sub-agent resumed through SendMessage, between that call and its next end notice, in the transcript Claude Code wrote for it", () => {
+  const RESUMED = {
+    callId: "toolu_handback_resumed",
+    kind: "agent",
+    agentType: "general-purpose",
+    task: "Report twice",
+    background: true,
+    agentId: "a56f5bca417acbe36",
+    state: "running",
+    toolUses: null,
+    durationMs: null,
+    summary: null,
+  };
+  // The fixture's lines: 36 is the SendMessage call, 39 its result, 43 the second end notice.
+  const SEND_CALL = 36;
+  const SECOND_NOTICE = 43;
+
+  it("shows its card running and lists it from the SendMessage call, before the call has a result", () => {
+    const agents = subAgentsAfter(CAPTURED.slice(0, SEND_CALL + 1));
+    assert.deepEqual(callOf(agents, "toolu_handback_resumed"), RESUMED);
+    assert.ok(listed(agents).includes("toolu_handback_resumed"));
+  });
+
+  it("keeps its card running and listed once the call is answered and until the second notice", () => {
+    const agents = subAgentsAfter(CAPTURED.slice(0, SECOND_NOTICE));
+    assert.deepEqual(callOf(agents, "toolu_handback_resumed"), RESUMED);
+    assert.deepEqual(listed(agents), ["toolu_handback_resumed", "toolu_handback_ordinary", "toolu_handback_running"]);
+  });
+
+  it("leaves a sub-agent that ended done when the SendMessage names an agent that is not one of the conversation's", () => {
+    const strangers = CAPTURED.map((line) => ({
+      ...line,
+      text: line.text.replaceAll('"to":"a56f5bca417acbe36"', '"to":"a00000000000000000"'),
+    }));
+    const agents = subAgentsAfter(strangers.slice(0, SECOND_NOTICE));
+    assert.equal(callOf(agents, "toolu_handback_resumed")?.state, "done");
+  });
+});
+
 describe("a sub-agent that ended through its hand-back, in a notice written by hand that names its task id and no call", () => {
   const handback = subAgentsAfter(fixtureLines("handback-notice.jsonl"));
 
