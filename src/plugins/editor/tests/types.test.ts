@@ -1,7 +1,20 @@
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -24,7 +37,11 @@ const run = (env: Record<string, string | undefined>) => {
   return spawnSync("sh", [join(plugin, "bin", "copy-types")], { encoding: "utf8", env: merged as NodeJS.ProcessEnv });
 };
 const snapshot = (): string[] =>
-  existsSync(types()) ? readdirSync(types()).sort().map(n => `${n}=${readFileSync(types(n), "utf8")}`) : ["<absent>"];
+  existsSync(types())
+    ? readdirSync(types())
+        .sort()
+        .map((n) => `${n}=${readFileSync(types(n), "utf8")}`)
+    : ["<absent>"];
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "copy-types-")));
@@ -220,7 +237,10 @@ describe("a failure during the copy", () => {
     const bin = join(root, "stub-bin");
     mkdirSync(bin);
     const count = join(root, "cp-count");
-    writeFileSync(join(bin, "cp"), `#!/bin/sh\necho x >> "${count}"\nif [ "$(wc -l < "${count}")" -ge 2 ]; then echo "cp: injected failure" >&2; exit 1; fi\nexec /bin/cp "$@"\n`);
+    writeFileSync(
+      join(bin, "cp"),
+      `#!/bin/sh\necho x >> "${count}"\nif [ "$(wc -l < "${count}")" -ge 2 ]; then echo "cp: injected failure" >&2; exit 1; fi\nexec /bin/cp "$@"\n`,
+    );
     chmodSync(join(bin, "cp"), 0o755);
     return bin;
   };

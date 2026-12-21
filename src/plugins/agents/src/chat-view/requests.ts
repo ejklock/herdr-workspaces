@@ -12,7 +12,11 @@ import type { HcAnswer } from "./composer.ts";
  * What an answer came to: its keys were sent; the terminal shows another request or none, so nothing was sent; the
  * adapter cannot give that answer with keys, so nothing was sent; or `hc` failed, and why.
  */
-export type AnswerOutcome = { kind: "sent" } | { kind: "changed" } | { kind: "refused" } | { kind: "failed"; reason: string };
+export type AnswerOutcome =
+  | { kind: "sent" }
+  | { kind: "changed" }
+  | { kind: "refused" }
+  | { kind: "failed"; reason: string };
 
 /** What the desk reaches outside the process through. */
 export type RequestDeskDeps = {
@@ -59,7 +63,12 @@ export class RequestDesk {
    * @param {readonly Turn[]} turns - The conversation's turns.
    * @returns {Promise<AnswerOutcome>} Whether the keys went out; never rejects.
    */
-  async answer(terminal: string, request: AgentRequest, answer: RequestAnswer, turns: readonly Turn[]): Promise<AnswerOutcome> {
+  async answer(
+    terminal: string,
+    request: AgentRequest,
+    answer: RequestAnswer,
+    turns: readonly Turn[],
+  ): Promise<AnswerOutcome> {
     const adapter = this.deps.adapterFor(terminal);
     if (adapter === undefined) return { kind: "refused" };
     const screen = await this.screen(terminal);
@@ -68,7 +77,8 @@ export class RequestDesk {
     const steps = adapter.keys(now, answer);
     if (steps === undefined) return { kind: "refused" };
     for (const step of steps) {
-      if (step.when !== undefined && !(await this.shows(terminal, adapter, turns, step.when))) return { kind: "changed" };
+      if (step.when !== undefined && !(await this.shows(terminal, adapter, turns, step.when)))
+        return { kind: "changed" };
       const failure = await this.press(terminal, step);
       if (failure !== undefined) return { kind: "failed", reason: failure };
     }
@@ -76,7 +86,12 @@ export class RequestDesk {
   }
 
   /** Whether the screen comes to show a request the test accepts, read again until it does or the wait is over. */
-  private async shows(terminal: string, adapter: RequestAdapter, turns: readonly Turn[], accepts: (request: AgentRequest) => boolean): Promise<boolean> {
+  private async shows(
+    terminal: string,
+    adapter: RequestAdapter,
+    turns: readonly Turn[],
+    accepts: (request: AgentRequest) => boolean,
+  ): Promise<boolean> {
     for (let read = 0; read < STEP_READS; read += 1) {
       if (read > 0) await this.deps.sleep(STEP_PAUSE_MS);
       const screen = await this.screen(terminal);
@@ -90,7 +105,9 @@ export class RequestDesk {
   private async press(terminal: string, step: KeyStep): Promise<string | undefined> {
     const sent = await this.ask(["keys", terminal, ...step.keys]);
     if ("failure" in sent) return sent.failure;
-    return sent.answer.code === 0 ? undefined : sent.answer.stderr.trim() || sent.answer.stdout.trim() || `hc keys exited with ${sent.answer.code}`;
+    return sent.answer.code === 0
+      ? undefined
+      : sent.answer.stderr.trim() || sent.answer.stdout.trim() || `hc keys exited with ${sent.answer.code}`;
   }
 
   /** The terminal's screen as text; undefined when it cannot be read. */

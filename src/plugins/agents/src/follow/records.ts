@@ -29,7 +29,9 @@ export type FileAnswer = {
 export type ShrunkFile = { index: number; size: number };
 
 /** What `parseFollowOutput` answers: the records, or why the output cannot be trusted. */
-export type ParsedFollow = { kind: "records"; files: FileAnswer[]; shrunk: ShrunkFile[] } | { kind: "malformed"; reason: string };
+export type ParsedFollow =
+  | { kind: "records"; files: FileAnswer[]; shrunk: ShrunkFile[] }
+  | { kind: "malformed"; reason: string };
 
 const MAX_DIGITS = 15;
 const WHOLE_NUMBER = new RegExp(`^[0-9]{1,${MAX_DIGITS}}$`);
@@ -76,7 +78,8 @@ function lineOf(record: string, asked: number): { index: number; line: FollowLin
 
 function continuationOf(record: string, asked: number): Omit<FileAnswer, "lines"> {
   const fields = record.split(TAB);
-  if (fields.length !== FIELDS_OF_CONTINUATION) return refuse(`a continuation record has the wrong number of fields: ${record}`);
+  if (fields.length !== FIELDS_OF_CONTINUATION)
+    return refuse(`a continuation record has the wrong number of fields: ${record}`);
   const index = indexOf(fields[1], asked);
   const next = wholeNumber(fields[2]);
   const size = wholeNumber(fields[3]);
@@ -128,8 +131,12 @@ function readRecords(stdout: string, asked: number): { files: FileAnswer[]; shru
         refuse(`an unknown record: ${record}`);
     }
   }
-  for (const index of lines.keys()) if (!continuations.has(index)) refuse(`file ${index} has lines but no continuation record`);
-  const files = [...continuations.values()].map(continuation => ({ ...continuation, lines: lines.get(continuation.index) ?? [] }));
+  for (const index of lines.keys())
+    if (!continuations.has(index)) refuse(`file ${index} has lines but no continuation record`);
+  const files = [...continuations.values()].map((continuation) => ({
+    ...continuation,
+    lines: lines.get(continuation.index) ?? [],
+  }));
   return { files: files.sort((a, b) => a.index - b.index), shrunk };
 }
 

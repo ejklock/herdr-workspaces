@@ -122,7 +122,10 @@ describe("replace pattern", () => {
     assert.equal(pattern.getReplaceString("let something = require('fs')"), "import * as fs from 'something';");
 
     pattern = new ReplacePattern("import * as $0 from '$0';", regex(requirePattern));
-    assert.equal(pattern.getReplaceString("let something = require('fs');"), "import * as let something = require('fs') from 'let something = require('fs')';");
+    assert.equal(
+      pattern.getReplaceString("let something = require('fs');"),
+      "import * as let something = require('fs') from 'let something = require('fs')';",
+    );
 
     pattern = new ReplacePattern("import * as $1 from '$2';", literal(requirePattern));
     assert.equal(pattern.getReplaceString("let fs = require('fs');"), null);
@@ -137,8 +140,14 @@ describe("replace pattern", () => {
   });
 
   it("applies one case operation to a group", () => {
-    assert.equal(new ReplacePattern("\\u$1 \\U$2", regex("(hello) (world)")).getReplaceString("hello world"), "Hello WORLD");
-    assert.equal(new ReplacePattern("\\L$1 \\l$2", regex("(HELLO) (WORLD)")).getReplaceString("HELLO WORLD"), "hello wORLD");
+    assert.equal(
+      new ReplacePattern("\\u$1 \\U$2", regex("(hello) (world)")).getReplaceString("hello world"),
+      "Hello WORLD",
+    );
+    assert.equal(
+      new ReplacePattern("\\L$1 \\l$2", regex("(HELLO) (WORLD)")).getReplaceString("HELLO WORLD"),
+      "hello wORLD",
+    );
     assert.equal(new ReplacePattern("\\u\\L$1", regex("(HELLO)")).getReplaceString("HELLO"), "Hello");
   });
 
@@ -271,13 +280,21 @@ describe("preserve case", () => {
 
   it("builds the replace string with the case of the match", () => {
     for (const [target, replaceString, expected] of cases) {
-      assert.equal(buildReplaceStringWithCasePreserved(target, replaceString), expected, `${target[0]} -> ${replaceString}`);
+      assert.equal(
+        buildReplaceStringWithCasePreserved(target, replaceString),
+        expected,
+        `${target[0]} -> ${replaceString}`,
+      );
     }
   });
 
   it("builds the replace string with the case of the match through a replace pattern", () => {
     for (const [target, replaceString, expected] of cases) {
-      assert.equal(new ReplacePattern(replaceString, regex("x")).buildReplaceString(target, true), expected, `${target[0]} -> ${replaceString}`);
+      assert.equal(
+        new ReplacePattern(replaceString, regex("x")).buildReplaceString(target, true),
+        expected,
+        `${target[0]} -> ${replaceString}`,
+      );
     }
   });
 
@@ -288,7 +305,14 @@ describe("preserve case", () => {
   });
 });
 
-const edit = (startLine: number, startColumn: number, endLine: number, endColumn: number, expected: string, replacement: string): Replacement => ({
+const edit = (
+  startLine: number,
+  startColumn: number,
+  endLine: number,
+  endColumn: number,
+  expected: string,
+  replacement: string,
+): Replacement => ({
   range: { startLine, startColumn, endLine, endColumn },
   expected,
   replacement,
@@ -318,7 +342,10 @@ describe("apply replacements", () => {
   });
 
   it("replaces a multiline match", () => {
-    assert.deepEqual(applyReplacements("one\ntwo\nthree", [edit(0, 2, 2, 2, "e\ntwo\nth", "-")]), { ok: true, text: "on-ree" });
+    assert.deepEqual(applyReplacements("one\ntwo\nthree", [edit(0, 2, 2, 2, "e\ntwo\nth", "-")]), {
+      ok: true,
+      text: "on-ree",
+    });
   });
 
   it("keeps the CRLF of the lines it does not touch", () => {
@@ -367,7 +394,10 @@ describe("apply replacements", () => {
 
   it("refuses a match whose range no longer holds the expected text", () => {
     const stale = edit(0, 4, 0, 7, "foo", "X");
-    assert.deepEqual(applyReplacements("foo bar baz", [edit(0, 0, 0, 3, "foo", "X"), stale]), { ok: false, refused: stale });
+    assert.deepEqual(applyReplacements("foo bar baz", [edit(0, 0, 0, 3, "foo", "X"), stale]), {
+      ok: false,
+      refused: stale,
+    });
   });
 
   it("refuses a range that lies past the end of its line or of the text", () => {
@@ -379,7 +409,10 @@ describe("apply replacements", () => {
 
   it("refuses matches that overlap", () => {
     const second = edit(0, 2, 0, 5, "cde", "Y");
-    assert.deepEqual(applyReplacements("abcdef", [edit(0, 0, 0, 3, "abc", "X"), second]), { ok: false, refused: second });
+    assert.deepEqual(applyReplacements("abcdef", [edit(0, 0, 0, 3, "abc", "X"), second]), {
+      ok: false,
+      refused: second,
+    });
   });
 
   it("counts columns in UTF-16 units", () => {

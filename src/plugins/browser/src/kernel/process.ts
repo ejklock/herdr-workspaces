@@ -135,7 +135,12 @@ function findScript(platform: Platform): string {
       const inside = shellQuote(`/${name}.app/Contents/MacOS/${name}`);
       return [`${shellQuote("/Applications")}${inside}`, `"$HOME"${shellQuote("/Applications")}${inside}`];
     });
-    return [`for p in ${paths.join(" ")}; do`, `  if [ -f "$p" ] && [ -x "$p" ]; then printf '%s\\n' "$p"; exit 0; fi`, `done`, `exit 1`].join("\n");
+    return [
+      `for p in ${paths.join(" ")}; do`,
+      `  if [ -f "$p" ] && [ -x "$p" ]; then printf '%s\\n' "$p"; exit 0; fi`,
+      `done`,
+      `exit 1`,
+    ].join("\n");
   }
   return [
     `snap=`,
@@ -262,7 +267,9 @@ const RUNNER = `dir=$1; shift; eval "$HERDR_WATCHDOG"; unset HERDR_WATCHDOG; { "
  */
 function startScript(browser: string, width: number, height: number, count: WatchdogCount): string {
   const args = ["--headless=new", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1"].map(shellQuote);
-  const rest = ["--no-first-run", "--no-default-browser-check", `--window-size=${width},${height}`, "about:blank"].map(shellQuote);
+  const rest = ["--no-first-run", "--no-default-browser-check", `--window-size=${width},${height}`, "about:blank"].map(
+    shellQuote,
+  );
   const run = `sh -c "$runner" sh "$dir" ${shellQuote(browser)} ${args.join(" ")} "--user-data-dir=$dir" ${rest.join(" ")} >/dev/null 2>&1 </dev/null &`;
   return [
     `base="\${TMPDIR:-/tmp}"; base="\${base%/}"`,
@@ -287,19 +294,28 @@ function startScript(browser: string, width: number, height: number, count: Watc
 }
 
 /** A whole number of seconds that is at least `least`, else the fallback, so no option can put anything but digits into a script. */
-const wholeSeconds = (value: number | undefined, least: number, fallback: number): number => (value !== undefined && Number.isInteger(value) && value >= least ? value : fallback);
+const wholeSeconds = (value: number | undefined, least: number, fallback: number): number =>
+  value !== undefined && Number.isInteger(value) && value >= least ? value : fallback;
 
 /** The job a start script printed, or undefined for anything else. */
 function parseStart(stdout: string): Job | undefined {
   const [pid = "", profile = "", kind = ""] = stdout.split("\n");
-  if (!/^\d+$/.test(pid) || Number(pid) < 1 || !PROFILE_PATTERN.test(profile) || (kind !== "group" && kind !== "single")) return undefined;
+  if (
+    !/^\d+$/.test(pid) ||
+    Number(pid) < 1 ||
+    !PROFILE_PATTERN.test(profile) ||
+    (kind !== "group" && kind !== "single")
+  )
+    return undefined;
   return { pid: Number(pid), profile, grouped: kind === "group" };
 }
 
 /** The port and the browser-socket path a browser wrote to `DevToolsActivePort`: the port on the first line, the path on the second; undefined until both are valid. */
 function parseActivePort(text: string): { port: number; path: string } | undefined {
   const [port = "", path = ""] = text.split("\n");
-  return /^\d+$/.test(port) && Number(port) > 0 && path.startsWith("/devtools/browser/") ? { port: Number(port), path } : undefined;
+  return /^\d+$/.test(port) && Number(port) > 0 && path.startsWith("/devtools/browser/")
+    ? { port: Number(port), path }
+    : undefined;
 }
 
 /** How a started browser ended before it published its port, with what it printed. */
@@ -318,14 +334,18 @@ async function exitMessage(read: ReadFile, job: Job, code: string): Promise<stri
  * @returns {Promise<Launch>} The job, port and socket path of a browser that is up; else the reason, with the browser's stderr when it exited.
  */
 export async function startBrowser(ports: Ports, options: StartOptions): Promise<Launch> {
-  const { exec, read, sleep } = ports;
+  const { exec } = ports;
   const tickSeconds = wholeSeconds(options.watchdogTickSeconds, 1, DEFAULT_WATCHDOG_TICK_SECONDS);
   const count: WatchdogCount = {
     tickSeconds,
     missedTicks: wholeSeconds(options.watchdogMissedTicks, 1, DEFAULT_WATCHDOG_MISSED_TICKS),
     slackSeconds: wholeSeconds(options.watchdogSlackSeconds, 0, DEFAULT_WATCHDOG_SLACK_SECONDS),
   };
-  const { code, stdout, stderr } = await exec("sh", ["-c", startScript(options.browser, options.width, options.height, count)], { timeout: EXEC_TIMEOUT_MS });
+  const { code, stdout, stderr } = await exec(
+    "sh",
+    ["-c", startScript(options.browser, options.width, options.height, count)],
+    { timeout: EXEC_TIMEOUT_MS },
+  );
   const job = code === 0 ? parseStart(stdout) : undefined;
   if (job === undefined) return { kind: "failed", message: stderr.trim() || "the browser could not be started" };
   try {
@@ -393,7 +413,10 @@ export async function stopBrowser(exec: Exec, job: Job): Promise<void> {
  */
 function heartbeatScript(job: Job): string {
   const profile = shellQuote(job.profile);
-  return [`if [ -d ${profile} ]; then printf '%s %s\\n' ${job.pid} ${job.grouped ? "group" : "single"} >${shellQuote(`${job.profile}/${HEARTBEAT_FILE}`)}; fi`, `exit 0`].join("\n");
+  return [
+    `if [ -d ${profile} ]; then printf '%s %s\\n' ${job.pid} ${job.grouped ? "group" : "single"} >${shellQuote(`${job.profile}/${HEARTBEAT_FILE}`)}; fi`,
+    `exit 0`,
+  ].join("\n");
 }
 
 /**
@@ -470,7 +493,13 @@ export function parseJob(text: string): Job | undefined {
   }
   if (typeof value !== "object" || value === null) return undefined;
   const { pid, profile, grouped } = value as Record<string, unknown>;
-  const whole = typeof pid === "number" && Number.isInteger(pid) && pid > 0 && typeof profile === "string" && PROFILE_PATTERN.test(profile) && typeof grouped === "boolean";
+  const whole =
+    typeof pid === "number" &&
+    Number.isInteger(pid) &&
+    pid > 0 &&
+    typeof profile === "string" &&
+    PROFILE_PATTERN.test(profile) &&
+    typeof grouped === "boolean";
   return whole ? { pid, profile, grouped } : undefined;
 }
 

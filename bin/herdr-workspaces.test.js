@@ -1,7 +1,17 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -20,7 +30,12 @@ function scratchDir(prefix) {
 // checkout's build or Herdr's types hold.
 function packageFolder() {
   const folder = scratchDir("launcher-package-");
-  for (const path of ["bin/install", "bin/herdr-workspaces.js", "bin/plugin/install-files", "layouts/Workspaces.json"]) {
+  for (const path of [
+    "bin/install",
+    "bin/herdr-workspaces.js",
+    "bin/plugin/install-files",
+    "layouts/Workspaces.json",
+  ]) {
     cpSync(join(repo, path), join(folder, path), { recursive: true });
   }
   const mod = join(folder, "build", "workspaces", "mods", "workspaces");
@@ -46,7 +61,11 @@ afterEach(() => {
 test("the launcher run through an npm bin link installs from the package folder", () => {
   const home = scratchDir("launcher-home-");
   const folder = packageFolder();
-  const run = spawnSync(linkedLauncher(join(folder, "bin", "herdr-workspaces.js")), ["--without", "editor", "--without", "agents", "--without", "browser", home], { encoding: "utf8" });
+  const run = spawnSync(
+    linkedLauncher(join(folder, "bin", "herdr-workspaces.js")),
+    ["--without", "editor", "--without", "agents", "--without", "browser", home],
+    { encoding: "utf8" },
+  );
   assert.equal(run.status, 0, run.stderr);
   assert.equal(readFileSync(join(home, "mods", "workspaces", "main.js"), "utf8"), "export {};");
   assert.ok(existsSync(join(home, "layouts", "Workspaces.json")));

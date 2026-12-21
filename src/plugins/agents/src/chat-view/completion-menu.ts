@@ -16,7 +16,9 @@ const COMMANDS_FRESH_MS = 10 * 60 * 1000;
 const FILES_FRESH_MS = 30 * 1000;
 
 /** A row of the menu: a command with what it takes and does, or a file with the folder it is in. */
-export type MenuRow = { kind: "command"; name: string; description?: string; argumentHint?: string } | { kind: "file"; path: string; name: string; folder: string };
+export type MenuRow =
+  | { kind: "command"; name: string; description?: string; argumentHint?: string }
+  | { kind: "file"; path: string; name: string; folder: string };
 
 /** What the view draws: nothing, one line with no row to pick, or the rows in view with the highlighted one's place among them. */
 export type MenuView =
@@ -107,7 +109,13 @@ export class CompletionMenu {
   /** Whether Escape closed the menu for this very trigger: the same terminal, kind and place in the draft. */
   private stillDismissed(terminal: string | undefined, found: Trigger | undefined): boolean {
     const dismissed = this.dismissed;
-    return dismissed !== undefined && found !== undefined && dismissed.terminal === terminal && dismissed.kind === found.kind && dismissed.start === found.start;
+    return (
+      dismissed !== undefined &&
+      found !== undefined &&
+      dismissed.terminal === terminal &&
+      dismissed.kind === found.kind &&
+      dismissed.start === found.start
+    );
   }
 
   /** Takes the kind the menu shows now, and notes that it just opened, for `takeRead`, when it shows one it did not before. */
@@ -178,7 +186,8 @@ export class CompletionMenu {
     if (list === undefined || list.token !== ticket.token) return false;
     list.token = undefined;
     if (ticket.terminal !== this.terminal) return false;
-    if (answer.kind === "commands" ? ticket.kind !== "command" : answer.kind === "files" && ticket.kind !== "file") return false;
+    if (answer.kind === "commands" ? ticket.kind !== "command" : answer.kind === "files" && ticket.kind !== "file")
+      return false;
     (list as ListState<CommandsAnswer | FilesAnswer>).answer = answer;
     list.answeredAt = this.clock.now();
     if (answer.kind === "commands" && lists !== undefined) lists.email = answer.email;
@@ -226,7 +235,7 @@ export class CompletionMenu {
    * @param {ReadonlySet<string>} terminals - The terminals Herdr still has.
    */
   retain(terminals: ReadonlySet<string>): void {
-    for (const id of [...this.lists.keys()]) if (!terminals.has(id)) this.lists.delete(id);
+    for (const id of this.lists.keys()) if (!terminals.has(id)) this.lists.delete(id);
   }
 
   private isOpen(): boolean {
@@ -258,7 +267,7 @@ export class CompletionMenu {
   /** Ranks the rows for the trigger and keeps the highlight and the scroll right for them. */
   private settle(): void {
     this.rows = this.rankedRows();
-    const keys = this.rows.map(row => this.keyOf(row));
+    const keys = this.rows.map((row) => this.keyOf(row));
     const at = this.highlightKey === undefined ? -1 : keys.indexOf(this.highlightKey);
     this.highlightKey = keys[Math.max(0, at)];
     this.top = Math.min(this.top, Math.max(0, this.rows.length - MENU_ROWS));
@@ -268,10 +277,20 @@ export class CompletionMenu {
   private rankedRows(): MenuRow[] {
     const trigger = this.trigger;
     const kind = this.shownKind;
-    const answer = this.terminal === undefined || kind === undefined ? undefined : this.listOf(this.terminal, kind).answer;
+    const answer =
+      this.terminal === undefined || kind === undefined ? undefined : this.listOf(this.terminal, kind).answer;
     if (trigger === undefined || answer === undefined) return [];
-    if (answer.kind === "commands") return rankCommands(answer.commands, trigger.query).map((command: AgentCommand): MenuRow => ({ kind: "command", ...command }));
-    if (answer.kind === "files") return rankFiles(answer.paths, trigger.query).map((path): MenuRow => ({ kind: "file", path, ...splitPath(path) }));
+    if (answer.kind === "commands")
+      return rankCommands(answer.commands, trigger.query).map((command: AgentCommand): MenuRow => ({
+        kind: "command",
+        ...command,
+      }));
+    if (answer.kind === "files")
+      return rankFiles(answer.paths, trigger.query).map((path): MenuRow => ({
+        kind: "file",
+        path,
+        ...splitPath(path),
+      }));
     return [];
   }
 
@@ -280,7 +299,8 @@ export class CompletionMenu {
   }
 
   private highlightedIndex(): number {
-    const at = this.highlightKey === undefined ? -1 : this.rows.findIndex(row => this.keyOf(row) === this.highlightKey);
+    const at =
+      this.highlightKey === undefined ? -1 : this.rows.findIndex((row) => this.keyOf(row) === this.highlightKey);
     return at;
   }
 
@@ -291,18 +311,26 @@ export class CompletionMenu {
 
   private rowsView(): MenuView {
     const shown = this.rows.slice(this.top, this.top + MENU_ROWS);
-    return { kind: "rows", rows: shown, highlighted: this.highlightedIndex() - this.top, above: this.top, below: this.rows.length - this.top - shown.length };
+    return {
+      kind: "rows",
+      rows: shown,
+      highlighted: this.highlightedIndex() - this.top,
+      above: this.top,
+      below: this.rows.length - this.top - shown.length,
+    };
   }
 
   private messageFor(terminal: string, kind: Trigger["kind"]): string {
     const list = this.listOf(terminal, kind);
     if (list.token !== undefined || list.answer === undefined) return `Reading the ${PLURAL[kind]}…`;
-    if (list.answer.kind === "unknown") return `Could not read the ${PLURAL[kind]}: ${list.answer.reason.replace(/\s+/g, " ").trim()}`;
+    if (list.answer.kind === "unknown")
+      return `Could not read the ${PLURAL[kind]}: ${list.answer.reason.replace(/\s+/g, " ").trim()}`;
     return `No matching ${PLURAL[kind]}`;
   }
 
   private dismiss(): MenuPress {
-    if (this.trigger !== undefined && this.terminal !== undefined) this.dismissed = { terminal: this.terminal, kind: this.trigger.kind, start: this.trigger.start };
+    if (this.trigger !== undefined && this.terminal !== undefined)
+      this.dismissed = { terminal: this.terminal, kind: this.trigger.kind, start: this.trigger.start };
     this.close();
     return { kind: "handled" };
   }

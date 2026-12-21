@@ -13,7 +13,14 @@ export type Shown = SearchOutcome | { kind: "no-folder" };
 export type Plan = { kind: "clear" } | { kind: "no-folder" } | { kind: "run"; request: SearchRequest };
 
 /** What the panel's fields and toggles hold. */
-export type SearchInputs = { pattern: string; matchCase: boolean; wholeWord: boolean; regex: boolean; include: string; exclude: string };
+export type SearchInputs = {
+  pattern: string;
+  matchCase: boolean;
+  wholeWord: boolean;
+  regex: boolean;
+  include: string;
+  exclude: string;
+};
 
 /** What a `SearchRun` is built from. */
 export type SearchRequest = { query: SearchQuery; options: SearchOptions };
@@ -42,7 +49,10 @@ export const replaceQueryOf = (inputs: SearchInputs): ReplaceQuery => ({
 
 /** The comma-separated globs of a field: trimmed, empty entries dropped. */
 function globsOf(field: string): string[] {
-  return field.split(",").map(glob => glob.trim()).filter(glob => glob !== "");
+  return field
+    .split(",")
+    .map((glob) => glob.trim())
+    .filter((glob) => glob !== "");
 }
 
 /**
@@ -53,8 +63,17 @@ function globsOf(field: string): string[] {
  */
 export function requestOf(inputs: SearchInputs): SearchRequest | undefined {
   if (inputs.pattern.trim() === "") return undefined;
-  const query: SearchQuery = { pattern: inputs.pattern, isRegExp: inputs.regex, isCaseSensitive: inputs.matchCase, isWordMatch: inputs.wholeWord };
-  const options: SearchOptions = { ...DEFAULT_SEARCH_OPTIONS, includes: globsOf(inputs.include), excludes: [...DEFAULT_SEARCH_OPTIONS.excludes, ...globsOf(inputs.exclude)] };
+  const query: SearchQuery = {
+    pattern: inputs.pattern,
+    isRegExp: inputs.regex,
+    isCaseSensitive: inputs.matchCase,
+    isWordMatch: inputs.wholeWord,
+  };
+  const options: SearchOptions = {
+    ...DEFAULT_SEARCH_OPTIONS,
+    includes: globsOf(inputs.include),
+    excludes: [...DEFAULT_SEARCH_OPTIONS.excludes, ...globsOf(inputs.exclude)],
+  };
   return { query, options };
 }
 
@@ -133,7 +152,8 @@ export class RowsCache {
   rows(outcome: Shown | undefined, folder: string, collapsed: ReadonlySet<string>): PanelRow[] {
     if (outcome === this.outcome && folder === this.folder && collapsed === this.collapsed) return this.list;
     const files = outcome?.kind === "results" ? outcome.files : undefined;
-    if (files === undefined || folder !== this.folder || collapsed !== this.collapsed || !this.continuedBy(files)) this.reset();
+    if (files === undefined || folder !== this.folder || collapsed !== this.collapsed || !this.continuedBy(files))
+      this.reset();
     this.outcome = outcome;
     this.folder = folder;
     this.collapsed = collapsed;
@@ -155,7 +175,7 @@ export class RowsCache {
     if (found.match === undefined) return { kind: "toggle", path: found.path };
     const range = found.match.ranges[0]?.source;
     if (range === undefined) return undefined;
-    const root = place.root === "" ? "" : (place.root.replace(/\/+$/, "") || "/");
+    const root = place.root === "" ? "" : place.root.replace(/\/+$/, "") || "/";
     if (preview !== undefined) {
       return {
         kind: "show",
@@ -167,13 +187,25 @@ export class RowsCache {
           query: preview.query,
           replace: preview.replace,
           preserveCase: preview.preserveCase,
-          matches: found.state.pairs.map(p => p.source),
-          texts: found.state.pairs.map(p => p.text),
+          matches: found.state.pairs.map((p) => p.source),
+          texts: found.state.pairs.map((p) => p.text),
           focus: found.focus,
         },
       };
     }
-    return { kind: "show", target: { kind: "at", root, path: found.path, on: place.on, line: range.startLine, column: range.startColumn, endLine: range.endLine, endColumn: range.endColumn } };
+    return {
+      kind: "show",
+      target: {
+        kind: "at",
+        root,
+        path: found.path,
+        on: place.on,
+        line: range.startLine,
+        column: range.startColumn,
+        endLine: range.endLine,
+        endColumn: range.endColumn,
+      },
+    };
   }
 
   /** Whether `key` refers to a row in the current results, and what kind of row it is. */
@@ -199,7 +231,9 @@ export class RowsCache {
 
   /** Replace targets for every file in the current results, in display order. */
   allTargets(): FileToReplace[] {
-    return this.files.filter(state => state.pairs.length > 0).map(state => ({ fullPath: state.file.path, path: state.path, ranges: state.pairs }));
+    return this.files
+      .filter((state) => state.pairs.length > 0)
+      .map((state) => ({ fullPath: state.file.path, path: state.path, ranges: state.pairs }));
   }
 
   /** Total submatch occurrences and file count across the current results. */
@@ -227,11 +261,24 @@ export class RowsCache {
     const edit = (): PanelRow[] => (rows ??= this.list.slice());
     for (let index = Math.max(this.files.length - 1, 0); index < files.length; index++) {
       const file = files[index]!;
-      const state = this.files[index] ?? { path: file.path.startsWith(prefix) ? file.path.slice(prefix.length) : file.path, file, seen: 0, count: 0, fileRow: -1, pairs: [] };
+      const state = this.files[index] ?? {
+        path: file.path.startsWith(prefix) ? file.path.slice(prefix.length) : file.path,
+        file,
+        seen: 0,
+        count: 0,
+        fileRow: -1,
+        pairs: [],
+      };
       if (state.fileRow >= 0 && state.seen === file.matches.length) continue;
       const folded = collapsed.has(state.path);
       const added = this.newMatches(state, file, folded);
-      const fileRow: PanelRow = { kind: "file", key: `file:${state.path}`, path: state.path, count: state.count, collapsed: folded };
+      const fileRow: PanelRow = {
+        kind: "file",
+        key: `file:${state.path}`,
+        path: state.path,
+        count: state.count,
+        collapsed: folded,
+      };
       if (state.fileRow < 0) {
         this.found.set(fileRow.key, { path: state.path, state, match: undefined, focus: 0 });
         this.files.push(state);
@@ -258,7 +305,8 @@ export class RowsCache {
       this.found.set(key, { path: state.path, state, match, focus: state.count });
       state.pairs.push(...match.ranges);
       state.count += match.ranges.length;
-      if (!folded) added.push({ kind: "match", key, line: (match.ranges[0]?.source.startLine ?? 0) + 1, ...previewOf(match) });
+      if (!folded)
+        added.push({ kind: "match", key, line: (match.ranges[0]?.source.startLine ?? 0) + 1, ...previewOf(match) });
     }
     state.seen = file.matches.length;
     return added;
@@ -284,11 +332,15 @@ export function rowsOf(outcome: Shown | undefined, folder: string, collapsed: Re
  * @param {readonly { start: number; end: number }[]} marks - The spans to highlight, end exclusive.
  * @returns {{ text: string; hit: boolean }[]} The pieces in order; their texts join to the line.
  */
-export function segmentsOf(text: string, marks: readonly { start: number; end: number }[]): { text: string; hit: boolean }[] {
+export function segmentsOf(
+  text: string,
+  marks: readonly { start: number; end: number }[],
+): { text: string; hit: boolean }[] {
   const pieces: { text: string; hit: boolean }[] = [];
   let cursor = 0;
   for (const mark of [...marks].sort((a, b) => a.start - b.start)) {
-    const start = Math.max(mark.start, cursor), end = Math.min(mark.end, text.length);
+    const start = Math.max(mark.start, cursor),
+      end = Math.min(mark.end, text.length);
     if (end <= start) continue;
     if (start > cursor) pieces.push({ text: text.slice(cursor, start), hit: false });
     pieces.push({ text: text.slice(start, end), hit: true });
@@ -329,7 +381,12 @@ export function toggled(collapsed: ReadonlySet<string>, path: string): Set<strin
  * @param {{ root: string; on: string | null }} place - The folder searched and its machine, null for this one.
  * @returns {Click | undefined} The click's effect, or undefined for a key no row has.
  */
-export function clickOf(outcome: Shown | undefined, key: string, place: { root: string; on: string | null }, preview?: ReplacePreview): Click | undefined {
+export function clickOf(
+  outcome: Shown | undefined,
+  key: string,
+  place: { root: string; on: string | null },
+  preview?: ReplacePreview,
+): Click | undefined {
   const cache = new RowsCache();
   cache.rows(outcome, place.root, new Set());
   return cache.click(key, place, preview);

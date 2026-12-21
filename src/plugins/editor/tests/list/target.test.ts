@@ -1,6 +1,22 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { arrowDirection, diffTarget, nextSelection, toggleOf, distinctFiles, stageAllPlan, commitPlan, emptyChangesText, renamedKey, nextSeq, nextTargets, paneProps, panelLocation, untrackedAdds, totals } from "../../src/list/target.ts";
+import {
+  arrowDirection,
+  diffTarget,
+  nextSelection,
+  toggleOf,
+  distinctFiles,
+  stageAllPlan,
+  commitPlan,
+  emptyChangesText,
+  renamedKey,
+  nextSeq,
+  nextTargets,
+  paneProps,
+  panelLocation,
+  untrackedAdds,
+  totals,
+} from "../../src/list/target.ts";
 
 type Call = { command: string; args: string[] | undefined; options: { cwd?: string; on?: string | null } | undefined };
 type Result = { code: number; stdout: string; stderr: string };
@@ -19,7 +35,13 @@ describe("the added counts of untracked files", () => {
   it("runs one binary-safe grep count over all the paths, after the options end", async () => {
     const { calls, exec } = stub(ok("x/a.ts:1\n-b.ts:2\n"));
     const counts = await untrackedAdds(exec, "/w", ["x/a.ts", "-b.ts"], "box");
-    assert.deepEqual(calls, [{ command: "env", args: ["LC_ALL=C", "grep", "-c", "-I", "-H", "-e", "", "--", "x/a.ts", "-b.ts"], options: { cwd: "/w", on: "box" } }]);
+    assert.deepEqual(calls, [
+      {
+        command: "env",
+        args: ["LC_ALL=C", "grep", "-c", "-I", "-H", "-e", "", "--", "x/a.ts", "-b.ts"],
+        options: { cwd: "/w", on: "box" },
+      },
+    ]);
     assert.deepEqual(counts, { "x/a.ts": 1, "-b.ts": 2 });
   });
 
@@ -89,7 +111,10 @@ describe("the added counts of untracked files", () => {
   it("feeds the header total with tracked counts and untracked counts together", async () => {
     const { exec } = stub(ok("new.ts:3\n"));
     const adds = await untrackedAdds(exec, "/w", ["new.ts"], null);
-    const files = [{ path: "t.ts", add: 4, del: 1 }, { path: "new.ts", add: adds["new.ts"] ?? 0, del: 0 }];
+    const files = [
+      { path: "t.ts", add: 4, del: 1 },
+      { path: "new.ts", add: adds["new.ts"] ?? 0, del: 0 },
+    ];
     assert.deepEqual(totals(files), { add: 7, del: 1 });
   });
 });
@@ -139,22 +164,37 @@ describe("opening a changed file in the diff pane", () => {
 
   it("focuses the diff pane of another tab of the focused space", () => {
     const panes = [pane("p1", "t1"), pane("d1", "t2", "editor-diff")];
-    assert.deepEqual(diffTarget({ panes, focused: { tab: "t1", pane: "p1" }, tabs: ["t1", "t2"] }), { kind: "focus", pane: "d1" });
-    assert.deepEqual(diffTarget({ panes, focused: { tab: "t1", pane: null }, tabs: ["t1", "t2"] }), { kind: "focus", pane: "d1" });
+    assert.deepEqual(diffTarget({ panes, focused: { tab: "t1", pane: "p1" }, tabs: ["t1", "t2"] }), {
+      kind: "focus",
+      pane: "d1",
+    });
+    assert.deepEqual(diffTarget({ panes, focused: { tab: "t1", pane: null }, tabs: ["t1", "t2"] }), {
+      kind: "focus",
+      pane: "d1",
+    });
   });
 
   it("prefers the diff pane of the focused tab over one in another tab of the space", () => {
     const panes = [pane("d2", "t2", "editor-diff"), pane("p1", "t1"), pane("d1", "t1", "editor-diff")];
-    assert.deepEqual(diffTarget({ panes, focused: { tab: "t1", pane: "p1" }, tabs: ["t1", "t2"] }), { kind: "focus", pane: "d1" });
+    assert.deepEqual(diffTarget({ panes, focused: { tab: "t1", pane: "p1" }, tabs: ["t1", "t2"] }), {
+      kind: "focus",
+      pane: "d1",
+    });
   });
 
   it("splits right of the focused pane when the diff pane is in a tab of another space", () => {
     const panes = [pane("p1", "t1"), pane("d1", "t2", "editor-diff")];
-    assert.deepEqual(diffTarget({ panes, focused: { tab: "t1", pane: "p1" }, tabs: ["t1"] }), { kind: "split", pane: "p1" });
+    assert.deepEqual(diffTarget({ panes, focused: { tab: "t1", pane: "p1" }, tabs: ["t1"] }), {
+      kind: "split",
+      pane: "p1",
+    });
   });
 
   it("splits right of the focused pane when no diff pane exists", () => {
-    assert.deepEqual(diffTarget({ panes: [pane("p1", "t1")], focused: { tab: "t1", pane: "p1" } }), { kind: "split", pane: "p1" });
+    assert.deepEqual(diffTarget({ panes: [pane("p1", "t1")], focused: { tab: "t1", pane: "p1" } }), {
+      kind: "split",
+      pane: "p1",
+    });
   });
 
   it("does not reuse a pane of another mod", () => {
@@ -172,7 +212,10 @@ describe("the folder the changes panel reads", () => {
   const fallback = { cwd: "/home", on: null };
 
   it("follows a focused terminal and remembers it for its space", () => {
-    assert.deepEqual(panelLocation({ space: "A", terminal: "t" }, terminal, { space: "B", at: fallback }), { at: terminal, last: { space: "A", at: terminal } });
+    assert.deepEqual(panelLocation({ space: "A", terminal: "t" }, terminal, { space: "B", at: fallback }), {
+      at: terminal,
+      last: { space: "A", at: terminal },
+    });
   });
 
   it("keeps the last terminal's folder of the same space while a mod pane has focus", () => {
@@ -186,7 +229,10 @@ describe("the folder the changes panel reads", () => {
   });
 
   it("reads the focus when no terminal was focused before or nothing has focus", () => {
-    assert.deepEqual(panelLocation({ space: "A", terminal: null }, fallback, undefined), { at: fallback, last: undefined });
+    assert.deepEqual(panelLocation({ space: "A", terminal: null }, fallback, undefined), {
+      at: fallback,
+      last: undefined,
+    });
     const last = { space: "A", at: terminal };
     assert.deepEqual(panelLocation(null, fallback, last), { at: fallback, last });
   });
@@ -212,7 +258,10 @@ describe("the shared targets of each space", () => {
   });
 
   it("keeps the clicked space's entry when the open list does not name it", () => {
-    assert.deepEqual(nextTargets({ B: entry("b.ts", 2) }, "A", file, ["B"]), { A: entry("a.ts", 1), B: entry("b.ts", 2) });
+    assert.deepEqual(nextTargets({ B: entry("b.ts", 2) }, "A", file, ["B"]), {
+      A: entry("a.ts", 1),
+      B: entry("b.ts", 2),
+    });
   });
 
   const malformed: [string, unknown][] = [
@@ -313,7 +362,8 @@ describe("arrow direction", () => {
     assert.equal(arrowDirection("up"), "up");
   });
   it("ignores an arrow chord, so it passes through to its own binding", () => {
-    for (const chord of ["shift-down", "cmd-down", "cmd-alt-down", "ctrl-up", "alt-up"]) assert.equal(arrowDirection(chord), undefined, chord);
+    for (const chord of ["shift-down", "cmd-down", "cmd-alt-down", "ctrl-up", "alt-up"])
+      assert.equal(arrowDirection(chord), undefined, chord);
   });
   it("ignores other keys", () => {
     for (const other of ["j", "escape", ""]) assert.equal(arrowDirection(other), undefined, other);
@@ -348,10 +398,14 @@ describe("the distinct files of the lists", () => {
 });
 
 describe("stage all plan", () => {
-  const a = { path: "a" }, b = { path: "b" };
+  const a = { path: "a" },
+    b = { path: "b" };
 
   it("stages the listed Changes paths when nothing is cut off", () => {
-    assert.deepEqual(stageAllPlan({ changes: [a, b], conflicted: true, limited: false }), { kind: "paths", paths: ["a", "b"] });
+    assert.deepEqual(stageAllPlan({ changes: [a, b], conflicted: true, limited: false }), {
+      kind: "paths",
+      paths: ["a", "b"],
+    });
   });
 
   it("stages everything when the list is cut off and no entry is conflicted", () => {
@@ -360,7 +414,9 @@ describe("stage all plan", () => {
 
   it("stages the listed paths with a note when the list is cut off and any entry is conflicted, listed or not", () => {
     assert.deepEqual(stageAllPlan({ changes: [a, b], conflicted: true, limited: true }), {
-      kind: "paths", paths: ["a", "b"], note: "Staged the listed files; more changed files are not shown",
+      kind: "paths",
+      paths: ["a", "b"],
+      note: "Staged the listed files; more changed files are not shown",
     });
   });
 

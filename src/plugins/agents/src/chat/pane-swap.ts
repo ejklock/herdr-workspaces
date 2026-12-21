@@ -22,7 +22,10 @@ export type FocusRow = { pane: string | null; terminal: string | null };
 
 /** One app command the toggle runs, with its arguments. */
 export type Step =
-  | { command: "pane.split"; args: { pane: string; direction: "right"; mod: typeof CHAT_MOD; props: { terminal: string } } }
+  | {
+      command: "pane.split";
+      args: { pane: string; direction: "right"; mod: typeof CHAT_MOD; props: { terminal: string } };
+    }
   | { command: "terminal.park"; args: { terminal: string } }
   | { command: "pane.focus"; args: { pane: string } }
   | { command: "terminal.keep"; args: { terminal: string; place: "right" } }
@@ -52,8 +55,8 @@ export type Snapshot = {
 const focusedRow = (focus: FocusRow | undefined, panes: readonly PaneRow[]): PaneRow | undefined =>
   focus === undefined
     ? undefined
-    : panes.find(row => focus.pane !== null && row.pane === focus.pane) ??
-      panes.find(row => focus.terminal !== null && row.terminal === focus.terminal);
+    : (panes.find((row) => focus.pane !== null && row.pane === focus.pane) ??
+      panes.find((row) => focus.terminal !== null && row.terminal === focus.terminal));
 
 /**
  * The pane that takes a pane's width when it goes: the one listed just before it in its tab, else the one just after.
@@ -64,8 +67,8 @@ const focusedRow = (focus: FocusRow | undefined, panes: readonly PaneRow[]): Pan
  *   tab; undefined when it is alone in its tab.
  */
 function heir(row: PaneRow, panes: readonly PaneRow[]): { pane: string; first: boolean } | undefined {
-  const tab = panes.filter(other => other.tab === row.tab);
-  const at = tab.findIndex(other => other.pane === row.pane);
+  const tab = panes.filter((other) => other.tab === row.tab);
+  const at = tab.findIndex((other) => other.pane === row.pane);
   const before = tab[at - 1];
   if (before !== undefined) return { pane: before.pane, first: false };
   const after = tab[at + 1];
@@ -89,7 +92,10 @@ export function decide(seen: Snapshot): readonly (Step | PendingSwap)[] {
   const next = heir(row, seen.panes);
   if (row.terminal !== null) {
     const terminal = row.terminal;
-    const split = (pane: string): Step => ({ command: "pane.split", args: { pane, direction: "right", mod: CHAT_MOD, props: { terminal } } });
+    const split = (pane: string): Step => ({
+      command: "pane.split",
+      args: { pane, direction: "right", mod: CHAT_MOD, props: { terminal } },
+    });
     const park: Step = { command: "terminal.park", args: { terminal } };
     if (next === undefined) return [split(row.pane), park];
     return next.first ? [park, split(next.pane), { swapLeft: "chat", terminal }] : [park, split(next.pane)];
@@ -101,7 +107,11 @@ export function decide(seen: Snapshot): readonly (Step | PendingSwap)[] {
   // A chat pane that stands first, or alone, is kept beside while it still stands: when it then closes, its width goes
   // to the pane on its right, which is the terminal, so no pane has to move afterwards.
   if (next === undefined || next.first) {
-    return [{ command: "pane.focus", args: { pane: row.pane } }, keep, { command: "pane.close", args: { pane: row.pane } }];
+    return [
+      { command: "pane.focus", args: { pane: row.pane } },
+      keep,
+      { command: "pane.close", args: { pane: row.pane } },
+    ];
   }
   return [
     { command: "pane.close", args: { pane: row.pane } },
@@ -120,13 +130,18 @@ export function decide(seen: Snapshot): readonly (Step | PendingSwap)[] {
  * @returns {readonly (Step | PendingSwap)[]} The commands in order; none when no listed chat pane the toggle opened
  *   stands in for the terminal.
  */
-export function decideBack(terminal: string, panes: readonly PaneRow[], chats: ReadonlyMap<string, string>): readonly (Step | PendingSwap)[] {
-  const row = panes.find(other => other.mod === CHAT_MOD && chats.get(other.pane) === terminal);
+export function decideBack(
+  terminal: string,
+  panes: readonly PaneRow[],
+  chats: ReadonlyMap<string, string>,
+): readonly (Step | PendingSwap)[] {
+  const row = panes.find((other) => other.mod === CHAT_MOD && chats.get(other.pane) === terminal);
   if (row === undefined) return [];
   const steps = decide({ focus: { pane: row.pane, terminal: null }, panes, chats });
   const first = steps[0];
   // A chat pane that stands first or alone is already focused first, since its terminal is kept beside it while it stands.
-  const focused = first !== undefined && "command" in first && first.command === "pane.focus" && first.args.pane === row.pane;
+  const focused =
+    first !== undefined && "command" in first && first.command === "pane.focus" && first.args.pane === row.pane;
   return focused ? steps : [{ command: "pane.focus", args: { pane: row.pane } }, ...steps];
 }
 
@@ -192,7 +207,11 @@ export function paneOfCommand(command: string): string | undefined {
  * @returns {readonly (Step | PendingSwap)[]} The commands in order; none when the pane is not listed, or is neither a
  *   terminal nor a chat pane the toggle opened.
  */
-export function decidePane(pane: string, panes: readonly PaneRow[], chats: ReadonlyMap<string, string>): readonly (Step | PendingSwap)[] {
+export function decidePane(
+  pane: string,
+  panes: readonly PaneRow[],
+  chats: ReadonlyMap<string, string>,
+): readonly (Step | PendingSwap)[] {
   return decide({ focus: { pane, terminal: null }, panes, chats });
 }
 
@@ -204,9 +223,13 @@ export function decidePane(pane: string, panes: readonly PaneRow[], chats: Reado
  * @param {ReadonlyMap<string, string>} chats - Each chat pane the toggle opened, with its terminal.
  * @returns {Step | undefined} The step; undefined for a swap whose pane is not listed.
  */
-export function resolve(planned: Step | PendingSwap, panes: readonly PaneRow[], chats: ReadonlyMap<string, string>): Step | undefined {
+export function resolve(
+  planned: Step | PendingSwap,
+  panes: readonly PaneRow[],
+  chats: ReadonlyMap<string, string>,
+): Step | undefined {
   if (!("swapLeft" in planned)) return planned;
-  const moved = panes.find(row => row.mod === CHAT_MOD && chats.get(row.pane) === planned.terminal);
+  const moved = panes.find((row) => row.mod === CHAT_MOD && chats.get(row.pane) === planned.terminal);
   return moved === undefined ? undefined : { command: "pane.swap", args: { pane: moved.pane, direction: "left" } };
 }
 
@@ -244,13 +267,15 @@ export function anchorOf(ran: readonly Step[]): string | undefined {
  * @returns {KeepPlacement} `pending` until a pane shows the terminal, then `placed` or `misplaced`.
  */
 export function keepPlacement(terminal: string, anchor: string | undefined, panes: readonly PaneRow[]): KeepPlacement {
-  const kept = panes.find(row => row.terminal === terminal);
+  const kept = panes.find((row) => row.terminal === terminal);
   if (kept === undefined) return "pending";
   if (anchor === undefined) return "placed";
-  const anchorRow = panes.find(row => row.pane === anchor);
+  const anchorRow = panes.find((row) => row.pane === anchor);
   if (anchorRow === undefined || anchorRow.tab !== kept.tab) return "misplaced";
-  const tab = panes.filter(row => row.tab === anchorRow.tab);
-  return tab.findIndex(row => row.pane === kept.pane) === tab.findIndex(row => row.pane === anchor) + 1 ? "placed" : "misplaced";
+  const tab = panes.filter((row) => row.tab === anchorRow.tab);
+  return tab.findIndex((row) => row.pane === kept.pane) === tab.findIndex((row) => row.pane === anchor) + 1
+    ? "placed"
+    : "misplaced";
 }
 
 /**
@@ -264,7 +289,9 @@ export function keepPlacement(terminal: string, anchor: string | undefined, pane
  */
 export function repairKeep(terminal: string, anchor: string, repairs: number): KeepRepair {
   if (repairs >= KEEP_REPAIRS) {
-    return { warning: `Terminal ${terminal} landed beside the wrong pane and was not put right after ${KEEP_REPAIRS} tries; it stays where it is.` };
+    return {
+      warning: `Terminal ${terminal} landed beside the wrong pane and was not put right after ${KEEP_REPAIRS} tries; it stays where it is.`,
+    };
   }
   return {
     steps: [
@@ -296,8 +323,8 @@ export function focusShown(step: Step, focus: FocusRow | undefined): boolean {
  * @returns {number} Its index in its tab's panes; -1 when it is not listed.
  */
 function placeInTab(pane: string, panes: readonly PaneRow[]): number {
-  const tab = panes.find(row => row.pane === pane)?.tab;
-  return panes.filter(row => row.tab === tab).findIndex(row => row.pane === pane);
+  const tab = panes.find((row) => row.pane === pane)?.tab;
+  return panes.filter((row) => row.tab === tab).findIndex((row) => row.pane === pane);
 }
 
 /**
@@ -307,8 +334,11 @@ function placeInTab(pane: string, panes: readonly PaneRow[]): number {
  * @param {readonly PaneRow[]} panes - Every pane, as listed now.
  * @returns {ReadonlyMap<string, string>} The same map without the panes that are gone.
  */
-export function forgetClosed(chats: ReadonlyMap<string, string>, panes: readonly PaneRow[]): ReadonlyMap<string, string> {
-  const listed = new Set(panes.map(row => row.pane));
+export function forgetClosed(
+  chats: ReadonlyMap<string, string>,
+  panes: readonly PaneRow[],
+): ReadonlyMap<string, string> {
+  const listed = new Set(panes.map((row) => row.pane));
   return new Map([...chats].filter(([pane]) => listed.has(pane)));
 }
 
@@ -320,8 +350,8 @@ export function forgetClosed(chats: ReadonlyMap<string, string>, panes: readonly
  * @returns {string | undefined} The new chat pane's id; undefined until the split has landed.
  */
 export function openedChatPane(before: readonly PaneRow[], after: readonly PaneRow[]): string | undefined {
-  const known = new Set(before.map(row => row.pane));
-  return after.find(row => row.mod === CHAT_MOD && !known.has(row.pane))?.pane;
+  const known = new Set(before.map((row) => row.pane));
+  return after.find((row) => row.mod === CHAT_MOD && !known.has(row.pane))?.pane;
 }
 
 /**
@@ -334,7 +364,12 @@ export function openedChatPane(before: readonly PaneRow[], after: readonly PaneR
  * @param {readonly PaneRow[]} after - The panes listed now.
  * @returns {ReadonlyMap<string, string>} The chat panes after the step.
  */
-export function remembered(chats: ReadonlyMap<string, string>, step: Step, before: readonly PaneRow[], after: readonly PaneRow[]): ReadonlyMap<string, string> {
+export function remembered(
+  chats: ReadonlyMap<string, string>,
+  step: Step,
+  before: readonly PaneRow[],
+  after: readonly PaneRow[],
+): ReadonlyMap<string, string> {
   const next = new Map(chats);
   if (step.command === "pane.split") {
     const opened = openedChatPane(before, after);
@@ -358,13 +393,15 @@ export function landed(step: Step, before: readonly PaneRow[], after: readonly P
     case "pane.split":
       return openedChatPane(before, after) !== undefined;
     case "terminal.park":
-      return !after.some(row => row.terminal === step.args.terminal);
+      return !after.some((row) => row.terminal === step.args.terminal);
     case "terminal.keep":
-      return after.some(row => row.terminal === step.args.terminal);
+      return after.some((row) => row.terminal === step.args.terminal);
     case "pane.close":
-      return !after.some(row => row.pane === step.args.pane);
+      return !after.some((row) => row.pane === step.args.pane);
     case "pane.swap":
-      return placeInTab(step.args.pane, after) >= 0 && placeInTab(step.args.pane, after) < placeInTab(step.args.pane, before);
+      return (
+        placeInTab(step.args.pane, after) >= 0 && placeInTab(step.args.pane, after) < placeInTab(step.args.pane, before)
+      );
     case "pane.focus":
       return true;
     default: {
@@ -386,7 +423,7 @@ export function landed(step: Step, before: readonly PaneRow[], after: readonly P
 export function focusAfter(step: Step, before: readonly PaneRow[], after: readonly PaneRow[]): Step | undefined {
   let pane: string | undefined;
   if (step.command === "pane.split") pane = openedChatPane(before, after);
-  if (step.command === "terminal.keep") pane = after.find(row => row.terminal === step.args.terminal)?.pane;
+  if (step.command === "terminal.keep") pane = after.find((row) => row.terminal === step.args.terminal)?.pane;
   if (step.command === "pane.swap") pane = step.args.pane;
   return pane === undefined ? undefined : { command: "pane.focus", args: { pane } };
 }
@@ -415,8 +452,10 @@ export function chatsFromText(text: string | null): ReadonlyMap<string, string> 
     return new Map();
   }
   if (!Array.isArray(stored)) return new Map();
-  const pairs = stored.filter((pair): pair is [string, string] =>
-    Array.isArray(pair) && pair.length === 2 && typeof pair[0] === "string" && typeof pair[1] === "string");
+  const pairs = stored.filter(
+    (pair): pair is [string, string] =>
+      Array.isArray(pair) && pair.length === 2 && typeof pair[0] === "string" && typeof pair[1] === "string",
+  );
   return new Map(pairs);
 }
 
@@ -432,8 +471,7 @@ export function chatsFromText(text: string | null): ReadonlyMap<string, string> 
  */
 export function recovery(ran: readonly Step[], failed: Step): readonly Step[] {
   if (failed.command !== "pane.split" && failed.command !== "terminal.keep") return [];
-  if (!ran.some(step => step.command === "terminal.park" || step.command === "pane.close")) return [];
+  if (!ran.some((step) => step.command === "terminal.park" || step.command === "pane.close")) return [];
   const terminal = failed.command === "pane.split" ? failed.args.props.terminal : failed.args.terminal;
   return [{ command: "terminal.keep", args: { terminal, place: "right" } }];
 }
-

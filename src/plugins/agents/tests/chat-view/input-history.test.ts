@@ -1,6 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { browseAfterEdit, historyKeysLive, historyOf, pressHistoryKey, routeListKey, type Browse } from "../../src/chat-view/input-history.ts";
+import {
+  browseAfterEdit,
+  historyKeysLive,
+  historyOf,
+  pressHistoryKey,
+  routeListKey,
+  type Browse,
+} from "../../src/chat-view/input-history.ts";
 import type { Turn } from "../../src/port/conversation.ts";
 
 // ↑ and ↓ in the card's field bring back the messages the person sent, newest first, as a shell does: only from the
@@ -19,15 +26,34 @@ const ENTRIES = ["newest", "middle", "oldest"];
 
 describe("the sent messages the arrows bring back", () => {
   it("are the person's messages, newest first, then the ones still pending after them", () => {
-    assert.deepEqual(historyOf([turn("a", "first"), turn("b", "second")], ["just sent"]), ["just sent", "second", "first"]);
+    assert.deepEqual(historyOf([turn("a", "first"), turn("b", "second")], ["just sent"]), [
+      "just sent",
+      "second",
+      "first",
+    ]);
   });
 
   it("leave out a turn with no message, a blank one and a message sent twice in a row", () => {
-    assert.deepEqual(historyOf([turn("a", "same"), turn("b", undefined), turn("c", "  "), turn("d", "same")], []), ["same"]);
+    assert.deepEqual(historyOf([turn("a", "same"), turn("b", undefined), turn("c", "  "), turn("d", "same")], []), [
+      "same",
+    ]);
   });
 
   it("leave out a message the transcript holds only in part", () => {
-    const cut: Turn = { ...turn("a", "x"), items: [{ kind: "person", id: "a", body: [{ kind: "text", text: "start" }, { kind: "elided", line: 1, start: 0, end: 9, bytes: 9 }], images: [] }] };
+    const cut: Turn = {
+      ...turn("a", "x"),
+      items: [
+        {
+          kind: "person",
+          id: "a",
+          body: [
+            { kind: "text", text: "start" },
+            { kind: "elided", line: 1, start: 0, end: 9, bytes: 9 },
+          ],
+          images: [],
+        },
+      ],
+    };
     assert.deepEqual(historyOf([cut, turn("b", "whole")], []), ["whole"]);
   });
 
@@ -39,34 +65,57 @@ describe("the sent messages the arrows bring back", () => {
 describe("↑", () => {
   it("in an empty draft brings back the newest message, the caret at its first line's end", () => {
     assert.deepEqual(pressHistoryKey({ text: "", caret: 0, browse: undefined, entries: ENTRIES }, "up"), {
-      kind: "recall", text: "newest", caret: 6, browse: { index: 0, saved: "", shown: "newest" },
+      kind: "recall",
+      text: "newest",
+      caret: 6,
+      browse: { index: 0, saved: "", shown: "newest" },
     });
   });
 
   it("on a draft's first line brings back the newest message and keeps the draft to give back", () => {
     const press = pressHistoryKey({ text: "typed\nmore", caret: 2, browse: undefined, entries: ENTRIES }, "up");
-    assert.deepEqual(press, { kind: "recall", text: "newest", caret: 6, browse: { index: 0, saved: "typed\nmore", shown: "newest" } });
+    assert.deepEqual(press, {
+      kind: "recall",
+      text: "newest",
+      caret: 6,
+      browse: { index: 0, saved: "typed\nmore", shown: "newest" },
+    });
   });
 
   it("again goes to an older message, the caret on the first line so the next ↑ goes on", () => {
     const browse: Browse = { index: 0, saved: "", shown: "newest" };
     assert.deepEqual(pressHistoryKey({ text: "newest", caret: 6, browse, entries: ["newest", "two\nlines"] }, "up"), {
-      kind: "recall", text: "two\nlines", caret: 3, browse: { index: 1, saved: "", shown: "two\nlines" },
+      kind: "recall",
+      text: "two\nlines",
+      caret: 3,
+      browse: { index: 1, saved: "", shown: "two\nlines" },
     });
   });
 
   it("on a later line moves the caret up a line, at the same column or the line's end", () => {
-    assert.deepEqual(pressHistoryKey({ text: "ab\nlonger", caret: 8, browse: undefined, entries: ENTRIES }, "up"), { kind: "caret", caret: 2 });
-    assert.deepEqual(pressHistoryKey({ text: "abcd\nxy\nz", caret: 7, browse: undefined, entries: ENTRIES }, "up"), { kind: "caret", caret: 2 });
+    assert.deepEqual(pressHistoryKey({ text: "ab\nlonger", caret: 8, browse: undefined, entries: ENTRIES }, "up"), {
+      kind: "caret",
+      caret: 2,
+    });
+    assert.deepEqual(pressHistoryKey({ text: "abcd\nxy\nz", caret: 7, browse: undefined, entries: ENTRIES }, "up"), {
+      kind: "caret",
+      caret: 2,
+    });
   });
 
   it("past the oldest message moves the caret to the start and goes no further", () => {
     const browse: Browse = { index: 2, saved: "", shown: "oldest" };
-    assert.deepEqual(pressHistoryKey({ text: "oldest", caret: 6, browse, entries: ENTRIES }, "up"), { kind: "caret", caret: 0 });
+    assert.deepEqual(pressHistoryKey({ text: "oldest", caret: 6, browse, entries: ENTRIES }, "up"), {
+      kind: "caret",
+      caret: 0,
+    });
   });
 
   it("with nothing sent yet only moves the caret to the start", () => {
-    assert.deepEqual(pressHistoryKey({ text: "hi", caret: 2, browse: undefined, entries: [] }, "up"), { kind: "caret", caret: 0 });
+    assert.deepEqual(pressHistoryKey({ text: "hi", caret: 2, browse: undefined, entries: [] }, "up"), {
+      kind: "caret",
+      caret: 0,
+    });
   });
 });
 
@@ -74,23 +123,35 @@ describe("↓", () => {
   it("while browsing goes to a newer message, the caret at its end", () => {
     const browse: Browse = { index: 2, saved: "draft", shown: "oldest" };
     assert.deepEqual(pressHistoryKey({ text: "oldest", caret: 0, browse, entries: ENTRIES }, "down"), {
-      kind: "recall", text: "middle", caret: 6, browse: { index: 1, saved: "draft", shown: "middle" },
+      kind: "recall",
+      text: "middle",
+      caret: 6,
+      browse: { index: 1, saved: "draft", shown: "middle" },
     });
   });
 
   it("past the newest message gives back the draft the person had and stops browsing", () => {
     const browse: Browse = { index: 0, saved: "my draft", shown: "newest" };
     assert.deepEqual(pressHistoryKey({ text: "newest", caret: 0, browse, entries: ENTRIES }, "down"), {
-      kind: "recall", text: "my draft", caret: 8, browse: undefined,
+      kind: "recall",
+      text: "my draft",
+      caret: 8,
+      browse: undefined,
     });
   });
 
   it("on a line above the last moves the caret down a line", () => {
-    assert.deepEqual(pressHistoryKey({ text: "abcd\nxy", caret: 3, browse: undefined, entries: ENTRIES }, "down"), { kind: "caret", caret: 7 });
+    assert.deepEqual(pressHistoryKey({ text: "abcd\nxy", caret: 3, browse: undefined, entries: ENTRIES }, "down"), {
+      kind: "caret",
+      caret: 7,
+    });
   });
 
   it("on the last line when not browsing only moves the caret to the end", () => {
-    assert.deepEqual(pressHistoryKey({ text: "hi there", caret: 1, browse: undefined, entries: ENTRIES }, "down"), { kind: "caret", caret: 8 });
+    assert.deepEqual(pressHistoryKey({ text: "hi there", caret: 1, browse: undefined, entries: ENTRIES }, "down"), {
+      kind: "caret",
+      caret: 8,
+    });
   });
 });
 
@@ -106,7 +167,8 @@ describe("browsing after an edit", () => {
 });
 
 describe("when the field takes the arrows for the sent messages", () => {
-  const live = (over: Partial<Parameters<typeof historyKeysLive>[0]>) => historyKeysLive({ menuOpen: false, listKeys: false, text: "", browse: undefined, ...over });
+  const live = (over: Partial<Parameters<typeof historyKeysLive>[0]>) =>
+    historyKeysLive({ menuOpen: false, listKeys: false, text: "", browse: undefined, ...over });
 
   it("does in an empty field while the completion menu is closed and the list of sub-agents does not take them", () => {
     assert.equal(live({}), true);
@@ -133,14 +195,20 @@ describe("when the field takes the arrows for the sent messages", () => {
 describe("an arrow at the very start of a text that begins with a line break", () => {
   it("↑ there is on the first line and brings back a message", () => {
     assert.deepEqual(pressHistoryKey({ text: "\nabc", caret: 0, browse: undefined, entries: ENTRIES }, "up"), {
-      kind: "recall", text: "newest", caret: 6, browse: { index: 0, saved: "\nabc", shown: "newest" },
+      kind: "recall",
+      text: "newest",
+      caret: 6,
+      browse: { index: 0, saved: "\nabc", shown: "newest" },
     });
   });
 
   it("↑ on a recalled message that begins with a line break goes on to an older one", () => {
     const browse: Browse = { index: 0, saved: "", shown: "\nlead" };
     assert.deepEqual(pressHistoryKey({ text: "\nlead", caret: 0, browse, entries: ["\nlead", "older"] }, "up"), {
-      kind: "recall", text: "older", caret: 5, browse: { index: 1, saved: "", shown: "older" },
+      kind: "recall",
+      text: "older",
+      caret: 5,
+      browse: { index: 1, saved: "", shown: "older" },
     });
   });
 });

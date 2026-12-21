@@ -11,7 +11,8 @@ export type Fields = Readonly<Record<string, unknown>>;
  * @param {unknown} value - A value read from a transcript line.
  * @returns {boolean} True when the value is a record.
  */
-export const isFields = (value: unknown): value is Fields => typeof value === "object" && value !== null && !Array.isArray(value);
+export const isFields = (value: unknown): value is Fields =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
  * Whether a value is a whole number a line or a byte offset can be: a safe integer that is not negative.
@@ -19,7 +20,8 @@ export const isFields = (value: unknown): value is Fields => typeof value === "o
  * @param {unknown} value - A value read from a transcript line.
  * @returns {boolean} True when the value is a non-negative safe integer.
  */
-export const isWhole = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+export const isWhole = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
 /**
  * Whether a value is a name: a string with at least one character.

@@ -26,7 +26,15 @@ import {
   type SearchInputs,
   type Shown,
 } from "./panel.ts";
-import { replaceAllCounts, replaceConfirmPrompt, replaceFiles, replaceSummaryNote, unsavedPathsOf, type FileToReplace, type ResolvedTargets } from "./replace-run.ts";
+import {
+  replaceAllCounts,
+  replaceConfirmPrompt,
+  replaceFiles,
+  replaceSummaryNote,
+  unsavedPathsOf,
+  type FileToReplace,
+  type ResolvedTargets,
+} from "./replace-run.ts";
 import { resolvePathsThroughExec } from "./resolve-paths.ts";
 import { POLL_INTERVAL_MS, SearchRun, isRunning } from "./run.ts";
 
@@ -37,7 +45,11 @@ const colorsOf = (t: Record<string, string>): Colors =>
   Object.fromEntries(Object.entries(t).map(([name, v]) => [name, v.startsWith("#") ? (v as Hex) : "#808080"]));
 
 /** The arrow of a fold: a Lucide icon of this mod's folder, right while folded and down while open, drawn in `color`. */
-const foldArrow = (folded: boolean, color: Hex): Element => svg(`mods/editor-search/chevron-${folded ? "right" : "down"}.svg`).size(12).flex_none().text_color(color);
+const foldArrow = (folded: boolean, color: Hex): Element =>
+  svg(`mods/editor-search/chevron-${folded ? "right" : "down"}.svg`)
+    .size(12)
+    .flex_none()
+    .text_color(color);
 
 /** How long after the last change the search starts, so a burst of keystrokes costs one search. */
 const DEBOUNCE_MS = 300;
@@ -49,8 +61,9 @@ const resolveLocalPaths = (paths: readonly string[]) => resolvePathsThroughExec(
 
 /** The focused space's folder and machine, none when the space has no folder. */
 function place(): Place | undefined {
-  const all = spaces(), id = focused()?.space;
-  const space = all.find(s => s.id === id) ?? all.find(s => s.active);
+  const all = spaces(),
+    id = focused()?.space;
+  const space = all.find((s) => s.id === id) ?? all.find((s) => s.active);
   return space && space.folder ? { root: space.folder, on: space.machine } : undefined;
 }
 
@@ -73,7 +86,9 @@ export default class Search extends View {
   private collapsed: ReadonlySet<string> = new Set();
   private selectedKey: string | undefined;
   /** The pending Replace All question; its counts fill in once the files are resolved, and clearing the field drops a resolution still running. */
-  private confirm: { counts: { occurrences: number; files: number } | undefined; targets: ResolvedTargets | undefined } | undefined;
+  private confirm:
+    | { counts: { occurrences: number; files: number } | undefined; targets: ResolvedTargets | undefined }
+    | undefined;
   private replacing = false;
   private local: ReadonlySet<string> | undefined;
   private note: string | undefined;
@@ -106,7 +121,14 @@ export default class Search extends View {
   }
 
   private inputs(): SearchInputs {
-    return { pattern: this.query.value(), matchCase: this.matchCase, wholeWord: this.wholeWord, regex: this.regex, include: this.include.value(), exclude: this.exclude.value() };
+    return {
+      pattern: this.query.value(),
+      matchCase: this.matchCase,
+      wholeWord: this.wholeWord,
+      regex: this.regex,
+      include: this.include.value(),
+      exclude: this.exclude.value(),
+    };
   }
 
   /**
@@ -129,7 +151,13 @@ export default class Search extends View {
   /** Shows `shown` in place of the results and drops any search still running. */
   private settle(shown: Shown | undefined, cx: Context, note?: string): void {
     void this.halt();
-    this.outcome = shown; this.searched = undefined; this.searchedQuery = undefined; this.searching = false; this.note = note; this.confirm = undefined; this.selectedKey = undefined;
+    this.outcome = shown;
+    this.searched = undefined;
+    this.searchedQuery = undefined;
+    this.searching = false;
+    this.note = note;
+    this.confirm = undefined;
+    this.selectedKey = undefined;
     cx.notify();
   }
 
@@ -139,9 +167,17 @@ export default class Search extends View {
     this.selectedKey = undefined;
     const ticket = this.typing.begin();
     const plan = planOf(this.inputs(), place()?.root);
-    if (plan.kind === "clear") { this.settle(undefined, cx); return; }
-    if (plan.kind === "no-folder") { this.settle({ kind: "no-folder" }, cx); return; }
-    cx.timer.after(delay, timerCx => { if (this.typing.accepts(ticket)) this.search(timerCx); });
+    if (plan.kind === "clear") {
+      this.settle(undefined, cx);
+      return;
+    }
+    if (plan.kind === "no-folder") {
+      this.settle({ kind: "no-folder" }, cx);
+      return;
+    }
+    cx.timer.after(delay, (timerCx) => {
+      if (this.typing.accepts(ticket)) this.search(timerCx);
+    });
   }
 
   /** Runs the search for the current fields in the focused space's folder, showing the results as rg finds them; the search before it is stopped, and what it still says is dropped. */
@@ -149,16 +185,24 @@ export default class Search extends View {
     this.confirm = undefined;
     this.selectedKey = undefined;
     const inputs = this.inputs();
-    const at = place(), plan = planOf(inputs, at?.root);
-    if (plan.kind === "clear") { this.settle(undefined, cx, preservedNote); return; }
-    if (plan.kind === "no-folder" || at === undefined) { this.settle({ kind: "no-folder" }, cx, preservedNote); return; }
+    const at = place(),
+      plan = planOf(inputs, at?.root);
+    if (plan.kind === "clear") {
+      this.settle(undefined, cx, preservedNote);
+      return;
+    }
+    if (plan.kind === "no-folder" || at === undefined) {
+      this.settle({ kind: "no-folder" }, cx, preservedNote);
+      return;
+    }
     void this.halt();
     const number = this.runs.begin();
     const run = new SearchRun(exec, at, plan.request);
     this.run = run;
-    this.searching = true; this.note = preservedNote;
+    this.searching = true;
+    this.note = preservedNote;
     const query = replaceQueryOf(inputs);
-    cx.spawn(cx => this.follow({ run, number, at, query }, cx));
+    cx.spawn((cx) => this.follow({ run, number, at, query }, cx));
     cx.notify();
   }
 
@@ -169,11 +213,18 @@ export default class Search extends View {
    * @param {AsyncContext} cx - The task's context, which redraws the panel.
    * @returns {Promise<void>} Resolves when the search ended or was replaced.
    */
-  private async follow(task: { run: SearchRun; number: number; at: Place; query: ReplaceQuery }, cx: AsyncContext): Promise<void> {
+  private async follow(
+    task: { run: SearchRun; number: number; at: Place; query: ReplaceQuery },
+    cx: AsyncContext,
+  ): Promise<void> {
     let outcome = await task.run.start();
     while (this.runs.accepts(task.number)) {
       if (outcome !== this.outcome) {
-        this.outcome = outcome; this.searched = task.at; this.searchedQuery = task.query; this.searching = isRunning(outcome); this.confirm = undefined;
+        this.outcome = outcome;
+        this.searched = task.at;
+        this.searchedQuery = task.query;
+        this.searching = isRunning(outcome);
+        this.confirm = undefined;
         cx.notify();
       }
       if (!isRunning(outcome)) return;
@@ -187,16 +238,32 @@ export default class Search extends View {
     const f = focused();
     if (!f) return;
     this.note = undefined;
-    const targets = nextTargets(renamedKey(shared(TARGETS_KEY), shared(EARLIER_TARGETS_KEY)), f.space, target, spaces().map(s => s.id));
+    const targets = nextTargets(
+      renamedKey(shared(TARGETS_KEY), shared(EARLIER_TARGETS_KEY)),
+      f.space,
+      target,
+      spaces().map((s) => s.id),
+    );
     const entry = targets[f.space]!;
-    const tabs = spaces().find(s => s.id === f.space)?.tabs.map(t => t.id) ?? [];
+    const tabs =
+      spaces()
+        .find((s) => s.id === f.space)
+        ?.tabs.map((t) => t.id) ?? [];
     const action = diffTarget({ panes: panes(), focused: { tab: f.tab, pane: f.pane }, tabs });
     try {
       setShared(TARGETS_KEY, targets);
       if (action?.kind === "focus") this.handle.focus();
-      else if (action?.kind === "split") run("pane.split", { direction: "right", pane: action.pane, mod: "editor-diff", props: paneProps(f.space, entry) });
+      else if (action?.kind === "split")
+        run("pane.split", {
+          direction: "right",
+          pane: action.pane,
+          mod: "editor-diff",
+          props: paneProps(f.space, entry),
+        });
       else if (action?.kind === "tab") run("tab.new", { mod: "editor-diff", props: paneProps(f.space, entry) });
-    } catch (e) { this.note = `Cannot open the file: ${String(e)}`; }
+    } catch (e) {
+      this.note = `Cannot open the file: ${String(e)}`;
+    }
     cx.notify();
   }
 
@@ -210,7 +277,10 @@ export default class Search extends View {
     const click = this.rowsCache.click(key, this.searched, this.replacePreview());
     if (click === undefined) return;
     this.selectedKey = key;
-    if (click.kind === "toggle") { this.collapsed = toggled(this.collapsed, click.path); cx.notify(); } else this.show(click.target, cx);
+    if (click.kind === "toggle") {
+      this.collapsed = toggled(this.collapsed, click.path);
+      cx.notify();
+    } else this.show(click.target, cx);
   }
 
   private secondaryClick(key: string, cx: Context): void {
@@ -228,7 +298,7 @@ export default class Search extends View {
     cx.notify();
     const targets = this.rowsCache.allTargets();
     const on = this.searched?.on ?? null;
-    cx.spawn(async acx => {
+    cx.spawn(async (acx) => {
       const local = await this.localMachinesSet();
       const resolvePaths = machineToReach(on, local) === null ? resolveLocalPaths : undefined;
       const { occurrences, files, targets: resolved } = await replaceAllCounts({ resolvePaths }, targets);
@@ -277,7 +347,7 @@ export default class Search extends View {
     cx.notify();
     const replace = this.replaceInput.value();
     const preserveCase = this.preserveCase;
-    cx.spawn(async acx => {
+    cx.spawn(async (acx) => {
       try {
         const local = await this.localMachinesSet();
         const unsaved = unsavedPathsOf(shared(UNSAVED_KEY), panes(), placeAt.on, local);
@@ -288,7 +358,10 @@ export default class Search extends View {
         const note = replaceSummaryNote(summary);
         this.replacing = false;
         if (summary.kind === "done") this.search(acx, note);
-        else { this.note = note; acx.notify(); }
+        else {
+          this.note = note;
+          acx.notify();
+        }
       } finally {
         this.replacing = false;
         acx.notify();
@@ -297,104 +370,353 @@ export default class Search extends View {
   }
 
   private inputBox(id: string, input: InputState, t: Colors) {
-    return div().id(id).flex_1().min_w(0).h(26).px(8).flex().items_center().rounded(6).border_1().border_color(t["border"]!).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(input).h_full().text_size(12).text_color(t["foreground"]!));
+    return div()
+      .id(id)
+      .flex_1()
+      .min_w(0)
+      .h(26)
+      .px(8)
+      .flex()
+      .items_center()
+      .rounded(6)
+      .border_1()
+      .border_color(t["border"]!)
+      .cursor_text()
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .child(Input.new(input).h_full().text_size(12).text_color(t["foreground"]!));
   }
 
   /** A button that stays down while its option is on; `label` is its text or its icon. */
-  private toggle(id: string, label: string | Element, title: string, on: boolean, onChange: (next: boolean, cx: Context) => void, t: Colors) {
-    return Toggle.new(id).pressed(on).accessibility_label(title).tooltip(title).on_change(onChange)
-      .w(24).h(24).flex_none().flex().items_center().justify_center().rounded(5).text_size(11).cursor_pointer()
-      .when(on, el => el.bg(t["solid"]!).text_color(t["solid_foreground"]!)).when(!on, el => el.text_color(t["muted"]!)).child(label);
+  private toggle(
+    id: string,
+    label: string | Element,
+    title: string,
+    on: boolean,
+    onChange: (next: boolean, cx: Context) => void,
+    t: Colors,
+  ) {
+    return Toggle.new(id)
+      .pressed(on)
+      .accessibility_label(title)
+      .tooltip(title)
+      .on_change(onChange)
+      .w(24)
+      .h(24)
+      .flex_none()
+      .flex()
+      .items_center()
+      .justify_center()
+      .rounded(5)
+      .text_size(11)
+      .cursor_pointer()
+      .when(on, (el) => el.bg(t["solid"]!).text_color(t["solid_foreground"]!))
+      .when(!on, (el) => el.text_color(t["muted"]!))
+      .child(label);
   }
 
   private searchToggle(id: string, label: string, title: string, on: boolean, set: (next: boolean) => void, t: Colors) {
-    return this.toggle(id, label, title, on, (next, cx) => { set(next); this.changed(cx); cx.notify(); }, t);
+    return this.toggle(
+      id,
+      label,
+      title,
+      on,
+      (next, cx) => {
+        set(next);
+        this.changed(cx);
+        cx.notify();
+      },
+      t,
+    );
   }
 
-  private actionButton(id: string, label: string, enabled: boolean, t: Colors, onClick: (cx: Context) => void, solid = false) {
-    return Button.new(id).h(24).px(8).flex_none().flex().items_center().justify_center().rounded(5).text_size(11)
+  private actionButton(
+    id: string,
+    label: string,
+    enabled: boolean,
+    t: Colors,
+    onClick: (cx: Context) => void,
+    solid = false,
+  ) {
+    return Button.new(id)
+      .h(24)
+      .px(8)
+      .flex_none()
+      .flex()
+      .items_center()
+      .justify_center()
+      .rounded(5)
+      .text_size(11)
       .bg(solid && enabled ? t["solid"]! : t["raised"]!)
       .text_color(solid && enabled ? t["solid_foreground"]! : enabled ? t["foreground"]! : t["dim"]!)
       .disabled(!enabled)
-      .when(enabled, el => el.cursor_pointer().hover(s => s.opacity(0.85)).on_click((_e, cx) => onClick(cx)))
+      .when(enabled, (el) =>
+        el
+          .cursor_pointer()
+          .hover((s) => s.opacity(0.85))
+          .on_click((_e, cx) => onClick(cx)),
+      )
       .child(label);
   }
 
   private replaceControls(totals: ResultCounts, selectedKind: "file" | "match" | undefined, t: Colors) {
     const canAct = !this.replacing;
     const counts = this.confirm?.counts;
-    return v_flex().gap(6)
-      .child(h_flex().gap(4).items_center()
-        .child(this.inputBox("search-replace", this.replaceInput, t))
-        .child(this.toggle("search-preserve-case", "AB", "Preserve case", this.preserveCase, (next, cx) => {
-          this.preserveCase = next; this.confirm = undefined; cx.notify();
-        }, t)))
-      .when(totals.occurrences > 0, el => el.child(h_flex().gap(4).items_center()
-        .child(this.actionButton("replace-match", "Replace match", selectedKind === "match" && canAct, t, cx => this.replaceSelectedMatch(cx)))
-        .child(this.actionButton("replace-file", "Replace in file", selectedKind !== undefined && canAct, t, cx => this.replaceSelectedFile(cx)))
-        .child(this.actionButton("replace-all", "Replace All", canAct, t, cx => this.askReplaceAll(cx)))))
-      .when(this.confirm !== undefined, el => el.child(v_flex().p(6).gap(6).rounded(6).border_1().border_color(t["border"]!).bg(t["surface"]!)
-        .child(div().text_size(11).text_color(t["foreground"]!).child(counts === undefined ? "Counting files…" : replaceConfirmPrompt(counts.occurrences, counts.files, this.replaceInput.value())))
-        .child(h_flex().gap(6).justify_end()
-          .child(this.actionButton("replace-cancel", "Cancel", canAct, t, cx => { this.confirm = undefined; cx.notify(); }))
-          .child(this.actionButton("replace-confirm", "Replace", canAct && counts !== undefined, t, cx => this.confirmReplaceAll(cx), true)))));
+    return v_flex()
+      .gap(6)
+      .child(
+        h_flex()
+          .gap(4)
+          .items_center()
+          .child(this.inputBox("search-replace", this.replaceInput, t))
+          .child(
+            this.toggle(
+              "search-preserve-case",
+              "AB",
+              "Preserve case",
+              this.preserveCase,
+              (next, cx) => {
+                this.preserveCase = next;
+                this.confirm = undefined;
+                cx.notify();
+              },
+              t,
+            ),
+          ),
+      )
+      .when(totals.occurrences > 0, (el) =>
+        el.child(
+          h_flex()
+            .gap(4)
+            .items_center()
+            .child(
+              this.actionButton("replace-match", "Replace match", selectedKind === "match" && canAct, t, (cx) =>
+                this.replaceSelectedMatch(cx),
+              ),
+            )
+            .child(
+              this.actionButton("replace-file", "Replace in file", selectedKind !== undefined && canAct, t, (cx) =>
+                this.replaceSelectedFile(cx),
+              ),
+            )
+            .child(this.actionButton("replace-all", "Replace All", canAct, t, (cx) => this.askReplaceAll(cx))),
+        ),
+      )
+      .when(this.confirm !== undefined, (el) =>
+        el.child(
+          v_flex()
+            .p(6)
+            .gap(6)
+            .rounded(6)
+            .border_1()
+            .border_color(t["border"]!)
+            .bg(t["surface"]!)
+            .child(
+              div()
+                .text_size(11)
+                .text_color(t["foreground"]!)
+                .child(
+                  counts === undefined
+                    ? "Counting files…"
+                    : replaceConfirmPrompt(counts.occurrences, counts.files, this.replaceInput.value()),
+                ),
+            )
+            .child(
+              h_flex()
+                .gap(6)
+                .justify_end()
+                .child(
+                  this.actionButton("replace-cancel", "Cancel", canAct, t, (cx) => {
+                    this.confirm = undefined;
+                    cx.notify();
+                  }),
+                )
+                .child(
+                  this.actionButton(
+                    "replace-confirm",
+                    "Replace",
+                    canAct && counts !== undefined,
+                    t,
+                    (cx) => this.confirmReplaceAll(cx),
+                    true,
+                  ),
+                ),
+            ),
+        ),
+      );
   }
 
   private row(row: PanelRow, t: Colors) {
     const selected = this.selectedKey === row.key;
     if (row.kind === "file") {
-      return h_flex().h(26).w_full().items_center().px(8).gap(6).rounded(5).cursor_pointer().when(selected, el => el.bg(t["selected"]!))
+      return h_flex()
+        .h(26)
+        .w_full()
+        .items_center()
+        .px(8)
+        .gap(6)
+        .rounded(5)
+        .cursor_pointer()
+        .when(selected, (el) => el.bg(t["selected"]!))
         .child(foldArrow(row.collapsed, t["muted"]!))
         .child(div().flex_1().min_w(0).font_semibold().truncate().child(row.path))
         .child(div().px(5).text_size(10).text_color(t["muted"]!).child(String(row.count)));
     }
-    return h_flex().h(22).w_full().items_center().pl(26).pr(8).gap(8).rounded(5).cursor_pointer().when(selected, el => el.bg(t["selected"]!))
+    return h_flex()
+      .h(22)
+      .w_full()
+      .items_center()
+      .pl(26)
+      .pr(8)
+      .gap(8)
+      .rounded(5)
+      .cursor_pointer()
+      .when(selected, (el) => el.bg(t["selected"]!))
       .child(div().flex_none().text_size(11).text_color(t["dim"]!).child(String(row.line)))
-      .child(h_flex().flex_1().min_w(0).overflow_hidden().text_size(12).children(segmentsOf(row.text, row.marks).map(piece =>
-        piece.hit ? div().flex_none().bg(t["selection"]!).text_color(t["foreground"]!).child(piece.text) : div().flex_none().text_color(t["muted"]!).child(piece.text))));
+      .child(
+        h_flex()
+          .flex_1()
+          .min_w(0)
+          .overflow_hidden()
+          .text_size(12)
+          .children(
+            segmentsOf(row.text, row.marks).map((piece) =>
+              piece.hit
+                ? div().flex_none().bg(t["selection"]!).text_color(t["foreground"]!).child(piece.text)
+                : div().flex_none().text_color(t["muted"]!).child(piece.text),
+            ),
+          ),
+      );
   }
 
   /** The results in their own scrolling column: a virtual list drawing only the rows on screen; its click and right-click handlers read the row's key. */
   private results(rows: readonly PanelRow[], t: Colors) {
-    return v_flex().relative().flex_1().min_h(0)
-      .child(list("search-list", rows.length, i => rows[i]!.key, i => this.row(rows[i]!, t))
-        .on_item_click((key, cx) => this.click(key, cx))
-        .on_item_secondary_click((key, _event, cx) => this.secondaryClick(key, cx))
-        .size_full().p(6))
+    return v_flex()
+      .relative()
+      .flex_1()
+      .min_h(0)
+      .child(
+        list(
+          "search-list",
+          rows.length,
+          (i) => rows[i]!.key,
+          (i) => this.row(rows[i]!, t),
+        )
+          .on_item_click((key, cx) => this.click(key, cx))
+          .on_item_secondary_click((key, _event, cx) => this.secondaryClick(key, cx))
+          .size_full()
+          .p(6),
+      )
       .child(Scrollbar.vertical("search-list").absolute().inset_0());
   }
 
   override render(cx: Context) {
-    const at = place(), where = JSON.stringify(at ?? null);
+    const at = place(),
+      where = JSON.stringify(at ?? null);
     if (where !== this.context) {
       this.context = where;
       this.confirm = undefined;
       this.selectedKey = undefined;
       // A render cannot notify, so the new search starts from a timer.
-      if (requestOf(this.inputs()) !== undefined) cx.timer.after(0, timerCx => this.search(timerCx));
+      if (requestOf(this.inputs()) !== undefined) cx.timer.after(0, (timerCx) => this.search(timerCx));
     }
     const t = colorsOf(theme());
     const rows = this.rowsCache.rows(this.outcome, this.searched?.root ?? "", this.collapsed);
     const totals = this.rowsCache.totals();
     const selectedKind = this.selectedKey !== undefined ? this.rowsCache.rowKind(this.selectedKey) : undefined;
-    if (this.summarised === undefined || this.summarised.outcome !== this.outcome) this.summarised = { outcome: this.outcome, text: summaryOf(this.outcome) };
+    if (this.summarised === undefined || this.summarised.outcome !== this.outcome)
+      this.summarised = { outcome: this.outcome, text: summaryOf(this.outcome) };
     const summary = this.note ?? (this.searching && this.outcome === undefined ? "Searching…" : this.summarised.text);
-    return v_flex().id("search").size_full().min_h(0).rounded(10).overflow_hidden().bg(t["background"]!).border_1().border_color(t["border"]!).text_color(t["foreground"]!).text_size(13).track_focus(this.handle)
-      .child(v_flex().flex_none().p(8).gap(6)
-        .child(h_flex().items_center().justify_between()
-          .child(div().font_semibold().child("Search"))
-          .child(this.toggle("search-replace-toggle", foldArrow(!this.replaceOpen, this.replaceOpen ? t["solid_foreground"]! : t["muted"]!), "Toggle Replace", this.replaceOpen, (next, cx) => {
-            this.replaceOpen = next; if (!next) this.confirm = undefined; cx.notify();
-          }, t)))
-        .child(h_flex().gap(4).items_center()
-          .child(this.inputBox("search-query", this.query, t))
-          .child(this.searchToggle("search-case", "Aa", "Match case", this.matchCase, v => { this.matchCase = v; }, t))
-          .child(this.searchToggle("search-word", "ab", "Match whole word", this.wholeWord, v => { this.wholeWord = v; }, t))
-          .child(this.searchToggle("search-regex", ".*", "Use regular expression", this.regex, v => { this.regex = v; }, t)))
-        .when(this.replaceOpen, el => el.child(this.replaceControls(totals, selectedKind, t)))
-        .child(h_flex().child(this.inputBox("search-include", this.include, t)))
-        .child(h_flex().child(this.inputBox("search-exclude", this.exclude, t)))
-        .when(summary !== undefined, el => el.child(div().text_size(11).text_color(t["muted"]!).child(summary ?? ""))))
+    return v_flex()
+      .id("search")
+      .size_full()
+      .min_h(0)
+      .rounded(10)
+      .overflow_hidden()
+      .bg(t["background"]!)
+      .border_1()
+      .border_color(t["border"]!)
+      .text_color(t["foreground"]!)
+      .text_size(13)
+      .track_focus(this.handle)
+      .child(
+        v_flex()
+          .flex_none()
+          .p(8)
+          .gap(6)
+          .child(
+            h_flex()
+              .items_center()
+              .justify_between()
+              .child(div().font_semibold().child("Search"))
+              .child(
+                this.toggle(
+                  "search-replace-toggle",
+                  foldArrow(!this.replaceOpen, this.replaceOpen ? t["solid_foreground"]! : t["muted"]!),
+                  "Toggle Replace",
+                  this.replaceOpen,
+                  (next, cx) => {
+                    this.replaceOpen = next;
+                    if (!next) this.confirm = undefined;
+                    cx.notify();
+                  },
+                  t,
+                ),
+              ),
+          )
+          .child(
+            h_flex()
+              .gap(4)
+              .items_center()
+              .child(this.inputBox("search-query", this.query, t))
+              .child(
+                this.searchToggle(
+                  "search-case",
+                  "Aa",
+                  "Match case",
+                  this.matchCase,
+                  (v) => {
+                    this.matchCase = v;
+                  },
+                  t,
+                ),
+              )
+              .child(
+                this.searchToggle(
+                  "search-word",
+                  "ab",
+                  "Match whole word",
+                  this.wholeWord,
+                  (v) => {
+                    this.wholeWord = v;
+                  },
+                  t,
+                ),
+              )
+              .child(
+                this.searchToggle(
+                  "search-regex",
+                  ".*",
+                  "Use regular expression",
+                  this.regex,
+                  (v) => {
+                    this.regex = v;
+                  },
+                  t,
+                ),
+              ),
+          )
+          .when(this.replaceOpen, (el) => el.child(this.replaceControls(totals, selectedKind, t)))
+          .child(h_flex().child(this.inputBox("search-include", this.include, t)))
+          .child(h_flex().child(this.inputBox("search-exclude", this.exclude, t)))
+          .when(summary !== undefined, (el) =>
+            el.child(
+              div()
+                .text_size(11)
+                .text_color(t["muted"]!)
+                .child(summary ?? ""),
+            ),
+          ),
+      )
       .child(this.results(rows, t));
   }
 }

@@ -124,7 +124,12 @@ export function fieldPlaceholder(card: Pick<Card, "switchable" | "mode">, agent:
   return `Message ${agent} — Enter to ${card.mode}, ${modifier}Enter to ${OTHER_MODE[card.mode]}`;
 }
 
-const STATE_WORDS: Record<Status, string> = { working: "Working", blocked: "Waiting for you", done: "Done", idle: "Idle" };
+const STATE_WORDS: Record<Status, string> = {
+  working: "Working",
+  blocked: "Waiting for you",
+  done: "Done",
+  idle: "Idle",
+};
 const BLOCKED_HINT = "Answer in the terminal.";
 const SHELL_FILES_HINT = "Shell mode sends a command; delete the ! to send files";
 const LOCATION_UNKNOWN = "it is not known whether the terminal runs on this computer";
@@ -192,10 +197,14 @@ const CUT_LINE = ["ctrl+e", "ctrl+u"];
 export const PROMPT_POLL_READS = 10;
 export const PROMPT_POLL_MS = 100;
 const PASTE_BACK = ["ctrl+y"];
-const CANNOT_APPEND = "The terminal's prompt now holds text that a message added to it would change. Send or clear it there.";
-const NOT_RESTORED = "The terminal's prompt did not come back as it was after the keys were sent, and the message was not sent. Check what it holds in the terminal.";
-const NOT_MOVED = "The terminal's prompt did not change after its line was cut, so the message was not sent. If a line is missing there, Ctrl+Y in the terminal puts it back.";
-const PROMPT_UNREAD = "The terminal's prompt could not be read after its line was cut, so the message was not sent. If a line is missing there, Ctrl+Y in the terminal puts it back.";
+const CANNOT_APPEND =
+  "The terminal's prompt now holds text that a message added to it would change. Send or clear it there.";
+const NOT_RESTORED =
+  "The terminal's prompt did not come back as it was after the keys were sent, and the message was not sent. Check what it holds in the terminal.";
+const NOT_MOVED =
+  "The terminal's prompt did not change after its line was cut, so the message was not sent. If a line is missing there, Ctrl+Y in the terminal puts it back.";
+const PROMPT_UNREAD =
+  "The terminal's prompt could not be read after its line was cut, so the message was not sent. If a line is missing there, Ctrl+Y in the terminal puts it back.";
 
 /**
  * What the card says of the draft the terminal's prompt holds; the draft is quoted on one line, cut when long. A draft
@@ -208,7 +217,9 @@ function heldNotice(held: Draft | undefined, queued: boolean): HeldNotice | unde
   const quoted = line.length > HELD_QUOTE_MAX ? `${line.slice(0, HELD_QUOTE_MAX - 1).trimEnd()}…` : line;
   const lead = `${queued ? "A queued message waits: the" : "The"} terminal's prompt has unsent text: “${quoted}”. Send or clear it there`;
   const message = queued ? `${lead} and it goes out` : lead;
-  return held.appendable ? { message: `${message}, or`, action: HELD_ACTION } : { message: `${message}.`, action: undefined };
+  return held.appendable
+    ? { message: `${message}, or`, action: HELD_ACTION }
+    : { message: `${message}.`, action: undefined };
 }
 
 /** Where the files of one send can be read by the agent, or why they cannot. */
@@ -247,7 +258,8 @@ const hasText = (draft: string): boolean => draft.trim() !== "";
 export const SHELL_MARK = "!";
 
 /** The command a shell-mode draft holds, the mark taken off; the draft itself otherwise. */
-const commandOf = (entry: { draft: string; shell: boolean }): string => (entry.shell ? entry.draft.slice(SHELL_MARK.length) : entry.draft);
+const commandOf = (entry: { draft: string; shell: boolean }): string =>
+  entry.shell ? entry.draft.slice(SHELL_MARK.length) : entry.draft;
 
 /** Whether the card shows Stop: the agent works and there is nothing to send. */
 function showsStop(status: Status | undefined, filled: boolean): boolean {
@@ -311,7 +323,8 @@ export class SharedComposer {
    */
   async watch(observed: Iterable<readonly [string, Status | undefined]>): Promise<void> {
     const looks: Promise<void>[] = [];
-    for (const [terminal, status] of observed) looks.push(this.composer.observe(terminal, status, this.shownFor(terminal)));
+    for (const [terminal, status] of observed)
+      looks.push(this.composer.observe(terminal, status, this.shownFor(terminal)));
     await Promise.all(looks);
   }
 
@@ -321,6 +334,7 @@ export class SharedComposer {
   }
 
   private changed(): void {
+    // oxlint-disable-next-line unicorn/no-useless-spread -- a view that changes may subscribe or unsubscribe, so the loop walks a snapshot
     for (const view of [...this.views]) view.changed();
   }
 }
@@ -445,7 +459,13 @@ export class Composer {
       held: heldNotice(entry.held, entry.heldFor !== undefined),
       mode: entry.mode,
       switchable: status === "working" && !entry.shell,
-      queued: this.queue.list(terminal).map(({ id, text, files }) => ({ id, text, files: files.map(file => file.name), state: this.stateOf(terminal, id), issued: this.issuedFor(terminal, id) })),
+      queued: this.queue.list(terminal).map(({ id, text, files }) => ({
+        id,
+        text,
+        files: files.map((file) => file.name),
+        state: this.stateOf(terminal, id),
+        issued: this.issuedFor(terminal, id),
+      })),
     };
   }
 
@@ -702,7 +722,14 @@ export class Composer {
    * One press of the card: Stop, queueing the draft, or sending it. `other` says the person asked for the action the
    * switch does not name (Cmd/Ctrl+Enter).
    */
-  private async pressWith(terminal: string, status: Status | undefined, shellPrefix: string, shown: Shown | undefined, policy: PromptPolicy, other: boolean): Promise<void> {
+  private async pressWith(
+    terminal: string,
+    status: Status | undefined,
+    shellPrefix: string,
+    shown: Shown | undefined,
+    policy: PromptPolicy,
+    other: boolean,
+  ): Promise<void> {
     const card = this.card(terminal, status);
     if (!card.enabled) return;
     const entry = this.entry(terminal);
@@ -710,7 +737,11 @@ export class Composer {
       this.queueDraft(terminal, entry);
       return;
     }
-    await this.inFlightWith(terminal, entry, () => card.button === "stop" ? this.stopTurn(terminal) : this.sendDraft(terminal, entry, card.shell ? shellPrefix : undefined, shown, policy));
+    await this.inFlightWith(terminal, entry, () =>
+      card.button === "stop"
+        ? this.stopTurn(terminal)
+        : this.sendDraft(terminal, entry, card.shell ? shellPrefix : undefined, shown, policy),
+    );
   }
 
   /**
@@ -788,7 +819,8 @@ export class Composer {
    */
   private takeQueued(terminal: string, entry: Entry, id: number): QueuedMessage | undefined {
     const flight = this.inFlight.get(terminal);
-    if (flight?.queued?.id === id && this.stateOf(terminal, id) === "sending" && flight.issuedAt !== undefined) return undefined;
+    if (flight?.queued?.id === id && this.stateOf(terminal, id) === "sending" && flight.issuedAt !== undefined)
+      return undefined;
     const message = this.queue.take(terminal, id);
     if (message !== undefined) {
       this.unconfirmed.delete(id);
@@ -805,7 +837,9 @@ export class Composer {
 
   /** Whether the message is still in the terminal's queue with the text it had. */
   private stillQueued(terminal: string, message: QueuedMessage): boolean {
-    return this.queue.list(terminal).some(candidate => candidate.id === message.id && candidate.text === message.text);
+    return this.queue
+      .list(terminal)
+      .some((candidate) => candidate.id === message.id && candidate.text === message.text);
   }
 
   /** Takes the notice about a queued message's held send off the card. */
@@ -816,9 +850,15 @@ export class Composer {
   }
 
   /** Sends one queued message, which stays in the queue until its send landed; does nothing while the agent is blocked or a send is in flight. */
-  private async sendQueued(terminal: string, id: number, status: Status | undefined, shown: Shown | undefined, policy: PromptPolicy): Promise<void> {
+  private async sendQueued(
+    terminal: string,
+    id: number,
+    status: Status | undefined,
+    shown: Shown | undefined,
+    policy: PromptPolicy,
+  ): Promise<void> {
     if (status === "blocked" || this.inFlight.has(terminal)) return;
-    const message = this.queue.list(terminal).find(candidate => candidate.id === id);
+    const message = this.queue.list(terminal).find((candidate) => candidate.id === id);
     if (message === undefined) return;
     this.dropHeldNotice(this.entry(terminal), id);
     await this.dispatchQueued(terminal, message, shown, policy);
@@ -832,7 +872,12 @@ export class Composer {
    * the card says that it is not known whether it landed, and it is not sent again by itself. A message removed or
    * edited before `hc send` was issued is not sent, and an answer that comes for one removed later changes nothing.
    */
-  private async dispatchQueued(terminal: string, message: QueuedMessage, shown: Shown | undefined, policy: PromptPolicy): Promise<void> {
+  private async dispatchQueued(
+    terminal: string,
+    message: QueuedMessage,
+    shown: Shown | undefined,
+    policy: PromptPolicy,
+  ): Promise<void> {
     const entry = this.entry(terminal);
     this.unconfirmed.delete(message.id);
     const flight: Flight = { queued: message, issuedAt: undefined };
@@ -854,7 +899,7 @@ export class Composer {
 
   /** Records how the send of a queued message ended: it leaves the queue when it landed, and is otherwise listed as it stands. */
   private settleQueued(terminal: string, entry: Entry, message: QueuedMessage, outcome: Outcome, flight: Flight): void {
-    const listed = this.queue.list(terminal).some(candidate => candidate.id === message.id);
+    const listed = this.queue.list(terminal).some((candidate) => candidate.id === message.id);
     if (outcome.kind === "sent" || !listed) {
       this.queue.take(terminal, message.id);
       this.unconfirmed.delete(message.id);
@@ -901,7 +946,13 @@ export class Composer {
    * Sends the card's draft and files, and on success clears what went. Why it failed; undefined when it worked or when
    * the prompt held text, which the entry then records.
    */
-  private async sendDraft(terminal: string, entry: Entry, shellPrefix: string | undefined, shown: Shown | undefined, policy: PromptPolicy): Promise<string | undefined> {
+  private async sendDraft(
+    terminal: string,
+    entry: Entry,
+    shellPrefix: string | undefined,
+    shown: Shown | undefined,
+    policy: PromptPolicy,
+  ): Promise<string | undefined> {
     const draft = entry.draft;
     const outgoing = { text: shellPrefix === undefined ? draft : commandOf(entry), files: entry.chips };
     const outcome = await this.send(terminal, entry, outgoing, shellPrefix, shown, policy);
@@ -909,7 +960,7 @@ export class Composer {
     if (outcome.kind === "failed") return outcome.reason;
     if (outcome.kind === "sent") {
       if (entry.draft === draft) entry.draft = "";
-      entry.chips = entry.chips.filter(chip => !outgoing.files.includes(chip));
+      entry.chips = entry.chips.filter((chip) => !outgoing.files.includes(chip));
       entry.shell = entry.draft.startsWith(SHELL_MARK);
     }
     return undefined;
@@ -928,7 +979,14 @@ export class Composer {
    * @returns {Promise<Outcome>} That it went out, that the prompt held text, or why a step failed; a step that threw
    *   (a reader of the prompt, say) is a failure that sent nothing, and never rejects.
    */
-  private async send(terminal: string, entry: Entry, outgoing: Outgoing, shellPrefix: string | undefined, shown: Shown | undefined, policy: PromptPolicy): Promise<Outcome> {
+  private async send(
+    terminal: string,
+    entry: Entry,
+    outgoing: Outgoing,
+    shellPrefix: string | undefined,
+    shown: Shown | undefined,
+    policy: PromptPolicy,
+  ): Promise<Outcome> {
     const { text, files } = outgoing;
     let pending: number | undefined;
     try {
@@ -963,7 +1021,13 @@ export class Composer {
   }
 
   /** Copies the files where the agent can read them, then sends the message; why that failed, or undefined when it worked. */
-  private async deliver(terminal: string, sent: string, files: readonly Attachment[], shellPrefix: string | undefined, policy: PromptPolicy): Promise<string | undefined> {
+  private async deliver(
+    terminal: string,
+    sent: string,
+    files: readonly Attachment[],
+    shellPrefix: string | undefined,
+    policy: PromptPolicy,
+  ): Promise<string | undefined> {
     const landed = await this.landed(terminal, files);
     if ("failure" in landed) return landed.failure;
     const message = messageOf(sent, landed.paths);
@@ -991,17 +1055,22 @@ export class Composer {
     if (!before.appendable) return CANNOT_APPEND;
     const cut = await this.run(["keys", terminal, ...CUT_LINE]);
     if (cut !== undefined) return cut;
-    const changed = await this.watch(terminal, read, box => box !== before.box);
+    const changed = await this.watch(terminal, read, (box) => box !== before.box);
     if (changed === "unread") return PROMPT_UNREAD;
     if (changed === "unseen") return before.mayBeSuggestion ? this.sendLine(terminal, message) : NOT_MOVED;
     return this.pasteBack(terminal, read, before.box, message);
   }
 
   /** Pastes the deleted line back and sends the message after it once the box was seen as it was before the cut; why it did not, or undefined once sent. */
-  private async pasteBack(terminal: string, read: ReadPrompt, box: string, message: string): Promise<string | undefined> {
+  private async pasteBack(
+    terminal: string,
+    read: ReadPrompt,
+    box: string,
+    message: string,
+  ): Promise<string | undefined> {
     const pasted = await this.run(["keys", terminal, ...PASTE_BACK]);
     if (pasted !== undefined) return pasted;
-    const restored = await this.watch(terminal, read, now => now === box);
+    const restored = await this.watch(terminal, read, (now) => now === box);
     if (restored === "unread") return PROMPT_UNREAD;
     if (restored === "unseen") return NOT_RESTORED;
     return this.sendLine(terminal, `\n${message}`);
@@ -1012,10 +1081,14 @@ export class Composer {
    * satisfies `wanted`: "seen" when one did, "unseen" when the reads that could be told showed a box that did not and
    * the last read could be told, "unread" when the bound ends on a read that could not be read or told. A read that cannot be told is one of the bound's reads, never a change and never an extra read.
    */
-  private async watch(terminal: string, read: ReadPrompt, wanted: (box: string) => boolean): Promise<"seen" | "unseen" | "unread"> {
+  private async watch(
+    terminal: string,
+    read: ReadPrompt,
+    wanted: (box: string) => boolean,
+  ): Promise<"seen" | "unseen" | "unread"> {
     let lastTold = true;
     for (let reads = 0; reads < PROMPT_POLL_READS; reads += 1) {
-      await new Promise<void>(resolve => this.deps.after(PROMPT_POLL_MS, resolve));
+      await new Promise<void>((resolve) => this.deps.after(PROMPT_POLL_MS, resolve));
       const reading = await this.reading(terminal, read);
       lastTold = reading.kind !== "unknown";
       if (reading.kind !== "unknown" && wanted(reading.box)) return "seen";
@@ -1024,7 +1097,11 @@ export class Composer {
   }
 
   /** What reads the terminal's prompt before this send: only a message that is not a shell command, under the `check` policy, and only where the program has a reader. */
-  private readerToCheck(terminal: string, shellPrefix: string | undefined, policy: PromptPolicy): ReadPrompt | undefined {
+  private readerToCheck(
+    terminal: string,
+    shellPrefix: string | undefined,
+    policy: PromptPolicy,
+  ): ReadPrompt | undefined {
     return shellPrefix === undefined && policy === "check" ? this.deps.promptReader(terminal) : undefined;
   }
 
@@ -1032,10 +1109,18 @@ export class Composer {
    * Keeps a message that is not a shell command as pending, so the chat shows it at once; undefined for a shell command.
    * A message sent over a draft is marked so, as the transcript will hold it after the draft.
    */
-  private keepPending(terminal: string, sent: { text: string; files: readonly Attachment[]; shellPrefix: string | undefined; policy: PromptPolicy }, shown: Shown | undefined): number | undefined {
+  private keepPending(
+    terminal: string,
+    sent: { text: string; files: readonly Attachment[]; shellPrefix: string | undefined; policy: PromptPolicy },
+    shown: Shown | undefined,
+  ): number | undefined {
     if (sent.shellPrefix !== undefined || shown === undefined) return undefined;
-    const files = sent.files.map(file => file.name);
-    return this.awaiting.record(terminal, { text: sent.text.trimEnd(), files, at: this.deps.now(), overDraft: sent.policy === "send-over" }, shown);
+    const files = sent.files.map((file) => file.name);
+    return this.awaiting.record(
+      terminal,
+      { text: sent.text.trimEnd(), files, at: this.deps.now(), overDraft: sent.policy === "send-over" },
+      shown,
+    );
   }
 
   /** Reads the terminal's prompt; true when it holds text, which the entry then records for the card to show. */
@@ -1064,7 +1149,7 @@ export class Composer {
     if (files.length === 0) return { paths: [] };
     const local = this.deps.isLocal(terminal);
     if (local === undefined) return { failure: LOCATION_UNKNOWN };
-    if (local) return { paths: files.map(file => file.path) };
+    if (local) return { paths: files.map((file) => file.path) };
     const paths: string[] = [];
     for (const file of files) {
       const copy = await this.copy(terminal, file);
@@ -1077,7 +1162,9 @@ export class Composer {
   /** Copies one file beside the terminal with `hc put`; the path it landed at, or why that failed. */
   private async copy(terminal: string, file: Attachment): Promise<{ path: string } | { failure: string }> {
     const asked = await this.ask(["put", "--json", terminal, file.path]);
-    const cannot = (reason: string): { failure: string } => ({ failure: `${file.name} could not be copied to the terminal's machine: ${reason}` });
+    const cannot = (reason: string): { failure: string } => ({
+      failure: `${file.name} could not be copied to the terminal's machine: ${reason}`,
+    });
     if ("failure" in asked) return cannot(asked.failure);
     if (asked.answer.code !== 0) return cannot(reasonOf(asked.answer));
     const path = landedPath(asked.answer.stdout);

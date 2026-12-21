@@ -12,7 +12,10 @@ export const STATUS_ARGS = ["status", "--porcelain=v1", "-z", "--no-renames", "-
 export function numstatArgs(hasHead: boolean): string[][] {
   return hasHead
     ? [["diff", "HEAD", "--numstat", "-z", "--no-renames"]]
-    : [["diff", "--cached", "--numstat", "-z", "--no-renames"], ["diff", "--numstat", "-z", "--no-renames"]];
+    : [
+        ["diff", "--cached", "--numstat", "-z", "--no-renames"],
+        ["diff", "--numstat", "-z", "--no-renames"],
+      ];
 }
 
 /** The commands a commit runs: one commit of the index with the message. */
@@ -31,7 +34,8 @@ export function addStats(stats: Record<string, Stat>, numstat: string): void {
   for (const entry of numstat.split("\0")) {
     const [a, d, ...parts] = entry.split("\t");
     if (!parts.length) continue;
-    const path = parts.join("\t"), old = stats[path] ?? { add: 0, del: 0 };
+    const path = parts.join("\t"),
+      old = stats[path] ?? { add: 0, del: 0 };
     stats[path] = { add: old.add + (Number(a) || 0), del: old.del + (Number(d) || 0), binary: a === "-" };
   }
 }
@@ -40,7 +44,10 @@ const entriesOf = (statusText: string): string[] => statusText.split("\0").filte
 
 /** The paths of the untracked entries among the first `limit` entries of a status listing. */
 export function untrackedPaths(statusText: string, limit: number): string[] {
-  return entriesOf(statusText).slice(0, limit).filter(entry => entry.startsWith("??")).map(entry => entry.slice(3));
+  return entriesOf(statusText)
+    .slice(0, limit)
+    .filter((entry) => entry.startsWith("??"))
+    .map((entry) => entry.slice(3));
 }
 
 /**
@@ -55,7 +62,8 @@ export function changeList(
 ): { files: FileChange[]; limited: boolean } {
   const all = entriesOf(statusText);
   const files = all.slice(0, limit).map((entry): FileChange => {
-    const xy = entry.slice(0, 2), path = entry.slice(3);
+    const xy = entry.slice(0, 2),
+      path = entry.slice(3);
     return { path, status: statusLetter(xy, xy === "??"), ...(stats[path] ?? { add: adds[path] ?? 0, del: 0 }) };
   });
   return { files, limited: all.length > limit };
@@ -68,7 +76,13 @@ export const STAGED_NUMSTAT_ARGS = ["diff", "--cached", "--numstat", "-z", "--no
 export const WORKTREE_NUMSTAT_ARGS = ["diff", "--numstat", "-z", "--no-renames"];
 
 /** The status listing split in three groups, whether more entries existed than were read, and whether any entry (listed or not) is conflicted. */
-export type SplitChanges = { staged: FileChange[]; changes: FileChange[]; conflicts: FileChange[]; limited: boolean; conflicted: boolean };
+export type SplitChanges = {
+  staged: FileChange[];
+  changes: FileChange[];
+  conflicts: FileChange[];
+  limited: boolean;
+  conflicted: boolean;
+};
 type Group = "staged" | "changes" | "conflicts";
 
 const isConflict = (xy: string): boolean => xy.includes("U") || xy === "AA" || xy === "DD";
@@ -101,11 +115,23 @@ export function splitChanges(
   limit: number,
 ): SplitChanges {
   const all = entriesOf(statusText);
-  const split: SplitChanges = { staged: [], changes: [], conflicts: [], limited: all.length > limit, conflicted: all.some(entry => isConflict(entry.slice(0, 2))) };
+  const split: SplitChanges = {
+    staged: [],
+    changes: [],
+    conflicts: [],
+    limited: all.length > limit,
+    conflicted: all.some((entry) => isConflict(entry.slice(0, 2))),
+  };
   for (const entry of all.slice(0, limit)) {
-    const xy = entry.slice(0, 2), path = entry.slice(3);
-    const counts = { staged: stagedStats[path], changes: worktreeStats[path] ?? (xy === "??" ? { add: adds[path] ?? 0, del: 0 } : undefined), conflicts: worktreeStats[path] };
-    for (const [group, status] of placements(xy)) split[group].push({ path, status, ...(counts[group] ?? { add: 0, del: 0 }) });
+    const xy = entry.slice(0, 2),
+      path = entry.slice(3);
+    const counts = {
+      staged: stagedStats[path],
+      changes: worktreeStats[path] ?? (xy === "??" ? { add: adds[path] ?? 0, del: 0 } : undefined),
+      conflicts: worktreeStats[path],
+    };
+    for (const [group, status] of placements(xy))
+      split[group].push({ path, status, ...(counts[group] ?? { add: 0, del: 0 }) });
   }
   return split;
 }
@@ -136,6 +162,14 @@ export function chunkPaths(paths: readonly string[]): string[][] {
 }
 
 /** What the empty list says: the error first, then loading, then no changes in a folder, else no folder. */
-export function emptyMessage({ error, loading, root }: { error: string | null; loading: boolean; root: string | null }): string {
+export function emptyMessage({
+  error,
+  loading,
+  root,
+}: {
+  error: string | null;
+  loading: boolean;
+  root: string | null;
+}): string {
   return error || (loading ? "Loading changes…" : root !== null ? "No uncommitted changes" : "No folder");
 }

@@ -4,7 +4,21 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { STASH_CHANGED, STASH_LIST_ARGS, parseStashes, stashApplyArgs, stashApplyNoIndexArgs, stashDropArgs, stashFilesArgs, stashPopArgs, stashPopNoIndexArgs, stashPushArgs, stashRevArgs, indexRefused, sameStash } from "../../src/list/stashes.ts";
+import {
+  STASH_CHANGED,
+  STASH_LIST_ARGS,
+  parseStashes,
+  stashApplyArgs,
+  stashApplyNoIndexArgs,
+  stashDropArgs,
+  stashFilesArgs,
+  stashPopArgs,
+  stashPopNoIndexArgs,
+  stashPushArgs,
+  stashRevArgs,
+  indexRefused,
+  sameStash,
+} from "../../src/list/stashes.ts";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const OTHER = "89abcdef0123456789abcdef0123456789abcdef";
@@ -15,19 +29,28 @@ function withRepo(body: (git: (...args: string[]) => string, dir: string) => voi
   const base = realpathSync(mkdtempSync(join(tmpdir(), "stash-")));
   const env = { ...process.env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0", HOME: base, GIT_CONFIG_NOSYSTEM: "1" };
   const dir = join(base, "repo");
-  const git = (...args: string[]): string => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8", stdio: "pipe", env });
+  const git = (...args: string[]): string =>
+    execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+      encoding: "utf8",
+      stdio: "pipe",
+      env,
+    });
   try {
     execFileSync("git", ["init", "-q", "-b", "main", dir], { env, stdio: "pipe" });
     writeFileSync(join(dir, "a.txt"), "0\n");
     git("add", "a.txt");
     git("commit", "-q", "-m", "root");
     body(git, dir);
-  } finally { rmSync(base, { recursive: true, force: true }); }
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
 }
 
 describe("stash list parser", () => {
   it("reads two stashes in order", () => {
-    const text = record("stash@{0}", SHA, "On main: second", "2 minutes ago") + record("stash@{1}", OTHER, "On main: first", "3 days ago");
+    const text =
+      record("stash@{0}", SHA, "On main: second", "2 minutes ago") +
+      record("stash@{1}", OTHER, "On main: first", "3 days ago");
     assert.deepEqual(parseStashes(text), [
       { ref: "stash@{0}", sha: SHA, message: "On main: second", age: "2 minutes ago" },
       { ref: "stash@{1}", sha: OTHER, message: "On main: first", age: "3 days ago" },
@@ -49,8 +72,16 @@ describe("stash list parser", () => {
   });
 
   it("skips a malformed record and keeps the others", () => {
-    const text = record("stash@{0}", SHA, "ok", "now") + record("garbage") + record("stash@{x}", SHA, "bad ref", "now") + record("stash@{2}", "nothex", "bad sha", "now") + record("stash@{3}", OTHER, "ok too", "1 day ago");
-    assert.deepEqual(parseStashes(text).map(s => s.ref), ["stash@{0}", "stash@{3}"]);
+    const text =
+      record("stash@{0}", SHA, "ok", "now") +
+      record("garbage") +
+      record("stash@{x}", SHA, "bad ref", "now") +
+      record("stash@{2}", "nothex", "bad sha", "now") +
+      record("stash@{3}", OTHER, "ok too", "1 day ago");
+    assert.deepEqual(
+      parseStashes(text).map((s) => s.ref),
+      ["stash@{0}", "stash@{3}"],
+    );
   });
 
   it("reads real git: two pushes give two entries, newest first", () => {
@@ -60,8 +91,17 @@ describe("stash list parser", () => {
       writeFileSync(join(dir, "a.txt"), "2\n");
       git("stash", "push", "-m", "second: ação");
       const list = parseStashes(git(...STASH_LIST_ARGS));
-      assert.deepEqual(list.map(s => [s.ref, s.message]), [["stash@{0}", "On main: second: ação"], ["stash@{1}", "On main: first one"]]);
-      assert.deepEqual(list.map(s => s.sha), [git("rev-parse", "stash@{0}").trim(), git("rev-parse", "stash@{1}").trim()]);
+      assert.deepEqual(
+        list.map((s) => [s.ref, s.message]),
+        [
+          ["stash@{0}", "On main: second: ação"],
+          ["stash@{1}", "On main: first one"],
+        ],
+      );
+      assert.deepEqual(
+        list.map((s) => s.sha),
+        [git("rev-parse", "stash@{0}").trim(), git("rev-parse", "stash@{1}").trim()],
+      );
     });
   });
 });
@@ -114,7 +154,12 @@ describe("stash actions", () => {
       git(...stashPushArgs("with untracked"));
       assert.equal(existsSync(join(dir, "new.txt")), false);
       const [s] = parseStashes(git(...STASH_LIST_ARGS));
-      assert.deepEqual(git(...stashFilesArgs(s!.sha)).split("\n").filter(Boolean), ["new.txt"]);
+      assert.deepEqual(
+        git(...stashFilesArgs(s!.sha))
+          .split("\n")
+          .filter(Boolean),
+        ["new.txt"],
+      );
       git(...stashPopArgs(s!.ref));
       assert.equal(readFileSync(join(dir, "new.txt"), "utf8"), "hello\n");
       assert.equal(git(...STASH_LIST_ARGS), "");
@@ -139,7 +184,10 @@ describe("stash actions", () => {
 describe("stash restore without the index", () => {
   it("recognises git's refusal to restore the staged state", () => {
     assert.equal(indexRefused("error: conflicts in index. Try without --index.\n"), true);
-    assert.equal(indexRefused("error: Your local changes to the following files would be overwritten by merge:\n\ta.txt"), false);
+    assert.equal(
+      indexRefused("error: Your local changes to the following files would be overwritten by merge:\n\ta.txt"),
+      false,
+    );
     assert.equal(indexRefused(""), false);
   });
 
@@ -161,12 +209,19 @@ describe("stash restore without the index", () => {
       git("commit", "-q", "-m", "other b");
       const [s] = parseStashes(git(...STASH_LIST_ARGS));
       let refusal = "";
-      try { git(...stashApplyArgs(s!.sha)); } catch (e) { refusal = String((e as { stderr?: unknown }).stderr ?? e); }
+      try {
+        git(...stashApplyArgs(s!.sha));
+      } catch (e) {
+        refusal = String((e as { stderr?: unknown }).stderr ?? e);
+      }
       assert.equal(indexRefused(refusal), true);
-      try { git(...stashApplyNoIndexArgs(s!.sha)); } catch { /* a conflict exits non-zero and still leaves its markers */ }
+      try {
+        git(...stashApplyNoIndexArgs(s!.sha));
+      } catch {
+        /* a conflict exits non-zero and still leaves its markers */
+      }
       assert.match(readFileSync(join(dir, "b.txt"), "utf8"), /<<<<<<<|^1$/m);
       assert.equal(parseStashes(git(...STASH_LIST_ARGS)).length, 1);
     });
   });
 });
-

@@ -34,7 +34,13 @@ export function artifactsFolder() {
 export function helperInfo() {
   const path = join(artifactsFolder(), "reader-helper");
   const bytes = readFileSync(path);
-  return { version: HELPER_VERSION, path, bytes, sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length };
+  return {
+    version: HELPER_VERSION,
+    path,
+    bytes,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    size: bytes.length,
+  };
 }
 
 /** Where the binary lives on a machine, below its `$HOME`, in a folder that names its version and hash. */
@@ -203,7 +209,7 @@ export async function bindSession({ exec, put, on, pid, root }) {
 export async function readImage({ exec, put, on, root, path, start, end }) {
   const run = await createRunner({ exec, put, on });
   const chunks = [];
-  for (let at = start; at < end; ) {
+  for (let at = start; at < end;) {
     const { stdout } = await run(["image", root, path, String(at), String(end)], { timeout: 120 });
     if (stdout.length === 0) throw new Error("the helper returned no bytes for a non-empty range");
     chunks.push(stdout);

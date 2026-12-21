@@ -105,7 +105,9 @@ export default class EffectProbe extends View {
   async settle(cx: AsyncContext, step: () => Promise<Answer>): Promise<Answer> {
     const result = await attempt(() => Promise.race([step(), cx.sleep(STEP_LIMIT_MS).then(() => NO_ANSWER)]));
     if (!result.ok) return { ok: false, summary: `error: ${result.error}` };
-    return result.value === NO_ANSWER ? { ok: false, summary: `no answer in ${STEP_LIMIT_MS} ms` } : (result.value as Answer);
+    return result.value === NO_ANSWER
+      ? { ok: false, summary: `no answer in ${STEP_LIMIT_MS} ms` }
+      : (result.value as Answer);
   }
 
   /** Runs an effect to its value, on Effect's own clock or on the given one. */
@@ -147,7 +149,8 @@ export default class EffectProbe extends View {
       return { ok: true, summary: `completed after ${measured} ms`, measuredMs: measured };
     };
     const own = await this.settle(cx, () => timed(undefined));
-    if (own.ok) return { record: { ...own, summary: `Effect's own clock: ${own.summary}`, clock: "default" }, clock: "default" };
+    if (own.ok)
+      return { record: { ...own, summary: `Effect's own clock: ${own.summary}`, clock: "default" }, clock: "default" };
     const viaMod = await this.settle(cx, () => timed(this.modClock(cx)));
     const clock = viaMod.ok ? "mod" : "none";
     const summary = `Effect's own clock: ${own.summary}; a clock backed by cx.sleep: ${viaMod.summary}`;
@@ -158,20 +161,36 @@ export default class EffectProbe extends View {
     const attempts: number[] = [];
     const flaky = Effect.suspend(() => {
       attempts.push(Date.now());
-      return attempts.length <= RETRY_FAILURES ? Effect.fail(`failure ${attempts.length}`) : Effect.succeed(attempts.length);
+      return attempts.length <= RETRY_FAILURES
+        ? Effect.fail(`failure ${attempts.length}`)
+        : Effect.succeed(attempts.length);
     });
-    const program = Effect.retry(flaky, { schedule: Schedule.exponential(`${RETRY_BASE_MS} millis`), times: RETRY_FAILURES });
+    const program = Effect.retry(flaky, {
+      schedule: Schedule.exponential(`${RETRY_BASE_MS} millis`),
+      times: RETRY_FAILURES,
+    });
     const outcome = await this.runExit(program, clock);
     const gaps = attempts.slice(1).map((at, index) => at - (attempts[index] ?? at));
     const ok = Exit.isSuccess(outcome) && attempts.length === RETRY_FAILURES + 1;
-    return { ok, summary: `${attempts.length} tries, gaps ${gaps.join(", ")} ms (schedule exponential ${RETRY_BASE_MS} ms), ${Exit.isSuccess(outcome) ? "succeeded" : `failed: ${Cause.pretty(outcome.cause)}`}`, tries: attempts.length, gaps };
+    return {
+      ok,
+      summary: `${attempts.length} tries, gaps ${gaps.join(", ")} ms (schedule exponential ${RETRY_BASE_MS} ms), ${Exit.isSuccess(outcome) ? "succeeded" : `failed: ${Cause.pretty(outcome.cause)}`}`,
+      tries: attempts.length,
+      gaps,
+    };
   }
 
   async interruptAnswer(clock: Clock.Clock | undefined): Promise<Answer> {
     let finalizedAt: number | null = null;
     let interruptedAt = 0;
     const program = Effect.gen(function* () {
-      const sleeper = Effect.sleep(`${LONG_SLEEP_MS} millis`).pipe(Effect.ensuring(Effect.sync(() => { finalizedAt = Date.now(); })));
+      const sleeper = Effect.sleep(`${LONG_SLEEP_MS} millis`).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            finalizedAt = Date.now();
+          }),
+        ),
+      );
       const fiber = yield* Effect.forkChild(sleeper);
       yield* Effect.sleep(`${INTERRUPT_AFTER_MS} millis`);
       interruptedAt = Date.now();
@@ -182,54 +201,96 @@ export default class EffectProbe extends View {
     const tookMs = Date.now() - interruptedAt;
     const stopped = Exit.isFailure(outcome) && Exit.hasInterrupts(outcome);
     const finalized = finalizedAt !== null;
-    return { ok: stopped && finalized && tookMs < LONG_SLEEP_MS, summary: `the fiber ${stopped ? "stopped, interrupted" : "did not end as interrupted"}, its finalizer ${finalized ? "ran" : "did not run"}, ${tookMs} ms from the interrupt to its end`, stopped, finalized, tookMs };
+    return {
+      ok: stopped && finalized && tookMs < LONG_SLEEP_MS,
+      summary: `the fiber ${stopped ? "stopped, interrupted" : "did not end as interrupted"}, its finalizer ${finalized ? "ran" : "did not run"}, ${tookMs} ms from the interrupt to its end`,
+      stopped,
+      finalized,
+      tookMs,
+    };
   }
 
   async semaphoreAnswer(clock: Clock.Clock | undefined): Promise<Answer> {
     const spans: { start: number; end: number }[] = [];
     const program = Effect.gen(function* () {
       const semaphore = yield* Semaphore.make(1);
-      const task = semaphore.withPermits(1)(Effect.gen(function* () {
-        const start = Date.now();
-        yield* Effect.sleep(`${TASK_MS} millis`);
-        spans.push({ start, end: Date.now() });
-      }));
-      yield* Effect.all(Array.from({ length: TASKS }, () => task), { concurrency: "unbounded" });
+      const task = semaphore.withPermits(1)(
+        Effect.gen(function* () {
+          const start = Date.now();
+          yield* Effect.sleep(`${TASK_MS} millis`);
+          spans.push({ start, end: Date.now() });
+        }),
+      );
+      yield* Effect.all(
+        Array.from({ length: TASKS }, () => task),
+        { concurrency: "unbounded" },
+      );
     });
     const begun = Date.now();
     await this.run(program, clock);
     const ordered = [...spans].sort((a, b) => a.start - b.start);
     const overlap = ordered.some((span, index) => index > 0 && span.start < (ordered[index - 1]?.end ?? 0));
     const times = ordered.map((span) => `${span.start - begun}-${span.end - begun}`).join(", ");
-    return { ok: !overlap && spans.length === TASKS, summary: `${spans.length} tasks ${overlap ? "overlapped" : "never overlapped"}; start-end ms after the first start: ${times}`, spans: ordered.map((span) => ({ startMs: span.start - begun, endMs: span.end - begun })) };
+    return {
+      ok: !overlap && spans.length === TASKS,
+      summary: `${spans.length} tasks ${overlap ? "overlapped" : "never overlapped"}; start-end ms after the first start: ${times}`,
+      spans: ordered.map((span) => ({ startMs: span.start - begun, endMs: span.end - begun })),
+    };
   }
 
   async schemaAnswer(): Promise<Answer> {
-    const Line = Schema.Struct({ type: Schema.String, message: Schema.Struct({ role: Schema.String, content: Schema.String }) });
+    const Line = Schema.Struct({
+      type: Schema.String,
+      message: Schema.Struct({ role: Schema.String, content: Schema.String }),
+    });
     const decode = Schema.decodeUnknownEffect(Line);
     const attemptLine = async (text: string) => {
       const exit = await Effect.runPromiseExit(decode(JSON.parse(text)));
-      return Exit.isSuccess(exit) ? { decoded: true as const, value: exit.value } : { decoded: false as const, error: Cause.pretty(exit.cause) };
+      return Exit.isSuccess(exit)
+        ? { decoded: true as const, value: exit.value }
+        : { decoded: false as const, error: Cause.pretty(exit.cause) };
     };
     const good = await attemptLine(TRANSCRIPT_LINE);
     const bad = await attemptLine(LINE_WITHOUT_MESSAGE);
     const keyed = this.keysAnswer();
     const ok = good.decoded && !bad.decoded && keyed.every((each) => each.decoded);
-    const keyedText = keyed.map((each) => `${each.what} ${each.decoded ? "decoded" : `failed: ${each.error}`}`).join("; ");
-    return { ok, summary: `a full line ${good.decoded ? `decoded to ${JSON.stringify(good.value)}` : `failed: ${good.error}`}; a line missing message ${bad.decoded ? "decoded (it should not)" : `failed with: ${bad.error}`}; keys that built-in prototypes hold: ${keyedText}`, good, bad, keyed };
+    const keyedText = keyed
+      .map((each) => `${each.what} ${each.decoded ? "decoded" : `failed: ${each.error}`}`)
+      .join("; ");
+    return {
+      ok,
+      summary: `a full line ${good.decoded ? `decoded to ${JSON.stringify(good.value)}` : `failed: ${good.error}`}; a line missing message ${bad.decoded ? "decoded (it should not)" : `failed with: ${bad.error}`}; keys that built-in prototypes hold: ${keyedText}`,
+      good,
+      bad,
+      keyed,
+    };
   }
 
   /** Decodes objects whose own keys are names a built-in prototype holds (a tool's input may carry any key). */
   keysAnswer(): { what: string; decoded: boolean; error?: string }[] {
     const cases: { what: string; schema: Schema.Decoder<unknown>; input: unknown }[] = [
-      { what: "a record of strings on {constructor}", schema: Schema.Record(Schema.String, Schema.String), input: JSON.parse('{"constructor":"x"}') },
-      { what: "a record of strings on {toString}", schema: Schema.Record(Schema.String, Schema.String), input: JSON.parse('{"toString":"x"}') },
-      { what: "a struct with a valueOf field on {valueOf}", schema: Schema.Struct({ valueOf: Schema.String }), input: JSON.parse('{"valueOf":"x"}') },
+      {
+        what: "a record of strings on {constructor}",
+        schema: Schema.Record(Schema.String, Schema.String),
+        input: JSON.parse('{"constructor":"x"}'),
+      },
+      {
+        what: "a record of strings on {toString}",
+        schema: Schema.Record(Schema.String, Schema.String),
+        input: JSON.parse('{"toString":"x"}'),
+      },
+      {
+        what: "a struct with a valueOf field on {valueOf}",
+        schema: Schema.Struct({ valueOf: Schema.String }),
+        input: JSON.parse('{"valueOf":"x"}'),
+      },
     ];
     return cases.map(({ what, schema, input }) => {
       try {
         const value = Schema.decodeUnknownSync(schema)(input);
-        return JSON.stringify(value) === JSON.stringify(input) ? { what, decoded: true } : { what, decoded: false, error: `decoded to ${JSON.stringify(value)}` };
+        return JSON.stringify(value) === JSON.stringify(input)
+          ? { what, decoded: true }
+          : { what, decoded: false, error: `decoded to ${JSON.stringify(value)}` };
       } catch (error) {
         return { what, decoded: false, error: messageOf(error) };
       }
@@ -240,14 +301,24 @@ export default class EffectProbe extends View {
     const product = await Effect.runPromise(Effect.map(Effect.succeed(6), (n) => n * 7));
     this.line = `Effect computed 6 x 7 = ${product}`;
     cx.notify();
-    return { ok: this.line === RESULT_TEXT, summary: `the element was given "${this.line}" on a ${RESULT_BACKGROUND} background and asked to redraw; the shot shows it`, text: this.line, background: RESULT_BACKGROUND };
+    return {
+      ok: this.line === RESULT_TEXT,
+      summary: `the element was given "${this.line}" on a ${RESULT_BACKGROUND} background and asked to redraw; the shot shows it`,
+      text: this.line,
+      background: RESULT_BACKGROUND,
+    };
   }
 
   render() {
-    const shown = this.line === null
-      ? div().text_size(14).child("effect result: pending")
-      : div().id("effect-result").text_size(14).p(8).bg(RESULT_BACKGROUND).child(this.line);
-    return v_flex().id("effect-probe").size_full().p(8).gap(8)
+    const shown =
+      this.line === null
+        ? div().text_size(14).child("effect result: pending")
+        : div().id("effect-result").text_size(14).p(8).bg(RESULT_BACKGROUND).child(this.line);
+    return v_flex()
+      .id("effect-probe")
+      .size_full()
+      .p(8)
+      .gap(8)
       .child(div().text_size(11).child(`effect probe ${this.copy}`))
       .child(shown);
   }

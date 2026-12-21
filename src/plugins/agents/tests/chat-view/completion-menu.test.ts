@@ -17,24 +17,38 @@ class FakeClock {
   }
 }
 
-const commandsAnswer = (...names: string[]): CommandsAnswer => ({ kind: "commands", commands: names.map((name): AgentCommand => ({ name, description: `Does ${name}`, argumentHint: "[x]" })) });
+const commandsAnswer = (...names: string[]): CommandsAnswer => ({
+  kind: "commands",
+  commands: names.map((name): AgentCommand => ({ name, description: `Does ${name}`, argumentHint: "[x]" })),
+});
 const filesAnswer = (...paths: string[]): FilesAnswer => ({ kind: "files", paths, cut: false });
 
 const TERMINAL = "t1";
 
 /** A menu with a clock, and the draft typed as the view reports it: the text and the caret, which defaults to its end. */
-const setup = (): { menu: CompletionMenu; clock: FakeClock; type: (draft: string, caret?: number, terminal?: string) => void } => {
+const setup = (): {
+  menu: CompletionMenu;
+  clock: FakeClock;
+  type: (draft: string, caret?: number, terminal?: string) => void;
+} => {
   const clock = new FakeClock();
   const menu = new CompletionMenu(clock);
-  return { menu, clock, type: (draft, caret = draft.length, terminal = TERMINAL) => menu.follow(terminal, draft, caret) };
+  return {
+    menu,
+    clock,
+    type: (draft, caret = draft.length, terminal = TERMINAL) => menu.follow(terminal, draft, caret),
+  };
 };
 
 const rowsOf = (view: MenuView): { kind: "command" | "file"; name: string }[] => {
   assert.equal(view.kind, "rows");
-  return view.kind === "rows" ? view.rows.map(row => ({ kind: row.kind, name: row.kind === "command" ? row.name : row.path })) : [];
+  return view.kind === "rows"
+    ? view.rows.map((row) => ({ kind: row.kind, name: row.kind === "command" ? row.name : row.path }))
+    : [];
 };
-const namesOf = (view: MenuView): string[] => rowsOf(view).map(row => row.name);
-const highlightedOf = (view: MenuView): string | undefined => (view.kind === "rows" ? namesOf(view)[view.highlighted] : undefined);
+const namesOf = (view: MenuView): string[] => rowsOf(view).map((row) => row.name);
+const highlightedOf = (view: MenuView): string | undefined =>
+  view.kind === "rows" ? namesOf(view)[view.highlighted] : undefined;
 
 /** Opens the menu on a draft and answers the read it asks for with the given commands. */
 const openWithCommands = (names: string[], draft = "/"): ReturnType<typeof setup> => {
@@ -51,7 +65,12 @@ describe("opening and following the draft", () => {
     const { menu } = openWithCommands(["compact", "clear", "qa-walkthrough:run"]);
     const view = menu.view();
     assert.deepEqual(namesOf(view), ["clear", "compact", "qa-walkthrough:run"]);
-    assert.deepEqual(view.kind === "rows" && view.rows[0], { kind: "command", name: "clear", argumentHint: "[x]", description: "Does clear" });
+    assert.deepEqual(view.kind === "rows" && view.rows[0], {
+      kind: "command",
+      name: "clear",
+      argumentHint: "[x]",
+      description: "Does clear",
+    });
   });
 
   it("narrows the commands to the ranked ones as the query grows", () => {
@@ -435,7 +454,10 @@ describe("when a list is read again", () => {
 });
 
 describe("reading the commands for a shown terminal while the menu is closed", () => {
-  const withEmail = (email?: string, ...names: string[]): CommandsAnswer => ({ ...commandsAnswer(...names), ...(email === undefined ? {} : { email }) });
+  const withEmail = (email?: string, ...names: string[]): CommandsAnswer => ({
+    ...commandsAnswer(...names),
+    ...(email === undefined ? {} : { email }),
+  });
 
   /** Shows the terminal with no trigger in the draft, asks for its commands and answers the read. */
   const askAndAnswer = (given: ReturnType<typeof setup>, answer: CommandsAnswer): void => {

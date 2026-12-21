@@ -5,7 +5,9 @@ const unit = (count: number, name: string): string => `${count} ${name}${count =
 /** A commit's age in the fewest characters: minutes under an hour ("56m", "0m" under a minute), hours under a day, days under a week, weeks under a year, then years; a time after now reads as "0m". */
 export function shortAge(seconds: number, nowSeconds: number): string {
   const diff = Math.max(nowSeconds - seconds, 0);
-  const minutes = Math.floor(diff / 60), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24);
+  const minutes = Math.floor(diff / 60),
+    hours = Math.floor(minutes / 60),
+    days = Math.floor(hours / 24);
   if (hours < 1) return `${minutes}m`;
   if (days < 1) return `${hours}h`;
   if (days < 7) return `${days}d`;
@@ -43,14 +45,23 @@ const TOOLTIP_WIDTH = 36;
 function wrapWords(text: string, width: number): string[] {
   const lines: string[][] = [];
   let line: string[] = [];
-  for (const chars of text.split(/\s+/).filter(w => w !== "").map(w => Array.from(w))) {
-    if (line.length > 0 && line.length + 1 + chars.length <= width) { line.push(" ", ...chars); continue; }
+  for (const chars of text
+    .split(/\s+/)
+    .filter((w) => w !== "")
+    .map((w) => Array.from(w))) {
+    if (line.length > 0 && line.length + 1 + chars.length <= width) {
+      line.push(" ", ...chars);
+      continue;
+    }
     if (line.length > 0) lines.push(line);
     let rest = chars;
-    while (rest.length > width) { lines.push(rest.slice(0, width)); rest = rest.slice(width); }
+    while (rest.length > width) {
+      lines.push(rest.slice(0, width));
+      rest = rest.slice(width);
+    }
     line = rest;
   }
-  return (line.length === 0 ? lines : [...lines, line]).map(l => l.join(""));
+  return (line.length === 0 ? lines : [...lines, line]).map((l) => l.join(""));
 }
 
 /** The text `git log --format=%cr` prints for a commit made at `seconds` (Unix time) when it is `nowSeconds`: seconds under 90 s, minutes under 90 min, hours under 36 h, days under 14 days, weeks under 70 days, months under a year, then years with the months left over until five years; a time after now is "in the future". */
@@ -67,6 +78,8 @@ export function relativeAge(seconds: number, nowSeconds: number): string {
   if (days < 70) return `${unit(Math.floor((days + 3) / 7), "week")} ago`;
   if (days < 365) return `${unit(Math.floor((days + 15) / 30), "month")} ago`;
   if (days >= 1825) return `${unit(Math.floor((days + 183) / 365), "year")} ago`;
-  const totalMonths = Math.floor((days * 24 + 365) / 730), years = Math.floor(totalMonths / 12), months = totalMonths % 12;
+  const totalMonths = Math.floor((days * 24 + 365) / 730),
+    years = Math.floor(totalMonths / 12),
+    months = totalMonths % 12;
   return months === 0 ? `${unit(years, "year")} ago` : `${unit(years, "year")}, ${unit(months, "month")} ago`;
 }

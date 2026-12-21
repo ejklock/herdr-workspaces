@@ -20,11 +20,17 @@ export function effectClockOf(clock: ModClock): EffectClock {
     currentTimeNanos: Effect.sync(nanos),
     monotonicTimeNanosUnsafe: nanos,
     monotonicTimeNanos: Effect.sync(nanos),
-    sleep: duration => {
+    sleep: (duration) => {
       const milliseconds = Duration.toMillis(duration);
       if (milliseconds <= 0) return Effect.void;
       // A rejected sleep ends the wait as a defect: Effect's own clock cannot fail, so the type has no room for the error.
-      return Effect.callback<void>(resume => void clock.sleep(milliseconds).then(() => resume(Effect.void), error => resume(Effect.die(error))));
+      return Effect.callback<void>(
+        (resume) =>
+          void clock.sleep(milliseconds).then(
+            () => resume(Effect.void),
+            (error) => resume(Effect.die(error)),
+          ),
+      );
     },
   };
 }

@@ -1,12 +1,33 @@
 import { after, afterEach, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Exec, ExecResult, ReadFile } from "../../src/kernel/exec.ts";
-import { findBrowser, heartbeat, parseJob, readThroughExec, serializeJob, startBrowser, stopBrowser, sweepBrowsers } from "../../src/kernel/process.ts";
+import {
+  findBrowser,
+  heartbeat,
+  parseJob,
+  readThroughExec,
+  serializeJob,
+  startBrowser,
+  stopBrowser,
+  sweepBrowsers,
+} from "../../src/kernel/process.ts";
 import type { Job, Launch } from "../../src/kernel/process.ts";
 
 type Shell = { name: string; program: string; prefix: string[] };
@@ -46,18 +67,39 @@ type Env = { path?: string; tmp?: string; home?: string; cwd?: string };
 function realExec(shell: Shell, { path, tmp, home, cwd }: Env = {}): Exec {
   return (command, args = [], options = {}) =>
     new Promise<ExecResult>((resolve, reject) => {
-      const env = { ...process.env, ...(path === undefined ? {} : { PATH: path }), ...(tmp === undefined ? {} : { TMPDIR: tmp }), ...(home === undefined ? {} : { HOME: home }) };
+      const env = {
+        ...process.env,
+        ...(path === undefined ? {} : { PATH: path }),
+        ...(tmp === undefined ? {} : { TMPDIR: tmp }),
+        ...(home === undefined ? {} : { HOME: home }),
+      };
       const [program, argv] = command === "sh" ? [shell.program, [...shell.prefix, ...args]] : [command, args];
-      const child = spawn(program, argv, { cwd: options.cwd ?? cwd, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
-      const out: Buffer[] = [], err: Buffer[] = [];
+      const child = spawn(program, argv, {
+        cwd: options.cwd ?? cwd,
+        env,
+        detached: true,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      const out: Buffer[] = [],
+        err: Buffer[] = [];
       child.stdout.on("data", (chunk) => out.push(chunk));
       child.stderr.on("data", (chunk) => err.push(chunk));
       child.on("error", reject);
-      child.on("close", (code) => resolve({ code: code ?? -1, stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8") }));
+      child.on("close", (code) =>
+        resolve({
+          code: code ?? -1,
+          stdout: Buffer.concat(out).toString("utf8"),
+          stderr: Buffer.concat(err).toString("utf8"),
+        }),
+      );
     });
 }
 
-const read: ReadFile = (path) => readFile(path, "utf8").then((text) => text, () => undefined);
+const read: ReadFile = (path) =>
+  readFile(path, "utf8").then(
+    (text) => text,
+    () => undefined,
+  );
 
 /** The folders a run leaves in a TMPDIR. */
 const leftIn = (tmp: string): string[] => readdirSync(tmp).filter((name) => name.startsWith("herdr-browser-"));
@@ -111,13 +153,21 @@ for (const shell of SHELLS) {
     /** An executable in its own folder, the name `name`, that runs `body` (a sh script) after finding its profile in `$d`. */
     function fakeBrowser(body: string, name = "browser", folder = fresh("bin")): string {
       const file = join(folder, name);
-      writeFileSync(file, `#!/bin/sh\nfor a in "$@"; do case $a in --user-data-dir=*) d=\${a#--user-data-dir=};; esac; done\n${body}\n`, { mode: 0o755 });
+      writeFileSync(
+        file,
+        `#!/bin/sh\nfor a in "$@"; do case $a in --user-data-dir=*) d=\${a#--user-data-dir=};; esac; done\n${body}\n`,
+        { mode: 0o755 },
+      );
       return file;
     }
 
     /** A fake browser that records its pid and its child's, its arguments, then publishes its port and waits. */
     function livingBrowser(pids: string, args: string, name?: string, folder?: string): string {
-      return fakeBrowser(`echo $$ >'${pids}'\nsleep 60 &\necho $! >>'${pids}'\nprintf '%s\\n' "$@" >'${args}'\nprintf '9222\\n/devtools/browser/abc\\n' >"$d/DevToolsActivePort.tmp"\nmv "$d/DevToolsActivePort.tmp" "$d/DevToolsActivePort"\nwait`, name, folder);
+      return fakeBrowser(
+        `echo $$ >'${pids}'\nsleep 60 &\necho $! >>'${pids}'\nprintf '%s\\n' "$@" >'${args}'\nprintf '9222\\n/devtools/browser/abc\\n' >"$d/DevToolsActivePort.tmp"\nmv "$d/DevToolsActivePort.tmp" "$d/DevToolsActivePort"\nwait`,
+        name,
+        folder,
+      );
     }
 
     const pidsOf = (file: string): number[] => readFileSync(file, "utf8").trim().split("\n").map(Number);
@@ -127,8 +177,27 @@ for (const shell of SHELLS) {
       return { exec: realExec(shell, { tmp, cwd: scratch, ...env }), read, sleep };
     }
 
-    async function start(browser: string, env: Env = {}, options: { width?: number; height?: number; timeoutMs?: number; pollMs?: number; watchdogTickSeconds?: number; watchdogMissedTicks?: number; watchdogSlackSeconds?: number } = {}): Promise<Launch> {
-      const launch = await startBrowser(launcher(env), { browser, width: 1280, height: 800, timeoutMs: 10_000, pollMs: 20, ...options });
+    async function start(
+      browser: string,
+      env: Env = {},
+      options: {
+        width?: number;
+        height?: number;
+        timeoutMs?: number;
+        pollMs?: number;
+        watchdogTickSeconds?: number;
+        watchdogMissedTicks?: number;
+        watchdogSlackSeconds?: number;
+      } = {},
+    ): Promise<Launch> {
+      const launch = await startBrowser(launcher(env), {
+        browser,
+        width: 1280,
+        height: 800,
+        timeoutMs: 10_000,
+        pollMs: 20,
+        ...options,
+      });
       if (launch.kind === "started") jobs.push(launch.job);
       return launch;
     }
@@ -139,9 +208,32 @@ for (const shell of SHELLS) {
      */
     function toolsWithout(...omit: string[]): string {
       const dir = fresh("tools");
-      for (const tool of ["sh", "mktemp", "rm", "mv", "head", "cat", "sleep", "ps", "tr", "id", "find", "printf", "touch", "date", "perl", "setsid"]) {
+      for (const tool of [
+        "sh",
+        "mktemp",
+        "rm",
+        "mv",
+        "head",
+        "cat",
+        "sleep",
+        "ps",
+        "tr",
+        "id",
+        "find",
+        "printf",
+        "touch",
+        "date",
+        "perl",
+        "setsid",
+      ]) {
         if (omit.includes(tool)) continue;
-        const found = tool === "sh" ? shell.program : (process.env["PATH"] ?? "").split(":").map((folder) => join(folder, tool)).find((file) => existsSync(file));
+        const found =
+          tool === "sh"
+            ? shell.program
+            : (process.env["PATH"] ?? "")
+                .split(":")
+                .map((folder) => join(folder, tool))
+                .find((file) => existsSync(file));
         if (found !== undefined) symlinkSync(found, join(dir, tool));
       }
       return dir;
@@ -164,7 +256,10 @@ for (const shell of SHELLS) {
 
       it("skips a candidate that exists without being executable", async () => {
         const dir = binWith(["chromium"], ["google-chrome-stable", "google-chrome"]);
-        assert.deepEqual(await findBrowser(realExec(shell, { path: dir }), "linux"), { kind: "found", path: join(dir, "chromium") });
+        assert.deepEqual(await findBrowser(realExec(shell, { path: dir }), "linux"), {
+          kind: "found",
+          path: join(dir, "chromium"),
+        });
       });
 
       it("prefers a non-snap browser over a snap binary even when snap has an earlier candidate or PATH entry", async () => {
@@ -175,10 +270,19 @@ for (const shell of SHELLS) {
         writeFileSync(join(snapBin, "chromium"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
         writeFileSync(join(usrBin, "microsoft-edge"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
         const pathEnv = `${snapBin}:${usrBin}`;
-        assert.deepEqual(await findBrowser(realExec(shell, { path: pathEnv }), "linux"), { kind: "found", path: join(usrBin, "microsoft-edge") });
+        assert.deepEqual(await findBrowser(realExec(shell, { path: pathEnv }), "linux"), {
+          kind: "found",
+          path: join(usrBin, "microsoft-edge"),
+        });
         writeFileSync(join(usrBin, "chromium"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-        assert.deepEqual(await findBrowser(realExec(shell, { path: pathEnv }), "linux"), { kind: "found", path: join(usrBin, "chromium") });
-        assert.deepEqual(await findBrowser(realExec(shell, { path: snapBin }), "linux"), { kind: "found", path: join(snapBin, "google-chrome-stable") });
+        assert.deepEqual(await findBrowser(realExec(shell, { path: pathEnv }), "linux"), {
+          kind: "found",
+          path: join(usrBin, "chromium"),
+        });
+        assert.deepEqual(await findBrowser(realExec(shell, { path: snapBin }), "linux"), {
+          kind: "found",
+          path: join(snapBin, "google-chrome-stable"),
+        });
       });
 
       it("never runs the browser it finds", async () => {
@@ -194,7 +298,10 @@ for (const shell of SHELLS) {
         const inner = join(home, "Applications", "Chromium.app", "Contents", "MacOS");
         mkdirSync(inner, { recursive: true });
         writeFileSync(join(inner, "Chromium"), "#!/bin/sh\n", { mode: 0o755 });
-        assert.deepEqual(await findBrowser(realExec(shell, { home }), "darwin"), { kind: "found", path: join(inner, "Chromium") });
+        assert.deepEqual(await findBrowser(realExec(shell, { home }), "darwin"), {
+          kind: "found",
+          path: join(inner, "Chromium"),
+        });
       });
 
       it("skips an application whose executable is not executable on macOS", async () => {
@@ -205,7 +312,10 @@ for (const shell of SHELLS) {
         mkdirSync(edge, { recursive: true });
         writeFileSync(join(chrome, "Google Chrome"), "x", { mode: 0o644 });
         writeFileSync(join(edge, "Microsoft Edge"), "x", { mode: 0o755 });
-        assert.deepEqual(await findBrowser(realExec(shell, { home }), "darwin"), { kind: "found", path: join(edge, "Microsoft Edge") });
+        assert.deepEqual(await findBrowser(realExec(shell, { home }), "darwin"), {
+          kind: "found",
+          path: join(edge, "Microsoft Edge"),
+        });
       });
 
       it("tells what to install on Linux when no candidate is on PATH", async () => {
@@ -215,13 +325,22 @@ for (const shell of SHELLS) {
         assert.match(found.advice, /Google Chrome or Chromium/);
       });
 
-      it("tells what to install on macOS when no application is present", { skip: existsSync("/Applications/Google Chrome.app") || existsSync("/Applications/Chromium.app") || existsSync("/Applications/Microsoft Edge.app") }, async () => {
-        const found = await findBrowser(realExec(shell, { home: fresh("home") }), "darwin");
-        assert.equal(found.kind, "none");
-        assert.ok(found.kind === "none");
-        assert.match(found.advice, /Google Chrome/);
-        assert.doesNotMatch(found.advice, /Chromium/);
-      });
+      it(
+        "tells what to install on macOS when no application is present",
+        {
+          skip:
+            existsSync("/Applications/Google Chrome.app") ||
+            existsSync("/Applications/Chromium.app") ||
+            existsSync("/Applications/Microsoft Edge.app"),
+        },
+        async () => {
+          const found = await findBrowser(realExec(shell, { home: fresh("home") }), "darwin");
+          assert.equal(found.kind, "none");
+          assert.ok(found.kind === "none");
+          assert.match(found.advice, /Google Chrome/);
+          assert.doesNotMatch(found.advice, /Chromium/);
+        },
+      );
     });
 
     describe("start and stop", () => {
@@ -245,7 +364,8 @@ for (const shell of SHELLS) {
       });
 
       it("passes every flag, with the profile and the window size, and never --no-sandbox", async () => {
-        const pids = join(scratch, `pids-${++counter}`), args = join(scratch, `args-${counter}`);
+        const pids = join(scratch, `pids-${++counter}`),
+          args = join(scratch, `args-${counter}`);
         const launch = started(await start(livingBrowser(pids, args), {}, { width: 1280, height: 800 }));
         pidsToKill.push(...pidsOf(pids), launch.job.pid);
         const given = readFileSync(args, "utf8").trim().split("\n");
@@ -259,7 +379,10 @@ for (const shell of SHELLS) {
           "--window-size=1280,800",
           "about:blank",
         ]);
-        assert.equal(given.some((arg) => arg.includes("no-sandbox")), false);
+        assert.equal(
+          given.some((arg) => arg.includes("no-sandbox")),
+          false,
+        );
       });
 
       it("puts the browser and what it starts in one process group of their own", async () => {
@@ -268,12 +391,16 @@ for (const shell of SHELLS) {
         const [browser = 0, child = 0] = pidsOf(pids);
         pidsToKill.push(browser, child, launch.job.pid);
         assert.equal(launch.job.grouped, true);
-        assert.deepEqual([groupOf(launch.job.pid), groupOf(browser), groupOf(child)], [launch.job.pid, launch.job.pid, launch.job.pid]);
+        assert.deepEqual(
+          [groupOf(launch.job.pid), groupOf(browser), groupOf(child)],
+          [launch.job.pid, launch.job.pid, launch.job.pid],
+        );
         assert.notEqual(groupOf(launch.job.pid), groupOf(process.pid));
       });
 
       it("runs nothing a path, a TMPDIR or a window size holds, whatever quote, bracket or substitution it carries", async () => {
-        const pids = join(scratch, `pids-${++counter}`), args = join(scratch, `args-${counter}`);
+        const pids = join(scratch, `pids-${++counter}`),
+          args = join(scratch, `args-${counter}`);
         const clean = fresh("clean");
         const tmpDir = join(fresh("tmp"), "it's $(touch marker-a) `touch marker-b` [x] a\\e");
         mkdirSync(tmpDir);
@@ -281,13 +408,23 @@ for (const shell of SHELLS) {
         mkdirSync(folder);
         const browser = livingBrowser(pids, args, "my 'browser'", folder);
         const exec = realExec(shell, { tmp: tmpDir, cwd: clean });
-        const launch = started(await start(browser, { tmp: tmpDir, cwd: clean }, { width: "1; touch marker-d" as unknown as number, height: 800 }));
+        const launch = started(
+          await start(
+            browser,
+            { tmp: tmpDir, cwd: clean },
+            { width: "1; touch marker-d" as unknown as number, height: 800 },
+          ),
+        );
         pidsToKill.push(...pidsOf(pids), launch.job.pid);
         assert.ok(readFileSync(args, "utf8").includes("--window-size=1; touch marker-d,800"));
         assert.ok(readFileSync(args, "utf8").includes(`--user-data-dir=${launch.job.profile}`));
         assert.equal(launch.job.profile.startsWith(`${tmpDir}/herdr-browser-`), true);
         await stopBrowser(exec, launch.job);
-        await waitFor("every hostile-path process to be gone", () => [...pidsOf(pids), launch.job.pid].every((pid) => !alive(pid)), 5000);
+        await waitFor(
+          "every hostile-path process to be gone",
+          () => [...pidsOf(pids), launch.job.pid].every((pid) => !alive(pid)),
+          5000,
+        );
         assert.deepEqual(leftIn(tmpDir), []);
         assert.deepEqual(readdirSync(clean), []);
       });
@@ -299,7 +436,8 @@ for (const shell of SHELLS) {
         const launch = await start(fakeBrowser(body), { tmp: tmpDir }, { timeoutMs: 250 });
         if (existsSync(pids)) pidsToKill.push(...pidsOf(pids));
         assert.equal(launch.kind, "failed");
-        if (existsSync(pids)) await waitFor("the browser to be gone", () => pidsOf(pids).every((pid) => !alive(pid)), 5000);
+        if (existsSync(pids))
+          await waitFor("the browser to be gone", () => pidsOf(pids).every((pid) => !alive(pid)), 5000);
         assert.deepEqual(leftIn(tmpDir), []);
       });
 
@@ -326,7 +464,11 @@ for (const shell of SHELLS) {
 
         const largePayload = join(scratch, `stderr-${++counter}`);
         writeFileSync(largePayload, `${"y".repeat(130_000)}\n`);
-        const largeLaunch = await start(fakeBrowser(`cat '${largePayload}' >&2\nexit 5`), { tmp: tmpDir }, { pollMs: 1 });
+        const largeLaunch = await start(
+          fakeBrowser(`cat '${largePayload}' >&2\nexit 5`),
+          { tmp: tmpDir },
+          { pollMs: 1 },
+        );
         assert.equal(largeLaunch.kind, "failed");
         assert.ok(largeLaunch.kind === "failed");
         assert.match(largeLaunch.message, /5/);
@@ -336,7 +478,11 @@ for (const shell of SHELLS) {
       it("gives up when the file never appears, kills the browser and leaves no profile", async () => {
         const pids = join(scratch, `pids-${++counter}`);
         const tmpDir = fresh("tmp");
-        const launch = await start(fakeBrowser(`echo $$ >'${pids}'\nexec sleep 60`), { tmp: tmpDir }, { timeoutMs: 400 });
+        const launch = await start(
+          fakeBrowser(`echo $$ >'${pids}'\nexec sleep 60`),
+          { tmp: tmpDir },
+          { timeoutMs: 400 },
+        );
         pidsToKill.push(...pidsOf(pids));
         assert.equal(launch.kind, "failed");
         await waitFor("the browser to be gone", () => pidsOf(pids).every((pid) => !alive(pid)), 5000);
@@ -352,7 +498,11 @@ for (const shell of SHELLS) {
         assert.ok(alive(browser) && alive(child) && alive(launch.job.pid));
         const exec = realExec(shell, { tmp: tmpDir });
         await stopBrowser(exec, launch.job);
-        await waitFor("every process to be gone", () => !alive(browser) && !alive(child) && !alive(launch.job.pid), 5000);
+        await waitFor(
+          "every process to be gone",
+          () => !alive(browser) && !alive(child) && !alive(launch.job.pid),
+          5000,
+        );
         assert.deepEqual(leftIn(tmpDir), []);
         await stopBrowser(exec, launch.job);
         assert.deepEqual(leftIn(tmpDir), []);
@@ -360,31 +510,48 @@ for (const shell of SHELLS) {
 
       it("removes the profile of a browser that already exited", async () => {
         const tmpDir = fresh("tmp");
-        const launch = started(await start(fakeBrowser(`printf '9222\\n/devtools/browser/abc\\n' >"$d/DevToolsActivePort"`), { tmp: tmpDir }));
+        const launch = started(
+          await start(fakeBrowser(`printf '9222\\n/devtools/browser/abc\\n' >"$d/DevToolsActivePort"`), {
+            tmp: tmpDir,
+          }),
+        );
         await waitFor("the browser to exit", () => !alive(launch.job.pid), 5000);
         await stopBrowser(realExec(shell, { tmp: tmpDir }), launch.job);
         assert.deepEqual(leftIn(tmpDir), []);
       });
 
-      it("stops by process id when neither setsid nor perl can make a group", { skip: shell.name === "dash" ? false : "this shell makes the group itself, through job control or its own setsid" }, async () => {
-        const pids = join(scratch, `pids-${++counter}`);
-        const tmpDir = fresh("tmp");
-        const body = `echo $$ >'${pids}'\nprintf '9222\\n/devtools/browser/abc\\n' >"$d/DevToolsActivePort"\nwhile :; do sleep 0.1; done`;
-        const launch = started(await start(fakeBrowser(body), { tmp: tmpDir, path: `${toolsWithout("setsid", "perl")}` }));
-        const [browser = 0] = pidsOf(pids);
-        pidsToKill.push(browser, launch.job.pid);
-        assert.equal(launch.job.grouped, false);
-        assert.ok(alive(browser) && alive(launch.job.pid));
-        await stopBrowser(realExec(shell, { tmp: tmpDir }), launch.job);
-        await waitFor("the browser and its runner to be gone", () => !alive(browser) && !alive(launch.job.pid), 5000);
-        assert.deepEqual(leftIn(tmpDir), []);
-      });
+      it(
+        "stops by process id when neither setsid nor perl can make a group",
+        {
+          skip:
+            shell.name === "dash" ? false : "this shell makes the group itself, through job control or its own setsid",
+        },
+        async () => {
+          const pids = join(scratch, `pids-${++counter}`);
+          const tmpDir = fresh("tmp");
+          const body = `echo $$ >'${pids}'\nprintf '9222\\n/devtools/browser/abc\\n' >"$d/DevToolsActivePort"\nwhile :; do sleep 0.1; done`;
+          const launch = started(
+            await start(fakeBrowser(body), { tmp: tmpDir, path: `${toolsWithout("setsid", "perl")}` }),
+          );
+          const [browser = 0] = pidsOf(pids);
+          pidsToKill.push(browser, launch.job.pid);
+          assert.equal(launch.job.grouped, false);
+          assert.ok(alive(browser) && alive(launch.job.pid));
+          await stopBrowser(realExec(shell, { tmp: tmpDir }), launch.job);
+          await waitFor("the browser and its runner to be gone", () => !alive(browser) && !alive(launch.job.pid), 5000);
+          assert.deepEqual(leftIn(tmpDir), []);
+        },
+      );
 
       it("leaves an unrelated process group alive when stopping a profile that does not exist", async () => {
         const tmpDir = fresh("tmp");
         const decoyPid = spawnDecoyGroup();
         await waitFor("the decoy group to start", () => groupOf(decoyPid) === decoyPid, 5000);
-        await stopBrowser(realExec(shell, { tmp: tmpDir }), { pid: decoyPid, profile: join(tmpDir, "herdr-browser-missing1"), grouped: true });
+        await stopBrowser(realExec(shell, { tmp: tmpDir }), {
+          pid: decoyPid,
+          profile: join(tmpDir, "herdr-browser-missing1"),
+          grouped: true,
+        });
         await sleep(50);
         assert.ok(alive(decoyPid));
       });
@@ -394,7 +561,11 @@ for (const shell of SHELLS) {
         const decoyGroup = spawnDecoyGroup();
         const decoySingle = spawnDecoyGroup();
         const decoyChild = spawnDecoyGroup();
-        await waitFor("decoy groups to start", () => [decoyGroup, decoySingle, decoyChild].every((pid) => groupOf(pid) === pid), 5000);
+        await waitFor(
+          "decoy groups to start",
+          () => [decoyGroup, decoySingle, decoyChild].every((pid) => groupOf(pid) === pid),
+          5000,
+        );
 
         const groupedDir = join(tmpDir, "herdr-browser-staleG1");
         mkdirSync(groupedDir);
@@ -415,7 +586,8 @@ for (const shell of SHELLS) {
       const minutesAgo = (minutes: number): Date => new Date(Date.now() - minutes * 60_000);
 
       async function twoBrowsers(tmpDir: string) {
-        const pidsA = join(scratch, `pids-${++counter}`), pidsB = join(scratch, `pids-${++counter}`);
+        const pidsA = join(scratch, `pids-${++counter}`),
+          pidsB = join(scratch, `pids-${++counter}`);
         const a = started(await start(livingBrowser(pidsA, join(scratch, `args-${counter}`)), { tmp: tmpDir }));
         const b = started(await start(livingBrowser(pidsB, join(scratch, `args-${counter}`)), { tmp: tmpDir }));
         pidsToKill.push(...pidsOf(pidsA), ...pidsOf(pidsB), a.job.pid, b.job.pid);
@@ -485,14 +657,23 @@ for (const shell of SHELLS) {
         assert.ok(existsSync(old));
       });
 
-      it("touches nothing when ps lists nothing, fails, or does not list the sweep itself", { skip: ownPs }, async () => {
-        const tmpDir = fresh("tmp");
-        const old = leftover(tmpDir, "oldFree", 30);
-        for (const body of ["exit 0", "echo nothing >&2; exit 1", "echo '    1 /sbin/init'; echo '  2 other'", "echo '1 /sbin/init'; exit 3"]) {
-          assert.deepEqual(await sweepBrowsers(realExec(shell, { tmp: tmpDir, path: pathWithPs(body) })), [], body);
-          assert.ok(existsSync(old), body);
-        }
-      });
+      it(
+        "touches nothing when ps lists nothing, fails, or does not list the sweep itself",
+        { skip: ownPs },
+        async () => {
+          const tmpDir = fresh("tmp");
+          const old = leftover(tmpDir, "oldFree", 30);
+          for (const body of [
+            "exit 0",
+            "echo nothing >&2; exit 1",
+            "echo '    1 /sbin/init'; echo '  2 other'",
+            "echo '1 /sbin/init'; exit 3",
+          ]) {
+            assert.deepEqual(await sweepBrowsers(realExec(shell, { tmp: tmpDir, path: pathWithPs(body) })), [], body);
+            assert.ok(existsSync(old), body);
+          }
+        },
+      );
 
       it("writes the process and kind the watchdog reads when the owner beats", async () => {
         const tmpDir = fresh("tmp");
@@ -504,7 +685,11 @@ for (const shell of SHELLS) {
 
       it("does not fail on a heartbeat for a profile that is gone", async () => {
         const tmpDir = fresh("tmp");
-        await heartbeat(realExec(shell, { tmp: tmpDir }), { pid: 1234567, profile: join(tmpDir, "herdr-browser-gone01"), grouped: true });
+        await heartbeat(realExec(shell, { tmp: tmpDir }), {
+          pid: 1234567,
+          profile: join(tmpDir, "herdr-browser-gone01"),
+          grouped: true,
+        });
         assert.deepEqual(readdirSync(tmpDir), []);
       });
 
@@ -513,7 +698,11 @@ for (const shell of SHELLS) {
         const decoyGroup = spawnDecoyGroup();
         const decoyRunner = spawnDecoyGroup();
         const decoyChild = spawnDecoyGroup();
-        await waitFor("decoy groups to start", () => [decoyGroup, decoyRunner, decoyChild].every((pid) => groupOf(pid) === pid), 5000);
+        await waitFor(
+          "decoy groups to start",
+          () => [decoyGroup, decoyRunner, decoyChild].every((pid) => groupOf(pid) === pid),
+          5000,
+        );
 
         const ofGroup = leftover(tmpDir, "decoyG1", 30);
         writeFileSync(join(ofGroup, "herdr-alive"), `${decoyGroup} group\n`);
@@ -535,7 +724,9 @@ for (const shell of SHELLS) {
         const clean = fresh("clean");
         const tmpDir = join(fresh("tmp"), "it's $(touch marker-a) `touch marker-b` [x] a\\e");
         mkdirSync(tmpDir);
-        const launch = started(await start(livingBrowser(pids, join(scratch, `args-${counter}`)), { tmp: tmpDir, cwd: clean }));
+        const launch = started(
+          await start(livingBrowser(pids, join(scratch, `args-${counter}`)), { tmp: tmpDir, cwd: clean }),
+        );
         pidsToKill.push(...pidsOf(pids), launch.job.pid);
         utimesSync(launch.job.profile, minutesAgo(30), minutesAgo(30));
         const old = leftover(tmpDir, "oldFree", 30);
@@ -544,18 +735,27 @@ for (const shell of SHELLS) {
         assert.deepEqual(readdirSync(clean), []);
       });
 
-      it("keeps the profile an ungrouped browser holds, however old", { skip: shell.name === "dash" ? false : "this shell makes the group itself, through job control or its own setsid" }, async () => {
-        const pids = join(scratch, `pids-${++counter}`);
-        const tmpDir = fresh("tmp");
-        const body = `echo $$ >'${pids}'\nprintf '9222\\n/devtools/browser/abc\\n' >"$d/DevToolsActivePort"\nwhile :; do sleep 0.1; done`;
-        const launch = started(await start(fakeBrowser(body), { tmp: tmpDir, path: `${toolsWithout("setsid", "perl")}` }));
-        const [browser = 0] = pidsOf(pids);
-        pidsToKill.push(browser, launch.job.pid);
-        assert.equal(launch.job.grouped, false);
-        utimesSync(launch.job.profile, minutesAgo(30), minutesAgo(30));
-        assert.deepEqual(await sweepBrowsers(realExec(shell, { tmp: tmpDir })), []);
-        assert.ok(alive(browser) && alive(launch.job.pid) && existsSync(launch.job.profile));
-      });
+      it(
+        "keeps the profile an ungrouped browser holds, however old",
+        {
+          skip:
+            shell.name === "dash" ? false : "this shell makes the group itself, through job control or its own setsid",
+        },
+        async () => {
+          const pids = join(scratch, `pids-${++counter}`);
+          const tmpDir = fresh("tmp");
+          const body = `echo $$ >'${pids}'\nprintf '9222\\n/devtools/browser/abc\\n' >"$d/DevToolsActivePort"\nwhile :; do sleep 0.1; done`;
+          const launch = started(
+            await start(fakeBrowser(body), { tmp: tmpDir, path: `${toolsWithout("setsid", "perl")}` }),
+          );
+          const [browser = 0] = pidsOf(pids);
+          pidsToKill.push(browser, launch.job.pid);
+          assert.equal(launch.job.grouped, false);
+          utimesSync(launch.job.profile, minutesAgo(30), minutesAgo(30));
+          assert.deepEqual(await sweepBrowsers(realExec(shell, { tmp: tmpDir })), []);
+          assert.ok(alive(browser) && alive(launch.job.pid) && existsSync(launch.job.profile));
+        },
+      );
     });
 
     describe("the watchdog that counts its own ticks without a heartbeat", () => {
@@ -569,15 +769,26 @@ for (const shell of SHELLS) {
       /** The browser's group, runner and every process of the profile hold the path; this one is the one whose child is the tick's `sleep`. */
       async function watchdogOf(profile: string): Promise<number> {
         let found: number | undefined;
-        await waitFor("the watchdog sleeping between two ticks", () => {
-          const rows = spawnSync("ps", ["-ww", "-eo", "pid=,ppid=,args="], { encoding: "utf8" }).stdout.split("\n").flatMap((line) => {
-            const [, pid = "", ppid = "", args = ""] = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line) ?? [];
-            return pid === "" ? [] : [{ pid: Number(pid), ppid: Number(ppid), args }];
-          });
-          const holder = rows.find((row) => row.args.startsWith("sh -c") && row.args.includes(profile) && rows.some((child) => child.ppid === row.pid && /^(\S*\/)?sleep 1$/.test(child.args)));
-          found = holder?.pid;
-          return found !== undefined;
-        }, 5000);
+        await waitFor(
+          "the watchdog sleeping between two ticks",
+          () => {
+            const rows = spawnSync("ps", ["-ww", "-eo", "pid=,ppid=,args="], { encoding: "utf8" })
+              .stdout.split("\n")
+              .flatMap((line) => {
+                const [, pid = "", ppid = "", args = ""] = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line) ?? [];
+                return pid === "" ? [] : [{ pid: Number(pid), ppid: Number(ppid), args }];
+              });
+            const holder = rows.find(
+              (row) =>
+                row.args.startsWith("sh -c") &&
+                row.args.includes(profile) &&
+                rows.some((child) => child.ppid === row.pid && /^(\S*\/)?sleep 1$/.test(child.args)),
+            );
+            found = holder?.pid;
+            return found !== undefined;
+          },
+          5000,
+        );
         assert.ok(found !== undefined);
         return found;
       }
@@ -588,7 +799,17 @@ for (const shell of SHELLS) {
         const path = toolsWithout(...(ungrouped ? ["setsid", "perl"] : []));
         const body = `echo $$ >'${pids}'\nprintf '9222\\n/devtools/browser/abc\\n' >"$d/DevToolsActivePort"\nwhile :; do sleep 0.1; done`;
         const browser = ungrouped ? fakeBrowser(body) : livingBrowser(pids, join(scratch, `args-${counter}`));
-        const launch = started(await start(browser, { tmp: tmpDir, path }, { watchdogTickSeconds: TICK_SECONDS, watchdogMissedTicks: MISSED_TICKS, watchdogSlackSeconds: SLACK_SECONDS }));
+        const launch = started(
+          await start(
+            browser,
+            { tmp: tmpDir, path },
+            {
+              watchdogTickSeconds: TICK_SECONDS,
+              watchdogMissedTicks: MISSED_TICKS,
+              watchdogSlackSeconds: SLACK_SECONDS,
+            },
+          ),
+        );
         const members = pidsOf(pids);
         pidsToKill.push(...members, launch.job.pid);
         assert.equal(launch.job.grouped, !ungrouped);
@@ -604,7 +825,11 @@ for (const shell of SHELLS) {
           beat: () => heartbeat(exec, launch.job),
           /** The machine sleeps with no beat from its owner: once the watchdog took the starting beat, it stops for `asleepMs`. */
           async sleepThrough(ms = asleepMs) {
-            await waitFor("the watchdog to take the starting beat", () => !existsSync(join(launch.job.profile, "herdr-alive")), 2 * tickMs + 1000);
+            await waitFor(
+              "the watchdog to take the starting beat",
+              () => !existsSync(join(launch.job.profile, "herdr-alive")),
+              2 * tickMs + 1000,
+            );
             process.kill(watchdog, "SIGSTOP");
             await sleep(ms);
             process.kill(watchdog, "SIGCONT");
@@ -629,45 +854,61 @@ for (const shell of SHELLS) {
       }
 
       /** The moment at which the watchdog has had `ticks` of its own ticks, plus half a tick: the last one that cannot end the browser. */
-      const justBeforeTheEnd = async (since: number): Promise<void> => sleep(Math.max(0, since + (MISSED_TICKS - 1) * tickMs + tickMs / 2 - Date.now()));
+      const justBeforeTheEnd = async (since: number): Promise<void> =>
+        sleep(Math.max(0, since + (MISSED_TICKS - 1) * tickMs + tickMs / 2 - Date.now()));
 
       for (const ungrouped of [false, true]) {
         const kind = ungrouped ? "an ungrouped browser" : "a browser";
-        const skip = ungrouped && shell.name !== "dash" ? "this shell makes the group itself, through job control or its own setsid" : false;
+        const skip =
+          ungrouped && shell.name !== "dash"
+            ? "this shell makes the group itself, through job control or its own setsid"
+            : false;
 
-        it(`keeps ${kind} that was asleep with no beat, over the ticks that follow, and while the beats then resume`, { skip }, async () => {
-          const box = await watched(fresh("tmp"), ungrouped);
-          await box.sleepThrough();
-          const woke = Date.now();
-          await justBeforeTheEnd(woke);
-          assert.ok(box.living(), "the browser died in the ticks after the machine woke");
-          await beatingFor(box, 2 * MISSED_TICKS * tickMs);
-          assert.ok(box.living());
-        });
+        it(
+          `keeps ${kind} that was asleep with no beat, over the ticks that follow, and while the beats then resume`,
+          { skip },
+          async () => {
+            const box = await watched(fresh("tmp"), ungrouped);
+            await box.sleepThrough();
+            const woke = Date.now();
+            await justBeforeTheEnd(woke);
+            assert.ok(box.living(), "the browser died in the ticks after the machine woke");
+            await beatingFor(box, 2 * MISSED_TICKS * tickMs);
+            assert.ok(box.living());
+          },
+        );
 
-        it(`keeps ${kind} through two sleeps with a short wake between them, over the ticks that follow, and while the beats then resume`, { skip }, async () => {
-          const box = await watched(fresh("tmp"), ungrouped);
-          await box.sleepThrough();
-          await sleep(1.5 * tickMs);
-          await box.sleepAgain();
-          const woke = Date.now();
-          await justBeforeTheEnd(woke);
-          assert.ok(box.living(), "the browser died in the ticks after the second wake");
-          await beatingFor(box, 2 * MISSED_TICKS * tickMs);
-          assert.ok(box.living());
-        });
+        it(
+          `keeps ${kind} through two sleeps with a short wake between them, over the ticks that follow, and while the beats then resume`,
+          { skip },
+          async () => {
+            const box = await watched(fresh("tmp"), ungrouped);
+            await box.sleepThrough();
+            await sleep(1.5 * tickMs);
+            await box.sleepAgain();
+            const woke = Date.now();
+            await justBeforeTheEnd(woke);
+            assert.ok(box.living(), "the browser died in the ticks after the second wake");
+            await beatingFor(box, 2 * MISSED_TICKS * tickMs);
+            assert.ok(box.living());
+          },
+        );
 
-        it(`ends ${kind} with no beat after two sleeps only once its own awake ticks reach the count, from the second wake`, { skip }, async () => {
-          const box = await watched(fresh("tmp"), ungrouped);
-          await box.sleepThrough();
-          await sleep(1.5 * tickMs);
-          await box.sleepAgain();
-          const woke = Date.now();
-          await justBeforeTheEnd(woke);
-          assert.ok(box.living(), "the browser died before the count of ticks since the second wake");
-          await waitFor("the orphaned browser to stop itself", box.gone, 2 * tickMs + 3000);
-          assert.ok(Date.now() - woke >= (MISSED_TICKS - 1) * tickMs);
-        });
+        it(
+          `ends ${kind} with no beat after two sleeps only once its own awake ticks reach the count, from the second wake`,
+          { skip },
+          async () => {
+            const box = await watched(fresh("tmp"), ungrouped);
+            await box.sleepThrough();
+            await sleep(1.5 * tickMs);
+            await box.sleepAgain();
+            const woke = Date.now();
+            await justBeforeTheEnd(woke);
+            assert.ok(box.living(), "the browser died before the count of ticks since the second wake");
+            await waitFor("the orphaned browser to stop itself", box.gone, 2 * tickMs + 3000);
+            assert.ok(Date.now() - woke >= (MISSED_TICKS - 1) * tickMs);
+          },
+        );
       }
     });
 
@@ -680,12 +921,24 @@ for (const shell of SHELLS) {
 
       /** The lines of `ps` whose arguments hold the profile path. */
       const holdingProfile = (profile: string): string[] =>
-        spawnSync("ps", ["-ww", "-eo", "pid=,args="], { encoding: "utf8" }).stdout.split("\n").filter((line) => line.includes(profile));
+        spawnSync("ps", ["-ww", "-eo", "pid=,args="], { encoding: "utf8" })
+          .stdout.split("\n")
+          .filter((line) => line.includes(profile));
 
       /** A watched browser under the shell being tested; `without` names tools its PATH lacks. */
       async function watched(tmpDir: string, without: string[] = []) {
         const pids = join(scratch, `pids-${++counter}`);
-        const launch = started(await start(livingBrowser(pids, join(scratch, `args-${counter}`)), { tmp: tmpDir, path: toolsWithout(...without) }, { watchdogTickSeconds: TICK_SECONDS, watchdogMissedTicks: MISSED_TICKS, watchdogSlackSeconds: SLACK_SECONDS }));
+        const launch = started(
+          await start(
+            livingBrowser(pids, join(scratch, `args-${counter}`)),
+            { tmp: tmpDir, path: toolsWithout(...without) },
+            {
+              watchdogTickSeconds: TICK_SECONDS,
+              watchdogMissedTicks: MISSED_TICKS,
+              watchdogSlackSeconds: SLACK_SECONDS,
+            },
+          ),
+        );
         const members = pidsOf(pids);
         pidsToKill.push(...members, launch.job.pid);
         return { job: launch.job, members, begun: Date.now() };
@@ -696,7 +949,17 @@ for (const shell of SHELLS) {
         const pids = join(scratch, `pids-${++counter}`);
         const body = `echo $$ >'${pids}'\nprintf '9222\\n/devtools/browser/abc\\n' >"$d/DevToolsActivePort"\nwhile :; do sleep 0.1; done`;
         const path = toolsWithout("setsid", "perl");
-        const { job } = started(await start(fakeBrowser(body), { tmp: tmpDir, path }, { watchdogTickSeconds: TICK_SECONDS, watchdogMissedTicks: MISSED_TICKS, watchdogSlackSeconds: SLACK_SECONDS }));
+        const { job } = started(
+          await start(
+            fakeBrowser(body),
+            { tmp: tmpDir, path },
+            {
+              watchdogTickSeconds: TICK_SECONDS,
+              watchdogMissedTicks: MISSED_TICKS,
+              watchdogSlackSeconds: SLACK_SECONDS,
+            },
+          ),
+        );
         const [browser = 0] = pidsOf(pids);
         pidsToKill.push(browser, job.pid);
         assert.equal(job.grouped, false);
@@ -711,7 +974,10 @@ for (const shell of SHELLS) {
           await heartbeat(exec, job);
           utimesSync(join(job.profile, "herdr-alive"), minutesAgo(30), minutesAgo(30));
           await sleep(2 * tickMs);
-          assert.ok([...members, job.pid].every(alive) && existsSync(job.profile), `the browser died after ${beats + 1} beats`);
+          assert.ok(
+            [...members, job.pid].every(alive) && existsSync(job.profile),
+            `the browser died after ${beats + 1} beats`,
+          );
         }
       });
 
@@ -722,7 +988,11 @@ for (const shell of SHELLS) {
         for (let beats = 0; beats < 2; beats++) {
           await heartbeat(exec, job);
           assert.ok(existsSync(join(job.profile, "herdr-alive")));
-          await waitFor("the watchdog to take the beat", () => !existsSync(join(job.profile, "herdr-alive")), 2 * tickMs + 500);
+          await waitFor(
+            "the watchdog to take the beat",
+            () => !existsSync(join(job.profile, "herdr-alive")),
+            2 * tickMs + 500,
+          );
         }
       });
 
@@ -730,8 +1000,15 @@ for (const shell of SHELLS) {
         const tmpDir = fresh("tmp");
         const { job, members, begun } = await watched(tmpDir);
         await sleep(Math.max(0, begun + (MISSED_TICKS - 1) * tickMs - Date.now()));
-        assert.ok([...members, job.pid].every(alive) && existsSync(job.profile), "the browser ended before the count of ticks");
-        await waitFor("the orphaned browser to stop itself", () => [...members, job.pid].every((pid) => !alive(pid)) && !existsSync(job.profile), 2 * tickMs + 3000);
+        assert.ok(
+          [...members, job.pid].every(alive) && existsSync(job.profile),
+          "the browser ended before the count of ticks",
+        );
+        await waitFor(
+          "the orphaned browser to stop itself",
+          () => [...members, job.pid].every((pid) => !alive(pid)) && !existsSync(job.profile),
+          2 * tickMs + 3000,
+        );
         assert.deepEqual(leftIn(tmpDir), []);
         assert.deepEqual(holdingProfile(job.profile), []);
       });
@@ -740,24 +1017,46 @@ for (const shell of SHELLS) {
         const tmpDir = fresh("tmp");
         const decoy = spawnDecoyGroup();
         const { job, members } = await watched(tmpDir);
-        await waitFor("the orphaned browser to stop itself", () => members.every((pid) => !alive(pid)) && !existsSync(job.profile), (MISSED_TICKS + 2) * tickMs + 3000);
+        await waitFor(
+          "the orphaned browser to stop itself",
+          () => members.every((pid) => !alive(pid)) && !existsSync(job.profile),
+          (MISSED_TICKS + 2) * tickMs + 3000,
+        );
         assert.ok(alive(decoy));
       });
 
-      it("stops an orphaned browser removing the profile first, when it can make no group of its own but its shell can", { skip: shell.name === "bash" ? false : "only bash makes the group through job control with no terminal" }, async () => {
-        const tmpDir = fresh("tmp");
-        const { job, members } = await watched(tmpDir, ["setsid", "perl"]);
-        assert.equal(job.grouped, true);
-        await waitFor("the orphaned browser to stop itself", () => [...members, job.pid].every((pid) => !alive(pid)) && !existsSync(job.profile), (MISSED_TICKS + 2) * tickMs + 3000);
-        assert.deepEqual(leftIn(tmpDir), []);
-        assert.deepEqual(holdingProfile(job.profile), []);
-      });
+      it(
+        "stops an orphaned browser removing the profile first, when it can make no group of its own but its shell can",
+        { skip: shell.name === "bash" ? false : "only bash makes the group through job control with no terminal" },
+        async () => {
+          const tmpDir = fresh("tmp");
+          const { job, members } = await watched(tmpDir, ["setsid", "perl"]);
+          assert.equal(job.grouped, true);
+          await waitFor(
+            "the orphaned browser to stop itself",
+            () => [...members, job.pid].every((pid) => !alive(pid)) && !existsSync(job.profile),
+            (MISSED_TICKS + 2) * tickMs + 3000,
+          );
+          assert.deepEqual(leftIn(tmpDir), []);
+          assert.deepEqual(holdingProfile(job.profile), []);
+        },
+      );
 
       it("exits within two ticks, leaving no process that holds the profile path, once the browser exited on its own", async () => {
         const tmpDir = fresh("tmp");
-        const launch = started(await start(fakeBrowser(`printf '9222\\n/devtools/browser/abc\\n' >"$d/DevToolsActivePort"\nsleep 1`), { tmp: tmpDir, path: toolsWithout() }, { watchdogTickSeconds: TICK_SECONDS }));
+        const launch = started(
+          await start(
+            fakeBrowser(`printf '9222\\n/devtools/browser/abc\\n' >"$d/DevToolsActivePort"\nsleep 1`),
+            { tmp: tmpDir, path: toolsWithout() },
+            { watchdogTickSeconds: TICK_SECONDS },
+          ),
+        );
         pidsToKill.push(launch.job.pid);
-        await waitFor("the browser and the watchdog to be gone", () => holdingProfile(launch.job.profile).length === 0, 2 * tickMs + 2500);
+        await waitFor(
+          "the browser and the watchdog to be gone",
+          () => holdingProfile(launch.job.profile).length === 0,
+          2 * tickMs + 2500,
+        );
         assert.ok(existsSync(launch.job.profile));
       });
 
@@ -765,7 +1064,11 @@ for (const shell of SHELLS) {
         const tmpDir = fresh("tmp");
         const { job } = await watched(tmpDir);
         await stopBrowser(realExec(shell, { tmp: tmpDir }), job);
-        await waitFor("no process to hold the profile path", () => holdingProfile(job.profile).length === 0, 2 * tickMs + 1500);
+        await waitFor(
+          "no process to hold the profile path",
+          () => holdingProfile(job.profile).length === 0,
+          2 * tickMs + 1500,
+        );
         assert.deepEqual(leftIn(tmpDir), []);
       });
 
@@ -781,7 +1084,12 @@ for (const shell of SHELLS) {
           runs.push({ ms: Date.now() - begun, code: result.code, stdout: result.stdout });
           return result;
         };
-        const launch = started(await startBrowser({ exec, read, sleep }, { browser, width: 1280, height: 800, timeoutMs: 10_000, pollMs: 20, watchdogTickSeconds: TICK_SECONDS }));
+        const launch = started(
+          await startBrowser(
+            { exec, read, sleep },
+            { browser, width: 1280, height: 800, timeoutMs: 10_000, pollMs: 20, watchdogTickSeconds: TICK_SECONDS },
+          ),
+        );
         jobs.push(launch.job);
         pidsToKill.push(...pidsOf(pids), launch.job.pid);
         const [start] = runs;
@@ -790,23 +1098,52 @@ for (const shell of SHELLS) {
         assert.equal(start.stdout, `${launch.job.pid}\n${launch.job.profile}\ngroup\n`);
       });
 
-      it("stops an ungrouped orphaned browser by process id and removes the profile, keeping it until the count of ticks", { skip: shell.name === "dash" ? false : "this shell makes the group itself, through job control or its own setsid" }, async () => {
-        const tmpDir = fresh("tmp");
-        const { job, browser, begun } = await watchedUngrouped(tmpDir);
-        await sleep(Math.max(0, begun + (MISSED_TICKS - 1) * tickMs - Date.now()));
-        assert.ok(alive(browser) && alive(job.pid) && existsSync(job.profile), "the browser ended before the count of ticks");
-        await waitFor("the orphaned ungrouped browser to stop itself", () => !alive(browser) && !alive(job.pid) && !existsSync(job.profile), 2 * tickMs + 3000);
-        await waitFor("no process to hold the profile path", () => holdingProfile(job.profile).length === 0, tickMs + 1500);
-      });
+      it(
+        "stops an ungrouped orphaned browser by process id and removes the profile, keeping it until the count of ticks",
+        {
+          skip:
+            shell.name === "dash" ? false : "this shell makes the group itself, through job control or its own setsid",
+        },
+        async () => {
+          const tmpDir = fresh("tmp");
+          const { job, browser, begun } = await watchedUngrouped(tmpDir);
+          await sleep(Math.max(0, begun + (MISSED_TICKS - 1) * tickMs - Date.now()));
+          assert.ok(
+            alive(browser) && alive(job.pid) && existsSync(job.profile),
+            "the browser ended before the count of ticks",
+          );
+          await waitFor(
+            "the orphaned ungrouped browser to stop itself",
+            () => !alive(browser) && !alive(job.pid) && !existsSync(job.profile),
+            2 * tickMs + 3000,
+          );
+          await waitFor(
+            "no process to hold the profile path",
+            () => holdingProfile(job.profile).length === 0,
+            tickMs + 1500,
+          );
+        },
+      );
 
-      it("exits within two ticks once stopBrowser removed the profile of an ungrouped browser", { skip: shell.name === "dash" ? false : "this shell makes the group itself, through job control or its own setsid" }, async () => {
-        const tmpDir = fresh("tmp");
-        const { job, path } = await watchedUngrouped(tmpDir);
-        await stopBrowser(realExec(shell, { tmp: tmpDir, path }), job);
-        assert.equal(existsSync(job.profile), false);
-        await waitFor("no process to hold the profile path", () => holdingProfile(job.profile).length === 0, 2 * tickMs + 1500);
-        assert.deepEqual(leftIn(tmpDir), []);
-      });
+      it(
+        "exits within two ticks once stopBrowser removed the profile of an ungrouped browser",
+        {
+          skip:
+            shell.name === "dash" ? false : "this shell makes the group itself, through job control or its own setsid",
+        },
+        async () => {
+          const tmpDir = fresh("tmp");
+          const { job, path } = await watchedUngrouped(tmpDir);
+          await stopBrowser(realExec(shell, { tmp: tmpDir, path }), job);
+          assert.equal(existsSync(job.profile), false);
+          await waitFor(
+            "no process to hold the profile path",
+            () => holdingProfile(job.profile).length === 0,
+            2 * tickMs + 1500,
+          );
+          assert.deepEqual(leftIn(tmpDir), []);
+        },
+      );
     });
   });
 }
@@ -821,7 +1158,11 @@ describe("job record", () => {
 
   it("parses a malformed record to none", () => {
     const bad = [
-      "", "not json", "null", "[]", "42",
+      "",
+      "not json",
+      "null",
+      "[]",
+      "42",
       JSON.stringify({ pid: 4242, profile: job.profile }),
       JSON.stringify({ pid: 4242, grouped: true }),
       JSON.stringify({ profile: job.profile, grouped: true }),
@@ -847,7 +1188,12 @@ describe("a real browser", { skip: REAL_CHROME === undefined ? "HERDR_TEST_CHROM
     const shell: Shell = { name: "sh", program: "/bin/sh", prefix: [] };
     const exec = realExec(shell, { tmp: tmpDir });
     try {
-      const launch = started(await startBrowser({ exec, read, sleep }, { browser: REAL_CHROME ?? "", width: 800, height: 600, timeoutMs: 20_000, pollMs: 50 }));
+      const launch = started(
+        await startBrowser(
+          { exec, read, sleep },
+          { browser: REAL_CHROME ?? "", width: 800, height: 600, timeoutMs: 20_000, pollMs: 50 },
+        ),
+      );
       assert.ok(launch.port > 0);
       assert.match(launch.path, /^\/devtools\/browser\//);
       await stopBrowser(exec, launch.job);
@@ -880,7 +1226,10 @@ describe("starting a browser with injected ports", () => {
 
   it("stops the browser and fails with the message when a read throws after the browser started", async () => {
     const { exec, stops } = fakeExec();
-    const launch = await startBrowser({ exec, read: async () => Promise.reject(new Error("outside every granted read root")), sleep: noSleep }, { browser: "chromium", width: 800, height: 600 });
+    const launch = await startBrowser(
+      { exec, read: async () => Promise.reject(new Error("outside every granted read root")), sleep: noSleep },
+      { browser: "chromium", width: 800, height: 600 },
+    );
     assert.deepEqual(launch, { kind: "failed", message: "outside every granted read root" });
     assert.equal(stops.length, 1);
     assert.ok(stops[0]?.includes("herdr-''browser-aB3xYz") && stops[0].includes("kill_profile 4242 group"));
@@ -898,30 +1247,45 @@ describe("starting a browser with injected ports", () => {
 
   it("stops nothing when the start script itself fails, since no browser was launched", async () => {
     const { exec, stops } = fakeExec({ code: 1, stdout: "", stderr: "no such browser" });
-    const launch = await startBrowser({ exec, read: async () => Promise.reject(new Error("never read")), sleep: noSleep }, { browser: "chromium", width: 800, height: 600 });
+    const launch = await startBrowser(
+      { exec, read: async () => Promise.reject(new Error("never read")), sleep: noSleep },
+      { browser: "chromium", width: 800, height: 600 },
+    );
     assert.deepEqual(launch, { kind: "failed", message: "no such browser" });
     assert.equal(stops.length, 0);
   });
 
   it("still returns the port a browser published, without stopping it", async () => {
     const { exec, stops } = fakeExec();
-    const read: ReadFile = async (path) => (path === `${profile}/DevToolsActivePort` ? "9222\n/devtools/browser/abc\n" : undefined);
+    const read: ReadFile = async (path) =>
+      path === `${profile}/DevToolsActivePort` ? "9222\n/devtools/browser/abc\n" : undefined;
     const launch = await startBrowser({ exec, read, sleep: noSleep }, { browser: "chromium", width: 800, height: 600 });
-    assert.deepEqual(launch, { kind: "started", job: { pid: 4242, profile, grouped: true }, port: 9222, path: "/devtools/browser/abc" });
+    assert.deepEqual(launch, {
+      kind: "started",
+      job: { pid: 4242, profile, grouped: true },
+      port: 9222,
+      path: "/devtools/browser/abc",
+    });
     assert.equal(stops.length, 0);
   });
 
   it("stops a browser that exited first and reports its stderr", async () => {
     const { exec, stops } = fakeExec();
     const files: Record<string, string> = { [`${profile}/code`]: "3\n", [`${profile}/err`]: "boom\n" };
-    const launch = await startBrowser({ exec, read: async (path) => files[path], sleep: noSleep }, { browser: "chromium", width: 800, height: 600 });
+    const launch = await startBrowser(
+      { exec, read: async (path) => files[path], sleep: noSleep },
+      { browser: "chromium", width: 800, height: 600 },
+    );
     assert.deepEqual(launch, { kind: "failed", message: "the browser exited with code 3 before it was ready: boom" });
     assert.equal(stops.length, 1);
   });
 
   it("stops a browser that does not publish in time", async () => {
     const { exec, stops } = fakeExec();
-    const launch = await startBrowser({ exec, read: async () => undefined, sleep: noSleep }, { browser: "chromium", width: 800, height: 600, timeoutMs: 0, pollMs: 1 });
+    const launch = await startBrowser(
+      { exec, read: async () => undefined, sleep: noSleep },
+      { browser: "chromium", width: 800, height: 600, timeoutMs: 0, pollMs: 1 },
+    );
     assert.deepEqual(launch, { kind: "failed", message: "the browser did not publish its debugging port in time" });
     assert.equal(stops.length, 1);
   });
@@ -935,12 +1299,18 @@ describe("starting a browser with injected ports", () => {
 
   it("keeps the exit message when the stop of a browser that exited first rejects", async () => {
     const files: Record<string, string> = { [`${profile}/code`]: "3\n", [`${profile}/err`]: "boom\n" };
-    const launch = await startBrowser({ exec: execRejectingStop, read: async (path) => files[path], sleep: noSleep }, { browser: "chromium", width: 800, height: 600 });
+    const launch = await startBrowser(
+      { exec: execRejectingStop, read: async (path) => files[path], sleep: noSleep },
+      { browser: "chromium", width: 800, height: 600 },
+    );
     assert.deepEqual(launch, { kind: "failed", message: "the browser exited with code 3 before it was ready: boom" });
   });
 
   it("keeps the timeout message when the stop of a browser that did not publish rejects", async () => {
-    const launch = await startBrowser({ exec: execRejectingStop, read: async () => undefined, sleep: noSleep }, { browser: "chromium", width: 800, height: 600, timeoutMs: 0, pollMs: 1 });
+    const launch = await startBrowser(
+      { exec: execRejectingStop, read: async () => undefined, sleep: noSleep },
+      { browser: "chromium", width: 800, height: 600, timeoutMs: 0, pollMs: 1 },
+    );
     assert.deepEqual(launch, { kind: "failed", message: "the browser did not publish its debugging port in time" });
   });
 });

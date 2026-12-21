@@ -41,7 +41,13 @@ function opensHunk(line: string, hunk: Hunk | undefined): boolean {
 function parseHunkHeader(line: string): Hunk | undefined {
   const m = HUNK_HEADER.exec(line);
   if (!m) return undefined;
-  return { header: line, oldLeft: Number(m[2] ?? 1), newLeft: Number(m[4] ?? 1), oldNo: Number(m[1]), newNo: Number(m[3]) };
+  return {
+    header: line,
+    oldLeft: Number(m[2] ?? 1),
+    newLeft: Number(m[4] ?? 1),
+    oldNo: Number(m[1]),
+    newNo: Number(m[3]),
+  };
 }
 
 function addSameRow(state: ParseState, hunk: Hunk, text: string): void {
@@ -99,13 +105,14 @@ export function parseDiff(text: string): ParseResult {
   }
   flushChange(state);
   const { hunk } = state;
-  if (hunk && (hunk.oldLeft !== 0 || hunk.newLeft !== 0)) return fail(hunk.header, "hunk shorter than its header counts");
+  if (hunk && (hunk.oldLeft !== 0 || hunk.newLeft !== 0))
+    return fail(hunk.header, "hunk shorter than its header counts");
   return { ok: true, rows: state.rows };
 }
 
 /** Marks every change row and the rows within `context` of one. */
 function keepMask(rows: readonly Row[], context: number): boolean[] {
-  const keep = rows.map(r => r.kind === "change");
+  const keep = rows.map((r) => r.kind === "change");
   rows.forEach((r, i) => {
     if (r.kind !== "change") return;
     for (let j = Math.max(0, i - context); j <= Math.min(rows.length - 1, i + context); j++) keep[j] = true;

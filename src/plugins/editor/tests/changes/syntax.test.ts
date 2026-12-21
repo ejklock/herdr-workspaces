@@ -2,7 +2,14 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { Row } from "../../src/changes/diff.ts";
 import hljs from "@highlightjs/cdn-assets/es/highlight.js";
-import { cachedSyntaxLines, syntaxLines, syntaxPalette, sideTexts, type Highlighter, type SyntaxSpan } from "../../src/changes/syntax.ts";
+import {
+  cachedSyntaxLines,
+  syntaxLines,
+  syntaxPalette,
+  sideTexts,
+  type Highlighter,
+  type SyntaxSpan,
+} from "../../src/changes/syntax.ts";
 
 const joined = (line: SyntaxSpan[]): string => line.map((s) => s.text).join("");
 const colorOf = (line: SyntaxSpan[], text: string) => line.find((s) => s.text === text)?.color;
@@ -36,7 +43,10 @@ describe("syntaxLines", () => {
 
   it("colors every line of a multi-line comment", () => {
     const result = lines("/* one\ntwo\nthree */", "a.js");
-    assert.deepEqual(result.map((l) => l.map((s) => s.color)), [["comment"], ["comment"], ["comment"]]);
+    assert.deepEqual(
+      result.map((l) => l.map((s) => s.color)),
+      [["comment"], ["comment"], ["comment"]],
+    );
   });
 
   it("round-trips escaped characters and quotes", () => {
@@ -82,12 +92,19 @@ describe("syntaxLines", () => {
     const [line] = lines("let c = '\\n';", "a.rs");
     assert.ok(line);
     assert.equal(colorOf(line, "\\n"), "string.escape");
-    assert.deepEqual(line.filter((s) => s.color === "string").map((s) => s.text), ["'", "'"]);
+    assert.deepEqual(
+      line.filter((s) => s.color === "string").map((s) => s.text),
+      ["'", "'"],
+    );
   });
 
   it("colors an interpolation inside a template literal apart from the literal around it", () => {
     const [line] = lines("`a${x}b`", "a.ts");
-    assert.deepEqual(line, [{ text: "`a", color: "string" }, { text: "${x}", color: "string.escape" }, { text: "b`", color: "string" }]);
+    assert.deepEqual(line, [
+      { text: "`a", color: "string" },
+      { text: "${x}", color: "string.escape" },
+      { text: "b`", color: "string" },
+    ]);
   });
 
   it("leaves a class with no mapping uncolored and keeps colored children inside it", () => {
@@ -121,12 +138,32 @@ describe("syntaxLines", () => {
 });
 
 describe("syntaxPalette", () => {
-  const theme = { ansi1: "#010101", ansi2: "#020202", ansi3: "#030303", ansi4: "#040404", ansi5: "#050505", ansi6: "#060606", dim: "#0d0d0d", muted: "#0e0e0e", foreground: "#0f0f0f" };
+  const theme = {
+    ansi1: "#010101",
+    ansi2: "#020202",
+    ansi3: "#030303",
+    ansi4: "#040404",
+    ansi5: "#050505",
+    ansi6: "#060606",
+    dim: "#0d0d0d",
+    muted: "#0e0e0e",
+    foreground: "#0f0f0f",
+  };
 
   it("palette maps each name to the same theme key as the editor", () => {
     assert.deepEqual(syntaxPalette(theme), {
-      keyword: "#050505", string: "#020202", comment: "#0d0d0d", function: "#040404", type: "#030303", number: "#010101", constant: "#060606",
-      variable: "#0f0f0f", operator: "#060606", punctuation: "#0e0e0e", boolean: "#030303", "string.escape": "#060606",
+      keyword: "#050505",
+      string: "#020202",
+      comment: "#0d0d0d",
+      function: "#040404",
+      type: "#030303",
+      number: "#010101",
+      constant: "#060606",
+      variable: "#0f0f0f",
+      operator: "#060606",
+      punctuation: "#0e0e0e",
+      boolean: "#030303",
+      "string.escape": "#060606",
     });
   });
 
@@ -166,22 +203,35 @@ describe("sideTexts", () => {
   });
 
   it("side text leaves the old side empty for an added file", () => {
-    const added: Row[] = [{ kind: "change", block: 0, right: cell(1, "x") }, { kind: "change", block: 0, right: cell(2, "y") }];
+    const added: Row[] = [
+      { kind: "change", block: 0, right: cell(1, "x") },
+      { kind: "change", block: 0, right: cell(2, "y") },
+    ];
     assert.deepEqual(sideTexts(added), { old: "", new: "x\ny" });
   });
 
   it("side text leaves the new side empty for a deleted file", () => {
-    const deleted: Row[] = [{ kind: "change", block: 0, left: cell(1, "x") }, { kind: "change", block: 0, left: cell(2, "y") }];
+    const deleted: Row[] = [
+      { kind: "change", block: 0, left: cell(1, "x") },
+      { kind: "change", block: 0, left: cell(2, "y") },
+    ];
     assert.deepEqual(sideTexts(deleted), { old: "x\ny", new: "" });
   });
 
   it("side text leaves a blank line where the cells skip a line number", () => {
-    const gap: Row[] = [{ kind: "same", left: cell(1, "a"), right: cell(1, "a") }, { kind: "same", left: cell(3, "b"), right: cell(3, "b") }];
+    const gap: Row[] = [
+      { kind: "same", left: cell(1, "a"), right: cell(1, "a") },
+      { kind: "same", left: cell(3, "b"), right: cell(3, "b") },
+    ];
     assert.deepEqual(sideTexts(gap), { old: "a\n\nb", new: "a\n\nb" });
   });
 
   it("side text keeps blank lines between cells in place", () => {
-    const blank: Row[] = [{ kind: "same", left: cell(1, "a"), right: cell(1, "a") }, { kind: "same", left: cell(2, ""), right: cell(2, "") }, { kind: "same", left: cell(3, "b"), right: cell(3, "b") }];
+    const blank: Row[] = [
+      { kind: "same", left: cell(1, "a"), right: cell(1, "a") },
+      { kind: "same", left: cell(2, ""), right: cell(2, "") },
+      { kind: "same", left: cell(3, "b"), right: cell(3, "b") },
+    ];
     assert.deepEqual(sideTexts(blank), { old: "a\n\nb", new: "a\n\nb" });
   });
 });
@@ -192,7 +242,10 @@ describe("token cache", () => {
     let n = 0;
     const hl: Highlighter = {
       getLanguage: () => ({}),
-      highlight: (code) => { n++; return { value: `<span class="hljs-keyword">${code}</span>` }; },
+      highlight: (code) => {
+        n++;
+        return { value: `<span class="hljs-keyword">${code}</span>` };
+      },
     };
     return { hl, calls: () => n };
   }
@@ -272,7 +325,12 @@ describe("token cache", () => {
     syntaxLines(hljs, sample, "x.js");
     const cached = cachedSyntaxLines(sample, "y.js");
     assert.deepEqual(cached, [
-      [{ text: "const", color: "keyword" }, { text: " cachedSample = " }, { text: '"yes"', color: "string" }, { text: ";" }],
+      [
+        { text: "const", color: "keyword" },
+        { text: " cachedSample = " },
+        { text: '"yes"', color: "string" },
+        { text: ";" },
+      ],
       [{ text: "return", color: "keyword" }, { text: " " }, { text: "1", color: "number" }, { text: ";" }],
     ]);
   });

@@ -50,14 +50,18 @@ export function requestAdapterFor(programKey: string): RequestAdapter | undefine
  * @returns {(programKey: string) => SessionAdapter | undefined} The adapter for the program Herdr's program table names
  *   by that key; undefined for a program the chat cannot read. The binder of an adapter is one for every call.
  */
-export function adapterChooser(runners: HelperRunners, clock: Clock, exec: Exec): (programKey: string) => SessionAdapter | undefined {
+export function adapterChooser(
+  runners: HelperRunners,
+  clock: Clock,
+  exec: Exec,
+): (programKey: string) => SessionAdapter | undefined {
   const binder = new TerminalBinder(runners, clock.now);
   const claudeCode: SessionAdapter = {
     newConversation: () => new ClaudeCodeConversation(),
-    bind: terminal => binder.bindTerminal(terminal),
-    forget: terminal => binder.forget(terminal),
+    bind: (terminal) => binder.bindTerminal(terminal),
+    forget: (terminal) => binder.forget(terminal),
     follow: (target, transcript) => createTranscriptFollower(runners, target, transcript, { clock }),
-    commands: target => readClaudeCodeCommands(exec, target),
+    commands: (target) => readClaudeCodeCommands(exec, target),
     subAgents: {
       list: (target, transcript) => listSubAgentIds(runners, target, transcript),
       path: subAgentTranscript,
@@ -66,5 +70,5 @@ export function adapterChooser(runners: HelperRunners, clock: Clock, exec: Exec)
     },
   };
   const adapters: Record<ChatProgramKey, SessionAdapter> = { [CLAUDE_CODE_KEY]: claudeCode };
-  return programKey => (hasChatAdapter(programKey) ? adapters[programKey] : undefined);
+  return (programKey) => (hasChatAdapter(programKey) ? adapters[programKey] : undefined);
 }

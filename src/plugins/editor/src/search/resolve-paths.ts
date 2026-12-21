@@ -66,7 +66,7 @@ export function buildBatches(paths: readonly string[], budgetBytes: number = RES
     used += cost;
   }
   if (current.length > 0) batches.push(current);
-  return batches.map(batch => ({ paths: batch, args: ["-c", RESOLVE_SCRIPT, "sh", ...batch.map(asArgument)] }));
+  return batches.map((batch) => ({ paths: batch, args: ["-c", RESOLVE_SCRIPT, "sh", ...batch.map(asArgument)] }));
 }
 
 /**
@@ -98,12 +98,17 @@ export function parseResolved(paths: readonly string[], stdout: string): Map<str
  * @param {number} [budgetBytes] - Bytes of paths one batch may carry.
  * @returns {Promise<Map<string, string>>} Each path that got an answer and its real path.
  */
-export async function resolvePathsThroughExec(exec: Exec, paths: readonly string[], budgetBytes: number = RESOLVE_BUDGET_BYTES): Promise<Map<string, string>> {
+export async function resolvePathsThroughExec(
+  exec: Exec,
+  paths: readonly string[],
+  budgetBytes: number = RESOLVE_BUDGET_BYTES,
+): Promise<Map<string, string>> {
   const resolved = new Map<string, string>();
   for (const batch of buildBatches(paths, budgetBytes)) {
     try {
       const result = await exec("sh", batch.args);
-      if (result.code === 0) for (const [path, answer] of parseResolved(batch.paths, result.stdout)) resolved.set(path, answer);
+      if (result.code === 0)
+        for (const [path, answer] of parseResolved(batch.paths, result.stdout)) resolved.set(path, answer);
     } catch {
       // The batch answers for none of its paths.
     }

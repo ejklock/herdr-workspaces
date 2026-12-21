@@ -25,11 +25,16 @@ const lookup = (table: IconTable, kind: Kind, key: string, dark: boolean): strin
  * the longest extension wins ("spec.ts" over "ts"), and without `dark` the theme's light table is checked first.
  * A folder never matches an extension; an open folder uses the open variant of its id.
  */
-export function iconId(table: IconTable, path: string, { dir, open, dark }: { dir: boolean; open: boolean; dark: boolean }): string {
+export function iconId(
+  table: IconTable,
+  path: string,
+  { dir, open, dark }: { dir: boolean; open: boolean; dark: boolean },
+): string {
   const parts = path.toLowerCase().split("/");
   const name = parts[parts.length - 1] ?? "";
   const kind: Kind = dir ? "folderNames" : "fileNames";
-  const find = (key: string): string | undefined => lookup(table, kind, key, dark) ?? (dir ? lookup(table, kind, bare(key), dark) : undefined);
+  const find = (key: string): string | undefined =>
+    lookup(table, kind, key, dark) ?? (dir ? lookup(table, kind, bare(key), dark) : undefined);
 
   let id: string | undefined;
   for (let i = 0; id === undefined && i < parts.length - 1; i++) id = find(parts.slice(i).join("/"));

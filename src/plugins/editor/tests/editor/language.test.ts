@@ -3,13 +3,31 @@ import assert from "node:assert/strict";
 import { editorFontSize, initialView, isMarkdown, syntaxColors } from "../../src/editor/language.ts";
 
 const graphite: Record<string, string> = {
-  ansi1: "#e06c75", ansi2: "#98c379", ansi3: "#e5c07b", ansi4: "#61afef", ansi5: "#c678dd", ansi6: "#56b6c2",
-  dim: "#5c6370", muted: "#7f848e", foreground: "#abb2bf", border: "#ffffff18",
+  ansi1: "#e06c75",
+  ansi2: "#98c379",
+  ansi3: "#e5c07b",
+  ansi4: "#61afef",
+  ansi5: "#c678dd",
+  ansi6: "#56b6c2",
+  dim: "#5c6370",
+  muted: "#7f848e",
+  foreground: "#abb2bf",
+  border: "#ffffff18",
 };
 
 const expected: Record<string, string> = {
-  keyword: "#c678dd", string: "#98c379", comment: "#5c6370", function: "#61afef", type: "#e5c07b", number: "#e06c75",
-  constant: "#56b6c2", variable: "#abb2bf", operator: "#56b6c2", punctuation: "#7f848e", boolean: "#e5c07b", "string.escape": "#56b6c2",
+  keyword: "#c678dd",
+  string: "#98c379",
+  comment: "#5c6370",
+  function: "#61afef",
+  type: "#e5c07b",
+  number: "#e06c75",
+  constant: "#56b6c2",
+  variable: "#abb2bf",
+  operator: "#56b6c2",
+  punctuation: "#7f848e",
+  boolean: "#e5c07b",
+  "string.escape": "#56b6c2",
 };
 
 describe("syntaxColors", () => {
@@ -53,8 +71,15 @@ describe("editorFontSize", () => {
 
 describe("markdown files", () => {
   const cases: [string, boolean][] = [
-    ["/r/README.md", true], ["/r/notes.MARKDOWN", true], ["/r/Doc.Md", true], ["/r/README.en.md", true],
-    ["/r/x.mdx", false], ["/r/a.md.txt", false], ["/r/.md", false], ["/r/md", false], ["", false],
+    ["/r/README.md", true],
+    ["/r/notes.MARKDOWN", true],
+    ["/r/Doc.Md", true],
+    ["/r/README.en.md", true],
+    ["/r/x.mdx", false],
+    ["/r/a.md.txt", false],
+    ["/r/.md", false],
+    ["/r/md", false],
+    ["", false],
   ];
   for (const [path, expected] of cases) {
     it(`markdown: ${JSON.stringify(path)} is${expected ? "" : " not"} Markdown`, () => {

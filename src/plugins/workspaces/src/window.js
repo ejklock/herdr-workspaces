@@ -15,16 +15,22 @@ const failure = (step, detail) => `${step}: ${String(detail).trim() || "no detai
 
 /** Which of the optional sources exist in the main home, as the relative paths `openPlan` takes. */
 async function presentSources(mainHome) {
-  const found = await Promise.all(OPTIONAL_WINDOW_SOURCES.map(async (path) => ((await exec("/bin/test", ["-e", `${mainHome}/${path}`])).code === 0 ? path : undefined)));
+  const found = await Promise.all(
+    OPTIONAL_WINDOW_SOURCES.map(async (path) =>
+      (await exec("/bin/test", ["-e", `${mainHome}/${path}`])).code === 0 ? path : undefined,
+    ),
+  );
   return found.filter((path) => path !== undefined);
 }
 
 // A folder is mirrored with its deletions (a mod removed from the main home goes from the copy too) and symlinks
 // followed, since keys.json and settings.json are often links.
-const mirrorCommand = ({ from, to, dir }) => (dir ? ["/usr/bin/rsync", ["-aL", "--delete", `${from}/`, `${to}/`]] : ["/bin/cp", ["-f", from, to]]);
+const mirrorCommand = ({ from, to, dir }) =>
+  dir ? ["/usr/bin/rsync", ["-aL", "--delete", `${from}/`, `${to}/`]] : ["/bin/cp", ["-f", from, to]];
 
 // A live Herdr answers on its socket; nc exits 0 once it connected, whatever the stale file a crash left behind.
-const isRunning = async (socket) => (await exec("/bin/sh", ["-c", 'exec /usr/bin/nc -w 2 -U "$0" </dev/null', socket])).code === 0;
+const isRunning = async (socket) =>
+  (await exec("/bin/sh", ["-c", 'exec /usr/bin/nc -w 2 -U "$0" </dev/null', socket])).code === 0;
 
 async function writeShared({ path, id, mainHome }) {
   const text = await readTextFile(path);
@@ -42,12 +48,27 @@ async function runStep(step) {
     return undefined;
   }
   const [command, args] =
-    step.kind === "folders" ? ["/bin/mkdir", ["-p", ...step.paths]] : step.kind === "mirror" ? mirrorCommand(step) : step.kind === "remove" ? ["/bin/rm", ["-f", step.path]] : step.kind === "removeFolders" ? ["/bin/rm", ["-rf", ...step.paths]] : [step.command, step.args];
+    step.kind === "folders"
+      ? ["/bin/mkdir", ["-p", ...step.paths]]
+      : step.kind === "mirror"
+        ? mirrorCommand(step)
+        : step.kind === "remove"
+          ? ["/bin/rm", ["-f", step.path]]
+          : step.kind === "removeFolders"
+            ? ["/bin/rm", ["-rf", ...step.paths]]
+            : [step.command, step.args];
   const result = await exec(command, args);
   return result.code === 0 ? undefined : result.stderr || `exit code ${result.code}`;
 }
 
-const LABELS = { folders: "Making the window's folders", removeFolders: "Removing the earlier editor mod folders", remove: "Removing the earlier layout file", mirror: "Copying the mods and settings", shared: "Writing the window's state", launch: "Starting Herdr" };
+const LABELS = {
+  folders: "Making the window's folders",
+  removeFolders: "Removing the earlier editor mod folders",
+  remove: "Removing the earlier layout file",
+  mirror: "Copying the mods and settings",
+  shared: "Writing the window's state",
+  launch: "Starting Herdr",
+};
 
 /**
  * Runs the plan for the workspace `id`: gives { error } naming the step that failed, { launched: true } once the
@@ -56,14 +77,32 @@ const LABELS = { folders: "Making the window's folders", removeFolders: "Removin
 async function startOpen(id) {
   try {
     const mainHome = storeHome(shared("workspaces.home"), appHome());
-    const plan = openPlan({ userHome: home(), mainHome, id, appHome: appHome(), present: await presentSources(mainHome) });
+    const plan = openPlan({
+      userHome: home(),
+      mainHome,
+      id,
+      appHome: appHome(),
+      present: await presentSources(mainHome),
+    });
     if (!plan) {
       const own = windowHome(home(), id) === appHome();
-      notify(own ? { title: "This workspace is already open here", body: "This window is the one that shows it.", level: "info" } : { title: TITLE, body: "The workspace id cannot name a window folder.", level: "error" });
+      notify(
+        own
+          ? {
+              title: "This workspace is already open here",
+              body: "This window is the one that shows it.",
+              level: "info",
+            }
+          : { title: TITLE, body: "The workspace id cannot name a window folder.", level: "error" },
+      );
       return {};
     }
     if (await isRunning(plan[0].socket)) {
-      notify({ title: "This workspace is already open", body: "Its window is running; switch to it from the Dock or Mission Control.", level: "info" });
+      notify({
+        title: "This workspace is already open",
+        body: "Its window is running; switch to it from the Dock or Mission Control.",
+        level: "info",
+      });
       return {};
     }
     for (const step of plan.slice(1)) {

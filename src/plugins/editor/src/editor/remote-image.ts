@@ -22,7 +22,8 @@ const FETCH_TIMEOUT_MS = 120_000;
  * The path and the limit arrive as $1 and $2, so no path is ever read as shell text.
  * `base64 < file` with no flags is the form GNU, busybox and macOS share.
  */
-const SCRIPT = 'size=$(wc -c < "$1") || exit 1; size=$((size)); echo "$size"; [ "$size" -le "$2" ] || exit 0; base64 < "$1"';
+const SCRIPT =
+  'size=$(wc -c < "$1") || exit 1; size=$((size)); echo "$size"; [ "$size" -le "$2" ] || exit 0; base64 < "$1"';
 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
@@ -52,7 +53,8 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 function readReply(stdout: string, failed: (why: string) => string): Reply {
   const lineEnd = stdout.indexOf("\n");
   const size = Number(stdout.slice(0, lineEnd));
-  if (lineEnd < 0 || !Number.isSafeInteger(size)) return { notice: failed("the machine did not report the file's size") };
+  if (lineEnd < 0 || !Number.isSafeInteger(size))
+    return { notice: failed("the machine did not report the file's size") };
   if (size > LIMIT) return { notice: `The image is ${size} bytes, over the ${LIMIT / 1_000_000} MB preview limit` };
   // GNU base64 wraps its output at 76 columns.
   const bytes = decodeBase64(stdout.slice(lineEnd + 1).replace(/\s/g, ""));
@@ -71,7 +73,10 @@ export async function fetchRemoteImage(host: RemoteImageHost, image: RemoteImage
   const failed = (why: string): string => `Could not read the image on ${image.machine}: ${why}`;
   let done: ExecResult;
   try {
-    done = await host.exec("sh", ["-c", SCRIPT, "sh", image.path, String(LIMIT)], { on: image.machine, timeout: FETCH_TIMEOUT_MS });
+    done = await host.exec("sh", ["-c", SCRIPT, "sh", image.path, String(LIMIT)], {
+      on: image.machine,
+      timeout: FETCH_TIMEOUT_MS,
+    });
   } catch (error) {
     return failed(messageOf(error));
   }

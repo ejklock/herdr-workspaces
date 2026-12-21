@@ -19,7 +19,10 @@ describe("parsing the unsaved files", () => {
   });
 
   it("drops an entry whose machine is neither a string nor null, and one with no machine", () => {
-    assert.deepEqual(parseUnsaved({ p1: { path: "/x", on: 5 }, p2: { path: "/x" }, p3: { path: "/x", on: undefined }, p4: a }), { p4: a });
+    assert.deepEqual(
+      parseUnsaved({ p1: { path: "/x", on: 5 }, p2: { path: "/x" }, p3: { path: "/x", on: undefined }, p4: a }),
+      { p4: a },
+    );
   });
 
   it("drops an entry that is not an object, including an array and null", () => {
@@ -53,7 +56,9 @@ describe("the next unsaved files", () => {
   });
 
   it("replaces the entry of a pane whose machine changed", () => {
-    assert.deepEqual(nextUnsaved({ p1: a }, "p1", { path: a.path, on: "box" }, ["p1"]), { p1: { path: a.path, on: "box" } });
+    assert.deepEqual(nextUnsaved({ p1: a }, "p1", { path: a.path, on: "box" }, ["p1"]), {
+      p1: { path: a.path, on: "box" },
+    });
   });
 
   it("drops the entries of panes that are not open any more", () => {

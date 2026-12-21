@@ -1,6 +1,15 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { addAttachment, fileSize, MAX_ATTACHMENTS, MAX_FILE_BYTES, messageOf, removeAttachment, sizeLabel, type Attachment } from "../../src/chat-view/attachments.ts";
+import {
+  addAttachment,
+  fileSize,
+  MAX_ATTACHMENTS,
+  MAX_FILE_BYTES,
+  messageOf,
+  removeAttachment,
+  sizeLabel,
+  type Attachment,
+} from "../../src/chat-view/attachments.ts";
 import type { ExecResult } from "../../src/reader/read.ts";
 
 // The files attached to a message: which ones a chip list accepts, what each chip says, how the files go into the
@@ -79,7 +88,10 @@ describe("adding a file", () => {
 describe("removing a chip", () => {
   it("drops only that chip and keeps the order of the rest", () => {
     const chips = chipsOf("/f/a.txt", "/f/b.txt", "/f/c.txt");
-    assert.deepEqual(removeAttachment(chips, "/f/b.txt").map(chip => chip.path), ["/f/a.txt", "/f/c.txt"]);
+    assert.deepEqual(
+      removeAttachment(chips, "/f/b.txt").map((chip) => chip.path),
+      ["/f/a.txt", "/f/c.txt"],
+    );
   });
 
   it("changes nothing for a path that has no chip", () => {

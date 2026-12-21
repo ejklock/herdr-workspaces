@@ -41,7 +41,7 @@ printf 'standin'
 for arg in "$@"; do printf '[%s]' "$arg"; done
 `;
 const HOSTILE = ["x; rm -rf ~", "$(touch pwned)", "line one\nline two", "--flag=-x", "-", "a b  c", "`id`", "'quoted'"];
-const BRACKETED = (args: string[]) => `standin${args.map(arg => `[${arg}]`).join("")}`;
+const BRACKETED = (args: string[]) => `standin${args.map((arg) => `[${arg}]`).join("")}`;
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 const REAL_SHA = sha256(STAND_IN);
@@ -88,7 +88,7 @@ type Machine = { uname?: [string, string]; tools?: string };
 function runScript(script: string, args: string[], machine: Machine = {}): Promise<Run> {
   const [system, cpu] = machine.uname ?? ["Linux", "x86_64"];
   const env = { HOME: home, PATH: machine.tools ?? tools, FAKE_UNAME_S: system, FAKE_UNAME_M: cpu };
-  return new Promise(resolve => {
+  return new Promise((resolve) => {
     execFile("/bin/sh", ["-c", script, "reader-helper", ...args], { env }, (error, stdout, stderr) => {
       resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, stdout, stderr });
     });
@@ -136,7 +136,10 @@ describe("installing the helper on a machine", () => {
     assert.equal(mode(cacheDir()), 0o700);
     assert.equal(mode(cacheBase()), 0o700);
     assert.equal(mode(join(cacheDir(), "reader-helper")), 0o755);
-    assert.deepEqual(readdirSync(cacheDir(), { withFileTypes: true }).map(entry => entry.name), ["reader-helper"]);
+    assert.deepEqual(
+      readdirSync(cacheDir(), { withFileTypes: true }).map((entry) => entry.name),
+      ["reader-helper"],
+    );
     assert.equal(existsSync(landed), false);
   });
 
@@ -236,16 +239,22 @@ describe("installing the helper on a machine", () => {
     assert.deepEqual(readdirSync(cacheDir()), []);
   });
 
-  it("takes the hash from shasum -a 256 when sha256sum is not on the PATH", { skip: findTool("shasum") === undefined && "shasum is not installed here, so the fallback cannot run" }, async () => {
-    const shasumOnly = join(root, "shasum-only");
-    stockTools(shasumOnly, ["shasum"]);
-    assert.equal(existsSync(join(shasumOnly, "sha256sum")), false);
-    const result = await runScript(INSTALL_SCRIPT, [landFile(), REAL_SHA, VERSION, "y"], { tools: shasumOnly });
-    assert.equal(result.code, 0, result.stderr);
-    assert.equal(result.stdout, "standin[y]");
-    const refused = await runScript(INSTALL_SCRIPT, [landFile("a different binary"), REAL_SHA, VERSION], { tools: shasumOnly });
-    assert.equal(refused.code, 96);
-  });
+  it(
+    "takes the hash from shasum -a 256 when sha256sum is not on the PATH",
+    { skip: findTool("shasum") === undefined && "shasum is not installed here, so the fallback cannot run" },
+    async () => {
+      const shasumOnly = join(root, "shasum-only");
+      stockTools(shasumOnly, ["shasum"]);
+      assert.equal(existsSync(join(shasumOnly, "sha256sum")), false);
+      const result = await runScript(INSTALL_SCRIPT, [landFile(), REAL_SHA, VERSION, "y"], { tools: shasumOnly });
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.stdout, "standin[y]");
+      const refused = await runScript(INSTALL_SCRIPT, [landFile("a different binary"), REAL_SHA, VERSION], {
+        tools: shasumOnly,
+      });
+      assert.equal(refused.code, 96);
+    },
+  );
 
   it("refuses to install when neither sha256sum nor shasum is installed", async () => {
     const bare = join(root, "bare");
@@ -323,7 +332,7 @@ describe("checking and running the helper on a machine", () => {
 
   for (const { uname, target } of SYSTEMS) {
     it(`picks the hash and the binary of ${target} for a machine that answers ${uname.join(" ")}`, async () => {
-      const slot = SYSTEMS.findIndex(entry => entry.target === target);
+      const slot = SYSTEMS.findIndex((entry) => entry.target === target);
       placeCopy();
       const right = SYSTEMS.map((_, index) => (index === slot ? REAL_SHA : OTHER_SHA));
       const found = await runScript(CHECK_AND_RUN_SCRIPT, checkArgs(right, ["go"]), { uname });
@@ -336,7 +345,12 @@ describe("checking and running the helper on a machine", () => {
 
   it("answers that it has no binary for a system, a CPU or a target the manifest lacks", async () => {
     placeCopy();
-    for (const uname of [["Linux", "riscv64"], ["FreeBSD", "amd64"], ["", ""], ["Linux", "x86_64 extra"]] as [string, string][]) {
+    for (const uname of [
+      ["Linux", "riscv64"],
+      ["FreeBSD", "amd64"],
+      ["", ""],
+      ["Linux", "x86_64 extra"],
+    ] as [string, string][]) {
       const result = await runScript(CHECK_AND_RUN_SCRIPT, checkArgs(sameSha(REAL_SHA)), { uname });
       assert.equal(result.code, 98, uname.join(" "));
       assert.equal(result.stdout, "", uname.join(" "));
@@ -345,16 +359,20 @@ describe("checking and running the helper on a machine", () => {
     assert.equal(lacking.code, 98);
   });
 
-  it("takes the hash from shasum -a 256 when sha256sum is not on the PATH", { skip: findTool("shasum") === undefined && "shasum is not installed here, so the fallback cannot run" }, async () => {
-    const shasumOnly = join(root, "shasum-only");
-    stockTools(shasumOnly, ["shasum"]);
-    placeCopy();
-    const found = await runScript(CHECK_AND_RUN_SCRIPT, checkArgs(sameSha(REAL_SHA), ["z"]), { tools: shasumOnly });
-    assert.equal(found.stdout, "standin[z]");
-    placeCopy("not the helper", OTHER_SHA);
-    const refused = await runScript(CHECK_AND_RUN_SCRIPT, checkArgs(sameSha(OTHER_SHA)), { tools: shasumOnly });
-    assert.equal(refused.code, 97);
-  });
+  it(
+    "takes the hash from shasum -a 256 when sha256sum is not on the PATH",
+    { skip: findTool("shasum") === undefined && "shasum is not installed here, so the fallback cannot run" },
+    async () => {
+      const shasumOnly = join(root, "shasum-only");
+      stockTools(shasumOnly, ["shasum"]);
+      placeCopy();
+      const found = await runScript(CHECK_AND_RUN_SCRIPT, checkArgs(sameSha(REAL_SHA), ["z"]), { tools: shasumOnly });
+      assert.equal(found.stdout, "standin[z]");
+      placeCopy("not the helper", OTHER_SHA);
+      const refused = await runScript(CHECK_AND_RUN_SCRIPT, checkArgs(sameSha(OTHER_SHA)), { tools: shasumOnly });
+      assert.equal(refused.code, 97);
+    },
+  );
 
   it("answers not installed, and never runs the copy, when no hash tool is installed", async () => {
     const bare = join(root, "bare");
@@ -395,7 +413,9 @@ describe("the runner against a machine that runs the scripts for real", () => {
     const folder = join(appHome, "helpers", "reader-helper", VERSION);
     mkdirSync(join(folder, "x86_64-unknown-linux-musl"), { recursive: true });
     writeFileSync(join(folder, "x86_64-unknown-linux-musl", "reader-helper"), STAND_IN, { mode: 0o755 });
-    const binaries = Object.fromEntries(SYSTEMS.map(entry => [entry.target, { sha256: manifestSha, size: STAND_IN.length }]));
+    const binaries = Object.fromEntries(
+      SYSTEMS.map((entry) => [entry.target, { sha256: manifestSha, size: STAND_IN.length }]),
+    );
     writeFileSync(join(folder, "manifest.json"), JSON.stringify({ version: VERSION, binaries }));
   }
 
@@ -403,21 +423,21 @@ describe("the runner against a machine that runs the scripts for real", () => {
   function host(cpu = "x86_64"): HelperHost {
     return {
       exec: (command, args = []) =>
-        new Promise(resolve => {
+        new Promise((resolve) => {
           const env = { HOME: home, PATH: tools, FAKE_UNAME_S: "Linux", FAKE_UNAME_M: cpu };
           const [program, programArgs] = command === "uname" ? [join(tools, "uname"), args] : ["/bin/sh", args];
           execFile(program, programArgs, { env }, (error, stdout, stderr) => {
             resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, stdout, stderr });
           });
         }),
-      hc: async args => {
+      hc: async (args) => {
         puts += 1;
         const landed = join(landing, `put-${puts}`);
         copyFileSync(args[3] ?? "", landed);
         return { code: 0, stdout: JSON.stringify({ path: landed, bytes: STAND_IN.length }), stderr: "" };
       },
       appHome: () => appHome,
-      readTextFile: async path => (existsSync(path) ? readFileSync(path, "utf8") : null),
+      readTextFile: async (path) => (existsSync(path) ? readFileSync(path, "utf8") : null),
     };
   }
 
@@ -475,7 +495,10 @@ describe("the runner against a machine that runs the scripts for real", () => {
 
   it("sends once for two runs started together", async () => {
     const runner = createHelperRunner(host(), target);
-    const [one, two] = await Promise.all([runner.run(["one"], { timeout: 5000 }), runner.run(["two"], { timeout: 5000 })]);
+    const [one, two] = await Promise.all([
+      runner.run(["one"], { timeout: 5000 }),
+      runner.run(["two"], { timeout: 5000 }),
+    ]);
     assert.equal(one.kind === "ran" && one.stdout, "standin[one]");
     assert.equal(two.kind === "ran" && two.stdout, "standin[two]");
     assert.equal(puts, 1);

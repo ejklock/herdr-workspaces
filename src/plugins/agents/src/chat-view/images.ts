@@ -46,7 +46,12 @@ const PARTS_FOLDER = "cache/chat-image-parts";
 const GROUP = 4;
 const BASE64_TEXT = /^[A-Za-z0-9+/]+={0,2}$/;
 
-const EXTENSIONS: Readonly<Record<string, string>> = { "image/png": "png", "image/jpeg": "jpeg", "image/gif": "gif", "image/webp": "webp" };
+const EXTENSIONS: Readonly<Record<string, string>> = {
+  "image/png": "png",
+  "image/jpeg": "jpeg",
+  "image/gif": "gif",
+  "image/webp": "webp",
+};
 
 /**
  * Joins the text files, decodes them into `$1` through a temporary file beside it that is moved into place, so a
@@ -54,14 +59,15 @@ const EXTENSIONS: Readonly<Record<string, string>> = { "image/png": "png", "imag
  * BusyBox's, `-D` an older macOS's.
  */
 const DECODE = [
-  'dest=$1; shift; tmp=$dest.$$',
+  "dest=$1; shift; tmp=$dest.$$",
   'if mkdir -p "${dest%/*}" && { cat "$@" | base64 -d > "$tmp" 2>/dev/null || cat "$@" | base64 -D > "$tmp"; } && [ -s "$tmp" ] && mv "$tmp" "$dest"; then status=0; else status=1; fi',
   'rm -f "$tmp" "$@"',
   "exit $status",
 ].join("\n");
 
 /** Removes pictures more than a week (10,080 minutes) old and text files left by a fetch that was cut off, more than an hour old. */
-const CLEAN = 'find "$1" -type f -mmin +10080 -delete 2>/dev/null; find "$2" -type f -mmin +60 -delete 2>/dev/null; exit 0';
+const CLEAN =
+  'find "$1" -type f -mmin +10080 -delete 2>/dev/null; find "$2" -type f -mmin +60 -delete 2>/dev/null; exit 0';
 
 /** A step of a fetch: its value, or why the picture is not shown. */
 type Step<T> = { kind: "done"; value: T } | { kind: "failed"; reason: string };
@@ -96,7 +102,8 @@ function hashOf(text: string): string {
 }
 
 /** The size in bytes of what base64 text spells. */
-const decodedSizeOf = (text: string): number => (text.length / GROUP) * 3 - (text.endsWith("==") ? 2 : text.endsWith("=") ? 1 : 0);
+const decodedSizeOf = (text: string): number =>
+  (text.length / GROUP) * 3 - (text.endsWith("==") ? 2 : text.endsWith("=") ? 1 : 0);
 
 /** Fetches one picture at a time into the app home; its answers are states, and it never rejects. */
 class PictureFetcher {
@@ -128,11 +135,13 @@ class PictureFetcher {
     if (await this.isWindows()) return failed("images are not shown on Windows yet");
     const text = await this.readText(reference);
     if (text.kind === "failed") return text;
-    if (!BASE64_TEXT.test(text.value) || text.value.length % GROUP !== 0) return failed("the text of the image is not base64");
+    if (!BASE64_TEXT.test(text.value) || text.value.length % GROUP !== 0)
+      return failed("the text of the image is not base64");
     const size = imageSize(bytesOfBase64(text.value.slice(0, HEADER_CHARS)));
     const path = `${CACHE_FOLDER}/${hashOf(text.value)}-${decodedSizeOf(text.value)}.${extension}`;
     const file = `${this.host.appHome()}/${path}`;
-    if ((await this.host.exec("test", ["-s", file], { timeout: EXEC_TIMEOUT_MS })).code === 0) return { kind: "ready", path, size };
+    if ((await this.host.exec("test", ["-s", file], { timeout: EXEC_TIMEOUT_MS })).code === 0)
+      return { kind: "ready", path, size };
     const decoded = await this.decode(text.value, file);
     return decoded.kind === "failed" ? decoded : { kind: "ready", path, size };
   }
@@ -140,7 +149,10 @@ class PictureFetcher {
   /** Whether this computer is Windows, asked once; a computer that cannot say is tried like any other. */
   private isWindows(): Promise<boolean> {
     const own = this.host.runners.runnerFor({ terminal: this.source.target.terminal, machine: null, local: true });
-    this.onWindows ??= (own.system?.() ?? Promise.resolve(undefined)).then(system => system === "windows", () => false);
+    this.onWindows ??= (own.system?.() ?? Promise.resolve(undefined)).then(
+      (system) => system === "windows",
+      () => false,
+    );
     return this.onWindows;
   }
 
@@ -153,7 +165,9 @@ class PictureFetcher {
     const pieces: string[] = [];
     for (let from = reference.start; from < reference.end; from += CHUNK_CHARS) {
       const to = Math.min(reference.end, from + CHUNK_CHARS);
-      const run = await runner.run(["image", root, transcript, String(from), String(to)], { timeout: HELPER_TIMEOUT_MS });
+      const run = await runner.run(["image", root, transcript, String(from), String(to)], {
+        timeout: HELPER_TIMEOUT_MS,
+      });
       if (run.kind !== "ran") return failed(run.message);
       if (run.code !== 0) return failed(`the reader helper stopped with status ${run.code}: ${firstLine(run.stderr)}`);
       if (run.stdout.length !== to - from) return failed("the reader's answer is not the range asked for");
@@ -272,5 +286,7 @@ export class ImageStore {
  */
 export async function cleanImageCache(host: Pick<ImageHost, "exec" | "appHome">): Promise<void> {
   const home = host.appHome();
-  await host.exec("sh", ["-c", CLEAN, "sh", `${home}/${CACHE_FOLDER}`, `${home}/${PARTS_FOLDER}`], { timeout: EXEC_TIMEOUT_MS }).catch(() => undefined);
+  await host
+    .exec("sh", ["-c", CLEAN, "sh", `${home}/${CACHE_FOLDER}`, `${home}/${PARTS_FOLDER}`], { timeout: EXEC_TIMEOUT_MS })
+    .catch(() => undefined);
 }

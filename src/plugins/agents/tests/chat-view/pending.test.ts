@@ -1,6 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { landings, newestTime, PendingMessages, sessionKey, type PendingMessage, type Shown } from "../../src/chat-view/pending.ts";
+import {
+  landings,
+  newestTime,
+  PendingMessages,
+  sessionKey,
+  type PendingMessage,
+  type Shown,
+} from "../../src/chat-view/pending.ts";
 import type { Body, Turn, TurnItem } from "../../src/port/conversation.ts";
 
 // The messages sent from the card and not yet in the transcript. Each is kept from the press, with the newest time the
@@ -12,14 +19,27 @@ const T = "term-1";
 const SESSION = "session";
 const AT = 1_000_000;
 
-const person = (id: string, text: string): TurnItem => ({ kind: "person", id, body: [{ kind: "text", text }], images: [] });
+const person = (id: string, text: string): TurnItem => ({
+  kind: "person",
+  id,
+  body: [{ kind: "text", text }],
+  images: [],
+});
 const agent = (id: string): TurnItem => ({ kind: "agent-text", id, body: [{ kind: "text", text: id }] });
 const turn = (id: string, text: string, startedAt: number | null, endedAt: number | null = startedAt): Turn => ({
-  id, items: [person(id, text), agent(`${id}-a`)], startedAt, endedAt, finished: true,
+  id,
+  items: [person(id, text), agent(`${id}-a`)],
+  startedAt,
+  endedAt,
+  finished: true,
 });
 const shown = (turns: Turn[], session: string = SESSION): Shown => ({ session, turns });
-const sent = (text: string, at = AT, files: string[] = []): { text: string; files: string[]; at: number } => ({ text, files, at });
-const texts = (messages: readonly PendingMessage[]): string[] => messages.map(message => message.text);
+const sent = (text: string, at = AT, files: string[] = []): { text: string; files: string[]; at: number } => ({
+  text,
+  files,
+  at,
+});
+const texts = (messages: readonly PendingMessage[]): string[] => messages.map((message) => message.text);
 
 describe("the newest time the loaded transcript holds", () => {
   it("is the latest start or end of any turn", () => {
@@ -141,7 +161,11 @@ describe("a message sent into an empty window", () => {
 describe("a person message with a part the reader left out", () => {
   const left = { kind: "elided", line: 0, start: 0, end: 100, bytes: 100 } as const;
   const withLeftOut = (id: string, parts: Body, startedAt: number): Turn => ({
-    id, items: [{ kind: "person", id, body: parts, images: [] }, agent(`${id}-a`)], startedAt, endedAt: startedAt, finished: true,
+    id,
+    items: [{ kind: "person", id, body: parts, images: [] }, agent(`${id}-a`)],
+    startedAt,
+    endedAt: startedAt,
+    finished: true,
   });
 
   it("matches no message, since the text that is there is not all of it", () => {
@@ -155,7 +179,10 @@ describe("a person message with a part the reader left out", () => {
     const pending = new PendingMessages();
     pending.record(T, sent("", AT, ["a.png"]), shown([]));
     const hidden = [withLeftOut("t1", [left], AT + 10), withLeftOut("t2", [], AT + 20)];
-    assert.deepEqual(pending.current(T, shown(hidden), AT + 30).map(message => message.files), [["a.png"]]);
+    assert.deepEqual(
+      pending.current(T, shown(hidden), AT + 30).map((message) => message.files),
+      [["a.png"]],
+    );
   });
 });
 
@@ -163,7 +190,10 @@ describe("a slash command sent from the card", () => {
   it("lands on the person message Claude Code writes for it, which holds the command as typed", () => {
     const pending = new PendingMessages();
     pending.record(T, sent("/review main"), shown([turn("t1", "earlier", 100, 200)]));
-    assert.deepEqual(pending.current(T, shown([turn("t1", "earlier", 100, 200), turn("t2", "/review main", AT + 5)]), AT + 10), []);
+    assert.deepEqual(
+      pending.current(T, shown([turn("t1", "earlier", 100, 200), turn("t2", "/review main", AT + 5)]), AT + 10),
+      [],
+    );
   });
 });
 
@@ -211,7 +241,13 @@ describe("messages sent one after another", () => {
       { id: 2, text: "ok", files: [], at: AT + 1, baseline: 200 },
     ];
     const turns = [turn("t2", "ok", 300), turn("t3", "ok", 400)];
-    assert.deepEqual([...landings(entries, turns, new Set())], [[1, "t2"], [2, "t3"]]);
+    assert.deepEqual(
+      [...landings(entries, turns, new Set())],
+      [
+        [1, "t2"],
+        [2, "t3"],
+      ],
+    );
     assert.deepEqual([...landings(entries, turns.slice(0, 1), new Set())], [[1, "t2"]]);
     assert.deepEqual([...landings(entries, turns, new Set(["t2"]))], [[1, "t3"]]);
   });
@@ -238,13 +274,22 @@ describe("a message sent with files", () => {
     pending.record(T, sent("", AT, ["a.png"]), shown(before));
     pending.record(T, sent("", AT + 1, ["b.png"]), shown(before));
     const one = [...before, turn("t2", "/home/me/a.png", 300)];
-    assert.deepEqual(pending.current(T, shown(one), AT + 10).map(message => message.files), [["b.png"]]);
+    assert.deepEqual(
+      pending.current(T, shown(one), AT + 10).map((message) => message.files),
+      [["b.png"]],
+    );
     assert.deepEqual(pending.current(T, shown([...one, turn("t3", "/home/me/b.png", 400)]), AT + 20), []);
   });
 });
 
 describe("a message sent over a draft the terminal's prompt held", () => {
-  const over = (text: string, files: string[] = []): { text: string; files: string[]; at: number; overDraft: boolean } => ({ ...sent(text, AT, files), overDraft: true });
+  const over = (
+    text: string,
+    files: string[] = [],
+  ): { text: string; files: string[]; at: number; overDraft: boolean } => ({
+    ...sent(text, AT, files),
+    overDraft: true,
+  });
 
   it("lands on the person message that holds the draft, a line break and the message", () => {
     const pending = new PendingMessages();
@@ -306,13 +351,21 @@ describe("how long a message is kept", () => {
     const pending = new PendingMessages();
     pending.record(T, sent("ok", 1000), shown([]));
     const second = pending.record(T, sent("ok", 20_000), shown([]));
-    assert.deepEqual(pending.current(T, shown([]), 31_000).map(message => message.id), [second]);
-    assert.deepEqual(pending.current(T, shown([turn("t1", "ok", 31_500)]), 31_600).map(message => message.id), [second]);
-    assert.deepEqual(pending.current(T, shown([turn("t1", "ok", 31_500)]), 31_700).map(message => message.id), [second]);
+    assert.deepEqual(
+      pending.current(T, shown([]), 31_000).map((message) => message.id),
+      [second],
+    );
+    assert.deepEqual(
+      pending.current(T, shown([turn("t1", "ok", 31_500)]), 31_600).map((message) => message.id),
+      [second],
+    );
+    assert.deepEqual(
+      pending.current(T, shown([turn("t1", "ok", 31_500)]), 31_700).map((message) => message.id),
+      [second],
+    );
   });
 
   it("keeps an expired message as the one a late person message lands on for ten minutes, and no longer", () => {
-    const pending = new PendingMessages();
     const within = new PendingMessages();
     within.record(T, sent("ok", 1000), shown([]));
     within.record(T, sent("ok", 590_000), shown([]));
@@ -346,7 +399,10 @@ describe("a message when the session changes", () => {
 });
 
 describe("which session a source is", () => {
-  const source = (transcript: string, machine: string | null = null): { target: { terminal: string; machine: string | null; local: boolean }; transcript: string } => ({
+  const source = (
+    transcript: string,
+    machine: string | null = null,
+  ): { target: { terminal: string; machine: string | null; local: boolean }; transcript: string } => ({
     target: { terminal: "t1", machine, local: machine === null },
     transcript,
   });
@@ -388,8 +444,14 @@ describe("a message that was withdrawn or whose terminal closed", () => {
     const first = pending.record(T, sent("same"), shown([]));
     const second = pending.record(T, sent("same"), shown([]));
     assert.notEqual(first, second);
-    assert.deepEqual(pending.current(T, shown([]), AT + 1).map(message => message.id), [first, second]);
-    assert.deepEqual(pending.current(T, shown([]), AT + 2).map(message => message.id), [first, second]);
+    assert.deepEqual(
+      pending.current(T, shown([]), AT + 1).map((message) => message.id),
+      [first, second],
+    );
+    assert.deepEqual(
+      pending.current(T, shown([]), AT + 2).map((message) => message.id),
+      [first, second],
+    );
   });
 });
 

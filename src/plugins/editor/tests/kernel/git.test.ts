@@ -23,7 +23,9 @@ describe("git runner", () => {
   it("reads with the read flags in front, once, in the given directory and machine", async () => {
     const { exec, calls } = fake();
     await gitAt(exec, "/repo", "dev").read(["status", "--short"]);
-    assert.deepEqual(calls, [{ command: "git", args: [...READ_FLAGS, "status", "--short"], options: { cwd: "/repo", on: "dev" } }]);
+    assert.deepEqual(calls, [
+      { command: "git", args: [...READ_FLAGS, "status", "--short"], options: { cwd: "/repo", on: "dev" } },
+    ]);
   });
 
   it("returns a read's result as is, also when git failed", async () => {
@@ -36,14 +38,20 @@ describe("git runner", () => {
       const { exec, calls } = fake();
       await gitAt(exec, "/r", on).read(["x"]);
       await gitAt(exec, "/r", on).run([["y"]]);
-      assert.deepEqual(calls.map(c => c.options?.on), [on, on]);
-      assert.ok(calls.every(c => "on" in (c.options ?? {})));
+      assert.deepEqual(
+        calls.map((c) => c.options?.on),
+        [on, on],
+      );
+      assert.ok(calls.every((c) => "on" in (c.options ?? {})));
     }
   });
 
   it("runs each step in order under the C locale with the credential prompt off", async () => {
     const { exec, calls } = fake();
-    await gitAt(exec, "/repo", null).run([["add", "-A"], ["commit", "-m", "x"]]);
+    await gitAt(exec, "/repo", null).run([
+      ["add", "-A"],
+      ["commit", "-m", "x"],
+    ]);
     assert.deepEqual(calls, [
       { command: "env", args: [...ENV, "add", "-A"], options: { cwd: "/repo", on: null } },
       { command: "env", args: [...ENV, "commit", "-m", "x"], options: { cwd: "/repo", on: null } },
@@ -53,7 +61,10 @@ describe("git runner", () => {
   it("gives every call the timeout when one is given, and none without it", async () => {
     const timed = fake();
     await gitAt(timed.exec, "/r", null).run([["a"], ["b"]], { timeout: 30000 });
-    assert.deepEqual(timed.calls.map(c => c.options?.timeout), [30000, 30000]);
+    assert.deepEqual(
+      timed.calls.map((c) => c.options?.timeout),
+      [30000, 30000],
+    );
     const plain = fake();
     await gitAt(plain.exec, "/r", null).run([["a"]]);
     assert.equal("timeout" in (plain.calls[0]?.options ?? {}), false);
@@ -71,7 +82,10 @@ describe("git runner", () => {
   it("stops at the first failing step and rejects with its message", async () => {
     const failed: ExecResult = { code: 1, stdout: "out\n", stderr: "err\n" };
     const { exec, calls } = fake([ok, failed]);
-    await assert.rejects(gitAt(exec, "/r", null).run([["a"], ["b"], ["c"]]), (e: unknown) => e instanceof Error && e.message === "err\nout");
+    await assert.rejects(
+      gitAt(exec, "/r", null).run([["a"], ["b"], ["c"]]),
+      (e: unknown) => e instanceof Error && e.message === "err\nout",
+    );
     assert.equal(calls.length, 2);
   });
 

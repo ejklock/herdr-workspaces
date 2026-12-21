@@ -1,7 +1,20 @@
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -24,9 +37,12 @@ const source = (name: string) => buildMods("editor-files", name);
 const target = (name = "") => join(home, "mods", "editor-files", name);
 const editorSource = (name: string) => buildMods("editor", name);
 const editorTarget = (name = "") => join(home, "mods", "editor", name);
-const install = (...args: string[]) => spawnSync("sh", [join(repo, "bin", "install-files"), ...args], { encoding: "utf8" });
+const install = (...args: string[]) =>
+  spawnSync("sh", [join(repo, "bin", "install-files"), ...args], { encoding: "utf8" });
 const tree = (dir: string): string[] =>
-  readdirSync(dir, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? tree(join(dir, e.name)).map(f => `${e.name}/${f}`) : [e.name])).sort();
+  readdirSync(dir, { withFileTypes: true })
+    .flatMap((e) => (e.isDirectory() ? tree(join(dir, e.name)).map((f) => `${e.name}/${f}`) : [e.name]))
+    .sort();
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "install-files-")));
@@ -40,12 +56,22 @@ beforeEach(() => {
   for (const name of ["main.js", "mod.json", ...svgs]) write(source(name), `src ${name}`);
   for (const name of icons) write(source(name), `icon ${name}`);
   for (const name of ["main.js", "tree.js"]) write(source(`files/${name}`), `built ${name}`);
-  write(editorSource("main.js"), "export { default } from \"./editor/main.js\";");
+  write(editorSource("main.js"), 'export { default } from "./editor/main.js";');
   write(editorSource("mod.json"), "{}");
-  for (const name of ["editor/main.js", "editor/pane.js", "format/run.js", "kernel/machines.js", "kernel/unsaved.js"]) write(editorSource(name), `built ${name}`);
-  for (const name of ["editor/pane.d.ts", "jsconfig.json", "editor/pane.test.js", "kernel/machines.d.ts", "kernel/unsaved.test.js"]) write(editorSource(name), "not shipped");
-  for (const name of ["gpui-kit.d.ts", "jsconfig.json", "files/gpui-kit.d.ts", "files/tree.d.ts", "files/tree.test.js"]) write(source(name), "not shipped");
-  for (const mod of ["editor-changes", "editor-diff", "editor-search"]) for (const name of ["main.js", "mod.json"]) write(buildMods(mod, name), `src ${mod} ${name}`);
+  for (const name of ["editor/main.js", "editor/pane.js", "format/run.js", "kernel/machines.js", "kernel/unsaved.js"])
+    write(editorSource(name), `built ${name}`);
+  for (const name of [
+    "editor/pane.d.ts",
+    "jsconfig.json",
+    "editor/pane.test.js",
+    "kernel/machines.d.ts",
+    "kernel/unsaved.test.js",
+  ])
+    write(editorSource(name), "not shipped");
+  for (const name of ["gpui-kit.d.ts", "jsconfig.json", "files/gpui-kit.d.ts", "files/tree.d.ts", "files/tree.test.js"])
+    write(source(name), "not shipped");
+  for (const mod of ["editor-changes", "editor-diff", "editor-search"])
+    for (const name of ["main.js", "mod.json"]) write(buildMods(mod, name), `src ${mod} ${name}`);
   write(buildMods("editor-search", "search", "main.js"), "built search/main.js");
   write(buildMods("editor-search", "search", "LICENSE-vscode.txt"), "MIT");
   write(buildMods("editor-search", "search", "panel.test.js"), "not shipped");
@@ -72,7 +98,10 @@ describe("installing editor-files", () => {
     const run = install(home);
     assert.equal(run.status, 0, run.stderr);
     assert.equal(lstatSync(target()).isSymbolicLink(), false);
-    assert.deepEqual(tree(target()), [".installed-from", ...svgs, ...icons, "files/main.js", "files/tree.js", "main.js", "mod.json"].sort());
+    assert.deepEqual(
+      tree(target()),
+      [".installed-from", ...svgs, ...icons, "files/main.js", "files/tree.js", "main.js", "mod.json"].sort(),
+    );
     assert.equal(readFileSync(target(".installed-from"), "utf8"), "herdr-workspaces");
     assert.equal(readFileSync(target("files/main.js"), "utf8"), "built main.js");
   });
@@ -275,7 +304,10 @@ describe("installing editor-files", () => {
   it("never copies declaration files, the jsconfig or test files", () => {
     assert.equal(install(home).status, 0);
     const copied = tree(target());
-    assert.deepEqual(copied.filter(f => /\.d\.ts$|jsconfig\.json$|\.test\.js$/.test(f)), []);
+    assert.deepEqual(
+      copied.filter((f) => /\.d\.ts$|jsconfig\.json$|\.test\.js$/.test(f)),
+      [],
+    );
   });
 
   it("removes a declaration file found in the copy", () => {
@@ -297,7 +329,19 @@ describe("installing editor-files", () => {
     const run = install(home);
     assert.equal(run.status, 0, run.stderr);
     assert.equal(lstatSync(editorTarget()).isSymbolicLink(), false);
-    assert.deepEqual(tree(editorTarget()), [".installed-from", "editor/main.js", "editor/pane.js", "format/run.js", "kernel/machines.js", "kernel/unsaved.js", "main.js", "mod.json"].sort());
+    assert.deepEqual(
+      tree(editorTarget()),
+      [
+        ".installed-from",
+        "editor/main.js",
+        "editor/pane.js",
+        "format/run.js",
+        "kernel/machines.js",
+        "kernel/unsaved.js",
+        "main.js",
+        "mod.json",
+      ].sort(),
+    );
     assert.equal(readFileSync(editorTarget(".installed-from"), "utf8"), "herdr-workspaces");
     assert.equal(readFileSync(editorTarget("editor/pane.js"), "utf8"), "built editor/pane.js");
     assert.equal(readFileSync(editorTarget("kernel/machines.js"), "utf8"), "built kernel/machines.js");
@@ -412,15 +456,40 @@ describe("installing editor-files", () => {
   });
 });
 
-const modTarget = (mod: string) => (name = "") => join(home, "mods", mod, name);
+const modTarget =
+  (mod: string) =>
+  (name = "") =>
+    join(home, "mods", mod, name);
 
 describe("installing editor-changes and editor-diff", () => {
   it("copies each mod's top-level files and its built folder as real folders marked with the project name", () => {
     const run = install(home);
     assert.equal(run.status, 0, run.stderr);
-    for (const mod of ["editor-changes", "editor-diff"]) assert.equal(lstatSync(modTarget(mod)()).isSymbolicLink(), false);
-    assert.deepEqual(tree(modTarget("editor-changes")()), [".installed-from", "kernel/git.js", "list/main.js", "main.js", "mod.json", "vendor/vscode-scm-history.js"].sort());
-    assert.deepEqual(tree(modTarget("editor-diff")()), [".installed-from", "changes/pane.js", "kernel/view-targets.js", "main.js", "mod.json", "vendor/LICENSE-highlight.js.txt", "vendor/highlight.js"].sort());
+    for (const mod of ["editor-changes", "editor-diff"])
+      assert.equal(lstatSync(modTarget(mod)()).isSymbolicLink(), false);
+    assert.deepEqual(
+      tree(modTarget("editor-changes")()),
+      [
+        ".installed-from",
+        "kernel/git.js",
+        "list/main.js",
+        "main.js",
+        "mod.json",
+        "vendor/vscode-scm-history.js",
+      ].sort(),
+    );
+    assert.deepEqual(
+      tree(modTarget("editor-diff")()),
+      [
+        ".installed-from",
+        "changes/pane.js",
+        "kernel/view-targets.js",
+        "main.js",
+        "mod.json",
+        "vendor/LICENSE-highlight.js.txt",
+        "vendor/highlight.js",
+      ].sort(),
+    );
     assert.equal(readFileSync(modTarget("editor-changes")(".installed-from"), "utf8"), "herdr-workspaces");
     assert.equal(readFileSync(modTarget("editor-diff")(".installed-from"), "utf8"), "herdr-workspaces");
   });
@@ -456,7 +525,11 @@ describe("installing editor-changes and editor-diff", () => {
   });
 
   it("refuses when any build output is missing and writes nothing", () => {
-    for (const missing of [buildMods("editor-changes", "list", "main.js"), buildMods("editor-diff", "changes", "pane.js"), buildMods("editor-search", "search", "main.js")]) {
+    for (const missing of [
+      buildMods("editor-changes", "list", "main.js"),
+      buildMods("editor-diff", "changes", "pane.js"),
+      buildMods("editor-search", "search", "main.js"),
+    ]) {
       const saved = readFileSync(missing, "utf8");
       rmSync(missing);
       const run = install(home);
@@ -473,7 +546,17 @@ describe("installing editor-search", () => {
     const run = install(home);
     assert.equal(run.status, 0, run.stderr);
     assert.equal(lstatSync(modTarget("editor-search")()).isSymbolicLink(), false);
-    assert.deepEqual(tree(modTarget("editor-search")()), [".installed-from", "kernel/diff-pane.js", "main.js", "mod.json", "search/LICENSE-vscode.txt", "search/main.js"].sort());
+    assert.deepEqual(
+      tree(modTarget("editor-search")()),
+      [
+        ".installed-from",
+        "kernel/diff-pane.js",
+        "main.js",
+        "mod.json",
+        "search/LICENSE-vscode.txt",
+        "search/main.js",
+      ].sort(),
+    );
     assert.equal(readFileSync(modTarget("editor-search")("search/LICENSE-vscode.txt"), "utf8"), "MIT");
     assert.equal(readFileSync(modTarget("editor-search")(".installed-from"), "utf8"), "herdr-workspaces");
     assert.equal(readFileSync(modTarget("editor-search")("search/main.js"), "utf8"), "built search/main.js");
@@ -499,7 +582,13 @@ describe("installing editor-search", () => {
 });
 
 describe("which marker counts as the project's", () => {
-  const mods: [string, (name?: string) => string][] = [["editor-files", target], ["editor", editorTarget], ["editor-changes", modTarget("editor-changes")], ["editor-diff", modTarget("editor-diff")], ["editor-search", modTarget("editor-search")]];
+  const mods: [string, (name?: string) => string][] = [
+    ["editor-files", target],
+    ["editor", editorTarget],
+    ["editor-changes", modTarget("editor-changes")],
+    ["editor-diff", modTarget("editor-diff")],
+    ["editor-search", modTarget("editor-search")],
+  ];
   const replaceable: [string, () => string][] = [
     ["the project name", () => "herdr-workspaces"],
     ["another absolute path", () => "/some/other/repo"],
@@ -508,17 +597,20 @@ describe("which marker counts as the project's", () => {
   ];
   const foreign: [string, (path: string) => void][] = [
     ["nothing", () => {}],
-    ["an empty marker", path => writeFileSync(path, "")],
-    ["the project name with a suffix", path => writeFileSync(path, "herdr-workspaces-fork")],
-    ["the project name after a space", path => writeFileSync(path, " herdr-workspaces")],
-    ["the project name in another case", path => writeFileSync(path, "Herdr-Workspaces")],
-    ["a relative path", path => writeFileSync(path, "some/repo")],
-    ["a link to a file holding the project name", path => {
-      const outside = join(root, "outside.txt");
-      writeFileSync(outside, "herdr-workspaces");
-      symlinkSync(outside, path);
-    }],
-    ["a folder", path => mkdirSync(path)],
+    ["an empty marker", (path) => writeFileSync(path, "")],
+    ["the project name with a suffix", (path) => writeFileSync(path, "herdr-workspaces-fork")],
+    ["the project name after a space", (path) => writeFileSync(path, " herdr-workspaces")],
+    ["the project name in another case", (path) => writeFileSync(path, "Herdr-Workspaces")],
+    ["a relative path", (path) => writeFileSync(path, "some/repo")],
+    [
+      "a link to a file holding the project name",
+      (path) => {
+        const outside = join(root, "outside.txt");
+        writeFileSync(outside, "herdr-workspaces");
+        symlinkSync(outside, path);
+      },
+    ],
+    ["a folder", (path) => mkdirSync(path)],
   ];
 
   for (const [mod, where] of mods) {
@@ -546,7 +638,9 @@ describe("which marker counts as the project's", () => {
         assert.match(run.stderr, /refusing/);
         assert.deepEqual(tree(where()), before);
         assert.equal(readFileSync(where("keep.txt"), "utf8"), "kept");
-        for (const other of ["editor", "editor-files", "editor-changes", "editor-diff", "editor-search"].filter(m => m !== mod)) {
+        for (const other of ["editor", "editor-files", "editor-changes", "editor-diff", "editor-search"].filter(
+          (m) => m !== mod,
+        )) {
           assert.equal(existsSync(join(home, "mods", other)), false, other);
         }
       });
@@ -579,11 +673,16 @@ describe("which marker counts as the project's", () => {
     for (const f of ["editor/main.js", "kernel/machines.js", "kernel/unsaved.js"]) {
       write(join(secondCheckout, "build", "editor", "mods", "editor", f), "second");
     }
-    for (const mod of ["editor-changes", "editor-diff", "editor-search"]) for (const name of ["main.js", "mod.json"]) write(join(secondCheckout, "build", "editor", "mods", mod, name), "second");
+    for (const mod of ["editor-changes", "editor-diff", "editor-search"])
+      for (const name of ["main.js", "mod.json"])
+        write(join(secondCheckout, "build", "editor", "mods", mod, name), "second");
     write(join(secondCheckout, "build", "editor", "mods", "editor-search", "search", "main.js"), "second");
     write(join(secondCheckout, "build", "editor", "mods", "editor-search", "kernel", "diff-pane.js"), "second");
     write(join(secondCheckout, "build", "editor", "mods", "editor-changes", "list", "main.js"), "second");
-    write(join(secondCheckout, "build", "editor", "mods", "editor-changes", "vendor", "vscode-scm-history.js"), "second");
+    write(
+      join(secondCheckout, "build", "editor", "mods", "editor-changes", "vendor", "vscode-scm-history.js"),
+      "second",
+    );
     write(join(secondCheckout, "build", "editor", "mods", "editor-changes", "kernel", "git.js"), "second");
     write(join(secondCheckout, "build", "editor", "mods", "editor-diff", "changes", "pane.js"), "second");
     write(join(secondCheckout, "build", "editor", "mods", "editor-diff", "kernel", "view-targets.js"), "second");

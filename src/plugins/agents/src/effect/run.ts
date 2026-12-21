@@ -17,5 +17,7 @@ const microtaskScheduler = new MixedScheduler("sync");
  */
 export function runOnClock<A, E>(clock: ModClock | undefined, program: Effect.Effect<A, E>): Promise<A> {
   if (clock === undefined) return Effect.runPromise(program);
-  return Effect.runPromise(Effect.provideService(program, Clock.Clock, effectClockOf(clock)), { scheduler: microtaskScheduler });
+  return Effect.runPromise(Effect.provideService(program, Clock.Clock, effectClockOf(clock)), {
+    scheduler: microtaskScheduler,
+  });
 }

@@ -2,7 +2,11 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { parseDiff, foldRows, changeStarts, type Row, type Segment } from "../../src/changes/diff.ts";
 
-const same = (l: number, r: number, text: string): Row => ({ kind: "same", left: { line: l, text }, right: { line: r, text } });
+const same = (l: number, r: number, text: string): Row => ({
+  kind: "same",
+  left: { line: l, text },
+  right: { line: r, text },
+});
 const rows = (text: string): Row[] => {
   const parsed = parseDiff(text);
   assert.ok(parsed.ok, "diff should parse");
@@ -17,7 +21,10 @@ describe("parsing a unified diff into side-by-side rows", () => {
   });
 
   it("yields no rows for a binary file's header", () => {
-    assert.deepEqual(parseDiff(doc("diff --git a/x b/x", "index 1..2 100644", "Binary files a/x and b/x differ")), { ok: true, rows: [] });
+    assert.deepEqual(parseDiff(doc("diff --git a/x b/x", "index 1..2 100644", "Binary files a/x and b/x differ")), {
+      ok: true,
+      rows: [],
+    });
   });
 
   it("puts a line added after line 2 on a right-only row and numbers both sides", () => {
@@ -60,10 +67,10 @@ describe("parsing a unified diff into side-by-side rows", () => {
   });
 
   it("adds no row and no number for a no-newline marker", () => {
-    assert.deepEqual(rows(doc("@@ -1,2 +1,2 @@", " a", "-b", "\\ No newline at end of file", "+c", "\\ No newline at end of file")), [
-      same(1, 1, "a"),
-      { kind: "change", block: 0, left: { line: 2, text: "b" }, right: { line: 2, text: "c" } },
-    ]);
+    assert.deepEqual(
+      rows(doc("@@ -1,2 +1,2 @@", " a", "-b", "\\ No newline at end of file", "+c", "\\ No newline at end of file")),
+      [same(1, 1, "a"), { kind: "change", block: 0, left: { line: 2, text: "b" }, right: { line: 2, text: "c" } }],
+    );
   });
 
   it("restarts numbering at the second hunk header and counts the blocks apart", () => {
@@ -93,26 +100,43 @@ describe("parsing a unified diff into side-by-side rows", () => {
   });
 
   it("fails on a hunk header that does not match the format", () => {
-    assert.deepEqual(parseDiff(doc("@@ -1,2 @@", " a")), { ok: false, line: "@@ -1,2 @@", reason: "malformed hunk header" });
+    assert.deepEqual(parseDiff(doc("@@ -1,2 @@", " a")), {
+      ok: false,
+      line: "@@ -1,2 @@",
+      reason: "malformed hunk header",
+    });
   });
 
   it("fails on a line inside a hunk with another first character", () => {
-    assert.deepEqual(parseDiff(doc("@@ -1,2 +1,2 @@", " a", "?b")), { ok: false, line: "?b", reason: "unexpected line in hunk" });
+    assert.deepEqual(parseDiff(doc("@@ -1,2 +1,2 @@", " a", "?b")), {
+      ok: false,
+      line: "?b",
+      reason: "unexpected line in hunk",
+    });
   });
 
   it("fails on a hunk with fewer lines than its header counts", () => {
-    assert.deepEqual(parseDiff(doc("@@ -1,3 +1,3 @@", " a", " b")), { ok: false, line: "@@ -1,3 +1,3 @@", reason: "hunk shorter than its header counts" });
+    assert.deepEqual(parseDiff(doc("@@ -1,3 +1,3 @@", " a", " b")), {
+      ok: false,
+      line: "@@ -1,3 +1,3 @@",
+      reason: "hunk shorter than its header counts",
+    });
   });
 
   it("fails on a hunk with more lines than its header counts", () => {
-    assert.deepEqual(parseDiff(doc("@@ -1 +1 @@", " a", " b")), { ok: false, line: " b", reason: "hunk longer than its header counts" });
+    assert.deepEqual(parseDiff(doc("@@ -1 +1 @@", " a", " b")), {
+      ok: false,
+      line: " b",
+      reason: "hunk longer than its header counts",
+    });
   });
 });
 
-const unchanged = (n: number, from = 1): Row[] => Array.from({ length: n }, (_, i) => same(from + i, from + i, `u${from + i}`));
+const unchanged = (n: number, from = 1): Row[] =>
+  Array.from({ length: n }, (_, i) => same(from + i, from + i, `u${from + i}`));
 const change = (block: number): Row => ({ kind: "change", block, right: { line: 1, text: "x" } });
 const shape = (segments: Segment[]) =>
-  segments.map(s => (s.kind === "hidden" ? `hidden:${s.count}` : `${s.kind}:${s.rows.length}`));
+  segments.map((s) => (s.kind === "hidden" ? `hidden:${s.count}` : `${s.kind}:${s.rows.length}`));
 
 describe("folding rows into visible segments and hidden blocks", () => {
   it("hides the middle of a long unchanged run between two changes", () => {
@@ -148,8 +172,10 @@ describe("folding rows into visible segments and hidden blocks", () => {
   });
 
   it("hides every unchanged run of 3 or more at context 0", () => {
-    assert.deepEqual(shape(foldRows([change(0), ...unchanged(3), change(1), ...unchanged(2), change(2)], 0, new Set())),
-      ["visible:1", "hidden:3", "visible:4"]);
+    assert.deepEqual(
+      shape(foldRows([change(0), ...unchanged(3), change(1), ...unchanged(2), change(2)], 0, new Set())),
+      ["visible:1", "hidden:3", "visible:4"],
+    );
   });
 
   it("yields no segments for no rows", () => {

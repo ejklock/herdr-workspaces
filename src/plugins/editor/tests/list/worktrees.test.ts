@@ -4,7 +4,19 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { WORKTREE_ARGS, baseName, changedFileCount, changedFilesArgs, hasChanges, parseWorktrees, removeArgs, removable, worktreeAction, worktreeLabel, worktreeMarkers } from "../../src/list/worktrees.ts";
+import {
+  WORKTREE_ARGS,
+  baseName,
+  changedFileCount,
+  changedFilesArgs,
+  hasChanges,
+  parseWorktrees,
+  removeArgs,
+  removable,
+  worktreeAction,
+  worktreeLabel,
+  worktreeMarkers,
+} from "../../src/list/worktrees.ts";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const OTHER = "89abcdef0123456789abcdef0123456789abcdef";
@@ -19,28 +31,46 @@ describe("worktree list parser", () => {
   });
 
   it("reads a detached worktree without a branch", () => {
-    const [, w] = parseWorktrees(`worktree /r\0HEAD ${SHA}\0branch refs/heads/main\0\0worktree /d\0HEAD ${OTHER}\0detached\0`, "/r");
+    const [, w] = parseWorktrees(
+      `worktree /r\0HEAD ${SHA}\0branch refs/heads/main\0\0worktree /d\0HEAD ${OTHER}\0detached\0`,
+      "/r",
+    );
     assert.deepEqual(w, { path: "/d", head: OTHER, main: false, locked: false, prunable: false, current: false });
   });
 
   it("reads locked with and without a reason, and prunable", () => {
-    const text = [
-      `worktree /r\0HEAD ${SHA}\0branch refs/heads/main`,
-      `worktree /a\0HEAD ${SHA}\0detached\0locked`,
-      `worktree /b\0HEAD ${SHA}\0detached\0locked on a usb stick`,
-      `worktree /c\0HEAD ${SHA}\0detached\0prunable gitdir file points to non-existent location`,
-    ].join("\0\0") + "\0\0";
+    const text =
+      [
+        `worktree /r\0HEAD ${SHA}\0branch refs/heads/main`,
+        `worktree /a\0HEAD ${SHA}\0detached\0locked`,
+        `worktree /b\0HEAD ${SHA}\0detached\0locked on a usb stick`,
+        `worktree /c\0HEAD ${SHA}\0detached\0prunable gitdir file points to non-existent location`,
+      ].join("\0\0") + "\0\0";
     const list = parseWorktrees(text, "/r");
-    assert.deepEqual(list.map(w => [w.path, w.locked, w.prunable]), [["/r", false, false], ["/a", true, false], ["/b", true, false], ["/c", false, true]]);
+    assert.deepEqual(
+      list.map((w) => [w.path, w.locked, w.prunable]),
+      [
+        ["/r", false, false],
+        ["/a", true, false],
+        ["/b", true, false],
+        ["/c", false, true],
+      ],
+    );
   });
 
   it("reads a bare main entry with no HEAD", () => {
-    const [bare] = parseWorktrees(`worktree /r.git\0bare\0\0worktree /r-w\0HEAD ${SHA}\0branch refs/heads/w\0`, "/elsewhere");
+    const [bare] = parseWorktrees(
+      `worktree /r.git\0bare\0\0worktree /r-w\0HEAD ${SHA}\0branch refs/heads/w\0`,
+      "/elsewhere",
+    );
     assert.deepEqual(bare, { path: "/r.git", main: true, locked: false, prunable: false, current: false });
   });
 
   it("keeps spaces and unicode in a path", () => {
-    const [w] = parseWorktrees(`worktree /tmp/meu projeto/ação\0HEAD ${SHA}\0branch refs/heads/main\0`, "/tmp/meu projeto/ação");
+    const [w] = parseWorktrees(
+      `worktree /tmp/meu projeto/ação\0HEAD ${SHA}\0branch refs/heads/main\0`,
+      "/tmp/meu projeto/ação",
+    );
     assert.equal(w?.path, "/tmp/meu projeto/ação");
     assert.equal(w?.current, true);
   });
@@ -61,24 +91,44 @@ describe("worktree list parser", () => {
     const env = { ...process.env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0" };
     const base = realpathSync(mkdtempSync(join(tmpdir(), "wt-")));
     try {
-      const main = join(base, "main"), one = join(base, "one two"), two = join(base, "ação");
+      const main = join(base, "main"),
+        one = join(base, "one two"),
+        two = join(base, "ação");
       mkdirSync(main);
-      const git = (...args: string[]) => execFileSync("git", ["-C", main, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8", stdio: "pipe", env });
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-C", main, "-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+          encoding: "utf8",
+          stdio: "pipe",
+          env,
+        });
       git("init", "-q", "-b", "main");
       git("commit", "-q", "--allow-empty", "-m", "root");
       git("worktree", "add", "-q", "-b", "feat/one", one);
       git("worktree", "add", "-q", "--detach", two);
       const list = parseWorktrees(git(...WORKTREE_ARGS), one);
-      const row = (path: string) => list.filter(w => w.path === path).map(w => [w.branch, w.main, w.current]);
+      const row = (path: string) => list.filter((w) => w.path === path).map((w) => [w.branch, w.main, w.current]);
       assert.equal(list.length, 3);
       assert.deepEqual(list[0]?.path, main);
-      assert.deepEqual([row(main), row(one), row(two)], [[["main", true, false]], [["feat/one", false, true]], [[undefined, false, false]]]);
-    } finally { rmSync(base, { recursive: true, force: true }); }
+      assert.deepEqual(
+        [row(main), row(one), row(two)],
+        [[["main", true, false]], [["feat/one", false, true]], [[undefined, false, false]]],
+      );
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });
 
 describe("worktree row", () => {
-  const w = { path: "/p/feat-x", head: SHA, branch: "feat/x", main: false, locked: false, prunable: false, current: false };
+  const w = {
+    path: "/p/feat-x",
+    head: SHA,
+    branch: "feat/x",
+    main: false,
+    locked: false,
+    prunable: false,
+    current: false,
+  };
 
   it("names the folder and the branch, or the short sha when detached", () => {
     assert.equal(baseName("/p/feat-x/"), "feat-x");
@@ -105,12 +155,19 @@ describe("worktree open", () => {
   const space = (id: string, folder: string, machine: string | null) => ({ id, folder, machine });
 
   it("selects the space that shows the folder on the same machine", () => {
-    assert.deepEqual(worktreeAction([space("s1", "/a", null), space("s2", "/w", null)], "/w", null), { kind: "select", id: "s2" });
+    assert.deepEqual(worktreeAction([space("s1", "/a", null), space("s2", "/w", null)], "/w", null), {
+      kind: "select",
+      id: "s2",
+    });
     assert.deepEqual(worktreeAction([space("s1", "/w", "m1")], "/w", "m1"), { kind: "select", id: "s1" });
   });
 
   it("opens a new space when the folder is on another machine", () => {
-    assert.deepEqual(worktreeAction([space("s1", "/w", "m2")], "/w", "m1"), { kind: "new", folder: "/w", machine: "m1" });
+    assert.deepEqual(worktreeAction([space("s1", "/w", "m2")], "/w", "m1"), {
+      kind: "new",
+      folder: "/w",
+      machine: "m1",
+    });
     assert.deepEqual(worktreeAction([space("s1", "/w", "m1")], "/w", null), { kind: "new", folder: "/w" });
   });
 
@@ -145,9 +202,11 @@ describe("worktree open", () => {
     const env = { ...process.env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0" };
     const base = realpathSync(mkdtempSync(join(tmpdir(), "wt-")));
     try {
-      const main = join(base, "main"), linked = join(base, "linked");
+      const main = join(base, "main"),
+        linked = join(base, "linked");
       mkdirSync(main);
-      const git = (dir: string, ...args: string[]) => spawnSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8", env });
+      const git = (dir: string, ...args: string[]) =>
+        spawnSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8", env });
       git(main, "init", "-q", "-b", "main");
       git(main, "commit", "-q", "--allow-empty", "-m", "root");
       git(main, "worktree", "add", "-q", "-b", "feat", linked);
@@ -159,7 +218,9 @@ describe("worktree open", () => {
       const forced = git(main, ...removeArgs(linked, true));
       assert.equal(forced.status, 0, forced.stderr);
       assert.equal(parseWorktrees(git(main, ...WORKTREE_ARGS).stdout, main).length, 1);
-    } finally { rmSync(base, { recursive: true, force: true }); }
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });
 
@@ -168,7 +229,12 @@ describe("worktree count and exact paths", () => {
   const repo = (base: string) => {
     const main = join(base, "main");
     mkdirSync(main);
-    const git = (dir: string, ...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8", stdio: "pipe", env });
+    const git = (dir: string, ...args: string[]) =>
+      execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+        encoding: "utf8",
+        stdio: "pipe",
+        env,
+      });
     git(main, "init", "-q", "-b", "main");
     git(main, "commit", "-q", "--allow-empty", "-m", "root");
     return { main, git };
@@ -187,7 +253,9 @@ describe("worktree count and exact paths", () => {
       mkdirSync(join(linked, "d"));
       for (const f of ["a", "b", "c"]) writeFileSync(join(linked, "d", f), "x\n");
       assert.equal(changedFileCount(git(main, ...changedFilesArgs(linked))), 3);
-    } finally { rmSync(base, { recursive: true, force: true }); }
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 
   it("real git: a worktree path with a newline is read exactly", () => {
@@ -197,7 +265,12 @@ describe("worktree count and exact paths", () => {
       const odd = join(base, "one\ntwo");
       git(main, "worktree", "add", "-q", "--detach", odd);
       const list = parseWorktrees(git(main, ...WORKTREE_ARGS), main);
-      assert.deepEqual(list.map(w => w.path), [main, odd]);
-    } finally { rmSync(base, { recursive: true, force: true }); }
+      assert.deepEqual(
+        list.map((w) => w.path),
+        [main, odd],
+      );
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });

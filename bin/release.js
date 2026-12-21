@@ -32,7 +32,10 @@ class Refusal extends Error {
  * @returns {{ ok: boolean, stdout: string, stderr: string }} The outcome; `ok` is an exit status of 0.
  */
 function run(program, args, { inherit = false } = {}) {
-  const result = spawnSync(program, args, { encoding: "utf8", stdio: inherit ? ["ignore", "inherit", "inherit"] : "pipe" });
+  const result = spawnSync(program, args, {
+    encoding: "utf8",
+    stdio: inherit ? ["ignore", "inherit", "inherit"] : "pipe",
+  });
   return {
     ok: result.status === 0,
     stdout: (result.stdout ?? "").trimEnd(),
@@ -78,12 +81,13 @@ function readManifest() {
  */
 function remoteRef(ref) {
   const listing = git(["ls-remote", "origin", ref]);
-  const line = listing.split("\n").find(entry => entry.split("\t")[1] === ref);
+  const line = listing.split("\n").find((entry) => entry.split("\t")[1] === ref);
   return line?.split("\t")[0];
 }
 
 function requireCleanTree() {
-  if (git(["status", "--porcelain", "--untracked-files=all"])) throw new Refusal("the working tree has uncommitted changes");
+  if (git(["status", "--porcelain", "--untracked-files=all"]))
+    throw new Refusal("the working tree has uncommitted changes");
 }
 
 function requireTagAbsent(tag) {
@@ -92,7 +96,11 @@ function requireTagAbsent(tag) {
 
 function branchInitials() {
   const name = run("git", ["config", "user.name"]).stdout;
-  const initials = name.split(/\s+/).map(word => word[0]?.toLowerCase() ?? "").join("").replace(/[^a-z0-9]/g, "");
+  const initials = name
+    .split(/\s+/)
+    .map((word) => word[0]?.toLowerCase() ?? "")
+    .join("")
+    .replace(/[^a-z0-9]/g, "");
   if (!initials) throw new Refusal("git config user.name is not set, and the release branch name needs its initials");
   return initials;
 }
@@ -108,18 +116,22 @@ function checkPreparation(version) {
   requireCleanTree();
   const branch = git(["branch", "--show-current"]);
   if (branch !== trunk) throw new Refusal(`checked out on ${branch || "a detached HEAD"}, not ${trunk}`);
-  if (remoteRef(`refs/heads/${trunk}`) !== git(["rev-parse", "HEAD"])) throw new Refusal(`${trunk} differs from origin/${trunk}: bring them level first`);
+  if (remoteRef(`refs/heads/${trunk}`) !== git(["rev-parse", "HEAD"]))
+    throw new Refusal(`${trunk} differs from origin/${trunk}: bring them level first`);
   const current = readManifest().version;
   if (!isAbove(version, current)) throw new Refusal(`version ${version} is not above the current ${current}`);
   requireTagAbsent(`v${version}`);
   const releaseBranch = `chore/${branchInitials()}-release-${version}`;
-  if (git(["branch", "--list", releaseBranch]) || remoteRef(`refs/heads/${releaseBranch}`)) throw new Refusal(`branch ${releaseBranch} already exists`);
+  if (git(["branch", "--list", releaseBranch]) || remoteRef(`refs/heads/${releaseBranch}`))
+    throw new Refusal(`branch ${releaseBranch} already exists`);
   return releaseBranch;
 }
 
 function requireOnlyVersionFilesChanged() {
-  const changed = git(["status", "--porcelain", "--untracked-files=all"]).split("\n").map(line => line.slice(3));
-  const unexpected = changed.filter(path => path !== "package.json" && path !== "package-lock.json");
+  const changed = git(["status", "--porcelain", "--untracked-files=all"])
+    .split("\n")
+    .map((line) => line.slice(3));
+  const unexpected = changed.filter((path) => path !== "package.json" && path !== "package-lock.json");
   if (unexpected.length) throw new Refusal(`the version bump also changed ${unexpected.join(", ")}`);
 }
 
@@ -147,14 +159,29 @@ function prepare(version) {
     const bump = run("npm", ["version", version, "--no-git-tag-version", "--ignore-scripts"]);
     if (!bump.ok) throw new Refusal(`npm version failed: ${bump.stderr}`);
     requireOnlyVersionFilesChanged();
-    if (!run("npm", ["test"], { inherit: true }).ok) throw new Refusal("npm test failed; nothing was committed or pushed");
+    if (!run("npm", ["test"], { inherit: true }).ok)
+      throw new Refusal("npm test failed; nothing was committed or pushed");
     git(["add", "--", "package.json", "package-lock.json"]);
     git(["commit", "--quiet", "--message", `chore: release ${version}`]);
     const push = run("git", ["push", "--quiet", "--set-upstream", "origin", branch]);
     if (!push.ok) throw new Refusal(`push of ${branch} failed: ${push.stderr}`);
     const body = `Bumps the version to ${version}. After it merges, run \`npm run release -- ${version} --tag\`.`;
-    const pullRequest = run("gh", ["pr", "create", "--base", trunk, "--head", branch, "--title", `chore: release ${version}`, "--body", body]);
-    if (!pullRequest.ok) throw new Refusal(`branch ${branch} is pushed, but the pull request was not opened (${pullRequest.stderr}); open it with: gh pr create --base ${trunk} --head ${branch}`);
+    const pullRequest = run("gh", [
+      "pr",
+      "create",
+      "--base",
+      trunk,
+      "--head",
+      branch,
+      "--title",
+      `chore: release ${version}`,
+      "--body",
+      body,
+    ]);
+    if (!pullRequest.ok)
+      throw new Refusal(
+        `branch ${branch} is pushed, but the pull request was not opened (${pullRequest.stderr}); open it with: gh pr create --base ${trunk} --head ${branch}`,
+      );
     git(["switch", "--quiet", trunk]);
     return pullRequest.stdout;
   } catch (error) {
@@ -203,7 +230,8 @@ function tagRelease(version) {
   requireTagAbsent(tag);
   git(["fetch", "--quiet", "--no-tags", "origin", trunk]);
   const commit = findReleaseCommit(version);
-  if (!commit) throw new Refusal(`no commit on origin/${trunk} has version ${version}; merge the release pull request first`);
+  if (!commit)
+    throw new Refusal(`no commit on origin/${trunk} has version ${version}; merge the release pull request first`);
   git(["tag", "--annotate", "--message", tag, tag, commit]);
   const push = run("git", ["push", "--quiet", "origin", `refs/tags/${tag}`]);
   if (!push.ok) {
@@ -219,7 +247,7 @@ function tagRelease(version) {
 
 function main(argv) {
   const tag = argv.includes("--tag");
-  const operands = argv.filter(argument => argument !== "--tag");
+  const operands = argv.filter((argument) => argument !== "--tag");
   if (operands.length !== 1 || operands[0].startsWith("-")) throw new Refusal(usage, 2);
   const [version] = operands;
   if (!versionPattern.test(version)) throw new Refusal(`${JSON.stringify(version)} is not X.Y.Z`);

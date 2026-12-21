@@ -61,14 +61,19 @@ export function usesAndTime(toolUses: number | null, milliseconds: number | null
  *
  * @returns {number | null} Null while it runs and its own transcript was not read.
  */
-export function elapsedOf(agent: Pick<SubAgent, "state" | "durationMs">, live: SubAgentLive | undefined, now: number): number | null {
+export function elapsedOf(
+  agent: Pick<SubAgent, "state" | "durationMs">,
+  live: SubAgentLive | undefined,
+  now: number,
+): number | null {
   if (agent.durationMs !== null) return agent.durationMs;
   if (agent.state !== "running" || live?.startedAt === undefined || live.startedAt === null) return null;
   return Math.max(0, now - live.startedAt);
 }
 
 /** How many tool calls a sub-agent made: the parent's count once it ended, its own transcript's while it runs. */
-export const toolUsesOf = (agent: Pick<SubAgent, "toolUses">, live: SubAgentLive | undefined): number | null => agent.toolUses ?? live?.toolUses ?? null;
+export const toolUsesOf = (agent: Pick<SubAgent, "toolUses">, live: SubAgentLive | undefined): number | null =>
+  agent.toolUses ?? live?.toolUses ?? null;
 
 /**
  * A sub-agent's tool uses and time now, and, while its time moves, how to write them again later.
@@ -91,7 +96,7 @@ export function statsOf(
   if (agent.state !== "running" || elapsed === null) return { words, later: undefined };
   return {
     words,
-    later: at => {
+    later: (at) => {
       const reading = latest();
       return usesAndTime(toolUsesOf(agent, reading), elapsedOf(agent, reading, at));
     },
@@ -109,7 +114,7 @@ export function listedSubAgents(turns: readonly Turn[], most = LISTED_MOST): Sub
   let last = turns.length - 1;
   while (last >= 0 && subAgentsOf([turns[last] as Turn]).length === 0) last -= 1;
   if (last < 0) return [];
-  const earlier = subAgentsOf(turns.slice(0, last)).filter(agent => agent.state === "running");
+  const earlier = subAgentsOf(turns.slice(0, last)).filter((agent) => agent.state === "running");
   return [...earlier, ...subAgentsOf([turns[last] as Turn])].slice(-most);
 }
 
@@ -127,8 +132,12 @@ export function promptOf(turns: ChatRows): { prompt: string | undefined; turns: 
 /** The first line of a text that holds anything but spaces, trimmed; undefined when there is none. */
 export function firstLine(text: string | null): string | undefined {
   if (text === null) return undefined;
-  return text.split("\n").map(line => line.trim()).find(line => line !== "");
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .find((line) => line !== "");
 }
 
 /** What the field says while a sub-agent is viewed: the field still writes to the main agent. */
-export const viewingPlaceholder = (agentType: string): string => `Viewing ${agentType} (read-only) — Esc back to main; messages go to main`;
+export const viewingPlaceholder = (agentType: string): string =>
+  `Viewing ${agentType} (read-only) — Esc back to main; messages go to main`;

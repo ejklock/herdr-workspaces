@@ -60,8 +60,12 @@ export class MessageQueue {
    */
   take(terminal: string, id: number): QueuedMessage | undefined {
     const list = this.list(terminal);
-    const message = list.find(candidate => candidate.id === id);
-    if (message !== undefined) this.lists.set(terminal, list.filter(candidate => candidate !== message));
+    const message = list.find((candidate) => candidate.id === id);
+    if (message !== undefined)
+      this.lists.set(
+        terminal,
+        list.filter((candidate) => candidate !== message),
+      );
     return message;
   }
 

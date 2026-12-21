@@ -5,7 +5,10 @@ import { changedWords, type Segment, type WordDiffLine } from "../../src/chat-vi
 // Which words of a changed line differ from the line it replaced. A line written "-x" is removed, "+x" added, " x" kept.
 
 const linesOf = (...written: string[]): WordDiffLine[] =>
-  written.map(line => ({ op: line.startsWith("-") ? "remove" : line.startsWith("+") ? "add" : "context", text: line.slice(1) }));
+  written.map((line) => ({
+    op: line.startsWith("-") ? "remove" : line.startsWith("+") ? "add" : "context",
+    text: line.slice(1),
+  }));
 
 const same = (text: string): Segment => ({ text, changed: false });
 const changed = (text: string): Segment => ({ text, changed: true });
@@ -19,7 +22,10 @@ describe("the changed words of a removed line and the added line after it", () =
   });
 
   it("are the whole line when every word changed", () => {
-    assert.deepEqual(changedWords(linesOf("-alpha beta", "+gamma delta")), [[changed("alpha beta")], [changed("gamma delta")]]);
+    assert.deepEqual(changedWords(linesOf("-alpha beta", "+gamma delta")), [
+      [changed("alpha beta")],
+      [changed("gamma delta")],
+    ]);
   });
 
   it("join neighbouring changed words with the space between them into one mark", () => {
@@ -48,7 +54,11 @@ describe("a line with no partner", () => {
   });
 
   it("does not pair a removed line with an added line that a kept line separates from it", () => {
-    assert.deepEqual(changedWords(linesOf("-old value", " kept", "+new value")), [[same("old value")], [same("kept")], [same("new value")]]);
+    assert.deepEqual(changedWords(linesOf("-old value", " kept", "+new value")), [
+      [same("old value")],
+      [same("kept")],
+      [same("new value")],
+    ]);
   });
 });
 
@@ -69,8 +79,11 @@ describe("a pair too long to compare word by word", () => {
 
   it("is still marked at 200 tokens against 200", () => {
     const [before, after] = changedWords(linesOf(`-${commas(100)}`, `+${commas(99)}b,`));
-    assert.ok(before?.some(segment => segment.changed));
-    assert.deepEqual(after?.filter(segment => segment.changed), [changed("b")]);
+    assert.ok(before?.some((segment) => segment.changed));
+    assert.deepEqual(
+      after?.filter((segment) => segment.changed),
+      [changed("b")],
+    );
   });
 
   it("is left unmarked at 200 tokens against 201", () => {
@@ -88,9 +101,21 @@ describe("a pair too long to compare word by word", () => {
 
 describe("every line's segments", () => {
   it("join back into the line, whatever changed", () => {
-    const written = ["-  let a = f(x, y);", "-\tb", "+  const a = g(x,  y);", "+\tb  ", " é ü", "-a.b.c", "+a.d.c", "+"];
+    const written = [
+      "-  let a = f(x, y);",
+      "-\tb",
+      "+  const a = g(x,  y);",
+      "+\tb  ",
+      " é ü",
+      "-a.b.c",
+      "+a.d.c",
+      "+",
+    ];
     const lines = linesOf(...written);
-    const joined = changedWords(lines).map(segments => segments.map(segment => segment.text).join(""));
-    assert.deepEqual(joined, lines.map(line => line.text));
+    const joined = changedWords(lines).map((segments) => segments.map((segment) => segment.text).join(""));
+    assert.deepEqual(
+      joined,
+      lines.map((line) => line.text),
+    );
   });
 });

@@ -126,9 +126,24 @@ export default class ImageProbe extends View {
     await this.textSizes();
     await this.textEdges();
     await this.hcFileWrite();
-    await this.bytesViaFile({ label: "medium", source: given.medium, sha256: given.mediumSha, dest: `${CACHE}/route-medium.png` });
-    await this.bytesViaFile({ label: "big", source: given.src, sha256: given.sha256, dest: `${CACHE}/route-big-file.png` });
-    await this.bytesViaChunkedFiles({ label: "big", source: given.src, sha256: given.sha256, dest: `${CACHE}/route-chunked.png` });
+    await this.bytesViaFile({
+      label: "medium",
+      source: given.medium,
+      sha256: given.mediumSha,
+      dest: `${CACHE}/route-medium.png`,
+    });
+    await this.bytesViaFile({
+      label: "big",
+      source: given.src,
+      sha256: given.sha256,
+      dest: `${CACHE}/route-big-file.png`,
+    });
+    await this.bytesViaChunkedFiles({
+      label: "big",
+      source: given.src,
+      sha256: given.sha256,
+      dest: `${CACHE}/route-chunked.png`,
+    });
     await this.bytesViaArgs({ label: "big", source: given.src, sha256: given.sha256, dest: `${CACHE}/route-args.png` });
   }
 
@@ -142,7 +157,12 @@ export default class ImageProbe extends View {
     for (const count of [4, 16, 40]) {
       const argv = Array.from({ length: count }, () => "x".repeat(ARG_LIMIT - 1));
       const result = await attempt(() => exec("sh", ["-c", "echo $#", "sh", ...argv]));
-      await tell("arg-size", { arguments: count, size: ARG_LIMIT - 1, total: count * (ARG_LIMIT - 1), ...shown(result) });
+      await tell("arg-size", {
+        arguments: count,
+        size: ARG_LIMIT - 1,
+        total: count * (ARG_LIMIT - 1),
+        ...shown(result),
+      });
     }
   }
 
@@ -168,11 +188,25 @@ export default class ImageProbe extends View {
     const missing = `${home}/probe-new-folder/inside/new.txt`;
     const inMissing = await attempt(() => writeTextFile(missing, "text", null));
     const listed = await attempt(() => exec("ls", ["-la", `${home}/probe-new-folder/inside`]));
-    await tell("write-text-missing-folder", { path: missing, ...(inMissing.ok ? { written: true } : { rejected: inMissing.error }), listing: shown(listed) });
+    await tell("write-text-missing-folder", {
+      path: missing,
+      ...(inMissing.ok ? { written: true } : { rejected: inMissing.error }),
+      listing: shown(listed),
+    });
 
     const relative = await attempt(() => writeTextFile(`${CACHE}/relative-write-probe.txt`, "relative", null));
-    const found = await attempt(() => exec("sh", ["-c", 'cd /; find / -name relative-write-probe.txt -not -path "/proc/*" 2>/dev/null; echo "cwd of exec: $(pwd)"; echo "home: $1"', "sh", home]));
-    await tell("write-text-relative", relative.ok ? { written: true, found: shown(found) } : { rejected: relative.error, found: shown(found) });
+    const found = await attempt(() =>
+      exec("sh", [
+        "-c",
+        'cd /; find / -name relative-write-probe.txt -not -path "/proc/*" 2>/dev/null; echo "cwd of exec: $(pwd)"; echo "home: $1"',
+        "sh",
+        home,
+      ]),
+    );
+    await tell(
+      "write-text-relative",
+      relative.ok ? { written: true, found: shown(found) } : { rejected: relative.error, found: shown(found) },
+    );
 
     const again = `${folder}/overwrite.txt`;
     const first = await attempt(() => writeTextFile(again, "one", null));
@@ -189,8 +223,12 @@ export default class ImageProbe extends View {
     const bytesPath = `${folder}/outside-ascii.bin`;
     const wrote = await attempt(() => writeTextFile(bytesPath, "\u00ff\u0080", null));
     const hex = await attempt(() => exec("od", ["-An", "-tx1", bytesPath]));
-    await tell("write-text-bytes", { text: "U+00FF U+0080", written: wrote.ok, hex: shown(hex), ...(wrote.ok ? {} : { rejected: wrote.error }) });
-
+    await tell("write-text-bytes", {
+      text: "U+00FF U+0080",
+      written: wrote.ok,
+      hex: shown(hex),
+      ...(wrote.ok ? {} : { rejected: wrote.error }),
+    });
   }
 
   /** What `hc file write` makes through `hc()`, which gives it no stdin. */
@@ -209,7 +247,8 @@ export default class ImageProbe extends View {
   async bytesViaFile(spec) {
     const home = appHome();
     const staging = `${home}/${CACHE}/staging-${this.copy}-${spec.label}.b64`;
-    const tell = (data) => log(this.copy, "bytes-via-file", { label: spec.label, machine: spec.machine ?? null, ...data });
+    const tell = (data) =>
+      log(this.copy, "bytes-via-file", { label: spec.label, machine: spec.machine ?? null, ...data });
     const begun = Date.now();
     let step = Date.now();
     const read = await attempt(() => readAsBase64(spec.source, spec.machine));
@@ -220,16 +259,29 @@ export default class ImageProbe extends View {
     if (!written.ok) return tell({ text: read.value.length, readMs, rejected: written.error });
     const writeMs = since(step);
     step = Date.now();
-    const decoded = await attempt(() => exec("sh", ["-c", 'base64 -d "$1" > "$2" && rm "$1"', "sh", staging, `${home}/${spec.dest}`]));
+    const decoded = await attempt(() =>
+      exec("sh", ["-c", 'base64 -d "$1" > "$2" && rm "$1"', "sh", staging, `${home}/${spec.dest}`]),
+    );
     const decodeMs = since(step);
     const sha = await sha256Of(`${home}/${spec.dest}`);
-    return tell({ text: read.value.length, readMs, writeMs, decodeMs, totalMs: since(begun), decoded: shown(decoded), dest: spec.dest, sha256: sha, same: sha !== null && sha === spec.sha256 });
+    return tell({
+      text: read.value.length,
+      readMs,
+      writeMs,
+      decodeMs,
+      totalMs: since(begun),
+      decoded: shown(decoded),
+      dest: spec.dest,
+      sha256: sha,
+      same: sha !== null && sha === spec.sha256,
+    });
   }
 
   /** The same, with the text split over files `writeTextFile` takes, and one program decoding them together. */
   async bytesViaChunkedFiles(spec) {
     const home = appHome();
-    const tell = (data) => log(this.copy, "bytes-via-chunked-files", { label: spec.label, machine: spec.machine ?? null, ...data });
+    const tell = (data) =>
+      log(this.copy, "bytes-via-chunked-files", { label: spec.label, machine: spec.machine ?? null, ...data });
     const begun = Date.now();
     const read = await attempt(() => readAsBase64(spec.source, spec.machine));
     if (!read.ok) return tell({ rejected: read.error });
@@ -244,10 +296,30 @@ export default class ImageProbe extends View {
     }
     const writeMs = since(step);
     step = Date.now();
-    const decoded = await attempt(() => exec("sh", ["-c", 'dest=$1; shift; cat "$@" | base64 -d > "$dest" && rm "$@"', "sh", `${home}/${spec.dest}`, ...parts]));
+    const decoded = await attempt(() =>
+      exec("sh", [
+        "-c",
+        'dest=$1; shift; cat "$@" | base64 -d > "$dest" && rm "$@"',
+        "sh",
+        `${home}/${spec.dest}`,
+        ...parts,
+      ]),
+    );
     const decodeMs = since(step);
     const sha = await sha256Of(`${home}/${spec.dest}`);
-    return tell({ text: read.value.length, readMs, writeMs, decodeMs, totalMs: since(begun), files: parts.length, chunkChars: FILE_CHUNK_CHARS, decoded: shown(decoded), dest: spec.dest, sha256: sha, same: sha !== null && sha === spec.sha256 });
+    return tell({
+      text: read.value.length,
+      readMs,
+      writeMs,
+      decodeMs,
+      totalMs: since(begun),
+      files: parts.length,
+      chunkChars: FILE_CHUNK_CHARS,
+      decoded: shown(decoded),
+      dest: spec.dest,
+      sha256: sha,
+      same: sha !== null && sha === spec.sha256,
+    });
   }
 
   /** The same bytes as base64 text passed to `exec` in chunks, appended to the file one program run at a time. */
@@ -267,26 +339,62 @@ export default class ImageProbe extends View {
       if (!result.ok || result.value.code !== 0) return tell({ runs, failedAt: at, ...shown(result) });
     }
     const sha = await sha256Of(target);
-    return tell({ text: read.value.length, chunkChars: CHUNK_CHARS, runs, totalMs: since(begun), dest: spec.dest, sha256: sha, same: sha !== null && sha === spec.sha256 });
+    return tell({
+      text: read.value.length,
+      chunkChars: CHUNK_CHARS,
+      runs,
+      totalMs: since(begun),
+      dest: spec.dest,
+      sha256: sha,
+      same: sha !== null && sha === spec.sha256,
+    });
   }
 
   /** A picture on a machine, read there by a program, written here by the same steps: one text file, then chunked files. */
   async pullRemote(given) {
-    const where = await attempt(() => exec("sh", ["-c", 'echo "home=$HOME"; ls -l "$1"', "sh", given.remote], { on: given.machine }));
+    const where = await attempt(() =>
+      exec("sh", ["-c", 'echo "home=$HOME"; ls -l "$1"', "sh", given.remote], { on: given.machine }),
+    );
     await log(this.copy, "pull-remote-where", { machine: given.machine, ...shown(where) });
-    await this.bytesViaFile({ label: "remote-medium", source: given.remoteMedium, machine: given.machine, sha256: given.mediumSha, dest: `${CACHE}/remote-medium.png` });
-    await this.bytesViaChunkedFiles({ label: "remote-big", source: given.remote, machine: given.machine, sha256: given.sha256, dest: `${CACHE}/remote-big.png` });
+    await this.bytesViaFile({
+      label: "remote-medium",
+      source: given.remoteMedium,
+      machine: given.machine,
+      sha256: given.mediumSha,
+      dest: `${CACHE}/remote-medium.png`,
+    });
+    await this.bytesViaChunkedFiles({
+      label: "remote-big",
+      source: given.remote,
+      machine: given.machine,
+      sha256: given.sha256,
+      dest: `${CACHE}/remote-big.png`,
+    });
   }
 
   cell(entry) {
-    return v_flex().id(`cell-${entry.label}`).w(CELL_WIDTH).flex_shrink_0().p(6).gap(4)
+    return v_flex()
+      .id(`cell-${entry.label}`)
+      .w(CELL_WIDTH)
+      .flex_shrink_0()
+      .p(6)
+      .gap(4)
       .child(div().text_size(11).child(entry.label))
       .child(image(entry.path).w(PICTURE_WIDTH).h(PICTURE_HEIGHT));
   }
 
   render() {
-    return v_flex().id("image-probe").size_full().p(8).gap(8)
+    return v_flex()
+      .id("image-probe")
+      .size_full()
+      .p(8)
+      .gap(8)
       .child(div().text_size(11).child(`image probe ${this.copy}, draw ${this.tick}`))
-      .child(h_flex().flex_wrap().gap(8).children(this.cells.map(entry => this.cell(entry))));
+      .child(
+        h_flex()
+          .flex_wrap()
+          .gap(8)
+          .children(this.cells.map((entry) => this.cell(entry))),
+      );
   }
 }

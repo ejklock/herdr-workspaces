@@ -10,7 +10,30 @@ import type { Context, AsyncContext, Element } from "gpui-kit";
 import { focused, keys, nextCommand, notify, panes, run, setShared, shared } from "herdr";
 import { hasChatAdapter } from "../adapters/chat-programs.ts";
 import { PANE_BUTTONS_SHARED, paneButtons } from "./pane-buttons.ts";
-import { anchorOf, backTerminalOf, CHAT_PANES_SHARED, chatsFromText, chatsToText, decide, decideBack, decidePane, focusAfter, focusShown, forgetClosed, keepPlacement, landed, paneOfCommand, recovery, remembered, repairKeep, resolve, type FocusRow, type PaneRow, type PendingSwap, type Step } from "./pane-swap.ts";
+import {
+  anchorOf,
+  backTerminalOf,
+  CHAT_PANES_SHARED,
+  chatsFromText,
+  chatsToText,
+  decide,
+  decideBack,
+  decidePane,
+  focusAfter,
+  focusShown,
+  forgetClosed,
+  keepPlacement,
+  landed,
+  paneOfCommand,
+  recovery,
+  remembered,
+  repairKeep,
+  resolve,
+  type FocusRow,
+  type PaneRow,
+  type PendingSwap,
+  type Step,
+} from "./pane-swap.ts";
 import { tooltipOf } from "./tooltip.ts";
 
 const TOGGLE = "toggle";
@@ -42,7 +65,11 @@ const focusNow = (): FocusRow | undefined => focused() ?? undefined;
 function reportFailure(error: unknown, then: string): void {
   const reason = (error instanceof Error ? error.message : String(error)).trim();
   try {
-    notify({ title: "The chat toggle hit an error", body: `${/[.!?]$/.test(reason) ? reason : `${reason}.`} ${then}`, level: "warning" });
+    notify({
+      title: "The chat toggle hit an error",
+      body: `${/[.!?]$/.test(reason) ? reason : `${reason}.`} ${then}`,
+      level: "warning",
+    });
   } catch {
     // Nothing is left to tell when the notification itself fails.
   }
@@ -56,7 +83,7 @@ export default class ChatToggle extends View {
 
   override init(_props: unknown, cx: AsyncContext): void {
     this.chats = chatsFromText(localStorage.getItem(CHATS_KEY));
-    cx.spawn(async cx => {
+    cx.spawn(async (cx) => {
       let waitFailing = false;
       for (;;) {
         let command: string;
@@ -65,7 +92,8 @@ export default class ChatToggle extends View {
           waitFailing = false;
         } catch (error) {
           // Told once per run of failures; a failing wait would otherwise fail again at once, for ever.
-          if (!waitFailing) reportFailure(error, "Presses are not heard until it recovers; it tries again every second.");
+          if (!waitFailing)
+            reportFailure(error, "Presses are not heard until it recovers; it tries again every second.");
           waitFailing = true;
           await cx.sleep(COMMAND_RETRY_MS);
           continue;
@@ -100,9 +128,10 @@ export default class ChatToggle extends View {
     // The pane list is empty while the app restores its tabs after a start; forgetting then would drop every chat pane.
     if (!this.swapping && listed.length > 0) this.remember(forgetClosed(this.chats, listed));
     const bound = keys();
-    const buttons = paneButtons(listed, this.chats, hasChatAdapter, label => tooltipOf(bound, label));
+    const buttons = paneButtons(listed, this.chats, hasChatAdapter, (label) => tooltipOf(bound, label));
     // Every mod redraws on a shared value's change, so the list is shared only when it differs.
-    if (JSON.stringify(shared(PANE_BUTTONS_SHARED) ?? {}) !== JSON.stringify(buttons)) setShared(PANE_BUTTONS_SHARED, buttons);
+    if (JSON.stringify(shared(PANE_BUTTONS_SHARED) ?? {}) !== JSON.stringify(buttons))
+      setShared(PANE_BUTTONS_SHARED, buttons);
   }
 
   /**
@@ -134,7 +163,7 @@ export default class ChatToggle extends View {
   private start(steps: readonly (Step | PendingSwap)[], cx: Context): void {
     if (this.swapping || steps.length === 0) return;
     this.swapping = true;
-    cx.spawn(async cx => {
+    cx.spawn(async (cx) => {
       try {
         await this.perform(steps, cx);
       } catch (error) {
@@ -165,7 +194,11 @@ export default class ChatToggle extends View {
       const before = panes();
       const step = resolve(planned, before, this.chats);
       if (step === undefined) {
-        notify({ title: "The chat toggle stopped", body: "Herdr did not list the pane to move left.", level: "warning" });
+        notify({
+          title: "The chat toggle stopped",
+          body: "Herdr did not list the pane to move left.",
+          level: "warning",
+        });
         return;
       }
       if (step.command === "terminal.keep") await this.focusShows(ran.at(-1), cx);
@@ -192,7 +225,11 @@ export default class ChatToggle extends View {
    * @param {AsyncContext} cx - The context that waits between looks at the focus.
    */
   private async focusShows(step: Step | undefined, cx: AsyncContext): Promise<void> {
-    for (let waited = 0; step !== undefined && !focusShown(step, focusNow()) && waited < FOCUS_TIMEOUT_MS; waited += LAND_POLL_MS) {
+    for (
+      let waited = 0;
+      step !== undefined && !focusShown(step, focusNow()) && waited < FOCUS_TIMEOUT_MS;
+      waited += LAND_POLL_MS
+    ) {
       await cx.sleep(LAND_POLL_MS);
     }
   }
@@ -212,7 +249,11 @@ export default class ChatToggle extends View {
     if (step.command !== "terminal.keep") return true;
     const terminal = step.args.terminal;
     const anchor = anchorOf(ran);
-    for (let repairs = 0; anchor !== undefined && keepPlacement(terminal, anchor, panes()) === "misplaced"; repairs += 1) {
+    for (
+      let repairs = 0;
+      anchor !== undefined && keepPlacement(terminal, anchor, panes()) === "misplaced";
+      repairs += 1
+    ) {
       const repair = repairKeep(terminal, anchor, repairs);
       if ("warning" in repair) {
         notify({ title: "The chat toggle stopped", body: repair.warning, level: "warning" });
@@ -248,8 +289,17 @@ export default class ChatToggle extends View {
       run(back.command, back.args);
       restored = (await this.lands(back, prior, cx)) && restored;
     }
-    const outcome = undo.length === 0 ? "" : restored ? " Its terminal was put back in the tab." : " Its terminal has no pane yet: place it from the sidebar's Unplaced list.";
-    notify({ title: "The chat toggle stopped", body: `${failed.command} did not finish within ${LAND_TIMEOUT_MS / 1000} s.${outcome}`, level: "warning" });
+    const outcome =
+      undo.length === 0
+        ? ""
+        : restored
+          ? " Its terminal was put back in the tab."
+          : " Its terminal has no pane yet: place it from the sidebar's Unplaced list.";
+    notify({
+      title: "The chat toggle stopped",
+      body: `${failed.command} did not finish within ${LAND_TIMEOUT_MS / 1000} s.${outcome}`,
+      level: "warning",
+    });
   }
 
   /**

@@ -36,13 +36,20 @@ function isOutput(content) {
  * @returns {{prompt: boolean, toolCall: boolean, toolResult: boolean, final: boolean}} Which parts it holds.
  */
 function claudeParts(text) {
-  const messages = text.trim().split("\n").map((l) => JSON.parse(l)).filter((l) => l.message);
-  const blocks = (type) => messages.flatMap((l) => (Array.isArray(l.message.content) ? l.message.content : [])).filter((b) => b.type === type);
+  const messages = text
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l))
+    .filter((l) => l.message);
+  const blocks = (type) =>
+    messages.flatMap((l) => (Array.isArray(l.message.content) ? l.message.content : [])).filter((b) => b.type === type);
   return {
     prompt: messages.some((l) => l.type === "user" && textOf(l.message.content).includes(replies.prompt)),
     toolCall: blocks("tool_use").some((b) => b.input?.command === COMMAND),
     toolResult: blocks("tool_result").some((b) => b.is_error !== true && isOutput(b.content)),
-    final: messages.some((l) => l.type === "assistant" && textOf(l.message.content).startsWith(replies.final.split("\n")[0])),
+    final: messages.some(
+      (l) => l.type === "assistant" && textOf(l.message.content).startsWith(replies.final.split("\n")[0]),
+    ),
   };
 }
 
@@ -53,10 +60,17 @@ function claudeParts(text) {
  * @returns {{prompt: boolean, toolCall: boolean, toolResult: boolean, final: boolean}} Which parts it holds.
  */
 function piParts(text) {
-  const messages = text.trim().split("\n").map((l) => JSON.parse(l)).filter((l) => l.type === "message").map((l) => l.message);
+  const messages = text
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l))
+    .filter((l) => l.type === "message")
+    .map((l) => l.message);
   return {
     prompt: messages.some((m) => m.role === "user" && textOf(m.content).includes(replies.prompt)),
-    toolCall: messages.some((m) => m.role === "assistant" && m.content.some((b) => b.type === "toolCall" && b.arguments?.command === COMMAND)),
+    toolCall: messages.some(
+      (m) => m.role === "assistant" && m.content.some((b) => b.type === "toolCall" && b.arguments?.command === COMMAND),
+    ),
     toolResult: messages.some((m) => m.role === "toolResult" && m.isError !== true && isOutput(m.content)),
     final: messages.some((m) => m.role === "assistant" && textOf(m.content).startsWith(replies.final.split("\n")[0])),
   };
@@ -75,7 +89,9 @@ function opencodeParts(text) {
     prompt: parts.some((p) => p.role === "user" && p.type === "text" && p.text.includes(replies.prompt)),
     toolCall: tools.length > 0,
     toolResult: tools.some((p) => p.state.status === "completed" && isOutput(p.state.output)),
-    final: parts.some((p) => p.role === "assistant" && p.type === "text" && p.text.startsWith(replies.final.split("\n")[0])),
+    final: parts.some(
+      (p) => p.role === "assistant" && p.type === "text" && p.text.startsWith(replies.final.split("\n")[0]),
+    ),
   };
 }
 

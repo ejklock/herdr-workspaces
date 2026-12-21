@@ -42,7 +42,7 @@ type Row = { number: number; text: string; highlighted: boolean; below: string[]
 
 /** The dialog's lines between its rule and its key hints, and the hint line; undefined when the screen shows no dialog. */
 function dialogLines(screen: string): { lines: string[]; hints: string } | undefined {
-  const lines = screen.split("\n").map(line => line.trimEnd());
+  const lines = screen.split("\n").map((line) => line.trimEnd());
   let end = lines.length - 1;
   while (end >= 0 && (lines[end] ?? "").trim() === "") end -= 1;
   const hints = lines[end] ?? "";
@@ -50,12 +50,12 @@ function dialogLines(screen: string): { lines: string[]; hints: string } | undef
   let top = end - 1;
   while (top >= 0 && !RULE.test(lines[top] ?? "")) top -= 1;
   if (top < 0) return undefined;
-  return { lines: lines.slice(top + 1, end).filter(line => line.trim() !== ""), hints };
+  return { lines: lines.slice(top + 1, end).filter((line) => line.trim() !== ""), hints };
 }
 
 /** The choices a hint line names with a key each, Esc's left out: their labels and keys. */
 function keyedChoices(hints: string): { label: string; keys: string[] }[] {
-  return hints.split("·").flatMap(part => {
+  return hints.split("·").flatMap((part) => {
     const match = KEYED_CHOICE.exec(part);
     const key = match?.[1]?.toLowerCase();
     if (match === null || key === undefined || key === "esc") return [];
@@ -82,15 +82,18 @@ function splitRows(lines: readonly string[]): { head: string[]; rows: Row[] } {
 
 /** The option the arrow is on, by its index; undefined when it is on none. */
 const cursorOf = (rows: readonly Row[]): number | undefined => {
-  const index = rows.findIndex(row => row.highlighted);
+  const index = rows.findIndex((row) => row.highlighted);
   return index < 0 ? undefined : index;
 };
 
 /** The tabs of a set of questions, without the last one, Submit. */
 function tabsOf(names: string): RequestTab[] {
-  const parts = names.split(/\s{2,}|\s+·\s+/).map(part => part.trim()).filter(part => part !== "");
+  const parts = names
+    .split(/\s{2,}|\s+·\s+/)
+    .map((part) => part.trim())
+    .filter((part) => part !== "");
   const questions = parts.length > 1 && parts.at(-1)?.replace(CHOSEN, "") === "Submit" ? parts.slice(0, -1) : parts;
-  return questions.map(part => ({ label: part.replace(CHOSEN, ""), answered: CHOSEN.test(part) }));
+  return questions.map((part) => ({ label: part.replace(CHOSEN, ""), answered: CHOSEN.test(part) }));
 }
 
 /** An option of a question as drawn: its tick and its check taken off its label. */
@@ -107,7 +110,12 @@ function questionOption(row: Row, multiple: boolean): RequestOption {
 }
 
 /** A plain option: its label is its line, and the lines a narrow screen wrapped it onto. */
-const plainOption = (row: Row): RequestOption => ({ label: [row.text, ...row.below].join(" ").trim(), description: undefined, ticked: undefined, chosen: false });
+const plainOption = (row: Row): RequestOption => ({
+  label: [row.text, ...row.below].join(" ").trim(),
+  description: undefined,
+  ticked: undefined,
+  chosen: false,
+});
 
 /** The identity of a request: its kind and the words that do not change while the person answers. */
 const identity = (parts: readonly unknown[]): string => JSON.stringify(parts);
@@ -119,21 +127,31 @@ function questionPage(tabLine: string, rest: readonly string[], turns: readonly 
   const tabs = tabsOf(match[1] ?? match[2] ?? "");
   const { head, rows } = splitRows(rest);
   if (rows.length === 0) return undefined;
-  const labels = tabs.map(tab => tab.label);
-  if (rows.some(row => SUBMIT.test(row.text))) {
-    const answers = head.flatMap(line => {
+  const labels = tabs.map((tab) => tab.label);
+  if (rows.some((row) => SUBMIT.test(row.text))) {
+    const answers = head.flatMap((line) => {
       const pair = REVIEW_LINE.exec(line);
       return pair === null ? [] : [{ label: pair[1] ?? "", answer: pair[2] ?? "" }];
     });
     const options = rows.map(plainOption);
-    return { kind: "review", tabs, answers, options, cursor: cursorOf(rows), same: identity(["review", labels, answers, options.map(row => row.label)]) };
+    return {
+      kind: "review",
+      tabs,
+      answers,
+      options,
+      cursor: cursorOf(rows),
+      same: identity(["review", labels, answers, options.map((row) => row.label)]),
+    };
   }
-  const text = head.map(line => line.replace(BAR, "")).join(" ").trim();
-  const multiple = rows.some(row => TICK.test(row.text));
+  const text = head
+    .map((line) => line.replace(BAR, ""))
+    .join(" ")
+    .trim();
+  const multiple = rows.some((row) => TICK.test(row.text));
   // Claude Code always ends a question's options with the one that takes the person's own words, whose label becomes
   // those words while they are typed.
   const asked = rows.slice(0, -1);
-  const options = asked.map(row => questionOption(row, multiple));
+  const options = asked.map((row) => questionOption(row, multiple));
   const tab = tabIndexOf(tabs, text, turns);
   return {
     kind: "question",
@@ -145,7 +163,7 @@ function questionPage(tabLine: string, rest: readonly string[], turns: readonly 
     ownAnswer: !multiple,
     ownOpen: !multiple && rows.at(-1)?.highlighted === true,
     cursor: cursorOf(asked),
-    same: identity(["question", labels, text, options.map(row => row.label)]),
+    same: identity(["question", labels, text, options.map((row) => row.label)]),
   };
 }
 
@@ -158,16 +176,18 @@ function tabIndexOf(tabs: readonly RequestTab[], text: string, turns: readonly T
   const call = openCallOf(turns);
   const asked = call?.name === ASK_TOOL ? call.input["questions"] : undefined;
   if (Array.isArray(asked)) {
-    const index = asked.findIndex(entry => typeof entry === "object" && entry !== null && "question" in entry && entry.question === text);
+    const index = asked.findIndex(
+      (entry) => typeof entry === "object" && entry !== null && "question" in entry && entry.question === text,
+    );
     if (index >= 0 && index < tabs.length) return index;
   }
-  const first = tabs.findIndex(tab => !tab.answered);
+  const first = tabs.findIndex((tab) => !tab.answered);
   return first < 0 ? Math.max(0, tabs.length - 1) : first;
 }
 
 /** The lines between the first pair of dashed rules, and the lines before and after them. */
 function dashedParts(head: readonly string[]): { before: string[]; inside: string[]; after: string[] } {
-  const first = head.findIndex(line => DASHED.test(line));
+  const first = head.findIndex((line) => DASHED.test(line));
   const second = first < 0 ? -1 : head.findIndex((line, index) => index > first && DASHED.test(line));
   if (first < 0 || second < 0) return { before: [...head], inside: [], after: [] };
   return { before: head.slice(0, first), inside: head.slice(first + 1, second), after: head.slice(second + 1) };
@@ -184,7 +204,10 @@ function openCallOf(turns: readonly Turn[]): { name: string; input: Readonly<Rec
 }
 
 /** The plan: the open call's `plan` when it gives one, else the lines between the dashed rules, else none. */
-function planText(call: { name: string; input: Record<string, unknown> } | undefined, inside: readonly string[]): string | undefined {
+function planText(
+  call: { name: string; input: Record<string, unknown> } | undefined,
+  inside: readonly string[],
+): string | undefined {
   const written = call?.input["plan"];
   if (typeof written === "string" && written.trim() !== "") return written;
   return inside.length > 0 ? inside.join("\n") : undefined;
@@ -206,7 +229,14 @@ function choicePage(lines: readonly string[], hints: string, turns: readonly Tur
   const { before, inside, after } = dashedParts(rest);
   if (call?.name === PLAN_TOOL || (call === undefined && /\bplan\b/i.test(title))) {
     const plan = planText(call, inside);
-    return { kind: "plan", title, plan, options, cursor, same: identity(["plan", title, plan ?? null, options.map(row => row.label)]) };
+    return {
+      kind: "plan",
+      title,
+      plan,
+      options,
+      cursor,
+      same: identity(["plan", title, plan ?? null, options.map((row) => row.label)]),
+    };
   }
   const detail = before.join(" ").trim();
   const question = (inside.length > 0 ? after : []).join(" ").trim();
@@ -218,7 +248,7 @@ function choicePage(lines: readonly string[], hints: string, turns: readonly Tur
     question,
     options,
     cursor,
-    same: identity(["permission", title, detail, inside, question, options.map(row => row.label)]),
+    same: identity(["permission", title, detail, inside, question, options.map((row) => row.label)]),
   };
 }
 
@@ -228,11 +258,16 @@ function choicePage(lines: readonly string[], hints: string, turns: readonly Tur
  * and is no choice of its own.
  */
 function keyedPage(title: string, rest: readonly string[], hints: string): AgentRequest | undefined {
-  if (rest.some(line => UNNUMBERED_CURSOR.test(line))) return undefined;
+  if (rest.some((line) => UNNUMBERED_CURSOR.test(line))) return undefined;
   const choices = keyedChoices(hints);
   if (choices.length === 0) return undefined;
   const detail = rest.join(" ").trim();
-  const options = choices.map(choice => ({ label: choice.label, description: undefined, ticked: undefined, chosen: false }));
+  const options = choices.map((choice) => ({
+    label: choice.label,
+    description: undefined,
+    ticked: undefined,
+    chosen: false,
+  }));
   return {
     kind: "permission",
     title,
@@ -241,8 +276,8 @@ function keyedPage(title: string, rest: readonly string[], hints: string): Agent
     question: "",
     options,
     cursor: undefined,
-    same: identity(["keyed", title, options.map(row => row.label)]),
-    keyed: choices.map(choice => choice.keys),
+    same: identity(["keyed", title, options.map((row) => row.label)]),
+    keyed: choices.map((choice) => choice.keys),
   };
 }
 
@@ -275,8 +310,9 @@ function pickKeys(option: number, count: number, cursor: number | undefined): re
 
 /** The key names that type the words: a space by its name, every other character as itself. */
 function typedKeys(text: string): readonly string[] | undefined {
+  // oxlint-disable-next-line no-control-regex -- the control characters are what the pattern rejects
   if (text.trim() === "" || /[\u0000-\u001f\u007f]/.test(text)) return undefined;
-  return [...text].map(character => (character === " " ? "space" : character));
+  return [...text].map((character) => (character === " " ? "space" : character));
 }
 
 /**
@@ -307,7 +343,8 @@ export function claudeCodeRequestKeys(request: AgentRequest, answer: RequestAnsw
 }
 
 /** The keys as one step that waits for nothing. */
-const oneStep = (keys: readonly string[] | undefined): readonly KeyStep[] | undefined => (keys === undefined ? undefined : [{ keys }]);
+const oneStep = (keys: readonly string[] | undefined): readonly KeyStep[] | undefined =>
+  keys === undefined ? undefined : [{ keys }];
 
 /** ← back to the previous question; only on a question or the review. */
 const backKeys = (request: AgentRequest): readonly string[] | undefined =>
@@ -316,20 +353,23 @@ const backKeys = (request: AgentRequest): readonly string[] | undefined =>
 /** The key that chooses the option: the key its hint names, else its number; not on a question of several options. */
 function chooseKeys(request: AgentRequest, option: number): readonly string[] | undefined {
   if (request.kind === "permission" && request.keyed !== undefined) return request.keyed[option];
-  return request.kind === "question" && request.multiple ? undefined : pickKeys(option, request.options.length, request.cursor);
+  return request.kind === "question" && request.multiple
+    ? undefined
+    : pickKeys(option, request.options.length, request.cursor);
 }
 
 /** Whether the index names one of the options a number key reaches. */
-const digitOption = (index: number, count: number): boolean => Number.isInteger(index) && index >= 0 && index < Math.min(count, DIGITS);
+const digitOption = (index: number, count: number): boolean =>
+  Number.isInteger(index) && index >= 0 && index < Math.min(count, DIGITS);
 
 /** The number keys of the options whose tick changes, then →; only on a question of several options. */
 function tickKeys(request: AgentRequest, options: readonly number[]): readonly string[] | undefined {
   if (request.kind !== "question" || !request.multiple) return undefined;
-  if (options.some(index => !digitOption(index, request.options.length))) return undefined;
+  if (options.some((index) => !digitOption(index, request.options.length))) return undefined;
   const wanted = new Set(options);
   const changed = request.options.flatMap((row, index) => ((row.ticked === true) !== wanted.has(index) ? [index] : []));
-  if (changed.some(index => index >= DIGITS)) return undefined;
-  return [...changed.map(index => String(index + 1)), "right"];
+  if (changed.some((index) => index >= DIGITS)) return undefined;
+  return [...changed.map((index) => String(index + 1)), "right"];
 }
 
 /**

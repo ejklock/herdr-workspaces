@@ -20,7 +20,10 @@ export type HelperHost = {
 export type HelperTarget = { terminal: string; machine: string | null; local: boolean };
 
 /** What one run came to: the helper ran, the machine has no binary for its system or CPU, or the run could not be made. */
-export type HelperRun = ({ kind: "ran" } & ExecResult) | { kind: "unsupported"; message: string } | { kind: "failed"; message: string };
+export type HelperRun =
+  | ({ kind: "ran" } & ExecResult)
+  | { kind: "unsupported"; message: string }
+  | { kind: "failed"; message: string };
 
 /** What a machine runs: a Unix system (Linux or macOS) or Windows, which tell how its paths are written and how the helper is installed. */
 export type MachineSystem = "unix" | "windows";
@@ -67,7 +70,7 @@ const WINDOWS_TARGET = "x86_64-pc-windows-msvc";
 
 type TargetName = (typeof TARGETS)[number]["target"] | typeof WINDOWS_TARGET;
 
-const TARGET_NAMES: readonly TargetName[] = [...TARGETS.map(entry => entry.target), WINDOWS_TARGET];
+const TARGET_NAMES: readonly TargetName[] = [...TARGETS.map((entry) => entry.target), WINDOWS_TARGET];
 
 /** The hash of each target's binary the manifest lists; a target it lacks is absent. */
 type Hashes = Partial<Record<TargetName, string>>;
@@ -108,7 +111,9 @@ const REMOTE_TERMINAL = /^[A-Za-z0-9_][A-Za-z0-9_.-]*\/[A-Za-z0-9_][A-Za-z0-9_.-
 function targetOfUname(answer: string): TargetName | undefined {
   const [system, cpu, ...rest] = answer.trim().split(/\s+/);
   if (rest.length > 0) return undefined;
-  return TARGETS.find(entry => entry.system === system && (entry.cpus as readonly (string | undefined)[]).includes(cpu))?.target;
+  return TARGETS.find(
+    (entry) => entry.system === system && (entry.cpus as readonly (string | undefined)[]).includes(cpu),
+  )?.target;
 }
 
 /**
@@ -120,7 +125,7 @@ const PICK_TARGET = [
   'case "$(uname -s) $(uname -m)" in',
   ...TARGETS.map(
     (entry, slot) =>
-      `  ${entry.cpus.map(cpu => `"${entry.system} ${cpu}"`).join("|")}) target=${entry.target}; want=$${slot + 1} ;;`,
+      `  ${entry.cpus.map((cpu) => `"${entry.system} ${cpu}"`).join("|")}) target=${entry.target}; want=$${slot + 1} ;;`,
   ),
   `  *) exit ${NO_BINARY} ;;`,
   "esac",
@@ -221,7 +226,8 @@ const POWERSHELL = "powershell.exe";
 const POWERSHELL_OPTIONS = ["-NoProfile", "-NonInteractive", "-NoLogo", "-Command"];
 
 /** What a Windows machine's PowerShell prints for its system and CPU, such as `Windows_NT X64`. */
-const WINDOWS_PROBE_SCRIPT = "[Console]::Out.Write($env:OS + ' ' + [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)";
+const WINDOWS_PROBE_SCRIPT =
+  "[Console]::Out.Write($env:OS + ' ' + [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)";
 const WINDOWS_PROBE_ANSWER = /^Windows_NT (\S+)$/;
 
 /**
@@ -375,17 +381,20 @@ export const WINDOWS_INSTALL_SCRIPT = [
 const powershellArguments = (script: string, values: readonly string[]): string[] => [
   ...POWERSHELL_OPTIONS,
   script,
-  ...values.map(value => `v${hexOf(value)}`),
+  ...values.map((value) => `v${hexOf(value)}`),
 ];
 
 /** The UTF-8 bytes of a text as lowercase hexadecimal digits; throws for a text that is no Unicode. */
 const hexOf = (text: string): string =>
-  encodeURIComponent(text).replace(/%([0-9A-F]{2})|[^%]/g, (match, pair: string | undefined) => pair?.toLowerCase() ?? match.charCodeAt(0).toString(16).padStart(2, "0"));
+  encodeURIComponent(text).replace(
+    /%([0-9A-F]{2})|[^%]/g,
+    (match, pair: string | undefined) => pair?.toLowerCase() ?? match.charCodeAt(0).toString(16).padStart(2, "0"),
+  );
 
 /** The text whose UTF-8 bytes are these hexadecimal digits; undefined when they are no UTF-8 text. */
 function textOfHex(digits: string): string | undefined {
   try {
-    return decodeURIComponent(digits.replace(/../g, pair => `%${pair}`));
+    return decodeURIComponent(digits.replace(/../g, (pair) => `%${pair}`));
   } catch {
     return undefined;
   }
@@ -405,7 +414,12 @@ function printedPathOf(stdout: string): string | undefined {
 }
 
 /** Herdr's `exec` result as a run's answer. */
-const ran = (result: ExecResult): HelperRun => ({ kind: "ran", code: result.code, stdout: result.stdout, stderr: result.stderr });
+const ran = (result: ExecResult): HelperRun => ({
+  kind: "ran",
+  code: result.code,
+  stdout: result.stdout,
+  stderr: result.stderr,
+});
 const failed = (message: string): HelperRun => ({ kind: "failed", message });
 const unsupported: HelperRun = { kind: "unsupported", message: UNSUPPORTED_MESSAGE };
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -429,13 +443,16 @@ async function readManifest(host: HelperHost): Promise<Hashes | undefined> {
 
 /** The own property `key` of a parsed JSON value that is an object; undefined for anything else. */
 function member(value: unknown, key: string): unknown {
-  return typeof value === "object" && value !== null && Object.hasOwn(value, key) ? (value as Record<string, unknown>)[key] : undefined;
+  return typeof value === "object" && value !== null && Object.hasOwn(value, key)
+    ? (value as Record<string, unknown>)[key]
+    : undefined;
 }
 
 /** The listed targets' hashes of a parsed manifest; undefined when it is for another version or lists no binaries. */
 function hashesOf(manifest: unknown): Hashes | undefined {
   const binaries = member(manifest, "binaries");
-  if (member(manifest, "version") !== HELPER_VERSION || typeof binaries !== "object" || binaries === null) return undefined;
+  if (member(manifest, "version") !== HELPER_VERSION || typeof binaries !== "object" || binaries === null)
+    return undefined;
   const hashes: Hashes = {};
   for (const target of TARGET_NAMES) {
     const sha256 = member(member(binaries, target), "sha256");
@@ -451,7 +468,9 @@ function hashesOf(manifest: unknown): Hashes | undefined {
 function inBinaries(host: HelperHost, ...parts: string[]): string {
   const home = host.appHome();
   const onWindows = WINDOWS_DRIVE_PATH.test(home);
-  return [home.replace(onWindows ? /[\\/]+$/ : /\/+$/, ""), "helpers", "reader-helper", HELPER_VERSION, ...parts].join(onWindows ? "\\" : "/");
+  return [home.replace(onWindows ? /[\\/]+$/ : /\/+$/, ""), "helpers", "reader-helper", HELPER_VERSION, ...parts].join(
+    onWindows ? "\\" : "/",
+  );
 }
 
 /** Where the installer put the binary of one target. */
@@ -486,14 +505,15 @@ async function probeMachine(exec: Exec, on: string | null): Promise<Machine> {
   let unameDidNotStart: { reason: unknown } | undefined;
   try {
     const answer = await exec("uname", SYSTEM_QUESTION, options);
-    if (answer.code === 0 && !WINDOWS_SHELL.test(answer.stdout.trim())) return { system: "unix", target: targetOfUname(answer.stdout) };
+    if (answer.code === 0 && !WINDOWS_SHELL.test(answer.stdout.trim()))
+      return { system: "unix", target: targetOfUname(answer.stdout) };
   } catch (error) {
     unameDidNotStart = { reason: error };
   }
   try {
     const answer = await exec(POWERSHELL, [...POWERSHELL_OPTIONS, WINDOWS_PROBE_SCRIPT], options);
     return answer.code === 0 ? windowsMachineOf(answer.stdout) : UNKNOWN_MACHINE;
-  } catch (error) {
+  } catch {
     if (unameDidNotStart !== undefined) throw unameDidNotStart.reason;
     return UNKNOWN_MACHINE;
   }
@@ -644,11 +664,14 @@ class RemoteHelperRunner implements HelperRunner {
   /** Runs the binary the earlier check found, without checking it again; undefined when it has gone. */
   private async runChecked(machine: Machine, args: string[], timeout: number): Promise<HelperRun | undefined> {
     if (machine.system === "windows") return this.runInstalled(args, timeout);
-    const folders = TARGETS.map(entry => {
+    const folders = TARGETS.map((entry) => {
       const sha256 = this.state.hashes?.[entry.target];
       return sha256 === undefined ? "" : `${HELPER_VERSION}-${sha256.slice(0, 16)}`;
     });
-    const result = await this.host.exec("sh", ["-c", RUN_SCRIPT, "reader-helper", ...folders, ...args], { on: this.machine, timeout });
+    const result = await this.host.exec("sh", ["-c", RUN_SCRIPT, "reader-helper", ...folders, ...args], {
+      on: this.machine,
+      timeout,
+    });
     if (result.code === 126 || result.code === 127) return undefined;
     return this.answerOf(result);
   }
@@ -685,10 +708,18 @@ class RemoteHelperRunner implements HelperRunner {
    * that finds no copy checks once more when an install finished since it began, since that install may have put the
    * copy there, and waits for an install still under way; only then does it send.
    */
-  private async checkAndRun(system: MachineSystem, hashes: Hashes, args: string[], timeout: number): Promise<HelperRun> {
+  private async checkAndRun(
+    system: MachineSystem,
+    hashes: Hashes,
+    args: string[],
+    timeout: number,
+  ): Promise<HelperRun> {
     const state = this.state;
     const finishedBefore = state.installsFinished;
-    const checked = system === "windows" ? await this.checkOnWindows(hashes, args, timeout) : await this.checkOnUnix(hashes, args, timeout);
+    const checked =
+      system === "windows"
+        ? await this.checkOnWindows(hashes, args, timeout)
+        : await this.checkOnUnix(hashes, args, timeout);
     if (checked.kind !== "missing") return checked;
     if (state.installFailure !== undefined) return failed(state.installFailure);
     if (state.installing !== undefined) {
@@ -706,11 +737,15 @@ class RemoteHelperRunner implements HelperRunner {
 
   /** One `sh` exec that checks the copy and runs it; missing when there is no copy to run, with the target the machine named. */
   private async checkOnUnix(hashes: Hashes, args: string[], timeout: number): Promise<HelperRun | Missing> {
-    const given = TARGETS.map(entry => hashes[entry.target] ?? "");
-    const result = await this.host.exec("sh", ["-c", CHECK_AND_RUN_SCRIPT, "reader-helper", HELPER_VERSION, ...given, ...args], {
-      on: this.machine,
-      timeout,
-    });
+    const given = TARGETS.map((entry) => hashes[entry.target] ?? "");
+    const result = await this.host.exec(
+      "sh",
+      ["-c", CHECK_AND_RUN_SCRIPT, "reader-helper", HELPER_VERSION, ...given, ...args],
+      {
+        on: this.machine,
+        timeout,
+      },
+    );
     if (result.code === NOT_INSTALLED) return { kind: "missing", target: result.stdout.trim() };
     this.state.checked = result.code !== NO_BINARY;
     return this.answerOf(result);
@@ -720,29 +755,45 @@ class RemoteHelperRunner implements HelperRunner {
   private async checkOnWindows(hashes: Hashes, args: string[], timeout: number): Promise<HelperRun | Missing> {
     const sha256 = hashes[WINDOWS_TARGET];
     if (sha256 === undefined) return this.refuseNoBinary();
-    const result = await this.host.exec(POWERSHELL, powershellArguments(WINDOWS_CHECK_SCRIPT, [HELPER_VERSION, sha256]), {
-      on: this.machine,
-      timeout: timeout + INSTALL_ALLOWANCE_MS,
-    });
+    const result = await this.host.exec(
+      POWERSHELL,
+      powershellArguments(WINDOWS_CHECK_SCRIPT, [HELPER_VERSION, sha256]),
+      {
+        on: this.machine,
+        timeout: timeout + INSTALL_ALLOWANCE_MS,
+      },
+    );
     if (result.code === NOT_INSTALLED) return { kind: "missing", target: WINDOWS_TARGET };
-    if (result.code !== 0) return failed(`checking the reader helper on ${this.machine} exited with code ${result.code}: ${result.stderr.trim()}`);
+    if (result.code !== 0)
+      return failed(
+        `checking the reader helper on ${this.machine} exited with code ${result.code}: ${result.stderr.trim()}`,
+      );
     const binary = printedPathOf(result.stdout);
     if (binary === undefined) return failed(`the check on ${this.machine} did not say where the reader helper is`);
     return this.startBinary(binary, args, timeout);
   }
 
   /** Sends the binary of the machine's target, then installs and runs it. */
-  private async sendAndRun(system: MachineSystem, hashes: Hashes, target: string, args: string[], timeout: number): Promise<HelperRun> {
+  private async sendAndRun(
+    system: MachineSystem,
+    hashes: Hashes,
+    target: string,
+    args: string[],
+    timeout: number,
+  ): Promise<HelperRun> {
     try {
-      const known = TARGET_NAMES.find(candidate => candidate === target);
+      const known = TARGET_NAMES.find((candidate) => candidate === target);
       const sha256 = known === undefined ? undefined : hashes[known];
-      if (known === undefined || sha256 === undefined) return failed(`the machine answered with a target this plugin does not know: ${target}`);
+      if (known === undefined || sha256 === undefined)
+        return failed(`the machine answered with a target this plugin does not know: ${target}`);
       if (!REMOTE_TERMINAL.test(this.terminal) || !this.terminal.startsWith(`${this.machine}/`)) {
         return failed(`cannot send the reader helper: ${this.terminal} is not a terminal of ${this.machine}`);
       }
       const landed = await this.send(binaryPath(this.host, known), system);
       if (typeof landed !== "string") return landed;
-      return system === "windows" ? await this.installOnWindows(landed, sha256, args, timeout) : await this.installOnUnix(landed, sha256, args, timeout);
+      return system === "windows"
+        ? await this.installOnWindows(landed, sha256, args, timeout)
+        : await this.installOnUnix(landed, sha256, args, timeout);
     } catch (error) {
       return failed(reasonOf(error));
     }
@@ -750,10 +801,14 @@ class RemoteHelperRunner implements HelperRunner {
 
   /** One `sh` exec that installs the landed file and runs it. */
   private async installOnUnix(landed: string, sha256: string, args: string[], timeout: number): Promise<HelperRun> {
-    const result = await this.host.exec("sh", ["-c", INSTALL_SCRIPT, "reader-helper", landed, sha256, HELPER_VERSION, ...args], {
-      on: this.machine,
-      timeout: timeout + INSTALL_ALLOWANCE_MS,
-    });
+    const result = await this.host.exec(
+      "sh",
+      ["-c", INSTALL_SCRIPT, "reader-helper", landed, sha256, HELPER_VERSION, ...args],
+      {
+        on: this.machine,
+        timeout: timeout + INSTALL_ALLOWANCE_MS,
+      },
+    );
     const refused = this.refusalOfInstall(result, sha256);
     if (refused !== undefined) return refused;
     this.state.checked = true;
@@ -762,13 +817,20 @@ class RemoteHelperRunner implements HelperRunner {
 
   /** A PowerShell exec that installs the landed file, then the exec that runs it. */
   private async installOnWindows(landed: string, sha256: string, args: string[], timeout: number): Promise<HelperRun> {
-    const result = await this.host.exec(POWERSHELL, powershellArguments(WINDOWS_INSTALL_SCRIPT, [landed, sha256, HELPER_VERSION]), {
-      on: this.machine,
-      timeout: timeout + INSTALL_ALLOWANCE_MS,
-    });
+    const result = await this.host.exec(
+      POWERSHELL,
+      powershellArguments(WINDOWS_INSTALL_SCRIPT, [landed, sha256, HELPER_VERSION]),
+      {
+        on: this.machine,
+        timeout: timeout + INSTALL_ALLOWANCE_MS,
+      },
+    );
     const refused = this.refusalOfInstall(result, sha256);
     if (refused !== undefined) return refused;
-    if (result.code !== 0) return failed(`installing the reader helper on ${this.machine} exited with code ${result.code}: ${result.stderr.trim()}`);
+    if (result.code !== 0)
+      return failed(
+        `installing the reader helper on ${this.machine} exited with code ${result.code}: ${result.stderr.trim()}`,
+      );
     const binary = printedPathOf(result.stdout);
     if (binary === undefined) return failed(`the install on ${this.machine} did not say where the reader helper is`);
     return this.startBinary(binary, args, timeout);
@@ -793,7 +855,8 @@ class RemoteHelperRunner implements HelperRunner {
   /** Sends one file beside the terminal with `hc put`; the path it landed at on the machine, or the failure. */
   private async send(file: string, system: MachineSystem): Promise<string | HelperRun> {
     const result = await this.host.hc(["put", "--json", this.terminal, file]);
-    if (result.code !== 0) return failed(`hc put could not send the reader helper to ${this.machine}: ${result.stderr.trim()}`);
+    if (result.code !== 0)
+      return failed(`hc put could not send the reader helper to ${this.machine}: ${result.stderr.trim()}`);
     const landed = landedPath(result.stdout, system);
     return landed ?? failed(`hc put did not say where the reader helper landed on ${this.machine}`);
   }

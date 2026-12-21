@@ -34,8 +34,14 @@ const UNSUPPORTED = "can't read conversations on this machine";
 const NOT_INSTALLED = "the reader helper is not installed; run the installer";
 const LANDED = "/var/tmp/hc-put/reader-helper";
 
-const manifestText = (version = HELPER_VERSION, shas: Record<string, string> = { ...SHAS, [WINDOWS_X64]: WINDOWS_SHA }) =>
-  JSON.stringify({ version, binaries: Object.fromEntries(Object.entries(shas).map(([target, sha256]) => [target, { sha256, size: 1000 }])) });
+const manifestText = (
+  version = HELPER_VERSION,
+  shas: Record<string, string> = { ...SHAS, [WINDOWS_X64]: WINDOWS_SHA },
+) =>
+  JSON.stringify({
+    version,
+    binaries: Object.fromEntries(Object.entries(shas).map(([target, sha256]) => [target, { sha256, size: 1000 }])),
+  });
 
 const ok = (stdout = "", stderr = ""): ExecResult => ({ code: 0, stdout, stderr });
 const exited = (code: number, stdout = "", stderr = ""): ExecResult => ({ code, stdout, stderr });
@@ -44,10 +50,10 @@ const putJson = (path = LANDED): ExecResult => ok(JSON.stringify({ path, bytes: 
 type Fake = { host: HelperHost; execs: Call[]; probes: Call[]; hcs: string[][]; reads: string[] };
 
 /** The calls that ask a machine for its system and CPU: `uname`, and the PowerShell that answers where `uname` is missing. */
-const isProbe = (call: Call) => call.command === "uname" || call.args.some(arg => arg.includes("RuntimeInformation"));
+const isProbe = (call: Call) => call.command === "uname" || call.args.some((arg) => arg.includes("RuntimeInformation"));
 
 /** A machine that answers `uname` as a Linux x86_64 machine does. */
-const linuxProbe: Responder = call => (call.command === "uname" ? ok("Linux x86_64\n") : exited(1));
+const linuxProbe: Responder = (call) => (call.command === "uname" ? ok("Linux x86_64\n") : exited(1));
 
 /**
  * A host whose exec and hc answer through the given responders and record what was asked. The probe calls are answered
@@ -71,12 +77,12 @@ function fakeHost(options: {
       fake.execs.push(call);
       return options.exec(call);
     },
-    hc: async args => {
+    hc: async (args) => {
       fake.hcs.push(args);
       return (options.hc ?? (() => putJson()))(args);
     },
     appHome: () => options.appHome ?? APP_HOME,
-    readTextFile: async path => {
+    readTextFile: async (path) => {
       fake.reads.push(path);
       return options.manifest === undefined ? manifestText() : options.manifest;
     },
@@ -88,7 +94,8 @@ const local: HelperTarget = { terminal: "t7", machine: null, local: true };
 const remote: HelperTarget = { terminal: "box/t7", machine: "box", local: false };
 const OPTIONS = { timeout: 5000 };
 
-const isCheck = (call: Call) => call.args.some(arg => Object.values(SHAS).includes(arg)) && !call.args.includes(LANDED);
+const isCheck = (call: Call) =>
+  call.args.some((arg) => Object.values(SHAS).includes(arg)) && !call.args.includes(LANDED);
 const isInstall = (call: Call) => call.args.includes(LANDED);
 
 /**
@@ -97,7 +104,7 @@ const isInstall = (call: Call) => call.args.includes(LANDED);
  */
 function machine(target = LINUX_X64): Responder {
   let installed = false;
-  return call => {
+  return (call) => {
     if (isInstall(call)) {
       installed = true;
       return ok(`ran-after-install:${call.args.at(-1)}`);
@@ -137,11 +144,11 @@ describe("running the helper on this computer", () => {
     assert.equal(ranStdout(answer), "helper-output");
     assert.deepEqual(fake.reads, [`${BINARIES}/manifest.json`]);
     assert.deepEqual(
-      fake.probes.map(call => [call.command, call.args]),
+      fake.probes.map((call) => [call.command, call.args]),
       [["uname", ["-s", "-m"]]],
     );
     assert.deepEqual(
-      fake.execs.map(call => [call.command, call.args]),
+      fake.execs.map((call) => [call.command, call.args]),
       [[`${BINARIES}/${LINUX_X64}/reader-helper`, ["follow", "--tick", "50"]]],
     );
     assert.equal(fake.execs[0]?.timeout, 5000);
@@ -179,9 +186,12 @@ describe("running the helper on this computer", () => {
 
   it("runs on this computer, with no machine named, for a core that shares this computer's files", async () => {
     const fake = fakeHost({ exec: helperOutput });
-    await createHelperRunner(fake.host, { terminal: "base-digital/t3", machine: "base-digital", local: true }).run(["x"], OPTIONS);
+    await createHelperRunner(fake.host, { terminal: "base-digital/t3", machine: "base-digital", local: true }).run(
+      ["x"],
+      OPTIONS,
+    );
     assert.deepEqual(
-      [...fake.probes, ...fake.execs].map(call => call.on),
+      [...fake.probes, ...fake.execs].map((call) => call.on),
       [undefined, undefined],
     );
     assert.deepEqual(fake.hcs, []);
@@ -226,7 +236,10 @@ describe("running the helper on this computer", () => {
   });
 
   it("answers unsupported for a target the manifest lacks, and runs nothing", async () => {
-    const fake = fakeHost({ manifest: manifestText(HELPER_VERSION, { [MAC_ARM]: SHAS[MAC_ARM] as string }), exec: helperOutput });
+    const fake = fakeHost({
+      manifest: manifestText(HELPER_VERSION, { [MAC_ARM]: SHAS[MAC_ARM] as string }),
+      exec: helperOutput,
+    });
     const answer = await createHelperRunner(fake.host, local).run(["bind"], OPTIONS);
     assert.deepEqual(answer, { kind: "unsupported", message: UNSUPPORTED });
     assert.deepEqual(fake.execs, []);
@@ -277,7 +290,7 @@ describe("running the helper on another machine that holds it", () => {
     assert.equal(fake.execs.length, 2);
     const [first, second] = fake.execs;
     assert.notEqual(second?.args[1], first?.args[1]);
-    assert.ok(!second?.args.some(arg => Object.values(SHAS).includes(arg)));
+    assert.ok(!second?.args.some((arg) => Object.values(SHAS).includes(arg)));
     assert.deepEqual(second?.args.slice(-1), ["usage"]);
     assert.equal(second?.on, "box");
     assert.equal(fake.reads.length, 1);
@@ -287,7 +300,7 @@ describe("running the helper on another machine that holds it", () => {
     for (const gone of [126, 127]) {
       let installed = true;
       const fake = fakeHost({
-        exec: call => {
+        exec: (call) => {
           if (isInstall(call)) {
             installed = true;
             return ok("reinstalled");
@@ -302,7 +315,10 @@ describe("running the helper on another machine that holds it", () => {
       installed = false;
       assert.equal(ranStdout(await runner.run(["c"], OPTIONS)), "reinstalled", `exit ${gone}`);
       assert.equal(fake.hcs.length, 1);
-      assert.deepEqual(fake.execs.map(call => (isInstall(call) ? "install" : isCheck(call) ? "check" : "plain")), ["check", "plain", "plain", "check", "install"]);
+      assert.deepEqual(
+        fake.execs.map((call) => (isInstall(call) ? "install" : isCheck(call) ? "check" : "plain")),
+        ["check", "plain", "plain", "check", "install"],
+      );
     }
   });
 
@@ -346,7 +362,10 @@ describe("sending the helper to another machine", () => {
 
   it("refuses a landed file whose hash differs, naming the expected sha256, and does not run the helper", async () => {
     const fake = fakeHost({
-      exec: call => (isInstall(call) ? exited(96, "", `the helper sent here has sha256 ${"e".repeat(64)}, not ${SHAS[LINUX_X64]}`) : exited(97, LINUX_X64)),
+      exec: (call) =>
+        isInstall(call)
+          ? exited(96, "", `the helper sent here has sha256 ${"e".repeat(64)}, not ${SHAS[LINUX_X64]}`)
+          : exited(97, LINUX_X64),
     });
     const answer = await createHelperRunner(fake.host, remote).run(["bind"], OPTIONS);
     const message = failedMessage(answer);
@@ -357,7 +376,7 @@ describe("sending the helper to another machine", () => {
   it("sends again on the next run after a refused install", async () => {
     let attempts = 0;
     const fake = fakeHost({
-      exec: call => {
+      exec: (call) => {
         if (isInstall(call)) return ++attempts === 1 ? exited(96, "", "mismatch") : ok("installed");
         return exited(97, LINUX_X64);
       },
@@ -377,7 +396,16 @@ describe("sending the helper to another machine", () => {
   });
 
   it("fails without an install when hc put does not say where the file landed", async () => {
-    for (const stdout of ["", "not json", "[]", "{}", JSON.stringify({ path: "" }), JSON.stringify({ path: 7 }), JSON.stringify({ path: "relative/file" }), JSON.stringify({ path: "-rf" })]) {
+    for (const stdout of [
+      "",
+      "not json",
+      "[]",
+      "{}",
+      JSON.stringify({ path: "" }),
+      JSON.stringify({ path: 7 }),
+      JSON.stringify({ path: "relative/file" }),
+      JSON.stringify({ path: "-rf" }),
+    ]) {
       const fake = fakeHost({ exec: () => exited(97, LINUX_X64), hc: () => ok(stdout) });
       const answer = await createHelperRunner(fake.host, remote).run(["bind"], OPTIONS);
       assert.match(failedMessage(answer), /hc put/, stdout);
@@ -396,7 +424,9 @@ describe("sending the helper to another machine", () => {
   });
 
   it("fails with the install's own message when the install fails for another reason", async () => {
-    const fake = fakeHost({ exec: call => (isInstall(call) ? exited(99, "", "refusing /x: it is a symlink") : exited(97, LINUX_X64)) });
+    const fake = fakeHost({
+      exec: (call) => (isInstall(call) ? exited(99, "", "refusing /x: it is a symlink") : exited(97, LINUX_X64)),
+    });
     assert.match(failedMessage(await createHelperRunner(fake.host, remote).run([], OPTIONS)), /it is a symlink/);
   });
 
@@ -425,7 +455,7 @@ describe("sending the helper to another machine", () => {
   it("sends to each machine once, and uses a machine's checked copy for its other terminals", async () => {
     const machines = new Map<string, Responder>();
     const fake = fakeHost({
-      exec: call => {
+      exec: (call) => {
         const name = call.on ?? "";
         if (!machines.has(name)) machines.set(name, machine());
         return (machines.get(name) as Responder)(call);
@@ -437,7 +467,7 @@ describe("sending the helper to another machine", () => {
       runners.runnerFor({ terminal: "box/t1", machine: "box", local: false }).run([], OPTIONS),
       runners.runnerFor({ terminal: "far/t1", machine: "far", local: false }).run([], OPTIONS),
     ]);
-    assert.deepEqual(fake.hcs.map(args => args[2]).sort(), ["box/t1", "far/t1"]);
+    assert.deepEqual(fake.hcs.map((args) => args[2]).sort(), ["box/t1", "far/t1"]);
     const later = fake.execs.length;
     await runners.runnerFor({ terminal: "box/t9", machine: "box", local: false }).run(["x"], OPTIONS);
     assert.equal(fake.execs.length, later + 1);
@@ -456,12 +486,12 @@ describe("sending the helper to another machine", () => {
   it("checks again instead of sending when another run's send finished after this run's check began", async () => {
     let first = true;
     let release = () => {};
-    const gate = new Promise<void>(resolve => {
+    const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
     const behind = machine();
     const fake = fakeHost({
-      exec: async call => {
+      exec: async (call) => {
         if (first) {
           first = false;
           await gate;
@@ -480,7 +510,10 @@ describe("sending the helper to another machine", () => {
   });
 
   it("remembers an install that cannot succeed here and answers it again without sending", async () => {
-    const fake = fakeHost({ exec: call => (isInstall(call) ? exited(99, "", "refusing /home/u/.cache: it is a symlink") : exited(97, LINUX_X64)) });
+    const fake = fakeHost({
+      exec: (call) =>
+        isInstall(call) ? exited(99, "", "refusing /home/u/.cache: it is a symlink") : exited(97, LINUX_X64),
+    });
     const runners = createHelperRunners(fake.host);
     const answers = [];
     for (const terminal of ["box/t1", "box/t2", "box/t1"]) {
@@ -495,7 +528,10 @@ describe("sending the helper to another machine", () => {
 
   it("keeps trying other machines after one machine's install failed for good", async () => {
     const far = machine();
-    const fake = fakeHost({ exec: call => (call.on === "box" ? (isInstall(call) ? exited(99, "", "no sha256 tool") : exited(97, LINUX_X64)) : far(call)) });
+    const fake = fakeHost({
+      exec: (call) =>
+        call.on === "box" ? (isInstall(call) ? exited(99, "", "no sha256 tool") : exited(97, LINUX_X64)) : far(call),
+    });
     const runners = createHelperRunners(fake.host);
     await runners.runnerFor({ terminal: "box/t1", machine: "box", local: false }).run([], OPTIONS);
     const other = await runners.runnerFor({ terminal: "far/t1", machine: "far", local: false }).run([], OPTIONS);
@@ -506,7 +542,7 @@ describe("sending the helper to another machine", () => {
   it("answers failed, not ran, for an install interrupted by a signal, and tries again on the next run", async () => {
     let attempts = 0;
     const fake = fakeHost({
-      exec: call => {
+      exec: (call) => {
         if (isInstall(call)) return ++attempts === 1 ? exited(95) : ok("installed");
         return exited(97, LINUX_X64);
       },
@@ -519,7 +555,10 @@ describe("sending the helper to another machine", () => {
 
   it("lets a run that waited for a failed send try its own", async () => {
     let puts = 0;
-    const fake = fakeHost({ exec: machine(), hc: async () => (await Promise.resolve(), ++puts === 1 ? exited(1, "", "flaky") : putJson()) });
+    const fake = fakeHost({
+      exec: machine(),
+      hc: async () => (await Promise.resolve(), ++puts === 1 ? exited(1, "", "flaky") : putJson()),
+    });
     const runner = createHelperRunner(fake.host, remote);
     const [one, two] = await Promise.all([runner.run(["a"], OPTIONS), runner.run(["b"], OPTIONS)]);
     assert.deepEqual([one.kind, two.kind], ["failed", "ran"]);
@@ -539,17 +578,30 @@ describe("a machine with no binary, and hostile input", () => {
 
   it("passes an empty hash for a target the manifest lacks, so the machine answers that it has no binary", async () => {
     const { [LINUX_ARM]: _lacking, ...others } = SHAS;
-    const fake = fakeHost({ manifest: manifestText(HELPER_VERSION, others as Record<string, string>), exec: () => exited(98) });
+    const fake = fakeHost({
+      manifest: manifestText(HELPER_VERSION, others as Record<string, string>),
+      exec: () => exited(98),
+    });
     const answer = await createHelperRunner(fake.host, remote).run(["bind"], OPTIONS);
     assert.equal(answer.kind, "unsupported");
     const hashes = fake.execs[0]?.args.slice(4, 8);
     assert.equal(hashes?.length, 4);
-    assert.equal(hashes?.filter(hash => hash === "").length, 1);
-    assert.deepEqual(new Set(hashes?.filter(hash => hash !== "")), new Set(Object.values(others)));
+    assert.equal(hashes?.filter((hash) => hash === "").length, 1);
+    assert.deepEqual(new Set(hashes?.filter((hash) => hash !== "")), new Set(Object.values(others)));
   });
 
   it("hands every arg to the binary unchanged and keeps the script text the same constant for every call", async () => {
-    const hostile = ["x; rm -rf ~", "$(touch /tmp/pwned)", "line one\nline two", "--flag=-x", "-", "a b  c", "`id`", "'quoted'", ""];
+    const hostile = [
+      "x; rm -rf ~",
+      "$(touch /tmp/pwned)",
+      "line one\nline two",
+      "--flag=-x",
+      "-",
+      "a b  c",
+      "`id`",
+      "'quoted'",
+      "",
+    ];
     const scripts = { check: new Set<string>(), plain: new Set<string>(), install: new Set<string>() };
     for (const args of [hostile, ["zq-argument-9"], []]) {
       const fake = fakeHost({ exec: machine() });
@@ -563,8 +615,8 @@ describe("a machine with no binary, and hostile input", () => {
       scripts.check.add(check?.args[1] ?? "");
       scripts.install.add(install?.args[1] ?? "");
       scripts.plain.add(plain?.args[1] ?? "");
-      for (const arg of args.filter(arg => arg.length > 2)) {
-        assert.ok(![check, install, plain].some(call => call?.args[1]?.includes(arg)), arg);
+      for (const arg of args.filter((arg) => arg.length > 2)) {
+        assert.ok(![check, install, plain].some((call) => call?.args[1]?.includes(arg)), arg);
       }
     }
     assert.equal(scripts.check.size, 1);
@@ -580,7 +632,18 @@ describe("a machine with no binary, and hostile input", () => {
   });
 
   it("refuses a terminal id that is not machine/id before any hc put", async () => {
-    const terminals = ["t7", "other/t7", "box/", "box/../x", "box/-x", "box/a b", "box/t7/extra", "box/t7;ls", "", "/t7"];
+    const terminals = [
+      "t7",
+      "other/t7",
+      "box/",
+      "box/../x",
+      "box/-x",
+      "box/a b",
+      "box/t7/extra",
+      "box/t7;ls",
+      "",
+      "/t7",
+    ];
     for (const terminal of terminals) {
       const fake = fakeHost({ exec: () => exited(97, LINUX_X64) });
       const answer = await createHelperRunner(fake.host, { terminal, machine: "box", local: false }).run([], OPTIONS);
@@ -592,7 +655,10 @@ describe("a machine with no binary, and hostile input", () => {
 
   it("refuses a remote target that names no machine", async () => {
     const fake = fakeHost({ exec: () => ok() });
-    const answer = await createHelperRunner(fake.host, { terminal: "t7", machine: null, local: false }).run([], OPTIONS);
+    const answer = await createHelperRunner(fake.host, { terminal: "t7", machine: null, local: false }).run(
+      [],
+      OPTIONS,
+    );
     assert.equal(answer.kind, "failed");
     assert.deepEqual(fake.execs, []);
   });
@@ -608,7 +674,7 @@ const POWERSHELL_OPTIONS = ["-NoProfile", "-NonInteractive", "-NoLogo", "-Comman
 /** The machine whose `uname` cannot start and whose PowerShell answers the probe as given. */
 const windowsProbe =
   (answer = "Windows_NT X64"): Responder =>
-  call => {
+  (call) => {
     if (call.command === "uname") throw new Error("spawn uname ENOENT");
     return ok(answer);
   };
@@ -626,14 +692,15 @@ const isPowerShell = (call: Call) => call.command === "powershell.exe";
 const isWindowsInstall = (call: Call) => call.args.includes(WINDOWS_INSTALL_SCRIPT);
 
 /** The values after the script of a PowerShell call. */
-const valuesOf = (call: Call | undefined) => (call?.args.slice(POWERSHELL_OPTIONS.length + 1) ?? []).map(decodedArgument);
+const valuesOf = (call: Call | undefined) =>
+  (call?.args.slice(POWERSHELL_OPTIONS.length + 1) ?? []).map(decodedArgument);
 
 /**
  * A Windows machine whose install folder starts empty: its check says "not installed" until an install has run, then
  * prints where the binary is; anything else it is asked to start is the helper itself.
  */
 function windowsMachine(installed = false): Responder {
-  return call => {
+  return (call) => {
     if (!isPowerShell(call)) return ok(`ran:${call.args.join(" ")}`);
     if (isWindowsInstall(call)) {
       installed = true;
@@ -652,11 +719,11 @@ describe("running the helper on a Windows computer", () => {
     assert.equal(ranStdout(answer), "helper-output");
     assert.deepEqual(fake.reads, [`${WINDOWS_BINARIES}\\manifest.json`]);
     assert.deepEqual(
-      fake.probes.map(call => call.command),
+      fake.probes.map((call) => call.command),
       ["uname", "powershell.exe"],
     );
     assert.deepEqual(
-      fake.execs.map(call => [call.command, call.args, call.on, call.timeout]),
+      fake.execs.map((call) => [call.command, call.args, call.on, call.timeout]),
       [[WINDOWS_EXE, ["bind", "4294967295"], undefined, 5000]],
     );
     assert.deepEqual(fake.hcs, []);
@@ -668,7 +735,7 @@ describe("running the helper on a Windows computer", () => {
     await runner.run(["a"], OPTIONS);
     await runner.run(["b"], OPTIONS);
     assert.deepEqual(
-      [...fake.probes, ...fake.execs].map(call => call.command),
+      [...fake.probes, ...fake.execs].map((call) => call.command),
       ["uname", "powershell.exe", WINDOWS_EXE, WINDOWS_EXE],
     );
     assert.equal(fake.probes.length, 2);
@@ -696,7 +763,7 @@ describe("running the helper on a Windows computer", () => {
     for (const unameCall of unameCalls) {
       const fake = fakeHost({
         ...options,
-        probe: call => (call.command === "uname" ? unameCall : ok("Windows_NT X64")),
+        probe: (call) => (call.command === "uname" ? unameCall : ok("Windows_NT X64")),
         exec: () => ok("helper-output"),
       });
       const answer = await createHelperRunner(fake.host, local).run([], OPTIONS);
@@ -708,20 +775,31 @@ describe("running the helper on a Windows computer", () => {
   it("says the machine has no binary for an ARM64 Windows machine, or an answer it does not know, and runs nothing", async () => {
     for (const answer of ["Windows_NT Arm64", "Windows_NT X86", "Windows_NT", "garbage", "", "Windows_NT X64 extra"]) {
       const fake = fakeHost({ ...options, probe: windowsProbe(answer), exec: () => ok("x") });
-      assert.deepEqual(await createHelperRunner(fake.host, local).run(["bind"], OPTIONS), { kind: "unsupported", message: UNSUPPORTED }, answer);
+      assert.deepEqual(
+        await createHelperRunner(fake.host, local).run(["bind"], OPTIONS),
+        { kind: "unsupported", message: UNSUPPORTED },
+        answer,
+      );
       assert.deepEqual(fake.execs, [], answer);
     }
   });
 
   it("says the machine has no binary when PowerShell starts and fails", async () => {
-    const fake = fakeHost({ ...options, probe: call => (call.command === "uname" ? exited(127) : exited(1, "", "denied")), exec: () => ok("x") });
-    assert.deepEqual(await createHelperRunner(fake.host, local).run(["bind"], OPTIONS), { kind: "unsupported", message: UNSUPPORTED });
+    const fake = fakeHost({
+      ...options,
+      probe: (call) => (call.command === "uname" ? exited(127) : exited(1, "", "denied")),
+      exec: () => ok("x"),
+    });
+    assert.deepEqual(await createHelperRunner(fake.host, local).run(["bind"], OPTIONS), {
+      kind: "unsupported",
+      message: UNSUPPORTED,
+    });
   });
 
   it("fails with the reason, and probes again on the next run, when neither uname nor PowerShell can start", async () => {
     const fake = fakeHost({
       ...options,
-      probe: call => {
+      probe: (call) => {
         throw new Error(call.command === "uname" ? "spawn uname ENOENT" : "spawn powershell.exe ENOENT");
       },
       exec: () => ok("x"),
@@ -734,12 +812,24 @@ describe("running the helper on a Windows computer", () => {
 
   it("answers unsupported when the manifest lists no Windows binary", async () => {
     const fake = fakeHost({ ...options, manifest: manifestText(HELPER_VERSION, SHAS), exec: () => ok("x") });
-    assert.deepEqual(await createHelperRunner(fake.host, local).run([], OPTIONS), { kind: "unsupported", message: UNSUPPORTED });
+    assert.deepEqual(await createHelperRunner(fake.host, local).run([], OPTIONS), {
+      kind: "unsupported",
+      message: UNSUPPORTED,
+    });
     assert.deepEqual(fake.execs, []);
   });
 
   it("hands every arg to the helper as its own argument", async () => {
-    const hostile = ["x; rm -rf ~", "$(touch pwned)", "line one\nline two", "--flag=-x", "a b", "'quoted'", "`id`", "C:\\Users\\a b\\it's"];
+    const hostile = [
+      "x; rm -rf ~",
+      "$(touch pwned)",
+      "line one\nline two",
+      "--flag=-x",
+      "a b",
+      "'quoted'",
+      "`id`",
+      "C:\\Users\\a b\\it's",
+    ];
     const fake = fakeHost({ ...options, exec: () => ok("done") });
     await createHelperRunner(fake.host, local).run(hostile, OPTIONS);
     assert.deepEqual(fake.execs[0]?.args, hostile);
@@ -748,7 +838,10 @@ describe("running the helper on a Windows computer", () => {
   it("tells a Unix system from a Windows one, and says nothing for a machine it could not reach", async () => {
     const unix = createHelperRunner(fakeHost({ exec: () => ok("x") }).host, local);
     const windows = createHelperRunner(fakeHost({ ...options, exec: () => ok("x") }).host, local);
-    const arm = createHelperRunner(fakeHost({ ...options, probe: windowsProbe("Windows_NT Arm64"), exec: () => ok("x") }).host, local);
+    const arm = createHelperRunner(
+      fakeHost({ ...options, probe: windowsProbe("Windows_NT Arm64"), exec: () => ok("x") }).host,
+      local,
+    );
     const unreachable = createHelperRunner(
       fakeHost({
         ...options,
@@ -774,13 +867,16 @@ describe("running the helper on another machine that is a Windows computer", () 
     const answer = await createHelperRunner(fake.host, remote).run(["follow", "t7"], OPTIONS);
     assert.equal(ranStdout(answer), "ran:follow t7");
     assert.deepEqual(
-      fake.execs.map(call => [call.command, call.on]),
+      fake.execs.map((call) => [call.command, call.on]),
       [
         ["powershell.exe", "box"],
         [WINDOWS_INSTALLED, "box"],
       ],
     );
-    assert.deepEqual(fake.probes.map(call => call.on), ["box", "box"]);
+    assert.deepEqual(
+      fake.probes.map((call) => call.on),
+      ["box", "box"],
+    );
     assert.deepEqual(fake.execs[1]?.args, ["follow", "t7"]);
     assert.equal(fake.execs[1]?.timeout, 5000);
     assert.deepEqual(fake.hcs, []);
@@ -802,7 +898,7 @@ describe("running the helper on another machine that is a Windows computer", () 
     const checking = windowsMachine(true);
     const fake = fakeHost({
       ...windows,
-      exec: call => {
+      exec: (call) => {
         if (gone && call.command === WINDOWS_INSTALLED) {
           gone = false;
           throw new Error("spawn ENOENT");
@@ -816,19 +912,24 @@ describe("running the helper on another machine that is a Windows computer", () 
     gone = true;
     assert.equal(ranStdout(await runner.run(["c"], OPTIONS)), "ran:c");
     assert.deepEqual(
-      fake.execs.map(call => (isPowerShell(call) ? "check" : `run:${call.args.join(" ")}`)),
+      fake.execs.map((call) => (isPowerShell(call) ? "check" : `run:${call.args.join(" ")}`)),
       ["check", "run:a", "run:b", "run:c", "check", "run:c"],
     );
     assert.equal(fake.probes.length, 2);
   });
 
   it("checks again and starts the helper once more when the start says the program was not found", async () => {
-    for (const message of ["spawn C:\\x\\reader-helper.exe ENOENT", "program not found", "No such file or directory (os error 2)", "The system cannot find the file specified. (os error 2)"]) {
+    for (const message of [
+      "spawn C:\\x\\reader-helper.exe ENOENT",
+      "program not found",
+      "No such file or directory (os error 2)",
+      "The system cannot find the file specified. (os error 2)",
+    ]) {
       let startsFailing = false;
       const checking = windowsMachine(true);
       const fake = fakeHost({
         ...windows,
-        exec: call => {
+        exec: (call) => {
           if (startsFailing && call.command === WINDOWS_INSTALLED) {
             startsFailing = false;
             throw new Error(message);
@@ -841,7 +942,7 @@ describe("running the helper on another machine that is a Windows computer", () 
       startsFailing = true;
       assert.equal(ranStdout(await runner.run(["b"], OPTIONS)), "ran:b", message);
       assert.deepEqual(
-        fake.execs.map(call => (isPowerShell(call) ? "check" : `run:${call.args.join(" ")}`)),
+        fake.execs.map((call) => (isPowerShell(call) ? "check" : `run:${call.args.join(" ")}`)),
         ["check", "run:a", "run:b", "check", "run:b"],
         message,
       );
@@ -854,7 +955,7 @@ describe("running the helper on another machine that is a Windows computer", () 
       let rejecting = false;
       const fake = fakeHost({
         ...windows,
-        exec: call => {
+        exec: (call) => {
           if (rejecting && call.command === WINDOWS_INSTALLED) throw new Error(message);
           return checking(call);
         },
@@ -864,7 +965,7 @@ describe("running the helper on another machine that is a Windows computer", () 
       rejecting = true;
       assert.equal(failedMessage(await runner.run(["b"], OPTIONS)), message);
       assert.deepEqual(
-        fake.execs.map(call => (isPowerShell(call) ? "check" : `run:${call.args.join(" ")}`)),
+        fake.execs.map((call) => (isPowerShell(call) ? "check" : `run:${call.args.join(" ")}`)),
         ["check", "run:a", "run:b"],
         message,
       );
@@ -878,13 +979,13 @@ describe("running the helper on another machine that is a Windows computer", () 
     const checking = windowsMachine(true);
     const fake = fakeHost({
       ...windows,
-      exec: call => {
+      exec: (call) => {
         if (call.command === WINDOWS_INSTALLED) throw new Error("the exec timed out");
         return checking(call);
       },
     });
     assert.equal(failedMessage(await createHelperRunner(fake.host, remote).run(["a"], OPTIONS)), "the exec timed out");
-    assert.equal(fake.execs.filter(call => call.command === WINDOWS_INSTALLED).length, 1);
+    assert.equal(fake.execs.filter((call) => call.command === WINDOWS_INSTALLED).length, 1);
   });
 
   it("sends the Windows binary with hc put once, installs it in one exec, then runs it in another", async () => {
@@ -897,7 +998,7 @@ describe("running the helper on another machine that is a Windows computer", () 
     assert.deepEqual(valuesOf(install), [WINDOWS_LANDED, WINDOWS_SHA, HELPER_VERSION]);
     assert.ok((install?.timeout ?? 0) > OPTIONS.timeout);
     assert.deepEqual(
-      fake.execs.map(call => (isPowerShell(call) ? (isWindowsInstall(call) ? "install" : "check") : "run")),
+      fake.execs.map((call) => (isPowerShell(call) ? (isWindowsInstall(call) ? "install" : "check") : "run")),
       ["check", "install", "run"],
     );
     assert.equal(ranStdout(await runner.run(["usage"], OPTIONS)), "ran:usage");
@@ -938,7 +1039,16 @@ describe("running the helper on another machine that is a Windows computer", () 
   });
 
   it("refuses a landed path that is no absolute Windows path, before any install", async () => {
-    const landedPaths = ["/var/tmp/hc-put/reader-helper", "reader-helper.exe", "C:reader-helper.exe", "\\\\server\\share\\x.exe", "\\Users\\x.exe", "-rf", "C:\\a\\\nb.exe", ""];
+    const landedPaths = [
+      "/var/tmp/hc-put/reader-helper",
+      "reader-helper.exe",
+      "C:reader-helper.exe",
+      "\\\\server\\share\\x.exe",
+      "\\Users\\x.exe",
+      "-rf",
+      "C:\\a\\\nb.exe",
+      "",
+    ];
     for (const landed of landedPaths) {
       const fake = fakeHost({ ...windows, exec: windowsMachine(), hc: () => putJson(landed) });
       const answer = await createHelperRunner(fake.host, remote).run([], OPTIONS);
@@ -951,12 +1061,15 @@ describe("running the helper on another machine that is a Windows computer", () 
     const fake = fakeHost({
       ...windows,
       hc: () => putJson(WINDOWS_LANDED),
-      exec: call => (isWindowsInstall(call) ? exited(96, "", `the helper sent here has sha256 ${"e".repeat(64)}, not ${WINDOWS_SHA}`) : exited(97)),
+      exec: (call) =>
+        isWindowsInstall(call)
+          ? exited(96, "", `the helper sent here has sha256 ${"e".repeat(64)}, not ${WINDOWS_SHA}`)
+          : exited(97),
     });
     const message = failedMessage(await createHelperRunner(fake.host, remote).run(["bind"], OPTIONS));
     assert.ok(message.includes(WINDOWS_SHA) && message.includes("box"), message);
     assert.deepEqual(
-      fake.execs.map(call => isWindowsInstall(call)),
+      fake.execs.map((call) => isWindowsInstall(call)),
       [false, true],
     );
   });
@@ -967,7 +1080,7 @@ describe("running the helper on another machine that is a Windows computer", () 
     const fake = fakeHost({
       ...windows,
       hc: () => putJson(WINDOWS_LANDED),
-      exec: call => (isWindowsInstall(call) && ++attempts === 1 ? exited(96, "", "mismatch") : installing(call)),
+      exec: (call) => (isWindowsInstall(call) && ++attempts === 1 ? exited(96, "", "mismatch") : installing(call)),
     });
     const runner = createHelperRunner(fake.host, remote);
     assert.equal((await runner.run([], OPTIONS)).kind, "failed");
@@ -979,7 +1092,8 @@ describe("running the helper on another machine that is a Windows computer", () 
     const fake = fakeHost({
       ...windows,
       hc: () => putJson(WINDOWS_LANDED),
-      exec: call => (isWindowsInstall(call) ? exited(99, "", "refusing C:\\Users\\me\\AppData\\Local: it is a link") : exited(97)),
+      exec: (call) =>
+        isWindowsInstall(call) ? exited(99, "", "refusing C:\\Users\\me\\AppData\\Local: it is a link") : exited(97),
     });
     const runner = createHelperRunner(fake.host, remote);
     const answers = [await runner.run([], OPTIONS), await runner.run([], OPTIONS)];
@@ -989,20 +1103,29 @@ describe("running the helper on another machine that is a Windows computer", () 
   });
 
   it("fails with the reason when the installed path the machine printed is no absolute Windows path", async () => {
-    for (const printed of ["", "not hex", printedPath("relative\\reader-helper.exe"), printedPath("/usr/bin/reader-helper")]) {
+    for (const printed of [
+      "",
+      "not hex",
+      printedPath("relative\\reader-helper.exe"),
+      printedPath("/usr/bin/reader-helper"),
+    ]) {
       const fake = fakeHost({
         ...windows,
         hc: () => putJson(WINDOWS_LANDED),
-        exec: call => (isPowerShell(call) ? (isWindowsInstall(call) ? ok(printed) : exited(97)) : ok("ran")),
+        exec: (call) => (isPowerShell(call) ? (isWindowsInstall(call) ? ok(printed) : exited(97)) : ok("ran")),
       });
       const answer = await createHelperRunner(fake.host, remote).run([], OPTIONS);
       assert.match(failedMessage(answer), /did not say where/, printed);
-      assert.equal(fake.execs.filter(call => !isPowerShell(call)).length, 0, printed);
+      assert.equal(fake.execs.filter((call) => !isPowerShell(call)).length, 0, printed);
     }
   });
 
   it("sends at most once when two runs start together on one machine", async () => {
-    const fake = fakeHost({ ...windows, exec: windowsMachine(), hc: async () => (await Promise.resolve(), putJson(WINDOWS_LANDED)) });
+    const fake = fakeHost({
+      ...windows,
+      exec: windowsMachine(),
+      hc: async () => (await Promise.resolve(), putJson(WINDOWS_LANDED)),
+    });
     const runner = createHelperRunner(fake.host, remote);
     const [one, two] = await Promise.all([runner.run(["a"], OPTIONS), runner.run(["b"], OPTIONS)]);
     assert.equal(fake.hcs.length, 1);
@@ -1013,13 +1136,19 @@ describe("running the helper on another machine that is a Windows computer", () 
 
   it("answers unsupported, sends nothing and starts nothing, for an ARM64 Windows machine", async () => {
     const fake = fakeHost({ ...windows, probe: windowsProbe("Windows_NT Arm64"), exec: windowsMachine() });
-    assert.deepEqual(await createHelperRunner(fake.host, remote).run(["bind"], OPTIONS), { kind: "unsupported", message: UNSUPPORTED });
+    assert.deepEqual(await createHelperRunner(fake.host, remote).run(["bind"], OPTIONS), {
+      kind: "unsupported",
+      message: UNSUPPORTED,
+    });
     assert.deepEqual([fake.execs, fake.hcs], [[], []]);
   });
 
   it("answers unsupported for a machine whose Unix probe names a system with no binary, without asking PowerShell", async () => {
     const fake = fakeHost({ probe: () => ok("FreeBSD amd64\n"), exec: () => ok("x") });
-    assert.deepEqual(await createHelperRunner(fake.host, remote).run(["bind"], OPTIONS), { kind: "unsupported", message: UNSUPPORTED });
+    assert.deepEqual(await createHelperRunner(fake.host, remote).run(["bind"], OPTIONS), {
+      kind: "unsupported",
+      message: UNSUPPORTED,
+    });
     assert.deepEqual([fake.probes.length, fake.execs.length], [1, 0]);
   });
 
@@ -1038,11 +1167,24 @@ describe("where hc put says a file landed", () => {
   const answerOf = (path: unknown) => JSON.stringify({ path, bytes: 4096 });
 
   it("is the absolute path of its answer", () => {
-    assert.equal(landedPath(JSON.stringify({ path: "/var/tmp/hc-put/photo.png", bytes: 4096 })), "/var/tmp/hc-put/photo.png");
+    assert.equal(
+      landedPath(JSON.stringify({ path: "/var/tmp/hc-put/photo.png", bytes: 4096 })),
+      "/var/tmp/hc-put/photo.png",
+    );
   });
 
   it("is undefined for an answer that names no absolute path", () => {
-    for (const stdout of ["", "not json", "[]", "null", "{}", JSON.stringify({ path: "" }), JSON.stringify({ path: 7 }), JSON.stringify({ path: "relative/file" }), JSON.stringify({ path: "-rf" })]) {
+    for (const stdout of [
+      "",
+      "not json",
+      "[]",
+      "null",
+      "{}",
+      JSON.stringify({ path: "" }),
+      JSON.stringify({ path: 7 }),
+      JSON.stringify({ path: "relative/file" }),
+      JSON.stringify({ path: "-rf" }),
+    ]) {
       assert.equal(landedPath(stdout), undefined, stdout);
     }
   });
@@ -1055,7 +1197,17 @@ describe("where hc put says a file landed", () => {
   });
 
   it("is undefined, for a Windows machine, unless the path starts at a drive's root", () => {
-    for (const path of ["x.exe", "C:x.exe", "\\\\server\\share\\x.exe", "\\Users\\x.exe", "-rf", "/var/tmp/x", "C:\\a\\\nb", "C:\\a\\\u0007b", ""]) {
+    for (const path of [
+      "x.exe",
+      "C:x.exe",
+      "\\\\server\\share\\x.exe",
+      "\\Users\\x.exe",
+      "-rf",
+      "/var/tmp/x",
+      "C:\\a\\\nb",
+      "C:\\a\\\u0007b",
+      "",
+    ]) {
       assert.equal(landedPath(answerOf(path), "windows"), undefined, path);
     }
   });
@@ -1067,4 +1219,3 @@ describe("where hc put says a file landed", () => {
     assert.equal(landedPath(answerOf("/var/tmp/hc-put/x.png"), "windows"), undefined);
   });
 });
-

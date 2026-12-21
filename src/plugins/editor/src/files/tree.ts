@@ -12,7 +12,13 @@ export const TOTAL = 5000;
  * otherwise a new pane opens right of the focused pane. Focus on a layout terminal block has no model pane to split, so the file opens in a new tab.
  * A file on another machine never matches a claim, which carries no machine.
  */
-export function openTarget({ panes, claims, focused, path, on }: {
+export function openTarget({
+  panes,
+  claims,
+  focused,
+  path,
+  on,
+}: {
   panes: readonly { pane: string; mod?: string; tab: string }[];
   claims: TreeClaims;
   focused: { tab: string; pane: string | null };
@@ -21,7 +27,7 @@ export function openTarget({ panes, claims, focused, path, on }: {
 }): OpenTarget {
   if (focused.pane === null) return { kind: "tab" };
   if (!on) {
-    const shown = panes.find(p => p.mod === "editor" && p.tab === focused.tab && claims[p.pane]?.path === path);
+    const shown = panes.find((p) => p.mod === "editor" && p.tab === focused.tab && claims[p.pane]?.path === path);
     if (shown) return { kind: "focus", pane: shown.pane };
   }
   return { kind: "split", pane: focused.pane };
@@ -31,16 +37,24 @@ export function openTarget({ panes, claims, focused, path, on }: {
  * The folder and machine the tree shows. A terminal pane gives its own folder; a layout terminal block on another machine gives that machine;
  * a mod pane (an editor) leaves the tree where it was, falling back to the active space's folder only when nothing was shown yet.
  */
-export function treeLocation({ pane, focused, space, previous }: {
+export function treeLocation({
+  pane,
+  focused,
+  space,
+  previous,
+}: {
   pane: { pane: string; mod?: string; cwd: string | null } | undefined;
   focused: { pane: string | null; terminal: string | null; cwd: string | null } | null;
   space: { folder: string | null; machine: string | null } | undefined;
   previous: Location | undefined;
 }): Location {
   if (pane?.mod !== undefined && previous) return previous;
-  const on = focused?.pane === null
-    ? (focused.terminal?.includes("/") ? (focused.terminal.split("/")[0] ?? null) : null)
-    : space?.machine ?? null;
+  const on =
+    focused?.pane === null
+      ? focused.terminal?.includes("/")
+        ? (focused.terminal.split("/")[0] ?? null)
+        : null
+      : (space?.machine ?? null);
   return { cwd: pane?.cwd || focused?.cwd || space?.folder || undefined, on };
 }
 
@@ -50,7 +64,8 @@ export function gitMarks(top: string, status: string): Record<string, string> {
   const root = top.trim();
   for (const entry of status.split("\0").filter(Boolean).slice(0, TOTAL)) {
     const xy = entry.slice(0, 2);
-    marks[`${root}/${entry.slice(3)}`] = xy === "??" || xy.includes("A") ? "A" : xy.includes("U") ? "U" : xy.includes("D") ? "D" : "M";
+    marks[`${root}/${entry.slice(3)}`] =
+      xy === "??" || xy.includes("A") ? "A" : xy.includes("U") ? "U" : xy.includes("D") ? "D" : "M";
   }
   return marks;
 }

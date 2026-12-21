@@ -2,12 +2,28 @@ import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { appendFile, copyFile, mkdir, mkdtemp, readFile, rename, rm, stat, truncate, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  stat,
+  truncate,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { helperTargetDir } from "./helper-target-dir.ts";
-import { createTranscriptFollower, type FollowerOptions, type FollowLine, type TranscriptFollower } from "../../src/follow/follow.ts";
+import {
+  createTranscriptFollower,
+  type FollowerOptions,
+  type FollowLine,
+  type TranscriptFollower,
+} from "../../src/follow/follow.ts";
 import { createHelperRunners, type HelperHost, type HelperTarget } from "../../src/helper/runner.ts";
 import { HELPER_VERSION } from "../../src/helper/version.ts";
 import type { Exec } from "../../src/reader/read.ts";
@@ -42,18 +58,23 @@ const reason = skipReason();
 
 /** A local `exec` that runs the program with an argument array and answers its status, whatever it is. */
 const exec: Exec = (command, args = [], options = {}) =>
-  new Promise(done => {
-    execFile(command, args, { timeout: options.timeout, maxBuffer: 64 << 20, encoding: "utf8" }, (error, stdout, stderr) => {
-      done({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, stdout, stderr });
-    });
+  new Promise((done) => {
+    execFile(
+      command,
+      args,
+      { timeout: options.timeout, maxBuffer: 64 << 20, encoding: "utf8" },
+      (error, stdout, stderr) => {
+        done({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, stdout, stderr });
+      },
+    );
   });
 
-const pause = (milliseconds: number): Promise<void> => new Promise(done => setTimeout(done, milliseconds));
+const pause = (milliseconds: number): Promise<void> => new Promise((done) => setTimeout(done, milliseconds));
 
 /** Whether a promise has settled, without waiting for it. */
 function tracked<T>(promise: Promise<T>): { settled: () => boolean; result: Promise<T> } {
   let done = false;
-  const result = promise.then(value => {
+  const result = promise.then((value) => {
     done = true;
     return value;
   });
@@ -63,12 +84,17 @@ function tracked<T>(promise: Promise<T>): { settled: () => boolean; result: Prom
 /** A conversation line; every third holds a raw tab between its JSON tokens, and every other one multibyte text. */
 const conversationLine = (n: number): string => {
   const spoken = n % 2 === 1 ? "ação ✓ 日本 🙂" : "plain";
-  const json = JSON.stringify({ type: "assistant", uuid: `u${n}`, n, message: { role: "assistant", content: [{ type: "text", text: `answer ${n} ${spoken} ${"x".repeat(60)}` }] } });
+  const json = JSON.stringify({
+    type: "assistant",
+    uuid: `u${n}`,
+    n,
+    message: { role: "assistant", content: [{ type: "text", text: `answer ${n} ${spoken} ${"x".repeat(60)}` }] },
+  });
   return n % 3 === 0 ? json.replace('"type":"assistant",', '"type":"assistant",\t') : json;
 };
 
 const linesOf = (count: number): string[] => Array.from({ length: count }, (_, n) => conversationLine(n));
-const asFile = (lines: string[]): string => lines.map(line => `${line}\n`).join("");
+const asFile = (lines: string[]): string => lines.map((line) => `${line}\n`).join("");
 const numberOf = (line: FollowLine): number => (JSON.parse(line.text) as { n: number }).n;
 
 describe("the follower against the real helper", { skip: reason }, () => {
@@ -82,22 +108,31 @@ describe("the follower against the real helper", { skip: reason }, () => {
       scratch = await mkdtemp(join(tmpdir(), "follow-real-"));
       appHome = join(scratch, "app-home");
       const targetDir = helperTargetDir(CRATE);
-      const build = spawnSync("cargo", ["build", "--release", "--locked", "--manifest-path", join(CRATE, "Cargo.toml"), "--target-dir", targetDir], {
-        encoding: "utf8",
-        timeout: BUILD_TIMEOUT_MS - 10_000,
-      });
+      const build = spawnSync(
+        "cargo",
+        ["build", "--release", "--locked", "--manifest-path", join(CRATE, "Cargo.toml"), "--target-dir", targetDir],
+        {
+          encoding: "utf8",
+          timeout: BUILD_TIMEOUT_MS - 10_000,
+        },
+      );
       assert.equal(build.status, 0, `cargo build failed:\n${build.stderr}`);
       const target = targetOfThisComputer() ?? "";
       const installed = join(appHome, "helpers", "reader-helper", HELPER_VERSION);
       await mkdir(join(installed, target), { recursive: true });
       await copyFile(join(targetDir, "release", "reader-helper"), join(installed, target, "reader-helper"));
-      const sha256 = createHash("sha256").update(await readFile(join(installed, target, "reader-helper"))).digest("hex");
-      await writeFile(join(installed, "manifest.json"), JSON.stringify({ version: HELPER_VERSION, binaries: { [target]: { sha256 } } }));
+      const sha256 = createHash("sha256")
+        .update(await readFile(join(installed, target, "reader-helper")))
+        .digest("hex");
+      await writeFile(
+        join(installed, "manifest.json"),
+        JSON.stringify({ version: HELPER_VERSION, binaries: { [target]: { sha256 } } }),
+      );
       const host: HelperHost = {
         exec,
         hc: async () => ({ code: 1, stdout: "", stderr: "no hc here" }),
         appHome: () => appHome,
-        readTextFile: async path => readFile(path, "utf8").catch(() => null),
+        readTextFile: async (path) => readFile(path, "utf8").catch(() => null),
       };
       runners = createHelperRunners(host);
     },
@@ -118,7 +153,8 @@ describe("the follower against the real helper", { skip: reason }, () => {
     return path;
   }
 
-  const followerOf = (path: string, options: FollowerOptions = OPTIONS): TranscriptFollower => createTranscriptFollower(runners, LOCAL, path, options);
+  const followerOf = (path: string, options: FollowerOptions = OPTIONS): TranscriptFollower =>
+    createTranscriptFollower(runners, LOCAL, path, options);
 
   /** The first call of a follower: opened, and the lines it showed. */
   async function opened(follower: TranscriptFollower): Promise<FollowLine[]> {
@@ -190,7 +226,10 @@ describe("the follower against the real helper", { skip: reason }, () => {
     const imageLine = JSON.stringify({
       type: "user",
       uuid: "image-line",
-      message: { role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: picture } }] },
+      message: {
+        role: "user",
+        content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: picture } }],
+      },
     });
     const waiting = tracked(follower.next());
     await pause(100);
@@ -200,7 +239,8 @@ describe("the follower against the real helper", { skip: reason }, () => {
     assert.equal(answer.kind, "lines");
     const [line] = answer.kind === "lines" ? answer.lines : [];
     assert.ok(line !== undefined && !line.text.includes(picture.slice(0, 100)), "the image bytes arrived");
-    const reference = (JSON.parse(line?.text ?? "{}") as { message: { content: { image: Record<string, unknown> }[] } }).message.content[0]?.image;
+    const reference = (JSON.parse(line?.text ?? "{}") as { message: { content: { image: Record<string, unknown> }[] } })
+      .message.content[0]?.image;
     assert.equal(reference?.media_type, "image/png");
     assert.equal(reference?.bytes, 6000);
     assert.equal(reference?.line, lineStart);
@@ -239,7 +279,7 @@ describe("the follower against the real helper", { skip: reason }, () => {
     const waiting = tracked(follower.next());
     await pause(150);
     const replacement = `${path}.replacement`;
-    await writeFile(replacement, asFile([100, 101, 102].map(n => conversationLine(n))));
+    await writeFile(replacement, asFile([100, 101, 102].map((n) => conversationLine(n))));
     await rename(replacement, path);
     const answer = await waiting.result;
     assert.equal(answer.kind, "lines");
@@ -253,12 +293,15 @@ describe("the follower against the real helper", { skip: reason }, () => {
     const follower = followerOf(path);
     await opened(follower);
     const replacement = `${path}.replacement`;
-    await writeFile(replacement, asFile([100, 101, 102, 103, 104, 105, 106, 107].map(n => conversationLine(n))));
+    await writeFile(replacement, asFile([100, 101, 102, 103, 104, 105, 106, 107].map((n) => conversationLine(n))));
     await rename(replacement, path);
     const answer = await follower.next();
     assert.equal(answer.kind, "lines");
     assert.equal(answer.kind === "lines" && answer.reset, true);
-    assert.deepEqual(answer.kind === "lines" ? answer.lines.map(numberOf) : answer, [100, 101, 102, 103, 104, 105, 106, 107]);
+    assert.deepEqual(
+      answer.kind === "lines" ? answer.lines.map(numberOf) : answer,
+      [100, 101, 102, 103, 104, 105, 106, 107],
+    );
     follower.close();
   });
 
@@ -274,7 +317,10 @@ describe("the follower against the real helper", { skip: reason }, () => {
       assert.ok(answer.lines.length > 0);
       everything = [...answer.lines, ...everything];
     }
-    assert.deepEqual(everything.map(numberOf), Array.from({ length: 300 }, (_, n) => n));
+    assert.deepEqual(
+      everything.map(numberOf),
+      Array.from({ length: 300 }, (_, n) => n),
+    );
     assert.equal(everything[0]?.start, 0);
     await assertWholeLinesOf(path, everything);
     assert.deepEqual(await follower.earlier(), { kind: "beginning" });

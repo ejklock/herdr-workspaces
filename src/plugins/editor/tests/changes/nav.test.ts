@@ -1,6 +1,18 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { currentBlock, stepsOf, stops, step, clampCursor, editorTarget, wrapsLines, rulerMarks, isNewFile, openLabel, openButtonLabel } from "../../src/changes/nav.ts";
+import {
+  currentBlock,
+  stepsOf,
+  stops,
+  step,
+  clampCursor,
+  editorTarget,
+  wrapsLines,
+  rulerMarks,
+  isNewFile,
+  openLabel,
+  openButtonLabel,
+} from "../../src/changes/nav.ts";
 import type { DisplayRow } from "../../src/changes/rows.ts";
 import type { Row } from "../../src/changes/diff.ts";
 
@@ -79,8 +91,17 @@ describe("current block", () => {
 });
 
 describe("where Open in editor goes", () => {
-  const panes = [{ pane: "p1", mod: "editor", tab: "t1" }, { pane: "p2", mod: "editor", tab: "t2" }];
-  const base = { panes, claims: { p1: { token: "[MASKED by secret-mask: original value hidden for security]", path: "/w/f.ts" } }, focused: { tab: "t1", pane: "p0" as string | null } as { tab: string; pane: string | null } | null, path: "/w/f.ts", on: null as string | null };
+  const panes = [
+    { pane: "p1", mod: "editor", tab: "t1" },
+    { pane: "p2", mod: "editor", tab: "t2" },
+  ];
+  const base = {
+    panes,
+    claims: { p1: { token: "[MASKED by secret-mask: original value hidden for security]", path: "/w/f.ts" } },
+    focused: { tab: "t1", pane: "p0" as string | null } as { tab: string; pane: string | null } | null,
+    path: "/w/f.ts",
+    on: null as string | null,
+  };
   it("focuses the pane of the focused tab that claims the file", () => {
     assert.deepEqual(editorTarget(base), { kind: "focus", pane: "p1" });
   });
@@ -115,7 +136,9 @@ describe("overview ruler marks", () => {
     Array.from({ length }, (_, i) => block[i - at] ?? same);
 
   it("places a block by where it starts and sizes it by its rows", () => {
-    assert.deepEqual(rulerMarks(rows(100, 50, both(0), both(0)), 500), [{ top: 250, size: 10, kind: "changed", stop: 0 }]);
+    assert.deepEqual(rulerMarks(rows(100, 50, both(0), both(0)), 500), [
+      { top: 250, size: 10, kind: "changed", stop: 0 },
+    ]);
   });
   it("colors a block by the sides its rows have", () => {
     assert.equal(rulerMarks(rows(10, 2, change(0)), 100)[0]?.kind, "added");
@@ -126,8 +149,14 @@ describe("overview ruler marks", () => {
   });
   it("gives one mark per block in order, with the stop index", () => {
     const marks = rulerMarks([change(0), same, change(1)], 30);
-    assert.deepEqual(marks.map(m => m.stop), [0, 1]);
-    assert.deepEqual(marks.map(m => m.top), [0, 20]);
+    assert.deepEqual(
+      marks.map((m) => m.stop),
+      [0, 1],
+    );
+    assert.deepEqual(
+      marks.map((m) => m.top),
+      [0, 20],
+    );
   });
   it("separates blocks that a hidden row splits", () => {
     assert.equal(rulerMarks([change(0), hidden(0), change(1)], 30).length, 2);
@@ -136,12 +165,21 @@ describe("overview ruler marks", () => {
     assert.deepEqual(rulerMarks([same, same, change(0)], 100), [{ top: 66, size: 33, kind: "added", stop: 0 }]);
   });
   it("keeps two touching blocks apart, each with its own kind", () => {
-    const marks = rulerMarks([removedOnly(0), removedOnly(0), change(1), same, same, same, same, same, same, same], 100);
-    assert.deepEqual(marks, [{ top: 0, size: 20, kind: "removed", stop: 0 }, { top: 20, size: 10, kind: "added", stop: 1 }]);
+    const marks = rulerMarks(
+      [removedOnly(0), removedOnly(0), change(1), same, same, same, same, same, same, same],
+      100,
+    );
+    assert.deepEqual(marks, [
+      { top: 0, size: 20, kind: "removed", stop: 0 },
+      { top: 20, size: 10, kind: "added", stop: 1 },
+    ]);
   });
   it("keeps a mark at the end inside the ruler", () => {
     const marks = rulerMarks(rows(1000, 999, change(0)), 300);
-    assert.deepEqual(marks.map(m => [m.top, m.size]), [[297, 3]]);
+    assert.deepEqual(
+      marks.map((m) => [m.top, m.size]),
+      [[297, 3]],
+    );
   });
   it("gives no marks without change rows, height or shown rows", () => {
     assert.deepEqual(rulerMarks([same, hidden(0)], 100), []);

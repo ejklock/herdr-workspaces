@@ -77,7 +77,7 @@ export class EditorDocument {
   /** The text this call wrote, or undefined when nothing was written (no edits, a save already running, a failure, a conflict). */
   async save(text: string): Promise<string | undefined> {
     if (this.status.kind !== "editable" || this.saving || this.conflict) return undefined;
-    return this.guarded(async generation => {
+    return this.guarded(async (generation) => {
       if (text !== this.snapshot) return this.write(await this.format(text), this.snapshot, generation);
       const disk = await this.readDisk();
       if (generation === this.generation && disk !== undefined && disk !== this.snapshot) this.conflict = { disk };
@@ -89,7 +89,7 @@ export class EditorDocument {
   async overwrite(text: string): Promise<string | undefined> {
     const conflict = this.conflict;
     if (this.status.kind !== "editable" || this.saving || !conflict) return undefined;
-    return this.guarded(async generation => this.write(await this.format(text), conflict.disk, generation));
+    return this.guarded(async (generation) => this.write(await this.format(text), conflict.disk, generation));
   }
 
   /** Whether another program may be given this file: an editable file, or a local one that is read-only and so has nothing to save. */
@@ -102,7 +102,10 @@ export class EditorDocument {
    * `shown` is the text the pane should now show when the save wrote a different one (formatted) and the pane was not edited meanwhile;
    * `current` reads the pane's text after the save.
    */
-  async handOff(text: string, current: () => string = () => text): Promise<{ open: boolean; shown: string | undefined }> {
+  async handOff(
+    text: string,
+    current: () => string = () => text,
+  ): Promise<{ open: boolean; shown: string | undefined }> {
     const closed = { open: false, shown: undefined };
     if (!this.canHandOff()) return closed;
     if (this.status.kind === "readonly") return { open: true, shown: undefined };
@@ -118,7 +121,11 @@ export class EditorDocument {
     this.saving = true;
     this.failure = undefined;
     this.notice = undefined;
-    try { return await work(generation); } finally { if (generation === this.generation) this.saving = false; }
+    try {
+      return await work(generation);
+    } finally {
+      if (generation === this.generation) this.saving = false;
+    }
   }
 
   /** The text to write: formatted when the project has a formatter and it succeeds, otherwise exactly as typed with a notice saying why. */
@@ -171,7 +178,11 @@ export class EditorDocument {
   private async classify(): Promise<Opened> {
     const resolved = await this.resolve();
     const target = resolved ?? this.path;
-    const unavailable = (message: string): Opened => ({ status: { kind: "unavailable", message }, snapshot: "", target });
+    const unavailable = (message: string): Opened => ({
+      status: { kind: "unavailable", message },
+      snapshot: "",
+      target,
+    });
     let text: string | null;
     try {
       text = await this.host.readTextFile(target, { on: this.on });

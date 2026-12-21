@@ -6,20 +6,74 @@ import type { AgentRequest, RequestOption } from "../../src/port/request.ts";
 // The request card's own state (which option is highlighted, which are ticked) and what a key or a click on it answers.
 // The requests are written as an adapter reads them; the card never looks at the agent.
 
-const option = (label: string, ticked: boolean | undefined = undefined): RequestOption => ({ label, description: undefined, ticked, chosen: false });
-const tabs = [{ label: "Tests", answered: false }, { label: "Branch", answered: false }];
+const option = (label: string, ticked: boolean | undefined = undefined): RequestOption => ({
+  label,
+  description: undefined,
+  ticked,
+  chosen: false,
+});
+const tabs = [
+  { label: "Tests", answered: false },
+  { label: "Branch", answered: false },
+];
 
-const several: AgentRequest = { kind: "question", tabs, tab: 0, text: "Which suites?", multiple: true, options: [option("Unit", false), option("Integration", true), option("End-to-end", false)], ownAnswer: false, ownOpen: false, cursor: 0, same: "several" };
-const one: AgentRequest = { kind: "question", tabs, tab: 1, text: "Where?", multiple: false, options: [option("New branch"), option("Main")], ownAnswer: true, ownOpen: false, cursor: 0, same: "one" };
+const several: AgentRequest = {
+  kind: "question",
+  tabs,
+  tab: 0,
+  text: "Which suites?",
+  multiple: true,
+  options: [option("Unit", false), option("Integration", true), option("End-to-end", false)],
+  ownAnswer: false,
+  ownOpen: false,
+  cursor: 0,
+  same: "several",
+};
+const one: AgentRequest = {
+  kind: "question",
+  tabs,
+  tab: 1,
+  text: "Where?",
+  multiple: false,
+  options: [option("New branch"), option("Main")],
+  ownAnswer: true,
+  ownOpen: false,
+  cursor: 0,
+  same: "one",
+};
 const firstOfOne: AgentRequest = { ...one, tab: 0, same: "first" };
-const permission: AgentRequest = { kind: "permission", title: "Bash command", detail: undefined, subject: ["rm -rf build"], question: "Proceed?", options: [option("Yes"), option("Always"), option("No")], cursor: 0, same: "permission" };
-const review: AgentRequest = { kind: "review", tabs, answers: [], options: [option("Submit answers"), option("Cancel")], cursor: 0, same: "review" };
+const permission: AgentRequest = {
+  kind: "permission",
+  title: "Bash command",
+  detail: undefined,
+  subject: ["rm -rf build"],
+  question: "Proceed?",
+  options: [option("Yes"), option("Always"), option("No")],
+  cursor: 0,
+  same: "permission",
+};
+const review: AgentRequest = {
+  kind: "review",
+  tabs,
+  answers: [],
+  options: [option("Submit answers"), option("Cancel")],
+  cursor: 0,
+  same: "review",
+};
 
 describe("choiceFor", () => {
   it("starts a new request on the option the agent highlights, with the ticks the agent shows", () => {
     assert.deepEqual(choiceFor(several, undefined), { same: "several", highlighted: 0, ticked: [1] });
-    assert.deepEqual(choiceFor({ ...permission, cursor: 2 }, undefined), { same: "permission", highlighted: 2, ticked: [] });
-    assert.deepEqual(choiceFor({ ...permission, cursor: undefined }, undefined), { same: "permission", highlighted: 0, ticked: [] });
+    assert.deepEqual(choiceFor({ ...permission, cursor: 2 }, undefined), {
+      same: "permission",
+      highlighted: 2,
+      ticked: [],
+    });
+    assert.deepEqual(choiceFor({ ...permission, cursor: undefined }, undefined), {
+      same: "permission",
+      highlighted: 0,
+      ticked: [],
+    });
   });
 
   it("keeps the person's highlight and ticks while the same request is read again", () => {
@@ -28,7 +82,11 @@ describe("choiceFor", () => {
   });
 
   it("starts over when another request is read", () => {
-    assert.deepEqual(choiceFor(permission, { same: "several", highlighted: 2, ticked: [0, 2] }), { same: "permission", highlighted: 0, ticked: [] });
+    assert.deepEqual(choiceFor(permission, { same: "several", highlighted: 2, ticked: [0, 2] }), {
+      same: "permission",
+      highlighted: 0,
+      ticked: [],
+    });
   });
 });
 
@@ -47,7 +105,10 @@ describe("pressCardKey", () => {
 
   it("answers a question of one option, a permission and the review with the digit or Enter on the highlight", () => {
     assert.deepEqual(pressCardKey(one, start(one), "2").answer, { kind: "choose", option: 1 });
-    assert.deepEqual(pressCardKey(permission, { ...start(permission), highlighted: 2 }, "enter").answer, { kind: "choose", option: 2 });
+    assert.deepEqual(pressCardKey(permission, { ...start(permission), highlighted: 2 }, "enter").answer, {
+      kind: "choose",
+      option: 2,
+    });
     assert.deepEqual(pressCardKey(review, start(review), "1").answer, { kind: "choose", option: 0 });
   });
 
@@ -84,7 +145,8 @@ describe("pressCardKey", () => {
   });
 
   it("dismisses any request with Esc", () => {
-    for (const request of [several, one, permission, review]) assert.deepEqual(pressCardKey(request, start(request), "escape").answer, { kind: "dismiss" });
+    for (const request of [several, one, permission, review])
+      assert.deepEqual(pressCardKey(request, start(request), "escape").answer, { kind: "dismiss" });
   });
 
   it("ignores Space where nothing is ticked", () => {
@@ -97,7 +159,10 @@ describe("pressCardKey", () => {
 describe("clickOption", () => {
   it("chooses on a question of one and a permission, ticks on a question of several", () => {
     assert.deepEqual(clickOption(one, choiceFor(one, undefined), 1).answer, { kind: "choose", option: 1 });
-    assert.deepEqual(clickOption(permission, choiceFor(permission, undefined), 2).answer, { kind: "choose", option: 2 });
+    assert.deepEqual(clickOption(permission, choiceFor(permission, undefined), 2).answer, {
+      kind: "choose",
+      option: 2,
+    });
     const press = clickOption(several, choiceFor(several, undefined), 2);
     assert.equal(press.answer, undefined);
     assert.deepEqual(press.choice, { same: "several", highlighted: 2, ticked: [1, 2] });

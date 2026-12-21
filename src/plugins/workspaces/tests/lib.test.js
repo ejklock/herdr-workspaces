@@ -1,6 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -108,14 +117,20 @@ test("store: malformed JSON gives an empty store and a reported error", () => {
 });
 
 test("store: a version other than 1 gives an empty store and a reported error", () => {
-  const { store, error } = parseStore(JSON.stringify({ version: 2, workspaces: [workspace("w1", "Acme")], assign: {} }));
+  const { store, error } = parseStore(
+    JSON.stringify({ version: 2, workspaces: [workspace("w1", "Acme")], assign: {} }),
+  );
   assert.deepEqual(store, storeOf([]));
   assert.match(error, /version/);
 });
 
 test("store: a workspace missing id or name is dropped and the rest is kept", () => {
   const text = JSON.stringify(
-    storeOf([{ name: "No id", icon: "layers", color: "accent" }, { id: "w2", icon: "layers", color: "accent" }, workspace("w3", "Kept")]),
+    storeOf([
+      { name: "No id", icon: "layers", color: "accent" },
+      { id: "w2", icon: "layers", color: "accent" },
+      workspace("w3", "Kept"),
+    ]),
   );
   assert.deepEqual(parseStore(text).store.workspaces, [workspace("w3", "Kept")]);
 });
@@ -240,7 +255,12 @@ const everySpace = [
 const idsOf = (list) => list.map((s) => s.id);
 
 test("visible spaces: a workspace lists every space of its core plus the other-machine spaces assigned to it", () => {
-  assert.deepEqual(idsOf(visibleSpaces(core, "base", everySpace)), ["base-digital/1", "base-digital/2", "abby-stg/1", "abby-stg/2"]);
+  assert.deepEqual(idsOf(visibleSpaces(core, "base", everySpace)), [
+    "base-digital/1",
+    "base-digital/2",
+    "abby-stg/1",
+    "abby-stg/2",
+  ]);
 });
 
 test("visible spaces: a workspace does not list a local space or another workspace's core space assigned to it", () => {
@@ -306,12 +326,42 @@ test("visible agents: a workspace with no machine keeps the agents of its assign
 
 // An agent whose pane turned into its chat: the terminal is parked behind the chat pane, so agents() leaves it out.
 const chatSpaces = [
-  { id: "s1", name: "acme-app", tabs: [{ id: "tab1", index: 1, name: "1" }, { id: "tab2", index: 2, name: "Coupons" }] },
+  {
+    id: "s1",
+    name: "acme-app",
+    tabs: [
+      { id: "tab1", index: 1, name: "1" },
+      { id: "tab2", index: 2, name: "Coupons" },
+    ],
+  },
   { id: "s2", name: "acme-docs", tabs: [{ id: "tab3", index: 1, name: "1" }] },
 ];
-const chatPane = { pane: "p9", terminal: null, mod: "chat-view", tab: "tab2", title: "chat-view", name: null, focused: true };
-const parkedTerminal = { address: "t5", status: "working", state: "live", title: "Coupon field", program: { name: "Claude Code" }, report: { app: "claude-code" } };
-const listedAgent = (address, space, tab, tabIndex) => ({ address, pane: `p-${address}`, space, space_name: space, tab, tab_index: tabIndex, status: "idle" });
+const chatPane = {
+  pane: "p9",
+  terminal: null,
+  mod: "chat-view",
+  tab: "tab2",
+  title: "chat-view",
+  name: null,
+  focused: true,
+};
+const parkedTerminal = {
+  address: "t5",
+  status: "working",
+  state: "live",
+  title: "Coupon field",
+  program: { name: "Claude Code" },
+  report: { app: "claude-code" },
+};
+const listedAgent = (address, space, tab, tabIndex) => ({
+  address,
+  pane: `p-${address}`,
+  space,
+  space_name: space,
+  tab,
+  tab_index: tabIndex,
+  status: "idle",
+});
 
 test("chat agents: an agent parked behind its chat pane is listed with its status, its space and the chat pane", () => {
   const [parked] = lib.withChatAgents([], [parkedTerminal], [chatPane], chatSpaces, [["p9", "t5"]]);
@@ -338,21 +388,31 @@ test("chat agents: an agent parked behind its chat pane is listed with its statu
 
 test("chat agents: an agent Herdr already lists is not listed twice", () => {
   const listed = [listedAgent("t5", "s1", "tab2", 2)];
-  assert.deepEqual(addressesOf(lib.withChatAgents(listed, [parkedTerminal], [chatPane], chatSpaces, [["p9", "t5"]])), ["t5"]);
+  assert.deepEqual(addressesOf(lib.withChatAgents(listed, [parkedTerminal], [chatPane], chatSpaces, [["p9", "t5"]])), [
+    "t5",
+  ]);
 });
 
 test("chat agents: a parked agent takes its place among its space's agents, by tab", () => {
   const listed = [listedAgent("a", "s1", "tab1", 1), listedAgent("b", "s2", "tab3", 1)];
-  assert.deepEqual(addressesOf(lib.withChatAgents(listed, [parkedTerminal], [chatPane], chatSpaces, [["p9", "t5"]])), ["a", "t5", "b"]);
+  assert.deepEqual(addressesOf(lib.withChatAgents(listed, [parkedTerminal], [chatPane], chatSpaces, [["p9", "t5"]])), [
+    "a",
+    "t5",
+    "b",
+  ]);
 });
 
 test("chat agents: nothing is added for a chat pane that is gone or is not a chat pane", () => {
   assert.deepEqual(lib.withChatAgents([], [parkedTerminal], [], chatSpaces, [["p9", "t5"]]), []);
-  assert.deepEqual(lib.withChatAgents([], [parkedTerminal], [{ ...chatPane, mod: "editor-diff" }], chatSpaces, [["p9", "t5"]]), []);
+  assert.deepEqual(
+    lib.withChatAgents([], [parkedTerminal], [{ ...chatPane, mod: "editor-diff" }], chatSpaces, [["p9", "t5"]]),
+    [],
+  );
 });
 
 test("chat agents: nothing is added for a terminal that reports no agent status, has ended or is not listed", () => {
-  const add = (terminal) => lib.withChatAgents([], terminal === undefined ? [] : [terminal], [chatPane], chatSpaces, [["p9", "t5"]]);
+  const add = (terminal) =>
+    lib.withChatAgents([], terminal === undefined ? [] : [terminal], [chatPane], chatSpaces, [["p9", "t5"]]);
   assert.deepEqual(add({ ...parkedTerminal, status: "unknown" }), []);
   assert.deepEqual(add({ ...parkedTerminal, status: null }), []);
   assert.deepEqual(add({ ...parkedTerminal, state: "exited" }), []);
@@ -387,7 +447,9 @@ test("sidebar machine headers: Default shows none", () => {
 });
 
 test("sidebar machine headers: a machine named by an inactive workspace is absent", () => {
-  assert.deepEqual(sidebarMachines(core, [space("planet-argon/1", "planet-argon"), space("abby-stg/1", "abby-stg")]), ["abby-stg"]);
+  assert.deepEqual(sidebarMachines(core, [space("planet-argon/1", "planet-argon"), space("abby-stg/1", "abby-stg")]), [
+    "abby-stg",
+  ]);
 });
 
 test("sidebar machine headers: the local core and the active workspace's core are never headers", () => {
@@ -455,12 +517,23 @@ test("store machine: an absent, empty or non-string machine leaves no field and 
 });
 
 test("store machine: of two workspaces naming one machine, the first keeps it and the second loses only that field", () => {
-  const text = JSON.stringify(storeOf([{ ...workspace("w1", "One"), machine: "m" }, { ...workspace("w2", "Two"), machine: "m" }]));
-  assert.deepEqual(parseStore(text).store.workspaces, [{ ...workspace("w1", "One"), machine: "m" }, workspace("w2", "Two")]);
+  const text = JSON.stringify(
+    storeOf([
+      { ...workspace("w1", "One"), machine: "m" },
+      { ...workspace("w2", "Two"), machine: "m" },
+    ]),
+  );
+  assert.deepEqual(parseStore(text).store.workspaces, [
+    { ...workspace("w1", "One"), machine: "m" },
+    workspace("w2", "Two"),
+  ]);
 });
 
 test("store machine: a store with and without machines round-trips and stays version 1", () => {
-  for (const workspaces of [[workspace("w1", "Acme")], [{ ...workspace("w1", "Acme"), machine: "m" }, workspace("w2", "Beta")]]) {
+  for (const workspaces of [
+    [workspace("w1", "Acme")],
+    [{ ...workspace("w1", "Acme"), machine: "m" }, workspace("w2", "Beta")],
+  ]) {
     const text = serializeStore(storeOf(workspaces, { s1: "w1" }));
     const { store, error } = parseStore(text);
     assert.equal(error, undefined);
@@ -488,15 +561,22 @@ test("store file: a missing file loads as an empty store", async () => {
 
 test("store file: a change is written and an absent file is created", async () => {
   const file = fakeFile(null);
-  const result = await updateStore(file, "/p", (s) => createWorkspace(s, { name: "Acme", icon: "layers", color: "accent" }, "w1"));
+  const result = await updateStore(file, "/p", (s) =>
+    createWorkspace(s, { name: "Acme", icon: "layers", color: "accent" }, "w1"),
+  );
   assert.equal(result.error, undefined);
-  assert.deepEqual(parseStore(file.text).store.workspaces.map((w) => w.name), ["Acme"]);
+  assert.deepEqual(
+    parseStore(file.text).store.workspaces.map((w) => w.name),
+    ["Acme"],
+  );
 });
 
 test("store file: a refused change writes nothing and reports the reason", async () => {
   const start = serializeStore(storeOf([workspace("w1", "Acme")]));
   const file = fakeFile(start);
-  const result = await updateStore(file, "/p", (s) => createWorkspace(s, { name: "acme", icon: "layers", color: "accent" }, "w2"));
+  const result = await updateStore(file, "/p", (s) =>
+    createWorkspace(s, { name: "acme", icon: "layers", color: "accent" }, "w2"),
+  );
   assert.match(result.error, /already/i);
   assert.equal(file.text, start);
 });
@@ -510,9 +590,14 @@ test("store file: a write that lost a race is retried on the fresh content", asy
     file.write = realWrite;
     return realWrite(path, text, expected);
   };
-  const result = await updateStore(file, "/p", (s) => createWorkspace(s, { name: "Beta", icon: "layers", color: "accent" }, "w2"));
+  const result = await updateStore(file, "/p", (s) =>
+    createWorkspace(s, { name: "Beta", icon: "layers", color: "accent" }, "w2"),
+  );
   assert.equal(result.error, undefined);
-  assert.deepEqual(parseStore(file.text).store.workspaces.map((w) => w.name), ["Acme", "Rival", "Beta"]);
+  assert.deepEqual(
+    parseStore(file.text).store.workspaces.map((w) => w.name),
+    ["Acme", "Rival", "Beta"],
+  );
 });
 
 test("workspace id: a name becomes a lowercase dashed slug", () => {
@@ -536,7 +621,9 @@ test("store file: every write stale reports the failure after exactly three writ
     attempts += 1;
     throw new Error("stale");
   };
-  const result = await updateStore(file, "/p", (s) => createWorkspace(s, { name: "Beta", icon: "layers", color: "accent" }, "w2"));
+  const result = await updateStore(file, "/p", (s) =>
+    createWorkspace(s, { name: "Beta", icon: "layers", color: "accent" }, "w2"),
+  );
   assert.equal(attempts, 3);
   assert.match(result.error, /kept changing/);
   assert.equal(result.store, undefined);
@@ -552,10 +639,15 @@ test("store file: stale twice then accepted succeeds on the third write attempt"
     if (attempts < 3) throw new Error("stale");
     return realWrite(path, text, expected);
   };
-  const result = await updateStore(file, "/p", (s) => createWorkspace(s, { name: "Beta", icon: "layers", color: "accent" }, "w2"));
+  const result = await updateStore(file, "/p", (s) =>
+    createWorkspace(s, { name: "Beta", icon: "layers", color: "accent" }, "w2"),
+  );
   assert.equal(attempts, 3);
   assert.equal(result.error, undefined);
-  assert.deepEqual(parseStore(file.text).store.workspaces.map((w) => w.name), ["Acme", "Beta"]);
+  assert.deepEqual(
+    parseStore(file.text).store.workspaces.map((w) => w.name),
+    ["Acme", "Beta"],
+  );
 });
 
 test("store file: a read that rejects reports the failure and writes nothing", async () => {
@@ -563,7 +655,9 @@ test("store file: a read that rejects reports the failure and writes nothing", a
   file.read = async () => {
     throw new Error("disk gone");
   };
-  const result = await updateStore(file, "/p", (s) => createWorkspace(s, { name: "Beta", icon: "layers", color: "accent" }, "w2"));
+  const result = await updateStore(file, "/p", (s) =>
+    createWorkspace(s, { name: "Beta", icon: "layers", color: "accent" }, "w2"),
+  );
   assert.match(result.error, /disk gone/);
   assert.equal(file.writes, 0);
 });
@@ -573,7 +667,9 @@ test("store file: a write that rejects reports the failure", async () => {
   file.write = async () => {
     throw new Error("read-only volume");
   };
-  const result = await updateStore(file, "/p", (s) => createWorkspace(s, { name: "Beta", icon: "layers", color: "accent" }, "w2"));
+  const result = await updateStore(file, "/p", (s) =>
+    createWorkspace(s, { name: "Beta", icon: "layers", color: "accent" }, "w2"),
+  );
   assert.match(result.error, /read-only volume/);
   assert.equal(result.store, undefined);
 });
@@ -584,7 +680,9 @@ test("store file: an invalid name reports the reason and attempts no write", asy
   file.write = async () => {
     attempts += 1;
   };
-  const result = await updateStore(file, "/p", (s) => createWorkspace(s, { name: "   ", icon: "layers", color: "accent" }, "w2"));
+  const result = await updateStore(file, "/p", (s) =>
+    createWorkspace(s, { name: "   ", icon: "layers", color: "accent" }, "w2"),
+  );
   assert.ok(result.error);
   assert.equal(attempts, 0);
 });
@@ -620,7 +718,8 @@ test("menu: New space carries the active workspace's core", () => {
 });
 
 test("menu: New space carries no core under Default, for a deleted workspace and for an unbound workspace", () => {
-  for (const id of [undefined, "deleted", "loose"]) assert.deepEqual(newSpaceItem(core, id), ["New space", "space.new", {}]);
+  for (const id of [undefined, "deleted", "loose"])
+    assert.deepEqual(newSpaceItem(core, id), ["New space", "space.new", {}]);
 });
 
 const remoteSpaces = [space("s1", "abby-stg")];
@@ -633,18 +732,41 @@ test("menu: the space tab lists rename, move, worktree items for a repo and clos
     ["Move to group…", "workspaces.group-move", { space: "s1" }],
     ["Close", "space.close", { id: "s1" }],
   ]);
-  assert.deepEqual(items("linked").map((i) => i[0]), ["Rename", "Move to workspace…", "Move to group…", "New worktree", "Open worktree", "Remove worktree", "Close"]);
+  assert.deepEqual(
+    items("linked").map((i) => i[0]),
+    ["Rename", "Move to workspace…", "Move to group…", "New worktree", "Open worktree", "Remove worktree", "Close"],
+  );
 });
 
 test("menu: the workspace-move tab checks the space's current workspace", () => {
   const assigned = storeOf(core.workspaces, { s1: "base" });
   const items = menuItems(menuProps("workspace-move"), null, assigned, undefined, []);
-  assert.deepEqual(items.map((i) => [i[0], i[3]]), [["Default", false], ...core.workspaces.map((w) => [w.name, w.id === "base"])]);
+  assert.deepEqual(
+    items.map((i) => [i[0], i[3]]),
+    [["Default", false], ...core.workspaces.map((w) => [w.name, w.id === "base"])],
+  );
 });
 
-const machineEntry = (name, target = "sh -c", extra = {}) => ({ name, session: name, state: "connected", target, ...extra });
-const ownerMachines = [machineEntry("base-digital"), machineEntry("planet-argon"), machineEntry("inovatec"), machineEntry("abby-stg", "abby-stg", { state: "unreachable" }), machineEntry("dev-home", "dev-home")];
-const fields = (machine) => ({ name: "Acme", icon: "server", color: "ansi2", ...(machine === undefined ? {} : { machine }) });
+const machineEntry = (name, target = "sh -c", extra = {}) => ({
+  name,
+  session: name,
+  state: "connected",
+  target,
+  ...extra,
+});
+const ownerMachines = [
+  machineEntry("base-digital"),
+  machineEntry("planet-argon"),
+  machineEntry("inovatec"),
+  machineEntry("abby-stg", "abby-stg", { state: "unreachable" }),
+  machineEntry("dev-home", "dev-home"),
+];
+const fields = (machine) => ({
+  name: "Acme",
+  icon: "server",
+  color: "ansi2",
+  ...(machine === undefined ? {} : { machine }),
+});
 
 test("create with a core: a core no workspace names is stored", () => {
   const { store, error } = createWorkspace(storeOf([base]), fields("inovatec"), "acme");
@@ -700,11 +822,17 @@ test("rename with a core: an explicitly absent machine removes the key and keeps
 });
 
 test("rename with a core: a machine that is not a non-empty text is refused", () => {
-  for (const machine of ["", null, 7]) assert.equal(typeof renameWorkspace(storeOf([base]), "base", fields(machine)).error, "string");
+  for (const machine of ["", null, 7])
+    assert.equal(typeof renameWorkspace(storeOf([base]), "base", fields(machine)).error, "string");
 });
 
 test("store machine: a hand-edited file with two workspaces on one core parses with the first winning", () => {
-  const text = JSON.stringify(storeOf([{ ...workspace("a", "A"), machine: "m" }, { ...workspace("b", "B"), machine: "m" }]));
+  const text = JSON.stringify(
+    storeOf([
+      { ...workspace("a", "A"), machine: "m" },
+      { ...workspace("b", "B"), machine: "m" },
+    ]),
+  );
   const { store } = parseStore(text);
   assert.equal(store.workspaces[0].machine, "m");
   assert.equal("machine" in store.workspaces[1], false);
@@ -712,18 +840,30 @@ test("store machine: a hand-edited file with two workspaces on one core parses w
 
 test("dialog cores: creating offers every free attached machine by name, SSH ones included", () => {
   const shown = dialogCores(storeOf([]), ownerMachines, undefined);
-  assert.deepEqual(shown.map((m) => m.name), ["abby-stg", "base-digital", "dev-home", "inovatec", "planet-argon"]);
+  assert.deepEqual(
+    shown.map((m) => m.name),
+    ["abby-stg", "base-digital", "dev-home", "inovatec", "planet-argon"],
+  );
   assert.equal(shown[0].state, "unreachable");
 });
 
 test("dialog cores: a core another workspace names is not offered", () => {
-  assert.deepEqual(dialogCores(storeOf([base]), ownerMachines, undefined).map((m) => m.name), ["abby-stg", "dev-home", "inovatec", "planet-argon"]);
+  assert.deepEqual(
+    dialogCores(storeOf([base]), ownerMachines, undefined).map((m) => m.name),
+    ["abby-stg", "dev-home", "inovatec", "planet-argon"],
+  );
 });
 
 test("dialog cores: an SSH machine bound to a workspace is absent when creating another and listed when editing it", () => {
   const home = { ...workspace("home", "Home"), machine: "dev-home" };
-  assert.equal(dialogCores(storeOf([home]), ownerMachines, undefined).some((m) => m.name === "dev-home"), false);
-  assert.deepEqual(dialogCores(storeOf([home]), ownerMachines, "home").find((m) => m.name === "dev-home"), { name: "dev-home", state: "connected" });
+  assert.equal(
+    dialogCores(storeOf([home]), ownerMachines, undefined).some((m) => m.name === "dev-home"),
+    false,
+  );
+  assert.deepEqual(
+    dialogCores(storeOf([home]), ownerMachines, "home").find((m) => m.name === "dev-home"),
+    { name: "dev-home", state: "connected" },
+  );
 });
 
 test("dialog cores: a temporary SSH machine is left out and an entry with no target is offered", () => {
@@ -732,12 +872,21 @@ test("dialog cores: a temporary SSH machine is left out and an entry with no tar
 });
 
 test("dialog cores: editing a workspace lists its own core with the free ones, sorted by name", () => {
-  assert.deepEqual(dialogCores(storeOf([base]), ownerMachines, "base").map((m) => m.name), ["abby-stg", "base-digital", "dev-home", "inovatec", "planet-argon"]);
-  assert.deepEqual(dialogCores(storeOf([base, argon]), ownerMachines, "argon").map((m) => m.name), ["abby-stg", "dev-home", "inovatec", "planet-argon"]);
+  assert.deepEqual(
+    dialogCores(storeOf([base]), ownerMachines, "base").map((m) => m.name),
+    ["abby-stg", "base-digital", "dev-home", "inovatec", "planet-argon"],
+  );
+  assert.deepEqual(
+    dialogCores(storeOf([base, argon]), ownerMachines, "argon").map((m) => m.name),
+    ["abby-stg", "dev-home", "inovatec", "planet-argon"],
+  );
 });
 
 test("dialog cores: a temporary machine is excluded and an unreachable one of any target is listed with its state", () => {
-  const list = [machineEntry("tmp", "sh -c", { temporary: true }), machineEntry("down", "down", { state: "unreachable" })];
+  const list = [
+    machineEntry("tmp", "sh -c", { temporary: true }),
+    machineEntry("down", "down", { state: "unreachable" }),
+  ];
   assert.deepEqual(dialogCores(storeOf([]), list, undefined), [{ name: "down", state: "unreachable" }]);
 });
 
@@ -750,16 +899,36 @@ test("dialog cores: editing keeps the workspace's own core first as not attached
 });
 
 test("dialog cores: the own core listed with an SSH target shows once with its listed state, listed as temporary it shows once as not attached", () => {
-  const listed = dialogCores(storeOf([base]), [machineEntry("base-digital", "ssh", { state: "unreachable" }), machineEntry("inovatec")], "base");
-  assert.deepEqual(listed, [{ name: "base-digital", state: "unreachable" }, { name: "inovatec", state: "connected" }]);
-  const temp = dialogCores(storeOf([base]), [machineEntry("base-digital", "sh -c", { temporary: true }), machineEntry("inovatec")], "base");
-  assert.deepEqual(temp, [{ name: "base-digital", state: "not attached" }, { name: "inovatec", state: "connected" }]);
+  const listed = dialogCores(
+    storeOf([base]),
+    [machineEntry("base-digital", "ssh", { state: "unreachable" }), machineEntry("inovatec")],
+    "base",
+  );
+  assert.deepEqual(listed, [
+    { name: "base-digital", state: "unreachable" },
+    { name: "inovatec", state: "connected" },
+  ]);
+  const temp = dialogCores(
+    storeOf([base]),
+    [machineEntry("base-digital", "sh -c", { temporary: true }), machineEntry("inovatec")],
+    "base",
+  );
+  assert.deepEqual(temp, [
+    { name: "base-digital", state: "not attached" },
+    { name: "inovatec", state: "connected" },
+  ]);
 });
 
 test("dialog cores: creating or editing another workspace never adds a core missing from the list", () => {
   const list = [machineEntry("inovatec")];
-  assert.deepEqual(dialogCores(storeOf([base]), list, undefined).map((c) => c.name), ["inovatec"]);
-  assert.deepEqual(dialogCores(storeOf([base, argon]), list, "argon").map((c) => c.name), ["planet-argon", "inovatec"]);
+  assert.deepEqual(
+    dialogCores(storeOf([base]), list, undefined).map((c) => c.name),
+    ["inovatec"],
+  );
+  assert.deepEqual(
+    dialogCores(storeOf([base, argon]), list, "argon").map((c) => c.name),
+    ["planet-argon", "inovatec"],
+  );
 });
 
 test("dialog cores: a listed own core appears once with its listed state", () => {
@@ -812,9 +981,14 @@ test("core row: the listed spaces stay the moved-in ones of other machines", () 
   assert.deepEqual(idsOf(visibleSpaces(core, "loose", everySpace)), ["abby-stg/4"]);
 });
 
-const groupedStore = (groups, grouped = {}, workspaces = core.workspaces) => ({ ...storeOf(workspaces, core.assign), groups, grouped });
+const groupedStore = (groups, grouped = {}, workspaces = core.workspaces) => ({
+  ...storeOf(workspaces, core.assign),
+  groups,
+  grouped,
+});
 const grp = (id, name, workspaceId) => ({ id, name, ...(workspaceId ? { workspace: workspaceId } : {}) });
-const parseGroups = (data) => parseStore(JSON.stringify({ version: 1, workspaces: core.workspaces, assign: {}, ...data })).store;
+const parseGroups = (data) =>
+  parseStore(JSON.stringify({ version: 1, workspaces: core.workspaces, assign: {}, ...data })).store;
 
 test("groups parsing: a file with no groups or grouped keys has none and adds no keys", () => {
   const store = parseStore(serializeStore(storeOf([workspace("w1", "Acme")]))).store;
@@ -824,17 +998,31 @@ test("groups parsing: a file with no groups or grouped keys has none and adds no
 });
 
 test("groups parsing: a group of a workspace the store lacks is dropped with its members", () => {
-  const store = parseGroups({ groups: [grp("g1", "Keep", "base"), grp("g2", "Lost", "gone"), grp("g3", "Default one")], grouped: { a: "g1", b: "g2", c: "g3" } });
+  const store = parseGroups({
+    groups: [grp("g1", "Keep", "base"), grp("g2", "Lost", "gone"), grp("g3", "Default one")],
+    grouped: { a: "g1", b: "g2", c: "g3" },
+  });
   assert.deepEqual(store.groups, [grp("g1", "Keep", "base"), grp("g3", "Default one")]);
   assert.deepEqual(store.grouped, { a: "g1", c: "g3" });
 });
 
 test("groups parsing: a group whose workspace is not a text is dropped", () => {
-  assert.equal(parseGroups({ groups: [{ id: "g1", name: "X", workspace: 5 }, { id: "g2", name: "Y", workspace: "" }] }).groups, undefined);
+  assert.equal(
+    parseGroups({
+      groups: [
+        { id: "g1", name: "X", workspace: 5 },
+        { id: "g2", name: "Y", workspace: "" },
+      ],
+    }).groups,
+    undefined,
+  );
 });
 
 test("groups parsing: a duplicate group id keeps the first", () => {
-  const store = parseGroups({ groups: [grp("g1", "First", "base"), grp("g1", "Second", "argon")], grouped: { a: "g1" } });
+  const store = parseGroups({
+    groups: [grp("g1", "First", "base"), grp("g1", "Second", "argon")],
+    grouped: { a: "g1" },
+  });
   assert.deepEqual(store.groups, [grp("g1", "First", "base")]);
   assert.deepEqual(store.grouped, { a: "g1" });
 });
@@ -845,7 +1033,9 @@ test("groups parsing: a member whose group is gone is dropped and the others sta
 });
 
 test("groups parsing: a group with a missing or non-text name or id is dropped", () => {
-  const store = parseGroups({ groups: [{ id: "g1", name: 4 }, { id: "g2" }, { name: "No id" }, grp("g3", "Fine", "base")] });
+  const store = parseGroups({
+    groups: [{ id: "g1", name: 4 }, { id: "g2" }, { name: "No id" }, grp("g3", "Fine", "base")],
+  });
   assert.deepEqual(store.groups, [grp("g3", "Fine", "base")]);
 });
 
@@ -858,11 +1048,20 @@ test("groups parsing: an array where an object is expected, and the reverse, is 
 });
 
 test("groups parsing: a store with groups, their order and members round-trips and stays version 1", () => {
-  const text = serializeStore(groupedStore([grp("g2", "Second", "base"), grp("g1", "First"), grp("g3", "Third", "base")], { a: "g1", b: "g2", c: "g2" }));
+  const text = serializeStore(
+    groupedStore([grp("g2", "Second", "base"), grp("g1", "First"), grp("g3", "Third", "base")], {
+      a: "g1",
+      b: "g2",
+      c: "g2",
+    }),
+  );
   const { store, error } = parseStore(text);
   assert.equal(error, undefined);
   assert.equal(store.version, 1);
-  assert.deepEqual(store.groups.map((g) => g.id), ["g2", "g1", "g3"]);
+  assert.deepEqual(
+    store.groups.map((g) => g.id),
+    ["g2", "g1", "g3"],
+  );
   assert.equal(serializeStore(store), text);
 });
 
@@ -898,7 +1097,9 @@ test("group id: a name becomes a dashed slug, numbered when taken", () => {
 });
 
 test("group rename: trims, follows the same refusals and lets a group keep its own name", () => {
-  const store = groupedStore([grp("g1", "Alpha", "base"), grp("g2", "Beta", "base"), grp("g3", "Alpha", "argon")], { a: "g1" });
+  const store = groupedStore([grp("g1", "Alpha", "base"), grp("g2", "Beta", "base"), grp("g3", "Alpha", "argon")], {
+    a: "g1",
+  });
   assert.deepEqual(renameGroup(store, "g1", " New ").store.groups[0], grp("g1", "New", "base"));
   assert.deepEqual(renameGroup(store, "g1", "ALPHA").store.groups[0], grp("g1", "ALPHA", "base"));
   assert.match(renameGroup(store, "g1", "beta").error, /already/);
@@ -909,7 +1110,11 @@ test("group rename: trims, follows the same refusals and lets a group keep its o
 });
 
 test("group delete: removes the group and its members, and the spaces list in no group", () => {
-  const store = groupedStore([grp("g1", "Alpha", "base"), grp("g2", "Beta", "base")], { "base-digital/1": "g1", "base-digital/2": "g2", "abby-stg/1": "g1" });
+  const store = groupedStore([grp("g1", "Alpha", "base"), grp("g2", "Beta", "base")], {
+    "base-digital/1": "g1",
+    "base-digital/2": "g2",
+    "abby-stg/1": "g1",
+  });
   const { store: after } = deleteGroup(store, "g1");
   assert.deepEqual(after.groups, [grp("g2", "Beta", "base")]);
   assert.deepEqual(after.grouped, { "base-digital/2": "g2" });
@@ -925,7 +1130,11 @@ test("group delete: the last group leaves no groups or grouped keys", () => {
 });
 
 test("workspace delete: removes its groups and their members and keeps the others'", () => {
-  const store = groupedStore([grp("g1", "Alpha", "base"), grp("g2", "Beta", "argon"), grp("g3", "Loose")], { a: "g1", b: "g2", c: "g3" });
+  const store = groupedStore([grp("g1", "Alpha", "base"), grp("g2", "Beta", "argon"), grp("g3", "Loose")], {
+    a: "g1",
+    b: "g2",
+    c: "g3",
+  });
   const after = deleteWorkspace(store, "base");
   assert.deepEqual(after.groups, [grp("g2", "Beta", "argon"), grp("g3", "Loose")]);
   assert.deepEqual(after.grouped, { b: "g2", c: "g3" });
@@ -946,7 +1155,13 @@ test("move to group: Default's group takes a local space", () => {
 });
 
 test("move to group: a group of another workspace than the one listing the space is refused and nothing changes", () => {
-  for (const [active, spaceId, groupId] of [["base", "abby-stg/1", "g2"], ["base", "abby-stg/1", "g3"], [undefined, "local1", "g1"], ["base", "local1", "g1"], ["base", "abby-stg/1", "gone"]]) {
+  for (const [active, spaceId, groupId] of [
+    ["base", "abby-stg/1", "g2"],
+    ["base", "abby-stg/1", "g3"],
+    [undefined, "local1", "g1"],
+    ["base", "local1", "g1"],
+    ["base", "abby-stg/1", "gone"],
+  ]) {
     const result = moveToGroup(baseGroups, active, everySpace, spaceId, groupId);
     assert.ok(result.error, `${active} ${spaceId} ${groupId}`);
     assert.equal(result.store, undefined);
@@ -954,7 +1169,10 @@ test("move to group: a group of another workspace than the one listing the space
 });
 
 test("space group: an entry whose group belongs to another workspace is ignored and kept", () => {
-  const store = groupedStore([grp("g1", "Alpha", "base"), grp("g2", "Beta", "argon")], { "abby-stg/1": "g2", "base-digital/1": "g1" });
+  const store = groupedStore([grp("g1", "Alpha", "base"), grp("g2", "Beta", "argon")], {
+    "abby-stg/1": "g2",
+    "base-digital/1": "g1",
+  });
   assert.equal(spaceGroup(store, "base", "abby-stg/1"), undefined);
   assert.equal(spaceGroup(store, "base", "base-digital/1"), "g1");
   assert.equal(spaceGroup(store, undefined, "base-digital/1"), undefined);
@@ -972,7 +1190,9 @@ const rowsOf = (ids) => ids.map((id) => ({ w: space(id), tree: null }));
 const sectionIds = (sections) => sections.map((s) => [s.group?.id, s.rows.map((r) => r.w.id)]);
 
 test("sidebar sections: no groups gives one section holding every row in order", () => {
-  assert.deepEqual(sectionIds(sidebarSections(storeOf([]), undefined, rowsOf(["a", "b", "c"]))), [[undefined, ["a", "b", "c"]]]);
+  assert.deepEqual(sectionIds(sidebarSections(storeOf([]), undefined, rowsOf(["a", "b", "c"]))), [
+    [undefined, ["a", "b", "c"]],
+  ]);
 });
 
 test("sidebar sections: rows in no group come first, then each group in order with its rows in Herdr's order", () => {
@@ -986,13 +1206,20 @@ test("sidebar sections: rows in no group come first, then each group in order wi
 
 test("sidebar sections: an empty group still has its section", () => {
   const store = groupedStore([grp("g1", "One")]);
-  assert.deepEqual(sectionIds(sidebarSections(store, undefined, rowsOf(["a"]))), [[undefined, ["a"]], ["g1", []]]);
+  assert.deepEqual(sectionIds(sidebarSections(store, undefined, rowsOf(["a"]))), [
+    [undefined, ["a"]],
+    ["g1", []],
+  ]);
 });
 
 test("sidebar sections: a group of one workspace never appears in another or in Default", () => {
   const store = groupedStore([grp("g1", "Alpha", "base")], { a: "g1" });
-  for (const active of ["argon", undefined, "deleted"]) assert.deepEqual(sectionIds(sidebarSections(store, active, rowsOf(["a"]))), [[undefined, ["a"]]]);
-  assert.deepEqual(sectionIds(sidebarSections(store, "base", rowsOf(["a"]))), [[undefined, []], ["g1", ["a"]]]);
+  for (const active of ["argon", undefined, "deleted"])
+    assert.deepEqual(sectionIds(sidebarSections(store, active, rowsOf(["a"]))), [[undefined, ["a"]]]);
+  assert.deepEqual(sectionIds(sidebarSections(store, "base", rowsOf(["a"]))), [
+    [undefined, []],
+    ["g1", ["a"]],
+  ]);
 });
 
 test("sidebar sections: a worktree row stays in the section of the main checkout above it", () => {
@@ -1004,55 +1231,106 @@ test("sidebar sections: a worktree row stays in the section of the main checkout
     { w: space("wt2"), tree: "└─" },
     { w: space("b"), tree: null },
   ];
-  assert.deepEqual(sectionIds(sidebarSections(store, undefined, rows)), [[undefined, ["a", "b"]], ["g1", ["main", "wt", "wt2"]]]);
+  assert.deepEqual(sectionIds(sidebarSections(store, undefined, rows)), [
+    [undefined, ["a", "b"]],
+    ["g1", ["main", "wt", "wt2"]],
+  ]);
   const own = groupedStore([grp("g1", "One")], { wt2: "g1" });
-  assert.deepEqual(sectionIds(sidebarSections(own, undefined, rows)), [[undefined, ["a", "main", "wt", "wt2", "b"]], ["g1", []]]);
+  assert.deepEqual(sectionIds(sidebarSections(own, undefined, rows)), [
+    [undefined, ["a", "main", "wt", "wt2", "b"]],
+    ["g1", []],
+  ]);
 });
 
 test("sidebar sections: another machine's rows sit in a section like any other row", () => {
   const store = groupedStore([grp("g1", "One", "base")], { "abby-stg/1": "g1", "base-digital/1": "g1" });
   const rows = visibleSpaces(store, "base", everySpace).map((s) => ({ w: s, tree: null }));
-  assert.deepEqual(sectionIds(sidebarSections(store, "base", rows)), [[undefined, ["base-digital/2", "abby-stg/2"]], ["g1", ["base-digital/1", "abby-stg/1"]]]);
+  assert.deepEqual(sectionIds(sidebarSections(store, "base", rows)), [
+    [undefined, ["base-digital/2", "abby-stg/2"]],
+    ["g1", ["base-digital/1", "abby-stg/1"]],
+  ]);
 });
 
 test("workspace groups: only the active workspace's, or Default's, in order", () => {
   const store = groupedStore([grp("g1", "A", "base"), grp("g2", "B"), grp("g3", "C", "base")]);
-  assert.deepEqual(workspaceGroups(store, "base").map((g) => g.id), ["g1", "g3"]);
-  assert.deepEqual(workspaceGroups(store, undefined).map((g) => g.id), ["g2"]);
-  assert.deepEqual(workspaceGroups(store, "deleted").map((g) => g.id), ["g2"]);
+  assert.deepEqual(
+    workspaceGroups(store, "base").map((g) => g.id),
+    ["g1", "g3"],
+  );
+  assert.deepEqual(
+    workspaceGroups(store, undefined).map((g) => g.id),
+    ["g2"],
+  );
+  assert.deepEqual(
+    workspaceGroups(store, "deleted").map((g) => g.id),
+    ["g2"],
+  );
 });
 
 test("menu: a space's menu offers Move to group… after rename", () => {
   const items = menuItems(menuProps("space"), null, core, "base", [], []).map((i) => i.slice(0, 3));
-  assert.deepEqual(items, [["Rename", "space.rename", { id: "s1" }], ["Move to group…", "workspaces.group-move", { space: "s1" }], ["Close", "space.close", { id: "s1" }]]);
+  assert.deepEqual(items, [
+    ["Rename", "space.rename", { id: "s1" }],
+    ["Move to group…", "workspaces.group-move", { space: "s1" }],
+    ["Close", "space.close", { id: "s1" }],
+  ]);
 });
 
 test("menu: the group-move tab lists the listing workspace's groups, checks the current, then No group and New group…", () => {
   const store = groupedStore([grp("g1", "Alpha", "base"), grp("g2", "Beta", "base"), grp("g3", "Loose")], { s1: "g2" });
   const items = menuItems(menuProps("group-move"), null, store, "base", []);
-  assert.deepEqual(items.map((i) => [...i.slice(0, 4)]), [
-    ["Alpha", "workspaces.group", { space: "s1", group: "g1" }, false],
-    ["Beta", "workspaces.group", { space: "s1", group: "g2" }, true],
-    ["No group", "workspaces.group", { space: "s1" }, false],
-    ["New group…", "workspaces.group-new", { space: "s1" }, false],
-  ]);
+  assert.deepEqual(
+    items.map((i) => i.slice(0, 4)),
+    [
+      ["Alpha", "workspaces.group", { space: "s1", group: "g1" }, false],
+      ["Beta", "workspaces.group", { space: "s1", group: "g2" }, true],
+      ["No group", "workspaces.group", { space: "s1" }, false],
+      ["New group…", "workspaces.group-new", { space: "s1" }, false],
+    ],
+  );
   const none = menuItems(menuProps("group-move"), null, store, undefined, []);
-  assert.deepEqual(none.map((i) => [i[0], i[3]]), [["Loose", false], ["No group", true], ["New group…", false]]);
+  assert.deepEqual(
+    none.map((i) => [i[0], i[3]]),
+    [
+      ["Loose", false],
+      ["No group", true],
+      ["New group…", false],
+    ],
+  );
 });
 
 test("menu: the group-move tab ignores a member entry of another workspace's group", () => {
   const store = groupedStore([grp("g1", "Alpha", "base"), grp("g2", "Beta", "argon")], { s1: "g2" });
-  assert.deepEqual(menuItems(menuProps("group-move"), null, store, "base", []).map((i) => [i[0], i[3]]), [["Alpha", false], ["No group", true], ["New group…", false]]);
+  assert.deepEqual(
+    menuItems(menuProps("group-move"), null, store, "base", []).map((i) => [i[0], i[3]]),
+    [
+      ["Alpha", false],
+      ["No group", true],
+      ["New group…", false],
+    ],
+  );
 });
 
 test("menu: a group header's menu has Rename and Delete naming the group", () => {
   const p = { tab: "group", target: { id: "g1" } };
-  assert.deepEqual(menuItems(p, null, core, "base", []).map((i) => i.slice(0, 3)), [["Rename", "workspaces.group-rename", { group: "g1" }], ["Delete", "workspaces.group-delete", { group: "g1" }]]);
+  assert.deepEqual(
+    menuItems(p, null, core, "base", []).map((i) => i.slice(0, 3)),
+    [
+      ["Rename", "workspaces.group-rename", { group: "g1" }],
+      ["Delete", "workspaces.group-delete", { group: "g1" }],
+    ],
+  );
 });
 
 test("menu icon: every group command shows its own icon, never the close one", () => {
   const dir = "mods/workspace-chrome/";
-  for (const [command, icon] of [["workspaces.group", "layers"], ["workspaces.group-move", "layers"], ["workspaces.group-new", "plus"], ["workspaces.group-rename", "square-pen"], ["workspaces.group-delete", "x"]]) {
+  for (const [command, icon] of [
+    ["workspaces.group", "layers"],
+    ["workspaces.group-move", "layers"],
+    ["workspaces.group-new", "plus"],
+    ["workspaces.group-rename", "square-pen"],
+    ["workspaces.group-delete", "x"],
+  ]) {
     assert.equal(menuIcon(command), `${dir}${icon}.svg`, command);
   }
 });
@@ -1066,16 +1344,37 @@ test("menu icon: close is x, space.rename is square-pen and an unknown command i
 
 const gitOf = (repo, linked) => ({ repo, linked });
 const entry = (id, g) => ({ w: space(id), i: 0, g });
-const listed = [entry("a", null), entry("main", gitOf("r", false)), entry("wt", gitOf("r", true)), entry("wt2", gitOf("r", true)), entry("b", null)];
+const listed = [
+  entry("a", null),
+  entry("main", gitOf("r", false)),
+  entry("wt", gitOf("r", true)),
+  entry("wt2", gitOf("r", true)),
+  entry("b", null),
+];
 
 test("worktree rows: nested under the main checkout, they act on its entry", () => {
   const rows = arrangeRows(listed);
-  assert.deepEqual(rows.map((r) => [r.w.id, r.tree, r.groupSpace]), [["a", null, "a"], ["main", null, "main"], ["wt", "├─", "main"], ["wt2", "└─", "main"], ["b", null, "b"]]);
+  assert.deepEqual(
+    rows.map((r) => [r.w.id, r.tree, r.groupSpace]),
+    [
+      ["a", null, "a"],
+      ["main", null, "main"],
+      ["wt", "├─", "main"],
+      ["wt2", "└─", "main"],
+      ["b", null, "b"],
+    ],
+  );
 });
 
 test("worktree rows: a worktree whose main checkout is not listed is its own row and acts on its own entry", () => {
   const rows = arrangeRows([entry("wt", gitOf("r", true)), entry("c", null)]);
-  assert.deepEqual(rows.map((r) => [r.w.id, r.tree, r.groupSpace]), [["wt", null, "wt"], ["c", null, "c"]]);
+  assert.deepEqual(
+    rows.map((r) => [r.w.id, r.tree, r.groupSpace]),
+    [
+      ["wt", null, "wt"],
+      ["c", null, "c"],
+    ],
+  );
 });
 
 test("worktree rows: Move to group… on a worktree checks the group it is drawn in", () => {
@@ -1085,7 +1384,15 @@ test("worktree rows: Move to group… on a worktree checks the group it is drawn
   const move = menuItems(p, null, store, "base", [], []).find((i) => i[0] === "Move to group…");
   assert.deepEqual(move.slice(0, 3), ["Move to group…", "workspaces.group-move", { space: "main" }]);
   const sub = menuItems({ tab: "group-move", target: { id: move[2].space } }, null, store, "base", []);
-  assert.deepEqual(sub.map((i) => [i[0], i[3]]), [["Alpha", true], ["Beta", false], ["No group", false], ["New group…", false]]);
+  assert.deepEqual(
+    sub.map((i) => [i[0], i[3]]),
+    [
+      ["Alpha", true],
+      ["Beta", false],
+      ["No group", false],
+      ["New group…", false],
+    ],
+  );
 });
 
 test("worktree rows: moving the worktree to a group moves the main checkout and the worktree shows there", () => {
@@ -1095,7 +1402,11 @@ test("worktree rows: moving the worktree to a group moves the main checkout and 
   assert.equal(moved.grouped.main, "g2");
   assert.equal("wt" in moved.grouped, false);
   const sections = sidebarSections(moved, undefined, arrangeRows(listed));
-  assert.deepEqual(sectionIds(sections), [[undefined, ["a", "b"]], ["g1", []], ["g2", ["main", "wt", "wt2"]]]);
+  assert.deepEqual(sectionIds(sections), [
+    [undefined, ["a", "b"]],
+    ["g1", []],
+    ["g2", ["main", "wt", "wt2"]],
+  ]);
 });
 
 test("worktree rows: No group on the worktree clears the main checkout's entry", () => {
@@ -1124,7 +1435,10 @@ test("machine fold key: the same machine under two sections folds apart", () => 
 });
 
 test("folded away: a space is hidden only by its own section's fold of its machine", () => {
-  const store = groupedStore([grp("g1", "Alpha", "base"), grp("g2", "Beta", "base")], { "abby-stg/1": "g1", "abby-stg/2": "g2" });
+  const store = groupedStore([grp("g1", "Alpha", "base"), grp("g2", "Beta", "base")], {
+    "abby-stg/1": "g1",
+    "abby-stg/2": "g2",
+  });
   const folded = new Set([machineFoldKey("g1", "abby-stg")]);
   assert.equal(foldedAway(store, "base", folded, space("abby-stg/1", "abby-stg")), true);
   assert.equal(foldedAway(store, "base", folded, space("abby-stg/2", "abby-stg")), false);
@@ -1192,7 +1506,12 @@ test("window shared: Herdr's own keys stay and the four window keys are set", ()
 });
 
 test("window shared: an absent, malformed or non-object file gives just the window keys", () => {
-  const only = { layout: "Workspaces", "workspaces.active": null, "workspaces.home": "/h", "workspaces.focus-first": true };
+  const only = {
+    layout: "Workspaces",
+    "workspaces.active": null,
+    "workspaces.home": "/h",
+    "workspaces.focus-first": true,
+  };
   for (const text of [null, undefined, "", "{not json", "[1,2]", "7", "null", '"x"']) {
     assert.deepEqual(windowShared(text, undefined, "/h"), only, String(text));
   }
@@ -1210,11 +1529,19 @@ test("window shared: the main home's welcome state is carried and no other key o
   const own = { "sidebar.width": 268, layout: "main" };
   const win = (extra) => JSON.stringify({ ...own, ...extra });
   assert.equal(windowShared(win({}), "a", "/h", main("finished"))["frame.welcomed"], "finished");
-  assert.equal(windowShared(win({ "frame.welcomed": "started" }), "a", "/h", main("finished"))["frame.welcomed"], "finished");
+  assert.equal(
+    windowShared(win({ "frame.welcomed": "started" }), "a", "/h", main("finished"))["frame.welcomed"],
+    "finished",
+  );
   const result = windowShared(win({}), "a", "/h", main("finished"));
   assert.equal(result["sidebar.width"], 268);
   assert.equal(result.layout, "Workspaces");
-  const bare = windowShared(null, "a", "/h", JSON.stringify({ "frame.welcomed": "finished", "sidebar.width": 300, "agents.sort": "x" }));
+  const bare = windowShared(
+    null,
+    "a",
+    "/h",
+    JSON.stringify({ "frame.welcomed": "finished", "sidebar.width": 300, "agents.sort": "x" }),
+  );
   assert.equal(bare["frame.welcomed"], "finished");
   assert.ok(!("sidebar.width" in bare));
   assert.ok(!("agents.sort" in bare));
@@ -1229,38 +1556,78 @@ test("window shared: a main home without a usable welcome value leaves the windo
 });
 
 test("window shared: the four window keys win over the main home's text", () => {
-  const main = JSON.stringify({ layout: "x", "workspaces.active": "z", "workspaces.home": "/z", "frame.welcomed": "finished" });
+  const main = JSON.stringify({
+    layout: "x",
+    "workspaces.active": "z",
+    "workspaces.home": "/z",
+    "frame.welcomed": "finished",
+  });
   const result = windowShared(null, "a", "/h", main);
-  assert.deepEqual([result.layout, result["workspaces.active"], result["workspaces.home"], result["workspaces.focus-first"]], ["Workspaces", "a", "/h", true]);
+  assert.deepEqual(
+    [result.layout, result["workspaces.active"], result["workspaces.home"], result["workspaces.focus-first"]],
+    ["Workspaces", "a", "/h", true],
+  );
 });
 
-const planInput = { userHome: "/Users/x", mainHome: "/Users/x/.config/herdr-app", id: "acme", appHome: "/Users/x/.config/herdr-app", present: ["mods/editor", "mods/editor-files", "mods/editor-changes", "mods/editor-diff", "mods/editor-search", "mods/chat", "mods/chat-view", "mods/usage", "mods/pane-header", "mods/auto-tabs", "layouts/.state", "themes", "keys.json", "settings.json"] };
+const planInput = {
+  userHome: "/Users/x",
+  mainHome: "/Users/x/.config/herdr-app",
+  id: "acme",
+  appHome: "/Users/x/.config/herdr-app",
+  present: [
+    "mods/editor",
+    "mods/editor-files",
+    "mods/editor-changes",
+    "mods/editor-diff",
+    "mods/editor-search",
+    "mods/chat",
+    "mods/chat-view",
+    "mods/usage",
+    "mods/pane-header",
+    "mods/auto-tabs",
+    "layouts/.state",
+    "themes",
+    "keys.json",
+    "settings.json",
+  ],
+};
 const WIN = "/Users/x/.config/herdr-app-windows/acme";
 const targetsOf = (step) => [step.paths, step.to, step.path].flat().filter((p) => typeof p === "string");
 
 test("open plan: checks the window is not running, makes folders, mirrors, writes shared state, then launches", () => {
   const plan = openPlan(planInput);
-  assert.deepEqual(plan.map((s) => s.kind), ["running", "folders", "removeFolders", "remove", ...Array(16).fill("mirror"), "shared", "launch"]);
+  assert.deepEqual(
+    plan.map((s) => s.kind),
+    ["running", "folders", "removeFolders", "remove", ...Array(16).fill("mirror"), "shared", "launch"],
+  );
   assert.equal(plan[0].socket, `${WIN}/herdr-app.sock`);
-  assert.deepEqual(plan.filter((s) => s.kind === "mirror").map((s) => [s.from, s.to, s.dir]), [
-    ["/Users/x/.config/herdr-app/mods/workspaces", `${WIN}/mods/workspaces`, true],
-    ["/Users/x/.config/herdr-app/mods/editor", `${WIN}/mods/editor`, true],
-    ["/Users/x/.config/herdr-app/mods/editor-files", `${WIN}/mods/editor-files`, true],
-    ["/Users/x/.config/herdr-app/mods/editor-changes", `${WIN}/mods/editor-changes`, true],
-    ["/Users/x/.config/herdr-app/mods/editor-diff", `${WIN}/mods/editor-diff`, true],
-    ["/Users/x/.config/herdr-app/mods/editor-search", `${WIN}/mods/editor-search`, true],
-    ["/Users/x/.config/herdr-app/mods/chat", `${WIN}/mods/chat`, true],
-    ["/Users/x/.config/herdr-app/mods/chat-view", `${WIN}/mods/chat-view`, true],
-    ["/Users/x/.config/herdr-app/mods/usage", `${WIN}/mods/usage`, true],
-    ["/Users/x/.config/herdr-app/mods/pane-header", `${WIN}/mods/pane-header`, true],
-    ["/Users/x/.config/herdr-app/mods/auto-tabs", `${WIN}/mods/auto-tabs`, true],
-    ["/Users/x/.config/herdr-app/layouts/Workspaces.json", `${WIN}/layouts/Workspaces.json`, false],
-    ["/Users/x/.config/herdr-app/layouts/.state", `${WIN}/layouts/.state`, true],
-    ["/Users/x/.config/herdr-app/keys.json", `${WIN}/keys.json`, false],
-    ["/Users/x/.config/herdr-app/settings.json", `${WIN}/settings.json`, false],
-    ["/Users/x/.config/herdr-app/themes", `${WIN}/themes`, true],
-  ]);
-  assert.deepEqual(plan.at(-2), { kind: "shared", path: `${WIN}/shared.json`, id: "acme", mainHome: "/Users/x/.config/herdr-app" });
+  assert.deepEqual(
+    plan.filter((s) => s.kind === "mirror").map((s) => [s.from, s.to, s.dir]),
+    [
+      ["/Users/x/.config/herdr-app/mods/workspaces", `${WIN}/mods/workspaces`, true],
+      ["/Users/x/.config/herdr-app/mods/editor", `${WIN}/mods/editor`, true],
+      ["/Users/x/.config/herdr-app/mods/editor-files", `${WIN}/mods/editor-files`, true],
+      ["/Users/x/.config/herdr-app/mods/editor-changes", `${WIN}/mods/editor-changes`, true],
+      ["/Users/x/.config/herdr-app/mods/editor-diff", `${WIN}/mods/editor-diff`, true],
+      ["/Users/x/.config/herdr-app/mods/editor-search", `${WIN}/mods/editor-search`, true],
+      ["/Users/x/.config/herdr-app/mods/chat", `${WIN}/mods/chat`, true],
+      ["/Users/x/.config/herdr-app/mods/chat-view", `${WIN}/mods/chat-view`, true],
+      ["/Users/x/.config/herdr-app/mods/usage", `${WIN}/mods/usage`, true],
+      ["/Users/x/.config/herdr-app/mods/pane-header", `${WIN}/mods/pane-header`, true],
+      ["/Users/x/.config/herdr-app/mods/auto-tabs", `${WIN}/mods/auto-tabs`, true],
+      ["/Users/x/.config/herdr-app/layouts/Workspaces.json", `${WIN}/layouts/Workspaces.json`, false],
+      ["/Users/x/.config/herdr-app/layouts/.state", `${WIN}/layouts/.state`, true],
+      ["/Users/x/.config/herdr-app/keys.json", `${WIN}/keys.json`, false],
+      ["/Users/x/.config/herdr-app/settings.json", `${WIN}/settings.json`, false],
+      ["/Users/x/.config/herdr-app/themes", `${WIN}/themes`, true],
+    ],
+  );
+  assert.deepEqual(plan.at(-2), {
+    kind: "shared",
+    path: `${WIN}/shared.json`,
+    id: "acme",
+    mainHome: "/Users/x/.config/herdr-app",
+  });
 });
 
 test("open plan: writes only inside the window home and never inside the main home", () => {
@@ -1274,7 +1641,10 @@ test("open plan: writes only inside the window home and never inside the main ho
 
 test("open plan: a source that is absent gets no step", () => {
   const plan = openPlan({ ...planInput, present: [] });
-  assert.deepEqual(plan.filter((s) => s.kind === "mirror").map((s) => s.to), [`${WIN}/mods/workspaces`, `${WIN}/layouts/Workspaces.json`]);
+  assert.deepEqual(
+    plan.filter((s) => s.kind === "mirror").map((s) => s.to),
+    [`${WIN}/mods/workspaces`, `${WIN}/layouts/Workspaces.json`],
+  );
 });
 
 test("open plan: the auto-tabs mod is mirrored as a folder only when present, and probed as optional", () => {
@@ -1314,7 +1684,10 @@ test("open plan: the earlier lower-case layout file is removed before the mirror
 test("open plan: the earlier my- mod folders are removed from the window home after its folders and before the mirrors", () => {
   const plan = openPlan(planInput);
   const step = plan.find((s) => s.kind === "removeFolders");
-  assert.deepEqual(step, { kind: "removeFolders", paths: [`${WIN}/mods/my-files`, `${WIN}/mods/my-changes`, `${WIN}/mods/my-diff`] });
+  assert.deepEqual(step, {
+    kind: "removeFolders",
+    paths: [`${WIN}/mods/my-files`, `${WIN}/mods/my-changes`, `${WIN}/mods/my-diff`],
+  });
   assert.ok(step.paths.every((p) => p.startsWith(`${WIN}/mods/`)));
   assert.ok(plan.indexOf(step) > plan.findIndex((s) => s.kind === "folders"));
   assert.ok(plan.indexOf(step) < plan.findIndex((s) => s.kind === "mirror"));
@@ -1329,7 +1702,11 @@ test("open plan: a window home equal to this window's app home gives no plan", (
 });
 
 test("open plan: launches a new Herdr process with the window home as its app home", () => {
-  assert.deepEqual(openPlan(planInput).at(-1), { kind: "launch", command: "/usr/bin/open", args: ["-n", "-b", "dev.herdr.app", "--env", `HERDR_APP_HOME=${WIN}`] });
+  assert.deepEqual(openPlan(planInput).at(-1), {
+    kind: "launch",
+    command: "/usr/bin/open",
+    args: ["-n", "-b", "dev.herdr.app", "--env", `HERDR_APP_HOME=${WIN}`],
+  });
 });
 
 test("open plan: Default opens its own folder and sets no active workspace", () => {
@@ -1347,7 +1724,13 @@ test("open plan: from a workspace window it copies from the main home the window
 });
 
 const listedRow = (id, extra = {}) => ({ w: { id, name: id }, i: 0, g: null, ...extra });
-const wsStore = (groups, grouped) => ({ version: 1, workspaces: [{ id: "base", name: "Base", icon: "folder", color: "ansi6" }], assign: {}, groups, grouped });
+const wsStore = (groups, grouped) => ({
+  version: 1,
+  workspaces: [{ id: "base", name: "Base", icon: "folder", color: "ansi6" }],
+  assign: {},
+  groups,
+  grouped,
+});
 
 test("first listed space: a space in no group comes before every group", () => {
   const store = wsStore([{ id: "g1", name: "G", workspace: "base" }], { b: "g1" });
@@ -1355,7 +1738,13 @@ test("first listed space: a space in no group comes before every group", () => {
 });
 
 test("first listed space: with spaces only in groups it is the first group's first space", () => {
-  const store = wsStore([{ id: "g1", name: "One", workspace: "base" }, { id: "g2", name: "Two", workspace: "base" }], { c: "g2", b: "g1", a: "g1" });
+  const store = wsStore(
+    [
+      { id: "g1", name: "One", workspace: "base" },
+      { id: "g2", name: "Two", workspace: "base" },
+    ],
+    { c: "g2", b: "g1", a: "g1" },
+  );
   assert.equal(firstListedSpace(store, "base", arrangeRows([listedRow("c"), listedRow("b"), listedRow("a")])), "b");
 });
 
@@ -1366,7 +1755,10 @@ test("first listed space: an empty workspace gives none", () => {
 
 test("first listed space: a worktree is never chosen ahead of its main checkout", () => {
   const repo = JSON.stringify([null, "/r/.git"]);
-  const rows = arrangeRows([listedRow("wt", { g: { repo, linked: true } }), listedRow("main", { g: { repo, linked: false } })]);
+  const rows = arrangeRows([
+    listedRow("wt", { g: { repo, linked: true } }),
+    listedRow("main", { g: { repo, linked: false } }),
+  ]);
   assert.equal(firstListedSpace(wsStore([], {}), "base", rows), "main");
 });
 
@@ -1409,12 +1801,23 @@ test("the first space is selected only with the focus flag, a store read from di
   assert.equal(focusReady({ flag: true, storeRead: true, id: "base", active: present }), true);
 });
 
-const VALID_TEXT = serializeStore({ version: 1, workspaces: [{ id: "w1", name: "Acme", icon: "layers", color: "accent" }], assign: {} });
-const KEPT = storeFromShared({ version: 1, workspaces: [{ id: "k", name: "Kept", icon: "layers", color: "accent" }], assign: {} });
+const VALID_TEXT = serializeStore({
+  version: 1,
+  workspaces: [{ id: "w1", name: "Acme", icon: "layers", color: "accent" }],
+  assign: {},
+});
+const KEPT = storeFromShared({
+  version: 1,
+  workspaces: [{ id: "k", name: "Kept", icon: "layers", color: "accent" }],
+  assign: {},
+});
 
 test("a store read that finds a valid file gives that store, counted as read", async () => {
   const result = await readStoreOnce(async () => VALID_TEXT, "/f", KEPT);
-  assert.deepEqual(result.store.workspaces.map((w) => w.id), ["w1"]);
+  assert.deepEqual(
+    result.store.workspaces.map((w) => w.id),
+    ["w1"],
+  );
   assert.equal(result.read, true);
 });
 
@@ -1425,7 +1828,13 @@ test("a store read that finds no file gives the empty store, counted as read", a
 });
 
 test("a store read that rejects keeps the previous store and is not counted as read", async () => {
-  const result = await readStoreOnce(async () => { throw new Error("denied"); }, "/f", KEPT);
+  const result = await readStoreOnce(
+    async () => {
+      throw new Error("denied");
+    },
+    "/f",
+    KEPT,
+  );
   assert.equal(result.store, KEPT);
   assert.equal(result.read, false);
 });
@@ -1438,17 +1847,27 @@ test("a store read that finds malformed JSON gives what the parser gives, counte
 
 test("a store read that finds the file after a rejected one gives that store, counted as read", async () => {
   let calls = 0;
-  const read = async () => { calls += 1; if (calls === 1) throw new Error("denied"); return VALID_TEXT; };
+  const read = async () => {
+    calls += 1;
+    if (calls === 1) throw new Error("denied");
+    return VALID_TEXT;
+  };
   const first = await readStoreOnce(read, "/f", KEPT);
   const second = await readStoreOnce(read, "/f", first.store);
   assert.equal(first.read, false);
-  assert.deepEqual(second.store.workspaces.map((w) => w.id), ["w1"]);
+  assert.deepEqual(
+    second.store.workspaces.map((w) => w.id),
+    ["w1"],
+  );
   assert.equal(second.read, true);
 });
 
 test("the store folder is made with mkdir -p through the given exec", async () => {
   const calls = [];
-  const result = await ensureStoreDir(async (...args) => { calls.push(args); return { code: 0, stderr: "" }; }, "/h/workspaces");
+  const result = await ensureStoreDir(async (...args) => {
+    calls.push(args);
+    return { code: 0, stderr: "" };
+  }, "/h/workspaces");
   assert.deepEqual(calls, [["/bin/mkdir", ["-p", "/h/workspaces"]]]);
   assert.equal(result.error, undefined);
 });
@@ -1467,9 +1886,18 @@ function openFlow({ start, answersAt = Infinity, opening = new Set() }) {
   const io = {
     opening,
     key: "/h/a",
-    start: async () => { log.starts += 1; return start(); },
-    probe: async () => { log.probes += 1; return log.probes >= answersAt; },
-    sleep: async (ms) => { log.sleeps += 1; log.clock += ms; },
+    start: async () => {
+      log.starts += 1;
+      return start();
+    },
+    probe: async () => {
+      log.probes += 1;
+      return log.probes >= answersAt;
+    },
+    sleep: async (ms) => {
+      log.sleeps += 1;
+      log.clock += ms;
+    },
     now: () => log.clock,
   };
   return { io, log, opening };
@@ -1496,7 +1924,10 @@ test("an open that launches holds its home through the probes and frees it once 
   const held = [];
   const { io, log } = openFlow({ start: async () => ({ launched: true }), answersAt: 3, opening });
   const probe = io.probe;
-  io.probe = async () => { held.push(opening.has("/h/a")); return probe(); };
+  io.probe = async () => {
+    held.push(opening.has("/h/a"));
+    return probe();
+  };
   const result = await runOpen(io);
   assert.deepEqual(result, {});
   assert.equal(log.probes, 3);
@@ -1508,7 +1939,10 @@ test("an open whose socket never answers frees its home once 15 seconds have pas
   const { io, log, opening } = openFlow({ start: async () => ({ launched: true }) });
   const heldAt = [];
   const probe = io.probe;
-  io.probe = async () => { heldAt.push([log.clock, opening.has("/h/a")]); return probe(); };
+  io.probe = async () => {
+    heldAt.push([log.clock, opening.has("/h/a")]);
+    return probe();
+  };
   const result = await runOpen(io);
   assert.deepEqual(result, {});
   assert.ok(log.clock >= 15000, `waited only ${log.clock} ms`);
@@ -1545,23 +1979,42 @@ test("a second open of a home being held is refused and runs nothing, while anot
 test("the mod's sources hold no masked placeholder in place of their own text", () => {
   const dir = new URL("../src/", import.meta.url);
   const placeholder = "MASKED by " + "secret-mask";
-  const tainted = readdirSync(dir).filter((name) => name.endsWith(".js") && readFileSync(new URL(name, dir), "utf8").includes(placeholder));
+  const tainted = readdirSync(dir).filter(
+    (name) => name.endsWith(".js") && readFileSync(new URL(name, dir), "utf8").includes(placeholder),
+  );
   assert.deepEqual(tainted, []);
 });
 
 const term = (address, labels, extra = {}) => ({ address, state: "live", labels, ...extra });
 const hostSpace = (id, machine = null, folder = "") => ({ id, machine, folder, name: id });
 const ready = (...names) => names.map((name) => ({ name, layout: "ready" }));
-const unplacedAddresses = (store, activeId, terminals, spaces, machines) => unplacedTerminals(store, activeId, terminals, spaces, machines).map((t) => t.address);
-const cores = storeOf([{ ...workspace("base", "Base"), machine: "base-digital" }, { ...workspace("argon", "Argon"), machine: "planet-argon" }, workspace("free", "Free")]);
+const unplacedAddresses = (store, activeId, terminals, spaces, machines) =>
+  unplacedTerminals(store, activeId, terminals, spaces, machines).map((t) => t.address);
+const cores = storeOf([
+  { ...workspace("base", "Base"), machine: "base-digital" },
+  { ...workspace("argon", "Argon"), machine: "planet-argon" },
+  workspace("free", "Free"),
+]);
 
 test("unplaced terminals: a live terminal with no space label is listed in Default", () => {
   assert.deepEqual(unplacedAddresses(cores, undefined, [term("t4m", {})], [hostSpace("sp1")], ready(null)), ["t4m"]);
 });
 
 test("unplaced terminals: a terminal labelled with a listed space on its machine is not listed", () => {
-  assert.deepEqual(unplacedAddresses(cores, undefined, [term("t4m", { "herdr.space": "sp1" })], [hostSpace("sp1")], ready(null)), []);
-  assert.deepEqual(unplacedAddresses(cores, undefined, [term("base-digital/t7", { "herdr.space": "sp1" })], [hostSpace("base-digital/sp1", "base-digital")], ready("base-digital")), []);
+  assert.deepEqual(
+    unplacedAddresses(cores, undefined, [term("t4m", { "herdr.space": "sp1" })], [hostSpace("sp1")], ready(null)),
+    [],
+  );
+  assert.deepEqual(
+    unplacedAddresses(
+      cores,
+      undefined,
+      [term("base-digital/t7", { "herdr.space": "sp1" })],
+      [hostSpace("base-digital/sp1", "base-digital")],
+      ready("base-digital"),
+    ),
+    [],
+  );
 });
 
 test("unplaced terminals: a finished terminal is not listed", () => {
@@ -1570,18 +2023,27 @@ test("unplaced terminals: a finished terminal is not listed", () => {
 
 test("unplaced terminals: Default lists every core, a workspace only its own", () => {
   const all = [term("base-digital/t7", {}), term("planet-argon/t2", {}), term("t4m", {})];
-  assert.deepEqual(unplacedAddresses(cores, undefined, all, [], ready(null, "base-digital", "planet-argon")), ["base-digital/t7", "planet-argon/t2", "t4m"]);
+  assert.deepEqual(unplacedAddresses(cores, undefined, all, [], ready(null, "base-digital", "planet-argon")), [
+    "base-digital/t7",
+    "planet-argon/t2",
+    "t4m",
+  ]);
   assert.deepEqual(unplacedAddresses(cores, "base", all, [], []), ["base-digital/t7"]);
   assert.deepEqual(unplacedAddresses(cores, "argon", all, [], []), ["planet-argon/t2"]);
 });
 
 test("unplaced terminals: a workspace with no core lists none", () => {
-  assert.deepEqual(unplacedAddresses(cores, "free", [term("t4m", {}), term("base-digital/t7", {})], [], ready(null, "base-digital")), []);
+  assert.deepEqual(
+    unplacedAddresses(cores, "free", [term("t4m", {}), term("base-digital/t7", {})], [], ready(null, "base-digital")),
+    [],
+  );
 });
 
 test("unplaced terminals: a label naming a space of another machine leaves the terminal listed", () => {
   const other = [hostSpace("base-digital/sp9", "base-digital")];
-  assert.deepEqual(unplacedAddresses(cores, undefined, [term("t4m", { "herdr.space": "sp9" })], other, ready(null)), ["t4m"]);
+  assert.deepEqual(unplacedAddresses(cores, undefined, [term("t4m", { "herdr.space": "sp9" })], other, ready(null)), [
+    "t4m",
+  ]);
 });
 
 test("unplaced terminals: while a machine layout loads none of its labelled terminals is listed, whatever ids other machines hold", () => {
@@ -1591,9 +2053,16 @@ test("unplaced terminals: while a machine layout loads none of its labelled term
     term("base-digital/t2", { "herdr.space": "sp2" }),
     term("base-digital/t3", { "herdr.space": "sp7" }),
   ];
-  const loading = [{ name: null, layout: "ready" }, { name: "base-digital", layout: "loading" }];
+  const loading = [
+    { name: null, layout: "ready" },
+    { name: "base-digital", layout: "loading" },
+  ];
   assert.deepEqual(unplacedAddresses(cores, undefined, terminals, spaces, loading), []);
-  assert.deepEqual(unplacedAddresses(cores, undefined, terminals, spaces, ready(null, "base-digital")), ["base-digital/t1", "base-digital/t2", "base-digital/t3"]);
+  assert.deepEqual(unplacedAddresses(cores, undefined, terminals, spaces, ready(null, "base-digital")), [
+    "base-digital/t1",
+    "base-digital/t2",
+    "base-digital/t3",
+  ]);
 });
 
 test("unplaced terminals: a local label equal to a space id of another machine counts only once the local layout is ready", () => {
@@ -1617,7 +2086,11 @@ test("unplaced terminals: labels absent or not an object count as no label", () 
 
 test("place label: the hc arguments label the terminal with the space's own-machine id", () => {
   assert.deepEqual(placeLabelArgs({ address: "t4m" }, hostSpace("sp1")), ["label", "t4m", "herdr.space=sp1"]);
-  assert.deepEqual(placeLabelArgs({ address: "base-digital/t7" }, hostSpace("base-digital/sp1", "base-digital")), ["label", "base-digital/t7", "herdr.space=sp1"]);
+  assert.deepEqual(placeLabelArgs({ address: "base-digital/t7" }, hostSpace("base-digital/sp1", "base-digital")), [
+    "label",
+    "base-digital/t7",
+    "herdr.space=sp1",
+  ]);
 });
 
 test("place label: a space on another machine gives no arguments", () => {
@@ -1653,14 +2126,19 @@ test("add target: of several spaces only the shown one counts", () => {
 });
 
 test("remove from space: a placed terminal's pane menu offers it right before Close pane", () => {
-  const items = menuItems({ tab: "pane", target: { terminal: "t4m", pane: "p1" } }, null, cores, undefined, [term("t4m", { "herdr.space": "sp1" })]);
+  const items = menuItems({ tab: "pane", target: { terminal: "t4m", pane: "p1" } }, null, cores, undefined, [
+    term("t4m", { "herdr.space": "sp1" }),
+  ]);
   const at = items.findIndex((it) => it[0] === "Remove from space");
   assert.deepEqual(items[at], ["Remove from space", "workspaces.unplace", { terminal: "t4m" }]);
   assert.equal(items[at + 1][0], "Close pane");
 });
 
 test("remove from space: an empty or absent space label offers none", () => {
-  const labels = (l) => menuItems({ tab: "pane", target: { terminal: "t4m", pane: "p1" } }, null, cores, undefined, [term("t4m", l)]).map((it) => it[0]);
+  const labels = (l) =>
+    menuItems({ tab: "pane", target: { terminal: "t4m", pane: "p1" } }, null, cores, undefined, [term("t4m", l)]).map(
+      (it) => it[0],
+    );
   assert.ok(!labels({ "herdr.space": "" }).includes("Remove from space"));
   assert.ok(!labels({}).includes("Remove from space"));
   assert.ok(!labels(undefined).includes("Remove from space"));
@@ -1677,8 +2155,16 @@ test("remove from space: the hc arguments clear the space label", () => {
 });
 
 test("sidebar view: the rail lists the three views in order with icons that exist", () => {
-  assert.deepEqual(SIDEBAR_VIEWS.map((v) => [v.id, v.icon]), [["sidebar-spaces", "layers"], ["files", "files"], ["changes", "git-compare"]]);
-  for (const view of SIDEBAR_VIEWS) assert.ok(existsSync(new URL(`../mods/workspaces/${view.icon}.svg`, import.meta.url)), view.icon);
+  assert.deepEqual(
+    SIDEBAR_VIEWS.map((v) => [v.id, v.icon]),
+    [
+      ["sidebar-spaces", "layers"],
+      ["files", "files"],
+      ["changes", "git-compare"],
+    ],
+  );
+  for (const view of SIDEBAR_VIEWS)
+    assert.ok(existsSync(new URL(`../mods/workspaces/${view.icon}.svg`, import.meta.url)), view.icon);
 });
 
 test("sidebar view: a click moves to the next view and wraps at the end", () => {
@@ -1697,9 +2183,18 @@ const withSearch = stackWith("sidebar-spaces", "files", "changes", "search");
 const withoutSearch = stackWith("sidebar-spaces", "files", "changes");
 
 test("sidebar view: Search is listed after Changes only when the layout's stack has the search block", () => {
-  assert.deepEqual(sidebarViews(withSearch).map((v) => v.id), ["sidebar-spaces", "files", "changes", "search"]);
-  assert.deepEqual(sidebarViews(withoutSearch).map((v) => v.id), ["sidebar-spaces", "files", "changes"]);
-  assert.deepEqual(sidebarViews(undefined).map((v) => v.id), ["sidebar-spaces", "files", "changes"]);
+  assert.deepEqual(
+    sidebarViews(withSearch).map((v) => v.id),
+    ["sidebar-spaces", "files", "changes", "search"],
+  );
+  assert.deepEqual(
+    sidebarViews(withoutSearch).map((v) => v.id),
+    ["sidebar-spaces", "files", "changes"],
+  );
+  assert.deepEqual(
+    sidebarViews(undefined).map((v) => v.id),
+    ["sidebar-spaces", "files", "changes"],
+  );
   assert.equal(sidebarViews(withSearch).at(-1).label, "Search");
 });
 
@@ -1732,8 +2227,16 @@ test("tab panels: the header writes an empty list unless the key already holds o
 });
 
 test("switcher height: counts every row, the separator and the padding, capped at 480", () => {
-  const cases = [[0, 115], [1, 147], [10, 435], [11, 467], [12, 480], [50, 480]];
-  for (const [workspaces, height] of cases) assert.equal(switcherPopupHeight(workspaces), height, `${workspaces} workspaces`);
+  const cases = [
+    [0, 115],
+    [1, 147],
+    [10, 435],
+    [11, 467],
+    [12, 480],
+    [50, 480],
+  ];
+  for (const [workspaces, height] of cases)
+    assert.equal(switcherPopupHeight(workspaces), height, `${workspaces} workspaces`);
 });
 
 test("window request: a request is new only when its seq is above the one the header handled", () => {
@@ -1769,7 +2272,10 @@ test("next window request seq follows the stored request and always counts as ne
   }
 });
 
-const localMachines = [{ name: "base-digital", target: "sh -c" }, { name: "planet-argon", target: "ssh base" }];
+const localMachines = [
+  { name: "base-digital", target: "sh -c" },
+  { name: "planet-argon", target: "ssh base" },
+];
 
 test("folder space local: Default and a core listed as this computer", () => {
   assert.equal(newSpaceIsLocal(cores, undefined, localMachines), true);
@@ -1855,11 +2361,23 @@ test("folder list script: lists the folders of a real directory, marks a git one
     assert.equal(shown.status, 0);
     const parsed = lib.parseFolderList(shown.stdout);
     assert.equal(parsed.folder, realpathSync(root));
-    assert.deepEqual(parsed.rows.map((r) => r.name), ["-dash", "alpha", "Beta", "dol$HOME", 'dq"x', "nl\nx", "plain", "q'uote", "repo", "sp ace"]);
-    assert.deepEqual(parsed.rows.filter((r) => r.git).map((r) => r.name), ["repo"]);
+    assert.deepEqual(
+      parsed.rows.map((r) => r.name),
+      ["-dash", "alpha", "Beta", "dol$HOME", 'dq"x', "nl\nx", "plain", "q'uote", "repo", "sp ace"],
+    );
+    assert.deepEqual(
+      parsed.rows.filter((r) => r.git).map((r) => r.name),
+      ["repo"],
+    );
     const withHidden = lib.parseFolderList(folderListRun(root, true, tmpdir()).stdout);
-    assert.equal(withHidden.rows.some((r) => r.name === ".hid"), true);
-    assert.equal(parsed.rows.some((r) => r.name === ".hid"), false);
+    assert.equal(
+      withHidden.rows.some((r) => r.name === ".hid"),
+      true,
+    );
+    assert.equal(
+      parsed.rows.some((r) => r.name === ".hid"),
+      false,
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -1901,7 +2419,8 @@ test("folder list script: ~ is the home folder and ~/name is a folder under it",
   const home = mkdtempSync(join(tmpdir(), "folder-home-"));
   try {
     mkdirSync(join(home, "work"));
-    const run = (folder) => spawnSync("sh", lib.folderListArgs(folder, false), { env: { ...process.env, HOME: home }, encoding: "utf8" });
+    const run = (folder) =>
+      spawnSync("sh", lib.folderListArgs(folder, false), { env: { ...process.env, HOME: home }, encoding: "utf8" });
     assert.equal(lib.parseFolderList(run("~").stdout).folder, realpathSync(home));
     assert.equal(lib.parseFolderList(run("~/work").stdout).folder, realpathSync(join(home, "work")));
   } finally {
@@ -1912,8 +2431,22 @@ test("folder list script: ~ is the home folder and ~/name is a folder under it",
 const record = (...parts) => parts.join("\0");
 
 test("folder list parse: the first record is the folder and each next one a marked child", () => {
-  assert.deepEqual(lib.parseFolderList(record("/srv", "-a", "gb", "")), { folder: "/srv", rows: [{ name: "a", git: false }, { name: "b", git: true }], more: 0 });
-  assert.deepEqual(lib.parseFolderList(record("/srv", "-a", "gb")), { folder: "/srv", rows: [{ name: "a", git: false }, { name: "b", git: true }], more: 0 });
+  assert.deepEqual(lib.parseFolderList(record("/srv", "-a", "gb", "")), {
+    folder: "/srv",
+    rows: [
+      { name: "a", git: false },
+      { name: "b", git: true },
+    ],
+    more: 0,
+  });
+  assert.deepEqual(lib.parseFolderList(record("/srv", "-a", "gb")), {
+    folder: "/srv",
+    rows: [
+      { name: "a", git: false },
+      { name: "b", git: true },
+    ],
+    more: 0,
+  });
 });
 
 test("folder list parse: names with spaces, quotes, a dollar, a leading dash and a newline come back exactly", () => {
@@ -1930,11 +2463,15 @@ test("folder list parse: an empty listing is the folder and no rows", () => {
 
 test("folder list parse: rows sort by name ignoring case", () => {
   const parsed = lib.parseFolderList(record("/", "-b", "-A", "-c", "-D", "-e", ""));
-  assert.deepEqual(parsed.rows.map((r) => r.name), ["A", "b", "c", "D", "e"]);
+  assert.deepEqual(
+    parsed.rows.map((r) => r.name),
+    ["A", "b", "c", "D", "e"],
+  );
 });
 
 test("folder list parse: more than 2,000 child folders shows the first 2,000 and counts the rest", () => {
-  const listing = (n) => lib.parseFolderList(record("/big", ...Array.from({ length: n }, (_, i) => `-d${String(i).padStart(5, "0")}`), ""));
+  const listing = (n) =>
+    lib.parseFolderList(record("/big", ...Array.from({ length: n }, (_, i) => `-d${String(i).padStart(5, "0")}`), ""));
   assert.equal(listing(1999).rows.length, 1999);
   assert.equal(listing(1999).more, 0);
   assert.equal(listing(2000).rows.length, 2000);
@@ -1948,9 +2485,18 @@ test("folder list parse: more than 2,000 child folders shows the first 2,000 and
 });
 
 test("folder list message: not a folder, no answer, another failure, and success", () => {
-  assert.equal(lib.folderListMessage({ code: 3, stdout: "", stderr: "" }, "remote", "/etc/hostname"), "Not a folder on remote: /etc/hostname");
-  assert.equal(lib.folderListMessage(new Error("`herdr.exec`: sh took longer than 10 s on remote and was stopped"), "remote", "~"), "remote did not answer");
-  assert.equal(lib.folderListMessage({ code: 255, stdout: "", stderr: "ssh: connect failed" }, "remote", "/srv"), "Could not list /srv on remote");
+  assert.equal(
+    lib.folderListMessage({ code: 3, stdout: "", stderr: "" }, "remote", "/etc/hostname"),
+    "Not a folder on remote: /etc/hostname",
+  );
+  assert.equal(
+    lib.folderListMessage(new Error("`herdr.exec`: sh took longer than 10 s on remote and was stopped"), "remote", "~"),
+    "remote did not answer",
+  );
+  assert.equal(
+    lib.folderListMessage({ code: 255, stdout: "", stderr: "ssh: connect failed" }, "remote", "/srv"),
+    "Could not list /srv on remote",
+  );
   assert.equal(lib.folderListMessage({ code: 0, stdout: "/srv\0", stderr: "" }, "remote", "/srv"), undefined);
 });
 
@@ -2083,21 +2629,47 @@ test("card style: the shared value picks task or activity, and a missing, null o
 
 test("card style: a settings file that still names the retired orb style gets the task card", () => {
   assert.equal(lib.cardStyleOf("orb"), "task");
-  assert.equal(lib.cardStyleFromLayout(() => ({ agent_cards: "orb" })), "task");
+  assert.equal(
+    lib.cardStyleFromLayout(() => ({ agent_cards: "orb" })),
+    "task",
+  );
 });
 
 test("card style from the layout: the Agent cards option of Settings > Look picks task or activity", () => {
-  assert.equal(lib.cardStyleFromLayout(() => ({ agent_cards: "activity" })), "activity");
-  assert.equal(lib.cardStyleFromLayout(() => ({ agent_cards: "task", chat_width: "full" })), "task");
+  assert.equal(
+    lib.cardStyleFromLayout(() => ({ agent_cards: "activity" })),
+    "activity",
+  );
+  assert.equal(
+    lib.cardStyleFromLayout(() => ({ agent_cards: "task", chat_width: "full" })),
+    "task",
+  );
 });
 
 test("card style from the layout: a missing or unknown option, or a Herdr with no layout options, gives task and never throws", () => {
-  assert.equal(lib.cardStyleFromLayout(() => ({})), "task");
-  assert.equal(lib.cardStyleFromLayout(() => ({ agent_cards: "rail" })), "task");
-  assert.equal(lib.cardStyleFromLayout(() => ({ agent_cards: true })), "task");
-  assert.equal(lib.cardStyleFromLayout(() => undefined), "task");
+  assert.equal(
+    lib.cardStyleFromLayout(() => ({})),
+    "task",
+  );
+  assert.equal(
+    lib.cardStyleFromLayout(() => ({ agent_cards: "rail" })),
+    "task",
+  );
+  assert.equal(
+    lib.cardStyleFromLayout(() => ({ agent_cards: true })),
+    "task",
+  );
+  assert.equal(
+    lib.cardStyleFromLayout(() => undefined),
+    "task",
+  );
   assert.equal(lib.cardStyleFromLayout(undefined), "task");
-  assert.equal(lib.cardStyleFromLayout(() => { throw new Error("no layout loaded"); }), "task");
+  assert.equal(
+    lib.cardStyleFromLayout(() => {
+      throw new Error("no layout loaded");
+    }),
+    "task",
+  );
 });
 
 test("card styles: the layout's Agent cards option offers the same styles, in the same order, with task by default", () => {
@@ -2106,13 +2678,22 @@ test("card styles: the layout's Agent cards option offers the same styles, in th
   assert.equal(option?.kind, "choice");
   assert.equal(option?.label, "Agent cards");
   assert.equal(option?.default, "task");
-  assert.deepEqual(option?.choices.map((choice) => [choice.value, choice.label]), lib.CARD_STYLES.map((style) => [style.id, style.label]));
+  assert.deepEqual(
+    option?.choices.map((choice) => [choice.value, choice.label]),
+    lib.CARD_STYLES.map((style) => [style.id, style.label]),
+  );
   assert.equal(Object.keys(layout.options).at(-1), "agent_cards");
 });
 
 test("card styles: the menu lists task first, then activity, each with its label", () => {
-  assert.deepEqual(lib.CARD_STYLES.map((style) => style.id), ["task", "activity"]);
-  assert.deepEqual(lib.CARD_STYLES.map((style) => style.label), ["Task and live line", "Activity cards"]);
+  assert.deepEqual(
+    lib.CARD_STYLES.map((style) => style.id),
+    ["task", "activity"],
+  );
+  assert.deepEqual(
+    lib.CARD_STYLES.map((style) => style.label),
+    ["Task and live line", "Activity cards"],
+  );
 });
 
 test("card title: a title that only names the agent's program says nothing, so the card never repeats its logo in words", () => {
@@ -2165,7 +2746,10 @@ test("live line: text equal to the title line shown above it, leading symbols as
 
 test("card footer: this computer is 'default' with the monitor icon, another machine its name with the server icon", () => {
   assert.deepEqual(lib.cardFooter("t1", "main"), { machine: { icon: "monitor", name: "default" }, branch: "main" });
-  assert.deepEqual(lib.cardFooter("build-box/t7", "feat/x"), { machine: { icon: "server", name: "build-box" }, branch: "feat/x" });
+  assert.deepEqual(lib.cardFooter("build-box/t7", "feat/x"), {
+    machine: { icon: "server", name: "build-box" },
+    branch: "feat/x",
+  });
 });
 
 test("card footer: a missing or empty branch leaves no branch part", () => {
@@ -2188,8 +2772,19 @@ test("badge fill: no stored color, or a name that is neither a hue nor a theme k
   assert.equal(lib.badgeFill("no-such-color", theme), "#22a99a");
 });
 
-const repoGit = (over = {}) => ({ name: "web", branch: "feat/cards", ahead: 0, behind: 0, repo: '[null,"/root/web/.git"]', linked: false, ...over });
-const coreList = [{ name: "base-digital", target: "sh -c" }, { name: "vps", target: "ssh vps" }];
+const repoGit = (over = {}) => ({
+  name: "web",
+  branch: "feat/cards",
+  ahead: 0,
+  behind: 0,
+  repo: '[null,"/root/web/.git"]',
+  linked: false,
+  ...over,
+});
+const coreList = [
+  { name: "base-digital", target: "sh -c" },
+  { name: "vps", target: "ssh vps" },
+];
 
 test("space card footer: a space of this computer shows the monitor icon alone, This computer in its tooltip", () => {
   const here = { label: "This computer", icon: "monitor", here: true };
@@ -2198,7 +2793,11 @@ test("space card footer: a space of this computer shows the monitor icon alone, 
 });
 
 test("space card footer: a space on a core run on this computer by sh -c shows the monitor icon and the core's name", () => {
-  assert.deepEqual(lib.spaceCardFooter({ name: "web", machine: "base-digital" }, { machines: coreList }).machine, { label: "base-digital", icon: "monitor", here: false });
+  assert.deepEqual(lib.spaceCardFooter({ name: "web", machine: "base-digital" }, { machines: coreList }).machine, {
+    label: "base-digital",
+    icon: "monitor",
+    here: false,
+  });
 });
 
 test("space card footer: a space on another machine shows the server icon and the machine's name, listed or not", () => {
@@ -2213,7 +2812,8 @@ test("space card footer: the folder is the base name of the space's place, a tra
 });
 
 test("space card footer: a space with no folder, or at the root, has no folder part", () => {
-  for (const folder of [undefined, "", "/"]) assert.equal(lib.spaceCardFooter({ name: "web" }, { folder }).folder, undefined);
+  for (const folder of [undefined, "", "/"])
+    assert.equal(lib.spaceCardFooter({ name: "web" }, { folder }).folder, undefined);
 });
 
 test("space card footer: main and master show as any other branch", () => {
@@ -2247,23 +2847,49 @@ test("space card footer: a detached head reads detached, as git status reports i
 
 test("space card footer: folder and branch are one text joined with a middle dot, so a long pair is cut at its end, the branch first", () => {
   const long = "feature/a-very-long-branch-name-that-does-not-fit-the-card";
-  assert.equal(lib.spaceCardFooter({ name: "web" }, { git: repoGit({ branch: long }), folder: "/root/web" }).place, `web · ${long}`);
+  assert.equal(
+    lib.spaceCardFooter({ name: "web" }, { git: repoGit({ branch: long }), folder: "/root/web" }).place,
+    `web · ${long}`,
+  );
   assert.equal(lib.spaceCardFooter({ name: "web" }, { git: repoGit(), folder: "" }).place, "feat/cards");
 });
 
 test("space card footer: the badge letters are the monogram of the space's name, as its agents' cards show", () => {
-  for (const name of ["herdr workspaces", "api", "🚀 api", "~", "🚀", ""]) assert.equal(lib.spaceCardFooter({ name }, {}).badge, lib.monogram(name));
+  for (const name of ["herdr workspaces", "api", "🚀 api", "~", "🚀", ""])
+    assert.equal(lib.spaceCardFooter({ name }, {}).badge, lib.monogram(name));
 });
 
 test("sub-agent card: a terminal started with hc under an agent reads as an agent of the parent's space, with its own name and status", () => {
   const parent = { address: "t2", space: "s1", space_name: "api", tab: "w1", status: "working" };
-  const kid = { address: "t9", state: "live", name: "formal-proofs", title: "Provas formais", status: "error", program: { name: "Claude Code" }, report: { app: "claude-code" } };
+  const kid = {
+    address: "t9",
+    state: "live",
+    name: "formal-proofs",
+    title: "Provas formais",
+    status: "error",
+    program: { name: "Claude Code" },
+    report: { app: "claude-code" },
+  };
   const card = lib.kidAsAgent(kid, parent, "blocked", "t9");
   assert.deepEqual(
-    [card.address, card.space, card.space_name, card.tab, card.status, card.title, card.app, card.program.name, card.focused, card.pane],
+    [
+      card.address,
+      card.space,
+      card.space_name,
+      card.tab,
+      card.status,
+      card.title,
+      card.app,
+      card.program.name,
+      card.focused,
+      card.pane,
+    ],
     ["t9", "s1", "formal-proofs", "w1", "blocked", "Provas formais", "claude-code", "Claude Code", true, null],
   );
-  assert.equal(lib.kidAsAgent({ address: "t8", state: "live", template: "shell" }, parent, "idle", "t2").space_name, "shell");
+  assert.equal(
+    lib.kidAsAgent({ address: "t8", state: "live", template: "shell" }, parent, "idle", "t2").space_name,
+    "shell",
+  );
   assert.equal(lib.kidAsAgent({ address: "t7", state: "live" }, parent, "idle", undefined).space_name, "t7");
 });
 
@@ -2276,6 +2902,11 @@ test("sub-agent card: only a terminal whose program reported itself gets a card;
 test("agent card click: a card with a pane focuses it and offers actions; a sub-agent card with none peeks its terminal", () => {
   assert.deepEqual(lib.cardTarget({ address: "t2", pane: "p4" }), { kind: "pane", pane: "p4" });
   assert.deepEqual(lib.cardTarget({ address: "t9", pane: null }), { kind: "peek", terminal: "t9" });
-  const kid = lib.kidAsAgent({ address: "t9", state: "live", report: { app: "claude-code" } }, { space: "s1", tab: "w1" }, "working", undefined);
+  const kid = lib.kidAsAgent(
+    { address: "t9", state: "live", report: { app: "claude-code" } },
+    { space: "s1", tab: "w1" },
+    "working",
+    undefined,
+  );
   assert.deepEqual(lib.cardTarget(kid), { kind: "peek", terminal: "t9" });
 });

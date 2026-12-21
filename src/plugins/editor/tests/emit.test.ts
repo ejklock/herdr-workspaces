@@ -1,15 +1,39 @@
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const source = resolve(import.meta.dirname, "..");
 const compilerBin = resolve(source, "..", "..", "..", "node_modules", ".bin");
 const helpers = resolve(source, "..", "..", "..", "bin", "plugin");
-const configs = ["tsconfig.json", "tsconfig.files.json", "tsconfig.diff.json", "tsconfig.list.json", "tsconfig.search.json"];
-const entries = ["editor/editor/main.js", "editor-files/files/main.js", "editor-changes/list/main.js", "editor-diff/changes/pane.js", "editor-search/search/main.js", "editor-search/kernel/diff-pane.js"];
+const configs = [
+  "tsconfig.json",
+  "tsconfig.files.json",
+  "tsconfig.diff.json",
+  "tsconfig.list.json",
+  "tsconfig.search.json",
+];
+const entries = [
+  "editor/editor/main.js",
+  "editor-files/files/main.js",
+  "editor-changes/list/main.js",
+  "editor-diff/changes/pane.js",
+  "editor-search/search/main.js",
+  "editor-search/kernel/diff-pane.js",
+];
 
 let root: string;
 let plugin: string;
@@ -45,7 +69,10 @@ describe("emitting the plugin without Herdr's type files", () => {
   it("ships the search engine's license beside its built files", () => {
     const run = emit();
     assert.equal(run.status, 0, run.stderr);
-    assert.equal(readFileSync(join(root, "build", "editor", "mods", "editor-search", "search", "LICENSE-vscode.txt"), "utf8"), readFileSync(join(source, "src", "search", "LICENSE-vscode.txt"), "utf8"));
+    assert.equal(
+      readFileSync(join(root, "build", "editor", "mods", "editor-search", "search", "LICENSE-vscode.txt"), "utf8"),
+      readFileSync(join(source, "src", "search", "LICENSE-vscode.txt"), "utf8"),
+    );
   });
 
   it("keeps real type files in place and unchanged", () => {

@@ -9,9 +9,13 @@ const STATE_FILES: readonly { kind: Progress; file: string; label: string; abort
 ];
 
 /** One call that prints where git keeps each state file, one path per line in the order of `STATE_FILES`; the path is relative to the repository root, or absolute in a linked worktree. */
-export const PROGRESS_ARGS: string[] = ["rev-parse", ...STATE_FILES.flatMap(s => ["--git-path", s.file])];
+export const PROGRESS_ARGS: string[] = ["rev-parse", ...STATE_FILES.flatMap((s) => ["--git-path", s.file])];
 
-const lines = (text: string): string[] => text.split("\n").map(l => l.trim()).filter(Boolean);
+const lines = (text: string): string[] =>
+  text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
 
 /**
  * The operation in progress, from the paths git printed and the ones `ls -d` found to exist.
@@ -40,6 +44,9 @@ export function progressPaths(printed: string): string[] {
  * @returns The chip's label and a tooltip on how to finish the operation from a terminal.
  */
 export function progressChip(kind: Progress): { label: string; tooltip: string } {
-  const state = STATE_FILES.find(s => s.kind === kind)!;
-  return { label: state.label, tooltip: `${state.label}: resolve the conflicts and commit from a terminal, or run ${state.abort} to give up.` };
+  const state = STATE_FILES.find((s) => s.kind === kind)!;
+  return {
+    label: state.label,
+    tooltip: `${state.label}: resolve the conflicts and commit from a terminal, or run ${state.abort} to give up.`,
+  };
 }

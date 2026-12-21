@@ -55,8 +55,14 @@ describe("RequestDesk.look", () => {
   });
 
   it("reads nothing for a terminal with no adapter, a screen with no request, or a screen hc cannot read", async () => {
-    assert.equal(await new RequestDesk({ hc: fakeHc(["request:a"]).hc, adapterFor: () => undefined, sleep }).look("t1", []), undefined);
-    assert.equal(await new RequestDesk({ hc: fakeHc(["a prompt"]).hc, adapterFor: () => adapter, sleep }).look("t1", []), undefined);
+    assert.equal(
+      await new RequestDesk({ hc: fakeHc(["request:a"]).hc, adapterFor: () => undefined, sleep }).look("t1", []),
+      undefined,
+    );
+    assert.equal(
+      await new RequestDesk({ hc: fakeHc(["a prompt"]).hc, adapterFor: () => adapter, sleep }).look("t1", []),
+      undefined,
+    );
     const failing = async (): Promise<HcAnswer> => ({ code: 1, stdout: "", stderr: "gone" });
     assert.equal(await new RequestDesk({ hc: failing, adapterFor: () => adapter, sleep }).look("t1", []), undefined);
     const throwing = async (): Promise<HcAnswer> => Promise.reject(new Error("no hc"));
@@ -67,15 +73,28 @@ describe("RequestDesk.look", () => {
 describe("RequestDesk.answer", () => {
   it("sends the answer's keys when the screen still shows the same request", async () => {
     const { hc, calls } = fakeHc(["request:a"]);
-    const outcome = await new RequestDesk({ hc, adapterFor: () => adapter, sleep }).answer("t1", request("a"), { kind: "choose", option: 0 }, []);
+    const outcome = await new RequestDesk({ hc, adapterFor: () => adapter, sleep }).answer(
+      "t1",
+      request("a"),
+      { kind: "choose", option: 0 },
+      [],
+    );
     assert.deepEqual(outcome, { kind: "sent" });
-    assert.deepEqual(calls, [["read", "t1"], ["keys", "t1", "1"]]);
+    assert.deepEqual(calls, [
+      ["read", "t1"],
+      ["keys", "t1", "1"],
+    ]);
   });
 
   it("sends nothing when the screen shows another request, or none", async () => {
     for (const screen of ["request:b", "a prompt"]) {
       const { hc, calls } = fakeHc([screen]);
-      const outcome = await new RequestDesk({ hc, adapterFor: () => adapter, sleep }).answer("t1", request("a"), { kind: "choose", option: 0 }, []);
+      const outcome = await new RequestDesk({ hc, adapterFor: () => adapter, sleep }).answer(
+        "t1",
+        request("a"),
+        { kind: "choose", option: 0 },
+        [],
+      );
       assert.deepEqual(outcome, { kind: "changed" }, screen);
       assert.deepEqual(calls, [["read", "t1"]], screen);
     }
@@ -87,40 +106,83 @@ describe("RequestDesk.answer", () => {
       calls.push(args);
       return { code: 1, stdout: "", stderr: "gone" };
     };
-    assert.deepEqual(await new RequestDesk({ hc, adapterFor: () => adapter, sleep }).answer("t1", request("a"), { kind: "choose", option: 0 }, []), { kind: "changed" });
+    assert.deepEqual(
+      await new RequestDesk({ hc, adapterFor: () => adapter, sleep }).answer(
+        "t1",
+        request("a"),
+        { kind: "choose", option: 0 },
+        [],
+      ),
+      { kind: "changed" },
+    );
     assert.deepEqual(calls, [["read", "t1"]]);
   });
 
   it("refuses an answer the adapter cannot give, and sends nothing", async () => {
     const { hc, calls } = fakeHc(["request:a"]);
-    assert.deepEqual(await new RequestDesk({ hc, adapterFor: () => adapter, sleep }).answer("t1", request("a"), { kind: "dismiss" }, []), { kind: "refused" });
+    assert.deepEqual(
+      await new RequestDesk({ hc, adapterFor: () => adapter, sleep }).answer(
+        "t1",
+        request("a"),
+        { kind: "dismiss" },
+        [],
+      ),
+      { kind: "refused" },
+    );
     assert.deepEqual(calls, [["read", "t1"]]);
   });
 
   it("says why when hc keys fails", async () => {
     const { hc } = fakeHc(["request:a"], 1);
-    assert.deepEqual(await new RequestDesk({ hc, adapterFor: () => adapter, sleep }).answer("t1", request("a"), { kind: "choose", option: 0 }, []), { kind: "failed", reason: "no such terminal" });
+    assert.deepEqual(
+      await new RequestDesk({ hc, adapterFor: () => adapter, sleep }).answer(
+        "t1",
+        request("a"),
+        { kind: "choose", option: 0 },
+        [],
+      ),
+      { kind: "failed", reason: "no such terminal" },
+    );
   });
 
   it("takes the keys from the screen read just before, not from the card's copy of the request", async () => {
     const { hc, calls } = fakeHc(["request:a@2"]);
-    const fromHighlight: RequestAdapter = { read: readFake, keys: now => [{ keys: [`from-${String(now.cursor)}`] }] };
-    const outcome = await new RequestDesk({ hc, adapterFor: () => fromHighlight, sleep }).answer("t1", request("a", 0), { kind: "choose", option: 0 }, []);
+    const fromHighlight: RequestAdapter = { read: readFake, keys: (now) => [{ keys: [`from-${String(now.cursor)}`] }] };
+    const outcome = await new RequestDesk({ hc, adapterFor: () => fromHighlight, sleep }).answer(
+      "t1",
+      request("a", 0),
+      { kind: "choose", option: 0 },
+      [],
+    );
     assert.deepEqual(outcome, { kind: "sent" });
-    assert.deepEqual(calls, [["read", "t1"], ["keys", "t1", "from-2"]]);
+    assert.deepEqual(calls, [
+      ["read", "t1"],
+      ["keys", "t1", "from-2"],
+    ]);
   });
 
   /** Opens the own-words field with "4", then types once the screen shows the highlight on it (at 3). */
   const ownWords: RequestAdapter = {
     read: readFake,
-    keys: () => [{ keys: ["4"] }, { keys: ["3", "space", "d", "enter"], when: now => now.cursor === 3 }],
+    keys: () => [{ keys: ["4"] }, { keys: ["3", "space", "d", "enter"], when: (now) => now.cursor === 3 }],
   };
 
   it("sends a later step only once the screen shows what it waits for", async () => {
     const { hc, calls } = fakeHc(["request:a", "request:a", "request:a@3"]);
-    const outcome = await new RequestDesk({ hc, adapterFor: () => ownWords, sleep }).answer("t1", request("a"), { kind: "own", text: "3 d" }, []);
+    const outcome = await new RequestDesk({ hc, adapterFor: () => ownWords, sleep }).answer(
+      "t1",
+      request("a"),
+      { kind: "own", text: "3 d" },
+      [],
+    );
     assert.deepEqual(outcome, { kind: "sent" });
-    assert.deepEqual(calls, [["read", "t1"], ["keys", "t1", "4"], ["read", "t1"], ["read", "t1"], ["keys", "t1", "3", "space", "d", "enter"]]);
+    assert.deepEqual(calls, [
+      ["read", "t1"],
+      ["keys", "t1", "4"],
+      ["read", "t1"],
+      ["read", "t1"],
+      ["keys", "t1", "3", "space", "d", "enter"],
+    ]);
   });
 
   it("sends nothing more, and says the request changed, when the screen never shows what a step waits for", async () => {
@@ -129,15 +191,31 @@ describe("RequestDesk.answer", () => {
       calls.push(args);
       return { code: 0, stdout: args[0] === "read" ? "request:a" : "", stderr: "" };
     };
-    const outcome = await new RequestDesk({ hc, adapterFor: () => ownWords, sleep }).answer("t1", request("a"), { kind: "own", text: "3 d" }, []);
+    const outcome = await new RequestDesk({ hc, adapterFor: () => ownWords, sleep }).answer(
+      "t1",
+      request("a"),
+      { kind: "own", text: "3 d" },
+      [],
+    );
     assert.deepEqual(outcome, { kind: "changed" });
-    assert.deepEqual(calls.filter(call => call[0] === "keys"), [["keys", "t1", "4"]]);
+    assert.deepEqual(
+      calls.filter((call) => call[0] === "keys"),
+      [["keys", "t1", "4"]],
+    );
     assert.ok(calls.length < 60, "the wait is bounded");
   });
 
   it("refuses for a terminal with no adapter", async () => {
     const { hc, calls } = fakeHc(["request:a"]);
-    assert.deepEqual(await new RequestDesk({ hc, adapterFor: () => undefined, sleep }).answer("t1", request("a"), { kind: "choose", option: 0 }, []), { kind: "refused" });
+    assert.deepEqual(
+      await new RequestDesk({ hc, adapterFor: () => undefined, sleep }).answer(
+        "t1",
+        request("a"),
+        { kind: "choose", option: 0 },
+        [],
+      ),
+      { kind: "refused" },
+    );
     assert.deepEqual(calls, []);
   });
 });

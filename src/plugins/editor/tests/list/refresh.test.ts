@@ -6,11 +6,13 @@ import { coalesce, readsLogs, refsFingerprint, type Known } from "../../src/list
 function clock() {
   let now = 0;
   const timers: { at: number; fire: (cx: string) => void }[] = [];
-  const schedule = (ms: number, fire: (cx: string) => void): void => { timers.push({ at: now + ms, fire }); };
+  const schedule = (ms: number, fire: (cx: string) => void): void => {
+    timers.push({ at: now + ms, fire });
+  };
   const advance = (ms: number): void => {
     const end = now + ms;
     for (;;) {
-      const due = timers.filter(t => t.at <= end).sort((a, b) => a.at - b.at)[0];
+      const due = timers.filter((t) => t.at <= end).sort((a, b) => a.at - b.at)[0];
       if (!due) break;
       timers.splice(timers.indexOf(due), 1);
       now = due.at;
@@ -40,7 +42,10 @@ describe("coalesce", () => {
 
   it("runs once, 200 ms after the fifth of five pokes 50 ms apart", () => {
     const { time, ran, poke } = setup();
-    for (let i = 0; i < 5; i++) { poke(); if (i < 4) time.advance(50); }
+    for (let i = 0; i < 5; i++) {
+      poke();
+      if (i < 4) time.advance(50);
+    }
     time.advance(500);
     assert.deepEqual(ran, [400]);
   });
@@ -68,7 +73,7 @@ describe("coalesce", () => {
   it("runs with the context the timer gives its handler", () => {
     const time = clock();
     const given: string[] = [];
-    const poke = coalesce(time.schedule, cx => given.push(cx), 200);
+    const poke = coalesce(time.schedule, (cx) => given.push(cx), 200);
     poke();
     time.advance(200);
     assert.deepEqual(given, ["timer"]);

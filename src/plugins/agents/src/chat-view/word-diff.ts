@@ -39,7 +39,10 @@ function suffixLengths(before: readonly string[], after: readonly string[]): Uin
   for (let i = before.length - 1; i >= 0; i -= 1) {
     for (let j = after.length - 1; j >= 0; j -= 1) {
       const here = i * width + j;
-      lengths[here] = before[i] === after[j] ? (lengths[here + width + 1] ?? 0) + 1 : Math.max(lengths[here + width] ?? 0, lengths[here + 1] ?? 0);
+      lengths[here] =
+        before[i] === after[j]
+          ? (lengths[here + width + 1] ?? 0) + 1
+          : Math.max(lengths[here + width] ?? 0, lengths[here + 1] ?? 0);
     }
   }
   return lengths;
@@ -51,7 +54,7 @@ function commonTokens(before: readonly string[], after: readonly string[]): [boo
   const lengths = suffixLengths(before, after);
   const keptBefore = before.map(() => false);
   const keptAfter = after.map(() => false);
-  for (let i = 0, j = 0; i < before.length && j < after.length; ) {
+  for (let i = 0, j = 0; i < before.length && j < after.length;) {
     if (before[i] === after[j]) {
       keptBefore[i] = true;
       keptAfter[j] = true;
@@ -82,9 +85,12 @@ function bridges(tokens: readonly string[], changed: readonly boolean[], index: 
  */
 function segmentsOf(tokens: readonly string[], kept: readonly boolean[]): Segment[] {
   if (tokens.length === 0) return [];
-  if (!tokens.some((token, index) => kept[index] === true && !isSpace(token))) return [{ text: tokens.join(""), changed: true }];
+  if (!tokens.some((token, index) => kept[index] === true && !isSpace(token)))
+    return [{ text: tokens.join(""), changed: true }];
   const changed = tokens.map((_, index) => kept[index] !== true);
-  const marks = tokens.map((token, index) => changed[index] === true || (isSpace(token) && bridges(tokens, changed, index)));
+  const marks = tokens.map(
+    (token, index) => changed[index] === true || (isSpace(token) && bridges(tokens, changed, index)),
+  );
   const segments: Segment[] = [];
   tokens.forEach((token, index) => {
     const mark = marks[index] === true;
@@ -121,8 +127,8 @@ function runEnd(lines: readonly WordDiffLine[], from: number, op: DiffOp): numbe
  *   added line with no partner included, is one unmarked segment.
  */
 export function changedWords(lines: readonly WordDiffLine[]): Segment[][] {
-  const result = lines.map(line => plain(line.text));
-  for (let index = 0; index < lines.length; ) {
+  const result = lines.map((line) => plain(line.text));
+  for (let index = 0; index < lines.length;) {
     if (lines[index]?.op !== "remove") {
       index += 1;
       continue;

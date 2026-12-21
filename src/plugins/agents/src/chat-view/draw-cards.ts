@@ -12,7 +12,14 @@ import { PULSE } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
 import { clipped, editTints, lineWords, mono, moreLines, showMore, tintOf, type ToolDrawEnv } from "./draw-tools.ts";
 import { shellCallBlock } from "./draw-shell.ts";
-import { callResultLines, type CallContent, type DiffLineRow, type EditRow, type ToolCallRow, type ToolResultRow } from "./rows.ts";
+import {
+  callResultLines,
+  type CallContent,
+  type DiffLineRow,
+  type EditRow,
+  type ToolCallRow,
+  type ToolResultRow,
+} from "./rows.ts";
 
 const CARD_RADIUS = 12;
 const WELL_RADIUS = 8;
@@ -33,7 +40,8 @@ const CARD_INSET = 2 * (PAD_X + 1);
 /** The line height of a change's lines, as a multiple of the text size. */
 const DIFF_LINE_HEIGHT = 1.7;
 
-const icon = (palette: Palette, name: string, color: string): Element => svg(`mods/chat-view/${name}.svg`).size(ICON).flex_shrink_0().text_color(palette.get(color));
+const icon = (palette: Palette, name: string, color: string): Element =>
+  svg(`mods/chat-view/${name}.svg`).size(ICON).flex_shrink_0().text_color(palette.get(color));
 
 /**
  * The person's message as the cards look draws it: the bubble in the accent color, its text in the accent's own ink,
@@ -44,7 +52,11 @@ const icon = (palette: Palette, name: string, color: string): Element => svg(`mo
  * @returns {Element} The bubble, colored.
  */
 export function accentBubble(palette: Palette, bubble: Element): Element {
-  return bubble.rounded_br(BUBBLE_TAIL).bg(palette.get("accent")).text_color(palette.get("accent_foreground")).shadow_sm();
+  return bubble
+    .rounded_br(BUBBLE_TAIL)
+    .bg(palette.get("accent"))
+    .text_color(palette.get("accent_foreground"))
+    .shadow_sm();
 }
 
 /**
@@ -55,10 +67,30 @@ export function accentBubble(palette: Palette, bubble: Element): Element {
  * @param {(header: (element: Element) => Element, body: (calls: Element[]) => Element[]) => Element} fold - Draws the group's folding row from the card's header and body.
  * @returns {Element} The card.
  */
-export function groupCard(palette: Palette, fold: (header: (element: Element) => Element, body: (calls: Element[]) => Element[]) => Element): Element {
-  const header = (element: Element): Element => element.px(PAD_X).hover(style => style.bg(palette.get("hover")));
-  const body = (calls: Element[]): Element[] => [v_flex().w_full().gap(GAP).px(PAD_X).pt(GAP).pb(PAD_Y + 1).border_t(1).border_color(palette.get("border")).children(calls)];
-  return v_flex().w_full().rounded(CARD_RADIUS).border(1).border_color(palette.get("border")).bg(palette.get("raised")).overflow_hidden().child(fold(header, body));
+export function groupCard(
+  palette: Palette,
+  fold: (header: (element: Element) => Element, body: (calls: Element[]) => Element[]) => Element,
+): Element {
+  const header = (element: Element): Element => element.px(PAD_X).hover((style) => style.bg(palette.get("hover")));
+  const body = (calls: Element[]): Element[] => [
+    v_flex()
+      .w_full()
+      .gap(GAP)
+      .px(PAD_X)
+      .pt(GAP)
+      .pb(PAD_Y + 1)
+      .border_t(1)
+      .border_color(palette.get("border"))
+      .children(calls),
+  ];
+  return v_flex()
+    .w_full()
+    .rounded(CARD_RADIUS)
+    .border(1)
+    .border_color(palette.get("border"))
+    .bg(palette.get("raised"))
+    .overflow_hidden()
+    .child(fold(header, body));
 }
 
 /** The icon a call shows by what it did: a terminal for a command, a magnifier for a search, a file for a read, a wrench for any other. */
@@ -71,24 +103,57 @@ function callIcon(content: CallContent): string {
 /** The icon's color: muted once the call ran, the blocked color for a failure, the working color pulsing while it runs. */
 function callIconOf(env: ToolDrawEnv, row: ToolCallRow): Element {
   const color = row.result === undefined ? "working" : row.result.failed ? "blocked" : "muted";
-  const mark = div().id(`${row.id}-mark`).flex_shrink_0().child(icon(env.palette, callIcon(row.content), color));
+  const mark = div()
+    .id(`${row.id}-mark`)
+    .flex_shrink_0()
+    .child(icon(env.palette, callIcon(row.content), color));
   return row.result === undefined ? mark.loop("opacity", PULSE) : mark;
 }
 
 /** A call's line: its icon, its name in the app's font, what it acted on cut at the right edge, and a detail at the right. */
 function callLine(env: ToolDrawEnv, row: ToolCallRow, target: Element[], detail: string | undefined): Element {
-  return h_flex().w_full().items_center().gap(GAP)
+  return h_flex()
+    .w_full()
+    .items_center()
+    .gap(GAP)
     .child(callIconOf(env, row))
-    .child(div().flex_shrink_0().text_size(NAME_TEXT).font_semibold().text_color(env.palette.get("foreground")).child(row.name))
+    .child(
+      div()
+        .flex_shrink_0()
+        .text_size(NAME_TEXT)
+        .font_semibold()
+        .text_color(env.palette.get("foreground"))
+        .child(row.name),
+    )
     .child(h_flex().flex_1().min_w(0).overflow_x_hidden().children(target))
-    .children(detail === undefined ? [] : [div().flex_shrink_0().text_size(NAME_TEXT - 1).text_color(env.palette.get("dim")).child(detail)]);
+    .children(
+      detail === undefined
+        ? []
+        : [
+            div()
+              .flex_shrink_0()
+              .text_size(NAME_TEXT - 1)
+              .text_color(env.palette.get("dim"))
+              .child(detail),
+          ],
+    );
 }
 
 /** Lines of output in a sunken, rounded well, each wrapped when it is wider than the well. */
 function well(env: ToolDrawEnv, id: string, lines: readonly string[], failed: boolean, extra: Element[] = []): Element {
-  return v_flex().id(id).w_full().max_h(OUTPUT_MAX_HEIGHT).overflow_y_scrollbar().px(PAD_X - 2).py(GAP).gap(0).rounded(WELL_RADIUS)
-    .bg(env.palette.get("background")).border(1).border_color(env.palette.get("border"))
-    .children(lines.map(line => mono(env, line, failed ? "blocked" : "muted").whitespace_normal()))
+  return v_flex()
+    .id(id)
+    .w_full()
+    .max_h(OUTPUT_MAX_HEIGHT)
+    .overflow_y_scrollbar()
+    .px(PAD_X - 2)
+    .py(GAP)
+    .gap(0)
+    .rounded(WELL_RADIUS)
+    .bg(env.palette.get("background"))
+    .border(1)
+    .border_color(env.palette.get("border"))
+    .children(lines.map((line) => mono(env, line, failed ? "blocked" : "muted").whitespace_normal()))
     .children(extra);
 }
 
@@ -118,7 +183,10 @@ export function drawCardsToolCall(env: ToolDrawEnv, row: ToolCallRow): Element {
     case "command":
       return column.child(callLine(env, row, [], content.status)).child(shellCallBlock(env, row, content, CARD_INSET));
     case "line": {
-      const target = content.folder === "" ? [clipped(env, content.target, "muted")] : [clipped(env, content.folder, "dim"), clipped(env, content.target, "muted")];
+      const target =
+        content.folder === ""
+          ? [clipped(env, content.target, "muted")]
+          : [clipped(env, content.folder, "dim"), clipped(env, content.target, "muted")];
       return column.child(callLine(env, row, target, content.detail)).children(failure(env, row, row.result));
     }
     case "input":
@@ -137,18 +205,44 @@ function gutter(env: ToolDrawEnv, tint: ChangeTint | undefined, value: number | 
 function diffLine(env: ToolDrawEnv, tints: ReturnType<typeof editTints>, line: DiffLineRow): Element {
   const tint = tintOf(tints, line);
   const sign = line.op === "remove" ? "-" : line.op === "add" ? "+" : "";
-  const row = h_flex().w_full().items_center().line_height(DIFF_LINE_HEIGHT).border_l(BAR)
+  const row = h_flex()
+    .w_full()
+    .items_center()
+    .line_height(DIFF_LINE_HEIGHT)
+    .border_l(BAR)
     .child(gutter(env, tint, line.oldNumber, GUTTER))
     .child(gutter(env, tint, line.newNumber, GUTTER))
-    .child(div().w(SIGN).flex_none().flex().justify_center().child(tint === undefined ? mono(env, sign, "dim") : mono(env, sign).text_color(tint.accent)))
-    .child(h_flex().flex_1().min_w(0).pr(PAD_X).overflow_x_hidden().children(lineWords(env, tint, line)));
+    .child(
+      div()
+        .w(SIGN)
+        .flex_none()
+        .flex()
+        .justify_center()
+        .child(tint === undefined ? mono(env, sign, "dim") : mono(env, sign).text_color(tint.accent)),
+    )
+    .child(
+      h_flex()
+        .flex_1()
+        .min_w(0)
+        .pr(PAD_X)
+        .overflow_x_hidden()
+        .children(lineWords(env, tint, line)),
+    );
   return tint === undefined ? row.border_color(env.palette.get("raised")) : row.bg(tint.line).border_color(tint.accent);
 }
 
 /** Hunks as lines, a "⋮" between two of them. */
 function hunkLines(env: ToolDrawEnv, tints: ReturnType<typeof editTints>, hunks: EditRow["hunks"]): Element[] {
-  const between = (): Element => h_flex().w_full().pl(BAR + 2 * GUTTER).py(2).child(mono(env, "⋮", "dim"));
-  return hunks.flatMap((hunk, index) => [...(index === 0 ? [] : [between()]), ...hunk.map(line => diffLine(env, tints, line))]);
+  const between = (): Element =>
+    h_flex()
+      .w_full()
+      .pl(BAR + 2 * GUTTER)
+      .py(2)
+      .child(mono(env, "⋮", "dim"));
+  return hunks.flatMap((hunk, index) => [
+    ...(index === 0 ? [] : [between()]),
+    ...hunk.map((line) => diffLine(env, tints, line)),
+  ]);
 }
 
 /** A count in a small pill on its tint: "+3" on the added tint, "−1" on the removed one. */
@@ -158,21 +252,52 @@ function pill(env: ToolDrawEnv, text: string, tint: ChangeTint): Element {
 
 /** What a change did, in pills at the right of its header; "no changes" for one that left the file as it was. */
 function counts(env: ToolDrawEnv, row: EditRow, tints: ReturnType<typeof editTints>): Element {
-  const shown = row.hunks.length === 0 && row.added === 0 && row.removed === 0
-    ? [mono(env, "no changes", "dim")]
-    : [pill(env, `+${row.added}`, tints.added), pill(env, `−${row.removed}`, tints.removed)];
+  const shown =
+    row.hunks.length === 0 && row.added === 0 && row.removed === 0
+      ? [mono(env, "no changes", "dim")]
+      : [pill(env, `+${row.added}`, tints.added), pill(env, `−${row.removed}`, tints.removed)];
   return h_flex().flex_shrink_0().gap(STACK).children(shown);
 }
 
 /** The header bar of a change: the pen, "Update", the folder dim and the file in bold, cut at the right, and the counts. */
 function editHeader(env: ToolDrawEnv, row: EditRow, tints: ReturnType<typeof editTints>): Element {
-  const file = div().min_w(0).truncate().text_size(NAME_TEXT).font_semibold().text_color(env.palette.get("foreground")).child(row.file);
-  const folder = row.folder === "" ? [] : [div().min_w(0).truncate().text_size(NAME_TEXT).text_color(env.palette.get("dim")).child(row.folder)];
+  const file = div()
+    .min_w(0)
+    .truncate()
+    .text_size(NAME_TEXT)
+    .font_semibold()
+    .text_color(env.palette.get("foreground"))
+    .child(row.file);
+  const folder =
+    row.folder === ""
+      ? []
+      : [div().min_w(0).truncate().text_size(NAME_TEXT).text_color(env.palette.get("dim")).child(row.folder)];
   const color = row.result === undefined ? "working" : row.result.failed ? "blocked" : "accent";
-  return h_flex().w_full().items_center().gap(GAP).px(PAD_X).py(PAD_Y).bg(env.palette.get("hover")).border_b(1).border_color(env.palette.get("border"))
+  return h_flex()
+    .w_full()
+    .items_center()
+    .gap(GAP)
+    .px(PAD_X)
+    .py(PAD_Y)
+    .bg(env.palette.get("hover"))
+    .border_b(1)
+    .border_color(env.palette.get("border"))
     .child(icon(env.palette, "square-pen", color))
-    .child(div().flex_shrink_0().text_size(NAME_TEXT).font_semibold().text_color(env.palette.get("foreground")).child(row.title))
-    .child(h_flex().flex_1().min_w(0).overflow_x_hidden().children([...folder, file]))
+    .child(
+      div()
+        .flex_shrink_0()
+        .text_size(NAME_TEXT)
+        .font_semibold()
+        .text_color(env.palette.get("foreground"))
+        .child(row.title),
+    )
+    .child(
+      h_flex()
+        .flex_1()
+        .min_w(0)
+        .overflow_x_hidden()
+        .children([...folder, file]),
+    )
     .child(counts(env, row, tints));
 }
 
@@ -188,15 +313,41 @@ export function drawCardsEdit(env: ToolDrawEnv, row: EditRow): Element {
   const tints = editTints(env);
   const fold = { id: `${row.id}#more`, defaultOpen: false };
   const lines = hunkLines(env, tints, row.more > 0 && !env.disclosure.isOpen(fold) ? row.head : row.hunks);
-  const omitted = row.omitted === 0 ? [] : [h_flex().pl(BAR + 2 * GUTTER + SIGN).child(mono(env, `… ${moreLines(row.omitted)}`, "dim"))];
+  const omitted =
+    row.omitted === 0
+      ? []
+      : [
+          h_flex()
+            .pl(BAR + 2 * GUTTER + SIGN)
+            .child(mono(env, `… ${moreLines(row.omitted)}`, "dim")),
+        ];
   // A change with no line to show (an empty file made, a file written with what it held) is its header alone.
-  const body = row.hunks.every(hunk => hunk.length === 0)
+  const body = row.hunks.every((hunk) => hunk.length === 0)
     ? []
-    : [v_flex().w_full().py(STACK).children([...lines, ...showMore(env, fold, row.more, BAR + 2 * GUTTER + SIGN), ...omitted])];
-  const error = row.result?.failed === true ? [div().w_full().p(GAP).child(well(env, `${row.id}-error`, row.result.text.split("\n"), true))] : [];
-  return v_flex().id(`edit-${row.id}`).w_full().rounded(CARD_RADIUS).border(1).border_color(env.palette.get("border")).bg(env.palette.get("raised")).overflow_hidden()
+    : [
+        v_flex()
+          .w_full()
+          .py(STACK)
+          .children([...lines, ...showMore(env, fold, row.more, BAR + 2 * GUTTER + SIGN), ...omitted]),
+      ];
+  const error =
+    row.result?.failed === true
+      ? [
+          div()
+            .w_full()
+            .p(GAP)
+            .child(well(env, `${row.id}-error`, row.result.text.split("\n"), true)),
+        ]
+      : [];
+  return v_flex()
+    .id(`edit-${row.id}`)
+    .w_full()
+    .rounded(CARD_RADIUS)
+    .border(1)
+    .border_color(env.palette.get("border"))
+    .bg(env.palette.get("raised"))
+    .overflow_hidden()
     .child(editHeader(env, row, tints))
     .children(body)
     .children(error);
 }
-

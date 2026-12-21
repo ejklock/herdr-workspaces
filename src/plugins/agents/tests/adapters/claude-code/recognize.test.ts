@@ -8,10 +8,23 @@ describe("recognizing Claude Code in a terminal's foreground", () => {
   const claudeCode: [string, Foreground][] = [
     ["started as claude", foregroundOf("claude", ["claude"])],
     ["claude with its own arguments", foregroundOf("claude", ["claude", "--resume", "--model", "opus"])],
-    ["Node running Claude Code's package", foregroundOf("node", ["node", "/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js"])],
-    ["Node running the package from a user's prefix", foregroundOf("node", ["/usr/bin/node", "/home/me/.npm-global/lib/node_modules/@anthropic-ai/claude-code/cli.js", "-c"])],
+    [
+      "Node running Claude Code's package",
+      foregroundOf("node", ["node", "/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js"]),
+    ],
+    [
+      "Node running the package from a user's prefix",
+      foregroundOf("node", [
+        "/usr/bin/node",
+        "/home/me/.npm-global/lib/node_modules/@anthropic-ai/claude-code/cli.js",
+        "-c",
+      ]),
+    ],
     ["an absolute path ending in /claude", foregroundOf("claude", ["/home/me/.local/bin/claude"])],
-    ["an absolute path ending in /claude, shown under another name", foregroundOf("2.1.351", ["/home/me/.local/share/claude/bin/claude", "--continue"])],
+    [
+      "an absolute path ending in /claude, shown under another name",
+      foregroundOf("2.1.351", ["/home/me/.local/share/claude/bin/claude", "--continue"]),
+    ],
   ];
   for (const [title, foreground] of claudeCode) {
     it(`recognizes ${title}`, () => {
@@ -23,8 +36,14 @@ describe("recognizing Claude Code in a terminal's foreground", () => {
     ["a shell", foregroundOf("zsh", ["-zsh"])],
     ["a shell with no arguments", foregroundOf("zsh", [])],
     ["Node running a server", foregroundOf("node", ["node", "server.js"])],
-    ["Node running another package's cli.js", foregroundOf("node", ["node", "/usr/lib/node_modules/typescript/lib/cli.js"])],
-    ["Node running a package that only sits beside Claude Code's", foregroundOf("node", ["node", "/usr/lib/node_modules/@anthropic-ai/claude-code-extras/cli.js"])],
+    [
+      "Node running another package's cli.js",
+      foregroundOf("node", ["node", "/usr/lib/node_modules/typescript/lib/cli.js"]),
+    ],
+    [
+      "Node running a package that only sits beside Claude Code's",
+      foregroundOf("node", ["node", "/usr/lib/node_modules/@anthropic-ai/claude-code-extras/cli.js"]),
+    ],
     ["a program called claude-helper", foregroundOf("claude-helper", ["claude-helper"])],
     ["a program in a folder called claude", foregroundOf("tool", ["/home/me/claude/tool"])],
     ["an editor opening a file called claude", foregroundOf("vim", ["vim", "claude"])],

@@ -14,33 +14,42 @@ const BASE64_GROUP = 4;
 
 /** Whether the bytes, from `at`, are the ASCII text. */
 function hasText(bytes: Uint8Array, at: number, text: string): boolean {
-  return text.length + at <= bytes.length && [...text].every((letter, index) => bytes[at + index] === letter.charCodeAt(0));
+  return (
+    text.length + at <= bytes.length && [...text].every((letter, index) => bytes[at + index] === letter.charCodeAt(0))
+  );
 }
 
-const hasBytes = (bytes: Uint8Array, at: number, expected: readonly number[]): boolean => expected.every((value, index) => bytes[at + index] === value);
+const hasBytes = (bytes: Uint8Array, at: number, expected: readonly number[]): boolean =>
+  expected.every((value, index) => bytes[at + index] === value);
 
 const bigEndian32 = (bytes: Uint8Array, at: number): number =>
-  ((bytes[at] ?? 0) * 0x1000000) + (((bytes[at + 1] ?? 0) << 16) | ((bytes[at + 2] ?? 0) << 8) | (bytes[at + 3] ?? 0));
+  (bytes[at] ?? 0) * 0x1000000 + (((bytes[at + 1] ?? 0) << 16) | ((bytes[at + 2] ?? 0) << 8) | (bytes[at + 3] ?? 0));
 const bigEndian16 = (bytes: Uint8Array, at: number): number => ((bytes[at] ?? 0) << 8) | (bytes[at + 1] ?? 0);
 const littleEndian16 = (bytes: Uint8Array, at: number): number => (bytes[at] ?? 0) | ((bytes[at + 1] ?? 0) << 8);
-const littleEndian24 = (bytes: Uint8Array, at: number): number => littleEndian16(bytes, at) | ((bytes[at + 2] ?? 0) << 16);
-const littleEndian32 = (bytes: Uint8Array, at: number): number => littleEndian24(bytes, at) + (bytes[at + 3] ?? 0) * 0x1000000;
+const littleEndian24 = (bytes: Uint8Array, at: number): number =>
+  littleEndian16(bytes, at) | ((bytes[at + 2] ?? 0) << 16);
+const littleEndian32 = (bytes: Uint8Array, at: number): number =>
+  littleEndian24(bytes, at) + (bytes[at + 3] ?? 0) * 0x1000000;
 
 /** The size when both sides are above zero; a header that says a side is empty describes no picture. */
-const sized = (width: number, height: number): ImageSize | undefined => (width > 0 && height > 0 ? { width, height } : undefined);
+const sized = (width: number, height: number): ImageSize | undefined =>
+  width > 0 && height > 0 ? { width, height } : undefined;
 
 function pngSize(bytes: Uint8Array): ImageSize | undefined {
-  if (bytes.length < PNG_HEADER_BYTES || !hasBytes(bytes, 0, PNG_SIGNATURE) || !hasText(bytes, 12, "IHDR")) return undefined;
+  if (bytes.length < PNG_HEADER_BYTES || !hasBytes(bytes, 0, PNG_SIGNATURE) || !hasText(bytes, 12, "IHDR"))
+    return undefined;
   return sized(bigEndian32(bytes, 16), bigEndian32(bytes, 20));
 }
 
 function gifSize(bytes: Uint8Array): ImageSize | undefined {
-  if (bytes.length < GIF_HEADER_BYTES || !(hasText(bytes, 0, "GIF87a") || hasText(bytes, 0, "GIF89a"))) return undefined;
+  if (bytes.length < GIF_HEADER_BYTES || !(hasText(bytes, 0, "GIF87a") || hasText(bytes, 0, "GIF89a")))
+    return undefined;
   return sized(littleEndian16(bytes, 6), littleEndian16(bytes, 8));
 }
 
 /** Whether a JPEG marker starts a frame header: the start-of-frame markers, not the tables that share their range. */
-const isFrameMarker = (marker: number): boolean => marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+const isFrameMarker = (marker: number): boolean =>
+  marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
 
 /** Whether a JPEG marker stands alone, with no length after it. */
 const isLonelyMarker = (marker: number): boolean => marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8);
@@ -87,7 +96,9 @@ function webpLosslessSize(bytes: Uint8Array): ImageSize | undefined {
 }
 
 const webpExtendedSize = (bytes: Uint8Array): ImageSize | undefined =>
-  hasText(bytes, 12, "VP8X") && bytes.length >= WEBP_HEADER_BYTES ? sized(littleEndian24(bytes, 24) + 1, littleEndian24(bytes, 27) + 1) : undefined;
+  hasText(bytes, 12, "VP8X") && bytes.length >= WEBP_HEADER_BYTES
+    ? sized(littleEndian24(bytes, 24) + 1, littleEndian24(bytes, 27) + 1)
+    : undefined;
 
 function webpSize(bytes: Uint8Array): ImageSize | undefined {
   if (!hasText(bytes, 0, "RIFF") || !hasText(bytes, 8, "WEBP")) return undefined;
@@ -115,7 +126,10 @@ const THUMB_MAX_WIDTH = 320;
 const THUMB_MAX_HEIGHT = 200;
 
 /** The size scaled by `scale`, each side at least one pixel. */
-const scaled = (size: ImageSize, scale: number): Box => ({ width: Math.max(1, Math.round(size.width * scale)), height: Math.max(1, Math.round(size.height * scale)) });
+const scaled = (size: ImageSize, scale: number): Box => ({
+  width: Math.max(1, Math.round(size.width * scale)),
+  height: Math.max(1, Math.round(size.height * scale)),
+});
 
 /**
  * The thumbnail's box: the picture's own size when it fits, else scaled down to fit, aspect kept.
@@ -124,7 +138,9 @@ const scaled = (size: ImageSize, scale: number): Box => ({ width: Math.max(1, Ma
  * @returns {Box} At most 320 wide and 200 tall; 240 x 160 when the size is not known.
  */
 export function thumbnailBox(size: ImageSize | undefined): Box {
-  return size === undefined ? UNKNOWN_BOX : scaled(size, Math.min(1, THUMB_MAX_WIDTH / size.width, THUMB_MAX_HEIGHT / size.height));
+  return size === undefined
+    ? UNKNOWN_BOX
+    : scaled(size, Math.min(1, THUMB_MAX_WIDTH / size.width, THUMB_MAX_HEIGHT / size.height));
 }
 
 /**

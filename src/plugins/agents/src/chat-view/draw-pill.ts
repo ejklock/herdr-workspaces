@@ -19,8 +19,21 @@ const COLOR = { working: "working", blocked: "blocked", done: "done" } as const;
 
 /** The mark: a turning ring, a pulsing dot or a check. */
 function mark(palette: Palette, kind: keyof typeof COLOR): Element {
-  if (kind === "working") return svg("mods/chat-view/loader-circle.svg").id("chat-pill-spin").size(ICON).flex_shrink_0().text_color(palette.get("working")).spin(SPIN_MS);
-  if (kind === "blocked") return div().id("chat-pill-dot").size(DOT).flex_shrink_0().rounded_full().bg(palette.get("blocked")).loop("opacity", PULSE);
+  if (kind === "working")
+    return svg("mods/chat-view/loader-circle.svg")
+      .id("chat-pill-spin")
+      .size(ICON)
+      .flex_shrink_0()
+      .text_color(palette.get("working"))
+      .spin(SPIN_MS);
+  if (kind === "blocked")
+    return div()
+      .id("chat-pill-dot")
+      .size(DOT)
+      .flex_shrink_0()
+      .rounded_full()
+      .bg(palette.get("blocked"))
+      .loop("opacity", PULSE);
   return svg("mods/chat-view/check.svg").size(ICON).flex_shrink_0().text_color(palette.get("done"));
 }
 
@@ -34,13 +47,28 @@ function mark(palette: Palette, kind: keyof typeof COLOR): Element {
  *   as the conversation and the card take them.
  * @returns {Element[]} The mark, or nothing when it is hidden.
  */
-export function drawPill(palette: Palette, view: PillView, place: { column: ColumnWidth; sidePadding: number }): Element[] {
+export function drawPill(
+  palette: Palette,
+  view: PillView,
+  place: { column: ColumnWidth; sidePadding: number },
+): Element[] {
   if (view.kind === "hidden") return [];
-  const markBox = h_flex().id("chat-pill").size(PILL_BOX.height).justify_center().items_center()
-    .opacity(view.visible ? 1 : 0).transition("opacity", ENTER)
+  const markBox = h_flex()
+    .id("chat-pill")
+    .size(PILL_BOX.height)
+    .justify_center()
+    .items_center()
+    .opacity(view.visible ? 1 : 0)
+    .transition("opacity", ENTER)
     .child(mark(palette, view.kind));
   return [
-    h_flex().absolute().bottom(PILL_BOX.inset).left(0).right(0).px(place.sidePadding).justify_center()
+    h_flex()
+      .absolute()
+      .bottom(PILL_BOX.inset)
+      .left(0)
+      .right(0)
+      .px(place.sidePadding)
+      .justify_center()
       .child(h_flex().w_full().max_w(place.column).justify_end().child(markBox)),
   ];
 }

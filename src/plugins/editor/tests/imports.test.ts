@@ -31,10 +31,20 @@ function mayImportHost(path: string, specifier: string): boolean {
 }
 
 // The arm each source folder belongs to; a folder missing here is a violation until it is added on purpose.
-const ARM_OF: Record<string, string> = { editor: "editor", format: "editor", files: "editor", search: "editor", list: "version-control", changes: "version-control" };
+const ARM_OF: Record<string, string> = {
+  editor: "editor",
+  format: "editor",
+  files: "editor",
+  search: "editor",
+  list: "version-control",
+  changes: "version-control",
+};
 
 // The arm that owns each vendored file; only that arm may import it.
-const VENDOR_ARM: Record<string, string> = { "vendor/vscode-scm-history.ts": "version-control", "vendor/highlight.js": "version-control" };
+const VENDOR_ARM: Record<string, string> = {
+  "vendor/vscode-scm-history.ts": "version-control",
+  "vendor/highlight.js": "version-control",
+};
 
 // The one vendored typing that imports a module outside the vendor folder: the type it describes.
 const VENDOR_TYPING = { file: "vendor/highlight.d.ts", target: "changes/syntax.ts" };
@@ -130,7 +140,8 @@ const BUFFER_ARMS: readonly string[] = ["search", "editor"];
  */
 function bareBreach(path: string, specifier: string): string | undefined {
   if (HOST_MODULES.includes(specifier) && !mayImportHost(path, specifier)) return "is imported outside a view file";
-  if (specifier === "buffer" && !BUFFER_ARMS.includes(folderOf(path))) return "is imported outside the search and editor arms";
+  if (specifier === "buffer" && !BUFFER_ARMS.includes(folderOf(path)))
+    return "is imported outside the search and editor arms";
   return undefined;
 }
 
@@ -146,7 +157,8 @@ function breach(path: string, specifier: string): string | undefined {
   const target = specifier.startsWith(".") ? posix.normalize(posix.join(posix.dirname(path), specifier)) : undefined;
   const bare = folder === "kernel" ? undefined : bareBreach(path, specifier);
   if (bare !== undefined) return bare;
-  if (folder === "kernel") return target !== undefined && folderOf(target) === "kernel" ? undefined : "is outside the kernel";
+  if (folder === "kernel")
+    return target !== undefined && folderOf(target) === "kernel" ? undefined : "is outside the kernel";
   if (folder === "vendor") return vendorBreach(path, target);
   return armBreach(path, target);
 }
@@ -188,7 +200,9 @@ const violations = (path: string, text: string) => importViolations([{ path, tex
 
 describe("import rule", () => {
   it("flags an arm importing another arm", () => {
-    assert.deepEqual(violations("list/x.ts", 'import { y } from "../editor/y.ts";'), ['list/x.ts: "../editor/y.ts" is another arm']);
+    assert.deepEqual(violations("list/x.ts", 'import { y } from "../editor/y.ts";'), [
+      'list/x.ts: "../editor/y.ts" is another arm',
+    ]);
   });
 
   it("allows imports inside one arm", () => {
@@ -198,16 +212,21 @@ describe("import rule", () => {
   });
 
   it("resolves a nested folder to its arm", () => {
-    assert.deepEqual(violations("list/sections/x.ts", 'import { y } from "../../editor/y.ts";'), ['list/sections/x.ts: "../../editor/y.ts" is another arm']);
+    assert.deepEqual(violations("list/sections/x.ts", 'import { y } from "../../editor/y.ts";'), [
+      'list/sections/x.ts: "../../editor/y.ts" is another arm',
+    ]);
   });
 
   it("lets every arm import the kernel and the arm's vendor code", () => {
-    for (const arm of ["editor", "format", "files", "list", "changes"]) assert.deepEqual(violations(`${arm}/x.ts`, 'import type { Exec } from "../kernel/exec.ts";'), []);
+    for (const arm of ["editor", "format", "files", "list", "changes"])
+      assert.deepEqual(violations(`${arm}/x.ts`, 'import type { Exec } from "../kernel/exec.ts";'), []);
     assert.deepEqual(violations("list/x.ts", 'import { y } from "../vendor/vscode-scm-history.ts";'), []);
   });
 
   it("flags a re-export from another arm", () => {
-    assert.deepEqual(violations("list/x.ts", 'export { a } from "../editor/y.ts";'), ['list/x.ts: "../editor/y.ts" is another arm']);
+    assert.deepEqual(violations("list/x.ts", 'export { a } from "../editor/y.ts";'), [
+      'list/x.ts: "../editor/y.ts" is another arm',
+    ]);
   });
 
   it("flags herdr imported outside a view file in every form", () => {
@@ -220,18 +239,30 @@ describe("import rule", () => {
   it("flags herdr, gpui-kit and gpui-base imported outside a view file in every arm", () => {
     for (const path of ["search/panel.ts", "editor/x.ts", "files/x.ts", "list/x.ts", "changes/x.ts", "format/x.ts"]) {
       for (const host of ["herdr", "gpui-kit", "gpui-base"]) {
-        assert.deepEqual(violations(path, `import { a } from "${host}";`), [`${path}: "${host}" is imported outside a view file`], `${path} ${host}`);
+        assert.deepEqual(
+          violations(path, `import { a } from "${host}";`),
+          [`${path}: "${host}" is imported outside a view file`],
+          `${path} ${host}`,
+        );
       }
     }
   });
 
   it("lets the list's row drawing files import the UI kits but not herdr", () => {
-    assert.deepEqual(violations("list/sections/files.ts", 'import { div } from "gpui-kit";\nimport { h_flex } from "gpui-base";'), []);
-    assert.deepEqual(violations("list/sections/files.ts", 'import { spaces } from "herdr";'), ['list/sections/files.ts: "herdr" is imported outside a view file']);
+    assert.deepEqual(
+      violations("list/sections/files.ts", 'import { div } from "gpui-kit";\nimport { h_flex } from "gpui-base";'),
+      [],
+    );
+    assert.deepEqual(violations("list/sections/files.ts", 'import { spaces } from "herdr";'), [
+      'list/sections/files.ts: "herdr" is imported outside a view file',
+    ]);
   });
 
   it("allows gpui-kit and gpui-base in a view file", () => {
-    assert.deepEqual(violations("search/main.ts", 'import { div } from "gpui-kit";\nimport { h_flex } from "gpui-base";'), []);
+    assert.deepEqual(
+      violations("search/main.ts", 'import { div } from "gpui-kit";\nimport { h_flex } from "gpui-base";'),
+      [],
+    );
   });
 
   it("allows buffer under search and the editor and nowhere else", () => {
@@ -239,9 +270,15 @@ describe("import rule", () => {
     assert.deepEqual(violations("search/main.ts", 'import { Buffer } from "buffer";'), []);
     assert.deepEqual(violations("editor/remote-image.ts", 'import { Buffer } from "buffer";'), []);
     for (const path of ["files/x.ts", "list/x.ts", "changes/x.ts", "format/x.ts", "vendor/x.ts"]) {
-      assert.deepEqual(violations(path, 'import { Buffer } from "buffer";'), [`${path}: "buffer" is imported outside the search and editor arms`], path);
+      assert.deepEqual(
+        violations(path, 'import { Buffer } from "buffer";'),
+        [`${path}: "buffer" is imported outside the search and editor arms`],
+        path,
+      );
     }
-    assert.deepEqual(violations("kernel/x.ts", 'import { Buffer } from "buffer";'), ['kernel/x.ts: "buffer" is outside the kernel']);
+    assert.deepEqual(violations("kernel/x.ts", 'import { Buffer } from "buffer";'), [
+      'kernel/x.ts: "buffer" is outside the kernel',
+    ]);
   });
 
   it("allows herdr in a view file", () => {
@@ -249,9 +286,15 @@ describe("import rule", () => {
   });
 
   it("flags a kernel file importing outside the kernel", () => {
-    assert.deepEqual(violations("kernel/x.ts", 'import { a } from "herdr";'), ['kernel/x.ts: "herdr" is outside the kernel']);
-    assert.deepEqual(violations("kernel/x.ts", 'import { a } from "gpui-kit";'), ['kernel/x.ts: "gpui-kit" is outside the kernel']);
-    assert.deepEqual(violations("kernel/x.ts", 'import { a } from "../list/y.ts";'), ['kernel/x.ts: "../list/y.ts" is outside the kernel']);
+    assert.deepEqual(violations("kernel/x.ts", 'import { a } from "herdr";'), [
+      'kernel/x.ts: "herdr" is outside the kernel',
+    ]);
+    assert.deepEqual(violations("kernel/x.ts", 'import { a } from "gpui-kit";'), [
+      'kernel/x.ts: "gpui-kit" is outside the kernel',
+    ]);
+    assert.deepEqual(violations("kernel/x.ts", 'import { a } from "../list/y.ts";'), [
+      'kernel/x.ts: "../list/y.ts" is outside the kernel',
+    ]);
   });
 
   it("allows a kernel file importing a kernel sibling", () => {
@@ -259,14 +302,26 @@ describe("import rule", () => {
   });
 
   it("ignores specifiers in comments and in strings that are not imports", () => {
-    const text = ['// import { a } from "../editor/y.ts";', '/* import { a } from "herdr"; */', 'const s = \'import { a } from "../editor/y.ts"\';', "const t = `export { a } from \"herdr\"`;"].join("\n");
+    const text = [
+      '// import { a } from "../editor/y.ts";',
+      '/* import { a } from "herdr"; */',
+      "const s = 'import { a } from \"../editor/y.ts\"';",
+      'const t = `export { a } from "herdr"`;',
+    ].join("\n");
     assert.deepEqual(violations("list/sections/x.ts", text), []);
   });
 
   it("allows the vendor typing to import the type it describes and nothing else", () => {
-    assert.deepEqual(violations("vendor/highlight.d.ts", 'import type { Highlighter } from "../changes/syntax.ts";'), []);
-    assert.deepEqual(violations("vendor/z.d.ts", 'import type { A } from "../changes/pane.ts";'), ['vendor/z.d.ts: "../changes/pane.ts" is outside the vendor code']);
-    assert.deepEqual(violations("vendor/highlight.d.ts", 'import type { A } from "../changes/pane.ts";'), ['vendor/highlight.d.ts: "../changes/pane.ts" is outside the vendor code']);
+    assert.deepEqual(
+      violations("vendor/highlight.d.ts", 'import type { Highlighter } from "../changes/syntax.ts";'),
+      [],
+    );
+    assert.deepEqual(violations("vendor/z.d.ts", 'import type { A } from "../changes/pane.ts";'), [
+      'vendor/z.d.ts: "../changes/pane.ts" is outside the vendor code',
+    ]);
+    assert.deepEqual(violations("vendor/highlight.d.ts", 'import type { A } from "../changes/pane.ts";'), [
+      'vendor/highlight.d.ts: "../changes/pane.ts" is outside the vendor code',
+    ]);
   });
 
   it("finds imports written with comments or string bindings in the clause", () => {
@@ -278,7 +333,9 @@ describe("import rule", () => {
   });
 
   it("finds a dynamic import written with a template literal", () => {
-    assert.deepEqual(violations("list/sections/x.ts", "const m = await import(`herdr`);"), ['list/sections/x.ts: "herdr" is imported outside a view file']);
+    assert.deepEqual(violations("list/sections/x.ts", "const m = await import(`herdr`);"), [
+      'list/sections/x.ts: "herdr" is imported outside a view file',
+    ]);
     assert.deepEqual(violations("list/x.ts", 'const s = `from "../editor/y.ts"`;'), []);
   });
 
@@ -299,12 +356,18 @@ describe("import rule", () => {
   });
 
   it("flags an import into a folder the rule does not know", () => {
-    assert.deepEqual(violations("list/x.ts", 'import { a } from "../browser/y.ts";'), ['list/x.ts: "../browser/y.ts" is in a folder the import rule does not know']);
+    assert.deepEqual(violations("list/x.ts", 'import { a } from "../browser/y.ts";'), [
+      'list/x.ts: "../browser/y.ts" is in a folder the import rule does not know',
+    ]);
   });
 
   it("keeps each vendor file with the arm that owns it", () => {
-    assert.deepEqual(violations("editor/x.ts", 'import a from "../vendor/vscode-scm-history.ts";'), ['editor/x.ts: "../vendor/vscode-scm-history.ts" is another arm']);
-    assert.deepEqual(violations("editor/x.ts", 'import a from "../vendor/highlight.js";'), ['editor/x.ts: "../vendor/highlight.js" is another arm']);
+    assert.deepEqual(violations("editor/x.ts", 'import a from "../vendor/vscode-scm-history.ts";'), [
+      'editor/x.ts: "../vendor/vscode-scm-history.ts" is another arm',
+    ]);
+    assert.deepEqual(violations("editor/x.ts", 'import a from "../vendor/highlight.js";'), [
+      'editor/x.ts: "../vendor/highlight.js" is another arm',
+    ]);
     assert.deepEqual(violations("changes/x.ts", 'import a from "../vendor/highlight.js";'), []);
     assert.deepEqual(violations("list/x.ts", 'import a from "../vendor/vscode-scm-history.ts";'), []);
   });
@@ -321,7 +384,9 @@ function readSources(base: string, folder = base): Source[] {
   return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
     const full = join(folder, entry.name);
     if (entry.isDirectory()) return readSources(base, full);
-    return entry.name.endsWith(".ts") ? [{ path: relative(base, full).split(sep).join("/"), text: readFileSync(full, "utf8") }] : [];
+    return entry.name.endsWith(".ts")
+      ? [{ path: relative(base, full).split(sep).join("/"), text: readFileSync(full, "utf8") }]
+      : [];
   });
 }
 
@@ -329,14 +394,18 @@ describe("source tree", () => {
   const sources = readSources(join(import.meta.dirname, "..", "src"));
 
   it("reads the plugin's sources and finds every view file importing herdr", () => {
-    const importing = sources.filter((source) => specifiersOf(source.text).includes("herdr")).map((source) => source.path);
+    const importing = sources
+      .filter((source) => specifiersOf(source.text).includes("herdr"))
+      .map((source) => source.path);
     assert.deepEqual(importing.sort(), [...VIEW_FILES].sort());
   });
 
   it("types the editor, format and diff command runners with the kernel's result, not a copy of its shape", () => {
     const shape = /code:\s*number;\s*stdout:\s*string;\s*stderr:\s*string/;
     const adopted = ["editor/", "format/", "changes/"];
-    const copies = sources.filter((source) => adopted.some((folder) => source.path.startsWith(folder)) && shape.test(source.text)).map((source) => source.path);
+    const copies = sources
+      .filter((source) => adopted.some((folder) => source.path.startsWith(folder)) && shape.test(source.text))
+      .map((source) => source.path);
     assert.deepEqual(copies, []);
   });
 

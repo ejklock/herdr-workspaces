@@ -10,7 +10,10 @@ export type ListKey = "up" | "down" | "enter" | "escape";
 export type ListState = { highlight: number | undefined; entries: number };
 
 /** What a key does: nothing for the list, a new highlight (none for undefined), or the opening of an entry. */
-export type ListPress = { kind: "unhandled" } | { kind: "highlight"; index: number | undefined } | { kind: "open"; index: number };
+export type ListPress =
+  | { kind: "unhandled" }
+  | { kind: "highlight"; index: number | undefined }
+  | { kind: "open"; index: number };
 
 /**
  * Whether the list takes the arrows, Enter and Esc now: only while the field is empty, the completion menu is closed
@@ -49,7 +52,10 @@ export function pressListKey(state: ListState, key: ListKey): ListPress {
 export const MAIN_ENTRY = "main";
 
 /** What a key does, by the entries' keys: nothing for the list, a new highlight (none for undefined), or an entry to open. */
-export type KeyedPress = { kind: "unhandled" } | { kind: "highlight"; key: string | undefined } | { kind: "open"; key: string };
+export type KeyedPress =
+  | { kind: "unhandled" }
+  | { kind: "highlight"; key: string | undefined }
+  | { kind: "open"; key: string };
 
 /**
  * What a key does to the list when the highlight is kept by the entry's key, so it stays on the same sub-agent while the

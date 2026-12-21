@@ -15,7 +15,10 @@ describe("the chat button's tooltip", () => {
   });
 
   it("names every key bound to the chat toggle", () => {
-    assert.equal(tooltipOf([binding("ctrl-;", "chat.toggle"), binding("alt-c", "chat.toggle")]), "Toggle chat (ctrl-;, alt-c)");
+    assert.equal(
+      tooltipOf([binding("ctrl-;", "chat.toggle"), binding("alt-c", "chat.toggle")]),
+      "Toggle chat (ctrl-;, alt-c)",
+    );
   });
 
   it("names no key when none is bound", () => {
@@ -23,6 +26,9 @@ describe("the chat button's tooltip", () => {
   });
 
   it("ignores a command of another mod that only starts like the toggle", () => {
-    assert.equal(tooltipOf([binding("alt-c", "chat.toggle-all"), binding("alt-d", "other.chat.toggle")]), "Toggle chat");
+    assert.equal(
+      tooltipOf([binding("alt-c", "chat.toggle-all"), binding("alt-d", "other.chat.toggle")]),
+      "Toggle chat",
+    );
   });
 });

@@ -47,7 +47,8 @@ export class ScrollFollow {
     if (viewport <= 0) return { ...NOTHING, jump: !this.pinned };
     const atEnd = offset + viewport >= content - END_TOLERANCE;
     if (atEnd) this.pinned = true;
-    else if (this.lastOffset !== undefined && offset < this.lastOffset - MOVE_TOLERANCE && !this.grewTaller(viewport)) this.pinned = false;
+    else if (this.lastOffset !== undefined && offset < this.lastOffset - MOVE_TOLERANCE && !this.grewTaller(viewport))
+      this.pinned = false;
     const askEarlier = earlierAvailable && this.sampled && offset <= TOP_REACH;
     this.lastOffset = offset;
     this.lastViewport = viewport;

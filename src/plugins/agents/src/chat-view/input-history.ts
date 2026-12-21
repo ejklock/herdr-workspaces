@@ -21,7 +21,9 @@ export type Browse = { index: number; saved: string; shown: string } | undefined
 export type HistoryNow = { text: string; caret: number; browse: Browse; entries: readonly string[] };
 
 /** What an arrow does: moves the caret, or puts a message (or the saved draft) in the field with the caret and browsing it leaves. */
-export type HistoryPress = { kind: "caret"; caret: number } | { kind: "recall"; text: string; caret: number; browse: Browse };
+export type HistoryPress =
+  | { kind: "caret"; caret: number }
+  | { kind: "recall"; text: string; caret: number; browse: Browse };
 
 /**
  * The messages the arrows bring back, newest first: each whole message the person wrote in the turns, then the ones
@@ -62,7 +64,8 @@ export function pressHistoryKey(now: HistoryNow, key: HistoryKey): HistoryPress 
   const { text, caret, browse, entries } = now;
   const start = lineStart(text, caret);
   if (key === "up") {
-    if (start > 0) return { kind: "caret", caret: sameColumn(text, start - 1 - lineLength(text, start - 1, true), caret - start) };
+    if (start > 0)
+      return { kind: "caret", caret: sameColumn(text, start - 1 - lineLength(text, start - 1, true), caret - start) };
     const older = browse === undefined ? 0 : browse.index + 1;
     if (older >= entries.length) return { kind: "caret", caret: 0 };
     return recall(entries[older] ?? "", older, browse?.saved ?? text, firstLineEnd);
@@ -71,7 +74,7 @@ export function pressHistoryKey(now: HistoryNow, key: HistoryKey): HistoryPress 
   if (end >= 0) return { kind: "caret", caret: sameColumn(text, end + 1, caret - start) };
   if (browse === undefined) return { kind: "caret", caret: text.length };
   if (browse.index === 0) return { kind: "recall", text: browse.saved, caret: browse.saved.length, browse: undefined };
-  return recall(entries[browse.index - 1] ?? "", browse.index - 1, browse.saved, whole => whole.length);
+  return recall(entries[browse.index - 1] ?? "", browse.index - 1, browse.saved, (whole) => whole.length);
 }
 
 /** The press that puts message `index` in the field, the caret where `caretOf` says. */

@@ -22,7 +22,17 @@ import Dialog from "./dialog.js";
 import GroupDialog from "./group-dialog.js";
 import FolderChooser from "./folder-chooser.js";
 
-const ROLES = { spaces: Spaces, agents: Agents, chrome: Chrome, status: Status, menu: Menu, switcher: Switcher, dialog: Dialog, "group-dialog": GroupDialog, "folder-chooser": FolderChooser };
+const ROLES = {
+  spaces: Spaces,
+  agents: Agents,
+  chrome: Chrome,
+  status: Status,
+  menu: Menu,
+  switcher: Switcher,
+  dialog: Dialog,
+  "group-dialog": GroupDialog,
+  "folder-chooser": FolderChooser,
+};
 
 export default class Workspaces extends View {
   init(p, cx) {

@@ -26,9 +26,9 @@ export function routePane({ open, claims, token, path, current, proof }: Routing
     const claim = live(proof);
     return !claim || claim.token === token || claim.path === path ? proof : undefined;
   }
-  const same = open.filter(pane => live(pane)?.path === path);
+  const same = open.filter((pane) => live(pane)?.path === path);
   if (same.length > 0) return same.length === 1 ? same[0] : undefined;
-  const free = open.filter(pane => !live(pane));
+  const free = open.filter((pane) => !live(pane));
   return free.length === 1 ? free[0] : undefined;
 }
 
@@ -42,9 +42,11 @@ export function isLocalPane(
   spaces: readonly { machine: string | null; tabs: readonly { id: string }[] }[],
   local: ReadonlySet<string> = new Set(),
 ): boolean {
-  const tab = panes.find(p => p.pane === pane)?.tab;
+  const tab = panes.find((p) => p.pane === pane)?.tab;
   if (tab === undefined) return false;
-  return spaces.some(space => (space.machine === null || local.has(space.machine)) && space.tabs.some(t => t.id === tab));
+  return spaces.some(
+    (space) => (space.machine === null || local.has(space.machine)) && space.tabs.some((t) => t.id === tab),
+  );
 }
 
 export { localMachines, machineToReach } from "../kernel/machines.ts";

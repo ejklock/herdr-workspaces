@@ -4,7 +4,29 @@
 import { View, div, svg } from "gpui-kit";
 import type { Context, AsyncContext, Element, Entity, FocusHandle } from "gpui-kit";
 import { ScrollHandle, TextareaState, v_flex, h_flex } from "gpui-base";
-import { agents, appHome, exec, focused, hc, knownAgents, layoutOptions, nextCommand, notify, panes, pickFiles, props, readTextFile, run, setShared, settings, shared as sharedValue, terminals, theme, window, writeTextFile } from "herdr";
+import {
+  agents,
+  appHome,
+  exec,
+  focused,
+  hc,
+  knownAgents,
+  layoutOptions,
+  nextCommand,
+  notify,
+  panes,
+  pickFiles,
+  props,
+  readTextFile,
+  run,
+  setShared,
+  settings,
+  shared as sharedValue,
+  terminals,
+  theme,
+  window,
+  writeTextFile,
+} from "herdr";
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, PULSE } from "../look/motion.ts";
 import { Palette } from "../look/palette.ts";
 import { createHelperRunners, type HelperRunners } from "../helper/runner.ts";
@@ -14,13 +36,38 @@ import { backCommand } from "../chat/pane-swap.ts";
 import { adapterChooser, promptReaderFor, requestAdapterFor } from "./adapters.ts";
 import { Arrivals } from "./arrivals.ts";
 import { fileSize } from "./attachments.ts";
-import { drawCard, FIELD_MAX_ROWS, HISTORY_BINDINGS, LIST_ACTIONS, LIST_BINDINGS, LIST_PANE_BINDINGS, LIST_PANE_CONTEXT, MENU_BINDINGS, sendOtherBinding } from "./card.ts";
-import { browseAfterEdit, historyKeysLive, historyOf, pressHistoryKey, routeListKey, type Browse, type HistoryKey } from "./input-history.ts";
+import {
+  drawCard,
+  FIELD_MAX_ROWS,
+  HISTORY_BINDINGS,
+  LIST_ACTIONS,
+  LIST_BINDINGS,
+  LIST_PANE_BINDINGS,
+  LIST_PANE_CONTEXT,
+  MENU_BINDINGS,
+  sendOtherBinding,
+} from "./card.ts";
+import {
+  browseAfterEdit,
+  historyKeysLive,
+  historyOf,
+  pressHistoryKey,
+  routeListKey,
+  type Browse,
+  type HistoryKey,
+} from "./input-history.ts";
 import { CompletionMenu, type MenuKey, type MenuPress, type ReadTicket } from "./completion-menu.ts";
 import { fieldPlaceholder, SharedComposer, type Composer, type QueuedRow, type SendMode } from "./composer.ts";
 import { drawPending, drawQueued, drawTurn, SPACE, type DrawEnv, type ImageEnv } from "./draw.ts";
 import { chatWidth, columnWidth, MEDIUM_COLUMN, type ColumnWidth } from "./chat-width.ts";
-import { drawPromptCard, drawSubAgentFoot, drawSubAgentHeader, drawSubAgentList, drawWorkingFooter, type SubAgentEnv } from "./draw-subagents.ts";
+import {
+  drawPromptCard,
+  drawSubAgentFoot,
+  drawSubAgentHeader,
+  drawSubAgentList,
+  drawWorkingFooter,
+  type SubAgentEnv,
+} from "./draw-subagents.ts";
 import { subAgentPlace, subAgentViewParts } from "./subagent-place.ts";
 import { toolCallsShown } from "./tool-calls.ts";
 import { conversationLook } from "./conversation-look.ts";
@@ -34,7 +81,15 @@ import { ScrollFollow } from "./scroll.ts";
 import { ChatSession, type SessionState } from "./session.ts";
 import { shownTerminalOf } from "./shown.ts";
 import { listKeysLive, MAIN_ENTRY, pressKeyedList, runningLabel, type ListKey } from "./subagent-keys.ts";
-import { cardElapsed, conversationEndSpacer, doneSeenAt, ESC_HINT, pillShape, pillView, type PillView } from "./running-pill.ts";
+import {
+  cardElapsed,
+  conversationEndSpacer,
+  doneSeenAt,
+  ESC_HINT,
+  pillShape,
+  pillView,
+  type PillView,
+} from "./running-pill.ts";
 import { ClockSlots } from "./clock-slots.ts";
 import { makeClockText, type ClockEntity } from "./clock-view.ts";
 import { escapeAction, escInterrupts, sameEscPress, type EscapeNow } from "./escape-key.ts";
@@ -45,7 +100,15 @@ import { RequestDesk, type AnswerOutcome } from "./requests.ts";
 import { claimsOf, claimsWith, focusArrived, ownPaneAfter, sameClaims, type PaneProof } from "./own-pane.ts";
 import { pinnedStep, SUB_AGENT_MISSING } from "./pinned.ts";
 import { listedSubAgents, promptOf, viewingPlaceholder } from "./subagent-lines.ts";
-import { chatStateOf, programOf, statusOfTerminal, type ChatState, type Status, type StatusLists, type TerminalRow } from "./state.ts";
+import {
+  chatStateOf,
+  programOf,
+  statusOfTerminal,
+  type ChatState,
+  type Status,
+  type StatusLists,
+  type TerminalRow,
+} from "./state.ts";
 
 const SIDE_PADDING = 16;
 const DOT = 7;
@@ -91,7 +154,12 @@ const imageToken = (): string => `${Date.now().toString(36)}${Math.random().toSt
  * @returns {TerminalRow[]} Each terminal's address, finished turns, status word and program, parked ones included.
  */
 const liveTerminals = (): TerminalRow[] =>
-  terminals().map(row => ({ address: String(row["address"]), turn: row["turn"], status: row["status"], program: row["program"] }));
+  terminals().map((row) => ({
+    address: String(row["address"]),
+    turn: row["turn"],
+    status: row["status"],
+    program: row["program"],
+  }));
 
 /**
  * The lists a terminal's status is read from, as the app reports them now.
@@ -136,7 +204,7 @@ const later = new LaterActions(() => Date.now());
  * @returns {ReturnType<typeof promptReaderFor>} The reading of the program's prompt; undefined for a program with none.
  */
 function promptReaderOf(terminal: string): ReturnType<typeof promptReaderFor> {
-  const row = liveTerminals().find(candidate => candidate.address === terminal);
+  const row = liveTerminals().find((candidate) => candidate.address === terminal);
   const key = row === undefined ? undefined : programOf(row)?.key;
   return key === undefined ? undefined : promptReaderFor(key);
 }
@@ -151,8 +219,8 @@ function sharedComposer(): SharedComposer {
   shared ??= new SharedComposer({
     hc,
     pickFiles: () => pickFiles({ prompt: "Attach", multiple: true }),
-    sizeOf: path => fileSize(exec, path),
-    isLocal: terminal => shownTerminalOf({ terminal, terminals: liveTerminals(), local: localHere })?.local,
+    sizeOf: (path) => fileSize(exec, path),
+    isLocal: (terminal) => shownTerminalOf({ terminal, terminals: liveTerminals(), local: localHere })?.local,
     promptReader: promptReaderOf,
     after: (milliseconds, action) => later.after(milliseconds, action),
     now: () => Date.now(),
@@ -167,7 +235,7 @@ function sharedComposer(): SharedComposer {
  * @returns {ReturnType<typeof requestAdapterFor>} How the program's requests are read and answered; undefined for a program with none.
  */
 function requestAdapterOf(terminal: string): ReturnType<typeof requestAdapterFor> {
-  const row = liveTerminals().find(candidate => candidate.address === terminal);
+  const row = liveTerminals().find((candidate) => candidate.address === terminal);
   const key = row === undefined ? undefined : programOf(row)?.key;
   return key === undefined ? undefined : requestAdapterFor(key);
 }
@@ -198,7 +266,7 @@ function answerNote(outcome: AnswerOutcome): string | undefined {
  */
 function observedTerminals(): Observed {
   const lists = statusLists();
-  return lists.terminals.map(row => [row.address, statusOfTerminal(row.address, lists)] as const);
+  return lists.terminals.map((row) => [row.address, statusOfTerminal(row.address, lists)] as const);
 }
 
 export default class ChatView extends View {
@@ -351,12 +419,22 @@ export default class ChatView extends View {
     this.field = this.newField(this.placeholder);
     const composers = sharedComposer();
     this.composer = composers.composer;
-    this.leaveComposer = composers.open({ terminal: () => this.targetTerminal(), shown: () => this.shownNow(), changed: () => this.cardChanged(cx) });
+    this.leaveComposer = composers.open({
+      terminal: () => this.targetTerminal(),
+      shown: () => this.shownNow(),
+      changed: () => this.cardChanged(cx),
+    });
     this.lookAtQueue(cx);
     const clock = { now: () => Date.now(), sleep: (milliseconds: number) => cx.sleep(milliseconds) };
     const runners = createHelperRunners({ exec, hc, appHome, readTextFile });
     this.runners = runners;
-    this.session = new ChatSession({ hc, adapterFor: adapterChooser(runners, clock, exec), exec, clock, changed: () => this.sessionChanged(cx) });
+    this.session = new ChatSession({
+      hc,
+      adapterFor: adapterChooser(runners, clock, exec),
+      exec,
+      clock,
+      changed: () => this.sessionChanged(cx),
+    });
     this.menu = new CompletionMenu(clock);
     this.menuFocus = cx.focus_handle();
     this.paneFocus = cx.focus_handle();
@@ -365,7 +443,13 @@ export default class ChatView extends View {
     this.ownField = this.newOwnField();
     if (!menuKeysBound) {
       menuKeysBound = true;
-      cx.bind_keys([...MENU_BINDINGS, ...LIST_BINDINGS, ...LIST_PANE_BINDINGS, ...REQUEST_BINDINGS, ...HISTORY_BINDINGS]);
+      cx.bind_keys([
+        ...MENU_BINDINGS,
+        ...LIST_BINDINGS,
+        ...LIST_PANE_BINDINGS,
+        ...REQUEST_BINDINGS,
+        ...HISTORY_BINDINGS,
+      ]);
     }
     const mac = window()?.platform === "macos";
     this.modifier = mac ? COMMAND : CTRL;
@@ -373,17 +457,20 @@ export default class ChatView extends View {
       sendKeyBound = true;
       cx.bind_keys([sendOtherBinding(mac)]);
     }
-    cx.spawn(async cx => {
-      this.agentPrograms = new Set((await knownAgents()).map(program => program.key));
+    cx.spawn(async (cx) => {
+      this.agentPrograms = new Set((await knownAgents()).map((program) => program.key));
       cx.notify();
     });
-    cx.spawn(async cx => {
-      const listing = await hc(["machine", "ls", "--json"]).then(answer => (answer.code === 0 ? answer.stdout : ""), () => "");
+    cx.spawn(async (cx) => {
+      const listing = await hc(["machine", "ls", "--json"]).then(
+        (answer) => (answer.code === 0 ? answer.stdout : ""),
+        () => "",
+      );
       localHere = localMachines(listing);
       cx.notify();
     });
     this.hearFocus(cx);
-    cx.timer.every(SCROLL_POLL_MS, cx => {
+    cx.timer.every(SCROLL_POLL_MS, (cx) => {
       this.frameNow = Date.now();
       this.syncField();
       this.followMenu(cx);
@@ -408,7 +495,8 @@ export default class ChatView extends View {
    */
   private watchRecheck(cx: AsyncContext): void {
     const state = this.session?.state();
-    const sent = this.pendingDrawn > 0 && state?.kind === "conversation" ? this.pendingOf(state).map(message => message.at) : [];
+    const sent =
+      this.pendingDrawn > 0 && state?.kind === "conversation" ? this.pendingOf(state).map((message) => message.at) : [];
     this.session?.awaitSent(sent);
     const due = !this.hidden && this.session?.recheckDue() === true;
     // Once per recheck: a copy Herdr does not draw while it is off screen would otherwise ask ten times a second.
@@ -434,7 +522,9 @@ export default class ChatView extends View {
   private watchFocus(): void {
     if (this.host) return;
     const focusedPane = focused()?.pane;
-    const chatPanes = panes().filter(row => row.mod === "chat-view").map(row => row.pane);
+    const chatPanes = panes()
+      .filter((row) => row.mod === "chat-view")
+      .map((row) => row.pane);
     const claims = claimsOf(sharedValue(PANE_CLAIMS));
     const proof = Date.now() < this.proofUntil ? this.proof : "none";
     const own = ownPaneAfter({ own: this.ownPane, token: this.token, claims, chatPanes, focusedPane, proof });
@@ -451,7 +541,7 @@ export default class ChatView extends View {
    * it on the next poll, so typing and Esc reach this chat whichever element held the keyboard before.
    */
   private hearFocus(cx: AsyncContext): void {
-    cx.spawn(async cx => {
+    cx.spawn(async (cx) => {
       try {
         for (;;) {
           if ((await nextCommand()) !== "focus") continue;
@@ -467,12 +557,23 @@ export default class ChatView extends View {
 
   /** Starts this copy's own look at the agents for the messages queued behind a turn, on the shared composer and the shared waits. */
   private lookAtQueue(cx: AsyncContext): void {
-    this.looking = startLooking({ every: (milliseconds, tick) => cx.timer.every(milliseconds, () => tick()), terminals: observedTerminals, shared: sharedComposer(), later, report: error => void notify({ title: "The chat view could not look at the agents", body: error instanceof Error ? error.message : String(error), level: "error" }) });
+    this.looking = startLooking({
+      every: (milliseconds, tick) => cx.timer.every(milliseconds, () => tick()),
+      terminals: observedTerminals,
+      shared: sharedComposer(),
+      later,
+      report: (error) =>
+        void notify({
+          title: "The chat view could not look at the agents",
+          body: error instanceof Error ? error.message : String(error),
+          level: "error",
+        }),
+    });
   }
 
   /** Takes the branch from the pane that shows the terminal, when one does; a parked terminal keeps the branch read last. */
   private readBranch(): void {
-    const pane = panes().find(row => row.terminal !== null && row.terminal === this.terminal);
+    const pane = panes().find((row) => row.terminal !== null && row.terminal === this.terminal);
     if (pane !== undefined) this.branch = pane.branch;
   }
 
@@ -504,7 +605,8 @@ export default class ChatView extends View {
     field.on("blur", () => void (this.fieldFocused = false));
     field.on("change", (_event, cx) => {
       if (this.fieldTerminal !== undefined) this.composer?.edit(this.fieldTerminal, field.value());
-      if (this.fieldTerminal !== undefined && this.browsing.has(this.fieldTerminal)) this.keepBrowsing(this.fieldTerminal, browseAfterEdit(this.browsing.get(this.fieldTerminal), field.value()));
+      if (this.fieldTerminal !== undefined && this.browsing.has(this.fieldTerminal))
+        this.keepBrowsing(this.fieldTerminal, browseAfterEdit(this.browsing.get(this.fieldTerminal), field.value()));
       if (field.value() !== "") this.highlighted = undefined;
       this.followMenu(cx);
       cx.notify();
@@ -521,7 +623,8 @@ export default class ChatView extends View {
    */
   private menuTerminal(): string | undefined {
     const terminal = this.fieldTerminal;
-    if (terminal === undefined || terminal !== this.cardTerminal || this.session?.state().kind !== "conversation") return undefined;
+    if (terminal === undefined || terminal !== this.cardTerminal || this.session?.state().kind !== "conversation")
+      return undefined;
     return terminal;
   }
 
@@ -553,7 +656,7 @@ export default class ChatView extends View {
   private readList(read: ReadTicket, cx: Context): void {
     const session = this.session;
     if (session === undefined) return;
-    cx.spawn(async cx => {
+    cx.spawn(async (cx) => {
       const answer = read.kind === "command" ? await session.commands() : await session.files();
       if (this.menu?.finish(read, answer) === true) {
         this.menuShown = JSON.stringify(this.menu.view());
@@ -617,7 +720,12 @@ export default class ChatView extends View {
   /** Runs when a send or a stop started or ended: empties the field after a send that worked, and asks for a redraw. */
   private cardChanged(cx: AsyncContext): void {
     const { field, composer, fieldTerminal } = this;
-    if (field !== undefined && composer !== undefined && fieldTerminal !== undefined && field.value() !== composer.draft(fieldTerminal)) {
+    if (
+      field !== undefined &&
+      composer !== undefined &&
+      fieldTerminal !== undefined &&
+      field.value() !== composer.draft(fieldTerminal)
+    ) {
       field.set_value(composer.draft(fieldTerminal));
     }
     cx.notify();
@@ -636,7 +744,12 @@ export default class ChatView extends View {
     const state = this.session?.state();
     const terminal = this.targetTerminal();
     if (terminal === undefined || state?.kind !== "conversation") return;
-    void this.composer?.press(terminal, statusOfTerminal(terminal, statusLists()), state.shellPrefix, this.shownOf(state));
+    void this.composer?.press(
+      terminal,
+      statusOfTerminal(terminal, statusLists()),
+      state.shellPrefix,
+      this.shownOf(state),
+    );
     cx.notify();
   }
 
@@ -645,7 +758,12 @@ export default class ChatView extends View {
     const state = this.session?.state();
     const terminal = this.targetTerminal();
     if (terminal === undefined || state?.kind !== "conversation") return;
-    void this.composer?.sendAnyway(terminal, statusOfTerminal(terminal, statusLists()), state.shellPrefix, this.shownOf(state));
+    void this.composer?.sendAnyway(
+      terminal,
+      statusOfTerminal(terminal, statusLists()),
+      state.shellPrefix,
+      this.shownOf(state),
+    );
     cx.notify();
   }
 
@@ -654,7 +772,12 @@ export default class ChatView extends View {
     const state = this.session?.state();
     const terminal = this.targetTerminal();
     if (terminal === undefined || state?.kind !== "conversation") return;
-    void this.composer?.submit(terminal, statusOfTerminal(terminal, statusLists()), state.shellPrefix, this.shownOf(state));
+    void this.composer?.submit(
+      terminal,
+      statusOfTerminal(terminal, statusLists()),
+      state.shellPrefix,
+      this.shownOf(state),
+    );
     cx.notify();
   }
 
@@ -663,7 +786,12 @@ export default class ChatView extends View {
     const state = this.session?.state();
     const terminal = this.targetTerminal();
     if (terminal === undefined || state?.kind !== "conversation") return;
-    void this.composer?.submitOther(terminal, statusOfTerminal(terminal, statusLists()), state.shellPrefix, this.shownOf(state));
+    void this.composer?.submitOther(
+      terminal,
+      statusOfTerminal(terminal, statusLists()),
+      state.shellPrefix,
+      this.shownOf(state),
+    );
     cx.notify();
   }
 
@@ -716,10 +844,20 @@ export default class ChatView extends View {
     const { composer, field } = this;
     const state = this.session?.state();
     const terminal = this.targetTerminal();
-    if (composer === undefined || field === undefined || this.hidden || terminal === undefined || state?.kind !== "conversation") return;
+    if (
+      composer === undefined ||
+      field === undefined ||
+      this.hidden ||
+      terminal === undefined ||
+      state?.kind !== "conversation"
+    )
+      return;
     const status = statusOfTerminal(terminal, statusLists());
     const viewed = this.chosenAgent();
-    const wanted = viewed === undefined ? fieldPlaceholder(composer.card(terminal, status), this.cardAgent, this.modifier) : viewingPlaceholder(viewed.agentType);
+    const wanted =
+      viewed === undefined
+        ? fieldPlaceholder(composer.card(terminal, status), this.cardAgent, this.modifier)
+        : viewingPlaceholder(viewed.agentType);
     if (wanted === this.placeholder || field.value() !== "") return;
     const focused = this.fieldFocused;
     this.placeholder = wanted;
@@ -762,7 +900,7 @@ export default class ChatView extends View {
       cx.notify();
     }
     if (this.entered) return;
-    cx.timer.after(ENTER_DELAY_MS, cx => {
+    cx.timer.after(ENTER_DELAY_MS, (cx) => {
       this.entered = true;
       cx.notify();
     });
@@ -788,10 +926,13 @@ export default class ChatView extends View {
 
   /** Starts the entrance of the turns that arrived, once, a moment after they were drawn at their start. */
   private startEntrance(state: Extract<SessionState, { kind: "conversation" }>, cx: AsyncContext): void {
-    const entering = this.arrivals.observe(state.turns.map(turn => turn.id), state.epoch);
+    const entering = this.arrivals.observe(
+      state.turns.map((turn) => turn.id),
+      state.epoch,
+    );
     if (entering.size === 0 || this.entranceScheduled) return;
     this.entranceScheduled = true;
-    cx.timer.after(ENTER_DELAY_MS, cx => {
+    cx.timer.after(ENTER_DELAY_MS, (cx) => {
       this.entranceScheduled = false;
       this.arrivals.start();
       cx.notify();
@@ -854,7 +995,8 @@ export default class ChatView extends View {
    */
   private storeFor(source: ImageSource): ImageStore {
     const { runners, asyncContext } = this;
-    if (runners === undefined || asyncContext === undefined) throw new Error("the chat view drew a conversation before it was initialised");
+    if (runners === undefined || asyncContext === undefined)
+      throw new Error("the chat view drew a conversation before it was initialised");
     if (this.images !== undefined && this.imageSource === source) return this.images;
     if (!this.cacheCleaned) {
       this.cacheCleaned = true;
@@ -865,7 +1007,9 @@ export default class ChatView extends View {
     this.appearedImages.clear();
     this.appearingImages.clear();
     this.imageSource = source;
-    this.images = new ImageStore({ runners, exec, writeTextFile, appHome, token: imageToken }, source, () => asyncContext.notify());
+    this.images = new ImageStore({ runners, exec, writeTextFile, appHome, token: imageToken }, source, () =>
+      asyncContext.notify(),
+    );
     return this.images;
   }
 
@@ -873,16 +1017,16 @@ export default class ChatView extends View {
   private imageEnv(source: ImageSource): ImageEnv {
     const store = this.storeFor(source);
     return {
-      stateOf: reference => store.stateOf(reference),
-      request: reference => store.request(reference),
-      retry: reference => store.retry(reference),
-      isOpen: reference => this.openImages.has(imageKey(reference)),
+      stateOf: (reference) => store.stateOf(reference),
+      request: (reference) => store.request(reference),
+      retry: (reference) => store.retry(reference),
+      isOpen: (reference) => this.openImages.has(imageKey(reference)),
       toggle: (reference, cx) => {
         const key = imageKey(reference);
         if (!this.openImages.delete(key)) this.openImages.add(key);
         cx.notify();
       },
-      appeared: reference => this.imageAppeared(reference),
+      appeared: (reference) => this.imageAppeared(reference),
     };
   }
 
@@ -896,7 +1040,7 @@ export default class ChatView extends View {
     this.appearingImages.add(key);
     if (this.fadeScheduled) return false;
     this.fadeScheduled = true;
-    this.asyncContext?.timer.after(ENTER_DELAY_MS, cx => {
+    this.asyncContext?.timer.after(ENTER_DELAY_MS, (cx) => {
       this.fadeScheduled = false;
       for (const waiting of this.appearingImages) this.appearedImages.add(waiting);
       this.appearingImages.clear();
@@ -912,7 +1056,14 @@ export default class ChatView extends View {
   private watchScroll(cx: AsyncContext): void {
     const state = this.session?.state();
     const scroll = this.scroll;
-    if (this.hidden || scroll === undefined || state?.kind !== "conversation" || this.pinned !== undefined || this.chosenAgent() !== undefined) return;
+    if (
+      this.hidden ||
+      scroll === undefined ||
+      state?.kind !== "conversation" ||
+      this.pinned !== undefined ||
+      this.chosenAgent() !== undefined
+    )
+      return;
     const decision = this.follow.sample(
       { offset: scroll.offset().y, viewport: scroll.viewport_size().height, content: scroll.content_size().height },
       state.earlier === "available",
@@ -942,32 +1093,50 @@ export default class ChatView extends View {
     const palette = new Palette(theme());
     this.readBranch();
     const live = liveTerminals();
-    const chat = chatStateOf({ terminal: this.terminal, agents: agents(), terminals: live, agentPrograms: this.agentPrograms });
+    const chat = chatStateOf({
+      terminal: this.terminal,
+      agents: agents(),
+      terminals: live,
+      agentPrograms: this.agentPrograms,
+    });
     const shown = shownTerminalOf({ terminal: this.terminal, terminals: live, local: localHere });
-    const open = new Set(live.map(row => row.address));
+    const open = new Set(live.map((row) => row.address));
     this.session?.observe({ shown: this.hidden ? undefined : shown, open });
     this.menu?.retain(open);
     this.cardTerminal = shown?.terminal;
-    this.cardAgent = programOf(live.find(row => row.address === shown?.terminal) ?? { address: "" })?.name ?? "the agent";
+    this.cardAgent =
+      programOf(live.find((row) => row.address === shown?.terminal) ?? { address: "" })?.name ?? "the agent";
     const view: SessionState = this.session?.state() ?? { kind: "no-conversation" };
     this.zoom = Number(settings()["zoom"] ?? 1) || 1;
     this.clocks.begin();
     const content = this.content(view, chat, palette);
     this.clocks.end();
-    return v_flex().id("chat-root").size_full().bg(palette.get("background")).text_color(palette.get("foreground"))
-      .on_size_change((_size, cx) => this.reveal(cx))
-      .on_key_down((event, cx) => this.keyDown(event.keystroke, cx))
-      // A click anywhere in the chat gives the field the keyboard, so Esc then reaches it; the pane it lands on is likely this copy's.
-      .on_mouse_down("left", () => {
-        this.focusPending = true;
-        this.proveFocus("likely");
-      })
-      .child(
-        v_flex().id("chat-content").flex_1().min_h(0).relative()
-          .opacity(this.entered ? 1 : 0).top(this.entered ? 0 : ENTER_RISE)
-          .transition("opacity", ENTER).transition("top", ENTER)
-          .child(content),
-      );
+    return (
+      v_flex()
+        .id("chat-root")
+        .size_full()
+        .bg(palette.get("background"))
+        .text_color(palette.get("foreground"))
+        .on_size_change((_size, cx) => this.reveal(cx))
+        .on_key_down((event, cx) => this.keyDown(event.keystroke, cx))
+        // A click anywhere in the chat gives the field the keyboard, so Esc then reaches it; the pane it lands on is likely this copy's.
+        .on_mouse_down("left", () => {
+          this.focusPending = true;
+          this.proveFocus("likely");
+        })
+        .child(
+          v_flex()
+            .id("chat-content")
+            .flex_1()
+            .min_h(0)
+            .relative()
+            .opacity(this.entered ? 1 : 0)
+            .top(this.entered ? 0 : ENTER_RISE)
+            .transition("opacity", ENTER)
+            .transition("top", ENTER)
+            .child(content),
+        )
+    );
   }
 
   /** What the chat says when there is no conversation to draw: the agent, a headline, a hint and the way back to the terminal. */
@@ -978,7 +1147,11 @@ export default class ChatView extends View {
     rows.push(div().text_size(BODY_TEXT).child(headline));
     if (hint !== undefined) rows.push(div().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(hint));
     rows.push(this.terminalButton(chat, palette, 6));
-    return v_flex().size_full().items_center().justify_center().px(SIDE_PADDING)
+    return v_flex()
+      .size_full()
+      .items_center()
+      .justify_center()
+      .px(SIDE_PADDING)
       .child(v_flex().w_full().max_w(this.columnWidth()).items_center().gap(10).children(rows));
   }
 
@@ -1003,7 +1176,11 @@ export default class ChatView extends View {
   }
 
   /** The agent's header and, under it, the conversation in a scroll area that follows its newest row. */
-  private conversation(view: Extract<SessionState, { kind: "conversation" }>, chat: ChatState, palette: Palette): Element {
+  private conversation(
+    view: Extract<SessionState, { kind: "conversation" }>,
+    chat: ChatState,
+    palette: Palette,
+  ): Element {
     const width = this.columnWidth();
     const env: DrawEnv = {
       ...this.drawEnv(this.subAgentEnv(palette, width), this.imageEnv(view.source)),
@@ -1015,27 +1192,69 @@ export default class ChatView extends View {
         cx.notify();
       },
     };
-    const turns = this.rowModel.of(view.turns, toolCallsShown(this.options)).map(turn => drawTurn(env, turn));
+    const turns = this.rowModel.of(view.turns, toolCallsShown(this.options)).map((turn) => drawTurn(env, turn));
     const pending = this.pendingOf(view);
     this.pendingDrawn = pending.length;
-    pending.forEach(message => turns.push(drawPending(env, message)));
-    const area = v_flex().id(SCROLL_AREA).size_full().items_center().px(SIDE_PADDING).pt(SPACE.large).pb(SPACE.medium).gap(SPACE.section).overflow_y_scrollbar();
+    pending.forEach((message) => turns.push(drawPending(env, message)));
+    const area = v_flex()
+      .id(SCROLL_AREA)
+      .size_full()
+      .items_center()
+      .px(SIDE_PADDING)
+      .pt(SPACE.large)
+      .pb(SPACE.medium)
+      .gap(SPACE.section)
+      .overflow_y_scrollbar();
     const tracked = this.scroll === undefined ? area : area.track_scroll(this.scroll);
-    const content: Element[] = turns.length === 0
-      ? [div().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(EMPTY_CONVERSATION)]
-      : turns;
-    return v_flex().size_full()
+    const content: Element[] =
+      turns.length === 0
+        ? [div().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(EMPTY_CONVERSATION)]
+        : turns;
+    return v_flex()
+      .size_full()
       .child(this.header(chat, palette))
-      .children(view.notice === undefined ? [] : [div().w_full().px(SIDE_PADDING).py(6).text_size(LABEL_TEXT).text_color(palette.get("blocked")).child(view.notice)])
+      .children(
+        view.notice === undefined
+          ? []
+          : [
+              div()
+                .w_full()
+                .px(SIDE_PADDING)
+                .py(6)
+                .text_size(LABEL_TEXT)
+                .text_color(palette.get("blocked"))
+                .child(view.notice),
+            ],
+      )
       .child(
-        v_flex().relative().flex_1().min_h(0)
-          .child(tracked.children(content).child(div().id("chat-bottom").w_full().h(conversationEndSpacer(SPACE.section)).flex_shrink_0()))
+        v_flex()
+          .relative()
+          .flex_1()
+          .min_h(0)
+          .child(
+            tracked
+              .children(content)
+              .child(div().id("chat-bottom").w_full().h(conversationEndSpacer(SPACE.section)).flex_shrink_0()),
+          )
           .child(this.jumpButton(palette))
           .children(drawPill(palette, this.pill(view), { column: width, sidePadding: SIDE_PADDING })),
       )
-      .children(drawQueued({ palette, width, edit: (id, cx) => this.editQueued(id, cx), remove: (id, cx) => this.removeQueued(id, cx), sendNow: (id, cx) => this.sendQueuedNow(id, cx) }, this.queuedRows()))
+      .children(
+        drawQueued(
+          {
+            palette,
+            width,
+            edit: (id, cx) => this.editQueued(id, cx),
+            remove: (id, cx) => this.removeQueued(id, cx),
+            sendNow: (id, cx) => this.sendQueuedNow(id, cx),
+          },
+          this.queuedRows(),
+        ),
+      )
       .children(this.inputCard(view, palette, width))
-      .children(drawSubAgentList(this.subAgentEnv(palette, width), listedSubAgents(view.turns), undefined, this.highlighted));
+      .children(
+        drawSubAgentList(this.subAgentEnv(palette, width), listedSubAgents(view.turns), undefined, this.highlighted),
+      );
   }
 
   /**
@@ -1050,7 +1269,13 @@ export default class ChatView extends View {
     if (agent !== undefined) return this.subAgentView(view, agent, palette);
     if (this.pinned !== undefined) {
       const missing = pinnedStep(false, view.earlier).show === "missing";
-      return this.message(missing ? { kind: "stopped", text: SUB_AGENT_MISSING.headline, hint: SUB_AGENT_MISSING.hint } : { kind: "finding" }, chat, palette);
+      return this.message(
+        missing
+          ? { kind: "stopped", text: SUB_AGENT_MISSING.headline, hint: SUB_AGENT_MISSING.hint }
+          : { kind: "finding" },
+        chat,
+        palette,
+      );
     }
     return this.conversation(view, chat, palette);
   }
@@ -1062,14 +1287,15 @@ export default class ChatView extends View {
   private watchPinned(): void {
     if (this.hidden || this.pinned === undefined) return;
     const state = this.session?.state();
-    if (state?.kind !== "conversation" || !pinnedStep(this.chosenAgent() !== undefined, state.earlier).loadEarlier) return;
+    if (state?.kind !== "conversation" || !pinnedStep(this.chosenAgent() !== undefined, state.earlier).loadEarlier)
+      return;
     this.session?.loadEarlier();
   }
 
   /** The sub-agent chosen, as the main conversation says it now; undefined while none is or the conversation does not name it. */
   private chosenAgent(): SubAgent | undefined {
     const chosen = this.chosen;
-    return chosen === undefined ? undefined : this.session?.subAgents().find(agent => agent.callId === chosen);
+    return chosen === undefined ? undefined : this.session?.subAgents().find((agent) => agent.callId === chosen);
   }
 
   /** What the drawing of the sub-agents asks of this view. */
@@ -1081,7 +1307,7 @@ export default class ChatView extends View {
       mono: String(settings()["font_family"] ?? ""),
       now: Date.now(),
       ticking: (key, read) => this.ticking(key, read),
-      live: callId => this.session?.subAgentLive(callId),
+      live: (callId) => this.session?.subAgentLive(callId),
       choose: (callId, cx) => this.choose(callId, cx),
     };
   }
@@ -1113,7 +1339,7 @@ export default class ChatView extends View {
   private pressListKey(key: ListKey, cx: Context): void {
     const state = this.session?.state();
     const agents = state?.kind === "conversation" ? listedSubAgents(state.turns) : [];
-    const press = pressKeyedList([MAIN_ENTRY, ...agents.map(agent => agent.callId)], this.highlighted, key);
+    const press = pressKeyedList([MAIN_ENTRY, ...agents.map((agent) => agent.callId)], this.highlighted, key);
     if (press.kind === "highlight") this.highlighted = press.key;
     if (press.kind === "open") {
       this.highlighted = undefined;
@@ -1153,7 +1379,10 @@ export default class ChatView extends View {
   private sentMessages(): string[] {
     const state = this.session?.state();
     if (state?.kind !== "conversation") return [];
-    return historyOf(state.turns, this.pendingOf(state).map(message => message.text));
+    return historyOf(
+      state.turns,
+      this.pendingOf(state).map((message) => message.text),
+    );
   }
 
   /**
@@ -1167,7 +1396,10 @@ export default class ChatView extends View {
     const range = field.selected_range();
     // A send or a switch of terminal can empty the field without a change event: browsing goes on only over its own text.
     const browse = browseAfterEdit(this.browsing.get(terminal), field.value());
-    const press = pressHistoryKey({ text: field.value(), caret: key === "up" ? range.start : range.end, browse, entries: this.sentMessages() }, key);
+    const press = pressHistoryKey(
+      { text: field.value(), caret: key === "up" ? range.start : range.end, browse, entries: this.sentMessages() },
+      key,
+    );
     if (press.kind === "recall") {
       this.keepBrowsing(terminal, press.browse);
       field.set_value(press.text);
@@ -1212,12 +1444,16 @@ export default class ChatView extends View {
   /** Opens the sub-agent shown in a pane beside this one, which shows it alone. */
   private openInPane(callId: string): void {
     if (this.terminal === undefined) return;
-    void run("pane.split", { direction: "right", mod: "chat-view", props: { terminal: this.terminal, subAgent: callId } });
+    void run("pane.split", {
+      direction: "right",
+      mod: "chat-view",
+      props: { terminal: this.terminal, subAgent: callId },
+    });
   }
 
   /** How many of the conversation's sub-agents run now. */
   private runningSubAgents(): number {
-    return this.session?.subAgents().filter(agent => agent.state === "running").length ?? 0;
+    return this.session?.subAgents().filter((agent) => agent.state === "running").length ?? 0;
   }
 
   /** What the pill at the bottom right shows for the agent the chat shows and its newest turn. */
@@ -1226,7 +1462,15 @@ export default class ChatView extends View {
     if (terminal === undefined) return { kind: "hidden" };
     const turn = view.turns.at(-1);
     const status = statusOfTerminal(terminal, statusLists());
-    return pillView({ status, startedAt: turn?.startedAt ?? null, endedAt: turn?.endedAt ?? null, now: Date.now(), doneSince: this.doneSince, running: this.runningSubAgents(), escInterrupts: escInterrupts(this.escapeNow(status)) });
+    return pillView({
+      status,
+      startedAt: turn?.startedAt ?? null,
+      endedAt: turn?.endedAt ?? null,
+      now: Date.now(),
+      doneSince: this.doneSince,
+      running: this.runningSubAgents(),
+      escInterrupts: escInterrupts(this.escapeNow(status)),
+    });
   }
 
   /**
@@ -1283,29 +1527,65 @@ export default class ChatView extends View {
    * conversation's are drawn, and while it runs a footer that says so. Under it the input card, which still writes to the
    * main agent, and the list; a pane opened for the sub-agent has neither.
    */
-  private subAgentView(view: Extract<SessionState, { kind: "conversation" }>, agent: SubAgent, palette: Palette): Element {
+  private subAgentView(
+    view: Extract<SessionState, { kind: "conversation" }>,
+    agent: SubAgent,
+    palette: Palette,
+  ): Element {
     const width = this.columnWidth();
     const subAgents = this.subAgentEnv(palette, width);
     const content = this.subAgentRows(view, agent, subAgents);
-    const area = v_flex().id(SUB_AGENT_AREA).size_full().items_center().px(SIDE_PADDING).pt(SPACE.large).pb(SPACE.medium).gap(SPACE.section).overflow_y_scrollbar();
+    const area = v_flex()
+      .id(SUB_AGENT_AREA)
+      .size_full()
+      .items_center()
+      .px(SIDE_PADDING)
+      .pt(SPACE.large)
+      .pb(SPACE.medium)
+      .gap(SPACE.section)
+      .overflow_y_scrollbar();
     const tracked = this.subScroll === undefined ? area : area.track_scroll(this.subScroll);
     const pinned = this.pinned !== undefined;
-    const parts = subAgentViewParts({ place: subAgentPlace(this.options), pinned, terminalKnown: this.terminal !== undefined });
-    const header = drawSubAgentHeader(subAgents, {
-      back: pinned ? undefined : cx => this.choose(undefined, cx),
-      openInPane: parts.openInPane ? () => this.openInPane(agent.callId) : undefined,
-    }, agent, HEADER_HEIGHT);
+    const parts = subAgentViewParts({
+      place: subAgentPlace(this.options),
+      pinned,
+      terminalKnown: this.terminal !== undefined,
+    });
+    const header = drawSubAgentHeader(
+      subAgents,
+      {
+        back: pinned ? undefined : (cx) => this.choose(undefined, cx),
+        openInPane: parts.openInPane ? () => this.openInPane(agent.callId) : undefined,
+      },
+      agent,
+      HEADER_HEIGHT,
+    );
     const listed = listedSubAgents(view.turns);
-    const shown = v_flex().size_full()
+    const shown = v_flex()
+      .size_full()
       .child(header)
-      .child(v_flex().relative().flex_1().min_h(0).child(tracked.children(content).child(div().id("chat-sub-agent-bottom").w_full().h(conversationEndSpacer(SPACE.section)).flex_shrink_0())).children(drawPill(palette, this.pill(view), { column: width, sidePadding: SIDE_PADDING })))
+      .child(
+        v_flex()
+          .relative()
+          .flex_1()
+          .min_h(0)
+          .child(
+            tracked
+              .children(content)
+              .child(
+                div().id("chat-sub-agent-bottom").w_full().h(conversationEndSpacer(SPACE.section)).flex_shrink_0(),
+              ),
+          )
+          .children(drawPill(palette, this.pill(view), { column: width, sidePadding: SIDE_PADDING })),
+      )
       .children(parts.card ? this.inputCard(view, palette, width) : [])
       .children(parts.list === "under-card" ? drawSubAgentList(subAgents, listed, agent.callId, this.highlighted) : [])
       .children(parts.list === "foot" ? drawSubAgentFoot(subAgents, listed, agent.callId, this.highlighted) : []);
     if (parts.keys !== "view" || this.paneFocus === undefined) return shown;
     // In place of the pane no field is drawn, so the view holds the keyboard and takes the list's keys itself.
     const keyed = shown.id("chat-sub-agent-pane").track_focus(this.paneFocus).key_context(LIST_PANE_CONTEXT);
-    for (const key of Object.keys(LIST_ACTIONS) as ListKey[]) keyed.on_action(LIST_ACTIONS[key], (_event, cx) => this.pressListKey(key, cx));
+    for (const key of Object.keys(LIST_ACTIONS) as ListKey[])
+      keyed.on_action(LIST_ACTIONS[key], (_event, cx) => this.pressListKey(key, cx));
     return keyed;
   }
 
@@ -1342,13 +1622,23 @@ export default class ChatView extends View {
   }
 
   /** The rows of a sub-agent's conversation: the prompt's card, its turns, a line while it is not read, and its footer. */
-  private subAgentRows(view: Extract<SessionState, { kind: "conversation" }>, agent: SubAgent, subAgents: SubAgentEnv): Element[] {
+  private subAgentRows(
+    view: Extract<SessionState, { kind: "conversation" }>,
+    agent: SubAgent,
+    subAgents: SubAgentEnv,
+  ): Element[] {
     const live = this.session?.subAgentLive(agent.callId);
     const env = this.drawEnv(subAgents, this.imageEnv(live?.source ?? view.source));
     const split = promptOf(this.subRows.of(live?.turns ?? []));
     const content: Element[] = split.prompt === undefined ? [] : [drawPromptCard(subAgents, split.prompt)];
-    content.push(...split.turns.map(turn => drawTurn(env, turn)));
-    if (live?.loaded !== true) content.push(div().text_size(LABEL_TEXT).text_color(subAgents.palette.get("muted")).child(agent.state === "running" ? FINDING_SUB_AGENT : EMPTY_CONVERSATION));
+    content.push(...split.turns.map((turn) => drawTurn(env, turn)));
+    if (live?.loaded !== true)
+      content.push(
+        div()
+          .text_size(LABEL_TEXT)
+          .text_color(subAgents.palette.get("muted"))
+          .child(agent.state === "running" ? FINDING_SUB_AGENT : EMPTY_CONVERSATION),
+      );
     content.push(...drawWorkingFooter(subAgents, agent));
     this.followSubAgent(split.turns.length, content.length);
     return content;
@@ -1375,15 +1665,30 @@ export default class ChatView extends View {
   }
 
   /** The input card under the conversation; nothing until the chat knows which terminal it shows. */
-  private inputCard(view: Extract<SessionState, { kind: "conversation" }>, palette: Palette, width: ColumnWidth): Element[] {
+  private inputCard(
+    view: Extract<SessionState, { kind: "conversation" }>,
+    palette: Palette,
+    width: ColumnWidth,
+  ): Element[] {
     const { field, composer, menu, menuFocus } = this;
     const terminal = this.targetTerminal();
-    if (field === undefined || composer === undefined || menu === undefined || menuFocus === undefined || terminal === undefined) return [];
+    if (
+      field === undefined ||
+      composer === undefined ||
+      menu === undefined ||
+      menuFocus === undefined ||
+      terminal === undefined
+    )
+      return [];
     const asked = this.requestCard(terminal, palette, width);
     if (asked !== undefined) return [asked];
     const status = statusOfTerminal(terminal, statusLists());
     const menuOpen = menu.view().kind !== "closed";
-    const listKeys = listKeysLive({ fieldText: field.value(), menuOpen, entries: listedSubAgents(view.turns).length + 1 });
+    const listKeys = listKeysLive({
+      fieldText: field.value(),
+      menuOpen,
+      entries: listedSubAgents(view.turns).length + 1,
+    });
     return [
       drawCard({
         palette,
@@ -1396,20 +1701,25 @@ export default class ChatView extends View {
         folder: this.session?.folder(),
         email: menu.email(terminal),
         mono: String(settings()["font_family"] ?? ""),
-        press: cx => this.pressCard(cx),
-        sendAnyway: cx => this.sendAnyway(cx),
+        press: (cx) => this.pressCard(cx),
+        sendAnyway: (cx) => this.sendAnyway(cx),
         modifier: this.modifier,
         setMode: (mode, cx) => this.setMode(mode, cx),
-        sendOther: cx => this.sendOtherCard(cx),
+        sendOther: (cx) => this.sendOtherCard(cx),
         attach: () => this.chooseFiles(),
         detach: (path, cx) => this.removeFile(path, cx),
-        drop: paths => this.dropFiles(paths),
+        drop: (paths) => this.dropFiles(paths),
         menu: menu.view(),
         menuFocus,
         menuKey: (key, cx) => this.pressMenuKey(key, cx, true),
         listKeys,
         listKey: (key, cx) => this.pressFieldListKey(key, cx),
-        historyKeys: historyKeysLive({ menuOpen, listKeys, text: field.value(), browse: terminal === undefined ? undefined : this.browsing.get(terminal) }),
+        historyKeys: historyKeysLive({
+          menuOpen,
+          listKeys,
+          text: field.value(),
+          browse: terminal === undefined ? undefined : this.browsing.get(terminal),
+        }),
         historyKey: (key, cx) => this.pressHistory(key, cx),
         running: runningLabel(this.runningSubAgents()),
         elapsed: status === "working" ? this.turnElapsed(view.turns.at(-1)?.startedAt ?? null) : undefined,
@@ -1452,11 +1762,12 @@ export default class ChatView extends View {
     }
     const now = Date.now();
     const desk = this.requestDesk;
-    if (desk === undefined || this.requestLooking || this.requestSending || now - this.requestLookAt < REQUEST_LOOK_MS) return;
+    if (desk === undefined || this.requestLooking || this.requestSending || now - this.requestLookAt < REQUEST_LOOK_MS)
+      return;
     this.requestLooking = true;
     this.requestLookAt = now;
     const { terminal, turns } = waiting;
-    cx.spawn(async cx => {
+    cx.spawn(async (cx) => {
       const request = await desk.look(terminal, turns);
       this.requestLooking = false;
       if (terminal === this.targetTerminal()) this.takeRequest(terminal, request, cx);
@@ -1466,7 +1777,13 @@ export default class ChatView extends View {
   /** Shows the request read, or none; a new request starts the card over and takes the keyboard. */
   private takeRequest(terminal: string, request: AgentRequest | undefined, cx: { notify(): void }): void {
     const before = this.shownRequest;
-    if (before !== undefined && request !== undefined && before.terminal === terminal && JSON.stringify(before.request) === JSON.stringify(request)) return;
+    if (
+      before !== undefined &&
+      request !== undefined &&
+      before.terminal === terminal &&
+      JSON.stringify(before.request) === JSON.stringify(request)
+    )
+      return;
     const other = request?.same !== before?.request.same || terminal !== before?.terminal;
     this.shownRequest = request === undefined ? undefined : { terminal, request };
     this.requestChoice = request === undefined ? undefined : choiceFor(request, other ? undefined : this.requestChoice);
@@ -1516,7 +1833,7 @@ export default class ChatView extends View {
     this.requestSending = true;
     this.requestNote = undefined;
     cx.notify();
-    this.asyncContext?.spawn(async cx => {
+    this.asyncContext?.spawn(async (cx) => {
       const outcome = await desk.answer(shown.terminal, shown.request, answer, turns);
       this.requestSending = false;
       this.requestNote = answerNote(outcome);
@@ -1530,7 +1847,8 @@ export default class ChatView extends View {
   private requestCard(terminal: string, palette: Palette, width: ColumnWidth): Element | undefined {
     const shown = this.shownRequest;
     const { requestChoice: choice, requestFocus: focus } = this;
-    if (shown === undefined || shown.terminal !== terminal || choice === undefined || focus === undefined) return undefined;
+    if (shown === undefined || shown.terminal !== terminal || choice === undefined || focus === undefined)
+      return undefined;
     return drawRequestCard({
       palette,
       width,
@@ -1547,31 +1865,65 @@ export default class ChatView extends View {
   }
 
   private header(chat: ChatState, palette: Palette): Element {
-    return h_flex().w_full().h(HEADER_HEIGHT).px(SIDE_PADDING).flex_shrink_0().items_center().justify_between()
-      .border_b(1).border_color(palette.get("border"))
-      .child(chat.kind === "unlinked" ? this.agentRow(chat, palette) : div().text_size(BODY_TEXT).font_medium().child("Conversation"))
+    return h_flex()
+      .w_full()
+      .h(HEADER_HEIGHT)
+      .px(SIDE_PADDING)
+      .flex_shrink_0()
+      .items_center()
+      .justify_between()
+      .border_b(1)
+      .border_color(palette.get("border"))
+      .child(
+        chat.kind === "unlinked"
+          ? this.agentRow(chat, palette)
+          : div().text_size(BODY_TEXT).font_medium().child("Conversation"),
+      )
       .child(this.terminalButton(chat, palette, 0));
   }
 
   /** The button that fades in once the person scrolled up and takes them back to the newest row. */
   private jumpButton(palette: Palette): Element {
     const visible = this.jump;
-    return h_flex().absolute().bottom(JUMP_BOTTOM).left_0().right_0().justify_center().child(
-      h_flex().id("chat-jump").h(JUMP_HEIGHT).px(14).gap(6).items_center().rounded_full()
-        .bg(palette.get("raised")).border(1).border_color(palette.get("border"))
-        .opacity(visible ? 1 : 0).transition("opacity", ENTER)
-        .when(visible, button => button.cursor_pointer().hover(style => style.bg(palette.get("hover"))).on_click((_event, cx) => this.jumpToLatest(cx)))
-        .child(svg("mods/chat-view/arrow-down.svg").size(14).text_color(palette.get("muted")))
-        .child(div().text_size(LABEL_TEXT).font_medium().child("Latest")),
-    );
+    return h_flex()
+      .absolute()
+      .bottom(JUMP_BOTTOM)
+      .left_0()
+      .right_0()
+      .justify_center()
+      .child(
+        h_flex()
+          .id("chat-jump")
+          .h(JUMP_HEIGHT)
+          .px(14)
+          .gap(6)
+          .items_center()
+          .rounded_full()
+          .bg(palette.get("raised"))
+          .border(1)
+          .border_color(palette.get("border"))
+          .opacity(visible ? 1 : 0)
+          .transition("opacity", ENTER)
+          .when(visible, (button) =>
+            button
+              .cursor_pointer()
+              .hover((style) => style.bg(palette.get("hover")))
+              .on_click((_event, cx) => this.jumpToLatest(cx)),
+          )
+          .child(svg("mods/chat-view/arrow-down.svg").size(14).text_color(palette.get("muted")))
+          .child(div().text_size(LABEL_TEXT).font_medium().child("Latest")),
+      );
   }
 
   private agentRow(state: Unlinked, palette: Palette): Element {
-    const row = h_flex().items_center().gap(8)
+    const row = h_flex()
+      .items_center()
+      .gap(8)
       .child(svg("mods/chat-view/bot.svg").size(16).text_color(palette.get("muted")));
     if (state.status !== undefined) row.child(this.statusDot(state.status, palette));
     row.child(div().text_size(BODY_TEXT).font_medium().child(state.program));
-    if (state.status !== undefined) row.child(div().text_size(LABEL_TEXT).text_color(palette.get("dim")).child(state.status));
+    if (state.status !== undefined)
+      row.child(div().text_size(LABEL_TEXT).text_color(palette.get("dim")).child(state.status));
     return row;
   }
 
@@ -1591,9 +1943,18 @@ export default class ChatView extends View {
   }
 
   private terminalButton(state: ChatState, palette: Palette, top: number): Element {
-    return h_flex().id("chat-terminal").h(BUTTON_HEIGHT).px(12).gap(6).mt(top).items_center().rounded_full().cursor_pointer()
-      .bg(palette.get("raised")).text_color(palette.get("foreground"))
-      .hover(style => style.bg(palette.get("hover")))
+    return h_flex()
+      .id("chat-terminal")
+      .h(BUTTON_HEIGHT)
+      .px(12)
+      .gap(6)
+      .mt(top)
+      .items_center()
+      .rounded_full()
+      .cursor_pointer()
+      .bg(palette.get("raised"))
+      .text_color(palette.get("foreground"))
+      .hover((style) => style.bg(palette.get("hover")))
       .on_click(() => this.turnBackToTerminal())
       .child(svg("mods/chat-view/square-terminal.svg").size(14).text_color(palette.get("muted")))
       .child(div().text_size(LABEL_TEXT).font_medium().child(state.action));

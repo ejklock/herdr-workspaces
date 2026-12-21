@@ -31,7 +31,14 @@ export type TerminalRow = { address: string; turn?: unknown; status?: unknown; p
 export type TerminalProgram = { name: string; key: string; agent: boolean };
 
 export type ChatState =
-  | { kind: "unlinked"; program: string; status: Status | undefined; headline: string; hint: string; action: "Terminal" }
+  | {
+      kind: "unlinked";
+      program: string;
+      status: Status | undefined;
+      headline: string;
+      hint: string;
+      action: "Terminal";
+    }
   | { kind: "no-agent"; headline: string; action: "Terminal" };
 
 const NO_AGENT: ChatState = { kind: "no-agent", headline: "No agent in this pane", action: "Terminal" };
@@ -51,7 +58,8 @@ const unlinked = (program: string, status: Status | undefined): ChatState => ({
  * @param {unknown} word - The word a list gives.
  * @returns {Status | undefined} The status; undefined for any other word or value.
  */
-const statusOf = (word: unknown): Status | undefined => (typeof word === "string" && STATUSES.has(word) ? (word as Status) : undefined);
+const statusOf = (word: unknown): Status | undefined =>
+  typeof word === "string" && STATUSES.has(word) ? (word as Status) : undefined;
 
 /**
  * The program a terminal row names, read from the app's untyped row.
@@ -80,9 +88,9 @@ export type StatusLists = { agents: readonly AgentRow[]; panes: readonly PaneRow
  */
 export function statusOfTerminal(terminal: string, { agents, panes, terminals }: StatusLists): Status | undefined {
   return (
-    agents.find(agent => agent.address === terminal)?.status ??
-    panes.find(pane => pane.terminal === terminal)?.status ??
-    statusOf(terminals.find(row => row.address === terminal)?.status)
+    agents.find((agent) => agent.address === terminal)?.status ??
+    panes.find((pane) => pane.terminal === terminal)?.status ??
+    statusOf(terminals.find((row) => row.address === terminal)?.status)
   );
 }
 
@@ -108,11 +116,12 @@ export type ChatInput = {
  */
 export function chatStateOf({ terminal, agents, terminals, agentPrograms }: ChatInput): ChatState {
   if (terminal === undefined) return NO_AGENT;
-  const row = terminals.find(candidate => candidate.address === terminal);
+  const row = terminals.find((candidate) => candidate.address === terminal);
   if (row === undefined) return NO_AGENT;
-  const agent = agents.find(candidate => candidate.address === terminal);
+  const agent = agents.find((candidate) => candidate.address === terminal);
   if (agent !== undefined) return unlinked(agent.program.name, agent.status);
   const program = programOf(row);
-  if (program !== undefined && (program.agent || agentPrograms.has(program.key))) return unlinked(program.name, statusOf(row.status));
+  if (program !== undefined && (program.agent || agentPrograms.has(program.key)))
+    return unlinked(program.name, statusOf(row.status));
   return NO_AGENT;
 }

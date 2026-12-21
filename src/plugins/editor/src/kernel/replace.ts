@@ -21,9 +21,21 @@
  */
 
 /** What a search was asked for, as VS Code's IPatternInfo names it. */
-export type SearchQuery = { pattern: string; isRegExp?: boolean | undefined; isCaseSensitive?: boolean | undefined; isWordMatch?: boolean | undefined; isMultiline?: boolean | undefined };
+export type SearchQuery = {
+  pattern: string;
+  isRegExp?: boolean | undefined;
+  isCaseSensitive?: boolean | undefined;
+  isWordMatch?: boolean | undefined;
+  isMultiline?: boolean | undefined;
+};
 
-export type RegExpOptions = { matchCase?: boolean | undefined; wholeWord?: boolean | undefined; multiline?: boolean | undefined; global?: boolean | undefined; unicode?: boolean | undefined };
+export type RegExpOptions = {
+  matchCase?: boolean | undefined;
+  wholeWord?: boolean | undefined;
+  multiline?: boolean | undefined;
+  global?: boolean | undefined;
+  unicode?: boolean | undefined;
+};
 
 const BACKSLASH = 92;
 const DOLLAR = 36;
@@ -59,7 +71,8 @@ export function buildReplaceStringWithCasePreserved(matches: string[] | null, pa
   if (!matched) return pattern; // VS Code throws on an empty list; a replacement should not crash the panel, so the pattern is kept
   const containsHyphens = validateSpecificSpecialCharacter(matched, pattern, "-");
   const containsUnderscores = validateSpecificSpecialCharacter(matched, pattern, "_");
-  if (containsHyphens !== containsUnderscores) return buildReplaceStringForSpecificSpecialCharacter(matched, pattern, containsHyphens ? "-" : "_");
+  if (containsHyphens !== containsUnderscores)
+    return buildReplaceStringForSpecificSpecialCharacter(matched, pattern, containsHyphens ? "-" : "_");
   return followCaseShape(matched, pattern);
 }
 
@@ -74,16 +87,24 @@ function followCaseShape(matched: string, pattern: string): string {
 }
 
 function validateSpecificSpecialCharacter(matched: string, pattern: string, specialCharacter: string): boolean {
-  const doesContainSpecialCharacter = matched.indexOf(specialCharacter) !== -1 && pattern.indexOf(specialCharacter) !== -1;
-  return doesContainSpecialCharacter && matched.split(specialCharacter).length === pattern.split(specialCharacter).length;
+  const doesContainSpecialCharacter =
+    matched.indexOf(specialCharacter) !== -1 && pattern.indexOf(specialCharacter) !== -1;
+  return (
+    doesContainSpecialCharacter && matched.split(specialCharacter).length === pattern.split(specialCharacter).length
+  );
 }
 
-function buildReplaceStringForSpecificSpecialCharacter(matched: string, pattern: string, specialCharacter: string): string {
+function buildReplaceStringForSpecificSpecialCharacter(
+  matched: string,
+  pattern: string,
+  specialCharacter: string,
+): string {
   const splitPatternAtSpecialCharacter = pattern.split(specialCharacter);
   const splitMatchAtSpecialCharacter = matched.split(specialCharacter);
   let replaceString = "";
   splitPatternAtSpecialCharacter.forEach((splitValue, index) => {
-    replaceString += buildReplaceStringWithCasePreserved([splitMatchAtSpecialCharacter[index] ?? ""], splitValue) + specialCharacter;
+    replaceString +=
+      buildReplaceStringWithCasePreserved([splitMatchAtSpecialCharacter[index] ?? ""], splitValue) + specialCharacter;
   });
   return replaceString.slice(0, -1);
 }
@@ -164,7 +185,12 @@ export class ReplacePattern {
     if (parseParameters) this.parseReplaceString(replaceString);
 
     if (this._regExp.global) {
-      this._regExp = createRegExp(this._regExp.source, true, { matchCase: !this._regExp.ignoreCase, wholeWord: false, multiline: this._regExp.multiline, global: false });
+      this._regExp = createRegExp(this._regExp.source, true, {
+        matchCase: !this._regExp.ignoreCase,
+        wholeWord: false,
+        multiline: this._regExp.multiline,
+        global: false,
+      });
     }
 
     this._caseOpsRegExp = new RegExp(/([\s\S]*?)((?:\\[uUlL])+?|)(\$[0-9]+)([\s\S]*?)/g);
@@ -188,7 +214,11 @@ export class ReplacePattern {
     const match = this._regExp.exec(text);
     if (!match) return null;
     if (this.hasParameters) {
-      const replaceString = this.replaceWithCaseOperations(text, this._regExp, this.buildReplaceString(match, preserveCase));
+      const replaceString = this.replaceWithCaseOperations(
+        text,
+        this._regExp,
+        this.buildReplaceString(match, preserveCase),
+      );
       if (match[0] === text) return replaceString;
       return replaceString.substr(match.index, match[0].length - (text.length - replaceString.length));
     }
@@ -262,10 +292,16 @@ export class ReplacePattern {
  * that with CRLF as LF, the match inside its surrounding text (a lookahead pattern needs it), that
  * with CRLF as LF, and last the raw replace string (a multiline match the pattern does not take).
  */
-export function resolveReplacement(pattern: ReplacePattern, preserveCase: boolean, matchText: string, contextText?: string): string {
+export function resolveReplacement(
+  pattern: ReplacePattern,
+  preserveCase: boolean,
+  matchText: string,
+  contextText?: string,
+): string {
   for (const text of [matchText, contextText]) {
     if (text === undefined) continue;
-    const replaceString = pattern.getReplaceString(text, preserveCase) ?? pattern.getReplaceString(toLf(text), preserveCase);
+    const replaceString =
+      pattern.getReplaceString(text, preserveCase) ?? pattern.getReplaceString(toLf(text), preserveCase);
     if (replaceString !== null) return replaceString;
   }
   return pattern.pattern;
@@ -304,7 +340,9 @@ export function applyReplacements(text: string, replacements: Replacement[]): Ap
 
   let result = text;
   for (const { replacement, start, end } of located.reverse()) {
-    const inserted = lines.isCrlf(replacement.range.startLine) ? replacement.replacement.replace(/\r?\n/g, "\r\n") : replacement.replacement;
+    const inserted = lines.isCrlf(replacement.range.startLine)
+      ? replacement.replacement.replace(/\r?\n/g, "\r\n")
+      : replacement.replacement;
     result = result.slice(0, start) + inserted + result.slice(end);
   }
   return { ok: true, text: result };

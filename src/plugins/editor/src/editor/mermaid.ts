@@ -26,9 +26,21 @@ const DRAW_TIMEOUT_MS = 120_000;
  * @param {string} [fontFamily] - The face the labels use.
  * @returns {{ svg: string; input: string; config: string }} The picture's, the input's and the configuration's names.
  */
-export function diagramNames(source: string, palette: Record<string, string>, fontFamily?: string): { svg: string; input: string; config: string } {
-  const hash = String(createHash("sha256").update(`${JSON.stringify(diagramConfig(palette, fontFamily))}\0${source}`).digest("hex"));
-  return { svg: `${FOLDER}/mermaid-${hash}.svg`, input: `${FOLDER}/mermaid-${hash}.mmd`, config: `${FOLDER}/mermaid-${hash}.json` };
+export function diagramNames(
+  source: string,
+  palette: Record<string, string>,
+  fontFamily?: string,
+): { svg: string; input: string; config: string } {
+  const hash = String(
+    createHash("sha256")
+      .update(`${JSON.stringify(diagramConfig(palette, fontFamily))}\0${source}`)
+      .digest("hex"),
+  );
+  return {
+    svg: `${FOLDER}/mermaid-${hash}.svg`,
+    input: `${FOLDER}/mermaid-${hash}.mmd`,
+    config: `${FOLDER}/mermaid-${hash}.json`,
+  };
 }
 
 /** Mermaid's configuration file: text labels (the host's SVG renderer draws no foreignObject) and colors on the `base` theme. */
@@ -97,9 +109,11 @@ const TYPE_NAMES: Readonly<Record<string, string>> = {
  * @returns {string} "title. description", whichever exist, else "Mermaid <type> diagram".
  */
 export function diagramLabel(source: string): string {
-  const lines = source.split("\n").map(line => line.trim());
-  const title = lines.map(line => /^accTitle\s*:\s*(.*)$/.exec(line)?.[1]).find(text => text !== undefined);
-  const description = blockDescription(lines) ?? lines.map(line => /^accDescr\s*:\s*(.*)$/.exec(line)?.[1]).find(text => text !== undefined);
+  const lines = source.split("\n").map((line) => line.trim());
+  const title = lines.map((line) => /^accTitle\s*:\s*(.*)$/.exec(line)?.[1]).find((text) => text !== undefined);
+  const description =
+    blockDescription(lines) ??
+    lines.map((line) => /^accDescr\s*:\s*(.*)$/.exec(line)?.[1]).find((text) => text !== undefined);
   const parts = [title, description].filter((text): text is string => text !== undefined && text !== "");
   if (parts.length > 0) return parts.join(". ");
   const name = TYPE_NAMES[/^[A-Za-z][\w-]*/.exec(typeLine(lines))?.[0] ?? ""];
@@ -108,14 +122,22 @@ export function diagramLabel(source: string): string {
 
 /** The text of an `accDescr { … }` block, on one line or several; an unclosed one ends with its first line. */
 function blockDescription(lines: string[]): string | undefined {
-  const block = lines.findIndex(line => /^accDescr\s*\{/.test(line));
+  const block = lines.findIndex((line) => /^accDescr\s*\{/.test(line));
   if (block < 0) return undefined;
   const opening = /^accDescr\s*\{(.*)$/.exec(lines[block] ?? "")?.[1] ?? "";
   const closedHere = opening.indexOf("}");
   if (closedHere >= 0) return opening.slice(0, closedHere).trim();
   const end = lines.findIndex((line, index) => index > block && line.includes("}"));
-  const body = end < 0 ? [] : lines.slice(block + 1, end + 1).map((line, index, all) => (index === all.length - 1 ? line.slice(0, line.indexOf("}")) : line));
-  return [opening, ...body].map(line => line.trim()).filter(line => line !== "").join(" ");
+  const body =
+    end < 0
+      ? []
+      : lines
+          .slice(block + 1, end + 1)
+          .map((line, index, all) => (index === all.length - 1 ? line.slice(0, line.indexOf("}")) : line));
+  return [opening, ...body]
+    .map((line) => line.trim())
+    .filter((line) => line !== "")
+    .join(" ");
 }
 
 /** The line that names the diagram type: the first one that is not blank, a comment or a front matter block; "" when none. */
@@ -136,7 +158,12 @@ const NOT_FOUND = /ENOENT|not found|No such file/i;
 
 /** The first non-empty line, trimmed: mmdc's message can be a whole stack trace. */
 function firstLine(text: string): string {
-  return text.split("\n").map(line => line.trim()).find(line => line !== "") ?? "";
+  return (
+    text
+      .split("\n")
+      .map((line) => line.trim())
+      .find((line) => line !== "") ?? ""
+  );
 }
 
 /** Writes a file once; one left by an earlier run holds the same text, because its name is a hash of its inputs. */
@@ -144,7 +171,10 @@ async function saveOnce(ports: Ports, path: string, text: string): Promise<void>
   try {
     await ports.write(path, text, null);
   } catch (error) {
-    const found = await ports.exec("test", ["-f", path]).then(done => done.code === 0, () => false);
+    const found = await ports.exec("test", ["-f", path]).then(
+      (done) => done.code === 0,
+      () => false,
+    );
     if (!found) throw error;
   }
 }
@@ -168,10 +198,16 @@ async function draw(exec: DiagramExec, args: string[]): Promise<DiagramResult | 
     drawn = await exec("mmdc", args, { timeout: DRAW_TIMEOUT_MS });
   } catch (error) {
     const message = reason(error);
-    return NOT_FOUND.test(message) ? { kind: "missing" } : { kind: "failed", message: firstLine(message) || "mmdc did not run" };
+    return NOT_FOUND.test(message)
+      ? { kind: "missing" }
+      : { kind: "failed", message: firstLine(message) || "mmdc did not run" };
   }
   if (drawn.code === 127) return { kind: "missing" };
-  if (drawn.code !== 0) return { kind: "failed", message: firstLine(drawn.stderr) || firstLine(drawn.stdout) || `mmdc exited with ${drawn.code}` };
+  if (drawn.code !== 0)
+    return {
+      kind: "failed",
+      message: firstLine(drawn.stderr) || firstLine(drawn.stdout) || `mmdc exited with ${drawn.code}`,
+    };
   return undefined;
 }
 
@@ -192,17 +228,37 @@ async function moveInto(exec: DiagramExec, staged: string, target: string): Prom
  * @param {Ports} ports - The app home folder and the host's program runner and guarded file write.
  * @returns {(source: string, palette: Record<string, string>, fontFamily?: string) => Promise<DiagramResult>} A function that never rejects; every failure is a result.
  */
-export function createDiagramRenderer(ports: Ports): (source: string, palette: Record<string, string>, fontFamily?: string) => Promise<DiagramResult> {
+export function createDiagramRenderer(
+  ports: Ports,
+): (source: string, palette: Record<string, string>, fontFamily?: string) => Promise<DiagramResult> {
   const { appHome, exec } = ports;
   return async (source, palette, fontFamily) => {
     const { svg, input, config } = diagramNames(source, palette, fontFamily);
-    if (await exec("test", ["-s", `${appHome}/${svg}`]).then(done => done.code === 0, () => false)) return { kind: "svg", path: svg };
-    const unready = await prepare(ports, [[input, source], [config, JSON.stringify(diagramConfig(palette, fontFamily))]]);
+    if (
+      await exec("test", ["-s", `${appHome}/${svg}`]).then(
+        (done) => done.code === 0,
+        () => false,
+      )
+    )
+      return { kind: "svg", path: svg };
+    const unready = await prepare(ports, [
+      [input, source],
+      [config, JSON.stringify(diagramConfig(palette, fontFamily))],
+    ]);
     if (unready) return unready;
     // Drawn under a name of its own, then renamed over the final one, so a reader never sees a half-written picture
     // and a killed mmdc leaves nothing at the final name.
     const staged = `${appHome}/${svg.slice(0, -".svg".length)}.${randomBytes(6).toString("hex")}.svg`;
-    const undrawn = await draw(exec, ["-i", `${appHome}/${input}`, "-o", staged, "-c", `${appHome}/${config}`, "-b", "transparent"]);
+    const undrawn = await draw(exec, [
+      "-i",
+      `${appHome}/${input}`,
+      "-o",
+      staged,
+      "-c",
+      `${appHome}/${config}`,
+      "-b",
+      "transparent",
+    ]);
     if (undrawn) return undrawn;
     return (await moveInto(exec, staged, `${appHome}/${svg}`)) ?? { kind: "svg", path: svg };
   };

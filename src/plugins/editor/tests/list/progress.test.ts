@@ -7,8 +7,10 @@ import { join } from "node:path";
 import { PROGRESS_ARGS, progressChip, progressOf } from "../../src/list/progress.ts";
 
 /** The three `--git-path` lines git prints for the state files under `dir`. */
-const paths = (dir: string): string => [`${dir}/MERGE_HEAD`, `${dir}/CHERRY_PICK_HEAD`, `${dir}/REVERT_HEAD`].join("\n") + "\n";
-const listing = (dir: string, ...names: string[]): string => names.map(n => `${dir}/${n}`).join("\n") + (names.length ? "\n" : "");
+const paths = (dir: string): string =>
+  [`${dir}/MERGE_HEAD`, `${dir}/CHERRY_PICK_HEAD`, `${dir}/REVERT_HEAD`].join("\n") + "\n";
+const listing = (dir: string, ...names: string[]): string =>
+  names.map((n) => `${dir}/${n}`).join("\n") + (names.length ? "\n" : "");
 
 describe("operation in progress", () => {
   it("is none when no state file is listed", () => {
@@ -47,7 +49,15 @@ describe("operation in progress", () => {
   });
 
   it("reads the paths with one git-path call for the three files", () => {
-    assert.deepEqual(PROGRESS_ARGS, ["rev-parse", "--git-path", "MERGE_HEAD", "--git-path", "CHERRY_PICK_HEAD", "--git-path", "REVERT_HEAD"]);
+    assert.deepEqual(PROGRESS_ARGS, [
+      "rev-parse",
+      "--git-path",
+      "MERGE_HEAD",
+      "--git-path",
+      "CHERRY_PICK_HEAD",
+      "--git-path",
+      "REVERT_HEAD",
+    ]);
   });
 
   it("labels each kind and tells how to finish it", () => {
@@ -57,23 +67,32 @@ describe("operation in progress", () => {
     assert.match(progressChip("merge").tooltip, /git merge --abort/);
     assert.match(progressChip("cherry-pick").tooltip, /git cherry-pick --abort/);
     assert.match(progressChip("revert").tooltip, /git revert --abort/);
-    for (const kind of ["merge", "cherry-pick", "revert"] as const) assert.match(progressChip(kind).tooltip, /resolve the conflicts and commit/i);
+    for (const kind of ["merge", "cherry-pick", "revert"] as const)
+      assert.match(progressChip(kind).tooltip, /resolve the conflicts and commit/i);
   });
 
   it("finds a cherry-pick left by a conflict in a real repository", () => {
     const dir = mkdtempSync(join(tmpdir(), "progress-"));
     try {
-      const git = (...args: string[]) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-C", dir, ...args], { encoding: "utf8" });
+      const git = (...args: string[]) =>
+        spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-C", dir, ...args], { encoding: "utf8" });
       const file = join(dir, "f");
       git("init", "-q", "-b", "main");
-      writeFileSync(file, "a\n"); git("add", "f"); git("commit", "-q", "-m", "base");
+      writeFileSync(file, "a\n");
+      git("add", "f");
+      git("commit", "-q", "-m", "base");
       git("checkout", "-q", "-b", "side");
-      writeFileSync(file, "side\n"); git("commit", "-q", "-am", "side");
+      writeFileSync(file, "side\n");
+      git("commit", "-q", "-am", "side");
       git("checkout", "-q", "main");
-      writeFileSync(file, "main\n"); git("commit", "-q", "-am", "main");
+      writeFileSync(file, "main\n");
+      git("commit", "-q", "-am", "main");
       assert.notEqual(git("cherry-pick", "side").status, 0);
       const printed = git(...PROGRESS_ARGS).stdout;
-      const existing = spawnSync("ls", ["-d", "--", ...printed.split("\n").filter(Boolean)], { cwd: dir, encoding: "utf8" });
+      const existing = spawnSync("ls", ["-d", "--", ...printed.split("\n").filter(Boolean)], {
+        cwd: dir,
+        encoding: "utf8",
+      });
       assert.notEqual(existing.status, 0);
       assert.equal(progressOf(printed, existing.stdout), "cherry-pick");
     } finally {

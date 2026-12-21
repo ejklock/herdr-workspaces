@@ -20,7 +20,8 @@ const CLOSED = "the connection to the browser closed";
 type Pending = { resolve: (result: unknown) => void; reject: (error: Error) => void };
 
 /** The object behind a value, or undefined when it is not one. */
-const asRecord = (value: unknown): Record<string, unknown> | undefined => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined);
+const asRecord = (value: unknown): Record<string, unknown> | undefined =>
+  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 
 /** Lowest valid code point per UTF-8 sequence length, used to reject overlong encodings per RFC 3629. */
 const MIN_CODE_POINT = [0, 0, 0x80, 0x800, 0x10000] as const;
@@ -51,7 +52,7 @@ function codePointAt(bytes: Uint8Array, at: number, length: number): number | un
 /** The text of UTF-8 bytes; a byte sequence that is not valid UTF-8 becomes U+FFFD. */
 function decodeUtf8(bytes: Uint8Array): string {
   let text = "";
-  for (let at = 0; at < bytes.length; ) {
+  for (let at = 0; at < bytes.length;) {
     const length = sequenceLength(bytes[at] ?? 0);
     const point = length === 0 || at + length > bytes.length ? undefined : codePointAt(bytes, at, length);
     text += point === undefined ? "�" : String.fromCodePoint(point);
@@ -127,10 +128,14 @@ export class Cdp {
       this.reportProblem(`the browser sent a message that is not JSON: ${text.slice(0, 200)}`);
       return;
     }
-    if (message === undefined) return this.reportProblem(`the browser sent a message that is not an object: ${text.slice(0, 200)}`);
+    if (message === undefined)
+      return this.reportProblem(`the browser sent a message that is not an object: ${text.slice(0, 200)}`);
     const { id, method } = message;
     if (typeof id === "number") return this.answer(id, message);
-    if (typeof method !== "string") return this.reportProblem(`the browser sent a message that is neither a reply nor an event: ${text.slice(0, 200)}`);
+    if (typeof method !== "string")
+      return this.reportProblem(
+        `the browser sent a message that is neither a reply nor an event: ${text.slice(0, 200)}`,
+      );
     const sessionId = typeof message["sessionId"] === "string" ? message["sessionId"] : undefined;
     try {
       this.handlers.onEvent({ method, params: message["params"], sessionId });
@@ -221,8 +226,12 @@ export function parseFrame(event: CdpEvent): Frame | undefined {
   if (event.method !== "Page.screencastFrame") return undefined;
   const params = asRecord(event.params);
   const metadata = asRecord(params?.["metadata"]);
-  const data = params?.["data"], ack = params?.["sessionId"], width = metadata?.["deviceWidth"], height = metadata?.["deviceHeight"];
-  if (typeof data !== "string" || typeof ack !== "number" || typeof width !== "number" || typeof height !== "number") return undefined;
+  const data = params?.["data"],
+    ack = params?.["sessionId"],
+    width = metadata?.["deviceWidth"],
+    height = metadata?.["deviceHeight"];
+  if (typeof data !== "string" || typeof ack !== "number" || typeof width !== "number" || typeof height !== "number")
+    return undefined;
   return { data, ack, metadata: { deviceWidth: width, deviceHeight: height } };
 }
 
@@ -266,7 +275,8 @@ export class Page {
     const history = asRecord(await this.send("Page.getNavigationHistory"));
     const entries = history?.["entries"];
     const current = history?.["currentIndex"];
-    if (!Array.isArray(entries) || typeof current !== "number") throw new Error("the browser sent no navigation history");
+    if (!Array.isArray(entries) || typeof current !== "number")
+      throw new Error("the browser sent no navigation history");
     const id = asRecord(entries[current + step])?.["id"];
     return typeof id === "number" ? id : undefined;
   }

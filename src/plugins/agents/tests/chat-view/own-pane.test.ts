@@ -6,7 +6,14 @@ import { claimsOf, claimsWith, focusArrived, ownPaneAfter } from "../../src/chat
 // (a "focus" command, a click in it, its first draw) and claims it in a value every copy reads, so two copies never
 // hold one pane. Once it holds its pane, the focus arriving there gives its field the keyboard, whatever moved it.
 
-const base = { own: undefined, token: "me", claims: {}, chatPanes: ["p1", "p2"], focusedPane: "p1", proof: "none" } as const;
+const base = {
+  own: undefined,
+  token: "me",
+  claims: {},
+  chatPanes: ["p1", "p2"],
+  focusedPane: "p1",
+  proof: "none",
+} as const;
 
 describe("the pane a copy holds", () => {
   it("is the focused chat pane when a focus command proves it, even one another copy claimed", () => {
@@ -45,7 +52,10 @@ describe("the pane a copy holds", () => {
 
 describe("the claims every copy reads", () => {
   it("hold this copy's pane and drop its earlier one and closed panes'", () => {
-    assert.deepEqual(claimsWith({ p1: "me", p2: "other", p9: "gone" }, "me", "p3", ["p1", "p2", "p3"]), { p2: "other", p3: "me" });
+    assert.deepEqual(claimsWith({ p1: "me", p2: "other", p9: "gone" }, "me", "p3", ["p1", "p2", "p3"]), {
+      p2: "other",
+      p3: "me",
+    });
   });
 
   it("drop this copy's claim when it holds no pane", () => {

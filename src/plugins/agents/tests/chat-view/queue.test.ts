@@ -8,12 +8,12 @@ import { MessageQueue, type QueuedMessage } from "../../src/chat-view/queue.ts";
 const A = "term-a";
 const B = "term-b";
 const file = (name: string): Attachment => ({ path: `/files/${name}`, name, size: 10, image: false });
-const texts = (messages: readonly QueuedMessage[]): string[] => messages.map(message => message.text);
+const texts = (messages: readonly QueuedMessage[]): string[] => messages.map((message) => message.text);
 
 /** A queue of terminal A holding the messages `one`, `two` and `three`, in that order. */
 function filled(): { queue: MessageQueue; added: QueuedMessage[] } {
   const queue = new MessageQueue();
-  const added = ["one", "two", "three"].map(text => queue.add(A, { text, files: [] }));
+  const added = ["one", "two", "three"].map((text) => queue.add(A, { text, files: [] }));
   return { queue, added };
 }
 
@@ -28,7 +28,7 @@ describe("the queue of a terminal", () => {
 
   it("gives every message an id of its own", () => {
     const { added } = filled();
-    assert.equal(new Set(added.map(message => message.id)).size, 3);
+    assert.equal(new Set(added.map((message) => message.id)).size, 3);
   });
 
   it("is empty for a terminal nothing was added for, and gives nothing from it", () => {

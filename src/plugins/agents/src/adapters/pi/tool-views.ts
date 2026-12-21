@@ -33,11 +33,19 @@ const DIFF_OPS: ReadonlyMap<string, DiffOp> = new Map([
   ["-", "remove"],
 ]);
 
-
-const count = (hunks: readonly DiffHunk[], op: DiffOp): number => hunks.reduce((sum, hunk) => sum + hunk.lines.filter(line => line.op === op).length, 0);
+const count = (hunks: readonly DiffHunk[], op: DiffOp): number =>
+  hunks.reduce((sum, hunk) => sum + hunk.lines.filter((line) => line.op === op).length, 0);
 
 function updateOf(path: string, hunks: readonly DiffHunk[]): ToolView {
-  return { kind: "edit", path, change: "update", hunks, added: count(hunks, "add"), removed: count(hunks, "remove"), omitted: 0 };
+  return {
+    kind: "edit",
+    path,
+    change: "update",
+    hunks,
+    added: count(hunks, "add"),
+    removed: count(hunks, "remove"),
+    omitted: 0,
+  };
 }
 
 /** A line of Pi's diff as a diff line with the number it carries; undefined for a line of no known shape. */
@@ -121,7 +129,7 @@ function replacementOf(edit: unknown): DiffHunk | undefined {
 function replacementsOf(input: Fields): DiffHunk[] | undefined {
   const edits = Array.isArray(input.edits) ? input.edits : [input];
   const hunks = edits.map(replacementOf);
-  return hunks.every(hunk => hunk !== undefined) && hunks.length > 0 ? hunks : undefined;
+  return hunks.every((hunk) => hunk !== undefined) && hunks.length > 0 ? hunks : undefined;
 }
 
 function editOf(input: Fields, { diff }: CallOutcome): ToolView {
@@ -142,7 +150,15 @@ function writeOf(input: Fields): ToolView {
   const lines = diffLines("add", content);
   const shown = lines.slice(0, WRITE_LINE_LIMIT);
   const hunks = shown.length === 0 ? [] : [{ oldStart: null, newStart: 1, lines: shown }];
-  return { kind: "edit", path, change: "create", hunks, added: lines.length, removed: 0, omitted: lines.length - shown.length };
+  return {
+    kind: "edit",
+    path,
+    change: "create",
+    hunks,
+    added: lines.length,
+    removed: 0,
+    omitted: lines.length - shown.length,
+  };
 }
 
 /**

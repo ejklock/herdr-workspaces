@@ -43,7 +43,8 @@ function bytesOf(field: BytesOrText): Uint8Array {
 }
 
 /** The text of bytes, or of the part from `start` to `end`; invalid UTF-8 becomes U+FFFD. Herdr's typed arrays refuse an undefined index, so both ends are always numbers. */
-const decode = (bytes: Uint8Array, start = 0, end = bytes.length): string => Buffer.from(bytes.subarray(start, end)).toString("utf8");
+const decode = (bytes: Uint8Array, start = 0, end = bytes.length): string =>
+  Buffer.from(bytes.subarray(start, end)).toString("utf8");
 
 /** The whole text of a field; invalid UTF-8 becomes U+FFFD. */
 const textOf = (field: BytesOrText): string => decode(bytesOf(field));
@@ -51,7 +52,10 @@ const textOf = (field: BytesOrText): string => decode(bytesOf(field));
 /** How many line breaks a text holds and how long the text after the last one is. */
 function getNumLinesAndLastNewlineLength(text: string): { numLines: number; lastLineLength: number } {
   const lastNewline = text.lastIndexOf("\n");
-  return { numLines: text.split("\n").length - 1, lastLineLength: lastNewline >= 0 ? text.length - lastNewline - 1 : text.length };
+  return {
+    numLines: text.split("\n").length - 1,
+    lastLineLength: lastNewline >= 0 ? text.length - lastNewline - 1 : text.length,
+  };
 }
 
 /** The first line of a text, without its line break. */
@@ -69,15 +73,26 @@ function joinPath(root: string, relative: string): string {
 type MatchedRange = { source: Range; text: string };
 
 const isSingleLine = (matches: readonly MatchedRange[]): boolean =>
-  matches.every(({ source }) => source.startLine === matches[0]?.source.startLine && source.endLine === source.startLine);
+  matches.every(
+    ({ source }) => source.startLine === matches[0]?.source.startLine && source.endLine === source.startLine,
+  );
 
 /** The preview of a line of matches: one line, long stretches between and around the matches cut out; multiline matches keep the whole text. */
-function preview(text: string, matches: readonly MatchedRange[], options: PreviewOptions): { previewText: string; pairs: RangePair[] } {
+function preview(
+  text: string,
+  matches: readonly MatchedRange[],
+  options: PreviewOptions,
+): { previewText: string; pairs: RangePair[] } {
   const firstMatchLine = matches[0]?.source.startLine ?? 0;
   if (!isSingleLine(matches)) {
     const pairs = matches.map(({ source, text: matchedText }) => ({
       source,
-      preview: { startLine: source.startLine - firstMatchLine, startColumn: source.startColumn, endLine: source.endLine - firstMatchLine, endColumn: source.endColumn },
+      preview: {
+        startLine: source.startLine - firstMatchLine,
+        startColumn: source.startColumn,
+        endLine: source.endLine - firstMatchLine,
+        endColumn: source.endColumn,
+      },
       text: matchedText,
     }));
     return { previewText: text, pairs };
@@ -86,7 +101,9 @@ function preview(text: string, matches: readonly MatchedRange[], options: Previe
   const oneLine = firstLine(text);
   const leadingChars = Math.floor(options.charsPerLine / 5);
   const pairs: RangePair[] = [];
-  let result = "", shift = 0, lastEnd = 0;
+  let result = "",
+    shift = 0,
+    lastEnd = 0;
   for (const { source, text: matchedText } of matches) {
     const previewStart = Math.max(source.startColumn - leadingChars, 0);
     const previewEnd = source.startColumn + options.charsPerLine;
@@ -96,7 +113,16 @@ function preview(text: string, matches: readonly MatchedRange[], options: Previe
       shift += previewStart - (lastEnd + elision.length);
     } else result += oneLine.slice(lastEnd, previewEnd);
     lastEnd = previewEnd;
-    pairs.push({ source, preview: { startLine: 0, startColumn: source.startColumn - shift, endLine: 0, endColumn: source.endColumn - shift }, text: matchedText });
+    pairs.push({
+      source,
+      preview: {
+        startLine: 0,
+        startColumn: source.startColumn - shift,
+        endLine: 0,
+        endColumn: source.endColumn - shift,
+      },
+      text: matchedText,
+    });
   }
   return { previewText: result, pairs };
 }
@@ -105,7 +131,12 @@ function preview(text: string, matches: readonly MatchedRange[], options: Previe
  * The matches of one rg `--json` match message. `counter` carries the number of submatches counted so far across
  * lines; once it reaches `maxResults` the remaining submatches are dropped, and `counter.hit` says so.
  */
-function lineMatch(data: RgMatchData, path: string, counter: { count: number; hit: boolean; max: number }, options: PreviewOptions): LineMatch | undefined {
+function lineMatch(
+  data: RgMatchData,
+  path: string,
+  counter: { count: number; hit: boolean; max: number },
+  options: PreviewOptions,
+): LineMatch | undefined {
   const lineNumber = data.line_number - 1;
   const fullBytes = bytesOf(data.lines);
   const fullText = decode(fullBytes);
@@ -113,9 +144,15 @@ function lineMatch(data: RgMatchData, path: string, counter: { count: number; hi
   // Some regexes match a line yet rg prints no submatch for it: show the first character, or nothing for an empty line
   const submatches = data.submatches.length
     ? data.submatches
-    : [fullText.length ? { start: 0, end: 1, match: { text: fullText[0] ?? "" } } : { start: 0, end: 0, match: { text: "" } }];
+    : [
+        fullText.length
+          ? { start: 0, end: 1, match: { text: fullText[0] ?? "" } }
+          : { start: 0, end: 0, match: { text: "" } },
+      ];
 
-  let prevEnd = 0, prevEndColumn = 0, prevEndLine = lineNumber;
+  let prevEnd = 0,
+    prevEndColumn = 0,
+    prevEndLine = lineNumber;
   const ranges: MatchedRange[] = [];
   for (const submatch of submatches) {
     if (counter.hit) break;
@@ -207,7 +244,12 @@ export class RgParser {
  * @param previewOptions - How long a line preview is.
  * @throws {Error} A complete line is not JSON.
  */
-export function parseRgOutput(output: string, root: string, maxResults: number, previewOptions: PreviewOptions): ParseResult {
+export function parseRgOutput(
+  output: string,
+  root: string,
+  maxResults: number,
+  previewOptions: PreviewOptions,
+): ParseResult {
   const parser = new RgParser(root, maxResults, previewOptions);
   const { matches } = parser.feed(output);
   const partial = output.slice(output.lastIndexOf("\n") + 1);

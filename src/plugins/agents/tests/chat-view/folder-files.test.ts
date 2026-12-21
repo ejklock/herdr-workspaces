@@ -23,7 +23,11 @@ const recordingExec = (result: ExecResult): { exec: Exec; calls: Call[] } => {
   return { exec, calls };
 };
 
-const listed = (...paths: string[]): ExecResult => ({ code: 0, stdout: paths.map(path => `${path}\0`).join(""), stderr: "" });
+const listed = (...paths: string[]): ExecResult => ({
+  code: 0,
+  stdout: paths.map((path) => `${path}\0`).join(""),
+  stderr: "",
+});
 
 let scratch = "";
 let quietGit: NodeJS.ProcessEnv = {};
@@ -31,7 +35,12 @@ let quietGit: NodeJS.ProcessEnv = {};
 before(() => {
   scratch = realpathSync(mkdtempSync(join(tmpdir(), "folder-files-test-")));
   // Git looks for a work tree only from the scratch folder down, so a repository above the temporary folder never counts.
-  quietGit = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_CEILING_DIRECTORIES: scratch };
+  quietGit = {
+    ...process.env,
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CEILING_DIRECTORIES: scratch,
+  };
 });
 
 after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -39,13 +48,19 @@ after(() => rmSync(scratch, { recursive: true, force: true }));
 /** Herdr's exec as a real subprocess gives it. */
 const realExec: Exec = (command, args = [], options) =>
   new Promise((resolve, reject) => {
-    execFile(command, args, { env: quietGit, timeout: options?.timeout ?? 30000, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
-      if (error !== null && typeof error.code !== "number") reject(error);
-      else resolve({ code: typeof error?.code === "number" ? error.code : 0, stdout, stderr });
-    });
+    execFile(
+      command,
+      args,
+      { env: quietGit, timeout: options?.timeout ?? 30000, maxBuffer: 8 * 1024 * 1024 },
+      (error, stdout, stderr) => {
+        if (error !== null && typeof error.code !== "number") reject(error);
+        else resolve({ code: typeof error?.code === "number" ? error.code : 0, stdout, stderr });
+      },
+    );
   });
 
-const sorted = (answer: Awaited<ReturnType<typeof listFolderFiles>>): string[] => (answer.kind === "files" ? [...answer.paths].sort() : []);
+const sorted = (answer: Awaited<ReturnType<typeof listFolderFiles>>): string[] =>
+  answer.kind === "files" ? [...answer.paths].sort() : [];
 
 describe("reading the folder's files from the listing's output", () => {
   it("keeps a name that holds a space and one that holds a newline whole", async () => {
@@ -72,7 +87,10 @@ describe("reading the folder's files from the listing's output", () => {
   });
 
   it("drops a last path the output ended in the middle of and says the list was cut", async () => {
-    const answer = await listFolderFiles(recordingExec({ code: 0, stdout: "a.ts\0b.ts\0c.t", stderr: "" }).exec, { on: null, folder: "/work" });
+    const answer = await listFolderFiles(recordingExec({ code: 0, stdout: "a.ts\0b.ts\0c.t", stderr: "" }).exec, {
+      on: null,
+      folder: "/work",
+    });
     assert.deepEqual(answer, { kind: "files", paths: ["a.ts", "b.ts"], cut: true });
   });
 
@@ -96,13 +114,19 @@ describe("reading the folder's files from the listing's output", () => {
 
     it("says the list was cut when it ends exactly on a name boundary at the limit", async () => {
       const limit = await readLimitOf();
-      const answer = await listFolderFiles(recordingExec({ code: 0, stdout: listingOf(limit), stderr: "" }).exec, { on: null, folder: "/work" });
+      const answer = await listFolderFiles(recordingExec({ code: 0, stdout: listingOf(limit), stderr: "" }).exec, {
+        on: null,
+        folder: "/work",
+      });
       assert.equal(answer.kind === "files" && answer.cut, true);
     });
 
     it("does not say the list was cut when it is one byte under the limit", async () => {
       const limit = await readLimitOf();
-      const answer = await listFolderFiles(recordingExec({ code: 0, stdout: listingOf(limit - 1), stderr: "" }).exec, { on: null, folder: "/work" });
+      const answer = await listFolderFiles(recordingExec({ code: 0, stdout: listingOf(limit - 1), stderr: "" }).exec, {
+        on: null,
+        folder: "/work",
+      });
       assert.equal(answer.kind === "files" && answer.cut, false);
     });
 
@@ -111,19 +135,31 @@ describe("reading the folder's files from the listing's output", () => {
       // 'é' is two bytes and the emoji four, so the text is shorter than the limit in characters but exactly as long in bytes.
       const text = listingOf(limit - 7) + "é😀\0";
       assert.ok(text.length < limit);
-      const answer = await listFolderFiles(recordingExec({ code: 0, stdout: text, stderr: "" }).exec, { on: null, folder: "/work" });
+      const answer = await listFolderFiles(recordingExec({ code: 0, stdout: text, stderr: "" }).exec, {
+        on: null,
+        folder: "/work",
+      });
       assert.equal(answer.kind === "files" && answer.cut, true);
     });
   });
 
   it("lists no files for an empty output", async () => {
-    const answer = await listFolderFiles(recordingExec({ code: 0, stdout: "", stderr: "" }).exec, { on: null, folder: "/work" });
+    const answer = await listFolderFiles(recordingExec({ code: 0, stdout: "", stderr: "" }).exec, {
+      on: null,
+      folder: "/work",
+    });
     assert.deepEqual(answer, { kind: "files", paths: [], cut: false });
   });
 
   it("says it cannot tell, with the program's own words, when the listing exits with an error", async () => {
-    const answer = await listFolderFiles(recordingExec({ code: 3, stdout: "", stderr: "cd: /gone: No such file or directory\n" }).exec, { on: null, folder: "/gone" });
-    assert.deepEqual(answer, { kind: "unknown", reason: "listing /gone exited with 3: cd: /gone: No such file or directory" });
+    const answer = await listFolderFiles(
+      recordingExec({ code: 3, stdout: "", stderr: "cd: /gone: No such file or directory\n" }).exec,
+      { on: null, folder: "/gone" },
+    );
+    assert.deepEqual(answer, {
+      kind: "unknown",
+      reason: "listing /gone exited with 3: cd: /gone: No such file or directory",
+    });
   });
 
   it("says it cannot tell, and does not throw, when the exec rejects", async () => {
@@ -140,7 +176,7 @@ describe("reading the folder's files from the listing's output", () => {
   });
 
   it("passes the folder and the byte cap as positional arguments of a script that holds neither", async () => {
-    const folder = "/work/a b \"q\" $(touch x) `touch y`";
+    const folder = '/work/a b "q" $(touch x) `touch y`';
     const { exec, calls } = recordingExec(listed());
     await listFolderFiles(exec, { on: null, folder });
     const [call] = calls;
@@ -172,7 +208,13 @@ describe("listing a folder for real", () => {
     writeFileSync(join(repo, "build", "out.js"), "x");
     writeFileSync(join(repo, "line\nbreak.txt"), "x");
     const answer = await listFolderFiles(realExec, { on: null, folder: repo });
-    assert.deepEqual(sorted(answer), [".gitignore", "line\nbreak.txt", "src/tracked file.ts", "top.md", "untracked.ts"]);
+    assert.deepEqual(sorted(answer), [
+      ".gitignore",
+      "line\nbreak.txt",
+      "src/tracked file.ts",
+      "top.md",
+      "untracked.ts",
+    ]);
     assert.equal(answer.kind === "files" && answer.cut, false);
   });
 

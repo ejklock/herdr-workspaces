@@ -1,8 +1,18 @@
 import type { Row } from "./diff.ts";
 
 export type SyntaxName =
-  | "keyword" | "string" | "comment" | "function" | "type" | "number"
-  | "constant" | "variable" | "operator" | "punctuation" | "boolean" | "string.escape";
+  | "keyword"
+  | "string"
+  | "comment"
+  | "function"
+  | "type"
+  | "number"
+  | "constant"
+  | "variable"
+  | "operator"
+  | "punctuation"
+  | "boolean"
+  | "string.escape";
 
 export type SyntaxSpan = { text: string; color?: SyntaxName };
 
@@ -13,10 +23,26 @@ export type Highlighter = {
 };
 
 const COLORS: Record<string, SyntaxName> = {
-  keyword: "keyword", built_in: "type", type: "type", title: "function", string: "string", regexp: "string",
-  subst: "string.escape", comment: "comment", doc: "comment", meta: "comment", number: "number", literal: "boolean",
-  variable: "variable", params: "variable", attr: "constant", attribute: "constant", symbol: "constant",
-  property: "variable", operator: "operator", punctuation: "punctuation",
+  keyword: "keyword",
+  built_in: "type",
+  type: "type",
+  title: "function",
+  string: "string",
+  regexp: "string",
+  subst: "string.escape",
+  comment: "comment",
+  doc: "comment",
+  meta: "comment",
+  number: "number",
+  literal: "boolean",
+  variable: "variable",
+  params: "variable",
+  attr: "constant",
+  attribute: "constant",
+  symbol: "constant",
+  property: "variable",
+  operator: "operator",
+  punctuation: "punctuation",
 };
 
 // highlight.js 11 writes a scope with a modifier as separate words ("title function_", "char escape_"),
@@ -66,10 +92,13 @@ function spansFromHtml(html: string): SyntaxSpan[][] {
       stack.push(colorOfClass(classes) ?? stack[stack.length - 1]);
     } else {
       const color = stack[stack.length - 1];
-      unescapeHtml(token).split("\n").forEach((piece, i) => {
-        if (i > 0) result.push([]);
-        if (piece !== "") result[result.length - 1]?.push(color === undefined ? { text: piece } : { text: piece, color });
-      });
+      unescapeHtml(token)
+        .split("\n")
+        .forEach((piece, i) => {
+          if (i > 0) result.push([]);
+          if (piece !== "")
+            result[result.length - 1]?.push(color === undefined ? { text: piece } : { text: piece, color });
+        });
     }
   }
   return result;
@@ -116,7 +145,9 @@ function cached(key: string, size: number, compute: () => SyntaxSpan[][]): Synta
 export function syntaxLines(hljs: Highlighter, text: string, path: string): SyntaxSpan[][] {
   const extension = extensionOf(path);
   if (extension === "" || !hljs.getLanguage(extension)) return plain(text.split("\n"));
-  return cached(keyOf(extension, text), text.length, () => spansFromHtml(hljs.highlight(text, { language: extension, ignoreIllegals: true }).value));
+  return cached(keyOf(extension, text), text.length, () =>
+    spansFromHtml(hljs.highlight(text, { language: extension, ignoreIllegals: true }).value),
+  );
 }
 
 /** The lines `syntaxLines` stored for this text and file extension, or nothing when it has not highlighted them; never highlights, and leaves the entry's age alone. */
@@ -129,8 +160,18 @@ type Hex = `#${string}`;
 // The editor draws the same names in the same colors (src/editor/language.ts); a mod cannot import another
 // mod's folder, so the table is repeated here and the two stay in step by hand.
 const PALETTE_KEYS: Record<SyntaxName, string> = {
-  keyword: "ansi5", string: "ansi2", comment: "dim", function: "ansi4", type: "ansi3", number: "ansi1", constant: "ansi6",
-  variable: "foreground", operator: "ansi6", punctuation: "muted", boolean: "ansi3", "string.escape": "ansi6",
+  keyword: "ansi5",
+  string: "ansi2",
+  comment: "dim",
+  function: "ansi4",
+  type: "ansi3",
+  number: "ansi1",
+  constant: "ansi6",
+  variable: "foreground",
+  operator: "ansi6",
+  punctuation: "muted",
+  boolean: "ansi3",
+  "string.escape": "ansi6",
 };
 
 const HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
@@ -153,6 +194,6 @@ export function sideTexts(rows: readonly Row[]): { old: string; new: string } {
     if (row.left) old[row.left.line - 1] = row.left.text;
     if (row.right) next[row.right.line - 1] = row.right.text;
   }
-  const join = (lines: string[]): string => Array.from(lines, line => line ?? "").join("\n");
+  const join = (lines: string[]): string => Array.from(lines, (line) => line ?? "").join("\n");
   return { old: join(old), new: join(next) };
 }

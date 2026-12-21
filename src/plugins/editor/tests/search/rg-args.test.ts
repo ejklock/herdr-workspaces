@@ -1,13 +1,26 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_SEARCH_OPTIONS, fixNewline, fixRegexNewline, getRgArgs, performBraceExpansionForRipgrep, unicodeEscapesToPCRE2 } from "../../src/search/rg-args.ts";
+import {
+  DEFAULT_SEARCH_OPTIONS,
+  fixNewline,
+  fixRegexNewline,
+  getRgArgs,
+  performBraceExpansionForRipgrep,
+  unicodeEscapesToPCRE2,
+} from "../../src/search/rg-args.ts";
 import type { SearchOptions, SearchQuery } from "../../src/search/rg-args.ts";
 
 // Options with nothing excluded and ignore files off, so a case sees only the arguments it is about.
-const PLAIN: SearchOptions = { includes: [], excludes: [], useIgnoreFiles: { local: false, parent: false }, followSymlinks: false };
+const PLAIN: SearchOptions = {
+  includes: [],
+  excludes: [],
+  useIgnoreFiles: { local: false, parent: false },
+  followSymlinks: false,
+};
 
 /** The arguments for a query under the plain options, with the given overrides. */
-const argsFor = (query: SearchQuery, options: Partial<SearchOptions> = {}): string[] => getRgArgs(query, { ...PLAIN, ...options });
+const argsFor = (query: SearchQuery, options: Partial<SearchOptions> = {}): string[] =>
+  getRgArgs(query, { ...PLAIN, ...options });
 
 /** The value that follows `--regexp`. */
 const regexpOf = (args: string[]): string | undefined => args[args.indexOf("--regexp") + 1];
@@ -15,7 +28,18 @@ const regexpOf = (args: string[]): string | undefined => args[args.indexOf("--re
 describe("ripgrep arguments", () => {
   it("passes a literal with --fixed-strings and the pattern after --", () => {
     assert.deepEqual(argsFor({ pattern: "test" }), [
-      "--hidden", "--no-require-git", "--ignore-case", "--no-ignore", "--crlf", "--fixed-strings", "--no-config", "--no-ignore-global", "--json", "--", "test", ".",
+      "--hidden",
+      "--no-require-git",
+      "--ignore-case",
+      "--no-ignore",
+      "--crlf",
+      "--fixed-strings",
+      "--no-config",
+      "--no-ignore-global",
+      "--json",
+      "--",
+      "test",
+      ".",
     ]);
   });
 
@@ -28,7 +52,20 @@ describe("ripgrep arguments", () => {
 
   it("passes a regular expression to --regexp with the auto engine and no --fixed-strings", () => {
     assert.deepEqual(argsFor({ pattern: "a.c", isRegExp: true }), [
-      "--hidden", "--no-require-git", "--ignore-case", "--no-ignore", "--crlf", "--engine", "auto", "--regexp", "a.c", "--no-config", "--no-ignore-global", "--json", "--", ".",
+      "--hidden",
+      "--no-require-git",
+      "--ignore-case",
+      "--no-ignore",
+      "--crlf",
+      "--engine",
+      "auto",
+      "--regexp",
+      "a.c",
+      "--no-config",
+      "--no-ignore-global",
+      "--json",
+      "--",
+      ".",
     ]);
   });
 
@@ -71,7 +108,18 @@ describe("ripgrep arguments", () => {
     assert.deepEqual(include("a/*", "b/*"), ["-g", "!*", "-g", "/a", "-g", "/a/*", "-g", "/b", "-g", "/b/*"]);
     assert.deepEqual(include("**/a/*", "b/*"), ["-g", "!*", "-g", "/b", "-g", "/b/*", "-g", "**/a/*"]);
     assert.deepEqual(include("**/x"), ["-g", "**/x"]);
-    assert.deepEqual(include("foo/*bar/something/**"), ["-g", "!*", "-g", "/foo", "-g", "/foo/*bar", "-g", "/foo/*bar/something", "-g", "/foo/*bar/something/**"]);
+    assert.deepEqual(include("foo/*bar/something/**"), [
+      "-g",
+      "!*",
+      "-g",
+      "/foo",
+      "-g",
+      "/foo/*bar",
+      "-g",
+      "/foo/*bar/something",
+      "-g",
+      "/foo/*bar/something/**",
+    ]);
   });
 
   it("expands a brace include into one anchored glob per alternative", () => {
@@ -87,7 +135,17 @@ describe("ripgrep arguments", () => {
   it("excludes dependency, version-control and OS files by default", () => {
     const args = getRgArgs({ pattern: "test" }, DEFAULT_SEARCH_OPTIONS);
     const globs = args.flatMap((arg, i) => (args[i - 1] === "-g" ? [arg] : []));
-    assert.deepEqual(globs, ["!**/node_modules", "!**/bower_components", "!**/*.code-search", "!**/.git", "!**/.svn", "!**/.hg", "!**/.jj", "!**/.DS_Store", "!**/Thumbs.db"]);
+    assert.deepEqual(globs, [
+      "!**/node_modules",
+      "!**/bower_components",
+      "!**/*.code-search",
+      "!**/.git",
+      "!**/.svn",
+      "!**/.hg",
+      "!**/.jj",
+      "!**/.DS_Store",
+      "!**/Thumbs.db",
+    ]);
   });
 
   it("uses ignore files and follows symlinks by default, without the parent ones", () => {
@@ -108,7 +166,8 @@ describe("ripgrep arguments", () => {
   it("always has the fixed flags and ends with -- and the folder", () => {
     for (const query of [{ pattern: "a" }, { pattern: "a", isRegExp: true }, { pattern: "a", isWordMatch: true }]) {
       const args = getRgArgs(query, DEFAULT_SEARCH_OPTIONS);
-      for (const flag of ["--hidden", "--no-require-git", "--crlf", "--no-config", "--no-ignore-global", "--json"]) assert.ok(args.includes(flag), flag);
+      for (const flag of ["--hidden", "--no-require-git", "--crlf", "--no-config", "--no-ignore-global", "--json"])
+        assert.ok(args.includes(flag), flag);
       assert.equal(args.at(-1), ".");
       assert.ok(args.lastIndexOf("--") >= args.length - 3);
     }

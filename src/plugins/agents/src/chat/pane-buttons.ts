@@ -6,7 +6,12 @@ import { CHAT_MOD, paneCommand } from "./pane-swap.ts";
 export const PANE_BUTTONS_SHARED = "chat.pane-buttons";
 
 /** The part of one entry of the app's pane list the buttons are decided from. */
-export type ButtonPane = { pane: string; terminal: string | null; mod?: string | undefined; program?: { key: string } | null | undefined };
+export type ButtonPane = {
+  pane: string;
+  terminal: string | null;
+  mod?: string | undefined;
+  program?: { key: string } | null | undefined;
+};
 
 /** One pane's chat button: the icon's path, its accessible name, its tooltip and the command it runs. */
 export type PaneButton = { icon: string; label: string; tooltip: string; command: string };
@@ -22,14 +27,29 @@ export type PaneButton = { icon: string; label: string; tooltip: string; command
  * @param {(label: string) => string} tooltipFor - The text a button shows on hover, from its accessible name.
  * @returns {Record<string, PaneButton>} The button of each pane that has one, by pane.
  */
-export function paneButtons(panes: readonly ButtonPane[], chats: ReadonlyMap<string, string>, hasChat: (programKey: string) => boolean, tooltipFor: (label: string) => string): Record<string, PaneButton> {
+export function paneButtons(
+  panes: readonly ButtonPane[],
+  chats: ReadonlyMap<string, string>,
+  hasChat: (programKey: string) => boolean,
+  tooltipFor: (label: string) => string,
+): Record<string, PaneButton> {
   const buttons: Record<string, PaneButton> = {};
   for (const row of panes) {
     const key = row.program?.key;
     if (row.terminal !== null && key !== undefined && hasChat(key)) {
-      buttons[row.pane] = { icon: "mods/chat/message-square.svg", label: "Show chat", tooltip: tooltipFor("Show chat"), command: paneCommand(row.pane) };
+      buttons[row.pane] = {
+        icon: "mods/chat/message-square.svg",
+        label: "Show chat",
+        tooltip: tooltipFor("Show chat"),
+        command: paneCommand(row.pane),
+      };
     } else if (row.terminal === null && row.mod === CHAT_MOD && chats.has(row.pane)) {
-      buttons[row.pane] = { icon: "mods/chat-view/square-terminal.svg", label: "Show terminal", tooltip: tooltipFor("Show terminal"), command: paneCommand(row.pane) };
+      buttons[row.pane] = {
+        icon: "mods/chat-view/square-terminal.svg",
+        label: "Show terminal",
+        tooltip: tooltipFor("Show terminal"),
+        command: paneCommand(row.pane),
+      };
     }
   }
   return buttons;

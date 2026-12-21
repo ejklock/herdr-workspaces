@@ -67,7 +67,7 @@ const upperFirst = (text: string): string => text.charAt(0).toUpperCase() + text
 
 /** "Regex parse error" and the PCRE2 reason, the way VS Code shows an invalid regular expression. */
 function regexParseError(lines: string[]): string {
-  const pcre2 = lines.find(line => line.startsWith("PCRE2:"));
+  const pcre2 = lines.find((line) => line.startsWith("PCRE2:"));
   const reason = pcre2?.replace("PCRE2:", "").split(":")[1];
   return reason === undefined ? "Regex parse error" : `Regex parse error:${reason}`;
 }
@@ -79,7 +79,7 @@ function regexParseError(lines: string[]): string {
 function rgErrorMsgForDisplay(stderr: string): string | undefined {
   const lines = stderr.split("\n");
   const firstLine = (lines[0] ?? "").trim().replace(/^rg: /, "");
-  if (lines.some(line => line.startsWith("regex parse error"))) return regexParseError(lines);
+  if (lines.some((line) => line.startsWith("regex parse error"))) return regexParseError(lines);
   const encoding = firstLine.match(/grep config error: unknown encoding: (.*)/);
   if (encoding) return `Unknown encoding: ${encoding[1]}`;
   if (firstLine.startsWith("error parsing glob") || firstLine.startsWith("the literal")) return upperFirst(firstLine);
@@ -141,7 +141,12 @@ function startScript(args: string[]): string {
 /** The job a start script printed, or undefined for anything else. */
 function parseStart(stdout: string): Job | undefined {
   const [pid = "", dir = "", kind = ""] = stdout.split("\n");
-  if (!/^\d+$/.test(pid) || !/^\/(?:[^\n]*\/)?herdr-search-[A-Za-z0-9]+$/.test(dir) || (kind !== "group" && kind !== "single")) return undefined;
+  if (
+    !/^\d+$/.test(pid) ||
+    !/^\/(?:[^\n]*\/)?herdr-search-[A-Za-z0-9]+$/.test(dir) ||
+    (kind !== "group" && kind !== "single")
+  )
+    return undefined;
   return { pid: Number(pid), dir, grouped: kind === "group" };
 }
 
@@ -191,12 +196,14 @@ function parsePoll(stdout: string): Poll {
 function stopScript(job: Job, kill: boolean): string {
   const lines = [];
   if (kill && job.grouped) lines.push(`kill -KILL -${job.pid} >/dev/null 2>&1`);
-  if (kill && !job.grouped) lines.push(
-    `t=$(ps -A -o pid= -o ppid= 2>/dev/null); k=$(echo "$t" | while read p pp; do [ "$pp" = ${job.pid} ] && echo "$p"; done); k=$(echo $k)`,
-    `[ -z "$k" ] || kill -KILL $k >/dev/null 2>&1`,
-    `echo "$t" | while read p pp; do case " $k " in *" $pp "*) kill -KILL "$p" >/dev/null 2>&1;; esac; done`,
-    `kill -KILL ${job.pid} >/dev/null 2>&1`,
-    `[ -f ${shellQuote(`${job.dir}/code`)} ] || { p=$(cat ${shellQuote(`${job.dir}/pid`)} 2>/dev/null) && kill -KILL "$p" >/dev/null 2>&1; }`);
+  if (kill && !job.grouped)
+    lines.push(
+      `t=$(ps -A -o pid= -o ppid= 2>/dev/null); k=$(echo "$t" | while read p pp; do [ "$pp" = ${job.pid} ] && echo "$p"; done); k=$(echo $k)`,
+      `[ -z "$k" ] || kill -KILL $k >/dev/null 2>&1`,
+      `echo "$t" | while read p pp; do case " $k " in *" $pp "*) kill -KILL "$p" >/dev/null 2>&1;; esac; done`,
+      `kill -KILL ${job.pid} >/dev/null 2>&1`,
+      `[ -f ${shellQuote(`${job.dir}/code`)} ] || { p=$(cat ${shellQuote(`${job.dir}/pid`)} 2>/dev/null) && kill -KILL "$p" >/dev/null 2>&1; }`,
+    );
   lines.push(`rm -rf ${shellQuote(job.dir)} >/dev/null 2>&1`, `exit 0`);
   return lines.join("\n");
 }
@@ -251,7 +258,10 @@ export class SearchRun {
     if (this.releasing !== undefined) return this.releasing;
     const job = this.launched;
     if (job === undefined) return Promise.resolve();
-    this.releasing = this.run(stopScript(job, kill)).then(() => undefined, () => undefined);
+    this.releasing = this.run(stopScript(job, kill)).then(
+      () => undefined,
+      () => undefined,
+    );
     return this.releasing;
   }
 
@@ -270,7 +280,8 @@ export class SearchRun {
    * @returns {Promise<SearchOutcome>} Running with no files; ended with no files for an empty pattern; `no-rg` on a machine without rg; an error with its message when the arguments or the machine fail.
    */
   async start(): Promise<SearchOutcome> {
-    if (!this.spec.query.pattern || this.stopped) return this.finish({ kind: "results", files: this.files, truncated: false, running: false });
+    if (!this.spec.query.pattern || this.stopped)
+      return this.finish({ kind: "results", files: this.files, truncated: false, running: false });
     try {
       const args = getRgArgs(this.spec.query, this.spec.options);
       const { code, stdout, stderr } = await this.run(startScript(args));
@@ -313,7 +324,10 @@ export class SearchRun {
       await this.release(poll.state === "running");
       return this.finish({ kind: "results", files: this.files, truncated: true, running: false });
     }
-    if (poll.state === "running" || poll.more) return matches.length === 0 ? this.outcome : this.finish({ kind: "results", files: this.files, truncated: false, running: true });
+    if (poll.state === "running" || poll.more)
+      return matches.length === 0
+        ? this.outcome
+        : this.finish({ kind: "results", files: this.files, truncated: false, running: true });
     await this.release(false);
     return this.ended(poll);
   }

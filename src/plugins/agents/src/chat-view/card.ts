@@ -40,7 +40,9 @@ export const MENU_ACTIONS: Readonly<Record<MenuKey, string>> = {
  * The key bindings that route the menu's keys: each is live only for the text field (`Input`, the context of its own
  * bindings of these keys) inside the open menu's context, and a binding in a deeper context wins over the field's.
  */
-export const MENU_BINDINGS: readonly { keystroke: string; action: string; context: string }[] = (Object.keys(MENU_ACTIONS) as MenuKey[]).map(key => ({
+export const MENU_BINDINGS: readonly { keystroke: string; action: string; context: string }[] = (
+  Object.keys(MENU_ACTIONS) as MenuKey[]
+).map((key) => ({
   keystroke: key,
   action: MENU_ACTIONS[key],
   context: `${MENU_CONTEXT} > Input`,
@@ -61,7 +63,9 @@ export const LIST_ACTIONS: Readonly<Record<ListKey, string>> = {
  * The key bindings that route the list's keys: live only for the text field inside the list's context, which the
  * field's wrapper takes while the field is empty and the completion menu is closed, so they win over the field's own.
  */
-export const LIST_BINDINGS: readonly { keystroke: string; action: string; context: string }[] = (Object.keys(LIST_ACTIONS) as ListKey[]).map(key => ({
+export const LIST_BINDINGS: readonly { keystroke: string; action: string; context: string }[] = (
+  Object.keys(LIST_ACTIONS) as ListKey[]
+).map((key) => ({
   keystroke: key,
   action: LIST_ACTIONS[key],
   context: `${LIST_CONTEXT} > Input`,
@@ -80,7 +84,9 @@ export const HISTORY_ACTIONS: Readonly<Record<HistoryKey, string>> = {
 };
 
 /** The key bindings of the sent messages' arrows: live only for the text field inside the history's context. */
-export const HISTORY_BINDINGS: readonly { keystroke: string; action: string; context: string }[] = (Object.keys(HISTORY_ACTIONS) as HistoryKey[]).map(key => ({
+export const HISTORY_BINDINGS: readonly { keystroke: string; action: string; context: string }[] = (
+  Object.keys(HISTORY_ACTIONS) as HistoryKey[]
+).map((key) => ({
   keystroke: key,
   action: HISTORY_ACTIONS[key],
   context: `${HISTORY_CONTEXT} > Input`,
@@ -90,7 +96,9 @@ export const HISTORY_BINDINGS: readonly { keystroke: string; action: string; con
 export const LIST_PANE_CONTEXT = "ChatSubAgentPane";
 
 /** The key bindings that route the list's keys in a sub-agent's view in place of the pane, to the same actions as the field's. */
-export const LIST_PANE_BINDINGS: readonly { keystroke: string; action: string; context: string }[] = (Object.keys(LIST_ACTIONS) as ListKey[]).map(key => ({
+export const LIST_PANE_BINDINGS: readonly { keystroke: string; action: string; context: string }[] = (
+  Object.keys(LIST_ACTIONS) as ListKey[]
+).map((key) => ({
   keystroke: key,
   action: LIST_ACTIONS[key],
   context: LIST_PANE_CONTEXT,
@@ -213,13 +221,35 @@ const divider = (palette: Palette): Element => div().w(1).h(DIVIDER_HEIGHT).flex
 
 /** The agent's state: a turning ring while the agent works, else a dot; its name; and while it works the turn's time. */
 function stateLabel({ palette, card, status, elapsed }: CardEnv): Element {
-  const mark = status === "working"
-    ? svg("mods/chat-view/loader-circle.svg").id("chat-card-status-working").size(SPIN_ICON).flex_shrink_0().text_color(palette.get("working")).spin(SPIN_MS)
-    : div().id(`chat-card-status-${status ?? "idle"}`).size(DOT).flex_shrink_0().rounded_full().bg(palette.get(status ?? "idle"));
-  const time = status === "working" && elapsed !== undefined ? [div().id("chat-card-elapsed").text_size(LABEL_TEXT).text_color(palette.get("muted")).child(elapsed)] : [];
-  return h_flex().items_center().gap(6)
+  const mark =
+    status === "working"
+      ? svg("mods/chat-view/loader-circle.svg")
+          .id("chat-card-status-working")
+          .size(SPIN_ICON)
+          .flex_shrink_0()
+          .text_color(palette.get("working"))
+          .spin(SPIN_MS)
+      : div()
+          .id(`chat-card-status-${status ?? "idle"}`)
+          .size(DOT)
+          .flex_shrink_0()
+          .rounded_full()
+          .bg(palette.get(status ?? "idle"));
+  const time =
+    status === "working" && elapsed !== undefined
+      ? [div().id("chat-card-elapsed").text_size(LABEL_TEXT).text_color(palette.get("muted")).child(elapsed)]
+      : [];
+  return h_flex()
+    .items_center()
+    .gap(6)
     .child(mark)
-    .child(div().text_size(LABEL_TEXT).font_medium().text_color(palette.get(status ?? "idle")).child(card.state))
+    .child(
+      div()
+        .text_size(LABEL_TEXT)
+        .font_medium()
+        .text_color(palette.get(status ?? "idle"))
+        .child(card.state),
+    )
     .children(time);
 }
 
@@ -231,10 +261,44 @@ function statusLine(env: CardEnv): Element {
   const { palette, card } = env;
   const permission = env.permissionLabel;
   const parts: Element[] = [stateLabel(env)];
-  if (env.running !== undefined) parts.push(divider(palette), div().id("chat-card-running").text_size(LABEL_TEXT).font_medium().text_color(palette.get("foreground")).child(env.running));
-  if (permission !== undefined) parts.push(divider(palette), div().text_size(LABEL_TEXT).font_medium().text_color(palette.get("accent")).child(permission));
-  if (card.shell) parts.push(divider(palette), div().id("chat-card-shell-mark").text_size(LABEL_TEXT).font_semibold().text_color(palette.get(SHELL_COLOR)).child(SHELL_LABEL));
-  const hint = env.escHint === undefined ? [] : [div().id("chat-card-esc-hint").ml_auto().flex_shrink_0().whitespace_nowrap().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(env.escHint)];
+  if (env.running !== undefined)
+    parts.push(
+      divider(palette),
+      div()
+        .id("chat-card-running")
+        .text_size(LABEL_TEXT)
+        .font_medium()
+        .text_color(palette.get("foreground"))
+        .child(env.running),
+    );
+  if (permission !== undefined)
+    parts.push(
+      divider(palette),
+      div().text_size(LABEL_TEXT).font_medium().text_color(palette.get("accent")).child(permission),
+    );
+  if (card.shell)
+    parts.push(
+      divider(palette),
+      div()
+        .id("chat-card-shell-mark")
+        .text_size(LABEL_TEXT)
+        .font_semibold()
+        .text_color(palette.get(SHELL_COLOR))
+        .child(SHELL_LABEL),
+    );
+  const hint =
+    env.escHint === undefined
+      ? []
+      : [
+          div()
+            .id("chat-card-esc-hint")
+            .ml_auto()
+            .flex_shrink_0()
+            .whitespace_nowrap()
+            .text_size(LABEL_TEXT)
+            .text_color(palette.get("muted"))
+            .child(env.escHint),
+        ];
   return h_flex().w_full().min_w(0).items_center().gap(10).children(parts).children(hint);
 }
 
@@ -245,30 +309,49 @@ function statusLine(env: CardEnv): Element {
  */
 function promptRow(env: CardEnv): Element {
   const { palette, mono } = env;
-  const words = promptLine({ folder: env.folder, branch: env.branch, email: env.email }).map(word =>
-    h_flex().flex_shrink_0().items_center().children(
-      word.map(run => {
-        const text = div().whitespace_nowrap().text_size(LABEL_TEXT).text_color(palette.get(run.color)).child(run.text);
-        return mono === "" ? text : text.font_family(mono);
-      }),
-    ),
+  const words = promptLine({ folder: env.folder, branch: env.branch, email: env.email }).map((word) =>
+    h_flex()
+      .flex_shrink_0()
+      .items_center()
+      .children(
+        word.map((run) => {
+          const text = div()
+            .whitespace_nowrap()
+            .text_size(LABEL_TEXT)
+            .text_color(palette.get(run.color))
+            .child(run.text);
+          return mono === "" ? text : text.font_family(mono);
+        }),
+      ),
   );
   return h_flex().id("chat-card-prompt").flex_1().min_w(0).overflow_hidden().items_center().gap(8).children(words);
 }
 
 /** What the card says while the send of a queued message has gone unanswered for long: the message may still arrive, so it is not sent again by itself. */
-const UNKNOWN_OUTCOME = "A queued message may have been sent: it is not known whether it arrived. Check the terminal; Remove drops it from the list.";
+const UNKNOWN_OUTCOME =
+  "A queued message may have been sent: it is not known whether it arrived. Check the terminal; Remove drops it from the list.";
 
 /** The notice that the terminal's prompt holds unsent text, ending in the action that sends the message anyway when the notice has one. */
 function heldNote(env: CardEnv, held: HeldNotice): Element {
   const { palette } = env;
   const action = held.action;
-  const row = h_flex().id("chat-card-held").w_full().min_w(0).flex_wrap().gap(4).text_size(LABEL_TEXT).text_color(palette.get("blocked"))
+  const row = h_flex()
+    .id("chat-card-held")
+    .w_full()
+    .min_w(0)
+    .flex_wrap()
+    .gap(4)
+    .text_size(LABEL_TEXT)
+    .text_color(palette.get("blocked"))
     .child(div().min_w(0).child(held.message));
   if (action === undefined) return row;
   return row
     .child(
-      Button.new("chat-card-send-anyway").flex_shrink_0().cursor_pointer().accessibility_label(action).on_click((_event, cx) => env.sendAnyway(cx))
+      Button.new("chat-card-send-anyway")
+        .flex_shrink_0()
+        .cursor_pointer()
+        .accessibility_label(action)
+        .on_click((_event, cx) => env.sendAnyway(cx))
         .child(div().text_size(LABEL_TEXT).font_medium().text_color(palette.get("accent")).child(action)),
     )
     .child(div().child("."));
@@ -278,18 +361,34 @@ function heldNote(env: CardEnv, held: HeldNotice): Element {
 function note(env: CardEnv): Element[] {
   const { palette, card } = env;
   const lines: Element[] = [];
-  if (card.error !== undefined) lines.push(div().text_size(LABEL_TEXT).text_color(palette.get("blocked")).child(`Could not send: ${card.error}`));
-  if (card.notice !== undefined) lines.push(div().id("chat-card-notice").text_size(LABEL_TEXT).text_color(palette.get("blocked")).child(card.notice));
+  if (card.error !== undefined)
+    lines.push(div().text_size(LABEL_TEXT).text_color(palette.get("blocked")).child(`Could not send: ${card.error}`));
+  if (card.notice !== undefined)
+    lines.push(
+      div().id("chat-card-notice").text_size(LABEL_TEXT).text_color(palette.get("blocked")).child(card.notice),
+    );
   if (card.held !== undefined) lines.push(heldNote(env, card.held));
-  if (card.queued.some(row => row.state === "unknown")) lines.push(div().id("chat-card-unknown").text_size(LABEL_TEXT).text_color(palette.get("blocked")).child(UNKNOWN_OUTCOME));
-  if (card.hint !== undefined) lines.push(div().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(card.hint));
+  if (card.queued.some((row) => row.state === "unknown"))
+    lines.push(
+      div().id("chat-card-unknown").text_size(LABEL_TEXT).text_color(palette.get("blocked")).child(UNKNOWN_OUTCOME),
+    );
+  if (card.hint !== undefined)
+    lines.push(div().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(card.hint));
   return lines;
 }
 
 /** The small x of a chip, named for a screen reader, that takes the file off the message. */
 function removeButton(env: CardEnv, file: Attachment, index: number): Element {
-  return Button.new(`chat-attachment-remove-${index}`).size(REMOVE_SIZE).flex_shrink_0().flex().items_center().justify_center().rounded_full()
-    .cursor_pointer().accessibility_label(`Remove ${file.name}`).hover(style => style.bg(env.palette.get("hover")))
+  return Button.new(`chat-attachment-remove-${index}`)
+    .size(REMOVE_SIZE)
+    .flex_shrink_0()
+    .flex()
+    .items_center()
+    .justify_center()
+    .rounded_full()
+    .cursor_pointer()
+    .accessibility_label(`Remove ${file.name}`)
+    .hover((style) => style.bg(env.palette.get("hover")))
     .on_click((_event, cx) => env.detach(file.path, cx))
     .child(svg("mods/chat-view/x.svg").size(12).text_color(env.palette.get("muted")));
 }
@@ -299,17 +398,38 @@ function removeButton(env: CardEnv, file: Attachment, index: number): Element {
  * reads only files inside the app's own folder, so the picture itself cannot be drawn.
  */
 function chipIcon(palette: Palette, file: Attachment): Element {
-  return div().size(CHIP_ICON_BOX).flex_shrink_0().flex().items_center().justify_center().rounded(8).bg(palette.get("hover"))
-    .child(svg(`mods/chat-view/${file.image ? "image" : "file"}.svg`).size(ICON).text_color(palette.get("muted")));
+  return div()
+    .size(CHIP_ICON_BOX)
+    .flex_shrink_0()
+    .flex()
+    .items_center()
+    .justify_center()
+    .rounded(8)
+    .bg(palette.get("hover"))
+    .child(
+      svg(`mods/chat-view/${file.image ? "image" : "file"}.svg`)
+        .size(ICON)
+        .text_color(palette.get("muted")),
+    );
 }
 
 /** One chip: the file's icon, its name and size, and the x that removes it. */
 function chip(env: CardEnv, file: Attachment, index: number): Element {
   const { palette } = env;
-  return h_flex().id(`chat-attachment-${index}`).items_center().gap(8).p(6).rounded(CHIP_RADIUS).bg(palette.get("background")).border(1).border_color(palette.get("border"))
+  return h_flex()
+    .id(`chat-attachment-${index}`)
+    .items_center()
+    .gap(8)
+    .p(6)
+    .rounded(CHIP_RADIUS)
+    .bg(palette.get("background"))
+    .border(1)
+    .border_color(palette.get("border"))
     .child(chipIcon(palette, file))
     .child(
-      v_flex().min_w(0).max_w(CHIP_NAME_WIDTH)
+      v_flex()
+        .min_w(0)
+        .max_w(CHIP_NAME_WIDTH)
         .child(div().truncate().text_size(LABEL_TEXT).font_medium().child(file.name))
         .child(div().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(sizeLabel(file.size))),
     )
@@ -319,30 +439,61 @@ function chip(env: CardEnv, file: Attachment, index: number): Element {
 /** The chips of the attached files, wrapping onto more rows when they do not fit; none when nothing is attached. */
 function chips(env: CardEnv): Element[] {
   if (env.card.chips.length === 0) return [];
-  return [h_flex().id("chat-attachments").w_full().flex_wrap().gap(6).children(env.card.chips.map((file, index) => chip(env, file, index)))];
+  return [
+    h_flex()
+      .id("chat-attachments")
+      .w_full()
+      .flex_wrap()
+      .gap(6)
+      .children(env.card.chips.map((file, index) => chip(env, file, index))),
+  ];
 }
 
 /** The attach button: a "+" that opens the system's file picker. */
 function attachButton(env: CardEnv): Element {
   const { palette } = env;
-  return roundButton("chat-card-attach", "Attach files").cursor_pointer().bg(palette.get("hover")).border(1).border_color(palette.get("hover"))
+  return roundButton("chat-card-attach", "Attach files")
+    .cursor_pointer()
+    .bg(palette.get("hover"))
+    .border(1)
+    .border_color(palette.get("hover"))
     .on_click((_event, cx) => env.attach(cx))
     .child(svg("mods/chat-view/plus.svg").size(ICON).text_color(palette.get("muted")));
 }
 
 /** A round button of the card's bottom row, named for a screen reader. */
 function roundButton(id: string, label: string): Element {
-  return Button.new(id).size(BUTTON_SIZE).flex_shrink_0().relative().flex().items_center().justify_center().rounded_full().accessibility_label(label);
+  return Button.new(id)
+    .size(BUTTON_SIZE)
+    .flex_shrink_0()
+    .relative()
+    .flex()
+    .items_center()
+    .justify_center()
+    .rounded_full()
+    .accessibility_label(label);
 }
 
 /** One side of the Steer and Queue switch, a button named for a screen reader; the side that is on takes the theme's selected color. */
 function modeSide(env: CardEnv, mode: SendMode, label: string): Element {
   const { palette, card } = env;
   const on = card.mode === mode;
-  return Button.new(`chat-card-mode-${mode}`).px(10).py(3).rounded(7).selected(on).accessibility_label(label).cursor_pointer()
+  return Button.new(`chat-card-mode-${mode}`)
+    .px(10)
+    .py(3)
+    .rounded(7)
+    .selected(on)
+    .accessibility_label(label)
+    .cursor_pointer()
     .bg(on ? palette.get("selected") : palette.get("hover"))
     .on_click((_event, cx) => env.setMode(mode, cx))
-    .child(div().text_size(LABEL_TEXT).font_medium().text_color(palette.get(on ? "foreground" : "muted")).child(label));
+    .child(
+      div()
+        .text_size(LABEL_TEXT)
+        .font_medium()
+        .text_color(palette.get(on ? "foreground" : "muted"))
+        .child(label),
+    );
 }
 
 /**
@@ -354,9 +505,22 @@ function sendSwitch(env: CardEnv): Element[] {
   if (!card.switchable) return [];
   const other = card.mode === "steer" ? "queue" : "steer";
   return [
-    h_flex().id("chat-card-mode").flex_shrink_0().p(2).gap(2).rounded(9).bg(palette.get("hover"))
-      .child(modeSide(env, "steer", "Steer")).child(modeSide(env, "queue", "Queue")),
-    div().id("chat-card-mode-hint").flex_shrink_0().whitespace_nowrap().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(`${env.modifier}↵ ${other}`),
+    h_flex()
+      .id("chat-card-mode")
+      .flex_shrink_0()
+      .p(2)
+      .gap(2)
+      .rounded(9)
+      .bg(palette.get("hover"))
+      .child(modeSide(env, "steer", "Steer"))
+      .child(modeSide(env, "queue", "Queue")),
+    div()
+      .id("chat-card-mode-hint")
+      .flex_shrink_0()
+      .whitespace_nowrap()
+      .text_size(LABEL_TEXT)
+      .text_color(palette.get("muted"))
+      .child(`${env.modifier}↵ ${other}`),
   ];
 }
 
@@ -364,9 +528,16 @@ function sendSwitch(env: CardEnv): Element[] {
 function sendButton(env: CardEnv): Element {
   const { palette, card } = env;
   const stop = card.button === "stop";
-  const button = roundButton(stop ? "chat-card-stop" : "chat-card-send", stop ? "Stop" : "Send").disabled(!card.enabled).bg(palette.get("foreground"))
-    .opacity(card.enabled ? 1 : DISABLED_OPACITY).transition("opacity", ENTER)
-    .child(svg(`mods/chat-view/${stop ? "square" : "arrow-up"}.svg`).size(stop ? 14 : ICON).text_color(palette.get("background")));
+  const button = roundButton(stop ? "chat-card-stop" : "chat-card-send", stop ? "Stop" : "Send")
+    .disabled(!card.enabled)
+    .bg(palette.get("foreground"))
+    .opacity(card.enabled ? 1 : DISABLED_OPACITY)
+    .transition("opacity", ENTER)
+    .child(
+      svg(`mods/chat-view/${stop ? "square" : "arrow-up"}.svg`)
+        .size(stop ? 14 : ICON)
+        .text_color(palette.get("background")),
+    );
   return card.enabled ? button.cursor_pointer().on_click((_event, cx) => env.press(cx)) : button;
 }
 
@@ -379,22 +550,48 @@ function rowContent(env: CardEnv, row: MenuRow): Element[] {
   const parts: Element[] = [];
   if (row.kind === "command") {
     parts.push(div().flex_shrink_0().text_size(BODY_TEXT).font_medium().child(`/${row.name}`));
-    if (row.argumentHint !== undefined) parts.push(div().flex_shrink_0().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(oneLine(row.argumentHint)));
-    if (row.description !== undefined) parts.push(div().flex_1().min_w(0).truncate().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(oneLine(row.description)));
+    if (row.argumentHint !== undefined)
+      parts.push(
+        div().flex_shrink_0().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(oneLine(row.argumentHint)),
+      );
+    if (row.description !== undefined)
+      parts.push(
+        div()
+          .flex_1()
+          .min_w(0)
+          .truncate()
+          .text_size(LABEL_TEXT)
+          .text_color(palette.get("muted"))
+          .child(oneLine(row.description)),
+      );
     return parts;
   }
   parts.push(div().flex_shrink_0().text_size(BODY_TEXT).child(row.name));
-  if (row.folder !== "") parts.push(div().flex_1().min_w(0).truncate().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(row.folder));
+  if (row.folder !== "")
+    parts.push(
+      div().flex_1().min_w(0).truncate().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(row.folder),
+    );
   return parts;
 }
 
 /** One row of the menu, a button named for a screen reader by what it picks; the highlighted one takes the theme's selected color. */
 function menuRow(env: CardEnv, row: MenuRow, index: number, highlighted: boolean): Element {
   const { palette } = env;
-  return Button.new(`chat-menu-row-${index}`).w_full().h(MENU_ROW_HEIGHT).px(MENU_ROW_PADDING).flex().flex_row().gap(8).items_center().flex_shrink_0().rounded(MENU_ROW_RADIUS)
-    .selected(highlighted).accessibility_label(row.kind === "command" ? `/${row.name}` : row.path)
-    .cursor_pointer().bg(highlighted ? palette.get("selected") : palette.get("raised"))
-    .hover(style => style.bg(palette.get("hover")))
+  return Button.new(`chat-menu-row-${index}`)
+    .w_full()
+    .h(MENU_ROW_HEIGHT)
+    .px(MENU_ROW_PADDING)
+    .flex()
+    .flex_row()
+    .gap(8)
+    .items_center()
+    .flex_shrink_0()
+    .rounded(MENU_ROW_RADIUS)
+    .selected(highlighted)
+    .accessibility_label(row.kind === "command" ? `/${row.name}` : row.path)
+    .cursor_pointer()
+    .bg(highlighted ? palette.get("selected") : palette.get("raised"))
+    .hover((style) => style.bg(palette.get("hover")))
     .on_click((_event, cx) => env.pickRow(index, cx))
     .children(rowContent(env, row));
 }
@@ -408,11 +605,30 @@ function menuBox(env: CardEnv): Element[] {
   if (menu.kind === "closed") return [];
   const content: Element[] =
     menu.kind === "message"
-      ? [div().id("chat-menu-message").h(MENU_ROW_HEIGHT).px(MENU_ROW_PADDING).flex().items_center().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(oneLine(menu.text))]
+      ? [
+          div()
+            .id("chat-menu-message")
+            .h(MENU_ROW_HEIGHT)
+            .px(MENU_ROW_PADDING)
+            .flex()
+            .items_center()
+            .text_size(LABEL_TEXT)
+            .text_color(palette.get("muted"))
+            .child(oneLine(menu.text)),
+        ]
       : menu.rows.map((row, index) => menuRow(env, row, index, index === menu.highlighted));
   return [
-    v_flex().id("chat-menu").w_full().max_w(env.width).mb(6).p(MENU_PADDING).rounded(MENU_RADIUS)
-      .bg(palette.get("raised")).border(1).border_color(palette.get("border")).children(content),
+    v_flex()
+      .id("chat-menu")
+      .w_full()
+      .max_w(env.width)
+      .mb(6)
+      .p(MENU_PADDING)
+      .rounded(MENU_RADIUS)
+      .bg(palette.get("raised"))
+      .border(1)
+      .border_color(palette.get("border"))
+      .children(content),
   ];
 }
 
@@ -424,15 +640,27 @@ function menuBox(env: CardEnv): Element[] {
  */
 function fieldBox(env: CardEnv): Element {
   const { palette, menu } = env;
-  const wrapper = div().id("chat-field").w_full().track_focus(env.menuFocus)
-    .when(menu.kind !== "closed", element => element.key_context(MENU_CONTEXT))
-    .when(menu.kind === "closed" && env.listKeys, element => element.key_context(LIST_CONTEXT))
-    .when(env.historyKeys, element => element.key_context(HISTORY_CONTEXT));
-  for (const key of Object.keys(MENU_ACTIONS) as MenuKey[]) wrapper.on_action(MENU_ACTIONS[key], (_event, cx) => env.menuKey(key, cx));
-  for (const key of Object.keys(LIST_ACTIONS) as ListKey[]) wrapper.on_action(LIST_ACTIONS[key], (_event, cx) => env.listKey(key, cx));
-  for (const key of Object.keys(HISTORY_ACTIONS) as HistoryKey[]) wrapper.on_action(HISTORY_ACTIONS[key], (_event, cx) => env.historyKey(key, cx));
-  const field = wrapper.child(Textarea.new(env.field).w_full().text_size(BODY_TEXT).text_color(palette.get("foreground")));
-  return div().w_full().key_context(SEND_CONTEXT).on_action(SEND_OTHER_ACTION, (_event, cx) => env.sendOther(cx)).child(field);
+  const wrapper = div()
+    .id("chat-field")
+    .w_full()
+    .track_focus(env.menuFocus)
+    .when(menu.kind !== "closed", (element) => element.key_context(MENU_CONTEXT))
+    .when(menu.kind === "closed" && env.listKeys, (element) => element.key_context(LIST_CONTEXT))
+    .when(env.historyKeys, (element) => element.key_context(HISTORY_CONTEXT));
+  for (const key of Object.keys(MENU_ACTIONS) as MenuKey[])
+    wrapper.on_action(MENU_ACTIONS[key], (_event, cx) => env.menuKey(key, cx));
+  for (const key of Object.keys(LIST_ACTIONS) as ListKey[])
+    wrapper.on_action(LIST_ACTIONS[key], (_event, cx) => env.listKey(key, cx));
+  for (const key of Object.keys(HISTORY_ACTIONS) as HistoryKey[])
+    wrapper.on_action(HISTORY_ACTIONS[key], (_event, cx) => env.historyKey(key, cx));
+  const field = wrapper.child(
+    Textarea.new(env.field).w_full().text_size(BODY_TEXT).text_color(palette.get("foreground")),
+  );
+  return div()
+    .w_full()
+    .key_context(SEND_CONTEXT)
+    .on_action(SEND_OTHER_ACTION, (_event, cx) => env.sendOther(cx))
+    .child(field);
 }
 
 /**
@@ -443,20 +671,40 @@ function fieldBox(env: CardEnv): Element {
  */
 export function drawCard(env: CardEnv): Element {
   const { palette } = env;
-  return v_flex().id("chat-card").w_full().flex_shrink_0().items_center().px(CARD_PADDING + 2).pb(CARD_PADDING + 2).pt(4).children(menuBox(env)).child(
-    v_flex().id("chat-card-body").w_full().max_w(env.width).gap(8).p(CARD_PADDING).rounded(CARD_RADIUS)
-      .bg(palette.get("raised")).border(1).border_color(palette.get(env.card.shell ? SHELL_COLOR : "border"))
-      .on_drop(({ paths }, cx) => env.drop(paths, cx))
-      .child(statusLine(env))
-      .children(note(env))
-      .children(chips(env))
-      .child(fieldBox(env))
-      .child(
-        h_flex().w_full().items_center().gap(12)
-          .child(h_flex().flex_shrink_0().items_center().gap(8).child(attachButton(env)))
-          .children(sendSwitch(env))
-          .child(promptRow(env))
-          .child(sendButton(env)),
-      ),
-  );
+  return v_flex()
+    .id("chat-card")
+    .w_full()
+    .flex_shrink_0()
+    .items_center()
+    .px(CARD_PADDING + 2)
+    .pb(CARD_PADDING + 2)
+    .pt(4)
+    .children(menuBox(env))
+    .child(
+      v_flex()
+        .id("chat-card-body")
+        .w_full()
+        .max_w(env.width)
+        .gap(8)
+        .p(CARD_PADDING)
+        .rounded(CARD_RADIUS)
+        .bg(palette.get("raised"))
+        .border(1)
+        .border_color(palette.get(env.card.shell ? SHELL_COLOR : "border"))
+        .on_drop(({ paths }, cx) => env.drop(paths, cx))
+        .child(statusLine(env))
+        .children(note(env))
+        .children(chips(env))
+        .child(fieldBox(env))
+        .child(
+          h_flex()
+            .w_full()
+            .items_center()
+            .gap(12)
+            .child(h_flex().flex_shrink_0().items_center().gap(8).child(attachButton(env)))
+            .children(sendSwitch(env))
+            .child(promptRow(env))
+            .child(sendButton(env)),
+        ),
+    );
 }

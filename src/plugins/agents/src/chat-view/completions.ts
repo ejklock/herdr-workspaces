@@ -41,9 +41,11 @@ type Tier = 0 | 1 | 2 | 3;
 export function triggerAt(draft: string, caret: number): Trigger | undefined {
   const before = draft.slice(0, Math.max(0, caret));
   const word = /\S*$/.exec(before)?.[0] ?? "";
-  if (word.startsWith("@")) return { kind: "file", query: word.slice(1), start: before.length - word.length, end: before.length };
+  if (word.startsWith("@"))
+    return { kind: "file", query: word.slice(1), start: before.length - word.length, end: before.length };
   const blanks = /^\s*/.exec(before)?.[0].length ?? 0;
-  if (/^\/\S*$/.test(before.slice(blanks))) return { kind: "command", query: before.slice(blanks + 1), start: blanks, end: before.length };
+  if (/^\/\S*$/.test(before.slice(blanks)))
+    return { kind: "command", query: before.slice(blanks + 1), start: blanks, end: before.length };
   return undefined;
 }
 
@@ -83,7 +85,12 @@ function fileTier(path: string, query: string): Tier | undefined {
 }
 
 /** The items that fit the query, best tier first, then the shorter key, then the key; at most 50. */
-function rank<T>(items: readonly T[], keyOf: (item: T) => string, tierOf: (key: string, query: string) => Tier | undefined, query: string): T[] {
+function rank<T>(
+  items: readonly T[],
+  keyOf: (item: T) => string,
+  tierOf: (key: string, query: string) => Tier | undefined,
+  query: string,
+): T[] {
   const wanted = query.toLowerCase();
   const fits: { item: T; key: string; tier: Tier }[] = [];
   for (const item of items) {
@@ -92,7 +99,7 @@ function rank<T>(items: readonly T[], keyOf: (item: T) => string, tierOf: (key: 
     if (tier !== undefined) fits.push({ item, key, tier });
   }
   fits.sort((a, b) => a.tier - b.tier || a.key.length - b.key.length || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  return fits.slice(0, MAX_ITEMS).map(fit => fit.item);
+  return fits.slice(0, MAX_ITEMS).map((fit) => fit.item);
 }
 
 /**
@@ -105,7 +112,7 @@ function rank<T>(items: readonly T[], keyOf: (item: T) => string, tierOf: (key: 
  * @returns {AgentCommand[]} The commands that fit, best first, at most 50.
  */
 export function rankCommands(commands: readonly AgentCommand[], query: string): AgentCommand[] {
-  return rank(commands, command => command.name, commandTier, query);
+  return rank(commands, (command) => command.name, commandTier, query);
 }
 
 /**
@@ -119,7 +126,12 @@ export function rankCommands(commands: readonly AgentCommand[], query: string): 
  * @returns {string[]} The paths that fit, best first, at most 50.
  */
 export function rankFiles(paths: readonly string[], query: string): string[] {
-  return rank(paths.filter(path => !UNMENTIONABLE.test(path)), path => path, fileTier, query);
+  return rank(
+    paths.filter((path) => !UNMENTIONABLE.test(path)),
+    (path) => path,
+    fileTier,
+    query,
+  );
 }
 
 /**
@@ -138,5 +150,8 @@ export function applyPick(draft: string, trigger: Trigger, item: string): { text
   const after = draft.slice(trigger.end);
   const spaced = /^\s/.test(after);
   const caretStep = /^[\r\n]/.test(after) ? 0 : 1;
-  return { text: draft.slice(0, trigger.start) + word + (spaced ? "" : " ") + after, caret: trigger.start + word.length + caretStep };
+  return {
+    text: draft.slice(0, trigger.start) + word + (spaced ? "" : " ") + after,
+    caret: trigger.start + word.length + caretStep,
+  };
 }

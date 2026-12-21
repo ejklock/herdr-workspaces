@@ -27,8 +27,14 @@ export function nextSeq(previous: unknown): number {
  * @param {readonly string[]} open - The ids of the open spaces.
  * @returns {Record<string, ViewTarget>} The map to write back.
  */
-export function nextTargets(previous: unknown, space: string, file: FileToShow, open: readonly string[]): Record<string, ViewTarget> {
-  const old = typeof previous === "object" && previous !== null && !Array.isArray(previous) ? Object.entries(previous) : [];
+export function nextTargets(
+  previous: unknown,
+  space: string,
+  file: FileToShow,
+  open: readonly string[],
+): Record<string, ViewTarget> {
+  const old =
+    typeof previous === "object" && previous !== null && !Array.isArray(previous) ? Object.entries(previous) : [];
   const next: Record<string, ViewTarget> = {};
   for (const [id, value] of old) {
     const entry = parseViewTarget(value);
@@ -52,14 +58,18 @@ export function paneProps(space: string, target: ViewTarget): Record<string, unk
  * @param {object} input - The panes, the focus and the focused space's tab ids.
  * @returns {DiffAction | undefined} The action, or undefined with nothing focused.
  */
-export function diffTarget({ panes, focused, tabs = [] }: {
+export function diffTarget({
+  panes,
+  focused,
+  tabs = [],
+}: {
   panes: readonly { pane: string; mod?: string; tab: string }[];
   focused: { tab: string; pane: string | null } | null;
   tabs?: readonly string[];
 }): DiffAction | undefined {
   if (!focused) return undefined;
-  const diffs = panes.filter(p => p.mod === "editor-diff");
-  const shown = diffs.find(p => p.tab === focused.tab) ?? diffs.find(p => tabs.includes(p.tab));
+  const diffs = panes.filter((p) => p.mod === "editor-diff");
+  const shown = diffs.find((p) => p.tab === focused.tab) ?? diffs.find((p) => tabs.includes(p.tab));
   if (shown) return { kind: "focus", pane: shown.pane };
   return focused.pane === null ? { kind: "tab" } : { kind: "split", pane: focused.pane };
 }

@@ -42,10 +42,7 @@ describe("gpui mouse and wheel events to CDP params", () => {
       { type: "mouseReleased", x: 100, y: 50, button: "middle", clickCount: 2, modifiers: 0 },
     );
     assert.deepEqual(
-      mapMouse(
-        { kind: "press", event: { button: "right", click_count: 1, local_position: { x: 0, y: 0 } } },
-        view,
-      ),
+      mapMouse({ kind: "press", event: { button: "right", click_count: 1, local_position: { x: 0, y: 0 } } }, view),
       { type: "mousePressed", x: 0, y: 0, button: "right", clickCount: 1, modifiers: 0 },
     );
   });
@@ -105,10 +102,7 @@ describe("gpui mouse and wheel events to CDP params", () => {
       mapMouse({ kind: "wheel", event: { delta: { x: 0, y: 0 }, local_position: { x: 50, y: 50 } } }, view),
       undefined,
     );
-    assert.equal(
-      mapMouse({ kind: "wheel", event: { delta: { x: 0, y: -60 } } }, view),
-      undefined,
-    );
+    assert.equal(mapMouse({ kind: "wheel", event: { delta: { x: 0, y: -60 } } }, view), undefined);
   });
 });
 
@@ -135,7 +129,11 @@ describe("gpui key events to CDP params", () => {
           ? { type: "keyDown", key: domKey, code: domKey, windowsVirtualKeyCode, text: "\r", modifiers: 0 }
           : { type: "rawKeyDown", key: domKey, code: domKey, windowsVirtualKeyCode, modifiers: 0 };
       assert.deepEqual(mapKey({ kind: "down", event: { key: gpuiKey } }), expectedDown, `${gpuiKey} down`);
-      assert.deepEqual(mapKey({ kind: "down", event: { key: gpuiKey, is_held: true } }), expectedDown, `${gpuiKey} held`);
+      assert.deepEqual(
+        mapKey({ kind: "down", event: { key: gpuiKey, is_held: true } }),
+        expectedDown,
+        `${gpuiKey} held`,
+      );
       assert.deepEqual(
         mapKey({ kind: "up", event: { key: gpuiKey, modifiers: { control: true } } }),
         { type: "keyUp", key: domKey, code: domKey, windowsVirtualKeyCode, modifiers: 2 },
@@ -150,11 +148,14 @@ describe("gpui key events to CDP params", () => {
       text: "ã",
       modifiers: 0,
     });
-    assert.deepEqual(mapKey({ kind: "down", event: { key: "a", key_char: "😀", is_held: true, modifiers: { alt: true } } }), {
-      type: "char",
-      text: "😀",
-      modifiers: 1,
-    });
+    assert.deepEqual(
+      mapKey({ kind: "down", event: { key: "a", key_char: "😀", is_held: true, modifiers: { alt: true } } }),
+      {
+        type: "char",
+        text: "😀",
+        modifiers: 1,
+      },
+    );
     assert.equal(mapKey({ kind: "up", event: { key: "a", key_char: "a" } }), undefined);
   });
 

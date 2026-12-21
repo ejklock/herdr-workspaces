@@ -12,7 +12,10 @@ const lock = JSON.parse(readFileSync(join(repo, "package-lock.json"), "utf8"));
 test("the lockfile lists every optional platform package its dependencies declare", () => {
   const missing = Object.entries(lock.packages).flatMap(([path, entry]) =>
     Object.keys(entry.optionalDependencies ?? {})
-      .filter(name => !(`node_modules/${name}` in lock.packages) && !(`${path}/node_modules/${name}` in lock.packages))
-      .map(name => `${path} -> ${name}`));
+      .filter(
+        (name) => !(`node_modules/${name}` in lock.packages) && !(`${path}/node_modules/${name}` in lock.packages),
+      )
+      .map((name) => `${path} -> ${name}`),
+  );
   assert.deepEqual(missing, []);
 });

@@ -8,7 +8,14 @@ import type { Context, Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import type { Color, Palette } from "../look/palette.ts";
 import { commandOutputLines, type CallContent, type Disclosure, type ToolCallRow } from "./rows.ts";
-import { consoleLines, legibleOn, shellLines, shellTokens, type ShellToken, type ShellTokenKind } from "./shell-syntax.ts";
+import {
+  consoleLines,
+  legibleOn,
+  shellLines,
+  shellTokens,
+  type ShellToken,
+  type ShellTokenKind,
+} from "./shell-syntax.ts";
 
 /** The block's black: a terminal's own, the same in light and dark themes. */
 export const SHELL_BLACK: Color = "#0c0c0c";
@@ -55,7 +62,12 @@ export type ShellDrawEnv = {
 };
 
 /** What a command printed: its lines, whether it failed, and how many more lines show once "… +N lines" is pressed. */
-export type ShellOutput = { lines: readonly string[]; failed: boolean; fold: { id: string; defaultOpen: boolean }; more: number };
+export type ShellOutput = {
+  lines: readonly string[];
+  failed: boolean;
+  fold: { id: string; defaultOpen: boolean };
+  more: number;
+};
 
 /** A run of text in the code font, on one line, in a color of its own. */
 function code(env: Pick<ShellDrawEnv, "mono">, text: string, color: Color): Element {
@@ -84,26 +96,58 @@ function codeLine(env: Pick<ShellDrawEnv, "palette" | "mono">, tokens: readonly 
     if (token.kind === "space" && last !== undefined) last.text += token.text;
     else runs.push({ text: token.text, color: tokenColor(env.palette, token.kind) });
   }
-  return h_flex().w_full().flex_wrap().items_start().gap(0).children(runs.map(run => code(env, run.text, run.color)));
+  return h_flex()
+    .w_full()
+    .flex_wrap()
+    .items_start()
+    .gap(0)
+    .children(runs.map((run) => code(env, run.text, run.color)));
 }
 
 /** A command's lines, colored and broken to fit, the first after the prompt when `prompt` is set. */
-function commandLines(env: Pick<ShellDrawEnv, "palette" | "mono" | "column">, command: string, inset: number, prompt: string): Element[] {
+function commandLines(
+  env: Pick<ShellDrawEnv, "palette" | "mono" | "column">,
+  command: string,
+  inset: number,
+  prompt: string,
+): Element[] {
   const lines = shellLines(shellTokens(command), columnsFor(env, inset));
-  return lines.map((line, index) => codeLine(env, line, index === 0 ? prompt : prompt === "" ? "" : " ".repeat(prompt.length)));
+  return lines.map((line, index) =>
+    codeLine(env, line, index === 0 ? prompt : prompt === "" ? "" : " ".repeat(prompt.length)),
+  );
 }
 
 /** The button at the block's top right that copies the command as it ran. */
 function copyButton(id: string, text: string): Element {
-  return div().id(`${id}-copy`).flex_shrink_0().cursor_pointer().opacity(0.6).hover(style => style.opacity(1))
+  return div()
+    .id(`${id}-copy`)
+    .flex_shrink_0()
+    .cursor_pointer()
+    .opacity(0.6)
+    .hover((style) => style.opacity(1))
     .on_click((_event, cx) => cx.write_to_clipboard(text))
     .child(svg("mods/chat-view/copy.svg").size(COPY_ICON).text_color(SHELL_TEXT));
 }
 
 /** The black box: the code beside its copy button, then whatever comes under it. */
 function block(id: string, copied: string, code: Element[], under: Element[]): Element {
-  return v_flex().id(id).w_full().rounded(RADIUS).bg(SHELL_BLACK).px(PAD_X).py(PAD_Y).gap(STACK).overflow_x_hidden()
-    .child(h_flex().w_full().items_start().gap(GAP).child(v_flex().flex_1().min_w(0).gap(STACK).children(code)).child(copyButton(id, copied)))
+  return v_flex()
+    .id(id)
+    .w_full()
+    .rounded(RADIUS)
+    .bg(SHELL_BLACK)
+    .px(PAD_X)
+    .py(PAD_Y)
+    .gap(STACK)
+    .overflow_x_hidden()
+    .child(
+      h_flex()
+        .w_full()
+        .items_start()
+        .gap(GAP)
+        .child(v_flex().flex_1().min_w(0).gap(STACK).children(code))
+        .child(copyButton(id, copied)),
+    )
     .children(under);
 }
 
@@ -111,16 +155,27 @@ function block(id: string, copied: string, code: Element[], under: Element[]): E
 function shellMore(env: ShellDrawEnv, output: ShellOutput): Element[] {
   if (output.more === 0 || env.disclosure.isOpen(output.fold)) return [];
   const label = `+${output.more} ${output.more === 1 ? "line" : "lines"}`;
-  return [h_flex().id(`${output.fold.id}-toggle`).gap(STACK * 2).cursor_pointer().on_click((_event, cx) => env.toggle(output.fold, cx))
-    .child(code(env, "…", SHELL_DIM))
-    .child(code(env, label, legibleOn(SHELL_BLACK, env.palette.get("accent"))))];
+  return [
+    h_flex()
+      .id(`${output.fold.id}-toggle`)
+      .gap(STACK * 2)
+      .cursor_pointer()
+      .on_click((_event, cx) => env.toggle(output.fold, cx))
+      .child(code(env, "…", SHELL_DIM))
+      .child(code(env, label, legibleOn(SHELL_BLACK, env.palette.get("accent")))),
+  ];
 }
 
 /** What the command printed, wrapped, scrolling past a height, and the toggle that shows the rest. */
 function outputLines(env: ShellDrawEnv, id: string, output: ShellOutput): Element[] {
   const color = output.failed ? legibleOn(SHELL_BLACK, env.palette.get("blocked")) : SHELL_TEXT;
-  const lines = v_flex().id(`${id}-output`).w_full().max_h(OUTPUT_MAX_HEIGHT).overflow_y_scrollbar().gap(0)
-    .children(output.lines.map(line => code(env, line, color).whitespace_normal()));
+  const lines = v_flex()
+    .id(`${id}-output`)
+    .w_full()
+    .max_h(OUTPUT_MAX_HEIGHT)
+    .overflow_y_scrollbar()
+    .gap(0)
+    .children(output.lines.map((line) => code(env, line, color).whitespace_normal()));
   return [...(output.lines.length === 0 ? [] : [lines]), ...shellMore(env, output)];
 }
 
@@ -134,8 +189,19 @@ function outputLines(env: ShellDrawEnv, id: string, output: ShellOutput): Elemen
  * @param {number} inset - How far the block's sides sit in from the column's, in pixels.
  * @returns {Element} The block.
  */
-export function commandBlock(env: ShellDrawEnv, id: string, command: string, output: ShellOutput | undefined, inset: number): Element {
-  return block(id, command, commandLines(env, command, inset, PROMPT), output === undefined ? [] : outputLines(env, id, output));
+export function commandBlock(
+  env: ShellDrawEnv,
+  id: string,
+  command: string,
+  output: ShellOutput | undefined,
+  inset: number,
+): Element {
+  return block(
+    id,
+    command,
+    commandLines(env, command, inset, PROMPT),
+    output === undefined ? [] : outputLines(env, id, output),
+  );
 }
 
 /**
@@ -148,12 +214,25 @@ export function commandBlock(env: ShellDrawEnv, id: string, command: string, out
  * @param {number} inset - How far the block's sides sit in from the column's, in pixels.
  * @returns {Element} The block.
  */
-export function shellCallBlock(env: ShellDrawEnv, row: ToolCallRow, content: Extract<CallContent, { kind: "command" }>, inset: number): Element {
+export function shellCallBlock(
+  env: ShellDrawEnv,
+  row: ToolCallRow,
+  content: Extract<CallContent, { kind: "command" }>,
+  inset: number,
+): Element {
   const fold = { id: `${row.id}#output`, defaultOpen: false };
   const { result } = row;
-  const output: ShellOutput | undefined = result === undefined ? undefined
-    : result.failed ? { lines: result.text.split("\n"), failed: true, fold, more: 0 }
-    : { lines: commandOutputLines(content, result, env.disclosure.isOpen(fold)), failed: false, fold, more: content.more };
+  const output: ShellOutput | undefined =
+    result === undefined
+      ? undefined
+      : result.failed
+        ? { lines: result.text.split("\n"), failed: true, fold, more: 0 }
+        : {
+            lines: commandOutputLines(content, result, env.disclosure.isOpen(fold)),
+            failed: false,
+            fold,
+            more: content.more,
+          };
   return commandBlock(env, `${row.id}-shell`, content.command, output, inset);
 }
 
@@ -166,10 +245,21 @@ export function shellCallBlock(env: ShellDrawEnv, row: ToolCallRow, content: Ext
  * @param {{ code: string; console: boolean }} fence - The fence's code and whether it is a console fence.
  * @returns {Element} The block; its copy button copies the script, or a console fence's commands.
  */
-export function fenceBlock(env: Pick<ShellDrawEnv, "palette" | "mono" | "column">, id: string, fence: { code: string; console: boolean }): Element {
+export function fenceBlock(
+  env: Pick<ShellDrawEnv, "palette" | "mono" | "column">,
+  id: string,
+  fence: { code: string; console: boolean },
+): Element {
   if (!fence.console) return block(id, fence.code, commandLines(env, fence.code, 0, ""), []);
   const lines = consoleLines(fence.code);
-  const drawn = lines.flatMap(line => (line.kind === "command" ? commandLines(env, line.text, 0, PROMPT) : [code(env, line.text, SHELL_TEXT).whitespace_normal()]));
-  const commands = lines.filter(line => line.kind === "command").map(line => line.text).join("\n");
+  const drawn = lines.flatMap((line) =>
+    line.kind === "command"
+      ? commandLines(env, line.text, 0, PROMPT)
+      : [code(env, line.text, SHELL_TEXT).whitespace_normal()],
+  );
+  const commands = lines
+    .filter((line) => line.kind === "command")
+    .map((line) => line.text)
+    .join("\n");
   return block(id, commands, drawn, []);
 }

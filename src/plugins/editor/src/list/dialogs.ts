@@ -35,21 +35,60 @@ export class Confirm extends View {
   override render() {
     const t = colorsOf(theme());
     if (this.ask === undefined) return div().p(18).child("editor-changes: the confirmation has no action");
-    const button = (id: string, text: string, color: Hex | undefined, action: () => void) => h_flex().id(id).h(32).px(14).items_center().rounded(8)
-      .border_1().border_color(color ?? t["input"]!).bg(color ?? t["raised"]!).text_color(color === undefined ? t["foreground"]! : t["solid_foreground"]!)
-      .text_size(12.5).font_medium().cursor_pointer().hover(s => s.opacity(0.88)).on_click(action).child(text);
-    return v_flex().id("confirm").track_focus(this.handle).on_key_down((e, cx) => {
-      if (e.key === "escape") { this.dismiss(); cx.stop_propagation(); }
-      else if (e.key === "enter") { this.accept(); cx.stop_propagation(); }
-    })
-      .w_full().h_full().p(18).bg(t["popover"]!).text_color(t["foreground"]!)
+    const button = (id: string, text: string, color: Hex | undefined, action: () => void) =>
+      h_flex()
+        .id(id)
+        .h(32)
+        .px(14)
+        .items_center()
+        .rounded(8)
+        .border_1()
+        .border_color(color ?? t["input"]!)
+        .bg(color ?? t["raised"]!)
+        .text_color(color === undefined ? t["foreground"]! : t["solid_foreground"]!)
+        .text_size(12.5)
+        .font_medium()
+        .cursor_pointer()
+        .hover((s) => s.opacity(0.88))
+        .on_click(action)
+        .child(text);
+    return v_flex()
+      .id("confirm")
+      .track_focus(this.handle)
+      .on_key_down((e, cx) => {
+        if (e.key === "escape") {
+          this.dismiss();
+          cx.stop_propagation();
+        } else if (e.key === "enter") {
+          this.accept();
+          cx.stop_propagation();
+        }
+      })
+      .w_full()
+      .h_full()
+      .p(18)
+      .bg(t["popover"]!)
+      .text_color(t["foreground"]!)
       .child(div().text_size(15).font_semibold().child(this.ask.title))
       .child(div().pt(10).text_size(12.5).text_color(t["dim"]!).child(this.ask.body))
       .child(div().flex_1())
-      .child(h_flex().pt(12).gap(8).justify_end()
-        .child(button("confirm-cancel", "Cancel", undefined, () => this.dismiss()))
-        .when(this.ask.extra !== undefined, el => el.child(button("confirm-extra", this.ask.extra!.label, undefined, () => this.accept(this.ask.extra!.action))))
-        .child(button("confirm-accept", this.ask.confirm, this.ask.tone === "danger" ? t["ansi1"]! : t["solid"]!, () => this.accept())));
+      .child(
+        h_flex()
+          .pt(12)
+          .gap(8)
+          .justify_end()
+          .child(button("confirm-cancel", "Cancel", undefined, () => this.dismiss()))
+          .when(this.ask.extra !== undefined, (el) =>
+            el.child(
+              button("confirm-extra", this.ask.extra!.label, undefined, () => this.accept(this.ask.extra!.action)),
+            ),
+          )
+          .child(
+            button("confirm-accept", this.ask.confirm, this.ask.tone === "danger" ? t["ansi1"]! : t["solid"]!, () =>
+              this.accept(),
+            ),
+          ),
+      );
   }
 }
 
@@ -82,9 +121,37 @@ export class Menu extends View {
   override render() {
     const t = colorsOf(theme());
     if (this.menu === undefined) return div().p(18).child("editor-changes: the menu has no row");
-    return v_flex().id("menu").track_focus(this.handle).on_key_down((e, cx) => { if (e.key === "escape") { this.dismiss(); cx.stop_propagation(); } })
-      .w_full().h_full().p(8).gap(2).bg(t["popover"]!).text_color(t["foreground"]!).text_size(12.5)
-      .children(this.menu.items.map(item => h_flex().id(`menu-${item.id}`).h(32).flex_none().px(10).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t["hover"]!))
-        .text_color(item.tone === "danger" ? t["ansi1"]! : t["foreground"]!).on_click(() => this.choose(item.id)).child(item.label)));
+    return v_flex()
+      .id("menu")
+      .track_focus(this.handle)
+      .on_key_down((e, cx) => {
+        if (e.key === "escape") {
+          this.dismiss();
+          cx.stop_propagation();
+        }
+      })
+      .w_full()
+      .h_full()
+      .p(8)
+      .gap(2)
+      .bg(t["popover"]!)
+      .text_color(t["foreground"]!)
+      .text_size(12.5)
+      .children(
+        this.menu.items.map((item) =>
+          h_flex()
+            .id(`menu-${item.id}`)
+            .h(32)
+            .flex_none()
+            .px(10)
+            .items_center()
+            .rounded(7)
+            .cursor_pointer()
+            .hover((s) => s.bg(t["hover"]!))
+            .text_color(item.tone === "danger" ? t["ansi1"]! : t["foreground"]!)
+            .on_click(() => this.choose(item.id))
+            .child(item.label),
+        ),
+      );
   }
 }

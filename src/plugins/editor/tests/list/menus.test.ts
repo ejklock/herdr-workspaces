@@ -1,6 +1,17 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { PICKED_KEY, branchMenu, commitMenu, findBranch, menuHeight, menuProps, parseMenuProps, pendingPick, stashMenu, worktreeMenu } from "../../src/list/menus.ts";
+import {
+  PICKED_KEY,
+  branchMenu,
+  commitMenu,
+  findBranch,
+  menuHeight,
+  menuProps,
+  parseMenuProps,
+  pendingPick,
+  stashMenu,
+  worktreeMenu,
+} from "../../src/list/menus.ts";
 
 const branch = { name: "dev", short: "dev", current: false, gone: false };
 const worktree = { path: "/w/a", main: false, locked: false, prunable: false, current: false };
@@ -63,8 +74,15 @@ describe("menu items", () => {
   });
 
   it("the main, the current and a locked worktree offer no Remove", () => {
-    for (const w of [{ ...worktree, main: true }, { ...worktree, current: true }, { ...worktree, locked: true }]) {
-      assert.deepEqual(worktreeMenu(w), [{ id: "open", label: "Open" }, { id: "copy-path", label: "Copy path" }]);
+    for (const w of [
+      { ...worktree, main: true },
+      { ...worktree, current: true },
+      { ...worktree, locked: true },
+    ]) {
+      assert.deepEqual(worktreeMenu(w), [
+        { id: "open", label: "Open" },
+        { id: "copy-path", label: "Copy path" },
+      ]);
     }
   });
 
@@ -117,7 +135,12 @@ describe("menu props", () => {
   ] as const;
 
   it("round-trips what menuProps builds for each kind of target", () => {
-    const itemsOf = { branch: branchMenu(branch), stash: stashMenu(), worktree: worktreeMenu(worktree), commit: commitMenu("b".repeat(40)) };
+    const itemsOf = {
+      branch: branchMenu(branch),
+      stash: stashMenu(),
+      worktree: worktreeMenu(worktree),
+      commit: commitMenu("b".repeat(40)),
+    };
     for (const target of targets) {
       const items = itemsOf[target.kind];
       const props = menuProps({ ...at, on: "m1", target, items });
@@ -154,7 +177,11 @@ describe("menu props", () => {
 
   it("refuses an item id that is not one of the ids of the target's row kind", () => {
     const item = (id: string) => ({ label: "x", id });
-    const withItems = (target: unknown, ...ids: string[]) => ({ ...menuProps({ ...at, target: targets[0], items: [] }), target, items: ids.map(item) });
+    const withItems = (target: unknown, ...ids: string[]) => ({
+      ...menuProps({ ...at, target: targets[0], items: [] }),
+      target,
+      items: ids.map(item),
+    });
     for (const id of ["nope", "", "pop"]) assert.equal(parseMenuProps(withItems(targets[0], id)), undefined);
     assert.equal(parseMenuProps(withItems(targets[0], "copy-name", "nope")), undefined);
     assert.deepEqual(parseMenuProps(withItems(targets[0], "switch"))?.items, [item("switch")]);
@@ -163,15 +190,29 @@ describe("menu props", () => {
 
   it("accepts the checkout, branch-here, cherry-pick and revert ids on a commit target and refuses them on a branch target", () => {
     const item = (id: string) => ({ label: "x", id });
-    const withItems = (target: unknown, ...ids: string[]) => ({ ...menuProps({ ...at, target: targets[0], items: [] }), target, items: ids.map(item) });
+    const withItems = (target: unknown, ...ids: string[]) => ({
+      ...menuProps({ ...at, target: targets[0], items: [] }),
+      target,
+      items: ids.map(item),
+    });
     const commit = { kind: "commit", sha: "b".repeat(40) };
-    assert.deepEqual(parseMenuProps(withItems(commit, "checkout", "branch-here", "cherry-pick", "revert"))?.items, [item("checkout"), item("branch-here"), item("cherry-pick"), item("revert")]);
-    for (const id of ["checkout", "branch-here", "cherry-pick", "revert"]) assert.equal(parseMenuProps(withItems(targets[0], id)), undefined);
+    assert.deepEqual(parseMenuProps(withItems(commit, "checkout", "branch-here", "cherry-pick", "revert"))?.items, [
+      item("checkout"),
+      item("branch-here"),
+      item("cherry-pick"),
+      item("revert"),
+    ]);
+    for (const id of ["checkout", "branch-here", "cherry-pick", "revert"])
+      assert.equal(parseMenuProps(withItems(targets[0], id)), undefined);
   });
 
   it("accepts the merge and rename ids on a branch target and refuses them on a commit target", () => {
     const item = (id: string) => ({ label: "x", id });
-    const withItems = (target: unknown, ...ids: string[]) => ({ ...menuProps({ ...at, target: targets[0], items: [] }), target, items: ids.map(item) });
+    const withItems = (target: unknown, ...ids: string[]) => ({
+      ...menuProps({ ...at, target: targets[0], items: [] }),
+      target,
+      items: ids.map(item),
+    });
     assert.deepEqual(parseMenuProps(withItems(targets[0], "merge", "rename"))?.items, [item("merge"), item("rename")]);
     for (const id of ["merge", "rename"]) assert.equal(parseMenuProps(withItems(targets[4], id)), undefined);
   });
@@ -179,7 +220,10 @@ describe("menu props", () => {
   it("round-trips a file target in each section with its stage or unstage item and a section target with its all item", () => {
     const cases = [
       { target: { kind: "file", section: "changes", path: "a/b" }, items: [{ id: "stage", label: "Stage changes" }] },
-      { target: { kind: "file", section: "staged", path: "a/b" }, items: [{ id: "unstage", label: "Unstage changes" }] },
+      {
+        target: { kind: "file", section: "staged", path: "a/b" },
+        items: [{ id: "unstage", label: "Unstage changes" }],
+      },
       { target: { kind: "file", section: "merge", path: "a/b" }, items: [] },
       { target: { kind: "section", section: "changes" }, items: [{ id: "stage-all", label: "Stage all changes" }] },
       { target: { kind: "section", section: "staged" }, items: [{ id: "unstage-all", label: "Unstage all changes" }] },
@@ -192,28 +236,63 @@ describe("menu props", () => {
 
   it("refuses a file target without a path or in an unknown section, and a section target in an unknown section", () => {
     const good = menuProps({ ...at, target: { kind: "file", section: "changes", path: "a" }, items: [] });
-    for (const target of [{ kind: "file", section: "changes" }, { kind: "file", section: "changes", path: 3 }, { kind: "file", section: "other", path: "a" }, { kind: "file", path: "a" }, { kind: "section" }, { kind: "section", section: "other" }]) {
+    for (const target of [
+      { kind: "file", section: "changes" },
+      { kind: "file", section: "changes", path: 3 },
+      { kind: "file", section: "other", path: "a" },
+      { kind: "file", path: "a" },
+      { kind: "section" },
+      { kind: "section", section: "other" },
+    ]) {
       assert.equal(parseMenuProps({ ...good, target }), undefined);
     }
   });
 
   it("refuses a section item id on a file target and a file item id on a section target", () => {
-    const withItems = (target: unknown, id: string) => ({ ...menuProps({ ...at, target: targets[0], items: [] }), target, items: [{ id, label: "x" }] });
-    const file = { kind: "file", section: "changes", path: "a" }, section = { kind: "section", section: "changes" };
-    for (const id of ["stage-all", "unstage-all", "switch"]) assert.equal(parseMenuProps(withItems(file, id)), undefined);
+    const withItems = (target: unknown, id: string) => ({
+      ...menuProps({ ...at, target: targets[0], items: [] }),
+      target,
+      items: [{ id, label: "x" }],
+    });
+    const file = { kind: "file", section: "changes", path: "a" },
+      section = { kind: "section", section: "changes" };
+    for (const id of ["stage-all", "unstage-all", "switch"])
+      assert.equal(parseMenuProps(withItems(file, id)), undefined);
     for (const id of ["stage", "unstage", "switch"]) assert.equal(parseMenuProps(withItems(section, id)), undefined);
     assert.equal(parseMenuProps(withItems(file, "unstage"))?.items.length, 1);
     assert.equal(parseMenuProps(withItems(section, "unstage-all"))?.items.length, 1);
   });
 
   it("takes a pick on a file or section target and refuses one on a malformed target", () => {
-    const file = { kind: "file", section: "staged", path: "a" }, section = { kind: "section", section: "changes" };
-    assert.deepEqual(pendingPick({ seq: 1, pick: { root: "/r", on: null, target: file, item: "unstage" } }, 0)?.pick.target, file);
-    assert.deepEqual(pendingPick({ seq: 1, pick: { root: "/r", on: null, target: section, item: "stage-all" } }, 0)?.pick.target, section);
-    assert.equal(pendingPick({ seq: 1, pick: { root: "/r", on: null, target: file, item: "stage-all" } }, 0), undefined);
+    const file = { kind: "file", section: "staged", path: "a" },
+      section = { kind: "section", section: "changes" };
+    assert.deepEqual(
+      pendingPick({ seq: 1, pick: { root: "/r", on: null, target: file, item: "unstage" } }, 0)?.pick.target,
+      file,
+    );
+    assert.deepEqual(
+      pendingPick({ seq: 1, pick: { root: "/r", on: null, target: section, item: "stage-all" } }, 0)?.pick.target,
+      section,
+    );
+    assert.equal(
+      pendingPick({ seq: 1, pick: { root: "/r", on: null, target: file, item: "stage-all" } }, 0),
+      undefined,
+    );
     assert.equal(pendingPick({ seq: 1, pick: { root: "/r", on: null, target: section, item: "stage" } }, 0), undefined);
-    assert.equal(pendingPick({ seq: 1, pick: { root: "/r", on: null, target: { kind: "file", section: "x", path: "a" }, item: "stage" } }, 0), undefined);
-    assert.equal(pendingPick({ seq: 1, pick: { root: "/r", on: null, target: { kind: "section", section: "x" }, item: "stage-all" } }, 0), undefined);
+    assert.equal(
+      pendingPick(
+        { seq: 1, pick: { root: "/r", on: null, target: { kind: "file", section: "x", path: "a" }, item: "stage" } },
+        0,
+      ),
+      undefined,
+    );
+    assert.equal(
+      pendingPick(
+        { seq: 1, pick: { root: "/r", on: null, target: { kind: "section", section: "x" }, item: "stage-all" } },
+        0,
+      ),
+      undefined,
+    );
   });
 
   const headers = [
@@ -230,28 +309,47 @@ describe("menu props", () => {
   });
 
   it("refuses an unknown header id, a header without an id and another header's item id", () => {
-    const withItems = (target: unknown, id: string) => ({ ...menuProps({ ...at, target: targets[0], items: [] }), target, items: [{ id, label: "x" }] });
+    const withItems = (target: unknown, id: string) => ({
+      ...menuProps({ ...at, target: targets[0], items: [] }),
+      target,
+      items: [{ id, label: "x" }],
+    });
     assert.equal(parseMenuProps(withItems({ kind: "header", id: "graph" }, "new-branch")), undefined);
     assert.equal(parseMenuProps(withItems({ kind: "header" }, "new-branch")), undefined);
     assert.equal(parseMenuProps(withItems({ kind: "header", id: 3 }, "new-branch")), undefined);
     for (const { target, item } of headers) {
-      for (const other of headers) if (other.item !== item) assert.equal(parseMenuProps(withItems(target, other.item)), undefined);
+      for (const other of headers)
+        if (other.item !== item) assert.equal(parseMenuProps(withItems(target, other.item)), undefined);
     }
   });
 
   it("refuses a header item id on any other target and another target's item id on a header", () => {
-    const withItems = (target: unknown, id: string) => ({ ...menuProps({ ...at, target: targets[0], items: [] }), target, items: [{ id, label: "x" }] });
-    for (const { item } of headers) for (const target of [targets[0], targets[2], targets[3], targets[4], { kind: "section", section: "changes" }, { kind: "file", section: "changes", path: "a" }]) {
-      assert.equal(parseMenuProps(withItems(target, item)), undefined);
-    }
-    for (const id of ["switch", "pop", "open", "stage-all", "stage"]) assert.equal(parseMenuProps(withItems(headers[0].target, id)), undefined);
+    const withItems = (target: unknown, id: string) => ({
+      ...menuProps({ ...at, target: targets[0], items: [] }),
+      target,
+      items: [{ id, label: "x" }],
+    });
+    for (const { item } of headers)
+      for (const target of [
+        targets[0],
+        targets[2],
+        targets[3],
+        targets[4],
+        { kind: "section", section: "changes" },
+        { kind: "file", section: "changes", path: "a" },
+      ]) {
+        assert.equal(parseMenuProps(withItems(target, item)), undefined);
+      }
+    for (const id of ["switch", "pop", "open", "stage-all", "stage"])
+      assert.equal(parseMenuProps(withItems(headers[0].target, id)), undefined);
   });
 
   it("takes a pick on a header target with its own item and refuses another header's item, an unknown header and another target kind", () => {
     const stored = (target: unknown, item: string) => ({ seq: 1, pick: { root: "/r", on: null, target, item } });
     for (const { target, item } of headers) {
       assert.deepEqual(pendingPick(stored(target, item), 0)?.pick.target, target);
-      for (const other of headers) if (other.item !== item) assert.equal(pendingPick(stored(target, other.item), 0), undefined);
+      for (const other of headers)
+        if (other.item !== item) assert.equal(pendingPick(stored(target, other.item), 0), undefined);
     }
     assert.equal(pendingPick(stored({ kind: "header", id: "graph" }, "new-branch"), 0), undefined);
     assert.equal(pendingPick(stored(targets[0], "new-branch"), 0), undefined);
@@ -267,7 +365,15 @@ describe("menu props", () => {
 
   it("ignores a stored pick that is malformed", () => {
     const pick = { root: "/r", on: null, target: targets[0], item: "switch" };
-    for (const stored of [undefined, "x", { seq: 3 }, { seq: "3", pick }, { seq: 3, pick: { ...pick, item: 4 } }, { seq: 3, pick: { ...pick, target: { kind: "branch" } } }, { seq: 3, pick: { ...pick, on: 1 } }]) {
+    for (const stored of [
+      undefined,
+      "x",
+      { seq: 3 },
+      { seq: "3", pick },
+      { seq: 3, pick: { ...pick, item: 4 } },
+      { seq: 3, pick: { ...pick, target: { kind: "branch" } } },
+      { seq: 3, pick: { ...pick, on: 1 } },
+    ]) {
       assert.equal(pendingPick(stored, 0), undefined);
     }
   });

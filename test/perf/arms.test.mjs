@@ -50,7 +50,8 @@ import {
 
 const text = (value) => Buffer.from(value, "utf8");
 const range = (value, base = 0) => elideRange(text(value), { base });
-const decoded = (result) => result.lines.map((line) => ({ start: line.start, end: line.end, text: line.text.toString("utf8") }));
+const decoded = (result) =>
+  result.lines.map((line) => ({ start: line.start, end: line.end, text: line.text.toString("utf8") }));
 
 function imagePart(data, mediaType = "image/png") {
   return `{"type":"image","source":{"type":"base64","media_type":"${mediaType}","data":"${data}"}}`;
@@ -76,7 +77,13 @@ test("a range without a complete line delivers nothing and stays where it was", 
 
 test("byte ranges count bytes, not characters", () => {
   const result = range('{"a":"é"}\n{"b":1}\n', 0);
-  assert.deepEqual(decoded(result).map(({ start, end }) => [start, end]), [[0, 11], [11, 19]]);
+  assert.deepEqual(
+    decoded(result).map(({ start, end }) => [start, end]),
+    [
+      [0, 11],
+      [11, 19],
+    ],
+  );
 });
 
 test("a base64 image part becomes a reference holding the exact byte range of its data", () => {
@@ -95,7 +102,9 @@ test("a base64 image part becomes a reference holding the exact byte range of it
 });
 
 test("the decoded size of an image drops its padding", () => {
-  const sizes = ["QQ==", "QUI=", "QUJD", ""].map((data) => JSON.parse(range(`${imagePart(data)}\n`).lines[0].text.toString()).image.bytes);
+  const sizes = ["QQ==", "QUI=", "QUJD", ""].map(
+    (data) => JSON.parse(range(`${imagePart(data)}\n`).lines[0].text.toString()).image.bytes,
+  );
   assert.deepEqual(sizes, [1, 2, 3, 0]);
 });
 
@@ -121,7 +130,10 @@ test("escaped quotes and backslashes do not end a string and count as written", 
   const line = `{"a":"${body}","b":"x"}`;
   const result = range(`${line}\n`);
   assert.equal(body.length > OVERSIZED_PART_BYTES, true);
-  assert.deepEqual(JSON.parse(result.lines[0].text.toString()), { a: { elided: { line: 0, start: 6, end: 6 + body.length, bytes: body.length } }, b: "x" });
+  assert.deepEqual(JSON.parse(result.lines[0].text.toString()), {
+    a: { elided: { line: 0, start: 6, end: 6 + body.length, bytes: body.length } },
+    b: "x",
+  });
 });
 
 test("every bookkeeping line type is dropped and the conversation lines stay", () => {
@@ -133,14 +145,20 @@ test("every bookkeeping line type is dropped and the conversation lines stay", (
     '{"type":"system","subtype":"turn_duration"}',
   ];
   const result = range(`${lines.join("\n")}\n`);
-  assert.deepEqual(decoded(result).map((line) => JSON.parse(line.text).type), ["assistant", "user", "cost-state", "system"]);
+  assert.deepEqual(
+    decoded(result).map((line) => JSON.parse(line.text).type),
+    ["assistant", "user", "cost-state", "system"],
+  );
 });
 
 test("an attachment is dropped only for the kinds the harness writes as context", () => {
   const kinds = [...BOOKKEEPING_ATTACHMENT_TYPES, "queued_command", "edited_text_file"];
   const lines = kinds.map((kind) => `{"type":"attachment","attachment":{"type":"${kind}"},"uuid":"${kind}"}`);
   const result = range(`${lines.join("\n")}\n`);
-  assert.deepEqual(decoded(result).map((line) => JSON.parse(line.text).uuid), ["queued_command", "edited_text_file"]);
+  assert.deepEqual(
+    decoded(result).map((line) => JSON.parse(line.text).uuid),
+    ["queued_command", "edited_text_file"],
+  );
 });
 
 test("a type nested in the message or written inside a string does not decide the line type", () => {
@@ -151,7 +169,10 @@ test("a type nested in the message or written inside a string does not decide th
     '{"type":"api-request","message":{"type":"assistant"}}',
   ];
   const result = range(`${lines.join("\n")}\n`);
-  assert.deepEqual(decoded(result).map((line) => JSON.parse(line.text).uuid), ["a", "b", "c"]);
+  assert.deepEqual(
+    decoded(result).map((line) => JSON.parse(line.text).uuid),
+    ["a", "b", "c"],
+  );
 });
 
 test("a line whose string never closes is delivered unchanged", () => {
@@ -182,13 +203,22 @@ test("an image whose media type holds an escape falls back to the oversize rule"
 
 test("a range that starts inside a line drops that first record and reports where the first whole line starts", () => {
   const result = elideRange(text('rest of a line\n{"a":1}\n{"b":2}\n'), { base: 99, alignStart: true });
-  assert.deepEqual(decoded(result).map(({ start, text: line }) => [start, line]), [[114, '{"a":1}'], [122, '{"b":2}']]);
+  assert.deepEqual(
+    decoded(result).map(({ start, text: line }) => [start, line]),
+    [
+      [114, '{"a":1}'],
+      [122, '{"b":2}'],
+    ],
+  );
   assert.equal(result.first, 114);
 });
 
 test("a range that starts on a line boundary drops only the newline that precedes it", () => {
   const result = elideRange(text('\n{"a":1}\n'), { base: 9, alignStart: true });
-  assert.deepEqual(decoded(result).map(({ start }) => start), [10]);
+  assert.deepEqual(
+    decoded(result).map(({ start }) => start),
+    [10],
+  );
 });
 
 test("the first whole line of a range counts even when the line is dropped", () => {
@@ -200,7 +230,10 @@ test("the first whole line of a range counts even when the line is dropped", () 
 test("lines stop after the one that crosses the byte budget, and the range is marked as having more", () => {
   const lines = ['{"n":1}', '{"n":2}', '{"n":3}'].map((line) => `${line}\n`).join("");
   const result = elideRange(text(lines), { budget: 9 });
-  assert.deepEqual(decoded(result).map((line) => line.text), ['{"n":1}', '{"n":2}']);
+  assert.deepEqual(
+    decoded(result).map((line) => line.text),
+    ['{"n":1}', '{"n":2}'],
+  );
   assert.equal(result.next, 16);
   assert.equal(result.more, true);
 });
@@ -221,10 +254,19 @@ function assistantLine(id, requestId, usage) {
 test("a message repeated across lines is counted once, with the numbers of its first line", () => {
   const first = { input_tokens: 10, output_tokens: 1, cache_creation_input_tokens: 5, cache_read_input_tokens: 7 };
   const later = { input_tokens: 10, output_tokens: 99, cache_creation_input_tokens: 5, cache_read_input_tokens: 7 };
-  const data = assistantLine("msg_1", "req_1", first) + assistantLine("msg_1", "req_1", later) + assistantLine("msg_1", "req_1", later);
+  const data =
+    assistantLine("msg_1", "req_1", first) +
+    assistantLine("msg_1", "req_1", later) +
+    assistantLine("msg_1", "req_1", later);
   const result = scanUsage(text(data));
   assert.deepEqual(
-    [result.messages, result.input_tokens, result.output_tokens, result.cache_creation_input_tokens, result.cache_read_input_tokens],
+    [
+      result.messages,
+      result.input_tokens,
+      result.output_tokens,
+      result.cache_creation_input_tokens,
+      result.cache_read_input_tokens,
+    ],
     [1, 10, 1, 5, 7],
   );
   assert.equal(result.next, text(data).length);
@@ -239,7 +281,10 @@ test("the same message id under another request id is another message", () => {
 test("a scan resumed from a checkpoint with its recent keys counts what one scan counts", () => {
   const usage = (n) => ({ input_tokens: n, output_tokens: 1 });
   const data = text(
-    assistantLine("msg_1", "req_1", usage(1)) + assistantLine("msg_2", "req_2", usage(2)) + assistantLine("msg_2", "req_2", usage(2)) + assistantLine("msg_3", "req_3", usage(3)),
+    assistantLine("msg_1", "req_1", usage(1)) +
+      assistantLine("msg_2", "req_2", usage(2)) +
+      assistantLine("msg_2", "req_2", usage(2)) +
+      assistantLine("msg_3", "req_3", usage(3)),
   );
   const cut = data.indexOf("msg_2") + 30;
   const split = data.indexOf("\n", cut) + 1;
@@ -262,7 +307,8 @@ test("a line without its newline is not counted and the scan stops before it", (
 });
 
 test("lines without usage and lines that are not JSON add nothing", () => {
-  const data = '{"type":"user","message":{"role":"user","content":"hi"}}\nnot json at all "usage"\n{"message":{"id":"msg_9","usage":{"input_tokens":3}}\n';
+  const data =
+    '{"type":"user","message":{"role":"user","content":"hi"}}\nnot json at all "usage"\n{"message":{"id":"msg_9","usage":{"input_tokens":3}}\n';
   const result = scanUsage(text(data));
   assert.deepEqual([result.messages, result.input_tokens], [0, 0]);
   assert.equal(result.next, text(data).length);
@@ -310,7 +356,14 @@ function localExec(env = process.env) {
         const stdout = Buffer.concat(out);
         const stderr = Buffer.concat(err);
         if (code === 0) resolve({ stdout, stderr });
-        else reject(Object.assign(new Error(`${cmd} exited ${code}: ${stderr.toString().slice(0, 200)}`), { code, stdout, stderr }));
+        else
+          reject(
+            Object.assign(new Error(`${cmd} exited ${code}: ${stderr.toString().slice(0, 200)}`), {
+              code,
+              stdout,
+              stderr,
+            }),
+          );
       });
     });
 }
@@ -348,7 +401,8 @@ function reference(path, where, budget) {
   return { size, plain, ...elideRange(readBytes(path, from, to), { base: from, alignStart: start > 0, budget }) };
 }
 
-const shown = (lines) => lines.map((line) => ({ start: line.start, end: line.end, text: line.text.toString("latin1") }));
+const shown = (lines) =>
+  lines.map((line) => ({ start: line.start, end: line.end, text: line.text.toString("latin1") }));
 
 async function assertParity(arm, { root, wanted, budget = DEFAULT_BUDGET, seconds = 0, exec, put }) {
   const got = await arm.followRange({ exec, put, on: undefined, root, seconds, budget, wanted });
@@ -389,7 +443,11 @@ function fixtures() {
     return {
       dir,
       short: { root: short, files: shortManifest.files.map((file) => join(short, file.path)), manifest: shortManifest },
-      subagents: { root: subagents, files: subagentsManifest.files.map((file) => join(subagents, file.path)), manifest: subagentsManifest },
+      subagents: {
+        root: subagents,
+        files: subagentsManifest.files.map((file) => join(subagents, file.path)),
+        manifest: subagentsManifest,
+      },
       long: { root: long, files: [join(long, name)] },
     };
   })();
@@ -442,10 +500,22 @@ function defineParityTests(name, context) {
     const [path] = long.files;
     const size = statSync(path).size;
     await parity({ root: long.root, wanted: [{ path, where: "0" }], budget: 1 << 20 });
-    await parity({ root: long.root, wanted: [{ path, where: "tail:3000000" }, { path, where: `before:${size - 7000000}:2000000` }] });
+    await parity({
+      root: long.root,
+      wanted: [
+        { path, where: "tail:3000000" },
+        { path, where: `before:${size - 7000000}:2000000` },
+      ],
+    });
     const delivered = reference(path, "0", DEFAULT_BUDGET);
-    assert.ok(delivered.lines.some((line) => line.text.includes('{"image":{"line":')), "the range holds an image reference");
-    assert.ok(delivered.lines.some((line) => line.text.includes('{"elided":{"line":')), "the range holds an oversized reference");
+    assert.ok(
+      delivered.lines.some((line) => line.text.includes('{"image":{"line":')),
+      "the range holds an image reference",
+    );
+    assert.ok(
+      delivered.lines.some((line) => line.text.includes('{"elided":{"line":')),
+      "the range holds an oversized reference",
+    );
   });
 
   test(`${name}: a continuation after the budget stopped a file delivers the rest, so the pieces equal one pass`, async () => {
@@ -454,7 +524,14 @@ function defineParityTests(name, context) {
     const pieces = [];
     let from = 0;
     for (let pass = 0; pass < 100; pass += 1) {
-      const got = await context.arm.followRange({ exec: context.exec, put: context.put, root: long.root, seconds: 0, budget: 300000, wanted: [{ path, where: String(from) }] });
+      const got = await context.arm.followRange({
+        exec: context.exec,
+        put: context.put,
+        root: long.root,
+        seconds: 0,
+        budget: 300000,
+        wanted: [{ path, where: String(from) }],
+      });
       const file = got.files[0];
       if (!file) break;
       pieces.push(...shown(file.lines));
@@ -484,17 +561,30 @@ function defineFilterTests(name, context) {
 
   test(`${name}: a line written in two halves arrives once, whole, after its second half`, async () => {
     const first = `${JSON.stringify({ type: "user", uuid: "aaaa", message: { role: "user", content: "one" } })}\n`;
-    const second = JSON.stringify({ type: "assistant", uuid: "bbbb", message: { role: "assistant", content: [{ type: "text", text: "two" }] } });
+    const second = JSON.stringify({
+      type: "assistant",
+      uuid: "bbbb",
+      message: { role: "assistant", content: [{ type: "text", text: "two" }] },
+    });
     const { root, path } = transcriptWith(first);
     try {
-      const pending = context.arm.followRange({ exec: context.exec, put: context.put, root, seconds: 4, budget: DEFAULT_BUDGET, wanted: [{ path, where: String(text(first).length) }] });
+      const pending = context.arm.followRange({
+        exec: context.exec,
+        put: context.put,
+        root,
+        seconds: 4,
+        budget: DEFAULT_BUDGET,
+        wanted: [{ path, where: String(text(first).length) }],
+      });
       await sleep(500);
       appendFileSync(path, second.slice(0, 20));
       await sleep(700);
       appendFileSync(path, `${second.slice(20)}\n`);
       const got = await pending;
       const lines = shown(got.files[0].lines);
-      assert.deepEqual(lines, [{ start: text(first).length, end: text(first).length + text(second).length + 1, text: second }]);
+      assert.deepEqual(lines, [
+        { start: text(first).length, end: text(first).length + text(second).length + 1, text: second },
+      ]);
       assert.equal(got.files[0].next, text(first).length + text(second).length + 1);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -505,7 +595,14 @@ function defineFilterTests(name, context) {
     const { root, path } = transcriptWith('{"type":"user","uuid":"a"}\n');
     try {
       const started = Date.now();
-      const got = await context.arm.followRange({ exec: context.exec, put: context.put, root, seconds: 1, budget: DEFAULT_BUDGET, wanted: [{ path, where: "27" }] });
+      const got = await context.arm.followRange({
+        exec: context.exec,
+        put: context.put,
+        root,
+        seconds: 1,
+        budget: DEFAULT_BUDGET,
+        wanted: [{ path, where: "27" }],
+      });
       const elapsed = Date.now() - started;
       assert.deepEqual(got, { files: [], shrunk: [] });
       assert.ok(elapsed >= 900, `waited ${elapsed} ms`);
@@ -523,7 +620,14 @@ function defineFilterTests(name, context) {
     const { root, path } = transcriptWith(content);
     try {
       await parity({ root, wanted: [{ path, where: "0" }] });
-      const got = await context.arm.followRange({ exec: context.exec, put: context.put, root, seconds: 0, budget: DEFAULT_BUDGET, wanted: [{ path, where: "0" }] });
+      const got = await context.arm.followRange({
+        exec: context.exec,
+        put: context.put,
+        root,
+        seconds: 0,
+        budget: DEFAULT_BUDGET,
+        wanted: [{ path, where: "0" }],
+      });
       const [one, two] = got.files[0].lines.map((candidate) => JSON.parse(candidate.text.toString()));
       assert.equal(one.stdout.length, OVERSIZED_PART_BYTES);
       assert.equal(two.stdout.elided.bytes, OVERSIZED_PART_BYTES + 1);
@@ -534,16 +638,39 @@ function defineFilterTests(name, context) {
 
   test(`${name}: an image line becomes a reference with the exact byte range of its data`, async () => {
     const data = "iVBORw0KGgo".repeat(40);
-    const line = JSON.stringify({ type: "user", uuid: "u", message: { role: "user", content: [{ type: "text", text: "see" }, { type: "image", source: { type: "base64", media_type: "image/png", data } }] } });
+    const line = JSON.stringify({
+      type: "user",
+      uuid: "u",
+      message: {
+        role: "user",
+        content: [
+          { type: "text", text: "see" },
+          { type: "image", source: { type: "base64", media_type: "image/png", data } },
+        ],
+      },
+    });
     const lead = '{"type":"api-request"}\n';
     const { root, path } = transcriptWith(`${lead}${line}\n`);
     try {
-      const got = await context.arm.followRange({ exec: context.exec, put: context.put, root, seconds: 0, budget: DEFAULT_BUDGET, wanted: [{ path, where: "0" }] });
+      const got = await context.arm.followRange({
+        exec: context.exec,
+        put: context.put,
+        root,
+        seconds: 0,
+        budget: DEFAULT_BUDGET,
+        wanted: [{ path, where: "0" }],
+      });
       const delivered = got.files[0].lines;
       assert.equal(delivered.length, 1);
       const start = text(lead).length + text(line).indexOf(data);
       assert.deepEqual(JSON.parse(delivered[0].text.toString()).message.content[1], {
-        image: { line: text(lead).length, start, end: start + data.length, media_type: "image/png", bytes: Math.floor((data.length * 3) / 4) },
+        image: {
+          line: text(lead).length,
+          start,
+          end: start + data.length,
+          media_type: "image/png",
+          bytes: Math.floor((data.length * 3) / 4),
+        },
       });
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -561,7 +688,14 @@ function defineFilterTests(name, context) {
     const { root, path } = transcriptWith(`${lines.join("\n")}\n`);
     try {
       await parity({ root, wanted: [{ path, where: "0" }] });
-      const got = await context.arm.followRange({ exec: context.exec, put: context.put, root, seconds: 0, budget: DEFAULT_BUDGET, wanted: [{ path, where: "0" }] });
+      const got = await context.arm.followRange({
+        exec: context.exec,
+        put: context.put,
+        root,
+        seconds: 0,
+        budget: DEFAULT_BUDGET,
+        wanted: [{ path, where: "0" }],
+      });
       assert.equal(got.files[0].lines.length, 3);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -597,12 +731,26 @@ function defineUsageTests(name, context) {
       const root = path.startsWith(subagents.root) ? subagents.root : short.root;
       const bytes = readFileSync(path);
       const want = scanUsage(bytes);
-      const got = await context.arm.usageScan({ exec: context.exec, put: context.put, root, path, offset: 0, recent: [] });
+      const got = await context.arm.usageScan({
+        exec: context.exec,
+        put: context.put,
+        root,
+        path,
+        offset: 0,
+        recent: [],
+      });
       assert.deepEqual(got, want, `${path}: whole file`);
       const half = bytes.indexOf("\n", bytes.length >> 1) + 1;
       assert.equal(got.next, bytes.length);
       const cutHead = scanUsage(bytes.subarray(0, half));
-      const tail = await context.arm.usageScan({ exec: context.exec, put: context.put, root, path, offset: half, recent: cutHead.recent });
+      const tail = await context.arm.usageScan({
+        exec: context.exec,
+        put: context.put,
+        root,
+        path,
+        offset: half,
+        recent: cutHead.recent,
+      });
       const wantTail = scanUsage(bytes.subarray(half), { base: half, recent: cutHead.recent });
       assert.deepEqual(tail, wantTail, `${path}: resumed scan`);
       assert.equal(cutHead.messages + tail.messages, want.messages, `${path}: pieces add up to one scan`);
@@ -611,11 +759,21 @@ function defineUsageTests(name, context) {
 
   test(`${name}: the usage scan over repeated lines of one message counts it once`, async () => {
     const lines = [];
-    for (let repeat = 0; repeat < 3; repeat += 1) lines.push(assistantLine("msg_a", "req_a", { input_tokens: 5, output_tokens: repeat + 1, cache_read_input_tokens: 9 }));
+    for (let repeat = 0; repeat < 3; repeat += 1)
+      lines.push(
+        assistantLine("msg_a", "req_a", { input_tokens: 5, output_tokens: repeat + 1, cache_read_input_tokens: 9 }),
+      );
     lines.push(assistantLine("msg_b", "req_b", { input_tokens: 2, output_tokens: 2 }));
     const { root, path } = transcriptWith(`${lines.join("")}{"type":"user"}\n`);
     try {
-      const got = await context.arm.usageScan({ exec: context.exec, put: context.put, root, path, offset: 0, recent: [] });
+      const got = await context.arm.usageScan({
+        exec: context.exec,
+        put: context.put,
+        root,
+        path,
+        offset: 0,
+        recent: [],
+      });
       assert.deepEqual([got.messages, got.input_tokens, got.output_tokens, got.cache_read_input_tokens], [2, 7, 3, 9]);
       assert.deepEqual(got.recent, ["msg_a:req_a", "msg_b:req_b"]);
     } finally {
@@ -669,7 +827,8 @@ function defineRefusalTests(name, context) {
   test(`${name}: a session id holding a command substitution is refused and the command does not run`, () =>
     hostile(({ root, outside }) => join(root, "-work", `$(touch ${join(outside, "pwned")}).jsonl`)));
 
-  test(`${name}: a session id with a newline is refused`, () => hostile(({ root }) => join(root, "-work", `${SESSION}\n.jsonl`)));
+  test(`${name}: a session id with a newline is refused`, () =>
+    hostile(({ root }) => join(root, "-work", `${SESSION}\n.jsonl`)));
 
   test(`${name}: a path that leaves its root through .. is refused`, () =>
     hostile(({ root }) => `${root}/-work/${SESSION}.jsonl/../../../../etc/passwd`));
@@ -704,7 +863,11 @@ function defineRefusalTests(name, context) {
         [],
       ];
       for (const args of attempts) {
-        await assert.rejects(run(args, { timeout: 10 }), (error) => error.code === 2 && error.stdout.length === 0, `exit 2 for ${JSON.stringify(args)}`);
+        await assert.rejects(
+          run(args, { timeout: 10 }),
+          (error) => error.code === 2 && error.stdout.length === 0,
+          `exit 2 for ${JSON.stringify(args)}`,
+        );
       }
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -714,7 +877,14 @@ function defineRefusalTests(name, context) {
   test(`${name}: a file shorter than the offset asked is reported as shrunk`, async () => {
     const { root, path } = transcriptWith('{"type":"user"}\n');
     try {
-      const got = await context.arm.followRange({ exec: context.exec, put: context.put, root, seconds: 0, budget: DEFAULT_BUDGET, wanted: [{ path, where: "500" }] });
+      const got = await context.arm.followRange({
+        exec: context.exec,
+        put: context.put,
+        root,
+        seconds: 0,
+        budget: DEFAULT_BUDGET,
+        wanted: [{ path, where: "500" }],
+      });
       assert.deepEqual(got, { files: [], shrunk: [{ index: 0, size: 16 }] });
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -726,7 +896,20 @@ function defineRefusalTests(name, context) {
 function defineReaderTests(name, context) {
   const newReader = (root, files, extra = {}) => {
     const stats = { parseMs: 0, execs: 0, bytes: 0, execBusyMs: 0 };
-    return { stats, reader: context.arm.createReader({ exec: context.exec, put: context.put, files, root, interval: 50, stats, seconds: 2, backoffMs: 10, ...extra }) };
+    return {
+      stats,
+      reader: context.arm.createReader({
+        exec: context.exec,
+        put: context.put,
+        files,
+        root,
+        interval: 50,
+        stats,
+        seconds: 2,
+        backoffMs: 10,
+        ...extra,
+      }),
+    };
   };
 
   test(`${name}: a reader opens on the latest turns, follows appended lines once each, and pages back`, async () => {
@@ -741,9 +924,12 @@ function defineReaderTests(name, context) {
       assert.deepEqual(turnIds(opened), turnIds(want));
       const arrived = [];
       const collecting = (async () => {
-        for (let turns = await reader.follow(); turns.length > 0; turns = await reader.follow()) arrived.push(...turnIds(turns));
+        for (let turns = await reader.follow(); turns.length > 0; turns = await reader.follow())
+          arrived.push(...turnIds(turns));
       })();
-      const written = (await appendLines({ dir: copy, manifest, seconds: 1, rate: 6, seed: 9 })).map((write) => write.id);
+      const written = (await appendLines({ dir: copy, manifest, seconds: 1, rate: 6, seed: 9 })).map(
+        (write) => write.id,
+      );
       for (let waited = 0; waited < 60 && arrived.length < written.length; waited += 1) await sleep(100);
       reader.close();
       await collecting;
@@ -800,12 +986,24 @@ function defineReaderTests(name, context) {
     const flaky = (cmd, args, options) => {
       if (args.includes("follow") && failures > 0) {
         failures -= 1;
-        return Promise.reject(Object.assign(new Error("transport lost"), { code: 255, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) }));
+        return Promise.reject(
+          Object.assign(new Error("transport lost"), { code: 255, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) }),
+        );
       }
       return context.exec(cmd, args, options);
     };
     const stats = { parseMs: 0, execs: 0, bytes: 0, execBusyMs: 0 };
-    const reader = context.arm.createReader({ exec: flaky, put: context.put, files: [path], root, interval: 50, stats, seconds: 1, backoffMs: 10, retries: 2 });
+    const reader = context.arm.createReader({
+      exec: flaky,
+      put: context.put,
+      files: [path],
+      root,
+      interval: 50,
+      stats,
+      seconds: 1,
+      backoffMs: 10,
+      retries: 2,
+    });
     try {
       await reader.open();
       failures = 2;
@@ -842,7 +1040,6 @@ function defineArmTests(name, load) {
   defineReaderTests(name, context);
 }
 
-
 defineArmTests("sh/awk arm", () => import("./arms/sh-follow.mjs"));
 defineArmTests("rust arm", () => import("./arms/rust-follow.mjs"));
 
@@ -868,10 +1065,20 @@ defineArmTests("rust arm, 20 ms look step", rustArmWithTick(20, "createReaderTic
 
 /** The median milliseconds from appending a line to the reader returning its turn, over eight lines a little apart. */
 async function medianDelivery(createReader, exec) {
-  const line = (id) => `${JSON.stringify({ type: "assistant", uuid: id, message: { role: "assistant", content: [] } })}\n`;
+  const line = (id) =>
+    `${JSON.stringify({ type: "assistant", uuid: id, message: { role: "assistant", content: [] } })}\n`;
   const { root, path } = transcriptWith(line("first"));
   const stats = { parseMs: 0, execs: 0, bytes: 0, execBusyMs: 0 };
-  const reader = createReader({ exec, put: localPut, files: [path], root, interval: 50, stats, seconds: 5, backoffMs: 10 });
+  const reader = createReader({
+    exec,
+    put: localPut,
+    files: [path],
+    root,
+    interval: 50,
+    stats,
+    seconds: 5,
+    backoffMs: 10,
+  });
   const written = new Map();
   const delays = [];
   try {
@@ -907,7 +1114,10 @@ test("rust arm, 20 ms look step: a line appended while the reader waits is deliv
     const fast = await medianDelivery(arm.createReaderTick20, exec);
     const plain = await medianDelivery(arm.createReader, exec);
     assert.ok(fast < 80, `the 20 ms variant's median delay was ${fast.toFixed(0)} ms`);
-    assert.ok(fast < plain, `the 20 ms variant (${fast.toFixed(0)} ms) is faster than the 200 ms one (${plain.toFixed(0)} ms)`);
+    assert.ok(
+      fast < plain,
+      `the 20 ms variant (${fast.toFixed(0)} ms) is faster than the 200 ms one (${plain.toFixed(0)} ms)`,
+    );
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -930,7 +1140,9 @@ test("rust arm, 20 ms look step: a line appended while the reader waits is deliv
 // | server lost             | integration | the serve process is killed during a follow              | follow rejects                               |
 // | timings                 | integration | a local reader after its first records                   | the first-connection figures, tunnel "none"  |
 
-const NO_BINARY = existsSync(join(ARTIFACTS, "reader-helper")) ? false : `the helper binary is not built in ${ARTIFACTS} (sh test/perf/run.sh build)`;
+const NO_BINARY = existsSync(join(ARTIFACTS, "reader-helper"))
+  ? false
+  : `the helper binary is not built in ${ARTIFACTS} (sh test/perf/run.sh build)`;
 
 /** A stand-in for `hc run --bg`: starts the command as a child process of this test and stops it by signal. */
 function processTerminals(home) {
@@ -960,7 +1172,11 @@ function processTerminals(home) {
 /** The ready files of every server started with this home. */
 function readyFiles(home) {
   const folder = join(home, ".cache", "herdr-workspaces", "reader-helper", "serve");
-  return existsSync(folder) ? readdirSync(folder).filter((name) => name.endsWith(".ready")).map((name) => join(folder, name)) : [];
+  return existsSync(folder)
+    ? readdirSync(folder)
+        .filter((name) => name.endsWith(".ready"))
+        .map((name) => join(folder, name))
+    : [];
 }
 
 /** The arm, a transport on this machine that records what it was asked to run, and the stand-in terminals. */
@@ -975,8 +1191,18 @@ async function pushRig() {
   };
   const terminals = processTerminals(home);
   const stats = { parseMs: 0, execs: 0, bytes: 0, execBusyMs: 0 };
-  const reader = (root, files, extra = {}) => arm.createReader({ exec, put: localPut, files, root, interval: 50, stats, terminals, backoffMs: 10, ...extra });
-  return { arm, home, exec, commands, terminals, stats, reader, cleanup: () => rmSync(home, { recursive: true, force: true }) };
+  const reader = (root, files, extra = {}) =>
+    arm.createReader({ exec, put: localPut, files, root, interval: 50, stats, terminals, backoffMs: 10, ...extra });
+  return {
+    arm,
+    home,
+    exec,
+    commands,
+    terminals,
+    stats,
+    reader,
+    cleanup: () => rmSync(home, { recursive: true, force: true }),
+  };
 }
 
 /** What a server writes to a client that sends `first`, until the server closes or says nothing for `quietMs`. */
@@ -1013,7 +1239,9 @@ function talkTo(port, first, { quietMs = 700, limitMs = 60_000, during } = {}) {
 /** The turns the reference derives from the bytes `path` gained after `from`, as a reader would return them. */
 function referenceTurns(path, from) {
   const { lines } = elideRange(readBytes(path, from, statSync(path).size), { base: from, budget: Infinity });
-  return lines.length === 0 ? [] : turnsFromLines(path, Buffer.concat(lines.flatMap((line) => [line.text, Buffer.from("\n")])));
+  return lines.length === 0
+    ? []
+    : turnsFromLines(path, Buffer.concat(lines.flatMap((line) => [line.text, Buffer.from("\n")])));
 }
 
 /**
@@ -1052,181 +1280,282 @@ function assertRecordsMatchReference(bytes, paths, offsets) {
   });
 }
 
-test("push arm: the records the server pushes for the short, sub-agents and long scenarios equal the reference's", { skip: NO_BINARY }, async () => {
-  const rig = await pushRig();
-  const { short, subagents, long } = await fixtures();
-  try {
-    for (const { root, files, budget } of [
-      { root: short.root, files: short.files, budget: DEFAULT_BUDGET },
-      { root: subagents.root, files: subagents.files, budget: DEFAULT_BUDGET },
-      { root: long.root, files: long.files, budget: 1 << 20 },
-    ]) {
-      const server = await rig.arm.startServer({ exec: rig.exec, put: localPut, root, budget, wanted: files.map((path) => ({ path, offset: 0 })), terminals: rig.terminals });
-      const { bytes } = await talkTo(server.port, `${server.token}\n`);
-      await server.stop();
-      assertRecordsMatchReference(bytes, files, files.map(() => 0));
+test(
+  "push arm: the records the server pushes for the short, sub-agents and long scenarios equal the reference's",
+  { skip: NO_BINARY },
+  async () => {
+    const rig = await pushRig();
+    const { short, subagents, long } = await fixtures();
+    try {
+      for (const { root, files, budget } of [
+        { root: short.root, files: short.files, budget: DEFAULT_BUDGET },
+        { root: subagents.root, files: subagents.files, budget: DEFAULT_BUDGET },
+        { root: long.root, files: long.files, budget: 1 << 20 },
+      ]) {
+        const server = await rig.arm.startServer({
+          exec: rig.exec,
+          put: localPut,
+          root,
+          budget,
+          wanted: files.map((path) => ({ path, offset: 0 })),
+          terminals: rig.terminals,
+        });
+        const { bytes } = await talkTo(server.port, `${server.token}\n`);
+        await server.stop();
+        assertRecordsMatchReference(
+          bytes,
+          files,
+          files.map(() => 0),
+        );
+      }
+    } finally {
+      rig.cleanup();
     }
-  } finally {
-    rig.cleanup();
-  }
-});
+  },
+);
 
-test("push arm: lines appended to the eleven sub-agent files after the server started are pushed as the reference gives them", { skip: NO_BINARY }, async () => {
-  const rig = await pushRig();
-  const { dir } = await fixtures();
-  const copy = join(dir, "push-subagents-range");
-  const manifest = await writeScenario({ scenario: "subagents", agent: "claude", seed: 8, dir: copy });
-  const files = manifest.files.map((file) => join(copy, file.path));
-  const before = files.map((path) => statSync(path).size);
-  try {
-    const server = await rig.arm.startServer({ exec: rig.exec, put: localPut, root: copy, budget: DEFAULT_BUDGET, wanted: files.map((path, index) => ({ path, offset: before[index] })), terminals: rig.terminals });
-    const { bytes } = await talkTo(server.port, `${server.token}\n`, { during: () => void appendLines({ dir: copy, manifest, seconds: 1, rate: 12, seed: 5 }) });
-    await server.stop();
-    assert.ok(files.every((path, index) => statSync(path).size > before[index]), "every file grew");
-    assertRecordsMatchReference(bytes, files, before);
-  } finally {
-    rig.cleanup();
-  }
-});
-
-test("push arm: a reader opens on the latest turns and returns each appended turn once, in order, equal to the reference's", { skip: NO_BINARY }, async () => {
-  const rig = await pushRig();
-  const { dir } = await fixtures();
-  const copy = join(dir, "push-short");
-  const manifest = await writeScenario({ scenario: "short", agent: "claude", seed: 4, dir: copy });
-  const path = join(copy, manifest.files[0].path);
-  const reader = rig.reader(copy, [path]);
-  try {
-    assert.deepEqual((await reader.open()).map((turn) => turn.id), turnsFromLines(path, readFileSync(path)).map((turn) => turn.id));
-    const before = statSync(path).size;
-    const { got, writes } = await arrivals(reader, appendLines({ dir: copy, manifest, seconds: 1, rate: 6, seed: 9 }));
-    assert.deepEqual(got, referenceTurns(path, before));
-    assert.deepEqual(got.map((turn) => turn.id), writes.map((write) => write.id));
-    assert.deepEqual(await reader.page(path), [], "the window already starts at the file's first line");
-  } finally {
-    await reader.close();
-    rig.cleanup();
-  }
-});
-
-test("push arm: a reader of the eleven sub-agent files returns, for each file, the turns the reference derives from what it gained", { skip: NO_BINARY }, async () => {
-  const rig = await pushRig();
-  const { dir } = await fixtures();
-  const copy = join(dir, "push-subagents");
-  const manifest = await writeScenario({ scenario: "subagents", agent: "claude", seed: 6, dir: copy });
-  const files = manifest.files.map((file) => join(copy, file.path));
-  const reader = rig.reader(copy, files);
-  try {
-    await reader.open();
+test(
+  "push arm: lines appended to the eleven sub-agent files after the server started are pushed as the reference gives them",
+  { skip: NO_BINARY },
+  async () => {
+    const rig = await pushRig();
+    const { dir } = await fixtures();
+    const copy = join(dir, "push-subagents-range");
+    const manifest = await writeScenario({ scenario: "subagents", agent: "claude", seed: 8, dir: copy });
+    const files = manifest.files.map((file) => join(copy, file.path));
     const before = files.map((path) => statSync(path).size);
-    const { got, writes } = await arrivals(reader, appendLines({ dir: copy, manifest, seconds: 1, rate: 8, seed: 11 }));
-    assert.equal(writes.length > files.length, true);
-    files.forEach((path, index) => {
-      assert.deepEqual(got.filter((turn) => turn.file === path), referenceTurns(path, before[index]), path);
-    });
-  } finally {
-    await reader.close();
-    rig.cleanup();
-  }
-});
+    try {
+      const server = await rig.arm.startServer({
+        exec: rig.exec,
+        put: localPut,
+        root: copy,
+        budget: DEFAULT_BUDGET,
+        wanted: files.map((path, index) => ({ path, offset: before[index] })),
+        terminals: rig.terminals,
+      });
+      const { bytes } = await talkTo(server.port, `${server.token}\n`, {
+        during: () => void appendLines({ dir: copy, manifest, seconds: 1, rate: 12, seed: 5 }),
+      });
+      await server.stop();
+      assert.ok(
+        files.every((path, index) => statSync(path).size > before[index]),
+        "every file grew",
+      );
+      assertRecordsMatchReference(bytes, files, before);
+    } finally {
+      rig.cleanup();
+    }
+  },
+);
 
-test("push arm: appended lines of the long transcript's kinds (an image, an oversized string, bookkeeping) arrive as the reference gives them", { skip: NO_BINARY }, async () => {
-  const rig = await pushRig();
-  const { dir, long } = await fixtures();
-  const whole = readFileSync(long.files[0]);
-  const root = join(dir, "push-long");
-  const path = join(root, "-work", `${SESSION}.jsonl`);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, whole.subarray(0, whole.lastIndexOf("\n") + 1));
-  const reader = rig.reader(root, [path]);
-  try {
-    await reader.open();
-    const before = statSync(path).size;
-    const crafted = [
-      { type: "user", uuid: "p-image", message: { role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: "QUJDRA==".repeat(30) } }] } },
-      { type: "api-request", uuid: "p-bookkeeping", note: "dropped" },
-      { type: "assistant", uuid: "p-oversized", message: { role: "assistant", content: [{ type: "text", text: "x".repeat(OVERSIZED_PART_BYTES + 1) }] } },
-      { type: "assistant", uuid: "p-plain", message: { role: "assistant", content: [{ type: "text", text: "kept" }] } },
-    ];
-    const writing = (async () => {
-      await sleep(300);
-      for (const line of crafted) appendFileSync(path, `${JSON.stringify(line)}\n`);
-      return crafted.filter((line) => line.type !== "api-request").map((line) => ({ id: line.uuid }));
-    })();
-    const { got } = await arrivals(reader, writing);
-    assert.deepEqual(got, referenceTurns(path, before));
-    assert.deepEqual(got.map((turn) => turn.id), ["p-image", "p-oversized", "p-plain"]);
-  } finally {
-    await reader.close();
-    rig.cleanup();
-  }
-});
+test(
+  "push arm: a reader opens on the latest turns and returns each appended turn once, in order, equal to the reference's",
+  { skip: NO_BINARY },
+  async () => {
+    const rig = await pushRig();
+    const { dir } = await fixtures();
+    const copy = join(dir, "push-short");
+    const manifest = await writeScenario({ scenario: "short", agent: "claude", seed: 4, dir: copy });
+    const path = join(copy, manifest.files[0].path);
+    const reader = rig.reader(copy, [path]);
+    try {
+      assert.deepEqual(
+        (await reader.open()).map((turn) => turn.id),
+        turnsFromLines(path, readFileSync(path)).map((turn) => turn.id),
+      );
+      const before = statSync(path).size;
+      const { got, writes } = await arrivals(
+        reader,
+        appendLines({ dir: copy, manifest, seconds: 1, rate: 6, seed: 9 }),
+      );
+      assert.deepEqual(got, referenceTurns(path, before));
+      assert.deepEqual(
+        got.map((turn) => turn.id),
+        writes.map((write) => write.id),
+      );
+      assert.deepEqual(await reader.page(path), [], "the window already starts at the file's first line");
+    } finally {
+      await reader.close();
+      rig.cleanup();
+    }
+  },
+);
 
-test("push arm: a client that sends another token gets no byte, and the right token still gets the records", { skip: NO_BINARY }, async () => {
-  const rig = await pushRig();
-  const { root, path } = transcriptWith('{"type":"user","uuid":"a"}\n');
-  try {
-    const server = await rig.arm.startServer({ exec: rig.exec, put: localPut, root, budget: DEFAULT_BUDGET, wanted: [{ path, offset: 0 }], terminals: rig.terminals });
-    const other = `${server.token.slice(0, -1)}${server.token.endsWith("0") ? "1" : "0"}`;
-    const wrong = await talkTo(server.port, `${other}\n`);
-    assert.deepEqual([wrong.bytes.length, wrong.closed], [0, true]);
-    const right = await talkTo(server.port, `${server.token}\n`);
-    assert.match(right.bytes.toString("utf8"), /^L\t0\t0\t/);
-    await server.stop();
-  } finally {
-    rig.cleanup();
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+test(
+  "push arm: a reader of the eleven sub-agent files returns, for each file, the turns the reference derives from what it gained",
+  { skip: NO_BINARY },
+  async () => {
+    const rig = await pushRig();
+    const { dir } = await fixtures();
+    const copy = join(dir, "push-subagents");
+    const manifest = await writeScenario({ scenario: "subagents", agent: "claude", seed: 6, dir: copy });
+    const files = manifest.files.map((file) => join(copy, file.path));
+    const reader = rig.reader(copy, files);
+    try {
+      await reader.open();
+      const before = files.map((path) => statSync(path).size);
+      const { got, writes } = await arrivals(
+        reader,
+        appendLines({ dir: copy, manifest, seconds: 1, rate: 8, seed: 11 }),
+      );
+      assert.equal(writes.length > files.length, true);
+      files.forEach((path, index) => {
+        assert.deepEqual(
+          got.filter((turn) => turn.file === path),
+          referenceTurns(path, before[index]),
+          path,
+        );
+      });
+    } finally {
+      await reader.close();
+      rig.cleanup();
+    }
+  },
+);
 
-test("push arm: closing a reader ends its pending follow and leaves no serve process, no ready file and no terminal", { skip: NO_BINARY }, async () => {
-  const rig = await pushRig();
-  const { root, path } = transcriptWith('{"type":"user","uuid":"a","message":{"role":"user","content":"x"}}\n');
-  const reader = rig.reader(root, [path]);
-  try {
-    await reader.open();
-    const pending = reader.follow();
-    await sleep(700);
-    assert.equal(rig.terminals.started.length, 1, "one server started");
-    const [{ child }] = rig.terminals.started;
-    assert.equal(child.exitCode === null && child.signalCode === null, true, "the server is running");
-    assert.equal(readyFiles(rig.home).length, 1);
-    const closing = reader.close();
-    assert.deepEqual(await pending, []);
-    await closing;
-    assert.equal(await rig.terminals.isListed({ pid: child.pid }), false, "the server's terminal is gone");
-    assert.deepEqual(readyFiles(rig.home), [], "the server removed its ready file");
-    await reader.close();
-    assert.deepEqual(await reader.follow(), [], "a closed reader has nothing more");
-  } finally {
-    await reader.close();
-    rig.cleanup();
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+test(
+  "push arm: appended lines of the long transcript's kinds (an image, an oversized string, bookkeeping) arrive as the reference gives them",
+  { skip: NO_BINARY },
+  async () => {
+    const rig = await pushRig();
+    const { dir, long } = await fixtures();
+    const whole = readFileSync(long.files[0]);
+    const root = join(dir, "push-long");
+    const path = join(root, "-work", `${SESSION}.jsonl`);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, whole.subarray(0, whole.lastIndexOf("\n") + 1));
+    const reader = rig.reader(root, [path]);
+    try {
+      await reader.open();
+      const before = statSync(path).size;
+      const crafted = [
+        {
+          type: "user",
+          uuid: "p-image",
+          message: {
+            role: "user",
+            content: [
+              { type: "image", source: { type: "base64", media_type: "image/png", data: "QUJDRA==".repeat(30) } },
+            ],
+          },
+        },
+        { type: "api-request", uuid: "p-bookkeeping", note: "dropped" },
+        {
+          type: "assistant",
+          uuid: "p-oversized",
+          message: { role: "assistant", content: [{ type: "text", text: "x".repeat(OVERSIZED_PART_BYTES + 1) }] },
+        },
+        {
+          type: "assistant",
+          uuid: "p-plain",
+          message: { role: "assistant", content: [{ type: "text", text: "kept" }] },
+        },
+      ];
+      const writing = (async () => {
+        await sleep(300);
+        for (const line of crafted) appendFileSync(path, `${JSON.stringify(line)}\n`);
+        return crafted.filter((line) => line.type !== "api-request").map((line) => ({ id: line.uuid }));
+      })();
+      const { got } = await arrivals(reader, writing);
+      assert.deepEqual(got, referenceTurns(path, before));
+      assert.deepEqual(
+        got.map((turn) => turn.id),
+        ["p-image", "p-oversized", "p-plain"],
+      );
+    } finally {
+      await reader.close();
+      rig.cleanup();
+    }
+  },
+);
 
-test("push arm: the token appears in no argument of the server's command, of any exec, or in the server's command line", { skip: NO_BINARY }, async () => {
-  const rig = await pushRig();
-  const { root, path } = transcriptWith('{"type":"user","uuid":"a","message":{"role":"user","content":"x"}}\n');
-  const reader = rig.reader(root, [path]);
-  try {
-    await reader.open();
-    const pending = reader.follow();
-    await sleep(700);
-    const [ready] = readyFiles(rig.home);
-    const [port, token] = readFileSync(ready, "utf8").trim().split(" ");
-    assert.equal(Number(port) > 0 && token.length === 64, true, "the ready file holds a port and a token");
-    const [{ child, argv }] = rig.terminals.started;
-    const everywhere = [...rig.commands.flat(), ...argv, readFileSync(`/proc/${child.pid}/cmdline`, "latin1")];
-    assert.equal(everywhere.some((text) => text.includes(token)), false);
-    await reader.close();
-    await pending;
-  } finally {
-    await reader.close();
-    rig.cleanup();
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+test(
+  "push arm: a client that sends another token gets no byte, and the right token still gets the records",
+  { skip: NO_BINARY },
+  async () => {
+    const rig = await pushRig();
+    const { root, path } = transcriptWith('{"type":"user","uuid":"a"}\n');
+    try {
+      const server = await rig.arm.startServer({
+        exec: rig.exec,
+        put: localPut,
+        root,
+        budget: DEFAULT_BUDGET,
+        wanted: [{ path, offset: 0 }],
+        terminals: rig.terminals,
+      });
+      const other = `${server.token.slice(0, -1)}${server.token.endsWith("0") ? "1" : "0"}`;
+      const wrong = await talkTo(server.port, `${other}\n`);
+      assert.deepEqual([wrong.bytes.length, wrong.closed], [0, true]);
+      const right = await talkTo(server.port, `${server.token}\n`);
+      assert.match(right.bytes.toString("utf8"), /^L\t0\t0\t/);
+      await server.stop();
+    } finally {
+      rig.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "push arm: closing a reader ends its pending follow and leaves no serve process, no ready file and no terminal",
+  { skip: NO_BINARY },
+  async () => {
+    const rig = await pushRig();
+    const { root, path } = transcriptWith('{"type":"user","uuid":"a","message":{"role":"user","content":"x"}}\n');
+    const reader = rig.reader(root, [path]);
+    try {
+      await reader.open();
+      const pending = reader.follow();
+      await sleep(700);
+      assert.equal(rig.terminals.started.length, 1, "one server started");
+      const [{ child }] = rig.terminals.started;
+      assert.equal(child.exitCode === null && child.signalCode === null, true, "the server is running");
+      assert.equal(readyFiles(rig.home).length, 1);
+      const closing = reader.close();
+      assert.deepEqual(await pending, []);
+      await closing;
+      assert.equal(await rig.terminals.isListed({ pid: child.pid }), false, "the server's terminal is gone");
+      assert.deepEqual(readyFiles(rig.home), [], "the server removed its ready file");
+      await reader.close();
+      assert.deepEqual(await reader.follow(), [], "a closed reader has nothing more");
+    } finally {
+      await reader.close();
+      rig.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "push arm: the token appears in no argument of the server's command, of any exec, or in the server's command line",
+  { skip: NO_BINARY },
+  async () => {
+    const rig = await pushRig();
+    const { root, path } = transcriptWith('{"type":"user","uuid":"a","message":{"role":"user","content":"x"}}\n');
+    const reader = rig.reader(root, [path]);
+    try {
+      await reader.open();
+      const pending = reader.follow();
+      await sleep(700);
+      const [ready] = readyFiles(rig.home);
+      const [port, token] = readFileSync(ready, "utf8").trim().split(" ");
+      assert.equal(Number(port) > 0 && token.length === 64, true, "the ready file holds a port and a token");
+      const [{ child, argv }] = rig.terminals.started;
+      const everywhere = [...rig.commands.flat(), ...argv, readFileSync(`/proc/${child.pid}/cmdline`, "latin1")];
+      assert.equal(
+        everywhere.some((text) => text.includes(token)),
+        false,
+      );
+      await reader.close();
+      await pending;
+    } finally {
+      await reader.close();
+      rig.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
 
 test("push arm: a follow rejects when the server dies, instead of waiting for ever", { skip: NO_BINARY }, async () => {
   const rig = await pushRig();
@@ -1246,83 +1575,99 @@ test("push arm: a follow rejects when the server dies, instead of waiting for ev
   }
 });
 
-test("push arm: a local reader reports how long the server took to come up and to connect, and that no tunnel was used", { skip: NO_BINARY }, async () => {
-  const rig = await pushRig();
-  const { root, path } = transcriptWith('{"type":"user","uuid":"a","message":{"role":"user","content":"x"}}\n');
-  const reader = rig.reader(root, [path]);
-  try {
-    await reader.open();
-    const collecting = reader.follow();
-    await sleep(500);
-    appendFileSync(path, '{"type":"assistant","uuid":"b","message":{"role":"assistant","content":[]}}\n');
-    assert.deepEqual((await collecting).map((turn) => turn.id), ["b"]);
-    await reader.close();
-    const timings = reader.timings();
-    assert.equal(timings.tunnel, "none");
-    for (const key of ["serveToReadyMs", "connectMs", "tokenToFirstRecordMs", "startToFirstByteMs"]) {
-      assert.equal(Number.isFinite(timings[key]) && timings[key] >= 0, true, `${key}: ${timings[key]}`);
+test(
+  "push arm: a local reader reports how long the server took to come up and to connect, and that no tunnel was used",
+  { skip: NO_BINARY },
+  async () => {
+    const rig = await pushRig();
+    const { root, path } = transcriptWith('{"type":"user","uuid":"a","message":{"role":"user","content":"x"}}\n');
+    const reader = rig.reader(root, [path]);
+    try {
+      await reader.open();
+      const collecting = reader.follow();
+      await sleep(500);
+      appendFileSync(path, '{"type":"assistant","uuid":"b","message":{"role":"assistant","content":[]}}\n');
+      assert.deepEqual(
+        (await collecting).map((turn) => turn.id),
+        ["b"],
+      );
+      await reader.close();
+      const timings = reader.timings();
+      assert.equal(timings.tunnel, "none");
+      for (const key of ["serveToReadyMs", "connectMs", "tokenToFirstRecordMs", "startToFirstByteMs"]) {
+        assert.equal(Number.isFinite(timings[key]) && timings[key] >= 0, true, `${key}: ${timings[key]}`);
+      }
+      assert.equal(timings.serveToReadyMs <= timings.startToFirstByteMs, true);
+      assert.equal(timings.stopped, true);
+    } finally {
+      await reader.close();
+      rig.cleanup();
+      rmSync(root, { recursive: true, force: true });
     }
-    assert.equal(timings.serveToReadyMs <= timings.startToFirstByteMs, true);
-    assert.equal(timings.stopped, true);
-  } finally {
-    await reader.close();
-    rig.cleanup();
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+  },
+);
 
-test("push arm: a file that shrinks while followed is opened again as the follow arms open it, and what is appended after arrives once", { skip: NO_BINARY }, async () => {
-  const rig = await pushRig();
-  const entry = (id, text) => `${JSON.stringify({ type: "user", uuid: id, message: { role: "user", content: text } })}\n`;
-  const { root, path } = transcriptWith(entry("a", "x".repeat(200)) + entry("b", "y".repeat(200)));
-  const reader = rig.reader(root, [path]);
-  try {
-    await reader.open();
-    const shrunk = reader.follow();
-    await sleep(500);
-    writeFileSync(path, entry("c", "z"));
-    const ids = async (pending) => (await pending).map((turn) => turn.id);
-    assert.deepEqual(await ids(shrunk), ["c"], "the shrunk file's latest turns");
-    const appended = reader.follow();
-    await sleep(500);
-    appendFileSync(path, entry("d", "w"));
-    assert.deepEqual(await ids(appended), ["d"], "the line appended after arrives once");
-    assert.equal(rig.terminals.started.length, 2, "the server was started again from the new cursors");
-    assert.equal(readyFiles(rig.home).length, 1, "only the new server's ready file is left");
-  } finally {
-    await reader.close();
-    assert.deepEqual(readyFiles(rig.home), []);
-    rig.cleanup();
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+test(
+  "push arm: a file that shrinks while followed is opened again as the follow arms open it, and what is appended after arrives once",
+  { skip: NO_BINARY },
+  async () => {
+    const rig = await pushRig();
+    const entry = (id, text) =>
+      `${JSON.stringify({ type: "user", uuid: id, message: { role: "user", content: text } })}\n`;
+    const { root, path } = transcriptWith(entry("a", "x".repeat(200)) + entry("b", "y".repeat(200)));
+    const reader = rig.reader(root, [path]);
+    try {
+      await reader.open();
+      const shrunk = reader.follow();
+      await sleep(500);
+      writeFileSync(path, entry("c", "z"));
+      const ids = async (pending) => (await pending).map((turn) => turn.id);
+      assert.deepEqual(await ids(shrunk), ["c"], "the shrunk file's latest turns");
+      const appended = reader.follow();
+      await sleep(500);
+      appendFileSync(path, entry("d", "w"));
+      assert.deepEqual(await ids(appended), ["d"], "the line appended after arrives once");
+      assert.equal(rig.terminals.started.length, 2, "the server was started again from the new cursors");
+      assert.equal(readyFiles(rig.home).length, 1, "only the new server's ready file is left");
+    } finally {
+      await reader.close();
+      assert.deepEqual(readyFiles(rig.home), []);
+      rig.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
 
-test("push arm: a reader whose run fails is closed first, so its server, ready file and terminal are gone", { skip: NO_BINARY }, async () => {
-  const { closingAfter } = await import("./measure.mjs");
-  const rig = await pushRig();
-  const { root, path } = transcriptWith('{"type":"user","uuid":"a","message":{"role":"user","content":"x"}}\n');
-  const reader = rig.reader(root, [path]);
-  try {
-    await reader.open();
-    reader.follow().catch(() => {});
-    await sleep(700);
-    const [{ child }] = rig.terminals.started;
-    assert.equal(child.exitCode === null && child.signalCode === null, true, "the server runs while the run goes on");
-    await assert.rejects(
-      closingAfter(reader, async () => {
-        throw new Error("the run failed");
-      }),
-      /the run failed/,
-    );
-    assert.equal(await rig.terminals.isListed({ pid: child.pid }), false, "the terminal is gone");
-    assert.deepEqual(readyFiles(rig.home), [], "no ready file is left");
-    assert.equal(reader.timings().stopped, true);
-  } finally {
-    await reader.close();
-    rig.cleanup();
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+test(
+  "push arm: a reader whose run fails is closed first, so its server, ready file and terminal are gone",
+  { skip: NO_BINARY },
+  async () => {
+    const { closingAfter } = await import("./measure.mjs");
+    const rig = await pushRig();
+    const { root, path } = transcriptWith('{"type":"user","uuid":"a","message":{"role":"user","content":"x"}}\n');
+    const reader = rig.reader(root, [path]);
+    try {
+      await reader.open();
+      reader.follow().catch(() => {});
+      await sleep(700);
+      const [{ child }] = rig.terminals.started;
+      assert.equal(child.exitCode === null && child.signalCode === null, true, "the server runs while the run goes on");
+      await assert.rejects(
+        closingAfter(reader, async () => {
+          throw new Error("the run failed");
+        }),
+        /the run failed/,
+      );
+      assert.equal(await rig.terminals.isListed({ pid: child.pid }), false, "the terminal is gone");
+      assert.deepEqual(readyFiles(rig.home), [], "no ready file is left");
+      assert.equal(reader.timings().stopped, true);
+    } finally {
+      await reader.close();
+      rig.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
 
 test("a run's action is followed by closing the reader, whatever it returns", async () => {
   const { closingAfter } = await import("./measure.mjs");
@@ -1331,7 +1676,6 @@ test("a run's action is followed by closing the reader, whatever it returns", as
   assert.equal(await closingAfter(reader, async () => "answer"), "answer");
   assert.equal(closed, 1);
 });
-
 
 // What only the Rust arm does: it sends its binary to the machine, and it binds a process and reads image bytes.
 //
@@ -1368,18 +1712,29 @@ test("rust arm: the binary is sent when the machine lacks it or holds another, c
     const [installed] = sends;
     const info = arm.helperInfo();
     assert.ok(installed.startsWith(`${home}/.cache/`), installed);
-    assert.ok(installed.includes(info.version) && installed.includes(info.sha256.slice(0, 16)), `the path names the version and the hash: ${installed}`);
+    assert.ok(
+      installed.includes(info.version) && installed.includes(info.sha256.slice(0, 16)),
+      `the path names the version and the hash: ${installed}`,
+    );
     assert.equal(statSync(installed).mode & 0o111, 0o111, "executable");
     assert.deepEqual(readFileSync(installed), readFileSync(join(ARTIFACTS, "reader-helper")));
     const later = await arm.createRunner({ exec, put, on: undefined });
     execs = 0;
     assert.equal(await answers(later), true);
-    assert.equal(execs, 1, "the first call of a runner on a machine that holds the binary is one exec, hash check included");
+    assert.equal(
+      execs,
+      1,
+      "the first call of a runner on a machine that holds the binary is one exec, hash check included",
+    );
     assert.equal(await answers(later), true);
     assert.equal(execs, 2, "later calls are one exec each");
     assert.equal(sends.length, 1, "not sent again");
     writeFileSync(installed, "damaged");
-    assert.equal(await answers(await arm.createRunner({ exec, put, on: undefined })), true, "the call that found the damage answers");
+    assert.equal(
+      await answers(await arm.createRunner({ exec, put, on: undefined })),
+      true,
+      "the call that found the damage answers",
+    );
     assert.equal(sends.length, 2, "sent again when the hash differs");
     assert.deepEqual(readFileSync(installed), readFileSync(join(ARTIFACTS, "reader-helper")));
     rmSync(installed);
@@ -1427,11 +1782,17 @@ test("rust arm: a process binds to its session id only while its session file ma
     const start = stat.slice(stat.lastIndexOf(") ") + 2).split(" ")[19];
     mkdirSync(join(config, "sessions"), { recursive: true });
     const write = (procStart) =>
-      writeFileSync(join(config, "sessions", `${child.pid}.json`), JSON.stringify({ pid: child.pid, sessionId: SESSION, procStart }));
+      writeFileSync(
+        join(config, "sessions", `${child.pid}.json`),
+        JSON.stringify({ pid: child.pid, sessionId: SESSION, procStart }),
+      );
     write(start);
     assert.equal(await arm.bindSession({ exec, put: localPut, on: undefined, pid: child.pid, root: config }), SESSION);
     write(String(Number(start) + 1));
-    assert.equal(await arm.bindSession({ exec, put: localPut, on: undefined, pid: child.pid, root: config }), undefined);
+    assert.equal(
+      await arm.bindSession({ exec, put: localPut, on: undefined, pid: child.pid, root: config }),
+      undefined,
+    );
   } finally {
     child.kill();
     rmSync(home, { recursive: true, force: true });
@@ -1465,7 +1826,10 @@ test("rust arm: an image range longer than one chunk comes back whole, in chunks
 // | wrong token           | e2e   | a connection with another token (through the tunnel on ssh)  | zero bytes                                           |
 // | after close           | e2e   | `hc ls`, the process lists of both machines                  | no terminal, no serve process, no ssh tunnel         |
 
-const NO_DOCKER = spawnSync("docker", ["image", "inspect", "herdr-perf"], { stdio: "ignore" }).status === 0 ? false : "Docker or the image herdr-perf is not available (docker build -t herdr-perf test/perf)";
+const NO_DOCKER =
+  spawnSync("docker", ["image", "inspect", "herdr-perf"], { stdio: "ignore" }).status === 0
+    ? false
+    : "Docker or the image herdr-perf is not available (docker build -t herdr-perf test/perf)";
 const REPO = new URL("../..", import.meta.url).pathname;
 
 /** The script a container runs for one machine; it prints one JSON line. The machine comes in the environment. */
@@ -1547,21 +1911,78 @@ function docker(...args) {
 
 /** The reading container and the one reached over SSH, as run.sh makes them, without the added latency. */
 async function startContainers(tag) {
-  const names = { network: `herdr-perf-push-${tag}-net`, local: `herdr-perf-push-${tag}-local`, remote: `herdr-perf-push-${tag}-remote` };
+  const names = {
+    network: `herdr-perf-push-${tag}-net`,
+    local: `herdr-perf-push-${tag}-local`,
+    remote: `herdr-perf-push-${tag}-remote`,
+  };
   const data = scratch("perf-push-data-");
   docker("network", "create", names.network);
-  docker("run", "-d", "--name", names.remote, "--network", names.network, "-v", `${data}:/perf/data`, "-v", `${REPO}:/perf/repo:ro`, "herdr-perf", "sh", "-c", "ssh-keygen -A >/dev/null && exec /usr/sbin/sshd -D -e");
-  docker("run", "-d", "--name", names.local, "--network", names.network, "-v", `${data}:/perf/data`, "-v", `${REPO}:/perf/repo:ro`, "-v", `${ARTIFACTS}:/perf/artifacts:ro`, "herdr-perf", "sleep", "infinity");
-  const key = docker("exec", names.local, "sh", "-c", `ssh-keygen -q -t ed25519 -N '' -f /root/.ssh/id_ed25519 && printf 'Host ${names.remote}\\n  User root\\n  StrictHostKeyChecking accept-new\\n  BatchMode yes\\n' > /root/.ssh/config && cat /root/.ssh/id_ed25519.pub`);
-  execFileSync("docker", ["exec", "-i", names.remote, "sh", "-c", "cat >> /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys"], { input: key });
+  docker(
+    "run",
+    "-d",
+    "--name",
+    names.remote,
+    "--network",
+    names.network,
+    "-v",
+    `${data}:/perf/data`,
+    "-v",
+    `${REPO}:/perf/repo:ro`,
+    "herdr-perf",
+    "sh",
+    "-c",
+    "ssh-keygen -A >/dev/null && exec /usr/sbin/sshd -D -e",
+  );
+  docker(
+    "run",
+    "-d",
+    "--name",
+    names.local,
+    "--network",
+    names.network,
+    "-v",
+    `${data}:/perf/data`,
+    "-v",
+    `${REPO}:/perf/repo:ro`,
+    "-v",
+    `${ARTIFACTS}:/perf/artifacts:ro`,
+    "herdr-perf",
+    "sleep",
+    "infinity",
+  );
+  const key = docker(
+    "exec",
+    names.local,
+    "sh",
+    "-c",
+    `ssh-keygen -q -t ed25519 -N '' -f /root/.ssh/id_ed25519 && printf 'Host ${names.remote}\\n  User root\\n  StrictHostKeyChecking accept-new\\n  BatchMode yes\\n' > /root/.ssh/config && cat /root/.ssh/id_ed25519.pub`,
+  );
+  execFileSync(
+    "docker",
+    [
+      "exec",
+      "-i",
+      names.remote,
+      "sh",
+      "-c",
+      "cat >> /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys",
+    ],
+    { input: key },
+  );
   for (let tries = 0; ; tries += 1) {
-    if (spawnSync("docker", ["exec", names.local, "ssh", names.remote, "true"], { stdio: "ignore" }).status === 0) break;
+    if (spawnSync("docker", ["exec", names.local, "ssh", names.remote, "true"], { stdio: "ignore" }).status === 0)
+      break;
     assert.ok(tries < 30, "sshd never answered");
     await sleep(1000);
   }
   docker("exec", names.local, "hc", "machine", "add", names.remote, "--name", "remote");
   for (let tries = 0; ; tries += 1) {
-    if (spawnSync("docker", ["exec", names.local, "hc", "exec", "--on", "remote", "--", "true"], { stdio: "ignore" }).status === 0) break;
+    if (
+      spawnSync("docker", ["exec", names.local, "hc", "exec", "--on", "remote", "--", "true"], { stdio: "ignore" })
+        .status === 0
+    )
+      break;
     assert.ok(tries < 30, "hc never reached the remote container");
     await sleep(1000);
   }
@@ -1574,22 +1995,45 @@ async function startContainers(tag) {
   return { names, stop };
 }
 
-test("push arm: through hc and ssh in containers, a reader's turns equal the reference's and closing leaves no terminal, server or tunnel", { skip: NO_DOCKER || NO_BINARY, timeout: 400_000 }, async () => {
-  const containers = await startContainers(String(process.pid));
-  try {
-    for (const machine of ["local", "remote"]) {
-      const result = spawnSync("docker", ["exec", "-e", `MACHINE=${machine}`, "-e", "PERF_ARTIFACTS=/perf/artifacts", containers.names.local, "node", "--input-type=module", "-e", CONTAINER_SCRIPT], { encoding: "utf8", timeout: 200_000 });
-      assert.equal(result.status, 0, `${machine}: ${result.stderr.slice(0, 600)}`);
-      const report = JSON.parse(result.stdout.trim().split("\n").at(-1));
-      assert.equal(report.equal, true, `${machine}: ${report.arrived} of ${report.wanted} turns, equal to the reference's`);
-      assert.equal(report.wrongTokenBytes, 0, `${machine}: a wrong token gets no byte`);
-      assert.equal(report.terminals, 0, `${machine}: hc ls lists no terminal after close`);
-      assert.equal(report.serveProcessesWhereItRan, 0, `${machine}: no serve process is left`);
-      assert.equal(report.tunnelProcesses, 0, `${machine}: no ssh tunnel is left`);
-      assert.equal(report.tunnelFolders, 0, `${machine}: no tunnel socket folder is left`);
-      assert.equal(report.timings.tunnel, machine === "remote" ? "up" : "none");
+test(
+  "push arm: through hc and ssh in containers, a reader's turns equal the reference's and closing leaves no terminal, server or tunnel",
+  { skip: NO_DOCKER || NO_BINARY, timeout: 400_000 },
+  async () => {
+    const containers = await startContainers(String(process.pid));
+    try {
+      for (const machine of ["local", "remote"]) {
+        const result = spawnSync(
+          "docker",
+          [
+            "exec",
+            "-e",
+            `MACHINE=${machine}`,
+            "-e",
+            "PERF_ARTIFACTS=/perf/artifacts",
+            containers.names.local,
+            "node",
+            "--input-type=module",
+            "-e",
+            CONTAINER_SCRIPT,
+          ],
+          { encoding: "utf8", timeout: 200_000 },
+        );
+        assert.equal(result.status, 0, `${machine}: ${result.stderr.slice(0, 600)}`);
+        const report = JSON.parse(result.stdout.trim().split("\n").at(-1));
+        assert.equal(
+          report.equal,
+          true,
+          `${machine}: ${report.arrived} of ${report.wanted} turns, equal to the reference's`,
+        );
+        assert.equal(report.wrongTokenBytes, 0, `${machine}: a wrong token gets no byte`);
+        assert.equal(report.terminals, 0, `${machine}: hc ls lists no terminal after close`);
+        assert.equal(report.serveProcessesWhereItRan, 0, `${machine}: no serve process is left`);
+        assert.equal(report.tunnelProcesses, 0, `${machine}: no ssh tunnel is left`);
+        assert.equal(report.tunnelFolders, 0, `${machine}: no tunnel socket folder is left`);
+        assert.equal(report.timings.tunnel, machine === "remote" ? "up" : "none");
+      }
+    } finally {
+      containers.stop();
     }
-  } finally {
-    containers.stop();
-  }
-});
+  },
+);

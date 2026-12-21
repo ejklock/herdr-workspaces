@@ -6,7 +6,16 @@
 // the branch that ends at the latest user or assistant line. Claude Code writes one assistant line per content block of
 // a message, all with the message's id, and the result of a tool call as a user line of its own.
 import type { FollowLine } from "../../follow/records.ts";
-import type { ConversationSource, NoticeItem, PersonItem, TextPart, ToolCallItem, ToolResult, Turn, TurnItem } from "../../port/conversation.ts";
+import type {
+  ConversationSource,
+  NoticeItem,
+  PersonItem,
+  TextPart,
+  ToolCallItem,
+  ToolResult,
+  Turn,
+  TurnItem,
+} from "../../port/conversation.ts";
 import { addBlock, addValue, imageReferenceOf, reviveInput, textItem, type Content } from "../content-parts.ts";
 import { isFields, isName, isWhole, nameOrNull, timeOf, type Fields } from "../record-fields.ts";
 import { recordOf, toolViewOf, type CallRecord } from "./tool-views.ts";
@@ -24,7 +33,13 @@ export type ConversationOptions = {
 };
 
 /** How a sub-agent that runs in the background ended, as the notification Claude Code hands the parent says. */
-type Notified = { callId: string; failed: boolean; toolUses: number | null; durationMs: number | null; summary: string | null };
+type Notified = {
+  callId: string;
+  failed: boolean;
+  toolUses: number | null;
+  durationMs: number | null;
+  summary: string | null;
+};
 
 /** The result of a tool call, as one line of the transcript carries it, with the record Claude Code wrote beside it. */
 type ResultOf = { callId: string; result: ToolResult; record: CallRecord | undefined };
@@ -120,7 +135,8 @@ function readContent(content: unknown): Content {
 }
 
 /** The blocks of a message's content; a plain string is one text block. */
-const blocksOf = (content: unknown): unknown[] => (typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? content : []);
+const blocksOf = (content: unknown): unknown[] =>
+  typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? content : [];
 
 function callItem(id: string, block: Fields): ToolCallItem[] {
   if (!isName(block.id) || !isName(block.name)) return [];
@@ -138,7 +154,8 @@ function agentItem(id: string, block: unknown): TurnItem[] {
 }
 
 /** The blocks of an assistant line as items, in block order. */
-const agentItems = (uuid: string, blocks: readonly unknown[]): TurnItem[] => blocks.flatMap((block, index) => agentItem(`${uuid}:${index}`, block));
+const agentItems = (uuid: string, blocks: readonly unknown[]): TurnItem[] =>
+  blocks.flatMap((block, index) => agentItem(`${uuid}:${index}`, block));
 
 /**
  * The results of the tool calls a user line answers. The line's `toolUseResult` is Claude Code's record of the one call
@@ -146,9 +163,12 @@ const agentItems = (uuid: string, blocks: readonly unknown[]): TurnItem[] => blo
  * more leaves each call's view to its input. Only the parsed fields are kept, never the record itself.
  */
 function resultsOf(blocks: readonly unknown[], recorded: unknown): ResultOf[] {
-  const answers = blocks.filter((block): block is Fields & { tool_use_id: string } => isFields(block) && block.type === "tool_result" && isName(block.tool_use_id));
+  const answers = blocks.filter(
+    (block): block is Fields & { tool_use_id: string } =>
+      isFields(block) && block.type === "tool_result" && isName(block.tool_use_id),
+  );
   const record = answers.length === 1 ? recordOf(reviveInput(recorded)) : undefined;
-  return answers.map(block => {
+  return answers.map((block) => {
     const { body, images } = readContent(block.content);
     return { callId: block.tool_use_id, result: { body, isError: block.is_error === true, images }, record };
   });
@@ -171,7 +191,8 @@ function commandOf(text: string): string | undefined {
 }
 
 /** The trimmed text of a body that is one run of text; undefined for any other body. */
-const plainText = (body: readonly TextPart[]): string | undefined => (body.length === 1 && body[0]?.kind === "text" ? body[0].text.trim() : undefined);
+const plainText = (body: readonly TextPart[]): string | undefined =>
+  body.length === 1 && body[0]?.kind === "text" ? body[0].text.trim() : undefined;
 
 /** What the person's text shows as: itself, the command it types, or undefined when it is for the model and not the person. */
 function shownText(body: TextPart[], only: string | undefined): TextPart[] | undefined {
@@ -185,9 +206,10 @@ function shownText(body: TextPart[], only: string | undefined): TextPart[] | und
 
 /** The person's message or the notice an interrupt leaves, from the line's own blocks; nothing for text that is not the person's. */
 function personItems(uuid: string, blocks: readonly unknown[]): TurnItem[] {
-  const { body, images } = readBlocks(blocks.filter(block => !isFields(block) || block.type !== "tool_result"));
+  const { body, images } = readBlocks(blocks.filter((block) => !isFields(block) || block.type !== "tool_result"));
   const only = plainText(body);
-  if (only?.startsWith(INTERRUPT_MARKER)) return [{ kind: "notice", id: uuid, reason: "interrupted", text: only } satisfies NoticeItem];
+  if (only?.startsWith(INTERRUPT_MARKER))
+    return [{ kind: "notice", id: uuid, reason: "interrupted", text: only } satisfies NoticeItem];
   const shown = shownText(body, only);
   if (shown === undefined || (shown.length === 0 && images.length === 0)) return [];
   return [{ kind: "person", id: uuid, body: shown, images } satisfies PersonItem];
@@ -210,13 +232,25 @@ function notifiedBy(blocks: readonly unknown[]): Notified[] {
   const status = /<status>([a-z_]{1,32})<\/status>/.exec(only)?.[1];
   if (callId === undefined || status === undefined) return [];
   const summary = /<result>([\s\S]*?)<\/result>/.exec(only)?.[1]?.trim();
-  return [{ callId, failed: status !== "completed", toolUses: taggedNumber(only, "tool_uses"), durationMs: taggedNumber(only, "duration_ms"), summary: summary === undefined || summary === "" ? null : summary }];
+  return [
+    {
+      callId,
+      failed: status !== "completed",
+      toolUses: taggedNumber(only, "tool_uses"),
+      durationMs: taggedNumber(only, "duration_ms"),
+      summary: summary === undefined || summary === "" ? null : summary,
+    },
+  ];
 }
 
 /** What a user line adds: the person's message (or a notice), the results of tool calls and the background sub-agents it says ended. */
 function readUser(line: Fields, uuid: string): Added {
   const blocks = blocksOf(messageOf(line).content);
-  return { items: writtenForThePerson(line) ? personItems(uuid, blocks) : [], results: resultsOf(blocks, line.toolUseResult), notified: notifiedBy(blocks) };
+  return {
+    items: writtenForThePerson(line) ? personItems(uuid, blocks) : [],
+    results: resultsOf(blocks, line.toolUseResult),
+    notified: notifiedBy(blocks),
+  };
 }
 
 /**
@@ -227,7 +261,8 @@ function readUser(line: Fields, uuid: string): Added {
  */
 function readAttachment(line: Fields, uuid: string): Added {
   const { attachment } = line;
-  if (!isFields(attachment) || attachment.type !== "queued_command" || attachment.commandMode !== "prompt") return NOTHING;
+  if (!isFields(attachment) || attachment.type !== "queued_command" || attachment.commandMode !== "prompt")
+    return NOTHING;
   if (!writtenForThePerson(attachment)) return NOTHING;
   return { items: personItems(uuid, blocksOf(attachment.prompt)), results: [], notified: [] };
 }
@@ -238,7 +273,8 @@ function compactionNotice(line: Fields, uuid: string): TurnItem[] {
 }
 
 function preservedMessages(value: unknown): Compaction["messages"] {
-  if (!isFields(value) || !isName(value.anchorUuid) || !Array.isArray(value.uuids) || !value.uuids.every(isName)) return null;
+  if (!isFields(value) || !isName(value.anchorUuid) || !Array.isArray(value.uuids) || !value.uuids.every(isName))
+    return null;
   return { anchor: value.anchorUuid, uuids: value.uuids };
 }
 
@@ -251,11 +287,15 @@ function preservedSegment(value: unknown): Compaction["segment"] {
 function compactionOf(line: Fields): Compaction | null {
   if (line.type !== "system" || line.subtype !== "compact_boundary") return null;
   const metadata = isFields(line.compactMetadata) ? line.compactMetadata : {};
-  return { messages: preservedMessages(metadata.preservedMessages), segment: preservedSegment(metadata.preservedSegment) };
+  return {
+    messages: preservedMessages(metadata.preservedMessages),
+    segment: preservedSegment(metadata.preservedSegment),
+  };
 }
 
 /** The lines a system line says the agent took back (a refusal that a fallback model answered). */
-const retractedBy = (line: Fields): string[] => (line.type === "system" && Array.isArray(line.retractedMessageUuids) ? line.retractedMessageUuids.filter(isName) : []);
+const retractedBy = (line: Fields): string[] =>
+  line.type === "system" && Array.isArray(line.retractedMessageUuids) ? line.retractedMessageUuids.filter(isName) : [];
 
 type Added = { items: readonly TurnItem[]; results: readonly ResultOf[]; notified: readonly Notified[] };
 const NOTHING: Added = { items: [], results: [], notified: [] };
@@ -264,14 +304,17 @@ const NOTHING: Added = { items: [], results: [], notified: [] };
  * Whether a line belongs to the conversation shown, and not to a teammate's or, in a session's transcript, to a
  * sub-agent's. In a sub-agent's own transcript, `subAgent`, its lines are the conversation.
  */
-const isMain = (line: Fields, subAgent: boolean): boolean => (subAgent || line.isSidechain !== true) && !isName(line.teamName);
+const isMain = (line: Fields, subAgent: boolean): boolean =>
+  (subAgent || line.isSidechain !== true) && !isName(line.teamName);
 
 const messageOf = (line: Fields): Fields => (isFields(line.message) ? line.message : {});
 
 const CHAIN_TYPES: readonly unknown[] = ["user", "assistant", "system", "attachment"];
 
 /** Whether the history above a boundary may end at a line of the conversation: a message, a system line or an attachment, but not a fork briefing. */
-const isEligible = (line: Fields): boolean => CHAIN_TYPES.includes(line.type) && !(line.type === "attachment" && isFields(line.attachment) && line.attachment.type === "fork_briefing");
+const isEligible = (line: Fields): boolean =>
+  CHAIN_TYPES.includes(line.type) &&
+  !(line.type === "attachment" && isFields(line.attachment) && line.attachment.type === "fork_briefing");
 
 /** What a line of the conversation adds to it. */
 function addedBy(line: Fields, uuid: string): Added {
@@ -283,7 +326,9 @@ function addedBy(line: Fields, uuid: string): Added {
     case "attachment":
       return readAttachment(line, uuid);
     case "system":
-      return line.subtype === "compact_boundary" ? { items: compactionNotice(line, uuid), results: [], notified: [] } : NOTHING;
+      return line.subtype === "compact_boundary"
+        ? { items: compactionNotice(line, uuid), results: [], notified: [] }
+        : NOTHING;
     default:
       return NOTHING;
   }
@@ -316,19 +361,35 @@ function readNode(line: Fields, start: number, subAgent: boolean): Node | undefi
 }
 
 /** What a line of the conversation shown adds to it; a line of another conversation adds nothing. */
-function ownFields(line: Fields, uuid: string, main: boolean): Pick<Node, "eligible" | "retracted" | "compaction"> & Added {
+function ownFields(
+  line: Fields,
+  uuid: string,
+  main: boolean,
+): Pick<Node, "eligible" | "retracted" | "compaction"> & Added {
   if (!main) return { eligible: false, retracted: [], compaction: null, ...NOTHING };
-  return { eligible: isEligible(line), retracted: retractedBy(line), compaction: compactionOf(line), ...addedBy(line, uuid) };
+  return {
+    eligible: isEligible(line),
+    retracted: retractedBy(line),
+    compaction: compactionOf(line),
+    ...addedBy(line, uuid),
+  };
 }
 
 type Reparent = (child: string, parent: string) => void;
 
 /** The lines that continue `parent`, other than `except`, as they stand now. */
-const otherChildren = (children: ReadonlyMap<string, ReadonlySet<string>>, parent: string, except: readonly string[]): string[] =>
-  [...(children.get(parent) ?? [])].filter(child => !except.includes(child));
+const otherChildren = (
+  children: ReadonlyMap<string, ReadonlySet<string>>,
+  parent: string,
+  except: readonly string[],
+): string[] => [...(children.get(parent) ?? [])].filter((child) => !except.includes(child));
 
 /** Chains the preserved messages one under the next, the first under the summary; what hung under the summary hangs under the last. */
-function relinkMessages(messages: NonNullable<Compaction["messages"]>, children: ReadonlyMap<string, ReadonlySet<string>>, reparent: Reparent): void {
+function relinkMessages(
+  messages: NonNullable<Compaction["messages"]>,
+  children: ReadonlyMap<string, ReadonlySet<string>>,
+  reparent: Reparent,
+): void {
   let previous = messages.anchor;
   for (const uuid of messages.uuids) {
     reparent(uuid, previous);
@@ -338,16 +399,31 @@ function relinkMessages(messages: NonNullable<Compaction["messages"]>, children:
 }
 
 /** Hangs the head of the preserved run under the summary; what hung under the summary hangs under the run's tail. */
-function relinkSegment(segment: NonNullable<Compaction["segment"]>, children: ReadonlyMap<string, ReadonlySet<string>>, reparent: Reparent): void {
+function relinkSegment(
+  segment: NonNullable<Compaction["segment"]>,
+  children: ReadonlyMap<string, ReadonlySet<string>>,
+  reparent: Reparent,
+): void {
   reparent(segment.head, segment.anchor);
-  for (const child of otherChildren(children, segment.anchor, [segment.head, segment.tail])) reparent(child, segment.tail);
+  for (const child of otherChildren(children, segment.anchor, [segment.head, segment.tail]))
+    reparent(child, segment.tail);
 }
 
 /** Hangs the lines a compaction preserved under its summary, so the chain after the compaction runs through them. */
-function relinkPreserved(compaction: Compaction, nodes: ReadonlyMap<string, Node>, children: ReadonlyMap<string, ReadonlySet<string>>, reparent: Reparent): void {
+function relinkPreserved(
+  compaction: Compaction,
+  nodes: ReadonlyMap<string, Node>,
+  children: ReadonlyMap<string, ReadonlySet<string>>,
+  reparent: Reparent,
+): void {
   const { messages, segment } = compaction;
-  const held = (...uuids: readonly string[]): boolean => uuids.every(uuid => nodes.has(uuid));
-  if (messages !== null && messages.uuids.length > 0 && !messages.uuids.includes(messages.anchor) && held(messages.anchor, ...messages.uuids)) {
+  const held = (...uuids: readonly string[]): boolean => uuids.every((uuid) => nodes.has(uuid));
+  if (
+    messages !== null &&
+    messages.uuids.length > 0 &&
+    !messages.uuids.includes(messages.anchor) &&
+    held(messages.anchor, ...messages.uuids)
+  ) {
     relinkMessages(messages, children, reparent);
   } else if (segment !== null && segment.head !== segment.anchor && held(segment.head, segment.anchor, segment.tail)) {
     relinkSegment(segment, children, reparent);
@@ -365,7 +441,8 @@ function relinkedParents(nodes: ReadonlyMap<string, Node>, boundaries: readonly 
     children.set(parent, (children.get(parent) ?? new Set<string>()).add(child));
   };
   for (const node of nodes.values()) if (node.parent !== null) reparent(node.uuid, node.parent);
-  for (const boundary of boundaries) if (boundary.compaction !== null) relinkPreserved(boundary.compaction, nodes, children, reparent);
+  for (const boundary of boundaries)
+    if (boundary.compaction !== null) relinkPreserved(boundary.compaction, nodes, children, reparent);
   return parents;
 }
 
@@ -394,7 +471,7 @@ class Branch {
   /** Walks one run of lines; answers where the history above a boundary at its top continues, if it does. */
   private walkSegment(start: Node, written: boolean): { start: Node; written: true } | undefined {
     const walked = new Set<string>();
-    for (let current: Node | undefined = start; current !== undefined && !walked.has(current.uuid); ) {
+    for (let current: Node | undefined = start; current !== undefined && !walked.has(current.uuid);) {
       walked.add(current.uuid);
       this.selected.set(current.uuid, current);
       const parent = written ? current.parent : (this.parents.get(current.uuid) ?? null);
@@ -434,7 +511,12 @@ class Branch {
   private newestUnshownBefore(boundary: Node): Node | undefined {
     const claimed = new Set<string>();
     for (const candidate of this.leaves()) {
-      if (candidate.start < boundary.start && !this.selected.has(candidate.uuid) && this.firstMessage(candidate, claimed) !== undefined) return candidate;
+      if (
+        candidate.start < boundary.start &&
+        !this.selected.has(candidate.uuid) &&
+        this.firstMessage(candidate, claimed) !== undefined
+      )
+        return candidate;
     }
     return undefined;
   }
@@ -442,9 +524,9 @@ class Branch {
   /** The lines of the conversation that no other line of it continues, newest first. */
   private leaves(): Node[] {
     if (this.terminals === undefined) {
-      const eligible = [...this.nodes.values()].filter(node => node.eligible);
-      const continued = new Set(eligible.flatMap(node => this.parents.get(node.uuid) ?? []));
-      this.terminals = eligible.filter(node => !continued.has(node.uuid)).sort((a, b) => b.start - a.start);
+      const eligible = [...this.nodes.values()].filter((node) => node.eligible);
+      const continued = new Set(eligible.flatMap((node) => this.parents.get(node.uuid) ?? []));
+      this.terminals = eligible.filter((node) => !continued.has(node.uuid)).sort((a, b) => b.start - a.start);
     }
     return this.terminals;
   }
@@ -454,7 +536,13 @@ class Branch {
     const walked: string[] = [];
     const visited = new Set<string>();
     let found: Node | undefined;
-    for (let current: Node | undefined = start; current !== undefined && !claimed.has(current.uuid) && !this.selected.has(current.uuid) && !visited.has(current.uuid); ) {
+    for (
+      let current: Node | undefined = start;
+      current !== undefined &&
+      !claimed.has(current.uuid) &&
+      !this.selected.has(current.uuid) &&
+      !visited.has(current.uuid);
+    ) {
       visited.add(current.uuid);
       if (current.ends) {
         found = current;
@@ -472,11 +560,15 @@ class Branch {
 /** The last preserved line written before the boundary: of the preserved messages, else the head of the preserved run. */
 function preservedBefore(compaction: Compaction | null, before: (uuid: string) => Node | undefined): Node | undefined {
   if (compaction === null) return undefined;
-  const lastMessage = [...(compaction.messages?.uuids ?? [])].reverse().map(before).find(node => node !== undefined);
+  const lastMessage = [...(compaction.messages?.uuids ?? [])]
+    .reverse()
+    .map(before)
+    .find((node) => node !== undefined);
   return lastMessage ?? (compaction.segment === null ? undefined : before(compaction.segment.head));
 }
 
-const blockKeyOf = (node: Node): string | undefined => (node.messageId !== null && node.blockIndex !== null ? `${node.messageId}:${node.blockIndex}` : undefined);
+const blockKeyOf = (node: Node): string | undefined =>
+  node.messageId !== null && node.blockIndex !== null ? `${node.messageId}:${node.blockIndex}` : undefined;
 
 /** One line per block of a message: the one the branch walked through, else the newest. `nodes` are in the order they were written. */
 function withoutDuplicateBlocks(nodes: readonly Node[], walked: ReadonlyMap<string, Node>): Node[] {
@@ -484,9 +576,10 @@ function withoutDuplicateBlocks(nodes: readonly Node[], walked: ReadonlyMap<stri
   for (const node of nodes) {
     const key = blockKeyOf(node);
     const earlier = key === undefined ? undefined : kept.get(key);
-    if (key !== undefined && (earlier === undefined || walked.has(node.uuid) || !walked.has(earlier.uuid))) kept.set(key, node);
+    if (key !== undefined && (earlier === undefined || walked.has(node.uuid) || !walked.has(earlier.uuid)))
+      kept.set(key, node);
   }
-  return nodes.filter(node => {
+  return nodes.filter((node) => {
     const key = blockKeyOf(node);
     return key === undefined || kept.get(key) === node;
   });
@@ -498,7 +591,13 @@ type Outcomes = { results: ReadonlyMap<string, ResultOf>; notified: ReadonlyMap<
 /** A sub-agent that ran on in the background, ended as its notification says; any other view as it is. */
 function notifiedView(view: ToolCallItem["view"], notified: Notified | undefined): ToolCallItem["view"] {
   if (view.kind !== "agent" || view.state !== "running" || notified === undefined) return view;
-  return { ...view, state: notified.failed ? "failed" : "done", toolUses: notified.toolUses, durationMs: notified.durationMs, summary: notified.summary };
+  return {
+    ...view,
+    state: notified.failed ? "failed" : "done",
+    toolUses: notified.toolUses,
+    durationMs: notified.durationMs,
+    summary: notified.summary,
+  };
 }
 
 /** A call with its result, and its view read anew from the result and Claude Code's record of it. */
@@ -526,7 +625,7 @@ function place(drafts: Draft[], node: Node, item: TurnItem, outcomes: Outcomes):
 function touch(open: Draft, node: Node): void {
   if (node.at !== null) open.endedAt = node.at;
   if (node.isAssistant) open.ended = node.stopReason === "end_turn";
-  if (node.items.some(item => item.kind === "notice" && item.reason === "interrupted")) open.ended = true;
+  if (node.items.some((item) => item.kind === "notice" && item.reason === "interrupted")) open.ended = true;
 }
 
 /** Adds a node to the list kept under a key, making the list the first time. */
@@ -563,7 +662,7 @@ export class ClaudeCodeConversation implements ConversationSource {
    *   transcript is a sub-agent's own.
    */
   constructor(options: ConversationOptions = {}) {
-    this.parse = options.parse ?? (text => JSON.parse(text));
+    this.parse = options.parse ?? ((text) => JSON.parse(text));
     this.subAgent = options.subAgent === true;
   }
 
@@ -618,7 +717,15 @@ export class ClaudeCodeConversation implements ConversationSource {
 
   /** Whether a line that arrives after the ones held changes what they draw. A line nothing draws and nothing continues does not. */
   private changesDrawing(node: Node): boolean {
-    return node.items.length > 0 || node.results.length > 0 || node.notified.length > 0 || node.ends || node.compaction !== null || node.retracted.length > 0 || this.named.has(node.uuid);
+    return (
+      node.items.length > 0 ||
+      node.results.length > 0 ||
+      node.notified.length > 0 ||
+      node.ends ||
+      node.compaction !== null ||
+      node.retracted.length > 0 ||
+      this.named.has(node.uuid)
+    );
   }
 
   private read(line: FollowLine): Node | undefined {
@@ -658,9 +765,12 @@ export class ClaudeCodeConversation implements ConversationSource {
     if (this.latest !== undefined) branch.walk(this.latest);
     const walked = new Map(branch.selected);
     for (const node of this.belongingTo(branch.selected)) branch.selected.set(node.uuid, node);
-    const ordered = withoutDuplicateBlocks([...branch.selected.values()].sort((a, b) => a.start - b.start), walked);
-    const retracted = new Set(ordered.flatMap(node => node.retracted));
-    return ordered.filter(node => !retracted.has(node.uuid));
+    const ordered = withoutDuplicateBlocks(
+      [...branch.selected.values()].sort((a, b) => a.start - b.start),
+      walked,
+    );
+    const retracted = new Set(ordered.flatMap((node) => node.retracted));
+    return ordered.filter((node) => !retracted.has(node.uuid));
   }
 
   /**
@@ -669,12 +779,22 @@ export class ClaudeCodeConversation implements ConversationSource {
    * own line, and only the last of them is on the chain).
    */
   private belongingTo(selected: ReadonlyMap<string, Node>): Node[] {
-    const siblings = [...selected.values()].flatMap(node => this.byMessage.get(node.messageId ?? "") ?? []).filter(node => !selected.has(node.uuid));
+    const siblings = [...selected.values()]
+      .flatMap((node) => this.byMessage.get(node.messageId ?? "") ?? [])
+      .filter((node) => !selected.has(node.uuid));
     const members = [...selected.values(), ...siblings];
-    const answered = new Set(members.flatMap(node => node.results.map(({ callId }) => callId)));
-    const unanswered = members.flatMap(node => node.items.flatMap(item => (item.kind === "tool-call" && !answered.has(item.callId) ? [item.callId] : [])));
-    const answers = unanswered.flatMap(callId => this.answering.get(callId)?.filter(node => !selected.has(node.uuid)).slice(-1) ?? []);
-    return [...new Map([...siblings, ...answers].map(node => [node.uuid, node])).values()];
+    const answered = new Set(members.flatMap((node) => node.results.map(({ callId }) => callId)));
+    const unanswered = members.flatMap((node) =>
+      node.items.flatMap((item) => (item.kind === "tool-call" && !answered.has(item.callId) ? [item.callId] : [])),
+    );
+    const answers = unanswered.flatMap(
+      (callId) =>
+        this.answering
+          .get(callId)
+          ?.filter((node) => !selected.has(node.uuid))
+          .slice(-1) ?? [],
+    );
+    return [...new Map([...siblings, ...answers].map((node) => [node.uuid, node])).values()];
   }
 
   private draw(): readonly Turn[] {
@@ -691,6 +811,12 @@ export class ClaudeCodeConversation implements ConversationSource {
       const open = drafts.at(-1);
       if (open !== undefined) touch(open, node);
     }
-    return drafts.map(({ id, items, startedAt, endedAt, ended }, index) => ({ id, items, startedAt, endedAt, finished: index < drafts.length - 1 || ended }));
+    return drafts.map(({ id, items, startedAt, endedAt, ended }, index) => ({
+      id,
+      items,
+      startedAt,
+      endedAt,
+      finished: index < drafts.length - 1 || ended,
+    }));
   }
 }

@@ -1,6 +1,23 @@
 // The rows a chat view draws from a conversation's turns, whatever the agent: the port's turns in, plain rows out. It
 // knows no gpui and no agent, so what is drawn can be tested as data.
-import type { AgentView, Body, CommandView, DeniedView, DiffHunk, DiffOp, EditView, ImageReference, NoticeItem, PlanView, QuestionsView, TextPart, ToolCallItem, ToolResult, Turn, TurnItem } from "../port/conversation.ts";
+import type {
+  AgentView,
+  Body,
+  CommandView,
+  DeniedView,
+  DiffHunk,
+  DiffOp,
+  EditView,
+  ImageReference,
+  NoticeItem,
+  PlanView,
+  QuestionsView,
+  TextPart,
+  ToolCallItem,
+  ToolResult,
+  Turn,
+  TurnItem,
+} from "../port/conversation.ts";
 import type { ToolCallsShown } from "./tool-calls.ts";
 import { changedWords, type Segment } from "./word-diff.ts";
 
@@ -19,7 +36,14 @@ export type ToolResultRow = { text: string; failed: boolean; images: readonly Im
  * folder) as one line with its detail; any other call as its input in indented JSON.
  */
 export type CallContent =
-  | { kind: "command"; command: string; head: readonly string[]; more: number; rest: string; status: string | undefined }
+  | {
+      kind: "command";
+      command: string;
+      head: readonly string[];
+      more: number;
+      rest: string;
+      status: string | undefined;
+    }
   | { kind: "line"; folder: string; target: string; detail: string | undefined }
   | { kind: "input"; input: string };
 
@@ -51,7 +75,11 @@ export function callResultLines(result: ToolResultRow): string[] {
  * @returns {string[]} The first lines, or all of them when open; "(No output)" for a command with neither output nor an
  *   image; none for one that holds only an image.
  */
-export function commandOutputLines(content: Extract<CallContent, { kind: "command" }>, result: ToolResultRow, open: boolean): string[] {
+export function commandOutputLines(
+  content: Extract<CallContent, { kind: "command" }>,
+  result: ToolResultRow,
+  open: boolean,
+): string[] {
   if (content.head.length === 0) return emptyLines(result);
   return open ? [...content.head, ...content.rest.split("\n")] : [...content.head];
 }
@@ -62,7 +90,13 @@ export function commandOutputLines(content: Extract<CallContent, { kind: "comman
  * gutters (an added line has no old number, a removed one no new number), and its text in segments, the words that
  * differ from its paired line marked.
  */
-export type DiffLineRow = { op: DiffOp; number: number | undefined; oldNumber: number | undefined; newNumber: number | undefined; segments: readonly Segment[] };
+export type DiffLineRow = {
+  op: DiffOp;
+  number: number | undefined;
+  oldNumber: number | undefined;
+  newNumber: number | undefined;
+  segments: readonly Segment[];
+};
 
 /**
  * A call that changed a file, drawn open where it occurred: "Update <folder>/<file>", the lines added and removed, and
@@ -126,7 +160,15 @@ export type NoticeRow = { kind: "notice"; id: string; text: string };
 export type WorkedRow = { kind: "worked"; id: string; label: string; defaultOpen: false; rows: readonly FoldedRow[] };
 
 export type FoldedRow = AgentTextRow | ToolGroupRow | EditRow | NoticeRow | SubAgentRow | RequestRow;
-export type ChatRow = PersonRow | AgentTextRow | ToolGroupRow | EditRow | WorkedRow | NoticeRow | SubAgentRow | RequestRow;
+export type ChatRow =
+  | PersonRow
+  | AgentTextRow
+  | ToolGroupRow
+  | EditRow
+  | WorkedRow
+  | NoticeRow
+  | SubAgentRow
+  | RequestRow;
 
 /** The rows of one turn, named by the turn's id. */
 export type TurnRows = { id: string; rows: readonly ChatRow[] };
@@ -199,7 +241,7 @@ export function formatDuration(milliseconds: number): string {
 
 /** The text of a body, with a note where a part was left out. */
 function textOf(body: Body): string {
-  return body.map(part => (part.kind === "text" ? part.text : leftOut(part.bytes))).join("");
+  return body.map((part) => (part.kind === "text" ? part.text : leftOut(part.bytes))).join("");
 }
 
 /** The text cut to `limit` characters, with how many were cut. */
@@ -207,7 +249,8 @@ function cut(value: string, limit: number): string {
   return value.length <= limit ? value : `${value.slice(0, limit)}… ${value.length - limit} more characters`;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const isLeftOut = (value: unknown): value is { kind: "elided"; bytes: number } =>
   isRecord(value) && value["kind"] === "elided" && typeof value["bytes"] === "number";
@@ -229,7 +272,7 @@ const partText = (part: TextPart): string => (part.kind === "text" ? part.text :
 
 /** A command's first lines of output that hold something, and the rest of them behind their count. */
 function commandContent(view: CommandView): CallContent {
-  const lines = view.output.map(partText).filter(line => line.trim() !== "");
+  const lines = view.output.map(partText).filter((line) => line.trim() !== "");
   const rest = lines.slice(OUTPUT_HEAD_LINES);
   return {
     kind: "command",
@@ -243,7 +286,7 @@ function commandContent(view: CommandView): CallContent {
 
 /** The last folder of a file's path, with its slash ("" for a file with none), and the file's name. */
 function fileParts(path: string): { folder: string; file: string } {
-  const parts = path.split("/").filter(part => part !== "");
+  const parts = path.split("/").filter((part) => part !== "");
   const folder = parts.at(-2);
   return { folder: folder === undefined ? "" : `${folder}/`, file: parts.at(-1) ?? "" };
 }
@@ -265,12 +308,17 @@ function contentOf(call: ToolCallItem): CallContent {
 }
 
 function callRow(call: ToolCallItem): ToolCallRow {
-  return { id: call.id, name: call.name, content: contentOf(call), result: call.result === null ? undefined : resultRow(call.result) };
+  return {
+    id: call.id,
+    name: call.name,
+    content: contentOf(call),
+    result: call.result === null ? undefined : resultRow(call.result),
+  };
 }
 
 /** A hunk's lines numbered as the file counts them and split into their changed and unchanged words. */
 function hunkRows(hunk: DiffHunk): DiffLineRow[] {
-  const segments = changedWords(hunk.lines.map(line => ({ op: line.op, text: partText(line.text) })));
+  const segments = changedWords(hunk.lines.map((line) => ({ op: line.op, text: partText(line.text) })));
   let before = hunk.oldStart ?? undefined;
   let after = hunk.newStart ?? undefined;
   return hunk.lines.map((line, index) => {
@@ -278,7 +326,13 @@ function hunkRows(hunk: DiffHunk): DiffLineRow[] {
     const newNumber = line.op === "remove" ? undefined : after;
     if (oldNumber !== undefined) before = oldNumber + 1;
     if (newNumber !== undefined) after = newNumber + 1;
-    return { op: line.op, number: line.op === "add" ? newNumber : oldNumber, oldNumber, newNumber, segments: segments[index] ?? [] };
+    return {
+      op: line.op,
+      number: line.op === "add" ? newNumber : oldNumber,
+      oldNumber,
+      newNumber,
+      segments: segments[index] ?? [],
+    };
   });
 }
 
@@ -314,15 +368,15 @@ function editRow(call: ToolCallItem, view: EditView): EditRow {
 }
 
 function groupRow(calls: readonly ToolCallItem[], defaultOpen: boolean): ToolGroupRow {
-  const names = [...new Set(calls.map(call => call.name))].join(", ");
+  const names = [...new Set(calls.map((call) => call.name))].join(", ");
   const first = calls[0];
   return {
     kind: "tool-group",
     id: `${first?.id ?? ""}#group`,
     title: `${calls.length} ${calls.length === 1 ? "tool" : "tools"}`,
     names,
-    running: calls.some(call => call.result === null),
-    failed: calls.some(call => call.result?.isError === true),
+    running: calls.some((call) => call.result === null),
+    failed: calls.some((call) => call.result?.isError === true),
     defaultOpen,
     calls: calls.map(callRow),
   };
@@ -336,29 +390,55 @@ function noticeRow(item: NoticeItem): NoticeRow {
 const SOLO_VIEWS: ReadonlySet<string> = new Set(["edit", "agent", "questions", "plan", "denied"]);
 
 /** Whether an item joins the group of the calls around it: any call but a change to a file, a sub-agent started or a request of the person. */
-const joinsGroup = (item: TurnItem): item is ToolCallItem => item.kind === "tool-call" && !SOLO_VIEWS.has(item.view.kind);
+const joinsGroup = (item: TurnItem): item is ToolCallItem =>
+  item.kind === "tool-call" && !SOLO_VIEWS.has(item.view.kind);
 
 const counted = (amount: number, noun: string): string => `${amount} ${noun}${amount === 1 ? "" : "s"}`;
 
 /** The questions: named by their headers while they wait, each with its answer once answered. */
 function questionsRow(call: ToolCallItem, view: QuestionsView): RequestRow {
-  const label = (question: QuestionsView["questions"][number]): string => (question.header.trim() === "" ? question.question : question.header);
+  const label = (question: QuestionsView["questions"][number]): string =>
+    question.header.trim() === "" ? question.question : question.header;
   const count = counted(view.questions.length, "question");
   const base = { kind: "request", id: call.id, request: "questions", state: view.state } as const;
-  if (view.state === "waiting") return { ...base, title: `Asking ${count}`, detail: view.questions.map(label).join(" · "), answers: [] };
+  if (view.state === "waiting")
+    return { ...base, title: `Asking ${count}`, detail: view.questions.map(label).join(" · "), answers: [] };
   if (view.state === "declined") return { ...base, title: `Asked ${count}`, detail: "Declined", answers: [] };
-  const answers = view.questions.map(question => ({ label: label(question), answer: question.answer === null || question.answer.trim() === "" ? "Skipped" : question.answer }));
+  const answers = view.questions.map((question) => ({
+    label: label(question),
+    answer: question.answer === null || question.answer.trim() === "" ? "Skipped" : question.answer,
+  }));
   return { ...base, title: `Asked ${count}`, detail: undefined, answers };
 }
 
-const PLAN_TITLES: Readonly<Record<PlanView["state"], string>> = { waiting: "Plan waiting for approval", approved: "Plan approved", rejected: "Plan rejected" };
+const PLAN_TITLES: Readonly<Record<PlanView["state"], string>> = {
+  waiting: "Plan waiting for approval",
+  approved: "Plan approved",
+  rejected: "Plan rejected",
+};
 
 function planRow(call: ToolCallItem, view: PlanView): RequestRow {
-  return { kind: "request", id: call.id, request: "plan", title: PLAN_TITLES[view.state], detail: view.title, state: view.state, answers: [] };
+  return {
+    kind: "request",
+    id: call.id,
+    request: "plan",
+    title: PLAN_TITLES[view.state],
+    detail: view.title,
+    state: view.state,
+    answers: [],
+  };
 }
 
 function deniedRow(call: ToolCallItem, view: DeniedView): RequestRow {
-  return { kind: "request", id: call.id, request: "permission", title: "Denied", detail: view.subject === "" ? view.tool : `${view.tool} · ${view.subject}`, state: "denied", answers: [] };
+  return {
+    kind: "request",
+    id: call.id,
+    request: "permission",
+    title: "Denied",
+    detail: view.subject === "" ? view.tool : `${view.tool} · ${view.subject}`,
+    state: "denied",
+    answers: [],
+  };
 }
 
 /** The row of a call that stands on its own: a change to a file, a sub-agent or a request of the person; none for others. */
@@ -386,7 +466,8 @@ function subAgentRow(call: ToolCallItem, view: AgentView): SubAgentRow {
 }
 
 /** Whether a row stays in sight after its turn ends, outside the fold of the turn's work. */
-const staysInSight = (entry: FoldedRow): boolean => entry.kind === "edit" || entry.kind === "sub-agent" || entry.kind === "request";
+const staysInSight = (entry: FoldedRow): boolean =>
+  entry.kind === "edit" || entry.kind === "sub-agent" || entry.kind === "request";
 
 /** The row of an item that stands on its own: a change to a file, the agent's text or a notice; none for a person's message. */
 function soloRow(item: TurnItem): FoldedRow | undefined {
@@ -424,7 +505,10 @@ function entriesOf(items: readonly TurnItem[], groupsOpen: boolean): FoldedRow[]
 }
 
 function workedRow(turn: Turn, id: string, folded: readonly FoldedRow[]): WorkedRow {
-  const label = turn.startedAt === null || turn.endedAt === null ? "Worked" : `Worked for ${formatDuration(turn.endedAt - turn.startedAt)}`;
+  const label =
+    turn.startedAt === null || turn.endedAt === null
+      ? "Worked"
+      : `Worked for ${formatDuration(turn.endedAt - turn.startedAt)}`;
   return { kind: "worked", id: `${id}#worked`, label, defaultOpen: false, rows: folded };
 }
 
@@ -433,8 +517,8 @@ function workedRow(turn: Turn, id: string, folded: readonly FoldedRow[]): Worked
  * follows stays visible.
  */
 function foldEnd(entries: readonly FoldedRow[]): number {
-  const text = lastIndexOf(entries, entry => entry.kind === "agent-text");
-  return text >= 0 ? text : lastIndexOf(entries, entry => entry.kind !== "notice") + 1;
+  const text = lastIndexOf(entries, (entry) => entry.kind === "agent-text");
+  return text >= 0 ? text : lastIndexOf(entries, (entry) => entry.kind !== "notice") + 1;
 }
 
 /** The index of the last entry the test accepts; -1 when none. */
@@ -457,16 +541,18 @@ function turnRows(turn: Turn, shown: ToolCallsShown): TurnRows {
   const groupsOpen = shown === "automatic" ? !turn.finished : shown === "open";
   const entries = entriesOf(person === undefined ? turn.items : later, groupsOpen);
   const rows: ChatRow[] = [];
-  if (person !== undefined) rows.push({ kind: "person", id: person.id, text: textOf(person.body), images: person.images });
+  if (person !== undefined)
+    rows.push({ kind: "person", id: person.id, text: textOf(person.body), images: person.images });
   if (!turn.finished || shown === "open") return { id: turn.id, rows: [...rows, ...entries] };
   const end = foldEnd(entries);
   const work = entries.slice(0, end);
-  const folded = work.filter(entry => !staysInSight(entry));
+  const folded = work.filter((entry) => !staysInSight(entry));
   if (folded.length > 0) rows.push(workedRow(turn, person?.id ?? turn.id, folded));
   return { id: turn.id, rows: [...rows, ...work.filter(staysInSight), ...entries.slice(end)] };
 }
 
-const bodyLength = (body: Body): number => body.reduce((sum, part) => sum + (part.kind === "text" ? part.text.length : part.bytes + 1_000_000), 0);
+const bodyLength = (body: Body): number =>
+  body.reduce((sum, part) => sum + (part.kind === "text" ? part.text.length : part.bytes + 1_000_000), 0);
 
 /**
  * What can change how a turn is drawn, in a short string: the port makes new turn objects each time a line arrives, so
@@ -483,8 +569,11 @@ function signatureOf(turn: Turn): string {
         parts.push(`a${item.id}:${bodyLength(item.body)}`);
         break;
       case "tool-call":
-        parts.push(`c${item.callId}:${item.result === null ? "-" : `${bodyLength(item.result.body)}:${item.result.isError}:${item.result.images.length}`}`);
-        if (item.view.kind === "agent") parts.push(`s${item.view.state}:${String(item.view.toolUses)}:${String(item.view.durationMs)}`);
+        parts.push(
+          `c${item.callId}:${item.result === null ? "-" : `${bodyLength(item.result.body)}:${item.result.isError}:${item.result.images.length}`}`,
+        );
+        if (item.view.kind === "agent")
+          parts.push(`s${item.view.state}:${String(item.view.toolUses)}:${String(item.view.durationMs)}`);
         break;
       case "notice":
         parts.push(`n${item.id}:${item.text.length}`);
@@ -516,7 +605,7 @@ export class ConversationRows {
     if (turns === this.turns && shown === this.shown) return this.rows;
     if (shown !== this.shown) this.known.clear();
     const kept = new Map<string, { signature: string; rows: TurnRows }>();
-    this.rows = turns.map(turn => {
+    this.rows = turns.map((turn) => {
       const signature = signatureOf(turn);
       const before = this.known.get(turn.id);
       const entry = before?.signature === signature ? before : { signature, rows: turnRows(turn, shown) };

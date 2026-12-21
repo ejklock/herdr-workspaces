@@ -102,7 +102,11 @@ export type AgentView = {
 export type AskedQuestion = { header: string; question: string; answer: string | null };
 
 /** The agent's questions to the person: waiting for the answers, answered, or declined (the person dismissed them). */
-export type QuestionsView = { kind: "questions"; questions: readonly AskedQuestion[]; state: "waiting" | "answered" | "declined" };
+export type QuestionsView = {
+  kind: "questions";
+  questions: readonly AskedQuestion[];
+  state: "waiting" | "answered" | "declined";
+};
 
 /** A plan the agent asked the person to approve: its title, and whether it waits, was approved or was rejected. */
 export type PlanView = { kind: "plan"; title: string; state: "waiting" | "approved" | "rejected" };
@@ -115,7 +119,16 @@ export type DeniedView = { kind: "denied"; tool: string; subject: string };
  * sub-agent started, questions to the person, a plan to approve, a call the person denied, or another tool, which a view
  * shows by its input and result.
  */
-export type ToolView = EditView | CommandView | ReadView | SearchView | AgentView | QuestionsView | PlanView | DeniedView | { kind: "other" };
+export type ToolView =
+  | EditView
+  | CommandView
+  | ReadView
+  | SearchView
+  | AgentView
+  | QuestionsView
+  | PlanView
+  | DeniedView
+  | { kind: "other" };
 
 /** A sub-agent of the conversation: the view of the call that started it, with the call's id. */
 export type SubAgent = AgentView & { callId: string };
@@ -135,7 +148,11 @@ const subAgentsByTurns = new WeakMap<readonly Turn[], readonly SubAgent[]>();
 export function subAgentsOf(turns: readonly Turn[]): readonly SubAgent[] {
   const known = subAgentsByTurns.get(turns);
   if (known !== undefined) return known;
-  const found = turns.flatMap(turn => turn.items.flatMap(item => (item.kind === "tool-call" && item.view.kind === "agent" ? [{ ...item.view, callId: item.callId }] : [])));
+  const found = turns.flatMap((turn) =>
+    turn.items.flatMap((item) =>
+      item.kind === "tool-call" && item.view.kind === "agent" ? [{ ...item.view, callId: item.callId }] : [],
+    ),
+  );
   subAgentsByTurns.set(turns, found);
   return found;
 }
@@ -221,10 +238,14 @@ export type AgentCommand = {
  * What asking an agent for its commands came to: the commands in the agent's order, and the signed-in account's email
  * when the answer carries it; or the reason the agent could not be asked or its answer not read.
  */
-export type CommandsAnswer = { kind: "commands"; commands: readonly AgentCommand[]; email?: string } | { kind: "unknown"; reason: string };
+export type CommandsAnswer =
+  | { kind: "commands"; commands: readonly AgentCommand[]; email?: string }
+  | { kind: "unknown"; reason: string };
 
 /**
  * What listing an agent's working folder came to: the files' paths relative to the folder, and whether the list was cut
  * for its size; or the reason the folder could not be listed.
  */
-export type FilesAnswer = { kind: "files"; paths: readonly string[]; cut: boolean } | { kind: "unknown"; reason: string };
+export type FilesAnswer =
+  | { kind: "files"; paths: readonly string[]; cut: boolean }
+  | { kind: "unknown"; reason: string };

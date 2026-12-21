@@ -131,7 +131,13 @@ function candidates(stdout: string): Candidate[] {
   for (let i = 0; i + 4 < lines.length;) {
     const count = Number(lines[i + 4]);
     if (!Number.isInteger(count) || count < 0) break;
-    found.push({ name: lines[i] ?? "", root: lines[i + 1] ?? "", file: lines[i + 2] ?? "", config: lines[i + 3] ?? "", extra: lines.slice(i + 5, i + 5 + count) });
+    found.push({
+      name: lines[i] ?? "",
+      root: lines[i + 1] ?? "",
+      file: lines[i + 2] ?? "",
+      config: lines[i + 3] ?? "",
+      extra: lines.slice(i + 5, i + 5 + count),
+    });
     i += 5 + count;
   }
   return found;
@@ -175,7 +181,7 @@ export async function resolveFormatter(host: FormatHost, path: string): Promise<
   const result = await host.exec("sh", ["-c", PROBE, "format", path]);
   if (result.code !== 0) return undefined;
   for (const candidate of candidates(result.stdout)) {
-    const name = NAMES.find(n => n === candidate.name);
+    const name = NAMES.find((n) => n === candidate.name);
     if (!name || !candidate.root || !candidate.file) continue;
     if (name === "prettier" && !(await declaresPrettier(host, candidate))) continue;
     return { name, root: candidate.root, file: candidate.file, config: name === "prettier" ? "" : candidate.config };
@@ -186,11 +192,41 @@ export async function resolveFormatter(host: FormatHost, path: string): Promise<
 function command(formatter: Formatter, temp: string): string[] {
   const bin = (dir: string, tool: string): string => `${formatter.root}/${dir}/${tool}`;
   switch (formatter.name) {
-    case "prettier": return ["-c", STDIN, "format", temp, bin("node_modules/.bin", "prettier"), "--stdin-filepath", formatter.file];
-    case "biome": return ["-c", STDIN, "format", temp, bin("node_modules/.bin", "biome"), "format", `--stdin-file-path=${formatter.file}`];
-    case "pint": return ["-c", IN_PLACE, "format", temp, bin("vendor/bin", "pint"), ...(formatter.config ? [`--config=${formatter.config}`] : [])];
-    case "php-cs-fixer": return ["-c", IN_PLACE, "format", temp, bin("vendor/bin", "php-cs-fixer"), "fix", "--using-cache=no", "--no-interaction", ...(formatter.config ? [`--config=${formatter.config}`] : [])];
-    case "rustfmt": return ["-c", RUSTFMT, "format", temp];
+    case "prettier":
+      return ["-c", STDIN, "format", temp, bin("node_modules/.bin", "prettier"), "--stdin-filepath", formatter.file];
+    case "biome":
+      return [
+        "-c",
+        STDIN,
+        "format",
+        temp,
+        bin("node_modules/.bin", "biome"),
+        "format",
+        `--stdin-file-path=${formatter.file}`,
+      ];
+    case "pint":
+      return [
+        "-c",
+        IN_PLACE,
+        "format",
+        temp,
+        bin("vendor/bin", "pint"),
+        ...(formatter.config ? [`--config=${formatter.config}`] : []),
+      ];
+    case "php-cs-fixer":
+      return [
+        "-c",
+        IN_PLACE,
+        "format",
+        temp,
+        bin("vendor/bin", "php-cs-fixer"),
+        "fix",
+        "--using-cache=no",
+        "--no-interaction",
+        ...(formatter.config ? [`--config=${formatter.config}`] : []),
+      ];
+    case "rustfmt":
+      return ["-c", RUSTFMT, "format", temp];
   }
 }
 
@@ -209,11 +245,12 @@ async function inTempDir<T>(host: FormatHost, work: (dir: string) => Promise<T>)
 /** The text formatted by the project's formatter, run on a temp copy outside the project; throws when it fails or prints nothing. */
 export async function runFormatter(host: FormatHost, formatter: Formatter, text: string): Promise<string> {
   if (text === "") return text;
-  return inTempDir(host, async dir => {
+  return inTempDir(host, async (dir) => {
     const temp = `${dir}/${formatter.file.slice(formatter.file.lastIndexOf("/") + 1)}`;
     await host.writeTextFile(temp, text, null);
     const result = await host.exec("sh", command(formatter, temp), { cwd: formatter.root });
-    if (result.code !== 0) throw new Error(`exited with ${result.code}${result.stderr.trim() ? `: ${result.stderr.trim()}` : ""}`);
+    if (result.code !== 0)
+      throw new Error(`exited with ${result.code}${result.stderr.trim() ? `: ${result.stderr.trim()}` : ""}`);
     if (result.stdout === "") throw new Error("printed nothing");
     return result.stdout;
   });

@@ -12,7 +12,14 @@ import { diffTints, type ChangeTint, type DiffTints } from "../look/diff-tints.t
 import { PULSE } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
 import { shellCallBlock } from "./draw-shell.ts";
-import { callResultLines, type CallContent, type DiffLineRow, type Disclosure, type EditRow, type ToolCallRow, type ToolResultRow } from "./rows.ts";
+import {
+  callResultLines,
+  type DiffLineRow,
+  type Disclosure,
+  type EditRow,
+  type ToolCallRow,
+  type ToolResultRow,
+} from "./rows.ts";
 
 /** What the drawing of a tool call needs from the view: the colors, the font for code, and the rows it keeps open. */
 export type ToolDrawEnv = {
@@ -52,7 +59,8 @@ export function mono(env: ToolDrawEnv, text: string, color = "foreground"): Elem
 }
 
 /** Monospace text that ends in "…" when the space left is too narrow for it. */
-export const clipped = (env: ToolDrawEnv, text: string, color = "foreground"): Element => mono(env, text, color).min_w(0).truncate();
+export const clipped = (env: ToolDrawEnv, text: string, color = "foreground"): Element =>
+  mono(env, text, color).min_w(0).truncate();
 
 /** "+N lines", the count after the "…" of something cut. */
 export const moreLines = (count: number): string => `+${count} ${count === 1 ? "line" : "lines"}`;
@@ -63,24 +71,48 @@ export const RAN = "ansi2";
 /** The ⏺ before a tool's name: the theme's terminal green, its blocked color for a failure, pulsing while the call runs. */
 function mark(env: ToolDrawEnv, id: string, result: ToolResultRow | undefined): Element {
   const color = result === undefined ? "working" : result.failed ? "blocked" : RAN;
-  const dot = div().id(`${id}-mark`).flex_shrink_0().text_size(LINE_TEXT).text_color(env.palette.get(color)).child(MARK);
+  const dot = div()
+    .id(`${id}-mark`)
+    .flex_shrink_0()
+    .text_size(LINE_TEXT)
+    .text_color(env.palette.get(color))
+    .child(MARK);
   return result === undefined ? dot.loop("opacity", PULSE) : dot;
 }
 
 /** The ⏺ line of a call: its name in bold, what it acted on, cut at the right edge, and a detail at the right. */
-function nameLine(env: ToolDrawEnv, row: { id: string; result: ToolResultRow | undefined }, name: string, target: Element[], detail: Element[]): Element {
-  return h_flex().w_full().items_center().gap(GAP)
+function nameLine(
+  env: ToolDrawEnv,
+  row: { id: string; result: ToolResultRow | undefined },
+  name: string,
+  target: Element[],
+  detail: Element[],
+): Element {
+  return h_flex()
+    .w_full()
+    .items_center()
+    .gap(GAP)
     .child(mark(env, row.id, row.result))
     .child(mono(env, name).flex_shrink_0().font_bold())
     .child(h_flex().flex_1().min_w(0).overflow_x_hidden().gap(0).children(target))
-    .children(detail.map(element => element.flex_shrink_0()));
+    .children(detail.map((element) => element.flex_shrink_0()));
 }
 
 /** What came back, after ⎿: lines of text in the result's color, each wrapped when it is wider than the space. */
 function resultLines(env: ToolDrawEnv, lines: readonly string[], failed: boolean): Element {
-  return h_flex().w_full().pl(INDENT).gap(GAP).items_start()
+  return h_flex()
+    .w_full()
+    .pl(INDENT)
+    .gap(GAP)
+    .items_start()
     .child(mono(env, RESULT_MARK, "dim"))
-    .child(v_flex().flex_1().min_w(0).gap(0).children(lines.map(line => mono(env, line, failed ? "blocked" : "muted").whitespace_normal())));
+    .child(
+      v_flex()
+        .flex_1()
+        .min_w(0)
+        .gap(0)
+        .children(lines.map((line) => mono(env, line, failed ? "blocked" : "muted").whitespace_normal())),
+    );
 }
 
 /** A failed call's error under its line; nothing for a call that ran well or still runs. */
@@ -96,20 +128,45 @@ const failure = (env: ToolDrawEnv, result: ToolResultRow | undefined): Element[]
  * @param {number} indent - How far the button sits in, in pixels.
  * @returns {Element[]} The button while the rest is hidden; nothing when there is no rest or it shows.
  */
-export function showMore(env: ToolDrawEnv, fold: { id: string; defaultOpen: boolean }, count: number, indent: number): Element[] {
+export function showMore(
+  env: ToolDrawEnv,
+  fold: { id: string; defaultOpen: boolean },
+  count: number,
+  indent: number,
+): Element[] {
   if (count === 0 || env.disclosure.isOpen(fold)) return [];
-  return [h_flex().id(`${fold.id}-toggle`).pl(indent).gap(STACK * 2).cursor_pointer().on_click((_event, cx) => env.toggle(fold, cx))
-    .child(mono(env, "…", "dim"))
-    .child(mono(env, moreLines(count), "accent"))];
+  return [
+    h_flex()
+      .id(`${fold.id}-toggle`)
+      .pl(indent)
+      .gap(STACK * 2)
+      .cursor_pointer()
+      .on_click((_event, cx) => env.toggle(fold, cx))
+      .child(mono(env, "…", "dim"))
+      .child(mono(env, moreLines(count), "accent")),
+  ];
 }
 
 /** Another tool's input, as indented JSON, and its result. */
 function inputAndResult(env: ToolDrawEnv, row: ToolCallRow, input: string): Element[] {
-  const parts = [h_flex().w_full().pl(INDENT).child(mono(env, input === "{}" ? "(no input)" : input, "dim").whitespace_normal())];
+  const parts = [
+    h_flex()
+      .w_full()
+      .pl(INDENT)
+      .child(mono(env, input === "{}" ? "(no input)" : input, "dim").whitespace_normal()),
+  ];
   if (row.result === undefined) return parts;
   const lines = callResultLines(row.result);
   if (lines.length === 0) return parts;
-  return [...parts, v_flex().id(`${row.id}-output`).w_full().max_h(OUTPUT_MAX_HEIGHT).overflow_y_scrollbar().child(resultLines(env, lines, row.result.failed))];
+  return [
+    ...parts,
+    v_flex()
+      .id(`${row.id}-output`)
+      .w_full()
+      .max_h(OUTPUT_MAX_HEIGHT)
+      .overflow_y_scrollbar()
+      .child(resultLines(env, lines, row.result.failed)),
+  ];
 }
 
 /** A file's folder, muted, and its name: what a read or a change acted on. */
@@ -129,11 +186,18 @@ export function drawToolCall(env: ToolDrawEnv, row: ToolCallRow): Element {
   switch (content.kind) {
     case "command": {
       const status = content.status === undefined ? [] : [mono(env, content.status, "dim")];
-      return column.child(nameLine(env, row, row.name, [], status)).child(h_flex().w_full().pl(INDENT).child(shellCallBlock(env, row, content, TERMINAL_INSET)));
+      return column.child(nameLine(env, row, row.name, [], status)).child(
+        h_flex()
+          .w_full()
+          .pl(INDENT)
+          .child(shellCallBlock(env, row, content, TERMINAL_INSET)),
+      );
     }
     case "line": {
       const detail = content.detail === undefined ? [] : [mono(env, content.detail, "dim")];
-      return column.child(nameLine(env, row, row.name, fileTarget(env, content.folder, content.target), detail)).children(failure(env, row.result));
+      return column
+        .child(nameLine(env, row, row.name, fileTarget(env, content.folder, content.target), detail))
+        .children(failure(env, row.result));
     }
     case "input":
       return column.child(nameLine(env, row, row.name, [], [])).children(inputAndResult(env, row, content.input));
@@ -158,7 +222,7 @@ export const tintOf = (tints: DiffTints, line: DiffLineRow): ChangeTint | undefi
  */
 export function editTints(env: ToolDrawEnv): DiffTints {
   const names = ["background", "foreground", "ansi1", "ansi2"] as const;
-  return diffTints(Object.fromEntries(names.map(name => [name, env.palette.get(name)])));
+  return diffTints(Object.fromEntries(names.map((name) => [name, env.palette.get(name)])));
 }
 
 /**
@@ -182,24 +246,55 @@ export function lineWords(env: ToolDrawEnv, tint: ChangeTint | undefined, line: 
 function diffLine(env: ToolDrawEnv, tints: DiffTints, line: DiffLineRow): Element {
   const tint = tintOf(tints, line);
   const words = lineWords(env, tint, line);
-  const accent = (value: string): Element => (tint === undefined ? mono(env, value, "dim") : mono(env, value).text_color(tint.accent));
-  const row = h_flex().w_full().items_center().line_height(DIFF_LINE_HEIGHT)
-    .child(div().w(GUTTER).flex_none().flex().justify_end().child(accent(line.number === undefined ? "" : String(line.number))))
-    .child(div().w(SIGN).flex_none().flex().justify_center().child(accent(line.op === "remove" ? "-" : line.op === "add" ? "+" : " ")))
+  const accent = (value: string): Element =>
+    tint === undefined ? mono(env, value, "dim") : mono(env, value).text_color(tint.accent);
+  const row = h_flex()
+    .w_full()
+    .items_center()
+    .line_height(DIFF_LINE_HEIGHT)
+    .child(
+      div()
+        .w(GUTTER)
+        .flex_none()
+        .flex()
+        .justify_end()
+        .child(accent(line.number === undefined ? "" : String(line.number))),
+    )
+    .child(
+      div()
+        .w(SIGN)
+        .flex_none()
+        .flex()
+        .justify_center()
+        .child(accent(line.op === "remove" ? "-" : line.op === "add" ? "+" : " ")),
+    )
     .child(h_flex().flex_1().min_w(0).overflow_x_hidden().children(words));
   return tint === undefined ? row : row.bg(tint.line);
 }
 
 /** Hunks as lines, a "⋮" between two of them. */
 function hunkLines(env: ToolDrawEnv, tints: DiffTints, hunks: EditRow["hunks"]): Element[] {
-  return hunks.flatMap((hunk, index) => [...(index === 0 ? [] : [h_flex().pl(GUTTER).child(mono(env, "⋮", "dim"))]), ...hunk.map(line => diffLine(env, tints, line))]);
+  return hunks.flatMap((hunk, index) => [
+    ...(index === 0
+      ? []
+      : [
+          h_flex()
+            .pl(GUTTER)
+            .child(mono(env, "⋮", "dim")),
+        ]),
+    ...hunk.map((line) => diffLine(env, tints, line)),
+  ]);
 }
 
 /** What a change did, at the right of its line: "+A −R", or "no changes" for one that left the file as it was. */
 function changeCounts(env: ToolDrawEnv, row: EditRow, tints: DiffTints): Element {
-  const counts = row.hunks.length === 0 && row.added === 0 && row.removed === 0
-    ? [mono(env, "no changes", "dim")]
-    : [mono(env, `+${row.added}`).text_color(tints.added.accent), mono(env, `−${row.removed}`).text_color(tints.removed.accent)];
+  const counts =
+    row.hunks.length === 0 && row.added === 0 && row.removed === 0
+      ? [mono(env, "no changes", "dim")]
+      : [
+          mono(env, `+${row.added}`).text_color(tints.added.accent),
+          mono(env, `−${row.removed}`).text_color(tints.removed.accent),
+        ];
   return h_flex().gap(GAP).children(counts);
 }
 
@@ -214,15 +309,35 @@ export function drawEdit(env: ToolDrawEnv, row: EditRow): Element {
   const tints = editTints(env);
   const fold = { id: `${row.id}#more`, defaultOpen: false };
   const lines = hunkLines(env, tints, row.more > 0 && !env.disclosure.isOpen(fold) ? row.head : row.hunks);
-  const omitted = row.omitted === 0 ? [] : [h_flex().pl(GUTTER + SIGN).child(mono(env, `… ${moreLines(row.omitted)}`, "dim"))];
+  const omitted =
+    row.omitted === 0
+      ? []
+      : [
+          h_flex()
+            .pl(GUTTER + SIGN)
+            .child(mono(env, `… ${moreLines(row.omitted)}`, "dim")),
+        ];
   // A change with no line to show (an empty file made, a file written with what it held) is its header alone.
-  const body = row.hunks.every(hunk => hunk.length === 0)
+  const body = row.hunks.every((hunk) => hunk.length === 0)
     ? []
-    : [h_flex().w_full().pl(GAP).child(
-        v_flex().flex_1().min_w(0).pl(HUNK_PAD).border_l(1).border_color(env.palette.get("border"))
-          .children([...lines, ...showMore(env, fold, row.more, GUTTER + SIGN), ...omitted]),
-      )];
-  return v_flex().id(`edit-${row.id}`).w_full().gap(STACK)
+    : [
+        h_flex()
+          .w_full()
+          .pl(GAP)
+          .child(
+            v_flex()
+              .flex_1()
+              .min_w(0)
+              .pl(HUNK_PAD)
+              .border_l(1)
+              .border_color(env.palette.get("border"))
+              .children([...lines, ...showMore(env, fold, row.more, GUTTER + SIGN), ...omitted]),
+          ),
+      ];
+  return v_flex()
+    .id(`edit-${row.id}`)
+    .w_full()
+    .gap(STACK)
     .child(nameLine(env, row, row.title, fileTarget(env, row.folder, row.file), [changeCounts(env, row, tints)]))
     .children(body)
     .children(failure(env, row.result));

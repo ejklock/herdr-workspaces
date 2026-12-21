@@ -18,7 +18,13 @@ export type ContextUse = { used: number; size: number };
 export type TokenTally = { input: number; output: number; cacheRead: number; cacheWrite: number };
 
 /** A rate-limit window, such as the five-hour or seven-day one; `usedPercent` may pass 100 when the limit is exceeded. */
-export type LimitWindow = { id: string; label: string; usedPercent: number; resetsAt: string | null; minutes: number | null };
+export type LimitWindow = {
+  id: string;
+  label: string;
+  usedPercent: number;
+  resetsAt: string | null;
+  minutes: number | null;
+};
 
 export type UsageSnapshot = {
   version: typeof SNAPSHOT_VERSION;
@@ -40,10 +46,12 @@ type Read<T> = T | typeof INVALID;
 
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 
-const isFields = (value: unknown): value is Fields => typeof value === "object" && value !== null && !Array.isArray(value);
+const isFields = (value: unknown): value is Fields =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 const isCount = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
 const isName = (value: unknown): value is string => typeof value === "string" && value.length > 0;
-const isTime = (value: unknown): value is string => typeof value === "string" && ISO_TIME.test(value) && !Number.isNaN(Date.parse(value));
+const isTime = (value: unknown): value is string =>
+  typeof value === "string" && ISO_TIME.test(value) && !Number.isNaN(Date.parse(value));
 
 /** A field that may be null or absent (read as null), else must pass `read`. */
 function nullable<T>(value: unknown, read: (value: unknown) => Read<T>): Read<T | null> {
@@ -64,9 +72,10 @@ function readTokens(value: unknown): Read<TokenTally> {
 }
 
 function readWindow(value: unknown): LimitWindow | undefined {
-  if (!isFields(value) || !isName(value.id) || typeof value.label !== "string" || !isCount(value.usedPercent)) return undefined;
-  const resetsAt = nullable(value.resetsAt, time => (isTime(time) ? time : INVALID));
-  const minutes = nullable(value.minutes, count => (isCount(count) ? count : INVALID));
+  if (!isFields(value) || !isName(value.id) || typeof value.label !== "string" || !isCount(value.usedPercent))
+    return undefined;
+  const resetsAt = nullable(value.resetsAt, (time) => (isTime(time) ? time : INVALID));
+  const minutes = nullable(value.minutes, (count) => (isCount(count) ? count : INVALID));
   if (resetsAt === INVALID || minutes === INVALID) return undefined;
   return { id: value.id, label: value.label, usedPercent: value.usedPercent, resetsAt, minutes };
 }
@@ -75,19 +84,20 @@ function readWindow(value: unknown): LimitWindow | undefined {
 function readWindows(value: unknown): Read<LimitWindow[]> {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) return INVALID;
-  return value.map(readWindow).filter(window => window !== undefined);
+  return value.map(readWindow).filter((window) => window !== undefined);
 }
 
 type Measures = Pick<UsageSnapshot, "model" | "context" | "tokens" | "costUsd" | "windows">;
 
 /** The parts an agent may leave out; undefined when one it reported breaks the schema. */
 function readMeasures(fields: Fields): Measures | undefined {
-  const model = nullable(fields.model, name => (typeof name === "string" ? name : INVALID));
+  const model = nullable(fields.model, (name) => (typeof name === "string" ? name : INVALID));
   const context = nullable(fields.context, readContext);
   const tokens = nullable(fields.tokens, readTokens);
-  const costUsd = nullable(fields.costUsd, cost => (isCount(cost) ? cost : INVALID));
+  const costUsd = nullable(fields.costUsd, (cost) => (isCount(cost) ? cost : INVALID));
   const windows = readWindows(fields.windows);
-  if (model === INVALID || context === INVALID || tokens === INVALID || costUsd === INVALID || windows === INVALID) return undefined;
+  if (model === INVALID || context === INVALID || tokens === INVALID || costUsd === INVALID || windows === INVALID)
+    return undefined;
   return { model, context, tokens, costUsd, windows };
 }
 

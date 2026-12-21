@@ -13,14 +13,22 @@ const end = (content: number): number => content - VIEWPORT;
 describe("following the newest row", () => {
   it("starts pinned, with no button", () => {
     const follow = new ScrollFollow();
-    assert.deepEqual(follow.sample(at(end(1000), 1000), false), { jump: false, scrollToBottom: false, askEarlier: false });
+    assert.deepEqual(follow.sample(at(end(1000), 1000), false), {
+      jump: false,
+      scrollToBottom: false,
+      askEarlier: false,
+    });
     assert.equal(follow.pinned, true);
   });
 
   it("asks to scroll to the bottom when the content grew under a pinned view", () => {
     const follow = new ScrollFollow();
     follow.sample(at(end(1000), 1000), false);
-    assert.deepEqual(follow.sample(at(end(1000), 1300), false), { jump: false, scrollToBottom: true, askEarlier: false });
+    assert.deepEqual(follow.sample(at(end(1000), 1300), false), {
+      jump: false,
+      scrollToBottom: true,
+      askEarlier: false,
+    });
     assert.equal(follow.pinned, true);
   });
 
@@ -42,7 +50,11 @@ describe("following the newest row", () => {
     const follow = new ScrollFollow();
     follow.sample(at(end(1000), 1000), false);
     follow.sample(at(300, 1000), false);
-    assert.deepEqual(follow.sample(at(end(1000), 1000), false), { jump: false, scrollToBottom: false, askEarlier: false });
+    assert.deepEqual(follow.sample(at(end(1000), 1000), false), {
+      jump: false,
+      scrollToBottom: false,
+      askEarlier: false,
+    });
     assert.equal(follow.pinned, true);
   });
 
@@ -97,7 +109,11 @@ describe("following the newest row", () => {
 
   it("decides nothing before the area has a size", () => {
     const follow = new ScrollFollow();
-    assert.deepEqual(follow.sample({ offset: 0, viewport: 0, content: 0 }, true), { jump: false, scrollToBottom: false, askEarlier: false });
+    assert.deepEqual(follow.sample({ offset: 0, viewport: 0, content: 0 }, true), {
+      jump: false,
+      scrollToBottom: false,
+      askEarlier: false,
+    });
   });
 });
 

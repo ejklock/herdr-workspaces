@@ -70,7 +70,8 @@ export function sessionKey(source: { target: { machine: string | null }; transcr
 export function newestTime(turns: readonly Turn[]): number | undefined {
   let newest: number | undefined;
   for (const turn of turns) {
-    for (const time of [turn.startedAt, turn.endedAt]) if (time !== null && (newest === undefined || time > newest)) newest = time;
+    for (const time of [turn.startedAt, turn.endedAt])
+      if (time !== null && (newest === undefined || time > newest)) newest = time;
   }
   return newest;
 }
@@ -101,16 +102,23 @@ function personText(turn: Turn): string | undefined {
 function candidates(message: PendingMessage, text: string): string[] {
   if (message.overDraft !== true) return [text];
   const after: string[] = [text];
-  for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) after.push(normalized(text.slice(at + 1)));
+  for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1))
+    after.push(normalized(text.slice(at + 1)));
   return after;
 }
 
 /** Whether the turn can be the message: it started after the baseline, and says what the message said. */
 function lands(message: PendingMessage, turn: Turn, text: string): boolean {
   if (turn.startedAt === null) return false;
-  if (message.baseline === undefined ? turn.startedAt < message.at - EMPTY_WINDOW_SLACK_MS : turn.startedAt <= message.baseline) return false;
+  if (
+    message.baseline === undefined
+      ? turn.startedAt < message.at - EMPTY_WINDOW_SLACK_MS
+      : turn.startedAt <= message.baseline
+  )
+    return false;
   const draft = normalized(message.text);
-  const says = (candidate: string): boolean => (message.files.length === 0 ? candidate === draft : candidate !== "" && candidate.startsWith(draft));
+  const says = (candidate: string): boolean =>
+    message.files.length === 0 ? candidate === draft : candidate !== "" && candidate.startsWith(draft);
   return candidates(message, text).some(says);
 }
 
@@ -124,7 +132,11 @@ function lands(message: PendingMessage, turn: Turn, text: string): boolean {
  * @param {ReadonlySet<string>} claimed - The ids of the person messages that already landed a message.
  * @returns {Map<number, string>} The id of each landed message, with the id of the person message it landed on.
  */
-export function landings(messages: readonly PendingMessage[], turns: readonly Turn[], claimed: ReadonlySet<string>): Map<number, string> {
+export function landings(
+  messages: readonly PendingMessage[],
+  turns: readonly Turn[],
+  claimed: ReadonlySet<string>,
+): Map<number, string> {
   const landed = new Map<number, string>();
   const taken = new Set(claimed);
   for (const message of messages) {
@@ -177,7 +189,7 @@ export class PendingMessages {
   withdraw(terminal: string, id: number): void {
     const waiting = this.waiting.get(terminal);
     if (waiting === undefined) return;
-    waiting.messages = waiting.messages.filter(message => message.id !== id);
+    waiting.messages = waiting.messages.filter((message) => message.id !== id);
     if (waiting.messages.length === 0) this.waiting.delete(terminal);
   }
 
@@ -202,9 +214,11 @@ export class PendingMessages {
     }
     const landed = landings(waiting.messages, shown.turns, waiting.claimed);
     for (const item of landed.values()) waiting.claimed.add(item);
-    waiting.messages = waiting.messages.filter(message => !landed.has(message.id) && now - message.at < CLAIM_HORIZON_MS);
+    waiting.messages = waiting.messages.filter(
+      (message) => !landed.has(message.id) && now - message.at < CLAIM_HORIZON_MS,
+    );
     if (waiting.messages.length === 0) this.waiting.delete(terminal);
-    return waiting.messages.filter(message => now - message.at < EXPIRY_MS);
+    return waiting.messages.filter((message) => now - message.at < EXPIRY_MS);
   }
 
   /** @param {ReadonlySet<string>} open - The addresses of every terminal that exists; the others' messages are dropped. */

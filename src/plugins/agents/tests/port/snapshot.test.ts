@@ -51,7 +51,7 @@ describe("parsing a usage snapshot", () => {
   });
 
   it("refuses text that is not JSON", () => {
-    assert.equal(parseSnapshot("{\"version\": 1,"), undefined);
+    assert.equal(parseSnapshot('{"version": 1,'), undefined);
     assert.equal(parseSnapshot(""), undefined);
   });
 
@@ -65,7 +65,7 @@ describe("parsing a usage snapshot", () => {
   });
 
   it("refuses a token count that is not finite", () => {
-    assert.equal(parseSnapshot(text(full()).replace("\"output\":340", "\"output\":1e999")), undefined);
+    assert.equal(parseSnapshot(text(full()).replace('"output":340', '"output":1e999')), undefined);
   });
 
   it("refuses a token count that is missing or not a number", () => {
@@ -79,11 +79,14 @@ describe("parsing a usage snapshot", () => {
   });
 
   it("refuses a cost that is not finite", () => {
-    assert.equal(parseSnapshot(text(full()).replace("\"costUsd\":1.25", "\"costUsd\":-1e999")), undefined);
+    assert.equal(parseSnapshot(text(full()).replace('"costUsd":1.25', '"costUsd":-1e999')), undefined);
   });
 
   it("keeps a used percent above 100, since a limit can be exceeded", () => {
-    const over = { ...full(), windows: [{ id: "five_hour", label: "5h", usedPercent: 130, resetsAt: null, minutes: 300 }] };
+    const over = {
+      ...full(),
+      windows: [{ id: "five_hour", label: "5h", usedPercent: 130, resetsAt: null, minutes: 300 }],
+    };
     assert.deepEqual(parseSnapshot(text(over))?.windows, over.windows);
   });
 
@@ -134,7 +137,7 @@ describe("parsing a usage snapshot", () => {
       session: "abc",
       context: { ...full().context, percent: 25 },
       tokens: { ...full().tokens, reasoning: 7 },
-      windows: full().windows.map(window => ({ ...window, color: "red" })),
+      windows: full().windows.map((window) => ({ ...window, color: "red" })),
     };
     assert.deepEqual(parseSnapshot(text(extra)), full());
   });
