@@ -252,7 +252,11 @@ export class ViewLoop<Model, Msg, Command extends CmdBase, Handles> {
   }
 
   private startHost() {
-    return { timer: this.host.timer, send: (msg: Msg) => this.dispatch(msg) };
+    return {
+      timer: this.host.timer,
+      send: (msg: Msg) => this.dispatch(msg),
+      spawn: (body: (cx: AsyncContext) => unknown) => this.host.spawn(body),
+    };
   }
 
   /** Arms the callback that starts and stops subscriptions and runs commands, when there is something for it to do. */
@@ -277,7 +281,10 @@ export class ViewLoop<Model, Msg, Command extends CmdBase, Handles> {
     if (this.dirty && !this.rendersAreOverdue()) return;
     const batch = this.pending;
     this.pending = [];
-    for (const cmd of batch) this.run(cmd);
+    for (const cmd of batch) {
+      if (this.closed) return;
+      this.run(cmd);
+    }
   }
 
   /** A command reached the host during a render: fail under the scripted host, or wait for the render's end with one warning. */

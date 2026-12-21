@@ -1,6 +1,6 @@
 // The contract between a mod's view and the loop that runs it: a program is plain data and pure functions, and every effect
 // it wants is a command, a value the mod's adapters run after the screen is drawn. Only types live here.
-import type { AsyncContext, Element, Entity, View } from "gpui-kit";
+import type { AsyncContext, Element, Entity, Task, View } from "gpui-kit";
 
 /** What every command has: a name that picks the adapter that runs it. A command is plain data, never a function. */
 export type CmdBase = { readonly type: string };
@@ -39,14 +39,24 @@ export type ReadingSub<Msg> = {
   readonly sample: () => Sample<Msg>;
 };
 
+/** What the host lends a source: a way to run a task that belongs to the view, so it ends with the source or the view. */
+export type SourceHost = {
+  /**
+   * Starts a host task owned by the source: it is cancelled when the source's key leaves the wanted set or the view closes,
+   * and a rejection fails that task. Called once the source has stopped, it starts nothing and returns a finished task.
+   */
+  readonly spawn: (body: (cx: AsyncContext) => unknown) => Task;
+};
+
 /**
  * A long-lived source of messages with a key (a folder watch, a stream). `start` is called when the key appears and returns
- * the function that stops the source, called when the key leaves the wanted set or the loop closes.
+ * the function that stops the source, called when the key leaves the wanted set or the loop closes. The `send` it receives
+ * ignores a message once the source has stopped; the tasks it spawns with `host.spawn` are cancelled at that stop.
  */
 export type SourceSub<Msg> = {
   readonly key: string;
   readonly kind: "source";
-  readonly start: (send: (msg: Msg) => void) => () => void;
+  readonly start: (send: (msg: Msg) => void, host: SourceHost) => () => void;
 };
 
 /** One subscription a program wants: the loop starts it when its key appears and stops it when its key leaves. */

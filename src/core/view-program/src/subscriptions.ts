@@ -1,14 +1,67 @@
-import type { Timer } from "gpui-kit";
-import type { ReadingSub, SourceSub, Sub } from "#view-program/program.ts";
+import type { Task, Timer } from "gpui-kit";
+import type { ReadingSub, SourceHost, SourceSub, Sub } from "#view-program/program.ts";
 
-/** What starting a tick or a source needs: the host's timer and the way to send a message into the loop. */
+/** What starting a tick or a source needs: the host's timer, the way to send a message into the loop and the host's `spawn`. */
 export type StartHost<Msg> = {
   readonly timer: Timer;
   readonly send: (msg: Msg) => void;
+  readonly spawn: SourceHost["spawn"];
 };
 
 type Held = { readonly kind: "tick" | "source"; readonly stop: () => void };
 type Taken<Msg> = { sub: ReadingSub<Msg>; last: string | null };
+
+/** The task a source gets for a spawn made after it stopped: nothing runs, and it reports itself finished. */
+const FINISHED_TASK: Task = { cancel: () => {}, is_done: () => true };
+
+/**
+ * The host tasks one source spawned. They belong to the source's life: `release` cancels every one still running and ends
+ * it, after which the source can start no task.
+ */
+class SourceTasks {
+  private readonly tasks = new Set<Task>();
+  private open = true;
+  private readonly startTask: SourceHost["spawn"];
+
+  /** @param {SourceHost["spawn"]} startTask - The host's `spawn`, which this class keeps the tasks of. */
+  constructor(startTask: SourceHost["spawn"]) {
+    this.startTask = startTask;
+  }
+
+  /** Starts a host task kept until the source stops; once it has stopped, starts nothing. */
+  readonly spawn: SourceHost["spawn"] = (body) => {
+    if (!this.open) return FINISHED_TASK;
+    for (const task of this.tasks) if (task.is_done()) this.tasks.delete(task);
+    const task = this.startTask(body);
+    this.tasks.add(task);
+    return task;
+  };
+
+  /** Ends the source: cancels the tasks still running, each one even when an earlier cancel throws. */
+  release(): void {
+    this.open = false;
+    const running = [...this.tasks];
+    this.tasks.clear();
+    const errors: unknown[] = [];
+    for (const task of running) {
+      try {
+        task.cancel();
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    if (errors.length > 0) throw errors[0];
+  }
+}
+
+/** Stops a source: its tasks are cancelled first, so they end even when the source's own stop throws. */
+function stopSource(tasks: SourceTasks, stop: () => void): void {
+  try {
+    tasks.release();
+  } finally {
+    stop();
+  }
+}
 
 /**
  * The subscriptions a program wants, and the ones that are running, kept by key.
@@ -74,7 +127,7 @@ export class SubscriptionSet<Msg> {
    * when the pass began, each looked up again in the set as it is now: a key that left meanwhile is never started, and a key
    * that appeared meanwhile waits for the next call, which the loop makes because the set no longer matches the running one.
    *
-   * @param {StartHost<Msg>} host - The host's timer and the way to send a message into the loop.
+   * @param {StartHost<Msg>} host - The host's timer, the way to send a message into the loop and the host's `spawn`.
    * @throws {unknown} What a source's `start` threw, or what `update` threw on a message a source sent from `start`.
    */
   settle(host: StartHost<Msg>): void {
@@ -98,25 +151,38 @@ export class SubscriptionSet<Msg> {
    * Starts a source and records its stop handle before any message it sent from `start` reaches the program. Such a message
    * is held back until `start` has ended: delivered at once, it could make `update` throw out of `start`, and the handle
    * would be lost, leaving a source nobody can stop that every later pass starts again. Once `start` has ended, whether it
-   * returned or threw, the source sends straight into the loop.
+   * returned or threw, the source sends straight into the loop, until it stops: a stopped source's `send` is ignored.
+   *
+   * The tasks the source spawns are kept with it: they are cancelled at its stop, or at once when `start` throws.
    *
    * @param {SourceSub<Msg>} sub - The source to start.
-   * @param {StartHost<Msg>} host - The host's timer and the way to send a message into the loop.
+   * @param {StartHost<Msg>} host - The host's timer, the way to send a message into the loop and the host's `spawn`.
    * @throws {unknown} The error of `start` itself, when the source did not start: the messages it sent before throwing are
    *   still delivered, in order, and it has no stop handle and is not recorded. Otherwise, once the source is recorded, the
    *   first error the delivery of the held messages threw (every held message is still delivered).
    */
   private startSource(sub: SourceSub<Msg>, host: StartHost<Msg>): void {
     const sent: Msg[] = [];
+    const tasks = new SourceTasks(host.spawn);
     let starting = true;
+    let stopped = false;
     let stop: () => void;
     try {
-      stop = sub.start((msg) => {
-        if (starting) sent.push(msg);
-        else host.send(msg);
-      });
+      stop = sub.start(
+        (msg) => {
+          if (stopped) return;
+          if (starting) sent.push(msg);
+          else host.send(msg);
+        },
+        { spawn: tasks.spawn },
+      );
     } catch (startError) {
       starting = false;
+      try {
+        tasks.release();
+      } catch {
+        // The error of `start` is the one the caller gets; a task that would not cancel must not hide it.
+      }
       for (const msg of sent) {
         try {
           host.send(msg);
@@ -127,7 +193,13 @@ export class SubscriptionSet<Msg> {
       throw startError;
     }
     starting = false;
-    this.held.set(sub.key, { kind: "source", stop });
+    this.held.set(sub.key, {
+      kind: "source",
+      stop: () => {
+        stopped = true;
+        stopSource(tasks, stop);
+      },
+    });
     let failure: { readonly error: unknown } | undefined;
     for (const msg of sent) {
       try {

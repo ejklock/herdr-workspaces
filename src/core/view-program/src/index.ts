@@ -12,6 +12,7 @@ export type {
   ReadingSub,
   RenderGuard,
   Sample,
+  SourceHost,
   SourceSub,
   Sub,
   TickSub,
