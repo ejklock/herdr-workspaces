@@ -1,6 +1,6 @@
 {
   "extends": "../../../tsconfig.base.json",
-  "compilerOptions": { "rootDir": "src", "outDir": "../../../build/editor/mods/editor" },
+  "compilerOptions": { "noEmit": true, "rewriteRelativeImportExtensions": false, "allowImportingTsExtensions": true },
   "files": ["../../../types/gpui-kit.d.ts"],
-  "include": ["src/editor/**/*.ts", "src/format/**/*.ts"]
+  "include": ["src/**/*.ts"]
 }

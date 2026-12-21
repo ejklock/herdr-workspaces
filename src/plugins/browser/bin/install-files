@@ -10,6 +10,6 @@ plugin=$(cd "$(dirname "$0")/.." && pwd -P)
 root=$(cd "$plugin/../../.." && pwd -P)
 exec sh "$root/bin/plugin/install-files" "$plugin" --offer-check \
   --from "$root/build/browser/mods" \
-  --built "browser/pane/main.js browser/kernel/cdp.js" \
-  --mod "browser kernel pane" \
+  --built "browser/pane/main.js" \
+  --mod "browser pane" \
   -- "$@"

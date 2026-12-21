@@ -32,16 +32,17 @@ function trackedModFiles(plugin) {
 const compiledFiles = {
   editor: [
     "editor/editor/main.js",
-    "editor/kernel/machines.js",
     "editor-files/files/main.js",
     "editor-changes/list/main.js",
-    "editor-changes/vendor/highlight.js",
-    "editor-diff/changes/pane.js",
+    "editor-changes/list/LICENSE-vscode.txt",
+    "editor-diff/changes/main.js",
+    "editor-diff/changes/LICENSE-highlight.js.txt",
+    "editor-diff/changes/LICENSE-vscode.txt",
     "editor-search/search/main.js",
     "editor-search/search/LICENSE-vscode.txt",
   ],
   agents: ["chat/chat/main.js", "chat-view/chat-view/main.js", "usage/usage/main.js"],
-  browser: ["browser/pane/main.js", "browser/kernel/cdp.js"],
+  browser: ["browser/pane/main.js"],
   workspaces: ["workspaces/main.js"],
 };
 

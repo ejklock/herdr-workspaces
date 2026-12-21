@@ -62,9 +62,20 @@ function breach(path: string, specifier: string): string | undefined {
   return KNOWN_FOLDERS.has(targetFolder) ? undefined : UNKNOWN_FOLDER;
 }
 
+/** The folder of the mod entries: each file only re-exports the view class through the package's `#` imports map. */
+const ENTRY_FOLDER = "mods";
+
+/** One message per import of a mod entry that does not go through the package's `#` imports map. */
+function entryViolations(path: string, text: string): string[] {
+  return specifiersOf(text)
+    .filter((specifier) => !specifier.startsWith("#"))
+    .map((specifier) => `${path}: "${specifier}" is not through the imports map`);
+}
+
 /** All boundary violations across the given source files. */
 function importViolations(sources: Source[]): string[] {
   return sources.flatMap(({ path, text }) => {
+    if (folderOf(path) === ENTRY_FOLDER) return entryViolations(path, text);
     if (!KNOWN_FOLDERS.has(folderOf(path))) return [`${path}: ${UNKNOWN_FOLDER}`];
     return specifiersOf(text).flatMap((specifier) => {
       const broken = breach(path, specifier);
@@ -140,6 +151,16 @@ describe("import boundaries", () => {
     assert.deepEqual(violations("other/x.ts", "export const x = 1;"), [`other/x.ts: ${UNKNOWN_FOLDER}`]);
     assert.deepEqual(violations("pane/x.ts", 'import { y } from "../other/y.ts";'), [
       `pane/x.ts: "../other/y.ts" ${UNKNOWN_FOLDER}`,
+    ]);
+  });
+
+  it("lets a mod entry import the view through the imports map and nothing else", () => {
+    assert.deepEqual(violations("mods/browser/main.ts", 'export { default } from "#pane/main.ts";'), []);
+    assert.deepEqual(violations("mods/browser/main.ts", 'export { default } from "../../pane/main.ts";'), [
+      'mods/browser/main.ts: "../../pane/main.ts" is not through the imports map',
+    ]);
+    assert.deepEqual(violations("mods/browser/main.ts", 'export { default } from "herdr";'), [
+      'mods/browser/main.ts: "herdr" is not through the imports map',
     ]);
   });
 

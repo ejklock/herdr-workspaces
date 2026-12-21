@@ -191,18 +191,24 @@ test("the release job's install check requires each installed mod's loader and i
   const listed = check.match(/for path in (mods\/workspaces\/main\.js [^;]*); do/)?.[1].split(" ");
   assert.deepEqual(listed, [
     "mods/workspaces/main.js",
+    "mods/editor/main.js",
     "mods/editor/editor/main.js",
+    "mods/editor-files/main.js",
     "mods/editor-files/files/main.js",
+    "mods/editor-changes/main.js",
     "mods/editor-changes/list/main.js",
-    "mods/editor-diff/changes/pane.js",
+    "mods/editor-diff/main.js",
+    "mods/editor-diff/changes/main.js",
+    "mods/editor-search/main.js",
+    "mods/editor-search/search/main.js",
     "mods/chat/main.js",
     "mods/chat/chat/main.js",
     "mods/chat-view/main.js",
     "mods/chat-view/chat-view/main.js",
     "mods/usage/main.js",
     "mods/usage/usage/main.js",
+    "mods/browser/main.js",
     "mods/browser/pane/main.js",
-    "mods/browser/kernel/cdp.js",
     "layouts/Workspaces.json",
   ]);
 });

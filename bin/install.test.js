@@ -121,30 +121,10 @@ import { execFileSync } from "node:child_process";
 if (process.env.STUB_BUILD_FAILS) process.exit(1);
 writeFileSync("build-ran", "yes");
 const out = "../../../build/editor/mods/";
-for (const f of ["editor/main.js", "format/run.js", "kernel/machines.js", "kernel/unsaved.js"]) {
-  mkdirSync(out + "editor/" + f.split("/")[0], { recursive: true });
-  writeFileSync(out + "editor/" + f, "built " + f);
+for (const f of ["editor/editor/main.js", "editor-files/files/main.js", "editor-changes/list/main.js", "editor-diff/changes/main.js", "editor-search/search/main.js"]) {
+  mkdirSync(out + f.split("/").slice(0, -1).join("/"), { recursive: true });
+  writeFileSync(out + f, "built " + f);
 }
-mkdirSync(out + "editor-files/files", { recursive: true });
-writeFileSync(out + "editor-files/files/main.js", "built files/main.js");
-mkdirSync(out + "editor-changes/list", { recursive: true });
-writeFileSync(out + "editor-changes/list/main.js", "built list/main.js");
-mkdirSync(out + "editor-changes/list/sections", { recursive: true });
-writeFileSync(out + "editor-changes/list/sections/commits.js", "built list/sections/commits.js");
-mkdirSync(out + "editor-changes/vendor", { recursive: true });
-writeFileSync(out + "editor-changes/vendor/vscode-scm-history.js", "built vendor/vscode-scm-history.js");
-mkdirSync(out + "editor-changes/kernel", { recursive: true });
-writeFileSync(out + "editor-changes/kernel/git.js", "built kernel/git.js");
-mkdirSync(out + "editor-diff/changes", { recursive: true });
-writeFileSync(out + "editor-diff/changes/pane.js", "built changes/pane.js");
-mkdirSync(out + "editor-diff/kernel", { recursive: true });
-writeFileSync(out + "editor-diff/kernel/view-targets.js", "built kernel/view-targets.js");
-mkdirSync(out + "editor-diff/vendor", { recursive: true });
-writeFileSync(out + "editor-diff/vendor/highlight.js", "vendored highlight.js");
-mkdirSync(out + "editor-search/search", { recursive: true });
-writeFileSync(out + "editor-search/search/main.js", "built search/main.js");
-mkdirSync(out + "editor-search/kernel", { recursive: true });
-writeFileSync(out + "editor-search/kernel/diff-pane.js", "built kernel/diff-pane.js");
 execFileSync("sh", ["../../../bin/plugin/assemble", ".", "editor", "editor-files icons", "editor-changes", "editor-diff", "editor-search"]);
 `;
 
@@ -180,7 +160,7 @@ import { execFileSync } from "node:child_process";
 if (process.env.STUB_BUILD_FAILS) process.exit(1);
 writeFileSync("build-ran", "yes");
 const out = "../../../build/browser/mods/";
-for (const f of ["browser/pane/main.js", "browser/kernel/cdp.js"]) {
+for (const f of ["browser/pane/main.js"]) {
   mkdirSync(out + f.split("/").slice(0, -1).join("/"), { recursive: true });
   writeFileSync(out + f, "built " + f);
 }
@@ -358,32 +338,26 @@ test("with no flag the workspaces, chat, chat-view, usage, pane-header, browser,
   }
   assert.ok(existsSync(join(home, "mods", "workspaces", "main.js")));
   assert.equal(readFileSync(join(home, "mods", "browser", "pane", "main.js"), "utf8"), "built browser/pane/main.js");
-  assert.equal(readFileSync(join(home, "mods", "browser", "kernel", "cdp.js"), "utf8"), "built browser/kernel/cdp.js");
   assert.ok(existsSync(join(home, "mods", "browser", "mod.json")));
-  assert.equal(readFileSync(join(home, "mods", "editor", "editor", "main.js"), "utf8"), "built editor/main.js");
-  assert.equal(readFileSync(join(home, "mods", "editor", "format", "run.js"), "utf8"), "built format/run.js");
-  assert.ok(existsSync(join(home, "mods", "editor", "kernel", "machines.js")));
-  assert.ok(existsSync(join(home, "mods", "editor", "kernel", "unsaved.js")));
-  assert.equal(readFileSync(join(home, "mods", "editor", "kernel", "machines.js"), "utf8"), "built kernel/machines.js");
-  assert.equal(readFileSync(join(home, "mods", "editor", "kernel", "unsaved.js"), "utf8"), "built kernel/unsaved.js");
-  assert.equal(readFileSync(join(home, "mods", "editor-files", "files", "main.js"), "utf8"), "built files/main.js");
+  assert.equal(readFileSync(join(home, "mods", "editor", "editor", "main.js"), "utf8"), "built editor/editor/main.js");
+  assert.equal(
+    readFileSync(join(home, "mods", "editor-files", "files", "main.js"), "utf8"),
+    "built editor-files/files/main.js",
+  );
   assert.ok(existsSync(join(home, "mods", "editor-files", "icons", "a.svg")));
-  assert.equal(readFileSync(join(home, "mods", "editor-changes", "list", "main.js"), "utf8"), "built list/main.js");
   assert.equal(
-    readFileSync(join(home, "mods", "editor-changes", "list", "sections", "commits.js"), "utf8"),
-    "built list/sections/commits.js",
+    readFileSync(join(home, "mods", "editor-changes", "list", "main.js"), "utf8"),
+    "built editor-changes/list/main.js",
   );
   assert.equal(
-    readFileSync(join(home, "mods", "editor-changes", "vendor", "vscode-scm-history.js"), "utf8"),
-    "built vendor/vscode-scm-history.js",
+    readFileSync(join(home, "mods", "editor-diff", "changes", "main.js"), "utf8"),
+    "built editor-diff/changes/main.js",
   );
-  assert.equal(readFileSync(join(home, "mods", "editor-diff", "changes", "pane.js"), "utf8"), "built changes/pane.js");
   assert.ok(existsSync(join(home, "mods", "editor-changes", "mod.json")));
   assert.ok(existsSync(join(home, "mods", "editor-diff", "mod.json")));
-  assert.equal(readFileSync(join(home, "mods", "editor-search", "search", "main.js"), "utf8"), "built search/main.js");
   assert.equal(
-    readFileSync(join(home, "mods", "editor-search", "kernel", "diff-pane.js"), "utf8"),
-    "built kernel/diff-pane.js",
+    readFileSync(join(home, "mods", "editor-search", "search", "main.js"), "utf8"),
+    "built editor-search/search/main.js",
   );
   assert.ok(existsSync(join(home, "mods", "editor-search", "mod.json")));
   assert.equal(readFileSync(join(home, "mods", "chat", "chat", "main.js"), "utf8"), "built chat/chat/main.js");
@@ -802,7 +776,7 @@ test("without editor leaves the editor, editor-files, editor-changes, editor-dif
   );
   assert.ok(existsSync(join(home, "mods", "editor-files", "files", "main.js")));
   assert.ok(existsSync(join(home, "mods", "editor-changes", "list", "main.js")));
-  assert.ok(existsSync(join(home, "mods", "editor-diff", "changes", "pane.js")));
+  assert.ok(existsSync(join(home, "mods", "editor-diff", "changes", "main.js")));
   assert.ok(existsSync(join(home, "mods", "editor-search", "search", "main.js")));
   assert.equal(installedLayout(home), withAgentsHeader(shippedLayout));
   assert.ok(!existsSync(join(stub.plugin, "build-ran")));
@@ -1535,12 +1509,11 @@ test("a copy without the editor sources installs the editor's built output and r
   assert.ok(!existsSync(join(stub.agents, "build-ran")));
   assert.equal(readFileSync(join(home, "mods", "chat", "chat", "main.js"), "utf8"), "built chat/chat/main.js");
   assert.equal(readFileSync(join(home, "mods", "usage", "usage", "main.js"), "utf8"), "built usage/usage/main.js");
-  assert.equal(readFileSync(join(home, "mods", "editor", "editor", "main.js"), "utf8"), "built editor/main.js");
-  assert.ok(existsSync(join(home, "mods", "editor", "kernel", "machines.js")));
-  assert.ok(existsSync(join(home, "mods", "editor", "kernel", "unsaved.js")));
-  assert.equal(readFileSync(join(home, "mods", "editor", "kernel", "machines.js"), "utf8"), "built kernel/machines.js");
-  assert.equal(readFileSync(join(home, "mods", "editor", "kernel", "unsaved.js"), "utf8"), "built kernel/unsaved.js");
-  assert.equal(readFileSync(join(home, "mods", "editor-diff", "changes", "pane.js"), "utf8"), "built changes/pane.js");
+  assert.equal(readFileSync(join(home, "mods", "editor", "editor", "main.js"), "utf8"), "built editor/editor/main.js");
+  assert.equal(
+    readFileSync(join(home, "mods", "editor-diff", "changes", "main.js"), "utf8"),
+    "built editor-diff/changes/main.js",
+  );
   assert.match(installedLayout(home), /"mod": "editor-files"/);
 });
 
@@ -1710,7 +1683,7 @@ test("a mod's tracked files and compiled output are installed from the build fol
   const run = install(home, { installScript: stub.script });
   assert.equal(run.status, 0, run.stderr);
   assert.equal(readFileSync(join(home, "mods", "editor", "mod.json"), "utf8"), "{}");
-  assert.equal(readFileSync(join(home, "mods", "editor", "editor", "main.js"), "utf8"), "built editor/main.js");
+  assert.equal(readFileSync(join(home, "mods", "editor", "editor", "main.js"), "utf8"), "built editor/editor/main.js");
   assert.equal(readFileSync(join(home, "mods", "chat", "message-square.svg"), "utf8"), "<svg/>");
   assert.equal(readFileSync(join(home, "mods", "editor-files", "icons", "a.svg"), "utf8"), "<svg/>");
 });
@@ -2387,8 +2360,8 @@ test(
       "workspaces",
     ]);
     for (const path of [
+      "browser/main.js",
       "browser/pane/main.js",
-      "browser/kernel/cdp.js",
       "browser/mod.json",
       "chat/chat/main.js",
       "chat/message-square.svg",
@@ -2397,19 +2370,20 @@ test(
       "chat-view/bot.svg",
       "chat-view/square-terminal.svg",
       "chat-view/LICENSE-lucide.txt",
+      "editor/main.js",
       "editor/editor/main.js",
-      "editor/format/index.js",
-      "editor/kernel/machines.js",
-      "editor/kernel/unsaved.js",
+      "editor-files/main.js",
       "editor-files/files/main.js",
       "editor-files/icons",
+      "editor-changes/main.js",
       "editor-changes/list/main.js",
-      "editor-changes/list/sections/commits.js",
-      "editor-changes/vendor/vscode-scm-history.js",
-      "editor-changes/kernel/git.js",
-      "editor-diff/changes/pane.js",
+      "editor-changes/list/LICENSE-vscode.txt",
+      "editor-diff/main.js",
+      "editor-diff/changes/main.js",
+      "editor-diff/changes/LICENSE-highlight.js.txt",
+      "editor-search/main.js",
       "editor-search/search/main.js",
-      "editor-search/kernel/diff-pane.js",
+      "editor-search/search/LICENSE-vscode.txt",
       "usage/usage/main.js",
       "workspaces/main.js",
       "workspaces/mod.json",

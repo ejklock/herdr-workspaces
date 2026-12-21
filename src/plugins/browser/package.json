@@ -11,16 +11,18 @@
   "scripts": {
     "types": "sh ../../../bin/plugin/copy-types",
     "prebuild": "sh ../../../bin/plugin/copy-types",
-    "build": "tsc -p tsconfig.json && npm run assemble",
+    "build": "tsc -p tsconfig.json && npm run emit",
     "assemble": "sh ../../../bin/plugin/assemble . browser",
     "emit": "bin/emit && npm run assemble",
     "install:files": "npm run build && bin/install-files \"$HOME/.config/herdr-app\"",
     "pretypecheck": "sh ../../../bin/plugin/copy-types",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
     "test": "node --test"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
+    "acorn": "8.19.2",
+    "esbuild": "0.28.2",
     "typescript": "^7.0.2"
   }
 }

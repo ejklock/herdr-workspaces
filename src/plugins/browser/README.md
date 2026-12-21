@@ -16,8 +16,8 @@ A `browser` pane mod for the Herdr desktop app that renders live web pages by dr
 Run from `src/plugins/browser/` after `npm install` at the repository root (the root `bin/install` builds and installs this plugin alongside the other plugins unless `--without browser` is passed):
 
 ```sh
-npm run build         # copies Herdr .d.ts into the root types/ and compiles src/ into ../../../build/browser/mods/browser/ and adds the tracked mod files there
-npm run emit          # the same build with --noCheck and temporary stub types (no Herdr install needed)
+npm run build         # copies Herdr .d.ts into the root types/, type checks src/, then bundles src/mods/browser/main.ts into ../../../build/browser/mods/browser/pane/main.js (the file the tracked main.js re-exports) and adds the tracked mod files there
+npm run emit          # the bundling alone, with no type check and no Herdr install needed
 npm run typecheck     # checks src/ against Herdr .d.ts and tests/ against @types/node
 npm test              # runs the plugin unit and import-boundary suite
 npm run install:files # builds and copies build/browser/mods/browser into ~/.config/herdr-app/mods/browser

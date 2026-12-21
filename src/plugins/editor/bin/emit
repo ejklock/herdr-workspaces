@@ -1,13 +1,45 @@
 #!/bin/sh
-# Writes the editor's JavaScript without type checking, for a machine with no Herdr app home, such as the release
-# runner; bin/plugin/emit at the repository root compiles each of this plugin's tsconfigs into build/editor/mods at the
-# repository root, and the plugin's assemble script then adds the tracked files.
-# Usage: bin/emit (tsc must be on PATH, as in an npm script)
+# Bundles each of the editor's five mods into one JavaScript file, without type checking, for a machine with no Herdr app
+# home, such as the release runner. A mod's entry is src/mods/<mod>/main.ts, which re-exports the view class from the
+# mod's own folder under src; its bundle is build/editor/mods/<mod>/<folder>/main.js at the repository root, the file the
+# mod's own tracked main.js re-exports. gpui-kit, gpui-base, herdr and the runtime's buffer, crypto and fs/promises stay
+# imports of the bundle, as Herdr's mod runtime provides them; the shared bundler, bin/plugin/bundle.mjs at the repository root, bundles everything else, so highlight.js
+# is inlined in the diff pane's bundle. The sources use only erasable TypeScript syntax, so the output is the same as after
+# the type check, which stays with `npm run build` on a machine with Herdr. A mod's folder in the build folder is emptied
+# first, so no file of an earlier build stays beside the bundle.
+# The licenses of the code a bundle holds travel beside it: VS Code's (the search engine's and the source control graph's
+# lanes, and the replace engine the search and the diff pane share) and highlight.js's, which is read from the installed
+# @highlightjs/cdn-assets package. The plugin's assemble script then adds the tracked files.
+# Usage: bin/emit (node and the plugin's node_modules must be there, as in an npm script)
 set -eu
 
 plugin=$(cd "$(dirname "$0")/.." && pwd -P)
-root=$(cd "$plugin/../../.." && pwd -P)
-sh "$root/bin/plugin/emit" "$plugin" tsconfig.json tsconfig.files.json tsconfig.diff.json tsconfig.list.json tsconfig.search.json
+cd "$plugin"
+build=../../../build/editor/mods
 
-# The search engine is ported from VS Code, whose license travels beside the built files; tsc copies no text files.
-cp "$plugin/src/search/LICENSE-vscode.txt" "$root/build/editor/mods/editor-search/search/LICENSE-vscode.txt"
+highlight_manifest=$(node -p "require.resolve('@highlightjs/cdn-assets/package.json')" 2>/dev/null) || {
+  echo "refusing: @highlightjs/cdn-assets is not installed (run npm install at the repository root)" >&2
+  exit 1
+}
+highlight_license=$(dirname "$highlight_manifest")/LICENSE
+[ -f "$highlight_license" ] || {
+  echo "refusing: $highlight_license is not a file" >&2
+  exit 1
+}
+
+# Usage: bundle <mod> <folder inside the mod that holds the bundle>
+bundle() {
+  rm -rf "${build:?}/$1"
+  node ../../../bin/plugin/bundle.mjs --external herdr --external gpui-kit --external gpui-base --external buffer --external crypto --external fs/promises --outfile "$build/$1/$2/main.js" "src/mods/$1/main.ts"
+}
+
+bundle editor editor
+bundle editor-files files
+bundle editor-changes list
+bundle editor-diff changes
+bundle editor-search search
+
+cp src/vendor/LICENSE-vscode.txt "$build/editor-changes/list/LICENSE-vscode.txt"
+cp src/search/LICENSE-vscode.txt "$build/editor-search/search/LICENSE-vscode.txt"
+cp src/search/LICENSE-vscode.txt "$build/editor-diff/changes/LICENSE-vscode.txt"
+cp "$highlight_license" "$build/editor-diff/changes/LICENSE-highlight.js.txt"

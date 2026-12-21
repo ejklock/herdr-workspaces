@@ -33,7 +33,7 @@ import { shortCommitOf } from "../kernel/view-targets.ts";
 import type { Row, Cell } from "./diff.ts";
 import { rowSpans, wrapPieces, mergeSpans, type Segment, type Span } from "./words.ts";
 import { cachedSyntaxLines, syntaxLines, syntaxPalette, sideTexts, type SyntaxSpan } from "./syntax.ts";
-import hljs from "../vendor/highlight.js";
+import hljs from "@highlightjs/cdn-assets/es/highlight.js";
 import { TARGETS_KEY, WRAP_KEY, EARLIER_TARGETS_KEY, EARLIER_WRAP_KEY, renamedKey } from "./rows.ts";
 import { diffTints, type DiffTints, type Tint } from "./tints.ts";
 

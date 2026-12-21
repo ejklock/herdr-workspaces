@@ -15,19 +15,21 @@
     "#vendor/*": "./src/vendor/*"
   },
   "scripts": {
-    "prebuild": "sh ../../../bin/plugin/copy-types && bin/copy-highlight",
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.files.json && tsc -p tsconfig.diff.json && tsc -p tsconfig.list.json && tsc -p tsconfig.search.json && cp src/search/LICENSE-vscode.txt ../../../build/editor/mods/editor-search/search/LICENSE-vscode.txt && npm run assemble",
+    "prebuild": "sh ../../../bin/plugin/copy-types",
+    "build": "tsc -p tsconfig.json && npm run emit",
     "assemble": "sh ../../../bin/plugin/assemble . editor \"editor-files icons\" editor-changes editor-diff editor-search",
-    "emit": "bin/copy-highlight && bin/emit && npm run assemble",
+    "emit": "bin/emit && npm run assemble",
     "install:files": "npm run build && bin/install-files \"$HOME/.config/herdr-app\"",
     "pretypecheck": "sh ../../../bin/plugin/copy-types",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.files.json --noEmit && tsc -p tsconfig.diff.json --noEmit && tsc -p tsconfig.list.json --noEmit && tsc -p tsconfig.search.json --noEmit && tsc -p tsconfig.test.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
     "test": "node --test",
     "coverage": "mkdir -p coverage && node --test --experimental-test-coverage --test-coverage-include='src/**/*.ts' --test-reporter=lcov --test-reporter-destination=coverage/lcov.info --test-reporter=spec --test-reporter-destination=stdout && se-gates qg coverage-receipt"
   },
   "devDependencies": {
     "@highlightjs/cdn-assets": "11.12.0",
     "@types/node": "^26.6.6",
+    "acorn": "8.19.2",
+    "esbuild": "0.28.2",
     "typescript": "^7.0.2"
   }
 }

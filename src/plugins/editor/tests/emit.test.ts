@@ -4,7 +4,6 @@ import { spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
-  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -17,97 +16,119 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const source = resolve(import.meta.dirname, "..");
-const compilerBin = resolve(source, "..", "..", "..", "node_modules", ".bin");
-const helpers = resolve(source, "..", "..", "..", "bin", "plugin");
-const configs = [
-  "tsconfig.json",
-  "tsconfig.files.json",
-  "tsconfig.diff.json",
-  "tsconfig.list.json",
-  "tsconfig.search.json",
-];
-const entries = [
-  "editor/editor/main.js",
-  "editor-files/files/main.js",
-  "editor-changes/list/main.js",
-  "editor-diff/changes/pane.js",
-  "editor-search/search/main.js",
-  "editor-search/kernel/diff-pane.js",
-];
+const repository = resolve(source, "..", "..", "..");
+
+// Each mod with the folder inside it that holds the bundle its tracked main.js re-exports.
+const bundles: Record<string, string> = {
+  editor: "editor",
+  "editor-files": "files",
+  "editor-changes": "list",
+  "editor-diff": "changes",
+  "editor-search": "search",
+};
+// What Herdr's mod runtime provides: the only imports a bundle keeps.
+const HOST_MODULES = new Set(["herdr", "gpui-kit", "gpui-base", "buffer", "crypto", "fs/promises"]);
 
 let root: string;
 let plugin: string;
 
-const types = (name = "") => join(plugin, "types", name);
+const built = (...path: string[]) => join(root, "build", "editor", "mods", ...path);
 const emit = () =>
-  spawnSync("sh", [join(plugin, "bin", "emit")], {
+  spawnSync("npm", ["run", "emit", "--silent"], {
+    cwd: plugin,
     encoding: "utf8",
-    env: { PATH: `${compilerBin}:${process.env["PATH"] ?? ""}`, HOME: root },
+    env: { PATH: process.env["PATH"] ?? "", HOME: root },
   });
+const filesUnder = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true })
+    .flatMap((entry) =>
+      entry.isDirectory() ? filesUnder(join(dir, entry.name)).map((file) => `${entry.name}/${file}`) : [entry.name],
+    )
+    .sort();
+const importedModules = (text: string): string[] =>
+  [...text.matchAll(/^(?:import|export)\b[^;]*?\bfrom\s*["']([^"']+)["']/gm)].map((match) => match[1] ?? "");
 
-// A copy of the plugin's sources and build configs, with no Herdr type files, as on a CI runner, at the place a
-// checkout holds it, beside the repository's shared plugin scripts.
+// A copy of the plugin's sources, tracked mod files and build scripts at the place a checkout holds them, beside the
+// repository's shared plugin scripts and its installed packages, and with no Herdr type files anywhere, as on a CI
+// runner.
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "emit-")));
   plugin = join(root, "src", "plugins", "editor");
-  cpSync(helpers, join(root, "bin", "plugin"), { recursive: true });
-  cpSync(join(source, "src"), join(plugin, "src"), { recursive: true });
-  cpSync(join(source, "bin"), join(plugin, "bin"), { recursive: true });
-  for (const config of configs) cpSync(join(source, config), join(plugin, config));
+  cpSync(join(repository, "bin", "plugin"), join(root, "bin", "plugin"), { recursive: true });
+  for (const name of ["src", "bin", "mods"]) cpSync(join(source, name), join(plugin, name), { recursive: true });
+  for (const name of ["package.json", "tsconfig.json"]) cpSync(join(source, name), join(plugin, name));
+  cpSync(join(repository, "tsconfig.base.json"), join(root, "tsconfig.base.json"));
+  symlinkSync(join(repository, "node_modules"), join(root, "node_modules"));
 });
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("emitting the plugin without Herdr's type files", () => {
-  it("writes every mod's JavaScript and leaves no stand-in type file behind", () => {
+  it("writes each mod's tracked main.js and one bundle main.js, and no stand-in type file", () => {
     const run = emit();
     assert.equal(run.status, 0, run.stderr);
-    for (const entry of entries) assert.ok(existsSync(join(root, "build", "editor", "mods", entry)), entry);
-    assert.ok(!existsSync(types()));
-  });
-
-  it("ships the search engine's license beside its built files", () => {
-    const run = emit();
-    assert.equal(run.status, 0, run.stderr);
-    assert.equal(
-      readFileSync(join(root, "build", "editor", "mods", "editor-search", "search", "LICENSE-vscode.txt"), "utf8"),
-      readFileSync(join(source, "src", "search", "LICENSE-vscode.txt"), "utf8"),
+    for (const [mod, folder] of Object.entries(bundles)) {
+      const scripts = filesUnder(built(mod)).filter((file) => file.endsWith(".js"));
+      assert.deepEqual(scripts, ["main.js", `${folder}/main.js`].sort(), mod);
+      assert.equal(readFileSync(built(mod, "main.js"), "utf8"), `export { default } from "./${folder}/main.js";\n`);
+    }
+    assert.ok(!existsSync(join(plugin, "types")));
+    assert.ok(!existsSync(join(root, "types")));
+    assert.deepEqual(
+      filesUnder(join(root, "build")).filter((file) => file.endsWith(".d.ts")),
+      [],
     );
   });
 
-  it("keeps real type files in place and unchanged", () => {
-    mkdirSync(types());
-    writeFileSync(types("herdr.d.ts"), "export declare const real: 1;\n");
-    writeFileSync(types("gpui-kit.d.ts"), "declare const kit: 1;\n");
+  it("keeps only the host's modules as imports of each bundle", () => {
     const run = emit();
     assert.equal(run.status, 0, run.stderr);
-    assert.equal(readFileSync(types("herdr.d.ts"), "utf8"), "export declare const real: 1;\n");
-    assert.equal(readFileSync(types("gpui-kit.d.ts"), "utf8"), "declare const kit: 1;\n");
+    for (const [mod, folder] of Object.entries(bundles)) {
+      const imports = importedModules(readFileSync(built(mod, folder, "main.js"), "utf8"));
+      assert.deepEqual(
+        imports.filter((specifier) => !HOST_MODULES.has(specifier)),
+        [],
+        mod,
+      );
+    }
   });
 
-  it("fills in only the missing type file and removes only that one", () => {
-    mkdirSync(types());
-    writeFileSync(types("herdr.d.ts"), "export declare const real: 1;\n");
+  it("inlines highlight.js into the diff pane's bundle and ships its license beside it", () => {
     const run = emit();
     assert.equal(run.status, 0, run.stderr);
-    assert.deepEqual(readdirSync(types()), ["herdr.d.ts"]);
+    const bundle = readFileSync(built("editor-diff", "changes", "main.js"), "utf8");
+    assert.match(bundle, /registerLanguage/);
+    assert.equal(
+      readFileSync(built("editor-diff", "changes", "LICENSE-highlight.js.txt"), "utf8"),
+      readFileSync(join(repository, "node_modules", "@highlightjs", "cdn-assets", "LICENSE"), "utf8"),
+    );
   });
 
-  it("refuses a types folder that is a link and writes nothing through it", () => {
-    const outside = join(root, "outside");
-    mkdirSync(outside);
-    symlinkSync(outside, types());
+  it("ships the VS Code license beside the bundles that hold code ported from it", () => {
     const run = emit();
-    assert.notEqual(run.status, 0);
-    assert.match(run.stderr, /symlink/);
-    assert.deepEqual(readdirSync(outside), []);
-    assert.ok(!existsSync(join(root, "build")));
+    assert.equal(run.status, 0, run.stderr);
+    const license = readFileSync(join(source, "src", "search", "LICENSE-vscode.txt"), "utf8");
+    assert.equal(readFileSync(built("editor-search", "search", "LICENSE-vscode.txt"), "utf8"), license);
+    assert.equal(readFileSync(built("editor-changes", "list", "LICENSE-vscode.txt"), "utf8"), license);
+    assert.equal(readFileSync(built("editor-diff", "changes", "LICENSE-vscode.txt"), "utf8"), license);
   });
 
-  it("stops at a compile error and still removes the stand-in type files", () => {
+  it("empties a mod's build folder first, so no file of an earlier build stays beside the bundle", () => {
+    assert.equal(emit().status, 0);
+    writeFileSync(built("editor-diff", "changes", "stale.js"), "export {};\n");
+    const run = emit();
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(!existsSync(built("editor-diff", "changes", "stale.js")));
+  });
+
+  it("stops at a syntax error in a source", () => {
     writeFileSync(join(plugin, "src", "editor", "broken.ts"), "export const x = ;\n");
+    writeFileSync(
+      join(plugin, "src", "editor", "main.ts"),
+      `${readFileSync(join(plugin, "src", "editor", "main.ts"), "utf8")}\nexport { x } from "./broken.ts";\n`,
+    );
     const run = emit();
     assert.notEqual(run.status, 0);
-    assert.ok(!existsSync(types()));
+    assert.ok(!existsSync(built("editor", "editor", "main.js")));
   });
 });

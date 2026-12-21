@@ -1,5 +1,6 @@
-// Types for the vendored highlight.js that the build copies to mods/editor-diff/vendor/highlight.js.
-import type { Highlighter } from "../changes/syntax.ts";
-
-declare const hljs: Highlighter;
-export default hljs;
+// Types for the highlight.js CDN build, which ships none: the diff pane imports it from the @highlightjs/cdn-assets
+// package, and the bundler inlines it. Only the calls the pane makes are described.
+declare module "@highlightjs/cdn-assets/es/highlight.js" {
+  const hljs: import("../changes/syntax.ts").Highlighter;
+  export default hljs;
+}

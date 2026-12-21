@@ -43,8 +43,10 @@ const ARM_OF: Record<string, string> = {
 // The arm that owns each vendored file; only that arm may import it.
 const VENDOR_ARM: Record<string, string> = {
   "vendor/vscode-scm-history.ts": "version-control",
-  "vendor/highlight.js": "version-control",
 };
+
+// The folder of the mod entries: each file only re-exports a view class through the package's `#` imports map.
+const ENTRY_FOLDER = "mods";
 
 // The one vendored typing that imports a module outside the vendor folder: the type it describes.
 const VENDOR_TYPING = { file: "vendor/highlight.d.ts", target: "changes/syntax.ts" };
@@ -179,6 +181,19 @@ function armBreach(path: string, target: string | undefined): string | undefined
 }
 
 /**
+ * The rule a mod entry breaks, if any: it imports only through the package's `#` imports map, which names a view's folder.
+ *
+ * @param {string} path - The entry file, relative to `src`.
+ * @param {string} text - Its source text.
+ * @returns {string[]} One message per import that does not go through the map.
+ */
+function entryViolations(path: string, text: string): string[] {
+  return specifiersOf(text)
+    .filter((specifier) => !specifier.startsWith("#"))
+    .map((specifier) => `${path}: "${specifier}" is not through the imports map`);
+}
+
+/**
  * The import rules over a set of sources: an arm imports the kernel and never another arm, only a view file
  * imports "herdr", the kernel imports nothing outside itself, and every file and import target sits in a
  * folder the rule knows.
@@ -188,6 +203,7 @@ function armBreach(path: string, target: string | undefined): string | undefined
  */
 function importViolations(sources: Source[]): string[] {
   return sources.flatMap(({ path, text }) => {
+    if (folderOf(path) === ENTRY_FOLDER) return entryViolations(path, text);
     if (!isKnownFolder(folderOf(path))) return [`${path}: ${UNKNOWN_FOLDER}`];
     return specifiersOf(text).flatMap((specifier) => {
       const broken = breach(path, specifier);
@@ -348,6 +364,16 @@ describe("import rule", () => {
     assert.deepEqual(specifiersOf("// import('../x.ts')\nconst s = \"import('../x.ts')\";"), []);
   });
 
+  it("lets a mod entry import a view through the imports map and nothing else", () => {
+    assert.deepEqual(violations("mods/editor/main.ts", 'export { default } from "#editor/main.ts";'), []);
+    assert.deepEqual(violations("mods/editor/main.ts", 'export { default } from "../../editor/main.ts";'), [
+      'mods/editor/main.ts: "../../editor/main.ts" is not through the imports map',
+    ]);
+    assert.deepEqual(violations("mods/editor/main.ts", 'export { default } from "herdr";'), [
+      'mods/editor/main.ts: "herdr" is not through the imports map',
+    ]);
+  });
+
   it("flags a file in a folder the rule does not know", () => {
     const unknown = (path: string) => `${path}: is in a folder the import rule does not know`;
     assert.deepEqual(violations("browser/x.ts", 'import { a } from "../kernel/y.ts";'), [unknown("browser/x.ts")]);
@@ -365,10 +391,6 @@ describe("import rule", () => {
     assert.deepEqual(violations("editor/x.ts", 'import a from "../vendor/vscode-scm-history.ts";'), [
       'editor/x.ts: "../vendor/vscode-scm-history.ts" is another arm',
     ]);
-    assert.deepEqual(violations("editor/x.ts", 'import a from "../vendor/highlight.js";'), [
-      'editor/x.ts: "../vendor/highlight.js" is another arm',
-    ]);
-    assert.deepEqual(violations("changes/x.ts", 'import a from "../vendor/highlight.js";'), []);
     assert.deepEqual(violations("list/x.ts", 'import a from "../vendor/vscode-scm-history.ts";'), []);
   });
 });

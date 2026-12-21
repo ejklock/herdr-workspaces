@@ -1,1 +1,1 @@
-export { default } from "./changes/pane.js";
+export { default } from "./changes/main.js";
