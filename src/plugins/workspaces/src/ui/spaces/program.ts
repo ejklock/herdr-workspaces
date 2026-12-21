@@ -31,6 +31,8 @@ export type Reads = {
   readonly spaces: () => SpaceFacts[];
   readonly panes: () => PaneFacts[];
   readonly terminals: () => TerminalFacts[];
+  /** What the chat toggle shared: the [chat pane, terminal] pairs of the terminals parked behind a chat pane. */
+  readonly chatPanes: () => unknown;
   readonly layouts: () => MachineLayout[];
   /** The active workspace's id; none under Default. */
   readonly active: () => string | undefined;
@@ -74,6 +76,7 @@ function seedOf(reads: Reads): Seed {
     spaces: reads.spaces(),
     panes: reads.panes(),
     terminals: reads.terminals(),
+    chatPanes: reads.chatPanes(),
     layouts: reads.layouts(),
     active: reads.active(),
     home: reads.home(),
@@ -123,6 +126,7 @@ function subscriptionsOf(reads: Reads): readonly Sub<Msg>[] {
     reading("spaces", reads.spaces, (spaces): Msg => ({ type: "spacesRead", spaces })),
     reading("panes", reads.panes, (panes): Msg => ({ type: "panesRead", panes })),
     reading("terminals", reads.terminals, (terminals): Msg => ({ type: "terminalsRead", terminals })),
+    reading("chat-panes", reads.chatPanes, (chatPanes): Msg => ({ type: "chatPanesRead", chatPanes })),
     reading("layouts", reads.layouts, (layouts): Msg => ({ type: "layoutsRead", layouts })),
     reading("active", reads.active, (active): Msg => ({ type: "activeRead", active })),
     reading("home", reads.home, (home): Msg => ({ type: "homeRead", home })),

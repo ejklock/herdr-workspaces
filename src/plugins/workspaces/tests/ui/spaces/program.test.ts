@@ -27,6 +27,8 @@ type HostState = {
   spaces: SpaceFacts[];
   panes: PaneFacts[];
   terminals: TerminalFacts[];
+  /** What the chat toggle shared: the [chat pane, terminal] pairs. */
+  chatPanes: unknown;
   layouts: MachineLayout[];
   active: string | undefined;
   focusFlag: unknown;
@@ -51,6 +53,7 @@ function hostState(over: Partial<HostState> = {}): HostState {
     spaces: [],
     panes: [],
     terminals: [],
+    chatPanes: undefined,
     layouts: [layout(null, "ready")],
     active: undefined,
     focusFlag: null,
@@ -75,6 +78,7 @@ function readsOf(state: HostState): Reads {
     spaces: () => state.spaces,
     panes: () => state.panes,
     terminals: () => state.terminals,
+    chatPanes: () => state.chatPanes,
     layouts: () => state.layouts,
     active: () => state.active,
     home: () => ({ shared: undefined, app: "/home/app" }),
@@ -642,6 +646,22 @@ describe("the terminals no space holds", () => {
     fire(byId(host, "unplaced-close-t1"), "on_click");
     host.settle();
     assert.deepEqual(only(commands, "run"), [{ type: "run", name: "terminal.kill", args: { terminal: "t1" } }]);
+  });
+
+  it("draws no row for a terminal parked behind a chat pane, and draws it again once the chat pane is gone", () => {
+    const chat = pane("s1", { pane: "p9", terminal: null, mod: "chat-view" });
+    const { host, state } = start({
+      spaces: [space("s1", { active: true })],
+      panes: [chat],
+      terminals,
+      chatPanes: [["p9", "t1"]],
+    });
+    assert.equal(byId(host, "unplaced-t1"), undefined);
+    assert.ok(byId(host, "unplaced-abby/t2"), "a terminal no chat pane stands in for stays listed");
+    state.panes = [];
+    host.invalidate();
+    host.settle();
+    assert.ok(byId(host, "unplaced-t1"));
   });
 
   it("is not drawn in the narrow rail", () => {

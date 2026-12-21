@@ -18,10 +18,11 @@ export type SpaceFacts = {
   readonly tabs: readonly { readonly id: string }[];
 };
 
-/** A pane as the list reads it: where its terminal is now, and whether something is running in front of the shell. */
+/** A pane as the list reads it: where its terminal is now, and whether something is running in front of the shell. A mod pane names its mod. */
 export type PaneFacts = {
   readonly pane: string;
   readonly terminal: string | null;
+  readonly mod?: string;
   readonly tab: string;
   readonly cwd: string | null;
   readonly status: string | null;
@@ -80,6 +81,7 @@ export type Seed = {
   readonly spaces: readonly SpaceFacts[];
   readonly panes: readonly PaneFacts[];
   readonly terminals: readonly TerminalFacts[];
+  readonly chatPanes: unknown;
   readonly layouts: readonly MachineLayout[];
   readonly active: string | undefined;
   readonly home: StoreHome;
@@ -98,6 +100,8 @@ export type Model = {
   readonly spaces: readonly SpaceFacts[];
   readonly panes: readonly PaneFacts[];
   readonly terminals: readonly TerminalFacts[];
+  /** What the chat toggle shared: the [chat pane, terminal] pairs of the terminals parked behind a chat pane; read as shared, so it is unparsed. */
+  readonly chatPanes: unknown;
   readonly layouts: readonly MachineLayout[];
   readonly active: string | undefined;
   readonly home: StoreHome;
@@ -171,6 +175,7 @@ export type Msg =
   | { readonly type: "spacesRead"; readonly spaces: readonly SpaceFacts[] }
   | { readonly type: "panesRead"; readonly panes: readonly PaneFacts[] }
   | { readonly type: "terminalsRead"; readonly terminals: readonly TerminalFacts[] }
+  | { readonly type: "chatPanesRead"; readonly chatPanes: unknown }
   | { readonly type: "layoutsRead"; readonly layouts: readonly MachineLayout[] }
   | { readonly type: "activeRead"; readonly active: string | undefined }
   | { readonly type: "homeRead"; readonly home: StoreHome }

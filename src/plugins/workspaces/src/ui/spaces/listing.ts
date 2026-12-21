@@ -78,11 +78,19 @@ export function isLoading(model: Model, machine: string | null): boolean {
 }
 
 /**
- * The live terminals no listed space holds.
+ * The live terminals no listed space holds, leaving out those parked behind a listed chat pane.
  *
  * @param {Model} model - The model.
  * @returns {TerminalFacts[]} The terminals the "Unplaced" rows show.
  */
 export function unplacedOf(model: Model): TerminalFacts[] {
-  return unplacedTerminals(model.store, model.active, model.terminals, model.spaces, model.layouts);
+  return unplacedTerminals(
+    model.store,
+    model.active,
+    model.terminals,
+    model.spaces,
+    model.layouts,
+    model.chatPanes,
+    model.panes,
+  );
 }
