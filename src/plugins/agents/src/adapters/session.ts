@@ -1,8 +1,9 @@
 // The chat's session as the root program reaches it: a source of its changes and the one command that tells it what the
 // chat sees. It imports nothing from Herdr or the kit, so a node test runs it against a session whose host calls are fakes.
-import type { Adapters, SourceSub } from "@herdr-ade/view-program";
+import type { LogWriter } from "@herdr-ade/kernel";
+import type { Adapters, MountOptions, SourceSub } from "@herdr-ade/view-program";
 import { ChatSession, type SessionDeps, type SessionState } from "#chat-view/session.ts";
-import type { Msg, ObserveCommand } from "#ui/conversation/model.ts";
+import type { Command, Msg, ObserveCommand } from "#ui/conversation/model.ts";
 
 /** The key of the source that carries the session's changes. */
 export const SESSION_SOURCE = "session";
@@ -71,5 +72,24 @@ export function conversationAdapters(link: SessionLink): Adapters<ObserveCommand
       link.session.observe({ shown: command.shown, open: new Set(command.open) });
       return { type: "sessionRead", state: link.session.state() };
     },
+  };
+}
+
+/**
+ * What the root program's loop says when something goes wrong: a command that failed goes to the log, and the loop gets the
+ * message the program takes for it; a warning of the loop goes to the log as it is. Nothing reaches the person: both are for
+ * the developer.
+ *
+ * @param {LogWriter} log - The file the lines go to.
+ * @param {string} who - The name that leads each line.
+ * @returns {Pick<MountOptions<Command, Msg>, "commandFailed" | "warn">} The two functions the loop is mounted with.
+ */
+export function loopReports(log: LogWriter, who: string): Pick<MountOptions<Command, Msg>, "commandFailed" | "warn"> {
+  return {
+    commandFailed: (command, error): Msg => {
+      log.write(who, `The command "${command.type}" failed: ${String(error)}`);
+      return { type: "commandFailed", command: command.type, why: String(error) };
+    },
+    warn: (message) => log.write(who, message),
   };
 }

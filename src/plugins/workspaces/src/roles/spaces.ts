@@ -3,7 +3,7 @@
 
 import { View, type AsyncContext, type Context, type Element, type Entity } from "gpui-kit";
 import { mount, type MountedView } from "@herdr-ade/view-program";
-import { roleWarning } from "#adapters/host.ts";
+import { roleWarning, startWarningLog } from "#adapters/host.ts";
 import { spacesAdapters, spacesCommandFailed, spacesReads } from "#adapters/spaces.ts";
 import { spacesProgram } from "#ui/spaces/program.ts";
 
@@ -15,6 +15,7 @@ export default class Spaces extends View {
       adapters: spacesAdapters,
       commandFailed: spacesCommandFailed,
       warn: roleWarning("spaces"),
+      started: startWarningLog,
     });
     this.#mounted = new Mounted();
     this.#mounted.init(props, cx);

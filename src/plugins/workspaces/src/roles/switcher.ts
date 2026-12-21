@@ -3,7 +3,7 @@
 import { View } from "gpui-kit";
 import { appHome, home, shared, theme } from "herdr";
 import { mount } from "@herdr-ade/view-program";
-import { roleWarning } from "#adapters/host.ts";
+import { roleWarning, startWarningLog } from "#adapters/host.ts";
 import { failTheTask, hostAdapters } from "#adapters/host-adapters.ts";
 import { switcherProgram } from "#ui/switcher/index.ts";
 import type { SwitcherReads } from "#ui/switcher/index.ts";
@@ -23,4 +23,5 @@ export default mount(View, switcherProgram(reads, followStoreFile), {
   adapters: hostAdapters,
   commandFailed: failTheTask,
   warn: roleWarning("switcher"),
+  started: startWarningLog,
 });

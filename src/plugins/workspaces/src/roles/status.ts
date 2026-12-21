@@ -5,7 +5,7 @@ import { agents, panes, shared, spaces, terminals, theme, window } from "herdr";
 import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
 import { mount } from "@herdr-ade/view-program";
 import { statusFacts, statusProgram, type StatusReads } from "#ui/status/index.ts";
-import { roleWarning } from "#adapters/host.ts";
+import { roleWarning, startWarningLog } from "#adapters/host.ts";
 import { failTheTask, hostAdapters } from "#adapters/host-adapters.ts";
 import type { Theme } from "#ui/switcher/workspace-look.ts";
 
@@ -27,4 +27,5 @@ export default mount(View, statusProgram(reads), {
   adapters: { run: hostAdapters.run },
   commandFailed: failTheTask,
   warn: roleWarning("status"),
+  started: startWarningLog,
 });

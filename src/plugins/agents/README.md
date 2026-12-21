@@ -145,6 +145,8 @@ The chat view (`src/chat-view/`) draws the conversation of the terminal its pane
 
 `test/agents/run.sh herdr` (see `test/agents/README.md`) proves it end to end in Docker: the chat beside a real Claude Code, with a shot of it.
 
+- The chat's warning log is `logs/agents.log` under the window's app home, written by the shared `LogWriter` of `@herdr-ade/kernel`. A command of the root program that fails and a warning of its loop each leave one line, `<ISO time> chat-view: <message>`, and show the person nothing (`loopReports` in `src/adapters/session.ts`). The file keeps its last 200 lines; at most 8 lines wait, and a ninth is dropped. Each line has one 5 second deadline, shared by its read, its write and its retry, that waits on the chat view's own sleep, handed to the writer when the view starts; a line written before then has no deadline.
+
 ## The input card
 
 Under the conversation sits one rounded card (`src/chat-view/card.ts` draws it; `composer.ts` holds its state without gpui). A status line on top shows the agent's state (a turning ring and "Working" with the turn's time, as "Working · 42s", while it works; a dot and "Waiting for you", "Done" or "Idle" otherwise), how many sub-agents run while any does, the permission mode when the agent is in one other than its ordinary one (the conversation port answers the label to show, so another agent names its own and the view draws it as given), and a red "! Shell command" mark while the draft starts with `!`. Under it is a gpui-base `Textarea` that grows from one row to eight and then scrolls; the bottom row holds the attach button, the prompt line (below) and the round send button; the chips of attached files sit between the status line and the field.

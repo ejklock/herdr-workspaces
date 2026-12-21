@@ -140,8 +140,14 @@ describe("a command of the mounted chat that fails", () => {
     link.session.observe = () => {
       throw new Error("the session fell over");
     };
+    const waits: number[] = [];
+    cx.sleep = (ms) => {
+      waits.push(ms);
+      return new Promise<void>(() => undefined);
+    };
     await drawnUntil(view, cx, () => files.has("/home/app/logs/agents.log"));
     assert.deepEqual(notices, []);
+    assert.equal(waits.filter((ms) => ms === 5000).length, 1, "the line's deadline waited on the view's sleep");
     assert.match(
       files.get("/home/app/logs/agents.log") ?? "",
       /^\S+ chat-view: The command "observe" failed: Error: the session fell over\n$/,

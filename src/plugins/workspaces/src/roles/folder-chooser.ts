@@ -4,7 +4,7 @@
 import { View, type AsyncContext, type Context, type Element, type Entity } from "gpui-kit";
 import { theme } from "herdr";
 import { mount, type MountedView } from "@herdr-ade/view-program";
-import { roleWarning, runHost } from "#adapters/host.ts";
+import { roleWarning, startWarningLog, runHost } from "#adapters/host.ts";
 import { failTheTask, hostAdapters } from "#adapters/host-adapters.ts";
 import { makeFieldHandles } from "#ui/field/view/handles.ts";
 import { folderChooser } from "#ui/folder-chooser/index.ts";
@@ -23,6 +23,7 @@ export default class FolderChooser extends View {
       adapters: { ...hostAdapters, ...adapters },
       commandFailed: failTheTask,
       warn: roleWarning("folder-chooser"),
+      started: startWarningLog,
     });
     this.#mounted = new Mounted();
     this.#mounted.init(props, cx);

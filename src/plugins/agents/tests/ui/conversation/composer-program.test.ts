@@ -4,11 +4,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { mountOnScriptedHost, type ScriptedHost } from "@herdr-ade/view-program/testing";
+import { LogWriter } from "@herdr-ade/kernel";
 import type { Adapters } from "@herdr-ade/view-program";
 import type { Turn } from "@herdr-ade/agent-port";
 import { composerAdapters, composerSource } from "#adapters/composer.ts";
-import { conversationAdapters, sessionSource, type SessionLink } from "#adapters/session.ts";
-import { loopReports, LogFile } from "#adapters/log.ts";
+import { conversationAdapters, loopReports, sessionSource, type SessionLink } from "#adapters/session.ts";
 import { SharedComposer } from "#chat-view/composer.ts";
 import type { ImageSource } from "#chat-view/images.ts";
 import type { ChatSession, SessionState } from "#chat-view/session.ts";
@@ -91,12 +91,11 @@ function mounted(store: SharedComposer) {
     },
     handles,
   );
-  const log = new LogFile(
+  const log = new LogWriter(
     {
       appHome: () => "/home/app",
       readTextFile: async () => null,
       writeTextFile: async (_path, text) => void lines.push(text),
-      clock: { now: () => 0, sleep: () => new Promise<void>(() => undefined) },
     },
     "agents.log",
   );

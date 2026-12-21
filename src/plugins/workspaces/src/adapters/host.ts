@@ -21,6 +21,7 @@ import {
   type FolderWatch,
   type OverlaySpec,
 } from "herdr";
+import { LogWriter } from "@herdr-ade/kernel";
 
 /** What a notification carries: a title, and optionally a body, a level and an action. */
 export type Notice = Parameters<typeof notify>[0];
@@ -75,107 +76,38 @@ const verbs: { [V in HostCommand["verb"]]: (command: Extract<HostCommand, { verb
   setAgentOrder: (c) => setAgentOrder(c.addresses),
 };
 
-/** How many lines the warning log keeps: the newest ones. */
-export const LOG_LINES = 200;
-
-/** How many warnings may wait to be written, the one being written included; the newest beyond are dropped. */
-export const LOG_PENDING = 8;
-
-/** How many seconds a line may take to reach the log file, every read and write of it and its retry together, before it is dropped. */
-export const LOG_STEP_SECONDS = 5;
-
-/** What a step of the log gives when the line's deadline ran out first. */
-const TIMED_OUT = Symbol("the log line timed out");
-
-/** Where the warnings go, under the window's app home. */
-const logPath = (): string => `${appHome()}/logs/workspaces.log`;
+/** The window's warning log, one writer for every role so two warnings never race over the file. */
+const warningLog = new LogWriter(
+  {
+    appHome,
+    readTextFile: (path) => runHost({ verb: "readTextFile", path }),
+    writeTextFile: (path, text, expected) => runHost({ verb: "writeTextFile", path, text, expected }),
+  },
+  "workspaces.log",
+);
 
 /**
- * Starts the deadline of one line: a promise that gives `TIMED_OUT` once `LOG_STEP_SECONDS` have passed. The mod's runtime
- * has no timers, so the deadline is a `/bin/sleep` run through the host, as the window open's does; it is started once per
- * line and every step of that line, the retry included, races against it. When that program cannot be started the line simply
- * has no deadline, and the promise never settles.
+ * Gives the warning log the sleep of the view that started: a line's deadline waits on it, so the log runs no process to
+ * wait. Each role passes it to its mount, which calls it with the view's root context.
  *
- * @returns {Promise<typeof TIMED_OUT>} Settles with `TIMED_OUT` when the line's seconds run out; never rejects.
+ * @param {{ sleep: (ms: number) => Promise<void> }} cx - The root context of the view, as far as the log needs it.
+ * @returns {void} Nothing.
  */
-function startLineDeadline(): Promise<typeof TIMED_OUT> {
-  return runHost({
-    verb: "exec",
-    command: "/bin/sleep",
-    args: [String(LOG_STEP_SECONDS)],
-  }).then(
-    () => TIMED_OUT,
-    () => new Promise<never>(() => {}),
-  );
+export function startWarningLog(cx: { sleep: (ms: number) => Promise<void> }): void {
+  warningLog.useSleep((ms) => cx.sleep(ms));
 }
-
-/**
- * Gives what a step of the log gives, or `TIMED_OUT` when the line's deadline runs out first. The deadline belongs to the
- * whole line, not to this step, so a read, a write and a retry of one line spend the same seconds. A step that never settles
- * stays pending: it cannot be cancelled.
- *
- * @param {Promise<T>} step - The host call to wait for.
- * @param {Promise<typeof TIMED_OUT>} deadline - The deadline of the line the step belongs to.
- * @returns {Promise<T | typeof TIMED_OUT>} What the step gave, or `TIMED_OUT`; rejects as the step does.
- */
-function withinLimit<T>(step: Promise<T>, deadline: Promise<typeof TIMED_OUT>): Promise<T | typeof TIMED_OUT> {
-  return Promise.race([step, deadline]);
-}
-
-/**
- * Adds one line to the log. The file is read and written back whole with the text read as the snapshot to write over, so a
- * write that another window made stale rejects; it is tried again once from a fresh read, and the line is dropped when that
- * rejects too, when the file cannot be read, or when the line's one deadline of `LOG_STEP_SECONDS`, shared by every read and
- * write of it, runs out.
- *
- * @param {string} line - The line to add.
- * @returns {Promise<void>} Settles when the line is written or dropped; never rejects.
- */
-async function appendLine(line: string): Promise<void> {
-  const deadline = startLineDeadline();
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      const path = logPath();
-      // oxlint-disable-next-line eslint/no-await-in-loop -- the retry starts from a fresh read
-      const before = await withinLimit(runHost({ verb: "readTextFile", path }), deadline);
-      if (before === TIMED_OUT) return;
-      const kept = before === null ? [] : before.split("\n").filter((entry) => entry !== "");
-      const text = `${[...kept, line].slice(-LOG_LINES).join("\n")}\n`;
-      // oxlint-disable-next-line eslint/no-await-in-loop -- the write goes over the snapshot just read
-      await withinLimit(runHost({ verb: "writeTextFile", path, text, expected: before }), deadline);
-      return;
-    } catch {
-      // A stale snapshot is tried once more; a warning that cannot be written has nowhere else to go.
-    }
-  }
-}
-
-/** The line being written; the next warning waits for it, so two warnings in a row do not race over the file. */
-let writing: Promise<void> = Promise.resolve();
-
-/** The warnings given and not yet written or dropped. */
-let pending = 0;
 
 /**
  * The warning a role passes to the loop: one line, `<ISO time> <role>: <message>`, added to the end of the window's
  * `logs/workspaces.log` and led by the role's name so a line says which copy of the sidebar wrote it. The file keeps the last
- * `LOG_LINES` lines. The write runs after the call returns, one at a time on one chain, so the loop's render is not held up;
- * at most `LOG_PENDING` warnings wait on it, and a newer one is dropped, so a host that stops answering cannot grow the queue.
+ * 200 lines. The write runs after the call returns, so the loop's render is not held up; the writer bounds how many warnings
+ * wait and how long a line may take (`@herdr-ade/kernel`).
  *
  * @param {string} role - The role's name.
  * @returns {(message: string) => void} Logs one warning line.
  */
 export function roleWarning(role: string): (message: string) => void {
-  return (message) => {
-    if (pending >= LOG_PENDING) return;
-    pending += 1;
-    const line = `${new Date().toISOString()} ${role}: ${message.replaceAll("\n", " ")}`;
-    writing = writing
-      .then(() => appendLine(line))
-      .finally(() => {
-        pending -= 1;
-      });
-  };
+  return (message) => warningLog.write(role, message);
 }
 
 /**

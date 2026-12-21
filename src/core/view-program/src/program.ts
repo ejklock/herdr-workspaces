@@ -114,4 +114,6 @@ export type MountOptions<Command extends CmdBase, Msg> = {
   readonly renderGuard?: RenderGuard;
   /** Where the one warning of a deferred command goes: the mod's own log. */
   readonly warn: (message: string) => void;
+  /** Called once with the view's root context when the view starts, before the loop runs its first command. */
+  readonly started?: (cx: AsyncContext) => void;
 };

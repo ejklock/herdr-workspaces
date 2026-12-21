@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as byPackageName from "@herdr-ade/kernel";
 import * as byOwnAlias from "#kernel/index.ts";
 
-const EXPORTS = new Set(["CHAT_PANES_SHARED", "localMachines", "machineToReach", "parseChatPanePairs"]);
+const EXPORTS = new Set(["CHAT_PANES_SHARED", "LogWriter", "localMachines", "machineToReach", "parseChatPanePairs"]);
 
 describe("the kernel package entry", () => {
   it("resolves by the package name through the workspace link", () => {

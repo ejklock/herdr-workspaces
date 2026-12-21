@@ -10,7 +10,7 @@ import { agents, focused, layout, panes, props, settings, shared, spaces, termin
 import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
 import { mount, type MountedView } from "@herdr-ade/view-program";
 import { agentsAdapters } from "#adapters/agents.ts";
-import { roleWarning, runHost } from "#adapters/host.ts";
+import { roleWarning, runHost, startWarningLog } from "#adapters/host.ts";
 import { followWorkspaceStore } from "#adapters/store-source.ts";
 import { cardStyleFromLayout } from "#kernel/card.ts";
 import { STORE_CACHE_KEY } from "#ui/switcher/keys.ts";
@@ -116,6 +116,7 @@ export default class Agents extends View {
         return { type: "commandFailed", command: cmd.type, why: String(error) };
       },
       warn,
+      started: startWarningLog,
     });
     this.#mounted = new Mounted();
     this.#mounted.init(given, cx);

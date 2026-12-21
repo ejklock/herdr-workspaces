@@ -5,7 +5,7 @@ import { appHome, home, layout, shared, theme, updates, window } from "herdr";
 import { mount } from "@herdr-ade/view-program";
 import { find } from "#adapters/sidebar.ts";
 import { PANELS_KEY, chromeProgram, railOf, type ChromeReads, type ViewsStack } from "#ui/chrome/index.ts";
-import { roleWarning } from "#adapters/host.ts";
+import { roleWarning, startWarningLog } from "#adapters/host.ts";
 import { failTheTask, hostAdapters, toggleSidebarAdapter } from "#adapters/host-adapters.ts";
 import { ACTIVE_KEY, OPEN_REQUEST_KEY, STORE_CACHE_KEY } from "#ui/switcher/keys.ts";
 import { followStoreFile } from "#adapters/store-source.ts";
@@ -43,4 +43,5 @@ export default mount(View, chromeProgram(reads, followStoreFile), {
   },
   commandFailed: failTheTask,
   warn: roleWarning("chrome"),
+  started: startWarningLog,
 });

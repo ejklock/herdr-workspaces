@@ -8,7 +8,7 @@ const real = (await import(REAL)) as typeof import("#adapters/session.ts");
 /** Every link the chat views made, in the order made. */
 export const links: ReturnType<typeof real.linkSession>[] = [];
 
-export const { SESSION_SOURCE, sessionSource, conversationAdapters } = real;
+export const { SESSION_SOURCE, sessionSource, conversationAdapters, loopReports } = real;
 
 export const linkSession: typeof real.linkSession = (deps) => {
   const link = real.linkSession(deps);

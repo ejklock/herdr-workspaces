@@ -28,16 +28,15 @@ import {
   writeTextFile,
 } from "herdr";
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, Palette, STATUS_PULSE } from "@herdr-ade/look";
-import { localMachines } from "@herdr-ade/kernel";
+import { LogWriter, localMachines } from "@herdr-ade/kernel";
 import { mount, type MountedView } from "@herdr-ade/view-program";
 import { createHelperRunners } from "../helper/runner.ts";
 import type { Clock } from "#follow/follow.ts";
 import type { AgentRequest, HelperRunners, ImageReference, RequestAnswer, SubAgent, Turn } from "@herdr-ade/agent-port";
 import { backCommand } from "../chat/pane-swap.ts";
 import { adapterChooser, promptReaderFor, requestAdapterFor } from "#adapters/registry.ts";
-import { LogFile, loopReports } from "#adapters/log.ts";
 import { composerAdapters, composerSource } from "#adapters/composer.ts";
-import { conversationAdapters, linkSession, sessionSource } from "#adapters/session.ts";
+import { conversationAdapters, linkSession, loopReports, sessionSource } from "#adapters/session.ts";
 import type { ComposerMsg } from "#ui/composer/model.ts";
 import type { Seen } from "#ui/conversation/model.ts";
 import { conversationProgram } from "#ui/conversation/program.ts";
@@ -2002,16 +2001,14 @@ export default class ChatView extends View {
       },
       { screen },
     );
-    const log = new LogFile(
-      { appHome, readTextFile: (path) => readTextFile(path), writeTextFile, clock },
-      "agents.log",
-    );
+    const log = new LogWriter({ appHome, readTextFile: (path) => readTextFile(path), writeTextFile }, "agents.log");
     const Mounted = mount(View, program, {
       adapters: {
         ...conversationAdapters(link),
         ...composerAdapters(store.composer, (message) => log.write("chat-view", message)),
       },
       ...loopReports(log, "chat-view"),
+      started: (viewCx) => log.useSleep((milliseconds) => viewCx.sleep(milliseconds)),
     });
     this.screen = screen;
     this.mounted = new Mounted();
