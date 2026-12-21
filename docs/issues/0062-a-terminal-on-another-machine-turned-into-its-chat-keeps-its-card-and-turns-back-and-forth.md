@@ -28,6 +28,8 @@ The owner turned an idle Claude Code session on another machine (`dev-home`) int
 
 - 2026-12-21 (owner's machine, macOS) Restarting the Herdr app made the toggle work again, so the stuck state lived in the app, not in the `dev-home` core (`hc server status`: up, 41 live terminals). `~/.config/herdr-app/logs/agents.log` held 200 lines, all `chat-view: 2 command(s) reached the host during a render; they run after it`: 199 within 19:30:05Z and one at 19:30:06Z, nothing after (the file keeps its last 200 lines). The mods under `~/.config/herdr-app/mods/` (`.installed-from`: `herdr-workspaces`) were written at 19:25Z, five minutes before. Inferences, not proven: the burst is `refuseDuringRender` (`src/core/view-program/src/loop.ts:292`) re-armed by a 0 ms timer while `rendering` stays true, a one-second stall rather than a lasting loop; the mods replaced under a running app left the toggle or the chat view in a state only a restart cleared.
 
+- 2026-12-21 (owner) S1 and S2 go now, in parallel. The owner does not remember what wrote the mods at 19:25Z, so S3's probe follows both leads in one heavy run: mods installed over a running app with a chat pane open, and an idle Claude Code on a second core turned into its chat and back five times. Not taken: S1 alone; waiting for S3 first.
+
 ### Acceptance
 
 - A1 — On this computer and on a second core, a terminal turned into its chat shows in no Unplaced row, keeps its agent card idle and working, and turns into its chat and back five times in a row; proved by a harness mode.
@@ -38,5 +40,5 @@ Fix the reproduced part first, with its failing test; log the toggle and free it
 
 - S1: the Unplaced rows leave out a terminal parked behind a listed chat pane | files: src/plugins/workspaces/src/kernel/rows.ts, src/plugins/workspaces/src/ui/spaces/listing.ts, src/plugins/workspaces/src/ui/spaces/model.ts, src/plugins/workspaces/tests/** | after: none
 - S2: the chat toggle logs each toggle's steps to `agents.log`, and a press 30 s after an unfinished toggle starts anyway | files: src/plugins/agents/src/chat/**, src/plugins/agents/tests/chat/** | after: none
-- S3: a harness probe on a second core records, for an idle Claude Code turned into its chat and back five times, the shared pairs, the `terminals()` row of the parked terminal, `agents()`, the Unplaced rows and each toggle step | files: test/agents/** | after: S2
+- S3: a harness probe installs the mods over a running app with a chat pane open, then on a second core records, for an idle Claude Code turned into its chat and back five times, the shared pairs, the `terminals()` row of the parked terminal, `agents()`, the Unplaced rows and each toggle step | files: test/agents/** | after: S2
 - S4: the causes S2's log and S3 prove are fixed, each with its failing test | files: from S3 | after: S3
