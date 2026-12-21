@@ -26,7 +26,8 @@ export function update(model: SwitcherModel, msg: SwitcherMsg): readonly [Switch
     case "workspaceChosen":
       return [model, [{ type: "setShared", key: ACTIVE_KEY, value: msg.id }, close]];
     case "editRequested":
-      return [model, [close, { type: "openOverlay", spec: workspaceDialogSpec(msg.workspace) }]];
+      // The dialog opens before the popup closes, so the dialog's overlay is up when the popup's goes.
+      return [model, [{ type: "openOverlay", spec: workspaceDialogSpec(msg.workspace) }, close]];
     case "windowRequested":
       // The seq counts up from the stored one, not a timestamp: a clock set back would write a seq the header ignores.
       return [

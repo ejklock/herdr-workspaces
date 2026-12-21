@@ -5,15 +5,16 @@
 // | rows                        | mounted, scripted host | no workspace, two workspaces                   | Default, each workspace with its edit, New, Window   |
 // | check mark                  | mounted                | Default, a workspace, an id the store lost     | the check shows on one row only                      |
 // | choose a workspace          | mounted                | click a row, click Default                     | the active key is set (null for Default); popup closes|
-// | edit a workspace            | mounted                | click its edit control; click New workspace    | the press stops; the popup closes; the dialog opens  |
+// | edit a workspace            | mounted                | click its edit control; click New workspace    | the press stops; the dialog opens; the popup closes  |
 // | open in a new window        | mounted                | Default, a workspace, a request stored already | a request with the next seq; the popup closes        |
 // | the store                   | mounted                | a shared copy; the file follower sends a store | rows follow the store; the follower stops on close   |
 // | draws from the theme        | mounted                | the popup's frame and its rows                 | tokens used                                          |
+// | hover                       | mounted                | each row, the edit control, an action row      | what the pointer over it lights, from the theme      |
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { mountOnScriptedHost } from "@herdr-ade/view-program/testing";
 import { THEME, noFailureExpected, recordingAdapters } from "./rig.ts";
-import { applied, byId, callArgs, click, clickContext, ids, texts } from "./tree.ts";
+import { byId, callArgs, click, clickContext, hoverStyle, ids, texts } from "./tree.ts";
 
 const { switcherProgram } = await import("#ui/switcher/index.ts");
 
@@ -63,7 +64,7 @@ function hostState() {
 
 /** The opacity the row's check mark was drawn with: its third child, after the icon and the name. */
 function checkOpacity(tree: Parameters<typeof byId>[0], rowId: string) {
-  const row = applied(byId(tree, rowId)!);
+  const row = byId(tree, rowId)!;
   const check = typeof row === "string" ? undefined : row.children[2];
   return callArgs(check, "opacity");
 }
@@ -127,12 +128,40 @@ describe("the switcher's rows", () => {
       state.storeCache = storeOf(workspace("a", "Alpha", "ansi4"), workspace("b", "Beta", "accent"));
     });
     const iconOf = (id: string) => {
-      const row = applied(byId(host.drawn!, id)!);
+      const row = byId(host.drawn!, id)!;
       return callArgs(typeof row === "string" ? undefined : row.children[0], "text_color");
     };
     assert.deepEqual(iconOf("ws-a"), ["#5b8def"]);
     assert.deepEqual(iconOf("ws-b"), [THEME.accent]);
     assert.deepEqual(iconOf("ws-all"), [THEME.muted]);
+  });
+});
+
+describe("what the pointer over the switcher lights", () => {
+  const lit = (id: string, tree: Parameters<typeof byId>[0]) =>
+    hoverStyle(byId(tree, id))?.map((call) => [call.name, ...call.args]);
+
+  it("gives a workspace row, Default and each action the hover background and nothing else", () => {
+    const { host } = mountSwitcher();
+    for (const id of ["ws-all", "ws-a", "ws-b", "ws-new", "ws-window"]) {
+      assert.deepEqual(lit(id, host.drawn!), [["bg", THEME.hover]], id);
+    }
+  });
+
+  it("gives the edit control the selected background and the foreground text", () => {
+    const { host } = mountSwitcher();
+    assert.deepEqual(lit("ws-edit-a", host.drawn!), [
+      ["bg", THEME.selected],
+      ["text_color", THEME.foreground],
+    ]);
+  });
+
+  it("takes the colours of the theme the host reads, not fixed ones", () => {
+    const { host } = mountSwitcher((state) => {
+      state.theme = { ...THEME, hover: "#abcdef", selected: "#fedcba" };
+    });
+    assert.deepEqual(lit("ws-a", host.drawn!), [["bg", "#abcdef"]]);
+    assert.deepEqual(lit("ws-edit-a", host.drawn!)?.[0], ["bg", "#fedcba"]);
   });
 });
 
@@ -159,14 +188,13 @@ describe("choosing in the switcher", () => {
     ]);
   });
 
-  it("closes the popup and opens the dialog for the workspace whose edit control was clicked", () => {
+  it("opens the dialog for the workspace whose edit control was clicked, then closes the popup", () => {
     const { host, seen } = mountSwitcher();
     const { cx, seen: pressed } = clickContext();
     click(byId(host.drawn!, "ws-edit-b"), cx);
     host.settle();
     assert.equal(pressed.stops, 1, "the click does not also choose the row");
     assert.deepEqual(seen, [
-      { type: "closeOverlay", id: "ov1" },
       {
         type: "openOverlay",
         spec: {
@@ -177,19 +205,20 @@ describe("choosing in the switcher", () => {
           props: { role: "dialog", id: "b", name: "Beta", icon: "folder", color: "ansi4" },
         },
       },
+      { type: "closeOverlay", id: "ov1" },
     ]);
   });
 
-  it("closes the popup and opens an empty dialog for New workspace", () => {
+  it("opens an empty dialog for New workspace, then closes the popup", () => {
     const { host, seen } = mountSwitcher();
     click(byId(host.drawn!, "ws-new"));
     host.settle();
     assert.deepEqual(seen, [
-      { type: "closeOverlay", id: "ov1" },
       {
         type: "openOverlay",
         spec: { mod: "workspaces", kind: "dialog", width: 420, height: 500, props: { role: "dialog" } },
       },
+      { type: "closeOverlay", id: "ov1" },
     ]);
   });
 });

@@ -4,13 +4,15 @@
 import { appHome, machines, panes, shared, spaces, terminals, theme, window } from "herdr";
 import type { Adapters } from "@herdr-ade/view-program";
 import { runHost } from "#adapters/host.ts";
+import { followWorkspaceStore } from "#adapters/store-source.ts";
 import { FOLDER_PICKER_BUTTON } from "#kernel/folders.ts";
-import { moveToGroup, settledStore, updateStore, type Store } from "#kernel/store.ts";
+import { moveToGroup, settledStore, storeFromShared, updateStore } from "#kernel/store.ts";
 import { FOCUS_KEY } from "#kernel/window.ts";
 import { FOLDER_SPACE_REQUEST_KEY } from "#kernel/new-space.ts";
 import { openWorkspaceDialog } from "#sidebar/switcher.js";
 import { narrow } from "#sidebar/sidebar.js";
 import { COLORS_KEY } from "#ui/spaces/colors.ts";
+import { STORE_CACHE_KEY } from "#ui/switcher/keys.ts";
 import type {
   Command,
   GitAnswer,
@@ -21,7 +23,7 @@ import type {
   SpaceFacts,
   TerminalFacts,
 } from "#ui/spaces/model.ts";
-import type { Reads } from "#ui/spaces/reads.ts";
+import type { Reads } from "#ui/spaces/program.ts";
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 
@@ -80,16 +82,8 @@ function factsOfTerminal(t: ReturnType<typeof terminals>[number]): TerminalFacts
   };
 }
 
-/** The workspace store a copy of the list follows: the sidebar's `followWorkspaceStore` keeps these two fields current. */
-export type StoreFollower = { store: Store; storeRead?: boolean };
-
-/**
- * The host's values the spaces list reads.
- *
- * @param {StoreFollower} follower - What `followWorkspaceStore` fills for this copy of the list.
- * @returns {Reads} The reads.
- */
-export const spacesReads = (follower: StoreFollower): Reads => ({
+/** The host's values the spaces list reads, and what follows the workspace store's file. */
+export const spacesReads: Reads = {
   now: () => Date.now(),
   theme: () => theme(),
   narrow: () => narrow(),
@@ -104,8 +98,9 @@ export const spacesReads = (follower: StoreFollower): Reads => ({
   folderRequest: () => shared(FOLDER_SPACE_REQUEST_KEY),
   windowActive: () => window()?.active === true,
   folds: (key) => savedFolds(key),
-  store: () => ({ store: follower.store, read: follower.storeRead === true }),
-});
+  storeCache: () => storeFromShared(shared(STORE_CACHE_KEY)),
+  followStore: followWorkspaceStore,
+};
 
 const readFile = (path: string): Promise<string | null> => runHost({ verb: "readTextFile", path });
 

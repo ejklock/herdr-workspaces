@@ -1,22 +1,19 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { HostCommand } from "#adapters/host.ts";
-import { agentsAdapters } from "#ui/agents/adapters.ts";
+import { agentsAdapters } from "#adapters/agents.ts";
 
 /** The adapters over a recording host: what they ask of Herdr, of the sidebar and of the person's storage. */
 function rig() {
   const host: HostCommand[] = [];
   const stored: Record<string, string> = {};
   let toggles = 0;
+  // Each one answers with a value of its own, as Herdr's and the storage's functions may: an adapter must not pass it on.
   const adapters = agentsAdapters({
-    runHost: (command) => void host.push(command),
-    toggleSidebar: () => {
-      toggles += 1;
-    },
+    runHost: (command) => host.push(command),
+    toggleSidebar: () => (toggles += 1) as never,
     storage: {
-      setItem: (key, value) => {
-        stored[key] = value;
-      },
+      setItem: (key, value) => (stored[key] = value) as never,
     },
   });
   return { adapters, host, stored, toggles: () => toggles };
@@ -62,6 +59,25 @@ describe("the agents list's adapters", () => {
     adapters.saveChanged({ type: "saveChanged", changed: { a: { s: "idle", at: 5 } } });
     assert.deepEqual(JSON.parse(stored["pins"] ?? ""), ["a", "far/b"]);
     assert.deepEqual(JSON.parse(stored["changed"] ?? ""), { a: { s: "idle", at: 5 } });
+  });
+
+  it("answer no message for any command: each is a call that waits for nothing", () => {
+    const { adapters } = rig();
+    const spec = { mod: "workspaces", kind: "popup", width: 200, height: 220, props: {} } as const;
+    const answers = [
+      adapters.focusPane({ type: "focusPane", pane: "p1" }),
+      adapters.peekTerminal({ type: "peekTerminal", terminal: "t2" }),
+      adapters.toggleChat({ type: "toggleChat" }),
+      adapters.setShared({ type: "setShared", key: "agents.sort", value: "grouped" }),
+      adapters.closeOverlay({ type: "closeOverlay", id: "o1" }),
+      adapters.openSettings({ type: "openSettings", section: "look" }),
+      adapters.openOverlay({ type: "openOverlay", spec }),
+      adapters.toggleSidebar({ type: "toggleSidebar" }),
+      adapters.savePins({ type: "savePins", pins: [] }),
+      adapters.saveChanged({ type: "saveChanged", changed: {} }),
+      adapters.setAgentOrder({ type: "setAgentOrder", addresses: [] }),
+    ];
+    assert.deepEqual(answers, Array(11).fill(undefined));
   });
 
   it("turn the sidebar into the rail or back through the sidebar's own toggle, which reaches Herdr alone", () => {

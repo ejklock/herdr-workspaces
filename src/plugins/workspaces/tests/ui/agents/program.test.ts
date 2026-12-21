@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mountOnScriptedHost, type ElementNode, type ScriptedHost } from "@herdr-ade/view-program/testing";
+import { findNode, mountOnScriptedHost, type ElementNode, type ScriptedHost } from "@herdr-ade/view-program/testing";
+import type { Store } from "#kernel/store.ts";
 import type { Command, Fleet, Layout, Msg, Stored } from "#ui/agents/model.ts";
 import type { AgentsHost } from "#ui/agents/program.ts";
 import { agent, emptyStore, fleet, layout, look, noStored } from "./fixtures.ts";
@@ -16,6 +17,8 @@ type World = {
   stored: Stored;
   now: number;
   cardsDrawn: boolean;
+  /** The shared copy of the store, which seeds the list until the file is read. */
+  storeCache: Store;
 };
 
 const TYPES: readonly Command["type"][] = [
@@ -54,15 +57,24 @@ function start(props: unknown = {}, change: (world: World) => void = () => {}) {
     stored: noStored,
     now: 10_000,
     cardsDrawn: true,
+    storeCache: emptyStore,
   };
   change(world);
+  const followers: ((store: Store) => void)[] = [];
+  let stops = 0;
   const host: AgentsHost = {
     now: () => world.now,
     look: () => look,
     layout: () => world.layout,
     sort: () => world.sort,
     fleet: () => world.fleet,
-    store: () => emptyStore,
+    store: () => world.storeCache,
+    followStore: (onStore) => {
+      followers.push(onStore);
+      return () => {
+        stops += 1;
+      };
+    },
     stored: () => world.stored,
     cardsDrawn: () => world.cardsDrawn,
   };
@@ -85,7 +97,7 @@ function start(props: unknown = {}, change: (world: World) => void = () => {}) {
     props,
   );
   scripted.settle();
-  return { world, host: scripted, commands };
+  return { world, host: scripted, commands, followers, stops: () => stops };
 }
 
 /** Every element under a node, the node first, depth first. */
@@ -287,6 +299,109 @@ describe("what a person does on the list", () => {
     handler(byId(host, "ag-a"), "on_hover")(false, {});
     host.settle();
     assert.deepEqual(shape(byId(host, "ag-a")), resting);
+  });
+
+  it("the pointer over a card draws its Chat, Terminal and Pin actions, each lit by the hover colour and sending its own request", async () => {
+    const { host, commands } = start({}, (world) => {
+      world.layout = { ...layout, chat: true };
+    });
+    const actionIds = ["chat-a", "terminal-a", "pin-a"];
+    const actionIn = (id: string) => findNode(root(host), (node) => idOf(node) === id);
+    assert.deepEqual(
+      actionIds.map((id) => actionIn(id)),
+      [undefined, undefined, undefined],
+      "a card at rest draws no action",
+    );
+    handler(byId(host, "ag-a"), "on_hover")(true, {});
+    host.settle();
+    const [chat, terminal, pin] = actionIds.map((id) => actionIn(id));
+    assert.ok(chat && terminal && pin, "the card under the pointer draws all three actions");
+    const tooltipOf = (node: ElementNode) => node.calls.find((c) => c.name === "tooltip")?.args[0];
+    assert.deepEqual([chat, terminal, pin].map(tooltipOf), ["Chat", "Terminal", "Pin to the top"]);
+    for (const action of [chat, terminal, pin]) {
+      const lit = action.calls.find((c) => c.name === "hover")?.args[0] as ElementNode;
+      assert.deepEqual(
+        lit.calls.find((c) => c.name === "bg")?.args,
+        [look.theme.hover],
+        "hovering the action lights it",
+      );
+    }
+    click(chat);
+    host.settle();
+    await host.idle();
+    assert.deepEqual(
+      commands.filter((c) => c.type === "focusPane" || c.type === "toggleChat"),
+      [{ type: "focusPane", pane: "pane-a" }, { type: "toggleChat" }],
+    );
+  });
+
+  it("the pointer over a card without the chat toggle in the layout draws Terminal and Pin, and a click on Pin pins the agent", async () => {
+    const { host, commands } = start();
+    handler(byId(host, "ag-b"), "on_hover")(true, {});
+    host.settle();
+    const actionIn = (id: string) => findNode(root(host), (node) => idOf(node) === id);
+    assert.equal(actionIn("chat-b"), undefined);
+    assert.ok(actionIn("terminal-b"));
+    click(actionIn("pin-b") as ElementNode);
+    host.settle();
+    await host.idle();
+    assert.deepEqual(
+      commands.filter((c) => c.type === "savePins"),
+      [{ type: "savePins", pins: ["b"] }],
+    );
+  });
+
+  it("lists the agents of the workspace the store file names once its store arrives, and stops following the file with the view", () => {
+    const farTabs = [{ id: "far/tab-9", index: 1, name: "Far work" }];
+    const { host, followers, stops } = start({}, (world) => {
+      world.fleet = fleet(
+        [agent("t1", "working", { tab: "tab-a" }), agent("far/t9", "idle", { space: "far/f1", tab: "far/tab-9" })],
+        {
+          active: "w1",
+          spaces: [
+            { id: "s1", name: "One", tabs },
+            { id: "far/f1", name: "Far", machine: "far", tabs: farTabs },
+          ],
+        },
+      );
+    });
+    assert.equal(followers.length, 1);
+    assert.deepEqual(listIds(host), ["sec-2", "ag-t1"], "before the file is read, the store is empty");
+    followers[0]?.({
+      version: 1,
+      workspaces: [{ id: "w1", name: "Far", icon: "server", color: "ansi1", machine: "far" }],
+      assign: {},
+    });
+    host.settle();
+    assert.deepEqual(listIds(host), ["sec-1", "ag-far/t9"]);
+    host.close();
+    assert.equal(stops(), 1);
+  });
+
+  it("draws the shared copy of the store on its first frame, and takes the file's store over it", () => {
+    const farTabs = [{ id: "far/tab-9", index: 1, name: "Far work" }];
+    const copy: Store = {
+      version: 1,
+      workspaces: [{ id: "w1", name: "Far", icon: "server", color: "ansi1", machine: "far" }],
+      assign: {},
+    };
+    const { host, followers } = start({}, (world) => {
+      world.storeCache = copy;
+      world.fleet = fleet(
+        [agent("t1", "working", { tab: "tab-a" }), agent("far/t9", "idle", { space: "far/f1", tab: "far/tab-9" })],
+        {
+          active: "w1",
+          spaces: [
+            { id: "s1", name: "One", tabs },
+            { id: "far/f1", name: "Far", machine: "far", tabs: farTabs },
+          ],
+        },
+      );
+    });
+    assert.deepEqual(listIds(host), ["sec-1", "ag-far/t9"]);
+    followers[0]?.({ version: 1, workspaces: [], assign: {} });
+    host.settle();
+    assert.deepEqual(listIds(host), ["sec-2", "ag-t1"]);
   });
 
   it("the sort button opens the menu as a popup", async () => {

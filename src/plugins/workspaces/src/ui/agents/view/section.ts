@@ -9,7 +9,7 @@ import { agentCard, railRow } from "#ui/agents/view/card.ts";
 import { statusOrb } from "#ui/agents/view/orb.ts";
 import { tone, type Scene } from "#ui/agents/view/scene.ts";
 import { kidCard, subRow } from "#ui/agents/view/subagents.ts";
-import { EMPTY_TEXT, GROUP_HEADER, PANEL, chromeIcon } from "#ui/agents/view/tokens.ts";
+import { EMPTY_TEXT, GROUP_HEADER, HAIRLINE, PANEL, chromeIcon } from "#ui/agents/view/tokens.ts";
 
 /** What the sort button says, and the icon it shows. */
 export const sortEntry = (id: string): (typeof SORTS)[number] => SORTS.find((s) => s.id === id) ?? SORTS[0];
@@ -146,7 +146,7 @@ export function agentsSection(scene: Scene): Element {
     .size_full()
     .min_h(0)
     .bg(t.chrome)
-    .border_t(1)
+    .border_t(HAIRLINE)
     .border_color(t.border)
     .text_size(TYPE_SCALE.base)
     .children(parts);

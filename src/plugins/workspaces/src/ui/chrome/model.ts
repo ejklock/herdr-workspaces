@@ -2,7 +2,7 @@
 //
 // One program draws the three chrome blocks of the layout: the workspace header (`header: true`), the footer (`footer: true`)
 // and the brand row (neither). What each block reads from Herdr differs, so what the model holds does too.
-import type { HostCommand } from "#ui/switcher/host-commands.ts";
+import type { HostCommand, ToggleSidebarCommand } from "#ui/switcher/host-commands.ts";
 import { NOT_FOLLOWING, type StoreFollow, type StoreFollowMsg } from "#ui/switcher/store-follow.ts";
 import { UNREAD_THEME, type Theme } from "#ui/switcher/workspace-look.ts";
 import type { OpenWindowCommand } from "#ui/window/command.ts";
@@ -19,8 +19,6 @@ export type ChromeModel = StoreFollow & {
   readonly platform: string | null;
   /** The width of the sidebar, which says whether it is the rail. */
   readonly sidebarPx: number | undefined;
-  /** The width the sidebar had before it became the rail, which the shared state keeps; what comes back when it widens. */
-  readonly sidebarWidth: unknown;
   readonly rail: Rail;
   /** Whether Herdr has an update staged for restart. */
   readonly updateReady: boolean;
@@ -36,7 +34,6 @@ export type ChromeMsg =
   | { readonly type: "themeRead"; readonly theme: Theme }
   | { readonly type: "platformRead"; readonly platform: string | null }
   | { readonly type: "layoutRead"; readonly sidebarPx: number | undefined; readonly rail: Rail }
-  | { readonly type: "sidebarWidthRead"; readonly width: unknown }
   | { readonly type: "updateReadyRead"; readonly ready: boolean }
   | { readonly type: "activeRead"; readonly id: unknown }
   | { readonly type: "openRequestRead"; readonly request: unknown }
@@ -50,7 +47,7 @@ export type ChromeMsg =
   | { readonly type: "nextViewSelected" };
 
 /** What the chrome asks of Herdr. */
-export type ChromeCommand = HostCommand | OpenWindowCommand;
+export type ChromeCommand = HostCommand | OpenWindowCommand | ToggleSidebarCommand;
 
 const flag = (props: unknown, name: string): boolean =>
   typeof props === "object" && props !== null && name in props && Boolean((props as Record<string, unknown>)[name]);
@@ -69,7 +66,6 @@ export function init(props: unknown): readonly [ChromeModel, readonly ChromeComm
       theme: UNREAD_THEME,
       platform: null,
       sidebarPx: undefined,
-      sidebarWidth: undefined,
       rail: railOf(undefined),
       updateReady: false,
       activeId: null,

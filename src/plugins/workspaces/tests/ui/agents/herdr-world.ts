@@ -14,6 +14,8 @@ export const world = {
   layoutOptions: {} as Record<string, unknown>,
   windowVisible: true,
   calls: [] as Call[],
+  /** The folder watches that are open, each answered by `wake` or ended by `cancel`. */
+  watchers: [] as { cancelled: boolean; wake: (paths: string[]) => void }[],
 };
 
 export function reset(): void {
@@ -27,6 +29,7 @@ export function reset(): void {
   world.layoutOptions = {};
   world.windowVisible = true;
   world.calls = [];
+  world.watchers = [];
 }
 
 const record = (name: string, args: unknown[]): null => {
@@ -68,5 +71,17 @@ export const hc = async () => ({ code: 0, stdout: "", stderr: "" });
 export const notify = () => "notice";
 export const pickFolder = async () => null;
 export const nextCommand = async () => "";
-/** A folder watch that never reports a change: the store is read once, when the role starts. */
-export const watchFolder = () => new Promise<string[]>(() => {});
+/** A folder watch that stays pending until a test wakes it, or it is cancelled. */
+export const watchFolder = () => {
+  const watcher = { cancelled: false, wake: (_paths: string[]): void => {} };
+  world.watchers.push(watcher);
+  const watching = new Promise<string[]>((resolve) => {
+    watcher.wake = resolve;
+  });
+  return Object.assign(watching, {
+    cancel: () => {
+      watcher.cancelled = true;
+      watcher.wake([]);
+    },
+  });
+};

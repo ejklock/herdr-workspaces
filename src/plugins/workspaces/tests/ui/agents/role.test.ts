@@ -102,6 +102,31 @@ describe("the agents role in the sidebar", () => {
     assert.deepEqual(listIds(host), ["sec-1", "ag-far/t9"]);
   });
 
+  it("reads the workspace store again when its folder changes, and stops following it when the view closes", async () => {
+    twoMachines();
+    world.shared["workspaces.active"] = "w1";
+    world.files[STORE_FILE] = JSON.stringify({ version: 1, workspaces: [], assign: {} });
+    const host = startRole();
+    await host.idle();
+    assert.deepEqual(listIds(host), ["sec-2", "ag-t1"]);
+    world.files[STORE_FILE] = JSON.stringify({
+      version: 1,
+      workspaces: [{ id: "w1", name: "Far", icon: "server", color: "ansi1", machine: "far" }],
+      assign: {},
+    });
+    world.watchers.at(-1)?.wake(["/changed"]);
+    await host.idle();
+    assert.deepEqual(listIds(host), ["sec-1", "ag-far/t9"]);
+    host.close();
+    assert.equal(host.activeTasks, 0);
+    assert.equal(world.watchers.at(-1)?.cancelled, true);
+    const reads = world.calls.filter((c) => c.name === "readTextFile").length;
+    world.files[STORE_FILE] = JSON.stringify({ version: 1, workspaces: [], assign: {} });
+    world.watchers.at(-1)?.wake(["/changed"]);
+    await host.idle();
+    assert.equal(world.calls.filter((c) => c.name === "readTextFile").length, reads);
+  });
+
   it("focuses the agent's pane through Herdr when its card is clicked", async () => {
     twoMachines();
     const host = startRole();

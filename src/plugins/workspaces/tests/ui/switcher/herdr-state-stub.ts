@@ -16,6 +16,26 @@ export const state = {
   spaces: [] as object[],
   /** The exit code of every program the host runs. */
   exitCode: 0,
+  /** The machines Herdr lists. */
+  machines: [] as object[],
+  /** Whether the window is in front. */
+  windowActive: false,
+  /** What running a program gives, when a test scripts it; the default is the exit code above and no output. */
+  execAnswer: null as null | ((command: string, args: string[], options: object | undefined) => unknown),
+  /** What `hc` gives, when a test scripts it. */
+  hcAnswer: null as null | ((args: string[]) => unknown),
+  /** The key commands the host hands out, one per wait; with none left a wait never ends, as when nobody presses the key. */
+  keyCommands: [] as string[],
+  /** What the folder picker answers. */
+  pickedFolder: null as string | null,
+  /** Whether reading a file rejects. */
+  readFails: false,
+  /** Whether a write rejects when the text it expects is not what the file holds, as Herdr's does for a stale snapshot. */
+  checkExpected: false,
+  /** Runs after each file read, so a test can change the file as another window would. */
+  afterRead: null as null | ((path: string) => void),
+  /** Whether watching a folder rejects. */
+  watchFails: false,
   watchers: [] as { path: string; cancelled: boolean; wake: (paths: string[]) => void }[],
 };
 
@@ -32,6 +52,16 @@ export function reset(): void {
   state.panes = [];
   state.spaces = [];
   state.exitCode = 0;
+  state.machines = [];
+  state.windowActive = false;
+  state.execAnswer = null;
+  state.hcAnswer = null;
+  state.pickedFolder = null;
+  state.keyCommands = [];
+  state.readFails = false;
+  state.checkExpected = false;
+  state.afterRead = null;
+  state.watchFails = false;
   state.watchers = [];
 }
 
@@ -49,7 +79,8 @@ export const setShared = (key: string, value: unknown): null => {
 export const home = () => "/users/me";
 export const appHome = () => "/users/me/.config/herdr-app";
 export const layout = () => state.layout;
-export const window = () => ({ platform: state.platform });
+export const window = () => ({ platform: state.platform, active: state.windowActive });
+export const machines = () => state.machines;
 export const updates = () => ({ app: { ready: state.updateReady } });
 export const agents = () => state.agents;
 export const terminals = () => state.terminals;
@@ -59,8 +90,9 @@ export const run = (name: string, args?: Record<string, unknown>): null => {
   record("run", [name, args]);
   return null;
 };
-export const exec = async (command: string, args?: string[]) => {
-  record("exec", [command, args]);
+export const exec = async (command: string, args?: string[], options?: object) => {
+  record("exec", options === undefined ? [command, args] : [command, args, options]);
+  if (state.execAnswer !== null) return state.execAnswer(command, args ?? [], options);
   return { code: state.exitCode, stdout: "", stderr: "" };
 };
 export const notify = (notice: object): string => {
@@ -69,10 +101,16 @@ export const notify = (notice: object): string => {
 };
 export const readTextFile = async (path: string): Promise<string | null> => {
   record("readTextFile", [path]);
-  return state.files[path] ?? null;
+  if (state.readFails) throw new Error("cannot read");
+  const text = state.files[path] ?? null;
+  state.afterRead?.(path);
+  return text;
 };
 export const writeTextFile = async (path: string, text: string, expected: string | null): Promise<null> => {
   record("writeTextFile", [path, text, expected]);
+  if (state.checkExpected && expected !== (state.files[path] ?? null))
+    throw new Error("the file changed since it was read");
+  state.files[path] = text;
   return null;
 };
 export const openOverlay = (spec: object): string => {
@@ -86,10 +124,14 @@ export const closeOverlay = (id: string): null => {
 // The rest of what the host interpreter imports; none of these roles calls them.
 export const hc = async (args: string[]) => {
   record("hc", [args]);
+  if (state.hcAnswer !== null) return state.hcAnswer(args);
   return { code: 0, stdout: "[]", stderr: "" };
 };
-export const pickFolder = async (): Promise<string | null> => null;
-export const nextCommand = async (): Promise<string> => "";
+export const pickFolder = async (): Promise<string | null> => state.pickedFolder;
+export const nextCommand = (): Promise<string> => {
+  const next = state.keyCommands.shift();
+  return next === undefined ? new Promise<string>(() => {}) : Promise.resolve(next);
+};
 export const setAgentOrder = (addresses: string[]): null => {
   record("setAgentOrder", [addresses]);
   return null;
@@ -98,6 +140,7 @@ export const setAgentOrder = (addresses: string[]): null => {
 /** A folder watch that stays pending until it is cancelled, as Herdr's does while nothing changes. */
 export const watchFolder = (path: string) => {
   record("watchFolder", [path]);
+  if (state.watchFails) return Object.assign(Promise.reject<string[]>(new Error("cannot watch")), { cancel: () => {} });
   const watcher = { path, cancelled: false, wake: (_paths: string[]): void => {} };
   state.watchers.push(watcher);
   const watching = new Promise<string[]>((resolve) => {

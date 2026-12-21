@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mountOnScriptedHost, type ElementNode } from "@herdr-ade/view-program/testing";
 import type { Adapters } from "@herdr-ade/view-program";
 import type { Store } from "#kernel/store.ts";
-import type { Reads } from "#ui/spaces/reads.ts";
+import type { Reads } from "#ui/spaces/program.ts";
 import type {
   Command,
   FoldKey,
@@ -34,8 +34,14 @@ type HostState = {
   windowActive: boolean;
   colors: Record<string, string>;
   folds: Record<FoldKey, string[]>;
+  /** The shared copy of the store, which seeds the list until the file is read. */
+  storeCache: Store;
+  /** What the file source sends when it starts; it sends nothing when `storeRead` is false. */
   store: Store;
   storeRead: boolean;
+  /** The functions the file source was started with, to send it a store; and how many times it was stopped. */
+  followers: ((store: Store) => void)[];
+  stops: number;
 };
 
 function hostState(over: Partial<HostState> = {}): HostState {
@@ -52,8 +58,11 @@ function hostState(over: Partial<HostState> = {}): HostState {
     windowActive: false,
     colors: {},
     folds: { "machines.folded": [], "groups.folded": [] },
+    storeCache: { version: 1, workspaces: [], assign: {} },
     store: { version: 1, workspaces: [], assign: {} },
     storeRead: true,
+    followers: [],
+    stops: 0,
     ...over,
   };
 }
@@ -74,7 +83,14 @@ function readsOf(state: HostState): Reads {
     folderRequest: () => state.folderRequest,
     windowActive: () => state.windowActive,
     folds: (key) => state.folds[key],
-    store: () => ({ store: state.store, read: state.storeRead }),
+    storeCache: () => state.storeCache,
+    followStore: (onStore) => {
+      state.followers.push(onStore);
+      if (state.storeRead) onStore(state.store);
+      return () => {
+        state.stops += 1;
+      };
+    },
   };
 }
 
@@ -319,12 +335,35 @@ describe("the spaces list drawn from what the host holds", () => {
   it("draws the new store when the store file changes, with the row that asks an unset workspace for its core", () => {
     const { host, state } = start({ active: "solo" });
     assert.equal(byId(host, "workspace-choose-core"), undefined);
-    state.store = store;
-    host.invalidate();
+    state.followers[0]?.(store);
     host.settle();
     const row = byId(host, "workspace-choose-core");
     assert.ok(row);
     assert.match(textOf(row), /Choose this workspace's core in Edit/);
+  });
+
+  it("draws the shared copy of the store until the file is read, and the file's store after it", () => {
+    const { host, state } = start({ active: "solo", storeRead: false, storeCache: store });
+    assert.ok(byId(host, "workspace-choose-core"), "the shared copy has the workspace, so its row is drawn");
+    state.followers[0]?.({ version: 1, workspaces: [], assign: {} });
+    host.settle();
+    assert.equal(byId(host, "workspace-choose-core"), undefined);
+    state.storeCache = store;
+    host.invalidate();
+    host.settle();
+    assert.equal(
+      byId(host, "workspace-choose-core"),
+      undefined,
+      "a later change of the shared copy does not replace it",
+    );
+  });
+
+  it("follows the store file with one source, which stops when the view closes", () => {
+    const { host, state } = start();
+    assert.equal(state.followers.length, 1);
+    assert.equal(state.stops, 0);
+    host.close();
+    assert.equal(state.stops, 1);
   });
 
   it("draws a change of the host's values on the next draw: a renamed space and the theme's spaces", () => {
@@ -333,6 +372,42 @@ describe("the spaces list drawn from what the host holds", () => {
     host.invalidate();
     host.settle();
     assert.match(textOf(byId(host, "space-s1") as ElementNode), /Renamed/);
+  });
+});
+
+/** What the element's `hover` style declares, as [name, ...args] pairs; none when it declares no hover style. */
+function hoverOf(node: ElementNode | undefined): unknown[][] | undefined {
+  const declared = node?.calls.find((c) => c.name === "hover")?.args[0];
+  return typeof declared === "object" && declared !== null
+    ? (declared as ElementNode).calls.map((c) => [c.name, ...c.args])
+    : undefined;
+}
+
+describe("what the pointer over the list lights", () => {
+  it("lights a card with the hover background, except the shown space's, which has the selected background instead", () => {
+    const { host } = start({ spaces: [space("s1", { active: true }), space("s2")] });
+    assert.deepEqual(hoverOf(byId(host, "space-s2")), [["bg", THEME.hover]]);
+    assert.equal(hoverOf(byId(host, "space-s1")), undefined, "the shown space is not lit again");
+    assert.ok(hasCall(byId(host, "space-s1")!, "bg", THEME.selected));
+  });
+
+  it("lights each row of the narrow rail, and gives the shown one the raised background", () => {
+    const { host } = start({ narrow: true, spaces: [space("s1", { active: true }), space("s2")] });
+    assert.deepEqual(hoverOf(byId(host, "space-s1")), [["bg", THEME.hover]]);
+    assert.deepEqual(hoverOf(byId(host, "space-s2")), [["bg", THEME.hover]]);
+    assert.ok(hasCall(byId(host, "space-s1")!, "bg", THEME.raised));
+    assert.equal(
+      byId(host, "space-s2")!.calls.some((c) => c.name === "bg"),
+      false,
+    );
+  });
+
+  it("lights the title bar's new-space button, with the foreground text", () => {
+    const { host } = start({ spaces: [space("s1")] });
+    assert.deepEqual(hoverOf(byId(host, "space-new")), [
+      ["bg", THEME.hover],
+      ["text_color", THEME.foreground],
+    ]);
   });
 });
 

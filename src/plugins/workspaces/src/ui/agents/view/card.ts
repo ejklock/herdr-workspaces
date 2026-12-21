@@ -25,7 +25,9 @@ import {
   ACTIVITY_CARD,
   BADGE,
   FOLD_BUTTON,
+  HAIRLINE,
   RAIL_ROW,
+  TASK_CARD_RADIUS,
   TASK_LINE,
   TASK_TITLE,
   chromeIcon,
@@ -226,7 +228,12 @@ function taskCard(scene: Scene, agent: AgentFact, card: CardData): Element {
   return cardFrame(
     scene,
     agent,
-    v_flex().px(TASK_CARD.padX).py(TASK_CARD.padY).my(TASK_CARD.marginY).gap(TASK_CARD.lineGap).rounded(8),
+    v_flex()
+      .px(TASK_CARD.padX)
+      .py(TASK_CARD.padY)
+      .my(TASK_CARD.marginY)
+      .gap(TASK_CARD.lineGap)
+      .rounded(TASK_CARD_RADIUS),
     undefined,
   )
     .child(heading)
@@ -363,7 +370,7 @@ function activityCard(scene: Scene, agent: AgentFact, card: CardData): Element {
       .p(ACTIVITY_CARD.pad)
       .gap(ACTIVITY_CARD.gap)
       .rounded(ACTIVITY_CARD.radius)
-      .border(1)
+      .border(HAIRLINE)
       .border_color(t.border),
     t.raised,
   )

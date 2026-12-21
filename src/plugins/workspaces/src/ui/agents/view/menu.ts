@@ -7,7 +7,7 @@ import { TYPE_SCALE } from "@herdr-ade/look";
 import { SORTS, type Model, type Theme } from "#ui/agents/model.ts";
 import type { Dispatch } from "#ui/agents/view/scene.ts";
 import { cardStyleLabel } from "#ui/agents/view/section.ts";
-import { MENU, chromeIcon } from "#ui/agents/view/tokens.ts";
+import { HAIRLINE, MENU, chromeIcon } from "#ui/agents/view/tokens.ts";
 
 function heading(t: Theme, text: string): Element {
   return div()
@@ -72,7 +72,7 @@ export function sortMenu(model: Model, dispatch: Dispatch): Element | string {
         row(t, `sort-${s.id}`, s.label, s.icon, s.id === model.sort, () => dispatch({ type: "pickSort", id: s.id })),
       ),
     )
-    .child(div().h(1).mx(MENU.ruleMarginX).my(MENU.ruleMarginY).bg(t.border))
+    .child(div().h(HAIRLINE).mx(MENU.ruleMarginX).my(MENU.ruleMarginY).bg(t.border))
     .child(heading(t, "Card style"))
     .child(
       row(t, "style-settings", `${cardStyleLabel(layout.cardStyle)} · Settings`, undefined, false, () =>

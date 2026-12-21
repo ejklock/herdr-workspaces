@@ -105,6 +105,8 @@ export type Model = {
   readonly sharedColors: Readonly<Record<string, string>>;
   /** The colors the badges are drawn in: the shared ones, plus the ones given to spaces that had none. */
   readonly colors: Readonly<Record<string, string>>;
+  /** Whether a write of the colors was asked for and the shared key has not been read back since. */
+  readonly colorsPending: boolean;
   readonly focusFlag: unknown;
   readonly store: Store;
   /** Whether the store file was read once, found or absent. */

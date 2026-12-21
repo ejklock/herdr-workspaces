@@ -29,6 +29,9 @@ export const THEME: Theme = {
 /** The path the workspace store file has under an app home. */
 export const STORE_FILE = "/home/app/workspaces/workspaces.json";
 
+/** The shared key the badge colors are kept under. */
+export const COLORS_KEY = "space.colors";
+
 /** The shared key a freshly opened window sets so its sidebar focuses the first listed space. */
 export const FOCUS_KEY = "workspaces.focus-first";
 
@@ -93,7 +96,7 @@ export const seed = (extra: Partial<Seed> = {}): Seed => ({
 /** A model as `init` makes it once the colors it gave out are written to the shared key, with the fields a test sets on top. */
 export function modelOf(extra: Partial<Seed> = {}, over: Partial<Model> = {}): Model {
   const [model] = initModel(seed(extra));
-  return { ...model, sharedColors: model.colors, ...over };
+  return { ...model, sharedColors: model.colors, colorsPending: false, ...over };
 }
 
 export const live = (extra: Partial<LiveFacts> = {}): LiveFacts => ({

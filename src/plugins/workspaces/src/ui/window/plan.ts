@@ -1,5 +1,5 @@
 // Opening a workspace in its own Herdr window, planned: which steps run, what each one runs, what to tell the person when
-// nothing is opened and when a step failed. Pure: it imports no Herdr, and the adapter in `open.ts` runs what it plans.
+// nothing is opened and when a step failed. Pure: it imports no Herdr, and the adapter in `adapters/open-window.ts` runs what it plans.
 import { openPlan, windowHome, type OpenStep } from "#kernel/window.ts";
 
 /** A notification: a title, a body and how loud it is. */

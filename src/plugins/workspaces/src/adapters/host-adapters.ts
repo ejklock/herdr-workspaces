@@ -1,7 +1,14 @@
 // The adapters of the commands in `host-commands.ts`: each runs one command against Herdr through the host interpreter.
 import type { CmdBase } from "@herdr-ade/view-program";
 import { runHost } from "#adapters/host.ts";
-import type { CloseOverlayCommand, OpenOverlayCommand, RunCommand, SetSharedCommand } from "./host-commands.ts";
+import { toggleSidebar } from "#sidebar/sidebar.js";
+import type {
+  CloseOverlayCommand,
+  OpenOverlayCommand,
+  RunCommand,
+  SetSharedCommand,
+  ToggleSidebarCommand,
+} from "#ui/switcher/host-commands.ts";
 
 /** One adapter per command type, for a program to run; a program adds its own beside them. */
 export const hostAdapters = {
@@ -20,16 +27,10 @@ export const hostAdapters = {
   },
 };
 
-/**
- * Where the loop's one warning goes, when a command reaches the host during a render and is deferred to after it: Herdr
- * gives a mod no log to write it to.
- *
- * @param {string} _message - The warning.
- * @returns {void}
- */
-export function dropWarning(_message: string): void {
-  // The command still runs, after the render; only the warning is lost.
-}
+/** The adapter of the sidebar's toggle: it runs the sidebar's own `toggleSidebar`, which reads the layout and the shared width itself. */
+export const toggleSidebarAdapter = (_command: ToggleSidebarCommand): void => {
+  toggleSidebar();
+};
 
 /**
  * What the loop does with a command whose adapter threw or rejected: the error goes on to the host as the failure of the

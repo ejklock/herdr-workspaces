@@ -35,7 +35,7 @@ A release is a `vX.Y.Z` tag, a GitHub release and the npm version `X.Y.Z`. `npm 
 ## The workspaces mod
 
 `main.js` picks a role from `props().role` (spaces, agents, chrome, status, menu, switcher, dialog) and delegates
-to that role's file; `window.js` opens a workspace in a new window. `src/kernel/` holds the pure store logic; `npm test` runs `tests/kernel/` and the other tests.
+to that role's file in `src/roles/`. A role that draws is a program in `src/ui/<role>/`, and `src/adapters/` holds what runs its commands on the host, among them the one that opens a workspace in a new window (`open-window.ts`). `src/kernel/` holds the pure store logic; `npm test` runs `tests/kernel/` and the other tests.
 
 The store is `<store home>/workspaces/workspaces.json`, where the store home is the app home unless the
 shared value `workspaces.home` holds an absolute path; the active workspace of a window is the shared
@@ -50,11 +50,11 @@ A mod's command is written `<mod>.<command>` in `keys.json` (`"cmd-n": "workspac
 | `ui/spaces/` | `spaces` |
 | `ui/agents/` | `agents` |
 | `menu.js` | `menu` |
-| `chrome.js` and the SVGs | `workspace-chrome` |
-| `status.js` | `workspace-status` |
+| `ui/chrome/` and the SVGs | `workspace-chrome` |
+| `ui/status/` | `workspace-status` |
 | `dialog.js` | `prompt` (text field) |
 | `group-dialog.js` | `prompt` (text field) |
-| `switcher.js` | `menu` (popup) |
+| `ui/switcher/` | `menu` (popup) |
 | `layouts/Workspaces.json` | `main` |
 | `src/plugins/agents/src/pane-header/main.ts` and `src/plugins/agents/mods/pane-header/` (the SVGs) | `pane`, of Herdr 0.1.21 (`cloned_from` in its `mod.json`): the chat button added |
 

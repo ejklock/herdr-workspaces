@@ -3,11 +3,12 @@
 import { View } from "gpui-kit";
 import { appHome, home, shared, theme } from "herdr";
 import { mount } from "@herdr-ade/view-program";
-import { dropWarning, failTheTask, hostAdapters } from "#ui/switcher/host-adapters.ts";
+import { roleWarning } from "#adapters/host.ts";
+import { failTheTask, hostAdapters } from "#adapters/host-adapters.ts";
 import { switcherProgram } from "#ui/switcher/index.ts";
 import type { SwitcherReads } from "#ui/switcher/index.ts";
 import { ACTIVE_KEY, OPEN_REQUEST_KEY, STORE_CACHE_KEY } from "#ui/switcher/keys.ts";
-import { followStoreFile } from "#ui/switcher/store-source.ts";
+import { followStoreFile } from "#adapters/store-source.ts";
 import type { Theme } from "#ui/switcher/workspace-look.ts";
 
 const reads: SwitcherReads = {
@@ -21,5 +22,5 @@ const reads: SwitcherReads = {
 export default mount(View, switcherProgram(reads, followStoreFile), {
   adapters: hostAdapters,
   commandFailed: failTheTask,
-  warn: dropWarning,
+  warn: roleWarning("switcher"),
 });

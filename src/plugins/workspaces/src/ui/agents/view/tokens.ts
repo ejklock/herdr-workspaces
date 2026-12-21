@@ -8,6 +8,12 @@ const CHROME_ICONS = "mods/workspace-chrome";
 export const ownIcon = (name: string): string => `${OWN_ICONS}/${name}.svg`;
 export const chromeIcon = (name: string): string => `${CHROME_ICONS}/${name}.svg`;
 
+/** The stroke of a border and the height of a rule, in pixels. */
+export const HAIRLINE = 1;
+
+/** The corner radius of the task card. */
+export const TASK_CARD_RADIUS = 8;
+
 /** How far each level of sub-agents is indented under its parent's card. */
 export const KID_INDENT = 14;
 

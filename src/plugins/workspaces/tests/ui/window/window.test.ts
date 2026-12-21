@@ -16,7 +16,7 @@ import { register } from "node:module";
 
 register("../../adapters/herdr-hooks.mjs", import.meta.url);
 const { planOpen } = await import("#ui/window/index.ts");
-const { openWorkspaceWindow } = await import("#ui/window/open.ts");
+const { openWorkspaceWindow } = await import("#adapters/open-window.ts");
 
 const USER_HOME = "/users/me";
 const APP_HOME = "/users/me/.config/herdr-app";

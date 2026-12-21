@@ -10,8 +10,16 @@ import {
   type OpenStart,
   type OpenStep,
 } from "#kernel/window.ts";
-import type { OpenWindowCommand } from "./command.ts";
-import { ALREADY_RUNNING, STEP_LABELS, TITLE, failure, planOpen, stepProgram, type PlannedStep } from "./plan.ts";
+import type { OpenWindowCommand } from "#ui/window/command.ts";
+import {
+  ALREADY_RUNNING,
+  STEP_LABELS,
+  TITLE,
+  failure,
+  planOpen,
+  stepProgram,
+  type PlannedStep,
+} from "#ui/window/plan.ts";
 
 /** The host interpreter, which a test replaces with a scripted one. */
 type Host = typeof runHost;

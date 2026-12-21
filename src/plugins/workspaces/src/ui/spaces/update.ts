@@ -6,7 +6,7 @@ import { newSpaceOffersFolder, newSpacePopupHeight } from "#kernel/new-space.ts"
 import { addTarget, firstListedSpace, placeLabelArgs } from "#kernel/rows.ts";
 import { activeWorkspace, spaceGroup } from "#kernel/store.ts";
 import { FOCUS_KEY, focusReady, isNewWindowRequest } from "#kernel/window.ts";
-import { withColors } from "#ui/spaces/colors.ts";
+import { withColors, writeSettled } from "#ui/spaces/colors.ts";
 import { adopt, flipped, unchanged } from "#ui/spaces/data.ts";
 import { finishCheck, findDue, repoChanged, requestChecks } from "#ui/spaces/git.ts";
 import { groupSpaceOf, isLoading, listedRows, unplacedOf } from "#ui/spaces/listing.ts";
@@ -98,7 +98,7 @@ function tick(model: Model, { now, live }: Extract<Msg, { type: "tick" }>): Step
     busy: due.busy,
     machineReady: due.machineReady,
   };
-  const [looked, looks] = due.keys.length > 0 ? requestChecks(learned, due.keys) : stay(learned);
+  const [looked, looks] = due.keys.length > 0 ? requestChecks(learned, due.keys, now) : stay(learned);
   const commands = [...looks, ...focusFirst(promoted)];
   return [unchanged(model, looked) ? model : looked, commands];
 }
@@ -113,7 +113,11 @@ const handlers: { readonly [T in Msg["type"]]: (model: Model, msg: Extract<Msg, 
   focusFlagRead: (model, { flag }) => stay(adopt(model, "focusFlag", flag)),
   spacesRead: (model, { spaces }) => withColors(promoteShown(adopt(model, "spaces", spaces))),
   panesRead: (model, { panes }) => stay(promoteShown(adopt(model, "panes", panes))),
-  colorsRead: (model, { colors }) => withColors(adopt(model, "sharedColors", colors)),
+  colorsRead: (model, { colors }) => {
+    // The first reading repeats what the list started from; only a change of the shared colors says a write has landed.
+    const next = adopt(model, "sharedColors", colors);
+    return withColors(next === model ? model : writeSettled(next));
+  },
   storeFollowed: (model, { store, read }) => {
     const next = adopt(model, "store", store);
     return stay(next.storeRead === read ? next : { ...next, storeRead: read });
@@ -147,7 +151,8 @@ const handlers: { readonly [T in Msg["type"]]: (model: Model, msg: Extract<Msg, 
     watching.delete(repo);
     return stay({ ...model, watching });
   },
-  commandFailed: (model) => stay(model),
+  // A failed write of the colors is asked for again the next time the readings change.
+  commandFailed: (model, { command }) => stay(command === "setShared" ? writeSettled(model) : model),
   newSpaceMenuAsked: (model) => {
     const rows = newSpaceOffersFolder(model.store, model.active) ? 2 : 1;
     return [model, [popup(220, newSpacePopupHeight(rows), { role: "menu", tab: "spaces-new" })]];

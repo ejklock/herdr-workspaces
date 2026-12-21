@@ -84,15 +84,27 @@ export function advance(model: Model): Step {
   return [{ ...model, ...queue, watching, refreshing: false }, []];
 }
 
+/** The places counted as looked at, and as sure, from the moment their look is asked for: a look that is still running is not asked for again. */
+function markLooked(model: Model, keys: readonly string[], now: number): Pick<Model, "checked" | "unsure"> {
+  const unsure = new Set(model.unsure);
+  for (const key of keys) unsure.delete(key);
+  return { checked: { ...model.checked, ...Object.fromEntries(keys.map((key) => [key, now])) }, unsure };
+}
+
 /**
  * Asks for a look at places. Each place is looked at once however often it is asked for meanwhile; one look runs at a time.
  *
  * @param {Model} model - The model.
  * @param {readonly string[]} keys - The places to look at.
+ * @param {number} [now] - When the look is asked for, in milliseconds; the places count as looked at from then, not from when git answers.
  * @returns {Step} The model, and the command for the first look when none was running.
  */
-export function requestChecks(model: Model, keys: readonly string[]): Step {
-  const queued = { ...model, pending: [...new Set([...model.pending, ...keys])] };
+export function requestChecks(model: Model, keys: readonly string[], now?: number): Step {
+  const queued = {
+    ...model,
+    ...(now === undefined ? {} : markLooked(model, keys, now)),
+    pending: [...new Set([...model.pending, ...keys])],
+  };
   return model.refreshing ? [queued, []] : advance({ ...queued, refreshing: true });
 }
 
@@ -172,8 +184,10 @@ export function findDue(model: Model, live: LiveFacts, now: number): Due {
     ...returned.due,
     ...(live.windowActive ? staleFallback(model, live, at, keys, now) : []),
   ]);
+  // A place whose look is in flight or waits in the batch is not asked for again.
+  const inFlight = new Set(model.batch);
   return {
-    keys: [...due],
+    keys: [...due].filter((key) => !inFlight.has(key)),
     spacePlace: keep(model.spacePlace, Object.fromEntries(at)),
     busy: keep(model.busy, finished.busy),
     machineReady: keep(model.machineReady, returned.machineReady),

@@ -5,6 +5,7 @@ const record = (verb: string, args: unknown[]): void => {
   calls.push({ verb, args });
 };
 
+export const appHome = (): string => "/app";
 export const setShared = (key: string, value: unknown): null => {
   record("setShared", [key, value]);
   return null;

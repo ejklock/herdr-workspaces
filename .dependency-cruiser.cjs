@@ -41,7 +41,9 @@ const PLUGIN = "^src/plugins/[^/]+";
 // The layers, as the paths that hold them.
 const KERNEL = `^src/core/kernel/src/|${PLUGIN}/src/kernel/`;
 const PORT = "^src/agents/port/src/";
-const MODEL_OR_UPDATE = `${PLUGIN}/src/ui/[^/]+/(model|update)\\.ts$`;
+// Every file of a program's folder is pure but the ones that build elements (`view.ts`, `view/`), assemble the program
+// (`program.ts`) and name what it exports (`index.ts`).
+const PROGRAM_LOGIC = `${PLUGIN}/src/ui/[^/]+/(?!view\\.ts$|view/|program\\.ts$|index\\.ts$)`;
 const VIEW = `${PLUGIN}/src/ui/[^/]+/(view\\.ts$|view/)`;
 const ADAPTER = `${PLUGIN}/src/adapters/`;
 const ENTRY = `${PLUGIN}/src/mods/`;
@@ -73,8 +75,8 @@ const forbidden = [
     name: "pure-code-reaches-no-host",
     severity: "error",
     comment:
-      "A kernel, a port contract and a program's model or update are pure: they import no Herdr, kit, Effect, adapter, entry or loop. Receive the value as an argument, or move the code that needs the host into an adapter.",
-    from: { path: [KERNEL, PORT, MODEL_OR_UPDATE] },
+      "A kernel, a port contract and a program's logic (every file of its folder but the view, the program and the index) are pure: they import no Herdr, kit, Effect, adapter, entry or loop. Receive the value as an argument, or move the code that needs the host into an adapter.",
+    from: { path: [KERNEL, PORT, PROGRAM_LOGIC] },
     to: { path: [HOST, EFFECT, ADAPTER, ENTRY, LOOP] },
   },
   {
@@ -89,8 +91,8 @@ const forbidden = [
     name: "update-imports-no-view",
     severity: "error",
     comment:
-      "A program's model and update do not know how the model is drawn. Keep the drawing in the view and let the view import the model, never the reverse.",
-    from: { path: MODEL_OR_UPDATE },
+      "A program's logic does not know how the model is drawn. Keep the drawing in the view and let the view import the model, never the reverse.",
+    from: { path: PROGRAM_LOGIC },
     to: { path: VIEW },
   },
   {
@@ -98,7 +100,7 @@ const forbidden = [
     severity: "error",
     comment:
       "Herdr is imported only by adapters, mod entries and the loop. Move the host call into an adapter and reach it as a command or a subscription.",
-    from: { path: [KERNEL, PORT, MODEL_OR_UPDATE, VIEW, LOOK] },
+    from: { path: [KERNEL, PORT, PROGRAM_LOGIC, VIEW, LOOK] },
     to: { couldNotResolve: true, path: HERDR },
   },
   {
@@ -106,7 +108,7 @@ const forbidden = [
     severity: "error",
     comment:
       "The kit (gpui-kit, gpui-base) is imported only by views and the loop; the cruiser cannot tell a type import of an unresolvable module from a value import, so both count. Move the drawing into a view.",
-    from: { path: [KERNEL, PORT, MODEL_OR_UPDATE, ADAPTER, ENTRY, LOOK] },
+    from: { path: [KERNEL, PORT, PROGRAM_LOGIC, ADAPTER, ENTRY, LOOK] },
     to: { couldNotResolve: true, path: KIT },
   },
   {
@@ -114,7 +116,7 @@ const forbidden = [
     severity: "error",
     comment:
       "Effect runs only inside an adapter, as the body of a source or the runner of one command. Move the Effect code into an adapter and hand its result back as plain data.",
-    from: { path: [KERNEL, PORT, MODEL_OR_UPDATE, VIEW, ENTRY, LOOP, LOOK] },
+    from: { path: [KERNEL, PORT, PROGRAM_LOGIC, VIEW, ENTRY, LOOP, LOOK] },
     to: { path: EFFECT },
   },
   {
@@ -122,7 +124,7 @@ const forbidden = [
     severity: "error",
     comment:
       "An adapter is imported only by the entries of its plugin and by other adapters of it. Let the entry import the adapter and pass it down as an argument.",
-    from: { path: [KERNEL, PORT, MODEL_OR_UPDATE, VIEW, LOOP, LOOK] },
+    from: { path: [KERNEL, PORT, PROGRAM_LOGIC, VIEW, LOOP, LOOK] },
     to: { path: ADAPTER },
   },
   {

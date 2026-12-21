@@ -1,6 +1,7 @@
 // The agents role: the agents list (and the popup menu of its sort and card style) as a program on the shared loop. This is
-// where the program meets Herdr: the readings the list subscribes to read Herdr's own functions here, and its commands run
-// through the sidebar's host interpreter, the sidebar's own toggle and the person's storage.
+// where the program meets Herdr: the readings the list subscribes to read Herdr's own functions here, its workspace store
+// follows the file through a source, and its commands run through the sidebar's host interpreter, the sidebar's own toggle
+// and the person's storage.
 
 import { View, type AsyncContext, type Context, type Element, type Entity } from "gpui-kit";
 // `layoutOptions` came in Herdr 0.1.21; a named import of it would stop the mod loading on an older Herdr.
@@ -8,14 +9,15 @@ import * as herdr from "herdr";
 import { agents, focused, layout, panes, props, settings, shared, spaces, terminals, theme, window } from "herdr";
 import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
 import { mount, type MountedView } from "@herdr-ade/view-program";
-import { runHost } from "#adapters/host.ts";
+import { agentsAdapters } from "#adapters/agents.ts";
+import { roleWarning, runHost } from "#adapters/host.ts";
+import { followWorkspaceStore } from "#adapters/store-source.ts";
 import { cardStyleFromLayout } from "#kernel/card.ts";
-import type { Store } from "#kernel/store.ts";
-import { agentsAdapters } from "#ui/agents/adapters.ts";
+import { STORE_CACHE_KEY } from "#ui/switcher/keys.ts";
+import { storeFromShared } from "#kernel/store.ts";
 import type { Fleet, Layout, Look, Msg, Stored, TerminalFact, Theme } from "#ui/agents/model.ts";
 import { agentsProgram, type AgentsHost } from "#ui/agents/program.ts";
 import { find, narrow, toggleSidebar } from "#sidebar/sidebar.js";
-import { followWorkspaceStore } from "#sidebar/switcher.js";
 
 /** The sidebar's width when the window shares none, as a number when the shared value is one. */
 const asWidth = (value: unknown): number | undefined => (typeof value === "number" ? value : undefined);
@@ -84,37 +86,36 @@ function readStored(): Stored {
   };
 }
 
-/** What the list reads, with the workspace store as one copy of the role follows it. */
-function hostOf(follower: { store: Store }): AgentsHost {
-  return {
-    now: () => Date.now(),
-    look: readLook,
-    layout: readLayout,
-    sort: () => shared("agents.sort"),
-    fleet: readFleet,
-    store: () => follower.store,
-    stored: readStored,
-    cardsDrawn: () => window()?.visible !== false && !narrow(),
-  };
-}
+/** What the list reads, and what follows the workspace store's file. */
+const host: AgentsHost = {
+  now: () => Date.now(),
+  look: readLook,
+  layout: readLayout,
+  sort: () => shared("agents.sort"),
+  fleet: readFleet,
+  store: () => storeFromShared(shared(STORE_CACHE_KEY)),
+  followStore: followWorkspaceStore,
+  stored: readStored,
+  cardsDrawn: () => window()?.visible !== false && !narrow(),
+};
 
 const adapters = agentsAdapters({ runHost, toggleSidebar, storage: localStorage });
 
-/** One mounted program per copy of the role: it follows the workspace store of its own (the popup menu needs none). */
+const warn = roleWarning("agents");
+
+/** One mounted program per copy of the role: its list follows the workspace store of its own (the popup menu needs none). */
 export default class Agents extends View {
   #mounted: InstanceType<MountedView> | undefined;
 
   override init(_props: Record<string, unknown> | undefined, cx: AsyncContext): void {
     const given: Record<string, unknown> = props() ?? {};
-    const follower: { store: Store } = { store: { version: 1, workspaces: [], assign: {} } };
-    if (!given["sortMenu"]) followWorkspaceStore(follower, cx);
-    const Mounted = mount(View, agentsProgram(hostOf(follower)), {
+    const Mounted = mount(View, agentsProgram(host), {
       adapters,
       commandFailed: (cmd, error): Msg => {
-        console.warn(`agents: the command "${cmd.type}" failed: ${String(error)}`);
+        warn(`the command "${cmd.type}" failed: ${String(error)}`);
         return { type: "commandFailed", command: cmd.type, why: String(error) };
       },
-      warn: (message) => console.warn(`agents: ${message}`),
+      warn,
     });
     this.#mounted = new Mounted();
     this.#mounted.init(given, cx);

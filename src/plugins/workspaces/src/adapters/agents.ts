@@ -3,7 +3,7 @@
 
 import type { Adapters } from "@herdr-ade/view-program";
 import type { HostCommand } from "#adapters/host.ts";
-import type { Command, Msg } from "#ui/agents/model.ts";
+import type { Command } from "#ui/agents/model.ts";
 
 /** The key the pins are kept under in the person's storage. */
 export const PINS_KEY = "pins";
@@ -20,12 +20,13 @@ export type AgentsIo = {
 };
 
 /**
- * The adapters of the agents list.
+ * The adapters of the agents list. Each is a call that waits for nothing and answers no message, whatever the function it
+ * calls gives back.
  *
  * @param {AgentsIo} io - What the commands reach.
- * @returns {Adapters<Command, Msg>} One function per command type; none answers with a message.
+ * @returns {Adapters<Command, never>} One function per command type.
  */
-export function agentsAdapters(io: AgentsIo): Adapters<Command, Msg> {
+export function agentsAdapters(io: AgentsIo): Adapters<Command, never> {
   const run = (name: string, args?: Record<string, unknown>): void => {
     io.runHost(args === undefined ? { verb: "run", name } : { verb: "run", name, args });
   };
@@ -37,9 +38,9 @@ export function agentsAdapters(io: AgentsIo): Adapters<Command, Msg> {
     closeOverlay: (c) => void io.runHost({ verb: "closeOverlay", id: c.id }),
     openSettings: (c) => run("app.settings", { section: c.section }),
     openOverlay: (c) => void io.runHost({ verb: "openOverlay", spec: c.spec }),
-    toggleSidebar: () => io.toggleSidebar(),
-    savePins: (c) => io.storage.setItem(PINS_KEY, JSON.stringify(c.pins)),
-    saveChanged: (c) => io.storage.setItem(CHANGED_KEY, JSON.stringify(c.changed)),
+    toggleSidebar: () => void io.toggleSidebar(),
+    savePins: (c) => void io.storage.setItem(PINS_KEY, JSON.stringify(c.pins)),
+    saveChanged: (c) => void io.storage.setItem(CHANGED_KEY, JSON.stringify(c.changed)),
     setAgentOrder: (c) => void io.runHost({ verb: "setAgentOrder", addresses: [...c.addresses] }),
   };
 }

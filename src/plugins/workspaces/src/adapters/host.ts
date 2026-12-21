@@ -1,8 +1,9 @@
-// The one place the sidebar's host commands reach Herdr: a command is a plain object with a `verb`, and each verb is
-// run by one function that calls the matching Herdr function. The only file of the sidebar's new sources that imports
-// `herdr`.
+// The sidebar's host commands, run: a command is a plain object with a `verb`, and each verb is run by one function that
+// calls the matching Herdr function. The file also holds the one warning every role passes to the loop, which it writes to
+// a log file through the same verbs.
 
 import {
+  appHome,
   closeOverlay,
   exec,
   hc,
@@ -73,6 +74,53 @@ const verbs: { [V in HostCommand["verb"]]: (command: Extract<HostCommand, { verb
   nextCommand: () => nextCommand(),
   setAgentOrder: (c) => setAgentOrder(c.addresses),
 };
+
+/** How many lines the warning log keeps: the newest ones. */
+export const LOG_LINES = 200;
+
+/** Where the warnings go, under the window's app home. */
+const logPath = (): string => `${appHome()}/logs/workspaces.log`;
+
+/**
+ * Adds one line to the log. The file is read and written back whole with the text read as the snapshot to write over, so a
+ * write that another window made stale rejects; it is tried again once from a fresh read, and the line is dropped when that
+ * rejects too, or when the file cannot be read.
+ *
+ * @param {string} line - The line to add.
+ * @returns {Promise<void>} Settles when the line is written or dropped; never rejects.
+ */
+async function appendLine(line: string): Promise<void> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const path = logPath();
+      const before = await runHost({ verb: "readTextFile", path });
+      const kept = before === null ? [] : before.split("\n").filter((entry) => entry !== "");
+      const text = `${[...kept, line].slice(-LOG_LINES).join("\n")}\n`;
+      await runHost({ verb: "writeTextFile", path, text, expected: before });
+      return;
+    } catch {
+      // A stale snapshot is tried once more; a warning that cannot be written has nowhere else to go.
+    }
+  }
+}
+
+/** The line being written; the next warning waits for it, so two warnings in a row do not race over the file. */
+let writing: Promise<void> = Promise.resolve();
+
+/**
+ * The warning a role passes to the loop: one line, `<ISO time> <role>: <message>`, added to the end of the window's
+ * `logs/workspaces.log` and led by the role's name so a line says which copy of the sidebar wrote it. The file keeps the last
+ * `LOG_LINES` lines. The write runs after the call returns, one at a time, so the loop's render is not held up.
+ *
+ * @param {string} role - The role's name.
+ * @returns {(message: string) => void} Logs one warning line.
+ */
+export function roleWarning(role: string): (message: string) => void {
+  return (message) => {
+    const line = `${new Date().toISOString()} ${role}: ${message.replaceAll("\n", " ")}`;
+    writing = writing.then(() => appendLine(line));
+  };
+}
 
 /**
  * Runs a host command. The Herdr function runs at once, so a command that throws or rejects does so as that function

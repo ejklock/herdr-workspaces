@@ -3,7 +3,7 @@
 // Pure: it imports no Herdr and no kit, so it runs under Node.
 
 import { isAgentTerminal } from "#kernel/card.ts";
-import { visibleAgents, withChatAgents } from "#kernel/rows.ts";
+import { machineOf, visibleAgents, withChatAgents } from "#kernel/rows.ts";
 import type { Store } from "#kernel/store.ts";
 import {
   RANK,
@@ -133,8 +133,6 @@ export function rank(agent: AgentFact, held: Held | undefined): number {
   const sawDone = agent.address === held?.address && held.rank === RANK["done"] && agent.status === "idle";
   return sawDone ? (RANK["done"] ?? 0) : (RANK[agent.status] ?? 0);
 }
-
-const machineOf = (address: string): string => (address.includes("/") ? (address.split("/")[0] ?? "") : "");
 
 /**
  * The pins that stay: those of agents that are live, and of machines the list has not heard from. Right after a start, or

@@ -2,9 +2,7 @@
 // entry (`#ui/chrome/index.ts`).
 //
 // | Case                          | Level                  | Scenario                                              | Asserts                                              |
-// | toggle a wide sidebar         | unit (update)          | 268 px on Linux and on macOS                          | the width is kept, collapsed is set, the rail's width|
-// | toggle at the 160 px boundary | unit (update)          | 159, 160 and no width                                 | 159 is the rail; 160 and none are wide               |
-// | toggle the rail               | unit (update)          | stored width, none stored                             | the stored width, else 268, comes back               |
+// | toggle the sidebar            | unit (update)          | wide and rail widths, Linux and macOS, no width       | the sidebar's own toggle is asked for, nothing else  |
 // | open the workspace popup      | unit (update)          | no workspace, two, twelve                             | popup 260 wide, 179 high, capped at 480              |
 // | open in a new window          | unit (update)          | baseline, same seq, newer seq, Default, older seq     | only a newer seq asks for a window, once             |
 // | tab panels                    | unit (update)          | a list, empty, none                                   | only an empty list is left alone                     |
@@ -16,11 +14,12 @@
 // | header duties                 | mounted                | a non-empty panel list; a new window request          | panels emptied; the window opens once                |
 // | footer                        | mounted                | wide, rail, update ready                              | labels, the dot, the two actions                     |
 // | brand row                     | mounted                | wide/rail on Linux/macOS                              | search, toggle and the macOS left padding            |
+// | hover and branches            | mounted                | buttons, the chip, footer rows, the shown view        | the hover colours; the selected view; the tooltips   |
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { driveUpdate, mountOnScriptedHost } from "@herdr-ade/view-program/testing";
 import { THEME, noFailureExpected, recordingAdapters } from "../switcher/rig.ts";
-import { applied, byId, callArgs, click, clickContext, ids, texts } from "../switcher/tree.ts";
+import { byId, callArgs, click, clickContext, hoverStyle, ids, texts, type ElementNode } from "../switcher/tree.ts";
 
 const { chromeProgram } = await import("#ui/chrome/index.ts");
 
@@ -44,7 +43,6 @@ function hostState() {
     theme: THEME as Record<string, string>,
     platform: "linux" as string | null,
     layout: { sidebarPx: 268 as number | undefined, rail: RAIL },
-    sidebarWidth: undefined as unknown,
     updateReady: false,
     activeId: undefined as unknown,
     openRequest: undefined as unknown,
@@ -64,7 +62,6 @@ function chromeOver(state = hostState()) {
     theme: () => state.theme,
     platform: () => state.platform,
     layout: () => state.layout,
-    sidebarWidth: () => state.sidebarWidth,
     updateReady: () => state.updateReady,
     activeId: () => state.activeId,
     openRequest: () => state.openRequest,
@@ -104,53 +101,17 @@ function commandsOf(props: object, msgs: object[]) {
 const widthRead = (sidebarPx: number | undefined) => ({ type: "layoutRead", sidebarPx, rail: RAIL });
 
 describe("toggling the sidebar", () => {
-  it("keeps the wide width, sets collapsed and narrows to the 44 px rail on Linux", () => {
-    assert.deepEqual(
-      commandsOf({}, [{ type: "platformRead", platform: "linux" }, widthRead(268), { type: "sidebarToggled" }]),
-      [
-        { type: "setShared", key: "sidebar.width", value: 268 },
-        { type: "setShared", key: "sidebar.collapsed", value: true },
-        { type: "run", name: "layout.resize", args: { id: "sidebar", px: 44 } },
-      ],
-    );
-  });
-
-  it("narrows to the 76 px rail that leaves room for the traffic lights on macOS", () => {
-    const commands = commandsOf({}, [
-      { type: "platformRead", platform: "macos" },
-      widthRead(268),
-      { type: "sidebarToggled" },
-    ]);
-    assert.deepEqual(commands.at(-1), { type: "run", name: "layout.resize", args: { id: "sidebar", px: 76 } });
-  });
-
-  it("treats 159 px as the rail, and 160 px and an unknown width as wide", () => {
-    const toggled = (px: number | undefined) =>
-      commandsOf({}, [{ type: "platformRead", platform: "linux" }, widthRead(px), { type: "sidebarToggled" }]).map(
-        (command) => (command as { value?: unknown }).value,
-      );
-    assert.deepEqual(toggled(159), [false, undefined]);
-    assert.deepEqual(toggled(160), [160, true, undefined]);
-    assert.deepEqual(toggled(undefined), [undefined, true, undefined]);
-  });
-
-  it("widens the rail back to the width it had, or to 268 px when none was kept", () => {
-    const widened = (stored: unknown) =>
-      commandsOf({}, [
-        { type: "platformRead", platform: "linux" },
-        widthRead(44),
-        { type: "sidebarWidthRead", width: stored },
-        { type: "sidebarToggled" },
-      ]);
-    assert.deepEqual(widened(300), [
-      { type: "setShared", key: "sidebar.collapsed", value: false },
-      { type: "run", name: "layout.resize", args: { id: "sidebar", px: 300 } },
-    ]);
-    assert.deepEqual(widened(undefined).at(-1), {
-      type: "run",
-      name: "layout.resize",
-      args: { id: "sidebar", px: 268 },
-    });
+  it("asks for the sidebar's own toggle, whatever the width and the platform", () => {
+    const toggled = (platform: string, px: number | undefined) =>
+      commandsOf({}, [{ type: "platformRead", platform }, widthRead(px), { type: "sidebarToggled" }]);
+    for (const [platform, px] of [
+      ["linux", 268],
+      ["macos", 268],
+      ["linux", 159],
+      ["linux", undefined],
+    ] as const) {
+      assert.deepEqual(toggled(platform, px), [{ type: "toggleSidebar" }]);
+    }
   });
 });
 
@@ -312,7 +273,7 @@ describe("the workspace header drawn on the scripted host", () => {
       state.activeId = "a";
       const { host } = mountChrome({ header: true }, state);
       assert.deepEqual(texts(host.drawn!), ["Alpha"]);
-      const chip = applied(byId(host.drawn!, "workspace-switcher")!);
+      const chip = byId(host.drawn!, "workspace-switcher")!;
       const icon = typeof chip === "string" ? undefined : chip.children.find((child) => typeof child !== "string");
       return callArgs(icon, "text_color");
     };
@@ -446,7 +407,7 @@ describe("the footer drawn on the scripted host", () => {
     const { host } = mountChrome({ footer: true }, state);
     assert.deepEqual(texts(host.drawn!), ["Settings", "Add machine"]);
     const dot = (tree: typeof host.drawn) =>
-      (applied(byId(tree!, "settings")!) as { children: unknown[] }).children.some(
+      (byId(tree!, "settings")! as { children: unknown[] }).children.some(
         (child) => typeof child !== "string" && (child as { tag: string }).tag === "div",
       );
     assert.equal(dot(host.drawn), false);
@@ -477,10 +438,7 @@ describe("the footer drawn on the scripted host", () => {
 });
 
 describe("the brand row drawn on the scripted host", () => {
-  const padding = (tree: Parameters<typeof applied>[0]) =>
-    (applied(tree) as { calls: { name: string; args: unknown[] }[] }).calls
-      .filter((call) => call.name === "pl")
-      .map((call) => call.args[0]);
+  const padding = (tree: ElementNode) => tree.calls.filter((call) => call.name === "pl").map((call) => call.args[0]);
 
   it("shows the Herdr name, the search button and the sidebar toggle on a wide sidebar", () => {
     const { host } = mountChrome({});
@@ -512,14 +470,72 @@ describe("the brand row drawn on the scripted host", () => {
     assert.deepEqual(seen, [{ type: "run", name: "mod.open", args: { name: "picker" } }]);
   });
 
-  it("toggles the sidebar from the toggle button, with the width the sidebar has now", () => {
+  it("asks for the sidebar's own toggle from the toggle button", () => {
     const { host, seen } = mountChrome({});
     click(byId(host.drawn!, "sidebar-toggle"));
     host.settle();
-    assert.deepEqual(seen, [
-      { type: "setShared", key: "sidebar.width", value: 268 },
-      { type: "setShared", key: "sidebar.collapsed", value: true },
-      { type: "run", name: "layout.resize", args: { id: "sidebar", px: 44 } },
-    ]);
+    assert.deepEqual(seen, [{ type: "toggleSidebar" }]);
+  });
+});
+
+describe("what the pointer over the chrome lights, and what its conditions add", () => {
+  const lit = (tree: ElementNode | string | null, id: string) =>
+    hoverStyle(byId(tree!, id))?.map((call) => [call.name, ...call.args]);
+  const calls = (tree: ElementNode | string | null, id: string, name: string) =>
+    (byId(tree!, id) as ElementNode).calls.filter((call) => call.name === name).map((call) => call.args);
+  const LIGHT = [
+    ["bg", THEME.hover],
+    ["text_color", THEME.foreground],
+  ];
+
+  it("lights the header's chip and view buttons with the hover background and the foreground text", () => {
+    const { host } = mountChrome({ header: true });
+    for (const id of ["workspace-switcher", "view-sidebar-spaces", "view-files", "view-changes"]) {
+      assert.deepEqual(lit(host.drawn, id), LIGHT, id);
+    }
+  });
+
+  it("marks only the shown view's button as selected, and gives each button its label as the tooltip", () => {
+    const { host } = mountChrome({ header: true });
+    assert.deepEqual(calls(host.drawn, "view-files", "bg"), [[THEME.selected]]);
+    assert.deepEqual(calls(host.drawn, "view-sidebar-spaces", "bg"), []);
+    assert.deepEqual(calls(host.drawn, "view-changes", "bg"), []);
+    assert.deepEqual(calls(host.drawn, "view-files", "tooltip"), [["Files"]]);
+    assert.deepEqual(calls(host.drawn, "view-sidebar-spaces", "tooltip"), [["Spaces"]]);
+  });
+
+  it("moves the selected mark when the shown view changes", () => {
+    const state = hostState();
+    const { host } = mountChrome({ header: true }, state);
+    state.layout = { sidebarPx: 268, rail: { ...RAIL, shown: "changes" } };
+    host.invalidate();
+    host.settle();
+    assert.deepEqual(calls(host.drawn, "view-files", "bg"), []);
+    assert.deepEqual(calls(host.drawn, "view-changes", "bg"), [[THEME.selected]]);
+  });
+
+  it("lights the rail's one view button and the workspace button, which carry the tooltips of their actions", () => {
+    const state = hostState();
+    state.layout = { sidebarPx: 44, rail: RAIL };
+    const { host } = mountChrome({ header: true }, state);
+    assert.deepEqual(lit(host.drawn, "view-files"), LIGHT);
+    assert.deepEqual(lit(host.drawn, "workspace-switcher"), LIGHT);
+    assert.deepEqual(calls(host.drawn, "workspace-switcher", "tooltip"), [["Switch workspace"]]);
+    assert.deepEqual(calls(host.drawn, "view-files", "bg"), []);
+  });
+
+  it("lights the footer's rows and the brand row's buttons the same way", () => {
+    const footer = mountChrome({ footer: true }).host;
+    assert.deepEqual(lit(footer.drawn, "settings"), LIGHT);
+    assert.deepEqual(lit(footer.drawn, "machine"), LIGHT);
+    const brand = mountChrome({}).host;
+    assert.deepEqual(lit(brand.drawn, "search"), LIGHT);
+    assert.deepEqual(lit(brand.drawn, "sidebar-toggle"), LIGHT);
+  });
+
+  it("draws the footer's Add machine row dimmer than Settings", () => {
+    const { host } = mountChrome({ footer: true });
+    assert.deepEqual(calls(host.drawn, "settings", "text_color"), [[THEME.muted]]);
+    assert.deepEqual(calls(host.drawn, "machine", "text_color"), [[THEME.dim]]);
   });
 });

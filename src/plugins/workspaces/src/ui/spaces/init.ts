@@ -23,6 +23,7 @@ export function initModel(seed: Seed): Step {
     home: seed.home,
     sharedColors: seed.sharedColors,
     colors: {},
+    colorsPending: false,
     focusFlag: seed.focusFlag,
     store: { version: 1, workspaces: [], assign: {} },
     storeRead: false,

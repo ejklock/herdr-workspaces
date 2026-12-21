@@ -1,5 +1,5 @@
 // The commands the chrome and the switcher ask of Herdr, as plain data: `update` returns them and the adapters in
-// `host-adapters.ts` run them after the screen is drawn.
+// `adapters/host-adapters.ts` run them after the screen is drawn.
 
 /** What an overlay (a popup or a dialog) is opened with. */
 export type OverlayRequest = {
@@ -21,6 +21,9 @@ export type OpenOverlayCommand = { readonly type: "openOverlay"; readonly spec: 
 
 /** Closes an overlay by its id. */
 export type CloseOverlayCommand = { readonly type: "closeOverlay"; readonly id: string };
+
+/** Turns the sidebar into the rail, or back to the width it had. */
+export type ToggleSidebarCommand = { readonly type: "toggleSidebar" };
 
 /** Every command the chrome and the switcher have in common. */
 export type HostCommand = SetSharedCommand | RunCommand | OpenOverlayCommand | CloseOverlayCommand;

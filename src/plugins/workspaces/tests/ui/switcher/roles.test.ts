@@ -144,6 +144,48 @@ describe("the chrome role's brand row and footer", () => {
     assert.deepEqual(called("run"), [["layout.resize", { id: "sidebar", px: 44 }]]);
   });
 
+  it("narrows to the 76 px rail that leaves room for the traffic lights on macOS", async () => {
+    stub.state.platform = "macos";
+    const host = mountRole(Chrome, {});
+    click(byId(host.drawn!, "sidebar-toggle"));
+    await host.idle();
+    assert.deepEqual(called("run"), [["layout.resize", { id: "sidebar", px: 76 }]]);
+  });
+
+  it("treats 159 px as the rail, and 160 px and an unknown width as wide", async () => {
+    const toggled = async (px: number | undefined) => {
+      stub.reset();
+      stub.state.layout = { ...LAYOUT, children: [{ id: "sidebar", size: { px } }] };
+      const host = mountRole(Chrome, {});
+      click(byId(host.drawn!, "sidebar-toggle"));
+      await host.idle();
+      return called("setShared").map(([key, value]) => [key, value]);
+    };
+    assert.deepEqual(await toggled(159), [["sidebar.collapsed", false]]);
+    assert.deepEqual(await toggled(160), [
+      ["sidebar.width", 160],
+      ["sidebar.collapsed", true],
+    ]);
+    assert.deepEqual(await toggled(undefined), [
+      ["sidebar.width", undefined],
+      ["sidebar.collapsed", true],
+    ]);
+  });
+
+  it("widens the rail back to the width it had, or to 268 px when none was kept", async () => {
+    const widened = async (kept: unknown) => {
+      stub.reset();
+      stub.state.layout = { ...LAYOUT, children: [{ id: "sidebar", size: { px: 44 } }] };
+      stub.state.shared["sidebar.width"] = kept;
+      const host = mountRole(Chrome, {});
+      click(byId(host.drawn!, "sidebar-toggle"));
+      await host.idle();
+      return called("run");
+    };
+    assert.deepEqual(await widened(300), [["layout.resize", { id: "sidebar", px: 300 }]]);
+    assert.deepEqual(await widened(undefined), [["layout.resize", { id: "sidebar", px: 268 }]]);
+  });
+
   it("opens the picker from the search button", async () => {
     const host = mountRole(Chrome, {});
     click(byId(host.drawn!, "search"));

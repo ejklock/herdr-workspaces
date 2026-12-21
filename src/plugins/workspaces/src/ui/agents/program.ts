@@ -1,7 +1,7 @@
 // The agents list as a program on the shared loop: its model and update, its view, and the readings and tick it wants.
 // Herdr is reached only through `AgentsHost`, which the role hands in, so this file imports neither Herdr nor the kit's values.
 
-import { reading, type Program, type Sub } from "@herdr-ade/view-program";
+import { reading, type Program, type SourceHost, type Sub } from "@herdr-ade/view-program";
 import type { Store } from "#kernel/store.ts";
 import {
   initialModel,
@@ -28,13 +28,32 @@ export type AgentsHost = {
   /** The shared value that holds the sort. */
   sort(): unknown;
   fleet(): Fleet;
-  /** The workspace store as the sidebar follows it. */
+  /** The shared copy of the workspace store, which draws the first frame until the file's store arrives. */
   store(): Store;
+  /**
+   * Follows the workspace store's file: sends each store it reads to `onStore`, running its host calls in tasks of `source`.
+   * Returns what stops it.
+   */
+  followStore(onStore: (store: Store) => void, source: SourceHost): () => void;
   /** The pins and the stamps kept across restarts. */
   stored(): Stored;
   /** Whether the cards are drawn: the window is in front and the rail is not showing. */
   cardsDrawn(): boolean;
 };
+
+/**
+ * What keeps the list's workspace store current: the shared copy until a store is known, which draws the first frame, and
+ * the source that follows the store's file, whose stores replace it.
+ */
+function storeSubscriptions(host: AgentsHost, model: Model): readonly Sub<Msg>[] {
+  const file: Sub<Msg> = {
+    key: "store-file",
+    kind: "source",
+    start: (send, source) => host.followStore((store) => send({ type: "storeRead", store }), source),
+  };
+  if (model.store !== undefined) return [file];
+  return [reading("store-copy", host.store, (store): Msg => ({ type: "storeRead", store })), file];
+}
 
 /** The readings of the list: the pins and stamps first, and once they are known, everything else the cards draw from. */
 function listReadings(host: AgentsHost, model: Model): readonly Sub<Msg>[] {
@@ -44,7 +63,7 @@ function listReadings(host: AgentsHost, model: Model): readonly Sub<Msg>[] {
     reading("look", host.look, (look): Msg => ({ type: "lookRead", look })),
     reading("layout", host.layout, (layout): Msg => ({ type: "layoutRead", layout })),
     reading("sort", host.sort, (id): Msg => ({ type: "sortRead", id })),
-    reading("store", host.store, (store): Msg => ({ type: "storeRead", store })),
+    ...storeSubscriptions(host, model),
     reading("fleet", host.fleet, (fleet): Msg => ({ type: "fleetRead", fleet, at: host.now() })),
     // The cards' times tick each second, but only while the window is in front and the cards (not the rail) are drawn.
     {
