@@ -137,8 +137,8 @@ describe("emitting the plugin without Herdr's type files", () => {
   it("stops at a syntax error in a source", () => {
     writeFileSync(join(plugin, "src", "editor", "broken.ts"), "export const x = ;\n");
     writeFileSync(
-      join(plugin, "src", "editor", "main.ts"),
-      `${readFileSync(join(plugin, "src", "editor", "main.ts"), "utf8")}\nexport { x } from "./broken.ts";\n`,
+      join(plugin, "src", "mods", "editor", "main.ts"),
+      `${readFileSync(join(plugin, "src", "mods", "editor", "main.ts"), "utf8")}\nexport { x } from "#editor/broken.ts";\n`,
     );
     const run = emit();
     assert.notEqual(run.status, 0);

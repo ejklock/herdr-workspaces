@@ -1,3 +1,6 @@
+/** The shared key under which the editor records which of its panes shows which file. */
+export const CLAIMS_KEY = "editor.claims";
+
 export type Claims = Record<string, { token: string; path: string }>;
 
 export type Routing = {

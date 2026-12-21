@@ -281,20 +281,6 @@
   },
   {
     "type": "dependency",
-    "from": "src/plugins/editor/src/editor/main.ts",
-    "to": "src/plugins/editor/src/kernel/unsaved.ts",
-    "unresolvedTo": "../kernel/unsaved.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "src/plugins/editor/src/list/commit-files.ts",
     "to": "src/plugins/editor/src/kernel/view-targets.ts",
     "unresolvedTo": "../kernel/view-targets.ts",
