@@ -15,7 +15,7 @@
 // | a confirmed request  | commit-all, another action, for another folder, while busy, earlier   | the program commits; any other action is handed on once; the rest wait or are dropped |
 // | a pick               | a file and a section item, another row's item, for another folder     | the program stages and unstages; any other pick is handed on once           |
 // | a command failed     | a change, a commit, and any other command, with a change in flight    | only the failure of the command that holds the list frees it, and what waited runs at once; any other failure only shows its note |
-// | a wait for the list  | a reset, a worktree remove, a branch delete, a stash drop, a stage    | each runs once, only when the list is idle: after a read that shows it, or the moment the command that held it ends with nothing to read again |
+// | a wait for the list  | a reset, a worktree remove, a branch delete, a publish, a stash drop, a stage   | each runs once, only when the list is idle: after a read that shows it, or the moment the command that held it ends with nothing to read again |
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { commitColumnRows, commitFileKey, selectionKey, type CommitMode } from "#list/column-rows.ts";
@@ -607,6 +607,7 @@ describe("a request or a pick that waits for the list", () => {
 
   const reset = (mode: string, root = "/w") => ({ kind: "reset", root, on: null, sha: "abc1234", mode });
   const worktreeRemove = { kind: "worktree-remove", root: "/w", on: null, path: "/w-topic", force: false };
+  const publish = { kind: "publish", root: "/w", on: null, branch: "topic", remote: "origin" };
   const branchDelete = (root: string) => ({ kind: "branch-delete", root, on: null, name: "topic", force: false });
   const onCommit = (item: string, root = "/w") => ({
     root,
@@ -633,6 +634,7 @@ describe("a request or a pick that waits for the list", () => {
     ["a soft reset", reset("soft"), ran(reset("soft"))],
     ["a worktree remove", worktreeRemove, runs(worktreeRemove)],
     ["a branch delete", branchDelete("/w"), runs(branchDelete("/w"))],
+    ["a publish", publish, runs(publish)],
   ];
   for (const [name, action, expected] of requests) {
     it(`runs ${name} confirmed while a read runs once, after the read`, () => {

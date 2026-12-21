@@ -12,7 +12,7 @@ import {
   stashChanges,
 } from "#list/ops.ts";
 import type { ChangesCommand, ChangesMsg, Claim } from "./model.ts";
-import type { ChangesEffects } from "./ports.ts";
+import { stillAt, type ChangesEffects } from "./ports.ts";
 import { claimed } from "./section-effects.ts";
 
 type Command<Type extends ChangesCommand["type"]> = Extract<ChangesCommand, { readonly type: Type }>;
@@ -38,7 +38,7 @@ async function makeBranch(
   return undefined;
 }
 
-/** Checks whether a branch can start at the commit: the answer carries the reason it cannot, so the program opens the name row or shows why. */
+/** Checks whether a branch can start at the commit: the answer carries the reason it cannot, so the program opens the name row or shows why. A check that ends after the focus moved elsewhere only frees the list, so no row opens and no field takes the keyboard from where the person went. */
 async function branchHere(fx: ChangesEffects, { sha, at }: Command<"branchHere">): Promise<ChangesMsg> {
   let reason: string | undefined;
   try {
@@ -46,6 +46,7 @@ async function branchHere(fx: ChangesEffects, { sha, at }: Command<"branchHere">
   } catch (error) {
     reason = `Cannot create the branch: ${String(error)}`;
   }
+  if (!stillAt(fx, at)) return { type: "opSettled", context: at.context, reload: true };
   return { type: "branchHereRead", context: at.context, sha, reason };
 }
 

@@ -9,6 +9,7 @@
 // | a commit's menu      | mounted                | check out, cherry-pick, revert for a clean and a changed tree         | the git step; the reason shown and no git step for a changed tree; the repository read again |
 // | a hard reset         | mounted                | the hard reset picked on a commit                                    | a dialog asks; no git step that writes                            |
 // | another place        | mounted                | a row open while the focus moves to another folder                   | the row is gone and its field empty                               |
+// | Branch here, moved   | mounted                | the check of Branch here answers after the focus moved to another folder or machine, and with it unmoved | no row opens and no field takes the keyboard; unmoved, the row opens and takes it |
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { ScriptedHost } from "../diff-pane/loop.ts";
@@ -331,5 +332,53 @@ describe("the focus moves to another folder", () => {
     await work(host);
     assert.equal(rowField(host, "branch-name"), undefined);
     assert.equal(state.value(), "");
+  });
+
+  describe("while the check of a Branch here is still running", () => {
+    /** Opens and closes the name row, so its field exists and is the one a later open would give the keyboard. */
+    async function nameField(host: ScriptedHost) {
+      await pick(host, newBranch, "new-branch");
+      const state = field(host, "branch-name");
+      await fireInRow(host, "branch-name", "focus");
+      await press(host, "escape");
+      assert.equal(rowField(host, "branch-name"), undefined);
+      return state;
+    }
+
+    /** Picks Branch here on a commit and lets the list work, with `between` run after the pick is stored and before any work answers. */
+    async function pickBranchHere(host: ScriptedHost, between: () => void): Promise<void> {
+      seq += 1;
+      fake.world.shared[PICKED_KEY] = { seq, pick: { root: ROOT, on: null, target: onCommit, item: "branch-here" } };
+      host.invalidate();
+      between();
+      await work(host);
+    }
+
+    it("gives the name row the keyboard when the focus stayed where it was", async () => {
+      const host = await mountChanges();
+      const state = await nameField(host);
+      const before = state.focusCalls;
+      await pickBranchHere(host, () => {});
+      assert.notEqual(rowField(host, "branch-name"), undefined);
+      assert.equal(state.focusCalls, before + 1);
+    });
+
+    for (const [where, folder, machine] of [
+      ["another folder", "/elsewhere", null],
+      ["another machine", ROOT, "other-machine"],
+    ] as const) {
+      it(`opens no name row and takes no keyboard when the focus moved to ${where}`, async () => {
+        const host = await mountChanges();
+        const state = await nameField(host);
+        const before = state.focusCalls;
+        await pickBranchHere(host, () => {
+          focusTerminalIn(folder);
+          fake.world.spaces[0]!.machine = machine;
+        });
+        assert.equal(rowField(host, "branch-name"), undefined);
+        assert.equal(state.focusCalls, before);
+        assert.equal(state.value(), "");
+      });
+    }
   });
 });
