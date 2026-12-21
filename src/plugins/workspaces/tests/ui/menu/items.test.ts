@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { arrangeRows } from "#kernel/rows.ts";
-import { menuIcon, menuItems } from "../src/menu-items.js";
-import { core, cores, groupedStore, grp, listed, space, storeOf, term } from "./kernel/fixtures.ts";
+import { menuIcon, menuItems } from "#ui/menu/items.ts";
+import { core, cores, groupedStore, grp, listed, space, storeOf, term } from "../../kernel/fixtures.ts";
 
 const menuProps = (tab) => ({ tab, target: { id: "s1", space: "s1" } });
 

@@ -1,0 +1,234 @@
+// What a message does to the menu's model, and the commands it asks for. Pure: no Herdr, no kit.
+import { FOLDER_SPACE_REQUEST_KEY, newSpaceStep } from "#kernel/new-space.ts";
+import type { Store } from "#kernel/store.ts";
+import { nextWindowRequestSeq } from "#kernel/window.ts";
+import { followStore, isStoreFollowMsg } from "#ui/switcher/store-follow.ts";
+import { workspaceDialogSpec } from "#ui/switcher/workspace-look.ts";
+import { NEW_SPACE_FROM_FOLDER, type Checkout, type ItemArgs, type MenuItem } from "./items.ts";
+import { itemsOf, type CheckoutAnswer, type MenuCommand, type MenuModel, type MenuMsg, type Place } from "./model.ts";
+import { overlayFor } from "./overlays.ts";
+import type { StoreChange } from "./store-change.ts";
+
+type Step = readonly [MenuModel, readonly MenuCommand[]];
+
+const MOVE_TITLE = "Could not move the space";
+const DELETE_GROUP_TITLE = "Could not delete the group";
+const UNPLACE_TITLE = "Could not remove the terminal from its space";
+
+/** The text an item's argument holds, or undefined when it holds none. */
+function argText(args: ItemArgs, key: string): string | undefined {
+  const value = args[key];
+  return typeof value === "string" ? value : undefined;
+}
+
+/** The checkout a look gave: a repo's own when its git folder is the toplevel's own, else a linked worktree; none when git refused. */
+function checkoutOf(answer: CheckoutAnswer): Checkout {
+  if (answer.kind !== "read") return null;
+  return answer.common.trim() === `${answer.top.trim()}/.git` ? "main" : "linked";
+}
+
+/** The store change an item makes, with the title of the toast that shows its failure; undefined for an item that makes none. */
+function storeChangeOf(
+  model: MenuModel,
+  [, command, args]: MenuItem,
+): { readonly change: StoreChange; readonly title: string } | undefined {
+  const space = argText(args, "space");
+  switch (command) {
+    case "workspaces.assign":
+      return space === undefined
+        ? undefined
+        : { change: { kind: "assign", space, workspace: argText(args, "workspace") }, title: MOVE_TITLE };
+    case "workspaces.group":
+      return space === undefined
+        ? undefined
+        : {
+            change: {
+              kind: "group",
+              space,
+              group: argText(args, "group"),
+              active: model.activeId,
+              spaces: model.spaces,
+            },
+            title: MOVE_TITLE,
+          };
+    case "workspaces.group-delete": {
+      const group = argText(args, "group");
+      return group === undefined ? undefined : { change: { kind: "deleteGroup", group }, title: DELETE_GROUP_TITLE };
+    }
+    default:
+      return undefined;
+  }
+}
+
+/** Closes the menu's overlay, after whatever came before it in the same list of commands. */
+const closing = (model: MenuModel): MenuCommand => ({ type: "closeOverlay", id: model.overlay });
+
+/**
+ * What choosing an item does. A change of the store, and the removal of a terminal's label, keep the menu open until they
+ * settle, because Herdr cancels an overlay's unfinished tasks once it closes; every other item closes the menu first.
+ *
+ * @param {MenuModel} model - The menu's model.
+ * @param {number} index - The position of the item chosen.
+ * @returns {Step} The model and the commands.
+ */
+function choose(model: MenuModel, index: number): Step {
+  const item = itemsOf(model)[index];
+  if (item === undefined) return [model, []];
+  const [, command, args] = item;
+  if (command === "space.new") return [model, [{ type: "settleStore", store: model.store }]];
+  if (command === NEW_SPACE_FROM_FOLDER) {
+    // The folder picker takes focus and Herdr cancels a closed popup's tasks, so the Spaces block opens it.
+    const request = { seq: nextWindowRequestSeq(model.folderRequest) };
+    return [model, [{ type: "setShared", key: FOLDER_SPACE_REQUEST_KEY, value: request }, closing(model)]];
+  }
+  if (command === "workspaces.unplace") {
+    const terminal = argText(args, "terminal");
+    return terminal === undefined ? [model, []] : [model, [{ type: "unplaceTerminal", terminal }]];
+  }
+  const write = storeChangeOf(model, item);
+  if (write !== undefined) return [model, [{ type: "writeStore", ...write }]];
+  const spec = overlayFor(item, model.store);
+  return [
+    model,
+    [closing(model), spec === undefined ? { type: "run", name: command, args } : { type: "openOverlay", spec }],
+  ];
+}
+
+/**
+ * What a key does: Down and Up move the selection and wrap, Enter chooses the selected item, Escape closes the menu.
+ *
+ * @param {MenuModel} model - The menu's model.
+ * @param {string} key - The key pressed.
+ * @returns {Step} The model and the commands.
+ */
+function press(model: MenuModel, key: string): Step {
+  const count = itemsOf(model).length;
+  switch (key) {
+    case "down":
+      return count === 0 ? [model, []] : [{ ...model, at: (model.at + 1) % count }, []];
+    case "up":
+      return count === 0 ? [model, []] : [{ ...model, at: (model.at + count - 1) % count }, []];
+    case "enter":
+      return choose(model, model.at);
+    case "escape":
+      return [model, [closing(model)]];
+    default:
+      return [model, []];
+  }
+}
+
+/**
+ * The commands that end a command which may have failed: its toast when it did, then the close.
+ *
+ * @param {MenuModel} model - The menu's model.
+ * @param {string} title - The toast's title.
+ * @param {string | undefined} error - Why it failed; none when it did not.
+ * @returns {Step} The model and the commands.
+ */
+function settled(model: MenuModel, title: string, error: string | undefined): Step {
+  const toast: MenuCommand[] = error === undefined ? [] : [{ type: "notifyError", title, body: error }];
+  return [model, [...toast, closing(model)]];
+}
+
+/**
+ * The model after a reading of the host changed, or undefined when the message is not a reading.
+ *
+ * @param {MenuModel} model - The menu's model.
+ * @param {MenuMsg} msg - The message.
+ * @returns {MenuModel | undefined} The model holding the value read.
+ */
+function withReading(model: MenuModel, msg: MenuMsg): MenuModel | undefined {
+  switch (msg.type) {
+    case "themeRead":
+      return { ...model, theme: msg.theme };
+    case "activeRead":
+      return { ...model, activeId: typeof msg.id === "string" ? msg.id : null };
+    case "spacesRead":
+      return { ...model, spaces: msg.spaces };
+    case "terminalsRead":
+      return { ...model, terminals: msg.terminals };
+    case "shortcutsRead":
+      return { ...model, shortcuts: msg.shortcuts };
+    case "folderRequestRead":
+      return { ...model, folderRequest: msg.request };
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The checkout is looked at once, in the first folder the host gives; a later change of the folder does not look again.
+ *
+ * @param {MenuModel} model - The menu's model.
+ * @param {Place | undefined} place - Where the space is now; none while the host gives no folder.
+ * @returns {Step} The model and the look to make.
+ */
+function lookedAt(model: MenuModel, place: Place | undefined): Step {
+  if (!model.awaitingPlace || place === undefined) return [model, []];
+  return [{ ...model, awaitingPlace: false }, [{ type: "lookAtCheckout", folder: place.folder, on: place.machine }]];
+}
+
+/**
+ * Makes the new space once the store is read: on the active workspace's core, or in the dialog that edits the workspace when it
+ * names none. The overlay closes only now, because Herdr cancels an overlay's unfinished tasks once it closes.
+ *
+ * @param {MenuModel} model - The menu's model.
+ * @param {Store} store - The store the settle gave.
+ * @returns {Step} The model and the commands.
+ */
+function newSpace(model: MenuModel, store: Store): Step {
+  const step = newSpaceStep(store, model.activeId);
+  const next: MenuCommand =
+    "edit" in step
+      ? { type: "openOverlay", spec: workspaceDialogSpec(step.edit) }
+      : { type: "run", name: "space.new", args: step.create };
+  return [model, [closing(model), next]];
+}
+
+/**
+ * What a message does when it reports something the host or the store gave: a reading, a follow of the store, the folder of the
+ * space, or the answer of the checkout look. Undefined when the message is a person's key or choice or the answer of a change.
+ *
+ * @param {MenuModel} model - The menu's model.
+ * @param {MenuMsg} msg - The message.
+ * @returns {Step | undefined} The model and the commands.
+ */
+function observe(model: MenuModel, msg: MenuMsg): Step | undefined {
+  if (isStoreFollowMsg(msg)) return followStore(model, msg);
+  const read = withReading(model, msg);
+  if (read !== undefined) return [read, []];
+  switch (msg.type) {
+    case "placeRead":
+      return lookedAt(model, msg.place);
+    case "checkoutLooked":
+      return [{ ...model, checkout: checkoutOf(msg.answer) }, []];
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The model after one message and the commands it asks for.
+ *
+ * @param {MenuModel} model - The menu's model.
+ * @param {MenuMsg} msg - The message.
+ * @returns {Step} The model, the same object when nothing changed, and the commands.
+ */
+export function update(model: MenuModel, msg: MenuMsg): Step {
+  const observed = observe(model, msg);
+  if (observed !== undefined) return observed;
+  switch (msg.type) {
+    case "keyPressed":
+      return press(model, msg.key);
+    case "itemChosen":
+      return choose(model, msg.index);
+    case "storeSettled":
+      return newSpace(model, msg.store);
+    case "storeWritten":
+      return settled(model, msg.title, msg.error);
+    case "terminalUnplaced":
+      return settled(model, UNPLACE_TITLE, msg.error);
+    default:
+      return [model, []];
+  }
+}
