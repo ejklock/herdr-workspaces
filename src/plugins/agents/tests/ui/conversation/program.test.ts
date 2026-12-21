@@ -9,7 +9,7 @@ import { composerAdapters, type ComposerStore } from "#adapters/composer.ts";
 import { conversationAdapters, linkSession, sessionSource, type SessionLink } from "#adapters/session.ts";
 import type { Command, Msg, ObserveCommand, Seen } from "#ui/conversation/model.ts";
 import { conversationProgram, MENU_FOLLOW_MS } from "#ui/conversation/program.ts";
-import { idleField, restingField, restingFieldAdapters, restingMenu } from "./resting-field.ts";
+import { idleField, restingAgent, restingField, restingFieldAdapters, restingMenu } from "./resting-field.ts";
 
 /** The composer's source for a test that has no composer: it starts, and says nothing. */
 const idleComposer: SourceSub<Msg> = { key: "composer", kind: "source", start: () => () => undefined };
@@ -85,6 +85,7 @@ describe("the session as the root program's source", () => {
         session: sessionSource(link, () => undefined),
         composer: idleComposer,
         fieldSeen: restingField,
+        ...restingAgent,
         menuSeen: restingMenu,
         field: idleField,
       },
@@ -117,6 +118,7 @@ describe("the session as the root program's source", () => {
         session: sessionSource(counted, () => undefined),
         composer: idleComposer,
         fieldSeen: restingField,
+        ...restingAgent,
         menuSeen: restingMenu,
         field: idleField,
       },
@@ -152,6 +154,7 @@ describe("the session as the root program's source", () => {
         session: sessionSource(counted, () => undefined),
         composer: idleComposer,
         fieldSeen: restingField,
+        ...restingAgent,
         menuSeen: restingMenu,
         field: idleField,
       },
@@ -191,6 +194,7 @@ describe("telling the session what the chat sees", () => {
         session: sessionSource(link, () => undefined),
         composer: idleComposer,
         fieldSeen: restingField,
+        ...restingAgent,
         menuSeen: restingMenu,
         field: idleField,
       },
@@ -236,6 +240,7 @@ describe("the completion menu's follow on the root program", () => {
         session: sessionSource(link, () => undefined),
         composer: idleComposer,
         fieldSeen: restingField,
+        ...restingAgent,
         menuSeen: () => ({ terminal: "t1", draft: "/", caret: 1, now: time }),
         field: idleField,
       },

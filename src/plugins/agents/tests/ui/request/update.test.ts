@@ -47,7 +47,12 @@ function showing(request: AgentRequest = question(), over: Partial<RequestModel>
 }
 
 const redraw: RequestCommand = { type: "request.redraw" };
-const startedOver: readonly RequestCommand[] = [{ type: "request.clearOwn" }, { type: "request.takeKeyboard" }, redraw];
+/** What a card that starts over asks for, with the request the keyboard is asked for; undefined for a card that goes. */
+const startedOver = (request: AgentRequest | undefined): readonly RequestCommand[] => [
+  { type: "request.clearOwn" },
+  { type: "request.takeKeyboard", request },
+  redraw,
+];
 
 const looked = (request: AgentRequest | undefined, terminal = T1, current: string | undefined = T1): RequestMsg => ({
   type: "looked",
@@ -63,6 +68,7 @@ const key = (pressed: CardKey, turns: readonly Turn[] | undefined = TURNS): Requ
   type: "key",
   key: pressed,
   turns,
+  at: NOW,
 });
 const click = (index: number): RequestMsg => ({ type: "click", option: index, turns: TURNS });
 const words = (text: string): RequestMsg => ({ type: "words", text, turns: TURNS });
@@ -80,7 +86,7 @@ describe("a request read for the shown terminal", () => {
   it("shows with its first option highlighted, and takes the keyboard", () => {
     const [model, commands] = updateRequest({ ...initialRequest, looking: true }, looked(question()));
     assert.deepEqual(model, showing());
-    assert.deepEqual(commands, startedOver);
+    assert.deepEqual(commands, startedOver(question()));
   });
 
   it("is dropped when the chat shows another terminal by then", () => {
@@ -118,7 +124,7 @@ describe("a request read for the shown terminal", () => {
         choice: { same: other.request.same, highlighted: 0, ticked: [] },
       });
       assert.equal(model.note, undefined);
-      assert.deepEqual(commands, startedOver);
+      assert.deepEqual(commands, startedOver(other.request));
     });
 });
 
@@ -126,24 +132,45 @@ describe("nothing to show", () => {
   it("hides the card when the screen read shows no request", () => {
     const [model, commands] = updateRequest(showing(question(), { note: "a note" }), looked(undefined));
     assert.deepEqual(model, initialRequest);
-    assert.deepEqual(commands, startedOver);
+    assert.deepEqual(commands, startedOver(undefined));
   });
 
-  it("asks for the keyboard again for a read that shows no request while no card shows", () => {
+  it("does nothing for a read that shows no request while no card shows", () => {
     const [model, commands] = updateRequest(initialRequest, looked(undefined));
     assert.deepEqual(model, initialRequest);
-    assert.deepEqual(commands, startedOver);
+    assert.deepEqual(commands, []);
   });
 
   it("hides the card once no agent waits", () => {
     const [model, commands] = updateRequest(showing(question(), { lookAt: NOW }), noneWaits(NOW));
     assert.deepEqual(model, { ...initialRequest, lookAt: NOW });
-    assert.deepEqual(commands, startedOver);
+    assert.deepEqual(commands, startedOver(undefined));
   });
 
   it("does nothing while no agent waits and no card shows", () => {
     const [model, commands] = updateRequest(initialRequest, noneWaits(NOW));
     assert.strictEqual(model, initialRequest);
+    assert.deepEqual(commands, []);
+  });
+});
+
+describe("a read of the screen that came to an end", () => {
+  const outcomes: { name: string; msg: RequestMsg }[] = [
+    { name: "a request", msg: looked(question()) },
+    { name: "no request", msg: looked(undefined) },
+    { name: "a failure", msg: { type: "lookFailed" } },
+  ];
+  for (const row of outcomes)
+    it(`is over for ${row.name}, so the next one can start`, () => {
+      const [model] = updateRequest({ ...initialRequest, lookAt: NOW, looking: true }, row.msg);
+      assert.equal(model.looking, false);
+      assert.equal(updateRequest(model, watch(NOW + 1000))[1].length, 1);
+    });
+
+  it("leaves the card and its note as they are for a failure", () => {
+    const before = showing(question(), { looking: true, note: "a note" }, choice({ highlighted: 2 }));
+    const [model, commands] = updateRequest(before, { type: "lookFailed" });
+    assert.deepEqual(model, { ...before, looking: false });
     assert.deepEqual(commands, []);
   });
 });
@@ -220,7 +247,11 @@ describe("a key or a click on the card", () => {
   it("takes Esc for the card before it sends the dismissal", () => {
     const [model, commands] = updateRequest(showing(), key("escape"));
     assert.equal(model.sending, true);
-    assert.deepEqual(commands, [{ type: "request.takeEscape" }, answering(question(), { kind: "dismiss" }), redraw]);
+    assert.deepEqual(commands, [
+      { type: "request.takeEscape", at: NOW },
+      answering(question(), { kind: "dismiss" }),
+      redraw,
+    ]);
   });
 
   it("gives the own field the keyboard for the number after the last option", () => {
@@ -235,6 +266,7 @@ describe("a key or a click on the card", () => {
       type: "key",
       key: "enter",
       turns: undefined,
+      at: NOW,
     });
     assert.deepEqual(model, showing(question(), { note: "a note" }));
     assert.deepEqual(commands, [redraw]);

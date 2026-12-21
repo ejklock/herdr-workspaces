@@ -11,6 +11,7 @@ import {
   type ListCommand,
   type MenuCommand,
 } from "#ui/composer/model.ts";
+import { initialRequest, type RequestHostCommand, type RequestModel, type RequestMsg } from "#ui/request/model.ts";
 
 /**
  * What the chat saw of the app at a draw: the terminal it shows, the address of every terminal that exists, and whether
@@ -24,12 +25,16 @@ export type Seen = {
   readonly recheck: boolean;
 };
 
-/** The state the session last reported, the last reading of the app that the session was told about, and the input card's part. */
+/**
+ * The state the session last reported, the last reading of the app that the session was told about, the input card's part
+ * and the request card's.
+ */
 export type Model = {
   readonly session: SessionState;
   /** Undefined until the first reading, which is always passed to the session. */
   readonly seen: Seen | undefined;
   readonly composer: ComposerModel;
+  readonly request: RequestModel;
 };
 
 /** What reaches the root program. */
@@ -42,6 +47,8 @@ export type Msg =
   | { readonly type: "seen"; readonly seen: Seen }
   /** What the input card's part of the program is sent: an action of the card, or a change of the shared composer. */
   | { readonly type: "composer"; readonly msg: ComposerMsg }
+  /** What the request card's part of the program is sent: the watch of a waiting agent, what the person does on the card and what its commands answered. */
+  | { readonly type: "request"; readonly msg: RequestMsg }
   | { readonly type: "commandFailed"; readonly command: string; readonly why: string };
 
 /** Tell the session what the chat sees, after the draw that showed it. */
@@ -53,10 +60,22 @@ export type ObserveCommand = {
 
 /**
  * What the program asks of the host: the session's look, a method of the shared composer, something done to the composer's
- * field, a read or a pick of the completion menu, a recall or a caret of the sent messages' arrows, or the showing of a
- * sub-agent's conversation by the list.
+ * field, a read or a pick of the completion menu, a recall or a caret of the sent messages' arrows, the showing of a
+ * sub-agent's conversation by the list, or what the request card asks of the screen.
  */
-export type Command = ObserveCommand | ComposerCommand | FieldCommand | MenuCommand | HistoryCommand | ListCommand;
+export type Command =
+  | ObserveCommand
+  | ComposerCommand
+  | FieldCommand
+  | MenuCommand
+  | HistoryCommand
+  | ListCommand
+  | RequestHostCommand;
 
 /** The model before the session has said anything. */
-export const initialModel: Model = { session: { kind: "no-conversation" }, seen: undefined, composer: initialComposer };
+export const initialModel: Model = {
+  session: { kind: "no-conversation" },
+  seen: undefined,
+  composer: initialComposer,
+  request: initialRequest,
+};

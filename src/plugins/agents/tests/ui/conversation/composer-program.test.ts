@@ -15,8 +15,9 @@ import type { ChatSession, SessionState } from "#chat-view/session.ts";
 import type { ComposerModel, ComposerMsg } from "#ui/composer/model.ts";
 import type { Command, Msg, Seen } from "#ui/conversation/model.ts";
 import { conversationProgram } from "#ui/conversation/program.ts";
+import type { Lent } from "#ui/conversation/view.ts";
 import { recordingField } from "../composer/recording-field.ts";
-import { idleField, restingField, restingFieldAdapters, restingMenu } from "./resting-field.ts";
+import { idleField, restingAgent, restingField, restingFieldAdapters, restingMenu } from "./resting-field.ts";
 
 const answered = { code: 0, stdout: "", stderr: "" };
 
@@ -79,10 +80,10 @@ function mounted(store: SharedComposer) {
   const sender: { send: ((msg: ComposerMsg) => void) | undefined } = { send: undefined };
   const handles = {
     screen: {
-      draw: (session: SessionState, composer: ComposerModel, send: (msg: ComposerMsg) => void) => {
+      draw: (session: SessionState, composer: Lent<ComposerModel, ComposerMsg>) => {
         draws.push(session);
-        models.push(composer);
-        sender.send = send;
+        models.push(composer.model);
+        sender.send = composer.send;
         return session.kind as never;
       },
     },
@@ -91,6 +92,7 @@ function mounted(store: SharedComposer) {
     {
       seen: () => nothingShown,
       fieldSeen: restingField,
+      ...restingAgent,
       menuSeen: restingMenu,
       session: sessionSource(link, () => undefined),
       composer: composerSource(store, { terminal: () => "t1", shown: () => undefined }, recordingField().field),

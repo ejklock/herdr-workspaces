@@ -1,7 +1,7 @@
 // The root program's `update` as a table of messages: it imports no kit and no Herdr, so it runs on its own.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import type { Turn } from "@herdr-ade/agent-port";
+import type { AgentRequest, Turn } from "@herdr-ade/agent-port";
 import type { ImageSource } from "#chat-view/images.ts";
 import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
 import { initialModel, type Command, type Model, type Msg, type Seen } from "#ui/conversation/model.ts";
@@ -191,6 +191,72 @@ describe("what the terminal's reading asks the session to look at", () => {
     const again = run([{ type: "seen", seen: seen({ recheck: true }) }], due.model);
     assert.equal(again.model, due.model);
     assert.deepEqual(again.commands, [[]]);
+  });
+});
+
+const request: AgentRequest = {
+  kind: "question",
+  tabs: [{ label: "Parser", answered: false }],
+  tab: 0,
+  text: "Which parser?",
+  multiple: false,
+  options: [{ label: "Alpha", description: undefined, ticked: undefined, chosen: false }],
+  ownAnswer: false,
+  ownOpen: false,
+  cursor: undefined,
+  same: "parser",
+};
+
+const read: Msg = { type: "request", msg: { type: "looked", terminal: "t1", request, current: "t1" } };
+
+describe("a message of the request card", () => {
+  it("is taken by the card's part of the program, which asks its commands", () => {
+    const { model, commands } = run([read]);
+    assert.deepEqual(model.request.shown?.request, request);
+    assert.strictEqual(model.composer, initialModel.composer);
+    assert.deepEqual(commands, [
+      [{ type: "request.clearOwn" }, { type: "request.takeKeyboard", request }, { type: "request.redraw" }],
+    ]);
+  });
+
+  it("asks for a read of the screen at the tick of a waiting agent, and keeps the model when none is due", () => {
+    const watch = (now: number): Msg => ({
+      type: "request",
+      msg: { type: "watch", waiting: { terminal: "t1", turns }, now },
+    });
+    const first = run([watch(5000)]);
+    assert.deepEqual(first.commands, [[{ type: "request.look", terminal: "t1", turns }]]);
+    const again = run([watch(5100)], first.model);
+    assert.strictEqual(again.model, first.model);
+    assert.deepEqual(again.commands, [[]]);
+  });
+
+  it("takes the card's Esc for the whole chat in the same step, so the chat's own Esc does nothing for that press", () => {
+    const card = run([{ type: "sessionChanged", state: conversation() }, read]).model;
+    const escaped = run([{ type: "request", msg: { type: "key", key: "escape", turns, at: 5000 } }], card);
+    assert.deepEqual(
+      escaped.commands[0]?.map((command) => command.type),
+      ["request.answer", "request.redraw"],
+    );
+    const interrupting: Msg = {
+      type: "composer",
+      msg: {
+        type: "escape",
+        at: 5100,
+        terminal: "t1",
+        status: "working",
+        menuOpen: false,
+        entries: [],
+        subAgentShown: false,
+        pinned: false,
+        stopping: false,
+      },
+    };
+    assert.deepEqual(run([interrupting], escaped.model).commands, [[]]);
+    assert.deepEqual(
+      run([interrupting], card).commands[0]?.map((command) => command.type),
+      ["composer.interrupt"],
+    );
   });
 });
 

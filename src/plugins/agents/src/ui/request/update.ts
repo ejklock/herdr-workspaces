@@ -52,11 +52,11 @@ const showsAlready = (shown: ShownRequest | undefined, terminal: string, request
 
 /**
  * The card with the request read, or with none. Another request, or one of another terminal, starts the card over: no
- * note, an empty own field, and the keyboard asked for.
+ * note, an empty own field, and the keyboard asked for. Nothing read while nothing shows is nothing new.
  */
 function taken(model: RequestModel, terminal: string, request: AgentRequest | undefined): RequestStep {
   const before = model.shown;
-  if (showsAlready(before, terminal, request)) return unmoved(model);
+  if (showsAlready(before, terminal, request) || (before === undefined && request === undefined)) return unmoved(model);
   const other = request?.same !== before?.request.same || terminal !== before?.terminal;
   const shown =
     request === undefined
@@ -65,11 +65,11 @@ function taken(model: RequestModel, terminal: string, request: AgentRequest | un
   if (!other) return [{ ...model, shown }, [REDRAW]];
   return [
     { ...model, shown, note: undefined },
-    [{ type: "request.clearOwn" }, { type: "request.takeKeyboard" }, REDRAW],
+    [{ type: "request.clearOwn" }, { type: "request.takeKeyboard", request }, REDRAW],
   ];
 }
 
-/** A tick of the view's poll: the card goes once no agent waits; else the screen is read when a read is due. */
+/** A tick of the program's watch: the card goes once no agent waits; else the screen is read when a read is due. */
 function watched(model: RequestModel, waiting: WaitingAgent | undefined, now: number): RequestStep {
   if (waiting === undefined)
     return model.shown === undefined ? unmoved(model) : taken(model, model.shown.terminal, undefined);
@@ -108,7 +108,7 @@ function onPress(model: RequestModel, msg: Extract<RequestMsg, { type: "key" | "
       : clickOption(shown.request, shown.choice, msg.option);
   const [next, commands] = pressed(model, shown, press, msg.turns);
   return msg.type === "key" && msg.key === "escape"
-    ? [next, [{ type: "request.takeEscape" }, ...commands]]
+    ? [next, [{ type: "request.takeEscape", at: msg.at }, ...commands]]
     : [next, commands];
 }
 
@@ -145,6 +145,8 @@ export function updateRequest(model: RequestModel, msg: RequestMsg): RequestStep
       const settled = { ...model, looking: false };
       return msg.terminal === msg.current ? taken(settled, msg.terminal, msg.request) : unmoved(settled);
     }
+    case "lookFailed":
+      return unmoved({ ...model, looking: false });
     case "key":
     case "click":
       return onPress(model, msg);

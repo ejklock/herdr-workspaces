@@ -32,7 +32,7 @@ import { LogWriter, localMachines } from "@herdr-ade/kernel";
 import { startProgram, type ProgramCopy } from "@herdr-ade/view-program";
 import { createHelperRunners } from "../helper/runner.ts";
 import type { Clock } from "#follow/follow.ts";
-import type { HelperRunners, ImageReference, SubAgent, Turn } from "@herdr-ade/agent-port";
+import type { AgentRequest, HelperRunners, ImageReference, SubAgent, Turn } from "@herdr-ade/agent-port";
 import { backCommand } from "../chat/pane-swap.ts";
 import { adapterChooser, promptReaderFor, requestAdapterFor } from "#adapters/registry.ts";
 import { SystemClipboard, sweepPastedImages } from "#adapters/clipboard.ts";
@@ -115,16 +115,11 @@ import { escInterrupts, type EscapeNow } from "#ui/composer/escape-key.ts";
 import { cardInputs, escapeNow } from "#ui/composer/card-inputs.ts";
 import { drawPill } from "./draw-pill.ts";
 import { drawRequestCard } from "./draw-request.ts";
-import { REQUEST_BINDINGS } from "./request-card.ts";
+import { pressCardKey, REQUEST_BINDINGS, type CardKey } from "./request-card.ts";
 import { RequestDesk } from "./requests.ts";
-import {
-  initialRequest,
-  type RequestCommand,
-  type RequestModel,
-  type RequestMsg,
-  type WaitingAgent,
-} from "#ui/request/model.ts";
-import { updateRequest } from "#ui/request/update.ts";
+import { initialRequest, type RequestModel, type RequestMsg, type WaitingAgent } from "#ui/request/model.ts";
+import { requestAdapters } from "#adapters/request.ts";
+import type { Lent } from "#ui/conversation/view.ts";
 import { claimsOf, claimsWith, focusArrived, ownPaneAfter, sameClaims, type PaneProof } from "./own-pane.ts";
 import { pinnedStep, SUB_AGENT_MISSING } from "./pinned.ts";
 import { listedSubAgents, promptOf, viewingPlaceholder } from "./subagent-lines.ts";
@@ -396,10 +391,10 @@ class ChatScreen {
   private readonly clocks = new ClockSlots<ClockEntity>();
   /** The layout's options in Settings > Look, read once at the start of each draw. */
   private options: Readonly<Record<string, boolean | string>> = {};
-  /** Reads what the agent waits for and answers it; see `watchRequest`. */
-  private requestDesk: RequestDesk | undefined;
-  /** The request card's part of the model: what it shows, the reads of the screen and the answer on its way. */
-  private requestModel: RequestModel = initialRequest;
+  /** The request card's part of the program's model as the last draw showed it, which the card is drawn from. */
+  private drawnRequest: RequestModel = initialRequest;
+  /** Sends a message of the request card to the root program; lent at each draw. */
+  private sendRequest: ((msg: RequestMsg) => void) | undefined;
   /** The keyboard's place on the request card, which draws no field to hold it. */
   private requestFocus: FocusHandle | undefined;
   /** The field for the person's own words on a question that takes them. */
@@ -437,7 +432,6 @@ class ChatScreen {
     this.menuFocus = cx.focus_handle();
     this.paneFocus = cx.focus_handle();
     this.requestFocus = cx.focus_handle();
-    this.requestDesk = new RequestDesk({ hc, adapterFor: requestAdapterOf, sleep: clock.sleep });
     this.ownField = this.newOwnField();
     if (!menuKeysBound) {
       menuKeysBound = true;
@@ -476,7 +470,6 @@ class ChatScreen {
       this.watchPill(cx);
       this.settleClocks(cx);
       this.watchRecheck(cx);
-      this.watchRequest(cx);
       this.watchFocus();
     });
   }
@@ -650,6 +643,32 @@ class ChatScreen {
   takeKeyboard(): void {
     this.focusPending = false;
     this.keyboardHolder().focus();
+  }
+
+  /**
+   * Gives the keyboard, as the request card comes or goes, to what holds it now. The next draw gives it instead while no
+   * conversation is drawn, and while the card drawn last is not the one asked for, as in a chat Herdr does not draw.
+   *
+   * @param {AgentRequest | undefined} asked - The request whose card is to take it; undefined for a card that goes.
+   */
+  takeRequestKeyboard(asked: AgentRequest | undefined): void {
+    if (this.conversationTurns() === undefined || this.drawnRequest.shown?.request !== asked) this.wantKeyboard();
+    else this.keyboardHolder().focus();
+  }
+
+  /** Gives the keyboard to the field for the person's own words. */
+  focusOwnField(): void {
+    this.ownField?.focus();
+  }
+
+  /** Empties the field for the person's own words; one already empty is left alone. */
+  clearOwnField(): void {
+    if (this.ownField !== undefined && this.ownField.value() !== "") this.ownField.set_value("");
+  }
+
+  /** Asks for a draw. */
+  redraw(): void {
+    this.asyncContext?.notify();
   }
 
   /** Asks for the field to take the keyboard when the chat is next drawn. */
@@ -1057,12 +1076,18 @@ class ChatScreen {
    * Draws the chat for the state the session last reported. It calls nothing of the session that starts work.
    *
    * @param {SessionState} view - The state to draw.
-   * @param {ComposerModel} composerModel - The composer's part of the program's model, which says whether a send was pressed that the store has not reported on yet.
-   * @param {(msg: ComposerMsg) => void} send - Sends a message of the input card to the root program; the card's actions use the one the last draw was lent.
+   * @param {Lent<ComposerModel, ComposerMsg>} composer - The composer's part of the program's model, which says whether a send was pressed that the store has not reported on yet, and the way to send it a message of the input card.
+   * @param {Lent<RequestModel, RequestMsg>} request - The request card's part and the way to send it a message. Each card's actions use the sender the last draw was lent.
    * @returns {Element} The chat's root element.
    */
-  draw(view: SessionState, composerModel: ComposerModel, send: (msg: ComposerMsg) => void): Element {
-    this.sendComposer = send;
+  draw(
+    view: SessionState,
+    composer: Lent<ComposerModel, ComposerMsg>,
+    request: Lent<RequestModel, RequestMsg>,
+  ): Element {
+    this.sendComposer = composer.send;
+    this.sendRequest = request.send;
+    this.drawnRequest = request.model;
     this.options = layoutOptions();
     const palette = new Palette(theme());
     this.readBranch();
@@ -1074,7 +1099,7 @@ class ChatScreen {
       agentPrograms: this.agentPrograms,
     });
     const shown = shownTerminalOf({ terminal: this.terminal, terminals: live, local: localHere });
-    this.drawnComposer = composerModel;
+    this.drawnComposer = composer.model;
     this.cardTerminal = shown?.terminal;
     this.cardAgent =
       programOf(live.find((row) => row.address === shown?.terminal) ?? { address: "" })?.name ?? "the agent";
@@ -1301,7 +1326,7 @@ class ChatScreen {
 
   /** What takes the keyboard now: the view itself while it shows a sub-agent in place of the pane, else the card's field. */
   private keyboardHolder(): { focus(): void } {
-    if (this.requestModel.shown !== undefined && this.requestFocus !== undefined) return this.requestFocus;
+    if (this.drawnRequest.shown !== undefined && this.requestFocus !== undefined) return this.requestFocus;
     const inPane = this.chosen !== undefined && this.pinned === undefined && subAgentPlace(layoutOptions()) === "pane";
     return (inPane ? this.paneFocus : this.field) ?? { focus: () => undefined };
   }
@@ -1737,15 +1762,28 @@ class ChatScreen {
   private newOwnField(): TextareaState {
     const field = TextareaState.new({ placeholder: OWN_PLACEHOLDER });
     field.set_auto_grow(1, 3);
-    field.on("submit", (event, cx) => {
+    field.on("submit", (event) => {
       if (event.shift) return;
-      this.sendRequest({ type: "words", text: field.value(), turns: this.conversationTurns() }, cx);
+      this.sendRequest?.({ type: "words", text: field.value(), turns: this.conversationTurns() });
     });
     return field;
   }
 
+  /**
+   * One of the request card's keys: the root program takes it with the conversation's turns and the time. The field for
+   * the person's own words takes the keyboard at the press itself when the key asks for it, so that what is typed right
+   * after the key goes into it.
+   *
+   * @param {CardKey} key - The key pressed.
+   */
+  private pressRequestKey(key: CardKey): void {
+    const { shown, sending } = this.drawnRequest;
+    if (shown !== undefined && !sending && pressCardKey(shown.request, shown.choice, key).own) this.focusOwnField();
+    this.sendRequest?.({ type: "key", key, turns: this.conversationTurns(), at: this.clock?.now() ?? 0 });
+  }
+
   /** The terminal and the conversation of the agent the chat shows, while it waits for the person; else undefined. */
-  private waitingAgent(): WaitingAgent | undefined {
+  waitingAgent(): WaitingAgent | undefined {
     const terminal = this.targetTerminal();
     const turns = this.conversationTurns();
     if (this.hidden || terminal === undefined || turns === undefined) return undefined;
@@ -1758,64 +1796,9 @@ class ChatScreen {
     return state?.kind === "conversation" ? state.turns : undefined;
   }
 
-  /** Tells the request card, at each poll, whether the agent the chat shows waits for the person. */
-  private watchRequest(cx: AsyncContext): void {
-    this.sendRequest({ type: "watch", waiting: this.waitingAgent(), now: Date.now() }, cx);
-  }
-
-  /** Moves the request card's model by the message and does what the update asks, in order. */
-  private sendRequest(msg: RequestMsg, cx: Notifier): void {
-    const [model, commands] = updateRequest(this.requestModel, msg);
-    this.requestModel = model;
-    for (const command of commands) this.runRequest(command, cx);
-  }
-
-  /** One command of the request card: the screen, the answer, the keyboard, the own-words field and the draw are the view's. */
-  private runRequest(command: RequestCommand, cx: Notifier): void {
-    switch (command.type) {
-      case "request.look":
-        return this.readRequest(command);
-      case "request.answer":
-        return this.giveAnswer(command);
-      case "request.takeEscape":
-        return this.sendComposer?.({ type: "escapeTaken", at: this.clock?.now() ?? 0 });
-      case "request.focusOwn":
-        return this.ownField?.focus();
-      case "request.clearOwn":
-        return this.ownField?.set_value("");
-      case "request.takeKeyboard":
-        this.focusPending = true;
-        return;
-      case "request.redraw":
-        return cx.notify();
-      default:
-        return command satisfies never;
-    }
-  }
-
-  /** Reads what the agent of the terminal waits for, through the desk. */
-  private readRequest({ terminal, turns }: Extract<RequestCommand, { type: "request.look" }>): void {
-    const desk = this.requestDesk;
-    if (desk === undefined) return;
-    this.asyncContext?.spawn(async (cx) => {
-      const request = await desk.look(terminal, turns);
-      this.sendRequest({ type: "looked", terminal, request, current: this.targetTerminal() }, cx);
-    });
-  }
-
-  /** Gives the agent the answer, through the desk, which sends it only while the terminal still shows the request answered. */
-  private giveAnswer({ terminal, request, answer, turns }: Extract<RequestCommand, { type: "request.answer" }>): void {
-    const desk = this.requestDesk;
-    if (desk === undefined) return;
-    this.asyncContext?.spawn(async (cx) => {
-      const outcome = await desk.answer(terminal, request, answer, turns);
-      this.sendRequest({ type: "answered", outcome, now: Date.now() }, cx);
-    });
-  }
-
   /** The request card for the terminal, while the agent waits on a request; undefined otherwise. */
   private requestCard(terminal: string, palette: Palette, width: ColumnWidth): Element | undefined {
-    const { shown, sending, note } = this.requestModel;
+    const { shown, sending, note } = this.drawnRequest;
     const focus = this.requestFocus;
     if (shown === undefined || shown.terminal !== terminal || focus === undefined) return undefined;
     return drawRequestCard({
@@ -1828,8 +1811,8 @@ class ChatScreen {
       focus,
       sending,
       note,
-      key: (key, cx) => this.sendRequest({ type: "key", key, turns: this.conversationTurns() }, cx),
-      click: (option, cx) => this.sendRequest({ type: "click", option, turns: this.conversationTurns() }, cx),
+      key: (key) => this.pressRequestKey(key),
+      click: (option) => this.sendRequest?.({ type: "click", option, turns: this.conversationTurns() }),
     });
   }
 
@@ -1952,6 +1935,8 @@ export default class ChatView extends View {
         seen: () => screen.seen(),
         fieldSeen: () => screen.fieldSeen(),
         menuSeen: () => screen.menuSeen(),
+        waiting: () => screen.waitingAgent(),
+        now: clock.now,
         session: sessionSource(link, (state) => screen.sessionArrived(state)),
         composer: composerSource(store, screen.composerSeat(), field),
         field: composerFieldSource(field, {
@@ -1990,6 +1975,18 @@ export default class ChatView extends View {
           }),
           ...listAdapters({
             screen: { open: (key) => screen.openEntry(key), leave: () => screen.leaveSubAgent() },
+            report: (message) => log.write("chat-view", message),
+          }),
+          ...requestAdapters({
+            desk: new RequestDesk({ hc, adapterFor: requestAdapterOf, sleep: clock.sleep }),
+            screen: {
+              terminal: () => screen.composerSeat().terminal(),
+              takeKeyboard: (request) => screen.takeRequestKeyboard(request),
+              focusOwn: () => screen.focusOwnField(),
+              clearOwn: () => screen.clearOwnField(),
+              redraw: () => screen.redraw(),
+            },
+            now: clock.now,
             report: (message) => log.write("chat-view", message),
           }),
         },

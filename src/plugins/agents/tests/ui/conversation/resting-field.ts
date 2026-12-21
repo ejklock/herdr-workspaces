@@ -10,6 +10,8 @@ import {
   menuAdapters,
   type FieldScreen,
 } from "#adapters/composer.ts";
+import { requestAdapters, type RequestScreen } from "#adapters/request.ts";
+import type { RequestDesk } from "#chat-view/requests.ts";
 import type { ComposerField } from "#ui/composer/field.ts";
 import type {
   FieldCommand,
@@ -20,6 +22,7 @@ import type {
   MenuSeen,
 } from "#ui/composer/model.ts";
 import type { Msg } from "#ui/conversation/model.ts";
+import type { RequestHostCommand } from "#ui/request/model.ts";
 
 /** The source of a field's events for a test that has no field. */
 export const idleField: SourceSub<Msg> = { key: FIELD_SOURCE, kind: "source", start: () => () => undefined };
@@ -44,8 +47,20 @@ export const restingField = (): FieldSeen => ({
  */
 export const restingMenu = (): MenuSeen => ({ terminal: undefined, draft: "", caret: 0, now: 0 });
 
-/** The adapters of the field's commands, of the menu's and of the sent messages', over a field, a store, a screen and a session that nothing calls. */
-export const restingFieldAdapters = (): Adapters<FieldCommand | MenuCommand | HistoryCommand | ListCommand, Msg> => ({
+/** What the request card watches in a chat where no agent waits for the person. */
+export const restingAgent = { waiting: (): undefined => undefined, now: (): number => 0 };
+
+/** The adapters of the field's commands, of the menu's, of the sent messages' and of the request card's, over a field, a store, a screen, a desk and a session that nothing calls. */
+export const restingFieldAdapters = (): Adapters<
+  FieldCommand | MenuCommand | HistoryCommand | ListCommand | RequestHostCommand,
+  Msg
+> => ({
+  ...requestAdapters({
+    desk: {} as Pick<RequestDesk, "look" | "answer">,
+    screen: {} as RequestScreen,
+    now: restingAgent.now,
+    report: () => undefined,
+  }),
   ...fieldAdapters({} as ComposerField, {} as Pick<Composer, "draft">, {} as FieldScreen),
   ...menuAdapters({
     lists: { commands: () => Promise.reject(new Error("no list")), files: () => Promise.reject(new Error("no list")) },

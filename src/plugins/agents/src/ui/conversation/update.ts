@@ -1,9 +1,11 @@
 // The chat view's root program: the session's reports become the model, a change of what the chat sees asks the session
-// to look again, and the input card's messages go to the composer's part of the program.
+// to look again, the input card's messages go to the composer's part of the program and the request card's to its own.
 import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
 import type { ComposerMsg } from "#ui/composer/model.ts";
 import { updateComposer } from "#ui/composer/update.ts";
 import type { Command, Model, Msg, Seen } from "#ui/conversation/model.ts";
+import type { RequestMsg } from "#ui/request/model.ts";
+import { updateRequest } from "#ui/request/update.ts";
 
 type Step = readonly [Model, readonly Command[]];
 type Conversation = Extract<SessionState, { kind: "conversation" }>;
@@ -82,6 +84,21 @@ function composerStep(model: Model, msg: ComposerMsg): Step {
 }
 
 /**
+ * The request card's part of the program takes the message. An Esc the card took is told to the composer's part in the
+ * same step, so the chat's own Esc, should the same press reach it, does nothing.
+ */
+function requestStep(model: Model, msg: RequestMsg): Step {
+  const [request, asked] = updateRequest(model.request, msg);
+  let next = request === model.request ? model : { ...model, request };
+  const commands: Command[] = [];
+  for (const command of asked) {
+    if (command.type === "request.takeEscape") next = composerStep(next, { type: "escapeTaken", at: command.at })[0];
+    else commands.push(command);
+  }
+  return [next, commands];
+}
+
+/**
  * The model after one message and the commands it asks for.
  *
  * @param {Model} model - The model before the message.
@@ -98,6 +115,8 @@ export function update(model: Model, msg: Msg): Step {
       return seenAndMenu(model, msg.seen);
     case "composer":
       return composerStep(model, msg.msg);
+    case "request":
+      return requestStep(model, msg.msg);
     case "commandFailed":
       return [model, []];
   }

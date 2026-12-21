@@ -8,6 +8,7 @@ import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
 import type { RecordedField } from "./bench-base.ts";
 import {
   drawn,
+  drawnFor,
   drawnUntil,
   fields,
   hcCalls,
@@ -19,7 +20,7 @@ import {
   resetBench,
   screen,
 } from "./bench-mounted.ts";
-import { click, handlerOf, idOf, openChat, quiet, says, type Chat } from "./card-driver.ts";
+import { click, fieldOf, handlerOf, idOf, openChat, quiet, says, type Chat } from "./card-driver.ts";
 
 afterEach(resetBench);
 
@@ -68,17 +69,21 @@ const nodeWithId = (chat: Chat, id: string): ElementNode | undefined =>
 
 const shows = (chat: Chat, text: string): boolean => says(drawn(chat.view, chat.cx), text);
 
-/** A chat whose agent is blocked on the request, drawn until the card shows it and has the keyboard. */
-async function asked(request: AgentRequest): Promise<Chat> {
-  const chat = await openChat();
-  // The agent blocks on a chat at rest: the chat only asks for the keyboard again once a draw has seen the field take it.
-  await quiet(chat);
+/** The chat's agent blocks on the request, and the chat is drawn until the card shows it and has the keyboard. */
+async function blockedOn(chat: Chat, request: AgentRequest): Promise<Chat> {
   requests.adapter = adapter;
   onScreen(request);
   listTerminals([chat.terminal], "blocked");
   await drawnUntil(chat.view, chat.cx, () => nodeWithId(chat, "chat-request") !== undefined, MANY_DRAWS);
   await drawnUntil(chat.view, chat.cx, () => cardHoldsKeyboard(chat));
   return chat;
+}
+
+/** A chat at rest whose agent is blocked on the request. */
+async function asked(request: AgentRequest): Promise<Chat> {
+  const chat = await openChat();
+  await quiet(chat);
+  return blockedOn(chat, request);
 }
 
 /** The element of the card that takes its keys. */
@@ -146,6 +151,45 @@ describe("the request card of a blocked agent", () => {
     assert.equal(nodeWithId(chat, "chat-card"), undefined);
     assert.equal(cardHoldsKeyboard(chat), true);
     assert.deepEqual(highlighted(chat), ["Alpha"]);
+  });
+
+  it("holds the keyboard for a request that arrives before the chat is at rest", async () => {
+    const chat = await blockedOn(await openChat(), question());
+    assert.equal(cardHoldsKeyboard(chat), true);
+  });
+
+  it("leaves the own field and the keyboard alone while a blocked agent shows no readable request", async () => {
+    const chat = await openChat();
+    await quiet(chat);
+    requests.adapter = adapter;
+    const own = ownFieldOf(chat);
+    const composerField = fieldOf(chat);
+    const before = { sets: own.sets.length, focuses: composerField.focuses };
+    listTerminals([chat.terminal], "blocked");
+    const until = performance.now() + 2000;
+    while (performance.now() < until) await drawnFor(chat.view, chat.cx, 1);
+    assert.ok(hcCalls.filter((call) => call[0] === "read").length >= 2, "the screen was not read over and over");
+    assert.equal(own.sets.length, before.sets, "the own field was cleared");
+    assert.equal(composerField.focuses, before.focuses, "the keyboard was taken again");
+    assert.equal(keyboard.holder, holderOf(composerField));
+  });
+
+  it("gives the card the keyboard once it is drawn, for a request that arrived while the chat was not drawn", async () => {
+    const chat = await openChat();
+    await quiet(chat);
+    requests.adapter = adapter;
+    onScreen(question());
+    const composerField = fieldOf(chat);
+    const focuses = composerField.focuses;
+    listTerminals([chat.terminal], "blocked");
+    // Nothing draws the chat meanwhile: after three asks for a draw go unanswered, its commands run all the same.
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    assert.ok(
+      hcCalls.some((call) => call[0] === "read"),
+      "the screen was not read while the chat was not drawn",
+    );
+    assert.equal(composerField.focuses, focuses, "the keyboard was taken with no card drawn");
+    await drawnUntil(chat.view, chat.cx, () => cardHoldsKeyboard(chat));
   });
 
   it("moves the highlight with ↓ and ticks with a digit on a question of several options", async () => {
