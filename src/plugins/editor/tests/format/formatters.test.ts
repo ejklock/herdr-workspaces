@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { access, chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { resolveFormatter, runFormatter } from "../../src/format/index.ts";
+import { resolveFormatter, runFormatter } from "../../src/format/formatters.ts";
 
 type Host = Parameters<typeof resolveFormatter>[0];
 

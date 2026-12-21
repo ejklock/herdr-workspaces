@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Exec, ExecResult } from "../../src/kernel/exec.ts";
+import type { Exec, ExecResult } from "@herdr-ade/kernel";
 import { DEFAULT_SEARCH_OPTIONS } from "../../src/search/rg-args.ts";
 import type { SearchOptions } from "../../src/search/rg-args.ts";
 import { OUTPUT_CAP_BYTES, POLL_BYTES, SearchRun, isRunning } from "../../src/search/run.ts";

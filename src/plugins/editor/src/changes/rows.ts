@@ -1,5 +1,5 @@
 import { foldRows, parseDiff, type Cell, type Row } from "./diff.ts";
-import type { Exec } from "../kernel/exec.ts";
+import type { Exec } from "@herdr-ade/kernel";
 import { applyReplacements, ReplacePattern, resolveReplacement, type Replacement } from "../kernel/replace.ts";
 import {
   isCommitId,

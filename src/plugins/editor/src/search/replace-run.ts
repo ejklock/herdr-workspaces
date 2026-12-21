@@ -1,4 +1,4 @@
-import { machineToReach } from "../kernel/machines.ts";
+import { machineToReach } from "@herdr-ade/kernel";
 import {
   applyReplacements,
   ReplacePattern,

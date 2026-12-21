@@ -2,7 +2,7 @@
 import { View, div, list, svg } from "gpui-kit";
 import type { Context, AsyncContext, Element } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { props, shared, setShared, focused, panes, run, exec, readTextFile, watchFolder, theme, settings } from "herdr";
+import { runHost, hostExec, hostReadTextFile } from "#adapters/host.ts";
 import {
   targetToShow,
   differsFrom,
@@ -87,10 +87,16 @@ export default class Diff extends View {
   }
 
   private wraps(): boolean {
-    return wrapsLines(renamedKey(shared(WRAP_KEY), shared(EARLIER_WRAP_KEY)));
+    return wrapsLines(
+      renamedKey(runHost({ verb: "shared", key: WRAP_KEY }), runHost({ verb: "shared", key: EARLIER_WRAP_KEY })),
+    );
   }
   private current(): ViewTarget | undefined {
-    return targetToShow(renamedKey(shared(TARGETS_KEY), shared(EARLIER_TARGETS_KEY)), props(), focused()?.space);
+    return targetToShow(
+      renamedKey(runHost({ verb: "shared", key: TARGETS_KEY }), runHost({ verb: "shared", key: EARLIER_TARGETS_KEY })),
+      runHost({ verb: "props" }),
+      runHost({ verb: "focused" })?.space,
+    );
   }
 
   /** Loads again when the target to show is not the one shown. */
@@ -115,7 +121,7 @@ export default class Diff extends View {
     this.loading = true;
     cx.spawn(async (cx) => {
       try {
-        const view = await loadView({ exec, readTextFile, heads: this.heads }, target);
+        const view = await loadView({ exec: hostExec, readTextFile: hostReadTextFile, heads: this.heads }, target);
         if (generation === this.generation) {
           this.apply(view, generation, cx);
           cx.notify();
@@ -212,24 +218,34 @@ export default class Diff extends View {
   }
 
   private toggleWrap(cx: Context): void {
-    setShared(WRAP_KEY, !this.wraps());
+    runHost({ verb: "setShared", key: WRAP_KEY, value: !this.wraps() });
     cx.notify();
   }
 
   private openInEditor(cx: Context): void {
     const target = this.target;
-    const f = focused();
+    const f = runHost({ verb: "focused" });
     if (!target || !f) return;
     const path = `${target.root}/${target.path}`;
-    const claims = (shared("editor.claims") ?? {}) as EditorClaims;
-    const where = editorTarget({ panes: panes(), claims, focused: { tab: f.tab, pane: f.pane }, path, on: target.on });
+    const claims = (runHost({ verb: "shared", key: "editor.claims" }) ?? {}) as EditorClaims;
+    const where = editorTarget({
+      panes: runHost({ verb: "panes" }),
+      claims,
+      focused: { tab: f.tab, pane: f.pane },
+      path,
+      on: target.on,
+    });
     if (!where) return;
     const open = { path, on: target.on };
     try {
-      if (where.kind === "focus") run("pane.focus", { pane: where.pane });
+      if (where.kind === "focus") runHost({ verb: "run", name: "pane.focus", args: { pane: where.pane } });
       else if (where.kind === "split")
-        run("pane.split", { direction: "right", pane: where.pane, mod: "editor", props: open });
-      else run("tab.new", { mod: "editor", props: open });
+        runHost({
+          verb: "run",
+          name: "pane.split",
+          args: { direction: "right", pane: where.pane, mod: "editor", props: open },
+        });
+      else runHost({ verb: "run", name: "tab.new", args: { mod: "editor", props: open } });
       this.notice = undefined;
     } catch (e) {
       this.notice = String(e);
@@ -409,7 +425,7 @@ export default class Diff extends View {
     cx.spawn(async (cx) => {
       try {
         while (this.watched === root) {
-          await watchFolder(root);
+          await runHost({ verb: "watchFolder", path: root });
           if (this.watched === root) this.reload(cx);
         }
       } catch {
@@ -624,7 +640,7 @@ export default class Diff extends View {
 
   override render(cx: Context) {
     this.follow(cx);
-    const t = theme();
+    const t = runHost({ verb: "theme" });
     const tints = diffTints(t);
     const palette = syntaxPalette(t);
     const current = currentBlock(this.shown, this.cursor);
@@ -635,7 +651,7 @@ export default class Diff extends View {
       plain
         ? this.plainLine(row, i, t, tints, palette, wrapped)
         : this.line(row, t, tints, palette, current, wrapped, single);
-    const font = String(settings()["font_family"] ?? "JetBrains Mono");
+    const font = String(runHost({ verb: "settings" })["font_family"] ?? "JetBrains Mono");
     const marks = this.message === undefined ? rulerMarks(this.shown, this.bodyHeight) : [];
     const body =
       this.message === undefined

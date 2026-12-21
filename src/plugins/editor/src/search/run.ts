@@ -12,7 +12,7 @@
  *  7,000,000 bytes, a newer query or a close, where upstream kills the child it streams from; the
  *  exclude-exception second run and the symlink-loop re-run are not ported.
  */
-import type { Exec, Machine } from "../kernel/exec.ts";
+import type { Exec, Machine } from "@herdr-ade/kernel";
 import { getRgArgs } from "./rg-args.ts";
 import type { SearchOptions, SearchQuery } from "./rg-args.ts";
 import { RgParser } from "./rg-parser.ts";

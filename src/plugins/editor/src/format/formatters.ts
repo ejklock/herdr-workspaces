@@ -8,7 +8,7 @@ export type Formatter = {
   config: string;
 };
 
-import type { Exec } from "../kernel/exec.ts";
+import type { Exec } from "@herdr-ade/kernel";
 
 export type FormatHost = {
   exec: Exec;

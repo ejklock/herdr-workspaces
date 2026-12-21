@@ -49,4 +49,4 @@ export function isLocalPane(
   );
 }
 
-export { localMachines, machineToReach } from "../kernel/machines.ts";
+export { localMachines, machineToReach } from "@herdr-ade/kernel";

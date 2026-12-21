@@ -3,25 +3,7 @@ import { View, div, image, svg } from "gpui-kit";
 import type { Context, AsyncContext, Element, FocusHandle, KeyEvent, ScrollWheelEvent } from "gpui-kit";
 import { v_flex, h_flex, Button, Editor, EditorState, TextView } from "gpui-base";
 import { writeFile } from "fs/promises";
-import {
-  props,
-  focused,
-  panes,
-  spaces,
-  shared,
-  setShared,
-  run,
-  exec,
-  hc,
-  appHome,
-  readTextFile,
-  writeTextFile,
-  theme,
-  settings,
-  nextCommand,
-  openOverlay,
-  closeOverlay,
-} from "herdr";
+import { runHost, hostExec, hostReadTextFile, hostWriteTextFile } from "#adapters/host.ts";
 import {
   initialViewer,
   svgSize,
@@ -82,7 +64,10 @@ const diagramPalette = (t: Colors): Colors =>
   Object.fromEntries(DIAGRAM_COLORS.flatMap((name) => (t[name]?.startsWith("#") ? [[name, t[name]]] : [])));
 
 export default class Editing extends View {
-  private doc = new EditorDocument({ readTextFile, writeTextFile, exec }, "");
+  private doc = new EditorDocument(
+    { readTextFile: hostReadTextFile, writeTextFile: hostWriteTextFile, exec: hostExec },
+    "",
+  );
   private path = "";
   private on: string | null = null;
   /** The machines that run on this computer, once asked of herdr-core. */
@@ -102,7 +87,11 @@ export default class Editing extends View {
   /** Set from the moment a drawing loop is started until it ends, so a second loop never starts. */
   private looping = false;
   private readonly drawDiagram = (source: string, palette: Colors, fontFamily: string): Promise<DiagramResult> =>
-    createDiagramRenderer({ appHome: appHome(), exec, write: writeTextFile })(source, palette, fontFamily);
+    createDiagramRenderer({ appHome: runHost({ verb: "appHome" }), exec: hostExec, write: hostWriteTextFile })(
+      source,
+      palette,
+      fontFamily,
+    );
   /** The viewer of each drawn diagram, by the block's place in the file and the name of its picture, so identical blocks stay apart. */
   private viewers = new Map<string, Viewer>();
   /** The full screen window's focus target, made in `init`. */
@@ -119,7 +108,7 @@ export default class Editing extends View {
   private readonly token = Math.random().toString(36).slice(2);
 
   override init(_props: unknown, cx: AsyncContext): void {
-    const given = props() as
+    const given = runHost({ verb: "props" }) as
       | { path?: string; on?: string | null; role?: string; overlay?: string; source?: string; label?: string }
       | undefined;
     if (given?.role === "diagram") {
@@ -142,7 +131,7 @@ export default class Editing extends View {
     void this.open(cx);
     cx.spawn(async (cx) => {
       for (;;) {
-        const command = await nextCommand();
+        const command = await runHost({ verb: "nextCommand" });
         this.settle();
         if (!this.active()) continue;
         this.dispatch(command, cx);
@@ -167,18 +156,22 @@ export default class Editing extends View {
   }
 
   private editorPanes(): string[] {
-    return panes()
+    return runHost({ verb: "panes" })
       .filter((p) => p.mod === "editor")
       .map((p) => p.pane);
   }
 
   /** The hand-off starts a terminal on the focused space's machine, so it is offered only for an editor pane on this machine. */
   private canHandOff(): boolean {
-    return this.doc.canHandOff() && this.pane !== undefined && isLocalPane(this.pane, panes(), spaces(), this.local);
+    return (
+      this.doc.canHandOff() &&
+      this.pane !== undefined &&
+      isLocalPane(this.pane, runHost({ verb: "panes" }), runHost({ verb: "spaces" }), this.local)
+    );
   }
 
   private claims(): Claims {
-    return (shared("editor.claims") ?? {}) as Claims;
+    return (runHost({ verb: "shared", key: "editor.claims" }) ?? {}) as Claims;
   }
 
   /** Decides which editor pane this copy owns and records the claim; a focus proof is the pane the keyboard is in. */
@@ -197,7 +190,11 @@ export default class Editing extends View {
     if (pane === undefined || claims[pane]?.token === this.token) return;
     const open = new Set(this.editorPanes());
     const live = Object.fromEntries(Object.entries(claims).filter(([p]) => open.has(p)));
-    setShared("editor.claims", { ...live, [pane]: { token: this.token, path: this.path } });
+    runHost({
+      verb: "setShared",
+      key: "editor.claims",
+      value: { ...live, [pane]: { token: this.token, path: this.path } },
+    });
   }
 
   private unsavedEntry(): UnsavedEntry | undefined {
@@ -222,8 +219,8 @@ export default class Editing extends View {
   }
 
   private writeUnsaved(pane: string, entry: UnsavedEntry | undefined): void {
-    const next = nextUnsaved(shared(UNSAVED_KEY), pane, entry, this.editorPanes());
-    if (next !== undefined) setShared(UNSAVED_KEY, next);
+    const next = nextUnsaved(runHost({ verb: "shared", key: UNSAVED_KEY }), pane, entry, this.editorPanes());
+    if (next !== undefined) runHost({ verb: "setShared", key: UNSAVED_KEY, value: next });
   }
 
   /** Removes this pane's entry when the host closes this copy. */
@@ -233,7 +230,7 @@ export default class Editing extends View {
 
   /** A pane the keyboard is in is this copy's pane when no other copy holds it for another file. */
   private adopt(): void {
-    const pane = focused()?.pane;
+    const pane = runHost({ verb: "focused" })?.pane;
     if (pane) this.route(pane);
   }
 
@@ -242,7 +239,7 @@ export default class Editing extends View {
   }
 
   private active(): boolean {
-    return this.pane !== undefined && focused()?.pane === this.pane;
+    return this.pane !== undefined && runHost({ verb: "focused" })?.pane === this.pane;
   }
 
   private async open(cx: AsyncContext): Promise<void> {
@@ -259,13 +256,17 @@ export default class Editing extends View {
       return;
     }
     if (this.local === undefined) {
-      const local = await hc(["machine", "ls", "--json"]).then(
+      const local = await runHost({ verb: "hc", args: ["machine", "ls", "--json"] }).then(
         (r) => (r.code === 0 ? localMachines(r.stdout) : new Set<string>()),
         () => new Set<string>(),
       );
       if (generation !== this.generation) return;
       this.local = local;
-      this.doc = new EditorDocument({ readTextFile, writeTextFile, exec }, this.path, machineToReach(this.on, local));
+      this.doc = new EditorDocument(
+        { readTextFile: hostReadTextFile, writeTextFile: hostWriteTextFile, exec: hostExec },
+        this.path,
+        machineToReach(this.on, local),
+      );
     }
     if (isImage(this.path)) {
       await this.showImage(machineToReach(this.on, this.local), generation);
@@ -281,9 +282,9 @@ export default class Editing extends View {
         readonly: this.doc.status.kind === "readonly",
         folding: true,
         line_numbers: true,
-        font_family: String(settings()["font_family"] ?? ""),
-        font_size: editorFontSize(settings()),
-        syntax: syntaxColors(theme()),
+        font_family: String(runHost({ verb: "settings" })["font_family"] ?? ""),
+        font_size: editorFontSize(runHost({ verb: "settings" })),
+        syntax: syntaxColors(runHost({ verb: "theme" })),
       });
       this.code.on("change", (_e, cx) => {
         this.publishUnsaved();
@@ -307,10 +308,10 @@ export default class Editing extends View {
    */
   private async showImage(machine: string | null, generation: number): Promise<void> {
     const name = previewName(this.path, machine);
-    const folder = `${appHome()}/editor-preview`;
+    const folder = `${runHost({ verb: "appHome" })}/editor-preview`;
     const copy = async (command: string, args: string[]): Promise<string | undefined> => {
       try {
-        const done = await exec(command, args);
+        const done = await hostExec(command, args);
         return done.code === 0
           ? undefined
           : `Could not copy the image: ${done.stderr.trim() || `${command} exited with ${done.code}`}`;
@@ -320,17 +321,17 @@ export default class Editing extends View {
     };
     // Copied under a name of its own, then renamed over the final one, so another pane drawing the same image never reads a half-written file.
     // The open's generation is in the name, so a Reload during a slow fetch never shares, or removes, the earlier open's staged file.
-    const staged = `${appHome()}/${name}.${this.token}.${generation}.tmp`;
+    const staged = `${runHost({ verb: "appHome" })}/${name}.${this.token}.${generation}.tmp`;
     const stage = (): Promise<string | undefined> =>
       machine === null
         ? copy("cp", ["--", this.path, staged])
-        : fetchRemoteImage({ exec, writeFile }, { machine, path: this.path, target: staged });
+        : fetchRemoteImage({ exec: hostExec, writeFile }, { machine, path: this.path, target: staged });
     const failed =
       (await copy("mkdir", ["-p", "--", folder])) ??
       (await stage()) ??
-      (await copy("mv", ["-f", "--", staged, `${appHome()}/${name}`]));
+      (await copy("mv", ["-f", "--", staged, `${runHost({ verb: "appHome" })}/${name}`]));
     // A copy that failed partway leaves no half-written file behind.
-    if (failed) await exec("rm", ["-f", "--", staged]).catch(() => undefined);
+    if (failed) await hostExec("rm", ["-f", "--", staged]).catch(() => undefined);
     if (generation !== this.generation) return;
     if (failed) this.pictureNotice = failed;
     else this.picture = name;
@@ -367,13 +368,13 @@ export default class Editing extends View {
         if (!open) return;
         const folder = this.path.slice(0, this.path.lastIndexOf("/")) || "/";
         try {
-          run("pane.focus", { pane });
-          run("terminal.open", { argv: ["fresh", this.path], folder, place: "right" });
+          runHost({ verb: "run", name: "pane.focus", args: { pane } });
+          runHost({ verb: "run", name: "terminal.open", args: { argv: ["fresh", this.path], folder, place: "right" } });
         } catch (error) {
           this.doc.failure = `Could not open Fresh: ${error instanceof Error ? error.message : String(error)}`;
           return;
         }
-        run("pane.close", { pane });
+        runHost({ verb: "run", name: "pane.close", args: { pane } });
       } finally {
         this.handingOff = false;
       }
@@ -520,7 +521,7 @@ export default class Editing extends View {
     this.viewers.set(key, fresh);
     cx.spawn(async (acx) => {
       try {
-        const text = await readTextFile(`${appHome()}/${target.path}`);
+        const text = await hostReadTextFile(`${runHost({ verb: "appHome" })}/${target.path}`);
         const size = text === null ? undefined : svgSize(text);
         if (size) {
           fresh.natural = size;
@@ -546,12 +547,15 @@ export default class Editing extends View {
         this.closeWindow();
         return;
       }
-      openOverlay({
-        mod: "editor",
-        kind: "window",
-        width: FULL_SCREEN_SHARE,
-        height: FULL_SCREEN_SHARE,
-        props: { role: "diagram", path: target.path, source: target.source, label: target.label },
+      runHost({
+        verb: "openOverlay",
+        spec: {
+          mod: "editor",
+          kind: "window",
+          width: FULL_SCREEN_SHARE,
+          height: FULL_SCREEN_SHARE,
+          props: { role: "diagram", path: target.path, source: target.source, label: target.label },
+        },
       });
       return;
     }
@@ -559,7 +563,7 @@ export default class Editing extends View {
   }
 
   private closeWindow(): void {
-    if (this.overlay) closeOverlay(this.overlay);
+    if (this.overlay) runHost({ verb: "closeOverlay", id: this.overlay });
   }
 
   private onViewerKey(viewer: Viewer, event: KeyEvent, target: ViewerTarget, cx: Context): void {
@@ -780,7 +784,7 @@ export default class Editing extends View {
   private markdownPreview(t: Colors, cx: Context): Element {
     const { frontmatter, body } = splitFrontmatter(this.text());
     // The editor's code font, else the theme's mono face, as the editor itself falls back.
-    const font = String(settings()["font_family"] ?? "") || cx.theme().typography.mono;
+    const font = String(runHost({ verb: "settings" })["font_family"] ?? "") || cx.theme().typography.mono;
     const split = splitMermaid(body);
     const segments: Segment[] = split.length > 0 ? split : [{ kind: "text", text: body }];
     const palette = diagramPalette(t);
@@ -854,7 +858,7 @@ export default class Editing extends View {
   }
 
   override render(cx: Context): Element {
-    const t = theme();
+    const t = runHost({ verb: "theme" });
     if (this.shown) {
       return v_flex()
         .id("editor-diagram-window")

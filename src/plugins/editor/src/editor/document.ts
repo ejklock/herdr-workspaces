@@ -1,5 +1,5 @@
-import { resolveFormatter, runFormatter, type Formatter } from "../format/index.ts";
-import type { Exec } from "../kernel/exec.ts";
+import { resolveFormatter, runFormatter, type Formatter } from "#format/formatters.ts";
+import type { Exec } from "@herdr-ade/kernel";
 
 export const LIMIT = 1048576;
 

@@ -21,7 +21,7 @@ import {
   type ReplacePorts,
   type ReplaceRunInput,
 } from "../../src/search/replace-run.ts";
-import type { Exec } from "../../src/kernel/exec.ts";
+import type { Exec } from "@herdr-ade/kernel";
 import { resolvePathsThroughExec } from "../../src/search/resolve-paths.ts";
 
 const run = promisify(execFile);

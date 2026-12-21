@@ -1,5 +1,4 @@
-export type Hex = `#${string}`;
-export type Colors = Record<string, Hex>;
+import type { Color } from "@herdr-ade/look";
 
-export const colorsOf = (t: Record<string, string>): Colors =>
-  Object.fromEntries(Object.entries(t).map(([name, v]) => [name, v.startsWith("#") ? (v as Hex) : "#808080"]));
+/** The theme's colors by name, every one as hex, as the look's `themeHexColors` gives them. */
+export type Colors = Record<string, Color>;

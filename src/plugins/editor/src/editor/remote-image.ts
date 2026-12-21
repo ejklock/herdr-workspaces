@@ -1,6 +1,6 @@
 // Brings an image's bytes from another machine to this computer, so the host can draw it from the app home.
 import { Buffer } from "buffer";
-import type { Exec, ExecResult } from "../kernel/exec.ts";
+import type { Exec, ExecResult } from "@herdr-ade/kernel";
 
 /** What fetching an image needs from the host: a command runner and a local file writer. */
 export type RemoteImageHost = { exec: Exec; writeFile: (path: string, contents: Uint8Array) => Promise<void> };

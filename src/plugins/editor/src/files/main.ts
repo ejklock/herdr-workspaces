@@ -2,7 +2,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import type { Context, AsyncContext, Element } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, panes, focused, exec, run, shared, watchFolder, theme, window, settings } from "herdr";
+import { runHost, hostExec } from "#adapters/host.ts";
 import { iconId } from "./icons.ts";
 import iconTable from "./icon-table.ts";
 import {
@@ -25,6 +25,34 @@ const colorsOf = (t: Record<string, string>): Colors =>
 
 const markColor = (mark: string | undefined, t: Colors): Hex =>
   mark === "A" ? t["ansi2"]! : mark === "D" || mark === "U" ? t["ansi1"]! : t["blocked"]!;
+
+/**
+ * The git marks of the files under `cwd`, by absolute path.
+ *
+ * @param {string} cwd - The folder the tree shows.
+ * @param {string | null} on - The machine it is on, null for this computer.
+ * @returns {Promise<Record<string, string>>} The marks; empty when `cwd` is not in a repository or git failed.
+ */
+async function readMarks(cwd: string, on: string | null): Promise<Record<string, string>> {
+  const top = await hostExec("git", ["rev-parse", "--show-toplevel"], { cwd, on }).catch(() => null);
+  if (top?.code !== 0) return {};
+  // Writes nothing under .git (index lock, fsmonitor cookie): the folder watch would refresh again.
+  const status = await hostExec(
+    "git",
+    [
+      "--no-optional-locks",
+      "-c",
+      "core.fsmonitor=false",
+      "status",
+      "--porcelain=v1",
+      "-z",
+      "--no-renames",
+      "--untracked-files=normal",
+    ],
+    { cwd, on },
+  ).catch(() => null);
+  return status?.code === 0 ? gitMarks(top.stdout, status.stdout) : {};
+}
 
 const chevron = (dir: boolean, open: boolean, t: Colors): Element =>
   dir
@@ -55,10 +83,10 @@ export default class Files extends View {
 
   /** The folder and machine the focused pane works in; the tree keeps its own while an editor pane has focus. */
   private location(): Location {
-    const f = focused();
-    const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : undefined;
+    const f = runHost({ verb: "focused" });
+    const pane = f?.pane ? runHost({ verb: "panes" }).find((p) => p.pane === f.pane) : undefined;
     const previous = this.root !== undefined ? { cwd: this.root, on: this.on } : undefined;
-    return treeLocation({ pane, focused: f, space: spaces().find((s) => s.active), previous });
+    return treeLocation({ pane, focused: f, space: runHost({ verb: "spaces" }).find((s) => s.active), previous });
   }
 
   private key(): string {
@@ -66,8 +94,8 @@ export default class Files extends View {
   }
 
   private async directory(path: string, on: string | null): Promise<Entry[]> {
-    if (!on && window()?.platform === "windows") {
-      const r = await exec("powershell", [
+    if (!on && runHost({ verb: "window" })?.platform === "windows") {
+      const r = await hostExec("powershell", [
         "-NoProfile",
         "-Command",
         "& { param($p) @(Get-ChildItem -LiteralPath $p -Force -ErrorAction Stop | Where-Object Name -ne '.git' | Select-Object -First 501 | ForEach-Object { @{ name=$_.Name; dir=($_.PSIsContainer -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)) } }) | ConvertTo-Json -Compress }",
@@ -79,7 +107,7 @@ export default class Files extends View {
     }
     const script =
       'n=0; for p in "$1"/* "$1"/.[!.]* "$1"/..?*; do [ -e "$p" ] || [ -L "$p" ] || continue; name=${p##*/}; [ "$name" = .git ] && continue; if [ -d "$p" ] && [ ! -L "$p" ]; then kind=d; else kind=f; fi; printf "%s\\0%s\\0" "$kind" "$name"; n=$((n+1)); [ "$n" -gt 500 ] && break; done; test -d "$1"';
-    const r = await exec("sh", ["-c", script, "files", path], { on });
+    const r = await hostExec("sh", ["-c", script, "files", path], { on });
     if (r.code !== 0) throw new Error(r.stderr || "Cannot list this folder");
     return parseDirectory(r.stdout);
   }
@@ -90,7 +118,7 @@ export default class Files extends View {
     cx.spawn(async (cx) => {
       try {
         while (this.watched === root) {
-          await watchFolder(root);
+          await runHost({ verb: "watchFolder", path: root });
           if (this.watched === root) this.refresh(cx);
         }
       } catch {
@@ -111,48 +139,32 @@ export default class Files extends View {
     if (limited) this.limited = true;
   }
 
+  /** Starts a new view of `cwd` on `on`: the tree forgets everything it kept for the previous folder and machine. */
+  private startContext(context: string, cwd: string | undefined, on: string | null): void {
+    this.context = context;
+    this.root = cwd;
+    this.on = on;
+    this.entries = new Map();
+    this.folders = new Set();
+    this.pending = new Set();
+    this.marks = {};
+    this.watched = null;
+    this.error = null;
+    this.limited = false;
+  }
+
   private refresh(cx: AsyncContext): void {
     if (this.loading) return;
     const { cwd, on } = this.location(),
       context = this.key();
-    if (context !== this.context) {
-      this.context = context;
-      this.root = cwd;
-      this.on = on;
-      this.entries = new Map();
-      this.folders = new Set();
-      this.pending = new Set();
-      this.marks = {};
-      this.watched = null;
-      this.error = null;
-      this.limited = false;
-    }
+    if (context !== this.context) this.startContext(context, cwd, on);
     if (!cwd) return;
     this.loading = true;
     this.limited = false;
     cx.spawn(async (cx) => {
       try {
         for (const path of ["", ...this.folders]) await this.loadFolder(path, context);
-        const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on }).catch(() => null);
-        let marks: Record<string, string> = {};
-        if (top?.code === 0) {
-          // Writes nothing under .git (index lock, fsmonitor cookie): the folder watch would refresh again.
-          const status = await exec(
-            "git",
-            [
-              "--no-optional-locks",
-              "-c",
-              "core.fsmonitor=false",
-              "status",
-              "--porcelain=v1",
-              "-z",
-              "--no-renames",
-              "--untracked-files=normal",
-            ],
-            { cwd, on },
-          ).catch(() => null);
-          if (status?.code === 0) marks = gitMarks(top.stdout, status.stdout);
-        }
+        const marks = await readMarks(cwd, on);
         if (this.key() !== context) return;
         this.marks = marks;
         this.error = null;
@@ -166,41 +178,47 @@ export default class Files extends View {
     });
   }
 
-  private toggle(path: string, cx: Context): void {
-    if (this.folders.has(path)) {
-      for (const folder of this.folders)
-        if (folder === path || folder.startsWith(path + "/")) {
-          this.folders.delete(folder);
-          this.entries.delete(folder);
-        }
-    } else {
-      this.folders.add(path);
-      if (!this.entries.has(path) && !this.pending.has(path)) {
-        const context = this.context ?? "";
-        this.pending.add(path);
-        cx.spawn(async (cx) => {
-          try {
-            await this.loadFolder(path, context);
-          } catch (e) {
-            if (this.key() === context) this.error = String(e);
-          } finally {
-            this.pending.delete(path);
-            cx.notify();
-          }
-        });
+  /** Folds the folder at `path` and every folder inside it, and drops what was listed for them. */
+  private collapse(path: string): void {
+    for (const folder of this.folders)
+      if (folder === path || folder.startsWith(path + "/")) {
+        this.folders.delete(folder);
+        this.entries.delete(folder);
       }
-    }
+  }
+
+  /** Opens the folder at `path`, listing it unless it is listed or being listed already. */
+  private expand(path: string, cx: Context): void {
+    this.folders.add(path);
+    if (this.entries.has(path) || this.pending.has(path)) return;
+    const context = this.context ?? "";
+    this.pending.add(path);
+    cx.spawn(async (cx) => {
+      try {
+        await this.loadFolder(path, context);
+      } catch (e) {
+        if (this.key() === context) this.error = String(e);
+      } finally {
+        this.pending.delete(path);
+        cx.notify();
+      }
+    });
+  }
+
+  private toggle(path: string, cx: Context): void {
+    if (this.folders.has(path)) this.collapse(path);
+    else this.expand(path, cx);
     cx.notify();
   }
 
   /** Opens the file in the editor pane that already shows it in the focused tab, else in a new editor pane right of the focused pane. */
   private open(path: string, cx: Context): void {
-    const f = focused();
+    const f = runHost({ verb: "focused" });
     if (!f || this.root === undefined) return;
     const full = `${this.root}/${path}`;
-    const claims = (shared("editor.claims") ?? {}) as TreeClaims;
+    const claims = (runHost({ verb: "shared", key: "editor.claims" }) ?? {}) as TreeClaims;
     const target = openTarget({
-      panes: panes(),
+      panes: runHost({ verb: "panes" }),
       claims,
       focused: { tab: f.tab, pane: f.pane },
       path: full,
@@ -208,10 +226,14 @@ export default class Files extends View {
     });
     const props = { path: full, on: this.on };
     try {
-      if (target.kind === "focus") run("pane.focus", { pane: target.pane });
+      if (target.kind === "focus") runHost({ verb: "run", name: "pane.focus", args: { pane: target.pane } });
       else if (target.kind === "split")
-        run("pane.split", { direction: "right", pane: target.pane, mod: "editor", props });
-      else run("tab.new", { mod: "editor", props });
+        runHost({
+          verb: "run",
+          name: "pane.split",
+          args: { direction: "right", pane: target.pane, mod: "editor", props },
+        });
+      else runHost({ verb: "run", name: "tab.new", args: { mod: "editor", props } });
     } catch (e) {
       this.error = String(e);
       cx.notify();
@@ -261,8 +283,8 @@ export default class Files extends View {
 
   override render(cx: Context): Element {
     if (this.key() !== this.context) this.refresh(cx);
-    const t = colorsOf(theme());
-    this.dark = Boolean(settings()["dark"]);
+    const t = colorsOf(runHost({ verb: "theme" }));
+    this.dark = Boolean(runHost({ verb: "settings" })["dark"]);
     return v_flex()
       .id("files")
       .size_full()

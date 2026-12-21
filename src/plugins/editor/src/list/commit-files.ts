@@ -1,5 +1,5 @@
 // The files a commit changed, read with git's plumbing: pure argument builders and parsers, and one reader that takes `exec` as its port.
-import type { Exec } from "../kernel/exec.ts";
+import type { Exec } from "@herdr-ade/kernel";
 import { isCommitId } from "../kernel/view-targets.ts";
 import { shortSha } from "./branches.ts";
 

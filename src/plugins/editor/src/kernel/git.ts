@@ -1,4 +1,4 @@
-import type { Exec, ExecResult, Machine } from "./exec.ts";
+import type { Exec, ExecResult, Machine } from "@herdr-ade/kernel";
 
 // Reads write nothing under .git (no index refresh or lock, no fsmonitor cookie):
 // the folder watch would see it, and every refresh would start the next one.

@@ -2,10 +2,10 @@ import { View, div } from "gpui-kit";
 import type { AsyncContext } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import type { FocusHandle } from "gpui";
-import { shared, setShared, theme, props, closeOverlay } from "herdr";
+import { runHost } from "#adapters/host.ts";
 import { CONFIRMED_KEY, nextSeq, parseConfirmProps, type Action, type ConfirmProps } from "./confirm.ts";
 import { PICKED_KEY, parseMenuProps, type MenuProps } from "./menus.ts";
-import { colorsOf, type Hex } from "./view-kit.ts";
+import { themeHexColors, type Color } from "@herdr-ade/look";
 
 /** The confirmation dialog: it only records the confirmed action in the shared key and closes, because Herdr cancels a closed overlay's tasks and the Changes view runs it. */
 export class Confirm extends View {
@@ -14,7 +14,7 @@ export class Confirm extends View {
   private handle!: FocusHandle;
 
   override init(p: unknown, cx: AsyncContext): void {
-    const given = parseConfirmProps(props() ?? p);
+    const given = parseConfirmProps(runHost({ verb: "props" }) ?? p);
     if (given !== undefined) this.ask = given;
     this.handle = cx.focus_handle();
     this.handle.focus();
@@ -22,20 +22,24 @@ export class Confirm extends View {
   }
 
   private dismiss(): void {
-    closeOverlay(props().overlay);
+    runHost({ verb: "closeOverlay", id: runHost({ verb: "props" }).overlay });
   }
 
   private accept(action: Action = this.ask.action): void {
     if (this.done) return;
     this.done = true;
-    setShared(CONFIRMED_KEY, { seq: nextSeq(shared(CONFIRMED_KEY)), action });
+    runHost({
+      verb: "setShared",
+      key: CONFIRMED_KEY,
+      value: { seq: nextSeq(runHost({ verb: "shared", key: CONFIRMED_KEY })), action },
+    });
     this.dismiss();
   }
 
   override render() {
-    const t = colorsOf(theme());
+    const t = themeHexColors(runHost({ verb: "theme" }));
     if (this.ask === undefined) return div().p(18).child("editor-changes: the confirmation has no action");
-    const button = (id: string, text: string, color: Hex | undefined, action: () => void) =>
+    const button = (id: string, text: string, color: Color | undefined, action: () => void) =>
       h_flex()
         .id(id)
         .h(32)
@@ -99,7 +103,7 @@ export class Menu extends View {
   private handle!: FocusHandle;
 
   override init(p: unknown, cx: AsyncContext): void {
-    const given = parseMenuProps(props() ?? p);
+    const given = parseMenuProps(runHost({ verb: "props" }) ?? p);
     if (given !== undefined) this.menu = given;
     this.handle = cx.focus_handle();
     this.handle.focus();
@@ -107,19 +111,23 @@ export class Menu extends View {
   }
 
   private dismiss(): void {
-    closeOverlay(props().overlay);
+    runHost({ verb: "closeOverlay", id: runHost({ verb: "props" }).overlay });
   }
 
   private choose(item: string): void {
     if (this.done) return;
     this.done = true;
     const { root, on, target } = this.menu;
-    setShared(PICKED_KEY, { seq: nextSeq(shared(PICKED_KEY)), pick: { root, on, target, item } });
+    runHost({
+      verb: "setShared",
+      key: PICKED_KEY,
+      value: { seq: nextSeq(runHost({ verb: "shared", key: PICKED_KEY })), pick: { root, on, target, item } },
+    });
     this.dismiss();
   }
 
   override render() {
-    const t = colorsOf(theme());
+    const t = themeHexColors(runHost({ verb: "theme" }));
     if (this.menu === undefined) return div().p(18).child("editor-changes: the menu has no row");
     return v_flex()
       .id("menu")

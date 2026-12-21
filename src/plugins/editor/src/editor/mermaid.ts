@@ -1,6 +1,6 @@
 // The bare name, not node:crypto: Herdr's module host declares "crypto" only, and Node accepts both.
 import { createHash, randomBytes } from "crypto";
-import type { Exec } from "../kernel/exec.ts";
+import type { Exec } from "@herdr-ade/kernel";
 
 /** The host's program runner, as far as drawing a diagram needs it. */
 export type DiagramExec = Exec;

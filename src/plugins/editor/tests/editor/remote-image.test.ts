@@ -5,7 +5,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fetchRemoteImage } from "../../src/editor/remote-image.ts";
-import type { Exec, ExecResult } from "../../src/kernel/exec.ts";
+import type { Exec, ExecResult } from "@herdr-ade/kernel";
 
 type Call = { command: string; args: string[]; on: string | null | undefined; timeout: number | undefined };
 

@@ -1,5 +1,5 @@
 import { Buffer } from "buffer";
-import type { Exec } from "../kernel/exec.ts";
+import type { Exec } from "@herdr-ade/kernel";
 
 /** One `sh -c` run over some paths: the paths it answers for as listed and its arguments, the paths last (each relative one behind `./`). */
 export type ResolveBatch = { paths: string[]; args: string[] };

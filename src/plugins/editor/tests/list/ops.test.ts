@@ -27,7 +27,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { READ_FLAGS, gitAt } from "../../src/kernel/git.ts";
 import { STAGED_NUMSTAT_ARGS, STATUS_ARGS, WORKTREE_NUMSTAT_ARGS, splitChanges } from "../../src/list/status.ts";
-import type { Exec, ExecResult } from "../../src/kernel/exec.ts";
+import type { Exec, ExecResult } from "@herdr-ade/kernel";
 import { BRANCH_ARGS, DIRTY_ARGS, deletePlan, unmergedCountArgs } from "../../src/list/branches.ts";
 import { historyArgs, incomingArgs, outgoingArgs } from "../../src/list/commits.ts";
 import { changedFilesArgs, removeArgs } from "../../src/list/worktrees.ts";

@@ -2,20 +2,21 @@ import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import type { RowCounts } from "../branches.ts";
 import type { SectionRow } from "../column-rows.ts";
-import type { Colors, Hex } from "../view-kit.ts";
+import type { Color } from "@herdr-ade/look";
+import type { Colors } from "../view-kit.ts";
 
 /** A small figure, such as a count of added or deleted lines, in `color`. */
-export const figure = (text: string, color: Hex) => div().text_size(11).text_color(color).child(text);
+export const figure = (text: string, color: Color) => div().text_size(11).text_color(color).child(text);
 
 /** A Lucide icon of this mod's folder, `size` pixels square and drawn in `color`. */
-export const icon = (name: string, size: number, color: Hex) =>
+export const icon = (name: string, size: number, color: Color) =>
   svg(`mods/editor-changes/${name}.svg`).size(size).flex_none().text_color(color);
 
 /** The arrow of a fold header: right while folded, down while open. */
-export const foldArrow = (folded: boolean, color: Hex) => icon(folded ? "chevron-right" : "chevron-down", 12, color);
+export const foldArrow = (folded: boolean, color: Color) => icon(folded ? "chevron-right" : "chevron-down", 12, color);
 
 /** A branch row's counts after its name: the commits behind and ahead of its upstream, each beside its arrow, or that the upstream is gone. */
-export const countsChip = (counts: RowCounts, color: Hex) =>
+export const countsChip = (counts: RowCounts, color: Color) =>
   "gone" in counts
     ? div().flex_none().text_size(11).text_color(color).child("upstream gone")
     : h_flex()

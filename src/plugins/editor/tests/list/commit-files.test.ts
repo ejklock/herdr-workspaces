@@ -13,7 +13,7 @@ import {
   parseCommitInfo,
   readCommitFiles,
 } from "../../src/list/commit-files.ts";
-import type { Exec } from "../../src/kernel/exec.ts";
+import type { Exec } from "@herdr-ade/kernel";
 
 const A = "a".repeat(40),
   B = "b".repeat(40),

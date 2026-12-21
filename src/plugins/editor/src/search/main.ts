@@ -5,10 +5,10 @@ import { View, div, list, svg } from "gpui-kit";
 import type { Context, AsyncContext, Element } from "gpui-kit";
 import type { FocusHandle } from "gpui";
 import { v_flex, h_flex, Button, InputState, Input, Scrollbar, Toggle } from "gpui-base";
-import { spaces, panes, focused, exec, hc, readTextFile, writeTextFile, run, shared, setShared, theme } from "herdr";
+import { runHost, hostExec, hostReadTextFile, hostWriteTextFile } from "#adapters/host.ts";
 import { diffTarget, nextTargets, paneProps, renamedKey } from "../kernel/diff-pane.ts";
 import type { FileToShow } from "../kernel/diff-pane.ts";
-import { localMachines, machineToReach } from "../kernel/machines.ts";
+import { localMachines, machineToReach } from "@herdr-ade/kernel";
 import { UNSAVED_KEY } from "../kernel/unsaved.ts";
 import { TARGETS_KEY, EARLIER_TARGETS_KEY, type ReplaceQuery } from "../kernel/view-targets.ts";
 import {
@@ -57,12 +57,12 @@ const DEBOUNCE_MS = 300;
 type Place = { root: string; on: string | null };
 
 /** Resolves the real path of many local paths in a few batched `exec` calls. */
-const resolveLocalPaths = (paths: readonly string[]) => resolvePathsThroughExec(exec, paths);
+const resolveLocalPaths = (paths: readonly string[]) => resolvePathsThroughExec(hostExec, paths);
 
 /** The focused space's folder and machine, none when the space has no folder. */
 function place(): Place | undefined {
-  const all = spaces(),
-    id = focused()?.space;
+  const all = runHost({ verb: "spaces" }),
+    id = runHost({ verb: "focused" })?.space;
   const space = all.find((s) => s.id === id) ?? all.find((s) => s.active);
   return space && space.folder ? { root: space.folder, on: space.machine } : undefined;
 }
@@ -197,7 +197,7 @@ export default class Search extends View {
     }
     void this.halt();
     const number = this.runs.begin();
-    const run = new SearchRun(exec, at, plan.request);
+    const run = new SearchRun(hostExec, at, plan.request);
     this.run = run;
     this.searching = true;
     this.note = preservedNote;
@@ -235,32 +235,37 @@ export default class Search extends View {
 
   /** Hands the match to the diff pane through the focused space's entry in the shared targets, then opens that pane when none shows. */
   private show(target: FileToShow, cx: Context): void {
-    const f = focused();
+    const f = runHost({ verb: "focused" });
     if (!f) return;
     this.note = undefined;
     const targets = nextTargets(
-      renamedKey(shared(TARGETS_KEY), shared(EARLIER_TARGETS_KEY)),
+      renamedKey(runHost({ verb: "shared", key: TARGETS_KEY }), runHost({ verb: "shared", key: EARLIER_TARGETS_KEY })),
       f.space,
       target,
-      spaces().map((s) => s.id),
+      runHost({ verb: "spaces" }).map((s) => s.id),
     );
     const entry = targets[f.space]!;
     const tabs =
-      spaces()
+      runHost({ verb: "spaces" })
         .find((s) => s.id === f.space)
         ?.tabs.map((t) => t.id) ?? [];
-    const action = diffTarget({ panes: panes(), focused: { tab: f.tab, pane: f.pane }, tabs });
+    const action = diffTarget({ panes: runHost({ verb: "panes" }), focused: { tab: f.tab, pane: f.pane }, tabs });
     try {
-      setShared(TARGETS_KEY, targets);
+      runHost({ verb: "setShared", key: TARGETS_KEY, value: targets });
       if (action?.kind === "focus") this.handle.focus();
       else if (action?.kind === "split")
-        run("pane.split", {
-          direction: "right",
-          pane: action.pane,
-          mod: "editor-diff",
-          props: paneProps(f.space, entry),
+        runHost({
+          verb: "run",
+          name: "pane.split",
+          args: {
+            direction: "right",
+            pane: action.pane,
+            mod: "editor-diff",
+            props: paneProps(f.space, entry),
+          },
         });
-      else if (action?.kind === "tab") run("tab.new", { mod: "editor-diff", props: paneProps(f.space, entry) });
+      else if (action?.kind === "tab")
+        runHost({ verb: "run", name: "tab.new", args: { mod: "editor-diff", props: paneProps(f.space, entry) } });
     } catch (e) {
       this.note = `Cannot open the file: ${String(e)}`;
     }
@@ -327,7 +332,7 @@ export default class Search extends View {
   private async localMachinesSet(): Promise<ReadonlySet<string>> {
     if (this.local !== undefined) return this.local;
     try {
-      const result = await hc(["machine", "ls", "--json"]);
+      const result = await runHost({ verb: "hc", args: ["machine", "ls", "--json"] });
       if (result.code === 0) {
         this.local = localMachines(result.stdout);
         return this.local;
@@ -350,9 +355,14 @@ export default class Search extends View {
     cx.spawn(async (acx) => {
       try {
         const local = await this.localMachinesSet();
-        const unsaved = unsavedPathsOf(shared(UNSAVED_KEY), panes(), placeAt.on, local);
+        const unsaved = unsavedPathsOf(
+          runHost({ verb: "shared", key: UNSAVED_KEY }),
+          runHost({ verb: "panes" }),
+          placeAt.on,
+          local,
+        );
         const summary = await replaceFiles(
-          { readTextFile, writeTextFile, resolvePaths: resolveLocalPaths },
+          { readTextFile: hostReadTextFile, writeTextFile: hostWriteTextFile, resolvePaths: resolveLocalPaths },
           { files: targets, query, replace, preserveCase, on: placeAt.on, local, unsaved, targets: resolved },
         );
         const note = replaceSummaryNote(summary);
@@ -619,7 +629,7 @@ export default class Search extends View {
       // A render cannot notify, so the new search starts from a timer.
       if (requestOf(this.inputs()) !== undefined) cx.timer.after(0, (timerCx) => this.search(timerCx));
     }
-    const t = colorsOf(theme());
+    const t = colorsOf(runHost({ verb: "theme" }));
     const rows = this.rowsCache.rows(this.outcome, this.searched?.root ?? "", this.collapsed);
     const totals = this.rowsCache.totals();
     const selectedKind = this.selectedKey !== undefined ? this.rowsCache.rowKind(this.selectedKey) : undefined;

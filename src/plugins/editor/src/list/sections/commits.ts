@@ -3,7 +3,8 @@ import { h_flex, v_flex } from "gpui-base";
 import { commitTooltip, shortAge, subjectParts } from "../age.ts";
 import type { CommitColumnRow } from "../column-rows.ts";
 import { COMMITS_PAGE } from "../commits.ts";
-import type { Colors, Hex } from "../view-kit.ts";
+import type { Color } from "@herdr-ade/look";
+import type { Colors } from "../view-kit.ts";
 import { icon, loadMoreRow, type RowOf } from "./kit.ts";
 
 /** How a commit row is drawn besides its data: the monospace font of its id and whether it is the commit whose files the upper list shows. */
@@ -65,7 +66,7 @@ export const commitRow = (
     );
 };
 
-const statColor = (status: string, t: Colors): Hex =>
+const statColor = (status: string, t: Colors): Color =>
   status === "A" ? t["ansi2"]! : status === "D" ? t["ansi1"]! : t["blocked"]!;
 
 const RENAMED_FROM: Record<string, string> = { R: "renamed from", C: "copied from" };

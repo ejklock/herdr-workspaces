@@ -1,4 +1,4 @@
-import type { Exec } from "../kernel/exec.ts";
+import type { Exec } from "@herdr-ade/kernel";
 export { TARGETS_KEY, EARLIER_TARGETS_KEY } from "../kernel/view-targets.ts";
 export { renamedKey, nextSeq, nextTargets, paneProps, diffTarget, type DiffAction } from "../kernel/diff-pane.ts";
 

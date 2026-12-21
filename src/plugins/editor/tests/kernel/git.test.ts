@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { READ_FLAGS, failureMessage, gitAt } from "../../src/kernel/git.ts";
-import type { Exec, ExecResult, Machine } from "../../src/kernel/exec.ts";
+import type { Exec, ExecResult, Machine } from "@herdr-ade/kernel";
 
 type Call = { command: string; args: string[] | undefined; options: Record<string, unknown> | undefined };
 

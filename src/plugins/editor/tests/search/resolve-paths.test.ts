@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Exec, ExecResult } from "../../src/kernel/exec.ts";
+import type { Exec, ExecResult } from "@herdr-ade/kernel";
 import { buildBatches, parseResolved, resolvePathsThroughExec } from "../../src/search/resolve-paths.ts";
 
 /** The first existing file called `name` in `dirs`, which default to /bin, /usr/bin and the folders of PATH. */

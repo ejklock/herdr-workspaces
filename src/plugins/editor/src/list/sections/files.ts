@@ -1,7 +1,8 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import type { ColumnRow, Section } from "../column-rows.ts";
-import type { Colors, Hex } from "../view-kit.ts";
+import type { Color } from "@herdr-ade/look";
+import type { Colors } from "../view-kit.ts";
 import { figure, foldArrow } from "./kit.ts";
 
 const SECTION_TITLES: Record<Section, string> = {
@@ -13,7 +14,7 @@ const SECTION_TITLES: Record<Section, string> = {
 /** What a row of the files column is drawn with: the colors, the selection key of the row shown in the diff pane and the text of an empty Changes section. */
 export type FilesDraw = { t: Colors; selected: string | null; emptyText: string };
 
-const statColor = (status: string, t: Colors): Hex =>
+const statColor = (status: string, t: Colors): Color =>
   status === "A" ? t["ansi2"]! : status === "D" || status === "U" ? t["ansi1"]! : t["blocked"]!;
 
 /** One row of the files column, drawn from the model alone: a click and a right-click are the list's, not the row's. */

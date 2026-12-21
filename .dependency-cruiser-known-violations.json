@@ -352,20 +352,6 @@
   {
     "type": "dependency",
     "from": "src/plugins/editor/src/changes/rows.ts",
-    "to": "src/plugins/editor/src/kernel/exec.ts",
-    "unresolvedTo": "../kernel/exec.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/editor/src/changes/rows.ts",
     "to": "src/plugins/editor/src/kernel/replace.ts",
     "unresolvedTo": "../kernel/replace.ts",
     "dependencyTypes": [
@@ -393,107 +379,9 @@
   },
   {
     "type": "dependency",
-    "from": "src/plugins/editor/src/editor/document.ts",
-    "to": "src/plugins/editor/src/format/index.ts",
-    "unresolvedTo": "../format/index.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/editor/src/editor/document.ts",
-    "to": "src/plugins/editor/src/kernel/exec.ts",
-    "unresolvedTo": "../kernel/exec.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "src/plugins/editor/src/editor/main.ts",
     "to": "src/plugins/editor/src/kernel/unsaved.ts",
     "unresolvedTo": "../kernel/unsaved.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/editor/src/editor/mermaid.ts",
-    "to": "src/plugins/editor/src/kernel/exec.ts",
-    "unresolvedTo": "../kernel/exec.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/editor/src/editor/remote-image.ts",
-    "to": "src/plugins/editor/src/kernel/exec.ts",
-    "unresolvedTo": "../kernel/exec.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/editor/src/editor/routing.ts",
-    "to": "src/plugins/editor/src/kernel/machines.ts",
-    "unresolvedTo": "../kernel/machines.ts",
-    "dependencyTypes": [
-      "local",
-      "export"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/editor/src/format/formatters.ts",
-    "to": "src/plugins/editor/src/kernel/exec.ts",
-    "unresolvedTo": "../kernel/exec.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/editor/src/list/commit-files.ts",
-    "to": "src/plugins/editor/src/kernel/exec.ts",
-    "unresolvedTo": "../kernel/exec.ts",
     "dependencyTypes": [
       "local",
       "import"
@@ -534,20 +422,6 @@
   {
     "type": "dependency",
     "from": "src/plugins/editor/src/list/ops.ts",
-    "to": "src/plugins/editor/src/kernel/exec.ts",
-    "unresolvedTo": "../kernel/exec.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/editor/src/list/ops.ts",
     "to": "src/plugins/editor/src/kernel/git.ts",
     "unresolvedTo": "../kernel/git.ts",
     "dependencyTypes": [
@@ -576,20 +450,6 @@
   {
     "type": "dependency",
     "from": "src/plugins/editor/src/list/target.ts",
-    "to": "src/plugins/editor/src/kernel/exec.ts",
-    "unresolvedTo": "../kernel/exec.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/editor/src/list/target.ts",
     "to": "src/plugins/editor/src/kernel/view-targets.ts",
     "unresolvedTo": "../kernel/view-targets.ts",
     "dependencyTypes": [
@@ -618,20 +478,6 @@
   {
     "type": "dependency",
     "from": "src/plugins/editor/src/search/main.ts",
-    "to": "src/plugins/editor/src/kernel/machines.ts",
-    "unresolvedTo": "../kernel/machines.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/editor/src/search/main.ts",
     "to": "src/plugins/editor/src/kernel/unsaved.ts",
     "unresolvedTo": "../kernel/unsaved.ts",
     "dependencyTypes": [
@@ -688,20 +534,6 @@
   {
     "type": "dependency",
     "from": "src/plugins/editor/src/search/replace-run.ts",
-    "to": "src/plugins/editor/src/kernel/machines.ts",
-    "unresolvedTo": "../kernel/machines.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/editor/src/search/replace-run.ts",
     "to": "src/plugins/editor/src/kernel/replace.ts",
     "unresolvedTo": "../kernel/replace.ts",
     "dependencyTypes": [
@@ -718,34 +550,6 @@
     "from": "src/plugins/editor/src/search/replace-run.ts",
     "to": "src/plugins/editor/src/kernel/unsaved.ts",
     "unresolvedTo": "../kernel/unsaved.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/editor/src/search/resolve-paths.ts",
-    "to": "src/plugins/editor/src/kernel/exec.ts",
-    "unresolvedTo": "../kernel/exec.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/editor/src/search/run.ts",
-    "to": "src/plugins/editor/src/kernel/exec.ts",
-    "unresolvedTo": "../kernel/exec.ts",
     "dependencyTypes": [
       "local",
       "import"

@@ -1,9 +1,9 @@
-// The focused pane's repository: the current branch, the changed files with a commit box above a draggable divider (its lower panel, whose height is remembered, scrolls the Branches, Commits, Stashes, Worktrees and Graph sections); a click on a file shows it in the diff pane, a click on a branch switches to it, a click on a commit (in Commits or Graph) turns the changed files list into that commit's files, each opening the diff pane with that file's change in the commit and a Back row returning to the working-tree changes, the branch row's buttons fetch, pull and push, a folding Commits section, open at first and read only while open, lists the current branch's commits (Outgoing and Incoming subgroups when it has an upstream, then its history 50 at a time with "Load more"), a folding Stashes section lists the stashes (its header's right-click menu stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, its header's right-click menu opens Herdr's worktree dialog), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"). A right-click on a branch, stash, worktree or commit opens a popup menu of that row's actions (switch, apply, pop, open, show changes, reset and the like, each with a copy of its name, path or SHA; the ones that lose work ask first), and a right-click on a Changes or Staged Changes file row or on the Changes or Staged Changes header opens its stage or unstage menu. With `props().role` of "confirm" the same mod is that confirmation dialog, and with "menu" that popup menu (both live in dialogs.ts; the shared color helpers in view-kit.ts); the file sections (Merge Changes, Staged Changes, Changes) are rows of one virtual list and the Branches, Commits, Stashes, Worktrees and Graph sections are rows of a second one (column-rows.ts builds the rows, the modules in sections/ draw one row from its data alone), and the view's one click and one right-click handler for each list decide from the row's key; a click on a header folds it, and the Branches, Stashes and Worktrees headers open their "New branch…", "Stash changes…" and "New worktree…" on a right-click; the branch name and stash message input rows draw above the second list while open.
+// The focused pane's repository: the current branch, the changed files with a commit box above a draggable divider (its lower panel, whose height is remembered, scrolls the Branches, Commits, Stashes, Worktrees and Graph sections); a click on a file shows it in the diff pane, a click on a branch switches to it, a click on a commit (in Commits or Graph) turns the changed files list into that commit's files, each opening the diff pane with that file's change in the commit and a Back row returning to the working-tree changes, the branch row's buttons fetch, pull and push, a folding Commits section, open at first and read only while open, lists the current branch's commits (Outgoing and Incoming subgroups when it has an upstream, then its history 50 at a time with "Load more"), a folding Stashes section lists the stashes (its header's right-click menu stashes every pending change), a folding Worktrees section lists the repository's worktrees (a click shows or opens a space in one, its header's right-click menu opens Herdr's worktree dialog), and a Graph section, folded at first and read only while open, draws the history with its lanes, ref labels and author, 200 commits at a time ("Load more"). A right-click on a branch, stash, worktree or commit opens a popup menu of that row's actions (switch, apply, pop, open, show changes, reset and the like, each with a copy of its name, path or SHA; the ones that lose work ask first), and a right-click on a Changes or Staged Changes file row or on the Changes or Staged Changes header opens its stage or unstage menu. With `props().role` of "confirm" the same mod is that confirmation dialog, and with "menu" that popup menu (both live in dialogs.ts; the `Colors` type alias in view-kit.ts, with the theme's colors made hex by the look's `themeHexColors`); the file sections (Merge Changes, Staged Changes, Changes) are rows of one virtual list and the Branches, Commits, Stashes, Worktrees and Graph sections are rows of a second one (column-rows.ts builds the rows, the modules in sections/ draw one row from its data alone), and the view's one click and one right-click handler for each list decide from the row's key; a click on a header folds it, and the Branches, Stashes and Worktrees headers open their "New branch…", "Stash changes…" and "New worktree…" on a right-click; the branch name and stash message input rows draw above the second list while open.
 import { View, div, list } from "gpui-kit";
 import type { Context, AsyncContext } from "gpui-kit";
 import { v_flex, h_flex, v_resizable, resizable_panel, InputState, Input, Scrollbar } from "gpui-base";
 import type { FocusHandle } from "gpui";
-import { spaces, panes, focused, exec, run, shared, setShared, watchFolder, theme, props, openOverlay } from "herdr";
+import { runHost, hostExec } from "#adapters/host.ts";
 import {
   arrowDirection,
   diffTarget,
@@ -92,7 +92,8 @@ import {
 } from "./menus.ts";
 import { SPLIT_KEY, lowerPanelSize } from "./split.ts";
 import { emptyMessage, type FileChange } from "./status.ts";
-import { colorsOf, type Colors } from "./view-kit.ts";
+import { themeHexColors } from "@herdr-ade/look";
+import type { Colors } from "./view-kit.ts";
 import { Confirm, Menu } from "./dialogs.ts";
 import { countsChip, figure, headerRow, icon as drawIcon } from "./sections/kit.ts";
 import { branchRow } from "./sections/branches.ts";
@@ -132,9 +133,9 @@ let lastTerminal: { space: string; at: Location } | undefined;
 const WATCH_WINDOW = 200;
 
 const location = (): Location => {
-  const space = spaces().find((s) => s.active),
-    f = focused();
-  const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : undefined;
+  const space = runHost({ verb: "spaces" }).find((s) => s.active),
+    f = runHost({ verb: "focused" });
+  const pane = f?.pane ? runHost({ verb: "panes" }).find((p) => p.pane === f.pane) : undefined;
   const on =
     f?.pane === null
       ? f.terminal?.includes("/")
@@ -163,8 +164,8 @@ const makeBranch = async (
   steps: string[][],
   start: string | undefined,
 ): Promise<string | undefined> => {
-  if (start !== undefined) return createBranchAt(exec, root, on, name, start);
-  await createBranch(exec, root, on, steps);
+  if (start !== undefined) return createBranchAt(hostExec, root, on, name, start);
+  await createBranch(hostExec, root, on, steps);
   return undefined;
 };
 
@@ -292,8 +293,8 @@ class Changes extends View {
       if (!this.stashInput.value().trim()) this.closeStashing(cx);
     });
     // A request already stored belongs to an earlier session; only later ones run.
-    this.handled = nextSeq(shared(CONFIRMED_KEY)) - 1;
-    this.pickHandled = nextSeq(shared(PICKED_KEY)) - 1;
+    this.handled = nextSeq(runHost({ verb: "shared", key: CONFIRMED_KEY })) - 1;
+    this.pickHandled = nextSeq(runHost({ verb: "shared", key: PICKED_KEY })) - 1;
     this.refresh(cx);
     cx.timer.every(10000, (cx) => this.refresh(cx));
   }
@@ -313,7 +314,7 @@ class Changes extends View {
       );
       try {
         while (this.watched === root) {
-          await watchFolder(root);
+          await runHost({ verb: "watchFolder", path: root });
           if (this.watched === root) poke();
         }
       } catch {
@@ -356,7 +357,10 @@ class Changes extends View {
 
   /** The pages of the Graph and of the Commits section a refresh reads; a folded section reads none. */
   private pagesToRead(): [graph: number, commits: number] {
-    return [graphFolded(shared(FOLDED_KEY)) ? 0 : this.graphPages, this.isFolded("commits") ? 0 : this.commitPages];
+    return [
+      graphFolded(runHost({ verb: "shared", key: FOLDED_KEY })) ? 0 : this.graphPages,
+      this.isFolded("commits") ? 0 : this.commitPages,
+    ];
   }
 
   /** Forgets the Commits section's lists and pages, as for another repository. */
@@ -486,7 +490,7 @@ class Changes extends View {
     known: string | undefined,
     cx: AsyncContext,
   ): Promise<void> {
-    const loaded = await loadChanges(exec, cwd, on, () => key() === context, graphPages, commitPages, known);
+    const loaded = await loadChanges(hostExec, cwd, on, () => key() === context, graphPages, commitPages, known);
     this.apply(loaded, on, cx);
     if (loaded.kind === "ok" && key() === context)
       this.applied = { fingerprint: loaded.fingerprint, context, graphPages, commitPages };
@@ -520,33 +524,38 @@ class Changes extends View {
 
   /** Hands the file to the diff pane through the focused space's entry in the shared targets, then opens that pane when none shows; when one already shows, focus stays in the list so the arrow keys keep working. `key` is the row to mark selected. */
   private openDiff(key: string, file: FileToShow, cx: Context): void {
-    const f = focused();
+    const f = runHost({ verb: "focused" });
     if (!f) return;
     this.selected = key;
     this.note = null;
     const targets = nextTargets(
-      renamedKey(shared(TARGETS_KEY), shared(EARLIER_TARGETS_KEY)),
+      renamedKey(runHost({ verb: "shared", key: TARGETS_KEY }), runHost({ verb: "shared", key: EARLIER_TARGETS_KEY })),
       f.space,
       file,
-      spaces().map((s) => s.id),
+      runHost({ verb: "spaces" }).map((s) => s.id),
     );
     const target = targets[f.space]!;
     const tabs =
-      spaces()
+      runHost({ verb: "spaces" })
         .find((s) => s.id === f.space)
         ?.tabs.map((t) => t.id) ?? [];
-    const action = diffTarget({ panes: panes(), focused: { tab: f.tab, pane: f.pane }, tabs });
+    const action = diffTarget({ panes: runHost({ verb: "panes" }), focused: { tab: f.tab, pane: f.pane }, tabs });
     try {
-      setShared(TARGETS_KEY, targets);
+      runHost({ verb: "setShared", key: TARGETS_KEY, value: targets });
       if (action?.kind === "focus") this.handle.focus();
       else if (action?.kind === "split")
-        run("pane.split", {
-          direction: "right",
-          pane: action.pane,
-          mod: "editor-diff",
-          props: paneProps(f.space, target),
+        runHost({
+          verb: "run",
+          name: "pane.split",
+          args: {
+            direction: "right",
+            pane: action.pane,
+            mod: "editor-diff",
+            props: paneProps(f.space, target),
+          },
         });
-      else if (action?.kind === "tab") run("tab.new", { mod: "editor-diff", props: paneProps(f.space, target) });
+      else if (action?.kind === "tab")
+        runHost({ verb: "run", name: "tab.new", args: { mod: "editor-diff", props: paneProps(f.space, target) } });
     } catch (e) {
       this.note = `Cannot open the diff: ${String(e)}`;
     }
@@ -567,20 +576,23 @@ class Changes extends View {
   private commit(cx: Context): void {
     if (!this.ready() || this.context !== key()) return;
     const message = this.message.trim();
-    const plan = this.commitPlanNow(shared(SMART_COMMIT_KEY) === true);
+    const plan = this.commitPlanNow(runHost({ verb: "shared", key: SMART_COMMIT_KEY }) === true);
     if (plan === "nothing") {
       this.note = "No changes to commit";
       cx.notify();
       return;
     }
     if (plan === "ask") {
-      openOverlay({
-        mod: "editor-changes",
-        kind: "dialog",
-        modal: true,
-        width: 420,
-        height: 170,
-        props: commitAllProps({ root: this.root!, on: this.on, message }),
+      runHost({
+        verb: "openOverlay",
+        spec: {
+          mod: "editor-changes",
+          kind: "dialog",
+          modal: true,
+          width: 420,
+          height: 170,
+          props: commitAllProps({ root: this.root!, on: this.on, message }),
+        },
       });
       return;
     }
@@ -605,7 +617,7 @@ class Changes extends View {
 
   /** Commits a confirmed "Stage all and commit"; Always first stores the choice, so later commits stage all without asking. The lists may have changed since the dialog opened, so it decides again from them. */
   private commitAll({ message, remember }: CommitAll, cx: Context): void {
-    if (remember) setShared(SMART_COMMIT_KEY, true);
+    if (remember) runHost({ verb: "setShared", key: SMART_COMMIT_KEY, value: true });
     const plan = this.commitPlanNow(true);
     if (plan === "nothing") {
       this.note = "No changes to commit";
@@ -625,8 +637,8 @@ class Changes extends View {
     this.note = null;
     cx.spawn(async (cx) => {
       try {
-        if (plan === undefined) await commitChanges(exec, root, on, message);
-        else await stageAllAndCommit(exec, root, on, message, plan);
+        if (plan === undefined) await commitChanges(hostExec, root, on, message);
+        else await stageAllAndCommit(hostExec, root, on, message, plan);
         if (key() === context) {
           this.message = "";
           this.input.set_value("");
@@ -655,7 +667,7 @@ class Changes extends View {
     this.note = null;
     cx.spawn(async (cx) => {
       try {
-        const blocked = await switchBranch(exec, root, on, branch, branches);
+        const blocked = await switchBranch(hostExec, root, on, branch, branches);
         if (blocked !== undefined && key() === context) this.note = blocked;
       } catch (e) {
         if (key() === context) this.note = `Switch failed: ${String(e)}`;
@@ -671,38 +683,48 @@ class Changes extends View {
   /** Asks before deleting a local branch that is not the current one. */
   private askDelete(branch: Branch): void {
     if (this.root === null || !this.idle() || branch.remote !== undefined || branch.current) return;
-    openOverlay({
-      mod: "editor-changes",
-      kind: "dialog",
-      modal: true,
-      width: 420,
-      height: 170,
-      props: deleteProps({ root: this.root, on: this.on, name: branch.name }),
+    runHost({
+      verb: "openOverlay",
+      spec: {
+        mod: "editor-changes",
+        kind: "dialog",
+        modal: true,
+        width: 420,
+        height: 170,
+        props: deleteProps({ root: this.root, on: this.on, name: branch.name }),
+      },
     });
   }
 
   /** Opens the popup menu of a row at the pointer; it runs nothing itself, its pick comes back through the shared key. */
   private openMenu(target: MenuTarget, items: MenuItem[]): void {
     if (this.root === null || !this.idle()) return;
-    openOverlay({
-      mod: "editor-changes",
-      kind: "popup",
-      width: 220,
-      height: menuHeight(items.length),
-      props: menuProps({ root: this.root, on: this.on, target, items }),
+    runHost({
+      verb: "openOverlay",
+      spec: {
+        mod: "editor-changes",
+        kind: "popup",
+        width: 220,
+        height: menuHeight(items.length),
+        props: menuProps({ root: this.root, on: this.on, target, items }),
+      },
     });
   }
 
   /** Shows the space that has the worktree's folder, else opens one there. */
   private openWorktree(w: Worktree, cx: Context): void {
     this.note = null;
-    const action = worktreeAction(spaces(), w.path, this.on);
+    const action = worktreeAction(runHost({ verb: "spaces" }), w.path, this.on);
     try {
-      if (action.kind === "select") run("space.select", { id: action.id });
+      if (action.kind === "select") runHost({ verb: "run", name: "space.select", args: { id: action.id } });
       else
-        run("space.new", {
-          folder: action.folder,
-          ...(action.machine === undefined ? {} : { machine: action.machine }),
+        runHost({
+          verb: "run",
+          name: "space.new",
+          args: {
+            folder: action.folder,
+            ...(action.machine === undefined ? {} : { machine: action.machine }),
+          },
         });
     } catch (e) {
       this.note = `Cannot open the worktree: ${String(e)}`;
@@ -712,7 +734,7 @@ class Changes extends View {
 
   /** Opens Herdr's own dialog that creates a worktree for the focused space. */
   private addWorktree(cx: Context): void {
-    const space = focused()?.space;
+    const space = runHost({ verb: "focused" })?.space;
     if (space === undefined) {
       this.note = "Select a space first";
       cx.notify();
@@ -720,7 +742,10 @@ class Changes extends View {
     }
     this.note = null;
     try {
-      openOverlay({ mod: "worktree", kind: "dialog", width: 440, height: 260, props: { space, action: "new" } });
+      runHost({
+        verb: "openOverlay",
+        spec: { mod: "worktree", kind: "dialog", width: 440, height: 260, props: { space, action: "new" } },
+      });
     } catch (e) {
       this.note = `Cannot open the worktree dialog: ${String(e)}`;
     }
@@ -730,18 +755,21 @@ class Changes extends View {
   /** Asks before removing a linked worktree that is not the one shown and not locked. */
   private askRemove(w: Worktree): void {
     if (this.root === null || !this.idle() || !removable(w)) return;
-    openOverlay({
-      mod: "editor-changes",
-      kind: "dialog",
-      modal: true,
-      width: 420,
-      height: 170,
-      props: removeWorktreeProps({
-        root: this.root,
-        on: this.on,
-        path: w.path,
-        ...(w.branch === undefined ? {} : { branch: w.branch }),
-      }),
+    runHost({
+      verb: "openOverlay",
+      spec: {
+        mod: "editor-changes",
+        kind: "dialog",
+        modal: true,
+        width: 420,
+        height: 170,
+        props: removeWorktreeProps({
+          root: this.root,
+          on: this.on,
+          path: w.path,
+          ...(w.branch === undefined ? {} : { branch: w.branch }),
+        }),
+      },
     });
   }
 
@@ -755,18 +783,21 @@ class Changes extends View {
     this.note = null;
     cx.spawn(async (cx) => {
       try {
-        await restoreIndexed(exec, root, on, kind, stash);
+        await restoreIndexed(hostExec, root, on, kind, stash);
       } catch (e) {
         if (key() === context) {
           const failure = restoreFailure(kind, { root, on, ...stash }, e);
           if (failure.kind === "dialog")
-            openOverlay({
-              mod: "editor-changes",
-              kind: "dialog",
-              modal: true,
-              width: 420,
-              height: 170,
-              props: failure.props,
+            runHost({
+              verb: "openOverlay",
+              spec: {
+                mod: "editor-changes",
+                kind: "dialog",
+                modal: true,
+                width: 420,
+                height: 170,
+                props: failure.props,
+              },
             });
           else this.note = failure.text;
         }
@@ -789,13 +820,16 @@ class Changes extends View {
     this.note = null;
     cx.spawn(async (cx) => {
       try {
-        openOverlay({
-          mod: "editor-changes",
-          kind: "dialog",
-          modal: true,
-          width: 420,
-          height: 170,
-          props: await dropDialog(exec, root, on, stash),
+        runHost({
+          verb: "openOverlay",
+          spec: {
+            mod: "editor-changes",
+            kind: "dialog",
+            modal: true,
+            width: 420,
+            height: 170,
+            props: await dropDialog(hostExec, root, on, stash),
+          },
         });
       } catch (e) {
         if (key() === context) this.note = `Cannot drop the stash: ${String(e)}`;
@@ -817,7 +851,7 @@ class Changes extends View {
     }
     this.stashing = true;
     this.note = null;
-    if (isFolded(shared(FOLDED_KEY), "stashes")) this.toggle("stashes", cx);
+    if (isFolded(runHost({ verb: "shared", key: FOLDED_KEY }), "stashes")) this.toggle("stashes", cx);
     this.stashInput.focus();
     cx.notify();
   }
@@ -847,7 +881,7 @@ class Changes extends View {
     this.note = null;
     cx.spawn(async (cx) => {
       try {
-        await stashChanges(exec, root, on, message);
+        await stashChanges(hostExec, root, on, message);
         if (key() === context) this.leaveStashing();
       } catch (e) {
         if (key() === context) this.note = `Cannot stash the changes: ${String(e)}`;
@@ -872,9 +906,12 @@ class Changes extends View {
     this.note = null;
     cx.spawn(async (cx) => {
       try {
-        const publish = await syncBranch(exec, kind, root, on, branch);
+        const publish = await syncBranch(hostExec, kind, root, on, branch);
         if (publish !== undefined)
-          openOverlay({ mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: publish });
+          runHost({
+            verb: "openOverlay",
+            spec: { mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: publish },
+          });
       } catch (e) {
         if (key() === context) this.note = `${SYNC_BUTTONS.find((b) => b.kind === kind)!.label} failed: ${String(e)}`;
       } finally {
@@ -889,7 +926,7 @@ class Changes extends View {
 
   /** Runs each confirmed request once, for this view's repository only; a request that arrives while a command runs waits for the next render. */
   private takeRequest(cx: Context): void {
-    const request = pendingRequest(shared(CONFIRMED_KEY), this.handled);
+    const request = pendingRequest(runHost({ verb: "shared", key: CONFIRMED_KEY }), this.handled);
     if (request === undefined) return;
     const { root, on } = request.action;
     if (root !== this.root || on !== this.on) {
@@ -913,9 +950,12 @@ class Changes extends View {
     this.note = null;
     cx.spawn(async (cx) => {
       try {
-        const again = await runRequest(exec, action, current);
+        const again = await runRequest(hostExec, action, current);
         if (again !== undefined)
-          openOverlay({ mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: again });
+          runHost({
+            verb: "openOverlay",
+            spec: { mod: "editor-changes", kind: "dialog", modal: true, width: 420, height: 170, props: again },
+          });
       } catch (e) {
         if (key() === context) this.note = noteOf(FAILED[action.kind], e);
       } finally {
@@ -928,7 +968,7 @@ class Changes extends View {
 
   /** Dispatches each menu pick once, for this view's repository only, to the handler a click or a dialog already uses; a pick that arrives while a command runs waits for the next render. */
   private takePick(cx: Context): void {
-    const picked = pendingPick(shared(PICKED_KEY), this.pickHandled);
+    const picked = pendingPick(runHost({ verb: "shared", key: PICKED_KEY }), this.pickHandled);
     if (picked === undefined) return;
     const { root, on } = picked.pick;
     if (root !== this.root || on !== this.on) {
@@ -957,7 +997,7 @@ class Changes extends View {
     this.selected = null;
     this.note = null;
     cx.spawn(async (cx) => {
-      const result = await readCommitFiles(exec, root, on, sha);
+      const result = await readCommitFiles(hostExec, root, on, sha);
       if (key() === context && this.commitRead === read) {
         this.commitMode =
           result.kind === "failed"
@@ -1008,7 +1048,7 @@ class Changes extends View {
     this.note = null;
     cx.spawn(async (cx) => {
       try {
-        const blocked = await checkoutCommit(exec, root, on, sha);
+        const blocked = await checkoutCommit(hostExec, root, on, sha);
         if (blocked !== undefined && key() === context) this.note = blocked;
       } catch (e) {
         if (key() === context) this.note = `Check out failed: ${String(e)}`;
@@ -1031,7 +1071,7 @@ class Changes extends View {
     this.note = null;
     cx.spawn(async (cx) => {
       try {
-        const note = await applyCommit(exec, root, on, kind, sha);
+        const note = await applyCommit(hostExec, root, on, kind, sha);
         if (note !== undefined && key() === context) this.note = note;
       } catch (e) {
         if (key() === context) this.note = `${APPLY_REFUSAL[kind]}: ${String(e)}`;
@@ -1054,7 +1094,7 @@ class Changes extends View {
     this.note = null;
     cx.spawn(async (cx) => {
       try {
-        const blocked = await branchAtBlock(exec, root, on, sha);
+        const blocked = await branchAtBlock(hostExec, root, on, sha);
         if (key() === context) {
           if (blocked === undefined) this.openNaming(cx, sha);
           else this.refuseBranchHere(sha, blocked);
@@ -1110,9 +1150,9 @@ class Changes extends View {
   ): Record<string, () => void> | undefined {
     if (!this.filesOf(section).some((f) => f.path === path)) return undefined;
     if (section === "changes")
-      return { stage: () => this.change("stage", (root, on) => stageFiles(exec, root, on, [path]), cx) };
+      return { stage: () => this.change("stage", (root, on) => stageFiles(hostExec, root, on, [path]), cx) };
     if (section === "staged")
-      return { unstage: () => this.change("unstage", (root, on) => unstageFiles(exec, root, on, [path]), cx) };
+      return { unstage: () => this.change("unstage", (root, on) => unstageFiles(hostExec, root, on, [path]), cx) };
     return undefined;
   }
 
@@ -1160,7 +1200,7 @@ class Changes extends View {
     this.note = null;
     cx.spawn(async (cx) => {
       try {
-        const note = await mergeBranch(exec, root, on, branch.name);
+        const note = await mergeBranch(hostExec, root, on, branch.name);
         if (note !== undefined && key() === context) this.note = note;
       } catch (e) {
         if (key() === context) this.note = `Cannot merge: ${String(e)}`;
@@ -1191,7 +1231,7 @@ class Changes extends View {
     this.note = null;
     cx.spawn(async (cx) => {
       try {
-        const reason = await renameBranch(exec, root, on, old, name);
+        const reason = await renameBranch(hostExec, root, on, old, name);
         if (key() === context) this.endNaming(reason);
       } catch (e) {
         if (key() === context) this.note = `Cannot rename the branch: ${String(e)}`;
@@ -1232,7 +1272,7 @@ class Changes extends View {
     this.note = null;
     this.startAt = start;
     this.renaming = undefined;
-    if (isFolded(shared(FOLDED_KEY), "branches")) this.toggle("branches", cx);
+    if (isFolded(runHost({ verb: "shared", key: FOLDED_KEY }), "branches")) this.toggle("branches", cx);
     this.nameInput.focus();
     cx.notify();
   }
@@ -1301,7 +1341,14 @@ class Changes extends View {
 
   private toggle(id: string, cx: Context): void {
     try {
-      setShared(FOLDED_KEY, id === "graph" ? toggleGraph(shared(FOLDED_KEY)) : toggleFolded(shared(FOLDED_KEY), id));
+      runHost({
+        verb: "setShared",
+        key: FOLDED_KEY,
+        value:
+          id === "graph"
+            ? toggleGraph(runHost({ verb: "shared", key: FOLDED_KEY }))
+            : toggleFolded(runHost({ verb: "shared", key: FOLDED_KEY }), id),
+      });
     } catch (e) {
       this.note = `Cannot keep the folded state: ${String(e)}`;
     }
@@ -1310,18 +1357,20 @@ class Changes extends View {
   }
 
   private isFolded(id: string): boolean {
-    return id === "graph" ? graphFolded(shared(FOLDED_KEY)) : isFolded(shared(FOLDED_KEY), id);
+    return id === "graph"
+      ? graphFolded(runHost({ verb: "shared", key: FOLDED_KEY }))
+      : isFolded(runHost({ verb: "shared", key: FOLDED_KEY }), id);
   }
 
   /** The Changes header's "+": stages by the plan for the list as shown now, which also covers files past the list's limit. */
   private stageEverything(cx: Context): void {
     const plan = stageAllPlan({ changes: this.changes, conflicted: this.conflicted, limited: this.limited });
-    if (plan.kind === "everything") this.change("stage", (root, on) => stageAll(exec, root, on), cx);
+    if (plan.kind === "everything") this.change("stage", (root, on) => stageAll(hostExec, root, on), cx);
     else if (plan.paths.length > 0)
       this.change(
         "stage",
         async (root, on) => {
-          await stageFiles(exec, root, on, plan.paths);
+          await stageFiles(hostExec, root, on, plan.paths);
           return plan.note;
         },
         cx,
@@ -1356,7 +1405,7 @@ class Changes extends View {
   /** Unstages every file listed as staged when the button is clicked. */
   private unstageEverything(cx: Context): void {
     const paths = this.staged.map((f) => f.path);
-    this.change("unstage", (root, on) => unstageFiles(exec, root, on, paths), cx);
+    this.change("unstage", (root, on) => unstageFiles(hostExec, root, on, paths), cx);
   }
 
   /** The label of the name row: the commit the branch starts at, none for a branch from HEAD. */
@@ -1635,12 +1684,12 @@ class Changes extends View {
           .size_full()
           .on_resize((sizes) => {
             const lower = sizes[1];
-            if (lower !== undefined) setShared(SPLIT_KEY, lower);
+            if (lower !== undefined) runHost({ verb: "setShared", key: SPLIT_KEY, value: lower });
           })
           .child(resizable_panel().size_range(160).child(upper))
           .child(
             resizable_panel()
-              .size(lowerPanelSize(shared(SPLIT_KEY), this.viewHeight))
+              .size(lowerPanelSize(runHost({ verb: "shared", key: SPLIT_KEY }), this.viewHeight))
               .size_range(100)
               .child(this.sections(t)),
           ),
@@ -1783,7 +1832,7 @@ class Changes extends View {
       return;
     this.change(
       toggle.kind,
-      (root, on) => (toggle.kind === "stage" ? stageFiles : unstageFiles)(exec, root, on, [toggle.path]),
+      (root, on) => (toggle.kind === "stage" ? stageFiles : unstageFiles)(hostExec, root, on, [toggle.path]),
       cx,
     );
     cx.stop_propagation();
@@ -1822,7 +1871,7 @@ class Changes extends View {
     if (key() !== this.context) this.refresh(cx);
     this.takeRequest(cx);
     this.takePick(cx);
-    const t = colorsOf(theme());
+    const t = themeHexColors(runHost({ verb: "theme" }));
     return v_flex()
       .id("changes")
       .size_full()
@@ -1847,7 +1896,7 @@ export default class Router extends View {
   private role!: View;
 
   override init(p: unknown, cx: AsyncContext): void {
-    const given = props() ?? p;
+    const given = runHost({ verb: "props" }) ?? p;
     this.role = given?.role === "confirm" ? new Confirm() : given?.role === "menu" ? new Menu() : new Changes();
     this.role.init?.(given, cx);
   }
