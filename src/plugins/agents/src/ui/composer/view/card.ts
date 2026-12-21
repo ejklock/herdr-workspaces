@@ -13,11 +13,11 @@ import { ENTER, SHELL_DRAFT_THEME_KEY, type Palette } from "@herdr-ade/look";
 import { sizeLabel, type Attachment } from "#ui/composer/attachments.ts";
 import type { MenuKey, MenuRow, MenuView } from "#ui/composer/menu.ts";
 import type { HistoryKey } from "#ui/composer/input-history.ts";
-import type { ListKey } from "./subagent-keys.ts";
+import type { ListKey } from "#chat-view/subagent-keys.ts";
 import type { Card, HeldNotice, SendMode } from "#ui/composer/store.ts";
 import type { ColumnWidth } from "#kernel/options.ts";
 import { promptLine } from "#ui/composer/prompt-line.ts";
-import type { Status } from "./state.ts";
+import type { Status } from "#chat-view/state.ts";
 
 /**
  * The key context the field's wrapper takes while the completion menu is open. The menu's keys are bound to it, so

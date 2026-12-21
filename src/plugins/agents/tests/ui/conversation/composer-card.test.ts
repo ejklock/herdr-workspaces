@@ -47,6 +47,7 @@ import {
   worksCount,
   type Chat,
 } from "./card-driver.ts";
+import { longTranscript } from "./long-transcript.ts";
 import { transcriptWithSubAgent } from "./sub-agent-transcript.ts";
 
 afterEach(resetBench);
@@ -580,5 +581,37 @@ describe("Esc interrupt while a stop waits and text is typed", () => {
     listTerminals([chat.terminal], "working");
     await drawnUntil(chat.view, chat.cx, () => escHint(chat));
     assert.equal(escHint(chat), true);
+  });
+});
+
+describe("Esc interrupt after the highlighted sub-agent left the list", () => {
+  /**
+   * A working agent with its sub-agent highlighted, whose conversation is then read again without that sub-agent: the
+   * terminal leaves the app's list and comes back, so the session follows the transcript anew.
+   */
+  async function highlightGone(): Promise<Chat> {
+    const chat = await highlighted();
+    assert.equal(entryHighlighted(chat), "Show reviewer: review the parser");
+    assert.equal(escHint(chat), false);
+    listTerminals([]);
+    transcript.lines = longTranscript(2);
+    await drawnFor(chat.view, chat.cx, 5);
+    listTerminals([chat.terminal], "working");
+    await drawnUntil(chat.view, chat.cx, () => !says(drawn(chat.view, chat.cx), "review the parser"));
+    await quiet(chat);
+    return chat;
+  }
+
+  it("draws Esc interrupt for the working agent", async () => {
+    const chat = await highlightGone();
+    assert.equal(escHint(chat), true);
+  });
+
+  it("interrupts on Esc instead of clearing a highlight nothing shows", async () => {
+    const chat = await highlightGone();
+    escape(chat);
+    await drawnUntil(chat.view, chat.cx, () => interrupts().length > 0);
+    await quiet(chat);
+    assert.deepEqual(interrupts(), [["interrupt", chat.terminal]]);
   });
 });

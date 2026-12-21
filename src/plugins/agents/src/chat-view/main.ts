@@ -47,7 +47,6 @@ import {
 } from "#adapters/composer.ts";
 import { conversationAdapters, linkSession, loopReports, sessionSource } from "#adapters/session.ts";
 import {
-  browseOf,
   initialComposer,
   type ComposerModel,
   type ComposerMsg,
@@ -70,14 +69,13 @@ import {
   LIST_PANE_CONTEXT,
   MENU_BINDINGS,
   sendOtherBinding,
-} from "./card.ts";
-import { historyKeysLive, historyOf, type HistoryKey } from "#ui/composer/input-history.ts";
-import { initialMenu, menuEmail, menuView, type MenuKey, type MenuModel } from "#ui/composer/menu.ts";
+} from "#ui/composer/view/card.ts";
+import { historyOf, type HistoryKey } from "#ui/composer/input-history.ts";
+import type { MenuKey } from "#ui/composer/menu.ts";
 import {
   fieldPlaceholder,
   SharedComposer,
   type Button,
-  type Card,
   type Composer,
   type QueuedRow,
   type SendMode,
@@ -109,20 +107,12 @@ import { ConversationRows, Disclosure } from "./rows.ts";
 import { ScrollFollow } from "./scroll.ts";
 import { ChatSession, type SessionState } from "./session.ts";
 import { shownTerminalOf } from "./shown.ts";
-import { listKeysLive, MAIN_ENTRY, runningLabel, type ListKey } from "./subagent-keys.ts";
-import {
-  cardElapsed,
-  conversationEndSpacer,
-  doneSeenAt,
-  ESC_HINT,
-  pillShape,
-  pillView,
-  type PillView,
-} from "./running-pill.ts";
+import { MAIN_ENTRY, type ListKey } from "./subagent-keys.ts";
+import { cardElapsed, conversationEndSpacer, doneSeenAt, pillShape, pillView, type PillView } from "./running-pill.ts";
 import { ClockSlots } from "./clock-slots.ts";
 import { makeClockText, type ClockEntity } from "./clock-view.ts";
 import { escInterrupts, type EscapeNow } from "#ui/composer/escape-key.ts";
-import { highlightedIn } from "#ui/composer/list-update.ts";
+import { cardInputs, escapeNow } from "#ui/composer/card-inputs.ts";
 import { drawPill } from "./draw-pill.ts";
 import { drawRequestCard } from "./draw-request.ts";
 import {
@@ -354,8 +344,6 @@ class ChatScreen {
   private anchor: number | undefined;
   /** The composer's text field, which the root program fills, remakes and gives the keyboard through commands; undefined for the hidden copy. */
   private fieldHandle: ComposerFieldHandle | undefined;
-  /** Whether the card's Send is switched off from a press the store has not reported on yet; lent at each draw. */
-  private pressed = false;
   /** How the key held with Enter is written: `⌘` on macOS, `Ctrl+` elsewhere, as the window's platform says. */
   private modifier = CTRL;
   /** The name of the program in the terminal the chat shows, as the last frame saw it. */
@@ -370,8 +358,6 @@ class ChatScreen {
   private polling: LookTask | undefined;
   /** The time the completion menu's lists are told fresh by; undefined for the hidden copy. */
   private clock: Clock | undefined;
-  /** What the slash and the at sign complete, as the last draw showed it: what a key or the card's drawing reads at event time. */
-  private drawnMenu: MenuModel = initialMenu;
   /** The focus handle of the field's wrapper, which carries the menu's key context. */
   private menuFocus: FocusHandle | undefined;
   /** The keyboard's place in a sub-agent's view in place of the pane, which draws no field to hold it. */
@@ -1108,7 +1094,6 @@ class ChatScreen {
    */
   draw(view: SessionState, composerModel: ComposerModel, send: (msg: ComposerMsg) => void): Element {
     this.sendComposer = send;
-    this.pressed = composerModel.pressed;
     this.options = layoutOptions();
     const palette = new Palette(theme());
     this.readBranch();
@@ -1120,7 +1105,6 @@ class ChatScreen {
       agentPrograms: this.agentPrograms,
     });
     const shown = shownTerminalOf({ terminal: this.terminal, terminals: live, local: localHere });
-    this.drawnMenu = composerModel.menu;
     this.drawnComposer = composerModel;
     this.cardTerminal = shown?.terminal;
     this.cardAgent =
@@ -1458,14 +1442,15 @@ class ChatScreen {
   private pressEscape(): void {
     const terminal = this.targetTerminal();
     const status = terminal === undefined ? undefined : statusOfTerminal(terminal, statusLists());
-    const { menuOpen, subAgentShown, pinned, stopping, entries } = this.escapeSaw(status);
+    const { menuOpen, subAgentShown, pinned, stopping } = this.escapeSaw(status);
     this.sendComposer?.({
       type: "escape",
       at: this.clock?.now() ?? 0,
       terminal,
       status,
       menuOpen,
-      entries,
+      // Read for the press itself: a highlight the program holds may be newer than the one the last draw showed.
+      entries: this.listEntryKeys(),
       subAgentShown,
       pinned,
       stopping,
@@ -1475,24 +1460,27 @@ class ChatScreen {
   /**
    * What the chat holds for an Esc now, with the agent's status: the menu and the highlight as the last draw showed them
    * (a highlight counts while the list still holds its entry), and what only the screen knows of a sub-agent's view and of
-   * a stop that waits, whatever the card's button shows. It tells the card's "Esc interrupt" and the pill, and is what an
-   * Esc carries to the program besides, with the list's entries.
+   * a stop that waits, whatever the card's button shows. It tells the pill and what an Esc carries to the program. The
+   * list's entries are read, a walk through the transcript, only while a highlight waits to be checked against them.
    *
    * @param {Status | undefined} status - The agent's status; undefined when it reports none.
-   * @returns {EscapeNow & { entries: string[] }} What the next Esc would find, and the list's entries it was read against.
+   * @returns {EscapeNow} What the next Esc would find.
    */
-  private escapeSaw(status: Status | undefined): EscapeNow & { entries: string[] } {
+  private escapeSaw(status: Status | undefined): EscapeNow {
     const terminal = this.targetTerminal();
-    const entries = this.listEntryKeys();
-    return {
-      menuOpen: menuView(this.drawnMenu).kind !== "closed",
-      highlighted: highlightedIn(this.drawnComposer, entries) !== undefined,
-      subAgentShown: this.chosen !== undefined || this.pinned !== undefined,
-      pinned: this.pinned !== undefined,
-      stopping: terminal !== undefined && this.composer?.card(terminal, status).stopWaits === true,
-      status,
+    const entries = this.drawnComposer.highlighted === undefined ? [] : this.listEntryKeys();
+    return escapeNow({
+      composer: this.drawnComposer,
       entries,
-    };
+      status,
+      stopping: terminal !== undefined && this.composer?.card(terminal, status).stopWaits === true,
+      ...this.shownSubAgent(),
+    });
+  }
+
+  /** Whether the chat shows a sub-agent's conversation instead of the main agent's, and whether a pane shows it alone. */
+  private shownSubAgent(): { subAgentShown: boolean; pinned: boolean } {
+    return { subAgentShown: this.chosen !== undefined || this.pinned !== undefined, pinned: this.pinned !== undefined };
   }
 
   /** Opens the sub-agent shown in a pane beside this one, which shows it alone. */
@@ -1719,31 +1707,28 @@ class ChatScreen {
     return this.composer.card(terminal, statusOfTerminal(terminal, statusLists())).queued;
   }
 
-  /** The card as drawn: its Send is off from a press until the store reports on it, whatever the store says yet. */
-  private cardShown(card: Card): Card {
-    return this.pressed ? { ...card, enabled: false } : card;
-  }
-
   /** The input card under the conversation; nothing until the chat knows which terminal it shows. */
   private inputCard(
     view: Extract<SessionState, { kind: "conversation" }>,
     palette: Palette,
     width: ColumnWidth,
   ): Element[] {
-    const { field, composer, menuFocus, drawnMenu } = this;
+    const { field, composer, menuFocus } = this;
     const terminal = this.targetTerminal();
     if (field === undefined || composer === undefined || menuFocus === undefined || terminal === undefined) return [];
     const asked = this.requestCard(terminal, palette, width);
     if (asked !== undefined) return [asked];
     const status = statusOfTerminal(terminal, statusLists());
-    const menu = menuView(drawnMenu);
-    const menuOpen = menu.kind !== "closed";
-    const listKeys = listKeysLive({
+    const { card, menu, email, listKeys, historyKeys, running, escHint } = cardInputs({
+      composer: this.drawnComposer,
+      terminal,
       fieldText: field.value(),
-      menuOpen,
-      entries: listedSubAgents(view.turns).length + 1,
+      entries: [MAIN_ENTRY, ...listedSubAgents(view.turns).map((agent) => agent.callId)],
+      card: composer.card(terminal, status),
+      status,
+      running: this.runningSubAgents(),
+      ...this.shownSubAgent(),
     });
-    const card = this.cardShown(composer.card(terminal, status));
     return [
       drawCard({
         palette,
@@ -1754,7 +1739,7 @@ class ChatScreen {
         permissionLabel: view.permissionLabel,
         branch: this.branch,
         folder: this.session?.folder(),
-        email: menuEmail(drawnMenu, terminal),
+        email,
         mono: String(settings()["font_family"] ?? ""),
         press: () => this.pressCard(card.button),
         sendAnyway: () => this.sendAnyway(card.button),
@@ -1769,16 +1754,11 @@ class ChatScreen {
         menuKey: (key) => this.pressMenuKey(key),
         listKeys,
         listKey: (key) => this.pressFieldListKey(key),
-        historyKeys: historyKeysLive({
-          menuOpen,
-          listKeys,
-          text: field.value(),
-          browse: browseOf(this.drawnComposer, terminal),
-        }),
+        historyKeys,
         historyKey: (key) => this.pressArrow(key),
-        running: runningLabel(this.runningSubAgents()),
+        running,
         elapsed: status === "working" ? this.turnElapsed(view.turns.at(-1)?.startedAt ?? null) : undefined,
-        escHint: escInterrupts(this.escapeSaw(status)) ? ESC_HINT : undefined,
+        escHint,
         pickRow: (index) => this.pickRow(index),
       }),
     ];
