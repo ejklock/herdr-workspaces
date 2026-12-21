@@ -25,6 +25,8 @@ A background sub-agent that ended through its hand-back stays "Working" in the c
 
 - 2026-12-21 (session, cheap, from the S1 capture) a line counts as an end notice only when Claude Code wrote it as one (its `origin.kind` is `task-notification`), so a person's message that is only a pasted notice ends nothing (A3 read literally). A sub-agent resumed through `SendMessage` is live again from that call until its next notice: its card shows running and it rejoins the list, as in Claude Code's own list. S2 runs at once, on top of S1, so the main branch never holds S1's failing tests alone; issue 0058's move follows it. Not taken: matching the notice text alone; leaving a resumed sub-agent shown done.
 
+- 2026-12-21 (session, cheap, from the S2 review) a notice whose `<tool-use-id>` names neither a sub-agent's call nor a recorded resume still ends the sub-agent its `<task-id>` names, matched by the agent id recorded at launch: the task id is the notified task's own, and a background shell task's id matches no agent, so a resume the parser does not record cannot leave a card running. The older test that swapped only the call id is rewritten to swap both ids, so it still means a notice for another sub-agent. Not taken: ending nothing when the named call is unknown.
+
 ### Acceptance
 
 - A1: A background sub-agent that ended through its hand-back leaves the list and the running count; its card in the transcript shows done, with its tool uses and time.
