@@ -1,0 +1,94 @@
+// The spaces list as a program for the shared loop: its start, its update, its view and what it subscribes to. The host's
+// values reach it through the reads it is given; nothing here calls Herdr.
+
+import { reading, type Program, type Sub } from "@herdr-ade/view-program";
+import { initModel } from "#ui/spaces/init.ts";
+import type { Command, LiveFacts, Model, Msg, Seed } from "#ui/spaces/model.ts";
+import type { Reads } from "#ui/spaces/reads.ts";
+import { update } from "#ui/spaces/update.ts";
+import { spacesView } from "#ui/spaces/view/spaces.ts";
+
+/** How often the list looks at the host's values that change with no redraw, in milliseconds. */
+const LIVE_MS = 250;
+
+/** How often the list asks for the machine list, in milliseconds. */
+const MACHINES_MS = 15000;
+
+/** The seq of a folder request: a request that is no object with a numeric seq counts as none. */
+function requestSeq(request: unknown): number {
+  if (typeof request !== "object" || request === null || !("seq" in request)) return 0;
+  return typeof request.seq === "number" ? request.seq : 0;
+}
+
+/** What the host holds at the start, and the folds an earlier run saved. */
+function seedOf(reads: Reads): Seed {
+  return {
+    theme: reads.theme(),
+    narrow: reads.narrow(),
+    spaces: reads.spaces(),
+    panes: reads.panes(),
+    terminals: reads.terminals(),
+    layouts: reads.layouts(),
+    active: reads.active(),
+    home: reads.home(),
+    sharedColors: reads.sharedColors(),
+    focusFlag: reads.focusFlag(),
+    // A request left in shared state by an earlier run is not this list's to open.
+    handledFolderSeq: requestSeq(reads.folderRequest()),
+    foldedMachines: reads.folds("machines.folded"),
+    foldedGroups: reads.folds("groups.folded"),
+  };
+}
+
+/** The host's values the timer looks at. */
+function liveOf(reads: Reads): LiveFacts {
+  return {
+    spaces: reads.spaces(),
+    panes: reads.panes(),
+    layouts: reads.layouts(),
+    windowActive: reads.windowActive(),
+    active: reads.active(),
+    focusFlag: reads.focusFlag(),
+  };
+}
+
+/** The subscriptions of the list, which do not depend on its model. */
+function subscriptionsOf(reads: Reads): readonly Sub<Msg>[] {
+  return [
+    reading("theme", reads.theme, (theme): Msg => ({ type: "themeRead", theme })),
+    reading("narrow", reads.narrow, (narrow): Msg => ({ type: "narrowRead", narrow })),
+    reading("spaces", reads.spaces, (spaces): Msg => ({ type: "spacesRead", spaces })),
+    reading("panes", reads.panes, (panes): Msg => ({ type: "panesRead", panes })),
+    reading("terminals", reads.terminals, (terminals): Msg => ({ type: "terminalsRead", terminals })),
+    reading("layouts", reads.layouts, (layouts): Msg => ({ type: "layoutsRead", layouts })),
+    reading("active", reads.active, (active): Msg => ({ type: "activeRead", active })),
+    reading("home", reads.home, (home): Msg => ({ type: "homeRead", home })),
+    reading("colors", reads.sharedColors, (colors): Msg => ({ type: "colorsRead", colors })),
+    reading("focus-flag", reads.focusFlag, (flag): Msg => ({ type: "focusFlagRead", flag })),
+    reading("folder-request", reads.folderRequest, (request): Msg => ({ type: "folderRequestRead", request })),
+    reading("store", reads.store, ({ store, read }): Msg => ({ type: "storeFollowed", store, read })),
+    {
+      key: "live",
+      kind: "tick",
+      ms: LIVE_MS,
+      toMsg: (): Msg => ({ type: "tick", now: reads.now(), live: liveOf(reads) }),
+    },
+    { key: "machines", kind: "tick", ms: MACHINES_MS, toMsg: (): Msg => ({ type: "machinesRefreshAsked" }) },
+  ];
+}
+
+/**
+ * The spaces list as a program.
+ *
+ * @param {Reads} reads - The host's values it reads.
+ * @returns {Program<Model, Msg, Command>} The program the mod's entry mounts.
+ */
+export function spacesProgram(reads: Reads): Program<Model, Msg, Command> {
+  const subscriptions = subscriptionsOf(reads);
+  return {
+    init: () => initModel(seedOf(reads)),
+    update,
+    view: (model, ctx) => spacesView(model, ctx.dispatch),
+    subscriptions: () => subscriptions,
+  };
+}

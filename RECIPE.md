@@ -41,7 +41,7 @@ One mod folder, built from `src/plugins/workspaces/` and installed as `mods/work
 | role | file | used by | derived from |
 |---|---|---|---|
 | `chrome` | `chrome.js` | `brand` block; `sidebar-header` block with `header: true`; `sidebar-footer` block with `footer: true` | `workspace-chrome` |
-| `spaces` | `spaces.js` | `spaces` block | `spaces` |
+| `spaces` | `ui/spaces/` (role file `roles/spaces.ts`) | `spaces` block | `spaces` |
 | `agents` | `agents.js` | `agents` block; the sort popup (`sortMenu: true`) | `agents` |
 | `status` | `status.js` | `status` block | `workspace-status` |
 | `menu` | `menu.js` | popup, `tab` is `space`, `workspace-move`, `group-move`, `group`, `pane`, `tab` or global | `menu` |

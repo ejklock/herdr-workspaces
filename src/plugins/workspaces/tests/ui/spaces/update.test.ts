@@ -1,0 +1,745 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { initModel } from "#ui/spaces/init.ts";
+import { update } from "#ui/spaces/update.ts";
+import type { Command, GitAnswer, Model, Msg } from "#ui/spaces/model.ts";
+import { FOCUS_KEY, STORE_FILE, ids, layout, live, modelOf, pane, seed, space, store } from "./support.ts";
+
+/** Sends the messages in order, as the loop does, and gives the last model and every command asked for. */
+function feed(model: Model, ...msgs: Msg[]): { model: Model; commands: Command[] } {
+  let current = model;
+  const commands: Command[] = [];
+  for (const msg of msgs) {
+    const [next, asked] = update(current, msg);
+    current = next;
+    commands.push(...asked);
+  }
+  return { model: current, commands };
+}
+
+const placeKey = (machine: string | null, folder: string): string => JSON.stringify([machine, folder]);
+
+/** The git map of a model that already looked at every place of `spaces`, finding no repo. */
+const looked = (...spaces: ReturnType<typeof space>[]): Model["git"] =>
+  Object.fromEntries(spaces.map((s) => [placeKey(s.machine, s.folder), null]));
+
+const REPO_STATUS = "# branch.oid abc\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +2 -1\n";
+
+const readAnswer = (extra: Partial<Extract<GitAnswer, { kind: "read" }>> = {}): GitAnswer => ({
+  kind: "read",
+  status: REPO_STATUS,
+  top: "/work/s1\n",
+  common: "/work/s1/.git\n",
+  ...extra,
+});
+
+const acmeSpaces = [
+  space("a1", { machine: "acme-core" }),
+  space("a2", { machine: "acme-core" }),
+  space("a3", { machine: "acme-core" }),
+];
+
+/** An acme window listing three spaces, the third one in the group g1. */
+const acmeModel = (over: Partial<Model> = {}): Model =>
+  modelOf(
+    { active: "acme", spaces: acmeSpaces },
+    { store: { ...store, grouped: { a3: "g1" } }, git: looked(...acmeSpaces), ...over },
+  );
+
+describe("starting the list", () => {
+  it("asks for the machine list and the first key command, and keeps the folds an earlier run saved", () => {
+    const [model, commands] = initModel(seed({ foldedMachines: ["g1/abby"], foldedGroups: ["g2"] }));
+    assert.deepEqual(commands, [{ type: "listMachines" }, { type: "awaitKeyCommand" }]);
+    assert.deepEqual(ids(model.folded), ["g1/abby"]);
+    assert.deepEqual(ids(model.foldedGroups), ["g2"]);
+  });
+
+  it("gives every space listed at the start a badge color and writes the colors, none to the space named ~", () => {
+    const [model, commands] = initModel(seed({ spaces: [space("s1"), space("s2"), space("home", { name: "~" })] }));
+    assert.deepEqual(model.colors, { s1: "ansi6", s2: "ansi3" });
+    assert.deepEqual(commands.slice(2), [
+      { type: "setShared", key: "space.colors", value: { s1: "ansi6", s2: "ansi3" } },
+    ]);
+  });
+
+  it("does not wait for a space listed at the start to be drawn", () => {
+    const [model] = initModel(seed({ spaces: [space("s1")] }));
+    assert.deepEqual(ids(model.shown), ["s1"]);
+  });
+});
+
+describe("folding", () => {
+  it("a released group header folds its group and saves the folds; released again it unfolds", () => {
+    const start = acmeModel();
+    const folded = feed(start, { type: "groupHeaderReleased", groupId: "g1" });
+    assert.deepEqual(ids(folded.model.foldedGroups), ["g1"]);
+    assert.deepEqual(folded.commands, [{ type: "saveFolds", key: "groups.folded", ids: ["g1"] }]);
+    const open = feed(folded.model, { type: "groupHeaderReleased", groupId: "g1" });
+    assert.deepEqual(ids(open.model.foldedGroups), []);
+    assert.deepEqual(open.commands, [{ type: "saveFolds", key: "groups.folded", ids: [] }]);
+  });
+
+  it("a clicked machine header folds that machine in its section and saves the folds; clicked again it unfolds", () => {
+    const folded = feed(acmeModel(), { type: "machineHeaderClicked", key: "g1/abby-stg" });
+    assert.deepEqual(ids(folded.model.folded), ["g1/abby-stg"]);
+    assert.deepEqual(folded.commands, [{ type: "saveFolds", key: "machines.folded", ids: ["g1/abby-stg"] }]);
+    const open = feed(folded.model, { type: "machineHeaderClicked", key: "g1/abby-stg" });
+    assert.deepEqual(ids(open.model.folded), []);
+    assert.deepEqual(open.commands, [{ type: "saveFolds", key: "machines.folded", ids: [] }]);
+  });
+});
+
+describe("selecting and dragging a space", () => {
+  it("pressing and releasing on the same row selects the space and ends the press", () => {
+    const pressed = feed(acmeModel(), { type: "rowPressed", index: 1 });
+    assert.equal(pressed.model.pressed, 1);
+    const released = feed(pressed.model, { type: "rowReleased", index: 1, id: "a2", groupId: undefined });
+    assert.equal(released.model.pressed, null);
+    assert.deepEqual(released.commands, [{ type: "run", name: "space.select", args: { id: "a2" } }]);
+  });
+
+  it("a click on a compact row selects the space", () => {
+    const { commands } = feed(acmeModel({ narrow: true }), { type: "compactRowClicked", id: "a2" });
+    assert.deepEqual(commands, [{ type: "run", name: "space.select", args: { id: "a2" } }]);
+  });
+
+  it("releasing a dragged space on a row of a group moves it there and into that group", () => {
+    const { model, commands } = feed(
+      acmeModel(),
+      { type: "rowPressed", index: 0 },
+      { type: "rowReleased", index: 2, id: "a3", groupId: "g1" },
+    );
+    assert.equal(model.pressed, null);
+    assert.deepEqual(commands, [
+      { type: "run", name: "space.move", args: { id: "a1", index: 3 } },
+      {
+        type: "setGroup",
+        path: STORE_FILE,
+        active: "acme",
+        spaces: acmeSpaces.map((s) => ({ id: s.id, machine: s.machine })),
+        spaceId: "a1",
+        groupId: "g1",
+      },
+    ]);
+  });
+
+  it("releasing a dragged space on a row of no group moves it without a group change when it has none", () => {
+    const { commands } = feed(
+      acmeModel(),
+      { type: "rowPressed", index: 0 },
+      { type: "rowReleased", index: 1, id: "a2", groupId: undefined },
+    );
+    assert.deepEqual(commands, [{ type: "run", name: "space.move", args: { id: "a1", index: 2 } }]);
+  });
+
+  it("releasing a dragged grouped space on a row of no group takes it out of its group", () => {
+    const { commands } = feed(
+      acmeModel(),
+      { type: "rowPressed", index: 2 },
+      { type: "rowReleased", index: 0, id: "a1", groupId: undefined },
+    );
+    assert.deepEqual(
+      commands.map((c) => (c.type === "setGroup" ? [c.spaceId, c.groupId] : c.type)),
+      ["run", ["a3", undefined]],
+    );
+  });
+
+  it("releasing a dragged space on a group header puts it in that group without folding the group", () => {
+    const { model, commands } = feed(
+      acmeModel(),
+      { type: "rowPressed", index: 1 },
+      { type: "groupHeaderReleased", groupId: "g2" },
+    );
+    assert.equal(model.pressed, null);
+    assert.deepEqual(ids(model.foldedGroups), []);
+    assert.deepEqual(
+      commands.map((c) => (c.type === "setGroup" ? [c.spaceId, c.groupId] : c.type)),
+      [["a2", "g2"]],
+    );
+  });
+
+  it("a nested worktree acts on the group entry of its main checkout", () => {
+    const repo = JSON.stringify(["acme-core", "/work/a1/.git"]);
+    const git = {
+      ...looked(...acmeSpaces),
+      [placeKey("acme-core", "/work/a1")]: { name: "a1", branch: "main", ahead: 0, behind: 0, repo, linked: false },
+      [placeKey("acme-core", "/work/a2")]: { name: "a1", branch: "fix", ahead: 0, behind: 0, repo, linked: true },
+    };
+    const { commands } = feed(
+      acmeModel({ git }),
+      { type: "rowPressed", index: 1 },
+      { type: "groupHeaderReleased", groupId: "g2" },
+    );
+    assert.deepEqual(
+      commands.map((c) => (c.type === "setGroup" ? [c.spaceId, c.groupId] : c.type)),
+      [["a1", "g2"]],
+    );
+  });
+
+  it("a release anywhere in the list ends a press", () => {
+    const pressed = feed(acmeModel(), { type: "rowPressed", index: 1 });
+    assert.equal(feed(pressed.model, { type: "listReleased" }).model.pressed, null);
+  });
+});
+
+describe("the menus", () => {
+  it("the + menu offers the folder item for a workspace with a core and only the plain item otherwise", () => {
+    const withCore = feed(modelOf({ active: "acme" }, { store }), { type: "newSpaceMenuAsked" });
+    assert.deepEqual(withCore.commands, [
+      {
+        type: "openOverlay",
+        spec: { mod: "workspaces", kind: "popup", width: 220, height: 72, props: { role: "menu", tab: "spaces-new" } },
+      },
+    ]);
+    const without = feed(modelOf({ active: "solo" }, { store }), { type: "newSpaceMenuAsked" });
+    assert.deepEqual(
+      without.commands.map((c) => c.type === "openOverlay" && c.spec.height),
+      [41],
+    );
+  });
+
+  it("a space's right-click menu names the space and the space whose group it changes", () => {
+    const { commands } = feed(acmeModel(), { type: "spaceMenuAsked", id: "a2", groupSpace: "a1" });
+    assert.deepEqual(commands, [
+      {
+        type: "openOverlay",
+        spec: {
+          mod: "workspaces",
+          kind: "popup",
+          width: 200,
+          height: 300,
+          props: { role: "menu", tab: "space", target: { id: "a2", groupSpace: "a1" } },
+        },
+      },
+    ]);
+  });
+
+  it("a group's right-click menu names the group", () => {
+    const { commands } = feed(acmeModel(), { type: "groupMenuAsked", id: "g1" });
+    assert.deepEqual(commands, [
+      {
+        type: "openOverlay",
+        spec: {
+          mod: "workspaces",
+          kind: "popup",
+          width: 200,
+          height: 120,
+          props: { role: "menu", tab: "group", target: { id: "g1" } },
+        },
+      },
+    ]);
+  });
+
+  it("the + of a connected machine's header makes a space on that machine", () => {
+    const { commands } = feed(acmeModel(), { type: "machineSpaceRequested", machine: "abby-stg" });
+    assert.deepEqual(commands, [{ type: "run", name: "space.new", args: { machine: "abby-stg" } }]);
+  });
+
+  it("the row that asks for a core opens the active workspace in Edit", () => {
+    const { commands } = feed(modelOf({ active: "solo" }, { store }), { type: "coreRowClicked" });
+    assert.deepEqual(commands, [{ type: "openWorkspaceDialog", workspace: store.workspaces[1] }]);
+  });
+});
+
+describe("the new space flow", () => {
+  it("the key command reads the store file before it decides, and waits for the next key command", () => {
+    const { commands } = feed(modelOf({ active: "acme" }, { store }), { type: "keyCommand", name: "new-space" });
+    assert.deepEqual(commands, [
+      { type: "settleStore", store, path: STORE_FILE, flow: "plain" },
+      { type: "awaitKeyCommand" },
+    ]);
+  });
+
+  it("a key command for another mod's action only waits for the next one", () => {
+    const { commands } = feed(modelOf(), { type: "keyCommand", name: "something-else" });
+    assert.deepEqual(commands, [{ type: "awaitKeyCommand" }]);
+  });
+
+  it("makes the space on the active workspace's core once the store is settled", () => {
+    const { commands } = feed(modelOf({ active: "acme" }), { type: "storeSettled", store, flow: "plain" });
+    assert.deepEqual(commands, [{ type: "run", name: "space.new", args: { machine: "acme-core" } }]);
+  });
+
+  it("makes the space on this computer's core under Default", () => {
+    const { commands } = feed(modelOf(), { type: "storeSettled", store, flow: "plain" });
+    assert.deepEqual(commands, [{ type: "run", name: "space.new", args: {} }]);
+  });
+
+  it("opens Edit instead of making a space when the active workspace names no core", () => {
+    const { commands } = feed(modelOf({ active: "solo" }), { type: "storeSettled", store, flow: "plain" });
+    assert.deepEqual(commands, [{ type: "openWorkspaceDialog", workspace: store.workspaces[1] }]);
+  });
+
+  it("a folder request newer than the last one handled reads the store and remembers its seq", () => {
+    const start = modelOf({ active: "acme" }, { store });
+    const { model, commands } = feed(start, { type: "folderRequestRead", request: { seq: 4 } });
+    assert.equal(model.handledFolderSeq, 4);
+    assert.deepEqual(commands, [{ type: "settleStore", store, path: STORE_FILE, flow: "folder" }]);
+  });
+
+  it("a folder request already handled, an older one and a value that is no request ask for nothing", () => {
+    const start = modelOf({ handledFolderSeq: 4 });
+    for (const request of [{ seq: 4 }, { seq: 3 }, null, undefined, "x", { seq: "5" }]) {
+      const step = feed(start, { type: "folderRequestRead", request });
+      assert.deepEqual(step.commands, [], JSON.stringify(request));
+      assert.equal(step.model, start);
+    }
+  });
+
+  it("asks the system picker for a folder when the new space is made on this computer", () => {
+    const { commands } = feed(modelOf(), { type: "storeSettled", store, flow: "folder" });
+    assert.deepEqual(commands, [{ type: "pickFolder", create: {} }]);
+  });
+
+  it("asks the system picker for a core on this computer's shell", () => {
+    const start = modelOf(
+      { active: "acme" },
+      { machines: [{ name: "acme-core", target: "sh -c", state: "connected" }] },
+    );
+    const { commands } = feed(start, { type: "storeSettled", store, flow: "folder" });
+    assert.deepEqual(commands, [{ type: "pickFolder", create: { machine: "acme-core" } }]);
+  });
+
+  it("opens the folder chooser for a core on another machine", () => {
+    const start = modelOf(
+      { active: "acme" },
+      { machines: [{ name: "acme-core", target: "ssh acme", state: "connected" }] },
+    );
+    const { commands } = feed(start, { type: "storeSettled", store, flow: "folder" });
+    assert.deepEqual(commands, [
+      {
+        type: "openOverlay",
+        spec: {
+          mod: "workspaces",
+          kind: "dialog",
+          width: 520,
+          height: 440,
+          props: { role: "folder-chooser", machine: "acme-core", create: { machine: "acme-core" } },
+        },
+      },
+    ]);
+  });
+
+  it("opens Edit instead of asking for a folder when the active workspace names no core", () => {
+    const { commands } = feed(modelOf({ active: "solo" }), { type: "storeSettled", store, flow: "folder" });
+    assert.deepEqual(commands, [{ type: "openWorkspaceDialog", workspace: store.workspaces[1] }]);
+  });
+
+  it("makes the space in the folder the picker answered, on the core it was asked for", () => {
+    const { commands } = feed(modelOf(), {
+      type: "folderPicked",
+      folder: "/work/new",
+      create: { machine: "acme-core" },
+    });
+    assert.deepEqual(commands, [
+      { type: "run", name: "space.new", args: { machine: "acme-core", folder: "/work/new" } },
+    ]);
+  });
+
+  it("makes nothing when the picker is cancelled", () => {
+    const start = modelOf();
+    for (const folder of [null, ""]) {
+      const step = feed(start, { type: "folderPicked", folder, create: {} });
+      assert.deepEqual(step.commands, []);
+      assert.equal(step.model, start);
+    }
+  });
+});
+
+describe("following the focus key", () => {
+  const two = [space("s1"), space("s2")];
+  const ready = (over: Partial<Model> = {}) =>
+    modelOf({ spaces: two }, { storeRead: true, git: looked(...two), ...over });
+  const flagged = (extra: Partial<ReturnType<typeof live>> = {}) =>
+    ({ type: "tick", now: 1000, live: live({ spaces: two, focusFlag: true, ...extra }) }) satisfies Msg;
+
+  it("selects the first listed space and clears the flag once the store was read and the spaces are listed", () => {
+    const { commands } = feed(ready(), flagged());
+    assert.deepEqual(commands, [
+      { type: "setShared", key: FOCUS_KEY, value: null },
+      { type: "run", name: "space.select", args: { id: "s1" } },
+    ]);
+  });
+
+  it("selects the first space the list draws: the rows in no group come before the groups", () => {
+    const start = modelOf(
+      { active: "acme", spaces: acmeSpaces },
+      { storeRead: true, store: { ...store, grouped: { a1: "g1" } }, git: looked(...acmeSpaces) },
+    );
+    const tick = {
+      type: "tick",
+      now: 1000,
+      live: live({ spaces: acmeSpaces, active: "acme", focusFlag: true }),
+    } satisfies Msg;
+    assert.deepEqual(feed(start, tick).commands.at(-1), { type: "run", name: "space.select", args: { id: "a2" } });
+  });
+
+  it("does nothing without the flag", () => {
+    assert.deepEqual(feed(ready(), flagged({ focusFlag: null })).commands, []);
+  });
+
+  it("waits until the store file was read", () => {
+    assert.deepEqual(feed(ready({ storeRead: false }), flagged()).commands, []);
+  });
+
+  it("waits for a workspace window until the store holds its workspace", () => {
+    assert.deepEqual(feed(ready(), flagged({ active: "acme" })).commands, []);
+  });
+
+  it("waits while the machine's layout is still being read", () => {
+    const loading = [layout(null, "loading")];
+    assert.deepEqual(feed(ready({ layouts: loading }), flagged({ layouts: loading })).commands, []);
+  });
+
+  it("clears the flag and selects nothing when no space is listed", () => {
+    const { commands } = feed(modelOf({}, { storeRead: true }), {
+      type: "tick",
+      now: 1000,
+      live: live({ focusFlag: true }),
+    });
+    assert.deepEqual(commands, [{ type: "setShared", key: FOCUS_KEY, value: null }]);
+  });
+});
+
+const tickOf = (spaces: ReturnType<typeof space>[], now = 1000, extra: Partial<ReturnType<typeof live>> = {}) =>
+  ({ type: "tick", now, live: live({ spaces, ...extra }) }) satisfies Msg;
+
+describe("looking at git", () => {
+  const s1 = space("s1");
+  const key = placeKey(null, "/work/s1");
+
+  it("looks at a place that has no answer yet, in the space's own folder", () => {
+    const { commands } = feed(modelOf({ spaces: [s1] }), tickOf([s1]));
+    assert.deepEqual(commands, [{ type: "checkGit", key, on: null, cwd: "/work/s1" }]);
+  });
+
+  it("looks where the space's first terminal is now rather than where the space was made", () => {
+    const moved = pane("s1", { cwd: "/work/s1/sub" });
+    const { commands } = feed(modelOf({ spaces: [s1] }), tickOf([s1], 1000, { panes: [moved] }));
+    assert.deepEqual(commands, [
+      { type: "checkGit", key: placeKey(null, "/work/s1/sub"), on: null, cwd: "/work/s1/sub" },
+    ]);
+  });
+
+  it("looks at one place at a time and then at the next", () => {
+    const s2 = space("s2");
+    const first = feed(modelOf({ spaces: [s1, s2] }), tickOf([s1, s2]));
+    assert.deepEqual(first.commands, [{ type: "checkGit", key, on: null, cwd: "/work/s1" }]);
+    const next = feed(first.model, {
+      type: "gitChecked",
+      key,
+      startedAt: 1000,
+      answer: { kind: "refused", stderr: "fatal: not a git repository" },
+    });
+    assert.deepEqual(next.commands, [{ type: "checkGit", key: placeKey(null, "/work/s2"), on: null, cwd: "/work/s2" }]);
+  });
+
+  it("reads the branch, the commits ahead and behind and the repo's name, and watches a local repo's folder", () => {
+    const asked = feed(modelOf({ spaces: [s1] }), tickOf([s1]));
+    const { model, commands } = feed(asked.model, { type: "gitChecked", key, startedAt: 1000, answer: readAnswer() });
+    assert.deepEqual(model.git[key], {
+      name: "s1",
+      branch: "main",
+      ahead: 2,
+      behind: 1,
+      repo: JSON.stringify([null, "/work/s1/.git"]),
+      linked: false,
+    });
+    assert.equal(model.checked[key], 1000);
+    assert.deepEqual(commands, [{ type: "watchRepo", repo: "/work/s1/.git" }]);
+    assert.deepEqual(ids(model.watching), ["/work/s1/.git"]);
+    assert.equal(model.refreshing, false);
+  });
+
+  it("names a bare repo without its .git suffix and marks a worktree whose top differs from the repo's", () => {
+    const asked = feed(modelOf({ spaces: [s1] }), tickOf([s1]));
+    const { model } = feed(asked.model, {
+      type: "gitChecked",
+      key,
+      startedAt: 1000,
+      answer: readAnswer({ top: "/work/feature\n", common: "/srv/app.git\n" }),
+    });
+    assert.deepEqual([model.git[key]?.name, model.git[key]?.linked], ["app", true]);
+  });
+
+  it("does not watch the repo of a place on another machine", () => {
+    const far = space("s3", { machine: "abby" });
+    const farKey = placeKey("abby", "/work/s3");
+    const asked = feed(modelOf({ spaces: [far] }), tickOf([far]));
+    const { commands } = feed(asked.model, { type: "gitChecked", key: farKey, startedAt: 1000, answer: readAnswer() });
+    assert.deepEqual(commands, []);
+  });
+
+  it("remembers only git's own refusal as no repo, and asks again after any other failure", () => {
+    const asked = feed(modelOf({ spaces: [s1] }), tickOf([s1]));
+    const no = feed(asked.model, {
+      type: "gitChecked",
+      key,
+      startedAt: 1000,
+      answer: { kind: "refused", stderr: "fatal: Not a git repository" },
+    });
+    assert.deepEqual([no.model.git[key], no.model.unsure.has(key)], [null, false]);
+    const other = feed(asked.model, {
+      type: "gitChecked",
+      key,
+      startedAt: 1000,
+      answer: { kind: "refused", stderr: "dubious ownership" },
+    });
+    assert.deepEqual([other.model.git[key], other.model.unsure.has(key)], [null, true]);
+  });
+
+  it("keeps what it showed when the machine cannot be asked, and looks again later", () => {
+    const asked = feed(modelOf({ spaces: [s1] }), tickOf([s1]));
+    const known = feed(asked.model, { type: "gitChecked", key, startedAt: 1000, answer: readAnswer() });
+    const away = feed(known.model, { type: "gitChecked", key, startedAt: 2000, answer: { kind: "unreachable" } });
+    assert.equal(away.model.git[key]?.branch, "main");
+    assert.equal(away.model.unsure.has(key), true);
+  });
+
+  it("looks at the places of a repo again when its watched folder changes, and keeps watching", () => {
+    const repo = JSON.stringify([null, "/work/s1/.git"]);
+    const info = { name: "s1", branch: "main", ahead: 0, behind: 0, repo, linked: false };
+    const start = modelOf({ spaces: [s1] }, { git: { [key]: info }, watching: new Set(["/work/s1/.git"]) });
+    const { commands } = feed(start, { type: "repoChanged", repo: "/work/s1/.git" });
+    assert.deepEqual(commands, [
+      { type: "checkGit", key, on: null, cwd: "/work/s1" },
+      { type: "watchRepo", repo: "/work/s1/.git" },
+    ]);
+  });
+
+  it("stops watching a repo no place uses any more", () => {
+    const start = modelOf({ spaces: [s1] }, { watching: new Set(["/old/.git"]) });
+    const asked = feed(start, tickOf([s1]));
+    const { model, commands } = feed(asked.model, {
+      type: "gitChecked",
+      key,
+      startedAt: 1000,
+      answer: { kind: "refused", stderr: "fatal: not a git repository" },
+    });
+    assert.deepEqual(ids(model.watching), []);
+    assert.deepEqual(commands, []);
+    assert.deepEqual(feed(model, { type: "repoChanged", repo: "/old/.git" }).commands, []);
+  });
+
+  it("forgets a watch that failed", () => {
+    const start = modelOf({}, { watching: new Set(["/work/s1/.git"]) });
+    assert.deepEqual(ids(feed(start, { type: "watchFailed", repo: "/work/s1/.git" }).model.watching), []);
+  });
+
+  it("looks again at the places of a repo when an agent's turn or a command in one of its places ends", () => {
+    const repo = JSON.stringify([null, "/work/s1/.git"]);
+    const info = { name: "s1", branch: "main", ahead: 0, behind: 0, repo, linked: false };
+    const s2 = space("s2");
+    const start = modelOf(
+      { spaces: [s1, s2] },
+      { git: { [key]: info, [placeKey(null, "/work/s2")]: { ...info, linked: true } }, busy: { "s1-pane": true } },
+    );
+    const first = feed(start, tickOf([s1, s2], 1000, { panes: [pane("s1")] }));
+    assert.deepEqual(first.commands, [{ type: "checkGit", key, on: null, cwd: "/work/s1" }]);
+    const answered = feed(first.model, { type: "gitChecked", key, startedAt: 1000, answer: readAnswer() });
+    assert.deepEqual(
+      answered.commands.filter((c) => c.type === "checkGit"),
+      [{ type: "checkGit", key: placeKey(null, "/work/s2"), on: null, cwd: "/work/s2" }],
+    );
+  });
+
+  it("looks again at a place a space moved to, when it already knew that place", () => {
+    const moved = pane("s1", { cwd: "/elsewhere" });
+    const elsewhere = placeKey(null, "/elsewhere");
+    const start = modelOf({ spaces: [s1] }, { git: { [elsewhere]: null }, spacePlace: { s1: key } });
+    const { commands } = feed(start, tickOf([s1], 1000, { panes: [moved] }));
+    assert.deepEqual(commands, [{ type: "checkGit", key: elsewhere, on: null, cwd: "/elsewhere" }]);
+  });
+
+  it("looks again at the places of a machine whose layout became readable", () => {
+    const far = space("s3", { machine: "abby" });
+    const farKey = placeKey("abby", "/work/s3");
+    const start = modelOf({ spaces: [far] }, { git: { [farKey]: null }, machineReady: { abby: false } });
+    const { commands } = feed(start, tickOf([far], 1000, { layouts: [layout("abby", "ready")] }));
+    assert.deepEqual(commands, [{ type: "checkGit", key: farKey, on: "abby", cwd: "/work/s3" }]);
+  });
+
+  describe("the fallback look, for changes made outside Herdr", () => {
+    const repo = JSON.stringify([null, "/work/s1/.git"]);
+    const info = { name: "s1", branch: "main", ahead: 0, behind: 0, repo, linked: false };
+    const known = (over: Partial<Model> = {}) =>
+      modelOf({ spaces: [s1] }, { git: { [key]: info }, checked: { [key]: 1000 }, spacePlace: { s1: key }, ...over });
+
+    it("looks at a repo in view once a minute has passed while the window is in front", () => {
+      const { commands } = feed(known(), tickOf([s1], 61001, { windowActive: true }));
+      assert.deepEqual(commands, [{ type: "checkGit", key, on: null, cwd: "/work/s1" }]);
+    });
+
+    it("waits until more than a minute has passed", () => {
+      assert.deepEqual(feed(known(), tickOf([s1], 61000, { windowActive: true })).commands, []);
+    });
+
+    it("does not look while the window is behind another", () => {
+      assert.deepEqual(feed(known(), tickOf([s1], 90000, { windowActive: false })).commands, []);
+    });
+
+    it("does not look at a repo whose machine header is folded away", () => {
+      const start = known({ folded: new Set(["/null"]) });
+      assert.deepEqual(feed(start, tickOf([s1], 90000, { windowActive: true })).commands, []);
+    });
+
+    it("looks at a place git could not answer for, even if it holds no repo", () => {
+      const start = known({ git: { [key]: null }, unsure: new Set([key]) });
+      const { commands } = feed(start, tickOf([s1], 90000, { windowActive: true }));
+      assert.deepEqual(commands, [{ type: "checkGit", key, on: null, cwd: "/work/s1" }]);
+    });
+
+    it("does not look again at a place known not to be a repo", () => {
+      const start = known({ git: { [key]: null } });
+      assert.deepEqual(feed(start, tickOf([s1], 90000, { windowActive: true })).commands, []);
+    });
+  });
+});
+
+describe("a new space waiting for its git", () => {
+  const s1 = space("s1");
+  const s2 = space("s2");
+  const key2 = placeKey(null, "/work/s2");
+  const arrived = () =>
+    feed(modelOf({ spaces: [s1], active: undefined }, { git: looked(s1) }), { type: "spacesRead", spaces: [s1, s2] })
+      .model;
+  const tickAt = (now: number): Msg => ({ type: "tick", now, live: live({ spaces: [s1, s2] }) });
+
+  it("is not drawn when it appears", () => {
+    assert.deepEqual(ids(arrived().shown), ["s1"]);
+  });
+
+  it("is drawn once 1.5 seconds passed since it was first seen", () => {
+    const first = feed(arrived(), tickAt(1000));
+    assert.deepEqual(ids(first.model.shown), ["s1"]);
+    assert.deepEqual(ids(feed(first.model, tickAt(2500)).model.shown), ["s1"]);
+    assert.deepEqual(ids(feed(first.model, tickAt(2501)).model.shown), ["s1", "s2"]);
+  });
+
+  it("is drawn at once when git answers for its place", () => {
+    const asked = feed(arrived(), tickAt(1000));
+    const { model } = feed(asked.model, {
+      type: "gitChecked",
+      key: key2,
+      startedAt: 1100,
+      answer: { kind: "refused", stderr: "fatal: not a git repository" },
+    });
+    assert.deepEqual(ids(model.shown), ["s1", "s2"]);
+  });
+});
+
+describe("the badge colors", () => {
+  it("gives a space with no color the palette color used least, and writes the colors", () => {
+    const start = modelOf({ spaces: [space("s1")], sharedColors: { s1: "ansi6" } });
+    const spaces = [space("s1"), space("s2"), space("s3")];
+    const { model, commands } = feed(start, { type: "spacesRead", spaces });
+    assert.deepEqual(model.colors, { s1: "ansi6", s2: "ansi3", s3: "ansi4" });
+    assert.deepEqual(commands, [
+      { type: "setShared", key: "space.colors", value: { s1: "ansi6", s2: "ansi3", s3: "ansi4" } },
+    ]);
+  });
+
+  it("drops the color of a space that is gone and writes the rest", () => {
+    const start = modelOf({ spaces: [space("s1"), space("s2")], sharedColors: { s1: "ansi6", s2: "ansi3" } });
+    const { model, commands } = feed(start, { type: "spacesRead", spaces: [space("s1")] });
+    assert.deepEqual(model.colors, { s1: "ansi6" });
+    assert.deepEqual(commands, [{ type: "setShared", key: "space.colors", value: { s1: "ansi6" } }]);
+  });
+
+  it("writes nothing when every space has its color", () => {
+    const start = modelOf({ spaces: [space("s1")], sharedColors: { s1: "ansi2" } });
+    const { model, commands } = feed(start, { type: "colorsRead", colors: { s1: "ansi2" } });
+    assert.deepEqual(commands, []);
+    assert.equal(model.colors.s1, "ansi2");
+  });
+
+  it("keeps the color another window wrote", () => {
+    const start = modelOf({ spaces: [space("s1")], sharedColors: { s1: "ansi6" } });
+    const { model, commands } = feed(start, { type: "colorsRead", colors: { s1: "ansi1" } });
+    assert.deepEqual([model.colors.s1, commands], ["ansi1", []]);
+  });
+});
+
+describe("the machines", () => {
+  it("asks for the machine list every time the timer fires", () => {
+    assert.deepEqual(feed(modelOf(), { type: "machinesRefreshAsked" }).commands, [{ type: "listMachines" }]);
+  });
+
+  it("lists the machines without the temporary ones", () => {
+    const listed = [
+      { name: "abby", state: "connected" },
+      { name: "tmp", temporary: true },
+    ];
+    const { model } = feed(modelOf(), { type: "machinesListed", machines: listed });
+    assert.deepEqual(model.machines, [{ name: "abby", state: "connected" }]);
+  });
+
+  it("keeps the machines it had when the list could not be read", () => {
+    const start = modelOf({}, { machines: [{ name: "abby", state: "connected" }] });
+    assert.equal(feed(start, { type: "machinesListed", machines: null }).model, start);
+  });
+});
+
+describe("the terminals no space holds", () => {
+  const live1 = { address: "t1", state: "live", labels: {}, name: "node" };
+  const start = (spaces = [space("s1", { active: true })]) =>
+    modelOf({ spaces, terminals: [live1] }, { git: looked(...spaces) });
+
+  it("adds a terminal to the shown space by labelling it with the space's id", () => {
+    const { commands } = feed(start(), { type: "unplacedAddRequested", address: "t1" });
+    assert.deepEqual(commands, [{ type: "placeTerminal", args: ["label", "t1", "herdr.space=s1"], spaceId: "s1" }]);
+  });
+
+  it("adds nothing when no space is shown", () => {
+    assert.deepEqual(feed(start([space("s1")]), { type: "unplacedAddRequested", address: "t1" }).commands, []);
+  });
+
+  it("closes a terminal through Herdr", () => {
+    const { commands } = feed(start(), { type: "unplacedCloseRequested", address: "t1" });
+    assert.deepEqual(commands, [{ type: "run", name: "terminal.kill", args: { terminal: "t1" } }]);
+  });
+});
+
+describe("what changes nothing", () => {
+  it("a reading that gives what the model already holds asks for no redraw", () => {
+    const start = modelOf({ spaces: [space("s1")], panes: [pane("s1")], terminals: [], active: undefined });
+    for (const msg of [
+      { type: "spacesRead", spaces: start.spaces },
+      { type: "panesRead", panes: start.panes },
+      { type: "themeRead", theme: start.theme },
+      { type: "narrowRead", narrow: false },
+      { type: "layoutsRead", layouts: start.layouts },
+      { type: "terminalsRead", terminals: start.terminals },
+      { type: "homeRead", home: start.home },
+      { type: "activeRead", active: undefined },
+      { type: "colorsRead", colors: start.sharedColors },
+      { type: "focusFlagRead", flag: null },
+    ] satisfies Msg[]) {
+      assert.equal(feed(start, msg).model, start, msg.type);
+    }
+  });
+
+  it("a tick that finds nothing new asks for no redraw", () => {
+    const s1 = space("s1");
+    const first = feed(modelOf({ spaces: [s1] }, { git: looked(s1) }), {
+      type: "tick",
+      now: 1000,
+      live: live({ spaces: [s1] }),
+    });
+    const again = feed(first.model, { type: "tick", now: 1250, live: live({ spaces: [s1] }) });
+    assert.equal(again.model, first.model);
+    assert.deepEqual(again.commands, []);
+  });
+
+  it("a failed command asks for no redraw", () => {
+    const start = modelOf();
+    assert.equal(feed(start, { type: "commandFailed", command: "run" }).model, start);
+  });
+
+  it("the store as it was read asks for no redraw, and a changed one is adopted", () => {
+    const start = modelOf({}, { store, storeRead: true });
+    assert.equal(feed(start, { type: "storeFollowed", store: structuredClone(store), read: true }).model, start);
+    const changed = feed(start, { type: "storeFollowed", store: { ...store, workspaces: [] }, read: true });
+    assert.deepEqual(changed.model.store.workspaces, []);
+  });
+});
