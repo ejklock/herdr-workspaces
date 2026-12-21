@@ -15,9 +15,12 @@ type Command = { readonly type: "close" } | { readonly type: "record" } | { read
 /** What a test's source does when it starts: it gets a way to send text to the program and the host's `spawn`. */
 type SourceBody = (send: (text: string) => void, host: SourceHost) => (() => void) | void;
 
+/** Does nothing: what a hand-settled promise and a rig's dispatch do until the real one is set. */
+function doNothing(): void {}
+
 /** A promise a test settles by hand. */
 function deferred(): { readonly promise: Promise<void>; readonly resolve: () => void } {
-  let resolve: () => void = () => {};
+  let resolve: () => void = doNothing;
   const promise = new Promise<void>((done) => {
     resolve = done;
   });
@@ -27,7 +30,7 @@ function deferred(): { readonly promise: Promise<void>; readonly resolve: () => 
 /** Mounts a program that logs every `add` and runs `body` as the source it watches while `watching` is on. */
 function mountWithSource(body: SourceBody) {
   const events: string[] = [];
-  let send: (msg: Msg) => void = () => {};
+  let send: (msg: Msg) => void = doNothing;
   const program: Program<Model, Msg, Command> = {
     init: () => [{ log: [], watching: false }, []],
     update: (model, msg) => {

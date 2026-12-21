@@ -58,8 +58,8 @@ function addChildren(node: MutableNode, given: unknown): void {
 /**
  * Makes an element that records every method called on it. Each call returns the same element, as the kit's chains do,
  * except `map(transform)`, which records nothing and returns what `transform` returns when given the element.
- * `child` and `children` build the tree; `when(condition, branch)` runs `branch` on the element when the condition is
- * truthy and records nothing otherwise; a style call such as `hover(declare)` runs `declare` on a fresh element and
+ * `child` and `children` build the tree; `when(condition, branch)` returns what `branch` returns when given the element
+ * if the condition is truthy, and returns the element without running `branch` otherwise; a style call such as `hover(declare)` runs `declare` on a fresh element and
  * records `{ name, args: [that element's node] }`; every other call is kept with its arguments.
  *
  * @param {string} tag - What the element is: `div`, `h_flex`, ...
@@ -87,19 +87,19 @@ function runMap(element: unknown, given: readonly unknown[]): unknown {
   return (given[0] as (el: unknown) => unknown)(element);
 }
 
-/** Applies one call that is not a `map` to the element's node and gives the element back, so the chain goes on. */
+/** Applies one call that is not a `map` to the element's node and gives the element back, or what a `when` branch returns. */
 function record(element: unknown, node: MutableNode, name: string, given: unknown[]): unknown {
+  if (name === "when") return runBranch(element, given);
   if (CHILD_CALLS.has(name)) addChildren(node, given.length === 1 ? given[0] : given);
-  else if (name === "when") runBranch(element, given);
   else if (STYLE_CALLS.has(name)) node.calls.push({ name, args: [recordStyle(name, given)] });
   else node.calls.push({ name, args: given });
   return element;
 }
 
-/** Runs the branch of a `when` on the element it was called on when its condition is truthy. */
-function runBranch(element: unknown, given: readonly unknown[]): void {
+/** Gives what the branch of a `when` returns for the element when the condition is truthy, and the element otherwise. */
+function runBranch(element: unknown, given: readonly unknown[]): unknown {
   const [condition, branch] = given;
-  if (condition) (branch as (el: unknown) => unknown)(element);
+  return condition ? (branch as (el: unknown) => unknown)(element) : element;
 }
 
 /** Runs a style callback on a fresh element and gives the node it filled. */

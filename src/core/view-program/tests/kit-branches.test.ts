@@ -55,6 +55,35 @@ describe("a conditional branch on the recording stand-in", () => {
     assert.deepEqual(nodeOf(nestedConditionals(false, true)).children, []);
   });
 
+  it("yields what the branch returns when the condition holds, even when that is another element", () => {
+    const drawn = kit.div().when(true, () => kit.svg("o.svg"));
+    assert.deepEqual(elementTree(drawn), { tag: "svg", args: ["o.svg"], calls: [], children: [] });
+  });
+
+  it("yields what a map inside the branch returns when the condition holds", () => {
+    const drawn = kit.div().when(true, (el) => el.map(() => kit.svg("m.svg")));
+    assert.deepEqual(elementTree(drawn), { tag: "svg", args: ["m.svg"], calls: [], children: [] });
+  });
+
+  it("yields the same element when the branch returns the element it was given", () => {
+    const element = kit.div().id("row");
+    assert.equal(
+      element.when(true, (el) => el.child("shown")),
+      element,
+    );
+  });
+
+  it("returns the element itself, without running the branch, when the condition is false", () => {
+    let ran = false;
+    const element = kit.div();
+    const drawn = element.when(false, () => {
+      ran = true;
+      return kit.svg("never.svg");
+    });
+    assert.equal(ran, false);
+    assert.equal(drawn, element);
+  });
+
   it("is found by a predicate once its branch has added the element", () => {
     const drawn = kit.div().child(kit.div().when(true, (el) => el.child(kit.div().id("chat"))));
     assert.equal(findNode(elementTree(drawn), isNamed("chat"))?.calls[0]?.name, "id");
