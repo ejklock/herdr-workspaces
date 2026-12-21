@@ -22,6 +22,7 @@ The chat view, one class of 1,601 lines with about 75 fields and seven timers, b
 
 
 
+
 - 2026-12-20 (session, cheap) the chat view's slices run one per wave: each edits the root program and what is left of `main.ts`. Not taken: stub child programs created up front so the children could run in parallel (the first slice would move every field at once).
 - 2026-12-20 (session, cheap) images become a source keyed by the shown terminal; Effect enters it only if the time-to-picture measurement passes issue 0038's four conditions.
 - 2026-12-21 (session, cheap) Pi stays registered in the chat registry until Pi's own chat slice, though only the registry tests call `PiConversation` today; it costs about 9.5 KB minified in the chat-view bundle (review of 130478e).
@@ -43,6 +44,8 @@ The chat view, one class of 1,601 lines with about 75 fields and seven timers, b
 - 2026-12-21 (session, cheap, from S3i round 2) a closed chat view keeps its 100 ms poll (`cx.timer.every(SCROLL_POLL_MS, …)` in `chat-view/main.ts`) running: `close()` cancels only the look timer, and Herdr's `every` returns a `Task` with no documented cancel on close, so a closed copy keeps asking for draws. S3n cancels that poll in `close()` and tightens the closed-copy case of `tests/ui/conversation/chat-view.test.ts` with a wait until still, red first; S3c3 waits for it, since both edit `chat-view/main.ts`.
 
 - 2026-12-21 (session, cheap, from the review of 9ab2e5d, approved) S3c2 is done: a differential fuzz of the old class against the model and its facade found them equal over 180000 steps. S3c3 adds the issue's rule that a follow changing nothing returns the same model (`followMenu` always returns a new one through `settle` today). Two nits join a slice that touches their files: the bench drops a held focus only in `takeKeyboard`, so a direct write to `keyboard.holder` would still deliver it (check the holder at delivery in `endDraw`); the `menu.test.ts` title "is not taken from a files answer" also claims a commands case it does not test.
+
+- 2026-12-21 (session, cheap, from the review of 2c7f68e, changes requested) S3i's round 2 fixed every round-1 finding but missed three negative assertions after a positive wait (`chat-view.test.ts:102`, `composer-field.test.ts:220` and `:236`); they join S3n, which already edits `chat-view.test.ts`, and S3i closes when S3n lands.
 
 ### Acceptance
 
