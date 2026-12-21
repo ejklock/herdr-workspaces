@@ -356,6 +356,14 @@ describe("the terminals the app still has", () => {
     assert.equal(forgotten.model.menu.lists.has(T1), false);
   });
 
+  it("leave a click on a row that comes before the next draw picking nothing, once the shown terminal is gone", () => {
+    const open = run(listed("compact", "clear"), follow("/c"));
+    assert.equal(picksOf(run(open.model, { type: "menuRow", index: 0 }).commands).length, 1);
+    const gone = run(open.model, { type: "menuRetain", terminals: [] }, { type: "menuRow", index: 0 });
+    assert.deepEqual(picksOf(gone.commands), []);
+    assert.deepEqual(viewOf(gone.model), { kind: "closed" });
+  });
+
   it("reach the composer from the root's reading of the app", () => {
     const model = { ...initialModel, composer: listed("compact") };
     const [next] = update(model, { type: "seen", seen: { shown: undefined, open: [T2], recheck: false } });

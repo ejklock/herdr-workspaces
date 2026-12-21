@@ -86,7 +86,7 @@ export type MenuModel = {
   readonly shownKind: Trigger["kind"] | undefined;
   /** The token of the next read handed out. */
   readonly nextToken: number;
-  /** Whether the commands read for the closed menu was handed out since the terminal was last shown. */
+  /** Whether the commands read for the closed menu was handed out since the terminal was shown or lost its lists. */
   readonly commandsAsked: boolean;
 };
 
@@ -444,8 +444,9 @@ export function reopenMenu(model: MenuModel): MenuModel {
 
 /**
  * Forgets the lists of the terminals that are not in the set; their reads in flight are dropped with them. When the
- * terminal the menu follows is one of them, the menu opens afresh on its next follow: what it showed, the read it opened
- * for and the commands it asked for belonged to the list that is gone, so the follow reads again.
+ * terminal the menu follows is one of them, the menu closes completely (no rows, no highlight, no scroll, so a click
+ * before the next draw picks nothing) and opens afresh on its next follow: what it showed, the read it opened for and
+ * the commands it asked for belonged to the list that is gone, so the follow reads again.
  *
  * @param {MenuModel} model - The menu before.
  * @param {ReadonlySet<string>} terminals - The terminals Herdr still has.
@@ -456,6 +457,15 @@ export function retainMenu(model: MenuModel, terminals: ReadonlySet<string>): Me
   if (kept.size === model.lists.size) return model;
   const lostFollowed = model.terminal !== undefined && model.lists.has(model.terminal) && !kept.has(model.terminal);
   return lostFollowed
-    ? { ...model, lists: kept, opened: false, shownKind: undefined, commandsAsked: false }
+    ? {
+        ...model,
+        lists: kept,
+        opened: false,
+        shownKind: undefined,
+        rows: [],
+        highlightKey: undefined,
+        top: 0,
+        commandsAsked: false,
+      }
     : { ...model, lists: kept };
 }

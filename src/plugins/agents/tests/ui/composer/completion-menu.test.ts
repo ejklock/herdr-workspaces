@@ -349,6 +349,23 @@ describe("a terminal that leaves the app's list for one draw", () => {
     assert.deepEqual(lists.reads, ["command", "command"]);
   });
 
+  it("reads the files again when it comes back while a file menu is open, and shows them", async () => {
+    const { chat, lists } = await openWithLists();
+    assert.deepEqual(await opensRows(chat, "see @src"), ["docs/src.md", "src/a.ts"]);
+    await still(chat);
+    const before = lists.reads.filter((kind) => kind === "file").length;
+    assert.equal(before, 1);
+    listTerminals([]);
+    drawn(chat.view, chat.cx);
+    drawn(chat.view, chat.cx);
+    listTerminals([chat.terminal]);
+    await drawFor(chat, 400);
+    await still(chat);
+    assert.equal(lists.reads.filter((kind) => kind === "file").length, before + 1);
+    assert.deepEqual(rowsOf(chat), ["docs/src.md", "src/a.ts"]);
+    assert.notDeepEqual(menuOf(chat), { kind: "message", text: "Reading the files…" });
+  });
+
   it("reads nothing again for the shown terminal when another terminal leaves", async () => {
     const { chat, lists } = await openWithLists();
     listTerminals([chat.terminal, "other-terminal"]);

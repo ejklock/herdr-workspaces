@@ -639,6 +639,33 @@ describe("retainMenu", () => {
     assert.equal(menuView(dropped).kind, "closed");
   });
 
+  it("closes the menu completely when it drops the terminal the menu follows: no rows, no highlight, no scroll", () => {
+    const open = pressMenu(answered("/", manyCommands(12)), "up").model;
+    assert.equal(open.rows.length > 0, true);
+    assert.notEqual(open.highlightKey, undefined);
+    const dropped = retainMenu(open, new Set<string>());
+    assert.deepEqual(dropped.rows, initialMenu.rows);
+    assert.equal(dropped.highlightKey, initialMenu.highlightKey);
+    assert.equal(dropped.top, initialMenu.top);
+    assert.deepEqual(menuView(dropped), { kind: "closed" });
+  });
+
+  it("picks no row after it dropped the terminal the menu follows", () => {
+    const dropped = retainMenu(answered("/c", commands("clear", "compact")), new Set<string>());
+    assert.equal(pickMenuRow(dropped, 0).press.kind, "unhandled");
+    assert.equal(pickMenuRow(dropped, 1).press.kind, "unhandled");
+  });
+
+  it("keeps the rows, the highlight and the scroll when it drops a terminal the menu does not follow", () => {
+    const model = busyModel();
+    assert.equal(model.rows.length > 0, true);
+    const kept = retainMenu(model, new Set([T1]));
+    assert.equal(kept.rows, model.rows);
+    assert.equal(kept.highlightKey, model.highlightKey);
+    assert.equal(kept.top, model.top);
+    assert.equal(pickMenuRow(kept, 0).press.kind, "picked");
+  });
+
   it("hands out the read the menu showed again when the followed terminal was dropped and is followed again", () => {
     const dropped = retainMenu(busyModel(), new Set([T2]));
     const back = followMenu(dropped, T1, "/cmd", 4);
