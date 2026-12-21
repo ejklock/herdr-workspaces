@@ -32,7 +32,6 @@ import {
   fake,
   fieldOf,
   mountPane,
-  probe,
   resetAll,
   seatPane,
   showsUnsaved,
@@ -227,12 +226,12 @@ describe("closing", () => {
     await typeInto(host, "two\n");
     assert.deepEqual(fake.world.shared[UNSAVED_KEY], { [PANE]: { path: FILE, on: null } });
     assert.equal(fake.listeners(), 1);
-    assert.ok(probe(host).activeTasks > 0);
+    assert.ok(host.activeTasks > 0);
 
     host.close();
     host.settle();
     assert.deepEqual(fake.world.shared[UNSAVED_KEY], {});
-    assert.equal(probe(host).activeTasks, 0);
+    assert.equal(host.activeTasks, 0);
 
     fake.sendCommand("save");
     await work(host);
@@ -387,7 +386,7 @@ describe("Markdown", () => {
     const host = await open(MARKDOWN, "/w/a.md");
     const block = findNode(drawn(host), (node) => node.calls.some((call) => call.name === "track_focus"));
     assert.deepEqual(callArgs(block, "tab_index"), [0]);
-    assert.equal(probe(host).focusHandles.length, 1);
+    assert.equal(host.focusHandles.length, 1);
   });
 
   it("says the renderer is missing, with the diagram's source, when mmdc does not run", async () => {
@@ -492,7 +491,7 @@ describe("the diagram window", () => {
     assert.ok(byId(drawn(host), "editor-diagram-window"));
     const picture = findNode(drawn(host), (node) => node.tag === "image");
     assert.equal(picture?.args?.[0], WINDOW.path);
-    assert.equal(probe(host).focusHandles[0]?.focusCalls, 1);
+    assert.equal(host.focusHandles[0]?.focusCalls, 1);
     assert.equal(byId(drawn(host), "editor"), undefined);
     assert.equal(fake.listeners(), 0);
     assert.deepEqual(callArgs(picture, "w"), [400]);

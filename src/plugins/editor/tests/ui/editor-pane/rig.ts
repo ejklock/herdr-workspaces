@@ -4,17 +4,12 @@
 import { registerHooks } from "node:module";
 import { ScriptedHost, elementTree, findNode, type ElementNode } from "../diff-pane/loop.ts";
 
-// The loop's testing entry, imported above, answers the kit's modules with its stand-in; Herdr's module is the fake, and
-// `gpui-base` is the stand-in with the editor's extra names, which itself reads the loop's stand-in through the same name.
+// The loop's testing entry, imported above, answers the kit's modules with its stand-in; Herdr's module is the fake.
 const HERDR_FAKE = new URL("./herdr-fake.ts", import.meta.url).href;
-const KIT_EXTRAS = new URL("./kit-extras.mjs", import.meta.url).href;
 
 registerHooks({
-  resolve: (specifier, context, nextResolve) => {
-    if (specifier === "herdr") return { url: HERDR_FAKE, shortCircuit: true };
-    if (specifier === "gpui-base" && context.parentURL !== KIT_EXTRAS) return { url: KIT_EXTRAS, shortCircuit: true };
-    return nextResolve(specifier, context);
-  },
+  resolve: (specifier, context, nextResolve) =>
+    specifier === "herdr" ? { url: HERDR_FAKE, shortCircuit: true } : nextResolve(specifier, context),
 });
 
 export const fake = await import("./herdr-fake.ts");
@@ -69,20 +64,6 @@ export async function mountPane(props?: unknown): Promise<ScriptedHost> {
   await work(host);
   return host;
 }
-
-/** What the scripted host also holds that the loop's declared shape leaves out: the tasks it runs and the focus targets it made. */
-export type Probed = ScriptedHost & {
-  readonly activeTasks: number;
-  readonly focusHandles: readonly { readonly focusCalls: number }[];
-};
-
-/**
- * The host with the extra readings the scripted host has.
- *
- * @param {ScriptedHost} host - The mounted view.
- * @returns {Probed} The same host, typed with those readings.
- */
-export const probe = (host: ScriptedHost): Probed => host as Probed;
 
 /** Puts the fake Herdr and what the window recorded back as they were before any test. */
 export function resetAll(): void {

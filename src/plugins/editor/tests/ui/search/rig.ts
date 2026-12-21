@@ -4,17 +4,12 @@ import { registerHooks } from "node:module";
 import { ScriptedHost, elementTree, findNode, type ElementNode } from "../diff-pane/loop.ts";
 import { FakeRg } from "./fake-rg.ts";
 
-// The loop's testing entry, imported above, answers the kit's modules with its stand-in; the search's own stand-in for the base
-// components goes first, and Herdr's module is the fake.
+// The loop's testing entry, imported above, answers the kit's modules with its stand-in; Herdr's module is the fake.
 const HERDR_FAKE = new URL("./herdr-fake.ts", import.meta.url).href;
-const BASE_STANDIN = new URL("./base-standin.ts", import.meta.url).href;
 
 registerHooks({
-  resolve: (specifier, context, nextResolve) => {
-    if (specifier === "herdr") return { url: HERDR_FAKE, shortCircuit: true };
-    if (specifier === "gpui-base") return { url: BASE_STANDIN, shortCircuit: true };
-    return nextResolve(specifier, context);
-  },
+  resolve: (specifier, context, nextResolve) =>
+    specifier === "herdr" ? { url: HERDR_FAKE, shortCircuit: true } : nextResolve(specifier, context),
 });
 
 export const fake = await import("./herdr-fake.ts");

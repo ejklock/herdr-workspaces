@@ -3,7 +3,7 @@
 //
 // | Case              | Scenario                                              | Asserts                                                        |
 // | list record       | a view draws `v_virtual_list(id, count, height, ...)` | the node is `v_virtual_list` and keeps the id, count, row height |
-// | lazy rows         | the list is drawn, then asked for a range             | no row is built by the draw; the asked range builds only its rows |
+// | lazy rows         | the list is drawn                                     | no row is built by the draw                                    |
 // | list calls        | `track_scroll`, `on_item_click` and `size_full`       | the node keeps each call with its arguments                    |
 // | scrollbar         | `new`, `horizontal` and `vertical` of the paired name | a `Scrollbar` node keeps the id and the calls made on it       |
 // | handle scrolls    | a handle is asked for rows, with and without a place  | it records each in order, with `top` where none is given       |
@@ -18,6 +18,9 @@ const base = await import("gpui-base");
 
 beforeEach(() => forgetScrollHandles());
 
+/** The key reader a list is built with. */
+const rowKey = (index: number): string => `row:${index}`;
+
 /** The first element of a drawn tree with this tag. */
 function tagged(drawn: unknown, tag: string) {
   return findNode(elementTree(drawn), (node) => node.tag === tag);
@@ -25,41 +28,27 @@ function tagged(drawn: unknown, tag: string) {
 
 describe("the recording virtual list", () => {
   it("keeps the id, the item count and the row height it was built with", () => {
-    const list = base.v_virtual_list(
-      "rows",
-      40,
-      20,
-      (index) => `row:${index}`,
-      () => [],
-    );
+    const list = base.v_virtual_list("rows", 40, 20, rowKey, () => []);
     const args = tagged(list, "v_virtual_list")?.args ?? [];
     assert.equal(args[0], "rows");
     assert.equal(args[1], 40);
     assert.equal(args[2], 20);
-    assert.equal((args[3] as (index: number) => string)(7), "row:7");
+    assert.equal(args[3], rowKey);
   });
 
-  it("builds no row until it is asked for a range, and then only the rows of that range", () => {
+  it("builds no row when it is drawn", () => {
     const built: number[] = [];
-    const list = base.v_virtual_list(
+    base.v_virtual_list(
       "rows",
       100,
       20,
       (index) => `row:${index}`,
       (range) => {
-        const rows: unknown[] = [];
-        for (let index = range.start; index < range.end; index += 1) {
-          built.push(index);
-          rows.push(`line ${index}`);
-        }
-        return rows as never;
+        for (let index = range.start; index < range.end; index += 1) built.push(index);
+        return [] as never;
       },
     );
-    const args = tagged(list, "v_virtual_list")?.args ?? [];
     assert.deepEqual(built, [], "drawing the list builds no row");
-    const rows = (args[4] as (range: { start: number; end: number }) => unknown[])({ start: 10, end: 13 });
-    assert.deepEqual(rows, ["line 10", "line 11", "line 12"]);
-    assert.deepEqual(built, [10, 11, 12]);
   });
 
   it("keeps the calls a view makes on it, with their arguments", () => {

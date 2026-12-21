@@ -96,6 +96,13 @@ describe("the theme color each syntax name takes", () => {
     assert.equal("variable" in syntaxHexColors(theme), false);
   });
 
+  it("drops a five-digit and a seven-digit hex, which are no color, and keeps a six-digit one", () => {
+    const colors = syntaxHexColors({ ...graphite, ansi5: "#12345", ansi2: "#1234567", ansi4: "#123456" });
+    assert.equal("keyword" in colors, false);
+    assert.equal("string" in colors, false);
+    assert.equal(colors["function"], "#123456");
+  });
+
   it("keeps an uppercase hex and a four-digit hex", () => {
     const colors = syntaxHexColors({ ...graphite, ansi2: "#98C379", ansi3: "#abcd" });
     assert.equal(colors["string"], "#98C379");

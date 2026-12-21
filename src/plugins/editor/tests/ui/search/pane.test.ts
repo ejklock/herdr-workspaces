@@ -158,7 +158,7 @@ describe("the results", () => {
     assert.equal(rg.events.length, polls, "nothing is asked of the machine after the run ended");
   });
 
-  it("redraws nothing for a pointer over the results or a clock that moves, once the search ended", async () => {
+  it("redraws nothing for a clock that moves once the search ended; the results have no pointer handler to test", async () => {
     const rg = machine();
     const host = await mountSearch();
     await searchFor(host, "needle");
@@ -166,10 +166,7 @@ describe("the results", () => {
     rg.runs[0]!.finish();
     await elapse(host, 100);
     const settled = host.renders;
-    for (const node of withCall(host, "on_mouse_move")) {
-      const handler = node.calls.find((call) => call.name === "on_mouse_move")?.args[0];
-      if (typeof handler === "function") handler({}, { notify: () => host.invalidate() });
-    }
+    assert.deepEqual(withCall(host, "on_mouse_move"), [], "no element of the results answers the pointer");
     await elapse(host, 5000);
     assert.equal(host.renders, settled);
   });

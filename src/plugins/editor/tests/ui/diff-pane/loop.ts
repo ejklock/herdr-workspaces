@@ -16,7 +16,10 @@ export type Host = {
   readonly drawn: ElementNode | string | null;
   readonly renders: number;
   readonly warnings: readonly string[];
-  readonly focusHandles: readonly unknown[];
+  /** The focus handles the view asked its context for, each with how many times it was given the keyboard. */
+  readonly focusHandles: readonly { readonly focusCalls: number }[];
+  /** The tasks the host started that have neither finished nor been cancelled. */
+  readonly activeTasks: number;
   settle(): void;
   advance(ms: number): void;
   idle(): Promise<void>;

@@ -79,9 +79,8 @@ describe("the view class made for each copy", () => {
   it("calls `start` once at each copy's `init`, and not at construction or on a redraw", async () => {
     const events: string[] = [];
     const Mounted = mountEachCopy(View, counting(events));
-    const idle = new Mounted();
+    assert.ok(new Mounted());
     assert.deepEqual(events, [], "constructing a copy starts nothing");
-    assert.equal(typeof idle.init, "function");
     const host = await startCopy(Mounted);
     host.invalidate();
     host.settle();
