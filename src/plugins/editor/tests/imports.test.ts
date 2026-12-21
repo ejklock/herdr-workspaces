@@ -5,12 +5,23 @@ import { join, posix, relative, sep } from "node:path";
 
 // The import rules the repository's dependency cruiser (`npm run arch`) does not report for the editor: an editor kernel
 // file importing only kernel siblings and the shared kernel, a file in a folder this test does not know, a mod entry
-// importing only through the `#` imports map and the host's `herdr`, where the host's modules may be imported from,
-// where `buffer` may, and which arms own a vendored file, a mod entry's included. The cruiser reports the rest: the shared kernel and the adapters importing no kit, a
-// kernel file importing Herdr, and a file reaching another folder through a relative path. Imports between the
-// editor's own folders through a `#` alias are guarded by neither.
+// importing only through the `#` imports map, the host's `herdr` and the packages its `package.json` declares, where
+// the host's modules may be imported from outside the programs' `ui/<view>/` folders, where `buffer` may, and which
+// arms own a vendored file, a mod entry's included. The cruiser reports the rest: the shared kernel and the adapters
+// importing no kit, a kernel file importing Herdr, a file reaching another folder through a relative path, and the
+// layering of every program folder under `ui/<view>/`, so this test does not judge the kit and Herdr imports of a
+// file under `ui/`; its other rules (unknown folder, vendor ownership, `buffer`) still apply there. Imports between
+// the editor's own folders through a `#` alias are guarded by neither.
 
 type Source = { path: string; text: string };
+
+// The packages a mod entry may import beside the `#` imports map and `herdr`: those the editor's `package.json` declares.
+const DECLARED_PACKAGES: ReadonlySet<string> = declaredPackages(
+  readFileSync(join(import.meta.dirname, "..", "package.json"), "utf8"),
+);
+
+// The folder of the programs, whose layering the cruiser's rules own.
+const PROGRAM_FOLDER = "ui";
 
 // The files that draw a screen: only they and the row drawing files import the UI kits.
 const VIEW_FILES = new Set([
@@ -121,9 +132,11 @@ function targetOf(path: string, specifier: string): string | undefined {
  */
 function hostBreach(path: string, specifier: string): string | undefined {
   const folder = folderOf(path);
-  if (specifier === "herdr" && !HERDR_FOLDERS.has(folder)) return "is imported outside the adapters";
+  const judgedByCruiser = folder === PROGRAM_FOLDER;
+  if (specifier === "herdr" && !judgedByCruiser && !HERDR_FOLDERS.has(folder))
+    return "is imported outside the adapters";
   const drawing = VIEW_FILES.has(path) || path.startsWith(ROW_DRAWING_FOLDER);
-  if (KIT_MODULES.includes(specifier) && !drawing) return "is imported outside a view file";
+  if (KIT_MODULES.includes(specifier) && !judgedByCruiser && !drawing) return "is imported outside a view file";
   if (specifier === "buffer" && !BUFFER_FOLDERS.has(folder)) return "is imported outside the search and editor arms";
   return undefined;
 }
@@ -155,14 +168,37 @@ function kernelBreach(target: string | undefined, specifier: string): string | u
 }
 
 /**
+ * The packages a `package.json` text declares, in its `dependencies` and `devDependencies`.
+ *
+ * @param {string} manifest - The text of a `package.json`.
+ * @returns {Set<string>} The declared package names.
+ */
+function declaredPackages(manifest: string): Set<string> {
+  const parsed: { dependencies?: object; devDependencies?: object } = JSON.parse(manifest);
+  return new Set([...Object.keys(parsed.dependencies ?? {}), ...Object.keys(parsed.devDependencies ?? {})]);
+}
+
+/**
+ * The package a bare module specifier names, whichever subpath it reaches into.
+ *
+ * @param {string} specifier - A bare module specifier, such as `@scope/name/sub` or `name/sub`.
+ * @returns {string} Its package name, scope included.
+ */
+function packageOf(specifier: string): string {
+  const segments = specifier.split("/");
+  return (specifier.startsWith("@") ? segments.slice(0, 2) : segments.slice(0, 1)).join("/");
+}
+
+/**
  * The rule an import breaks in a mod entry, if any: an entry imports only through the package's `#` imports map,
- * and the host's `herdr`.
+ * the host's `herdr`, and a package the editor's `package.json` declares, a subpath of one included.
  *
  * @param {string} specifier - The module specifier it imports.
  * @returns {string | undefined} What is wrong with the import, or undefined when it is allowed.
  */
 function entryBreach(specifier: string): string | undefined {
-  return specifier.startsWith("#") || specifier === "herdr" ? undefined : "is outside the imports map";
+  const allowed = specifier.startsWith("#") || specifier === "herdr" || DECLARED_PACKAGES.has(packageOf(specifier));
+  return allowed ? undefined : "is outside the imports map";
 }
 
 /**
@@ -343,6 +379,21 @@ describe("import rules the cruiser does not report", () => {
     assert.deepEqual(violations("ui/diff-pane/model.ts", "export const a = 1;"), []);
   });
 
+  it("leaves the kit and herdr imports of the programs' ui folder to the cruiser", () => {
+    const text = 'import { div } from "gpui-kit";\nimport { h_flex } from "gpui-base";\nimport { a } from "herdr";';
+    for (const path of ["ui/x/view.ts", "ui/x/view/rows.ts", "ui/x/program.ts", "ui/x/model.ts"])
+      assert.deepEqual(violations(path, text), [], path);
+  });
+
+  it("still flags buffer and another arm's vendor code under the programs' ui folder", () => {
+    assert.deepEqual(violations("ui/x/view.ts", 'import { Buffer } from "buffer";'), [
+      'ui/x/view.ts: "buffer" is imported outside the search and editor arms',
+    ]);
+    assert.deepEqual(violations("ui/x/model.ts", 'import a from "#vendor/vscode-scm-history.ts";'), [
+      'ui/x/model.ts: "#vendor/vscode-scm-history.ts" is vendor code another arm owns',
+    ]);
+  });
+
   it("flags a mod entry importing outside the imports map", () => {
     const outside = (specifier: string) => [`mods/editor/planted.ts: "${specifier}" is outside the imports map`];
     assert.deepEqual(violations("mods/editor/planted.ts", 'import { a } from "node:fs";'), outside("node:fs"));
@@ -356,6 +407,25 @@ describe("import rules the cruiser does not report", () => {
   it("lets a mod entry import through a # alias and the host's herdr", () => {
     assert.deepEqual(violations("mods/editor/main.ts", 'export { default } from "#editor/main.ts";'), []);
     assert.deepEqual(violations("mods/editor/main.ts", 'import { a } from "herdr";'), []);
+  });
+
+  it("lets a mod entry import the packages the editor's package.json declares, subpaths included", () => {
+    for (const specifier of [
+      "@herdr-ade/kernel",
+      "@herdr-ade/kernel/sub",
+      "@highlightjs/cdn-assets/es/highlight.js",
+      "@highlightjs/cdn-assets",
+    ])
+      assert.deepEqual(violations("mods/editor-diff/main.ts", `import a from "${specifier}";`), [], specifier);
+  });
+
+  it("flags a mod entry importing a package the editor's package.json does not declare", () => {
+    for (const specifier of ["left-pad", "left-pad/sub", "@herdr-ade/nope", "@herdr-ade", "node:fs", "fs", "herdr/sub"])
+      assert.deepEqual(
+        violations("mods/editor-diff/main.ts", `import a from "${specifier}";`),
+        [`mods/editor-diff/main.ts: "${specifier}" is outside the imports map`],
+        specifier,
+      );
   });
 
   it("keeps vendor code with the arm that owns it for a mod entry too", () => {

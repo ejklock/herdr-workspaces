@@ -13,6 +13,7 @@
     "#kernel/*": "./src/kernel/*",
     "#list/*": "./src/list/*",
     "#search/*": "./src/search/*",
+    "#ui/*": "./src/ui/*",
     "#vendor/*": "./src/vendor/*"
   },
   "scripts": {
@@ -28,7 +29,8 @@
   },
   "dependencies": {
     "@herdr-ade/kernel": "*",
-    "@herdr-ade/look": "*"
+    "@herdr-ade/look": "*",
+    "@herdr-ade/view-program": "*"
   },
   "devDependencies": {
     "@highlightjs/cdn-assets": "11.12.0",

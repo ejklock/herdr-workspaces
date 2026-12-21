@@ -253,20 +253,6 @@
   },
   {
     "type": "dependency",
-    "from": "src/plugins/editor/src/changes/pane.ts",
-    "to": "src/plugins/editor/src/kernel/view-targets.ts",
-    "unresolvedTo": "../kernel/view-targets.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "src/plugins/editor/src/changes/rows.ts",
     "to": "src/plugins/editor/src/kernel/replace.ts",
     "unresolvedTo": "../kernel/replace.ts",
