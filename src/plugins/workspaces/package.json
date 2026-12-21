@@ -9,7 +9,8 @@
     "#kernel/*": "./src/kernel/*",
     "#mods/*": "./src/mods/*",
     "#roles/*": "./src/roles/*",
-    "#sidebar/*": "./src/*"
+    "#sidebar/*": "./src/*",
+    "#ui/*": "./src/ui/*"
   },
   "scripts": {
     "prebuild": "sh ../../../bin/plugin/copy-types",
@@ -22,7 +23,8 @@
   },
   "dependencies": {
     "@herdr-ade/kernel": "*",
-    "@herdr-ade/look": "*"
+    "@herdr-ade/look": "*",
+    "@herdr-ade/view-program": "*"
   },
   "devDependencies": {
     "acorn": "8.19.2",
