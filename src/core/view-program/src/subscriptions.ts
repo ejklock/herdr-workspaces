@@ -1,5 +1,5 @@
 import type { Timer } from "gpui-kit";
-import type { ReadingSub, Sub } from "#view-program/program.ts";
+import type { ReadingSub, SourceSub, Sub } from "#view-program/program.ts";
 
 /** What starting a tick or a source needs: the host's timer and the way to send a message into the loop. */
 export type StartHost<Msg> = {
@@ -73,6 +73,9 @@ export class SubscriptionSet<Msg> {
    * A source may send a message from `start`, and that message may replace the wanted set. The keys to start are the ones wanted
    * when the pass began, each looked up again in the set as it is now: a key that left meanwhile is never started, and a key
    * that appeared meanwhile waits for the next call, which the loop makes because the set no longer matches the running one.
+   *
+   * @param {StartHost<Msg>} host - The host's timer and the way to send a message into the loop.
+   * @throws {unknown} What a source's `start` threw, or what `update` threw on a message a source sent from `start`.
    */
   settle(host: StartHost<Msg>): void {
     for (const [key, held] of this.held) {
@@ -87,8 +90,38 @@ export class SubscriptionSet<Msg> {
       if (sub.kind === "tick") {
         const task = host.timer.every(sub.ms, () => host.send(sub.toMsg()));
         this.held.set(sub.key, { kind: "tick", stop: () => task.cancel() });
-      } else this.held.set(sub.key, { kind: "source", stop: sub.start(host.send) });
+      } else this.startSource(sub, host);
     }
+  }
+
+  /**
+   * Starts a source and records its stop handle before any message it sent from `start` reaches the program. Such a message
+   * is held back until `start` has returned: delivered at once, it could make `update` throw out of `start`, and the handle
+   * would be lost, leaving a source nobody can stop that every later pass starts again.
+   *
+   * @param {SourceSub<Msg>} sub - The source to start.
+   * @param {StartHost<Msg>} host - The host's timer and the way to send a message into the loop.
+   * @throws {unknown} The error of `start` itself, when the source did not start; or, once the source is recorded, the first
+   *   error the delivery of the held messages threw (every held message is still delivered).
+   */
+  private startSource(sub: SourceSub<Msg>, host: StartHost<Msg>): void {
+    const sent: Msg[] = [];
+    let starting = true;
+    const stop = sub.start((msg) => {
+      if (starting) sent.push(msg);
+      else host.send(msg);
+    });
+    starting = false;
+    this.held.set(sub.key, { kind: "source", stop });
+    let failure: { readonly error: unknown } | undefined;
+    for (const msg of sent) {
+      try {
+        host.send(msg);
+      } catch (error) {
+        failure ??= { error };
+      }
+    }
+    if (failure !== undefined) throw failure.error;
   }
 
   /** The keys of the readings now wanted. */

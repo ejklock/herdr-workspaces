@@ -49,7 +49,6 @@ describe("the scripted host during a render", () => {
 
   it("refuses cx.new, and offers it outside a render", () => {
     const { host, cx, inRender } = start();
-    assert.equal(typeof cx.new, "function", "the host builds a child outside a render");
     cx.new(Child);
     inRender.run = () => void cx.new(Child);
     assert.throws(() => host.render(), { message: "cx.new() is refused during render" });
@@ -57,7 +56,6 @@ describe("the scripted host during a render", () => {
 
   it("refuses entity.set_props, and takes it outside a render", () => {
     const { host, cx, inRender } = start();
-    assert.equal(typeof cx.new, "function", "the host builds a child outside a render");
     const child = cx.new(Child);
     child.set_props({});
     inRender.run = () => child.set_props({});
@@ -93,7 +91,6 @@ describe("the scripted host during a render", () => {
 
   it("refuses cx.new and entity.set_props from the first part of a spawned task", () => {
     const { host, cx, inRender } = start();
-    assert.equal(typeof cx.new, "function", "the host builds a child outside a render");
     const child = cx.new(Child);
     inRender.run = () => void cx.spawn(() => cx.new(Child));
     assert.throws(() => host.render(), { message: "cx.new() is refused during render" });
@@ -114,12 +111,49 @@ describe("the scripted host during a render", () => {
 });
 
 describe("a task of the scripted host that throws", () => {
-  it("is reported on the host, so a test sees a program defect the task would otherwise swallow", async () => {
+  it("fails idle, so a test sees a program defect the task would otherwise swallow", async () => {
     const { host, cx } = start();
     cx.spawn(() => Promise.reject(new Error("task failed")));
+    await assert.rejects(host.idle(), { message: "task failed" });
+  });
+
+  it("fails idle for an async body that a host call refused in a render", async () => {
+    const { host, cx, inRender } = start();
+    inRender.run = () => {
+      cx.spawn(async () => {
+        cx.notify();
+      });
+    };
+    host.render();
+    await assert.rejects(host.idle(), { message: "cx.notify() is refused during render" });
+  });
+
+  it("lets idle pass once the test has taken the error, and hands the error over once", async () => {
+    const { host, cx } = start();
+    cx.spawn(() => Promise.reject(new Error("task failed")));
+    await assert.rejects(host.idle(), { message: "task failed" });
+    const errors = host.takeTaskErrors();
+    assert.equal(errors.length, 1);
+    assert.equal((errors[0] as Error).message, "task failed");
     await host.idle();
-    assert.equal(typeof host.taskErrors, "object", "the host keeps the errors of its tasks");
-    assert.equal(host.taskErrors.length, 1);
-    assert.match(String((host.taskErrors[0] as Error).message), /task failed/);
+    assert.deepEqual(host.takeTaskErrors(), []);
+  });
+
+  it("fails idle with the first error the test has not taken", async () => {
+    const { host, cx } = start();
+    cx.spawn(() => Promise.reject(new Error("first")));
+    await assert.rejects(host.idle(), { message: "first" });
+    host.takeTaskErrors();
+    cx.spawn(() => Promise.reject(new Error("second")));
+    await assert.rejects(host.idle(), { message: "second" });
+  });
+
+  it("is thrown by spawn when its first part refuses synchronously, and leaves idle passing", async () => {
+    const { host, cx, inRender } = start();
+    inRender.run = () => void cx.spawn(() => cx.notify());
+    assert.throws(() => host.render(), { message: "cx.notify() is refused during render" });
+    inRender.run = () => {};
+    await host.idle();
+    assert.deepEqual(host.takeTaskErrors(), []);
   });
 });

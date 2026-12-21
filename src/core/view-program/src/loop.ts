@@ -26,8 +26,9 @@ const NOTIFIES_BEFORE_COMMANDS_RUN = 3;
 /**
  * How long the watchdog waits after a notify that has gone unanswered.
  *
- * The first notifies are repeated at `RENOTIFY_MS`, which covers a notify the host dropped; once the commands have been let
- * through, the wait doubles for each further notify up to `RENOTIFY_MAX_MS`, since a copy that is not drawing needs no push.
+ * After the first, second and third notify the wait is `RENOTIFY_MS` each (100, 100, 100), which covers a notify the host
+ * dropped; once the commands have been let through, it doubles for each further notify (200, 400, 800, 1600) up to
+ * `RENOTIFY_MAX_MS` (2000), since a copy that is not drawing needs no push.
  *
  * @param {number} unanswered - How many notifies have gone out since the last render, at least one.
  * @returns {number} The wait before the next notify, in milliseconds.

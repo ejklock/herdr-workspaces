@@ -79,9 +79,14 @@ export class ScriptedHost {
     return this.timers.filter((timer) => !timer.cancelled && !timer.fired).length;
   }
 
-  /** What the tasks that rejected threw, in order: the real host reports a rejection, and a test reads it here. */
-  get taskErrors(): readonly unknown[] {
-    return this.failedTasks;
+  /**
+   * Hands over what the tasks that rejected threw, in order, and forgets it: a test that expects a rejection takes it, and
+   * `idle` no longer fails for it.
+   *
+   * @returns {readonly unknown[]} The errors the tasks rejected with since the last call.
+   */
+  takeTaskErrors(): readonly unknown[] {
+    return this.failedTasks.splice(0);
   }
 
   /** The tasks that have neither finished nor been cancelled. */
@@ -141,13 +146,20 @@ export class ScriptedHost {
     this.settle();
   }
 
-  /** Lets answers of commands that are still running arrive, drawing what they change. */
+  /**
+   * Lets answers of commands that are still running arrive, drawing what they change. A real host reports a task that
+   * rejected and a test would see it only here, so once the turns are over this fails with the first task error the test has not
+   * taken with `takeTaskErrors`.
+   *
+   * @throws {unknown} What the first untaken rejected task threw.
+   */
   async idle(): Promise<void> {
     for (let turn = 0; turn < IDLE_TURNS; turn += 1) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- each turn must finish before the host settles
       await Promise.resolve();
       this.settle();
     }
+    if (this.failedTasks.length > 0) throw this.failedTasks[0];
   }
 
   /** Closes the view, as the host does when a copy ends. */
@@ -220,8 +232,10 @@ export class ScriptedHost {
 
   /**
    * Starts a task. As in the real host, the first part of its body (up to the first `await`) runs at once, and inside the
-   * draw when the spawn was made in one, so a host call refused in a render is refused there too; a throw in that part comes
-   * out of `spawn`. What the body rejects with is kept in `taskErrors`.
+   * draw when the spawn was made in one, so a host call refused in a render is refused there too. A throw in that part comes
+   * out of `spawn` only for a body that is not `async`; an `async` body (every real one) turns it into a rejection, which
+   * `render` does not see. What a body rejects with is kept until `takeTaskErrors` hands it over, and `idle` fails with it
+   * meanwhile.
    */
   private spawn(body: (cx: AsyncContext) => unknown): Task {
     const task = { cancelled: false, done: false };
