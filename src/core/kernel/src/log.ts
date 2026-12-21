@@ -23,6 +23,8 @@ export type LogHost = {
   readTextFile: (path: string) => Promise<string | null>;
   /** Rejects when the file is no longer the text `expected` (null for no file); it makes the missing folders. */
   writeTextFile: (path: string, text: string, expected: string | null) => Promise<unknown>;
+  /** The time a line is stamped with, in milliseconds since the epoch; `Date.now` when the host gives none. */
+  now?: () => number;
 };
 
 /** Waits for the given milliseconds; the view's `cx.sleep` is one. */
@@ -76,7 +78,9 @@ export class LogWriter {
    */
   write(who: string, message: string): void {
     if (this.pending.length >= LOG_PENDING_LINES) return;
-    this.pending.push(`${new Date().toISOString()} ${who}: ${message.replaceAll("\n", " ")}`);
+    this.pending.push(
+      `${new Date((this.host.now ?? Date.now)()).toISOString()} ${who}: ${message.replaceAll("\n", " ")}`,
+    );
     if (!this.draining) void this.drain();
   }
 

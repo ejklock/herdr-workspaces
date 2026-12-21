@@ -1,7 +1,7 @@
 // Opens a workspace in its own Herdr window: a separate Herdr process whose app home is a folder of its own, holding a
 // mirror of this home's mods and settings, and sharing this home's workspace store. `planOpen` decides the steps; this
 // runs them through the host interpreter and reports the one that failed.
-import { runHost } from "#adapters/host.ts";
+import { runHost, sleepOnView } from "#adapters/host.ts";
 import {
   OPTIONAL_WINDOW_SOURCES,
   runOpen,
@@ -127,7 +127,8 @@ export async function openWorkspaceWindow(command: OpenWindowCommand, host: Host
       return started;
     },
     probe: () => isRunning(host, socket),
-    sleep: (ms) => host({ verb: "exec", command: "/bin/sleep", args: [String(ms / 1000)] }),
+    sleep: (ms) =>
+      sleepOnView(ms, (wait) => host({ verb: "exec", command: "/bin/sleep", args: [String(wait / 1000)] })),
     now: Date.now,
   });
   if (result.error !== undefined)

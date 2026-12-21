@@ -3,6 +3,7 @@
 //
 // | Case                | Scenario                                                    | Asserts                                              |
 // | line format         | no file yet, a message with line breaks                     | one line: ISO time, who, message on one line         |
+// | line time           | the host gives a clock, and gives none                      | the line starts with the clock's time; else any ISO  |
 // | line cap            | the file holds 199, 200 and 201 lines                       | the last 200 stay, the new one is last               |
 // | pending bound       | nine lines while the first is being written                 | the first eight land in order, the ninth is dropped  |
 // | room again          | the held lines are done                                     | a later line lands                                   |
@@ -125,6 +126,24 @@ describe("a line of the log", () => {
     assert.match(text ?? "", ISO);
     assert.equal(text?.replace(ISO, ""), "chat-view: first second\n");
     assert.equal(state.writes, 1);
+  });
+});
+
+describe("the time of a line", () => {
+  it("is the time of the clock the host gives", async () => {
+    const { host, state, advance } = rig();
+    writerOver({ ...host, now: () => Date.UTC(2026, 11, 21, 12) }).write("chat-view", "tick");
+    await advance(0);
+    assert.equal(state.files.get(PATH), "2026-12-21T12:00:00.000Z chat-view: tick\n");
+  });
+
+  it("is the current time when the host gives no clock", async () => {
+    const { host, state, advance } = rig();
+    const before = Date.now();
+    writerOver(host).write("chat-view", "tick");
+    await advance(0);
+    const stamp = Date.parse((state.files.get(PATH) ?? "").split(" ")[0] ?? "");
+    assert.ok(stamp >= before && stamp <= Date.now(), "the time is the moment of the write");
   });
 });
 

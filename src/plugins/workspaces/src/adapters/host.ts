@@ -86,15 +86,38 @@ const warningLog = new LogWriter(
   "workspaces.log",
 );
 
+/** The sleep of the view that started last; none until a view has started. */
+let viewSleep: ((ms: number) => Promise<unknown>) | undefined;
+
 /**
- * Gives the warning log the sleep of the view that started: a line's deadline waits on it, so the log runs no process to
- * wait. Each role passes it to its mount, which calls it with the view's root context.
+ * Gives the sleep of the view that started to the warning log and to the window open: a line's deadline and the open's
+ * waits go to it, so neither runs a process to wait. Each role passes it to its mount, which calls it with the view's root
+ * context, and a later view's sleep replaces the one before.
  *
- * @param {{ sleep: (ms: number) => Promise<void> }} cx - The root context of the view, as far as the log needs it.
+ * @param {{ sleep: (ms: number) => Promise<void> }} cx - The root context of the view, as far as the log and the open need it.
  * @returns {void} Nothing.
  */
 export function startWarningLog(cx: { sleep: (ms: number) => Promise<void> }): void {
-  warningLog.useSleep((ms) => cx.sleep(ms));
+  const sleep = (ms: number) => cx.sleep(ms);
+  warningLog.useSleep(sleep);
+  viewSleep = sleep;
+}
+
+/**
+ * Waits on the sleep of the view that started last, or on `fallback` when no view has started or that view's sleep throws
+ * or rejects, as a closed view's does.
+ *
+ * @param {number} ms - How long to wait, in milliseconds.
+ * @param {(ms: number) => Promise<unknown>} fallback - Waits for the milliseconds it is given without a view.
+ * @returns {Promise<unknown>} Settles once the wait is over.
+ */
+export async function sleepOnView(ms: number, fallback: (ms: number) => Promise<unknown>): Promise<unknown> {
+  if (viewSleep === undefined) return fallback(ms);
+  try {
+    return await viewSleep(ms);
+  } catch {
+    return fallback(ms);
+  }
 }
 
 /**
