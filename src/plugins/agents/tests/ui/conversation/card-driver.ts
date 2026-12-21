@@ -13,7 +13,6 @@ import {
   listTerminals,
   start,
   transcript,
-  turns,
   type Cx,
   type View,
 } from "./bench-mounted.ts";
@@ -91,11 +90,16 @@ export function type(chat: Chat, text: string): void {
   field.handlers.get("change")?.({}, chat.cx);
 }
 
-/** Files dropped on the card, attached once the store has read them. */
+/** The name a chip shows for a file: the last part of its path. */
+const nameOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+
+/** Files dropped on the card, drawn again until every one is attached: the store reads each file's size before it adds the chip. */
 export async function dropFiles(chat: Chat, paths: readonly string[]): Promise<void> {
   const body = findNode(drawn(chat.view, chat.cx), (node) => idOf(node) === "chat-card-body");
   handlerOf(body, "on_drop")({ paths }, chat.cx);
-  await turns();
+  const attached = (): boolean => paths.every((path) => works(drawn(chat.view, chat.cx), `Remove ${nameOf(path)}`));
+  await drawnUntil(chat.view, chat.cx, attached);
+  assert.ok(attached(), `the card drew no chip for every one of ${paths.join(", ")}`);
 }
 
 /** Enter in the field. */

@@ -67,12 +67,40 @@ export function afterTest(cleanup: () => void): void {
   cleanups.push(cleanup);
 }
 
-/** Lets the promises and the immediate callbacks that are ready run, which the stand-ins' answers need. */
-export async function turns(): Promise<void> {
+/**
+ * Lets the promises and the immediate callbacks that are ready run, which the stand-ins' answers need. A test that waits
+ * for something to be drawn uses `drawnUntil`; this is for a gap in which the test deliberately draws nothing.
+ */
+export async function letAnswersRun(): Promise<void> {
   for (let turn = 0; turn < 20; turn += 1) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- each turn must finish before the next
     await new Promise((resolve) => setImmediate(resolve));
   }
+}
+
+/**
+ * Waits, without drawing, until `done` holds or the waits run out: for what happens off the screen, such as a change a
+ * session reports. What `done` waits for is asserted by the caller.
+ *
+ * @param {() => boolean} done - Whether what the caller waits for has happened.
+ * @param {number} [most=200] - The most waits.
+ */
+export async function waitUntil(done: () => boolean, most = 200): Promise<void> {
+  for (let wait = 0; wait < most && !done(); wait += 1) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- each wait must finish before the state is read again
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+}
+
+/**
+ * Draws the chat once and lets the answers of the stand-ins that follow it run, as the host does between two draws.
+ *
+ * @param {View} view - The chat.
+ * @param {Cx} cx - Its context.
+ */
+export async function drawnOnce(view: View, cx: Cx): Promise<void> {
+  view.render(cx);
+  await letAnswersRun();
 }
 
 /**
@@ -120,9 +148,8 @@ export function layOut(view: View, cx: Cx): void {
  */
 export async function drawnUntil(view: View, cx: Cx, done: () => boolean, most = 200): Promise<void> {
   for (let draw = 0; draw < most && !done(); draw += 1) {
-    view.render(cx);
     // oxlint-disable-next-line eslint/no-await-in-loop -- each draw must settle before the next
-    await turns();
+    await drawnOnce(view, cx);
     // oxlint-disable-next-line eslint/no-await-in-loop -- a stand-in's answer may wait for a timer
     await new Promise((resolve) => setTimeout(resolve, 5));
   }

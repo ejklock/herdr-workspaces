@@ -30,9 +30,20 @@ Object.assign(TextareaState, {
   },
 });
 
-/** The caret the chat's field has: the same offset twice when there is no selection. */
+/**
+ * The caret the chat's field has: the same offset twice when there is no selection.
+ *
+ * @param {Chat} chat - The chat whose field is read.
+ * @returns {{ start: number; end: number }} The selected range.
+ * @throws {assert.AssertionError} When the field was made without a caret, which is a field the driver did not wrap.
+ */
 export function caretOf(chat: Chat): { start: number; end: number } {
-  return { ...carets.get(fieldOf(chat)) } as { start: number; end: number };
+  const caret = carets.get(fieldOf(chat));
+  assert.ok(
+    caret !== undefined,
+    "the chat's field has no caret: it was not made by the driver's wrapped TextareaState",
+  );
+  return { ...caret };
 }
 
 /** The person puts the caret at an offset, or selects a range, with no change of the text. */

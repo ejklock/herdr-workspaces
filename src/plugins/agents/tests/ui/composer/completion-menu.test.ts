@@ -4,7 +4,16 @@
 // from the calls the stand-ins recorded.
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { drawnUntil, listedPanes, listTerminals, resetBench } from "../conversation/bench-mounted.ts";
+import { CLAUDE_CODE_KEY } from "#adapters/chat-programs.ts";
+import {
+  drawn,
+  drawnUntil,
+  fields,
+  links,
+  listedPanes,
+  listTerminals,
+  resetBench,
+} from "../conversation/bench-mounted.ts";
 import {
   begin,
   click,
@@ -57,6 +66,18 @@ async function opensRows(chat: Chat, text: string, caret = text.length): Promise
   typeWithCaret(chat, text, caret);
   await drawnUntil(chat.view, chat.cx, () => rowsOf(chat).length > 0);
   return rowsOf(chat);
+}
+
+/** Draws until the field holds the text, which a pick, a click or a recalled message writes after its key or click. */
+async function fieldShows(chat: Chat, text: string): Promise<void> {
+  await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).text === text);
+  assert.equal(fieldOf(chat).text, text);
+}
+
+/** Draws until the field's caret is at the offset, which a pick sets after the text it writes. */
+async function caretIsAt(chat: Chat, offset: number): Promise<void> {
+  await drawnUntil(chat.view, chat.cx, () => caretOf(chat).end === offset);
+  assert.deepEqual(caretOf(chat), { start: offset, end: offset });
 }
 
 /** Types the text and draws a few polls: whatever the chat does with it by then. */
@@ -193,7 +214,7 @@ describe("the quiet rule", () => {
     await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
     await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).text === "");
     recallSent(chat);
-    assert.equal(fieldOf(chat).text, "/compact now");
+    await fieldShows(chat, "/compact now");
     placeCaret(chat, 4);
     await drawFor(chat, 400);
     assert.deepEqual(menuOf(chat), { kind: "closed" });
@@ -215,7 +236,7 @@ describe("shell mode", () => {
 });
 
 describe("the terminal the menu follows", () => {
-  it("closes when the chat stops drawing its conversation: Esc then interrupts the working agent and has no menu to close", async () => {
+  it("closes when the terminal leaves the app's list: Esc then interrupts the working agent and has no menu to close", async () => {
     const { chat } = await openWithLists("working");
     assert.deepEqual(await opensRows(chat, "/c"), ["/clear", "/compact"]);
     listTerminals([]);
@@ -231,6 +252,48 @@ describe("the terminal the menu follows", () => {
     escape(chat);
     await drawnUntil(chat.view, chat.cx, () => interrupts().length > 0);
     assert.deepEqual(interrupts(), [["interrupt", chat.terminal]]);
+  });
+
+  it("opens no menu while the session no longer holds a conversation for the terminal the card shows, and opens it when the conversation is back", async () => {
+    const { chat, lists } = await openWithLists();
+    const session = links.at(-1)?.session;
+    assert.ok(session !== undefined, "the chat made no session");
+    // The app still lists the terminal and the card still shows it, but the session is told that none is shown.
+    session.observe({ shown: undefined, open: new Set([chat.terminal]) });
+    assert.notEqual(session.state().kind, "conversation");
+    // Nothing is drawn or awaited between these lines, so the session has not been told the terminal again.
+    typeWithCaret(chat, "@src");
+    assert.deepEqual(lists.reads, ["command"], "the menu read the files for a terminal with no conversation");
+    session.observe({
+      shown: { terminal: chat.terminal, machine: null, local: true, programKey: CLAUDE_CODE_KEY, turn: 3 },
+      open: new Set([chat.terminal]),
+    });
+    await drawnUntil(chat.view, chat.cx, () => rowsOf(chat).length > 0);
+    assert.deepEqual(rowsOf(chat), ["docs/src.md", "src/a.ts"]);
+  });
+
+  it("opens no menu once the card no longer shows the terminal, though the session has not yet been told so", async () => {
+    const { chat, lists } = await openWithLists();
+    listTerminals([]);
+    // One draw shows no terminal; the session learns it only from the reading that draw takes, after the next one.
+    drawn(chat.view, chat.cx);
+    assert.equal(links.at(-1)?.session.state().kind, "conversation");
+    typeWithCaret(chat, "@src");
+    assert.deepEqual(lists.reads, ["command"], "the menu read the files for a terminal the card does not show");
+    listTerminals([chat.terminal]);
+    await drawnUntil(chat.view, chat.cx, () => rowsOf(chat).length > 0);
+    assert.deepEqual(rowsOf(chat), ["docs/src.md", "src/a.ts"]);
+  });
+
+  it("reads the commands again as soon as a terminal that left the app's list is shown again, before any slash", async () => {
+    const { chat, lists } = await openWithLists();
+    listTerminals([]);
+    await drawFor(chat, 400);
+    listTerminals([chat.terminal]);
+    await drawnUntil(chat.view, chat.cx, () => lists.reads.length > 1);
+    await drawFor(chat, 400);
+    assert.deepEqual(lists.reads, ["command", "command"]);
+    assert.deepEqual(menuOf(chat), { kind: "closed" });
   });
 
   it("opens afresh for the same text when the terminal comes back, and reads the commands again, as it forgot them", async () => {
@@ -294,14 +357,14 @@ describe("the keys of an open menu", () => {
     await opensRows(chat, "/c");
     menuKey(chat, "down");
     menuKey(chat, "enter");
-    assert.equal(fieldOf(chat).text, "/compact ");
+    await fieldShows(chat, "/compact ");
     assert.deepEqual(menuOf(chat), { kind: "closed" });
     await opensRows(chat, "/c");
     menuKey(chat, "tab");
-    assert.equal(fieldOf(chat).text, "/clear ");
+    await fieldShows(chat, "/clear ");
     await opensRows(chat, "/c");
     clickRow(chat, 1);
-    assert.equal(fieldOf(chat).text, "/compact ");
+    await fieldShows(chat, "/compact ");
     assert.deepEqual(menuOf(chat), { kind: "closed" });
     assert.deepEqual(sends(), []);
   });
@@ -349,8 +412,9 @@ describe("a pick", () => {
     await opensRows(chat, "/c later", 2);
     const focused = fieldOf(chat).focuses;
     menuKey(chat, "enter");
-    assert.equal(fieldOf(chat).text, "/clear later");
-    assert.deepEqual(caretOf(chat), { start: 7, end: 7 });
+    await fieldShows(chat, "/clear later");
+    await caretIsAt(chat, 7);
+    await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).focuses > focused);
     assert.ok(fieldOf(chat).focuses > focused, "the field was not given the keyboard");
     const second = await opened(begin(chat.terminal));
     assert.equal(fieldOf(second).text, "/clear later");
@@ -362,9 +426,25 @@ describe("a pick", () => {
     await commandsAsked(chat, lists);
     assert.deepEqual(await opensRows(chat, "see @a"), ["a b/c.ts"]);
     menuKey(chat, "enter");
-    assert.equal(fieldOf(chat).text, 'see @"a b/c.ts" ');
-    assert.deepEqual(caretOf(chat), { start: 16, end: 16 });
+    await fieldShows(chat, 'see @"a b/c.ts" ');
+    await caretIsAt(chat, 16);
     assert.deepEqual(lists.reads, ["command", "file"]);
+  });
+});
+
+describe("the caret the driver reads", () => {
+  it("fails with a message naming the missing caret when the chat's field was made without one", async () => {
+    const chat = await openChat();
+    fields.push({
+      placeholder: "made without a caret",
+      text: "",
+      sets: [],
+      focuses: 0,
+      released: false,
+      handlers: new Map(),
+      owner: chat.view,
+    });
+    assert.throws(() => caretOf(chat), { name: "AssertionError", message: /has no caret/ });
   });
 });
 

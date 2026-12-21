@@ -7,6 +7,7 @@ import { CLAUDE_CODE_KEY } from "#adapters/chat-programs.ts";
 import { SubAgentWatch } from "#chat-view/subagents.ts";
 import {
   afterTest,
+  drawnOnce,
   drawnUntil,
   files,
   layOut,
@@ -15,7 +16,7 @@ import {
   resetBench,
   start,
   TERMINAL,
-  turns,
+  waitUntil,
 } from "./bench-mounted.ts";
 import { events } from "./bench-events.ts";
 
@@ -61,13 +62,13 @@ describe("the copy in a chat pane", () => {
     const shown = { terminal: TERMINAL, machine: null, local: true, programKey: "claude", turn: 1 };
     const [first, second] = links;
     assert.ok(first !== undefined && second !== undefined);
-    await turns();
+    await drawnOnce(open.view, open.cx);
     const askedBefore = [open.cx.notifies, closed.cx.notifies];
     // The session reports a change once its terminal is described and bound: the stand-ins answer at once.
     for (const link of [first, second]) {
       link.session.observe({ shown, open: new Set([TERMINAL]) });
     }
-    await turns();
+    await waitUntil(() => open.cx.notifies > (askedBefore[0] ?? 0));
     assert.equal(closed.cx.notifies, askedBefore[1], "a closed view asked for a draw");
     assert.ok(open.cx.notifies > (askedBefore[0] ?? 0), "an open view asked for no draw: the check proves nothing");
   });

@@ -17,7 +17,7 @@ import {
   notices,
   resetBench,
   transcript,
-  turns,
+  drawnOnce,
 } from "./bench-mounted.ts";
 import {
   begin,
@@ -298,8 +298,7 @@ describe("a second press before the field has caught up with the store", () => {
     const chat = await openChat("working");
     type(chat, "later");
     enterWithModifier(chat);
-    drawn(chat.view, chat.cx);
-    await turns();
+    await drawnOnce(chat.view, chat.cx);
     enterWithModifier(chat);
     await drawnUntil(chat.view, chat.cx, () => false, 10);
     assert.equal(worksCount(drawn(chat.view, chat.cx), "Send now"), 1);

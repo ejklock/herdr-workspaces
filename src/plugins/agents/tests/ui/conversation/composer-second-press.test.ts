@@ -11,14 +11,15 @@ import { findNode } from "@herdr-ade/view-program/testing";
 import {
   afterTest,
   drawn,
+  drawnOnce,
   drawnUntil,
   hcCalls,
   holdSends,
+  letAnswersRun,
   listTerminals,
   prompt,
   resetBench,
   screen,
-  turns,
 } from "./bench-mounted.ts";
 import {
   begin,
@@ -28,7 +29,6 @@ import {
   fieldOf,
   enterWithModifier,
   handlerOf,
-  idOf,
   interrupts,
   openChat,
   opened,
@@ -113,10 +113,7 @@ const PRODUCERS: readonly Producer[] = [
 const effectsOf = (chat: Chat): number => sends().length + worksCount(drawn(chat.view, chat.cx), "Send now");
 
 /** One draw of the chat and the answers of the stand-ins that follow it, without waiting for anything to settle. */
-async function oneDraw(chat: Chat): Promise<void> {
-  drawn(chat.view, chat.cx);
-  await turns();
-}
+const oneDraw = (chat: Chat): Promise<void> => drawnOnce(chat.view, chat.cx);
 
 /** Where the second press falls: what the test lets happen between the first and the second. */
 const GAPS: readonly { readonly name: string; readonly between: (chat: Chat, effect: Effect) => Promise<void> }[] = [
@@ -127,7 +124,7 @@ const GAPS: readonly { readonly name: string; readonly between: (chat: Chat, eff
     between: async (chat, effect) => {
       if (effect === "send") await drawnUntil(chat.view, chat.cx, () => hcCalls.some((call) => call[0] === "send"));
       else await drawnUntil(chat.view, chat.cx, () => effectsOf(chat) > 0);
-      await turns();
+      await letAnswersRun();
     },
   },
   {
@@ -220,7 +217,7 @@ describe("a second press of the Send button as drawn before the first press, wit
       await dropFiles(chat, files);
       clickDrawnSend(chat);
       await drawnUntil(chat.view, chat.cx, () => effectsOf(chat) > 0);
-      await turns();
+      await letAnswersRun();
       clickDrawnSend(chat);
       await settled(chat);
       assert.deepEqual(interrupts(), []);
@@ -349,9 +346,7 @@ describe("a store change between a press and its command", () => {
     const chat = await chatIn("idle");
     type(chat, "hello");
     enter(chat);
-    const body = findNode(drawn(chat.view, chat.cx), (node) => idOf(node) === "chat-card-body");
-    handlerOf(body, "on_drop")({ paths: ["/work/notes.txt"] }, chat.cx);
-    await turns();
+    await dropFiles(chat, ["/work/notes.txt"]);
     enter(chat);
     await settled(chat);
     assert.equal(sends().length, 1);
@@ -448,7 +443,7 @@ describe("Send anyway pressed twice", () => {
     const press = sendAnywayOfDrawnCard(chat);
     press();
     await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
-    await turns();
+    await letAnswersRun();
     press();
     await settled(chat);
     assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
