@@ -48,7 +48,7 @@ A mod's command is written `<mod>.<command>` in `keys.json` (`"cmd-n": "workspac
 | File | Derived from |
 |---|---|
 | `spaces.js` | `spaces` |
-| `agents.js` | `agents` |
+| `src/plugins/workspaces/src/ui/agents/` | `agents` |
 | `menu.js` | `menu` |
 | `chrome.js` and the SVGs | `workspace-chrome` |
 | `status.js` | `workspace-status` |
