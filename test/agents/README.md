@@ -803,6 +803,19 @@ root's `projects/` tree to `projects/`, and the parent's transcript as the agent
 `api-request` line, each attachment cut to its type, strings over 400 characters cut) to `parent.trimmed.jsonl`. Run it
 with `sem --id se-heavy -j 2 --fg sh test/agents/run.sh handback`.
 
+## The attach proof
+
+`run.sh attach` runs `attach-proof.sh`: Claude Code on the fake model server in a scratch herdr-core terminal, with an
+image on the container's X clipboard (xclip) and no app, driven with `hc keys` and `hc send` as the chat drives it. Each
+experiment starts from an idle prompt, changes one thing and prints one `E<n>:` line with the user records the transcript
+gained (place, meta or not, parts, the start of the text); the predictions are in the script's header. The run of
+2026-12-21 answered: a ctrl+v, then the cut and yank of the line (ctrl+e, ctrl+u, ctrl+y), then `hc send` of a newline
+and text keeps the image part in the record that holds the text (`E1-cut-yank`, as `E1-control` without the cut); `hc send`
+after a ctrl+v sent with `hc keys` answered in about 0.2 s, so no draft hold applies (read from `E1-control`'s timing);
+ctrl+a then ctrl+u puts the sent text before the token (`E3-line-start`), ctrl+e alone after it (`E3-line-end`). It fails
+only when the terminal, Claude Code or a turn does not come up. The log goes to `$AGENTS_OUT/attach/attach-proof.log` with
+the transcript and the fake server's log beside it. Run it with `sem --id se-heavy -j 1 --fg sh test/agents/run.sh attach`.
+
 ## Fake model server: the candidates
 
 Compared on 2026-12-16. Needed: a permissive license, Anthropic Messages streaming with `tool_use`, OpenAI chat
@@ -828,7 +841,9 @@ work but bring a Python stack or six npm dependencies.
 Each holds the user prompt, the shell tool call, its result `fake-tool-ok` and the final text:
 
 - Claude Code: `~/.claude/projects/-work/<session>.jsonl` (`user`, `assistant` with `tool_use`, `user` with
-  `tool_result`, `assistant` with text, among its bookkeeping lines).
+  `tool_result`, `assistant` with text, among its bookkeeping lines). A message sent with a pasted image is followed by
+  a second `user` record with `isMeta: true` and only the text `[Image: source: <path>]`, so a check for the message's
+  image part reads the last user record that is not meta (`last_user_has_image` in `composer-proof.sh`).
 - Pi: `~/.pi/agent/sessions/--work--/<session>.jsonl` (`message` lines with roles `user`, `assistant` with a
   `toolCall`, `toolResult`, `assistant`).
 - OpenCode: `opencode export <session>`, its documented export (a user `text` part, a `tool` part with input and
