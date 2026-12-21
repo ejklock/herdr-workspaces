@@ -35,7 +35,7 @@ const reads: ChromeReads = {
   homes: () => ({ userHome: home(), appHome: appHome(), sharedHome: shared("workspaces.home") }),
 };
 
-/** The sleep of the chrome view that started last: the window open waits on it, the view that runs the open. */
+/** The sleep of the chrome view that started last (brand, header or footer, which open and close together): the window open waits on it. */
 let chromeSleep: ((ms: number) => Promise<void>) | undefined;
 
 export default mount(View, chromeProgram(reads, followStoreFile), {

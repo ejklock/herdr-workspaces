@@ -1,6 +1,6 @@
 // Test design: the warning every role passes to the loop, over the stand-in for Herdr that holds files. A warning is one
 // line in the window's log file, read and written back whole through the host verbs; its deadline waits on the sleep of the
-// view the role runs in. The roles' own clocks are tested in the files that mount them.
+// first long-lived view to start. The roles' own clocks are tested in the files that mount them.
 //
 // | Case                | Scenario                                               | Asserts                                               |
 // | first warning       | no log file yet                                        | the file is made with one line: time, role, message   |
