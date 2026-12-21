@@ -1,5 +1,7 @@
-// A host context with real timers for what runs the chat view outside the scripted host, which has no focus handles,
-// key bindings or sleep. A draw is never asked for by it: the caller draws by itself, and `notifies` counts the asks.
+// A host context with real timers for what runs the chat view outside the scripted host, which has no key bindings or
+// sleep, and whose focus handles move the bench's keyboard (`bench-events.ts`). A draw is never asked for by it: the caller draws by itself, and `notifies` counts the asks.
+
+import { takeKeyboard } from "./bench-events.ts";
 
 type Handle = { cancel(): void; is_done(): boolean };
 type Tick = (cx: unknown) => void;
@@ -12,7 +14,7 @@ export type BenchContext = {
   timer: { after(ms: number, handler: Tick): Handle; every(ms: number, handler: Tick): Handle };
   spawn(body: (cx: unknown) => unknown): Handle;
   sleep(ms: number): Promise<void>;
-  focus_handle(): { release(): boolean };
+  focus_handle(): { release(): boolean; focus(): void };
   bind_keys(): void;
   "new"(): { set_props(): void; release(): boolean };
 };
@@ -48,7 +50,10 @@ export function makeContext(): BenchContext & { cancelAll(): void } {
     },
     // Unreferenced, so a wait that nothing cancels does not keep the process running after the tests.
     sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref()),
-    focus_handle: () => ({ release: () => true }),
+    focus_handle: () => {
+      const handle = { release: () => true, focus: () => takeKeyboard(handle) };
+      return handle;
+    },
     bind_keys: () => undefined,
     new: () => ({ set_props: () => undefined, release: () => true }),
     cancelAll: () => {

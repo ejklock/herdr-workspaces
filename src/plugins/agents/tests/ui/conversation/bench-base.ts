@@ -1,7 +1,7 @@
 // A stand-in for "gpui-base" for the frame-time bench: the layout helpers and widgets build recording elements, and the
 // scroll area and the field hold the little state the chat reads from them. It shows nothing and measures nothing.
 import { div } from "gpui-kit";
-import { events } from "./bench-events.ts";
+import { events, takeKeyboard } from "./bench-events.ts";
 
 export const v_flex = (): unknown => div();
 export const h_flex = (): unknown => div();
@@ -62,6 +62,10 @@ export const TextareaState = {
     };
     replaced = undefined;
     fields.push(field);
+    const holder = {
+      gained: () => field.handlers.get("focus")?.({}, undefined),
+      lost: () => field.handlers.get("blur")?.({}, undefined),
+    };
     return {
       set_auto_grow: () => undefined,
       on: (name: string, handler: FieldHandler) => void field.handlers.set(name, handler),
@@ -72,7 +76,10 @@ export const TextareaState = {
       },
       selected_range: () => ({ start: 0, end: 0 }),
       set_selected_range: () => undefined,
-      focus: () => void (field.focuses += 1),
+      focus: () => {
+        field.focuses += 1;
+        takeKeyboard(holder);
+      },
       release: () => {
         field.released = true;
         replaced = field;

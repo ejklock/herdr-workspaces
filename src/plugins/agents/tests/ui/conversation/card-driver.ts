@@ -64,9 +64,12 @@ export function worksCount(tree: ElementNode, label: string): number {
   );
 }
 
-/** One of the sub-agent list's keys, as the field's wrapper hears it. */
+/** One of the sub-agent list's keys, as the field's wrapper hears it, or the sub-agent's view in place of the pane. */
 export function listKey(chat: Chat, key: "up" | "down" | "enter" | "escape"): void {
-  const wrapper = findNode(drawn(chat.view, chat.cx), (node) => idOf(node) === "chat-field");
+  // The field's wrapper hears the keys; in place of the pane, where no field is drawn, the sub-agent's view does.
+  const wrapper = findNode(drawn(chat.view, chat.cx), (node) =>
+    ["chat-field", "chat-sub-agent-pane"].includes(String(idOf(node))),
+  );
   const call = wrapper?.calls.find(
     (candidate) => candidate.name === "on_action" && candidate.args[0] === `chat-sub-agent-list.${key}`,
   );

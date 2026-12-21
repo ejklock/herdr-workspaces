@@ -41,9 +41,16 @@ export function holdSends(answer: typeof answered = answered): () => void {
 /** What `hc read` answers for the terminal's screen. */
 export const screen: { text: string } = { text: "" };
 
+/** A stand-in for the terminal's program: the answer it gives an `hc` call, or undefined to leave the call to the stand-in's own answer. */
+export const program: { answers: ((args: string[]) => typeof answered | undefined) | undefined } = {
+  answers: undefined,
+};
+
 /** `hc get` says the terminal runs in a folder; `read` answers with the screen; a `send` answers once it is let go; anything else gets an empty answer. */
 export const hc = async (args: string[]) => {
   hcCalls.push(args);
+  const modelled = program.answers?.(args);
+  if (modelled !== undefined) return modelled;
   if (args[0] === "read") return { ...answered, stdout: screen.text };
   if (args[0] === "send") {
     const { gate, answer } = sends;
@@ -83,7 +90,9 @@ export function listTerminals(addresses: readonly string[], status = terminal.st
 export const terminals = () => rows;
 export const focused = () => null;
 export const knownAgents = async () => [];
-export const layoutOptions = () => ({});
+/** The options the layout gives the chat, which a test sets; none by default. */
+export const layout: { options: Record<string, unknown> } = { options: {} };
+export const layoutOptions = () => layout.options;
 export const nextCommand = () => new Promise<string>(() => {});
 /** What the host was given to show the person. */
 export const notices: unknown[] = [];

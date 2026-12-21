@@ -83,7 +83,8 @@ user_texts() {
 }
 # user_text_has <needle>: true once a user line of the transcript holds the needle.
 user_text_has() { user_texts | grep -qF -- "$1"; }
-# last_user_has_image: true once the last user record of the transcript holds an image part, which user_texts leaves out.
+# last_user_has_image: true once the last user record of the transcript that is not a meta record holds an image part, which
+# user_texts leaves out. Claude Code writes a text-only meta record ("[Image: source: ...]") after a message with an image.
 # shellcheck disable=SC2329 # called through wait_for
 last_user_has_image() {
   node -e '
@@ -91,7 +92,7 @@ last_user_has_image() {
     let last;
     for (const line of fs.readFileSync(process.argv[1], "utf8").split("\n")) {
       let record; try { record = JSON.parse(line); } catch { continue; }
-      if (record.type === "user" && record.message) last = record.message.content;
+      if (record.type === "user" && record.message && record.isMeta !== true) last = record.message.content;
     }
     process.exit(Array.isArray(last) && last.some(part => part.type === "image") ? 0 : 1);' "$(transcript)"
 }

@@ -4,7 +4,7 @@
 import { registerHooks } from "node:module";
 import { elementTree, findNode, inHostCall, madeByHost, type ElementNode } from "@herdr-ade/view-program/testing";
 import { makeContext } from "./bench-context.ts";
-import { events } from "./bench-events.ts";
+import { events, keyboard } from "./bench-events.ts";
 
 const STANDINS: Record<string, string> = {
   herdr: new URL("./bench-herdr.ts", import.meta.url).href,
@@ -32,8 +32,20 @@ const { default: ChatView } = (await import(ENTRY)) as {
     close(cx: unknown): void;
   };
 };
-export const { world, TERMINAL, files, notices, hcCalls, holdSends, listTerminals, listedPanes, screen } =
-  await import("./bench-herdr.ts");
+export const {
+  world,
+  TERMINAL,
+  files,
+  notices,
+  hcCalls,
+  holdSends,
+  layout,
+  listTerminals,
+  listedPanes,
+  program,
+  screen,
+} = await import("./bench-herdr.ts");
+export { keyboard };
 export const { links } = await import("./bench-session-link.ts");
 export const { fields, starting } = await import("./bench-base.ts");
 export const { transcript, prompt } = await import("./bench-registry.ts");
@@ -45,6 +57,7 @@ export function resetBench(): void {
   for (const cleanup of cleanups.splice(0)) cleanup();
   for (const link of links) link.session.hide();
   events.length = 0;
+  keyboard.holder = undefined;
   links.length = 0;
   files.clear();
   notices.length = 0;
@@ -53,6 +66,8 @@ export function resetBench(): void {
   transcript.lines = [];
   prompt.reader = undefined;
   screen.text = "";
+  program.answers = undefined;
+  layout.options = {};
   listTerminals([TERMINAL]);
   listedPanes.length = 0;
   world.props = { terminal: TERMINAL };

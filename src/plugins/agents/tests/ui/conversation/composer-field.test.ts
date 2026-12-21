@@ -69,7 +69,8 @@ describe("what the field says while empty", () => {
 
   it("leaves the new field without the keyboard when the old one had lost it", async () => {
     const chat = await openChat("idle");
-    fieldOf(chat).handlers.get("focus")?.({}, chat.cx);
+    // The chat gives the field the keyboard once its conversation is drawn; the keyboard is lost after that.
+    await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).focuses > 0);
     fieldOf(chat).handlers.get("blur")?.({}, chat.cx);
     await becomes(chat, "working", WORKING_PLACEHOLDER);
     assert.equal(fieldOf(chat).focuses, 0);

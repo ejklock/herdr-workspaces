@@ -24,6 +24,10 @@
 # card as a person does: it shows the completion menu for a slash and for an at sign, moves the highlight, closes the menu,
 # picks a command and a file and sends them, with shots, to $AGENTS_OUT/composer; it fails when a check of the script's
 # header fails (composer-proof.sh).
+# `attach` starts no app: it pastes an image into Claude Code's own prompt in a scratch Herdr terminal (the image on an X
+# display's clipboard), then sends text behind it the ways the chat can (with the prompt's line cut and yanked back, with
+# a caret move, with no key between), and logs for each which user records the transcript gained, whether the image is an
+# image part of the record that holds the text, and how long `hc send` waited, to $AGENTS_OUT/attach (attach-proof.sh).
 # `subagents` starts no Herdr: it runs Claude Code headless on a prompt that starts two sub-agents, one of them sleeping,
 # lists the config root's projects folder twice a second while it runs, and logs where Claude Code wrote each sub-agent's
 # conversation, how the parent's transcript names it and how its file grows, to $AGENTS_OUT/subagents/proof.log
@@ -51,11 +55,11 @@
 # it launched), stops Claude Code once the parent answered the last notice, and logs what the parent's transcript holds for each
 # (its notices with their task and call ids), with the files the run wrote and the trimmed parent transcript, to
 # $AGENTS_OUT/handback/proof.log (handback-proof.sh).
-# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|handback|requests|bg|loops|engine>
+# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|subagents|handback|requests|bg|loops|engine>
 set -eu
 case ${1:-} in
-  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|handback|requests|bg|loops|engine) mode=$1 ;;
-  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|subagents|handback|requests|bg|loops|engine>" >&2; exit 2 ;;
+  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|subagents|handback|requests|bg|loops|engine) mode=$1 ;;
+  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|subagents|handback|requests|bg|loops|engine>" >&2; exit 2 ;;
 esac
 DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$DIR/../.." && pwd)
@@ -155,6 +159,8 @@ elif [ "$mode" = sidebar ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/sidebar-proof.sh || status=$?
 elif [ "$mode" = composer ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/composer-proof.sh || status=$?
+elif [ "$mode" = attach ]; then
+  docker exec "$NAME" bash /agents/attach-proof.sh || status=$?
 elif [ "$mode" = requests ]; then
   docker exec -e REQUEST_CASES "$NAME" dbus-run-session -- bash /agents/requests-proof.sh || status=$?
 elif [ "$mode" = bg ]; then
