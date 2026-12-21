@@ -1,0 +1,45 @@
+---
+type: Issue
+title: The editor pane saves with a button and edits a file on another machine
+description: The editor pane shows Save while a file is unsaved, and a file on another machine unlocks with an Edit button and saves back there.
+status: open
+timestamp: 2026-12-21T10:58:05Z
+---
+
+## 0059. The editor pane saves with a button and edits a file on another machine
+
+The editor pane gets a Save button while a file has unsaved changes, and a file on another machine can be unlocked for editing with an Edit button and saved back on that machine.
+
+### Scope
+
+- A Save button in the pane's header, beside the unsaved mark and "Open in Fresh", shown only while the text differs from the last text read or saved; it does what `cmd-s` does.
+- An Edit button in the header of a file opened from a workspace on another machine (today "File on another machine · read-only"); pressing it reopens the field editable on the same text.
+- Saving such a file writes it on that machine through Herdr's `exec` with `on`, because `writeTextFile` writes only on this machine (`types/herdr.d.ts:30-32`). The write is refused when the file on that machine no longer holds the text it was opened with, and it replaces the file atomically (a temporary file beside it, then a rename).
+- Out: unlocking the other read-only cases. A file of 1 MiB or more was read cut short (Herdr reads up to 1 MiB), a file that is not valid UTF-8 would lose its invalid bytes, and a path that does not resolve could have a link replaced by a file; they stay read-only with their reason in the header.
+- Out: handing a remote file to Fresh.
+
+#### Not yet specified
+
+- The largest remote file the Edit button offers, once the transport's argument limit is measured (Linux caps one argument at 128 KiB; a macOS machine caps all arguments near 1 MiB).
+- How the remote write is proved against a real machine without touching the owner's files.
+
+### Decision
+
+- 2026-12-21 (owner) the Save button shows only while there are unsaved changes; not taken: always shown and disabled without changes, no button (the shortcut only).
+- 2026-12-21 (owner) the Edit button unlocks only a file on another machine; not taken: also a file that is not valid UTF-8 with a warning, nothing until the real case is known.
+- 2026-12-21 (session, cheap) the button labels follow the pane's English labels: "Save" and "Edit".
+- 2026-12-21 (session, cheap) the slices run after issue 0055's test stand-in slice (S2c), which edits the same test folder `src/plugins/editor/tests/ui/editor-pane/`.
+- 2026-12-21 (owner) the playback is confirmed: the three slices and their order as planned; not taken: another order, another scope.
+
+### Acceptance
+
+- A1: A local editable file with unsaved changes shows Save; pressing it saves as `cmd-s` does, and the button goes away once saved.
+- A2: A file on another machine shows Edit; after pressing it, typing changes the text and Save writes it on that machine.
+- A3: A remote save whose file changed on that machine since it was opened writes nothing and shows the conflict, as a local one does.
+- A4: The other read-only cases show no Edit button.
+
+### Plan
+
+- S1: the Save button shown while the text is unsaved, pressing it asks the same save as `cmd-s` | files: src/plugins/editor/src/ui/editor-pane/view/header.ts, src/plugins/editor/src/ui/editor-pane/update.ts, src/plugins/editor/src/ui/editor-pane/model.ts, src/plugins/editor/tests/ui/editor-pane/** | after: issue 0055 S2c
+- S2: the remote write: a document opened from another machine saves there through `exec` with `on`, compare-and-swap on the opened text, atomic replace | files: src/plugins/editor/src/editor/document.ts, src/plugins/editor/src/adapters/local-files.ts, src/plugins/editor/tests/editor/** | after: none
+- S3: the Edit button on a remote read-only file reopens the field editable and lets Save use the remote write | files: src/plugins/editor/src/ui/editor-pane/**, src/plugins/editor/tests/ui/editor-pane/** | after: S1, S2
