@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { createTranscriptFollower, projectsRootOf, type FollowerOptions } from "../../src/follow/follow.ts";
+import { projectsRootOf } from "@herdr-ade/agent-port/transcript-path.ts";
+import { createTranscriptFollower, type FollowerOptions } from "../../src/follow/follow.ts";
 import type { HelperRun, HelperRunners, HelperTarget } from "../../src/helper/runner.ts";
 
 const ROOT = "/home/u/.claude/projects";

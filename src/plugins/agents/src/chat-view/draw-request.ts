@@ -8,7 +8,7 @@ import { Button, Textarea, h_flex, v_flex } from "gpui-base";
 import type { TextareaState } from "gpui-base";
 import { ENTER } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
-import type { AgentRequest, RequestOption } from "../port/request.ts";
+import type { AgentRequest, RequestOption } from "@herdr-ade/agent-port/request.ts";
 import type { ColumnWidth } from "./chat-width.ts";
 import {
   CARD_KEYS,

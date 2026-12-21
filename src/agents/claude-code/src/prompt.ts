@@ -1,0 +1,58 @@
+// Claude Code's prompt, read off the text of its screen. Claude Code draws its input box between two rules of `─`; the
+// first line of the box starts with the prompt mark, and the lines of a draft that follow are indented under it. Above
+// the box lies the conversation, whose own lines may start with the same mark, and below it one line of footer.
+import type { PromptReading } from "@herdr-ade/agent-port/prompt.ts";
+
+const RULE = /^\s*─{10,}\s*$/;
+/**
+ * The mark that starts the box's first line: the arrow (`>` in older builds), or `!` while shell mode is on. The gap
+ * Claude Code draws after it is a no-break space, so any white space is taken as the gap.
+ */
+const MARK = /^([❯>!])(?:\s(.*))?$/;
+/** How far the lines of a draft after its first are indented under the mark. */
+const INDENT = "  ";
+const UNKNOWN: PromptReading = { kind: "unknown" };
+
+/**
+ * The text of the box's lines: the first line without its mark and the others without their indent, joined by line
+ * breaks, with no space or line break at its end.
+ */
+function draftOf(box: readonly string[], mark: string, firstLine: string): string {
+  const rest = box.slice(1).map((line) => (line.startsWith(INDENT) ? line.slice(INDENT.length) : line));
+  const first = mark === "!" ? `!${firstLine === "" ? "" : ` ${firstLine}`}` : firstLine;
+  return [first, ...rest].join("\n").trimEnd();
+}
+
+/**
+ * Claude Code's prompt, read off its screen. Only the box between the last two rules is read, so an arrow line of the
+ * conversation above it never counts. A screen with fewer than two rules, or whose box does not start with the prompt
+ * mark (a dialog, a picker), is unknown. A draft is not appendable when Claude Code reads it by its start: the bang
+ * mark of bash mode, or a first character `/`, a slash command. The reading's `box` is the box's rows exactly as
+ * drawn, joined by line breaks, nothing trimmed. A draft may be a suggestion Claude Code drew (a grey line in the empty
+ * box) only when its text is on the box's first row alone: a row of text after the first, or an empty first row with
+ * text below it, is a person's draft.
+ *
+ * @param {string} screen - The terminal's screen as text.
+ * @returns {PromptReading} Empty when the box holds nothing but spaces, a draft with its text when it holds any, else unknown.
+ */
+export function readClaudeCodePrompt(screen: string): PromptReading {
+  const lines = screen.split("\n");
+  const rules = lines.flatMap((line, index) => (RULE.test(line) ? [index] : []));
+  const [top, bottom] = rules.slice(-2);
+  if (top === undefined || bottom === undefined) return UNKNOWN;
+  const box = lines.slice(top + 1, bottom);
+  const marked = MARK.exec((box[0] ?? "").trimEnd());
+  if (marked === null) return UNKNOWN;
+  const mark = marked[1] ?? "";
+  const text = draftOf(box, mark, (marked[2] ?? "").trimEnd());
+  const exact = box.join("\n");
+  if (text.trim() === "") return { kind: "empty", box: exact };
+  const textBelow = box.slice(1).some((line) => line.trim() !== "");
+  return {
+    kind: "draft",
+    text,
+    appendable: mark !== "!" && !text.startsWith("/"),
+    mayBeSuggestion: !textBelow,
+    box: exact,
+  };
+}

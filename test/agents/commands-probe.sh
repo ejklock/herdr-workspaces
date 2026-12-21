@@ -1,6 +1,6 @@
 #!/bin/bash
 # Inside the container: runs the plugin's own code that asks Claude Code 2.1.351 for its commands and lists a folder's
-# files (src/plugins/agents/src/adapters/claude-code/commands.ts and src/chat-view/folder-files.ts, read from /repo), with a
+# files (src/agents/claude-code/src/commands.ts and src/chat-view/folder-files.ts, read from /repo), with a
 # stand-in for Herdr's exec that starts real programs. Claude Code runs on a dummy key with the fake model server on its
 # own loopback and no network; the run writes its log to /out/commands-probe/probe.log.
 # The run fails when
@@ -53,7 +53,7 @@ prepare() {
 drive() {
   WORK=$WORK PLAIN=$PLAIN USER_CONFIG=$USER_CONFIG timeout "$LIMIT" node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module - <<'JS'
 import { execFile } from "node:child_process";
-import { readClaudeCodeCommands } from "/repo/src/plugins/agents/src/adapters/claude-code/commands.ts";
+import { readClaudeCodeCommands } from "/repo/src/agents/claude-code/src/commands.ts";
 import { listFolderFiles } from "/repo/src/plugins/agents/src/chat-view/folder-files.ts";
 
 const { WORK, PLAIN, USER_CONFIG } = process.env;

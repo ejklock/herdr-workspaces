@@ -4,8 +4,8 @@
 // (a key that opens a field, then the words) sends each later step only once the screen shows what it waits for, and
 // sends nothing more when the screen does not show it within a short while. It imports nothing from Herdr, so `hc` is
 // a fake in its tests.
-import type { Turn } from "../port/conversation.ts";
-import type { AgentRequest, KeyStep, RequestAdapter, RequestAnswer } from "../port/request.ts";
+import type { Turn } from "@herdr-ade/agent-port/conversation.ts";
+import type { AgentRequest, KeyStep, RequestAdapter, RequestAnswer } from "@herdr-ade/agent-port/request.ts";
 import type { HcAnswer } from "./composer.ts";
 
 /**

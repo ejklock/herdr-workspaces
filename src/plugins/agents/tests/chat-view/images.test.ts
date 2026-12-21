@@ -12,7 +12,7 @@ import {
   type ImageState,
 } from "../../src/chat-view/images.ts";
 import type { HelperRun, HelperRunner, HelperTarget, MachineSystem } from "../../src/helper/runner.ts";
-import type { ImageReference } from "../../src/port/conversation.ts";
+import type { ImageReference } from "@herdr-ade/agent-port/conversation.ts";
 import type { ExecResult } from "../../src/reader/read.ts";
 
 // The image store, driven the way the view drives it. What lies outside the process is faked as little as possible:

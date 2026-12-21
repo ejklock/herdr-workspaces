@@ -3,9 +3,9 @@
 // reader helper (on the agent's machine, when that is another one), written as text files into the app home and
 // decoded there by `base64`. The file is named by what it holds: Herdr keeps the first picture a path drew, so a name
 // must never stand for two pictures. It knows no gpui, so the view only asks it for the state of each picture.
-import { projectsRootOf } from "../follow/follow.ts";
+import { projectsRootOf } from "@herdr-ade/agent-port/transcript-path.ts";
 import type { HelperRunners, HelperTarget } from "../helper/runner.ts";
-import type { ImageReference } from "../port/conversation.ts";
+import type { ImageReference } from "@herdr-ade/agent-port/conversation.ts";
 import type { Exec } from "../reader/read.ts";
 import { bytesOfBase64, imageSize, type ImageSize } from "./image-size.ts";
 

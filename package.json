@@ -58,6 +58,7 @@
   },
   "type": "module",
   "workspaces": [
+    "src/agents/*",
     "src/core/*",
     "src/plugins/*"
   ],

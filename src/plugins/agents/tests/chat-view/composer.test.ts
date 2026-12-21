@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readClaudeCodePrompt } from "../../src/adapters/claude-code/prompt.ts";
+import { readClaudeCodePrompt } from "@herdr-ade/agent-claude-code";
 import {
   Composer,
   fieldPlaceholder,
@@ -17,8 +17,8 @@ import {
 } from "../../src/chat-view/composer.ts";
 import type { Shown } from "../../src/chat-view/pending.ts";
 import type { Status } from "../../src/chat-view/state.ts";
-import type { Turn } from "../../src/port/conversation.ts";
-import type { ReadPrompt } from "../../src/port/prompt.ts";
+import type { Turn } from "@herdr-ade/agent-port/conversation.ts";
+import type { ReadPrompt } from "@herdr-ade/agent-port/prompt.ts";
 
 // The input card's state: which button it shows, whether a press does anything, what the press runs through `hc`, and
 // the drafts it keeps per terminal. `hc` is the one fake: it is the program outside the process.
@@ -1111,7 +1111,17 @@ describe("the messages shown as pending after a press", () => {
   });
 });
 
-const SCREENS = join(dirname(fileURLToPath(import.meta.url)), "..", "adapters", "claude-code", "fixtures");
+const SCREENS = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+  "..",
+  "..",
+  "agents",
+  "claude-code",
+  "tests",
+  "fixtures",
+);
 const screenOf = (name: string): string => readFileSync(join(SCREENS, name), "utf8");
 
 /** An `hc` that answers `read` with the screen the test sets, and accepts every other command. */

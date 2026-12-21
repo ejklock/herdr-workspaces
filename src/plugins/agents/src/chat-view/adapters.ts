@@ -3,16 +3,20 @@
 // terminal's prompt. A new agent joins the list in `adapters/chat-programs.ts`, and the type checker then asks for its
 // entry in each table here; nothing else in the view names an agent.
 import { CLAUDE_CODE_KEY, hasChatAdapter, type ChatProgramKey } from "../adapters/chat-programs.ts";
-import { readClaudeCodeCommands } from "../adapters/claude-code/commands.ts";
-import { readClaudeCodePrompt } from "../adapters/claude-code/prompt.ts";
-import { claudeCodeRequestKeys, readClaudeCodeRequest } from "../adapters/claude-code/request.ts";
-import { listSubAgentIds, subAgentTranscript } from "../adapters/claude-code/subagents.ts";
-import { ClaudeCodeConversation } from "../adapters/claude-code/transcript.ts";
+import {
+  ClaudeCodeConversation,
+  claudeCodeRequestKeys,
+  listSubAgentIds,
+  readClaudeCodeCommands,
+  readClaudeCodePrompt,
+  readClaudeCodeRequest,
+  subAgentTranscript,
+} from "@herdr-ade/agent-claude-code";
 import { TerminalBinder } from "../bind/bind.ts";
 import { createTranscriptFollower, type Clock } from "../follow/follow.ts";
 import type { HelperRunners } from "../helper/runner.ts";
-import type { ReadPrompt } from "../port/prompt.ts";
-import type { RequestAdapter } from "../port/request.ts";
+import type { ReadPrompt } from "@herdr-ade/agent-port/prompt.ts";
+import type { RequestAdapter } from "@herdr-ade/agent-port/request.ts";
 import type { Exec } from "../reader/read.ts";
 import type { SessionAdapter } from "./session.ts";
 

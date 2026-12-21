@@ -161,7 +161,7 @@ echo "=== the prompt line sits in the bottom row between the left buttons and Se
 # only when the account makes the answer carry one.
 ACCOUNT_EMAIL=$(node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module - << 'JS'
 import { execFile } from "node:child_process";
-import { readClaudeCodeCommands } from "/repo/src/plugins/agents/src/adapters/claude-code/commands.ts";
+import { readClaudeCodeCommands } from "/repo/src/agents/claude-code/src/commands.ts";
 const exec = (command, args = [], options = {}) =>
   new Promise((resolve, reject) => {
     execFile(command, args, { timeout: options.timeout ?? 30000, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {

@@ -10,7 +10,13 @@
 // a sub-agent, or a session that stopped while one ran) until the parent's conversation changes again.
 import type { Clock, NextAnswer, OpenAnswer, TranscriptFollower } from "../follow/follow.ts";
 import type { HelperTarget } from "../helper/runner.ts";
-import type { ConversationSource, SubAgent, SubAgentIds, ToolCallItem, Turn } from "../port/conversation.ts";
+import type {
+  ConversationSource,
+  SubAgent,
+  SubAgentIds,
+  ToolCallItem,
+  Turn,
+} from "@herdr-ade/agent-port/conversation.ts";
 import type { ImageSource } from "./images.ts";
 
 /** What the watch asks of the agent's adapter. */

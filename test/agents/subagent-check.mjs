@@ -1,7 +1,7 @@
 // Inside the container: reads a Claude Code transcript with the agents plugin's own code, as the chat does, and says
 // what the chat draws of its sub-agents: the sub-agent rows of each turn (ConversationRows, src/chat-view/rows.ts) and
 // the list under the input card (listedSubAgents, src/chat-view/subagent-lines.ts), each with its type, task and state.
-// The transcript is read by `ClaudeCodeConversation` (src/adapters/claude-code/transcript.ts), run by Node's type
+// The transcript is read by `ClaudeCodeConversation` (src/agents/claude-code/src/transcript.ts), run by Node's type
 // stripping; with --sub-agent it reads a sub-agent's own transcript and prints the rows of its conversation.
 //
 // usage: node --experimental-strip-types subagent-check.mjs <transcript> [--expect N] [--running TASK] [--unnamed TASK] [--sub-agent]
@@ -12,8 +12,8 @@
 import { readFileSync } from "node:fs";
 
 const repo = process.env.REPO_ROOT ?? new URL("../..", import.meta.url).pathname;
-const { ClaudeCodeConversation } = await import(`${repo}/src/plugins/agents/src/adapters/claude-code/transcript.ts`);
-const { subAgentsOf } = await import(`${repo}/src/plugins/agents/src/port/conversation.ts`);
+const { ClaudeCodeConversation } = await import(`${repo}/src/agents/claude-code/src/transcript.ts`);
+const { subAgentsOf } = await import(`${repo}/src/agents/port/src/conversation.ts`);
 const { ConversationRows } = await import(`${repo}/src/plugins/agents/src/chat-view/rows.ts`);
 const { listedSubAgents, promptOf } = await import(`${repo}/src/plugins/agents/src/chat-view/subagent-lines.ts`);
 

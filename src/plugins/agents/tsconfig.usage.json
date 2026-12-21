@@ -1,4 +1,4 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["src/usage/**/*.ts", "src/port/**/*.ts", "src/reader/**/*.ts", "src/mods/usage/**/*.ts"]
+  "include": ["src/usage/**/*.ts", "src/reader/**/*.ts", "src/mods/usage/**/*.ts"]
 }

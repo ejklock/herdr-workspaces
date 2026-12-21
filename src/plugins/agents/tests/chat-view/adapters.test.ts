@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hasChatAdapter } from "../../src/adapters/chat-programs.ts";
 import { adapterChooser, promptReaderFor, requestAdapterFor } from "../../src/chat-view/adapters.ts";
-import { claudeCodeRequestKeys, readClaudeCodeRequest } from "../../src/adapters/claude-code/request.ts";
+import { claudeCodeRequestKeys, readClaudeCodeRequest } from "@herdr-ade/agent-claude-code";
 import type { HelperRun, HelperRunner, HelperRunners, HelperTarget } from "../../src/helper/runner.ts";
 import type { Exec } from "../../src/reader/read.ts";
 
@@ -157,7 +157,17 @@ describe("the adapter the chat view chooses", () => {
   });
 });
 
-const SCREENS = join(dirname(fileURLToPath(import.meta.url)), "..", "adapters", "claude-code", "fixtures");
+const SCREENS = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+  "..",
+  "..",
+  "agents",
+  "claude-code",
+  "tests",
+  "fixtures",
+);
 
 describe("the prompt reading the chat view chooses", () => {
   it("reads Claude Code's prompt by the program key Herdr detects, and no other program's", () => {

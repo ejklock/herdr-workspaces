@@ -1,7 +1,13 @@
 // What the chat writes about a sub-agent, apart from how it is drawn: the line naming the call it runs now, its tool uses
 // and time, the sub-agents the list under the input card shows, the prompt the main agent gave it (drawn on its own card
 // over the sub-agent's conversation), and the field's words while a sub-agent is viewed.
-import { subAgentsOf, type SubAgent, type ToolCallItem, type ToolView, type Turn } from "../port/conversation.ts";
+import {
+  subAgentsOf,
+  type SubAgent,
+  type ToolCallItem,
+  type ToolView,
+  type Turn,
+} from "@herdr-ade/agent-port/conversation.ts";
 import { formatDuration, type ChatRows } from "./rows.ts";
 import type { SubAgentLive } from "./subagents.ts";
 

@@ -14,7 +14,7 @@ import { Button, TextView, h_flex, v_flex } from "gpui-base";
 import { queuedActions, type QueuedRow } from "./composer.ts";
 import { ENTER, ENTER_RISE, FOLD, PULSE } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
-import type { ImageReference } from "../port/conversation.ts";
+import type { ImageReference } from "@herdr-ade/agent-port/conversation.ts";
 import { openBox, openRoom, thumbnailBox, type ImageSize } from "./image-size.ts";
 import { imageKey, type ImageState } from "./images.ts";
 import type { PendingMessage } from "./pending.ts";

@@ -1,244 +1,6 @@
 [
   {
     "type": "dependency",
-    "from": "src/plugins/agents/src/adapters/claude-code/commands.ts",
-    "to": "src/plugins/agents/src/follow/follow.ts",
-    "unresolvedTo": "../../follow/follow.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/adapters/claude-code/commands.ts",
-    "to": "src/plugins/agents/src/port/conversation.ts",
-    "unresolvedTo": "../../port/conversation.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/adapters/claude-code/commands.ts",
-    "to": "src/plugins/agents/src/reader/read.ts",
-    "unresolvedTo": "../../reader/read.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/adapters/claude-code/prompt.ts",
-    "to": "src/plugins/agents/src/port/prompt.ts",
-    "unresolvedTo": "../../port/prompt.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/adapters/claude-code/request.ts",
-    "to": "src/plugins/agents/src/port/conversation.ts",
-    "unresolvedTo": "../../port/conversation.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/adapters/claude-code/request.ts",
-    "to": "src/plugins/agents/src/port/request.ts",
-    "unresolvedTo": "../../port/request.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/adapters/claude-code/subagents.ts",
-    "to": "src/plugins/agents/src/follow/follow.ts",
-    "unresolvedTo": "../../follow/follow.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/adapters/claude-code/subagents.ts",
-    "to": "src/plugins/agents/src/helper/runner.ts",
-    "unresolvedTo": "../../helper/runner.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/adapters/claude-code/subagents.ts",
-    "to": "src/plugins/agents/src/port/conversation.ts",
-    "unresolvedTo": "../../port/conversation.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/adapters/claude-code/tool-views.ts",
-    "to": "src/plugins/agents/src/port/conversation.ts",
-    "unresolvedTo": "../../port/conversation.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/adapters/claude-code/transcript.ts",
-    "to": "src/plugins/agents/src/follow/records.ts",
-    "unresolvedTo": "../../follow/records.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/adapters/claude-code/transcript.ts",
-    "to": "src/plugins/agents/src/port/conversation.ts",
-    "unresolvedTo": "../../port/conversation.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/adapters/content-parts.ts",
-    "to": "src/plugins/agents/src/port/conversation.ts",
-    "unresolvedTo": "../port/conversation.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/adapters/pi/tool-views.ts",
-    "to": "src/plugins/agents/src/port/conversation.ts",
-    "unresolvedTo": "../../port/conversation.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/adapters/pi/transcript.ts",
-    "to": "src/plugins/agents/src/follow/records.ts",
-    "unresolvedTo": "../../follow/records.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/adapters/pi/transcript.ts",
-    "to": "src/plugins/agents/src/port/conversation.ts",
-    "unresolvedTo": "../../port/conversation.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/bind/bind.ts",
-    "to": "src/plugins/agents/src/adapters/claude-code/recognize.ts",
-    "unresolvedTo": "../adapters/claude-code/recognize.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "src/plugins/agents/src/bind/bind.ts",
     "to": "src/plugins/agents/src/helper/runner.ts",
     "unresolvedTo": "../helper/runner.ts",
@@ -256,76 +18,6 @@
     "from": "src/plugins/agents/src/chat-view/adapters.ts",
     "to": "src/plugins/agents/src/adapters/chat-programs.ts",
     "unresolvedTo": "../adapters/chat-programs.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/adapters.ts",
-    "to": "src/plugins/agents/src/adapters/claude-code/commands.ts",
-    "unresolvedTo": "../adapters/claude-code/commands.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/adapters.ts",
-    "to": "src/plugins/agents/src/adapters/claude-code/prompt.ts",
-    "unresolvedTo": "../adapters/claude-code/prompt.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/adapters.ts",
-    "to": "src/plugins/agents/src/adapters/claude-code/request.ts",
-    "unresolvedTo": "../adapters/claude-code/request.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/adapters.ts",
-    "to": "src/plugins/agents/src/adapters/claude-code/subagents.ts",
-    "unresolvedTo": "../adapters/claude-code/subagents.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/adapters.ts",
-    "to": "src/plugins/agents/src/adapters/claude-code/transcript.ts",
-    "unresolvedTo": "../adapters/claude-code/transcript.ts",
     "dependencyTypes": [
       "local",
       "import"
@@ -368,34 +60,6 @@
     "from": "src/plugins/agents/src/chat-view/adapters.ts",
     "to": "src/plugins/agents/src/helper/runner.ts",
     "unresolvedTo": "../helper/runner.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/adapters.ts",
-    "to": "src/plugins/agents/src/port/prompt.ts",
-    "unresolvedTo": "../port/prompt.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/adapters.ts",
-    "to": "src/plugins/agents/src/port/request.ts",
-    "unresolvedTo": "../port/request.ts",
     "dependencyTypes": [
       "local",
       "import"
@@ -463,51 +127,9 @@
   },
   {
     "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/completion-menu.ts",
-    "to": "src/plugins/agents/src/port/conversation.ts",
-    "unresolvedTo": "../port/conversation.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/completions.ts",
-    "to": "src/plugins/agents/src/port/conversation.ts",
-    "unresolvedTo": "../port/conversation.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "src/plugins/agents/src/chat-view/composer.ts",
     "to": "src/plugins/agents/src/helper/runner.ts",
     "unresolvedTo": "../helper/runner.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/composer.ts",
-    "to": "src/plugins/agents/src/port/prompt.ts",
-    "unresolvedTo": "../port/prompt.ts",
     "dependencyTypes": [
       "local",
       "import"
@@ -631,20 +253,6 @@
   },
   {
     "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/draw-request.ts",
-    "to": "src/plugins/agents/src/port/request.ts",
-    "unresolvedTo": "../port/request.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "src/plugins/agents/src/chat-view/draw-shell.ts",
     "to": "src/plugins/agents/src/look/palette.ts",
     "unresolvedTo": "../look/palette.ts",
@@ -676,20 +284,6 @@
     "from": "src/plugins/agents/src/chat-view/draw-subagents.ts",
     "to": "src/plugins/agents/src/look/palette.ts",
     "unresolvedTo": "../look/palette.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/draw-subagents.ts",
-    "to": "src/plugins/agents/src/port/conversation.ts",
-    "unresolvedTo": "../port/conversation.ts",
     "dependencyTypes": [
       "local",
       "import"
@@ -771,51 +365,9 @@
   },
   {
     "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/draw.ts",
-    "to": "src/plugins/agents/src/port/conversation.ts",
-    "unresolvedTo": "../port/conversation.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/folder-files.ts",
-    "to": "src/plugins/agents/src/port/conversation.ts",
-    "unresolvedTo": "../port/conversation.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "src/plugins/agents/src/chat-view/folder-files.ts",
     "to": "src/plugins/agents/src/reader/read.ts",
     "unresolvedTo": "../reader/read.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/images.ts",
-    "to": "src/plugins/agents/src/follow/follow.ts",
-    "unresolvedTo": "../follow/follow.ts",
     "dependencyTypes": [
       "local",
       "import"
@@ -842,36 +394,8 @@
   {
     "type": "dependency",
     "from": "src/plugins/agents/src/chat-view/images.ts",
-    "to": "src/plugins/agents/src/port/conversation.ts",
-    "unresolvedTo": "../port/conversation.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/images.ts",
     "to": "src/plugins/agents/src/reader/read.ts",
     "unresolvedTo": "../reader/read.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/input-history.ts",
-    "to": "src/plugins/agents/src/port/conversation.ts",
-    "unresolvedTo": "../port/conversation.ts",
     "dependencyTypes": [
       "local",
       "import"
@@ -928,132 +452,6 @@
     "from": "src/plugins/agents/src/chat-view/main.ts",
     "to": "src/plugins/agents/src/look/palette.ts",
     "unresolvedTo": "../look/palette.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/main.ts",
-    "to": "src/plugins/agents/src/port/conversation.ts",
-    "unresolvedTo": "../port/conversation.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/main.ts",
-    "to": "src/plugins/agents/src/port/request.ts",
-    "unresolvedTo": "../port/request.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/pending.ts",
-    "to": "src/plugins/agents/src/port/conversation.ts",
-    "unresolvedTo": "../port/conversation.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/request-card.ts",
-    "to": "src/plugins/agents/src/port/request.ts",
-    "unresolvedTo": "../port/request.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/requests.ts",
-    "to": "src/plugins/agents/src/port/conversation.ts",
-    "unresolvedTo": "../port/conversation.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/requests.ts",
-    "to": "src/plugins/agents/src/port/request.ts",
-    "unresolvedTo": "../port/request.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/rows.ts",
-    "to": "src/plugins/agents/src/port/conversation.ts",
-    "unresolvedTo": "../port/conversation.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/session.ts",
-    "to": "src/plugins/agents/src/adapters/claude-code/commands.ts",
-    "unresolvedTo": "../adapters/claude-code/commands.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/session.ts",
-    "to": "src/plugins/agents/src/adapters/claude-code/recognize.ts",
-    "unresolvedTo": "../adapters/claude-code/recognize.ts",
     "dependencyTypes": [
       "local",
       "import"
@@ -1122,20 +520,6 @@
   {
     "type": "dependency",
     "from": "src/plugins/agents/src/chat-view/session.ts",
-    "to": "src/plugins/agents/src/port/conversation.ts",
-    "unresolvedTo": "../port/conversation.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/session.ts",
     "to": "src/plugins/agents/src/reader/read.ts",
     "unresolvedTo": "../reader/read.ts",
     "dependencyTypes": [
@@ -1152,20 +536,6 @@
     "from": "src/plugins/agents/src/chat-view/shell-syntax.ts",
     "to": "src/plugins/agents/src/look/palette.ts",
     "unresolvedTo": "../look/palette.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/subagent-lines.ts",
-    "to": "src/plugins/agents/src/port/conversation.ts",
-    "unresolvedTo": "../port/conversation.ts",
     "dependencyTypes": [
       "local",
       "import"
@@ -1194,34 +564,6 @@
     "from": "src/plugins/agents/src/chat-view/subagents.ts",
     "to": "src/plugins/agents/src/helper/runner.ts",
     "unresolvedTo": "../helper/runner.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/subagents.ts",
-    "to": "src/plugins/agents/src/port/conversation.ts",
-    "unresolvedTo": "../port/conversation.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/word-diff.ts",
-    "to": "src/plugins/agents/src/port/conversation.ts",
-    "unresolvedTo": "../port/conversation.ts",
     "dependencyTypes": [
       "local",
       "import"
@@ -1264,62 +606,6 @@
     "from": "src/plugins/agents/src/follow/follow.ts",
     "to": "src/plugins/agents/src/effect/run.ts",
     "unresolvedTo": "../effect/run.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/follow/follow.ts",
-    "to": "src/plugins/agents/src/helper/runner.ts",
-    "unresolvedTo": "../helper/runner.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/helper/runner.ts",
-    "to": "src/plugins/agents/src/reader/read.ts",
-    "unresolvedTo": "../reader/read.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/port/conversation.ts",
-    "to": "src/plugins/agents/src/follow/records.ts",
-    "unresolvedTo": "../follow/records.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/reader/read.ts",
-    "to": "src/plugins/agents/src/port/snapshot.ts",
-    "unresolvedTo": "../port/snapshot.ts",
     "dependencyTypes": [
       "local",
       "import"

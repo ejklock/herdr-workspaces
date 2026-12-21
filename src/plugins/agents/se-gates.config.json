@@ -9,6 +9,6 @@
       "mods/chat-view",
       "mods/usage"
     ],
-    "ignore_reason": "mods/chat, mods/chat-view and mods/usage hold the mod manifests and loaders the app reads (tsc writes to the repository's build/ folder); the sources are in src/chat, src/chat-view, src/look, src/usage, src/port and src/reader"
+    "ignore_reason": "mods/chat, mods/chat-view and mods/usage hold the mod manifests and loaders the app reads (tsc writes to the repository's build/ folder); the sources are in src/chat, src/chat-view, src/look, src/usage and src/reader"
   }
 }

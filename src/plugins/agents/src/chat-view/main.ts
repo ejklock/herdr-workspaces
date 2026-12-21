@@ -30,8 +30,8 @@ import {
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, PULSE } from "../look/motion.ts";
 import { Palette } from "../look/palette.ts";
 import { createHelperRunners, type HelperRunners } from "../helper/runner.ts";
-import type { ImageReference, SubAgent, Turn } from "../port/conversation.ts";
-import type { AgentRequest, RequestAnswer } from "../port/request.ts";
+import type { ImageReference, SubAgent, Turn } from "@herdr-ade/agent-port/conversation.ts";
+import type { AgentRequest, RequestAnswer } from "@herdr-ade/agent-port/request.ts";
 import { backCommand } from "../chat/pane-swap.ts";
 import { adapterChooser, promptReaderFor, requestAdapterFor } from "./adapters.ts";
 import { Arrivals } from "./arrivals.ts";

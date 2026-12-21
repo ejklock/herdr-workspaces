@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ClaudeCodeConversation } from "../../src/adapters/claude-code/transcript.ts";
+import { ClaudeCodeConversation } from "@herdr-ade/agent-claude-code";
 import { SubAgentWatch, type SubAgentSource } from "../../src/chat-view/subagents.ts";
 import type { Clock, NextAnswer, OpenAnswer, TranscriptFollower } from "../../src/follow/follow.ts";
 import type { FollowLine } from "../../src/follow/records.ts";
-import type { SubAgent, SubAgentIds } from "../../src/port/conversation.ts";
+import type { SubAgent, SubAgentIds } from "@herdr-ade/agent-port/conversation.ts";
 
 // The watch over a conversation's sub-agents: it finds the id of a running one the parent has not named yet, follows
 // each running one's own transcript (and the one the person opened), and says what each did so far. The helper and the
@@ -44,7 +44,10 @@ class FakeClock implements Clock {
 function subAgentLines(): FollowLine[] {
   const lines: FollowLine[] = [];
   let start = 0;
-  for (const text of readFileSync(join(HERE, "../adapters/claude-code/fixtures/harness-subagent.jsonl"), "utf8")
+  for (const text of readFileSync(
+    join(HERE, "../../../../agents/claude-code/tests/fixtures/harness-subagent.jsonl"),
+    "utf8",
+  )
     .split("\n")
     .slice(0, -1)) {
     lines.push({ start, end: start + Buffer.byteLength(text) + 1, text });

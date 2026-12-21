@@ -23,7 +23,7 @@ import type {
   ToolView,
   Turn,
   TurnItem,
-} from "../../src/port/conversation.ts";
+} from "@herdr-ade/agent-port/conversation.ts";
 
 // The rows a chat view draws from the conversation port's turns. Fixtures use the port's own types, so no agent is named.
 

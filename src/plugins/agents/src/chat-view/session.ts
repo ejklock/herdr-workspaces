@@ -4,7 +4,7 @@
 // from Herdr, so everything outside the process (`hc`, the helper, the clock) is a fake in its tests.
 import type { BindableTerminal, Binding } from "../bind/bind.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "../follow/follow.ts";
-import type { Foreground } from "../adapters/claude-code/recognize.ts";
+import type { CommandsTarget, Foreground } from "@herdr-ade/agent-claude-code";
 import { UNSUPPORTED_MESSAGE, type HelperTarget } from "../helper/runner.ts";
 import {
   subAgentsOf,
@@ -13,8 +13,7 @@ import {
   type FilesAnswer,
   type SubAgent,
   type Turn,
-} from "../port/conversation.ts";
-import type { CommandsTarget } from "../adapters/claude-code/commands.ts";
+} from "@herdr-ade/agent-port/conversation.ts";
 import type { FollowLine } from "../follow/records.ts";
 import type { ImageSource } from "./images.ts";
 import type { Exec } from "../reader/read.ts";

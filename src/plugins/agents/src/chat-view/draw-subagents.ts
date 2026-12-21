@@ -17,7 +17,7 @@ import type { Palette } from "../look/palette.ts";
 import type { ColumnWidth } from "./chat-width.ts";
 import { MAIN_ENTRY } from "./subagent-keys.ts";
 import type { ConversationLook } from "./conversation-look.ts";
-import type { SubAgent, SubAgentState } from "../port/conversation.ts";
+import type { SubAgent, SubAgentState } from "@herdr-ade/agent-port/conversation.ts";
 import type { SubAgentRow } from "./rows.ts";
 import { callLabel, firstLine, statsOf } from "./subagent-lines.ts";
 import type { SubAgentLive } from "./subagents.ts";

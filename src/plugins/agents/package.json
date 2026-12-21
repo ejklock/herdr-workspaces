@@ -15,7 +15,6 @@
     "#look/*": "./src/look/*",
     "#mods/*": "./src/mods/*",
     "#pane-header/*": "./src/pane-header/*",
-    "#port/*": "./src/port/*",
     "#reader/*": "./src/reader/*",
     "#usage/*": "./src/usage/*"
   },
@@ -28,6 +27,11 @@
     "pretypecheck": "sh ../../../bin/plugin/copy-types",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.view.json --noEmit && tsc -p tsconfig.usage.json --noEmit && tsc -p tsconfig.pane-header.json --noEmit && tsc -p tsconfig.test.json",
     "test": "node --test --test-timeout=10000"
+  },
+  "dependencies": {
+    "@herdr-ade/agent-claude-code": "*",
+    "@herdr-ade/agent-pi": "*",
+    "@herdr-ade/agent-port": "*"
   },
   "devDependencies": {
     "@exodus/bytes": "1.16.0",

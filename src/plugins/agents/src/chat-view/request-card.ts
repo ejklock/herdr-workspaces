@@ -2,7 +2,7 @@
 // card answers, and the key bindings that bring those keys to it. It reads only the port's request, so it serves every
 // agent. The card shows the request the agent shows; the person's highlight and ticks live here until the answer is
 // sent, and start over when another request shows.
-import type { AgentRequest, RequestAnswer } from "../port/request.ts";
+import type { AgentRequest, RequestAnswer } from "@herdr-ade/agent-port/request.ts";
 
 /** The person's place on the card: the request it belongs to, the highlighted option and the ticked ones, ascending. */
 export type CardChoice = { same: string; highlighted: number; ticked: readonly number[] };

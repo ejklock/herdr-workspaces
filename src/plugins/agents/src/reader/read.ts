@@ -1,14 +1,14 @@
 // Reads a terminal's usage snapshot on the machine the terminal runs on, through an exec Herdr routes there.
-import { BY_TERMINAL_KEY, MAX_SNAPSHOT_CHARS, WANT_KEY, parseSnapshot, type UsageSnapshot } from "../port/snapshot.ts";
+import type { Exec, ExecResult } from "@herdr-ade/agent-port/exec.ts";
+import {
+  BY_TERMINAL_KEY,
+  MAX_SNAPSHOT_CHARS,
+  WANT_KEY,
+  parseSnapshot,
+  type UsageSnapshot,
+} from "@herdr-ade/agent-port/snapshot.ts";
 
-export type ExecResult = { code: number; stdout: string; stderr: string };
-
-/** Herdr's `exec`: runs a program on `on` (a machine's name), or on this computer when `on` is null. */
-export type Exec = (
-  command: string,
-  args?: string[],
-  options?: { on?: string | null; timeout?: number },
-) => Promise<ExecResult>;
+export type { Exec, ExecResult };
 
 /** A terminal whose usage a consumer shows: Herdr's terminal id and the machine it runs on, null for this computer. */
 export type UsageTarget = { terminal: string; machine: string | null };

@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { CompletionMenu, type MenuView, type ReadTicket } from "../../src/chat-view/completion-menu.ts";
-import type { AgentCommand, CommandsAnswer, FilesAnswer } from "../../src/port/conversation.ts";
+import type { AgentCommand, CommandsAnswer, FilesAnswer } from "@herdr-ade/agent-port/conversation.ts";
 
 // The state of the composer's completion menu, driven as the chat view drives it: follow the draft and the caret, take the
 // read the open menu asks for, hand in the answer, press keys, and read what to draw. The clock is the test's.

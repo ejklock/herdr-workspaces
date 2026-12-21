@@ -1,7 +1,7 @@
 // Which words of a changed line differ from the line it replaced, so a diff can mark them on a stronger shade. Each run
 // of removed lines pairs, line by line, with the run of added lines right after it; the tokens of a pair (words,
 // runs of space, single punctuation marks) are compared by their longest common subsequence.
-import type { DiffOp } from "../port/conversation.ts";
+import type { DiffOp } from "@herdr-ade/agent-port/conversation.ts";
 
 /** One line of a diff as plain text. */
 export type WordDiffLine = { op: DiffOp; text: string };

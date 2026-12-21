@@ -1647,7 +1647,7 @@ NOTICE_WITHIN=5
 # without the box (see prompt_box).
 prompt_reading() {
   hc read "$1" | REPO_ROOT=/repo node --experimental-strip-types --disable-warning=ExperimentalWarning -e '
-    import(process.env.REPO_ROOT + "/src/plugins/agents/src/adapters/claude-code/prompt.ts").then(({ readClaudeCodePrompt }) => {
+    import(process.env.REPO_ROOT + "/src/agents/claude-code/src/prompt.ts").then(({ readClaudeCodePrompt }) => {
       const { box, ...reading } = readClaudeCodePrompt(require("fs").readFileSync(0, "utf8"));
       console.log(JSON.stringify(reading));
     });
@@ -1658,7 +1658,7 @@ prompt_reading() {
 # reading cannot tell.
 prompt_box() {
   hc read "$1" | REPO_ROOT=/repo node --experimental-strip-types --disable-warning=ExperimentalWarning -e '
-    import(process.env.REPO_ROOT + "/src/plugins/agents/src/adapters/claude-code/prompt.ts").then(({ readClaudeCodePrompt }) => {
+    import(process.env.REPO_ROOT + "/src/agents/claude-code/src/prompt.ts").then(({ readClaudeCodePrompt }) => {
       const reading = readClaudeCodePrompt(require("fs").readFileSync(0, "utf8"));
       console.log(JSON.stringify(reading.kind === "unknown" ? null : reading.box));
     });
@@ -2129,7 +2129,7 @@ record_kind() {
 # one list per turn, as JSON: "person: <text>" for each person's item and the item's kind for any other.
 drawn_turns() {
   REPO_ROOT=/repo node --experimental-strip-types --disable-warning=ExperimentalWarning -e '
-    import(process.env.REPO_ROOT + "/src/plugins/agents/src/adapters/claude-code/transcript.ts").then(({ ClaudeCodeConversation }) => {
+    import(process.env.REPO_ROOT + "/src/agents/claude-code/src/transcript.ts").then(({ ClaudeCodeConversation }) => {
       const lines = [];
       let start = 0;
       for (const text of require("fs").readFileSync(process.argv[1], "utf8").split("\n").slice(0, -1)) {

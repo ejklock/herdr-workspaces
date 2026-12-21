@@ -3,7 +3,7 @@
 // (`hc`, the files, the clock) is a fake in its tests and the view only draws what `card()` says.
 import { landedPath } from "../helper/runner.ts";
 import { addAttachment, messageOf, removeAttachment, type Attachment } from "./attachments.ts";
-import type { PromptReading, ReadPrompt } from "../port/prompt.ts";
+import type { PromptReading, ReadPrompt } from "@herdr-ade/agent-port/prompt.ts";
 import { PendingMessages, type PendingMessage, type Shown } from "./pending.ts";
 import { MessageQueue, type QueuedMessage } from "./queue.ts";
 import type { Status } from "./state.ts";
