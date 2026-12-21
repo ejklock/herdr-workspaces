@@ -22,11 +22,24 @@ const PASTE_FOLDER = "tmp/chat-paste";
 /** How long one tool may take, in milliseconds. */
 const TOOL_TIMEOUT_MS = 15_000;
 
+/** How a rejection of `exec` says that the program could not start, as opposed to a timeout or a refusal; Herdr's text is not documented, so this is the wording the helper runner also reads. */
+const PROGRAM_NOT_FOUND = /ENOENT|not found|no such file|cannot find|can't find|os error [23]\b/i;
+/** The class names `clipboard info` gives a TIFF picture, which `the clipboard as «class PNGf»` converts. */
+const TIFF_PICTURE = /«class TIFF»|TIFF picture/;
+/** What a Finder copy stores in place of a file's path: a file reference URL, which only NSURL turns into the path. */
+const FILE_REFERENCE_PREFIX = "/.file/id=";
+
+/** The pictures this process wrote and nothing has released, which the sweep at start leaves alone. */
+const heldPictures = new Set<string>();
+
 /** What the clipboard offers that a message can carry. */
 type Kinds = { files: boolean; image: boolean };
 
 /** How a run of a tool ended: its output, that the tool could not start, or why it failed. */
 type Ran = { kind: "ok"; stdout: string } | { kind: "missing" } | { kind: "failed"; reason: string };
+
+/** The files a list names: their absolute paths, and how many entries named a file that could not be located. */
+type FileList = { paths: string[]; unlocated: number };
 
 /** The answer of one step of a tool: its value, that the tool could not start, or why it failed. */
 type Got<T> = { kind: "ok"; value: T } | { kind: "missing" } | { kind: "failed"; reason: string };
@@ -38,7 +51,7 @@ interface ClipboardTool {
   /** What the clipboard holds. */
   kinds(): Promise<Got<Kinds>>;
   /** The absolute paths of the copied files. */
-  files(): Promise<Got<string[]>>;
+  files(): Promise<Got<FileList>>;
   /** Writes the clipboard's PNG to `dest`, whose folder exists. */
   image(dest: string): Promise<Got<undefined>>;
 }
@@ -49,6 +62,11 @@ const firstLine = (text: string): string | undefined =>
     .map((line) => line.trim())
     .find((line) => line !== "");
 
+const failure = (name: string, why: string): { kind: "failed"; reason: string } => ({
+  kind: "failed",
+  reason: `${name} failed: ${why}`,
+});
+
 /**
  * Runs one program of a tool.
  *
@@ -56,34 +74,40 @@ const firstLine = (text: string): string | undefined =>
  * @param {string} name - The tool's name, which starts the reason of a failure.
  * @param {string} command - The program.
  * @param {string[]} args - Its arguments.
- * @returns {Promise<Ran>} What it printed; that it could not start; or why it exited non-zero.
+ * @returns {Promise<Ran>} What it printed; that it could not start; or why it was rejected or exited non-zero, which starts with the tool's name and "failed".
  */
 async function run(exec: Exec, name: string, command: string, args: string[]): Promise<Ran> {
   try {
     const answer = await exec(command, args, { timeout: TOOL_TIMEOUT_MS });
     if (answer.code === 0) return { kind: "ok", stdout: answer.stdout };
-    return { kind: "failed", reason: `${name}: ${firstLine(answer.stderr) ?? `exited with code ${answer.code}`}` };
-  } catch {
-    return { kind: "missing" };
+    return failure(name, firstLine(answer.stderr) ?? `exited with code ${answer.code}`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return PROGRAM_NOT_FOUND.test(message)
+      ? { kind: "missing" }
+      : failure(name, firstLine(message) ?? "it was rejected");
   }
 }
 
 /**
  * The absolute local paths a list of files names, one per line: a plain path, or a `file://` URI whose escapes are
- * decoded. A comment, a blank line, a URI of another host or scheme and a path that is not absolute are left out.
+ * decoded. A comment, a blank line, a URI of another host or scheme and a path that is not absolute are left out. A
+ * Finder file reference (`/.file/id=…`, which is no path on disk) is counted and not returned.
  *
  * @param {string} text - The lines, as a `text/uri-list` or a tool's printed paths.
- * @returns {string[]} The paths, in order.
+ * @returns {FileList} The paths, in order, and the number of file references.
  */
-export function pathsOfFileList(text: string): string[] {
-  const paths: string[] = [];
+export function filesOfList(text: string): FileList {
+  const files: FileList = { paths: [], unlocated: 0 };
   for (const raw of text.split("\n")) {
     const line = raw.replace(/\r$/, "");
     if (line.trim() === "" || line.startsWith("#")) continue;
     const path = line.startsWith("/") ? line : pathOfFileUri(line.trim());
-    if (path?.startsWith("/") === true && !path.includes("\0")) paths.push(path);
+    if (path?.startsWith("/") !== true || path.includes("\0")) continue;
+    if (path.startsWith(FILE_REFERENCE_PREFIX)) files.unlocated += 1;
+    else files.paths.push(path);
   }
-  return paths;
+  return files;
 }
 
 function pathOfFileUri(uri: string): string | undefined {
@@ -137,9 +161,9 @@ class MimeTool implements ClipboardTool {
     return { kind: "ok", value: { files: types.has("text/uri-list"), image: types.has("image/png") } };
   }
 
-  async files(): Promise<Got<string[]>> {
+  async files(): Promise<Got<FileList>> {
     const ran = await run(this.exec, this.name, this.name, this.readType("text/uri-list"));
-    return ran.kind === "ok" ? { kind: "ok", value: pathsOfFileList(ran.stdout) } : ran;
+    return ran.kind === "ok" ? { kind: "ok", value: filesOfList(ran.stdout) } : ran;
   }
 
   async image(dest: string): Promise<Got<undefined>> {
@@ -172,19 +196,27 @@ const WRITE_PNG = [
   "end run",
 ];
 
-/** The script that prints the file URL of each file on the clipboard, one per line, whatever their number. */
+/**
+ * The script that prints the path of each file on the clipboard, one per line, whatever their number. A Finder copy
+ * stores a file reference URL (`file:///.file/id=…`), so each URL is read as an NSURL and turned into the file path URL
+ * it stands for; an item that is no file URL, or has no path, is skipped.
+ */
 const LIST_FILE_URLS = [
   'ObjC.import("AppKit");',
   "const items = $.NSPasteboard.generalPasteboard.pasteboardItems;",
-  "const urls = [];",
+  "const paths = [];",
   "for (let i = 0; items && i < items.count; i += 1) {",
-  '  const url = items.objectAtIndex(i).stringForType("public.file-url");',
-  "  if (!url.isNil()) urls.push(ObjC.unwrap(url));",
+  '  const text = items.objectAtIndex(i).stringForType("public.file-url");',
+  "  if (text.isNil()) continue;",
+  "  const url = $.NSURL.URLWithString(text);",
+  "  if (url.isNil()) continue;",
+  "  const located = url.filePathURL;",
+  "  if (!located.isNil()) paths.push(ObjC.unwrap(located.path));",
   "}",
-  'urls.join("\\n");',
+  'paths.join("\\n");',
 ];
 
-/** `osascript`: `clipboard info` names the classes on the clipboard (`«class furl»` for copied files, `«class PNGf»` for a PNG). */
+/** `osascript`: `clipboard info` names the classes on the clipboard (`«class furl»` for copied files, `«class PNGf»` for a PNG, `«class TIFF»` for a TIFF picture, which the PNG coercion converts). */
 class MacTool implements ClipboardTool {
   readonly name = "osascript";
   private readonly exec: Exec;
@@ -199,17 +231,20 @@ class MacTool implements ClipboardTool {
     if (ran.kind !== "ok") return ran;
     return {
       kind: "ok",
-      value: { files: ran.stdout.includes("«class furl»"), image: ran.stdout.includes("«class PNGf»") },
+      value: {
+        files: ran.stdout.includes("«class furl»"),
+        image: ran.stdout.includes("«class PNGf»") || TIFF_PICTURE.test(ran.stdout),
+      },
     };
   }
 
-  async files(): Promise<Got<string[]>> {
+  async files(): Promise<Got<FileList>> {
     const ran = await run(this.exec, this.name, this.name, [
       "-l",
       "JavaScript",
       ...LIST_FILE_URLS.flatMap((line) => ["-e", line]),
     ]);
-    return ran.kind === "ok" ? { kind: "ok", value: pathsOfFileList(ran.stdout) } : ran;
+    return ran.kind === "ok" ? { kind: "ok", value: filesOfList(ran.stdout) } : ran;
   }
 
   async image(dest: string): Promise<Got<undefined>> {
@@ -246,7 +281,8 @@ export class SystemClipboard implements PasteSource {
     }
     const names = tools.map((tool) => tool.name);
     return failed(
-      failure ?? (names.length === 1 ? `${names[0]} is not installed` : `Neither ${names.join(" nor ")} is installed`),
+      failure ??
+        (names.length === 1 ? notInstalled(names[0] ?? "the tool") : `Neither ${names.join(" nor ")} is installed`),
     );
   }
 
@@ -258,6 +294,7 @@ export class SystemClipboard implements PasteSource {
    */
   async discard(path: string): Promise<void> {
     if (!path.startsWith(`${this.folder()}/`) || path.includes("/../")) return;
+    heldPictures.delete(path);
     await run(this.host.exec, "rm", "rm", ["-f", "--", path]);
   }
 
@@ -293,7 +330,12 @@ export class SystemClipboard implements PasteSource {
     if (kinds.files) {
       const files = await tool.files();
       if (files.kind === "failed") return failed(files.reason);
-      if (files.kind === "ok" && files.value.length > 0) return { kind: "files", paths: files.value };
+      if (files.kind === "ok" && (files.value.paths.length > 0 || files.value.unlocated > 0))
+        return {
+          kind: "files",
+          paths: files.value.paths,
+          ...(files.value.unlocated > 0 ? { unlocated: files.value.unlocated } : {}),
+        };
     }
     return kinds.image ? this.saveImage(tool) : { kind: "empty" };
   }
@@ -302,12 +344,40 @@ export class SystemClipboard implements PasteSource {
     this.pastes += 1;
     const dest = `${this.folder()}/paste-${this.host.now()}-${this.pastes}.png`;
     const made = await run(this.host.exec, "mkdir", "mkdir", ["-p", "--", this.folder()]);
-    if (made.kind !== "ok") return failed(made.kind === "failed" ? made.reason : "mkdir could not run");
+    if (made.kind !== "ok") return failed(made.kind === "failed" ? made.reason : notInstalled("mkdir"));
+    heldPictures.add(dest);
     const saved = await tool.image(dest);
     if (saved.kind === "ok") return { kind: "image", path: dest };
     await this.discard(dest);
-    return failed(saved.kind === "failed" ? saved.reason : `${tool.name} could not run`);
+    return failed(saved.kind === "failed" ? saved.reason : notInstalled(tool.name));
   }
 }
 
 const failed = (reason: string): ClipboardContent => ({ kind: "failed", reason });
+
+const notInstalled = (name: string): string => `${name} is not installed`;
+
+/**
+ * Removes the `paste-*.png` files under the app's paste folder that an earlier run left, once at start. A picture this
+ * process wrote and nothing released yet is kept, since a chip may hold it; nothing else in the folder, and nothing
+ * outside it, is touched.
+ *
+ * @param {Pick<ClipboardHost, "exec" | "appHome">} host - Runs a program on this computer, and its app home.
+ * @returns {Promise<void>} Settles once the files are gone or could not be listed; never rejects.
+ */
+export async function sweepPastedImages(host: Pick<ClipboardHost, "exec" | "appHome">): Promise<void> {
+  const folder = `${host.appHome()}/${PASTE_FOLDER}`;
+  const listed = await run(host.exec, "find", "find", [
+    folder,
+    "-maxdepth",
+    "1",
+    "-type",
+    "f",
+    "-name",
+    "paste-*.png",
+    "-print0",
+  ]);
+  if (listed.kind !== "ok") return;
+  const left = listed.stdout.split("\0").filter((path) => path.startsWith(`${folder}/`) && !heldPictures.has(path));
+  if (left.length > 0) await run(host.exec, "rm", "rm", ["-f", "--", ...left]);
+}

@@ -35,7 +35,7 @@ import type { Clock } from "#follow/follow.ts";
 import type { AgentRequest, HelperRunners, ImageReference, RequestAnswer, SubAgent, Turn } from "@herdr-ade/agent-port";
 import { backCommand } from "../chat/pane-swap.ts";
 import { adapterChooser, promptReaderFor, requestAdapterFor } from "#adapters/registry.ts";
-import { SystemClipboard } from "#adapters/clipboard.ts";
+import { SystemClipboard, sweepPastedImages } from "#adapters/clipboard.ts";
 import { composerAdapters, composerFieldSource, composerSource, fieldAdapters } from "#adapters/composer.ts";
 import { conversationAdapters, linkSession, loopReports, sessionSource } from "#adapters/session.ts";
 import type { ComposerModel, ComposerMsg, FieldSeen } from "#ui/composer/model.ts";
@@ -1016,7 +1016,7 @@ class ChatScreen {
 
   /**
    * The store of the images of the session shown: the same while the session is, a new one with nothing opened or faded
-   * for another session. The first store of a chat view also cleans the cache of old pictures. The view only draws a conversation once `init` ran, so the runners and the context are there.
+   * for another session. The first store of a chat view also cleans the cache of old pictures and removes the pasted pictures a closed app left. The view only draws a conversation once `init` ran, so the runners and the context are there.
    */
   private storeFor(source: ImageSource): ImageStore {
     const { runners, asyncContext } = this;
@@ -1026,6 +1026,7 @@ class ChatScreen {
     if (!this.cacheCleaned) {
       this.cacheCleaned = true;
       void cleanImageCache({ exec, appHome });
+      void sweepPastedImages({ exec, appHome });
     }
     this.images?.close();
     this.openImages.clear();

@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SystemClipboard } from "../../src/adapters/clipboard.ts";
+import { SystemClipboard, sweepPastedImages } from "../../src/adapters/clipboard.ts";
 import type { ClipboardContent } from "../../src/chat-view/composer.ts";
 import type { ExecResult } from "@herdr-ade/agent-port";
 
@@ -130,7 +130,7 @@ beforeEach(() => {
   clip = join(root, "clip");
   mkdirSync(home);
   mkdirSync(bin);
-  link("sh", "mkdir", "rm", "cat");
+  link("sh", "mkdir", "rm", "cat", "find");
 });
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -237,17 +237,75 @@ describe("reading the clipboard on Linux", () => {
     clipboard({});
     const { clipboard: system } = onLinux();
     const content = await system.read();
-    assert.equal(content.kind, "failed");
-    assert.match(content.kind === "failed" ? content.reason : "", /wl-paste.*xclip|xclip.*wl-paste/);
+    assert.deepEqual(content, { kind: "failed", reason: "Neither wl-paste nor xclip is installed" });
   });
 
-  it("fails with what the tool said when it exits non-zero", async () => {
+  it("says the tool failed, with what it said, when it exits non-zero; it does not say the tool is missing", async () => {
     tool("wl-paste", 'echo "compositor said no" >&2; exit 3');
     clipboard({});
     const { clipboard: system } = onLinux();
-    const content = await system.read();
-    assert.equal(content.kind, "failed");
-    assert.match(content.kind === "failed" ? content.reason : "", /compositor said no/);
+    assert.deepEqual(await system.read(), { kind: "failed", reason: "wl-paste failed: compositor said no" });
+  });
+
+  it("says the tool failed when it starts and is rejected for a reason other than being missing, even with the other tool missing", async () => {
+    const exec = async (command: string): Promise<ExecResult> => {
+      if (command === "wl-paste") throw new Error("timed out after 15000 ms");
+      throw new Error(`spawn ${command} ENOENT`);
+    };
+    const system = new SystemClipboard({ exec, platform: () => "linux", appHome: () => home, now: () => NOW });
+    assert.deepEqual(await system.read(), { kind: "failed", reason: "wl-paste failed: timed out after 15000 ms" });
+  });
+
+  it("says the tool is not installed for each way Herdr says a program could not start", async () => {
+    for (const message of [
+      "spawn xclip ENOENT",
+      "No such file or directory (os error 2)",
+      "The system cannot find the file specified. (os error 2)",
+      "program not found",
+    ]) {
+      const exec = async (): Promise<ExecResult> => {
+        throw new Error(message);
+      };
+      const system = new SystemClipboard({ exec, platform: () => "linux", appHome: () => home, now: () => NOW });
+      assert.deepEqual(
+        await system.read(),
+        { kind: "failed", reason: "Neither wl-paste nor xclip is installed" },
+        message,
+      );
+    }
+  });
+
+  it("takes no picture in a format other than PNG", async () => {
+    wlPaste();
+    clipboard({ types: ["image/tiff", "image/jpeg"], data: { "image/tiff": PNG } });
+    const { clipboard: system } = onLinux();
+    assert.deepEqual(await system.read(), { kind: "empty" });
+    assert.deepEqual(pasted(), []);
+  });
+
+  it("attaches no chip for a Finder file reference, and says how many files could not be located", async () => {
+    wlPaste();
+    clipboard({
+      types: ["text/uri-list", "image/png"],
+      data: {
+        "text/uri-list": "file:///.file/id=6571367.4833\nfile:///srv/a.txt\n/.file/id=6571367.4834\n",
+        "image/png": PNG,
+      },
+    });
+    const { clipboard: system } = onLinux();
+    assert.deepEqual(await system.read(), { kind: "files", paths: ["/srv/a.txt"], unlocated: 2 });
+    assert.deepEqual(pasted(), [], "the file's icon was kept as a picture");
+  });
+
+  it("reports only unlocated files, and no picture, when every copied file is a reference", async () => {
+    xclip();
+    clipboard({
+      types: ["TARGETS", "text/uri-list", "image/png"],
+      data: { "text/uri-list": "file:///.file/id=1.2\n", "image/png": PNG },
+    });
+    const { clipboard: system } = onLinux();
+    assert.deepEqual(await system.read(), { kind: "files", paths: [], unlocated: 1 });
+    assert.deepEqual(pasted(), []);
   });
 
   it("fails and leaves no file when the image cannot be read after it was listed", async () => {
@@ -284,14 +342,74 @@ describe("removing a pasted image", () => {
   });
 });
 
+describe("sweeping the pictures a closed app left", () => {
+  const folder = (): string => join(home, "tmp/chat-paste");
+  const names = (dir: string): string[] => readdirSync(dir).sort();
+
+  it("removes each paste-*.png under the app's paste folder and nothing else there or outside it", async () => {
+    mkdirSync(folder(), { recursive: true });
+    mkdirSync(join(home, "tmp/other"), { recursive: true });
+    mkdirSync(join(folder(), "paste-dir.png"));
+    for (const path of [
+      join(folder(), "paste-1700-1.png"),
+      join(folder(), "paste-1700-2.png"),
+      join(folder(), "notes.txt"),
+      join(folder(), "paste-1700-3.jpg"),
+      join(folder(), "mine.png"),
+      join(home, "tmp/paste-1.png"),
+      join(home, "tmp/other/paste-1.png"),
+      join(home, "paste-1.png"),
+    ])
+      writeFileSync(path, PNG);
+    const target = join(root, "target.png");
+    writeFileSync(target, PNG);
+    symlinkSync(target, join(folder(), "paste-link.png"));
+    await sweepPastedImages({ exec: (command, args = []) => run(command, args), appHome: () => home });
+    assert.deepEqual(names(folder()), ["mine.png", "notes.txt", "paste-1700-3.jpg", "paste-dir.png", "paste-link.png"]);
+    assert.ok(existsSync(target), "a file a link points to was removed");
+    assert.deepEqual(
+      names(join(home, "tmp")).filter((name) => name !== "chat-paste"),
+      ["other", "paste-1.png"],
+    );
+    assert.ok(existsSync(join(home, "tmp/other/paste-1.png")));
+    assert.ok(existsSync(join(home, "paste-1.png")));
+  });
+
+  it("keeps a picture this app read and that nothing has released yet, so another pane's start never removes a chip's file", async () => {
+    wlPaste();
+    clipboard({ types: ["image/png"], data: { "image/png": PNG } });
+    const { clipboard: system } = onLinux();
+    const kept = imagePath(await system.read());
+    const released = imagePath(await system.read());
+    writeFileSync(join(home, "tmp/chat-paste/paste-1-1.png"), PNG);
+    await system.discard(released);
+    await sweepPastedImages({ exec: (command, args = []) => run(command, args), appHome: () => home });
+    assert.deepEqual(pasted(), [kept.slice(kept.lastIndexOf("/") + 1)]);
+  });
+
+  it("does nothing, and does not reject, when the folder is missing or the programs cannot run", async () => {
+    await sweepPastedImages({ exec: (command, args = []) => run(command, args), appHome: () => home });
+    await sweepPastedImages({
+      exec: async () => {
+        throw new Error("spawn find ENOENT");
+      },
+      appHome: () => home,
+    });
+    assert.deepEqual(pasted(), []);
+  });
+});
+
 describe("reading the clipboard on macOS", () => {
   const INFO_PICTURE = "«class PNGf», 48213, TIFF picture, 91234, «class utf8», 4\n";
   const INFO_FILES = "«class furl», 112, «class PNGf», 2210, string, 9\n";
   const INFO_TEXT = "string, 12, «class utf8», 12\n";
+  const REFERENCES = ["file:///.file/id=6571367.4833", "file:///.file/id=6571367.4834"];
 
   type Asked = "info" | "write" | "files";
   type Reply = ExecResult | Error;
-  type Mac = { clipboard: SystemClipboard; calls: Call[]; reply: Record<Asked, Reply> };
+  /** The pasteboard: the classes `clipboard info` lists, the file URLs Finder stores on it (references, which only NSURL turns into paths) and the paths they stand for. */
+  type Board = { info: string; references: string[]; paths: string[] };
+  type Mac = { clipboard: SystemClipboard; calls: Call[]; board: Board; reply: Partial<Record<Asked, Reply>> };
 
   /** Which of the three scripts the adapter may run an `osascript` call is. */
   function askedBy(script: string): Asked {
@@ -304,29 +422,46 @@ describe("reading the clipboard on macOS", () => {
     return reply;
   }
 
-  /** An `osascript` that answers the three scripts the adapter may run, writing the PNG when asked; `mkdir` is the real one. */
+  /** What the system prints for the listing script: the strings Finder stored, unless the script reads each URL as an NSURL, which gives the path it stands for. */
+  function listing(script: string, board: Board): ExecResult {
+    const resolves = script.includes("filePathURL") || script.includes("NSPasteboardURLReadingFileURLsOnlyKey");
+    return answered((resolves ? board.paths : board.references).map((line) => `${line}\n`).join(""));
+  }
+
+  /** What the system does for the script that writes the clipboard as a PNG: it converts a PNG or a TIFF, and fails for anything else. */
+  function writing(args: string[], board: Board): ExecResult {
+    const converts = args.join("\n").includes("«class PNGf»") && /«class (PNGf|TIFF)»|TIFF picture/.test(board.info);
+    if (!converts) return answered("", 1, "Can't make some data into the expected type.");
+    writeFileSync(args.at(-1) ?? "", PNG);
+    return answered("");
+  }
+
+  /** An `osascript` that answers the three scripts the adapter may run from the pasteboard, or from `reply` where a case sets one; `mkdir` is the real one. */
   function onMac(info: string | Error): Mac {
     const calls: Call[] = [];
-    const reply: Mac["reply"] = {
-      info: info instanceof Error ? info : answered(info),
-      files: answered(""),
-      write: answered(""),
-    };
+    const board: Board = { info: info instanceof Error ? "" : info, references: [], paths: [] };
+    const reply: Mac["reply"] = info instanceof Error ? { info } : {};
     const exec = async (command: string, args: string[] = []): Promise<ExecResult> => {
       calls.push({ command, args });
       if (command === "mkdir") return run(command, args);
       assert.equal(command, "osascript");
-      const asked = askedBy(args.join("\n"));
-      const answer = given(reply[asked]);
-      if (asked === "write" && answer.code === 0) writeFileSync(args.at(-1) ?? "", PNG);
-      return answer;
+      const script = args.join("\n");
+      const asked = askedBy(script);
+      const set = reply[asked];
+      if (set !== undefined) return given(set);
+      if (asked === "info") return answered(board.info);
+      return asked === "files" ? listing(script, board) : writing(args, board);
     };
     return {
       clipboard: new SystemClipboard({ exec, platform: () => "macos", appHome: () => home, now: () => NOW }),
       calls,
+      board,
       reply,
     };
   }
+
+  const reasonOf = (content: ClipboardContent): string => (content.kind === "failed" ? content.reason : "");
+  const wroteImage = (mac: Mac): boolean => mac.calls.some((call) => call.args.join("\n").includes("write"));
 
   it("writes the clipboard's PNG, which osascript is asked for by its class, to a file under the app's paste folder", async () => {
     const mac = onMac(INFO_PICTURE);
@@ -338,7 +473,28 @@ describe("reading the clipboard on macOS", () => {
     assert.equal(writer?.args.at(-1), path, "the file's path is not handed to the script as an argument");
   });
 
-  it("returns every copied file as a plain POSIX path and writes no image, though Finder also puts its icon on the clipboard", async () => {
+  for (const info of ["«class TIFF», 91234, string, 4\n", "TIFF picture, 91234, string, 4\n"]) {
+    it(`writes a PNG for a clipboard that holds only a TIFF picture, listed as ${info.split(",")[0]}`, async () => {
+      const mac = onMac(info);
+      const path = imagePath(await mac.clipboard.read());
+      assert.deepEqual(readFileSync(path), PNG);
+      assert.match(path, new RegExp(`^${home}/tmp/chat-paste/[^/]+\\.png$`));
+    });
+  }
+
+  it("returns the path each file Finder copied stands for, though Finder stores file references, and writes no image", async () => {
+    const mac = onMac(INFO_FILES);
+    mac.board.references = REFERENCES;
+    mac.board.paths = ["/Users/me/My Docs/a b.pdf", "/Users/me/c.txt"];
+    assert.deepEqual(await mac.clipboard.read(), {
+      kind: "files",
+      paths: ["/Users/me/My Docs/a b.pdf", "/Users/me/c.txt"],
+    });
+    assert.deepEqual(pasted(), []);
+    assert.equal(wroteImage(mac), false);
+  });
+
+  it("returns every copied file as a plain POSIX path or a file URL, and writes no image, though Finder also puts its icon on the clipboard", async () => {
     const mac = onMac(INFO_FILES);
     mac.reply.files = answered("/Users/me/My Docs/a b.pdf\nfile:///Users/me/c%20d.txt\n");
     assert.deepEqual(await mac.clipboard.read(), {
@@ -346,10 +502,22 @@ describe("reading the clipboard on macOS", () => {
       paths: ["/Users/me/My Docs/a b.pdf", "/Users/me/c d.txt"],
     });
     assert.deepEqual(pasted(), []);
-    assert.deepEqual(
-      mac.calls.filter((call) => call.args.join("\n").includes("write")),
-      [],
-    );
+    assert.equal(wroteImage(mac), false);
+  });
+
+  it("attaches no file for a reference the listing could not resolve, counts it, and keeps the files it could", async () => {
+    const mac = onMac(INFO_FILES);
+    mac.reply.files = answered("/Users/me/a.pdf\nfile:///.file/id=6571367.4833\n/.file/id=6571367.4834\n");
+    assert.deepEqual(await mac.clipboard.read(), { kind: "files", paths: ["/Users/me/a.pdf"], unlocated: 2 });
+    assert.equal(wroteImage(mac), false, "the file's icon was kept as a picture");
+  });
+
+  it("attaches nothing when no copied file could be located, and does not fall back to the file's icon", async () => {
+    const mac = onMac(INFO_FILES);
+    mac.reply.files = answered(REFERENCES.join("\n") + "\n");
+    assert.deepEqual(await mac.clipboard.read(), { kind: "files", paths: [], unlocated: 2 });
+    assert.equal(wroteImage(mac), false);
+    assert.deepEqual(pasted(), []);
   });
 
   it("is empty for a clipboard that holds only text", async () => {
@@ -360,38 +528,47 @@ describe("reading the clipboard on macOS", () => {
     assert.deepEqual(await onMac("").clipboard.read(), { kind: "empty" });
   });
 
-  it("fails naming osascript when it cannot start", async () => {
+  it("says osascript is not installed when it cannot start", async () => {
     const content = await onMac(new Error("spawn osascript ENOENT")).clipboard.read();
-    assert.equal(content.kind, "failed");
-    assert.match(content.kind === "failed" ? content.reason : "", /osascript/);
+    assert.deepEqual(content, { kind: "failed", reason: "osascript is not installed" });
   });
 
-  it("fails with what osascript said when it exits non-zero", async () => {
+  it("says osascript failed, with the reason, when it is rejected for a reason other than being missing", async () => {
+    const content = await onMac(new Error("timed out after 15000 ms")).clipboard.read();
+    assert.deepEqual(content, { kind: "failed", reason: "osascript failed: timed out after 15000 ms" });
+  });
+
+  it("says osascript failed, with what it said, when it exits non-zero", async () => {
     const mac = onMac("");
     mac.reply.info = answered("", 1, "execution error: not allowed");
-    const content = await mac.clipboard.read();
-    assert.equal(content.kind, "failed");
-    assert.match(content.kind === "failed" ? content.reason : "", /not allowed/);
+    assert.deepEqual(await mac.clipboard.read(), {
+      kind: "failed",
+      reason: "osascript failed: execution error: not allowed",
+    });
   });
 
   it("fails and leaves no file when writing the PNG fails", async () => {
     const mac = onMac(INFO_PICTURE);
     mac.reply.write = answered("", 1, "write failed");
-    const content = await mac.clipboard.read();
-    assert.equal(content.kind, "failed");
+    assert.equal(reasonOf(await mac.clipboard.read()), "osascript failed: write failed");
+    assert.deepEqual(pasted(), []);
+  });
+
+  it("fails and leaves no file when the clipboard's picture cannot be made into a PNG", async () => {
+    const mac = onMac(INFO_PICTURE);
+    mac.reply.info = answered(INFO_PICTURE);
+    mac.board.info = INFO_TEXT;
+    assert.match(
+      reasonOf(await mac.clipboard.read()),
+      /^osascript failed: Can't make some data into the expected type/,
+    );
     assert.deepEqual(pasted(), []);
   });
 
   it("fails when the copied-files script exits non-zero", async () => {
-    const calls: Call[] = [];
-    const exec = async (command: string, args: string[] = []): Promise<ExecResult> => {
-      calls.push({ command, args });
-      return args.join("\n").includes("clipboard info") ? answered(INFO_FILES) : answered("", 1, "no pasteboard");
-    };
-    const system = new SystemClipboard({ exec, platform: () => "macos", appHome: () => home, now: () => NOW });
-    const content = await system.read();
-    assert.equal(content.kind, "failed");
-    assert.match(content.kind === "failed" ? content.reason : "", /no pasteboard/);
+    const mac = onMac(INFO_FILES);
+    mac.reply.files = answered("", 1, "no pasteboard");
+    assert.equal(reasonOf(await mac.clipboard.read()), "osascript failed: no pasteboard");
   });
 });
 

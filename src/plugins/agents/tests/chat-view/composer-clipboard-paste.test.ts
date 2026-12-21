@@ -195,10 +195,37 @@ describe("a paste with no text, for a terminal on another machine", () => {
   });
 });
 
+describe("a paste whose copied files could not all be located", () => {
+  it("attaches the files it could, and says how many could not be located", async () => {
+    const made = setup();
+    made.held.content = { kind: "files", paths: ["/home/me/a.pdf"], unlocated: 2 };
+    await made.composer.pasteWithoutText(T);
+    assert.deepEqual(chipPaths(made), ["/home/me/a.pdf"]);
+    assert.match(made.notices() ?? "", /2 copied files could not be located/);
+    assert.deepEqual(made.calls, []);
+  });
+
+  it("says so, attaches nothing and sends nothing when no copied file could be located", async () => {
+    const made = setup();
+    made.held.content = { kind: "files", paths: [], unlocated: 1 };
+    await made.composer.pasteWithoutText(T);
+    assert.deepEqual(chipPaths(made), []);
+    assert.match(made.notices() ?? "", /A copied file could not be located/);
+    assert.deepEqual(made.calls, []);
+  });
+
+  it("keeps the refusal of a file's size beside the note on the files it could not locate", async () => {
+    const made = setup();
+    made.sizes.set("/home/me/big.bin", 21 * 1024 * 1024);
+    made.held.content = { kind: "files", paths: ["/home/me/big.bin"], unlocated: 1 };
+    await made.composer.pasteWithoutText(T);
+    assert.match(made.notices() ?? "", /over 20 MB.*could not be located/);
+  });
+});
+
 describe("a paste with no text that has nothing to attach", () => {
   const cases: { title: string; content: ClipboardContent | Error; says: RegExp }[] = [
     { title: "an empty clipboard", content: { kind: "empty" }, says: /nothing to attach/i },
-    { title: "a clipboard with only text", content: { kind: "empty" }, says: /image or file/i },
     {
       title: "a tool that is missing",
       content: { kind: "failed", reason: "neither wl-paste nor xclip is installed" },
@@ -233,6 +260,66 @@ describe("a paste with no text that has nothing to attach", () => {
     await made.composer.pasteWithoutText(T);
     made.composer.edit(T, "hello");
     assert.equal(made.composer.card(T, "idle").enabled, true);
+  });
+});
+
+describe("the pictures of terminals that close", () => {
+  const OTHER = "box/t2";
+  const OTHER_PICTURE = "/app/tmp/chat-paste/paste-2.png";
+
+  it("removes the picture of a chip whose terminal closed, and keeps the picture of one still open", async () => {
+    const made = setup();
+    await made.composer.pasteWithoutText(T);
+    made.held.content = { kind: "image", path: OTHER_PICTURE };
+    await made.composer.pasteWithoutText(OTHER);
+    made.composer.forgetClosed(new Set([OTHER]));
+    assert.deepEqual(made.discarded, [PASTED]);
+    assert.deepEqual(
+      made.composer.card(OTHER, "idle").chips.map((chip) => chip.path),
+      [OTHER_PICTURE],
+    );
+  });
+
+  it("removes the picture of a queued message whose terminal closed", async () => {
+    const made = setup();
+    made.composer.setMode(T, "queue");
+    await made.composer.pasteWithoutText(T);
+    await made.composer.press(T, "", "send", "working", BANG);
+    assert.equal(made.composer.card(T, "working").queued.length, 1);
+    made.composer.forgetClosed(new Set([OTHER]));
+    assert.deepEqual(made.discarded, [PASTED]);
+  });
+
+  it("removes the pictures of a chip and of a queued message of the same closed terminal, each once", async () => {
+    const made = setup();
+    made.composer.setMode(T, "queue");
+    await made.composer.pasteWithoutText(T);
+    await made.composer.press(T, "", "send", "working", BANG);
+    made.held.content = { kind: "image", path: OTHER_PICTURE };
+    await made.composer.pasteWithoutText(T);
+    made.composer.forgetClosed(new Set([OTHER]));
+    assert.deepEqual(made.discarded.sort(), [PASTED, OTHER_PICTURE]);
+    made.composer.forgetClosed(new Set([OTHER]));
+    assert.equal(made.discarded.length, 2);
+  });
+
+  it("never removes a copied file, in a chip or in a queued message, when its terminal closes", async () => {
+    const made = setup();
+    made.composer.setMode(T, "queue");
+    made.held.content = { kind: "files", paths: ["/home/me/a.pdf"] };
+    await made.composer.pasteWithoutText(T);
+    await made.composer.press(T, "", "send", "working", BANG);
+    await made.composer.pasteWithoutText(T);
+    made.composer.forgetClosed(new Set([OTHER]));
+    assert.deepEqual(made.discarded, []);
+  });
+
+  it("removes nothing when the app lists no terminal, which does not say that any closed", async () => {
+    const made = setup();
+    await made.composer.pasteWithoutText(T);
+    made.composer.forgetClosed(new Set());
+    assert.deepEqual(made.discarded, []);
+    assert.deepEqual(chipPaths(made), [PASTED]);
   });
 });
 

@@ -14,10 +14,13 @@ export type HcAnswer = { code: number; stdout: string; stderr: string };
 /** How long the note on a file that was left out stays on the card, in milliseconds. */
 const NOTICE_MS = 5000;
 
-/** What this computer's clipboard holds that a message can carry: a picture written to a file, or the files that were copied, or why there is nothing to attach. */
+/**
+ * What this computer's clipboard holds that a message can carry: a picture written to a file, or the files that were
+ * copied (with how many of them the clipboard named without a path that could be found), or why there is nothing to attach.
+ */
 export type ClipboardContent =
   | { kind: "image"; path: string }
-  | { kind: "files"; paths: readonly string[] }
+  | { kind: "files"; paths: readonly string[]; unlocated?: number }
   | { kind: "empty" }
   | { kind: "failed"; reason: string };
 
@@ -814,14 +817,20 @@ export class Composer {
   }
 
   /**
-   * Drops what is kept for the terminals that no longer exist. An empty list drops nothing: it says the app listed no
-   * terminal, which is not a sign that every one of them closed.
+   * Drops what is kept for the terminals that no longer exist, and removes the pictures read off the clipboard that their
+   * chips and queued messages held. An empty list drops nothing: it says the app listed no terminal, which is not a sign
+   * that every one of them closed.
    *
    * @param {ReadonlySet<string>} open - The addresses of every terminal that exists.
    */
   forgetClosed(open: ReadonlySet<string>): void {
     if (open.size === 0) return;
-    for (const terminal of this.entries.keys()) if (!open.has(terminal)) this.entries.delete(terminal);
+    for (const [terminal, entry] of this.entries) {
+      if (open.has(terminal)) continue;
+      this.release(entry.chips.map((chip) => chip.path));
+      for (const message of this.queue.list(terminal)) this.release(message.files.map((file) => file.path));
+      this.entries.delete(terminal);
+    }
     this.forgetClosedStops(open);
     this.awaiting.forgetClosed(open);
     this.queue.forgetClosed(open);
@@ -896,6 +905,13 @@ export class Composer {
     });
   }
 
+  /** Adds to the card's note that some copied files had no path that could be found, so none was attached for them. */
+  private noteUnlocated(terminal: string, count: number): void {
+    const entry = this.entry(terminal);
+    const note = `${count === 1 ? "A copied file" : `${count} copied files`} could not be located, so ${count === 1 ? "it was" : "they were"} not attached`;
+    this.showNotice(entry, entry.notice === undefined ? note : `${entry.notice}; ${note}`);
+  }
+
   /** Reads the clipboard and attaches what it holds; the card says why when there is nothing to attach. Never rejects, and never fails the press. */
   private async attachClipboard(terminal: string, entry: Entry, clipboard: PasteSource): Promise<undefined> {
     const content = await clipboard
@@ -904,6 +920,7 @@ export class Composer {
     switch (content.kind) {
       case "files":
         await this.attach(terminal, content.paths);
+        if (content.unlocated !== undefined) this.noteUnlocated(terminal, content.unlocated);
         return undefined;
       case "image":
         this.pasted.add(content.path);
