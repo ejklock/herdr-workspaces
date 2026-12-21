@@ -7,5 +7,5 @@
 import "#view-program/testing/register-kit.ts";
 
 export { driveUpdate, type UpdateRun } from "#view-program/testing/update-driver.ts";
-export { elementTree, type ElementNode, type RecordedCall } from "#view-program/testing/element-tree.ts";
+export { elementTree, findNode, type ElementNode, type RecordedCall } from "#view-program/testing/element-tree.ts";
 export { mountOnScriptedHost, ScriptedHost, type ScriptedHostOptions } from "#view-program/testing/scripted-host.ts";

@@ -18,6 +18,6 @@ export abstract class View {
 }
 
 export const div = (): unknown => recordedElement("div");
-export const svg = (): unknown => recordedElement("svg");
-export const image = (): unknown => recordedElement("image");
-export const list = (): unknown => recordedElement("list");
+export const svg = (...args: unknown[]): unknown => recordedElement("svg", args);
+export const image = (...args: unknown[]): unknown => recordedElement("image", args);
+export const list = (...args: unknown[]): unknown => recordedElement("list", args);

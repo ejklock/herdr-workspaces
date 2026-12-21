@@ -127,9 +127,8 @@ function handler(node: ElementNode, name: string): (...args: unknown[]) => void 
 
 const click = (node: ElementNode) => handler(node, "on_click")({}, { stop_propagation: () => {} });
 
-/** What the element's conditional parts are, as booleans: they show how the element was built. */
-const conditions = (node: ElementNode): boolean[] =>
-  nodes(node).flatMap((n) => n.calls.filter((c) => c.name === "when").map((c) => Boolean(c.args[0])));
+/** What the element is built of, as each element's tag and child count: it shows which conditional parts were built. */
+const shape = (node: ElementNode): string[] => nodes(node).map((n) => `${n.tag}/${n.children.length}`);
 
 describe("the agents list on the loop", () => {
   it("draws the cards under their priority sections, the most urgent first", () => {
@@ -280,14 +279,14 @@ describe("what a person does on the list", () => {
 
   it("the pointer over a card builds its live row with the actions, and leaving it builds the row as before", () => {
     const { host } = start();
-    const resting = conditions(byId(host, "ag-a"));
+    const resting = shape(byId(host, "ag-a"));
     handler(byId(host, "ag-a"), "on_hover")(true, {});
     host.settle();
-    const over = conditions(byId(host, "ag-a"));
+    const over = shape(byId(host, "ag-a"));
     assert.notDeepEqual(over, resting);
     handler(byId(host, "ag-a"), "on_hover")(false, {});
     host.settle();
-    assert.deepEqual(conditions(byId(host, "ag-a")), resting);
+    assert.deepEqual(shape(byId(host, "ag-a")), resting);
   });
 
   it("the sort button opens the menu as a popup", async () => {

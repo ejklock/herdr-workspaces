@@ -1,26 +1,12 @@
 // Reads what a view drew on the recording stand-in for the kit: the elements by id, their text, and the handlers on them.
-// The stand-in records `when` without applying it, so `applied` applies the branches whose condition holds, as the kit does.
-import { elementTree, type ElementNode } from "@herdr-ade/view-program/testing";
-
-const kit = await import("gpui-kit");
+// The stand-in applies a `when` branch itself when its condition holds, so the tree already holds what the branches drew.
+import type { ElementNode } from "@herdr-ade/view-program/testing";
 
 export type { ElementNode };
 
-type Branch = (element: unknown) => unknown;
-
-/** The tree with each `when` branch whose condition holds applied to a fresh element and merged into its parent. */
+/** The tree as drawn: the stand-in has applied every `when` branch whose condition holds. */
 export function applied(node: ElementNode | string): ElementNode | string {
-  if (typeof node === "string") return node;
-  const calls = node.calls.filter((call) => call.name !== "when");
-  const children = node.children.map(applied);
-  for (const call of node.calls) {
-    if (call.name !== "when" || !call.args[0]) continue;
-    const branch = elementTree((call.args[1] as Branch)(kit.div()));
-    if (typeof branch === "string") continue;
-    calls.push(...branch.calls);
-    children.push(...branch.children.map(applied));
-  }
-  return { tag: node.tag, calls, children };
+  return node;
 }
 
 /** Every text in the tree, depth first. */
