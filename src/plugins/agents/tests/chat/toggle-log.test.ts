@@ -87,10 +87,22 @@ describe("the line a thrown error writes", () => {
     assert.equal(line, "error: first second third");
   });
 
-  it("cuts a message of 500 characters to one line of at most 300 characters", () => {
+  it("cuts a message of 500 characters to a line of exactly 300 characters ending in an ellipsis", () => {
     const line = errorLine(new Error("x".repeat(500)));
-    assert.ok(line.length <= 300, `length ${line.length}`);
-    assert.ok(line.startsWith("error: xxx"));
+    assert.equal(line.length, 300);
+    assert.equal(line, `error: ${"x".repeat(292)}…`);
+  });
+
+  it("keeps a line of exactly 300 characters whole", () => {
+    const line = errorLine(new Error("x".repeat(293)));
+    assert.equal(line, `error: ${"x".repeat(293)}`);
+    assert.equal(line.length, 300);
+  });
+
+  it("cuts a line of 301 characters to 300 characters ending in an ellipsis", () => {
+    const line = errorLine(new Error("x".repeat(294)));
+    assert.equal(line.length, 300);
+    assert.equal(line, `error: ${"x".repeat(292)}…`);
   });
 
   it("cuts a long message with line breaks to one line of at most 300 characters", () => {
@@ -104,6 +116,19 @@ describe("the line a failing wait for a command writes", () => {
   it("names the wait and keeps the message on one line", () => {
     assert.equal(commandWaitLine(new Error("no\nhost")), "the wait for a command failed: no host");
   });
+
+  const prefix = "the wait for a command failed: ";
+
+  it("cuts a message of 500 characters to a line of exactly 300 characters ending in an ellipsis", () => {
+    const line = commandWaitLine(new Error("x".repeat(500)));
+    assert.equal(line.length, 300);
+    assert.equal(line, `${prefix}${"x".repeat(300 - prefix.length - 1)}…`);
+  });
+
+  it("keeps a line of exactly 300 characters whole", () => {
+    const line = commandWaitLine(new Error("x".repeat(300 - prefix.length)));
+    assert.equal(line, `${prefix}${"x".repeat(300 - prefix.length)}`);
+  });
 });
 
 describe("the line a stop writes", () => {
@@ -112,6 +137,10 @@ describe("the line a stop writes", () => {
       stoppedLine("Herdr did not list the pane to move left."),
       "stopped: Herdr did not list the pane to move left.",
     );
+  });
+
+  it("puts a reason with line breaks on one line", () => {
+    assert.equal(stoppedLine("first\nsecond\r\n  third\n"), "stopped: first second third");
   });
 });
 

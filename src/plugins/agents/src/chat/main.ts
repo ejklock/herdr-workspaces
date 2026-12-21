@@ -57,7 +57,7 @@ import {
   startLine,
   stoppedLine,
 } from "./toggle-log.ts";
-import { pressOutcome } from "./toggle-press.ts";
+import { ToggleLock } from "./toggle-lock.ts";
 import { tooltipOf } from "./tooltip.ts";
 
 const TOGGLE = "toggle";
@@ -103,16 +103,14 @@ export default class ChatToggle extends View {
   /** Each chat pane this block opened, with the terminal it stands in for. */
   private chats: ReadonlyMap<string, string> = new Map();
   /**
-   * The toggle whose steps run now, and when it started: a press while it runs is ignored, until it has run for the
-   * limit and is taken to have stopped without finishing.
+   * The toggle whose steps run now: a press while it runs is ignored, until it has shown no progress for the limit and
+   * is taken to have stopped without finishing. Its ids number the toggles in the log.
    */
-  private running: { id: number; since: number } | undefined;
-  /** How many toggles started, so each line of the log says which toggle wrote it. */
-  private started = 0;
-  /** The toggle's lines in `logs/agents.log`; a write is never waited for. */
+  private readonly lock = new ToggleLock();
+  /** The toggle's lines in `logs/chat-toggle.log`, a file of its own; a write is never waited for. */
   private readonly log = new LogWriter(
     { appHome, readTextFile: (path) => readTextFile(path), writeTextFile },
-    "agents.log",
+    "chat-toggle.log",
   );
 
   override init(_props: unknown, cx: AsyncContext): void {
@@ -174,7 +172,7 @@ export default class ChatToggle extends View {
   private watch(): void {
     const listed = panes();
     // The pane list is empty while the app restores its tabs after a start; forgetting then would drop every chat pane.
-    if (this.running === undefined && listed.length > 0) this.remember(forgetClosed(this.chats, listed));
+    if (!this.lock.held() && listed.length > 0) this.remember(forgetClosed(this.chats, listed));
     const bound = keys();
     const buttons = paneButtons(listed, this.chats, hasChatAdapter, (label) => tooltipOf(bound, label));
     // Every mod redraws on a shared value's change, so the list is shared only when it differs.
@@ -204,22 +202,21 @@ export default class ChatToggle extends View {
 
   /**
    * Runs the steps of one toggle and writes each toggle's start, steps, end and the error it threw to the log. A press
-   * while another toggle runs, and a decision with no steps, do nothing; a press while a toggle has run for the limit
-   * starts anyway and says in the log that the earlier one never finished. The earlier toggle, if it ever ends, leaves
-   * the later one's claim as it is.
+   * while another toggle runs, and a decision with no steps, do nothing; a press while the running toggle has shown no
+   * progress for the limit starts anyway and says in the log that the earlier one never finished. The earlier toggle,
+   * if it ever ends, leaves the later one's claim as it is.
    *
    * @param {readonly (Step | PendingSwap)[]} steps - The commands the decision gave.
    * @param {Context} cx - The context the steps run from.
    */
   private start(steps: readonly (Step | PendingSwap)[], cx: Context): void {
     const startedAt = Date.now();
-    const press = pressOutcome({ steps: steps.length, runningSince: this.running?.since, now: startedAt });
+    const start = startLine(steps);
+    const press = this.lock.claim(steps.length, startedAt);
     if (!press.starts) return;
-    this.started += 1;
-    const id = this.started;
+    const id = press.id;
     if (press.overriddenAfter !== undefined) this.say(id, overrideLine(press.overriddenAfter));
-    this.running = { id, since: startedAt };
-    this.say(id, startLine(steps));
+    this.say(id, start);
     cx.spawn(async (cx) => {
       try {
         await this.perform(steps, cx, id);
@@ -228,7 +225,7 @@ export default class ChatToggle extends View {
         reportFailure(error, "The next press still works.");
       } finally {
         this.say(id, endLine(Date.now() - startedAt));
-        if (this.running?.id === id) this.running = undefined;
+        this.lock.release(id);
         cx.notify();
       }
     });
@@ -365,7 +362,8 @@ export default class ChatToggle extends View {
   }
 
   /**
-   * Waits for a step to show in the pane list, and writes to the log how long it took, or that it did not show.
+   * Waits for a step to show in the pane list, and writes to the log how long it took, or that it did not show. Either
+   * way the wait is progress of the toggle, so the lock counts its limit from the wait's end.
    *
    * @param {Step} step - The step that ran.
    * @param {readonly PaneRow[]} before - The panes listed before it ran.
@@ -377,11 +375,13 @@ export default class ChatToggle extends View {
     const began = Date.now();
     for (let waited = 0; !landed(step, before, panes()); waited += LAND_POLL_MS) {
       if (waited >= LAND_TIMEOUT_MS) {
+        this.lock.progress(toggle, Date.now());
         this.say(toggle, notLandedLine(step, LAND_TIMEOUT_MS));
         return false;
       }
       await cx.sleep(LAND_POLL_MS);
     }
+    this.lock.progress(toggle, Date.now());
     this.say(toggle, landedLine(step, Date.now() - began));
     return true;
   }

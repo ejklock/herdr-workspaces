@@ -1,4 +1,4 @@
-// The lines the chat toggle writes to the app's `agents.log`, one pure function per kind of line, so what a toggle leaves
+// The lines the chat toggle writes to the app's `chat-toggle.log`, one pure function per kind of line, so what a toggle leaves
 // behind when it stops is readable without the app. Every line is one line of text.
 import type { PendingSwap, Step } from "./pane-swap.ts";
 
