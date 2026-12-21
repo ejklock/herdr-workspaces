@@ -87,16 +87,22 @@ function placementRead(model: EditorPaneModel, msg: Msg<"placementRead">): Step 
   return [done, [...claim, ...asked]];
 }
 
-/** The text is written as typed, when the file is editable and has not changed on disk. */
+/** The text is written as typed, when the file is editable, has not changed on disk and no write is waiting for its answer. */
 function requestSave(model: EditorPaneModel): Step {
-  if (model.doc.status.kind !== "editable" || model.doc.conflict !== undefined) return stay(model);
-  return [model, [{ type: "write", mode: "save", text: model.text, generation: model.generation }]];
+  if (model.saving || model.doc.status.kind !== "editable" || model.doc.conflict !== undefined) return stay(model);
+  return [
+    { ...model, saving: true },
+    [{ type: "write", mode: "save", text: model.text, generation: model.generation }],
+  ];
 }
 
-/** The text is written over the file that changed on disk. */
+/** The text is written over the file that changed on disk, when no write is waiting for its answer. */
 function requestOverwrite(model: EditorPaneModel): Step {
-  if (model.doc.status.kind !== "editable" || model.doc.conflict === undefined) return stay(model);
-  return [model, [{ type: "write", mode: "overwrite", text: model.text, generation: model.generation }]];
+  if (model.saving || model.doc.status.kind !== "editable" || model.doc.conflict === undefined) return stay(model);
+  return [
+    { ...model, saving: true },
+    [{ type: "write", mode: "overwrite", text: model.text, generation: model.generation }],
+  ];
 }
 
 /**
@@ -200,11 +206,19 @@ function fileLoaded(model: EditorPaneModel, msg: Msg<"fileLoaded">): Step {
   }
 }
 
-/** A write's answer: the file's facts, and the text a formatter wrote when the pane was not edited meanwhile. */
+/** The model with no write waiting for its answer; the same model when none was. */
+function released(model: EditorPaneModel): EditorPaneModel {
+  return model.saving ? { ...model, saving: false } : model;
+}
+
+/**
+ * A write's answer: the file's facts, and the text a formatter wrote when the pane was not edited meanwhile. The write is over
+ * whichever load it was asked for, so a save can be asked again; the answer of an older load changes nothing else.
+ */
 function written(model: EditorPaneModel, msg: Msg<"written">): Step {
-  if (msg.generation !== model.generation) return stay(model);
+  if (msg.generation !== model.generation) return stay(released(model));
   const shown = model.editing ? textToShow(msg.sent, model.text, msg.written) : undefined;
-  const next = { ...model, doc: msg.facts, text: shown ?? model.text };
+  const next = { ...model, doc: msg.facts, text: shown ?? model.text, saving: false };
   return [next, shown === undefined ? [] : [{ type: "setText", text: shown }]];
 }
 
@@ -215,6 +229,12 @@ function handedOff(model: EditorPaneModel, msg: Msg<"handedOff">): Step {
   const text: EditorPaneCommand[] = msg.shown === undefined ? [] : [{ type: "setText", text: msg.shown }];
   if (!msg.open || model.pane === undefined) return [{ ...next, handingOff: false }, text];
   return [next, [...text, { type: "openInFresh", pane: model.pane, path: model.path }]];
+}
+
+/** A write that could not run: the save can be asked again, and the error is shown when the write was for the load being shown. */
+function writeFailed(model: EditorPaneModel, generation: number, error: unknown): Step {
+  if (generation !== model.generation) return stay(released(model));
+  return stay({ ...model, saving: false, doc: { ...model.doc, failure: `Could not save: ${messageOf(error)}` } });
 }
 
 /** A command that could not run: a load shows why the file did not open, a write why it did not save, a drawing why it failed. */
@@ -232,12 +252,13 @@ function commandFailed(model: EditorPaneModel, msg: Msg<"commandFailed">): Step 
             },
           });
     case "write":
+      return writeFailed(model, command.generation, msg.error);
     case "handOff":
       return command.generation !== model.generation
         ? stay(model)
         : stay({
             ...model,
-            handingOff: command.type === "handOff" ? false : model.handingOff,
+            handingOff: false,
             doc: { ...model.doc, failure: `Could not save: ${messageOf(msg.error)}` },
           });
     case "drawDiagram":

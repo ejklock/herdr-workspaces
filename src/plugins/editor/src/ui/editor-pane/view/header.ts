@@ -1,11 +1,11 @@
 // The editor pane's header and the notices under it: the file's name and path, the unsaved mark, the Markdown view switch, the
-// hand-off button, the banner for a file that changed on disk, and the notice. Builds elements only.
+// Save button, the hand-off button, the banner for a file that changed on disk, and the notice. Builds elements only.
 import { div } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { themeHex } from "@herdr-ade/look";
 import { baseName, isMarkdown, type FileView } from "#editor/language.ts";
-import { canHandOff, isDirty, type EditorPaneModel, type EditorPaneMsg } from "../model.ts";
+import { canHandOff, canSave, isDirty, type EditorPaneModel, type EditorPaneMsg } from "../model.ts";
 import type { ViewCtx } from "@herdr-ade/view-program";
 import type { EditorPaneHandles } from "./handles.ts";
 
@@ -45,7 +45,8 @@ function viewSwitch(model: EditorPaneModel, ctx: Ctx): Element {
 }
 
 /**
- * The row above the file: its name, an unsaved mark, its path, and the controls the file allows.
+ * The row above the file: its name, an unsaved mark, its path, and the controls the file allows, Save among them while its
+ * changes are unsaved.
  *
  * @param {EditorPaneModel} model - The pane's model.
  * @param {Ctx} ctx - How to send a message.
@@ -72,6 +73,9 @@ export function header(model: EditorPaneModel, ctx: Ctx): Element {
       div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(themeHex(t, "dim")).child(model.path),
     )
     .when(isMarkdown(model.path), (el) => el.child(viewSwitch(model, ctx)))
+    .when(canSave(model), (el) =>
+      el.child(button("Save", "editor-save", () => ctx.dispatch({ type: "saveKeyPressed" }), t)),
+    )
     .when(canHandOff(model), (el) =>
       el.child(button("Open in Fresh", "editor-fresh", () => ctx.dispatch({ type: "freshPressed" }), t)),
     );

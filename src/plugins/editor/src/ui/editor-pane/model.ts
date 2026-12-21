@@ -105,6 +105,8 @@ export type EditorPaneModel = {
   /** Whether the text field is open. */
   readonly editing: boolean;
   readonly handingOff: boolean;
+  /** Whether a write asked by a save or an overwrite has not answered yet. */
+  readonly saving: boolean;
   /** The app-home-relative copy of an opened image, once made. */
   readonly picture: string | undefined;
   /** Why an image is not shown. */
@@ -246,6 +248,7 @@ const START: EditorPaneModel = {
   text: "",
   editing: false,
   handingOff: false,
+  saving: false,
   picture: undefined,
   pictureNotice: undefined,
   theme: {},
@@ -332,6 +335,17 @@ export function init(props: unknown, token: string): readonly [EditorPaneModel, 
  */
 export function isDirty(model: EditorPaneModel): boolean {
   return model.doc.status.kind === "editable" && model.text !== model.doc.snapshot;
+}
+
+/**
+ * Whether a save would write the pane's text: the file has unsaved changes, has not changed on disk since it was opened, and no
+ * write is waiting for its answer.
+ *
+ * @param {EditorPaneModel} model - The pane's model.
+ * @returns {boolean} True while an editable file's text is unsaved, no conflict is waiting for Reload or Overwrite and no save is running.
+ */
+export function canSave(model: EditorPaneModel): boolean {
+  return isDirty(model) && model.doc.conflict === undefined && !model.saving;
 }
 
 /**

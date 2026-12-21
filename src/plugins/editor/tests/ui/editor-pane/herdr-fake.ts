@@ -32,6 +32,8 @@ export const world = {
   exec: undefined as ((call: ExecCall) => Promise<ExecReply> | ExecReply) | undefined,
   /** Rejects every write when set. */
   writeFails: undefined as Error | undefined,
+  /** Holds every write until it settles, when set. */
+  writeHeld: undefined as Promise<void> | undefined,
   /** Throws from the named `run` command when set. */
   failRun: undefined as { name: string; error: Error } | undefined,
   /** The machines `hc machine ls --json` lists. */
@@ -60,6 +62,7 @@ export function resetWorld(): void {
   world.files = new Map();
   world.exec = undefined;
   world.writeFails = undefined;
+  world.writeHeld = undefined;
   world.failRun = undefined;
   world.machines = '{"machines":[]}';
   for (const list of [
@@ -124,6 +127,7 @@ export const readTextFile = async (path: string, options?: object): Promise<stri
   return world.files.get(path) ?? null;
 };
 export const writeTextFile = async (path: string, text: string, expected: string | null): Promise<null> => {
+  await world.writeHeld;
   if (world.writeFails) throw world.writeFails;
   if ((world.files.get(path) ?? null) !== expected) throw new Error(`${path} is no longer what was expected`);
   writes.push({ path, text, expected });
