@@ -277,3 +277,63 @@ describe("the watchdog that asks for a redraw no render answers", () => {
     assert.ok(updates.includes("echoed"), "the command ran after three notifies went unanswered again");
   });
 });
+
+/** A program that logs every `add`; `starts` has the `start` body of the source each key watches, once `watching` names it. */
+function logging(starts: Readonly<Record<string, (emit: (msg: Msg) => void) => void>>) {
+  let send: (msg: Msg) => void = nobody;
+  const program: Program<Model, Msg, Command> = {
+    init: () => [{ log: [], watching: [] }, []],
+    update: (model, msg) => step(model, msg, (next) => send(next)),
+    subscriptions: (model): readonly Sub<Msg>[] =>
+      model.watching.map((key) => ({
+        key,
+        kind: "source" as const,
+        start: (emit: (msg: Msg) => void) => {
+          starts[key]?.(emit);
+          return () => {};
+        },
+      })),
+    view: (model, ctx) => {
+      send = ctx.dispatch;
+      return model.log.join(",");
+    },
+  };
+  const host = mountOnScriptedHost(program, {
+    adapters: { echo: (): Msg => ({ type: "echoed" }), defect: (): Msg => ({ type: "answer" }) },
+    commandFailed: (): Msg => ({ type: "failed", why: "" }),
+  });
+  host.settle();
+  return { host, watch: (keys: readonly string[]) => send({ type: "watching", keys }) };
+}
+
+describe("a source whose start sends messages", () => {
+  it("still delivers the messages sent before it throws and every one sent later, and the error of start comes out", () => {
+    let later: (msg: Msg) => void = nobody;
+    const { host, watch } = logging({
+      broken: (emit) => {
+        later = emit;
+        emit({ type: "add", text: "x" });
+        throw new Error("start failed");
+      },
+    });
+    watch(["broken"]);
+    assert.throws(() => host.settle(), /start failed/);
+    host.render();
+    assert.equal(host.drawn, "x");
+    later({ type: "add", text: "late" });
+    host.render();
+    assert.equal(host.drawn, "x,late");
+  });
+
+  it("delivers the two messages it sends and does not throw, in the order they were sent", () => {
+    const { host, watch } = logging({
+      pair: (emit) => {
+        emit({ type: "add", text: "first" });
+        emit({ type: "add", text: "second" });
+      },
+    });
+    watch(["pair"]);
+    host.settle();
+    assert.equal(host.drawn, "first,second");
+  });
+});

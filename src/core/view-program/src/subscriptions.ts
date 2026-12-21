@@ -96,21 +96,36 @@ export class SubscriptionSet<Msg> {
 
   /**
    * Starts a source and records its stop handle before any message it sent from `start` reaches the program. Such a message
-   * is held back until `start` has returned: delivered at once, it could make `update` throw out of `start`, and the handle
-   * would be lost, leaving a source nobody can stop that every later pass starts again.
+   * is held back until `start` has ended: delivered at once, it could make `update` throw out of `start`, and the handle
+   * would be lost, leaving a source nobody can stop that every later pass starts again. Once `start` has ended, whether it
+   * returned or threw, the source sends straight into the loop.
    *
    * @param {SourceSub<Msg>} sub - The source to start.
    * @param {StartHost<Msg>} host - The host's timer and the way to send a message into the loop.
-   * @throws {unknown} The error of `start` itself, when the source did not start; or, once the source is recorded, the first
-   *   error the delivery of the held messages threw (every held message is still delivered).
+   * @throws {unknown} The error of `start` itself, when the source did not start: the messages it sent before throwing are
+   *   still delivered, in order, and it has no stop handle and is not recorded. Otherwise, once the source is recorded, the
+   *   first error the delivery of the held messages threw (every held message is still delivered).
    */
   private startSource(sub: SourceSub<Msg>, host: StartHost<Msg>): void {
     const sent: Msg[] = [];
     let starting = true;
-    const stop = sub.start((msg) => {
-      if (starting) sent.push(msg);
-      else host.send(msg);
-    });
+    let stop: () => void;
+    try {
+      stop = sub.start((msg) => {
+        if (starting) sent.push(msg);
+        else host.send(msg);
+      });
+    } catch (startError) {
+      starting = false;
+      for (const msg of sent) {
+        try {
+          host.send(msg);
+        } catch {
+          // The error of `start` is the one the caller gets; a held message's own error must not hide it.
+        }
+      }
+      throw startError;
+    }
     starting = false;
     this.held.set(sub.key, { kind: "source", stop });
     let failure: { readonly error: unknown } | undefined;
