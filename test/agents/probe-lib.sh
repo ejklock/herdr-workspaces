@@ -8,8 +8,9 @@
 #   probe_holds <js>                true when that expression holds
 #   probe_settled <js>              probe_now once the probe has had time to log the window as it is now
 #   pane_of, chat_panes_in, chat_in_place_of, terminal_back_in, focus_now, panes_log   the questions the toggle's checks ask
-# A record holds focused(), panes(), agents(), terminals() (address as written, status, state, labels, name, title, program,
-# report), spaces() with their tabs, machines(), and the toggle's shared chat.panes and chat.pane-buttons.
+# A record holds focused(), panes(), agents() (address, pane, space, tab, status), terminals() (address as written, status,
+# state, labels, name, title, program, report), spaces() with their tabs, machines(), the active workspace's id (null for
+# Default) and the toggle's shared chat.panes and chat.pane-buttons.
 
 # install_pane_probe <app home>: the probe mod, written into the app home before the plugin's install.
 install_pane_probe() {
@@ -40,10 +41,11 @@ export default class PaneProbe extends View {
     const state = {
       focused: focus ? { tab: focus.tab, pane: focus.pane, terminal: focus.terminal } : null,
       panes: panes().map(p => ({ pane: p.pane, tab: p.tab, terminal: p.terminal, mod: p.mod ?? null, focused: p.focused, status: p.status ?? null })),
-      agents: agents().map(a => ({ address: a.address, pane: a.pane ?? null, tab: a.tab ?? null, status: a.status })),
+      agents: agents().map(a => ({ address: a.address, pane: a.pane ?? null, space: a.space ?? null, tab: a.tab ?? null, status: a.status })),
       terminals: terminals().map(t => ({ address: String(t.address), status: t.status ?? null, state: t.state ?? null, labels: t.labels ?? null, name: t.name ?? null, title: t.title ?? null, program: t.program ?? null, report: t.report ?? null })),
       spaces: spaces().map(s => ({ id: s.id, name: s.name, machine: s.machine ?? null, tabs: s.tabs.map(t => ({ id: t.id, index: t.index, name: t.name })) })),
       machines: machines().map(m => ({ name: m.name, layout: m.layout })),
+      active: shared("workspaces.active") ?? null,
       chatPanes: shared("chat.panes") ?? null,
       paneButtons: shared("chat.pane-buttons") ?? null,
     };

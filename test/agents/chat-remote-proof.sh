@@ -1,41 +1,52 @@
 #!/bin/bash
-# Runs in the chat's Docker harness (run.sh chat-remote): shows, in the real app, what happens to an idle Claude Code's agent
-# card, its row under the sidebar's "Unplaced" and the chat toggle when its pane turns into its chat and back, on this
-# computer and on a second herdr-core reached as another machine (`hc machine add --via`, as paste-proof.sh does), and after
-# the mods are installed over the running app. Claude Code runs on the fake model server in a tab with a second pane (a
-# `sleep` terminal on its right); no prompt is sent until the idle runs are done, then one turn finishes and the toggle runs
-# again. The mode observes: it changes no file of the checkout.
+# Runs in the chat's Docker harness (run.sh chat-remote): shows, in the real app, what happens to a Claude Code's agent card,
+# its row under the sidebar's "Unplaced" and the chat toggle when its pane turns into its chat and back, on this computer
+# (the Default workspace) and on a second herdr-core reached as another machine (`hc machine add --via`, as paste-proof.sh
+# does), there with a workspace whose core is that machine active, as a person who works on it has. Claude Code runs on the
+# fake model server in a tab with a second pane (a `sleep` terminal on its right). The mode observes: it changes no file of
+# the checkout.
 #
-# For each place the pane is turned into its chat and back five times with `chat.toggle` while Claude Code is idle, then two
-# more times after one finished turn; the second core is then given the same mods again (`bin/install` over the running app)
-# with its chat pane open, and its pane is turned back and on again. After each toggle, once the probe mod has logged the
-# window (probe-lib.sh), one record is written to /out/chat-remote/states.jsonl and printed:
-#   - the shared chat.panes pairs, and whether one names the terminal with the address terminals() gives it
-#   - the parked terminal's terminals() row (address as written, status, state, labels) and the rows whose address ends in
-#     the same terminal id but is not that address
+# For each place the pane is turned into its chat and back with `chat.toggle` five times while Claude Code is idle (no prompt
+# sent), twice after one finished turn, and once while a turn runs (the fake server's held prompt, a `sleep 600` tool call,
+# which Escape then stops). On the second core the toggle that turns the pane back is then pressed while `bin/install`
+# installs the mods over the running app: a `cp` first on the install's PATH presses it as the install is about to write the
+# chat toggle's mod. The pane is then turned into its chat and back five more times.
+#
+# The workspace: no harness mode makes one active, so the run writes the store the sidebar follows
+# (<app home>/workspaces/workspaces.json) with one workspace whose core is the machine, and chooses it in the workspace
+# popup with the pointer, after this computer's runs.
+#
+# After each toggle, once it has ended in its log (or 20 s passed) and the probe mod has logged the window (probe-lib.sh),
+# one record is written to /out/chat-remote/states.jsonl and printed:
+#   - the active workspace, the shared chat.panes pairs, and whether one names the terminal with the address terminals()
+#     gives it
+#   - the terminal's terminals() row (address as written, status, state, labels) and the rows whose address ends in the same
+#     terminal id but is not that address
 #   - agents() for it
-#   - the sidebar's agent card for it: withChatAgents of the checkout's workspaces plugin over the window's own agents(),
-#     terminals(), panes(), spaces() and the shared pairs (the function the sidebar runs; herdr.sh checks the card so)
-#   - whether the terminal is under Unplaced, two ways: the sidebar's own rule (unplacedTerminals, the function the spaces
-#     list runs, over the same window data), and the drawn row: the accessibility tree names only buttons, so a shot of the
-#     sidebar is searched for the pixels of the "Unplaced" header. The template of those pixels is cut from a control shot,
-#     taken while a terminal that no space holds exists, and the run checks that the shot without it does not hold them.
-#   - the toggle's `chat-toggle:` lines of every <app home>/logs/*.log that were not printed before (the toggle writes them to
-#     agents.log, or to chat-toggle.log once it has a file of its own)
-#   - how long the toggle took to land: from `chat.toggle` to the probe showing the chat pane in the terminal's place (or the
-#     terminal back in its tab). The probe looks every 300 ms and the poll every 0.2 s, so a time is good to about half a
-#     second. A toggle that has not landed after 20 s is recorded as not landed and ends that run of toggles.
-# Each fact of the list below is a check of the run's report (/out/report.md), for this computer and for the second core; a
-# check that does not hold is a finding: it stays failed, with the facts recorded at that state in its message.
-#   - no Unplaced row names the parked terminal while it is idle and after a finished turn (the rule, and the drawn row)
-#   - the parked terminal keeps its agent card while it is idle and after a finished turn
-#   - each toggle lands within 5 s (ten idle ones, then four after the turn)
-#   - in each of the five idle round trips (a toggle into the chat and the toggle back), from the `chat-toggle:` lines: no line
-#     says an earlier toggle was overridden, and every toggle that started has its end line before the next press
-#   - on the second core, after the install over the running app: the toggle turns the chat back and on again within 5 s,
-#     and the parked terminal shows in no Unplaced row and keeps its card
+#   - the sidebar's agent card for it, two ways. By the rule: visibleAgents over withChatAgents, the checkout's functions the
+#     Agents list runs, with the window's agents(), terminals(), panes(), spaces(), the shared pairs, the app's store and the
+#     active workspace. Drawn: a shot of the sidebar is searched for the card's last line (the space's badge and name)
+#   - whether the terminal is under Unplaced, two ways: the sidebar's own rule (unplacedTerminals, over the same window data),
+#     and the drawn header, searched in the same shot, since the accessibility tree names only buttons
+#   - the toggle's `chat-toggle:` lines of every <app home>/logs/*.log that were not printed before
+#   - how long the toggle took to show in panes(): the probe looks every 300 ms and the poll every 0.2 s, so a time is good
+#     to about half a second
+# The pixels are cut from control shots and the oracles checked before any toggle: the Unplaced header from a shot taken
+# while a terminal no space holds exists, and each place's card from the two shots whose only difference is the card's
+# focus highlight (its pane focused, the other pane focused), which the rule says hold the card.
+#
+# Each line of the report names its place and phase; a check that does not hold is a finding and stays failed, with the facts
+# recorded at that state in its message, and a fact that could not be read (a shot, a record, a log line, the judge itself)
+# fails its check. For each place and phase:
+#   - no Unplaced row names the terminal, by the rule and as drawn
+#   - the terminal keeps its agent card, by the rule and as drawn
+#   - each toggle shows within 5 s, and its log lines start it, land every step and end it, with no override
+#   - in the working phase, the terminal reports working
+#   - in the five idle round trips and the five after the reinstall, no line says an earlier toggle was overridden and every
+#     toggle that started has its end line before the next press
+#   - during the reinstall, the mods were written between the toggle's start and end lines
 # Shots go to /out/chat-remote/shots, the log to /out/chat-remote/chat-remote-proof.log, the records to
-# /out/chat-remote/states.jsonl, and the app's logs, the probe's log and the install's output beside them. Run it under
+# /out/chat-remote/states.jsonl, and the app's logs, the probe's log and the installs' output beside them. Run it under
 # `dbus-run-session` (run.sh does).
 # shellcheck disable=SC2329 # each check and its helpers run through unit and wait_for, which shellcheck cannot follow
 set -euo pipefail
@@ -57,9 +68,21 @@ MACHINE_HOME=/tmp/machine-b
 MACHINE_RUNTIME=/tmp/xdg-b
 PROBE_LOG=/tmp/pane-probe.log
 SCRATCH=$(mktemp -d /tmp/chat-remote.XXXXXX)
-# How many times the pane is turned into its chat and back while Claude Code is idle, and after a finished turn.
+STORE=$HERDR_APP_HOME/workspaces/workspaces.json
+REMOTE_WORKSPACE=remote
+HELD_PROMPT=$(node -p 'require("/agents/replies.json").held.prompt')
+# Where the sidebar's workspace header is drawn in the 1440x900 window, and where the popup it opens draws its second row,
+# the first workspace after Default.
+HEADER_X=57
+HEADER_Y=77
+ROW_X=150
+ROW_Y=130
+# How many times the pane is turned into its chat and back while Claude Code is idle, after a finished turn, while a turn
+# runs, and after the reinstall.
 IDLE_CYCLES=5
 TURN_CYCLES=2
+WORKING_CYCLES=1
+REINSTALLED_CYCLES=5
 # A toggle must land within this many milliseconds; one that has not landed after LAND_WAIT_S seconds is recorded as lost.
 LAND_LIMIT_MS=5000
 LAND_WAIT_S=20
@@ -115,17 +138,25 @@ export REPORT_SHOT_DIR=$SHOTS
 report_shot() { "$H" shot "$1"; }
 
 # The state of one terminal at one moment, from the probe's newest record of the window: what the sidebar's own functions
-# say about it (its agent card and whether it is under Unplaced) and what the window lists for it. One JSON line.
+# say about it (its agent card and whether it is under Unplaced), with the app's store and active workspace, and what the
+# window lists for it. One JSON line. It exits non-zero when a fact it needs is missing.
 cat > "$SCRATCH/state.mjs" <<'STATE'
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
-const [rowsFile, terminal, tab, place, phase, label, parked, toggleMs, landed, drawn, linesFile, pressedAt] = process.argv.slice(2);
-const { withChatAgents, unplacedTerminals } = await import(rowsFile);
+const [rowsFile, terminal, tab, place, phase, label, parked, toggleMs, landed, drawn, linesFile, pressedAt, storeFile, cardDrawn, extra] =
+  process.argv.slice(2);
+const { withChatAgents, visibleAgents, unplacedTerminals } = await import(rowsFile);
+const { parseStore } = await import(join(dirname(rowsFile), "store.ts"));
 const d = JSON.parse(readFileSync(0, "utf8"));
+if (d.active === undefined) throw new Error("the window record names no active workspace");
+const { store, error } = parseStore(existsSync(storeFile) ? readFileSync(storeFile, "utf8") : "");
+if (error !== undefined) throw new Error(`the workspace store ${storeFile} is unreadable: ${error}`);
+const workspace = store.workspaces.find((w) => w.id === d.active);
 const idOf = (address) => String(address).split("/").pop();
-const store = { version: 1, workspaces: [], assign: {} };
-const sidebar = withChatAgents(d.agents, d.terminals, d.panes, d.spaces, d.chatPanes).filter((a) => a.address === terminal);
-const unplaced = unplacedTerminals(store, null, d.terminals, d.spaces, d.machines, d.chatPanes, d.panes).map((t) => t.address);
+const all = withChatAgents(d.agents, d.terminals, d.panes, d.spaces, d.chatPanes);
+const sidebar = visibleAgents(store, d.active, all, d.spaces).filter((a) => a.address === terminal);
+const unplaced = unplacedTerminals(store, d.active, d.terminals, d.spaces, d.machines, d.chatPanes, d.panes).map((t) => t.address);
 const row = d.terminals.find((t) => t.address === terminal) ?? null;
 const pairs = Array.isArray(d.chatPanes) ? d.chatPanes : null;
 const lines = readFileSync(linesFile, "utf8").split("\n").filter(Boolean);
@@ -137,19 +168,24 @@ console.log(JSON.stringify({
   landed: landed === "yes",
   toggle_ms: Number(toggleMs),
   pressed_at: Number(pressedAt),
+  window_at: d.at,
   terminal,
+  active_workspace: workspace === undefined ? "Default" : `${workspace.name} (core ${workspace.machine ?? "none"})`,
   pairs,
   pair_names_terminal: pairs === null ? null : pairs.some((p) => p[1] === terminal),
   terminal_row: row && { address: row.address, status: row.status, state: row.state, labels: row.labels },
   other_rows_with_its_id: d.terminals.filter((t) => t.address !== terminal && idOf(t.address) === idOf(terminal)).map((t) => ({ address: t.address, status: t.status, state: t.state })),
   agents_rows: d.agents.filter((a) => idOf(a.address) === idOf(terminal)),
-  sidebar_rows: sidebar.map((a) => ({ address: a.address, pane: a.pane, status: a.status, chat: a.chat ?? false })),
+  agent_in_data: all.filter((a) => a.address === terminal).map((a) => ({ space: a.space, pane: a.pane, status: a.status, chat: a.chat ?? false })),
+  sidebar_rows: sidebar.map((a) => ({ address: a.address, space: a.space, pane: a.pane, status: a.status, chat: a.chat ?? false })),
   card_listed: sidebar.length === 1,
+  card_drawn: cardDrawn,
   unplaced,
   unplaced_by_rule: unplaced.includes(terminal),
   unplaced_drawn: drawn,
   panes_of_tab: d.panes.filter((p) => p.tab === tab).map((p) => p.mod ?? p.terminal),
   toggle_lines: lines,
+  ...JSON.parse(extra),
 }));
 STATE
 
@@ -211,22 +247,148 @@ if (mode === "calibrate") {
 }
 HEADER
 
+# The agent card in a shot of the sidebar, all images raw 8-bit grey, W wide and HGT tall:
+#   calibrate <focused> <unfocused> <template> <blanked>  the card is what changes between the shot with its pane focused
+#     and the shot with the other pane focused; the pixels of its last line (the space's badge and name) are cut from the
+#     first into <template>, and <blanked> is that shot with the card painted over
+#   find <shot> <template>   whether those pixels are anywhere in a shot, by correlation, so the card's highlight does not
+#     change the answer
+cat > "$SCRATCH/card.mjs" <<'CARD'
+import { readFileSync, writeFileSync } from "node:fs";
+
+const [mode, ...args] = process.argv.slice(2);
+const width = Number(process.env.W);
+const height = Number(process.env.HGT);
+const CHANGED = 6;
+const INK = 30;
+const WORD_GAP = 14;
+const SAME = 0.9;
+// The sidebar ends here; past it the crop holds the edge of the first pane, whose outline changes with the focus too.
+const EDGE = 267;
+
+// The box of the pixels of the sidebar that differ between two images; undefined when none does.
+function changed(a, b) {
+  let [x0, y0, x1, y1] = [width, height, -1, -1];
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < Math.min(width, EDGE); x += 1) {
+      if (Math.abs(a[y * width + x] - b[y * width + x]) <= CHANGED) continue;
+      [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+    }
+  }
+  return x1 < 0 ? undefined : { x0, y0, x1, y1 };
+}
+
+// The most frequent grey level of a box.
+function background(image, { x0, y0, x1, y1 }) {
+  const count = new Array(256).fill(0);
+  for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) count[image[y * width + x]] += 1;
+  return count.indexOf(Math.max(...count));
+}
+
+// The closest match of a template in an image: the correlation (1 is the same pixels up to brightness and contrast) and where.
+function closest(image, { w, h, pixels }) {
+  const mean = pixels.reduce((s, p) => s + p, 0) / pixels.length;
+  const centred = pixels.map((p) => p - mean);
+  const norm = Math.sqrt(centred.reduce((s, p) => s + p * p, 0));
+  const sums = new Float64Array((width + 1) * (height + 1));
+  const squares = new Float64Array((width + 1) * (height + 1));
+  for (let y = 0; y < height; y += 1) {
+    let [row, rowSquare] = [0, 0];
+    for (let x = 0; x < width; x += 1) {
+      const p = image[y * width + x];
+      [row, rowSquare] = [row + p, rowSquare + p * p];
+      sums[(y + 1) * (width + 1) + x + 1] = sums[y * (width + 1) + x + 1] + row;
+      squares[(y + 1) * (width + 1) + x + 1] = squares[y * (width + 1) + x + 1] + rowSquare;
+    }
+  }
+  const within = (table, x, y) =>
+    table[(y + h) * (width + 1) + x + w] - table[y * (width + 1) + x + w] - table[(y + h) * (width + 1) + x] + table[y * (width + 1) + x];
+  let [best, at] = [0, "nowhere"];
+  for (let y = 0; y + h <= height; y += 1) {
+    for (let x = 0; x + w <= width; x += 1) {
+      const sum = within(sums, x, y);
+      const spread = within(squares, x, y) - (sum * sum) / (w * h);
+      // A flat part of the sidebar holds no line of text.
+      if (spread < w * h * 4) continue;
+      let cross = 0;
+      for (let j = 0; j < h; j += 1) for (let i = 0; i < w; i += 1) cross += image[(y + j) * width + x + i] * centred[j * w + i];
+      const same = cross / (Math.sqrt(spread) * norm);
+      if (same > best) [best, at] = [same, `${x},${y}`];
+    }
+  }
+  return { best, at };
+}
+
+function calibrate(focusedFile, unfocusedFile, templateFile, blankedFile) {
+  const a = readFileSync(focusedFile);
+  const card = changed(a, readFileSync(unfocusedFile));
+  if (card === undefined) throw new Error("the two shots do not differ");
+  const size = `x ${card.x0}..${card.x1}, y ${card.y0}..${card.y1}`;
+  console.log(`the shots differ in ${size}`);
+  if (card.x1 - card.x0 < 200 || card.y1 - card.y0 < 40 || card.y1 - card.y0 > 140) throw new Error(`${size} is not the size of a card`);
+  const paper = background(a, card);
+  const inked = (x, y) => Math.abs(a[y * width + x] - paper) > INK;
+  const inkedRow = (y) => {
+    for (let x = card.x0 + 6; x <= card.x1 - 6; x += 1) if (inked(x, y)) return true;
+    return false;
+  };
+  let bottom = card.y1 - 2;
+  while (bottom > card.y0 && !inkedRow(bottom)) bottom -= 1;
+  let top = bottom;
+  while (top > card.y0 && inkedRow(top - 1)) top -= 1;
+  const inkedColumn = (x) => {
+    for (let y = top; y <= bottom; y += 1) if (inked(x, y)) return true;
+    return false;
+  };
+  let left = card.x0 + 6;
+  while (left < card.x1 && !inkedColumn(left)) left += 1;
+  let right = left;
+  for (let x = left; x < card.x1 - 6 && x - right < WORD_GAP; x += 1) if (inkedColumn(x)) right = x;
+  if (bottom - top < 7 || right - left < 30) throw new Error(`no line of text at the foot of the card (${right - left + 1}x${bottom - top + 1})`);
+  const [x, y, w, h] = [left - 1, top - 1, right - left + 3, bottom - top + 3];
+  const pixels = [];
+  for (let j = y; j < y + h; j += 1) pixels.push(...a.subarray(j * width + x, j * width + x + w));
+  writeFileSync(templateFile, JSON.stringify({ w, h, pixels }));
+  const blanked = Buffer.from(a);
+  const around = background(a, { x0: 0, y0: 0, x1: width - 1, y1: height - 1 });
+  for (let j = card.y0; j <= card.y1; j += 1) blanked.fill(around, j * width + card.x0, j * width + card.x1 + 1);
+  writeFileSync(blankedFile, blanked);
+  console.log(`the card's last line is cut from x ${x}, y ${y}, ${w}x${h}`);
+}
+
+if (mode === "calibrate") calibrate(...args);
+else {
+  const [shot, templateFile] = args;
+  const { best, at } = closest(readFileSync(shot), JSON.parse(readFileSync(templateFile, "utf8")));
+  console.log(`${best >= SAME ? "yes" : "no"} (closest match ${best.toFixed(2)} correlation at ${at})`);
+}
+CARD
+
 # sidebar_gray <png> <raw file>: the sidebar's crop of a shot as raw 8-bit grey; sets W and HGT for unplaced.mjs.
 sidebar_gray() {
   HGT=$(identify -format %h "$1")
   convert "$1" -crop "${SIDEBAR_W}x${HGT}+0+0" +repage -colorspace Gray -depth 8 "gray:$2"
 }
 
-# unplaced_drawn <shot name>: yes when the sidebar's header "Unplaced" is drawn in a new shot, no when it is not, unknown
-# when there is no template to look for.
-unplaced_drawn() {
-  local png=$SHOTS/$1.png answer
-  [ -s "$TEMPLATE" ] || { echo unknown; return 0; }
-  "$H" shot "$png" > /dev/null 2>&1 || { echo unknown; return 0; }
-  sidebar_gray "$png" "$SCRATCH/now.gray"
-  answer=$(W=$SIDEBAR_W HGT=$HGT node "$SCRATCH/unplaced.mjs" find "$SCRATCH/now.gray" "$TEMPLATE")
-  echo "drawn: $1: $answer" >&2
-  echo "${answer%% *}"
+# read_sidebar <shot name> <card template>: in one new shot of the sidebar, sets DRAWN, whether the header "Unplaced" is
+# drawn, and CARD_DRAWN, whether the card's pixels are: yes, no, or unknown when there is no shot or no template.
+read_sidebar() {
+  local png=$SHOTS/$1.png card=$2 answer
+  DRAWN=unknown
+  CARD_DRAWN=unknown
+  "$H" shot "$png" > /dev/null 2>&1 || return 0
+  sidebar_gray "$png" "$SCRATCH/now.gray" || return 0
+  if [ -s "$TEMPLATE" ]; then
+    answer=$(W=$SIDEBAR_W HGT=$HGT node "$SCRATCH/unplaced.mjs" find "$SCRATCH/now.gray" "$TEMPLATE") || return 0
+    echo "Unplaced header drawn: $1: $answer"
+    DRAWN=${answer%% *}
+  fi
+  if [ -s "$card" ]; then
+    answer=$(W=$SIDEBAR_W HGT=$HGT node "$SCRATCH/card.mjs" find "$SCRATCH/now.gray" "$card") || return 0
+    echo "agent card drawn: $1: $answer"
+    CARD_DRAWN=${answer%% *}
+  fi
+  return 0
 }
 
 # new_toggle_lines: the `chat-toggle:` lines of every log of the app home that were not printed before, in time order, into
@@ -238,23 +400,61 @@ new_toggle_lines() {
   cat "$SCRATCH/toggle-lines.now" >> "$SEEN_LINES"
 }
 
-# record_state <place> <phase> <label> <tab> <terminal> <parked yes|no> <toggle ms> <landed yes|no> <press time in ms>: one record
-# of the window as it is now, appended to the records and printed.
+# window_record <terminal> <tab> <place> <phase> <label> <parked yes|no> <toggle ms> <landed yes|no> <drawn> <toggle lines
+# file> <press time in ms> <card drawn> [<more fields as JSON>]: state.mjs over the probe's newest record of the window.
+window_record() {
+  local terminal=$1 tab=$2 place=$3 phase=$4 label=$5 parked=$6 ms=$7 landed=$8 drawn=$9 lines=${10} pressed=${11} card=${12} extra=${13:-}
+  [ -n "$extra" ] || extra='{}'
+  grep '"what":"state"' "$PROBE_LOG" | tail -1 | node --experimental-strip-types --disable-warning=ExperimentalWarning "$SCRATCH/state.mjs" \
+    "$COPY/src/plugins/workspaces/src/kernel/rows.ts" "$terminal" "$tab" "$place" "$phase" "$label" "$parked" "$ms" "$landed" "$drawn" "$lines" "$pressed" "$STORE" "$card" "$extra"
+}
+
+# record_state <place> <phase> <label> <tab> <terminal> <parked yes|no> <toggle ms> <landed yes|no> <press time in ms>
+# [<more fields as JSON>]: one record of the window as it is now, appended to the records and printed. It fails when the
+# probe has logged nothing since the press, so no record holds the window as it was before.
 record_state() {
-  local place=$1 phase=$2 label=$3 tab=$4 terminal=$5 parked=$6 ms=$7 landed=$8 pressed=$9 drawn record
+  local place=$1 phase=$2 label=$3 tab=$4 terminal=$5 parked=$6 ms=$7 landed=$8 pressed=$9 extra=${10:-} record
   sleep 1.5
   at_chat $((WINDOW_W - 60)) $((WINDOW_H / 2))
-  drawn=$(unplaced_drawn "$(_report_slug "$place-$phase-$label")")
+  wait_for "the probe to log the window after the press" 15 probe_holds "d.at > $pressed" || return 1
+  read_sidebar "$(_report_slug "$place-$phase-$label")" "$SCRATCH/card-$place.json"
   new_toggle_lines
-  record=$(grep '"what":"state"' "$PROBE_LOG" | tail -1 | node --experimental-strip-types --disable-warning=ExperimentalWarning "$SCRATCH/state.mjs" \
-    "$COPY/src/plugins/workspaces/src/kernel/rows.ts" "$terminal" "$tab" "$place" "$phase" "$label" "$parked" "$ms" "$landed" "$drawn" "$SCRATCH/toggle-lines.now" "$pressed")
+  record=$(window_record "$terminal" "$tab" "$place" "$phase" "$label" "$parked" "$ms" "$landed" "$DRAWN" "$SCRATCH/toggle-lines.now" "$pressed" "$CARD_DRAWN" "$extra")
   echo "$record" >> "$RECORDS"
   echo "state: $record"
 }
 
+# toggle_log: the `chat-toggle:` lines of every log of the app home.
+toggle_log() {
+  cat "$HERDR_APP_HOME"/logs/*.log 2> /dev/null | grep -F ' chat-toggle: ' || true
+}
+
+# toggle_times <since, ms>: "<start> <end>", the times in ms of the start and end lines of the first toggle that started
+# at or after that time; a 0 for a line that is not there.
+toggle_times() {
+  toggle_log | node -e '
+    const since = Number(process.argv[1]) - 50;
+    const lines = require("fs").readFileSync(0, "utf8").split("\n").flatMap((line) => {
+      const m = /^(\S+) chat-toggle: #(\d+) (.*)$/.exec(line);
+      return m === null || Date.parse(m[1]) < since ? [] : [{ at: Date.parse(m[1]), n: m[2], text: m[3] }];
+    }).sort((a, b) => a.at - b.at);
+    const start = lines.find((l) => l.text.startsWith("started"));
+    const end = start && lines.find((l) => l.n === start.n && l.at >= start.at && l.text.startsWith("ended after"));
+    console.log((start ? start.at : 0) + " " + (end ? end.at : 0));
+  ' "$1"
+}
+
+# toggle_ended <since, ms>: true once the toggle pressed at that time has written its end line.
+toggle_ended() {
+  local times
+  times=$(toggle_times "$1")
+  [ "${times#* }" != 0 ]
+}
+
 # toggle_to <on|back> <tab> <terminal>: focuses the terminal's pane (on) or the tab's chat pane (back), runs `chat.toggle` and
-# waits for the tab to show the result. Sets TOGGLE_MS, the time to land, TOGGLE_LANDED, yes or no, and TOGGLE_PRESSED_AT, the
-# time of the press in milliseconds since the epoch.
+# waits for the tab to show the result, then for the toggle's end line, each for at most LAND_WAIT_S seconds: the tab shows a
+# chat pane in the terminal's place before the last step has landed. Sets TOGGLE_MS, the time to show, TOGGLE_LANDED, yes or
+# no, and TOGGLE_PRESSED_AT, the time of the press in milliseconds since the epoch.
 toggle_to() {
   local direction=$1 tab=$2 terminal=$3 pane started
   TOGGLE_MS=0
@@ -287,6 +487,9 @@ toggle_to() {
   done
   TOGGLE_MS=$(( $(now_ms) - started ))
   echo "toggle $direction of $terminal: landed=$TOGGLE_LANDED after $TOGGLE_MS ms"
+  while ! toggle_ended "$started" && [ $(( $(now_ms) - started )) -lt $((LAND_WAIT_S * 1000)) ]; do
+    sleep 0.2
+  done
 }
 
 # toggle_and_record <on|back> <phase> <label> <place> <tab> <terminal>: one toggle and the record of the state it leaves.
@@ -309,7 +512,7 @@ run_cycles() {
   done
 }
 
-# Each check below reads the records of one place and phase.
+# Each check below reads the records of one place and its phases, and names them.
 cat > "$SCRATCH/judge.mjs" <<'JUDGE'
 import { readFileSync } from "node:fs";
 
@@ -317,11 +520,57 @@ const [file, place, phases, kind, expected, limit] = process.argv.slice(2);
 const wanted = phases.split(",");
 const placeRows = readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)).filter((r) => r.place === place);
 const rows = placeRows.filter((r) => wanted.includes(r.phase));
-const parkedRows = rows.filter((r) => r.parked);
+// The states whose terminal has to show nowhere as Unplaced and keep its card: parked behind its chat, and the state a
+// toggle pressed during the reinstall left, whatever it is.
+const heldRows = rows.filter((r) => r.parked || r.phase === "install-inflight");
+const PLACES = { "this-computer": "this computer", "second-core": "second core" };
+const PHASES = {
+  idle: "idle",
+  turn: "after a finished turn",
+  working: "while a turn runs",
+  "install-open": "before the reinstall",
+  "install-inflight": "pressed during the reinstall",
+  reinstalled: "after the reinstall",
+};
+const where = `${PLACES[place] ?? place}, ${wanted.map((p) => PHASES[p] ?? p).join(" and ")}`;
 const short = (value) => JSON.stringify(value);
 const toggleLog = (r) => (r.toggle_lines.length === 0 ? "no chat-toggle line" : r.toggle_lines.map((l) => l.replace(/^\S+ chat-toggle: /, "")).join(" | "));
-const out = (...columns) => console.log(columns.join("\t"));
+const out = (verdict, text, detail) => console.log([verdict, `${where}: ${text}`, ...(detail === undefined ? [] : [detail])].join("\t"));
 const number = (r) => rows.indexOf(r) + 1;
+
+// The toggle's lines are `<ISO time> chat-toggle: #<n> <message>`. A line says an earlier toggle was overridden when it says the
+// earlier one never finished and the press started anyway.
+const TOGGLE_LINE = /^(\S+) chat-toggle: #(\d+) (.*)$/;
+const OVERRIDE = /never finished|starts anyway|overrid/i;
+// A step that did not show, a toggle that gave up or threw, what it undid, and a press over a toggle that never ended.
+const FAULT = /did not land|^stopped:|^error:|^recovery:|never finished/;
+
+// The toggle a record's press started: the first start line written from the press on, and the lines of its number up to the
+// next start of that number (a mod loaded again counts its toggles from 1).
+const allLines = placeRows.flatMap((r) => r.toggle_lines).flatMap((line) => {
+  const m = TOGGLE_LINE.exec(line);
+  return m === null ? [] : [{ at: Date.parse(m[1]), n: m[2], message: m[3] }];
+}).sort((a, b) => a.at - b.at);
+function toggleOf(r) {
+  const next = placeRows[placeRows.indexOf(r) + 1]?.pressed_at ?? Infinity;
+  const start = allLines.find((l) => l.message.startsWith("started") && l.at >= r.pressed_at - 50 && l.at < next);
+  if (start === undefined) return undefined;
+  const again = allLines.find((l) => l.n === start.n && l.message.startsWith("started") && l.at > start.at);
+  const lines = allLines.filter((l) => l.n === start.n && l.at >= start.at && l.at < (again?.at ?? Infinity));
+  return { n: start.n, start, lines, end: lines.find((l) => l.message.startsWith("ended after")) };
+}
+
+// What is wrong with a record's toggle; nothing when it showed in time and its log starts it, lands every step and ends it.
+function faults(r) {
+  const wrong = [];
+  if (!r.landed) wrong.push(`did not show after ${r.toggle_ms} ms`);
+  else if (r.toggle_ms > Number(limit)) wrong.push(`showed after ${r.toggle_ms} ms`);
+  const toggle = toggleOf(r);
+  if (toggle === undefined) return [...wrong, "no start line for this press"];
+  wrong.push(...toggle.lines.filter((l) => FAULT.test(l.message)).map((l) => `#${l.n} ${l.message}`));
+  if (toggle.end === undefined) wrong.push(`#${toggle.n} has no end line`);
+  return wrong;
+}
 
 // verdict <text>, <records that broke it>, <how one breaks it>, <how many records the run should have>, <the records judged>
 function verdict(text, broken, describe, wantedCount, judged) {
@@ -339,11 +588,6 @@ function sameFacts(broken, describe) {
   for (const r of broken) groups.set(describe(r), [...(groups.get(describe(r)) ?? []), number(r)]);
   return [...groups].map(([facts, numbers]) => `state${numbers.length > 1 ? "s" : ""} ${numbers.join(", ")}: ${facts}`).join("; ");
 }
-
-// The toggle's lines are `<ISO time> chat-toggle: #<n> <message>`. A line says an earlier toggle was overridden when it says the
-// earlier one never finished and the press started anyway.
-const TOGGLE_LINE = /^(\S+) chat-toggle: #(\d+) (.*)$/;
-const OVERRIDE = /never finished|starts anyway|overrid/i;
 
 // Each round trip (a toggle into the chat and the toggle back) is judged on its own: the lines of its two records, and the
 // lines of the toggles those records started, which may land in a later record.
@@ -400,32 +644,59 @@ const wantedCount = Number(expected);
 if (kind === "overrides" || kind === "lock-released") {
   roundTrips(wantedCount);
 } else if (kind === "unplaced-rule") {
-  verdict("no Unplaced row names the parked terminal, by the sidebar's own rule over the window's data", parkedRows.filter((r) => r.unplaced_by_rule),
-    (r) => `unplacedTerminals lists ${short(r.unplaced)}; terminals() row ${short(r.terminal_row)}`, wantedCount, parkedRows);
+  verdict("no Unplaced row names the terminal, by the sidebar's own rule with the active workspace", heldRows.filter((r) => r.unplaced_by_rule),
+    (r) => `unplacedTerminals lists ${short(r.unplaced)} in ${r.active_workspace}; terminals() row ${short(r.terminal_row)}`, wantedCount, heldRows);
 } else if (kind === "unplaced-drawn") {
-  const unknown = parkedRows.filter((r) => r.unplaced_drawn === "unknown");
-  if (parkedRows.length > 0 && unknown.length === parkedRows.length) out("skip", "no Unplaced row is drawn for the parked terminal, in a shot of the sidebar", "the Unplaced header is found in a shot of the sidebar");
-  else verdict("no Unplaced row is drawn for the parked terminal, in a shot of the sidebar", parkedRows.filter((r) => r.unplaced_drawn === "yes"),
-    (r) => `the shot holds the Unplaced header; the rule lists ${short(r.unplaced)}`, wantedCount, parkedRows);
+  verdict("no Unplaced row is drawn for the terminal, in a shot of the sidebar", heldRows.filter((r) => r.unplaced_drawn !== "no"),
+    (r) => (r.unplaced_drawn === "unknown" ? "the header could not be read (no shot, or no template)" : `the shot holds the Unplaced header; the rule lists ${short(r.unplaced)}`), wantedCount, heldRows);
 } else if (kind === "card") {
-  verdict("the parked terminal keeps its agent card, listed once on its chat pane", parkedRows.filter((r) => !r.card_listed || r.sidebar_rows[0].chat !== true),
-    (r) => `terminals() row ${short(r.terminal_row)}; agents() ${short(r.agents_rows)}; sidebar ${short(r.sidebar_rows)}; shared pairs ${short(r.pairs)}${r.other_rows_with_its_id.length > 0 ? `; other rows with its id ${short(r.other_rows_with_its_id)}` : ""}`, wantedCount, parkedRows);
+  verdict("the Agents list lists the terminal's card once, by visibleAgents over withChatAgents with the active workspace", heldRows.filter((r) => !r.card_listed || (r.parked && r.sidebar_rows[0].chat !== true)),
+    (r) => `active workspace ${r.active_workspace}; terminals() row ${short(r.terminal_row)}; agents() ${short(r.agents_rows)}; before the workspace's filter ${short(r.agent_in_data)}; listed ${short(r.sidebar_rows)}; shared pairs ${short(r.pairs)}${r.other_rows_with_its_id.length > 0 ? `; other rows with its id ${short(r.other_rows_with_its_id)}` : ""}`, wantedCount, heldRows);
+} else if (kind === "card-drawn") {
+  verdict("the terminal's card is drawn in a shot of the sidebar", heldRows.filter((r) => r.card_drawn !== "yes"),
+    (r) => `${r.card_drawn === "unknown" ? "the card could not be read (no shot, or no template)" : "the shot does not hold the card's pixels"}; the rule lists ${short(r.sidebar_rows)} in ${r.active_workspace}`, wantedCount, heldRows);
 } else if (kind === "landing") {
-  verdict(`each toggle lands within ${Number(limit) / 1000} s`, rows.filter((r) => !r.landed || r.toggle_ms > Number(limit)),
-    (r) => `${r.landed ? "landed" : "did not land"} after ${r.toggle_ms} ms; panes of the tab ${short(r.panes_of_tab)}; toggle log: ${toggleLog(r)}`, wantedCount, rows);
+  verdict(`each toggle shows within ${Number(limit) / 1000} s and its log starts it, lands every step and ends it`, rows.filter((r) => faults(r).length > 0),
+    (r) => `${faults(r).join(", ")}; panes of the tab ${short(r.panes_of_tab)}; toggle log: ${toggleLog(r)}`, wantedCount, rows);
+} else if (kind === "working") {
+  verdict("the terminal reports working", rows.filter((r) => r.terminal_row?.status !== "working"),
+    (r) => `terminals() row ${short(r.terminal_row)}`, wantedCount, rows);
+} else if (kind === "in-flight") {
+  const during = (r) => {
+    const toggle = toggleOf(r);
+    return toggle !== undefined && Number.isFinite(r.write_at) && toggle.start.at <= r.write_at && (toggle.end === undefined || r.write_at < toggle.end.at);
+  };
+  verdict("the install wrote the chat toggle's mod between the toggle's start and end lines", rows.filter((r) => !during(r)),
+    (r) => `written at ${r.write_at ?? "no time"}, the toggle's lines from ${toggleOf(r)?.start.at ?? "none"} to ${toggleOf(r)?.end?.at ?? "none"}`, wantedCount, rows);
 }
 JUDGE
 
-# judge <place> <phases> <kind> <how many states to expect> [limit]: one fact, one failed check or one skipped check from the records.
+# judge <place> <phases> <kind> <how many states to expect> [limit]: facts and failed checks from the records. A judge that
+# exits non-zero or says nothing is a failed check of its own.
 judge() {
-  local verdict text detail
+  local verdict text detail status=0 said=0
+  node "$SCRATCH/judge.mjs" "$RECORDS" "$1" "$2" "$3" "$4" "${5:-$LAND_LIMIT_MS}" > "$SCRATCH/judge.out" 2> "$SCRATCH/judge.err" || status=$?
   while IFS=$'\t' read -r verdict text detail; do
     case $verdict in
       fact) fact "$text" ;;
       unmet) unmet "$text" "$detail" ;;
-      skip) skipped_check "$text" "$detail" ;;
+      *) continue ;;
     esac
-  done < <(node "$SCRATCH/judge.mjs" "$RECORDS" "$1" "$2" "$3" "$4" "${5:-$LAND_LIMIT_MS}")
+    said=$((said + 1))
+  done < "$SCRATCH/judge.out"
+  if [ "$status" -ne 0 ] || [ "$said" -eq 0 ]; then
+    cat "$SCRATCH/judge.err" >&2
+    unmet "$1, $2: the $3 check is judged" "judge.mjs exited $status with $said verdicts: $(tail -c 300 "$SCRATCH/judge.err")"
+  fi
+}
+
+# judge_phase <place> <phase> <parked states> <toggles>: the facts every place and phase is judged on.
+judge_phase() {
+  judge "$1" "$2" unplaced-rule "$3"
+  judge "$1" "$2" unplaced-drawn "$3"
+  judge "$1" "$2" card "$3"
+  judge "$1" "$2" card-drawn "$3"
+  judge "$1" "$2" landing "$4"
 }
 
 # --- The app, the fake model server and the second core.
@@ -443,6 +714,9 @@ git init -q -b main /work
 # Herdr learns a terminal's folder from the OSC 7 sequence its shell prints, which a plain bash does not.
 printf '#!/bin/bash\nprintf "\\033]7;file://localhost/work\\007"\ncd /work\nexec "$@"\n' > /tmp/in-work
 chmod +x /tmp/in-work
+# Claude Code allowed to run the held prompt's command, so that turn runs its tool instead of asking.
+printf '#!/bin/bash\nexec /tmp/in-work claude --allowedTools "Bash(sleep 600)"\n' > /tmp/claude-may-wait
+chmod +x /tmp/claude-may-wait
 Xvfb :99 -screen 0 1600x1000x24 > /tmp/xvfb.log 2>&1 &
 wait_for "the X display" 30 xdotool getdisplaygeometry || harness_fails "no X display"
 sh /repo/bin/install --without editor --without agents --without browser "$HERDR_APP_HOME" > /dev/null || harness_fails "the layout did not install"
@@ -500,210 +774,370 @@ setup "the agents plugin builds and installs, and the probe mod logs the window"
 check_installed_mods "$HERDR_APP_HOME" "the agents plugin builds and installs, and the probe mod logs the window"
 
 # --- The oracle for the drawn row: one terminal that no space holds, which has to be under Unplaced.
+CONTROL="this computer, before the first toggle"
 check_unplaced_control() {
-local before=$SCRATCH/control-without.png after=$SCRATCH/control-with.png address answer
-at_chat $((WINDOW_W - 60)) $((WINDOW_H / 2))
-sleep 1.5
-"$H" shot "$before" > /dev/null || harness_fails "no shot"
-if timeout 30 python3 /agents/atspi.py named Unplaced 3 > /dev/null 2>&1; then
-  echo "note: the accessibility tree names a node Unplaced before the control terminal exists"
-else
-  echo "note: the accessibility tree names no node Unplaced; the drawn row is read from shots"
-fi
-hc run --bg --json --no-parent --name unplaced-control sleep infinity > /dev/null 2>&1 || harness_fails "hc run could not start the control terminal"
-wait_for "the window to list the control terminal" 30 probe_holds 'd.terminals.some(t => t.name === "unplaced-control" && t.state === "live")' || harness_fails "the window never listed the control terminal"
-address=$(probe_now 'd.terminals.find(t => t.name === "unplaced-control").address')
-sleep 2.5
-"$H" shot "$after" > /dev/null || harness_fails "no shot"
-echo "" > "$SCRATCH/no-lines"
-answer=$(grep '"what":"state"' "$PROBE_LOG" | tail -1 | node --experimental-strip-types --disable-warning=ExperimentalWarning "$SCRATCH/state.mjs" \
-  "$COPY/src/plugins/workspaces/src/kernel/rows.ts" "$address" none control control control no 0 no unknown "$SCRATCH/no-lines" 0)
-if [ "$(node -p 'JSON.parse(process.argv[1]).unplaced_by_rule' "$answer")" = true ]; then
-  fact "the sidebar's rule lists a terminal no space holds under Unplaced"
-else
-  unmet "the sidebar's rule lists a terminal no space holds under Unplaced" "unplacedTerminals lists $(node -p 'JSON.stringify(JSON.parse(process.argv[1]).unplaced)' "$answer") for $address"
-fi
-sidebar_gray "$before" "$SCRATCH/without.gray"
-sidebar_gray "$after" "$SCRATCH/with.gray"
-W=$SIDEBAR_W HGT=$HGT node "$SCRATCH/unplaced.mjs" calibrate "$SCRATCH/without.gray" "$SCRATCH/with.gray" "$TEMPLATE" || { cp "$before" "$SHOTS/control-without.png"; cp "$after" "$SHOTS/control-with.png"; unmet_here "the shots with and without the control terminal do not differ by a header and a row"; }
-cp "$before" "$SHOTS/control-without.png"
-cp "$after" "$SHOTS/control-with.png"
-hc kill unplaced-control > /dev/null 2>&1 || true
-wait_for "the control terminal to end" 30 probe_holds '!d.terminals.some(t => t.name === "unplaced-control" && t.state === "live")' || true
-hc rm unplaced-control > /dev/null 2>&1 || true
-return 0
+  local before=$SCRATCH/control-without.png after=$SCRATCH/control-with.png address answer
+  at_chat $((WINDOW_W - 60)) $((WINDOW_H / 2))
+  sleep 1.5
+  "$H" shot "$before" > /dev/null || harness_fails "no shot"
+  if timeout 30 python3 /agents/atspi.py named Unplaced 3 > /dev/null 2>&1; then
+    echo "note: the accessibility tree names a node Unplaced before the control terminal exists"
+  else
+    echo "note: the accessibility tree names no node Unplaced; the drawn row is read from shots"
+  fi
+  hc run --bg --json --no-parent --name unplaced-control sleep infinity > /dev/null 2>&1 || harness_fails "hc run could not start the control terminal"
+  wait_for "the window to list the control terminal" 30 probe_holds 'd.terminals.some(t => t.name === "unplaced-control" && t.state === "live")' || harness_fails "the window never listed the control terminal"
+  address=$(probe_now 'd.terminals.find(t => t.name === "unplaced-control").address')
+  sleep 2.5
+  "$H" shot "$after" > /dev/null || harness_fails "no shot"
+  : > "$SCRATCH/no-lines"
+  answer=$(window_record "$address" none control control control no 0 no unknown "$SCRATCH/no-lines" 0 unknown)
+  if [ "$(node -p 'JSON.parse(process.argv[1]).unplaced_by_rule' "$answer")" = true ]; then
+    fact "$CONTROL: the sidebar's rule lists a terminal no space holds under Unplaced"
+  else
+    unmet "$CONTROL: the sidebar's rule lists a terminal no space holds under Unplaced" "unplacedTerminals lists $(node -p 'JSON.stringify(JSON.parse(process.argv[1]).unplaced)' "$answer") for $address"
+  fi
+  sidebar_gray "$before" "$SCRATCH/without.gray"
+  sidebar_gray "$after" "$SCRATCH/with.gray"
+  cp "$before" "$SHOTS/control-without.png"
+  cp "$after" "$SHOTS/control-with.png"
+  W=$SIDEBAR_W HGT=$HGT node "$SCRATCH/unplaced.mjs" calibrate "$SCRATCH/without.gray" "$SCRATCH/with.gray" "$TEMPLATE" || unmet "$CONTROL: the shots with and without the control terminal differ by a header and a row" "they do not; the log above has the box"
+  hc kill unplaced-control > /dev/null 2>&1 || true
+  wait_for "the control terminal to end" 30 probe_holds '!d.terminals.some(t => t.name === "unplaced-control" && t.state === "live")' || true
+  hc rm unplaced-control > /dev/null 2>&1 || true
+  return 0
 }
 unit "the control: a terminal no space holds is under Unplaced by the sidebar's rule and its header is found in a shot" --needs "the agents plugin builds and installs, and the probe mod logs the window" check_unplaced_control
 
+# A header template that fails its oracle is removed, so every drawn Unplaced check reads unknown and fails.
 check_drawn_oracle() {
-sidebar_gray "$SCRATCH/control-with.png" "$SCRATCH/with.gray"
-sidebar_gray "$SCRATCH/control-without.png" "$SCRATCH/without.gray"
-local with without
-with=$(W=$SIDEBAR_W HGT=$HGT node "$SCRATCH/unplaced.mjs" find "$SCRATCH/with.gray" "$TEMPLATE")
-without=$(W=$SIDEBAR_W HGT=$HGT node "$SCRATCH/unplaced.mjs" find "$SCRATCH/without.gray" "$TEMPLATE")
-echo "the shot with the control terminal: $with"
-echo "the shot without it: $without"
-case $with in yes*) fact "the Unplaced header is found in the shot taken with the control terminal" ;; *) unmet "the Unplaced header is found in the shot taken with the control terminal" "$with" ;; esac
-case $without in no*) fact "the Unplaced header is not found in the shot taken without it" ;; *) unmet "the Unplaced header is not found in the shot taken without it" "$without" ;; esac
-return 0
+  sidebar_gray "$SCRATCH/control-with.png" "$SCRATCH/with.gray"
+  sidebar_gray "$SCRATCH/control-without.png" "$SCRATCH/without.gray"
+  local with without
+  with=$(W=$SIDEBAR_W HGT=$HGT node "$SCRATCH/unplaced.mjs" find "$SCRATCH/with.gray" "$TEMPLATE")
+  without=$(W=$SIDEBAR_W HGT=$HGT node "$SCRATCH/unplaced.mjs" find "$SCRATCH/without.gray" "$TEMPLATE")
+  echo "the shot with the control terminal: $with"
+  echo "the shot without it: $without"
+  case $with in yes*) fact "$CONTROL: the Unplaced header is found in the shot taken with the control terminal" ;; *) unmet "$CONTROL: the Unplaced header is found in the shot taken with the control terminal" "$with"; rm -f "$TEMPLATE" ;; esac
+  case $without in no*) fact "$CONTROL: the Unplaced header is not found in the shot taken without it" ;; *) unmet "$CONTROL: the Unplaced header is not found in the shot taken without it" "$without"; rm -f "$TEMPLATE" ;; esac
+  return 0
 }
 unit "the drawn oracle finds the Unplaced header only in the shot with the control terminal" --needs "the control: a terminal no space holds is under Unplaced by the sidebar's rule and its header is found in a shot" check_drawn_oracle
 
+# control_shot <pane> <png>: the window with that pane focused.
+control_shot() {
+  app_do pane.focus "{\"pane\":\"$1\"}" > /dev/null
+  wait_for "the pane $1 to be focused" 15 probe_holds "d.focused !== null && d.focused.pane === \"$1\"" || harness_fails "the pane $1 did not take the focus"
+  at_chat $((WINDOW_W - 60)) $((WINDOW_H / 2))
+  sleep 2
+  "$H" shot "$2" > /dev/null || harness_fails "no shot"
+}
+
+# card_found <yes|no> <gray shot> <template> <what>: one fact of the card's oracle.
+card_found() {
+  local answer
+  answer=$(W=$SIDEBAR_W HGT=$HGT node "$SCRATCH/card.mjs" find "$2" "$3")
+  echo "$4: $answer"
+  case $answer in "$1 "*) fact "$4" ;; *) unmet "$4" "$answer"; rm -f "$3" ;; esac
+}
+
+# check_card_oracle <place> <place name> <tab> <terminal>: the card is known to be drawn (the rule with the active
+# workspace lists it) in the two control shots; its pixels are cut from what the focus changes, found in both, and found
+# nowhere once the card is painted over. A template that fails this is removed, so every drawn card check reads unknown.
+check_card_oracle() {
+  local place=$1 control="$2, before the first toggle" tab=$3 terminal=$4 agent other answer
+  local focused=$SHOTS/card-control-$1-focused.png unfocused=$SHOTS/card-control-$1-unfocused.png template=$SCRATCH/card-$1.json
+  app_do tab.select "{\"id\":\"$tab\"}" > /dev/null
+  agent=$(pane_of "$terminal")
+  other=$(probe_now "(d.panes.find(p => p.tab === \"$tab\" && p.pane !== \"$agent\") || {}).pane || \"\"")
+  [ -n "$agent" ] && [ -n "$other" ] || { echo "tab $tab lists no pane of $terminal beside a second one: $(probe_now 'JSON.stringify(d.panes)')" >&2; return 1; }
+  control_shot "$other" "$unfocused"
+  control_shot "$agent" "$focused"
+  : > "$SCRATCH/no-lines"
+  answer=$(window_record "$terminal" "$tab" "$place" control control no 0 no unknown "$SCRATCH/no-lines" 0 unknown)
+  if [ "$(node -p 'JSON.parse(process.argv[1]).card_listed' "$answer")" = true ]; then
+    fact "$control: the sidebar's rule with the active workspace lists the terminal's card, in $(node -p 'JSON.parse(process.argv[1]).active_workspace' "$answer")"
+  else
+    unmet "$control: the sidebar's rule with the active workspace lists the terminal's card" "$answer"
+  fi
+  sidebar_gray "$unfocused" "$SCRATCH/unfocused.gray"
+  sidebar_gray "$focused" "$SCRATCH/focused.gray"
+  W=$SIDEBAR_W HGT=$HGT node "$SCRATCH/card.mjs" calibrate "$SCRATCH/focused.gray" "$SCRATCH/unfocused.gray" "$template" "$SCRATCH/blanked.gray" || { unmet "$control: the shots with the card's pane focused and not focused differ by a card" "they do not; the log above has the box"; return 0; }
+  card_found yes "$SCRATCH/focused.gray" "$template" "$control: the card's pixels are found in the shot with its pane focused"
+  [ ! -s "$template" ] || card_found yes "$SCRATCH/unfocused.gray" "$template" "$control: the card's pixels are found in the shot with the other pane focused"
+  [ ! -s "$template" ] || card_found no "$SCRATCH/blanked.gray" "$template" "$control: the card's pixels are nowhere else in the sidebar"
+  return 0
+}
+
 # --- This computer.
 start_local_claude() {
-local answer
-answer=$(app_do tab.new '{"name":"idle-local","argv":["bash","-c","exec /tmp/in-work claude"]}')
-LOCAL_TAB=$(echo "$answer" | field tab)
-LOCAL_TERM=$(echo "$answer" | field terminal)
-[ -n "$LOCAL_TAB" ] && [ -n "$LOCAL_TERM" ] || harness_fails "tab.new answered no tab and terminal: $answer"
-app_do tab.select "{\"id\":\"$LOCAL_TAB\"}" > /dev/null
-wait_for "Claude Code to take input in $LOCAL_TERM" 90 screen_has "$LOCAL_TERM" "shift+tab" || { hc read "$LOCAL_TERM" >&2; harness_fails "Claude Code did not take input"; }
-answer=$(app_do terminal.open '{"argv":["sleep","infinity"],"place":"right"}')
-echo "terminal.open beside Claude Code answered: $answer"
-wait_for "the tab to list two panes" 15 probe_holds "d.panes.filter(p => p.tab === \"$LOCAL_TAB\").length === 2" || harness_fails "the tab $LOCAL_TAB does not list two panes: $(probe_now 'JSON.stringify(d.panes)')"
-# Idle: no prompt is sent. Herdr takes a few seconds to report the agent's status.
-wait_for "the window to give $LOCAL_TERM an agent status" 30 probe_holds "d.terminals.some(t => t.address === \"$LOCAL_TERM\" && t.status)" || echo "note: terminals() gave $LOCAL_TERM no status within 30 s: $(probe_now "JSON.stringify(d.terminals.find(t => t.address === \"$LOCAL_TERM\"))")"
-echo "idle Claude Code on this computer: terminal $LOCAL_TERM in tab $LOCAL_TAB; terminals() row $(probe_now "JSON.stringify(d.terminals.find(t => t.address === \"$LOCAL_TERM\"))"), agents() $(probe_now "JSON.stringify(d.agents.filter(a => a.address === \"$LOCAL_TERM\"))")"
-return 0
+  local answer
+  answer=$(app_do tab.new '{"name":"idle-local","argv":["bash","-c","exec /tmp/claude-may-wait"]}')
+  LOCAL_TAB=$(echo "$answer" | field tab)
+  LOCAL_TERM=$(echo "$answer" | field terminal)
+  [ -n "$LOCAL_TAB" ] && [ -n "$LOCAL_TERM" ] || harness_fails "tab.new answered no tab and terminal: $answer"
+  app_do tab.select "{\"id\":\"$LOCAL_TAB\"}" > /dev/null
+  wait_for "Claude Code to take input in $LOCAL_TERM" 90 screen_has "$LOCAL_TERM" "shift+tab" || { hc read "$LOCAL_TERM" >&2; harness_fails "Claude Code did not take input"; }
+  answer=$(app_do terminal.open '{"argv":["sleep","infinity"],"place":"right"}')
+  echo "terminal.open beside Claude Code answered: $answer"
+  wait_for "the tab to list two panes" 15 probe_holds "d.panes.filter(p => p.tab === \"$LOCAL_TAB\").length === 2" || harness_fails "the tab $LOCAL_TAB does not list two panes: $(probe_now 'JSON.stringify(d.panes)')"
+  # Idle: no prompt is sent. Herdr takes a few seconds to report the agent's status.
+  wait_for "the window to give $LOCAL_TERM an agent status" 30 probe_holds "d.terminals.some(t => t.address === \"$LOCAL_TERM\" && t.status)" || echo "note: terminals() gave $LOCAL_TERM no status within 30 s: $(probe_now "JSON.stringify(d.terminals.find(t => t.address === \"$LOCAL_TERM\"))")"
+  echo "idle Claude Code on this computer: terminal $LOCAL_TERM in tab $LOCAL_TAB; terminals() row $(probe_now "JSON.stringify(d.terminals.find(t => t.address === \"$LOCAL_TERM\"))"), agents() $(probe_now "JSON.stringify(d.agents.filter(a => a.address === \"$LOCAL_TERM\"))")"
+  return 0
 }
 unit "this computer: Claude Code starts idle in a tab with a second pane" --needs "the agents plugin builds and installs, and the probe mod logs the window" start_local_claude
 
+check_local_card_oracle() { check_card_oracle this-computer "this computer" "$LOCAL_TAB" "$LOCAL_TERM"; }
+unit "this computer: the drawn oracle finds the terminal's card only where it is drawn" --needs "this computer: Claude Code starts idle in a tab with a second pane" check_local_card_oracle
+
 drive_local_idle() {
-run_cycles this-computer idle "$IDLE_CYCLES" "$LOCAL_TAB" "$LOCAL_TERM"
-return 0
+  run_cycles this-computer idle "$IDLE_CYCLES" "$LOCAL_TAB" "$LOCAL_TERM"
+  return 0
 }
 unit "this computer: an idle Claude Code's pane is turned into its chat and back five times" --needs "this computer: Claude Code starts idle in a tab with a second pane" drive_local_idle
 
-check_local_idle_rule() { judge this-computer idle unplaced-rule "$IDLE_CYCLES"; }
-unit "this computer: an idle terminal turned into its chat is under no Unplaced row, by the sidebar's rule" --needs "this computer: Claude Code starts idle in a tab with a second pane" check_local_idle_rule
-check_local_idle_drawn() { judge this-computer idle unplaced-drawn "$IDLE_CYCLES"; }
-unit "this computer: an idle terminal turned into its chat is under no drawn Unplaced row" --needs "this computer: Claude Code starts idle in a tab with a second pane" --needs "the drawn oracle finds the Unplaced header only in the shot with the control terminal" check_local_idle_drawn
-check_local_idle_card() { judge this-computer idle card "$IDLE_CYCLES"; }
-unit "this computer: an idle terminal turned into its chat keeps its agent card" --needs "this computer: Claude Code starts idle in a tab with a second pane" check_local_idle_card
-check_local_idle_landing() { judge this-computer idle landing $((IDLE_CYCLES * 2)); }
-unit "this computer: each of the ten toggles of an idle terminal lands within 5 s" --needs "this computer: Claude Code starts idle in a tab with a second pane" check_local_idle_landing
-check_local_idle_overrides() { judge this-computer idle overrides "$IDLE_CYCLES"; }
-unit "this computer: in each of the five round trips no chat-toggle line says an earlier toggle was overridden" --needs "this computer: Claude Code starts idle in a tab with a second pane" check_local_idle_overrides
-check_local_idle_lock() { judge this-computer idle lock-released "$IDLE_CYCLES"; }
-unit "this computer: in each of the five round trips every toggle that started has its end line before the next press" --needs "this computer: Claude Code starts idle in a tab with a second pane" check_local_idle_lock
-
-finish_local_turn() {
-app_do tab.select "{\"id\":\"$LOCAL_TAB\"}" > /dev/null
-hc send "$LOCAL_TERM" -- "$PROMPT" > /dev/null 2>&1
-wait_for "the turn to end" 90 screen_has "$LOCAL_TERM" "Done: fake-tool-ok" || { hc read "$LOCAL_TERM" >&2; harness_fails "Claude Code did not finish its turn"; }
-sleep 4
-echo "Claude Code on this computer after one finished turn: terminals() row $(probe_now "JSON.stringify(d.terminals.find(t => t.address === \"$LOCAL_TERM\"))")"
-return 0
+check_local_idle() {
+  judge_phase this-computer idle "$IDLE_CYCLES" $((IDLE_CYCLES * 2))
+  judge this-computer idle overrides "$IDLE_CYCLES"
+  judge this-computer idle lock-released "$IDLE_CYCLES"
 }
+unit "this computer: the facts of each idle state" --needs "this computer: Claude Code starts idle in a tab with a second pane" check_local_idle
+
+# finish_turn <place name> <tab> <terminal>: one prompt, answered to its end.
+finish_turn() {
+  app_do tab.select "{\"id\":\"$2\"}" > /dev/null
+  hc send "$3" -- "$PROMPT" > /dev/null 2>&1
+  wait_for "the turn to end" 90 screen_has "$3" "Done: fake-tool-ok" || { hc read "$3" >&2; harness_fails "Claude Code did not finish its turn on $1"; }
+  sleep 4
+  echo "Claude Code on $1 after one finished turn: terminals() row $(probe_now "JSON.stringify(d.terminals.find(t => t.address === \"$3\"))")"
+}
+
+finish_local_turn() { finish_turn "this computer" "$LOCAL_TAB" "$LOCAL_TERM"; }
 unit "this computer: Claude Code finishes one turn" --needs "this computer: Claude Code starts idle in a tab with a second pane" finish_local_turn
 
 drive_local_turn() {
-run_cycles this-computer turn "$TURN_CYCLES" "$LOCAL_TAB" "$LOCAL_TERM"
-return 0
+  run_cycles this-computer turn "$TURN_CYCLES" "$LOCAL_TAB" "$LOCAL_TERM"
+  return 0
 }
 unit "this computer: a pane after a finished turn is turned into its chat and back twice" --needs "this computer: Claude Code finishes one turn" drive_local_turn
 
-check_local_turn_rule() { judge this-computer turn unplaced-rule "$TURN_CYCLES"; }
-unit "this computer: after a finished turn the terminal turned into its chat is under no Unplaced row, by the sidebar's rule" --needs "this computer: Claude Code finishes one turn" check_local_turn_rule
-check_local_turn_drawn() { judge this-computer turn unplaced-drawn "$TURN_CYCLES"; }
-unit "this computer: after a finished turn the terminal turned into its chat is under no drawn Unplaced row" --needs "this computer: Claude Code finishes one turn" --needs "the drawn oracle finds the Unplaced header only in the shot with the control terminal" check_local_turn_drawn
-check_local_turn_card() { judge this-computer turn card "$TURN_CYCLES"; }
-unit "this computer: after a finished turn the terminal turned into its chat keeps its agent card" --needs "this computer: Claude Code finishes one turn" check_local_turn_card
-check_local_turn_landing() { judge this-computer turn landing $((TURN_CYCLES * 2)); }
-unit "this computer: each of the four toggles after a finished turn lands within 5 s" --needs "this computer: Claude Code finishes one turn" check_local_turn_landing
+check_local_turn() { judge_phase this-computer turn "$TURN_CYCLES" $((TURN_CYCLES * 2)); }
+unit "this computer: the facts of each state after a finished turn" --needs "this computer: Claude Code finishes one turn" check_local_turn
 
-# --- The second core.
-start_machine_claude() {
-local args answer
-args="{\"name\":\"idle-remote\",\"machine\":\"$MACHINE\",\"folder\":\"/work\",\"argv\":[\"/tmp/in-work\",\"claude\"]}"
-space_on_machine() { answer=$(app_do space.new "$args" 2>&1) && echo "$answer" | grep -q '"terminal"'; }
-wait_for "a space on the machine" 60 space_on_machine || harness_fails "space.new on $MACHINE answered: $answer"
-MACHINE_TAB=$(echo "$answer" | field tab)
-MACHINE_TERM=$(echo "$answer" | field terminal)
-[ -n "$MACHINE_TAB" ] && [ -n "$MACHINE_TERM" ] || harness_fails "space.new answered no tab and terminal: $answer"
-case $MACHINE_TERM in "$MACHINE"/*) ;; *) harness_fails "the terminal $MACHINE_TERM is not on the machine $MACHINE" ;; esac
-app_do tab.select "{\"id\":\"$MACHINE_TAB\"}" > /dev/null
-wait_for "Claude Code to take input in $MACHINE_TERM" 90 screen_has "$MACHINE_TERM" "shift+tab" || { hc read "$MACHINE_TERM" >&2; harness_fails "Claude Code did not take input on the machine"; }
-answer=$(app_do terminal.open '{"argv":["sleep","infinity"],"place":"right"}')
-echo "terminal.open beside Claude Code answered: $answer"
-wait_for "the tab to list two panes" 15 probe_holds "d.panes.filter(p => p.tab === \"$MACHINE_TAB\").length === 2" || harness_fails "the tab $MACHINE_TAB does not list two panes: $(probe_now 'JSON.stringify(d.panes)')"
-wait_for "the window to give $MACHINE_TERM an agent status" 30 probe_holds "d.terminals.some(t => t.address === \"$MACHINE_TERM\" && t.status)" || echo "note: terminals() gave $MACHINE_TERM no status within 30 s: $(probe_now "JSON.stringify(d.terminals.find(t => t.address === \"$MACHINE_TERM\"))")"
-echo "idle Claude Code on the second core: terminal $MACHINE_TERM in tab $MACHINE_TAB; terminals() row $(probe_now "JSON.stringify(d.terminals.find(t => t.address === \"$MACHINE_TERM\"))"), agents() $(probe_now "JSON.stringify(d.agents.filter(a => a.address === \"$MACHINE_TERM\"))")"
-return 0
+# toggle_while_working <place> <tab> <terminal>: a turn that runs until it is stopped, the pane turned into its chat and
+# back meanwhile, then Escape.
+toggle_while_working() {
+  local place=$1 tab=$2 terminal=$3
+  app_do tab.select "{\"id\":\"$tab\"}" > /dev/null
+  hc send "$terminal" -- "$HELD_PROMPT" > /dev/null 2>&1
+  wait_for "the held tool call on the screen" 60 screen_has "$terminal" "sleep 600" || { hc read "$terminal" >&2; harness_fails "the held turn did not start"; }
+  wait_for "the window to report $terminal working" 30 probe_holds "d.terminals.some(t => t.address === \"$terminal\" && t.status === \"working\")" || echo "note: terminals() does not report $terminal working: $(probe_now "JSON.stringify(d.terminals.find(t => t.address === \"$terminal\"))")" >&2
+  run_cycles "$place" working "$WORKING_CYCLES" "$tab" "$terminal"
+  hc keys "$terminal" escape > /dev/null
+  wait_for "the held turn to stop" 30 probe_holds "!d.terminals.some(t => t.address === \"$terminal\" && t.status === \"working\")" || { hc read "$terminal" >&2; echo "the held turn did not stop after Escape" >&2; return 1; }
 }
-unit "the second core: Claude Code starts idle in a tab with a second pane" --needs "a second herdr-core answers as the machine $MACHINE with its own home" --needs "the agents plugin builds and installs, and the probe mod logs the window" start_machine_claude
+
+drive_local_working() { toggle_while_working this-computer "$LOCAL_TAB" "$LOCAL_TERM"; }
+unit "this computer: a pane is turned into its chat and back while a turn runs" --needs "this computer: Claude Code starts idle in a tab with a second pane" drive_local_working
+
+check_local_working() {
+  judge_phase this-computer working "$WORKING_CYCLES" $((WORKING_CYCLES * 2))
+  judge this-computer working working $((WORKING_CYCLES * 2))
+}
+unit "this computer: the facts of each state while a turn runs" --needs "this computer: Claude Code starts idle in a tab with a second pane" check_local_working
+
+# --- The second core, in the workspace whose core it is.
+# The store the sidebar follows gets one workspace whose core is the machine; the workspace popup, opened from the
+# sidebar's header, lists it under Default, and a click on it makes it the active one.
+choose_machine_workspace() {
+  mkdir -p "${STORE%/*}"
+  printf '{"version":1,"workspaces":[{"id":"%s","name":"Remote core","icon":"layers","color":"accent","machine":"%s"}],"assign":{}}\n' "$REMOTE_WORKSPACE" "$MACHINE" > "$STORE"
+  # The sidebar follows the store's folder.
+  sleep 3
+  at_chat "$HEADER_X" "$HEADER_Y"
+  xdotool click 1
+  sleep 2
+  "$H" shot "$SHOTS/workspace-popup.png" > /dev/null || harness_fails "no shot"
+  at_chat "$ROW_X" "$ROW_Y"
+  xdotool click 1
+  at_chat $((WINDOW_W - 60)) $((WINDOW_H / 2))
+  wait_for "the workspace to be the active one" 30 probe_holds "d.active === \"$REMOTE_WORKSPACE\"" || harness_fails "the click did not choose the workspace: the active one is $(probe_now 'JSON.stringify(d.active)')"
+  sleep 1
+  "$H" shot "$SHOTS/workspace-chosen.png" > /dev/null || harness_fails "no shot"
+  return 0
+}
+unit "the second core: a workspace whose core is it is chosen in the workspace popup and is the active one" --needs "a second herdr-core answers as the machine $MACHINE with its own home" --needs "the agents plugin builds and installs, and the probe mod logs the window" choose_machine_workspace
+
+start_machine_claude() {
+  local args answer
+  args="{\"name\":\"idle-remote\",\"machine\":\"$MACHINE\",\"folder\":\"/work\",\"argv\":[\"/tmp/claude-may-wait\"]}"
+  space_on_machine() { answer=$(app_do space.new "$args" 2>&1) && echo "$answer" | grep -q '"terminal"'; }
+  wait_for "a space on the machine" 60 space_on_machine || harness_fails "space.new on $MACHINE answered: $answer"
+  MACHINE_TAB=$(echo "$answer" | field tab)
+  MACHINE_TERM=$(echo "$answer" | field terminal)
+  [ -n "$MACHINE_TAB" ] && [ -n "$MACHINE_TERM" ] || harness_fails "space.new answered no tab and terminal: $answer"
+  case $MACHINE_TERM in "$MACHINE"/*) ;; *) harness_fails "the terminal $MACHINE_TERM is not on the machine $MACHINE" ;; esac
+  app_do tab.select "{\"id\":\"$MACHINE_TAB\"}" > /dev/null
+  wait_for "Claude Code to take input in $MACHINE_TERM" 90 screen_has "$MACHINE_TERM" "shift+tab" || { hc read "$MACHINE_TERM" >&2; harness_fails "Claude Code did not take input on the machine"; }
+  answer=$(app_do terminal.open '{"argv":["sleep","infinity"],"place":"right"}')
+  echo "terminal.open beside Claude Code answered: $answer"
+  wait_for "the tab to list two panes" 15 probe_holds "d.panes.filter(p => p.tab === \"$MACHINE_TAB\").length === 2" || harness_fails "the tab $MACHINE_TAB does not list two panes: $(probe_now 'JSON.stringify(d.panes)')"
+  wait_for "the window to give $MACHINE_TERM an agent status" 30 probe_holds "d.terminals.some(t => t.address === \"$MACHINE_TERM\" && t.status)" || echo "note: terminals() gave $MACHINE_TERM no status within 30 s: $(probe_now "JSON.stringify(d.terminals.find(t => t.address === \"$MACHINE_TERM\"))")"
+  echo "idle Claude Code on the second core: terminal $MACHINE_TERM in tab $MACHINE_TAB; terminals() row $(probe_now "JSON.stringify(d.terminals.find(t => t.address === \"$MACHINE_TERM\"))"), agents() $(probe_now "JSON.stringify(d.agents.filter(a => a.address === \"$MACHINE_TERM\"))")"
+  return 0
+}
+unit "the second core: Claude Code starts idle in a tab with a second pane" --needs "the second core: a workspace whose core is it is chosen in the workspace popup and is the active one" start_machine_claude
+
+check_machine_card_oracle() { check_card_oracle second-core "second core" "$MACHINE_TAB" "$MACHINE_TERM"; }
+unit "the second core: the drawn oracle finds the terminal's card only where it is drawn" --needs "the second core: Claude Code starts idle in a tab with a second pane" check_machine_card_oracle
 
 drive_machine_idle() {
-run_cycles second-core idle "$IDLE_CYCLES" "$MACHINE_TAB" "$MACHINE_TERM"
-return 0
+  run_cycles second-core idle "$IDLE_CYCLES" "$MACHINE_TAB" "$MACHINE_TERM"
+  return 0
 }
 unit "the second core: an idle Claude Code's pane is turned into its chat and back five times" --needs "the second core: Claude Code starts idle in a tab with a second pane" drive_machine_idle
 
-check_machine_idle_rule() { judge second-core idle unplaced-rule "$IDLE_CYCLES"; }
-unit "the second core: an idle terminal turned into its chat is under no Unplaced row, by the sidebar's rule" --needs "the second core: Claude Code starts idle in a tab with a second pane" check_machine_idle_rule
-check_machine_idle_drawn() { judge second-core idle unplaced-drawn "$IDLE_CYCLES"; }
-unit "the second core: an idle terminal turned into its chat is under no drawn Unplaced row" --needs "the second core: Claude Code starts idle in a tab with a second pane" --needs "the drawn oracle finds the Unplaced header only in the shot with the control terminal" check_machine_idle_drawn
-check_machine_idle_card() { judge second-core idle card "$IDLE_CYCLES"; }
-unit "the second core: an idle terminal turned into its chat keeps its agent card" --needs "the second core: Claude Code starts idle in a tab with a second pane" check_machine_idle_card
-check_machine_idle_landing() { judge second-core idle landing $((IDLE_CYCLES * 2)); }
-unit "the second core: each of the ten toggles of an idle terminal lands within 5 s" --needs "the second core: Claude Code starts idle in a tab with a second pane" check_machine_idle_landing
-check_machine_idle_overrides() { judge second-core idle overrides "$IDLE_CYCLES"; }
-unit "the second core: in each of the five round trips no chat-toggle line says an earlier toggle was overridden" --needs "the second core: Claude Code starts idle in a tab with a second pane" check_machine_idle_overrides
-check_machine_idle_lock() { judge second-core idle lock-released "$IDLE_CYCLES"; }
-unit "the second core: in each of the five round trips every toggle that started has its end line before the next press" --needs "the second core: Claude Code starts idle in a tab with a second pane" check_machine_idle_lock
-
-finish_machine_turn() {
-app_do tab.select "{\"id\":\"$MACHINE_TAB\"}" > /dev/null
-hc send "$MACHINE_TERM" -- "$PROMPT" > /dev/null 2>&1
-wait_for "the turn to end" 90 screen_has "$MACHINE_TERM" "Done: fake-tool-ok" || { hc read "$MACHINE_TERM" >&2; harness_fails "Claude Code did not finish its turn on the machine"; }
-sleep 4
-echo "Claude Code on the second core after one finished turn: terminals() row $(probe_now "JSON.stringify(d.terminals.find(t => t.address === \"$MACHINE_TERM\"))")"
-return 0
+check_machine_idle() {
+  judge_phase second-core idle "$IDLE_CYCLES" $((IDLE_CYCLES * 2))
+  judge second-core idle overrides "$IDLE_CYCLES"
+  judge second-core idle lock-released "$IDLE_CYCLES"
 }
+unit "the second core: the facts of each idle state" --needs "the second core: Claude Code starts idle in a tab with a second pane" check_machine_idle
+
+finish_machine_turn() { finish_turn "the second core" "$MACHINE_TAB" "$MACHINE_TERM"; }
 unit "the second core: Claude Code finishes one turn" --needs "the second core: Claude Code starts idle in a tab with a second pane" finish_machine_turn
 
 drive_machine_turn() {
-run_cycles second-core turn "$TURN_CYCLES" "$MACHINE_TAB" "$MACHINE_TERM"
-return 0
+  run_cycles second-core turn "$TURN_CYCLES" "$MACHINE_TAB" "$MACHINE_TERM"
+  return 0
 }
 unit "the second core: a pane after a finished turn is turned into its chat and back twice" --needs "the second core: Claude Code finishes one turn" drive_machine_turn
 
-check_machine_turn_rule() { judge second-core turn unplaced-rule "$TURN_CYCLES"; }
-unit "the second core: after a finished turn the terminal turned into its chat is under no Unplaced row, by the sidebar's rule" --needs "the second core: Claude Code finishes one turn" check_machine_turn_rule
-check_machine_turn_drawn() { judge second-core turn unplaced-drawn "$TURN_CYCLES"; }
-unit "the second core: after a finished turn the terminal turned into its chat is under no drawn Unplaced row" --needs "the second core: Claude Code finishes one turn" --needs "the drawn oracle finds the Unplaced header only in the shot with the control terminal" check_machine_turn_drawn
-check_machine_turn_card() { judge second-core turn card "$TURN_CYCLES"; }
-unit "the second core: after a finished turn the terminal turned into its chat keeps its agent card" --needs "the second core: Claude Code finishes one turn" check_machine_turn_card
-check_machine_turn_landing() { judge second-core turn landing $((TURN_CYCLES * 2)); }
-unit "the second core: each of the four toggles after a finished turn lands within 5 s" --needs "the second core: Claude Code finishes one turn" check_machine_turn_landing
+check_machine_turn() { judge_phase second-core turn "$TURN_CYCLES" $((TURN_CYCLES * 2)); }
+unit "the second core: the facts of each state after a finished turn" --needs "the second core: Claude Code finishes one turn" check_machine_turn
 
-# --- The mods installed again over the running app, with a chat pane open on the second core.
-install_over_running_app() {
-local installed_at
-toggle_and_record on install-open "turned into its chat before the install" second-core "$MACHINE_TAB" "$MACHINE_TERM"
-[ "$TOGGLE_LANDED" = yes ] || echo "note: the chat pane did not open before the install, so the install runs with the terminal shown" >&2
-echo "install: bin/install over the running app, with the chat pane $(chat_panes_in "$MACHINE_TAB") open"
-sh "$COPY/bin/install" --without editor "$HERDR_APP_HOME" > "$OUT/install-over-running-app.log" 2>&1 || { tail -20 "$OUT/install-over-running-app.log" >&2; harness_fails "bin/install failed over the running app"; }
-installed_at=$(now_ms)
-echo "install: done at $installed_at; the layout says $($H status | node -p 'const s = JSON.parse(require("fs").readFileSync(0, "utf8")); s.layout + ", errors " + JSON.stringify(s.errors)')"
-wait_for "the app to load the layout again" 60 status_is 's.layout === "Workspaces" && s.errors.length === 0' || echo "note: the layout shows errors after the install: $($H status | tr '\n' ' ' | cut -c1-400)" >&2
-wait_for "the probe to log the window again" 60 probe_holds "d.at > $installed_at" || echo "note: the probe logged nothing after the install" >&2
-sleep 5
-toggle_and_record back install-after "turned back after the install" second-core "$MACHINE_TAB" "$MACHINE_TERM"
-[ "$TOGGLE_LANDED" = yes ] || return 0
-toggle_and_record on install-after "turned into its chat again after the install" second-core "$MACHINE_TAB" "$MACHINE_TERM"
-return 0
+drive_machine_working() { toggle_while_working second-core "$MACHINE_TAB" "$MACHINE_TERM"; }
+unit "the second core: a pane is turned into its chat and back while a turn runs" --needs "the second core: Claude Code starts idle in a tab with a second pane" drive_machine_working
+
+check_machine_working() {
+  judge_phase second-core working "$WORKING_CYCLES" $((WORKING_CYCLES * 2))
+  judge second-core working working $((WORKING_CYCLES * 2))
 }
-unit "the second core: the mods are installed again over the running app with a chat pane open, then the pane is turned back and on again" --needs "the second core: Claude Code finishes one turn" install_over_running_app
+unit "the second core: the facts of each state while a turn runs" --needs "the second core: Claude Code starts idle in a tab with a second pane" check_machine_working
 
-check_install_landing() { judge second-core install-after landing 2; }
-unit "the second core: after the install over the running app the toggle turns the pane back and on again within 5 s" --needs "the second core: Claude Code finishes one turn" check_install_landing
-check_install_rule() { judge second-core install-open,install-after unplaced-rule 2; }
-unit "the second core: around the install over the running app the terminal turned into its chat is under no Unplaced row, by the sidebar's rule" --needs "the second core: Claude Code finishes one turn" check_install_rule
-check_install_drawn() { judge second-core install-open,install-after unplaced-drawn 2; }
-unit "the second core: around the install over the running app the terminal turned into its chat is under no drawn Unplaced row" --needs "the second core: Claude Code finishes one turn" --needs "the drawn oracle finds the Unplaced header only in the shot with the control terminal" check_install_drawn
-check_install_card() { judge second-core install-open,install-after card 2; }
-unit "the second core: around the install over the running app the terminal turned into its chat keeps its agent card" --needs "the second core: Claude Code finishes one turn" check_install_card
+# --- The mods installed again over the running app while a toggle runs on the second core.
+# A cp first on the install's PATH: as the install is about to write the chat toggle's mod it presses the toggle, waits
+# PRESS_LEAD_S seconds for the toggle to start its steps, notes the time and copies.
+write_cp_shim() {
+  mkdir -p "$SCRATCH/shim"
+  cat > "$SCRATCH/shim/cp" <<'SHIM'
+#!/bin/sh
+for last; do :; done
+case $last in
+  */mods/chat/)
+    if [ -e "$PRESS_DIR/armed" ]; then
+      rm "$PRESS_DIR/armed"
+      date +%s%3N > "$PRESS_DIR/pressed_at"
+      "$APP" do chat.toggle > /dev/null
+      sleep "$PRESS_LEAD_S"
+      date +%s%3N > "$PRESS_DIR/write_at"
+    fi ;;
+esac
+exec /bin/cp "$@"
+SHIM
+  chmod +x "$SCRATCH/shim/cp"
+}
+
+# app_log_between <from, ms> <to, ms>: the lines of the app's log written between the two times, as a JSON list.
+app_log_between() {
+  sed 's/\x1b\[[0-9;]*m//g' /tmp/app.log | node -e '
+    const [from, to] = process.argv.slice(1).map(Number);
+    const lines = require("fs").readFileSync(0, "utf8").split("\n").filter((line) => {
+      const at = Date.parse(line.split(" ")[0]);
+      return at >= from && at <= to;
+    });
+    console.log(JSON.stringify(lines.map((line) => line.slice(0, 260))));
+  ' "$1" "$2"
+}
+
+# in_flight <start, ms> <end, ms> <written, ms>: the mod was written after the toggle's start line and before its end line.
+in_flight() {
+  [ "$1" -ne 0 ] && [ "$1" -le "$3" ] && { [ "$2" -eq 0 ] || [ "$3" -lt "$2" ]; }
+}
+
+# reinstall_during_toggle <attempt> <lead seconds>: the chat pane open, the install run over the running app with the
+# toggle back pressed inside it. Sets PRESSED_AT, WRITE_AT, TOGGLE_START, TOGGLE_END (0 for a line that is not there).
+reinstall_during_toggle() {
+  local attempt=$1 lead=$2 pane times dir=$SCRATCH/press-$1
+  app_do tab.select "{\"id\":\"$MACHINE_TAB\"}" > /dev/null
+  if [ -z "$(chat_panes_in "$MACHINE_TAB")" ]; then
+    toggle_and_record on install-open "turned into its chat before the reinstall $attempt" second-core "$MACHINE_TAB" "$MACHINE_TERM"
+  fi
+  pane=$(chat_panes_in "$MACHINE_TAB")
+  pane=${pane%% *}
+  [ -n "$pane" ] || { echo "no chat pane to press the toggle back from: $(probe_now 'JSON.stringify(d.panes)')" >&2; return 1; }
+  app_do pane.focus "{\"pane\":\"$pane\"}" > /dev/null
+  sleep 0.5
+  mkdir -p "$dir"
+  : > "$dir/armed"
+  echo "install: attempt $attempt, bin/install over the running app with the chat pane $pane open"
+  PATH="$SCRATCH/shim:$PATH" PRESS_DIR=$dir APP=$H PRESS_LEAD_S=$lead sh "$COPY/bin/install" --without editor "$HERDR_APP_HOME" > "$OUT/install-over-running-app.log" 2>&1 || { tail -20 "$OUT/install-over-running-app.log" >&2; harness_fails "bin/install failed over the running app"; }
+  [ -s "$dir/write_at" ] || { echo "the install never wrote the chat toggle's mod through cp, so the toggle was not pressed" >&2; return 1; }
+  PRESSED_AT=$(cat "$dir/pressed_at")
+  WRITE_AT=$(cat "$dir/write_at")
+  wait_for "the app to load the layout again" 60 status_is 's.layout === "Workspaces" && s.errors.length === 0' || echo "note: the layout shows errors after the install: $($H status | tr '\n' ' ' | cut -c1-400)" >&2
+  while ! toggle_ended "$PRESSED_AT" && [ $(( $(now_ms) - PRESSED_AT )) -lt $((LAND_WAIT_S * 1000)) ]; do
+    sleep 0.2
+  done
+  times=$(toggle_times "$PRESSED_AT")
+  TOGGLE_START=${times% *}
+  TOGGLE_END=${times#* }
+  echo "install: attempt $attempt, toggle pressed at $PRESSED_AT, mod written at $WRITE_AT, start line at $TOGGLE_START, end line at $TOGGLE_END (0: no such line)"
+  echo "install: app.log from the press: $(app_log_between $((PRESSED_AT - 500)) $((PRESSED_AT + 5000)))"
+  echo "install: chat-toggle lines from the press: $(toggle_log | awk -v since="$(date -u -d "@$((PRESSED_AT / 1000))" +%Y-%m-%dT%H:%M:%S)" '$1 >= since' | tr '\n' '|')"
+}
+
+# record_inflight <attempt>: the state the toggle pressed during the reinstall left.
+record_inflight() {
+  local parked=no landed=no ms=0 extra
+  if terminal_back_in "$MACHINE_TERM" "$MACHINE_TAB"; then landed=yes; fi
+  if [ -n "$(chat_panes_in "$MACHINE_TAB")" ] && [ -z "$(pane_of "$MACHINE_TERM")" ]; then parked=yes; fi
+  if [ "$TOGGLE_END" -ne 0 ]; then ms=$((TOGGLE_END - PRESSED_AT)); fi
+  extra=$(node -e 'console.log(JSON.stringify({ attempt: Number(process.argv[1]), write_at: Number(process.argv[2]), app_log: JSON.parse(process.argv[3]) }))' \
+    "$1" "$WRITE_AT" "$(app_log_between $((PRESSED_AT - 500)) $((PRESSED_AT + 5000)))")
+  record_state second-core install-inflight "toggle back pressed during the reinstall" "$MACHINE_TAB" "$MACHINE_TERM" "$parked" "$ms" "$landed" "$PRESSED_AT" "$extra"
+}
+
+# The toggle is shorter than the install, so up to three reinstalls move the press against the write until the write falls
+# between the toggle's start and end lines; the last attempt is recorded either way. Then the five round trips.
+reinstall_over_running_app() {
+  local attempt=0 lead
+  write_cp_shim
+  for lead in 0 0.03 0.1; do
+    attempt=$((attempt + 1))
+    reinstall_during_toggle "$attempt" "$lead"
+    if in_flight "$TOGGLE_START" "$TOGGLE_END" "$WRITE_AT"; then break; fi
+    echo "install: attempt $attempt did not write the mod while the toggle ran"
+  done
+  record_inflight "$attempt"
+  if [ -n "$(chat_panes_in "$MACHINE_TAB")" ]; then
+    toggle_and_record back reinstalled "turned back before the round trips" second-core "$MACHINE_TAB" "$MACHINE_TERM"
+  fi
+  run_cycles second-core reinstalled "$REINSTALLED_CYCLES" "$MACHINE_TAB" "$MACHINE_TERM"
+  return 0
+}
+unit "the second core: the mods are installed again over the running app while a toggle runs, then the pane is turned into its chat and back five times" --needs "the second core: Claude Code starts idle in a tab with a second pane" reinstall_over_running_app
+
+check_reinstall() {
+  judge_phase second-core install-open 1 1
+  judge second-core install-inflight in-flight 1
+  judge_phase second-core install-inflight 1 1
+  judge_phase second-core reinstalled "$REINSTALLED_CYCLES" $((REINSTALLED_CYCLES * 2))
+  judge second-core reinstalled overrides "$REINSTALLED_CYCLES"
+  judge second-core reinstalled lock-released "$REINSTALLED_CYCLES"
+}
+unit "the second core: the facts of the toggle pressed during the reinstall and of each state after it" --needs "the second core: Claude Code starts idle in a tab with a second pane" check_reinstall
 
 echo "chat-remote proof: done"
 report_end
