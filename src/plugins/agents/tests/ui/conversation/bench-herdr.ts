@@ -14,9 +14,39 @@ const terminal = {
 
 const answered = { code: 0, stdout: "", stderr: "" };
 
-/** `hc get` says the terminal runs in a folder; anything else gets an empty answer. */
-export const hc = async (args: string[]) =>
-  args[0] === "get"
+/** Every `hc` call the chat made, in order. */
+export const hcCalls: string[][] = [];
+
+/** What an `hc send` waits for before it answers, and what it then answers; undefined while it answers at once. */
+const sends: { gate: Promise<void> | undefined; answer: typeof answered } = { gate: undefined, answer: answered };
+
+/**
+ * Makes every `hc send` from now on wait, as one to a busy terminal does.
+ *
+ * @param {typeof answered} [answer] - What the sends answer once let go; success by default.
+ * @returns {() => void} Lets the sends that wait, and the ones after, answer.
+ */
+export function holdSends(answer: typeof answered = answered): () => void {
+  let release: () => void = () => undefined;
+  sends.gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  sends.answer = answer;
+  return () => {
+    sends.gate = undefined;
+    release();
+  };
+}
+
+/** `hc get` says the terminal runs in a folder; a `send` answers once it is let go; anything else gets an empty answer. */
+export const hc = async (args: string[]) => {
+  hcCalls.push(args);
+  if (args[0] === "send") {
+    const { gate, answer } = sends;
+    await gate;
+    return gate === undefined ? answered : answer;
+  }
+  return args[0] === "get"
     ? {
         ...answered,
         stdout: JSON.stringify({
@@ -25,11 +55,28 @@ export const hc = async (args: string[]) =>
         }),
       }
     : answered;
+};
 
-export const exec = async () => answered;
+/** `wc` says every file is twelve bytes long; anything else gets an empty answer. */
+export const exec = async (program: string) =>
+  program === "wc" ? { code: 0, stdout: "12 file", stderr: "" } : answered;
 export const agents = () => [];
-export const panes = () => [];
-export const terminals = () => [terminal];
+/** The panes the app lists, which a test sets when a terminal's status must come from a pane and not from the terminal list. */
+export const listedPanes: unknown[] = [];
+export const panes = () => listedPanes;
+let rows = [terminal];
+
+/**
+ * Names the terminals the app lists, each the same agent in the same folder as `TERMINAL`.
+ *
+ * @param {readonly string[]} addresses - The terminals' addresses.
+ * @param {string} [status] - What every one of them reports; idle by default.
+ */
+export function listTerminals(addresses: readonly string[], status = terminal.status): void {
+  rows = addresses.map((address) => ({ ...terminal, address, status }));
+}
+
+export const terminals = () => rows;
 export const focused = () => null;
 export const knownAgents = async () => [];
 export const layoutOptions = () => ({});

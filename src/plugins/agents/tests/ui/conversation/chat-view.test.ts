@@ -2,71 +2,24 @@
 // mounts, and what closing it lets go of first.
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import { elementTree, findNode } from "@herdr-ade/view-program/testing";
 import { CLAUDE_CODE_KEY } from "#adapters/chat-programs.ts";
 import { SubAgentWatch } from "#chat-view/subagents.ts";
-import { makeContext } from "./bench-context.ts";
+import {
+  afterTest,
+  drawnUntil,
+  files,
+  layOut,
+  links,
+  notices,
+  resetBench,
+  start,
+  TERMINAL,
+  turns,
+} from "./bench-mounted.ts";
 import { events } from "./bench-events.ts";
 
-const STANDINS: Record<string, string> = {
-  herdr: new URL("./bench-herdr.ts", import.meta.url).href,
-  "gpui-base": new URL("./bench-base.ts", import.meta.url).href,
-};
-const REGISTRY = new URL("./bench-registry.ts", import.meta.url).href;
-const SESSION_LINK = new URL("./bench-session-link.ts", import.meta.url).href;
-
-registerHooks({
-  resolve: (specifier, context, nextResolve) => {
-    const standin = STANDINS[specifier];
-    if (standin !== undefined) return { url: standin, shortCircuit: true };
-    const resolved = nextResolve(specifier, context);
-    if (resolved.url.endsWith("/src/adapters/registry.ts")) return { url: REGISTRY, shortCircuit: true };
-    return resolved.url.endsWith("/src/adapters/session.ts") ? { url: SESSION_LINK, shortCircuit: true } : resolved;
-  },
-});
-
-// The entry's specifier is a variable so the test typecheck, which has no Herdr types, does not follow it.
-const ENTRY = "#mods/chat-view/main.ts";
-const { default: ChatView } = (await import(ENTRY)) as {
-  default: new () => {
-    init(props: unknown, cx: unknown): void;
-    render(cx: unknown): unknown;
-    close(cx: unknown): void;
-  };
-};
-const { world, TERMINAL, files, notices } = await import("./bench-herdr.ts");
-const { links } = await import("./bench-session-link.ts");
-
-const cleanups: (() => void)[] = [];
-
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0)) cleanup();
-  for (const link of links) link.session.hide();
-  events.length = 0;
-  links.length = 0;
-  files.clear();
-  notices.length = 0;
-  world.props = { terminal: TERMINAL };
-});
-
-/** Lets the promises and the immediate callbacks that are ready run, which the stand-ins' answers need. */
-async function turns(): Promise<void> {
-  for (let turn = 0; turn < 20; turn += 1) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- each turn must finish before the next
-    await new Promise((resolve) => setImmediate(resolve));
-  }
-}
-
-/** Starts a chat view with the props Herdr gives it, with a context whose timers are cancelled after the test. */
-function start(props: Record<string, unknown>) {
-  world.props = props;
-  const cx = makeContext();
-  cleanups.push(() => cx.cancelAll());
-  const view = new ChatView();
-  view.init({}, cx);
-  return { view, cx };
-}
+afterEach(resetBench);
 
 describe("the copy that only looks at the queue", () => {
   it("draws the empty chat-host block and starts no session", () => {
@@ -114,34 +67,6 @@ describe("the copy in a chat pane", () => {
   });
 });
 
-type View = ReturnType<typeof start>["view"];
-type Cx = ReturnType<typeof start>["cx"];
-
-/** Draws the chat and answers its layout, as Herdr does once the root element has a size. */
-function layOut(view: View, cx: Cx): void {
-  const tree = elementTree(view.render(cx));
-  assert.ok(typeof tree !== "string");
-  const root = findNode(tree, (node) => node.calls.some((call) => call.name === "id" && call.args[0] === "chat-root"));
-  const onSize = root?.calls.find((call) => call.name === "on_size_change")?.args[0];
-  assert.equal(typeof onSize, "function", "the chat's root takes no layout event");
-  (onSize as (size: unknown, cx: unknown) => void)({ width: 800, height: 600 }, cx);
-}
-
-/**
- * Draws the chat the way Herdr does as things change, until `done` holds or a second has passed: a reading of the app
- * taken at one draw reaches the program as a message, and its command runs after the next, with the answers of the
- * stand-ins in between. What `done` waits for is asserted by the caller.
- */
-async function drawnUntil(view: View, cx: Cx, done: () => boolean, most = 200): Promise<void> {
-  for (let draw = 0; draw < most && !done(); draw += 1) {
-    view.render(cx);
-    // oxlint-disable-next-line eslint/no-await-in-loop -- each draw must settle before the next
-    await turns();
-    // oxlint-disable-next-line eslint/no-await-in-loop -- a stand-in's answer may wait for a timer
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
-
 /** What the chat told the session it sees, each time, while the session still does its own work. */
 function observed(link: (typeof links)[number]): { shown: unknown }[] {
   const told: { shown: unknown }[] = [];
@@ -182,7 +107,7 @@ describe("a chat pinned to a sub-agent", () => {
       asked.push(callId);
       original.call(this, callId);
     };
-    cleanups.push(() => {
+    afterTest(() => {
       SubAgentWatch.prototype.open = original;
     });
     return asked;

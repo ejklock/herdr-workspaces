@@ -24,15 +24,49 @@ export const ScrollHandle = {
   }),
 };
 
+type FieldHandler = (event: unknown, cx: unknown) => void;
+
+/** A field as the chat made it, with what was done to it: its text, the values it was set to and the events it listens to. */
+export type RecordedField = {
+  readonly placeholder: string;
+  text: string;
+  /** Every value `set_value` was given, in order. */
+  readonly sets: string[];
+  focuses: number;
+  released: boolean;
+  /** The listener the chat registered for each event; a test types into the field by calling `change`'s. */
+  readonly handlers: Map<string, FieldHandler>;
+};
+
+/** Every field the chat made, in order; the test that reads it clears it. */
+export const fields: RecordedField[] = [];
+
 export const TextareaState = {
-  new: () => ({
-    set_auto_grow: () => undefined,
-    on: () => undefined,
-    value: () => "",
-    set_value: () => undefined,
-    selected_range: () => ({ start: 0, end: 0 }),
-    set_selected_range: () => undefined,
-    focus: () => undefined,
-    release: () => true,
-  }),
+  new: (options?: { placeholder?: string }) => {
+    const field: RecordedField = {
+      placeholder: options?.placeholder ?? "",
+      text: "",
+      sets: [],
+      focuses: 0,
+      released: false,
+      handlers: new Map(),
+    };
+    fields.push(field);
+    return {
+      set_auto_grow: () => undefined,
+      on: (name: string, handler: FieldHandler) => void field.handlers.set(name, handler),
+      value: () => field.text,
+      set_value: (text: string) => {
+        field.text = text;
+        field.sets.push(text);
+      },
+      selected_range: () => ({ start: 0, end: 0 }),
+      set_selected_range: () => undefined,
+      focus: () => void (field.focuses += 1),
+      release: () => {
+        field.released = true;
+        return true;
+      },
+    };
+  },
 };

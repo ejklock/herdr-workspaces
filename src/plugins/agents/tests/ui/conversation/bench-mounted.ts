@@ -1,0 +1,137 @@
+// The chat pane's view as the mod ships it, wired to stand-ins for Herdr, the kit and the agent adapters, and the helpers a
+// test needs to start copies of it, draw them the way Herdr does and let go of them. Importing this file registers the
+// stand-ins, so a test file imports it before anything that reaches Herdr or the kit.
+import { registerHooks } from "node:module";
+import { elementTree, findNode, type ElementNode } from "@herdr-ade/view-program/testing";
+import { makeContext } from "./bench-context.ts";
+import { events } from "./bench-events.ts";
+
+const STANDINS: Record<string, string> = {
+  herdr: new URL("./bench-herdr.ts", import.meta.url).href,
+  "gpui-base": new URL("./bench-base.ts", import.meta.url).href,
+};
+const REGISTRY = new URL("./bench-registry.ts", import.meta.url).href;
+const SESSION_LINK = new URL("./bench-session-link.ts", import.meta.url).href;
+
+registerHooks({
+  resolve: (specifier, context, nextResolve) => {
+    const standin = STANDINS[specifier];
+    if (standin !== undefined) return { url: standin, shortCircuit: true };
+    const resolved = nextResolve(specifier, context);
+    if (resolved.url.endsWith("/src/adapters/registry.ts")) return { url: REGISTRY, shortCircuit: true };
+    return resolved.url.endsWith("/src/adapters/session.ts") ? { url: SESSION_LINK, shortCircuit: true } : resolved;
+  },
+});
+
+// The entry's specifier is a variable so the test typecheck, which has no Herdr types, does not follow it.
+const ENTRY = "#mods/chat-view/main.ts";
+const { default: ChatView } = (await import(ENTRY)) as {
+  default: new () => {
+    init(props: unknown, cx: unknown): void;
+    render(cx: unknown): unknown;
+    close(cx: unknown): void;
+  };
+};
+export const { world, TERMINAL, files, notices, hcCalls, holdSends, listTerminals, listedPanes } =
+  await import("./bench-herdr.ts");
+export const { links } = await import("./bench-session-link.ts");
+export const { fields } = await import("./bench-base.ts");
+export const { transcript } = await import("./bench-registry.ts");
+
+const cleanups: (() => void)[] = [];
+
+/** Lets go of what the test started and puts the stand-ins back as they were; a test file calls it after each test. */
+export function resetBench(): void {
+  for (const cleanup of cleanups.splice(0)) cleanup();
+  for (const link of links) link.session.hide();
+  events.length = 0;
+  links.length = 0;
+  files.clear();
+  notices.length = 0;
+  hcCalls.length = 0;
+  fields.length = 0;
+  transcript.lines = [];
+  listTerminals([TERMINAL]);
+  listedPanes.length = 0;
+  world.props = { terminal: TERMINAL };
+}
+
+/**
+ * Registers something to let go of after the test.
+ *
+ * @param {() => void} cleanup - What to run.
+ */
+export function afterTest(cleanup: () => void): void {
+  cleanups.push(cleanup);
+}
+
+/** Lets the promises and the immediate callbacks that are ready run, which the stand-ins' answers need. */
+export async function turns(): Promise<void> {
+  for (let turn = 0; turn < 20; turn += 1) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- each turn must finish before the next
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+/**
+ * Starts a chat view with the props Herdr gives it, with a context whose timers are cancelled after the test.
+ *
+ * @param {Record<string, unknown>} props - What `props()` answers while the view starts.
+ * @returns {{ view: View; cx: Cx }} The view and its context.
+ */
+export function start(props: Record<string, unknown>) {
+  world.props = props;
+  const cx = makeContext();
+  afterTest(() => cx.cancelAll());
+  const view = new ChatView();
+  view.init({}, cx);
+  // Closed last, so that no timer the loop armed after the others were cancelled keeps the process alive.
+  afterTest(() => view.close(cx));
+  return { view, cx };
+}
+
+export type View = ReturnType<typeof start>["view"];
+export type Cx = ReturnType<typeof start>["cx"];
+
+/** Draws the chat and answers its layout, as Herdr does once the root element has a size. */
+export function layOut(view: View, cx: Cx): void {
+  const tree = elementTree(view.render(cx));
+  if (typeof tree === "string") throw new Error("the chat drew text");
+  const root = findNode(tree, (node) => node.calls.some((call) => call.name === "id" && call.args[0] === "chat-root"));
+  const onSize = root?.calls.find((call) => call.name === "on_size_change")?.args[0];
+  if (typeof onSize !== "function") throw new Error("the chat's root takes no layout event");
+  (onSize as (size: unknown, cx: unknown) => void)({ width: 800, height: 600 }, cx);
+}
+
+/**
+ * Draws the chat the way Herdr does as things change, until `done` holds or the draws run out: a reading of the app
+ * taken at one draw reaches the program as a message, and its command runs after the next, with the answers of the
+ * stand-ins in between. What `done` waits for is asserted by the caller.
+ *
+ * @param {View} view - The chat.
+ * @param {Cx} cx - Its context.
+ * @param {() => boolean} done - Whether what the caller waits for has happened.
+ * @param {number} [most=200] - The most draws.
+ */
+export async function drawnUntil(view: View, cx: Cx, done: () => boolean, most = 200): Promise<void> {
+  for (let draw = 0; draw < most && !done(); draw += 1) {
+    view.render(cx);
+    // oxlint-disable-next-line eslint/no-await-in-loop -- each draw must settle before the next
+    await turns();
+    // oxlint-disable-next-line eslint/no-await-in-loop -- a stand-in's answer may wait for a timer
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+/**
+ * What the chat draws now, as a tree.
+ *
+ * @param {View} view - The chat.
+ * @param {Cx} cx - Its context.
+ * @returns {ElementNode} The root element.
+ */
+export function drawn(view: View, cx: Cx): ElementNode {
+  const tree = elementTree(view.render(cx));
+  if (typeof tree === "string") throw new Error("the chat drew text");
+  return tree;
+}

@@ -3,11 +3,21 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { mountOnScriptedHost, type ScriptedHost } from "@herdr-ade/view-program/testing";
-import type { Adapters } from "@herdr-ade/view-program";
+import type { Adapters, SourceSub } from "@herdr-ade/view-program";
 import type { SessionAdapter, SessionState, ShownTerminal } from "#chat-view/session.ts";
+import { composerAdapters, type ComposerStore } from "#adapters/composer.ts";
 import { conversationAdapters, linkSession, sessionSource, type SessionLink } from "#adapters/session.ts";
-import type { Command, Msg, Seen } from "#ui/conversation/model.ts";
+import type { Command, Msg, ObserveCommand, Seen } from "#ui/conversation/model.ts";
 import { conversationProgram } from "#ui/conversation/program.ts";
+
+/** The composer's source for a test that has no composer: it starts, and says nothing. */
+const idleComposer: SourceSub<Msg> = { key: "composer", kind: "source", start: () => () => undefined };
+
+/** The whole set of adapters for a test that runs no command of the composer: its adapters are there, over a store nothing calls. */
+const withComposer = (observe: Adapters<ObserveCommand, Msg>): Adapters<Command, Msg> => ({
+  ...observe,
+  ...composerAdapters({} as ComposerStore, () => undefined),
+});
 
 const never = <T>(): Promise<T> => new Promise<T>(() => {});
 
@@ -68,10 +78,10 @@ describe("the session as the root program's source", () => {
     const link = failingLink();
     const screen = fakeScreen();
     const program = conversationProgram(
-      { seen: () => nothingShown, session: sessionSource(link, () => undefined) },
+      { seen: () => nothingShown, session: sessionSource(link, () => undefined), composer: idleComposer },
       screen.handles,
     );
-    const host = mountOnScriptedHost(program, { adapters: conversationAdapters(link), commandFailed });
+    const host = mountOnScriptedHost(program, { adapters: withComposer(conversationAdapters(link)), commandFailed });
     await settled(host);
     const rendersBefore = host.renders;
     link.session.observe({ shown: T1, open: new Set(["t1"]) });
@@ -93,10 +103,10 @@ describe("the session as the root program's source", () => {
     let seen: Seen = nothingShown;
     const screen = fakeScreen();
     const program = conversationProgram(
-      { seen: () => seen, session: sessionSource(counted, () => undefined) },
+      { seen: () => seen, session: sessionSource(counted, () => undefined), composer: idleComposer },
       screen.handles,
     );
-    const host = mountOnScriptedHost(program, { adapters: conversationAdapters(link), commandFailed });
+    const host = mountOnScriptedHost(program, { adapters: withComposer(conversationAdapters(link)), commandFailed });
     await settled(host);
     for (const turn of [2, 3, 4]) {
       seen = { shown: { ...T1, turn }, open: ["t1"], recheck: false };
@@ -121,10 +131,10 @@ describe("the session as the root program's source", () => {
     };
     const screen = fakeScreen();
     const program = conversationProgram(
-      { seen: () => nothingShown, session: sessionSource(counted, () => undefined) },
+      { seen: () => nothingShown, session: sessionSource(counted, () => undefined), composer: idleComposer },
       screen.handles,
     );
-    const host = mountOnScriptedHost(program, { adapters: conversationAdapters(link), commandFailed });
+    const host = mountOnScriptedHost(program, { adapters: withComposer(conversationAdapters(link)), commandFailed });
     await settled(host);
     host.close();
     assert.equal(stops, 1);
@@ -146,17 +156,17 @@ describe("telling the session what the chat sees", () => {
     const screen = fakeScreen();
     const link = failingLink();
     let host: ScriptedHost | undefined;
-    const adapters: Adapters<Command, Msg> = {
+    const adapters: Adapters<ObserveCommand, Msg> = {
       observe: (cmd) => {
         state.observed.push(cmd);
         state.rendersAtObserve.push(host?.renders ?? 0);
       },
     };
     const program = conversationProgram(
-      { seen: () => state.seen, session: sessionSource(link, () => undefined) },
+      { seen: () => state.seen, session: sessionSource(link, () => undefined), composer: idleComposer },
       screen.handles,
     );
-    host = mountOnScriptedHost(program, { adapters, commandFailed, renderGuard: "throw" });
+    host = mountOnScriptedHost(program, { adapters: withComposer(adapters), commandFailed, renderGuard: "throw" });
     return { host, state };
   }
 

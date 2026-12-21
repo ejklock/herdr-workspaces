@@ -2,7 +2,7 @@
 // chat sees. It imports nothing from Herdr or the kit, so a node test runs it against a session whose host calls are fakes.
 import type { Adapters, SourceSub } from "@herdr-ade/view-program";
 import { ChatSession, type SessionDeps, type SessionState } from "#chat-view/session.ts";
-import type { Command, Msg } from "#ui/conversation/model.ts";
+import type { Msg, ObserveCommand } from "#ui/conversation/model.ts";
 
 /** The key of the source that carries the session's changes. */
 export const SESSION_SOURCE = "session";
@@ -63,9 +63,9 @@ export function sessionSource(link: SessionLink, beforeSend: (state: SessionStat
  * The adapters of the root program's commands.
  *
  * @param {SessionLink} link - The session the commands reach.
- * @returns {Adapters<Command, Msg>} `observe` tells the session what the chat sees and answers with what the session then says.
+ * @returns {Adapters<ObserveCommand, Msg>} `observe` tells the session what the chat sees and answers with what the session then says.
  */
-export function conversationAdapters(link: SessionLink): Adapters<Command, Msg> {
+export function conversationAdapters(link: SessionLink): Adapters<ObserveCommand, Msg> {
   return {
     observe: (command) => {
       link.session.observe({ shown: command.shown, open: new Set(command.open) });

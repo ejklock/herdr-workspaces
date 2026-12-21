@@ -1,6 +1,8 @@
-// The chat view's root program: the session's reports become the model, and a change of what the chat sees asks the
-// session to look again.
+// The chat view's root program: the session's reports become the model, a change of what the chat sees asks the session
+// to look again, and the input card's messages go to the composer's part of the program.
 import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
+import type { ComposerMsg } from "#ui/composer/model.ts";
+import { updateComposer } from "#ui/composer/update.ts";
 import type { Command, Model, Msg, Seen } from "#ui/conversation/model.ts";
 
 type Step = readonly [Model, readonly Command[]];
@@ -66,6 +68,12 @@ function seenStep(model: Model, seen: Seen): Step {
   return [{ ...model, seen }, asks ? [{ type: "observe", shown: seen.shown, open: seen.open }] : []];
 }
 
+/** The input card's part of the program takes the message, with the session's state as the one it hangs from. */
+function composerStep(model: Model, msg: ComposerMsg): Step {
+  const [composer, commands] = updateComposer(model.composer, msg, model.session);
+  return [composer === model.composer ? model : { ...model, composer }, commands];
+}
+
 /**
  * The model after one message and the commands it asks for.
  *
@@ -81,6 +89,8 @@ export function update(model: Model, msg: Msg): Step {
       return sameSession(model.session, msg.state) ? [model, []] : [{ ...model, session: msg.state }, []];
     case "seen":
       return seenStep(model, msg.seen);
+    case "composer":
+      return composerStep(model, msg.msg);
     case "commandFailed":
       return [model, []];
   }

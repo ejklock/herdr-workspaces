@@ -36,7 +36,9 @@ import type { AgentRequest, HelperRunners, ImageReference, RequestAnswer, SubAge
 import { backCommand } from "../chat/pane-swap.ts";
 import { adapterChooser, promptReaderFor, requestAdapterFor } from "#adapters/registry.ts";
 import { LogFile, loopReports } from "#adapters/log.ts";
+import { composerAdapters, composerSource } from "#adapters/composer.ts";
 import { conversationAdapters, linkSession, sessionSource } from "#adapters/session.ts";
+import type { ComposerMsg } from "#ui/composer/model.ts";
 import type { Seen } from "#ui/conversation/model.ts";
 import { conversationProgram } from "#ui/conversation/program.ts";
 import { Arrivals } from "./arrivals.ts";
@@ -333,8 +335,8 @@ class ChatScreen {
   private cardAgent = "the agent";
   /** The composer every chat pane shares, which keeps what a terminal's card holds after this pane closes. */
   private composer: Composer | undefined;
-  /** Takes this pane off the shared composer's list of open panes. */
-  private leaveComposer: (() => void) | undefined;
+  /** Sends a message of the input card to the root program, which runs it as a command of the composer; lent at each draw. */
+  private sendComposer: ((msg: ComposerMsg) => void) | undefined;
   /** This copy's own look at the agents for the messages queued behind a turn; its timer ends with the copy. */
   private looking: LookTask | undefined;
   /** What the slash and the at sign complete, and whether the menu is open. */
@@ -448,13 +450,7 @@ class ChatScreen {
     this.readBranch();
     this.scroll = ScrollHandle.new();
     this.field = this.newField(this.placeholder);
-    const composers = sharedComposer();
-    this.composer = composers.composer;
-    this.leaveComposer = composers.open({
-      terminal: () => this.targetTerminal(),
-      shown: () => this.shownNow(),
-      changed: () => this.cardChanged(cx),
-    });
+    this.composer = sharedComposer().composer;
     this.lookAtQueue(cx);
     const { clock } = parts;
     this.runners = parts.runners;
@@ -601,10 +597,9 @@ class ChatScreen {
     if (pane !== undefined) this.branch = pane.branch;
   }
 
-  /** Releases what the screen holds: the timers of the hidden copy, the shared composer's seat, the session and the host handles. */
+  /** Releases what the screen holds: the timers of the hidden copy, the session and the host handles. */
   close(): void {
     this.looking?.cancel();
-    this.leaveComposer?.();
     this.session?.hide();
     this.images?.close();
     this.scroll?.release();
@@ -639,16 +634,13 @@ class ChatScreen {
     field.on("submit", (event, cx) => {
       if (!event.shift) this.pressMenuKey("enter", cx, false);
     });
-    field.on("paste_other", (_event, cx) => this.pasteWithoutText(cx));
+    field.on("paste_other", () => this.pasteWithoutText());
     return field;
   }
 
   /** Forwards a paste that held no text (an image, say) to the shown terminal as Ctrl+V, so the agent attaches it itself. */
-  private pasteWithoutText(cx: Context): void {
-    const state = this.session?.state();
-    if (state?.kind !== "conversation") return;
-    void this.composer?.pasteWithoutText(this.targetTerminal());
-    cx.notify();
+  private pasteWithoutText(): void {
+    this.sendComposer?.({ type: "pasteWithoutText", terminal: this.targetTerminal() });
   }
 
   /**
@@ -712,7 +704,7 @@ class ChatScreen {
     if (key === "escape") this.lastEscAt = Date.now();
     if (refresh) this.followMenu(cx);
     const press = this.menu?.press(key) ?? { kind: "unhandled" as const };
-    if (press.kind === "unhandled" && key === "enter") this.submitCard(cx);
+    if (press.kind === "unhandled" && key === "enter") this.submitCard();
     this.afterPress(press, cx);
   }
 
@@ -751,8 +743,11 @@ class ChatScreen {
     }
   }
 
-  /** Runs when a send or a stop started or ended: empties the field after a send that worked, and asks for a redraw. */
-  private cardChanged(cx: AsyncContext): void {
+  /**
+   * Runs before each change of the shared composer reaches the program, when a send or a stop started or ended: gives the
+   * field the draft the composer holds, which empties it after a send that worked. The program draws once it is told.
+   */
+  takeDraft(): void {
     const { field, composer, fieldTerminal } = this;
     if (
       field !== undefined &&
@@ -762,7 +757,27 @@ class ChatScreen {
     ) {
       field.set_value(composer.draft(fieldTerminal));
     }
-    cx.notify();
+  }
+
+  /**
+   * Where this pane sits on the shared composer: the terminal its card acts for and what its chat shows, so a message sent
+   * from here is kept as pending in this pane.
+   *
+   * @returns {{ terminal(): string | undefined; shown(): Shown | undefined }} The two questions the composer asks of a pane.
+   */
+  composerSeat(): { terminal(): string | undefined; shown(): Shown | undefined } {
+    return { terminal: () => this.targetTerminal(), shown: () => this.shownNow() };
+  }
+
+  /**
+   * The terminal the card's actions act on and the agent's status there, read at the press. No status is read when no
+   * terminal is.
+   *
+   * @returns {{ terminal: string | undefined; status: Status | undefined }} The terminal and its agent's status.
+   */
+  private target(): { terminal: string | undefined; status: Status | undefined } {
+    const terminal = this.targetTerminal();
+    return { terminal, status: terminal === undefined ? undefined : statusOfTerminal(terminal, statusLists()) };
   }
 
   /**
@@ -774,91 +789,43 @@ class ChatScreen {
   }
 
   /** Sends the draft or stops the turn, as the card's button says. */
-  private pressCard(cx: Context): void {
-    const state = this.session?.state();
-    const terminal = this.targetTerminal();
-    if (terminal === undefined || state?.kind !== "conversation") return;
-    void this.composer?.press(
-      terminal,
-      statusOfTerminal(terminal, statusLists()),
-      state.shellPrefix,
-      this.shownOf(state),
-    );
-    cx.notify();
+  private pressCard(): void {
+    this.sendComposer?.({ type: "press", ...this.target() });
   }
 
   /** Sends the draft although the terminal's prompt holds text, after the card said so. */
-  private sendAnyway(cx: Context): void {
-    const state = this.session?.state();
-    const terminal = this.targetTerminal();
-    if (terminal === undefined || state?.kind !== "conversation") return;
-    void this.composer?.sendAnyway(
-      terminal,
-      statusOfTerminal(terminal, statusLists()),
-      state.shellPrefix,
-      this.shownOf(state),
-    );
-    cx.notify();
+  private sendAnyway(): void {
+    this.sendComposer?.({ type: "sendAnyway", ...this.target() });
   }
 
   /** What Enter in the field does: sends the draft, and never stops the turn. */
-  private submitCard(cx: Context): void {
-    const state = this.session?.state();
-    const terminal = this.targetTerminal();
-    if (terminal === undefined || state?.kind !== "conversation") return;
-    void this.composer?.submit(
-      terminal,
-      statusOfTerminal(terminal, statusLists()),
-      state.shellPrefix,
-      this.shownOf(state),
-    );
-    cx.notify();
+  private submitCard(): void {
+    this.sendComposer?.({ type: "submit", ...this.target() });
   }
 
   /** What Cmd/Ctrl+Enter in the field does: the send that Enter does not do, which is queueing while the switch is on Steer. */
-  private sendOtherCard(cx: Context): void {
-    const state = this.session?.state();
-    const terminal = this.targetTerminal();
-    if (terminal === undefined || state?.kind !== "conversation") return;
-    void this.composer?.submitOther(
-      terminal,
-      statusOfTerminal(terminal, statusLists()),
-      state.shellPrefix,
-      this.shownOf(state),
-    );
-    cx.notify();
+  private sendOtherCard(): void {
+    this.sendComposer?.({ type: "submitOther", ...this.target() });
   }
 
-  private setMode(mode: SendMode, cx: Context): void {
-    const terminal = this.targetTerminal();
-    if (terminal === undefined) return;
-    this.composer?.setMode(terminal, mode);
-    cx.notify();
+  private setMode(mode: SendMode): void {
+    this.sendComposer?.({ type: "setMode", terminal: this.targetTerminal(), mode });
   }
 
   /** Puts a queued message back in the draft, when the draft is empty. */
-  private editQueued(id: number, cx: Context): void {
+  private editQueued(id: number): void {
     const terminal = this.targetTerminal();
-    if (terminal === undefined) return;
-    this.composer?.editQueued(terminal, id);
-    this.field?.focus();
-    cx.notify();
+    this.sendComposer?.({ type: "editQueued", terminal, id });
+    if (terminal !== undefined) this.field?.focus();
   }
 
-  private removeQueued(id: number, cx: Context): void {
-    const terminal = this.targetTerminal();
-    if (terminal === undefined) return;
-    this.composer?.removeQueued(terminal, id);
-    cx.notify();
+  private removeQueued(id: number): void {
+    this.sendComposer?.({ type: "removeQueued", terminal: this.targetTerminal(), id });
   }
 
   /** Sends a queued message at once, into the running turn. */
-  private sendQueuedNow(id: number, cx: Context): void {
-    const state = this.session?.state();
-    const terminal = this.targetTerminal();
-    if (terminal === undefined || state?.kind !== "conversation") return;
-    void this.composer?.sendQueuedNow(terminal, id, statusOfTerminal(terminal, statusLists()), this.shownOf(state));
-    cx.notify();
+  private sendQueuedNow(id: number): void {
+    this.sendComposer?.({ type: "sendQueuedNow", id, ...this.target() });
   }
 
   /** What the chat shows now, for the shared composer to keep a message it sends as pending; undefined while nothing is drawn. */
@@ -904,21 +871,16 @@ class ChatScreen {
 
   /** Opens the file picker and attaches what the person chooses to the terminal the card acts for. */
   private chooseFiles(): void {
-    const terminal = this.targetTerminal();
-    if (terminal !== undefined) void this.composer?.choose(terminal);
+    this.sendComposer?.({ type: "choose", terminal: this.targetTerminal() });
   }
 
   /** Attaches files dropped on the card to the terminal it acts for. */
   private dropFiles(paths: string[]): void {
-    const terminal = this.targetTerminal();
-    if (terminal !== undefined) void this.composer?.attach(terminal, paths);
+    this.sendComposer?.({ type: "drop", terminal: this.targetTerminal(), paths });
   }
 
-  private removeFile(path: string, cx: Context): void {
-    const terminal = this.targetTerminal();
-    if (terminal === undefined) return;
-    this.composer?.detach(terminal, path);
-    cx.notify();
+  private removeFile(path: string): void {
+    this.sendComposer?.({ type: "detach", terminal: this.targetTerminal(), path });
   }
 
   /**
@@ -1142,9 +1104,11 @@ class ChatScreen {
    * Draws the chat for the state the session last reported. It calls nothing of the session that starts work.
    *
    * @param {SessionState} view - The state to draw.
+   * @param {(msg: ComposerMsg) => void} send - Sends a message of the input card to the root program; the card's actions use the one the last draw was lent.
    * @returns {Element} The chat's root element.
    */
-  draw(view: SessionState): Element {
+  draw(view: SessionState, send: (msg: ComposerMsg) => void): Element {
+    this.sendComposer = send;
     this.options = layoutOptions();
     const palette = new Palette(theme());
     this.readBranch();
@@ -1298,9 +1262,9 @@ class ChatScreen {
           {
             palette,
             width,
-            edit: (id, cx) => this.editQueued(id, cx),
-            remove: (id, cx) => this.removeQueued(id, cx),
-            sendNow: (id, cx) => this.sendQueuedNow(id, cx),
+            edit: (id) => this.editQueued(id),
+            remove: (id) => this.removeQueued(id),
+            sendNow: (id) => this.sendQueuedNow(id),
           },
           this.queuedRows(),
         ),
@@ -1479,7 +1443,7 @@ class ChatScreen {
     const action = escapeAction(this.escapeNow(status));
     if (action === "clear-highlight") this.highlighted = undefined;
     if (action === "leave-sub-agent") this.choose(undefined, cx);
-    if (action === "interrupt" && terminal !== undefined) void this.composer?.interrupt(terminal, status);
+    if (action === "interrupt") this.sendComposer?.({ type: "interrupt", terminal, status });
     cx.notify();
   }
 
@@ -1754,13 +1718,13 @@ class ChatScreen {
         folder: this.session?.folder(),
         email: menu.email(terminal),
         mono: String(settings()["font_family"] ?? ""),
-        press: (cx) => this.pressCard(cx),
-        sendAnyway: (cx) => this.sendAnyway(cx),
+        press: () => this.pressCard(),
+        sendAnyway: () => this.sendAnyway(),
         modifier: this.modifier,
-        setMode: (mode, cx) => this.setMode(mode, cx),
-        sendOther: (cx) => this.sendOtherCard(cx),
+        setMode: (mode) => this.setMode(mode),
+        sendOther: () => this.sendOtherCard(),
         attach: () => this.chooseFiles(),
-        detach: (path, cx) => this.removeFile(path, cx),
+        detach: (path) => this.removeFile(path),
         drop: (paths) => this.dropFiles(paths),
         menu: menu.view(),
         menuFocus,
@@ -2029,8 +1993,13 @@ export default class ChatView extends View {
     const runners = createHelperRunners({ exec, hc, appHome, readTextFile });
     const link = linkSession({ hc, adapterFor: adapterChooser(runners, clock, exec), exec, clock });
     const screen = new ChatScreen(cx, given, { host: false, runners, session: link.session, clock });
+    const store = sharedComposer();
     const program = conversationProgram(
-      { seen: () => screen.seen(), session: sessionSource(link, (state) => screen.sessionArrived(state)) },
+      {
+        seen: () => screen.seen(),
+        session: sessionSource(link, (state) => screen.sessionArrived(state)),
+        composer: composerSource(store, screen.composerSeat(), () => screen.takeDraft()),
+      },
       { screen },
     );
     const log = new LogFile(
@@ -2038,7 +2007,10 @@ export default class ChatView extends View {
       "agents.log",
     );
     const Mounted = mount(View, program, {
-      adapters: conversationAdapters(link),
+      adapters: {
+        ...conversationAdapters(link),
+        ...composerAdapters(store.composer, (message) => log.write("chat-view", message)),
+      },
       ...loopReports(log, "chat-view"),
     });
     this.screen = screen;
@@ -2051,7 +2023,7 @@ export default class ChatView extends View {
     return this.mounted.render(cx);
   }
 
-  /** The loop stops first, with the source of the session's changes, so a late change reaches no listener of a screen being released. */
+  /** The loop stops first, with the sources of the session's and the composer's changes, so a late change reaches no listener of a screen being released. */
   override close(cx: AsyncContext): void {
     this.mounted?.close(cx);
     this.screen?.close();
