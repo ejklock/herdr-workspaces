@@ -268,7 +268,7 @@ function commandFailed(model: EditorPaneModel, msg: Msg<"commandFailed">): Step 
       return writeFailed(model, command.generation, msg.error);
     case "handOff":
       return command.generation !== model.generation
-        ? stay(model)
+        ? stay({ ...model, handingOff: false })
         : stay({
             ...model,
             handingOff: false,

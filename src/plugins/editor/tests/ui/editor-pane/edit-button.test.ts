@@ -6,7 +6,7 @@
 // | the press               | mounted | Edit, then typing, then Save                                      | Edit goes, the field is editable on the same text, Save shows once the text changes, one remote write of the typed text expecting the opened text, nothing written here |
 // | a changed file          | mounted | the file changes on the machine after it was opened, then Save    | the conflict banner shows, Save goes, the machine's file is as the other writer left it |
 // | a second press          | mounted | Edit pressed again after it was answered, with text typed         | nothing is asked and the typed text stays                                      |
-// | no way in               | mounted | not valid UTF-8, too large, local read-only or editable, missing, loading | never an Edit button                                                    |
+// | no way in               | mounted | not valid UTF-8, too large, local read-only (also a small valid file whose path cannot be resolved) or editable, missing, loading | never an Edit button |
 // | the message             | update  | Edit for each kind of file, and the answer of the unlock          | one unlock for the remote read-only file, none for the others; the answer reopens the field editable once, an older or repeated answer changes nothing |
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -167,6 +167,15 @@ describe("a file that gets no Edit button", () => {
     fake.world.files.set("/w/a.ts", "not \uFFFD valid\n");
     const host = await mountPane({ path: "/w/a.ts", on: null });
     assert.ok(texts(drawn(host)).includes("Not valid UTF-8 · read-only"));
+    assert.equal(labelOf(host, EDIT), undefined);
+  });
+
+  it("is not offered for a small valid text file on this machine whose path cannot be resolved", async () => {
+    fake.world.exec = (call: ExecCall) => ({ code: call.command === "realpath" ? 1 : 0, stdout: "", stderr: "" });
+    fake.world.files.set("/w/a.ts", "one\n");
+    const host = await mountPane({ path: "/w/a.ts", on: null });
+    assert.ok(texts(drawn(host)).includes("Could not resolve the file path · read-only"));
+    assert.equal(fieldOf(host)?.options.readonly, true);
     assert.equal(labelOf(host, EDIT), undefined);
   });
 

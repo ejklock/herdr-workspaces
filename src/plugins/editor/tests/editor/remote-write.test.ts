@@ -213,6 +213,19 @@ describe("a command that is stopped", () => {
       assert.deepEqual(await readdir(dir), ["a.txt"]);
     });
   }
+
+  it("on TERM while the temporary file is being made fails, leaves the file as it was and removes the temporary file", async () => {
+    const path = join(dir, "a.txt");
+    await writeFile(path, "old");
+    await writeFile(
+      join(wrappers, "mktemp"),
+      `#!/bin/sh\nmade=$(PATH=${process.env["PATH"]} mktemp "$@") || exit 1\nkill -s TERM "$PPID"\nsleep 1\nprintf '%s\\n' "$made"\n`,
+    );
+    await chmod(join(wrappers, "mktemp"), 0o755);
+    await assert.rejects(writeRemoteText(withWrappers(), write(path, "new", "old")));
+    assert.equal(await readFile(path, "utf8"), "old");
+    assert.deepEqual(await readdir(dir), ["a.txt"]);
+  });
 });
 
 describe("creating a file", () => {
@@ -361,13 +374,13 @@ describe("the checksum of the expected text", () => {
     spawnSync("cksum", [], { input: Buffer.from(text, "utf8"), encoding: "utf8" }).stdout.trim();
 
   for (const [name, text] of [
-    ["ASCII", "abc"],
-    ["multibyte", "héllo ✓ 日本語 😀\n"],
-    ["empty", ""],
+    ["ASCII text", "abc"],
+    ["multibyte text", "héllo ✓ 日本語 😀\n"],
+    ["empty text", ""],
     ["a long text", "The quick brown fox jumps over the lazy dog.\n".repeat(3000)],
-    ["a length that needs three count bytes", "x".repeat(70000)],
+    ["a text whose length needs three count bytes", "x".repeat(70000)],
   ] as const) {
-    it(`matches the cksum command for ${name} text`, () => {
+    it(`matches the cksum command for ${name}`, () => {
       assert.equal(posixCksum(text), cksumOf(text));
     });
   }

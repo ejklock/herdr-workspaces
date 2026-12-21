@@ -1174,6 +1174,18 @@ describe("whether a file on another machine can be unlocked", () => {
     assert.equal((await opened("big.txt", "x".repeat(LIMIT + 10))).doc.canUnlock(), false);
     assert.equal((await opened("a.txt", "one\n")).doc.canUnlock(), false);
   });
+
+  it("is false for a small valid text file on this machine that is read-only because its path cannot be resolved", async () => {
+    const { doc } = await opened("a.txt", "one\n", (host) => ({
+      ...host,
+      exec: (command, args) =>
+        command === "realpath" ? Promise.resolve({ code: 1, stdout: "", stderr: "" }) : host.exec(command, args),
+    }));
+    assert.deepEqual(doc.status, { kind: "readonly", message: "Could not resolve the file path · read-only" });
+    assert.equal(doc.canUnlock(), false);
+    assert.equal(doc.unlock(), false);
+    assert.deepEqual(doc.status, { kind: "readonly", message: "Could not resolve the file path · read-only" });
+  });
 });
 
 describe("saving a file on another machine", () => {

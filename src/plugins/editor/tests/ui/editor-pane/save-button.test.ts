@@ -13,7 +13,7 @@
 // | a write in flight       | update  | a save asked and not answered, then a second save, the answer, a failed run | no Save and no second write; Save again after the answer and an edit; a failed run frees the save |
 // | a reload in flight      | update  | a save asked, then a reload, its load and an edit, before the old write answers | no Save and no write asked until the old write answers           |
 // | a second overwrite      | update  | an overwrite of a changed file asked twice                    | one write                                                              |
-// | a failed hand-off       | update  | the hand-off to Fresh asked, then its command fails to run    | the hand-off is not running any more, the error shows, and the next press asks it again |
+// | a failed hand-off       | update  | the hand-off to Fresh asked, then its command fails to run    | the hand-off is not running any more, the error shows, and the next press asks it again; one asked of a load a reload replaced is not running any more either, with no error shown |
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { driveUpdate, type ScriptedHost } from "../diff-pane/loop.ts";
@@ -380,6 +380,22 @@ describe("the message the Save button and the save key send", () => {
       assert.equal(failed.handingOff, false);
       assert.equal(failed.doc.failure, "Could not save: boom");
       assert.deepEqual(asksHandOff(failed), [command]);
+    });
+
+    it("is not running any more and shows no error when it was asked of a load a reload has since replaced", () => {
+      const command: EditorPaneCommand = { type: "handOff", text: "two", generation: 1 };
+      const handing = run(run(typed(), { type: "freshPressed" }).model, {
+        type: "placementRead",
+        placement,
+        adopt: "fresh",
+      }).model;
+      const reloaded = run(handing, { type: "reloadPressed" }, loaded(2), { type: "fieldOpened", generation: 2 }).model;
+      assert.equal(reloaded.handingOff, true);
+
+      const failed = run(reloaded, { type: "commandFailed", command, error: new Error("boom") }).model;
+      assert.equal(failed.handingOff, false);
+      assert.equal(failed.doc.failure, undefined);
+      assert.equal(asksHandOff(failed).length, 1);
     });
   });
 });

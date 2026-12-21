@@ -22,13 +22,14 @@ const CONFLICT_EXIT = 75;
  * The text goes to a temporary file beside the target, which takes the target's mode (GNU `stat -c`, else BSD `stat -f`;
  * a new file gets what the umask allows) before the target is compared, so that `mv` alone replaces the target, in one step.
  * A target that cannot be summed (unreadable, or a folder) is a failure, never a conflict. The temporary file is removed when
- * the script ends or is stopped by HUP, INT or TERM. `cksum`, `mktemp`, `readlink -f` and `base64 -d` are what GNU, busybox
+ * the script ends or is stopped by HUP, INT or TERM; the traps are set before the file is made, so a stop in between leaves none. `cksum`, `mktemp`, `readlink -f` and `base64 -d` are what GNU, busybox
  * and macOS share, `readlink -f` from macOS 12.3 and `base64 -d` from macOS 13.
  */
 const SCRIPT = [
   "path=$1; want=$2; shift 2; case $path in /*) ;; *) path=./$path ;; esac",
   'if [ -L "$path" ]; then real=$(readlink -f "$path" && echo x) || exit 1; path=${real%?x}; fi',
-  'tmp=$(mktemp "$path.XXXXXX") || exit 1; trap \'rm -f "$tmp"\' EXIT; trap "exit 1" HUP INT TERM',
+  'tmp=; trap \'rm -f "$tmp"\' EXIT; trap "exit 1" HUP INT TERM',
+  'tmp=$(mktemp "$path.XXXXXX") || exit 1',
   'printf %s "$@" | base64 -d > "$tmp" || exit 1',
   'if [ -e "$path" ]; then',
   '  have=1; mode=$(stat -c %a "$path" 2>/dev/null || stat -f %Lp "$path") || exit 1',
