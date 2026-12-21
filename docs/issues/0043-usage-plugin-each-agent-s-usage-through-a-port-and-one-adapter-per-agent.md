@@ -22,6 +22,7 @@ Implements [ADR 0009](../adr/0009-agent-usage-reaches-herdr-through-one-snapshot
 
 
 
+
 - 2026-12-16 (owner) the Herdr side is a new optional plugin, `plugins/usage`, publishing each terminal's usage under a `shared` key the chat reads. Not taken: inside `plugins/chat`.
 - 2026-12-16 (owner) Claude Code's usage comes from our own Claude Code function-hook mod in the style of `token-usage` (`session.start`, `session.measure`, `turn.step`), which writes the snapshot; the owner's status line and `token-usage` stay untouched. Not taken: extending `token-usage`; the status line copying its JSON.
 - 2026-12-16 (owner) each adapter writes one file per Herdr terminal on the agent's machine (`HC_TERMINAL_ID` names it), read by the plugin through `exec(…, {on: machine})` only while a consumer shows that agent. Not taken: a terminal label.
@@ -41,6 +42,7 @@ Implements [ADR 0009](../adr/0009-agent-usage-reaches-herdr-through-one-snapshot
 
 - 2026-12-21 (session, cheap, from the review of ba65122) after `/compact` the context reads as empty until the next reply, as Claude Code's status line documents (`current_usage` is null or zero after `/compact`, https://code.claude.com/docs/en/statusline): the reading stops at a `compact_boundary` line and says the context is known to be empty, which differs from finding no reply, so the watch does not page back past a compaction. Known limits: a checkpoint passes the app home's 1 MiB file limit with about 1,800 accumulated sub-agent files of realistic keys, or 450 files of the longest keys the key format allows, after which every read rescans from 0 with correct totals; `usageRescanOrder` keeps files the helper no longer lists, so the count is not capped at its 500.
 - 2026-12-21 (session, cheap, from the review of ddd7441) a bound usage watch asks its terminal's session again every 30 s, as the chat does: the same session keeps what is followed, a session it cannot tell keeps it too, another session drops the old follower and readings and starts on the new transcript; a follower that answered `refused` is rebuilt by the same check. The want entry keeps its shape (terminal, machine, program) and the usage side keeps doing its own binding, as decided 2026-12-17. The usage block's time to first draw, now that its bundle carries Effect (6.5 KB to 241 KB), is measured in the end-of-feature heavy run; ADR 0012 reopens Effect only on a failure a person can see.
+- 2026-12-21 (session, cheap, from the review of e7106ff) right after a session swap the watch publishes an empty snapshot (model, context and tokens null) until the new transcript answers, so the bar never shows the old session. That a usage view's sleeps throw once its build closes or reloads, which ends the watches when Herdr does not call `close()` on a tab-bar block, is a premise the typings do not state; the end-of-feature heavy run checks it with a reload.
 
 ### Acceptance
 
@@ -50,6 +52,7 @@ Implements [ADR 0009](../adr/0009-agent-usage-reaches-herdr-through-one-snapshot
 - A4: A new adapter that writes the snapshot needs no change in the Herdr side.
 
 ### Plan
+
 
 
 
@@ -66,4 +69,4 @@ Implements [ADR 0009](../adr/0009-agent-usage-reaches-herdr-through-one-snapshot
 - U2d: the cost of each Claude Code terminal from a bundled price table per model (input, output, cache read, 5-minute and 1-hour cache writes, fast mode), copied from Anthropic's published prices with its date: the helper's `usage` counts per model; a model the table lacks gives no cost, never a guess | files: src/plugins/agents/helper/src/usage.rs, src/agents/claude-code/src/pricing.ts, src/agents/claude-code/src/usage.ts, src/plugins/agents/src/usage/claude-watch.ts | after: U2e, with the end-of-feature heavy runs (cargo)
 - U3: Pi's usage from its session file's recorded usage and cost | files: src/agents/pi/ | after: U2e, issue 0038 R3
 - U4: OpenCode's usage from its export's totals plus its child sessions' | files: src/agents/opencode/ | after: U2e, issue 0038 R4
-- U5: the usage bar above the chat's input, leading with the tightest limit, in Herdr's style after `token-usage`'s band, as a program of the chat | files: src/plugins/agents/src/ui/usage-bar/** | after: U2g, issue 0054 S2
+- U5: the usage bar above the chat's input, leading with the tightest limit, in Herdr's style after `token-usage`'s band, as a program of the chat; with it, the watch test "starts nothing when it is closed while the binder answers a check" asserts that nothing is described after the close instead of a bind count its own stand-in cannot raise | files: src/plugins/agents/src/ui/usage-bar/**, src/plugins/agents/tests/usage/claude-watch.test.ts | after: U2g, issue 0054 S2
