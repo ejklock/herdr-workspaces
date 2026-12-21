@@ -35,8 +35,9 @@ import type { Clock } from "#follow/follow.ts";
 import type { AgentRequest, HelperRunners, ImageReference, RequestAnswer, SubAgent, Turn } from "@herdr-ade/agent-port";
 import { backCommand } from "../chat/pane-swap.ts";
 import { adapterChooser, promptReaderFor, requestAdapterFor } from "#adapters/registry.ts";
+import { LogFile, loopReports } from "#adapters/log.ts";
 import { conversationAdapters, linkSession, sessionSource } from "#adapters/session.ts";
-import type { Msg, Seen } from "#ui/conversation/model.ts";
+import type { Seen } from "#ui/conversation/model.ts";
 import { conversationProgram } from "#ui/conversation/program.ts";
 import { Arrivals } from "./arrivals.ts";
 import { fileSize } from "./attachments.ts";
@@ -2032,17 +2033,13 @@ export default class ChatView extends View {
       { seen: () => screen.seen(), session: sessionSource(link, (state) => screen.sessionArrived(state)) },
       { screen },
     );
+    const log = new LogFile(
+      { appHome, readTextFile: (path) => readTextFile(path), writeTextFile, clock },
+      "agents.log",
+    );
     const Mounted = mount(View, program, {
       adapters: conversationAdapters(link),
-      commandFailed: (command, error): Msg => {
-        void notify({
-          title: "The chat view could not look at the terminal",
-          body: `The command "${command.type}" failed: ${String(error)}`,
-          level: "error",
-        });
-        return { type: "commandFailed", command: command.type, why: String(error) };
-      },
-      warn: (message) => void notify({ title: "The chat view", body: message, level: "warning" }),
+      ...loopReports(log, "chat-view"),
     });
     this.screen = screen;
     this.mounted = new Mounted();

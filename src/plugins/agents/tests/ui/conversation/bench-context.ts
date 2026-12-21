@@ -46,7 +46,8 @@ export function makeContext(): BenchContext & { cancelAll(): void } {
       void Promise.resolve(body(cx)).catch(() => undefined);
       return { cancel: () => undefined, is_done: () => false };
     },
-    sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+    // Unreferenced, so a wait that nothing cancels does not keep the process running after the tests.
+    sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref()),
     focus_handle: () => ({ release: () => true }),
     bind_keys: () => undefined,
     new: () => ({ set_props: () => undefined, release: () => true }),

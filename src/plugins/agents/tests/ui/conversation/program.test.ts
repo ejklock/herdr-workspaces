@@ -1,7 +1,5 @@
 // The chat view's root program on a scripted host: the session reaches it as a source, what the chat sees is read at each
 // draw, and a command runs after the draw that asked for it. The screen it draws is a fake that records what it was given.
-// oxlint-disable-next-line typescript/triple-slash-reference -- an ambient declaration file has no import form
-/// <reference path="../../../../../../types/gpui-kit.d.ts" />
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { mountOnScriptedHost, type ScriptedHost } from "@herdr-ade/view-program/testing";
@@ -37,19 +35,15 @@ const failingLink = (): SessionLink =>
 const T1: ShownTerminal = { terminal: "t1", machine: null, local: true, programKey: "claude", turn: 1 };
 const nothingShown: Seen = { shown: undefined, open: [], recheck: false };
 
-/** What a screen was asked to draw, and whether it was drawing at a given moment. */
+/** What a screen was asked to draw. */
 function fakeScreen() {
   const drawn: SessionState[] = [];
-  const state = { drawing: false };
   return {
     drawn,
-    state,
     handles: {
       screen: {
         draw: (session: SessionState) => {
-          state.drawing = true;
           drawn.push(session);
-          state.drawing = false;
           return session.kind as never;
         },
       },
@@ -144,11 +138,10 @@ describe("the session as the root program's source", () => {
 describe("telling the session what the chat sees", () => {
   /** A host that lets a test change what the chat sees, and keeps every observe the program asked for. */
   function start() {
-    const state: { seen: Seen; observed: Command[]; rendersAtObserve: number[]; drawingAtObserve: boolean[] } = {
+    const state: { seen: Seen; observed: Command[]; rendersAtObserve: number[] } = {
       seen: { shown: T1, open: ["t1"], recheck: false },
       observed: [],
       rendersAtObserve: [],
-      drawingAtObserve: [],
     };
     const screen = fakeScreen();
     const link = failingLink();
@@ -157,7 +150,6 @@ describe("telling the session what the chat sees", () => {
       observe: (cmd) => {
         state.observed.push(cmd);
         state.rendersAtObserve.push(host?.renders ?? 0);
-        state.drawingAtObserve.push(screen.state.drawing);
       },
     };
     const program = conversationProgram(
@@ -168,12 +160,14 @@ describe("telling the session what the chat sees", () => {
     return { host, state };
   }
 
-  it("runs the observe after a draw, never while the screen draws", async () => {
+  // The scripted host throws when a command is queued while the view is drawn (`renderGuard: "throw"`), so a draw that asked
+  // for one would fail the test; the render count shows the observe ran after the first draw. A flag the fake screen sets
+  // around its own draw would show nothing more: the draw is one synchronous call.
+  it("runs the observe after the first draw, and no draw asks for a command", async () => {
     const { host, state } = start();
     await settled(host);
     assert.equal(state.observed.length, 1);
     assert.ok((state.rendersAtObserve[0] ?? 0) >= 1, "the observe ran before any draw");
-    assert.deepEqual(state.drawingAtObserve, [false]);
   });
 
   it("sends no second observe for a sight that did not change, and one when a turn ends", async () => {

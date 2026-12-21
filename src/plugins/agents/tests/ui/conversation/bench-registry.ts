@@ -32,6 +32,13 @@ const adapter: SessionAdapter = {
   forget: () => undefined,
   follow: follower,
   commands: async () => ({ kind: "unknown", reason: "the bench lists none" }),
+  /** No sub-agent has a transcript here: the watch is made, and follows nothing. */
+  subAgents: {
+    list: async () => ({ kind: "ids", ids: new Map() }),
+    path: () => undefined,
+    follow: follower,
+    newConversation: () => new ClaudeCodeConversation(),
+  },
 };
 
 export const adapterChooser = () => (): SessionAdapter => adapter;

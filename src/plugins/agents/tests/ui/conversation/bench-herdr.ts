@@ -34,13 +34,24 @@ export const focused = () => null;
 export const knownAgents = async () => [];
 export const layoutOptions = () => ({});
 export const nextCommand = () => new Promise<string>(() => {});
-export const notify = () => null;
+/** What the host was given to show the person. */
+export const notices: unknown[] = [];
+export const notify = (notice: unknown) => {
+  notices.push(notice);
+  return "notice";
+};
 export const pickFiles = async () => null;
 /** What `props()` answers: the terminal the chat pane was opened for, until a test says otherwise. */
 export const world: { props: Record<string, unknown> } = { props: { terminal: TERMINAL } };
 export const props = () => world.props;
-export const readTextFile = async () => null;
-export const writeTextFile = async () => null;
+/** The text files the host holds, by path; a write over a file that is not the text the writer read is refused, as Herdr's is. */
+export const files = new Map<string, string>();
+export const readTextFile = async (path: string) => files.get(path) ?? null;
+export const writeTextFile = async (path: string, text: string, expected: string | null) => {
+  if ((files.get(path) ?? null) !== expected) throw new Error("the file changed since it was read");
+  files.set(path, text);
+  return null;
+};
 export const run = () => null;
 export const setShared = () => null;
 export const shared = () => undefined;

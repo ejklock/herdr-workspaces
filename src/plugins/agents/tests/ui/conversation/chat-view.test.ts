@@ -1,12 +1,11 @@
 // The chat pane's view as the mod ships it, wired to stand-ins for Herdr, the kit and the agent adapters: what a copy
 // mounts, and what closing it lets go of first.
-// The test typecheck lists no Herdr types; the loop's sources it reaches name the kit, so this file brings its declarations in.
-// oxlint-disable-next-line typescript/triple-slash-reference -- an ambient declaration file has no import form
-/// <reference path="../../../../../../types/gpui-kit.d.ts" />
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { elementTree, findNode } from "@herdr-ade/view-program/testing";
+import { CLAUDE_CODE_KEY } from "#adapters/chat-programs.ts";
+import { SubAgentWatch } from "#chat-view/subagents.ts";
 import { makeContext } from "./bench-context.ts";
 import { events } from "./bench-events.ts";
 
@@ -36,7 +35,7 @@ const { default: ChatView } = (await import(ENTRY)) as {
     close(cx: unknown): void;
   };
 };
-const { world, TERMINAL } = await import("./bench-herdr.ts");
+const { world, TERMINAL, files, notices } = await import("./bench-herdr.ts");
 const { links } = await import("./bench-session-link.ts");
 
 const cleanups: (() => void)[] = [];
@@ -46,6 +45,8 @@ afterEach(() => {
   for (const link of links) link.session.hide();
   events.length = 0;
   links.length = 0;
+  files.clear();
+  notices.length = 0;
   world.props = { terminal: TERMINAL };
 });
 
@@ -110,5 +111,115 @@ describe("the copy in a chat pane", () => {
     await turns();
     assert.equal(closed.cx.notifies, askedBefore[1], "a closed view asked for a draw");
     assert.ok(open.cx.notifies > (askedBefore[0] ?? 0), "an open view asked for no draw: the check proves nothing");
+  });
+});
+
+type View = ReturnType<typeof start>["view"];
+type Cx = ReturnType<typeof start>["cx"];
+
+/** Draws the chat and answers its layout, as Herdr does once the root element has a size. */
+function layOut(view: View, cx: Cx): void {
+  const tree = elementTree(view.render(cx));
+  assert.ok(typeof tree !== "string");
+  const root = findNode(tree, (node) => node.calls.some((call) => call.name === "id" && call.args[0] === "chat-root"));
+  const onSize = root?.calls.find((call) => call.name === "on_size_change")?.args[0];
+  assert.equal(typeof onSize, "function", "the chat's root takes no layout event");
+  (onSize as (size: unknown, cx: unknown) => void)({ width: 800, height: 600 }, cx);
+}
+
+/**
+ * Draws the chat the way Herdr does as things change, until `done` holds or a second has passed: a reading of the app
+ * taken at one draw reaches the program as a message, and its command runs after the next, with the answers of the
+ * stand-ins in between. What `done` waits for is asserted by the caller.
+ */
+async function drawnUntil(view: View, cx: Cx, done: () => boolean, most = 200): Promise<void> {
+  for (let draw = 0; draw < most && !done(); draw += 1) {
+    view.render(cx);
+    // oxlint-disable-next-line eslint/no-await-in-loop -- each draw must settle before the next
+    await turns();
+    // oxlint-disable-next-line eslint/no-await-in-loop -- a stand-in's answer may wait for a timer
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+/** What the chat told the session it sees, each time, while the session still does its own work. */
+function observed(link: (typeof links)[number]): { shown: unknown }[] {
+  const told: { shown: unknown }[] = [];
+  const observe = link.session.observe.bind(link.session);
+  link.session.observe = (seen) => {
+    told.push({ shown: seen.shown });
+    observe(seen);
+  };
+  return told;
+}
+
+describe("what the chat tells the session it sees", () => {
+  it("names no terminal before the chat is laid out, and the terminal it shows after", async () => {
+    const { view, cx } = start({ terminal: TERMINAL });
+    const [link] = links;
+    assert.ok(link !== undefined);
+    const told = observed(link);
+    await drawnUntil(view, cx, () => told.length > 0);
+    assert.deepEqual(told, [{ shown: undefined }]);
+    // A few more draws change nothing the session was not told: the chat is still not laid out.
+    await drawnUntil(view, cx, () => told.length > 1, 10);
+    assert.equal(told.length, 1, "the chat showed a terminal before it was laid out");
+    layOut(view, cx);
+    await drawnUntil(view, cx, () => told.length > 1);
+    assert.equal(told.length, 2);
+    assert.deepEqual(told[1], {
+      shown: { terminal: TERMINAL, machine: null, local: true, programKey: CLAUDE_CODE_KEY, turn: 3 },
+    });
+  });
+});
+
+describe("a chat pinned to a sub-agent", () => {
+  /** Notes every sub-agent the session's watch is asked to open, until the test ends. */
+  function opens(): (string | undefined)[] {
+    const asked: (string | undefined)[] = [];
+    const original = SubAgentWatch.prototype.open;
+    SubAgentWatch.prototype.open = function (callId) {
+      asked.push(callId);
+      original.call(this, callId);
+    };
+    cleanups.push(() => {
+      SubAgentWatch.prototype.open = original;
+    });
+    return asked;
+  }
+
+  it("has the session's watch open that sub-agent after the session's first change", async () => {
+    const asked = opens();
+    const { view, cx } = start({ terminal: TERMINAL, subAgent: "toolu_pinned" });
+    layOut(view, cx);
+    await drawnUntil(view, cx, () => asked.length > 0);
+    assert.ok(asked.length > 0, "the watch was never asked to open anything: the check proves nothing");
+    assert.deepEqual(new Set(asked), new Set(["toolu_pinned"]));
+  });
+
+  it("has a chat that is not pinned open none", async () => {
+    const asked = opens();
+    const { view, cx } = start({ terminal: TERMINAL });
+    layOut(view, cx);
+    await drawnUntil(view, cx, () => asked.length > 0);
+    assert.ok(asked.length > 0, "the watch was never asked to open anything: the check proves nothing");
+    assert.deepEqual(new Set(asked), new Set([undefined]));
+  });
+});
+
+describe("a command of the mounted chat that fails", () => {
+  it("is written to logs/agents.log, and the person is shown no notice", async () => {
+    const { view, cx } = start({ terminal: TERMINAL });
+    const [link] = links;
+    assert.ok(link !== undefined);
+    link.session.observe = () => {
+      throw new Error("the session fell over");
+    };
+    await drawnUntil(view, cx, () => files.has("/home/app/logs/agents.log"));
+    assert.deepEqual(notices, []);
+    assert.match(
+      files.get("/home/app/logs/agents.log") ?? "",
+      /^\S+ chat-view: The command "observe" failed: Error: the session fell over\n$/,
+    );
   });
 });

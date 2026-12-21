@@ -5,8 +5,6 @@
 // It mounts the chat view the mod ships, lays it out, waits until the conversation is drawn, then times `render()` for the
 // number of frames asked and prints one JSON line: `{turns, frames, median_ms, p95_ms}`. The tree conversion a test would
 // make to read the frame is left out of the time.
-// oxlint-disable-next-line typescript/triple-slash-reference -- an ambient declaration file has no import form
-/// <reference path="../../../../../../types/gpui-kit.d.ts" />
 import { registerHooks } from "node:module";
 import { performance } from "node:perf_hooks";
 import { elementTree, findNode, type ElementNode } from "@herdr-ade/view-program/testing";
