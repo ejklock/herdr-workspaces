@@ -1,6 +1,6 @@
 import { foldRows, parseDiff, type Cell, type Row } from "./diff.ts";
 import type { Exec } from "@herdr-ade/kernel";
-import { applyReplacements, ReplacePattern, resolveReplacement, type Replacement } from "../kernel/replace.ts";
+import { applyReplacements, ReplacePattern, resolveReplacement, type Replacement } from "#kernel/replace.ts";
 import {
   isCommitId,
   parseViewTarget,
@@ -9,8 +9,8 @@ import {
   type MatchRange,
   type ReplaceTarget,
   type ViewTarget,
-} from "../kernel/view-targets.ts";
-export { TARGETS_KEY, EARLIER_TARGETS_KEY } from "../kernel/view-targets.ts";
+} from "#kernel/view-targets.ts";
+export { TARGETS_KEY, EARLIER_TARGETS_KEY } from "#kernel/view-targets.ts";
 
 export type { AtTarget, DiffTarget, ReplaceTarget, ViewTarget };
 

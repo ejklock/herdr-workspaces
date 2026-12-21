@@ -1,6 +1,6 @@
 import type { Exec } from "@herdr-ade/kernel";
-export { TARGETS_KEY, EARLIER_TARGETS_KEY } from "../kernel/view-targets.ts";
-export { renamedKey, nextSeq, nextTargets, paneProps, diffTarget, type DiffAction } from "../kernel/diff-pane.ts";
+export { TARGETS_KEY, EARLIER_TARGETS_KEY } from "#kernel/view-targets.ts";
+export { renamedKey, nextSeq, nextTargets, paneProps, diffTarget, type DiffAction } from "#kernel/diff-pane.ts";
 
 /** The direction of a plain up or down keystroke; a chord such as shift-down or cmd-alt-down gives nothing, so it reaches its own binding. */
 export function arrowDirection(keystroke: string): "up" | "down" | undefined {

@@ -2,8 +2,8 @@ import { DEFAULT_SEARCH_OPTIONS } from "./rg-args.ts";
 import type { SearchOptions, SearchQuery } from "./rg-args.ts";
 import type { LineMatch, RangePair } from "./rg-parser.ts";
 import type { FileMatches, SearchOutcome } from "./run.ts";
-import type { FileToShow } from "../kernel/diff-pane.ts";
-import type { ReplaceQuery } from "../kernel/view-targets.ts";
+import type { FileToShow } from "#kernel/diff-pane.ts";
+import type { ReplaceQuery } from "#kernel/view-targets.ts";
 import type { FileToReplace } from "./replace-run.ts";
 
 /** What the panel shows: a search's outcome, or that the focused space has no folder to search. */

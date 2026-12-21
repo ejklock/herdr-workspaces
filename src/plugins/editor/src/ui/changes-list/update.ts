@@ -16,17 +16,20 @@ import { pendingPick, type MenuPick } from "#list/menus.ts";
 import type { CommitFile } from "#list/commit-files.ts";
 import { arrowDirection, commitPlan, nextSelection, stageAllPlan, toggleOf } from "#list/target.ts";
 import { closeCommit, commitFilesRead } from "./commit-mode.ts";
+import {
+  branchHereRow,
+  closeRow,
+  focusedRow,
+  leaveFocusedRow,
+  rowChanged,
+  rowFocused,
+  rowSubmitted,
+  takeRows,
+} from "./input-rows.ts";
 import { afterEnded, loadedRead, placeRead, refresh, reload, readFailed } from "./load.ts";
 import type { ChangeOp, ChangesCommand, ChangesModel, ChangesMsg } from "./model.ts";
 import { entriesOf, filesOf, folded, rowsOf } from "./rows.ts";
-import {
-  isSectionAction,
-  pickedRow,
-  runLegacy,
-  runSectionAction,
-  sectionClicked,
-  sectionMenuAsked,
-} from "./sections.ts";
+import { pickedRow, runGitAction, sectionClicked, sectionMenuAsked } from "./sections.ts";
 import { canRun, idle, openMenuFor, startClaimed, stay, type Step } from "./steps.ts";
 
 /** Whether a commit can start: a message, a repository, and no read or command running. */
@@ -158,20 +161,22 @@ function toggleOfSelected(model: ChangesModel): { kind: "stage" | "unstage"; pat
 
 /**
  * Whether the list's key handler must stop a key from going on: the arrows, a Space that has a file to toggle, and Escape in the
- * commit box. It asks what `update` does with the key, and is read before the key is sent.
+ * commit box or an input row. It asks what `update` does with the key, and is read before the key is sent.
  *
  * @param {ChangesModel} model - The model as drawn.
  * @param {{ key: string; keystroke: string }} press - The key and what its chord reads as.
  * @returns {boolean} True when the program takes the key.
  */
 export function claimsKey(model: ChangesModel, press: { key: string; keystroke: string }): boolean {
+  if (focusedRow(model) !== undefined) return press.key === "escape";
   if (model.typing) return press.key === "escape";
   if (press.keystroke === "space") return toggleOfSelected(model) !== undefined;
   return arrowDirection(press.keystroke) !== undefined;
 }
 
-/** Escape leaves the commit box; while not typing, a plain up or down arrow selects the previous and next file and Space stages or unstages the selected one. */
+/** Escape leaves the input row or the commit box that has the keyboard and every other key is theirs; while no field has it, a plain up or down arrow selects the previous and next file and Space stages or unstages the selected one. */
 function keyPressed(model: ChangesModel, press: { key: string; keystroke: string }): Step {
+  if (focusedRow(model) !== undefined) return press.key === "escape" ? leaveFocusedRow(model) : stay(model);
   if (model.typing) {
     if (press.key !== "escape") return stay(model);
     return [{ ...model, typing: false }, [{ type: "focusFrame" }]];
@@ -219,16 +224,7 @@ function takeRequest(step: Step): Step {
   if (root !== model.repository.root || on !== model.repository.on) return [handled, commands];
   if (!canRun(model)) return step;
   const { action } = request;
-  const next =
-    action.kind === "commit-all"
-      ? commitAll(handled, action)
-      : isSectionAction(action)
-        ? runSectionAction(handled, action)
-        : runLegacy(handled, {
-            kind: "action",
-            action,
-            current: handled.repository.branches.find((b) => b.current)?.name,
-          });
+  const next = action.kind === "commit-all" ? commitAll(handled, action) : runGitAction(handled, action);
   return [next[0], [...commands, ...next[1]]];
 }
 
@@ -272,8 +268,8 @@ function takePick(step: Step): Step {
   return [next[0], [...commands, ...next[1]]];
 }
 
-/** What waits for the list to be idle: the confirmed request, then the picked item. */
-const settle = (step: Step): Step => takePick(takeRequest(step));
+/** What waits for the list to be idle: the confirmed request, then the picked item, then the Enter of an input row. */
+const settle = (step: Step): Step => takeRows(takePick(takeRequest(step)));
 
 /** The model once the command in flight is over, whatever it came to. */
 const ended = (model: ChangesModel): ChangesModel => ({ ...model, working: undefined });
@@ -287,6 +283,23 @@ function settled(
   const free: ChangesModel = { ...ended(model), ...extra };
   const kept = note !== undefined && context === model.repository.context ? { ...free, note } : free;
   return again === true ? reload(kept) : afterEnded(kept);
+}
+
+/** The step once a command answered: the input row it ended closes while the list still shows the place it ran for, then the note shows, the repository is read again when it changed, and what waited for the list runs. */
+function opAnswered(model: ChangesModel, msg: Extract<ChangesMsg, { type: "opSettled" }>): Step {
+  const [open, closing] =
+    msg.closeRow !== undefined && msg.context === model.repository.context
+      ? closeRow(model, msg.closeRow, true)
+      : stay(model);
+  const [next, commands] = settle(settled(open, msg));
+  return [next, [...closing, ...commands]];
+}
+
+/** The step once the check of a Branch here answered: the name row opens at the commit or a row at another commit closes, then the reason shows and the repository is read again. */
+function branchHereAnswered(model: ChangesModel, msg: Extract<ChangesMsg, { type: "branchHereRead" }>): Step {
+  const [open, row] = branchHereRow(model, msg);
+  const [next, commands] = settle(settled(open, { context: msg.context, note: msg.reason, reload: true }));
+  return [next, [...row, ...commands]];
 }
 
 /** Whether a failed command is the one that holds the list: only its failure frees it, any other leaves the work in flight alone. */
@@ -334,7 +347,10 @@ const HANDLERS: Handlers = {
   commitFilesRead: (model, msg) => commitFilesRead(model, msg),
   heightMeasured: (model, msg) => (model.height === msg.height ? stay(model) : [{ ...model, height: msg.height }, []]),
   syncClicked: (model, msg) => syncClicked(model, msg.kind),
-  legacyAsked: (model, msg) => runLegacy(model, msg.run),
+  rowChanged: (model, msg) => rowChanged(model, msg.row, msg.text),
+  rowFocused: (model, msg) => rowFocused(model, msg.row, msg.focused),
+  rowSubmitted: (model, msg) => rowSubmitted(model, msg.row),
+  branchHereRead: (model, msg) => branchHereAnswered(model, msg),
   noted: (model, msg) => (model.note === msg.note ? stay(model) : [{ ...model, note: msg.note }, []]),
   colorsRead: (model, msg) => [{ ...model, colors: msg.colors }, []],
   foldedRead: (model, msg) => [{ ...model, folded: msg.value }, []],
@@ -357,7 +373,7 @@ const HANDLERS: Handlers = {
   fieldSubmitted: (model) => pressCommit(model),
   commitClicked: (model) => pressCommit(model),
   diffOpened: (model, msg) => [{ ...model, selected: msg.key, note: msg.note ?? null }, []],
-  opSettled: (model, msg) => settle(settled(model, msg)),
+  opSettled: (model, msg) => opAnswered(model, msg),
   commitSettled: (model, msg) => {
     const [next, commands] = settled(
       model,

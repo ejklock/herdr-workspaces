@@ -1,5 +1,5 @@
 // The lower column of the Changes list drawn from its model: Branches, Commits, Stashes, Worktrees and Graph in one virtual list, below
-// the rows of inputs the hosting list keeps while its branch name or stash message row is open. Builds elements only.
+// the branch name and stash message rows (`view/input-rows.ts`) while one is open. Builds elements only.
 import { list } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { v_flex, Scrollbar } from "gpui-base";
@@ -15,6 +15,7 @@ import type { Colors } from "#list/view-kit.ts";
 import type { ChangesModel, ChangesMsg } from "../model.ts";
 import { sectionRowsOf } from "../rows.ts";
 import type { ChangesHandles } from "./handles.ts";
+import { inputRows } from "./input-rows.ts";
 
 type Ctx = ViewCtx<ChangesMsg, ChangesHandles>;
 
@@ -48,15 +49,16 @@ function sectionRow(row: SectionRow, { t, now, mono, open }: Draw) {
  * click and one right-click handler send the row's key.
  *
  * @param {ChangesModel} model - What the program holds.
- * @param {Ctx} ctx - How to send a message, and the handles that draw the list's input rows.
+ * @param {Ctx} ctx - How to send a message, and the handles that draw the input rows' fields.
  * @returns {Element} The column's element.
  */
-export function sections(model: ChangesModel, { dispatch, handles }: Ctx): Element {
+export function sections(model: ChangesModel, ctx: Ctx): Element {
+  const { dispatch } = ctx;
   const t = model.colors;
   const rows = sectionRowsOf(model);
   const now = Math.floor(Date.now() / 1000);
   const open = model.commitMode?.sha;
-  const inputs = handles.inputRows(t);
+  const inputs = inputRows(model, ctx);
   return v_flex()
     .size_full()
     .min_h(0)

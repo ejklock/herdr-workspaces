@@ -97,7 +97,7 @@ describe("where Open in editor goes", () => {
   ];
   const base = {
     panes,
-    claims: { p1: { token: "[MASKED by secret-mask: original value hidden for security]", path: "/w/f.ts" } },
+    claims: { p1: { token: "claim-token-p1", path: "/w/f.ts" } },
     focused: { tab: "t1", pane: "p0" as string | null } as { tab: string; pane: string | null } | null,
     path: "/w/f.ts",
     on: null as string | null,

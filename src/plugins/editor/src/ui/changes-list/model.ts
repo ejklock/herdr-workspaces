@@ -6,7 +6,7 @@ import type { FileToShow } from "#kernel/diff-pane.ts";
 import type { Branch } from "#list/branches.ts";
 import type { CommitMode, SectionsData } from "#list/column-rows.ts";
 import type { CommitRead } from "#list/commit-files.ts";
-import type { Action, BranchDelete, CommitAll, StashDrop, StashRestore, WorktreeRemove } from "#list/confirm.ts";
+import type { Action, CommitAll } from "#list/confirm.ts";
 import type { CommitItemId, MenuItem, MenuTarget } from "#list/menus.ts";
 import type { BranchCommits, Loaded, Sync } from "#list/ops.ts";
 import type { Progress } from "#list/progress.ts";
@@ -127,6 +127,10 @@ export type ChangesModel = {
   readonly committing: boolean;
   /** The command that holds the list until it answers: nothing else that works in the repository starts meanwhile. */
   readonly working: ChangesCommand | undefined;
+  /** The branch name row above the sections while it is open. */
+  readonly nameRow: NameRow | undefined;
+  /** The stash message row above the sections while it is open. */
+  readonly stashRow: StashRow | undefined;
 };
 
 /** A change to the index the list asks for: stage or unstage paths, or stage everything. */
@@ -135,38 +139,28 @@ export type ChangeOp =
   | { readonly kind: "unstage"; readonly paths: readonly string[] }
   | { readonly kind: "stageAll" };
 
-/** The confirmed actions of the Branches, Stashes and Worktrees sections. */
-export type SectionAction = BranchDelete | WorktreeRemove | StashDrop | StashRestore;
+/** The actions a dialog or a menu item confirms and the list runs: a branch delete, a worktree remove, a stash drop, apply or pop, a reset, a publish. */
+export type GitAction = Exclude<Action, CommitAll>;
 
-/** The actions the old view still runs: a reset or a publish. */
-export type LegacyAction = Exclude<Action, CommitAll | SectionAction>;
+/** The commit menu's items that apply a commit to HEAD. */
+export type ApplyItem = Extract<CommitItemId, "cherry-pick" | "revert">;
 
-/** The commit menu's items that run git in the old view and may open its branch name row. */
-export type LegacyItem = Extract<CommitItemId, "checkout" | "branch-here" | "cherry-pick" | "revert">;
+/** The two input rows above the sections: a branch name and a stash message. */
+export type RowId = "name" | "stash";
 
-/** What the old view still runs with the list held for it: it works in the repository and tells how it ended. */
-export type Legacy =
-  | { readonly kind: "action"; readonly action: LegacyAction; readonly current: string | undefined }
-  | { readonly kind: "item"; readonly item: LegacyItem; readonly sha: string }
-  | { readonly kind: "stash"; readonly message: string }
-  | {
-      readonly kind: "create";
-      readonly name: string;
-      readonly steps: readonly (readonly string[])[];
-      readonly start: string | undefined;
-    }
-  | { readonly kind: "rename"; readonly from: string; readonly name: string };
+/** The branch name row: the commit the branch starts at (none for HEAD), the branch it renames (none for a new one), the text typed, whether it has the keyboard and whether an Enter waits for the list to be idle. */
+export type NameRow = {
+  readonly start: string | undefined;
+  readonly from: string | undefined;
+  readonly text: string;
+  readonly focused: boolean;
+  readonly queued: boolean;
+};
 
-/** The input row the old view opens above the sections: for a new branch, for a stash message, or to rename a branch. */
-export type InputRow =
-  | { readonly kind: "branch" }
-  | { readonly kind: "stash" }
-  | { readonly kind: "rename"; readonly name: string };
+/** The stash message row: the text typed, whether it has the keyboard and whether an Enter waits for the list to be idle. */
+export type StashRow = { readonly text: string; readonly focused: boolean; readonly queued: boolean };
 
-/** How a command of the old view ended: the note it leaves, if any, and whether the repository changed so it is read again. */
-export type LegacyDone = { readonly note?: string; readonly reload: boolean };
-
-/** What the program asks of Herdr and of the old view; each runs after the draw that shows the model that asked. */
+/** What the program asks of Herdr and of the machine; each runs after the draw that shows the model that asked. */
 export type ChangesCommand =
   | {
       readonly type: "read";
@@ -205,10 +199,22 @@ export type ChangesCommand =
     }
   | {
       readonly type: "runAction";
-      readonly action: SectionAction;
+      readonly action: GitAction;
       readonly current: string | undefined;
       readonly at: Claim;
     }
+  | { readonly type: "checkoutCommit"; readonly sha: string; readonly at: Claim }
+  | { readonly type: "applyCommit"; readonly kind: ApplyItem; readonly sha: string; readonly at: Claim }
+  | { readonly type: "branchHere"; readonly sha: string; readonly at: Claim }
+  | { readonly type: "stash"; readonly message: string; readonly at: Claim }
+  | {
+      readonly type: "createBranch";
+      readonly name: string;
+      readonly steps: readonly (readonly string[])[];
+      readonly start: string | undefined;
+      readonly at: Claim;
+    }
+  | { readonly type: "renameBranch"; readonly from: string; readonly name: string; readonly at: Claim }
   | { readonly type: "sync"; readonly kind: Sync; readonly branch: Branch; readonly at: Claim }
   | { readonly type: "openWorktree"; readonly path: string; readonly on: string | null }
   | { readonly type: "addWorktree" }
@@ -228,8 +234,13 @@ export type ChangesCommand =
   | { readonly type: "focusFrame" }
   | { readonly type: "setMessage"; readonly text: string }
   | { readonly type: "rememberAlways" }
-  | { readonly type: "runLegacy"; readonly run: Legacy; readonly at: Claim }
-  | { readonly type: "openRow"; readonly row: InputRow }
+  /** Opens a folded section again, so the row above its list has the list in sight. */
+  | { readonly type: "unfold"; readonly id: string }
+  /** Gives the keyboard to an input row once it is drawn. */
+  | { readonly type: "focusRow"; readonly row: RowId }
+  /** Puts a text in an input row's field. */
+  | { readonly type: "setRowText"; readonly row: RowId; readonly text: string }
+  /** Empties both input rows' fields, for another place. */
   | { readonly type: "closeRows" };
 
 /** What the program is told: what Herdr holds, what a person did, and how its commands ended. */
@@ -257,8 +268,18 @@ export type ChangesMsg =
     }
   | { readonly type: "heightMeasured"; readonly height: number }
   | { readonly type: "syncClicked"; readonly kind: Sync }
-  | { readonly type: "legacyAsked"; readonly run: Legacy }
   | { readonly type: "noted"; readonly note: string | null }
+  | { readonly type: "rowChanged"; readonly row: RowId; readonly text: string }
+  | { readonly type: "rowFocused"; readonly row: RowId; readonly focused: boolean }
+  | { readonly type: "rowSubmitted"; readonly row: RowId }
+  | {
+      readonly type: "branchHereRead";
+      /** The place the check ran for: the row opens, or the reason shows, only while the list still shows it. */
+      readonly context: string | undefined;
+      readonly sha: string;
+      /** Why the branch cannot start at the commit; none when it can. */
+      readonly reason: string | undefined;
+    }
   | { readonly type: "colorsRead"; readonly colors: Colors }
   | { readonly type: "foldedRead"; readonly value: unknown }
   | { readonly type: "alwaysRead"; readonly value: boolean }
@@ -285,6 +306,8 @@ export type ChangesMsg =
       readonly note?: string | undefined;
       /** Whether the command changed the repository, so the list reads it again, its history logs too. */
       readonly reload?: boolean;
+      /** The input row the command ended, which closes while the list still shows the place the command ran for. */
+      readonly closeRow?: RowId;
     }
   | {
       readonly type: "commitSettled";
@@ -327,6 +350,8 @@ export function init(_props: unknown): readonly [ChangesModel, readonly ChangesC
       typing: false,
       committing: false,
       working: undefined,
+      nameRow: undefined,
+      stashRow: undefined,
     },
     [],
   ];

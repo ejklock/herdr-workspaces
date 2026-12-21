@@ -61,6 +61,11 @@ const flows: readonly (readonly [string, object])[] = [
   ["a worktree force remove", { kind: "worktree-remove", ...at, path: "/w-topic", force: true }],
   ["a stash drop", { kind: "stash-drop", ...at, ref: "stash@{0}", sha: "def5678" }],
   ["a stash pop over a conflict", { kind: "stash-restore", ...at, ref: "stash@{0}", sha: "def5678", pop: true }],
+  ["a soft reset", { kind: "reset", ...at, sha: "abc1234", mode: "soft" }],
+  ["a mixed reset", { kind: "reset", ...at, sha: "abc1234", mode: "mixed" }],
+  ["a hard reset the dialog confirmed", { kind: "reset-hard", ...at, sha: "abc1234", head: "def5678" }],
+  ["a hard reset not confirmed yet", { kind: "reset", ...at, sha: "abc1234", mode: "hard" }],
+  ["a publish", { kind: "publish", ...at, branch: "topic", remote: "origin" }],
 ];
 
 const runs = (action: object): ChangesCommand[] => [
@@ -151,6 +156,14 @@ describe("a pick that asks before a destructive flow", () => {
     assert.equal(run.model.working?.type, "askDropStash");
   });
 
+  it("hands a reset picked on a commit to the command that runs it, or for a hard one asks, holding the list", () => {
+    for (const mode of ["soft", "mixed", "hard"]) {
+      const run = after(started(), picked({ kind: "commit", sha: "abc1234" }, `reset-${mode}`));
+      assert.deepEqual(run.commands, runs({ kind: "reset", ...at, sha: "abc1234", mode }));
+      assert.equal(run.model.working?.type, "runAction");
+    }
+  });
+
   it("asks nothing for the branch that is checked out, the main checkout or a locked worktree", () => {
     assert.deepEqual(after(started(), delete_("main")).commands, []);
     assert.deepEqual(after(started(), remove("/w")).commands, []);
@@ -178,6 +191,9 @@ describe("a pick that asks before a destructive flow", () => {
     ["a branch delete", { kind: "branch", name: "topic" }, "delete"],
     ["a worktree remove", { kind: "worktree", path: "/w-topic" }, "remove"],
     ["a stash drop", { kind: "stash", sha: "def5678" }, "drop"],
+    ["a soft reset", { kind: "commit", sha: "abc1234" }, "reset-soft"],
+    ["a mixed reset", { kind: "commit", sha: "abc1234" }, "reset-mixed"],
+    ["a hard reset", { kind: "commit", sha: "abc1234" }, "reset-hard"],
   ];
   for (const [where, place] of elsewhere) {
     for (const [what, target, item] of targets) {

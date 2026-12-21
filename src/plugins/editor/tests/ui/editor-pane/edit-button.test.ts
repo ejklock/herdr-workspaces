@@ -208,7 +208,7 @@ describe("a file that gets no Edit button", () => {
 });
 
 describe("the message the Edit button sends", () => {
-  const TOKEN = "[MASKED by secret-mask: original value hidden for security]";
+  const TOKEN = "edit-claim-token";
   const REMOTE: DocFacts = {
     status: { kind: "readonly", message: REASON },
     snapshot: "one\n",

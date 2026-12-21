@@ -3,7 +3,12 @@
 // it. Every call that changes something is recorded in `runs`, `setShares`, `overlays` and `watches`.
 type ExecReply = { code: number; stdout: string; stderr: string };
 type ExecCall = { command: string; args: string[]; options: unknown };
-type Watch = { path: string; cancelled: boolean; wake: (changed: string[]) => void };
+type Watch = {
+  path: string;
+  cancelled: boolean;
+  wake: (changed: string[]) => void;
+  fail: (error: Error) => void;
+};
 type Space = { id: string; folder: string | null; machine: string | null; active: boolean; tabs: { id: string }[] };
 
 /** What the fake Herdr holds; a test sets the fields it needs and `resetWorld` puts every one back. */
@@ -96,13 +101,15 @@ export const openOverlay = (spec: Record<string, unknown>): string => {
 export const closeOverlay = (): null => null;
 export const nextCommand = (): Promise<string> => new Promise(() => {});
 
-/** A pending watch of a folder: it resolves when the test calls `wake`, or with nothing when it is cancelled. */
+/** A pending watch of a folder: it resolves when the test calls `wake`, rejects when it calls `fail`, or resolves with nothing when it is cancelled. */
 export const watchFolder = (path: string) => {
   let wake: (changed: string[]) => void = () => {};
-  const promise = new Promise<string[]>((resolve) => {
+  let fail: (error: Error) => void = () => {};
+  const promise = new Promise<string[]>((resolve, reject) => {
     wake = resolve;
+    fail = reject;
   });
-  const watch: Watch = { path, cancelled: false, wake };
+  const watch: Watch = { path, cancelled: false, wake, fail };
   watches.push(watch);
   return Object.assign(promise, {
     cancel: () => {

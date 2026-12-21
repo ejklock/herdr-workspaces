@@ -431,10 +431,40 @@ export async function click(host: ScriptedHost, id: string): Promise<void> {
 }
 
 type Field = {
+  /** How many times the field was given the keyboard. */
+  focusCalls: number;
   value(): string;
   set_value(text: string): void;
   emit(event: "change" | "submit" | "focus" | "blur", cx: unknown): void;
 };
+
+/** The text field the list draws in the input row with this id (`branch-name` or `stash-message`); none while that row is closed. */
+export function rowField(host: ScriptedHost, id: "branch-name" | "stash-message"): Field | undefined {
+  const row = byId(drawn(host), id);
+  const frame = row === undefined ? undefined : findNode(row, (node) => node.tag === "Input");
+  return frame?.args?.[0] as Field | undefined;
+}
+
+/** Types `text` into an input row the way a person does: the field changes and reports it. */
+export async function typeInRow(host: ScriptedHost, id: "branch-name" | "stash-message", text: string): Promise<void> {
+  const field = rowField(host, id);
+  if (field === undefined) throw new Error(`${id} is not drawn`);
+  field.set_value(text);
+  field.emit("change", eventContext(host));
+  await work(host);
+}
+
+/** Fires a field event of an input row, as the host reports it: Enter, or the keyboard arriving or leaving. */
+export async function fireInRow(
+  host: ScriptedHost,
+  id: "branch-name" | "stash-message",
+  event: "submit" | "focus" | "blur",
+): Promise<void> {
+  const field = rowField(host, id);
+  if (field === undefined) throw new Error(`${id} is not drawn`);
+  field.emit(event, eventContext(host));
+  await work(host);
+}
 
 /** The commit message field the list draws, the first text field in its tree. */
 export function commitField(host: ScriptedHost): Field {

@@ -544,12 +544,10 @@ describe("a confirmed request", () => {
     assert.deepEqual(again.commands, []);
   });
 
-  it("hands any other action to the list's own handler, once", () => {
+  it("runs a reset as the command of the sections' actions, once", () => {
     const action = { kind: "reset", root: "/w", on: null, sha: "abc1234", mode: "soft" };
     const run = after(settled(), request(action));
-    assert.deepEqual(run.commands, [
-      { type: "runLegacy", run: { kind: "action", action, current: undefined }, at: AT },
-    ]);
+    assert.deepEqual(run.commands, [{ type: "runAction", action, current: undefined, at: AT }]);
     assert.deepEqual(after(run.model, request(action)).commands, []);
   });
 
@@ -627,8 +625,8 @@ describe("a request or a pick that waits for the list", () => {
       { type: "pickedRead", value: { seq: 1, pick: onCommit("copy-sha") } },
     ).model;
 
-  const ran = (action: object) => [{ type: "runLegacy", run: { kind: "action", action, current: "main" }, at: AT }];
-  const runs = (action: object) => [{ type: "runAction", action, current: "main", at: AT }];
+  const ran = (action: object) => [{ type: "runAction", action, current: "main", at: AT }];
+  const runs = ran;
   const asksDrop = [{ type: "askDropStash", stash, at: AT }];
 
   const requests: readonly (readonly [string, object, readonly object[]])[] = [

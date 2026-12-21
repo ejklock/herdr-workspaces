@@ -1,6 +1,6 @@
-// What the commands of the Branches, Stashes and Worktrees sections do against git and Herdr: switch, merge, apply, pop, drop, delete
-// and remove through dialogs that only ask, open a worktree, and keep the divider's place. A command that works in the repository
-// carries the repository it was decided for, runs there and ends with a reload.
+// What the commands of the Branches, Stashes and Worktrees sections do against git and Herdr: switch, merge, apply, pop, drop, delete,
+// remove, reset and publish through dialogs that only ask, open a worktree, and keep the divider's place. A command that works in the
+// repository carries the repository it was decided for, runs there and ends with a reload.
 import { deleteProps, removeWorktreeProps, type ConfirmProps } from "#list/confirm.ts";
 import {
   FAILED,
@@ -35,13 +35,13 @@ const dialog = (props: ConfirmProps): Overlay => ({
 /**
  * Runs `body` in the repository the command names, and has the list read it again after.
  *
- * @param {ChangesEffects} fx - The calls of Herdr and of the machine, and the old view's seam.
+ * @param {ChangesEffects} fx - The calls of Herdr and of the machine.
  * @param {Claim} at - The repository the command was decided for.
  * @param {(claim: Claim) => Promise<string | undefined>} body - The work; the note it returns, if any, shows while the list still shows the place.
  * @param {(error: unknown) => string} failed - The note of a failure of `body`.
  * @returns {Promise<ChangesMsg>} That the work ended.
  */
-async function claimed(
+export async function claimed(
   fx: ChangesEffects,
   at: Claim,
   body: (claim: Claim) => Promise<string | undefined>,
@@ -109,7 +109,7 @@ function addWorktree(fx: ChangesEffects): ChangesMsg {
 /**
  * The adapters of the sections' commands, for one view.
  *
- * @param {ChangesEffects} fx - The calls of Herdr and of the machine, and the list's seam.
+ * @param {ChangesEffects} fx - The calls of Herdr and of the machine, and what the view keeps for its life.
  * @returns {object} The adapter of each command, by the command's type.
  */
 export function sectionAdapters(fx: ChangesEffects) {
@@ -156,7 +156,7 @@ export function sectionAdapters(fx: ChangesEffects) {
       fx.openOverlay(dialog(removeWorktreeProps({ root, on, path, ...(branch === undefined ? {} : { branch }) }))),
     openWorktree: (command: Command<"openWorktree">) => openWorktree(fx, command),
     addWorktree: () => addWorktree(fx),
-    copyText: ({ text }: Command<"copyText">): void => fx.seam.copy(text),
+    copyText: ({ text }: Command<"copyText">): void => fx.ports()?.copy(text),
     keepSplit: ({ lower }: Command<"keepSplit">): void => fx.setShared(SPLIT_KEY, lower),
   };
 }

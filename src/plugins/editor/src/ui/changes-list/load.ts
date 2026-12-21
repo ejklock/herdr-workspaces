@@ -42,7 +42,7 @@ function heldFingerprint(
     : known.fingerprint;
 }
 
-/** The model for another place: what was read of the other repository, the open commit, the note, the selection and the typed message go; the folder watch starts over. */
+/** The model for another place: what was read of the other repository, the open commit, the note, the selection, the typed message and the input rows go; the folder watch starts over. */
 function resetContext(model: ChangesModel, context: string): Step {
   const first = model.repository.context === undefined;
   const reset: ChangesModel = {
@@ -55,9 +55,13 @@ function resetContext(model: ChangesModel, context: string): Step {
     note: null,
     selected: null,
     message: "",
+    nameRow: undefined,
+    stashRow: undefined,
   };
+  const keyboardInRow = model.nameRow?.focused === true || model.stashRow?.focused === true;
   const commands: ChangesCommand[] = [
     ...(first ? [] : [{ type: "closeRows" } as const]),
+    ...(keyboardInRow ? [{ type: "focusFrame" } as const] : []),
     ...(model.message === "" ? [] : [{ type: "setMessage", text: "" } as const]),
   ];
   return [reset, commands];

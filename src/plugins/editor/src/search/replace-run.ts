@@ -5,8 +5,8 @@ import {
   resolveReplacement,
   type Replacement,
   type SearchQuery,
-} from "../kernel/replace.ts";
-import { parseUnsaved } from "../kernel/unsaved.ts";
+} from "#kernel/replace.ts";
+import { parseUnsaved } from "#kernel/unsaved.ts";
 import type { RangePair } from "./rg-parser.ts";
 
 /** Message shown when replace is requested in a remote space, where disk writes are unavailable. */

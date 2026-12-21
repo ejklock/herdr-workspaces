@@ -172,10 +172,13 @@ describe("an item picked on a row of the sections", () => {
   });
 
   it("opens the input row for a rename and for the headers that ask for a name, and holds nothing", () => {
-    assert.deepEqual(commandsFor(onBranch, "rename"), [{ type: "openRow", row: { kind: "rename", name: "topic" } }]);
-    assert.deepEqual(commandsFor({ kind: "header", id: "branches" }, "new-branch"), [
-      { type: "openRow", row: { kind: "branch" } },
-    ]);
+    const rename = after(ready(), pickedItem(onBranch, "rename"));
+    assert.equal(rename.model.nameRow?.from, "topic");
+    assert.equal(rename.model.working, undefined);
+    const branch = after(ready(), pickedItem({ kind: "header", id: "branches" }, "new-branch"));
+    assert.equal(branch.model.nameRow?.from, undefined);
+    assert.notEqual(branch.model.nameRow, undefined);
+    assert.deepEqual(branch.commands, [{ type: "focusRow", row: "name" }]);
   });
 
   it("opens the stash row for the Stashes header only while there are changes to stash, else says so", () => {
@@ -187,7 +190,8 @@ describe("an item picked on a row of the sections", () => {
       { type: "pickedRead", value: { seq: 1, pick: {} } },
       pickedItem(onHeader, "stash"),
     );
-    assert.deepEqual(changed.commands, [{ type: "openRow", row: { kind: "stash" } }]);
+    assert.deepEqual(changed.commands, [{ type: "focusRow", row: "stash" }]);
+    assert.notEqual(changed.model.stashRow, undefined);
   });
 });
 

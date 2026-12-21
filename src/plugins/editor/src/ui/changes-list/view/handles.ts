@@ -1,30 +1,27 @@
-// The commit field on the kit's retained text state. This is the one place that makes the kit's `InputState`; the program reaches the
-// field only through the port in `../ports.ts`.
-import type { Element } from "gpui-kit";
+// What the Changes list keeps of the kit for its life: the commit field and the two input rows' fields on the kit's retained text
+// state, the focus target of the frame the keyboard rests on, and the clipboard. This is the one place that makes them; the program
+// reaches them only through the ports in `../ports.ts`.
+import type { AsyncContext, Element, FocusHandle } from "gpui-kit";
 import { Input, InputState } from "gpui-base";
-import type { Colors } from "#list/view-kit.ts";
-import type { FieldEvents, TextField } from "../ports.ts";
+import type { RowId } from "../model.ts";
+import type { FieldEvents, Ports, TextField } from "../ports.ts";
 
-/** What the program keeps for its life besides what the list lends: the field the program hears, and the element that draws it. */
-export type FieldHandles = {
-  readonly field: TextField;
-  /** Makes the element that draws the field. */
+/** What the view draws from: the ports the program uses, with the elements that draw the fields and the frame's focus target. */
+export type ChangesHandles = Omit<Ports, "frame"> & {
+  /** The frame that tracks the keyboard's focus; the view draws it as the window's root. */
+  readonly frame: FocusHandle;
+  /** Makes the element that draws the commit field. */
   readonly input: () => Element;
+  /** Makes the element that draws an input row's field. */
+  readonly rowInput: (row: RowId) => Element;
 };
 
-/** The retained handles of the view: the commit field, and the list's rows of inputs for a branch name and a stash message. */
-export type ChangesHandles = FieldHandles & {
-  /** The input rows the list draws above the sections while one is open; none while both are closed. */
-  readonly inputRows: (colors: Colors) => Element | undefined;
-};
+/** A text field on the kit's retained state, with the element that draws it. */
+type Field = { readonly field: TextField; readonly input: () => Element };
 
-/**
- * Makes the commit field.
- *
- * @returns {FieldHandles} The handles of the field.
- */
-export function makeChangesHandles(): FieldHandles {
-  const state = InputState.new({ placeholder: "Commit message" });
+/** Makes a field that sends its events to whoever listens now. */
+function makeField(placeholder: string): Field {
+  const state = InputState.new({ placeholder });
   // The kit offers no way to remove a handler, so the handlers stay and send to whoever listens now.
   let listener: FieldEvents | undefined;
   state.on("change", () => listener?.changed(state.value()));
@@ -40,7 +37,29 @@ export function makeChangesHandles(): FieldHandles {
         };
       },
       set: (text) => state.set_value(text),
+      focus: () => state.focus(),
     },
     input: () => Input.new(state),
+  };
+}
+
+/**
+ * Makes what the view keeps for its life.
+ *
+ * @param {AsyncContext} cx - The root context the host gave the view's `init`.
+ * @returns {ChangesHandles} The fields, the frame's focus target and the clipboard.
+ */
+export function makeChangesHandles(cx: AsyncContext): ChangesHandles {
+  const commit = makeField("Commit message");
+  const name = makeField("New branch name");
+  const stash = makeField("Stash message (optional)");
+  const inputs = { name: name.input, stash: stash.input };
+  return {
+    field: commit.field,
+    input: commit.input,
+    rows: { name: name.field, stash: stash.field },
+    rowInput: (row) => inputs[row](),
+    frame: cx.focus_handle(),
+    copy: (text) => cx.write_to_clipboard(text),
   };
 }

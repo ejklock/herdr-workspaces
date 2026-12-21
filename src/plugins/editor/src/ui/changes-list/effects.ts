@@ -1,8 +1,8 @@
-// What the commands of the files and the commit box do against git, Herdr and the old view: read the repository, list a commit's files,
-// hand a file to the diff pane, stage, unstage and commit, open a dialog or a menu, fold a section; the sections' own are in
-// `section-effects.ts`. The calls are handed in, so nothing here imports Herdr or the kit: the entry gives `exec`, the shared values and
-// the rest, and the old view gives the seam. A command that works in the repository carries the repository it was decided for, so it
-// runs there whatever place the list shows by the time it runs.
+// What the commands of the files and the commit box do against git and Herdr: read the repository, list a commit's files, hand a file
+// to the diff pane, stage, unstage and commit, open a dialog or a menu, fold a section; the sections' own are in `section-effects.ts`
+// and a commit menu's, the input rows' in `git-effects.ts`. The calls are handed in, so nothing here imports Herdr or the kit: the
+// entry gives `exec`, the shared values and the rest, and the view gives its fields. A command that works in the repository carries
+// the repository it was decided for, so it runs there whatever place the list shows by the time it runs.
 import type { Exec } from "@herdr-ade/kernel";
 import { diffTarget, nextTargets, paneProps, renamedKey } from "#kernel/diff-pane.ts";
 import { EARLIER_TARGETS_KEY, TARGETS_KEY } from "#kernel/view-targets.ts";
@@ -21,7 +21,8 @@ import {
   unstageFiles,
 } from "#list/ops.ts";
 import { placeKey, type ChangeOp, type ChangesCommand, type ChangesMsg, type Claim } from "./model.ts";
-import { stillAt, type ChangesEffects } from "./ports.ts";
+import { gitAdapters } from "./git-effects.ts";
+import { focusFrame, stillAt, type ChangesEffects } from "./ports.ts";
 import { sectionAdapters } from "./section-effects.ts";
 import { syncFailure } from "./sync.ts";
 
@@ -35,7 +36,7 @@ async function read(
   fx: ChangesEffects,
   { cwd, on, context, graphPages, commitPages, known }: Command<"read">,
 ): Promise<ChangesMsg> {
-  const current = () => placeKey(fx.seam.readLocation()) === context;
+  const current = () => placeKey(fx.readPlace()) === context;
   const loaded = await loadChanges(fx.exec, cwd, on, current, graphPages, commitPages, known);
   return { type: "loaded", context, on, loaded, graphPages, commitPages, current: current() };
 }
@@ -63,7 +64,7 @@ function openDiff(fx: ChangesEffects, { key, file }: Command<"openDiff">): Chang
   let note: string | null = null;
   try {
     fx.setShared(TARGETS_KEY, targets);
-    if (action?.kind === "focus") fx.seam.focusFrame();
+    if (action?.kind === "focus") focusFrame(fx);
     else if (action?.kind === "split")
       fx.run("pane.split", {
         direction: "right",
@@ -141,21 +142,16 @@ function toggleFold(fx: ChangesEffects, { id }: Command<"toggleFold">): ChangesM
   }
 }
 
-/** Runs a git flow of the old view in the repository the command names; the old view says how it ended. */
-async function runLegacy(fx: ChangesEffects, { run, at }: Command<"runLegacy">): Promise<ChangesMsg> {
-  const done = await fx.seam.runLegacy(run, at);
-  return { type: "opSettled", context: at.context, note: done.note, reload: done.reload };
-}
-
 /**
  * The adapters of the program's commands, for one view.
  *
- * @param {ChangesEffects} fx - The calls of Herdr and of the machine, and the old view's seam.
+ * @param {ChangesEffects} fx - The calls of Herdr and of the machine, and what the view keeps for its life.
  * @returns {object} The adapter of each command, by the command's type.
  */
 export function changesAdapters(fx: ChangesEffects) {
   return {
     ...sectionAdapters(fx),
+    ...gitAdapters(fx),
     read: (command: Command<"read">) => read(fx, command),
     openCommit: (command: Command<"openCommit">) => openCommit(fx, command),
     openDiff: (command: Command<"openDiff">) => openDiff(fx, command),
@@ -182,12 +178,9 @@ export function changesAdapters(fx: ChangesEffects) {
       });
     },
     toggleFold: (command: Command<"toggleFold">) => toggleFold(fx, command),
-    focusFrame: (): void => fx.seam.focusFrame(),
-    setMessage: ({ text }: Command<"setMessage">): void => fx.field()?.set(text),
+    focusFrame: (): void => focusFrame(fx),
+    setMessage: ({ text }: Command<"setMessage">): void => fx.ports()?.field.set(text),
     rememberAlways: (): void => fx.rememberAlways(),
-    runLegacy: (command: Command<"runLegacy">) => runLegacy(fx, command),
-    openRow: ({ row }: Command<"openRow">): void => fx.seam.openRow(row),
-    closeRows: (): void => fx.seam.closeRows(),
   };
 }
 

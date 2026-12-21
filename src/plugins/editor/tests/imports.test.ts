@@ -25,7 +25,6 @@ const PROGRAM_FOLDER = "ui";
 
 // The files that draw a screen: only they and the row drawing files import the UI kits.
 const VIEW_FILES = new Set([
-  "list/main.ts", // the changes list pane's screen
   "list/dialogs.ts", // the list's overlay dialogs
 ]);
 const KIT_MODULES = ["gpui-kit", "gpui-base"];
@@ -245,7 +244,7 @@ describe("import rules the cruiser does not report", () => {
 
   it("flags herdr imported by a view file or any other folder", () => {
     for (const path of [
-      "list/main.ts",
+      "list/dialogs.ts",
       "search/panel.ts",
       "editor/x.ts",
       "files/x.ts",
@@ -287,7 +286,7 @@ describe("import rules the cruiser does not report", () => {
 
   it("lets a view file and the list's row drawing files import the UI kits", () => {
     const text = 'import { div } from "gpui-kit";\nimport { h_flex } from "gpui-base";';
-    assert.deepEqual(violations("list/main.ts", text), []);
+    assert.deepEqual(violations("list/dialogs.ts", text), []);
     assert.deepEqual(violations("list/sections/files.ts", text), []);
   });
 

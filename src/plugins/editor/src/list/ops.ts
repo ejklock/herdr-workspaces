@@ -1,6 +1,6 @@
 // The Changes list's git operations over the injected `Exec` port: no host import, so each runs under node and its guards are testable against a fake.
 import type { Exec } from "@herdr-ade/kernel";
-import { gitAt } from "../kernel/git.ts";
+import { gitAt } from "#kernel/git.ts";
 import { untrackedAdds, type StageAllPlan } from "./target.ts";
 import { PROGRESS_ARGS, progressOf, progressPaths, type Progress } from "./progress.ts";
 import {

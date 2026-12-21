@@ -1,16 +1,8 @@
-// What the program reaches without the kit and without Herdr: its commit field, the old view it shares the screen with, and the calls of
-// Herdr and of the machine its commands make. The kit's text state sits behind the field port in `view/handles.ts`, and the old view
-// gives the seam, so the program and its tests never load either.
+// What the program reaches without the kit and without Herdr: its text fields (the commit box and the two input rows), the keyboard's
+// focus target and the clipboard, and the calls of Herdr and of the machine its commands make. The kit's text state, focus target and
+// clipboard sit behind these ports in `view/handles.ts`, so the program and its tests never load the kit.
 import type { Exec } from "@herdr-ade/kernel";
-import {
-  placeKey,
-  type ChangesMsg,
-  type Claim,
-  type InputRow,
-  type Legacy,
-  type LegacyDone,
-  type Place,
-} from "./model.ts";
+import { placeKey, type ChangesMsg, type Claim, type Place, type RowId } from "./model.ts";
 
 /** A dialog or a popup Herdr opens over the window. */
 export type Overlay = {
@@ -22,14 +14,14 @@ export type Overlay = {
   readonly props: Record<string, unknown>;
 };
 
-/** What the commit field tells the program: its text changed, it has or lost the keyboard, or Enter was pressed in it. */
+/** What a text field tells the program: its text changed, it has or lost the keyboard, or Enter was pressed in it. */
 export type FieldEvents = {
   readonly changed: (text: string) => void;
   readonly focused: (has: boolean) => void;
   readonly submitted: () => void;
 };
 
-/** The retained commit field: heard through its events, and given a text. */
+/** A retained text field: heard through its events, given a text, and given the keyboard. */
 export type TextField = {
   /**
    * Starts sending the field's events to `events`.
@@ -40,59 +32,33 @@ export type TextField = {
   readonly listen: (events: FieldEvents) => () => void;
   /** Puts a text in the field. */
   readonly set: (text: string) => void;
+  /** Gives the field the keyboard. */
+  readonly focus: () => void;
+};
+
+/** What the program keeps for the life of its view: its fields, the keyboard's home and the clipboard. */
+export type Ports = {
+  /** The commit message field. */
+  readonly field: TextField;
+  /** The branch name field and the stash message field of the input rows. */
+  readonly rows: Readonly<Record<RowId, TextField>>;
+  /** The frame the keyboard rests on while no field has it, so the list's arrow keys work. */
+  readonly frame: { readonly focus: () => void };
+  /** Puts a text on the clipboard. */
+  readonly copy: (text: string) => void;
 };
 
 /** One pending watch of a folder: it settles with the paths that changed, and `cancel` ends it. */
 export type FolderWatch = PromiseLike<readonly string[]> & { readonly cancel: () => void };
 
-/** What the old view takes from the program while the program runs: a git flow of its input rows to run, and a note to show. */
-export type Inbox = {
-  readonly ask: (run: Legacy) => void;
-  readonly say: (note: string | null) => void;
-};
-
-/**
- * What the old view lends the program: the two reads of Herdr it still holds, the input rows and the git flows that end in them, the
- * keyboard and the clipboard. The program holds the busy mark, so a flow of the old view runs only when the program started it.
- */
-export type Seam = {
-  /** Where the focus is: the folder and machine the list shows. */
-  readonly readLocation: () => Place;
-  /** Waits for a change in a folder; the watch ends when its `cancel` is called. */
-  readonly watchFolder: (path: string) => FolderWatch;
-  /** Gives the keyboard back to the old view's frame, so its arrow keys keep working. */
-  readonly focusFrame: () => void;
-  /** Puts a text on the clipboard. */
-  readonly copy: (text: string) => void;
-  /** Closes the branch name and stash message rows, for another place. */
-  readonly closeRows: () => void;
-  /** Opens one of the input rows above the sections. */
-  readonly openRow: (row: InputRow) => void;
-  /**
-   * Runs a git flow of the old view in the repository `at` names, while the program holds the list for it. It never rejects: a
-   * failure comes back as the note.
-   *
-   * @param {Legacy} run - What to run.
-   * @param {Claim} at - The repository it works in.
-   * @returns {Promise<LegacyDone>} How it ended.
-   */
-  readonly runLegacy: (run: Legacy, at: Claim) => Promise<LegacyDone>;
-  /**
-   * Gives the old view its way into the program, once the program has started; none when it stops.
-   *
-   * @param {Inbox | undefined} inbox - What the old view may ask of the program.
-   */
-  readonly connect: (inbox: Inbox | undefined) => void;
-};
-
-/** The calls of Herdr and of the machine the commands make, and the list's seam. */
+/** The calls of Herdr and of the machine the commands make. */
 export type ChangesEffects = {
   /** Runs a program on this machine or another, as Herdr's `exec` does. */
   readonly exec: Exec;
-  /** What the list that hosts the column lends it. */
-  readonly seam: Seam;
-  /** The commit field, once the view made it. */
-  readonly field: () => TextField | undefined;
+  /** Where the focus is: the folder and machine the list shows. */
+  readonly readPlace: () => Place;
+  /** What the view keeps for its life, once the view made it. */
+  readonly ports: () => Ports | undefined;
   /** Reads a shared value. */
   readonly readShared: (key: string) => unknown;
   /** Writes a shared value. */
@@ -123,10 +89,14 @@ export type ChangesEffects = {
  * @param {Claim} at - The repository the command was decided for.
  * @returns {boolean} True while the focus is at the place the command's repository was read for.
  */
-export const stillAt = (fx: ChangesEffects, at: Claim): boolean => placeKey(fx.seam.readLocation()) === at.context;
+export const stillAt = (fx: ChangesEffects, at: Claim): boolean => placeKey(fx.readPlace()) === at.context;
 
-/** A key pressed in the list, as the host reports it. */
-export type KeyPress = { readonly key: string; readonly keystroke: string };
+/**
+ * Gives the keyboard back to the frame, so the list's arrow keys keep working.
+ *
+ * @param {ChangesEffects} fx - The calls the command makes.
+ */
+export const focusFrame = (fx: ChangesEffects): void => fx.ports()?.frame.focus();
 
 /** A source subscription of the loop: started when its key is wanted, it sends messages until the function it returns is called. */
 export type MsgSource = {
@@ -136,24 +106,36 @@ export type MsgSource = {
 };
 
 /**
- * A source that sends a message for each change, focus, blur and Enter of the commit field, in the order they happen. It stops with
- * the view.
+ * A source that sends a message for each change, focus, blur and Enter of the commit field and of the two input rows, in the order
+ * they happen. It stops with the view.
  *
- * @param {() => TextField | undefined} field - The view's field, once the view made it.
+ * @param {() => Ports | undefined} ports - The view's fields, once the view made them.
  * @returns {MsgSource} The subscription to want for the life of the view.
  */
-export function fieldSource(field: () => TextField | undefined): MsgSource {
+export function fieldsSource(ports: () => Ports | undefined): MsgSource {
   return {
-    key: "commit-field",
+    key: "fields",
     kind: "source",
     start: (send) => {
-      const held = field();
+      const held = ports();
       if (held === undefined) return () => {};
-      return held.listen({
-        changed: (text) => send({ type: "fieldChanged", text }),
-        focused: (focused) => send({ type: "fieldFocused", focused }),
-        submitted: () => send({ type: "fieldSubmitted" }),
-      });
+      const stops = [
+        held.field.listen({
+          changed: (text) => send({ type: "fieldChanged", text }),
+          focused: (focused) => send({ type: "fieldFocused", focused }),
+          submitted: () => send({ type: "fieldSubmitted" }),
+        }),
+        ...(["name", "stash"] as const).map((row) =>
+          held.rows[row].listen({
+            changed: (text) => send({ type: "rowChanged", row, text }),
+            focused: (focused) => send({ type: "rowFocused", row, focused }),
+            submitted: () => send({ type: "rowSubmitted", row }),
+          }),
+        ),
+      ];
+      return () => {
+        for (const stop of stops) stop();
+      };
     },
   };
 }
