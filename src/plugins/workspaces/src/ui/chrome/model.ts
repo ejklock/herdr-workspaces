@@ -1,0 +1,80 @@
+// The window chrome's model, its messages and its starting state. Pure: no Herdr, no kit.
+//
+// One program draws the three chrome blocks of the layout: the workspace header (`header: true`), the footer (`footer: true`)
+// and the brand row (neither). What each block reads from Herdr differs, so what the model holds does too.
+import type { HostCommand } from "#ui/switcher/host-commands.ts";
+import { NOT_FOLLOWING, type StoreFollow, type StoreFollowMsg } from "#ui/switcher/store-follow.ts";
+import { UNREAD_THEME, type Theme } from "#ui/switcher/workspace-look.ts";
+import type { OpenWindowCommand } from "#ui/window/command.ts";
+import { railOf, type Rail } from "./rail.ts";
+
+/** Which block of the layout this copy of the chrome draws. */
+export type ChromeVariant = "header" | "footer" | "brand";
+
+/** What the chrome knows: the store the header lists, and what the host holds that the blocks draw from. */
+export type ChromeModel = StoreFollow & {
+  readonly variant: ChromeVariant;
+  readonly theme: Theme;
+  /** `window()?.platform`; null when there is no window. */
+  readonly platform: string | null;
+  /** The width of the sidebar, which says whether it is the rail. */
+  readonly sidebarPx: number | undefined;
+  /** The width the sidebar had before it became the rail, which the shared state keeps; what comes back when it widens. */
+  readonly sidebarWidth: unknown;
+  readonly rail: Rail;
+  /** Whether Herdr has an update staged for restart. */
+  readonly updateReady: boolean;
+  /** The id of the active workspace; null for Default. */
+  readonly activeId: string | null;
+  /** The seq of the last open-in-new-window request this header has seen; null until the first look at the host. */
+  readonly handledSeq: number | null;
+};
+
+/** What happens to the chrome: a reading changed, or a person clicked something. */
+export type ChromeMsg =
+  | StoreFollowMsg
+  | { readonly type: "themeRead"; readonly theme: Theme }
+  | { readonly type: "platformRead"; readonly platform: string | null }
+  | { readonly type: "layoutRead"; readonly sidebarPx: number | undefined; readonly rail: Rail }
+  | { readonly type: "sidebarWidthRead"; readonly width: unknown }
+  | { readonly type: "updateReadyRead"; readonly ready: boolean }
+  | { readonly type: "activeRead"; readonly id: unknown }
+  | { readonly type: "openRequestRead"; readonly request: unknown }
+  | { readonly type: "panelsRead"; readonly value: unknown }
+  | { readonly type: "sidebarToggled" }
+  | { readonly type: "searchOpened" }
+  | { readonly type: "settingsOpened" }
+  | { readonly type: "machineAddOpened" }
+  | { readonly type: "switcherOpened" }
+  | { readonly type: "viewSelected"; readonly child: string }
+  | { readonly type: "nextViewSelected" };
+
+/** What the chrome asks of Herdr. */
+export type ChromeCommand = HostCommand | OpenWindowCommand;
+
+const flag = (props: unknown, name: string): boolean =>
+  typeof props === "object" && props !== null && name in props && Boolean((props as Record<string, unknown>)[name]);
+
+/**
+ * The chrome before any reading: which block it draws comes from the props the host gave it.
+ *
+ * @param {unknown} props - The props of the block in the layout: `{ header: true }`, `{ footer: true }` or neither.
+ * @returns {readonly [ChromeModel, readonly ChromeCommand[]]} The starting model and no commands.
+ */
+export function init(props: unknown): readonly [ChromeModel, readonly ChromeCommand[]] {
+  return [
+    {
+      ...NOT_FOLLOWING,
+      variant: flag(props, "header") ? "header" : flag(props, "footer") ? "footer" : "brand",
+      theme: UNREAD_THEME,
+      platform: null,
+      sidebarPx: undefined,
+      sidebarWidth: undefined,
+      rail: railOf(undefined),
+      updateReady: false,
+      activeId: null,
+      handledSeq: null,
+    },
+    [],
+  ];
+}
