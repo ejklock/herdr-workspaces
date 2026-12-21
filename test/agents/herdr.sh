@@ -947,7 +947,7 @@ echo "agents() rows for the parked terminal $CLAUDE_T: $PARKED_ROW"
 # The sidebar lists the parked agent from the pairs the chat toggle shares and the terminal's status in terminals(): the
 # same function the sidebar runs, on what the window gives a mod now, must list it once, on its chat pane.
 wait_for "the chat toggle to share Claude Code's chat pane" 15 probe_holds "Array.isArray(d.chatPanes) && d.chatPanes.some(p => p[1] === \"$CLAUDE_T\")"
-SIDEBAR_ROWS=$(grep '"what":"state"' "$PROBE_LOG" | tail -1 | node --input-type=module -e '
+SIDEBAR_ROWS=$(grep '"what":"state"' "$PROBE_LOG" | tail -1 | node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module -e '
 import { readFileSync } from "node:fs";
 const { withChatAgents } = await import(process.argv[1]);
 const d = JSON.parse(readFileSync(0, "utf8"));
