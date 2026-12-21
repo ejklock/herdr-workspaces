@@ -2,7 +2,7 @@
 # Runs in the chat's Docker harness (run.sh composer): Claude Code on the fake model server in a Herdr terminal, in a
 # scratch folder that holds two project commands (`hello-there`, and `hello-world` for the arrow to move to) and a file
 # (`notes/plan.md`), with the chat shown beside it and the keyboard driven with xdotool, as a person types. It shows the
-# composer's completion menu on screen and checks four things.
+# composer's completion menu on screen and checks five things.
 #   0. The input card's bottom row shows a prompt line (an arrow, the folder's name, `git:(main)` and, when Claude Code's
 #      answer carries one, the account's email) in the room between the Attach files button and the Send button: the shot
 #      holds ink there that does not fill the room. Its look is read from 00-prompt-line.png.
@@ -12,6 +12,8 @@
 #      Code's transcript then holds the command's record, or the fake model server was sent the command's text.
 #   3. An at sign opens a menu of the folder's files with a row named `notes/plan.md`, and Tab picks it. What is typed
 #      after it goes out with it, so the transcript's user message reads `@notes/plan.md please`.
+#   4. An image on the clipboard, pasted into the input (a paste with no text), is forwarded to Claude Code as Ctrl+V, so its
+#      own prompt shows `[Image #1]`; text typed after it goes out behind it, and the transcript holds it.
 # Shots go to /out/composer/shots, the log to /out/composer/composer-proof.log. The run fails (exit 1) on the first check
 # that does not hold. What no check reads, because the window's accessibility tree names only buttons, is read from the
 # shots: the placeholder (01-placeholder.png), which row is highlighted and the look of the rows.
@@ -241,5 +243,22 @@ xdotool key Return
 wait_for "the transcript to hold the message with the file" 60 user_text_has '"@notes/plan.md please"' || check_fails "no user line reads exactly @notes/plan.md please; user lines: $(user_texts | tail -3)"
 echo "send: the transcript's user message reads @notes/plan.md please"
 shot 08-after-send.png
+
+echo "=== an image pasted into the input reaches Claude Code as its own attachment; what is typed after it goes out behind it"
+command -v xclip > /dev/null || harness_fails "no xclip in the container: Claude Code reads the clipboard's image through it, and the image needs it to put one there"
+wait_for "the card to be idle" 60 card_idle || check_fails "the card did not go back to Send"
+convert -size 40x40 xc:'#3366cc' /tmp/clipboard-image.png
+xclip -selection clipboard -t image/png -i /tmp/clipboard-image.png
+xdotool windowfocus "$WINDOW"
+sleep 1
+xdotool key ctrl+v
+wait_for "Claude Code to show its attachment" 30 screen_has "$TERM_ID" "[Image #1]" || check_fails "pasting an image into the input did not put [Image #1] in Claude Code's prompt; screen: $(hc read "$TERM_ID" 2> /dev/null | tail -8)"
+echo "paste: Claude Code's prompt shows [Image #1]"
+shot 09-image-pasted.png
+xdotool type --delay 80 -- "describe it"
+xdotool key Return
+wait_for "the transcript to hold the text sent after the image" 60 user_text_has "describe it" || check_fails "no user line holds the text sent after the image; user lines: $(user_texts | tail -3)"
+echo "send: the transcript's user message holds the text typed after the pasted image"
+shot 10-after-image-send.png
 echo "composer proof: all checks held"
 exit 0

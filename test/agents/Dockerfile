@@ -18,7 +18,7 @@ RUN sed -i -E "s#http://(archive|security)\.ubuntu\.com/ubuntu/?#https://snapsho
  && apt-get -o Acquire::https::snapshot.ubuntu.com::Verify-Peer=false update \
  && apt-get -o Acquire::https::snapshot.ubuntu.com::Verify-Peer=false install -y --no-install-recommends ca-certificates \
  && apt-get update && apt-get install -y --no-install-recommends \
-    curl tar xz-utils xvfb xdotool x11-apps imagemagick procps \
+    curl tar xz-utils xvfb xdotool xclip x11-apps imagemagick procps \
     libvulkan1 mesa-vulkan-drivers libxkbcommon0 libxkbcommon-x11-0 libxcb1 \
     libxcb-xkb1 libx11-6 libx11-xcb1 libwayland-client0 fonts-dejavu-core fonts-noto-core \
     dbus-x11 at-spi2-core python3 python3-dbus git \

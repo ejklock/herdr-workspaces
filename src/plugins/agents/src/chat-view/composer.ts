@@ -141,7 +141,8 @@ const LOCATION_UNKNOWN = "it is not known whether the terminal runs on this comp
  * send found the draft there, undefined when it was the card's own draft. `turnRunning` is true from the moment the agent
  * was seen working (or a message was queued behind its turn) until the turn ends. `heldBack` is true from the moment a
  * queued message's send found text in the prompt until one goes out or fails, and `triedAt` is when a queued message
- * was last sent, to space the retries.
+ * was last sent, to space the retries. `pasted` is true from the moment a paste with no text was forwarded to the
+ * terminal until a message went out: what the agent put in its prompt for it (an image's token) goes before the draft.
  */
 type Entry = {
   draft: string;
@@ -156,6 +157,7 @@ type Entry = {
   turnRunning: boolean;
   heldBack: boolean;
   triedAt: number;
+  pasted: boolean;
 };
 
 /** What the card reads for a terminal nothing was typed, attached or switched for; it is only read, never changed. */
@@ -172,6 +174,7 @@ const UNTOUCHED: Readonly<Entry> = {
   turnRunning: false,
   heldBack: false,
   triedAt: 0,
+  pasted: false,
 };
 
 /** How a press treats text a person left in the terminal's prompt: look for it first, or send over it. */
@@ -197,6 +200,8 @@ const CUT_LINE = ["ctrl+e", "ctrl+u"];
 export const PROMPT_POLL_READS = 10;
 export const PROMPT_POLL_MS = 100;
 const PASTE_BACK = ["ctrl+y"];
+/** The key that makes the agent paste what the clipboard holds, an image included. */
+const PASTE_CLIPBOARD = ["ctrl+v"];
 const CANNOT_APPEND =
   "The terminal's prompt now holds text that a message added to it would change. Send or clear it there.";
 const NOT_RESTORED =
@@ -740,8 +745,34 @@ export class Composer {
     await this.inFlightWith(terminal, entry, () =>
       card.button === "stop"
         ? this.stopTurn(terminal)
-        : this.sendDraft(terminal, entry, card.shell ? shellPrefix : undefined, shown, policy),
+        : this.sendDraft(
+            terminal,
+            entry,
+            card.shell ? shellPrefix : undefined,
+            shown,
+            entry.pasted ? "send-over" : policy,
+          ),
     );
+  }
+
+  /**
+   * Forwards a paste that held no text (an image, a screenshot, a copied file) to the terminal as Ctrl+V, so the agent
+   * attaches what the clipboard holds itself; on a terminal of another machine the agent reads that machine's clipboard.
+   * The draft stays the field's text. What the agent put in its prompt (the image's token) stays before the draft, which
+   * the next send of the card puts after it, as `sendAnyway` does. Does nothing when no terminal is shown or a press of
+   * the card is in flight, whose keys a Ctrl+V would cut into. A key that fails is recorded on the card with the draft kept.
+   *
+   * @param {string | undefined} terminal - The terminal's address; undefined when no terminal is shown.
+   * @returns {Promise<void>} Settles when the key was sent; never rejects.
+   */
+  async pasteWithoutText(terminal: string | undefined): Promise<void> {
+    if (terminal === undefined || this.inFlight.has(terminal)) return;
+    const entry = this.entry(terminal);
+    await this.inFlightWith(terminal, entry, async () => {
+      const failure = await this.run(["keys", terminal, ...PASTE_CLIPBOARD]);
+      if (failure === undefined) entry.pasted = true;
+      return failure;
+    });
   }
 
   /**
@@ -960,6 +991,7 @@ export class Composer {
     if (outcome.kind === "failed") return outcome.reason;
     if (outcome.kind === "sent") {
       if (entry.draft === draft) entry.draft = "";
+      entry.pasted = false;
       entry.chips = entry.chips.filter((chip) => !outgoing.files.includes(chip));
       entry.shell = entry.draft.startsWith(SHELL_MARK);
     }

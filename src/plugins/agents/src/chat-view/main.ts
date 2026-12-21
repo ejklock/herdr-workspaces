@@ -614,7 +614,16 @@ export default class ChatView extends View {
     field.on("submit", (event, cx) => {
       if (!event.shift) this.pressMenuKey("enter", cx, false);
     });
+    field.on("paste_other", (_event, cx) => this.pasteWithoutText(cx));
     return field;
+  }
+
+  /** Forwards a paste that held no text (an image, say) to the shown terminal as Ctrl+V, so the agent attaches it itself. */
+  private pasteWithoutText(cx: Context): void {
+    const state = this.session?.state();
+    if (state?.kind !== "conversation") return;
+    void this.composer?.pasteWithoutText(this.targetTerminal());
+    cx.notify();
   }
 
   /**

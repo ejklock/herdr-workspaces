@@ -1260,6 +1260,13 @@ class ModelTerminal {
     if (key === "ctrl+e") this.col = this.lines[this.row]?.length ?? 0;
     if (key === "ctrl+u") this.deleteToLineStart();
     if (key === "ctrl+y") this.insert(this.kill);
+    if (key === "ctrl+v") this.pasteImage();
+  }
+
+  /** Claude Code attaches the clipboard's image and puts its token at the caret, which holds the prompt like typed text does. */
+  private pasteImage(): void {
+    this.insert("[Image #1] ");
+    this.held = true;
   }
 
   private run(when: "before" | "after"): void {
@@ -3269,5 +3276,122 @@ describe("the field's placeholder", () => {
       fieldPlaceholder({ switchable: false, mode: "queue" }, "Claude Code", "⌘"),
       "Ask anything. @ files, / commands",
     );
+  });
+});
+
+describe("a paste with no text in the field", () => {
+  const CTRL_V = ["keys", "t1", "ctrl+v"];
+
+  it("sends Ctrl+V to the terminal, once, when the draft is empty", async () => {
+    const { composer, calls } = setup();
+    await composer.pasteWithoutText("t1");
+    assert.deepEqual(calls, [CTRL_V]);
+    assert.equal(composer.draft("t1"), "");
+    assert.equal(composer.card("t1", "idle").error, undefined);
+  });
+
+  it("sends Ctrl+V and keeps the draft as the field's text, when the draft is held", async () => {
+    const { composer, calls } = setup();
+    composer.edit("t1", "hi");
+    await composer.pasteWithoutText("t1");
+    assert.deepEqual(calls, [CTRL_V]);
+    assert.equal(composer.draft("t1"), "hi");
+  });
+
+  it("sends the draft after the image Claude Code attached, in the same submitted message", async () => {
+    const made = withModel();
+    made.composer.edit("t1", "describe it");
+    await made.composer.pasteWithoutText("t1");
+    assert.equal(made.terminal.buffer(), "[Image #1] ");
+    await made.composer.press("t1", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.terminal.submitted, ["[Image #1] \ndescribe it"]);
+    assert.equal(made.composer.draft("t1"), "");
+    assert.equal(heldCard(made.composer), undefined);
+    assert.equal(made.composer.card("t1", "idle").error, undefined);
+  });
+
+  it("sends the image alone after the text the person typed in the terminal, and the draft after both", async () => {
+    const made = withModel({ draft: "see" });
+    made.composer.edit("t1", "this");
+    await made.composer.pasteWithoutText("t1");
+    await made.composer.press("t1", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.terminal.submitted, ["see[Image #1] \nthis"]);
+  });
+
+  it("sends the draft alone when the person cleared the terminal's prompt after the paste", async () => {
+    const made = withModel();
+    made.composer.edit("t1", "hello");
+    await made.composer.pasteWithoutText("t1");
+    made.terminal.clear();
+    await made.composer.press("t1", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.terminal.submitted, ["hello"]);
+  });
+
+  it("holds a draft sent without a paste before it when the terminal's prompt holds text, as before", async () => {
+    const made = withModel({ draft: "[Image #1] " });
+    made.composer.edit("t1", "hello");
+    await made.composer.press("t1", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.terminal.submitted, []);
+    assert.equal(heldCard(made.composer)?.action, "Send anyway");
+  });
+
+  it("sends nothing when a text paste only changed the draft", async () => {
+    const { composer, calls } = setup();
+    composer.edit("t1", "pasted words");
+    assert.deepEqual(calls, []);
+    assert.equal(composer.draft("t1"), "pasted words");
+  });
+
+  it("sends nothing when no terminal is shown", async () => {
+    const { composer, calls } = setup();
+    await composer.pasteWithoutText(undefined);
+    assert.deepEqual(calls, []);
+  });
+
+  it("sends nothing while a send of the same terminal is in flight", async () => {
+    const { composer, calls, answer } = setup();
+    const waiting = held();
+    answer.next = waiting.answer;
+    composer.edit("t1", "hi");
+    const pressed = composer.press("t1", "idle", BANG, view(EARLIER));
+    await settle();
+    await composer.pasteWithoutText("t1");
+    assert.deepEqual(calls, [["send", "t1", "--", "hi"]]);
+    waiting.release();
+    await pressed;
+  });
+
+  it("keeps the draft and says why on the card when hc fails, and the draft goes out as it was", async () => {
+    const { composer, calls, answer } = setup();
+    composer.edit("t1", "hi");
+    answer.next = { code: 1, stdout: "", stderr: "terminal gone" };
+    await composer.pasteWithoutText("t1");
+    assert.equal(composer.draft("t1"), "hi");
+    assert.equal(composer.card("t1", "idle").error, "terminal gone");
+    answer.next = OK;
+    await composer.press("t1", "idle", BANG, view(EARLIER));
+    assert.deepEqual(calls.at(-1), ["send", "t1", "--", "hi"]);
+  });
+
+  it("keeps the draft and rejects nothing when hc cannot run", async () => {
+    const { composer, answer } = setup();
+    composer.edit("t1", "hi");
+    answer.next = new Error("hc not found");
+    await composer.pasteWithoutText("t1");
+    assert.equal(composer.draft("t1"), "hi");
+    assert.equal(composer.card("t1", "idle").error, "hc not found");
+  });
+
+  it("does not send the draft over the prompt after a paste that failed", async () => {
+    const made = withModel({ draft: "typed" });
+    made.composer.edit("t1", "hi");
+    const run = made.answer.next;
+    made.answer.next = async (args) =>
+      args[0] === "keys" ? { code: 1, stdout: "", stderr: "gone" } : (run as (a: string[]) => Promise<HcAnswer>)(args);
+    await made.composer.pasteWithoutText("t1");
+    made.answer.next = run;
+    await made.composer.press("t1", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.terminal.submitted, []);
+    assert.equal(heldCard(made.composer)?.action, "Send anyway");
   });
 });
