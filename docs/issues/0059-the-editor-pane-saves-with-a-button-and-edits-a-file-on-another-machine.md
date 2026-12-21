@@ -30,6 +30,7 @@ The editor pane gets a Save button while a file has unsaved changes, and a file 
 - 2026-12-21 (session, cheap) the button labels follow the pane's English labels: "Save" and "Edit".
 - 2026-12-21 (session, cheap) the slices run after issue 0055's test stand-in slice (S2c), which edits the same test folder `src/plugins/editor/tests/ui/editor-pane/`.
 - 2026-12-21 (owner) the playback is confirmed: the three slices and their order as planned; not taken: another order, another scope.
+- 2026-12-21 (session, cheap, from the review of 30e0201) the remote write's follow-ups join S3, which touches the same area: a `cksum` that fails (an unreadable file, a folder at the path) answers a failure, not a conflict; `chmod` moves before the compare so only `mv` follows it; the temporary file is also removed on HUP, INT and TERM; the portability comment names the macOS versions (`readlink -f` from 12.3, `base64 -d` from 13); the duplicated test title and the formatter test that cannot fail are fixed. Whether the argument list reaches the remote machine intact (a file over about 96 KiB on an SSH machine) is proved in S3 against a real machine, with the owner's leave.
 
 ### Acceptance
 
@@ -42,4 +43,4 @@ The editor pane gets a Save button while a file has unsaved changes, and a file 
 
 - S1: the Save button shown while the text is unsaved, pressing it asks the same save as `cmd-s` | files: src/plugins/editor/src/ui/editor-pane/view/header.ts, src/plugins/editor/src/ui/editor-pane/update.ts, src/plugins/editor/src/ui/editor-pane/model.ts, src/plugins/editor/tests/ui/editor-pane/** | after: issue 0055 S2c
 - S2: the remote write: a document opened from another machine saves there through `exec` with `on`, compare-and-swap on the opened text, atomic replace | files: src/plugins/editor/src/editor/document.ts, src/plugins/editor/src/adapters/local-files.ts, src/plugins/editor/tests/editor/** | after: none
-- S3: the Edit button on a remote read-only file reopens the field editable and lets Save use the remote write | files: src/plugins/editor/src/ui/editor-pane/**, src/plugins/editor/tests/ui/editor-pane/** | after: S1, S2
+- S3: the Edit button on a remote read-only file reopens the field editable and lets Save use the remote write; with the remote write's follow-ups from the review of 30e0201 (see Decision) | files: src/plugins/editor/src/ui/editor-pane/**, src/plugins/editor/tests/ui/editor-pane/**, src/plugins/editor/src/editor/remote-write.ts, src/plugins/editor/tests/editor/{remote-write,document}.test.ts | after: S1, S2
