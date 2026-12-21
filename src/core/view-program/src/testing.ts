@@ -9,9 +9,13 @@ import "#view-program/testing/register-kit.ts";
 export { driveUpdate, type UpdateRun } from "#view-program/testing/update-driver.ts";
 export { elementTree, findNode, type ElementNode, type RecordedCall } from "#view-program/testing/element-tree.ts";
 export {
+  forgetScrollHandles,
   inputStateOf,
+  scrollHandles,
   type FieldEvent,
   type InputState,
+  type RecordedScroll,
+  type RecordedScrollHandle,
   type SelectedRange,
 } from "#view-program/testing/base-standin.ts";
 export {

@@ -7,13 +7,14 @@
 // | a message               | mounted                | the next file's diff fails                            | the message shows and the first file's rows are gone      |
 // | stepping                | mounted                | next, next, previous, previous                        | the position stays within the stops; the list scrolls to each stop centred |
 // | expanding               | mounted                | a hidden-lines row, then a key that is none           | the rows unfold; the other key changes nothing            |
+// | the colours             | mounted                | a TypeScript file with a keyword and a number, under two themes | each in the colour its theme gives it; the rest in the text colour |
 // | the wrap toggle         | mounted                | the wrap button twice                                 | the shared key is written; the wrapped list, then the virtual list, then the wrapped list |
 // | open in editor          | mounted                | a claimed file, an unclaimed one, no pane, a failure  | focus, split, new tab, and the notice on a failure        |
 // | a file at a line        | mounted                | a place target                                        | the file is drawn whole and the list scrolls to the line, once |
 // | the folder watch        | mounted                | a working-tree file, a wake, a file on a machine      | a wake loads again; a remote file reloads every 10 s instead |
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { elementTree, type ScriptedHost } from "./loop.ts";
+import { elementTree, forgetScrollHandles, scrollHandles, type ScriptedHost } from "./loop.ts";
 import {
   CLAIMS_KEY,
   WRAP_KEY,
@@ -22,11 +23,11 @@ import {
   callArgs,
   click,
   clickItem,
+  colourOf,
   diffTarget,
   diffText,
   drawn,
   fake,
-  kit,
   later,
   mountPane,
   ok,
@@ -40,7 +41,7 @@ const TWO_CHANGES = diffText({ 5: "five", 25: "twenty five" });
 
 beforeEach(() => {
   fake.resetWorld();
-  kit.scrollHandles.length = 0;
+  forgetScrollHandles();
 });
 
 /** Draws the pane again, as the host does after a shared value changes, and lets the loads that start finish. */
@@ -80,7 +81,7 @@ function hiddenKey(host: ScriptedHost): string {
 }
 
 const diffCalls = () => fake.execCalls.filter((call) => call.args.includes("diff")).length;
-const scrolls = () => kit.scrollHandles.flatMap((handle) => handle.scrolls);
+const scrolls = () => scrollHandles().flatMap((handle) => handle.scrolls);
 
 describe("showing a target", () => {
   it("starts again from two folded changes and no notice when another file is shown", async () => {
@@ -196,6 +197,35 @@ describe("stepping through the changes", () => {
   });
 });
 
+describe("the syntax colours", () => {
+  it("draws a keyword in the colour the theme gives keywords, a number in the number colour and the rest in the text colour", async () => {
+    const theme = fake.world.theme;
+    fake.world.theme = { ...theme, ansi5: "#aa44ff", ansi1: "#ff3333", foreground: "#eeeeee" };
+    try {
+      answerGit({ "k.ts": ok(diffText({ 3: "const probe = 1;" })) });
+      showTarget(diffTarget("k.ts", 1));
+      const host = await mountPane();
+      assert.equal(colourOf(host, "const"), "#aa44ff");
+      assert.equal(colourOf(host, "1"), "#ff3333");
+      assert.equal(colourOf(host, ";"), "#eeeeee");
+    } finally {
+      fake.world.theme = theme;
+    }
+  });
+
+  it("draws the same keyword in another colour when the theme gives keywords another", async () => {
+    const theme = fake.world.theme;
+    fake.world.theme = { ...theme, ansi5: "#11bb88" };
+    try {
+      answerGit({ "k.ts": ok(diffText({ 3: "const probe = 1;" })) });
+      showTarget(diffTarget("k.ts", 1));
+      assert.equal(colourOf(await mountPane(), "const"), "#11bb88");
+    } finally {
+      fake.world.theme = theme;
+    }
+  });
+});
+
 describe("the wrap toggle", () => {
   it("draws the wrapped list by default and the virtual list, at 20 pixels a row, after the toggle writes the shared key", async () => {
     answerGit({ "a.ts": ok(TWO_CHANGES) });
@@ -302,12 +332,12 @@ describe("two panes", () => {
     const second = await mountPane();
     await click(second, "diff-next");
     assert.deepEqual(
-      kit.scrollHandles.map((handle) => handle.scrolls.length),
+      scrollHandles().map((handle) => handle.scrolls.length),
       [0, 1],
     );
     await click(first, "diff-next");
     assert.deepEqual(
-      kit.scrollHandles.map((handle) => handle.scrolls.length),
+      scrollHandles().map((handle) => handle.scrolls.length),
       [1, 1],
     );
   });

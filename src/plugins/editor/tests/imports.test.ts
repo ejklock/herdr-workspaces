@@ -27,7 +27,6 @@ const PROGRAM_FOLDER = "ui";
 const VIEW_FILES = new Set([
   "editor/main.ts", // the editor pane's screen
   "files/main.ts", // the file tree pane's screen
-  "changes/pane.ts", // the diff pane's screen
   "list/main.ts", // the changes list pane's screen
   "list/dialogs.ts", // the list's overlay dialogs
   "search/main.ts", // the search view's screen
@@ -322,11 +321,11 @@ describe("import rules the cruiser does not report", () => {
       violations("vendor/highlight.d.ts", 'import type { Highlighter } from "../changes/syntax.ts";'),
       [],
     );
-    assert.deepEqual(violations("vendor/z.d.ts", 'import type { A } from "../changes/pane.ts";'), [
-      'vendor/z.d.ts: "../changes/pane.ts" is outside the vendor code',
+    assert.deepEqual(violations("vendor/z.d.ts", 'import type { A } from "../changes/rows.ts";'), [
+      'vendor/z.d.ts: "../changes/rows.ts" is outside the vendor code',
     ]);
-    assert.deepEqual(violations("vendor/highlight.d.ts", 'import type { A } from "../changes/pane.ts";'), [
-      'vendor/highlight.d.ts: "../changes/pane.ts" is outside the vendor code',
+    assert.deepEqual(violations("vendor/highlight.d.ts", 'import type { A } from "../changes/rows.ts";'), [
+      'vendor/highlight.d.ts: "../changes/rows.ts" is outside the vendor code',
     ]);
   });
 

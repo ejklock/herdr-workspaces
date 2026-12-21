@@ -1,18 +1,21 @@
 // Test design: the diff pane's program mounted on the loop's scripted host, with fakes for what Herdr holds, for git and for the
-// folder watch, driven through the pane's index. The kit is the stand-in of `kit.ts`; the scroll handle is the real one the pane
-// makes through `view/handles.ts`.
+// folder watch, driven through the pane's index. The kit is the loop's stand-in, whose scroll handle records each scroll the pane asks of
+// it through `view/handles.ts`.
 //
 // | Case              | Scenario                                                       | Asserts                                                              |
 // | the list          | a file drawn with wrapping off, the wrap button, wrapping on   | the virtual list at 20 px, then the wrapped list                      |
-// | the cursor        | next change                                                    | the scroll handle is asked for the stop's row, centred                |
+// | the colours       | a text coloured once, the file read again; a text not seen     | the second read draws its colours at once and runs no pass; a new text runs one |
+// | the cursor        | next change                                                   | the scroll handle is asked for the stop's row, centred                |
 // | the watch         | a working-tree file, a commit, a file on a machine, a lost watch | the subscriptions wanted for each                                    |
 // | the wake          | the folder watch wakes                                         | the file is read once more and watched again                          |
 // | closing           | a view closed with a watch, a tick and a load running           | the watch is released, the tick stops, a late answer reaches nothing  |
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mountOnScriptedHost, type ScriptedHost } from "./loop.ts";
+import { forgetScrollHandles, mountOnScriptedHost, scrollHandles, type ScriptedHost } from "./loop.ts";
+import hljs from "@highlightjs/cdn-assets/es/highlight.js";
 import type { ViewTarget } from "#changes/rows.ts";
-import { answerGit, click, diffTarget, diffText, fake, kit, later, ok, rowList } from "./rig.ts";
+import { syntaxLines } from "#changes/syntax.ts";
+import { answerGit, click, colourOf, diffTarget, diffText, fake, later, ok, rowList } from "./rig.ts";
 
 import { init } from "#ui/diff-pane/model.ts";
 
@@ -52,7 +55,10 @@ const TWO_CHANGES = diffText({ 5: "five", 25: "twenty five" });
 /** What the pane's reads give, and what the host did, for one mounted pane. */
 type Scene = { target: Target | undefined; wrap: boolean; shares: { key: string; value: unknown }[] };
 
-function mount(scene: Scene): ScriptedHost {
+/** The colour pass of a test that cares for no colour: each line is one plain span. */
+const plainLines: World["highlight"] = (text) => text.split("\n").map((line) => [{ text: line }]);
+
+function mount(scene: Scene, highlight: World["highlight"] = plainLines): ScriptedHost {
   const { program, adapters } = diffPane({
     readTarget: () => scene.target,
     readWrap: () => scene.wrap,
@@ -64,7 +70,7 @@ function mount(scene: Scene): ScriptedHost {
     },
     exec: (command, args, options) => fake.exec(command, args, options),
     readTextFile: (path, options) => fake.readTextFile(path, options),
-    highlight: (text) => text.split("\n").map((line) => [{ text: line }]),
+    highlight,
     readPlacement: () => ({ panes: [], claims: {}, focused: undefined }),
     run: () => {},
     setShared: (key, value) => {
@@ -87,7 +93,7 @@ async function started(host: ScriptedHost): Promise<ScriptedHost> {
 
 beforeEach(() => {
   fake.resetWorld();
-  kit.scrollHandles.length = 0;
+  forgetScrollHandles();
   answerGit({ "a.ts": ok(TWO_CHANGES) });
 });
 
@@ -119,11 +125,11 @@ describe("the rows' list", () => {
     const host = await started(mount(scene(diffTarget("a.ts"))));
     await click(host, "diff-next");
     assert.deepEqual(
-      kit.scrollHandles.map((handle) => handle.scrolls),
+      scrollHandles().map((handle) => handle.scrolls),
       [[{ index: 4, align: "center" }]],
     );
     await click(host, "diff-next");
-    assert.deepEqual(kit.scrollHandles[0]?.scrolls.at(-1), { index: 12, align: "center" });
+    assert.deepEqual(scrollHandles()[0]?.scrolls.at(-1), { index: 12, align: "center" });
   });
 
   it("draws the rows of a load only after the load answers, and the message before", async () => {
@@ -173,6 +179,47 @@ describe("what the pane keeps watching", () => {
   it("stops watching a folder whose watch failed, until another file is shown", () => {
     assert.deepEqual(keys(diffTarget("a.ts"), "/w"), readings());
     assert.deepEqual(keys(diffTarget("a.ts"), "/elsewhere"), [...readings(), "source:watch:/w"]);
+  });
+});
+
+describe("the syntax colours", () => {
+  it("draws the colours of a text coloured before with its rows, and runs no second colour pass for it", async () => {
+    const theme = fake.world.theme;
+    fake.world.theme = { ...theme, ansi5: "#aa44ff" };
+    try {
+      answerGit({ "a.ts": ok(diffText({ 3: "const cachedProbe = 2;" })) });
+      const passes: string[] = [];
+      const host = await started(
+        mount(scene(diffTarget("a.ts")), (text, path) => {
+          passes.push(path);
+          return syntaxLines(hljs, text, path);
+        }),
+      );
+      assert.equal(passes.length, 2, "the first load colours the old text and the new one");
+      assert.equal(colourOf(host, "const"), "#aa44ff");
+
+      fake.watches[0]?.wake(["/w/a.ts"]);
+      await host.idle();
+
+      assert.equal(diffCalls(), 2, "the file was read again");
+      assert.equal(passes.length, 2, "its colours came from the cache");
+      assert.equal(colourOf(host, "const"), "#aa44ff");
+    } finally {
+      fake.world.theme = theme;
+    }
+  });
+
+  it("runs a colour pass for a text it has not coloured before", async () => {
+    answerGit({ "a.ts": ok(diffText({ 3: "let freshProbe = 3;" })) });
+    const passes: string[] = [];
+    await started(
+      mount(scene(diffTarget("a.ts")), (text, path) => {
+        passes.push(text);
+        return syntaxLines(hljs, text, path);
+      }),
+    );
+    assert.equal(passes.length, 2);
+    assert.ok(passes.some((text) => text.includes("freshProbe")));
   });
 });
 

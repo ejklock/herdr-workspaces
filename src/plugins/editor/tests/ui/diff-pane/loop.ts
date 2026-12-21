@@ -26,6 +26,9 @@ export type Host = {
 /** The type of a mounted view, under the name the loop's own entry gives it. */
 export type ScriptedHost = Host;
 
+/** The scrolls a view asked of one scroll handle the stand-in made, in order. */
+export type RecordedScrollHandle = { readonly scrolls: readonly { readonly index: number; readonly align: string }[] };
+
 type Update<Model, Msg, Command> = (model: Model, msg: Msg) => readonly [Model, readonly Command[]];
 
 type Testing = {
@@ -38,8 +41,16 @@ type Testing = {
   ) => { model: Model; models: readonly Model[]; commands: readonly Command[] };
   elementTree: (drawn: unknown) => ElementNode | string;
   findNode: (tree: ElementNode | string, accepts: (node: ElementNode) => boolean) => ElementNode | undefined;
+  scrollHandles: () => readonly RecordedScrollHandle[];
+  forgetScrollHandles: () => void;
 };
 
-export const { ScriptedHost, mountOnScriptedHost, driveUpdate, elementTree, findNode } = (await import(
-  TESTING
-)) as Testing;
+export const {
+  ScriptedHost,
+  mountOnScriptedHost,
+  driveUpdate,
+  elementTree,
+  findNode,
+  scrollHandles,
+  forgetScrollHandles,
+} = (await import(TESTING)) as Testing;

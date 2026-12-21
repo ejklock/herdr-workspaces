@@ -5,7 +5,6 @@ import hljs from "@highlightjs/cdn-assets/es/highlight.js";
 import {
   cachedSyntaxLines,
   syntaxLines,
-  syntaxPalette,
   sideTexts,
   type Highlighter,
   type SyntaxSpan,
@@ -134,58 +133,6 @@ describe("syntaxLines", () => {
   it("finds the language by a case-insensitive extension", () => {
     const [line] = lines("let a = 1;", "A.TS");
     assert.equal(colorOf(line ?? [], "let"), "keyword");
-  });
-});
-
-describe("syntaxPalette", () => {
-  const theme = {
-    ansi1: "#010101",
-    ansi2: "#020202",
-    ansi3: "#030303",
-    ansi4: "#040404",
-    ansi5: "#050505",
-    ansi6: "#060606",
-    dim: "#0d0d0d",
-    muted: "#0e0e0e",
-    foreground: "#0f0f0f",
-  };
-
-  it("palette maps each name to the same theme key as the editor", () => {
-    assert.deepEqual(syntaxPalette(theme), {
-      keyword: "#050505",
-      string: "#020202",
-      comment: "#0d0d0d",
-      function: "#040404",
-      type: "#030303",
-      number: "#010101",
-      constant: "#060606",
-      variable: "#0f0f0f",
-      operator: "#060606",
-      punctuation: "#0e0e0e",
-      boolean: "#030303",
-      "string.escape": "#060606",
-    });
-  });
-
-  it("palette leaves out a name whose theme key is missing", () => {
-    const { ansi5: _gone, ...rest } = theme;
-    const palette = syntaxPalette(rest);
-    assert.equal("keyword" in palette, false);
-    assert.equal(palette.string, "#020202");
-  });
-
-  it("palette leaves out a name whose theme value is not hex", () => {
-    const palette = syntaxPalette({ ...theme, ansi5: "magenta", ansi2: "#12" });
-    assert.equal("keyword" in palette, false);
-    assert.equal("string" in palette, false);
-    assert.equal(palette.number, "#010101");
-  });
-
-  it("palette accepts short hex values", () => {
-    const palette = syntaxPalette({ ansi5: "#abc", ansi2: "#abcd", ansi1: "#abcde" });
-    assert.equal(palette.keyword, "#abc");
-    assert.equal(palette.string, "#abcd");
-    assert.equal("number" in palette, false);
   });
 });
 

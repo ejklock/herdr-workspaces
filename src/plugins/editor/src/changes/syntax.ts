@@ -1,4 +1,3 @@
-import type { Color } from "@herdr-ade/look";
 import type { Row } from "./diff.ts";
 
 export type SyntaxName =
@@ -154,35 +153,6 @@ export function syntaxLines(hljs: Highlighter, text: string, path: string): Synt
 /** The lines `syntaxLines` stored for this text and file extension, or nothing when it has not highlighted them; never highlights, and leaves the entry's age alone. */
 export function cachedSyntaxLines(text: string, path: string): SyntaxSpan[][] | undefined {
   return cache.get(keyOf(extensionOf(path), text))?.lines;
-}
-
-// The editor draws the same names in the same colors (src/editor/language.ts); a mod cannot import another
-// mod's folder, so the table is repeated here and the two stay in step by hand.
-const PALETTE_KEYS: Record<SyntaxName, string> = {
-  keyword: "ansi5",
-  string: "ansi2",
-  comment: "dim",
-  function: "ansi4",
-  type: "ansi3",
-  number: "ansi1",
-  constant: "ansi6",
-  variable: "foreground",
-  operator: "ansi6",
-  punctuation: "muted",
-  boolean: "ansi3",
-  "string.escape": "ansi6",
-};
-
-const HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-
-/** The color of each syntax name from the theme; a name whose theme value is missing or not hex is left out. */
-export function syntaxPalette(theme: Record<string, string>): Partial<Record<SyntaxName, Color>> {
-  const palette: Partial<Record<SyntaxName, Color>> = {};
-  for (const [name, key] of Object.entries(PALETTE_KEYS) as [SyntaxName, string][]) {
-    const value = theme[key];
-    if (value !== undefined && HEX.test(value)) palette[name] = value as Color;
-  }
-  return palette;
 }
 
 /** The old and the new file rebuilt from the rows' cells, each placed by its line number; a side with no cells is empty. */

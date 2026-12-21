@@ -1,23 +1,18 @@
-// What the diff pane's tests share: the pane's entry mounted on the loop's scripted host over the fake Herdr and the kit stand-in,
-// the git answers a test scripts, and the reading of the drawn tree.
+// What the diff pane's tests share: the pane's entry mounted on the loop's scripted host over the fake Herdr and the loop's kit
+// stand-in, the git answers a test scripts, and the reading of the drawn tree.
 import { registerHooks } from "node:module";
-import { ScriptedHost, findNode, type ElementNode } from "./loop.ts";
+import { ScriptedHost, elementTree, findNode, type ElementNode } from "./loop.ts";
 import type { ViewTarget } from "#changes/rows.ts";
 
-const STANDINS: Record<string, string> = {
-  herdr: new URL("./herdr-fake.ts", import.meta.url).href,
-  "gpui-base": new URL("./kit.ts", import.meta.url).href,
-};
+// The loop's testing entry, imported above, answers the kit's modules with its stand-in; Herdr's module is the fake.
+const HERDR_FAKE = new URL("./herdr-fake.ts", import.meta.url).href;
 
 registerHooks({
-  resolve: (specifier, context, nextResolve) => {
-    const standin = STANDINS[specifier];
-    return standin === undefined ? nextResolve(specifier, context) : { url: standin, shortCircuit: true };
-  },
+  resolve: (specifier, context, nextResolve) =>
+    specifier === "herdr" ? { url: HERDR_FAKE, shortCircuit: true } : nextResolve(specifier, context),
 });
 
 export const fake = await import("./herdr-fake.ts");
-export const kit = await import("./kit.ts");
 const { TARGETS_KEY, WRAP_KEY } = await import("#changes/rows.ts");
 export { TARGETS_KEY, WRAP_KEY };
 
@@ -160,6 +155,31 @@ export async function resizeBody(host: ScriptedHost, height: number): Promise<vo
 /** The list the pane draws its rows in: the virtual list, or the wrapped list. */
 export function rowList(host: ScriptedHost): ElementNode | undefined {
   return findNode(drawn(host), (node) => node.tag === "v_virtual_list" || node.tag === "list");
+}
+
+/** Every row the list draws, built, in order: all the rows of the wrapped list, and the whole range of the virtual list. */
+export function builtRows(host: ScriptedHost): ElementNode[] {
+  const list = rowList(host);
+  if (!list?.args) throw new Error("the pane draws no rows");
+  const count = list.args[1] as number;
+  if (list.tag === "list") {
+    const build = list.args[3] as (index: number) => unknown;
+    return Array.from({ length: count }, (_, i) => elementTree(build(i)) as ElementNode);
+  }
+  const build = list.args[4] as (range: { start: number; end: number }) => unknown[];
+  return build({ start: 0, end: count }).map((row) => elementTree(row) as ElementNode);
+}
+
+/** The colour of the first piece of text in the rows that reads exactly `text`; undefined when no row draws it. */
+export function colourOf(host: ScriptedHost, text: string): unknown {
+  for (const row of builtRows(host)) {
+    const piece = findNode(
+      row,
+      (node) => node.children.length === 1 && node.children[0] === text && callArgs(node, "text_color") !== undefined,
+    );
+    if (piece) return callArgs(piece, "text_color")?.[0];
+  }
+  return undefined;
 }
 
 /** The header's position text: `3 changes`, `1/3`. */

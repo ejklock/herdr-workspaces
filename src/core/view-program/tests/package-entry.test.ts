@@ -9,8 +9,9 @@ describe("the view program package entry", () => {
     assert.equal(byPackageName, byOwnAlias);
   });
 
-  it("gives a mod `mount` and the helper that builds a reading", () => {
+  it("gives a mod `mount`, the per-copy mount and the helper that builds a reading", () => {
     assert.equal(typeof byPackageName.mount, "function");
+    assert.equal(typeof byPackageName.mountEachCopy, "function");
     assert.equal(typeof byPackageName.reading, "function");
     assert.ok(byPackageName.RENOTIFY_MS > 0);
   });
@@ -37,5 +38,6 @@ describe("the view program package entry", () => {
     assert.equal(typeof testing.mountOnScriptedHost, "function");
     assert.equal(typeof testing.driveUpdate, "function");
     assert.equal(typeof testing.elementTree, "function");
+    assert.equal(typeof testing.scrollHandles, "function");
   });
 });

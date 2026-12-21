@@ -2,6 +2,7 @@
 // program meets Herdr: its readings read Herdr's shared values and props, and its commands run through the host interpreter.
 import hljs from "@highlightjs/cdn-assets/es/highlight.js";
 import { LogWriter } from "@herdr-ade/kernel";
+import { mountEachCopy } from "@herdr-ade/view-program";
 import { hostExec, hostReadTextFile, runHost } from "#adapters/host.ts";
 import { wrapsLines, type EditorClaims } from "#changes/nav.ts";
 import {
@@ -15,7 +16,7 @@ import {
 import { syntaxLines } from "#changes/syntax.ts";
 import { commandFailed, diffPane } from "#ui/diff-pane/index.ts";
 import { makeDiffHandles } from "#ui/diff-pane/view/handles.ts";
-import { mountEachCopy } from "#ui/diff-pane/view/mount.ts";
+import { HostView } from "#ui/diff-pane/view/host-view.ts";
 
 /** The shared key under which the editor records which of its panes shows which file. */
 const EDITOR_CLAIMS_KEY = "editor.claims";
@@ -30,7 +31,7 @@ const log = new LogWriter(
   "editor.log",
 );
 
-export default mountEachCopy(() => {
+export default mountEachCopy(HostView, () => {
   const { program, adapters } = diffPane({
     readTarget: () =>
       targetToShow(

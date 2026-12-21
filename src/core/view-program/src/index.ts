@@ -1,4 +1,4 @@
-export { mount, type MountedView } from "#view-program/mount.ts";
+export { mount, mountEachCopy, type MountedView, type Started } from "#view-program/mount.ts";
 export { reading } from "#view-program/reading.ts";
 export { RENOTIFY_MS } from "#view-program/loop.ts";
 export type {

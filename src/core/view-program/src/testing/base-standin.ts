@@ -1,11 +1,61 @@
-// What `gpui-base` answers under test: the layout helpers, and the text field (its retained state and the frame that draws it),
-// recording what a view draws and what it does to the field. Names are added as views use them.
+// What `gpui-base` answers under test: the layout helpers, the virtual list with its scrollbar and scroll handle, and the text
+// field (its retained state and the frame that draws it), recording what a view draws and what it does to the field and the
+// list. Names are added as views use them.
 import type { Element } from "gpui-kit";
 import { findNode, recordedElement } from "#view-program/testing/element-tree.ts";
 import type { ElementNode } from "#view-program/testing/element-tree.ts";
 
 export const h_flex = (): unknown => recordedElement("h_flex");
 export const v_flex = (): unknown => recordedElement("v_flex");
+
+/** The virtual list keeps the arguments it was built with (id, count, row size, key reader, row builder) and builds no row. */
+export const v_virtual_list = (...args: unknown[]): unknown => recordedElement("v_virtual_list", args);
+
+/** The scrollbar keeps the id of the list it is paired with. */
+export const Scrollbar = {
+  new: (id: string | number): unknown => recordedElement("Scrollbar", [id]),
+  horizontal: (id: string | number): unknown => recordedElement("Scrollbar", [id]),
+  vertical: (id: string | number): unknown => recordedElement("Scrollbar", [id]),
+};
+
+/** One scroll a view asked of a list: the row and how it is placed. */
+export type RecordedScroll = { readonly index: number; readonly align: string };
+
+/** A scroll handle the stand-in made, with the scrolls it was asked for. */
+export type RecordedScrollHandle = { readonly scrolls: readonly RecordedScroll[] };
+
+let madeHandles: { scrolls: RecordedScroll[] }[] = [];
+
+export const VirtualListScrollHandle = {
+  new: () => {
+    const handle = { scrolls: [] as RecordedScroll[] };
+    madeHandles.push(handle);
+    return {
+      scroll_to_item: (index: number, align: string = "top"): void => {
+        handle.scrolls.push({ index, align });
+      },
+      release: (): boolean => true,
+    };
+  },
+};
+
+/**
+ * The scroll handles the stand-in made since the last `forgetScrollHandles`, in the order they were made.
+ *
+ * @returns {readonly RecordedScrollHandle[]} Each handle with the scrolls it was asked for.
+ */
+export function scrollHandles(): readonly RecordedScrollHandle[] {
+  return madeHandles;
+}
+
+/**
+ * Drops the scroll handles recorded so far, so a test reads only what its own view made.
+ *
+ * @returns {void}
+ */
+export function forgetScrollHandles(): void {
+  madeHandles = [];
+}
 
 let isDrawing = false;
 
