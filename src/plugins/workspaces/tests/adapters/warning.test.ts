@@ -8,8 +8,10 @@
 // | second stale write  | the retry is stale too                                 | the line is dropped and the next warning still lands  |
 // | unreadable file     | the read rejects                                       | nothing is thrown, nothing is written                 |
 // | two in a row        | two warnings with no wait between them                 | both land, in the order they were given               |
-// | read never settles  | the first read gets no answer, the wait runs out       | that line is dropped and the next warning still lands |
-// | write never settles | the first write gets no answer, the wait runs out      | that line is dropped and the next warning still lands |
+// | one deadline        | a line is read and written at once                     | exactly one wait is started for the line              |
+// | deadline over retry | the first write is stale and the line is tried again   | still one wait for the line, read and write included  |
+// | read never settles  | the first read gets no answer, the wait runs out       | that line is dropped; the next has its own one wait   |
+// | write never settles | the first write gets no answer, the wait runs out      | that line is dropped; the next has its own one wait   |
 // | too many waiting    | more warnings than the bound arrive while one is held  | the earliest land in order, the newest are dropped    |
 // | room again          | the held warnings are done                             | a later warning lands                                 |
 // | no wait available   | the program that waits cannot start                    | the warning is written without a deadline             |
@@ -32,6 +34,8 @@ const logged = () => linesOf(stub.state.files[LOG]);
 const withoutTime = (line: string) => line.replace(ISO, "");
 /** The host verbs the log's file reads and writes used, apart from the waits that bound them. */
 const fileVerbs = () => stub.calls.map((call) => call.verb).filter((verb) => verb !== "exec");
+/** How many waits (`/bin/sleep` programs) were started so far. */
+const waitsStarted = () => stub.calls.filter((call) => call.verb === "exec" && call.args[0] === "/bin/sleep").length;
 
 describe("the role warning", () => {
   beforeEach(() => {
@@ -51,6 +55,13 @@ describe("the role warning", () => {
     assert.deepEqual(fileVerbs(), ["readTextFile", "writeTextFile"]);
     const write = stub.calls.find((call) => call.verb === "writeTextFile");
     assert.deepEqual(write?.args.slice(2), [null], "the file was absent, so the write expects no file");
+  });
+
+  it("starts exactly one wait for a line that is read and written at once", async () => {
+    roleWarning("chrome")("one line");
+    await settled();
+    assert.equal(logged().length, 1);
+    assert.equal(waitsStarted(), 1);
   });
 
   it("keeps one line for a message that spans lines", async () => {
@@ -81,6 +92,7 @@ describe("the role warning", () => {
     await settled();
     assert.deepEqual(logged().map(withoutTime), ["other: from another window", "agents: mine"]);
     assert.deepEqual(fileVerbs(), ["readTextFile", "writeTextFile", "readTextFile", "writeTextFile"]);
+    assert.equal(waitsStarted(), 1, "the retry shares the line's one wait");
   });
 
   it("drops the line when the second write is stale too, and the next warning is still written", async () => {
@@ -133,10 +145,11 @@ describe("the role warning", () => {
     warn("kept");
     await settled();
     assert.deepEqual(logged(), [], "nothing moves while the read has no answer");
-    assert.equal(stub.state.sleeps.length, 1, "the read has a wait that bounds it");
+    assert.equal(waitsStarted(), 1, "the read has a wait that bounds it");
     stub.state.sleeps[0]!();
     await settled();
     assert.deepEqual(logged().map(withoutTime), ["agents: kept"]);
+    assert.equal(waitsStarted(), 2, "the next line has its own single wait");
   });
 
   it("drops a line whose write never settles once the wait runs out, and the next warning still lands", async () => {
@@ -146,10 +159,11 @@ describe("the role warning", () => {
     warn("kept");
     await settled();
     assert.deepEqual(logged(), [], "nothing moves while the write has no answer");
-    assert.equal(stub.state.sleeps.length, 2, "the read and the write each have their own wait");
-    stub.state.sleeps[1]!();
+    assert.equal(waitsStarted(), 1, "the read and the write share one wait");
+    stub.state.sleeps[0]!();
     await settled();
     assert.deepEqual(logged().map(withoutTime), ["agents: kept"]);
+    assert.equal(waitsStarted(), 2, "the next line has its own single wait");
   });
 
   it("drops the newest warnings beyond the bound while one is held, and writes the earlier ones in order", async () => {

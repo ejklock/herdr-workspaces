@@ -81,25 +81,25 @@ export const LOG_LINES = 200;
 /** How many warnings may wait to be written, the one being written included; the newest beyond are dropped. */
 export const LOG_PENDING = 8;
 
-/** How many seconds a read or a write of the log file may take before its line is dropped. */
+/** How many seconds a line may take to reach the log file, every read and write of it and its retry together, before it is dropped. */
 export const LOG_STEP_SECONDS = 5;
 
-/** What a step of the log gives when it ran past its seconds. */
-const TIMED_OUT = Symbol("the log step timed out");
+/** What a step of the log gives when the line's deadline ran out first. */
+const TIMED_OUT = Symbol("the log line timed out");
 
 /** Where the warnings go, under the window's app home. */
 const logPath = (): string => `${appHome()}/logs/workspaces.log`;
 
 /**
- * Gives what a step of the log gives, or `TIMED_OUT` when it has not settled after `LOG_STEP_SECONDS`. The mod's runtime has
- * no timers, so the deadline is a `/bin/sleep` run through the host, as the window open's does; when that program cannot be
- * started the step simply has no deadline. A step that never settles stays pending: it cannot be cancelled.
+ * Starts the deadline of one line: a promise that gives `TIMED_OUT` once `LOG_STEP_SECONDS` have passed. The mod's runtime
+ * has no timers, so the deadline is a `/bin/sleep` run through the host, as the window open's does; it is started once per
+ * line and every step of that line, the retry included, races against it. When that program cannot be started the line simply
+ * has no deadline, and the promise never settles.
  *
- * @param {Promise<T>} step - The host call to wait for.
- * @returns {Promise<T | typeof TIMED_OUT>} What the step gave, or `TIMED_OUT`; rejects as the step does.
+ * @returns {Promise<typeof TIMED_OUT>} Settles with `TIMED_OUT` when the line's seconds run out; never rejects.
  */
-function withinLimit<T>(step: Promise<T>): Promise<T | typeof TIMED_OUT> {
-  const deadline: Promise<typeof TIMED_OUT> = runHost({
+function startLineDeadline(): Promise<typeof TIMED_OUT> {
+  return runHost({
     verb: "exec",
     command: "/bin/sleep",
     args: [String(LOG_STEP_SECONDS)],
@@ -107,28 +107,42 @@ function withinLimit<T>(step: Promise<T>): Promise<T | typeof TIMED_OUT> {
     () => TIMED_OUT,
     () => new Promise<never>(() => {}),
   );
+}
+
+/**
+ * Gives what a step of the log gives, or `TIMED_OUT` when the line's deadline runs out first. The deadline belongs to the
+ * whole line, not to this step, so a read, a write and a retry of one line spend the same seconds. A step that never settles
+ * stays pending: it cannot be cancelled.
+ *
+ * @param {Promise<T>} step - The host call to wait for.
+ * @param {Promise<typeof TIMED_OUT>} deadline - The deadline of the line the step belongs to.
+ * @returns {Promise<T | typeof TIMED_OUT>} What the step gave, or `TIMED_OUT`; rejects as the step does.
+ */
+function withinLimit<T>(step: Promise<T>, deadline: Promise<typeof TIMED_OUT>): Promise<T | typeof TIMED_OUT> {
   return Promise.race([step, deadline]);
 }
 
 /**
  * Adds one line to the log. The file is read and written back whole with the text read as the snapshot to write over, so a
  * write that another window made stale rejects; it is tried again once from a fresh read, and the line is dropped when that
- * rejects too, when the file cannot be read, or when a read or a write does not settle within `LOG_STEP_SECONDS`.
+ * rejects too, when the file cannot be read, or when the line's one deadline of `LOG_STEP_SECONDS`, shared by every read and
+ * write of it, runs out.
  *
  * @param {string} line - The line to add.
  * @returns {Promise<void>} Settles when the line is written or dropped; never rejects.
  */
 async function appendLine(line: string): Promise<void> {
+  const deadline = startLineDeadline();
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const path = logPath();
       // oxlint-disable-next-line eslint/no-await-in-loop -- the retry starts from a fresh read
-      const before = await withinLimit(runHost({ verb: "readTextFile", path }));
+      const before = await withinLimit(runHost({ verb: "readTextFile", path }), deadline);
       if (before === TIMED_OUT) return;
       const kept = before === null ? [] : before.split("\n").filter((entry) => entry !== "");
       const text = `${[...kept, line].slice(-LOG_LINES).join("\n")}\n`;
       // oxlint-disable-next-line eslint/no-await-in-loop -- the write goes over the snapshot just read
-      await withinLimit(runHost({ verb: "writeTextFile", path, text, expected: before }));
+      await withinLimit(runHost({ verb: "writeTextFile", path, text, expected: before }), deadline);
       return;
     } catch {
       // A stale snapshot is tried once more; a warning that cannot be written has nowhere else to go.
