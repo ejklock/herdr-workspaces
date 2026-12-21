@@ -299,7 +299,7 @@ describe("the stored intents", () => {
   it("counts a time an hour ahead of the clock as now, so it waits 5 s and not an hour", () => {
     const hour = NOW + 3_600_000;
     const ahead = withKeepSent(withPending(null, { ...parked, at: hour }), "dev/t5", hour);
-    const stored = pendingFromText(withTimesNotAfter(ahead, NOW));
+    const stored = pendingFromText(withTimesNotAfter(ahead, NOW, new Map()));
     assert.deepEqual(stored, [{ ...parked, at: NOW, keptAt: NOW }]);
     const seen = { panes: inItsPane, chats: new Map(), terminals: known, machines: machines() };
     assert.deepEqual(decideRepair(stored, { ...seen, now: NOW + 4999 }).waiting, ["dev/t5"]);
@@ -308,8 +308,23 @@ describe("the stored intents", () => {
 
   it("leaves the times that are not ahead of the clock as they are", () => {
     const text = withKeepSent(withPending(null, stoodFor(60_000)), "dev/t5", NOW);
-    assert.equal(withTimesNotAfter(text, NOW), text);
+    assert.equal(withTimesNotAfter(text, NOW, new Map()), text);
   });
+
+  const hourAhead = NOW + 3_600_000;
+  const readAhead = withPending(null, { ...parked, at: hourAhead });
+  const later: readonly (readonly [string, number, number])[] = [
+    ["holds a time ahead of the clock at what it was first counted as", NOW + 5000, NOW],
+    ["holds it there once the clock has passed the stored time", hourAhead + 1, NOW],
+    ["counts it as now again when the clock is set back before what it was counted as", NOW - 60_000, NOW - 60_000],
+  ];
+  for (const [name, now, countedAs] of later)
+    it(name, () => {
+      const counted = new Map<number, number>();
+      withTimesNotAfter(readAhead, NOW, counted);
+      const again = pendingFromText(withTimesNotAfter(readAhead, now, counted));
+      assert.deepEqual(again, [{ ...parked, at: countedAs }]);
+    });
 
   const malformed: readonly (readonly [string, string])[] = [
     ["is not JSON", "{oops"],

@@ -132,9 +132,14 @@ export default class ChatToggle extends View {
   private repairDue = true;
   /** The lines of the storage failures already logged: a storage that keeps failing is told once for each reason. */
   private readonly storageFailures = new Set<string>();
+  /** The text of the chat panes the storage holds: it stays behind `chats` while the storage refuses a write. */
+  private storedChats = "[]";
+  /** What each intent time found ahead of the clock is counted as, held here since the storage may refuse to hold it. */
+  private readonly countedTimes = new Map<number, number>();
 
   override init(_props: unknown, cx: AsyncContext): void {
-    this.chats = chatsFromText(localStorage.getItem(CHATS_KEY));
+    this.storedChats = localStorage.getItem(CHATS_KEY) ?? "[]";
+    this.chats = chatsFromText(this.storedChats);
     cx.spawn(async (cx) => {
       this.log.useSleep((ms) => cx.sleep(ms));
       let waitFailing = false;
@@ -218,7 +223,7 @@ export default class ChatToggle extends View {
    */
   private repair(listed: readonly PaneRow[], cx: Context): boolean {
     const now = Date.now();
-    const asOfNow = (stored: string | null): string => withTimesNotAfter(stored, now);
+    const asOfNow = (stored: string | null): string => withTimesNotAfter(stored, now, this.countedTimes);
     const { repairs, cleared, waiting } = decideRepair(pendingFromText(asOfNow(localStorage.getItem(PENDING_KEY))), {
       panes: listed,
       chats: this.chats,
@@ -492,13 +497,18 @@ export default class ChatToggle extends View {
   }
 
   /**
-   * Keeps the chat panes, and stores them when they changed so a restart that keeps their pane ids still knows them.
+   * Keeps the chat panes, and stores them while the storage holds another text so a restart that keeps their pane ids
+   * still knows them: a write that failed is tried again at the next call.
    *
    * @param {ReadonlyMap<string, string>} chats - The chat panes the toggle knows now.
    */
   private remember(chats: ReadonlyMap<string, string>): void {
     const text = chatsToText(chats);
-    if (text !== chatsToText(this.chats)) this.storing(() => localStorage.setItem(CHATS_KEY, text));
+    if (text !== this.storedChats)
+      this.storing(() => {
+        localStorage.setItem(CHATS_KEY, text);
+        this.storedChats = text;
+      });
     this.chats = chats;
     // The sidebar lists an agent whose terminal is parked behind its chat pane from these pairs.
     if (JSON.stringify(shared(CHAT_PANES_SHARED) ?? []) !== text) setShared(CHAT_PANES_SHARED, [...chats]);

@@ -1,5 +1,5 @@
 // A stand-in for the "herdr" module for the toggle's virtual-clock test: every call goes to the host the test runs now.
-/** What the stand-in, and the stand-in for \`localStorage\`, need of a host. */
+/** What the stand-in, and the stand-in for `localStorage`, need of a host. */
 export type Herdr = {
   readonly notes: string[];
   readonly shared: Map<string, unknown>;

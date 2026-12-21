@@ -131,19 +131,28 @@ export function withKeepSent(text: string | null, terminal: string, now: number)
 }
 
 /**
- * The stored text with every time that is ahead of the clock set to now: a clock set back would otherwise be waited for
- * until it caught up.
+ * The stored text with every time that is ahead of the clock counted as the time it was first found ahead: a clock set
+ * back would otherwise be waited for until it caught up. The count is remembered because this text may never be stored:
+ * a time counted as now at each look would then never be 5 s old.
  *
  * @param {string | null} text - The stored text.
  * @param {number} now - The time now, in milliseconds.
+ * @param {Map<number, number>} counted - What each time found ahead of the clock is counted as; this call adds to it.
  * @returns {string} A JSON list of the intents.
  */
-export function withTimesNotAfter(text: string | null, now: number): string {
+export function withTimesNotAfter(text: string | null, now: number, counted: Map<number, number>): string {
+  const countedAs = (time: number): number => {
+    const first = counted.get(time);
+    if (first === undefined && time <= now) return time;
+    const held = Math.min(first ?? now, now);
+    counted.set(time, held);
+    return held;
+  };
   return JSON.stringify(
     pendingFromText(text).map((pending) => ({
       ...pending,
-      at: Math.min(pending.at, now),
-      ...(pending.keptAt === undefined ? {} : { keptAt: Math.min(pending.keptAt, now) }),
+      at: countedAs(pending.at),
+      ...(pending.keptAt === undefined ? {} : { keptAt: countedAs(pending.keptAt) }),
     })),
   );
 }

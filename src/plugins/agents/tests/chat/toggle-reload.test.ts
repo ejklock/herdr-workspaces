@@ -197,6 +197,119 @@ describe("a storage that fails", () => {
   });
 });
 
+/**
+ * A window with `m/t1` second in its tab, its block running, whose writes of the chat panes are counted.
+ *
+ * @param {(write: number) => string | undefined} [refusal] - Why the write of that number, from 1, is refused; none is by default.
+ * @returns {Promise<object>} The host and the count of the writes tried.
+ */
+async function countedPairs(refusal: (write: number) => string | undefined = () => undefined) {
+  const run = new VirtualHost({ rows: TABS.second });
+  const tried = { writes: 0 };
+  run.refuses = (name) => (name === "chat-panes" ? refusal(++tried.writes) : undefined);
+  run.start();
+  await run.pass(250);
+  return { run, tried };
+}
+
+/** The pairs of the chat pane a first toggle opens for `m/t1`. */
+const PAIRS = [["c1", "m/t1"]];
+
+describe("a storage that refuses the chat panes", () => {
+  it("stores them at the next looks once it works again, so the terminal turns back after a reload", async () => {
+    const run = new VirtualHost({ rows: TABS.second });
+    run.start();
+    await run.pass(250);
+    run.refuses = (name) => (name === "chat-panes" ? "quota exceeded" : undefined);
+    run.press();
+    await run.pass(2000);
+    run.refuses = () => undefined;
+    await run.pass(200);
+    const stored: unknown = JSON.parse(run.stored.get("chat-panes") ?? "[]");
+    assert.deepEqual([stored, run.shared.get("chat.panes")], [PAIRS, PAIRS]);
+    await run.pass(60_000);
+    await run.reload();
+    await run.pass(SETTLE_MS);
+    assert.deepEqual([run.stranded("m/t1"), run.shared.get("chat.panes")], [false, PAIRS]);
+    run.press("back:m/t1");
+    await run.pass(2000);
+    assert.equal(run.layout(), "A:m/t2 A:m/t1 Z:t0");
+  });
+
+  it("completes every toggle and logs one line for each reason while they are never stored", async () => {
+    let reason = "quota exceeded";
+    const { run } = await countedPairs(() => reason);
+    const layouts: string[] = [];
+    for (const [command, refusal] of [
+      ["toggle", "quota exceeded"],
+      ["back:m/t1", "quota exceeded"],
+      ["toggle", "storage is locked"],
+    ] as const) {
+      reason = refusal;
+      run.press(command);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- each press follows the end of the one before
+      await run.pass(20_000);
+      layouts.push(run.layout());
+    }
+    assert.deepEqual(layouts, ["A:m/t2 A:chat-view Z:t0", "A:m/t2 A:m/t1 Z:t0", "A:m/t2 A:chat-view Z:t0"]);
+    assert.deepEqual(run.errorLines(), ["error: quota exceeded", "error: storage is locked"]);
+  });
+
+  it("writes them one more time after a single refused write, and at no look after that", async () => {
+    const { run, tried } = await countedPairs((write) => (write === 1 ? "quota exceeded" : undefined));
+    run.press();
+    await run.pass(60_000);
+    assert.deepEqual([tried.writes, run.stored.get("chat-panes")], [2, JSON.stringify(PAIRS)]);
+  });
+
+  it("writes them once for one change, and at no look or reload after that", async () => {
+    const { run, tried } = await countedPairs();
+    run.press();
+    await run.pass(60_000);
+    await run.reload();
+    await run.pass(60_000);
+    assert.equal(tried.writes, 1);
+  });
+});
+
+/** When the first look of a block comes, in milliseconds after its start. */
+const FIRST_LOOK_MS = 100;
+/** An hour after the time the virtual clock starts at. */
+const AN_HOUR_AHEAD = 1_000_000 + 3_600_000;
+
+describe("an intent stored ahead of the clock while every write is refused", () => {
+  // The park sent before the reload has not applied: the terminal shows in its pane until the park lands.
+  const parks = [
+    ["repairs a terminal whose park lands less than 5 s after the first look", FIRST_LOOK_MS + 4999, 1],
+    ["leaves a terminal parked once 5 s have passed since the first look", FIRST_LOOK_MS + 5001, 0],
+  ] as const;
+  for (const [name, lands, keeps] of parks)
+    it(name, async () => {
+      const intent = { terminal: "m/t1", anchor: "p2", at: AN_HOUR_AHEAD };
+      const run = new VirtualHost({ rows: TABS.second, stored: { "chat-pending": JSON.stringify([intent]) } });
+      run.refuses = () => "quota exceeded";
+      run.start();
+      await run.pass(lands - (LATENCIES["terminal.park"] ?? 0));
+      run.run("terminal.park", { terminal: "m/t1" });
+      await run.pass(60_000);
+      assert.equal(run.keeps("m/t1"), keeps);
+    });
+
+  it("sends the keep once, 5 s after a keep stored ahead of the clock is first looked at", async () => {
+    const intent = { terminal: "m/t1", anchor: "p2", at: AN_HOUR_AHEAD, keptAt: AN_HOUR_AHEAD };
+    const stored = { "chat-pending": JSON.stringify([intent]) };
+    const run = new VirtualHost({ rows: [TABS.second[0]], focus: "z", parked: ["m/t1"], stored });
+    run.refuses = () => "quota exceeded";
+    run.start();
+    await run.pass(FIRST_LOOK_MS + 4999);
+    assert.equal(run.keeps("m/t1"), 0);
+    await run.pass(1);
+    assert.equal(run.keeps("m/t1"), 1);
+    await run.pass(60_000);
+    assert.deepEqual([run.keeps("m/t1"), run.tabOf("m/t1")], [1, "A"]);
+  });
+});
+
 describe("a toggle that is not cut", () => {
   const storages = {
     "a storage that works": undefined,
