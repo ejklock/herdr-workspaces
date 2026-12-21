@@ -664,6 +664,23 @@ describe("the terminals no space holds", () => {
     assert.ok(byId(host, "unplaced-t1"));
   });
 
+  it("hides the row of a terminal when its pane turns into a chat while the list runs, and draws it again when the chat toggle shares no pair", () => {
+    const { host, state } = start({ spaces: [space("s1", { active: true })], terminals });
+    assert.ok(byId(host, "unplaced-t1"), "a terminal no chat pane stands in for is listed");
+
+    state.chatPanes = [["p9", "t1"]];
+    state.panes = [pane("s1", { pane: "p9", terminal: null, mod: "chat-view" })];
+    host.invalidate();
+    host.settle();
+    assert.equal(byId(host, "unplaced-t1"), undefined);
+    assert.ok(byId(host, "unplaced-abby/t2"), "a terminal no chat pane stands in for stays listed");
+
+    state.chatPanes = undefined;
+    host.invalidate();
+    host.settle();
+    assert.ok(byId(host, "unplaced-t1"));
+  });
+
   it("is not drawn in the narrow rail", () => {
     const { host } = start({ narrow: true, spaces: [space("s1")], terminals });
     assert.equal(byId(host, "unplaced-header"), undefined);
