@@ -19,12 +19,13 @@ A paste that holds no text (an image, a screenshot, files copied in the file man
 
 #### Not yet specified
 
-- Whether an image pasted for a terminal on this machine should also become a chip (one behavior for both), or keep Ctrl+V.
-- Where the image file is kept and when it is removed.
+- Nothing open: where the image is kept and what a terminal on this machine does are settled in Decision.
 
 ### Decision
 
 - 2026-12-21 (owner, from testing the preview of b586052) the failing paste was in a chat whose agent runs on another machine, and nothing happened at all on Cmd+V; not taken: an agent on this Mac, both.
+- 2026-12-21 (owner) the playback is confirmed: for a terminal on another machine a paste with no text reads this computer's clipboard and attaches it as chips; a terminal on this machine keeps Ctrl+V; two slices, the clipboard read with the chips, then the Docker proof with a second core as the other machine; not taken: chips for a terminal on this machine too, another design.
+- 2026-12-21 (session, cheap) the pasted image is written under the app's folder (`<app home>/tmp/chat-paste/`, one file per paste, named by time) and removed once its chip is removed or its send settles.
 
 ### Acceptance
 
@@ -32,3 +33,8 @@ A paste that holds no text (an image, a screenshot, files copied in the file man
 - A2: With an agent on another machine, pasting files copied in the file manager shows a chip per file, and the send copies them beside the terminal.
 - A3: With an agent on this machine, a paste with no text still sends Ctrl+V.
 - A4: A clipboard that holds nothing to attach, or a tool that is missing, shows why on the card and attaches nothing.
+
+### Plan
+
+- S1: for a terminal on another machine, a paste with no text reads this computer's clipboard (macOS `osascript`: the image as PNG, the copied files as POSIX paths; Linux `wl-paste` or `xclip`) through `exec` and attaches it as chips; a terminal on this machine keeps Ctrl+V; nothing to attach or a missing tool shows why on the card. Proof: the plugin's tests and typecheck. | files: src/plugins/agents/src/**, src/plugins/agents/tests/** | after: none
+- S2: the Docker proof: an agent on a second herdr-core reached as another machine, an image on the app's X clipboard pasted in the chat's field, a chip shown, and the agent's transcript holding the image after the send. Proof: the new harness mode. | files: test/agents/** (a new mode; no existing check changes) | after: S1
