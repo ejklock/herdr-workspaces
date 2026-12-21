@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EditorDocument, LIMIT, textToShow, type Host } from "../../src/editor/document.ts";
 import { languageFor } from "../../src/editor/language.ts";
+import type { ExecResult } from "@herdr-ade/kernel";
 
 const CAP = 1048576;
 
@@ -1022,5 +1023,268 @@ describe("handing off to another editor", () => {
     assert.equal((await opened("a.txt", "one\n")).doc.canHandOff(), true);
     assert.equal((await opened("big.txt", "x".repeat(LIMIT + 10))).doc.canHandOff(), true);
     assert.equal((await opened("missing.txt", null)).doc.canHandOff(), false);
+  });
+});
+
+type RemoteCall = { command: string; args: string[]; on: string | null | undefined };
+
+/** What a fake machine "box" holds, and what was asked of it. */
+type Machine = {
+  disk: string | null;
+  readFails: boolean;
+  reads: { path: string; on: string | null | undefined }[];
+  localWrites: string[];
+  calls: RemoteCall[];
+};
+
+/** The base64 chunks of a write call, decoded back to the text it carries. */
+const sentText = (call: RemoteCall | undefined): string =>
+  Buffer.from((call?.args ?? []).slice(5).join(""), "base64").toString("utf8");
+
+const succeeded = (machine: Machine, call: RemoteCall) => {
+  machine.disk = sentText(call);
+  return { code: 0, stdout: "", stderr: "" };
+};
+
+/** A host whose machine "box" holds `disk`; `answer` decides what each exec there returns, by default a successful write. */
+async function openedRemote(
+  disk: string | null,
+  answer: (machine: Machine, call: RemoteCall, number: number) => Promise<ExecResult> | ExecResult = succeeded,
+) {
+  const machine: Machine = { disk, readFails: false, reads: [], localWrites: [], calls: [] };
+  const host: Host = {
+    async readTextFile(path, options) {
+      machine.reads.push({ path, on: options?.on });
+      if (machine.readFails || options?.on !== "box") throw new Error("machine unreachable");
+      return machine.disk;
+    },
+    async writeTextFile(path) {
+      machine.localWrites.push(path);
+      return null;
+    },
+    async exec(command, args = [], options) {
+      const call = { command, args, on: options?.on };
+      machine.calls.push(call);
+      return answer(machine, call, machine.calls.length);
+    },
+  };
+  const doc = new EditorDocument(host, "/srv/app/file.txt", "box");
+  await doc.open();
+  return { doc, machine };
+}
+
+describe("unlocking a file on another machine", () => {
+  it("makes a valid file editable with the text it was opened with", async () => {
+    const { doc } = await openedRemote("abc");
+    assert.equal(doc.unlock(), true);
+    assert.deepEqual(doc.status, { kind: "editable" });
+    assert.equal(doc.snapshot, "abc");
+    assert.equal(doc.dirty("abcd"), true);
+    assert.equal(doc.dirty("abc"), false);
+  });
+
+  it("unlocks a file of exactly 256 KiB", async () => {
+    const { doc } = await openedRemote("a".repeat(262144));
+    assert.equal(doc.unlock(), true);
+  });
+
+  it("counts bytes, not characters: 256 KiB of two-byte characters unlocks", async () => {
+    const { doc } = await openedRemote("é".repeat(131072));
+    assert.equal(doc.unlock(), true);
+  });
+
+  it("does not unlock a file one byte over 256 KiB and says it is too large to edit", async () => {
+    const { doc } = await openedRemote("a".repeat(262145));
+    assert.equal(doc.unlock(), false);
+    assert.deepEqual(doc.status, {
+      kind: "readonly",
+      message: "File too large to edit on another machine · read-only",
+    });
+  });
+
+  it("does not unlock 256 KiB and one byte of multibyte text", async () => {
+    const { doc } = await openedRemote("é".repeat(131072) + "a");
+    assert.equal(doc.unlock(), false);
+    assert.equal(doc.status.kind, "readonly");
+  });
+
+  it("does not unlock a file that is not valid UTF-8", async () => {
+    const { doc } = await openedRemote("a�b");
+    assert.equal(doc.unlock(), false);
+    assert.deepEqual(doc.status, { kind: "readonly", message: "Not valid UTF-8 · read-only" });
+  });
+
+  it("does not unlock a file that is absent, binary, or not opened yet", async () => {
+    const absent = await openedRemote(null);
+    assert.equal(absent.doc.unlock(), false);
+    assert.equal(absent.doc.status.kind, "unavailable");
+    const binary = await openedRemote("a\0b");
+    assert.equal(binary.doc.unlock(), false);
+    assert.equal(binary.doc.status.kind, "unavailable");
+    const fresh = new EditorDocument(realHost().host, "/x", "box");
+    assert.equal(fresh.unlock(), false);
+    assert.deepEqual(fresh.status, { kind: "loading" });
+  });
+
+  it("does not unlock a read-only file on this machine", async () => {
+    const { doc } = await opened("big.txt", "x".repeat(LIMIT + 10));
+    assert.equal(doc.status.kind, "readonly");
+    assert.equal(doc.unlock(), false);
+    assert.equal(doc.status.kind, "readonly");
+  });
+
+  it("returns false and changes nothing for a document that is already editable", async () => {
+    const { doc } = await opened("a.txt", "one\n");
+    assert.equal(doc.unlock(), false);
+    assert.deepEqual(doc.status, { kind: "editable" });
+    const remote = await openedRemote("abc");
+    remote.doc.unlock();
+    assert.equal(remote.doc.unlock(), false);
+    assert.deepEqual(remote.doc.status, { kind: "editable" });
+  });
+
+  it("does not offer an unlocked file to another program", async () => {
+    const { doc } = await openedRemote("abc");
+    doc.unlock();
+    assert.equal(doc.canHandOff(), false);
+    assert.deepEqual(await doc.handOff("abc"), { open: false, shown: undefined });
+  });
+});
+
+describe("saving a file on another machine", () => {
+  it("writes through exec on that machine, never writeTextFile, and the snapshot becomes the text", async () => {
+    const { doc, machine } = await openedRemote("abc");
+    doc.unlock();
+    assert.equal(await doc.save("héllo ✓"), "héllo ✓");
+    assert.equal(machine.localWrites.length, 0);
+    assert.equal(machine.calls.length, 1);
+    assert.equal(machine.calls[0]?.command, "sh");
+    assert.equal(machine.calls[0]?.on, "box");
+    assert.equal(machine.calls[0]?.args[3], "/srv/app/file.txt");
+    assert.equal(machine.calls[0]?.args[4], "1219131554 3");
+    assert.equal(sentText(machine.calls[0]), "héllo ✓");
+    assert.equal(doc.snapshot, "héllo ✓");
+    assert.equal(doc.dirty("héllo ✓"), false);
+    assert.equal(doc.conflict, undefined);
+    assert.equal(doc.failure, undefined);
+  });
+
+  it("writes the text as typed, with no formatter run", async () => {
+    const { doc, machine } = await openedRemote("a=1");
+    doc.unlock();
+    await doc.save("a  =  2");
+    assert.equal(machine.calls.length, 1);
+    assert.equal(sentText(machine.calls[0]), "a  =  2");
+    assert.equal(doc.notice, undefined);
+  });
+
+  it("expects the file to be absent when it was deleted and a conflict is overwritten", async () => {
+    const { doc, machine } = await openedRemote("abc", (m, call, number) =>
+      number === 1 ? { code: 75, stdout: "", stderr: "" } : succeeded(m, call),
+    );
+    doc.unlock();
+    machine.disk = null;
+    await doc.save("new");
+    assert.deepEqual(doc.conflict, { disk: null });
+    await doc.overwrite("new");
+    assert.equal(machine.calls[1]?.args[4], "");
+    assert.equal(doc.conflict, undefined);
+    assert.equal(doc.snapshot, "new");
+  });
+
+  it("reads the file on that machine after a conflict answer and sets the conflict", async () => {
+    const { doc, machine } = await openedRemote("abc", () => ({ code: 75, stdout: "", stderr: "" }));
+    doc.unlock();
+    machine.disk = "theirs";
+    assert.equal(await doc.save("mine"), undefined);
+    assert.deepEqual(doc.conflict, { disk: "theirs" });
+    assert.equal(doc.failure, undefined);
+    assert.equal(doc.snapshot, "abc");
+    assert.deepEqual(machine.reads.at(-1), { path: "/srv/app/file.txt", on: "box" });
+  });
+
+  it("overwrites a conflict by writing with the disk text as expected", async () => {
+    const { doc, machine } = await openedRemote("abc", (m, call, number) =>
+      number === 1 ? { code: 75, stdout: "", stderr: "" } : succeeded(m, call),
+    );
+    doc.unlock();
+    machine.disk = "theirs";
+    await doc.save("mine");
+    assert.equal(await doc.overwrite("mine"), "mine");
+    assert.equal(machine.calls.length, 2);
+    assert.equal(machine.calls[1]?.args[4], "634228237 6");
+    assert.equal(sentText(machine.calls[1]), "mine");
+    assert.equal(machine.localWrites.length, 0);
+    assert.equal(doc.conflict, undefined);
+    assert.equal(doc.snapshot, "mine");
+    assert.equal(machine.disk, "mine");
+  });
+
+  it("sets a failure with the reason when the machine cannot be reached", async () => {
+    const { doc, machine } = await openedRemote("abc", () => Promise.reject(new Error("no route to box")));
+    doc.unlock();
+    machine.readFails = true;
+    assert.equal(await doc.save("new"), undefined);
+    assert.equal(doc.failure, "Could not save: no route to box");
+    assert.equal(doc.conflict, undefined);
+    assert.equal(doc.snapshot, "abc");
+  });
+
+  it("sets a failure with what the command printed when it exits with another code", async () => {
+    const { doc } = await openedRemote("abc", () => ({ code: 1, stdout: "", stderr: "mktemp: Permission denied\n" }));
+    doc.unlock();
+    assert.equal(await doc.save("new"), undefined);
+    assert.equal(doc.failure, "Could not save: mktemp: Permission denied");
+    assert.equal(doc.conflict, undefined);
+    assert.equal(doc.snapshot, "abc");
+  });
+
+  it("counts a lost reply as saved when the machine now holds the text", async () => {
+    const { doc, machine } = await openedRemote("abc", (m, call) => {
+      m.disk = sentText(call);
+      return Promise.reject(new Error("timed out"));
+    });
+    doc.unlock();
+    assert.equal(await doc.save("new"), "new");
+    assert.equal(doc.failure, undefined);
+    assert.equal(doc.snapshot, "new");
+    assert.equal(machine.disk, "new");
+  });
+
+  it("writes nothing for a second save while one is running", async () => {
+    let release: (result: ExecResult) => void = () => undefined;
+    const { doc, machine } = await openedRemote("abc", (m, call) => {
+      m.disk = sentText(call);
+      return new Promise<ExecResult>((resolve) => {
+        release = resolve;
+      });
+    });
+    doc.unlock();
+    const first = doc.save("one");
+    const second = await doc.save("two");
+    assert.equal(second, undefined);
+    release({ code: 0, stdout: "", stderr: "" });
+    assert.equal(await first, "one");
+    assert.equal(machine.calls.length, 1);
+  });
+
+  it("reports a conflict when nothing was edited and the file changed on that machine", async () => {
+    const { doc, machine } = await openedRemote("abc");
+    doc.unlock();
+    machine.disk = "changed";
+    await doc.save("abc");
+    assert.deepEqual(doc.conflict, { disk: "changed" });
+    assert.equal(machine.calls.length, 0);
+    assert.deepEqual(machine.reads.at(-1), { path: "/srv/app/file.txt", on: "box" });
+  });
+
+  it("still saves a file on this machine through writeTextFile", async () => {
+    const { doc, path, probe } = await opened("a.txt", "one\n");
+    assert.equal(await doc.save("two\n"), "two\n");
+    assert.deepEqual(
+      probe.writes.map((write) => write.text),
+      ["two\n"],
+    );
+    assert.equal(await onDisk(path), "two\n");
   });
 });

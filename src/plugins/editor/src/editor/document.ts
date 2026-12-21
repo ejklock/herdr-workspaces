@@ -1,5 +1,7 @@
 import { resolveFormatter, runFormatter, type Formatter } from "#format/formatters.ts";
+import { REMOTE_EDIT_LIMIT, writeRemoteText } from "#editor/remote-write.ts";
 import type { Exec } from "@herdr-ade/kernel";
+import { Buffer } from "buffer";
 
 export const LIMIT = 1048576;
 
@@ -20,6 +22,17 @@ export type Conflict = { disk: string | null };
 type Opened = { status: Status; snapshot: string; target: string };
 
 const KIND_PROBE = 'if [ -d "$1" ]; then echo dir; elif [ -e "$1" ]; then echo file; else echo missing; fi';
+
+/**
+ * Why a text read from another machine cannot be edited there, or undefined when it can: it must survive the round trip as
+ * UTF-8 (a U+FFFD means bytes were lost) and fit in the arguments of one command.
+ */
+function remoteBlocker(text: string): string | undefined {
+  if (text.includes("�")) return "Not valid UTF-8 · read-only";
+  if (Buffer.from(text, "utf8").length > REMOTE_EDIT_LIMIT)
+    return "File too large to edit on another machine · read-only";
+  return undefined;
+}
 
 /** The text the pane should now show: what a save wrote, only when it differs from what was sent and the pane was not edited since. */
 export function textToShow(sent: string, current: string, written: string | undefined): string | undefined {
@@ -92,9 +105,20 @@ export class EditorDocument {
     return this.guarded(async (generation) => this.write(await this.format(text), conflict.disk, generation));
   }
 
-  /** Whether another program may be given this file: an editable file, or a local one that is read-only and so has nothing to save. */
+  /**
+   * Makes a file opened from another machine editable, when its text can travel to that machine and back unchanged.
+   *
+   * @returns {boolean} True when the document is now editable; false, with nothing changed, for any other document.
+   */
+  unlock(): boolean {
+    if (this.status.kind !== "readonly" || !this.on || remoteBlocker(this.snapshot) !== undefined) return false;
+    this.status = { kind: "editable" };
+    return true;
+  }
+
+  /** Whether another program may be given this file: a file on this machine that is editable, or read-only and so has nothing to save. */
   canHandOff(): boolean {
-    return this.status.kind === "editable" || (this.status.kind === "readonly" && !this.on);
+    return !this.on && (this.status.kind === "editable" || this.status.kind === "readonly");
   }
 
   /**
@@ -140,10 +164,20 @@ export class EditorDocument {
     }
   }
 
+  /** Writes where the file lives: on its machine through exec, or here through the host's guarded write; rejects when the file is not what was expected or cannot be written. */
+  private async store(text: string, expected: string | null): Promise<void> {
+    if (!this.on) {
+      await this.host.writeTextFile(this.target, text, expected);
+      return;
+    }
+    const result = await writeRemoteText(this.host.exec, { machine: this.on, path: this.target, text, expected });
+    if (result === "conflict") throw new Error("the file changed since it was read");
+  }
+
   private async write(text: string, expected: string | null, generation: number): Promise<string | undefined> {
     let failure: unknown;
     try {
-      await this.host.writeTextFile(this.target, text, expected);
+      await this.store(text, expected);
     } catch (error) {
       failure = error;
     }
@@ -164,7 +198,7 @@ export class EditorDocument {
   }
 
   private readDisk(): Promise<string | null | undefined> {
-    return this.host.readTextFile(this.target).catch(() => undefined);
+    return this.host.readTextFile(this.target, { on: this.on }).catch(() => undefined);
   }
 
   /** The real path a write goes to, or undefined when a local path cannot be resolved: such a path is never written, so a link is never replaced. */
@@ -192,7 +226,7 @@ export class EditorDocument {
     if (text === null) return unavailable("File not found");
     if (text.includes("\0")) return unavailable("Binary file · not editable");
     const readonly = (message: string): Opened => ({ status: { kind: "readonly", message }, snapshot: text, target });
-    if (this.on) return readonly("File on another machine · read-only");
+    if (this.on) return readonly(remoteBlocker(text) ?? "File on another machine · read-only");
     if (resolved === undefined) return readonly("Could not resolve the file path · read-only");
     if (text.includes("�")) return readonly("Not valid UTF-8 · read-only");
     const size = await this.host.exec("sh", ["-c", 'wc -c < "$1"', "editor", target]).catch(() => undefined);
