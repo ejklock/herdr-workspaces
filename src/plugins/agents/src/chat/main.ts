@@ -67,8 +67,10 @@ import {
   LAND_TIMEOUT_MS,
   pendingBefore,
   pendingFromText,
+  withKeepSent,
   withoutPending,
   withPending,
+  withTimesNotAfter,
 } from "./toggle-intent.ts";
 import { ToggleLock } from "./toggle-lock.ts";
 import { tooltipOf } from "./tooltip.ts";
@@ -128,6 +130,8 @@ export default class ChatToggle extends View {
   );
   /** Whether an intent an earlier instance left may still wait to be decided or repaired. */
   private repairDue = true;
+  /** The lines of the storage failures already logged: a storage that keeps failing is told once for each reason. */
+  private readonly storageFailures = new Set<string>();
 
   override init(_props: unknown, cx: AsyncContext): void {
     this.chats = chatsFromText(localStorage.getItem(CHATS_KEY));
@@ -213,17 +217,19 @@ export default class ChatToggle extends View {
    * @returns {boolean} True while an intent waits or another repair is left, so the pane list is looked at again.
    */
   private repair(listed: readonly PaneRow[], cx: Context): boolean {
-    const { repairs, cleared, waiting } = decideRepair(pendingFromText(localStorage.getItem(PENDING_KEY)), {
+    const now = Date.now();
+    const asOfNow = (stored: string | null): string => withTimesNotAfter(stored, now);
+    const { repairs, cleared, waiting } = decideRepair(pendingFromText(asOfNow(localStorage.getItem(PENDING_KEY))), {
       panes: listed,
       chats: this.chats,
       terminals: terminals().map((row) => String(row.address)),
       machines: machines(),
-      now: Date.now(),
+      now,
     });
     const repaired = repairs.map(({ terminal }) => terminal);
     this.storePending((stored) =>
       withoutPending(
-        stored,
+        asOfNow(stored),
         cleared.filter((terminal) => !repaired.includes(terminal)),
       ),
     );
@@ -236,28 +242,45 @@ export default class ChatToggle extends View {
   }
 
   /**
-   * Stores the intents a change leaves. Storage that fails is logged and never stops the toggle.
+   * Writes to storage. A write that fails never stops the toggle: it is logged, once for each reason.
    *
-   * @param {(stored: string | null) => string} change - Gives the text to store from the stored one.
+   * @param {() => void} write - Writes what has to be stored.
    */
-  private storePending(change: (stored: string | null) => string): void {
+  private storing(write: () => void): void {
     try {
-      const stored = localStorage.getItem(PENDING_KEY);
-      const text = change(stored);
-      if (text !== (stored ?? "[]")) localStorage.setItem(PENDING_KEY, text);
+      write();
     } catch (error) {
-      this.say(undefined, errorLine(error));
+      const line = errorLine(error);
+      if (this.storageFailures.has(line)) return;
+      this.storageFailures.add(line);
+      this.say(undefined, line);
     }
   }
 
   /**
-   * Runs one step; before a park or a close it stores the intent, so a reload after it still leaves what to repair.
+   * Stores the intents a change leaves, when they differ from the stored ones.
+   *
+   * @param {(stored: string | null) => string} change - Gives the text to store from the stored one.
+   */
+  private storePending(change: (stored: string | null) => string): void {
+    this.storing(() => {
+      const stored = localStorage.getItem(PENDING_KEY);
+      const text = change(stored);
+      if (text !== (stored ?? "[]")) localStorage.setItem(PENDING_KEY, text);
+    });
+  }
+
+  /**
+   * Runs one step; before a park or a close it stores the intent, so a reload after it still leaves what to repair, and
+   * before a keep it marks the intent, so a reload after it does not send the keep again while it may still apply.
    *
    * @param {Step} step - The step to run.
    */
   private command(step: Step): void {
-    const intent = pendingBefore(step, { panes: panes(), chats: this.chats, now: Date.now() });
+    const now = Date.now();
+    const intent = pendingBefore(step, { panes: panes(), chats: this.chats, now });
     if (intent !== undefined) this.storePending((stored) => withPending(stored, intent));
+    if (step.command === "terminal.keep") this.storePending((stored) => withKeepSent(stored, step.args.terminal, now));
     run(step.command, step.args);
   }
 
@@ -426,7 +449,7 @@ export default class ChatToggle extends View {
     let restored = true;
     for (const back of undo) {
       const prior = panes();
-      run(back.command, back.args);
+      this.command(back);
       restored = (await this.lands(back, prior, cx, toggle)) && restored;
     }
     this.say(toggle, recoveryLine(undo.length, restored));
@@ -475,7 +498,7 @@ export default class ChatToggle extends View {
    */
   private remember(chats: ReadonlyMap<string, string>): void {
     const text = chatsToText(chats);
-    if (text !== chatsToText(this.chats)) localStorage.setItem(CHATS_KEY, text);
+    if (text !== chatsToText(this.chats)) this.storing(() => localStorage.setItem(CHATS_KEY, text));
     this.chats = chats;
     // The sidebar lists an agent whose terminal is parked behind its chat pane from these pairs.
     if (JSON.stringify(shared(CHAT_PANES_SHARED) ?? []) !== text) setShared(CHAT_PANES_SHARED, [...chats]);

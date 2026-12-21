@@ -4,8 +4,10 @@ import {
   decideRepair,
   pendingBefore,
   pendingFromText,
+  withKeepSent,
   withoutPending,
   withPending,
+  withTimesNotAfter,
 } from "../../src/chat/toggle-intent.ts";
 import type { PendingToggle } from "../../src/chat/toggle-intent.ts";
 import type { PaneRow, Step } from "../../src/chat/pane-swap.ts";
@@ -39,6 +41,7 @@ type Case = {
 const parked: PendingToggle = { terminal: "dev/t5", anchor: "p2", at: NOW };
 const turnedBack: PendingToggle = { ...parked, closing: "pChat" };
 const stoodFor = (age: number, intent: PendingToggle = parked): PendingToggle => ({ ...intent, at: NOW - age });
+const keptFor = (age: number, intent: PendingToggle): PendingToggle => ({ ...intent, keptAt: NOW - age });
 const beside = [terminalPane("p2", "t9")];
 const inItsPane = [...beside, terminalPane("p3", "dev/t5", "tab-2")];
 const known = ["dev/t5", "t9"];
@@ -147,11 +150,39 @@ const cases: readonly Case[] = [
     cleared: ["dev/t5"],
   },
   {
-    name: "runs nothing for a terminal that no longer exists, and clears its intent",
+    name: "clears the intent of a terminal that is gone while other terminals of its machine are listed",
     pending: [parked],
     panes: beside,
-    terminals: ["t9"],
+    terminals: ["t9", "dev/t1"],
     cleared: ["dev/t5"],
+  },
+  {
+    name: "waits while its machine is ready and no terminal of that machine is listed yet, however old the intent",
+    pending: [stoodFor(60_000)],
+    panes: beside,
+    terminals: ["t9"],
+    waiting: ["dev/t5"],
+  },
+  {
+    name: "waits for this computer's terminal while no terminal of this computer is listed yet",
+    pending: [{ terminal: "t7", at: NOW }],
+    panes: beside,
+    terminals: ["dev/t5"],
+    waiting: ["t7"],
+  },
+  {
+    name: "waits for a keep on its way to a terminal with no pane, up to the last millisecond of 5 s after it was sent",
+    pending: [keptFor(4999, stoodFor(60_000, turnedBack))],
+    panes: beside,
+    terminals: known,
+    waiting: ["dev/t5"],
+  },
+  {
+    name: "keeps the terminal once its keep has not shown 5 s after it was sent",
+    pending: [keptFor(5000, stoodFor(60_000, turnedBack))],
+    panes: beside,
+    terminals: known,
+    ...gone,
   },
   {
     name: "waits for the anchor pane of a machine still loading",
@@ -247,6 +278,39 @@ describe("the stored intents", () => {
     assert.deepEqual(pendingFromText(withoutPending(text, ["dev/t5"])), [other]);
   });
 
+  it("marks when a terminal's keep was sent, on that terminal's intent alone", () => {
+    const text = withPending(withPending(null, turnedBack), other);
+    assert.deepEqual(pendingFromText(withKeepSent(text, "dev/t5", NOW + 9)), [
+      { ...turnedBack, keptAt: NOW + 9 },
+      other,
+    ]);
+  });
+
+  it("marks nothing for the keep of a terminal with no intent", () => {
+    const text = withPending(null, other);
+    assert.deepEqual(pendingFromText(withKeepSent(text, "dev/t5", NOW)), [other]);
+  });
+
+  it("forgets the keep of an earlier command when the terminal's pane is taken again", () => {
+    const sent = withKeepSent(withPending(null, turnedBack), "dev/t5", NOW);
+    assert.deepEqual(pendingFromText(withPending(sent, parked)), [parked]);
+  });
+
+  it("counts a time an hour ahead of the clock as now, so it waits 5 s and not an hour", () => {
+    const hour = NOW + 3_600_000;
+    const ahead = withKeepSent(withPending(null, { ...parked, at: hour }), "dev/t5", hour);
+    const stored = pendingFromText(withTimesNotAfter(ahead, NOW));
+    assert.deepEqual(stored, [{ ...parked, at: NOW, keptAt: NOW }]);
+    const seen = { panes: inItsPane, chats: new Map(), terminals: known, machines: machines() };
+    assert.deepEqual(decideRepair(stored, { ...seen, now: NOW + 4999 }).waiting, ["dev/t5"]);
+    assert.deepEqual(decideRepair(stored, { ...seen, now: NOW + 5000 }).cleared, ["dev/t5"]);
+  });
+
+  it("leaves the times that are not ahead of the clock as they are", () => {
+    const text = withKeepSent(withPending(null, stoodFor(60_000)), "dev/t5", NOW);
+    assert.equal(withTimesNotAfter(text, NOW), text);
+  });
+
   const malformed: readonly (readonly [string, string])[] = [
     ["is not JSON", "{oops"],
     ["is not a list", '{"terminal":"t1"}'],
@@ -261,7 +325,7 @@ describe("the stored intents", () => {
 
   it("keeps the good intents among malformed ones: a pane that is not text is dropped, a bad time reads as long ago", () => {
     const stored =
-      '[{"terminal":"t1","anchor":4,"closing":5,"at":"now"}, 9, {"terminal":"t2","anchor":"p2","at":7,"extra":true}]';
+      '[{"terminal":"t1","anchor":4,"closing":5,"at":"now","keptAt":"then"}, 9, {"terminal":"t2","anchor":"p2","at":7,"extra":true}]';
     assert.deepEqual(JSON.parse(withoutPending(stored, [])), [
       { terminal: "t1", at: 0 },
       { terminal: "t2", anchor: "p2", at: 7 },

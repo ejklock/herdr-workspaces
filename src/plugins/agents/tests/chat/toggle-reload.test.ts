@@ -1,0 +1,216 @@
+// The toggle's wiring under mods reloads, restarts and failing writes, on the virtual clock of `virtual-host.ts`: whatever
+// millisecond a reload cuts a toggle at, its terminal ends with a pane or a chat pane of its own, and no keep that was
+// still on its way is sent twice. `uncut-toggles.json` holds the commands a toggle that is not cut runs, each with its
+// time, so a change that moves, adds or delays one shows.
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { LATENCIES, TABS, UNCUT, uncutToggles, VirtualHost, type Latencies, type Setup } from "./virtual-host.ts";
+
+const reference: unknown = JSON.parse(readFileSync(new URL("./uncut-toggles.json", import.meta.url), "utf8"));
+
+/** Long enough after a reload for the landing limit and a slow keep to pass. */
+const SETTLE_MS = 7000;
+/** The cuts, in milliseconds after the press: a toggle with the slowest latencies ends within 900 ms. */
+const CUTS = Array.from({ length: 91 }, (_, index) => index * 10);
+
+type Sweep = Setup & {
+  /** The commands pressed, and let finish, before the press that is cut. */
+  first?: readonly string[];
+  cuts?: readonly number[];
+};
+
+/**
+ * Cuts one toggle of `m/t1` with a reload at each millisecond given, each in a run of its own.
+ *
+ * @param {Sweep} sweep - The tab, the latencies, the presses before the cut one and the cuts.
+ * @returns {Promise<object>} The cuts that stranded the terminal, sent its keep twice or left an intent stored.
+ */
+async function cutAt({ first = [], cuts = CUTS, ...setup }: Sweep) {
+  const failed = { stranded: [] as number[], keptTwice: [] as number[], intentLeft: [] as number[] };
+  for (const cut of cuts) {
+    const run = new VirtualHost(setup);
+    run.start();
+    await run.pass(250);
+    for (const command of first) {
+      run.press(command);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- the cut press follows the end of the one before
+      await run.pass(2000);
+    }
+    run.press();
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one run at a time: the runs share the clock and the storage
+    await run.pass(cut);
+    // oxlint-disable-next-line eslint/no-await-in-loop -- as above
+    await run.reload();
+    // oxlint-disable-next-line eslint/no-await-in-loop -- as above
+    await run.pass(SETTLE_MS);
+    if (run.stranded("m/t1")) failed.stranded.push(cut);
+    if (run.keeps("m/t1") > 1) failed.keptTwice.push(cut);
+    if (run.intents() !== "[]") failed.intentLeft.push(cut);
+  }
+  return failed;
+}
+
+const none = { stranded: [], keptTwice: [], intentLeft: [] };
+const SLOW = [94, 222, 400];
+const slowed = (changed: Latencies): Latencies => ({ ...LATENCIES, ...changed });
+
+describe("a reload that cuts a toggle turning a terminal into its chat", () => {
+  for (const park of SLOW)
+    for (const [tab, rows] of Object.entries(TABS))
+      it(`strands nothing, with a park of ${park} ms and the terminal ${tab} in its tab`, async () => {
+        assert.deepEqual(await cutAt({ rows, latencies: slowed({ "terminal.park": park }) }), none);
+      });
+});
+
+describe("a reload that cuts a toggle turning a chat pane back", () => {
+  const tabs = { first: TABS.first, second: TABS.second };
+  for (const [tab, rows] of Object.entries(tabs))
+    for (const close of SLOW)
+      for (const keep of [101, 222, 400])
+        it(`keeps the terminal once, with a close of ${close} ms, a keep of ${keep} ms and the chat ${tab}`, async () => {
+          const latencies = slowed({ "pane.close": close, "terminal.keep": keep });
+          assert.deepEqual(await cutAt({ rows, latencies, first: ["toggle"] }), none);
+        });
+});
+
+describe("a reload while a keep that is not a turn-back's is on its way", () => {
+  it("keeps the terminal once when it cuts the keep that recovers a split that never landed", async () => {
+    const latencies = slowed({ "pane.split": 9e9, "terminal.keep": 400 });
+    const cuts = CUTS.map((cut) => cut + 5000);
+    assert.deepEqual(await cutAt({ rows: TABS.second, latencies, cuts }), none);
+  });
+
+  for (const keep of [101, 300])
+    it(`keeps the terminal once when it cuts a repair whose keep takes ${keep} ms`, async () => {
+      const twice: number[] = [];
+      const lost: number[] = [];
+      for (const cut of CUTS.slice(10, 71)) {
+        const run = leftParked(slowed({ "terminal.keep": keep }), ["m/t1"]);
+        run.start();
+        // oxlint-disable-next-line eslint/no-await-in-loop -- one run at a time: the runs share the clock and the storage
+        await run.pass(cut);
+        // oxlint-disable-next-line eslint/no-await-in-loop -- as above
+        await run.reload();
+        // oxlint-disable-next-line eslint/no-await-in-loop -- as above
+        await run.pass(SETTLE_MS);
+        if (run.keeps("m/t1") > 1) twice.push(cut);
+        if (run.tabOf("m/t1") !== "A") lost.push(cut);
+      }
+      assert.deepEqual({ twice, lost }, { twice: [], lost: [] });
+    });
+});
+
+/**
+ * A window that starts with `m/t2` in a tab and intents an earlier block left, for terminals that have no pane.
+ *
+ * @param {Latencies} latencies - The latencies.
+ * @param {readonly string[]} parked - The terminals the intents name, each to be kept beside `p2`.
+ * @returns {VirtualHost} The host, with no block started.
+ */
+function leftParked(latencies: Latencies, parked: readonly string[]): VirtualHost {
+  const intents = JSON.stringify(parked.map((terminal) => ({ terminal, anchor: "p2" })));
+  return new VirtualHost({
+    rows: [TABS.second[0]],
+    focus: "z",
+    latencies,
+    parked,
+    stored: { "chat-pending": intents },
+  });
+}
+
+describe("a restart that lists the other machine a second late", () => {
+  const late = {
+    "its terminals": { panes: false, terminals: true },
+    "its panes": { panes: true, terminals: false },
+    "its panes and terminals": { panes: true, terminals: true },
+  };
+  const left = {
+    parked: { rows: [TABS.second[0]], parked: ["m/t1"], keeps: 1 },
+    "in its pane": { rows: TABS.second, parked: [], keeps: 0 },
+  };
+  for (const [listed, hidden] of Object.entries(late))
+    for (const [where, { rows, parked, keeps }] of Object.entries(left))
+      it(`leaves a terminal ${where} in its own tab, when ${listed} are late`, async () => {
+        const stored = { "chat-pending": '[{"terminal":"m/t1","anchor":"p2"}]' };
+        const run = new VirtualHost({ rows, focus: "z", parked, stored });
+        run.late = hidden;
+        run.start();
+        await run.pass(1000);
+        run.late = { panes: false, terminals: false };
+        await run.pass(SETTLE_MS);
+        const end = { tab: run.tabOf("m/t1"), keeps: run.keeps("m/t1"), intents: run.intents() };
+        assert.deepEqual(end, { tab: "A", keeps, intents: "[]" });
+      });
+});
+
+describe("intents a starting toggle cannot settle at once", () => {
+  it("repairs the second of two when the first one's keep never lands", async () => {
+    const run = leftParked(LATENCIES, ["m/t1", "m/t5"]);
+    run.lostKeep = "m/t1";
+    run.start();
+    await run.pass(20_000);
+    const end = { panes: run.layout(), keeps: [run.keeps("m/t1"), run.keeps("m/t5")], intents: run.intents() };
+    assert.deepEqual(end, { panes: "A:m/t2 A:m/t5 Z:t0", keeps: [1, 1], intents: "[]" });
+  });
+
+  it("counts an intent stored an hour ahead of the clock as stored when it is first looked at", async () => {
+    const at = 1_000_000 + 3_600_000;
+    const stored = { "chat-pending": JSON.stringify([{ terminal: "m/t1", anchor: "p2", at }]) };
+    const run = new VirtualHost({ rows: TABS.second, stored });
+    run.start();
+    await run.pass(4000);
+    assert.notEqual(run.intents(), "[]");
+    await run.pass(2000);
+    assert.equal(run.intents(), "[]");
+  });
+
+  it("counts a keep stored an hour ahead of the clock as sent when it is first looked at", async () => {
+    const at = 1_000_000 + 3_600_000;
+    const stored = { "chat-pending": JSON.stringify([{ terminal: "m/t1", anchor: "p2", at, keptAt: at }]) };
+    const run = new VirtualHost({ rows: [TABS.second[0]], focus: "z", parked: ["m/t1"], stored });
+    run.start();
+    await run.pass(4000);
+    assert.equal(run.keeps("m/t1"), 0);
+    await run.pass(2000);
+    assert.deepEqual([run.keeps("m/t1"), run.tabOf("m/t1")], [1, "A"]);
+  });
+});
+
+describe("a storage that fails", () => {
+  it("logs one line for each reason over 10 s of an intent waiting", async () => {
+    // One intent waits for its machine's panes; the other names a terminal that is gone, so each look tries to drop it.
+    const stored = {
+      "chat-pending": JSON.stringify([
+        { terminal: "m/t1", anchor: "p2", at: 1_000_000 },
+        { terminal: "t9", at: 1_000_000 },
+      ]),
+    };
+    const run = new VirtualHost({ rows: TABS.second, focus: "z", stored });
+    run.late = { panes: true, terminals: false };
+    run.refuses = () => "quota exceeded";
+    run.start();
+    await run.pass(5000);
+    run.refuses = () => "storage is locked";
+    await run.pass(5000);
+    assert.deepEqual(run.errorLines(), ["error: quota exceeded", "error: storage is locked"]);
+  });
+});
+
+describe("a toggle that is not cut", () => {
+  const storages = {
+    "a storage that works": undefined,
+    "a storage that refuses the intents": (name: string) => (name === "chat-pending" ? "quota exceeded" : undefined),
+    "a storage that refuses every write": () => "quota exceeded",
+  };
+  for (const [storage, refuses] of Object.entries(storages))
+    it(`runs the recorded commands at the recorded times, with ${storage}`, async () => {
+      const ran: Record<string, string[]> = {};
+      for (const [tab, rows] of Object.entries(TABS))
+        for (const [name, latencies] of Object.entries(UNCUT)) {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- one run at a time: the runs share the clock and the storage
+          ran[`${tab}, ${name}`] = await uncutToggles({ rows, latencies }, refuses);
+        }
+      assert.deepEqual(ran, reference);
+    });
+});
