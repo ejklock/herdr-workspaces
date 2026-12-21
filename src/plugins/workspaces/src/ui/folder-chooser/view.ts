@@ -1,22 +1,15 @@
 // The remote folder chooser drawn: a title, the path field, the list of folders, and the Show hidden, Cancel and Create space
 // controls. It builds elements from the model and sends a message for each click and key.
-import { div, svg, type Element } from "gpui-kit";
-import type { FocusHandle } from "gpui";
+import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { themeHex } from "@herdr-ade/look";
 import type { ViewCtx } from "@herdr-ade/view-program";
 import { FOLDER_PICKER_BUTTON, folderMoreLine } from "#kernel/folders.ts";
+import type { FieldHandles } from "#ui/field/index.ts";
 import { canCreate, entriesOf, type ChooserEntry } from "./entries.ts";
-import type { PathField } from "./field.ts";
 import type { FolderChooserModel, FolderChooserMsg } from "./model.ts";
 
-/** What the view keeps for the life of the dialog: the focus handle of its frame, and the path field with the element that draws it. */
-export type ChooserHandles = {
-  readonly frame: FocusHandle;
-  readonly field: PathField & { readonly element: () => Element };
-};
-
-type Send = ViewCtx<FolderChooserMsg, ChooserHandles>["dispatch"];
+type Send = ViewCtx<FolderChooserMsg, FieldHandles>["dispatch"];
 
 const ROW_HEIGHT = 32;
 
@@ -143,10 +136,10 @@ function hiddenToggle(model: FolderChooserModel, send: Send) {
  * Draws the chooser from the model.
  *
  * @param {FolderChooserModel} model - The chooser's model.
- * @param {ViewCtx<FolderChooserMsg, ChooserHandles>} ctx - Sends the message of each click and key, and holds the dialog's handles.
+ * @param {ViewCtx<FolderChooserMsg, FieldHandles>} ctx - Sends the message of each click and key, and holds the dialog's handles.
  * @returns {ReturnType<typeof v_flex>} The dialog's element.
  */
-export function view(model: FolderChooserModel, ctx: ViewCtx<FolderChooserMsg, ChooserHandles>) {
+export function view(model: FolderChooserModel, ctx: ViewCtx<FolderChooserMsg, FieldHandles>) {
   const send = ctx.dispatch;
   return v_flex()
     .id("folder-chooser")

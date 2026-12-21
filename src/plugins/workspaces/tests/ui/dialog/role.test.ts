@@ -4,6 +4,8 @@
 // | Case                          | Scenario                                                         | Asserts                                                    |
 // | create                        | type a name, press Create                                        | the store holds it, it becomes active, the dialog closes   |
 // | create with Enter             | type a name, press Enter in the field                            | the same write; one write for two Enter presses            |
+// | Enter in the frame of the key | type and press Enter with no draw between; twice                 | the whole typed name is written, once                      |
+// | a change clears the reason    | a reason is shown; the text changes and returns before a draw    | the reason is gone                                         |
 // | empty name                    | nothing, then spaces, then Create                                | nothing written, the dialog stays, "Enter a name."         |
 // | the error follows the text    | an error is shown, the text changes                              | the error is gone; an icon click keeps it                  |
 // | name taken                    | a name that differs from an existing one only in case            | refused with the reason; nothing written                   |
@@ -19,6 +21,7 @@
 // | Escape while writing          | the write does not settle yet                                    | the dialog stays open                                      |
 // | cores                         | hc lists three; one belongs to another workspace; it fails       | the chips, "None" first; the reason on failure             |
 // | field focus                   | the dialog starts; the keyboard leaves and returns               | taken at the start and once more; the border follows       |
+// | after the view stops          | the view closes; then a name is typed and Enter pressed          | nothing is written                                         |
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { byId, callArgs, click, ids, texts } from "../switcher/tree.ts";
@@ -26,6 +29,7 @@ import {
   STORE_FILE,
   called,
   fieldFrame,
+  enterInField,
   fieldOf,
   fileHolds,
   moveKeyboard,
@@ -35,6 +39,7 @@ import {
   stub,
   storeInFile,
   storeOf,
+  typeInField,
   typeName,
   workspace,
   writes,
@@ -105,6 +110,28 @@ describe("making a workspace", () => {
     assert.deepEqual(called("closeOverlay"), []);
   });
 
+  it("saves the whole typed name when Enter comes in the same frame as the last key, with no draw between", async () => {
+    const host = await open();
+    typeInField(host, "Gam");
+    typeInField(host, "Gamma");
+    enterInField(host);
+    await host.idle();
+    assert.equal(writes(), 1);
+    assert.deepEqual(
+      (storeInFile()["workspaces"] as { name: string }[]).map((w) => w.name),
+      ["Gamma"],
+    );
+  });
+
+  it("writes once for two Enters with no draw between", async () => {
+    const host = await open();
+    typeInField(host, "Delta");
+    enterInField(host);
+    enterInField(host);
+    await host.idle();
+    assert.equal(writes(), 1);
+  });
+
   it("keeps the dialog open and writes nothing for an empty name or one of spaces", async () => {
     const host = await open();
     await press(host, "wd-save");
@@ -124,6 +151,16 @@ describe("making a workspace", () => {
     await press(host, "wd-icon-server");
     assert.equal(errorOf(host), "Enter a name.");
     typeName(host, "N");
+    assert.equal(errorOf(host), "");
+  });
+
+  it("clears the reason on the next change even when the text returns to what it was before the draw", async () => {
+    const host = await open();
+    await press(host, "wd-save");
+    assert.equal(errorOf(host), "Enter a name.");
+    typeInField(host, "N");
+    typeInField(host, "");
+    host.settle();
     assert.equal(errorOf(host), "");
   });
 
@@ -167,7 +204,7 @@ describe("editing a workspace", () => {
     const host = await open(EDIT);
     assert.ok(texts(host.drawn!).includes("Edit workspace"));
     assert.equal(fieldOf(host).value(), "Beta");
-    assert.deepEqual(fieldOf(host).selection, { start: 0, end: 4 });
+    assert.deepEqual(fieldOf(host).selected_range(), { start: 0, end: 4 });
     const border = (id: string) => callArgs(byId(host.drawn!, id), "border_color")?.[0];
     assert.equal(border("wd-icon-server"), "#4488ff");
     assert.notEqual(border("wd-icon-folder"), "#4488ff");
@@ -425,9 +462,18 @@ describe("the name field", () => {
     assert.equal(border(), "#4488ff");
   });
 
+  it("sends nothing to the dialog once its view stopped, so a late Enter writes nothing", async () => {
+    const host = await open();
+    host.close();
+    typeInField(host, "Late");
+    enterInField(host);
+    await host.idle();
+    assert.equal(writes(), 0);
+  });
+
   it("starts empty with nothing selected for a new workspace", async () => {
     const host = await open();
     assert.equal(fieldOf(host).value(), "");
-    assert.equal(fieldOf(host).selection, undefined);
+    assert.deepEqual(fieldOf(host).selected_range(), { start: 0, end: 0 });
   });
 });

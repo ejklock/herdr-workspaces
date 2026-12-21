@@ -1,9 +1,11 @@
 // What the folder chooser's tests share: a theme, a machine whose folder listings a test answers by hand, the path field as a
 // test can type into it, and the chooser mounted on a scripted host with its host commands recorded.
-import { mountOnScriptedHost } from "@herdr-ade/view-program/testing";
+import { inputStateOf, mountOnScriptedHost } from "@herdr-ade/view-program/testing";
 
 const { div } = await import("gpui-kit");
 const { folderChooser } = await import("#ui/folder-chooser/index.ts");
+const { makeFieldHandles } = await import("#ui/field/view/handles.ts");
+const { START_FOLDER } = await import("#ui/folder-chooser/model.ts");
 
 /** The theme colors the chooser reads, as hex, each its own so a test can tell which token was used. */
 export const THEME = {
@@ -155,4 +157,41 @@ export function mountChooser(options: { theme?: Record<string, string> } = {}) {
   );
   host.settle();
   return { host, machine, field, seen };
+}
+
+/**
+ * Mounts the chooser with the real path field on the kit side of the field port (the loop's stand-in for the kit's text
+ * state), and records every message that reaches `update`; the host commands are recorded in `seen` as in `mountChooser`.
+ *
+ * @returns {object} The host, the machine, the field's text state, the messages `update` was given and the host commands.
+ */
+export function mountChooserOnKit() {
+  const machine = new FakeMachine();
+  const received: { type: string }[] = [];
+  const { program, adapters } = folderChooser({
+    theme: () => THEME,
+    exec: machine.exec,
+    makeHandles: (cx) => makeFieldHandles(cx, START_FOLDER),
+  });
+  const seen: unknown[] = [];
+  const record = (command: unknown): void => {
+    seen.push(command);
+  };
+  const host = mountOnScriptedHost(
+    {
+      ...program,
+      update: (model, msg) => {
+        received.push(msg);
+        return program.update(model, msg);
+      },
+    },
+    { adapters: { run: record, closeOverlay: record, ...adapters } as never, commandFailed: noFailureExpected },
+    {},
+    PROPS,
+  );
+  host.settle();
+  const state = inputStateOf(host.drawn!);
+  if (state === undefined) throw new Error("the chooser drew no text field");
+  received.length = 0;
+  return { host, machine, state, received, seen };
 }

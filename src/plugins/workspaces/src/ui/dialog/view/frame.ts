@@ -1,10 +1,10 @@
 // The pieces the workspace dialog and the group dialog draw alike: the frame that tracks the keyboard and closes on Esc, the
 // title row, a label, the name field, the line for a reason, and a button. Each builds elements from what it is given.
 import { div } from "gpui-kit";
-import { Input, h_flex, v_flex } from "gpui-base";
+import { h_flex, v_flex } from "gpui-base";
 import { GREY, type Color } from "@herdr-ade/look";
+import type { FieldHandles } from "#ui/field/index.ts";
 import type { Theme } from "#ui/switcher/workspace-look.ts";
-import type { NameField } from "./name-field.ts";
 
 /** A theme color by name, as the kit takes it: grey for a name the theme lacks. */
 export const hex = (theme: Theme, name: string): Color => theme[name] ?? GREY;
@@ -18,14 +18,14 @@ type SendCancel = (msg: { readonly type: "cancelRequested" }) => void;
  *
  * @param {Theme} t - The theme.
  * @param {string} id - The frame's id.
- * @param {NameField} field - The dialog's field and its focus target.
+ * @param {FieldHandles} handles - The dialog's field and its focus target.
  * @param {SendCancel} send - Sends the message of a cancel.
  * @returns {ReturnType<typeof v_flex>} The frame, to which the caller adds the rows.
  */
-export const dialogFrame = (t: Theme, id: string, field: NameField, send: SendCancel) =>
+export const dialogFrame = (t: Theme, id: string, handles: FieldHandles, send: SendCancel) =>
   v_flex()
     .id(id)
-    .track_focus(field.frame)
+    .track_focus(handles.frame)
     .on_key_down((event, cx) => {
       if (event.key !== "escape") return;
       send({ type: "cancelRequested" });
@@ -48,8 +48,9 @@ export const dialogTitle = (t: Theme, title: string) =>
 export const fieldLabel = (t: Theme, text: string) => div().pt(14).pb(7).text_size(11.5).text_color(t.dim).child(text);
 
 /** The name field drawn in its frame, with the border the caller picks. */
-export const nameInput = (t: Theme, field: NameField, border: Color) =>
-  Input.new(field.input)
+export const nameInput = (t: Theme, handles: FieldHandles, border: Color) =>
+  handles.field
+    .element()
     .h(36)
     .px(10)
     .rounded(9)

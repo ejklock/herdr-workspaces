@@ -1,13 +1,15 @@
-// The workspace dialog as a program for the shared view loop. Its name field is a handle of the view; the loop reads from it
-// what the field's events leave (the text, the keyboard, the Enter presses), as readings, and the theme from Herdr. A dialog's
-// program is made for one dialog, because its readings and its command that moves the keyboard are about that dialog's field.
+// The workspace dialog as a program for the shared view loop. Its name field is a handle of the view; the loop hears each
+// event of the field (a change of the text, Enter, the keyboard arriving or leaving) as a message of its own, and reads the
+// theme from Herdr. A dialog's program is made for one dialog, because its subscription and its command that moves the
+// keyboard are about that dialog's field.
 import { reading, type Program, type Sub } from "@herdr-ade/view-program";
+import { fieldSource, type TextField } from "#ui/field/index.ts";
+import { makeFieldHandles, type FieldHandles } from "#ui/field/view/handles.ts";
 import type { Theme } from "#ui/switcher/workspace-look.ts";
 import { init, type DialogCommand, type DialogModel, type DialogMsg } from "./model.ts";
-import { REFOCUS_MS, type NameEntry, type NameEntryMsg, type SubmitsReadMsg } from "./name-entry.ts";
+import { REFOCUS_MS, type NameEntry, type NameEntryMsg, type NameSubmittedMsg } from "./name-entry.ts";
 import { update } from "./update.ts";
 import { view } from "./view.ts";
-import { makeNameField, type NameField } from "./view/name-field.ts";
 
 /** The values a dialog reads from Herdr, each a plain value. */
 export type DialogReads = {
@@ -15,32 +17,27 @@ export type DialogReads = {
 };
 
 /**
- * The readings every dialog with a name field wants: the theme, the field's text and its Enter presses, and, until it is done,
- * the wait after which the field takes the keyboard once more. The text is read before the presses, so an Enter acts on what
- * was typed with it.
+ * The subscriptions every dialog with a name field wants: the theme, the field's events, and, until it is done, the wait after
+ * which the field takes the keyboard once more. The field's events arrive in the order they happen, so an Enter acts on the
+ * text typed before it.
  *
- * @param {() => NameField} field - Gives the dialog's field, which exists from the start of the view.
+ * @param {() => TextField | undefined} field - Gives the dialog's field, once the view made it.
  * @param {DialogReads} reads - What the readings read from Herdr.
  * @param {NameEntry} model - The dialog's model.
- * @returns {readonly Sub<NameEntryMsg | SubmitsReadMsg>[]} The subscriptions wanted for this model.
+ * @returns {readonly Sub<NameEntryMsg | NameSubmittedMsg>[]} The subscriptions wanted for this model.
  */
 export function nameEntrySubscriptions(
-  field: () => NameField,
+  field: () => TextField | undefined,
   reads: DialogReads,
   model: NameEntry,
-): readonly Sub<NameEntryMsg | SubmitsReadMsg>[] {
-  const subs: Sub<NameEntryMsg | SubmitsReadMsg>[] = [
+): readonly Sub<NameEntryMsg | NameSubmittedMsg>[] {
+  const subs: Sub<NameEntryMsg | NameSubmittedMsg>[] = [
     reading("theme", reads.theme, (theme): NameEntryMsg => ({ type: "themeRead", theme })),
-    reading(
-      "name",
-      () => field().input.value(),
-      (text): NameEntryMsg => ({ type: "nameRead", text }),
-    ),
-    reading(
-      "submits",
-      () => field().seen.submits,
-      (count): SubmitsReadMsg => ({ type: "submitsRead", count }),
-    ),
+    fieldSource<NameEntryMsg | NameSubmittedMsg>("name", field, {
+      changed: (text) => ({ type: "nameChanged", text }),
+      submitted: () => ({ type: "nameSubmitted" }),
+      focused: (focused) => ({ type: "nameFocused", focused }),
+    }),
   ];
   if (model.refocusPending) {
     subs.push({ key: "refocus", kind: "tick", ms: REFOCUS_MS, toMsg: (): NameEntryMsg => ({ type: "refocusDue" }) });
@@ -50,7 +47,7 @@ export function nameEntrySubscriptions(
 
 /** A dialog's program, and the function its adapter runs to give the keyboard back to the field. */
 export type DialogProgram = {
-  readonly program: Program<DialogModel, DialogMsg, DialogCommand, NameField>;
+  readonly program: Program<DialogModel, DialogMsg, DialogCommand, FieldHandles>;
   readonly focusName: () => void;
 };
 
@@ -63,27 +60,16 @@ export type DialogProgram = {
  */
 export function dialogProgram(props: unknown, reads: DialogReads): DialogProgram {
   const [start] = init(props);
-  let held: NameField | undefined;
-  const field = (): NameField => {
-    if (held === undefined) throw new Error("the name field was read before the view started");
-    return held;
-  };
+  let held: FieldHandles | undefined;
   const program: DialogProgram["program"] = {
     init,
     update,
     view,
     handles: (cx) => {
-      held = makeNameField(cx, start.name);
+      held = makeFieldHandles(cx, start.name);
       return held;
     },
-    subscriptions: (model) => [
-      ...nameEntrySubscriptions(field, reads, model),
-      reading(
-        "name-focus",
-        () => field().seen.focused,
-        (focused): DialogMsg => ({ type: "nameFocusRead", focused }),
-      ),
-    ],
+    subscriptions: (model) => nameEntrySubscriptions(() => held?.field, reads, model),
   };
-  return { program, focusName: () => held?.input.focus() };
+  return { program, focusName: () => held?.field.focus() };
 }

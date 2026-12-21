@@ -3,12 +3,18 @@
 //
 // In a render it refuses what Herdr refuses there (`cx.notify`, `cx.new`, `entity.set_props`) and accepts what Herdr accepts
 // (`cx.timer.after`, `cx.spawn`); the first part of a task spawned in a render runs in the render, so it is refused the same.
-import type { AsyncContext, Entity, Task } from "gpui-kit";
+import type { AsyncContext, Entity, FocusHandle, Task } from "gpui-kit";
 import { mount } from "#view-program/mount.ts";
 import type { CmdBase, MountOptions, Program, RenderGuard } from "#view-program/program.ts";
 import { elementTree } from "#view-program/testing/element-tree.ts";
 import type { ElementNode } from "#view-program/testing/element-tree.ts";
 import { View } from "#view-program/testing/kit-standin.ts";
+
+/** A focus target the scripted host made, recording how often the keyboard was moved onto it. */
+export type RecordedFocusHandle = FocusHandle & {
+  /** How many times the handle was given the keyboard. */
+  focusCalls: number;
+};
 
 /** How the scripted host orders what the real host leaves unordered. */
 export type ScriptedHostOptions = {
@@ -42,6 +48,10 @@ export class ScriptedHost {
   notifies = 0;
   /** The warnings the loop logged, in order; the array fills as the loop warns. */
   readonly warnings: readonly string[];
+  /** The focus handles the view asked its context for, in order; the array fills as the view asks. */
+  get focusHandles(): readonly RecordedFocusHandle[] {
+    return this.madeHandles;
+  }
 
   private now = 0;
   private phase: Phase = "none";
@@ -49,6 +59,7 @@ export class ScriptedHost {
   private dropped = 0;
   private readonly failedTasks: unknown[] = [];
   private readonly timers: Timer[] = [];
+  private readonly madeHandles: RecordedFocusHandle[] = [];
   private readonly tasks: { cancelled: boolean; done: boolean }[] = [];
   private readonly timersFirst: boolean;
   private readonly cx: AsyncContext;
@@ -264,6 +275,21 @@ export class ScriptedHost {
     };
   }
 
+  /** A focus target with no element: the host refuses it while a view draws, and the handle records each focus it is given. */
+  private makeFocusHandle(): RecordedFocusHandle {
+    this.refuseInRender("cx.focus_handle()");
+    const handle: RecordedFocusHandle = {
+      focusCalls: 0,
+      focus: () => {
+        handle.focusCalls += 1;
+      },
+      is_focused: () => handle.focusCalls > 0,
+      release: () => true,
+    };
+    this.madeHandles.push(handle);
+    return handle;
+  }
+
   /** The one context every call gets: what the loop and a view's handles use, so a call outside that fails loudly. */
   private makeContext(): AsyncContext {
     const parts = {
@@ -278,6 +304,7 @@ export class ScriptedHost {
         every: (ms: number, handler: (cx: AsyncContext) => void) => this.arm(ms, ms, handler),
       },
       spawn: (body: (cx: AsyncContext) => unknown) => this.spawn(body),
+      focus_handle: () => this.makeFocusHandle(),
     };
     return parts as unknown as AsyncContext;
   }

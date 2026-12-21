@@ -547,9 +547,13 @@ describe("a machine that stops answering", () => {
     assert.equal(machine.calls.length, 2);
   });
 
-  it("starts no deadline once the listing has answered", async () => {
-    const { host } = await openedOn("alpha");
-    assert.equal(host.activeTimers > 0, true);
+  it("starts no deadline once the listing has answered, and the one it had is gone", async () => {
+    const { host, machine } = mountChooser();
+    host.advance(700);
+    const whileWaiting = host.activeTimers;
+    machine.answer(0, listed("/home/me", "alpha"));
+    await host.idle();
+    assert.equal(host.activeTimers, whileWaiting - 1);
     host.advance(30000);
     assert.equal(message(host.drawn!), "");
     assert.deepEqual(rowNames(host.drawn!), ["..", "alpha"]);

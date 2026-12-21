@@ -1,4 +1,5 @@
-// The path field as the program sees it. Pure: the kit's retained text state sits behind it, in `view/path-field.ts`.
+// The text field as a program sees it: what the field tells the program, and what the program asks of the field. Pure: the kit's
+// retained text state sits behind it, in `view/handles.ts`, so a program and its tests never load the kit's field.
 
 /** What the field tells the program: its text changed, Enter was pressed, or it gained or lost the keyboard. */
 export type FieldEvents = {
@@ -8,7 +9,7 @@ export type FieldEvents = {
 };
 
 /** The retained text field: set and focused by commands, heard through its events. */
-export type PathField = {
+export type TextField = {
   /** Replaces the field's text. */
   readonly set: (text: string) => void;
   /** Gives the field the keyboard. */

@@ -17,7 +17,7 @@ export {
   type NameEntry,
   type NameEntryCommand,
   type NameEntryMsg,
-  type SubmitsReadMsg,
+  type NameSubmittedMsg,
 } from "./name-entry.ts";
 export {
   applyStoreChange,
@@ -28,4 +28,3 @@ export {
   type StoreWorld,
   type StoreWrittenMsg,
 } from "./store-change.ts";
-export { makeNameField, type FieldEvents, type NameField } from "./view/name-field.ts";

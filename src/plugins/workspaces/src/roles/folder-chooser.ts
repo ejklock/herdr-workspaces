@@ -6,8 +6,9 @@ import { theme } from "herdr";
 import { mount, type MountedView } from "@herdr-ade/view-program";
 import { roleWarning, runHost } from "#adapters/host.ts";
 import { failTheTask, hostAdapters } from "#adapters/host-adapters.ts";
+import { makeFieldHandles } from "#ui/field/view/handles.ts";
 import { folderChooser } from "#ui/folder-chooser/index.ts";
-import { makeHandles } from "#ui/folder-chooser/view/path-field.ts";
+import { START_FOLDER } from "#ui/folder-chooser/model.ts";
 
 export default class FolderChooser extends View {
   #mounted: InstanceType<MountedView> | undefined;
@@ -16,7 +17,7 @@ export default class FolderChooser extends View {
     const { program, adapters } = folderChooser({
       theme: () => theme(),
       exec: (command, args, options) => runHost({ verb: "exec", command, args, options }),
-      makeHandles,
+      makeHandles: (handlesCx) => makeFieldHandles(handlesCx, START_FOLDER),
     });
     const Mounted = mount(View, program, {
       adapters: { ...hostAdapters, ...adapters },

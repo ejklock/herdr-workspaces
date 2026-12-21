@@ -1,20 +1,12 @@
-// What the tests of the two dialogs share: the kit as the dialogs see it (with a text field), the stand-in for Herdr that holds
-// the host's state, a role mounted whole on the scripted host, and readers of what the dialog drew and what the host was asked.
-// Import this file before any module that loads a dialog: it registers the stand-ins those modules resolve against.
-import { register, registerHooks } from "node:module";
-import { ScriptedHost, findNode } from "@herdr-ade/view-program/testing";
-import type { ElementNode } from "@herdr-ade/view-program/testing";
+// What the tests of the roles that have a text field share: the stand-in for Herdr that holds the host's state, a role mounted
+// whole on the scripted host over the loop's stand-in for the kit, readers of what a role drew and what the host was asked,
+// and the person's part at the field: typing, pressing Enter and moving the keyboard.
+// Import this file before any module that loads a role: it registers the stand-in those modules resolve against.
+import { register } from "node:module";
+import { ScriptedHost, findNode, inputStateOf } from "@herdr-ade/view-program/testing";
+import type { ElementNode, InputState } from "@herdr-ade/view-program/testing";
 import { byId, callArgs, clickContext } from "../switcher/tree.ts";
-import type { FieldState } from "./input-kit.ts";
 
-const INPUT_KIT = new URL("./input-kit.ts", import.meta.url).href;
-
-// Registered after the loop's own hook, so it answers first: `gpui-base` gets the stand-in with a text field, and every other
-// name goes on to the loop's stand-ins.
-registerHooks({
-  resolve: (specifier, context, nextResolve) =>
-    specifier === "gpui-base" ? { url: INPUT_KIT, shortCircuit: true } : nextResolve(specifier, context),
-});
 register("../switcher/herdr-state-hooks.mjs", import.meta.url);
 
 export const stub = await import("../switcher/herdr-state-stub.ts");
@@ -48,52 +40,51 @@ export const called = (verb: string) => stub.calls.filter((call) => call.verb ==
 /** How many times the store file was written. */
 export const writes = () => called("writeTextFile").filter(([path]) => path === STORE_FILE).length;
 
-/**
- * Mounts a role on the scripted host as the mod's entry does, and draws it once. The scripted host's context has no focus
- * handles yet, so the role is given one that makes them.
- */
+/** Mounts a role on the scripted host as the mod's entry does, and draws it once. */
 export function mountRole(Role: unknown, props: object): ScriptedHost {
-  const Base = Role as new () => { init: (props: unknown, cx: unknown) => void };
-  class WithFocusHandles extends Base {
-    override init(given: unknown, cx: unknown): void {
-      const held = new Proxy(cx as object, {
-        get: (target, name) => (name === "focus_handle" ? () => ({}) : Reflect.get(target, name)),
-      });
-      super.init(given, held);
-    }
-  }
-  const host = new ScriptedHost(WithFocusHandles as never, props, {}, []);
+  const host = new ScriptedHost(Role as ConstructorParameters<typeof ScriptedHost>[0], props, {}, []);
   host.settle();
   return host;
 }
 
-/** The text field the dialog drew, to type into and to fire events from. */
-export function fieldOf(host: ScriptedHost): FieldState {
-  const node = findNode(host.drawn!, (candidate) => candidate.calls.some((call) => call.name === "input_state"));
-  const state = callArgs(node, "input_state")?.[0];
-  if (state === undefined) throw new Error("the dialog drew no text field");
-  return state as FieldState;
+/** The text state the role drew, to type into and to fire events from. */
+export function fieldOf(host: ScriptedHost): InputState {
+  const state = inputStateOf(host.drawn!);
+  if (state === undefined) throw new Error("the role drew no text field");
+  return state;
 }
 
-/** The field's frame, which carries the border the dialog draws it with. */
+/** The field's frame, which carries the border the role draws it with. */
 export function fieldFrame(host: ScriptedHost): ElementNode {
-  const node = findNode(host.drawn!, (candidate) => candidate.calls.some((call) => call.name === "input_state"));
-  if (node === undefined) throw new Error("the dialog drew no text field");
+  const node = findNode(host.drawn!, (candidate) => candidate.tag === "Input");
+  if (node === undefined) throw new Error("the role drew no text field");
   return node;
 }
 
 /** The context an event of the field is given: its `notify` asks the host to draw again. */
 const eventContext = (host: ScriptedHost) => ({ notify: () => host.invalidate() });
 
-/** A person types `text` in the field. */
+/** A person types `text` in the field; the host has not drawn since. */
+export function typeInField(host: ScriptedHost, text: string): void {
+  const field = fieldOf(host);
+  field.set_value(text);
+  field.emit("change", eventContext(host));
+}
+
+/** A person presses Enter in the field; the host has not drawn since. */
+export function enterInField(host: ScriptedHost): void {
+  fieldOf(host).emit("submit", eventContext(host));
+}
+
+/** A person types `text` in the field and the host draws. */
 export function typeName(host: ScriptedHost, text: string): void {
-  fieldOf(host).type(text, eventContext(host));
+  typeInField(host, text);
   host.settle();
 }
 
-/** A person presses Enter in the field. */
+/** A person presses Enter in the field and the host draws. */
 export function pressEnter(host: ScriptedHost): void {
-  fieldOf(host).emit("submit", eventContext(host));
+  enterInField(host);
   host.settle();
 }
 
@@ -103,7 +94,7 @@ export function moveKeyboard(host: ScriptedHost, event: "focus" | "blur"): void 
   host.settle();
 }
 
-/** A person presses a key while the dialog holds the keyboard; gives how many times the dialog stopped the key's travel. */
+/** A person presses a key while the role holds the keyboard; gives how many times the role stopped the key's travel. */
 export function pressKey(host: ScriptedHost, root: string, key: string): number {
   const frame = byId(host.drawn!, root);
   const handler = callArgs(frame, "on_key_down")?.[0];

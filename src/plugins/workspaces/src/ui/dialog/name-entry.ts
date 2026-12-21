@@ -1,5 +1,5 @@
 // What the workspace dialog and the group dialog share: a name typed in a field, the theme it is drawn in, a write in flight and
-// the overlay each closes. The field itself is a handle of the view; its text and its Enter presses reach the model as readings.
+// the overlay each closes. The field itself is a handle of the view; each thing it does reaches the model as a message of its own.
 // Pure: no Herdr, no kit.
 import type { CloseOverlayCommand } from "#ui/switcher/host-commands.ts";
 import { UNREAD_THEME, type Theme } from "#ui/switcher/workspace-look.ts";
@@ -10,28 +10,29 @@ export type NameEntry = {
   /** The id of this dialog's overlay, which the dialog closes. */
   readonly overlay: string;
   readonly theme: Theme;
-  /** The text in the field, as last read. */
+  /** The text in the field. */
   readonly name: string;
   /** Why the last write was refused; none while the name changes. */
   readonly error: string | undefined;
   /** Whether a write is in flight; the dialog stays open until it settles. */
   readonly saving: boolean;
-  /** How many Enter presses in the field the dialog has acted on. */
-  readonly submits: number;
+  /** Whether the field holds the keyboard. */
+  readonly nameFocused: boolean;
   /** Whether the field has still to take the keyboard once more, after the overlay is up. */
   readonly refocusPending: boolean;
 };
 
-/** The messages of a name field: what was read, and what a person did that every dialog answers alike. */
+/** The messages of a name field that every dialog answers alike: what the field did, and what a person did around it. */
 export type NameEntryMsg =
   | { readonly type: "themeRead"; readonly theme: Theme }
-  | { readonly type: "nameRead"; readonly text: string }
+  | { readonly type: "nameChanged"; readonly text: string }
+  | { readonly type: "nameFocused"; readonly focused: boolean }
   | { readonly type: "refocusDue" }
   | { readonly type: "cancelRequested" }
   | StoreRefusedMsg;
 
-/** How many Enter presses the field has taken, as last read. */
-export type SubmitsReadMsg = { readonly type: "submitsRead"; readonly count: number };
+/** Enter was pressed in the field; each dialog answers it by saving what it holds. */
+export type NameSubmittedMsg = { readonly type: "nameSubmitted" };
 
 /** Gives the keyboard to the field. */
 export type FocusNameCommand = { readonly type: "focusName" };
@@ -43,7 +44,7 @@ export type NameEntryCommand = CloseOverlayCommand | FocusNameCommand;
 export const REFOCUS_MS = 600;
 
 /**
- * The dialog before any reading: the overlay id comes from the props the host gave it.
+ * The dialog before anything happened in the field: the overlay id comes from the props the host gave it.
  *
  * @param {unknown} props - The props of the overlay.
  * @param {string} name - The text the field starts with.
@@ -57,15 +58,15 @@ export function startingEntry(props: unknown, name: string): NameEntry {
     name,
     error: undefined,
     saving: false,
-    submits: 0,
+    nameFocused: true,
     refocusPending: true,
   };
 }
 
 /**
- * What a message of the name field does to a dialog's model. A name read that differs clears the reason shown, a refused write
- * shows its reason, and Esc closes the dialog unless a write is in flight, because Herdr cancels an overlay's unfinished tasks
- * once it closes.
+ * What a message of the name field does to a dialog's model. Each change of the text takes the text and clears the reason
+ * shown, a refused write shows its reason, and Esc closes the dialog unless a write is in flight, because Herdr cancels an
+ * overlay's unfinished tasks once it closes.
  *
  * @param {Model} model - The dialog's model.
  * @param {NameEntryMsg} msg - The message.
@@ -78,8 +79,10 @@ export function followNameEntry<Model extends NameEntry>(
   switch (msg.type) {
     case "themeRead":
       return [{ ...model, theme: msg.theme }, []];
-    case "nameRead":
-      return msg.text === model.name ? [model, []] : [{ ...model, name: msg.text, error: undefined }, []];
+    case "nameChanged":
+      return [{ ...model, name: msg.text, error: undefined }, []];
+    case "nameFocused":
+      return msg.focused === model.nameFocused ? [model, []] : [{ ...model, nameFocused: msg.focused }, []];
     case "refocusDue":
       return [{ ...model, refocusPending: false }, [{ type: "focusName" }]];
     case "cancelRequested":
@@ -97,7 +100,8 @@ export function followNameEntry<Model extends NameEntry>(
  */
 export const isNameEntryMsg = (msg: { readonly type: string }): msg is NameEntryMsg =>
   msg.type === "themeRead" ||
-  msg.type === "nameRead" ||
+  msg.type === "nameChanged" ||
+  msg.type === "nameFocused" ||
   msg.type === "refocusDue" ||
   msg.type === "cancelRequested" ||
   msg.type === "storeRefused";

@@ -3,8 +3,8 @@
 //
 // | Case                          | Scenario                                                      | Asserts                                                   |
 // | starting state                | no props; an edit's props; props of the wrong type            | defaults, the edit's fields, junk ignored; the cores list |
-// | name read                     | the same text; another text with an error shown               | the same model object; the error cleared                  |
-// | Enter pressed                 | the count rises; the same count; while a write is in flight   | one write each time it rises; none otherwise              |
+// | name changed                  | the same text; another text with an error shown               | the name taken and the error cleared both times           |
+// | Enter pressed                 | after a change; again; while a write is in flight             | one write with the typed name; none while one is in flight |
 // | write settled                 | created; edited; deleted; refused                             | the commands that follow, the reason shown, saving ends   |
 // | escape                        | idle; saving                                                  | closes; asks for nothing                                  |
 // | store change                  | create, edit, vanished, delete, group rename, new group       | the store, the refusal and the id made                    |
@@ -67,13 +67,13 @@ describe("the starting state", () => {
 });
 
 describe("what was read", () => {
-  it("keeps the same model for a name that did not change, and clears the reason for one that did", () => {
+  it("takes each change of the name and clears the reason, even when the text is what the model already held", () => {
     const refused = run(START, { type: "storeRefused", error: "Enter a name." }).model;
     assert.equal(refused.error, "Enter a name.");
-    assert.equal(update(refused, { type: "nameRead", text: "" })[0], refused);
-    const typed = update(refused, { type: "nameRead", text: "A" })[0];
-    assert.equal(typed.name, "A");
-    assert.equal(typed.error, undefined);
+    const same = update(refused, { type: "nameChanged", text: "" })[0];
+    assert.deepEqual([same.name, same.error], ["", undefined]);
+    const typed = update(refused, { type: "nameChanged", text: "A" })[0];
+    assert.deepEqual([typed.name, typed.error], ["A", undefined]);
   });
 
   it("keeps the reason when an icon or a color is picked, and clears it when a core is", () => {
@@ -88,7 +88,7 @@ describe("what was read", () => {
     const cores = [{ name: "c", state: "connected" }];
     const model = run(
       START,
-      { type: "nameFocusRead", focused: false },
+      { type: "nameFocused", focused: false },
       { type: "themeRead", theme: { accent: "#123456" } as never },
       { type: "coresListed", cores },
     ).model;
@@ -110,7 +110,7 @@ describe("saving", () => {
   const FIELDS = { name: "Beta", icon: "server", color: "ansi3", machine: "c" };
 
   it("writes the fields as typed, for a new workspace and for an edit, and holds the dialog open meanwhile", () => {
-    const made = run(START, { type: "nameRead", text: " New " }, { type: "saveRequested" });
+    const made = run(START, { type: "nameChanged", text: " New " }, { type: "saveRequested" });
     assert.equal(made.model.saving, true);
     assert.deepEqual(made.commands, [
       {
@@ -128,17 +128,21 @@ describe("saving", () => {
     ]);
   });
 
-  it("acts on each rise of the Enter count, and on none that is repeated or comes while a write is in flight", () => {
-    const first = run(START, { type: "submitsRead", count: 0 });
-    assert.deepEqual(first.commands, []);
-    assert.equal(first.models[0], START);
-    const once = run(START, { type: "submitsRead", count: 1 });
+  it("saves on Enter with the name typed before it, and on no Enter that comes while a write is in flight", () => {
+    const once = run(START, { type: "nameChanged", text: "Typed" }, { type: "nameSubmitted" });
     assert.equal(once.commands.length, 1);
-    assert.equal(once.model.submits, 1);
-    const again = run(once.model, { type: "submitsRead", count: 1 }, { type: "submitsRead", count: 2 });
+    assert.equal(once.model.saving, true);
+    assert.deepEqual(once.commands[0], {
+      type: "changeStore",
+      change: {
+        kind: "saveWorkspace",
+        id: undefined,
+        fields: { name: "Typed", icon: "folder", color: "ansi6", machine: undefined },
+      },
+    });
+    const again = run(once.model, { type: "nameSubmitted" }, { type: "nameSubmitted" });
     assert.deepEqual(again.commands, []);
-    assert.equal(again.model.submits, 2);
-    const settled = run(once.model, { type: "storeRefused", error: "x" }, { type: "submitsRead", count: 2 });
+    const settled = run(once.model, { type: "storeRefused", error: "x" }, { type: "nameSubmitted" });
     assert.equal(settled.commands.length, 1);
   });
 

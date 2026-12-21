@@ -7,10 +7,10 @@ import type { ViewCtx } from "@herdr-ade/view-program";
 import { WORKSPACE_ICONS } from "#kernel/store.ts";
 import { iconPath, workspaceColor, type Theme } from "#ui/switcher/workspace-look.ts";
 import type { CoreChoice, DialogModel, DialogMsg } from "./model.ts";
-import type { NameField } from "./view/name-field.ts";
+import type { FieldHandles } from "#ui/field/index.ts";
 import { dialogButton, dialogFrame, dialogTitle, fieldLabel, hex, nameInput, reasonLine } from "./view/frame.ts";
 
-type Send = ViewCtx<DialogMsg, NameField>["dispatch"];
+type Send = ViewCtx<DialogMsg, FieldHandles>["dispatch"];
 
 const COLOR_NAMES = Object.keys(WORKSPACE_COLORS);
 
@@ -99,10 +99,10 @@ function deleteControls(t: Theme, model: DialogModel, send: Send) {
  * Draws the dialog from the model.
  *
  * @param {DialogModel} model - The dialog's model.
- * @param {ViewCtx<DialogMsg, NameField>} ctx - Sends the message of each click, and holds the name field.
+ * @param {ViewCtx<DialogMsg, FieldHandles>} ctx - Sends the message of each click, and holds the name field.
  * @returns {ReturnType<typeof dialogFrame>} The dialog's element.
  */
-export function view(model: DialogModel, ctx: ViewCtx<DialogMsg, NameField>) {
+export function view(model: DialogModel, ctx: ViewCtx<DialogMsg, FieldHandles>) {
   const t = model.theme;
   const send = ctx.dispatch;
   return dialogFrame(t, "workspace-dialog", ctx.handles, send)

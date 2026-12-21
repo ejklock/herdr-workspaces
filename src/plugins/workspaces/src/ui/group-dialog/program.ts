@@ -1,16 +1,16 @@
-// The group dialog as a program for the shared view loop. Its name field is a handle of the view, read through the same
-// readings as the workspace dialog's (`#ui/dialog/program.ts`); a program is made for one dialog, because its readings and its
-// command that moves the keyboard are about that dialog's field.
+// The group dialog as a program for the shared view loop. Its name field is a handle of the view, heard through the same
+// subscription as the workspace dialog's (`#ui/dialog/program.ts`); a program is made for one dialog, because its subscription
+// and its command that moves the keyboard are about that dialog's field.
 import type { Program } from "@herdr-ade/view-program";
 import { nameEntrySubscriptions, type DialogReads } from "#ui/dialog/program.ts";
-import { makeNameField, type NameField } from "#ui/dialog/view/name-field.ts";
+import { makeFieldHandles, type FieldHandles } from "#ui/field/view/handles.ts";
 import { init, type GroupDialogCommand, type GroupDialogModel, type GroupDialogMsg } from "./model.ts";
 import { update } from "./update.ts";
 import { view } from "./view.ts";
 
 /** A group dialog's program, and the function its adapter runs to give the keyboard back to the field. */
 export type GroupDialogProgram = {
-  readonly program: Program<GroupDialogModel, GroupDialogMsg, GroupDialogCommand, NameField>;
+  readonly program: Program<GroupDialogModel, GroupDialogMsg, GroupDialogCommand, FieldHandles>;
   readonly focusName: () => void;
 };
 
@@ -23,20 +23,16 @@ export type GroupDialogProgram = {
  */
 export function groupDialogProgram(props: unknown, reads: DialogReads): GroupDialogProgram {
   const [start] = init(props);
-  let held: NameField | undefined;
-  const field = (): NameField => {
-    if (held === undefined) throw new Error("the name field was read before the view started");
-    return held;
-  };
+  let held: FieldHandles | undefined;
   const program: GroupDialogProgram["program"] = {
     init,
     update,
     view,
     handles: (cx) => {
-      held = makeNameField(cx, start.name);
+      held = makeFieldHandles(cx, start.name);
       return held;
     },
-    subscriptions: (model) => nameEntrySubscriptions(field, reads, model),
+    subscriptions: (model) => nameEntrySubscriptions(() => held?.field, reads, model),
   };
-  return { program, focusName: () => held?.input.focus() };
+  return { program, focusName: () => held?.field.focus() };
 }

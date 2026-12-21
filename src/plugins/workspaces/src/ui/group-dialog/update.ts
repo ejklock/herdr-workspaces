@@ -25,8 +25,7 @@ function save(model: GroupDialogModel): Step {
 export function update(model: GroupDialogModel, msg: GroupDialogMsg): Step {
   if (isNameEntryMsg(msg)) return followNameEntry(model, msg);
   switch (msg.type) {
-    case "submitsRead":
-      return msg.count === model.submits ? [model, []] : save({ ...model, submits: msg.count });
+    case "nameSubmitted":
     case "saveRequested":
       return save(model);
     case "storeWritten":

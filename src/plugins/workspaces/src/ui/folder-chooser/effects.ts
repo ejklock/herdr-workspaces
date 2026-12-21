@@ -1,7 +1,7 @@
 // What the chooser's commands do against the machine and the path field. The host's calls are handed in, so nothing here
 // imports Herdr: the role gives the machine's `exec`.
 import { folderListArgs } from "#kernel/folders.ts";
-import type { PathField } from "./field.ts";
+import type { TextField } from "#ui/field/index.ts";
 import {
   LIST_TIMEOUT_MS,
   type FocusFieldCommand,
@@ -21,10 +21,10 @@ export type ExecOnMachine = (
  * The adapters of the chooser's own commands.
  *
  * @param {ExecOnMachine} exec - Runs the listing script on the machine.
- * @param {() => PathField | undefined} field - The path field of the view the commands belong to, once the view made it.
+ * @param {() => TextField | undefined} field - The path field of the view the commands belong to, once the view made it.
  * @returns {object} The adapters of `listFolder`, `setField` and `focusField`.
  */
-export function folderChooserAdapters(exec: ExecOnMachine, field: () => PathField | undefined) {
+export function folderChooserAdapters(exec: ExecOnMachine, field: () => TextField | undefined) {
   return {
     /** A listing that fails or never answers is an outcome for the program to show, not a failure of the command. */
     listFolder: async (command: ListFolderCommand): Promise<FolderChooserMsg> => {

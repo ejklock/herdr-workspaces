@@ -7,7 +7,7 @@ import {
   type NameEntry,
   type NameEntryCommand,
   type NameEntryMsg,
-  type SubmitsReadMsg,
+  type NameSubmittedMsg,
 } from "./name-entry.ts";
 import type { ChangeStoreCommand, StoreWrittenMsg } from "./store-change.ts";
 
@@ -31,16 +31,13 @@ export type DialogModel = NameEntry & {
   readonly cores: Cores;
   /** Whether Delete was pressed and Confirm delete is shown. */
   readonly confirming: boolean;
-  /** Whether the name field holds the keyboard. */
-  readonly nameFocused: boolean;
 };
 
-/** What happens to the dialog: a reading changed, or a person chose something. */
+/** What happens to the dialog: the theme was read, the name field did something, or a person chose something. */
 export type DialogMsg =
   | NameEntryMsg
-  | SubmitsReadMsg
+  | NameSubmittedMsg
   | StoreWrittenMsg
-  | { readonly type: "nameFocusRead"; readonly focused: boolean }
   | { readonly type: "iconChosen"; readonly icon: string }
   | { readonly type: "colorChosen"; readonly color: string }
   | { readonly type: "coreChosen"; readonly machine: string | undefined }
@@ -70,7 +67,7 @@ const [FIRST_COLOR = "accent"] = Object.keys(WORKSPACE_COLORS);
 const textOf = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 
 /**
- * The dialog before any reading. It makes a workspace when the props name none, and edits the one they name otherwise; the
+ * The dialog before anything happened in it. It makes a workspace when the props name none, and edits the one they name otherwise; the
  * icon and color default to the first of each, and a prop that is not text is ignored.
  *
  * @param {unknown} props - The props of the overlay: `{ role: "dialog", overlay, id?, name?, icon?, color?, machine? }`.
@@ -87,7 +84,6 @@ export function init(props: unknown): readonly [DialogModel, readonly DialogComm
     machine: textOf(given["machine"]),
     cores: { kind: "loading" },
     confirming: false,
-    nameFocused: true,
   };
   return [model, [{ type: "listCores", id }]];
 }

@@ -35,19 +35,11 @@ function written(model: DialogModel, msg: StoreWrittenMsg): Step {
 type FieldMsg = Extract<
   DialogMsg,
   {
-    readonly type:
-      | "nameFocusRead"
-      | "iconChosen"
-      | "colorChosen"
-      | "coreChosen"
-      | "coresListed"
-      | "coresFailed"
-      | "deleteRequested";
+    readonly type: "iconChosen" | "colorChosen" | "coreChosen" | "coresListed" | "coresFailed" | "deleteRequested";
   }
 >;
 
 const FIELD_MSGS: ReadonlySet<string> = new Set([
-  "nameFocusRead",
   "iconChosen",
   "colorChosen",
   "coreChosen",
@@ -58,11 +50,9 @@ const FIELD_MSGS: ReadonlySet<string> = new Set([
 
 const isFieldMsg = (msg: DialogMsg): msg is FieldMsg => FIELD_MSGS.has(msg.type);
 
-/** The model with what the person picked or what was read; the same object when the keyboard did not move. */
+/** The model with what the person picked or what was listed. */
 function withField(model: DialogModel, msg: FieldMsg): DialogModel {
   switch (msg.type) {
-    case "nameFocusRead":
-      return msg.focused === model.nameFocused ? model : { ...model, nameFocused: msg.focused };
     case "iconChosen":
       return { ...model, icon: msg.icon };
     case "colorChosen":
@@ -76,11 +66,6 @@ function withField(model: DialogModel, msg: FieldMsg): DialogModel {
     case "deleteRequested":
       return { ...model, confirming: true };
   }
-}
-
-/** The step after an Enter count was read: it acts only when the count rose. */
-function submitted(model: DialogModel, count: number): Step {
-  return count === model.submits ? [model, []] : save({ ...model, submits: count });
 }
 
 /** The step after Confirm delete: it deletes the workspace the dialog was opened for; a dialog that makes one has none. */
@@ -100,8 +85,7 @@ export function update(model: DialogModel, msg: DialogMsg): Step {
   if (isNameEntryMsg(msg)) return followNameEntry(model, msg);
   if (isFieldMsg(msg)) return [withField(model, msg), []];
   switch (msg.type) {
-    case "submitsRead":
-      return submitted(model, msg.count);
+    case "nameSubmitted":
     case "saveRequested":
       return save(model);
     case "deleteConfirmed":

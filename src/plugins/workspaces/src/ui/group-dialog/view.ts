@@ -2,18 +2,18 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import type { ViewCtx } from "@herdr-ade/view-program";
-import type { NameField } from "#ui/dialog/view/name-field.ts";
 import { dialogButton, dialogFrame, dialogTitle, fieldLabel, nameInput, reasonLine } from "#ui/dialog/view/frame.ts";
+import type { FieldHandles } from "#ui/field/index.ts";
 import type { GroupDialogModel, GroupDialogMsg } from "./model.ts";
 
 /**
  * Draws the dialog from the model.
  *
  * @param {GroupDialogModel} model - The dialog's model.
- * @param {ViewCtx<GroupDialogMsg, NameField>} ctx - Sends the message of each click, and holds the name field.
+ * @param {ViewCtx<GroupDialogMsg, FieldHandles>} ctx - Sends the message of each click, and holds the name field.
  * @returns {ReturnType<typeof dialogFrame>} The dialog's element.
  */
-export function view(model: GroupDialogModel, ctx: ViewCtx<GroupDialogMsg, NameField>) {
+export function view(model: GroupDialogModel, ctx: ViewCtx<GroupDialogMsg, FieldHandles>) {
   const t = model.theme;
   const send = ctx.dispatch;
   const renaming = model.group !== undefined;

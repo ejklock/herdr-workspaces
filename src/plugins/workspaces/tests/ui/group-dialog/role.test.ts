@@ -6,6 +6,8 @@
 // | new group for a space      | open for a space of Default; and for a space of a workspace      | the group is made and the space is in it                 |
 // | rename                     | open for a group, type, press Save                               | the group keeps its id and members; the dialog closes    |
 // | Enter                      | press Enter in the field, twice while the write is in flight     | one write                                                |
+// | Enter in the frame of a key| type and press Enter with no draw between; twice; after the stop | the whole typed name is written once; nothing after the stop |
+// | a change clears the reason | a reason is shown; the text changes and returns before a draw    | the reason is gone                                       |
 // | empty name                 | nothing, then spaces                                             | "Enter a name."; nothing written; the dialog stays       |
 // | name taken                 | the name of a group of the same workspace, in another case       | refused with the reason; the same name in another workspace is allowed |
 // | the group vanished         | rename a group the store lost                                    | "This group no longer exists."; nothing written          |
@@ -19,6 +21,7 @@ import assert from "node:assert/strict";
 import { byId, callArgs, click, ids, texts } from "../switcher/tree.ts";
 import {
   called,
+  enterInField,
   fieldFrame,
   fieldOf,
   fileHolds,
@@ -29,6 +32,7 @@ import {
   stub,
   storeInFile,
   storeOf,
+  typeInField,
   typeName,
   workspace,
   writes,
@@ -141,6 +145,37 @@ describe("making a group", () => {
   });
 });
 
+describe("Enter in the frame of the last key", () => {
+  it("saves the whole typed name with no draw between the key and Enter", async () => {
+    fileHolds(storeOf([]));
+    const host = await open();
+    typeInField(host, "Bui");
+    typeInField(host, "Build");
+    enterInField(host);
+    await host.idle();
+    assert.equal(writes(), 1);
+    assert.deepEqual(storeInFile()["groups"], [group("build", "Build")]);
+  });
+
+  it("writes once for two Enters with no draw between", async () => {
+    const host = await open();
+    typeInField(host, "Twice");
+    enterInField(host);
+    enterInField(host);
+    await host.idle();
+    assert.equal(writes(), 1);
+  });
+
+  it("sends nothing to the dialog once its view stopped, so a late Enter writes nothing", async () => {
+    const host = await open();
+    host.close();
+    typeInField(host, "Late");
+    enterInField(host);
+    await host.idle();
+    assert.equal(writes(), 0);
+  });
+});
+
 describe("a name that is refused", () => {
   it("keeps the dialog open and writes nothing for an empty name or one of spaces", async () => {
     const host = await open();
@@ -157,6 +192,16 @@ describe("a name that is refused", () => {
     const host = await open();
     await press(host, "gd-save");
     typeName(host, "N");
+    assert.equal(errorOf(host), "");
+  });
+
+  it("clears the reason on the next change even when the text returns to what it was before the draw", async () => {
+    const host = await open();
+    await press(host, "gd-save");
+    assert.equal(errorOf(host), "Enter a name.");
+    typeInField(host, "N");
+    typeInField(host, "");
+    host.settle();
     assert.equal(errorOf(host), "");
   });
 
@@ -207,7 +252,7 @@ describe("renaming a group", () => {
     assert.ok(texts(host.drawn!).includes("Rename group"));
     assert.deepEqual(texts(byId(host.drawn!, "gd-save")!), ["Save"]);
     assert.equal(fieldOf(host).value(), "Old");
-    assert.deepEqual(fieldOf(host).selection, { start: 0, end: 3 });
+    assert.deepEqual(fieldOf(host).selected_range(), { start: 0, end: 3 });
     typeName(host, "Fresh");
     await press(host, "gd-save");
     assert.deepEqual(storeInFile()["groups"], [group("g1", "Fresh", "a"), group("g2", "Other", "a")]);

@@ -4,7 +4,7 @@ import {
   type NameEntry,
   type NameEntryCommand,
   type NameEntryMsg,
-  type SubmitsReadMsg,
+  type NameSubmittedMsg,
 } from "#ui/dialog/name-entry.ts";
 import type { ChangeStoreCommand, StoreWrittenMsg } from "#ui/dialog/store-change.ts";
 
@@ -16,8 +16,8 @@ export type GroupDialogModel = NameEntry & {
   readonly space: string | undefined;
 };
 
-/** What happens to the dialog: a reading changed, or a person chose something. */
-export type GroupDialogMsg = NameEntryMsg | SubmitsReadMsg | StoreWrittenMsg | { readonly type: "saveRequested" };
+/** What happens to the dialog: the theme was read, the name field did something, or a person chose something. */
+export type GroupDialogMsg = NameEntryMsg | NameSubmittedMsg | StoreWrittenMsg | { readonly type: "saveRequested" };
 
 /** What the dialog asks of Herdr. */
 export type GroupDialogCommand = NameEntryCommand | ChangeStoreCommand;
@@ -25,7 +25,7 @@ export type GroupDialogCommand = NameEntryCommand | ChangeStoreCommand;
 const textOf = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 
 /**
- * The dialog before any reading. It renames the group the props name, and otherwise makes a group, with the space they name
+ * The dialog before anything happened in it. It renames the group the props name, and otherwise makes a group, with the space they name
  * in it; a prop that is not text is ignored.
  *
  * @param {unknown} props - The props of the overlay: `{ role: "group-dialog", overlay, group?, name?, space? }`.
