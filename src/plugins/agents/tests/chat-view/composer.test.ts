@@ -3441,6 +3441,30 @@ describe("a paste with no text in the field", () => {
     assert.equal(heldCard(made.composer)?.action, "Send anyway");
   });
 
+  it("sends the draft over the tokens once the screen can be read again, after a press while it could not be", async () => {
+    const made = withModel();
+    made.composer.edit("t1", "this");
+    await made.composer.pasteWithoutText("t1");
+    made.terminal.mute = "fail";
+    await made.composer.press("t1", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.terminal.submitted, []);
+    made.terminal.mute = undefined;
+    await made.composer.press("t1", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.terminal.submitted, ["[Image #1] \nthis"]);
+    assert.equal(heldCard(made.composer), undefined);
+  });
+
+  it("sends the draft over the text before the paste and the token that is left, after the person removed another token", async () => {
+    const made = withModel({ draft: "see" });
+    made.composer.edit("t1", "this");
+    await made.composer.pasteWithoutText("t1");
+    await made.composer.pasteWithoutText("t1");
+    made.terminal.clear();
+    made.terminal.type("see[Image #2] ");
+    await made.composer.press("t1", "idle", BANG, view(EARLIER));
+    assert.deepEqual(made.terminal.submitted, ["see[Image #2] \nthis"]);
+  });
+
   describe("with a shell command in the field and the token waiting", () => {
     const REFUSED =
       "The terminal's prompt holds an image, and a shell command typed after it would not run as one. Remove the image there, or delete the ! to send a message.";
@@ -3455,6 +3479,29 @@ describe("a paste with no text in the field", () => {
       assert.equal(made.composer.draft("t1"), "!ls");
       assert.equal(made.composer.card("t1", "idle").notice, REFUSED);
       assert.equal(made.composer.card("t1", "idle").error, undefined);
+    });
+
+    it("sends nothing while the token waits, though the prompt could not be read before the paste", async () => {
+      const made = withModel();
+      made.composer.edit("t1", "!ls");
+      made.terminal.mute = "fail";
+      await made.composer.pasteWithoutText("t1");
+      made.terminal.mute = undefined;
+      await made.composer.press("t1", "idle", BANG, view(EARLIER));
+      assert.equal(made.calls.filter((call) => call[0] === "send").length, 0);
+      assert.equal(made.composer.card("t1", "idle").notice, REFUSED);
+      made.terminal.clear();
+      await made.composer.press("t1", "idle", BANG, view(EARLIER));
+      assert.deepEqual(made.terminal.submitted, ["!ls"]);
+    });
+
+    it("sends nothing while the token waits, though the prompt held a slash command before the paste", async () => {
+      const made = withModel({ draft: "/help" });
+      made.composer.edit("t1", "!ls");
+      await made.composer.pasteWithoutText("t1");
+      await made.composer.press("t1", "idle", BANG, view(EARLIER));
+      assert.equal(made.calls.filter((call) => call[0] === "send").length, 0);
+      assert.equal(made.composer.card("t1", "idle").notice, REFUSED);
     });
 
     it("sends the command once the person removed the image in the terminal", async () => {
