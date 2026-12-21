@@ -246,7 +246,7 @@ describe("a commit with nothing staged", () => {
   });
 
   it("stages the listed files by path and then commits when the dialog is confirmed", async () => {
-    const host = await mountChanges({ acceptNotifyInRender: true });
+    const host = await mountChanges();
     await type(host, "fix the parser");
     await click(host, "commit");
     await confirm(host, "confirm");
@@ -259,7 +259,7 @@ describe("a commit with nothing staged", () => {
   });
 
   it("runs a confirmation once, however often the list is drawn after it", async () => {
-    const host = await mountChanges({ acceptNotifyInRender: true });
+    const host = await mountChanges();
     await type(host, "fix the parser");
     await click(host, "commit");
     await confirm(host, "confirm");
@@ -269,7 +269,7 @@ describe("a commit with nothing staged", () => {
   });
 
   it("commits without asking from then on when the dialog's Always was chosen", async () => {
-    const host = await mountChanges({ acceptNotifyInRender: true });
+    const host = await mountChanges();
     await type(host, "first");
     await click(host, "commit");
     await confirm(host, "extra");
@@ -285,7 +285,7 @@ describe("a commit with nothing staged", () => {
   });
 
   it("commits nothing when the confirmed files are gone by the time the dialog answers", async () => {
-    const host = await mountChanges({ acceptNotifyInRender: true });
+    const host = await mountChanges();
     await type(host, "fix the parser");
     await click(host, "commit");
     repo.entries = [];
@@ -297,7 +297,7 @@ describe("a commit with nothing staged", () => {
   });
 
   it("never commits after a refused stage, shows the refusal and keeps the typed message", async () => {
-    const host = await mountChanges({ acceptNotifyInRender: true });
+    const host = await mountChanges();
     const original = fake.world.exec;
     fake.world.exec = async (call) =>
       call.command === "env" && call.args.includes("add")
@@ -315,7 +315,7 @@ describe("a commit with nothing staged", () => {
 describe("a commit with nothing staged and a cut list", () => {
   it("stages everything with one command when the changes listed are only the first ones and none is conflicted", async () => {
     repo.entries = Array.from({ length: 1001 }, (_, i) => ({ xy: " M", path: `f${i}.ts`, add: 1, del: 0 }));
-    const host = await mountChanges({ acceptNotifyInRender: true });
+    const host = await mountChanges();
     assert.ok(allTexts(host).includes("Showing the first 1,000 changed files"));
     await type(host, "fix the parser");
     await click(host, "commit");

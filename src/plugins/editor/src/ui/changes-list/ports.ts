@@ -1,0 +1,87 @@
+// What the column reaches without the kit and without Herdr: its commit field, and the list that hosts it. The kit's text state sits
+// behind the field port in `view/handles.ts`, and the hosting list gives the seam, so the program and its tests never load either.
+import type { ChangesMsg, Legacy, Snapshot } from "./model.ts";
+
+/** What the commit field tells the program: its text changed, it has or lost the keyboard, or Enter was pressed in it. */
+export type FieldEvents = {
+  readonly changed: (text: string) => void;
+  readonly focused: (has: boolean) => void;
+  readonly submitted: () => void;
+};
+
+/** The retained commit field: heard through its events, and given a text. */
+export type TextField = {
+  /**
+   * Starts sending the field's events to `events`.
+   *
+   * @param {FieldEvents} events - Where the events go.
+   * @returns {() => void} What stops them.
+   */
+  readonly listen: (events: FieldEvents) => () => void;
+  /** Puts a text in the field. */
+  readonly set: (text: string) => void;
+};
+
+/** The repository a command works in, as the list held it when the command was given the list's busy mark. */
+export type Claim = {
+  readonly root: string;
+  readonly on: string | null;
+  /** Names the folder and machine; what the command's note is kept for, until the list shows another one. */
+  readonly context: string | undefined;
+};
+
+/**
+ * What the list that hosts the column lends it. The list owns the load of the repository and the one busy mark that keeps a
+ * read from running over a git command, so every command that works in the repository goes through it.
+ */
+export type Seam = {
+  /** A plain copy of what the list holds and the column shows. */
+  readonly readSnapshot: () => Snapshot;
+  /** Gives the list's busy mark to the command and clears the note; none when a read or command runs, or no repository is read. */
+  readonly claim: () => Claim | undefined;
+  /** Ends what `claim` began; with `reload`, the list reads the repository again, its history logs too. */
+  readonly release: (reload: boolean) => void;
+  /** Sets the note under the files; none clears it. */
+  readonly say: (note: string | null) => void;
+  /** Whether the list still shows the folder and machine named by `context`. */
+  readonly still: (context: string | undefined) => boolean;
+  /** Gives the keyboard back to the list's frame, so its arrow keys keep working. */
+  readonly focusFrame: () => void;
+  /** Turns the files column back into the working-tree changes. */
+  readonly closeCommit: () => void;
+  /** Runs what the column does not handle itself, with the list's own handler. */
+  readonly runLegacy: (run: Legacy) => void;
+};
+
+/** A key pressed in the list, as the host reports it. */
+export type KeyPress = { readonly key: string; readonly keystroke: string };
+
+/** A source subscription of the loop: started when its key is wanted, it sends messages until the function it returns is called. */
+export type MsgSource = {
+  readonly key: string;
+  readonly kind: "source";
+  readonly start: (send: (msg: ChangesMsg) => void) => () => void;
+};
+
+/**
+ * A source that sends a message for each change, focus, blur and Enter of the commit field, in the order they happen. It stops with
+ * the view.
+ *
+ * @param {() => TextField | undefined} field - The view's field, once the view made it.
+ * @returns {MsgSource} The subscription to want for the life of the view.
+ */
+export function fieldSource(field: () => TextField | undefined): MsgSource {
+  return {
+    key: "commit-field",
+    kind: "source",
+    start: (send) => {
+      const held = field();
+      if (held === undefined) return () => {};
+      return held.listen({
+        changed: (text) => send({ type: "fieldChanged", text }),
+        focused: (focused) => send({ type: "fieldFocused", focused }),
+        submitted: () => send({ type: "fieldSubmitted" }),
+      });
+    },
+  };
+}

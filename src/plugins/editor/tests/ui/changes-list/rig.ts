@@ -36,32 +36,12 @@ export function focusTerminalIn(folder: string): void {
   fake.world.panes = [{ pane: "pane-1", tab: "tab-1", cwd: folder }];
 }
 
-/** How the list is mounted. */
-export type MountOptions = {
-  /**
-   * Lets a `notify` made while the view draws go through instead of failing, as the scripted host makes it fail. Today's list runs
-   * a menu item the person picked and a request the person confirmed from its draw, and those end in a `notify`; the kit's
-   * typings say a notify during a draw throws. A test of one of those two paths mounts the list on this lenient host.
-   */
-  readonly acceptNotifyInRender?: boolean;
-};
-
 /** The list as the mod ships it, mounted on a scripted host; the first draw and the work it starts have run. */
-export async function mountChanges(options: MountOptions = {}): Promise<ScriptedHost> {
+export async function mountChanges(): Promise<ScriptedHost> {
   const { default: Changes } = (await import(ENTRY)) as { default: Mounted };
   const host = new ScriptedHost(Changes, undefined, {}, []);
-  if (options.acceptNotifyInRender === true) acceptNotifyInRender(host);
   await work(host);
   return host;
-}
-
-/** Makes the host's refusal of a render-phase notify a no-op, keeping its other refusals; the notify still invalidates the view. */
-function acceptNotifyInRender(host: ScriptedHost): void {
-  const refusing = host as unknown as { refuseInRender(call: string): void };
-  const refuse = refusing.refuseInRender.bind(host);
-  refusing.refuseInRender = (call) => {
-    if (call !== "cx.notify()") refuse(call);
-  };
 }
 
 /** One changed path as git's porcelain status lists it: its two-letter state and the line counts its diff reports. */
@@ -113,9 +93,12 @@ export class FakeRepo {
    * @returns {() => void} Lets the held read go on.
    */
   holdReads(): () => void {
-    return this.hold((gate) => {
-      this.readGate = gate;
-    });
+    return this.hold(
+      () => this.readGate,
+      (gate) => {
+        this.readGate = gate;
+      },
+    );
   }
 
   /**
@@ -124,21 +107,24 @@ export class FakeRepo {
    * @returns {() => void} Lets the held commit go on.
    */
   holdCommit(): () => void {
-    return this.hold((gate) => {
-      this.commitGate = gate;
-    });
+    return this.hold(
+      () => this.commitGate,
+      (gate) => {
+        this.commitGate = gate;
+      },
+    );
   }
 
-  private hold(set: (gate: Promise<void> | undefined) => void): () => void {
+  /** Holds with a new gate; letting it go clears the held gate only while it is still this one, so a later hold stays held. */
+  private hold(get: () => Promise<void> | undefined, set: (gate: Promise<void> | undefined) => void): () => void {
     let release: () => void = () => {};
-    set(
-      new Promise<void>((resolve) => {
-        release = resolve;
-      }),
-    );
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    set(gate);
     return () => {
       release();
-      set(undefined);
+      if (get() === gate) set(undefined);
     };
   }
 

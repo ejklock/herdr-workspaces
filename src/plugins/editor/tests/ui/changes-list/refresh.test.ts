@@ -8,6 +8,7 @@
 // | the watch          | mounted                | one wake, a burst of wakes, wakes spread apart        | a read 200 ms after the last wake: none before, one per burst   |
 // | a read that runs   | mounted                | a tick, or two, while a read is held                  | no second read starts; one more starts when the first ends      |
 // | another folder     | mounted                | the focus moves to a terminal in another folder       | the list reads that folder and forgets the first's files        |
+// | the view closes    | mounted                | the view is closed, then twenty seconds and a wake pass | the watch is cancelled; no read starts                          |
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { FakeRepo, ROOT, fake, fileRows, focusTerminalIn, mountChanges, work } from "./rig.ts";
@@ -164,13 +165,32 @@ describe("a read that is still running", () => {
 
   it("shows the files of the first read when it ends, then those of the one that followed", async () => {
     const host = await mountChanges();
-    const release = repo.holdReads();
+    const releaseFirst = repo.holdReads();
     await elapse(host, 10000);
+    await elapse(host, 10000);
+    const releaseFollowing = repo.holdReads();
+    releaseFirst();
+    await work(host);
+    assert.equal(repo.reads, 3, "the follow-up read has started and is held");
+    assert.deepEqual(keys(host), ["header:changes", "changes:a.ts"]);
     repo.entries = [{ xy: " M", path: "later.ts", add: 1, del: 0 }];
-    await elapse(host, 10000);
-    release();
+    releaseFollowing();
     await work(host);
     assert.deepEqual(keys(host), ["header:changes", "changes:later.ts"]);
+  });
+});
+
+describe("the view is closed", () => {
+  it("cancels the folder watch and starts no read for the tick or a change that comes after", async () => {
+    const host = await mountChanges();
+    const watch = fake.watches[0];
+    host.close();
+    assert.equal(watch?.cancelled, true);
+    await elapse(host, 10000);
+    await elapse(host, 10000);
+    watch?.wake(["a.ts"]);
+    await elapse(host, 200);
+    assert.equal(repo.reads, 1);
   });
 });
 

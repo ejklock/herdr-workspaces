@@ -295,20 +295,6 @@
   },
   {
     "type": "dependency",
-    "from": "src/plugins/editor/src/list/main.ts",
-    "to": "src/plugins/editor/src/kernel/diff-pane.ts",
-    "unresolvedTo": "../kernel/diff-pane.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "src/plugins/editor/src/list/ops.ts",
     "to": "src/plugins/editor/src/kernel/git.ts",
     "unresolvedTo": "../kernel/git.ts",

@@ -5,7 +5,7 @@
 // | Case              | Level                  | Scenario                                              | Asserts                                                              |
 // | the first draw    | mounted, scripted host | a repository with staged, unstaged and conflicted files | the sections in order with their counts, each file with its counts, the header totals |
 // | the empty states  | mounted                | a clean repository; a folder outside a repository     | the empty text of each                                               |
-// | a file is clicked | mounted                | a click on a file row                                 | the diff pane's targets written once and the diff pane opened; focus when one shows |
+// | a file is clicked | mounted                | a click on a file row                                 | the diff pane's targets written once and the diff pane opened                         |
 // | a header is clicked | mounted              | a click on a section header                           | the section folds, and opens again                                   |
 // | staging           | mounted                | the stage and unstage items picked on a row's menu    | the git command for that path, and the file in its new section       |
 // | a header's menu   | mounted                | Stage all and Unstage all picked on a section header  | one command for the section's listed paths; no menu for Merge Changes |
@@ -176,9 +176,6 @@ describe("a section header is clicked", () => {
   });
 });
 
-/** The list on the host that accepts what a picked menu item ends in: a notify while the list draws. */
-const mountForPicks = () => mountChanges({ acceptNotifyInRender: true });
-
 /** What the host would store when the menu a right-click opened has an item picked: the open popup's own target and root. */
 async function pickFromMenu(host: Awaited<ReturnType<typeof mountChanges>>, key: string, item: string, seq = 1) {
   const before = fake.overlays.length;
@@ -210,7 +207,7 @@ describe("a file is staged or unstaged from its menu", () => {
   });
 
   it("stages the picked Changes file by its path alone, then lists it under Staged Changes", async () => {
-    const host = await mountForPicks();
+    const host = await mountChanges();
     await pickFromMenu(host, "changes:a.ts", "stage");
     assert.deepEqual(repo.writes, [["--literal-pathspecs", "add", "-A", "--", "a.ts"]]);
     assert.deepEqual(
@@ -220,7 +217,7 @@ describe("a file is staged or unstaged from its menu", () => {
   });
 
   it("unstages the picked Staged Changes file by its path alone, then lists it under Changes", async () => {
-    const host = await mountForPicks();
+    const host = await mountChanges();
     await pickFromMenu(host, "staged:b.ts", "unstage");
     assert.deepEqual(repo.writes, [["--literal-pathspecs", "reset", "-q", "--", "b.ts"]]);
     assert.deepEqual(
@@ -230,7 +227,7 @@ describe("a file is staged or unstaged from its menu", () => {
   });
 
   it("stages a pick once: the same pick drawn again runs nothing more", async () => {
-    const host = await mountForPicks();
+    const host = await mountChanges();
     await pickFromMenu(host, "changes:a.ts", "stage");
     host.invalidate();
     await work(host);
@@ -238,7 +235,7 @@ describe("a file is staged or unstaged from its menu", () => {
   });
 
   it("shows git's refusal in a note and lists the file where it was", async () => {
-    const host = await mountForPicks();
+    const host = await mountChanges();
     const original = fake.world.exec;
     fake.world.exec = async (call) =>
       call.command === "env" && call.args.includes("add")
@@ -279,7 +276,7 @@ describe("a section is staged or unstaged from its header's menu", () => {
   });
 
   it("stages every listed Changes path in one command when Stage all changes is picked", async () => {
-    const host = await mountForPicks();
+    const host = await mountChanges();
     await pickFromMenu(host, "header:changes", "stage-all");
     assert.deepEqual(repo.writes, [["--literal-pathspecs", "add", "-A", "--", "a.ts", "n.ts"]]);
     assert.deepEqual(
@@ -289,7 +286,7 @@ describe("a section is staged or unstaged from its header's menu", () => {
   });
 
   it("unstages every listed Staged Changes path in one command when Unstage all changes is picked", async () => {
-    const host = await mountForPicks();
+    const host = await mountChanges();
     await pickFromMenu(host, "header:staged", "unstage-all");
     assert.deepEqual(repo.writes, [["--literal-pathspecs", "reset", "-q", "--", "b.ts"]]);
   });

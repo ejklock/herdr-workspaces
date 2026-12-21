@@ -1,0 +1,141 @@
+// The upper column of the Changes list drawn from its model: the changed files or the open commit's files in a virtual list, the note
+// of a cut list, the note line and the commit box. Builds elements only.
+import { div, list } from "gpui-kit";
+import type { Element } from "gpui-kit";
+import { h_flex, v_flex, Scrollbar } from "gpui-base";
+import type { ViewCtx } from "@herdr-ade/view-program";
+import { commitColumnRows, type CommitMode } from "#list/column-rows.ts";
+import { commitModeRow } from "#list/sections/commits.ts";
+import { columnRow } from "#list/sections/files.ts";
+import type { Colors } from "#list/view-kit.ts";
+import type { ChangesModel, ChangesMsg } from "./model.ts";
+import { cutNote, emptyText, rowsOf } from "./rows.ts";
+import { ready } from "./update.ts";
+import type { ChangesHandles } from "./view/handles.ts";
+
+type Ctx = ViewCtx<ChangesMsg, ChangesHandles>;
+
+/** The changed files in their own scrolling column: a virtual list that draws only the rows on screen; its one click and one right-click handler read the row's key. */
+function files(model: ChangesModel, { dispatch }: Ctx, t: Colors): Element {
+  const rows = rowsOf(model);
+  const draw = { t, selected: model.selected, emptyText: emptyText(model) };
+  return v_flex()
+    .relative()
+    .flex_1()
+    .min_h(0)
+    .child(
+      list(
+        "changes-list",
+        rows.length,
+        (i) => rows[i]!.key,
+        (i) => columnRow(rows[i]!, draw),
+      )
+        .on_item_click((key) => dispatch({ type: "rowClicked", key }))
+        .on_item_secondary_click((key) => dispatch({ type: "rowMenuAsked", key }))
+        .size_full()
+        .p(6),
+    )
+    .child(Scrollbar.vertical("changes-list").absolute().inset_0());
+}
+
+/** The open commit's files in their own scrolling column: the heading, the Back row and one row per file; a click on a file shows its change in that commit in the diff pane. */
+function commitFiles(mode: CommitMode, model: ChangesModel, { dispatch }: Ctx, t: Colors): Element {
+  const rows = commitColumnRows(mode);
+  return v_flex()
+    .relative()
+    .flex_1()
+    .min_h(0)
+    .child(
+      list(
+        "commit-files",
+        rows.length,
+        (i) => rows[i]!.key,
+        (i) => commitModeRow(rows[i]!, t, model.selected),
+      )
+        .on_item_click((key) => dispatch({ type: "commitRowClicked", key }))
+        .size_full()
+        .p(6),
+    )
+    .child(Scrollbar.vertical("commit-files").absolute().inset_0());
+}
+
+/** The message field and the Commit button. */
+function commitBox(model: ChangesModel, { dispatch, handles }: Ctx, t: Colors): Element {
+  const enabled = ready(model);
+  return h_flex()
+    .flex_none()
+    .p(10)
+    .gap(8)
+    .border_t(1)
+    .border_color(t["border"]!)
+    .child(
+      div()
+        .id("commit-message")
+        .flex_1()
+        .min_w(0)
+        .h(32)
+        .px(10)
+        .flex()
+        .items_center()
+        .rounded(8)
+        .border_1()
+        .border_color(model.typing ? t["accent"]! : t["border"]!)
+        .cursor_text()
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .child(handles.input().h_full().text_size(12).text_color(t["foreground"]!)),
+    )
+    .child(
+      div()
+        .id("commit")
+        .h(32)
+        .px(14)
+        .flex()
+        .items_center()
+        .rounded(8)
+        .bg(enabled ? t["solid"]! : t["raised"]!)
+        .text_color(enabled ? t["solid_foreground"]! : t["dim"]!)
+        .text_size(12)
+        .when(enabled, (el) => el.cursor_pointer())
+        .on_click(() => dispatch({ type: "commitClicked" }))
+        .child(model.committing ? "Committing…" : "Commit"),
+    );
+}
+
+/**
+ * Draws the column: the list, the note of a cut list, the note line and the commit box.
+ *
+ * @param {ChangesModel} model - What the column holds.
+ * @param {Ctx} ctx - How to send a message, and the commit field's handles.
+ * @returns {Element} The column's element.
+ */
+export function view(model: ChangesModel, ctx: Ctx): Element {
+  const t = model.colors;
+  const mode = model.snapshot.commitMode;
+  const cut = cutNote(model);
+  const note = model.snapshot.note;
+  return v_flex()
+    .size_full()
+    .min_h(0)
+    .child(mode === undefined ? files(model, ctx, t) : commitFiles(mode, model, ctx, t))
+    .when(cut !== undefined, (el) =>
+      el.child(
+        div()
+          .px(12)
+          .py(4)
+          .text_size(11)
+          .text_color(t["dim"]!)
+          .child(cut ?? ""),
+      ),
+    )
+    .when(Boolean(note), (el) =>
+      el.child(
+        div()
+          .px(10)
+          .pb(8)
+          .text_size(11)
+          .text_color(t["ansi1"]!)
+          .child(note ?? ""),
+      ),
+    )
+    .child(commitBox(model, ctx, t));
+}
