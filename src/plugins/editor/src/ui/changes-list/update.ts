@@ -1,4 +1,4 @@
-// What a message does to the column's model, and the commands it asks for. Pure: no Herdr, no kit.
+// What a message does to the model of the Changes list below its header, and the commands it asks for. Pure: no Herdr, no kit.
 import type { FileToShow } from "#kernel/diff-pane.ts";
 import {
   clickOf,
@@ -15,14 +15,20 @@ import type { CommitFile } from "#list/commit-files.ts";
 import { arrowDirection, commitPlan, nextSelection, stageAllPlan, toggleOf } from "#list/target.ts";
 import type { ChangeOp, ChangesCommand, ChangesModel, ChangesMsg, Legacy, Snapshot } from "./model.ts";
 import { entriesOf, filesOf, folded, rowsOf } from "./rows.ts";
+import { isSectionAction, pickedRow, runSectionAction, sectionClicked, sectionMenuAsked } from "./sections.ts";
+import { canRun, openMenuFor, stay, type Step } from "./steps.ts";
 
-type Step = readonly [ChangesModel, readonly ChangesCommand[]];
-
-/** The step that changes nothing: the same model object asks for no redraw. */
-const stay = (model: ChangesModel): Step => [model, []];
-
-/** Whether the list is idle and the column has no command of its own out: what a command that writes waits for. */
-const canRun = (model: ChangesModel): boolean => model.snapshot.idle && !model.working;
+/** The commands that hold `working` from the time they start until their answer: a failure of any other command leaves the work in flight alone. */
+const HOLDS_WORKING: ReadonlySet<ChangesCommand["type"]> = new Set([
+  "change",
+  "commit",
+  "runLegacy",
+  "switchBranch",
+  "mergeBranch",
+  "restoreStash",
+  "askDropStash",
+  "runAction",
+]);
 
 /** Whether a commit can start: a message, a repository, and no read or command running. */
 export const ready = ({ message, snapshot, working }: ChangesModel): boolean =>
@@ -187,12 +193,7 @@ function rowClicked(model: ChangesModel, key: string): Step {
 }
 
 /** A right-click on a row: the menu of the row's actions, while the list is idle. */
-function rowMenuAsked(model: ChangesModel, key: string): Step {
-  const { root, on, idle } = model.snapshot;
-  const menu = menuOf(rowsOf(model), key);
-  if (menu === undefined || root === null || !idle) return stay(model);
-  return [model, [{ type: "openMenu", root, on, target: menu.target, items: menu.items }]];
-}
+const rowMenuAsked = (model: ChangesModel, key: string): Step => openMenuFor(model, menuOf(rowsOf(model), key));
 
 /** A click on a row of the open commit's files: back to the working-tree changes, or a file's change in the commit. */
 function commitRowClicked(model: ChangesModel, key: string): Step {
@@ -220,10 +221,13 @@ function takeRequest(step: Step): Step {
   const handled = { ...model, handled: request.seq };
   if (root !== model.snapshot.root || on !== model.snapshot.on) return [handled, commands];
   if (!canRun(model)) return step;
+  const { action } = request;
   const next =
-    request.action.kind === "commit-all"
-      ? commitAll(handled, request.action)
-      : handOn(handled, { kind: "action", action: request.action });
+    action.kind === "commit-all"
+      ? commitAll(handled, action)
+      : isSectionAction(action)
+        ? runSectionAction(handled, action)
+        : handOn(handled, { kind: "action", action });
   return [takenBy(next[0], "request", request.seq), [...commands, ...next[1]]];
 }
 
@@ -263,7 +267,7 @@ function takePick(step: Step): Step {
   const next =
     target.kind === "file" || target.kind === "section"
       ? pickedFileOrSection(handled, picked.pick)
-      : handOn(handled, { kind: "pick", pick: picked.pick });
+      : (pickedRow(handled, picked.pick) ?? handOn(handled, { kind: "pick", pick: picked.pick }));
   return [takenBy(next[0], "pick", picked.seq), [...commands, ...next[1]]];
 }
 
@@ -320,8 +324,12 @@ const HANDLERS: Handlers = {
     settle([{ ...model, confirmed: msg.value, handled: model.handled ?? firstSeq(msg.value) }, []]),
   pickedRead: (model, msg) =>
     settle([{ ...model, picked: msg.value, pickHandled: model.pickHandled ?? firstSeq(msg.value) }, []]),
+  splitRead: (model, msg) => [{ ...model, split: msg.value }, []],
+  splitResized: (model, msg) => [model, [{ type: "keepSplit", lower: msg.lower }]],
   rowClicked: (model, msg) => rowClicked(model, msg.key),
   rowMenuAsked: (model, msg) => rowMenuAsked(model, msg.key),
+  sectionClicked: (model, msg) => sectionClicked(model, msg.key),
+  sectionMenuAsked: (model, msg) => sectionMenuAsked(model, msg.key),
   commitRowClicked: (model, msg) => commitRowClicked(model, msg.key),
   keyPressed: (model, msg) => keyPressed(model, msg),
   fieldChanged: (model, msg) => (model.message === msg.text ? stay(model) : [{ ...model, message: msg.text }, []]),
@@ -335,7 +343,10 @@ const HANDLERS: Handlers = {
     msg.cleared ? [{ type: "setMessage", text: "" }] : [],
   ],
   commandRefused: (model) => refused(model),
-  commandFailed: (model, msg) => [{ ...ended(model), committing: false }, [{ type: "say", note: msg.error }]],
+  commandFailed: (model, msg) => [
+    HOLDS_WORKING.has(msg.command.type) ? { ...ended(model), committing: false } : model,
+    [{ type: "say", note: msg.error }],
+  ],
 };
 
 /**

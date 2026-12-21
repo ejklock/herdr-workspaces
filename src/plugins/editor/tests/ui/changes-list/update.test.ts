@@ -14,6 +14,7 @@
 // | the commit mode      | a commit's files, a click on a file, down, up, the Back row            | the file in that commit shown; the Back row closes the mode                 |
 // | a confirmed request  | commit-all, another action, for another folder, while busy, earlier   | the program commits; any other action is handed on once; the rest wait or are dropped |
 // | a pick               | a file and a section item, another row's item, for another folder     | the program stages and unstages; any other pick is handed on once           |
+// | a command failed     | a change, a commit, and an open of the diff pane, a menu or a dialog, with a change in flight | a failed change or commit ends its work and starts nothing; a failed open leaves the change in flight marked working |
 // | a wait for the list  | a reset, a worktree remove, a branch delete, a stash drop; a refusal  | each runs once, only after a read of the list that shows it idle; an answer of the command starts nothing; a refused one runs again once the list is idle |
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -191,7 +192,7 @@ describe("an operation", () => {
   });
   const started = (model: ChangesModel) => after(model, { type: "pickedRead", value: undefined });
 
-  it("stages the file of a picked Changes row once, and ignores a second pick while it runs", () => {
+  it("stages the file of a picked Changes row once, and a second pick waits while it runs, then runs when the list is read idle again", () => {
     const model = started(listing()).model;
     const first = after(model, pick("stage", { kind: "file", section: "changes", path: "a.ts" }));
     assert.deepEqual(first.commands, [{ type: "change", op: { kind: "stage", paths: ["a.ts"] } }]);
@@ -537,7 +538,7 @@ describe("a confirmed request", () => {
   });
 
   it("hands any other action to the list's own handler, once", () => {
-    const action = { kind: "branch-delete", root: "/w", on: null, name: "topic", force: false };
+    const action = { kind: "reset", root: "/w", on: null, sha: "abc1234", mode: "soft" };
     const run = after(settled(), request(action));
     assert.deepEqual(run.commands, [{ type: "runLegacy", run: { kind: "action", action } }]);
     assert.deepEqual(after(run.model, request(action)).commands, []);
@@ -582,8 +583,17 @@ describe("a pick", () => {
 describe("a request or a pick that waits for the list", () => {
   const request = (action: object, seq = 2): ChangesMsg => ({ type: "confirmedRead", value: { seq, action } });
   const picked = (pick: object, seq = 2): ChangesMsg => ({ type: "pickedRead", value: { seq, pick } });
-  const idle = (): ChangesMsg => read({ changes: [file("a.ts")] });
-  const busy = (): ChangesMsg => read({ changes: [file("a.ts")], busy: true, idle: false });
+  const stash = { ref: "stash@{0}", sha: "def5678", message: "wip", age: "1 hour ago" };
+  const lists = {
+    branches: [
+      { name: "main", short: "main", current: true, gone: false },
+      { name: "topic", short: "topic", current: false, gone: false },
+    ],
+    stashes: [stash],
+    worktrees: [{ path: "/w-topic", branch: "topic", main: false, locked: false, prunable: false, current: false }],
+  };
+  const idle = (): ChangesMsg => read({ changes: [file("a.ts")], ...lists });
+  const busy = (): ChangesMsg => read({ changes: [file("a.ts")], busy: true, idle: false, ...lists });
 
   const reset = (mode: string, root = "/w") => ({ kind: "reset", root, on: null, sha: "abc1234", mode });
   const worktreeRemove = { kind: "worktree-remove", root: "/w", on: null, path: "/w-topic", force: false };
@@ -595,7 +605,6 @@ describe("a request or a pick that waits for the list", () => {
     item,
   });
   const dropStash = { root: "/w", on: null, target: { kind: "stash", sha: "def5678" }, item: "drop" };
-  const removeWorktree = { root: "/w", on: null, target: { kind: "worktree", path: "/w-topic" }, item: "remove" };
 
   /** A model that has read the repository and both shared values as they were at the start, with request 1 and pick 1 already there. */
   const started = (): ChangesModel =>
@@ -608,33 +617,34 @@ describe("a request or a pick that waits for the list", () => {
 
   const ran = (action: object) => [{ type: "runLegacy", run: { kind: "action", action } }];
   const ranPick = (pick: object) => [{ type: "runLegacy", run: { kind: "pick", pick } }];
+  const runs = (action: object) => [{ type: "runAction", action, current: "main" }];
+  const asksDrop = [{ type: "askDropStash", stash }];
 
-  const requests: readonly (readonly [string, object])[] = [
-    ["a soft reset", reset("soft")],
-    ["a worktree remove", worktreeRemove],
-    ["a branch delete", branchDelete("/w")],
+  const requests: readonly (readonly [string, object, readonly object[]])[] = [
+    ["a soft reset", reset("soft"), ran(reset("soft"))],
+    ["a worktree remove", worktreeRemove, runs(worktreeRemove)],
+    ["a branch delete", branchDelete("/w"), runs(branchDelete("/w"))],
   ];
-  for (const [name, action] of requests) {
+  for (const [name, action, expected] of requests) {
     it(`runs ${name} confirmed while a read runs once, after the read`, () => {
       const waiting = after(started(), busy(), request(action));
       assert.deepEqual(waiting.commands, []);
       const run = after(waiting.model, idle());
-      assert.deepEqual(run.commands, ran(action));
+      assert.deepEqual(run.commands, expected);
       assert.deepEqual(after(run.model, { type: "opSettled" }, idle(), request(action)).commands, []);
     });
   }
 
-  const picks: readonly (readonly [string, object])[] = [
-    ["a soft reset", onCommit("reset-soft")],
-    ["a worktree remove", removeWorktree],
-    ["a stash drop", dropStash],
+  const picks: readonly (readonly [string, object, readonly object[]])[] = [
+    ["a soft reset", onCommit("reset-soft"), ranPick(onCommit("reset-soft"))],
+    ["a stash drop", dropStash, asksDrop],
   ];
-  for (const [name, pick] of picks) {
+  for (const [name, pick, expected] of picks) {
     it(`runs ${name} picked while a read runs once, after the read`, () => {
       const waiting = after(started(), busy(), picked(pick));
       assert.deepEqual(waiting.commands, []);
       const run = after(waiting.model, idle());
-      assert.deepEqual(run.commands, ranPick(pick));
+      assert.deepEqual(run.commands, expected);
       assert.deepEqual(after(run.model, { type: "opSettled" }, idle(), picked(pick)).commands, []);
     });
   }
@@ -659,7 +669,7 @@ describe("a request or a pick that waits for the list", () => {
     const running = after(answered.model, busy());
     assert.deepEqual(running.commands, [], "nothing starts while the reset still runs");
     const dropped = after(running.model, idle());
-    assert.deepEqual(dropped.commands, ranPick(dropStash));
+    assert.deepEqual(dropped.commands, asksDrop);
     assert.deepEqual(after(dropped.model, { type: "opSettled" }, idle(), idle()).commands, [], "the drop runs once");
   });
 
@@ -673,7 +683,7 @@ describe("a request or a pick that waits for the list", () => {
     const waiting = after(changing.model, picked(dropStash, 3));
     assert.deepEqual(waiting.commands, []);
     assert.deepEqual(after(waiting.model, { type: "opSettled" }).commands, []);
-    assert.deepEqual(after(waiting.model, { type: "opSettled" }, idle()).commands, ranPick(dropStash));
+    assert.deepEqual(after(waiting.model, { type: "opSettled" }, idle()).commands, asksDrop);
   });
 
   it("holds a pick behind a commit until the list is read idle again", () => {
@@ -686,8 +696,8 @@ describe("a request or a pick that waits for the list", () => {
     assert.deepEqual(commandsOf(committing.commands, "commit").length, 1);
     const waiting = after(committing.model, picked(dropStash));
     const answered = after(waiting.model, { type: "commitSettled", cleared: true });
-    assert.deepEqual(commandsOf(answered.commands, "runLegacy"), []);
-    assert.deepEqual(commandsOf(after(answered.model, idle()).commands, "runLegacy"), ranPick(dropStash));
+    assert.deepEqual(commandsOf(answered.commands, "askDropStash"), []);
+    assert.deepEqual(commandsOf(after(answered.model, idle()).commands, "askDropStash"), asksDrop);
   });
 
   it("runs a pick the list refused to claim once, when the list is idle again", () => {
@@ -738,4 +748,61 @@ describe("a request or a pick that waits for the list", () => {
     assert.deepEqual(commandsOf(refused.commands, "change"), []);
     assert.equal(refused.model.working, false);
   });
+});
+
+describe("a command that failed", () => {
+  const picked = (path: string, seq: number): ChangesMsg => ({
+    type: "pickedRead",
+    value: { seq, pick: { root: "/w", on: null, target: { kind: "file", section: "changes", path }, item: "stage" } },
+  });
+  const idle = (): ChangesMsg => read({ staged: [file("s.ts")], changes: [file("a.ts"), file("b.ts")] });
+  /** A model with a stage of a.ts in flight, from a pick, and a second pick (b.ts) waiting behind it. */
+  const staging = () => {
+    const start = after(listing(), { type: "pickedRead", value: undefined });
+    return after(start.model, picked("a.ts", 1), picked("b.ts", 2));
+  };
+  const change = { type: "change", op: { kind: "stage", paths: ["a.ts"] } } as const;
+
+  it("shows the failure, starts nothing and forgets the work it took, so that work is not run again", () => {
+    const run = staging();
+    assert.equal(run.model.working, true);
+    assert.deepEqual(run.model.taken, { from: "pick", seq: 1 });
+    const failed = after(run.model, { type: "commandFailed", command: change, error: "boom" });
+    assert.deepEqual(failed.commands, [{ type: "say", note: "boom" }]);
+    assert.equal(failed.model.working, false);
+    assert.equal(failed.model.taken, undefined);
+    assert.deepEqual(
+      commandsOf(after(failed.model, idle()).commands, "change"),
+      [{ type: "change", op: { kind: "stage", paths: ["b.ts"] } }],
+      "only the pick that waited runs; the failed one is not put back",
+    );
+  });
+
+  it("empties the Committing label of a commit that failed", () => {
+    const committing = after(listing(), { type: "fieldChanged", text: "m" }, { type: "commitClicked" });
+    assert.equal(committing.model.committing, true);
+    const failed = after(committing.model, {
+      type: "commandFailed",
+      command: { type: "commit", message: "m" },
+      error: "refused",
+    });
+    assert.equal(failed.model.committing, false);
+    assert.equal(failed.model.working, false);
+  });
+
+  const opens: readonly (readonly [string, ChangesCommand])[] = [
+    ["the diff pane", { type: "openDiff", key: "changes:a.ts", file: { root: "/w", path: "a.ts", on: null } }],
+    ["a menu", { type: "openMenu", root: "/w", on: null, target: { kind: "section", section: "changes" }, items: [] }],
+    ["a dialog", { type: "askCommitAll", root: "/w", on: null, message: "m" }],
+  ];
+  for (const [name, command] of opens) {
+    it(`leaves a change in flight marked working when opening ${name} failed`, () => {
+      const run = staging();
+      const failed = after(run.model, { type: "commandFailed", command, error: "cannot open" });
+      assert.deepEqual(failed.commands, [{ type: "say", note: "cannot open" }]);
+      assert.equal(failed.model.working, true, "the change still runs");
+      assert.deepEqual(failed.model.taken, { from: "pick", seq: 1 }, "and still names the pick it took");
+      assert.equal(after(failed.model, { type: "opSettled" }).model.working, false);
+    });
+  }
 });

@@ -1,6 +1,18 @@
-// What the column reaches without the kit and without Herdr: its commit field, and the list that hosts it. The kit's text state sits
-// behind the field port in `view/handles.ts`, and the hosting list gives the seam, so the program and its tests never load either.
-import type { ChangesMsg, Legacy, Snapshot } from "./model.ts";
+// What the program reaches without the kit and without Herdr: its commit field, the list that hosts it, and the calls of Herdr and of the
+// machine its commands make. The kit's text state sits behind the field port in `view/handles.ts`, and the hosting list gives the
+// seam, so the program and its tests never load either.
+import type { Exec } from "@herdr-ade/kernel";
+import type { LegacyClick, ChangesMsg, Legacy, Snapshot } from "./model.ts";
+
+/** A dialog or a popup Herdr opens over the window. */
+export type Overlay = {
+  readonly mod: string;
+  readonly kind: "dialog" | "popup";
+  readonly modal?: boolean;
+  readonly width: number;
+  readonly height: number;
+  readonly props: Record<string, unknown>;
+};
 
 /** What the commit field tells the program: its text changed, it has or lost the keyboard, or Enter was pressed in it. */
 export type FieldEvents = {
@@ -57,6 +69,41 @@ export type Seam = {
    * @returns {boolean} False when the list refused it and nothing ran.
    */
   readonly runLegacy: (run: Legacy) => boolean;
+  /** Runs what a click on a row of the Commits or Graph section asks: the list's own handler of the fold, the commit or "Load more". */
+  readonly runSectionClick: (click: LegacyClick) => void;
+  /** Puts a text on the clipboard. */
+  readonly copy: (text: string) => void;
+};
+
+/** The calls of Herdr and of the machine the commands make, and the list's seam. */
+export type ChangesEffects = {
+  /** Runs a program on this machine or another, as Herdr's `exec` does. */
+  readonly exec: Exec;
+  /** What the list that hosts the column lends it. */
+  readonly seam: Seam;
+  /** The commit field, once the view made it. */
+  readonly field: () => TextField | undefined;
+  /** Reads a shared value. */
+  readonly readShared: (key: string) => unknown;
+  /** Writes a shared value. */
+  readonly setShared: (key: string, value: unknown) => void;
+  /** Stores that Commit with nothing staged stages all without asking from now on. */
+  readonly rememberAlways: () => void;
+  /** Where the focus is now. */
+  readonly readFocus: () => { space: string; tab: string; pane: string | null } | null;
+  /** The open spaces, with the folder and machine each starts its terminals on and the ids of its tabs. */
+  readonly readSpaces: () => readonly {
+    id: string;
+    folder: string;
+    machine: string | null;
+    tabs: readonly { id: string }[];
+  }[];
+  /** The open panes and which mod each shows. */
+  readonly readPanes: () => readonly { pane: string; mod?: string; tab: string }[];
+  /** Runs a Herdr command by name; throws when it fails. */
+  readonly run: (name: string, args: Record<string, unknown>) => void;
+  /** Opens a dialog or a popup. */
+  readonly openOverlay: (spec: Overlay) => void;
 };
 
 /** A key pressed in the list, as the host reports it. */

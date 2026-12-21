@@ -6,7 +6,10 @@
 // | Case                | Level                  | Scenario                                                               | Asserts                                                          |
 // | the old handler     | mounted, scripted host | a confirmed action or a pick handed to the seam while a read runs, for another folder, while idle | refused while a read runs and for another folder; run once while idle |
 // | a refused claim     | mounted                | a picked stage and a confirmed commit whose claim another job took      | nothing runs at first; each runs once when that job ends          |
-// | a refused hand-on   | mounted                | a confirmed branch delete the old handler finds the list busy for       | it runs once when the list is idle again                         |
+// | a claim given back  | mounted                | a picked stage whose claim another job took and gave back before the next draw, the list unchanged | it runs on a later tick, once                          |
+// | another machine     | mounted                | an action and a pick for the folder shown but another machine           | refused, nothing runs; the same pick for this machine runs        |
+// | a refused hand-on   | mounted                | a confirmed soft reset the old handler finds the list busy for          | it runs once when the list is idle again                         |
+// | a refused delete    | mounted                | a confirmed branch delete whose claim another job took                  | it runs once when that job ends                                  |
 // | one pass            | mounted                | a branch delete and a soft reset arrive while a read runs               | the reset starts only after the delete ended                     |
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -17,17 +20,22 @@ import { FakeRepo, ROOT, fake, focusTerminalIn, mountChangesOver, work } from ".
 
 let repo: FakeRepo;
 let lent: Seam | undefined;
-let takenBefore: "claim" | "runLegacy" | undefined;
+let takenBefore: "claim" | "claimAndGivenBack" | "runLegacy" | undefined;
 
-/** The seam as the column gets it, except that the call named in `takenBefore` finds the list's busy mark taken by another job. */
+/**
+ * The seam as the column gets it, except that the call named in `takenBefore` finds the list's busy mark taken by another job; for
+ * "claimAndGivenBack" the other job has also ended before the column's next draw, so the list is as it was.
+ */
 const lend = (seam: Seam): Seam => {
   lent = seam;
   return {
     ...seam,
     claim: () => {
-      if (takenBefore !== "claim") return seam.claim();
+      if (takenBefore !== "claim" && takenBefore !== "claimAndGivenBack") return seam.claim();
+      const givenBack = takenBefore === "claimAndGivenBack";
       takenBefore = undefined;
       seam.claim();
+      if (givenBack) seam.release(false);
       return undefined;
     },
     runLegacy: (run) => {
@@ -59,9 +67,11 @@ beforeEach(() => {
 const deleteBranch = (root: string) =>
   ({ kind: "branch-delete", root, on: null, name: "topic", force: false }) as const;
 const softReset = { root: ROOT, on: null, target: { kind: "commit", sha: "abc1234" }, item: "reset-soft" } as const;
+const resetSoft = { kind: "reset", root: ROOT, on: null, sha: "abc1234", mode: "soft" } as const;
 const stageA = { root: ROOT, on: null, target: { kind: "file", section: "changes", path: "a.ts" }, item: "stage" };
 const commitAll = { kind: "commit-all", root: ROOT, on: null, message: "m", remember: false };
 const DELETE_WRITE = ["branch", "-d", "--", "topic"];
+const RESET_WRITE = ["reset", "--soft", "abc1234"];
 const STAGE_WRITE = ["--literal-pathspecs", "add", "-A", "--", "a.ts"];
 
 type Host = Awaited<ReturnType<typeof mountChangesOver>>;
@@ -78,20 +88,28 @@ describe("the old handler is handed an action", () => {
   it("refuses it while a read runs, and runs it once the read ended", async () => {
     const host = await mountChangesOver(lend);
     const release = await readRunning(host);
-    assert.equal(seam().runLegacy({ kind: "action", action: deleteBranch(ROOT) }), false);
+    assert.equal(seam().runLegacy({ kind: "action", action: resetSoft }), false);
     assert.deepEqual(repo.writes, []);
     release();
     await work(host);
-    assert.equal(seam().runLegacy({ kind: "action", action: deleteBranch(ROOT) }), true);
+    assert.equal(seam().runLegacy({ kind: "action", action: resetSoft }), true);
     await work(host);
-    assert.deepEqual(repo.writes, [DELETE_WRITE]);
+    assert.deepEqual(repo.writes, [RESET_WRITE]);
   });
 
   it("refuses an action and a pick for another folder, however idle the list is", async () => {
     await mountChangesOver(lend);
-    assert.equal(seam().runLegacy({ kind: "action", action: deleteBranch("/elsewhere") }), false);
+    assert.equal(seam().runLegacy({ kind: "action", action: { ...resetSoft, root: "/elsewhere" } }), false);
     assert.equal(seam().runLegacy({ kind: "pick", pick: { ...softReset, root: "/elsewhere" } }), false);
     assert.deepEqual(repo.writes, []);
+  });
+
+  it("refuses an action and a pick for another machine, though the folder is the one shown", async () => {
+    await mountChangesOver(lend);
+    assert.equal(seam().runLegacy({ kind: "action", action: { ...resetSoft, on: "remote-1" } }), false);
+    assert.equal(seam().runLegacy({ kind: "pick", pick: { ...softReset, on: "remote-1" } }), false);
+    assert.deepEqual(repo.writes, []);
+    assert.equal(seam().runLegacy({ kind: "pick", pick: softReset }), true, "the same pick for this machine runs");
   });
 
   it("refuses a pick while a read runs, and runs it once the read ended", async () => {
@@ -126,6 +144,41 @@ describe("a pick the list refused to claim", () => {
   });
 });
 
+describe("a pick the list refused to claim because another job held it only until the next draw", () => {
+  it("runs on a later tick, once, though the list has not changed", async () => {
+    const host = await mountChangesOver(lend);
+    takenBefore = "claimAndGivenBack";
+    fake.world.shared[PICKED_KEY] = { seq: 1, pick: stageA };
+    host.invalidate();
+    await work(host);
+    host.advance(10000);
+    await work(host);
+    assert.deepEqual(repo.writes, [STAGE_WRITE]);
+    for (let tick = 0; tick < 2; tick += 1) {
+      host.advance(10000);
+      await work(host);
+    }
+    assert.deepEqual(repo.writes, [STAGE_WRITE], "it ran once");
+  });
+});
+
+describe("a confirmed branch delete the list refused to claim", () => {
+  it("waits, and runs once when the job that held the list ends", async () => {
+    const host = await mountChangesOver(lend);
+    takenBefore = "claim";
+    fake.world.shared[CONFIRMED_KEY] = { seq: 1, action: deleteBranch(ROOT) };
+    host.invalidate();
+    await work(host);
+    assert.deepEqual(repo.writes, []);
+    seam().release(true);
+    await work(host);
+    assert.deepEqual(repo.writes, [DELETE_WRITE]);
+    host.invalidate();
+    await work(host);
+    assert.deepEqual(repo.writes, [DELETE_WRITE], "it ran once");
+  });
+});
+
 describe("a confirmed commit the list refused to claim", () => {
   it("waits, and commits once when the job that held the list ends", async () => {
     const host = await mountChangesOver(lend);
@@ -147,16 +200,16 @@ describe("a confirmed action the old handler found the list busy for", () => {
   it("waits, and runs once when the job that held the list ends", async () => {
     const host = await mountChangesOver(lend);
     takenBefore = "runLegacy";
-    fake.world.shared[CONFIRMED_KEY] = { seq: 1, action: deleteBranch(ROOT) };
+    fake.world.shared[CONFIRMED_KEY] = { seq: 1, action: resetSoft };
     host.invalidate();
     await work(host);
     assert.deepEqual(repo.writes, []);
     seam().release(true);
     await work(host);
-    assert.deepEqual(repo.writes, [DELETE_WRITE]);
+    assert.deepEqual(repo.writes, [RESET_WRITE]);
     host.invalidate();
     await work(host);
-    assert.deepEqual(repo.writes, [DELETE_WRITE], "it ran once");
+    assert.deepEqual(repo.writes, [RESET_WRITE], "it ran once");
   });
 });
 

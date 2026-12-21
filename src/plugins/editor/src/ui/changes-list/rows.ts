@@ -1,7 +1,16 @@
 // What the column lists from its model: the sections that are drawn, their rows and entries, the note under a cut list and the text of
 // an empty section. Pure: no Herdr, no kit.
 import { isFolded } from "#list/branches.ts";
-import { filesColumnRows, selectionKey, type ColumnRow, type Entry, type Section } from "#list/column-rows.ts";
+import {
+  filesColumnRows,
+  sectionsColumnRows,
+  selectionKey,
+  type ColumnRow,
+  type Entry,
+  type Section,
+  type SectionRow,
+} from "#list/column-rows.ts";
+import { graphFolded } from "#list/graph.ts";
 import { emptyMessage, type FileChange } from "#list/status.ts";
 import { emptyChangesText } from "#list/target.ts";
 import type { ChangesModel } from "./model.ts";
@@ -37,6 +46,19 @@ export function rowsOf(model: ChangesModel): ColumnRow[] {
       folded: folded(model, section),
     })),
   );
+}
+
+/** The rows of the sections column in draw order: Branches, Commits, Stashes, Worktrees and Graph, each with its fold state from the shared value. */
+export function sectionRowsOf({ snapshot, folded: stored }: ChangesModel): SectionRow[] {
+  const { branches, branchCommits, stashes, worktrees, graph } = snapshot;
+  return sectionsColumnRows({
+    branches,
+    commits: branchCommits,
+    stashes,
+    worktrees,
+    graph,
+    isFolded: (id) => (id === "graph" ? graphFolded(stored) : isFolded(stored, id)),
+  });
 }
 
 /** The text of an empty Changes section: the full empty message when nothing is listed anywhere, else that no changes are unstaged. */

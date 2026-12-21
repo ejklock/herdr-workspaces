@@ -1,17 +1,20 @@
-// The upper column of the Changes list drawn from its model: the changed files or the open commit's files in a virtual list, the note
-// of a cut list, the note line and the commit box. Builds elements only.
+// The Changes list below its header drawn from its model: the two columns over a draggable divider. The upper one holds the changed
+// files or the open commit's files in a virtual list, the note of a cut list, the note line and the commit box; the lower one the
+// sections (`view/sections.ts`). Builds elements only.
 import { div, list } from "gpui-kit";
 import type { Element } from "gpui-kit";
-import { h_flex, v_flex, Scrollbar } from "gpui-base";
+import { h_flex, v_flex, v_resizable, resizable_panel, Scrollbar } from "gpui-base";
 import type { ViewCtx } from "@herdr-ade/view-program";
 import { commitColumnRows, type CommitMode } from "#list/column-rows.ts";
 import { commitModeRow } from "#list/sections/commits.ts";
 import { columnRow } from "#list/sections/files.ts";
+import { lowerPanelSize } from "#list/split.ts";
 import type { Colors } from "#list/view-kit.ts";
 import type { ChangesModel, ChangesMsg } from "./model.ts";
 import { cutNote, emptyText, rowsOf } from "./rows.ts";
 import { ready } from "./update.ts";
 import type { ChangesHandles } from "./view/handles.ts";
+import { sections } from "./view/sections.ts";
 
 type Ctx = ViewCtx<ChangesMsg, ChangesHandles>;
 
@@ -101,14 +104,8 @@ function commitBox(model: ChangesModel, { dispatch, handles }: Ctx, t: Colors): 
     );
 }
 
-/**
- * Draws the column: the list, the note of a cut list, the note line and the commit box.
- *
- * @param {ChangesModel} model - What the column holds.
- * @param {Ctx} ctx - How to send a message, and the commit field's handles.
- * @returns {Element} The column's element.
- */
-export function view(model: ChangesModel, ctx: Ctx): Element {
+/** The upper column: the list, the note of a cut list, the note line and the commit box. */
+function upperColumn(model: ChangesModel, ctx: Ctx): Element {
   const t = model.colors;
   const mode = model.snapshot.commitMode;
   const cut = cutNote(model);
@@ -138,4 +135,28 @@ export function view(model: ChangesModel, ctx: Ctx): Element {
       ),
     )
     .child(commitBox(model, ctx, t));
+}
+
+/**
+ * Draws the two columns over a divider: the upper one and the sections. The divider's place is the shared value the program reads,
+ * held between the 100 px and the frame's height less 160 px; dragging it sends the new height of the lower column.
+ *
+ * @param {ChangesModel} model - What the program holds.
+ * @param {Ctx} ctx - How to send a message, and the handles of the commit field and of the list's input rows.
+ * @returns {Element} The divider group's element.
+ */
+export function view(model: ChangesModel, ctx: Ctx): Element {
+  return v_resizable("changes-split")
+    .size_full()
+    .on_resize((sizes) => {
+      const lower = sizes[1];
+      if (lower !== undefined) ctx.dispatch({ type: "splitResized", lower });
+    })
+    .child(resizable_panel().size_range(160).child(upperColumn(model, ctx)))
+    .child(
+      resizable_panel()
+        .size(lowerPanelSize(model.split, model.snapshot.height))
+        .size_range(100)
+        .child(sections(model, ctx)),
+    );
 }

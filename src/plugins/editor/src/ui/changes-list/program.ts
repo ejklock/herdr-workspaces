@@ -1,26 +1,34 @@
-// The upper column of the Changes list as a program for the shared loop, and the adapters of its own commands. What it reads from
-// Herdr and the list that hosts it, and the calls its commands make, are handed in; nothing here calls Herdr.
-import type { AsyncContext } from "gpui-kit";
+// The Changes list below its header as a program for the shared loop, and the adapters of its own commands. What it reads from Herdr and
+// the list that hosts it, and the calls its commands make, are handed in; nothing here calls Herdr.
+import type { AsyncContext, Element } from "gpui-kit";
 import { reading, type Adapters, type Program, type Sub } from "@herdr-ade/view-program";
 import { FOLDED_KEY } from "#list/branches.ts";
 import { CONFIRMED_KEY } from "#list/confirm.ts";
 import { PICKED_KEY } from "#list/menus.ts";
+import { SPLIT_KEY } from "#list/split.ts";
 import type { Colors } from "#list/view-kit.ts";
-import { changesAdapters, commandFailed, type ChangesEffects } from "./effects.ts";
+import { changesAdapters, commandFailed } from "./effects.ts";
 import { init, type ChangesCommand, type ChangesModel, type ChangesMsg } from "./model.ts";
-import { fieldSource, type KeyPress, type MsgSource, type TextField } from "./ports.ts";
+import { fieldSource, type ChangesEffects, type KeyPress, type MsgSource, type Seam, type TextField } from "./ports.ts";
 import { claimsKey, update } from "./update.ts";
 import { view } from "./view.ts";
-import type { ChangesHandles } from "./view/handles.ts";
+import type { ChangesHandles, FieldHandles } from "./view/handles.ts";
 
-/** What the column is given: the calls its commands make, the list that hosts it, what it reads from Herdr and how its handles are made. */
-export type ChangesWorld = Omit<ChangesEffects, "field"> & {
+/** What the list lends the program, and the rows of the branch name and stash message inputs it keeps above the sections, which it draws. */
+export type ChangesSeam = Seam & {
+  /** The input rows the list draws above the sections while one is open; none while both are closed. */
+  readonly inputRows: (colors: Colors) => Element | undefined;
+};
+
+/** What the program is given: the calls its commands make, the list that hosts it, what it reads from Herdr and how its commit field is made. */
+export type ChangesWorld = Omit<ChangesEffects, "field" | "seam"> & {
+  readonly seam: ChangesSeam;
   /** The theme's colors, every one as hex. */
   readonly readColors: () => Colors;
   /** Whether Commit with nothing staged stages all without asking. */
   readonly readAlways: () => boolean;
   /** Makes the commit field, once, when the view starts. */
-  readonly makeHandles: (cx: AsyncContext) => ChangesHandles;
+  readonly makeHandles: (cx: AsyncContext) => FieldHandles;
 };
 
 /** The program, the adapters of its own commands, and the way the hosting list's key handler reaches it. */
@@ -77,6 +85,11 @@ export function changesPanel(world: ChangesWorld): ChangesPanel {
       () => world.readShared(PICKED_KEY),
       (value): ChangesMsg => ({ type: "pickedRead", value }),
     ),
+    reading(
+      "split",
+      () => world.readShared(SPLIT_KEY),
+      (value): ChangesMsg => ({ type: "splitRead", value }),
+    ),
     fieldSource(field),
     keys,
   ];
@@ -90,8 +103,9 @@ export function changesPanel(world: ChangesWorld): ChangesPanel {
       view,
       subscriptions: () => subscriptions,
       handles: (cx) => {
-        held.handles = world.makeHandles(cx);
-        return held.handles;
+        const handles: ChangesHandles = { ...world.makeHandles(cx), inputRows: world.seam.inputRows };
+        held.handles = handles;
+        return handles;
       },
     },
     adapters: changesAdapters({ ...world, field }),

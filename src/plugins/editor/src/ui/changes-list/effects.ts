@@ -1,6 +1,7 @@
-// What the column's commands do against git, Herdr and the list that hosts it: hand a file to the diff pane, stage, unstage and commit,
-// open a dialog or a menu, fold a section. The calls are handed in, so nothing here imports Herdr or the kit: the entry gives `exec`,
-// the shared values and the rest, and the list gives the seam.
+// What the commands of the files and the commit box do against git, Herdr and the list that hosts the program: hand a file to the diff
+// pane, stage, unstage and commit, open a dialog or a menu, fold a section; the sections' own are in `section-effects.ts`. The calls
+// are handed in, so nothing here imports Herdr or the kit: the entry gives `exec`, the shared values and the rest, and the list gives
+// the seam.
 import type { Exec } from "@herdr-ade/kernel";
 import { diffTarget, nextTargets, paneProps, renamedKey } from "#kernel/diff-pane.ts";
 import { EARLIER_TARGETS_KEY, TARGETS_KEY } from "#kernel/view-targets.ts";
@@ -9,45 +10,10 @@ import { commitAllProps } from "#list/confirm.ts";
 import { menuHeight, menuProps } from "#list/menus.ts";
 import { commitChanges, stageAll, stageAllAndCommit, stageFiles, unstageFiles } from "#list/ops.ts";
 import type { ChangeOp, ChangesCommand, ChangesMsg } from "./model.ts";
-import type { Claim, Seam, TextField } from "./ports.ts";
+import type { ChangesEffects, Claim } from "./ports.ts";
+import { sectionAdapters } from "./section-effects.ts";
 
 type Command<Type extends ChangesCommand["type"]> = Extract<ChangesCommand, { readonly type: Type }>;
-
-/** A dialog or a popup Herdr opens over the window. */
-export type Overlay = {
-  readonly mod: string;
-  readonly kind: "dialog" | "popup";
-  readonly modal?: boolean;
-  readonly width: number;
-  readonly height: number;
-  readonly props: Record<string, unknown>;
-};
-
-/** The calls of Herdr and of the machine the commands make, and the list's seam. */
-export type ChangesEffects = {
-  /** Runs a program on this machine or another, as Herdr's `exec` does. */
-  readonly exec: Exec;
-  /** What the list that hosts the column lends it. */
-  readonly seam: Seam;
-  /** The commit field, once the view made it. */
-  readonly field: () => TextField | undefined;
-  /** Reads a shared value. */
-  readonly readShared: (key: string) => unknown;
-  /** Writes a shared value. */
-  readonly setShared: (key: string, value: unknown) => void;
-  /** Stores that Commit with nothing staged stages all without asking from now on. */
-  readonly rememberAlways: () => void;
-  /** Where the focus is now. */
-  readonly readFocus: () => { space: string; tab: string; pane: string | null } | null;
-  /** The open spaces and the ids of their tabs. */
-  readonly readSpaces: () => readonly { id: string; tabs: readonly { id: string }[] }[];
-  /** The open panes and which mod each shows. */
-  readonly readPanes: () => readonly { pane: string; mod?: string; tab: string }[];
-  /** Runs a Herdr command by name; throws when it fails. */
-  readonly run: (name: string, args: Record<string, unknown>) => void;
-  /** Opens a dialog or a popup. */
-  readonly openOverlay: (spec: Overlay) => void;
-};
 
 /** The mod that draws the dialogs and the menus the column opens. */
 const MOD = "editor-changes";
@@ -151,6 +117,7 @@ function toggleFold(fx: ChangesEffects, { id }: Command<"toggleFold">): ChangesM
  */
 export function changesAdapters(fx: ChangesEffects) {
   return {
+    ...sectionAdapters(fx),
     openDiff: (command: Command<"openDiff">) => openDiff(fx, command),
     change: (command: Command<"change">) => change(fx, command),
     commit: (command: Command<"commit">) => commit(fx, command),

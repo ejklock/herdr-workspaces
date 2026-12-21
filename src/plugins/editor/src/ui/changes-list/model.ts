@@ -1,9 +1,14 @@
-// The upper column of the Changes list as a program: the model, the messages that change it and the commands it asks for. The column
-// holds the changed files (or a commit's files), the note of a cut list, the note line and the commit box. Pure: no Herdr, no kit.
+// The Changes list below its header as a program: the model, the messages that change it and the commands it asks for. The upper
+// column holds the changed files (or a commit's files), the note of a cut list, the note line and the commit box; the lower one the
+// Branches, Commits, Stashes, Worktrees and Graph sections. Pure: no Herdr, no kit.
 import type { FileToShow } from "#kernel/diff-pane.ts";
-import type { CommitMode } from "#list/column-rows.ts";
-import type { Action, CommitAll } from "#list/confirm.ts";
+import type { Branch } from "#list/branches.ts";
+import type { CommitMode, SectionClick, SectionsData } from "#list/column-rows.ts";
+import type { Action, BranchDelete, CommitAll, StashDrop, StashRestore, WorktreeRemove } from "#list/confirm.ts";
 import type { MenuItem, MenuPick, MenuTarget } from "#list/menus.ts";
+import type { BranchCommits } from "#list/ops.ts";
+import type { Stash } from "#list/stashes.ts";
+import type { Worktree } from "#list/worktrees.ts";
 import type { FileChange } from "#list/status.ts";
 import type { StageAllPlan } from "#list/target.ts";
 import type { Colors } from "#list/view-kit.ts";
@@ -37,6 +42,17 @@ export type Snapshot = {
   readonly commitMode: CommitMode | undefined;
   /** Counts the times the commit mode was opened or left, so the column knows its rows are another list. */
   readonly epoch: number;
+  /** Goes up each time the list gives its busy mark to a command or takes it back and each time a read ends, so a change of what the list holds is always a new snapshot, even when the lists read are the same. */
+  readonly revision: number;
+  /** The height in pixels of the frame that holds the two columns, as the list measured it; 0 until measured. */
+  readonly height: number;
+  readonly branches: readonly Branch[];
+  readonly stashes: readonly Stash[];
+  readonly worktrees: readonly Worktree[];
+  /** The current branch's commit lists, which the Commits section draws. */
+  readonly branchCommits: BranchCommits;
+  /** The history graph, which the Graph section draws. */
+  readonly graph: SectionsData["graph"];
 };
 
 /** The snapshot before the list has read anything. */
@@ -57,6 +73,13 @@ export const EMPTY_SNAPSHOT: Snapshot = {
   note: null,
   commitMode: undefined,
   epoch: 0,
+  revision: 0,
+  height: 0,
+  branches: [],
+  stashes: [],
+  worktrees: [],
+  branchCommits: { outgoing: [], incoming: [], history: [], more: false },
+  graph: { commits: [], rows: [], width: 1, pages: 1 },
 };
 
 /** What the column holds and where it stands; a message that changes nothing gives back the same object. */
@@ -73,6 +96,8 @@ export type ChangesModel = {
   /** The same for the last picked menu item. */
   readonly picked: unknown;
   readonly pickHandled: number | undefined;
+  /** The shared value that holds the height of the lower column, as Herdr holds it. */
+  readonly split: unknown;
   /** The row shown in the diff pane, by its selection key. */
   readonly selected: string | null;
   /** The commit message as typed. */
@@ -96,14 +121,38 @@ export type ChangeOp =
   | { readonly kind: "unstage"; readonly paths: readonly string[] }
   | { readonly kind: "stageAll" };
 
+/** The confirmed actions of the Branches, Stashes and Worktrees sections, which the column runs itself. */
+export type SectionAction = BranchDelete | WorktreeRemove | StashDrop | StashRestore;
+
 /** What the list's own handler runs for a confirmed action or a picked item the column does not handle. */
 export type Legacy =
-  | { readonly kind: "action"; readonly action: Exclude<Action, CommitAll> }
+  | { readonly kind: "action"; readonly action: Exclude<Action, CommitAll | SectionAction> }
   | { readonly kind: "pick"; readonly pick: MenuPick };
+
+/** What a click on a row of the sections column asks of the list when the row is one the list still owns: a fold of the Commits or Graph section, a commit, or one more page. */
+export type LegacyClick = Exclude<SectionClick, { readonly kind: "pick" | "open-worktree" }>;
 
 /** What the column asks of Herdr and of the list that hosts it; each runs after the draw that shows the model that asked. */
 export type ChangesCommand =
   | { readonly type: "openDiff"; readonly key: string; readonly file: FileToShow }
+  | { readonly type: "switchBranch"; readonly branch: Branch; readonly branches: readonly Branch[] }
+  | { readonly type: "mergeBranch"; readonly name: string }
+  | { readonly type: "restoreStash"; readonly kind: "apply" | "pop"; readonly stash: Stash }
+  | { readonly type: "askDropStash"; readonly stash: Stash }
+  | { readonly type: "askDeleteBranch"; readonly root: string; readonly on: string | null; readonly name: string }
+  | {
+      readonly type: "askRemoveWorktree";
+      readonly root: string;
+      readonly on: string | null;
+      readonly path: string;
+      readonly branch?: string;
+    }
+  | { readonly type: "runAction"; readonly action: SectionAction; readonly current: string | undefined }
+  | { readonly type: "openWorktree"; readonly path: string; readonly on: string | null }
+  | { readonly type: "addWorktree" }
+  | { readonly type: "copyText"; readonly text: string }
+  | { readonly type: "runSectionClick"; readonly click: LegacyClick }
+  | { readonly type: "keepSplit"; readonly lower: number }
   | { readonly type: "change"; readonly op: ChangeOp }
   | { readonly type: "commit"; readonly message: string; readonly plan?: StageAllPlan }
   | { readonly type: "askCommitAll"; readonly root: string; readonly on: string | null; readonly message: string }
@@ -130,8 +179,12 @@ export type ChangesMsg =
   | { readonly type: "alwaysRead"; readonly value: boolean }
   | { readonly type: "confirmedRead"; readonly value: unknown }
   | { readonly type: "pickedRead"; readonly value: unknown }
+  | { readonly type: "splitRead"; readonly value: unknown }
+  | { readonly type: "splitResized"; readonly lower: number }
   | { readonly type: "rowClicked"; readonly key: string }
   | { readonly type: "rowMenuAsked"; readonly key: string }
+  | { readonly type: "sectionClicked"; readonly key: string }
+  | { readonly type: "sectionMenuAsked"; readonly key: string }
   | { readonly type: "commitRowClicked"; readonly key: string }
   | { readonly type: "keyPressed"; readonly key: string; readonly keystroke: string }
   | { readonly type: "fieldChanged"; readonly text: string }
@@ -162,6 +215,7 @@ export function init(_props: unknown): readonly [ChangesModel, readonly ChangesC
       handled: undefined,
       picked: undefined,
       pickHandled: undefined,
+      split: undefined,
       selected: null,
       message: "",
       typing: false,

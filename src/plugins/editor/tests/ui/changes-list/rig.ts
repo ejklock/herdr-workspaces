@@ -126,13 +126,27 @@ function unstaged(xy: string): string {
   return ` ${xy[1] === " " ? xy[0] : xy[1]}`;
 }
 
+/** A stash of the fake repository: its commit and its subject. */
+export type StashEntry = { sha: string; message: string };
+
+/** A worktree of the fake repository: its folder and the branch it has checked out, if any. The first one is the main checkout. */
+export type WorktreeEntry = { path: string; branch?: string; locked?: boolean };
+
 /**
  * A git repository at `ROOT` that answers the commands the Changes list runs and applies the ones that write: a stage moves a path
- * to the index, an unstage moves it back, a commit empties the index. It records every command that writes and every read of the
- * repository, and can hold a read or a commit until the test lets it go, or refuse a commit.
+ * to the index, an unstage moves it back, a commit empties the index. It lists the branches, worktrees and stashes a test gives it,
+ * records every command that writes and every read of the repository, and can hold a read or a commit until the test lets it go,
+ * or refuse a commit or any other command that writes.
  */
 export class FakeRepo {
   entries: Entry[] = [];
+  /** The local branches it lists; the one marked `current` is checked out. */
+  branches: { name: string; current?: boolean }[] = [];
+  /** The worktrees it lists, the main checkout first. */
+  worktrees: WorktreeEntry[] = [];
+  /** The stashes it lists, newest first. */
+  stashes: StashEntry[] = [];
+  private refusals: { steps: string[]; stderr: string }[] = [];
   /** The messages the repository committed, in order. */
   commits: string[] = [];
   /** The git commands that wrote, as their arguments (after `git`), in order. */
@@ -150,6 +164,16 @@ export class FakeRepo {
   /** Makes this repository the one the fake machine answers for. */
   install(): void {
     fake.world.exec = (call) => this.answer(call);
+  }
+
+  /**
+   * Makes every later git command that writes and starts with `steps` fail with `stderr`, as git refuses it.
+   *
+   * @param {string[]} steps - The first arguments of the command, after `git`.
+   * @param {string} stderr - What git prints.
+   */
+  refuse(steps: string[], stderr: string): void {
+    this.refusals.push({ steps, stderr });
   }
 
   /**
@@ -222,11 +246,52 @@ export class FakeRepo {
       await this.readGate;
       return this.isRepository ? done(`${ROOT}\n`) : { code: 128, stdout: "", stderr: "not a git repository" };
     }
-    if (first === "rev-parse" && second === "--verify") return done("abc1234\n");
-    if (first === "rev-parse") return done("abc1234\n");
-    if (first === "status") return done(this.listing());
-    if (first === "diff") return done(this.counts(args.includes("--cached")));
-    return done();
+    return done(this.listed(args));
+  }
+
+  /** What the other read-only git commands answer. */
+  private listed(args: string[]): string {
+    const [first, second] = args;
+    if (first === "rev-parse") return this.revParse(args);
+    if (first === "for-each-ref") return args.includes("refs/heads") ? this.branchLines() : "";
+    if (first === "worktree") return this.worktreeRecords();
+    if (first === "stash") return second === "list" ? this.stashRecords() : "a.ts\nb.ts\n";
+    if (first === "status") return this.listing();
+    if (first === "diff") return this.counts(args.includes("--cached"));
+    return "";
+  }
+
+  /** What `rev-parse` answers: the stash commit a `--verify` asks for, or a plain commit id. */
+  private revParse(args: string[]): string {
+    if (args[1] === "--verify") {
+      const stash = this.stashes.find((_, index) => `stash@{${index}}` === args[2]);
+      return `${stash?.sha ?? "abc1234"}\n`;
+    }
+    return "abc1234\n";
+  }
+
+  /** The `for-each-ref` listing of the local branches. */
+  private branchLines(): string {
+    return this.branches.map((b) => `${b.current === true ? "*" : " "}\trefs/heads/${b.name}\t\t\n`).join("");
+  }
+
+  /** The `worktree list --porcelain -z` listing: one block per worktree, each ending with an empty field. */
+  private worktreeRecords(): string {
+    return this.worktrees
+      .map((w) => {
+        const fields = [
+          `worktree ${w.path}`,
+          "HEAD abc1234",
+          ...(w.branch === undefined ? [] : [`branch refs/heads/${w.branch}`]),
+        ];
+        return `${[...fields, ...(w.locked === true ? ["locked"] : [])].join("\0")}\0\0`;
+      })
+      .join("");
+  }
+
+  /** The `stash list -z` listing: position, commit, subject and age, one record each. */
+  private stashRecords(): string {
+    return this.stashes.map((s, index) => `stash@{${index}}\x1f${s.sha}\x1f${s.message}\x1f1 hour ago\0`).join("");
   }
 
   /** The porcelain status listing, NUL separated and in path order as git prints it. */
@@ -256,6 +321,8 @@ export class FakeRepo {
     const steps = args[0] === "--literal-pathspecs" ? args.slice(1) : args;
     this.writes.push(args);
     if (steps[0] !== "commit") await this.writeGate;
+    const refused = this.refusals.find((r) => r.steps.every((step, index) => steps[index] === step));
+    if (refused !== undefined) return { code: 1, stdout: "", stderr: refused.stderr };
     if (steps[0] === "add") this.stage(steps.slice(steps.indexOf("--") + 1));
     else if (steps[0] === "reset") this.unstage(steps.slice(steps.indexOf("--") + 1));
     else if (steps[0] === "commit") return this.commit(steps[2] ?? "");
@@ -351,6 +418,42 @@ export function fileRows(host: ScriptedHost): DrawnRow[] {
     const node = elementTree(build(i)) as ElementNode;
     return { key: keyOf(i), text: texts(node).filter((piece) => piece !== ""), node };
   });
+}
+
+/** The list the sections column draws. */
+function sectionsList(host: ScriptedHost): ElementNode {
+  const list = findNode(drawn(host), (node) => node.tag === "list" && node.args?.[0] === "changes-sections");
+  if (list === undefined) throw new Error("the list draws no sections column");
+  return list;
+}
+
+/** Every row of the sections column, built, in order. */
+export function sectionRows(host: ScriptedHost): DrawnRow[] {
+  const list = sectionsList(host);
+  const count = list.args?.[1] as number;
+  const keyOf = list.args?.[2] as (index: number) => string;
+  const build = list.args?.[3] as (index: number, cx: unknown) => unknown;
+  const cx = { theme: () => ({ typography: { mono: "mono" } }) };
+  return Array.from({ length: count }, (_, i) => {
+    const node = elementTree(build(i, cx)) as ElementNode;
+    return { key: keyOf(i), text: texts(node).filter((piece) => piece !== ""), node };
+  });
+}
+
+/** Clicks the row of the sections column with this key, as the host does, and lets the host work. */
+export async function clickSection(host: ScriptedHost, key: string): Promise<void> {
+  const handler = callArgs(sectionsList(host), "on_item_click")?.[0];
+  if (typeof handler !== "function") throw new Error("the sections column has no item click handler");
+  handler(key, eventContext(host));
+  await work(host);
+}
+
+/** Right-clicks the row of the sections column with this key, as the host does, and lets the host work. */
+export async function rightClickSection(host: ScriptedHost, key: string): Promise<void> {
+  const handler = callArgs(sectionsList(host), "on_item_secondary_click")?.[0];
+  if (typeof handler !== "function") throw new Error("the sections column has no right-click handler");
+  handler(key, {}, eventContext(host));
+  await work(host);
 }
 
 /** The keys of the rows drawn with the selected look, in order. */

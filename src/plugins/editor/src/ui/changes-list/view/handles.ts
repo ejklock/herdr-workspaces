@@ -2,21 +2,28 @@
 // field only through the port in `../ports.ts`.
 import type { Element } from "gpui-kit";
 import { Input, InputState } from "gpui-base";
+import type { Colors } from "#list/view-kit.ts";
 import type { FieldEvents, TextField } from "../ports.ts";
 
-/** What the column keeps for its life: the field the program hears, and the element that draws it. */
-export type ChangesHandles = {
+/** What the program keeps for its life besides what the list lends: the field the program hears, and the element that draws it. */
+export type FieldHandles = {
   readonly field: TextField;
   /** Makes the element that draws the field. */
   readonly input: () => Element;
 };
 
+/** The retained handles of the view: the commit field, and the list's rows of inputs for a branch name and a stash message. */
+export type ChangesHandles = FieldHandles & {
+  /** The input rows the list draws above the sections while one is open; none while both are closed. */
+  readonly inputRows: (colors: Colors) => Element | undefined;
+};
+
 /**
  * Makes the commit field.
  *
- * @returns {ChangesHandles} The handles of the view.
+ * @returns {FieldHandles} The handles of the field.
  */
-export function makeChangesHandles(): ChangesHandles {
+export function makeChangesHandles(): FieldHandles {
   const state = InputState.new({ placeholder: "Commit message" });
   // The kit offers no way to remove a handler, so the handlers stay and send to whoever listens now.
   let listener: FieldEvents | undefined;
