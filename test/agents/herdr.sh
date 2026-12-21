@@ -199,10 +199,8 @@ rm -rf "$COPY"; mkdir -p "$COPY"
 # .claude holds the agent's settings and worktrees, which the plugins' build does not read (and whose sandbox placeholders come and go).
 tar -C /repo --exclude=./.git --exclude=./.claude --exclude=./node_modules --exclude=./src/plugins/agents/helper/target \
   --exclude=./build/agents/helper-target -cf - . | tar -C "$COPY" -xf -
-# A git worktree has no node_modules of its own: run.sh mounts the main checkout's at /deps.
 NODE_MODULES=/repo/node_modules
-[ -d "$NODE_MODULES" ] || NODE_MODULES=/deps/node_modules
-[ -d "$NODE_MODULES" ] || { echo "no node_modules at /repo or /deps for the plugin's build" >&2; exit 1; }
+[ -d "$NODE_MODULES" ] || { echo "no node_modules at /repo for the plugin's build" >&2; exit 1; }
 ln -s "$NODE_MODULES" "$COPY/node_modules"
 # The probe: a mod that logs what a mod sees of the window (focused(), panes(), agents() and terminals()) to PROBE_LOG each time it
 # changes and every five seconds, since the app's status names only the focused pane. It goes into the scratch app home only, runs in a tab of

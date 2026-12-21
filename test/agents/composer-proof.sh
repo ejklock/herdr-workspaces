@@ -130,8 +130,7 @@ xdotool windowsize "$WINDOW" 1440 900
 # The agents plugin is built from a copy of this checkout, which the container sees read-only.
 COPY=/tmp/repo-copy
 NODE_MODULES=/repo/node_modules
-[ -d "$NODE_MODULES" ] || NODE_MODULES=/deps/node_modules
-[ -d "$NODE_MODULES" ] || harness_fails "no node_modules at /repo or /deps for the plugin's build"
+[ -d "$NODE_MODULES" ] || harness_fails "no node_modules at /repo for the plugin's build"
 rm -rf "$COPY"; mkdir -p "$COPY"
 tar -C /repo --exclude=./.git --exclude=./node_modules --exclude=./src/plugins/agents/helper/target \
   --exclude=./build/agents/helper-target -cf - . | tar -C "$COPY" -xf -

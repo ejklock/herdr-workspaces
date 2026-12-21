@@ -65,6 +65,13 @@ IMAGE=herdr-chat-s0b
 # below removes it when the run ends.
 NAME=herdr-chat-s0b-$mode-$$
 
+# The plugins' build and the imports from /repo read this checkout's node_modules, whose workspace links are relative, so
+# no other checkout's node_modules can stand in for it: a git worktree runs `npm install` of its own first. Checked before
+# any host build or Docker call.
+if [ ! -d "$REPO/node_modules" ]; then
+  echo "run.sh $mode: no node_modules at $REPO/node_modules; run \`npm install\` there first" >&2; exit 1
+fi
+
 # Two runs share this checkout's build folder. The host builds below run under one lock file at a time, created by the
 # shell's noclobber (an exclusive create, which an external mkdir is not on every system): a run waits for the other's
 # builds, up to ten minutes, and removes the lock when its builds end or it is stopped. Each run then copies
@@ -119,12 +126,7 @@ rm -f "$LOCK"
 docker build -q -t "$IMAGE" "$DIR" >/dev/null
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true; rm -rf "$SNAP"' EXIT
-# The plugins' build reads node_modules: this checkout's, else the main checkout's (a git worktree has none of its own),
-# which the container sees at /deps/node_modules.
-NODE_MODULES=$REPO/node_modules
-[ -d "$NODE_MODULES" ] || NODE_MODULES=$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)/../node_modules
 set --
-[ -d "$NODE_MODULES" ] && set -- -v "$(cd "$NODE_MODULES" && pwd):/deps/node_modules:ro"
 if [ -d "$SNAP/workspaces" ]; then set -- "$@" -v "$SNAP/workspaces:/repo/build/workspaces:ro"; fi
 if [ -d "$SNAP/helper" ]; then set -- "$@" -v "$SNAP/helper:/repo/build/agents/helper:ro"; fi
 # --network none: the agents reach only the fake server on the container's own loopback.

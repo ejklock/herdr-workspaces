@@ -39,8 +39,8 @@
 # write of settings.json took no click and did not close (seen twice on Herdr 0.1.21; the cause is not proven).
 #   - the harness's own setup breaks (no X display, the layout or the agents plugin does not install or load, the app does
 #     not start, Claude Code does not take input, the held turn does not start working).
-# The agents plugin is built from a copy of the checkout, as herdr.sh does, and needs the checkout's node_modules: the
-# one mounted at /repo, else the one run.sh mounts at /deps. Run it under `dbus-run-session` (run.sh does).
+# The agents plugin is built from a copy of the checkout, as herdr.sh does, and needs the checkout's node_modules, mounted
+# at /repo. Run it under `dbus-run-session` (run.sh does).
 set -uo pipefail
 # shellcheck source=agent-env.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
 . /agents/agent-env.sh
@@ -360,8 +360,7 @@ xdotool windowsize "$WINDOW" 1440 900
 # and a probe mod that logs what a mod sees of the panes, since the app's status names only the focused pane.
 COPY=/tmp/repo-copy
 NODE_MODULES=/repo/node_modules
-[ -d "$NODE_MODULES" ] || NODE_MODULES=/deps/node_modules
-[ -d "$NODE_MODULES" ] || harness_fails "no node_modules at /repo or /deps for the plugin's build"
+[ -d "$NODE_MODULES" ] || harness_fails "no node_modules at /repo for the plugin's build"
 rm -rf "$COPY"; mkdir -p "$COPY"
 tar -C /repo --exclude=./.git --exclude=./node_modules --exclude=./src/plugins/agents/helper/target \
   --exclude=./build/agents/helper-target -cf - . | tar -C "$COPY" -xf -
