@@ -94,8 +94,16 @@ import { ClockSlots } from "./clock-slots.ts";
 import { makeClockText, type ClockEntity } from "./clock-view.ts";
 import { escapeAction, escInterrupts, sameEscPress, type EscapeNow } from "./escape-key.ts";
 import { drawPill } from "./draw-pill.ts";
-import { drawRequestCard, REQUEST_BINDINGS } from "./draw-request.ts";
-import { choiceFor, clickOption, pressCardKey, type CardChoice, type CardKey, type CardPress } from "./request-card.ts";
+import { drawRequestCard } from "./draw-request.ts";
+import {
+  choiceFor,
+  clickOption,
+  pressCardKey,
+  REQUEST_BINDINGS,
+  type CardChoice,
+  type CardKey,
+  type CardPress,
+} from "./request-card.ts";
 import { RequestDesk, type AnswerOutcome } from "./requests.ts";
 import { claimsOf, claimsWith, focusArrived, ownPaneAfter, sameClaims, type PaneProof } from "./own-pane.ts";
 import { pinnedStep, SUB_AGENT_MISSING } from "./pinned.ts";

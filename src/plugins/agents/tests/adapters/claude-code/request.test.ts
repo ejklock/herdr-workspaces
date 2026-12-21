@@ -231,7 +231,7 @@ describe("claudeCodeRequestKeys", () => {
     assert.ok(steps !== undefined);
     assert.deepEqual(
       steps.map((step) => step.keys),
-      [["4"], ["3", "space", "d", "a", "y", "s", "enter"]],
+      [["4"], ["ctrl+e", "ctrl+u", "3", "space", "d", "a", "y", "s", "enter"]],
     );
     assert.equal(steps[0]?.when, undefined, "the number goes at once");
     const open = steps[1]?.when;
@@ -243,6 +243,14 @@ describe("claudeCodeRequestKeys", () => {
     );
     assert.equal(open(must("request-single-0-open.txt")), false, "not while the first option holds it");
     assert.equal(open(must("request-questions-3-right.txt")), false, "not on another question");
+  });
+
+  it("clears the own-words field before the words, so words it kept from an earlier answer are replaced", () => {
+    const steps = claudeCodeRequestKeys(must("request-single-0-open.txt"), { kind: "own", text: "blue" });
+    assert.ok(steps !== undefined);
+    assert.deepEqual(steps[1]?.keys.slice(0, 2), ["ctrl+e", "ctrl+u"], "to the line's end, then to its start");
+    assert.deepEqual(steps[1]?.keys.slice(2), ["b", "l", "u", "e", "enter"]);
+    assert.equal(steps[0]?.keys.includes("ctrl+u"), false, "nothing is cleared before the field is open");
   });
 
   it("reads whether the own-words field is open", () => {

@@ -174,8 +174,8 @@ echo "app: Herdr $V, $(hc --version), $(claude --version)"
 echo "hc keys --help:"
 hc keys --help 2>&1 | head -40
 
-# The cases to run, all by default; REQUEST_CASES names a few (`questions single own permission denied plan`).
-CASES=" ${REQUEST_CASES:-questions single own permission denied plan} "
+# The cases to run, all by default; REQUEST_CASES names a few (`questions single own ownback permission denied plan`).
+CASES=" ${REQUEST_CASES:-questions single own ownback permission denied plan} "
 wanted() {
   [[ $CASES == *" $1 "* ]]
 }
@@ -230,6 +230,28 @@ press own 2-typed AskUserQuestion t e a l
 press own 3-enter AskUserQuestion enter
 ends_with own "$(final_of single)"
 save own 4-after AskUserQuestion
+fi
+
+# --- Own words on the second of two questions, then back to it and other words: the field keeps the first words, so the
+# keys the chat sends (the number opens the field, ctrl+e ctrl+u empty it, the words, Enter) must leave only the new ones.
+if wanted ownback; then
+echo "=== ownback"
+start_case ownback "$(prompt_of questions)" "Which suites should run?" AskUserQuestion
+press ownback 1-digit-1 AskUserQuestion 1
+press ownback 2-right AskUserQuestion right
+press ownback 3-digit-3 AskUserQuestion 3
+press ownback 4-typed AskUserQuestion t e a l
+press ownback 5-enter AskUserQuestion enter
+press ownback 6-left AskUserQuestion left
+press ownback 7-digit-3 AskUserQuestion 3
+press ownback 8-cleared AskUserQuestion ctrl+e ctrl+u
+press ownback 9-typed AskUserQuestion b l u e
+press ownback 10-enter AskUserQuestion enter
+save ownback 11-review AskUserQuestion
+if screen_has "$CASE_T" "teal"; then echo "ownback: the old words are still on the screen"; fi
+press ownback 12-digit-1 AskUserQuestion 1
+ends_with ownback "$(final_of questions)"
+save ownback 13-after AskUserQuestion
 fi
 
 # --- A permission allowed with its first option.

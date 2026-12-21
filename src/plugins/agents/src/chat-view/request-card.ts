@@ -1,6 +1,7 @@
-// The request card's own state, which option the person highlights and which they ticked, and what a key or a click on
-// the card answers. It reads only the port's request, so it serves every agent. The card shows the request the agent
-// shows; the person's highlight and ticks live here until the answer is sent, and start over when another request shows.
+// The request card's own state, which option the person highlights and which they ticked, what a key or a click on the
+// card answers, and the key bindings that bring those keys to it. It reads only the port's request, so it serves every
+// agent. The card shows the request the agent shows; the person's highlight and ticks live here until the answer is
+// sent, and start over when another request shows.
 import type { AgentRequest, RequestAnswer } from "../port/request.ts";
 
 /** The person's place on the card: the request it belongs to, the highlighted option and the ticked ones, ascending. */
@@ -24,6 +25,50 @@ export type CardKey =
   | "7"
   | "8"
   | "9";
+
+/** The key context the card takes while it holds the keyboard; its keys are bound to it. */
+export const REQUEST_CONTEXT = "ChatRequestCard";
+
+/** The key context of the field for the person's own words, which holds the keyboard while they type. */
+export const OWN_FIELD_CONTEXT = "ChatRequestOwnField";
+
+/** Every key the card takes, in the order its bindings are listed. */
+export const CARD_KEYS: readonly CardKey[] = [
+  "up",
+  "down",
+  "enter",
+  "space",
+  "left",
+  "right",
+  "escape",
+  "1",
+  "2",
+  "3",
+  "4",
+  "5",
+  "6",
+  "7",
+  "8",
+  "9",
+];
+
+/** The action each key of the card dispatches. */
+export const REQUEST_ACTIONS: Readonly<Record<CardKey, string>> = Object.fromEntries(
+  CARD_KEYS.map((key) => [key, `chat-request-card.${key}`]),
+) as Record<CardKey, string>;
+
+/** A key binding: the keystroke, the action it dispatches and the key context it is live in. */
+export type KeyBinding = { keystroke: string; action: string; context: string };
+
+/**
+ * The key bindings of the card. Each key is live only while the card holds the keyboard; while the own-words field
+ * does, only Esc is the card's (every other key types into the field), so it dismisses the request there as it does on
+ * the card, whether the field is empty or holds words.
+ */
+export const REQUEST_BINDINGS: readonly KeyBinding[] = [
+  ...CARD_KEYS.map((key) => ({ keystroke: key, action: REQUEST_ACTIONS[key], context: REQUEST_CONTEXT })),
+  { keystroke: "escape", action: REQUEST_ACTIONS.escape, context: `${OWN_FIELD_CONTEXT} > Input` },
+];
 
 /** What a key or a click did: the person's place after it, the answer to send (if any) and whether it asks for their own words. */
 export type CardPress = { choice: CardChoice; answer: RequestAnswer | undefined; own: boolean };

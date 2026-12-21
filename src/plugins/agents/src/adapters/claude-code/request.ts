@@ -320,7 +320,8 @@ function typedKeys(text: string): readonly string[] | undefined {
  *
  * @param {AgentRequest} request - The request as `readClaudeCodeRequest` read it.
  * @param {RequestAnswer} answer - The person's answer.
- * @returns {readonly KeyStep[] | undefined} The steps for `hc keys`: one, but for own words, whose field opens first;
+ * @returns {readonly KeyStep[] | undefined} The steps for `hc keys`: one, but for own words, whose field opens first and is
+ *   emptied before the words;
  *   undefined when the answer does not fit the request: a choice on a question of several options or a tick on one of
  *   one, an option that does not exist or a number key cannot reach, own words where none are taken or that hold a
  *   control character, back or skip outside a set of questions.
@@ -372,15 +373,19 @@ function tickKeys(request: AgentRequest, options: readonly number[]): readonly s
   return [...changed.map((index) => String(index + 1)), "right"];
 }
 
+/** The keys that empty Claude Code's text field: to the end of the line, then delete to its start (as the prompt box takes them). */
+const CLEAR_FIELD = ["ctrl+e", "ctrl+u"];
+
 /**
- * The number key of "Type something else", then, once the screen shows its field open on the same question, the words
- * key by key and Enter: words that start with a number never reach the list as a choice. Only where the question takes
- * own words.
+ * The number key of "Type something else", then, once the screen shows its field open on the same question, the keys
+ * that empty the field (it keeps the words typed there before, which a person who came back to the question finds
+ * again), the words key by key and Enter: words that start with a number never reach the list as a choice. Only where
+ * the question takes own words.
  */
 function ownSteps(request: AgentRequest, text: string): readonly KeyStep[] | undefined {
   if (request.kind !== "question" || !request.ownAnswer || request.options.length >= DIGITS) return undefined;
   const typed = typedKeys(text);
   if (typed === undefined) return undefined;
   const open = (now: AgentRequest): boolean => now.kind === "question" && now.same === request.same && now.ownOpen;
-  return [{ keys: [String(request.options.length + 1)] }, { keys: [...typed, "enter"], when: open }];
+  return [{ keys: [String(request.options.length + 1)] }, { keys: [...CLEAR_FIELD, ...typed, "enter"], when: open }];
 }

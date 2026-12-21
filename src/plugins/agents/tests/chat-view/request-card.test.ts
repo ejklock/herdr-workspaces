@@ -1,6 +1,15 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { choiceFor, clickOption, pressCardKey, type CardChoice } from "../../src/chat-view/request-card.ts";
+import {
+  choiceFor,
+  clickOption,
+  OWN_FIELD_CONTEXT,
+  pressCardKey,
+  REQUEST_ACTIONS,
+  REQUEST_BINDINGS,
+  REQUEST_CONTEXT,
+  type CardChoice,
+} from "../../src/chat-view/request-card.ts";
 import type { AgentRequest, RequestOption } from "../../src/port/request.ts";
 
 // The request card's own state (which option is highlighted, which are ticked) and what a key or a click on it answers.
@@ -170,5 +179,21 @@ describe("clickOption", () => {
 
   it("ignores a click past the options", () => {
     assert.equal(clickOption(permission, choiceFor(permission, undefined), 5).answer, undefined);
+  });
+});
+
+describe("REQUEST_BINDINGS", () => {
+  const inField = REQUEST_BINDINGS.filter((binding) => binding.context === `${OWN_FIELD_CONTEXT} > Input`);
+
+  it("binds every key of the card while the card holds the keyboard", () => {
+    const inCard = REQUEST_BINDINGS.filter((binding) => binding.context === REQUEST_CONTEXT);
+    assert.equal(inCard.length, 16, "the arrows, Enter, Space, ← → Esc and the digits 1 to 9");
+    for (const binding of inCard) assert.equal(binding.action, `chat-request-card.${binding.keystroke}`);
+  });
+
+  it("brings Esc from the own-words field's input to the card's escape action, and no other key", () => {
+    assert.deepEqual(inField, [
+      { keystroke: "escape", action: REQUEST_ACTIONS.escape, context: `${OWN_FIELD_CONTEXT} > Input` },
+    ]);
   });
 });

@@ -218,4 +218,29 @@ describe("RequestDesk.answer", () => {
     );
     assert.deepEqual(calls, []);
   });
+
+  it("gives the dialog its Escape while the screen shows the own-words field open, empty or holding words", async () => {
+    const escaping: RequestAdapter = {
+      read: readFake,
+      keys: (_now, answer) => (answer.kind === "dismiss" ? [{ keys: ["escape"] }] : undefined),
+    };
+    for (const screen of ["request:a@3", "request:a"]) {
+      const { hc, calls } = fakeHc([screen]);
+      const outcome = await new RequestDesk({ hc, adapterFor: () => escaping, sleep }).answer(
+        "t1",
+        request("a", 3),
+        { kind: "dismiss" },
+        [],
+      );
+      assert.deepEqual(outcome, { kind: "sent" }, screen);
+      assert.deepEqual(
+        calls,
+        [
+          ["read", "t1"],
+          ["keys", "t1", "escape"],
+        ],
+        screen,
+      );
+    }
+  });
 });

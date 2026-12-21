@@ -10,41 +10,14 @@ import { ENTER } from "../look/motion.ts";
 import type { Palette } from "../look/palette.ts";
 import type { AgentRequest, RequestOption } from "../port/request.ts";
 import type { ColumnWidth } from "./chat-width.ts";
-import type { CardChoice, CardKey } from "./request-card.ts";
-
-/** The key context the card takes while it holds the keyboard; its keys are bound to it. */
-export const REQUEST_CONTEXT = "ChatRequestCard";
-
-const KEYS: readonly CardKey[] = [
-  "up",
-  "down",
-  "enter",
-  "space",
-  "left",
-  "right",
-  "escape",
-  "1",
-  "2",
-  "3",
-  "4",
-  "5",
-  "6",
-  "7",
-  "8",
-  "9",
-];
-
-/** The action each key of the card dispatches. */
-export const REQUEST_ACTIONS: Readonly<Record<CardKey, string>> = Object.fromEntries(
-  KEYS.map((key) => [key, `chat-request-card.${key}`]),
-) as Record<CardKey, string>;
-
-/** The key bindings of the card, live only while the card holds the keyboard. */
-export const REQUEST_BINDINGS: readonly { keystroke: string; action: string; context: string }[] = KEYS.map((key) => ({
-  keystroke: key,
-  action: REQUEST_ACTIONS[key],
-  context: REQUEST_CONTEXT,
-}));
+import {
+  CARD_KEYS,
+  OWN_FIELD_CONTEXT,
+  REQUEST_ACTIONS,
+  REQUEST_CONTEXT,
+  type CardChoice,
+  type CardKey,
+} from "./request-card.ts";
 
 const CARD_RADIUS = 20;
 const CARD_PADDING = 14;
@@ -290,13 +263,15 @@ function optionRow(env: RequestCardEnv, option: RequestOption, index: number): E
         .on_click((_event, cx) => env.click(index, cx));
 }
 
-/** The field for the person's own words, where the question takes them. */
+/** The field for the person's own words, where the question takes them; Esc in it is the card's Esc. */
 function ownField(env: RequestCardEnv): Element[] {
   const { own, palette, request } = env;
   if (own === undefined || request.kind !== "question" || !request.ownAnswer) return [];
   return [
     div()
       .id("chat-request-own")
+      .key_context(OWN_FIELD_CONTEXT)
+      .on_action(REQUEST_ACTIONS.escape, (_event, cx) => env.key("escape", cx))
       .w_full()
       .px(12)
       .py(8)
@@ -387,7 +362,7 @@ export function drawRequestCard(env: RequestCardEnv): Element {
         .gap(6)
         .children(env.request.options.map((option, index) => optionRow(env, option, index))),
     );
-  for (const key of KEYS) keyed.on_action(REQUEST_ACTIONS[key], (_event, cx) => env.key(key, cx));
+  for (const key of CARD_KEYS) keyed.on_action(REQUEST_ACTIONS[key], (_event, cx) => env.key(key, cx));
   const note =
     env.note === undefined
       ? []
