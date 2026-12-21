@@ -371,19 +371,18 @@ describe("a stop that succeeded and whose agent has not been seen to leave work"
     const { composer, calls, answer } = setup();
     answer.next = { code: 1, stdout: "", stderr: "no such terminal" };
     await stopClick(composer);
-    assert.equal(composer.stopPending("t1"), false);
     assert.equal(composer.card("t1", "working").stopping, false);
     answer.next = OK;
     await stopClick(composer);
     assert.equal(calls.length, 2);
-    assert.equal(composer.stopPending("t1"), true);
+    assert.equal(composer.card("t1", "working").stopping, true);
   });
 
   it("records nothing for an Esc that failed, so Esc and Stop can be pressed again", async () => {
     const { composer, calls, answer } = setup();
     answer.next = { code: 1, stdout: "", stderr: "no such terminal" };
     await composer.interrupt("t1", "working");
-    assert.equal(composer.stopPending("t1"), false);
+    assert.equal(composer.card("t1", "working").stopping, false);
     answer.next = OK;
     await composer.interrupt("t1", "working");
     assert.equal(calls.length, 2);
@@ -395,9 +394,9 @@ describe("a stop that succeeded and whose agent has not been seen to leave work"
     const { composer, calls } = setup();
     await stopClick(composer);
     await composer.observe("t1", "working");
-    assert.equal(composer.stopPending("t1"), true);
+    assert.equal(composer.card("t1", "working").stopping, true);
     await composer.observe("t1", "idle");
-    assert.equal(composer.stopPending("t1"), false);
+    assert.equal(composer.card("t1", "working").stopping, false);
     await stopClick(composer);
     assert.equal(calls.length, 2);
   });
@@ -406,7 +405,7 @@ describe("a stop that succeeded and whose agent has not been seen to leave work"
     const { composer, calls } = setup();
     await composer.interrupt("t1", "working");
     composer.forgetClosed(new Set(["t2"]));
-    assert.equal(composer.stopPending("t1"), false);
+    assert.equal(composer.card("t1", "working").stopping, false);
     await stopClick(composer);
     assert.equal(calls.length, 2);
   });
@@ -415,7 +414,7 @@ describe("a stop that succeeded and whose agent has not been seen to leave work"
     const { composer } = setup();
     await composer.press("t2", "", "stop", "working", BANG);
     composer.forgetClosed(new Set(["t2"]));
-    assert.equal(composer.stopPending("t2"), true);
+    assert.equal(composer.card("t2", "working").stopping, true);
   });
 
   it("is stopping on the card only while the button is Stop, and then the button does not work", async () => {

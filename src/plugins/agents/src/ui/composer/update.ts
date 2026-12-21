@@ -1,10 +1,12 @@
 // The composer's part of the program: which command each action of the card or its field asks for, under its guard, and what
 // the field needs once what the chat reads of it changes. The model counts the changes of the store and of the field's
 // text, keeps whether a send was pressed and whether the field has the keyboard, and holds the completion menu, which
-// `menu-update.ts` moves, and where the arrows stand among the sent messages, which `history-update.ts` moves.
+// `menu-update.ts` moves, where the arrows stand among the sent messages, which `history-update.ts` moves, and the entry of
+// the list of sub-agents the keys highlighted and the time of the last Esc, which `list-update.ts` moves.
 import { sessionKey, type Shown } from "#chat-view/pending.ts";
 import type { SessionState } from "#chat-view/session.ts";
 import { editedField, isHistoryMsg, updateHistory } from "#ui/composer/history-update.ts";
+import { isListMsg, updateList, withoutHighlight } from "#ui/composer/list-update.ts";
 import { followed, isMenuMsg, pressedKey, updateMenu } from "#ui/composer/menu-update.ts";
 import type {
   ComposerCommand,
@@ -64,8 +66,6 @@ function inConversation(msg: Action, terminal: string, conversation: Conversatio
 /** The command of an action that needs only a terminal; none for an action that needs a conversation too. */
 function onTerminal(msg: Action, terminal: string): ComposerCommand | undefined {
   switch (msg.type) {
-    case "interrupt":
-      return { type: "composer.interrupt", terminal, status: msg.status };
     case "setMode":
       return { type: "composer.setMode", terminal, mode: msg.mode };
     case "editQueued":
@@ -128,7 +128,7 @@ function remakeCommands({ placeholder, field }: FieldSeen, focused: boolean): re
  * pressed again before the store's change is dropped, which is for the drawing: the store alone refuses a text it already
  * sent or queued, whatever reaches it. The completion menu follows what the field holds in the same update as the edit or
  * the submit that carries it, so Enter picks from the rows of what is typed now; an edit also ends a walk through the
- * sent messages that it leaves no message of.
+ * sent messages that it leaves no message of, and a text that is not empty clears the list's highlight.
  *
  * @param {ComposerModel} model - The model before the message.
  * @param {ComposerMsg} msg - What the card or the field sent.
@@ -140,6 +140,7 @@ export function updateComposer(model: ComposerModel, msg: ComposerMsg, parent: S
   if (isFieldMsg(msg)) return updateField(model, msg);
   if (isMenuMsg(msg)) return updateMenu(model, msg);
   if (isHistoryMsg(msg)) return updateHistory(model, msg);
+  if (isListMsg(msg)) return updateList(model, msg);
   if (model.pressed && SENDS.has(msg.type)) return [model, []];
   const command = commandFor(msg, parent);
   if (command === undefined) return [model, []];
@@ -155,7 +156,8 @@ const isFieldMsg = (msg: ComposerMsg): msg is FieldMsg => msg.type.startsWith("f
 function updateField(model: ComposerModel, msg: FieldMsg): Step {
   switch (msg.type) {
     case "fieldChanged": {
-      const next = followed(editedField(model, msg.terminal, msg.text), msg.menu);
+      const edited = editedField(model, msg.terminal, msg.text);
+      const next = followed(msg.text === "" ? edited : withoutHighlight(edited), msg.menu);
       return [{ ...next.model, changes: next.model.changes + 1 }, next.reads];
     }
     case "fieldFocused":

@@ -42,6 +42,7 @@ import {
   composerSource,
   fieldAdapters,
   historyAdapters,
+  listAdapters,
   menuAdapters,
 } from "#adapters/composer.ts";
 import { conversationAdapters, linkSession, loopReports, sessionSource } from "#adapters/session.ts";
@@ -108,7 +109,7 @@ import { ConversationRows, Disclosure } from "./rows.ts";
 import { ScrollFollow } from "./scroll.ts";
 import { ChatSession, type SessionState } from "./session.ts";
 import { shownTerminalOf } from "./shown.ts";
-import { listKeysLive, MAIN_ENTRY, pressKeyedList, runningLabel, type ListKey } from "./subagent-keys.ts";
+import { listKeysLive, MAIN_ENTRY, runningLabel, type ListKey } from "./subagent-keys.ts";
 import {
   cardElapsed,
   conversationEndSpacer,
@@ -120,7 +121,7 @@ import {
 } from "./running-pill.ts";
 import { ClockSlots } from "./clock-slots.ts";
 import { makeClockText, type ClockEntity } from "./clock-view.ts";
-import { escapeAction, escInterrupts, sameEscPress, type EscapeNow } from "#ui/composer/escape-key.ts";
+import { escInterrupts, type EscapeNow } from "#ui/composer/escape-key.ts";
 import { drawPill } from "./draw-pill.ts";
 import { drawRequestCard } from "./draw-request.ts";
 import {
@@ -410,8 +411,6 @@ class ChatScreen {
   private chosen: string | undefined;
   /** The call id of the sub-agent a pane opened with Open in pane shows, alone and for its whole life. */
   private pinned: string | undefined;
-  /** The key of the list's entry that ↑ and ↓ highlighted (`MAIN_ENTRY` or a sub-agent's call id); undefined while none is. */
-  private highlighted: string | undefined;
   /** This copy's token in the shared pane claims, and the pane it learned it holds (own-pane.ts). */
   private readonly token = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
   private ownPane: string | undefined;
@@ -433,8 +432,6 @@ class ChatScreen {
   private readonly clocks = new ClockSlots<ClockEntity>();
   /** The layout's options in Settings > Look, read once at the start of each draw. */
   private options: Readonly<Record<string, boolean | string>> = {};
-  /** When the chat last took an Esc, so one press that reaches it twice acts once; see `keyDown`. */
-  private lastEscAt: number | undefined;
   /** Reads what the agent waits for and answers it; see `watchRequest`. */
   private requestDesk: RequestDesk | undefined;
   /** The request the card shows in the input card's place, and the terminal it is from; undefined while none shows. */
@@ -650,15 +647,14 @@ class ChatScreen {
 
   /**
    * Runs for each change of the field's text, before the root program is told: keeps the text as the shown terminal's
-   * draft and, for a text that is not empty, clears the list's highlight. The root program ends the arrows' walk
-   * through the sent messages once the edit reaches it.
+   * draft. The root program ends the arrows' walk through the sent messages and clears the list's highlight once the edit
+   * reaches it.
    *
    * @param {string} text - The whole text the field holds.
    */
   fieldEdited(text: string): void {
     const terminal = this.fieldTerminal;
     if (terminal !== undefined) this.composer?.edit(terminal, text);
-    if (text !== "") this.highlighted = undefined;
     this.asyncContext?.notify();
   }
 
@@ -762,9 +758,10 @@ class ChatScreen {
    * @param {MenuKey} key - The key pressed.
    */
   private pressMenuKey(key: MenuKey): void {
+    const seen = this.menuSeen();
     // The menu's Esc is that press's whole action: the chat's own Esc, should the same press reach it, does nothing.
-    if (key === "escape") this.lastEscAt = Date.now();
-    this.sendComposer?.({ type: "menuKey", key, text: this.fieldText(), seen: this.menuSeen() });
+    if (key === "escape") this.sendComposer?.({ type: "escapeTaken", at: seen.now });
+    this.sendComposer?.({ type: "menuKey", key, text: this.fieldText(), seen });
   }
 
   /** A click on a row of the menu: picks it. */
@@ -1138,7 +1135,7 @@ class ChatScreen {
         .bg(palette.get("background"))
         .text_color(palette.get("foreground"))
         .on_size_change((_size, cx) => this.reveal(cx))
-        .on_key_down((event, cx) => this.keyDown(event.keystroke, cx))
+        .on_key_down((event) => this.keyDown(event.keystroke))
         // A click anywhere in the chat gives the field the keyboard, so Esc then reaches it; the pane it lands on is likely this copy's.
         .on_mouse_down("left", () => {
           this.wantKeyboard();
@@ -1273,7 +1270,12 @@ class ChatScreen {
       )
       .children(this.inputCard(view, palette, width))
       .children(
-        drawSubAgentList(this.subAgentEnv(palette, width), listedSubAgents(view.turns), undefined, this.highlighted),
+        drawSubAgentList(
+          this.subAgentEnv(palette, width),
+          listedSubAgents(view.turns),
+          undefined,
+          this.drawnComposer.highlighted,
+        ),
       );
   }
 
@@ -1350,50 +1352,53 @@ class ChatScreen {
     return (inPane ? this.paneFocus : this.field) ?? { focus: () => undefined };
   }
 
-  /**
-   * One of the list's keys, pressed in the empty field: ↑ and ↓ move the highlight, Enter opens the highlighted entry
-   * (or sends as the field's own Enter does when none is), and Esc does what `keyDown` says: it clears the highlight,
-   * else leaves a sub-agent's view, else interrupts the working agent.
-   */
-  private pressListKey(key: ListKey, cx: Notifier): void {
+  /** The keys of the list's entries now, in order: the main agent's, then each sub-agent's call id. */
+  private listEntryKeys(): string[] {
     const state = this.session?.state();
     const agents = state?.kind === "conversation" ? listedSubAgents(state.turns) : [];
-    const press = pressKeyedList([MAIN_ENTRY, ...agents.map((agent) => agent.callId)], this.highlighted, key);
-    if (press.kind === "highlight") this.highlighted = press.key;
-    if (press.kind === "open") {
-      this.highlighted = undefined;
-      this.choose(press.key === MAIN_ENTRY ? undefined : press.key, cx);
-    }
-    const fieldShown = this.chosen === undefined || subAgentPlace(layoutOptions()) === "chat";
-    if (press.kind === "unhandled" && key === "enter" && fieldShown) this.pressMenuKey("enter");
-    if (key === "escape") this.keyDown("escape", cx);
-    cx.notify();
+    return [MAIN_ENTRY, ...agents.map((agent) => agent.callId)];
   }
 
   /**
-   * One of the list's keys, pressed in the empty field: the root program takes it with what the press saw. With nothing
-   * highlighted ↑ brings back the newest sent message when there is one; every other key is the list's, which the
-   * program hands back through `runListKey`. A sub-agent's view in place of the pane draws no field, so its keys go to
-   * the list directly.
+   * One of the list's keys, pressed in the empty field: the root program takes it with what the press saw, and the list
+   * it moves, the sent message ↑ brings back while none is highlighted, or Enter it leaves to the field are its decision
+   * from the highlight it holds. Esc is the chat's own Esc.
+   *
+   * @param {ListKey} key - The key pressed.
    */
   private pressFieldListKey(key: ListKey): void {
+    if (key === "escape") {
+      this.pressEscape();
+      return;
+    }
     const reading = this.historyReading();
-    if (reading !== undefined) this.sendComposer?.({ type: "listKey", key, highlighted: this.highlighted, ...reading });
+    if (reading === undefined) return;
+    this.sendComposer?.({ type: "listKey", key, entries: this.listEntryKeys(), menu: this.menuSeen(), ...reading });
   }
 
   /**
-   * Runs one key of the list the root program gave to it.
+   * One of the list's keys, pressed in a sub-agent's view in place of the pane, which draws no field to bring a sent
+   * message back into: the root program moves the highlight or opens the entry. Esc is the chat's own Esc.
    *
-   * @param {ListKey} key - The key, as the program routed it.
+   * @param {ListKey} key - The key pressed.
    */
-  runListKey(key: ListKey): void {
-    this.pressListKey(key, { notify: () => this.asyncContext?.notify() });
+  private pressPaneListKey(key: ListKey): void {
+    if (key === "escape") this.pressEscape();
+    else this.sendComposer?.({ type: "paneListKey", key, entries: this.listEntryKeys() });
   }
 
-  /** Clears the list's highlight, once a sent message was brought back into the field. */
-  clearHighlight(): void {
-    this.highlighted = undefined;
-    this.asyncContext?.notify();
+  /**
+   * Shows the conversation of the list's entry the root program opened.
+   *
+   * @param {string} key - `MAIN_ENTRY` for the main agent's conversation, else a sub-agent's call id.
+   */
+  openEntry(key: string): void {
+    this.choose(key === MAIN_ENTRY ? undefined : key, { notify: () => this.asyncContext?.notify() });
+  }
+
+  /** Shows the main agent's conversation in place of a sub-agent's, as the root program's Esc asked. */
+  leaveSubAgent(): void {
+    this.choose(undefined, { notify: () => this.asyncContext?.notify() });
   }
 
   /** The messages ↑ brings back for the terminal the card acts on, newest first; none while no conversation is drawn. */
@@ -1425,7 +1430,8 @@ class ChatScreen {
 
   /**
    * ↑ or ↓ in the field while it takes them for the sent messages: the root program moves the caret a line, or puts a
-   * sent message (or the draft kept before the arrows) in the field as the draft, as `input-history.ts` says.
+   * sent message (or the draft kept before the arrows) in the field as the draft, as `#ui/composer/input-history.ts`
+   * says.
    *
    * @param {HistoryKey} key - The arrow pressed.
    */
@@ -1435,33 +1441,50 @@ class ChatScreen {
   }
 
   /**
-   * Esc does the first thing that applies (see `escape-key.ts`): the completion menu takes it, else it clears the
-   * highlight, else it leaves a sub-agent's view, else it interrupts the working agent as the card's Stop does. One
-   * press reaches the chat both as the list's key and as a key down, so a second Esc that soon after is ignored.
+   * A key down of the chat: only Esc is its own.
+   *
+   * @param {string} keystroke - The key pressed.
    */
-  private keyDown(keystroke: string, cx: Notifier): void {
-    if (keystroke !== "escape") return;
-    const now = Date.now();
-    if (sameEscPress(this.lastEscAt, now)) return;
-    this.lastEscAt = now;
-    const terminal = this.targetTerminal();
-    const status = terminal === undefined ? undefined : statusOfTerminal(terminal, statusLists());
-    const action = escapeAction(this.escapeNow(status));
-    if (action === "clear-highlight") this.highlighted = undefined;
-    if (action === "leave-sub-agent") this.choose(undefined, cx);
-    if (action === "interrupt") this.sendComposer?.({ type: "interrupt", terminal, status });
-    cx.notify();
+  private keyDown(keystroke: string): void {
+    if (keystroke === "escape") this.pressEscape();
   }
 
-  /** What the chat holds for an Esc now, with the agent's status. */
-  private escapeNow(status: Status | undefined): EscapeNow {
+  /**
+   * An Esc, as the list's key and as a key down alike: the root program does the first thing that applies (see
+   * `#ui/composer/escape-key.ts`) from what it holds and from what the press saw here, and takes one press that reaches
+   * the chat twice once.
+   */
+  private pressEscape(): void {
+    const terminal = this.targetTerminal();
+    const status = terminal === undefined ? undefined : statusOfTerminal(terminal, statusLists());
+    const { subAgentShown, pinned, stopping } = this.escapeSaw(status);
+    this.sendComposer?.({
+      type: "escape",
+      at: this.clock?.now() ?? 0,
+      terminal,
+      status,
+      subAgentShown,
+      pinned,
+      stopping,
+    });
+  }
+
+  /**
+   * What the chat holds for an Esc now, with the agent's status: what the root program holds of the menu and the list as
+   * the last draw showed it, and what only the screen knows of a sub-agent's view and of a stop that waits. It tells the
+   * card's "Esc interrupt" and the pill, and is what an Esc carries to the program besides.
+   *
+   * @param {Status | undefined} status - The agent's status; undefined when it reports none.
+   * @returns {EscapeNow} What the next Esc would find.
+   */
+  private escapeSaw(status: Status | undefined): EscapeNow {
     const terminal = this.targetTerminal();
     return {
       menuOpen: menuView(this.drawnMenu).kind !== "closed",
-      highlighted: this.highlighted !== undefined,
+      highlighted: this.drawnComposer.highlighted !== undefined,
       subAgentShown: this.chosen !== undefined || this.pinned !== undefined,
       pinned: this.pinned !== undefined,
-      stopping: terminal !== undefined && this.composer?.stopPending(terminal) === true,
+      stopping: terminal !== undefined && this.composer?.card(terminal, status).stopping === true,
       status,
     };
   }
@@ -1494,7 +1517,7 @@ class ChatScreen {
       now: Date.now(),
       doneSince: this.doneSince,
       running: this.runningSubAgents(),
-      escInterrupts: escInterrupts(this.escapeNow(status)),
+      escInterrupts: escInterrupts(this.escapeSaw(status)),
     });
   }
 
@@ -1586,6 +1609,7 @@ class ChatScreen {
       HEADER_HEIGHT,
     );
     const listed = listedSubAgents(view.turns);
+    const { highlighted } = this.drawnComposer;
     const shown = v_flex()
       .size_full()
       .child(header)
@@ -1604,13 +1628,13 @@ class ChatScreen {
           .children(drawPill(palette, this.pill(view), { column: width, sidePadding: SIDE_PADDING })),
       )
       .children(parts.card ? this.inputCard(view, palette, width) : [])
-      .children(parts.list === "under-card" ? drawSubAgentList(subAgents, listed, agent.callId, this.highlighted) : [])
-      .children(parts.list === "foot" ? drawSubAgentFoot(subAgents, listed, agent.callId, this.highlighted) : []);
+      .children(parts.list === "under-card" ? drawSubAgentList(subAgents, listed, agent.callId, highlighted) : [])
+      .children(parts.list === "foot" ? drawSubAgentFoot(subAgents, listed, agent.callId, highlighted) : []);
     if (parts.keys !== "view" || this.paneFocus === undefined) return shown;
     // In place of the pane no field is drawn, so the view holds the keyboard and takes the list's keys itself.
     const keyed = shown.id("chat-sub-agent-pane").track_focus(this.paneFocus).key_context(LIST_PANE_CONTEXT);
     for (const key of Object.keys(LIST_ACTIONS) as ListKey[])
-      keyed.on_action(LIST_ACTIONS[key], (_event, cx) => this.pressListKey(key, cx));
+      keyed.on_action(LIST_ACTIONS[key], () => this.pressPaneListKey(key));
     return keyed;
   }
 
@@ -1748,7 +1772,7 @@ class ChatScreen {
         historyKey: (key) => this.pressArrow(key),
         running: runningLabel(this.runningSubAgents()),
         elapsed: status === "working" ? this.turnElapsed(view.turns.at(-1)?.startedAt ?? null) : undefined,
-        escHint: escInterrupts(this.escapeNow(status)) ? ESC_HINT : undefined,
+        escHint: escInterrupts(this.escapeSaw(status)) ? ESC_HINT : undefined,
         pickRow: (index) => this.pickRow(index),
       }),
     ];
@@ -1825,7 +1849,7 @@ class ChatScreen {
     const shown = this.shownRequest;
     const choice = this.requestChoice;
     if (shown === undefined || choice === undefined || this.requestSending) return;
-    if (key === "escape") this.lastEscAt = Date.now();
+    if (key === "escape") this.sendComposer?.({ type: "escapeTaken", at: this.clock?.now() ?? 0 });
     this.afterRequestPress(pressCardKey(shown.request, choice, key), cx);
   }
 
@@ -2041,8 +2065,11 @@ export default class ChatView extends View {
           ...historyAdapters({
             field,
             store: store.composer,
-            screen: { clearHighlight: () => screen.clearHighlight(), listKey: (key) => screen.runListKey(key) },
             seen: () => screen.menuSeen(),
+            report: (message) => log.write("chat-view", message),
+          }),
+          ...listAdapters({
+            screen: { open: (key) => screen.openEntry(key), leave: () => screen.leaveSubAgent() },
             report: (message) => log.write("chat-view", message),
           }),
         },

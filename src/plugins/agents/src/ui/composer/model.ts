@@ -10,10 +10,24 @@ import { initialMenu, type MenuKey, type MenuModel, type ReadTicket } from "#ui/
 import type { ListKey } from "#chat-view/subagent-keys.ts";
 
 /**
+ * The recalls of one terminal that were asked of the field and have not all been answered: what the field may still hold
+ * until they are written, and what it will hold once they are. A key pressed before the field catches up reads from here
+ * and not from the field.
+ */
+export type Recalling = {
+  /** The texts the field holds or may hold before the last recall is written: the one the first recall was asked from, then each message the ones before it write. */
+  readonly stale: readonly string[];
+  /** The text the last recall writes. */
+  readonly text: string;
+  /** Where the last recall puts the caret in that text. */
+  readonly caret: number;
+};
+
+/**
  * What the program holds of the composer: the completion menu, where the arrows stand among the sent messages for each
- * terminal, and nothing else the card draws of its own, since the composer's own store keeps every draft, file and queue
- * and the card reads it at each draw. A change of the store, or of what the field holds, is a new model, so that each one
- * is drawn once.
+ * terminal, the entry of the list of sub-agents the keys highlighted, when the chat last took an Esc, and nothing else the
+ * card draws of its own, since the composer's own store keeps every draft, file and queue and the card reads it at each
+ * draw. A change of the store, or of what the field holds, is a new model, so that each one is drawn once.
  */
 export type ComposerModel = {
   /** How many changes of the store and of the field's text the program has seen. */
@@ -29,15 +43,24 @@ export type ComposerModel = {
    * message back. An entry holds only while the field shows the message it brought; it is dropped once the person edits it.
    */
   readonly browsing: ReadonlyMap<string, Browse>;
+  /** The recalls asked of the field for each terminal and not yet all answered, so that a second arrow pressed before the field caught up goes on from the first one's message. */
+  readonly recalling: ReadonlyMap<string, Recalling>;
+  /** The key of the list's entry that ↑ and ↓ highlighted (`MAIN_ENTRY` or a sub-agent's call id); undefined while none is. A key no longer listed counts as none. */
+  readonly highlighted: string | undefined;
+  /** When the chat last took an Esc, in milliseconds, so that one press that reaches it twice acts once; undefined before the first. */
+  readonly lastEscAt: number | undefined;
 };
 
-/** The composer before the store reported anything, before the field had the keyboard, with the menu closed and no arrow pressed. */
+/** The composer before the store reported anything, before the field had the keyboard, with the menu closed and no arrow, list key or Esc pressed. */
 export const initialComposer: ComposerModel = {
   changes: 0,
   pressed: false,
   focused: false,
   menu: initialMenu,
   browsing: new Map(),
+  recalling: new Map(),
+  highlighted: undefined,
+  lastEscAt: undefined,
 };
 
 /**
@@ -108,6 +131,9 @@ export type HistoryReading = {
   readonly sent: readonly string[];
 };
 
+/** A key of the list of sub-agents that is not Esc: Esc is decided apart, from what the chat shows, in the `escape` message. */
+export type ListMove = Exclude<ListKey, "escape">;
+
 /** What reaches the composer's part of the program. */
 export type ComposerMsg =
   /** The store reported a change, or an action finished that the store reports none for: the card is drawn again. */
@@ -145,18 +171,42 @@ export type ComposerMsg =
   | { readonly type: "menuRetain"; readonly terminals: readonly string[] }
   /** ↑ or ↓ in the field while it takes them for the sent messages. */
   | ({ readonly type: "historyKey"; readonly key: HistoryKey } & HistoryReading)
-  /** One of the list's keys in the empty field, with the entry the list had highlighted at the press: ↑ brings back a sent message while none is highlighted. */
+  /**
+   * One of the list's keys in the empty field, with the keys of the list's entries at the press, which the model's highlight
+   * is kept by, and what the menu follows, which an Enter that the list leaves to the field is sent with: ↑ brings back a
+   * sent message while none is highlighted.
+   */
   | ({
       readonly type: "listKey";
-      readonly key: ListKey;
-      readonly highlighted: string | undefined;
+      readonly key: ListMove;
+      readonly entries: readonly string[];
+      readonly menu: MenuSeen;
     } & HistoryReading)
-  /** A message was asked of the field and ended: written (landed) or dropped, with the browsing that came before, and what the menu follows after it. */
+  /** One of the list's keys in a sub-agent's view that draws no field, with the keys of the list's entries at the press: the list's own, with no sent message to bring back. */
+  | { readonly type: "paneListKey"; readonly key: ListMove; readonly entries: readonly string[] }
+  /**
+   * An Esc as the chat took it, with what it saw that the model does not hold: when it came, the terminal the card acts for
+   * and its agent's status, whether a sub-agent's view is shown and whether it is the pane's only one, and whether a stop
+   * that succeeded still waits for the agent to leave work.
+   */
+  | {
+      readonly type: "escape";
+      readonly at: number;
+      readonly terminal: string | undefined;
+      readonly status: Status | undefined;
+      readonly subAgentShown: boolean;
+      readonly pinned: boolean;
+      readonly stopping: boolean;
+    }
+  /** An Esc that the completion menu or the request card took as the press's whole action, at the time it came. */
+  | { readonly type: "escapeTaken"; readonly at: number }
+  /** A message was asked of the field and ended: written (landed) or dropped, with the browsing that came before, the text it was asked to write, and what the menu follows after it. */
   | {
       readonly type: "historyRecalled";
       readonly terminal: string;
       readonly landed: boolean;
       readonly before: Browse;
+      readonly text: string;
       readonly seen: MenuSeen;
     }
   /** A caret was placed in the field and the card is drawn again, with what the menu follows after it. */
@@ -175,8 +225,6 @@ export type ComposerMsg =
   | ({ readonly type: "submitOther" } & Press)
   /** A queued row's Send now. */
   | ({ readonly type: "sendQueuedNow"; readonly id: number } & Target)
-  /** Esc on a working agent. */
-  | ({ readonly type: "interrupt" } & Target)
   /** A paste that held no text. */
   | ({ readonly type: "pasteWithoutText" } & Terminal)
   /** A side of the Steer and Queue switch. */
@@ -245,14 +293,14 @@ export type FieldCommand =
 /** The composer after one message, and the commands to run after the draw that shows it. */
 export type ComposerStep = readonly [
   ComposerModel,
-  readonly (ComposerCommand | FieldCommand | MenuCommand | HistoryCommand)[],
+  readonly (ComposerCommand | FieldCommand | MenuCommand | HistoryCommand | ListCommand)[],
 ];
 
-/** What the composer's part of the program asks of the sent messages' arrows and of the list's keys. */
+/** What the composer's part of the program asks of the sent messages' arrows. */
 export type HistoryCommand =
   /**
-   * Writes a message and its caret into the field of the terminal, keeps it as the terminal's draft and clears the list's
-   * highlight, when the field still holds `from` there; answers `historyRecalled`, with `before`, the browsing the press replaced.
+   * Writes a message and its caret into the field of the terminal and keeps it as the terminal's draft, when the field
+   * still holds `from` there; answers `historyRecalled`, with `before`, the browsing the press replaced, and `text`.
    */
   | {
       readonly type: "composer.recall";
@@ -263,9 +311,14 @@ export type HistoryCommand =
       readonly before: Browse;
     }
   /** Puts the caret in the field, with the text as it is; answers `historyPlaced`. */
-  | { readonly type: "composer.placeCaret"; readonly caret: number }
-  /** Runs a key of the list of sub-agents, which the screen still owns; answers that the card is drawn again. */
-  | { readonly type: "composer.listKey"; readonly key: ListKey };
+  | { readonly type: "composer.placeCaret"; readonly caret: number };
+
+/** What the composer's part of the program asks of the part of the chat that shows a sub-agent's conversation, which the screen still owns. */
+export type ListCommand =
+  /** Shows the conversation of the list's entry (`MAIN_ENTRY` or a sub-agent's call id); answers that the card is drawn again. */
+  | { readonly type: "composer.openEntry"; readonly key: string }
+  /** Shows the main agent's conversation in place of a sub-agent's; answers that the card is drawn again. */
+  | { readonly type: "composer.leaveSubAgent" };
 
 /** What the composer's part of the program asks of the completion menu's reads and of the field a pick is written into. */
 export type MenuCommand =

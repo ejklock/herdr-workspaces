@@ -6,12 +6,19 @@ import {
   fieldAdapters,
   FIELD_SOURCE,
   historyAdapters,
+  listAdapters,
   menuAdapters,
   type FieldScreen,
-  type HistoryScreen,
 } from "#adapters/composer.ts";
 import type { ComposerField } from "#ui/composer/field.ts";
-import type { FieldCommand, FieldSeen, HistoryCommand, MenuCommand, MenuSeen } from "#ui/composer/model.ts";
+import type {
+  FieldCommand,
+  FieldSeen,
+  HistoryCommand,
+  ListCommand,
+  MenuCommand,
+  MenuSeen,
+} from "#ui/composer/model.ts";
 import type { Msg } from "#ui/conversation/model.ts";
 
 /** The source of a field's events for a test that has no field. */
@@ -38,7 +45,7 @@ export const restingField = (): FieldSeen => ({
 export const restingMenu = (): MenuSeen => ({ terminal: undefined, draft: "", caret: 0, now: 0 });
 
 /** The adapters of the field's commands, of the menu's and of the sent messages', over a field, a store, a screen and a session that nothing calls. */
-export const restingFieldAdapters = (): Adapters<FieldCommand | MenuCommand | HistoryCommand, Msg> => ({
+export const restingFieldAdapters = (): Adapters<FieldCommand | MenuCommand | HistoryCommand | ListCommand, Msg> => ({
   ...fieldAdapters({} as ComposerField, {} as Pick<Composer, "draft">, {} as FieldScreen),
   ...menuAdapters({
     lists: { commands: () => Promise.reject(new Error("no list")), files: () => Promise.reject(new Error("no list")) },
@@ -51,8 +58,8 @@ export const restingFieldAdapters = (): Adapters<FieldCommand | MenuCommand | Hi
   ...historyAdapters({
     field: {} as ComposerField,
     store: {} as Pick<Composer, "edit">,
-    screen: {} as HistoryScreen,
     seen: restingMenu,
     report: () => undefined,
   }),
+  ...listAdapters({ screen: { open: () => undefined, leave: () => undefined }, report: () => undefined }),
 });

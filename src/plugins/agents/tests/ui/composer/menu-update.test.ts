@@ -13,6 +13,7 @@ import {
   type ComposerMsg,
   type FieldCommand,
   type HistoryCommand,
+  type ListCommand,
   type MenuCommand,
   type MenuSeen,
 } from "#ui/composer/model.ts";
@@ -25,7 +26,7 @@ const NOW = 1_000_000;
 const T1 = "t1";
 const T2 = "t2";
 
-type Any = ComposerCommand | FieldCommand | MenuCommand | HistoryCommand;
+type Any = ComposerCommand | FieldCommand | MenuCommand | HistoryCommand | ListCommand;
 
 /** What the composer's part of the program is told the field holds: the shown terminal, its text and caret, and the time. */
 const seen = (draft: string, over: Partial<MenuSeen> = {}): MenuSeen => ({

@@ -72,7 +72,7 @@ export const LIST_BINDINGS: readonly { keystroke: string; action: string; contex
 
 /**
  * The key context the field's wrapper takes while the completion menu is closed and the list of sub-agents does not
- * take the arrows, so ↑ and ↓ reach the sent messages (`input-history.ts`) before the field.
+ * take the arrows, so ↑ and ↓ reach the sent messages (`#ui/composer/input-history.ts`) before the field.
  */
 export const HISTORY_CONTEXT = "ChatInputHistory";
 

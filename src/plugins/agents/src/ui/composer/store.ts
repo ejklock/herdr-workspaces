@@ -1021,14 +1021,6 @@ export class Composer {
     await this.inFlightWith(terminal, this.entry(terminal), () => this.stopTurn(terminal));
   }
 
-  /**
-   * @param {string} terminal - The terminal's address.
-   * @returns {boolean} Whether a stop succeeded for the terminal and its agent has not been seen to leave work since; Stop and Esc are refused meanwhile.
-   */
-  stopPending(terminal: string): boolean {
-    return this.stopped.has(terminal);
-  }
-
   /** Forgets the Stop of each terminal that no longer exists, so one that comes back can be stopped. */
   private forgetClosedStops(open: ReadonlySet<string>): void {
     for (const terminal of this.stopped) if (!open.has(terminal)) this.stopped.delete(terminal);

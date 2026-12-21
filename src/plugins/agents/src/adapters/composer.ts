@@ -1,14 +1,21 @@
 // The shared composer and the composer's text field as the root program reaches them: the input card's commands, each run by
 // one method of the store, the field's commands, each run on the field's handle, the completion menu's list reads and picks,
-// the sent messages' recalls, carets and list keys, and the sources of the store's changes and of the field's events. It imports nothing from Herdr or the kit, so a node test
-// runs it against a store whose host calls are fakes and a field that records what it was told.
+// the sent messages' recalls and carets, the list's openings of a sub-agent's conversation, and the sources of the store's
+// changes and of the field's events. It imports nothing from Herdr or the kit, so a node test runs it against a store whose
+// host calls are fakes and a field that records what it was told.
 import type { CommandsAnswer, FilesAnswer } from "@herdr-ade/agent-port";
 import type { Adapters, SourceSub } from "@herdr-ade/view-program";
 import type { Composer, ComposerView, SharedComposer } from "#ui/composer/store.ts";
 import type { ComposerField } from "#ui/composer/field.ts";
 import type { ReadTicket } from "#ui/composer/menu.ts";
-import type { ComposerCommand, FieldCommand, HistoryCommand, MenuCommand, MenuSeen } from "#ui/composer/model.ts";
-import type { ListKey } from "#chat-view/subagent-keys.ts";
+import type {
+  ComposerCommand,
+  FieldCommand,
+  HistoryCommand,
+  ListCommand,
+  MenuCommand,
+  MenuSeen,
+} from "#ui/composer/model.ts";
 import type { Msg } from "#ui/conversation/model.ts";
 
 /** The key of the source that carries the store's changes. */
@@ -246,22 +253,12 @@ export function menuAdapters(deps: MenuDeps): Adapters<MenuCommand, Msg> {
   };
 }
 
-/** What the history's commands need of the screen, which still holds the list of sub-agents and its highlight. */
-export type HistoryScreen = {
-  /** Clears the list's highlight. */
-  readonly clearHighlight: () => void;
-  /** Runs one key of the list of sub-agents. */
-  readonly listKey: (key: ListKey) => void;
-};
-
 /** What the history's commands need of the host. */
 export type HistoryDeps = {
   /** The composer's text field, which a recall and a caret are written into. */
   readonly field: ComposerField;
   /** The store, which keeps the draft a recall writes. */
   readonly store: Pick<Composer, "edit">;
-  /** The screen's list of sub-agents. */
-  readonly screen: HistoryScreen;
   /** What the menu follows now, which an answer carries so that the menu follows the field it wrote. */
   readonly seen: () => MenuSeen;
   /** Where the line about a command that threw is written. */
@@ -269,8 +266,8 @@ export type HistoryDeps = {
 };
 
 /**
- * The adapters of the commands of the sent messages' arrows and of the list's keys. Each acts at once and answers a
- * message whatever it comes to: one that throws is written to the log and answered all the same.
+ * The adapters of the commands of the sent messages' arrows. Each acts at once and answers a message whatever it comes
+ * to: one that throws is written to the log and answered all the same.
  *
  * A recall was made from the text the field held at the press: a field that holds another terminal's draft, or text that
  * moved on since, is left, and the answer says it did not land. The field takes the message first, and the answer says it
@@ -280,7 +277,7 @@ export type HistoryDeps = {
  * @returns {Adapters<HistoryCommand, Msg>} One adapter for each command; each answers a message.
  */
 export function historyAdapters(deps: HistoryDeps): Adapters<HistoryCommand, Msg> {
-  const { field, store, screen, report } = deps;
+  const { field, store, report } = deps;
   const failed = (command: string, error: unknown): void => report(`The command "${command}" failed: ${String(error)}`);
   return {
     "composer.recall": (c) => {
@@ -290,14 +287,20 @@ export function historyAdapters(deps: HistoryDeps): Adapters<HistoryCommand, Msg
           field.set(c.text, c.caret);
           landed = true;
           store.edit(c.terminal, c.text);
-          screen.clearHighlight();
         } catch (error) {
           failed(c.type, error);
         }
       }
       return {
         type: "composer",
-        msg: { type: "historyRecalled", terminal: c.terminal, landed, before: c.before, seen: deps.seen() },
+        msg: {
+          type: "historyRecalled",
+          terminal: c.terminal,
+          landed,
+          before: c.before,
+          text: c.text,
+          seen: deps.seen(),
+        },
       };
     },
     "composer.placeCaret": (c) => {
@@ -308,14 +311,42 @@ export function historyAdapters(deps: HistoryDeps): Adapters<HistoryCommand, Msg
       }
       return { type: "composer", msg: { type: "historyPlaced", seen: deps.seen() } };
     },
-    "composer.listKey": (c) => {
-      try {
-        screen.listKey(c.key);
-      } catch (error) {
-        failed(c.type, error);
-      }
-      return CHANGED;
-    },
+  };
+}
+
+/** What the list's commands need of the host: the screen, which still shows a sub-agent's conversation in place of the main agent's. */
+export type ListDeps = {
+  /** What the list's commands ask of the screen. */
+  readonly screen: {
+    /** Shows the conversation of the list's entry: `MAIN_ENTRY` or a sub-agent's call id. */
+    readonly open: (key: string) => void;
+    /** Shows the main agent's conversation in place of a sub-agent's. */
+    readonly leave: () => void;
+  };
+  /** Where the line about a command that threw is written. */
+  readonly report: (message: string) => void;
+};
+
+/**
+ * The adapters of the list's commands. Each acts on the screen at once and answers that the card is drawn again whatever
+ * it comes to: one that throws is written to the log and answered all the same.
+ *
+ * @param {ListDeps} deps - What the commands call and where a failure is written.
+ * @returns {Adapters<ListCommand, Msg>} One adapter for each command; each answers a message.
+ */
+export function listAdapters(deps: ListDeps): Adapters<ListCommand, Msg> {
+  const { screen, report } = deps;
+  const run = (command: string, act: () => void): Msg => {
+    try {
+      act();
+    } catch (error) {
+      report(`The command "${command}" failed: ${String(error)}`);
+    }
+    return CHANGED;
+  };
+  return {
+    "composer.openEntry": (c) => run(c.type, () => screen.open(c.key)),
+    "composer.leaveSubAgent": (c) => run(c.type, () => screen.leave()),
   };
 }
 

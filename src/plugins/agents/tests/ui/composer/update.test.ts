@@ -44,7 +44,7 @@ const noConversation: SessionState = { kind: "no-conversation" };
 const shown = { session: sessionKey(source), turns };
 
 type Action = Extract<ComposerMsg, { terminal: string | undefined }> & {
-  type: Exclude<ComposerMsg["type"], "fieldChanged" | "historyKey" | "listKey" | "historyRecalled">;
+  type: Exclude<ComposerMsg["type"], "fieldChanged" | "historyKey" | "listKey" | "historyRecalled" | "escape">;
 };
 
 /** Every action of the card with the data it carries, a terminal named. */
@@ -156,12 +156,6 @@ const ACTIONS: readonly {
   {
     msg: { type: "detach", terminal: "t1", path: "/work/a.txt" },
     command: { type: "composer.detach", terminal: "t1", path: "/work/a.txt" },
-    needsConversation: false,
-    sends: false,
-  },
-  {
-    msg: { type: "interrupt", terminal: "t1", status: "working" },
-    command: { type: "composer.interrupt", terminal: "t1", status: "working" },
     needsConversation: false,
     sends: false,
   },

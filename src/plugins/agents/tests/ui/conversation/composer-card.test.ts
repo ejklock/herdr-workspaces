@@ -9,6 +9,7 @@ import {
   drawn,
   drawnUntil,
   drawnUntilStill,
+  fields,
   files,
   hcCalls,
   holdSends,
@@ -17,6 +18,7 @@ import {
   listTerminals,
   notices,
   resetBench,
+  start,
   transcript,
   drawnOnce,
 } from "./bench-mounted.ts";
@@ -46,6 +48,9 @@ import {
 import { transcriptWithSubAgent } from "./sub-agent-transcript.ts";
 
 afterEach(resetBench);
+
+/** The message of the second newest turn that the sub-agent transcript's two turns hold, which a second ↑ brings back. */
+const OLDER = "Turn 0: tidy the parser and cover the empty case.";
 
 describe("the actions of the input card", () => {
   it("sends the draft to the shown terminal on Enter", async () => {
@@ -139,6 +144,7 @@ describe("the actions of the input card", () => {
     const second = await opened(begin(chat.terminal));
     click(chat, "Stop");
     await drawnUntil(second.view, second.cx, () => isDisabled(drawn(second.view, second.cx), "Stopping…"));
+    assert.equal(isDisabled(drawn(second.view, second.cx), "Stopping…"), true);
     assert.equal(works(drawn(second.view, second.cx), "Stop"), false);
   });
 
@@ -391,8 +397,6 @@ async function highlighted(): Promise<Chat> {
   transcript.lines = transcriptWithSubAgent(2);
   const chat = await opened(begin(terminal));
   listKey(chat, "down");
-  // The list's key is run by the program's command after a draw, so the highlight shows once the chat has drawn.
-  await quiet(chat);
   return chat;
 }
 
@@ -412,5 +416,129 @@ describe("typing in the field while a sub-agent is highlighted", () => {
     escape(chat);
     await quiet(chat);
     assert.deepEqual(interrupts(), []);
+  });
+});
+
+/** The label of the list's entry drawn highlighted, without the mark that says so; undefined while none is. */
+function entryHighlighted(chat: Chat): string | undefined {
+  const label = findNode(drawn(chat.view, chat.cx), (node) =>
+    node.calls.some((call) => call.name === "accessibility_label" && String(call.args[0]).endsWith(" (highlighted)")),
+  )?.calls.find((call) => call.name === "accessibility_label")?.args[0];
+  return typeof label === "string" ? label.replace(/ \(highlighted\)$/, "") : undefined;
+}
+
+/** A chat whose agent has started a sub-agent and has sent two messages, with the field empty and nothing highlighted. */
+async function listed(status: "idle" | "working"): Promise<Chat> {
+  const terminal = freshTerminal();
+  listTerminals([terminal], status);
+  transcript.lines = transcriptWithSubAgent(2);
+  const chat = await opened(begin(terminal));
+  await quiet(chat);
+  return chat;
+}
+
+/** A person's second Esc comes well after the first; one that comes within a fraction of a second is the same press. */
+const aSecondLater = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 200));
+
+describe("what Esc does, the first thing that applies", () => {
+  it("does nothing while the agent is idle and nothing is highlighted", async () => {
+    const chat = await listed("idle");
+    escape(chat);
+    await quiet(chat);
+    assert.deepEqual(interrupts(), []);
+  });
+
+  it("clears the highlighted entry and interrupts nothing, for a key down", async () => {
+    const chat = await highlighted();
+    assert.equal(entryHighlighted(chat), "Show reviewer: review the parser");
+    escape(chat);
+    await quiet(chat);
+    assert.equal(entryHighlighted(chat), undefined);
+    assert.deepEqual(interrupts(), []);
+  });
+
+  it("clears the highlighted entry and interrupts nothing, for the field's list key", async () => {
+    const chat = await highlighted();
+    assert.equal(entryHighlighted(chat), "Show reviewer: review the parser");
+    listKey(chat, "escape");
+    await quiet(chat);
+    assert.equal(entryHighlighted(chat), undefined);
+    assert.deepEqual(interrupts(), []);
+  });
+
+  it("interrupts on the Esc that comes after the one that cleared the highlight", async () => {
+    const chat = await highlighted();
+    escape(chat);
+    await quiet(chat);
+    await aSecondLater();
+    escape(chat);
+    await drawnUntil(chat.view, chat.cx, () => interrupts().length > 0);
+    await quiet(chat);
+    assert.deepEqual(interrupts(), [["interrupt", chat.terminal]]);
+  });
+
+  it("interrupts once for one press that reaches the chat as the list's key and as a key down", async () => {
+    const chat = await listed("working");
+    listKey(chat, "escape");
+    escape(chat);
+    await drawnUntil(chat.view, chat.cx, () => interrupts().length > 0);
+    await quiet(chat);
+    assert.deepEqual(interrupts(), [["interrupt", chat.terminal]]);
+  });
+
+  it("interrupts once for one press that reaches the chat as a key down and as the list's key", async () => {
+    const chat = await listed("working");
+    escape(chat);
+    listKey(chat, "escape");
+    await drawnUntil(chat.view, chat.cx, () => interrupts().length > 0);
+    await quiet(chat);
+    assert.deepEqual(interrupts(), [["interrupt", chat.terminal]]);
+  });
+
+  it("does nothing in a pane that shows one sub-agent alone, whatever the agent does", async () => {
+    const terminal = freshTerminal();
+    listTerminals([terminal], "working");
+    transcript.lines = transcriptWithSubAgent(2);
+    const from = fields.length;
+    const { view, cx } = start({ terminal, subAgent: "toolu_agent_1" });
+    const chat: Chat = { view, cx, terminal, from };
+    layOut(view, cx);
+    await drawnUntil(
+      view,
+      cx,
+      () => findNode(drawn(view, cx), (node) => idOf(node) === "chat-sub-agent-bottom") !== undefined,
+    );
+    await quiet(chat);
+    escape(chat);
+    await quiet(chat);
+    assert.deepEqual(interrupts(), []);
+  });
+});
+
+describe("two keys pressed before the chat draws", () => {
+  it("move the highlight back for ↓ and then ↑, and bring no sent message into the field", async () => {
+    const chat = await listed("idle");
+    listKey(chat, "down");
+    listKey(chat, "up");
+    await quiet(chat);
+    assert.equal(entryHighlighted(chat), "Show main");
+    assert.equal(fieldOf(chat).text, "");
+  });
+
+  it("clear the highlight and interrupt nothing for ↓ and then Esc, the agent working", async () => {
+    const chat = await listed("working");
+    listKey(chat, "down");
+    escape(chat);
+    await quiet(chat);
+    assert.deepEqual(interrupts(), []);
+    assert.equal(entryHighlighted(chat), undefined);
+  });
+
+  it("bring back the second newest sent message for ↑ and then ↑ in the empty field", async () => {
+    const chat = await listed("idle");
+    listKey(chat, "up");
+    listKey(chat, "up");
+    await quiet(chat);
+    assert.equal(fieldOf(chat).text, OLDER);
   });
 });

@@ -22,7 +22,7 @@ export type PillInput = {
   doneSince: number | undefined;
   /** How many sub-agents run now. */
   running: number;
-  /** Whether the next Esc would interrupt the agent (see `escape-key.ts`). */
+  /** Whether the next Esc would interrupt the agent (see `#ui/composer/escape-key.ts`). */
   escInterrupts: boolean;
 };
 
