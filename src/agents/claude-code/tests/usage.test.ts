@@ -153,6 +153,14 @@ const checkpoint = (fields: Partial<UsageCheckpoint> = {}): UsageCheckpoint => (
 
 const OWN = { machine: null, transcript: SESSION };
 
+const keys = (count: number): string[] => Array.from({ length: count }, (_, at) => `m${at}:r${at}`);
+
+/** A message key of the length Claude Code's ids have, distinct for each file and position. */
+const realisticKey = (file: number, at: number): string => {
+  const id = `${String(file).padStart(6, "0")}${at}abcdefghijklmn`;
+  return `msg_01${id}:req_01${id}`;
+};
+
 /** The checkpoint's JSON with one field replaced. */
 const altered = (fields: Record<string, unknown>): string =>
   JSON.stringify({ ...(JSON.parse(serializeUsageCheckpoint(checkpoint())) as Record<string, unknown>), ...fields });
@@ -208,10 +216,47 @@ describe("the usage checkpoint", () => {
     assert.deepEqual(back?.files.get(agent("a1"))?.recent, ["msg_3:req_3"]);
   });
 
-  it("reads back a file with the most keys the helper carries", () => {
-    const recent = Array.from({ length: 64 }, (_, at) => `m${at}:r${at}`);
-    const full = checkpoint({ files: new Map([[SESSION, { offset: 9, recent }]]) });
-    assert.deepEqual(parseUsageCheckpoint(serializeUsageCheckpoint(full), OWN), full);
+  it("writes only the last 8 keys of a file whose scan carried 64, in order", () => {
+    const scanned = checkpoint({ files: new Map([[SESSION, { offset: 9, recent: keys(64) }]]) });
+    const written = JSON.parse(serializeUsageCheckpoint(scanned)) as { files: [string, { recent: string[] }][] };
+    assert.deepEqual(written.files[0]?.[1].recent, keys(64).slice(-8));
+    assert.deepEqual(parseUsageCheckpoint(serializeUsageCheckpoint(scanned), OWN)?.files.get(SESSION), {
+      offset: 9,
+      recent: keys(64).slice(-8),
+    });
+  });
+
+  it("writes a file's keys whole when it has 8 or fewer", () => {
+    for (const count of [0, 1, 8]) {
+      const small = checkpoint({ files: new Map([[SESSION, { offset: 9, recent: keys(count) }]]) });
+      assert.deepEqual(parseUsageCheckpoint(serializeUsageCheckpoint(small), OWN), small);
+    }
+  });
+
+  it("reads a saved checkpoint that holds 64 keys for a file as its last 8", () => {
+    const saved = altered({ files: [[SESSION, { offset: 9, recent: keys(64) }]] });
+    assert.deepEqual(parseUsageCheckpoint(saved, OWN)?.files.get(SESSION), { offset: 9, recent: keys(64).slice(-8) });
+  });
+
+  it("still hands the keys it kept to the next scan of a file, so that a reply split across two reads counts once", () => {
+    const scanned = checkpoint({ files: new Map([[SESSION, { offset: 9, recent: [...keys(63), "split:req_s"] }]]) });
+    const kept = parseUsageCheckpoint(serializeUsageCheckpoint(scanned), OWN)?.files.get(SESSION);
+    const given = usageKeysFor(["other:req_o"], kept?.recent);
+    assert.equal(given.at(-1), "split:req_s");
+    assert.equal(given.filter((key) => key === "split:req_s").length, 1);
+    assert.equal(given.length, 9);
+  });
+
+  it("stays under 1 MiB for 500 files with 8 keys each", () => {
+    const files = new Map(
+      Array.from({ length: 500 }, (_unused, file): [string, { offset: number; recent: string[] }] => [
+        agent(`a${String(file).padStart(16, "0")}`),
+        { offset: 1_000_000 + file, recent: Array.from({ length: 8 }, (_key, at) => realisticKey(file, at)) },
+      ]),
+    );
+    const text = serializeUsageCheckpoint(checkpoint({ files }));
+    assert.ok(text.length < MIB, `${text.length} characters`);
+    assert.deepEqual(parseUsageCheckpoint(text, OWN)?.files, files);
   });
 
   const malformed: [string, string][] = [

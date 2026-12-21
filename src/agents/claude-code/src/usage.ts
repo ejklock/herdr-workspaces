@@ -24,9 +24,10 @@ export type UsageIdentity = { machine: string | null; transcript: string };
 export type FileUsage = { offset: number; recent: string[] };
 
 /**
- * What a session's scans came to so far. `files` holds, for each file scanned, where its next scan starts and the keys
- * its last scan ended with: the next scan of that file is given them, so that a message whose content blocks are
- * written on separate lines across two reads counts once however many messages the files after it hold.
+ * What a session's scans came to so far. `files` holds, for each file scanned, where its next scan starts and the last
+ * 8 keys its last scan ended with when it is kept: the next scan of that file is given them, so that a message whose
+ * content blocks are written on separate lines across two reads counts once however many messages the files after it
+ * hold.
  */
 export type UsageCheckpoint = UsageIdentity & {
   version: typeof USAGE_CHECKPOINT_VERSION;
@@ -39,6 +40,13 @@ const MAX_CHECKPOINT_CHARS = 1024 * 1024;
 
 /** The most keys the helper carries from one scan to the next. */
 const MAX_RECENT_KEYS = 64;
+
+/**
+ * The most keys a checkpoint keeps for one file. The blocks of one message are written next to each other, so the
+ * last few keys are the ones a message split across two reads can repeat; keeping them few keeps hundreds of
+ * sub-agents' files within the checkpoint's size.
+ */
+const MAX_KEPT_KEYS = 8;
 
 /** A message key as the helper writes it: `<message.id>:<requestId>`, each of letters, digits and `_.-`. */
 const MESSAGE_KEY = /^[A-Za-z0-9_.-]{1,128}:[A-Za-z0-9_.-]{1,128}$/;
@@ -135,23 +143,28 @@ export function addUsageTotals(first: UsageTotals, second: UsageTotals): UsageTo
  * Writes a checkpoint as the text that is kept.
  *
  * @param {UsageCheckpoint} checkpoint - The checkpoint.
- * @returns {string} JSON that `parseUsageCheckpoint` reads back as the same checkpoint.
+ * @returns {string} JSON that `parseUsageCheckpoint` reads back as the same checkpoint, except that each file keeps
+ *   only its last 8 keys.
  */
 export function serializeUsageCheckpoint(checkpoint: UsageCheckpoint): string {
+  const files = [...checkpoint.files].map(([path, file]) => [
+    path,
+    { ...file, recent: file.recent.slice(-MAX_KEPT_KEYS) },
+  ]);
   return JSON.stringify({
     version: checkpoint.version,
     machine: checkpoint.machine,
     transcript: checkpoint.transcript,
-    files: [...checkpoint.files],
+    files,
     totals: checkpoint.totals,
   });
 }
 
-/** The offset and keys of one file, as kept; undefined for anything else. */
+/** The offset and last 8 keys of one file, as kept; undefined for anything else. */
 function fileUsageOf(value: unknown): FileUsage | undefined {
   if (!isFields(value) || !isOffset(value.offset)) return undefined;
   const recent = keysOf(value.recent);
-  return recent === undefined ? undefined : { offset: value.offset, recent };
+  return recent === undefined ? undefined : { offset: value.offset, recent: recent.slice(-MAX_KEPT_KEYS) };
 }
 
 /** The files of a list of `[path, {offset, recent}]` pairs, each file once; undefined for anything else. */
@@ -182,7 +195,8 @@ function keptTotalsOf(value: unknown): UsageTotals | undefined {
  *
  * @param {string} text - The kept text.
  * @param {UsageIdentity} identity - The machine and transcript of the session being read.
- * @returns {UsageCheckpoint | undefined} The checkpoint; undefined for text over 1 MiB, text that is not JSON, a
+ * @returns {UsageCheckpoint | undefined} The checkpoint, each file with its last 8 keys when it was saved with more;
+ *   undefined for text over 1 MiB, text that is not JSON, a
  *   version that is not this one, another machine or transcript, an offset that is negative or not whole, a file
  *   listed twice, keys that are not well-formed, or totals that are not whole non-negative numbers.
  */
