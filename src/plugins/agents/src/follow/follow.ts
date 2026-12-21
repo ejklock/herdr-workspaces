@@ -109,7 +109,10 @@ const IDLE = { kind: "idle" } as const;
 const NOT_OPEN = { kind: "failed", message: "the transcript is not open" } as const;
 
 /** Where in the file a call reads from: an offset, the last `width` bytes, or the `width` bytes before `end`. */
-type Position = { kind: "from"; offset: number; identity?: string } | { kind: "tail"; width: number } | { kind: "before"; end: number; width: number };
+type Position =
+  | { kind: "from"; offset: number; identity?: string }
+  | { kind: "tail"; width: number }
+  | { kind: "before"; end: number; width: number };
 
 /** What one exec came to: the file's answer (none when a wait found nothing), a shrunk file, or why it stopped. */
 type Executed = { kind: "answer"; file: FileAnswer | undefined; shrunk: boolean } | Stopped;
@@ -124,9 +127,11 @@ type Cursor = { offset: number; identity: string; windowStart: number };
 type WaitRead = { lines: FollowLine[]; chaining: boolean };
 
 /** The lines a wait has read as its answer; undefined while it has read none. */
-const deliveredOf = (read: WaitRead): NextAnswer | undefined => (read.lines.length > 0 ? { kind: "lines", lines: read.lines, reset: false } : undefined);
+const deliveredOf = (read: WaitRead): NextAnswer | undefined =>
+  read.lines.length > 0 ? { kind: "lines", lines: read.lines, reset: false } : undefined;
 
-const movedNowhere = (asked: number, told: number): string => `the helper's answer moved nowhere: it asked from ${asked} and was told ${told}`;
+const movedNowhere = (asked: number, told: number): string =>
+  `the helper's answer moved nowhere: it asked from ${asked} and was told ${told}`;
 
 const whereOf = (position: Position): string => {
   switch (position.kind) {
@@ -162,24 +167,29 @@ const complaintOf = (stderr: string): string => {
 export function projectsRootOf(transcript: string): string | undefined {
   if (!isPlainJsonlPath(transcript)) return undefined;
   const parts = transcript.split("/").slice(1);
-  if (parts.some(part => part === "" || part === "." || part === "..")) return undefined;
+  if (parts.some((part) => part === "" || part === "." || part === "..")) return undefined;
   return sessionRootOf(parts) ?? subAgentRootOf(parts);
 }
 
 /** The projects root of `<projects>/<folder>/<session>.jsonl`, from the path's segments. */
 function sessionRootOf(parts: readonly string[]): string | undefined {
   const [projects, , file] = parts.slice(-3);
-  return projects === "projects" && file !== undefined && file !== ".jsonl" ? `/${parts.slice(0, -2).join("/")}` : undefined;
+  return projects === "projects" && file !== undefined && file !== ".jsonl"
+    ? `/${parts.slice(0, -2).join("/")}`
+    : undefined;
 }
 
 /** The projects root of `<projects>/<folder>/<session>/subagents/agent-<id>.jsonl`, from the path's segments. */
 function subAgentRootOf(parts: readonly string[]): string | undefined {
   const [projects, , , subagents, file] = parts.slice(-5);
-  return projects === "projects" && subagents === "subagents" && file?.startsWith("agent-") === true ? `/${parts.slice(0, -4).join("/")}` : undefined;
+  return projects === "projects" && subagents === "subagents" && file?.startsWith("agent-") === true
+    ? `/${parts.slice(0, -4).join("/")}`
+    : undefined;
 }
 
 /** Whether a path is absolute, names a `.jsonl` file and holds no control character. */
-const isPlainJsonlPath = (path: string): boolean => path.startsWith("/") && path.endsWith(".jsonl") && !CONTROL_CHARACTER.test(path);
+const isPlainJsonlPath = (path: string): boolean =>
+  path.startsWith("/") && path.endsWith(".jsonl") && !CONTROL_CHARACTER.test(path);
 
 /* oxlint-disable no-unused-private-class-members -- every member is read through `this` inside `Effect.gen({ self: this }, …)`, which the rule does not follow */
 class Follower implements TranscriptFollower {
@@ -199,7 +209,13 @@ class Follower implements TranscriptFollower {
   /** Done by `close`: every running call races it, so a pending pause or exec ends at once. */
   private readonly stop = Deferred.makeUnsafe<typeof CLOSED>();
 
-  constructor(runner: HelperRunner, transcript: string, root: string, settings: typeof DEFAULTS, clock: Clock | undefined) {
+  constructor(
+    runner: HelperRunner,
+    transcript: string,
+    root: string,
+    settings: typeof DEFAULTS,
+    clock: Clock | undefined,
+  ) {
     this.runner = runner;
     this.transcript = transcript;
     this.root = root;
@@ -224,12 +240,17 @@ class Follower implements TranscriptFollower {
       Effect.gen({ self: this }, function* () {
         const cursor = this.cursor;
         if (cursor === undefined) return NOT_OPEN;
-        if (this.reopening) return { kind: "failed", message: "the transcript was reset and has not been read again yet" } as const;
+        if (this.reopening)
+          return { kind: "failed", message: "the transcript was reset and has not been read again yet" } as const;
         if (cursor.windowStart === 0) return { kind: "beginning" } as const;
         const generation = this.generation;
         const page = yield* this.lookBack(cursor.windowStart);
         if (page.kind !== "page") return page;
-        if (this.generation !== generation) return { kind: "failed", message: "the transcript was reset or opened again while earlier lines were read" } as const;
+        if (this.generation !== generation)
+          return {
+            kind: "failed",
+            message: "the transcript was reset or opened again while earlier lines were read",
+          } as const;
         cursor.windowStart = page.first;
         return { kind: "lines", lines: page.lines } as const;
       }),
@@ -286,7 +307,7 @@ class Follower implements TranscriptFollower {
    */
   private readWindow(): Effect.Effect<OpenAnswer> {
     return Effect.gen({ self: this }, function* () {
-      for (let width = this.settings.window; ; ) {
+      for (let width = this.settings.window; ;) {
         const got = yield* this.ask({ kind: "tail", width }, 0, "live");
         if (got.kind !== "answer") return got;
         const file = this.fileOf(got, "live");
@@ -311,7 +332,11 @@ class Follower implements TranscriptFollower {
    * The lines of an answer and, while the budget stopped it, of the reads that follow from where it ended: to the end
    * of the file, or to `until` when given, keeping no line that ends after it.
    */
-  private readThrough(file: FileAnswer, until: number | undefined, call: CallKind): Effect.Effect<{ kind: "lines"; lines: FollowLine[]; next: number; identity: string } | Stopped> {
+  private readThrough(
+    file: FileAnswer,
+    until: number | undefined,
+    call: CallKind,
+  ): Effect.Effect<{ kind: "lines"; lines: FollowLine[]; next: number; identity: string } | Stopped> {
     return Effect.gen({ self: this }, function* () {
       const lines = [...file.lines];
       let current = file;
@@ -323,13 +348,22 @@ class Follower implements TranscriptFollower {
         current = got.file;
         lines.push(...current.lines);
       }
-      return { kind: "lines", lines: until === undefined ? lines : lines.filter(line => line.end <= until), next: current.next, identity: current.identity } as const;
+      return {
+        kind: "lines",
+        lines: until === undefined ? lines : lines.filter((line) => line.end <= until),
+        next: current.next,
+        identity: current.identity,
+      } as const;
     });
   }
 
   /** The one file of a window's answer; a window always gets its file's record, so another answer is refused. */
-  private fileOf(got: { file: FileAnswer | undefined; shrunk: boolean }, call: CallKind): { kind: "file"; file: FileAnswer } | Stopped {
-    if (got.file === undefined || got.shrunk) return this.failure("the reader helper's answer has no record for the file asked", call);
+  private fileOf(
+    got: { file: FileAnswer | undefined; shrunk: boolean },
+    call: CallKind,
+  ): { kind: "file"; file: FileAnswer } | Stopped {
+    if (got.file === undefined || got.shrunk)
+      return this.failure("the reader helper's answer has no record for the file asked", call);
     return { kind: "file", file: got.file };
   }
 
@@ -342,7 +376,11 @@ class Follower implements TranscriptFollower {
       const cursor = this.cursor;
       if (cursor === undefined || this.reopening) return yield* this.reopened();
       const started = yield* EffectClock.currentTimeMillis;
-      const got = yield* this.ask({ kind: "from", offset: cursor.offset, identity: cursor.identity }, read.chaining ? 0 : this.settings.waitSeconds, "live");
+      const got = yield* this.ask(
+        { kind: "from", offset: cursor.offset, identity: cursor.identity },
+        read.chaining ? 0 : this.settings.waitSeconds,
+        "live",
+      );
       if (this.generation !== generation) return IDLE;
       if (got.kind !== "answer") return deliveredOf(read) ?? got;
       if (got.shrunk) {
@@ -358,13 +396,17 @@ class Follower implements TranscriptFollower {
 
   /** The latest window of a file that shrank, or that was never opened, as a reset. */
   private reopened(): Effect.Effect<NextAnswer> {
-    return Effect.map(this.readWindow(), window => (window.kind === "lines" ? { kind: "lines", lines: window.lines, reset: true } : window));
+    return Effect.map(this.readWindow(), (window) =>
+      window.kind === "lines" ? { kind: "lines", lines: window.lines, reset: true } : window,
+    );
   }
 
   /** Answers idle once a wait that found nothing has lasted the minimum, so an answer that comes back at once never spins. */
   private quiet(started: number): Effect.Effect<NextAnswer> {
     return Effect.gen({ self: this }, function* () {
-      yield* Effect.sleep(Math.max(this.settings.minimumWaitMs - ((yield* EffectClock.currentTimeMillis) - started), 0));
+      yield* Effect.sleep(
+        Math.max(this.settings.minimumWaitMs - ((yield* EffectClock.currentTimeMillis) - started), 0),
+      );
       return IDLE;
     });
   }
@@ -390,8 +432,18 @@ class Follower implements TranscriptFollower {
    */
   private ask(position: Position, seconds: number, call: CallKind): Effect.Effect<Executed> {
     return Effect.gen({ self: this }, function* () {
-      if (this.failures[call] > 0) yield* Effect.sleep(Math.min(this.settings.backoffMs * 2 ** (this.failures[call] - 1), this.settings.maximumBackoffMs));
-      const args = ["follow", this.root, String(seconds), String(this.settings.budget), this.transcript, whereOf(position)];
+      if (this.failures[call] > 0)
+        yield* Effect.sleep(
+          Math.min(this.settings.backoffMs * 2 ** (this.failures[call] - 1), this.settings.maximumBackoffMs),
+        );
+      const args = [
+        "follow",
+        this.root,
+        String(seconds),
+        String(this.settings.budget),
+        this.transcript,
+        whereOf(position),
+      ];
       const timeout = (seconds + EXEC_ALLOWANCE_SECONDS) * 1000;
       const run = yield* Effect.promise(() => this.runner.run(args, { timeout }));
       return this.answerOf(run, position.kind === "from", call);
@@ -400,13 +452,15 @@ class Follower implements TranscriptFollower {
 
   private answerOf(run: HelperRun, mayBeEmpty: boolean, call: CallKind): Executed {
     if (run.kind !== "ran") return this.failure(run.message, call, run.kind);
-    if (run.code !== 0) return this.failure(`the reader helper stopped with status ${run.code}${complaintOf(run.stderr)}`, call);
+    if (run.code !== 0)
+      return this.failure(`the reader helper stopped with status ${run.code}${complaintOf(run.stderr)}`, call);
     if (mayBeEmpty && run.stdout === "") {
       this.failures[call] = 0;
       return { kind: "answer", file: undefined, shrunk: false };
     }
     const parsed = parseFollowOutput(run.stdout, 1);
-    if (parsed.kind === "malformed") return this.failure(`the reader helper's answer is malformed: ${parsed.reason}`, call);
+    if (parsed.kind === "malformed")
+      return this.failure(`the reader helper's answer is malformed: ${parsed.reason}`, call);
     this.failures[call] = 0;
     return { kind: "answer", file: parsed.files[0], shrunk: parsed.shrunk.length > 0 };
   }
@@ -460,7 +514,8 @@ export function createTranscriptFollower(
   options: FollowerOptions = {},
 ): TranscriptFollower {
   const root = projectsRootOf(transcript);
-  if (root === undefined) return new RefusedFollower(`the transcript path is not one the reader can follow: ${transcript}`);
+  if (root === undefined)
+    return new RefusedFollower(`the transcript path is not one the reader can follow: ${transcript}`);
   const badOption = badWidthOption(options);
   if (badOption !== undefined) return new RefusedFollower(badOption);
   const { clock, ...numbers } = options;

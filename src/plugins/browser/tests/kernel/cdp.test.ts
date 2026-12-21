@@ -42,7 +42,12 @@ function fakeSocket(answer?: (sent: Sent, push: (message: unknown) => void) => v
 const handlers = () => {
   const events: CdpEvent[] = [];
   const problems: string[] = [];
-  return { events, problems, onEvent: (event: CdpEvent) => events.push(event), onProblem: (message: string) => problems.push(message) };
+  return {
+    events,
+    problems,
+    onEvent: (event: CdpEvent) => events.push(event),
+    onProblem: (message: string) => problems.push(message),
+  };
 };
 
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
@@ -51,9 +56,15 @@ describe("cdp commands", () => {
   it("numbers commands upward and resolves each with its own reply, whatever order the replies arrive in", async () => {
     const fake = fakeSocket();
     const cdp = new Cdp(fake.socket, handlers());
-    const a = cdp.send("A.one"), b = cdp.send("B.two", { x: 1 }), c = cdp.send("C.three", {}, "S1");
+    const a = cdp.send("A.one"),
+      b = cdp.send("B.two", { x: 1 }),
+      c = cdp.send("C.three", {}, "S1");
     await tick();
-    assert.deepEqual(fake.sent, [{ id: 1, method: "A.one" }, { id: 2, method: "B.two", params: { x: 1 } }, { id: 3, method: "C.three", params: {}, sessionId: "S1" }]);
+    assert.deepEqual(fake.sent, [
+      { id: 1, method: "A.one" },
+      { id: 2, method: "B.two", params: { x: 1 } },
+      { id: 3, method: "C.three", params: {}, sessionId: "S1" },
+    ]);
     fake.push({ id: 3, result: "third" });
     fake.push({ id: 1, result: "first" });
     fake.push({ id: 2, result: "second" });
@@ -136,7 +147,13 @@ describe("cdp commands", () => {
     fake.deliver(JSON.stringify({ method: "A.text", params: { s: "ã 😀" } }));
     fake.deliver(new TextEncoder().encode(JSON.stringify({ method: "A.binary", params: { s: "ã 😀" } })));
     await tick();
-    assert.deepEqual(seen.events.map((event) => [event.method, event.params]), [["A.text", { s: "ã 😀" }], ["A.binary", { s: "ã 😀" }]]);
+    assert.deepEqual(
+      seen.events.map((event) => [event.method, event.params]),
+      [
+        ["A.text", { s: "ã 😀" }],
+        ["A.binary", { s: "ã 😀" }],
+      ],
+    );
   });
 
   it("replaces overlong UTF-8, surrogates and lead bytes from 0xF5 upward with U+FFFD in binary frames", async () => {
@@ -158,7 +175,14 @@ describe("cdp commands", () => {
       ["A.leadF8", [0xf8, 0x80, 0x80, 0x80], "\uFFFD\uFFFD\uFFFD\uFFFD"],
       ["A.aboveMax", [0xf4, 0x90, 0x80, 0x80], "\uFFFD\uFFFD\uFFFD\uFFFD"],
       ["A.invalidThenAscii", [0xc0, 0x41, 0xe0, 0x80, 0x41, 0xf8, 0x41], "\uFFFDA\uFFFD\uFFFDA\uFFFDA"],
-      ["A.validBoundaries", [0xc2, 0x80, 0xe0, 0xa0, 0x80, 0xed, 0x9f, 0xbf, 0xee, 0x80, 0x80, 0xf0, 0x90, 0x80, 0x80, 0xf4, 0x8f, 0xbf, 0xbf], "\u0080\u0800\uD7FF\uE000\u{10000}\u{10FFFF}"],
+      [
+        "A.validBoundaries",
+        [
+          0xc2, 0x80, 0xe0, 0xa0, 0x80, 0xed, 0x9f, 0xbf, 0xee, 0x80, 0x80, 0xf0, 0x90, 0x80, 0x80, 0xf4, 0x8f, 0xbf,
+          0xbf,
+        ],
+        "\u0080\u0800\uD7FF\uE000\u{10000}\u{10FFFF}",
+      ],
     ];
     for (const [method, bytes] of cases) fake.deliver(frameWithBytes(method, bytes));
     await tick();
@@ -208,7 +232,10 @@ describe("cdp commands", () => {
       ),
     ]);
     assert.equal(result, "ok");
-    assert.deepEqual(events.map((event) => event.method), ["A.after"]);
+    assert.deepEqual(
+      events.map((event) => event.method),
+      ["A.after"],
+    );
     assert.equal(problems.length, 1);
     assert.match(problems[0] ?? "", /event listener failed/);
     await cdp.close();
@@ -241,14 +268,22 @@ describe("cdp commands", () => {
       ),
     ]);
     assert.equal(result, "ok");
-    assert.deepEqual(events.map((event) => event.method), ["A.after"]);
+    assert.deepEqual(
+      events.map((event) => event.method),
+      ["A.after"],
+    );
     await cdp.close();
     await cdp.closed;
   });
 });
 
 /** A socket that answers the target commands the way a browser does, with the history a test gives it. */
-function pageSocket(history: { currentIndex: number; entries: { id: number }[] } = { currentIndex: 1, entries: [{ id: 10 }, { id: 11 }, { id: 12 }] }) {
+function pageSocket(
+  history: { currentIndex: number; entries: { id: number }[] } = {
+    currentIndex: 1,
+    entries: [{ id: 10 }, { id: 11 }, { id: 12 }],
+  },
+) {
   return fakeSocket((sent, push) => {
     const reply = (result: unknown): void => push({ id: sent.id, result });
     if (sent.method === "Target.createTarget") reply({ targetId: "T1" });
@@ -298,7 +333,12 @@ describe("cdp page", () => {
     const fake = pageSocket();
     const page = await Page.open(new Cdp(fake.socket, handlers()));
     await page.navigate("localhost:3000");
-    assert.deepEqual(fake.sent.at(-1), { id: 3, method: "Page.navigate", params: { url: "http://localhost:3000" }, sessionId: "S1" });
+    assert.deepEqual(fake.sent.at(-1), {
+      id: 3,
+      method: "Page.navigate",
+      params: { url: "http://localhost:3000" },
+      sessionId: "S1",
+    });
   });
 
   it("goes back to the history entry before the current one and forward to the one after, and does nothing at either end", async () => {
@@ -307,22 +347,31 @@ describe("cdp page", () => {
     fake.sent.length = 0;
     await page.back();
     await page.forward();
-    assert.deepEqual(fake.sent.map((sent) => [sent.method, sent.params, sent.sessionId]), [
-      ["Page.getNavigationHistory", undefined, "S1"],
-      ["Page.navigateToHistoryEntry", { entryId: 10 }, "S1"],
-      ["Page.getNavigationHistory", undefined, "S1"],
-      ["Page.navigateToHistoryEntry", { entryId: 12 }, "S1"],
-    ]);
+    assert.deepEqual(
+      fake.sent.map((sent) => [sent.method, sent.params, sent.sessionId]),
+      [
+        ["Page.getNavigationHistory", undefined, "S1"],
+        ["Page.navigateToHistoryEntry", { entryId: 10 }, "S1"],
+        ["Page.getNavigationHistory", undefined, "S1"],
+        ["Page.navigateToHistoryEntry", { entryId: 12 }, "S1"],
+      ],
+    );
     const first = pageSocket({ currentIndex: 0, entries: [{ id: 10 }, { id: 11 }] });
     const atStart = await Page.open(new Cdp(first.socket, handlers()));
     first.sent.length = 0;
     await atStart.back();
-    assert.deepEqual(first.sent.map((sent) => sent.method), ["Page.getNavigationHistory"]);
+    assert.deepEqual(
+      first.sent.map((sent) => sent.method),
+      ["Page.getNavigationHistory"],
+    );
     const last = pageSocket({ currentIndex: 1, entries: [{ id: 10 }, { id: 11 }] });
     const atEnd = await Page.open(new Cdp(last.socket, handlers()));
     last.sent.length = 0;
     await atEnd.forward();
-    assert.deepEqual(last.sent.map((sent) => sent.method), ["Page.getNavigationHistory"]);
+    assert.deepEqual(
+      last.sent.map((sent) => sent.method),
+      ["Page.getNavigationHistory"],
+    );
   });
 
   it("sets the viewport, starts the screencast as jpeg, acknowledges a frame and stops it, each with the session", async () => {
@@ -333,12 +382,23 @@ describe("cdp page", () => {
     await page.startScreencast({ quality: 60, maxWidth: 1800, maxHeight: 1200 });
     await page.ackFrame(7);
     await page.stopScreencast();
-    assert.deepEqual(fake.sent.map(({ method, params, sessionId }) => ({ method, params, sessionId })), [
-      { method: "Emulation.setDeviceMetricsOverride", params: { width: 900, height: 600, deviceScaleFactor: 2, mobile: false }, sessionId: "S1" },
-      { method: "Page.startScreencast", params: { format: "jpeg", quality: 60, maxWidth: 1800, maxHeight: 1200 }, sessionId: "S1" },
-      { method: "Page.screencastFrameAck", params: { sessionId: 7 }, sessionId: "S1" },
-      { method: "Page.stopScreencast", params: undefined, sessionId: "S1" },
-    ]);
+    assert.deepEqual(
+      fake.sent.map(({ method, params, sessionId }) => ({ method, params, sessionId })),
+      [
+        {
+          method: "Emulation.setDeviceMetricsOverride",
+          params: { width: 900, height: 600, deviceScaleFactor: 2, mobile: false },
+          sessionId: "S1",
+        },
+        {
+          method: "Page.startScreencast",
+          params: { format: "jpeg", quality: 60, maxWidth: 1800, maxHeight: 1200 },
+          sessionId: "S1",
+        },
+        { method: "Page.screencastFrameAck", params: { sessionId: 7 }, sessionId: "S1" },
+        { method: "Page.stopScreencast", params: undefined, sessionId: "S1" },
+      ],
+    );
   });
 
   it("sends mouse and key input to the page with the session", async () => {
@@ -347,15 +407,22 @@ describe("cdp page", () => {
     fake.sent.length = 0;
     await page.mouse({ type: "mouseMoved", x: 1, y: 2 });
     await page.key({ type: "keyDown", key: "a" });
-    assert.deepEqual(fake.sent.map(({ method, params, sessionId }) => ({ method, params, sessionId })), [
-      { method: "Input.dispatchMouseEvent", params: { type: "mouseMoved", x: 1, y: 2 }, sessionId: "S1" },
-      { method: "Input.dispatchKeyEvent", params: { type: "keyDown", key: "a" }, sessionId: "S1" },
-    ]);
+    assert.deepEqual(
+      fake.sent.map(({ method, params, sessionId }) => ({ method, params, sessionId })),
+      [
+        { method: "Input.dispatchMouseEvent", params: { type: "mouseMoved", x: 1, y: 2 }, sessionId: "S1" },
+        { method: "Input.dispatchKeyEvent", params: { type: "keyDown", key: "a" }, sessionId: "S1" },
+      ],
+    );
   });
 
   it("reads a screencast frame event and ignores any other", () => {
     const metadata = { deviceWidth: 1800, deviceHeight: 1200, offsetTop: 0, pageScaleFactor: 1 };
-    const event: CdpEvent = { method: "Page.screencastFrame", params: { data: "QUJD", metadata, sessionId: 4 }, sessionId: "S1" };
+    const event: CdpEvent = {
+      method: "Page.screencastFrame",
+      params: { data: "QUJD", metadata, sessionId: 4 },
+      sessionId: "S1",
+    };
     assert.deepEqual(parseFrame(event), { data: "QUJD", ack: 4, metadata: { deviceWidth: 1800, deviceHeight: 1200 } });
     assert.equal(parseFrame({ method: "Page.loadEventFired", params: {}, sessionId: "S1" }), undefined);
     assert.equal(parseFrame({ method: "Page.screencastFrame", params: { data: 1 }, sessionId: "S1" }), undefined);

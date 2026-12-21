@@ -4,7 +4,14 @@ import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseWant, readSnapshot, readWanted, UsagePublisher, type Exec, type ExecResult } from "../../src/reader/read.ts";
+import {
+  parseWant,
+  readSnapshot,
+  readWanted,
+  UsagePublisher,
+  type Exec,
+  type ExecResult,
+} from "../../src/reader/read.ts";
 
 type Call = { command: string; args: string[]; on: string | null | undefined };
 
@@ -31,7 +38,7 @@ let env: Record<string, string>;
 const realExec: Exec = (command, args = [], options = {}) => {
   calls.push({ command, args, on: options.on });
   const core = options.on === "box" ? { ...env, HC_SESSION: "box" } : env;
-  return new Promise<ExecResult>(resolve => {
+  return new Promise<ExecResult>((resolve) => {
     execFile(command, args, { env: core }, (error, stdout, stderr) => {
       const code = error === null ? 0 : typeof error.code === "number" ? error.code : 1;
       resolve({ code, stdout, stderr });
@@ -82,7 +89,7 @@ describe("reading a terminal's usage snapshot", () => {
     write(stateDir(), "t3.json", JSON.stringify(snapshot("t3")));
     await readSnapshot({ exec: realExec }, { terminal: "t3", machine: null });
     assert.equal(calls[0]?.args.at(-1), "t3");
-    assert.ok(!calls[0]?.args.slice(0, -1).some(arg => arg.includes("t3")));
+    assert.ok(!calls[0]?.args.slice(0, -1).some((arg) => arg.includes("t3")));
   });
 
   for (const [title, terminal, machine] of [
@@ -144,10 +151,16 @@ describe("reading a terminal's usage snapshot", () => {
 
 describe("the terminals a consumer wants", () => {
   it("keeps each entry with a terminal and a machine, null for this computer", () => {
-    assert.deepEqual(parseWant([{ terminal: "t3", machine: null }, { terminal: "box/t1", machine: "box" }]), [
-      { terminal: "t3", machine: null },
-      { terminal: "box/t1", machine: "box" },
-    ]);
+    assert.deepEqual(
+      parseWant([
+        { terminal: "t3", machine: null },
+        { terminal: "box/t1", machine: "box" },
+      ]),
+      [
+        { terminal: "t3", machine: null },
+        { terminal: "box/t1", machine: "box" },
+      ],
+    );
   });
 
   it("reads an entry with no machine as this computer", () => {
@@ -155,13 +168,20 @@ describe("the terminals a consumer wants", () => {
   });
 
   it("drops an entry with no terminal, a machine that is not a name, or one that is not an object", () => {
-    assert.deepEqual(parseWant([{ machine: "box" }, { terminal: "t1", machine: 3 }, "t2", null, { terminal: "t3", machine: null }]), [
-      { terminal: "t3", machine: null },
-    ]);
+    assert.deepEqual(
+      parseWant([{ machine: "box" }, { terminal: "t1", machine: 3 }, "t2", null, { terminal: "t3", machine: null }]),
+      [{ terminal: "t3", machine: null }],
+    );
   });
 
   it("keeps a terminal asked for twice once", () => {
-    assert.deepEqual(parseWant([{ terminal: "t3", machine: null }, { terminal: "t3", machine: null }]), [{ terminal: "t3", machine: null }]);
+    assert.deepEqual(
+      parseWant([
+        { terminal: "t3", machine: null },
+        { terminal: "t3", machine: null },
+      ]),
+      [{ terminal: "t3", machine: null }],
+    );
   });
 
   it("wants nothing when the value is not a list", () => {
@@ -210,10 +230,11 @@ class HeldExec {
   private pending: ((result: ExecResult) => void)[] = [];
   exec: Exec = () => {
     this.runs += 1;
-    return new Promise<ExecResult>(resolve => this.pending.push(resolve));
+    return new Promise<ExecResult>((resolve) => this.pending.push(resolve));
   };
   finish(file: string | undefined): void {
-    for (const resolve of this.pending.splice(0)) resolve(file === undefined ? { code: 3, stdout: "", stderr: "" } : { code: 0, stdout: file, stderr: "" });
+    for (const resolve of this.pending.splice(0))
+      resolve(file === undefined ? { code: 3, stdout: "", stderr: "" } : { code: 0, stdout: file, stderr: "" });
   }
 }
 

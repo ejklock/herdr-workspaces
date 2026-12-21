@@ -19,7 +19,7 @@ class ClockText extends View {
   override init(props: Record<string, unknown> | undefined, cx: AsyncContext): void {
     this.name = String(props?.["name"] ?? "");
     // The timer belongs to this view (TaskOptions.owner defaults to the running view), so it ends when the view is released.
-    cx.timer.every(LOOK_MS, cx => {
+    cx.timer.every(LOOK_MS, (cx) => {
       if ((wordsOf.get(this.name)?.() ?? "") !== this.shown) cx.notify();
     });
   }

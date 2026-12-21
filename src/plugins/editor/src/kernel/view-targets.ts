@@ -11,7 +11,16 @@ export function isCommitId(value: unknown): value is string {
  * With no `commit` it is HEAD against the working tree. With a `commit` it is that commit's change to the file: against `parent`
  * (a merge's first parent), or against the empty tree when `parent` is absent (the root commit). `oldPath` names the file before a rename.
  */
-export type DiffTarget = { kind?: undefined; root: string; path: string; on: string | null; seq: number; commit?: string; parent?: string; oldPath?: string };
+export type DiffTarget = {
+  kind?: undefined;
+  root: string;
+  path: string;
+  on: string | null;
+  seq: number;
+  commit?: string;
+  parent?: string;
+  oldPath?: string;
+};
 
 /** A file to show read-only with a range marked: 0-based lines, UTF-16 columns, the end column exclusive. */
 export type AtTarget = {
@@ -50,7 +59,8 @@ export type ReplaceTarget = {
 
 /** What the diff pane shows: the target a writer left in a shared slot or in props. */
 export type ViewTarget = DiffTarget | AtTarget | ReplaceTarget;
-const isPosition = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
+const isPosition = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0;
 
 type Range = Pick<AtTarget, "line" | "column" | "endLine" | "endColumn">;
 
@@ -65,7 +75,8 @@ type Subject = Pick<DiffTarget, "root" | "path" | "on" | "seq">;
 
 /** The file, machine and sequence number in a record, or undefined when the file or the sequence is not valid; a machine that is not a string is this one. */
 function subjectOf({ root, path, on, seq }: Record<string, unknown>): Subject | undefined {
-  if (typeof root !== "string" || typeof path !== "string" || typeof seq !== "number" || !Number.isFinite(seq)) return undefined;
+  if (typeof root !== "string" || typeof path !== "string" || typeof seq !== "number" || !Number.isFinite(seq))
+    return undefined;
   return { root, path, on: typeof on === "string" ? on : null, seq };
 }
 
@@ -74,7 +85,12 @@ function diffTargetOf({ commit, parent, oldPath }: Record<string, unknown>, subj
   if (commit === undefined) return subject;
   if (!isCommitId(commit) || (parent !== undefined && !isCommitId(parent))) return undefined;
   if (oldPath !== undefined && (typeof oldPath !== "string" || oldPath === "")) return undefined;
-  return { ...subject, commit, ...parent === undefined ? {} : { parent }, ...oldPath === undefined ? {} : { oldPath } };
+  return {
+    ...subject,
+    commit,
+    ...(parent === undefined ? {} : { parent }),
+    ...(oldPath === undefined ? {} : { oldPath }),
+  };
 }
 
 /** The first 7 characters of the commit a diff target shows, for a header to name it; undefined for a working-tree diff, a place target, a replace target and no target. */
@@ -98,7 +114,13 @@ export function parseViewTarget(value: unknown): ViewTarget | undefined {
 function queryOf(value: unknown): ReplaceQuery | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const { pattern, isRegExp, isCaseSensitive, isWordMatch } = value as Record<string, unknown>;
-  if (typeof pattern !== "string" || typeof isRegExp !== "boolean" || typeof isCaseSensitive !== "boolean" || typeof isWordMatch !== "boolean") return undefined;
+  if (
+    typeof pattern !== "string" ||
+    typeof isRegExp !== "boolean" ||
+    typeof isCaseSensitive !== "boolean" ||
+    typeof isWordMatch !== "boolean"
+  )
+    return undefined;
   return { pattern, isRegExp, isCaseSensitive, isWordMatch };
 }
 
@@ -111,7 +133,12 @@ function matchesOf(value: unknown): MatchRange[] | undefined {
     const { startLine, startColumn, endLine, endColumn } = item as Record<string, unknown>;
     const range = rangeOf({ line: startLine, column: startColumn, endLine, endColumn });
     if (!range) return undefined;
-    matches.push({ startLine: range.line, startColumn: range.column, endLine: range.endLine, endColumn: range.endColumn });
+    matches.push({
+      startLine: range.line,
+      startColumn: range.column,
+      endLine: range.endLine,
+      endColumn: range.endColumn,
+    });
   }
   return matches;
 }
@@ -122,7 +149,8 @@ function replaceTargetOf(record: Record<string, unknown>, subject: Subject): Rep
   const matches = matchesOf(record["matches"]);
   const texts = matches && textsOf(record["texts"], matches.length);
   const { replace, preserveCase, focus } = record;
-  if (!query || !matches || !texts || typeof replace !== "string" || typeof preserveCase !== "boolean") return undefined;
+  if (!query || !matches || !texts || typeof replace !== "string" || typeof preserveCase !== "boolean")
+    return undefined;
   if (typeof focus !== "number" || !isIndexOf(focus, matches.length)) return undefined;
   return { kind: "replace", ...subject, query, replace, preserveCase, matches, texts, focus };
 }

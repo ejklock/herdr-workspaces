@@ -6,11 +6,17 @@ import { helperTargetDir } from "./helper-target-dir.ts";
 
 describe("the folder the helper is built into", () => {
   it("differs between two checkouts at different paths", () => {
-    assert.notEqual(helperTargetDir("/work/one/plugins/agents/helper"), helperTargetDir("/work/two/plugins/agents/helper"));
+    assert.notEqual(
+      helperTargetDir("/work/one/plugins/agents/helper"),
+      helperTargetDir("/work/two/plugins/agents/helper"),
+    );
   });
 
   it("is the same on every run of one checkout", () => {
-    assert.equal(helperTargetDir("/work/one/plugins/agents/helper"), helperTargetDir("/work/one/plugins/agents/helper"));
+    assert.equal(
+      helperTargetDir("/work/one/plugins/agents/helper"),
+      helperTargetDir("/work/one/plugins/agents/helper"),
+    );
   });
 
   it("lies directly under the temporary folder", () => {

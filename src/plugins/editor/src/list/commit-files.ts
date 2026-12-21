@@ -15,7 +15,15 @@ export type CommitFile = { status: "A" | "M" | "D" | "R" | "C" | "T"; path: stri
 export type CommitInfo = { id: string; parents: string[]; subject: string };
 
 /** A commit's changed files, compared with its first parent (or with nothing for the root commit), or why they could not be read. */
-export type CommitFiles = { kind: "files"; commit: string; subject: string; parent?: string; merge: boolean; files: CommitFile[]; total: number };
+export type CommitFiles = {
+  kind: "files";
+  commit: string;
+  subject: string;
+  parent?: string;
+  merge: boolean;
+  files: CommitFile[];
+  total: number;
+};
 export type CommitRead = CommitFiles | { kind: "failed"; reason: string };
 
 /** The `git log` arguments that print a commit's full id, its parents and its subject, one per line; none for text that is not a commit id. */
@@ -27,8 +35,8 @@ export function commitInfoArgs(sha: string): string[] | undefined {
 export function parseCommitInfo(stdout: string): CommitInfo | undefined {
   const [id, parents = "", ...subject] = stdout.replace(/\n$/, "").split("\n");
   if (!isCommitId(id)) return undefined;
-  const list = parents.split(" ").filter(p => p !== "");
-  return list.every(p => isCommitId(p)) ? { id, parents: list, subject: subject.join("\n") } : undefined;
+  const list = parents.split(" ").filter((p) => p !== "");
+  return list.every((p) => isCommitId(p)) ? { id, parents: list, subject: subject.join("\n") } : undefined;
 }
 
 /** The `git diff-tree` arguments that list what `commit` changed against `parent` (a merge's first), or against nothing when `parent` is absent (the root commit), with renames, NUL-separated. */
@@ -66,13 +74,20 @@ function recordAt(tokens: readonly string[], at: number): { file: CommitFile; ne
   const letter = (tokens[at] ?? "").slice(0, 1);
   const status = (STATUSES.has(letter) ? letter : "M") as CommitFile["status"];
   const moved = status === "R" || status === "C";
-  const first = tokens[at + 1], second = moved ? tokens[at + 2] : undefined;
+  const first = tokens[at + 1],
+    second = moved ? tokens[at + 2] : undefined;
   if (first === undefined || (moved && second === undefined)) return undefined;
-  return { file: second === undefined ? { status, path: first } : { status, path: second, oldPath: first }, next: at + (moved ? 3 : 2) };
+  return {
+    file: second === undefined ? { status, path: first } : { status, path: second, oldPath: first },
+    next: at + (moved ? 3 : 2),
+  };
 }
 
 /** The heading of the commit mode: "Commit <short id> · <subject>" (the id alone while the subject is not known), and for a merge a note that it is compared with its first parent. */
-export function commitHeading({ id, subject, merge }: { id: string; subject: string; merge: boolean }): { title: string; note?: string } {
+export function commitHeading({ id, subject, merge }: { id: string; subject: string; merge: boolean }): {
+  title: string;
+  note?: string;
+} {
   const title = subject === "" ? `Commit ${shortSha(id)}` : `Commit ${shortSha(id)} · ${subject}`;
   return merge ? { title, note: "Merge: compared with its first parent" } : { title };
 }
@@ -99,7 +114,15 @@ export async function readCommitFiles(exec: Exec, root: string, on: string | nul
     const tree = await exec("git", diffTreeArgs(info.id, parent), { cwd: root, on });
     if (tree.code !== 0) return { kind: "failed", reason: tree.stderr.trim() || "git diff-tree failed" };
     const { files, total } = parseCommitFiles(tree.stdout);
-    return { kind: "files", commit: info.id, subject: info.subject, ...parent === undefined ? {} : { parent }, merge: info.parents.length > 1, files, total };
+    return {
+      kind: "files",
+      commit: info.id,
+      subject: info.subject,
+      ...(parent === undefined ? {} : { parent }),
+      merge: info.parents.length > 1,
+      files,
+      total,
+    };
   } catch (e) {
     return { kind: "failed", reason: String(e) };
   }

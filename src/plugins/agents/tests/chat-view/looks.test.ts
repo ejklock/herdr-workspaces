@@ -10,7 +10,7 @@ import type { Status } from "../../src/chat-view/state.ts";
 
 const OK: HcAnswer = { code: 0, stdout: "", stderr: "" };
 const SHOWN: Shown = { session: "s", turns: [] };
-const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
+const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 /** The timers of the panes: each task runs on `tick` until it is cancelled or killed. */
 class FakeTimers {
@@ -31,7 +31,7 @@ class FakeTimers {
 
   /** One turn of every timer that is still alive. */
   tick(): void {
-    for (const task of this.tasks.filter(candidate => candidate.alive)) task.run();
+    for (const task of this.tasks.filter((candidate) => candidate.alive)) task.run();
   }
 }
 
@@ -58,7 +58,7 @@ function world(): World {
   const later = new LaterActions(() => clock.now);
   const reports: unknown[] = [];
   const shared = new SharedComposer({
-    hc: async args => {
+    hc: async (args) => {
       calls.push(args);
       return OK;
     },
@@ -70,12 +70,31 @@ function world(): World {
     promptReader: () => undefined,
   });
   const startPane: World["startPane"] = (terminals = () => [["t1", agent.status]]) =>
-    startLooking({ every: (milliseconds, tick) => timers.every(milliseconds, tick), terminals, shared, later, report: error => void reports.push(error) });
-  return { shared, timers, later, sends: () => calls.filter(call => call[0] === "send"), agent, clock, reports, startPane };
+    startLooking({
+      every: (milliseconds, tick) => timers.every(milliseconds, tick),
+      terminals,
+      shared,
+      later,
+      report: (error) => void reports.push(error),
+    });
+  return {
+    shared,
+    timers,
+    later,
+    sends: () => calls.filter((call) => call[0] === "send"),
+    agent,
+    clock,
+    reports,
+    startPane,
+  };
 }
 
 /** A chat pane for `t1`, which draws the shown conversation. */
-const paneOf = (terminal: string): ComposerView => ({ terminal: () => terminal, shown: () => SHOWN, changed: () => undefined });
+const paneOf = (terminal: string): ComposerView => ({
+  terminal: () => terminal,
+  shown: () => SHOWN,
+  changed: () => undefined,
+});
 
 async function queue(made: World, text: string): Promise<void> {
   made.shared.composer.edit("t1", text);
@@ -152,7 +171,10 @@ describe("a chat pane's look at the queued messages", () => {
     await queue(made, "one");
     made.timers.tick();
     await settle();
-    assert.deepEqual(made.shared.composer.card("t1", "working").queued.map(row => row.text), ["one"]);
+    assert.deepEqual(
+      made.shared.composer.card("t1", "working").queued.map((row) => row.text),
+      ["one"],
+    );
   });
 });
 

@@ -17,20 +17,21 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const SESSION = "/home/me/.claude/projects/-work/11111111-2222-4333-8444-555555555555.jsonl";
 const TARGET = { terminal: "t1", machine: null, local: true };
 
-const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
+const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 class FakeClock implements Clock {
   private time = 0;
   private sleepers: { at: number; wake: () => void }[] = [];
   now = (): number => this.time;
-  sleep = (milliseconds: number): Promise<void> => new Promise(wake => this.sleepers.push({ at: this.time + milliseconds, wake }));
+  sleep = (milliseconds: number): Promise<void> =>
+    new Promise((wake) => this.sleepers.push({ at: this.time + milliseconds, wake }));
   async advance(milliseconds: number): Promise<void> {
     const target = this.time + milliseconds;
     await settle();
     for (;;) {
-      const due = this.sleepers.filter(sleeper => sleeper.at <= target).sort((a, b) => a.at - b.at)[0];
+      const due = this.sleepers.filter((sleeper) => sleeper.at <= target).sort((a, b) => a.at - b.at)[0];
       if (due === undefined) break;
-      this.sleepers = this.sleepers.filter(sleeper => sleeper !== due);
+      this.sleepers = this.sleepers.filter((sleeper) => sleeper !== due);
       this.time = Math.max(this.time, due.at);
       due.wake();
       await settle();
@@ -43,7 +44,9 @@ class FakeClock implements Clock {
 function subAgentLines(): FollowLine[] {
   const lines: FollowLine[] = [];
   let start = 0;
-  for (const text of readFileSync(join(HERE, "../adapters/claude-code/fixtures/harness-subagent.jsonl"), "utf8").split("\n").slice(0, -1)) {
+  for (const text of readFileSync(join(HERE, "../adapters/claude-code/fixtures/harness-subagent.jsonl"), "utf8")
+    .split("\n")
+    .slice(0, -1)) {
     lines.push({ start, end: start + Buffer.byteLength(text) + 1, text });
     start += Buffer.byteLength(text) + 1;
   }
@@ -59,7 +62,7 @@ class FakeFollower implements TranscriptFollower {
     this.opened = opened;
   }
   open = async (): Promise<OpenAnswer> => this.opened;
-  next = (): Promise<NextAnswer> => new Promise(resolve => (this.waiting = resolve));
+  next = (): Promise<NextAnswer> => new Promise((resolve) => (this.waiting = resolve));
   earlier = async () => ({ kind: "beginning" }) as const;
   close(): void {
     this.closed = true;
@@ -78,7 +81,8 @@ function source(listing: () => SubAgentIds, opened: OpenAnswer) {
       asked.lists += 1;
       return listing();
     },
-    path: (_transcript, agentId) => `/home/me/.claude/projects/-work/11111111-2222-4333-8444-555555555555/subagents/agent-${agentId}.jsonl`,
+    path: (_transcript, agentId) =>
+      `/home/me/.claude/projects/-work/11111111-2222-4333-8444-555555555555/subagents/agent-${agentId}.jsonl`,
     follow: (_target, path) => {
       asked.follows.push(path.slice(path.lastIndexOf("agent-") + "agent-".length, -".jsonl".length));
       const follower = new FakeFollower(opened);
@@ -104,11 +108,20 @@ const agentOf = (callId: string, more: Partial<SubAgent> = {}): SubAgent => ({
   ...more,
 });
 
-function watchWith(listing: () => SubAgentIds, opened: OpenAnswer = { kind: "lines", lines: subAgentLines().slice(0, 10) }) {
+function watchWith(
+  listing: () => SubAgentIds,
+  opened: OpenAnswer = { kind: "lines", lines: subAgentLines().slice(0, 10) },
+) {
   const clock = new FakeClock();
   const { made, asked } = source(listing, opened);
   let changes = 0;
-  const watch = new SubAgentWatch({ source: made, target: TARGET, transcript: SESSION, clock, changed: () => void (changes += 1) });
+  const watch = new SubAgentWatch({
+    source: made,
+    target: TARGET,
+    transcript: SESSION,
+    clock,
+    changed: () => void (changes += 1),
+  });
   return { watch, asked, clock, changes: () => changes };
 }
 
@@ -124,7 +137,11 @@ describe("the watch over a conversation's sub-agents", () => {
     assert.equal(live?.toolUses, 1);
     assert.equal(live?.current?.name, "Bash");
     assert.equal(live?.startedAt, Date.parse("2026-12-20T01:36:25.399Z"));
-    assert.deepEqual(live?.source, { target: TARGET, transcript: "/home/me/.claude/projects/-work/11111111-2222-4333-8444-555555555555/subagents/agent-ac76b39b71e01fa72.jsonl" });
+    assert.deepEqual(live?.source, {
+      target: TARGET,
+      transcript:
+        "/home/me/.claude/projects/-work/11111111-2222-4333-8444-555555555555/subagents/agent-ac76b39b71e01fa72.jsonl",
+    });
     assert.ok(h.changes() > 0);
   });
 
@@ -138,7 +155,9 @@ describe("the watch over a conversation's sub-agents", () => {
 
   it("lists again only after a second when the listing failed or did not name the sub-agent yet", async () => {
     let answers = 0;
-    const h = watchWith(() => (answers++ === 0 ? { kind: "failed", message: "no binary" } : { kind: "ids", ids: new Map([["toolu_2", "a1"]]) }));
+    const h = watchWith(() =>
+      answers++ === 0 ? { kind: "failed", message: "no binary" } : { kind: "ids", ids: new Map([["toolu_2", "a1"]]) },
+    );
     h.watch.update([agentOf("toolu_2")]);
     await settle();
     h.watch.update([agentOf("toolu_2")]);

@@ -4,7 +4,13 @@ import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cleanImageCache, ImageStore, type ImageHost, type ImageSource, type ImageState } from "../../src/chat-view/images.ts";
+import {
+  cleanImageCache,
+  ImageStore,
+  type ImageHost,
+  type ImageSource,
+  type ImageState,
+} from "../../src/chat-view/images.ts";
 import type { HelperRun, HelperRunner, HelperTarget, MachineSystem } from "../../src/helper/runner.ts";
 import type { ImageReference } from "../../src/port/conversation.ts";
 import type { ExecResult } from "../../src/reader/read.ts";
@@ -22,7 +28,8 @@ const FOUR_MIB = 4 * MIB;
 const CACHE = "cache/chat-images";
 const PARTS = "cache/chat-image-parts";
 
-const PNG_120_BY_80_HEAD = "iVBORw0KGgoAAAANSUhEUgAAAHgAAABQCAMAAADlRUG7AAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAADUExURf8AABniCTcAAAAH";
+const PNG_120_BY_80_HEAD =
+  "iVBORw0KGgoAAAANSUhEUgAAAHgAAABQCAMAAADlRUG7AAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAADUExURf8AABniCTcAAAAH";
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /** Base64 text of the given length (a multiple of four) that starts as a PNG of 120 x 80 does, then runs on in a fixed pseudo-random order. */
@@ -39,7 +46,8 @@ function pictureText(length: number): string {
 /** The 64-bit FNV-1a hash of the text's character codes, as sixteen hexadecimal digits: the oracle for a file's name. */
 function fnv1a(text: string): string {
   let hash = 0xcbf29ce484222325n;
-  for (let at = 0; at < text.length; at += 1) hash = BigInt.asUintN(64, (hash ^ BigInt(text.charCodeAt(at))) * 0x100000001b3n);
+  for (let at = 0; at < text.length; at += 1)
+    hash = BigInt.asUintN(64, (hash ^ BigInt(text.charCodeAt(at))) * 0x100000001b3n);
   return hash.toString(16).padStart(16, "0");
 }
 
@@ -80,7 +88,7 @@ type RigOptions = {
 };
 
 const ran = (stdout: string, code = 0, stderr = ""): HelperRun => ({ kind: "ran", code, stdout, stderr });
-const nothing = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
+const nothing = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 /** Runs a program on this computer as Herdr's `exec` does: a failing exit is an answer, a program that cannot start is a rejection. */
 const realExec = (command: string, args: string[]): Promise<ExecResult> =>
@@ -127,7 +135,7 @@ describe("the image store", () => {
     const host: ImageHost = {
       runners: {
         runnerFor: (target): HelperRunner => ({
-          run: async args => {
+          run: async (args) => {
             const call = { args, target };
             served.push(call);
             return serve(call);
@@ -137,7 +145,8 @@ describe("the image store", () => {
       },
       exec: (command, args = []) => {
         commands.push({ command, args });
-        if (options.rejectDecode === true && command === "sh") return Promise.reject(new Error("the program timed out"));
+        if (options.rejectDecode === true && command === "sh")
+          return Promise.reject(new Error("the program timed out"));
         return realExec(command, args);
       },
       writeTextFile: async (path, text) => {
@@ -160,7 +169,15 @@ describe("the image store", () => {
       refer(text, over = {}) {
         const start = transcript.bytes.length + BEFORE.length;
         transcript.bytes = Buffer.concat([transcript.bytes, Buffer.from(BEFORE + text + AFTER, "latin1")]);
-        return { kind: "image", line: start - BEFORE.length, start, end: start + text.length, mediaType: "image/png", bytes: decodedSize(text), ...over };
+        return {
+          kind: "image",
+          line: start - BEFORE.length,
+          start,
+          end: start + text.length,
+          mediaType: "image/png",
+          bytes: decodedSize(text),
+          ...over,
+        };
       },
       served,
       writes,
@@ -168,12 +185,12 @@ describe("the image store", () => {
       get changes() {
         return state.changes;
       },
-      settled: async reference => {
-        while (store.stateOf(reference).kind === "loading") await new Promise<void>(wake => waiting.push(wake));
+      settled: async (reference) => {
+        while (store.stateOf(reference).kind === "loading") await new Promise<void>((wake) => waiting.push(wake));
         return store.stateOf(reference);
       },
       mostAtOnce: () => most,
-      listing: async folder => readdir(join(home, folder)).catch(() => []),
+      listing: async (folder) => readdir(join(home, folder)).catch(() => []),
     };
     return result;
   }
@@ -187,9 +204,12 @@ describe("the image store", () => {
       assert.deepEqual(bench.store.stateOf(reference), { kind: "loading" });
       const state = await bench.settled(reference);
       assert.deepEqual(state, { kind: "ready", path: `${CACHE}/${nameOf(text)}`, size: { width: 120, height: 80 } });
-      assert.deepEqual(bench.served.map(call => call.args), [["image", ROOT, TRANSCRIPT, String(reference.start), String(reference.end)]]);
+      assert.deepEqual(
+        bench.served.map((call) => call.args),
+        [["image", ROOT, TRANSCRIPT, String(reference.start), String(reference.end)]],
+      );
       assert.equal(bench.writes.length, 1);
-      assert.equal(bench.commands.filter(call => call.command === "sh").length, 1);
+      assert.equal(bench.commands.filter((call) => call.command === "sh").length, 1);
       assert.deepEqual(await readFile(join(bench.home, CACHE, nameOf(text))), Buffer.from(text, "base64"));
       assert.deepEqual(await bench.listing(PARTS), []);
     });
@@ -197,7 +217,12 @@ describe("the image store", () => {
     it("names the file by the extension of the media type", async () => {
       const text = pictureText(400);
       const bench = rig();
-      const references: [string, string][] = [["image/png", "png"], ["image/jpeg", "jpeg"], ["image/gif", "gif"], ["image/webp", "webp"]];
+      const references: [string, string][] = [
+        ["image/png", "png"],
+        ["image/jpeg", "jpeg"],
+        ["image/gif", "gif"],
+        ["image/webp", "webp"],
+      ];
       for (const [mediaType, extension] of references) {
         const reference = bench.refer(text, { mediaType });
         bench.store.request(reference);
@@ -211,7 +236,11 @@ describe("the image store", () => {
       const bench = rig();
       const reference = bench.refer(text);
       bench.store.request(reference);
-      assert.deepEqual(await bench.settled(reference), { kind: "ready", path: `${CACHE}/${nameOf(text)}`, size: undefined });
+      assert.deepEqual(await bench.settled(reference), {
+        kind: "ready",
+        path: `${CACHE}/${nameOf(text)}`,
+        size: undefined,
+      });
     });
 
     it("asks the helper once for a range of exactly 4 MiB", async () => {
@@ -219,7 +248,10 @@ describe("the image store", () => {
       const reference = bench.refer(pictureText(FOUR_MIB));
       bench.store.request(reference);
       assert.equal((await bench.settled(reference)).kind, "ready");
-      assert.deepEqual(bench.served.map(call => call.args.slice(3)), [[String(reference.start), String(reference.end)]]);
+      assert.deepEqual(
+        bench.served.map((call) => call.args.slice(3)),
+        [[String(reference.start), String(reference.end)]],
+      );
     });
 
     it("asks twice, over contiguous ranges, for a range of 4 MiB and 4 characters, and decodes both as one", async () => {
@@ -230,8 +262,11 @@ describe("the image store", () => {
       assert.equal((await bench.settled(reference)).kind, "ready");
       const middle = reference.start + FOUR_MIB;
       assert.deepEqual(
-        bench.served.map(call => call.args.slice(3)),
-        [[String(reference.start), String(middle)], [String(middle), String(reference.end)]],
+        bench.served.map((call) => call.args.slice(3)),
+        [
+          [String(reference.start), String(middle)],
+          [String(middle), String(reference.end)],
+        ],
       );
       assert.deepEqual(await readFile(join(bench.home, CACHE, nameOf(text))), Buffer.from(text, "base64"));
     });
@@ -242,8 +277,11 @@ describe("the image store", () => {
       const reference = bench.refer(text);
       bench.store.request(reference);
       assert.equal((await bench.settled(reference)).kind, "ready");
-      assert.deepEqual(bench.writes.map(write => write.length), [1_000_000, 4]);
-      assert.equal(bench.commands.filter(call => call.command === "sh").length, 1);
+      assert.deepEqual(
+        bench.writes.map((write) => write.length),
+        [1_000_000, 4],
+      );
+      assert.equal(bench.commands.filter((call) => call.command === "sh").length, 1);
       assert.deepEqual(await readFile(join(bench.home, CACHE, nameOf(text))), Buffer.from(text, "base64"));
       assert.deepEqual(await bench.listing(PARTS), []);
     });
@@ -255,7 +293,7 @@ describe("the image store", () => {
       bench.store.request(first);
       bench.store.request(second);
       await bench.settled(second);
-      assert.equal(new Set(bench.writes.map(write => write.path)).size, 4);
+      assert.equal(new Set(bench.writes.map((write) => write.path)).size, 4);
     });
   });
 
@@ -281,10 +319,15 @@ describe("the image store", () => {
       bench.store.request(third);
       await bench.settled(third);
       assert.equal(bench.mostAtOnce(), 1);
-      assert.deepEqual(bench.served.map(call => Number(call.args[3])), [first.start, second.start, third.start]);
-      assert.deepEqual([first, second, third].map(reference => bench.store.stateOf(reference).kind), ["ready", "ready", "ready"]);
+      assert.deepEqual(
+        bench.served.map((call) => Number(call.args[3])),
+        [first.start, second.start, third.start],
+      );
+      assert.deepEqual(
+        [first, second, third].map((reference) => bench.store.stateOf(reference).kind),
+        ["ready", "ready", "ready"],
+      );
     });
-
   });
 
   describe("a picture that is cached already", () => {
@@ -298,10 +341,14 @@ describe("the image store", () => {
       const again = rig();
       const reference = again.refer(text);
       again.store.request(reference);
-      assert.deepEqual(await again.settled(reference), { kind: "ready", path: `${CACHE}/${nameOf(text)}`, size: { width: 120, height: 80 } });
+      assert.deepEqual(await again.settled(reference), {
+        kind: "ready",
+        path: `${CACHE}/${nameOf(text)}`,
+        size: { width: 120, height: 80 },
+      });
       assert.equal(again.served.length, 1);
       assert.equal(again.writes.length, 0);
-      assert.equal(again.commands.filter(call => call.command === "sh").length, 0);
+      assert.equal(again.commands.filter((call) => call.command === "sh").length, 0);
     });
 
     it("is fetched anew when the file is empty", async () => {
@@ -324,8 +371,14 @@ describe("the image store", () => {
       const reference = bench.refer(text);
       bench.store.request(reference);
       assert.equal((await bench.settled(reference)).kind, "ready");
-      assert.deepEqual(bench.served.map(call => call.target), [REMOTE]);
-      assert.equal(bench.writes.every(write => write.path.startsWith(bench.home)), true);
+      assert.deepEqual(
+        bench.served.map((call) => call.target),
+        [REMOTE],
+      );
+      assert.equal(
+        bench.writes.every((write) => write.path.startsWith(bench.home)),
+        true,
+      );
       assert.deepEqual(await readFile(join(bench.home, CACHE, nameOf(text))), Buffer.from(text, "base64"));
     });
 
@@ -333,7 +386,10 @@ describe("the image store", () => {
       const bench = rig({ system: "windows" });
       const reference = bench.refer(pictureText(400));
       bench.store.request(reference);
-      assert.deepEqual(await bench.settled(reference), { kind: "failed", reason: "images are not shown on Windows yet" });
+      assert.deepEqual(await bench.settled(reference), {
+        kind: "failed",
+        reason: "images are not shown on Windows yet",
+      });
       assert.equal(bench.served.length, 0);
       assert.equal(bench.writes.length, 0);
     });
@@ -384,11 +440,31 @@ describe("the image store", () => {
 
   describe("a fetch that fails", () => {
     const failing: [string, RigOptions, (reason: string) => void][] = [
-      ["a helper that could not run", { helper: () => Promise.resolve({ kind: "failed", message: "the machine is not reachable" }) }, reason => assert.match(reason, /the machine is not reachable/)],
-      ["a machine with no helper binary", { helper: () => Promise.resolve({ kind: "unsupported", message: "can't read conversations on this machine" }) }, reason => assert.match(reason, /can't read conversations on this machine/)],
-      ["a helper that exits with a failure", { helper: () => Promise.resolve(ran("", 3, "refused: the range is past the end of the file\n")) }, reason => assert.match(reason, /the range is past the end of the file/)],
-      ["text with a character outside base64", { helper: () => Promise.resolve(ran(`${pictureText(396)}.!?*`)) }, reason => assert.match(reason, /not base64/)],
-      ["text of another length than the range", { helper: () => Promise.resolve(ran(pictureText(100))) }, reason => assert.match(reason, /not the range asked for/)],
+      [
+        "a helper that could not run",
+        { helper: () => Promise.resolve({ kind: "failed", message: "the machine is not reachable" }) },
+        (reason) => assert.match(reason, /the machine is not reachable/),
+      ],
+      [
+        "a machine with no helper binary",
+        { helper: () => Promise.resolve({ kind: "unsupported", message: "can't read conversations on this machine" }) },
+        (reason) => assert.match(reason, /can't read conversations on this machine/),
+      ],
+      [
+        "a helper that exits with a failure",
+        { helper: () => Promise.resolve(ran("", 3, "refused: the range is past the end of the file\n")) },
+        (reason) => assert.match(reason, /the range is past the end of the file/),
+      ],
+      [
+        "text with a character outside base64",
+        { helper: () => Promise.resolve(ran(`${pictureText(396)}.!?*`)) },
+        (reason) => assert.match(reason, /not base64/),
+      ],
+      [
+        "text of another length than the range",
+        { helper: () => Promise.resolve(ran(pictureText(100))) },
+        (reason) => assert.match(reason, /not the range asked for/),
+      ],
     ];
     for (const [name, options, expectation] of failing) {
       it(`is reported with the reason for ${name}`, async () => {
@@ -452,7 +528,12 @@ describe("the image store", () => {
   describe("a retry", () => {
     it("fetches a failed picture again, once", async () => {
       let attempts = 0;
-      const bench = rig({ helper: () => (attempts++ === 0 ? Promise.resolve({ kind: "failed", message: "the machine is not reachable" } as const) : undefined) });
+      const bench = rig({
+        helper: () =>
+          attempts++ === 0
+            ? Promise.resolve({ kind: "failed", message: "the machine is not reachable" } as const)
+            : undefined,
+      });
       const reference = bench.refer(pictureText(400));
       bench.store.request(reference);
       assert.equal((await bench.settled(reference)).kind, "failed");
@@ -479,7 +560,9 @@ describe("the image store", () => {
   describe("telling the view", () => {
     it("says so once for each picture that is ready or failed, and again for each retry", async () => {
       let attempts = 0;
-      const bench = rig({ helper: () => (attempts++ === 0 ? Promise.resolve({ kind: "failed", message: "no" } as const) : undefined) });
+      const bench = rig({
+        helper: () => (attempts++ === 0 ? Promise.resolve({ kind: "failed", message: "no" } as const) : undefined),
+      });
       const reference = bench.refer(pictureText(400));
       bench.store.request(reference);
       await bench.settled(reference);
@@ -505,20 +588,23 @@ describe("the image store", () => {
       bench.store.request(first);
       bench.store.request(second);
       bench.store.close();
-      await new Promise(resolve => setTimeout(resolve, 100));
-      assert.equal(bench.served.some(call => Number(call.args[3]) === second.start), false);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.equal(
+        bench.served.some((call) => Number(call.args[3]) === second.start),
+        false,
+      );
     });
 
     it("changes no state and calls `changed` no more when it closes while a fetch runs", async () => {
       let release: (run: HelperRun) => void = () => undefined;
-      const bench = rig({ helper: () => new Promise<HelperRun>(resolve => (release = resolve)) });
+      const bench = rig({ helper: () => new Promise<HelperRun>((resolve) => (release = resolve)) });
       const text = pictureText(400);
       const reference = bench.refer(text);
       bench.store.request(reference);
       while (bench.served.length === 0) await nothing();
       bench.store.close();
       release(ran(text));
-      await new Promise(resolve => setTimeout(resolve, 100));
+      await new Promise((resolve) => setTimeout(resolve, 100));
       assert.deepEqual(bench.store.stateOf(reference), { kind: "loading" });
       assert.equal(bench.changes, 0);
     });
@@ -567,7 +653,10 @@ describe("the image store", () => {
     });
 
     it("does not fail when there is no cache yet, or no `sh`", async () => {
-      await cleanImageCache({ exec: async () => ({ code: 0, stdout: "", stderr: "" }), appHome: () => join(scratch, "none") });
+      await cleanImageCache({
+        exec: async () => ({ code: 0, stdout: "", stderr: "" }),
+        appHome: () => join(scratch, "none"),
+      });
       await cleanImageCache({ exec: async () => Promise.reject(new Error("no such program")), appHome: () => scratch });
       assert.equal((await stat(scratch)).isDirectory(), true);
     });

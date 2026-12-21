@@ -1,5 +1,11 @@
 import { machineToReach } from "../kernel/machines.ts";
-import { applyReplacements, ReplacePattern, resolveReplacement, type Replacement, type SearchQuery } from "../kernel/replace.ts";
+import {
+  applyReplacements,
+  ReplacePattern,
+  resolveReplacement,
+  type Replacement,
+  type SearchQuery,
+} from "../kernel/replace.ts";
 import { parseUnsaved } from "../kernel/unsaved.ts";
 import type { RangePair } from "./rg-parser.ts";
 
@@ -65,7 +71,10 @@ function normalizePath(path: string): string {
  * @param {Iterable<string>} paths - Normalized paths to resolve.
  * @returns {Promise<Map<string, string>>} Only the paths the port answered for, each with its normalized answer; empty when there is no port, it throws or it has nothing to ask about.
  */
-async function askResolver(ports: Pick<ReplacePorts, "resolvePaths">, paths: Iterable<string>): Promise<Map<string, string>> {
+async function askResolver(
+  ports: Pick<ReplacePorts, "resolvePaths">,
+  paths: Iterable<string>,
+): Promise<Map<string, string>> {
   const asked = [...new Set(paths)];
   const answered = new Map<string, string>();
   if (ports.resolvePaths === undefined || asked.length === 0) return answered;
@@ -90,10 +99,17 @@ async function askResolver(ports: Pick<ReplacePorts, "resolvePaths">, paths: Ite
  * @param {ResolvedTargets} [known] - Answers resolved earlier; the port is not asked about these.
  * @returns {Promise<Map<string, string>>} Every path and its target, the path itself where nobody answered.
  */
-async function resolveTargets(ports: Pick<ReplacePorts, "resolvePaths">, paths: Iterable<string>, known: ResolvedTargets = new Map()): Promise<Map<string, string>> {
+async function resolveTargets(
+  ports: Pick<ReplacePorts, "resolvePaths">,
+  paths: Iterable<string>,
+  known: ResolvedTargets = new Map(),
+): Promise<Map<string, string>> {
   const distinct = [...new Set(paths)];
-  const answers = await askResolver(ports, distinct.filter(path => !known.has(path)));
-  return new Map(distinct.map(path => [path, known.get(path) ?? answers.get(path) ?? path]));
+  const answers = await askResolver(
+    ports,
+    distinct.filter((path) => !known.has(path)),
+  );
+  return new Map(distinct.map((path) => [path, known.get(path) ?? answers.get(path) ?? path]));
 }
 
 function buildUnsavedSet(unsaved: ReadonlySet<string>, targets: ReadonlyMap<string, string>): Set<string> {
@@ -112,7 +128,10 @@ function splitLines(text: string): string[] {
   return lines;
 }
 
-function buildPattern(replace: string, query: SearchQuery): { ok: true; pattern: ReplacePattern } | { ok: false; message: string } {
+function buildPattern(
+  replace: string,
+  query: SearchQuery,
+): { ok: true; pattern: ReplacePattern } | { ok: false; message: string } {
   try {
     return { ok: true, pattern: new ReplacePattern(replace, query) };
   } catch (error) {
@@ -120,9 +139,14 @@ function buildPattern(replace: string, query: SearchQuery): { ok: true; pattern:
   }
 }
 
-function replaceInDiskText(diskText: string, ranges: readonly RangePair[], pattern: ReplacePattern, preserveCase: boolean) {
+function replaceInDiskText(
+  diskText: string,
+  ranges: readonly RangePair[],
+  pattern: ReplacePattern,
+  preserveCase: boolean,
+) {
   const lines = splitLines(diskText);
-  const replacements: Replacement[] = ranges.map(pair => {
+  const replacements: Replacement[] = ranges.map((pair) => {
     const context = lines.slice(pair.source.startLine, pair.source.endLine + 1).join("\n");
     return {
       range: pair.source,
@@ -133,7 +157,10 @@ function replaceInDiskText(diskText: string, ranges: readonly RangePair[], patte
   return applyReplacements(diskText, replacements);
 }
 
-async function readLocalText(ports: ReplacePorts, fullPath: string): Promise<{ ok: true; text: string } | { ok: false; reason: string }> {
+async function readLocalText(
+  ports: ReplacePorts,
+  fullPath: string,
+): Promise<{ ok: true; text: string } | { ok: false; reason: string }> {
   let diskText: string | null;
   try {
     diskText = await ports.readTextFile(fullPath, { on: null });
@@ -156,7 +183,11 @@ type ReplaceFileContext = {
   handled: Set<string>;
 };
 
-type FileOutcome = { kind: "replaced" } | { kind: "unsaved" } | { kind: "duplicate" } | { kind: "failed"; reason: string };
+type FileOutcome =
+  | { kind: "replaced" }
+  | { kind: "unsaved" }
+  | { kind: "duplicate" }
+  | { kind: "failed"; reason: string };
 
 async function replaceOneFile(ctx: ReplaceFileContext, file: FileToReplace): Promise<FileOutcome> {
   const rawPath = normalizePath(file.fullPath);
@@ -186,9 +217,14 @@ async function replaceOneFile(ctx: ReplaceFileContext, file: FileToReplace): Pro
  * @param {ReadonlySet<string>} [local] - Local `sh -c` machine names from `localMachines`.
  * @returns {Set<string>} Normalized full file paths that must be skipped during replace.
  */
-export function unsavedPathsOf(unsavedValue: unknown, openPanes: readonly OpenPane[], on: string | null, local: ReadonlySet<string> = new Set()): Set<string> {
+export function unsavedPathsOf(
+  unsavedValue: unknown,
+  openPanes: readonly OpenPane[],
+  on: string | null,
+  local: ReadonlySet<string> = new Set(),
+): Set<string> {
   const parsed = parseUnsaved(unsavedValue);
-  const livePanes = new Set(openPanes.filter(p => p.mod === undefined || p.mod === "editor").map(p => p.pane));
+  const livePanes = new Set(openPanes.filter((p) => p.mod === undefined || p.mod === "editor").map((p) => p.pane));
   const targetMachine = machineToReach(on, local);
   const paths = new Set<string>();
   for (const [pane, entry] of Object.entries(parsed)) {
@@ -219,9 +255,17 @@ export function replaceConfirmPrompt(occurrences: number, files: number, replace
  * @param {readonly FileToReplace[]} rows - Search rows in the order the run replaces them.
  * @returns {Promise<{ occurrences: number; files: number; targets: ResolvedTargets }>} Occurrences, distinct resolved files and the paths the port answered for.
  */
-export async function replaceAllCounts(ports: Pick<ReplacePorts, "resolvePaths">, rows: readonly FileToReplace[]): Promise<{ occurrences: number; files: number; targets: ResolvedTargets }> {
-  const listed = rows.filter(file => file.ranges.length > 0).map(file => ({ path: normalizePath(file.fullPath), count: file.ranges.length }));
-  const targets = await askResolver(ports, listed.map(row => row.path));
+export async function replaceAllCounts(
+  ports: Pick<ReplacePorts, "resolvePaths">,
+  rows: readonly FileToReplace[],
+): Promise<{ occurrences: number; files: number; targets: ResolvedTargets }> {
+  const listed = rows
+    .filter((file) => file.ranges.length > 0)
+    .map((file) => ({ path: normalizePath(file.fullPath), count: file.ranges.length }));
+  const targets = await askResolver(
+    ports,
+    listed.map((row) => row.path),
+  );
   const seen = new Set<string>();
   let occurrences = 0;
   for (const { path, count } of listed) {
@@ -248,7 +292,11 @@ async function runReplace(ctx: ReplaceFileContext, rows: readonly FileToReplace[
   return { kind: "done", ...tally };
 }
 
-function tallyOutcome(tally: { occurrences: number; files: number; skippedUnsaved: string[]; failed: ReplaceFailure[] }, file: FileToReplace, result: FileOutcome): void {
+function tallyOutcome(
+  tally: { occurrences: number; files: number; skippedUnsaved: string[]; failed: ReplaceFailure[] },
+  file: FileToReplace,
+  result: FileOutcome,
+): void {
   if (result.kind === "unsaved") tally.skippedUnsaved.push(file.path);
   else if (result.kind === "failed") tally.failed.push({ path: file.path, reason: result.reason });
   else if (result.kind === "replaced") {
@@ -271,10 +319,17 @@ export async function replaceFiles(ports: ReplacePorts, input: ReplaceRunInput):
   const built = buildPattern(input.replace, input.query);
   if (!built.ok) return { kind: "error", message: built.message };
 
-  const listed = input.files.filter(file => file.ranges.length > 0).map(file => normalizePath(file.fullPath));
+  const listed = input.files.filter((file) => file.ranges.length > 0).map((file) => normalizePath(file.fullPath));
   const targets = await resolveTargets(ports, [...listed, ...[...input.unsaved].map(normalizePath)], input.targets);
   const unsaved = buildUnsavedSet(input.unsaved, targets);
-  const ctx: ReplaceFileContext = { ports, pattern: built.pattern, preserveCase: input.preserveCase, unsaved, targets, handled: new Set() };
+  const ctx: ReplaceFileContext = {
+    ports,
+    pattern: built.pattern,
+    preserveCase: input.preserveCase,
+    unsaved,
+    targets,
+    handled: new Set(),
+  };
   return runReplace(ctx, input.files);
 }
 
@@ -286,8 +341,13 @@ export async function replaceFiles(ports: ReplacePorts, input: ReplaceRunInput):
  */
 export function replaceSummaryNote(summary: ReplaceSummary): string {
   if (summary.kind !== "done") return summary.message;
-  const parts = [summary.files > 0 ? `Replaced ${plural(summary.occurrences, "occurrence")} across ${plural(summary.files, "file")}` : "No files replaced"];
+  const parts = [
+    summary.files > 0
+      ? `Replaced ${plural(summary.occurrences, "occurrence")} across ${plural(summary.files, "file")}`
+      : "No files replaced",
+  ];
   if (summary.skippedUnsaved.length > 0) parts.push(`skipped unsaved: ${summary.skippedUnsaved.join(", ")}`);
-  if (summary.failed.length > 0) parts.push(`failed: ${summary.failed.map(f => `${f.path} (${f.reason})`).join(", ")}`);
+  if (summary.failed.length > 0)
+    parts.push(`failed: ${summary.failed.map((f) => `${f.path} (${f.reason})`).join(", ")}`);
   return parts.join("; ");
 }

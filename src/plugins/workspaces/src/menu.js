@@ -5,8 +5,38 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, theme, keys, shared, setShared, terminals, spaces, panes, exec, hc, notify, appHome, readTextFile, writeTextFile } from "herdr";
-import { FOLDER_SPACE_REQUEST_KEY, nextWindowRequestSeq, assignSpace, deleteGroup, moveToGroup, newSpaceStep, unplaceLabelArgs, settledStore, storeHome, storePaths, updateStore } from "./lib.js";
+import {
+  run,
+  props,
+  closeOverlay,
+  openOverlay,
+  theme,
+  keys,
+  shared,
+  setShared,
+  terminals,
+  spaces,
+  panes,
+  exec,
+  hc,
+  notify,
+  appHome,
+  readTextFile,
+  writeTextFile,
+} from "herdr";
+import {
+  FOLDER_SPACE_REQUEST_KEY,
+  nextWindowRequestSeq,
+  assignSpace,
+  deleteGroup,
+  moveToGroup,
+  newSpaceStep,
+  unplaceLabelArgs,
+  settledStore,
+  storeHome,
+  storePaths,
+  updateStore,
+} from "./lib.js";
 import { menuItems, menuIcon, NEW_SPACE_FROM_FOLDER } from "./menu-items.js";
 import { followWorkspaceStore, iconPath, openWorkspaceDialog, workspaceColor } from "./switcher.js";
 
@@ -26,7 +56,11 @@ async function checkout(folder, on) {
 
 // The store changes a menu item makes, each awaited before the overlay closes: [builds the change from the item's args, the toast title when it fails].
 const WRITES = {
-  "workspaces.assign": [({ space, workspace }) => (store) => ({ store: assignSpace(store, space, workspace) }), "Could not move the space"],
+  "workspaces.assign": [
+    ({ space, workspace }) =>
+      (store) => ({ store: assignSpace(store, space, workspace) }),
+    "Could not move the space",
+  ],
   "workspaces.group": [
     ({ space, group }) => {
       const active = shared("workspaces.active");
@@ -35,11 +69,28 @@ const WRITES = {
     },
     "Could not move the space",
   ],
-  "workspaces.group-delete": [({ group }) => (store) => deleteGroup(store, group), "Could not delete the group"],
+  "workspaces.group-delete": [
+    ({ group }) =>
+      (store) =>
+        deleteGroup(store, group),
+    "Could not delete the group",
+  ],
 };
 
-const popup = (tab, space) => ({ mod: "workspaces", kind: "popup", width: 220, height: 300, props: { role: "menu", tab, target: { id: space } } });
-const groupDialog = (given) => ({ mod: "workspaces", kind: "dialog", width: 380, height: 190, props: { role: "group-dialog", ...given } });
+const popup = (tab, space) => ({
+  mod: "workspaces",
+  kind: "popup",
+  width: 220,
+  height: 300,
+  props: { role: "menu", tab, target: { id: space } },
+});
+const groupDialog = (given) => ({
+  mod: "workspaces",
+  kind: "dialog",
+  width: 380,
+  height: 190,
+  props: { role: "group-dialog", ...given },
+});
 
 // The overlay a menu item opens instead of running a command, or undefined.
 function overlayFor([, command, args], store) {
@@ -53,7 +104,12 @@ function overlayFor([, command, args], store) {
     case "workspaces.group-rename":
       return groupDialog({ group: args.group, name: store.groups?.find((g) => g.id === args.group)?.name });
     case "worktree":
-      return { mod: "worktree", kind: "dialog", ...(args.action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: args };
+      return {
+        mod: "worktree",
+        kind: "dialog",
+        ...(args.action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }),
+        props: args,
+      };
     default:
       return undefined;
   }
@@ -62,7 +118,14 @@ function overlayFor([, command, args], store) {
 // A separator goes above the item where the group of items changes.
 const separated = (list, i) => {
   const [, command, args] = list[i];
-  return i > 0 && (command.endsWith(".close") || (command === "workspaces.assign" && !args.workspace) || (command === "workspaces.group" && !args.group) || command === "app.help" || (command === "app.theme" && list[i - 1][1] !== "app.theme"));
+  return (
+    i > 0 &&
+    (command.endsWith(".close") ||
+      (command === "workspaces.assign" && !args.workspace) ||
+      (command === "workspaces.group" && !args.group) ||
+      command === "app.help" ||
+      (command === "app.theme" && list[i - 1][1] !== "app.theme"))
+  );
 };
 
 // The key bound to a command, for the hint on the right.
@@ -94,7 +157,11 @@ export default class Menu extends View {
   async write(change, title) {
     let result;
     try {
-      result = await updateStore({ read: readTextFile, write: writeTextFile }, storePaths(storeHome(shared("workspaces.home"), appHome())).file, change);
+      result = await updateStore(
+        { read: readTextFile, write: writeTextFile },
+        storePaths(storeHome(shared("workspaces.home"), appHome())).file,
+        change,
+      );
     } catch (e) {
       result = { error: e.message ?? String(e) };
     }
@@ -103,7 +170,11 @@ export default class Menu extends View {
 
   // Makes a space on the active workspace's core, or opens Edit when it names none. With no store read yet it waits for the file first, and the overlay closes only after that, because Herdr cancels an overlay's unfinished tasks once it closes.
   async newSpace(overlay) {
-    const store = await settledStore(this.store, readTextFile, storePaths(storeHome(shared("workspaces.home"), appHome())).file).catch(() => this.store);
+    const store = await settledStore(
+      this.store,
+      readTextFile,
+      storePaths(storeHome(shared("workspaces.home"), appHome())).file,
+    ).catch(() => this.store);
     closeOverlay(overlay);
     const step = newSpaceStep(store, shared("workspaces.active"));
     if (step.edit) openWorkspaceDialog(step.edit);
@@ -128,7 +199,14 @@ export default class Menu extends View {
 
   items() {
     const p = props();
-    return menuItems(p, this.git, this.store, shared("workspaces.active"), p?.tab === "pane" ? terminals() : [], spaces());
+    return menuItems(
+      p,
+      this.git,
+      this.store,
+      shared("workspaces.active"),
+      p?.tab === "pane" ? terminals() : [],
+      spaces(),
+    );
   }
 
   choose(i, _cx) {
@@ -199,23 +277,34 @@ export default class Menu extends View {
   // One item: a separator above where the group changes, then the icon, label and shortcut or check.
   entry(t, list, it, i) {
     return v_flex()
-            .when(separated(list, i), el => el.child(div().mx(7).my(4).h(1).bg(t.border)))
-            .child(h_flex()
-            .id(`mi-${i}`)
-            .h(31)
-            .px(8)
-            .gap(9)
-            .rounded(7)
-            .items_center()
-            .justify_between()
-            .text_color(t.foreground)
-            .when(i === this.at, (el) => el.bg(t.selected))
-            .hover((s) => s.bg(t.hover))
-            .on_click((_e, cx) => this.choose(i, cx))
-            .child(it[1] === "workspaces.assign"
-              ? svg(iconPath(it[4]?.icon ?? "layers")).size(14).flex_none().text_color(it[4] ? workspaceColor(t, it[4].color) : t.muted)
-              : svg(menuIcon(it[1])).size(14).flex_none().text_color(t.muted))
-            .child(div().flex_1().child(it[0]))
-            .child(it[3] ? svg("mods/workspaces/check.svg").size(13).flex_none().text_color(t.muted) : div().text_size(11).text_color(t.dim).child(shortcut(it[1], it[2]))));
+      .when(separated(list, i), (el) => el.child(div().mx(7).my(4).h(1).bg(t.border)))
+      .child(
+        h_flex()
+          .id(`mi-${i}`)
+          .h(31)
+          .px(8)
+          .gap(9)
+          .rounded(7)
+          .items_center()
+          .justify_between()
+          .text_color(t.foreground)
+          .when(i === this.at, (el) => el.bg(t.selected))
+          .hover((s) => s.bg(t.hover))
+          .on_click((_e, cx) => this.choose(i, cx))
+          .child(
+            it[1] === "workspaces.assign"
+              ? svg(iconPath(it[4]?.icon ?? "layers"))
+                  .size(14)
+                  .flex_none()
+                  .text_color(it[4] ? workspaceColor(t, it[4].color) : t.muted)
+              : svg(menuIcon(it[1])).size(14).flex_none().text_color(t.muted),
+          )
+          .child(div().flex_1().child(it[0]))
+          .child(
+            it[3]
+              ? svg("mods/workspaces/check.svg").size(13).flex_none().text_color(t.muted)
+              : div().text_size(11).text_color(t.dim).child(shortcut(it[1], it[2])),
+          ),
+      );
   }
 }

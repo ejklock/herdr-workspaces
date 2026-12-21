@@ -29,7 +29,11 @@ const MAX_REASON_CHARS = 300;
 
 const REQUEST_ID = "commands";
 
-const INITIALIZE_REQUEST = JSON.stringify({ type: "control_request", request_id: REQUEST_ID, request: { subtype: "initialize" } });
+const INITIALIZE_REQUEST = JSON.stringify({
+  type: "control_request",
+  request_id: REQUEST_ID,
+  request: { subtype: "initialize" },
+});
 
 /**
  * Starts the agent's program in the folder `$1` with the config root `$2` (empty leaves the user's own), followed by the
@@ -53,10 +57,12 @@ exec "$@" -p --input-format stream-json --output-format stream-json --verbose --
 ${INITIALIZE_REQUEST}
 REQUEST`;
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** The text of a value, trimmed; undefined when it is not text or holds nothing. */
-const textOf = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value.trim() : undefined);
+const textOf = (value: unknown): string | undefined =>
+  typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
 
 /** The file name of a path: the text after its last slash. */
 const baseName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
@@ -92,14 +98,22 @@ function commandOf(entry: unknown): AgentCommand | undefined {
   if (name === undefined) return undefined;
   const description = textOf(entry["description"]);
   const argumentHint = textOf(entry["argumentHint"]);
-  return { name, ...(description === undefined ? {} : { description }), ...(argumentHint === undefined ? {} : { argumentHint }) };
+  return {
+    name,
+    ...(description === undefined ? {} : { description }),
+    ...(argumentHint === undefined ? {} : { argumentHint }),
+  };
 }
 
 /** The command with what the other, of the same name, adds: a description or a hint that it lacks. */
 function filledFrom(command: AgentCommand, other: AgentCommand): AgentCommand {
   const description = command.description ?? other.description;
   const argumentHint = command.argumentHint ?? other.argumentHint;
-  return { name: command.name, ...(description === undefined ? {} : { description }), ...(argumentHint === undefined ? {} : { argumentHint }) };
+  return {
+    name: command.name,
+    ...(description === undefined ? {} : { description }),
+    ...(argumentHint === undefined ? {} : { argumentHint }),
+  };
 }
 
 /** The commands of an `initialize` answer's payload in its order; a name given twice is listed once, with its first non-empty description and hint. */
@@ -123,16 +137,27 @@ function answerTo(stdout: string): Record<string, unknown> | undefined {
     } catch {
       continue;
     }
-    if (isRecord(parsed) && parsed["type"] === "control_response" && isRecord(parsed["response"]) && parsed["response"]["request_id"] === REQUEST_ID) return parsed["response"];
+    if (
+      isRecord(parsed) &&
+      parsed["type"] === "control_response" &&
+      isRecord(parsed["response"]) &&
+      parsed["response"]["request_id"] === REQUEST_ID
+    )
+      return parsed["response"];
   }
   return undefined;
 }
 
 /** What an answer to the initialize request says: its commands and the account's email, or why it cannot be used. */
 function readAnswer(answer: Record<string, unknown>): CommandsAnswer {
-  if (answer["subtype"] === "error") return { kind: "unknown", reason: `Claude Code answered with an error: ${textOf(answer["error"]) ?? "no reason given"}` };
+  if (answer["subtype"] === "error")
+    return {
+      kind: "unknown",
+      reason: `Claude Code answered with an error: ${textOf(answer["error"]) ?? "no reason given"}`,
+    };
   const payload = answer["response"];
-  if (answer["subtype"] !== "success" || !isRecord(payload)) return { kind: "unknown", reason: "Claude Code's answer is not one this reader knows" };
+  if (answer["subtype"] !== "success" || !isRecord(payload))
+    return { kind: "unknown", reason: "Claude Code's answer is not one this reader knows" };
   const email = isRecord(payload["account"]) ? textOf(payload["account"]["email"]) : undefined;
   return { kind: "commands", commands: commandsOf(payload["commands"]), ...(email === undefined ? {} : { email }) };
 }
@@ -148,16 +173,27 @@ function readAnswer(answer: Record<string, unknown>): CommandsAnswer {
  *   answer is an error or the output is past the size read. Never rejects.
  */
 export async function readClaudeCodeCommands(exec: Exec, target: CommandsTarget): Promise<CommandsAnswer> {
-  const args = ["-c", ASK_SCRIPT, "claude-commands", target.folder, configRootOf(target.transcript), ...agentProgram(target.foreground)];
+  const args = [
+    "-c",
+    ASK_SCRIPT,
+    "claude-commands",
+    target.folder,
+    configRootOf(target.transcript),
+    ...agentProgram(target.foreground),
+  ];
   let result;
   try {
     result = await exec("sh", args, { on: target.on, timeout: ASK_TIMEOUT_MS });
   } catch (error) {
     return { kind: "unknown", reason: `Claude Code could not be asked: ${reasonOf(error)}` };
   }
-  if (result.stdout.length > MAX_OUTPUT_CHARS) return { kind: "unknown", reason: "Claude Code's output is larger than this reader takes" };
+  if (result.stdout.length > MAX_OUTPUT_CHARS)
+    return { kind: "unknown", reason: "Claude Code's output is larger than this reader takes" };
   const answer = answerTo(result.stdout);
   if (answer !== undefined) return readAnswer(answer);
   const said = result.stderr.trim().slice(0, MAX_REASON_CHARS);
-  return { kind: "unknown", reason: `Claude Code exited with ${result.code} and no answer${said === "" ? "" : `: ${said}`}` };
+  return {
+    kind: "unknown",
+    reason: `Claude Code exited with ${result.code} and no answer${said === "" ? "" : `: ${said}`}`,
+  };
 }

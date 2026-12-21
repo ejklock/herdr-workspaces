@@ -7,7 +7,13 @@ function workspaceMoveItems(tg, store) {
   const current = store.assign[tg.id];
   return [
     ["Default", "workspaces.assign", { space: tg.id }, !store.workspaces.some((w) => w.id === current)],
-    ...store.workspaces.map((w) => [w.name, "workspaces.assign", { space: tg.id, workspace: w.id }, current === w.id, w]),
+    ...store.workspaces.map((w) => [
+      w.name,
+      "workspaces.assign",
+      { space: tg.id, workspace: w.id },
+      current === w.id,
+      w,
+    ]),
   ];
 }
 
@@ -15,7 +21,12 @@ function workspaceMoveItems(tg, store) {
 function groupMoveItems(tg, store, activeId) {
   const current = spaceGroup(store, activeId, tg.id);
   return [
-    ...workspaceGroups(store, activeId).map((g) => [g.name, "workspaces.group", { space: tg.id, group: g.id }, current === g.id]),
+    ...workspaceGroups(store, activeId).map((g) => [
+      g.name,
+      "workspaces.group",
+      { space: tg.id, group: g.id },
+      current === g.id,
+    ]),
     ["No group", "workspaces.group", { space: tg.id }, current === undefined],
     ["New group…", "workspaces.group-new", { space: tg.id }, false],
   ];
@@ -65,7 +76,12 @@ function spaceItems(tg, git, movable) {
     ["Rename", "space.rename", { id: tg.id }],
     ...(movable ? [["Move to workspace…", "workspaces.move", { space: tg.id }]] : []),
     ["Move to group…", "workspaces.group-move", { space: tg.groupSpace ?? tg.id }],
-    ...(git ? [["New worktree", "worktree", { space: tg.id, action: "new" }], ["Open worktree", "worktree", { space: tg.id, action: "open" }]] : []),
+    ...(git
+      ? [
+          ["New worktree", "worktree", { space: tg.id, action: "new" }],
+          ["Open worktree", "worktree", { space: tg.id, action: "open" }],
+        ]
+      : []),
     ...(git === "linked" ? [["Remove worktree", "worktree", { space: tg.id, action: "remove" }]] : []),
     ["Close", "space.close", { id: tg.id }],
   ];
@@ -92,8 +108,24 @@ function newSpaceMenuItems(store, activeId) {
   ];
 }
 
-const COMMAND_ICONS = { "workspaces.group": "layers", "workspaces.group-move": "layers", "workspaces.group-new": "plus", "workspaces.group-rename": "square-pen", "workspaces.group-delete": "x", worktree: "git-branch", "workspaces.move": "layers", "app.help": "terminal", "app.theme": "settings", "pane.split": "panel-right", "pane.zoom": "square" };
-const SUFFIX_ICONS = [[".close", "x"], [".rename", "square-pen"], [".new", "plus"]];
+const COMMAND_ICONS = {
+  "workspaces.group": "layers",
+  "workspaces.group-move": "layers",
+  "workspaces.group-new": "plus",
+  "workspaces.group-rename": "square-pen",
+  "workspaces.group-delete": "x",
+  worktree: "git-branch",
+  "workspaces.move": "layers",
+  "app.help": "terminal",
+  "app.theme": "settings",
+  "pane.split": "panel-right",
+  "pane.zoom": "square",
+};
+const SUFFIX_ICONS = [
+  [".close", "x"],
+  [".rename", "square-pen"],
+  [".new", "plus"],
+];
 
 /** The icon file of a menu item's command. */
 export function menuIcon(command) {
@@ -120,7 +152,14 @@ export function menuItems(p, git, store, activeId, terms, spaces = []) {
     case "spaces-new":
       return newSpaceMenuItems(store, activeId);
     case "space":
-      return spaceItems(tg, git, canMoveSpace(store, spaces.find((s) => s.id === tg.id)));
+      return spaceItems(
+        tg,
+        git,
+        canMoveSpace(
+          store,
+          spaces.find((s) => s.id === tg.id),
+        ),
+      );
     default:
       return globalItems(store, activeId);
   }

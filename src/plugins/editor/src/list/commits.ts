@@ -5,7 +5,8 @@ export type BranchCommit = { sha: string; short: string; subject: string; author
 export const COMMITS_PAGE = 50;
 
 /** The dim line under a group whose count (the branch's ahead or behind) is above the commits listed, naming how many are not shown; nothing when every commit is listed. */
-export const moreNotShown = (count: number, shown: number): string | undefined => (count > shown ? `${count - shown} more not shown` : undefined);
+export const moreNotShown = (count: number, shown: number): string | undefined =>
+  count > shown ? `${count - shown} more not shown` : undefined;
 
 const FIELD = "\x1f";
 const FORMAT = ["%H", "%h", "%s", "%an", "%ct"].join("%x1f");
@@ -22,10 +23,18 @@ export const historyArgs = (pages: number): string[] => log("-n", String(COMMITS
 
 /** The commits of a `log -z` output in git's order; a record with fewer than five fields is skipped, and a subject keeps every character it holds. */
 export function parseCommits(text: string): BranchCommit[] {
-  return text.split("\0").flatMap(record => {
+  return text.split("\0").flatMap((record) => {
     const fields = record.split(FIELD);
     const [sha, short, author, time] = [fields[0], fields[1], fields.at(-2), fields.at(-1)];
-    if (fields.length < 5 || sha === undefined || short === undefined || author === undefined || time === undefined || !/^\d+$/.test(time)) return [];
+    if (
+      fields.length < 5 ||
+      sha === undefined ||
+      short === undefined ||
+      author === undefined ||
+      time === undefined ||
+      !/^\d+$/.test(time)
+    )
+      return [];
     return [{ sha, short, subject: fields.slice(2, -2).join(FIELD), author, time: Number(time) }];
   });
 }

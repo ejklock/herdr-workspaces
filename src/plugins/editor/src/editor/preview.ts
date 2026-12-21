@@ -94,12 +94,21 @@ export function splitMermaid(body: string): Segment[] {
     const start = index;
     const fence = openingFence(lines[index] ?? "");
     index += 1;
-    if (fence === undefined) { text += lines[start]; continue; }
+    if (fence === undefined) {
+      text += lines[start];
+      continue;
+    }
     const end = closingIndex(lines, index, fence);
     const next = Math.min(end + 1, lines.length);
     if (end < lines.length && fence.info.toLowerCase() === "mermaid") {
       flush();
-      segments.push({ kind: "mermaid", source: lines.slice(index, end).map(l => l.replace(/\r?\n$/, "") + "\n").join("") });
+      segments.push({
+        kind: "mermaid",
+        source: lines
+          .slice(index, end)
+          .map((l) => l.replace(/\r?\n$/, "") + "\n")
+          .join(""),
+      });
     } else {
       // A fence never closed runs to the end of the text, so its lines are text, as Markdown treats them.
       text += lines.slice(start, next).join("");

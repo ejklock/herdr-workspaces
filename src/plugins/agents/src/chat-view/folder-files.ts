@@ -49,7 +49,8 @@ function utf8Length(text: string): number {
 }
 
 /** Whether the output is as long as the script was told to read; a UTF-16 unit takes at most three bytes, so a short text cannot be. */
-const reachedReadLimit = (output: string): boolean => output.length * 3 >= READ_BYTES && utf8Length(output) >= READ_BYTES;
+const reachedReadLimit = (output: string): boolean =>
+  output.length * 3 >= READ_BYTES && utf8Length(output) >= READ_BYTES;
 
 /**
  * Lists the files in an agent's working folder.
@@ -63,16 +64,28 @@ const reachedReadLimit = (output: string): boolean => output.length * 3 >= READ_
 export async function listFolderFiles(exec: Exec, target: { on: string | null; folder: string }): Promise<FilesAnswer> {
   let result;
   try {
-    result = await exec("sh", ["-c", LIST_SCRIPT, "list-folder-files", target.folder, String(READ_BYTES)], { on: target.on, timeout: LIST_TIMEOUT_MS });
+    result = await exec("sh", ["-c", LIST_SCRIPT, "list-folder-files", target.folder, String(READ_BYTES)], {
+      on: target.on,
+      timeout: LIST_TIMEOUT_MS,
+    });
   } catch (error) {
     return { kind: "unknown", reason: `listing ${target.folder} failed: ${reasonOf(error)}` };
   }
   if (result.code !== 0) {
     const said = result.stderr.trim().slice(0, MAX_REASON_CHARS);
-    return { kind: "unknown", reason: `listing ${target.folder} exited with ${result.code}${said === "" ? "" : `: ${said}`}` };
+    return {
+      kind: "unknown",
+      reason: `listing ${target.folder} exited with ${result.code}${said === "" ? "" : `: ${said}`}`,
+    };
   }
   const paths = result.stdout.split("\0");
   const endedInTheMiddle = (paths.pop() ?? "") !== "";
-  const kept = paths.slice(0, MAX_PATHS).map(path => (path.startsWith(FIND_PREFIX) ? path.slice(FIND_PREFIX.length) : path));
-  return { kind: "files", paths: kept, cut: endedInTheMiddle || paths.length > MAX_PATHS || reachedReadLimit(result.stdout) };
+  const kept = paths
+    .slice(0, MAX_PATHS)
+    .map((path) => (path.startsWith(FIND_PREFIX) ? path.slice(FIND_PREFIX.length) : path));
+  return {
+    kind: "files",
+    paths: kept,
+    cut: endedInTheMiddle || paths.length > MAX_PATHS || reachedReadLimit(result.stdout),
+  };
 }

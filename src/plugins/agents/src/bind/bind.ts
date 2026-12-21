@@ -1,7 +1,14 @@
 // Binds a Herdr terminal running Claude Code to its session and transcript, asking the reader helper on the terminal's
 // own machine, which answers only when the process's own session file and its start time agree.
 import { isClaudeCode, type Foreground } from "../adapters/claude-code/recognize.ts";
-import { isWindowsAbsolutePath, type HelperRun, type HelperRunner, type HelperRunners, type HelperTarget, type MachineSystem } from "../helper/runner.ts";
+import {
+  isWindowsAbsolutePath,
+  type HelperRun,
+  type HelperRunner,
+  type HelperRunners,
+  type HelperTarget,
+  type MachineSystem,
+} from "../helper/runner.ts";
 
 /** A Herdr terminal to bind: where its helper runs, what runs in its foreground and how many turns it has finished. */
 export type BindableTerminal = HelperTarget & { foreground: Foreground; turn: number };
@@ -98,10 +105,14 @@ const isTranscriptOf = (sessionId: string, path: string, system: MachineSystem |
 function answerOf(stdout: string, system: MachineSystem | undefined): Answer {
   const lines = (stdout.endsWith("\n") ? stdout.slice(0, -1) : stdout).split("\n");
   if (lines.length === 1 && lines[0] === CANT_TELL_ANSWER) {
-    return { binding: cantTell("the helper could not tell which session the terminal is in"), keptForMs: CANT_TELL_KEPT_MS };
+    return {
+      binding: cantTell("the helper could not tell which session the terminal is in"),
+      keptForMs: CANT_TELL_KEPT_MS,
+    };
   }
   const [first] = lines;
-  if (lines.length === 1 && first?.startsWith(NO_TRANSCRIPT_YET_PREFIX) === true) return noTranscriptYetOf(first.slice(NO_TRANSCRIPT_YET_PREFIX.length));
+  if (lines.length === 1 && first?.startsWith(NO_TRANSCRIPT_YET_PREFIX) === true)
+    return noTranscriptYetOf(first.slice(NO_TRANSCRIPT_YET_PREFIX.length));
   return boundOf(lines, system);
 }
 
@@ -115,7 +126,13 @@ function answerOf(stdout: string, system: MachineSystem | undefined): Answer {
  */
 function boundOf(lines: string[], system: MachineSystem | undefined): Answer {
   const [sessionId, transcript] = lines;
-  if (lines.length !== 2 || sessionId === undefined || transcript === undefined || !SESSION_ID.test(sessionId) || !isTranscriptOf(sessionId, transcript, system)) {
+  if (
+    lines.length !== 2 ||
+    sessionId === undefined ||
+    transcript === undefined ||
+    !SESSION_ID.test(sessionId) ||
+    !isTranscriptOf(sessionId, transcript, system)
+  ) {
     return temporary("the helper's answer was not a session id and the path of its transcript");
   }
   return { binding: { kind: "bound", agent: "claude-code", sessionId, transcript }, keptForMs: SESSION_KEPT_MS };
@@ -130,7 +147,8 @@ function boundOf(lines: string[], system: MachineSystem | undefined): Answer {
  *   answer was malformed.
  */
 function noTranscriptYetOf(sessionId: string): Answer {
-  if (!SESSION_ID.test(sessionId)) return temporary("the helper's answer was not a session id and the path of its transcript");
+  if (!SESSION_ID.test(sessionId))
+    return temporary("the helper's answer was not a session id and the path of its transcript");
   return { binding: { kind: "cant-tell", reason: "the conversation has no transcript yet", sessionId }, keptForMs: 0 };
 }
 
@@ -180,7 +198,8 @@ export class TerminalBinder {
    */
   async bindTerminal(terminal: BindableTerminal): Promise<Binding> {
     const { foreground } = terminal;
-    if (!isClaudeCode(foreground) || foreground === null) return cantTell("the terminal's foreground program is not Claude Code");
+    if (!isClaudeCode(foreground) || foreground === null)
+      return cantTell("the terminal's foreground program is not Claude Code");
     const pid = foreground.pid;
     // Only a pid that Linux could not have given waits for the machine's system, so an ordinary pid is asked for at once.
     const refused = !isWholePid(pid) || (pid >= PID_LIMIT && (await this.runnerOf(terminal).system?.()) !== "windows");
@@ -200,8 +219,13 @@ export class TerminalBinder {
   }
 
   private askAndKeep(terminal: BindableTerminal, pid: number): Promise<Binding> {
-    const entry: Remembered = { pid, turn: terminal.turn, binding: Promise.resolve(cantTell("not asked")), retryAt: undefined };
-    entry.binding = this.ask(terminal, pid).then(answer => {
+    const entry: Remembered = {
+      pid,
+      turn: terminal.turn,
+      binding: Promise.resolve(cantTell("not asked")),
+      retryAt: undefined,
+    };
+    entry.binding = this.ask(terminal, pid).then((answer) => {
       entry.retryAt = this.now() + answer.keptForMs;
       return answer.binding;
     });

@@ -12,8 +12,8 @@ const triggerIn = (marked: string): Trigger | undefined => {
   return triggerAt(marked.slice(0, caret) + marked.slice(caret + 1), caret);
 };
 
-const named = (...names: string[]): AgentCommand[] => names.map(name => ({ name }));
-const namesOf = (commands: readonly AgentCommand[]): string[] => commands.map(command => command.name);
+const named = (...names: string[]): AgentCommand[] => names.map((name) => ({ name }));
+const namesOf = (commands: readonly AgentCommand[]): string[] => commands.map((command) => command.name);
 
 describe("what the draft is completing at the caret", () => {
   it("completes a command after a slash at the start of the draft", () => {
@@ -139,7 +139,10 @@ describe("ranking files", () => {
   });
 
   it("matches a folder's name as a path substring", () => {
-    assert.deepEqual(rankFiles(["util/index.ts", "src/util.ts", "other/file.ts"], "util"), ["src/util.ts", "util/index.ts"]);
+    assert.deepEqual(rankFiles(["util/index.ts", "src/util.ts", "other/file.ts"], "util"), [
+      "src/util.ts",
+      "util/index.ts",
+    ]);
     assert.deepEqual(rankFiles(["src/main.ts", "lib/other.ts"], "src/m"), ["src/main.ts"]);
   });
 
@@ -148,7 +151,12 @@ describe("ranking files", () => {
   });
 
   it("breaks a tie by the shorter path, then by the path", () => {
-    assert.deepEqual(rankFiles(["a/b/main.ts", "z/main.ts", "main.ts", "a/main.ts"], "main"), ["main.ts", "a/main.ts", "z/main.ts", "a/b/main.ts"]);
+    assert.deepEqual(rankFiles(["a/b/main.ts", "z/main.ts", "main.ts", "a/main.ts"], "main"), [
+      "main.ts",
+      "a/main.ts",
+      "z/main.ts",
+      "a/b/main.ts",
+    ]);
   });
 
   it("leaves out a file the query does not match", () => {

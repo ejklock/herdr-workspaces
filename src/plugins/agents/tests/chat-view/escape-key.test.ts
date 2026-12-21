@@ -1,6 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { ESC_SAME_PRESS_MS, escapeAction, escInterrupts, sameEscPress, type EscapeNow } from "../../src/chat-view/escape-key.ts";
+import {
+  ESC_SAME_PRESS_MS,
+  escapeAction,
+  escInterrupts,
+  sameEscPress,
+  type EscapeNow,
+} from "../../src/chat-view/escape-key.ts";
 
 // Esc in the chat does the first thing that applies: close the completion menu, clear the sub-agent highlight, leave a
 // sub-agent's view, and only then interrupt the working agent as the card's Stop button does.
@@ -26,7 +32,8 @@ describe("what Esc does in the chat", () => {
   });
 
   it("never interrupts an agent that is idle, done, waiting for the person or reports no status", () => {
-    for (const status of ["idle", "done", "blocked", undefined] as const) assert.equal(escapeAction({ ...main, status }), "none");
+    for (const status of ["idle", "done", "blocked", undefined] as const)
+      assert.equal(escapeAction({ ...main, status }), "none");
   });
 
   it("does nothing in a pane that shows a sub-agent alone, which has no main agent to go back to", () => {

@@ -41,7 +41,12 @@ function listedPair(line: string): [string, string] | undefined {
   }
   if (typeof value !== "object" || value === null) return undefined;
   const { agentId, toolUseId } = value as Record<string, unknown>;
-  return typeof agentId === "string" && typeof toolUseId === "string" && PLAIN_ID.test(agentId) && PLAIN_ID.test(toolUseId) ? [toolUseId, agentId] : undefined;
+  return typeof agentId === "string" &&
+    typeof toolUseId === "string" &&
+    PLAIN_ID.test(agentId) &&
+    PLAIN_ID.test(toolUseId)
+    ? [toolUseId, agentId]
+    : undefined;
 }
 
 /**
@@ -52,16 +57,24 @@ function listedPair(line: string): [string, string] | undefined {
  * @param {string} transcript - The session's transcript.
  * @returns {Promise<SubAgentIds>} The agent id of each sub-agent by its call id; or why none could be listed. Never rejects.
  */
-export async function listSubAgentIds(runners: HelperRunners, target: HelperTarget, transcript: string): Promise<SubAgentIds> {
+export async function listSubAgentIds(
+  runners: HelperRunners,
+  target: HelperTarget,
+  transcript: string,
+): Promise<SubAgentIds> {
   const root = projectsRootOf(transcript);
-  if (root === undefined || !isSessionTranscript(transcript)) return { kind: "failed", message: `the path is not a session's transcript: ${transcript}` };
+  if (root === undefined || !isSessionTranscript(transcript))
+    return { kind: "failed", message: `the path is not a session's transcript: ${transcript}` };
   const run = await runners.runnerFor(target).run(["subagents", root, transcript], { timeout: LIST_TIMEOUT_MS });
   if (run.kind !== "ran") return { kind: "failed", message: run.message };
   if (run.code !== 0) {
     const complaint = run.stderr.trim().split("\n")[0] ?? "";
-    return { kind: "failed", message: `the reader helper stopped with status ${run.code}${complaint === "" ? "" : `: ${complaint}`}` };
+    return {
+      kind: "failed",
+      message: `the reader helper stopped with status ${run.code}${complaint === "" ? "" : `: ${complaint}`}`,
+    };
   }
-  const pairs = run.stdout.split("\n").flatMap(line => {
+  const pairs = run.stdout.split("\n").flatMap((line) => {
     const pair = listedPair(line);
     return pair === undefined ? [] : [pair];
   });

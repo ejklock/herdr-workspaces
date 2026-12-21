@@ -21,7 +21,7 @@ function fakeRunners(answer: (args: string[]) => HelperRun): { runners: HelperRu
   const runs: Run[] = [];
   const runners: HelperRunners = {
     runnerFor: (target): HelperRunner => ({
-      run: async args => {
+      run: async (args) => {
         runs.push({ target, args });
         return answer(args);
       },
@@ -37,18 +37,32 @@ const noExec: Exec = () => Promise.reject(new Error("no program was expected to 
 
 describe("the adapter the chat view chooses", () => {
   it("reads Claude Code by the program key Herdr detects, and no other program", () => {
-    const choose = adapterChooser(fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners, clock, noExec);
+    const choose = adapterChooser(
+      fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners,
+      clock,
+      noExec,
+    );
     assert.notEqual(choose("claude"), undefined);
     for (const key of ["", "shell", "pi", "opencode", "program"]) assert.equal(choose(key), undefined, key);
   });
 
   it("is chosen for exactly the programs the pane headers offer the chat button on", () => {
-    const choose = adapterChooser(fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners, clock, noExec);
-    for (const key of ["claude", "", "shell", "pi", "opencode", "program", "agent", "nvim"]) assert.equal(hasChatAdapter(key), choose(key) !== undefined, key);
+    const choose = adapterChooser(
+      fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners,
+      clock,
+      noExec,
+    );
+    for (const key of ["claude", "", "shell", "pi", "opencode", "program", "agent", "nvim"])
+      assert.equal(hasChatAdapter(key), choose(key) !== undefined, key);
   });
 
   it("binds a Claude Code terminal through the helper of its machine", async () => {
-    const { runners, runs } = fakeRunners(() => ({ kind: "ran", code: 0, stdout: `${SESSION}\n${TRANSCRIPT}\n`, stderr: "" }));
+    const { runners, runs } = fakeRunners(() => ({
+      kind: "ran",
+      code: 0,
+      stdout: `${SESSION}\n${TRANSCRIPT}\n`,
+      stderr: "",
+    }));
     const adapter = adapterChooser(runners, clock, noExec)("claude");
     const foreground = { pid: 4242, name: "claude", argv: ["claude"] };
     const binding = await adapter?.bind({ terminal: "box/t3", machine: "box", local: false, foreground, turn: 1 });
@@ -57,9 +71,20 @@ describe("the adapter the chat view chooses", () => {
   });
 
   it("keeps a terminal's binding until the session forgets the terminal", async () => {
-    const { runners, runs } = fakeRunners(() => ({ kind: "ran", code: 0, stdout: `${SESSION}\n${TRANSCRIPT}\n`, stderr: "" }));
+    const { runners, runs } = fakeRunners(() => ({
+      kind: "ran",
+      code: 0,
+      stdout: `${SESSION}\n${TRANSCRIPT}\n`,
+      stderr: "",
+    }));
     const adapter = adapterChooser(runners, clock, noExec)("claude");
-    const terminal = { terminal: "t3", machine: null, local: true, foreground: { pid: 4242, name: "claude", argv: ["claude"] }, turn: 1 };
+    const terminal = {
+      terminal: "t3",
+      machine: null,
+      local: true,
+      foreground: { pid: 4242, name: "claude", argv: ["claude"] },
+      turn: 1,
+    };
     await adapter?.bind(terminal);
     await adapter?.bind(terminal);
     assert.equal(runs.length, 1);
@@ -69,7 +94,12 @@ describe("the adapter the chat view chooses", () => {
   });
 
   it("follows the transcript through the helper of the terminal's machine", async () => {
-    const { runners, runs } = fakeRunners(() => ({ kind: "ran", code: 0, stdout: "F\t0\t0\t0\t0\t\t801:1a2b3c\n", stderr: "" }));
+    const { runners, runs } = fakeRunners(() => ({
+      kind: "ran",
+      code: 0,
+      stdout: "F\t0\t0\t0\t0\t\t801:1a2b3c\n",
+      stderr: "",
+    }));
     const adapter = adapterChooser(runners, clock, noExec)("claude");
     const follower = adapter?.follow({ terminal: "t3", machine: null, local: true }, TRANSCRIPT);
     const opened = await follower?.open();
@@ -80,18 +110,33 @@ describe("the adapter the chat view chooses", () => {
   });
 
   it("makes a conversation with no turns, for the first lines to be fed to", () => {
-    const adapter = adapterChooser(fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners, clock, noExec)("claude");
+    const adapter = adapterChooser(
+      fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners,
+      clock,
+      noExec,
+    )("claude");
     assert.deepEqual(adapter?.newConversation().turns(), []);
   });
 
   it("asks Claude Code for its commands through the exec of the agent's machine, in its folder and config root", async () => {
     const calls: { command: string; args: string[]; on: string | null | undefined }[] = [];
-    const stdout = JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: "commands", response: { commands: [{ name: "compact", description: "Free up context" }] } } });
+    const stdout = JSON.stringify({
+      type: "control_response",
+      response: {
+        subtype: "success",
+        request_id: "commands",
+        response: { commands: [{ name: "compact", description: "Free up context" }] },
+      },
+    });
     const exec: Exec = async (command, args = [], options) => {
       calls.push({ command, args, on: options?.on });
       return { code: 0, stdout: `${stdout}\n`, stderr: "" };
     };
-    const adapter = adapterChooser(fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners, clock, exec)("claude");
+    const adapter = adapterChooser(
+      fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners,
+      clock,
+      exec,
+    )("claude");
     const foreground = { pid: 4242, name: "claude", argv: ["claude"], cwd: "/work" };
     const answer = await adapter?.commands({ on: "box", folder: "/work", foreground, transcript: TRANSCRIPT });
     assert.deepEqual(answer, { kind: "commands", commands: [{ name: "compact", description: "Free up context" }] });
@@ -102,7 +147,11 @@ describe("the adapter the chat view chooses", () => {
 
   it("answers why the commands could not be read when Claude Code gives none", async () => {
     const exec: Exec = async () => ({ code: 1, stdout: "", stderr: "not signed in" });
-    const adapter = adapterChooser(fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners, clock, exec)("claude");
+    const adapter = adapterChooser(
+      fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners,
+      clock,
+      exec,
+    )("claude");
     const answer = await adapter?.commands({ on: null, folder: "/work", foreground: null });
     assert.deepEqual(answer, { kind: "unknown", reason: "Claude Code exited with 1 and no answer: not signed in" });
   });
@@ -114,7 +163,10 @@ describe("the prompt reading the chat view chooses", () => {
   it("reads Claude Code's prompt by the program key Herdr detects, and no other program's", () => {
     const read = promptReaderFor("claude");
     const drafted = read?.(readFileSync(join(SCREENS, "draft-one-line.txt"), "utf8"));
-    assert.deepEqual(drafted?.kind === "draft" ? { text: drafted.text, appendable: drafted.appendable } : drafted, { text: "hello", appendable: true });
+    assert.deepEqual(drafted?.kind === "draft" ? { text: drafted.text, appendable: drafted.appendable } : drafted, {
+      text: "hello",
+      appendable: true,
+    });
     assert.equal(read?.(readFileSync(join(SCREENS, "empty.txt"), "utf8"))?.kind, "empty");
     for (const key of ["", "shell", "pi", "opencode", "program"]) assert.equal(promptReaderFor(key), undefined, key);
   });
@@ -123,6 +175,7 @@ describe("the prompt reading the chat view chooses", () => {
 describe("the request reading the chat view chooses", () => {
   it("reads and answers Claude Code's questions, plans and permissions, and no other program's", () => {
     assert.deepEqual(requestAdapterFor("claude"), { read: readClaudeCodeRequest, keys: claudeCodeRequestKeys });
-    for (const key of ["", "shell", "pi", "opencode", "__proto__", "toString"]) assert.equal(requestAdapterFor(key), undefined, key);
+    for (const key of ["", "shell", "pi", "opencode", "__proto__", "toString"])
+      assert.equal(requestAdapterFor(key), undefined, key);
   });
 });

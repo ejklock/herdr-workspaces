@@ -33,10 +33,16 @@ const machineOf = (address: string): string | null => {
  */
 export function shownTerminalOf({ terminal, terminals, local }: ShownInput): ShownTerminal | undefined {
   if (terminal === undefined) return undefined;
-  const row = terminals.find(candidate => candidate.address === terminal);
+  const row = terminals.find((candidate) => candidate.address === terminal);
   if (row === undefined) return undefined;
   const on = machineOf(terminal);
   if (on !== null && local === undefined) return undefined;
   const machine = machineToReach(on, local ?? new Set());
-  return { terminal, machine, local: machine === null, programKey: programOf(row)?.key ?? "", turn: typeof row.turn === "number" ? row.turn : 0 };
+  return {
+    terminal,
+    machine,
+    local: machine === null,
+    programKey: programOf(row)?.key ?? "",
+    turn: typeof row.turn === "number" ? row.turn : 0,
+  };
 }

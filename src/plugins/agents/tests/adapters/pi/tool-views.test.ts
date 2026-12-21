@@ -30,16 +30,40 @@ const at = "2026-12-19T02:00:00.000Z";
 type Call = { name: string; input: unknown };
 type Outcome = { content?: unknown; isError?: boolean; details?: unknown };
 
-const calls = (turns: readonly Turn[]) => turns.flatMap(turn => turn.items.flatMap(item => (item.kind === "tool-call" ? [item] : [])));
+const calls = (turns: readonly Turn[]) =>
+  turns.flatMap((turn) => turn.items.flatMap((item) => (item.kind === "tool-call" ? [item] : [])));
 
 /** The view the adapter gives one call, with its result line when `outcome` is given. */
 function viewOf(call: Call, outcome?: Outcome): ToolView | undefined {
   const records: object[] = [
-    { type: "message", id: "u1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: "go" }] } },
-    { type: "message", id: "a1", parentId: "u1", timestamp: at, message: { role: "assistant", content: [{ type: "toolCall", id: "c1", name: call.name, arguments: call.input }], stopReason: "toolUse" } },
+    {
+      type: "message",
+      id: "u1",
+      parentId: null,
+      timestamp: at,
+      message: { role: "user", content: [{ type: "text", text: "go" }] },
+    },
+    {
+      type: "message",
+      id: "a1",
+      parentId: "u1",
+      timestamp: at,
+      message: {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "c1", name: call.name, arguments: call.input }],
+        stopReason: "toolUse",
+      },
+    },
   ];
   if (outcome !== undefined) {
-    const message = { role: "toolResult", toolCallId: "c1", toolName: call.name, content: outcome.content ?? [{ type: "text", text: "ok" }], isError: outcome.isError ?? false, ...(outcome.details === undefined ? {} : { details: outcome.details }) };
+    const message = {
+      role: "toolResult",
+      toolCallId: "c1",
+      toolName: call.name,
+      content: outcome.content ?? [{ type: "text", text: "ok" }],
+      isError: outcome.isError ?? false,
+      ...(outcome.details === undefined ? {} : { details: outcome.details }),
+    };
     records.push({ type: "message", id: "r1", parentId: "a1", timestamp: at, message });
   }
   const source = new PiConversation();
@@ -59,7 +83,7 @@ function fixtureView(name: string, tool: string, nth = 0): ToolView | undefined 
     start = end;
   }
   source.reset(lines);
-  return calls(source.turns()).filter(item => item.name === tool)[nth]?.view;
+  return calls(source.turns()).filter((item) => item.name === tool)[nth]?.view;
 }
 
 const text = (value: string): TextPart => ({ kind: "text", text: value });
@@ -73,11 +97,21 @@ const OTHER: ToolView = { kind: "other" };
 
 describe("a bash call", () => {
   it("is its command and the lines it printed, with no exit status when Pi gives none", () => {
-    assert.deepEqual(fixtureView("bash-resumed.jsonl", "bash", 0), { kind: "command", command: text("echo fake-tool-ok"), output: [text("fake-tool-ok")], exitCode: null } satisfies ToolView);
+    assert.deepEqual(fixtureView("bash-resumed.jsonl", "bash", 0), {
+      kind: "command",
+      command: text("echo fake-tool-ok"),
+      output: [text("fake-tool-ok")],
+      exitCode: null,
+    } satisfies ToolView);
   });
 
   it("is the command, the lines it printed and the exit code Pi appended when it failed", () => {
-    assert.deepEqual(fixtureView("bash-resumed.jsonl", "bash", 1), { kind: "command", command: text("echo partial-output; exit 3"), output: [text("partial-output")], exitCode: 3 } satisfies ToolView);
+    assert.deepEqual(fixtureView("bash-resumed.jsonl", "bash", 1), {
+      kind: "command",
+      command: text("echo partial-output; exit 3"),
+      output: [text("partial-output")],
+      exitCode: 3,
+    } satisfies ToolView);
   });
 
   it("is the command of the edit turn with the numbered file and the listing it printed", () => {
@@ -85,38 +119,80 @@ describe("a bash call", () => {
     assert.equal(view?.kind, "command");
     if (view?.kind === "command") {
       assert.deepEqual(view.command, text("cat -n /work/notes.txt && ls -la /work"));
-      assert.deepEqual(view.output.slice(0, 5), [text("     1\t# Notes"), text("     2\tcount = [4]"), text('     3\tname = "alpha"'), text("     4\tdone = false"), text("total 4")]);
+      assert.deepEqual(view.output.slice(0, 5), [
+        text("     1\t# Notes"),
+        text("     2\tcount = [4]"),
+        text('     3\tname = "alpha"'),
+        text("     4\tdone = false"),
+        text("total 4"),
+      ]);
       assert.equal(view.exitCode, null);
     }
   });
 
   it("while it runs is its command with no output and no exit code", () => {
-    assert.deepEqual(viewOf({ name: "bash", input: { command: "sleep 600" } }), { kind: "command", command: text("sleep 600"), output: [], exitCode: null } satisfies ToolView);
-  });
-
-  it("keeps an empty line in the middle of the output and drops the line break that ends it", () => {
-    assert.deepEqual(viewOf({ name: "bash", input: { command: "x" } }, { content: body("one\n\ntwo\n") }), { kind: "command", command: text("x"), output: [text("one"), text(""), text("two")], exitCode: null } satisfies ToolView);
-  });
-
-  it("takes the exit code of a failure that printed nothing", () => {
-    assert.deepEqual(viewOf({ name: "bash", input: { command: "false" } }, { content: body("Command exited with code 1"), isError: true }), { kind: "command", command: text("false"), output: [], exitCode: 1 } satisfies ToolView);
-  });
-
-  it("takes the exit code of a failure whose output is Pi's note that there was none", () => {
-    assert.deepEqual(viewOf({ name: "bash", input: { command: "false" } }, { content: body("(no output)\n\nCommand exited with code 127"), isError: true }), { kind: "command", command: text("false"), output: [text("(no output)")], exitCode: 127 } satisfies ToolView);
-  });
-
-  it("has no exit code for a call that timed out or was aborted, and keeps Pi's note in the output", () => {
-    assert.deepEqual(viewOf({ name: "bash", input: { command: "sleep 9" } }, { content: body("partial\n\nCommand timed out after 5 seconds"), isError: true }), {
+    assert.deepEqual(viewOf({ name: "bash", input: { command: "sleep 600" } }), {
       kind: "command",
-      command: text("sleep 9"),
-      output: [text("partial"), text(""), text("Command timed out after 5 seconds")],
+      command: text("sleep 600"),
+      output: [],
       exitCode: null,
     } satisfies ToolView);
   });
 
+  it("keeps an empty line in the middle of the output and drops the line break that ends it", () => {
+    assert.deepEqual(viewOf({ name: "bash", input: { command: "x" } }, { content: body("one\n\ntwo\n") }), {
+      kind: "command",
+      command: text("x"),
+      output: [text("one"), text(""), text("two")],
+      exitCode: null,
+    } satisfies ToolView);
+  });
+
+  it("takes the exit code of a failure that printed nothing", () => {
+    assert.deepEqual(
+      viewOf(
+        { name: "bash", input: { command: "false" } },
+        { content: body("Command exited with code 1"), isError: true },
+      ),
+      { kind: "command", command: text("false"), output: [], exitCode: 1 } satisfies ToolView,
+    );
+  });
+
+  it("takes the exit code of a failure whose output is Pi's note that there was none", () => {
+    assert.deepEqual(
+      viewOf(
+        { name: "bash", input: { command: "false" } },
+        { content: body("(no output)\n\nCommand exited with code 127"), isError: true },
+      ),
+      { kind: "command", command: text("false"), output: [text("(no output)")], exitCode: 127 } satisfies ToolView,
+    );
+  });
+
+  it("has no exit code for a call that timed out or was aborted, and keeps Pi's note in the output", () => {
+    assert.deepEqual(
+      viewOf(
+        { name: "bash", input: { command: "sleep 9" } },
+        { content: body("partial\n\nCommand timed out after 5 seconds"), isError: true },
+      ),
+      {
+        kind: "command",
+        command: text("sleep 9"),
+        output: [text("partial"), text(""), text("Command timed out after 5 seconds")],
+        exitCode: null,
+      } satisfies ToolView,
+    );
+  });
+
   it("does not take a line that says an exit code for one when the call did not fail", () => {
-    assert.deepEqual(viewOf({ name: "bash", input: { command: "echo" } }, { content: body("Command exited with code 3") }), { kind: "command", command: text("echo"), output: [text("Command exited with code 3")], exitCode: null } satisfies ToolView);
+    assert.deepEqual(
+      viewOf({ name: "bash", input: { command: "echo" } }, { content: body("Command exited with code 3") }),
+      {
+        kind: "command",
+        command: text("echo"),
+        output: [text("Command exited with code 3")],
+        exitCode: null,
+      } satisfies ToolView,
+    );
   });
 
   it("does not take the words of a failure's output for the exit code when they are not its last line", () => {
@@ -127,18 +203,28 @@ describe("a bash call", () => {
   });
 
   it("carries a command and an output the helper left out as the parts they are", () => {
-    assert.deepEqual(viewOf({ name: "bash", input: { command: helperElided(70000) } }, { content: [{ type: "text", text: helperElided(80000) }] }), {
-      kind: "command",
-      command: elided(70000),
-      output: [elided(80000)],
-      exitCode: null,
-    } satisfies ToolView);
+    assert.deepEqual(
+      viewOf(
+        { name: "bash", input: { command: helperElided(70000) } },
+        { content: [{ type: "text", text: helperElided(80000) }] },
+      ),
+      {
+        kind: "command",
+        command: elided(70000),
+        output: [elided(80000)],
+        exitCode: null,
+      } satisfies ToolView,
+    );
   });
 });
 
 describe("a read call", () => {
   it("is the path it read; Pi counts no lines", () => {
-    assert.deepEqual(fixtureView("edit.jsonl", "read"), { kind: "read", path: "/work/notes.txt", detail: null } satisfies ToolView);
+    assert.deepEqual(fixtureView("edit.jsonl", "read"), {
+      kind: "read",
+      path: "/work/notes.txt",
+      detail: null,
+    } satisfies ToolView);
   });
 });
 
@@ -148,7 +234,13 @@ describe("a write call", () => {
       kind: "edit",
       path: "/work/notes.txt",
       change: "create",
-      hunks: [{ oldStart: null, newStart: 1, lines: [added("# Notes"), added("count = [3]"), added('name = "alpha"'), added("done = false")] }],
+      hunks: [
+        {
+          oldStart: null,
+          newStart: 1,
+          lines: [added("# Notes"), added("count = [3]"), added('name = "alpha"'), added("done = false")],
+        },
+      ],
       added: 4,
       removed: 0,
       omitted: 0,
@@ -167,8 +259,24 @@ describe("a write call", () => {
   });
 
   it("shows a file with no line break at its end by all its lines, and an empty file by none", () => {
-    assert.deepEqual(viewOf({ name: "write", input: { path: "/a", content: "one\ntwo" } }), { kind: "edit", path: "/a", change: "create", hunks: [{ oldStart: null, newStart: 1, lines: [added("one"), added("two")] }], added: 2, removed: 0, omitted: 0 } satisfies ToolView);
-    assert.deepEqual(viewOf({ name: "write", input: { path: "/a", content: "" } }), { kind: "edit", path: "/a", change: "create", hunks: [], added: 0, removed: 0, omitted: 0 } satisfies ToolView);
+    assert.deepEqual(viewOf({ name: "write", input: { path: "/a", content: "one\ntwo" } }), {
+      kind: "edit",
+      path: "/a",
+      change: "create",
+      hunks: [{ oldStart: null, newStart: 1, lines: [added("one"), added("two")] }],
+      added: 2,
+      removed: 0,
+      omitted: 0,
+    } satisfies ToolView);
+    assert.deepEqual(viewOf({ name: "write", input: { path: "/a", content: "" } }), {
+      kind: "edit",
+      path: "/a",
+      change: "create",
+      hunks: [],
+      added: 0,
+      removed: 0,
+      omitted: 0,
+    } satisfies ToolView);
   });
 
   it("shows content the helper left out as one added line that stands for it", () => {
@@ -192,7 +300,13 @@ describe("an edit call", () => {
     kind: "edit",
     path: "/work/app.ts",
     change: "update",
-    hunks: [{ oldStart: null, newStart: null, lines: [removed("count = [3]"), removed("name"), added("count = [4]"), added("name")] }],
+    hunks: [
+      {
+        oldStart: null,
+        newStart: null,
+        lines: [removed("count = [3]"), removed("name"), added("count = [4]"), added("name")],
+      },
+    ],
     added: 2,
     removed: 2,
     omitted: 0,
@@ -203,7 +317,19 @@ describe("an edit call", () => {
       kind: "edit",
       path: "/work/notes.txt",
       change: "update",
-      hunks: [{ oldStart: 1, newStart: 1, lines: [context("# Notes"), removed("count = [3]"), added("count = [4]"), context('name = "alpha"'), context("done = false")] }],
+      hunks: [
+        {
+          oldStart: 1,
+          newStart: 1,
+          lines: [
+            context("# Notes"),
+            removed("count = [3]"),
+            added("count = [4]"),
+            context('name = "alpha"'),
+            context("done = false"),
+          ],
+        },
+      ],
       added: 1,
       removed: 1,
       omitted: 0,
@@ -211,22 +337,57 @@ describe("an edit call", () => {
   });
 
   it("splits Pi's diff where it leaves lines out, and numbers the second hunk in the file after the first change", () => {
-    assert.deepEqual(viewOf({ name: "edit", input: { path: "/a.ts", edits: [] } }, { details: { diff: TWO_HUNKS, firstChangedLine: 2 } }), {
-      kind: "edit",
-      path: "/a.ts",
-      change: "update",
-      hunks: [
-        { oldStart: 1, newStart: 1, lines: [context("L1"), removed("L2"), added("X2a"), added("X2b"), context("L3"), context("L4"), context("L5"), context("L6")] },
-        { oldStart: 14, newStart: 15, lines: [context("L14"), context("L15"), context("L16"), context("L17"), removed("L18"), added("Y18"), context("L19"), context("L20")] },
-      ],
-      added: 3,
-      removed: 2,
-      omitted: 0,
-    } satisfies ToolView);
+    assert.deepEqual(
+      viewOf(
+        { name: "edit", input: { path: "/a.ts", edits: [] } },
+        { details: { diff: TWO_HUNKS, firstChangedLine: 2 } },
+      ),
+      {
+        kind: "edit",
+        path: "/a.ts",
+        change: "update",
+        hunks: [
+          {
+            oldStart: 1,
+            newStart: 1,
+            lines: [
+              context("L1"),
+              removed("L2"),
+              added("X2a"),
+              added("X2b"),
+              context("L3"),
+              context("L4"),
+              context("L5"),
+              context("L6"),
+            ],
+          },
+          {
+            oldStart: 14,
+            newStart: 15,
+            lines: [
+              context("L14"),
+              context("L15"),
+              context("L16"),
+              context("L17"),
+              removed("L18"),
+              added("Y18"),
+              context("L19"),
+              context("L20"),
+            ],
+          },
+        ],
+        added: 3,
+        removed: 2,
+        omitted: 0,
+      } satisfies ToolView,
+    );
   });
 
   it("numbers a hunk that starts with an added line by the new file, and gives its old number beside it", () => {
-    const view = viewOf({ name: "edit", input }, { details: { diff: "+1 first\n 1 a\n    ...\n 9 z\n+10 last\n 10 end" } });
+    const view = viewOf(
+      { name: "edit", input },
+      { details: { diff: "+1 first\n 1 a\n    ...\n 9 z\n+10 last\n 10 end" } },
+    );
     assert.equal(view?.kind === "edit" ? view.hunks[0]?.oldStart : undefined, 1);
     assert.equal(view?.kind === "edit" ? view.hunks[0]?.newStart : undefined, 1);
     assert.equal(view?.kind === "edit" ? view.hunks[1]?.oldStart : undefined, 9);
@@ -238,7 +399,16 @@ describe("an edit call", () => {
   });
 
   it("is each replacement of a call that makes several as a hunk of its own", () => {
-    const view = viewOf({ name: "edit", input: { path: "/a", edits: [{ oldText: "a", newText: "b" }, { oldText: "c", newText: "d\ne" }] } });
+    const view = viewOf({
+      name: "edit",
+      input: {
+        path: "/a",
+        edits: [
+          { oldText: "a", newText: "b" },
+          { oldText: "c", newText: "d\ne" },
+        ],
+      },
+    });
     assert.deepEqual(view, {
       kind: "edit",
       path: "/a",
@@ -254,12 +424,24 @@ describe("an edit call", () => {
   });
 
   it("reads the old and new text a call carries beside no list of edits", () => {
-    assert.deepEqual(viewOf({ name: "edit", input: { path: "/work/app.ts", oldText: "count = [3]\nname", newText: "count = [4]\nname" } }), fromInput);
+    assert.deepEqual(
+      viewOf({
+        name: "edit",
+        input: { path: "/work/app.ts", oldText: "count = [3]\nname", newText: "count = [4]\nname" },
+      }),
+      fromInput,
+    );
   });
 
   it("carries old and new text the helper left out as the parts they are", () => {
-    const view = viewOf({ name: "edit", input: { path: "/a", edits: [{ oldText: helperElided(70000), newText: "x" }] } });
-    assert.deepEqual(view?.kind === "edit" ? view.hunks[0]?.lines : undefined, [{ op: "remove", text: elided(70000) }, added("x")]);
+    const view = viewOf({
+      name: "edit",
+      input: { path: "/a", edits: [{ oldText: helperElided(70000), newText: "x" }] },
+    });
+    assert.deepEqual(view?.kind === "edit" ? view.hunks[0]?.lines : undefined, [
+      { op: "remove", text: elided(70000) },
+      added("x"),
+    ]);
   });
 
   const unreadable: [string, unknown][] = [
@@ -279,7 +461,10 @@ describe("an edit call", () => {
   }
 
   it("is the diff alone when the input's edits are unreadable but the diff is whole", () => {
-    const view = viewOf({ name: "edit", input: { path: "/a", edits: "not a list" } }, { details: { diff: "-1 a\n+1 b" } });
+    const view = viewOf(
+      { name: "edit", input: { path: "/a", edits: "not a list" } },
+      { details: { diff: "-1 a\n+1 b" } },
+    );
     assert.deepEqual(view?.kind === "edit" ? [view.added, view.removed] : undefined, [1, 1]);
   });
 
@@ -290,7 +475,16 @@ describe("an edit call", () => {
     ["edits that are not a list", { path: "/a", edits: "a to b" }],
     ["an edit with no new text", { path: "/a", edits: [{ oldText: "a" }] }],
     ["an edit that is not an object", { path: "/a", edits: [7] }],
-    ["one good edit and one bad", { path: "/a", edits: [{ oldText: "a", newText: "b" }, { oldText: 1, newText: 2 }] }],
+    [
+      "one good edit and one bad",
+      {
+        path: "/a",
+        edits: [
+          { oldText: "a", newText: "b" },
+          { oldText: 1, newText: 2 },
+        ],
+      },
+    ],
   ];
   for (const [shape, bad] of broken) {
     it(`is other when its input has ${shape}, and no diff came`, () => {
@@ -301,7 +495,10 @@ describe("an edit call", () => {
 
 describe("a search call", () => {
   it("is the pattern it searched for; Pi reports no count", () => {
-    assert.deepEqual(viewOf({ name: "grep", input: { pattern: "TODO", path: "src" } }, { content: body("src/a.ts:3: TODO") }), { kind: "search", pattern: "TODO", detail: null } satisfies ToolView);
+    assert.deepEqual(
+      viewOf({ name: "grep", input: { pattern: "TODO", path: "src" } }, { content: body("src/a.ts:3: TODO") }),
+      { kind: "search", pattern: "TODO", detail: null } satisfies ToolView,
+    );
   });
 });
 
@@ -325,7 +522,10 @@ describe("a tool the adapter has no view for, and a call that lacks what its vie
     for (const [shape, input] of inputs) {
       it(`is other for ${tool} with ${shape}, never a throw`, () => {
         assert.deepEqual(viewOf({ name: tool, input }), OTHER);
-        assert.deepEqual(viewOf({ name: tool, input }, { content: body("x"), isError: true, details: { diff: "+1 a" } }), OTHER);
+        assert.deepEqual(
+          viewOf({ name: tool, input }, { content: body("x"), isError: true, details: { diff: "+1 a" } }),
+          OTHER,
+        );
       });
     }
   }

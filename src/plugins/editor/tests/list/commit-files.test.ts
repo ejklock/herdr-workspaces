@@ -4,10 +4,20 @@ import { execFile, execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { commitHeading, commitInfoArgs, diffTreeArgs, isCommitId, parseCommitFiles, parseCommitInfo, readCommitFiles } from "../../src/list/commit-files.ts";
+import {
+  commitHeading,
+  commitInfoArgs,
+  diffTreeArgs,
+  isCommitId,
+  parseCommitFiles,
+  parseCommitInfo,
+  readCommitFiles,
+} from "../../src/list/commit-files.ts";
 import type { Exec } from "../../src/kernel/exec.ts";
 
-const A = "a".repeat(40), B = "b".repeat(40), C = "c".repeat(40);
+const A = "a".repeat(40),
+  B = "b".repeat(40),
+  C = "c".repeat(40);
 
 describe("the commit id check", () => {
   it("accepts 7 and 64 hex characters in either case", () => {
@@ -17,7 +27,20 @@ describe("the commit id check", () => {
   });
 
   it("refuses 6 characters, 65 characters, a non-hex character, a leading dash, an empty text and a non-string", () => {
-    for (const value of ["abcdef", "a".repeat(65), "abcdefg", "-abcdef0", "--output=x", "", " abcdef0", "abcdef0\n", undefined, 7, null]) assert.equal(isCommitId(value), false, String(value));
+    for (const value of [
+      "abcdef",
+      "a".repeat(65),
+      "abcdefg",
+      "-abcdef0",
+      "--output=x",
+      "",
+      " abcdef0",
+      "abcdef0\n",
+      undefined,
+      7,
+      null,
+    ])
+      assert.equal(isCommitId(value), false, String(value));
   });
 });
 
@@ -36,7 +59,16 @@ describe("the commit info and diff-tree arguments", () => {
   });
 
   it("compares the root commit with nothing through --root", () => {
-    assert.deepEqual(diffTreeArgs(A, undefined), ["diff-tree", "-r", "-z", "--name-status", "-M", "--no-commit-id", "--root", A]);
+    assert.deepEqual(diffTreeArgs(A, undefined), [
+      "diff-tree",
+      "-r",
+      "-z",
+      "--name-status",
+      "-M",
+      "--no-commit-id",
+      "--root",
+      A,
+    ]);
   });
 });
 
@@ -59,20 +91,32 @@ describe("parsing the changed files", () => {
   it("reads added, modified and deleted files with a path that holds spaces", () => {
     const out = "A\0new file.txt\0M\0src/a.ts\0D\0gone.txt\0T\0link\0";
     assert.deepEqual(parseCommitFiles(out), {
-      files: [{ status: "A", path: "new file.txt" }, { status: "M", path: "src/a.ts" }, { status: "D", path: "gone.txt" }, { status: "T", path: "link" }],
+      files: [
+        { status: "A", path: "new file.txt" },
+        { status: "M", path: "src/a.ts" },
+        { status: "D", path: "gone.txt" },
+        { status: "T", path: "link" },
+      ],
       total: 4,
     });
   });
 
   it("reads a rename with its old path and a copy the same way", () => {
     assert.deepEqual(parseCommitFiles("R100\0old.txt\0new.txt\0C75\0a\0b\0M\0z\0"), {
-      files: [{ status: "R", path: "new.txt", oldPath: "old.txt" }, { status: "C", path: "b", oldPath: "a" }, { status: "M", path: "z" }],
+      files: [
+        { status: "R", path: "new.txt", oldPath: "old.txt" },
+        { status: "C", path: "b", oldPath: "a" },
+        { status: "M", path: "z" },
+      ],
       total: 3,
     });
   });
 
   it("keeps quotes and tabs in a path as they are", () => {
-    assert.deepEqual(parseCommitFiles('M\0say "hi".txt\0A\0tab\there\0').files.map(f => f.path), ['say "hi".txt', "tab\there"]);
+    assert.deepEqual(
+      parseCommitFiles('M\0say "hi".txt\0A\0tab\there\0').files.map((f) => f.path),
+      ['say "hi".txt', "tab\there"],
+    );
   });
 
   it("reads no files from empty output and drops a truncated last record", () => {
@@ -104,7 +148,10 @@ describe("the heading of a commit's files", () => {
   });
 
   it("says a merge is compared with its first parent", () => {
-    assert.deepEqual(commitHeading({ id: A, subject: "Merge x", merge: true }), { title: "Commit aaaaaaa · Merge x", note: "Merge: compared with its first parent" });
+    assert.deepEqual(commitHeading({ id: A, subject: "Merge x", merge: true }), {
+      title: "Commit aaaaaaa · Merge x",
+      note: "Merge: compared with its first parent",
+    });
   });
 });
 
@@ -131,42 +178,106 @@ describe("reading a commit's files through exec", () => {
   });
 
   it("reads the info then the files in the root on the target's machine and compares with the first parent", async () => {
-    const { exec, calls } = fake([{ code: 0, stdout: `${A}\n${B} ${C}\nMerge x\n` }, { code: 0, stdout: "M\0a.ts\0" }]);
+    const { exec, calls } = fake([
+      { code: 0, stdout: `${A}\n${B} ${C}\nMerge x\n` },
+      { code: 0, stdout: "M\0a.ts\0" },
+    ]);
     const read = await readCommitFiles(exec, "/w", "box", A.slice(0, 10));
-    assert.deepEqual(read, { kind: "files", commit: A, subject: "Merge x", parent: B, merge: true, files: [{ status: "M", path: "a.ts" }], total: 1 });
-    assert.deepEqual(calls.map(c => c.options), [{ cwd: "/w", on: "box" }, { cwd: "/w", on: "box" }]);
-    assert.deepEqual(calls.map(c => [c.command, ...c.args.slice(0, 1)]), [["git", "log"], ["git", "diff-tree"]]);
+    assert.deepEqual(read, {
+      kind: "files",
+      commit: A,
+      subject: "Merge x",
+      parent: B,
+      merge: true,
+      files: [{ status: "M", path: "a.ts" }],
+      total: 1,
+    });
+    assert.deepEqual(
+      calls.map((c) => c.options),
+      [
+        { cwd: "/w", on: "box" },
+        { cwd: "/w", on: "box" },
+      ],
+    );
+    assert.deepEqual(
+      calls.map((c) => [c.command, ...c.args.slice(0, 1)]),
+      [
+        ["git", "log"],
+        ["git", "diff-tree"],
+      ],
+    );
     assert.deepEqual(calls[1]?.args, diffTreeArgs(A, B));
   });
 
   it("compares a root commit with nothing", async () => {
-    const { exec, calls } = fake([{ code: 0, stdout: `${A}\n\nroot\n` }, { code: 0, stdout: "A\0f\0" }]);
+    const { exec, calls } = fake([
+      { code: 0, stdout: `${A}\n\nroot\n` },
+      { code: 0, stdout: "A\0f\0" },
+    ]);
     const read = await readCommitFiles(exec, "/w", null, A);
     assert.equal(read.kind === "files" ? read.parent : "failed", undefined);
     assert.deepEqual(calls[1]?.args, diffTreeArgs(A, undefined));
   });
 
   it("reports git's message when a command fails and the reason when exec itself fails", async () => {
-    assert.deepEqual(await readCommitFiles(fake([{ code: 128, stdout: "", stderr: "fatal: bad object\n" }]).exec, "/w", null, A), { kind: "failed", reason: "fatal: bad object" });
-    assert.deepEqual(await readCommitFiles(fake([{ code: 0, stdout: `${A}\n${B}\nx\n` }, { code: 1, stdout: "", stderr: "" }]).exec, "/w", null, A), { kind: "failed", reason: "git diff-tree failed" });
-    assert.deepEqual(await readCommitFiles(fake([]).exec, "/w", null, A), { kind: "failed", reason: "Error: spawn failed" });
+    assert.deepEqual(
+      await readCommitFiles(fake([{ code: 128, stdout: "", stderr: "fatal: bad object\n" }]).exec, "/w", null, A),
+      { kind: "failed", reason: "fatal: bad object" },
+    );
+    assert.deepEqual(
+      await readCommitFiles(
+        fake([
+          { code: 0, stdout: `${A}\n${B}\nx\n` },
+          { code: 1, stdout: "", stderr: "" },
+        ]).exec,
+        "/w",
+        null,
+        A,
+      ),
+      { kind: "failed", reason: "git diff-tree failed" },
+    );
+    assert.deepEqual(await readCommitFiles(fake([]).exec, "/w", null, A), {
+      kind: "failed",
+      reason: "Error: spawn failed",
+    });
   });
 
   it("reports output that is not a commit", async () => {
-    assert.deepEqual(await readCommitFiles(fake([{ code: 0, stdout: "nonsense\n" }]).exec, "/w", null, A), { kind: "failed", reason: "Unexpected output from git log" });
+    assert.deepEqual(await readCommitFiles(fake([{ code: 0, stdout: "nonsense\n" }]).exec, "/w", null, A), {
+      kind: "failed",
+      reason: "Unexpected output from git log",
+    });
   });
 });
 
 describe("reading the files of commits in a real repository", () => {
   let repo = "";
-  const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
-  const git = (...args: string[]): string => execFileSync("git", ["-C", repo, ...args], { env, encoding: "utf8" }).trim();
-  const put = (path: string, text: string | Buffer): void => { mkdirSync(dirname(join(repo, path)), { recursive: true }); writeFileSync(join(repo, path), text); };
-  const exec: Exec = (command, args = [], options = {}) => new Promise(resolve => {
-    execFile(command, args, { cwd: options.cwd ?? repo, env, encoding: "utf8", maxBuffer: 1 << 26 }, (error, stdout, stderr) => {
-      resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, stdout, stderr });
+  const env = {
+    ...process.env,
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_AUTHOR_NAME: "t",
+    GIT_AUTHOR_EMAIL: "t@t",
+    GIT_COMMITTER_NAME: "t",
+    GIT_COMMITTER_EMAIL: "t@t",
+  };
+  const git = (...args: string[]): string =>
+    execFileSync("git", ["-C", repo, ...args], { env, encoding: "utf8" }).trim();
+  const put = (path: string, text: string | Buffer): void => {
+    mkdirSync(dirname(join(repo, path)), { recursive: true });
+    writeFileSync(join(repo, path), text);
+  };
+  const exec: Exec = (command, args = [], options = {}) =>
+    new Promise((resolve) => {
+      execFile(
+        command,
+        args,
+        { cwd: options.cwd ?? repo, env, encoding: "utf8", maxBuffer: 1 << 26 },
+        (error, stdout, stderr) => {
+          resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, stdout, stderr });
+        },
+      );
     });
-  });
   const ids: Record<string, string> = {};
 
   before(() => {
@@ -174,20 +285,25 @@ describe("reading the files of commits in a real repository", () => {
     execFileSync("git", ["init", "-q", "-b", "main", repo], { env });
     put("keep.txt", "keep\n");
     put("old name.txt", "one\ntwo\nthree\nfour\nfive\nsix\n");
-    git("add", "."); git("commit", "-q", "-m", "root");
+    git("add", ".");
+    git("commit", "-q", "-m", "root");
     ids["root"] = git("rev-parse", "HEAD");
     put("src/a.ts", "export {};\n");
     put("blob.bin", Buffer.from([0, 1, 2, 3, 0, 255]));
     put("keep.txt", "keep\nmore\n");
-    git("add", "."); git("commit", "-q", "-m", "feat: ordinary");
+    git("add", ".");
+    git("commit", "-q", "-m", "feat: ordinary");
     ids["ordinary"] = git("rev-parse", "HEAD");
     git("checkout", "-q", "-b", "side");
-    git("mv", "old name.txt", "new name.txt"); put("new name.txt", "one\ntwo\nthree\nfour\nfive\nsix!\n");
+    git("mv", "old name.txt", "new name.txt");
+    put("new name.txt", "one\ntwo\nthree\nfour\nfive\nsix!\n");
     put("side.txt", "side\n");
-    git("add", "."); git("commit", "-q", "-m", "side change");
+    git("add", ".");
+    git("commit", "-q", "-m", "side change");
     git("checkout", "-q", "main");
     put("main.txt", "main\n");
-    git("add", "."); git("commit", "-q", "-m", "main change");
+    git("add", ".");
+    git("commit", "-q", "-m", "main change");
     git("merge", "-q", "--no-ff", "side", "-m", "Merge side");
     ids["merge"] = git("rev-parse", "HEAD");
   });
@@ -199,7 +315,10 @@ describe("reading the files of commits in a real repository", () => {
     if (read.kind !== "files") return;
     assert.equal(read.parent, undefined);
     assert.equal(read.merge, false);
-    assert.deepEqual(read.files, [{ status: "A", path: "keep.txt" }, { status: "A", path: "old name.txt" }]);
+    assert.deepEqual(read.files, [
+      { status: "A", path: "keep.txt" },
+      { status: "A", path: "old name.txt" },
+    ]);
   });
 
   it("lists an ordinary commit's added, modified and binary files against its parent", async () => {
@@ -209,7 +328,11 @@ describe("reading the files of commits in a real repository", () => {
     assert.equal(read.commit, ids["ordinary"]);
     assert.equal(read.subject, "feat: ordinary");
     assert.equal(read.parent, ids["root"]);
-    assert.deepEqual(read.files, [{ status: "A", path: "blob.bin" }, { status: "M", path: "keep.txt" }, { status: "A", path: "src/a.ts" }]);
+    assert.deepEqual(read.files, [
+      { status: "A", path: "blob.bin" },
+      { status: "M", path: "keep.txt" },
+      { status: "A", path: "src/a.ts" },
+    ]);
   });
 
   it("lists a merge's files against its first parent, with a rename and a path that holds a space", async () => {
@@ -218,6 +341,9 @@ describe("reading the files of commits in a real repository", () => {
     if (read.kind !== "files") return;
     assert.equal(read.merge, true);
     assert.equal(read.parent, git("rev-parse", `${ids["merge"]}^1`));
-    assert.deepEqual(read.files, [{ status: "R", path: "new name.txt", oldPath: "old name.txt" }, { status: "A", path: "side.txt" }]);
+    assert.deepEqual(read.files, [
+      { status: "R", path: "new name.txt", oldPath: "old name.txt" },
+      { status: "A", path: "side.txt" },
+    ]);
   });
 });

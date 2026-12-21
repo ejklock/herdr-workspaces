@@ -54,7 +54,11 @@ function createFakeFs(initial: Record<string, string | null> = {}): FakeFs {
 }
 
 /** Builds a `FileToReplace` from real line text and substring occurrences. */
-function fileMatches(relativePath: string, text: string, needles: { line: number; col: number; match: string }[]): FileToReplace {
+function fileMatches(
+  relativePath: string,
+  text: string,
+  needles: { line: number; col: number; match: string }[],
+): FileToReplace {
   const lines = text.split("\n");
   const byLine = new Map<number, { line: number; col: number; match: string }[]>();
   for (const needle of needles) {
@@ -62,37 +66,42 @@ function fileMatches(relativePath: string, text: string, needles: { line: number
     group.push(needle);
     byLine.set(needle.line, group);
   }
-  const json = [...byLine.entries()].map(([line, items]) => {
-    const lineText = lines[line] ?? "";
-    const submatches = items.map(item => {
-      const start = encoder.encode(lineText.slice(0, item.col)).length;
-      const end = encoder.encode(lineText.slice(0, item.col + item.match.length)).length;
-      return { start, end, match: { text: item.match } };
-    });
-    return JSON.stringify({
-      type: "match",
-      data: {
-        path: { text: `./${relativePath}` },
-        lines: { text: `${lineText}\n` },
-        line_number: line + 1,
-        absolute_offset: 0,
-        submatches,
-      },
-    });
-  }).join("\n") + "\n";
+  const json =
+    [...byLine.entries()]
+      .map(([line, items]) => {
+        const lineText = lines[line] ?? "";
+        const submatches = items.map((item) => {
+          const start = encoder.encode(lineText.slice(0, item.col)).length;
+          const end = encoder.encode(lineText.slice(0, item.col + item.match.length)).length;
+          return { start, end, match: { text: item.match } };
+        });
+        return JSON.stringify({
+          type: "match",
+          data: {
+            path: { text: `./${relativePath}` },
+            lines: { text: `${lineText}\n` },
+            line_number: line + 1,
+            absolute_offset: 0,
+            submatches,
+          },
+        });
+      })
+      .join("\n") + "\n";
   const parsed = parseRgOutput(json, ROOT, 1000, PREVIEW);
   return {
     fullPath: `${ROOT}/${relativePath}`,
     path: relativePath,
-    ranges: parsed.matches.flatMap(m => m.ranges),
+    ranges: parsed.matches.flatMap((m) => m.ranges),
   };
 }
 
 /** A batch port that answers each path from `answers`, a path it does not list with itself. */
-const batchOf = (answers: ReadonlyMap<string, string>, calls: (readonly string[])[] = []) => async (paths: readonly string[]) => {
-  calls.push(paths);
-  return new Map(paths.map(p => [p, answers.get(p) ?? p]));
-};
+const batchOf =
+  (answers: ReadonlyMap<string, string>, calls: (readonly string[])[] = []) =>
+  async (paths: readonly string[]) => {
+    calls.push(paths);
+    return new Map(paths.map((p) => [p, answers.get(p) ?? p]));
+  };
 
 const regexQuery = (pattern: string, extra: Partial<SearchQuery> = {}): SearchQuery => ({
   pattern,
@@ -312,7 +321,10 @@ describe("replacing matches across files", () => {
     if (summary.kind !== "done") return;
     assert.equal(summary.occurrences, 1);
     assert.equal(summary.files, 1);
-    assert.deepEqual(summary.failed.map(f => f.path), ["changed.ts", "missing.ts", "err.ts", "bin.dat", "reject.ts"]);
+    assert.deepEqual(
+      summary.failed.map((f) => f.path),
+      ["changed.ts", "missing.ts", "err.ts", "bin.dat", "reject.ts"],
+    );
     assert.equal(fs.disk.get("/w/changed.ts"), "changed since search\n");
     assert.equal(fs.disk.get("/w/bin.dat"), "foo\0bar\n");
     assert.equal(fs.disk.get("/w/good.ts"), "bar\n");
@@ -395,9 +407,7 @@ describe("replacing matches across files", () => {
           { line: 0, col: 0, match: "alpha" },
           { line: 1, col: 0, match: "alpha" },
         ]),
-        fileMatches("two.ts", second.replace(/\r\n/g, "\n"), [
-          { line: 0, col: 0, match: "ALPHA" },
-        ]),
+        fileMatches("two.ts", second.replace(/\r\n/g, "\n"), [{ line: 0, col: 0, match: "ALPHA" }]),
         fileMatches("three.ts", third, [
           { line: 0, col: 5, match: "alpha" },
           { line: 1, col: 4, match: "alpha" },
@@ -414,7 +424,7 @@ describe("replacing matches across files", () => {
     assert.equal(fs.disk.get("/w/two.ts"), "BETA three\r\n");
     assert.equal(fs.disk.get("/w/three.ts"), "keep beta\nand beta again\n");
     assert.deepEqual(
-      fs.writes.map(w => [w.path, w.expected]),
+      fs.writes.map((w) => [w.path, w.expected]),
       [
         ["/w/one.ts", first],
         ["/w/two.ts", second],
@@ -461,7 +471,10 @@ describe("replacing matches across files", () => {
       failed: [],
     });
     assert.deepEqual(fs.reads, ["/dir/clean.ts"]);
-    assert.deepEqual(fs.writes.map(w => w.path), ["/dir/clean.ts"]);
+    assert.deepEqual(
+      fs.writes.map((w) => w.path),
+      ["/dir/clean.ts"],
+    );
     assert.equal(fs.disk.get("/dir/dirty.ts"), "foo dirty\n");
     assert.equal(fs.disk.get("/dir/sub/other.ts"), "foo other\n");
     assert.equal(fs.disk.get("/dir/clean.ts"), "bar clean\n");
@@ -515,7 +528,14 @@ describe("replacing matches across files", () => {
     const fs1 = createFakeFs({ "/dir/real.txt": "foo target\n" });
     const summary1 = await replaceFiles(
       { ...fs1.ports, resolvePaths: batchOf(links) },
-      { files: [linkMatch], query: literalQuery("foo"), replace: "bar", preserveCase: false, on: null, unsaved: new Set(["/dir/real.txt"]) },
+      {
+        files: [linkMatch],
+        query: literalQuery("foo"),
+        replace: "bar",
+        preserveCase: false,
+        on: null,
+        unsaved: new Set(["/dir/real.txt"]),
+      },
     );
     assert.deepEqual(summary1, { kind: "done", occurrences: 0, files: 0, skippedUnsaved: ["link.txt"], failed: [] });
     assert.deepEqual(fs1.reads, []);
@@ -525,7 +545,14 @@ describe("replacing matches across files", () => {
     const fs2 = createFakeFs({ "/dir/real.txt": "foo target\n" });
     const summary2 = await replaceFiles(
       { ...fs2.ports, resolvePaths: batchOf(links) },
-      { files: [realMatch], query: literalQuery("foo"), replace: "bar", preserveCase: false, on: null, unsaved: new Set(["/dir/link.txt"]) },
+      {
+        files: [realMatch],
+        query: literalQuery("foo"),
+        replace: "bar",
+        preserveCase: false,
+        on: null,
+        unsaved: new Set(["/dir/link.txt"]),
+      },
     );
     assert.deepEqual(summary2, { kind: "done", occurrences: 0, files: 0, skippedUnsaved: ["real.txt"], failed: [] });
     assert.deepEqual(fs2.reads, []);
@@ -537,7 +564,9 @@ describe("replacing matches across files", () => {
     const fs = createFakeFs({ "/w/good.ts": "foo\n", "/w/broken.ts": null });
     const ports = {
       ...fs.ports,
-      resolvePaths: async () => { throw new Error("ENOENT"); },
+      resolvePaths: async () => {
+        throw new Error("ENOENT");
+      },
     };
     const summary = await replaceFiles(ports, {
       files: [
@@ -570,7 +599,14 @@ describe("replacing matches across files", () => {
     const run = (fs: FakeFs, names: string[], unsaved: string[] = []) =>
       replaceFiles(
         { ...fs.ports, resolvePaths: batchOf(links) },
-        { files: names.map(rowOf), query: literalQuery("foo"), replace: "bar", preserveCase: false, on: null, unsaved: new Set(unsaved) },
+        {
+          files: names.map(rowOf),
+          query: literalQuery("foo"),
+          replace: "bar",
+          preserveCase: false,
+          on: null,
+          unsaved: new Set(unsaved),
+        },
       );
 
     it("writes the real file once when the target is listed before its symlink", async () => {
@@ -598,7 +634,13 @@ describe("replacing matches across files", () => {
     it("skips both rows and names them when the real file is unsaved", async () => {
       const fs = createFakeFs({ "/dir/real.txt": "foo target\n" });
       const summary = await run(fs, ["real.txt", "link.txt"], ["/dir/real.txt"]);
-      assert.deepEqual(summary, { kind: "done", occurrences: 0, files: 0, skippedUnsaved: ["real.txt", "link.txt"], failed: [] });
+      assert.deepEqual(summary, {
+        kind: "done",
+        occurrences: 0,
+        files: 0,
+        skippedUnsaved: ["real.txt", "link.txt"],
+        failed: [],
+      });
       assert.deepEqual(fs.writes, []);
       assert.match(replaceSummaryNote(summary), /real\.txt/);
     });
@@ -607,7 +649,13 @@ describe("replacing matches across files", () => {
       const fs = createFakeFs({ "/dir/real.txt": "foo target\n" });
       fs.failWrite.set("/dir/real.txt", new Error("disk full"));
       const summary = await run(fs, ["real.txt", "link.txt"]);
-      assert.deepEqual(summary, { kind: "done", occurrences: 0, files: 0, skippedUnsaved: [], failed: [{ path: "real.txt", reason: "disk full" }] });
+      assert.deepEqual(summary, {
+        kind: "done",
+        occurrences: 0,
+        files: 0,
+        skippedUnsaved: [],
+        failed: [{ path: "real.txt", reason: "disk full" }],
+      });
       assert.equal(fs.writes.length, 1);
     });
   });
@@ -622,7 +670,11 @@ describe("replacing matches across files", () => {
     const rowWith = (name: string, count: number): FileToReplace => ({
       fullPath: `/dir/${name}`,
       path: name,
-      ranges: fileMatches(name, "foo ".repeat(count) + "\n", Array.from({ length: count }, (_, i) => ({ line: 0, col: i * 4, match: "foo" }))).ranges,
+      ranges: fileMatches(
+        name,
+        "foo ".repeat(count) + "\n",
+        Array.from({ length: count }, (_, i) => ({ line: 0, col: i * 4, match: "foo" })),
+      ).ranges,
     });
 
     it("counts a symlink and its target once when the target is listed first", async () => {
@@ -652,20 +704,30 @@ describe("replacing matches across files", () => {
 
     it("counts a row under its raw path when the batch port leaves it out or answers nothing for it", async () => {
       const rows = [rowWith("real.txt", 1), rowWith("link.txt", 1), rowWith("other.txt", 1), rowWith("empty.txt", 1)];
-      const resolvePaths = async () => new Map([["/dir/link.txt", "/dir/real.txt"], ["/dir/other.txt", ""], ["/dir/real.txt", "/dir/real.txt"]]);
+      const resolvePaths = async () =>
+        new Map([
+          ["/dir/link.txt", "/dir/real.txt"],
+          ["/dir/other.txt", ""],
+          ["/dir/real.txt", "/dir/real.txt"],
+        ]);
       const counts = await replaceAllCounts({ resolvePaths }, rows);
       assert.deepEqual([counts.occurrences, counts.files], [3, 3]);
     });
 
     it("counts and writes by raw path when the batch port throws", async () => {
       const rows = [rowWith("real.txt", 1), rowWith("link.txt", 1)];
-      const resolvePaths = async () => { throw new Error("no shell"); };
+      const resolvePaths = async () => {
+        throw new Error("no shell");
+      };
       const counts = await replaceAllCounts({ resolvePaths }, rows);
       assert.deepEqual([counts.occurrences, counts.files], [2, 2]);
       const fs = createFakeFs({ "/dir/real.txt": "foo \n", "/dir/link.txt": "foo \n" });
-      const summary = await replaceFiles({ ...fs.ports, resolvePaths }, { files: rows, query: literalQuery("foo"), replace: "bar", preserveCase: false, on: null, unsaved: new Set() });
+      const summary = await replaceFiles(
+        { ...fs.ports, resolvePaths },
+        { files: rows, query: literalQuery("foo"), replace: "bar", preserveCase: false, on: null, unsaved: new Set() },
+      );
       assert.equal(summary.kind === "done" && summary.files, 2);
-      assert.deepEqual(fs.writes.map(w => w.path).sort(), ["/dir/link.txt", "/dir/real.txt"]);
+      assert.deepEqual(fs.writes.map((w) => w.path).sort(), ["/dir/link.txt", "/dir/real.txt"]);
     });
 
     it("resolves paths in one batch for a count over three rows, with the normalized paths", async () => {
@@ -682,19 +744,42 @@ describe("replacing matches across files", () => {
       assert.equal(counted.length, 1);
       const fs = createFakeFs({ "/dir/real.txt": "foo foo \n", "/dir/a.txt": "foo foo foo \n" });
       const calls: (readonly string[])[] = [];
-      const input = { files: rows, query: literalQuery("foo"), replace: "bar", preserveCase: false, on: null, unsaved: new Set<string>() };
-      const summary = await replaceFiles({ ...fs.ports, resolvePaths: batchOf(links, calls) }, { ...input, targets: counts.targets });
+      const input = {
+        files: rows,
+        query: literalQuery("foo"),
+        replace: "bar",
+        preserveCase: false,
+        on: null,
+        unsaved: new Set<string>(),
+      };
+      const summary = await replaceFiles(
+        { ...fs.ports, resolvePaths: batchOf(links, calls) },
+        { ...input, targets: counts.targets },
+      );
       assert.deepEqual(calls, []);
       assert.deepEqual(summary, { kind: "done", occurrences: 5, files: 2, skippedUnsaved: [], failed: [] });
-      assert.deepEqual(fs.writes.map(w => w.path), ["/dir/real.txt", "/dir/a.txt"]);
+      assert.deepEqual(
+        fs.writes.map((w) => w.path),
+        ["/dir/real.txt", "/dir/a.txt"],
+      );
       const again = createFakeFs({ "/dir/real.txt": "foo foo \n", "/dir/a.txt": "foo foo foo \n" });
       await replaceFiles({ ...again.ports, resolvePaths: batchOf(links, calls) }, input);
       assert.equal(calls.length, 1);
     });
 
     describe("a run reuses only the paths the count resolved", () => {
-      const input = (files: FileToReplace[], extra: Partial<Parameters<typeof replaceFiles>[1]> = {}): Parameters<typeof replaceFiles>[1] =>
-        ({ files, query: literalQuery("foo"), replace: "bar", preserveCase: false, on: null, unsaved: new Set<string>(), ...extra });
+      const input = (
+        files: FileToReplace[],
+        extra: Partial<Parameters<typeof replaceFiles>[1]> = {},
+      ): Parameters<typeof replaceFiles>[1] => ({
+        files,
+        query: literalQuery("foo"),
+        replace: "bar",
+        preserveCase: false,
+        on: null,
+        unsaved: new Set<string>(),
+        ...extra,
+      });
 
       it("reuses only the paths the count resolved: a count with no port hands the run nothing to trust", async () => {
         const rows = [rowWith("link.txt", 1)];
@@ -703,7 +788,12 @@ describe("replacing matches across files", () => {
         const fs = createFakeFs({ "/dir/real.txt": "foo \n", "/dir/link.txt": "foo \n" });
         const summary = await replaceFiles(
           { ...fs.ports, resolvePaths: resolver },
-          input(rows, { on: "m1", local: new Set(["m1"]), unsaved: new Set(["/dir/real.txt"]), targets: counts.targets }),
+          input(rows, {
+            on: "m1",
+            local: new Set(["m1"]),
+            unsaved: new Set(["/dir/real.txt"]),
+            targets: counts.targets,
+          }),
         );
         assert.deepEqual(summary, { kind: "done", occurrences: 0, files: 0, skippedUnsaved: ["link.txt"], failed: [] });
         assert.deepEqual(fs.writes, []);
@@ -711,7 +801,14 @@ describe("replacing matches across files", () => {
 
       it("reuses only the paths the count resolved: a count whose port throws hands the run nothing, and the run asks for every listed and unsaved path", async () => {
         const rows = [rowWith("a.txt", 1), rowWith("link.txt", 1)];
-        const counts = await replaceAllCounts({ resolvePaths: async () => { throw new Error("no shell"); } }, rows);
+        const counts = await replaceAllCounts(
+          {
+            resolvePaths: async () => {
+              throw new Error("no shell");
+            },
+          },
+          rows,
+        );
         assert.equal(counts.targets.size, 0);
         const fs = createFakeFs({ "/dir/a.txt": "foo \n", "/dir/real.txt": "foo \n" });
         const calls: (readonly string[])[] = [];
@@ -725,12 +822,24 @@ describe("replacing matches across files", () => {
 
       it("reuses only the paths the count resolved: a count that answers two of three paths leaves the third to the run", async () => {
         const rows = [rowWith("a.txt", 1), rowWith("link.txt", 1), rowWith("c.txt", 1)];
-        const partial = async (paths: readonly string[]) => new Map(paths.filter(p => p !== "/dir/c.txt").map(p => [p, p === "/dir/link.txt" ? "/dir//real.txt/" : p]));
+        const partial = async (paths: readonly string[]) =>
+          new Map(
+            paths.filter((p) => p !== "/dir/c.txt").map((p) => [p, p === "/dir/link.txt" ? "/dir//real.txt/" : p]),
+          );
         const counts = await replaceAllCounts({ resolvePaths: partial }, rows);
-        assert.deepEqual([...counts.targets], [["/dir/a.txt", "/dir/a.txt"], ["/dir/link.txt", "/dir/real.txt"]]);
+        assert.deepEqual(
+          [...counts.targets],
+          [
+            ["/dir/a.txt", "/dir/a.txt"],
+            ["/dir/link.txt", "/dir/real.txt"],
+          ],
+        );
         const fs = createFakeFs({ "/dir/a.txt": "foo \n", "/dir/real.txt": "foo \n", "/dir/c.txt": "foo \n" });
         const calls: (readonly string[])[] = [];
-        await replaceFiles({ ...fs.ports, resolvePaths: batchOf(links, calls) }, input(rows, { targets: counts.targets }));
+        await replaceFiles(
+          { ...fs.ports, resolvePaths: batchOf(links, calls) },
+          input(rows, { targets: counts.targets }),
+        );
         assert.deepEqual(calls, [["/dir/c.txt"]]);
       });
     });
@@ -740,9 +849,17 @@ describe("replacing matches across files", () => {
       const fs = createFakeFs({ "/dir/real.txt": "foo foo \n", "/dir/a.txt": "foo foo foo \n" });
       const ports = { ...fs.ports, resolvePaths: resolver };
       const counts = await replaceAllCounts(ports, rows);
-      const summary = await replaceFiles(ports, { files: rows, query: literalQuery("foo"), replace: "bar", preserveCase: false, on: null, unsaved: new Set() });
+      const summary = await replaceFiles(ports, {
+        files: rows,
+        query: literalQuery("foo"),
+        replace: "bar",
+        preserveCase: false,
+        on: null,
+        unsaved: new Set(),
+      });
       assert.equal(summary.kind, "done");
-      if (summary.kind === "done") assert.deepEqual([counts.occurrences, counts.files], [summary.occurrences, summary.files]);
+      if (summary.kind === "done")
+        assert.deepEqual([counts.occurrences, counts.files], [summary.occurrences, summary.files]);
     });
   });
 });

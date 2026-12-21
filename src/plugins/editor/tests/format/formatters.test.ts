@@ -10,11 +10,18 @@ type Host = Parameters<typeof resolveFormatter>[0];
 
 const host: Host = {
   exec(command, args = [], options) {
-    return new Promise(resolve => execFile(command, args, { cwd: options?.cwd }, (error, stdout, stderr) =>
-      resolve({ code: error ? (typeof error.code === "number" ? error.code : 1) : 0, stdout, stderr })));
+    return new Promise((resolve) =>
+      execFile(command, args, { cwd: options?.cwd }, (error, stdout, stderr) =>
+        resolve({ code: error ? (typeof error.code === "number" ? error.code : 1) : 0, stdout, stderr }),
+      ),
+    );
   },
   async writeTextFile(path, text, expected) {
-    if (expected === null) await access(path).then(() => Promise.reject(new Error("exists")), () => undefined);
+    if (expected === null)
+      await access(path).then(
+        () => Promise.reject(new Error("exists")),
+        () => undefined,
+      );
     await writeFile(path, text);
     return null;
   },
@@ -40,8 +47,10 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   process.env["PATH"] = savedPath;
-  if (savedTmp === undefined) delete process.env["TMPDIR"]; else process.env["TMPDIR"] = savedTmp;
-  if (savedHome === undefined) delete process.env["HOME"]; else process.env["HOME"] = savedHome;
+  if (savedTmp === undefined) delete process.env["TMPDIR"];
+  else process.env["TMPDIR"] = savedTmp;
+  if (savedHome === undefined) delete process.env["HOME"];
+  else process.env["HOME"] = savedHome;
   await rm(root, { recursive: true, force: true });
   await rm(scratch, { recursive: true, force: true });
   await rm(home, { recursive: true, force: true });
@@ -79,33 +88,41 @@ describe("formatter resolution", () => {
   });
 
   it("picks prettier declared by a .prettierrc with no package.json entry", async () => {
-    await tool("node_modules/.bin/prettier"); await file(".prettierrc", "{}");
+    await tool("node_modules/.bin/prettier");
+    await file(".prettierrc", "{}");
     assert.equal(await nameFor(await file("a.ts")), "prettier");
   });
 
   it("picks prettier declared by a prettier.config file", async () => {
-    await tool("node_modules/.bin/prettier"); await file("prettier.config.mjs", "export default {};");
+    await tool("node_modules/.bin/prettier");
+    await file("prettier.config.mjs", "export default {};");
     assert.equal(await nameFor(await file("a.ts")), "prettier");
   });
 
   it("picks prettier declared by a .prettierrc extension file", async () => {
-    await tool("node_modules/.bin/prettier"); await file(".prettierrc.json", "{}");
+    await tool("node_modules/.bin/prettier");
+    await file(".prettierrc.json", "{}");
     assert.equal(await nameFor(await file("a.ts")), "prettier");
   });
 
   it("picks prettier declared by a prettier key in package.json", async () => {
-    await tool("node_modules/.bin/prettier"); await file("package.json", '{ "name": "p", "prettier": { "semi": false } }\n');
+    await tool("node_modules/.bin/prettier");
+    await file("package.json", '{ "name": "p", "prettier": { "semi": false } }\n');
     assert.equal(await nameFor(await file("a.ts")), "prettier");
   });
 
   it("picks prettier declared in dependencies", async () => {
-    await tool("node_modules/.bin/prettier"); await file("package.json", '{ "dependencies": { "prettier": "3" } }\n');
+    await tool("node_modules/.bin/prettier");
+    await file("package.json", '{ "dependencies": { "prettier": "3" } }\n');
     assert.equal(await nameFor(await file("a.ts")), "prettier");
   });
 
   it("picks nothing for a prettier binary present only through hoisting", async () => {
     await tool("node_modules/.bin/prettier");
-    await file("package.json", '{ "devDependencies": { "eslint": "9" }, "scripts": { "prettier": "echo" }, "peerDependencies": { "prettier": "3" } }\n');
+    await file(
+      "package.json",
+      '{ "devDependencies": { "eslint": "9" }, "scripts": { "prettier": "echo" }, "peerDependencies": { "prettier": "3" } }\n',
+    );
     assert.equal(await nameFor(await file("a.ts")), undefined);
   });
 
@@ -115,17 +132,21 @@ describe("formatter resolution", () => {
   });
 
   it("picks biome when biome.json sits with a biome binary", async () => {
-    await tool("node_modules/.bin/biome"); await prettier(""); await file("biome.json", "{}");
+    await tool("node_modules/.bin/biome");
+    await prettier("");
+    await file("biome.json", "{}");
     assert.equal(await nameFor(await file("a.ts")), "biome");
   });
 
   it("picks biome when biome.jsonc sits with a biome binary", async () => {
-    await tool("node_modules/.bin/biome"); await file("biome.jsonc", "{}");
+    await tool("node_modules/.bin/biome");
+    await file("biome.jsonc", "{}");
     assert.equal(await nameFor(await file("a.ts")), "biome");
   });
 
   it("picks biome when the binary is in a package and biome.json is at the monorepo root", async () => {
-    await tool("packages/a/node_modules/.bin/biome"); await file("biome.json", "{}");
+    await tool("packages/a/node_modules/.bin/biome");
+    await file("biome.json", "{}");
     assert.equal(await nameFor(await file("packages/a/src/x.ts")), "biome");
   });
 
@@ -135,12 +156,14 @@ describe("formatter resolution", () => {
   });
 
   it("picks prettier when both binaries exist but there is no biome config", async () => {
-    await tool("node_modules/.bin/biome"); await prettier("");
+    await tool("node_modules/.bin/biome");
+    await prettier("");
     assert.equal(await nameFor(await file("a.ts")), "prettier");
   });
 
   it("picks the nested package's prettier over the repository's", async () => {
-    await prettier(""); await prettier("packages/a/");
+    await prettier("");
+    await prettier("packages/a/");
     const formatter = await resolveFormatter(host, await file("packages/a/src/x.ts"));
     assert.equal(formatter?.name, "prettier");
     assert.match(formatter?.root ?? "", /packages\/a$/);
@@ -148,11 +171,13 @@ describe("formatter resolution", () => {
 
   it("picks prettier for json, css, md and yaml files", async () => {
     await prettier("");
-    for (const name of ["a.json", "a.css", "a.md", "a.yaml"]) assert.equal(await nameFor(await file(name)), "prettier", name);
+    for (const name of ["a.json", "a.css", "a.md", "a.yaml"])
+      assert.equal(await nameFor(await file(name)), "prettier", name);
   });
 
   it("picks pint for a php file with vendor/bin/pint", async () => {
-    await tool("vendor/bin/pint"); await tool("vendor/bin/php-cs-fixer");
+    await tool("vendor/bin/pint");
+    await tool("vendor/bin/php-cs-fixer");
     assert.equal(await nameFor(await file("app/a.php")), "pint");
   });
 
@@ -162,7 +187,8 @@ describe("formatter resolution", () => {
   });
 
   it("picks rustfmt for a rs file with a Cargo.toml up the tree and rustfmt on PATH", async () => {
-    await tool("bin/rustfmt"); await file("Cargo.toml", "[package]\n");
+    await tool("bin/rustfmt");
+    await file("Cargo.toml", "[package]\n");
     assert.equal(await nameFor(await file("src/main.rs")), "rustfmt");
   });
 
@@ -182,7 +208,8 @@ describe("formatter resolution", () => {
   });
 
   it("picks nothing for txt and py files", async () => {
-    await prettier(""); await tool("vendor/bin/pint");
+    await prettier("");
+    await tool("vendor/bin/pint");
     assert.equal(await nameFor(await file("a.txt")), undefined);
     assert.equal(await nameFor(await file("a.py")), undefined);
   });
@@ -193,7 +220,8 @@ describe("formatter resolution", () => {
   });
 
   it("resolves a symlinked file from its target's directory", async () => {
-    await prettier("one/"); await file("two/real.ts");
+    await prettier("one/");
+    await file("two/real.ts");
     await mkdir(join(root, "one/src"), { recursive: true });
     await symlink(join(root, "two/real.ts"), join(root, "one/src/link.ts"));
     assert.equal(await nameFor(join(root, "one/src/link.ts")), undefined);
@@ -225,7 +253,8 @@ describe("formatter run", () => {
   });
 
   it("runs biome's format subcommand with --stdin-file-path", async () => {
-    await tool("node_modules/.bin/biome", `echo "$@"; ${upper}`); await file("biome.json", "{}");
+    await tool("node_modules/.bin/biome", `echo "$@"; ${upper}`);
+    await file("biome.json", "{}");
     const path = await file("a.ts");
     const formatter = await resolveFormatter(host, path);
     assert.ok(formatter);
@@ -234,7 +263,8 @@ describe("formatter run", () => {
   });
 
   it("runs rustfmt with stdout emission and the edition from Cargo.toml", async () => {
-    await tool("bin/rustfmt", `echo "$@"; ${upper}`); await file("Cargo.toml", '[package]\nedition = "2018"\n');
+    await tool("bin/rustfmt", `echo "$@"; ${upper}`);
+    await file("Cargo.toml", '[package]\nedition = "2018"\n');
     const formatter = await resolveFormatter(host, await file("src/main.rs"));
     assert.ok(formatter);
     assert.equal(await runFormatter(host, formatter, "fn\n"), "--emit stdout --edition 2018\nFN\n");
@@ -242,14 +272,20 @@ describe("formatter run", () => {
 
   it("runs rustfmt with the workspace root's edition for a member that inherits it", async () => {
     await tool("bin/rustfmt", `echo "$@"; ${upper}`);
-    await file("Cargo.toml", '[workspace]\nmembers = ["crates/m"]\n\n[workspace.package]\nversion = "0.1.0"\nedition = "2024"\n\n[workspace.dependencies]\nedition = "1999"\n');
+    await file(
+      "Cargo.toml",
+      '[workspace]\nmembers = ["crates/m"]\n\n[workspace.package]\nversion = "0.1.0"\nedition = "2024"\n\n[workspace.dependencies]\nedition = "1999"\n',
+    );
     await file("crates/m/Cargo.toml", '[package]\nname = "m"\nedition.workspace = true\n');
     assert.equal(await runRust(), "--emit stdout --edition 2024\nFN\n");
   });
 
   it("ignores a [package] edition in the workspace root when [workspace.package] sets another", async () => {
     await tool("bin/rustfmt", `echo "$@"; ${upper}`);
-    await file("Cargo.toml", '[package]\nname = "root"\nedition = "2018"\n\n[workspace]\nmembers = ["crates/m"]\n\n[workspace.package]\nedition = "2024"\n');
+    await file(
+      "Cargo.toml",
+      '[package]\nname = "root"\nedition = "2018"\n\n[workspace]\nmembers = ["crates/m"]\n\n[workspace.package]\nedition = "2024"\n',
+    );
     await file("crates/m/Cargo.toml", '[package]\nname = "m"\nedition.workspace = true\n');
     assert.equal(await runRust(), "--emit stdout --edition 2024\nFN\n");
   });
@@ -305,7 +341,13 @@ describe("formatter run", () => {
     await prettier("", "cat");
     const formatter = await resolveFormatter(host, await file("a.ts"));
     assert.ok(formatter);
-    const spy: Host = { ...host, exec: async (command, args, options) => { if (command === "sh" && options?.cwd) seen = await readdir(scratch); return host.exec(command, args, options); } };
+    const spy: Host = {
+      ...host,
+      exec: async (command, args, options) => {
+        if (command === "sh" && options?.cwd) seen = await readdir(scratch);
+        return host.exec(command, args, options);
+      },
+    };
     assert.equal(await runFormatter(spy, formatter, "x\n"), "x\n");
     assert.equal(seen.length, 1);
     assert.deepEqual(await readdir(scratch), []);
@@ -476,6 +518,11 @@ describe("package.json declaration", () => {
   });
 
   it("does not declare prettier, and does not throw, when reading the package.json is rejected", async () => {
-    assert.equal(await declared(declaring, async () => { throw new Error("denied"); }), false);
+    assert.equal(
+      await declared(declaring, async () => {
+        throw new Error("denied");
+      }),
+      false,
+    );
   });
 });

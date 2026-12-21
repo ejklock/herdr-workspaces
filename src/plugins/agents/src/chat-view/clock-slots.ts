@@ -65,7 +65,10 @@ export class ClockSlots<H extends ClockHandle> {
     let madeOne = false;
     for (const key of this.asked) {
       if (this.made.has(key)) continue;
-      this.made.set(key, make(key, () => this.reads.get(key)?.() ?? ""));
+      this.made.set(
+        key,
+        make(key, () => this.reads.get(key)?.() ?? ""),
+      );
       madeOne = true;
     }
     for (const [key, handle] of this.made) {
@@ -79,7 +82,7 @@ export class ClockSlots<H extends ClockHandle> {
 
   /** Releases every view, as the chat closes. */
   clear(): void {
-    this.made.forEach(handle => handle.release());
+    this.made.forEach((handle) => handle.release());
     this.made.clear();
     this.reads.clear();
     this.asked = new Set();

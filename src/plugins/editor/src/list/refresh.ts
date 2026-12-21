@@ -14,14 +14,25 @@ export function refsFingerprint(head: string, refs: string, objects: string, sta
 /** Whether the history logs must be read: always without a previous read, else when the folder or a log's pages differ or the refs moved. */
 export function readsLogs(previous: Known | undefined, now: Known | undefined): boolean {
   if (previous === undefined || now === undefined) return true;
-  return previous.fingerprint !== now.fingerprint || previous.context !== now.context || previous.graphPages !== now.graphPages || previous.commitPages !== now.commitPages;
+  return (
+    previous.fingerprint !== now.fingerprint ||
+    previous.context !== now.context ||
+    previous.graphPages !== now.graphPages ||
+    previous.commitPages !== now.commitPages
+  );
 }
 
 /** A `poke` that runs `run` once `ms` after the last poke, never synchronously, with the context `schedule`'s timer hands its handler. A timer a later poke outdated still fires and is ignored by its sequence number; `schedule` is the host's timer. */
-export function coalesce<Cx>(schedule: (ms: number, fire: (cx: Cx) => void) => void, run: (cx: Cx) => void, ms: number): () => void {
+export function coalesce<Cx>(
+  schedule: (ms: number, fire: (cx: Cx) => void) => void,
+  run: (cx: Cx) => void,
+  ms: number,
+): () => void {
   let latest = 0;
   return () => {
     const mine = ++latest;
-    schedule(ms, cx => { if (mine === latest) run(cx); });
+    schedule(ms, (cx) => {
+      if (mine === latest) run(cx);
+    });
   };
 }

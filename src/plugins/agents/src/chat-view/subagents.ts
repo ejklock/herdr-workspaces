@@ -76,9 +76,16 @@ type Followed = {
 /** What a sub-agent's turns say it did. */
 function liveOf(entry: Followed): SubAgentLive {
   const turns = entry.loaded ? entry.conversation.turns() : [];
-  const calls = turns.flatMap(turn => turn.items.filter((item): item is ToolCallItem => item.kind === "tool-call"));
-  const current = [...calls].reverse().find(call => call.result === null);
-  return { turns, loaded: entry.loaded, toolUses: calls.length, current, startedAt: turns[0]?.startedAt ?? null, source: entry.source };
+  const calls = turns.flatMap((turn) => turn.items.filter((item): item is ToolCallItem => item.kind === "tool-call"));
+  const current = [...calls].reverse().find((call) => call.result === null);
+  return {
+    turns,
+    loaded: entry.loaded,
+    toolUses: calls.length,
+    current,
+    startedAt: turns[0]?.startedAt ?? null,
+    source: entry.source,
+  };
 }
 
 /**
@@ -119,7 +126,7 @@ export class SubAgentWatch {
     this.agents = agents;
     this.listMisses = 0;
     for (const agent of agents) this.settle(agent);
-    if (agents.some(agent => agent.state === "running" && this.idOf(agent) === undefined)) this.list();
+    if (agents.some((agent) => agent.state === "running" && this.idOf(agent) === undefined)) this.list();
   }
 
   /**
@@ -175,7 +182,17 @@ export class SubAgentWatch {
     const follower = path === undefined ? undefined : this.deps.source.follow(this.deps.target, path);
     const known = this.followed.get(callId);
     const source = path === undefined ? undefined : { target: this.deps.target, transcript: path };
-    const entry: Followed = known?.agentId === agentId ? { ...known, follower } : { agentId, source, follower, conversation: this.deps.source.newConversation(), loaded: false, live: undefined };
+    const entry: Followed =
+      known?.agentId === agentId
+        ? { ...known, follower }
+        : {
+            agentId,
+            source,
+            follower,
+            conversation: this.deps.source.newConversation(),
+            loaded: false,
+            live: undefined,
+          };
     this.followed.set(callId, entry);
     if (follower !== undefined) void this.read(entry, follower);
   }
@@ -200,7 +217,12 @@ export class SubAgentWatch {
    * The follower's answer after `last`: the next wait's; after a failure, a pause first, then the next wait's, or a new
    * open while the transcript was never read.
    */
-  private async nextAnswer(entry: Followed, follower: TranscriptFollower, last: OpenAnswer | NextAnswer, current: () => boolean): Promise<OpenAnswer | NextAnswer> {
+  private async nextAnswer(
+    entry: Followed,
+    follower: TranscriptFollower,
+    last: OpenAnswer | NextAnswer,
+    current: () => boolean,
+  ): Promise<OpenAnswer | NextAnswer> {
     if (last.kind === "lines" || last.kind === "idle") return asked(() => follower.next());
     await this.deps.clock.sleep(RETRY_AFTER_MS);
     if (!current()) return last;
@@ -244,7 +266,7 @@ export class SubAgentWatch {
   private listed(answer: SubAgentIds): void {
     this.listFailures = answer.kind === "ids" ? 0 : this.listFailures + 1;
     if (answer.kind === "ids") for (const [callId, agentId] of answer.ids) this.found.set(callId, agentId);
-    const unnamed = this.agents.some(agent => agent.state === "running" && this.idOf(agent) === undefined);
+    const unnamed = this.agents.some((agent) => agent.state === "running" && this.idOf(agent) === undefined);
     this.listMisses = unnamed ? this.listMisses + 1 : 0;
     for (const agent of this.agents) this.settle(agent);
     if ((unnamed && this.listMisses < LIST_MISSES_MOST) || this.listAgain) this.list();

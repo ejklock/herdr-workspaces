@@ -201,7 +201,12 @@ function closedOwners(claims: Record<string, string>, pruned: Record<string, str
  * A copy renders in exactly one pane, so while it still owns its current pane, a focus reading that names a different
  * pane held by another token is wrong by construction and must not take that live copy's pane.
  */
-function contradictsOwnPane(proof: string, pruned: Record<string, string>, token: string, current: string | undefined): boolean {
+function contradictsOwnPane(
+  proof: string,
+  pruned: Record<string, string>,
+  token: string,
+  current: string | undefined,
+): boolean {
   if (current === undefined || proof === current || pruned[current] !== token) return false;
   const holder = pruned[proof];
   return holder !== undefined && holder !== token;
@@ -222,7 +227,8 @@ function onlyOpenPane(input: ClaimInput, displaced: boolean, pruned: Record<stri
 
 function provenPane(input: ClaimInput, displaced: boolean, pruned: Record<string, string>): string | undefined {
   const { open, current, proof, token } = input;
-  if (proof !== undefined && open.includes(proof)) return contradictsOwnPane(proof, pruned, token, current) ? undefined : proof;
+  if (proof !== undefined && open.includes(proof))
+    return contradictsOwnPane(proof, pruned, token, current) ? undefined : proof;
   return onlyOpenPane(input, displaced, pruned);
 }
 
@@ -273,7 +279,12 @@ export function claimPane(input: ClaimInput): ClaimResult {
   }
   const taken = pruned[target];
   if (taken !== undefined && taken !== token) evicted.add(taken);
-  return { paneId: target, claims: { ...withoutToken(pruned, token), [target]: token }, evicted: [...evicted], displaced: false };
+  return {
+    paneId: target,
+    claims: { ...withoutToken(pruned, token), [target]: token },
+    evicted: [...evicted],
+    displaced: false,
+  };
 }
 
 /**
@@ -343,7 +354,9 @@ function frameTokens(entries: readonly string[]): string[] {
  * @returns {string | undefined} The token when the key is a job record key.
  */
 export function tokenOfJobKey(key: string): string | undefined {
-  return key.startsWith(JOB_KEY_PREFIX) && key.length > JOB_KEY_PREFIX.length ? key.slice(JOB_KEY_PREFIX.length) : undefined;
+  return key.startsWith(JOB_KEY_PREFIX) && key.length > JOB_KEY_PREFIX.length
+    ? key.slice(JOB_KEY_PREFIX.length)
+    : undefined;
 }
 
 function readTokens(read: () => string[]): string[] {

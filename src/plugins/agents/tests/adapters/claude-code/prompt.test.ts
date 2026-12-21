@@ -17,7 +17,10 @@ const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 const screen = (name: string): string => readFileSync(join(FIXTURES, name), "utf8");
 
 /** A reading without its `box`, which only the tests that look at it compare; the rest compare what the reading says. */
-type Boxless = { kind: "empty" } | { kind: "draft"; text: string; appendable: boolean; mayBeSuggestion: boolean } | { kind: "unknown" };
+type Boxless =
+  | { kind: "empty" }
+  | { kind: "draft"; text: string; appendable: boolean; mayBeSuggestion: boolean }
+  | { kind: "unknown" };
 const withoutBox = (reading: PromptReading): Boxless => {
   if (reading.kind === "unknown") return reading;
   const { box: _box, ...rest } = reading;
@@ -37,17 +40,34 @@ const UNKNOWN: Boxless = { kind: "unknown" };
  * A draft; `appendable` is false for a mode that reads the start of the line, where more text changes what is submitted,
  * and `mayBeSuggestion` is false for a box whose text is not confined to its first row.
  */
-const draft = (text: string, appendable = true, mayBeSuggestion = true): Boxless => ({ kind: "draft", text, appendable, mayBeSuggestion });
+const draft = (text: string, appendable = true, mayBeSuggestion = true): Boxless => ({
+  kind: "draft",
+  text,
+  appendable,
+  mayBeSuggestion,
+});
 
 describe("Claude Code's prompt read off a captured screen", () => {
   const cases: { title: string; file: string; reading: Boxless }[] = [
     { title: "an empty prompt under the welcome banner is empty", file: "welcome.txt", reading: EMPTY },
     { title: "an empty prompt after launch is empty", file: "empty.txt", reading: EMPTY },
-    { title: "an empty prompt under a finished turn whose message line starts with the arrow is empty", file: "history-empty.txt", reading: EMPTY },
+    {
+      title: "an empty prompt under a finished turn whose message line starts with the arrow is empty",
+      file: "history-empty.txt",
+      reading: EMPTY,
+    },
     { title: "an empty prompt while the agent works is empty", file: "working-empty.txt", reading: EMPTY },
     { title: "one typed word is a draft of that word", file: "draft-one-line.txt", reading: draft("hello") },
-    { title: "a two-line draft holds both lines", file: "draft-two-lines.txt", reading: draft("hello\nsecond line", true, false) },
-    { title: "a three-line draft holds all three lines", file: "draft-three-lines.txt", reading: draft("hello\nsecond line\nthird", true, false) },
+    {
+      title: "a two-line draft holds both lines",
+      file: "draft-two-lines.txt",
+      reading: draft("hello\nsecond line", true, false),
+    },
+    {
+      title: "a three-line draft holds all three lines",
+      file: "draft-three-lines.txt",
+      reading: draft("hello\nsecond line\nthird", true, false),
+    },
     {
       title: "a draft longer than the line holds the wrapped lines",
       file: "draft-wrapped.txt",
@@ -57,11 +77,23 @@ describe("Claude Code's prompt read off a captured screen", () => {
         false,
       ),
     },
-    { title: "a draft under a finished turn reads only the box, not the arrow line of the earlier message", file: "history-draft.txt", reading: draft("hi") },
+    {
+      title: "a draft under a finished turn reads only the box, not the arrow line of the earlier message",
+      file: "history-draft.txt",
+      reading: draft("hi"),
+    },
     { title: "a draft typed while the agent works is a draft", file: "working-draft.txt", reading: draft("wip") },
-    { title: "a draft with the command menu open above the box reads only the box", file: "draft-slash-menu.txt", reading: draft("/he", false, true) },
+    {
+      title: "a draft with the command menu open above the box reads only the box",
+      file: "draft-slash-menu.txt",
+      reading: draft("/he", false, true),
+    },
     { title: "a shell-mode draft keeps its bang", file: "draft-shell-command.txt", reading: draft("! ls", false) },
-    { title: "shell mode with nothing typed after the bang is a draft of the bang", file: "shell-mode-empty.txt", reading: draft("!", false) },
+    {
+      title: "shell mode with nothing typed after the bang is a draft of the bang",
+      file: "shell-mode-empty.txt",
+      reading: draft("!", false),
+    },
     { title: "a permission dialog is unknown", file: "permission-dialog.txt", reading: UNKNOWN },
     { title: "the folder-trust dialog is unknown", file: "trust-dialog.txt", reading: UNKNOWN },
     { title: "the theme picker, which replaces the box, is unknown", file: "theme-overlay.txt", reading: UNKNOWN },
@@ -78,12 +110,18 @@ describe("Claude Code's prompt read off a captured screen", () => {
   });
 
   it("marks a draft that starts with a slash as one that more text would change, however many lines it has", () => {
-    assert.deepEqual(readAs(screen("draft-two-lines.txt").replace("hello", "/hello")), draft("/hello\nsecond line", false, false));
+    assert.deepEqual(
+      readAs(screen("draft-two-lines.txt").replace("hello", "/hello")),
+      draft("/hello\nsecond line", false, false),
+    );
   });
 
   it("marks a draft with a slash after its first character, or a bang that is not the mark, as one more text can follow", () => {
     assert.deepEqual(readAs(screen("draft-one-line.txt").replace("hello", "a/b")), draft("a/b"));
-    assert.deepEqual(readAs(screen("draft-two-lines.txt").replace("second line", "! ls")), draft("hello\n! ls", true, false));
+    assert.deepEqual(
+      readAs(screen("draft-two-lines.txt").replace("second line", "! ls")),
+      draft("hello\n! ls", true, false),
+    );
   });
 
   describe("whether the box could be a suggestion the agent drew", () => {
@@ -109,7 +147,10 @@ describe("Claude Code's prompt read off a captured screen", () => {
     it("follows the same rows rule for a draft that more text would change", () => {
       assert.deepEqual(readAs(screen("draft-slash-menu.txt")), draft("/he", false, true));
       assert.deepEqual(readAs(screen("draft-shell-command.txt")), draft("! ls", false, true));
-      assert.deepEqual(readAs(screen("draft-two-lines.txt").replace(/❯\shello/, "!")), draft("!\nsecond line", false, false));
+      assert.deepEqual(
+        readAs(screen("draft-two-lines.txt").replace(/❯\shello/, "!")),
+        draft("!\nsecond line", false, false),
+      );
     });
   });
 
@@ -125,7 +166,8 @@ describe("Claude Code's prompt read off a captured screen", () => {
     assert.deepEqual(readAs(""), UNKNOWN);
     assert.deepEqual(readAs("just some output\nnothing more\n"), UNKNOWN);
     const lines = screen("draft-one-line.txt").split("\n");
-    const lower = lines.map((line, index) => (line.startsWith("─") ? index : -1)).filter(index => index >= 0)[1] ?? -1;
+    const lower =
+      lines.map((line, index) => (line.startsWith("─") ? index : -1)).filter((index) => index >= 0)[1] ?? -1;
     assert.deepEqual(readAs(lines.filter((_line, index) => index !== lower).join("\n")), UNKNOWN);
   });
 
@@ -147,7 +189,10 @@ describe("Claude Code's prompt read off a captured screen", () => {
 
     it("tells the draft with an empty row after it from the box left once that row was deleted", () => {
       assert.deepEqual(read("draft-trailing-empty-line-cut.txt"), draft("hello"));
-      assert.notEqual(boxOf(screen("draft-trailing-empty-line-cut.txt")), boxOf(screen("draft-trailing-empty-line.txt")));
+      assert.notEqual(
+        boxOf(screen("draft-trailing-empty-line-cut.txt")),
+        boxOf(screen("draft-trailing-empty-line.txt")),
+      );
     });
 
     it("tells a draft from an empty box, and an empty box from the same box with a row more", () => {
@@ -156,7 +201,10 @@ describe("Claude Code's prompt read off a captured screen", () => {
     });
 
     it("tells two drafts of the same text apart by their rows, and the box as drawn keeps the spaces", () => {
-      assert.notEqual(boxOf(screen("draft-one-line.txt").replace("hello", "hello ")), boxOf(screen("draft-one-line.txt")));
+      assert.notEqual(
+        boxOf(screen("draft-one-line.txt").replace("hello", "hello ")),
+        boxOf(screen("draft-one-line.txt")),
+      );
     });
 
     it("is not there when the reading cannot tell", () => {

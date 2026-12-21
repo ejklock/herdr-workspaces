@@ -23,13 +23,13 @@ const FALLBACK = "808080";
 const rgb = (value: string | undefined): string => {
   const digits = value?.startsWith("#") === true ? value.slice(1) : "";
   if (!/^[0-9a-fA-F]+$/.test(digits)) return FALLBACK;
-  if (digits.length === 3) return [...digits].map(digit => digit + digit).join("");
+  if (digits.length === 3) return [...digits].map((digit) => digit + digit).join("");
   return digits.length === 6 || digits.length === 8 ? digits.slice(0, 6) : FALLBACK;
 };
 
 /** The relative luminance of six hex digits, from 0 (black) to 1 (white). */
 const luminance = (base: string): number => {
-  const [r = 0, g = 0, b = 0] = [0, 2, 4].map(at => {
+  const [r = 0, g = 0, b = 0] = [0, 2, 4].map((at) => {
     const channel = Number.parseInt(base.slice(at, at + 2), 16) / 255;
     return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
   });

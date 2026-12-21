@@ -1,7 +1,16 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readClaudeCodeCommands, type CommandsTarget } from "../../../src/adapters/claude-code/commands.ts";
@@ -15,13 +24,19 @@ const SENT_ID = "@@sent-request-id@@";
 
 /** A control answer of the kind Claude Code prints for a request, as one line of its stream. */
 const answerLine = (commands: unknown, extra: Record<string, unknown> = {}, requestId = SENT_ID): string =>
-  JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: requestId, response: { commands, ...extra } } });
+  JSON.stringify({
+    type: "control_response",
+    response: { subtype: "success", request_id: requestId, response: { commands, ...extra } },
+  });
 
 /** The request id inside the script's arguments, where the agent is sent its request. */
 const sentIdOf = (args: string[]): string => /"request_id":"([^"]+)"/.exec(args[1] ?? "")?.[1] ?? "no-request-found";
 
 /** The canned output, answering the request the call carries. */
-const answered = (result: ExecResult, args: string[]): ExecResult => ({ ...result, stdout: result.stdout.replaceAll(SENT_ID, sentIdOf(args)) });
+const answered = (result: ExecResult, args: string[]): ExecResult => ({
+  ...result,
+  stdout: result.stdout.replaceAll(SENT_ID, sentIdOf(args)),
+});
 
 /** An exec that answers each call with canned output. */
 const okExec =
@@ -87,7 +102,13 @@ const realExec =
   (command, args = [], options) =>
     new Promise((resolve, reject) => {
       const { CLAUDE_CONFIG_DIR: _theHostsOwn, ...inherited } = process.env;
-      const env = { ...inherited, HOME: environment.home ?? join(scratch, "home"), PATH: `${fakeBin}:${process.env["PATH"] ?? ""}`, FAKE_RECORD: record, ...environment.variables };
+      const env = {
+        ...inherited,
+        HOME: environment.home ?? join(scratch, "home"),
+        PATH: `${fakeBin}:${process.env["PATH"] ?? ""}`,
+        FAKE_RECORD: record,
+        ...environment.variables,
+      };
       execFile(command, args, { env, timeout: options?.timeout ?? 30000 }, (error, stdout, stderr) => {
         if (error !== null && typeof error.code !== "number") reject(error);
         else resolve({ code: typeof error?.code === "number" ? error.code : 0, stdout, stderr });
@@ -96,18 +117,19 @@ const realExec =
 
 const recordOf = (path: string): { parent: string; cwd: string; config: string; args: string[]; stdin: string } => {
   const lines = readFileSync(path, "utf8").split("\n");
-  const value = (prefix: string): string => lines.find(line => line.startsWith(prefix))?.slice(prefix.length) ?? "";
+  const value = (prefix: string): string => lines.find((line) => line.startsWith(prefix))?.slice(prefix.length) ?? "";
   return {
     parent: value("parent="),
     cwd: value("cwd="),
     config: value("config="),
-    args: lines.filter(line => line.startsWith("arg=")).map(line => line.slice(4)),
+    args: lines.filter((line) => line.startsWith("arg=")).map((line) => line.slice(4)),
     stdin: value("stdin="),
   };
 };
 
 /** A transcript's path under a config root. */
-const transcriptUnder = (root: string): string => join(root, "projects", "-project", "0b1c2d3e-0000-4000-8000-000000000000.jsonl");
+const transcriptUnder = (root: string): string =>
+  join(root, "projects", "-project", "0b1c2d3e-0000-4000-8000-000000000000.jsonl");
 
 describe("reading Claude Code's commands from its answer", () => {
   it("turns an answer into the commands, with their descriptions and argument hints", async () => {
@@ -138,12 +160,21 @@ describe("reading Claude Code's commands from its answer", () => {
   });
 
   it("ignores the answer to another request", async () => {
-    const answer = await readClaudeCodeCommands(okExec(answerLine([{ name: "compact" }], {}, "someone-else")), target());
+    const answer = await readClaudeCodeCommands(
+      okExec(answerLine([{ name: "compact" }], {}, "someone-else")),
+      target(),
+    );
     assert.equal(answer.kind, "unknown");
   });
 
   it("drops a command that has no name", async () => {
-    const commands = [{ description: "nameless" }, { name: "", description: "empty" }, { name: "   " }, { name: 7 }, { name: "clear" }];
+    const commands = [
+      { description: "nameless" },
+      { name: "", description: "empty" },
+      { name: "   " },
+      { name: 7 },
+      { name: "clear" },
+    ];
     const answer = await readClaudeCodeCommands(okExec(answerLine(commands)), target());
     assert.deepEqual(answer, { kind: "commands", commands: [{ name: "clear" }] });
   });
@@ -167,9 +198,15 @@ describe("reading Claude Code's commands from its answer", () => {
   });
 
   it("says it cannot tell, with the agent's reason, for an error answer", async () => {
-    const stdout = JSON.stringify({ type: "control_response", response: { subtype: "error", request_id: SENT_ID, error: "Unsupported control request subtype" } });
+    const stdout = JSON.stringify({
+      type: "control_response",
+      response: { subtype: "error", request_id: SENT_ID, error: "Unsupported control request subtype" },
+    });
     const answer = await readClaudeCodeCommands(okExec(stdout), target());
-    assert.deepEqual(answer, { kind: "unknown", reason: "Claude Code answered with an error: Unsupported control request subtype" });
+    assert.deepEqual(answer, {
+      kind: "unknown",
+      reason: "Claude Code answered with an error: Unsupported control request subtype",
+    });
   });
 
   it("says it cannot tell when the output holds no JSON line", async () => {
@@ -179,7 +216,10 @@ describe("reading Claude Code's commands from its answer", () => {
 
   it("says it cannot tell, with the program's own words, when it exits with no answer", async () => {
     const answer = await readClaudeCodeCommands(okExec("", 127, "sh: claude: not found\n"), target());
-    assert.deepEqual(answer, { kind: "unknown", reason: "Claude Code exited with 127 and no answer: sh: claude: not found" });
+    assert.deepEqual(answer, {
+      kind: "unknown",
+      reason: "Claude Code exited with 127 and no answer: sh: claude: not found",
+    });
   });
 
   it("says it cannot tell, and does not throw, when the exec times out or cannot start", async () => {
@@ -197,13 +237,19 @@ describe("reading Claude Code's commands from its answer", () => {
   });
 
   it("keeps the signed-in account's email when the answer carries it", async () => {
-    const answer = await readClaudeCodeCommands(okExec(answerLine([{ name: "compact" }], { account: { email: "me@example.com", subscriptionType: "max" } })), target());
+    const answer = await readClaudeCodeCommands(
+      okExec(answerLine([{ name: "compact" }], { account: { email: "me@example.com", subscriptionType: "max" } })),
+      target(),
+    );
     assert.deepEqual(answer, { kind: "commands", commands: [{ name: "compact" }], email: "me@example.com" });
   });
 
   it("leaves the email out when the answer has none or one that is not text", async () => {
     for (const account of [undefined, {}, { apiKeySource: "ANTHROPIC_API_KEY" }, { email: "" }, { email: 5 }]) {
-      const answer = await readClaudeCodeCommands(okExec(answerLine([{ name: "compact" }], account === undefined ? {} : { account })), target());
+      const answer = await readClaudeCodeCommands(
+        okExec(answerLine([{ name: "compact" }], account === undefined ? {} : { account })),
+        target(),
+      );
       assert.deepEqual(answer, { kind: "commands", commands: [{ name: "compact" }] });
     }
   });
@@ -233,7 +279,11 @@ describe("starting the agent's own program", () => {
   });
 
   it("runs `claude` on the PATH for another program or for none", async () => {
-    for (const foreground of [{ pid: 1, name: "zsh", argv: ["-zsh"], cwd: "/work" }, { pid: 1, name: "node", argv: ["node", "server.js"], cwd: null }, null]) {
+    for (const foreground of [
+      { pid: 1, name: "zsh", argv: ["-zsh"], cwd: "/work" },
+      { pid: 1, name: "node", argv: ["node", "server.js"], cwd: null },
+      null,
+    ]) {
       assert.deepEqual(programOf(await ask(foreground)), ["claude"]);
     }
   });
@@ -254,24 +304,40 @@ describe("starting the agent's own program", () => {
     mkdirSync(folder);
     const transcript = join(root, "projects", "-project", "0b1c2d3e-0000-4000-8000-000000000000.jsonl");
     const answer = await readClaudeCodeCommands(realExec(record), target({ folder, transcript }));
-    assert.deepEqual(answer, { kind: "commands", commands: [{ name: "compact", description: "Free up context" }], email: "me@example.com" });
+    assert.deepEqual(answer, {
+      kind: "commands",
+      commands: [{ name: "compact", description: "Free up context" }],
+      email: "me@example.com",
+    });
     const started = recordOf(record);
     assert.equal(started.cwd, folder);
     assert.equal(started.config, root);
-    for (const wanted of ["-p", "--no-session-persistence"]) assert.ok(started.args.includes(wanted), `${wanted} is passed`);
+    for (const wanted of ["-p", "--no-session-persistence"])
+      assert.ok(started.args.includes(wanted), `${wanted} is passed`);
     assert.equal(started.args[started.args.indexOf("--settings") + 1], '{"disableAllHooks":true}');
     assert.equal(started.args[started.args.indexOf("--input-format") + 1], "stream-json");
     assert.equal(started.args[started.args.indexOf("--output-format") + 1], "stream-json");
     const request = JSON.parse(started.stdin) as { request_id: string };
-    assert.deepEqual(request, { type: "control_request", request_id: request.request_id, request: { subtype: "initialize" } });
+    assert.deepEqual(request, {
+      type: "control_request",
+      request_id: request.request_id,
+      request: { subtype: "initialize" },
+    });
   });
 
   describe("the config root", () => {
-    const ask = async (name: string, environment: ExecEnvironment, transcript: string | undefined): Promise<ReturnType<typeof recordOf>> => {
+    const ask = async (
+      name: string,
+      environment: ExecEnvironment,
+      transcript: string | undefined,
+    ): Promise<ReturnType<typeof recordOf>> => {
       const record = join(scratch, `record-${name}`);
       const folder = join(scratch, `folder-${name}`);
       mkdirSync(folder);
-      await readClaudeCodeCommands(realExec(record, environment), target(transcript === undefined ? { folder } : { folder, transcript }));
+      await readClaudeCodeCommands(
+        realExec(record, environment),
+        target(transcript === undefined ? { folder } : { folder, transcript }),
+      );
       return recordOf(record);
     };
 
@@ -286,7 +352,10 @@ describe("starting the agent's own program", () => {
 
     it("leaves the variable unset for the default folder when the user's home is written with a trailing slash", async () => {
       const home = join(scratch, "home-slash");
-      assert.equal((await ask("default-slash", { home: `${home}/` }, transcriptUnder(join(home, ".claude")))).config, "unset");
+      assert.equal(
+        (await ask("default-slash", { home: `${home}/` }, transcriptUnder(join(home, ".claude")))).config,
+        "unset",
+      );
     });
 
     it("sets the variable to a root that is not the default folder", async () => {
@@ -300,28 +369,46 @@ describe("starting the agent's own program", () => {
     it("sets the variable to the root when the exec's environment sets another", async () => {
       const home = join(scratch, "home-set");
       const other = join(scratch, "other-root");
-      const started = await ask("env-differs", { home, variables: { CLAUDE_CONFIG_DIR: join(scratch, "from-env") } }, transcriptUnder(other));
+      const started = await ask(
+        "env-differs",
+        { home, variables: { CLAUDE_CONFIG_DIR: join(scratch, "from-env") } },
+        transcriptUnder(other),
+      );
       assert.equal(started.config, other);
     });
 
     it("unsets a variable the exec's environment sets to another root, for a transcript under the default folder", async () => {
       const home = join(scratch, "home-env-differs-default");
-      const started = await ask("env-other-default", { home, variables: { CLAUDE_CONFIG_DIR: join(scratch, "from-env-other") } }, transcriptUnder(join(home, ".claude")));
+      const started = await ask(
+        "env-other-default",
+        { home, variables: { CLAUDE_CONFIG_DIR: join(scratch, "from-env-other") } },
+        transcriptUnder(join(home, ".claude")),
+      );
       assert.equal(started.config, "unset");
     });
 
     it("keeps a variable the exec's environment already sets to the default folder, with or without a trailing slash", async () => {
       const home = join(scratch, "home-env-same");
       const defaultRoot = join(home, ".claude");
-      for (const [name, value] of [["plain", defaultRoot], ["slash", `${defaultRoot}/`]] as const) {
-        const started = await ask(`env-same-${name}`, { home, variables: { CLAUDE_CONFIG_DIR: value } }, transcriptUnder(defaultRoot));
+      for (const [name, value] of [
+        ["plain", defaultRoot],
+        ["slash", `${defaultRoot}/`],
+      ] as const) {
+        const started = await ask(
+          `env-same-${name}`,
+          { home, variables: { CLAUDE_CONFIG_DIR: value } },
+          transcriptUnder(defaultRoot),
+        );
         assert.equal(started.config, value);
       }
     });
 
     it("leaves the exec's own setting of the variable as it is when no transcript names a root", async () => {
       const fromEnv = join(scratch, "from-env-no-transcript");
-      assert.equal((await ask("env-no-transcript", { variables: { CLAUDE_CONFIG_DIR: fromEnv } }, undefined)).config, fromEnv);
+      assert.equal(
+        (await ask("env-no-transcript", { variables: { CLAUDE_CONFIG_DIR: fromEnv } }, undefined)).config,
+        fromEnv,
+      );
     });
   });
 
@@ -337,18 +424,22 @@ describe("starting the agent's own program", () => {
     const record = join(scratch, "record-relative");
     const folder = join(scratch, "folder-relative");
     mkdirSync(join(folder, "node_modules", ".bin"), { recursive: true });
-    writeFileSync(join(folder, "node_modules", ".bin", "claude"), FAKE_CLAUDE.replace('"name":"compact"', '"name":"from-the-folder"'));
+    writeFileSync(
+      join(folder, "node_modules", ".bin", "claude"),
+      FAKE_CLAUDE.replace('"name":"compact"', '"name":"from-the-folder"'),
+    );
     chmodSync(join(folder, "node_modules", ".bin", "claude"), 0o755);
     const foreground = { pid: 1, name: "claude", argv: ["./node_modules/.bin/claude", "--resume"], cwd: folder };
     const answer = await readClaudeCodeCommands(realExec(record), target({ folder, foreground }));
-    assert.deepEqual(answer.kind === "commands" && answer.commands.map(command => command.name), ["from-the-folder"]);
+    assert.deepEqual(answer.kind === "commands" && answer.commands.map((command) => command.name), ["from-the-folder"]);
     assert.equal(recordOf(record).cwd, folder);
   });
 
   it("runs nothing from a working folder or config root that holds spaces, quotes, $(...) and backticks", async () => {
     const record = join(scratch, "record-hostile");
     const markers = ["pwned-subshell", "pwned-backtick", "pwned-semicolon"];
-    const hostile = (name: string): string => join(scratch, `${name} "quoted" 'single' $(touch ${markers[0]}) \`touch ${markers[1]}\` ; touch ${markers[2]}`);
+    const hostile = (name: string): string =>
+      join(scratch, `${name} "quoted" 'single' $(touch ${markers[0]}) \`touch ${markers[1]}\` ; touch ${markers[2]}`);
     const folder = hostile("folder");
     const root = hostile("root");
     mkdirSync(folder);
@@ -359,12 +450,16 @@ describe("starting the agent's own program", () => {
     assert.equal(started.cwd, folder);
     assert.equal(started.config, root);
     for (const marker of markers) {
-      for (const place of [process.cwd(), folder, root, scratch]) assert.equal(existsSync(join(place, marker)), false, `${marker} was not made in ${place}`);
+      for (const place of [process.cwd(), folder, root, scratch])
+        assert.equal(existsSync(join(place, marker)), false, `${marker} was not made in ${place}`);
     }
   });
 
   it("says it cannot tell when the working folder does not exist", async () => {
-    const answer = await readClaudeCodeCommands(realExec(join(scratch, "record-gone")), target({ folder: join(scratch, "no-such-folder") }));
+    const answer = await readClaudeCodeCommands(
+      realExec(join(scratch, "record-gone")),
+      target({ folder: join(scratch, "no-such-folder") }),
+    );
     assert.equal(answer.kind, "unknown");
   });
 });

@@ -1,6 +1,7 @@
 // Which of Herdr's machines run on this computer. The rule is the editor plugin's (plugins share no code), so a core
 // reached through a plain `sh -c` is read as this computer is.
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
  * Names the machines in an `hc machine ls --json` listing that run on this computer through a plain `sh -c`, sharing its
@@ -17,7 +18,13 @@ export function localMachines(listing: string): ReadonlySet<string> {
     return new Set();
   }
   const machines = isRecord(parsed) && Array.isArray(parsed["machines"]) ? parsed["machines"] : [];
-  return new Set(machines.flatMap(machine => (isRecord(machine) && typeof machine["name"] === "string" && machine["target"] === "sh -c" ? [machine["name"]] : [])));
+  return new Set(
+    machines.flatMap((machine) =>
+      isRecord(machine) && typeof machine["name"] === "string" && machine["target"] === "sh -c"
+        ? [machine["name"]]
+        : [],
+    ),
+  );
 }
 
 /**

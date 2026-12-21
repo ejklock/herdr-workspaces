@@ -2,11 +2,20 @@ import type { Exec, ExecResult, Machine } from "./exec.ts";
 
 // Reads write nothing under .git (no index refresh or lock, no fsmonitor cookie):
 // the folder watch would see it, and every refresh would start the next one.
-export const READ_FLAGS: readonly string[] = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
+export const READ_FLAGS: readonly string[] = [
+  "--no-optional-locks",
+  "-c",
+  "core.fsmonitor=false",
+  "-c",
+  "diff.autoRefreshIndex=false",
+];
 
 /** What a failed git command printed: git splits its report between stderr (a pull's fetch summary) and stdout (its conflict), so both are kept, stderr first; with neither, the exit code. */
 export function failureMessage(result: ExecResult): string {
-  const text = [result.stderr, result.stdout].map(t => t.trim()).filter(Boolean).join("\n");
+  const text = [result.stderr, result.stdout]
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .join("\n");
   return text || `git exited with code ${result.code}`;
 }
 
@@ -21,7 +30,7 @@ export type Git = {
 /** Git in `cwd` on `on`, over the injected `exec`. */
 export function gitAt(exec: Exec, cwd: string, on: Machine): Git {
   return {
-    read: args => exec("git", [...READ_FLAGS, ...args], { cwd, on }),
+    read: (args) => exec("git", [...READ_FLAGS, ...args], { cwd, on }),
     async run(steps, options = {}) {
       for (const args of steps) {
         const r = await exec("env", ["LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "git", ...args], { cwd, on, ...options });

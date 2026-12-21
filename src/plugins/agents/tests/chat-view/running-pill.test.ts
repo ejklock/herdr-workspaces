@@ -1,6 +1,17 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cardElapsed, conversationEndSpacer, DONE_SHOWN_MS, doneSeenAt, PILL_BOX, pillShape, pillView, turnTime, type PillInput, type PillView } from "../../src/chat-view/running-pill.ts";
+import {
+  cardElapsed,
+  conversationEndSpacer,
+  DONE_SHOWN_MS,
+  doneSeenAt,
+  PILL_BOX,
+  pillShape,
+  pillView,
+  turnTime,
+  type PillInput,
+  type PillView,
+} from "../../src/chat-view/running-pill.ts";
 
 /** The pill for this input, which the case expects to be drawn. */
 function drawn(input: PillInput): Exclude<PillView, { kind: "hidden" }> {
@@ -12,7 +23,15 @@ function drawn(input: PillInput): Exclude<PillView, { kind: "hidden" }> {
 // The pill at the chat pane's bottom right says what the agent does now: Working with the turn's time and the running
 // sub-agents, Needs you, or Done with the turn's total time for five seconds after the chat saw the turn end.
 
-const base: PillInput = { status: "working", startedAt: 1_000, endedAt: null, now: 43_000, doneSince: undefined, running: 0, escInterrupts: false };
+const base: PillInput = {
+  status: "working",
+  startedAt: 1_000,
+  endedAt: null,
+  now: 43_000,
+  doneSince: undefined,
+  running: 0,
+  escInterrupts: false,
+};
 
 describe("the turn's time", () => {
   it("counts seconds below a minute", () => {
@@ -38,7 +57,14 @@ describe("the turn's time", () => {
 
 describe("while the agent works", () => {
   it("shows Working and the time since the turn started", () => {
-    assert.deepEqual(pillView(base), { kind: "working", label: "Working", time: "42s", subAgents: undefined, hint: undefined, visible: true });
+    assert.deepEqual(pillView(base), {
+      kind: "working",
+      label: "Working",
+      time: "42s",
+      subAgents: undefined,
+      hint: undefined,
+      visible: true,
+    });
   });
 
   it("names one running sub-agent", () => {
@@ -56,7 +82,14 @@ describe("while the agent works", () => {
 
 describe("while the agent waits for the person", () => {
   it("shows Needs you with the turn's time and no sub-agents", () => {
-    assert.deepEqual(pillView({ ...base, status: "blocked", running: 2 }), { kind: "blocked", label: "Needs you", time: "42s", subAgents: undefined, hint: undefined, visible: true });
+    assert.deepEqual(pillView({ ...base, status: "blocked", running: 2 }), {
+      kind: "blocked",
+      label: "Needs you",
+      time: "42s",
+      subAgents: undefined,
+      hint: undefined,
+      visible: true,
+    });
   });
 });
 
@@ -64,7 +97,14 @@ describe("once the turn is done", () => {
   const done: PillInput = { ...base, status: "done", endedAt: 73_000, doneSince: 100_000 };
 
   it("shows Done and the turn's total time", () => {
-    assert.deepEqual(pillView({ ...done, now: 100_000 }), { kind: "done", label: "Done", time: "1m 12s", subAgents: undefined, hint: undefined, visible: true });
+    assert.deepEqual(pillView({ ...done, now: 100_000 }), {
+      kind: "done",
+      label: "Done",
+      time: "1m 12s",
+      subAgents: undefined,
+      hint: undefined,
+      visible: true,
+    });
   });
 
   it("is still shown just before five seconds", () => {
@@ -72,7 +112,14 @@ describe("once the turn is done", () => {
   });
 
   it("fades out at five seconds, keeping what it said while it fades", () => {
-    assert.deepEqual(pillView({ ...done, now: 100_000 + DONE_SHOWN_MS }), { kind: "done", label: "Done", time: "1m 12s", subAgents: undefined, hint: undefined, visible: false });
+    assert.deepEqual(pillView({ ...done, now: 100_000 + DONE_SHOWN_MS }), {
+      kind: "done",
+      label: "Done",
+      time: "1m 12s",
+      subAgents: undefined,
+      hint: undefined,
+      visible: false,
+    });
   });
 
   it("is not drawn when the chat opened on a turn already done", () => {
@@ -81,7 +128,14 @@ describe("once the turn is done", () => {
 
   // Herdr reports a turn that ends while the person looks at the agent as idle, never as done.
   it("shows Done when the turn the chat saw end is reported idle", () => {
-    assert.deepEqual(pillView({ ...done, status: "idle", now: 100_000 }), { kind: "done", label: "Done", time: "1m 12s", subAgents: undefined, hint: undefined, visible: true });
+    assert.deepEqual(pillView({ ...done, status: "idle", now: 100_000 }), {
+      kind: "done",
+      label: "Done",
+      time: "1m 12s",
+      subAgents: undefined,
+      hint: undefined,
+      visible: true,
+    });
   });
 
   it("fades out at five seconds when the ended turn is reported idle", () => {
@@ -155,7 +209,10 @@ describe("the pill's Esc hint", () => {
   });
 
   it("says nothing of Esc once the turn is done", () => {
-    assert.equal(drawn({ ...base, status: "done", endedAt: 40_000, doneSince: 42_000, escInterrupts: true }).hint, undefined);
+    assert.equal(
+      drawn({ ...base, status: "done", endedAt: 40_000, doneSince: 42_000, escInterrupts: true }).hint,
+      undefined,
+    );
   });
 });
 

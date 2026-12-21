@@ -7,7 +7,8 @@ const baseName = (path: string): string => path.slice(path.lastIndexOf("/") + 1)
 /** Claude Code's own entry file under the npm package that ships it, wherever the package is installed. */
 const PACKAGE_ENTRY = /\/node_modules\/@anthropic-ai\/claude-code\/[^/]+\.m?js$/;
 
-const isTextList = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === "string");
+const isTextList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
 
 /**
  * Whether a terminal's foreground program is Claude Code.
@@ -18,7 +19,8 @@ const isTextList = (value: unknown): value is string[] => Array.isArray(value) &
  *   Node running the entry file of Claude Code's npm package; false for anything else, and never throws.
  */
 export function isClaudeCode(foreground: unknown): boolean {
-  if (typeof foreground !== "object" || foreground === null || !("argv" in foreground) || !isTextList(foreground.argv)) return false;
+  if (typeof foreground !== "object" || foreground === null || !("argv" in foreground) || !isTextList(foreground.argv))
+    return false;
   const [program, script] = foreground.argv;
   if (program === undefined) return false;
   if (baseName(program) === "claude") return true;

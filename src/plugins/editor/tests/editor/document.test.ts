@@ -1,7 +1,20 @@
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  readlink,
+  rename,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EditorDocument, LIMIT, textToShow, type Host } from "../../src/editor/document.ts";
@@ -10,7 +23,12 @@ import { languageFor } from "../../src/editor/language.ts";
 const CAP = 1048576;
 
 async function onDisk(path: string): Promise<string | null> {
-  try { return await readFile(path, "utf8"); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return null; throw e; }
+  try {
+    return await readFile(path, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
 }
 
 type Probe = { reads: string[]; writes: { path: string; text: string; expected: string | null }[]; execs: string[] };
@@ -21,7 +39,9 @@ function realHost(): { host: Host; probe: Probe } {
     async readTextFile(path, options) {
       probe.reads.push(path);
       if (options?.on) throw new Error("remote read unavailable in tests");
-      const info = await stat(path).catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? null : Promise.reject(e)));
+      const info = await stat(path).catch((e: NodeJS.ErrnoException) =>
+        e.code === "ENOENT" ? null : Promise.reject(e),
+      );
       if (!info) return null;
       if (info.isDirectory()) throw new Error("is a directory");
       return (await readFile(path)).subarray(0, CAP).toString("utf8");
@@ -37,17 +57,26 @@ function realHost(): { host: Host; probe: Probe } {
     },
     exec(command, args = []) {
       probe.execs.push(command);
-      return new Promise(resolve => execFile(command, args, (error, stdout, stderr) => resolve({ code: error ? (typeof error.code === "number" ? error.code : 1) : 0, stdout, stderr })));
+      return new Promise((resolve) =>
+        execFile(command, args, (error, stdout, stderr) =>
+          resolve({ code: error ? (typeof error.code === "number" ? error.code : 1) : 0, stdout, stderr }),
+        ),
+      );
     },
   };
   return { host, probe };
 }
 
 let dir = "";
-beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), "editor-doc-")); });
-afterEach(async () => { await chmod(dir, 0o755).catch(() => undefined); await rm(dir, { recursive: true, force: true }); });
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "editor-doc-"));
+});
+afterEach(async () => {
+  await chmod(dir, 0o755).catch(() => undefined);
+  await rm(dir, { recursive: true, force: true });
+});
 
-async function opened(name: string, content: string | null, wrap: (host: Host) => Host = h => h) {
+async function opened(name: string, content: string | null, wrap: (host: Host) => Host = (h) => h) {
   const path = join(dir, name);
   if (content !== null) await writeFile(path, content);
   const { host, probe } = realHost();
@@ -99,12 +128,20 @@ describe("opening", () => {
   });
 
   it("opens read-only when the size probe fails", async () => {
-    const { doc } = await opened("a.txt", "text", host => ({ ...host, exec: async (command, args) => (command === "sh" ? { code: 1, stdout: "", stderr: "boom" } : host.exec(command, args)) }));
+    const { doc } = await opened("a.txt", "text", (host) => ({
+      ...host,
+      exec: async (command, args) =>
+        command === "sh" ? { code: 1, stdout: "", stderr: "boom" } : host.exec(command, args),
+    }));
     assert.equal(doc.status.kind, "readonly");
   });
 
   it("opens read-only when the size probe prints something that is not a number", async () => {
-    const { doc } = await opened("a.txt", "text", host => ({ ...host, exec: async (command, args) => (command === "sh" ? { code: 0, stdout: "?\n", stderr: "" } : host.exec(command, args)) }));
+    const { doc } = await opened("a.txt", "text", (host) => ({
+      ...host,
+      exec: async (command, args) =>
+        command === "sh" ? { code: 0, stdout: "?\n", stderr: "" } : host.exec(command, args),
+    }));
     assert.equal(doc.status.kind, "readonly");
   });
 
@@ -125,7 +162,15 @@ describe("opening", () => {
 
   it("reports a cannot-open message when the read throws for another reason", async () => {
     const { host } = realHost();
-    const doc = new EditorDocument({ ...host, readTextFile: async () => { throw new Error("denied"); } }, join(dir, "a.txt"));
+    const doc = new EditorDocument(
+      {
+        ...host,
+        readTextFile: async () => {
+          throw new Error("denied");
+        },
+      },
+      join(dir, "a.txt"),
+    );
     await writeFile(join(dir, "a.txt"), "x");
     await doc.open();
     assert.deepEqual(doc.status, { kind: "unavailable", message: "Cannot open this file (too large or unreadable)" });
@@ -226,11 +271,19 @@ describe("saving", () => {
 
   it("ignores a second save while one is in flight", async () => {
     let release = () => {};
-    const gate = new Promise<void>(resolve => { release = resolve; });
-    const { doc, path, probe } = await opened("a.txt", "one\n", host => ({ ...host, writeTextFile: async (p, t, e) => { await gate; return host.writeTextFile(p, t, e); } }));
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { doc, path, probe } = await opened("a.txt", "one\n", (host) => ({
+      ...host,
+      writeTextFile: async (p, t, e) => {
+        await gate;
+        return host.writeTextFile(p, t, e);
+      },
+    }));
     const first = doc.save("two\n");
     const second = doc.save("three\n");
-    await new Promise(resolve => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
     release();
     await Promise.all([first, second]);
     assert.equal(probe.writes.length, 1);
@@ -250,7 +303,13 @@ describe("saving", () => {
   });
 
   it("treats a rejected write as saved when the disk already equals the text", async () => {
-    const { doc, path } = await opened("a.txt", "one\n", host => ({ ...host, writeTextFile: async () => { await writeFile(join(dir, "a.txt"), "two\n"); throw new Error("stale"); } }));
+    const { doc, path } = await opened("a.txt", "one\n", (host) => ({
+      ...host,
+      writeTextFile: async () => {
+        await writeFile(join(dir, "a.txt"), "two\n");
+        throw new Error("stale");
+      },
+    }));
     await doc.save("two\n");
     assert.equal(doc.snapshot, "two\n");
     assert.equal(doc.conflict, undefined);
@@ -275,7 +334,9 @@ describe("symlink", () => {
   });
 
   it("saves through a chain of links to the final target and keeps every link", async () => {
-    const c = join(dir, "c.txt"), b = join(dir, "b.txt"), a = join(dir, "a.txt");
+    const c = join(dir, "c.txt"),
+      b = join(dir, "b.txt"),
+      a = join(dir, "a.txt");
     await writeFile(c, "one\n");
     await symlink(c, b);
     await symlink(b, a);
@@ -337,8 +398,10 @@ describe("resolving", () => {
     await doc.open();
     return { doc, target, link, probe };
   }
-  const notResolved = (host: Host, answer: () => Promise<{ code: number; stdout: string; stderr: string }>): Host =>
-    ({ ...host, exec: (command, args) => (command === "realpath" ? answer() : host.exec(command, args)) });
+  const notResolved = (host: Host, answer: () => Promise<{ code: number; stdout: string; stderr: string }>): Host => ({
+    ...host,
+    exec: (command, args) => (command === "realpath" ? answer() : host.exec(command, args)),
+  });
 
   async function assertNeverWritten(doc: EditorDocument, target: string, link: string, probe: Probe) {
     assert.equal(doc.status.kind, "readonly");
@@ -350,22 +413,30 @@ describe("resolving", () => {
   }
 
   it("opens read-only and never writes when realpath exits 1 on a live link", async () => {
-    const { doc, target, link, probe } = await linked(host => notResolved(host, async () => ({ code: 1, stdout: "", stderr: "" })));
+    const { doc, target, link, probe } = await linked((host) =>
+      notResolved(host, async () => ({ code: 1, stdout: "", stderr: "" })),
+    );
     await assertNeverWritten(doc, target, link, probe);
   });
 
   it("opens read-only and never writes when realpath throws", async () => {
-    const { doc, target, link, probe } = await linked(host => notResolved(host, async () => { throw new Error("no realpath"); }));
+    const { doc, target, link, probe } = await linked((host) =>
+      notResolved(host, async () => {
+        throw new Error("no realpath");
+      }),
+    );
     await assertNeverWritten(doc, target, link, probe);
   });
 
   it("opens read-only and never writes when realpath prints nothing", async () => {
-    const { doc, target, link, probe } = await linked(host => notResolved(host, async () => ({ code: 0, stdout: "\n", stderr: "" })));
+    const { doc, target, link, probe } = await linked((host) =>
+      notResolved(host, async () => ({ code: 0, stdout: "\n", stderr: "" })),
+    );
     await assertNeverWritten(doc, target, link, probe);
   });
 
   it("opens editable and saves to the target when realpath succeeds", async () => {
-    const { doc, target, link } = await linked(host => host);
+    const { doc, target, link } = await linked((host) => host);
     assert.equal(doc.status.kind, "editable");
     await doc.save("two\n");
     assert.equal(await readFile(target, "utf8"), "two\n");
@@ -374,11 +445,17 @@ describe("resolving", () => {
 });
 
 describe("racing", () => {
-  const tick = () => new Promise(resolve => setImmediate(resolve));
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
 
   it("takes the reload's text and reports a conflict on the next save when a save is in flight during a reload", async () => {
     const held = gate();
-    const { doc, path, probe } = await opened("a.txt", "one\n", host => ({ ...host, writeTextFile: async (p, t, e) => { await held.promise; return host.writeTextFile(p, t, e); } }));
+    const { doc, path, probe } = await opened("a.txt", "one\n", (host) => ({
+      ...host,
+      writeTextFile: async (p, t, e) => {
+        await held.promise;
+        return host.writeTextFile(p, t, e);
+      },
+    }));
     const save = doc.save("two\n");
     await tick();
     await doc.open();
@@ -396,7 +473,13 @@ describe("racing", () => {
   it("takes the reload's text and reports a conflict on the next save when an overwrite is in flight during a reload", async () => {
     const held = gate();
     let armed = false;
-    const { doc, path, probe } = await opened("a.txt", "one\n", host => ({ ...host, writeTextFile: async (p, t, e) => { if (armed) await held.promise; return host.writeTextFile(p, t, e); } }));
+    const { doc, path, probe } = await opened("a.txt", "one\n", (host) => ({
+      ...host,
+      writeTextFile: async (p, t, e) => {
+        if (armed) await held.promise;
+        return host.writeTextFile(p, t, e);
+      },
+    }));
     await writeFile(path, "external\n");
     await doc.save("two\n");
     assert.deepEqual(doc.conflict, { disk: "external\n" });
@@ -419,11 +502,15 @@ describe("racing", () => {
     const held = gate();
     const reached = gate();
     let armed = false;
-    const { doc, path } = await opened("a.txt", "one\n", host => ({
+    const { doc, path } = await opened("a.txt", "one\n", (host) => ({
       ...host,
       readTextFile: async (p, o) => {
         const text = await host.readTextFile(p, o);
-        if (armed) { armed = false; reached.open(); await held.promise; }
+        if (armed) {
+          armed = false;
+          reached.open();
+          await held.promise;
+        }
         return text;
       },
     }));
@@ -442,11 +529,15 @@ describe("racing", () => {
     const held = gate();
     const reached = gate();
     let armed = false;
-    const { doc, path } = await opened("a.txt", "one\n", host => ({
+    const { doc, path } = await opened("a.txt", "one\n", (host) => ({
       ...host,
       readTextFile: async (p, o) => {
         const text = await host.readTextFile(p, o);
-        if (armed) { armed = false; reached.open(); await held.promise; }
+        if (armed) {
+          armed = false;
+          reached.open();
+          await held.promise;
+        }
         return text;
       },
     }));
@@ -465,12 +556,18 @@ describe("racing", () => {
     const first = gate();
     const second = gate();
     const writes: Promise<void>[] = [first.promise, second.promise];
-    const { doc, probe } = await opened("a.txt", "one\n", host => ({ ...host, writeTextFile: async (p, t, e) => { await writes.shift(); return host.writeTextFile(p, t, e); } }));
+    const { doc, probe } = await opened("a.txt", "one\n", (host) => ({
+      ...host,
+      writeTextFile: async (p, t, e) => {
+        await writes.shift();
+        return host.writeTextFile(p, t, e);
+      },
+    }));
     const older = doc.save("two\n");
-    await new Promise(resolve => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
     await doc.open();
     const newer = doc.save("three\n");
-    await new Promise(resolve => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
     first.open();
     await older;
     await doc.save("four\n");
@@ -481,9 +578,15 @@ describe("racing", () => {
 
   it("shows no conflict from a write that failed after a reload took the disk text", async () => {
     const held = gate();
-    const { doc, path } = await opened("a.txt", "one\n", host => ({ ...host, writeTextFile: async (p, t, e) => { await held.promise; return host.writeTextFile(p, t, e); } }));
+    const { doc, path } = await opened("a.txt", "one\n", (host) => ({
+      ...host,
+      writeTextFile: async (p, t, e) => {
+        await held.promise;
+        return host.writeTextFile(p, t, e);
+      },
+    }));
     const save = doc.save("two\n");
-    await new Promise(resolve => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
     await writeFile(path, "external\n");
     await doc.open();
     held.open();
@@ -496,7 +599,9 @@ describe("racing", () => {
 
 function gate() {
   let open = () => {};
-  const promise = new Promise<void>(resolve => { open = resolve; });
+  const promise = new Promise<void>((resolve) => {
+    open = resolve;
+  });
   return { promise, open };
 }
 
@@ -515,7 +620,10 @@ function isolatedEnv(): () => string {
     process.env["PATH"] = HOME_PATH;
   });
   afterEach(async () => {
-    for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
     await rm(tmp, { recursive: true, force: true });
     await rm(home, { recursive: true, force: true });
   });
@@ -547,14 +655,14 @@ describe("pane text after saving", () => {
     await fakePrettier("tr a-z A-Z");
     const { doc } = await opened("a.ts", "one\n");
     const pane = { text: "two\n" };
-    await persist(pane, t => doc.save(t));
+    await persist(pane, (t) => doc.save(t));
     assert.equal(pane.text, "TWO\n");
   });
 
   it("leaves the pane untouched when an unformatted save landed", async () => {
     const { doc, path } = await opened("a.txt", "one\n");
     const pane = { text: "two\n", replaced: 0 };
-    await persist(pane, t => doc.save(t));
+    await persist(pane, (t) => doc.save(t));
     assert.equal(pane.text, "two\n");
     assert.equal(pane.replaced, 0);
     assert.equal(await onDisk(path), "two\n");
@@ -564,7 +672,7 @@ describe("pane text after saving", () => {
     const { doc, path } = await opened("a.txt", "one\n");
     await chmod(dir, 0o555);
     const pane = { text: "two\n" };
-    await persist(pane, t => doc.save(t));
+    await persist(pane, (t) => doc.save(t));
     assert.match(doc.failure ?? "", /Could not save/);
     assert.equal(pane.text, "two\n");
     await chmod(dir, 0o755);
@@ -573,15 +681,21 @@ describe("pane text after saving", () => {
 
   it("keeps the typed text for a second save while one is running, and a save without edits afterwards writes nothing", async () => {
     const held = gate();
-    const { doc, path, probe } = await opened("a.txt", "one\n", host => ({ ...host, writeTextFile: async (p, t, e) => { await held.promise; return host.writeTextFile(p, t, e); } }));
+    const { doc, path, probe } = await opened("a.txt", "one\n", (host) => ({
+      ...host,
+      writeTextFile: async (p, t, e) => {
+        await held.promise;
+        return host.writeTextFile(p, t, e);
+      },
+    }));
     const pane = { text: "two\n" };
-    const first = persist(pane, t => doc.save(t));
-    await new Promise(resolve => setImmediate(resolve));
-    await persist(pane, t => doc.save(t));
+    const first = persist(pane, (t) => doc.save(t));
+    await new Promise((resolve) => setImmediate(resolve));
+    await persist(pane, (t) => doc.save(t));
     assert.equal(pane.text, "two\n");
     held.open();
     await first;
-    await persist(pane, t => doc.save(t));
+    await persist(pane, (t) => doc.save(t));
     assert.equal(pane.text, "two\n");
     assert.equal(await onDisk(path), "two\n");
     assert.equal(probe.writes.length, 1);
@@ -590,7 +704,7 @@ describe("pane text after saving", () => {
   it("keeps the typed text when an overwrite finds no conflict", async () => {
     const { doc, path } = await opened("a.txt", "one\n");
     const pane = { text: "two\n" };
-    await persist(pane, t => doc.overwrite(t));
+    await persist(pane, (t) => doc.overwrite(t));
     assert.equal(pane.text, "two\n");
     assert.equal(await onDisk(path), "one\n");
   });
@@ -600,7 +714,7 @@ describe("pane text after saving", () => {
     const { doc, path } = await opened("a.ts", "one\n");
     await writeFile(path, "external\n");
     const pane = { text: "two\n" };
-    await persist(pane, t => doc.save(t));
+    await persist(pane, (t) => doc.save(t));
     assert.ok(doc.conflict);
     assert.equal(pane.text, "two\n");
   });
@@ -608,8 +722,14 @@ describe("pane text after saving", () => {
   it("keeps the newer text when the pane was edited while the formatter ran", async () => {
     await fakePrettier("tr a-z A-Z");
     const pane = { text: "two\n" };
-    const { doc, path } = await opened("a.ts", "one\n", host => ({ ...host, writeTextFile: async (p, t, e) => { pane.text = "three\n"; return host.writeTextFile(p, t, e); } }));
-    await persist(pane, t => doc.save(t));
+    const { doc, path } = await opened("a.ts", "one\n", (host) => ({
+      ...host,
+      writeTextFile: async (p, t, e) => {
+        pane.text = "three\n";
+        return host.writeTextFile(p, t, e);
+      },
+    }));
+    await persist(pane, (t) => doc.save(t));
     assert.equal(await onDisk(path), "TWO\n");
     assert.equal(pane.text, "three\n");
   });
@@ -628,7 +748,7 @@ describe("formatting on save", () => {
     const { doc, path, probe } = await opened("a.ts", "one\n");
     await doc.save("two\n");
     assert.equal(await onDisk(path), "TWO\n");
-    assert.deepEqual(probe.writes.map(w => w.expected).slice(-1), ["one\n"]);
+    assert.deepEqual(probe.writes.map((w) => w.expected).slice(-1), ["one\n"]);
     assert.equal(doc.snapshot, "TWO\n");
     assert.equal(doc.dirty("TWO\n"), false);
     assert.equal(doc.notice, undefined);
@@ -658,9 +778,10 @@ describe("formatting on save", () => {
 
   it("writes the text as typed with a notice when the formatter run throws", async () => {
     await prettier(UPPER);
-    const { doc, path } = await opened("a.ts", "one\n", host => ({
+    const { doc, path } = await opened("a.ts", "one\n", (host) => ({
       ...host,
-      exec: (command, args, options) => (options?.cwd !== undefined ? Promise.reject(new Error("timed out")) : host.exec(command, args, options)),
+      exec: (command, args, options) =>
+        options?.cwd !== undefined ? Promise.reject(new Error("timed out")) : host.exec(command, args, options),
     }));
     await doc.save("two\n");
     assert.equal(await onDisk(path), "two\n");
@@ -704,7 +825,10 @@ describe("formatting on save", () => {
     await doc.save("two\n");
     await doc.overwrite("two\n");
     assert.equal(await onDisk(path), "TWO\n");
-    assert.deepEqual(probe.writes.slice(-1).map(w => w.expected), ["external\n"]);
+    assert.deepEqual(
+      probe.writes.slice(-1).map((w) => w.expected),
+      ["external\n"],
+    );
     assert.equal(doc.snapshot, "TWO\n");
     assert.equal(doc.conflict, undefined);
     await clean();
@@ -759,7 +883,13 @@ describe("handing off to another editor", () => {
 
   it("may not open when the pane was edited while the save ran", async () => {
     const pane = { text: "two\n" };
-    const { doc, path } = await opened("a.txt", "one\n", host => ({ ...host, writeTextFile: async (p, t, e) => { pane.text = "three\n"; return host.writeTextFile(p, t, e); } }));
+    const { doc, path } = await opened("a.txt", "one\n", (host) => ({
+      ...host,
+      writeTextFile: async (p, t, e) => {
+        pane.text = "three\n";
+        return host.writeTextFile(p, t, e);
+      },
+    }));
     const result = await doc.handOff(pane.text, () => pane.text);
     assert.equal(await onDisk(path), "two\n");
     assert.equal(result.open, false);
@@ -768,7 +898,13 @@ describe("handing off to another editor", () => {
   it("may not open when a formatted save ran while the pane was edited, and shows nothing", async () => {
     await fakePrettier("tr a-z A-Z");
     const pane = { text: "two\n" };
-    const { doc, path } = await opened("a.ts", "one\n", host => ({ ...host, writeTextFile: async (p, t, e) => { pane.text = "three\n"; return host.writeTextFile(p, t, e); } }));
+    const { doc, path } = await opened("a.ts", "one\n", (host) => ({
+      ...host,
+      writeTextFile: async (p, t, e) => {
+        pane.text = "three\n";
+        return host.writeTextFile(p, t, e);
+      },
+    }));
     const result = await doc.handOff(pane.text, () => pane.text);
     assert.equal(await onDisk(path), "TWO\n");
     assert.equal(result.open, false);
@@ -777,7 +913,13 @@ describe("handing off to another editor", () => {
 
   it("may not open when the write fails after the pane went back to the saved text", async () => {
     const pane = { text: "two\n" };
-    const { doc, path } = await opened("a.txt", "one\n", host => ({ ...host, writeTextFile: async () => { pane.text = "one\n"; throw new Error("disk full"); } }));
+    const { doc, path } = await opened("a.txt", "one\n", (host) => ({
+      ...host,
+      writeTextFile: async () => {
+        pane.text = "one\n";
+        throw new Error("disk full");
+      },
+    }));
     const result = await doc.handOff(pane.text, () => pane.text);
     assert.equal(result.open, false);
     assert.match(doc.failure ?? "", /Could not save/);
@@ -814,9 +956,15 @@ describe("handing off to another editor", () => {
 
   it("may not open and writes nothing while a save is in flight", async () => {
     const held = gate();
-    const { doc, path, probe } = await opened("a.txt", "one\n", host => ({ ...host, writeTextFile: async (p, t, e) => { await held.promise; return host.writeTextFile(p, t, e); } }));
+    const { doc, path, probe } = await opened("a.txt", "one\n", (host) => ({
+      ...host,
+      writeTextFile: async (p, t, e) => {
+        await held.promise;
+        return host.writeTextFile(p, t, e);
+      },
+    }));
     const first = doc.save("two\n");
-    await new Promise(resolve => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
     const result = await doc.handOff("one\n");
     assert.equal(result.open, false);
     held.open();
@@ -859,7 +1007,11 @@ describe("handing off to another editor", () => {
     const path = join(dir, "remote.txt");
     await writeFile(path, "one\n");
     const { host } = realHost();
-    const doc = new EditorDocument({ ...host, readTextFile: async (p, o) => host.readTextFile(p, { ...o, on: null }) }, path, "other");
+    const doc = new EditorDocument(
+      { ...host, readTextFile: async (p, o) => host.readTextFile(p, { ...o, on: null }) },
+      path,
+      "other",
+    );
     await doc.open();
     assert.equal(doc.status.kind, "readonly");
     assert.equal((await doc.handOff("one\n")).open, false);

@@ -1,7 +1,15 @@
 import { foldRows, parseDiff, type Cell, type Row } from "./diff.ts";
 import type { Exec } from "../kernel/exec.ts";
 import { applyReplacements, ReplacePattern, resolveReplacement, type Replacement } from "../kernel/replace.ts";
-import { isCommitId, parseViewTarget, type AtTarget, type DiffTarget, type MatchRange, type ReplaceTarget, type ViewTarget } from "../kernel/view-targets.ts";
+import {
+  isCommitId,
+  parseViewTarget,
+  type AtTarget,
+  type DiffTarget,
+  type MatchRange,
+  type ReplaceTarget,
+  type ViewTarget,
+} from "../kernel/view-targets.ts";
 export { TARGETS_KEY, EARLIER_TARGETS_KEY } from "../kernel/view-targets.ts";
 
 export type { AtTarget, DiffTarget, ReplaceTarget, ViewTarget };
@@ -22,23 +30,36 @@ export const asTarget = parseViewTarget;
 
 /** Whether a pane has to load again: the target it should show is not the one it shows. */
 export function differsFrom(next: ViewTarget, shown: ViewTarget | undefined): boolean {
-  if (!shown || next.root !== shown.root || next.path !== shown.path || next.on !== shown.on || next.seq !== shown.seq) return true;
+  if (!shown || next.root !== shown.root || next.path !== shown.path || next.on !== shown.on || next.seq !== shown.seq)
+    return true;
   if (next.kind === "at" && shown.kind === "at") return rangeDiffers(next, shown);
   if (next.kind === "replace" && shown.kind === "replace") return replaceDiffers(next, shown);
   return next.kind !== shown.kind;
 }
 
 const replaceDiffers = (a: ReplaceTarget, b: ReplaceTarget): boolean =>
-  a.replace !== b.replace || a.preserveCase !== b.preserveCase || a.focus !== b.focus
-  || a.query.pattern !== b.query.pattern || a.query.isRegExp !== b.query.isRegExp
-  || a.query.isCaseSensitive !== b.query.isCaseSensitive || a.query.isWordMatch !== b.query.isWordMatch
-  || a.matches.length !== b.matches.length
-  || a.matches.some((range, i) => {
+  a.replace !== b.replace ||
+  a.preserveCase !== b.preserveCase ||
+  a.focus !== b.focus ||
+  a.query.pattern !== b.query.pattern ||
+  a.query.isRegExp !== b.query.isRegExp ||
+  a.query.isCaseSensitive !== b.query.isCaseSensitive ||
+  a.query.isWordMatch !== b.query.isWordMatch ||
+  a.matches.length !== b.matches.length ||
+  a.matches.some((range, i) => {
     const other = b.matches[i];
-    return !other || a.texts[i] !== b.texts[i] || range.startLine !== other.startLine || range.startColumn !== other.startColumn || range.endLine !== other.endLine || range.endColumn !== other.endColumn;
+    return (
+      !other ||
+      a.texts[i] !== b.texts[i] ||
+      range.startLine !== other.startLine ||
+      range.startColumn !== other.startColumn ||
+      range.endLine !== other.endLine ||
+      range.endColumn !== other.endColumn
+    );
   });
 
-const rangeDiffers = (a: AtTarget, b: AtTarget): boolean => a.line !== b.line || a.column !== b.column || a.endLine !== b.endLine || a.endColumn !== b.endColumn;
+const rangeDiffers = (a: AtTarget, b: AtTarget): boolean =>
+  a.line !== b.line || a.column !== b.column || a.endLine !== b.endLine || a.endColumn !== b.endColumn;
 
 /** Whether a 10 s tick reloads: only a file on another machine, which no folder watch sees, and never over a load still running. */
 export function reloadsOnTick(target: ViewTarget | undefined, loading: boolean): boolean {
@@ -67,7 +88,13 @@ export function targetToShow(shared: unknown, props: unknown, focusedSpace?: unk
  * @param {number} index - Zero-based row index in `rows`.
  * @returns {number} Zero-based index in the displayed rows.
  */
-export function shownIndexOf(target: ViewTarget, rows: readonly Row[], context: number, expanded: ReadonlySet<number>, index: number): number {
+export function shownIndexOf(
+  target: ViewTarget,
+  rows: readonly Row[],
+  context: number,
+  expanded: ReadonlySet<number>,
+  index: number,
+): number {
   if (target.kind === "at") return index;
   if (index < 0) return 0;
   let covered = 0;
@@ -115,7 +142,16 @@ export type Loader = {
  * Reads write nothing under .git (no index refresh or lock, no fsmonitor cookie): the folder watch would see it, and every refresh would start the next one.
  * A path after `--` names exactly that file: `*`, `?` and `[` in a name are not patterns.
  */
-export const DIFF_FLAGS = ["--literal-pathspecs", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false", "-c", "diff.suppressBlankEmpty=false"];
+export const DIFF_FLAGS = [
+  "--literal-pathspecs",
+  "--no-optional-locks",
+  "-c",
+  "core.fsmonitor=false",
+  "-c",
+  "diff.autoRefreshIndex=false",
+  "-c",
+  "diff.suppressBlankEmpty=false",
+];
 
 const message = (text: string): View => ({ kind: "message", text });
 
@@ -132,9 +168,16 @@ export function untrackedRows(text: string): Row[] {
 export function displayRows(rows: readonly Row[], context: number, expanded: ReadonlySet<number>): DisplayRow[] {
   return foldRows(rows, context, expanded).flatMap((segment): DisplayRow[] => {
     if (segment.kind === "hidden") return [{ kind: "hidden", id: segment.id, label: hiddenLabel(segment.count) }];
-    return segment.rows.map((row): DisplayRow => row.kind === "same"
-      ? row
-      : { kind: "change", block: row.block, ...(row.left && { left: row.left }), ...(row.right && { right: row.right }) });
+    return segment.rows.map((row): DisplayRow =>
+      row.kind === "same"
+        ? row
+        : {
+            kind: "change",
+            block: row.block,
+            ...(row.left && { left: row.left }),
+            ...(row.right && { right: row.right }),
+          },
+    );
   });
 }
 
@@ -164,9 +207,15 @@ async function atView(deps: Loader, target: AtTarget): Promise<View> {
     if (text === null) return message(`Cannot read ${path} (too large or unreadable)`);
     if (text.includes("\0")) return message("Binary file");
     const lines = splitLines(text);
-    const rows = lines.map((line, i): Row => ({ kind: "same", left: { line: i + 1, text: line }, right: { line: i + 1, text: line } }));
+    const rows = lines.map((line, i): Row => ({
+      kind: "same",
+      left: { line: i + 1, text: line },
+      right: { line: i + 1, text: line },
+    }));
     const marks = marksOf(lines, target);
-    return rows.length === 0 ? { kind: "rows", rows, marks } : { kind: "rows", rows, center: Math.min(target.line, rows.length - 1), marks };
+    return rows.length === 0
+      ? { kind: "rows", rows, marks }
+      : { kind: "rows", rows, center: Math.min(target.line, rows.length - 1), marks };
   } catch (e) {
     return message(String(e));
   }
@@ -181,12 +230,15 @@ const FILE_CHANGED = "The file changed since the search";
 type Run = { first: number; last: number; endLine: number; replacements: Replacement[] };
 
 /** The last line a range changes: a range that ends at the start of a later line leaves that line out. */
-const lastTouched = ({ startLine, endLine, endColumn }: MatchRange): number => (endColumn === 0 && endLine > startLine ? endLine - 1 : endLine);
+const lastTouched = ({ startLine, endLine, endColumn }: MatchRange): number =>
+  endColumn === 0 && endLine > startLine ? endLine - 1 : endLine;
 
 /** The runs of the replacements, in file order: ranges on the same or on adjacent touched lines join one run. */
 function runsOf(replacements: readonly Replacement[]): Run[] {
   const runs: Run[] = [];
-  const ordered = [...replacements].sort((a, b) => a.range.startLine - b.range.startLine || a.range.startColumn - b.range.startColumn);
+  const ordered = [...replacements].sort(
+    (a, b) => a.range.startLine - b.range.startLine || a.range.startColumn - b.range.startColumn,
+  );
   for (const replacement of ordered) {
     const { range } = replacement;
     const run = runs.at(-1);
@@ -195,7 +247,12 @@ function runsOf(replacements: readonly Replacement[]): Run[] {
       run.endLine = Math.max(run.endLine, range.endLine);
       run.replacements.push(replacement);
     } else {
-      runs.push({ first: range.startLine, last: lastTouched(range), endLine: range.endLine, replacements: [replacement] });
+      runs.push({
+        first: range.startLine,
+        last: lastTouched(range),
+        endLine: range.endLine,
+        replacements: [replacement],
+      });
     }
   }
   return runs;
@@ -204,12 +261,20 @@ function runsOf(replacements: readonly Replacement[]): Run[] {
 type FileEnd = "break" | "eof";
 
 /** Appends one change block's side-by-side rows for `old` on the left and `fresh` on the right. */
-function appendChangeBlock(rows: Row[], block: number, firstLine: number, shift: number, old: readonly string[], fresh: readonly string[]): void {
+function appendChangeBlock(
+  rows: Row[],
+  block: number,
+  firstLine: number,
+  shift: number,
+  old: readonly string[],
+  fresh: readonly string[],
+): void {
   for (let i = 0; i < Math.max(old.length, fresh.length); i++) {
     const left = old[i];
     const right = fresh[i];
     rows.push({
-      kind: "change", block,
+      kind: "change",
+      block,
       ...(left !== undefined && { left: { line: firstLine + 1 + i, text: left } }),
       ...(right !== undefined && { right: { line: firstLine + 1 + shift + i, text: right } }),
     });
@@ -217,14 +282,29 @@ function appendChangeBlock(rows: Row[], block: number, firstLine: number, shift:
 }
 
 /** The rows of a file with the replacements applied: unchanged lines as same rows, each run of touched lines as one change block, and the row the block of the focused match starts at. */
-function previewRows({ lines, replacements, focusLine, fileEnd }: { lines: readonly string[]; replacements: readonly Replacement[]; focusLine: number; fileEnd: FileEnd }): { rows: Row[]; center: number | undefined } | undefined {
+function previewRows({
+  lines,
+  replacements,
+  focusLine,
+  fileEnd,
+}: {
+  lines: readonly string[];
+  replacements: readonly Replacement[];
+  focusLine: number;
+  fileEnd: FileEnd;
+}): { rows: Row[]; center: number | undefined } | undefined {
   const rows: Row[] = [];
   let center: number | undefined;
   let shift = 0;
   let next = 0;
   let block = 0;
   const copyUntil = (end: number): void => {
-    for (; next < end; next++) rows.push({ kind: "same", left: { line: next + 1, text: lines[next] ?? "" }, right: { line: next + 1 + shift, text: lines[next] ?? "" } });
+    for (; next < end; next++)
+      rows.push({
+        kind: "same",
+        left: { line: next + 1, text: lines[next] ?? "" },
+        right: { line: next + 1 + shift, text: lines[next] ?? "" },
+      });
   };
   for (const run of runsOf(replacements)) {
     const changed = changedLines(lines, run, fileEnd);
@@ -243,21 +323,33 @@ function previewRows({ lines, replacements, focusLine, fileEnd }: { lines: reado
 }
 
 /** The old and new lines of one run, or undefined when its replacements do not fit the lines. */
-function changedLines(lines: readonly string[], run: Run, fileEnd: FileEnd): { old: string[]; fresh: string[] } | undefined {
+function changedLines(
+  lines: readonly string[],
+  run: Run,
+  fileEnd: FileEnd,
+): { old: string[]; fresh: string[] } | undefined {
   const last = Math.min(run.last, lines.length - 1);
   const old = lines.slice(run.first, last + 1);
   // A range ending at the start of the next line is applied with that line in the text; the line is left out of the block unless the replacement took the line break before it.
   const tail = run.endLine > last ? run.endLine : undefined;
-  const source = tail === undefined ? old : [...old, ...lines.slice(last + 1, tail + 1), ...(tail >= lines.length ? [""] : [])];
+  const source =
+    tail === undefined ? old : [...old, ...lines.slice(last + 1, tail + 1), ...(tail >= lines.length ? [""] : [])];
   const shifted = run.replacements.map(({ range, expected, replacement }): Replacement => ({
-    range: { startLine: range.startLine - run.first, startColumn: range.startColumn, endLine: range.endLine - run.first, endColumn: range.endColumn },
-    expected, replacement,
+    range: {
+      startLine: range.startLine - run.first,
+      startColumn: range.startColumn,
+      endLine: range.endLine - run.first,
+      endColumn: range.endColumn,
+    },
+    expected,
+    replacement,
   }));
   const applied = applyReplacements(source.join("\n"), shifted);
   if (!applied.ok) return undefined;
   if (tail === undefined) {
     // At the end of a file with no final line break, applied.text is the true file suffix, so a trailing empty line from split(/\r?\n/) does not exist in the written file.
-    const fresh = last === lines.length - 1 && fileEnd === "eof" ? splitLines(applied.text) : applied.text.split(/\r?\n/);
+    const fresh =
+      last === lines.length - 1 && fileEnd === "eof" ? splitLines(applied.text) : applied.text.split(/\r?\n/);
     return { old, fresh };
   }
   const fresh = applied.text.split(/\r?\n/);
@@ -285,16 +377,29 @@ async function replaceView(deps: Loader, target: ReplaceTarget): Promise<View> {
       };
     });
     const applied = applyReplacements(text, replacements);
-    const preview = applied.ok ? previewRows({ lines, replacements, focusLine: target.matches[target.focus]?.startLine ?? 0, fileEnd: text.endsWith("\n") ? "break" : "eof" }) : undefined;
+    const preview = applied.ok
+      ? previewRows({
+          lines,
+          replacements,
+          focusLine: target.matches[target.focus]?.startLine ?? 0,
+          fileEnd: text.endsWith("\n") ? "break" : "eof",
+        })
+      : undefined;
     if (!preview) return message(FILE_CHANGED);
-    return preview.center === undefined ? { kind: "rows", rows: preview.rows } : { kind: "rows", rows: preview.rows, center: preview.center };
+    return preview.center === undefined
+      ? { kind: "rows", rows: preview.rows }
+      : { kind: "rows", rows: preview.rows, center: preview.center };
   } catch (e) {
     return message(String(e));
   }
 }
 
 async function untrackedView(deps: Loader, { root, path, on }: DiffTarget): Promise<View> {
-  const status = await deps.exec("git", [...DIFF_FLAGS, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", path], { cwd: root, on });
+  const status = await deps.exec(
+    "git",
+    [...DIFF_FLAGS, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", path],
+    { cwd: root, on },
+  );
   if (status.code !== 0 || !status.stdout.startsWith("??")) return message("No changes");
   const text = await deps.readTextFile(`${root}/${path}`, { on });
   if (text === null) return message("Cannot read this file (too large or unreadable)");
@@ -307,7 +412,10 @@ export const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 /** The id of the empty blob in the repository, as git hashes it (40 hex characters in a SHA-1 repository, 64 in a SHA-256 one); absent when git cannot say. */
 async function emptyBlobId(deps: Loader, { root, on }: DiffTarget): Promise<string | undefined> {
-  const hashed = await deps.exec("git", [...DIFF_FLAGS, "hash-object", "-t", "blob", "--no-filters", "/dev/null"], { cwd: root, on });
+  const hashed = await deps.exec("git", [...DIFF_FLAGS, "hash-object", "-t", "blob", "--no-filters", "/dev/null"], {
+    cwd: root,
+    on,
+  });
   const id = hashed.stdout.trim();
   return hashed.code === 0 && /^[0-9a-f]+$/.test(id) ? id : undefined;
 }
@@ -316,7 +424,7 @@ async function emptyBlobId(deps: Loader, { root, on }: DiffTarget): Promise<stri
 async function noRowsView(deps: Loader, target: DiffTarget, output: string): Promise<View> {
   if (/^Binary files .* differ$|^GIT binary patch$/m.test(output)) return message("Binary file changed");
   if (/^old mode \d+$/m.test(output) && /^new mode \d+$/m.test(output)) return message("Mode changed");
-  return renamedView(output) ?? await emptyFileView(deps, target, output) ?? message("The diff has no lines");
+  return renamedView(output) ?? (await emptyFileView(deps, target, output)) ?? message("The diff has no lines");
 }
 
 /** The message for a rename with no content change, naming the old path. */
@@ -342,7 +450,10 @@ const headKey = ({ root, on }: DiffTarget): string => JSON.stringify([on ?? null
 async function diffBase(deps: Loader, target: DiffTarget): Promise<string> {
   const key = headKey(target);
   if (deps.heads?.has(key)) return "HEAD";
-  const head = await deps.exec("git", [...DIFF_FLAGS, "rev-parse", "--verify", "HEAD"], { cwd: target.root, on: target.on });
+  const head = await deps.exec("git", [...DIFF_FLAGS, "rev-parse", "--verify", "HEAD"], {
+    cwd: target.root,
+    on: target.on,
+  });
   if (head.code !== 0) return EMPTY_TREE;
   deps.heads?.add(key);
   return "HEAD";
@@ -358,13 +469,15 @@ export function loadView(deps: Loader, target: ViewTarget): Promise<View> {
 function commitDiffArgs({ commit, parent, path, oldPath }: DiffTarget & { commit: string }): string[] {
   const paths = oldPath === undefined || oldPath === path ? [path] : [oldPath, path];
   const flags = ["-U1000000", "-M", "--no-ext-diff", "--no-textconv", "--no-color"];
-  if (parent === undefined) return [...DIFF_FLAGS, "diff-tree", "-p", "--root", "--no-commit-id", ...flags, commit, "--", ...paths];
+  if (parent === undefined)
+    return [...DIFF_FLAGS, "diff-tree", "-p", "--root", "--no-commit-id", ...flags, commit, "--", ...paths];
   return [...DIFF_FLAGS, "diff", parent, commit, ...flags, "--", ...paths];
 }
 
 /** The view of one file's change in a commit, read with a single git diff; a commit or parent that is not an id is refused before anything runs. */
 async function commitDiffView(deps: Loader, target: DiffTarget & { commit: string }): Promise<View> {
-  if (!isCommitId(target.commit) || (target.parent !== undefined && !isCommitId(target.parent))) return message("Not a commit id");
+  if (!isCommitId(target.commit) || (target.parent !== undefined && !isCommitId(target.parent)))
+    return message("Not a commit id");
   try {
     const diff = await deps.exec("git", commitDiffArgs(target), { cwd: target.root, on: target.on });
     if (diff.code !== 0) return message(diff.stderr.trim() || "git diff failed");
@@ -382,8 +495,13 @@ const HEADER = /^diff --git (?:a\/(?<bare>.+) b\/\k<bare>|"a\/(?<quoted>(?:[^"\\
 
 /** Whether git's output is a type change (a file replaced by a symlink or the reverse), which it prints as two patches for one path: the file deleted, then the new one added. */
 function isTypeChange(output: string): boolean {
-  const paths = [...output.matchAll(HEADER)].map(m => m.groups?.["bare"] ?? m.groups?.["quoted"]);
-  return paths.length === 2 && paths[0] === paths[1] && /^deleted file mode /m.test(output) && /^new file mode /m.test(output);
+  const paths = [...output.matchAll(HEADER)].map((m) => m.groups?.["bare"] ?? m.groups?.["quoted"]);
+  return (
+    paths.length === 2 &&
+    paths[0] === paths[1] &&
+    /^deleted file mode /m.test(output) &&
+    /^new file mode /m.test(output)
+  );
 }
 
 /** The view of git's non-empty unified diff of one file: its rows, or a message for a diff that does not parse or holds no rows; marked deleted when the file is gone. */
@@ -391,7 +509,8 @@ async function viewOfDiff(deps: Loader, target: DiffTarget, stdout: string): Pro
   if (isTypeChange(stdout)) return message("Type changed");
   const parsed = parseDiff(stdout);
   if (!parsed.ok) return message(parsed.reason);
-  const view: View = parsed.rows.length === 0 ? await noRowsView(deps, target, stdout) : { kind: "rows", rows: parsed.rows };
+  const view: View =
+    parsed.rows.length === 0 ? await noRowsView(deps, target, stdout) : { kind: "rows", rows: parsed.rows };
   return /^deleted file mode /m.test(stdout) ? { ...view, deleted: true } : view;
 }
 
@@ -401,7 +520,11 @@ async function diffView(deps: Loader, target: DiffTarget): Promise<View> {
   const { root, path, on } = target;
   const runDiff = async (): ReturnType<Loader["exec"]> => {
     const base = await diffBase(deps, target);
-    return deps.exec("git", [...DIFF_FLAGS, "diff", base, "-U1000000", "--no-ext-diff", "--no-textconv", "--no-color", "--", path], { cwd: root, on });
+    return deps.exec(
+      "git",
+      [...DIFF_FLAGS, "diff", base, "-U1000000", "--no-ext-diff", "--no-textconv", "--no-color", "--", path],
+      { cwd: root, on },
+    );
   };
   try {
     let diff = await runDiff();

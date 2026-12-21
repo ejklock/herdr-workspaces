@@ -86,14 +86,25 @@ describe("every icon id has its SVG", () => {
   const dir = join(import.meta.dirname, "..", "..", "mods", "editor-files", "icons");
   const light = table.light;
   const ids = new Set<string>([table.file, table.folder]);
-  for (const map of [table.fileNames, table.fileExtensions, table.folderNames, light.fileNames, light.fileExtensions, light.folderNames]) {
+  for (const map of [
+    table.fileNames,
+    table.fileExtensions,
+    table.folderNames,
+    light.fileNames,
+    light.fileExtensions,
+    light.folderNames,
+  ]) {
     for (const id of Object.values(map)) ids.add(id);
   }
-  const folderIds = new Set<string>([table.folder, ...Object.values(table.folderNames), ...Object.values(light.folderNames)]);
+  const folderIds = new Set<string>([
+    table.folder,
+    ...Object.values(table.folderNames),
+    ...Object.values(light.folderNames),
+  ]);
   for (const id of folderIds) ids.add(id.endsWith("_light") ? `${id.slice(0, -6)}-open_light` : `${id}-open`);
 
   it("finds an SVG for each id the lookup can return", () => {
-    const missing = [...ids].filter(id => !existsSync(join(dir, `${id}.svg`)));
+    const missing = [...ids].filter((id) => !existsSync(join(dir, `${id}.svg`)));
     assert.deepEqual(missing, []);
   });
 });

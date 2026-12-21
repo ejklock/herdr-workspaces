@@ -1,12 +1,24 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { svgSize, viewerKey, viewerStep, wheelZoom, initialViewer, type ViewerSizes, type ViewerState } from "../../src/editor/viewer.ts";
+import {
+  svgSize,
+  viewerKey,
+  viewerStep,
+  wheelZoom,
+  initialViewer,
+  type ViewerSizes,
+  type ViewerState,
+} from "../../src/editor/viewer.ts";
 
-const near = (actual: number, expected: number): void => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} is not ${expected}`);
+const near = (actual: number, expected: number): void =>
+  assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} is not ${expected}`);
 
 describe("svg size", () => {
   it("reads the viewBox size", () => {
-    assert.deepEqual(svgSize('<svg viewBox="0 0 800 400" xmlns="http://www.w3.org/2000/svg"></svg>'), { width: 800, height: 400 });
+    assert.deepEqual(svgSize('<svg viewBox="0 0 800 400" xmlns="http://www.w3.org/2000/svg"></svg>'), {
+      width: 800,
+      height: 400,
+    });
   });
 
   it("reads the size of a viewBox that starts below zero", () => {
@@ -26,7 +38,10 @@ describe("svg size", () => {
   });
 
   it("ignores a max-width style and uses the viewBox", () => {
-    assert.deepEqual(svgSize('<svg style="max-width: 812px;" viewBox="0 0 640 320"></svg>'), { width: 640, height: 320 });
+    assert.deepEqual(svgSize('<svg style="max-width: 812px;" viewBox="0 0 640 320"></svg>'), {
+      width: 640,
+      height: 320,
+    });
   });
 
   it("parses a viewBox with commas and extra spaces", () => {
@@ -48,7 +63,10 @@ describe("svg size", () => {
   });
 
   it("skips the xml declaration and comments before the root", () => {
-    assert.deepEqual(svgSize('<?xml version="1.0"?>\n<!-- <svg viewBox="0 0 1 1"> -->\n<svg viewBox="0 0 50 25"></svg>'), { width: 50, height: 25 });
+    assert.deepEqual(
+      svgSize('<?xml version="1.0"?>\n<!-- <svg viewBox="0 0 1 1"> -->\n<svg viewBox="0 0 50 25"></svg>'),
+      { width: 50, height: 25 },
+    );
   });
 
   it("is undefined for text that is not an svg", () => {
@@ -61,7 +79,10 @@ describe("svg size", () => {
   });
 });
 
-const sizes = (natural: { width: number; height: number }, viewport = { width: 400, height: 300 }): ViewerSizes => ({ natural, viewport });
+const sizes = (natural: { width: number; height: number }, viewport = { width: 400, height: 300 }): ViewerSizes => ({
+  natural,
+  viewport,
+});
 const NATURAL = sizes({ width: 800, height: 400 });
 const at = (state: Partial<ViewerState>): ViewerState => ({ ...initialViewer(), ...state });
 
@@ -138,14 +159,18 @@ describe("viewer step", () => {
 
 describe("viewer step with the box", () => {
   it("fits both axes when asked, never above full size", () => {
-    const both = (natural: { width: number; height: number }) => viewerStep(at({}), { kind: "fit", both: true }, sizes(natural, { width: 600, height: 400 }));
+    const both = (natural: { width: number; height: number }) =>
+      viewerStep(at({}), { kind: "fit", both: true }, sizes(natural, { width: 600, height: 400 }));
     assert.equal(both({ width: 800, height: 1600 }).zoom, 0.25);
     assert.equal(both({ width: 400, height: 100 }).zoom, 1);
     assert.equal(both({ width: 1200, height: 100 }).zoom, 0.5);
   });
 
   it("keeps the width-only fit without the option", () => {
-    assert.equal(viewerStep(at({}), { kind: "fit" }, sizes({ width: 800, height: 1600 }, { width: 400, height: 100 })).zoom, 0.5);
+    assert.equal(
+      viewerStep(at({}), { kind: "fit" }, sizes({ width: 800, height: 1600 }, { width: 400, height: 100 })).zoom,
+      0.5,
+    );
   });
 
   it("keeps y at 0 when the picture fits the box vertically after a zoom out", () => {
@@ -166,7 +191,10 @@ describe("wheel zoom", () => {
   it("steps once when small deltas add up to 50", () => {
     let wheel = { steps: 0, remainder: 0 };
     const steps: number[] = [];
-    for (let i = 0; i < 5; i++) { wheel = wheelZoom(wheel.remainder, 10); steps.push(wheel.steps); }
+    for (let i = 0; i < 5; i++) {
+      wheel = wheelZoom(wheel.remainder, 10);
+      steps.push(wheel.steps);
+    }
     assert.deepEqual(steps, [0, 0, 0, 0, 1]);
     assert.equal(wheel.remainder, 0);
   });

@@ -142,7 +142,10 @@ async function bundled(name, source, options = {}) {
 
 /** Runs the bundle at `file` in Node with the prototypes frozen and the timers refusing calls. */
 function runFrozen(file) {
-  return spawnSync(process.execPath, ["--input-type=module", "-e", RUN_FROZEN, file], { encoding: "utf8", timeout: 60000 });
+  return spawnSync(process.execPath, ["--input-type=module", "-e", RUN_FROZEN, file], {
+    encoding: "utf8",
+    timeout: 60000,
+  });
 }
 
 test("an Effect program runs and decodes under frozen prototypes when bundled with the shim", async () => {
@@ -215,9 +218,17 @@ test("an AbortController sets aborted and reason and calls an abort listener onc
 });
 
 test("a runtime that has the four classes gives the bundle its own, not a package's", async () => {
-  const run = spawnSync(process.execPath, [await bundled("native", NATIVE_PROGRAM)], { encoding: "utf8", timeout: 60000 });
+  const run = spawnSync(process.execPath, [await bundled("native", NATIVE_PROGRAM)], {
+    encoding: "utf8",
+    timeout: 60000,
+  });
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(JSON.parse(run.stdout.trim()), { TextEncoder: true, TextDecoder: true, AbortController: true, AbortSignal: true });
+  assert.deepEqual(JSON.parse(run.stdout.trim()), {
+    TextEncoder: true,
+    TextDecoder: true,
+    AbortController: true,
+    AbortSignal: true,
+  });
 });
 
 test("a bundle whose code names none of the four classes carries none of the packages' code", async () => {
@@ -227,7 +238,10 @@ test("a bundle whose code names none of the four classes carries none of the pac
 });
 
 test("a bundle that names only TextEncoder carries no abort code", async () => {
-  const output = readFileSync(await bundled("encoder-only", `process.stdout.write(String(new TextEncoder().encode("a")) + "\\n");`), "utf8");
+  const output = readFileSync(
+    await bundled("encoder-only", `process.stdout.write(String(new TextEncoder().encode("a")) + "\\n");`),
+    "utf8",
+  );
   assert.doesNotMatch(output, /AbortController|AbortSignal/);
 });
 
@@ -238,8 +252,11 @@ test("a runtime that has only the abort classes gives the bundle its own and a p
     text: new TextDecoder().decode(new TextEncoder().encode("h\u00e9")) === "h\u00e9",
   }) + "\\n");
   `;
-  const script = 'delete globalThis.TextEncoder; delete globalThis.TextDecoder; await import(process.argv[1]);';
-  const run = spawnSync(process.execPath, ["--input-type=module", "-e", script, await bundled("mixed", program)], { encoding: "utf8", timeout: 60000 });
+  const script = "delete globalThis.TextEncoder; delete globalThis.TextDecoder; await import(process.argv[1]);";
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", script, await bundled("mixed", program)], {
+    encoding: "utf8",
+    timeout: 60000,
+  });
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(JSON.parse(run.stdout.trim()), { abort: true, text: true });
 });
@@ -248,7 +265,11 @@ const USAGE = "usage: node bin/plugin/bundle.mjs [--no-shim] [--external <module
 
 /** Runs the bundler's command line from the repository, where it finds esbuild and acorn. */
 function bundler(...args) {
-  return spawnSync(process.execPath, [join(repo, "bin", "plugin", "bundle.mjs"), ...args], { cwd: repo, encoding: "utf8", timeout: 60000 });
+  return spawnSync(process.execPath, [join(repo, "bin", "plugin", "bundle.mjs"), ...args], {
+    cwd: repo,
+    encoding: "utf8",
+    timeout: 60000,
+  });
 }
 
 for (const [title, args] of [

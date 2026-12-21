@@ -147,7 +147,8 @@ function readWord(scan: Scan): void {
 }
 
 /** Whether a heredoc's line is its terminator. */
-const terminates = (heredoc: PendingHeredoc, line: string): boolean => (heredoc.stripTabs ? line.replace(/^\t+/, "") : line) === heredoc.terminator;
+const terminates = (heredoc: PendingHeredoc, line: string): boolean =>
+  (heredoc.stripTabs ? line.replace(/^\t+/, "") : line) === heredoc.terminator;
 
 /** Reads one line of a heredoc's body and its line end; true when it was the terminator or the text's last line. */
 function readHeredocLine(scan: Scan, heredoc: PendingHeredoc): boolean {
@@ -209,10 +210,16 @@ function readOperator(scan: Scan): boolean {
 }
 
 /** The readers of the tokens that are not words, in the order they are tried. */
-const CONTROL_READERS: readonly ((scan: Scan) => boolean)[] = [readNewline, readComment, readBlank, readOperator, readRedirection];
+const CONTROL_READERS: readonly ((scan: Scan) => boolean)[] = [
+  readNewline,
+  readComment,
+  readBlank,
+  readOperator,
+  readRedirection,
+];
 
 /** Reads the token at the scan's place that is not a word; false when a word starts there. */
-const readControl = (scan: Scan): boolean => CONTROL_READERS.some(read => read(scan));
+const readControl = (scan: Scan): boolean => CONTROL_READERS.some((read) => read(scan));
 
 /** Reads a heredoc marker or a redirection; false when neither starts at the scan's place. */
 function readRedirection(scan: Scan): boolean {
@@ -270,13 +277,13 @@ function nesting(token: ShellToken): number {
 
 /** One of the command's own lines, broken before each top-level operator when it is wider than `columns`. */
 function breakLine(line: ShellToken[], columns: number): ShellToken[][] {
-  if (lineWidth(line) <= columns || !line.some(token => token.kind === "operator")) return [line];
+  if (lineWidth(line) <= columns || !line.some((token) => token.kind === "operator")) return [line];
   const lines: ShellToken[][] = [];
   let current: ShellToken[] = [];
   let depth = 0;
   for (const token of line) {
     depth = Math.max(0, depth + nesting(token));
-    if (token.kind === "operator" && depth === 0 && current.some(kept => kept.kind !== "space")) {
+    if (token.kind === "operator" && depth === 0 && current.some((kept) => kept.kind !== "space")) {
       lines.push(trimEnd(current));
       current = [CONTINUATION];
     }
@@ -300,7 +307,7 @@ export function shellLines(tokens: readonly ShellToken[], columns: number): Shel
     if (token.kind === "newline") own.push([]);
     else own.at(-1)?.push(token);
   }
-  return own.flatMap(line => breakLine(line, columns));
+  return own.flatMap((line) => breakLine(line, columns));
 }
 
 /** A part of the agent's Markdown: text drawn as Markdown, or a shell fence's code drawn in the black block. */
@@ -323,13 +330,14 @@ function opens(line: string): OpenFence | undefined {
   const open = FENCE_OPEN.exec(line);
   if (open === null) return undefined;
   const language = (open[3] ?? "").trim().split(/\s+/)[0]?.toLowerCase() ?? "";
-  const shell = open[1] === "" && SHELL_LANGUAGES.has(language) ? { lines: [], console: language === "console" } : undefined;
+  const shell =
+    open[1] === "" && SHELL_LANGUAGES.has(language) ? { lines: [], console: language === "console" } : undefined;
   return { marker: open[2] ?? "", shell };
 }
 
 /** A shell fence's part: a console part when the fence is a console fence or one of its lines starts with a `$ ` prompt. */
 function shellPart(shell: { lines: string[]; console: boolean }): MarkdownPart {
-  const prompted = shell.lines.some(line => line.startsWith("$ "));
+  const prompted = shell.lines.some((line) => line.startsWith("$ "));
   return { kind: "shell", code: shell.lines.join("\n"), console: shell.console || prompted };
 }
 
@@ -390,19 +398,21 @@ export type ConsoleLine = { kind: "command" | "output"; text: string };
  * @returns {ConsoleLine[]} Its lines in order.
  */
 export function consoleLines(code: string): ConsoleLine[] {
-  return code.split("\n").map(line => (/^[$%] /.test(line) ? { kind: "command", text: line.slice(2) } : { kind: "output", text: line }));
+  return code
+    .split("\n")
+    .map((line) => (/^[$%] /.test(line) ? { kind: "command", text: line.slice(2) } : { kind: "output", text: line }));
 }
 
 /** A color's red, green and blue, 0 to 255; a short `#rgb` is read as `#rrggbb`, and an alpha is ignored. */
 function channels(color: Color): [number, number, number] {
   // oxlint-disable-next-line unicorn/no-useless-spread -- `color` is a string, so the spread splits it into its characters
-  const hex = color.length === 4 ? [...color.slice(1)].map(digit => digit + digit).join("") : color.slice(1, 7);
-  return [0, 2, 4].map(at => Number.parseInt(hex.slice(at, at + 2), 16) || 0) as [number, number, number];
+  const hex = color.length === 4 ? [...color.slice(1)].map((digit) => digit + digit).join("") : color.slice(1, 7);
+  return [0, 2, 4].map((at) => Number.parseInt(hex.slice(at, at + 2), 16) || 0) as [number, number, number];
 }
 
 /** A color's relative luminance, as WCAG 2 defines it. */
 function luminance(color: Color): number {
-  const [red, green, blue] = channels(color).map(channel => {
+  const [red, green, blue] = channels(color).map((channel) => {
     const value = channel / 255;
     return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
   }) as [number, number, number];
@@ -427,8 +437,8 @@ const STEP = 0.05;
 
 /** A color moved toward white by `amount`, 0 to 1. */
 function towardWhite(color: Color, amount: number): Color {
-  const mixed = channels(color).map(channel => Math.round(channel + (255 - channel) * amount));
-  return `#${mixed.map(channel => channel.toString(16).padStart(2, "0")).join("")}`;
+  const mixed = channels(color).map((channel) => Math.round(channel + (255 - channel) * amount));
+  return `#${mixed.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
 }
 
 /**

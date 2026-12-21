@@ -8,7 +8,16 @@
 // That record is parsed when its line is read into only the fields a view uses (`recordOf`), so a file's content
 // that Claude Code keeps in it (a Read's file, an Edit's original file) is never held. Every field is checked before
 // it is used; one of the wrong shape leaves the view to the input.
-import type { AgentView, AskedQuestion, DiffHunk, DiffLine, DiffOp, TextPart, ToolResult, ToolView } from "../../port/conversation.ts";
+import type {
+  AgentView,
+  AskedQuestion,
+  DiffHunk,
+  DiffLine,
+  DiffOp,
+  TextPart,
+  ToolResult,
+  ToolView,
+} from "../../port/conversation.ts";
 import { diffLines, partLines, partOf } from "../content-parts.ts";
 import { isFields, isName, isWhole, nameOf, type Fields } from "../record-fields.ts";
 
@@ -61,7 +70,6 @@ const PATCH_OPS: ReadonlyMap<string, DiffOp> = new Map([
 /** The mark jsdiff writes for a line that ends the file with no line break; it is not a line of the file. */
 const NO_NEWLINE_MARK = "\\";
 
-
 /** One line of a patch as a diff line; "skip" for the no-line-break mark, undefined for a line of the wrong shape. */
 function patchLine(value: unknown): DiffLine | "skip" | undefined {
   if (typeof value !== "string") return undefined;
@@ -71,7 +79,8 @@ function patchLine(value: unknown): DiffLine | "skip" | undefined {
 }
 
 function patchHunk(value: unknown): DiffHunk | undefined {
-  if (!isFields(value) || !isWhole(value.oldStart) || !isWhole(value.newStart) || !Array.isArray(value.lines)) return undefined;
+  if (!isFields(value) || !isWhole(value.oldStart) || !isWhole(value.newStart) || !Array.isArray(value.lines))
+    return undefined;
   const lines: DiffLine[] = [];
   for (const item of value.lines) {
     const line = patchLine(item);
@@ -100,12 +109,22 @@ function patchHunks(patch: unknown): DiffHunk[] | undefined {
 }
 
 /** The record's patch when it holds at least one hunk. */
-const heldPatch = (record: CallRecord | undefined): readonly DiffHunk[] | undefined => (record?.hunks !== undefined && record.hunks.length > 0 ? record.hunks : undefined);
+const heldPatch = (record: CallRecord | undefined): readonly DiffHunk[] | undefined =>
+  record?.hunks !== undefined && record.hunks.length > 0 ? record.hunks : undefined;
 
-const count = (lines: readonly DiffHunk[], op: DiffOp): number => lines.reduce((sum, hunk) => sum + hunk.lines.filter(line => line.op === op).length, 0);
+const count = (lines: readonly DiffHunk[], op: DiffOp): number =>
+  lines.reduce((sum, hunk) => sum + hunk.lines.filter((line) => line.op === op).length, 0);
 
 function updateOf(path: string, hunks: readonly DiffHunk[]): ToolView {
-  return { kind: "edit", path, change: "update", hunks, added: count(hunks, "add"), removed: count(hunks, "remove"), omitted: 0 };
+  return {
+    kind: "edit",
+    path,
+    change: "update",
+    hunks,
+    added: count(hunks, "add"),
+    removed: count(hunks, "remove"),
+    omitted: 0,
+  };
 }
 
 /** One replacement of an Edit or a MultiEdit as a hunk: the old string's lines removed, then the new string's added. */
@@ -120,7 +139,7 @@ function replacementOf(edit: unknown): DiffHunk | undefined {
 /** The hunks of a list of replacements; undefined when one is of the wrong shape. */
 function replacementsOf(edits: readonly unknown[]): DiffHunk[] | undefined {
   const hunks = edits.map(replacementOf);
-  return hunks.every(hunk => hunk !== undefined) ? hunks : undefined;
+  return hunks.every((hunk) => hunk !== undefined) ? hunks : undefined;
 }
 
 function editOf(input: Fields, { record }: CallOutcome): ToolView {
@@ -151,21 +170,33 @@ function writeOf(input: Fields, { record }: CallOutcome): ToolView {
   const lines = diffLines("add", content);
   const shown = lines.slice(0, WRITE_LINE_LIMIT);
   const change = record?.type === "update" ? "update" : "create";
-  return { kind: "edit", path, change, hunks: [{ oldStart: null, newStart: 1, lines: shown }], added: lines.length, removed: 0, omitted: lines.length - shown.length };
+  return {
+    kind: "edit",
+    path,
+    change,
+    hunks: [{ oldStart: null, newStart: 1, lines: shown }],
+    added: lines.length,
+    removed: 0,
+    omitted: lines.length - shown.length,
+  };
 }
 
 /** What a command printed: stdout then stderr as Claude Code recorded them, else the lines of the result's text. */
 function outputOf({ record, result }: CallOutcome): TextPart[] {
-  if (record?.stdout !== undefined && record.stderr !== undefined) return [...partLines(record.stdout), ...partLines(record.stderr)];
+  if (record?.stdout !== undefined && record.stderr !== undefined)
+    return [...partLines(record.stdout), ...partLines(record.stderr)];
   return result === null ? [] : result.body.flatMap(partLines);
 }
 
 function commandOf(input: Fields, outcome: CallOutcome): ToolView {
   const command = partOf(input.command);
-  return command === undefined ? OTHER : { kind: "command", command, output: outputOf(outcome), exitCode: outcome.record?.exitCode ?? null };
+  return command === undefined
+    ? OTHER
+    : { kind: "command", command, output: outputOf(outcome), exitCode: outcome.record?.exitCode ?? null };
 }
 
-const counted = (amount: number, noun: string, plural = `${noun}s`): string => `${amount} ${amount === 1 ? noun : plural}`;
+const counted = (amount: number, noun: string, plural = `${noun}s`): string =>
+  `${amount} ${amount === 1 ? noun : plural}`;
 
 function readOf(input: Fields, { record }: CallOutcome): ToolView {
   const path = nameOf(input.file_path);
@@ -214,7 +245,12 @@ function agentOf(input: Fields, outcome: CallOutcome): ToolView {
 /** The text of a sub-agent's final words, joined from the text blocks its record holds; undefined when it holds none. */
 function summaryOf(content: unknown): string | undefined {
   if (!Array.isArray(content)) return undefined;
-  const text = content.flatMap(block => (isFields(block) && block.type === "text" && typeof block.text === "string" ? [block.text] : [])).join("\n").trim();
+  const text = content
+    .flatMap((block) =>
+      isFields(block) && block.type === "text" && typeof block.text === "string" ? [block.text] : [],
+    )
+    .join("\n")
+    .trim();
   return text === "" ? undefined : text;
 }
 
@@ -222,8 +258,11 @@ function summaryOf(content: unknown): string | undefined {
 const AGENT_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 /** What a sub-agent call's record says of the sub-agent. */
-function agentFields(recorded: Fields): Pick<CallRecord, "agentId" | "agentStatus" | "totalToolUseCount" | "totalDurationMs" | "agentSummary"> {
-  const agentId = typeof recorded.agentId === "string" && AGENT_ID.test(recorded.agentId) ? recorded.agentId : undefined;
+function agentFields(
+  recorded: Fields,
+): Pick<CallRecord, "agentId" | "agentStatus" | "totalToolUseCount" | "totalDurationMs" | "agentSummary"> {
+  const agentId =
+    typeof recorded.agentId === "string" && AGENT_ID.test(recorded.agentId) ? recorded.agentId : undefined;
   const agentSummary = agentId === undefined ? undefined : summaryOf(recorded.content);
   return {
     ...(agentSummary === undefined ? {} : { agentSummary }),
@@ -271,14 +310,26 @@ function countFields(recorded: Fields): Pick<CallRecord, "numLines" | "numFiles"
  */
 export function recordOf(recorded: unknown): CallRecord | undefined {
   if (!isFields(recorded)) return undefined;
-  return { ...changeFields(recorded), ...commandFields(recorded), ...countFields(recorded), ...agentFields(recorded), ...answerFields(recorded) };
+  return {
+    ...changeFields(recorded),
+    ...commandFields(recorded),
+    ...countFields(recorded),
+    ...agentFields(recorded),
+    ...answerFields(recorded),
+  };
 }
 
 /** The answers an AskUserQuestion record holds: each string answer by its question. */
 function answerFields(recorded: Fields): Pick<CallRecord, "answers"> {
   const { answers } = recorded;
   if (!isFields(answers)) return {};
-  return { answers: new Map(Object.entries(answers).flatMap(([question, answer]) => (typeof answer === "string" ? [[question, answer] as const] : []))) };
+  return {
+    answers: new Map(
+      Object.entries(answers).flatMap(([question, answer]) =>
+        typeof answer === "string" ? [[question, answer] as const] : [],
+      ),
+    ),
+  };
 }
 
 /** What Claude Code writes as the result of a call the person refused in its dialog. */
@@ -295,20 +346,36 @@ function refused({ result }: CallOutcome): boolean {
 function askedOf(input: Fields, answers: ReadonlyMap<string, string> | undefined): AskedQuestion[] | undefined {
   const { questions } = input;
   if (!Array.isArray(questions)) return undefined;
-  const asked = questions.flatMap(entry => (isFields(entry) && typeof entry.question === "string" ? [{ header: typeof entry.header === "string" ? entry.header : "", question: entry.question }] : []));
-  return asked.length === 0 ? undefined : asked.map(question => ({ ...question, answer: answers?.get(question.question) ?? null }));
+  const asked = questions.flatMap((entry) =>
+    isFields(entry) && typeof entry.question === "string"
+      ? [{ header: typeof entry.header === "string" ? entry.header : "", question: entry.question }]
+      : [],
+  );
+  return asked.length === 0
+    ? undefined
+    : asked.map((question) => ({ ...question, answer: answers?.get(question.question) ?? null }));
 }
 
 function questionsOf(input: Fields, outcome: CallOutcome): ToolView {
   const answered = outcome.result !== null && !refused(outcome);
   const questions = askedOf(input, answered ? outcome.record?.answers : undefined);
   if (questions === undefined) return OTHER;
-  return { kind: "questions", questions, state: outcome.result === null ? "waiting" : answered ? "answered" : "declined" };
+  return {
+    kind: "questions",
+    questions,
+    state: outcome.result === null ? "waiting" : answered ? "answered" : "declined",
+  };
 }
 
 /** A plan's title: its first line that holds words, without a heading's marks; "Plan" when it has none. */
 function planTitle(plan: unknown): string {
-  const line = typeof plan === "string" ? plan.split("\n").map(each => each.replace(/^\s*#+\s*/, "").trim()).find(each => each !== "") : undefined;
+  const line =
+    typeof plan === "string"
+      ? plan
+          .split("\n")
+          .map((each) => each.replace(/^\s*#+\s*/, "").trim())
+          .find((each) => each !== "")
+      : undefined;
   return line ?? "Plan";
 }
 
@@ -319,7 +386,9 @@ function planOf(input: Fields, { result }: CallOutcome): ToolView {
 
 /** What a refused call was for: its command, file, path, pattern, address or query; empty when its input names none. */
 function subjectOf(input: Fields): string {
-  const named = [input.command, input.file_path, input.path, input.pattern, input.url, input.query].find((value): value is string => typeof value === "string");
+  const named = [input.command, input.file_path, input.path, input.pattern, input.url, input.query].find(
+    (value): value is string => typeof value === "string",
+  );
   return named ?? "";
 }
 
@@ -349,6 +418,7 @@ const VIEWS: ReadonlyMap<string, (input: Fields, outcome: CallOutcome) => ToolVi
  *   call whose input lacks what its view needs. A record of the wrong shape leaves the view to the input; it never throws.
  */
 export function toolViewOf(call: ToolCall, outcome: CallOutcome): ToolView {
-  if (!OWN_REFUSAL.has(call.name) && refused(outcome)) return { kind: "denied", tool: call.name, subject: subjectOf(call.input) };
+  if (!OWN_REFUSAL.has(call.name) && refused(outcome))
+    return { kind: "denied", tool: call.name, subject: subjectOf(call.input) };
   return VIEWS.get(call.name)?.(call.input, outcome) ?? OTHER;
 }

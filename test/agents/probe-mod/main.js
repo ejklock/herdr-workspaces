@@ -26,12 +26,19 @@ function log(copy, what, data) {
 
 /** The pane fields a layout question needs, in the order Herdr lists the panes. */
 function paneRows() {
-  return panes().map(p => ({ pane: p.pane, tab: p.tab, terminal: p.terminal, mod: p.mod ?? null, title: p.title, focused: p.focused }));
+  return panes().map((p) => ({
+    pane: p.pane,
+    tab: p.tab,
+    terminal: p.terminal,
+    mod: p.mod ?? null,
+    title: p.title,
+    focused: p.focused,
+  }));
 }
 
 /** Each terminal's address, the keys its row carries and its `argv`, which the typings promise. */
 function terminalRows() {
-  return terminals().map(t => ({ address: t.address, keys: Object.keys(t).sort(), argv: t.argv ?? null }));
+  return terminals().map((t) => ({ address: t.address, keys: Object.keys(t).sort(), argv: t.argv ?? null }));
 }
 
 export default class PaneProbe extends View {
@@ -41,7 +48,7 @@ export default class PaneProbe extends View {
 
   init(viewProps, cx) {
     void log(this.copy, "init", { viewProps: viewProps ?? null, props: props() ?? null });
-    cx.spawn(async cx => {
+    cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
         if (command === "tab-new") await this.tabNew(cx);
@@ -52,8 +59,8 @@ export default class PaneProbe extends View {
   }
 
   watchState() {
-    const tabs = spaces().flatMap(space => space.tabs.map(tab => tab.id));
-    const state = { focused: focused(), tabs, panes: paneRows(), terminals: terminals().map(t => t.address) };
+    const tabs = spaces().flatMap((space) => space.tabs.map((tab) => tab.id));
+    const state = { focused: focused(), tabs, panes: paneRows(), terminals: terminals().map((t) => t.address) };
     const text = JSON.stringify(state);
     if (text === this.lastState) return;
     this.lastState = text;
@@ -68,11 +75,15 @@ export default class PaneProbe extends View {
   }
 
   render() {
-    return div().id("pane-probe").size_full().on_size_change(size => {
-      const text = `${Math.round(size.width)}x${Math.round(size.height)}`;
-      if (text === this.size) return;
-      this.size = text;
-      void log(this.copy, "size", { size: text });
-    }).child(`probe ${this.copy}`);
+    return div()
+      .id("pane-probe")
+      .size_full()
+      .on_size_change((size) => {
+        const text = `${Math.round(size.width)}x${Math.round(size.height)}`;
+        if (text === this.size) return;
+        this.size = text;
+        void log(this.copy, "size", { size: text });
+      })
+      .child(`probe ${this.copy}`);
   }
 }

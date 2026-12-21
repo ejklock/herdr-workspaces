@@ -42,7 +42,10 @@ describe("the small views of the words that move with the clock", () => {
     assert.equal(clocks.settle(make), false);
     assert.equal(clocks.settle(make), false);
     assert.equal(made.length, 2);
-    assert.equal(made.some(view => view.released), false);
+    assert.equal(
+      made.some((view) => view.released),
+      false,
+    );
   });
 
   it("lets a view read the words of the newest draw", () => {
@@ -59,7 +62,13 @@ describe("the small views of the words that move with the clock", () => {
     clocks.settle(make);
     draw(clocks, { "card-elapsed": "· 4s" });
     assert.equal(clocks.settle(make), false);
-    assert.deepEqual(made.map(view => [view.key, view.released]), [["card-elapsed", false], ["sub-agent-list-a-stats", true]]);
+    assert.deepEqual(
+      made.map((view) => [view.key, view.released]),
+      [
+        ["card-elapsed", false],
+        ["sub-agent-list-a-stats", true],
+      ],
+    );
     assert.equal(made[1]?.read(), "");
   });
 
@@ -80,7 +89,10 @@ describe("the small views of the words that move with the clock", () => {
     draw(clocks, { "card-elapsed": "· 3s", "sub-agent-header-stats": "4 s" });
     clocks.settle(make);
     clocks.clear();
-    assert.equal(made.every(view => view.released), true);
+    assert.equal(
+      made.every((view) => view.released),
+      true,
+    );
     assert.equal(clocks.settle(make), false);
   });
 });

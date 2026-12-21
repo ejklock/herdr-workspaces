@@ -5,21 +5,59 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { failureMessage } from "../../src/kernel/git.ts";
-import { BRANCH_ARGS, DIRTY_ARGS, applyPlan, checkoutPlan, conflictNote, mergeConflictNote, mergePlan, renamePlan, stoppedOnConflict, createPlan, deletePlan, notFullyMerged, unmergedCountArgs, groupBranches, headLabel, isFolded, parseBranches, rowCounts, switchPlan, toggleFolded, type Branch } from "../../src/list/branches.ts";
+import {
+  BRANCH_ARGS,
+  DIRTY_ARGS,
+  applyPlan,
+  checkoutPlan,
+  conflictNote,
+  mergeConflictNote,
+  mergePlan,
+  renamePlan,
+  stoppedOnConflict,
+  createPlan,
+  deletePlan,
+  notFullyMerged,
+  unmergedCountArgs,
+  groupBranches,
+  headLabel,
+  isFolded,
+  parseBranches,
+  rowCounts,
+  switchPlan,
+  toggleFolded,
+  type Branch,
+} from "../../src/list/branches.ts";
 
 const line = (head: string, ref: string, upstream = "", track = "") => [head, ref, upstream, track].join("\t");
 const out = (...lines: string[]) => lines.join("\n") + "\n";
 const local = (name: string, current = false): Branch => ({ name, short: name, current, gone: false });
-const remote = (name: string): Branch => ({ name, short: name.slice(name.indexOf("/") + 1), remote: name.slice(0, name.indexOf("/")), current: false, gone: false });
+const remote = (name: string): Branch => ({
+  name,
+  short: name.slice(name.indexOf("/") + 1),
+  remote: name.slice(0, name.indexOf("/")),
+  current: false,
+  gone: false,
+});
 
 describe("branch list", () => {
   it("parses the current branch with its upstream two ahead and one behind", () => {
     const [b] = parseBranches(out(line("*", "refs/heads/main", "origin/main", "[ahead 2, behind 1]")));
-    assert.deepEqual(b, { name: "main", short: "main", current: true, upstream: "origin/main", ahead: 2, behind: 1, gone: false });
+    assert.deepEqual(b, {
+      name: "main",
+      short: "main",
+      current: true,
+      upstream: "origin/main",
+      ahead: 2,
+      behind: 1,
+      gone: false,
+    });
   });
 
   it("reads ahead only and behind only", () => {
-    const [a, b] = parseBranches(out(line(" ", "refs/heads/a", "origin/a", "[ahead 3]"), line(" ", "refs/heads/b", "origin/b", "[behind 4]")));
+    const [a, b] = parseBranches(
+      out(line(" ", "refs/heads/a", "origin/a", "[ahead 3]"), line(" ", "refs/heads/b", "origin/b", "[behind 4]")),
+    );
     assert.deepEqual([a?.ahead, a?.behind, b?.ahead, b?.behind], [3, 0, 0, 4]);
   });
 
@@ -44,8 +82,16 @@ describe("branch list", () => {
   });
 
   it("skips the remote HEAD and keeps two remotes", () => {
-    const branches = parseBranches(out(line(" ", "refs/remotes/origin/HEAD"), line(" ", "refs/remotes/origin/x"), line(" ", "refs/remotes/fork/y")));
-    assert.deepEqual(branches.map(b => [b.name, b.remote, b.short]), [["origin/x", "origin", "x"], ["fork/y", "fork", "y"]]);
+    const branches = parseBranches(
+      out(line(" ", "refs/remotes/origin/HEAD"), line(" ", "refs/remotes/origin/x"), line(" ", "refs/remotes/fork/y")),
+    );
+    assert.deepEqual(
+      branches.map((b) => [b.name, b.remote, b.short]),
+      [
+        ["origin/x", "origin", "x"],
+        ["fork/y", "fork", "y"],
+      ],
+    );
   });
 
   it("gives no branches for empty output", () => {
@@ -54,7 +100,10 @@ describe("branch list", () => {
 
   it("skips a malformed line without throwing", () => {
     const branches = parseBranches(out("garbage", line(" ", "refs/tags/v1"), line(" ", "refs/heads/ok")));
-    assert.deepEqual(branches.map(b => b.name), ["ok"]);
+    assert.deepEqual(
+      branches.map((b) => b.name),
+      ["ok"],
+    );
   });
 
   it("names the current branch, or the short sha when detached", () => {
@@ -66,38 +115,71 @@ describe("branch list", () => {
   it("reads what the installed git prints for the argument set", () => {
     const dir = mkdtempSync(join(tmpdir(), "branches-"));
     try {
-      const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-C", dir, ...args], {
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+        });
       git("init", "-q", "-b", "main");
       writeFileSync(join(dir, "f"), "x");
       git("add", "f");
       git("commit", "-q", "-m", "one");
       git("branch", "feat/ü");
       const branches = parseBranches(git(...BRANCH_ARGS));
-      assert.deepEqual(branches.map(b => [b.name, b.current]), [["feat/ü", false], ["main", true]]);
-    } finally { rmSync(dir, { recursive: true, force: true }); }
+      assert.deepEqual(
+        branches.map((b) => [b.name, b.current]),
+        [
+          ["feat/ü", false],
+          ["main", true],
+        ],
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
 describe("branch groups", () => {
   it("puts plain names on top and folds the part before the first slash", () => {
     const { top, folders } = groupBranches([local("fix/c"), local("feat/b"), local("main"), local("feat/a")]);
-    assert.deepEqual(top.map(b => b.name), ["main"]);
-    assert.deepEqual(folders.map(f => [f.name, f.branches.map(e => e.label)]), [["feat", ["a", "b"]], ["fix", ["c"]]]);
+    assert.deepEqual(
+      top.map((b) => b.name),
+      ["main"],
+    );
+    assert.deepEqual(
+      folders.map((f) => [f.name, f.branches.map((e) => e.label)]),
+      [
+        ["feat", ["a", "b"]],
+        ["fix", ["c"]],
+      ],
+    );
   });
 
   it("keeps the rest of a nested name under its folder", () => {
     const { folders } = groupBranches([local("feat/x/y")]);
-    assert.deepEqual(folders.map(f => [f.name, f.branches.map(e => e.label)]), [["feat", ["x/y"]]]);
+    assert.deepEqual(
+      folders.map((f) => [f.name, f.branches.map((e) => e.label)]),
+      [["feat", ["x/y"]]],
+    );
   });
 
   it("puts the folder of the current branch first", () => {
     const { folders } = groupBranches([local("feat/a"), local("fix/c", true)]);
-    assert.deepEqual(folders.map(f => f.name), ["fix", "feat"]);
+    assert.deepEqual(
+      folders.map((f) => f.name),
+      ["fix", "feat"],
+    );
   });
 
   it("makes one group per remote, sorted, with the names below the remote", () => {
     const { remotes } = groupBranches([remote("origin/b"), remote("fork/z"), remote("origin/a/c")]);
-    assert.deepEqual(remotes.map(r => [r.name, r.branches.map(e => e.label)]), [["fork", ["z"]], ["origin", ["a/c", "b"]]]);
+    assert.deepEqual(
+      remotes.map((r) => [r.name, r.branches.map((e) => e.label)]),
+      [
+        ["fork", ["z"]],
+        ["origin", ["a/c", "b"]],
+      ],
+    );
   });
 
   /** The fastest of three groupings of `count` branches in one folder, in milliseconds. */
@@ -141,16 +223,24 @@ describe("branch switch", () => {
       git("init", "-q");
       writeFileSync(join(dir, "untracked"), "x");
       assert.equal(switchPlan(git(...DIRTY_ARGS), local("dev"), all).kind, "run");
-    } finally { rmSync(dir, { recursive: true, force: true }); }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("blocks on a modified tracked file and names it", () => {
-    assert.deepEqual(switchPlan(" M src/a.ts\0", local("dev"), all), { kind: "blocked", message: "Commit or stash your changes before switching: src/a.ts" });
+    assert.deepEqual(switchPlan(" M src/a.ts\0", local("dev"), all), {
+      kind: "blocked",
+      message: "Commit or stash your changes before switching: src/a.ts",
+    });
   });
 
   it("names the first three of five dirty paths and an ellipsis", () => {
-    const status = ["a", "b", "c", "d", "e"].map(p => ` M ${p}\0`).join("");
-    assert.deepEqual(switchPlan(status, local("dev"), all), { kind: "blocked", message: "Commit or stash your changes before switching: a, b, c…" });
+    const status = ["a", "b", "c", "d", "e"].map((p) => ` M ${p}\0`).join("");
+    assert.deepEqual(switchPlan(status, local("dev"), all), {
+      kind: "blocked",
+      message: "Commit or stash your changes before switching: a, b, c…",
+    });
   });
 
   it("switches to a remote branch by its short name when no local one exists", () => {
@@ -162,7 +252,10 @@ describe("branch switch", () => {
   });
 
   it("keeps a listed ref named like an option after the separator", () => {
-    assert.deepEqual(switchPlan("", local("-x"), [local("main", true)]), { kind: "run", steps: [["switch", "--", "-x"]] });
+    assert.deepEqual(switchPlan("", local("-x"), [local("main", true)]), {
+      kind: "run",
+      steps: [["switch", "--", "-x"]],
+    });
   });
 
   it("does nothing for the current branch, dirty or not", () => {
@@ -172,14 +265,19 @@ describe("branch switch", () => {
   it("does nothing for the remote branch of the current branch", () => {
     assert.deepEqual(switchPlan("", remote("origin/main"), all), { kind: "none" });
   });
-
 });
 
 describe("create plan", () => {
   const sha = "abc1234def5678abc1234def5678abc1234def56";
 
   it("creates a branch after checking its name, trimmed", () => {
-    assert.deepEqual(createPlan("  dev  "), { kind: "run", steps: [["check-ref-format", "--branch", "dev"], ["switch", "-c", "dev"]] });
+    assert.deepEqual(createPlan("  dev  "), {
+      kind: "run",
+      steps: [
+        ["check-ref-format", "--branch", "dev"],
+        ["switch", "-c", "dev"],
+      ],
+    });
   });
 
   it("refuses an empty name and a name starting with a dash before any step", () => {
@@ -189,7 +287,13 @@ describe("create plan", () => {
   });
 
   it("starts the branch at a commit when one is given", () => {
-    assert.deepEqual(createPlan("dev", sha), { kind: "run", steps: [["check-ref-format", "--branch", "dev"], ["switch", "-c", "dev", sha]] });
+    assert.deepEqual(createPlan("dev", sha), {
+      kind: "run",
+      steps: [
+        ["check-ref-format", "--branch", "dev"],
+        ["switch", "-c", "dev", sha],
+      ],
+    });
   });
 
   it("refuses the same names when a commit is given", () => {
@@ -200,22 +304,31 @@ describe("create plan", () => {
 
 describe("checkout plan", () => {
   const sha = "abc1234def5678abc1234def5678abc1234def56";
-  const dirty = (...paths: string[]) => paths.map(p => ` M ${p}\0`).join("");
+  const dirty = (...paths: string[]) => paths.map((p) => ` M ${p}\0`).join("");
 
   it("detaches at the commit when no tracked file has changes", () => {
     assert.deepEqual(checkoutPlan("", sha), { kind: "run", steps: [["switch", "--detach", sha]] });
   });
 
   it("blocks on one dirty path and names it with the short sha", () => {
-    assert.deepEqual(checkoutPlan(dirty("a"), sha), { kind: "blocked", message: "Commit or stash your changes before checking out abc1234: a" });
+    assert.deepEqual(checkoutPlan(dirty("a"), sha), {
+      kind: "blocked",
+      message: "Commit or stash your changes before checking out abc1234: a",
+    });
   });
 
   it("names three dirty paths without an ellipsis", () => {
-    assert.deepEqual(checkoutPlan(dirty("a", "b", "c"), sha), { kind: "blocked", message: "Commit or stash your changes before checking out abc1234: a, b, c" });
+    assert.deepEqual(checkoutPlan(dirty("a", "b", "c"), sha), {
+      kind: "blocked",
+      message: "Commit or stash your changes before checking out abc1234: a, b, c",
+    });
   });
 
   it("names the first three of four dirty paths and an ellipsis", () => {
-    assert.deepEqual(checkoutPlan(dirty("a", "b", "c", "d"), sha), { kind: "blocked", message: "Commit or stash your changes before checking out abc1234: a, b, c…" });
+    assert.deepEqual(checkoutPlan(dirty("a", "b", "c", "d"), sha), {
+      kind: "blocked",
+      message: "Commit or stash your changes before checking out abc1234: a, b, c…",
+    });
   });
 
   it("lets untracked files through, since the status read leaves them out", () => {
@@ -225,13 +338,18 @@ describe("checkout plan", () => {
       git("init", "-q");
       writeFileSync(join(dir, "untracked"), "x");
       assert.equal(checkoutPlan(git(...DIRTY_ARGS), sha).kind, "run");
-    } finally { rmSync(dir, { recursive: true, force: true }); }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
 describe("branch row counts", () => {
   it("gives the behind and the ahead count", () => {
-    assert.deepEqual(rowCounts({ ...local("m"), upstream: "origin/m", ahead: 2, behind: 70 }), { behind: 70, ahead: 2 });
+    assert.deepEqual(rowCounts({ ...local("m"), upstream: "origin/m", ahead: 2, behind: 70 }), {
+      behind: 70,
+      ahead: 2,
+    });
   });
 
   it("gives zero counts for a branch in sync with its upstream", () => {
@@ -287,19 +405,30 @@ describe("branch delete", () => {
   it("needs the force step in a real repository for an unmerged branch", () => {
     const dir = mkdtempSync(join(tmpdir(), "delete-"));
     try {
-      const git = (...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8", stdio: "pipe", env: { ...process.env, LC_ALL: "C" } });
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+          encoding: "utf8",
+          stdio: "pipe",
+          env: { ...process.env, LC_ALL: "C" },
+        });
       git("init", "-q", "-b", "main");
       git("commit", "-q", "--allow-empty", "-m", "root");
       git("switch", "-q", "-c", "dev");
       git("commit", "-q", "--allow-empty", "-m", "only on dev");
       git("switch", "-q", "main");
       let message = "";
-      try { git(...deletePlan("dev", false)); } catch (e) { message = String((e as { stderr?: unknown }).stderr); }
+      try {
+        git(...deletePlan("dev", false));
+      } catch (e) {
+        message = String((e as { stderr?: unknown }).stderr);
+      }
       assert.equal(notFullyMerged(message), true);
       assert.equal(git("rev-list", "--count", "HEAD..dev").trim(), "1");
       git(...deletePlan("dev", true));
       assert.equal(git("branch", "--list", "dev").trim(), "");
-    } finally { rmSync(dir, { recursive: true, force: true }); }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -312,7 +441,11 @@ describe("unmerged count", () => {
   it("counts the branch's commits when a tag shares its name", () => {
     const dir = mkdtempSync(join(tmpdir(), "count-"));
     try {
-      const git = (...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8", stdio: "pipe" });
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+          encoding: "utf8",
+          stdio: "pipe",
+        });
       git("init", "-q", "-b", "main");
       git("commit", "-q", "--allow-empty", "-m", "root");
       git("tag", "dev");
@@ -321,13 +454,15 @@ describe("unmerged count", () => {
       git("commit", "-q", "--allow-empty", "-m", "two");
       git("switch", "-q", "main");
       assert.equal(git(...unmergedCountArgs("dev")).trim(), "2");
-    } finally { rmSync(dir, { recursive: true, force: true }); }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
 describe("apply plan", () => {
   const sha = "abc1234def5678abc1234def5678abc1234def56";
-  const dirty = (...paths: string[]) => paths.map(p => ` M ${p}\0`).join("");
+  const dirty = (...paths: string[]) => paths.map((p) => ` M ${p}\0`).join("");
 
   it("cherry-picks the commit when no tracked file has changes", () => {
     assert.deepEqual(applyPlan("", "cherry-pick", sha), { kind: "run", steps: [["cherry-pick", sha]] });
@@ -338,12 +473,21 @@ describe("apply plan", () => {
   });
 
   it("blocks a cherry-pick and a revert on a dirty path and names it with the short sha", () => {
-    assert.deepEqual(applyPlan(dirty("a"), "cherry-pick", sha), { kind: "blocked", message: "Commit or stash your changes before cherry-picking abc1234: a" });
-    assert.deepEqual(applyPlan(dirty("a"), "revert", sha), { kind: "blocked", message: "Commit or stash your changes before reverting abc1234: a" });
+    assert.deepEqual(applyPlan(dirty("a"), "cherry-pick", sha), {
+      kind: "blocked",
+      message: "Commit or stash your changes before cherry-picking abc1234: a",
+    });
+    assert.deepEqual(applyPlan(dirty("a"), "revert", sha), {
+      kind: "blocked",
+      message: "Commit or stash your changes before reverting abc1234: a",
+    });
   });
 
   it("names the first three of four dirty paths and an ellipsis", () => {
-    assert.deepEqual(applyPlan(dirty("a", "b", "c", "d"), "revert", sha), { kind: "blocked", message: "Commit or stash your changes before reverting abc1234: a, b, c…" });
+    assert.deepEqual(applyPlan(dirty("a", "b", "c", "d"), "revert", sha), {
+      kind: "blocked",
+      message: "Commit or stash your changes before reverting abc1234: a, b, c…",
+    });
   });
 });
 
@@ -363,16 +507,30 @@ describe("apply conflict", () => {
 
   const withRepo = (body: (dir: string, second: string) => void): void => {
     const dir = mkdtempSync(join(tmpdir(), "apply-conflict-"));
-    const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "pipe", encoding: "utf8", env: { ...process.env, LC_ALL: "C" } }).trim();
+    const git = (...args: string[]) =>
+      execFileSync("git", args, {
+        cwd: dir,
+        stdio: "pipe",
+        encoding: "utf8",
+        env: { ...process.env, LC_ALL: "C" },
+      }).trim();
     try {
       git("init", "-q");
-      git("config", "user.email", "t@example.com"); git("config", "user.name", "t"); git("config", "commit.gpgsign", "false");
-      writeFileSync(join(dir, "a"), "base\n"); git("add", "a"); git("commit", "-qm", "base");
-      writeFileSync(join(dir, "a"), "second\n"); git("commit", "-qam", "second");
+      git("config", "user.email", "t@example.com");
+      git("config", "user.name", "t");
+      git("config", "commit.gpgsign", "false");
+      writeFileSync(join(dir, "a"), "base\n");
+      git("add", "a");
+      git("commit", "-qm", "base");
+      writeFileSync(join(dir, "a"), "second\n");
+      git("commit", "-qam", "second");
       const second = git("rev-parse", "HEAD");
-      writeFileSync(join(dir, "a"), "third\n"); git("commit", "-qam", "third");
+      writeFileSync(join(dir, "a"), "third\n");
+      git("commit", "-qam", "third");
       body(dir, second);
-    } finally { rmSync(dir, { recursive: true, force: true }); }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   };
 
   it("recognizes the output of a real revert --no-edit that conflicts", () => {
@@ -384,7 +542,16 @@ describe("apply conflict", () => {
       execFileSync("git", ["reset", "-q", "--hard", "HEAD~2"], { cwd: dir });
       execFileSync("git", ["switch", "-qc", "other"], { cwd: dir });
       writeFileSync(join(dir, "a"), "other\n");
-      execFileSync("git", ["commit", "-qam", "other"], { cwd: dir, env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" } });
+      execFileSync("git", ["commit", "-qam", "other"], {
+        cwd: dir,
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: "t",
+          GIT_AUTHOR_EMAIL: "t@example.com",
+          GIT_COMMITTER_NAME: "t",
+          GIT_COMMITTER_EMAIL: "t@example.com",
+        },
+      });
       assert.equal(stoppedOnConflict(failureOf(dir, ["cherry-pick", second])), true);
     });
   });
@@ -398,20 +565,47 @@ describe("apply conflict", () => {
     assert.equal(stoppedOnConflict("error: commit 1234567 is a merge but no -m option was given."), false);
     assert.equal(stoppedOnConflict("fatal: bad revision 'x'"), false);
     assert.equal(stoppedOnConflict(""), false);
-    assert.equal(stoppedOnConflict("error: The following untracked working tree files would be overwritten by merge:\n\ta\nPlease move or remove them before you merge.\nAborting\nfatal: cherry-pick failed"), false);
-    assert.equal(stoppedOnConflict("The previous cherry-pick is now empty, possibly due to conflict resolution.\nIf you wish to commit it anyway, use:\n\n    git commit --allow-empty\n\nOtherwise, please use 'git cherry-pick --skip'"), false);
-    assert.equal(stoppedOnConflict("error: Your local changes to the following files would be overwritten by merge:\n\ta\nPlease commit your changes or stash them before you merge.\nAborting\nfatal: cherry-pick failed"), false);
+    assert.equal(
+      stoppedOnConflict(
+        "error: The following untracked working tree files would be overwritten by merge:\n\ta\nPlease move or remove them before you merge.\nAborting\nfatal: cherry-pick failed",
+      ),
+      false,
+    );
+    assert.equal(
+      stoppedOnConflict(
+        "The previous cherry-pick is now empty, possibly due to conflict resolution.\nIf you wish to commit it anyway, use:\n\n    git commit --allow-empty\n\nOtherwise, please use 'git cherry-pick --skip'",
+      ),
+      false,
+    );
+    assert.equal(
+      stoppedOnConflict(
+        "error: Your local changes to the following files would be overwritten by merge:\n\ta\nPlease commit your changes or stash them before you merge.\nAborting\nfatal: cherry-pick failed",
+      ),
+      false,
+    );
   });
 
   it("words the note for a cherry-pick and for a revert with the short sha", () => {
-    assert.equal(conflictNote("cherry-pick", sha), "Cherry-pick of abc1234 stopped on a conflict; resolve the files in the list, then commit.");
-    assert.equal(conflictNote("revert", sha), "Revert of abc1234 stopped on a conflict; resolve the files in the list, then commit.");
+    assert.equal(
+      conflictNote("cherry-pick", sha),
+      "Cherry-pick of abc1234 stopped on a conflict; resolve the files in the list, then commit.",
+    );
+    assert.equal(
+      conflictNote("revert", sha),
+      "Revert of abc1234 stopped on a conflict; resolve the files in the list, then commit.",
+    );
   });
 });
 
 describe("rename plan", () => {
   it("checks the trimmed new name and then renames the branch", () => {
-    assert.deepEqual(renamePlan("dev", "  feat  "), { kind: "run", steps: [["check-ref-format", "--branch", "feat"], ["branch", "-m", "--", "dev", "feat"]] });
+    assert.deepEqual(renamePlan("dev", "  feat  "), {
+      kind: "run",
+      steps: [
+        ["check-ref-format", "--branch", "feat"],
+        ["branch", "-m", "--", "dev", "feat"],
+      ],
+    });
   });
 
   it("plans nothing when the name is unchanged, also around spaces", () => {
@@ -426,18 +620,24 @@ describe("rename plan", () => {
 });
 
 describe("merge plan", () => {
-  const dirtyOf = (...paths: string[]) => paths.map(p => ` M ${p}\0`).join("");
+  const dirtyOf = (...paths: string[]) => paths.map((p) => ` M ${p}\0`).join("");
 
   it("merges the branch with no editor when no tracked file has changes", () => {
     assert.deepEqual(mergePlan("", "origin/dev"), { kind: "run", steps: [["merge", "--no-edit", "origin/dev"]] });
   });
 
   it("blocks on a dirty path and names it", () => {
-    assert.deepEqual(mergePlan(dirtyOf("a"), "origin/dev"), { kind: "blocked", message: "Commit or stash your changes before merging origin/dev: a" });
+    assert.deepEqual(mergePlan(dirtyOf("a"), "origin/dev"), {
+      kind: "blocked",
+      message: "Commit or stash your changes before merging origin/dev: a",
+    });
   });
 
   it("names the first three dirty paths and an ellipsis past three", () => {
-    assert.deepEqual(mergePlan(dirtyOf("a", "b", "c", "d"), "dev"), { kind: "blocked", message: "Commit or stash your changes before merging dev: a, b, c…" });
+    assert.deepEqual(mergePlan(dirtyOf("a", "b", "c", "d"), "dev"), {
+      kind: "blocked",
+      message: "Commit or stash your changes before merging dev: a, b, c…",
+    });
   });
 });
 
@@ -454,21 +654,38 @@ describe("merge conflict", () => {
 
   it("recognizes the output of a real merge that conflicts", () => {
     const dir = mkdtempSync(join(tmpdir(), "merge-conflict-"));
-    const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "pipe", encoding: "utf8", env: { ...process.env, LC_ALL: "C" } }).trim();
+    const git = (...args: string[]) =>
+      execFileSync("git", args, {
+        cwd: dir,
+        stdio: "pipe",
+        encoding: "utf8",
+        env: { ...process.env, LC_ALL: "C" },
+      }).trim();
     try {
       git("init", "-q", "-b", "main");
-      git("config", "user.email", "t@example.com"); git("config", "user.name", "t"); git("config", "commit.gpgsign", "false");
-      writeFileSync(join(dir, "a"), "base\n"); git("add", "a"); git("commit", "-qm", "base");
+      git("config", "user.email", "t@example.com");
+      git("config", "user.name", "t");
+      git("config", "commit.gpgsign", "false");
+      writeFileSync(join(dir, "a"), "base\n");
+      git("add", "a");
+      git("commit", "-qm", "base");
       git("switch", "-qc", "dev");
-      writeFileSync(join(dir, "a"), "dev\n"); git("commit", "-qam", "dev");
+      writeFileSync(join(dir, "a"), "dev\n");
+      git("commit", "-qam", "dev");
       git("switch", "-q", "main");
-      writeFileSync(join(dir, "a"), "main\n"); git("commit", "-qam", "main");
+      writeFileSync(join(dir, "a"), "main\n");
+      git("commit", "-qam", "main");
       assert.equal(stoppedOnConflict(mergeFailure(dir, ["merge", "--no-edit", "dev"])), true);
-    } finally { rmSync(dir, { recursive: true, force: true }); }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("words the note with the branch name", () => {
-    assert.equal(mergeConflictNote("dev"), "Merge of dev stopped on a conflict; resolve the files in the list, then commit.");
+    assert.equal(
+      mergeConflictNote("dev"),
+      "Merge of dev stopped on a conflict; resolve the files in the list, then commit.",
+    );
   });
 
   it("does not take an unknown branch for a conflict", () => {

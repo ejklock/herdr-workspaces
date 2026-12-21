@@ -1,11 +1,49 @@
 import { View, div, image } from "gpui-kit";
-import type { AsyncContext, Context, Element, FocusHandle, KeyEvent, MouseButtonEvent, MouseMoveEvent, ScrollWheelEvent, Task } from "gpui-kit";
+import type {
+  AsyncContext,
+  Context,
+  Element,
+  FocusHandle,
+  KeyEvent,
+  MouseButtonEvent,
+  MouseMoveEvent,
+  ScrollWheelEvent,
+  Task,
+} from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
-import { appHome, checking, exec, focused, nextCommand, panes, props, setShared, shared, spaces, theme, window } from "herdr";
+import {
+  appHome,
+  checking,
+  exec,
+  focused,
+  nextCommand,
+  panes,
+  props,
+  setShared,
+  shared,
+  spaces,
+  theme,
+  window,
+} from "herdr";
 import { WebSocket } from "websocket";
 import { mkdir, readdir, unlink, writeFile } from "fs/promises";
 import { Buffer } from "buffer";
-import { claimPane, claimsEqual, focusProof, framesOf, parseClaims, parseJobRecords, parseStamps, reapToken, releaseClaim, stampDue, sweepLeftovers, tokenOfJobKey, withEntry, withoutEntry } from "./claims.ts";
+import {
+  claimPane,
+  claimsEqual,
+  focusProof,
+  framesOf,
+  parseClaims,
+  parseJobRecords,
+  parseStamps,
+  reapToken,
+  releaseClaim,
+  stampDue,
+  sweepLeftovers,
+  tokenOfJobKey,
+  withEntry,
+  withoutEntry,
+} from "./claims.ts";
 import type { LeftoverPorts, ReapPorts } from "./claims.ts";
 import { BrowserController, type BrowserState, type FramesPort, type StoragePort } from "./controller.ts";
 import { parseJob, readThroughExec, stopBrowser } from "../kernel/process.ts";
@@ -167,11 +205,22 @@ export default class Browser extends View {
    *
    */
   private syncClaim(): void {
-    const open = panes().filter((pane) => pane.mod === "browser").map((pane) => pane.pane);
+    const open = panes()
+      .filter((pane) => pane.mod === "browser")
+      .map((pane) => pane.pane);
     const currentClaims = parseClaims(shared(CLAIMS_KEY));
     const proof = this.proofOfPane(open);
     const stamps = parseStamps(shared(STAMPS_KEY));
-    const next = claimPane({ open, claims: currentClaims, token: this.token, current: this.paneId, proof, displaced: this.displaced, stamps, now: Date.now() });
+    const next = claimPane({
+      open,
+      claims: currentClaims,
+      token: this.token,
+      current: this.paneId,
+      proof,
+      displaced: this.displaced,
+      stamps,
+      now: Date.now(),
+    });
     if (!claimsEqual(currentClaims, next.claims)) setShared(CLAIMS_KEY, next.claims);
     this.paneId = next.paneId;
     this.displaced = next.displaced;
@@ -191,7 +240,10 @@ export default class Browser extends View {
 
   private setupControls(initialUrl: string | undefined, cx: AsyncContext): void {
     this.viewportFocus = cx.focus_handle();
-    const input = InputState.new({ placeholder: "Enter URL…", ...(initialUrl !== undefined ? { value: initialUrl } : {}) });
+    const input = InputState.new({
+      placeholder: "Enter URL…",
+      ...(initialUrl !== undefined ? { value: initialUrl } : {}),
+    });
     input.on("focus", () => {
       this.addressFocused = true;
       this.pendingProof = true;
@@ -362,7 +414,14 @@ export default class Browser extends View {
     if (controller !== undefined) await controller.close();
   }
 
-  private navButton(id: string, glyph: string, label: string, enabled: boolean, t: Colors, onClick: () => void): Element {
+  private navButton(
+    id: string,
+    glyph: string,
+    label: string,
+    enabled: boolean,
+    t: Colors,
+    onClick: () => void,
+  ): Element {
     return div()
       .id(id)
       .w(BUTTON_SIZE)
@@ -376,7 +435,12 @@ export default class Browser extends View {
       .text_color(hex(t, enabled ? "foreground" : "dim"))
       .accessibility_label(label)
       .tooltip(label)
-      .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(hex(t, "hover"))).on_click(() => onClick()))
+      .when(enabled, (el) =>
+        el
+          .cursor_pointer()
+          .hover((s) => s.bg(hex(t, "hover")))
+          .on_click(() => onClick()),
+      )
       .child(glyph);
   }
 
@@ -421,7 +485,16 @@ export default class Browser extends View {
   }
 
   private notice(text: string, color: Hex): Element {
-    return div().flex_1().min_h(0).flex().items_center().justify_center().p(16).text_size(13).text_color(color).child(text);
+    return div()
+      .flex_1()
+      .min_h(0)
+      .flex()
+      .items_center()
+      .justify_center()
+      .p(16)
+      .text_size(13)
+      .text_color(color)
+      .child(text);
   }
 
   private frameAsset(name: string): string {

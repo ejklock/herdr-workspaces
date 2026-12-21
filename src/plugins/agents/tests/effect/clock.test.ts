@@ -16,7 +16,7 @@ function fakeClock() {
   let time = 5_000;
   const clock: ModClock = {
     now: () => time,
-    sleep: async milliseconds => {
+    sleep: async (milliseconds) => {
       sleeps.push(milliseconds);
       time += milliseconds;
     },
@@ -60,7 +60,10 @@ describe("an Effect program run on the mod's clock", () => {
       attempts += 1;
       return attempts <= 3 ? Effect.fail(`failure ${attempts}`) : Effect.succeed(attempts);
     });
-    const result = await runOnClock(clock, Effect.retry(flaky, { schedule: Schedule.exponential("100 millis"), times: 3 }));
+    const result = await runOnClock(
+      clock,
+      Effect.retry(flaky, { schedule: Schedule.exponential("100 millis"), times: 3 }),
+    );
     assert.equal(result, 4);
     assert.deepEqual(sleeps, [100, 200, 400]);
   });
@@ -75,7 +78,7 @@ describe("an Effect program run on the mod's clock", () => {
       Effect.as("slept"),
     );
     const running = runOnClock(clock, Effect.raceFirst(sleeping, Deferred.await(stop)));
-    await new Promise<void>(done => setImmediate(done));
+    await new Promise<void>((done) => setImmediate(done));
     assert.deepEqual(finalized, []);
     Deferred.doneUnsafe(stop, Effect.succeed("stopped"));
     assert.equal(await running, "stopped");
@@ -85,15 +88,20 @@ describe("an Effect program run on the mod's clock", () => {
   it("rejects with the original error when the program fails", async () => {
     const { clock } = fakeClock();
     const failure = new Error("the helper said no");
-    await assert.rejects(runOnClock(clock, Effect.fail(failure)), error => error === failure);
+    await assert.rejects(runOnClock(clock, Effect.fail(failure)), (error) => error === failure);
   });
 
   it("rejects with the original error when the program throws", async () => {
     const { clock } = fakeClock();
     const thrown = new Error("a bug");
     await assert.rejects(
-      runOnClock(clock, Effect.sync(() => { throw thrown; })),
-      error => error === thrown,
+      runOnClock(
+        clock,
+        Effect.sync(() => {
+          throw thrown;
+        }),
+      ),
+      (error) => error === thrown,
     );
   });
 });
@@ -119,8 +127,8 @@ describe("an Effect program run on a mod clock whose sleep rejects", () => {
     const listener = (reason: unknown): void => void unobserved.push(reason);
     process.on("unhandledRejection", listener);
     try {
-      await assert.rejects(within(runOnClock(clock, Effect.sleep("5 seconds"))), error => error === refused);
-      await new Promise<void>(done => setImmediate(done));
+      await assert.rejects(within(runOnClock(clock, Effect.sleep("5 seconds"))), (error) => error === refused);
+      await new Promise<void>((done) => setImmediate(done));
     } finally {
       process.off("unhandledRejection", listener);
     }
@@ -129,7 +137,7 @@ describe("an Effect program run on a mod clock whose sleep rejects", () => {
 
   it("fails with the rejection's reason when it is not an Error", async () => {
     const clock: ModClock = { now: () => 0, sleep: () => Promise.reject("no sleep today") };
-    await assert.rejects(within(runOnClock(clock, Effect.sleep("5 seconds"))), error => error === "no sleep today");
+    await assert.rejects(within(runOnClock(clock, Effect.sleep("5 seconds"))), (error) => error === "no sleep today");
   });
 });
 

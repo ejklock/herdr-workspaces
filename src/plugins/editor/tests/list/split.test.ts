@@ -4,7 +4,8 @@ import { lowerPanelSize } from "../../src/list/split.ts";
 
 describe("lower panel size", () => {
   it("falls back to 260 when nothing usable is stored", () => {
-    for (const stored of [undefined, "300", Number.NaN, Number.POSITIVE_INFINITY, -5]) assert.equal(lowerPanelSize(stored, 600), 260);
+    for (const stored of [undefined, "300", Number.NaN, Number.POSITIVE_INFINITY, -5])
+      assert.equal(lowerPanelSize(stored, 600), 260);
   });
 
   it("keeps at least 100 px", () => {

@@ -32,7 +32,11 @@ export function subAgentPlace(options: Readonly<Record<string, unknown>>): SubAg
  * @param {{ place: SubAgentPlace; pinned: boolean; terminalKnown: boolean }} now - The chosen place, whether this pane was opened for the sub-agent, and whether the agent's terminal is known.
  * @returns {SubAgentViewParts} The parts the view draws.
  */
-export function subAgentViewParts(now: { place: SubAgentPlace; pinned: boolean; terminalKnown: boolean }): SubAgentViewParts {
+export function subAgentViewParts(now: {
+  place: SubAgentPlace;
+  pinned: boolean;
+  terminalKnown: boolean;
+}): SubAgentViewParts {
   if (now.pinned) return { card: false, list: "none", openInPane: false, keys: "none" };
   if (now.place === "pane") return { card: false, list: "foot", openInPane: false, keys: "view" };
   return { card: true, list: "under-card", openInPane: now.terminalKnown, keys: "field" };

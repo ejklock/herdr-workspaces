@@ -2,7 +2,11 @@
 export type ExecResult = { code: number; stdout: string; stderr: string };
 
 /** Runs a command, in `cwd`, and resolves once it exits; Herdr's `exec` is one. */
-export type Exec = (command: string, args?: string[], options?: { cwd?: string; timeout?: number }) => Promise<ExecResult>;
+export type Exec = (
+  command: string,
+  args?: string[],
+  options?: { cwd?: string; timeout?: number },
+) => Promise<ExecResult>;
 
 /** Reads a text file, or resolves to undefined when it does not exist. */
 export type ReadFile = (path: string) => Promise<string | undefined>;

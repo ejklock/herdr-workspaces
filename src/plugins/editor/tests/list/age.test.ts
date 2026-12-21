@@ -6,7 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commitDate, commitTooltip, relativeAge, shortAge, subjectParts } from "../../src/list/age.ts";
 
-const MIN = 60, HOUR = 3600, DAY = 86400;
+const MIN = 60,
+  HOUR = 3600,
+  DAY = 86400;
 const COMMITTED = 1_700_000_000;
 
 /** Each case: how long before now the commit was made, and the text git prints for it. */
@@ -43,25 +45,37 @@ describe("relative age", () => {
 
   describe("against git", () => {
     let repo = "";
-    const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_COMMITTER_DATE: `${COMMITTED} +0000`, GIT_AUTHOR_DATE: `${COMMITTED} +0000` };
+    const env = {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_COMMITTER_DATE: `${COMMITTED} +0000`,
+      GIT_AUTHOR_DATE: `${COMMITTED} +0000`,
+    };
 
     before(() => {
       repo = realpathSync(mkdtempSync(join(tmpdir(), "age-")));
       execFileSync("git", ["init", "-q", repo], { env });
-      execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"], { env });
+      execFileSync(
+        "git",
+        ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"],
+        { env },
+      );
     });
     after(() => rmSync(repo, { recursive: true, force: true }));
 
     for (const [label, seconds] of CASES) {
       it(`prints what git prints for ${label}`, () => {
         const now = COMMITTED + seconds;
-        const printed = execFileSync("git", ["-C", repo, "log", "-1", "--format=%cr"], { env: { ...env, GIT_TEST_DATE_NOW: String(now) }, encoding: "utf8" }).trim();
+        const printed = execFileSync("git", ["-C", repo, "log", "-1", "--format=%cr"], {
+          env: { ...env, GIT_TEST_DATE_NOW: String(now) },
+          encoding: "utf8",
+        }).trim();
         assert.equal(relativeAge(COMMITTED, now), printed);
       });
     }
   });
 });
-
 
 describe("short age", () => {
   const NOW = COMMITTED;
@@ -131,7 +145,10 @@ describe("a commit row's tooltip", () => {
   const linesOf = (subject: string): string[] => commitTooltip({ subject, ...who }).split("\n");
 
   it("wraps a 120-character subject at word boundaries into lines of at most 36 characters, then the author and date", () => {
-    const subject = Array.from({ length: 15 }, (_, i) => `word${i % 10}xyz`.padEnd(7, "_")).join(" ").padEnd(120, "!").slice(0, 120);
+    const subject = Array.from({ length: 15 }, (_, i) => `word${i % 10}xyz`.padEnd(7, "_"))
+      .join(" ")
+      .padEnd(120, "!")
+      .slice(0, 120);
     assert.equal(subject.length, 120);
     const lines = linesOf(subject);
     const wrapped = lines.slice(0, -1);
@@ -172,7 +189,8 @@ describe("a commit row's tooltip", () => {
   it("cuts a word of emoji after 36 characters, never inside a surrogate pair", () => {
     const lines = linesOf("a" + "😀".repeat(40));
     assert.deepEqual(lines, ["a" + "😀".repeat(35), "😀".repeat(5), byline]);
-    for (const line of lines) assert.doesNotMatch(line, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+    for (const line of lines)
+      assert.doesNotMatch(line, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
   });
 
   it("fits words on a line by their length in characters", () => {

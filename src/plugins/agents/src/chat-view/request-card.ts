@@ -7,7 +7,23 @@ import type { AgentRequest, RequestAnswer } from "../port/request.ts";
 export type CardChoice = { same: string; highlighted: number; ticked: readonly number[] };
 
 /** The keys the card takes while it holds the keyboard. */
-export type CardKey = "up" | "down" | "enter" | "space" | "left" | "right" | "escape" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9";
+export type CardKey =
+  | "up"
+  | "down"
+  | "enter"
+  | "space"
+  | "left"
+  | "right"
+  | "escape"
+  | "1"
+  | "2"
+  | "3"
+  | "4"
+  | "5"
+  | "6"
+  | "7"
+  | "8"
+  | "9";
 
 /** What a key or a click did: the person's place after it, the answer to send (if any) and whether it asks for their own words. */
 export type CardPress = { choice: CardChoice; answer: RequestAnswer | undefined; own: boolean };
@@ -17,7 +33,7 @@ const ticks = (request: AgentRequest): boolean => request.kind === "question" &&
 
 /** The ticks with the option ticked or unticked, ascending. */
 const toggled = (ticked: readonly number[], index: number): number[] =>
-  ticked.includes(index) ? ticked.filter(each => each !== index) : [...ticked, index].sort((a, b) => a - b);
+  ticked.includes(index) ? ticked.filter((each) => each !== index) : [...ticked, index].sort((a, b) => a - b);
 
 /**
  * The person's place on the card for the request read now.
@@ -29,20 +45,28 @@ const toggled = (ticked: readonly number[], index: number): number[] =>
  */
 export function choiceFor(request: AgentRequest, previous: CardChoice | undefined): CardChoice {
   const last = Math.max(0, request.options.length - 1);
-  if (previous !== undefined && previous.same === request.same) return { ...previous, highlighted: Math.min(previous.highlighted, last) };
+  if (previous !== undefined && previous.same === request.same)
+    return { ...previous, highlighted: Math.min(previous.highlighted, last) };
   const ticked = request.options.flatMap((option, index) => (option.ticked === true ? [index] : []));
   return { same: request.same, highlighted: Math.min(request.cursor ?? 0, last), ticked };
 }
 
 /** Whether ← goes back: from a question after the first, and from the review. */
-const goesBack = (request: AgentRequest): boolean => (request.kind === "question" && request.tab > 0) || request.kind === "review";
+const goesBack = (request: AgentRequest): boolean =>
+  (request.kind === "question" && request.tab > 0) || request.kind === "review";
 
 /** The press of the option at the index: a tick on a question of several options, else its choice. */
 function pick(request: AgentRequest, choice: CardChoice, index: number): CardPress {
   const nothing: CardPress = { choice, answer: undefined, own: false };
-  if (index === request.options.length && request.kind === "question" && request.ownAnswer) return { ...nothing, own: true };
+  if (index === request.options.length && request.kind === "question" && request.ownAnswer)
+    return { ...nothing, own: true };
   if (index < 0 || index >= request.options.length) return nothing;
-  if (ticks(request)) return { choice: { ...choice, highlighted: index, ticked: toggled(choice.ticked, index) }, answer: undefined, own: false };
+  if (ticks(request))
+    return {
+      choice: { ...choice, highlighted: index, ticked: toggled(choice.ticked, index) },
+      answer: undefined,
+      own: false,
+    };
   return { choice: { ...choice, highlighted: index }, answer: { kind: "choose", option: index }, own: false };
 }
 

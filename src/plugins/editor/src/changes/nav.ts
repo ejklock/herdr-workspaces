@@ -6,10 +6,12 @@ export type EditorClaims = Record<string, { token: string; path: string }>;
 export type EditorTarget = { kind: "focus"; pane: string } | { kind: "split"; pane: string } | { kind: "tab" };
 
 /** The open button's label: a Markdown file opens in the editor's Preview, its default view, so it says so; any other file opens to edit. Kept here because a mod cannot import the editor's `isMarkdown`. */
-export const openLabel = (path: string): string => (/[^/\\]\.(md|markdown)$/i.test(path) ? "Open preview" : "Open in editor");
+export const openLabel = (path: string): string =>
+  /[^/\\]\.(md|markdown)$/i.test(path) ? "Open preview" : "Open in editor";
 
 /** The open button's tooltip and accessible name: the button opens the file as it is on disk now, so a diff of a commit says "the current file" (a commit's version is not what opens); any other diff uses `openLabel`. */
-export const openButtonLabel = (path: string, inCommit: boolean): string => (inCommit ? "Open the current file" : openLabel(path));
+export const openButtonLabel = (path: string, inCommit: boolean): string =>
+  inCommit ? "Open the current file" : openLabel(path);
 
 /** Shown-row indexes where a change block begins: a change row whose previous shown row is not a change row of the same block. */
 export function stops(shown: readonly DisplayRow[]): number[] {
@@ -24,7 +26,9 @@ export function stops(shown: readonly DisplayRow[]): number[] {
 
 /** Whether the rows are a whole new file: at least one row, and every row an added line with nothing on the left. */
 export function isNewFile(rows: readonly Row[]): boolean {
-  return rows.length > 0 && rows.every(row => row.kind === "change" && row.right !== undefined && row.left === undefined);
+  return (
+    rows.length > 0 && rows.every((row) => row.kind === "change" && row.right !== undefined && row.left === undefined)
+  );
 }
 
 /** The block of the change row at the cursor's stop; absent before the first step and when the cursor points at no stop. */
@@ -50,9 +54,9 @@ export function rulerMarks(shown: readonly DisplayRow[], height: number): RulerM
       hasLeft ||= row.left !== undefined;
       hasRight ||= row.right !== undefined;
     }
-    const size = Math.max(3, Math.round(rows / shown.length * height));
+    const size = Math.max(3, Math.round((rows / shown.length) * height));
     return {
-      top: Math.max(0, Math.min(Math.floor(start / shown.length * height), Math.floor(height - size))),
+      top: Math.max(0, Math.min(Math.floor((start / shown.length) * height), Math.floor(height - size))),
       size,
       kind: !hasLeft ? "added" : !hasRight ? "removed" : "changed",
       stop,
@@ -83,7 +87,13 @@ export function clampCursor(cursor: number | undefined, count: number): number |
  * Where a file opens in an editor: the pane of the focused tab that already claims it, else right of the focused pane;
  * a focused layout block has no model pane to split, so it opens a new tab. A file on another machine never matches a claim, which carries no machine.
  */
-export function editorTarget({ panes, claims, focused, path, on }: {
+export function editorTarget({
+  panes,
+  claims,
+  focused,
+  path,
+  on,
+}: {
   panes: readonly { pane: string; mod?: string; tab: string }[];
   claims: EditorClaims;
   focused: { tab: string; pane: string | null } | null;
@@ -93,7 +103,7 @@ export function editorTarget({ panes, claims, focused, path, on }: {
   if (!focused) return undefined;
   if (focused.pane === null) return { kind: "tab" };
   if (!on) {
-    const shown = panes.find(p => p.mod === "editor" && p.tab === focused.tab && claims[p.pane]?.path === path);
+    const shown = panes.find((p) => p.mod === "editor" && p.tab === focused.tab && claims[p.pane]?.path === path);
     if (shown) return { kind: "focus", pane: shown.pane };
   }
   return { kind: "split", pane: focused.pane };

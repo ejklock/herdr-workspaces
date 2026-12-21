@@ -18,24 +18,32 @@ function entryOf(value: unknown): UnsavedEntry | undefined {
 /** The unsaved files in a shared value: the valid entries, none when the value is not a map. */
 export function parseUnsaved(value: unknown): UnsavedMap {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
-  return Object.fromEntries(Object.entries(value).flatMap(([pane, entry]) => {
-    const parsed = entryOf(entry);
-    return parsed ? [[pane, parsed]] : [];
-  }));
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([pane, entry]) => {
+      const parsed = entryOf(entry);
+      return parsed ? [[pane, parsed]] : [];
+    }),
+  );
 }
 
-const same = (x: UnsavedEntry | undefined, y: UnsavedEntry | undefined): boolean => x?.path === y?.path && x?.on === y?.on;
+const same = (x: UnsavedEntry | undefined, y: UnsavedEntry | undefined): boolean =>
+  x?.path === y?.path && x?.on === y?.on;
 
 /**
  * The map to write after a pane's state is known: the previous map without panes that are no longer open, with the pane's entry set (or removed when it has none).
  * Undefined when that equals the previous map, so the caller skips the write.
  */
-export function nextUnsaved(previous: unknown, pane: string, entry: UnsavedEntry | undefined, open: readonly string[]): UnsavedMap | undefined {
+export function nextUnsaved(
+  previous: unknown,
+  pane: string,
+  entry: UnsavedEntry | undefined,
+  open: readonly string[],
+): UnsavedMap | undefined {
   const before = parseUnsaved(previous);
   const live = new Set(open);
   const next: UnsavedMap = Object.fromEntries(Object.entries(before).filter(([id]) => live.has(id) && id !== pane));
   if (entry) next[pane] = { path: entry.path, on: entry.on };
   const ids = Object.keys(next);
-  const unchanged = ids.length === Object.keys(before).length && ids.every(id => same(next[id], before[id]));
+  const unchanged = ids.length === Object.keys(before).length && ids.every((id) => same(next[id], before[id]));
   return unchanged ? undefined : next;
 }

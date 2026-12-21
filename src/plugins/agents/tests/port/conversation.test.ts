@@ -35,19 +35,52 @@ function lines(texts: string[], from = 0): FollowLine[] {
 
 function claudeScript(): Script {
   const record = (type: string, uuid: string, parent: string | null, second: number, message: object) =>
-    JSON.stringify({ type, uuid, parentUuid: parent, isSidechain: false, timestamp: `2026-12-17T10:00:0${second}.000Z`, message });
-  const say = (id: string, text: string) => ({ id, role: "assistant", content: [{ type: "text", text }], stop_reason: "end_turn" });
-  const first = lines([record("user", "u1", null, 0, { role: "user", content: "first" }), record("assistant", "a1", "u1", 1, say("m1", "reply one"))]);
+    JSON.stringify({
+      type,
+      uuid,
+      parentUuid: parent,
+      isSidechain: false,
+      timestamp: `2026-12-17T10:00:0${second}.000Z`,
+      message,
+    });
+  const say = (id: string, text: string) => ({
+    id,
+    role: "assistant",
+    content: [{ type: "text", text }],
+    stop_reason: "end_turn",
+  });
+  const first = lines([
+    record("user", "u1", null, 0, { role: "user", content: "first" }),
+    record("assistant", "a1", "u1", 1, say("m1", "reply one")),
+  ]);
   const next = first.at(-1)?.end ?? 0;
-  const second = lines([record("user", "u2", "a1", 2, { role: "user", content: "second" }), record("assistant", "a2", "u2", 3, say("m2", "reply two"))], next);
-  return { name: "Claude Code", make: () => new ClaudeCodeConversation(), first, second, noise: from => lines(["", "not json", "42", "null", "[]", '{"type":'], from) };
+  const second = lines(
+    [
+      record("user", "u2", "a1", 2, { role: "user", content: "second" }),
+      record("assistant", "a2", "u2", 3, say("m2", "reply two")),
+    ],
+    next,
+  );
+  return {
+    name: "Claude Code",
+    make: () => new ClaudeCodeConversation(),
+    first,
+    second,
+    noise: (from) => lines(["", "not json", "42", "null", "[]", '{"type":'], from),
+  };
 }
 
 const SCRIPTS: Script[] = [claudeScript()];
 
 /** The kind and the text of each item, so two lists of turns compare by what a view draws. */
 const drawn = (turns: readonly Turn[]): string[][] =>
-  turns.map(turn => turn.items.map(item => (item.kind === "person" || item.kind === "agent-text" ? `${item.kind}: ${item.body.map(part => (part.kind === "text" ? part.text : "")).join("")}` : item.kind)));
+  turns.map((turn) =>
+    turn.items.map((item) =>
+      item.kind === "person" || item.kind === "agent-text"
+        ? `${item.kind}: ${item.body.map((part) => (part.kind === "text" ? part.text : "")).join("")}`
+        : item.kind,
+    ),
+  );
 
 const FIRST = ["person: first", "agent-text: reply one"];
 const SECOND = ["person: second", "agent-text: reply two"];
@@ -112,6 +145,7 @@ describe("the conversation port", () => {
   it("names no agent", () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const port = readFileSync(join(here, "../../src/port/conversation.ts"), "utf8").toLowerCase();
-    for (const harness of ["claude", "anthropic", "codex", "opencode", "gemini", "pi agent"]) assert.equal(port.includes(harness), false, harness);
+    for (const harness of ["claude", "anthropic", "codex", "opencode", "gemini", "pi agent"])
+      assert.equal(port.includes(harness), false, harness);
   });
 });

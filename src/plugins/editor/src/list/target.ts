@@ -16,7 +16,11 @@ export function arrowDirection(keystroke: string): "up" | "down" | undefined {
  * @param direction - The arrow pressed.
  * @returns The key to select.
  */
-export function nextSelection(keys: readonly string[], selected: string | undefined, direction: "up" | "down"): string | undefined {
+export function nextSelection(
+  keys: readonly string[],
+  selected: string | undefined,
+  direction: "up" | "down",
+): string | undefined {
   if (keys.length === 0) return undefined;
   const at = selected === undefined ? -1 : keys.indexOf(selected);
   if (at < 0) return direction === "down" ? keys[0] : keys[keys.length - 1];
@@ -28,7 +32,8 @@ export function toggleOf(selectedKey: string | undefined): { kind: "stage" | "un
   if (selectedKey === undefined) return undefined;
   const at = selectedKey.indexOf(":");
   if (at < 0) return undefined;
-  const section = selectedKey.slice(0, at), path = selectedKey.slice(at + 1);
+  const section = selectedKey.slice(0, at),
+    path = selectedKey.slice(at + 1);
   return section === "changes" ? { kind: "stage", path } : section === "staged" ? { kind: "unstage", path } : undefined;
 }
 
@@ -41,8 +46,16 @@ export type StageAllPlan = { kind: "everything" } | { kind: "paths"; paths: stri
  * @param lists - The Changes entries, whether any status entry is conflicted, and whether the Changes list was cut off.
  * @returns Everything, or the paths to stage (empty when there is nothing to do) with an optional note.
  */
-export function stageAllPlan({ changes, conflicted, limited }: { changes: readonly { path: string }[]; conflicted: boolean; limited: boolean }): StageAllPlan {
-  const paths = changes.map(f => f.path);
+export function stageAllPlan({
+  changes,
+  conflicted,
+  limited,
+}: {
+  changes: readonly { path: string }[];
+  conflicted: boolean;
+  limited: boolean;
+}): StageAllPlan {
+  const paths = changes.map((f) => f.path);
   if (!limited) return { kind: "paths", paths };
   if (!conflicted) return { kind: "everything" };
   return { kind: "paths", paths, note: "Staged the listed files; more changed files are not shown" };
@@ -58,7 +71,19 @@ export type CommitPlan = "index" | "ask" | "stage-all" | "nothing";
  * @param lists - The Staged Changes, Changes and Merge Changes entries, whether Always was chosen, and whether a merge, cherry-pick or revert is in progress.
  * @returns "index", "ask", "stage-all" or "nothing".
  */
-export function commitPlan({ staged, changes, conflicts, always, inProgress }: { staged: readonly unknown[]; changes: readonly unknown[]; conflicts: readonly unknown[]; always: boolean; inProgress: boolean }): CommitPlan {
+export function commitPlan({
+  staged,
+  changes,
+  conflicts,
+  always,
+  inProgress,
+}: {
+  staged: readonly unknown[];
+  changes: readonly unknown[];
+  conflicts: readonly unknown[];
+  always: boolean;
+  inProgress: boolean;
+}): CommitPlan {
   if (staged.length > 0) return "index";
   if (changes.length > 0) return always ? "stage-all" : "ask";
   return conflicts.length > 0 || inProgress ? "index" : "nothing";
@@ -71,14 +96,22 @@ export function commitPlan({ staged, changes, conflicts, always, inProgress }: {
  * @param lists - The Staged Changes, Changes and Merge Changes entries.
  * @returns The choice, or undefined when Changes is not empty.
  */
-export function emptyChangesText({ staged, changes, conflicts }: { staged: readonly unknown[]; changes: readonly unknown[]; conflicts: readonly unknown[] }): "all" | "unstaged" | undefined {
+export function emptyChangesText({
+  staged,
+  changes,
+  conflicts,
+}: {
+  staged: readonly unknown[];
+  changes: readonly unknown[];
+  conflicts: readonly unknown[];
+}): "all" | "unstaged" | undefined {
   if (changes.length > 0) return undefined;
   return staged.length === 0 && conflicts.length === 0 ? "all" : "unstaged";
 }
 
 /** How many different files the lists hold, a path in several lists counted once. */
 export function distinctFiles(lists: readonly (readonly { path: string }[])[]): number {
-  return new Set(lists.flat().map(f => f.path)).size;
+  return new Set(lists.flat().map((f) => f.path)).size;
 }
 
 /**
@@ -106,8 +139,13 @@ export async function untrackedAdds(
   on: string | null,
 ): Promise<Record<string, number>> {
   if (paths.length === 0) return {};
-  const stdout = await run("env", ["LC_ALL=C", "grep", "-c", "-I", "-H", "-e", "", "--", ...paths], { cwd: root, on })
-    .then(result => result.stdout, () => "");
+  const stdout = await run("env", ["LC_ALL=C", "grep", "-c", "-I", "-H", "-e", "", "--", ...paths], {
+    cwd: root,
+    on,
+  }).then(
+    (result) => result.stdout,
+    () => "",
+  );
   const counts: Record<string, number> = {};
   let cursor = 0;
   for (const path of paths) {

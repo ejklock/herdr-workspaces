@@ -1,6 +1,23 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { claimPane, claimsEqual, focusProof, framesOf, jobKeyFor, parseClaims, parseJobRecords, parseStamps, withEntry, withoutEntry, reapToken, releaseClaim, stampDue, STAMP_INTERVAL_MS, sweepLeftovers, tokenOfJobKey } from "../../src/pane/claims.ts";
+import {
+  claimPane,
+  claimsEqual,
+  focusProof,
+  framesOf,
+  jobKeyFor,
+  parseClaims,
+  parseJobRecords,
+  parseStamps,
+  withEntry,
+  withoutEntry,
+  reapToken,
+  releaseClaim,
+  stampDue,
+  STAMP_INTERVAL_MS,
+  sweepLeftovers,
+  tokenOfJobKey,
+} from "../../src/pane/claims.ts";
 import type { LeftoverPorts, ReapPorts } from "../../src/pane/claims.ts";
 import { serializeJob } from "../../src/kernel/process.ts";
 import type { Job } from "../../src/kernel/process.ts";
@@ -265,12 +282,15 @@ describe("the shared per-token maps", () => {
   it("keeps only well-formed liveness stamps and counts a malformed entry as no stamp", () => {
     assert.deepEqual(parseStamps(undefined), {});
     assert.deepEqual(parseStamps(["a"]), {});
-    assert.deepEqual(parseStamps({ a: 1_000, b: "1000", c: -5, d: 0, e: 1.5, f: null, g: Number.NaN, "": 7, h: 2_000 }), { a: 1_000, h: 2_000 });
+    assert.deepEqual(
+      parseStamps({ a: 1_000, b: "1000", c: -5, d: 0, e: 1.5, f: null, g: Number.NaN, "": 7, h: 2_000 }),
+      { a: 1_000, h: 2_000 },
+    );
   });
 
   it("keeps only non-empty job records under a non-empty token", () => {
     assert.deepEqual(parseJobRecords(null), {});
-    assert.deepEqual(parseJobRecords({ a: "{\"pid\":1}", b: "", c: 5, "": "x" }), { a: "{\"pid\":1}" });
+    assert.deepEqual(parseJobRecords({ a: '{"pid":1}', b: "", c: 5, "": "x" }), { a: '{"pid":1}' });
   });
 
   it("sets and removes only the given token's entry and never changes the map it was given", () => {
@@ -435,7 +455,13 @@ describe("sweeping what copies with no live browser left", () => {
         throw new Error("claims unreadable");
       },
     });
-    assert.deepEqual([...h.frames].sort(), ["dead1-f1.jpg", "dead1-f2.jpg", "dead2-f1.jpg", "live-f1.jpg", "own-f1.jpg"]);
+    assert.deepEqual([...h.frames].sort(), [
+      "dead1-f1.jpg",
+      "dead1-f2.jpg",
+      "dead2-f1.jpg",
+      "live-f1.jpg",
+      "own-f1.jpg",
+    ]);
     assert.deepEqual([...h.jobs].sort(), ["dead1", "live", "own"]);
     assert.deepEqual([...h.stamps].sort(), ["dead1", "dead2", "ghost", "live", "own"]);
   });

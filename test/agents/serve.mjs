@@ -28,16 +28,26 @@ const lastUserText = (req) => {
   return typeof last?.content === "string" ? last.content : "";
 };
 if (replies.held && replies.held.toolCalls[agent]) {
-  mock.on((req) => req.tools.length > 0 && lastUserText(req).includes(replies.held.prompt), { toolCalls: [replies.held.toolCalls[agent]] });
+  mock.on((req) => req.tools.length > 0 && lastUserText(req).includes(replies.held.prompt), {
+    toolCalls: [replies.held.toolCalls[agent]],
+  });
 }
 // The pill prompt gets one short tool call and, once its result is back, the final text, so the turn ends by itself with
 // nothing left running in the background: the request whose newest user or tool message is the prompt gets the call.
 const newestTurn = (req) => [...req.messages].reverse().find((m) => m.role === "user" || m.role === "tool");
 if (replies.pill && replies.pill.toolCalls[agent]) {
-  mock.on((req) => {
-    const turn = newestTurn(req);
-    return req.tools.length > 0 && turn?.role === "user" && typeof turn.content === "string" && turn.content.includes(replies.pill.prompt);
-  }, { toolCalls: [replies.pill.toolCalls[agent]] });
+  mock.on(
+    (req) => {
+      const turn = newestTurn(req);
+      return (
+        req.tools.length > 0 &&
+        turn?.role === "user" &&
+        typeof turn.content === "string" &&
+        turn.content.includes(replies.pill.prompt)
+      );
+    },
+    { toolCalls: [replies.pill.toolCalls[agent]] },
+  );
 }
 // The edit prompt gets its calls one at a time, in order: a request that already carries n tool results gets call n, so
 // a later call can rely on what an earlier one did (an Edit needs the file a Write made). Then it gets its own final text.
@@ -45,8 +55,12 @@ const edit = replies.edit;
 const editCalls = edit?.calls?.[agent];
 if (editCalls) {
   const toolResults = (req) => req.messages.filter((m) => m.role === "tool").length;
-  const asksForTheEdit = (req) => req.tools.length > 0 && req.messages.some((m) => m.role === "user" && m.content.includes(edit.prompt));
-  mock.on((req) => asksForTheEdit(req) && toolResults(req) < editCalls.length, (req) => ({ toolCalls: [editCalls[toolResults(req)]] }));
+  const asksForTheEdit = (req) =>
+    req.tools.length > 0 && req.messages.some((m) => m.role === "user" && m.content.includes(edit.prompt));
+  mock.on(
+    (req) => asksForTheEdit(req) && toolResults(req) < editCalls.length,
+    (req) => ({ toolCalls: [editCalls[toolResults(req)]] }),
+  );
   mock.on(asksForTheEdit, edit.final);
 }
 // The sub-agents prompt gets every sub-agent tool call in one answer. Each sub-agent's own conversation starts with the
@@ -56,7 +70,11 @@ if (editCalls) {
 const subagents = replies.subagents;
 const helpers = subagents?.[agent]?.agents;
 if (helpers) {
-  const userText = (req) => req.messages.filter((m) => m.role === "user").map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
+  const userText = (req) =>
+    req.messages
+      .filter((m) => m.role === "user")
+      .map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)))
+      .join("\n");
   const hasToolResult = (req) => req.messages.some((m) => m.role === "tool");
   const tasked = (task) => (req) => req.tools.length > 0 && userText(req).includes(task);
   for (const helper of helpers) {
@@ -82,7 +100,9 @@ for (const request of replies.requests ?? []) {
     return after.some((m) => m.role === "assistant" && textOf(m).includes(request.final)) ? undefined : after;
   };
   const answered = (req) => sinceThePrompt(req)?.some((m) => m.role === "tool") ?? false;
-  mock.on((req) => req.tools.length > 0 && sinceThePrompt(req) !== undefined && !answered(req), { toolCalls: [request.call] });
+  mock.on((req) => req.tools.length > 0 && sinceThePrompt(req) !== undefined && !answered(req), {
+    toolCalls: [request.call],
+  });
   mock.on((req) => sinceThePrompt(req) !== undefined && answered(req), request.final);
 }
 process.stdout.write(`mock-llm-server for ${agent} listening on ${mock.url}\n`);

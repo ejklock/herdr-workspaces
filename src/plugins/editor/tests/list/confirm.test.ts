@@ -1,6 +1,20 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { CONFIRMED_KEY, deleteProps, forceDeleteProps, nextSeq, parseConfirmProps, pendingRequest, publishProps, resetHardProps, removeWorktreeProps, forceRemoveWorktreeProps, stashDropProps, stashRestoreProps, commitAllProps } from "../../src/list/confirm.ts";
+import {
+  CONFIRMED_KEY,
+  deleteProps,
+  forceDeleteProps,
+  nextSeq,
+  parseConfirmProps,
+  pendingRequest,
+  publishProps,
+  resetHardProps,
+  removeWorktreeProps,
+  forceRemoveWorktreeProps,
+  stashDropProps,
+  stashRestoreProps,
+  commitAllProps,
+} from "../../src/list/confirm.ts";
 
 const target = { root: "/r", on: null, name: "dev" };
 
@@ -36,7 +50,10 @@ describe("confirm request check", () => {
     assert.equal(pendingRequest("x", 0), undefined);
     assert.equal(pendingRequest(stored("3"), 0), undefined);
     assert.equal(pendingRequest({ seq: 3 }, 0), undefined);
-    assert.equal(pendingRequest({ seq: 3, action: { kind: "branch-delete", root: "/r", on: null, name: "dev" } }, 0), undefined);
+    assert.equal(
+      pendingRequest({ seq: 3, action: { kind: "branch-delete", root: "/r", on: null, name: "dev" } }, 0),
+      undefined,
+    );
     assert.equal(pendingRequest({ seq: 3, action: { kind: "other" } }, 0), undefined);
   });
 
@@ -157,7 +174,13 @@ describe("worktree remove dialog props", () => {
 });
 
 describe("stash drop dialog props", () => {
-  const stash = { root: "/r", on: "m1", ref: "stash@{1}", sha: "0123456789abcdef0123456789abcdef01234567", message: "On main: wip" };
+  const stash = {
+    root: "/r",
+    on: "m1",
+    ref: "stash@{1}",
+    sha: "0123456789abcdef0123456789abcdef01234567",
+    message: "On main: wip",
+  };
 
   it("stash drop asks, names the message and the changed files, and is destructive", () => {
     assert.deepEqual(stashDropProps(stash, 3), {
@@ -186,7 +209,13 @@ describe("stash drop dialog props", () => {
 });
 
 describe("stash restore dialog props", () => {
-  const stash = { root: "/r", on: null, ref: "stash@{1}", sha: "0123456789abcdef0123456789abcdef01234567", message: "On main: wip" };
+  const stash = {
+    root: "/r",
+    on: null,
+    ref: "stash@{1}",
+    sha: "0123456789abcdef0123456789abcdef01234567",
+    message: "On main: wip",
+  };
 
   it("stash restore asks to apply without the staged state, in the solid style", () => {
     assert.deepEqual(stashRestoreProps(stash, true), {
@@ -227,16 +256,22 @@ describe("reset dialog props", () => {
     assert.deepEqual(resetHardProps(at, loss), {
       role: "confirm",
       title: "Hard reset to abc1234?",
-      body: "2 commits not reachable from abc1234 leave this branch. Your 3 changed and untracked files are saved in the stash \"before reset to abc1234\" first.",
+      body: '2 commits not reachable from abc1234 leave this branch. Your 3 changed and untracked files are saved in the stash "before reset to abc1234" first.',
       confirm: "Reset",
       tone: "danger",
       action: { kind: "reset-hard", root: "/r", on: null, sha: at.sha, head: at.head },
     });
-    assert.match(resetHardProps(at, { ...loss, commits: 1, saved: 1 }).body, /^1 commit not reachable from abc1234 leaves this branch\. Your 1 changed and untracked file is saved in the stash/);
+    assert.match(
+      resetHardProps(at, { ...loss, commits: 1, saved: 1 }).body,
+      /^1 commit not reachable from abc1234 leaves this branch\. Your 1 changed and untracked file is saved in the stash/,
+    );
   });
 
   it("hard reset adds no stash sentence when nothing is saved", () => {
-    assert.equal(resetHardProps(at, { ...loss, saved: 0 }).body, "2 commits not reachable from abc1234 leave this branch.");
+    assert.equal(
+      resetHardProps(at, { ...loss, saved: 0 }).body,
+      "2 commits not reachable from abc1234 leave this branch.",
+    );
   });
 
   it("hard reset says no commit leaves when the target is HEAD itself", () => {
@@ -245,7 +280,10 @@ describe("reset dialog props", () => {
   });
 
   it("hard reset says HEAD instead of this branch when detached", () => {
-    assert.match(resetHardProps(at, { ...loss, detached: true }).body, /^2 commits not reachable from abc1234 leave HEAD\./);
+    assert.match(
+      resetHardProps(at, { ...loss, detached: true }).body,
+      /^2 commits not reachable from abc1234 leave HEAD\./,
+    );
     assert.match(resetHardProps(at, { ...loss, commits: 0, detached: true }).body, /^No commit leaves HEAD\./);
   });
 
@@ -263,8 +301,14 @@ describe("reset dialog props", () => {
       const action = { kind: "reset", root: "/r", on: null, sha: at.sha, mode };
       assert.deepEqual(pendingRequest({ seq: 2, action }, 1), { seq: 2, action });
     }
-    assert.equal(pendingRequest({ seq: 2, action: { kind: "reset", root: "/r", on: null, sha: at.sha, mode: "keep" } }, 1), undefined);
-    assert.equal(pendingRequest({ seq: 2, action: { kind: "reset", root: "/r", on: null, mode: "soft" } }, 1), undefined);
+    assert.equal(
+      pendingRequest({ seq: 2, action: { kind: "reset", root: "/r", on: null, sha: at.sha, mode: "keep" } }, 1),
+      undefined,
+    );
+    assert.equal(
+      pendingRequest({ seq: 2, action: { kind: "reset", root: "/r", on: null, mode: "soft" } }, 1),
+      undefined,
+    );
   });
 });
 
@@ -277,7 +321,10 @@ describe("commit all dialog", () => {
     assert.equal(props.tone, "solid");
     assert.match(props.body, /no staged changes/i);
     assert.deepEqual(props.action, { kind: "commit-all", root: "/r", on: null, message: "fix: x", remember: false });
-    assert.deepEqual(props.extra, { label: "Always", action: { kind: "commit-all", root: "/r", on: null, message: "fix: x", remember: true } });
+    assert.deepEqual(props.extra, {
+      label: "Always",
+      action: { kind: "commit-all", root: "/r", on: null, message: "fix: x", remember: true },
+    });
   });
 
   it("round-trips through the props check with its extra button", () => {
@@ -302,7 +349,13 @@ describe("commit all dialog", () => {
   it("drops an extra without a label or a valid action and keeps the dialog", () => {
     const { extra: _extra, ...plain } = props;
     assert.deepEqual(parseConfirmProps({ ...props, extra: { action: props.action } }), plain);
-    assert.deepEqual(parseConfirmProps({ ...props, extra: { label: "Always", action: { kind: "commit-all", root: "/r", on: null, message: "m" } } }), plain);
+    assert.deepEqual(
+      parseConfirmProps({
+        ...props,
+        extra: { label: "Always", action: { kind: "commit-all", root: "/r", on: null, message: "m" } },
+      }),
+      plain,
+    );
     assert.deepEqual(parseConfirmProps({ ...props, extra: "Always" }), plain);
   });
 

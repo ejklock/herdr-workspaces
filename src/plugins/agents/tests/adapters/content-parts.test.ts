@@ -1,6 +1,18 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { addBlock, addText, addValue, diffLines, elidedOf, imageReferenceOf, linesOf, partOf, reviveInput, textItem, type Content } from "../../src/adapters/content-parts.ts";
+import {
+  addBlock,
+  addText,
+  addValue,
+  diffLines,
+  elidedOf,
+  imageReferenceOf,
+  linesOf,
+  partOf,
+  reviveInput,
+  textItem,
+  type Content,
+} from "../../src/adapters/content-parts.ts";
 import { isFields, isName, isWhole, nameOf, nameOrNull, timeOf } from "../../src/adapters/record-fields.ts";
 import type { ElidedPart, ImageReference, TextPart } from "../../src/port/conversation.ts";
 
@@ -16,7 +28,14 @@ describe("checking a value of an unknown shape", () => {
   });
 
   it("takes a non-negative safe integer as a whole number", () => {
-    assert.deepEqual([0, 7, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, "3"].map(isWhole), [true, true, false, false, false, false]);
+    assert.deepEqual([0, 7, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, "3"].map(isWhole), [
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 
   it("takes a string with a character as a name, as a value, as undefined and as null", () => {
@@ -40,7 +59,14 @@ describe("reading what the helper left out", () => {
 
   it("reads a reference to an image with its media type and refuses one without", () => {
     const reference = { image: { line: 1, start: 5, end: 25, bytes: 20, media_type: "image/png" } };
-    assert.deepEqual(imageReferenceOf(reference), { kind: "image", line: 1, start: 5, end: 25, mediaType: "image/png", bytes: 20 });
+    assert.deepEqual(imageReferenceOf(reference), {
+      kind: "image",
+      line: 1,
+      start: 5,
+      end: 25,
+      mediaType: "image/png",
+      bytes: 20,
+    });
     assert.equal(imageReferenceOf({ image: { line: 1, start: 5, end: 25, bytes: 20 } }), undefined);
   });
 
@@ -79,7 +105,8 @@ describe("joining the text of a body", () => {
   it("starts a block's text on a new line when text came before and collects the image the harness reads", () => {
     const image: ImageReference = { kind: "image", line: 1, start: 0, end: 4, mediaType: "image/png", bytes: 4 };
     const content: Content = { body: [], images: [] };
-    const imageOf = (block: unknown): ImageReference | undefined => (isFields(block) && block.type === "picture" ? image : undefined);
+    const imageOf = (block: unknown): ImageReference | undefined =>
+      isFields(block) && block.type === "picture" ? image : undefined;
     addBlock(content, { type: "text", text: "first" }, imageOf);
     addBlock(content, { type: "picture" }, imageOf);
     addBlock(content, { type: "text", text: "second" }, imageOf);
@@ -88,7 +115,9 @@ describe("joining the text of a body", () => {
   });
 
   it("makes an agent's text item of a block with text and none of a block without", () => {
-    assert.deepEqual(textItem("a:0", { text: "hello" }), [{ kind: "agent-text", id: "a:0", body: [{ kind: "text", text: "hello" }] }]);
+    assert.deepEqual(textItem("a:0", { text: "hello" }), [
+      { kind: "agent-text", id: "a:0", body: [{ kind: "text", text: "hello" }] },
+    ]);
     assert.deepEqual(textItem("a:1", { text: "" }), []);
   });
 });

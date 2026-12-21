@@ -8,7 +8,7 @@ const github = join(repo, ".github");
 
 function yamlFiles(dir) {
   if (!existsSync(dir)) return [];
-  return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) return yamlFiles(path);
     return /\.ya?ml$/.test(entry.name) ? [path] : [];
@@ -19,7 +19,7 @@ const workflows = yamlFiles(join(github, "workflows"));
 const everyFile = yamlFiles(github);
 
 test("the repository has a release workflow", () => {
-  assert.ok(workflows.some(path => path.endsWith("release.yml")));
+  assert.ok(workflows.some((path) => path.endsWith("release.yml")));
 });
 
 for (const path of workflows) {
@@ -41,30 +41,46 @@ for (const path of everyFile) {
 
 const release = readFileSync(join(github, "workflows", "release.yml"), "utf8");
 const windowsTarget = "x86_64-pc-windows-msvc";
-const helperTargets = ["aarch64-apple-darwin", "aarch64-unknown-linux-musl", "x86_64-apple-darwin", "x86_64-pc-windows-msvc", "x86_64-unknown-linux-musl"];
+const helperTargets = [
+  "aarch64-apple-darwin",
+  "aarch64-unknown-linux-musl",
+  "x86_64-apple-darwin",
+  "x86_64-pc-windows-msvc",
+  "x86_64-unknown-linux-musl",
+];
 
 // The text of one top-level job: from its `  name:` line to the next job or the end of the file.
 function jobText(name) {
   const lines = release.split("\n");
-  const start = lines.findIndex(line => line === `  ${name}:`);
+  const start = lines.findIndex((line) => line === `  ${name}:`);
   assert.notEqual(start, -1, `release.yml has no ${name} job`);
-  const length = lines.slice(start + 1).findIndex(line => /^ {2}\S/.test(line));
+  const length = lines.slice(start + 1).findIndex((line) => /^ {2}\S/.test(line));
   return lines.slice(start, length === -1 ? undefined : start + 1 + length).join("\n");
 }
 
 // The text of one step of a job, from its `- name:` line to the next step.
 function stepText(job, name) {
   const lines = job.split("\n");
-  const start = lines.findIndex(line => line.includes(`- name: ${name}`));
+  const start = lines.findIndex((line) => line.includes(`- name: ${name}`));
   assert.notEqual(start, -1, `no step named ${name}`);
-  const length = lines.slice(start + 1).findIndex(line => /^ {6}- /.test(line));
+  const length = lines.slice(start + 1).findIndex((line) => /^ {6}- /.test(line));
   return lines.slice(start, length === -1 ? undefined : start + 1 + length).join("\n");
 }
 
 // Each matrix entry of the helper job as its key-value pairs.
 function matrixEntries() {
-  const blocks = jobText("helper").split(/^ {10}- /m).slice(1);
-  return blocks.map(block => Object.fromEntries(block.split("\n").map(line => line.trim().replace(/^- /, "")).filter(line => /^\w+: /.test(line)).map(line => [line.slice(0, line.indexOf(":")), line.slice(line.indexOf(":") + 2).replace(/^"(.*)"$/, "$1")])));
+  const blocks = jobText("helper")
+    .split(/^ {10}- /m)
+    .slice(1);
+  return blocks.map((block) =>
+    Object.fromEntries(
+      block
+        .split("\n")
+        .map((line) => line.trim().replace(/^- /, ""))
+        .filter((line) => /^\w+: /.test(line))
+        .map((line) => [line.slice(0, line.indexOf(":")), line.slice(line.indexOf(":") + 2).replace(/^"(.*)"$/, "$1")]),
+    ),
+  );
 }
 
 test("release.yml keeps its top-level permissions at read-only contents", () => {
@@ -74,8 +90,8 @@ test("release.yml keeps its top-level permissions at read-only contents", () => 
 
 test("the helper job builds exactly the five targets on native runners", () => {
   const entries = matrixEntries();
-  assert.deepEqual(entries.map(entry => entry.target).sort(), helperTargets);
-  const runners = Object.fromEntries(entries.map(entry => [entry.target, entry.runner]));
+  assert.deepEqual(entries.map((entry) => entry.target).sort(), helperTargets);
+  const runners = Object.fromEntries(entries.map((entry) => [entry.target, entry.runner]));
   assert.deepEqual(runners, {
     "aarch64-apple-darwin": "macos-15",
     "aarch64-unknown-linux-musl": "ubuntu-24.04-arm",
@@ -86,12 +102,14 @@ test("the helper job builds exactly the five targets on native runners", () => {
 });
 
 test("only the Windows target builds an .exe", () => {
-  for (const entry of matrixEntries()) assert.equal(entry.exe, entry.target === windowsTarget ? ".exe" : "", entry.target);
+  for (const entry of matrixEntries())
+    assert.equal(entry.exe, entry.target === windowsTarget ? ".exe" : "", entry.target);
 });
 
 test("the helper job links the Linux and Windows targets statically and installs musl-tools on Linux", () => {
   for (const entry of matrixEntries()) {
-    if (entry.target.endsWith("-musl") || entry.target === windowsTarget) assert.match(entry.rustflags, /-C target-feature=\+crt-static/, entry.target);
+    if (entry.target.endsWith("-musl") || entry.target === windowsTarget)
+      assert.match(entry.rustflags, /-C target-feature=\+crt-static/, entry.target);
     else assert.doesNotMatch(entry.rustflags ?? "", /crt-static/, entry.target);
   }
   const install = stepText(jobText("helper"), "Install musl-tools");
@@ -110,7 +128,10 @@ test("the helper job pins Rust 1.99.1 and tests the crate before it builds the r
   assert.match(helper, /rustup toolchain install "\$\{RUST_VERSION\}"/);
   const test = helper.indexOf("cargo test --locked");
   const build = helper.indexOf("cargo build --release --locked --target");
-  assert.ok(test !== -1 && build !== -1 && test < build, "cargo test --locked must come before cargo build --release --locked --target");
+  assert.ok(
+    test !== -1 && build !== -1 && test < build,
+    "cargo test --locked must come before cargo build --release --locked --target",
+  );
   assert.match(helper, /working-directory: src\/plugins\/agents\/helper/);
 });
 
@@ -118,7 +139,10 @@ test("the helper job uploads each target's binary as its own artifact", () => {
   const upload = stepText(jobText("helper"), "Upload the binary");
   assert.match(upload, /uses: actions\/upload-artifact@[0-9a-f]{40} # v\d/);
   assert.match(upload, /name: reader-helper-\$\{\{ matrix\.target \}\}/);
-  assert.match(upload, /path: src\/plugins\/agents\/helper\/target\/\$\{\{ matrix\.target \}\}\/release\/reader-helper\$\{\{ matrix\.exe \}\}$/m);
+  assert.match(
+    upload,
+    /path: src\/plugins\/agents\/helper\/target\/\$\{\{ matrix\.target \}\}\/release\/reader-helper\$\{\{ matrix\.exe \}\}$/m,
+  );
   assert.match(upload, /if-no-files-found: error/);
 });
 
@@ -133,7 +157,10 @@ test("the release job waits for the helper job and places its five binaries and 
   for (const target of helperTargets) assert.ok(placing.includes(target), target);
   assert.match(placing, /dist=build\/agents\/helper$/m);
   assert.doesNotMatch(placing, /src\/plugins\/agents\/helper\/dist/);
-  assert.match(placing, /cp "\$\{RUNNER_TEMP\}\/helpers\/reader-helper-\$\{target\}\/reader-helper\.exe" "\$\{dist\}\/\$\{target\}\/reader-helper\.exe"/);
+  assert.match(
+    placing,
+    /cp "\$\{RUNNER_TEMP\}\/helpers\/reader-helper-\$\{target\}\/reader-helper\.exe" "\$\{dist\}\/\$\{target\}\/reader-helper\.exe"/,
+  );
   assert.doesNotMatch(placing, /chmod .*\.exe/);
 });
 
@@ -144,7 +171,17 @@ test("the release job writes every plugin's JavaScript into the build folder bef
   const browser = job.indexOf("npm run emit --workspace src/plugins/browser");
   const workspaces = job.indexOf("npm run emit --workspace src/plugins/workspaces");
   const pack = job.indexOf("npm pack");
-  assert.ok(editor !== -1 && agents !== -1 && browser !== -1 && workspaces !== -1 && editor < pack && agents < pack && browser < pack && workspaces < pack, "every emit runs before npm pack");
+  assert.ok(
+    editor !== -1 &&
+      agents !== -1 &&
+      browser !== -1 &&
+      workspaces !== -1 &&
+      editor < pack &&
+      agents < pack &&
+      browser < pack &&
+      workspaces < pack,
+    "every emit runs before npm pack",
+  );
   assert.doesNotMatch(job, /src\/plugins\/(editor|agents|browser|workspaces)\/mods/);
   assert.doesNotMatch(job, /src\/plugins\/agents\/helper\/dist/);
 });
@@ -185,16 +222,16 @@ const helper = readFileSync(join(github, "workflows", "helper.yml"), "utf8");
 // The lines of a top-level key of helper.yml, from `<key>:` to the next top-level key.
 function helperSection(key) {
   const lines = helper.split("\n");
-  const start = lines.findIndex(line => line.startsWith(`${key}:`));
+  const start = lines.findIndex((line) => line.startsWith(`${key}:`));
   assert.notEqual(start, -1, `helper.yml has no ${key}`);
-  const length = lines.slice(start + 1).findIndex(line => /^\S/.test(line));
+  const length = lines.slice(start + 1).findIndex((line) => /^\S/.test(line));
   return lines.slice(start, length === -1 ? undefined : start + 1 + length).join("\n");
 }
 
 // The quoted or bare list items under a trigger such as `paths:`.
 function listUnder(text, key) {
   const lines = text.split("\n");
-  const start = lines.findIndex(line => line.trim() === `${key}:`);
+  const start = lines.findIndex((line) => line.trim() === `${key}:`);
   assert.notEqual(start, -1, `no ${key} list`);
   const indent = lines[start].search(/\S/);
   const items = [];
@@ -208,7 +245,12 @@ function listUnder(text, key) {
 
 test("helper.yml runs on pull requests and on pushes to main that touch the helper, the plugin's helper runner or its tests, or the workflow", () => {
   const triggers = helperSection("on");
-  const paths = ["src/plugins/agents/helper/**", "src/plugins/agents/src/helper/**", "src/plugins/agents/tests/helper/**", ".github/workflows/helper.yml"];
+  const paths = [
+    "src/plugins/agents/helper/**",
+    "src/plugins/agents/src/helper/**",
+    "src/plugins/agents/tests/helper/**",
+    ".github/workflows/helper.yml",
+  ];
   const pullRequest = triggers.slice(triggers.indexOf("  pull_request:"), triggers.indexOf("  push:"));
   const push = triggers.slice(triggers.indexOf("  push:"));
   assert.ok(pullRequest.startsWith("  pull_request:") && push.startsWith("  push:"), "both triggers are there");
@@ -235,27 +277,33 @@ test("helper.yml tests the crate with the pinned Rust version on ubuntu-24.04, m
 });
 
 test("helper.yml checks the repository out without leaving the token in its git config", () => {
-  assert.match(helperSection("jobs"), /uses: actions\/checkout@[0-9a-f]{40} # v\d[\d.]*\n\s+with:\n\s+persist-credentials: false\n/);
+  assert.match(
+    helperSection("jobs"),
+    /uses: actions\/checkout@[0-9a-f]{40} # v\d[\d.]*\n\s+with:\n\s+persist-credentials: false\n/,
+  );
 });
 
 // The text of one job of helper.yml: from its `  name:` line to the next job or the end of the file.
 function helperJob(name) {
   const lines = helperSection("jobs").split("\n");
-  const start = lines.findIndex(line => line === `  ${name}:`);
+  const start = lines.findIndex((line) => line === `  ${name}:`);
   assert.notEqual(start, -1, `helper.yml has no ${name} job`);
-  const length = lines.slice(start + 1).findIndex(line => /^ {2}\S/.test(line));
+  const length = lines.slice(start + 1).findIndex((line) => /^ {2}\S/.test(line));
   return lines.slice(start, length === -1 ? undefined : start + 1 + length).join("\n");
 }
 
 test("helper.yml runs the install scripts for a Windows machine for real on windows-2025, with the plugin's own test file", () => {
   const job = helperJob("windows-scripts");
   assert.match(job, /^ {4}runs-on: windows-2025$/m);
-  assert.match(job, /^ {8}run: node --test --test-timeout=\d+ src\/plugins\/agents\/tests\/helper\/windows-scripts\.test\.ts$/m);
+  assert.match(
+    job,
+    /^ {8}run: node --test --test-timeout=\d+ src\/plugins\/agents\/tests\/helper\/windows-scripts\.test\.ts$/m,
+  );
   assert.match(job, /uses: actions\/setup-node@[0-9a-f]{40} # v\d[\d.]*\n\s+with:\n\s+node-version: 26\n/);
   assert.match(job, /uses: actions\/checkout@[0-9a-f]{40} # v\d[\d.]*\n\s+with:\n\s+persist-credentials: false\n/);
   assert.doesNotMatch(job, /permissions:/);
 });
 test("helper.yml pins the same Rust version as the release workflow's helper job", () => {
-  const version = text => text.match(/RUST_VERSION: "?([\d.]+)"?/)?.[1];
+  const version = (text) => text.match(/RUST_VERSION: "?([\d.]+)"?/)?.[1];
   assert.equal(version(helper), version(jobText("helper")));
 });

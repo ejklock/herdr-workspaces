@@ -50,7 +50,7 @@ export function addAttachment(chips: readonly Attachment[], file: { path: string
   const refuse = (refusal: string): Added => ({ chips, refusal });
   if (file.size === undefined) return refuse(`${name} could not be read`);
   if (file.size > MAX_FILE_BYTES) return refuse(`${name} is over ${MAX_FILE_BYTES / MEGABYTE} MB`);
-  if (chips.some(chip => chip.path === file.path)) return refuse(`${name} is already attached`);
+  if (chips.some((chip) => chip.path === file.path)) return refuse(`${name} is already attached`);
   if (chips.length >= MAX_ATTACHMENTS) return refuse(`At most ${MAX_ATTACHMENTS} files can be attached`);
   return { chips: [...chips, { path: file.path, name, size: file.size, image: isImage(name) }], refusal: undefined };
 }
@@ -61,7 +61,7 @@ export function addAttachment(chips: readonly Attachment[], file: { path: string
  * @returns {readonly Attachment[]} The chips without that one; the same chips when none has the path.
  */
 export function removeAttachment(chips: readonly Attachment[], path: string): readonly Attachment[] {
-  return chips.filter(chip => chip.path !== path);
+  return chips.filter((chip) => chip.path !== path);
 }
 
 /**

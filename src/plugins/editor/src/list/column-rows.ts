@@ -2,7 +2,15 @@ import { groupBranches, type Branch, type Labeled } from "./branches.ts";
 import { moreNotShown, type BranchCommit } from "./commits.ts";
 import { commitHeading, type CommitFile } from "./commit-files.ts";
 import { hasMore, type Commit, type Row } from "./graph.ts";
-import { branchMenu, commitMenu, stashMenu, worktreeMenu, type MenuItem, type MenuTarget, type Section } from "./menus.ts";
+import {
+  branchMenu,
+  commitMenu,
+  stashMenu,
+  worktreeMenu,
+  type MenuItem,
+  type MenuTarget,
+  type Section,
+} from "./menus.ts";
 import type { BranchCommits } from "./ops.ts";
 import type { Stash } from "./stashes.ts";
 import type { FileChange } from "./status.ts";
@@ -32,7 +40,10 @@ export type Click = { kind: "toggle"; section: Section } | { kind: "show"; entry
 export type CommitMode = {
   sha: string;
   subject: string;
-  state: { kind: "loading" } | { kind: "failed"; reason: string } | { kind: "ready"; merge: boolean; parent?: string; files: readonly CommitFile[]; total: number };
+  state:
+    | { kind: "loading" }
+    | { kind: "failed"; reason: string }
+    | { kind: "ready"; merge: boolean; parent?: string; files: readonly CommitFile[]; total: number };
 };
 
 /** One row of the files column in the commit mode: the heading (with a note for a merge), the Back row, a changed file, or one line of text in place of the files. */
@@ -56,13 +67,20 @@ export const commitFileKey = (path: string): string => `commit-file:${path}`;
  * @returns The column rows; every key is the same for the same row across builds.
  */
 export function commitColumnRows({ sha, subject, state }: CommitMode): CommitColumnRow[] {
-  const head: CommitColumnRow = { kind: "commit-head", key: "commit-head", ...commitHeading({ id: sha, subject, merge: state.kind === "ready" && state.merge }) };
+  const head: CommitColumnRow = {
+    kind: "commit-head",
+    key: "commit-head",
+    ...commitHeading({ id: sha, subject, merge: state.kind === "ready" && state.merge }),
+  };
   const rows: CommitColumnRow[] = [head, { kind: "back", key: "commit-back" }];
   const text = (line: string): CommitColumnRow => ({ kind: "empty", key: "commit-message", text: line });
   if (state.kind === "loading") return [...rows, text("Loading files…")];
   if (state.kind === "failed") return [...rows, text(state.reason)];
   if (state.files.length === 0) return [...rows, text("No files changed")];
-  return [...rows, ...state.files.map((file): CommitColumnRow => ({ kind: "commit-file", key: commitFileKey(file.path), file }))];
+  return [
+    ...rows,
+    ...state.files.map((file): CommitColumnRow => ({ kind: "commit-file", key: commitFileKey(file.path), file })),
+  ];
 }
 
 /**
@@ -73,7 +91,7 @@ export function commitColumnRows({ sha, subject, state }: CommitMode): CommitCol
  * @returns Back for the Back row, the file to show for a file row, or none for the heading, a text row or a key no longer listed.
  */
 export function commitClickOf(rows: readonly CommitColumnRow[], key: string): CommitClick | undefined {
-  const row = rows.find(r => r.key === key);
+  const row = rows.find((r) => r.key === key);
   if (row?.kind === "back") return { kind: "back" };
   if (row?.kind === "commit-file") return { kind: "show-file", file: row.file };
   return undefined;
@@ -104,7 +122,8 @@ export function filesColumnRows(sections: readonly SectionFiles[]): ColumnRow[] 
   for (const { section, files, folded } of sections) {
     rows.push({ kind: "header", key: headerKey(section), section, count: files.length, folded });
     if (folded) continue;
-    for (const file of files) rows.push({ kind: "file", key: selectionKey(section, file.path), section, path: file.path, file });
+    for (const file of files)
+      rows.push({ kind: "file", key: selectionKey(section, file.path), section, path: file.path, file });
     if (section === "changes" && files.length === 0) rows.push({ kind: "empty", key: EMPTY_KEY });
   }
   return rows;
@@ -150,7 +169,8 @@ const HEADER_MENUS: Record<string, { id: "branches" | "stashes" | "worktrees"; i
 };
 
 /** The key of a branch row: a local and a remote branch of one name are two rows; git ref names hold no colon, so the parts cannot run together. */
-const branchKey = (b: Branch): string => (b.remote === undefined ? `branch:local:${b.name}` : `branch:remote:${b.remote}:${b.name}`);
+const branchKey = (b: Branch): string =>
+  b.remote === undefined ? `branch:local:${b.name}` : `branch:remote:${b.remote}:${b.name}`;
 
 /**
  * The rows of the sections column, in draw order.
@@ -167,9 +187,23 @@ export function sectionsColumnRows(data: SectionsData): SectionRow[] {
   const { branches, commits, stashes, worktrees, graph, isFolded } = data;
   return [
     ...branchRows(branches, isFolded),
-    ...commitRows(commits, branches.find(b => b.current), isFolded),
-    ...listRows(isFolded, "stashes", "Stashes", stashes.map((stash): SectionRow => ({ kind: "stash", key: `stash:${stash.sha}`, stash }))),
-    ...listRows(isFolded, "worktrees", "Worktrees", worktrees.map((worktree): SectionRow => ({ kind: "worktree", key: `worktree:${worktree.path}`, worktree }))),
+    ...commitRows(
+      commits,
+      branches.find((b) => b.current),
+      isFolded,
+    ),
+    ...listRows(
+      isFolded,
+      "stashes",
+      "Stashes",
+      stashes.map((stash): SectionRow => ({ kind: "stash", key: `stash:${stash.sha}`, stash })),
+    ),
+    ...listRows(
+      isFolded,
+      "worktrees",
+      "Worktrees",
+      worktrees.map((worktree): SectionRow => ({ kind: "worktree", key: `worktree:${worktree.path}`, worktree })),
+    ),
     ...graphRows(graph, isFolded),
   ];
 }
@@ -177,8 +211,15 @@ export function sectionsColumnRows(data: SectionsData): SectionRow[] {
 type Fold = (id: string) => boolean;
 type HeaderRow = Extract<SectionRow, { kind: "header" }>;
 
-const headerOf = (isFolded: Fold, id: string, title: string, count: number, indent: number): HeaderRow =>
-  ({ kind: "header", key: `header:${id}`, id, title, count, indent, folded: isFolded(id) });
+const headerOf = (isFolded: Fold, id: string, title: string, count: number, indent: number): HeaderRow => ({
+  kind: "header",
+  key: `header:${id}`,
+  id,
+  title,
+  count,
+  indent,
+  folded: isFolded(id),
+});
 
 /** A header with the rows under it, which a folded header hides. */
 const under = (head: HeaderRow, rows: () => SectionRow[]): SectionRow[] => (head.folded ? [head] : [head, ...rows()]);
@@ -188,33 +229,58 @@ const listRows = (isFolded: Fold, id: string, title: string, rows: SectionRow[])
   under(headerOf(isFolded, id, title, rows.length, 8), () => rows);
 
 function branchRows(branches: readonly Branch[], isFolded: Fold): SectionRow[] {
-  const onBranch = branches.some(b => b.current);
-  const row = (label: string, branch: Branch, indent: number): SectionRow => ({ kind: "branch", key: branchKey(branch), label, branch, indent, onBranch });
+  const onBranch = branches.some((b) => b.current);
+  const row = (label: string, branch: Branch, indent: number): SectionRow => ({
+    kind: "branch",
+    key: branchKey(branch),
+    label,
+    branch,
+    indent,
+    onBranch,
+  });
   const folder = (id: string, name: string, entries: readonly Labeled[], indent: number): SectionRow[] =>
-    under(headerOf(isFolded, id, `${name}/`, entries.length, indent), () => entries.map(e => row(e.label, e.branch, indent + 18)));
+    under(headerOf(isFolded, id, `${name}/`, entries.length, indent), () =>
+      entries.map((e) => row(e.label, e.branch, indent + 18)),
+    );
   const { top, folders, remotes } = groupBranches(branches);
   const remoteCount = remotes.reduce((n, r) => n + r.branches.length, 0);
   return under(headerOf(isFolded, "branches", "Branches", branches.length, 8), () => [
-    ...top.map(b => row(b.name, b, 26)),
-    ...folders.flatMap(f => folder(`branches/${f.name}`, f.name, f.branches, 26)),
-    ...remotes.length === 0 ? [] : under(headerOf(isFolded, "branches/remote:", "Remotes", remoteCount, 26), () => remotes.flatMap(r => folder(`branches/remote:${r.name}`, r.name, r.branches, 44))),
+    ...top.map((b) => row(b.name, b, 26)),
+    ...folders.flatMap((f) => folder(`branches/${f.name}`, f.name, f.branches, 26)),
+    ...(remotes.length === 0
+      ? []
+      : under(headerOf(isFolded, "branches/remote:", "Remotes", remoteCount, 26), () =>
+          remotes.flatMap((r) => folder(`branches/remote:${r.name}`, r.name, r.branches, 44)),
+        )),
   ]);
 }
 
-function commitRows({ outgoing, incoming, history, more }: BranchCommits, current: Branch | undefined, isFolded: Fold): SectionRow[] {
-  const row = (group: string, commit: BranchCommit, indent: number): SectionRow => ({ kind: "commit", key: `commit:${group}:${commit.sha}`, commit, indent });
+function commitRows(
+  { outgoing, incoming, history, more }: BranchCommits,
+  current: Branch | undefined,
+  isFolded: Fold,
+): SectionRow[] {
+  const row = (group: string, commit: BranchCommit, indent: number): SectionRow => ({
+    kind: "commit",
+    key: `commit:${group}:${commit.sha}`,
+    commit,
+    indent,
+  });
   const subgroup = (group: string, title: string, count: number, list: readonly BranchCommit[]): SectionRow[] => {
     if (list.length === 0) return [];
     const text = moreNotShown(count, list.length);
     const notShown: SectionRow[] = text === undefined ? [] : [{ kind: "notShown", key: `not-shown:${group}`, text }];
-    return under(headerOf(isFolded, `commits-${group}`, title, count, 18), () => [...list.map(c => row(group, c, 44)), ...notShown]);
+    return under(headerOf(isFolded, `commits-${group}`, title, count, 18), () => [
+      ...list.map((c) => row(group, c, 44)),
+      ...notShown,
+    ]);
   };
   const count = isFolded("commits") ? 0 : history.length;
   return under(headerOf(isFolded, "commits", "Commits", count, 8), () => [
     ...subgroup("outgoing", "Outgoing", current?.ahead ?? 0, outgoing),
     ...subgroup("incoming", "Incoming", current?.behind ?? 0, incoming),
-    ...history.map(c => row("history", c, 26)),
-    ...more ? [{ kind: "more" as const, key: "more:commits", list: "commits" as const }] : [],
+    ...history.map((c) => row("history", c, 26)),
+    ...(more ? [{ kind: "more" as const, key: "more:commits", list: "commits" as const }] : []),
   ]);
 }
 
@@ -222,7 +288,7 @@ function graphRows({ commits, rows, width, pages }: SectionsData["graph"], isFol
   const count = isFolded("graph") ? 0 : commits.length;
   return under(headerOf(isFolded, "graph", "Graph", count, 8), () => [
     ...rows.map((row): SectionRow => ({ kind: "graph", key: `graph:${row.commit.sha}`, row, width })),
-    ...hasMore(commits.length, pages) ? [{ kind: "more" as const, key: "more:graph", list: "graph" as const }] : [],
+    ...(hasMore(commits.length, pages) ? [{ kind: "more" as const, key: "more:graph", list: "graph" as const }] : []),
   ]);
 }
 
@@ -234,7 +300,7 @@ function graphRows({ commits, rows, width, pages }: SectionsData["graph"], isFol
  * @returns The fold of a header, the branch to switch to, the commit whose files to list (a commit row or a graph row, with the subject the row drew), the worktree to open, the list to load more of, or none for a stash row, the not-shown line or a key no longer listed.
  */
 export function sectionClickOf(rows: readonly SectionRow[], key: string): SectionClick | undefined {
-  const row = rows.find(r => r.key === key);
+  const row = rows.find((r) => r.key === key);
   if (row?.kind === "header") return { kind: "toggle", id: row.id };
   if (row?.kind === "branch") return { kind: "pick", branch: row.branch };
   if (row?.kind === "commit") return { kind: "show-commit", sha: row.commit.sha, subject: row.commit.subject };
@@ -255,10 +321,19 @@ export function sectionClickOf(rows: readonly SectionRow[], key: string): Sectio
  * @returns The target and items, or none for any other header, a Load more row, the not-shown line or a key no longer listed.
  */
 export function sectionMenuOf(rows: readonly SectionRow[], key: string): RowMenu | undefined {
-  const row = rows.find(r => r.key === key);
+  const row = rows.find((r) => r.key === key);
   if (row?.kind === "header") return headerMenu(row.id);
-  if (row?.kind === "branch") return { target: { kind: "branch", name: row.branch.name, ...row.branch.remote === undefined ? {} : { remote: row.branch.remote } }, items: branchMenu(row.branch, row.onBranch) };
-  if (row?.kind === "worktree") return { target: { kind: "worktree", path: row.worktree.path }, items: worktreeMenu(row.worktree) };
+  if (row?.kind === "branch")
+    return {
+      target: {
+        kind: "branch",
+        name: row.branch.name,
+        ...(row.branch.remote === undefined ? {} : { remote: row.branch.remote }),
+      },
+      items: branchMenu(row.branch, row.onBranch),
+    };
+  if (row?.kind === "worktree")
+    return { target: { kind: "worktree", path: row.worktree.path }, items: worktreeMenu(row.worktree) };
   if (row?.kind === "stash") return { target: { kind: "stash", sha: row.stash.sha }, items: stashMenu() };
   const sha = row?.kind === "commit" ? row.commit.sha : row?.kind === "graph" ? row.row.commit.sha : undefined;
   return sha === undefined ? undefined : { target: { kind: "commit", sha }, items: commitMenu(sha) };
@@ -279,7 +354,7 @@ const headerMenu = (id: string): RowMenu | undefined => {
  * @returns A fold of the header's section, the file to show, or none for the empty-text row or a key no longer listed.
  */
 export function clickOf(rows: readonly ColumnRow[], key: string): Click | undefined {
-  const row = rows.find(r => r.key === key);
+  const row = rows.find((r) => r.key === key);
   if (row?.kind === "header") return { kind: "toggle", section: row.section };
   if (row?.kind === "file") return { kind: "show", entry: { key: row.key, section: row.section, path: row.path } };
   return undefined;
@@ -296,14 +371,30 @@ export function clickOf(rows: readonly ColumnRow[], key: string): Click | undefi
  * @returns The target and items, or none for a Merge Changes row, the empty-text row or a key no longer listed.
  */
 export function menuOf(rows: readonly ColumnRow[], key: string): RowMenu | undefined {
-  const row = rows.find(r => r.key === key);
+  const row = rows.find((r) => r.key === key);
   if (row?.kind === "file") {
-    if (row.section === "changes") return { target: { kind: "file", section: row.section, path: row.path }, items: [{ id: "stage", label: "Stage changes" }] };
-    if (row.section === "staged") return { target: { kind: "file", section: row.section, path: row.path }, items: [{ id: "unstage", label: "Unstage changes" }] };
+    if (row.section === "changes")
+      return {
+        target: { kind: "file", section: row.section, path: row.path },
+        items: [{ id: "stage", label: "Stage changes" }],
+      };
+    if (row.section === "staged")
+      return {
+        target: { kind: "file", section: row.section, path: row.path },
+        items: [{ id: "unstage", label: "Unstage changes" }],
+      };
   }
   if (row?.kind === "header") {
-    if (row.section === "changes" && row.count > 0) return { target: { kind: "section", section: row.section }, items: [{ id: "stage-all", label: "Stage all changes" }] };
-    if (row.section === "staged") return { target: { kind: "section", section: row.section }, items: [{ id: "unstage-all", label: "Unstage all changes" }] };
+    if (row.section === "changes" && row.count > 0)
+      return {
+        target: { kind: "section", section: row.section },
+        items: [{ id: "stage-all", label: "Stage all changes" }],
+      };
+    if (row.section === "staged")
+      return {
+        target: { kind: "section", section: row.section },
+        items: [{ id: "unstage-all", label: "Unstage all changes" }],
+      };
   }
   return undefined;
 }

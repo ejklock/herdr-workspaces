@@ -84,7 +84,9 @@ function lengthTable(a: string[], b: string[]): Uint16Array {
   for (let i = a.length - 1; i >= 0; i--) {
     for (let j = b.length - 1; j >= 0; j--) {
       table[i * width + j] =
-        a[i] === b[j] ? (table[(i + 1) * width + j + 1] ?? 0) + 1 : Math.max(table[(i + 1) * width + j] ?? 0, table[i * width + j + 1] ?? 0);
+        a[i] === b[j]
+          ? (table[(i + 1) * width + j + 1] ?? 0) + 1
+          : Math.max(table[(i + 1) * width + j] ?? 0, table[i * width + j + 1] ?? 0);
     }
   }
   return table;
@@ -125,9 +127,9 @@ function toSpans(tokens: string[], kept: boolean[]): Span[] {
  * and says whether its words changed. Word spans that do not join to the line, or none, leave every segment unchanged.
  */
 export function mergeSpans(syntax: readonly SyntaxSpan[], words: readonly Span[] | undefined): Segment[] {
-  const line = syntax.map(span => span.text).join("");
-  const cuts = words?.filter(word => word.text !== "");
-  const usable = cuts && cuts.map(word => word.text).join("") === line ? cuts : undefined;
+  const line = syntax.map((span) => span.text).join("");
+  const cuts = words?.filter((word) => word.text !== "");
+  const usable = cuts && cuts.map((word) => word.text).join("") === line ? cuts : undefined;
   const segments: Segment[] = [];
   let word = 0;
   let used = 0;
@@ -140,7 +142,10 @@ export function mergeSpans(syntax: readonly SyntaxSpan[], words: readonly Span[]
       segments.push(span.color === undefined ? base : { ...base, color: span.color });
       at += take;
       used += take;
-      if (current && used === current.text.length) { word++; used = 0; }
+      if (current && used === current.text.length) {
+        word++;
+        used = 0;
+      }
     }
   }
   return segments;
@@ -150,7 +155,9 @@ const MAX_PIECE = 40;
 
 /** Each span cut after every whitespace run and into chunks of at most 40 characters, so a line can break between pieces and a long token still wraps; the pieces join back to the line. */
 export function wrapPieces<T extends { text: string }>(spans: readonly T[]): T[] {
-  return spans.flatMap(span => (span.text.match(/\S*\s+|\S+/gu) ?? []).flatMap(piece => chunks(piece).map(text => ({ ...span, text }))));
+  return spans.flatMap((span) =>
+    (span.text.match(/\S*\s+|\S+/gu) ?? []).flatMap((piece) => chunks(piece).map((text) => ({ ...span, text }))),
+  );
 }
 
 // Counted in code points, so an emoji or another character outside the basic plane is never split in half.

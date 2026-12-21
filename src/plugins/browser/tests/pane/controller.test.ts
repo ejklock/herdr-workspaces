@@ -157,7 +157,11 @@ function socketOptionsFrom(opts: HarnessOptions): SocketOptions {
   };
 }
 
-function handleLifecycleScript(script: string, opts: HarnessOptions, execCalls: string[]): Promise<ExecResult> | undefined {
+function handleLifecycleScript(
+  script: string,
+  opts: HarnessOptions,
+  execCalls: string[],
+): Promise<ExecResult> | undefined {
   // The start script carries the stop helpers for the watchdog it starts, so it is told apart first.
   if (script.includes("mktemp -d")) return undefined;
   if (script.includes("-name 'herdr-browser-*'")) {
@@ -343,7 +347,12 @@ describe("BrowserController screencast frames", () => {
       assert.equal(h.controller.state.frame, "tok-f1.jpg");
       assert.equal(h.controller.state.previousFrame, undefined);
     }
-    assert.deepEqual(h.socket.sent.at(-1), { id: h.socket.sent.at(-1)?.id, method: "Page.screencastFrameAck", params: { sessionId: 101 }, sessionId: "S1" });
+    assert.deepEqual(h.socket.sent.at(-1), {
+      id: h.socket.sent.at(-1)?.id,
+      method: "Page.screencastFrameAck",
+      params: { sessionId: 101 },
+      sessionId: "S1",
+    });
 
     sendFrame(102, "BAUG");
     await tick();
@@ -536,11 +545,17 @@ describe("BrowserController viewport, visibility and input", () => {
 
     await h.controller.setVisible(false);
     await h.controller.setVisible(false);
-    assert.deepEqual(h.socket.sent.map((m) => m.method), ["Page.stopScreencast"]);
+    assert.deepEqual(
+      h.socket.sent.map((m) => m.method),
+      ["Page.stopScreencast"],
+    );
 
     h.socket.sent.splice(0);
     await h.controller.resize(640, 480);
-    assert.deepEqual(h.socket.sent.map((m) => m.method), ["Emulation.setDeviceMetricsOverride"]);
+    assert.deepEqual(
+      h.socket.sent.map((m) => m.method),
+      ["Emulation.setDeviceMetricsOverride"],
+    );
 
     h.socket.sent.splice(0);
     await h.controller.setVisible(true);
@@ -563,8 +578,14 @@ describe("BrowserController viewport, visibility and input", () => {
     assert.deepEqual(
       h.socket.sent.map((m) => [m.method, m.params]),
       [
-        ["Input.dispatchMouseEvent", { type: "mousePressed", x: 500, y: 250, button: "left", clickCount: 1, modifiers: 0 }],
-        ["Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r", modifiers: 0 }],
+        [
+          "Input.dispatchMouseEvent",
+          { type: "mousePressed", x: 500, y: 250, button: "left", clickCount: 1, modifiers: 0 },
+        ],
+        [
+          "Input.dispatchKeyEvent",
+          { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r", modifiers: 0 },
+        ],
       ],
     );
   });
@@ -589,7 +610,10 @@ describe("BrowserController close lifecycle", () => {
     await h.controller.close();
 
     assert.equal(h.controller.state.phase, "closed");
-    assert.deepEqual(h.socket.sent.map((m) => m.method), ["Page.stopScreencast"]);
+    assert.deepEqual(
+      h.socket.sent.map((m) => m.method),
+      ["Page.stopScreencast"],
+    );
     assert.equal(h.socket.getCloseCalls(), 1);
     assert.equal(h.execCalls.filter((call) => call.startsWith("stop:")).length, 1);
     assert.equal(h.storage.value, undefined);
@@ -634,7 +658,10 @@ describe("BrowserController close lifecycle", () => {
     const closing = h.controller.close();
     await tick();
     await tick();
-    assert.equal(h.execCalls.some((call) => call.startsWith("stop:")), true);
+    assert.equal(
+      h.execCalls.some((call) => call.startsWith("stop:")),
+      true,
+    );
     assert.equal(h.frames.files.size, 0);
 
     hangStop.resolve({ code: 0, stdout: "", stderr: "" });
@@ -699,7 +726,10 @@ describe("BrowserController close lifecycle", () => {
     await tick();
 
     assert.deepEqual(h.controller.state, { phase: "error", url: "", message: "Browser connection closed" });
-    assert.equal(h.execCalls.some((call) => call.startsWith("stop:")), true);
+    assert.equal(
+      h.execCalls.some((call) => call.startsWith("stop:")),
+      true,
+    );
     assert.equal(h.storage.value, undefined);
   });
 
@@ -737,7 +767,10 @@ describe("BrowserController close lifecycle", () => {
 
     await h.controller.close();
     assert.equal(h.controller.state.phase, "closed");
-    assert.equal(h.execCalls.some((call) => call.startsWith("stop:")), true);
+    assert.equal(
+      h.execCalls.some((call) => call.startsWith("stop:")),
+      true,
+    );
     assert.equal(h.storage.value, undefined);
 
     hangConnect.resolve(h.socket.socket);
@@ -749,7 +782,10 @@ describe("BrowserController close lifecycle", () => {
   it("stops the started browser and removes storage when close() is called while Page.open() is pending", async () => {
     const h = setupHarness({ browserPath: "/usr/bin/google-chrome", hangPageOpen: true });
     await tick();
-    assert.equal(h.socket.sent.some((m) => m.method === "Target.createTarget"), true);
+    assert.equal(
+      h.socket.sent.some((m) => m.method === "Target.createTarget"),
+      true,
+    );
     assert.notEqual(h.storage.value, undefined);
 
     await h.controller.close();
@@ -757,7 +793,10 @@ describe("BrowserController close lifecycle", () => {
 
     assert.equal(h.controller.state.phase, "closed");
     assert.equal(h.socket.getCloseCalls(), 1);
-    assert.equal(h.execCalls.some((call) => call.startsWith("stop:")), true);
+    assert.equal(
+      h.execCalls.some((call) => call.startsWith("stop:")),
+      true,
+    );
     assert.equal(h.storage.value, undefined);
   });
 
@@ -770,7 +809,10 @@ describe("BrowserController close lifecycle", () => {
     h.socket.end();
     await tick();
     assert.equal(h.controller.state.phase, "error");
-    assert.equal(h.execCalls.some((call) => call.startsWith("stop:")), true);
+    assert.equal(
+      h.execCalls.some((call) => call.startsWith("stop:")),
+      true,
+    );
 
     let closeSettled = false;
     const closing = h.controller.close().then(() => {

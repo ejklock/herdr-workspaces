@@ -1,6 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { openTarget, treeLocation, gitMarks, parseDirectory, limitEntries, type TreeClaims } from "../../src/files/tree.ts";
+import {
+  openTarget,
+  treeLocation,
+  gitMarks,
+  parseDirectory,
+  limitEntries,
+  type TreeClaims,
+} from "../../src/files/tree.ts";
 
 const claim = (path: string) => ({ token: "t", path });
 const click = (over: Partial<Parameters<typeof openTarget>[0]>) =>
@@ -15,17 +22,27 @@ const click = (over: Partial<Parameters<typeof openTarget>[0]>) =>
 
 describe("opening a file from the tree", () => {
   it("focuses the editor pane of the focused tab that shows the path", () => {
-    const panes = [{ pane: "p1", tab: "tab1" }, { pane: "e1", mod: "editor", tab: "tab1" }];
+    const panes = [
+      { pane: "p1", tab: "tab1" },
+      { pane: "e1", mod: "editor", tab: "tab1" },
+    ];
     assert.deepEqual(click({ panes, claims: { e1: claim("/w/a.ts") } }), { kind: "focus", pane: "e1" });
   });
 
   it("splits right of the focused pane when the path is shown only in another tab", () => {
-    const panes = [{ pane: "p1", tab: "tab1" }, { pane: "e2", mod: "editor", tab: "tab2" }];
+    const panes = [
+      { pane: "p1", tab: "tab1" },
+      { pane: "e2", mod: "editor", tab: "tab2" },
+    ];
     assert.deepEqual(click({ panes, claims: { e2: claim("/w/a.ts") } }), { kind: "split", pane: "p1" });
   });
 
   it("focuses the one of two editor panes in the tab that shows the path", () => {
-    const panes = [{ pane: "p1", tab: "tab1" }, { pane: "e1", mod: "editor", tab: "tab1" }, { pane: "e2", mod: "editor", tab: "tab1" }];
+    const panes = [
+      { pane: "p1", tab: "tab1" },
+      { pane: "e1", mod: "editor", tab: "tab1" },
+      { pane: "e2", mod: "editor", tab: "tab1" },
+    ];
     const claims: TreeClaims = { e1: claim("/w/other.ts"), e2: claim("/w/a.ts") };
     assert.deepEqual(click({ panes, claims }), { kind: "focus", pane: "e2" });
   });
@@ -36,7 +53,10 @@ describe("opening a file from the tree", () => {
 
   it("splits right of a focused editor pane that shows another file instead of reusing it", () => {
     const panes = [{ pane: "e1", mod: "editor", tab: "tab1" }];
-    assert.deepEqual(click({ panes, claims: { e1: claim("/w/other.ts") }, focused: { tab: "tab1", pane: "e1" } }), { kind: "split", pane: "e1" });
+    assert.deepEqual(click({ panes, claims: { e1: claim("/w/other.ts") }, focused: { tab: "tab1", pane: "e1" } }), {
+      kind: "split",
+      pane: "e1",
+    });
   });
 
   it("ignores a claim of a pane that is no longer open", () => {
@@ -44,13 +64,19 @@ describe("opening a file from the tree", () => {
   });
 
   it("splits for a file on another machine even when an editor pane claims the same local path", () => {
-    const panes = [{ pane: "p1", tab: "tab1" }, { pane: "e1", mod: "editor", tab: "tab1" }];
+    const panes = [
+      { pane: "p1", tab: "tab1" },
+      { pane: "e1", mod: "editor", tab: "tab1" },
+    ];
     assert.deepEqual(click({ panes, claims: { e1: claim("/w/a.ts") }, on: "box" }), { kind: "split", pane: "p1" });
   });
 
   it("does not match a claim holding the decomposed form of the same path", () => {
     const path = "/w/ação.ts";
-    const panes = [{ pane: "p1", tab: "tab1" }, { pane: "e1", mod: "editor", tab: "tab1" }];
+    const panes = [
+      { pane: "p1", tab: "tab1" },
+      { pane: "e1", mod: "editor", tab: "tab1" },
+    ];
     const claims: TreeClaims = { e1: claim(path.normalize("NFD")) };
     assert.deepEqual(click({ panes, claims, path }), { kind: "split", pane: "p1" });
   });
@@ -61,7 +87,11 @@ describe("opening a file from the tree", () => {
 
   it("matches a path with spaces and non-ASCII letters exactly", () => {
     const path = "/w/ação teste/a b.ts";
-    const panes = [{ pane: "p1", tab: "tab1" }, { pane: "e1", mod: "editor", tab: "tab1" }, { pane: "e2", mod: "editor", tab: "tab1" }];
+    const panes = [
+      { pane: "p1", tab: "tab1" },
+      { pane: "e1", mod: "editor", tab: "tab1" },
+      { pane: "e2", mod: "editor", tab: "tab1" },
+    ];
     const claims: TreeClaims = { e1: claim("/w/acao teste/a b.ts"), e2: claim(path) };
     assert.deepEqual(click({ panes, claims, path }), { kind: "focus", pane: "e2" });
   });
@@ -121,7 +151,10 @@ describe("tree location", () => {
   });
 
   it("marks added, untracked, unmerged, deleted and other changes by repo top and path", () => {
-    const status = ["?? new.txt", " M mod.txt", "A  added.txt", "UU both.txt", " D gone.txt", "AM mixed.txt", "R  r.txt"].join("\0") + "\0";
+    const status =
+      ["?? new.txt", " M mod.txt", "A  added.txt", "UU both.txt", " D gone.txt", "AM mixed.txt", "R  r.txt"].join(
+        "\0",
+      ) + "\0";
     assert.deepEqual(gitMarks("/repo\n", status), {
       "/repo/new.txt": "A",
       "/repo/mod.txt": "M",
@@ -148,8 +181,22 @@ describe("tree location", () => {
   });
 
   it("sorts folders first then by name and keeps every entry when within the limits", () => {
-    const got = limitEntries([{ name: "b", dir: false }, { name: "a", dir: false }, { name: "z", dir: true }], 0);
-    assert.deepEqual(got, { entries: [{ name: "z", dir: true }, { name: "a", dir: false }, { name: "b", dir: false }], limited: false });
+    const got = limitEntries(
+      [
+        { name: "b", dir: false },
+        { name: "a", dir: false },
+        { name: "z", dir: true },
+      ],
+      0,
+    );
+    assert.deepEqual(got, {
+      entries: [
+        { name: "z", dir: true },
+        { name: "a", dir: false },
+        { name: "b", dir: false },
+      ],
+      limited: false,
+    });
   });
 
   it("marks a folder of more than 500 entries as limited and keeps 500", () => {
@@ -160,13 +207,23 @@ describe("tree location", () => {
   });
 
   it("keeps the first 500 entries listed, then sorts them", () => {
-    const listed = Array.from({ length: 501 }, (_, i) => ({ name: `f${String(500 - i).padStart(3, "0")}`, dir: false }));
-    const order = listed.map(e => e.name);
+    const listed = Array.from({ length: 501 }, (_, i) => ({
+      name: `f${String(500 - i).padStart(3, "0")}`,
+      dir: false,
+    }));
+    const order = listed.map((e) => e.name);
     const expected = order.slice(0, 500).sort();
     assert.equal(expected[0], "f001");
     const got = limitEntries(listed, 0);
-    assert.deepEqual(got.entries.map(e => e.name), expected);
-    assert.deepEqual(listed.map(e => e.name), order, "the caller's array keeps its order");
+    assert.deepEqual(
+      got.entries.map((e) => e.name),
+      expected,
+    );
+    assert.deepEqual(
+      listed.map((e) => e.name),
+      order,
+      "the caller's array keeps its order",
+    );
   });
 
   it("does not mark exactly 500 entries as limited", () => {

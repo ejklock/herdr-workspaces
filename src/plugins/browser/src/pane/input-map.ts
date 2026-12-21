@@ -105,7 +105,13 @@ function mapWheel(event: GpuiScrollWheelEvent, view: View): object | undefined {
   const deltas = wheelDeltas(event);
   if (deltas === undefined) return undefined;
   return mouseParams(
-    { kind: "wheel", x: event.local_position.x, y: event.local_position.y, ...deltas, modifiers: mapModifiers(event.modifiers) },
+    {
+      kind: "wheel",
+      x: event.local_position.x,
+      y: event.local_position.y,
+      ...deltas,
+      modifiers: mapModifiers(event.modifiers),
+    },
     view,
   );
 }
@@ -120,7 +126,12 @@ function mapWheel(event: GpuiScrollWheelEvent, view: View): object | undefined {
 export function mapMouse(input: GpuiMouseEvent, view: View): object | undefined {
   if (input.kind === "move") {
     return mouseParams(
-      { kind: "move", x: input.event.local_position.x, y: input.event.local_position.y, modifiers: mapModifiers(input.event.modifiers) },
+      {
+        kind: "move",
+        x: input.event.local_position.x,
+        y: input.event.local_position.y,
+        modifiers: mapModifiers(input.event.modifiers),
+      },
       view,
     );
   }

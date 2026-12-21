@@ -1,16 +1,59 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { callResultLines, commandOutputLines, ConversationRows, Disclosure, formatDuration, imageLabel, type ChatRow, type EditRow, type ToolGroupRow, type TurnRows, type WorkedRow } from "../../src/chat-view/rows.ts";
-import type { Body, DiffLine, EditView, ImageReference, ToolCallItem, ToolResult, ToolView, Turn, TurnItem } from "../../src/port/conversation.ts";
+import {
+  callResultLines,
+  commandOutputLines,
+  ConversationRows,
+  Disclosure,
+  formatDuration,
+  imageLabel,
+  type ChatRow,
+  type EditRow,
+  type ToolGroupRow,
+  type TurnRows,
+  type WorkedRow,
+} from "../../src/chat-view/rows.ts";
+import type {
+  Body,
+  DiffLine,
+  EditView,
+  ImageReference,
+  ToolCallItem,
+  ToolResult,
+  ToolView,
+  Turn,
+  TurnItem,
+} from "../../src/port/conversation.ts";
 
 // The rows a chat view draws from the conversation port's turns. Fixtures use the port's own types, so no agent is named.
 
 const text = (value: string): Body => [{ kind: "text", text: value }];
-const person = (id: string, value: string, images: readonly ImageReference[] = []): TurnItem => ({ kind: "person", id, body: text(value), images });
+const person = (id: string, value: string, images: readonly ImageReference[] = []): TurnItem => ({
+  kind: "person",
+  id,
+  body: text(value),
+  images,
+});
 const say = (id: string, value: string): TurnItem => ({ kind: "agent-text", id, body: text(value) });
-const notice = (id: string, reason: "compaction" | "interrupted", value: string): TurnItem => ({ kind: "notice", id, reason, text: value });
-const result = (value: string, over: Partial<ToolResult> = {}): ToolResult => ({ body: text(value), isError: false, images: [], ...over });
-const call = (id: string, name: string, input: Record<string, unknown> = {}, outcome: ToolResult | null = result("ok"), view: ToolView = { kind: "other" }): ToolCallItem => ({
+const notice = (id: string, reason: "compaction" | "interrupted", value: string): TurnItem => ({
+  kind: "notice",
+  id,
+  reason,
+  text: value,
+});
+const result = (value: string, over: Partial<ToolResult> = {}): ToolResult => ({
+  body: text(value),
+  isError: false,
+  images: [],
+  ...over,
+});
+const call = (
+  id: string,
+  name: string,
+  input: Record<string, unknown> = {},
+  outcome: ToolResult | null = result("ok"),
+  view: ToolView = { kind: "other" },
+): ToolCallItem => ({
   kind: "tool-call",
   id,
   callId: `call-${id}`,
@@ -27,20 +70,39 @@ const notesEdit: EditView = {
   kind: "edit",
   path: "/work/notes.txt",
   change: "update",
-  hunks: [{ oldStart: 1, newStart: 1, lines: [keep("# Notes"), remove("count = [3]"), add("count = [4]"), keep('name = "alpha"')] }],
+  hunks: [
+    {
+      oldStart: 1,
+      newStart: 1,
+      lines: [keep("# Notes"), remove("count = [3]"), add("count = [4]"), keep('name = "alpha"')],
+    },
+  ],
   added: 1,
   removed: 1,
   omitted: 0,
 };
-const edit = (id: string, view: EditView = notesEdit, outcome: ToolResult | null = result("ok")): ToolCallItem => call(id, "Edit", {}, outcome, view);
+const edit = (id: string, view: EditView = notesEdit, outcome: ToolResult | null = result("ok")): ToolCallItem =>
+  call(id, "Edit", {}, outcome, view);
 const command = (id: string, line: string, output: readonly string[], exitCode: number | null = null): ToolCallItem =>
-  call(id, "Bash", { command: line }, result(output.join("\n")), { kind: "command", command: { kind: "text", text: line }, output: output.map(text => ({ kind: "text", text })), exitCode });
+  call(id, "Bash", { command: line }, result(output.join("\n")), {
+    kind: "command",
+    command: { kind: "text", text: line },
+    output: output.map((text) => ({ kind: "text", text })),
+    exitCode,
+  });
 const editIn = (rows: readonly ChatRow[]): EditRow => {
   const row = rows.find((candidate): candidate is EditRow => candidate.kind === "edit");
   assert.ok(row !== undefined, "there is an edit row");
   return row;
 };
-const image = (bytes: number, mediaType = "image/png"): ImageReference => ({ kind: "image", line: 0, start: 10, end: 99, mediaType, bytes });
+const image = (bytes: number, mediaType = "image/png"): ImageReference => ({
+  kind: "image",
+  line: 0,
+  start: 10,
+  end: 99,
+  mediaType,
+  bytes,
+});
 
 const SECOND = 1000;
 const turnOf = (items: readonly TurnItem[], over: Partial<Turn> = {}): Turn => ({
@@ -57,7 +119,7 @@ const rowsOfTurn = (turn: Turn): TurnRows => {
   assert.ok(only !== undefined);
   return only;
 };
-const kinds = (rows: readonly ChatRow[]): string[] => rows.map(row => row.kind);
+const kinds = (rows: readonly ChatRow[]): string[] => rows.map((row) => row.kind);
 const worked = (turn: TurnRows): WorkedRow => {
   const row = turn.rows.find((candidate): candidate is WorkedRow => candidate.kind === "worked");
   assert.ok(row !== undefined, "the turn has a worked row");
@@ -111,7 +173,10 @@ describe("the agent's text", () => {
   });
 
   it("says how much of an elided part was left out instead of showing the reference", () => {
-    const body: Body = [{ kind: "text", text: "start " }, { kind: "elided", line: 7, start: 100, end: 900, bytes: 65_536 }];
+    const body: Body = [
+      { kind: "text", text: "start " },
+      { kind: "elided", line: 7, start: 100, end: 900, bytes: 65_536 },
+    ];
     const rows = rowsOfTurn(turnOf([person("p1", "hi"), { kind: "agent-text", id: "a1", body }]));
     const row = rows.rows[1];
     assert.equal(row?.kind === "agent-text" ? row.markdown : undefined, "start [64 KB left out]");
@@ -121,7 +186,9 @@ describe("the agent's text", () => {
 
 describe("tool calls", () => {
   it("form one group row for consecutive calls, with the count and the names", () => {
-    const turn = turnOf([person("p1", "go"), call("c1", "Read"), call("c2", "Bash"), call("c3", "Read")], { finished: false });
+    const turn = turnOf([person("p1", "go"), call("c1", "Read"), call("c2", "Bash"), call("c3", "Read")], {
+      finished: false,
+    });
     const group = groupIn(rowsOfTurn(turn).rows);
     assert.equal(group.title, "3 tools");
     assert.equal(group.names, "Read, Bash");
@@ -130,43 +197,80 @@ describe("tool calls", () => {
   });
 
   it("start a new group after the agent's text", () => {
-    const turn = turnOf([person("p1", "go"), call("c1", "Read"), say("a1", "reading"), call("c2", "Bash"), call("c3", "Bash")], { finished: false });
+    const turn = turnOf(
+      [person("p1", "go"), call("c1", "Read"), say("a1", "reading"), call("c2", "Bash"), call("c3", "Bash")],
+      { finished: false },
+    );
     const groups = rowsOfTurn(turn).rows.filter((row): row is ToolGroupRow => row.kind === "tool-group");
-    assert.deepEqual(groups.map(group => group.title), ["1 tool", "2 tools"]);
+    assert.deepEqual(
+      groups.map((group) => group.title),
+      ["1 tool", "2 tools"],
+    );
   });
 
   it("list a call of another tool with its input as JSON and its result when the group is opened", () => {
-    const turn = turnOf([person("p1", "go"), call("c1", "WebSearch", { query: "gpui" }, result("results\n"))], { finished: false });
+    const turn = turnOf([person("p1", "go"), call("c1", "WebSearch", { query: "gpui" }, result("results\n"))], {
+      finished: false,
+    });
     const [only] = groupIn(rowsOfTurn(turn).rows).calls;
-    assert.deepEqual(only, { id: "c1", name: "WebSearch", content: { kind: "input", input: '{\n  "query": "gpui"\n}' }, result: { text: "results\n", failed: false, images: [] } });
+    assert.deepEqual(only, {
+      id: "c1",
+      name: "WebSearch",
+      content: { kind: "input", input: '{\n  "query": "gpui"\n}' },
+      result: { text: "results\n", failed: false, images: [] },
+    });
   });
 
   it("list a command as the command and its first four lines of output, counting the lines after them", () => {
-    const turn = turnOf([person("p1", "go"), command("c1", "npm test", ["one", "", "two", "three", "four", "five", "six"])], { finished: false });
+    const turn = turnOf(
+      [person("p1", "go"), command("c1", "npm test", ["one", "", "two", "three", "four", "five", "six"])],
+      { finished: false },
+    );
     const [only] = groupIn(rowsOfTurn(turn).rows).calls;
-    assert.deepEqual(only?.content, { kind: "command", command: "npm test", head: ["one", "two", "three", "four"], more: 2, rest: "five\nsix", status: undefined });
+    assert.deepEqual(only?.content, {
+      kind: "command",
+      command: "npm test",
+      head: ["one", "two", "three", "four"],
+      more: 2,
+      rest: "five\nsix",
+      status: undefined,
+    });
   });
 
   it("list a command with the exit status it ended with", () => {
-    const turn = turnOf([person("p1", "go"), command("c1", "false", [], 1), command("c2", "true", [], 0)], { finished: false });
+    const turn = turnOf([person("p1", "go"), command("c1", "false", [], 1), command("c2", "true", [], 0)], {
+      finished: false,
+    });
     const calls = groupIn(rowsOfTurn(turn).rows).calls;
-    assert.deepEqual(calls.map(row => (row.content.kind === "command" ? row.content.status : "not a command")), ["exit 1", "exit 0"]);
+    assert.deepEqual(
+      calls.map((row) => (row.content.kind === "command" ? row.content.status : "not a command")),
+      ["exit 1", "exit 0"],
+    );
   });
 
   it("list a read as its file name after its folder, and a search as its pattern, each on one line with its detail", () => {
-    const read = call("c1", "Read", {}, result("x"), { kind: "read", path: "/home/me/work/src/a.ts", detail: "12 lines" });
+    const read = call("c1", "Read", {}, result("x"), {
+      kind: "read",
+      path: "/home/me/work/src/a.ts",
+      detail: "12 lines",
+    });
     const search = call("c2", "Grep", {}, null, { kind: "search", pattern: "a/b", detail: null });
     const turn = turnOf([person("p1", "go"), read, search], { finished: false });
     const calls = groupIn(rowsOfTurn(turn).rows).calls;
-    assert.deepEqual(calls.map(row => row.content), [
-      { kind: "line", folder: "src/", target: "a.ts", detail: "12 lines" },
-      { kind: "line", folder: "", target: "a/b", detail: undefined },
-    ]);
+    assert.deepEqual(
+      calls.map((row) => row.content),
+      [
+        { kind: "line", folder: "src/", target: "a.ts", detail: "12 lines" },
+        { kind: "line", folder: "", target: "a/b", detail: undefined },
+      ],
+    );
   });
 
   it("cut a long input value and say how many characters were cut", () => {
     const long = "x".repeat(250);
-    const turn = turnOf([person("p1", "go"), call("c1", "Write", { content: long, short: "y".repeat(200) })], { finished: false });
+    const turn = turnOf([person("p1", "go"), call("c1", "Write", { content: long, short: "y".repeat(200) })], {
+      finished: false,
+    });
     const [only] = groupIn(rowsOfTurn(turn).rows).calls;
     const parsed: unknown = JSON.parse(only?.content.kind === "input" ? only.content.input : "null");
     assert.deepEqual(parsed, { content: `${"x".repeat(200)}… 50 more characters`, short: "y".repeat(200) });
@@ -176,7 +280,9 @@ describe("tool calls", () => {
     const input = { edits: [{ new_string: { kind: "elided", line: 1, start: 2, end: 3, bytes: 131_072 } }] };
     const turn = turnOf([person("p1", "go"), call("c1", "Edit", input)], { finished: false });
     const [only] = groupIn(rowsOfTurn(turn).rows).calls;
-    assert.deepEqual(JSON.parse(only?.content.kind === "input" ? only.content.input : "null"), { edits: [{ new_string: "[128 KB left out]" }] });
+    assert.deepEqual(JSON.parse(only?.content.kind === "input" ? only.content.input : "null"), {
+      edits: [{ new_string: "[128 KB left out]" }],
+    });
   });
 
   it("show a result with its error flag and the references of its images", () => {
@@ -200,7 +306,9 @@ describe("tool calls", () => {
   });
 
   it("show a call with no result yet as running, and its group too", () => {
-    const turn = turnOf([person("p1", "go"), call("c1", "Bash", {}, result("ok")), call("c2", "Bash", {}, null)], { finished: false });
+    const turn = turnOf([person("p1", "go"), call("c1", "Bash", {}, result("ok")), call("c2", "Bash", {}, null)], {
+      finished: false,
+    });
     const group = groupIn(rowsOfTurn(turn).rows);
     assert.equal(group.calls[0]?.result !== undefined, true);
     assert.equal(group.calls[1]?.result, undefined);
@@ -215,11 +323,16 @@ describe("tool calls", () => {
 
 describe("a change to a file", () => {
   it("is a row of its own between the groups of the calls around it, in order", () => {
-    const turn = turnOf([person("p1", "go"), call("c1", "Read"), call("c2", "Grep"), edit("c3"), call("c4", "Bash")], { finished: false });
+    const turn = turnOf([person("p1", "go"), call("c1", "Read"), call("c2", "Grep"), edit("c3"), call("c4", "Bash")], {
+      finished: false,
+    });
     const rows = rowsOfTurn(turn).rows;
     assert.deepEqual(kinds(rows), ["person", "tool-group", "edit", "tool-group"]);
     const groups = rows.filter((row): row is ToolGroupRow => row.kind === "tool-group");
-    assert.deepEqual(groups.map(group => group.names), ["Read, Grep", "Bash"]);
+    assert.deepEqual(
+      groups.map((group) => group.names),
+      ["Read, Grep", "Bash"],
+    );
     assert.equal(rows[2]?.id, "c3");
   });
 
@@ -228,8 +341,28 @@ describe("a change to a file", () => {
     assert.deepEqual(kinds(rows), ["person", "edit"]);
     const lines = [
       { op: "context", number: 1, oldNumber: 1, newNumber: 1, segments: [{ text: "# Notes", changed: false }] },
-      { op: "remove", number: 2, oldNumber: 2, newNumber: undefined, segments: [{ text: "count = [", changed: false }, { text: "3", changed: true }, { text: "]", changed: false }] },
-      { op: "add", number: 2, oldNumber: undefined, newNumber: 2, segments: [{ text: "count = [", changed: false }, { text: "4", changed: true }, { text: "]", changed: false }] },
+      {
+        op: "remove",
+        number: 2,
+        oldNumber: 2,
+        newNumber: undefined,
+        segments: [
+          { text: "count = [", changed: false },
+          { text: "3", changed: true },
+          { text: "]", changed: false },
+        ],
+      },
+      {
+        op: "add",
+        number: 2,
+        oldNumber: undefined,
+        newNumber: 2,
+        segments: [
+          { text: "count = [", changed: false },
+          { text: "4", changed: true },
+          { text: "]", changed: false },
+        ],
+      },
       { op: "context", number: 3, oldNumber: 3, newNumber: 3, segments: [{ text: 'name = "alpha"', changed: false }] },
     ] as const;
     assert.deepEqual(editIn(rows), {
@@ -250,38 +383,101 @@ describe("a change to a file", () => {
   });
 
   it("numbers a kept or removed line as the old file counts it and an added line as the new file does", () => {
-    const moved: EditView = { ...notesEdit, hunks: [{ oldStart: 10, newStart: 12, lines: [keep("a"), remove("b"), add("c"), keep("d")] }] };
+    const moved: EditView = {
+      ...notesEdit,
+      hunks: [{ oldStart: 10, newStart: 12, lines: [keep("a"), remove("b"), add("c"), keep("d")] }],
+    };
     const row = editIn(rowsOfTurn(turnOf([person("p1", "go"), edit("c1", moved)], { finished: false })).rows);
-    assert.deepEqual(row.hunks.flat().map(line => line.number), [10, 11, 13, 12]);
+    assert.deepEqual(
+      row.hunks.flat().map((line) => line.number),
+      [10, 11, 13, 12],
+    );
   });
 
   it("numbers each line in both files for two gutters: a kept line in both, a removed one only in the old, an added one only in the new", () => {
-    const moved: EditView = { ...notesEdit, hunks: [{ oldStart: 10, newStart: 12, lines: [keep("a"), remove("b"), add("c"), keep("d")] }] };
+    const moved: EditView = {
+      ...notesEdit,
+      hunks: [{ oldStart: 10, newStart: 12, lines: [keep("a"), remove("b"), add("c"), keep("d")] }],
+    };
     const row = editIn(rowsOfTurn(turnOf([person("p1", "go"), edit("c1", moved)], { finished: false })).rows);
-    assert.deepEqual(row.hunks.flat().map(line => [line.oldNumber, line.newNumber]), [[10, 12], [11, undefined], [undefined, 13], [12, 14]]);
+    assert.deepEqual(
+      row.hunks.flat().map((line) => [line.oldNumber, line.newNumber]),
+      [
+        [10, 12],
+        [11, undefined],
+        [undefined, 13],
+        [12, 14],
+      ],
+    );
   });
 
   it("numbers a made file's lines only in the new file, and a change with no start in neither", () => {
-    const created: EditView = { kind: "edit", path: "notes.txt", change: "create", hunks: [{ oldStart: null, newStart: 1, lines: [add("a"), add("b")] }], added: 2, removed: 0, omitted: 0 };
-    const made = editIn(rowsOfTurn(turnOf([person("p1", "go"), call("c1", "Write", {}, result("ok"), created)], { finished: false })).rows);
-    assert.deepEqual(made.hunks.flat().map(line => [line.oldNumber, line.newNumber]), [[undefined, 1], [undefined, 2]]);
-    const running: EditView = { ...notesEdit, hunks: [{ oldStart: null, newStart: null, lines: [keep("x"), remove("y")] }] };
-    const unnumbered = editIn(rowsOfTurn(turnOf([person("p1", "go"), edit("c2", running, null)], { finished: false })).rows);
-    assert.deepEqual(unnumbered.hunks.flat().map(line => [line.oldNumber, line.newNumber]), [[undefined, undefined], [undefined, undefined]]);
+    const created: EditView = {
+      kind: "edit",
+      path: "notes.txt",
+      change: "create",
+      hunks: [{ oldStart: null, newStart: 1, lines: [add("a"), add("b")] }],
+      added: 2,
+      removed: 0,
+      omitted: 0,
+    };
+    const made = editIn(
+      rowsOfTurn(turnOf([person("p1", "go"), call("c1", "Write", {}, result("ok"), created)], { finished: false }))
+        .rows,
+    );
+    assert.deepEqual(
+      made.hunks.flat().map((line) => [line.oldNumber, line.newNumber]),
+      [
+        [undefined, 1],
+        [undefined, 2],
+      ],
+    );
+    const running: EditView = {
+      ...notesEdit,
+      hunks: [{ oldStart: null, newStart: null, lines: [keep("x"), remove("y")] }],
+    };
+    const unnumbered = editIn(
+      rowsOfTurn(turnOf([person("p1", "go"), edit("c2", running, null)], { finished: false })).rows,
+    );
+    assert.deepEqual(
+      unnumbered.hunks.flat().map((line) => [line.oldNumber, line.newNumber]),
+      [
+        [undefined, undefined],
+        [undefined, undefined],
+      ],
+    );
   });
 
   it("opens its first 40 lines across its hunks and counts the rest behind them", () => {
-    const lines = (count: number, from: number): DiffLine[] => Array.from({ length: count }, (_, index) => add(`line ${from + index}`));
-    const long: EditView = { ...notesEdit, hunks: [{ oldStart: 1, newStart: 1, lines: lines(30, 1) }, { oldStart: 50, newStart: 80, lines: lines(15, 31) }], added: 45, removed: 0 };
+    const lines = (count: number, from: number): DiffLine[] =>
+      Array.from({ length: count }, (_, index) => add(`line ${from + index}`));
+    const long: EditView = {
+      ...notesEdit,
+      hunks: [
+        { oldStart: 1, newStart: 1, lines: lines(30, 1) },
+        { oldStart: 50, newStart: 80, lines: lines(15, 31) },
+      ],
+      added: 45,
+      removed: 0,
+    };
     const row = editIn(rowsOfTurn(turnOf([person("p1", "go"), edit("c1", long)], { finished: false })).rows);
-    assert.deepEqual(row.head.map(hunk => hunk.length), [30, 10]);
+    assert.deepEqual(
+      row.head.map((hunk) => hunk.length),
+      [30, 10],
+    );
     assert.equal(row.more, 5);
-    assert.deepEqual(row.hunks.map(hunk => hunk.length), [30, 15]);
+    assert.deepEqual(
+      row.hunks.map((hunk) => hunk.length),
+      [30, 15],
+    );
     assert.equal(row.head[1]?.at(-1)?.number, 89);
   });
 
   it("opens a change of 40 lines whole", () => {
-    const whole: EditView = { ...notesEdit, hunks: [{ oldStart: 1, newStart: 1, lines: Array.from({ length: 40 }, () => keep("x")) }] };
+    const whole: EditView = {
+      ...notesEdit,
+      hunks: [{ oldStart: 1, newStart: 1, lines: Array.from({ length: 40 }, () => keep("x")) }],
+    };
     const row = editIn(rowsOfTurn(turnOf([person("p1", "go"), edit("c1", whole)], { finished: false })).rows);
     assert.deepEqual([row.head[0]?.length, row.more], [40, 0]);
   });
@@ -292,28 +488,70 @@ describe("a change to a file", () => {
   });
 
   it("while it runs is an edit row with no result, and with no numbers where the change gives none", () => {
-    const running: EditView = { ...notesEdit, hunks: [{ oldStart: null, newStart: null, lines: [remove("count = [3]"), add("count = [4]")] }] };
+    const running: EditView = {
+      ...notesEdit,
+      hunks: [{ oldStart: null, newStart: null, lines: [remove("count = [3]"), add("count = [4]")] }],
+    };
     const row = editIn(rowsOfTurn(turnOf([person("p1", "go"), edit("c1", running, null)], { finished: false })).rows);
     assert.equal(row.result, undefined);
-    assert.deepEqual(row.hunks.flat().map(line => line.number), [undefined, undefined]);
+    assert.deepEqual(
+      row.hunks.flat().map((line) => line.number),
+      [undefined, undefined],
+    );
   });
 
   it("that makes a file is titled Create and counts the lines it leaves out", () => {
-    const created: EditView = { kind: "edit", path: "notes.txt", change: "create", hunks: [{ oldStart: null, newStart: 1, lines: [add("a"), add("b")] }], added: 30, removed: 0, omitted: 28 };
-    const row = editIn(rowsOfTurn(turnOf([person("p1", "go"), call("c1", "Write", {}, result("ok"), created)], { finished: false })).rows);
+    const created: EditView = {
+      kind: "edit",
+      path: "notes.txt",
+      change: "create",
+      hunks: [{ oldStart: null, newStart: 1, lines: [add("a"), add("b")] }],
+      added: 30,
+      removed: 0,
+      omitted: 28,
+    };
+    const row = editIn(
+      rowsOfTurn(turnOf([person("p1", "go"), call("c1", "Write", {}, result("ok"), created)], { finished: false }))
+        .rows,
+    );
     assert.deepEqual([row.title, row.folder, row.file, row.added, row.omitted], ["Create", "", "notes.txt", 30, 28]);
-    assert.deepEqual(row.hunks.flat().map(line => [line.number, line.segments]), [[1, [{ text: "a", changed: false }]], [2, [{ text: "b", changed: false }]]]);
+    assert.deepEqual(
+      row.hunks.flat().map((line) => [line.number, line.segments]),
+      [
+        [1, [{ text: "a", changed: false }]],
+        [2, [{ text: "b", changed: false }]],
+      ],
+    );
   });
 
   it("that failed keeps the error it got", () => {
-    const row = editIn(rowsOfTurn(turnOf([person("p1", "go"), edit("c1", notesEdit, result("File has not been read yet.", { isError: true }))], { finished: false })).rows);
+    const row = editIn(
+      rowsOfTurn(
+        turnOf([person("p1", "go"), edit("c1", notesEdit, result("File has not been read yet.", { isError: true }))], {
+          finished: false,
+        }),
+      ).rows,
+    );
     assert.deepEqual(row.result, { text: "File has not been read yet.", failed: true, images: [] });
   });
 
   it("stays in sight after its turn ends, after the fold of the other work and before the last text", () => {
-    const rows = rowsOfTurn(turnOf([person("p1", "go"), say("a1", "editing"), call("c1", "Read"), edit("c2"), call("c3", "Bash"), edit("c4"), say("a2", "done")]));
+    const rows = rowsOfTurn(
+      turnOf([
+        person("p1", "go"),
+        say("a1", "editing"),
+        call("c1", "Read"),
+        edit("c2"),
+        call("c3", "Bash"),
+        edit("c4"),
+        say("a2", "done"),
+      ]),
+    );
     assert.deepEqual(kinds(rows.rows), ["person", "worked", "edit", "edit", "agent-text"]);
-    assert.deepEqual(rows.rows.filter(row => row.kind === "edit").map(row => row.id), ["c2", "c4"]);
+    assert.deepEqual(
+      rows.rows.filter((row) => row.kind === "edit").map((row) => row.id),
+      ["c2", "c4"],
+    );
     assert.deepEqual(kinds(worked(rows).rows), ["agent-text", "tool-group", "tool-group"]);
   });
 
@@ -330,7 +568,13 @@ describe("a change to a file", () => {
 
 describe("a finished turn", () => {
   it("folds what lies between the person's message and the last text behind one Worked row, closed by default", () => {
-    const turn = turnOf([person("p1", "go"), say("a1", "let me look"), call("c1", "Read"), call("c2", "Bash"), say("a2", "all done")]);
+    const turn = turnOf([
+      person("p1", "go"),
+      say("a1", "let me look"),
+      call("c1", "Read"),
+      call("c2", "Bash"),
+      say("a2", "all done"),
+    ]);
     const rows = rowsOfTurn(turn);
     assert.deepEqual(kinds(rows.rows), ["person", "worked", "agent-text"]);
     const fold = worked(rows);
@@ -353,7 +597,9 @@ describe("a finished turn", () => {
   });
 
   it("keeps a notice after the work visible as a muted line outside the fold", () => {
-    const rows = rowsOfTurn(turnOf([person("p1", "go"), call("c1", "Bash"), notice("n1", "interrupted", "Interrupted by the person")]));
+    const rows = rowsOfTurn(
+      turnOf([person("p1", "go"), call("c1", "Bash"), notice("n1", "interrupted", "Interrupted by the person")]),
+    );
     assert.deepEqual(kinds(rows.rows), ["person", "worked", "notice"]);
     assert.deepEqual(rows.rows[2], { kind: "notice", id: "n1", text: "Interrupted by the person" });
   });
@@ -384,7 +630,9 @@ describe("a finished turn", () => {
 
 describe("an unfinished turn", () => {
   it("shows everything, in order, with its tool groups open", () => {
-    const turn = turnOf([person("p1", "go"), say("a1", "looking"), call("c1", "Read"), call("c2", "Read")], { finished: false });
+    const turn = turnOf([person("p1", "go"), say("a1", "looking"), call("c1", "Read"), call("c2", "Read")], {
+      finished: false,
+    });
     const rows = rowsOfTurn(turn);
     assert.deepEqual(kinds(rows.rows), ["person", "agent-text", "tool-group"]);
     assert.equal(groupIn(rows.rows).defaultOpen, true);
@@ -399,11 +647,17 @@ describe("a duration", () => {
   });
 
   it("is minutes and seconds from a minute: 61 s, 2 min and 59 min 59 s", () => {
-    assert.deepEqual([label(60_000), label(61_000), label(120_000), label(3_599_000)], ["1 min", "1 min 1 s", "2 min", "59 min 59 s"]);
+    assert.deepEqual(
+      [label(60_000), label(61_000), label(120_000), label(3_599_000)],
+      ["1 min", "1 min 1 s", "2 min", "59 min 59 s"],
+    );
   });
 
   it("is hours and minutes from an hour: 1 h 2 min, 1 h and 25 h", () => {
-    assert.deepEqual([label(3_720_000), label(3_600_000), label(3_725_000), label(25 * 3_600_000)], ["1 h 2 min", "1 h", "1 h 2 min", "25 h"]);
+    assert.deepEqual(
+      [label(3_720_000), label(3_600_000), label(3_725_000), label(25 * 3_600_000)],
+      ["1 h 2 min", "1 h", "1 h 2 min", "25 h"],
+    );
   });
 
   it("is 0 s when the end lies before the start", () => {
@@ -411,7 +665,10 @@ describe("a duration", () => {
   });
 
   it("is what a Worked row says for the turn's times", () => {
-    const turn = turnOf([person("p1", "go"), call("c1", "Bash"), say("a1", "ok")], { startedAt: 1000, endedAt: 1000 + 3_720_000 });
+    const turn = turnOf([person("p1", "go"), call("c1", "Bash"), say("a1", "ok")], {
+      startedAt: 1000,
+      endedAt: 1000 + 3_720_000,
+    });
     assert.equal(worked(rowsOfTurn(turn)).label, "Worked for 1 h 2 min");
   });
 });
@@ -435,16 +692,25 @@ describe("the rows of one conversation", () => {
     const model = new ConversationRows();
     const settled = (): Turn => turnOf([person("p1", "hi"), call("c1", "Bash"), say("a1", "hello")]);
     const first = model.of([settled(), turnOf([person("p2", "next")], { finished: false, endedAt: null })]);
-    const second = model.of([settled(), turnOf([person("p2", "next"), say("a2", "typing")], { finished: false, endedAt: null })]);
+    const second = model.of([
+      settled(),
+      turnOf([person("p2", "next"), say("a2", "typing")], { finished: false, endedAt: null }),
+    ]);
     assert.equal(second[0], first[0]);
     assert.notEqual(second[1], first[1]);
-    assert.deepEqual(second[1]?.rows.map(row => row.kind), ["person", "agent-text"]);
+    assert.deepEqual(
+      second[1]?.rows.map((row) => row.kind),
+      ["person", "agent-text"],
+    );
   });
 
   it("make a turn's rows anew when a result arrives for one of its calls", () => {
     const model = new ConversationRows();
     const running = turnOf([person("p1", "go"), call("c1", "Bash", {}, null)], { finished: false, endedAt: null });
-    const done = turnOf([person("p1", "go"), call("c1", "Bash", {}, result("fake-tool-ok"))], { finished: false, endedAt: null });
+    const done = turnOf([person("p1", "go"), call("c1", "Bash", {}, result("fake-tool-ok"))], {
+      finished: false,
+      endedAt: null,
+    });
     const first = model.of([running]);
     const second = model.of([done]);
     assert.notEqual(second[0], first[0]);
@@ -462,7 +728,10 @@ describe("the rows of one conversation", () => {
 
   it("hold one entry per turn, in order, named by the turn", () => {
     const turns = [turnOf([person("p1", "one"), say("a1", "x")]), turnOf([person("p2", "two"), say("a2", "y")])];
-    assert.deepEqual(new ConversationRows().of(turns).map(turn => turn.id), ["p1", "p2"]);
+    assert.deepEqual(
+      new ConversationRows().of(turns).map((turn) => turn.id),
+      ["p1", "p2"],
+    );
   });
 });
 
@@ -555,7 +824,6 @@ describe("which rows are open", () => {
   });
 });
 
-
 describe("a sub-agent the turn started", () => {
   const agentView = (over: Partial<Extract<ToolView, { kind: "agent" }>> = {}): ToolView => ({
     kind: "agent",
@@ -569,24 +837,49 @@ describe("a sub-agent the turn started", () => {
     summary: null,
     ...over,
   });
-  const subAgent = (id: string, over: Partial<Extract<ToolView, { kind: "agent" }>> = {}): ToolCallItem => call(id, "Agent", { description: "Review chat per pane" }, null, agentView(over));
+  const subAgent = (id: string, over: Partial<Extract<ToolView, { kind: "agent" }>> = {}): ToolCallItem =>
+    call(id, "Agent", { description: "Review chat per pane" }, null, agentView(over));
 
   it("is a row of its own between the groups of the calls around it, with its call id, type, task and state", () => {
-    const { rows } = rowsOfTurn(turnOf([person("p", "go"), call("c1", "Read"), subAgent("s1"), call("c2", "Grep")], { finished: false }));
+    const { rows } = rowsOfTurn(
+      turnOf([person("p", "go"), call("c1", "Read"), subAgent("s1"), call("c2", "Grep")], { finished: false }),
+    );
     assert.deepEqual(kinds(rows), ["person", "tool-group", "sub-agent", "tool-group"]);
     const row = rows[2];
-    assert.deepEqual(row, { kind: "sub-agent", id: "s1", callId: "call-s1", agentType: "reviewer", task: "Review chat per pane", background: false, state: "running", toolUses: null, durationMs: null, summary: null });
+    assert.deepEqual(row, {
+      kind: "sub-agent",
+      id: "s1",
+      callId: "call-s1",
+      agentType: "reviewer",
+      task: "Review chat per pane",
+      background: false,
+      state: "running",
+      toolUses: null,
+      durationMs: null,
+      summary: null,
+    });
   });
 
   it("stays in sight after its turn ends, after the fold of the other work and before the last text", () => {
-    const { rows } = rowsOfTurn(turnOf([person("p", "go"), call("c1", "Read"), subAgent("s1", { state: "done", toolUses: 2, durationMs: 42_000, summary: "No failure." }), say("t", "Done.")]));
+    const { rows } = rowsOfTurn(
+      turnOf([
+        person("p", "go"),
+        call("c1", "Read"),
+        subAgent("s1", { state: "done", toolUses: 2, durationMs: 42_000, summary: "No failure." }),
+        say("t", "Done."),
+      ]),
+    );
     assert.deepEqual(kinds(rows), ["person", "worked", "sub-agent", "agent-text"]);
   });
 
   it("is drawn anew when the sub-agent ends though its call's result did not change", () => {
     const model = new ConversationRows();
     const [before] = model.of([turnOf([person("p", "go"), subAgent("s1", { background: true })], { finished: false })]);
-    const [afterwards] = model.of([turnOf([person("p", "go"), subAgent("s1", { background: true, state: "done", toolUses: 1 })], { finished: false })]);
+    const [afterwards] = model.of([
+      turnOf([person("p", "go"), subAgent("s1", { background: true, state: "done", toolUses: 1 })], {
+        finished: false,
+      }),
+    ]);
     assert.notEqual(afterwards, before);
     assert.equal(afterwards?.rows[1]?.kind === "sub-agent" ? afterwards.rows[1].state : undefined, "done");
   });
@@ -601,22 +894,42 @@ describe("a request the agent made of the person", () => {
       { header: "Branch", question: "Where should I commit?", answer: answers[1] ?? null },
     ],
   });
-  const ask = (id: string, view: ToolView, outcome: ToolResult | null): ToolCallItem => call(id, "AskUserQuestion", { questions: [{ question: "Which suites should run?" }] }, outcome, view);
+  const ask = (id: string, view: ToolView, outcome: ToolResult | null): ToolCallItem =>
+    call(id, "AskUserQuestion", { questions: [{ question: "Which suites should run?" }] }, outcome, view);
   const requestIn = (rows: readonly ChatRow[]): Extract<ChatRow, { kind: "request" }> => {
-    const row = rows.find((candidate): candidate is Extract<ChatRow, { kind: "request" }> => candidate.kind === "request");
+    const row = rows.find(
+      (candidate): candidate is Extract<ChatRow, { kind: "request" }> => candidate.kind === "request",
+    );
     assert.ok(row !== undefined, "there is a request row");
     return row;
   };
 
   it("names the questions in one line while they wait, and never shows the call's input", () => {
-    const { rows } = rowsOfTurn(turnOf([person("p1", "ask"), ask("q1", questions("waiting", []), null)], { finished: false }));
+    const { rows } = rowsOfTurn(
+      turnOf([person("p1", "ask"), ask("q1", questions("waiting", []), null)], { finished: false }),
+    );
     assert.deepEqual(kinds(rows), ["person", "request"]);
-    assert.deepEqual(requestIn(rows), { kind: "request", id: "q1", request: "questions", title: "Asking 2 questions", detail: "Tests · Branch", state: "waiting", answers: [] });
+    assert.deepEqual(requestIn(rows), {
+      kind: "request",
+      id: "q1",
+      request: "questions",
+      title: "Asking 2 questions",
+      detail: "Tests · Branch",
+      state: "waiting",
+      answers: [],
+    });
   });
 
   it("says one question in the singular", () => {
-    const view: ToolView = { kind: "questions", state: "waiting", questions: [{ header: "Color", question: "Which color?", answer: null }] };
-    assert.equal(requestIn(rowsOfTurn(turnOf([person("p1", "ask"), ask("q1", view, null)], { finished: false })).rows).title, "Asking 1 question");
+    const view: ToolView = {
+      kind: "questions",
+      state: "waiting",
+      questions: [{ header: "Color", question: "Which color?", answer: null }],
+    };
+    assert.equal(
+      requestIn(rowsOfTurn(turnOf([person("p1", "ask"), ask("q1", view, null)], { finished: false })).rows).title,
+      "Asking 1 question",
+    );
   });
 
   it("shows each question with its answers once answered, and stays in sight after the fold", () => {
@@ -638,50 +951,112 @@ describe("a request the agent made of the person", () => {
   });
 
   it("says Skipped for a question the person skipped", () => {
-    const row = requestIn(rowsOfTurn(turnOf([person("p1", "ask"), ask("q1", questions("answered", ["Unit", null]), result("answered"))])).rows);
-    assert.deepEqual(row.answers, [{ label: "Tests", answer: "Unit" }, { label: "Branch", answer: "Skipped" }]);
+    const row = requestIn(
+      rowsOfTurn(turnOf([person("p1", "ask"), ask("q1", questions("answered", ["Unit", null]), result("answered"))]))
+        .rows,
+    );
+    assert.deepEqual(row.answers, [
+      { label: "Tests", answer: "Unit" },
+      { label: "Branch", answer: "Skipped" },
+    ]);
   });
 
   it("names a question by its text when it has no header", () => {
-    const view: ToolView = { kind: "questions", state: "answered", questions: [{ header: "", question: "Which color?", answer: "teal" }] };
-    assert.deepEqual(requestIn(rowsOfTurn(turnOf([person("p1", "ask"), ask("q1", view, result("ok"))])).rows).answers, [{ label: "Which color?", answer: "teal" }]);
+    const view: ToolView = {
+      kind: "questions",
+      state: "answered",
+      questions: [{ header: "", question: "Which color?", answer: "teal" }],
+    };
+    assert.deepEqual(requestIn(rowsOfTurn(turnOf([person("p1", "ask"), ask("q1", view, result("ok"))])).rows).answers, [
+      { label: "Which color?", answer: "teal" },
+    ]);
   });
 
   it("says the questions were declined when the person dismissed them", () => {
-    const row = requestIn(rowsOfTurn(turnOf([person("p1", "ask"), ask("q1", questions("declined", []), result("declined", { isError: true }))])).rows);
-    assert.deepEqual({ title: row.title, detail: row.detail, state: row.state, answers: row.answers }, { title: "Asked 2 questions", detail: "Declined", state: "declined", answers: [] });
+    const row = requestIn(
+      rowsOfTurn(
+        turnOf([person("p1", "ask"), ask("q1", questions("declined", []), result("declined", { isError: true }))]),
+      ).rows,
+    );
+    assert.deepEqual(
+      { title: row.title, detail: row.detail, state: row.state, answers: row.answers },
+      { title: "Asked 2 questions", detail: "Declined", state: "declined", answers: [] },
+    );
   });
 
   it("shows a plan by its title, waiting, approved or rejected", () => {
     const plan = (state: "waiting" | "approved" | "rejected"): Extract<ChatRow, { kind: "request" }> =>
-      requestIn(rowsOfTurn(turnOf([person("p1", "plan"), call("x1", "ExitPlanMode", { plan: "## Rename the parser" }, state === "waiting" ? null : result("ok"), { kind: "plan", title: "Rename the parser", state })], { finished: state === "waiting" ? false : true })).rows);
-    assert.deepEqual([plan("waiting").title, plan("approved").title, plan("rejected").title], ["Plan waiting for approval", "Plan approved", "Plan rejected"]);
-    assert.deepEqual({ request: plan("approved").request, detail: plan("approved").detail, state: plan("rejected").state }, { request: "plan", detail: "Rename the parser", state: "rejected" });
+      requestIn(
+        rowsOfTurn(
+          turnOf(
+            [
+              person("p1", "plan"),
+              call("x1", "ExitPlanMode", { plan: "## Rename the parser" }, state === "waiting" ? null : result("ok"), {
+                kind: "plan",
+                title: "Rename the parser",
+                state,
+              }),
+            ],
+            { finished: state === "waiting" ? false : true },
+          ),
+        ).rows,
+      );
+    assert.deepEqual(
+      [plan("waiting").title, plan("approved").title, plan("rejected").title],
+      ["Plan waiting for approval", "Plan approved", "Plan rejected"],
+    );
+    assert.deepEqual(
+      { request: plan("approved").request, detail: plan("approved").detail, state: plan("rejected").state },
+      { request: "plan", detail: "Rename the parser", state: "rejected" },
+    );
   });
 
   it("shows a denied call as the tool and its command, not as a failed tool", () => {
-    const denied = call("b1", "Bash", { command: "rm -rf /work/build-probe" }, result("denied", { isError: true }), { kind: "denied", tool: "Bash", subject: "rm -rf /work/build-probe" });
+    const denied = call("b1", "Bash", { command: "rm -rf /work/build-probe" }, result("denied", { isError: true }), {
+      kind: "denied",
+      tool: "Bash",
+      subject: "rm -rf /work/build-probe",
+    });
     const { rows } = rowsOfTurn(turnOf([person("p1", "remove"), denied, say("a1", "Stopped.")]));
     assert.deepEqual(kinds(rows), ["person", "request", "agent-text"]);
-    assert.deepEqual(requestIn(rows), { kind: "request", id: "b1", request: "permission", title: "Denied", detail: "Bash · rm -rf /work/build-probe", state: "denied", answers: [] });
+    assert.deepEqual(requestIn(rows), {
+      kind: "request",
+      id: "b1",
+      request: "permission",
+      title: "Denied",
+      detail: "Bash · rm -rf /work/build-probe",
+      state: "denied",
+      answers: [],
+    });
   });
 
   it("names a denied call by its tool alone when it has no command or file", () => {
-    const denied = call("w1", "WebFetch", {}, result("denied", { isError: true }), { kind: "denied", tool: "WebFetch", subject: "" });
+    const denied = call("w1", "WebFetch", {}, result("denied", { isError: true }), {
+      kind: "denied",
+      tool: "WebFetch",
+      subject: "",
+    });
     assert.equal(requestIn(rowsOfTurn(turnOf([person("p1", "fetch"), denied])).rows).detail, "WebFetch");
   });
 
   it("is drawn anew when the questions are answered", () => {
     const rows = new ConversationRows();
-    const waiting = rows.of([turnOf([person("p1", "ask"), ask("q1", questions("waiting", []), null)], { finished: false })]);
-    const answered = rows.of([turnOf([person("p1", "ask"), ask("q1", questions("answered", ["Unit", "Stay on main"]), result("answered"))], { finished: false })]);
+    const waiting = rows.of([
+      turnOf([person("p1", "ask"), ask("q1", questions("waiting", []), null)], { finished: false }),
+    ]);
+    const answered = rows.of([
+      turnOf([person("p1", "ask"), ask("q1", questions("answered", ["Unit", "Stay on main"]), result("answered"))], {
+        finished: false,
+      }),
+    ]);
     assert.notEqual(answered[0], waiting[0]);
     assert.equal(requestIn(answered[0]?.rows ?? []).state, "answered");
   });
 });
 
 describe("how the tool calls show, as chosen in Settings > Look", () => {
-  const work = (over: Partial<Turn> = {}): Turn => turnOf([person("p1", "go"), call("c1", "Read"), command("c2", "ls", ["a"]), say("a1", "done")], over);
+  const work = (over: Partial<Turn> = {}): Turn =>
+    turnOf([person("p1", "go"), call("c1", "Read"), command("c2", "ls", ["a"]), say("a1", "done")], over);
   const rowsAs = (turn: Turn, shown: "automatic" | "open" | "closed"): TurnRows => {
     const [only] = new ConversationRows().of([turn], shown);
     assert.ok(only !== undefined);

@@ -12,18 +12,29 @@ export type Branch = {
 export type Labeled = { label: string; branch: Branch };
 export type Folder = { name: string; branches: Labeled[] };
 export type Grouped = { top: Branch[]; folders: Folder[]; remotes: Folder[] };
-export type Plan = { kind: "none" } | { kind: "blocked"; message: string } | { kind: "refused"; message: string } | { kind: "run"; steps: string[][] };
+export type Plan =
+  | { kind: "none" }
+  | { kind: "blocked"; message: string }
+  | { kind: "refused"; message: string }
+  | { kind: "run"; steps: string[][] };
 
 /** The shared key holding which sections and folders are folded. */
 export const FOLDED_KEY = "editor-changes.folded";
 
 /** One line per ref: the HEAD marker, the ref name, its upstream and the upstream's ahead and behind counts, tab separated. */
-export const BRANCH_ARGS = ["for-each-ref", "--format=%(HEAD)%09%(refname)%09%(upstream:short)%09%(upstream:track)", "refs/heads", "refs/remotes"];
+export const BRANCH_ARGS = [
+  "for-each-ref",
+  "--format=%(HEAD)%09%(refname)%09%(upstream:short)%09%(upstream:track)",
+  "refs/heads",
+  "refs/remotes",
+];
 
 /** The tracked changes only: untracked files travel with a switch, so they never block one. */
 export const DIRTY_ARGS = ["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=no"];
 
-const LOCAL = "refs/heads/", REMOTE = "refs/remotes/", NAMED_DIRTY = 3;
+const LOCAL = "refs/heads/",
+  REMOTE = "refs/remotes/",
+  NAMED_DIRTY = 3;
 
 /** The abbreviated sha shown in menus and notes. */
 export const shortSha = (sha: string): string => sha.slice(0, 7);
@@ -39,7 +50,8 @@ function counts(track: string): { ahead: number; behind: number; gone: boolean }
 function parseLine(text: string): Branch | undefined {
   const [head, ref, upstream, track] = text.split("\t");
   if (head === undefined || ref === undefined || upstream === undefined || track === undefined) return undefined;
-  const isLocal = ref.startsWith(LOCAL), isRemote = ref.startsWith(REMOTE);
+  const isLocal = ref.startsWith(LOCAL),
+    isRemote = ref.startsWith(REMOTE);
   if (!isLocal && !isRemote) return undefined;
   const name = ref.slice(isLocal ? LOCAL.length : REMOTE.length);
   if (isLocal) {
@@ -64,12 +76,12 @@ export function rowCounts(branch: Branch): RowCounts | undefined {
 
 /** The branches of a `BRANCH_ARGS` output; a malformed line and a remote's HEAD are skipped. */
 export function parseBranches(output: string): Branch[] {
-  return output.split("\n").flatMap(text => parseLine(text) ?? []);
+  return output.split("\n").flatMap((text) => parseLine(text) ?? []);
 }
 
 /** What the branch row names: the current branch, else "detached at <sha>" when HEAD resolves, else nothing (a repository with no commit). */
 export function headLabel(branches: readonly Branch[], shortSha: string | undefined): string | undefined {
-  const current = branches.find(b => b.current);
+  const current = branches.find((b) => b.current);
   return current ? current.name : shortSha === undefined ? undefined : `detached at ${shortSha}`;
 }
 
@@ -81,16 +93,21 @@ const push = (groups: Map<string, Labeled[]>, name: string, entry: Labeled): voi
 
 /** Local branches as plain names on top and folders by the part before the first slash, the current branch's folder first; remote branches in one sorted group per remote. */
 export function groupBranches(branches: readonly Branch[]): Grouped {
-  const top: Branch[] = [], folders = new Map<string, Labeled[]>(), remotes = new Map<string, Labeled[]>();
+  const top: Branch[] = [],
+    folders = new Map<string, Labeled[]>(),
+    remotes = new Map<string, Labeled[]>();
   for (const branch of branches) {
-    if (branch.remote !== undefined) { push(remotes, branch.remote, { label: branch.short, branch }); continue; }
+    if (branch.remote !== undefined) {
+      push(remotes, branch.remote, { label: branch.short, branch });
+      continue;
+    }
     const slash = branch.name.indexOf("/");
     if (slash < 0) top.push(branch);
     else push(folders, branch.name.slice(0, slash), { label: branch.name.slice(slash + 1), branch });
   }
   const groups = (map: Map<string, Labeled[]>): Folder[] =>
     [...map].map(([name, entries]) => ({ name, branches: [...entries].sort((a, b) => byName(a.label, b.label)) }));
-  const hasCurrent = (folder: Folder) => Number(folder.branches.some(e => e.branch.current));
+  const hasCurrent = (folder: Folder) => Number(folder.branches.some((e) => e.branch.current));
   return {
     top: top.sort((a, b) => byName(a.name, b.name)),
     folders: groups(folders).sort((a, b) => hasCurrent(b) - hasCurrent(a) || byName(a.name, b.name)),
@@ -100,7 +117,10 @@ export function groupBranches(branches: readonly Branch[]): Grouped {
 
 /** The paths of a tracked-status listing (`DIRTY_ARGS` output). */
 function dirtyPaths(statusText: string): string[] {
-  return statusText.split("\0").filter(Boolean).map(entry => entry.slice(3));
+  return statusText
+    .split("\0")
+    .filter(Boolean)
+    .map((entry) => entry.slice(3));
 }
 
 /**
@@ -110,7 +130,7 @@ function dirtyPaths(statusText: string): string[] {
  */
 export function switchPlan(statusText: string, target: Branch, branches: readonly Branch[]): Plan {
   const name = target.short;
-  if (branches.some(b => b.remote === undefined && b.current && b.name === name)) return { kind: "none" };
+  if (branches.some((b) => b.remote === undefined && b.current && b.name === name)) return { kind: "none" };
   return blockedBy(statusText, "switching") ?? { kind: "run", steps: [["switch", "--", name]] };
 }
 
@@ -119,25 +139,35 @@ export function blockedBy(statusText: string, doing: string): Plan | undefined {
   const dirty = dirtyPaths(statusText);
   if (!dirty.length) return undefined;
   const named = dirty.slice(0, NAMED_DIRTY).join(", ");
-  return { kind: "blocked", message: `Commit or stash your changes before ${doing}: ${named}${dirty.length > NAMED_DIRTY ? "…" : ""}` };
+  return {
+    kind: "blocked",
+    message: `Commit or stash your changes before ${doing}: ${named}${dirty.length > NAMED_DIRTY ? "…" : ""}`,
+  };
 }
 
 /** What a click on Check out of a commit does: a tracked change blocks it with the first paths, otherwise `git switch --detach` at the commit. */
 export function checkoutPlan(statusText: string, sha: string): Plan {
-  return blockedBy(statusText, `checking out ${shortSha(sha)}`) ?? { kind: "run", steps: [["switch", "--detach", sha]] };
+  return (
+    blockedBy(statusText, `checking out ${shortSha(sha)}`) ?? { kind: "run", steps: [["switch", "--detach", sha]] }
+  );
 }
 
 /** The operations that replay a commit on HEAD or undo it there. */
 export type ApplyKind = "cherry-pick" | "revert";
 
 const APPLY_WORDS: Record<ApplyKind, { doing: string; title: string; args: (sha: string) => string[] }> = {
-  "cherry-pick": { doing: "cherry-picking", title: "Cherry-pick", args: sha => ["cherry-pick", sha] },
-  revert: { doing: "reverting", title: "Revert", args: sha => ["revert", "--no-edit", sha] },
+  "cherry-pick": { doing: "cherry-picking", title: "Cherry-pick", args: (sha) => ["cherry-pick", sha] },
+  revert: { doing: "reverting", title: "Revert", args: (sha) => ["revert", "--no-edit", sha] },
 };
 
 /** What a click on Cherry-pick or Revert of a commit does: a tracked change blocks it with the first paths, otherwise the git step (a revert takes git's message, so no editor opens). */
 export function applyPlan(statusText: string, kind: ApplyKind, sha: string): Plan {
-  return blockedBy(statusText, `${APPLY_WORDS[kind].doing} ${shortSha(sha)}`) ?? { kind: "run", steps: [APPLY_WORDS[kind].args(sha)] };
+  return (
+    blockedBy(statusText, `${APPLY_WORDS[kind].doing} ${shortSha(sha)}`) ?? {
+      kind: "run",
+      steps: [APPLY_WORDS[kind].args(sha)],
+    }
+  );
 }
 
 /** Whether a failed cherry-pick or revert stopped on a conflict, which git reports with "CONFLICT (" lines and a "could not apply" or "could not revert" error, rather than refusing. */
@@ -155,7 +185,13 @@ export function createPlan(name: string, start?: string): Plan {
   const trimmed = name.trim();
   if (!trimmed) return { kind: "refused", message: "Enter a branch name" };
   if (trimmed.startsWith("-")) return { kind: "refused", message: "A branch name cannot start with a dash" };
-  return { kind: "run", steps: [["check-ref-format", "--branch", trimmed], ["switch", "-c", trimmed, ...(start === undefined ? [] : [start])]] };
+  return {
+    kind: "run",
+    steps: [
+      ["check-ref-format", "--branch", trimmed],
+      ["switch", "-c", trimmed, ...(start === undefined ? [] : [start])],
+    ],
+  };
 }
 
 /** The steps that rename the local branch `old`: the new name is trimmed and checked first; empty and dash-leading names are refused, and an unchanged name plans nothing. */
@@ -164,7 +200,13 @@ export function renamePlan(old: string, name: string): Plan {
   if (!trimmed) return { kind: "refused", message: "Enter a branch name" };
   if (trimmed.startsWith("-")) return { kind: "refused", message: "A branch name cannot start with a dash" };
   if (trimmed === old) return { kind: "none" };
-  return { kind: "run", steps: [["check-ref-format", "--branch", trimmed], ["branch", "-m", "--", old, trimmed]] };
+  return {
+    kind: "run",
+    steps: [
+      ["check-ref-format", "--branch", trimmed],
+      ["branch", "-m", "--", old, trimmed],
+    ],
+  };
 }
 
 /** What a click on Merge into current branch does: a tracked change blocks it with the first paths, otherwise `git merge --no-edit` of the branch (git's own message, so no editor opens). */
@@ -194,7 +236,9 @@ export function notFullyMerged(message: string): boolean {
 
 const foldedMap = (stored: unknown): Record<string, boolean> =>
   typeof stored === "object" && stored !== null && !Array.isArray(stored)
-    ? Object.fromEntries(Object.entries(stored).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"))
+    ? Object.fromEntries(
+        Object.entries(stored).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"),
+      )
     : {};
 
 /** Whether a section or folder is folded: a stored choice wins; sections start open and folders (ids with a slash) closed. */

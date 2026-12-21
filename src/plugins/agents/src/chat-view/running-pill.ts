@@ -32,7 +32,14 @@ export type PillInput = {
  */
 export type PillView =
   | { kind: "hidden" }
-  | { kind: "working" | "blocked" | "done"; label: string; time: string | undefined; subAgents: string | undefined; hint: string | undefined; visible: boolean };
+  | {
+      kind: "working" | "blocked" | "done";
+      label: string;
+      time: string | undefined;
+      subAgents: string | undefined;
+      hint: string | undefined;
+      visible: boolean;
+    };
 
 /** The key hint the card's status line shows while the next Esc would interrupt the agent. */
 export const ESC_HINT = "Esc interrupt";
@@ -100,12 +107,35 @@ export function pillView(input: PillInput): PillView {
   const { status } = input;
   if (status === "working") {
     const hint = input.escInterrupts ? ESC_HINT : undefined;
-    return { kind: "working", label: "Working", time: runningTime(input), subAgents: subAgentsLabel(input.running), hint, visible: true };
+    return {
+      kind: "working",
+      label: "Working",
+      time: runningTime(input),
+      subAgents: subAgentsLabel(input.running),
+      hint,
+      visible: true,
+    };
   }
-  if (status === "blocked") return { kind: "blocked", label: "Needs you", time: runningTime(input), subAgents: undefined, hint: undefined, visible: true };
+  if (status === "blocked")
+    return {
+      kind: "blocked",
+      label: "Needs you",
+      time: runningTime(input),
+      subAgents: undefined,
+      hint: undefined,
+      visible: true,
+    };
   if (!turnEnded(status) || input.doneSince === undefined) return { kind: "hidden" };
-  const time = input.startedAt === null || input.endedAt === null ? undefined : turnTime(input.endedAt - input.startedAt);
-  return { kind: "done", label: "Done", time, subAgents: undefined, hint: undefined, visible: input.now - input.doneSince < DONE_SHOWN_MS };
+  const time =
+    input.startedAt === null || input.endedAt === null ? undefined : turnTime(input.endedAt - input.startedAt);
+  return {
+    kind: "done",
+    label: "Done",
+    time,
+    subAgents: undefined,
+    hint: undefined,
+    visible: input.now - input.doneSince < DONE_SHOWN_MS,
+  };
 }
 
 /**

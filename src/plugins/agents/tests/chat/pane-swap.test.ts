@@ -1,6 +1,30 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { anchorOf, backCommand, backTerminalOf, chatsFromText, chatsToText, decide, decideBack, decidePane, focusAfter, focusShown, forgetClosed, keepPlacement, landed, openedChatPane, paneCommand, paneOfCommand, recovery, remembered, repairKeep, resolve, type PaneRow, type PendingSwap, type Step } from "../../src/chat/pane-swap.ts";
+import {
+  anchorOf,
+  backCommand,
+  backTerminalOf,
+  chatsFromText,
+  chatsToText,
+  decide,
+  decideBack,
+  decidePane,
+  focusAfter,
+  focusShown,
+  forgetClosed,
+  keepPlacement,
+  landed,
+  openedChatPane,
+  paneCommand,
+  paneOfCommand,
+  recovery,
+  remembered,
+  repairKeep,
+  resolve,
+  type PaneRow,
+  type PendingSwap,
+  type Step,
+} from "../../src/chat/pane-swap.ts";
 
 const terminalPane = (pane: string, terminal: string, tab = "tab-1"): PaneRow => ({ pane, tab, terminal });
 const modPane = (pane: string, mod: string, tab = "tab-1"): PaneRow => ({ pane, tab, terminal: null, mod });
@@ -9,11 +33,16 @@ const focusOn = (pane: string, terminal: string | null = null) => ({ pane, termi
 const twoPanes = [terminalPane("pA", "tA"), terminalPane("pB", "tB")];
 const chatBesideB = [modPane("pChat", "chat-view"), terminalPane("pB", "tB")];
 type Split = Extract<Step, { command: "pane.split" }>;
-const splitOf = (steps: readonly unknown[]) => steps.find((step): step is Split => (step as Step).command === "pane.split");
+const splitOf = (steps: readonly unknown[]) =>
+  steps.find((step): step is Split => (step as Step).command === "pane.split");
 
 describe("what the chat toggle runs for the focused pane", () => {
   it("parks a terminal on the right of its tab, then splits its left neighbour, which took its width, to the right with the chat pane", () => {
-    const steps = decide({ focus: focusOn("pA", "tA"), panes: [terminalPane("pB", "tB"), terminalPane("pA", "tA")], chats: new Map() });
+    const steps = decide({
+      focus: focusOn("pA", "tA"),
+      panes: [terminalPane("pB", "tB"), terminalPane("pA", "tA")],
+      chats: new Map(),
+    });
     assert.deepEqual(steps, [
       { command: "terminal.park", args: { terminal: "tA" } },
       { command: "pane.split", args: { pane: "pB", direction: "right", mod: "chat-view", props: { terminal: "tA" } } },
@@ -30,14 +59,23 @@ describe("what the chat toggle runs for the focused pane", () => {
   });
 
   it("takes the neighbour from the focused pane's own tab only", () => {
-    const panes = [terminalPane("pX", "tX", "tab-2"), terminalPane("pA", "tA"), terminalPane("pB", "tB"), terminalPane("pY", "tY", "tab-3")];
+    const panes = [
+      terminalPane("pX", "tX", "tab-2"),
+      terminalPane("pA", "tA"),
+      terminalPane("pB", "tB"),
+      terminalPane("pY", "tY", "tab-3"),
+    ];
     const steps = decide({ focus: focusOn("pA", "tA"), panes, chats: new Map() });
     assert.equal(splitOf(steps)?.args.pane, "pB");
     assert.deepEqual(steps.at(-1), { swapLeft: "chat", terminal: "tA" });
   });
 
   it("splits then parks a terminal pane alone in its tab, so the tab keeps a pane throughout", () => {
-    const steps = decide({ focus: focusOn("pA", "tA"), panes: [terminalPane("pA", "tA"), terminalPane("pX", "tX", "tab-2")], chats: new Map() });
+    const steps = decide({
+      focus: focusOn("pA", "tA"),
+      panes: [terminalPane("pA", "tA"), terminalPane("pX", "tX", "tab-2")],
+      chats: new Map(),
+    });
     assert.deepEqual(steps, [
       { command: "pane.split", args: { pane: "pA", direction: "right", mod: "chat-view", props: { terminal: "tA" } } },
       { command: "terminal.park", args: { terminal: "tA" } },
@@ -47,7 +85,12 @@ describe("what the chat toggle runs for the focused pane", () => {
   it("finds the focused terminal's pane through its terminal when the focus names no pane", () => {
     const steps = decide({ focus: { pane: null, terminal: "tB" }, panes: twoPanes, chats: new Map() });
     assert.deepEqual(steps[0], { command: "terminal.park", args: { terminal: "tB" } });
-    assert.deepEqual(splitOf(steps)?.args, { pane: "pA", direction: "right", mod: "chat-view", props: { terminal: "tB" } });
+    assert.deepEqual(splitOf(steps)?.args, {
+      pane: "pA",
+      direction: "right",
+      mod: "chat-view",
+      props: { terminal: "tB" },
+    });
   });
 
   it("closes a known chat pane on the right of its tab, then keeps its terminal right of the left neighbour, which took its width", () => {
@@ -138,12 +181,22 @@ describe("what the chat toggle runs for the chat pane of a named terminal", () =
 
   it("names the chat pane of the terminal asked for when the tab holds another chat pane", () => {
     const panes = [modPane("pChatB", "chat-view"), modPane("pChat", "chat-view"), terminalPane("pB", "tB")];
-    assert.deepEqual(decideBack("tA", panes, new Map([["pChatB", "tB"], ["pChat", "tA"]])), [
-      { command: "pane.focus", args: { pane: "pChat" } },
-      { command: "pane.close", args: { pane: "pChat" } },
-      { command: "pane.focus", args: { pane: "pChatB" } },
-      { command: "terminal.keep", args: { terminal: "tA", place: "right" } },
-    ]);
+    assert.deepEqual(
+      decideBack(
+        "tA",
+        panes,
+        new Map([
+          ["pChatB", "tB"],
+          ["pChat", "tA"],
+        ]),
+      ),
+      [
+        { command: "pane.focus", args: { pane: "pChat" } },
+        { command: "pane.close", args: { pane: "pChat" } },
+        { command: "pane.focus", args: { pane: "pChatB" } },
+        { command: "terminal.keep", args: { terminal: "tA", place: "right" } },
+      ],
+    );
   });
 
   it("keeps the terminal beside a chat pane alone in its tab, then closes the chat pane, focusing it once", () => {
@@ -184,7 +237,10 @@ describe("the command the chat view's Terminal button sends", () => {
   });
 
   it("names no terminal for the toggle key's command, another command or an empty name", () => {
-    assert.deepEqual([backTerminalOf("toggle"), backTerminalOf("back:"), backTerminalOf("focus")], [undefined, undefined, undefined]);
+    assert.deepEqual(
+      [backTerminalOf("toggle"), backTerminalOf("back:"), backTerminalOf("focus")],
+      [undefined, undefined, undefined],
+    );
   });
 });
 
@@ -199,12 +255,18 @@ describe("the command a pane header's chat button sends", () => {
   });
 
   it("names no pane for the toggle key's command, the Terminal button's command or an empty name", () => {
-    assert.deepEqual([paneOfCommand("toggle"), paneOfCommand("back:tA"), paneOfCommand("pane:")], [undefined, undefined, undefined]);
+    assert.deepEqual(
+      [paneOfCommand("toggle"), paneOfCommand("back:tA"), paneOfCommand("pane:")],
+      [undefined, undefined, undefined],
+    );
   });
 
   it("decides for the pane it names as the toggle decides for that pane focused, whichever pane has the focus", () => {
     const panes = [terminalPane("pA", "tA"), terminalPane("pB", "tB")];
-    assert.deepEqual(decidePane("pB", panes, new Map()), decide({ focus: focusOn("pB", "tB"), panes, chats: new Map() }));
+    assert.deepEqual(
+      decidePane("pB", panes, new Map()),
+      decide({ focus: focusOn("pB", "tB"), panes, chats: new Map() }),
+    );
     const chats = new Map([["pChat", "tA"]]);
     const withChat = [modPane("pChat", "chat-view"), terminalPane("pB", "tB")];
     assert.deepEqual(decidePane("pChat", withChat, chats), decide({ focus: focusOn("pChat"), panes: withChat, chats }));
@@ -214,7 +276,10 @@ describe("the command a pane header's chat button sends", () => {
 
 describe("the chat panes the toggle remembers", () => {
   it("forgets a chat pane once the pane list no longer holds it, and keeps the others", () => {
-    const chats = new Map([["pChat", "tA"], ["pClosed", "tC"]]);
+    const chats = new Map([
+      ["pChat", "tA"],
+      ["pClosed", "tC"],
+    ]);
     assert.deepEqual([...forgetClosed(chats, chatBesideB)], [["pChat", "tA"]]);
   });
 
@@ -238,18 +303,35 @@ describe("the chat panes the toggle remembers", () => {
     const split = splitOf(decide({ focus: focusOn("pA", "tA"), panes: twoPanes, chats: new Map() }));
     assert.ok(split);
     const after = [terminalPane("pA", "tA"), modPane("pNew", "chat-view"), terminalPane("pB", "tB")];
-    assert.deepEqual([...remembered(new Map([["pOld", "tC"]]), split, twoPanes, after)], [["pOld", "tC"], ["pNew", "tA"]]);
+    assert.deepEqual(
+      [...remembered(new Map([["pOld", "tC"]]), split, twoPanes, after)],
+      [
+        ["pOld", "tC"],
+        ["pNew", "tA"],
+      ],
+    );
   });
 
   it("drops the chat pane it closed", () => {
     const close = { command: "pane.close", args: { pane: "pChat" } } as const;
-    assert.deepEqual([...remembered(new Map([["pChat", "tA"]]), close, chatBesideB, [terminalPane("pA", "tA"), terminalPane("pB", "tB")])], []);
+    assert.deepEqual(
+      [
+        ...remembered(new Map([["pChat", "tA"]]), close, chatBesideB, [
+          terminalPane("pA", "tA"),
+          terminalPane("pB", "tB"),
+        ]),
+      ],
+      [],
+    );
   });
 });
 
 describe("when a step has landed", () => {
   it("has split once the new chat pane is listed", () => {
-    const split = { command: "pane.split", args: { pane: "pA", direction: "right", mod: "chat-view", props: { terminal: "tA" } } } as const;
+    const split = {
+      command: "pane.split",
+      args: { pane: "pA", direction: "right", mod: "chat-view", props: { terminal: "tA" } },
+    } as const;
     assert.equal(landed(split, twoPanes, twoPanes), false);
     assert.equal(landed(split, twoPanes, [...twoPanes, modPane("pNew", "chat-view")]), true);
   });
@@ -277,7 +359,14 @@ describe("when a step has landed", () => {
     const swap = { command: "pane.swap", args: { pane: "pChat", direction: "left" } } as const;
     const before = [terminalPane("pX", "tX", "tab-2"), terminalPane("pB", "tB"), modPane("pChat", "chat-view")];
     assert.equal(landed(swap, before, before), false);
-    assert.equal(landed(swap, before, [terminalPane("pX", "tX", "tab-2"), modPane("pChat", "chat-view"), terminalPane("pB", "tB")]), true);
+    assert.equal(
+      landed(swap, before, [
+        terminalPane("pX", "tX", "tab-2"),
+        modPane("pChat", "chat-view"),
+        terminalPane("pB", "tB"),
+      ]),
+      true,
+    );
   });
 });
 
@@ -285,7 +374,10 @@ describe("the pane a swap moves, learnt once the steps before it landed", () => 
   const panes = [terminalPane("pB", "tB"), modPane("pChat", "chat-view"), terminalPane("pKept", "tC")];
 
   it("is the chat pane opened for the terminal", () => {
-    assert.deepEqual(resolve({ swapLeft: "chat", terminal: "tA" }, panes, new Map([["pChat", "tA"]])), { command: "pane.swap", args: { pane: "pChat", direction: "left" } });
+    assert.deepEqual(resolve({ swapLeft: "chat", terminal: "tA" }, panes, new Map([["pChat", "tA"]])), {
+      command: "pane.swap",
+      args: { pane: "pChat", direction: "left" },
+    });
   });
 
   it("is none while no listed pane is that chat pane", () => {
@@ -311,7 +403,10 @@ describe("whether the keep put the terminal right of the pane it was kept beside
 
   it("is misplaced when the terminal's pane is listed left of the anchor pane or in another tab", () => {
     assert.equal(keepPlacement("tA", "pChat", [terminalPane("pA", "tA"), modPane("pChat", "chat-view")]), "misplaced");
-    assert.equal(keepPlacement("tA", "pChat", [modPane("pChat", "chat-view"), terminalPane("pA", "tA", "tab-2")]), "misplaced");
+    assert.equal(
+      keepPlacement("tA", "pChat", [modPane("pChat", "chat-view"), terminalPane("pA", "tA", "tab-2")]),
+      "misplaced",
+    );
   });
 
   it("is pending, not misplaced, while no pane shows the terminal yet", () => {
@@ -326,7 +421,10 @@ describe("whether the keep put the terminal right of the pane it was kept beside
     const focusChat = { command: "pane.focus", args: { pane: "pChat" } } as const;
     const focusB = { command: "pane.focus", args: { pane: "pB" } } as const;
     const close = { command: "pane.close", args: { pane: "pChat" } } as const;
-    assert.deepEqual([anchorOf([focusChat, close, focusB]), anchorOf([close]), anchorOf([])], ["pB", undefined, undefined]);
+    assert.deepEqual(
+      [anchorOf([focusChat, close, focusB]), anchorOf([close]), anchorOf([])],
+      ["pB", undefined, undefined],
+    );
   });
 });
 
@@ -360,7 +458,14 @@ describe("whether a focus step shows in the app's focus", () => {
   });
 
   it("does not show while another pane, or none, has the focus", () => {
-    assert.deepEqual([focusShown(focusPChat, focusOn("pB", "tB")), focusShown(focusPChat, { pane: null, terminal: null }), focusShown(focusPChat, undefined)], [false, false, false]);
+    assert.deepEqual(
+      [
+        focusShown(focusPChat, focusOn("pB", "tB")),
+        focusShown(focusPChat, { pane: null, terminal: null }),
+        focusShown(focusPChat, undefined),
+      ],
+      [false, false, false],
+    );
   });
 
   it("has nothing to await after a step that names its own target", () => {
@@ -378,7 +483,7 @@ describe("what turning a chat pane on and then off leaves", () => {
    *  left of it, or right of it when it is first, and a kept terminal lands right of the focused pane. */
   function apply(model: Model, step: Step): Model {
     const rows = [...model.rows];
-    const at = (pane: string) => rows.findIndex(row => row.pane === pane);
+    const at = (pane: string) => rows.findIndex((row) => row.pane === pane);
     const heirOf = (index: number) => rows[index === 0 ? index + 1 : index - 1]?.pane ?? "";
     let made = model.made;
     let focus = model.focus;
@@ -386,10 +491,15 @@ describe("what turning a chat pane on and then off leaves", () => {
     switch (step.command) {
       case "pane.split":
         made += 1;
-        rows.splice(at(step.args.pane) + 1, 0, { pane: `pNew${made}`, tab: "tab-1", terminal: null, mod: step.args.mod });
+        rows.splice(at(step.args.pane) + 1, 0, {
+          pane: `pNew${made}`,
+          tab: "tab-1",
+          terminal: null,
+          mod: step.args.mod,
+        });
         break;
       case "terminal.park": {
-        const index = rows.findIndex(row => row.terminal === step.args.terminal);
+        const index = rows.findIndex((row) => row.terminal === step.args.terminal);
         heirs.push(heirOf(index));
         rows.splice(index, 1);
         break;
@@ -434,7 +544,7 @@ describe("what turning a chat pane on and then off leaves", () => {
     return { model, ran };
   }
 
-  const order = (rows: readonly Row[]) => rows.map(row => row.terminal ?? row.mod);
+  const order = (rows: readonly Row[]) => rows.map((row) => row.terminal ?? row.mod);
 
   for (const size of [1, 2, 3]) {
     for (let place = 0; place < size; place += 1) {
@@ -443,12 +553,21 @@ describe("what turning a chat pane on and then off leaves", () => {
         const target = `t${place}`;
         const start: Model = { rows, focus: `p${place}`, made: 0, chats: new Map(), heirs: [] };
         const on = perform(start, decide({ focus: focusOn(`p${place}`, target), panes: rows, chats: new Map() }));
-        assert.deepEqual(order(on.model.rows), rows.map((_, index) => (index === place ? "chat-view" : `t${index}`)));
-        const chatPane = on.model.rows.find(row => row.mod === "chat-view")?.pane;
+        assert.deepEqual(
+          order(on.model.rows),
+          rows.map((_, index) => (index === place ? "chat-view" : `t${index}`)),
+        );
+        const chatPane = on.model.rows.find((row) => row.mod === "chat-view")?.pane;
         assert.ok(chatPane);
-        const off = perform({ ...on.model, heirs: [] }, decide({ focus: focusOn(chatPane), panes: on.model.rows, chats: on.model.chats }));
+        const off = perform(
+          { ...on.model, heirs: [] },
+          decide({ focus: focusOn(chatPane), panes: on.model.rows, chats: on.model.chats }),
+        );
         assert.deepEqual(order(off.model.rows), order(rows));
-        assert.equal(off.ran.some(step => step.command === "pane.swap"), false);
+        assert.equal(
+          off.ran.some((step) => step.command === "pane.swap"),
+          false,
+        );
       });
     }
   }
@@ -457,13 +576,16 @@ describe("what turning a chat pane on and then off leaves", () => {
     const rows = [modPane("pChat", "chat-view"), terminalPane("pB", "tB"), terminalPane("pC", "tC")];
     const start: Model = { rows, focus: "pChat", made: 0, chats: new Map([["pChat", "tA"]]), heirs: [] };
     const off = perform(start, decide({ focus: focusOn("pChat"), panes: rows, chats: start.chats }));
-    const kept = off.model.rows.find(row => row.terminal === "tA")?.pane;
+    const kept = off.model.rows.find((row) => row.terminal === "tA")?.pane;
     assert.deepEqual(off.model.heirs, [kept]);
   });
 });
 
 describe("the pane the toggle focuses once a step has landed", () => {
-  const split = { command: "pane.split", args: { pane: "pA", direction: "right", mod: "chat-view", props: { terminal: "tA" } } } as const;
+  const split = {
+    command: "pane.split",
+    args: { pane: "pA", direction: "right", mod: "chat-view", props: { terminal: "tA" } },
+  } as const;
   const keep = { command: "terminal.keep", args: { terminal: "tA", place: "right" } } as const;
 
   it("is the new chat pane after a split", () => {
@@ -495,7 +617,10 @@ describe("the pane the toggle focuses once a step has landed", () => {
 
 describe("what the toggle runs when a step never lands", () => {
   const park = { command: "terminal.park", args: { terminal: "tA" } } as const;
-  const split = { command: "pane.split", args: { pane: "pB", direction: "right", mod: "chat-view", props: { terminal: "tA" } } } as const;
+  const split = {
+    command: "pane.split",
+    args: { pane: "pB", direction: "right", mod: "chat-view", props: { terminal: "tA" } },
+  } as const;
   const close = { command: "pane.close", args: { pane: "pChat" } } as const;
   const focusB = { command: "pane.focus", args: { pane: "pB" } } as const;
   const keep = { command: "terminal.keep", args: { terminal: "tA", place: "right" } } as const;
@@ -526,17 +651,34 @@ describe("what the toggle runs when a step never lands", () => {
 
 describe("the chat panes kept across a restart", () => {
   it("come back from their stored text as they were", () => {
-    const chats = new Map([["pChat", "tA"], ["box/pChat2", "box/t9"]]);
-    assert.deepEqual([...chatsFromText(chatsToText(chats))], [["pChat", "tA"], ["box/pChat2", "box/t9"]]);
+    const chats = new Map([
+      ["pChat", "tA"],
+      ["box/pChat2", "box/t9"],
+    ]);
+    assert.deepEqual(
+      [...chatsFromText(chatsToText(chats))],
+      [
+        ["pChat", "tA"],
+        ["box/pChat2", "box/t9"],
+      ],
+    );
   });
 
   it("are none when nothing is stored or the stored text is not a list of pane and terminal pairs", () => {
     const texts = [null, "", "not json", "{}", "[1, 2]", JSON.stringify([["pChat"]]), JSON.stringify([["pChat", 3]])];
-    assert.deepEqual(texts.map(text => [...chatsFromText(text)]), texts.map(() => []));
+    assert.deepEqual(
+      texts.map((text) => [...chatsFromText(text)]),
+      texts.map(() => []),
+    );
   });
 
   it("keep the well-formed pairs of a stored list that also holds others", () => {
-    assert.deepEqual([...chatsFromText(JSON.stringify([["pChat", "tA"], ["broken"], ["pOther", "tB"]]))], [["pChat", "tA"], ["pOther", "tB"]]);
+    assert.deepEqual(
+      [...chatsFromText(JSON.stringify([["pChat", "tA"], ["broken"], ["pOther", "tB"]]))],
+      [
+        ["pChat", "tA"],
+        ["pOther", "tB"],
+      ],
+    );
   });
 });
-

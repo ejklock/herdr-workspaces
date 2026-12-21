@@ -1,7 +1,9 @@
 /** The shared key holding the height in pixels of the lower panel under the divider. */
 export const SPLIT_KEY = "editor-changes.split";
 
-const DEFAULT_SIZE = 260, MIN_LOWER = 100, MIN_UPPER = 160;
+const DEFAULT_SIZE = 260,
+  MIN_LOWER = 100,
+  MIN_UPPER = 160;
 
 /**
  * The lower panel's height: the stored value clamped between 100 px and the view height minus 160 px.

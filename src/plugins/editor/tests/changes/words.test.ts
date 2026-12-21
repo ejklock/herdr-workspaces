@@ -99,8 +99,12 @@ describe("wordSpans skipped highlights", () => {
   });
 
   it("highlights a pair of 400 distinct-word tokens per side", () => {
-    const words = (pick: (i: number) => string): string => `${Array.from({ length: 200 }, (_, i) => pick(i)).join(" ")} `;
-    const r = spansOf(words((i) => `w${i}`), words((i) => (i % 7 === 0 ? `x${i}` : `w${i}`)));
+    const words = (pick: (i: number) => string): string =>
+      `${Array.from({ length: 200 }, (_, i) => pick(i)).join(" ")} `;
+    const r = spansOf(
+      words((i) => `w${i}`),
+      words((i) => (i % 7 === 0 ? `x${i}` : `w${i}`)),
+    );
     assert.equal(changed(r.left).length, 29);
     assert.equal(changed(r.right).length, 29);
   });
@@ -112,7 +116,10 @@ describe("wordSpans skipped highlights", () => {
   it("marks two changed words and the whitespace between them as one span", () => {
     const r = spansOf("a x b", "a y z b");
     assert.deepEqual(changed(r.left), ["x"]);
-    assert.deepEqual(r.right.map((s) => s.text), ["a ", "y z ", "b"]);
+    assert.deepEqual(
+      r.right.map((s) => s.text),
+      ["a ", "y z ", "b"],
+    );
     assert.deepEqual(changed(r.right), ["y z "]);
   });
 });
@@ -163,38 +170,71 @@ describe("wrap pieces", () => {
     const text = "a" + "\u{1F600}".repeat(30);
     const pieces = wrapPieces([{ text, changed: false }]);
     const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
-    assert.equal(pieces.map(p => p.text).join(""), text);
+    assert.equal(pieces.map((p) => p.text).join(""), text);
     for (const piece of pieces) {
       assert.ok(!lone.test(piece.text), JSON.stringify(piece.text));
       assert.ok(Array.from(piece.text).length <= 40);
     }
-    assert.deepEqual(pieces.map(p => Array.from(p.text).length), [31]);
+    assert.deepEqual(
+      pieces.map((p) => Array.from(p.text).length),
+      [31],
+    );
   });
 
   const pieces = (spans: Span[]): [string, boolean][] => wrapPieces(spans).map((s) => [s.text, s.changed]);
 
   it("wrap pieces break an unchanged span after each whitespace run", () => {
-    assert.deepEqual(pieces([{ text: "foo bar baz", changed: false }]), [["foo ", false], ["bar ", false], ["baz", false]]);
+    assert.deepEqual(pieces([{ text: "foo bar baz", changed: false }]), [
+      ["foo ", false],
+      ["bar ", false],
+      ["baz", false],
+    ]);
   });
   it("wrap pieces keep the changed flag of the span they come from", () => {
-    assert.deepEqual(pieces([{ text: "a ", changed: false }, { text: "bb cc", changed: true }]), [["a ", false], ["bb ", true], ["cc", true]]);
+    assert.deepEqual(
+      pieces([
+        { text: "a ", changed: false },
+        { text: "bb cc", changed: true },
+      ]),
+      [
+        ["a ", false],
+        ["bb ", true],
+        ["cc", true],
+      ],
+    );
   });
   it("wrap pieces split leading indentation from the first word", () => {
-    assert.deepEqual(pieces([{ text: "    const x", changed: false }]), [["    ", false], ["const ", false], ["x", false]]);
+    assert.deepEqual(pieces([{ text: "    const x", changed: false }]), [
+      ["    ", false],
+      ["const ", false],
+      ["x", false],
+    ]);
   });
   it("wrap pieces cut a 100-character token into chunks of 40, 40 and 20", () => {
-    assert.deepEqual(pieces([{ text: "x".repeat(100), changed: false }]).map(([t]) => t.length), [40, 40, 20]);
+    assert.deepEqual(
+      pieces([{ text: "x".repeat(100), changed: false }]).map(([t]) => t.length),
+      [40, 40, 20],
+    );
   });
   it("wrap pieces carry color and changed flag to every chunk and join back to the line", () => {
     const spans = [{ text: `ab ${"y".repeat(90)}`, changed: true, color: "string" as const }];
     const result = wrapPieces(spans);
-    assert.deepEqual(result.map((s) => s.text.length), [3, 40, 40, 10]);
+    assert.deepEqual(
+      result.map((s) => s.text.length),
+      [3, 40, 40, 10],
+    );
     assert.ok(result.every((s) => s.changed && s.color === "string"));
     assert.equal(result.map((s) => s.text).join(""), spans[0]?.text);
   });
   it("wrap pieces keep a 40-character piece whole and still break after whitespace", () => {
-    assert.deepEqual(pieces([{ text: "z".repeat(40), changed: false }]).map(([t]) => t.length), [40]);
-    assert.deepEqual(pieces([{ text: "ab cd", changed: false }]).map(([t]) => t), ["ab ", "cd"]);
+    assert.deepEqual(
+      pieces([{ text: "z".repeat(40), changed: false }]).map(([t]) => t.length),
+      [40],
+    );
+    assert.deepEqual(
+      pieces([{ text: "ab cd", changed: false }]).map(([t]) => t),
+      ["ab ", "cd"],
+    );
   });
   it("wrap pieces leave a span with no whitespace whole", () => {
     assert.deepEqual(pieces([{ text: "word", changed: true }]), [["word", true]]);
@@ -204,22 +244,38 @@ describe("wrap pieces", () => {
     assert.deepEqual(pieces([{ text: "", changed: true }]), []);
   });
   it("wrap pieces keep tabs and double spaces inside the piece they end", () => {
-    assert.deepEqual(pieces([{ text: "a\t\tb", changed: false }]), [["a\t\t", false], ["b", false]]);
-    assert.deepEqual(pieces([{ text: "a  b", changed: false }]), [["a  ", false], ["b", false]]);
+    assert.deepEqual(pieces([{ text: "a\t\tb", changed: false }]), [
+      ["a\t\t", false],
+      ["b", false],
+    ]);
+    assert.deepEqual(pieces([{ text: "a  b", changed: false }]), [
+      ["a  ", false],
+      ["b", false],
+    ]);
   });
   it("wrap pieces join back to the original line", () => {
-    const spans = [{ text: "  x = ", changed: false }, { text: "foo(a,  b)\t", changed: true }, { text: "end", changed: false }];
+    const spans = [
+      { text: "  x = ", changed: false },
+      { text: "foo(a,  b)\t", changed: true },
+      { text: "end", changed: false },
+    ];
     assert.equal(joined(wrapPieces(spans)), joined(spans));
   });
 });
 
 describe("mergeSpans", () => {
   const syntax: SyntaxSpan[] = [
-    { text: "const ", color: "keyword" }, { text: "x", color: "variable" }, { text: " = ", color: "operator" }, { text: "1", color: "number" },
+    { text: "const ", color: "keyword" },
+    { text: "x", color: "variable" },
+    { text: " = ", color: "operator" },
+    { text: "1", color: "number" },
   ];
 
   it("merges syntax and word spans into segments cut at every boundary of either", () => {
-    const words: Span[] = [{ text: "const x = ", changed: false }, { text: "1", changed: true }];
+    const words: Span[] = [
+      { text: "const x = ", changed: false },
+      { text: "1", changed: true },
+    ];
     assert.deepEqual(mergeSpans(syntax, words), [
       { text: "const ", color: "keyword", changed: false },
       { text: "x", color: "variable", changed: false },
@@ -229,7 +285,10 @@ describe("mergeSpans", () => {
   });
 
   it("merges a word boundary inside a syntax span into two segments that keep the color", () => {
-    const words: Span[] = [{ text: "con", changed: false }, { text: "st x = 1", changed: true }];
+    const words: Span[] = [
+      { text: "con", changed: false },
+      { text: "st x = 1", changed: true },
+    ];
     const segments = mergeSpans(syntax, words);
     assert.deepEqual(segments.slice(0, 2), [
       { text: "con", color: "keyword", changed: false },
@@ -240,23 +299,43 @@ describe("mergeSpans", () => {
 
   it("merges with no word spans into unchanged segments", () => {
     const segments = mergeSpans(syntax, undefined);
-    assert.deepEqual(segments.map((s) => s.text), ["const ", "x", " = ", "1"]);
+    assert.deepEqual(
+      segments.map((s) => s.text),
+      ["const ", "x", " = ", "1"],
+    );
     assert.ok(segments.every((s) => !s.changed));
   });
 
   it("merges an empty line into no changed segment and no text", () => {
-    assert.equal(mergeSpans([], []).map((s) => s.text).join(""), "");
+    assert.equal(
+      mergeSpans([], [])
+        .map((s) => s.text)
+        .join(""),
+      "",
+    );
     assert.ok(mergeSpans([], undefined).every((s) => !s.changed));
   });
 
   it("merges to segments whose texts join to the line", () => {
-    const words: Span[] = [{ text: "c", changed: true }, { text: "onst x", changed: false }, { text: " = 1", changed: true }];
-    assert.equal(mergeSpans(syntax, words).map((s) => s.text).join(""), "const x = 1");
+    const words: Span[] = [
+      { text: "c", changed: true },
+      { text: "onst x", changed: false },
+      { text: " = 1", changed: true },
+    ];
+    assert.equal(
+      mergeSpans(syntax, words)
+        .map((s) => s.text)
+        .join(""),
+      "const x = 1",
+    );
   });
 
   it("merges word spans that do not join to the line by falling back to the syntax spans", () => {
     const segments = mergeSpans(syntax, [{ text: "other", changed: true }]);
-    assert.deepEqual(segments.map((s) => s.text), ["const ", "x", " = ", "1"]);
+    assert.deepEqual(
+      segments.map((s) => s.text),
+      ["const ", "x", " = ", "1"],
+    );
     assert.ok(segments.every((s) => !s.changed));
   });
 
@@ -303,7 +382,11 @@ describe("word span cache", () => {
     assert.ok(kept);
     assert.equal(wordSpans(overCap, "b"), undefined);
     for (let i = 512; i < 1023; i++) wordSpans(...filler(i));
-    assert.notEqual(wordSpans(...normal), kept, "the pair read before the over-cap pair's second read is now the oldest");
+    assert.notEqual(
+      wordSpans(...normal),
+      kept,
+      "the pair read before the over-cap pair's second read is now the oldest",
+    );
   });
 
   /** A pair of `size` characters in all whose sides share the word q, each side otherwise one long token. */

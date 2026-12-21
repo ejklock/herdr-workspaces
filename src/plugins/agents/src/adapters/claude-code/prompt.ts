@@ -18,7 +18,7 @@ const UNKNOWN: PromptReading = { kind: "unknown" };
  * breaks, with no space or line break at its end.
  */
 function draftOf(box: readonly string[], mark: string, firstLine: string): string {
-  const rest = box.slice(1).map(line => (line.startsWith(INDENT) ? line.slice(INDENT.length) : line));
+  const rest = box.slice(1).map((line) => (line.startsWith(INDENT) ? line.slice(INDENT.length) : line));
   const first = mark === "!" ? `!${firstLine === "" ? "" : ` ${firstLine}`}` : firstLine;
   return [first, ...rest].join("\n").trimEnd();
 }
@@ -47,6 +47,12 @@ export function readClaudeCodePrompt(screen: string): PromptReading {
   const text = draftOf(box, mark, (marked[2] ?? "").trimEnd());
   const exact = box.join("\n");
   if (text.trim() === "") return { kind: "empty", box: exact };
-  const textBelow = box.slice(1).some(line => line.trim() !== "");
-  return { kind: "draft", text, appendable: mark !== "!" && !text.startsWith("/"), mayBeSuggestion: !textBelow, box: exact };
+  const textBelow = box.slice(1).some((line) => line.trim() !== "");
+  return {
+    kind: "draft",
+    text,
+    appendable: mark !== "!" && !text.startsWith("/"),
+    mayBeSuggestion: !textBelow,
+    box: exact,
+  };
 }

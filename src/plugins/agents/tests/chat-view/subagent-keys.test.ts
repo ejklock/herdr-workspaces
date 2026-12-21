@@ -1,6 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { listKeysLive, MAIN_ENTRY, pressKeyedList, pressListKey, runningLabel } from "../../src/chat-view/subagent-keys.ts";
+import {
+  listKeysLive,
+  MAIN_ENTRY,
+  pressKeyedList,
+  pressListKey,
+  runningLabel,
+} from "../../src/chat-view/subagent-keys.ts";
 
 // The list under the card from the keyboard, and the card's count of running sub-agents. The list holds `main` at
 // index 0 and the sub-agents after it; nothing is highlighted until ↑ is pressed in an empty field.

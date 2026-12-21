@@ -4,7 +4,17 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { props, theme, closeOverlay, shared, spaces, appHome, readTextFile, writeTextFile, exec } from "herdr";
-import { ensureStoreDir, storeHome, storePaths, updateStore, createGroup, renameGroup, moveToGroup, newGroupId, activeWorkspace } from "./lib.js";
+import {
+  ensureStoreDir,
+  storeHome,
+  storePaths,
+  updateStore,
+  createGroup,
+  renameGroup,
+  moveToGroup,
+  newGroupId,
+  activeWorkspace,
+} from "./lib.js";
 
 const files = { read: readTextFile, write: writeTextFile };
 
@@ -18,7 +28,11 @@ export default class GroupDialog extends View {
     this.saving = false;
     this.input = InputState.new({ value: this.text });
     if (this.text) this.input.set_selected_range({ start: 0, end: this.text.length });
-    this.input.on("change", (_e, cx) => { this.text = this.input.value(); this.error = undefined; cx.notify(); });
+    this.input.on("change", (_e, cx) => {
+      this.text = this.input.value();
+      this.error = undefined;
+      cx.notify();
+    });
     this.input.on("submit", (_e, cx) => this.save(cx));
     this.input.focus();
     cx.timer.after(600, () => this.input.focus());
@@ -48,7 +62,9 @@ export default class GroupDialog extends View {
       try {
         const { dir, file } = storePaths(storeHome(shared("workspaces.home"), appHome()));
         const made = await ensureStoreDir(exec, dir);
-        result = made.error ? { error: `Could not save: ${made.error}` } : await updateStore(files, file, this.change());
+        result = made.error
+          ? { error: `Could not save: ${made.error}` }
+          : await updateStore(files, file, this.change());
       } catch (e) {
         result = { error: `Could not save: ${e.message ?? e}` };
       }
@@ -63,7 +79,10 @@ export default class GroupDialog extends View {
   }
 
   key(e, cx) {
-    if (e.key === "escape") { this.cancel(); cx.stop_propagation(); }
+    if (e.key === "escape") {
+      this.cancel();
+      cx.stop_propagation();
+    }
   }
 
   // Herdr cancels an overlay's unfinished tasks once it closes, so a save in flight keeps it open.
@@ -73,20 +92,73 @@ export default class GroupDialog extends View {
 
   render() {
     const t = theme();
-    const button = (id, text, primary, action) => h_flex().id(id).h(32).px(14).items_center().rounded(8)
-      .border_1().border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised)
-      .text_color(primary ? t.solid_foreground : t.foreground).text_size(12.5).font_medium().cursor_pointer()
-      .hover((s) => s.opacity(0.88)).on_click(action).child(text);
-    return v_flex().id("group-dialog").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
-      .w_full().min_h(0).p(18).bg(t.popover).text_color(t.foreground)
-      .child(h_flex().items_center().child(div().flex_1().text_size(15).font_semibold().child(this.group === undefined ? "New group" : "Rename group"))
-        .child(div().text_size(11).text_color(t.dim).child("Esc")))
+    const button = (id, text, primary, action) =>
+      h_flex()
+        .id(id)
+        .h(32)
+        .px(14)
+        .items_center()
+        .rounded(8)
+        .border_1()
+        .border_color(primary ? t.solid : t.input)
+        .bg(primary ? t.solid : t.raised)
+        .text_color(primary ? t.solid_foreground : t.foreground)
+        .text_size(12.5)
+        .font_medium()
+        .cursor_pointer()
+        .hover((s) => s.opacity(0.88))
+        .on_click(action)
+        .child(text);
+    return v_flex()
+      .id("group-dialog")
+      .track_focus(this.handle)
+      .on_key_down((e, cx) => this.key(e, cx))
+      .w_full()
+      .min_h(0)
+      .p(18)
+      .bg(t.popover)
+      .text_color(t.foreground)
+      .child(
+        h_flex()
+          .items_center()
+          .child(
+            div()
+              .flex_1()
+              .text_size(15)
+              .font_semibold()
+              .child(this.group === undefined ? "New group" : "Rename group"),
+          )
+          .child(div().text_size(11).text_color(t.dim).child("Esc")),
+      )
       .child(div().pt(14).pb(7).text_size(11.5).text_color(t.dim).child("Name"))
-      .child(Input.new(this.input).h(36).px(10).rounded(9).border_1().border_color(t.accent).bg(t.background).text_size(12.8).text_color(t.foreground))
-      .child(div().id("gd-error").h(18).pt(5).text_size(11.5).text_color(t.ansi1).child(this.error ?? ""))
+      .child(
+        Input.new(this.input)
+          .h(36)
+          .px(10)
+          .rounded(9)
+          .border_1()
+          .border_color(t.accent)
+          .bg(t.background)
+          .text_size(12.8)
+          .text_color(t.foreground),
+      )
+      .child(
+        div()
+          .id("gd-error")
+          .h(18)
+          .pt(5)
+          .text_size(11.5)
+          .text_color(t.ansi1)
+          .child(this.error ?? ""),
+      )
       .child(div().flex_1())
-      .child(h_flex().pt(12).gap(8).justify_end()
-        .child(button("gd-cancel", "Cancel", false, () => this.cancel()))
-        .child(button("gd-save", this.group === undefined ? "Create" : "Save", true, (_e, cx) => this.save(cx))));
+      .child(
+        h_flex()
+          .pt(12)
+          .gap(8)
+          .justify_end()
+          .child(button("gd-cancel", "Cancel", false, () => this.cancel()))
+          .child(button("gd-save", this.group === undefined ? "Create" : "Save", true, (_e, cx) => this.save(cx))),
+      );
   }
 }

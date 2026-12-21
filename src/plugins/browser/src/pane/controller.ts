@@ -182,7 +182,14 @@ export class BrowserController {
       await page.setViewport(w, h);
       if (this.closed) return;
     }
-    this.setState({ phase: "ready", url: this.url, frame: undefined, previousFrame: undefined, deviceWidth: w, deviceHeight: h });
+    this.setState({
+      phase: "ready",
+      url: this.url,
+      frame: undefined,
+      previousFrame: undefined,
+      deviceWidth: w,
+      deviceHeight: h,
+    });
     await this.applyVisibility(page);
     if (this.closed) return;
     const initial = this.pendingUrl;
@@ -300,9 +307,11 @@ export class BrowserController {
   private async applyVisibility(page: Page): Promise<void> {
     if (this.visible && !this.screencasting) {
       this.screencasting = true;
-      await page.startScreencast({ quality: SCREENCAST_QUALITY, maxWidth: this.width, maxHeight: this.height }).catch(() => {
-        this.screencasting = false;
-      });
+      await page
+        .startScreencast({ quality: SCREENCAST_QUALITY, maxWidth: this.width, maxHeight: this.height })
+        .catch(() => {
+          this.screencasting = false;
+        });
     } else if (!this.visible && this.screencasting) {
       this.screencasting = false;
       await page.stopScreencast().catch(() => undefined);

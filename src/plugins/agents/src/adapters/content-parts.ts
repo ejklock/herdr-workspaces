@@ -34,7 +34,8 @@ export function elidedOf(value: unknown): ElidedPart | undefined {
 export function imageReferenceOf(value: unknown): ImageReference | undefined {
   if (!isFields(value) || !isFields(value.image)) return undefined;
   const { line, start, end, bytes, media_type: mediaType } = value.image;
-  if (!isWhole(line) || !isWhole(start) || !isWhole(end) || !isWhole(bytes) || end <= start || !isName(mediaType)) return undefined;
+  if (!isWhole(line) || !isWhole(start) || !isWhole(end) || !isWhole(bytes) || end <= start || !isName(mediaType))
+    return undefined;
   return { kind: "image", line, start, end, mediaType, bytes };
 }
 
@@ -59,7 +60,8 @@ export function addText(parts: TextPart[], text: string): void {
  * @param {TextPart} part - The part to add.
  * @returns {void}
  */
-export const addPart = (parts: TextPart[], part: TextPart): void => (part.kind === "text" ? addText(parts, part.text) : void parts.push(part));
+export const addPart = (parts: TextPart[], part: TextPart): void =>
+  part.kind === "text" ? addText(parts, part.text) : void parts.push(part);
 
 /**
  * Appends what a content value says: text, as a string or a part the helper left out.
@@ -104,9 +106,12 @@ export function addBlock(into: Content, block: unknown, imageOf: (block: unknown
  */
 export function reviveInput(value: unknown, depth = 0): unknown {
   if (depth > MAX_INPUT_DEPTH) return value;
-  if (Array.isArray(value)) return value.map(item => reviveInput(item, depth + 1));
+  if (Array.isArray(value)) return value.map((item) => reviveInput(item, depth + 1));
   if (!isFields(value)) return value;
-  return elidedOf(value) ?? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, reviveInput(item, depth + 1)]));
+  return (
+    elidedOf(value) ??
+    Object.fromEntries(Object.entries(value).map(([key, item]) => [key, reviveInput(item, depth + 1)]))
+  );
 }
 
 /**
@@ -129,7 +134,12 @@ export function textItem(id: string, block: Fields): AgentTextItem[] {
  * @returns {boolean} True when the value is an elided part.
  */
 const isElided = (value: unknown): value is ElidedPart =>
-  isFields(value) && value.kind === "elided" && isWhole(value.line) && isWhole(value.start) && isWhole(value.end) && isWhole(value.bytes);
+  isFields(value) &&
+  value.kind === "elided" &&
+  isWhole(value.line) &&
+  isWhole(value.start) &&
+  isWhole(value.end) &&
+  isWhole(value.bytes);
 
 /**
  * A string of a call's input or record, or the part the helper left out in its place.
@@ -161,7 +171,8 @@ export function linesOf(text: string): string[] {
  * @param {TextPart} part - The part to split.
  * @returns {TextPart[]} The lines of the part.
  */
-export const partLines = (part: TextPart): TextPart[] => (part.kind === "text" ? linesOf(part.text).map(text => ({ kind: "text", text })) : [part]);
+export const partLines = (part: TextPart): TextPart[] =>
+  part.kind === "text" ? linesOf(part.text).map((text) => ({ kind: "text", text })) : [part];
 
 /**
  * The lines of a part as the lines of a diff that all have one operation.
@@ -170,4 +181,4 @@ export const partLines = (part: TextPart): TextPart[] => (part.kind === "text" ?
  * @param {TextPart} part - The part to split.
  * @returns {DiffLine[]} One diff line per line of the part.
  */
-export const diffLines = (op: DiffOp, part: TextPart): DiffLine[] => partLines(part).map(text => ({ op, text }));
+export const diffLines = (op: DiffOp, part: TextPart): DiffLine[] => partLines(part).map((text) => ({ op, text }));

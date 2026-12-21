@@ -10,7 +10,9 @@ type Choice = { kind?: unknown; label?: unknown; default: unknown; choices: { va
 
 /** The "Chat width" option the Workspaces layout declares for Settings > Look. */
 function declared(): Choice {
-  const layout = JSON.parse(readFileSync(new URL("../../../../../layouts/Workspaces.json", import.meta.url), "utf8")) as { options?: Record<string, Choice> };
+  const layout = JSON.parse(
+    readFileSync(new URL("../../../../../layouts/Workspaces.json", import.meta.url), "utf8"),
+  ) as { options?: Record<string, Choice> };
   const option = layout.options?.["chat_width"];
   assert.ok(option !== undefined, "the layout declares chat_width");
   assert.equal(option.kind, "choice");
@@ -27,7 +29,8 @@ describe("the chat's width", () => {
   });
 
   it("is medium for a value it does not know, a capitalized one, a number or a switch's boolean (Proves: misuse falls back)", () => {
-    for (const value of ["Full", "wide", "", 900, true, false]) assert.equal(chatWidth({ chat_width: value }), "medium", String(value));
+    for (const value of ["Full", "wide", "", 900, true, false])
+      assert.equal(chatWidth({ chat_width: value }), "medium", String(value));
   });
 
   it("is medium when another option holds a width's name (Proves: only its own key counts)", () => {
@@ -37,8 +40,18 @@ describe("the chat's width", () => {
   it("reaches the three widths from the choices the layout declares, the default drawing medium (Proves: the layout and the chat agree on key and values)", () => {
     const option = declared();
     assert.equal(option.label, "Chat width");
-    assert.deepEqual(option.choices.map(choice => [choice.value, choice.label]), [["small", "Small"], ["medium", "Medium"], ["full", "Full"]]);
-    assert.deepEqual(option.choices.map(choice => chatWidth({ chat_width: choice.value })), ["small", "medium", "full"]);
+    assert.deepEqual(
+      option.choices.map((choice) => [choice.value, choice.label]),
+      [
+        ["small", "Small"],
+        ["medium", "Medium"],
+        ["full", "Full"],
+      ],
+    );
+    assert.deepEqual(
+      option.choices.map((choice) => chatWidth({ chat_width: choice.value })),
+      ["small", "medium", "full"],
+    );
     assert.equal(chatWidth({ chat_width: option.default }), "medium");
   });
 });

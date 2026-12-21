@@ -23,15 +23,31 @@ import { DEFAULT_SEARCH_OPTIONS } from "../../src/search/rg-args.ts";
 import type { SearchOutcome } from "../../src/search/run.ts";
 import type { LineMatch, Range } from "../../src/search/rg-parser.ts";
 
-const blank: SearchInputs = { pattern: "hello", matchCase: false, wholeWord: false, regex: false, include: "", exclude: "" };
+const blank: SearchInputs = {
+  pattern: "hello",
+  matchCase: false,
+  wholeWord: false,
+  regex: false,
+  include: "",
+  exclude: "",
+};
 
-const range = (line: number, startColumn: number, endLine = line, endColumn = startColumn + 5): Range => ({ startLine: line, startColumn, endLine, endColumn });
+const range = (line: number, startColumn: number, endLine = line, endColumn = startColumn + 5): Range => ({
+  startLine: line,
+  startColumn,
+  endLine,
+  endColumn,
+});
 const hit = (path: string, line: number, text: string, from = 0, to = 5): LineMatch => ({
   path,
   ranges: [{ source: range(line, from, line, to), preview: range(0, from, 0, to), text: text.slice(from, to) }],
   previewText: text,
 });
-const results = (files: { path: string; matches: LineMatch[] }[], truncated = false): SearchOutcome => ({ kind: "results", files, truncated });
+const results = (files: { path: string; matches: LineMatch[] }[], truncated = false): SearchOutcome => ({
+  kind: "results",
+  files,
+  truncated,
+});
 
 describe("the query a panel hands to the search", () => {
   it("carries the pattern and the three toggles", () => {
@@ -40,7 +56,12 @@ describe("the query a panel hands to the search", () => {
   });
 
   it("leaves every toggle off by default", () => {
-    assert.deepEqual(requestOf(blank)?.query, { pattern: "hello", isCaseSensitive: false, isWordMatch: false, isRegExp: false });
+    assert.deepEqual(requestOf(blank)?.query, {
+      pattern: "hello",
+      isCaseSensitive: false,
+      isWordMatch: false,
+      isRegExp: false,
+    });
   });
 
   it("splits the include and exclude globs on commas, trims them and drops empty entries", () => {
@@ -129,45 +150,73 @@ describe("which reply of a search is kept", () => {
 
 describe("the rows of a search outcome", () => {
   const outcome = results([
-    { path: "/w/src/a.ts", matches: [hit("/w/src/a.ts", 2, "const hello = 1", 6, 11), hit("/w/src/a.ts", 9, "hello hello", 0, 5)] },
+    {
+      path: "/w/src/a.ts",
+      matches: [hit("/w/src/a.ts", 2, "const hello = 1", 6, 11), hit("/w/src/a.ts", 9, "hello hello", 0, 5)],
+    },
     { path: "/w/b.md", matches: [hit("/w/b.md", 0, "# hello")] },
   ]);
 
   it("gives one file row, then its match rows, per file", () => {
     const rows = rowsOf(outcome, "/w", new Set());
-    assert.deepEqual(rows.map(r => r.kind), ["file", "match", "match", "file", "match"]);
+    assert.deepEqual(
+      rows.map((r) => r.kind),
+      ["file", "match", "match", "file", "match"],
+    );
     assert.deepEqual(rows[0], { kind: "file", key: rows[0]?.key, path: "src/a.ts", count: 2, collapsed: false });
     assert.deepEqual(rows[3], { kind: "file", key: rows[3]?.key, path: "b.md", count: 1, collapsed: false });
   });
 
   it("numbers a match's line from 1 and carries its preview and highlight", () => {
     const rows = rowsOf(outcome, "/w", new Set());
-    assert.deepEqual(rows[1], { kind: "match", key: rows[1]?.key, line: 3, text: "const hello = 1", marks: [{ start: 6, end: 11 }] });
+    assert.deepEqual(rows[1], {
+      kind: "match",
+      key: rows[1]?.key,
+      line: 3,
+      text: "const hello = 1",
+      marks: [{ start: 6, end: 11 }],
+    });
     assert.equal(rows[4]?.kind === "match" && rows[4].line, 1);
   });
 
   it("counts every submatch of a file in its row", () => {
-    const twice: LineMatch = { path: "/w/a", ranges: [{ source: range(0, 0), preview: range(0, 0), text: "hello" }, { source: range(0, 6), preview: range(0, 6), text: "hello" }], previewText: "hello hello" };
+    const twice: LineMatch = {
+      path: "/w/a",
+      ranges: [
+        { source: range(0, 0), preview: range(0, 0), text: "hello" },
+        { source: range(0, 6), preview: range(0, 6), text: "hello" },
+      ],
+      previewText: "hello hello",
+    };
     const rows = rowsOf(results([{ path: "/w/a", matches: [twice] }]), "/w", new Set());
     assert.equal(rows[0]?.kind === "file" && rows[0].count, 2);
-    assert.deepEqual(rows[1]?.kind === "match" && rows[1].marks, [{ start: 0, end: 5 }, { start: 6, end: 11 }]);
+    assert.deepEqual(rows[1]?.kind === "match" && rows[1].marks, [
+      { start: 0, end: 5 },
+      { start: 6, end: 11 },
+    ]);
   });
 
   it("hides a collapsed file's match rows and keeps its count", () => {
     const rows = rowsOf(outcome, "/w", new Set(["src/a.ts"]));
-    assert.deepEqual(rows.map(r => r.kind), ["file", "file", "match"]);
+    assert.deepEqual(
+      rows.map((r) => r.kind),
+      ["file", "file", "match"],
+    );
     assert.deepEqual(rows[0], { kind: "file", key: rows[0]?.key, path: "src/a.ts", count: 2, collapsed: true });
   });
 
   it("gives unique keys, the same ones again on a re-render", () => {
-    const keys = rowsOf(outcome, "/w", new Set()).map(r => r.key);
+    const keys = rowsOf(outcome, "/w", new Set()).map((r) => r.key);
     assert.equal(new Set(keys).size, keys.length);
-    assert.deepEqual(rowsOf(outcome, "/w", new Set()).map(r => r.key), keys);
+    assert.deepEqual(
+      rowsOf(outcome, "/w", new Set()).map((r) => r.key),
+      keys,
+    );
   });
 
   it("keeps a match row's key when a file above it collapses", () => {
-    const open = rowsOf(outcome, "/w", new Set()).find(r => r.kind === "match" && r.line === 1)?.key;
-    const folded = rowsOf(outcome, "/w", new Set(["src/a.ts"])).find(r => r.kind === "match" && r.line === 1)?.key;
+    const open = rowsOf(outcome, "/w", new Set()).find((r) => r.kind === "match" && r.line === 1)?.key;
+    const folded = rowsOf(outcome, "/w", new Set(["src/a.ts"])).find((r) => r.kind === "match" && r.line === 1)?.key;
     assert.equal(folded, open);
   });
 
@@ -178,7 +227,11 @@ describe("the rows of a search outcome", () => {
   });
 
   it("shows the first line of a multiline match with the highlight cut to it", () => {
-    const spanning: LineMatch = { path: "/w/a", ranges: [{ source: range(3, 4, 5, 2), preview: range(0, 4, 2, 2), text: "x\n  y\n}" }], previewText: "let x = {\n  y\n}" };
+    const spanning: LineMatch = {
+      path: "/w/a",
+      ranges: [{ source: range(3, 4, 5, 2), preview: range(0, 4, 2, 2), text: "x\n  y\n}" }],
+      previewText: "let x = {\n  y\n}",
+    };
     const row = rowsOf(results([{ path: "/w/a", matches: [spanning] }]), "/w", new Set())[1];
     assert.deepEqual(row, { kind: "match", key: row?.key, line: 4, text: "let x = {", marks: [{ start: 4, end: 9 }] });
   });
@@ -186,7 +239,10 @@ describe("the rows of a search outcome", () => {
   it("leaves out the highlight of a range that starts on a later line of a multiline preview", () => {
     const spanning: LineMatch = {
       path: "/w/a",
-      ranges: [{ source: range(3, 4, 5, 2), preview: range(0, 4, 2, 2), text: "x\n  y\n}" }, { source: range(6, 1, 6, 4), preview: range(1, 1, 1, 4), text: "bar" }],
+      ranges: [
+        { source: range(3, 4, 5, 2), preview: range(0, 4, 2, 2), text: "x\n  y\n}" },
+        { source: range(6, 1, 6, 4), preview: range(1, 1, 1, 4), text: "bar" },
+      ],
       previewText: "let x = {\n  y\n}",
     };
     const row = rowsOf(results([{ path: "/w/a", matches: [spanning] }]), "/w", new Set())[1];
@@ -203,17 +259,27 @@ describe("the rows of a search outcome", () => {
 });
 
 describe("what a click on a row does", () => {
-  const multiline: LineMatch = { path: "/w/src/a.ts", ranges: [{ source: range(3, 4, 5, 2), preview: range(0, 4, 2, 2), text: "x\ny\nz" }], previewText: "x\ny\nz" };
+  const multiline: LineMatch = {
+    path: "/w/src/a.ts",
+    ranges: [{ source: range(3, 4, 5, 2), preview: range(0, 4, 2, 2), text: "x\ny\nz" }],
+    previewText: "x\ny\nz",
+  };
   const outcome = results([{ path: "/w/src/a.ts", matches: [hit("/w/src/a.ts", 2, "const hello", 6, 11), multiline] }]);
   const rows = rowsOf(outcome, "/w", new Set());
   const place = { root: "/w", on: "box" };
 
   it("opens a match at its first range, with the folder, the folder-relative path and the machine", () => {
-    assert.deepEqual(clickOf(outcome, rows[1]!.key, place), { kind: "show", target: { kind: "at", root: "/w", path: "src/a.ts", on: "box", line: 2, column: 6, endLine: 2, endColumn: 11 } });
+    assert.deepEqual(clickOf(outcome, rows[1]!.key, place), {
+      kind: "show",
+      target: { kind: "at", root: "/w", path: "src/a.ts", on: "box", line: 2, column: 6, endLine: 2, endColumn: 11 },
+    });
   });
 
   it("keeps the end line of a match that spans lines", () => {
-    assert.deepEqual(clickOf(outcome, rows[2]!.key, place), { kind: "show", target: { kind: "at", root: "/w", path: "src/a.ts", on: "box", line: 3, column: 4, endLine: 5, endColumn: 2 } });
+    assert.deepEqual(clickOf(outcome, rows[2]!.key, place), {
+      kind: "show",
+      target: { kind: "at", root: "/w", path: "src/a.ts", on: "box", line: 3, column: 4, endLine: 5, endColumn: 2 },
+    });
   });
 
   it("toggles a file row and opens nothing", () => {
@@ -221,7 +287,7 @@ describe("what a click on a row does", () => {
   });
 
   it("gives nothing for a key no row has", () => {
-    assert.equal(clickOf(outcome,"nope", place), undefined);
+    assert.equal(clickOf(outcome, "nope", place), undefined);
   });
 
   it("targets this machine when the space has none", () => {
@@ -236,27 +302,44 @@ describe("what a click on a row does", () => {
 });
 
 describe("hostile paths and previews", () => {
-  const odd = ["/w/my dir/it's \"q\" $(touch x).txt", "/w/文書/😀.md", "/w/-flag/-a.txt"];
+  const odd = ['/w/my dir/it\'s "q" $(touch x).txt', "/w/文書/😀.md", "/w/-flag/-a.txt"];
   const preview = "a 'b' \"c\" $(d) `e` 文書 😀";
-  const outcome = results(odd.map(path => ({ path, matches: [hit(path, 0, preview)] })));
+  const outcome = results(odd.map((path) => ({ path, matches: [hit(path, 0, preview)] })));
   const rows = rowsOf(outcome, "/w", new Set());
 
   it("renders each path relative to the folder and each preview as it came", () => {
-    assert.deepEqual(rows.filter(r => r.kind === "file").map(r => r.kind === "file" && r.path), ["my dir/it's \"q\" $(touch x).txt", "文書/😀.md", "-flag/-a.txt"]);
-    assert.ok(rows.filter(r => r.kind === "match").every(r => r.kind === "match" && r.text === preview));
+    assert.deepEqual(
+      rows.filter((r) => r.kind === "file").map((r) => r.kind === "file" && r.path),
+      ['my dir/it\'s "q" $(touch x).txt', "文書/😀.md", "-flag/-a.txt"],
+    );
+    assert.ok(rows.filter((r) => r.kind === "match").every((r) => r.kind === "match" && r.text === preview));
   });
 
   it("targets each file by the path the diff pane reads", () => {
-    const targets = rows.filter(r => r.kind === "match").map(r => clickOf(outcome, r.key, { root: "/w", on: null }));
-    assert.deepEqual(targets.map(t => t?.kind === "show" && t.target.path), ["my dir/it's \"q\" $(touch x).txt", "文書/😀.md", "-flag/-a.txt"]);
+    const targets = rows
+      .filter((r) => r.kind === "match")
+      .map((r) => clickOf(outcome, r.key, { root: "/w", on: null }));
+    assert.deepEqual(
+      targets.map((t) => t?.kind === "show" && t.target.path),
+      ['my dir/it\'s "q" $(touch x).txt', "文書/😀.md", "-flag/-a.txt"],
+    );
   });
 });
 
 describe("the pieces of a preview line", () => {
   it("cuts the text at the highlighted spans, in order", () => {
-    assert.deepEqual(segmentsOf("a hello b hello", [{ start: 2, end: 7 }, { start: 10, end: 15 }]), [
-      { text: "a ", hit: false }, { text: "hello", hit: true }, { text: " b ", hit: false }, { text: "hello", hit: true },
-    ]);
+    assert.deepEqual(
+      segmentsOf("a hello b hello", [
+        { start: 2, end: 7 },
+        { start: 10, end: 15 },
+      ]),
+      [
+        { text: "a ", hit: false },
+        { text: "hello", hit: true },
+        { text: " b ", hit: false },
+        { text: "hello", hit: true },
+      ],
+    );
   });
 
   it("gives the whole text as one piece when nothing is highlighted", () => {
@@ -265,15 +348,37 @@ describe("the pieces of a preview line", () => {
   });
 
   it("clamps a span that runs past the text and skips an empty one", () => {
-    assert.deepEqual(segmentsOf("abc", [{ start: 1, end: 99 }, { start: 2, end: 2 }]), [{ text: "a", hit: false }, { text: "bc", hit: true }]);
+    assert.deepEqual(
+      segmentsOf("abc", [
+        { start: 1, end: 99 },
+        { start: 2, end: 2 },
+      ]),
+      [
+        { text: "a", hit: false },
+        { text: "bc", hit: true },
+      ],
+    );
   });
 
   it("orders spans given out of order and does not repeat text where they overlap", () => {
-    assert.deepEqual(segmentsOf("abcdef", [{ start: 3, end: 6 }, { start: 0, end: 4 }]), [{ text: "abcd", hit: true }, { text: "ef", hit: true }]);
+    assert.deepEqual(
+      segmentsOf("abcdef", [
+        { start: 3, end: 6 },
+        { start: 0, end: 4 },
+      ]),
+      [
+        { text: "abcd", hit: true },
+        { text: "ef", hit: true },
+      ],
+    );
   });
 
   it("keeps a surrogate pair whole when a span covers it", () => {
-    assert.deepEqual(segmentsOf("a😀b", [{ start: 1, end: 3 }]), [{ text: "a", hit: false }, { text: "😀", hit: true }, { text: "b", hit: false }]);
+    assert.deepEqual(segmentsOf("a😀b", [{ start: 1, end: 3 }]), [
+      { text: "a", hit: false },
+      { text: "😀", hit: true },
+      { text: "b", hit: false },
+    ]);
   });
 });
 
@@ -286,7 +391,10 @@ describe("the summary line", () => {
     assert.equal(summaryOf(results([{ path: "/w/a", matches: [hit("/w/a", 0, "hello")] }])), "1 result in 1 file");
     const two = (path: string) => ({ path, matches: [hit(path, 0, "hello"), hit(path, 1, "hello")] });
     assert.equal(summaryOf(results([two("/w/a"), two("/w/b")])), "4 results in 2 files");
-    assert.equal(summaryOf(results([{ path: "/w/a", matches: [hit("/w/a", 0, "hello"), hit("/w/a", 1, "hello")] }])), "2 results in 1 file");
+    assert.equal(
+      summaryOf(results([{ path: "/w/a", matches: [hit("/w/a", 0, "hello"), hit("/w/a", 1, "hello")] }])),
+      "2 results in 1 file",
+    );
   });
 
   it("says when nothing matched", () => {
@@ -294,7 +402,10 @@ describe("the summary line", () => {
   });
 
   it("says the results are truncated beside the count", () => {
-    assert.equal(summaryOf(results([{ path: "/w/a", matches: [hit("/w/a", 0, "hello")] }], true)), "1 result in 1 file. Results are truncated");
+    assert.equal(
+      summaryOf(results([{ path: "/w/a", matches: [hit("/w/a", 0, "hello")] }], true)),
+      "1 result in 1 file. Results are truncated",
+    );
   });
 
   it("says ripgrep is not installed", () => {
@@ -302,19 +413,35 @@ describe("the summary line", () => {
   });
 
   it("shows rg's message for an error", () => {
-    assert.equal(summaryOf({ kind: "error", message: "Regex parse error: unclosed group" }), "Regex parse error: unclosed group");
+    assert.equal(
+      summaryOf({ kind: "error", message: "Regex parse error: unclosed group" }),
+      "Regex parse error: unclosed group",
+    );
   });
 
   it("says it is still searching, with the count so far, while rg runs", () => {
-    const running = (files: { path: string; matches: LineMatch[] }[]): SearchOutcome => ({ kind: "results", files, truncated: false, running: true });
+    const running = (files: { path: string; matches: LineMatch[] }[]): SearchOutcome => ({
+      kind: "results",
+      files,
+      truncated: false,
+      running: true,
+    });
     assert.equal(summaryOf(running([])), "Searching…");
-    assert.equal(summaryOf(running([{ path: "/w/a", matches: [hit("/w/a", 0, "hello")] }])), "Searching… 1 result in 1 file");
+    assert.equal(
+      summaryOf(running([{ path: "/w/a", matches: [hit("/w/a", 0, "hello")] }])),
+      "Searching… 1 result in 1 file",
+    );
     const two = (path: string) => ({ path, matches: [hit(path, 0, "hello"), hit(path, 1, "hello")] });
     assert.equal(summaryOf(running([two("/w/a"), two("/w/b")])), "Searching… 4 results in 2 files");
   });
 
   it("gives the plain count once the search is no longer running", () => {
-    const ended: SearchOutcome = { kind: "results", files: [{ path: "/w/a", matches: [hit("/w/a", 0, "hello")] }], truncated: false, running: false };
+    const ended: SearchOutcome = {
+      kind: "results",
+      files: [{ path: "/w/a", matches: [hit("/w/a", 0, "hello")] }],
+      truncated: false,
+      running: false,
+    };
     assert.equal(summaryOf(ended), "1 result in 1 file");
     assert.equal(summaryOf({ kind: "results", files: [], truncated: false, running: false }), "No results found");
   });
@@ -333,14 +460,16 @@ describe("the rows kept between renders", () => {
       files,
       outcome,
       addTo(path: string, matches: LineMatch[]): SearchOutcome {
-        const file = files.find(f => f.path === path) ?? (files.push({ path, matches: [] }), files[files.length - 1]!);
+        const file =
+          files.find((f) => f.path === path) ?? (files.push({ path, matches: [] }), files[files.length - 1]!);
         file.matches.push(...matches);
         return outcome();
       },
     };
   }
 
-  const created = (before: readonly PanelRow[], after: readonly PanelRow[]): number => after.filter(row => !before.includes(row)).length;
+  const created = (before: readonly PanelRow[], after: readonly PanelRow[]): number =>
+    after.filter((row) => !before.includes(row)).length;
 
   it("gives the same rows, not a rebuilt copy, for a render with nothing changed", () => {
     const search = growing();
@@ -368,7 +497,10 @@ describe("the rows kept between renders", () => {
     const folded = toggled(empty, "a.ts");
     const closed = cache.rows(outcome, "/w", folded);
     assert.notEqual(closed, open);
-    assert.deepEqual(closed.map(row => row.kind), ["file", "file", "match"]);
+    assert.deepEqual(
+      closed.map((row) => row.kind),
+      ["file", "file", "match"],
+    );
     assert.deepEqual(closed, rowsOf(outcome, "/w", folded));
     assert.equal(cache.rows(outcome, "/w", folded), closed);
     const reopened = cache.rows(outcome, "/w", toggled(folded, "a.ts"));
@@ -406,7 +538,10 @@ describe("the rows kept between renders", () => {
     const folded = toggled(empty, "a.ts");
     cache.rows(search.addTo("/w/a.ts", [a(1)]), "/w", folded);
     const rows = cache.rows(search.addTo("/w/a.ts", [a(2), a(3)]), "/w", folded);
-    assert.deepEqual(rows.map(row => row.kind), ["file"]);
+    assert.deepEqual(
+      rows.map((row) => row.kind),
+      ["file"],
+    );
     assert.equal(rows[0]?.kind === "file" && rows[0].count, 3);
   });
 
@@ -416,7 +551,10 @@ describe("the rows kept between renders", () => {
     cache.rows(first.addTo("/w/a.ts", [a(1), a(2)]), "/w", empty);
     const second = growing();
     const rows = cache.rows(second.addTo("/w/b.ts", [b(1)]), "/w", empty);
-    assert.deepEqual(rows.map(row => row.kind), ["file", "match"]);
+    assert.deepEqual(
+      rows.map((row) => row.kind),
+      ["file", "match"],
+    );
     assert.deepEqual(rows, rowsOf(second.outcome(), "/w", empty));
     assert.deepEqual(cache.rows({ kind: "error", message: "no" }, "/w", empty), []);
     assert.deepEqual(cache.rows(undefined, "/w", empty), []);
@@ -425,7 +563,12 @@ describe("the rows kept between renders", () => {
 
   it("resolves a key to its match without reading the results again, also for matches that came in later polls and for a folded file", () => {
     let reads = 0;
-    const files = new Proxy<{ path: string; matches: LineMatch[] }[]>([], { get: (target, key, receiver) => { reads += 1; return Reflect.get(target, key, receiver); } });
+    const files = new Proxy<{ path: string; matches: LineMatch[] }[]>([], {
+      get: (target, key, receiver) => {
+        reads += 1;
+        return Reflect.get(target, key, receiver);
+      },
+    });
     const outcome = (): SearchOutcome => ({ kind: "results", files, truncated: false, running: true });
     const cache = new RowsCache();
     files.push({ path: "/w/a.ts", matches: [a(1)] });
@@ -435,15 +578,27 @@ describe("the rows kept between renders", () => {
     const rows = cache.rows(outcome(), "/w", empty);
     const place = { root: "/w", on: "box" };
     reads = 0;
-    assert.deepEqual(cache.click(first[1]!.key, place), { kind: "show", target: { kind: "at", root: "/w", path: "a.ts", on: "box", line: 1, column: 0, endLine: 1, endColumn: 5 } });
-    assert.deepEqual(cache.click(rows[2]!.key, place), { kind: "show", target: { kind: "at", root: "/w", path: "a.ts", on: "box", line: 7, column: 0, endLine: 7, endColumn: 5 } });
-    assert.deepEqual(cache.click(rows[4]!.key, place), { kind: "show", target: { kind: "at", root: "/w", path: "b.ts", on: "box", line: 3, column: 0, endLine: 3, endColumn: 5 } });
+    assert.deepEqual(cache.click(first[1]!.key, place), {
+      kind: "show",
+      target: { kind: "at", root: "/w", path: "a.ts", on: "box", line: 1, column: 0, endLine: 1, endColumn: 5 },
+    });
+    assert.deepEqual(cache.click(rows[2]!.key, place), {
+      kind: "show",
+      target: { kind: "at", root: "/w", path: "a.ts", on: "box", line: 7, column: 0, endLine: 7, endColumn: 5 },
+    });
+    assert.deepEqual(cache.click(rows[4]!.key, place), {
+      kind: "show",
+      target: { kind: "at", root: "/w", path: "b.ts", on: "box", line: 3, column: 0, endLine: 3, endColumn: 5 },
+    });
     assert.deepEqual(cache.click(rows[0]!.key, place), { kind: "toggle", path: "a.ts" });
     assert.equal(cache.click("nope", place), undefined);
     assert.equal(reads, 0);
     const folded = cache.rows(outcome(), "/w", toggled(empty, "a.ts"));
     assert.equal(folded.length, 3);
-    assert.deepEqual(cache.click(rows[2]!.key, place), { kind: "show", target: { kind: "at", root: "/w", path: "a.ts", on: "box", line: 7, column: 0, endLine: 7, endColumn: 5 } });
+    assert.deepEqual(cache.click(rows[2]!.key, place), {
+      kind: "show",
+      target: { kind: "at", root: "/w", path: "a.ts", on: "box", line: 7, column: 0, endLine: 7, endColumn: 5 },
+    });
   });
 
   it("keeps a match row's key as more matches come in", () => {
@@ -506,7 +661,10 @@ describe("replace preview clicks and target extraction", () => {
       },
     });
     const clickFirstLine = clickOf(outcome, rows[1]!.key, place, preview);
-    assert.equal(clickFirstLine?.kind === "show" && clickFirstLine.target.kind === "replace" && clickFirstLine.target.focus, 0);
+    assert.equal(
+      clickFirstLine?.kind === "show" && clickFirstLine.target.kind === "replace" && clickFirstLine.target.focus,
+      0,
+    );
   });
 
   it("keeps find-mode clicks returning AtTarget and file-row clicks toggling collapse in replace mode", () => {
@@ -566,7 +724,10 @@ describe("replace preview clicks and target extraction", () => {
     const slashedPlace = { root: "/w///", on: "box" };
     const slashedRows = rowsOf(outcome, slashedPlace.root, new Set());
     const replaceClick = clickOf(outcome, slashedRows[1]!.key, slashedPlace, preview);
-    assert.equal(replaceClick?.kind === "show" && replaceClick.target.kind === "replace" && replaceClick.target.root, "/w");
+    assert.equal(
+      replaceClick?.kind === "show" && replaceClick.target.kind === "replace" && replaceClick.target.root,
+      "/w",
+    );
     const findClick = clickOf(outcome, slashedRows[1]!.key, slashedPlace);
     assert.equal(findClick?.kind === "show" && findClick.target.kind === "at" && findClick.target.root, "/w");
 

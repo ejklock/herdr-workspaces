@@ -41,7 +41,10 @@ function linesOfText(text: string, from = 0): FollowLine[] {
 
 /** Lines made from records or raw texts, one after the other from `from`, as the helper would report them. */
 const linesOf = (records: readonly (object | string)[], from = 0): FollowLine[] =>
-  linesOfText(records.map(record => `${typeof record === "string" ? record : JSON.stringify(record)}\n`).join(""), from);
+  linesOfText(
+    records.map((record) => `${typeof record === "string" ? record : JSON.stringify(record)}\n`).join(""),
+    from,
+  );
 
 const at = (second: number): string => `2026-12-17T10:00:${String(second).padStart(2, "0")}.000Z`;
 const person = (uuid: string, parent: string | null, second: number, content: unknown, more: object = {}) => ({
@@ -53,7 +56,14 @@ const person = (uuid: string, parent: string | null, second: number, content: un
   message: { role: "user", content },
   ...more,
 });
-const agent = (uuid: string, parent: string | null, second: number, id: string, content: unknown[], stop: string | null) => ({
+const agent = (
+  uuid: string,
+  parent: string | null,
+  second: number,
+  id: string,
+  content: unknown[],
+  stop: string | null,
+) => ({
   type: "assistant",
   uuid,
   parentUuid: parent,
@@ -63,7 +73,8 @@ const agent = (uuid: string, parent: string | null, second: number, id: string, 
 });
 const said = (text: string) => ({ type: "text", text });
 
-const flat = (body: Body): string => body.map(part => (part.kind === "text" ? part.text : `[${part.bytes} bytes]`)).join("");
+const flat = (body: Body): string =>
+  body.map((part) => (part.kind === "text" ? part.text : `[${part.bytes} bytes]`)).join("");
 
 /** One short text per item, so a whole conversation reads as one list. */
 function outline(turns: readonly Turn[]): string[][] {
@@ -83,7 +94,7 @@ function outline(turns: readonly Turn[]): string[][] {
       }
     }
   };
-  return turns.map(turn => turn.items.map(describeItem));
+  return turns.map((turn) => turn.items.map(describeItem));
 }
 
 /** A conversation source loaded with the lines of one fixture. */
@@ -95,7 +106,8 @@ function loaded(name: string): { source: ClaudeCodeConversation; lines: FollowLi
 }
 
 const toolCall = (turns: readonly Turn[], callId: string) => {
-  for (const turn of turns) for (const item of turn.items) if (item.kind === "tool-call" && item.callId === callId) return item;
+  for (const turn of turns)
+    for (const item of turn.items) if (item.kind === "tool-call" && item.callId === callId) return item;
   return undefined;
 };
 
@@ -105,7 +117,13 @@ describe("the conversation of a transcript Claude Code wrote", () => {
     const [turn, ...others] = source.turns();
     assert.equal(others.length, 0);
     assert.ok(turn);
-    assert.deepEqual(outline([turn]), [["person: Run the shell command `echo fake-tool-ok` and tell me what it printed.", "tool: Bash", `agent: ${replyOfHarness()}`]]);
+    assert.deepEqual(outline([turn]), [
+      [
+        "person: Run the shell command `echo fake-tool-ok` and tell me what it printed.",
+        "tool: Bash",
+        `agent: ${replyOfHarness()}`,
+      ],
+    ]);
     const call = toolCall([turn], "toolu_mock_1");
     assert.deepEqual(call?.input, { command: "echo fake-tool-ok", description: "Print fake-tool-ok" });
     assert.deepEqual(call?.result, { body: [{ kind: "text", text: "fake-tool-ok" }], isError: false, images: [] });
@@ -117,7 +135,9 @@ describe("the conversation of a transcript Claude Code wrote", () => {
 
 /** The text of the last reply of the steer fixture, read from the fixture's own last assistant line. */
 function replyOfSteer(): string {
-  const last = fixtureLines("harness-steer.jsonl").filter(line => line.text.includes('"type":"assistant"')).at(-1);
+  const last = fixtureLines("harness-steer.jsonl")
+    .filter((line) => line.text.includes('"type":"assistant"'))
+    .at(-1);
   const content = (JSON.parse(last?.text ?? "{}") as { message: { content: { text: string }[] } }).message.content;
   return content[0]?.text ?? "";
 }
@@ -137,13 +157,19 @@ describe("a message the person sent into a running turn, in the transcript Claud
 
   it("shows the message once though a queue operation and an attachment both carry its text", () => {
     const { source } = loaded("harness-steer.jsonl");
-    const shown = source.turns().flatMap(turn => turn.items).filter(item => item.kind === "person" && flat(item.body) === STEERED);
+    const shown = source
+      .turns()
+      .flatMap((turn) => turn.items)
+      .filter((item) => item.kind === "person" && flat(item.body) === STEERED);
     assert.equal(shown.length, 1);
   });
 
   it("leaves a message queued in the chat and sent after the turn as its one ordinary user line", () => {
     const { source } = loaded("harness-steer.jsonl");
-    const sent = source.turns().flatMap(turn => turn.items).filter(item => item.kind === "person" && flat(item.body) === QUEUED);
+    const sent = source
+      .turns()
+      .flatMap((turn) => turn.items)
+      .filter((item) => item.kind === "person" && flat(item.body) === QUEUED);
     assert.equal(sent.length, 1);
   });
 
@@ -168,20 +194,71 @@ describe("a message the person sent into a running turn, in the transcript Claud
   const START_ONLY = [["person: start", "agent: working", "agent: going on"]];
 
   it("draws the text of a queued command that the person sent, between the agent's words before it and after it", () => {
-    assert.deepEqual(withAttachment({ type: "queued_command", prompt: "say it again", commandMode: "prompt", origin: { kind: "human" } }), [
-      ["person: start", "agent: working"],
-      ["person: say it again", "agent: going on"],
-    ]);
+    assert.deepEqual(
+      withAttachment({
+        type: "queued_command",
+        prompt: "say it again",
+        commandMode: "prompt",
+        origin: { kind: "human" },
+      }),
+      [
+        ["person: start", "agent: working"],
+        ["person: say it again", "agent: going on"],
+      ],
+    );
   });
 
   const notThePersons: [string, object][] = [
-    ["a peer's message that the transcript marks isMeta", { type: "queued_command", prompt: "text of a peer", commandMode: "prompt", origin: { kind: "peer" }, isMeta: true }],
-    ["a message the person sent that the transcript marks isMeta", { type: "queued_command", prompt: "text marked meta", commandMode: "prompt", origin: { kind: "human" }, isMeta: true }],
-    ["a plugin's message", { type: "queued_command", prompt: "text of a plugin", commandMode: "prompt", origin: { kind: "plugin" } }],
-    ["a message of an automatic continuation", { type: "queued_command", prompt: "text of a continuation", commandMode: "prompt", origin: { kind: "auto-continuation" } }],
-    ["a task's notification", { type: "queued_command", prompt: "a task finished", commandMode: "task-notification", origin: { kind: "task-notification" } }],
-    ["a queued command with an empty prompt", { type: "queued_command", prompt: "", commandMode: "prompt", origin: { kind: "human" } }],
-    ["an attachment of another kind", { type: "date", prompt: "text of another kind of attachment", commandMode: "prompt" }],
+    [
+      "a peer's message that the transcript marks isMeta",
+      {
+        type: "queued_command",
+        prompt: "text of a peer",
+        commandMode: "prompt",
+        origin: { kind: "peer" },
+        isMeta: true,
+      },
+    ],
+    [
+      "a message the person sent that the transcript marks isMeta",
+      {
+        type: "queued_command",
+        prompt: "text marked meta",
+        commandMode: "prompt",
+        origin: { kind: "human" },
+        isMeta: true,
+      },
+    ],
+    [
+      "a plugin's message",
+      { type: "queued_command", prompt: "text of a plugin", commandMode: "prompt", origin: { kind: "plugin" } },
+    ],
+    [
+      "a message of an automatic continuation",
+      {
+        type: "queued_command",
+        prompt: "text of a continuation",
+        commandMode: "prompt",
+        origin: { kind: "auto-continuation" },
+      },
+    ],
+    [
+      "a task's notification",
+      {
+        type: "queued_command",
+        prompt: "a task finished",
+        commandMode: "task-notification",
+        origin: { kind: "task-notification" },
+      },
+    ],
+    [
+      "a queued command with an empty prompt",
+      { type: "queued_command", prompt: "", commandMode: "prompt", origin: { kind: "human" } },
+    ],
+    [
+      "an attachment of another kind",
+      { type: "date", prompt: "text of another kind of attachment", commandMode: "prompt" },
+    ],
   ];
   for (const [what, attachment] of notThePersons) {
     it(`leaves out ${what}`, () => {
@@ -190,7 +267,13 @@ describe("a message the person sent into a running turn, in the transcript Claud
   }
 
   it("leaves out a queued command of a sub-agent", () => {
-    assert.deepEqual(withAttachment({ type: "queued_command", prompt: "text of a sub-agent", commandMode: "prompt", origin: { kind: "human" } }, { isSidechain: true }), START_ONLY);
+    assert.deepEqual(
+      withAttachment(
+        { type: "queued_command", prompt: "text of a sub-agent", commandMode: "prompt", origin: { kind: "human" } },
+        { isSidechain: true },
+      ),
+      START_ONLY,
+    );
   });
 
   it("leaves out the queue operations, which carry no line of the chain", () => {
@@ -209,8 +292,17 @@ describe("a message the person sent into a running turn, in the transcript Claud
   it("lands the pending row of the steered message on the line that holds it", () => {
     const { source } = loaded("harness-steer.jsonl");
     // At the press the transcript held the held turn up to its Bash call; its result was written after the steer.
-    const message: PendingMessage = { id: 1, text: STEERED, files: [], at: Date.parse("2026-12-20T00:31:31.374Z"), baseline: Date.parse("2026-12-20T00:31:22.000Z") };
-    assert.deepEqual([...landings([message], source.turns(), new Set())], [[1, "2be1eb88-319f-4ac0-9cdf-91749b39223b"]]);
+    const message: PendingMessage = {
+      id: 1,
+      text: STEERED,
+      files: [],
+      at: Date.parse("2026-12-20T00:31:31.374Z"),
+      baseline: Date.parse("2026-12-20T00:31:22.000Z"),
+    };
+    assert.deepEqual(
+      [...landings([message], source.turns(), new Set())],
+      [[1, "2be1eb88-319f-4ac0-9cdf-91749b39223b"]],
+    );
   });
 });
 
@@ -225,7 +317,13 @@ describe("the views of the calls Claude Code ran for the edit prompt", () => {
       kind: "edit",
       path: "/work/notes.txt",
       change: "create",
-      hunks: [{ oldStart: null, newStart: 1, lines: [add("# Notes"), add("count = [3]"), add('name = "alpha"'), add("done = false")] }],
+      hunks: [
+        {
+          oldStart: null,
+          newStart: 1,
+          lines: [add("# Notes"), add("count = [3]"), add('name = "alpha"'), add("done = false")],
+        },
+      ],
       added: 4,
       removed: 0,
       omitted: 0,
@@ -234,7 +332,11 @@ describe("the views of the calls Claude Code ran for the edit prompt", () => {
 
   it("show the Read as the file and how many lines Claude Code says it read", () => {
     const { source } = loaded("harness-edit.jsonl");
-    assert.deepEqual(toolCall(source.turns(), "toolu_mock_3")?.view, { kind: "read", path: "/work/notes.txt", detail: "5 lines" });
+    assert.deepEqual(toolCall(source.turns(), "toolu_mock_3")?.view, {
+      kind: "read",
+      path: "/work/notes.txt",
+      detail: "5 lines",
+    });
   });
 
   it("show the Edit as the patch Claude Code recorded: line 1 on, one line removed and one added", () => {
@@ -243,7 +345,19 @@ describe("the views of the calls Claude Code ran for the edit prompt", () => {
       kind: "edit",
       path: "/work/notes.txt",
       change: "update",
-      hunks: [{ oldStart: 1, newStart: 1, lines: [keep("# Notes"), remove("count = [3]"), add("count = [4]"), keep('name = "alpha"'), keep("done = false")] }],
+      hunks: [
+        {
+          oldStart: 1,
+          newStart: 1,
+          lines: [
+            keep("# Notes"),
+            remove("count = [3]"),
+            add("count = [4]"),
+            keep('name = "alpha"'),
+            keep("done = false"),
+          ],
+        },
+      ],
       added: 1,
       removed: 1,
       omitted: 0,
@@ -252,7 +366,7 @@ describe("the views of the calls Claude Code ran for the edit prompt", () => {
 
   it("show the Edit from its strings with no line numbers until its result arrives, then as the patch", () => {
     const lines = fixtureLines("harness-edit.jsonl");
-    const answer = lines.findIndex(line => line.text.includes('"tool_use_id":"toolu_mock_4"'));
+    const answer = lines.findIndex((line) => line.text.includes('"tool_use_id":"toolu_mock_4"'));
     assert.ok(answer > 0);
     const source = new ClaudeCodeConversation();
     source.reset(lines.slice(0, answer));
@@ -276,7 +390,12 @@ describe("the views of the calls Claude Code ran for the edit prompt", () => {
     assert.equal(view?.kind, "command");
     if (view?.kind !== "command") return;
     assert.deepEqual(view.command, { kind: "text", text: "sleep 15 && cat -n /work/notes.txt && ls -la /work" });
-    assert.deepEqual(view.output.slice(0, 5), ["     1\t# Notes", "     2\tcount = [4]", '     3\tname = "alpha"', "     4\tdone = false", "total 4"].map(text => ({ kind: "text", text })));
+    assert.deepEqual(
+      view.output.slice(0, 5),
+      ["     1\t# Notes", "     2\tcount = [4]", '     3\tname = "alpha"', "     4\tdone = false", "total 4"].map(
+        (text) => ({ kind: "text", text }),
+      ),
+    );
     assert.equal(view.exitCode, null);
   });
 
@@ -293,7 +412,9 @@ describe("the views of the calls Claude Code ran for the edit prompt", () => {
 
 /** The text of the harness turn's final reply, read from the fixture's own last assistant line. */
 function replyOfHarness(): string {
-  const last = fixtureLines("harness-turn.jsonl").filter(line => line.text.includes('"type":"assistant"')).at(-1);
+  const last = fixtureLines("harness-turn.jsonl")
+    .filter((line) => line.text.includes('"type":"assistant"'))
+    .at(-1);
   const content = (JSON.parse(last?.text ?? "{}") as { message: { content: { text: string }[] } }).message.content;
   return content[0]?.text ?? "";
 }
@@ -327,7 +448,13 @@ describe("what is not part of the conversation", () => {
     const lines = fixtureLines("linear.jsonl");
     const last = lines.at(-1)?.end ?? 0;
     const source = new ClaudeCodeConversation();
-    source.reset([...lines, ...linesOf([{ ...agent("side9", "nowhere", 9, "m9", [said("a sub-agent's work")], "end_turn"), isSidechain: true }], last)]);
+    source.reset([
+      ...lines,
+      ...linesOf(
+        [{ ...agent("side9", "nowhere", 9, "m9", [said("a sub-agent's work")], "end_turn"), isSidechain: true }],
+        last,
+      ),
+    ]);
     assert.deepEqual(outline(source.turns()), [
       ["person: question one", "agent: answer one"],
       ["person: question two", "agent: answer two"],
@@ -361,11 +488,20 @@ describe("what is not part of the conversation", () => {
       linesOf([
         person("u1", null, 0, "Draft the release notes"),
         { ...agent("a1", "u1", 1, "m1", [said("I can't help with that.")], "end_turn"), apiBlockIndex: 0 },
-        { type: "system", subtype: "model_refusal_fallback", uuid: "f1", parentUuid: "a1", timestamp: at(2), retractedMessageUuids: ["a1"] },
+        {
+          type: "system",
+          subtype: "model_refusal_fallback",
+          uuid: "f1",
+          parentUuid: "a1",
+          timestamp: at(2),
+          retractedMessageUuids: ["a1"],
+        },
         { ...agent("a2", "f1", 3, "m2", [said("Here are the release notes.")], "end_turn"), apiBlockIndex: 0 },
       ]),
     );
-    assert.deepEqual(outline(source.turns()), [["person: Draft the release notes", "agent: Here are the release notes."]]);
+    assert.deepEqual(outline(source.turns()), [
+      ["person: Draft the release notes", "agent: Here are the release notes."],
+    ]);
   });
 
   it("draws one block once when two lines of the chain carry the same message id and block index", () => {
@@ -411,14 +547,24 @@ describe("what is not part of the conversation", () => {
 describe("the agent's message and its tool calls", () => {
   it("turns assistant lines that share one message id into one run of items in block order", () => {
     const { source } = loaded("images-and-elided.jsonl");
-    assert.deepEqual(outline(source.turns()), [["person: look at this", "agent: a long text:", "agent: [80000 bytes]", "tool: Write"]]);
+    assert.deepEqual(outline(source.turns()), [
+      ["person: look at this", "agent: a long text:", "agent: [80000 bytes]", "tool: Write"],
+    ]);
   });
 
   it("pairs a tool call with the result of the same id, whatever the form of its content", () => {
     const { source } = loaded("tool-results.jsonl");
     const turns = source.turns();
-    assert.deepEqual(toolCall(turns, "toolu_text")?.result, { body: [{ kind: "text", text: "contents of a.txt" }], isError: false, images: [] });
-    assert.deepEqual(toolCall(turns, "toolu_blocks")?.result, { body: [{ kind: "text", text: "first block\nsecond block" }], isError: true, images: [] });
+    assert.deepEqual(toolCall(turns, "toolu_text")?.result, {
+      body: [{ kind: "text", text: "contents of a.txt" }],
+      isError: false,
+      images: [],
+    });
+    assert.deepEqual(toolCall(turns, "toolu_blocks")?.result, {
+      body: [{ kind: "text", text: "first block\nsecond block" }],
+      isError: true,
+      images: [],
+    });
     assert.deepEqual(toolCall(turns, "toolu_image")?.result, {
       body: [{ kind: "text", text: "an image follows" }],
       isError: false,
@@ -432,7 +578,11 @@ describe("the agent's message and its tool calls", () => {
     source.reset(lines.slice(0, 2));
     assert.equal(toolCall(source.turns(), "toolu_text")?.result, null);
     source.append(lines.slice(2, 3));
-    assert.deepEqual(toolCall(source.turns(), "toolu_text")?.result, { body: [{ kind: "text", text: "contents of a.txt" }], isError: false, images: [] });
+    assert.deepEqual(toolCall(source.turns(), "toolu_text")?.result, {
+      body: [{ kind: "text", text: "contents of a.txt" }],
+      isError: false,
+      images: [],
+    });
     source.append(lines.slice(3));
     assert.equal(toolCall(source.turns(), "toolu_pending")?.result, null);
   });
@@ -447,7 +597,7 @@ describe("the agent's message and its tool calls", () => {
 
   it("recovers the calls and results of a message when a dead-end result is the last line written", () => {
     const lines = fixtureLines("parallel-tools.jsonl");
-    const reordered = linesOf([lines[0], lines[1], lines[2], lines[4], lines[3]].map(line => line?.text ?? ""));
+    const reordered = linesOf([lines[0], lines[1], lines[2], lines[4], lines[3]].map((line) => line?.text ?? ""));
     const source = new ClaudeCodeConversation();
     source.reset(reordered);
     const turns = source.turns();
@@ -498,8 +648,22 @@ describe("whether a turn finished, and how long it took", () => {
     source.reset(
       linesOf([
         person("u1", null, 0, "go on"),
-        agent("a1", "u1", 1, "m1", [{ type: "tool_use", id: "toolu_1", name: "Bash", input: { command: "sleep 60" } }], "tool_use"),
-        person("u2", "a1", 2, [{ type: "tool_result", tool_use_id: "toolu_1", content: "[Request interrupted by user for tool use]", is_error: true }]),
+        agent(
+          "a1",
+          "u1",
+          1,
+          "m1",
+          [{ type: "tool_use", id: "toolu_1", name: "Bash", input: { command: "sleep 60" } }],
+          "tool_use",
+        ),
+        person("u2", "a1", 2, [
+          {
+            type: "tool_result",
+            tool_use_id: "toolu_1",
+            content: "[Request interrupted by user for tool use]",
+            is_error: true,
+          },
+        ]),
         person("u3", "u2", 3, [{ type: "text", text: "[Request interrupted by user for tool use]" }]),
       ]),
     );
@@ -546,7 +710,9 @@ describe("whether a turn finished, and how long it took", () => {
 describe("a line or a block that is damaged", () => {
   it("is skipped and the rest kept, without throwing", () => {
     const { source } = loaded("damaged.jsonl");
-    assert.deepEqual(outline(source.turns()), [["person: a question before the damage", "agent: kept text", "agent: kept second text"]]);
+    assert.deepEqual(outline(source.turns()), [
+      ["person: a question before the damage", "agent: kept text", "agent: kept second text"],
+    ]);
   });
 
   it("does not throw on a reference that is malformed or on input nested far deeper than a sensible tool call", () => {
@@ -554,7 +720,11 @@ describe("a line or a block that is damaged", () => {
     const source = new ClaudeCodeConversation();
     source.reset(
       linesOf([
-        person("u1", null, 0, [said("see"), { image: { line: "x", start: 1, end: 2, media_type: "image/png", bytes: 3 } }, { image: { line: 1, start: 9, end: 2, media_type: "image/png", bytes: 3 } }]),
+        person("u1", null, 0, [
+          said("see"),
+          { image: { line: "x", start: 1, end: 2, media_type: "image/png", bytes: 3 } },
+          { image: { line: 1, start: 9, end: 2, media_type: "image/png", bytes: 3 } },
+        ]),
         `{"type":"assistant","uuid":"a1","parentUuid":"u1","message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"X","input":{"deep":${deep}}}],"stop_reason":"end_turn"}}`,
       ]),
     );
@@ -580,9 +750,14 @@ describe("images and parts the helper left out", () => {
     const { source } = loaded("images-and-elided.jsonl");
     const turns = source.turns();
     const text = turns[0]?.items[2];
-    assert.deepEqual(text?.kind === "agent-text" ? text.body : undefined, [{ kind: "elided", line: 900, start: 950, end: 80950, bytes: 80000 }]);
+    assert.deepEqual(text?.kind === "agent-text" ? text.body : undefined, [
+      { kind: "elided", line: 900, start: 950, end: 80950, bytes: 80000 },
+    ]);
     const call = toolCall(turns, "toolu_w");
-    assert.deepEqual(call?.input, { file_path: "/work/big.txt", content: { kind: "elided", line: 1200, start: 1300, end: 99999, bytes: 98699 } });
+    assert.deepEqual(call?.input, {
+      file_path: "/work/big.txt",
+      content: { kind: "elided", line: 1200, start: 1300, end: 99999, bytes: 98699 },
+    });
     assert.deepEqual(call?.result?.body, [{ kind: "elided", line: 2000, start: 2100, end: 90000, bytes: 87900 }]);
   });
 
@@ -619,7 +794,10 @@ describe("the chain from the latest line", () => {
     const source = new ClaudeCodeConversation();
     source.reset(lines.slice(3));
     const startOfWindow = source.turns();
-    assert.deepEqual(outline(startOfWindow), [["agent: answer two"], ["person: question three", "agent: answer three"]]);
+    assert.deepEqual(outline(startOfWindow), [
+      ["agent: answer two"],
+      ["person: question three", "agent: answer three"],
+    ]);
     assert.equal(startOfWindow[0]?.items[0]?.kind, "agent-text");
 
     source.prepend(lines.slice(0, 3));
@@ -646,11 +824,20 @@ describe("the chain from the latest line", () => {
     const lines = fixtureLines("linear.jsonl");
     const source = new ClaudeCodeConversation();
     source.reset(lines.slice(3));
-    assert.deepEqual(source.turns().map(turn => turn.id), ["a2:0", "u3"]);
+    assert.deepEqual(
+      source.turns().map((turn) => turn.id),
+      ["a2:0", "u3"],
+    );
     source.prepend(lines.slice(2, 3));
     const turns = source.turns();
-    assert.deepEqual(outline(turns).slice(0, 2), [["person: question two", "agent: answer two"], ["person: question three", "agent: answer three"]]);
-    assert.deepEqual(turns.map(turn => turn.id), ["u2", "u3"]);
+    assert.deepEqual(outline(turns).slice(0, 2), [
+      ["person: question two", "agent: answer two"],
+      ["person: question three", "agent: answer three"],
+    ]);
+    assert.deepEqual(
+      turns.map((turn) => turn.id),
+      ["u2", "u3"],
+    );
   });
 
   describe("a compaction that preserves messages", () => {
@@ -662,9 +849,20 @@ describe("the chain from the latest line", () => {
       agent("a2", "p2", 4, "m2", [said("Second answer")], "end_turn"),
       { type: "system", subtype: "turn_duration", uuid: "t2", parentUuid: "a2", timestamp: at(5) },
     ];
-    const boundary = (more: object) => ({ type: "system", subtype: "compact_boundary", uuid: "b1", parentUuid: null, timestamp: at(6), content: "Conversation compacted", ...more });
+    const boundary = (more: object) => ({
+      type: "system",
+      subtype: "compact_boundary",
+      uuid: "b1",
+      parentUuid: null,
+      timestamp: at(6),
+      content: "Conversation compacted",
+      ...more,
+    });
     const after = [
-      person("s1", "b1", 7, "Summary: two questions were answered.", { isCompactSummary: true, isVisibleInTranscriptOnly: true }),
+      person("s1", "b1", 7, "Summary: two questions were answered.", {
+        isCompactSummary: true,
+        isVisibleInTranscriptOnly: true,
+      }),
       person("p3", "s1", 8, "Third question"),
       agent("a3", "p3", 9, "m3", [said("Third answer")], "end_turn"),
     ];
@@ -674,9 +872,21 @@ describe("the chain from the latest line", () => {
       ["person: Third question", "agent: Third answer"],
     ];
     const forms: [string, object][] = [
-      ["preserved messages", { logicalParentUuid: "t2", compactMetadata: { preservedMessages: { anchorUuid: "s1", uuids: ["p2", "a2"] } } }],
-      ["a preserved segment", { logicalParentUuid: "t2", compactMetadata: { preservedSegment: { headUuid: "p2", anchorUuid: "s1", tailUuid: "t2" } } }],
-      ["a preserved segment and no logical parent", { compactMetadata: { preservedSegment: { headUuid: "p2", anchorUuid: "s1", tailUuid: "t2" } } }],
+      [
+        "preserved messages",
+        { logicalParentUuid: "t2", compactMetadata: { preservedMessages: { anchorUuid: "s1", uuids: ["p2", "a2"] } } },
+      ],
+      [
+        "a preserved segment",
+        {
+          logicalParentUuid: "t2",
+          compactMetadata: { preservedSegment: { headUuid: "p2", anchorUuid: "s1", tailUuid: "t2" } },
+        },
+      ],
+      [
+        "a preserved segment and no logical parent",
+        { compactMetadata: { preservedSegment: { headUuid: "p2", anchorUuid: "s1", tailUuid: "t2" } } },
+      ],
     ];
     for (const [name, more] of forms) {
       it(`keeps the history above it when it names ${name}`, () => {
@@ -698,12 +908,18 @@ describe("the chain from the latest line", () => {
           agent("a2", "p2", 9, "m2", [said("new answer")], "end_turn"),
         ]),
       );
-      assert.deepEqual(outline(source.turns()), [["person: old question", "agent: old answer", "notice: compaction"], ["person: new question", "agent: new answer"]]);
+      assert.deepEqual(outline(source.turns()), [
+        ["person: old question", "agent: old answer", "notice: compaction"],
+        ["person: new question", "agent: new answer"],
+      ]);
     });
 
     it("keeps the history above it when the boundary names the preserved tail, written after it", () => {
       const source = new ClaudeCodeConversation();
-      const metadata = { preservedMessages: { anchorUuid: "s1", uuids: ["p2", "a2", "x1"] }, preservedSegment: { headUuid: "p2", anchorUuid: "s1", tailUuid: "x1" } };
+      const metadata = {
+        preservedMessages: { anchorUuid: "s1", uuids: ["p2", "a2", "x1"] },
+        preservedSegment: { headUuid: "p2", anchorUuid: "s1", tailUuid: "x1" },
+      };
       source.reset(
         linesOf([
           ...before,
@@ -721,7 +937,10 @@ describe("the chain from the latest line", () => {
       const source = new ClaudeCodeConversation();
       const lines = linesOf([...before, boundary({ logicalParentUuid: "t2" }), ...after]);
       source.reset(lines.slice(6));
-      assert.deepEqual(outline(source.turns()), [["notice: compaction"], ["person: Third question", "agent: Third answer"]]);
+      assert.deepEqual(outline(source.turns()), [
+        ["notice: compaction"],
+        ["person: Third question", "agent: Third answer"],
+      ]);
       source.prepend(lines.slice(0, 6));
       assert.deepEqual(outline(source.turns()), all);
     });
@@ -734,8 +953,18 @@ describe("the chain from the latest line", () => {
       person("u1", "a0", 2, "second question"),
       agent("a1", "u1", 3, "m1", [said("second answer")], "end_turn"),
     ];
-    const boundary = { type: "system", subtype: "compact_boundary", uuid: "b1", parentUuid: null, timestamp: at(8), content: "Conversation compacted" };
-    const later = [person("u3", "b1", 9, "third question"), agent("a3", "u3", 10, "m3", [said("third answer")], "end_turn")];
+    const boundary = {
+      type: "system",
+      subtype: "compact_boundary",
+      uuid: "b1",
+      parentUuid: null,
+      timestamp: at(8),
+      content: "Conversation compacted",
+    };
+    const later = [
+      person("u3", "b1", 9, "third question"),
+      agent("a3", "u3", 10, "m3", [said("third answer")], "end_turn"),
+    ];
     const all = [
       ["person: first question", "agent: first answer"],
       ["person: second question", "agent: second answer", "notice: compaction"],
@@ -756,7 +985,15 @@ describe("the chain from the latest line", () => {
     const lines = [
       person("u0", null, 0, "old question"),
       agent("a0", "u0", 1, "m0", [said("old answer")], "end_turn"),
-      { type: "system", subtype: "compact_boundary", uuid: "b1", parentUuid: null, logicalParentUuid: "L", timestamp: at(2), content: "Conversation compacted" },
+      {
+        type: "system",
+        subtype: "compact_boundary",
+        uuid: "b1",
+        parentUuid: null,
+        logicalParentUuid: "L",
+        timestamp: at(2),
+        content: "Conversation compacted",
+      },
       person("u3", "b1", 3, "new question"),
       agent("a3", "u3", 4, "m3", [said("new answer")], "end_turn"),
     ];
@@ -822,9 +1059,15 @@ describe("the chain from the latest line", () => {
     const lines = fixtureLines("branches.jsonl");
     const source = new ClaudeCodeConversation();
     source.reset(lines.slice(0, 4));
-    assert.deepEqual(outline(source.turns()), [["person: first question", "agent: first answer"], ["person: abandoned question", "agent: abandoned answer"]]);
+    assert.deepEqual(outline(source.turns()), [
+      ["person: first question", "agent: first answer"],
+      ["person: abandoned question", "agent: abandoned answer"],
+    ]);
     source.append(lines.slice(4));
-    assert.deepEqual(outline(source.turns()), [["person: first question", "agent: first answer"], ["person: edited question", "agent: edited answer"]]);
+    assert.deepEqual(outline(source.turns()), [
+      ["person: first question", "agent: first answer"],
+      ["person: edited question", "agent: edited answer"],
+    ]);
   });
 });
 
@@ -833,7 +1076,7 @@ describe("what a change costs", () => {
   function counting(): { source: ClaudeCodeConversation; parsed: () => number } {
     let count = 0;
     const source = new ClaudeCodeConversation({
-      parse: text => {
+      parse: (text) => {
         count += 1;
         return JSON.parse(text);
       },
@@ -870,7 +1113,15 @@ describe("what a change costs", () => {
     source.reset(lines);
     const first = source.turns();
     const end = lines.at(-1)?.end ?? 0;
-    source.append(linesOf([{ type: "attachment", uuid: "s1", parentUuid: "a3" }, { type: "queue-operation", uuid: "s2", parentUuid: "s1" }], end));
+    source.append(
+      linesOf(
+        [
+          { type: "attachment", uuid: "s1", parentUuid: "a3" },
+          { type: "queue-operation", uuid: "s2", parentUuid: "s1" },
+        ],
+        end,
+      ),
+    );
     assert.equal(source.turns(), first);
     source.append(linesOf([agent("a4", "s2", 20, "m4", [said("later")], "end_turn")], end + 1000));
     assert.notEqual(source.turns(), first);
@@ -921,13 +1172,20 @@ describe("the permission label Claude Code's mode shows and the prefix of a shel
 
   it("is read from a line that is no message, as Claude Code writes one when the mode changes", () => {
     const source = new ClaudeCodeConversation();
-    source.reset(linesOf([asking("u1", 0, { permissionMode: "default" }), { type: "permission-mode", permissionMode: "acceptEdits", sessionId: "s" }]));
+    source.reset(
+      linesOf([
+        asking("u1", 0, { permissionMode: "default" }),
+        { type: "permission-mode", permissionMode: "acceptEdits", sessionId: "s" },
+      ]),
+    );
     assert.equal(source.permissionLabel(), "accept edits");
   });
 
   it("keeps the last mode when a later line says none", () => {
     const source = new ClaudeCodeConversation();
-    source.reset(linesOf([asking("u1", 0, { permissionMode: "plan" }), agent("a1", "u1", 1, "m1", [said("ok")], "end_turn")]));
+    source.reset(
+      linesOf([asking("u1", 0, { permissionMode: "plan" }), agent("a1", "u1", 1, "m1", [said("ok")], "end_turn")]),
+    );
     assert.equal(source.permissionLabel(), "plan");
   });
 
@@ -941,7 +1199,13 @@ describe("the permission label Claude Code's mode shows and the prefix of a shel
 
   it("ignores a mode that is not a string", () => {
     const source = new ClaudeCodeConversation();
-    source.reset(linesOf([asking("u1", 0, { permissionMode: "plan" }), asking("u2", 1, { permissionMode: 7 }), asking("u3", 2, { permissionMode: null })]));
+    source.reset(
+      linesOf([
+        asking("u1", 0, { permissionMode: "plan" }),
+        asking("u2", 1, { permissionMode: 7 }),
+        asking("u3", 2, { permissionMode: null }),
+      ]),
+    );
     assert.equal(source.permissionLabel(), "plan");
   });
 
@@ -977,17 +1241,23 @@ function targetOfThisComputer(): string | undefined {
 }
 
 const skipReason = (): string | false => {
-  if (spawnSync("cargo", ["--version"], { stdio: "ignore" }).status !== 0) return "cargo is not installed: the adapter is not run against the real helper";
+  if (spawnSync("cargo", ["--version"], { stdio: "ignore" }).status !== 0)
+    return "cargo is not installed: the adapter is not run against the real helper";
   if (targetOfThisComputer() === undefined) return `no helper is released for ${process.platform} ${process.arch}`;
   return false;
 };
 
 /** A local `exec` that runs the program with an argument array and answers its status, whatever it is. */
 const exec: Exec = (command, args = [], options = {}) =>
-  new Promise(done => {
-    execFile(command, args, { timeout: options.timeout, maxBuffer: 64 << 20, encoding: "utf8" }, (error, stdout, stderr) => {
-      done({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, stdout, stderr });
-    });
+  new Promise((done) => {
+    execFile(
+      command,
+      args,
+      { timeout: options.timeout, maxBuffer: 64 << 20, encoding: "utf8" },
+      (error, stdout, stderr) => {
+        done({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, stdout, stderr });
+      },
+    );
   });
 
 describe("the adapter on what the real helper delivers", { skip: skipReason() }, () => {
@@ -999,22 +1269,31 @@ describe("the adapter on what the real helper delivers", { skip: skipReason() },
       scratch = await mkdtemp(join(tmpdir(), "conversation-real-"));
       const appHome = join(scratch, "app-home");
       const targetDir = helperTargetDir(CRATE);
-      const build = spawnSync("cargo", ["build", "--release", "--locked", "--manifest-path", join(CRATE, "Cargo.toml"), "--target-dir", targetDir], {
-        encoding: "utf8",
-        timeout: BUILD_TIMEOUT_MS - 10_000,
-      });
+      const build = spawnSync(
+        "cargo",
+        ["build", "--release", "--locked", "--manifest-path", join(CRATE, "Cargo.toml"), "--target-dir", targetDir],
+        {
+          encoding: "utf8",
+          timeout: BUILD_TIMEOUT_MS - 10_000,
+        },
+      );
       assert.equal(build.status, 0, `cargo build failed:\n${build.stderr}`);
       const target = targetOfThisComputer() ?? "";
       const installed = join(appHome, "helpers", "reader-helper", HELPER_VERSION);
       await mkdir(join(installed, target), { recursive: true });
       await copyFile(join(targetDir, "release", "reader-helper"), join(installed, target, "reader-helper"));
-      const sha256 = createHash("sha256").update(await readFile(join(installed, target, "reader-helper"))).digest("hex");
-      await writeFile(join(installed, "manifest.json"), JSON.stringify({ version: HELPER_VERSION, binaries: { [target]: { sha256 } } }));
+      const sha256 = createHash("sha256")
+        .update(await readFile(join(installed, target, "reader-helper")))
+        .digest("hex");
+      await writeFile(
+        join(installed, "manifest.json"),
+        JSON.stringify({ version: HELPER_VERSION, binaries: { [target]: { sha256 } } }),
+      );
       const host: HelperHost = {
         exec,
         hc: async () => ({ code: 1, stdout: "", stderr: "no hc here" }),
         appHome: () => appHome,
-        readTextFile: async path => readFile(path, "utf8").catch(() => null),
+        readTextFile: async (path) => readFile(path, "utf8").catch(() => null),
       };
       runners = createHelperRunners(host);
     },
@@ -1027,7 +1306,12 @@ describe("the adapter on what the real helper delivers", { skip: skipReason() },
 
   it("draws the whole turn, an image reference inside the file, and adds a later line to the last turn", async () => {
     const harness = readFileSync(join(FIXTURES, "harness-turn.jsonl"), "utf8");
-    const lastReply = harness.trimEnd().split("\n").filter(line => line.includes('"type":"assistant"')).at(-1) ?? "";
+    const lastReply =
+      harness
+        .trimEnd()
+        .split("\n")
+        .filter((line) => line.includes('"type":"assistant"'))
+        .at(-1) ?? "";
     const replyUuid = (JSON.parse(lastReply) as { uuid: string }).uuid;
     const picture = Buffer.from("not really a picture, but bytes of one").toString("base64");
     const imageLine = JSON.stringify({
@@ -1036,7 +1320,13 @@ describe("the adapter on what the real helper delivers", { skip: skipReason() },
       parentUuid: replyUuid,
       isSidechain: false,
       timestamp: "2026-12-18T00:07:00.000Z",
-      message: { role: "user", content: [{ type: "text", text: "and this picture?" }, { type: "image", source: { type: "base64", media_type: "image/png", data: picture } }] },
+      message: {
+        role: "user",
+        content: [
+          { type: "text", text: "and this picture?" },
+          { type: "image", source: { type: "base64", media_type: "image/png", data: picture } },
+        ],
+      },
     });
     const imageUuid = (JSON.parse(imageLine) as { uuid: string }).uuid;
     const folder = join(scratch, "projects", "-work");
@@ -1053,7 +1343,11 @@ describe("the adapter on what the real helper delivers", { skip: skipReason() },
 
     const turns = source.turns();
     assert.deepEqual(outline(turns), [
-      ["person: Run the shell command `echo fake-tool-ok` and tell me what it printed.", "tool: Bash", `agent: ${replyOfHarness()}`],
+      [
+        "person: Run the shell command `echo fake-tool-ok` and tell me what it printed.",
+        "tool: Bash",
+        `agent: ${replyOfHarness()}`,
+      ],
       ["person: and this picture?"],
     ]);
     assert.equal(toolCall(turns, "toolu_mock_1")?.result?.body.length, 1);
@@ -1061,7 +1355,10 @@ describe("the adapter on what the real helper delivers", { skip: skipReason() },
     const reference = picked?.kind === "person" ? picked.images[0] : undefined;
     assert.ok(reference, "the image reference");
     const size = (await stat(path)).size;
-    assert.ok(reference.start >= 0 && reference.start < reference.end && reference.end <= size, "the range lies inside the file");
+    assert.ok(
+      reference.start >= 0 && reference.start < reference.end && reference.end <= size,
+      "the range lies inside the file",
+    );
     assert.equal((await readFile(path)).subarray(reference.start, reference.end).toString("utf8"), picture);
     assert.equal(reference.mediaType, "image/png");
 
@@ -1071,7 +1368,12 @@ describe("the adapter on what the real helper delivers", { skip: skipReason() },
       parentUuid: imageUuid,
       isSidechain: false,
       timestamp: "2026-12-18T00:07:05.000Z",
-      message: { id: "msg_after", role: "assistant", content: [{ type: "text", text: "a nice picture" }], stop_reason: "end_turn" },
+      message: {
+        id: "msg_after",
+        role: "assistant",
+        content: [{ type: "text", text: "a nice picture" }],
+        stop_reason: "end_turn",
+      },
     });
     await appendFile(path, `${reply}\n`);
     const next = await follower.next();
@@ -1109,7 +1411,16 @@ describe("the adapter on what the real helper delivers", { skip: skipReason() },
     const folder = join(scratch, "projects", "-work");
     await mkdir(folder, { recursive: true });
     const path = join(folder, `${randomUUID()}.jsonl`);
-    const call = JSON.stringify(agent("a1", null, 1, "m1", [{ type: "tool_use", id: "toolu_read", name: "Read", input: { file_path: "/work/picture.png" } }], "tool_use"));
+    const call = JSON.stringify(
+      agent(
+        "a1",
+        null,
+        1,
+        "m1",
+        [{ type: "tool_use", id: "toolu_read", name: "Read", input: { file_path: "/work/picture.png" } }],
+        "tool_use",
+      ),
+    );
     const part = `{"type":"image","source":{"type":"base64","data":"${picture}","media_type":"image/png"}}`;
     const result = `{"type":"user","uuid":"r1","parentUuid":"a1","isSidechain":false,"timestamp":"${at(2)}","message":{"role":"user","content":[{"tool_use_id":"toolu_read","type":"tool_result","content":[${part}]}]}}`;
     await writeFile(path, `${JSON.stringify(person("p1", null, 0, "look"))}\n${call}\n${result}\n`);
@@ -1137,22 +1448,68 @@ describe("the sub-agents a turn starts, in the transcript Claude Code wrote for 
   const agentsAfter = (lines: readonly FollowLine[]) => {
     const source = new ClaudeCodeConversation();
     source.reset(lines);
-    return source.turns().flatMap(turn => turn.items).flatMap(item => (item.kind === "tool-call" && item.view.kind === "agent" ? [{ callId: item.callId, ...item.view }] : []));
+    return source
+      .turns()
+      .flatMap((turn) => turn.items)
+      .flatMap((item) =>
+        item.kind === "tool-call" && item.view.kind === "agent" ? [{ callId: item.callId, ...item.view }] : [],
+      );
   };
   const all = fixtureLines("harness-subagents.jsonl");
   /** The fixture's lines up to the first one that holds `text`, which is left out. */
-  const before = (text: string): FollowLine[] => all.slice(0, all.findIndex(line => line.text.includes(text)));
+  const before = (text: string): FollowLine[] =>
+    all.slice(
+      0,
+      all.findIndex((line) => line.text.includes(text)),
+    );
 
   it("reads each Agent call as a sub-agent with its type, task, way of running, agent id, state and tool count once it ended", () => {
     assert.deepEqual(agentsAfter(all), [
-      { callId: "toolu_mock_1", kind: "agent", agentType: "general-purpose", task: "Count the lines", background: false, agentId: "a796e7e0ec19a7c9c", state: "done", toolUses: 1, durationMs: 147, summary: "The quick helper counted its lines: quick-helper-ok." },
-      { callId: "toolu_mock_2", kind: "agent", agentType: "Explore", task: "Wait for a while", background: false, agentId: "ac76b39b71e01fa72", state: "done", toolUses: 1, durationMs: 10109, summary: "The slow helper waited: slow-helper-ok." },
-      { callId: "toolu_mock_3", kind: "agent", agentType: "general-purpose", task: "Wait in the background", background: true, agentId: "ae9e21d4d65dacae9", state: "done", toolUses: 1, durationMs: 20097, summary: "The background helper waited: background-helper-ok." },
+      {
+        callId: "toolu_mock_1",
+        kind: "agent",
+        agentType: "general-purpose",
+        task: "Count the lines",
+        background: false,
+        agentId: "a796e7e0ec19a7c9c",
+        state: "done",
+        toolUses: 1,
+        durationMs: 147,
+        summary: "The quick helper counted its lines: quick-helper-ok.",
+      },
+      {
+        callId: "toolu_mock_2",
+        kind: "agent",
+        agentType: "Explore",
+        task: "Wait for a while",
+        background: false,
+        agentId: "ac76b39b71e01fa72",
+        state: "done",
+        toolUses: 1,
+        durationMs: 10109,
+        summary: "The slow helper waited: slow-helper-ok.",
+      },
+      {
+        callId: "toolu_mock_3",
+        kind: "agent",
+        agentType: "general-purpose",
+        task: "Wait in the background",
+        background: true,
+        agentId: "ae9e21d4d65dacae9",
+        state: "done",
+        toolUses: 1,
+        durationMs: 20097,
+        summary: "The background helper waited: background-helper-ok.",
+      },
     ]);
   });
 
   it("keeps a waited-for sub-agent running with no agent id until its tool result comes", () => {
-    const states = agentsAfter(before('"tool_use_id":"toolu_mock_1"')).map(({ callId, state, agentId }) => [callId, state, agentId]);
+    const states = agentsAfter(before('"tool_use_id":"toolu_mock_1"')).map(({ callId, state, agentId }) => [
+      callId,
+      state,
+      agentId,
+    ]);
     assert.deepEqual(states, [
       ["toolu_mock_1", "running", null],
       ["toolu_mock_2", "running", null],
@@ -1161,20 +1518,51 @@ describe("the sub-agents a turn starts, in the transcript Claude Code wrote for 
   });
 
   it("keeps a background sub-agent running, with the agent id its launch gave, until the notification that it ended", () => {
-    const background = agentsAfter(before("<task-notification>")).find(view => view.callId === "toolu_mock_3");
-    assert.deepEqual(background, { callId: "toolu_mock_3", kind: "agent", agentType: "general-purpose", task: "Wait in the background", background: true, agentId: "ae9e21d4d65dacae9", state: "running", toolUses: null, durationMs: null, summary: null });
+    const background = agentsAfter(before("<task-notification>")).find((view) => view.callId === "toolu_mock_3");
+    assert.deepEqual(background, {
+      callId: "toolu_mock_3",
+      kind: "agent",
+      agentType: "general-purpose",
+      task: "Wait in the background",
+      background: true,
+      agentId: "ae9e21d4d65dacae9",
+      state: "running",
+      toolUses: null,
+      durationMs: null,
+      summary: null,
+    });
   });
 
   it("ends a background sub-agent as failed when the notification says it did not complete, and ignores one for another call", () => {
     const notified = (status: string, call: string) =>
-      all.map(line => ({ ...line, text: line.text.includes("<task-notification>") ? line.text.replace("<status>completed</status>", `<status>${status}</status>`).replace("<tool-use-id>toolu_mock_3</tool-use-id>", `<tool-use-id>${call}</tool-use-id>`) : line.text }));
-    assert.equal(agentsAfter(notified("killed", "toolu_mock_3")).find(view => view.callId === "toolu_mock_3")?.state, "failed");
-    assert.equal(agentsAfter(notified("completed", "toolu_other")).find(view => view.callId === "toolu_mock_3")?.state, "running");
+      all.map((line) => ({
+        ...line,
+        text: line.text.includes("<task-notification>")
+          ? line.text
+              .replace("<status>completed</status>", `<status>${status}</status>`)
+              .replace("<tool-use-id>toolu_mock_3</tool-use-id>", `<tool-use-id>${call}</tool-use-id>`)
+          : line.text,
+      }));
+    assert.equal(
+      agentsAfter(notified("killed", "toolu_mock_3")).find((view) => view.callId === "toolu_mock_3")?.state,
+      "failed",
+    );
+    assert.equal(
+      agentsAfter(notified("completed", "toolu_other")).find((view) => view.callId === "toolu_mock_3")?.state,
+      "running",
+    );
   });
 
   it("reads a sub-agent call whose tool result is an error as failed", () => {
-    const failed = all.map(line => ({ ...line, text: line.text.includes('"tool_use_id":"toolu_mock_2"') ? line.text.replace('"is_error":false', '"is_error":true').replace('"type":"tool_result",', '"type":"tool_result","is_error":true,') : line.text }));
-    assert.equal(agentsAfter(failed).find(view => view.callId === "toolu_mock_2")?.state, "failed");
+    const failed = all.map((line) => ({
+      ...line,
+      text: line.text.includes('"tool_use_id":"toolu_mock_2"')
+        ? line.text
+            .replace('"is_error":false', '"is_error":true')
+            .replace('"type":"tool_result",', '"type":"tool_result","is_error":true,')
+        : line.text,
+    }));
+    assert.equal(agentsAfter(failed).find((view) => view.callId === "toolu_mock_2")?.state, "failed");
   });
 
   it("draws nothing of a sub-agent's own transcript as the session's conversation", () => {
@@ -1186,7 +1574,13 @@ describe("the sub-agents a turn starts, in the transcript Claude Code wrote for 
   it("draws a sub-agent's own transcript when told it is one: the prompt it was given, its tool call and its answer", () => {
     const source = new ClaudeCodeConversation({ subAgent: true });
     source.reset(fixtureLines("harness-subagent.jsonl"));
-    assert.deepEqual(outline(source.turns()), [["person: Wait ten seconds with a shell command and tell me when you are done.", "tool: Bash", "agent: The slow helper waited: slow-helper-ok."]]);
+    assert.deepEqual(outline(source.turns()), [
+      [
+        "person: Wait ten seconds with a shell command and tell me when you are done.",
+        "tool: Bash",
+        "agent: The slow helper waited: slow-helper-ok.",
+      ],
+    ]);
     assert.equal(source.turns()[0]?.finished, true);
   });
 });

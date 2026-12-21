@@ -6,7 +6,14 @@ import type { BindableTerminal, Binding } from "../bind/bind.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "../follow/follow.ts";
 import type { Foreground } from "../adapters/claude-code/recognize.ts";
 import { UNSUPPORTED_MESSAGE, type HelperTarget } from "../helper/runner.ts";
-import { subAgentsOf, type CommandsAnswer, type ConversationSource, type FilesAnswer, type SubAgent, type Turn } from "../port/conversation.ts";
+import {
+  subAgentsOf,
+  type CommandsAnswer,
+  type ConversationSource,
+  type FilesAnswer,
+  type SubAgent,
+  type Turn,
+} from "../port/conversation.ts";
 import type { CommandsTarget } from "../adapters/claude-code/commands.ts";
 import type { FollowLine } from "../follow/records.ts";
 import type { ImageSource } from "./images.ts";
@@ -42,7 +49,13 @@ export type SessionDeps = {
 };
 
 /** The terminal the chat shows: where its helper runs, the program Herdr detects in it and how many turns it has finished. */
-export type ShownTerminal = { terminal: string; machine: string | null; local: boolean; programKey: string; turn: number };
+export type ShownTerminal = {
+  terminal: string;
+  machine: string | null;
+  local: boolean;
+  programKey: string;
+  turn: number;
+};
 
 /** What a frame sees: the terminal shown, if any, and the addresses of every terminal that exists. */
 export type Observation = { shown: ShownTerminal | undefined; open: ReadonlySet<string> };
@@ -114,27 +127,38 @@ const sentence = (text: string): string => {
 /** How long the follower has been failing: the calls in a row and when the first of them was made. */
 type Trouble = { failures: number; since: number | undefined };
 
-const backoffAfter = (failures: number): number => Math.min(BACKOFF_START_MS * 2 ** Math.max(0, failures - 1), BACKOFF_MAX_MS);
+const backoffAfter = (failures: number): number =>
+  Math.min(BACKOFF_START_MS * 2 ** Math.max(0, failures - 1), BACKOFF_MAX_MS);
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** The foreground process of an `hc get --json` answer; null when it names none or not one a binder can use. */
 function foregroundOf(value: unknown): Foreground {
   if (!isRecord(value)) return null;
   const { pid, name, argv, cwd } = value;
-  if (typeof pid !== "number" || typeof name !== "string" || !Array.isArray(argv) || !argv.every(item => typeof item === "string")) return null;
+  if (
+    typeof pid !== "number" ||
+    typeof name !== "string" ||
+    !Array.isArray(argv) ||
+    !argv.every((item) => typeof item === "string")
+  )
+    return null;
   const found = { pid, name, argv: argv.map(String) };
   return typeof cwd === "string" || cwd === null ? { ...found, cwd } : found;
 }
 
 /** Where an agent works: the machine to run on (null for this computer), its folder there and its foreground process; or why that is not known. */
-type Place = { kind: "at"; on: string | null; folder: string; foreground: Foreground } | { kind: "nowhere"; reason: string };
+type Place =
+  | { kind: "at"; on: string | null; folder: string; foreground: Foreground }
+  | { kind: "nowhere"; reason: string };
 
 /** Where the shown terminal's agent works, from what `hc get` last said about it. */
 function placeOf(shown: ShownTerminal, described: { foreground: Foreground } | undefined): Place {
   if (described === undefined) return { kind: "nowhere", reason: "the terminal is not described yet" };
   const folder = described.foreground?.cwd;
-  if (typeof folder !== "string" || folder === "") return { kind: "nowhere", reason: "the terminal's folder is not known" };
+  if (typeof folder !== "string" || folder === "")
+    return { kind: "nowhere", reason: "the terminal's folder is not known" };
   return { kind: "at", on: shown.local ? null : shown.machine, folder, foreground: described.foreground };
 }
 
@@ -144,7 +168,8 @@ type Described = { kind: "described"; foreground: Foreground; turn: number } | {
 /** What one call of the follower came to, in one shape: the lines (`reset` for the first read and a reset), idle, or a stop. */
 type Heard = NextAnswer;
 
-const heardOpen = (answer: OpenAnswer): Heard => (answer.kind === "lines" ? { kind: "lines", lines: answer.lines, reset: true } : answer);
+const heardOpen = (answer: OpenAnswer): Heard =>
+  answer.kind === "lines" ? { kind: "lines", lines: answer.lines, reset: true } : answer;
 
 /**
  * The conversation of one terminal at a time: `observe` it from each frame, and draw `state()`.
@@ -209,7 +234,11 @@ export class ChatSession {
       this.detach();
       return;
     }
-    if (this.shown !== undefined && (this.shown.terminal !== next.terminal || this.shown.programKey !== next.programKey)) this.detach();
+    if (
+      this.shown !== undefined &&
+      (this.shown.terminal !== next.terminal || this.shown.programKey !== next.programKey)
+    )
+      this.detach();
     if (this.shown === undefined) {
       this.adapter = this.deps.adapterFor(next.programKey);
       this.finding = this.adapter !== undefined;
@@ -279,7 +308,13 @@ export class ChatSession {
   loadEarlier(): void {
     const follower = this.follower;
     const conversation = this.conversation;
-    if (follower === undefined || conversation === undefined || this.earlier !== "available" || this.deps.clock.now() < this.earlierNotBefore) return;
+    if (
+      follower === undefined ||
+      conversation === undefined ||
+      this.earlier !== "available" ||
+      this.deps.clock.now() < this.earlierNotBefore
+    )
+      return;
     this.earlier = "loading";
     void this.pageBack(this.generation, follower, conversation);
     this.deps.changed();
@@ -300,7 +335,12 @@ export class ChatSession {
     if (place.kind === "nowhere") return { kind: "unknown", reason: place.reason };
     const transcript = this.transcript;
     try {
-      return await adapter.commands({ on: place.on, folder: place.folder, foreground: place.foreground, ...(transcript === undefined ? {} : { transcript }) });
+      return await adapter.commands({
+        on: place.on,
+        folder: place.folder,
+        foreground: place.foreground,
+        ...(transcript === undefined ? {} : { transcript }),
+      });
     } catch (error) {
       return { kind: "unknown", reason: error instanceof Error ? error.message : String(error) };
     }
@@ -320,7 +360,8 @@ export class ChatSession {
     let described = this.described;
     if (this.adapter === undefined) {
       const answer = await this.describe(shown);
-      if (answer.kind === "failed") return { kind: "unknown", reason: `hc get ${shown.terminal} failed: ${answer.reason}` };
+      if (answer.kind === "failed")
+        return { kind: "unknown", reason: `hc get ${shown.terminal} failed: ${answer.reason}` };
       described = { foreground: answer.foreground, turn: answer.turn };
     }
     const place = placeOf(shown, described);
@@ -441,7 +482,13 @@ export class ChatSession {
     const { shown, adapter, described } = this;
     if (shown === undefined || adapter === undefined || described === undefined) return;
     this.asked.set(shown.terminal, adapter);
-    const binding = await this.binding(adapter, { terminal: shown.terminal, machine: shown.machine, local: shown.local, foreground: described.foreground, turn: described.turn });
+    const binding = await this.binding(adapter, {
+      terminal: shown.terminal,
+      machine: shown.machine,
+      local: shown.local,
+      foreground: described.foreground,
+      turn: described.turn,
+    });
     if (generation !== this.generation || refresh !== this.refreshes) return;
     if (binding.kind === "bound") {
       this.follow(adapter, shown, binding);
@@ -453,7 +500,11 @@ export class ChatSession {
   }
 
   private cantTell(reason: string): void {
-    this.problem = { kind: "cant-tell", text: CANT_TELL_HEADLINE, hint: `${sentence(reason)} Choosing a conversation by hand comes later.` };
+    this.problem = {
+      kind: "cant-tell",
+      text: CANT_TELL_HEADLINE,
+      hint: `${sentence(reason)} Choosing a conversation by hand comes later.`,
+    };
     this.deps.changed();
   }
 
@@ -470,7 +521,8 @@ export class ChatSession {
     } catch (error) {
       return { kind: "failed", reason: error instanceof Error ? error.message : String(error) };
     }
-    if (run.code !== 0) return { kind: "failed", reason: run.stderr.trim().split("\n")[0] || `hc exited with code ${run.code}` };
+    if (run.code !== 0)
+      return { kind: "failed", reason: run.stderr.trim().split("\n")[0] || `hc exited with code ${run.code}` };
     let parsed: unknown;
     try {
       parsed = JSON.parse(run.stdout);
@@ -486,7 +538,10 @@ export class ChatSession {
     try {
       return await adapter.bind(terminal);
     } catch (error) {
-      return { kind: "cant-tell", reason: `the binder failed: ${error instanceof Error ? error.message : String(error)}` };
+      return {
+        kind: "cant-tell",
+        reason: `the binder failed: ${error instanceof Error ? error.message : String(error)}`,
+      };
     }
   }
 
@@ -498,7 +553,13 @@ export class ChatSession {
     const target = { terminal: shown.terminal, machine: shown.machine, local: shown.local };
     const follower = adapter.follow(target, binding.transcript);
     if (adapter.subAgents !== undefined) {
-      this.watch = new SubAgentWatch({ source: adapter.subAgents, target, transcript: binding.transcript, clock: this.deps.clock, changed: () => this.deps.changed() });
+      this.watch = new SubAgentWatch({
+        source: adapter.subAgents,
+        target,
+        transcript: binding.transcript,
+        clock: this.deps.clock,
+        changed: () => this.deps.changed(),
+      });
     }
     this.follower = follower;
     this.source = { target, transcript: binding.transcript };
@@ -565,7 +626,10 @@ export class ChatSession {
       case "unsupported":
         trouble.failures += 1;
         trouble.since ??= this.deps.clock.now();
-        this.showTrouble(heard.kind === "unsupported" ? undefined : heard.message, this.deps.clock.now() - trouble.since);
+        this.showTrouble(
+          heard.kind === "unsupported" ? undefined : heard.message,
+          this.deps.clock.now() - trouble.since,
+        );
         return this.pace(startedAt, backoffAfter(trouble.failures));
       case "refused":
         this.stop(heard.reason);
@@ -637,7 +701,10 @@ export class ChatSession {
   private showTrouble(message: string | undefined, lasted: number): void {
     if (message !== undefined && lasted < FAILURE_SHOWN_AFTER_MS) return;
     if (this.loaded) {
-      this.notice = message === undefined ? sentence(UNSUPPORTED_MESSAGE) : `Can't reach the conversation: ${message}. Trying again.`;
+      this.notice =
+        message === undefined
+          ? sentence(UNSUPPORTED_MESSAGE)
+          : `Can't reach the conversation: ${message}. Trying again.`;
     } else if (message === undefined) {
       this.problem = { kind: "unsupported", text: NO_CONVERSATION_HEADLINE, hint: UNSUPPORTED_MESSAGE };
     } else {
@@ -657,7 +724,11 @@ export class ChatSession {
     this.deps.changed();
   }
 
-  private async pageBack(generation: number, follower: TranscriptFollower, conversation: ConversationSource): Promise<void> {
+  private async pageBack(
+    generation: number,
+    follower: TranscriptFollower,
+    conversation: ConversationSource,
+  ): Promise<void> {
     const answer: EarlierAnswer | { kind: "failed"; message: string } = await this.guarded(() => follower.earlier());
     if (generation !== this.generation || this.follower !== follower) return;
     switch (answer.kind) {

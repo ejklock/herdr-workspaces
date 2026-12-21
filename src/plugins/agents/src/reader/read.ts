@@ -4,7 +4,11 @@ import { BY_TERMINAL_KEY, MAX_SNAPSHOT_CHARS, WANT_KEY, parseSnapshot, type Usag
 export type ExecResult = { code: number; stdout: string; stderr: string };
 
 /** Herdr's `exec`: runs a program on `on` (a machine's name), or on this computer when `on` is null. */
-export type Exec = (command: string, args?: string[], options?: { on?: string | null; timeout?: number }) => Promise<ExecResult>;
+export type Exec = (
+  command: string,
+  args?: string[],
+  options?: { on?: string | null; timeout?: number },
+) => Promise<ExecResult>;
 
 /** A terminal whose usage a consumer shows: Herdr's terminal id and the machine it runs on, null for this computer. */
 export type UsageTarget = { terminal: string; machine: string | null };
@@ -55,7 +59,10 @@ export async function readSnapshot(host: ReadHost, target: UsageTarget): Promise
   const id = fileIdOf(target);
   if (id === undefined) return undefined;
   try {
-    const result = await host.exec("sh", ["-c", READ_SCRIPT, "herdr-usage", id], { on: target.machine, timeout: READ_TIMEOUT_MS });
+    const result = await host.exec("sh", ["-c", READ_SCRIPT, "herdr-usage", id], {
+      on: target.machine,
+      timeout: READ_TIMEOUT_MS,
+    });
     return result.code === 0 ? parseSnapshot(result.stdout) : undefined;
   } catch {
     return undefined;
@@ -95,8 +102,13 @@ export function parseWant(value: unknown): UsageTarget[] {
  * @returns {Promise<Record<string, UsageSnapshot>>} Each snapshot read, keyed by Herdr's terminal id; a terminal
  *   whose read failed is absent.
  */
-export async function readWanted(host: ReadHost, targets: readonly UsageTarget[]): Promise<Record<string, UsageSnapshot>> {
-  const read = await Promise.all(targets.map(async target => [target.terminal, await readSnapshot(host, target)] as const));
+export async function readWanted(
+  host: ReadHost,
+  targets: readonly UsageTarget[],
+): Promise<Record<string, UsageSnapshot>> {
+  const read = await Promise.all(
+    targets.map(async (target) => [target.terminal, await readSnapshot(host, target)] as const),
+  );
   const byTerminal: Record<string, UsageSnapshot> = {};
   for (const [terminal, snapshot] of read) {
     if (snapshot !== undefined) byTerminal[terminal] = snapshot;
@@ -105,7 +117,10 @@ export async function readWanted(host: ReadHost, targets: readonly UsageTarget[]
 }
 
 /** The host the publisher reads through and publishes to: Herdr's exec and its shared state. */
-export type PublishHost = ReadHost & { shared: (key: string) => unknown; setShared: (key: string, value: unknown) => unknown };
+export type PublishHost = ReadHost & {
+  shared: (key: string) => unknown;
+  setShared: (key: string, value: unknown) => unknown;
+};
 
 /** Reads the terminals the shared want key names and publishes their snapshots under the by-terminal key. */
 export class UsagePublisher {

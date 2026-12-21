@@ -21,7 +21,9 @@ const window = (args: string[]): string[] => args.slice(args.indexOf("-n"), args
 
 describe("branch commits parsing", () => {
   it("reads NUL-separated records of five fields into objects in order", () => {
-    const text = record(SHA(1), "aaaaaaa", "first", "Ann", "1700000000") + record(SHA(2), "bbbbbbb", "second", "Bob", "1700003600");
+    const text =
+      record(SHA(1), "aaaaaaa", "first", "Ann", "1700000000") +
+      record(SHA(2), "bbbbbbb", "second", "Bob", "1700003600");
     assert.deepEqual(parseCommits(text), [
       { sha: SHA(1), short: "aaaaaaa", subject: "first", author: "Ann", time: 1700000000 },
       { sha: SHA(2), short: "bbbbbbb", subject: "second", author: "Bob", time: 1700003600 },
@@ -29,12 +31,19 @@ describe("branch commits parsing", () => {
   });
 
   it("skips a record whose time is not a number, as for any other malformed field", () => {
-    const text = record(SHA(1), "aaaaaaa", "s", "Ann", "2 days ago") + record(SHA(2), "bbbbbbb", "t", "Bob", "") + record(SHA(3), "ccccccc", "u", "Cy", "1700000000");
-    assert.deepEqual(parseCommits(text).map(c => c.sha), [SHA(3)]);
+    const text =
+      record(SHA(1), "aaaaaaa", "s", "Ann", "2 days ago") +
+      record(SHA(2), "bbbbbbb", "t", "Bob", "") +
+      record(SHA(3), "ccccccc", "u", "Cy", "1700000000");
+    assert.deepEqual(
+      parseCommits(text).map((c) => c.sha),
+      [SHA(3)],
+    );
   });
 
   it("reads the committer time in Unix seconds", () => {
-    for (const args of [historyArgs(1), outgoingArgs(), incomingArgs()]) assert.ok(args.some(a => a.startsWith("--format=") && a.endsWith("%x1f%ct")));
+    for (const args of [historyArgs(1), outgoingArgs(), incomingArgs()])
+      assert.ok(args.some((a) => a.startsWith("--format=") && a.endsWith("%x1f%ct")));
   });
 
   it("keeps a subject with tabs or pipes whole", () => {
@@ -52,7 +61,10 @@ describe("branch commits parsing", () => {
 
   it("skips a record with fewer than five fields", () => {
     const text = record(SHA(1), "aaaaaaa", "s", "Ann") + record(SHA(2), "bbbbbbb", "t", "Bob", "1700000000");
-    assert.deepEqual(parseCommits(text).map(c => c.sha), [SHA(2)]);
+    assert.deepEqual(
+      parseCommits(text).map((c) => c.sha),
+      [SHA(2)],
+    );
   });
 });
 
@@ -64,8 +76,21 @@ describe("branch commits arguments", () => {
   });
 
   it("reads Outgoing and Incoming as upstream ranges limited to 50 commits", () => {
-    const out = outgoingArgs(), inc = incomingArgs();
-    assert.deepEqual([out.slice(-2), inc.slice(-2)], [["@{upstream}..HEAD", "--"], ["HEAD..@{upstream}", "--"]]);
-    assert.deepEqual([window(out), window(inc)], [["-n", "50"], ["-n", "50"]]);
+    const out = outgoingArgs(),
+      inc = incomingArgs();
+    assert.deepEqual(
+      [out.slice(-2), inc.slice(-2)],
+      [
+        ["@{upstream}..HEAD", "--"],
+        ["HEAD..@{upstream}", "--"],
+      ],
+    );
+    assert.deepEqual(
+      [window(out), window(inc)],
+      [
+        ["-n", "50"],
+        ["-n", "50"],
+      ],
+    );
   });
 });

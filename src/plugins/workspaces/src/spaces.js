@@ -7,8 +7,60 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, terminals, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, appHome, readTextFile, writeTextFile, notify, nextCommand, pickFolder } from "herdr";
-import { FOLDER_PICKER_BUTTON, FOLDER_SPACE_REQUEST_KEY, isNewWindowRequest, newSpaceIsLocal, newSpaceOffersFolder, newSpacePopupHeight, FOCUS_KEY, focusReady, firstListedSpace, storeHome, storePaths, machineOf, unplacedTerminals, visibleSpaces, activeWorkspace, sidebarMachines, newSpaceStep, addTarget, placeLabelArgs, settledStore, spaceListState, showsCoreRow, sidebarSections, arrangeRows, machineFoldKey, foldedAway, spaceGroup, moveToGroup, updateStore, spaceCardFooter, badgeFill } from "./lib.js";
+import {
+  spaces,
+  machines,
+  terminals,
+  panes,
+  run,
+  openOverlay,
+  exec,
+  hc,
+  theme,
+  shared,
+  setShared,
+  watchFolder,
+  window,
+  appHome,
+  readTextFile,
+  writeTextFile,
+  notify,
+  nextCommand,
+  pickFolder,
+} from "herdr";
+import {
+  FOLDER_PICKER_BUTTON,
+  FOLDER_SPACE_REQUEST_KEY,
+  isNewWindowRequest,
+  newSpaceIsLocal,
+  newSpaceOffersFolder,
+  newSpacePopupHeight,
+  FOCUS_KEY,
+  focusReady,
+  firstListedSpace,
+  storeHome,
+  storePaths,
+  machineOf,
+  unplacedTerminals,
+  visibleSpaces,
+  activeWorkspace,
+  sidebarMachines,
+  newSpaceStep,
+  addTarget,
+  placeLabelArgs,
+  settledStore,
+  spaceListState,
+  showsCoreRow,
+  sidebarSections,
+  arrangeRows,
+  machineFoldKey,
+  foldedAway,
+  spaceGroup,
+  moveToGroup,
+  updateStore,
+  spaceCardFooter,
+  badgeFill,
+} from "./lib.js";
 import { followWorkspaceStore, openWorkspaceDialog } from "./switcher.js";
 import { narrow } from "./sidebar.js";
 
@@ -61,7 +113,7 @@ export default class Spaces extends View {
     followWorkspaceStore(this, cx);
     this.followCommands(cx);
     this.refreshMachines(cx);
-    cx.timer.every(15000, cx => this.refreshMachines(cx));
+    cx.timer.every(15000, (cx) => this.refreshMachines(cx));
     // `git status` walks the whole tree, on another machine a process there:
     // only when its answer could have changed (see `due`).
     cx.timer.every(250, (cx) => this.checkNew(cx));
@@ -69,7 +121,11 @@ export default class Spaces extends View {
 
   // Makes a space on the active workspace's core, or opens Edit when it names none; before any store is read it waits for the file instead of making it on the local core.
   async newSpace() {
-    const store = await settledStore(this.store, readTextFile, storePaths(storeHome(shared("workspaces.home"), appHome())).file).catch(() => this.store);
+    const store = await settledStore(
+      this.store,
+      readTextFile,
+      storePaths(storeHome(shared("workspaces.home"), appHome())).file,
+    ).catch(() => this.store);
     const step = newSpaceStep(store, shared("workspaces.active"));
     if (step.edit) openWorkspaceDialog(step.edit);
     else run("space.new", step.create);
@@ -80,19 +136,31 @@ export default class Spaces extends View {
     const request = shared(FOLDER_SPACE_REQUEST_KEY);
     if (!isNewWindowRequest(request, this.handledFolderSeq)) return;
     this.handledFolderSeq = request.seq;
-    cx.spawn(async () => { await this.newSpaceInFolder(); });
+    cx.spawn(async () => {
+      await this.newSpaceInFolder();
+    });
   }
 
   // Makes a space in a folder the person picks, on the active workspace's core; opens Edit when it names none. On this computer the system picker chooses (nothing is made when it is cancelled); on a remote core the folder chooser lists that machine's folders.
   async newSpaceInFolder() {
-    const store = await settledStore(this.store, readTextFile, storePaths(storeHome(shared("workspaces.home"), appHome())).file).catch(() => this.store);
+    const store = await settledStore(
+      this.store,
+      readTextFile,
+      storePaths(storeHome(shared("workspaces.home"), appHome())).file,
+    ).catch(() => this.store);
     const step = newSpaceStep(store, shared("workspaces.active"));
     if (step.edit) {
       openWorkspaceDialog(step.edit);
       return;
     }
     if (!newSpaceIsLocal(store, shared("workspaces.active"), this.machines)) {
-      openOverlay({ mod: "workspaces", kind: "dialog", width: 520, height: 440, props: { role: "folder-chooser", machine: step.create.machine, create: step.create } });
+      openOverlay({
+        mod: "workspaces",
+        kind: "dialog",
+        width: 520,
+        height: 440,
+        props: { role: "folder-chooser", machine: step.create.machine, create: step.create },
+      });
       return;
     }
     const folder = await pickFolder({ prompt: FOLDER_PICKER_BUTTON });
@@ -102,7 +170,13 @@ export default class Spaces extends View {
   // Opens the "+" menu at the pointer; the folder item is offered whenever the active workspace names a core.
   openNewSpaceMenu() {
     const rows = newSpaceOffersFolder(this.store, shared("workspaces.active")) ? 2 : 1;
-    openOverlay({ mod: "workspaces", kind: "popup", width: 220, height: newSpacePopupHeight(rows), props: { role: "menu", tab: "spaces-new" } });
+    openOverlay({
+      mod: "workspaces",
+      kind: "popup",
+      width: 220,
+      height: newSpacePopupHeight(rows),
+      props: { role: "menu", tab: "spaces-new" },
+    });
   }
 
   // The key command "workspaces.new-space" reaches every copy of this mod; only this role acts on it.
@@ -165,7 +239,9 @@ export default class Spaces extends View {
     if (window().active) {
       for (const k of keys) {
         const asks = this.git[k] || this.unsure.has(k);
-        const hidden = sp.filter((s) => at[s.id] === k).every((s) => foldedAway(this.store, shared("workspaces.active"), this.folded, s));
+        const hidden = sp
+          .filter((s) => at[s.id] === k)
+          .every((s) => foldedAway(this.store, shared("workspaces.active"), this.folded, s));
         if (asks && !hidden && now - (this.checked[k] ?? 0) > FALLBACK) due.add(k);
       }
     }
@@ -179,8 +255,11 @@ export default class Spaces extends View {
   }
 
   refreshMachines(cx) {
-    cx.spawn(async cx => {
-      try { const r = await hc(["machine", "ls", "--json"]); if (r.code === 0) this.machines = (JSON.parse(r.stdout).machines ?? []).filter((m) => !m.temporary); } catch {}
+    cx.spawn(async (cx) => {
+      try {
+        const r = await hc(["machine", "ls", "--json"]);
+        if (r.code === 0) this.machines = (JSON.parse(r.stdout).machines ?? []).filter((m) => !m.temporary);
+      } catch {}
       cx.notify();
     });
   }
@@ -196,7 +275,13 @@ export default class Spaces extends View {
         this.pending.clear();
         for (const key of keys) await this.check(key, cx);
       }
-      const used = new Set(Object.values(this.git).filter(Boolean).map((g) => JSON.parse(g.repo)).filter(([on]) => !on).map(([, repo]) => repo));
+      const used = new Set(
+        Object.values(this.git)
+          .filter(Boolean)
+          .map((g) => JSON.parse(g.repo))
+          .filter(([on]) => !on)
+          .map(([, repo]) => repo),
+      );
       for (const repo of this.watching) if (!used.has(repo)) this.watching.delete(repo);
       this.refreshing = false;
       cx.notify();
@@ -211,7 +296,11 @@ export default class Spaces extends View {
     try {
       // No optional locks: a status that touched the index would wake the watch again.
       // Writes nothing under .git (index lock, fsmonitor cookie): watch() would wake on it.
-      const r = await exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v2", "--branch"], { cwd, on });
+      const r = await exec(
+        "git",
+        ["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v2", "--branch"],
+        { cwd, on },
+      );
       if (r.code !== 0) {
         // Only git's own "no" is remembered as no repo; anything else is asked again.
         if (!/not a git repository/i.test(r.stderr)) this.unsure.add(key);
@@ -223,7 +312,14 @@ export default class Spaces extends View {
       const common = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, on });
       const repo = common.stdout.trim();
       const name = repo.endsWith("/.git") ? base(repo.slice(0, -5)) : base(repo).replace(/\.git$/, "");
-      const info = { name, branch: null, ahead: 0, behind: 0, repo: JSON.stringify([on, repo]), linked: repo !== `${top.stdout.trim()}/.git` };
+      const info = {
+        name,
+        branch: null,
+        ahead: 0,
+        behind: 0,
+        repo: JSON.stringify([on, repo]),
+        linked: repo !== `${top.stdout.trim()}/.git`,
+      };
       for (const line of r.stdout.split("\n")) {
         if (line.startsWith("# branch.head ")) info.branch = line.slice(14);
         else if (line.startsWith("# branch.ab ")) {
@@ -249,20 +345,38 @@ export default class Spaces extends View {
         while (this.watching.has(repo)) {
           await watchFolder(repo);
           const mine = JSON.stringify([null, repo]);
-          if (this.watching.has(repo)) this.refreshGit(Object.keys(this.git).filter((k) => this.git[k]?.repo === mine), cx);
+          if (this.watching.has(repo))
+            this.refreshGit(
+              Object.keys(this.git).filter((k) => this.git[k]?.repo === mine),
+              cx,
+            );
         }
-      } catch { this.watching.delete(repo); }
+      } catch {
+        this.watching.delete(repo);
+      }
     });
   }
 
   // `groupSpace` is the space whose group the menu's "Move to group…" changes (a nested worktree's main checkout).
   menu(w, groupSpace) {
     // A popup is as tall as its items; height is only the most.
-    openOverlay({ mod: "workspaces", kind: "popup", width: 200, height: 300, props: { role: "menu", tab: "space", target: { id: w.id, groupSpace } } });
+    openOverlay({
+      mod: "workspaces",
+      kind: "popup",
+      width: 200,
+      height: 300,
+      props: { role: "menu", tab: "space", target: { id: w.id, groupSpace } },
+    });
   }
 
   groupMenu(g) {
-    openOverlay({ mod: "workspaces", kind: "popup", width: 200, height: 120, props: { role: "menu", tab: "group", target: { id: g.id } } });
+    openOverlay({
+      mod: "workspaces",
+      kind: "popup",
+      width: 200,
+      height: 120,
+      props: { role: "menu", tab: "group", target: { id: g.id } },
+    });
   }
 
   // Puts a space in a group of the active workspace (none when `groupId` is undefined) unless it is already there; a refusal or failed write shows as a toast.
@@ -272,7 +386,11 @@ export default class Spaces extends View {
     const live = spaces();
     let result;
     try {
-      result = await updateStore({ read: readTextFile, write: writeTextFile }, storePaths(storeHome(shared("workspaces.home"), appHome())).file, (store) => moveToGroup(store, active, live, spaceId, groupId));
+      result = await updateStore(
+        { read: readTextFile, write: writeTextFile },
+        storePaths(storeHome(shared("workspaces.home"), appHome())).file,
+        (store) => moveToGroup(store, active, live, spaceId, groupId),
+      );
     } catch (e) {
       result = { error: e.message ?? String(e) };
     }
@@ -281,11 +399,20 @@ export default class Spaces extends View {
 
   // Spaces in order, each worktree space moved under its main checkout's.
   ordered() {
-    const all = spaces(), ps = panes();
+    const all = spaces(),
+      ps = panes();
     const sp = visibleSpaces(this.store, shared("workspaces.active"), all);
-    const ready = (w) => this.shown.has(w.id) || where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
+    const ready = (w) =>
+      this.shown.has(w.id) || where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
     for (const w of all) if (!this.shown.has(w.id) && ready(w)) this.shown.add(w.id);
-    const list = sp.map((w) => ({ w, i: all.findIndex((s) => s.id === w.id), g: this.git[where(w, ps)] ?? null, folder: place(w, ps) })).filter((r) => this.shown.has(r.w.id));
+    const list = sp
+      .map((w) => ({
+        w,
+        i: all.findIndex((s) => s.id === w.id),
+        g: this.git[where(w, ps)] ?? null,
+        folder: place(w, ps),
+      }))
+      .filter((r) => this.shown.has(r.w.id));
     const out = arrangeRows(list);
     this.anchors = new Map(out.map((r) => [r.w.id, r.groupSpace]));
     return out;
@@ -301,8 +428,29 @@ export default class Spaces extends View {
     const rows = this.ordered();
     const active = activeWorkspace(this.store, shared("workspaces.active"));
     const state = spaceListState(!rows.length && this.loading(active?.machine ?? null), rows.length);
-    if (state === "loading") return [div().id("machine-loading-local").h(28).flex_none().px(8).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…")];
-    if (state === "empty" && active) return [h_flex().id("workspace-empty").h(28).flex_none().px(8).items_center().text_size(12).text_color(t.dim).child(collapsed ? "…" : `No spaces in ${active.name}`)];
+    if (state === "loading")
+      return [
+        div()
+          .id("machine-loading-local")
+          .h(28)
+          .flex_none()
+          .px(8)
+          .text_size(12)
+          .text_color(t.dim)
+          .child(collapsed ? "…" : "Loading…"),
+      ];
+    if (state === "empty" && active)
+      return [
+        h_flex()
+          .id("workspace-empty")
+          .h(28)
+          .flex_none()
+          .px(8)
+          .items_center()
+          .text_size(12)
+          .text_color(t.dim)
+          .child(collapsed ? "…" : `No spaces in ${active.name}`),
+      ];
     return sidebarSections(this.store, shared("workspaces.active"), rows).flatMap((s) => this.section(s, t, collapsed));
   }
 
@@ -317,18 +465,33 @@ export default class Spaces extends View {
 
   // A section's rows; a header only for another machine (one no workspace owns) that holds one of them, so a machine appears under each group that holds its spaces.
   machineRows(rows, draw, t, collapsed, scope) {
-    const headed = sidebarMachines(this.store, rows.map(r => r.w));
-    const plain = rows.filter(r => !headed.includes(r.w.machine));
-    return [...plain.map(draw), ...headed.flatMap((m) => [
-      this.machineHeader(m, t, collapsed, scope),
-      ...(this.folded.has(machineFoldKey(scope, m)) ? [] : rows.filter((r) => r.w.machine === m).map(draw)),
-    ])];
+    const headed = sidebarMachines(
+      this.store,
+      rows.map((r) => r.w),
+    );
+    const plain = rows.filter((r) => !headed.includes(r.w.machine));
+    return [
+      ...plain.map(draw),
+      ...headed.flatMap((m) => [
+        this.machineHeader(m, t, collapsed, scope),
+        ...(this.folded.has(machineFoldKey(scope, m)) ? [] : rows.filter((r) => r.w.machine === m).map(draw)),
+      ]),
+    ];
   }
 
   // The fold row of a group: chevron, name and count. Click folds it; releasing a dragged space on it moves the space in; right-click opens its menu.
   groupHeader(group, count, folded, t) {
-    return h_flex().id(`group-${group.id}`).h(26).flex_none().px(8).gap(7).items_center().text_size(11).text_color(t.dim)
-      .cursor_pointer().hover(s => s.bg(t.hover))
+    return h_flex()
+      .id(`group-${group.id}`)
+      .h(26)
+      .flex_none()
+      .px(8)
+      .gap(7)
+      .items_center()
+      .text_size(11)
+      .text_color(t.dim)
+      .cursor_pointer()
+      .hover((s) => s.bg(t.hover))
       .on_mouse_up("left", (_e, cx) => {
         const from = this.pressed;
         this.pressed = null;
@@ -337,7 +500,11 @@ export default class Spaces extends View {
         cx.notify();
       })
       .on_mouse_down("right", () => this.groupMenu(group))
-      .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none())
+      .child(
+        svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`)
+          .size(11)
+          .flex_none(),
+      )
       .child(div().flex_1().truncate().child(group.name))
       .child(div().flex_none().child(String(count)));
   }
@@ -350,20 +517,32 @@ export default class Spaces extends View {
 
   // True while a machine's layout is still being read or one of its spaces waits for its git.
   loading(m) {
-    const layout = machines().find(k => k.name === m)?.layout;
-    return layout === "loading" || (!layout && this.machines.some(k => k.name === m && k.state === "connected"))
-      || spaces().some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
+    const layout = machines().find((k) => k.name === m)?.layout;
+    return (
+      layout === "loading" ||
+      (!layout && this.machines.some((k) => k.name === m && k.state === "connected")) ||
+      spaces().some((s) => (s.machine ?? null) === m && !this.shown.has(s.id))
+    );
   }
 
   // The fold row of another machine: its name, state, a + that makes a space there, and the fold chevron.
   machineHeader(m, t, collapsed, scope) {
-    const machine = this.machines.find(k => k.name === m);
+    const machine = this.machines.find((k) => k.name === m);
     const connected = machine?.state === "connected";
     const key = machineFoldKey(scope, m);
     const folded = this.folded.has(key);
     const at = scope ? `${m}-in-${scope}` : m;
-    return h_flex().id(`machine-${at}`).h(26).flex_none().px(collapsed ? 2 : 8).gap(7).items_center().text_size(11).text_color(t.dim)
-      .cursor_pointer().hover(s => s.bg(t.hover))
+    return h_flex()
+      .id(`machine-${at}`)
+      .h(26)
+      .flex_none()
+      .px(collapsed ? 2 : 8)
+      .gap(7)
+      .items_center()
+      .text_size(11)
+      .text_color(t.dim)
+      .cursor_pointer()
+      .hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => {
         if (folded) this.folded.delete(key);
         else this.folded.add(key);
@@ -371,12 +550,44 @@ export default class Spaces extends View {
         cx.notify();
       })
       .child(svg("mods/workspace-chrome/server.svg").size(13).flex_none())
-      .when(!collapsed, el => el.child(div().flex_1().truncate().child(m))
-        .when(!connected, el => el.child(div().flex_none().child((machine?.state ?? "asleep").replace(/_/g, " "))))
-        .when(connected, el => el.child(div().id(`machine-add-${at}`).flex_none().px(4).rounded(4).hover(s => s.bg(t.hover).text_color(t.foreground))
-          .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: m }); }).child("+")))
-        .child(div().size(6).rounded(3).flex_none().bg(connected ? t.ansi2 : t.dim))
-        .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none()));
+      .when(!collapsed, (el) =>
+        el
+          .child(div().flex_1().truncate().child(m))
+          .when(!connected, (el) =>
+            el.child(
+              div()
+                .flex_none()
+                .child((machine?.state ?? "asleep").replace(/_/g, " ")),
+            ),
+          )
+          .when(connected, (el) =>
+            el.child(
+              div()
+                .id(`machine-add-${at}`)
+                .flex_none()
+                .px(4)
+                .rounded(4)
+                .hover((s) => s.bg(t.hover).text_color(t.foreground))
+                .on_click((_e, cx) => {
+                  cx.stop_propagation();
+                  run("space.new", { machine: m });
+                })
+                .child("+"),
+            ),
+          )
+          .child(
+            div()
+              .size(6)
+              .rounded(3)
+              .flex_none()
+              .bg(connected ? t.ansi2 : t.dim),
+          )
+          .child(
+            svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`)
+              .size(11)
+              .flex_none(),
+          ),
+      );
   }
 
   // A card's first line: the badge in the space's color (a worktree's indent and branch icon instead), the name, and
@@ -387,10 +598,28 @@ export default class Spaces extends View {
       .h(18)
       .gap(9)
       .items_center()
-      .when(Boolean(tree), (el) => el.pl(22).child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(t.dim)))
-      .when(!tree, (el) => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(9.5).font_bold().text_color("#ffffff").child(foot.badge)))
+      .when(Boolean(tree), (el) =>
+        el.pl(22).child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(t.dim)),
+      )
+      .when(!tree, (el) =>
+        el.child(
+          h_flex()
+            .size(18)
+            .flex_none()
+            .rounded(5)
+            .bg(fill)
+            .items_center()
+            .justify_center()
+            .text_size(9.5)
+            .font_bold()
+            .text_color("#ffffff")
+            .child(foot.badge),
+        ),
+      )
       .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(w.name))
-      .when(needsYou(w.status), (el) => el.child(div().flex_none().text_color(tone(t, w.status)).child(glyph(w.status))));
+      .when(needsYou(w.status), (el) =>
+        el.child(div().flex_none().text_color(tone(t, w.status)).child(glyph(w.status))),
+      );
   }
 
   // A card's second line, under the name: the machine (this computer by its icon alone, its name in the tooltip), the
@@ -403,12 +632,18 @@ export default class Spaces extends View {
       .items_center()
       .text_size(11)
       .text_color(t.dim)
-      .child(h_flex().id(`space-machine-${w.id}`).min_w(0).gap(4).items_center()
-        .when(foot.machine.here, (el) => el.flex_none())
-        .when(!foot.machine.here, (el) => el.flex_shrink_1())
-        .tooltip(foot.machine.label)
-        .child(svg(`mods/workspace-chrome/${foot.machine.icon}.svg`).size(11).flex_none())
-        .when(!foot.machine.here, (el) => el.child(div().min_w(0).truncate().child(foot.machine.label))))
+      .child(
+        h_flex()
+          .id(`space-machine-${w.id}`)
+          .min_w(0)
+          .gap(4)
+          .items_center()
+          .when(foot.machine.here, (el) => el.flex_none())
+          .when(!foot.machine.here, (el) => el.flex_shrink_1())
+          .tooltip(foot.machine.label)
+          .child(svg(`mods/workspace-chrome/${foot.machine.icon}.svg`).size(11).flex_none())
+          .when(!foot.machine.here, (el) => el.child(div().min_w(0).truncate().child(foot.machine.label))),
+      )
       .when(foot.place !== "", (el) => el.child(div().min_w(0).flex_shrink_1().truncate().child(foot.place)))
       .when(foot.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${foot.ahead}`)))
       .when(foot.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${foot.behind}`)));
@@ -435,7 +670,9 @@ export default class Spaces extends View {
       .rounded(8)
       .when(on, (el) => el.bg(t.selected))
       .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
-      .when(this.pressed !== null && this.over === i && this.pressed !== i, (el) => el.border_t(2).border_color(t.accent))
+      .when(this.pressed !== null && this.over === i && this.pressed !== i, (el) =>
+        el.border_t(2).border_color(t.accent),
+      )
       .on_mouse_down("left", () => {
         this.pressed = i;
         this.over = i;
@@ -462,7 +699,11 @@ export default class Spaces extends View {
       .when(w.active, (el) => el.bg(t.raised))
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("space.select", { id: w.id }))
-      .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
+      .child(
+        div()
+          .text_color(w.active ? t.foreground : t.muted)
+          .child(String(i + 1)),
+      )
       .child(div().text_color(tone(t, w.status)).child(glyph(w.status)));
   }
 
@@ -472,31 +713,73 @@ export default class Spaces extends View {
     const collapsed = narrow();
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = spaces();
-    const ids = new Set(sp.map(p => p.id));
+    const ids = new Set(sp.map((p) => p.id));
     const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
     let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;
     for (const p of sp) {
       if (kept[p.id] || p.name === "~") continue;
-      const uses = c => Object.values(kept).filter(v => v === c).length;
-      kept[p.id] = palette.reduce((best, c) => uses(c) < uses(best) ? c : best);
+      const uses = (c) => Object.values(kept).filter((v) => v === c).length;
+      kept[p.id] = palette.reduce((best, c) => (uses(c) < uses(best) ? c : best));
       changed = true;
     }
     if (changed) setShared("space.colors", kept);
-    return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
-      .child(h_flex().h(31).pl(16).pr(10).items_center().justify_between().text_size(11.5).text_color(t.dim)
-        .when(!collapsed, el => el.child("Spaces"))
-        .child(div().id("space-new").p(4).rounded(5).hover(s => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.openNewSpaceMenu()).child("+")))
-      .child(v_flex().flex_1().min_h(0).px(8).pb(14).overflow_y_scrollbar().mode("always")
-        .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
-        .children([...this.coreRow(t, collapsed), ...this.grouped(t, collapsed), ...this.unplaced(t, collapsed)]));
+    return v_flex()
+      .size_full()
+      .min_h(0)
+      .bg(t.chrome)
+      .text_size(13)
+      .child(
+        h_flex()
+          .h(31)
+          .pl(16)
+          .pr(10)
+          .items_center()
+          .justify_between()
+          .text_size(11.5)
+          .text_color(t.dim)
+          .when(!collapsed, (el) => el.child("Spaces"))
+          .child(
+            div()
+              .id("space-new")
+              .p(4)
+              .rounded(5)
+              .hover((s) => s.bg(t.hover).text_color(t.foreground))
+              .on_click(() => this.openNewSpaceMenu())
+              .child("+"),
+          ),
+      )
+      .child(
+        v_flex()
+          .flex_1()
+          .min_h(0)
+          .px(8)
+          .pb(14)
+          .overflow_y_scrollbar()
+          .mode("always")
+          .on_mouse_up("left", (_e, cx) => {
+            this.pressed = null;
+            cx.notify();
+          })
+          .children([...this.coreRow(t, collapsed), ...this.grouped(t, collapsed), ...this.unplaced(t, collapsed)]),
+      );
   }
 
   // The live terminals no space holds, under a header with their count; each row adds it to the shown space or closes it. Not drawn in the narrow rail.
   unplaced(t, collapsed) {
-    const list = collapsed ? [] : unplacedTerminals(this.store, shared("workspaces.active"), terminals(), spaces(), machines());
+    const list = collapsed
+      ? []
+      : unplacedTerminals(this.store, shared("workspaces.active"), terminals(), spaces(), machines());
     if (list.length === 0) return [];
     return [
-      h_flex().id("unplaced-header").h(26).flex_none().px(8).gap(7).items_center().text_size(11).text_color(t.dim)
+      h_flex()
+        .id("unplaced-header")
+        .h(26)
+        .flex_none()
+        .px(8)
+        .gap(7)
+        .items_center()
+        .text_size(11)
+        .text_color(t.dim)
         .child(div().flex_1().truncate().child("Unplaced"))
         .child(div().flex_none().child(String(list.length))),
       ...list.map((term) => this.unplacedRow(term, t)),
@@ -516,32 +799,81 @@ export default class Spaces extends View {
   }
 
   unplacedIcon(id, icon, t, action) {
-    return div().id(id).size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
-      .hover(s => s.bg(t.hover).text_color(t.foreground))
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(action)
+    return div()
+      .id(id)
+      .size(22)
+      .flex_none()
+      .flex()
+      .items_center()
+      .justify_center()
+      .rounded(5)
+      .text_color(t.dim)
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click(action)
       .child(svg(`mods/workspaces/${icon}.svg`).size(13));
   }
 
   unplacedRow(term, t) {
     const machine = machineOf(term.address);
     const target = addTarget(term, spaces());
-    return h_flex().id(`unplaced-${term.address}`).h(28).flex_none().px(8).gap(9).items_center().rounded(6).text_size(12.5)
-      .hover(s => s.bg(t.hover))
+    return h_flex()
+      .id(`unplaced-${term.address}`)
+      .h(28)
+      .flex_none()
+      .px(8)
+      .gap(9)
+      .items_center()
+      .rounded(6)
+      .text_size(12.5)
+      .hover((s) => s.bg(t.hover))
       .child(svg("mods/workspace-chrome/terminal.svg").size(13).flex_none().text_color(t.dim))
-      .child(div().flex_shrink(0).max_w(130).truncate().text_color(t.foreground).child(term.name || term.program?.name || term.address))
-      .child(div().flex_1().truncate().text_color(t.dim).child(base(term.cwd ?? "")))
-      .when(machine !== null, el => el.child(div().flex_none().text_color(t.dim).child(machine)))
-      .when(target !== undefined, el => el.child(this.unplacedIcon(`unplaced-add-${term.address}`, "plus", t, () => void this.addToSpace(term, target))))
-      .child(this.unplacedIcon(`unplaced-close-${term.address}`, "x", t, () => run("terminal.kill", { terminal: term.address })));
+      .child(
+        div()
+          .flex_shrink(0)
+          .max_w(130)
+          .truncate()
+          .text_color(t.foreground)
+          .child(term.name || term.program?.name || term.address),
+      )
+      .child(
+        div()
+          .flex_1()
+          .truncate()
+          .text_color(t.dim)
+          .child(base(term.cwd ?? "")),
+      )
+      .when(machine !== null, (el) => el.child(div().flex_none().text_color(t.dim).child(machine)))
+      .when(target !== undefined, (el) =>
+        el.child(
+          this.unplacedIcon(`unplaced-add-${term.address}`, "plus", t, () => void this.addToSpace(term, target)),
+        ),
+      )
+      .child(
+        this.unplacedIcon(`unplaced-close-${term.address}`, "x", t, () =>
+          run("terminal.kill", { terminal: term.address }),
+        ),
+      );
   }
 
   // One row ahead of the spaces while the active workspace has no core: it opens that workspace in the edit dialog.
   coreRow(t, collapsed) {
     const id = shared("workspaces.active");
     if (collapsed || !showsCoreRow(this.store, id)) return [];
-    return [h_flex().id("workspace-choose-core").h(28).flex_none().px(8).items_center().rounded(6).text_size(12).text_color(t.dim)
-      .cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground))
-      .on_click(() => openWorkspaceDialog(activeWorkspace(this.store, id)))
-      .child("Choose this workspace's core in Edit")];
+    return [
+      h_flex()
+        .id("workspace-choose-core")
+        .h(28)
+        .flex_none()
+        .px(8)
+        .items_center()
+        .rounded(6)
+        .text_size(12)
+        .text_color(t.dim)
+        .cursor_pointer()
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_click(() => openWorkspaceDialog(activeWorkspace(this.store, id)))
+        .child("Choose this workspace's core in Edit"),
+    ];
   }
 }

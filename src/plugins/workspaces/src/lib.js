@@ -5,11 +5,29 @@
 // `grouped: { [spaceId]: groupId }`; both keys are absent while empty.
 
 /** Icon names are the shipped mods/workspace-chrome/<name>.svg files; "layers" stands for Default. */
-export const WORKSPACE_ICONS = ["folder", "server", "monitor", "terminal", "git-branch", "archive", "clock", "file-text", "files", "circle-check"];
+export const WORKSPACE_ICONS = [
+  "folder",
+  "server",
+  "monitor",
+  "terminal",
+  "git-branch",
+  "archive",
+  "clock",
+  "file-text",
+  "files",
+  "circle-check",
+];
 export const DEFAULT_ICON = "layers";
 
 /** Color names are theme names; each shows as the same strong hue as the spaces mod's avatars. */
-export const WORKSPACE_COLORS = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
+export const WORKSPACE_COLORS = {
+  ansi6: "#22a99a",
+  ansi3: "#e3814f",
+  ansi4: "#5b8def",
+  ansi5: "#8b7cf6",
+  ansi2: "#3fae6a",
+  ansi1: "#d9649a",
+};
 
 const FALLBACK_WORKSPACE_ICON = WORKSPACE_ICONS[0];
 const DEFAULT_COLOR = "ansi6";
@@ -82,7 +100,11 @@ const withGroups = ({ groups: _groups, grouped: _grouped, ...rest }, groups, gro
 /** The store without the groups in `gone` and their members. */
 function dropGroups(store, gone) {
   const members = Object.entries(membersOf(store)).filter(([, groupId]) => !gone.has(groupId));
-  return withGroups(store, groupsOf(store).filter((g) => !gone.has(g.id)), Object.fromEntries(members));
+  return withGroups(
+    store,
+    groupsOf(store).filter((g) => !gone.has(g.id)),
+    Object.fromEntries(members),
+  );
 }
 
 /** Groups with a text id and name that no earlier group uses; one naming a workspace must name one the store holds. */
@@ -94,14 +116,20 @@ function parseGroups(list, workspaces) {
     if (!isRecord(entry) || !isText(entry.id) || !isText(entry.name) || seen.has(entry.id)) continue;
     if (entry.workspace !== undefined && !known.has(entry.workspace)) continue;
     seen.add(entry.id);
-    kept.push({ id: entry.id, name: entry.name, ...(entry.workspace === undefined ? {} : { workspace: entry.workspace }) });
+    kept.push({
+      id: entry.id,
+      name: entry.name,
+      ...(entry.workspace === undefined ? {} : { workspace: entry.workspace }),
+    });
   }
   return kept;
 }
 
 function parseGrouped(grouped, groups) {
   const known = new Set(groups.map((g) => g.id));
-  return Object.fromEntries(Object.entries(isRecord(grouped) ? grouped : {}).filter(([, groupId]) => known.has(groupId)));
+  return Object.fromEntries(
+    Object.entries(isRecord(grouped) ? grouped : {}).filter(([, groupId]) => known.has(groupId)),
+  );
 }
 
 /** Reads the file's text. Bad input never throws: it gives an empty store and the reason. */
@@ -118,7 +146,11 @@ export function parseStore(text) {
   }
   const workspaces = parseWorkspaces(data.workspaces);
   const groups = parseGroups(data.groups, workspaces);
-  const store = withGroups({ version: 1, workspaces, assign: parseAssign(data.assign, workspaces) }, groups, parseGrouped(data.grouped, groups));
+  const store = withGroups(
+    { version: 1, workspaces, assign: parseAssign(data.assign, workspaces) },
+    groups,
+    parseGrouped(data.grouped, groups),
+  );
   return { store, error: undefined };
 }
 
@@ -176,7 +208,12 @@ function checkName(store, name, ownId) {
 
 /** An id for a new workspace: the name as a dashed slug, numbered when the store already holds it. */
 export function newWorkspaceId(store, name) {
-  const slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "workspace";
+  const slug =
+    name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "workspace";
   const taken = new Set(store.workspaces.map((w) => w.id));
   let id = slug;
   for (let n = 2; taken.has(id); n += 1) id = `${slug}-${n}`;
@@ -212,14 +249,24 @@ export function renameWorkspace(store, id, fields) {
   if (checked.error) return { error: checked.error };
   const core = "machine" in fields ? checkMachine(store, fields.machine, id) : undefined;
   if (core?.error) return { error: core.error };
-  const edit = (w) => ({ ...(core ? withoutMachine(w) : w), name: checked.name, icon: fields.icon, color: fields.color, ...core });
+  const edit = (w) => ({
+    ...(core ? withoutMachine(w) : w),
+    name: checked.name,
+    icon: fields.icon,
+    color: fields.color,
+    ...core,
+  });
   return { store: { ...store, workspaces: store.workspaces.map((w) => (w.id === id ? edit(w) : w)) } };
 }
 
 /** Removes a workspace with its assignments, its groups and their members. */
 export function deleteWorkspace(store, id) {
   const assign = Object.fromEntries(Object.entries(store.assign).filter(([, workspaceId]) => workspaceId !== id));
-  const gone = new Set(groupsOf(store).filter((g) => g.workspace === id).map((g) => g.id));
+  const gone = new Set(
+    groupsOf(store)
+      .filter((g) => g.workspace === id)
+      .map((g) => g.id),
+  );
   return dropGroups({ ...store, workspaces: store.workspaces.filter((w) => w.id !== id), assign }, gone);
 }
 
@@ -267,7 +314,9 @@ const AGENT_STATUSES = new Set(["working", "blocked", "done", "idle"]);
 /** The [chat pane, terminal] pairs read from what the chat toggle shared; none for anything else. */
 function chatPairs(shared) {
   if (!Array.isArray(shared)) return [];
-  return shared.filter((pair) => Array.isArray(pair) && pair.length === 2 && typeof pair[0] === "string" && typeof pair[1] === "string");
+  return shared.filter(
+    (pair) => Array.isArray(pair) && pair.length === 2 && typeof pair[0] === "string" && typeof pair[1] === "string",
+  );
 }
 
 /**
@@ -277,7 +326,8 @@ function chatPairs(shared) {
 function chatAgent([paneId, address], terminals, panes, spaces) {
   const pane = panes.find((p) => p.pane === paneId && p.mod === CHAT_MOD);
   const terminal = terminals.find((t) => t.address === address);
-  if (pane === undefined || terminal === undefined || terminal.state !== "live" || !AGENT_STATUSES.has(terminal.status)) return undefined;
+  if (pane === undefined || terminal === undefined || terminal.state !== "live" || !AGENT_STATUSES.has(terminal.status))
+    return undefined;
   const space = spaces.find((s) => s.tabs.some((tab) => tab.id === pane.tab));
   if (space === undefined) return undefined;
   const tab = space.tabs.find((t) => t.id === pane.tab);
@@ -439,13 +489,13 @@ export function newSpaceOffersFolder(store, activeId) {
 export const FOLDER_LIST_SCRIPT = [
   "p=$1; h=$2",
   'case $p in "~") p=$HOME;; "~/"*) p=$HOME/${p#"~/"};; esac',
-  "cd -- \"$p\" 2>/dev/null || { printf 'not a folder: %s\\n' \"$1\" >&2; exit 3; }",
+  'cd -- "$p" 2>/dev/null || { printf \'not a folder: %s\\n\' "$1" >&2; exit 3; }',
   "printf '%s\\0' \"$PWD\"",
   'if [ "$h" = 1 ]; then set -- * .[!.]* ..?*; else set -- *; fi',
   "for d do",
   '  [ -d "$d" ] || continue',
   '  if [ -e "$d/.git" ]; then m=g; else m=-; fi',
-  "  printf '%s%s\\0' \"$m\" \"$d\"",
+  '  printf \'%s%s\\0\' "$m" "$d"',
   "done",
   "",
 ].join("\n");
@@ -474,7 +524,9 @@ export function parseFolderList(stdout) {
   if (records.at(-1) === "") records.pop();
   const [folder, ...children] = records;
   if (!folder) return undefined;
-  const all = children.map((r) => ({ name: r.slice(1), git: r[0] === "g" })).sort((a, b) => compareFolderNames(a.name, b.name));
+  const all = children
+    .map((r) => ({ name: r.slice(1), git: r[0] === "g" }))
+    .sort((a, b) => compareFolderNames(a.name, b.name));
   return { folder, rows: all.slice(0, FOLDER_LIST_LIMIT), more: Math.max(0, all.length - FOLDER_LIST_LIMIT) };
 }
 
@@ -583,7 +635,12 @@ const WORKSPACE_ID = /^[a-z0-9-]+$/;
  * reused. An absent id (Default) has its own folder. An id that is not a lowercase slug gives undefined.
  */
 export function windowHome(userHome, id) {
-  const folder = id === undefined || id === null ? DEFAULT_WINDOW_FOLDER : typeof id === "string" && WORKSPACE_ID.test(id) ? id : undefined;
+  const folder =
+    id === undefined || id === null
+      ? DEFAULT_WINDOW_FOLDER
+      : typeof id === "string" && WORKSPACE_ID.test(id)
+        ? id
+        : undefined;
   if (folder === undefined) return undefined;
   return `${userHome.replace(/\/+$/, "")}/${WINDOWS_FOLDER}/${folder}`;
 }
@@ -611,7 +668,13 @@ export function windowShared(text, id, mainHome, mainText) {
   const kept = parseRecord(text);
   const welcomed = parseRecord(mainText)[WELCOMED_KEY];
   if (welcomed !== undefined && welcomed !== null) kept[WELCOMED_KEY] = welcomed;
-  return { ...kept, layout: "Workspaces", "workspaces.active": id ?? null, "workspaces.home": mainHome, [FOCUS_KEY]: true };
+  return {
+    ...kept,
+    layout: "Workspaces",
+    "workspaces.active": id ?? null,
+    "workspaces.home": mainHome,
+    [FOCUS_KEY]: true,
+  };
 }
 
 const WINDOW_SOURCES = [
@@ -649,8 +712,12 @@ const EARLIER_MODS = ["my-files", "my-changes", "my-diff"];
 export function openPlan({ userHome, mainHome, id, appHome, present }) {
   const home = windowHome(userHome, id);
   if (home === undefined || home === appHome) return undefined;
-  const mirrors = WINDOW_SOURCES.filter((s) => !s.optional || present.includes(s.path))
-    .map((s) => ({ kind: "mirror", from: `${mainHome}/${s.path}`, to: `${home}/${s.path}`, dir: s.dir }));
+  const mirrors = WINDOW_SOURCES.filter((s) => !s.optional || present.includes(s.path)).map((s) => ({
+    kind: "mirror",
+    from: `${mainHome}/${s.path}`,
+    to: `${home}/${s.path}`,
+    dir: s.dir,
+  }));
   return [
     { kind: "running", socket: `${home}/herdr-app.sock` },
     { kind: "folders", paths: [home, `${home}/mods`, `${home}/layouts`] },
@@ -658,7 +725,11 @@ export function openPlan({ userHome, mainHome, id, appHome, present }) {
     { kind: "remove", path: `${home}/layouts/workspaces.json` },
     ...mirrors,
     { kind: "shared", path: `${home}/shared.json`, id, mainHome },
-    { kind: "launch", command: "/usr/bin/open", args: ["-n", "-b", "dev.herdr.app", "--env", `HERDR_APP_HOME=${home}`] },
+    {
+      kind: "launch",
+      command: "/usr/bin/open",
+      args: ["-n", "-b", "dev.herdr.app", "--env", `HERDR_APP_HOME=${home}`],
+    },
   ];
 }
 
@@ -715,8 +786,12 @@ export function arrangeRows(list) {
 /** The id of the first space the sidebar draws for `rows` (from `arrangeRows`): the rows in no group, then each group; in a section the local rows precede the other machines'. */
 export function firstListedSpace(store, activeId, rows) {
   for (const { rows: section } of sidebarSections(store, activeId, rows)) {
-    const machines = sidebarMachines(store, section.map((r) => r.w));
-    const first = section.find((r) => !machines.includes(r.w.machine)) ?? section.find((r) => r.w.machine === machines[0]);
+    const machines = sidebarMachines(
+      store,
+      section.map((r) => r.w),
+    );
+    const first =
+      section.find((r) => !machines.includes(r.w.machine)) ?? section.find((r) => r.w.machine === machines[0]);
     if (first) return first.w.id;
   }
   return undefined;
@@ -795,7 +870,12 @@ export function foldedAway(store, activeId, folded, space) {
 
 /** An id for a new group: the name as a dashed slug, numbered when the store already holds it. */
 export function newGroupId(store, name) {
-  const slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "group";
+  const slug =
+    name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "group";
   const taken = new Set(groupsOf(store).map((g) => g.id));
   let id = slug;
   for (let n = 2; taken.has(id); n += 1) id = `${slug}-${n}`;
@@ -814,7 +894,8 @@ function checkGroupName(store, workspaceId, name, ownId) {
 
 /** Adds a group under `id` at the end of a workspace's groups (`workspaceId` undefined is Default). Gives { store } or { error }. */
 export function createGroup(store, workspaceId, name, id) {
-  if (workspaceId !== undefined && !store.workspaces.some((w) => w.id === workspaceId)) return { error: "This workspace no longer exists." };
+  if (workspaceId !== undefined && !store.workspaces.some((w) => w.id === workspaceId))
+    return { error: "This workspace no longer exists." };
   const checked = checkGroupName(store, workspaceId, name, undefined);
   if (checked.error) return { error: checked.error };
   const group = { id, name: checked.name, ...(workspaceId === undefined ? {} : { workspace: workspaceId }) };
@@ -827,7 +908,13 @@ export function renameGroup(store, id, name) {
   if (!group) return { error: "This group no longer exists." };
   const checked = checkGroupName(store, group.workspace, name, id);
   if (checked.error) return { error: checked.error };
-  return { store: withGroups(store, groupsOf(store).map((g) => (g.id === id ? { ...g, name: checked.name } : g)), membersOf(store)) };
+  return {
+    store: withGroups(
+      store,
+      groupsOf(store).map((g) => (g.id === id ? { ...g, name: checked.name } : g)),
+      membersOf(store),
+    ),
+  };
 }
 
 /** Removes a group and its members' entries: its spaces are listed in no group. */
@@ -848,8 +935,10 @@ export function moveToGroup(store, activeId, spaces, spaceId, groupId) {
   }
   const group = groupsOf(store).find((g) => g.id === groupId);
   if (!group) return { error: "This group no longer exists." };
-  if (group.workspace !== activeWorkspace(store, activeId)?.id) return { error: "That group belongs to another workspace." };
-  if (!visibleSpaces(store, activeId, spaces).some((s) => s.id === spaceId)) return { error: "That space is not listed in this workspace." };
+  if (group.workspace !== activeWorkspace(store, activeId)?.id)
+    return { error: "That group belongs to another workspace." };
+  if (!visibleSpaces(store, activeId, spaces).some((s) => s.id === spaceId))
+    return { error: "That space is not listed in this workspace." };
   return { store: withGroups(store, groupsOf(store), { ...rest, [spaceId]: groupId }) };
 }
 
@@ -911,7 +1000,10 @@ export function elapsedText(since, now) {
 // One visible character: a flag (two regional indicators), or a character with its combining marks, variation selector and
 // skin tone, and the characters joined to it by a zero-width joiner (a family emoji).
 const MODIFIERS = "\\p{M}\\u{1F3FB}-\\u{1F3FF}";
-const FIRST_CHARACTER = new RegExp(`^(?:\\p{Regional_Indicator}{2}|[\\s\\S][${MODIFIERS}]*(?:\\u200d[\\s\\S][${MODIFIERS}]*)*)`, "u");
+const FIRST_CHARACTER = new RegExp(
+  `^(?:\\p{Regional_Indicator}{2}|[\\s\\S][${MODIFIERS}]*(?:\\u200d[\\s\\S][${MODIFIERS}]*)*)`,
+  "u",
+);
 
 /**
  * A name's badge letters: the first letters of its first two words (the first letter of one), each word taken after
@@ -924,8 +1016,15 @@ const FIRST_CHARACTER = new RegExp(`^(?:\\p{Regional_Indicator}{2}|[\\s\\S][${MO
  */
 export function monogram(name) {
   const text = name ?? "";
-  const words = text.split(/\s+/).map((word) => word.replace(/^[^\p{L}\p{N}]+/u, "")).filter(Boolean);
-  if (words.length > 0) return words.slice(0, 2).map((word) => [...word][0].toUpperCase()).join("");
+  const words = text
+    .split(/\s+/)
+    .map((word) => word.replace(/^[^\p{L}\p{N}]+/u, ""))
+    .filter(Boolean);
+  if (words.length > 0)
+    return words
+      .slice(0, 2)
+      .map((word) => [...word][0].toUpperCase())
+      .join("");
   return FIRST_CHARACTER.exec(text.trim())?.[0] ?? "?";
 }
 
@@ -964,7 +1063,11 @@ function namesProgram(text, programName) {
  * @returns {string} The title, "" when none is left.
  */
 export function cardTitle(detail, agentTitle, programName) {
-  return [detail, withoutLeadingSymbols(agentTitle ?? "")].find((text) => Boolean(text) && !namesProgram(text, programName)) ?? "";
+  return (
+    [detail, withoutLeadingSymbols(agentTitle ?? "")].find(
+      (text) => Boolean(text) && !namesProgram(text, programName),
+    ) ?? ""
+  );
 }
 
 /**
@@ -1027,14 +1130,20 @@ const withoutLeadingSymbols = (text) => text.replace(/^[^\p{L}\p{N}]+/u, "").tri
  */
 export function liveLine(agentTitle, detail, status, shownTitle = "", programName = undefined) {
   const shown = withoutLeadingSymbols(shownTitle);
-  const fresh = [present(agentTitle), present(detail)].find((text) => text !== null && (shown === "" || withoutLeadingSymbols(text) !== shown) && !namesProgram(text, programName));
+  const fresh = [present(agentTitle), present(detail)].find(
+    (text) =>
+      text !== null && (shown === "" || withoutLeadingSymbols(text) !== shown) && !namesProgram(text, programName),
+  );
   return fresh ?? statusLook(status).label;
 }
 
 /** The card footer's parts: the machine with its icon (`monitor` and "default" for this computer, `server` and its name for another) and the git branch, null when there is none. */
 export function cardFooter(address, branch) {
   const machine = machineOf(address);
-  return { machine: machine === null ? { icon: "monitor", name: "default" } : { icon: "server", name: machine }, branch: present(branch) };
+  return {
+    machine: machine === null ? { icon: "monitor", name: "default" } : { icon: "server", name: machine },
+    branch: present(branch),
+  };
 }
 
 /**

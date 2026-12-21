@@ -7,18 +7,28 @@ export const STASH_CHANGED = "The stashes changed; refresh and try again";
 /** The stashes, one NUL-ended record each with the fields joined by the unit separator, so a subject with a colon, a space or any text stays whole. */
 export const STASH_LIST_ARGS = ["stash", "list", "-z", "--format=%gd%x1f%H%x1f%s%x1f%cr"];
 
-const FIELD = "\x1f", REF = /^stash@\{\d+\}$/, SHA = /^[0-9a-f]{40,64}$/;
+const FIELD = "\x1f",
+  REF = /^stash@\{\d+\}$/,
+  SHA = /^[0-9a-f]{40,64}$/;
 
 function parseRecord(record: string): Stash | undefined {
   const fields = record.split(FIELD);
   const [ref, sha, age] = [fields[0], fields[1], fields.at(-1)];
-  if (fields.length < 4 || ref === undefined || sha === undefined || age === undefined || !REF.test(ref) || !SHA.test(sha)) return undefined;
+  if (
+    fields.length < 4 ||
+    ref === undefined ||
+    sha === undefined ||
+    age === undefined ||
+    !REF.test(ref) ||
+    !SHA.test(sha)
+  )
+    return undefined;
   return { ref, sha, message: fields.slice(2, -1).join(FIELD), age };
 }
 
 /** The stashes of a `STASH_LIST_ARGS` output, newest first as git lists them; a malformed record is skipped. */
 export function parseStashes(output: string): Stash[] {
-  return output.split("\0").flatMap(record => (record === "" ? [] : parseRecord(record) ?? []));
+  return output.split("\0").flatMap((record) => (record === "" ? [] : (parseRecord(record) ?? [])));
 }
 
 /** Applies by sha, so it names the stash that was shown even after the indexes shift; `--index` also restores what was staged. */
@@ -45,7 +55,7 @@ export const stashFilesArgs = (sha: string): string[] => ["stash", "show", "--na
 /** The arguments that stash every pending change, untracked files too; a blank message leaves git's default, and a message that starts with a dash stays the value of `-m`. */
 export function stashPushArgs(message: string): string[] {
   const text = message.trim();
-  return ["stash", "push", "--include-untracked", ...text === "" ? [] : ["-m", text]];
+  return ["stash", "push", "--include-untracked", ...(text === "" ? [] : ["-m", text])];
 }
 
 /** The arguments that read what a stash position names now. */

@@ -19,7 +19,7 @@ function fakeRunners(answer: Answer, system?: MachineSystem): { runners: HelperR
   const asked: Asked[] = [];
   const runners: HelperRunners = {
     runnerFor: (target): HelperRunner => ({
-      run: async args => {
+      run: async (args) => {
         asked.push({ target, args });
         return typeof answer === "function" ? answer(args) : answer;
       },
@@ -40,7 +40,12 @@ const claude = (pid = 4242, turn = 1): BindableTerminal => ({
   foreground: { pid, name: "claude", argv: ["claude"], cwd: "/work" },
 });
 
-const bound = (id = SESSION): Binding => ({ kind: "bound", agent: "claude-code", sessionId: id, transcript: transcriptOf(id) });
+const bound = (id = SESSION): Binding => ({
+  kind: "bound",
+  agent: "claude-code",
+  sessionId: id,
+  transcript: transcriptOf(id),
+});
 
 const cantTellBecause = (binding: Binding): string => {
   assert.equal(binding.kind, "cant-tell");
@@ -59,7 +64,10 @@ describe("binding a terminal to its Claude Code session", () => {
     const { runners, asked } = fakeRunners(bindAnswer());
     const remote: BindableTerminal = { ...claude(), terminal: "build/t3", machine: "build", local: false };
     assert.deepEqual(await new TerminalBinder(runners).bindTerminal(remote), bound());
-    assert.deepEqual(asked.map(entry => entry.target), [{ terminal: "build/t3", machine: "build", local: false }]);
+    assert.deepEqual(
+      asked.map((entry) => entry.target),
+      [{ terminal: "build/t3", machine: "build", local: false }],
+    );
   });
 
   it("does not ask again for the same pid and turn", async () => {
@@ -72,7 +80,7 @@ describe("binding a terminal to its Claude Code session", () => {
 
   it("shares one ask between calls made while it is still running", async () => {
     let release: (run: HelperRun) => void = () => {};
-    const { runners, asked } = fakeRunners(() => new Promise<HelperRun>(resolve => (release = resolve)));
+    const { runners, asked } = fakeRunners(() => new Promise<HelperRun>((resolve) => (release = resolve)));
     const binder = new TerminalBinder(runners);
     const first = binder.bindTerminal(claude(4242, 3));
     const second = binder.bindTerminal(claude(4242, 3));
@@ -101,7 +109,10 @@ describe("binding a terminal to its Claude Code session", () => {
     const justBefore = await binder.bindTerminal(claude(4242, 3));
     clock += 1;
     const after = await binder.bindTerminal(claude(4242, 3));
-    assert.deepEqual([first, justBefore, after, asked.length], [bound(SESSION), bound(SESSION), bound(NEXT_SESSION), 2]);
+    assert.deepEqual(
+      [first, justBefore, after, asked.length],
+      [bound(SESSION), bound(SESSION), bound(NEXT_SESSION), 2],
+    );
   });
 
   it("asks the helper again at the chat's 30 s recheck even when the asks take time, so the recheck is not answered from memory", async () => {
@@ -127,14 +138,24 @@ describe("binding a terminal to its Claude Code session", () => {
     const binder = new TerminalBinder(runners);
     await binder.bindTerminal(claude(4242, 3));
     await binder.bindTerminal(claude(4300, 3));
-    assert.deepEqual(asked.map(entry => entry.args), [["bind", "4242"], ["bind", "4300"]]);
+    assert.deepEqual(
+      asked.map((entry) => entry.args),
+      [
+        ["bind", "4242"],
+        ["bind", "4300"],
+      ],
+    );
   });
 
   it("keeps each terminal's answer apart", async () => {
-    const { runners, asked } = fakeRunners(args => bindAnswer(args[1] === "4242" ? SESSION : NEXT_SESSION));
+    const { runners, asked } = fakeRunners((args) => bindAnswer(args[1] === "4242" ? SESSION : NEXT_SESSION));
     const binder = new TerminalBinder(runners);
     const other: BindableTerminal = { ...claude(4300, 3), terminal: "t8" };
-    const results = [await binder.bindTerminal(claude(4242, 3)), await binder.bindTerminal(other), await binder.bindTerminal(claude(4242, 3))];
+    const results = [
+      await binder.bindTerminal(claude(4242, 3)),
+      await binder.bindTerminal(other),
+      await binder.bindTerminal(claude(4242, 3)),
+    ];
     assert.deepEqual([results, asked.length], [[bound(SESSION), bound(NEXT_SESSION), bound(SESSION)], 2]);
   });
 
@@ -195,9 +216,17 @@ describe("binding a terminal to its Claude Code session", () => {
   for (const [title, foreground] of malformedForegrounds) {
     it(`answers can't tell, without asking and without rejecting, when the foreground is ${title}`, async () => {
       const { runners, asked } = fakeRunners(bindAnswer());
-      const pending = new TerminalBinder(runners).bindTerminal({ ...claude(), foreground } as unknown as BindableTerminal);
+      const pending = new TerminalBinder(runners).bindTerminal({
+        ...claude(),
+        foreground,
+      } as unknown as BindableTerminal);
       await assert.doesNotReject(pending);
-      const binding = await pending.catch((): Binding => ({ kind: "bound", agent: "claude-code", sessionId: "", transcript: "" }));
+      const binding = await pending.catch((): Binding => ({
+        kind: "bound",
+        agent: "claude-code",
+        sessionId: "",
+        transcript: "",
+      }));
       assert.deepEqual([binding.kind, asked.length], ["cant-tell", 0]);
     });
   }
@@ -223,14 +252,21 @@ describe("binding a terminal to its Claude Code session", () => {
   it("sends the largest pid below the limit", async () => {
     const { runners, asked } = fakeRunners(bindAnswer());
     await new TerminalBinder(runners).bindTerminal(claude(4_194_303));
-    assert.deepEqual(asked.map(entry => entry.args), [["bind", "4194303"]]);
+    assert.deepEqual(
+      asked.map((entry) => entry.args),
+      [["bind", "4194303"]],
+    );
   });
 
   it("sends a pid past Linux's largest to a Windows machine, up to the largest 32-bit number, where a process id is that wide", async () => {
     for (const pid of [4_194_304, 4_194_305, 100_000_000, 4_294_967_295]) {
       const { runners, asked } = fakeRunners(ran(`${SESSION}\n${windowsTranscriptOf(SESSION)}\n`), "windows");
       const binding = await new TerminalBinder(runners).bindTerminal(claude(pid));
-      assert.deepEqual([binding.kind, asked.map(entry => entry.args)], ["bound", [["bind", String(pid)]]], String(pid));
+      assert.deepEqual(
+        [binding.kind, asked.map((entry) => entry.args)],
+        ["bound", [["bind", String(pid)]]],
+        String(pid),
+      );
     }
   });
 
@@ -272,7 +308,10 @@ describe("binding a terminal to its Claude Code session", () => {
   });
 
   it("can't tell, naming the failure, when the run failed", async () => {
-    const { runners } = fakeRunners({ kind: "failed", message: "the reader helper is not installed; run the installer" });
+    const { runners } = fakeRunners({
+      kind: "failed",
+      message: "the reader helper is not installed; run the installer",
+    });
     const binding = await new TerminalBinder(runners).bindTerminal(claude());
     assert.equal(cantTellBecause(binding), "the reader helper is not installed; run the installer");
   });
@@ -292,7 +331,11 @@ describe("binding a terminal to its Claude Code session", () => {
   it("can't tell, saying the conversation has no transcript yet and naming its session, when the helper says so", async () => {
     const { runners } = fakeRunners(ran(`no transcript yet ${SESSION}\n`));
     const binding = await new TerminalBinder(runners).bindTerminal(claude());
-    assert.deepEqual(binding, { kind: "cant-tell", reason: "the conversation has no transcript yet", sessionId: SESSION });
+    assert.deepEqual(binding, {
+      kind: "cant-tell",
+      reason: "the conversation has no transcript yet",
+      sessionId: SESSION,
+    });
   });
 
   it("asks the helper again on the next ask for the same pid and turn after it said there is no transcript yet", async () => {
@@ -414,7 +457,10 @@ describe("asking again after a temporary failure", () => {
       clock += 1;
       answer = bindAnswer();
       const justAfter = await binder.bindTerminal(claude(4242, 3));
-      assert.deepEqual([first.kind, justBefore, askedBefore, justAfter, asked.length], ["cant-tell", first, 1, bound(), 2]);
+      assert.deepEqual(
+        [first.kind, justBefore, askedBefore, justAfter, asked.length],
+        ["cant-tell", first, 1, bound(), 2],
+      );
     });
   }
 

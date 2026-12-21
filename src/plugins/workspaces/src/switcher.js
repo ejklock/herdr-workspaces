@@ -4,8 +4,32 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, shared, setShared, closeOverlay, openOverlay, props, appHome, readTextFile, watchFolder, exec } from "herdr";
-import { ensureStoreDir, readStoreOnce, storeHome, storePaths, storeFromShared, serializeStore, activeWorkspace, switcherPopupHeight, nextWindowRequestSeq, DEFAULT_ICON, WORKSPACE_COLORS, WORKSPACE_ICONS } from "./lib.js";
+import {
+  theme,
+  shared,
+  setShared,
+  closeOverlay,
+  openOverlay,
+  props,
+  appHome,
+  readTextFile,
+  watchFolder,
+  exec,
+} from "herdr";
+import {
+  ensureStoreDir,
+  readStoreOnce,
+  storeHome,
+  storePaths,
+  storeFromShared,
+  serializeStore,
+  activeWorkspace,
+  switcherPopupHeight,
+  nextWindowRequestSeq,
+  DEFAULT_ICON,
+  WORKSPACE_COLORS,
+  WORKSPACE_ICONS,
+} from "./lib.js";
 
 export const ACTIVE_KEY = "workspaces.active";
 export const ROW_HEIGHT = 32;
@@ -15,7 +39,8 @@ const STORE_CACHE_KEY = "workspaces.store";
 /** The color a workspace's icon is drawn in: the strong hue shared with the space avatars. */
 export const workspaceColor = (t, name) => WORKSPACE_COLORS[name] ?? t[name] ?? t.muted;
 
-export const iconPath = (icon) => `mods/workspaces/${WORKSPACE_ICONS.includes(icon) || icon === DEFAULT_ICON ? icon : DEFAULT_ICON}.svg`;
+export const iconPath = (icon) =>
+  `mods/workspaces/${WORKSPACE_ICONS.includes(icon) || icon === DEFAULT_ICON ? icon : DEFAULT_ICON}.svg`;
 
 /**
  * Keeps `view.store` current while the view lives: other windows and mods write the file.
@@ -33,7 +58,8 @@ export function followWorkspaceStore(view, cx) {
       const { store, read } = await readStoreOnce(readTextFile, file, view.store);
       view.store = store;
       if (read) {
-        if (serializeStore(view.store) !== serializeStore(storeFromShared(shared(STORE_CACHE_KEY)))) setShared(STORE_CACHE_KEY, view.store);
+        if (serializeStore(view.store) !== serializeStore(storeFromShared(shared(STORE_CACHE_KEY))))
+          setShared(STORE_CACHE_KEY, view.store);
         view.storeRead = true;
       }
       cx.notify();
@@ -49,10 +75,20 @@ export function openWorkspaceDialog(workspace) {
 /** Popup height for the switcher, within what a window can show. */
 export const switcherHeight = (store) => switcherPopupHeight(store.workspaces.length, ROW_HEIGHT);
 
-const actionRow = (id, icon, label, pick) => h_flex().id(id).h(ROW_HEIGHT).px(8).gap(9).items_center().rounded(7).text_color(theme().foreground)
-  .hover((s) => s.bg(theme().hover)).cursor_pointer().on_click(pick)
-  .child(svg(`mods/workspaces/${icon}.svg`).size(14).flex_none().text_color(theme().muted))
-  .child(div().flex_1().child(label));
+const actionRow = (id, icon, label, pick) =>
+  h_flex()
+    .id(id)
+    .h(ROW_HEIGHT)
+    .px(8)
+    .gap(9)
+    .items_center()
+    .rounded(7)
+    .text_color(theme().foreground)
+    .hover((s) => s.bg(theme().hover))
+    .cursor_pointer()
+    .on_click(pick)
+    .child(svg(`mods/workspaces/${icon}.svg`).size(14).flex_none().text_color(theme().muted))
+    .child(div().flex_1().child(label));
 
 export default class Switcher extends View {
   init(_props, cx) {
@@ -79,22 +115,64 @@ export default class Switcher extends View {
   render() {
     const t = theme();
     const active = activeWorkspace(this.store, shared(ACTIVE_KEY));
-    const row = (id, icon, color, name, on, pick, extra) => h_flex().id(id).h(ROW_HEIGHT).px(8).gap(9).items_center().rounded(7).text_color(t.foreground)
-      .hover((s) => s.bg(t.hover)).cursor_pointer().on_click(pick)
-      .child(svg(iconPath(icon)).size(14).flex_none().text_color(color))
-      .child(div().flex_1().truncate().child(name))
-      .child(svg("mods/workspaces/check.svg").size(13).flex_none().text_color(t.muted).opacity(on ? 1 : 0))
-      .children(extra ?? []);
-    return v_flex().id("switcher").w_full().min_h(0).overflow_y_scroll().p(5).bg(t.popover).text_size(12.8)
+    const row = (id, icon, color, name, on, pick, extra) =>
+      h_flex()
+        .id(id)
+        .h(ROW_HEIGHT)
+        .px(8)
+        .gap(9)
+        .items_center()
+        .rounded(7)
+        .text_color(t.foreground)
+        .hover((s) => s.bg(t.hover))
+        .cursor_pointer()
+        .on_click(pick)
+        .child(svg(iconPath(icon)).size(14).flex_none().text_color(color))
+        .child(div().flex_1().truncate().child(name))
+        .child(
+          svg("mods/workspaces/check.svg")
+            .size(13)
+            .flex_none()
+            .text_color(t.muted)
+            .opacity(on ? 1 : 0),
+        )
+        .children(extra ?? []);
+    return v_flex()
+      .id("switcher")
+      .w_full()
+      .min_h(0)
+      .overflow_y_scroll()
+      .p(5)
+      .bg(t.popover)
+      .text_size(12.8)
       .child(row("ws-all", DEFAULT_ICON, t.muted, "Default", !active, () => this.choose(undefined)))
-      .children(this.store.workspaces.map((w) => row(`ws-${w.id}`, w.icon, workspaceColor(t, w.color), w.name, active?.id === w.id, () => this.choose(w.id), [
-        div().id(`ws-edit-${w.id}`).size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
-          .hover((s) => s.bg(t.selected).text_color(t.foreground))
-          .on_click((_e, cx) => { cx.stop_propagation(); this.edit(w); })
-          .child(svg("mods/workspaces/square-pen.svg").size(13)),
-      ])))
+      .children(
+        this.store.workspaces.map((w) =>
+          row(`ws-${w.id}`, w.icon, workspaceColor(t, w.color), w.name, active?.id === w.id, () => this.choose(w.id), [
+            div()
+              .id(`ws-edit-${w.id}`)
+              .size(22)
+              .flex_none()
+              .flex()
+              .items_center()
+              .justify_center()
+              .rounded(5)
+              .text_color(t.dim)
+              .hover((s) => s.bg(t.selected).text_color(t.foreground))
+              .on_click((_e, cx) => {
+                cx.stop_propagation();
+                this.edit(w);
+              })
+              .child(svg("mods/workspaces/square-pen.svg").size(13)),
+          ]),
+        ),
+      )
       .child(div().mx(7).my(4).h(1).bg(t.border))
       .child(actionRow("ws-new", "plus", "New workspace…", () => this.edit({})))
-      .child(actionRow("ws-window", "window", "Open in new window", () => this.openWindow(active?.id)).tooltip("Open this workspace in a new Herdr window"));
+      .child(
+        actionRow("ws-window", "window", "Open in new window", () => this.openWindow(active?.id)).tooltip(
+          "Open this workspace in a new Herdr window",
+        ),
+      );
   }
 }

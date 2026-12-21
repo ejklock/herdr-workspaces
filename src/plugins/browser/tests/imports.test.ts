@@ -86,39 +86,68 @@ function readSources(base: string, folder = base): Source[] {
   return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
     const full = join(folder, entry.name);
     if (entry.isDirectory()) return readSources(base, full);
-    return entry.name.endsWith(".ts") ? [{ path: relative(base, full).split(sep).join("/"), text: readFileSync(full, "utf8") }] : [];
+    return entry.name.endsWith(".ts")
+      ? [{ path: relative(base, full).split(sep).join("/"), text: readFileSync(full, "utf8") }]
+      : [];
   });
 }
 
 describe("import boundaries", () => {
   it("keeps the kernel pure: rejects bare specifiers and relative imports leaving kernel", () => {
-    assert.deepEqual(violations("kernel/x.ts", 'import { a } from "herdr";'), ['kernel/x.ts: "herdr" is outside the kernel']);
-    assert.deepEqual(violations("kernel/x.ts", 'import { a } from "node:fs";'), ['kernel/x.ts: "node:fs" is outside the kernel']);
-    assert.deepEqual(violations("kernel/x.ts", 'export { a } from "../pane/controller.ts";'), ['kernel/x.ts: "../pane/controller.ts" is outside the kernel']);
-    assert.deepEqual(violations("kernel/x.ts", 'const m = await import("../../escape.ts");'), ['kernel/x.ts: "../../escape.ts" is outside the kernel']);
+    assert.deepEqual(violations("kernel/x.ts", 'import { a } from "herdr";'), [
+      'kernel/x.ts: "herdr" is outside the kernel',
+    ]);
+    assert.deepEqual(violations("kernel/x.ts", 'import { a } from "node:fs";'), [
+      'kernel/x.ts: "node:fs" is outside the kernel',
+    ]);
+    assert.deepEqual(violations("kernel/x.ts", 'export { a } from "../pane/controller.ts";'), [
+      'kernel/x.ts: "../pane/controller.ts" is outside the kernel',
+    ]);
+    assert.deepEqual(violations("kernel/x.ts", 'const m = await import("../../escape.ts");'), [
+      'kernel/x.ts: "../../escape.ts" is outside the kernel',
+    ]);
     assert.deepEqual(violations("kernel/x.ts", 'import type { Exec } from "./exec.ts";'), []);
   });
 
   it("forbids host modules and bare specifiers in pure pane files while allowing kernel and pane siblings", () => {
     for (const host of HOST_MODULES) {
-      assert.deepEqual(violations("pane/controller.ts", `import { a } from "${host}";`), [`pane/controller.ts: "${host}" is imported outside the view file`]);
-      assert.deepEqual(violations("pane/input-map.ts", `import { a } from "${host}";`), [`pane/input-map.ts: "${host}" is imported outside the view file`]);
+      assert.deepEqual(violations("pane/controller.ts", `import { a } from "${host}";`), [
+        `pane/controller.ts: "${host}" is imported outside the view file`,
+      ]);
+      assert.deepEqual(violations("pane/input-map.ts", `import { a } from "${host}";`), [
+        `pane/input-map.ts: "${host}" is imported outside the view file`,
+      ]);
     }
-    assert.deepEqual(violations("pane/controller.ts", 'import { readFile } from "node:fs/promises";'), ['pane/controller.ts: "node:fs/promises" is imported outside the view file']);
-    assert.deepEqual(violations("pane/controller.ts", 'import { Cdp } from "../kernel/cdp.ts";\nimport { mapMouse } from "./input-map.ts";'), []);
+    assert.deepEqual(violations("pane/controller.ts", 'import { readFile } from "node:fs/promises";'), [
+      'pane/controller.ts: "node:fs/promises" is imported outside the view file',
+    ]);
+    assert.deepEqual(
+      violations(
+        "pane/controller.ts",
+        'import { Cdp } from "../kernel/cdp.ts";\nimport { mapMouse } from "./input-map.ts";',
+      ),
+      [],
+    );
   });
 
   it("allows only declared host modules in the view file and flags unknown folders", () => {
     for (const host of HOST_MODULES) {
       assert.deepEqual(violations("pane/main.ts", `import { a } from "${host}";`), []);
     }
-    assert.deepEqual(violations("pane/main.ts", 'import { x } from "node:child_process";'), ['pane/main.ts: "node:child_process" is not an allowed host module']);
+    assert.deepEqual(violations("pane/main.ts", 'import { x } from "node:child_process";'), [
+      'pane/main.ts: "node:child_process" is not an allowed host module',
+    ]);
     assert.deepEqual(violations("other/x.ts", "export const x = 1;"), [`other/x.ts: ${UNKNOWN_FOLDER}`]);
-    assert.deepEqual(violations("pane/x.ts", 'import { y } from "../other/y.ts";'), [`pane/x.ts: "../other/y.ts" ${UNKNOWN_FOLDER}`]);
+    assert.deepEqual(violations("pane/x.ts", 'import { y } from "../other/y.ts";'), [
+      `pane/x.ts: "../other/y.ts" ${UNKNOWN_FOLDER}`,
+    ]);
   });
 
   it("ignores specifiers inside comments and non-import strings", () => {
-    assert.deepEqual(violations("kernel/x.ts", '// import { a } from "herdr";\nconst s = \'import { a } from "herdr"\';'), []);
+    assert.deepEqual(
+      violations("kernel/x.ts", '// import { a } from "herdr";\nconst s = \'import { a } from "herdr"\';'),
+      [],
+    );
     assert.deepEqual(violations("pane/controller.ts", '/* import "websocket"; */\nconst s = `import "herdr"`;'), []);
   });
 });

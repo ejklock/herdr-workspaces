@@ -19,7 +19,20 @@ export type MouseInput =
   | { kind: "wheel"; x: number; y: number; deltaX: number; deltaY: number; modifiers?: Modifiers };
 
 /** The keys that have no text of their own, named as the DOM names them. */
-export type NamedKey = "Enter" | "Backspace" | "Tab" | "Escape" | "Delete" | "ArrowLeft" | "ArrowUp" | "ArrowRight" | "ArrowDown" | "Home" | "End" | "PageUp" | "PageDown";
+export type NamedKey =
+  | "Enter"
+  | "Backspace"
+  | "Tab"
+  | "Escape"
+  | "Delete"
+  | "ArrowLeft"
+  | "ArrowUp"
+  | "ArrowRight"
+  | "ArrowDown"
+  | "Home"
+  | "End"
+  | "PageUp"
+  | "PageDown";
 
 /** A named key going down or up. */
 export type KeyInput = { kind: "down" | "up"; key: NamedKey; modifiers?: Modifiers };
@@ -48,13 +61,19 @@ const VIRTUAL_KEY_CODES: Record<NamedKey, number> = {
  * @returns {number} Alt 1, Ctrl 2, Meta (Command) 4 and Shift 8, added together.
  */
 export function modifierMask(modifiers: Modifiers): number {
-  return (modifiers.alt === true ? 1 : 0) + (modifiers.ctrl === true ? 2 : 0) + (modifiers.meta === true ? 4 : 0) + (modifiers.shift === true ? 8 : 0);
+  return (
+    (modifiers.alt === true ? 1 : 0) +
+    (modifiers.ctrl === true ? 2 : 0) +
+    (modifiers.meta === true ? 4 : 0) +
+    (modifiers.shift === true ? 8 : 0)
+  );
 }
 
 const clamp = (value: number, high: number): number => Math.min(Math.max(value, 0), high);
 
 /** One axis of the map: a pane distance as a page distance, kept on the page; a frame not drawn yet maps to the start. */
-const scaleAxis = (value: number, drawn: number, device: number): number => (drawn > 0 ? clamp((value * device) / drawn, device) : 0);
+const scaleAxis = (value: number, drawn: number, device: number): number =>
+  drawn > 0 ? clamp((value * device) / drawn, device) : 0;
 
 /**
  * Maps a point of the drawn frame to the page's CSS pixels. A point outside the frame lands on its nearest edge.
@@ -100,7 +119,12 @@ export function mouseParams(input: MouseInput, view: View): object {
  */
 export function keyParams(input: KeyInput): object {
   const { key } = input;
-  const base = { key, code: key, windowsVirtualKeyCode: VIRTUAL_KEY_CODES[key], modifiers: modifierMask(input.modifiers ?? {}) };
+  const base = {
+    key,
+    code: key,
+    windowsVirtualKeyCode: VIRTUAL_KEY_CODES[key],
+    modifiers: modifierMask(input.modifiers ?? {}),
+  };
   if (input.kind === "up") return { type: "keyUp", ...base };
   return key === "Enter" ? { type: "keyDown", ...base, text: "\r" } : { type: "rawKeyDown", ...base };
 }

@@ -22,7 +22,10 @@ describe("routing", () => {
   });
 
   it("releases the current pane when another token claimed it", () => {
-    assert.equal(route(["p1", "p2"], { p1: { token: "x", path: "/b.txt" }, p2: { token: "y", path: "/c.txt" } }, "p1"), undefined);
+    assert.equal(
+      route(["p1", "p2"], { p1: { token: "x", path: "/b.txt" }, p2: { token: "y", path: "/c.txt" } }, "p1"),
+      undefined,
+    );
   });
 
   it("takes a focused pane that is unclaimed or claimed with this token", () => {
@@ -39,7 +42,10 @@ describe("routing", () => {
   });
 
   it("takes the one open pane claimed with this path after a rebuild", () => {
-    assert.equal(route(["p1", "p2"], { p1: { token: "old", path: "/a.txt" }, p2: { token: "x", path: "/b.txt" } }), "p1");
+    assert.equal(
+      route(["p1", "p2"], { p1: { token: "old", path: "/a.txt" }, p2: { token: "x", path: "/b.txt" } }),
+      "p1",
+    );
   });
 
   it("prefers the stale-claimed pane over an unclaimed one", () => {
@@ -67,7 +73,7 @@ describe("routing", () => {
 });
 
 describe("editor pane on the local machine", () => {
-  const space = (machine: string | null, ...tabs: string[]) => ({ machine, tabs: tabs.map(id => ({ id })) });
+  const space = (machine: string | null, ...tabs: string[]) => ({ machine, tabs: tabs.map((id) => ({ id })) });
   const pane = (id: string, tab: string) => ({ pane: id, tab });
 
   it("is local when its tab belongs to a space on this machine", () => {
@@ -105,25 +111,46 @@ describe("editor pane on the local machine", () => {
 
 describe("machines on this computer", () => {
   const listing = (...machines: unknown[]) => JSON.stringify({ machines });
-  const machine = (name: string, target: string, extra: Record<string, unknown> = {}) => ({ name, target, via: true, state: "connected", ...extra });
+  const machine = (name: string, target: string, extra: Record<string, unknown> = {}) => ({
+    name,
+    target,
+    via: true,
+    state: "connected",
+    ...extra,
+  });
 
   it("names each machine reached through a plain sh -c, connected or not, temporary or not", () => {
-    const found = localMachines(listing(machine("acme", "sh -c"), machine("down", "sh -c", { state: "unreachable" }), machine("tmp", "sh -c", { temporary: true })));
+    const found = localMachines(
+      listing(
+        machine("acme", "sh -c"),
+        machine("down", "sh -c", { state: "unreachable" }),
+        machine("tmp", "sh -c", { temporary: true }),
+      ),
+    );
     assert.deepEqual([...found].sort(), ["acme", "down", "tmp"]);
   });
 
   it("leaves out machines reached over ssh or any other command", () => {
-    const found = localMachines(listing(
-      machine("stg", "abby-stg", { via: false }),
-      machine("fly", "fly ssh console -a x --pty=false -C"),
-      machine("hop", "sh -c ssh box"),
-      machine("pad", " sh -c"),
-    ));
+    const found = localMachines(
+      listing(
+        machine("stg", "abby-stg", { via: false }),
+        machine("fly", "fly ssh console -a x --pty=false -C"),
+        machine("hop", "sh -c ssh box"),
+        machine("pad", " sh -c"),
+      ),
+    );
     assert.deepEqual([...found], []);
   });
 
   it("names none for output that is not a machine listing", () => {
-    for (const text of ["", "not json", "[]", "null", JSON.stringify({ machines: "x" }), listing(null, 3, { target: "sh -c" }, { name: 7, target: "sh -c" })]) {
+    for (const text of [
+      "",
+      "not json",
+      "[]",
+      "null",
+      JSON.stringify({ machines: "x" }),
+      listing(null, 3, { target: "sh -c" }, { name: 7, target: "sh -c" }),
+    ]) {
       assert.deepEqual([...localMachines(text)], [], text);
     }
   });

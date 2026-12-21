@@ -82,9 +82,19 @@ before(() => {
   template.root = root;
   const seed = join(root, "seed");
   mkdirSync(join(seed, "src", "plugins", "a"), { recursive: true });
-  writeFileSync(join(seed, "package.json"), `${JSON.stringify({ name: "fixture", version: "0.1.0", private: true, workspaces: ["src/plugins/*"] }, null, 2)}\n`);
-  writeFileSync(join(seed, "src", "plugins", "a", "package.json"), `${JSON.stringify({ name: "fixture-a", version: "0.1.0" }, null, 2)}\n`);
-  const installed = spawnSync(realNpm(), ["install", "--package-lock-only", "--ignore-scripts"], { cwd: seed, encoding: "utf8", env: baseEnv(root) });
+  writeFileSync(
+    join(seed, "package.json"),
+    `${JSON.stringify({ name: "fixture", version: "0.1.0", private: true, workspaces: ["src/plugins/*"] }, null, 2)}\n`,
+  );
+  writeFileSync(
+    join(seed, "src", "plugins", "a", "package.json"),
+    `${JSON.stringify({ name: "fixture-a", version: "0.1.0" }, null, 2)}\n`,
+  );
+  const installed = spawnSync(realNpm(), ["install", "--package-lock-only", "--ignore-scripts"], {
+    cwd: seed,
+    encoding: "utf8",
+    env: baseEnv(root),
+  });
   assert.equal(installed.status, 0, installed.stderr);
   git(seed, "init", "-q", "-b", "main");
   identify(seed);
@@ -126,7 +136,11 @@ function otherWriter(s) {
 }
 
 function run(s, args, extraEnv = {}) {
-  return spawnSync("node", [release, ...args], { cwd: s.clone, encoding: "utf8", env: { ...baseEnv(s.root), ...extraEnv } });
+  return spawnSync("node", [release, ...args], {
+    cwd: s.clone,
+    encoding: "utf8",
+    env: { ...baseEnv(s.root), ...extraEnv },
+  });
 }
 
 function calls(s) {
@@ -150,7 +164,11 @@ function snapshot(s) {
 // Puts main on origin, and in the clone, at the given version, as an earlier release would have left it.
 function mainAtVersion(s, version) {
   const other = otherWriter(s);
-  const run = spawnSync(realNpm(), ["version", version, "--no-git-tag-version", "--ignore-scripts"], { cwd: other, encoding: "utf8", env: baseEnv(s.root) });
+  const run = spawnSync(realNpm(), ["version", version, "--no-git-tag-version", "--ignore-scripts"], {
+    cwd: other,
+    encoding: "utf8",
+    env: baseEnv(s.root),
+  });
   assert.equal(run.status, 0, run.stderr);
   git(other, "commit", "-q", "-am", `chore: release ${version}`);
   git(other, "push", "-q", "origin", "main");
@@ -186,7 +204,7 @@ const prepared = [
 ];
 
 for (const [title, version] of prepared) {
-  test(`prepare pushes a release branch holding only ${title} bump and opens its pull request`, t => {
+  test(`prepare pushes a release branch holding only ${title} bump and opens its pull request`, (t) => {
     const s = scratch(t);
     const mainBefore = git(s.clone, "rev-parse", "main");
     const branch = `chore/ek-release-${version}`;
@@ -197,8 +215,13 @@ for (const [title, version] of prepared) {
     assert.match(result.stdout, new RegExp(pullRequestUrl));
     assert.equal(git(s.origin, "rev-list", "--count", `main..${branch}`), "1");
     assert.equal(git(s.origin, "log", "-1", "--format=%s", branch), `chore: release ${version}`);
-    assert.deepEqual(git(s.origin, "diff", "--name-only", `main..${branch}`).split("\n"), ["package-lock.json", "package.json"]);
-    const changed = git(s.origin, "diff", "-U0", `main..${branch}`).split("\n").filter(line => /^[+-]/.test(line) && !/^(\+\+\+|---) /.test(line));
+    assert.deepEqual(git(s.origin, "diff", "--name-only", `main..${branch}`).split("\n"), [
+      "package-lock.json",
+      "package.json",
+    ]);
+    const changed = git(s.origin, "diff", "-U0", `main..${branch}`)
+      .split("\n")
+      .filter((line) => /^[+-]/.test(line) && !/^(\+\+\+|---) /.test(line));
     assert.equal(changed.length, 6);
     for (const line of changed) assert.match(line, /^[+-]\s*"version": "/);
     assert.equal(git(s.origin, "rev-parse", "main"), mainBefore);
@@ -210,7 +233,7 @@ for (const [title, version] of prepared) {
   });
 }
 
-test("prepare names the branch after the initials of the configured user name", t => {
+test("prepare names the branch after the initials of the configured user name", (t) => {
   const s = scratch(t, "Ada Lovelace");
   const result = run(s, ["0.2.0"]);
   assert.equal(result.status, 0, result.stderr);
@@ -218,42 +241,77 @@ test("prepare names the branch after the initials of the configured user name", 
 });
 
 const prepareRefusals = [
-  ["an uncommitted change to a tracked file", s => writeFileSync(join(s.clone, "package.json"), `${readFileSync(join(s.clone, "package.json"), "utf8")}\n`), ["0.2.0"], /uncommitted/],
-  ["an untracked file", s => writeFileSync(join(s.clone, "scratch.txt"), "x"), ["0.2.0"], /uncommitted/],
-  ["a branch other than main", s => git(s.clone, "switch", "-q", "-c", "other"), ["0.2.0"], /not main/],
-  ["a main that is behind origin", s => pushedCommitOnOrigin(s, "teammate.md"), ["0.2.0"], /differs from origin\/main/],
-  ["a main that holds a commit origin lacks", s => {
-    writeFileSync(join(s.clone, "local.md"), "x");
-    git(s.clone, "add", "local.md");
-    git(s.clone, "commit", "-q", "-m", "local only");
-  }, ["0.2.0"], /differs from origin\/main/],
+  [
+    "an uncommitted change to a tracked file",
+    (s) => writeFileSync(join(s.clone, "package.json"), `${readFileSync(join(s.clone, "package.json"), "utf8")}\n`),
+    ["0.2.0"],
+    /uncommitted/,
+  ],
+  ["an untracked file", (s) => writeFileSync(join(s.clone, "scratch.txt"), "x"), ["0.2.0"], /uncommitted/],
+  ["a branch other than main", (s) => git(s.clone, "switch", "-q", "-c", "other"), ["0.2.0"], /not main/],
+  [
+    "a main that is behind origin",
+    (s) => pushedCommitOnOrigin(s, "teammate.md"),
+    ["0.2.0"],
+    /differs from origin\/main/,
+  ],
+  [
+    "a main that holds a commit origin lacks",
+    (s) => {
+      writeFileSync(join(s.clone, "local.md"), "x");
+      git(s.clone, "add", "local.md");
+      git(s.clone, "commit", "-q", "-m", "local only");
+    },
+    ["0.2.0"],
+    /differs from origin\/main/,
+  ],
   ["a version equal to the current one", () => {}, ["0.1.0"], /not above the current 0\.1\.0/],
   ["a version below the current one", () => {}, ["0.0.9"], /not above the current 0\.1\.0/],
-  ["a tag that exists locally", s => git(s.clone, "tag", "v0.2.0"), ["0.2.0"], /tag v0\.2\.0 already exists/],
-  ["a tag that exists only on origin", s => {
-    const other = otherWriter(s);
-    git(other, "tag", "v0.2.0");
-    git(other, "push", "-q", "origin", "v0.2.0");
-  }, ["0.2.0"], /tag v0\.2\.0 already exists/],
-  ["a release branch already on origin", s => {
-    const other = otherWriter(s);
-    git(other, "push", "-q", "origin", "main:refs/heads/chore/ek-release-0.2.0");
-  }, ["0.2.0"], /branch chore\/ek-release-0\.2\.0 already exists/],
+  ["a tag that exists locally", (s) => git(s.clone, "tag", "v0.2.0"), ["0.2.0"], /tag v0\.2\.0 already exists/],
+  [
+    "a tag that exists only on origin",
+    (s) => {
+      const other = otherWriter(s);
+      git(other, "tag", "v0.2.0");
+      git(other, "push", "-q", "origin", "v0.2.0");
+    },
+    ["0.2.0"],
+    /tag v0\.2\.0 already exists/,
+  ],
+  [
+    "a release branch already on origin",
+    (s) => {
+      const other = otherWriter(s);
+      git(other, "push", "-q", "origin", "main:refs/heads/chore/ek-release-0.2.0");
+    },
+    ["0.2.0"],
+    /branch chore\/ek-release-0\.2\.0 already exists/,
+  ],
   ["a version missing its patch part", () => {}, ["0.2"], /not X\.Y\.Z/],
   ["a pre-release version", () => {}, ["0.2.0-rc.1"], /not X\.Y\.Z/],
   ["a version with a trailing newline", () => {}, ["0.2.0\n"], /not X\.Y\.Z/],
   ["a major part with a leading zero", () => {}, ["01.2.0"], /not X\.Y\.Z/],
   ["a minor part with a leading zero", () => {}, ["1.02.0"], /not X\.Y\.Z/],
   ["a patch part with a leading zero", () => {}, ["1.2.00"], /not X\.Y\.Z/],
-  ["a version below the current one by number, where a string comparison would say above", s => mainAtVersion(s, "0.10.0"), ["0.9.0"], /not above the current 0\.10\.0/],
-  ["a detached HEAD", s => git(s.clone, "switch", "-q", "--detach"), ["0.2.0"], /detached HEAD/],
-  ["an origin that cannot be reached", s => git(s.clone, "remote", "set-url", "origin", join(s.root, "missing.git")), ["0.2.0"], /git ls-remote failed/],
-  ["a version carrying shell metacharacters",() => {}, ["0.2.0;touch x"], /not X\.Y\.Z/],
+  [
+    "a version below the current one by number, where a string comparison would say above",
+    (s) => mainAtVersion(s, "0.10.0"),
+    ["0.9.0"],
+    /not above the current 0\.10\.0/,
+  ],
+  ["a detached HEAD", (s) => git(s.clone, "switch", "-q", "--detach"), ["0.2.0"], /detached HEAD/],
+  [
+    "an origin that cannot be reached",
+    (s) => git(s.clone, "remote", "set-url", "origin", join(s.root, "missing.git")),
+    ["0.2.0"],
+    /git ls-remote failed/,
+  ],
+  ["a version carrying shell metacharacters", () => {}, ["0.2.0;touch x"], /not X\.Y\.Z/],
   ["a version carrying a command substitution", () => {}, ["$(touch x).2.0"], /not X\.Y\.Z/],
 ];
 
 for (const [title, setup, args, reason] of prepareRefusals) {
-  test(`prepare refuses ${title}, naming the reason and changing nothing`, t => {
+  test(`prepare refuses ${title}, naming the reason and changing nothing`, (t) => {
     const s = scratch(t);
     setup(s);
     const unchanged = snapshot(s);
@@ -263,12 +321,15 @@ for (const [title, setup, args, reason] of prepareRefusals) {
     assert.equal(result.status, 1, result.stdout);
     assert.match(result.stderr, reason);
     assert.deepEqual(snapshot(s), unchanged);
-    assert.deepEqual(calls(s).filter(line => line.startsWith("gh ")), []);
+    assert.deepEqual(
+      calls(s).filter((line) => line.startsWith("gh ")),
+      [],
+    );
     assert.equal(existsSync(join(s.clone, "x")), false);
   });
 }
 
-test("prepare refuses when no git user name is configured, since the branch name needs initials", t => {
+test("prepare refuses when no git user name is configured, since the branch name needs initials", (t) => {
   const s = scratch(t, "");
   const unchanged = snapshot(s);
   const result = run(s, ["0.2.0"]);
@@ -278,7 +339,7 @@ test("prepare refuses when no git user name is configured, since the branch name
 });
 
 for (const args of [[], ["--tag"], ["0.2.0", "--unknown"], ["0.2.0", "0.3.0"]]) {
-  test(`prints the usage and exits 2 for the arguments [${args.join(" ")}]`, t => {
+  test(`prints the usage and exits 2 for the arguments [${args.join(" ")}]`, (t) => {
     const s = scratch(t);
     const unchanged = snapshot(s);
     const result = run(s, args);
@@ -289,7 +350,7 @@ for (const args of [[], ["--tag"], ["0.2.0", "--unknown"], ["0.2.0", "0.3.0"]]) 
   });
 }
 
-test("prepare removes its branch and leaves everything as found when the tests fail", t => {
+test("prepare removes its branch and leaves everything as found when the tests fail", (t) => {
   const s = scratch(t);
   const unchanged = snapshot(s);
 
@@ -301,7 +362,7 @@ test("prepare removes its branch and leaves everything as found when the tests f
   assert.deepEqual(calls(s), ["npm test version=0.2.0 commits-over-main=0"]);
 });
 
-test("prepare accepts a version whose part has more digits than the current one's, where a string comparison would refuse", t => {
+test("prepare accepts a version whose part has more digits than the current one's, where a string comparison would refuse", (t) => {
   const s = scratch(t);
   mainAtVersion(s, "0.9.0");
 
@@ -311,7 +372,7 @@ test("prepare accepts a version whose part has more digits than the current one'
   assert.equal(JSON.parse(git(s.origin, "show", "chore/ek-release-0.10.0:package.json")).version, "0.10.0");
 });
 
-test("prepare removes its branch and leaves everything as found when the version bump fails", t => {
+test("prepare removes its branch and leaves everything as found when the version bump fails", (t) => {
   const s = scratch(t);
   const unchanged = snapshot(s);
 
@@ -323,7 +384,7 @@ test("prepare removes its branch and leaves everything as found when the version
   assert.deepEqual(calls(s), []);
 });
 
-test("prepare restores every file a stray version bump touched and removes the files it created", t => {
+test("prepare restores every file a stray version bump touched and removes the files it created", (t) => {
   const s = scratch(t);
   const unchanged = snapshot(s);
 
@@ -337,7 +398,7 @@ test("prepare restores every file a stray version bump touched and removes the f
   assert.deepEqual(calls(s), []);
 });
 
-test("prepare removes its branch and leaves everything as found when origin rejects the push", t => {
+test("prepare removes its branch and leaves everything as found when origin rejects the push", (t) => {
   const s = scratch(t);
   const hook = join(s.origin, "hooks", "pre-receive");
   writeFileSync(hook, "#!/bin/sh\necho rejected by the test >&2\nexit 1\n", { mode: 0o755 });
@@ -348,10 +409,13 @@ test("prepare removes its branch and leaves everything as found when origin reje
   assert.equal(result.status, 1, result.stdout);
   assert.match(result.stderr, /push/);
   assert.deepEqual(snapshot(s), unchanged);
-  assert.deepEqual(calls(s).filter(line => line.startsWith("gh ")), []);
+  assert.deepEqual(
+    calls(s).filter((line) => line.startsWith("gh ")),
+    [],
+  );
 });
 
-test("prepare returns to main with the branch pushed and says how to open the pull request when gh fails", t => {
+test("prepare returns to main with the branch pushed and says how to open the pull request when gh fails", (t) => {
   const s = scratch(t);
 
   const result = run(s, ["0.2.0"], { STUB_GH_FAILS: "1" });
@@ -364,7 +428,7 @@ test("prepare returns to main with the branch pushed and says how to open the pu
   assert.match(git(s.origin, "branch", "--list"), /chore\/ek-release-0\.2\.0/);
 });
 
-test("tag puts an annotated tag on the commit where main first reached the version, pushes it and names the approval steps", t => {
+test("tag puts an annotated tag on the commit where main first reached the version, pushes it and names the approval steps", (t) => {
   const s = scratch(t);
   assert.equal(run(s, ["0.2.0"]).status, 0);
   const merge = mergeReleaseBranch(s, "chore/ek-release-0.2.0");
@@ -381,7 +445,7 @@ test("tag puts an annotated tag on the commit where main first reached the versi
   assert.ok(result.stdout.includes("npm stage approve @ejklock/herdr-workspaces@0.2.0"), result.stdout);
 });
 
-test("tag accepts the version before the flag", t => {
+test("tag accepts the version before the flag", (t) => {
   const s = scratch(t);
   assert.equal(run(s, ["0.2.0"]).status, 0);
   mergeReleaseBranch(s, "chore/ek-release-0.2.0");
@@ -390,13 +454,16 @@ test("tag accepts the version before the flag", t => {
   assert.equal(git(s.origin, "cat-file", "-t", "refs/tags/v0.2.0"), "tag");
 });
 
-test("tag finds the release commit of an earlier version when later releases are already on main", t => {
+test("tag finds the release commit of an earlier version when later releases are already on main", (t) => {
   const s = scratch(t);
   assert.equal(run(s, ["0.2.0"]).status, 0);
   const merge = mergeReleaseBranch(s, "chore/ek-release-0.2.0");
   const other = join(s.root, "other");
   git(other, "switch", "-q", "-c", "next");
-  writeFileSync(join(other, "package.json"), readFileSync(join(other, "package.json"), "utf8").replace('"0.2.0"', '"0.3.0"'));
+  writeFileSync(
+    join(other, "package.json"),
+    readFileSync(join(other, "package.json"), "utf8").replace('"0.2.0"', '"0.3.0"'),
+  );
   git(other, "commit", "-q", "-am", "chore: release 0.3.0");
   git(other, "switch", "-q", "main");
   git(other, "merge", "-q", "--no-ff", "-m", "Merge pull request", "next");
@@ -408,7 +475,7 @@ test("tag finds the release commit of an earlier version when later releases are
   assert.equal(git(s.origin, "rev-parse", "refs/tags/v0.2.0^{commit}"), merge);
 });
 
-test("tag finds an earlier version whose part has fewer digits than the one main has reached", t => {
+test("tag finds an earlier version whose part has fewer digits than the one main has reached", (t) => {
   const s = scratch(t);
   const reached = mainAtVersion(s, "0.9.0");
   assert.equal(run(s, ["0.10.0"]).status, 0);
@@ -420,7 +487,7 @@ test("tag finds an earlier version whose part has fewer digits than the one main
   assert.equal(git(s.origin, "rev-parse", "refs/tags/v0.9.0^{commit}"), reached);
 });
 
-test("tag finds a version whose part has more digits than an earlier one", t => {
+test("tag finds a version whose part has more digits than an earlier one", (t) => {
   const s = scratch(t);
   mainAtVersion(s, "0.9.0");
   assert.equal(run(s, ["0.10.0"]).status, 0);
@@ -433,25 +500,41 @@ test("tag finds a version whose part has more digits than an earlier one", t => 
 });
 
 const tagRefusals = [
-  ["an origin that cannot be reached", s => git(s.clone, "remote", "set-url", "origin", join(s.root, "missing.git")), /git ls-remote failed/],
-  ["a version no commit on origin/main holds (the branch is not merged)", s => assert.equal(run(s, ["0.2.0"]).status, 0), /no commit on origin\/main has version 0\.2\.0/],
+  [
+    "an origin that cannot be reached",
+    (s) => git(s.clone, "remote", "set-url", "origin", join(s.root, "missing.git")),
+    /git ls-remote failed/,
+  ],
+  [
+    "a version no commit on origin/main holds (the branch is not merged)",
+    (s) => assert.equal(run(s, ["0.2.0"]).status, 0),
+    /no commit on origin\/main has version 0\.2\.0/,
+  ],
   ["a version on a main that never held it", () => {}, /no commit on origin\/main has version 0\.2\.0/],
-  ["a tag already on origin", s => {
-    assert.equal(run(s, ["0.2.0"]).status, 0);
-    mergeReleaseBranch(s, "chore/ek-release-0.2.0");
-    const other = join(s.root, "other");
-    git(other, "tag", "v0.2.0");
-    git(other, "push", "-q", "origin", "v0.2.0");
-  }, /tag v0\.2\.0 already exists/],
-  ["an uncommitted change", s => {
-    assert.equal(run(s, ["0.2.0"]).status, 0);
-    mergeReleaseBranch(s, "chore/ek-release-0.2.0");
-    writeFileSync(join(s.clone, "scratch.txt"), "x");
-  }, /uncommitted/],
+  [
+    "a tag already on origin",
+    (s) => {
+      assert.equal(run(s, ["0.2.0"]).status, 0);
+      mergeReleaseBranch(s, "chore/ek-release-0.2.0");
+      const other = join(s.root, "other");
+      git(other, "tag", "v0.2.0");
+      git(other, "push", "-q", "origin", "v0.2.0");
+    },
+    /tag v0\.2\.0 already exists/,
+  ],
+  [
+    "an uncommitted change",
+    (s) => {
+      assert.equal(run(s, ["0.2.0"]).status, 0);
+      mergeReleaseBranch(s, "chore/ek-release-0.2.0");
+      writeFileSync(join(s.clone, "scratch.txt"), "x");
+    },
+    /uncommitted/,
+  ],
 ];
 
 for (const [title, setup, reason] of tagRefusals) {
-  test(`tag refuses ${title}, naming the reason and changing nothing`, t => {
+  test(`tag refuses ${title}, naming the reason and changing nothing`, (t) => {
     const s = scratch(t);
     setup(s);
     const unchanged = snapshot(s);
@@ -468,7 +551,7 @@ for (const [title, setup, reason] of tagRefusals) {
 }
 
 for (const version of ["0.2.0-rc.1", "01.2.0", "1.02.0", "1.2.00"]) {
-  test(`tag refuses the version ${version}, which is not X.Y.Z`, t => {
+  test(`tag refuses the version ${version}, which is not X.Y.Z`, (t) => {
     const s = scratch(t);
     const unchanged = snapshot(s);
     const result = run(s, ["--tag", version]);
@@ -478,11 +561,13 @@ for (const version of ["0.2.0-rc.1", "01.2.0", "1.02.0", "1.2.00"]) {
   });
 }
 
-test("tag removes its local tag and leaves origin untouched when the push is rejected", t => {
+test("tag removes its local tag and leaves origin untouched when the push is rejected", (t) => {
   const s = scratch(t);
   assert.equal(run(s, ["0.2.0"]).status, 0);
   mergeReleaseBranch(s, "chore/ek-release-0.2.0");
-  writeFileSync(join(s.origin, "hooks", "pre-receive"), "#!/bin/sh\necho rejected by the test >&2\nexit 1\n", { mode: 0o755 });
+  writeFileSync(join(s.origin, "hooks", "pre-receive"), "#!/bin/sh\necho rejected by the test >&2\nexit 1\n", {
+    mode: 0o755,
+  });
   git(s.clone, "fetch", "-q", "origin");
   const unchanged = snapshot(s);
 

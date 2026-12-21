@@ -55,8 +55,8 @@ export class LaterActions {
    */
   runDue(): void {
     const now = this.now();
-    const due = this.waiting.filter(item => item.due <= now);
-    this.waiting = this.waiting.filter(item => item.due > now);
+    const due = this.waiting.filter((item) => item.due <= now);
+    this.waiting = this.waiting.filter((item) => item.due > now);
     let failure: { error: unknown } | undefined;
     for (const { action } of due) {
       try {

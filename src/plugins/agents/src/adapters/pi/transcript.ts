@@ -10,8 +10,25 @@
 // UUID, and no parent, so it is a root of its own that the chain never reaches. It and the entries that carry no message
 // (model and thinking changes, labels, names, extension data) add nothing to the conversation.
 import type { FollowLine } from "../../follow/records.ts";
-import type { ConversationSource, ImageReference, NoticeItem, PersonItem, ToolCallItem, ToolResult, Turn, TurnItem } from "../../port/conversation.ts";
-import { addBlock, addValue, elidedOf, imageReferenceOf, reviveInput, textItem, type Content } from "../content-parts.ts";
+import type {
+  ConversationSource,
+  ImageReference,
+  NoticeItem,
+  PersonItem,
+  ToolCallItem,
+  ToolResult,
+  Turn,
+  TurnItem,
+} from "../../port/conversation.ts";
+import {
+  addBlock,
+  addValue,
+  elidedOf,
+  imageReferenceOf,
+  reviveInput,
+  textItem,
+  type Content,
+} from "../content-parts.ts";
 import { isFields, isName, nameOrNull, timeOf, type Fields } from "../record-fields.ts";
 import { diffOf, toolViewOf } from "./tool-views.ts";
 
@@ -69,7 +86,14 @@ function imageOf(block: unknown): ImageReference | undefined {
   if (!isFields(block) || block.type !== "image" || !isName(block.mimeType)) return undefined;
   const data = elidedOf(block.data);
   if (data === undefined) return undefined;
-  return { kind: "image", line: data.line, start: data.start, end: data.end, mediaType: block.mimeType, bytes: Math.floor(data.bytes * BASE64_RATIO) };
+  return {
+    kind: "image",
+    line: data.line,
+    start: data.start,
+    end: data.end,
+    mediaType: block.mimeType,
+    bytes: Math.floor(data.bytes * BASE64_RATIO),
+  };
 }
 
 /** The content of a message or a tool result: a string, a list of blocks, or a string the helper left out. */
@@ -108,8 +132,16 @@ const agentItems = (entryId: string, content: unknown): TurnItem[] =>
  */
 function interruption(id: string, message: Fields): NoticeItem[] {
   if (message.stopReason !== ABORTED) return [];
-  const said = typeof message.errorMessage === "string" ? (message.errorMessage.split(/\r?\n/).map((line) => line.trim()).find((line) => line !== "") ?? "") : "";
-  return [{ kind: "notice", id: `${id}:interrupted`, reason: "interrupted", text: said === "" ? INTERRUPTED_TEXT : said }];
+  const said =
+    typeof message.errorMessage === "string"
+      ? (message.errorMessage
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .find((line) => line !== "") ?? "")
+      : "";
+  return [
+    { kind: "notice", id: `${id}:interrupted`, reason: "interrupted", text: said === "" ? INTERRUPTED_TEXT : said },
+  ];
 }
 
 /** The person's message; nothing for a message with neither text nor image. */
@@ -122,7 +154,13 @@ function personItems(id: string, content: unknown): TurnItem[] {
 function resultsOf(message: Fields): ResultOf[] {
   if (!isName(message.toolCallId)) return [];
   const { body, images } = readContent(message.content);
-  return [{ callId: message.toolCallId, result: { body, isError: message.isError === true, images }, diff: diffOf(message.details) }];
+  return [
+    {
+      callId: message.toolCallId,
+      result: { body, isError: message.isError === true, images },
+      diff: diffOf(message.details),
+    },
+  ];
 }
 
 type Added = { items: readonly TurnItem[]; results: readonly ResultOf[] };
@@ -148,7 +186,10 @@ function addedBy(line: Fields, id: string): Added {
     case "message":
       return addedByMessage(messageOf(line), id);
     case "compaction":
-      return { items: [{ kind: "notice", id, reason: "compaction", text: COMPACTION_TEXT } satisfies NoticeItem], results: [] };
+      return {
+        items: [{ kind: "notice", id, reason: "compaction", text: COMPACTION_TEXT } satisfies NoticeItem],
+        results: [],
+      };
     default:
       return NOTHING;
   }
@@ -205,7 +246,8 @@ function touch(open: Draft, node: Node): void {
   if (node.isAssistant) open.ended = node.stopReason !== null && node.stopReason !== TOOL_USE;
 }
 
-const hasPendingCall = (items: readonly TurnItem[]): boolean => items.some(item => item.kind === "tool-call" && item.result === null);
+const hasPendingCall = (items: readonly TurnItem[]): boolean =>
+  items.some((item) => item.kind === "tool-call" && item.result === null);
 
 /**
  * Pi's conversation: holds what each session line adds and draws the chain that ends at the latest entry.
@@ -228,7 +270,7 @@ export class PiConversation implements ConversationSource {
    * @param {ConversationOptions} [options] - The JSON reader to use in place of `JSON.parse`.
    */
   constructor(options: ConversationOptions = {}) {
-    this.parse = options.parse ?? (text => JSON.parse(text));
+    this.parse = options.parse ?? ((text) => JSON.parse(text));
   }
 
   reset(lines: readonly FollowLine[]): void {
@@ -279,7 +321,9 @@ export class PiConversation implements ConversationSource {
   /** Whether an entry that arrives after the ones held changes what they draw. One that draws nothing, is no assistant message and extends the latest entry does not. */
   private changesDrawing(node: Node): boolean {
     const extendsLatest = this.latest === undefined || node.start < this.latest.start || node.parent === this.latest.id;
-    return node.items.length > 0 || node.results.length > 0 || node.isAssistant || this.named.has(node.id) || !extendsLatest;
+    return (
+      node.items.length > 0 || node.results.length > 0 || node.isAssistant || this.named.has(node.id) || !extendsLatest
+    );
   }
 
   private read(line: FollowLine): Node | undefined {
@@ -302,7 +346,11 @@ export class PiConversation implements ConversationSource {
   private chain(): Node[] {
     const branch: Node[] = [];
     const walked = new Set<string>();
-    for (let current = this.latest; current !== undefined && !walked.has(current.id); current = current.parent === null ? undefined : this.nodes.get(current.parent)) {
+    for (
+      let current = this.latest;
+      current !== undefined && !walked.has(current.id);
+      current = current.parent === null ? undefined : this.nodes.get(current.parent)
+    ) {
       walked.add(current.id);
       branch.push(current);
     }
@@ -316,7 +364,8 @@ export class PiConversation implements ConversationSource {
       for (const item of node.items) place(drafts, node, item, waiting);
       for (const answer of node.results) settle(waiting, answer);
       const open = drafts.at(-1);
-      if (open !== undefined && (node.items.length > 0 || node.results.length > 0 || node.isAssistant)) touch(open, node);
+      if (open !== undefined && (node.items.length > 0 || node.results.length > 0 || node.isAssistant))
+        touch(open, node);
     }
     return drafts.map(({ id, items, startedAt, endedAt, ended }, index) => ({
       id,

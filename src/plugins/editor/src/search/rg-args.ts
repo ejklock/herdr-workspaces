@@ -15,7 +15,13 @@
  */
 
 /** What the user typed and the switches next to it. */
-export type SearchQuery = { pattern: string; isRegExp?: boolean; isCaseSensitive?: boolean; isWordMatch?: boolean; isMultiline?: boolean };
+export type SearchQuery = {
+  pattern: string;
+  isRegExp?: boolean;
+  isCaseSensitive?: boolean;
+  isWordMatch?: boolean;
+  isMultiline?: boolean;
+};
 
 /** Where to search: the include and exclude globs, which ignore files count and whether symlinks are followed. */
 export type SearchOptions = {
@@ -27,7 +33,15 @@ export type SearchOptions = {
 
 /** The globs VS Code excludes from a search by default. */
 export const DEFAULT_EXCLUDES: readonly string[] = [
-  "**/node_modules", "**/bower_components", "**/*.code-search", "**/.git", "**/.svn", "**/.hg", "**/.jj", "**/.DS_Store", "**/Thumbs.db",
+  "**/node_modules",
+  "**/bower_components",
+  "**/*.code-search",
+  "**/.git",
+  "**/.svn",
+  "**/.hg",
+  "**/.jj",
+  "**/.DS_Store",
+  "**/Thumbs.db",
 ];
 
 /** VS Code's defaults: ignore files used (not the parent or global ones), symlinks followed, the default excludes. */
@@ -46,7 +60,12 @@ const anchorGlob = (glob: string): string => (glob.startsWith("**") || glob.star
 type Groups = { braces: boolean; brackets: boolean };
 
 /** What each group delimiter does to the group state. */
-const GROUP_EDGES: Record<string, [keyof Groups, boolean]> = { "{": ["braces", true], "}": ["braces", false], "[": ["brackets", true], "]": ["brackets", false] };
+const GROUP_EDGES: Record<string, [keyof Groups, boolean]> = {
+  "{": ["braces", true],
+  "}": ["braces", false],
+  "[": ["brackets", true],
+  "]": ["brackets", false],
+};
 
 /** Splits a glob on `splitChar`, except inside braces and brackets. */
 function splitGlobAware(pattern: string, splitChar: string): string[] {
@@ -110,7 +129,7 @@ type BraceUnit = { text: string; brace: "{" | "}" | undefined; end: number };
  */
 function braceUnits(pattern: string): BraceUnit[] {
   const piece = /\\\\|\\([{}])|\\([^]|$)|([{}])|([^])/gy;
-  return [...pattern.matchAll(piece)].map(match => {
+  return [...pattern.matchAll(piece)].map((match) => {
     const end = (match.index ?? 0) + match[0].length;
     if (match[3] !== undefined) return { text: match[3], brace: match[3] === "{" ? "{" : "}", end };
     if (match[1] !== undefined) return { text: match[1], brace: undefined, end };
@@ -125,20 +144,22 @@ export function performBraceExpansionForRipgrep(pattern: string): string[] {
   if (fixedStart === undefined || fixedEnd === undefined) return [strInBraces];
   const alternatives = splitGlobAware(strInBraces, ",");
   const ends = performBraceExpansionForRipgrep(fixedEnd);
-  return (alternatives.length ? alternatives : [""]).flatMap(alternative => ends.map(end => fixedStart + alternative + end));
+  return (alternatives.length ? alternatives : [""]).flatMap((alternative) =>
+    ends.map((end) => fixedStart + alternative + end),
+  );
 }
 
 /** `foo/*bar/x` is `foo`, `foo/*bar` and `foo/*bar/x`, so ripgrep walks into each folder on the way. */
 function spreadGlobComponents(glob: string): string[] {
-  return performBraceExpansionForRipgrep(glob).flatMap(expanded => {
+  return performBraceExpansionForRipgrep(glob).flatMap((expanded) => {
     const components = splitGlobAware(expanded, "/");
     return components.map((_, i) => components.slice(0, i + 1).join("/"));
   });
 }
 
 function pushIncludeAndExcludeGlobs(args: string[], options: SearchOptions): void {
-  const doubleStar = options.includes.filter(include => include.startsWith("**"));
-  const others = new Set(options.includes.filter(include => !include.startsWith("**")));
+  const doubleStar = options.includes.filter((include) => include.startsWith("**"));
+  const others = new Set(options.includes.filter((include) => !include.startsWith("**")));
   if (others.size) {
     args.push("-g", "!*");
     for (const other of others) for (const glob of spreadGlobComponents(other).map(anchorGlob)) args.push("-g", glob);
@@ -251,7 +272,8 @@ function ignoreArgs(use: SearchOptions["useIgnoreFiles"]): string[] {
 function patternArgs(query: SearchQuery): { flags: string[]; literal: string | undefined } {
   const { pattern, isRegExp } = effectivePattern(query);
   const engine = isRegExp ? ["--engine", "auto"] : [];
-  if (query.isWordMatch) return { flags: [...engine, "--regexp", wholeWordSource(pattern, isRegExp)], literal: undefined };
+  if (query.isWordMatch)
+    return { flags: [...engine, "--regexp", wholeWordSource(pattern, isRegExp)], literal: undefined };
   if (isRegExp) return { flags: [...engine, "--regexp", fixNewline(fixRegexNewline(pattern))], literal: undefined };
   return { flags: ["--fixed-strings"], literal: pattern || undefined };
 }

@@ -10,11 +10,20 @@ export const pullArgs = (): string[] => ["pull", "--no-rebase"];
 export const pushArgs = (): string[] => ["push"];
 
 /** Pushes the branch to the remote under the same name and tracks it; the full refs and the `--` keep the branch and remote names from being read as options. */
-export const publishArgs = (branch: string, remote: string): string[] =>
-  ["push", "-u", "--", remote, `refs/heads/${branch}:refs/heads/${branch}`];
+export const publishArgs = (branch: string, remote: string): string[] => [
+  "push",
+  "-u",
+  "--",
+  remote,
+  `refs/heads/${branch}:refs/heads/${branch}`,
+];
 
 /** The remote names in `git remote` output. */
-export const parseRemotes = (text: string): string[] => text.split("\n").map(l => l.trim()).filter(Boolean);
+export const parseRemotes = (text: string): string[] =>
+  text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
 
 /** The remote to publish to: "origin" when listed, else the only remote; with several and no origin the choice is not ours. */
 export function pickRemote(remotes: readonly string[]): string | undefined {

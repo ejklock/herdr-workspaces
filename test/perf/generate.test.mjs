@@ -15,12 +15,36 @@ const REAL_KEY_SETS = JSON.parse(readFileSync(new URL("./fixtures/key-sets.json"
 // The first line of a sub-agent transcript and the .meta.json of a running sub-agent, as Claude Code 2.1.351 wrote
 // them for a background `Agent` call.
 const SUB_AGENT_FIRST_LINE_KEYS = [
-  "parentUuid", "isSidechain", "promptId", "agentId", "type", "message", "rowSource", "uuid", "timestamp", "brief",
-  "userType", "entrypoint", "cwd", "sessionId", "version", "gitBranch", "toolLimits",
+  "parentUuid",
+  "isSidechain",
+  "promptId",
+  "agentId",
+  "type",
+  "message",
+  "rowSource",
+  "uuid",
+  "timestamp",
+  "brief",
+  "userType",
+  "entrypoint",
+  "cwd",
+  "sessionId",
+  "version",
+  "gitBranch",
+  "toolLimits",
 ];
 const RUNNING_SUB_AGENT_META_KEYS = [
-  "agentType", "isBuiltIn", "launchedWithDefaults", "description", "toolUseId", "spawnDepth", "requestShape",
-  "requestNonInteractive", "model", "modelNotNamed", "pickedEffortModel",
+  "agentType",
+  "isBuiltIn",
+  "launchedWithDefaults",
+  "description",
+  "toolUseId",
+  "spawnDepth",
+  "requestShape",
+  "requestNonInteractive",
+  "model",
+  "modelNotNamed",
+  "pickedEffortModel",
 ];
 
 function scratch() {
@@ -28,7 +52,10 @@ function scratch() {
 }
 
 function readLines(path) {
-  return readFileSync(path, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  return readFileSync(path, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
 }
 
 async function hashFiles(dir, manifest) {
@@ -58,7 +85,11 @@ function assertChained(lines, idOf, parentOf, root = null) {
 }
 
 test("a seed writes the same bytes twice and another seed writes other bytes", async () => {
-  for (const [scenario, agent] of [["short", "claude"], ["subagents", "claude"], ["short", "pi"]]) {
+  for (const [scenario, agent] of [
+    ["short", "claude"],
+    ["subagents", "claude"],
+    ["short", "pi"],
+  ]) {
     const [a, b, c] = [scratch(), scratch(), scratch()];
     try {
       const first = await writeScenario({ scenario, agent, seed: 7, dir: a });
@@ -80,7 +111,11 @@ test("Claude Code lines carry the key sets of a real transcript, line type by li
     assert.equal(manifest.files.length, 1);
     const lines = readLines(join(dir, manifest.files[0].path));
     assertSameKeySets(lines, REAL_KEY_SETS.claude, claudeShape);
-    assertChained(lines, (line) => line.uuid, (line) => line.parentUuid);
+    assertChained(
+      lines,
+      (line) => line.uuid,
+      (line) => line.parentUuid,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -93,7 +128,11 @@ test("Pi lines carry the key sets of a real session file, line type by line type
     assert.equal(manifest.files.length, 1);
     const lines = readLines(join(dir, manifest.files[0].path));
     assertSameKeySets(lines, REAL_KEY_SETS.pi, piShape);
-    assertChained(lines.filter((line) => line.type !== "session"), (line) => line.id, (line) => line.parentId);
+    assertChained(
+      lines.filter((line) => line.type !== "session"),
+      (line) => line.id,
+      (line) => line.parentId,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -122,10 +161,17 @@ test("the sub-agents scenario writes ten sub-agent transcripts, each with its .m
         assert.equal(line.isSidechain, true);
         assert.equal(line.sessionId, sessionId);
       }
-      assertChained(lines, (line) => line.uuid, (line) => line.parentUuid);
+      assertChained(
+        lines,
+        (line) => line.uuid,
+        (line) => line.parentUuid,
+      );
       assert.ok(launched.includes(agentId), `the main transcript launches ${agentId}`);
     }
-    const byMessage = Map.groupBy(mainLines.filter((line) => line.type === "assistant"), (line) => line.message.id);
+    const byMessage = Map.groupBy(
+      mainLines.filter((line) => line.type === "assistant"),
+      (line) => line.message.id,
+    );
     const split = [...byMessage.values()].filter((group) => group.length > 1);
     assert.ok(split.length > 0, "an assistant message spans several lines");
     for (const group of split) {
@@ -181,13 +227,24 @@ test("appending continues each transcript's chain at the chosen rate", async () 
       const lines = readLines(join(dir, file.path));
       const added = lines.slice(file.lines);
       assert.ok(added.length >= 8 && added.length <= 12, `${file.path} gained ${added.length} lines`);
-      assertChained(added, (line) => line.uuid, (line) => line.parentUuid, file.leafId);
+      assertChained(
+        added,
+        (line) => line.uuid,
+        (line) => line.parentUuid,
+        file.leafId,
+      );
       const written = writes.filter((write) => write.file === file.path).map((write) => write.id);
       const conversation = added.filter((line) => line.type === "user" || line.type === "assistant");
-      assert.deepEqual(written, conversation.map((line) => line.uuid));
+      assert.deepEqual(
+        written,
+        conversation.map((line) => line.uuid),
+      );
     }
     const times = writes.map((write) => write.t);
-    assert.deepEqual(times, times.toSorted((a, b) => a - b));
+    assert.deepEqual(
+      times,
+      times.toSorted((a, b) => a - b),
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

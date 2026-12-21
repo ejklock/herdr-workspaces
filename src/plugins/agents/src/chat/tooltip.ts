@@ -11,6 +11,6 @@ const TOGGLE_COMMAND = "chat.toggle";
  * @returns {string} The purpose, followed by the bound keys in parentheses when there are any.
  */
 export function tooltipOf(bindings: readonly Binding[], purpose = "Toggle chat"): string {
-  const keys = bindings.filter(binding => binding.action === TOGGLE_COMMAND).map(binding => binding.keys);
+  const keys = bindings.filter((binding) => binding.action === TOGGLE_COMMAND).map((binding) => binding.keys);
   return keys.length === 0 ? purpose : `${purpose} (${keys.join(", ")})`;
 }

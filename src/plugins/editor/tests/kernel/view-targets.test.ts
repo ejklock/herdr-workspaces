@@ -3,7 +3,17 @@ import assert from "node:assert/strict";
 import { parseViewTarget, shortCommitOf } from "../../src/kernel/view-targets.ts";
 
 const diff = { root: "/w", path: "src/a.ts", on: "box", seq: 2 };
-const at = { kind: "at", root: "/w", path: "src/a.ts", on: "box", seq: 3, line: 4, column: 2, endLine: 4, endColumn: 7 };
+const at = {
+  kind: "at",
+  root: "/w",
+  path: "src/a.ts",
+  on: "box",
+  seq: 3,
+  line: 4,
+  column: 2,
+  endLine: 4,
+  endColumn: 7,
+};
 
 describe("parsing a view target", () => {
   it("reads a diff target with no kind as the plain diff target", () => {
@@ -39,7 +49,8 @@ describe("parsing a view target", () => {
 
   it("refuses a file-at-line target with a negative, fractional or non-number position", () => {
     for (const key of ["line", "column", "endLine", "endColumn"]) {
-      for (const bad of [-1, 1.5, "1", null, Number.NaN, Infinity]) assert.equal(parseViewTarget({ ...at, [key]: bad }), undefined, `${key}=${String(bad)}`);
+      for (const bad of [-1, 1.5, "1", null, Number.NaN, Infinity])
+        assert.equal(parseViewTarget({ ...at, [key]: bad }), undefined, `${key}=${String(bad)}`);
     }
   });
 
@@ -54,7 +65,8 @@ describe("parsing a view target", () => {
   });
 
   describe("a commit target", () => {
-    const parent = "b".repeat(40), commit = "a".repeat(40);
+    const parent = "b".repeat(40),
+      commit = "a".repeat(40);
 
     it("reads a diff target that names a commit and its parent", () => {
       const target = { ...diff, commit, parent };
@@ -76,7 +88,8 @@ describe("parsing a view target", () => {
     });
 
     it("refuses an old path that is not a non-empty string", () => {
-      for (const bad of ["", 3, null]) assert.equal(parseViewTarget({ ...diff, commit, parent, oldPath: bad }), undefined, String(bad));
+      for (const bad of ["", 3, null])
+        assert.equal(parseViewTarget({ ...diff, commit, parent, oldPath: bad }), undefined, String(bad));
     });
 
     it("keeps a target with no commit as the plain diff target, dropping a stray parent or old path", () => {
@@ -93,7 +106,8 @@ describe("parsing a view target", () => {
     for (const base of [diff, at]) {
       assert.equal(parseViewTarget({ ...base, root: 1 }), undefined);
       assert.equal(parseViewTarget({ ...base, path: undefined }), undefined);
-      for (const seq of [Number.NaN, Infinity, -Infinity, "1"]) assert.equal(parseViewTarget({ ...base, seq }), undefined);
+      for (const seq of [Number.NaN, Infinity, -Infinity, "1"])
+        assert.equal(parseViewTarget({ ...base, seq }), undefined);
     }
   });
 
@@ -103,14 +117,25 @@ describe("parsing a view target", () => {
 
   describe("a replace preview target", () => {
     const replace = {
-      kind: "replace", root: "/w", path: "src/a.ts", on: "box", seq: 4,
+      kind: "replace",
+      root: "/w",
+      path: "src/a.ts",
+      on: "box",
+      seq: 4,
       query: { pattern: "foo", isRegExp: false, isCaseSensitive: true, isWordMatch: false },
-      replace: "bar", preserveCase: false,
-      matches: [{ startLine: 0, startColumn: 1, endLine: 0, endColumn: 4 }, { startLine: 3, startColumn: 0, endLine: 4, endColumn: 2 }],
+      replace: "bar",
+      preserveCase: false,
+      matches: [
+        { startLine: 0, startColumn: 1, endLine: 0, endColumn: 4 },
+        { startLine: 3, startColumn: 0, endLine: 4, endColumn: 2 },
+      ],
       texts: ["oo", "ab\nc"],
       focus: 1,
     };
-    const without = (key: string): Record<string, unknown> => { const { [key]: _gone, ...rest } = replace as Record<string, unknown>; return rest; };
+    const without = (key: string): Record<string, unknown> => {
+      const { [key]: _gone, ...rest } = replace as Record<string, unknown>;
+      return rest;
+    };
 
     it("reads a valid target as itself", () => {
       assert.deepEqual(parseViewTarget(replace), replace);
@@ -148,11 +173,31 @@ describe("parsing a view target", () => {
       const [first = {}] = replace.matches;
       for (const key of ["startLine", "startColumn", "endLine", "endColumn"]) {
         for (const bad of [-1, 1.5, "1", undefined]) {
-          assert.equal(parseViewTarget({ ...replace, matches: [{ ...first, [key]: bad }], texts: ["oo"], focus: 0 }), undefined, `${key}=${String(bad)}`);
+          assert.equal(
+            parseViewTarget({ ...replace, matches: [{ ...first, [key]: bad }], texts: ["oo"], focus: 0 }),
+            undefined,
+            `${key}=${String(bad)}`,
+          );
         }
       }
-      assert.equal(parseViewTarget({ ...replace, matches: [{ startLine: 2, startColumn: 0, endLine: 1, endColumn: 0 }], texts: ["oo"], focus: 0 }), undefined);
-      assert.equal(parseViewTarget({ ...replace, matches: [{ startLine: 2, startColumn: 5, endLine: 2, endColumn: 4 }], texts: ["oo"], focus: 0 }), undefined);
+      assert.equal(
+        parseViewTarget({
+          ...replace,
+          matches: [{ startLine: 2, startColumn: 0, endLine: 1, endColumn: 0 }],
+          texts: ["oo"],
+          focus: 0,
+        }),
+        undefined,
+      );
+      assert.equal(
+        parseViewTarget({
+          ...replace,
+          matches: [{ startLine: 2, startColumn: 5, endLine: 2, endColumn: 4 }],
+          texts: ["oo"],
+          focus: 0,
+        }),
+        undefined,
+      );
       assert.equal(parseViewTarget({ ...replace, matches: [first, null], texts: ["oo", "x"], focus: 0 }), undefined);
     });
 
@@ -165,7 +210,8 @@ describe("parsing a view target", () => {
     });
 
     it("refuses a focus that is not an index into the matches", () => {
-      for (const focus of [2, -1, 0.5, "0", undefined]) assert.equal(parseViewTarget({ ...replace, focus }), undefined, String(focus));
+      for (const focus of [2, -1, 0.5, "0", undefined])
+        assert.equal(parseViewTarget({ ...replace, focus }), undefined, String(focus));
     });
 
     it("refuses a non-string root or path and a non-finite seq", () => {
@@ -191,7 +237,19 @@ describe("the commit a view target shows", () => {
   it("is nothing for a working-tree diff, a place target, a replace target and no target", () => {
     assert.equal(shortCommitOf(base), undefined);
     assert.equal(shortCommitOf({ kind: "at", ...base, line: 0, column: 0, endLine: 0, endColumn: 1 }), undefined);
-    assert.equal(shortCommitOf({ kind: "replace", ...base, query: { pattern: "a", isRegExp: false, isCaseSensitive: false, isWordMatch: false }, replace: "b", preserveCase: false, matches: [{ startLine: 0, startColumn: 0, endLine: 0, endColumn: 1 }], texts: ["a"], focus: 0 }), undefined);
+    assert.equal(
+      shortCommitOf({
+        kind: "replace",
+        ...base,
+        query: { pattern: "a", isRegExp: false, isCaseSensitive: false, isWordMatch: false },
+        replace: "b",
+        preserveCase: false,
+        matches: [{ startLine: 0, startColumn: 0, endLine: 0, endColumn: 1 }],
+        texts: ["a"],
+        focus: 0,
+      }),
+      undefined,
+    );
     assert.equal(shortCommitOf(undefined), undefined);
   });
 });

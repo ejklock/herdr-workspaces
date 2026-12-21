@@ -28,7 +28,9 @@ export type OwnPaneInput = {
  */
 export function claimsOf(value: unknown): PaneClaims {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return {};
-  return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+  return Object.fromEntries(
+    Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+  );
 }
 
 /**
@@ -39,9 +41,14 @@ export function claimsOf(value: unknown): PaneClaims {
  * @returns {string | undefined} The pane id, or undefined while the copy does not know its pane.
  */
 export function ownPaneAfter(input: OwnPaneInput): string | undefined {
-  const own = input.own !== undefined && input.chatPanes.includes(input.own) && !claimedByOther(input, input.own) ? input.own : undefined;
+  const own =
+    input.own !== undefined && input.chatPanes.includes(input.own) && !claimedByOther(input, input.own)
+      ? input.own
+      : undefined;
   const focusedPane = input.focusedPane ?? undefined;
-  return focusedPane !== undefined && input.chatPanes.includes(focusedPane) && provedOwn(input, own, focusedPane) ? focusedPane : own;
+  return focusedPane !== undefined && input.chatPanes.includes(focusedPane) && provedOwn(input, own, focusedPane)
+    ? focusedPane
+    : own;
 }
 
 /** Whether another copy claims the pane. */
@@ -65,8 +72,15 @@ function provedOwn(input: OwnPaneInput, own: string | undefined, focusedPane: st
  * @param {readonly string[]} chatPanes - The chat panes listed now.
  * @returns {PaneClaims} The claims to share.
  */
-export function claimsWith(claims: PaneClaims, token: string, own: string | undefined, chatPanes: readonly string[]): PaneClaims {
-  const kept: Record<string, string> = Object.fromEntries(Object.entries(claims).filter(([pane, holder]) => holder !== token && chatPanes.includes(pane)));
+export function claimsWith(
+  claims: PaneClaims,
+  token: string,
+  own: string | undefined,
+  chatPanes: readonly string[],
+): PaneClaims {
+  const kept: Record<string, string> = Object.fromEntries(
+    Object.entries(claims).filter(([pane, holder]) => holder !== token && chatPanes.includes(pane)),
+  );
   if (own !== undefined) kept[own] = token;
   return kept;
 }
@@ -80,7 +94,7 @@ export function claimsWith(claims: PaneClaims, token: string, own: string | unde
  */
 export function sameClaims(a: PaneClaims, b: PaneClaims): boolean {
   const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every(pane => a[pane] === b[pane]);
+  return keys.length === Object.keys(b).length && keys.every((pane) => a[pane] === b[pane]);
 }
 
 /**
@@ -91,6 +105,10 @@ export function sameClaims(a: PaneClaims, b: PaneClaims): boolean {
  * @param {string | null | undefined} now - The pane focused now.
  * @returns {boolean} True on the tick the focus moves to the copy's pane.
  */
-export function focusArrived(own: string | undefined, before: string | null | undefined, now: string | null | undefined): boolean {
+export function focusArrived(
+  own: string | undefined,
+  before: string | null | undefined,
+  now: string | null | undefined,
+): boolean {
   return own !== undefined && now === own && before !== own;
 }
