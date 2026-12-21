@@ -4,3 +4,17 @@ export { isClaudeCode, type Foreground } from "./recognize.ts";
 export { claudeCodeRequestKeys, readClaudeCodeRequest } from "./request.ts";
 export { listSubAgentIds, subAgentTranscript } from "./subagents.ts";
 export { ClaudeCodeConversation } from "./transcript.ts";
+export {
+  addUsageTotals,
+  EMPTY_USAGE_TOTALS,
+  parseUsageCheckpoint,
+  parseUsageScan,
+  serializeUsageCheckpoint,
+  USAGE_CHECKPOINT_VERSION,
+  usageScanOrder,
+  type UsageCheckpoint,
+  type UsageIdentity,
+  type UsageScan,
+  type UsageScanParse,
+  type UsageTotals,
+} from "./usage.ts";
