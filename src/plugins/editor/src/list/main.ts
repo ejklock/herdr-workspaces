@@ -3,7 +3,7 @@ import { View, div, list } from "gpui-kit";
 import type { Context, AsyncContext, Task } from "gpui-kit";
 import { v_flex, h_flex, v_resizable, resizable_panel, InputState, Input, Scrollbar } from "gpui-base";
 import type { FocusHandle } from "gpui";
-import type { MountedView } from "@herdr-ade/view-program";
+import type { Delegate, ProgramCopy } from "@herdr-ade/view-program";
 import { runHost, hostExec } from "#adapters/host.ts";
 import type { Seam, Snapshot } from "#ui/changes-list/index.ts";
 import { distinctFiles, panelLocation, totals } from "./target.ts";
@@ -159,7 +159,7 @@ const header = (files: readonly FileChange[], t: Colors) => {
 /** How the note opens when git refuses a cherry-pick or a revert for a reason other than a conflict. */
 const APPLY_REFUSAL: Record<ApplyKind, string> = { "cherry-pick": "Cannot cherry-pick", revert: "Cannot revert" };
 
-class Changes extends View {
+class Changes implements Delegate {
   private staged: FileChange[] = [];
   private changes: FileChange[] = [];
   private conflicts: FileChange[] = [];
@@ -167,7 +167,7 @@ class Changes extends View {
   private conflicted = false;
   private handle!: FocusHandle;
   private panel!: Panel;
-  private mounted!: InstanceType<MountedView>;
+  private mounted!: ProgramCopy;
   private viewHeight = 0;
   private context: string | undefined;
   private root: string | null = null;
@@ -218,15 +218,13 @@ class Changes extends View {
   private readonly makePanel: PanelMaker;
 
   constructor(makePanel: PanelMaker) {
-    super();
     this.makePanel = makePanel;
   }
 
-  override init(_props: unknown, cx: AsyncContext): void {
+  init(_props: unknown, cx: AsyncContext): void {
     this.handle = cx.focus_handle();
     this.panel = this.makePanel(this.seam(cx));
-    this.mounted = new this.panel.Mounted();
-    this.mounted.init(undefined, cx);
+    this.mounted = this.panel.start(cx);
     this.nameInput = InputState.new({ placeholder: "New branch name" });
     this.nameInput.on("submit", (_e, cx) => this.create(cx));
     this.nameInput.on("focus", () => {
@@ -250,8 +248,8 @@ class Changes extends View {
   }
 
   /** Stops the column, the ten-second tick and the folder watch with the view. */
-  override close(cx: AsyncContext): void {
-    this.mounted.close(cx);
+  close(): void {
+    this.mounted.close();
     this.tick?.cancel();
     this.tick = undefined;
     this.watched = null;
@@ -1301,8 +1299,8 @@ class Changes extends View {
   }
 
   /** The column of the files and the commit box above a draggable divider, the sections below it; the lower height is kept in the shared key. */
-  private split(t: Colors, cx: Context) {
-    const upper = this.mounted.render(cx);
+  private split(t: Colors) {
+    const upper = this.mounted.render();
     // The divider group's own height bounds the lower panel; the header and branch line above it are not the group's to share.
     return v_flex()
       .id("changes-split-frame")
@@ -1407,7 +1405,7 @@ class Changes extends View {
     if (this.panel.press(e)) cx.stop_propagation();
   }
 
-  override render(cx: Context) {
+  render(cx: Context) {
     if (key() !== this.context) this.refresh(cx);
     const t = themeHexColors(runHost({ verb: "theme" }));
     return v_flex()
@@ -1425,12 +1423,15 @@ class Changes extends View {
       .on_key_down((e, cx) => this.key_down(e, cx))
       .child(header(this.everyChange(), t))
       .children(this.branchLine(t))
-      .child(this.split(t, cx));
+      .child(this.split(t));
   }
 }
 
-/** What the mod entry gives the list for one view: the column's class, made over the seam the list lends it, and the way a key reaches it. */
-export type Panel = { Mounted: MountedView; press: (press: { key: string; keystroke: string }) => boolean };
+/** What the mod entry gives the list for one view: the way to start the column made over the seam the list lends it, and the way a key reaches it. */
+export type Panel = {
+  start: (cx: AsyncContext) => ProgramCopy;
+  press: (press: { key: string; keystroke: string }) => boolean;
+};
 
 /** Makes the column for one view from the seam that view lends it. */
 export type PanelMaker = (seam: Seam) => Panel;
@@ -1443,7 +1444,7 @@ export type PanelMaker = (seam: Seam) => Panel;
  */
 export function routerOf(makePanel: PanelMaker): new (props?: Record<string, unknown>) => View {
   return class Router extends View {
-    private role!: View;
+    private role!: Delegate;
 
     override init(p: unknown, cx: AsyncContext): void {
       const given = runHost({ verb: "props" }) ?? p;
@@ -1456,7 +1457,7 @@ export function routerOf(makePanel: PanelMaker): new (props?: Record<string, unk
       return this.role.render(cx);
     }
 
-    override close(cx: AsyncContext): void {
+    override close(cx: AsyncContext): void | Promise<void> {
       this.role.close?.(cx);
     }
   };

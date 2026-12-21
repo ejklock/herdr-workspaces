@@ -4,12 +4,11 @@
 // same mod is a confirmation dialog or a row's popup menu.
 import { LogWriter } from "@herdr-ade/kernel";
 import { themeHexColors } from "@herdr-ade/look";
-import { mount } from "@herdr-ade/view-program";
+import { startProgram } from "@herdr-ade/view-program";
 import { hostExec, runHost } from "#adapters/host.ts";
 import { SMART_COMMIT_KEY, routerOf } from "#list/main.ts";
 import { changesPanel, commandFailed } from "#ui/changes-list/index.ts";
 import { makeChangesHandles } from "#ui/changes-list/view/handles.ts";
-import { HostView } from "#ui/changes-list/view/host-view.ts";
 
 /** The window's log for what the loop has to warn about, in `logs/editor.log` of the app home. */
 const log = new LogWriter(
@@ -46,12 +45,18 @@ export default routerOf((seam) => {
     makeHandles: () => makeChangesHandles(),
   });
   return {
-    Mounted: mount(HostView, program, {
-      adapters,
-      commandFailed,
-      warn: (message) => log.write("changes-list", message),
-      started: (cx) => log.useSleep((ms) => cx.sleep(ms)),
-    }),
+    start: (cx) =>
+      startProgram(
+        program,
+        {
+          adapters,
+          commandFailed,
+          warn: (message) => log.write("changes-list", message),
+          started: (startedCx) => log.useSleep((ms) => startedCx.sleep(ms)),
+        },
+        undefined,
+        cx,
+      ),
     press,
   };
 });

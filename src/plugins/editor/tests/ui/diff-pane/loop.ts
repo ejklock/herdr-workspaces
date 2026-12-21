@@ -16,6 +16,7 @@ export type Host = {
   readonly drawn: ElementNode | string | null;
   readonly renders: number;
   readonly warnings: readonly string[];
+  readonly focusHandles: readonly unknown[];
   settle(): void;
   advance(ms: number): void;
   idle(): Promise<void>;

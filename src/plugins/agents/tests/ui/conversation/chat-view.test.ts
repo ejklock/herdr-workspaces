@@ -40,6 +40,12 @@ describe("the copy in a chat pane", () => {
     assert.equal(links.length, 1);
   });
 
+  it("starts its program once, so the session has one loop listening to it", () => {
+    const { view, cx } = start({ terminal: TERMINAL });
+    view.render(cx);
+    assert.equal(links[0]?.listens, 1);
+  });
+
   it("stops listening to the session before it lets go of the screen", () => {
     const { view, cx } = start({ terminal: TERMINAL });
     view.close(cx);

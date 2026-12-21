@@ -3,12 +3,11 @@
 // follows the file through a source, and its commands run through the sidebar's host interpreter, the sidebar's own toggle
 // and the person's storage.
 
-import { View, type AsyncContext, type Context, type Element, type Entity } from "gpui-kit";
 // `layoutOptions` came in Herdr 0.1.21; a named import of it would stop the mod loading on an older Herdr.
 import * as herdr from "herdr";
 import { agents, focused, layout, panes, props, settings, shared, spaces, terminals, theme, window } from "herdr";
 import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
-import { mount, type MountedView } from "@herdr-ade/view-program";
+import { programDelegate, startProgram } from "@herdr-ade/view-program";
 import { agentsAdapters } from "#adapters/agents.ts";
 import { roleWarning, runHost, startWarningLog } from "#adapters/host.ts";
 import { followWorkspaceStore } from "#adapters/store-source.ts";
@@ -104,12 +103,10 @@ const adapters = agentsAdapters({ runHost, toggleSidebar, storage: localStorage 
 const warn = roleWarning("agents");
 
 /** One mounted program per copy of the role: its list follows the workspace store of its own (the popup menu needs none). */
-export default class Agents extends View {
-  #mounted: InstanceType<MountedView> | undefined;
-
-  override init(_props: Record<string, unknown> | undefined, cx: AsyncContext): void {
-    const given: Record<string, unknown> = props() ?? {};
-    const Mounted = mount(View, agentsProgram(host), {
+export default programDelegate("the agents list", (_props, cx) =>
+  startProgram(
+    agentsProgram(host),
+    {
       adapters,
       commandFailed: (cmd, error): Msg => {
         warn(`the command "${cmd.type}" failed: ${String(error)}`);
@@ -117,17 +114,8 @@ export default class Agents extends View {
       },
       warn,
       started: startWarningLog,
-    });
-    this.#mounted = new Mounted();
-    this.#mounted.init(given, cx);
-  }
-
-  render(cx: Context): Element | Entity | string {
-    if (this.#mounted === undefined) throw new Error("the agents list was drawn before the host started it");
-    return this.#mounted.render(cx);
-  }
-
-  override close(cx: AsyncContext): void {
-    this.#mounted?.close(cx);
-  }
-}
+    },
+    props() ?? {},
+    cx,
+  ),
+);

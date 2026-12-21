@@ -1,9 +1,8 @@
 // The menu role: a space's right-click menu, the lists of workspaces and groups to move it to, and the pane, tab, group and
 // "+" menus, as one program on the shared view loop. This is where the program meets Herdr: its readings read from Herdr's
 // functions and its commands run through the host interpreter.
-import { View } from "gpui-kit";
 import { appHome, home, keys, panes, shared, spaces, terminals, theme } from "herdr";
-import { mount, type Adapters } from "@herdr-ade/view-program";
+import { programDelegate, startProgram, type Adapters } from "@herdr-ade/view-program";
 import { roleWarning, runHost } from "#adapters/host.ts";
 import { failTheTask, hostAdapters } from "#adapters/host-adapters.ts";
 import { changeStoreFile, storeFile } from "#adapters/store-file.ts";
@@ -137,8 +136,8 @@ const adapters: Adapters<MenuCommand, MenuMsg> = {
   }),
 };
 
-export default mount(View, menuProgram(reads, followStoreFile), {
-  adapters,
-  commandFailed: failTheTask,
-  warn: roleWarning("menu"),
-});
+const program = menuProgram(reads, followStoreFile);
+
+export default programDelegate("the menu", (props, cx) =>
+  startProgram(program, { adapters, commandFailed: failTheTask, warn: roleWarning("menu") }, props, cx),
+);

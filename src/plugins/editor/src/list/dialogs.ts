@@ -1,5 +1,6 @@
-import { View, div } from "gpui-kit";
+import { div } from "gpui-kit";
 import type { AsyncContext } from "gpui-kit";
+import type { Delegate } from "@herdr-ade/view-program";
 import { v_flex, h_flex } from "gpui-base";
 import type { FocusHandle } from "gpui";
 import { runHost } from "#adapters/host.ts";
@@ -8,12 +9,12 @@ import { PICKED_KEY, parseMenuProps, type MenuProps } from "./menus.ts";
 import { themeHexColors, type Color } from "@herdr-ade/look";
 
 /** The confirmation dialog: it only records the confirmed action in the shared key and closes, because Herdr cancels a closed overlay's tasks and the Changes view runs it. */
-export class Confirm extends View {
+export class Confirm implements Delegate {
   private ask!: ConfirmProps;
   private done = false;
   private handle!: FocusHandle;
 
-  override init(p: unknown, cx: AsyncContext): void {
+  init(p: unknown, cx: AsyncContext): void {
     const given = parseConfirmProps(runHost({ verb: "props" }) ?? p);
     if (given !== undefined) this.ask = given;
     this.handle = cx.focus_handle();
@@ -36,7 +37,7 @@ export class Confirm extends View {
     this.dismiss();
   }
 
-  override render() {
+  render() {
     const t = themeHexColors(runHost({ verb: "theme" }));
     if (this.ask === undefined) return div().p(18).child("editor-changes: the confirmation has no action");
     const button = (id: string, text: string, color: Color | undefined, action: () => void) =>
@@ -97,12 +98,12 @@ export class Confirm extends View {
 }
 
 /** The right-click menu of a row: its items only record the chosen one in the shared key and close, because the Changes view runs it; Escape closes without a choice. */
-export class Menu extends View {
+export class Menu implements Delegate {
   private menu!: MenuProps;
   private done = false;
   private handle!: FocusHandle;
 
-  override init(p: unknown, cx: AsyncContext): void {
+  init(p: unknown, cx: AsyncContext): void {
     const given = parseMenuProps(runHost({ verb: "props" }) ?? p);
     if (given !== undefined) this.menu = given;
     this.handle = cx.focus_handle();
@@ -126,7 +127,7 @@ export class Menu extends View {
     this.dismiss();
   }
 
-  override render() {
+  render() {
     const t = themeHexColors(runHost({ verb: "theme" }));
     if (this.menu === undefined) return div().p(18).child("editor-changes: the menu has no row");
     return v_flex()

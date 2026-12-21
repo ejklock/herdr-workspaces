@@ -29,7 +29,7 @@ import {
 } from "herdr";
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, Palette, STATUS_PULSE } from "@herdr-ade/look";
 import { LogWriter, localMachines } from "@herdr-ade/kernel";
-import { mount, type MountedView } from "@herdr-ade/view-program";
+import { startProgram, type ProgramCopy } from "@herdr-ade/view-program";
 import { createHelperRunners } from "../helper/runner.ts";
 import type { Clock } from "#follow/follow.ts";
 import type { AgentRequest, HelperRunners, ImageReference, RequestAnswer, SubAgent, Turn } from "@herdr-ade/agent-port";
@@ -2015,7 +2015,7 @@ class ChatScreen {
 /** The chat pane's view: the root program mounted over a screen, or for the hidden copy the screen alone, which draws nothing. */
 export default class ChatView extends View {
   private screen: ChatScreen | undefined;
-  private mounted: InstanceType<MountedView> | undefined;
+  private mounted: ProgramCopy | undefined;
 
   override init(_props: unknown, cx: AsyncContext): void {
     const given: Record<string, unknown> = props() ?? {};
@@ -2043,31 +2043,34 @@ export default class ChatView extends View {
       { screen },
     );
     const log = new LogWriter({ appHome, readTextFile: (path) => readTextFile(path), writeTextFile }, "agents.log");
-    const Mounted = mount(View, program, {
-      adapters: {
-        ...conversationAdapters(link),
-        ...composerAdapters(store.composer, (message) => log.write("chat-view", message)),
-        ...fieldAdapters(field, store.composer, {
-          enter: (text) => screen.pressEnter(text),
-          takeKeyboard: () => screen.takeKeyboard(),
-        }),
-      },
-      ...loopReports(log, "chat-view"),
-      started: (viewCx) => log.useSleep((milliseconds) => viewCx.sleep(milliseconds)),
-    });
     this.screen = screen;
-    this.mounted = new Mounted();
-    this.mounted.init(given, cx);
+    this.mounted = startProgram(
+      program,
+      {
+        adapters: {
+          ...conversationAdapters(link),
+          ...composerAdapters(store.composer, (message) => log.write("chat-view", message)),
+          ...fieldAdapters(field, store.composer, {
+            enter: (text) => screen.pressEnter(text),
+            takeKeyboard: () => screen.takeKeyboard(),
+          }),
+        },
+        ...loopReports(log, "chat-view"),
+        started: (viewCx) => log.useSleep((milliseconds) => viewCx.sleep(milliseconds)),
+      },
+      given,
+      cx,
+    );
   }
 
-  render(cx: Context): Element | Entity | string {
+  render(_cx: Context): Element | Entity | string {
     if (this.mounted === undefined) return div().id("chat-host").size_full();
-    return this.mounted.render(cx);
+    return this.mounted.render();
   }
 
   /** The loop stops first, with the sources of the session's and the composer's changes, so a late change reaches no listener of a screen being released. */
-  override close(cx: AsyncContext): void {
-    this.mounted?.close(cx);
+  override close(): void {
+    this.mounted?.close();
     this.screen?.close();
   }
 }

@@ -2,7 +2,7 @@
 // test needs to start copies of it, draw them the way Herdr does and let go of them. Importing this file registers the
 // stand-ins, so a test file imports it before anything that reaches Herdr or the kit.
 import { registerHooks } from "node:module";
-import { elementTree, findNode, type ElementNode } from "@herdr-ade/view-program/testing";
+import { elementTree, findNode, inHostCall, madeByHost, type ElementNode } from "@herdr-ade/view-program/testing";
 import { makeContext } from "./bench-context.ts";
 import { events } from "./bench-events.ts";
 
@@ -85,9 +85,10 @@ export function start(props: Record<string, unknown>) {
   world.props = props;
   const cx = makeContext();
   afterTest(() => cx.cancelAll());
-  const view = new ChatView();
+  const view = madeByHost(() => new ChatView());
   starting.view = view;
-  view.init({}, cx);
+  // As the host starts a view: its `init` is a call of the host, so a view that script code constructs there is started by Herdr's `View`.
+  inHostCall(cx as never, () => view.init({}, cx));
   starting.view = undefined;
   // Closed last, so that no timer the loop armed after the others were cancelled keeps the process alive.
   afterTest(() => view.close(cx));

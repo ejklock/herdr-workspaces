@@ -1,8 +1,7 @@
 // The chrome role: the brand row, the workspace header and the footer, as one program on the shared view loop. This is where
 // the program meets Herdr: its readings read from Herdr's functions and its commands run through the host interpreter.
-import { View } from "gpui-kit";
 import { appHome, home, layout, shared, theme, updates, window } from "herdr";
-import { mount } from "@herdr-ade/view-program";
+import { programDelegate, startProgram } from "@herdr-ade/view-program";
 import { find } from "#adapters/sidebar.ts";
 import { PANELS_KEY, chromeProgram, railOf, type ChromeReads, type ViewsStack } from "#ui/chrome/index.ts";
 import { roleWarning, runHost, startWarningLog } from "#adapters/host.ts";
@@ -38,16 +37,25 @@ const reads: ChromeReads = {
 /** The sleep of the chrome view that started last (brand, header or footer, which open and close together): the window open waits on it. */
 let chromeSleep: ((ms: number) => Promise<void>) | undefined;
 
-export default mount(View, chromeProgram(reads, followStoreFile), {
-  adapters: {
-    ...hostAdapters,
-    toggleSidebar: toggleSidebarAdapter,
-    openWindow: (command) => openWorkspaceWindow(command, runHost, chromeSleep),
-  },
-  commandFailed: failTheTask,
-  warn: roleWarning("chrome"),
-  started: (cx) => {
-    chromeSleep = (ms) => cx.sleep(ms);
-    startWarningLog(cx);
-  },
-});
+const program = chromeProgram(reads, followStoreFile);
+
+export default programDelegate("the chrome", (props, cx) =>
+  startProgram(
+    program,
+    {
+      adapters: {
+        ...hostAdapters,
+        toggleSidebar: toggleSidebarAdapter,
+        openWindow: (command) => openWorkspaceWindow(command, runHost, chromeSleep),
+      },
+      commandFailed: failTheTask,
+      warn: roleWarning("chrome"),
+      started: (startedCx) => {
+        chromeSleep = (ms) => startedCx.sleep(ms);
+        startWarningLog(startedCx);
+      },
+    },
+    props,
+    cx,
+  ),
+);

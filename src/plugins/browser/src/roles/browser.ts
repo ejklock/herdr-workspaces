@@ -19,7 +19,7 @@ import {
   writeTextFile,
 } from "herdr";
 import { WebSocket } from "websocket";
-import { mount, type MountedView } from "@herdr-ade/view-program";
+import { startProgram, type ProgramCopy } from "@herdr-ade/view-program";
 import { failTheTask } from "#adapters/loop-options.ts";
 import { warnIntoBrowserLog } from "#adapters/log.ts";
 import { hostSnapshot } from "#adapters/host-reading.ts";
@@ -36,7 +36,7 @@ const newToken = (): string => `${Date.now()}-${Math.random().toString(36).slice
  * Herdr pane view that embeds an interactive web page backed by a separate headless Chrome over CDP.
  */
 export default class Browser extends View {
-  #mounted: InstanceType<MountedView> | undefined;
+  #mounted: ProgramCopy | undefined;
   #session: BrowserSession | undefined;
 
   /**
@@ -73,9 +73,7 @@ export default class Browser extends View {
       },
       (ms) => cx.sleep(ms),
     );
-    const Mounted = mount(View, program, { adapters, commandFailed: failTheTask, warn });
-    this.#mounted = new Mounted();
-    this.#mounted.init(props, cx);
+    this.#mounted = startProgram(program, { adapters, commandFailed: failTheTask, warn }, props, cx);
   }
 
   /**
@@ -84,9 +82,9 @@ export default class Browser extends View {
    * @param {Context} cx - Current frame render context.
    * @returns {Element | Entity | string} What the program drew.
    */
-  render(cx: Context): Element | Entity | string {
+  render(_cx: Context): Element | Entity | string {
     if (this.#mounted === undefined) throw new Error("the browser pane was drawn before the host started it");
-    return this.#mounted.render(cx);
+    return this.#mounted.render();
   }
 
   /**
@@ -96,7 +94,7 @@ export default class Browser extends View {
    * @returns {Promise<void>} Resolves once Chrome and its scratch artifacts are removed.
    */
   override async close(cx: AsyncContext): Promise<void> {
-    this.#mounted?.close(cx);
+    this.#mounted?.close();
     await this.#session?.finished();
   }
 }

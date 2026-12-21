@@ -7,6 +7,7 @@
 import "#view-program/testing/register-kit.ts";
 
 export { driveUpdate, type UpdateRun } from "#view-program/testing/update-driver.ts";
+export { inHostCall, madeByHost } from "#view-program/testing/kit-standin.ts";
 export { elementTree, findNode, type ElementNode, type RecordedCall } from "#view-program/testing/element-tree.ts";
 export {
   forgetScrollHandles,

@@ -10,7 +10,7 @@ import type { CmdBase, MountOptions, Program, RenderGuard } from "#view-program/
 import { drawing } from "#view-program/testing/base-standin.ts";
 import { elementTree } from "#view-program/testing/element-tree.ts";
 import type { ElementNode } from "#view-program/testing/element-tree.ts";
-import { View } from "#view-program/testing/kit-standin.ts";
+import { inHostCall, madeByHost, View } from "#view-program/testing/kit-standin.ts";
 
 /** A focus target the scripted host made, recording how often the keyboard was moved onto it. */
 export type RecordedFocusHandle = FocusHandle & {
@@ -80,7 +80,7 @@ export class ScriptedHost {
     this.warnings = warnings;
     this.timersFirst = options.timersFirst ?? false;
     this.cx = this.makeContext();
-    const view = new mounted();
+    const view = madeByHost(() => new mounted());
     this.view = view;
     this.within("event", () => view.init(props, this.cx));
     // The host draws a view once after it starts, with no notify.
@@ -207,7 +207,7 @@ export class ScriptedHost {
     this.phase = phase;
     drawing(phase === "render");
     try {
-      return body();
+      return inHostCall(this.cx, body);
     } finally {
       this.phase = before;
       drawing(before === "render");

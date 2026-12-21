@@ -1,9 +1,8 @@
 // The dialog role: the workspace dialog (create, edit, delete) as a program on the shared view loop. This is where the program
 // meets Herdr: its theme reads from Herdr's functions, and its commands run through the host interpreter; the write of a change
 // to the store file is the store-file adapter's.
-import { View, type AsyncContext, type Context, type Element, type Entity } from "gpui-kit";
 import { shared, theme } from "herdr";
-import { mount, type Adapters, type MountedView } from "@herdr-ade/view-program";
+import { programDelegate, startProgram, type Adapters } from "@herdr-ade/view-program";
 import { roleWarning, runHost } from "#adapters/host.ts";
 import { failTheTask, hostAdapters } from "#adapters/host-adapters.ts";
 import { changeStoreForDialog, storeFile } from "#adapters/store-file.ts";
@@ -47,34 +46,15 @@ function releaseActive(command: ReleaseActiveCommand): void {
   if (shared(ACTIVE_KEY) === command.id) runHost({ verb: "setShared", key: ACTIVE_KEY, value: null });
 }
 
-export default class Dialog extends View {
-  #mounted: InstanceType<MountedView> | undefined;
-
-  override init(props: Record<string, unknown> | undefined, cx: AsyncContext): void {
-    const dialog = dialogProgram(props, reads);
-    const adapters: Adapters<DialogCommand, DialogMsg> = {
-      setShared: hostAdapters.setShared,
-      closeOverlay: hostAdapters.closeOverlay,
-      changeStore: changeStoreForDialog,
-      listCores,
-      releaseActive,
-      focusName: dialog.focusName,
-    };
-    const Mounted = mount(View, dialog.program, {
-      adapters,
-      commandFailed: failTheTask,
-      warn: roleWarning("dialog"),
-    });
-    this.#mounted = new Mounted();
-    this.#mounted.init(props, cx);
-  }
-
-  render(cx: Context): Element | Entity | string {
-    if (this.#mounted === undefined) throw new Error("the workspace dialog was drawn before the host started it");
-    return this.#mounted.render(cx);
-  }
-
-  override close(cx: AsyncContext): void {
-    this.#mounted?.close(cx);
-  }
-}
+export default programDelegate("the workspace dialog", (props, cx) => {
+  const dialog = dialogProgram(props, reads);
+  const adapters: Adapters<DialogCommand, DialogMsg> = {
+    setShared: hostAdapters.setShared,
+    closeOverlay: hostAdapters.closeOverlay,
+    changeStore: changeStoreForDialog,
+    listCores,
+    releaseActive,
+    focusName: dialog.focusName,
+  };
+  return startProgram(dialog.program, { adapters, commandFailed: failTheTask, warn: roleWarning("dialog") }, props, cx);
+});
