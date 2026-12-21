@@ -12,6 +12,7 @@ The chat's Docker harness (`test/agents/run.sh`) runs one report per run with ev
 
 ### Scope
 
+
 - One report per run: each check's name, pass or fail, the failure message and the screenshot it took, written to `$AGENTS_OUT/report.md` and summed up in the last line of the run's output. Today a mode stops at the first failure, and the `herdr` mode prints no status on failure (the `sidebar` mode does).
 - A run keeps going after a failed check when the next check does not depend on it, so one run shows every failure.
 - A new `editor` mode: install the editor mods with `bin/install` into a scratch `HERDR_APP_HOME`, open a file in the editor pane, type, save with `cmd-s` and with the Save button, and open the changes list. Today the `herdr` mode installs `--without editor`, so no mode covers the editor mods.
@@ -20,12 +21,14 @@ The chat's Docker harness (`test/agents/run.sh`) runs one report per run with ev
 
 #### Not yet specified
 
-- Whether a failed check that later checks depend on skips them with a "skipped" line or stops the mode.
-- The editor mode's checks beyond the Save button, once issue 0059's Edit button lands.
+- Nothing open: dependent checks and the editor mode's checks are settled in Decision.
 
 ### Decision
 
+
 - 2026-12-21 (owner) keep the Docker harness and give it one pass/fail report and an `editor` mode; not taken: an evaluation framework, a new test framework.
+- 2026-12-21 (owner) a failed check that later checks depend on marks each of them skipped with a "skipped" line naming the check it waits on, and the run goes on with the independent checks; not taken: stopping the mode at the failure, making every check independent.
+- 2026-12-21 (owner) the `editor` mode proves, beyond saving with cmd-s and the Save button: the Edit button on a read-only file (no Save until Edit, then the typed change saved to disk), the changes list showing the saved file and a commit from its commit box landing in the scratch repository, and the file tree showing a new file and the search finding a typed text; not taken: Save and cmd-s only.
 
 ### Acceptance
 
@@ -33,3 +36,9 @@ The chat's Docker harness (`test/agents/run.sh`) runs one report per run with ev
 - A2: A run with two independent failures reports both.
 - A3: The `editor` mode installs the editor mods from a scratch app home, saves a typed change to a file, and its report passes.
 - A4: `herdr-app check` passes on every installed mod, or its failure is a line of the report.
+
+### Plan
+
+
+- S1: every mode of `test/agents/run.sh` writes `$AGENTS_OUT/report.md` (one line per check: name, pass, fail with its message and screenshot path, or skipped with the check it waits on), ends its output with a line counting passed, failed and skipped checks, and goes on past a failed check that the next checks do not depend on; each mode that installs mods runs `herdr-app check` on every installed mod and reports it as a check (A1, A2, A4). Proof: a planted failure in a scratch copy of one probe shows two independent failures and a skipped dependent in one run; the `herdr` mode's report on main. | files: test/agents/** | after: issue 0061 S2 (it edits `test/agents/run.sh`)
+- S2: a new `editor` mode installs the editor mods with `bin/install` into a scratch `HERDR_APP_HOME` and proves in the real app: a typed change saved with cmd-s and with the Save button; a read-only file shows no Save until Edit, then saves; the changes list shows the saved file and a commit from its commit box lands in the scratch repository; the file tree shows a new file; the search finds a typed text (A3). Proof: the mode's report, every check passed. | files: test/agents/** | after: S1
