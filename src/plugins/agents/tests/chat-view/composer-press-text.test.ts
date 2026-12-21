@@ -1,6 +1,7 @@
-// What a press carries: the text the caller saw in the field. The store acts on it only while that text is the terminal's
-// draft, so a text that was already sent or queued, was typed over, or belongs to another pane is never sent again, whoever
-// presses and however late the press arrives. `hc` is the one fake: the program outside the process.
+// What a press carries: the text the caller saw in the field and the button the card showed. The store acts on it only
+// while that text is the terminal's draft and its own card shows that button, so a text that was already sent or queued, was
+// typed over, or belongs to another pane is never sent again, and a press of a button the card no longer shows does nothing,
+// whoever presses and however late the press arrives. `hc` is the one fake: the program outside the process.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { Composer, type HcAnswer, type SendMode } from "../../src/chat-view/composer.ts";
@@ -17,6 +18,7 @@ const PRODUCERS: readonly Producer[] = ["press", "submit", "submitOther"];
 function setup() {
   const calls: string[][] = [];
   const answers: { next: (args: string[]) => Promise<HcAnswer> } = { next: async () => OK };
+  const announced = { count: 0 };
   const composer = new Composer({
     promptReader: () => undefined,
     now: () => 1000,
@@ -28,7 +30,9 @@ function setup() {
     sizeOf: async () => 1000,
     isLocal: () => true,
     after: () => undefined,
-    changed: () => undefined,
+    changed: () => {
+      announced.count += 1;
+    },
   });
   /** Makes every `hc` answer wait until the returned function is called. */
   const hold = (): (() => void) => {
@@ -39,7 +43,7 @@ function setup() {
     answers.next = () => waiting;
     return release;
   };
-  return { composer, calls, answers, hold };
+  return { composer, calls, answers, hold, announced };
 }
 
 type Made = ReturnType<typeof setup>;
@@ -49,7 +53,7 @@ const interruptsOf = (calls: string[][]): string[][] => calls.filter((call) => c
 const queuedTexts = (composer: Composer, status: Status = "working"): string[] =>
   composer.card("t1", status).queued.map((row) => row.text);
 
-/** One press of the producer, as the chat makes it: the text it saw, then the store's method. */
+/** One press of the producer on a card that showed Send, as the chat makes it: the text it saw, then the store's method. */
 function pressed(
   { composer }: Made,
   producer: Producer,
@@ -57,7 +61,12 @@ function pressed(
   status: Status,
   shellPrefix: string = BANG,
 ): Promise<void> {
-  return composer[producer]("t1", text, status, shellPrefix);
+  return composer[producer]("t1", text, "send", status, shellPrefix);
+}
+
+/** One press of the card's Stop button, which only `press` makes. */
+function stopped({ composer }: Made, text: string, status: Status): Promise<void> {
+  return composer.press("t1", text, "stop", status, BANG);
 }
 
 describe("a press the store has already answered", () => {
@@ -153,7 +162,7 @@ describe("a press whose text is no longer the draft", () => {
   it("a press of the Stop button stops nothing once a text was typed after it", async () => {
     const made = setup();
     made.composer.edit("t1", "typed after");
-    await pressed(made, "press", "", "working");
+    await stopped(made, "", "working");
     assert.deepEqual(made.calls, []);
     assert.equal(made.composer.draft("t1"), "typed after");
     assert.equal(made.composer.card("t1", "working").enabled, true);
@@ -161,7 +170,14 @@ describe("a press whose text is no longer the draft", () => {
 
   it("a press of the Stop button stops the turn while the draft is still empty", async () => {
     const made = setup();
-    await pressed(made, "press", "", "working");
+    await stopped(made, "", "working");
+    assert.deepEqual(made.calls, [["interrupt", "t1"]]);
+  });
+
+  it("a second press of the Stop button after the turn ended does nothing", async () => {
+    const made = setup();
+    await stopped(made, "", "working");
+    await stopped(made, "", "idle");
     assert.deepEqual(made.calls, [["interrupt", "t1"]]);
   });
 
@@ -206,6 +222,74 @@ describe("a press whose text is no longer the draft", () => {
   });
 });
 
+describe("a press of the button the card no longer shows", () => {
+  const working: { mode: SendMode; effect: "queue" | "send" }[] = [
+    { mode: "steer", effect: "send" },
+    { mode: "queue", effect: "queue" },
+  ];
+  for (const { mode, effect } of working) {
+    it(`the second press of Send, carrying the emptied draft, ${effect === "queue" ? "queues" : "sends"} nothing more and stops nothing, the agent working on ${mode}`, async () => {
+      const made = setup();
+      made.composer.setMode("t1", mode);
+      made.composer.edit("t1", "later");
+      await pressed(made, "press", "later", "working");
+      await pressed(made, "press", "", "working");
+      assert.deepEqual(queuedTexts(made.composer), effect === "queue" ? ["later"] : []);
+      assert.deepEqual(sendsOf(made.calls), effect === "send" ? [["send", "t1", "--", "later"]] : []);
+      assert.deepEqual(interruptsOf(made.calls), []);
+    });
+
+    it(`the second press of Send for attached files alone ${effect === "queue" ? "queues" : "sends"} nothing more and stops nothing, the agent working on ${mode}`, async () => {
+      const made = setup();
+      made.composer.setMode("t1", mode);
+      await made.composer.attach("t1", ["/f/a.txt"]);
+      await pressed(made, "press", "", "working");
+      await pressed(made, "press", "", "working");
+      assert.deepEqual(sendsOf(made.calls), effect === "send" ? [["send", "t1", "--", "/f/a.txt"]] : []);
+      assert.equal(queuedTexts(made.composer).length, effect === "queue" ? 1 : 0);
+      assert.deepEqual(interruptsOf(made.calls), []);
+    });
+  }
+
+  it("a press of Send whose card switched to Stop before it arrived does nothing, and the store announces the draft", async () => {
+    const made = setup();
+    const before = made.announced.count;
+    await pressed(made, "press", "", "working");
+    assert.deepEqual(made.calls, []);
+    assert.equal(made.announced.count, before + 1);
+  });
+
+  it("a press of Stop whose card switched to Send before it arrived stops nothing", async () => {
+    const made = setup();
+    made.composer.edit("t1", "typed");
+    await stopped(made, "typed", "working");
+    assert.deepEqual(made.calls, []);
+    assert.equal(made.composer.draft("t1"), "typed");
+  });
+
+  for (const producer of ["submit", "submitOther"] as const) {
+    it(`${producer} carrying Stop does nothing`, async () => {
+      const made = setup();
+      made.composer.edit("t1", "hello");
+      await made.composer[producer]("t1", "hello", "stop", "idle", BANG);
+      assert.deepEqual(made.calls, []);
+      assert.equal(made.composer.draft("t1"), "hello");
+    });
+  }
+});
+
+describe("a press the store refuses", () => {
+  for (const producer of PRODUCERS) {
+    it(`${producer} of a text that is not the draft announces the store's change`, async () => {
+      const made = setup();
+      made.composer.edit("t1", "mine");
+      const before = made.announced.count;
+      await pressed(made, producer, "theirs", "idle");
+      assert.equal(made.announced.count, before + 1);
+    });
+  }
+});
+
 describe("a press that arrives after Edit put a queued message in the draft", () => {
   it("stops nothing and sends nothing, and a second Edit is refused", async () => {
     const made = setup();
@@ -218,7 +302,7 @@ describe("a press that arrives after Edit put a queued message in the draft", ()
     assert.ok(first !== undefined && second !== undefined);
     // The Stop button is on the card while the draft is empty: this press was made then.
     made.composer.editQueued("t1", first.id);
-    await pressed(made, "press", "", "working");
+    await stopped(made, "", "working");
     assert.deepEqual(made.calls, []);
     assert.equal(made.composer.draft("t1"), "one");
     made.composer.editQueued("t1", second.id);

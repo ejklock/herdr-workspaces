@@ -69,13 +69,13 @@ export function composerAdapters(
 ): Adapters<ComposerCommand, Msg> {
   return {
     "composer.press": (c) =>
-      detached(report, c.type, store.press(c.terminal, c.text, c.status, c.shellPrefix, c.shown)),
+      detached(report, c.type, store.press(c.terminal, c.text, c.button, c.status, c.shellPrefix, c.shown)),
     "composer.sendAnyway": (c) =>
-      detached(report, c.type, store.sendAnyway(c.terminal, c.text, c.status, c.shellPrefix, c.shown)),
+      detached(report, c.type, store.sendAnyway(c.terminal, c.text, c.button, c.status, c.shellPrefix, c.shown)),
     "composer.submit": (c) =>
-      detached(report, c.type, store.submit(c.terminal, c.text, c.status, c.shellPrefix, c.shown)),
+      detached(report, c.type, store.submit(c.terminal, c.text, c.button, c.status, c.shellPrefix, c.shown)),
     "composer.submitOther": (c) =>
-      detached(report, c.type, store.submitOther(c.terminal, c.text, c.status, c.shellPrefix, c.shown)),
+      detached(report, c.type, store.submitOther(c.terminal, c.text, c.button, c.status, c.shellPrefix, c.shown)),
     "composer.sendQueuedNow": (c) => detached(report, c.type, store.sendQueuedNow(c.terminal, c.id, c.status, c.shown)),
     "composer.interrupt": (c) => detached(report, c.type, store.interrupt(c.terminal, c.status)),
     "composer.pasteWithoutText": (c) => detached(report, c.type, store.pasteWithoutText(c.terminal)),
@@ -110,7 +110,8 @@ export type ComposerHost = Pick<SharedComposer, "open"> & { readonly composer: P
  * A press carries the text the field holds, so the field takes the draft the store now keeps for its terminal before the
  * change is sent: a press that follows carries the emptied text of a send that worked, or the text an Edit of the queue
  * put back, however soon it comes. That is for the drawing; the store alone decides whether a press is acted on, by the
- * text being its draft. A field that holds another terminal's draft, or none yet, is left as it is.
+ * text being its draft and its own card showing the button the press carries. A field that holds another terminal's
+ * draft, or none yet, is left as it is.
  *
  * @param {ComposerHost} shared - The shared composer, which asks every open pane to redraw on a change and keeps each terminal's draft.
  * @param {ComposerSeat} seat - The terminal the pane's card acts for and what its chat shows.

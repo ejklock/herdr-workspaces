@@ -36,10 +36,18 @@ export type RecordedField = {
   released: boolean;
   /** The listener the chat registered for each event; a test types into the field by calling `change`'s. */
   readonly handlers: Map<string, FieldHandler>;
+  /** The chat view whose field this is, so two panes of one terminal each find their own. */
+  readonly owner: unknown;
 };
 
 /** Every field the chat made, in order; the test that reads it clears it. */
 export const fields: RecordedField[] = [];
+
+/** The chat view that is starting, whose first field this is; empty at any other time. */
+export const starting: { view: unknown } = { view: undefined };
+
+/** The field a chat has just let go of, which the field it makes next in its place belongs to the same chat as. */
+let replaced: RecordedField | undefined;
 
 export const TextareaState = {
   new: (options?: { placeholder?: string }) => {
@@ -50,7 +58,9 @@ export const TextareaState = {
       focuses: 0,
       released: false,
       handlers: new Map(),
+      owner: starting.view ?? replaced?.owner,
     };
+    replaced = undefined;
     fields.push(field);
     return {
       set_auto_grow: () => undefined,
@@ -65,6 +75,7 @@ export const TextareaState = {
       focus: () => void (field.focuses += 1),
       release: () => {
         field.released = true;
+        replaced = field;
         return true;
       },
     };

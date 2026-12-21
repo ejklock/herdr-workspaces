@@ -98,7 +98,7 @@ const paneOf = (terminal: string): ComposerView => ({
 
 async function queue(made: World, text: string): Promise<void> {
   made.shared.composer.edit("t1", text);
-  await made.shared.composer.submitOther("t1", made.shared.composer.draft("t1"), "working", "!", SHOWN);
+  await made.shared.composer.submitOther("t1", made.shared.composer.draft("t1"), "send", "working", "!", SHOWN);
 }
 
 describe("a chat pane's look at the queued messages", () => {

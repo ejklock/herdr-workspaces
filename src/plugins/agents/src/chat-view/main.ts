@@ -67,6 +67,7 @@ import { CompletionMenu, type MenuKey, type MenuPress, type ReadTicket } from ".
 import {
   fieldPlaceholder,
   SharedComposer,
+  type Button,
   type Card,
   type Composer,
   type QueuedRow,
@@ -827,14 +828,31 @@ class ChatScreen {
     return this.fieldTerminal ?? this.cardTerminal;
   }
 
-  /** Sends the draft or stops the turn, as the card's button says. */
-  private pressCard(): void {
-    this.sendComposer?.({ type: "press", text: this.fieldText(), ...this.target() });
+  /**
+   * The button the card shows now, for a press from the keyboard, which has no drawn button to carry; Send while the card
+   * acts for no terminal, where no press is made.
+   */
+  private buttonNow(): Button {
+    const { terminal, status } = this.target();
+    return terminal === undefined ? "send" : (this.composer?.card(terminal, status).button ?? "send");
   }
 
-  /** Sends the draft although the terminal's prompt holds text, after the card said so. */
-  private sendAnyway(): void {
-    this.sendComposer?.({ type: "sendAnyway", text: this.fieldText(), ...this.target() });
+  /**
+   * Sends the draft or stops the turn, as the card's button says.
+   *
+   * @param {Button} button - The button the card showed when it was drawn, which this press is made on: a press that reaches the store after the card turned into another button does nothing.
+   */
+  private pressCard(button: Button): void {
+    this.sendComposer?.({ type: "press", text: this.fieldText(), button, ...this.target() });
+  }
+
+  /**
+   * Sends the draft although the terminal's prompt holds text, after the card said so.
+   *
+   * @param {Button} button - The button the card showed when it was drawn.
+   */
+  private sendAnyway(button: Button): void {
+    this.sendComposer?.({ type: "sendAnyway", text: this.fieldText(), button, ...this.target() });
   }
 
   /**
@@ -843,12 +861,12 @@ class ChatScreen {
    * @param {string} [text] - What the field held at the press; its text now when none is given.
    */
   private submitCard(text: string = this.fieldText()): void {
-    this.sendComposer?.({ type: "submit", text, ...this.target() });
+    this.sendComposer?.({ type: "submit", text, button: this.buttonNow(), ...this.target() });
   }
 
   /** What Cmd/Ctrl+Enter in the field does: the send that Enter does not do, which is queueing while the switch is on Steer. */
   private sendOtherCard(): void {
-    this.sendComposer?.({ type: "submitOther", text: this.fieldText(), ...this.target() });
+    this.sendComposer?.({ type: "submitOther", text: this.fieldText(), button: this.buttonNow(), ...this.target() });
   }
 
   private setMode(mode: SendMode): void {
@@ -1721,20 +1739,21 @@ class ChatScreen {
       menuOpen,
       entries: listedSubAgents(view.turns).length + 1,
     });
+    const card = this.cardShown(composer.card(terminal, status));
     return [
       drawCard({
         palette,
         width,
         field,
-        card: this.cardShown(composer.card(terminal, status)),
+        card,
         status,
         permissionLabel: view.permissionLabel,
         branch: this.branch,
         folder: this.session?.folder(),
         email: menu.email(terminal),
         mono: String(settings()["font_family"] ?? ""),
-        press: () => this.pressCard(),
-        sendAnyway: () => this.sendAnyway(),
+        press: () => this.pressCard(card.button),
+        sendAnyway: () => this.sendAnyway(card.button),
         modifier: this.modifier,
         setMode: (mode) => this.setMode(mode),
         sendOther: () => this.sendOtherCard(),

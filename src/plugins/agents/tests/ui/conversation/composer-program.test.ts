@@ -137,7 +137,7 @@ async function settled(host: ScriptedHost): Promise<void> {
   await host.idle();
 }
 
-const submit: ComposerMsg = { type: "submit", terminal: "t1", status: "idle", text: "hello" };
+const submit: ComposerMsg = { type: "submit", terminal: "t1", status: "idle", text: "hello", button: "send" };
 const sends = (calls: string[][]): string[][] => calls.filter((call) => call[0] === "send");
 
 describe("a send of the card on the root program", () => {

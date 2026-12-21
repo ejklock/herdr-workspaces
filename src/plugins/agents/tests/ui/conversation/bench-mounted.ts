@@ -35,7 +35,7 @@ const { default: ChatView } = (await import(ENTRY)) as {
 export const { world, TERMINAL, files, notices, hcCalls, holdSends, listTerminals, listedPanes, screen } =
   await import("./bench-herdr.ts");
 export const { links } = await import("./bench-session-link.ts");
-export const { fields } = await import("./bench-base.ts");
+export const { fields, starting } = await import("./bench-base.ts");
 export const { transcript, prompt } = await import("./bench-registry.ts");
 
 const cleanups: (() => void)[] = [];
@@ -86,7 +86,9 @@ export function start(props: Record<string, unknown>) {
   const cx = makeContext();
   afterTest(() => cx.cancelAll());
   const view = new ChatView();
+  starting.view = view;
   view.init({}, cx);
+  starting.view = undefined;
   // Closed last, so that no timer the loop armed after the others were cancelled keeps the process alive.
   afterTest(() => view.close(cx));
   return { view, cx };

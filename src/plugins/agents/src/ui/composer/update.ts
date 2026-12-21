@@ -19,12 +19,13 @@ const shownOf = (conversation: Conversation): Shown => ({
   turns: conversation.turns,
 });
 
-/** The command of an action that sends the draft: the terminal, status and text at the press, and the session's shell prefix and shown turns. */
+/** The command of an action that sends the draft: the terminal, status, text and button at the press, and the session's shell prefix and shown turns. */
 const sending = (msg: Sending & { terminal: string }, conversation: Conversation): ComposerCommand => ({
   type: `composer.${msg.type}` as const,
   terminal: msg.terminal,
   status: msg.status,
   text: msg.text,
+  button: msg.button,
   shellPrefix: conversation.shellPrefix,
   shown: shownOf(conversation),
 });

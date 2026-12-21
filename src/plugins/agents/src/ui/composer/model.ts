@@ -1,7 +1,7 @@
 // The input card's actions as data: the messages the card and its text field send, the commands they ask for (a method of
 // the shared composer, or something done to the field), and the model that tells the root program the composer changed.
 // Pure: it imports no Herdr and no kit.
-import type { SendMode } from "#chat-view/composer.ts";
+import type { Button, SendMode } from "#chat-view/composer.ts";
 import type { Shown } from "#chat-view/pending.ts";
 import type { Status } from "#chat-view/state.ts";
 
@@ -51,8 +51,8 @@ type Terminal = { readonly terminal: string | undefined };
 /** A terminal and the agent's status there, both read at the press. */
 type Target = Terminal & { readonly status: Status | undefined };
 
-/** A send of the draft: the target, and the text the field held at the press. */
-type Press = Target & { readonly text: string };
+/** A press of the card: the target, the text the field held and the button the card showed at the press. */
+type Press = Target & { readonly text: string; readonly button: Button };
 
 /** What reaches the composer's part of the program. */
 export type ComposerMsg =
@@ -97,8 +97,10 @@ export type ComposerMsg =
 type Sending = {
   readonly terminal: string;
   readonly status: Status | undefined;
-  /** What the field held at the press: the text the send carries, whatever is typed after it. */
+  /** What the field held at the press, which the store acts on only while it is the terminal's draft. */
   readonly text: string;
+  /** The button the card showed at the press, which the store acts on only while its own card shows it. */
+  readonly button: Button;
   /** What the agent expects before a message that is a shell command. */
   readonly shellPrefix: string;
   /** What the chat showed at the press, which the store keeps a sent message as pending against. */

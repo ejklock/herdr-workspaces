@@ -13,6 +13,7 @@ import {
   listTerminals,
   start,
   transcript,
+  turns,
   type Cx,
   type View,
 } from "./bench-mounted.ts";
@@ -28,11 +29,14 @@ export const freshTerminal = (): string => {
   return `card-${counter}`;
 };
 
-/** The field a chat types into: the newest one it made that is not the field for an answer's own words. */
+/** The field a chat types into: the newest one its own view made that is not the field for an answer's own words. */
 export function fieldOf(chat: Chat): RecordedField {
   const field = fields
     .slice(chat.from)
-    .filter((candidate) => !candidate.released && !candidate.placeholder.startsWith("Type your own"))
+    .filter(
+      (candidate) =>
+        candidate.owner === chat.view && !candidate.released && !candidate.placeholder.startsWith("Type your own"),
+    )
     .at(-1);
   assert.ok(field !== undefined, "the chat made no field");
   return field;
@@ -85,6 +89,13 @@ export function type(chat: Chat, text: string): void {
   const field = fieldOf(chat);
   field.text = text;
   field.handlers.get("change")?.({}, chat.cx);
+}
+
+/** Files dropped on the card, attached once the store has read them. */
+export async function dropFiles(chat: Chat, paths: readonly string[]): Promise<void> {
+  const body = findNode(drawn(chat.view, chat.cx), (node) => idOf(node) === "chat-card-body");
+  handlerOf(body, "on_drop")({ paths }, chat.cx);
+  await turns();
 }
 
 /** Enter in the field. */

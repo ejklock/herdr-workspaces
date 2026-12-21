@@ -47,9 +47,17 @@ const changed: Msg = { type: "composer", msg: { type: "changed" } };
 /** Every command with the store method it runs and the arguments that method takes. */
 const TABLE: readonly { command: ComposerCommand; method: string; args: unknown[] }[] = [
   {
-    command: { type: "composer.press", terminal: "t1", status: "idle", text: "hello", shellPrefix: "!", shown },
+    command: {
+      type: "composer.press",
+      terminal: "t1",
+      status: "idle",
+      text: "hello",
+      button: "send",
+      shellPrefix: "!",
+      shown,
+    },
     method: "press",
-    args: ["t1", "hello", "idle", "!", shown],
+    args: ["t1", "hello", "send", "idle", "!", shown],
   },
   {
     command: {
@@ -57,21 +65,38 @@ const TABLE: readonly { command: ComposerCommand; method: string; args: unknown[
       terminal: "t1",
       status: "working",
       text: "hello",
+      button: "stop",
       shellPrefix: "!",
       shown,
     },
     method: "sendAnyway",
-    args: ["t1", "hello", "working", "!", shown],
+    args: ["t1", "hello", "stop", "working", "!", shown],
   },
   {
-    command: { type: "composer.submit", terminal: "t1", status: undefined, text: "hello", shellPrefix: "$", shown },
+    command: {
+      type: "composer.submit",
+      terminal: "t1",
+      status: undefined,
+      text: "hello",
+      button: "send",
+      shellPrefix: "$",
+      shown,
+    },
     method: "submit",
-    args: ["t1", "hello", undefined, "$", shown],
+    args: ["t1", "hello", "send", undefined, "$", shown],
   },
   {
-    command: { type: "composer.submitOther", terminal: "t1", status: "done", text: "hello", shellPrefix: "!", shown },
+    command: {
+      type: "composer.submitOther",
+      terminal: "t1",
+      status: "done",
+      text: "hello",
+      button: "stop",
+      shellPrefix: "!",
+      shown,
+    },
     method: "submitOther",
-    args: ["t1", "hello", "done", "!", shown],
+    args: ["t1", "hello", "stop", "done", "!", shown],
   },
   {
     command: { type: "composer.sendQueuedNow", terminal: "t1", id: 4, status: "working", shown },

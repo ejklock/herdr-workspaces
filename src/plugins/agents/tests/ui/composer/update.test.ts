@@ -50,26 +50,58 @@ const ACTIONS: readonly {
   readonly sends: boolean;
 }[] = [
   {
-    msg: { type: "press", terminal: "t1", status: "idle", text: "hello" },
-    command: { type: "composer.press", terminal: "t1", status: "idle", text: "hello", shellPrefix: "$", shown },
+    msg: { type: "press", terminal: "t1", status: "idle", text: "hello", button: "send" },
+    command: {
+      type: "composer.press",
+      terminal: "t1",
+      status: "idle",
+      text: "hello",
+      button: "send",
+      shellPrefix: "$",
+      shown,
+    },
     needsConversation: true,
     sends: true,
   },
   {
-    msg: { type: "sendAnyway", terminal: "t1", status: "working", text: "hello" },
-    command: { type: "composer.sendAnyway", terminal: "t1", status: "working", text: "hello", shellPrefix: "$", shown },
+    msg: { type: "sendAnyway", terminal: "t1", status: "working", text: "hello", button: "stop" },
+    command: {
+      type: "composer.sendAnyway",
+      terminal: "t1",
+      status: "working",
+      text: "hello",
+      button: "stop",
+      shellPrefix: "$",
+      shown,
+    },
     needsConversation: true,
     sends: true,
   },
   {
-    msg: { type: "submit", terminal: "t1", status: undefined, text: "hello" },
-    command: { type: "composer.submit", terminal: "t1", status: undefined, text: "hello", shellPrefix: "$", shown },
+    msg: { type: "submit", terminal: "t1", status: undefined, text: "hello", button: "send" },
+    command: {
+      type: "composer.submit",
+      terminal: "t1",
+      status: undefined,
+      text: "hello",
+      button: "send",
+      shellPrefix: "$",
+      shown,
+    },
     needsConversation: true,
     sends: true,
   },
   {
-    msg: { type: "submitOther", terminal: "t1", status: "done", text: "hello" },
-    command: { type: "composer.submitOther", terminal: "t1", status: "done", text: "hello", shellPrefix: "$", shown },
+    msg: { type: "submitOther", terminal: "t1", status: "done", text: "hello", button: "stop" },
+    command: {
+      type: "composer.submitOther",
+      terminal: "t1",
+      status: "done",
+      text: "hello",
+      button: "stop",
+      shellPrefix: "$",
+      shown,
+    },
     needsConversation: true,
     sends: true,
   },
@@ -144,7 +176,7 @@ describe("what an action of the card asks for", () => {
     const next: Conversation = { ...conversation, shellPrefix: "!", turns: [] };
     const [, commands] = updateComposer(
       initialComposer,
-      { type: "press", terminal: "t1", status: "idle", text: "hello" },
+      { type: "press", terminal: "t1", status: "idle", text: "hello", button: "send" },
       next,
     );
     assert.deepEqual(commands, [
@@ -153,6 +185,7 @@ describe("what an action of the card asks for", () => {
         terminal: "t1",
         status: "idle",
         text: "hello",
+        button: "send",
         shellPrefix: "!",
         shown: { session: shown.session, turns: [] },
       },
@@ -164,12 +197,25 @@ describe("what an action of the card asks for", () => {
     );
   });
 
+  it("carries the button the card showed at the press for each action that sends", () => {
+    for (const type of ["press", "sendAnyway", "submit", "submitOther"] as const) {
+      for (const button of ["send", "stop"] as const) {
+        const [, commands] = updateComposer(
+          initialComposer,
+          { type, terminal: "t1", status: "working", text: "", button },
+          conversation,
+        );
+        assert.equal((commands[0] as { button?: string } | undefined)?.button, button, `${type} on ${button}`);
+      }
+    }
+  });
+
   it("carries the text as it was at the press for each action that sends, an empty one too", () => {
     for (const type of ["press", "sendAnyway", "submit", "submitOther"] as const) {
       for (const text of ["hello", "", "two\nlines"]) {
         const [, commands] = updateComposer(
           initialComposer,
-          { type, terminal: "t1", status: "idle", text },
+          { type, terminal: "t1", status: "idle", text, button: "send" },
           conversation,
         );
         assert.equal(
@@ -278,7 +324,7 @@ describe("the guards of the card's actions", () => {
     for (const state of states) {
       const [, commands] = updateComposer(
         initialComposer,
-        { type: "press", terminal: "t1", status: "idle", text: "hello" },
+        { type: "press", terminal: "t1", status: "idle", text: "hello", button: "send" },
         state,
       );
       assert.deepEqual(commands, [], state.kind);
@@ -316,7 +362,7 @@ describe("what the field tells the composer", () => {
   it("keeps a change of its text from switching the card's Send back on or off", () => {
     const [pressed] = updateComposer(
       initialComposer,
-      { type: "submit", terminal: "t1", status: "idle", text: "hello" },
+      { type: "submit", terminal: "t1", status: "idle", text: "hello", button: "send" },
       conversation,
     );
     const [model] = updateComposer(pressed, { type: "fieldChanged", text: "hello and more" }, conversation);
@@ -475,13 +521,21 @@ describe("the composer inside the root program", () => {
     const model = rooted(conversation);
     const [next, commands] = update(model, {
       type: "composer",
-      msg: { type: "submit", terminal: "t1", status: "idle", text: "hello" },
+      msg: { type: "submit", terminal: "t1", status: "idle", text: "hello", button: "send" },
     });
     assert.notEqual(next, model);
     assert.equal(next.session, model.session);
     assert.equal(next.composer.pressed, true);
     assert.deepEqual(commands, [
-      { type: "composer.submit", terminal: "t1", status: "idle", text: "hello", shellPrefix: "$", shown },
+      {
+        type: "composer.submit",
+        terminal: "t1",
+        status: "idle",
+        text: "hello",
+        button: "send",
+        shellPrefix: "$",
+        shown,
+      },
     ]);
   });
 
