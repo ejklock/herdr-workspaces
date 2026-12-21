@@ -1,6 +1,6 @@
 // The context menu's model, its messages and its commands, and its starting state. Pure: no Herdr, no kit.
 import type { SpaceRef, Store } from "#kernel/store.ts";
-import type { HostCommand } from "#ui/switcher/host-commands.ts";
+import type { HostCommand, OpenOverlayCommand, RunCommand } from "#ui/switcher/host-commands.ts";
 import { NOT_FOLLOWING, type StoreFollow, type StoreFollowMsg } from "#ui/switcher/store-follow.ts";
 import { UNREAD_THEME, type Theme } from "#ui/switcher/workspace-look.ts";
 import { menuItems, type Checkout, type MenuItem, type MenuTarget, type MenuTerminal, type Shortcut } from "./items.ts";
@@ -80,9 +80,22 @@ export type LookAtCheckoutCommand = {
   readonly on: string | null;
 };
 
+/**
+ * Closes the menu's overlay and then does what an item chose: runs a Herdr action or opens another overlay. It is one command
+ * because Herdr may end the view inside the close, which would drop a command that came after it in the list.
+ */
+export type CloseThenCommand = {
+  readonly type: "closeThen";
+  /** The id of the overlay to close. */
+  readonly id: string;
+  /** What the item chose, done once the overlay is closed. */
+  readonly action: RunCommand | OpenOverlayCommand;
+};
+
 /** What the menu asks of Herdr. */
 export type MenuCommand =
   | HostCommand
+  | CloseThenCommand
   | NotifyErrorCommand
   | SettleStoreCommand
   | WriteStoreCommand

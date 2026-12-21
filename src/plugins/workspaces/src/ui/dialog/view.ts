@@ -8,7 +8,15 @@ import { WORKSPACE_ICONS } from "#kernel/store.ts";
 import { iconPath, workspaceColor, type Theme } from "#ui/switcher/workspace-look.ts";
 import type { CoreChoice, DialogModel, DialogMsg } from "./model.ts";
 import type { FieldHandles } from "#ui/field/index.ts";
-import { dialogButton, dialogFrame, dialogTitle, fieldLabel, hex, nameInput, reasonLine } from "./view/frame.ts";
+import {
+  dialogButton,
+  dialogFrame,
+  dialogTitle,
+  fieldLabel,
+  hex,
+  nameInput,
+  reasonLine,
+} from "#ui/name-dialog/view/index.ts";
 
 type Send = ViewCtx<DialogMsg, FieldHandles>["dispatch"];
 

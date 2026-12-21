@@ -157,3 +157,38 @@ describe("a task of the scripted host that throws", () => {
     assert.deepEqual(host.takeTaskErrors(), []);
   });
 });
+
+/** Starts a sleep of `ms` and gives whether it has resolved. */
+function sleeping(cx: AsyncContext, ms: number): { readonly done: () => boolean } {
+  let resolved = false;
+  void cx.sleep(ms).then(() => {
+    resolved = true;
+    return undefined;
+  });
+  return { done: () => resolved };
+}
+
+describe("the scripted host's sleep", () => {
+  it("does not resolve one millisecond before its wait is over, and resolves when it is", async () => {
+    const { host, cx } = start();
+    const wait = sleeping(cx, 100);
+    host.advance(99);
+    await host.idle();
+    assert.equal(wait.done(), false);
+    host.advance(1);
+    await host.idle();
+    assert.equal(wait.done(), true);
+  });
+
+  it("keeps each sleep on its own wait", async () => {
+    const { host, cx } = start();
+    const short = sleeping(cx, 10);
+    const long = sleeping(cx, 50);
+    host.advance(10);
+    await host.idle();
+    assert.deepEqual([short.done(), long.done()], [true, false]);
+    host.advance(40);
+    await host.idle();
+    assert.equal(long.done(), true);
+  });
+});

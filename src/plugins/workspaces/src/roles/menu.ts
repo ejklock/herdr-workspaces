@@ -6,12 +6,13 @@ import { appHome, home, keys, panes, shared, spaces, terminals, theme } from "he
 import { mount, type Adapters } from "@herdr-ade/view-program";
 import { roleWarning, startWarningLog, runHost } from "#adapters/host.ts";
 import { failTheTask, hostAdapters } from "#adapters/host-adapters.ts";
+import { changeStoreFile, storeFile } from "#adapters/store-file.ts";
 import { followStoreFile } from "#adapters/store-source.ts";
 import { FOLDER_SPACE_REQUEST_KEY } from "#kernel/new-space.ts";
 import { unplaceLabelArgs } from "#kernel/rows.ts";
-import { settledStore, storeHome, storePaths, updateStore } from "#kernel/store.ts";
+import { settledStore } from "#kernel/store.ts";
 import {
-  applyStoreChange,
+  applyMenuChange,
   menuProgram,
   type CheckoutAnswer,
   type MenuCommand,
@@ -25,9 +26,6 @@ import { ACTIVE_KEY, STORE_CACHE_KEY } from "#ui/switcher/keys.ts";
 import type { Theme } from "#ui/switcher/workspace-look.ts";
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
-/** The workspace store's file, in the folder this window uses. */
-const storeFile = (): string => storePaths(storeHome(shared("workspaces.home"), appHome())).file;
 
 const readFile = (path: string): Promise<string | null> => runHost({ verb: "readTextFile", path });
 
@@ -90,14 +88,7 @@ async function lookAtCheckout(folder: string, on: string | null): Promise<Checko
 /** Applies a change to the store file; the reason it was refused or could not be written, or undefined once it is written. */
 async function writeStoreChange(change: WriteStoreCommand["change"]): Promise<string | undefined> {
   try {
-    const result = await updateStore(
-      {
-        read: readFile,
-        write: (path, text, expected) => runHost({ verb: "writeTextFile", path, text, expected }),
-      },
-      storeFile(),
-      (store) => applyStoreChange(store, change),
-    );
+    const result = await changeStoreFile(storeFile().file, (store) => applyMenuChange(store, change));
     return "error" in result ? result.error : undefined;
   } catch (thrown) {
     return messageOf(thrown);
@@ -118,12 +109,18 @@ async function clearSpaceLabel(terminal: string): Promise<string | undefined> {
 
 const adapters: Adapters<MenuCommand, MenuMsg> = {
   ...hostAdapters,
+  // Herdr may end the view inside the close, so the action follows it in the same call, not as a command of its own.
+  closeThen: (command) => {
+    hostAdapters.closeOverlay({ type: "closeOverlay", id: command.id });
+    if (command.action.type === "run") hostAdapters.run(command.action);
+    else hostAdapters.openOverlay(command.action);
+  },
   notifyError: (command) => {
     runHost({ verb: "notify", notice: { title: command.title, body: command.body, level: "error" } });
   },
   settleStore: async (command) => ({
     type: "storeSettled",
-    store: await settledStore(command.store, readFile, storeFile()).catch(() => command.store),
+    store: await settledStore(command.store, readFile, storeFile().file).catch(() => command.store),
   }),
   writeStore: async (command) => ({
     type: "storeWritten",

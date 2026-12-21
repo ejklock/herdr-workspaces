@@ -4,9 +4,10 @@
 import { appHome, machines, panes, shared, spaces, terminals, theme, window } from "herdr";
 import type { Adapters } from "@herdr-ade/view-program";
 import { runHost } from "#adapters/host.ts";
+import { changeStoreFile } from "#adapters/store-file.ts";
 import { followWorkspaceStore } from "#adapters/store-source.ts";
 import { FOLDER_PICKER_BUTTON } from "#kernel/folders.ts";
-import { moveToGroup, settledStore, storeFromShared, updateStore } from "#kernel/store.ts";
+import { moveToGroup, settledStore, storeFromShared } from "#kernel/store.ts";
 import { FOCUS_KEY } from "#kernel/window.ts";
 import { FOLDER_SPACE_REQUEST_KEY } from "#kernel/new-space.ts";
 import { narrow } from "#adapters/sidebar.ts";
@@ -169,10 +170,8 @@ function toast(title: string, body: string): void {
 async function setGroup(cmd: Extract<Command, { type: "setGroup" }>): Promise<void> {
   let error: string | undefined;
   try {
-    const result = await updateStore(
-      { read: readFile, write: (path, text, expected) => runHost({ verb: "writeTextFile", path, text, expected }) },
-      cmd.path,
-      (store) => moveToGroup(store, cmd.active, cmd.spaces, cmd.spaceId, cmd.groupId),
+    const result = await changeStoreFile(cmd.path, (store) =>
+      moveToGroup(store, cmd.active, cmd.spaces, cmd.spaceId, cmd.groupId),
     );
     if ("error" in result) error = result.error;
   } catch (thrown) {

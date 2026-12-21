@@ -23,7 +23,7 @@ export type StoreChange =
  * @param {StoreChange} change - The change to make.
  * @returns {Outcome} The changed store, or why the change was refused.
  */
-export function applyStoreChange(store: Store, change: StoreChange): Outcome {
+export function applyMenuChange(store: Store, change: StoreChange): Outcome {
   switch (change.kind) {
     case "assign":
       return { store: assignSpace(store, change.space, change.workspace) };

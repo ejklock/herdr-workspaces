@@ -170,3 +170,32 @@ describe("the focus handle of the scripted host's context", () => {
     assert.throws(() => host.render(), /cx\.focus_handle\(\) is refused during render/);
   });
 });
+
+describe("the text state's making during a draw", () => {
+  it("is refused while the view draws, as the kit refuses it", () => {
+    const program: TestProgram<null> = {
+      init: () => [null, []],
+      update: (model) => [model, []],
+      subscriptions: () => [],
+      view: () => {
+        base.InputState.new({ value: "late" });
+        return "";
+      },
+    };
+    const host = mountOnScriptedHost(program, { adapters: {}, commandFailed: () => null as never });
+    assert.throws(() => host.render(), /InputState\.new\(\) is refused during render/);
+  });
+
+  it("is accepted when the view starts and after a draw ended", () => {
+    const program: TestProgram<{ readonly state: unknown }> = {
+      init: () => [null, []],
+      update: (model) => [model, []],
+      subscriptions: () => [],
+      handles: () => ({ state: base.InputState.new({ value: "early" }) }),
+      view: () => "",
+    };
+    const host = mountOnScriptedHost(program, { adapters: {}, commandFailed: () => null as never });
+    host.render();
+    assert.doesNotThrow(() => base.InputState.new({ value: "after" }));
+  });
+});

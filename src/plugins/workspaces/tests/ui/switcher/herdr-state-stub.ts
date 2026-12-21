@@ -36,10 +36,8 @@ export const state = {
   writeHangs: 0,
   /** Holds every file read until it settles, so a test can close a view while a read is in flight. */
   readGate: null as null | Promise<void>,
-  /** Whether `/bin/sleep` waits until a test lets it go (`sleeps`), instead of ending at once. */
-  holdSleeps: false,
-  /** The waits `/bin/sleep` is holding, oldest first; calling one ends that wait. */
-  sleeps: [] as (() => void)[],
+  /** Runs inside `closeOverlay`, after the call is recorded, as Herdr's closing of the view does. */
+  afterCloseOverlay: null as null | (() => void),
   /** Whether a write rejects when the text it expects is not what the file holds, as Herdr's does for a stale snapshot. */
   checkExpected: false,
   /** Runs after each file read, so a test can change the file as another window would. */
@@ -72,8 +70,7 @@ export function reset(): void {
   state.readHangs = 0;
   state.writeHangs = 0;
   state.readGate = null;
-  state.holdSleeps = false;
-  state.sleeps = [];
+  state.afterCloseOverlay = null;
   state.checkExpected = false;
   state.afterRead = null;
   state.watchFails = false;
@@ -107,10 +104,6 @@ export const run = (name: string, args?: Record<string, unknown>): null => {
 };
 export const exec = async (command: string, args?: string[], options?: object) => {
   record("exec", options === undefined ? [command, args] : [command, args, options]);
-  if (state.holdSleeps && command === "/bin/sleep")
-    return new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
-      state.sleeps.push(() => resolve({ code: 0, stdout: "", stderr: "" }));
-    });
   if (state.execAnswer !== null) return state.execAnswer(command, args ?? [], options);
   return { code: state.exitCode, stdout: "", stderr: "" };
 };
@@ -147,6 +140,7 @@ export const openOverlay = (spec: object): string => {
 };
 export const closeOverlay = (id: string): null => {
   record("closeOverlay", [id]);
+  state.afterCloseOverlay?.();
   return null;
 };
 // The rest of what the host interpreter imports; none of these roles calls them.

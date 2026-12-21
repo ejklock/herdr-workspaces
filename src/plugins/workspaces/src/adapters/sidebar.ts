@@ -3,6 +3,7 @@
 // Herdr to resize, so it lives with the adapters.
 
 import { run, shared, setShared, window, layout } from "herdr";
+import { isRail } from "#ui/chrome/rail.ts";
 
 /** A block of the layout as far as the sidebar reads it: its id, its children and its width in pixels. */
 export type LayoutBlock = {
@@ -10,9 +11,6 @@ export type LayoutBlock = {
   readonly children?: readonly LayoutBlock[];
   readonly size?: { readonly px?: number };
 };
-
-/** Below this width in pixels the sidebar is the rail. */
-const RAIL_BELOW_PX = 160;
 
 /** The width the sidebar goes back to when none was kept. */
 const DEFAULT_WIDTH_PX = 268;
@@ -45,9 +43,9 @@ const sidebar = (): LayoutBlock | null => find(layout() as LayoutBlock | undefin
 /**
  * Whether the sidebar is the narrow rail. It goes by the sidebar's width, not a flag: dragging its edge narrows it too.
  *
- * @returns {boolean} True when the sidebar is narrower than 160 px.
+ * @returns {boolean} True when the sidebar is narrower than the rail's limit (`isRail`).
  */
-export const narrow = (): boolean => (sidebar()?.size?.px ?? Infinity) < RAIL_BELOW_PX;
+export const narrow = (): boolean => isRail(sidebar()?.size?.px);
 
 /**
  * Turns the sidebar into the rail (on macOS wide enough for the traffic lights), or back to the width it had.

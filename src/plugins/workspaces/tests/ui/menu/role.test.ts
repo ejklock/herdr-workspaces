@@ -13,6 +13,7 @@
 // | unplace             | a placed terminal; one that went; hc failing          | hc label; a toast for a failure; the close                    |
 // | folder request      | New space from folder…                                | the shared request counts up; the overlay closes              |
 // | shortcuts           | a global binding                                      | the hint is drawn                                             |
+// | closed at once      | closing the overlay ends the view inside the call     | the action, the overlay or the new space still follows the close |
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
@@ -44,22 +45,13 @@ const hostSpace = (id: string, machine: string | null, folder: string, tabs: str
   tabs: tabs.map((tab) => ({ id: tab })),
 });
 
-/** The mounted role, given the one host call the scripted host lacks: a focus handle for the menu's keys. */
-class MenuWithFocus extends (Menu as unknown as new () => {
-  init(props: unknown, cx: object): void;
-  render(cx: object): unknown;
-  close(cx: object): void;
-}) {
-  init(props: unknown, cx: object) {
-    super.init(props, {
-      ...cx,
-      focus_handle: () => ({ focus: () => {}, is_focused: () => true, release: () => true }),
-    });
-  }
-}
-
 const mountMenu = (props: object) => {
-  const host = new ScriptedHost(MenuWithFocus, { role: "menu", overlay: "ov1", ...props }, {}, []);
+  const host = new ScriptedHost(
+    Menu as ConstructorParameters<typeof ScriptedHost>[0],
+    { role: "menu", overlay: "ov1", ...props },
+    {},
+    [],
+  );
   host.settle();
   return host;
 };
@@ -358,6 +350,47 @@ describe("the menu role's terminal removal", () => {
       [{ title: "Could not remove the terminal from its space", body: "The terminal is gone.", level: "error" }],
     ]);
     assert.deepEqual(called("closeOverlay"), [["ov1"]]);
+  });
+});
+
+describe("the menu role when closing the overlay closes the view at once", () => {
+  /** Herdr closes the view inside `closeOverlay`, before the call returns. */
+  const closingTheViewAtOnce = (host: ScriptedHost) => {
+    stub.state.afterCloseOverlay = () => host.close();
+  };
+
+  /** The order in which the host was asked to close an overlay and to act. */
+  const order = () =>
+    stub.calls.map((call) => call.verb).filter((verb) => ["closeOverlay", "run", "openOverlay"].includes(verb));
+
+  it("still runs the item's Herdr action, after the close", async () => {
+    const host = mountMenu({ tab: "tab", target: { id: "t1", space: "s1" } });
+    closingTheViewAtOnce(host);
+    clickLabel(host, "Close");
+    await host.idle();
+    assert.deepEqual(called("run"), [["tab.close", { id: "t1" }]]);
+    assert.deepEqual(order(), ["closeOverlay", "run"]);
+  });
+
+  it("still opens the overlay the item asks for, after the close", async () => {
+    stub.state.spaces = [hostSpace("s1", null, "/made/here")];
+    const host = mountMenu({ tab: "space", target: { id: "s1" } });
+    closingTheViewAtOnce(host);
+    clickLabel(host, "Move to group…");
+    await host.idle();
+    assert.equal(called("openOverlay").length, 1);
+    assert.deepEqual(order(), ["closeOverlay", "openOverlay"]);
+  });
+
+  it("still makes the new space once the store is settled, after the close", async () => {
+    stub.state.files[STORE_FILE] = JSON.stringify(storeOf([workspace("base", "BASE", "base-digital")]));
+    stub.state.shared["workspaces.active"] = "base";
+    const host = mountMenu({ tab: "spaces-new" });
+    closingTheViewAtOnce(host);
+    clickLabel(host, "New space");
+    await host.idle();
+    assert.deepEqual(called("run"), [["space.new", { machine: "base-digital" }]]);
+    assert.deepEqual(order(), ["closeOverlay", "run"]);
   });
 });
 

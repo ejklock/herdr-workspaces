@@ -7,6 +7,19 @@ import type { ElementNode } from "#view-program/testing/element-tree.ts";
 export const h_flex = (): unknown => recordedElement("h_flex");
 export const v_flex = (): unknown => recordedElement("v_flex");
 
+let isDrawing = false;
+
+/**
+ * Tells the stand-in whether a view is being drawn, so that making a text state there is refused as the kit refuses it. The
+ * scripted host calls it as its call phase changes.
+ *
+ * @param {boolean} on - True while a view draws.
+ * @returns {void}
+ */
+export function drawing(on: boolean): void {
+  isDrawing = on;
+}
+
 /** A selection of the field's text, as the kit counts it. */
 export type SelectedRange = { readonly start: number; readonly end: number };
 
@@ -37,6 +50,7 @@ export class InputState {
    * @returns {InputState} The state.
    */
   static new(options: { readonly value?: string; readonly placeholder?: string } = {}): InputState {
+    if (isDrawing) throw new Error("InputState.new() is refused during render");
     return new InputState(options.value ?? "");
   }
 

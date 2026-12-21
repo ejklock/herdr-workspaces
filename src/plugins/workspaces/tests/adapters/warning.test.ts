@@ -22,7 +22,6 @@ import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { ScriptedHost } from "@herdr-ade/view-program/testing";
-import type { AsyncContext } from "gpui-kit";
 
 register("../ui/switcher/herdr-state-hooks.mjs", import.meta.url);
 const stub = await import("../ui/switcher/herdr-state-stub.ts");
@@ -228,8 +227,6 @@ describe("a role mounted whole", () => {
 
   beforeEach(() => {
     stub.reset();
-    asked.length = 0;
-    ends.length = 0;
     startWarningLog(
       contextSleeping(() => {
         throw new Error("the log has no sleep yet");
@@ -238,22 +235,22 @@ describe("a role mounted whole", () => {
   });
 
   for (const role of ROLES) {
-    it(`gives the log the sleep of the ${role} view when it starts`, async () => {
+    it(`bounds a warning's line by the ${role} view's own clock: 4999 ms hold the next line, 5000 ms free it`, async () => {
       const { default: Role } = await import(`#roles/${role}.ts`);
-      const Probe = class extends (Role as new () => { init(props: unknown, cx: AsyncContext): void }) {
-        override init(props: unknown, cx: AsyncContext): void {
-          super.init(props, Object.assign(Object.create(cx) as AsyncContext, { sleep: viewSleep }));
-        }
-      };
-      const host = new ScriptedHost(Probe as never, {}, {}, []);
+      const host = new ScriptedHost(Role as ConstructorParameters<typeof ScriptedHost>[0], {}, {}, []);
       host.settle();
-      roleWarning(role)("written after the view started");
+      stub.state.readHangs = 1;
+      const warn = roleWarning(role);
+      warn("lost");
+      warn("kept");
       await settled();
-      assert.deepEqual(asked, [5000]);
-      assert.equal(
-        logged().some((line) => line.includes("written after the view started")),
-        true,
-      );
+      assert.deepEqual(logged(), [], "nothing moves while the read has no answer");
+      host.advance(4999);
+      await settled();
+      assert.deepEqual(logged(), [], "the line's deadline is not over yet");
+      host.advance(1);
+      await settled();
+      assert.deepEqual(logged().map(withoutTime), [`${role}: kept`]);
     });
   }
 });

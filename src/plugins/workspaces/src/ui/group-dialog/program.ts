@@ -1,8 +1,8 @@
 // The group dialog as a program for the shared view loop. Its name field is a handle of the view, heard through the same
-// subscription as the workspace dialog's (`#ui/dialog/program.ts`); a program is made for one dialog, because its subscription
+// subscription as the workspace dialog's (`#ui/name-dialog/index.ts`); a program is made for one dialog, because its subscription
 // and its command that moves the keyboard are about that dialog's field.
 import type { Program } from "@herdr-ade/view-program";
-import { nameEntrySubscriptions, type DialogReads } from "#ui/dialog/program.ts";
+import { nameEntrySubscriptions, type DialogReads } from "#ui/name-dialog/index.ts";
 import { makeFieldHandles, type FieldHandles } from "#ui/field/view/handles.ts";
 import { init, type GroupDialogCommand, type GroupDialogModel, type GroupDialogMsg } from "./model.ts";
 import { update } from "./update.ts";

@@ -1,5 +1,6 @@
 // Test design: what each message does to the workspace dialog's model and which commands it asks for, driven through the
-// program's public entry (`#ui/dialog/index.ts`) with no loop and no host, and what a store change does to a store.
+// program's public entry (`#ui/dialog/index.ts`) with no loop and no host, and what a store change does to a store (the shared
+// entry `#ui/name-dialog/index.ts`).
 //
 // | Case                          | Scenario                                                      | Asserts                                                   |
 // | starting state                | no props; an edit's props; props of the wrong type            | defaults, the edit's fields, junk ignored; the cores list |
@@ -14,7 +15,8 @@ import { driveUpdate } from "@herdr-ade/view-program/testing";
 // oxlint-disable-next-line import/no-unassigned-import -- the import is for its effect: it registers the stand-ins
 import "./rig.ts";
 
-const { dialogProgram, applyStoreChange } = await import("#ui/dialog/index.ts");
+const { dialogProgram } = await import("#ui/dialog/index.ts");
+const { applyDialogChange } = await import("#ui/name-dialog/index.ts");
 
 const { program } = dialogProgram({}, { theme: () => ({}) as never });
 const { init, update } = program;
@@ -228,10 +230,14 @@ describe("what a store change does to a store", () => {
     grouped: { s1: "g" },
   };
   const world = { active: null, spaces: [{ id: "s1", machine: null }] };
-  const refusal = (change: Parameters<typeof applyStoreChange>[1]) => applyStoreChange(store, change, world).outcome;
+  const refusal = (change: Parameters<typeof applyDialogChange>[1]) => applyDialogChange(store, change, world).outcome;
 
   it("makes a workspace with a free id, and tells which", () => {
-    const applied = applyStoreChange(store, { kind: "saveWorkspace", id: undefined, fields: fields("Alpha 2") }, world);
+    const applied = applyDialogChange(
+      store,
+      { kind: "saveWorkspace", id: undefined, fields: fields("Alpha 2") },
+      world,
+    );
     assert.equal(applied.created, "alpha-2");
     assert.ok("store" in applied.outcome);
     assert.deepEqual(applied.outcome.store.workspaces.at(-1), {
@@ -255,7 +261,7 @@ describe("what a store change does to a store", () => {
   });
 
   it("edits in place, keeping the id, and unbinds the core when the fields name none", () => {
-    const applied = applyStoreChange(
+    const applied = applyDialogChange(
       store,
       { kind: "saveWorkspace", id: "b", fields: fields("Beta 2", { machine: undefined }) },
       world,
@@ -267,13 +273,16 @@ describe("what a store change does to a store", () => {
   });
 
   it("refuses an edit of a workspace that is gone", () => {
-    assert.deepEqual(applyStoreChange(store, { kind: "saveWorkspace", id: "zz", fields: fields("Z") }, world).outcome, {
-      error: "This workspace no longer exists.",
-    });
+    assert.deepEqual(
+      applyDialogChange(store, { kind: "saveWorkspace", id: "zz", fields: fields("Z") }, world).outcome,
+      {
+        error: "This workspace no longer exists.",
+      },
+    );
   });
 
   it("deletes a workspace with its assignments and groups", () => {
-    const { outcome } = applyStoreChange(store, { kind: "deleteWorkspace", id: "b" }, world);
+    const { outcome } = applyDialogChange(store, { kind: "deleteWorkspace", id: "b" }, world);
     assert.ok("store" in outcome);
     assert.deepEqual(outcome.store, {
       version: 1,
@@ -283,10 +292,10 @@ describe("what a store change does to a store", () => {
   });
 
   it("renames a group, and makes one in the active workspace with the space in it", () => {
-    const renamed = applyStoreChange(store, { kind: "renameGroup", group: "g", name: "H" }, world).outcome;
+    const renamed = applyDialogChange(store, { kind: "renameGroup", group: "g", name: "H" }, world).outcome;
     assert.ok("store" in renamed);
     assert.deepEqual(renamed.store.groups, [{ id: "g", name: "H", workspace: "b" }]);
-    const made = applyStoreChange(
+    const made = applyDialogChange(
       store,
       { kind: "newGroup", name: "New", space: "s1" },
       { active: null, spaces: [{ id: "s1", machine: null }] },

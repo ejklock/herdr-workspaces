@@ -1,32 +1,16 @@
 // The dialog role: the workspace dialog (create, edit, delete) as a program on the shared view loop. This is where the program
-// meets Herdr: its theme reads from Herdr's functions, and its commands run through the host interpreter. The function that
-// writes a change to the store file is shared with the group dialog's role.
+// meets Herdr: its theme reads from Herdr's functions, and its commands run through the host interpreter; the write of a change
+// to the store file is the store-file adapter's.
 import { View, type AsyncContext, type Context, type Element, type Entity } from "gpui-kit";
-import { appHome, shared, spaces, theme } from "herdr";
+import { shared, theme } from "herdr";
 import { mount, type Adapters, type MountedView } from "@herdr-ade/view-program";
 import { roleWarning, startWarningLog, runHost } from "#adapters/host.ts";
 import { failTheTask, hostAdapters } from "#adapters/host-adapters.ts";
-import {
-  dialogCores,
-  ensureStoreDir,
-  loadStore,
-  storeHome,
-  storePaths,
-  updateStore,
-  type Store,
-} from "#kernel/store.ts";
+import { changeStoreForDialog, storeFile } from "#adapters/store-file.ts";
+import { dialogCores, loadStore, type Store } from "#kernel/store.ts";
 import { dialogProgram } from "#ui/dialog/index.ts";
-import type {
-  ChangeStoreCommand,
-  DialogCommand,
-  DialogMsg,
-  DialogReads,
-  ListCoresCommand,
-  ReleaseActiveCommand,
-  StoreRefusedMsg,
-  StoreWrittenMsg,
-} from "#ui/dialog/index.ts";
-import { applyStoreChange } from "#ui/dialog/index.ts";
+import type { DialogCommand, DialogMsg, ListCoresCommand, ReleaseActiveCommand } from "#ui/dialog/index.ts";
+import type { DialogReads } from "#ui/name-dialog/index.ts";
 import { ACTIVE_KEY } from "#ui/switcher/keys.ts";
 import type { Theme } from "#ui/switcher/workspace-look.ts";
 
@@ -37,42 +21,6 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 
 const readFile = (path: string): Promise<string | null> => runHost({ verb: "readTextFile", path });
-
-/** The store file this window uses, and the folder it lives in. */
-const storeFile = (): { dir: string; file: string } => storePaths(storeHome(shared("workspaces.home"), appHome()));
-
-/**
- * Applies a change to the store file: makes the folder, then reads the file and writes the changed store back only if no other
- * window changed it meanwhile, trying again on the fresh content when one did. What the host holds that the change reads (the
- * active workspace and the spaces Herdr lists) is read once the folder exists, as the write starts.
- *
- * @param {ChangeStoreCommand} command - The change to write.
- * @returns {Promise<StoreWrittenMsg | StoreRefusedMsg>} The change as written, with the id of the workspace it made; or the
- *   reason it was refused or could not be written. Never rejects.
- */
-export async function changeStoreFile(command: ChangeStoreCommand): Promise<StoreWrittenMsg | StoreRefusedMsg> {
-  try {
-    const { dir, file } = storeFile();
-    const made = await ensureStoreDir((cmd, args) => runHost({ verb: "exec", command: cmd, args }), dir);
-    if (made.error) return { type: "storeRefused", error: `Could not save: ${made.error}` };
-    const active = shared(ACTIVE_KEY);
-    const world = { active: typeof active === "string" ? active : null, spaces: spaces() };
-    let created: string | undefined;
-    const result = await updateStore(
-      { read: readFile, write: (path, text, expected) => runHost({ verb: "writeTextFile", path, text, expected }) },
-      file,
-      (store) => {
-        const applied = applyStoreChange(store, command.change, world);
-        created = applied.created;
-        return applied.outcome;
-      },
-    );
-    if ("error" in result) return { type: "storeRefused", error: result.error };
-    return { type: "storeWritten", change: command.change, created };
-  } catch (error) {
-    return { type: "storeRefused", error: `Could not save: ${messageOf(error)}` };
-  }
-}
 
 /** The machines `hc machine ls --json` lists, or why they cannot be. */
 async function listedMachines(): Promise<unknown> {
@@ -107,7 +55,7 @@ export default class Dialog extends View {
     const adapters: Adapters<DialogCommand, DialogMsg> = {
       setShared: hostAdapters.setShared,
       closeOverlay: hostAdapters.closeOverlay,
-      changeStore: changeStoreFile,
+      changeStore: changeStoreForDialog,
       listCores,
       releaseActive,
       focusName: dialog.focusName,

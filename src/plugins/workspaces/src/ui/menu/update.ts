@@ -5,7 +5,15 @@ import { nextWindowRequestSeq } from "#kernel/window.ts";
 import { followStore, isStoreFollowMsg } from "#ui/switcher/store-follow.ts";
 import { workspaceDialogSpec } from "#ui/switcher/workspace-look.ts";
 import { NEW_SPACE_FROM_FOLDER, type Checkout, type ItemArgs, type MenuItem } from "./items.ts";
-import { itemsOf, type CheckoutAnswer, type MenuCommand, type MenuModel, type MenuMsg, type Place } from "./model.ts";
+import {
+  itemsOf,
+  type CheckoutAnswer,
+  type CloseThenCommand,
+  type MenuCommand,
+  type MenuModel,
+  type MenuMsg,
+  type Place,
+} from "./model.ts";
 import { overlayFor } from "./overlays.ts";
 import type { StoreChange } from "./store-change.ts";
 
@@ -63,9 +71,16 @@ function storeChangeOf(
 /** Closes the menu's overlay, after whatever came before it in the same list of commands. */
 const closing = (model: MenuModel): MenuCommand => ({ type: "closeOverlay", id: model.overlay });
 
+/** Closes the menu's overlay and then does `action`, as one command. */
+const closingThen = (model: MenuModel, action: CloseThenCommand["action"]): MenuCommand => ({
+  type: "closeThen",
+  id: model.overlay,
+  action,
+});
+
 /**
  * What choosing an item does. A change of the store, and the removal of a terminal's label, keep the menu open until they
- * settle, because Herdr cancels an overlay's unfinished tasks once it closes; every other item closes the menu first.
+ * settle, because Herdr cancels an overlay's unfinished tasks once it closes; every other item closes the menu and then acts, in one command.
  *
  * @param {MenuModel} model - The menu's model.
  * @param {number} index - The position of the item chosen.
@@ -90,7 +105,7 @@ function choose(model: MenuModel, index: number): Step {
   const spec = overlayFor(item, model.store);
   return [
     model,
-    [closing(model), spec === undefined ? { type: "run", name: command, args } : { type: "openOverlay", spec }],
+    [closingThen(model, spec === undefined ? { type: "run", name: command, args } : { type: "openOverlay", spec })],
   ];
 }
 
@@ -178,11 +193,11 @@ function lookedAt(model: MenuModel, place: Place | undefined): Step {
  */
 function newSpace(model: MenuModel, store: Store): Step {
   const step = newSpaceStep(store, model.activeId);
-  const next: MenuCommand =
+  const next: CloseThenCommand["action"] =
     "edit" in step
       ? { type: "openOverlay", spec: workspaceDialogSpec(step.edit) }
       : { type: "run", name: "space.new", args: step.create };
-  return [model, [closing(model), next]];
+  return [model, [closingThen(model, next)]];
 }
 
 /**

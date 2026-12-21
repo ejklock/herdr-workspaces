@@ -54,7 +54,7 @@ export type Applied = { readonly outcome: Outcome; readonly created: string | un
  * @param {StoreWorld} world - The active workspace and the spaces, which a new group reads.
  * @returns {Applied} The changed store or the reason it is refused, and the id of the workspace made.
  */
-export function applyStoreChange(store: Store, change: StoreChange, world: StoreWorld): Applied {
+export function applyDialogChange(store: Store, change: StoreChange, world: StoreWorld): Applied {
   switch (change.kind) {
     case "saveWorkspace":
       return saveWorkspace(store, change);

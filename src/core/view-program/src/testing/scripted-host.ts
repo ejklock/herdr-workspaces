@@ -1,11 +1,13 @@
 // A host a test scripts: a virtual clock with the host's timers, tasks that can be cancelled, a notify that invalidates the
 // view (or, when told, draws nothing), and the call phases the real host reports. It runs a mod's mounted view with no Herdr.
 //
-// In a render it refuses what Herdr refuses there (`cx.notify`, `cx.new`, `entity.set_props`) and accepts what Herdr accepts
-// (`cx.timer.after`, `cx.spawn`); the first part of a task spawned in a render runs in the render, so it is refused the same.
+// In a render it refuses what Herdr refuses there (`cx.notify`, `cx.new`, `cx.focus_handle`, `entity.set_props`, and the stand-in's
+// `InputState.new`) and accepts what Herdr accepts (`cx.timer.after`, `cx.sleep`, `cx.spawn`); the first part of a task spawned in
+// a render runs in the render, so it is refused the same. `cx.sleep(ms)` resolves once the virtual clock has moved `ms`.
 import type { AsyncContext, Entity, FocusHandle, Task } from "gpui-kit";
 import { mount } from "#view-program/mount.ts";
 import type { CmdBase, MountOptions, Program, RenderGuard } from "#view-program/program.ts";
+import { drawing } from "#view-program/testing/base-standin.ts";
 import { elementTree } from "#view-program/testing/element-tree.ts";
 import type { ElementNode } from "#view-program/testing/element-tree.ts";
 import { View } from "#view-program/testing/kit-standin.ts";
@@ -203,10 +205,12 @@ export class ScriptedHost {
   private within<Result>(phase: Phase, body: () => Result): Result {
     const before = this.phase;
     this.phase = phase;
+    drawing(phase === "render");
     try {
       return body();
     } finally {
       this.phase = before;
+      drawing(before === "render");
     }
   }
 
@@ -231,6 +235,13 @@ export class ScriptedHost {
       },
       is_done: () => timer.cancelled || timer.fired,
     };
+  }
+
+  /** A wait that resolves once the host's clock has moved `ms` on, as `cx.sleep` does. */
+  private sleep(ms: number): Promise<void> {
+    return new Promise<void>((resolve) => {
+      this.arm(ms, null, () => resolve());
+    });
   }
 
   /** A child view with no content: the host only checks the phase, so `set_props` takes the props and does nothing else. */
@@ -305,6 +316,7 @@ export class ScriptedHost {
       },
       spawn: (body: (cx: AsyncContext) => unknown) => this.spawn(body),
       focus_handle: () => this.makeFocusHandle(),
+      sleep: (ms?: number) => this.sleep(ms ?? 0),
     };
     return parts as unknown as AsyncContext;
   }

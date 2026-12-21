@@ -54,6 +54,7 @@ A mod's command is written `<mod>.<command>` in `keys.json` (`"cmd-n": "workspac
 | `ui/status/` | `workspace-status` |
 | `ui/dialog/` | `prompt` (text field) |
 | `ui/group-dialog/` | `prompt` (text field) |
+| `ui/name-dialog/` (the name entry, store change and frame both dialogs share) | `prompt` (text field) |
 | `ui/switcher/` | `menu` (popup) |
 | `layouts/Workspaces.json` | `main` |
 | `src/plugins/agents/src/pane-header/main.ts` and `src/plugins/agents/mods/pane-header/` (the SVGs) | `pane`, of Herdr 0.1.21 (`cloned_from` in its `mod.json`): the chat button added |

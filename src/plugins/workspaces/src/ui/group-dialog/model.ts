@@ -1,12 +1,13 @@
 // The group dialog's model, its messages and its starting state. Pure: no Herdr, no kit.
 import {
   startingEntry,
+  type ChangeStoreCommand,
   type NameEntry,
   type NameEntryCommand,
   type NameEntryMsg,
   type NameSubmittedMsg,
-} from "#ui/dialog/name-entry.ts";
-import type { ChangeStoreCommand, StoreWrittenMsg } from "#ui/dialog/store-change.ts";
+  type StoreWrittenMsg,
+} from "#ui/name-dialog/index.ts";
 
 /** What the dialog knows: the group it renames, or the space it makes a group for, beside the name being typed. */
 export type GroupDialogModel = NameEntry & {

@@ -1,5 +1,5 @@
-// The workspace dialog, and what it shares with the group dialog, as the sidebar's other files read them.
-export { dialogProgram, nameEntrySubscriptions, type DialogProgram, type DialogReads } from "./program.ts";
+// The workspace dialog, as the sidebar's other files read it.
+export { dialogProgram, type DialogProgram } from "./program.ts";
 export type {
   CoreChoice,
   Cores,
@@ -9,22 +9,3 @@ export type {
   ListCoresCommand,
   ReleaseActiveCommand,
 } from "./model.ts";
-export {
-  followNameEntry,
-  isNameEntryMsg,
-  startingEntry,
-  type FocusNameCommand,
-  type NameEntry,
-  type NameEntryCommand,
-  type NameEntryMsg,
-  type NameSubmittedMsg,
-} from "./name-entry.ts";
-export {
-  applyStoreChange,
-  type Applied,
-  type ChangeStoreCommand,
-  type StoreChange,
-  type StoreRefusedMsg,
-  type StoreWorld,
-  type StoreWrittenMsg,
-} from "./store-change.ts";

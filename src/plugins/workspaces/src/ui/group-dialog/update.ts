@@ -1,5 +1,5 @@
 // What a message does to the group dialog's model, and the commands it asks for. Pure: no Herdr, no kit.
-import { followNameEntry, isNameEntryMsg } from "#ui/dialog/name-entry.ts";
+import { followNameEntry, isNameEntryMsg } from "#ui/name-dialog/index.ts";
 import type { GroupDialogCommand, GroupDialogModel, GroupDialogMsg } from "./model.ts";
 
 type Step = readonly [GroupDialogModel, readonly GroupDialogCommand[]];

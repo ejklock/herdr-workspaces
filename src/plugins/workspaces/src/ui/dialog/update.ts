@@ -1,8 +1,7 @@
 // What a message does to the workspace dialog's model, and the commands it asks for. Pure: no Herdr, no kit.
 import { ACTIVE_KEY } from "#ui/switcher/keys.ts";
 import type { DialogCommand, DialogModel, DialogMsg } from "./model.ts";
-import { followNameEntry, isNameEntryMsg } from "./name-entry.ts";
-import type { StoreChange, StoreWrittenMsg } from "./store-change.ts";
+import { followNameEntry, isNameEntryMsg, type StoreChange, type StoreWrittenMsg } from "#ui/name-dialog/index.ts";
 
 type Step = readonly [DialogModel, readonly DialogCommand[]];
 

@@ -1,7 +1,6 @@
 {
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
-    "erasableSyntaxOnly": false,
     "rewriteRelativeImportExtensions": false,
     "allowImportingTsExtensions": true,
     "noEmit": true

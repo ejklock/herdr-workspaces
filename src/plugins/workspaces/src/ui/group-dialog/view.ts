@@ -2,7 +2,14 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import type { ViewCtx } from "@herdr-ade/view-program";
-import { dialogButton, dialogFrame, dialogTitle, fieldLabel, nameInput, reasonLine } from "#ui/dialog/view/frame.ts";
+import {
+  dialogButton,
+  dialogFrame,
+  dialogTitle,
+  fieldLabel,
+  nameInput,
+  reasonLine,
+} from "#ui/name-dialog/view/index.ts";
 import type { FieldHandles } from "#ui/field/index.ts";
 import type { GroupDialogModel, GroupDialogMsg } from "./model.ts";
 

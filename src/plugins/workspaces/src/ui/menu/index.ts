@@ -2,6 +2,7 @@
 export { menuProgram, type MenuReads } from "./program.ts";
 export type {
   CheckoutAnswer,
+  CloseThenCommand,
   LookAtCheckoutCommand,
   MenuCommand,
   MenuModel,
@@ -13,4 +14,4 @@ export type {
   WriteStoreCommand,
 } from "./model.ts";
 export type { MenuTerminal, Shortcut } from "./items.ts";
-export { applyStoreChange, type StoreChange } from "./store-change.ts";
+export { applyMenuChange, type StoreChange } from "./store-change.ts";

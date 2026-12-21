@@ -36,7 +36,7 @@ export function makeFieldHandles(cx: AsyncContext, text: string): FieldHandles {
       listen: (listener) => {
         events = listener;
         return () => {
-          events = undefined;
+          if (events === listener) events = undefined;
         };
       },
       element: () => Input.new(state),

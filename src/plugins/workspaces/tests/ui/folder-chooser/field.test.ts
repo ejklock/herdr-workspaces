@@ -11,12 +11,57 @@
 // | the keyboard again  | mounted                | 600 ms after opening                             | the field is given the keyboard once more             |
 // | the dialog's frame  | mounted                | the dialog is drawn                              | it tracks the one focus handle the view made          |
 // | after the view stops| mounted                | the host closes the view, then every event fires | nothing reaches `update`                              |
+// | its own stop        | port                   | a listener is stopped, then the field fires      | the listener hears nothing after                      |
+// | an older stop       | port                   | an older stop is called after a newer `listen`   | the newer listener still hears the field              |
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { callArgs } from "../switcher/tree.ts";
+import { inputStateOf, elementTree } from "@herdr-ade/view-program/testing";
 import { listed, mountChooserOnKit } from "./rig.ts";
 
+const { makeFieldHandles } = await import("#ui/field/view/handles.ts");
+
 const CX = { notify: () => {} };
+
+/** A field made on the kit's text state, with the text state a test fires its events from. */
+function madeField() {
+  const handles = makeFieldHandles({ focus_handle: () => ({}) } as never, "");
+  const state = inputStateOf(elementTree(handles.field.element()));
+  if (state === undefined) throw new Error("the field draws no text state");
+  return { field: handles.field, state };
+}
+
+/** A listener that keeps the texts it heard. */
+function hearing(heard: string[]) {
+  return { changed: (text: string) => heard.push(text), submitted: () => {}, focused: () => {} };
+}
+
+describe("the stop of the field port", () => {
+  it("ends the events of the listener it belongs to", () => {
+    const { field, state } = madeField();
+    const heard: string[] = [];
+    const stop = field.listen(hearing(heard));
+    state.set_value("one");
+    state.emit("change", CX);
+    stop();
+    state.set_value("two");
+    state.emit("change", CX);
+    assert.deepEqual(heard, ["one"]);
+  });
+
+  it("leaves a newer listener working when an older stop is called after it started", () => {
+    const { field, state } = madeField();
+    const older: string[] = [];
+    const newer: string[] = [];
+    const stopOlder = field.listen(hearing(older));
+    field.listen(hearing(newer));
+    stopOlder();
+    state.set_value("typed");
+    state.emit("change", CX);
+    assert.deepEqual(newer, ["typed"]);
+    assert.deepEqual(older, []);
+  });
+});
 
 describe("the path field on the kit's text state", () => {
   it("starts holding `~`, all of it selected, and takes the keyboard once", () => {

@@ -11,7 +11,7 @@
 // | new space               | mounted                | a core's workspace, one with no core              | settles the store; space.new or the workspace dialog; closes  |
 // | new space from folder   | mounted                | a stored request                                  | the request counts up; the menu closes                        |
 // | unplace                 | mounted                | a placed terminal; gone; the hc answers an error  | hc label asked; toast on failure; closes after it settles     |
-// | commands and overlays   | mounted                | each item that runs a command or opens an overlay | the menu closes first; then the command or overlay            |
+// | commands and overlays   | mounted                | each item that runs a command or opens an overlay | one command closes the menu, then runs the command or opens the overlay |
 // | keyboard                | mounted                | down, up, wrap, enter, escape                     | the selection moves and wraps; enter chooses; escape closes   |
 // | store follow            | mounted                | the follower sends a store; the view closes       | the rows redraw; the follower stops                           |
 // | shortcuts               | mounted                | global bindings                                   | the hint of a command, with and without an argument           |
@@ -139,6 +139,9 @@ function press(host: ReturnType<typeof mountMenu>["host"], key: string) {
 
 const closeOv1 = { type: "closeOverlay", id: "ov1" };
 
+/** The one command that closes the menu's overlay and then does `action`, in one step of the host. */
+const closeThen = (action: object) => ({ type: "closeThen", id: "ov1", action });
+
 /** The command that opens the list of groups to move the space to. */
 const groupMovePopup = (id: string) => ({
   type: "openOverlay",
@@ -232,8 +235,8 @@ describe("the items of a space's menu", () => {
       host.settle();
       return seen;
     };
-    assert.deepEqual(asked({ id: "wt", groupSpace: "main" }), [closeOv1, groupMovePopup("main")]);
-    assert.deepEqual(asked({ id: "s1" }), [closeOv1, groupMovePopup("s1")]);
+    assert.deepEqual(asked({ id: "wt", groupSpace: "main" }), [closeThen(groupMovePopup("main"))]);
+    assert.deepEqual(asked({ id: "s1" }), [closeThen(groupMovePopup("s1"))]);
   });
 });
 
@@ -302,11 +305,10 @@ describe("the checkout of a space", () => {
       click(rowOf(host, label));
       host.settle();
       assert.deepEqual(seen.splice(0), [
-        closeOv1,
-        {
+        closeThen({
           type: "openOverlay",
           spec: { mod: "worktree", kind: "dialog", width, height, props: { space: "s1", action } },
-        },
+        }),
       ]);
     }
   });
@@ -437,8 +439,7 @@ describe("moving a space", () => {
     click(rowOf(named.host, "New group…"));
     named.host.settle();
     assert.deepEqual(named.seen, [
-      closeOv1,
-      {
+      closeThen({
         type: "openOverlay",
         spec: {
           mod: "workspaces",
@@ -447,7 +448,7 @@ describe("moving a space", () => {
           height: 190,
           props: { role: "group-dialog", space: "s1" },
         },
-      },
+      }),
     ]);
     const renamed = mountMenu({ tab: "group", target: { id: "g1" } }, (state) => {
       state.storeCache = store;
@@ -455,8 +456,7 @@ describe("moving a space", () => {
     click(rowOf(renamed.host, "Rename"));
     renamed.host.settle();
     assert.deepEqual(renamed.seen, [
-      closeOv1,
-      {
+      closeThen({
         type: "openOverlay",
         spec: {
           mod: "workspaces",
@@ -465,7 +465,7 @@ describe("moving a space", () => {
           height: 190,
           props: { role: "group-dialog", group: "g1", name: "Alpha" },
         },
-      },
+      }),
     ]);
   });
 
@@ -501,21 +501,20 @@ describe("a new space", () => {
     const { host, seen } = newSpaceFrom("base", core);
     assert.deepEqual(seen, [{ type: "settleStore", store: core }]);
     await host.idle();
-    assert.deepEqual(seen.slice(1), [closeOv1, { type: "run", name: "space.new", args: { machine: "base-digital" } }]);
+    assert.deepEqual(seen.slice(1), [closeThen({ type: "run", name: "space.new", args: { machine: "base-digital" } })]);
   });
 
   it("makes the space on the active workspace's core, or on none under Default", async () => {
     const { host, seen } = newSpaceFrom(undefined, core);
     await host.idle();
-    assert.deepEqual(seen.slice(1), [closeOv1, { type: "run", name: "space.new", args: {} }]);
+    assert.deepEqual(seen.slice(1), [closeThen({ type: "run", name: "space.new", args: {} })]);
   });
 
   it("opens the workspace's dialog when the active workspace names no core", async () => {
     const { host, seen } = newSpaceFrom("free", storeOf([workspace("free", "Free")]));
     await host.idle();
     assert.deepEqual(seen.slice(1), [
-      closeOv1,
-      {
+      closeThen({
         type: "openOverlay",
         spec: {
           mod: "workspaces",
@@ -524,7 +523,7 @@ describe("a new space", () => {
           height: 500,
           props: { role: "dialog", id: "free", name: "Free", icon: "layers", color: "accent" },
         },
-      },
+      }),
     ]);
   });
 
@@ -540,8 +539,7 @@ describe("a new space", () => {
     mounted.host.settle();
     await mounted.host.idle();
     assert.deepEqual(mounted.seen.slice(1), [
-      closeOv1,
-      { type: "run", name: "space.new", args: { machine: "base-digital" } },
+      closeThen({ type: "run", name: "space.new", args: { machine: "base-digital" } }),
     ]);
   });
 
@@ -615,16 +613,14 @@ describe("removing a terminal from its space", () => {
 });
 
 describe("the items that run a command", () => {
-  it("closes the menu first, then runs the command with its arguments", () => {
+  it("closes the menu and runs the command with its arguments in one command", () => {
     const { host, seen } = mountMenu(spaceMenu);
     click(rowOf(host, "Rename"));
     click(rowOf(host, "Close"));
     host.settle();
     assert.deepEqual(seen, [
-      closeOv1,
-      { type: "run", name: "space.rename", args: { id: "s1" } },
-      closeOv1,
-      { type: "run", name: "space.close", args: { id: "s1" } },
+      closeThen({ type: "run", name: "space.rename", args: { id: "s1" } }),
+      closeThen({ type: "run", name: "space.close", args: { id: "s1" } }),
     ]);
   });
 
@@ -633,8 +629,7 @@ describe("the items that run a command", () => {
     click(rowOf(host, "Move to workspace…"));
     host.settle();
     assert.deepEqual(seen, [
-      closeOv1,
-      {
+      closeThen({
         type: "openOverlay",
         spec: {
           mod: "workspaces",
@@ -643,7 +638,7 @@ describe("the items that run a command", () => {
           height: 300,
           props: { role: "menu", tab: "workspace-move", target: { id: "s1" } },
         },
-      },
+      }),
     ]);
   });
 
@@ -651,11 +646,11 @@ describe("the items that run a command", () => {
     const global = mountMenu({});
     click(rowOf(global.host, "Theme: moss"));
     global.host.settle();
-    assert.deepEqual(global.seen, [closeOv1, { type: "run", name: "app.theme", args: { name: "moss" } }]);
+    assert.deepEqual(global.seen, [closeThen({ type: "run", name: "app.theme", args: { name: "moss" } })]);
     const tab = mountMenu({ tab: "tab", target: { id: "t1", space: "s1" } });
     click(rowOf(tab.host, "New tab"));
     tab.host.settle();
-    assert.deepEqual(tab.seen, [closeOv1, { type: "run", name: "tab.new", args: { space: "s1" } }]);
+    assert.deepEqual(tab.seen, [closeThen({ type: "run", name: "tab.new", args: { space: "s1" } })]);
   });
 });
 
@@ -680,9 +675,10 @@ describe("the keyboard", () => {
     const { host, seen } = mountMenu(spaceMenu);
     press(host, "down");
     press(host, "enter");
-    assert.deepEqual(seen.slice(0, 1), [closeOv1]);
-    assert.equal(seen.length, 2);
-    assert.equal((seen[1] as { spec: { props: { tab: string } } }).spec.props.tab, "workspace-move");
+    assert.equal(seen.length, 1);
+    const [chosen] = seen as { type: string; action: { spec: { props: { tab: string } } } }[];
+    assert.equal(chosen?.type, "closeThen");
+    assert.equal(chosen?.action.spec.props.tab, "workspace-move");
   });
 
   it("closes the menu on Escape and ignores any other key", () => {
@@ -699,7 +695,7 @@ describe("the keyboard", () => {
     press(host, "down");
     click(byId(host.drawn!, "mi-0"));
     host.settle();
-    assert.deepEqual(seen, [closeOv1, { type: "run", name: "space.rename", args: { id: "s1" } }]);
+    assert.deepEqual(seen, [closeThen({ type: "run", name: "space.rename", args: { id: "s1" } })]);
   });
 });
 

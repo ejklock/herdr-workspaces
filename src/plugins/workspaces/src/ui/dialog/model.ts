@@ -4,12 +4,13 @@ import { DEFAULT_ICON, WORKSPACE_ICONS } from "#kernel/store.ts";
 import type { SetSharedCommand } from "#ui/switcher/host-commands.ts";
 import {
   startingEntry,
+  type ChangeStoreCommand,
   type NameEntry,
   type NameEntryCommand,
   type NameEntryMsg,
   type NameSubmittedMsg,
-} from "./name-entry.ts";
-import type { ChangeStoreCommand, StoreWrittenMsg } from "./store-change.ts";
+  type StoreWrittenMsg,
+} from "#ui/name-dialog/index.ts";
 
 /** A core the dialog offers: an attached machine, and its connection state. */
 export type CoreChoice = { readonly name: string; readonly state: string };
