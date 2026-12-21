@@ -26,6 +26,10 @@ export type World = {
   shared: Map<string, unknown>;
   /** The text files the mod wrote through `writeTextFile`, by path. */
   files: Map<string, string>;
+  /** What `writeTextFile` throws instead of writing, when a test sets it. */
+  writeError: Error | undefined;
+  /** How many times the mod called `writeTextFile`, whether it wrote or threw. */
+  writeAttempts: number;
   /** Each `setShared` call, in order. */
   sharedWrites: { key: string; value: unknown }[];
   exec: StubExec;
@@ -55,6 +59,8 @@ export const world: World = {
   theme: DEFAULT_THEME,
   shared: new Map(),
   files: new Map(),
+  writeError: undefined,
+  writeAttempts: 0,
   sharedWrites: [],
   exec: refuse,
   connect: refuse,
@@ -75,6 +81,8 @@ export function resetWorld(appHome: string): void {
   world.theme = DEFAULT_THEME;
   world.shared = new Map();
   world.files = new Map();
+  world.writeError = undefined;
+  world.writeAttempts = 0;
   world.sharedWrites = [];
   world.exec = refuse;
   world.connect = refuse;
@@ -109,6 +117,8 @@ export const shared = (key: string): unknown => world.shared.get(key);
 export const readTextFile = async (path: string): Promise<string | null> => world.files.get(path) ?? null;
 
 export const writeTextFile = async (path: string, text: string, expected: string | null): Promise<null> => {
+  world.writeAttempts += 1;
+  if (world.writeError !== undefined) throw world.writeError;
   if ((world.files.get(path) ?? null) !== expected) throw new Error("the file changed since it was read");
   world.files.set(path, text);
   return null;

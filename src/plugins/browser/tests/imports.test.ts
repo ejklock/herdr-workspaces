@@ -8,7 +8,9 @@ import { join, posix, relative, sep } from "node:path";
 // shared kernel, a role file importing only the host's modules and the packages its `package.json` declares, a mod entry
 // importing only through the `#` imports map, and a file in a folder this test does not know. The cruiser reports the rest:
 // the layers of the programs under `ui/`, adapters wired only by entries, entries imported by nothing, and the kit and
-// Herdr kept out of the kernel's and the programs' logic, so this test leaves `ui/` and `adapters/` to it.
+// Herdr kept out of the kernel's and the programs' logic, so this test leaves `ui/` and `adapters/` to it. The kernel and
+// entry allowlists here refuse the kit and Herdr in the kernel too, and a relative import across folders, which the
+// cruiser refuses as well; both stay here as a second check.
 
 type Source = { path: string; text: string };
 
