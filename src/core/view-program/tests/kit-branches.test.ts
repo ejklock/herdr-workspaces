@@ -62,6 +62,45 @@ describe("a conditional branch on the recording stand-in", () => {
   });
 });
 
+describe("a map on the recording stand-in", () => {
+  it("passes the element to the transform, so what the transform adds is recorded on it", () => {
+    const element = kit.div().map((el) => el.child("x"));
+    assert.deepEqual(elementTree(element), { tag: "div", calls: [], children: ["x"] });
+  });
+
+  it("returns what the transform returns, even when that is another element", () => {
+    const other = kit.svg("other.svg").size(3);
+    const drawn = kit
+      .div()
+      .id("first")
+      .map(() => other);
+    assert.equal(drawn, other);
+    assert.deepEqual(elementTree(drawn), {
+      tag: "svg",
+      args: ["other.svg"],
+      calls: [{ name: "size", args: [3] }],
+      children: [],
+    });
+  });
+
+  it("applies inside a conditional whose condition holds, and is not recorded as a call", () => {
+    const drawn = kit.div().when(true, (el) => el.map((same) => same.child("mapped")));
+    assert.deepEqual(elementTree(drawn), { tag: "div", calls: [], children: ["mapped"] });
+  });
+
+  it("does not run the transform inside a conditional whose condition is false", () => {
+    let ran = false;
+    const drawn = kit.div().when(false, (el) =>
+      el.map((same) => {
+        ran = true;
+        return same;
+      }),
+    );
+    assert.equal(ran, false);
+    assert.deepEqual(elementTree(drawn), { tag: "div", calls: [], children: [] });
+  });
+});
+
 describe("a style callback on the recording stand-in", () => {
   it("records the styles a hover callback sets as the calls of one element in the hover call", () => {
     const node = nodeOf(kit.div().hover((el) => el.bg("#222").text_color("#fff")));

@@ -56,7 +56,8 @@ function addChildren(node: MutableNode, given: unknown): void {
 }
 
 /**
- * Makes an element that records every method called on it. Each call returns the same element, as the kit's chains do.
+ * Makes an element that records every method called on it. Each call returns the same element, as the kit's chains do,
+ * except `map(transform)`, which records nothing and returns what `transform` returns when given the element.
  * `child` and `children` build the tree; `when(condition, branch)` runs `branch` on the element when the condition is
  * truthy and records nothing otherwise; a style call such as `hover(declare)` runs `declare` on a fresh element and
  * records `{ name, args: [that element's node] }`; every other call is kept with its arguments.
@@ -74,16 +75,24 @@ export function recordedElement(tag: string, args: readonly unknown[] = []): unk
       get(_target, name) {
         if (name === NODE) return node;
         if (typeof name !== "string") return undefined;
-        return (...given: unknown[]) => {
-          if (CHILD_CALLS.has(name)) addChildren(node, given.length === 1 ? given[0] : given);
-          else if (name === "when") runBranch(element, given);
-          else if (STYLE_CALLS.has(name)) node.calls.push({ name, args: [recordStyle(name, given)] });
-          else node.calls.push({ name, args: given });
-          return element;
-        };
+        return (...given: unknown[]) => (name === "map" ? runMap(element, given) : record(element, node, name, given));
       },
     },
   );
+  return element;
+}
+
+/** Runs the transform of a `map` on the element it was called on and gives what it returns. */
+function runMap(element: unknown, given: readonly unknown[]): unknown {
+  return (given[0] as (el: unknown) => unknown)(element);
+}
+
+/** Applies one call that is not a `map` to the element's node and gives the element back, so the chain goes on. */
+function record(element: unknown, node: MutableNode, name: string, given: unknown[]): unknown {
+  if (CHILD_CALLS.has(name)) addChildren(node, given.length === 1 ? given[0] : given);
+  else if (name === "when") runBranch(element, given);
+  else if (STYLE_CALLS.has(name)) node.calls.push({ name, args: [recordStyle(name, given)] });
+  else node.calls.push({ name, args: given });
   return element;
 }
 

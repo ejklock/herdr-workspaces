@@ -120,6 +120,17 @@ function spawnKeeper(): { readonly body: SourceBody; readonly spawn: SourceHost[
 
 const NEVER = () => new Promise<void>(() => {});
 
+/** Makes a task cancel itself on the host and then throw, as a host whose cancel fails halfway would. */
+function failCancel(task: ReturnType<SourceHost["spawn"]>, message: string): void {
+  const cancel = task.cancel;
+  Object.defineProperty(task, "cancel", {
+    value: () => {
+      cancel();
+      throw new Error(message);
+    },
+  });
+}
+
 describe("a source that spawns host tasks", () => {
   it("delivers what a task sends after the messages the source held during start, in order", async () => {
     const gate = deferred();
@@ -196,6 +207,68 @@ describe("a source that spawns host tasks", () => {
     });
     rig.dispatch({ type: "watching", on: true });
     assert.throws(() => rig.host.settle(), { message: "start failed" });
+    assert.equal(rig.host.activeTasks, 0);
+  });
+
+  it("cancels its tasks even when its own stop throws, and the error the caller gets is the stop's", () => {
+    const rig = mountWithSource((_send, { spawn }) => {
+      spawn(NEVER);
+      spawn(NEVER);
+      return () => {
+        throw new Error("stop failed");
+      };
+    });
+    watch(rig);
+    assert.equal(rig.host.activeTasks, 2);
+    assert.throws(() => stopWatching(rig), { message: "stop failed" });
+    assert.equal(rig.host.activeTasks, 0);
+  });
+
+  it("gives the error of its stop, not of a cancel, when both throw", () => {
+    const rig = mountWithSource((_send, { spawn }) => {
+      failCancel(spawn(NEVER), "cancel failed");
+      return () => {
+        throw new Error("stop failed");
+      };
+    });
+    watch(rig);
+    assert.throws(() => stopWatching(rig), { message: "stop failed" });
+    assert.equal(rig.host.activeTasks, 0);
+  });
+
+  it("cancels every other task when one cancel throws, rethrows the first error and still runs its stop", () => {
+    let stopped = false;
+    const rig = mountWithSource((_send, { spawn }) => {
+      failCancel(spawn(NEVER), "first cancel failed");
+      failCancel(spawn(NEVER), "second cancel failed");
+      spawn(NEVER);
+      return () => {
+        stopped = true;
+      };
+    });
+    watch(rig);
+    assert.equal(rig.host.activeTasks, 3);
+    assert.throws(() => stopWatching(rig), { message: "first cancel failed" });
+    assert.equal(rig.host.activeTasks, 0);
+    assert.equal(stopped, true);
+  });
+
+  it("gives a key wanted again after a stop its own task set, while the old handle starts nothing", () => {
+    const handles: SourceHost["spawn"][] = [];
+    const rig = mountWithSource((_send, { spawn }) => {
+      handles.push(spawn);
+      spawn(NEVER);
+    });
+    watch(rig);
+    stopWatching(rig);
+    assert.equal(rig.host.activeTasks, 0);
+    watch(rig);
+    assert.equal(handles.length, 2);
+    assert.equal(rig.host.activeTasks, 1);
+    const stale = handles[0]?.(NEVER);
+    assert.equal(stale?.is_done(), true);
+    assert.equal(rig.host.activeTasks, 1);
+    rig.host.close();
     assert.equal(rig.host.activeTasks, 0);
   });
 

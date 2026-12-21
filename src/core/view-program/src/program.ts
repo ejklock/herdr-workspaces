@@ -52,6 +52,10 @@ export type SourceHost = {
  * A long-lived source of messages with a key (a folder watch, a stream). `start` is called when the key appears and returns
  * the function that stops the source, called when the key leaves the wanted set or the loop closes. The `send` it receives
  * ignores a message once the source has stopped; the tasks it spawns with `host.spawn` are cancelled at that stop.
+ *
+ * A source whose `start` threw has no stop function and is not kept, but the tasks it spawned before throwing are cancelled
+ * at once, and its `send` stays live: a message it sends later, from a callback it registered before throwing, still
+ * reaches the program until the view closes.
  */
 export type SourceSub<Msg> = {
   readonly key: string;
