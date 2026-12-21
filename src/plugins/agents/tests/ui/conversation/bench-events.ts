@@ -18,11 +18,12 @@ export const keyboard: { holder: KeyboardHolder | undefined; focusIsLate: boolea
   focusIsLate: false,
 };
 
-/** A focus event held back, and the draws that have ended since it was given. */
-const heldBack: { age: number; readonly deliver: () => void }[] = [];
+/** A focus event held back for the element that took the keyboard, and the draws that have ended since it was given. */
+const heldBack: { age: number; readonly holder: KeyboardHolder; readonly deliver: () => void }[] = [];
 
 /**
- * Gives the keyboard to `next`, which the holder before it hears as a blur and `next` as a focus.
+ * Gives the keyboard to `next`, which the holder before it hears as a blur and `next` as a focus. A focus event still held
+ * back for the holder before it is dropped: it lost the keyboard before the event arrived, so the event never reaches it.
  *
  * @param {KeyboardHolder} next - What takes the keyboard.
  */
@@ -30,8 +31,9 @@ export function takeKeyboard(next: KeyboardHolder): void {
   const before = keyboard.holder;
   keyboard.holder = next;
   if (before === next) return;
+  for (let at = heldBack.length - 1; at >= 0; at -= 1) if (heldBack[at]?.holder === before) heldBack.splice(at, 1);
   before?.lost?.();
-  if (keyboard.focusIsLate) heldBack.push({ age: 0, deliver: () => next.gained?.() });
+  if (keyboard.focusIsLate) heldBack.push({ age: 0, holder: next, deliver: () => next.gained?.() });
   else next.gained?.();
 }
 

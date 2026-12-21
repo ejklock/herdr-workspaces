@@ -1,0 +1,85 @@
+// The composer's field handle on the bench's recording field: which of the field's events reach whoever listens. The kit
+// cannot remove a handler, so a field that was replaced can still be told it gained or lost the keyboard; the handle must
+// pass on only the events of the field in use.
+import { afterEach, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import type { FieldEvents } from "#ui/composer/field.ts";
+import { fields, resetBench } from "../conversation/bench-mounted.ts";
+
+// The handle loads the kit's field once the bench registered its stand-in, which a static import would not wait for.
+const { makeComposerField } = await import("#ui/composer/view/handles.ts");
+
+afterEach(resetBench);
+
+/** A listener that keeps the focus events it was told, in order. */
+function listener(): { events: FieldEvents; heard: string[] } {
+  const heard: string[] = [];
+  return {
+    heard,
+    events: {
+      changed: () => undefined,
+      submitted: () => undefined,
+      focused: (focused) => void heard.push(`focused ${focused}`),
+      pastedOther: () => undefined,
+    },
+  };
+}
+
+/** What the kit's field tells its handlers when Herdr gives or takes the keyboard. */
+function tell(field: (typeof fields)[number], event: "focus" | "blur"): void {
+  const handler = field.handlers.get(event);
+  assert.ok(handler !== undefined, `the field listens to no ${event}`);
+  handler({}, undefined);
+}
+
+describe("the field handle's focus events", () => {
+  it("passes on the focus and the blur of the field in use", () => {
+    const handle = makeComposerField("Ask", 4);
+    const { events, heard } = listener();
+    handle.listen(events);
+    const inUse = fields.at(-1);
+    assert.ok(inUse !== undefined, "the handle made no field");
+    tell(inUse, "focus");
+    tell(inUse, "blur");
+    assert.deepEqual(heard, ["focused true", "focused false"]);
+  });
+
+  it("passes on nothing of a field that was replaced, whenever it hears of the keyboard", () => {
+    const handle = makeComposerField("Ask", 4);
+    const { events, heard } = listener();
+    handle.listen(events);
+    const replaced = fields.at(-1);
+    assert.ok(replaced !== undefined, "the handle made no field");
+    handle.remake("Message", false);
+    tell(replaced, "focus");
+    tell(replaced, "blur");
+    assert.deepEqual(heard, []);
+  });
+
+  it("passes on the events of the field that took the place of the one replaced, and only of that one", () => {
+    const handle = makeComposerField("Ask", 4);
+    const { events, heard } = listener();
+    handle.listen(events);
+    const replaced = fields.at(-1);
+    assert.ok(replaced !== undefined, "the handle made no field");
+    handle.remake("Message", false);
+    const inUse = fields.at(-1);
+    assert.notEqual(inUse, replaced);
+    assert.ok(inUse !== undefined, "the handle made no field again");
+    tell(replaced, "focus");
+    tell(inUse, "focus");
+    tell(replaced, "blur");
+    tell(inUse, "blur");
+    assert.deepEqual(heard, ["focused true", "focused false"]);
+  });
+
+  it("tells nothing of the replaced field's blur when the keyboard passes to the field made in its place", () => {
+    const handle = makeComposerField("Ask", 4);
+    const { events, heard } = listener();
+    handle.listen(events);
+    handle.focus();
+    assert.deepEqual(heard, ["focused true"]);
+    handle.remake("Message", true);
+    assert.deepEqual(heard, ["focused true", "focused true"], "the replaced field's blur reached the program");
+  });
+});
