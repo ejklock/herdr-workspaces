@@ -125,6 +125,10 @@ const reply = (model: string, input: number, cacheRead = 0, cacheWrite = 0, extr
     },
   });
 
+/** The line Claude Code writes when the conversation is compacted. */
+const boundary = (extra: object = {}): string =>
+  JSON.stringify({ type: "system", subtype: "compact_boundary", ...extra });
+
 let offset = 0;
 /** A transcript line holding `text`, or one of `size` bytes whatever its text. */
 const line = (text: string, size = text.length + 1): FollowLine => {
@@ -389,6 +393,85 @@ describe("a watch reads the model and the context from the transcript", () => {
     await rig.start();
     assert.equal(rig.follower.earliers, 8);
     assert.equal(rig.last?.model, null);
+    rig.watch?.close();
+  });
+
+  it("gives no context for a window that ends in a compaction, and does not page back", async () => {
+    const rig = new Rig();
+    rig.follower = new FakeFollower([lines(line(reply("claude-opus-4-1", 100, 1000, 50)), line(boundary()))]);
+    await rig.start();
+    assert.equal(rig.follower.earliers, 0);
+    assert.equal(rig.last?.model, null);
+    assert.equal(rig.last?.context, null);
+    assert.deepEqual(rig.last?.tokens, tallyOf(1));
+    rig.watch?.close();
+  });
+
+  it("gives the context of a reply written after the compaction in the window", async () => {
+    const rig = new Rig();
+    rig.follower = new FakeFollower([lines(line(boundary()), line(reply("claude-opus-4-1", 20, 30, 0)))]);
+    await rig.start();
+    assert.deepEqual(rig.last?.context, { used: 50, size: 200_000 });
+    rig.watch?.close();
+  });
+
+  it("stops paging at a page whose newest conversation line is a compaction, leaving the context null", async () => {
+    const rig = new Rig();
+    rig.follower = new FakeFollower(
+      [lines(filler(100 * KIB))],
+      [
+        { kind: "lines", lines: [filler(100 * KIB)] },
+        { kind: "lines", lines: [line(reply("claude-opus-4-1", 800)), line(boundary()), filler(10)] },
+        { kind: "lines", lines: [line(reply("claude-opus-4-1", 900))] },
+      ],
+    );
+    await rig.start();
+    assert.equal(rig.follower.earliers, 2);
+    assert.equal(rig.last?.model, null);
+    assert.equal(rig.last?.context, null);
+    rig.watch?.close();
+  });
+
+  it("still pages back when the window holds a boundary of a sub-agent only", async () => {
+    const rig = new Rig();
+    rig.follower = new FakeFollower(
+      [lines(line(boundary({ isSidechain: true })))],
+      [{ kind: "lines", lines: [line(reply("claude-sonnet-5-5", 300))] }],
+    );
+    await rig.start();
+    assert.equal(rig.follower.earliers, 1);
+    assert.deepEqual(rig.last?.context, { used: 300, size: 1_000_000 });
+    rig.watch?.close();
+  });
+
+  it("empties the context when the agent compacts, keeping the model, and takes the next reply's", async () => {
+    const rig = await new Rig().start();
+    assert.deepEqual(rig.last?.context, { used: 1150, size: 200_000 });
+    rig.follower.say(more(line(boundary())));
+    await settle();
+    assert.equal(rig.last?.model, "claude-opus-4-1");
+    assert.equal(rig.last?.context, null);
+    rig.follower.say(more(line(reply("claude-opus-4-1", 40, 60, 0))));
+    await settle();
+    assert.deepEqual(rig.last?.context, { used: 100, size: 200_000 });
+    rig.watch?.close();
+  });
+
+  it("keeps the context of a reply that comes after the compaction in the same new lines", async () => {
+    const rig = await new Rig().start();
+    rig.follower.say(more(line(boundary()), line(reply("claude-opus-4-1", 15))));
+    await settle();
+    assert.deepEqual(rig.last?.context, { used: 15, size: 200_000 });
+    rig.watch?.close();
+  });
+
+  it("empties the context for a window after a reset that ends in a compaction", async () => {
+    const rig = await new Rig().start();
+    rig.follower.say(reset(line(reply("claude-haiku-4-5", 55)), line(boundary())));
+    await settle();
+    assert.equal(rig.last?.model, null);
+    assert.equal(rig.last?.context, null);
+    assert.equal(rig.follower.earliers, 0);
     rig.watch?.close();
   });
 

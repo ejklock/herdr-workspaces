@@ -1,6 +1,6 @@
 export { readClaudeCodeCommands, type CommandsTarget } from "./commands.ts";
-export { latestContextOf, type ContextReading } from "./context.ts";
-export { contextWindowOf } from "./models.ts";
+export { latestContextOf, type ContextReading, type LatestContext } from "./context.ts";
+export { contextWindowOf, type ContextWindow } from "./models.ts";
 export { readClaudeCodePrompt } from "./prompt.ts";
 export { isClaudeCode, type Foreground } from "./recognize.ts";
 export { claudeCodeRequestKeys, readClaudeCodeRequest } from "./request.ts";

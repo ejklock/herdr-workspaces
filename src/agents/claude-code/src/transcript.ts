@@ -28,6 +28,7 @@ import {
   type Turn,
   type TurnItem,
 } from "@herdr-ade/agent-port";
+import { isMainChain } from "./main-chain.ts";
 import { recordOf, toolViewOf, type CallRecord } from "./tool-views.ts";
 
 /** What the adapter can be given in place of its defaults. */
@@ -324,13 +325,6 @@ const retractedBy = (line: Fields): string[] =>
 type Added = { items: readonly TurnItem[]; results: readonly ResultOf[]; notified: readonly Notified[] };
 const NOTHING: Added = { items: [], results: [], notified: [] };
 
-/**
- * Whether a line belongs to the conversation shown, and not to a teammate's or, in a session's transcript, to a
- * sub-agent's. In a sub-agent's own transcript, `subAgent`, its lines are the conversation.
- */
-const isMain = (line: Fields, subAgent: boolean): boolean =>
-  (subAgent || line.isSidechain !== true) && !isName(line.teamName);
-
 const messageOf = (line: Fields): Fields => (isFields(line.message) ? line.message : {});
 
 const CHAIN_TYPES: readonly unknown[] = ["user", "assistant", "system", "attachment"];
@@ -365,7 +359,7 @@ function addedBy(line: Fields, uuid: string): Added {
 function readNode(line: Fields, start: number, subAgent: boolean): Node | undefined {
   const { uuid } = line;
   if (!isName(uuid)) return undefined;
-  const main = isMain(line, subAgent);
+  const main = isMainChain(line, subAgent);
   const role = main && (line.type === "assistant" || line.type === "user") ? line.type : "other";
   const message = messageOf(line);
   return {

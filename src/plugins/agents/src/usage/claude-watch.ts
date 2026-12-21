@@ -10,7 +10,7 @@ import {
   type TokenTally,
   type UsageSnapshot,
 } from "@herdr-ade/agent-port";
-import { contextWindowOf, latestContextOf, type ContextReading } from "@herdr-ade/agent-claude-code";
+import { contextWindowOf, latestContextOf, type LatestContext } from "@herdr-ade/agent-claude-code";
 import { describeTerminal, type BindableTerminal, type Binding, type HcRun } from "#bind/bind.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "#follow/follow.ts";
 import type { UsageWatch } from "#reader/read.ts";
@@ -210,17 +210,24 @@ export class ClaudeWatch implements UsageWatch {
     this.emit();
   }
 
-  /** Takes lines before those read: they end the search when they hold a reply, the limit is reached or none came. */
-  private takePage(lines: readonly FollowLine[], reading: ContextReading | undefined): void {
+  /** Takes lines before those read: they end the search when they hold a reply or a compaction, the limit is reached or none came. */
+  private takePage(lines: readonly FollowLine[], reading: LatestContext): void {
     this.looked += bytesOf(lines);
     this.learn(reading);
     if (reading !== undefined || lines.length === 0 || this.looked >= LOOK_BACK_LIMIT_BYTES) this.paging = false;
     this.emit();
   }
 
-  /** Keeps the model and the context of a reply; the window of a model the table does not list is unknown. */
-  private learn(reading: ContextReading | undefined): void {
+  /**
+   * Keeps the model and the context of a reply; the window of a model the table does not list is unknown. A
+   * compaction empties the context and leaves the model as it was.
+   */
+  private learn(reading: LatestContext): void {
     if (reading === undefined) return;
+    if (reading === "compacted") {
+      this.known = { ...this.known, context: null };
+      return;
+    }
     const size = contextWindowOf(reading.model, reading.used);
     this.known = {
       ...this.known,

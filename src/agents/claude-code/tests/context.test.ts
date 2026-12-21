@@ -95,7 +95,7 @@ describe("the context of the latest main-chain reply", () => {
     const lines = [
       replyWith("claude-opus-4-8", usageOf(1, 1, 1)),
       JSON.stringify({ type: "user", message: { model: "claude-sonnet-5", usage: usageOf(9, 9, 9) } }),
-      JSON.stringify({ type: "system", subtype: "compact_boundary" }),
+      JSON.stringify({ type: "system", subtype: "turn_duration" }),
     ];
     assert.deepEqual(latestContextOf(lines), { model: "claude-opus-4-8", used: 3 });
   });
@@ -116,5 +116,61 @@ describe("the context of the latest main-chain reply", () => {
       "{",
     ];
     assert.equal(latestContextOf(lines), undefined);
+  });
+});
+
+const boundary = (fields: Record<string, unknown> = {}): string =>
+  JSON.stringify({ type: "system", subtype: "compact_boundary", isSidechain: false, ...fields });
+
+describe("the context after a compaction", () => {
+  it("is compacted when the boundary comes after the last reply", () => {
+    const lines = [replyWith("claude-opus-4-8", usageOf(1, 1, 1)), boundary()];
+    assert.equal(latestContextOf(lines), "compacted");
+  });
+
+  it("is compacted when the lines after the boundary hold no reply", () => {
+    const lines = [
+      replyWith("claude-opus-4-8", usageOf(1, 1, 1)),
+      boundary(),
+      JSON.stringify({ type: "user", message: { content: "go on" } }),
+    ];
+    assert.equal(latestContextOf(lines), "compacted");
+  });
+
+  it("is the reply that comes after the boundary", () => {
+    const lines = [
+      replyWith("claude-opus-4-8", usageOf(1, 1, 1)),
+      boundary(),
+      replyWith("claude-sonnet-5", usageOf(4, 5, 6)),
+    ];
+    assert.deepEqual(latestContextOf(lines), { model: "claude-sonnet-5", used: 15 });
+  });
+
+  it("is compacted when there is a boundary and no reply anywhere", () => {
+    assert.equal(latestContextOf([boundary()]), "compacted");
+  });
+
+  it("is none when there is neither a boundary nor a reply", () => {
+    assert.equal(latestContextOf([JSON.stringify({ type: "system", subtype: "turn_duration" })]), undefined);
+  });
+
+  it("ignores a sub-agent's boundary after the last reply", () => {
+    const lines = [replyWith("claude-opus-4-8", usageOf(1, 1, 1)), boundary({ isSidechain: true })];
+    assert.deepEqual(latestContextOf(lines), { model: "claude-opus-4-8", used: 3 });
+  });
+
+  it("ignores a teammate's boundary after the last reply", () => {
+    const lines = [replyWith("claude-opus-4-8", usageOf(1, 1, 1)), boundary({ teamName: "reviewers" })];
+    assert.deepEqual(latestContextOf(lines), { model: "claude-opus-4-8", used: 3 });
+  });
+
+  it("skips a boundary line that is not JSON", () => {
+    const lines = [replyWith("claude-opus-4-8", usageOf(1, 1, 1)), '{"type":"system","subtype":"compact_boundary"'];
+    assert.deepEqual(latestContextOf(lines), { model: "claude-opus-4-8", used: 3 });
+  });
+
+  it("is the reply when a boundary older than it precedes it, however many lines apart", () => {
+    const lines = [boundary(), replyWith("claude-opus-4-8", usageOf(2, 2, 2)), JSON.stringify({ type: "user" })];
+    assert.deepEqual(latestContextOf(lines), { model: "claude-opus-4-8", used: 6 });
   });
 });

@@ -48,6 +48,8 @@ const entryOf = (table: Readonly<Record<string, ContextWindow>>, id: string): Co
  * @param {string} model - The model id a reply names: an id of the table, optionally followed by `-YYYYMMDD`.
  * @param {number} used - The tokens the context holds now, which decide between a standard and an extended window.
  * @param {Readonly<Record<string, ContextWindow>>} table - The windows by id; the bundled table unless another is given.
+ *   A caller that knows a model's extended window passes a table giving that model an `extended` size, and `used`
+ *   then decides between the two; the bundled table has no extended window.
  * @returns {number | undefined} The standard window, or the extended one when the model has one and `used` is above
  *   the standard window; undefined for an id the table lacks, including an id whose suffix is not eight digits and
  *   one that only begins with a model's id.
