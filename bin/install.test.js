@@ -394,6 +394,26 @@ test("an install over an earlier layout leaves exactly the files a fresh install
   assert.deepEqual(tree(join(home, "mods")), tree(join(fresh, "mods")));
 });
 
+test("an install removes a hidden file, a hidden folder and links left inside a copied sub-folder, and leaves what a link points at", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  assert.equal(install(home, { installScript: stub.script }).status, 0);
+  const outside = scratchDir("install-outside-");
+  writeFileSync(join(outside, "canary"), "kept");
+  const icons = join(home, "mods", "editor-files", "icons");
+  writeFileSync(join(icons, ".DS_Store"), "a hidden file");
+  mkdirSync(join(icons, ".cache"));
+  writeFileSync(join(icons, ".cache", "old"), "inside a hidden folder");
+  symlinkSync(outside, join(icons, "link"));
+  symlinkSync(outside, join(icons, ".hidden-link"));
+  symlinkSync(join(outside, "missing"), join(icons, ".dangling-link"));
+  const run = install(home, { installScript: stub.script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(readdirSync(icons), ["a.svg"]);
+  assert.deepEqual(readdirSync(outside), ["canary"]);
+  assert.equal(readFileSync(join(outside, "canary"), "utf8"), "kept");
+});
+
 test("the installed layout puts the chat toggle, the usage and the chat host blocks, which take no room, right of the tabs, and the tab's panes alone in the main area", () => {
   const home = freshHome();
   const run = install(home, { installScript: stubRepo().script });

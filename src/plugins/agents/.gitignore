@@ -1,7 +1,14 @@
 node_modules
 coverage/
-# Compiled output that builds before the repository's build/ folder wrote here, and the main.js and sub-folders an
-# earlier layout kept beside each mod's files; kept ignored so an older checkout that still holds them does not see them
-# as untracked. A mod's folder here holds no JavaScript: its bundle is built into build/.
+# Compiled output that builds before the repository's build/ folder wrote here, and the main.js and the bundle
+# sub-folders an earlier layout kept beside each mod's files; kept ignored so an older checkout that still holds them
+# does not see them as untracked. A mod's folder here holds no JavaScript: its bundle is built into build/. Only those
+# bundle folders are listed, so a sub-folder of tracked mod files, such as icons, is not ignored.
 mods/*/*.js
-mods/*/*/
+mods/chat/chat/
+mods/chat/look/
+mods/chat-view/chat-view/
+mods/chat-view/look/
+mods/usage/usage/
+mods/usage/port/
+mods/usage/reader/
