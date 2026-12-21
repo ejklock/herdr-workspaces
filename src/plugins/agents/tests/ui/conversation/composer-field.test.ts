@@ -22,6 +22,7 @@ import {
   fieldOf,
   openChat,
   opened,
+  quiet,
   sends,
   type,
   works,
@@ -189,7 +190,7 @@ describe("what the field says while empty", () => {
     type(chat, "half a thought");
     const kept = fieldOf(chat);
     listTerminals([chat.terminal], "working");
-    await drawnUntil(chat.view, chat.cx, () => false, 10);
+    await drawnUntil(chat.view, chat.cx, () => works(drawn(chat.view, chat.cx), "Queue"));
     assert.equal(fieldOf(chat), kept);
     assert.equal(kept.released, false);
     assert.equal(kept.placeholder, IDLE_PLACEHOLDER);
@@ -204,7 +205,7 @@ describe("Enter in the field", () => {
     const chat = await openChat();
     type(chat, "hello");
     fieldOf(chat).handlers.get("submit")?.({ shift: true }, chat.cx);
-    await drawnUntil(chat.view, chat.cx, () => sends().length > 0, 20);
+    await quiet(chat);
     assert.deepEqual(sends(), []);
     assert.equal(fieldOf(chat).text, "hello");
     enter(chat);
@@ -219,7 +220,7 @@ describe("a press followed by typing before its command runs", () => {
     type(chat, "hello");
     enter(chat);
     type(chat, "hello and more");
-    await drawnUntil(chat.view, chat.cx, () => sends().length > 0, 20);
+    await quiet(chat);
     assert.deepEqual(sends(), []);
     assert.equal(fieldOf(chat).text, "hello and more");
     assert.equal(works(drawn(chat.view, chat.cx), "Send"), true);
@@ -233,7 +234,7 @@ describe("a press followed by typing before its command runs", () => {
     type(chat, "hello");
     click(chat, "Send");
     type(chat, "hello and more");
-    await drawnUntil(chat.view, chat.cx, () => sends().length > 0, 20);
+    await quiet(chat);
     assert.deepEqual(sends(), []);
     assert.equal(fieldOf(chat).text, "hello and more");
     assert.equal(works(drawn(chat.view, chat.cx), "Send"), true);
@@ -244,7 +245,7 @@ describe("a press followed by typing before its command runs", () => {
     type(chat, "later");
     enterWithModifier(chat);
     type(chat, "later and more");
-    await drawnUntil(chat.view, chat.cx, () => works(drawn(chat.view, chat.cx), "Send now"), 20);
+    await quiet(chat);
     assert.equal(works(drawn(chat.view, chat.cx), "Send now"), false);
     assert.deepEqual(sends(), []);
     assert.equal(fieldOf(chat).text, "later and more");

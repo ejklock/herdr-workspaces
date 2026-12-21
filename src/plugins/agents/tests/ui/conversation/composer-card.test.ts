@@ -8,6 +8,7 @@ import {
   afterTest,
   drawn,
   drawnUntil,
+  drawnUntilStill,
   files,
   hcCalls,
   holdSends,
@@ -66,7 +67,7 @@ describe("the actions of the input card", () => {
     type(chat, "hello");
     enter(chat);
     enter(chat);
-    await drawnUntil(chat.view, chat.cx, () => sends().length > 1, 20);
+    await quiet(chat);
     assert.equal(sends().length, 1);
   });
 
@@ -78,7 +79,7 @@ describe("the actions of the input card", () => {
       hcCalls.filter((call) => call[0] === "interrupt"),
       [["interrupt", chat.terminal]],
     );
-    await drawnUntil(chat.view, chat.cx, () => false, 3);
+    await quiet(chat);
     escape(chat);
     await drawnUntil(chat.view, chat.cx, () => hcCalls.filter((call) => call[0] === "interrupt").length > 1);
     assert.equal(hcCalls.filter((call) => call[0] === "interrupt").length, 2);
@@ -166,7 +167,7 @@ describe("the guards of the card's actions", () => {
     const pane = await paneWithoutConversation();
     enter(pane);
     fieldOf(pane).handlers.get("paste_other")?.({}, pane.cx);
-    await drawnUntil(pane.view, pane.cx, () => sends().length > 0, 10);
+    await drawnUntilStill(pane.view, pane.cx);
     assert.deepEqual(sends(), []);
     assert.equal(
       hcCalls.some((call) => call[0] === "keys"),
@@ -237,7 +238,7 @@ describe("the field after a send", () => {
     type(chat, "hello and more");
     const setsBefore = fieldOf(chat).sets.length;
     release();
-    await drawnUntil(chat.view, chat.cx, () => false, 10);
+    await quiet(chat);
     assert.equal(sends().length, 1);
     assert.equal(fieldOf(chat).text, "hello and more");
     assert.equal(fieldOf(chat).sets.length, setsBefore);
@@ -250,7 +251,7 @@ describe("a send that does not answer", () => {
     afterTest(holdSends());
     type(chat, "hello");
     click(chat, "Send");
-    await drawnUntil(chat.view, chat.cx, () => false, 40);
+    await quiet(chat);
     assert.equal(sends().length, 1);
     assert.equal(works(drawn(chat.view, chat.cx), "Send"), false);
     assert.deepEqual(notices, []);
@@ -280,7 +281,7 @@ describe("a second press before the field has caught up with the store", () => {
     enter(chat);
     await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
     enter(chat);
-    await drawnUntil(chat.view, chat.cx, () => false, 10);
+    await quiet(chat);
     assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
   });
 
@@ -290,7 +291,7 @@ describe("a second press before the field has caught up with the store", () => {
     enterWithModifier(chat);
     enterWithModifier(chat);
     await drawnUntil(chat.view, chat.cx, () => works(drawn(chat.view, chat.cx), "Send now"));
-    await drawnUntil(chat.view, chat.cx, () => false, 10);
+    await quiet(chat);
     assert.equal(worksCount(drawn(chat.view, chat.cx), "Send now"), 1);
   });
 
@@ -300,7 +301,7 @@ describe("a second press before the field has caught up with the store", () => {
     enterWithModifier(chat);
     await drawnOnce(chat.view, chat.cx);
     enterWithModifier(chat);
-    await drawnUntil(chat.view, chat.cx, () => false, 10);
+    await quiet(chat);
     assert.equal(worksCount(drawn(chat.view, chat.cx), "Send now"), 1);
   });
 });
@@ -331,7 +332,7 @@ describe("typing in the field while a sub-agent is highlighted", () => {
     const chat = await highlighted();
     type(chat, "");
     escape(chat);
-    await drawnUntil(chat.view, chat.cx, () => interrupts().length > 0, 10);
+    await quiet(chat);
     assert.deepEqual(interrupts(), []);
   });
 });

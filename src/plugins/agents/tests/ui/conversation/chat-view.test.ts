@@ -9,6 +9,7 @@ import {
   afterTest,
   drawnOnce,
   drawnUntil,
+  drawnUntilStill,
   files,
   layOut,
   links,
@@ -94,7 +95,7 @@ describe("what the chat tells the session it sees", () => {
     await drawnUntil(view, cx, () => told.length > 0);
     assert.deepEqual(told, [{ shown: undefined }]);
     // A few more draws change nothing the session was not told: the chat is still not laid out.
-    await drawnUntil(view, cx, () => told.length > 1, 10);
+    await drawnUntilStill(view, cx);
     assert.equal(told.length, 1, "the chat showed a terminal before it was laid out");
     layOut(view, cx);
     await drawnUntil(view, cx, () => told.length > 1);

@@ -84,7 +84,8 @@ export function afterTest(cleanup: () => void): void {
 
 /**
  * Lets the promises and the immediate callbacks that are ready run, which the stand-ins' answers need. A test that waits
- * for something to be drawn uses `drawnUntil`; this is for a gap in which the test deliberately draws nothing.
+ * for something to be drawn uses `drawnUntil`; this is only for a gap between two presses in which the test deliberately
+ * draws nothing, never before an assertion about what the gap let happen.
  */
 export async function letAnswersRun(): Promise<void> {
   for (let turn = 0; turn < 20; turn += 1) {
@@ -94,17 +95,18 @@ export async function letAnswersRun(): Promise<void> {
 }
 
 /**
- * Waits, without drawing, until `done` holds or the waits run out: for what happens off the screen, such as a change a
- * session reports. What `done` waits for is asserted by the caller.
+ * Waits, without drawing, until `done` holds: for what happens off the screen, such as a change a session reports.
  *
  * @param {() => boolean} done - Whether what the caller waits for has happened.
  * @param {number} [most=200] - The most waits.
+ * @throws {Error} When `done` still does not hold after the waits, naming it.
  */
 export async function waitUntil(done: () => boolean, most = 200): Promise<void> {
   for (let wait = 0; wait < most && !done(); wait += 1) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- each wait must finish before the state is read again
     await new Promise((resolve) => setTimeout(resolve, 1));
   }
+  if (!done()) throw new Error(`still waiting after ${most} waits for: ${done}`);
 }
 
 /**
@@ -157,22 +159,66 @@ export function layOut(view: View, cx: Cx): void {
 }
 
 /**
- * Draws the chat the way Herdr does as things change, until `done` holds or the draws run out: a reading of the app
- * taken at one draw reaches the program as a message, and its command runs after the next, with the answers of the
- * stand-ins in between. What `done` waits for is asserted by the caller.
+ * Draws the chat the way Herdr does as things change, until `done` holds: a reading of the app taken at one draw
+ * reaches the program as a message, and its command runs after the next, with the answers of the stand-ins in between.
  *
  * @param {View} view - The chat.
  * @param {Cx} cx - Its context.
  * @param {() => boolean} done - Whether what the caller waits for has happened.
  * @param {number} [most=200] - The most draws.
+ * @throws {Error} When `done` still does not hold after the draws, naming it.
  */
 export async function drawnUntil(view: View, cx: Cx, done: () => boolean, most = 200): Promise<void> {
   for (let draw = 0; draw < most && !done(); draw += 1) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- each draw must settle before the next
-    await drawnOnce(view, cx);
-    // oxlint-disable-next-line eslint/no-await-in-loop -- a stand-in's answer may wait for a timer
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await drawnAndPaused(view, cx);
   }
+  if (!done()) throw new Error(`the chat drew ${most} times without reaching: ${done}`);
+}
+
+/**
+ * Draws the chat a fixed number of times, for a gap between two presses that lasts for something the chat shows nowhere,
+ * such as a timer of its own running a few times. Never before an assertion about what the gap let happen.
+ *
+ * @param {View} view - The chat.
+ * @param {Cx} cx - Its context.
+ * @param {number} draws - How many draws the gap lasts.
+ */
+export async function drawnFor(view: View, cx: Cx, draws: number): Promise<void> {
+  for (let draw = 0; draw < draws; draw += 1) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- each draw must settle before the next
+    await drawnAndPaused(view, cx);
+  }
+}
+
+/** One draw with the answers that follow it, and a short wait for the stand-ins' answers that need a timer. */
+async function drawnAndPaused(view: View, cx: Cx): Promise<void> {
+  await drawnOnce(view, cx);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+}
+
+/**
+ * Draws the chat until it has stopped asking for draws, so that whatever a press set going has run, which a test about
+ * what did not happen (a second send, a second row) needs: nothing is drawn that would show it, so the chat's own
+ * silence is what is waited for. Four rounds of two draws each in a row without a new ask make it still.
+ *
+ * @param {View} view - The chat.
+ * @param {Cx} cx - Its context.
+ * @param {number} [most=200] - The most rounds.
+ * @throws {Error} When the chat is still asking for draws after the rounds.
+ */
+export async function drawnUntilStill(view: View, cx: Cx, most = 200): Promise<void> {
+  let stillFor = 0;
+  let asked = cx.notifies;
+  for (let round = 0; round < most && stillFor < 4; round += 1) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- each round must settle before the asks are compared
+    await drawnAndPaused(view, cx);
+    // oxlint-disable-next-line eslint/no-await-in-loop -- each round must settle before the asks are compared
+    await drawnAndPaused(view, cx);
+    stillFor = cx.notifies === asked ? stillFor + 1 : 0;
+    asked = cx.notifies;
+  }
+  if (stillFor < 4) throw new Error(`the chat still asked for draws after ${most} rounds of two`);
 }
 
 /**

@@ -4,9 +4,9 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readClaudeCodePrompt } from "@herdr-ade/agent-claude-code";
-import { drawn, drawnUntil, hcCalls, letAnswersRun, program, prompt, resetBench } from "./bench-mounted.ts";
+import { drawn, drawnUntil, hcCalls, program, prompt, resetBench } from "./bench-mounted.ts";
 import { ClaudePrompt } from "./claude-prompt.ts";
-import { click, enter, fieldOf, interrupts, openChat, sends, type, works, type Chat } from "./card-driver.ts";
+import { click, enter, fieldOf, interrupts, openChat, quiet, sends, type, works, type Chat } from "./card-driver.ts";
 
 afterEach(resetBench);
 
@@ -52,7 +52,7 @@ describe("a message typed after an image pasted into the field", () => {
     enter(chat);
     enter(chat);
     await drawnUntil(chat.view, chat.cx, answered(chat, agent));
-    await letAnswersRun();
+    await quiet(chat);
     assert.deepEqual(agent.submitted, ["[Image #1] \ndescribe it"]);
     assert.equal(sends().length, 1);
   });

@@ -7,6 +7,7 @@ import type { RecordedField } from "./bench-base.ts";
 import {
   drawn,
   drawnUntil,
+  drawnUntilStill,
   fields,
   hcCalls,
   layOut,
@@ -161,14 +162,5 @@ export async function openChat(status = "idle", terminal = freshTerminal()): Pro
   return opened(begin(terminal));
 }
 
-/** Draws until the draws that follow ask for nothing more, so a later ask is the action's. */
-export async function quiet(chat: Chat): Promise<void> {
-  let stillFor = 0;
-  let asked = chat.cx.notifies;
-  while (stillFor < 4) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- each draw must settle before the next is compared
-    await drawnUntil(chat.view, chat.cx, () => false, 2);
-    stillFor = chat.cx.notifies === asked ? stillFor + 1 : 0;
-    asked = chat.cx.notifies;
-  }
-}
+/** Draws until the draws that follow ask for nothing more, so a later ask is the action's; fails if they never stop. */
+export const quiet = (chat: Chat): Promise<void> => drawnUntilStill(chat.view, chat.cx);

@@ -8,6 +8,7 @@ import { CLAUDE_CODE_KEY } from "#adapters/chat-programs.ts";
 import {
   drawn,
   drawnUntil,
+  drawnUntilStill,
   fields,
   links,
   listedPanes,
@@ -80,10 +81,13 @@ async function caretIsAt(chat: Chat, offset: number): Promise<void> {
   assert.deepEqual(caretOf(chat), { start: offset, end: offset });
 }
 
-/** Types the text and draws a few polls: whatever the chat does with it by then. */
+/** Draws until the chat asks for nothing more: whatever it was going to do about what the person did has been done. */
+const still = (chat: Chat): Promise<void> => drawnUntilStill(chat.view, chat.cx);
+
+/** Types the text and draws until the chat is still: whatever the chat does with it by then. */
 async function typesAndWaits(chat: Chat, text: string, caret = text.length): Promise<void> {
   typeWithCaret(chat, text, caret);
-  await drawFor(chat, 400);
+  await still(chat);
 }
 
 describe("typing a slash or an at sign", () => {
@@ -176,7 +180,7 @@ describe("the lists the menu reads", () => {
     const chat = await openChat();
     await commandsAsked(chat, lists);
     assert.deepEqual(menuOf(chat), { kind: "closed" });
-    await drawFor(chat, 400);
+    await still(chat);
     assert.deepEqual(lists.reads, ["command"]);
     assert.deepEqual(await opensRows(chat, "/"), ["/clear", "/review", "/compact"]);
     assert.deepEqual(lists.reads, ["command"]);
@@ -197,7 +201,7 @@ describe("the lists the menu reads", () => {
     await drawnUntil(chat.view, chat.cx, () => menuOf(chat).kind === "message");
     await typesAndWaits(chat, "hello");
     release();
-    await drawFor(chat, 200);
+    await still(chat);
     assert.deepEqual(await opensRows(chat, "@src"), ["docs/src.md", "src/a.ts"]);
     assert.deepEqual(
       lists.reads.filter((read) => read === "file"),
@@ -216,7 +220,7 @@ describe("the quiet rule", () => {
     recallSent(chat);
     await fieldShows(chat, "/compact now");
     placeCaret(chat, 4);
-    await drawFor(chat, 400);
+    await still(chat);
     assert.deepEqual(menuOf(chat), { kind: "closed" });
     // The same text, with the caret in its slash word, opens the menu once the person edits it.
     typeWithCaret(chat, "/comp", 5);
@@ -248,6 +252,8 @@ describe("the terminal the menu follows", () => {
       status: "working",
       mod: "other",
     });
+    await drawnUntil(chat.view, chat.cx, () => menuOf(chat).kind === "closed");
+    // The chat's own timer forgets the terminal on one of its polls, which shows nowhere.
     await drawFor(chat, 400);
     escape(chat);
     await drawnUntil(chat.view, chat.cx, () => interrupts().length > 0);
@@ -291,7 +297,7 @@ describe("the terminal the menu follows", () => {
     await drawFor(chat, 400);
     listTerminals([chat.terminal]);
     await drawnUntil(chat.view, chat.cx, () => lists.reads.length > 1);
-    await drawFor(chat, 400);
+    await still(chat);
     assert.deepEqual(lists.reads, ["command", "command"]);
     assert.deepEqual(menuOf(chat), { kind: "closed" });
   });
@@ -302,8 +308,7 @@ describe("the terminal the menu follows", () => {
     listTerminals([]);
     await drawFor(chat, 400);
     listTerminals([chat.terminal]);
-    await drawnUntil(chat.view, chat.cx, () => rowsOf(chat).length > 0);
-    await drawFor(chat, 400);
+    await drawnUntil(chat.view, chat.cx, () => rowsOf(chat).length > 0 && lists.reads.length > 1);
     assert.deepEqual(rowsOf(chat), ["/clear", "/compact"]);
     assert.deepEqual(lists.reads, ["command", "command"]);
   });
@@ -320,7 +325,7 @@ describe("a list answer that arrives after the terminal changed", () => {
     await drawFor(chat, 400);
     lists.files = { kind: "files", paths: ["fresh.ts"], cut: false };
     release();
-    await drawFor(chat, 200);
+    await still(chat);
     listTerminals([chat.terminal]);
     await drawnUntil(chat.view, chat.cx, () => rowsOf(chat).length > 0);
     assert.deepEqual(rowsOf(chat), ["fresh.ts"]);
@@ -374,7 +379,7 @@ describe("the keys of an open menu", () => {
     typeWithCaret(chat, "/zzz");
     await drawnUntil(chat.view, chat.cx, () => menuOf(chat).kind === "message");
     menuKey(chat, "tab");
-    await drawFor(chat, 100);
+    await still(chat);
     assert.deepEqual(sends(), []);
     menuKey(chat, "enter");
     await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
@@ -397,9 +402,11 @@ describe("the keys of an open menu", () => {
     await opensRows(chat, "/c");
     menuKey(chat, "escape");
     escape(chat);
-    await drawFor(chat, 300);
+    await still(chat);
     assert.deepEqual(interrupts(), []);
     assert.deepEqual(menuOf(chat), { kind: "closed" });
+    // A person's second Esc comes well after the first; one that comes within a fraction of a second is the same press.
+    await drawFor(chat, 300);
     escape(chat);
     await drawnUntil(chat.view, chat.cx, () => interrupts().length > 0);
     assert.deepEqual(interrupts(), [["interrupt", chat.terminal]]);

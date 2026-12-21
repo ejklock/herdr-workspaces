@@ -182,7 +182,12 @@ export function recallSent(chat: Chat): void {
   (handler as (payload: unknown, cx: Chat["cx"]) => void)({}, chat.cx);
 }
 
-/** Draws the chat, as Herdr does as things change, for as long as the milliseconds say: a few polls of the chat's own timer. */
+/**
+ * Draws the chat, as Herdr does as things change, for as long as the milliseconds say: for a gap between two presses or
+ * two changes of the app's list that lasts for the chat's own timer, which shows nothing of what it does (a second Esc a
+ * person makes comes well after the first; the chat forgets a terminal the list lost on one of its polls). Never
+ * before an assertion about what the gap let happen.
+ */
 export async function drawFor(chat: Chat, ms: number): Promise<void> {
   const until = Date.now() + ms;
   await drawnUntil(chat.view, chat.cx, () => Date.now() >= until, 10_000);

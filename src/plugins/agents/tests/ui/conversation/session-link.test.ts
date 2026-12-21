@@ -40,7 +40,22 @@ function failingLink(adapterFor: () => SessionAdapter | undefined = () => adapte
   });
 }
 
-/** Lets the promises that are ready run: the session's answer needs a few turns. */
+/**
+ * Waits until `done` holds, letting what is ready run between looks.
+ *
+ * @param {() => boolean} done - Whether what the test waits for has happened.
+ * @param {number} [most=200] - The most looks.
+ * @throws {Error} When `done` still does not hold after the looks, naming it.
+ */
+async function until(done: () => boolean, most = 200): Promise<void> {
+  for (let look = 0; look < most && !done(); look += 1) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- each look must finish before the state is read again
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  if (!done()) throw new Error(`still waiting after ${most} looks for: ${done}`);
+}
+
+/** Lets the promises that are ready run, for a test that asserts nothing happened: what it waits for is not drawn anywhere. */
 async function settle(): Promise<void> {
   for (let turn = 0; turn < 10; turn += 1) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- each turn must finish before the next
@@ -63,7 +78,7 @@ describe("the session as a source of messages", () => {
       if (msg.type === "sessionChanged") states.push(msg.state);
     }, noHost);
     link.session.observe({ shown, open });
-    await settle();
+    await until(() => log.includes("sessionChanged"));
     assert.deepEqual(log, ["bookkeeping", "sessionChanged"]);
     assert.equal(states[0]?.kind, "cant-tell");
     assert.equal(states[1], states[0]);
@@ -91,7 +106,7 @@ describe("the session as a source of messages", () => {
     source.start(() => log.push("first"), noHost)();
     source.start(() => log.push("second"), noHost);
     link.session.observe({ shown, open });
-    await settle();
+    await until(() => log.length > 0);
     assert.deepEqual(log, ["second"]);
   });
 
@@ -102,14 +117,14 @@ describe("the session as a source of messages", () => {
     link.listen(() => log.push("newer"));
     stopOlder();
     link.session.observe({ shown, open });
-    await settle();
+    await until(() => log.length > 0);
     assert.deepEqual(log, ["newer"]);
   });
 
   it("lets a change that nobody listens for pass", async () => {
     const link = failingLink();
     link.session.observe({ shown, open });
-    await settle();
+    await until(() => link.session.state().kind === "cant-tell");
     assert.equal(link.session.state().kind, "cant-tell");
   });
 });
@@ -136,16 +151,24 @@ describe("the command that tells the session what the chat sees", () => {
 
   it("passes the open terminals to the session, which forgets a terminal that is no longer among them", async () => {
     const forgotten: string[] = [];
+    let bindingAsked = false;
     const described = { foreground: { pid: 1, name: "claude", argv: ["claude"], cwd: "/work" } };
     const link = linkSession({
       hc: async () => ({ code: 0, stdout: JSON.stringify(described), stderr: "" }),
-      adapterFor: () => ({ ...adapter, forget: (terminal) => void forgotten.push(terminal) }),
+      adapterFor: () => ({
+        ...adapter,
+        bind: () => {
+          bindingAsked = true;
+          return never();
+        },
+        forget: (terminal) => void forgotten.push(terminal),
+      }),
       exec,
       clock,
     });
     const { observe: tell } = conversationAdapters(link);
     tell({ type: "observe", shown, open: ["t1"] });
-    await settle();
+    await until(() => bindingAsked);
     tell({ type: "observe", shown, open: ["t1"] });
     assert.deepEqual(forgotten, []);
     tell({ type: "observe", shown, open: [] });

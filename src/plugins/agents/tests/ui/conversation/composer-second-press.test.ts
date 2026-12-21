@@ -11,6 +11,7 @@ import { findNode } from "@herdr-ade/view-program/testing";
 import {
   afterTest,
   drawn,
+  drawnFor,
   drawnOnce,
   drawnUntil,
   hcCalls,
@@ -32,6 +33,7 @@ import {
   interrupts,
   openChat,
   opened,
+  quiet,
   sends,
   type,
   works,
@@ -137,8 +139,8 @@ const GAPS: readonly { readonly name: string; readonly between: (chat: Chat, eff
   },
 ];
 
-/** The chat is drawn until nothing more happens, so a second command that was waiting has run. */
-const settled = (chat: Chat): Promise<void> => drawnUntil(chat.view, chat.cx, () => false, 15);
+/** The chat is drawn until it asks for nothing more, so a second command that was waiting has run. */
+const settled = (chat: Chat): Promise<void> => quiet(chat);
 
 /** What the first press did: the one text sent, or the one row queued, and the turn never stopped. */
 function assertOnce(chat: Chat, effect: Effect): void {
@@ -266,11 +268,14 @@ describe("a press of the Stop button", () => {
     const chat = await chatIn("steer");
     click(chat, "Stop");
     await drawnUntil(chat.view, chat.cx, () => interrupts().length > 0);
-    // The look at the agents runs on the chat's own timer, so each status is held for several of its turns.
+    // The look at the agents runs on the chat's own timer and shows nothing when it has forgotten the first stop, so
+    // each status is held for the card to change and then for several turns of that timer, before the next press.
     listTerminals([chat.terminal], "idle");
-    await drawnUntil(chat.view, chat.cx, () => false, 40);
+    await drawnUntil(chat.view, chat.cx, () => !works(drawn(chat.view, chat.cx), "Stop"));
+    await drawnFor(chat.view, chat.cx, 40);
     listTerminals([chat.terminal], "working");
-    await drawnUntil(chat.view, chat.cx, () => false, 40);
+    await drawnUntil(chat.view, chat.cx, () => works(drawn(chat.view, chat.cx), "Stop"));
+    await drawnFor(chat.view, chat.cx, 40);
     click(chat, "Stop");
     await drawnUntil(chat.view, chat.cx, () => interrupts().length > 1);
     assert.deepEqual(interrupts(), [
