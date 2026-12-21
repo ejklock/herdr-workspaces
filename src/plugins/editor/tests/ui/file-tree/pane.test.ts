@@ -1,0 +1,259 @@
+// Test design: the file tree as the mod ships it, mounted on the loop's scripted host over a fake Herdr and a fake machine, driven the
+// way a person and the host drive it: a focus in a space, clicks on rows, a folder wake, the clock, and the view closing.
+//
+// | Case               | Level                  | Scenario                                              | Asserts                                                          |
+// | the first draw     | mounted, scripted host | a space with a folder of two files and a folder       | the rows in order, each with its icon; the folder's name in the header |
+// | expanding          | mounted                | a click on a folder row                               | its children drawn under it, indented, with the open chevron and icon |
+// | opening a file     | mounted                | a click on a file row                                 | one run that splits an editor pane right of the focused pane     |
+// | a refresh          | mounted                | ten seconds pass, a watch wakes                       | a file added on the machine appears each time                    |
+// | the git marks      | mounted                | a repository with a modified and an untracked file    | each row carries its mark                                        |
+// | the states         | mounted                | no folder; a folder that cannot be listed             | "No folder"; the error                                           |
+// | the watch          | mounted                | a local folder, a folder on a machine, the view closing | watched locally only; cancelled when the view closes             |
+// | a pointer move     | mounted                | the pointer over a row                                | the row only restyles; no redraw                                 |
+import { beforeEach, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  answerMachine,
+  byId,
+  callArgs,
+  clickRow,
+  drawn,
+  emptyMachine,
+  fake,
+  focusTerminalIn,
+  iconsOf,
+  listed,
+  machine,
+  mountTree,
+  rowIds,
+  texts,
+} from "./rig.ts";
+
+beforeEach(() => {
+  fake.resetWorld();
+  emptyMachine();
+  answerMachine();
+  focusTerminalIn("/w");
+  machine.folders.set("/w", listed("f", "package.json") + listed("d", "src") + listed("f", "a.ts"));
+  machine.folders.set("/w/src", listed("f", "index.ts") + listed("d", "lib"));
+});
+
+describe("the first draw", () => {
+  it("lists the folder's rows, folders first and then by name, each with the icon of its kind", async () => {
+    const host = await mountTree();
+    assert.deepEqual(rowIds(host), ["file-src", "file-a.ts", "file-package.json"]);
+    assert.equal(iconsOf(host, "src").icon, "mods/editor-files/icons/folder-src.svg");
+    assert.equal(iconsOf(host, "a.ts").icon, "mods/editor-files/icons/typescript.svg");
+    assert.equal(iconsOf(host, "package.json").icon, "mods/editor-files/icons/nodejs.svg");
+    assert.equal(iconsOf(host, "src").chevron, "mods/editor-files/chevron-right.svg");
+  });
+
+  it("names the folder in the header", async () => {
+    const host = await mountTree();
+    assert.deepEqual(texts(byId(drawn(host), "files") ?? "").slice(0, 2), ["Files", "w"]);
+  });
+
+  it("draws the light variant of an icon when the app is not dark", async () => {
+    fake.world.settings = { dark: false };
+    machine.folders.set("/w", listed("f", "a.toml"));
+    const host = await mountTree();
+    assert.equal(iconsOf(host, "a.toml").icon, "mods/editor-files/icons/toml_light.svg");
+  });
+});
+
+describe("a folder row is clicked", () => {
+  it("draws its children under it once the listing answers, with the open chevron and icon", async () => {
+    const host = await mountTree();
+    await clickRow(host, "src");
+    assert.deepEqual(rowIds(host), ["file-src", "file-src/lib", "file-src/index.ts", "file-a.ts", "file-package.json"]);
+    assert.equal(iconsOf(host, "src").chevron, "mods/editor-files/chevron-down.svg");
+    assert.equal(iconsOf(host, "src").icon, "mods/editor-files/icons/folder-src-open.svg");
+    assert.equal(callArgs(byId(drawn(host), "file-src/lib"), "pl")?.[0], 8 + 18);
+  });
+
+  it("lists the folder once however often it is folded and opened while the listing is coming", async () => {
+    const host = await mountTree();
+    const before = fake.execCalls.filter((call) => call.args.at(-1) === "/w/src").length;
+    const handler = callArgs(byId(drawn(host), "file-src"), "on_click")?.[0] as (e: object, cx: object) => void;
+    const cx = { notify: () => host.invalidate() };
+    handler({}, cx);
+    handler({}, cx);
+    handler({}, cx);
+    host.settle();
+    await host.idle();
+    assert.equal(fake.execCalls.filter((call) => call.args.at(-1) === "/w/src").length - before, 1);
+  });
+
+  it("folds it again, drawing the rows it had before", async () => {
+    const host = await mountTree();
+    await clickRow(host, "src");
+    await clickRow(host, "src");
+    assert.deepEqual(rowIds(host), ["file-src", "file-a.ts", "file-package.json"]);
+  });
+
+  it("shows the error and leaves the folder folded when it cannot be listed", async () => {
+    machine.folders.delete("/w/src");
+    const host = await mountTree();
+    await clickRow(host, "src");
+    assert.deepEqual(rowIds(host), ["file-src", "file-a.ts", "file-package.json"]);
+    assert.ok(texts(drawn(host)).includes("Error: no such folder"));
+  });
+});
+
+describe("a file row is clicked", () => {
+  it("splits a new editor pane right of the focused pane, once", async () => {
+    const host = await mountTree();
+    await clickRow(host, "a.ts");
+    assert.deepEqual(fake.runs, [
+      {
+        name: "pane.split",
+        args: { direction: "right", pane: "pane-1", mod: "editor", props: { path: "/w/a.ts", on: null } },
+      },
+    ]);
+  });
+
+  it("focuses the editor pane that already shows the file", async () => {
+    fake.world.panes = [
+      { pane: "pane-1", tab: "tab-1", cwd: null },
+      { pane: "editor-1", mod: "editor", tab: "tab-1", cwd: null },
+    ];
+    fake.world.claims = { "editor-1": { token: "t", path: "/w/a.ts" } };
+    const host = await mountTree();
+    await clickRow(host, "a.ts");
+    assert.deepEqual(fake.runs, [{ name: "pane.focus", args: { pane: "editor-1" } }]);
+  });
+
+  it("shows the error when the host cannot open the file", async () => {
+    fake.world.failRun = new Error("no such pane");
+    const host = await mountTree();
+    await clickRow(host, "a.ts");
+    assert.ok(texts(drawn(host)).includes("Error: no such pane"));
+  });
+});
+
+describe("the tree is refreshed", () => {
+  it("lists the folders again every ten seconds", async () => {
+    const host = await mountTree();
+    machine.folders.set("/w", listed("f", "a.ts") + listed("f", "new.ts"));
+    host.advance(9_999);
+    await host.idle();
+    assert.equal(rowIds(host).includes("file-new.ts"), false);
+    host.advance(1);
+    await host.idle();
+    assert.equal(rowIds(host).includes("file-new.ts"), true);
+  });
+
+  it("lists them again, open folders too, when the folder changes", async () => {
+    const host = await mountTree();
+    await clickRow(host, "src");
+    machine.folders.set("/w/src", listed("f", "index.ts") + listed("f", "added.ts"));
+    fake.watches[0]?.wake(["/w/src/added.ts"]);
+    await host.idle();
+    assert.ok(rowIds(host).includes("file-src/added.ts"));
+  });
+
+  it("watches the folder again after a refresh once its watch failed", async () => {
+    const host = await mountTree();
+    assert.equal(fake.watches.length, 1);
+    fake.world.failWatch = new Error("watch ended");
+    fake.watches[0]?.wake(["/w/a.ts"]);
+    await host.idle();
+    fake.world.failWatch = undefined;
+    host.advance(10_000);
+    await host.idle();
+    assert.equal(fake.watches.length >= 2, true);
+  });
+});
+
+describe("the git marks", () => {
+  it("draws the mark of each file the repository reports", async () => {
+    machine.status = " M a.ts\0?? package.json\0";
+    const host = await mountTree();
+    const markOf = (path: string) => texts(byId(drawn(host), `file-${path}`) ?? "").at(-1);
+    assert.deepEqual([markOf("a.ts"), markOf("package.json"), markOf("src")], ["M", "A", "src"]);
+  });
+});
+
+describe("the states", () => {
+  it("says there is no folder when the focus gives none", async () => {
+    fake.world.focused = null;
+    fake.world.spaces = [];
+    const host = await mountTree();
+    assert.ok(texts(drawn(host)).includes("No folder"));
+    assert.equal(fake.execCalls.length, 0);
+  });
+
+  it("says there are no files for an empty folder", async () => {
+    machine.folders.set("/w", "");
+    const host = await mountTree();
+    assert.ok(texts(drawn(host)).includes("No files"));
+  });
+
+  it("shows the error when the folder cannot be listed", async () => {
+    machine.folders.delete("/w");
+    const host = await mountTree();
+    assert.ok(texts(drawn(host)).includes("Error: no such folder"));
+  });
+
+  it("says the list is limited when a folder holds more than 500 entries", async () => {
+    machine.folders.set("/w", Array.from({ length: 501 }, (_, i) => listed("f", `f${i}`)).join(""));
+    const host = await mountTree();
+    assert.equal(rowIds(host).length, 500);
+    assert.ok(texts(drawn(host)).includes("File list limited to 500 entries per folder and 5,000 total"));
+  });
+
+  it("moves to another space's folder when the space changes", async () => {
+    const host = await mountTree();
+    machine.folders.set("/other", listed("f", "elsewhere.md"));
+    focusTerminalIn("/other");
+    host.invalidate();
+    host.settle();
+    await host.idle();
+    assert.deepEqual(rowIds(host), ["file-elsewhere.md"]);
+  });
+});
+
+describe("the folder watch", () => {
+  it("watches the local folder shown", async () => {
+    await mountTree();
+    assert.deepEqual(
+      fake.watches.map((watch) => watch.path),
+      ["/w"],
+    );
+  });
+
+  it("watches no folder on another machine, which is listed on the clock only", async () => {
+    fake.world.spaces = [{ active: true, folder: "/srv", machine: "box" }];
+    machine.folders.set("/srv", listed("f", "remote.txt"));
+    const host = await mountTree();
+    assert.equal(fake.watches.length, 0);
+    assert.deepEqual(rowIds(host), ["file-remote.txt"]);
+  });
+
+  it("is cancelled when the view closes", async () => {
+    const host = await mountTree();
+    assert.equal(fake.watches[0]?.cancelled, false);
+    host.close();
+    assert.equal(fake.watches[0]?.cancelled, true);
+  });
+});
+
+describe("a pointer moves over the tree", () => {
+  it("restyles the row and draws nothing again", async () => {
+    const host = await mountTree();
+    const rendered = host.renders;
+    const row = byId(drawn(host), "file-a.ts");
+    const hover = callArgs(row, "hover")?.[0] as { calls: { name: string }[] } | undefined;
+    assert.deepEqual(
+      hover?.calls.map((call) => call.name),
+      ["bg"],
+    );
+    assert.equal(
+      row?.calls.some((call) => call.name === "on_hover" || call.name === "on_mouse_move"),
+      false,
+    );
+    host.settle();
+    await host.idle();
+    assert.equal(host.renders, rendered);
+  });
+});

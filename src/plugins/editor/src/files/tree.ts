@@ -79,7 +79,7 @@ export function parseDirectory(out: string): Entry[] {
 }
 
 /** Keeps the folder within the per-folder and total limits (`used` entries are already loaded elsewhere), folders first, then by name. */
-export function limitEntries(entries: Entry[], used: number): { entries: Entry[]; limited: boolean } {
+export function limitEntries(entries: readonly Entry[], used: number): { entries: Entry[]; limited: boolean } {
   const kept = entries
     .slice(0, Math.max(0, Math.min(PER_FOLDER, TOTAL - used)))
     .sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
