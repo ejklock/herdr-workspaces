@@ -9,11 +9,15 @@
 #   E2  after a ctrl+v sent with `hc keys`, `hc send` is held by Herdr's draft wait, up to 60 seconds since the last key.
 #   E3  a sequence that releases the hold and changes neither the prompt's text nor its attachment: ctrl+a then ctrl+u (the
 #       caret at the line's start, where ctrl+u deletes nothing), then ctrl+e.
-# The run prints the facts and fails only when the terminal, Claude Code or an experiment's turn does not come up in time.
+# The run prints the facts and fails only when the terminal, Claude Code or an experiment's turn does not come up in time;
+# each step is a check of the run's report, and an experiment waits on the one before it, which leaves the prompt idle.
 # usage: bash attach-proof.sh      (run.sh attach starts it)
+# shellcheck disable=SC2329 # each check and its helpers run through unit and wait_for, which shellcheck cannot follow
 set -uo pipefail
 # shellcheck source=agent-env.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
 . /agents/agent-env.sh
+# shellcheck source=report.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
+. /agents/report.sh
 OUT=/out/attach
 rm -rf "$OUT"
 mkdir -p "$OUT" /work
@@ -123,37 +127,42 @@ verdict() {
   ' "$(transcript)" "$1"
 }
 
-serve claude || die "the fake model server did not start"
-configure claude
-skip_claude_first_run
-mkdir -p /work
-Xvfb :99 -screen 0 1280x800x24 > /tmp/xvfb.log 2>&1 &
-wait_for "the X display" 30 xdotool getdisplaygeometry || die "no X display"
-convert -size 40x40 xc:'#3366cc' /tmp/clipboard-image.png
-xclip -selection clipboard -t image/png -i /tmp/clipboard-image.png
-hc server start > /dev/null 2>&1 || die "herdr-core did not start"
-echo "app: $(hc --version), $(claude --version)"
-echo "--- hc send --help:"
-hc send --help 2>&1 | head -30
-echo "--- hc --skill, the lines that name the wait:"
-hc --skill 2>&1 | grep -i -B1 -A2 "wait\|draft" | head -30
-echo "---"
+# start_services: the fake model server, an X display with an image on its clipboard and herdr-core.
+start_services() {
+  serve claude || die "the fake model server did not start"
+  configure claude
+  skip_claude_first_run
+  mkdir -p /work
+  Xvfb :99 -screen 0 1280x800x24 > /tmp/xvfb.log 2>&1 &
+  wait_for "the X display" 30 xdotool getdisplaygeometry || die "no X display"
+  convert -size 40x40 xc:'#3366cc' /tmp/clipboard-image.png
+  xclip -selection clipboard -t image/png -i /tmp/clipboard-image.png
+  hc server start > /dev/null 2>&1 || die "herdr-core did not start"
+  echo "app: $(hc --version), $(claude --version)"
+  echo "--- hc send --help:"
+  hc send --help 2>&1 | head -30
+  echo "--- hc --skill, the lines that name the wait:"
+  hc --skill 2>&1 | grep -i -B1 -A2 "wait\|draft" | head -30
+  echo "---"
+}
 
-ANSWER=$(hc run --bg --name attach --cwd /work -- env DISPLAY=:99 bash -c 'cd /work; exec claude' 2>&1)
-T=$(node -p 'JSON.parse(process.argv[1]).address' "$ANSWER" 2> /dev/null) || die "hc run answered no address: $ANSWER"
-wait_for "Claude Code to take input" 60 takes_input || die "Claude Code did not take input"
-hc send "$T" -- "$PROMPT" > /dev/null 2>&1
-wait_for "the first turn to end" 90 screen_has "fake-tool-ok" || die "the first turn did not end"
-wait_for "the prompt to take input again" 30 takes_input || die "the prompt does not take input"
-sleep 2
+# start_claude: Claude Code in a herdr-core terminal, through its first turn and back to an idle prompt.
+start_claude() {
+  ANSWER=$(hc run --bg --name attach --cwd /work -- env DISPLAY=:99 bash -c 'cd /work; exec claude' 2>&1)
+  T=$(node -p 'JSON.parse(process.argv[1]).address' "$ANSWER" 2> /dev/null) || die "hc run answered no address: $ANSWER"
+  wait_for "Claude Code to take input" 60 takes_input || die "Claude Code did not take input"
+  hc send "$T" -- "$PROMPT" > /dev/null 2>&1
+  wait_for "the first turn to end" 90 screen_has "fake-tool-ok" || die "the first turn did not end"
+  wait_for "the prompt to take input again" 30 takes_input || die "the prompt does not take input"
+  sleep 2
+}
 
-echo "=== E1 control: the image, then the text, with no key between"
-experiment E1-control "describe control"
-echo "=== E1: the image, the line cut and yanked back, then the text"
-experiment E1-cut-yank $'\ndescribe cut' ctrl+e ctrl+u ctrl+y
-echo "=== E3: the image, ctrl+a then ctrl+u at the line's start, then the text"
-experiment E3-line-start "describe start" ctrl+a ctrl+u
-echo "=== E3: the image, ctrl+e only, then the text"
-experiment E3-line-end "describe end" ctrl+e
+report_start attach
+setup "the fake model server, the X display with an image on its clipboard and herdr-core start" start_services
+setup "Claude Code runs its first turn in a herdr-core terminal and shows an idle prompt" start_claude
+unit "E1 control: the image, then the text, with no key between ends its turn" experiment E1-control "describe control"
+unit "E1: the image, the line cut and yanked back, then the text ends its turn" --needs "E1 control: the image, then the text, with no key between ends its turn" experiment E1-cut-yank $'\ndescribe cut' ctrl+e ctrl+u ctrl+y
+unit "E3: the image, ctrl+a then ctrl+u at the line's start, then the text ends its turn" --needs "E1: the image, the line cut and yanked back, then the text ends its turn" experiment E3-line-start "describe start" ctrl+a ctrl+u
+unit "E3: the image, ctrl+e only, then the text ends its turn" --needs "E3: the image, ctrl+a then ctrl+u at the line's start, then the text ends its turn" experiment E3-line-end "describe end" ctrl+e
 echo "attach proof: done"
-exit 0
+report_end

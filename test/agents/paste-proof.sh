@@ -3,8 +3,8 @@
 # machine. The other machine is a second herdr-core (its own session, HOME and runtime folder) that hc reaches through
 # `hc machine add --via`, because the image has no ssh; Claude Code runs in a terminal on it, on the fake model server,
 # and the chat is shown beside that terminal. The X display's clipboard is this computer's clipboard, and xclip fills it.
-# Each fact prints one `fact:` line; a fact that does not hold prints `FAIL:` and ends the run with exit 1. The predictions,
-# written before the first run:
+# Each fact prints one `fact:` line and is a check of the run's report (/out/report.md); a fact that does not hold prints `FAIL:`
+# and fails its section, which skips the sections that wait on it. The predictions, written before the first run:
 #   1. The terminal's address starts with the machine's name, and `hc machine ls` lists the machine with a target that is
 #      not a plain `sh -c`, so the chat takes the terminal for one on another machine.
 #   2. With a PNG on the clipboard, ctrl+v in the chat's empty field draws one chip named like the file under the app
@@ -17,11 +17,14 @@
 #      no key. A clipboard with text/uri-list alone, which xclip serves, raises no paste in Herdr's field: the run notes it.
 #   5. The send copies both beside the terminal on the machine (hc put), and the message the transcript holds names each
 #      landed path, where the file holds the bytes of its source.
-# Shots go to /out/paste/shots, the log to /out/paste/paste-proof.log. The run ends "the run found every fact" or names the
-# failed fact.
+# Shots go to /out/paste/shots, the log to /out/paste/paste-proof.log. The report ends with the count of passed, failed and
+# skipped checks.
+# shellcheck disable=SC2329 # each check and its helpers run through unit and wait_for, which shellcheck cannot follow
 set -uo pipefail
 # shellcheck source=agent-env.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
 . /agents/agent-env.sh
+# shellcheck source=report.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
+. /agents/report.sh
 V=0.1.21
 H=herdr-app-$V
 export DISPLAY=:99 XDG_RUNTIME_DIR=/tmp/xdg HERDR_APP_HOME=/tmp/herdr-home
@@ -62,8 +65,6 @@ status_is() {
 }
 harness_fails() { echo "harness: $1" >&2; exit 1; }
 check_fails() { echo "FAIL: $1" >&2; exit 1; }
-FACTS=0
-fact() { FACTS=$((FACTS + 1)); echo "fact $FACTS: $*"; }
 field() {
   node -e 'const m = new RegExp("\"" + process.argv[1] + "\"\\s*:\\s*\"([^\"]*)\"").exec(require("fs").readFileSync(0, "utf8")); if (m) console.log(m[1])' "$1"
 }
@@ -123,6 +124,12 @@ last_user_text() {
 # shellcheck disable=SC2329 # called through wait_for
 last_user_text_has() { last_user_text | grep -qF -- "$1"; }
 sha_of() { sha256sum "$1" | cut -d' ' -f1; }
+# Each section below is a check of the run's report, run in order; a section that waits on another is skipped when it fails.
+export REPORT_SHOT_DIR=$SHOTS
+report_shot() { "$H" shot "$1"; }
+report_start paste
+
+start_app() {
 
 echo "=== the second machine and Claude Code on it"
 serve claude || harness_fails "the fake model server did not start"
@@ -146,6 +153,11 @@ wait_for "the app window" 60 "$H" status || harness_fails "the app did not start
 wait_for "a window with no dialog" 30 status_is 's.overlays.length === 0' || harness_fails "a dialog covers the window"
 WINDOW=$(xdotool search --onlyvisible --name Herdr | head -1)
 xdotool windowsize "$WINDOW" 1440 900
+  return 0
+}
+setup "the second machine's fake model server, the X display, the Workspaces layout and the app start" start_app
+
+add_machine() {
 
 # The machine is a second hc core reached by a command that passes bytes both ways, as the owner's machines with a `sh -c`
 # target are; its target is not a plain `sh -c`, so the chat does not take its files for this computer's.
@@ -153,6 +165,11 @@ MACHINE_ADD=$(hc machine add --json --name "$MACHINE" --session machine-b --via 
 echo "hc machine add: $MACHINE_ADD"
 # shellcheck disable=SC2016 # the machine's shell expands $HOME, not this one
 wait_for "the machine to answer" 60 bash -c "hc exec --on $MACHINE sh -c 'echo home=\$HOME' | grep -qF home=$MACHINE_HOME" || harness_fails "the machine did not answer with its own home: $(hc machine ls --json 2>&1 | tr -d '\n' | cut -c1-400)"
+  return 0
+}
+setup "the second machine answers with its own home" add_machine
+
+install_chat() {
 
 # The agents plugin is built from a copy of this checkout, which the container sees read-only.
 COPY=/tmp/repo-copy
@@ -165,6 +182,12 @@ ln -s "$NODE_MODULES" "$COPY/node_modules"
 sh "$COPY/bin/install" --without editor "$HERDR_APP_HOME" > /tmp/install-agents.log 2>&1 || { tail -20 /tmp/install-agents.log >&2; harness_fails "the agents plugin did not build or install"; }
 app_do layout.switch '{"name":"Workspaces"}' > /dev/null
 wait_for "the Workspaces layout with the chat" 30 status_is 's.layout === "Workspaces" && s.errors.length === 0' || { $H status >&2; harness_fails "the layout did not load"; }
+  return 0
+}
+setup "the agents plugin builds and installs, and the Workspaces layout loads with the chat" install_chat
+check_installed_mods "$HERDR_APP_HOME" "the agents plugin builds and installs, and the Workspaces layout loads with the chat"
+
+start_claude() {
 
 SPACE_ARGS="{\"name\":\"paste\",\"machine\":\"$MACHINE\",\"folder\":\"/work\",\"argv\":[\"/tmp/claude-in-work\"]}"
 # shellcheck disable=SC2329 # called through wait_for
@@ -181,6 +204,11 @@ hc send "$TERM_ID" -- "$PROMPT" > /dev/null 2>&1
 # The prompt's own text holds the tool's output, so the turn's end is the final text, which the prompt does not.
 wait_for "the turn to end" 90 screen_has "$TERM_ID" "Done: fake-tool-ok" || harness_fails "Claude Code did not finish its first turn on the machine"
 wait_for "the machine's transcript" 30 has_transcript || check_fails "the machine's Claude Code wrote no transcript under $MACHINE_HOME/.claude/projects"
+  return 0
+}
+setup "Claude Code runs a first turn in a terminal on the machine" start_claude
+
+open_chat() {
 app_do tab.select "{\"id\":\"$TAB\"}" > /dev/null
 sleep 2
 app_do chat.toggle > /dev/null
@@ -188,6 +216,11 @@ wait_for "the chat's Send button" 90 card_idle || { shot 00-no-card.png; harness
 xdotool windowfocus "$WINDOW"
 sleep 2
 shot 01-chat-before-paste.png
+  return 0
+}
+setup "the chat shows its input card for the terminal on the machine" open_chat
+
+check_picture_chip() {
 
 echo "=== a picture on the clipboard, ctrl+v in the empty field"
 convert -size 48x32 xc:'#3366cc' -fill '#dd3333' -draw 'rectangle 0,0 23,15' /tmp/clipboard-image.png
@@ -213,6 +246,11 @@ fact "ctrl+v with a PNG on this computer's clipboard drew the chip $PASTED_NAME,
 sleep 2
 [ "$(images_on_screen)" = "$IMAGES_BEFORE" ] || check_fails "the terminal shows an image the paste did not attach to the chat: a ctrl+v reached Claude Code on the machine; screen: $(hc read "$TERM_ID" 2> /dev/null | tail -6)"
 fact "no ctrl+v reached the terminal on the machine: Claude Code's prompt shows no [Image #1]"
+  return 0
+}
+unit "ctrl+v with a PNG on the clipboard draws a chip and sends no key to the terminal" --needs "the chat shows its input card for the terminal on the machine" check_picture_chip
+
+check_picture_send() {
 
 echo "=== the send delivers the picture to the agent"
 xdotool type --delay 80 -- "describe it"
@@ -229,6 +267,11 @@ wait_for "the card to be idle" 60 card_idle || check_fails "the card did not go 
 wait_for "the picture file to go" 30 bash -c "! ls $PASTES/paste-*.png" || check_fails "the picture file is still under $PASTES after the send: $(ls "$PASTES")"
 fact "the picture file under tmp/chat-paste is gone after the send"
 shot 03-after-picture-send.png
+  return 0
+}
+unit "the send delivers the picture to the agent on the machine" --needs "ctrl+v with a PNG on the clipboard draws a chip and sends no key to the terminal" check_picture_send
+
+check_file_chips() {
 
 echo "=== two files copied in a file manager, ctrl+v in the empty field"
 IMAGES_BEFORE=$(images_on_screen)
@@ -258,6 +301,11 @@ fact "ctrl+v with two files and their icon on this computer's clipboard drew the
 ls "$PASTES"/paste-*.png > /dev/null 2>&1 && check_fails "a picture file was written for a clipboard that holds files: $(ls "$PASTES")"
 sleep 1
 [ "$(images_on_screen)" = "$IMAGES_BEFORE" ] || check_fails "the terminal shows an image the files' paste did not attach to the chat; screen: $(hc read "$TERM_ID" 2> /dev/null | tail -6)"
+  return 0
+}
+unit "ctrl+v with two files on the clipboard draws one chip per file and sends no key" --needs "the send delivers the picture to the agent on the machine" check_file_chips
+
+check_files_send() {
 
 echo "=== the send copies the files beside the terminal"
 xdotool type --delay 80 -- "read these"
@@ -274,5 +322,9 @@ for name in proof-a proof-b; do
 done
 wait_for "the card to be idle" 60 card_idle || check_fails "the card did not go back to Send"
 shot 05-after-files-send.png
-echo "the run found every fact ($FACTS facts)"
-exit 0
+  return 0
+}
+unit "the send copies the files beside the terminal on the machine" --needs "ctrl+v with two files on the clipboard draws one chip per file and sends no key" check_files_send
+
+echo "paste proof: done"
+report_end

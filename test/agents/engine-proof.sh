@@ -18,9 +18,12 @@
 # Shots go to /out/engine/shots, the probe's records to /out/engine/probe.log. What Herdr does is the answer: the run fails only
 # when the harness's own setup breaks (no bundle, no X display, the layout does not install or load, the app does not start,
 # a tab does not open). Run it under `dbus-run-session` (run.sh does).
+# shellcheck disable=SC2329 # each check and its helpers run through unit and wait_for, which shellcheck cannot follow
 set -uo pipefail
 # shellcheck source=agent-env.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
 . /agents/agent-env.sh
+# shellcheck source=report.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
+. /agents/report.sh
 V=0.1.21
 H=herdr-app-$V
 export DISPLAY=:99 XDG_RUNTIME_DIR=/tmp/xdg HERDR_APP_HOME=/tmp/herdr-home
@@ -123,6 +126,11 @@ size_text() {
 
 ANSWERS=""
 VERDICTS=""
+# Each section below is a check of the run's report, run in order.
+export REPORT_SHOT_DIR=$SHOTS
+report_shot() { "$H" shot "$1"; }
+report_start engine
+check_bundles() {
 
 # --- The bundles the host built.
 for variant in "${VARIANTS[@]}"; do
@@ -132,6 +140,11 @@ Q1_TEXT="plain loop $(size_text "$DIST/plain/main.js") (minified $(size_text "$D
 ANSWERS+="Q1: $Q1_TEXT"$'\n'
 VERDICTS+="Q1=yes "
 echo "Q1: $Q1_TEXT"
+  return 0
+}
+setup "the bundles the host built are in the container" check_bundles
+
+start_app() {
 
 # --- The app, as in effect-proof.sh: a scratch app home, the Workspaces layout and the two mods.
 Xvfb :99 -screen 0 1600x1000x24 > /tmp/xvfb.log 2>&1 &
@@ -179,6 +192,12 @@ open_tab() {
   app_do tab.select "{\"id\":\"$TAB\"}" > /dev/null 2>&1
   wait_for "the tab to be shown" 10 status_is "s.tab === \"$TAB\""
 }
+  return 0
+}
+setup "the app starts with the Workspaces layout and the two mods" start_app
+check_installed_mods "$HERDR_APP_HOME" "the app starts with the Workspaces layout and the two mods"
+
+run_rounds() {
 
 # --- The rounds. Each opens the mod's tab, waits for the copy to lay out its root, and closes the tab. The order of the two
 # mods flips each round, so neither always runs first. Each trial's variant and the time just before its tab was created go to
@@ -212,6 +231,11 @@ for round in $(seq "$ROUNDS"); do
   done
 done
 sleep 1
+  return 0
+}
+unit "the rounds open each mod's tab, wait for its first draw and close it" --needs "the app starts with the Workspaces layout and the two mods" run_rounds
+
+question_times() {
 
 # --- Q2: the times, per bundle.
 # times_of <variant>: one line of values for that bundle: for each moment, every round's milliseconds from the call that created
@@ -247,6 +271,11 @@ Q2_TEXT="from the call that created the tab, in ${ROUNDS} rounds, the first of e
 ANSWERS+="Q2: $Q2_TEXT"$'\n'
 if grep -q 'first layout \[.*[0-9]\]' <<< "$Q2_PLAIN" && grep -q 'first layout \[.*[0-9]\]' <<< "$Q2_EFFECT"; then VERDICTS+="Q2=yes "; else VERDICTS+="Q2=no "; fi
 echo "Q2: $Q2_TEXT"
+  return 0
+}
+unit "Q2: the bytes and the time to first draw of each bundle are stated" --needs "the app starts with the Workspaces layout and the two mods" question_times
+
+question_timer() {
 
 # --- Q3: whether each loop keeps drawing from its timer, and whether the two shots show the same list.
 live_of() {
@@ -265,6 +294,10 @@ Q3_TEXT="$LIVE_PLAIN | $LIVE_EFFECT; the round-1 shots of the two bundles differ
 ANSWERS+="Q3: $Q3_TEXT"$'\n'
 if [ "$(log_node 'return ["plain", "effect"].every((v) => recs.some((r) => r.variant === v && r.what === "live"));')" = true ]; then VERDICTS+="Q3=yes "; else VERDICTS+="Q3=no "; fi
 echo "Q3: $Q3_TEXT"
+  return 0
+}
+unit "Q3: whether each loop keeps drawing from its timer and whether the two shots show the same list" --needs "the app starts with the Workspaces layout and the two mods" question_timer
+
 
 echo "=== end"
 echo "window errors: $(window_errors)"
@@ -273,4 +306,4 @@ echo "=== answers"
 printf '%s' "$ANSWERS"
 echo "verdicts: $VERDICTS"
 echo "log: $OUT/engine-proof.log, probe records: $OUT/probe.log, trials: $TRIALS, shots: $SHOTS"
-exit 0
+report_end

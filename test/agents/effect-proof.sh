@@ -21,9 +21,12 @@
 # only when the harness's own setup breaks (no bundle, no X display, the layout does not install or load, the app does not
 # start, the control mod never reports) or the probe never reports `init`, after printing every answer it could give, with the
 # load error the app logged. Run it under `dbus-run-session` (run.sh does).
+# shellcheck disable=SC2329 # each check and its helpers run through unit and wait_for, which shellcheck cannot follow
 set -uo pipefail
 # shellcheck source=agent-env.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
 . /agents/agent-env.sh
+# shellcheck source=report.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
+. /agents/report.sh
 V=0.1.21
 H=herdr-app-$V
 export DISPLAY=:99 XDG_RUNTIME_DIR=/tmp/xdg HERDR_APP_HOME=/tmp/herdr-home
@@ -133,6 +136,11 @@ answer_line() {
   ANSWERS+="$1: $summary"$'\n'
   VERDICTS+="$1=$ok "
 }
+# Each section below is a check of the run's report, run in order.
+export REPORT_SHOT_DIR=$SHOTS
+report_shot() { "$H" shot "$1"; }
+report_start effect
+check_bundle() {
 
 # --- The bundle the host built.
 [ -s "$BUNDLE" ] || harness_fails "no bundle at $BUNDLE; run.sh builds it on the host first"
@@ -145,6 +153,11 @@ SHIM_SITES_FILE=/agents/effect-probe/dist/shim-sites.txt
 SHIM_LINE=$(grep -m1 '^# sites the shim rewrote' "$SHIM_SITES_FILE" 2> /dev/null | sed 's/^# //')
 cp "$SHIM_SITES_FILE" "$OUT/shim-sites.txt" 2> /dev/null
 echo "build: ${SHIM_LINE:-no shim-sites.txt beside the bundle}"
+  return 0
+}
+setup "the bundle the host built is in the container" check_bundle
+
+start_app() {
 
 # --- The app, as in image-proof.sh: a scratch app home, the Workspaces layout and the probe mod.
 Xvfb :99 -screen 0 1600x1000x24 > /tmp/xvfb.log 2>&1 &
@@ -279,11 +292,22 @@ open_tab() {
   app_do tab.select "{\"id\":\"$tab\"}" > /dev/null 2>&1
   wait_for "the tab to be shown" 10 status_is "s.tab === \"$tab\""
 }
+  return 0
+}
+setup "the app starts with the Workspaces layout, the control mod and the probe mod" start_app
+check_installed_mods "$HERDR_APP_HOME" "the app starts with the Workspaces layout, the control mod and the probe mod"
+
+control_mod() {
 
 # --- Q1, from the control mod, which holds no Effect: the harness works when it answers.
 echo "=== the control mod"
 open_tab control "$CONTROL_MOD"
 wait_for "the control mod to answer" 30 grep -q '"what":"q1"' "$PROBE_LOG" || harness_fails "the control mod never logged q1; the app's log ends: $(tail -3 /tmp/app.log | tr '\n' ' ')"
+  return 0
+}
+unit "the control mod, which holds no Effect, answers" --needs "the app starts with the Workspaces layout, the control mod and the probe mod" control_mod
+
+probe_tab() {
 
 # --- The probe's tab, and its answers.
 echo "=== the probe"
@@ -304,6 +328,11 @@ shot q8-result "the probe's tab after Q8: the line an Effect computed, drawn on 
 RESULT_PIXELS=$(pixels_of "$SHOTS/q8-result.png" "$RESULT_COLOR")
 if [ "${RESULT_PIXELS:-0}" -gt "$DRAWN" ]; then RESULT_DRAWN=yes; else RESULT_DRAWN=no; fi
 echo "window errors: $(window_errors)"
+  return 0
+}
+unit "the Effect probe starts in its tab and its answers are read" --needs "the app starts with the Workspaces layout, the control mod and the probe mod" probe_tab
+
+state_answers() {
 
 # --- The answers.
 answer_line Q1 q1
@@ -331,6 +360,10 @@ else
     VERDICTS+="$q=no "
   done
 fi
+  return 0
+}
+unit "the answers of the control mod and the probe are stated" --needs "the app starts with the Workspaces layout, the control mod and the probe mod" state_answers
+
 
 echo "=== end"
 if status_is 's.errors.length === 0'; then echo "window: no errors at the end"; else echo "window: errors at the end: $($H status | tr -d '\n ' | cut -c1-400)"; fi
@@ -340,5 +373,9 @@ printf '%s' "$ANSWERS"
 echo "verdicts: $VERDICTS"
 echo "log: $OUT/effect-proof.log, probe records: $OUT/probe.log, shots: $SHOTS"
 # A probe that never started is a failed run, as the run's contract says, after every answer it could give is printed.
-[ "$PROBE_LOADED" = yes ] || harness_fails "the probe never logged init"
-exit 0
+probe_logged_init() {
+  [ "$PROBE_LOADED" = yes ] || harness_fails "the probe never logged init"
+  return 0
+}
+unit "the Effect probe logged init" probe_logged_init
+report_end

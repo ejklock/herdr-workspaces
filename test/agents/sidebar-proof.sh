@@ -16,7 +16,8 @@
 #   sidebar-done.png           after the turn ended, with the light appearance and the task style back
 # (menu-open.png, the whole screen with the menu open, settings-agent-cards*.png, the dialog before and after the
 # choice, and task-again.png, the noise shot, are kept beside them.)
-# The run fails when
+# Each of these is a check of the run's report (/out/report.md) that fails with its message and the shot it left; a check that
+# waits on another is skipped when it fails. The run fails when
 #   - the window reports errors at the end,
 #   - the task and the activity shots differ in fewer than STYLE_PIXELS plus the noise pixels of the sidebar's card area,
 #     in the light or the dark appearance, or the task shot taken once the task style is chosen again differs from the first
@@ -41,9 +42,12 @@
 #     not start, Claude Code does not take input, the held turn does not start working).
 # The agents plugin is built from a copy of the checkout, as herdr.sh does, and needs the checkout's node_modules, mounted
 # at /repo. Run it under `dbus-run-session` (run.sh does).
+# shellcheck disable=SC2329 # each check and its helpers run through unit and wait_for, which shellcheck cannot follow
 set -uo pipefail
 # shellcheck source=agent-env.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
 . /agents/agent-env.sh
+# shellcheck source=report.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
+. /agents/report.sh
 V=0.1.21
 H=herdr-app-$V
 export DISPLAY=:99 XDG_RUNTIME_DIR=/tmp/xdg HERDR_APP_HOME=/tmp/herdr-home
@@ -118,11 +122,11 @@ harness_fails() {
   exit 1
 }
 
-# FAILURES: what the run found wrong, one per line; the run fails at the end when there is any.
-FAILURES=""
+# fails <message>: a check of the run found something wrong; the check goes on and fails with the message, and the checks
+# that wait on it are skipped.
 fails() {
   echo "FAIL: $1" >&2
-  FAILURES+="$1"$'\n'
+  unmet_here "$1"
 }
 
 # field <name>: the first value of a JSON string field (`"tab": "x"`) of the text on stdin.
@@ -328,6 +332,12 @@ chat_in_place_of() {
 terminal_back_in() {
   probe_holds "d.panes.some(p => p.tab === \"$2\" && p.terminal === \"$1\") && !d.panes.some(p => p.tab === \"$2\" && p.mod === \"chat-view\")"
 }
+# Each section below is a check of the run's report, run in order; a section that waits on another is skipped when it fails.
+export REPORT_SHOT_DIR=$SHOTS
+report_shot() { "$H" shot "$1"; }
+report_start sidebar
+
+start_app() {
 
 # --- The fake model server, Claude Code's config, and the app, as in send-proof.sh.
 serve claude || harness_fails "the fake model server did not start"
@@ -355,6 +365,11 @@ wait_for "the app window" 60 "$H" status || harness_fails "the app did not start
 wait_for "a window with no dialog" 30 status_is 's.overlays.length === 0' || harness_fails "a dialog covers the window"
 WINDOW=$(xdotool search --onlyvisible --name Herdr | head -1)
 xdotool windowsize "$WINDOW" 1440 900
+  return 0
+}
+setup "the fake model server, Claude Code's config, the X display and the app start" start_app
+
+install_chat() {
 
 # --- The agents plugin, built from a copy of this checkout and installed into the running app's home (as herdr.sh does),
 # and a probe mod that logs what a mod sees of the panes, since the app's status names only the focused pane.
@@ -406,11 +421,22 @@ PROBE
 sh "$COPY/bin/install" --without editor "$HERDR_APP_HOME" > /tmp/install-agents.log 2>&1 || { tail -20 /tmp/install-agents.log >&2; harness_fails "the agents plugin did not build or install"; }
 app_do layout.switch '{"name":"Workspaces"}' > /dev/null
 wait_for "the Workspaces layout with the chat" 30 status_is 's.layout === "Workspaces" && s.errors.length === 0' || { $H status >&2; harness_fails "the layout did not load"; }
+  return 0
+}
+setup "the agents plugin builds and installs, and the Workspaces layout loads with the chat" install_chat
+check_installed_mods "$HERDR_APP_HOME" "the agents plugin builds and installs, and the Workspaces layout loads with the chat"
+
+open_space() {
 HOME_TAB=$(app_do space.new '{"name":"sidebar","argv":["bash","-c","cd /work; exec sleep infinity"]}' | field tab)
 wait_for "the sidebar space" 30 status_is 's.space !== null' || harness_fails "no space"
 [ -n "$HOME_TAB" ] || HOME_TAB=$($H status | field tab)
 app_do tab.new '{"name":"probe","mod":"pane-probe"}' > /dev/null
 wait_for "the probe to log the window" 30 grep -q '"what":"state"' "$PROBE_LOG" || harness_fails "the probe never logged the window"
+  return 0
+}
+setup "the sidebar space and the probe mod are up" open_space
+
+start_claude() {
 
 # --- Claude Code on the held turn, in a tab of its own.
 answer=$(app_do tab.new '{"name":"claude","folder":"/work","argv":["/tmp/claude-in-work"]}' 2>&1)
@@ -425,6 +451,11 @@ echo "claude: tab $TAB, terminal $TERM_ID, status $(status_of "$TERM_ID")"
 # The first tab is shown, so the agent's card is not the focused one and "Done" can show when the turn ends.
 show_tab "$HOME_TAB"
 sleep 2
+  return 0
+}
+setup "Claude Code runs the held turn and the first tab is shown" start_claude
+
+check_task_card() {
 
 # --- The default style, while the agent works, then the pointer over the card.
 shot sidebar-task "the default style, the agent working"
@@ -440,6 +471,11 @@ echo "hover: $HOVER pixels of the actions place differ from the shot without the
 if [ "$HOVER" -lt "$HOVER_PIXELS" ] || [ "$HOVER" -lt $((NOISE * 3)) ]; then
   fails "the hover shot differs in only $HOVER pixels of the actions place from the shot without the pointer (at least $HOVER_PIXELS, and three times the $NOISE two shots without it differ in)"
 fi
+  return 0
+}
+unit "the task card shows the working agent and the pointer over it shows the actions" --needs "Claude Code runs the held turn and the first tab is shown" check_task_card
+
+check_chat_action() {
 
 # --- The Chat action: the agent's chat takes the place of its terminal though the card's agent was not the focused one.
 click_at "${CHAT_ACTION[@]}"
@@ -463,6 +499,11 @@ shot sidebar-chat-off "the chat toggled off, the pointer away"
 STUCK=$(differs "$SHOTS/sidebar-task.png" "$SHOTS/sidebar-chat-off.png" "$ACTIONS_AREA")
 echo "chat: $STUCK pixels of the actions place differ between the card before the hover and after the chat round trip"
 [ "$STUCK" -lt "$HOVER_PIXELS" ] || fails "after the chat round trip the actions place differs in $STUCK pixels from the card before the hover (under $HOVER_PIXELS): the actions stayed in place of the time"
+  return 0
+}
+unit "the Chat action puts the agent's chat in the place of its terminal and the toggle gives the terminal back" --needs "the task card shows the working agent and the pointer over it shows the actions" check_chat_action
+
+check_menu() {
 
 # --- The Agents section's menu: its card style row opens Settings > Look, where the style is chosen.
 click_at "${MENU_BUTTON[@]}"
@@ -481,6 +522,11 @@ else
   point "${AWAY_POINT[@]}"
 fi
 sleep 1
+  return 0
+}
+unit "the Agents section's menu opens Settings > Look from its card style row" --needs "the Chat action puts the agent's chat in the place of its terminal and the toggle gives the terminal back" check_menu
+
+check_activity_cards() {
 
 # --- "Activity cards" chosen in Settings > Look.
 ACTIVITY_AT=$(choose_agent_cards activity settings-agent-cards "$ACTIVITY_X_TRIES" "$CARDS_ROW_TRIES")
@@ -496,6 +542,11 @@ shot sidebar-activity "after Activity cards was chosen in Settings > Look"
 STYLE=$(differs "$SHOTS/sidebar-task.png" "$SHOTS/sidebar-activity.png" "$CARD_AREA")
 echo "style: $STYLE pixels of the card area differ between the task and the activity shot; two task shots differ in $STYLE_NOISE"
 [ "$STYLE" -ge $((STYLE_PIXELS + STYLE_NOISE)) ] || fails "the task and activity shots differ in only $STYLE pixels of the card area (at least $STYLE_PIXELS plus the $STYLE_NOISE two task shots differ in)"
+  return 0
+}
+unit "Activity cards chosen in Settings > Look is kept and redraws the sidebar" --needs "the Agents section's menu opens Settings > Look from its card style row" check_activity_cards
+
+check_bar() {
 
 # --- The bar of the activity card moves while the agent works.
 $H shot "$SHOTS/bar-1.png" > /dev/null
@@ -509,6 +560,11 @@ echo "bar: $BAR_FIRST and $BAR_SECOND pixels of the bar's place change between t
 if [ "$BAR_FIRST" -lt "$BAR_PIXELS" ] && [ "$BAR_SECOND" -lt "$BAR_PIXELS" ]; then
   fails "the activity card's bar did not move between three shots 0.3 s apart ($BAR_FIRST and $BAR_SECOND pixels changed, at least $BAR_PIXELS expected once)"
 fi
+  return 0
+}
+unit "the activity card's bar moves while the agent works" --needs "Activity cards chosen in Settings > Look is kept and redraws the sidebar" check_bar
+
+check_card_click() {
 
 # --- A click on the card focuses the agent's tab, as before the styles.
 click_at "${CARD_POINT[@]}"
@@ -516,6 +572,11 @@ if ! wait_for "the click to select the agent's tab" 10 status_is "s.tab === \"$T
   fails "a click on the card did not select the agent's tab $TAB: the window shows $($H status | field tab)"
 fi
 show_tab "$HOME_TAB"
+  return 0
+}
+unit "a click on the card selects the agent's tab" --needs "the activity card's bar moves while the agent works" check_card_click
+
+check_task_again() {
 
 # --- "Task and live line" chosen again in Settings > Look, still in the light appearance, so the dialog takes the clicks
 # as it did for the activity style: the task card must come back.
@@ -530,6 +591,11 @@ shot sidebar-task-back "the task style chosen again in Settings > Look"
 BACK=$(differs "$SHOTS/sidebar-task.png" "$SHOTS/sidebar-task-back.png" "$CARD_AREA")
 echo "style: $BACK pixels of the card area differ between the first task shot and the task style chosen again"
 [ "$BACK" -lt $((STYLE_PIXELS + STYLE_NOISE)) ] || fails "with the task style chosen again the card area differs in $BACK pixels from the first task shot (under $STYLE_PIXELS plus the $STYLE_NOISE noise expected)"
+  return 0
+}
+unit "Task and live line chosen again in Settings > Look brings the task card back" --needs "Activity cards chosen in Settings > Look is kept and redraws the sidebar" check_task_again
+
+check_dark() {
 
 # --- The dark appearance, for the shots of both styles. Both the appearance and the style are written into settings.json
 # from outside the app, and no Settings dialog is opened after such a write (one opened then took no click, see the
@@ -551,18 +617,27 @@ if use_appearance dark; then
 else
   fails "the sidebar's background did not turn dark after appearance dark"
 fi
+  return 0
+}
+unit "the dark appearance and the activity style written into settings.json redraw the sidebar" --needs "Task and live line chosen again in Settings > Look brings the task card back" check_dark
+
+check_turn_ends() {
 
 # --- The turn ends: Escape stops it, with the first tab shown, so the card says Done.
 hc keys "$TERM_ID" escape > /dev/null 2>&1
 wait_for "hc to report $TERM_ID no longer working" 30 not_working "$TERM_ID" || fails "the turn did not end after Escape: hc reports $(status_of "$TERM_ID")"
 sleep 2
 shot sidebar-done "after the turn ended; hc reports $(status_of "$TERM_ID")"
+  return 0
+}
+unit "Escape ends the held turn and the card says Done" --needs "Claude Code runs the held turn and the first tab is shown" check_turn_ends
+
+check_no_errors() {
 
 if status_is 's.errors.length === 0'; then echo "window: no errors at the end"; else fails "the window reports errors: $($H status | tr -d '\n ' | cut -c1-400)"; fi
-echo "=== summary"
-if [ -n "$FAILURES" ]; then
-  printf 'FAILED:\n%s' "$FAILURES"
-  exit 1
-fi
-echo "sidebar proof: passed (style $STYLE pixels light and ${DARK_STYLE:-?} dark against a noise of $STYLE_NOISE, task back $BACK pixels, Agent cards row at ${CARDS_ROW} below the dialog's top, hover $HOVER pixels against a noise of $NOISE, chat round trip $STUCK pixels, bar $BAR_FIRST and $BAR_SECOND pixels); shots: $SHOTS"
-exit 0
+  return 0
+}
+unit "the window reports no errors at the end" --needs "Claude Code runs the held turn and the first tab is shown" check_no_errors
+
+echo "sidebar proof: done (style $STYLE pixels light and ${DARK_STYLE:-?} dark against a noise of $STYLE_NOISE, task back $BACK pixels, Agent cards row at ${CARDS_ROW} below the dialog's top, hover $HOVER pixels against a noise of $NOISE, chat round trip $STUCK pixels, bar $BAR_FIRST and $BAR_SECOND pixels); shots: $SHOTS"
+report_end

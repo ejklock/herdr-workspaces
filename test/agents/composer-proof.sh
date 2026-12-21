@@ -14,12 +14,15 @@
 #      after it goes out with it, so the transcript's user message reads `@notes/plan.md please`.
 #   4. An image on the clipboard, pasted into the input (a paste with no text), is forwarded to Claude Code as Ctrl+V, so its
 #      own prompt shows `[Image #1]`; text typed after it goes out behind it, and the transcript holds it.
-# Shots go to /out/composer/shots, the log to /out/composer/composer-proof.log. The run fails (exit 1) on the first check
-# that does not hold. What no check reads, because the window's accessibility tree names only buttons, is read from the
+# Shots go to /out/composer/shots, the log to /out/composer/composer-proof.log. Each of these is a check of the run's report
+# (/out/report.md), with the shot a failed check left; a check that waits on another is skipped when it fails. What no check reads, because the window's accessibility tree names only buttons, is read from the
 # shots: the placeholder (01-placeholder.png), which row is highlighted and the look of the rows.
+# shellcheck disable=SC2329 # each check and its helpers run through unit and wait_for, which shellcheck cannot follow
 set -uo pipefail
 # shellcheck source=agent-env.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
 . /agents/agent-env.sh
+# shellcheck source=report.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
+. /agents/report.sh
 V=0.1.21
 H=herdr-app-$V
 export DISPLAY=:99 XDG_RUNTIME_DIR=/tmp/xdg HERDR_APP_HOME=/tmp/herdr-home
@@ -100,6 +103,12 @@ last_user_has_image() {
 assistant_lines() { grep -c '"type":"assistant"' "$(transcript)" || true; }
 # shellcheck disable=SC2329 # called through wait_for
 card_idle() { row_box Send 1 > /dev/null; }
+# Each section below is a check of the run's report, run in order; a section that waits on another is skipped when it fails.
+export REPORT_SHOT_DIR=$SHOTS
+report_shot() { "$H" shot "$1"; }
+report_start composer
+
+start_app() {
 
 serve claude || harness_fails "the fake model server did not start"
 configure claude
@@ -127,6 +136,11 @@ wait_for "the app window" 60 "$H" status || harness_fails "the app did not start
 wait_for "a window with no dialog" 30 status_is 's.overlays.length === 0' || harness_fails "a dialog covers the window"
 WINDOW=$(xdotool search --onlyvisible --name Herdr | head -1)
 xdotool windowsize "$WINDOW" 1440 900
+  return 0
+}
+setup "the fake model server, the X display, the Workspaces layout and the app start" start_app
+
+install_chat() {
 
 # The agents plugin is built from a copy of this checkout, which the container sees read-only.
 COPY=/tmp/repo-copy
@@ -141,6 +155,12 @@ app_do layout.switch '{"name":"Workspaces"}' > /dev/null
 wait_for "the Workspaces layout with the chat" 30 status_is 's.layout === "Workspaces" && s.errors.length === 0' || { $H status >&2; harness_fails "the layout did not load"; }
 app_do space.new '{"name":"composer","argv":["bash","-c","cd /work; exec sleep infinity"]}' > /dev/null
 wait_for "the space" 30 status_is 's.space !== null' || harness_fails "no space"
+  return 0
+}
+setup "the agents plugin builds and installs, and the Workspaces layout loads with the chat" install_chat
+check_installed_mods "$HERDR_APP_HOME" "the agents plugin builds and installs, and the Workspaces layout loads with the chat"
+
+start_claude() {
 
 answer=$(app_do tab.new '{"name":"claude","folder":"/work","argv":["/tmp/claude-in-work"]}' 2>&1)
 TAB=$(echo "$answer" | field tab)
@@ -155,6 +175,11 @@ app_do chat.toggle > /dev/null
 wait_for "the chat's Send button" 60 card_idle || harness_fails "the chat shows no input card"
 xdotool windowfocus "$WINDOW"
 sleep 2
+  return 0
+}
+setup "Claude Code runs its first turn in a Herdr terminal and the chat shows its input card" start_claude
+
+check_prompt_line() {
 
 echo "=== the prompt line sits in the bottom row between the left buttons and Send"
 # What the plugin's own commands read says about the account in this container, so the shot is read for the email part
@@ -191,10 +216,20 @@ INK=$(ink_width 00-prompt-line.png)
 [ "${INK:-0}" -gt 60 ] || check_fails "nothing is drawn between the left buttons and Send: its ink is ${INK:-0} px wide"
 [ "$INK" -lt "$LINE_W" ] || check_fails "the prompt line fills the whole room ($INK of $LINE_W px) and may be cut"
 echo "prompt line: $INK px of ink between the buttons, read from 00-prompt-line.png, which must show: ➜ work git:(main)${ACCOUNT_EMAIL:+ $ACCOUNT_EMAIL}"
+  return 0
+}
+unit "the prompt line sits in the bottom row between the left buttons and Send" --needs "Claude Code runs its first turn in a Herdr terminal and the chat shows its input card" check_prompt_line
+
+check_placeholder() {
 
 echo "=== the empty field shows its placeholder"
 shot 01-placeholder.png
 echo "placeholder: read from 01-placeholder.png, which must show: Ask anything. @ files, / commands"
+  return 0
+}
+unit "the empty field shows its placeholder" --needs "Claude Code runs its first turn in a Herdr terminal and the chat shows its input card" check_placeholder
+
+check_slash_menu() {
 
 echo "=== a slash opens the commands above the card"
 SEND_BOX=$(row_box Send 5) || check_fails "no Send button"
@@ -205,6 +240,11 @@ read -r _ ROW_Y _ _ <<< "$(row_box "/hello-there" 5)"
 [ "$ROW_Y" -lt "$SEND_Y" ] || check_fails "the /hello-there row (y $ROW_Y) is not above the card's Send button (y $SEND_Y)"
 echo "menu: /hello-there row at y $ROW_Y, above the Send button at y $SEND_Y"
 shot 02-menu-commands.png
+  return 0
+}
+unit "a slash opens the commands above the card" --needs "Claude Code runs its first turn in a Herdr terminal and the chat shows its input card" check_slash_menu
+
+check_down_arrow() {
 
 echo "=== the down arrow moves the highlight"
 xdotool key Down
@@ -212,6 +252,11 @@ shot 03-menu-down.png
 MOVED=$(differing 02-menu-commands.png 03-menu-down.png)
 [ "${MOVED%%[ .]*}" -gt 100 ] || check_fails "the highlight did not move: only $MOVED pixels differ between the shots"
 echo "highlight: $MOVED pixels differ after the down arrow"
+  return 0
+}
+unit "the down arrow moves the highlight" --needs "a slash opens the commands above the card" check_down_arrow
+
+check_escape() {
 
 echo "=== Escape closes the menu"
 xdotool key Escape
@@ -219,6 +264,11 @@ wait_for "the menu to close" 15 row_gone "/hello-there" || check_fails "Escape l
 shot 04-menu-closed.png
 CLOSED=$(differing 03-menu-down.png 04-menu-closed.png)
 [ "${CLOSED%%[ .]*}" -gt 100 ] || check_fails "the shot did not change when the menu closed ($CLOSED pixels)"
+  return 0
+}
+unit "Escape closes the menu" --needs "the down arrow moves the highlight" check_escape
+
+check_pick_command() {
 
 echo "=== typing again opens it; Enter picks without sending, a second Enter sends the command"
 xdotool key ctrl+a
@@ -240,6 +290,11 @@ echo "send: Claude Code ran /hello-there; its transcript holds the command"
 wait_for "the turn of the command to end" 90 test "$(assistant_lines)" -gt "$BEFORE" || check_fails "the command's turn did not end"
 wait_for "the card to be idle" 60 card_idle || check_fails "the card did not go back to Send"
 sleep 2
+  return 0
+}
+unit "typing again opens the menu, Enter picks the command without sending and a second Enter sends it" --needs "Escape closes the menu" check_pick_command
+
+check_pick_file() {
 
 echo "=== an at sign opens the folder's files; Tab picks; what follows goes out with it"
 xdotool type --delay 80 -- "@pla"
@@ -255,6 +310,11 @@ xdotool key Return
 wait_for "the transcript to hold the message with the file" 60 user_text_has '"@notes/plan.md please"' || check_fails "no user line reads exactly @notes/plan.md please; user lines: $(user_texts | tail -3)"
 echo "send: the transcript's user message reads @notes/plan.md please"
 shot 08-after-send.png
+  return 0
+}
+unit "an at sign opens the folder's files, Tab picks one and what follows goes out with it" --needs "typing again opens the menu, Enter picks the command without sending and a second Enter sends it" check_pick_file
+
+check_paste_image() {
 
 echo "=== an image pasted into the input reaches Claude Code as its own attachment; what is typed after it goes out behind it"
 command -v xclip > /dev/null || harness_fails "no xclip in the container: Claude Code reads the clipboard's image through it, and the image needs it to put one there"
@@ -273,5 +333,8 @@ wait_for "the transcript to hold the text sent after the image" 60 user_text_has
 wait_for "the last user record to hold the image as an image part" 30 last_user_has_image || check_fails "the last user record holds no image part, so the attachment did not reach Claude Code; user lines: $(user_texts | tail -3)"
 echo "send: the transcript's user message holds the text typed after the pasted image, and the image as its own part"
 shot 10-after-image-send.png
-echo "composer proof: all checks held"
-exit 0
+  return 0
+}
+unit "an image pasted into the input reaches Claude Code as its own attachment and what is typed after it goes out behind it" --needs "an at sign opens the folder's files, Tab picks one and what follows goes out with it" check_paste_image
+
+echo "composer proof: done"

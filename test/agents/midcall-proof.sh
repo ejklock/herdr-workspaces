@@ -22,9 +22,12 @@
 # adapter keeps it: no api-request line, each attachment cut to its type unless it carries a notice (kept whole but for
 # its rendered copy), long strings cut.
 # usage: bash midcall-proof.sh      (run.sh midcall starts it)
+# shellcheck disable=SC2329 # each check and its helpers run through unit and wait_for, which shellcheck cannot follow
 set -euo pipefail
 # shellcheck source=agent-env.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
 . /agents/agent-env.sh
+# shellcheck source=report.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
+. /agents/report.sh
 OUT=/out/midcall
 LOG=$OUT/proof.log
 CONFIG_ROOT=/root/midcall-config
@@ -167,7 +170,10 @@ const finish = () => {
 // A check the facts after it need: when it fails the run stops there, so a fact is never stated from what was not found.
 const need = (ok, message) => {
   check(ok, message);
-  if (!ok) finish();
+  if (!ok) {
+    console.log(`SKIP the facts and checks stated after "${message}" :: ${message}`);
+    finish();
+  }
 };
 
 const rel = (path) => relative(CONFIG_ROOT, path);
@@ -335,19 +341,26 @@ finish();
 JS
 }
 
-proof() {
+scenario_ready() {
   prepare
   serve_scenario
+}
+
+# findings: the scenario's run; each `ok` and `fact` line it prints is a fact that held, each `FAIL` line one that did not.
+findings() {
   local status=0
-  drive || status=$?
+  drive 2>&1 | tee "$OUT/drive.log" || status=${PIPESTATUS[0]}
   mkdir -p "$OUT/projects"
   cp -a "$CONFIG_ROOT/projects/." "$OUT/projects/" 2>/dev/null || true
   # The run stops Claude Code while a helper still waits: stop that helper's shell too.
   pkill -f 'sleep 300' 2>/dev/null || true
   echo "drive exit: $status"
-  echo "log: $LOG"
-  return "$status"
+  report_node_checks "$OUT/drive.log" "$status"
 }
 
-proof 2>&1 | tee "$LOG"
-exit "${PIPESTATUS[0]}"
+exec > >(tee "$LOG") 2>&1
+report_start midcall
+setup "the scratch config root and the scenario's fake server are ready" scenario_ready
+unit "the parent's transcript holds each notice as the predictions say, with where it lies against the slow commands" findings
+echo "log: $LOG"
+report_end

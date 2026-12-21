@@ -34,9 +34,12 @@
 # Shots go to /out/loops/shots, the probe's records to /out/loops/probe.log. What Herdr does is the answer: the run fails only
 # when the harness's own setup breaks (no X display, the layout does not install or load, the app does not start, no space or
 # tab opens, the first copy of the probe never reports). Run it under `dbus-run-session` (run.sh does).
+# shellcheck disable=SC2329 # each check and its helpers run through unit and wait_for, which shellcheck cannot follow
 set -uo pipefail
 # shellcheck source=agent-env.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
 . /agents/agent-env.sh
+# shellcheck source=report.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
+. /agents/report.sh
 V=0.1.21
 H=herdr-app-$V
 export DISPLAY=:99 XDG_RUNTIME_DIR=/tmp/xdg HERDR_APP_HOME=/tmp/herdr-home
@@ -150,6 +153,11 @@ answer_line() {
   ANSWERS+="$1: $summary"$'\n'
   VERDICTS+="$1=$ok "
 }
+# Each section below is a check of the run's report, run in order.
+export REPORT_SHOT_DIR=$SHOTS
+report_shot() { "$H" shot "$1"; }
+report_start loops
+start_app() {
 
 # --- The app, as in effect-proof.sh: a scratch app home, the Workspaces layout and the probe mod.
 Xvfb :99 -screen 0 1600x1000x24 > /tmp/xvfb.log 2>&1 &
@@ -185,6 +193,12 @@ open_tab() {
   app_do tab.select "{\"id\":\"$TAB\"}" > /dev/null 2>&1
   wait_for "the tab to be shown" 10 status_is "s.tab === \"$TAB\""
 }
+  return 0
+}
+setup "the app starts with the Workspaces layout and the probe mod" start_app
+check_installed_mods "$HERDR_APP_HOME" "the app starts with the Workspaces layout and the probe mod"
+
+question_phases() {
 
 # --- Q1 and Q2: the phases copy, alone in its tab, clicked once it has started.
 echo "=== Q1 and Q2: the phases copy"
@@ -215,6 +229,11 @@ answer_line Q1 q1
 answer_line Q2 q2
 app_do tab.close "{\"id\":\"$TAB\"}" > /dev/null 2>&1
 sleep 1
+  return 0
+}
+unit "Q1 and Q2: whether a promise resolved in render resumes a task and where set_props on a retained child is accepted" --needs "the app starts with the Workspaces layout and the probe mod" question_phases
+
+question_render_calls() {
 
 # --- Q4: the render-calls copy, alone in its tab.
 echo "=== Q4: cx.timer.after and cx.spawn called from inside render"
@@ -224,6 +243,11 @@ wait_for "the probe to answer Q4" "$RENDER_CALLS_SECONDS" grep -q '"what":"q4"' 
 answer_line Q4 q4
 app_do tab.close "{\"id\":\"$TAB\"}" > /dev/null 2>&1
 sleep 1
+  return 0
+}
+unit "Q4: what cx.timer.after and cx.spawn called from inside render do" --needs "the app starts with the Workspaces layout and the probe mod" question_render_calls
+
+question_readings() {
 
 # --- Q3: seven copies in one tab, each reading one thing, and a driver.
 echo "=== Q3: which readings re-render a root"
@@ -357,6 +381,11 @@ fi
 cause space-name "space.rename renames the shown space" app_do space.rename '{"name":"proof-renamed"}'
 cause shared-write "the driver copy calls setShared after the trigger file changed" set_trigger 1
 sleep 1
+  return 0
+}
+unit "Q3: which readings re-render a mod's root" --needs "the app starts with the Workspaces layout and the probe mod" question_readings
+
+question_counts() {
 
 # --- Q3's counts: per window, each copy's renders (the `stamps` it logged) from the cause to the end of the window.
 Q3_MATRIX=$(node -e '
@@ -405,6 +434,11 @@ else
   echo "Q3: the probe's records could not be read into counts"
 fi
 app_do tab.close "{\"id\":\"$READINGS_TAB\"}" > /dev/null 2>&1
+  return 0
+}
+unit "Q3's counts: each copy's renders per window" --needs "Q3: which readings re-render a mod's root" question_counts
+
+question_hidden() {
 
 # --- Q5: a copy in a tab that is hidden by opening another tab, then shown again.
 echo "=== Q5: a copy in a hidden tab"
@@ -469,6 +503,10 @@ ANSWERS+="Q5: $Q5_LINE"$'\n'
 VERDICTS+="Q5=$Q5_OK "
 app_do tab.close "{\"id\":\"$AWAY_TAB\"}" > /dev/null 2>&1
 app_do tab.close "{\"id\":\"$HIDDEN_TAB\"}" > /dev/null 2>&1
+  return 0
+}
+unit "Q5: a copy in a hidden tab" --needs "the app starts with the Workspaces layout and the probe mod" question_hidden
+
 
 echo "=== end"
 if status_is 's.errors.length === 0'; then echo "window: no errors at the end"; else echo "window: errors at the end: $($H status | tr -d '\n ' | cut -c1-400)"; fi
@@ -477,4 +515,4 @@ echo "=== answers"
 printf '%s' "$ANSWERS"
 echo "verdicts: $VERDICTS"
 echo "log: $OUT/loop-proof.log, probe records: $OUT/probe.log, shots: $SHOTS"
-exit 0
+report_end

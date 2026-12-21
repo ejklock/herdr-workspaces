@@ -14,9 +14,12 @@
 # and shots go to /out/pane/shots. A refusal by Herdr is an answer: the run fails only when the harness's own setup breaks
 # (no X display, the layout does not install or load, the app does not start, the probe mod never reports, tab.new or
 # terminal.open answers no id, or a terminal never prints its marker). Run it under `dbus-run-session` (run.sh does).
+# shellcheck disable=SC2329 # each check and its helpers run through unit and wait_for, which shellcheck cannot follow
 set -uo pipefail
-# shellcheck source=agent-env.sh
+# shellcheck source=agent-env.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
 . /agents/agent-env.sh
+# shellcheck source=report.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
+. /agents/report.sh
 V=0.1.21
 H=herdr-app-$V
 export DISPLAY=:99 XDG_RUNTIME_DIR=/tmp/xdg HERDR_APP_HOME=/tmp/herdr-home
@@ -377,6 +380,11 @@ scenario() {
   differing=$(compare -metric AE -fuzz 3% "$SHOTS/$name-1-before.png" "$SHOTS/$name-5-after.png" null: 2>&1 || true)
   say "Q2$suffix" "with A on the $a_side, after pane.close of the mod pane, terminal.keep of A:${places} A back where it was with ${restored:-none of those places}; terminal sizes before ${sizes_before}after ${sizes_after}; A's process $A_PID alive: $still, its screen and history show marker ${after_pid:-none}, $after_lines of the $A_LINES lines it printed and its first line $after_first ($history_note; the screen has ${after_rows:-?} rows); ${differing%%[ .]*} pixels differ between the shots before and after (3% tolerance, focus colour included)"
 }
+# Each section below is a check of the run's report, run in order.
+export REPORT_SHOT_DIR=$SHOTS
+report_shot() { "$H" shot "$1"; }
+report_start pane
+start_app() {
 
 # --- The app, as in herdr.sh: a scratch app home, the Workspaces layout and the probe mod.
 Xvfb :99 -screen 0 1600x1000x24 > /tmp/xvfb.log 2>&1 &
@@ -410,10 +418,26 @@ echo "probe: the mod reports, $(probe_count init) init records"
 # given and shows the focused terminal, so the probe stands in the terminal's place.
 echo "mod in the terminal's place: $PROBE_MOD (the probe mod, not chat-view)"
 echo "window errors: $($H status | node -e 'console.log(JSON.stringify(JSON.parse(require("fs").readFileSync(0, "utf8")).errors))')"
+  return 0
+}
+setup "the scratch app home, the Workspaces layout, the probe mod and the app start" start_app
+check_installed_mods "$HERDR_APP_HOME" "the scratch app home, the Workspaces layout, the probe mod and the app start"
+
+questions_a_left() {
 
 # --- Q1 to Q3, with A on each side.
 scenario "" left
+  return 0
+}
+unit "Q1 to Q3 with A on the left: a mod pane takes the terminal pane's place and gives it back" --needs "the scratch app home, the Workspaces layout, the probe mod and the app start" questions_a_left
+
+questions_a_right() {
 scenario b right
+  return 0
+}
+unit "Q1b to Q3b with A on the right: a mod pane takes the terminal pane's place and gives it back" --needs "the scratch app home, the Workspaces layout, the probe mod and the app start" questions_a_right
+
+question_tab_new() {
 
 # --- Q4: what a mod's run("tab.new") resolves to, and what terminals() rows carry.
 echo "=== a mod calls run(\"tab.new\")"
@@ -431,6 +455,11 @@ echo "tab-new terminals: $(newest_record tab-new-terminals | cut -c1-700)"
 CLI_ANSWER=$(app_do tab.new '{"name":"cli-tab","argv":["sleep","infinity"],"focus":false}' 2>&1 | tr '\n' ' ' | tr -s ' ')
 HC_KEYS=$(hc ls --json 2> /dev/null | node -e 'const d = JSON.parse(require("fs").readFileSync(0, "utf8")); const rows = Array.isArray(d) ? d : d.terminals || []; console.log(rows[0] ? Object.keys(rows[0]).sort().join(",") : "no rows")' 2>&1)
 say Q4 "in a mod run(\"tab.new\", {argv, focus: true}) returned $(record_node tab-new 'JSON.stringify(d.result) + " (typeof " + d.type + ")"'), and the window went from $TABS_BEFORE to $TABS_AFTER tabs with panes; terminals() rows carry keys [$(record_node tab-new-terminals 'd.terminals[0].keys.join(",")')], argv present on $(record_node tab-new-terminals 'd.terminals.filter(t => t.argv !== null).length') of $(record_node tab-new-terminals 'd.terminals.length') rows (the rows of the sleeping terminals this run started with their argv: $(record_node tab-new-terminals 'd.terminals.filter(t => t.argv && t.argv.includes("sleep")).map(t => t.address + " " + JSON.stringify(t.argv)).join(" | ")')); the CLI answers the same command with: $CLI_ANSWER; hc ls --json rows carry [$HC_KEYS]"
+  return 0
+}
+unit "Q4: what a mod's run of tab.new resolves to and what terminals() rows carry" --needs "the scratch app home, the Workspaces layout, the probe mod and the app start" question_tab_new
+
+question_one_pane() {
 
 # --- Q5: a tab with one pane.
 echo "=== a tab with one pane"
@@ -461,10 +490,14 @@ panes_now "after pane.split of the parked pane's id with the mod"
 shot single-3-split "after pane.split with the mod on the parked pane's id"
 SINGLE_LISTED=$(state_node "d.tabs.includes(\"$SINGLE_TAB\") ? \"still listed\" : \"gone from the space's tabs\"")
 say Q5 "terminal.park of the only pane of a tab left $SINGLE_PANES panes in the tab, and the tab is $SINGLE_LISTED (the window then shows tab $($H status | field tab), not $SINGLE_TAB); the terminal is $SINGLE_FATE; pane.split of the parked pane's id with the mod: exit $SPLIT_REFUSED, $(echo "$SPLIT_ANSWER" | tr '\n' ' ' | tr -s ' ')"
+  return 0
+}
+unit "Q5: what the mod pane does to a tab with one pane" --needs "the scratch app home, the Workspaces layout, the probe mod and the app start" question_one_pane
+
 
 if status_is 's.errors.length === 0'; then echo "window: no errors at the end"; else echo "window: errors at the end: $($H status | tr -d '\n ' | cut -c1-400)"; fi
 # The summary prints the lines say kept, never the log, which tee is still writing.
 echo "=== answers"
 printf '%s' "$ANSWERS"
 echo "log: $OUT/pane-proof.log, shots: $SHOTS"
-exit 0
+report_end

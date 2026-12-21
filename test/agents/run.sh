@@ -64,6 +64,9 @@
 # the chat's field as a person does: it checks a chip per paste, that no key reaches the terminal, that the send delivers the
 # picture to the agent's transcript on the machine and copies the files beside the terminal, and that the picture's file is gone
 # after the send, with shots, to $AGENTS_OUT/paste (paste-proof.sh); it ends "the run found every fact" or names the failed fact.
+# Every mode writes one report, $AGENTS_OUT/report.md, with a line per check: passed, failed with its message and the shot
+# it took, or skipped, naming the failed check it waits on. Its last line counts them, and it is also the last line of the
+# output. report.sh does this; the probe goes on past a failed check that the next checks do not wait on.
 # usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine>
 set -eu
 case ${1:-} in
@@ -74,6 +77,14 @@ DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$DIR/../.." && pwd)
 OUT=${AGENTS_OUT:-/tmp/claude-$(id -u)/chat-s0b}
 IMAGE=herdr-chat-s0b
+# host_fails <message>: a failure on the host, before a probe could run: the report holds it as the one failed check.
+host_fails() {
+  mkdir -p "$OUT"
+  printf '# %s\n- failed: the host prepares the run: %s\nChecks: 0 passed, 1 failed, 0 skipped\n' "$mode" "$1" > "$OUT/report.md"
+  echo "run.sh $mode: $1" >&2
+  echo "Checks: 0 passed, 1 failed, 0 skipped"
+  exit 1
+}
 # One container per run, named with this shell's pid, so two runs (of one mode or two) can share the machine; the trap
 # below removes it when the run ends.
 NAME=herdr-chat-s0b-$mode-$$
@@ -82,7 +93,7 @@ NAME=herdr-chat-s0b-$mode-$$
 # no other checkout's node_modules can stand in for it: a git worktree runs `npm install` of its own first. Checked before
 # any host build or Docker call.
 if [ ! -d "$REPO/node_modules" ]; then
-  echo "run.sh $mode: no node_modules at $REPO/node_modules; run \`npm install\` there first" >&2; exit 1
+  host_fails "no node_modules at $REPO/node_modules; run \`npm install\` there first"
 fi
 
 # Two runs share this checkout's build folder. The host builds below run under one lock file at a time, created by the
@@ -94,12 +105,13 @@ fi
 LOCK=$REPO/build/.agents-host-lock
 SNAP=$OUT/.build-$$
 mkdir -p "$REPO/build" "$OUT"
+rm -f "$OUT/report.md"
 waited=0
 until (set -C; : > "$LOCK") 2>/dev/null; do
   # No lock to wait for and a build folder this run cannot write: waiting would not help, so say so at once.
-  if [ ! -e "$LOCK" ] && [ ! -w "$REPO/build" ]; then echo "run.sh $mode: cannot write $REPO/build" >&2; exit 1; fi
+  if [ ! -e "$LOCK" ] && [ ! -w "$REPO/build" ]; then host_fails "cannot write $REPO/build"; fi
   if [ "$waited" -ge 600 ]; then
-    echo "run.sh $mode: another run has held $LOCK for ten minutes; remove that file if no run is building" >&2; exit 1
+    host_fails "another run has held $LOCK for ten minutes; remove that file if no run is building"
   fi
   sleep 1; waited=$((waited + 1))
 done
@@ -109,11 +121,11 @@ trap 'exit 143' TERM
 # The probe mod's bundle is built here, on the host, because the container has no network. The build runs `npm ci` from the
 # lockfile on every run: it installs from npm's cache when the packages are there, and from the registry otherwise.
 if [ "$mode" = effect ]; then
-  sh "$DIR/effect-probe/build.sh" || { echo "run.sh effect: the bundle did not build" >&2; exit 1; }
+  sh "$DIR/effect-probe/build.sh" || host_fails "the effect bundle did not build"
 fi
 # The engine probe's two bundles are built here for the same reason, and the build checks that both draw the same tree.
 if [ "$mode" = engine ]; then
-  sh "$DIR/engine-probe/build.sh" || { echo "run.sh engine: the bundles did not build" >&2; exit 1; }
+  sh "$DIR/engine-probe/build.sh" || host_fails "the engine bundles did not build"
 fi
 # These modes install the chat with the reader helper the container reads from build/agents/helper, which is built on
 # the host: it is built from this checkout's source on every run (cargo keeps it when nothing changed). On a Linux x86_64
@@ -121,7 +133,7 @@ fi
 # musl) builds another target, and the container may run an older musl build left in build/agents/helper.
 case $mode in
   herdr|sidebar|composer|paste|bg)
-    sh "$REPO/src/plugins/agents/helper/bin/build" >/dev/null || { echo "run.sh $mode: the reader helper did not build" >&2; exit 1; }
+    sh "$REPO/src/plugins/agents/helper/bin/build" >/dev/null || host_fails "the reader helper did not build"
     ;;
 esac
 # The workspaces mod is installed from its plugin's build, which the container cannot make: it has no network, and no Herdr
@@ -129,7 +141,7 @@ esac
 # for every mode that runs bin/install; the install keeps a build that no source is newer than.
 case $mode in
   herdr|pane|send|image|effect|host-probe|sidebar|composer|paste|requests|loops|engine)
-    (cd "$REPO" && npm run emit --silent --workspace src/plugins/workspaces) || { echo "run.sh $mode: the workspaces plugin did not emit" >&2; exit 1; } ;;
+    (cd "$REPO" && npm run emit --silent --workspace src/plugins/workspaces) || host_fails "the workspaces plugin did not emit" ;;
 esac
 rm -rf "$SNAP"; mkdir -p "$SNAP"
 if [ -d "$REPO/build/workspaces" ]; then cp -R "$REPO/build/workspaces" "$SNAP/workspaces"; fi
@@ -188,5 +200,16 @@ else
   docker exec "$NAME" bash /agents/turn.sh "$mode" || status=$?
 fi
 docker exec "$NAME" chown -R "$(id -u):$(id -g)" /out
-echo "run.sh $mode: exit $status"
+# A probe that stopped outside every check (the script ended, or the container died) left no count line: that is a failed
+# check of its own, and the report ends with the count.
+report=$OUT/report.md
+if [ ! -f "$report" ] || ! tail -n 1 "$report" | grep -q '^Checks: '; then
+  [ -f "$report" ] || printf '# %s\n' "$mode" > "$report"
+  printf -- '- failed: the probe ends its run: it stopped with exit %s before it counted its checks\n' "$status" >> "$report"
+  printf 'Checks: %s passed, %s failed, %s skipped\n' "$(grep -c '^- passed: ' "$report" || true)" "$(grep -c '^- failed: ' "$report" || true)" \
+    "$(grep -c '^- skipped: ' "$report" || true)" >> "$report"
+  [ "$status" -ne 0 ] || status=1
+fi
+echo "run.sh $mode: exit $status, report $report"
+tail -n 1 "$report"
 exit "$status"

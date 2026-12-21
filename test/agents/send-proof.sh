@@ -16,10 +16,14 @@
 # and a shot of the window to /out/send/shots. What hc send does is the answer: the run fails only when its own setup
 # breaks (no X display, the layout does not install or load, the app does not start, Claude Code does not take input,
 # the held turn does not start working or stay open, the window does not take the typed draft). Run it under
-# `dbus-run-session` (run.sh does).
+# `dbus-run-session` (run.sh does). Each scenario is a check of the run's report (/out/report.md): it passes when the send was
+# timed and looked at, and the Sn line it prints is the answer.
+# shellcheck disable=SC2329 # each check and its helpers run through unit and wait_for, which shellcheck cannot follow
 set -uo pipefail
 # shellcheck source=agent-env.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
 . /agents/agent-env.sh
+# shellcheck source=report.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
+. /agents/report.sh
 V=0.1.21
 H=herdr-app-$V
 export DISPLAY=:99 XDG_RUNTIME_DIR=/tmp/xdg HERDR_APP_HOME=/tmp/herdr-home
@@ -256,6 +260,11 @@ BLOCKED_SENDS=()
 remember_if_blocked() {
   [ "$BLOCKED" = 1 ] && BLOCKED_SENDS+=("$1|$2|$3|$4|$SENT_AT")
 }
+# Each section below is a check of the run's report, run in order.
+export REPORT_SHOT_DIR=$SHOTS
+report_shot() { "$H" shot "$1"; }
+report_start send
+start_app() {
 
 # --- The fake model server, Claude Code's config, and the app, as in herdr.sh.
 serve claude || harness_fails "the fake model server did not start"
@@ -286,6 +295,12 @@ app_do space.new '{"name":"send","argv":["bash","-c","cd /work; exec sleep infin
 wait_for "the send space" 30 status_is 's.space !== null' || harness_fails "no space"
 echo "app: Herdr $V, $(hc --version), $(claude --version), hc config: $(cat "$HOME/.config/herdr-core/config.toml" 2> /dev/null || echo "none (defaults)")"
 echo "hc --help on the draft hold: $(hc --help | grep -A1 'draft_wait' | one_line)"
+  return 0
+}
+setup "the fake model server, the X display, the Workspaces layout and the app start" start_app
+check_installed_mods "$HERDR_APP_HOME" "the fake model server, the X display, the Workspaces layout and the app start"
+
+scenario_s1() {
 
 # --- S1: idle, empty prompt.
 echo "=== S1"
@@ -295,6 +310,11 @@ timed_send S1 "Claude Code idle (hc status $(status_of "$TERM_ID")), empty promp
 remember_if_blocked S1 "$TAB" "$TERM_ID" "$S1_TEXT"
 after_send "$TERM_ID" "$S1_TEXT"
 shot "$TAB" s1-idle-empty "after the send to an idle Claude Code with an empty prompt"
+  return 0
+}
+unit "S1: hc send to an idle Claude Code with an empty prompt is timed" --needs "the fake model server, the X display, the Workspaces layout and the app start" scenario_s1
+
+scenario_s2() {
 
 # --- S2: idle, a draft typed with hc keys.
 echo "=== S2"
@@ -307,6 +327,11 @@ timed_send S2 "Claude Code idle (hc status $(status_of "$TERM_ID")), \"hello\" t
 remember_if_blocked S2 "$TAB" "$TERM_ID" "$S2_TEXT"
 after_send "$TERM_ID" "$S2_TEXT"
 shot "$TAB" s2-idle-draft "after the send over a draft typed with hc keys"
+  return 0
+}
+unit "S2: hc send over a draft typed with hc keys is timed" --needs "the fake model server, the X display, the Workspaces layout and the app start" scenario_s2
+
+scenario_s3() {
 
 # --- S3 and S4: working on a held turn.
 echo "=== S3"
@@ -326,6 +351,11 @@ shot "$WORKING_TAB" s3-working-before "Claude Code working on the held turn, bef
 S3_TEXT="Third message, sent while the agent works."
 timed_send S3 "Claude Code working on a held turn (hc status $(status_of "$WORKING_T")), empty prompt" "$WORKING_T" "$S3_TEXT"
 remember_if_blocked S3 "$WORKING_TAB" "$WORKING_T" "$S3_TEXT"
+  return 0
+}
+unit "S3: hc send to Claude Code working on a held turn is timed" --needs "the fake model server, the X display, the Workspaces layout and the app start" scenario_s3
+
+scenario_s4() {
 # S4 goes at once, while the turn S3 sent into may still be working; both are looked at afterwards.
 echo "=== S4"
 S4_TEXT="Fourth message, sent right after the third."
@@ -337,6 +367,11 @@ shot "$WORKING_TAB" s3-working "after S3's send and S4's right after it"
 echo "S4's text:"
 after_send "$WORKING_T" "$S4_TEXT"
 shot "$WORKING_TAB" s4-working-again "after S4's send, the second while Claude Code worked on the held turn"
+  return 0
+}
+unit "S4: a second hc send right after the first, while Claude Code works, is timed" --needs "S3: hc send to Claude Code working on a held turn is timed" scenario_s4
+
+scenario_s5() {
 
 # --- S5: as S2, with --force.
 echo "=== S5"
@@ -349,6 +384,11 @@ timed_send S5 "as S2 with --force: Claude Code idle (hc status $(status_of "$TER
 remember_if_blocked S5 "$TAB" "$TERM_ID" "$S5_TEXT"
 after_send "$TERM_ID" "$S5_TEXT"
 shot "$TAB" s5-idle-draft-force "after the forced send over a draft typed with hc keys"
+  return 0
+}
+unit "S5: hc send --force over a draft typed with hc keys is timed" --needs "the fake model server, the X display, the Workspaces layout and the app start" scenario_s5
+
+scenario_s7() {
 
 # --- S7: idle, a draft typed through the window as a person types it.
 echo "=== S7"
@@ -361,6 +401,11 @@ timed_send S7 "Claude Code idle (hc status $(status_of "$TERM_ID")), \"hello\" t
 remember_if_blocked S7 "$TAB" "$TERM_ID" "$S7_TEXT"
 after_send "$TERM_ID" "$S7_TEXT"
 shot "$TAB" s7-idle-draft-window "after the send over a draft typed through the window"
+  return 0
+}
+unit "S7: hc send over a draft typed through the window is timed" --needs "the fake model server, the X display, the Workspaces layout and the app start" scenario_s7
+
+scenario_s6() {
 
 # --- S6: each blocked send, looked at again once LATER seconds have passed since it started.
 echo "=== S6"
@@ -377,10 +422,14 @@ for blocked in "${BLOCKED_SENDS[@]}"; do
   say S6 "after $tag (blocked, stopped at $LIMIT s), $(seconds_of $(($(now_ms) - started))) s after its send started: hc status $(status_of "$terminal"); the sent text on the screen: $on_screen; transcript lines holding it: $(transcript_kinds "$text"); the prompt shows: $(prompt_shows "$terminal")"
   shot "$tab" "$name" "Claude Code's prompt $LATER s after the blocked send of $tag started"
 done
+  return 0
+}
+unit "S6: each send still blocked when stopped is looked at again" --needs "the fake model server, the X display, the Workspaces layout and the app start" scenario_s6
+
 
 if status_is 's.errors.length === 0'; then echo "window: no errors at the end"; else echo "window: errors at the end: $($H status | tr -d '\n ' | cut -c1-400)"; fi
 # The summary prints the lines say kept, never the log, which tee is still writing.
 echo "=== summary"
 printf '%s' "$ANSWERS"
 echo "log: $OUT/send-proof.log, shots: $SHOTS"
-exit 0
+report_end

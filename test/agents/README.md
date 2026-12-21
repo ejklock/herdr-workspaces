@@ -27,6 +27,39 @@ Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcri
 `engine/` for the `engine` mode, `subagents/` for the `subagents` mode, `handback/` for the `handback` mode, `bg/` for the `bg` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
 give each its own `AGENTS_OUT` so their output does not mix.
 
+## The report
+
+Every mode writes one report per run, `$AGENTS_OUT/report.md`, with one line per check:
+
+```
+- passed: <the check>
+- failed: <the check>: <the message, with the line that failed> [screenshot: shots/failed-<check>.png]
+- skipped: <the check>: waits on "<the failed check>" (failed)
+Checks: 12 passed, 1 failed, 3 skipped
+```
+
+- The report ends with the count line, and that line is also the last line `run.sh` prints. The run exits 1 when any
+  check failed, and 0 otherwise.
+- A failed check does not stop the run. A check that waits on another one (`--needs`) is skipped, naming the failed
+  check, when that check failed or was itself skipped; every other check still runs. A setup step that every later check
+  needs (the X display and the app, the plugin's install, the fake model's servers) still ends the run: it is reported
+  as a failed check and every remaining check as skipped.
+- A mode that installs mods runs `herdr-app check` on each installed mod, and reports one check per mod
+  ("herdr-app check passes on the mod <name>"), the probe mods of the scratch app home included.
+- A step that shoots the window leaves `shots/failed-<check>.png` when it fails, and its report line names the file.
+- When the host cannot prepare the run (no `node_modules`, the helper build, the bundles), the report holds one failed
+  check, "the host prepares the run", with the reason. When a probe stops before it counts its checks, `run.sh` adds a
+  failed check with the probe's exit status.
+- `report.sh` is the library (mounted in the container at `/agents/report.sh`): `report_start <mode>` plans the checks
+  it finds as `unit "<name>"` and `setup "<name>"` lines of the probe, `unit <name> [--needs <check>]... <function>
+  [args]` runs the function in a subshell and carries its variables, functions and working directory over to the
+  later checks even when it fails, `setup` is a `unit` whose failure ends the run, `fact`, `unmet` and `unmet_here`
+  add a passed or a failed line inside a check, `check_installed_mods <app home>` adds the `herdr-app check` lines, and
+  `report_end` writes the count line. A probe that runs under Node prints `ok`, `FAIL`, `fact:` and `SKIP <check> ::
+  <the check it waits on>` lines, which `report_node_checks` turns into report lines.
+- `bash test/agents/report-test.sh` tests the library on small probes, with no Docker: planted failures, the skipped
+  dependents, the setup that ends the run, the state a check carries over and the mod checks.
+
 ## How it runs
 
 - The image `herdr-chat-s0b` (`Dockerfile`) builds from this folder alone: `ubuntu:24.04` by tag and digest, Xvfb,
@@ -88,8 +121,8 @@ sh test/agents/run.sh herdr   # builds the helper on the host first, under build
 - Then `herdr.sh` sends `/clear` and the prompt again with `hc send`, waits for a turn of a new session in the
   transcripts, and asks again after the terminal's next turn: the answer must be the new session and its file, and
   differ from the first.
-- `run.sh` builds the helper on the host first and stops with a message when the build fails; the run also stops when
-  `build/agents/helper/manifest.json` is missing.
+- `run.sh` builds the helper on the host first and ends with a report of one failed check, "the host prepares the run",
+  when the build fails; the run also ends that way when `build/agents/helper/manifest.json` is missing.
 
 ## The chat beside Claude Code
 
@@ -354,8 +387,8 @@ What Herdr 0.1.21 answers:
 `run.sh composer` runs `composer-proof.sh` in the same container as the `herdr` mode: Claude Code on its fake server in
 a Herdr 0.1.21 terminal, in `/work`, a git repository with two project commands (`hello-there` and `hello-world`) and
 the file `notes/plan.md`, with the chat shown beside it and the keyboard driven by `xdotool`, as a person types. The
-menu's rows are buttons named by what they pick, so the accessibility tree is read for them. It fails (exit 1) on the
-first check that does not hold:
+menu's rows are buttons named by what they pick, so the accessibility tree is read for them. Each check that does not
+hold is a failed line of the report, and the checks that wait on it are skipped:
 
 - The input card's bottom row holds a prompt line between the Attach files button and the Send button: the shot of that room
   holds ink that does not fill it. The line is read from `00-prompt-line.png`, which must show `➜ work git:(main)` in the
@@ -396,8 +429,8 @@ reads the parent's transcript (the line of each `Agent` call and of its tool res
 records that end a turn, the output file a tool result names), each sub-agent file (records, the tool call still
 without a result) and meta file. Afterwards it prints each finding as a `fact:` line with the file and line it comes
 from (a sampled value with its sample number, a meta file by its name), and a `check` line (`ok` or `FAIL`) where the
-run compares two files. It fails (exit 1) on a fact it did not find, and stops at the first one that later facts
-depend on:
+run compares two files. A fact it did not find is a failed line of the report, and the facts that wait on it are
+skipped:
 
 - Claude Code does not exit 0, or a result event of its stream is an error or not the parent's final text;
 - the request the fake server received has no `Agent` tool, has a `Task` tool, or has no `run_in_background` input
@@ -539,7 +572,7 @@ S1, S2, S3, S5 and S7 each start a Claude Code in a tab of its own; S4 sends to 
   `send/shots`: `s1-idle-empty`, `s2-draft-before`, `s2-idle-draft`, `s3-working-before`, `s3-working` (after S3's
   and S4's sends), `s4-working-again`, `s5-draft-before`, `s5-idle-draft-force`, `s7-draft-before`,
   `s7-idle-draft-window`, and `s6-after-sn` per blocked send. The log is `send/send-proof.log` and ends with a
-  summary of the `Sn:` lines; `run.sh` then prints `run.sh send: exit <status>`. The run exits 0 whatever `hc send`
+  summary of the `Sn:` lines; `run.sh` then prints `run.sh send: exit <status>` and the report's count line. The run exits 0 whatever `hc send`
   does; it fails only when its own setup breaks (no X display, the layout or the app, Claude Code never taking input,
   the held turn not staying open by itself, or the window not taking the typed draft).
 
@@ -799,8 +832,8 @@ compares two records: the launch record of each sub-agent (the parent's tool res
 first notice of `resumed`, the `SendMessage` call and its tool result, the second notice of `resumed` with its
 `<task-id>` and the `<tool-use-id>` of the `SendMessage` call, the ordinary notice, the absence of any notice for
 `running` and its files that say it still runs, and the error result of the refused call. It also prints one line per
-record of the parent's transcript. It fails (exit 1) on a fact it did not find, and stops at the first one that later
-facts depend on. The log goes to `$AGENTS_OUT/handback/proof.log`, the fake server's log to `server.log`, the config
+record of the parent's transcript. A fact it did not find is a failed line of the report, and the facts that wait on it
+are skipped. The log goes to `$AGENTS_OUT/handback/proof.log`, the fake server's log to `server.log`, the config
 root's `projects/` tree to `projects/`, and the parent's transcript as the agents plugin's fixture keeps it (no
 `api-request` line, each attachment cut to its type, strings over 400 characters cut) to `parent.trimmed.jsonl`. Run it
 with `sem --id se-heavy -j 2 --fg sh test/agents/run.sh handback`.
