@@ -172,9 +172,9 @@ const heardOpen = (answer: OpenAnswer): Heard =>
   answer.kind === "lines" ? { kind: "lines", lines: answer.lines, reset: true } : answer;
 
 /**
- * The conversation of one terminal at a time: `observe` it from each frame, and draw `state()`.
+ * The conversation of one terminal at a time: `observe` it after a draw whenever what the chat sees changed, and draw `state()`.
  *
- * The session asks `hc get` for the terminal when it is first shown, when its turn changes, and at its next draw once 30 s have passed on one turn, however often
+ * The session asks `hc get` for the terminal when it is first shown, when its turn changes, and at its next `observe` once 30 s have passed on one turn, however often
  * `observe` is called, binds it, opens one follower on the transcript the binding names and feeds the follower's
  * answers to the conversation. Everything it starts ends when the chat hides, another terminal is shown or the
  * terminal closes. `commands` and `files` tell the composer's menu what the agent offers, and `folder` tells the card
@@ -220,10 +220,10 @@ export class ChatSession {
   }
 
   /**
-   * Tells the session which terminal the chat shows. Cheap and idempotent: a frame may call it every time it draws.
+   * Tells the session which terminal the chat shows. Idempotent: the chat calls it after a draw, whenever what it sees changed.
    * A terminal that is not the one shown before, or whose program changed, replaces the earlier one and ends its
-   * follower; a Claude Code terminal whose turn differs from the last one asked about, that was last asked about 30 seconds ago or more, or that holds a message sent 3 seconds ago or more that the conversation does not show yet (once per send, past the kept binding), is asked about again at that draw. It never
-   * calls `changed`, so it is safe to call while drawing.
+   * follower; a Claude Code terminal whose turn differs from the last one asked about, that was last asked about 30 seconds ago or more, or that holds a message sent 3 seconds ago or more that the conversation does not show yet (once per send, past the kept binding), is asked about again at that call. It never
+   * calls `changed`, but it starts host calls, so it is never called while drawing.
    *
    * @param {Observation} observation - The terminal shown, if any, and the address of every terminal that exists.
    */
@@ -256,7 +256,7 @@ export class ChatSession {
 
   /**
    * Whether the shown terminal is due to be asked about again: 30 s have passed on one turn since it last was, or 3 s since a send the conversation does not show yet. The chat
-   * draws once when this turns true, so its `observe` asks even while nothing else redraws it.
+   * draws once when this turns true and tells the session again after that draw, so its `observe` asks even while nothing else redraws it.
    *
    * @returns {boolean} True when the next `observe` would ask Herdr about the terminal again.
    */

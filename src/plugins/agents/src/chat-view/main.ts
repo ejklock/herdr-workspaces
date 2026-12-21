@@ -29,10 +29,15 @@ import {
 } from "herdr";
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, Palette, STATUS_PULSE } from "@herdr-ade/look";
 import { localMachines } from "@herdr-ade/kernel";
+import { mount, type MountedView } from "@herdr-ade/view-program";
 import { createHelperRunners } from "../helper/runner.ts";
+import type { Clock } from "#follow/follow.ts";
 import type { AgentRequest, HelperRunners, ImageReference, RequestAnswer, SubAgent, Turn } from "@herdr-ade/agent-port";
 import { backCommand } from "../chat/pane-swap.ts";
 import { adapterChooser, promptReaderFor, requestAdapterFor } from "#adapters/registry.ts";
+import { conversationAdapters, linkSession, sessionSource } from "#adapters/session.ts";
+import type { Msg, Seen } from "#ui/conversation/model.ts";
+import { conversationProgram } from "#ui/conversation/program.ts";
 import { Arrivals } from "./arrivals.ts";
 import { fileSize } from "./attachments.ts";
 import {
@@ -281,7 +286,16 @@ function observedTerminals(): Observed {
   return lists.terminals.map((row) => [row.address, statusOfTerminal(row.address, lists)] as const);
 }
 
-export default class ChatView extends View {
+/** What a screen is built from besides the context and the props: the hidden copy's none, or the session and what runs it. */
+type ScreenParts =
+  | { readonly host: true }
+  | { readonly host: false; readonly runners: HelperRunners; readonly session: ChatSession; readonly clock: Clock };
+
+/**
+ * Everything the chat draws and does besides the root program's own state: the fields, the timers and the drawing of one
+ * session's state. The root program lends it its screen through its handles and draws it.
+ */
+class ChatScreen {
   private entered = false;
   /** True until the chat is laid out: nothing is followed before. */
   private hidden = true;
@@ -412,17 +426,21 @@ export default class ChatView extends View {
   /** Whether the chat already asked for the draw its due session recheck needs. */
   private recheckAsked = false;
 
-  override init(_props: unknown, cx: AsyncContext): void {
+  /**
+   * @param {AsyncContext} cx - The view's context.
+   * @param {Record<string, unknown>} given - The props Herdr gave the copy (a pane split off with a mod hands them to `props()`, not to `init`).
+   * @param {ScreenParts} parts - The session and what runs it; none for the hidden copy, which only looks at the queue.
+   */
+  constructor(cx: AsyncContext, given: Record<string, unknown>, parts: ScreenParts) {
     this.asyncContext = cx;
-    this.host = isHostCopy(props());
-    if (this.host) {
+    this.host = parts.host;
+    if (parts.host) {
       this.lookAtQueue(cx);
       return;
     }
-    // A pane split off with a mod hands its props to props(), not to init.
-    const named: unknown = props()?.terminal;
+    const named: unknown = given["terminal"];
     this.terminal = typeof named === "string" && named !== "" ? named : undefined;
-    const pinned: unknown = props()?.subAgent;
+    const pinned: unknown = given["subAgent"];
     this.pinned = typeof pinned === "string" && pinned !== "" ? pinned : undefined;
     this.chosen = this.pinned;
     this.subScroll = ScrollHandle.new();
@@ -437,16 +455,9 @@ export default class ChatView extends View {
       changed: () => this.cardChanged(cx),
     });
     this.lookAtQueue(cx);
-    const clock = { now: () => Date.now(), sleep: (milliseconds: number) => cx.sleep(milliseconds) };
-    const runners = createHelperRunners({ exec, hc, appHome, readTextFile });
-    this.runners = runners;
-    this.session = new ChatSession({
-      hc,
-      adapterFor: adapterChooser(runners, clock, exec),
-      exec,
-      clock,
-      changed: () => this.sessionChanged(cx),
-    });
+    const { clock } = parts;
+    this.runners = parts.runners;
+    this.session = parts.session;
     this.menu = new CompletionMenu(clock);
     this.menuFocus = cx.focus_handle();
     this.paneFocus = cx.focus_handle();
@@ -589,7 +600,8 @@ export default class ChatView extends View {
     if (pane !== undefined) this.branch = pane.branch;
   }
 
-  override close(): void {
+  /** Releases what the screen holds: the timers of the hidden copy, the shared composer's seat, the session and the host handles. */
+  close(): void {
     this.looking?.cancel();
     this.leaveComposer?.();
     this.session?.hide();
@@ -929,31 +941,32 @@ export default class ChatView extends View {
 
   /**
    * Runs when the session's state changed because something finished: starts the entrance of the turns that arrived,
-   * keeps the area at the newest row, or at the turn the person was at when earlier turns came in, and asks for a redraw.
+   * keeps the area at the newest row, or at the turn the person was at when earlier turns came in, and follows the
+   * sub-agent chosen. It asks for no redraw: the root program does, once the state it holds is the new one.
    *
-   * @param {AsyncContext} cx - The view's context.
+   * @param {SessionState} state - The state the session has now.
    */
-  private sessionChanged(cx: AsyncContext): void {
-    const state = this.session?.state();
-    if (state?.kind === "conversation") {
-      this.startEntrance(state, cx);
+  sessionArrived(state: SessionState): void {
+    if (state.kind === "conversation") {
+      this.startEntrance(state);
       this.keepPlace(state);
     } else {
       this.follow.reset();
       this.jump = false;
     }
-    cx.notify();
+    // A sub-agent is followed from the change that makes its watch, which a draw must not start.
+    this.session?.openSubAgent(this.chosen);
   }
 
   /** Starts the entrance of the turns that arrived, once, a moment after they were drawn at their start. */
-  private startEntrance(state: Extract<SessionState, { kind: "conversation" }>, cx: AsyncContext): void {
+  private startEntrance(state: Extract<SessionState, { kind: "conversation" }>): void {
     const entering = this.arrivals.observe(
       state.turns.map((turn) => turn.id),
       state.epoch,
     );
     if (entering.size === 0 || this.entranceScheduled) return;
     this.entranceScheduled = true;
-    cx.timer.after(ENTER_DELAY_MS, (cx) => {
+    this.asyncContext?.timer.after(ENTER_DELAY_MS, (cx) => {
       this.entranceScheduled = false;
       this.arrivals.start();
       cx.notify();
@@ -1108,8 +1121,29 @@ export default class ChatView extends View {
     cx.notify();
   }
 
-  render(): Element {
-    if (this.host) return div().id("chat-host").size_full();
+  /**
+   * What the chat sees of the app now, which the root program passes to the session after a draw: the terminal shown, the
+   * addresses of every terminal that exists, and whether the session's recheck is due.
+   *
+   * @returns {Seen} The reading.
+   */
+  seen(): Seen {
+    const live = liveTerminals();
+    const shown = shownTerminalOf({ terminal: this.terminal, terminals: live, local: localHere });
+    return {
+      shown: this.hidden ? undefined : shown,
+      open: live.map((row) => row.address),
+      recheck: this.session?.recheckDue() === true,
+    };
+  }
+
+  /**
+   * Draws the chat for the state the session last reported. It calls nothing of the session that starts work.
+   *
+   * @param {SessionState} view - The state to draw.
+   * @returns {Element} The chat's root element.
+   */
+  draw(view: SessionState): Element {
     this.options = layoutOptions();
     const palette = new Palette(theme());
     this.readBranch();
@@ -1122,12 +1156,10 @@ export default class ChatView extends View {
     });
     const shown = shownTerminalOf({ terminal: this.terminal, terminals: live, local: localHere });
     const open = new Set(live.map((row) => row.address));
-    this.session?.observe({ shown: this.hidden ? undefined : shown, open });
     this.menu?.retain(open);
     this.cardTerminal = shown?.terminal;
     this.cardAgent =
       programOf(live.find((row) => row.address === shown?.terminal) ?? { address: "" })?.name ?? "the agent";
-    const view: SessionState = this.session?.state() ?? { kind: "no-conversation" };
     this.zoom = Number(settings()["zoom"] ?? 1) || 1;
     this.clocks.begin();
     const content = this.content(view, chat, palette);
@@ -1284,7 +1316,6 @@ export default class ChatView extends View {
    * main conversation are read, and says it is not there once the start is read without it.
    */
   private content(view: SessionState, chat: ChatState, palette: Palette): Element {
-    this.session?.openSubAgent(this.chosen);
     if (view.kind !== "conversation") return this.message(view, chat, palette);
     const agent = this.chosenAgent();
     if (agent !== undefined) return this.subAgentView(view, agent, palette);
@@ -1979,5 +2010,53 @@ export default class ChatView extends View {
       .on_click(() => this.turnBackToTerminal())
       .child(svg("mods/chat-view/square-terminal.svg").size(14).text_color(palette.get("muted")))
       .child(div().text_size(LABEL_TEXT).font_medium().child(state.action));
+  }
+}
+
+/** The chat pane's view: the root program mounted over a screen, or for the hidden copy the screen alone, which draws nothing. */
+export default class ChatView extends View {
+  private screen: ChatScreen | undefined;
+  private mounted: InstanceType<MountedView> | undefined;
+
+  override init(_props: unknown, cx: AsyncContext): void {
+    const given: Record<string, unknown> = props() ?? {};
+    if (isHostCopy(given)) {
+      this.screen = new ChatScreen(cx, given, { host: true });
+      return;
+    }
+    const clock = { now: () => Date.now(), sleep: (milliseconds: number) => cx.sleep(milliseconds) };
+    const runners = createHelperRunners({ exec, hc, appHome, readTextFile });
+    const link = linkSession({ hc, adapterFor: adapterChooser(runners, clock, exec), exec, clock });
+    const screen = new ChatScreen(cx, given, { host: false, runners, session: link.session, clock });
+    const program = conversationProgram(
+      { seen: () => screen.seen(), session: sessionSource(link, (state) => screen.sessionArrived(state)) },
+      { screen },
+    );
+    const Mounted = mount(View, program, {
+      adapters: conversationAdapters(link),
+      commandFailed: (command, error): Msg => {
+        void notify({
+          title: "The chat view could not look at the terminal",
+          body: `The command "${command.type}" failed: ${String(error)}`,
+          level: "error",
+        });
+        return { type: "commandFailed", command: command.type, why: String(error) };
+      },
+      warn: (message) => void notify({ title: "The chat view", body: message, level: "warning" }),
+    });
+    this.screen = screen;
+    this.mounted = new Mounted();
+    this.mounted.init(given, cx);
+  }
+
+  render(cx: Context): Element | Entity | string {
+    if (this.mounted === undefined) return div().id("chat-host").size_full();
+    return this.mounted.render(cx);
+  }
+
+  /** The loop stops first, with the source of the session's changes, so a late change reaches no listener of a screen being released. */
+  override close(cx: AsyncContext): void {
+    this.mounted?.close(cx);
+    this.screen?.close();
   }
 }

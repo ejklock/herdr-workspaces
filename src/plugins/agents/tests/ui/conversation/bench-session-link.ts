@@ -1,0 +1,27 @@
+// The session bridge as the chat view loads it under a test: the real one, with the links it made kept and the moment each
+// stops listening recorded among the other events.
+import { events } from "./bench-events.ts";
+
+const REAL = new URL("../../../src/adapters/session.ts?real", import.meta.url).href;
+const real = (await import(REAL)) as typeof import("#adapters/session.ts");
+
+/** Every link the chat views made, in the order made. */
+export const links: ReturnType<typeof real.linkSession>[] = [];
+
+export const { SESSION_SOURCE, sessionSource, conversationAdapters } = real;
+
+export const linkSession: typeof real.linkSession = (deps) => {
+  const link = real.linkSession(deps);
+  const recorded = {
+    session: link.session,
+    listen: (heard: Parameters<typeof link.listen>[0]) => {
+      const stop = link.listen(heard);
+      return () => {
+        events.push("source stopped");
+        stop();
+      };
+    },
+  };
+  links.push(recorded);
+  return recorded;
+};

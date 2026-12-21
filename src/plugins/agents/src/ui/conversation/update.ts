@@ -1,0 +1,87 @@
+// The chat view's root program: the session's reports become the model, and a change of what the chat sees asks the
+// session to look again.
+import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
+import type { Command, Model, Msg, Seen } from "#ui/conversation/model.ts";
+
+type Step = readonly [Model, readonly Command[]];
+type Conversation = Extract<SessionState, { kind: "conversation" }>;
+
+/** What a conversation state holds besides its source and turns, which are compared by identity. */
+const CONVERSATION_SETTINGS = ["epoch", "earlier", "notice", "permissionLabel", "shellPrefix"] as const;
+
+const sameConversation = (a: Conversation, b: Conversation): boolean =>
+  a.source === b.source && a.turns === b.turns && CONVERSATION_SETTINGS.every((key) => a[key] === b[key]);
+
+/**
+ * Whether two states draw the same: the same kind and, for a conversation, the same turns and the same settings around
+ * them. The turns are compared by identity, since a conversation gives the same array until a line is added to it.
+ *
+ * @param {SessionState} a - One state.
+ * @param {SessionState} b - Another state.
+ * @returns {boolean} True when drawing either gives the same frame.
+ */
+export function sameSession(a: SessionState, b: SessionState): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "conversation") return b.kind === "conversation" && sameConversation(a, b);
+  return !("text" in a) || ("text" in b && a.text === b.text && a.hint === b.hint);
+}
+
+const sameShown = (a: ShownTerminal | undefined, b: ShownTerminal | undefined): boolean =>
+  a === undefined || b === undefined
+    ? a === b
+    : a.terminal === b.terminal &&
+      a.machine === b.machine &&
+      a.local === b.local &&
+      a.programKey === b.programKey &&
+      a.turn === b.turn;
+
+const sameOpen = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((address, index) => address === b[index]);
+
+/**
+ * Whether two readings are the same: the same terminal shown, the same terminals open and the same due state.
+ *
+ * @param {Seen} a - One reading.
+ * @param {Seen} b - Another reading.
+ * @returns {boolean} True when they are the same.
+ */
+export function sameSeen(a: Seen, b: Seen): boolean {
+  return sameShown(a.shown, b.shown) && sameOpen(a.open, b.open) && a.recheck === b.recheck;
+}
+
+/**
+ * Whether the session must be told about a reading that follows another: the terminal shown or the terminals open
+ * changed, or the session turned due to be looked at. A reading that stops being due asks for nothing.
+ */
+function asksTheSession(before: Seen, after: Seen): boolean {
+  return (
+    !sameShown(before.shown, after.shown) || !sameOpen(before.open, after.open) || (after.recheck && !before.recheck)
+  );
+}
+
+function seenStep(model: Model, seen: Seen): Step {
+  const before = model.seen;
+  if (before !== undefined && sameSeen(before, seen)) return [model, []];
+  const asks = before === undefined || asksTheSession(before, seen);
+  return [{ ...model, seen }, asks ? [{ type: "observe", shown: seen.shown, open: seen.open }] : []];
+}
+
+/**
+ * The model after one message and the commands it asks for.
+ *
+ * @param {Model} model - The model before the message.
+ * @param {Msg} msg - What reached the program.
+ * @returns {readonly [Model, readonly Command[]]} The model, the same object when nothing to draw changed, and the commands to run after the draw.
+ */
+export function update(model: Model, msg: Msg): Step {
+  switch (msg.type) {
+    case "sessionChanged":
+      return [{ ...model, session: msg.state }, []];
+    case "sessionRead":
+      return sameSession(model.session, msg.state) ? [model, []] : [{ ...model, session: msg.state }, []];
+    case "seen":
+      return seenStep(model, msg.seen);
+    case "commandFailed":
+      return [model, []];
+  }
+}

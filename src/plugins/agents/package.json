@@ -16,6 +16,7 @@
     "#mods/*": "./src/mods/*",
     "#pane-header/*": "./src/pane-header/*",
     "#reader/*": "./src/reader/*",
+    "#ui/*": "./src/ui/*",
     "#usage/*": "./src/usage/*"
   },
   "scripts": {
@@ -33,7 +34,8 @@
     "@herdr-ade/agent-pi": "*",
     "@herdr-ade/agent-port": "*",
     "@herdr-ade/kernel": "*",
-    "@herdr-ade/look": "*"
+    "@herdr-ade/look": "*",
+    "@herdr-ade/view-program": "*"
   },
   "devDependencies": {
     "@exodus/bytes": "1.16.0",
