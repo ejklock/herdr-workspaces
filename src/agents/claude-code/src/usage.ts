@@ -15,19 +15,22 @@ export type UsageScan = { totals: UsageTotals; next: number; recent: string[] };
 export type UsageScanParse = { kind: "scan"; scan: UsageScan } | { kind: "failed"; message: string };
 
 /** The only checkpoint version that is read; a checkpoint of another version is as good as none. */
-export const USAGE_CHECKPOINT_VERSION = 1;
+export const USAGE_CHECKPOINT_VERSION = 2;
 
 /** Which session a checkpoint is of: the machine its agent runs on (null for this computer) and its transcript. */
 export type UsageIdentity = { machine: string | null; transcript: string };
 
+/** Where the next scan of a file starts, and the keys its last scan ended with. */
+export type FileUsage = { offset: number; recent: string[] };
+
 /**
- * What a session's scans came to so far. `offsets` is where the next scan of each file starts; `recent` is the keys the
- * last scan ended with, which the next scan is given so that no message counts twice.
+ * What a session's scans came to so far. `files` holds, for each file scanned, where its next scan starts and the keys
+ * its last scan ended with: the next scan of that file is given them, so that a message whose content blocks are
+ * written on separate lines across two reads counts once however many messages the files after it hold.
  */
 export type UsageCheckpoint = UsageIdentity & {
   version: typeof USAGE_CHECKPOINT_VERSION;
-  offsets: Map<string, number>;
-  recent: string[];
+  files: Map<string, FileUsage>;
   totals: UsageTotals;
 };
 
@@ -139,23 +142,30 @@ export function serializeUsageCheckpoint(checkpoint: UsageCheckpoint): string {
     version: checkpoint.version,
     machine: checkpoint.machine,
     transcript: checkpoint.transcript,
-    offsets: [...checkpoint.offsets],
-    recent: checkpoint.recent,
+    files: [...checkpoint.files],
     totals: checkpoint.totals,
   });
 }
 
-/** The offsets of a list of `[path, offset]` pairs, each file once; undefined for anything else. */
-function offsetsOf(value: unknown): Map<string, number> | undefined {
+/** The offset and keys of one file, as kept; undefined for anything else. */
+function fileUsageOf(value: unknown): FileUsage | undefined {
+  if (!isFields(value) || !isOffset(value.offset)) return undefined;
+  const recent = keysOf(value.recent);
+  return recent === undefined ? undefined : { offset: value.offset, recent };
+}
+
+/** The files of a list of `[path, {offset, recent}]` pairs, each file once; undefined for anything else. */
+function filesOf(value: unknown): Map<string, FileUsage> | undefined {
   if (!Array.isArray(value)) return undefined;
-  const offsets = new Map<string, number>();
+  const files = new Map<string, FileUsage>();
   for (const pair of value) {
     if (!Array.isArray(pair) || pair.length !== 2) return undefined;
-    const [path, offset] = pair as unknown[];
-    if (typeof path !== "string" || !isOffset(offset) || offsets.has(path)) return undefined;
-    offsets.set(path, offset);
+    const [path, kept] = pair as unknown[];
+    const file = fileUsageOf(kept);
+    if (typeof path !== "string" || file === undefined || files.has(path)) return undefined;
+    files.set(path, file);
   }
-  return offsets;
+  return files;
 }
 
 /** The kept totals: five exact, non-negative whole numbers; undefined for anything else. */
@@ -186,11 +196,43 @@ export function parseUsageCheckpoint(text: string, identity: UsageIdentity): Usa
   }
   if (!isFields(value) || value.version !== USAGE_CHECKPOINT_VERSION) return undefined;
   if (value.machine !== identity.machine || value.transcript !== identity.transcript) return undefined;
-  const offsets = offsetsOf(value.offsets);
-  const recent = keysOf(value.recent);
+  const files = filesOf(value.files);
   const totals = keptTotalsOf(value.totals);
-  if (offsets === undefined || recent === undefined || totals === undefined) return undefined;
-  return { version: USAGE_CHECKPOINT_VERSION, ...identity, offsets, recent, totals };
+  if (files === undefined || totals === undefined) return undefined;
+  return { version: USAGE_CHECKPOINT_VERSION, ...identity, files, totals };
+}
+
+/**
+ * The keys a file's scan is given: those the file scanned before it in this read ended with, then the file's own
+ * from its last scan, so that a message counted in either is not counted again.
+ *
+ * @param {readonly string[]} previous - The keys the scan of the file before it ended with; none for the first file.
+ * @param {readonly string[] | undefined} own - The keys the file's last scan ended with; undefined when it is scanned
+ *   from its start.
+ * @returns {string[]} The keys, each once, at most 64: the file's own are the last, so that they are the ones kept
+ *   when the two lists together pass 64.
+ */
+export function usageKeysFor(previous: readonly string[], own: readonly string[] | undefined): string[] {
+  const keys = new Set<string>();
+  for (const key of [...previous, ...(own ?? [])]) {
+    keys.delete(key);
+    keys.add(key);
+  }
+  return [...keys].slice(-MAX_RECENT_KEYS);
+}
+
+/**
+ * The files a scan from the start covers: those listed now, then those a checkpoint holds that are not listed any
+ * more (the helper lists the 500 newest sub-agents), so that their totals are not lost with the rescan.
+ *
+ * @param {readonly string[]} listed - The files in scan order, from `usageScanOrder`.
+ * @param {UsageCheckpoint | undefined} saved - The checkpoint being given up, if any.
+ * @returns {string[]} The listed files, then the saved files that are not listed, in the order the checkpoint keeps them.
+ */
+export function usageRescanOrder(listed: readonly string[], saved: UsageCheckpoint | undefined): string[] {
+  const covered = new Set(listed);
+  const dropped = [...(saved?.files.keys() ?? [])].filter((file) => !covered.has(file));
+  return [...listed, ...dropped];
 }
 
 /**

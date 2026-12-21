@@ -48,37 +48,70 @@ const ran = (stdout: string, code = 0, stderr = ""): HelperRun => ({ kind: "ran"
 
 const COUNTED = ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"] as const;
 
-type Transcript = { requestId: string; message: { id: string; usage: Record<string, number> } };
-
 /** The helper's `subagents` command: one line for each transcript in the session's sub-agents' folder. */
 function subagentsOf(files: Files, path: string): HelperRun {
   const prefix = `${path.slice(0, -".jsonl".length)}/subagents/agent-`;
   const lines = [...files.keys()]
     .filter((file) => file.startsWith(prefix))
-    .map((file) => JSON.stringify({ agentId: file.slice(prefix.length, -".jsonl".length), toolUseId: "toolu_1" }));
+    .map((file) => file.slice(prefix.length, -".jsonl".length))
+    .map((agentId) => JSON.stringify({ agentId, toolUseId: `toolu_${agentId}` }));
   return ran(lines.map((line) => `${line}\n`).join(""));
 }
 
-/** The helper's `usage` command: each message once, from an offset on, the last 64 keys carried. */
+const KEY_PART = /^[A-Za-z0-9_.-]{1,128}$/;
+const MOST_KEYS = 64;
+
+/** The key of a transcript line the helper counts: JSON with `message.usage` an object and a plain id and request. */
+function countedLine(line: string): { key: string; usage: Record<string, unknown> } | undefined {
+  const parsed = parsedOrUndefined(line) as Transcript | undefined;
+  const id = parsed?.message?.id;
+  const requestId = parsed?.requestId;
+  const usage = parsed?.message?.usage;
+  if (!isPart(id) || !isPart(requestId) || !isObject(usage)) return undefined;
+  return { key: `${id}:${requestId}`, usage };
+}
+
+type Transcript = { requestId?: unknown; message?: { id?: unknown; usage?: unknown } };
+
+const isPart = (value: unknown): value is string => typeof value === "string" && KEY_PART.test(value);
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** What a line parses to; undefined for text that is not JSON, as the helper skips it. */
+function parsedOrUndefined(line: string): unknown {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether a carried key is a message id and a request id, as the helper's argument check demands. */
+const isMessageKey = (key: string): boolean => key.split(":").length === 2 && key.split(":").every(isPart);
+
+/** The helper's `usage` command: each message once, from a byte offset on, the last 64 keys carried. */
 function usageOf(files: Files, path: string, offset: number, carried: string[]): HelperRun {
   const text = files.get(path);
   if (text === undefined) return ran("", 3, "no such file\n");
-  if (offset > text.length) return ran("", 2, PAST_END);
+  if (carried.length > MOST_KEYS) return ran("", 2, "at most 64 keys\n");
+  if (!carried.every(isMessageKey)) return ran("", 2, "not a message key\n");
+  const bytes = Buffer.from(text);
+  if (offset > bytes.length) return ran("", 2, PAST_END);
   const seen = new Set(carried);
   const order = [...carried];
   const sums: Record<string, number> = { messages: 0, ...Object.fromEntries(COUNTED.map((field) => [field, 0])) };
   let next = offset;
-  for (const line of text.slice(offset).split("\n").slice(0, -1)) {
-    next += line.length + 1;
-    const parsed = JSON.parse(line) as Transcript;
-    const key = `${parsed.message.id}:${parsed.requestId}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    order.push(key);
+  for (const line of bytes.subarray(offset).toString("utf8").split("\n").slice(0, -1)) {
+    next += Buffer.byteLength(line) + 1;
+    const counted = countedLine(line);
+    if (counted === undefined || seen.has(counted.key)) continue;
+    seen.add(counted.key);
+    order.push(counted.key);
     sums.messages = (sums.messages ?? 0) + 1;
-    for (const field of COUNTED) sums[field] = (sums[field] ?? 0) + (parsed.message.usage[field] ?? 0);
+    for (const field of COUNTED) sums[field] = (sums[field] ?? 0) + Number(counted.usage[field] ?? 0);
   }
-  return ran(`${JSON.stringify({ ...sums, next, recent: order.slice(-64) })}\n`);
+  return ran(`${JSON.stringify({ ...sums, next, recent: order.slice(-MOST_KEYS) })}\n`);
 }
 
 /** The helper's `usage` and `subagents` commands over files in memory, by the rules its README states. */
@@ -182,10 +215,9 @@ describe("the totals of a session read again", () => {
   it("with no growth runs each file from where it ended with the keys it left, and answers the same totals", async () => {
     const answer = await world.usage.read(LOCAL, SESSION);
     assert.deepEqual(totalsOf(answer), SESSION_AND_AGENT);
-    const carried = ["m1:r1", "m2:r2", "m3:r3"];
     assert.deepEqual(usageCalls(world.calls), [
-      ["usage", ROOT, SESSION, String(SESSION_TEXT.length), ...carried],
-      ["usage", ROOT, agentFile("a1"), String(AGENT_TEXT.length), ...carried],
+      ["usage", ROOT, SESSION, String(SESSION_TEXT.length), "m3:r3", "m1:r1", "m2:r2"],
+      ["usage", ROOT, agentFile("a1"), String(AGENT_TEXT.length), "m1:r1", "m2:r2", "m3:r3"],
     ]);
   });
 
@@ -348,11 +380,112 @@ describe("a session whose files were replaced by shorter ones", () => {
     assert.deepEqual(usageCalls(world.calls).at(-2), ["usage", ROOT, SESSION, "0"]);
   });
 
+  it("keeps the totals of a sub-agent the helper no longer lists, which is still on disk", async () => {
+    world.files.set(SESSION, M9);
+    world.override.answer = (args) => (args[0] === "subagents" ? ran("") : undefined);
+    const answer = await world.usage.read(LOCAL, SESSION);
+    assert.deepEqual(totalsOf(answer), { messages: 3, input: 51, output: 6, cacheRead: 501, cacheWrite: 14 });
+    assert.deepEqual(usageCalls(world.calls).at(-1), ["usage", ROOT, agentFile("a1"), "0", "m9:r9"]);
+  });
+
+  it("leaves out the totals of an unlisted sub-agent whose file is gone, and still answers", async () => {
+    world.files.set(SESSION, M9);
+    world.files.delete(agentFile("a1"));
+    world.override.answer = (args) => (args[0] === "subagents" ? ran("") : undefined);
+    assert.deepEqual(totalsOf(await world.usage.read(LOCAL, SESSION)), {
+      messages: 1,
+      input: 1,
+      output: 1,
+      cacheRead: 1,
+      cacheWrite: 1,
+    });
+  });
+
+  it("keeps the totals of an unlisted sub-agent when nothing was replaced and the session only grew", async () => {
+    world.files.set(SESSION, SESSION_TEXT + M4);
+    world.override.answer = (args) => (args[0] === "subagents" ? ran("") : undefined);
+    assert.deepEqual(totalsOf(await world.usage.read(LOCAL, SESSION)), {
+      messages: 4,
+      input: 100,
+      output: 10,
+      cacheRead: 600,
+      cacheWrite: 18,
+    });
+  });
+
   it("does not loop when a scan from the start is refused for the same reason", async () => {
     world.override.answer = (args) =>
       args[0] === "usage" ? { kind: "ran", code: 2, stdout: "", stderr: PAST_END } : undefined;
     assert.equal((await world.usage.read(LOCAL, SESSION)).kind, "failed");
     assert.ok(usageCalls(world.calls).length <= 3);
+  });
+});
+
+/** The totals of the files as they are now, read by an app that has no checkpoint. */
+async function fullScan(files: Files): Promise<unknown> {
+  const other = harness();
+  for (const [path, text] of files) other.files.set(path, text);
+  return totalsOf(await other.usage.read(LOCAL, SESSION));
+}
+
+describe("a message whose content blocks are written across two reads", () => {
+  const COUNTS: Counts = { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 };
+  /** `count` distinct messages, none of them the split one. */
+  const numbered = (prefix: string, count: number): string =>
+    Array.from({ length: count }, (_, at) => message(`${prefix}${at}`, `r${at}`, COUNTS)).join("");
+  const BLOCK = message("msg_S1", "req_S1", COUNTS);
+
+  for (const between of [70, 64, 63, 10]) {
+    it(`counts it once when the second block is written after a read, with ${between} messages in a sub-agent scanned after the session`, async () => {
+      const world = harness();
+      world.files.set(SESSION, BLOCK);
+      world.files.set(agentFile("a1"), numbered("a", between));
+      await world.usage.read(LOCAL, SESSION);
+      world.files.set(SESSION, BLOCK + BLOCK);
+      const resumed = await world.usage.read(LOCAL, SESSION);
+      assert.equal((totalsOf(resumed) as { messages: number }).messages, between + 1);
+      assert.deepEqual(totalsOf(resumed), await fullScan(world.files));
+    });
+  }
+
+  it("counts it once when the second block is written to a sub-agent's file, with 70 messages in a sub-agent scanned after it", async () => {
+    const world = harness();
+    world.files.set(agentFile("a1"), BLOCK);
+    world.files.set(agentFile("a2"), numbered("b", 70));
+    await world.usage.read(LOCAL, SESSION);
+    world.files.set(agentFile("a1"), BLOCK + BLOCK);
+    const resumed = await world.usage.read(LOCAL, SESSION);
+    assert.equal((totalsOf(resumed) as { messages: number }).messages, 2 + 1 + 70);
+    assert.deepEqual(totalsOf(resumed), await fullScan(world.files));
+  });
+
+  it("is given the helper never more than 64 keys, whatever the files held", async () => {
+    const world = harness();
+    world.files.set(SESSION, numbered("s", 70));
+    world.files.set(agentFile("a1"), numbered("a", 70));
+    world.files.set(agentFile("a2"), numbered("b", 70));
+    await world.usage.read(LOCAL, SESSION);
+    world.files.set(agentFile("a1"), numbered("a", 70) + BLOCK);
+    const resumed = await world.usage.read(LOCAL, SESSION);
+    assert.equal((totalsOf(resumed) as { messages: number }).messages, 211);
+    assert.ok(usageCalls(world.calls).every((call) => call.length - 4 <= 64));
+  });
+});
+
+describe("a transcript with lines the helper skips and text that is more bytes than characters", () => {
+  const NOTE = `${JSON.stringify({ type: "user", text: "olá, não é uma mensagem" })}\n`;
+
+  it("counts the messages around a line that is not JSON and one that carries no usage, and resumes at the byte after them", async () => {
+    const world = harness();
+    world.files.set(SESSION, `not json\n${M1}${NOTE}${M2}`);
+    const first = await world.usage.read(LOCAL, SESSION);
+    assert.deepEqual(totalsOf(first), { messages: 2, input: 30, output: 3, cacheRead: 300, cacheWrite: 11 });
+    world.files.set(SESSION, `not json\n${M1}${NOTE}${M2}${NOTE}${M3}`);
+    world.calls.length = 0;
+    const second = await world.usage.read(LOCAL, SESSION);
+    assert.deepEqual(totalsOf(second), { messages: 3, input: 60, output: 6, cacheRead: 600, cacheWrite: 18 });
+    const resumedAt = Buffer.byteLength(`not json\n${M1}${NOTE}${M2}`);
+    assert.equal(usageCalls(world.calls)[0]?.[3], String(resumedAt));
   });
 });
 

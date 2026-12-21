@@ -6,6 +6,8 @@ import {
   parseUsageCheckpoint,
   parseUsageScan,
   serializeUsageCheckpoint,
+  usageKeysFor,
+  usageRescanOrder,
   usageScanOrder,
   type UsageCheckpoint,
   type UsageTotals,
@@ -138,14 +140,13 @@ describe("the totals of token counts", () => {
 });
 
 const checkpoint = (fields: Partial<UsageCheckpoint> = {}): UsageCheckpoint => ({
-  version: 1,
+  version: 2,
   machine: null,
   transcript: SESSION,
-  offsets: new Map([
-    [SESSION, 4096],
-    [`${SESSION.slice(0, -".jsonl".length)}/subagents/agent-a1.jsonl`, 0],
+  files: new Map([
+    [SESSION, { offset: 4096, recent: ["msg_1:req_1", "msg_2:req_2"] }],
+    [`${SESSION.slice(0, -".jsonl".length)}/subagents/agent-a1.jsonl`, { offset: 0, recent: ["msg_3:req_3"] }],
   ]),
-  recent: ["msg_1:req_1", "msg_2:req_2"],
   totals: totals({ messages: 2, input: 7, output: 8, cacheRead: 9, cacheWrite: 10 }),
   ...fields,
 });
@@ -161,8 +162,8 @@ describe("the usage checkpoint", () => {
     assert.deepEqual(parseUsageCheckpoint(serializeUsageCheckpoint(checkpoint()), OWN), checkpoint());
   });
 
-  it("is read back for a session on another machine, carrying no keys and no files yet", () => {
-    const remote = checkpoint({ machine: "box", offsets: new Map(), recent: [] });
+  it("is read back for a session on another machine, carrying no files yet", () => {
+    const remote = checkpoint({ machine: "box", files: new Map() });
     assert.deepEqual(
       parseUsageCheckpoint(serializeUsageCheckpoint(remote), { machine: "box", transcript: SESSION }),
       remote,
@@ -184,31 +185,63 @@ describe("the usage checkpoint", () => {
   });
 
   it("is absent for another version", () => {
-    assert.equal(parseUsageCheckpoint(altered({ version: 2 }), OWN), undefined);
-    assert.equal(parseUsageCheckpoint(altered({ version: "1" }), OWN), undefined);
+    assert.equal(parseUsageCheckpoint(altered({ version: 1 }), OWN), undefined);
+    assert.equal(parseUsageCheckpoint(altered({ version: 3 }), OWN), undefined);
+    assert.equal(parseUsageCheckpoint(altered({ version: "2" }), OWN), undefined);
+  });
+
+  it("is absent for a checkpoint that keeps one list of keys for the whole session and an offset for each file", () => {
+    const single = JSON.stringify({
+      version: 1,
+      machine: null,
+      transcript: SESSION,
+      offsets: [[SESSION, 4096]],
+      recent: ["msg_1:req_1"],
+      totals: totals({ messages: 1 }),
+    });
+    assert.equal(parseUsageCheckpoint(single, OWN), undefined);
+  });
+
+  it("keeps each file's own keys, so that a file resumes with the keys it left", () => {
+    const back = parseUsageCheckpoint(serializeUsageCheckpoint(checkpoint()), OWN);
+    assert.deepEqual(back?.files.get(SESSION)?.recent, ["msg_1:req_1", "msg_2:req_2"]);
+    assert.deepEqual(back?.files.get(agent("a1"))?.recent, ["msg_3:req_3"]);
+  });
+
+  it("reads back a file with the most keys the helper carries", () => {
+    const recent = Array.from({ length: 64 }, (_, at) => `m${at}:r${at}`);
+    const full = checkpoint({ files: new Map([[SESSION, { offset: 9, recent }]]) });
+    assert.deepEqual(parseUsageCheckpoint(serializeUsageCheckpoint(full), OWN), full);
   });
 
   const malformed: [string, string][] = [
     ["malformed JSON", "{"],
     ["empty text", ""],
     ["JSON that is not an object", "[]"],
-    ["a negative offset", altered({ offsets: [[SESSION, -1]] })],
-    ["a fractional offset", altered({ offsets: [[SESSION, 1.5]] })],
-    ["an offset that is not a pair", altered({ offsets: [[SESSION]] })],
-    ["offsets that are not a list", altered({ offsets: { [SESSION]: 1 } })],
+    ["a negative offset", altered({ files: [[SESSION, { offset: -1, recent: [] }]] })],
+    ["a fractional offset", altered({ files: [[SESSION, { offset: 1.5, recent: [] }]] })],
+    ["a file that is not a pair", altered({ files: [[SESSION]] })],
+    ["a file with no keys field", altered({ files: [[SESSION, { offset: 1 }]] })],
+    ["files that are not a list", altered({ files: { [SESSION]: { offset: 1, recent: [] } } })],
     [
       "a file listed twice",
       altered({
-        offsets: [
-          [SESSION, 1],
-          [SESSION, 2],
+        files: [
+          [SESSION, { offset: 1, recent: [] }],
+          [SESSION, { offset: 2, recent: [] }],
         ],
       }),
     ],
     ["a negative total", altered({ totals: { messages: 1, input: -1, output: 0, cacheRead: 0, cacheWrite: 0 } })],
     ["a missing total", altered({ totals: { messages: 1, input: 1, output: 0, cacheRead: 0 } })],
-    ["a key that is not a message and request pair", altered({ recent: ["nope"] })],
-    ["more than 64 keys", altered({ recent: Array.from({ length: 65 }, (_, at) => `m${at}:r${at}`) })],
+    ["a key that is not a message and request pair", altered({ files: [[SESSION, { offset: 1, recent: ["nope"] }]] })],
+    ["a key that is not text", altered({ files: [[SESSION, { offset: 1, recent: [7] }]] })],
+    [
+      "more than 64 keys in a file",
+      altered({
+        files: [[SESSION, { offset: 1, recent: Array.from({ length: 65 }, (_, at) => `m${at}:r${at}`) }]],
+      }),
+    ],
     ["a machine that is neither null nor a name", altered({ machine: 3 })],
   ];
   for (const [title, text] of malformed) {
@@ -243,5 +276,48 @@ describe("the order a session's files are scanned in", () => {
   it("is the path alone when it is not a session's transcript", () => {
     const sub = agent("a1");
     assert.deepEqual(usageScanOrder(sub, ["b2"]), [sub]);
+  });
+});
+
+describe("the files a rescan from the start covers", () => {
+  const listed = usageScanOrder(SESSION, ["b2"]);
+
+  it("are the files listed now, then the files the checkpoint holds that are no longer listed, in the order they are kept", () => {
+    const saved = checkpoint({
+      files: new Map([
+        [SESSION, { offset: 1, recent: [] }],
+        [agent("a1"), { offset: 1, recent: [] }],
+        [agent("b2"), { offset: 1, recent: [] }],
+        [agent("c3"), { offset: 1, recent: [] }],
+      ]),
+    });
+    assert.deepEqual(usageRescanOrder(listed, saved), [SESSION, agent("b2"), agent("a1"), agent("c3")]);
+  });
+
+  it("are the files listed now when there is no checkpoint, or it holds nothing else", () => {
+    assert.deepEqual(usageRescanOrder(listed, undefined), listed);
+    assert.deepEqual(
+      usageRescanOrder(listed, checkpoint({ files: new Map([[agent("b2"), { offset: 1, recent: [] }]]) })),
+      listed,
+    );
+  });
+});
+
+describe("the keys a file is given to scan with", () => {
+  it("are the keys of the file scanned before it when the file has none of its own yet", () => {
+    assert.deepEqual(usageKeysFor(["m1:r1", "m2:r2"], undefined), ["m1:r1", "m2:r2"]);
+  });
+
+  it("are the file's own keys, after the keys of the file scanned before it, each once", () => {
+    assert.deepEqual(usageKeysFor(["m1:r1", "m2:r2"], ["m2:r2", "m3:r3"]), ["m1:r1", "m2:r2", "m3:r3"]);
+  });
+
+  it("are the file's own keys, with none lost, when the two lists together pass 64", () => {
+    const before = Array.from({ length: 64 }, (_, at) => `b${at}:r${at}`);
+    const own = Array.from({ length: 64 }, (_, at) => `o${at}:r${at}`);
+    assert.deepEqual(usageKeysFor(before, own), own);
+    const some = usageKeysFor(before.slice(0, 10), own.slice(0, 60));
+    assert.equal(some.length, 64);
+    assert.deepEqual(some.slice(-60), own.slice(0, 60));
   });
 });

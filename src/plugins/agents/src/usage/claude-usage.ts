@@ -11,7 +11,10 @@ import {
   parseUsageScan,
   serializeUsageCheckpoint,
   USAGE_CHECKPOINT_VERSION,
+  usageKeysFor,
+  usageRescanOrder,
   usageScanOrder,
+  type FileUsage,
   type UsageCheckpoint,
   type UsageIdentity,
   type UsageScan,
@@ -38,14 +41,17 @@ const CHECKPOINT_FOLDER = "cache/claude-usage";
 /** What the helper says of an offset that lies beyond its file. */
 const PAST_END = "offset is past the end of the file";
 
+/** The helper's exit status for a file that is not there. */
+const MISSING_FILE = 3;
+
 /**
  * What scanning a session's files came to: the checkpoint they make; that a file is shorter than the offset its last
  * scan ended at, so that the saved checkpoint cannot be resumed; or that a scan failed.
  */
 type Scanned = { kind: "scanned"; checkpoint: UsageCheckpoint } | Refused;
 
-/** What scanning one file came to: what it counted, or why the scan stops. */
-type FileScan = { kind: "counted"; scan: UsageScan } | Refused;
+/** What scanning one file came to: what it counted, that the file is not there, or why the scan stops. */
+type FileScan = { kind: "counted"; scan: UsageScan } | { kind: "missing"; message: string } | Refused;
 
 /** Why a scan stops: a file is shorter than the offset its last scan ended at, or a scan failed. */
 type Refused = { kind: "rewind" | "failed"; message: string };
@@ -84,7 +90,9 @@ export class ClaudeUsage {
 
   /**
    * Counts a session's tokens over its transcript and its sub-agents' transcripts, each message once, resuming from the
-   * session's checkpoint when the app home holds one that is still good.
+   * session's checkpoint when the app home holds one that is still good. When a file turns out shorter than the saved
+   * checkpoint says, the session is scanned again from its start, including the sub-agents the checkpoint holds that the
+   * helper no longer lists.
    *
    * @param {HelperTarget} target - The terminal the agent runs in, and so the machine its transcripts are on.
    * @param {string} transcript - The session's transcript.
@@ -102,8 +110,12 @@ export class ClaudeUsage {
     const path = `${this.host.appHome()}/${CHECKPOINT_FOLDER}/${nameOf(JSON.stringify([identity.machine, transcript]))}.json`;
     const kept = await this.host.readTextFile(path).catch(() => null);
     const saved = kept === null ? undefined : parseUsageCheckpoint(kept, identity);
-    const first = await this.scan(target, root, files, identity, saved);
-    const scanned = first.kind === "rewind" ? await this.scan(target, root, files, identity, undefined) : first;
+    const listed = new Set(files);
+    const first = await this.scan(target, root, files, listed, identity, saved);
+    const scanned =
+      first.kind === "rewind"
+        ? await this.scan(target, root, usageRescanOrder(files, saved), listed, identity, undefined)
+        : first;
     if (scanned.kind !== "scanned") return failedRead(scanned.message);
     const text = serializeUsageCheckpoint(scanned.checkpoint);
     if (text !== kept) await this.host.writeTextFile(path, text, kept).catch(() => null);
@@ -111,50 +123,71 @@ export class ClaudeUsage {
   }
 
   /**
-   * Runs the helper over each file in turn, each from where the saved checkpoint left it and given the keys the file
-   * before it ended with, and adds what it counts to the checkpoint's totals.
+   * Runs the helper over each file in turn, and adds what it counts to the checkpoint's totals. A file the saved
+   * checkpoint holds resumes from where it left off, given the keys it left (the ones kept when there are more than 64)
+   * after those the other saved files ended with and those the file before it ended with; any other file is scanned
+   * from its start, given the keys the other saved files and the file before it ended with. A file that is not listed
+   * any more, which only a scan from the start covers, is left out of the checkpoint when it is no longer there.
    */
   private async scan(
     target: HelperTarget,
     root: string,
     files: readonly string[],
+    listed: ReadonlySet<string>,
     identity: UsageIdentity,
     saved: UsageCheckpoint | undefined,
   ): Promise<Scanned> {
     const runner = this.runners.runnerFor(target);
-    const offsets = new Map(saved?.offsets);
+    const kept = new Map<string, FileUsage>(saved?.files);
     let totals = saved?.totals ?? EMPTY_USAGE_TOTALS;
-    let recent = saved?.recent ?? [];
+    // The keys every saved file ended with: a message that now sits earlier in the scan order than where it was
+    // counted must not count again.
+    const known = [...kept.values()].flatMap((file) => file.recent);
+    let before: string[] = [];
     for (const file of files) {
-      // One file after another: the keys a scan ends with are the next scan's input.
-      const counted = await scanFile(runner, root, file, offsets.get(file) ?? 0, recent);
+      // One file after another: the keys a scan ends with are the next file's input.
+      const own = saved?.files.get(file);
+      const keys = usageKeysFor([...known, ...before], own?.recent);
+      const counted = await scanFile(runner, root, file, own?.offset ?? 0, keys);
+      if (counted.kind === "missing" && !listed.has(file)) continue;
+      if (counted.kind === "missing") return { kind: "failed", message: counted.message };
       if (counted.kind !== "counted") return counted;
       totals = addUsageTotals(totals, counted.scan.totals);
-      recent = counted.scan.recent;
-      offsets.set(file, counted.scan.next);
+      before = counted.scan.recent;
+      // A file that did not grow keeps the keys it left, so that a read that finds nothing new changes nothing.
+      const grew = counted.scan.next !== (own?.offset ?? 0);
+      if (own === undefined || grew) kept.set(file, { offset: counted.scan.next, recent: counted.scan.recent });
     }
-    return { kind: "scanned", checkpoint: { version: USAGE_CHECKPOINT_VERSION, ...identity, offsets, recent, totals } };
+    return { kind: "scanned", checkpoint: { version: USAGE_CHECKPOINT_VERSION, ...identity, files: kept, totals } };
   }
 }
 
-/** One file scanned from `from` on, given the keys of the messages already counted. */
+/**
+ * One file scanned from `from` on, given the keys of the messages already counted.
+ *
+ * Claude Code only appends to a transcript, and the helper refuses an offset past the end of a file, so a file
+ * shorter than the offset its last scan ended at is the one case this notices: a file replaced by one of equal or
+ * greater length is not detected, and its saved offset is resumed from.
+ */
 async function scanFile(
   runner: HelperRunner,
   root: string,
   file: string,
   from: number,
-  recent: readonly string[],
+  keys: readonly string[],
 ): Promise<FileScan> {
-  const run = await runner.run(["usage", root, file, String(from), ...recent], { timeout: SCAN_TIMEOUT_MS });
+  const run = await runner.run(["usage", root, file, String(from), ...keys], { timeout: SCAN_TIMEOUT_MS });
   if (run.kind !== "ran") return { kind: "failed", message: run.message };
   if (run.code !== 0) {
     if (from > 0 && run.stderr.includes(PAST_END)) return { kind: "rewind", message: run.stderr.trim() };
     const complaint = run.stderr.trim().split("\n")[0] ?? "";
     const reason = complaint === "" ? "" : `: ${complaint}`;
-    return { kind: "failed", message: `the reader helper stopped with status ${run.code}${reason}` };
+    const message = `the reader helper stopped with status ${run.code}${reason}`;
+    return { kind: run.code === MISSING_FILE ? "missing" : "failed", message };
   }
   const parsed = parseUsageScan(run.stdout);
   if (parsed.kind === "failed") return parsed;
+  // The helper never answers a `next` below the offset it was given; a reply that does cannot be resumed from.
   if (parsed.scan.next < from) return { kind: "rewind", message: `${file} is shorter than it was` };
   return { kind: "counted", scan: parsed.scan };
 }
