@@ -1,5 +1,5 @@
 #!/bin/bash
-# Inside the container: finds out, in Herdr 0.1.21 with hc 0.1.23 (herdr-core), three things a shared view loop is built on. It
+# Inside the container: finds out, in Herdr 0.1.21 with hc 0.1.23 (herdr-core), five things a shared view loop is built on. It
 # installs this checkout's Workspaces layout and the probe mod (loop-probe/) into a scratch app home, starts the app, and prints
 # one `Qn:` line for each question from the probe's own log:
 #   Q1  a promise resolved inside `render` and a task awaiting it (`cx.spawn`): whether the task resumes, how long after the
@@ -19,6 +19,16 @@
 #       A change can touch more than one reading (focusing a pane changes panes() and focused()); the line credits a reading
 #       with the causes whose window held more of its renders than the reads-nothing copy's in the same window (that copy against
 #       its own quiet window), marks a cause whose command answered an error, and the matrix line under it holds every count.
+#       Without the reads-nothing copy the counts have no baseline, and the verdict is no with that reason.
+#   Q4  `cx.timer.after(0, callback)` and `cx.spawn(task)`, each called once from inside `render` (a copy of its own, in its own
+#       tab): the phase `cx.phase()` reported there, whether the call threw (the message), and whether its callback or task ran
+#       later, in which phase and how long after.
+#   Q5  a copy in a hidden tab: a probe copy notifies itself from its own timer every 100 ms; the proof opens another tab so the
+#       copy's tab is hidden (`tab.new` selects the new tab), counts the copy's timer callbacks and its renders in the seconds
+#       it stays hidden, then selects the copy's tab again (`tab.select`) and gives the time of its first render after that.
+# A verdict says yes only when the measure held: Q1 needs a trial whose promise resolved, Q2 every place exercised, Q3 the
+# reads-nothing copy, Q4 both calls made in a render, Q5 renders before the hide, timer callbacks while hidden and a tab that
+# stayed hidden.
 # Shots go to /out/loops/shots, the probe's records to /out/loops/probe.log. What Herdr does is the answer: the run fails only
 # when the harness's own setup breaks (no X display, the layout does not install or load, the app does not start, no space or
 # tab opens, the first copy of the probe never reports). Run it under `dbus-run-session` (run.sh does).
@@ -44,6 +54,9 @@ WINDOW_HEIGHT=900
 SIDEBAR_PX=268
 # Seconds Q3 watches after each cause.
 CAUSE_SECONDS=4
+# Seconds Q4 waits for the render-calls copy's record (it logs 1.5 s after its first render), and Q5's copy stays hidden.
+RENDER_CALLS_SECONDS=20
+HIDDEN_SECONDS=3
 rm -rf "$OUT"; mkdir -p "$SHOTS" "$XDG_RUNTIME_DIR" "$HERDR_APP_HOME"; chmod 700 "$XDG_RUNTIME_DIR"
 : > "$PROBE_LOG"
 echo 0 > "$TRIGGER"
@@ -198,6 +211,15 @@ shot phases "the phases copy's tab after the clicks"
 wait_for "the probe to answer Q1 and Q2" "$PHASES_SECONDS" grep -q '"what":"q2"' "$PROBE_LOG" || echo "the probe did not answer Q2 in ${PHASES_SECONDS}s; its records end: $(tail -2 "$PROBE_LOG" | cut -c1-300 | tr '\n' ' ')"
 answer_line Q1 q1
 answer_line Q2 q2
+app_do tab.close "{\"id\":\"$TAB\"}" > /dev/null 2>&1
+sleep 1
+
+# --- Q4: the render-calls copy, alone in its tab.
+echo "=== Q4: cx.timer.after and cx.spawn called from inside render"
+open_tab render-calls '{"role":"render-calls"}' || harness_fails "the render-calls tab was not shown"
+wait_for "the render-calls copy to start" 30 grep -q '"role":"render-calls","what":"init"' "$PROBE_LOG" || harness_fails "the render-calls copy never logged init"
+wait_for "the probe to answer Q4" "$RENDER_CALLS_SECONDS" grep -q '"what":"q4"' "$PROBE_LOG" || echo "the probe did not answer Q4 in ${RENDER_CALLS_SECONDS}s"
+answer_line Q4 q4
 app_do tab.close "{\"id\":\"$TAB\"}" > /dev/null 2>&1
 sleep 1
 
@@ -360,21 +382,80 @@ Q3_MATRIX=$(node -e '
     const label = own ? "a copy that reads nothing (against its own quiet window)" : reading + "() (against the reads-nothing copy in the same window)";
     return label + " " + (by.length ? "re-rendered its root after " + by.join(", ") : "re-rendered its root after no cause") + (not.length ? "; it did not after " + not.join(", ") : "");
   });
-  console.log(JSON.stringify({ line: per.join(" | "), matrix, quiet: quiet ? readings.map((r) => r + " " + quiet.counts[r]).join(", ") : "no quiet window", readings: readings.length }));
+  console.log(JSON.stringify({ line: per.join(" | "), matrix, quiet: quiet ? readings.map((r) => r + " " + quiet.counts[r]).join(", ") : "no quiet window", readings: readings.length, hasBaseline: readings.includes("none") && Boolean(quiet) }));
 ' "$PROBE_LOG" "$WINDOWS" 2> /dev/null || echo '{}')
 Q3_LINE=$(node -p 'JSON.parse(process.argv[1]).line ?? ""' "$Q3_MATRIX" 2> /dev/null)
 Q3_DETAIL=$(node -p 'const d = JSON.parse(process.argv[1]); d.matrix ? "quiet window " + d.quiet + " | counts per window (renders in " + process.argv[2] + " s, * where the last render read a new value): " + d.matrix : ""' "$Q3_MATRIX" "$CAUSE_SECONDS" 2> /dev/null)
-if [ -n "$Q3_LINE" ]; then
+Q3_BASELINE=$(node -p 'JSON.parse(process.argv[1]).hasBaseline === true ? "yes" : "no"' "$Q3_MATRIX" 2> /dev/null || echo no)
+if [ -n "$Q3_LINE" ] && [ "$Q3_BASELINE" = yes ]; then
   ANSWERS+="Q3: $Q3_LINE; $Q3_DETAIL; causes: $(one_line < "$CAUSES")"$'\n'
   VERDICTS+="Q3=yes "
   echo "Q3: $Q3_LINE"
   echo "Q3 matrix: $Q3_DETAIL"
+elif [ -n "$Q3_LINE" ]; then
+  Q3_REASON="no copy that reads nothing logged its renders, so the other counts have no baseline to be compared with; counts per window: $Q3_DETAIL"
+  ANSWERS+="Q3: $Q3_REASON"$'\n'
+  VERDICTS+="Q3=no "
+  echo "Q3: $Q3_REASON"
 else
   ANSWERS+="Q3: the probe's records could not be read into counts"$'\n'
   VERDICTS+="Q3=no "
   echo "Q3: the probe's records could not be read into counts"
 fi
 app_do tab.close "{\"id\":\"$READINGS_TAB\"}" > /dev/null 2>&1
+
+# --- Q5: a copy in a tab that is hidden by opening another tab, then shown again.
+echo "=== Q5: a copy in a hidden tab"
+open_tab hidden '{"role":"hidden"}' || harness_fails "the hidden-copy tab was not shown"
+HIDDEN_TAB=$TAB
+wait_for "the hidden copy to start" 30 grep -q '"role":"hidden","what":"init"' "$PROBE_LOG" || harness_fails "the hidden copy never logged init"
+sleep 2
+open_tab away '{"role":"idle"}' || harness_fails "the tab that hides the copy was not shown"
+AWAY_TAB=$TAB
+HIDE_AT=$(now_ms)
+sleep "$HIDDEN_SECONDS"
+BACK_AT=$(now_ms)
+STAYED_HIDDEN=no
+status_is "s.tab === \"$AWAY_TAB\"" && STAYED_HIDDEN=yes
+shot hidden "the tab that hides the copy"
+SELECT_AT=$(now_ms)
+app_do tab.select "{\"id\":\"$HIDDEN_TAB\"}" > /dev/null 2>&1
+wait_for "the hidden copy's tab to be shown again" 10 status_is "s.tab === \"$HIDDEN_TAB\"" || echo "the hidden copy's tab was not shown again"
+sleep 2
+END_AT=$(now_ms)
+sleep 1
+Q5_JSON=$(log_node '
+  const [hideAt, backAt, selectAt, endAt] = A.slice(0, 4).map(Number);
+  const own = recs.find((r) => r.what === "init" && r.role === "hidden");
+  if (!own) return JSON.stringify({ ok: false, line: "the probe logged no init record for the hidden copy" });
+  const mine = recs.filter((r) => r.what === "renders" && r.copy === own.copy);
+  const stamps = mine.flatMap((r) => r.stamps);
+  const notifies = mine.flatMap((r) => r.notifies ?? []);
+  const within = (list, from, to) => list.filter((t) => t >= from && t < to);
+  const before = within(stamps, hideAt - 2000, hideAt).length;
+  const hiddenNotifies = within(notifies, hideAt, backAt).length;
+  const hiddenRenders = within(stamps, hideAt, backAt);
+  const after = stamps.filter((t) => t >= selectAt);
+  const first = after.length ? after[0] - selectAt : null;
+  const shownRenders = within(stamps, selectAt, endAt).length;
+  const problems = [];
+  if (A[4] !== "yes") problems.push("the window was no longer on the other tab when the hidden time ended");
+  if (before === 0) problems.push("the copy drew nothing in the 2 s before its tab was hidden");
+  if (hiddenNotifies === 0) problems.push("its timer ran no callback while it was hidden");
+  const ran = hiddenRenders.length
+    ? "render ran " + hiddenRenders.length + " times while it was hidden (the first " + (hiddenRenders[0] - hideAt) + " ms after the other tab was shown)"
+    : "render did not run while it was hidden";
+  const line = "a copy in a hidden tab, notifying itself from its own timer every 100 ms: it drew " + before + " times in the 2 s before it was hidden; in the " + Math.round((backAt - hideAt) / 100) / 10 + " s it was hidden its timer called notify " + hiddenNotifies + " times and " + ran + "; after its tab was selected again the first render came " + (first === null ? "never within the next 2 s" : first + " ms after the select command") + ", and " + shownRenders + " renders ran in the 2 s after it" + (problems.length ? "; the measure did not hold: " + problems.join(", ") : "");
+  return JSON.stringify({ ok: problems.length === 0, line });
+' "$HIDE_AT" "$BACK_AT" "$SELECT_AT" "$END_AT" "$STAYED_HIDDEN" 2> /dev/null || echo '{}')
+Q5_LINE=$(node -p 'JSON.parse(process.argv[1]).line ?? ""' "$Q5_JSON" 2> /dev/null)
+Q5_OK=$(node -p 'JSON.parse(process.argv[1]).ok === true ? "yes" : "no"' "$Q5_JSON" 2> /dev/null || echo no)
+[ -n "$Q5_LINE" ] || Q5_LINE="the probe's records could not be read into counts"
+echo "Q5: $Q5_LINE"
+ANSWERS+="Q5: $Q5_LINE"$'\n'
+VERDICTS+="Q5=$Q5_OK "
+app_do tab.close "{\"id\":\"$AWAY_TAB\"}" > /dev/null 2>&1
+app_do tab.close "{\"id\":\"$HIDDEN_TAB\"}" > /dev/null 2>&1
 
 echo "=== end"
 if status_is 's.errors.length === 0'; then echo "window: no errors at the end"; else echo "window: errors at the end: $($H status | tr -d '\n ' | cut -c1-400)"; fi

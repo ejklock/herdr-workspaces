@@ -1,9 +1,13 @@
-// A mod that asks, from inside Herdr, three things a shared view loop is built on. Plain JavaScript, no build. One JSON line per
+// A mod that asks, from inside Herdr, five things a shared view loop is built on. Plain JavaScript, no build. One JSON line per
 // record, appended to LOG; every record has the copy's `copy` id, its `role` (the `role` prop), `at` (Date.now() when it was
 // made) and `what`.
 //
 // Roles, by the `role` prop the layout or the harness gives a copy:
 //   phases   asks whether a task resumes after a render resolves its promise, and where `set_props` is accepted
+//   render-calls  calls `cx.timer.after(0, …)` and `cx.spawn(…)` once each from inside `render` and keeps what each did
+//   hidden   draws like a reading copy and notifies itself from its own timer every HIDDEN_NOTIFY_MS, so a harness that hides its
+//            tab can tell whether `render` ran while it was hidden
+//   idle     draws one static line and does nothing else; it fills a tab so another tab is hidden
 //   reading  draws one line and reads one thing in `render` (the `reading` prop: agents, panes, terminals, focused, spaces,
 //            shared, or none), so the number of times it renders says whether a change in that reading re-renders a root
 //
@@ -16,8 +20,12 @@
 //              the resume); one kind of trial has no timer and one `notify` only
 //   q2         `set_props` on a retained child tried from each place the typings name a phase for: the phase `cx.phase()` reported
 //              there, whether the call threw (its message) and whether the child's `update(props)` ran with the props given
+//   q4         the calls made from inside `render`: for `cx.timer.after(0, callback)` and `cx.spawn(task)` the phase `cx.phase()`
+//              reported there, whether the call threw (its message) and whether the callback or task ran later, in which phase
+//              and how long after; `ok` holds only when both calls were made in a render
 //   renders    a reading copy's renders since its last record: when each began (`stamps`, Date.now()), their total, and a digest
-//              of what the last render read, so a harness can tell which render saw which value
+//              of what the last render read, so a harness can tell which render saw which value; a hidden copy's record also
+//              holds when each of its own timer's notifies was called (`notifies`)
 //   state      the driver copy's panes() each time it changes: pane id, tab, mod, name and focus
 //   setshared  the driver copy wrote the shared value after the harness changed the trigger file
 //   close      the host closed the copy
@@ -38,7 +46,12 @@ const TRIAL_COUNTS = { render: 5, "render-alone": 5, timer: 3 };
 const TRIAL_LIMIT_MS = 2000;
 // How long the `set_props` question waits for the harness's click, after every other place has been tried.
 const CLICK_WAIT_MS = 15000;
+// How long after the render that made them the render-phase calls get to run before the probe logs what they did.
+const RENDER_CALL_WAIT_MS = 1500;
+// How often a hidden copy notifies itself.
+const HIDDEN_NOTIFY_MS = 100;
 const READING_COLOR = "#00ffff";
+const RENDER_CALLS_COLOR = "#ffff00";
 const PHASES_COLOR = "#ff00ff";
 
 // What the retained child's `update(props)` was called with, in order; a module-level list because the child is another
@@ -149,6 +162,18 @@ function attemptClause(row) {
   return `${row.label}: cx.phase() ${row.phase}, accepted, the child's update ${row.updateRan ? "ran with those props" : "did not run with those props"}`;
 }
 
+/** One call made from inside `render`, as a clause: the phase reported there, whether it threw, and whether it ran later. */
+function renderCallClause(call) {
+  const head = `${call.label}: cx.phase() ${call.phase} when called`;
+  if (call.outcome !== "accepted") return `${head}, threw "${call.outcome}", so no ${call.noun} was started`;
+  if (call.ran === null) return `${head}, accepted, its ${call.noun} did not run within ${RENDER_CALL_WAIT_MS} ms`;
+  const resumed = call.ran.continuedIn
+    ? `resumed after an await in cx.phase() ${call.ran.continuedIn}`
+    : "did not resume after an await";
+  const ran = `its ${call.noun} ran in cx.phase() ${call.ran.phase} ${call.ran.afterMs} ms later`;
+  return `${head}, accepted, ${ran}${call.noun === "task" ? `, and ${resumed}` : ""}`;
+}
+
 /** The retained child `set_props` is called on. It remembers each props bag its `update` received. */
 class Child extends View {
   tag = "created";
@@ -184,6 +209,13 @@ export default class LoopProbe extends View {
   layoutTried = false;
   clickTried = false;
   ready = false;
+  // The render-phase calls' state: whether `render` tried them, when, and what each call did.
+  callsTried = false;
+  callsAt = 0;
+  callsLogged = false;
+  calls = [];
+  // When each of a hidden copy's own timer's notifies was called.
+  notifies = [];
 
   init(viewProps, cx) {
     const own = props() ?? viewProps ?? {};
@@ -192,7 +224,17 @@ export default class LoopProbe extends View {
     this.driver = own.driver === true;
     void this.log("init", { reading: this.reading, driver: this.driver, props: own });
     if (this.role === "phases") this.startPhases(cx);
-    else cx.timer.every(TICK_MS, () => this.tick());
+    else if (this.role !== "idle") this.startTicking(cx);
+  }
+
+  /** A copy's timers: the record flush every TICK_MS, and a hidden copy's notify of itself. */
+  startTicking(cx) {
+    cx.timer.every(TICK_MS, () => this.tick());
+    if (this.role !== "hidden") return;
+    cx.timer.every(HIDDEN_NOTIFY_MS, (timer) => {
+      this.notifies.push(Date.now());
+      timer.notify();
+    });
   }
 
   /** The phases copy's start: makes the child, tries `set_props` from the places that run on their own, and starts the task. */
@@ -260,7 +302,7 @@ export default class LoopProbe extends View {
       .map((kind) => resumeSentence(trials, kind))
       .join("; ")}; clock ${hasPerformance() ? "performance.now" : "Date.now"}`;
     await this.log("q1", {
-      ok: trials.length === Object.values(TRIAL_COUNTS).reduce((sum, count) => sum + count, 0),
+      ok: trials.some((trial) => trial.resolvedAt !== null),
       summary,
       trials,
     });
@@ -339,14 +381,32 @@ export default class LoopProbe extends View {
 
   /** A reading copy's timer: flushes the renders made since the last record, and the driver's duties. */
   tick() {
-    if (this.stamps.length > 0) {
-      const stamps = this.stamps;
-      this.stamps = [];
-      void this.log("renders", { reading: this.reading, stamps, total: this.renders, digest: this.lastDigest });
-    }
+    this.flushRenders();
+    this.logRenderCalls();
     if (!this.driver) return;
     this.watchState();
     void this.watchTrigger();
+  }
+
+  /** Logs the renders (and, for a hidden copy, the notifies) made since the last record. */
+  flushRenders() {
+    if (this.stamps.length === 0 && this.notifies.length === 0) return;
+    const { stamps, notifies } = this;
+    this.stamps = [];
+    this.notifies = [];
+    const own = this.role === "hidden" ? { notifies } : {};
+    void this.log("renders", { reading: this.reading, stamps, total: this.renders, digest: this.lastDigest, ...own });
+  }
+
+  /** Logs what the render-phase calls did, once RENDER_CALL_WAIT_MS have passed since the render that made them. */
+  logRenderCalls() {
+    if (this.role !== "render-calls" || !this.callsTried || this.callsLogged) return;
+    if (Date.now() - this.callsAt < RENDER_CALL_WAIT_MS) return;
+    this.callsLogged = true;
+    const ok = this.calls.every((call) => call.phase === "render");
+    const caveat = ok ? "" : "; a call was not made in a render, so this does not answer the question";
+    const summary = `called once each from inside render: ${this.calls.map(renderCallClause).join("; ")}${caveat}`;
+    void this.log("q4", { ok, summary, calls: this.calls });
   }
 
   /** The driver logs panes() when it changes, so a harness can name the panes it opened. */
@@ -384,6 +444,8 @@ export default class LoopProbe extends View {
   render(cx) {
     this.renders += 1;
     if (this.role === "phases") return this.renderPhases(cx);
+    if (this.role === "render-calls") return this.renderCalls(cx);
+    if (this.role === "idle") return div().id("loop-probe-idle").size_full().text_size(11).child("idle");
     this.stamps.push(Date.now());
     this.lastDigest = digest((READERS[this.reading] ?? READERS.none)());
     return div()
@@ -392,6 +454,49 @@ export default class LoopProbe extends View {
       .bg(READING_COLOR)
       .text_size(11)
       .child(`${this.reading} ${this.renders}`);
+  }
+
+  /** The render-calls copy's view: the first render tries the two calls, and the later ones only draw. */
+  renderCalls(cx) {
+    if (!this.callsTried) this.tryRenderCalls(cx);
+    return div()
+      .id("loop-probe-render-calls")
+      .size_full()
+      .bg(RENDER_CALLS_COLOR)
+      .text_size(11)
+      .child(`render calls ${this.copy} renders ${this.renders}`);
+  }
+
+  /** One call to try from `render`: its label, the phase reported where it is made, and what it did (set as the call goes). */
+  newCall(label, noun, cx) {
+    const call = { label, noun, phase: phaseOf(cx), outcome: "accepted", ran: null };
+    this.calls.push(call);
+    return call;
+  }
+
+  /** Calls `cx.timer.after(0, …)` and `cx.spawn(…)` once each from here. Nothing is logged here, only kept for the timer. */
+  tryRenderCalls(cx) {
+    this.callsTried = true;
+    this.callsAt = Date.now();
+    const started = this.callsAt;
+    const timerCall = this.newCall("cx.timer.after(0, callback)", "callback", cx);
+    const spawnCall = this.newCall("cx.spawn(async task)", "task", cx);
+    try {
+      cx.timer.after(0, (timer) => {
+        timerCall.ran = { phase: phaseOf(timer), afterMs: Date.now() - started };
+      });
+    } catch (error) {
+      timerCall.outcome = messageOf(error);
+    }
+    try {
+      cx.spawn(async (task) => {
+        spawnCall.ran = { phase: phaseOf(task), afterMs: Date.now() - started };
+        await task.sleep(50);
+        spawnCall.ran.continuedIn = phaseOf(task);
+      });
+    } catch (error) {
+      spawnCall.outcome = messageOf(error);
+    }
   }
 
   /** Resolves the promise a trial armed, from inside this render, and keeps what it saw. */
