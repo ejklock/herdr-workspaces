@@ -30,6 +30,8 @@ The owner turned an idle Claude Code session on another machine (`dev-home`) int
 
 - 2026-12-21 (owner) S1 and S2 go now, in parallel. The owner does not remember what wrote the mods at 19:25Z, so S3's probe follows both leads in one heavy run: mods installed over a running app with a chat pane open, and an idle Claude Code on a second core turned into its chat and back five times. Not taken: S1 alone; waiting for S3 first.
 
+- 2026-12-21 (owner) "It stays where it is" means the card: in the Agents list the session's card keeps its place and its space, idle or working, a click opens the chat, and nothing shows under Unplaced. S1 (f86ef87) covers the Unplaced half; the idle card on another machine is S3's to prove. Not taken: keeping the terminal in its tab (Herdr cannot put a mod inside an existing pane, so the toggle parks it); a row for the chat session under the space's card (spaces list no terminals today).
+
 ### Acceptance
 
 - A1 — On this computer and on a second core, a terminal turned into its chat shows in no Unplaced row, keeps its agent card idle and working, and turns into its chat and back five times in a row; proved by a harness mode.
