@@ -21,21 +21,15 @@ The chat mods make no network request. They run `pane.split` (with the `chat-vie
 
 The usage mod is:
 
-- `usage`: a block at the right end of the tab bar that takes no room and draws nothing. About every 2 seconds it reads the usage snapshot of each terminal another mod asks for in the shared key `usage.want` (a list of `{terminal, machine}`), on that terminal's machine, and publishes them in the shared key `usage.byTerminal`, keyed by Herdr's terminal id. A terminal whose snapshot is missing, unreadable or of an unknown version is left out. Each agent's adapter writes the snapshot; `src/plugins/agents/README.md` describes the snapshot and the keys.
+- `usage`: a block at the right end of the tab bar that takes no room and draws nothing. About every 2 seconds it reads the shared key `usage.want` (a list of `{terminal, machine, program}`) and keeps one watch for each wanted terminal whose program has a usage part in the registry (Claude Code today); each watch computes that terminal's usage snapshot and the mod publishes the snapshots in the shared key `usage.byTerminal`, keyed by Herdr's terminal id. A terminal whose program has no usage part, or whose session cannot be found yet, is left out. This file describes the snapshot and the keys.
 
-The usage mod makes no network request and writes no file; for each wanted terminal it runs `sh -c` through `exec` on the terminal's machine, printing the first 262,145 bytes (256 KiB and one more: an ASCII file over the cap arrives one character too long and is dropped, and a multi-byte file cut at that byte is dropped because the cut text is not valid JSON) of `${XDG_STATE_HOME:-$HOME/.local/state}/herdr-usage/${HC_SESSION:-default}/<terminal id>.json` (the terminal's core session and its id in that core) with `head -c`, and it sets `usage.byTerminal` only when a snapshot changed. With nothing wanted it runs nothing.
+The usage mod makes no network request. A watch of a Claude Code terminal runs `hc get <terminal> --json` and binds the terminal to its session and transcript with the reader helper on the terminal's machine (asking again after 30 seconds while the terminal cannot be described or told), follows the transcript with the helper's `follow` command, first reading its last 256 KiB and paging back up to 8 MiB from the end for the latest reply of the main conversation (a window with none leaves `model` and `context` null), and counts the session's tokens with the helper's `usage` command: once, again 2 seconds after the last read ended when the transcript grew, and every 30 seconds otherwise, keeping the last tokens when a read fails. The count's checkpoint is the one file the mod writes, as text under `cache/claude-usage` of the app's folder. The snapshot's `costUsd` is null and its `windows` empty. The mod sets `usage.byTerminal` only when a snapshot changed; a watch ends when its terminal is no longer wanted, and with nothing wanted nothing runs.
 
-The `usage` mod reads the usage snapshot of each terminal another mod shows, on the machine that terminal runs on, and publishes the snapshots to every mod through Herdr's `shared` state. An adapter inside each agent (Claude Code, Pi, OpenCode or any other harness) writes the snapshot; the mod never asks the agent itself, so a new agent joins by writing the same file.
+The `usage` mod computes the usage snapshot of each terminal another mod shows, from the agent's own files on the machine that terminal runs on, and publishes the snapshots to every mod through Herdr's `shared` state. Nothing is installed into an agent: a harness joins with a `usage` part in `src/adapters/registry.ts` that starts the watch of one terminal.
 
 ## The snapshot
 
-An adapter writes one file per Herdr terminal on the agent's own machine, replacing it atomically (write a temporary file in the same folder, then rename it):
-
-```text
-${XDG_STATE_HOME:-$HOME/.local/state}/herdr-usage/${HC_SESSION:-default}/<HC_TERMINAL_ID>.json
-```
-
-`<HC_TERMINAL_ID>` is the id the agent's own herdr-core gives its terminal (such as `t3`), and `HC_SESSION` the name of that core's session, both from the agent's environment; a core that sets no `HC_SESSION` writes under `default`. Each core numbers its terminals from `t1`, and a core attached through `sh -c` shares this computer's home, so the session folder keeps two cores' `t1` apart. Herdr shows a terminal of another core as `<machine>/<id>` (`box/t3`); the file is still named `t3.json`, in that core's session folder on its machine. The mod's read runs through the terminal's own core, which carries the same `HC_SESSION`. An id with a slash, a space, or a leading dot or dash is never read.
+A watch gives one snapshot per Herdr terminal, keyed by Herdr's id for it (`t3`, or `box/t3` for a terminal of another core).
 
 Version 1, as JSON:
 
@@ -60,8 +54,8 @@ Version 1, as JSON:
 | --- | --- | --- |
 | `version` | `1` | The schema version. A file of any other version is read as no snapshot. |
 | `agent` | non-empty string | The agent that wrote it (`claude-code`, `pi`, `opencode`, `codex`, ...). Any name is accepted. |
-| `terminal` | non-empty string | The terminal id the file is named after. |
-| `at` | ISO 8601 time with a zone | When the agent measured. |
+| `terminal` | non-empty string | Herdr's id of the terminal. |
+| `at` | ISO 8601 time with a zone | When the snapshot last changed. |
 | `model` | string or null | The model in use. |
 | `context` | `{used, size}` or null | Tokens in the context window and the window's size. A size of 0 reads as null. |
 | `tokens` | `{input, output, cacheRead, cacheWrite}` or null | The session's token tally. |
@@ -74,10 +68,10 @@ A change that an older reader cannot read bumps `version`; the reader keeps read
 
 ## The shared keys
 
-- `usage.want`: set by a consumer, such as the chat, to the terminals whose usage it shows: a list of `{ "terminal": "<Herdr's terminal id>", "machine": "<machine name>" | null }`, null for this computer. An entry without a terminal, or with a machine that is not a name, is ignored.
-- `usage.byTerminal`: set by the `usage` mod to an object keyed by Herdr's terminal id (`t3`, `box/t3`), each holding that terminal's snapshot as above. A wanted terminal whose read failed is absent. With nothing wanted it is `{}`.
+- `usage.want`: set by a consumer, such as the chat, to the terminals whose usage it shows: a list of `{ "terminal": "<Herdr's terminal id>", "machine": "<machine name>" | null, "program": "<the terminal's program key>" }`, null for this computer; the program is the key of the terminal's program in Herdr's program table, which picks the agent. An entry without a terminal or a program, or with a machine that is not a name, is ignored.
+- `usage.byTerminal`: set by the `usage` mod to an object keyed by Herdr's terminal id (`t3`, `box/t3`), each holding that terminal's snapshot as above. A wanted terminal with no watch or no snapshot yet is absent. With nothing wanted it is `{}`.
 
-The mod reads every wanted terminal about every 2 seconds, one `exec` of `sh -c` per terminal on its machine, and sets `usage.byTerminal` only when the snapshots changed, since every mod redraws on each set. It runs nothing while nothing is wanted.
+The mod reads the want about every 2 seconds, starts and ends watches to match it, and sets `usage.byTerminal` only when the snapshots changed, since every mod redraws on each set. It runs nothing while nothing is wanted.
 
 ## Reader helper on the agent's machine
 
@@ -208,12 +202,13 @@ The `chat` mod's toggle (`src/chat/main.ts`) runs in a block of the tab bar that
 
 - `src/agents/port/src/snapshot.ts`: the snapshot's types, its parser and the shared key names. It imports nothing from Herdr.
 - `src/agents/port/src/conversation.ts` and `src/agents/claude-code/src/transcript.ts`: the conversation port and Claude Code's adapter of it. Neither imports Herdr; the chat view drives them.
-- `src/reader/read.ts`: the read of one terminal's file through an injected `exec`, the parse of `usage.want`, the read of every wanted terminal, and `UsagePublisher`, which reads the want, reads the terminals and sets `usage.byTerminal` through injected `exec`, `shared` and `setShared`.
+- `src/reader/read.ts`: the parse of `usage.want`, and `UsagePublisher`, which keeps one watch for each wanted terminal and sets `usage.byTerminal` through injected `shared`, `setShared` and watch starter.
+- `src/usage/claude-watch.ts` and `src/usage/claude-usage.ts`: the watch of one Claude Code terminal, and the token totals of its session. Neither imports Herdr.
 - `src/helper/runner.ts`: `createHelperRunners(host).runnerFor(target)`, the helper runner of one terminal (the runners of a machine's terminals share its state), with the three machine-side scripts it sends to `sh -c`; `src/helper/version.ts` holds the helper's version, equal to `helper/Cargo.toml`'s.
 - `src/bind/bind.ts` and `src/agents/claude-code/src/recognize.ts`: the binding of a terminal to its Claude Code session, and the test of whether a foreground is Claude Code. Neither imports Herdr; the chat view drives them.
 - `src/follow/follow.ts` and `src/follow/records.ts`: the transcript follower and the parser of the helper's `follow` records. Neither imports Herdr; the chat view drives them.
 - `src/effect/clock.ts` and `src/effect/run.ts`: an Effect `Clock` that reads the time and sleeps through the mod's own `{ now, sleep }` (Herdr's `setTimeout` throws), and `runOnClock`, which runs a program on it. The follower runs on them.
-- `src/usage/main.ts`: the mod, the only file of the usage mod that imports `herdr` and `gpui-kit`; its timer calls the publisher.
+- `src/usage/main.ts`: the mod, the only file of the usage mod that imports `herdr` and `gpui-kit`; its timer asks the publisher to match its watches to the want.
 - `src/chat/` and `src/chat-view/`: the chat mods. The look they draw with and the machine and shared-key helpers come from the core packages `@herdr-ade/look` and `@herdr-ade/kernel`; `src/kernel/options.ts` reads the chat's layout options and `src/adapters/registry.ts` holds one adapter object per harness.
 
 `npm run build` type checks the sources (`tsc --noEmit` over the four tsconfigs, one of them the pane header's), then writes `build/agents/mods/chat/`, `build/agents/mods/chat-view/`, `build/agents/mods/usage/` and `build/agents/mods/pane-header/` at the repository root: each mod's entry (`src/mods/<mod>/main.ts`) bundled with everything it imports into one JavaScript file, `<mod>/main.js`, the mod's only `main.js`, plus copies of each mod's tracked `mod.json`, icons and license from `mods/`; the pane header's class is TypeScript too, `src/pane-header/main.ts`, behind its entry. The bundler is `bin/plugin/bundle.mjs` at the repository root (esbuild, readable output, no source map, target ES2022); `herdr`, `gpui-kit` and `gpui-base` stay imports of the bundle, as Herdr's mod runtime provides them, and every other import is bundled, so a mod may import `effect` (a pinned devDependency). Herdr's runtime freezes the prototypes of `Object`, `Function`, `Array`, `String` and `Number` and has no `TextEncoder`, `TextDecoder`, `AbortController` or `AbortSignal`, which Effect's own files need: the bundler rewrites, in the bundle only, Effect's assignments of the properties those prototypes hold and its `Object.assign` calls, and gives the bundle those four classes from `@exodus/bytes` (the two text classes) and `abortcontroller-polyfill` (the two abort classes), both pinned devDependencies, through esbuild's `inject` option (`bin/plugin/polyfills.mjs`): they sit in the bundle's own scope, no global is written, and a runtime that has a text class, or both abort classes, is given its own. `npm run emit` does the same bundling without the type check, for a machine with no Herdr app home, such as the release runner. `npm test` runs the tests in `tests/` with Node's test runner; `bin/plugin/bundle.test.mjs` runs an Effect program bundled this way under frozen prototypes. `bin/install` at the repository root builds and installs the three mods and their layout blocks; `--without agents` skips them all.

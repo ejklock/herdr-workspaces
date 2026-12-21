@@ -2,7 +2,7 @@
 // conversation's transcript while the chat shows the terminal, and reports what the chat should draw. It names no agent:
 // the adapter for the terminal's program supplies the binder, the follower and the conversation. It imports nothing
 // from Herdr, so everything outside the process (`hc`, the helper, the clock) is a fake in its tests.
-import type { BindableTerminal, Binding } from "../bind/bind.ts";
+import { describeTerminal, type BindableTerminal, type Binding, type Described, type HcRun } from "../bind/bind.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "../follow/follow.ts";
 import type { CommandsTarget, Foreground } from "@herdr-ade/agent-claude-code";
 import { UNSUPPORTED_MESSAGE } from "../helper/runner.ts";
@@ -38,7 +38,7 @@ export type SessionAdapter = {
 /** What the session reaches outside the process through. */
 export type SessionDeps = {
   /** Runs `hc` with the arguments; may reject when it cannot run. */
-  hc(args: string[]): Promise<{ code: number; stdout: string; stderr: string }>;
+  hc: HcRun;
   /** The adapter for the program Herdr names by its key; undefined for a program the chat cannot read. */
   adapterFor(programKey: string): SessionAdapter | undefined;
   /** Herdr's `exec`, which lists the shown terminal's folder on its machine. */
@@ -130,24 +130,6 @@ type Trouble = { failures: number; since: number | undefined };
 const backoffAfter = (failures: number): number =>
   Math.min(BACKOFF_START_MS * 2 ** Math.max(0, failures - 1), BACKOFF_MAX_MS);
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-/** The foreground process of an `hc get --json` answer; null when it names none or not one a binder can use. */
-function foregroundOf(value: unknown): Foreground {
-  if (!isRecord(value)) return null;
-  const { pid, name, argv, cwd } = value;
-  if (
-    typeof pid !== "number" ||
-    typeof name !== "string" ||
-    !Array.isArray(argv) ||
-    !argv.every((item) => typeof item === "string")
-  )
-    return null;
-  const found = { pid, name, argv: argv.map(String) };
-  return typeof cwd === "string" || cwd === null ? { ...found, cwd } : found;
-}
-
 /** Where an agent works: the machine to run on (null for this computer), its folder there and its foreground process; or why that is not known. */
 type Place =
   | { kind: "at"; on: string | null; folder: string; foreground: Foreground }
@@ -161,9 +143,6 @@ function placeOf(shown: ShownTerminal, described: { foreground: Foreground } | u
     return { kind: "nowhere", reason: "the terminal's folder is not known" };
   return { kind: "at", on: shown.local ? null : shown.machine, folder, foreground: described.foreground };
 }
-
-/** What `hc get` says about the terminal, or why it could not. */
-type Described = { kind: "described"; foreground: Foreground; turn: number } | { kind: "failed"; reason: string };
 
 /** What one call of the follower came to, in one shape: the lines (`reset` for the first read and a reset), idle, or a stop. */
 type Heard = NextAnswer;
@@ -514,24 +493,8 @@ export class ChatSession {
     if (generation === this.generation && refresh === this.refreshes) await again();
   }
 
-  private async describe(shown: ShownTerminal): Promise<Described> {
-    let run: { code: number; stdout: string; stderr: string };
-    try {
-      run = await this.deps.hc(["get", shown.terminal, "--json"]);
-    } catch (error) {
-      return { kind: "failed", reason: error instanceof Error ? error.message : String(error) };
-    }
-    if (run.code !== 0)
-      return { kind: "failed", reason: run.stderr.trim().split("\n")[0] || `hc exited with code ${run.code}` };
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(run.stdout);
-    } catch {
-      return { kind: "failed", reason: "its answer is not JSON" };
-    }
-    if (!isRecord(parsed)) return { kind: "failed", reason: "its answer is not a terminal" };
-    const turn = typeof parsed["turn"] === "number" && Number.isInteger(parsed["turn"]) ? parsed["turn"] : shown.turn;
-    return { kind: "described", foreground: foregroundOf(parsed["foreground"]), turn };
+  private describe(shown: ShownTerminal): Promise<Described> {
+    return describeTerminal(this.deps.hc, shown.terminal, shown.turn);
   }
 
   private async binding(adapter: SessionAdapter, terminal: BindableTerminal): Promise<Binding> {

@@ -160,6 +160,67 @@ function answerOfRun(run: HelperRun, system: MachineSystem | undefined): Answer 
   return answerOf(run.stdout, system);
 }
 
+/** Runs `hc` with the arguments; may reject when it cannot run. */
+export type HcRun = (args: string[]) => Promise<{ code: number; stdout: string; stderr: string }>;
+
+/** What `hc get` says about a terminal, or why it could not. */
+export type Described =
+  | { kind: "described"; foreground: Foreground; turn: number }
+  | { kind: "failed"; reason: string };
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The foreground process of an `hc get --json` answer; null when it names none or not one a binder can use. */
+function foregroundOf(value: unknown): Foreground {
+  if (!isRecord(value)) return null;
+  const { pid, name, argv, cwd } = value;
+  if (
+    typeof pid !== "number" ||
+    typeof name !== "string" ||
+    !Array.isArray(argv) ||
+    !argv.every((item) => typeof item === "string")
+  )
+    return null;
+  const found = { pid, name, argv: argv.map(String) };
+  return typeof cwd === "string" || cwd === null ? { ...found, cwd } : found;
+}
+
+/**
+ * Asks Herdr about a terminal with `hc get <terminal> --json`: the foreground process a binder needs and the turns the
+ * terminal has finished.
+ *
+ * @param {HcRun} hc - Runs `hc`.
+ * @param {string} terminal - Herdr's id of the terminal.
+ * @param {number} turn - The turn to give when the answer names none.
+ * @returns {Promise<Described>} The foreground process (null when `hc` names none a binder can use) and the turn; or
+ *   why `hc` could not say (it could not run, exited with a failure, or answered something that is not a terminal).
+ *   Never rejects.
+ */
+export async function describeTerminal(hc: HcRun, terminal: string, turn: number): Promise<Described> {
+  let run: { code: number; stdout: string; stderr: string };
+  try {
+    run = await hc(["get", terminal, "--json"]);
+  } catch (error) {
+    return { kind: "failed", reason: error instanceof Error ? error.message : String(error) };
+  }
+  if (run.code !== 0)
+    return { kind: "failed", reason: run.stderr.trim().split("\n")[0] || `hc exited with code ${run.code}` };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(run.stdout);
+  } catch {
+    return { kind: "failed", reason: "its answer is not JSON" };
+  }
+  if (!isRecord(parsed)) return { kind: "failed", reason: "its answer is not a terminal" };
+  const answered = parsed["turn"];
+  return {
+    kind: "described",
+    foreground: foregroundOf(parsed["foreground"]),
+    turn: typeof answered === "number" && Number.isInteger(answered) ? answered : turn,
+  };
+}
+
 /** Binds terminals to their Claude Code sessions, asking each terminal's helper once per pid and turn. */
 export class TerminalBinder {
   private readonly runners: HelperRunners;

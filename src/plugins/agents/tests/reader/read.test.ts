@@ -1,207 +1,84 @@
-import { describe, it, beforeEach, afterEach } from "node:test";
+import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import type { Exec, ExecResult } from "@herdr-ade/agent-port";
-import { parseWant, readSnapshot, readWanted, UsagePublisher } from "../../src/reader/read.ts";
+import type { HelperRun, HelperRunners, UsageSnapshot } from "@herdr-ade/agent-port";
+import { harnessFor, usageWatcherOf } from "../../src/adapters/registry.ts";
+import { parseWant, UsagePublisher, type StartWatch, type UsageTarget } from "../../src/reader/read.ts";
 
-type Call = { command: string; args: string[]; on: string | null | undefined };
+const CLAUDE = "claude";
+const PI = "pi";
 
-const snapshot = (terminal: string) => ({
-  version: 1,
-  agent: "pi",
+const target = (terminal: string, machine: string | null = null, program = CLAUDE): UsageTarget => ({
   terminal,
-  at: "2026-12-16T10:00:00Z",
-  model: null,
-  context: { used: 10, size: 100 },
-  tokens: null,
+  machine,
+  program,
+});
+
+const snapshot = (terminal: string, used = 10): UsageSnapshot => ({
+  version: 1,
+  agent: "claude-code",
+  terminal,
+  at: "2026-12-21T10:00:00.000Z",
+  model: "claude-opus-4-1",
+  context: { used, size: 200_000 },
+  tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 },
   costUsd: null,
   windows: [],
 });
 
-let home: string;
-let calls: Call[];
-let env: Record<string, string>;
-
-/**
- * Runs the command for real with the scratch home as HOME, as Herdr runs it with the user's environment. A command
- * for the machine "box" runs as that machine's core runs it, with HC_SESSION=box; this computer's core sets none.
- */
-const realExec: Exec = (command, args = [], options = {}) => {
-  calls.push({ command, args, on: options.on });
-  const core = options.on === "box" ? { ...env, HC_SESSION: "box" } : env;
-  return new Promise<ExecResult>((resolve) => {
-    execFile(command, args, { env: core }, (error, stdout, stderr) => {
-      const code = error === null ? 0 : typeof error.code === "number" ? error.code : 1;
-      resolve({ code, stdout, stderr });
-    });
-  });
-};
-
-const write = (folder: string, name: string, content: string) => {
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, name), content);
-};
-
-/** The folder of one core's snapshots: its HC_SESSION, or "default" for a core that sets none. */
-const stateDir = (session = "default") => join(home, ".local", "state", "herdr-usage", session);
-
-beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), "usage-read-"));
-  calls = [];
-  env = { HOME: home, PATH: process.env.PATH ?? "/usr/bin:/bin" };
-});
-
-afterEach(() => rmSync(home, { recursive: true, force: true }));
-
-describe("reading a terminal's usage snapshot", () => {
-  it("reads a terminal of this computer from the default core's state folder under HOME, in one exec on no machine", async () => {
-    write(stateDir(), "t3.json", JSON.stringify(snapshot("t3")));
-    assert.deepEqual(await readSnapshot({ exec: realExec }, { terminal: "t3", machine: null }), snapshot("t3"));
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0]?.on, null);
-  });
-
-  it("reads from XDG_STATE_HOME when the machine sets it", async () => {
-    const state = join(home, "xdg");
-    env.XDG_STATE_HOME = state;
-    write(join(state, "herdr-usage", "default"), "t3.json", JSON.stringify(snapshot("t3")));
-    write(stateDir(), "t3.json", JSON.stringify({ ...snapshot("t3"), agent: "elsewhere" }));
-    assert.equal((await readSnapshot({ exec: realExec }, { terminal: "t3", machine: null }))?.agent, "pi");
-  });
-
-  it("reads a terminal of another core on that machine, from the file of that core's session named after its own id", async () => {
-    write(stateDir("box"), "t3.json", JSON.stringify(snapshot("t3")));
-    assert.deepEqual(await readSnapshot({ exec: realExec }, { terminal: "box/t3", machine: "box" }), snapshot("t3"));
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0]?.on, "box");
-  });
-
-  it("passes the id to the shell as an argument, so a quote or dollar in the script's text is never the id's", async () => {
-    write(stateDir(), "t3.json", JSON.stringify(snapshot("t3")));
-    await readSnapshot({ exec: realExec }, { terminal: "t3", machine: null });
-    assert.equal(calls[0]?.args.at(-1), "t3");
-    assert.ok(!calls[0]?.args.slice(0, -1).some((arg) => arg.includes("t3")));
-  });
-
-  for (const [title, terminal, machine] of [
-    ["a slash beyond the machine prefix", "box/a/t3", "box"],
-    ["a slash in a terminal of this computer", "a/t3", null],
-    ["a terminal of another machine without that machine's prefix", "t3", "box"],
-    ["a prefix of another machine", "other/t3", "box"],
-    ["..", "..", null],
-    [".. after the machine prefix", "box/..", "box"],
-    ["a leading -", "-t3", null],
-    ["a space", "t 3", null],
-    ["an empty id", "", null],
-    ["an empty id after the machine prefix", "box/", "box"],
-    ["a shell expansion", "$(touch x)", null],
-  ] as const) {
-    it(`runs nothing and reads nothing for an id with ${title}`, async () => {
-      assert.equal(await readSnapshot({ exec: realExec }, { terminal, machine }), undefined);
-      assert.equal(calls.length, 0);
-    });
-  }
-
-  it("reads two cores' terminals with the same id from different files, by each core's session", async () => {
-    write(stateDir(), "t1.json", JSON.stringify({ ...snapshot("t1"), agent: "local-agent" }));
-    write(stateDir("box"), "t1.json", JSON.stringify({ ...snapshot("t1"), agent: "box-agent" }));
-    assert.equal((await readSnapshot({ exec: realExec }, { terminal: "t1", machine: null }))?.agent, "local-agent");
-    assert.equal((await readSnapshot({ exec: realExec }, { terminal: "box/t1", machine: "box" }))?.agent, "box-agent");
-  });
-
-  it("reads nothing for a terminal of another core whose file is only in this computer's default folder", async () => {
-    write(stateDir(), "t3.json", JSON.stringify(snapshot("t3")));
-    assert.equal(await readSnapshot({ exec: realExec }, { terminal: "box/t3", machine: "box" }), undefined);
-  });
-
-  it("reads nothing when the terminal has no snapshot file", async () => {
-    assert.equal(await readSnapshot({ exec: realExec }, { terminal: "t9", machine: null }), undefined);
-    assert.equal(calls.length, 1);
-  });
-
-  it("reads nothing when the machine cannot be reached", async () => {
-    const failing: Exec = () => Promise.reject(new Error("machine box is unreachable"));
-    assert.equal(await readSnapshot({ exec: failing }, { terminal: "box/t3", machine: "box" }), undefined);
-  });
-
-  it("reads nothing when the exec exits non-zero, even with output", async () => {
-    const partial: Exec = () => Promise.resolve({ code: 1, stdout: JSON.stringify(snapshot("t3")), stderr: "" });
-    assert.equal(await readSnapshot({ exec: partial }, { terminal: "t3", machine: null }), undefined);
-  });
-
-  it("reads nothing from a file that is not a snapshot", async () => {
-    write(stateDir(), "t3.json", "not json");
-    assert.equal(await readSnapshot({ exec: realExec }, { terminal: "t3", machine: null }), undefined);
-  });
-
-  it("reads nothing from a file far over the size cap", async () => {
-    write(stateDir(), "t3.json", JSON.stringify({ ...snapshot("t3"), padding: "x".repeat(2 * 1024 * 1024) }));
-    assert.equal(await readSnapshot({ exec: realExec }, { terminal: "t3", machine: null }), undefined);
-  });
-});
-
 describe("the terminals a consumer wants", () => {
-  it("keeps each entry with a terminal and a machine, null for this computer", () => {
+  it("keeps each entry with a terminal, a machine (null for this computer) and the key of its program", () => {
     assert.deepEqual(
       parseWant([
-        { terminal: "t3", machine: null },
-        { terminal: "box/t1", machine: "box" },
+        { terminal: "t3", machine: null, program: CLAUDE },
+        { terminal: "box/t1", machine: "box", program: PI },
       ]),
-      [
-        { terminal: "t3", machine: null },
-        { terminal: "box/t1", machine: "box" },
-      ],
+      [target("t3"), target("box/t1", "box", PI)],
     );
   });
 
   it("reads an entry with no machine as this computer", () => {
-    assert.deepEqual(parseWant([{ terminal: "t3" }]), [{ terminal: "t3", machine: null }]);
+    assert.deepEqual(parseWant([{ terminal: "t3", program: CLAUDE }]), [target("t3")]);
   });
 
-  it("drops an entry with no terminal, a machine that is not a name, or one that is not an object", () => {
+  it("leaves out an entry whose program is missing, empty or not a string", () => {
     assert.deepEqual(
-      parseWant([{ machine: "box" }, { terminal: "t1", machine: 3 }, "t2", null, { terminal: "t3", machine: null }]),
-      [{ terminal: "t3", machine: null }],
+      parseWant([
+        { terminal: "t1", machine: null },
+        { terminal: "t2", machine: null, program: "" },
+        { terminal: "t3", machine: null, program: 7 },
+        { terminal: "t4", machine: null, program: null },
+        { terminal: "t5", machine: null, program: CLAUDE },
+      ]),
+      [target("t5")],
     );
   });
 
-  it("keeps a terminal asked for twice once", () => {
+  it("leaves out an entry with no terminal, a machine that is not a name, or one that is not an object", () => {
     assert.deepEqual(
       parseWant([
-        { terminal: "t3", machine: null },
-        { terminal: "t3", machine: null },
+        { machine: "box", program: CLAUDE },
+        { terminal: "t1", machine: 3, program: CLAUDE },
+        "t2",
+        null,
+        { terminal: "t3", machine: null, program: CLAUDE },
       ]),
-      [{ terminal: "t3", machine: null }],
+      [target("t3")],
+    );
+  });
+
+  it("keeps a terminal asked for twice once, as its first entry", () => {
+    assert.deepEqual(
+      parseWant([
+        { terminal: "t3", machine: null, program: CLAUDE },
+        { terminal: "t3", machine: null, program: PI },
+      ]),
+      [target("t3")],
     );
   });
 
   it("wants nothing when the value is not a list", () => {
     assert.deepEqual(parseWant(undefined), []);
-    assert.deepEqual(parseWant({ terminal: "t3" }), []);
-  });
-});
-
-describe("reading every wanted terminal", () => {
-  it("keys each snapshot by Herdr's terminal id and leaves out a terminal whose read fails", async () => {
-    write(stateDir(), "t1.json", JSON.stringify(snapshot("t1")));
-    write(stateDir("box"), "t1.json", JSON.stringify({ ...snapshot("t1"), agent: "opencode" }));
-    write(stateDir(), "t2.json", JSON.stringify({ ...snapshot("t2"), version: 2 }));
-    const read = await readWanted({ exec: realExec }, [
-      { terminal: "t1", machine: null },
-      { terminal: "box/t1", machine: "box" },
-      { terminal: "t2", machine: null },
-      { terminal: "t4", machine: null },
-    ]);
-    assert.deepEqual(read, { t1: snapshot("t1"), "box/t1": { ...snapshot("t1"), agent: "opencode" } });
-    assert.equal(calls.length, 4);
-  });
-
-  it("runs nothing when nothing is wanted", async () => {
-    assert.deepEqual(await readWanted({ exec: realExec }, []), {});
-    assert.equal(calls.length, 0);
+    assert.deepEqual(parseWant({ terminal: "t3", program: CLAUDE }), []);
   });
 });
 
@@ -218,78 +95,211 @@ class SharedStore {
   };
 }
 
-/** An exec whose every run waits until `finish` answers it with the given snapshot file, or with no file. */
-class HeldExec {
-  runs = 0;
-  private pending: ((result: ExecResult) => void)[] = [];
-  exec: Exec = () => {
-    this.runs += 1;
-    return new Promise<ExecResult>((resolve) => this.pending.push(resolve));
+type Started = { target: UsageTarget; publish: (snapshot: UsageSnapshot) => void; closed: boolean };
+
+/** A start of watches that records each one, and starts none for a program in `without`, as the registry does for a harness with no usage part. */
+class Watches {
+  readonly started: Started[] = [];
+  private readonly without: readonly string[] = [PI];
+  start: StartWatch = (wanted, publish) => {
+    if (this.without.includes(wanted.program)) return undefined;
+    const entry: Started = { target: wanted, publish, closed: false };
+    this.started.push(entry);
+    return {
+      close: () => {
+        entry.closed = true;
+      },
+    };
   };
-  finish(file: string | undefined): void {
-    for (const resolve of this.pending.splice(0))
-      resolve(file === undefined ? { code: 3, stdout: "", stderr: "" } : { code: 0, stdout: file, stderr: "" });
-  }
 }
 
 describe("publishing the wanted terminals' snapshots", () => {
-  const want = [{ terminal: "t1", machine: null }];
-
-  const setUp = () => {
+  const setUp = (want: unknown = [target("t1")]) => {
     const store = new SharedStore();
-    const held = new HeldExec();
+    const watches = new Watches();
     store.values.set("usage.want", want);
-    const publisher = new UsagePublisher({ exec: held.exec, shared: store.shared, setShared: store.setShared });
-    return { store, held, publisher };
+    const publisher = new UsagePublisher({
+      shared: store.shared,
+      setShared: store.setShared,
+      startWatch: watches.start,
+    });
+    return { store, watches, publisher };
   };
 
-  it("starts no second read while one still runs", async () => {
-    const { held, publisher } = setUp();
-    const first = publisher.refresh();
-    const second = publisher.refresh();
-    assert.equal(held.runs, 1);
-    held.finish(JSON.stringify(snapshot("t1")));
-    await Promise.all([first, second]);
-    const third = publisher.refresh();
-    assert.equal(held.runs, 2);
-    held.finish(JSON.stringify(snapshot("t1")));
-    await third;
+  it("starts nothing for an empty want, and publishes an empty map once", () => {
+    const { store, watches, publisher } = setUp();
+    publisher.reconcile([]);
+    publisher.reconcile([]);
+    assert.equal(watches.started.length, 0);
+    assert.equal(store.sets, 1);
+    assert.deepEqual(store.values.get("usage.byTerminal"), {});
   });
 
-  it("sets the snapshots once when they changed, keyed by Herdr's terminal id", async () => {
-    const { store, held, publisher } = setUp();
-    const refresh = publisher.refresh();
-    held.finish(JSON.stringify(snapshot("t1")));
-    await refresh;
-    assert.equal(store.sets, 1);
+  it("starts one watch for a new terminal, given its machine and program", () => {
+    const { watches, publisher } = setUp();
+    publisher.reconcile([target("box/t3", "box")]);
+    assert.deepEqual(
+      watches.started.map((started) => started.target),
+      [target("box/t3", "box")],
+    );
+  });
+
+  it("starts no second watch when the same terminal is wanted again", () => {
+    const { watches, publisher } = setUp();
+    publisher.reconcile([target("t1")]);
+    publisher.reconcile([target("t1")]);
+    publisher.reconcile([target("t1"), target("t2")]);
+    assert.deepEqual(
+      watches.started.map((started) => started.target.terminal),
+      ["t1", "t2"],
+    );
+  });
+
+  it("closes the watch of a terminal no longer wanted and removes its snapshot", () => {
+    const { store, watches, publisher } = setUp();
+    publisher.reconcile([target("t1"), target("t2")]);
+    watches.started[0]?.publish(snapshot("t1"));
+    watches.started[1]?.publish(snapshot("t2"));
+    publisher.reconcile([target("t2")]);
+    assert.deepEqual(
+      watches.started.map((started) => started.closed),
+      [true, false],
+    );
+    assert.deepEqual(store.values.get("usage.byTerminal"), { t2: snapshot("t2") });
+  });
+
+  it("starts nothing for a program with no usage part", () => {
+    const { store, watches, publisher } = setUp();
+    publisher.reconcile([target("t1", null, PI)]);
+    assert.equal(watches.started.length, 0);
+    assert.deepEqual(store.values.get("usage.byTerminal"), {});
+  });
+
+  it("publishes a watch's snapshot keyed by Herdr's terminal id", () => {
+    const { store, watches, publisher } = setUp();
+    publisher.reconcile([target("box/t3", "box")]);
+    watches.started[0]?.publish(snapshot("box/t3"));
+    assert.deepEqual(store.values.get("usage.byTerminal"), { "box/t3": snapshot("box/t3") });
+  });
+
+  it("sets the shared key only when the published map changed", () => {
+    const { store, watches, publisher } = setUp();
+    publisher.reconcile([target("t1")]);
+    const setsAtStart = store.sets;
+    watches.started[0]?.publish(snapshot("t1"));
+    watches.started[0]?.publish(snapshot("t1"));
+    publisher.reconcile([target("t1")]);
+    assert.equal(store.sets, setsAtStart + 1);
+    watches.started[0]?.publish(snapshot("t1", 20));
+    assert.equal(store.sets, setsAtStart + 2);
+  });
+
+  it("drops a snapshot that arrives after its terminal left", () => {
+    const { store, watches, publisher } = setUp();
+    publisher.reconcile([target("t1")]);
+    publisher.reconcile([]);
+    const sets = store.sets;
+    watches.started[0]?.publish(snapshot("t1"));
+    assert.equal(store.sets, sets);
+    assert.deepEqual(store.values.get("usage.byTerminal"), {});
+  });
+
+  it("drops a snapshot of a watch that a restart replaced", () => {
+    const { store, watches, publisher } = setUp();
+    publisher.reconcile([target("t1", null, CLAUDE)]);
+    publisher.reconcile([target("t1", "box", CLAUDE)]);
+    assert.deepEqual(
+      watches.started.map((started) => started.closed),
+      [true, false],
+    );
+    watches.started[0]?.publish(snapshot("t1", 1));
+    assert.deepEqual(store.values.get("usage.byTerminal"), {});
+    watches.started[1]?.publish(snapshot("t1", 2));
+    assert.deepEqual(store.values.get("usage.byTerminal"), { t1: snapshot("t1", 2) });
+  });
+
+  it("removes a snapshot another mod left in the shared key when the terminal is not wanted", () => {
+    const { store, publisher } = setUp();
+    store.values.set("usage.byTerminal", { t9: snapshot("t9") });
+    publisher.reconcile([]);
+    assert.deepEqual(store.values.get("usage.byTerminal"), {});
+  });
+
+  it("closes every watch when it is closed, and publishes nothing from them afterwards", () => {
+    const { store, watches, publisher } = setUp();
+    publisher.reconcile([target("t1"), target("t2")]);
+    watches.started[0]?.publish(snapshot("t1"));
+    const sets = store.sets;
+    publisher.close();
+    assert.deepEqual(
+      watches.started.map((started) => started.closed),
+      [true, true],
+    );
+    watches.started[1]?.publish(snapshot("t2"));
+    assert.equal(store.sets, sets);
     assert.deepEqual(store.values.get("usage.byTerminal"), { t1: snapshot("t1") });
   });
 
-  it("sets nothing when the snapshots are the ones already shared", async () => {
-    const { store, held, publisher } = setUp();
-    store.values.set("usage.byTerminal", { t1: snapshot("t1") });
-    const refresh = publisher.refresh();
-    held.finish(JSON.stringify(snapshot("t1")));
-    await refresh;
-    assert.equal(store.sets, 0);
-  });
-
-  it("sets the new snapshot when the agent wrote another one", async () => {
-    const { store, held, publisher } = setUp();
-    store.values.set("usage.byTerminal", { t1: snapshot("t1") });
-    const refresh = publisher.refresh();
-    held.finish(JSON.stringify({ ...snapshot("t1"), costUsd: 2 }));
-    await refresh;
-    assert.equal(store.sets, 1);
-    assert.deepEqual(store.values.get("usage.byTerminal"), { t1: { ...snapshot("t1"), costUsd: 2 } });
-  });
-
-  it("runs no exec when nothing is wanted, and clears what was shared", async () => {
-    const { store, held, publisher } = setUp();
+  it("refresh reconciles with the terminals the shared want key names now", () => {
+    const { store, watches, publisher } = setUp([
+      { terminal: "t1", machine: null, program: CLAUDE },
+      { terminal: "t2", machine: null },
+    ]);
+    publisher.refresh();
+    assert.deepEqual(
+      watches.started.map((started) => started.target.terminal),
+      ["t1"],
+    );
     store.values.set("usage.want", []);
-    store.values.set("usage.byTerminal", { t1: snapshot("t1") });
-    await publisher.refresh();
-    assert.equal(held.runs, 0);
-    assert.deepEqual(store.values.get("usage.byTerminal"), {});
+    publisher.refresh();
+    assert.equal(watches.started[0]?.closed, true);
+  });
+});
+
+describe("the watches the registry starts", () => {
+  const ran = (stdout: string): HelperRun => ({ kind: "ran", code: 0, stdout, stderr: "" });
+  const runners: HelperRunners = { runnerFor: () => ({ run: async () => ran("") }) };
+
+  const wire = () => {
+    const asked: string[][] = [];
+    const clock = { now: () => 0, sleep: () => new Promise<void>(() => undefined) };
+    const hc = (args: string[]) => {
+      asked.push(args);
+      return Promise.resolve({ code: 1, stdout: "", stderr: "no such terminal" });
+    };
+    const host = {
+      appHome: () => "/app",
+      readTextFile: () => Promise.resolve(null),
+      writeTextFile: () => Promise.resolve(null),
+    };
+    return { asked, start: usageWatcherOf({ runners, clock, hc, host }) };
+  };
+
+  it("has a usage part for Claude Code and none for Pi", () => {
+    assert.notEqual(harnessFor(CLAUDE)?.usage, undefined);
+    assert.notEqual(harnessFor(PI), undefined);
+    assert.equal(harnessFor(PI)?.usage, undefined);
+  });
+
+  it("starts a watch of a Claude Code terminal, which asks Herdr about the terminal", async () => {
+    const { asked, start } = wire();
+    const watch = start(target("t1"), () => undefined);
+    await new Promise((resolve) => setImmediate(resolve));
+    watch?.close();
+    assert.deepEqual(asked, [["get", "t1", "--json"]]);
+  });
+
+  it("starts nothing, and asks Herdr about nothing, for Pi or a program no harness is known for", async () => {
+    const { asked, start } = wire();
+    assert.equal(
+      start(target("t1", null, PI), () => undefined),
+      undefined,
+    );
+    assert.equal(
+      start(target("t2", null, "shell"), () => undefined),
+      undefined,
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(asked, []);
   });
 });

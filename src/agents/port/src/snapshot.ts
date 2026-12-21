@@ -7,7 +7,12 @@ export const SNAPSHOT_VERSION = 1;
 /** The longest snapshot text read, in characters; a longer one is refused before it is parsed. */
 export const MAX_SNAPSHOT_CHARS = 256 * 1024;
 
-/** The shared key a consumer sets to the list of terminals whose usage it shows, each a `UsageTarget`. */
+/**
+ * The shared key a consumer sets to the list of terminals whose usage it shows. Each entry holds `terminal` (Herdr's
+ * id), `machine` (the machine the terminal runs on, null or absent for this computer) and `program` (the key of the
+ * terminal's program in Herdr's program table, which picks the agent whose usage is read); an entry with no program,
+ * or one whose agent's usage is not computed, is left out.
+ */
 export const WANT_KEY = "usage.want";
 
 /** The shared key holding each wanted terminal's snapshot, keyed by Herdr's terminal id; a failed read is absent. */

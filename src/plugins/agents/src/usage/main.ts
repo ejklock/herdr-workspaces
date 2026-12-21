@@ -1,22 +1,35 @@
-// A block that draws nothing and is always shown, so its timer runs while the window does: about every two seconds
-// it reads the usage snapshot of each terminal a consumer wants, on that terminal's machine, and publishes them
-// under one shared key every mod can read.
+// A block that draws nothing and is always shown, so its timer runs while the window does: about every two seconds it
+// reads which terminals a consumer wants the usage of, and the publisher keeps one watch of each, which computes the
+// terminal's usage on this side and publishes it, with the others', under one shared key every mod can read.
 import { View, div } from "gpui-kit";
 import type { AsyncContext, Element } from "gpui-kit";
-import { exec, setShared, shared } from "herdr";
-import { UsagePublisher } from "../reader/read.ts";
+import { appHome, exec, hc, readTextFile, setShared, shared, writeTextFile } from "herdr";
+import { usageWatcherOf } from "#adapters/registry.ts";
+import { createHelperRunners } from "#helper/runner.ts";
+import { UsagePublisher } from "#reader/read.ts";
 
-/** How often each wanted terminal's snapshot is read again. */
-const READ_EVERY_MS = 2000;
+/** How often the want key is read again, which starts the watch of a newly wanted terminal and ends that of one no longer wanted. */
+const WANT_EVERY_MS = 2000;
 
 export default class UsageReader extends View {
-  private readonly publisher = new UsagePublisher({ exec, shared, setShared });
+  private publisher: UsagePublisher | undefined;
 
   override init(_props: unknown, cx: AsyncContext): void {
-    cx.timer.every(READ_EVERY_MS, () => void this.publisher.refresh());
+    const clock = { now: () => Date.now(), sleep: (milliseconds: number) => cx.sleep(milliseconds) };
+    const runners = createHelperRunners({ exec, hc, appHome, readTextFile });
+    const host = { appHome, readTextFile, writeTextFile };
+    const startWatch = usageWatcherOf({ runners, clock, hc, host });
+    const publisher = new UsagePublisher({ shared, setShared, startWatch });
+    this.publisher = publisher;
+    cx.timer.every(WANT_EVERY_MS, () => publisher.refresh());
   }
 
   render(): Element {
     return div().id("usage-reader").size_full();
+  }
+
+  /** Ends every watch, so that nothing runs once the window is gone. */
+  override close(): void {
+    this.publisher?.close();
   }
 }
