@@ -173,7 +173,7 @@ make_fixtures() {
 
 # --- Fixtures: pictures in every format, each of its own flat colour, and the places each case draws them from.
 # The colour of each format's picture: a 120x80 file of that colour, in the format its extension names.
-declare -A COLOR=([png]=ff00ff [jpg]=00ffff [gif]=ffff00 [webp]=00ff00)
+declare -gA COLOR=([png]=ff00ff [jpg]=00ffff [gif]=ffff00 [webp]=00ff00)
 
 for ext in png jpg gif webp; do
   convert -size 120x80 "xc:#${COLOR[$ext]}" "$SAMPLES/x.$ext" || harness_fails "convert could not make a $ext picture"
@@ -183,7 +183,7 @@ done
 head -c 6 "$SAMPLES/x.gif" | grep -q '^GIF8' || harness_fails "convert did not write a GIF file"
 head -c 3 "$SAMPLES/x.jpg" | od -An -tx1 | grep -q 'ff d8 ff' || harness_fails "convert did not write a JPEG file"
 head -c 4 "$SAMPLES/x.png" | od -An -c | grep -q 'P *N *G' || harness_fails "convert did not write a PNG file"
-declare -A NAME=([png]=a.png [jpg]=b.jpg [gif]=c.gif [webp]=d.webp)
+declare -gA NAME=([png]=a.png [jpg]=b.jpg [gif]=c.gif [webp]=d.webp)
 mkdir -p "$APP_HOME/$FOLDER"
 for ext in png jpg gif webp; do
   cp "$SAMPLES/x.$ext" "$APP_HOME/$FOLDER/${NAME[$ext]}"
