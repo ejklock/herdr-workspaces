@@ -335,6 +335,114 @@ describe("what a press runs", () => {
   });
 });
 
+describe("a stop that succeeded and whose agent has not been seen to leave work", () => {
+  const stopClick = (composer: Composer): Promise<void> =>
+    composer.press("t1", composer.draft("t1"), "stop", "working", BANG);
+
+  it("interrupts once for Stop then Stop", async () => {
+    const { composer, calls } = setup();
+    await stopClick(composer);
+    await stopClick(composer);
+    assert.deepEqual(calls, [["interrupt", "t1"]]);
+  });
+
+  it("interrupts once for Esc then Stop", async () => {
+    const { composer, calls } = setup();
+    await composer.interrupt("t1", "working");
+    await stopClick(composer);
+    assert.deepEqual(calls, [["interrupt", "t1"]]);
+  });
+
+  it("interrupts once for Stop then Esc", async () => {
+    const { composer, calls } = setup();
+    await stopClick(composer);
+    await composer.interrupt("t1", "working");
+    assert.deepEqual(calls, [["interrupt", "t1"]]);
+  });
+
+  it("interrupts once for Esc then Esc, the second past the window that takes two Escs for one press", async () => {
+    const { composer, calls } = setup();
+    await composer.interrupt("t1", "working");
+    await composer.interrupt("t1", "working");
+    assert.deepEqual(calls, [["interrupt", "t1"]]);
+  });
+
+  it("records nothing for a Stop that failed, so Stop can be pressed again", async () => {
+    const { composer, calls, answer } = setup();
+    answer.next = { code: 1, stdout: "", stderr: "no such terminal" };
+    await stopClick(composer);
+    assert.equal(composer.stopPending("t1"), false);
+    assert.equal(composer.card("t1", "working").stopping, false);
+    answer.next = OK;
+    await stopClick(composer);
+    assert.equal(calls.length, 2);
+    assert.equal(composer.stopPending("t1"), true);
+  });
+
+  it("records nothing for an Esc that failed, so Esc and Stop can be pressed again", async () => {
+    const { composer, calls, answer } = setup();
+    answer.next = { code: 1, stdout: "", stderr: "no such terminal" };
+    await composer.interrupt("t1", "working");
+    assert.equal(composer.stopPending("t1"), false);
+    answer.next = OK;
+    await composer.interrupt("t1", "working");
+    assert.equal(calls.length, 2);
+    await stopClick(composer);
+    assert.equal(calls.length, 2);
+  });
+
+  it("interrupts again for the next Stop once the agent was seen to leave work", async () => {
+    const { composer, calls } = setup();
+    await stopClick(composer);
+    await composer.observe("t1", "working");
+    assert.equal(composer.stopPending("t1"), true);
+    await composer.observe("t1", "idle");
+    assert.equal(composer.stopPending("t1"), false);
+    await stopClick(composer);
+    assert.equal(calls.length, 2);
+  });
+
+  it("is forgotten with the terminal that closed", async () => {
+    const { composer, calls } = setup();
+    await composer.interrupt("t1", "working");
+    composer.forgetClosed(new Set(["t2"]));
+    assert.equal(composer.stopPending("t1"), false);
+    await stopClick(composer);
+    assert.equal(calls.length, 2);
+  });
+
+  it("keeps another terminal's stop when one terminal closes", async () => {
+    const { composer } = setup();
+    await composer.press("t2", "", "stop", "working", BANG);
+    composer.forgetClosed(new Set(["t2"]));
+    assert.equal(composer.stopPending("t2"), true);
+  });
+
+  it("is stopping on the card only while the button is Stop, and then the button does not work", async () => {
+    const { composer } = setup();
+    assert.deepEqual([composer.card("t1", "working").stopping, composer.card("t1", "working").enabled], [false, true]);
+    await stopClick(composer);
+    assert.deepEqual(
+      [
+        composer.card("t1", "working").button,
+        composer.card("t1", "working").stopping,
+        composer.card("t1", "working").enabled,
+      ],
+      ["stop", true, false],
+    );
+    assert.equal(composer.card("t1", "idle").stopping, false);
+    composer.edit("t1", "hi");
+    const typed = composer.card("t1", "working");
+    assert.deepEqual([typed.button, typed.stopping, typed.enabled], ["send", false, true]);
+  });
+
+  it("is not stopping on the card of another terminal", async () => {
+    const { composer } = setup();
+    await stopClick(composer);
+    assert.equal(composer.card("t2", "working").stopping, false);
+  });
+});
+
 describe("what Enter runs", () => {
   it("sends the draft, as the Send button does", async () => {
     const { composer, calls } = setup();

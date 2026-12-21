@@ -11,7 +11,14 @@ import {
 // Esc in the chat does the first thing that applies: close the completion menu, clear the sub-agent highlight, leave a
 // sub-agent's view, and only then interrupt the working agent as the card's Stop button does.
 
-const main: EscapeNow = { menuOpen: false, highlighted: false, subAgentShown: false, pinned: false, status: "working" };
+const main: EscapeNow = {
+  menuOpen: false,
+  highlighted: false,
+  subAgentShown: false,
+  pinned: false,
+  stopping: false,
+  status: "working",
+};
 
 describe("what Esc does in the chat", () => {
   it("closes the completion menu first, whatever else holds", () => {
@@ -29,6 +36,16 @@ describe("what Esc does in the chat", () => {
 
   it("interrupts the working agent when nothing else applies", () => {
     assert.equal(escapeAction(main), "interrupt");
+  });
+
+  it("does not interrupt again while a stop already succeeded and the agent still works", () => {
+    assert.equal(escapeAction({ ...main, stopping: true }), "none");
+  });
+
+  it("still closes the menu, clears the highlight and leaves a sub-agent's view while a stop waits", () => {
+    assert.equal(escapeAction({ ...main, stopping: true, menuOpen: true }), "close-menu");
+    assert.equal(escapeAction({ ...main, stopping: true, highlighted: true }), "clear-highlight");
+    assert.equal(escapeAction({ ...main, stopping: true, subAgentShown: true }), "leave-sub-agent");
   });
 
   it("never interrupts an agent that is idle, done, waiting for the person or reports no status", () => {
@@ -50,6 +67,10 @@ describe("when the chat says Esc interrupts", () => {
     assert.equal(escInterrupts({ ...main, menuOpen: true }), false);
     assert.equal(escInterrupts({ ...main, highlighted: true }), false);
     assert.equal(escInterrupts({ ...main, subAgentShown: true }), false);
+  });
+
+  it("does not say it while a stop waits for the agent to leave work", () => {
+    assert.equal(escInterrupts({ ...main, stopping: true }), false);
   });
 
   it("does not say it while the agent does not work", () => {

@@ -521,11 +521,17 @@ function sendSwitch(env: CardEnv): Element[] {
   ];
 }
 
-/** The round send button; while the agent works and nothing is typed it is Stop. A disabled one is faded and does nothing. */
+/** The label a screen reader hears on the round button: Stopping… while a stop waits for the agent to leave work. */
+const buttonLabel = (card: Card): string => {
+  if (card.stopping) return "Stopping…";
+  return card.button === "stop" ? "Stop" : "Send";
+};
+
+/** The round send button; while the agent works and nothing is typed it is Stop, and while a stop waits it is Stopping…. A disabled one is faded and does nothing. */
 function sendButton(env: CardEnv): Element {
   const { palette, card } = env;
   const stop = card.button === "stop";
-  const button = roundButton(stop ? "chat-card-stop" : "chat-card-send", stop ? "Stop" : "Send")
+  const button = roundButton(stop ? "chat-card-stop" : "chat-card-send", buttonLabel(card))
     .disabled(!card.enabled)
     .bg(palette.get("foreground"))
     .opacity(card.enabled ? 1 : DISABLED_OPACITY)

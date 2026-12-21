@@ -56,6 +56,20 @@ const labelled = (label: string) => (node: ElementNode) =>
 export const works = (tree: ElementNode, label: string): boolean =>
   findNode(tree, (node) => labelled(label)(node) && node.calls.some((call) => call.name === "on_click")) !== undefined;
 
+/** Whether a button with the label is drawn disabled: it says so to the kit and does nothing when clicked. */
+export const isDisabled = (tree: ElementNode, label: string): boolean =>
+  findNode(
+    tree,
+    (node) =>
+      labelled(label)(node) &&
+      node.calls.some((call) => call.name === "disabled" && call.args[0] === true) &&
+      !node.calls.some((call) => call.name === "on_click"),
+  ) !== undefined;
+
+/** Whether any element of the tree holds the text as a line of its own. */
+export const says = (tree: ElementNode, text: string): boolean =>
+  tree.children.some((child) => (typeof child === "string" ? child === text : says(child, text)));
+
 /** How many buttons with the label are drawn and do something when clicked: the queue draws one "Send now" for each queued row. */
 export function worksCount(tree: ElementNode, label: string): number {
   const own = labelled(label)(tree) && tree.calls.some((call) => call.name === "on_click") ? 1 : 0;

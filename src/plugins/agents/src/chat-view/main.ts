@@ -1453,11 +1453,13 @@ class ChatScreen {
 
   /** What the chat holds for an Esc now, with the agent's status. */
   private escapeNow(status: Status | undefined): EscapeNow {
+    const terminal = this.targetTerminal();
     return {
       menuOpen: menuView(this.drawnMenu).kind !== "closed",
       highlighted: this.highlighted !== undefined,
       subAgentShown: this.chosen !== undefined || this.pinned !== undefined,
       pinned: this.pinned !== undefined,
+      stopping: terminal !== undefined && this.composer?.stopPending(terminal) === true,
       status,
     };
   }

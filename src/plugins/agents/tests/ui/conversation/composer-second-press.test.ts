@@ -31,6 +31,7 @@ import {
   enterWithModifier,
   handlerOf,
   interrupts,
+  isDisabled,
   openChat,
   opened,
   quiet,
@@ -243,13 +244,13 @@ describe("a press of the Stop button", () => {
     assert.deepEqual(sends(), []);
   });
 
-  it("stops the turn once for two clicks, the second after the first stop was answered and before the status changed", async () => {
+  it("draws the Stop button disabled as Stopping… once the first stop was answered and before the status changed, and stops once", async () => {
     const chat = await chatIn("steer");
     click(chat, "Stop");
     await drawnUntil(chat.view, chat.cx, () => interrupts().length > 0);
     await settled(chat);
-    click(chat, "Stop");
-    await settled(chat);
+    assert.equal(works(drawn(chat.view, chat.cx), "Stop"), false);
+    assert.equal(isDisabled(drawn(chat.view, chat.cx), "Stopping…"), true);
     assert.deepEqual(interrupts(), [["interrupt", chat.terminal]]);
     assert.deepEqual(sends(), []);
   });
@@ -272,7 +273,7 @@ describe("a press of the Stop button", () => {
     // The look at the agents runs on the chat's own timer and shows nothing when it has forgotten the first stop, so
     // each status is held for the card to change and then for several turns of that timer, before the next press.
     listTerminals([chat.terminal], "idle");
-    await drawnUntil(chat.view, chat.cx, () => !works(drawn(chat.view, chat.cx), "Stop"));
+    await drawnUntil(chat.view, chat.cx, () => isDisabled(drawn(chat.view, chat.cx), "Send"));
     await drawnFor(chat.view, chat.cx, 40);
     listTerminals([chat.terminal], "working");
     await drawnUntil(chat.view, chat.cx, () => works(drawn(chat.view, chat.cx), "Stop"));

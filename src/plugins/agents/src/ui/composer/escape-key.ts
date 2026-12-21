@@ -16,6 +16,8 @@ export type EscapeNow = {
   subAgentShown: boolean;
   /** Whether the pane shows that sub-agent alone (opened in a pane of its own), with no main agent to go back to. */
   pinned: boolean;
+  /** Whether a stop already succeeded and the agent still works, so another interrupt would be refused. */
+  stopping: boolean;
   /** The agent's status; undefined when it reports none. */
   status: Status | undefined;
 };
@@ -25,7 +27,7 @@ export const ESC_SAME_PRESS_MS = 150;
 
 /**
  * The first thing Esc does of: close the completion menu, clear the highlight, leave a sub-agent's view, interrupt the
- * agent. Only an agent that works is interrupted, and only from the main agent's view.
+ * agent. Only an agent that works is interrupted, only from the main agent's view and not again after a stop that succeeded.
  *
  * @param {EscapeNow} now - What the chat holds at the Esc.
  * @returns {EscapeAction} What the Esc does.
@@ -34,7 +36,7 @@ export function escapeAction(now: EscapeNow): EscapeAction {
   if (now.menuOpen) return "close-menu";
   if (now.highlighted) return "clear-highlight";
   if (now.subAgentShown) return now.pinned ? "none" : "leave-sub-agent";
-  return now.status === "working" ? "interrupt" : "none";
+  return now.status === "working" && !now.stopping ? "interrupt" : "none";
 }
 
 /**

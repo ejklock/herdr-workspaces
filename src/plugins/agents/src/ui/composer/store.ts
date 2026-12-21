@@ -72,6 +72,8 @@ export type Card = {
   button: Button;
   /** Whether pressing the button does anything. */
   enabled: boolean;
+  /** Whether the button is Stop and a stop that succeeded waits for the agent's status to leave working; the card draws it disabled meanwhile. */
+  stopping: boolean;
   /** The agent's state in words, for the status line. */
   state: string;
   /** What to tell the person to do about the state, or why Send is off while shell mode is on with files attached; undefined when there is nothing to say. */
@@ -398,7 +400,7 @@ export class Composer {
   private readonly inFlight = new Map<string, Flight>();
   /** The ids of the queued messages whose send may have landed, which no look sends again. */
   private readonly unconfirmed = new Set<number>();
-  /** The terminals whose Stop button was answered with success and whose agent has not been seen to leave work since. */
+  /** The terminals whose Stop button or Esc was answered with success and whose agent has not been seen to leave work since. */
   private readonly stopped = new Set<string>();
   private readonly awaiting = new PendingMessages();
   private readonly queue = new MessageQueue();
@@ -510,9 +512,11 @@ export class Composer {
     const filled = hasText(commandOf(entry)) || entry.chips.length > 0;
     const shellFiles = entry.shell && entry.chips.length > 0;
     const stop = showsStop(status, filled);
+    const stopping = stop && this.stopped.has(terminal);
     return {
       button: stop ? "stop" : "send",
-      enabled: !this.inFlight.has(terminal) && pressWorks(stop, status, filled, shellFiles),
+      enabled: !stopping && !this.inFlight.has(terminal) && pressWorks(stop, status, filled, shellFiles),
+      stopping,
       state: STATE_WORDS[status ?? "idle"],
       hint: hintOf(status, shellFiles),
       shell: entry.shell,
@@ -863,7 +867,7 @@ export class Composer {
     }
     await this.inFlightWith(terminal, entry, () =>
       card.button === "stop"
-        ? this.stopFromCard(terminal)
+        ? this.stopTurn(terminal)
         : this.sendDraft(terminal, entry, text, card.shell ? shellPrefix : undefined, shown, policy),
     );
   }
@@ -1005,15 +1009,24 @@ export class Composer {
 
   /**
    * Interrupts the agent's turn for Esc, as the card's Stop button does, whatever the field holds; the draft stays. Does
-   * nothing unless the agent works, or while a press of the card is in flight.
+   * nothing unless the agent works, while a press of the card is in flight, or after a stop that succeeded (by Esc or by
+   * the button) with the agent not seen to leave work since.
    *
    * @param {string} terminal - The terminal's address.
    * @param {Status | undefined} status - The agent's status; undefined when it reports none.
    * @returns {Promise<void>} Settles when the interrupt has ended; never rejects.
    */
   async interrupt(terminal: string, status: Status | undefined): Promise<void> {
-    if (status !== "working" || this.inFlight.has(terminal)) return;
+    if (status !== "working" || this.inFlight.has(terminal) || this.stopped.has(terminal)) return;
     await this.inFlightWith(terminal, this.entry(terminal), () => this.stopTurn(terminal));
+  }
+
+  /**
+   * @param {string} terminal - The terminal's address.
+   * @returns {boolean} Whether a stop succeeded for the terminal and its agent has not been seen to leave work since; Stop and Esc are refused meanwhile.
+   */
+  stopPending(terminal: string): boolean {
+    return this.stopped.has(terminal);
   }
 
   /** Forgets the Stop of each terminal that no longer exists, so one that comes back can be stopped. */
@@ -1021,14 +1034,9 @@ export class Composer {
     for (const terminal of this.stopped) if (!open.has(terminal)) this.stopped.delete(terminal);
   }
 
-  /** Stops the agent's turn: what Stop and Esc both run. */
-  private stopTurn(terminal: string): Promise<string | undefined> {
-    return this.run(["interrupt", terminal]);
-  }
-
-  /** What the Stop button runs: the stop, remembered once it succeeded so that no second Stop repeats it before the agent's status changes. */
-  private async stopFromCard(terminal: string): Promise<string | undefined> {
-    const failure = await this.stopTurn(terminal);
+  /** What the Stop button and Esc run: the stop, remembered once it succeeded so that no second Stop or Esc repeats it before the agent's status changes. */
+  private async stopTurn(terminal: string): Promise<string | undefined> {
+    const failure = await this.run(["interrupt", terminal]);
     if (failure === undefined) this.stopped.add(terminal);
     return failure;
   }

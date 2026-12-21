@@ -31,9 +31,11 @@ import {
   handlerOf,
   idOf,
   interrupts,
+  isDisabled,
   openChat,
   opened,
   quiet,
+  says,
   sends,
   listKey,
   type,
@@ -73,7 +75,7 @@ describe("the actions of the input card", () => {
     assert.equal(sends().length, 1);
   });
 
-  it("stops the turn on the Stop button and on Esc, with nothing typed", async () => {
+  it("stops the turn on the Stop button, and Esc after it interrupts nothing more, with nothing typed", async () => {
     const chat = await openChat("working");
     click(chat, "Stop");
     await drawnUntil(chat.view, chat.cx, () => hcCalls.some((call) => call[0] === "interrupt"));
@@ -84,9 +86,69 @@ describe("the actions of the input card", () => {
     );
     await quiet(chat);
     escape(chat);
-    await drawnUntil(chat.view, chat.cx, () => hcCalls.filter((call) => call[0] === "interrupt").length > 1);
     await quiet(chat);
-    assert.equal(hcCalls.filter((call) => call[0] === "interrupt").length, 2);
+    assert.equal(hcCalls.filter((call) => call[0] === "interrupt").length, 1);
+  });
+
+  it("stops the turn on Esc, and a click on the Stop button after it interrupts nothing more", async () => {
+    const chat = await openChat("working");
+    escape(chat);
+    await drawnUntil(chat.view, chat.cx, () => isDisabled(drawn(chat.view, chat.cx), "Stopping…"));
+    await quiet(chat);
+    assert.equal(works(drawn(chat.view, chat.cx), "Stop"), false);
+    assert.equal(hcCalls.filter((call) => call[0] === "interrupt").length, 1);
+  });
+
+  it("stops the turn once for Esc and then a click on the Stop button as drawn before the Esc", async () => {
+    const chat = await openChat("working");
+    const stop = handlerOf(
+      findNode(
+        drawn(chat.view, chat.cx),
+        (node) =>
+          node.calls.some((call) => call.name === "accessibility_label" && call.args[0] === "Stop") &&
+          node.calls.some((call) => call.name === "on_click"),
+      ),
+      "on_click",
+    );
+    escape(chat);
+    await drawnUntil(chat.view, chat.cx, () => hcCalls.some((call) => call[0] === "interrupt"));
+    await quiet(chat);
+    stop({}, chat.cx);
+    await quiet(chat);
+    assert.equal(hcCalls.filter((call) => call[0] === "interrupt").length, 1);
+  });
+
+  it("draws the Stop button disabled as Stopping… until the status leaves working, then Send", async () => {
+    const chat = await openChat("working");
+    assert.equal(works(drawn(chat.view, chat.cx), "Stop"), true);
+    click(chat, "Stop");
+    await drawnUntil(chat.view, chat.cx, () => isDisabled(drawn(chat.view, chat.cx), "Stopping…"));
+    await quiet(chat);
+    const tree = drawn(chat.view, chat.cx);
+    assert.equal(isDisabled(tree, "Stopping…"), true);
+    assert.equal(works(tree, "Stop"), false);
+    assert.equal(works(tree, "Send"), false);
+    listTerminals([chat.terminal], "idle");
+    await drawnUntil(chat.view, chat.cx, () => !isDisabled(drawn(chat.view, chat.cx), "Stopping…"));
+    assert.equal(isDisabled(drawn(chat.view, chat.cx), "Send"), true);
+    assert.equal(works(drawn(chat.view, chat.cx), "Stopping…"), false);
+  });
+
+  it("draws Stopping… on a second pane of the same terminal too", async () => {
+    const chat = await openChat("working");
+    const second = await opened(begin(chat.terminal));
+    click(chat, "Stop");
+    await drawnUntil(second.view, second.cx, () => isDisabled(drawn(second.view, second.cx), "Stopping…"));
+    assert.equal(works(drawn(second.view, second.cx), "Stop"), false);
+  });
+
+  it("does not say Esc interrupts while a stop waits for the agent to leave work", async () => {
+    const chat = await openChat("working");
+    assert.equal(says(drawn(chat.view, chat.cx), "Esc interrupt"), true);
+    click(chat, "Stop");
+    await drawnUntil(chat.view, chat.cx, () => isDisabled(drawn(chat.view, chat.cx), "Stopping…"));
+    await quiet(chat);
+    assert.equal(says(drawn(chat.view, chat.cx), "Esc interrupt"), false);
   });
 
   it("queues the draft on Cmd or Ctrl and Enter while the agent works, and sends it at once on Send now", async () => {
