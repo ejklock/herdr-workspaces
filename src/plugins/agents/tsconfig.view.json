@@ -1,4 +1,4 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["src/chat-view/**/*.ts", "src/look/**/*.ts", "src/mods/chat-view/**/*.ts"]
+  "include": ["src/chat-view/**/*.ts", "src/mods/chat-view/**/*.ts"]
 }

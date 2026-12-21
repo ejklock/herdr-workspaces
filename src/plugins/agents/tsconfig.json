@@ -7,5 +7,5 @@
     "allowImportingTsExtensions": true
   },
   "files": ["../../../types/gpui-kit.d.ts"],
-  "include": ["src/chat/**/*.ts", "src/look/**/*.ts", "src/mods/chat/**/*.ts"]
+  "include": ["src/chat/**/*.ts", "src/mods/chat/**/*.ts"]
 }
