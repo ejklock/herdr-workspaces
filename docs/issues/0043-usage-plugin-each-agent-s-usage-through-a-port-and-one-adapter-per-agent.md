@@ -19,10 +19,6 @@ Implements [ADR 0009](../adr/0009-agent-usage-reaches-herdr-through-one-snapshot
 
 ### Decision
 
-
-
-
-
 - 2026-12-16 (owner) the Herdr side is a new optional plugin, `plugins/usage`, publishing each terminal's usage under a `shared` key the chat reads. Not taken: inside `plugins/chat`.
 - 2026-12-16 (owner) Claude Code's usage comes from our own Claude Code function-hook mod in the style of `token-usage` (`session.start`, `session.measure`, `turn.step`), which writes the snapshot; the owner's status line and `token-usage` stay untouched. Not taken: extending `token-usage`; the status line copying its JSON.
 - 2026-12-16 (owner) each adapter writes one file per Herdr terminal on the agent's machine (`HC_TERMINAL_ID` names it), read by the plugin through `exec(…, {on: machine})` only while a consumer shows that agent. Not taken: a terminal label.
@@ -43,6 +39,7 @@ Implements [ADR 0009](../adr/0009-agent-usage-reaches-herdr-through-one-snapshot
 - 2026-12-21 (session, cheap, from the review of ba65122) after `/compact` the context reads as empty until the next reply, as Claude Code's status line documents (`current_usage` is null or zero after `/compact`, https://code.claude.com/docs/en/statusline): the reading stops at a `compact_boundary` line and says the context is known to be empty, which differs from finding no reply, so the watch does not page back past a compaction. Known limits: a checkpoint passes the app home's 1 MiB file limit with about 1,800 accumulated sub-agent files of realistic keys, or 450 files of the longest keys the key format allows, after which every read rescans from 0 with correct totals; `usageRescanOrder` keeps files the helper no longer lists, so the count is not capped at its 500.
 - 2026-12-21 (session, cheap, from the review of ddd7441) a bound usage watch asks its terminal's session again every 30 s, as the chat does: the same session keeps what is followed, a session it cannot tell keeps it too, another session drops the old follower and readings and starts on the new transcript; a follower that answered `refused` is rebuilt by the same check. The want entry keeps its shape (terminal, machine, program) and the usage side keeps doing its own binding, as decided 2026-12-17. The usage block's time to first draw, now that its bundle carries Effect (6.5 KB to 241 KB), is measured in the end-of-feature heavy run; ADR 0012 reopens Effect only on a failure a person can see.
 - 2026-12-21 (session, cheap, from the review of e7106ff) right after a session swap the watch publishes an empty snapshot (model, context and tokens null) until the new transcript answers, so the bar never shows the old session. That a usage view's sleeps throw once its build closes or reloads, which ends the watches when Herdr does not call `close()` on a tab-bar block, is a premise the typings do not state; the end-of-feature heavy run checks it with a reload.
+- 2026-12-21 (owner: "vamos postergar esses dois itens como sugerido pra depois") the remaining usage slices (U2c, U2d, U3, U4, U5) wait until the chat (issue 0054) and the editor (issue 0055) finish their migration; nothing of this issue is dispatched before then.
 
 ### Acceptance
 
