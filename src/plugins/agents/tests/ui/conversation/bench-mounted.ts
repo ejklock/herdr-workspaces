@@ -4,7 +4,7 @@
 import { registerHooks } from "node:module";
 import { elementTree, findNode, inHostCall, madeByHost, type ElementNode } from "@herdr-ade/view-program/testing";
 import { makeContext } from "./bench-context.ts";
-import { events, keyboard } from "./bench-events.ts";
+import { endDraw, events, keyboard, resetKeyboard } from "./bench-events.ts";
 
 const STANDINS: Record<string, string> = {
   herdr: new URL("./bench-herdr.ts", import.meta.url).href,
@@ -47,7 +47,7 @@ export const {
 } = await import("./bench-herdr.ts");
 export { keyboard };
 export const { links } = await import("./bench-session-link.ts");
-export const { fields, starting } = await import("./bench-base.ts");
+export const { fields, starting, holderOf } = await import("./bench-base.ts");
 export const { transcript, prompt } = await import("./bench-registry.ts");
 
 const cleanups: (() => void)[] = [];
@@ -57,7 +57,7 @@ export function resetBench(): void {
   for (const cleanup of cleanups.splice(0)) cleanup();
   for (const link of links) link.session.hide();
   events.length = 0;
-  keyboard.holder = undefined;
+  resetKeyboard();
   links.length = 0;
   files.clear();
   notices.length = 0;
@@ -108,14 +108,19 @@ export async function waitUntil(done: () => boolean, most = 200): Promise<void> 
 }
 
 /**
- * Draws the chat once and lets the answers of the stand-ins that follow it run, as the host does between two draws.
+ * Draws the chat once and lets the answers of the stand-ins that follow it run, as the host does between two draws; the
+ * draw ends with the focus events the keyboard held back through the draw before (`keyboard.focusIsLate`).
  *
  * @param {View} view - The chat.
  * @param {Cx} cx - Its context.
+ * @param {() => boolean} [settled] - Whether what the draw asks for has happened, which a command run from a timer needs
+ *   a moment for; the draw waits for it before it ends, so that it ends after the command.
  */
-export async function drawnOnce(view: View, cx: Cx): Promise<void> {
+export async function drawnOnce(view: View, cx: Cx, settled?: () => boolean): Promise<void> {
   view.render(cx);
   await letAnswersRun();
+  if (settled !== undefined) await waitUntil(settled);
+  endDraw();
 }
 
 /**

@@ -24,19 +24,22 @@ export function makeComposerField(placeholder: string, maxRows: number): Compose
   let events: FieldEvents | undefined;
   let holds: string | undefined;
   let says = placeholder;
-  // Whether the field in use has the keyboard now, as its own focus and blur events last said; what the program was told of
-  // them may be a frame behind.
+  // Whether the field in use has the keyboard now: as its own focus and blur events last said, or as a remake that gave it
+  // the keyboard did, until its focus event, which Herdr may send a frame later. What the program was told may be a frame behind.
   let holdsKeyboard = false;
 
   const make = (text: string): TextareaState => {
     const made = TextareaState.new({ placeholder: text });
     made.set_auto_grow(1, maxRows);
+    // A field that was replaced can still be told it gained or lost the keyboard; that is no news of the field in use.
     made.on("focus", () => {
-      if (made === state) holdsKeyboard = true;
+      if (made !== state) return;
+      holdsKeyboard = true;
       events?.focused(true);
     });
     made.on("blur", () => {
-      if (made === state) holdsKeyboard = false;
+      if (made !== state) return;
+      holdsKeyboard = false;
       events?.focused(false);
     });
     made.on("change", () => events?.changed(made.value()));
@@ -65,7 +68,8 @@ export function makeComposerField(placeholder: string, maxRows: number): Compose
       says = next;
       state.release();
       state = make(next);
-      holdsKeyboard = false;
+      // The new field holds the keyboard from the moment it is given it, so a remake before its focus event passes it on.
+      holdsKeyboard = keyboard;
       if (keyboard) state.focus();
     },
     listen: (listener) => {

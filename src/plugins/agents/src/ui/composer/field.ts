@@ -24,7 +24,11 @@ export type ComposerField = {
   readonly set: (text: string) => void;
   /** Gives the field the keyboard. */
   readonly focus: () => void;
-  /** Makes the field again with another placeholder, with the keyboard when `focused` says so. */
+  /**
+   * Makes the field again with another placeholder. The new field gets the keyboard only if `focused` says the program last
+   * heard that the field had it and the field still holds it, since the keyboard may have gone elsewhere since. Events of the
+   * field it replaced, whenever they arrive, are not heard.
+   */
   readonly remake: (placeholder: string, focused: boolean) => void;
   /**
    * Starts sending the field's events to `events`, through every field the handle makes.

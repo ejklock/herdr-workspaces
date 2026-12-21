@@ -1,7 +1,7 @@
 // A stand-in for "gpui-base" for the frame-time bench: the layout helpers and widgets build recording elements, and the
 // scroll area and the field hold the little state the chat reads from them. It shows nothing and measures nothing.
 import { div } from "gpui-kit";
-import { events, takeKeyboard } from "./bench-events.ts";
+import { events, takeKeyboard, type KeyboardHolder } from "./bench-events.ts";
 
 export const v_flex = (): unknown => div();
 export const h_flex = (): unknown => div();
@@ -40,6 +40,16 @@ export type RecordedField = {
   readonly owner: unknown;
 };
 
+const holders = new WeakMap<RecordedField, KeyboardHolder>();
+
+/**
+ * What `keyboard.holder` is while the field has the keyboard.
+ *
+ * @param {RecordedField} field - A field the chat made.
+ * @returns {KeyboardHolder | undefined} The holder the field takes the keyboard as.
+ */
+export const holderOf = (field: RecordedField): KeyboardHolder | undefined => holders.get(field);
+
 /** Every field the chat made, in order; the test that reads it clears it. */
 export const fields: RecordedField[] = [];
 
@@ -51,21 +61,23 @@ let replaced: RecordedField | undefined;
 
 export const TextareaState = {
   new: (options?: { placeholder?: string }) => {
+    const handlers = new Map<string, FieldHandler>();
+    const holder: KeyboardHolder = {
+      gained: () => handlers.get("focus")?.({}, undefined),
+      lost: () => handlers.get("blur")?.({}, undefined),
+    };
     const field: RecordedField = {
       placeholder: options?.placeholder ?? "",
       text: "",
       sets: [],
       focuses: 0,
       released: false,
-      handlers: new Map(),
+      handlers,
       owner: starting.view ?? replaced?.owner,
     };
+    holders.set(field, holder);
     replaced = undefined;
     fields.push(field);
-    const holder = {
-      gained: () => field.handlers.get("focus")?.({}, undefined),
-      lost: () => field.handlers.get("blur")?.({}, undefined),
-    };
     return {
       set_auto_grow: () => undefined,
       on: (name: string, handler: FieldHandler) => void field.handlers.set(name, handler),

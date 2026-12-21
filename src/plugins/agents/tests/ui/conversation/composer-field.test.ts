@@ -3,7 +3,17 @@
 // reads the text it was set to, the keyboard it was given and whether it was let go.
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { drawn, drawnUntil, fields, keyboard, listTerminals, resetBench } from "./bench-mounted.ts";
+import type { RecordedField } from "./bench-base.ts";
+import {
+  drawn,
+  drawnOnce,
+  drawnUntil,
+  fields,
+  holderOf,
+  keyboard,
+  listTerminals,
+  resetBench,
+} from "./bench-mounted.ts";
 import {
   begin,
   click,
@@ -28,6 +38,16 @@ async function becomes(chat: Chat, status: string, placeholder: string): Promise
   listTerminals([chat.terminal], status);
   await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).placeholder === placeholder);
   assert.equal(fieldOf(chat).placeholder, placeholder);
+}
+
+/** Makes the app report the status for the chat's terminal, draws once, and answers the field the chat made for it. */
+async function remadeFor(chat: Chat, status: string): Promise<RecordedField> {
+  const before = fieldOf(chat);
+  listTerminals([chat.terminal], status);
+  await drawnOnce(chat.view, chat.cx, () => fieldOf(chat) !== before);
+  const made = fieldOf(chat);
+  assert.notEqual(made, before, `the draw for ${status} did not make the field again`);
+  return made;
 }
 
 describe("what the field holds when a terminal is shown", () => {
@@ -91,6 +111,77 @@ describe("what the field says while empty", () => {
     assert.equal(fieldOf(chat).placeholder, WORKING_PLACEHOLDER);
     assert.equal(fieldOf(chat).focuses, 0, "the field made again took the keyboard from what holds it");
     assert.equal(keyboard.holder, elsewhere);
+  });
+
+  it("keeps the keyboard through two remakes that come before the focus event of the first new field", async () => {
+    const chat = await openChat("idle");
+    await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).focuses > 0);
+    keyboard.focusIsLate = true;
+    const second = await remadeFor(chat, "working");
+    const third = await remadeFor(chat, "idle");
+    assert.equal(second.focuses, 1, "the first remake did not give its field the keyboard");
+    assert.equal(third.focuses, 1, "the second remake did not give its field the keyboard");
+    assert.equal(keyboard.holder, holderOf(third));
+  });
+
+  it("takes the keyboard for neither of two remakes that come before the focus event, once it went elsewhere", async () => {
+    const chat = await openChat("idle");
+    await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).focuses > 0);
+    keyboard.focusIsLate = true;
+    const first = fieldOf(chat);
+    const elsewhere = { focus: () => undefined };
+    listTerminals([chat.terminal], "working");
+    chat.view.render(chat.cx);
+    keyboard.holder = elsewhere;
+    first.handlers.get("blur")?.({}, chat.cx);
+    await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).placeholder === WORKING_PLACEHOLDER);
+    const second = fieldOf(chat);
+    const third = await remadeFor(chat, "idle");
+    assert.notEqual(third, second);
+    assert.equal(second.focuses + third.focuses, 0, "a field made again took the keyboard from what holds it");
+    assert.equal(keyboard.holder, elsewhere);
+  });
+
+  it("ignores a blur that a field already replaced delivers, so the field in use keeps the keyboard through the next remake", async () => {
+    const chat = await openChat("idle");
+    await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).focuses > 0);
+    const first = fieldOf(chat);
+    const second = await remadeFor(chat, "working");
+    first.handlers.get("blur")?.({}, chat.cx);
+    const third = await remadeFor(chat, "idle");
+    assert.equal(second.focuses, 1);
+    assert.equal(third.focuses, 1, "a blur from a field already replaced took the keyboard from the next remake");
+    assert.equal(keyboard.holder, holderOf(third));
+  });
+
+  it("ignores a focus that a field already replaced delivers, so the next remake still leaves the keyboard where it went", async () => {
+    const chat = await openChat("idle");
+    await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).focuses > 0);
+    const first = fieldOf(chat);
+    const elsewhere = { focus: () => undefined };
+    keyboard.holder = elsewhere;
+    first.handlers.get("blur")?.({}, chat.cx);
+    const second = await remadeFor(chat, "working");
+    first.handlers.get("focus")?.({}, chat.cx);
+    const third = await remadeFor(chat, "idle");
+    assert.equal(
+      second.focuses + third.focuses,
+      0,
+      "a focus from a field already replaced gave the next remake the keyboard",
+    );
+    assert.equal(keyboard.holder, elsewhere);
+  });
+
+  it("follows the blur and the focus of the field in use", async () => {
+    const chat = await openChat("idle");
+    await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).focuses > 0);
+    const lost = await remadeFor(chat, "working");
+    lost.handlers.get("blur")?.({}, chat.cx);
+    const afterBlur = await remadeFor(chat, "idle");
+    assert.equal(afterBlur.focuses, 0, "the blur of the field in use did not count");
+    afterBlur.handlers.get("focus")?.({}, chat.cx);
+    const afterFocus = await remadeFor(chat, "working");
+    assert.equal(afterFocus.focuses, 1, "the focus of the field in use did not count");
   });
 
   it("keeps the field that holds text, and makes the new line once it is emptied", async () => {
