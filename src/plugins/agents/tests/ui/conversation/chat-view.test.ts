@@ -93,9 +93,9 @@ describe("what the chat tells the session it sees", () => {
     assert.ok(link !== undefined);
     const told = observed(link);
     await drawnUntil(view, cx, () => told.length > 0);
-    assert.deepEqual(told, [{ shown: undefined }]);
-    // A few more draws change nothing the session was not told: the chat is still not laid out.
+    // Draws go on until the chat is still: it tells the session nothing more while it is not laid out.
     await drawnUntilStill(view, cx);
+    assert.deepEqual(told, [{ shown: undefined }]);
     assert.equal(told.length, 1, "the chat showed a terminal before it was laid out");
     layOut(view, cx);
     await drawnUntil(view, cx, () => told.length > 1);
@@ -126,6 +126,7 @@ describe("a chat pinned to a sub-agent", () => {
     const { view, cx } = start({ terminal: TERMINAL, subAgent: "toolu_pinned" });
     layOut(view, cx);
     await drawnUntil(view, cx, () => asked.length > 0);
+    await drawnUntilStill(view, cx);
     assert.ok(asked.length > 0, "the watch was never asked to open anything: the check proves nothing");
     assert.deepEqual(new Set(asked), new Set(["toolu_pinned"]));
   });
@@ -135,6 +136,7 @@ describe("a chat pinned to a sub-agent", () => {
     const { view, cx } = start({ terminal: TERMINAL });
     layOut(view, cx);
     await drawnUntil(view, cx, () => asked.length > 0);
+    await drawnUntilStill(view, cx);
     assert.ok(asked.length > 0, "the watch was never asked to open anything: the check proves nothing");
     assert.deepEqual(new Set(asked), new Set([undefined]));
   });
@@ -154,6 +156,7 @@ describe("a command of the mounted chat that fails", () => {
       return new Promise<void>(() => undefined);
     };
     await drawnUntil(view, cx, () => files.has("/home/app/logs/agents.log"));
+    await drawnUntilStill(view, cx);
     assert.deepEqual(notices, []);
     assert.equal(waits.filter((ms) => ms === 5000).length, 1, "the line's deadline waited on the view's sleep");
     assert.match(

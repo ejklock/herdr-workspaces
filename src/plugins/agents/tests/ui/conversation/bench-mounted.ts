@@ -3,6 +3,7 @@
 // stand-ins, so a test file imports it before anything that reaches Herdr or the kit.
 import { registerHooks } from "node:module";
 import { elementTree, findNode, inHostCall, madeByHost, type ElementNode } from "@herdr-ade/view-program/testing";
+import { LOOK_MS } from "#chat-view/looks.ts";
 import { makeContext } from "./bench-context.ts";
 import { endDraw, events, keyboard, resetKeyboard } from "./bench-events.ts";
 
@@ -200,7 +201,9 @@ async function drawnAndPaused(view: View, cx: Cx): Promise<void> {
 /**
  * Draws the chat until it has stopped asking for draws, so that whatever a press set going has run, which a test about
  * what did not happen (a second send, a second row) needs: nothing is drawn that would show it, so the chat's own
- * silence is what is waited for. Four rounds of two draws each in a row without a new ask make it still.
+ * silence is what is waited for. It returns once the chat has asked for no draw for at least two ticks of its look
+ * timer (`2 * LOOK_MS` of wall time, counted from the last ask), so an action a tick runs, such as a deferred step or a
+ * queued send, has had two chances to run. Rounds of two draws each carry the stand-ins' answers meanwhile.
  *
  * @param {View} view - The chat.
  * @param {Cx} cx - Its context.
@@ -208,17 +211,22 @@ async function drawnAndPaused(view: View, cx: Cx): Promise<void> {
  * @throws {Error} When the chat is still asking for draws after the rounds.
  */
 export async function drawnUntilStill(view: View, cx: Cx, most = 200): Promise<void> {
-  let stillFor = 0;
+  const window = 2 * LOOK_MS;
   let asked = cx.notifies;
-  for (let round = 0; round < most && stillFor < 4; round += 1) {
+  let quietSince = performance.now();
+  for (let round = 0; round < most; round += 1) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- each round must settle before the asks are compared
     await drawnAndPaused(view, cx);
     // oxlint-disable-next-line eslint/no-await-in-loop -- each round must settle before the asks are compared
     await drawnAndPaused(view, cx);
-    stillFor = cx.notifies === asked ? stillFor + 1 : 0;
-    asked = cx.notifies;
+    if (cx.notifies !== asked) {
+      asked = cx.notifies;
+      quietSince = performance.now();
+    } else if (performance.now() - quietSince >= window) {
+      return;
+    }
   }
-  if (stillFor < 4) throw new Error(`the chat still asked for draws after ${most} rounds of two`);
+  throw new Error(`the chat still asked for draws after ${most} rounds of two`);
 }
 
 /**

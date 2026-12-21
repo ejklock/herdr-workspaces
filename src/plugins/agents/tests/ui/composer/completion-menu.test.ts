@@ -48,9 +48,10 @@ const COMMANDS = {
 };
 const FILES = { kind: "files" as const, paths: ["src/a.ts", "docs/src.md", "README.md"], cut: false };
 
-/** Draws until the chat has asked for the commands of its terminal, which it does once the terminal is shown. */
+/** Draws until the chat has asked for the commands of its terminal, which it does once the terminal is shown, and asks for no more. */
 async function commandsAsked(chat: Chat, lists: Lists): Promise<void> {
   await drawnUntil(chat.view, chat.cx, () => lists.reads.length > 0);
+  await still(chat);
   assert.deepEqual(lists.reads, ["command"]);
 }
 
@@ -108,6 +109,7 @@ describe("typing a slash or an at sign", () => {
   it("lists the folder's files for an at sign after a word and a space, best match first", async () => {
     const { chat, lists } = await openWithLists();
     assert.deepEqual(await opensRows(chat, "see @src"), ["docs/src.md", "src/a.ts"]);
+    await still(chat);
     assert.deepEqual(lists.reads, ["command", "file"]);
   });
 
@@ -180,9 +182,9 @@ describe("the lists the menu reads", () => {
     const chat = await openChat();
     await commandsAsked(chat, lists);
     assert.deepEqual(menuOf(chat), { kind: "closed" });
-    await still(chat);
     assert.deepEqual(lists.reads, ["command"]);
     assert.deepEqual(await opensRows(chat, "/"), ["/clear", "/review", "/compact"]);
+    await still(chat);
     assert.deepEqual(lists.reads, ["command"]);
   });
 
@@ -191,6 +193,7 @@ describe("the lists the menu reads", () => {
     await opensRows(chat, "@src");
     await typesAndWaits(chat, "");
     assert.deepEqual(await opensRows(chat, "@src"), ["docs/src.md", "src/a.ts"]);
+    await still(chat);
     assert.deepEqual(lists.reads, ["command", "file"]);
   });
 
@@ -203,6 +206,7 @@ describe("the lists the menu reads", () => {
     release();
     await still(chat);
     assert.deepEqual(await opensRows(chat, "@src"), ["docs/src.md", "src/a.ts"]);
+    await still(chat);
     assert.deepEqual(
       lists.reads.filter((read) => read === "file"),
       ["file"],
@@ -257,6 +261,7 @@ describe("the terminal the menu follows", () => {
     await drawFor(chat, 400);
     escape(chat);
     await drawnUntil(chat.view, chat.cx, () => interrupts().length > 0);
+    await still(chat);
     assert.deepEqual(interrupts(), [["interrupt", chat.terminal]]);
   });
 
@@ -309,6 +314,7 @@ describe("the terminal the menu follows", () => {
     await drawFor(chat, 400);
     listTerminals([chat.terminal]);
     await drawnUntil(chat.view, chat.cx, () => rowsOf(chat).length > 0 && lists.reads.length > 1);
+    await still(chat);
     assert.deepEqual(rowsOf(chat), ["/clear", "/compact"]);
     assert.deepEqual(lists.reads, ["command", "command"]);
   });
@@ -329,6 +335,7 @@ describe("a list answer that arrives after the terminal changed", () => {
     listTerminals([chat.terminal]);
     await drawnUntil(chat.view, chat.cx, () => rowsOf(chat).length > 0);
     assert.deepEqual(rowsOf(chat), ["fresh.ts"]);
+    await still(chat);
     assert.deepEqual(
       lists.reads.filter((read) => read === "file"),
       ["file", "file"],
@@ -363,6 +370,7 @@ describe("the keys of an open menu", () => {
     menuKey(chat, "down");
     menuKey(chat, "enter");
     await fieldShows(chat, "/compact ");
+    await still(chat);
     assert.deepEqual(menuOf(chat), { kind: "closed" });
     await opensRows(chat, "/c");
     menuKey(chat, "tab");
@@ -370,6 +378,7 @@ describe("the keys of an open menu", () => {
     await opensRows(chat, "/c");
     clickRow(chat, 1);
     await fieldShows(chat, "/compact ");
+    await still(chat);
     assert.deepEqual(menuOf(chat), { kind: "closed" });
     assert.deepEqual(sends(), []);
   });
@@ -383,6 +392,7 @@ describe("the keys of an open menu", () => {
     assert.deepEqual(sends(), []);
     menuKey(chat, "enter");
     await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
+    await still(chat);
     assert.deepEqual(sends(), [["send", chat.terminal, "--", "/zzz"]]);
   });
 
@@ -409,6 +419,7 @@ describe("the keys of an open menu", () => {
     await drawFor(chat, 300);
     escape(chat);
     await drawnUntil(chat.view, chat.cx, () => interrupts().length > 0);
+    await still(chat);
     assert.deepEqual(interrupts(), [["interrupt", chat.terminal]]);
   });
 });
@@ -435,6 +446,7 @@ describe("a pick", () => {
     menuKey(chat, "enter");
     await fieldShows(chat, 'see @"a b/c.ts" ');
     await caretIsAt(chat, 16);
+    await still(chat);
     assert.deepEqual(lists.reads, ["command", "file"]);
   });
 });

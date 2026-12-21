@@ -32,6 +32,7 @@ describe("a message typed after an image pasted into the field", () => {
     type(chat, "describe it");
     enter(chat);
     await drawnUntil(chat.view, chat.cx, answered(chat, agent));
+    await quiet(chat);
     assert.deepEqual(agent.submitted, ["[Image #1] \ndescribe it"]);
     assert.equal(sends().length, 1);
     assert.deepEqual(interrupts(), []);
@@ -42,6 +43,7 @@ describe("a message typed after an image pasted into the field", () => {
     type(chat, "describe it");
     click(chat, "Send");
     await drawnUntil(chat.view, chat.cx, answered(chat, agent));
+    await quiet(chat);
     assert.deepEqual(agent.submitted, ["[Image #1] \ndescribe it"]);
     assert.equal(sends().length, 1);
   });
@@ -62,6 +64,7 @@ describe("a message typed after an image pasted into the field", () => {
     type(chat, "describe it");
     enter(chat);
     await drawnUntil(chat.view, chat.cx, answered(chat, agent));
+    await quiet(chat);
     assert.equal(
       hcCalls.some((call) => call[0] === "interrupt"),
       false,

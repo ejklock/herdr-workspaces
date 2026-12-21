@@ -66,11 +66,13 @@ describe("Esc from the keyboard's holder in a sub-agent's conversation", () => {
     assert.equal(hasCard(chat), true);
     escapeFromKeyboard(chat);
     await drawnUntil(chat.view, chat.cx, () => !subAgentShown(chat));
+    await quiet(chat);
     assert.equal(subAgentShown(chat), false);
   });
 
   it("shown in place of the pane finds the keyboard on the sub-agent's view, since no field is drawn", async () => {
     const chat = await withSubAgentOpen("pane");
+    await quiet(chat);
     assert.equal(hasCard(chat), false, "the sub-agent's view kept the input card");
     await drawnUntil(chat.view, chat.cx, () => keyboardOnView(chat));
     assert.equal(keyboardOnView(chat), true, "the keyboard is not on the sub-agent's view, so Esc never reaches it");
@@ -80,6 +82,7 @@ describe("Esc from the keyboard's holder in a sub-agent's conversation", () => {
     const chat = await withSubAgentOpen("pane");
     escapeFromKeyboard(chat);
     await drawnUntil(chat.view, chat.cx, () => !subAgentShown(chat) && keyboardOnDrawnField(chat));
+    await quiet(chat);
     assert.equal(subAgentShown(chat), false, "Esc left the sub-agent's conversation shown");
     assert.equal(hasCard(chat), true);
     assert.equal(keyboardOnDrawnField(chat), true, "the card's field has no keyboard after Esc");
@@ -99,6 +102,7 @@ describe("Esc from the keyboard's holder in a sub-agent's conversation", () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
     escapeFromKeyboard(chat);
     await drawnUntil(chat.view, chat.cx, () => !subAgentShown(chat));
+    await quiet(chat);
     assert.equal(subAgentShown(chat), false, "the second Esc left the sub-agent's conversation shown");
     assert.equal(hasCard(chat), true);
   });

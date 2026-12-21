@@ -132,9 +132,10 @@ const GAPS: readonly { readonly name: string; readonly between: (chat: Chat, eff
   {
     name: "after the store answered and one more draw",
     between: async (chat, effect) => {
-      await drawnUntil(chat.view, chat.cx, () => effectsOf(chat) > 0);
+      await drawnUntil(chat.view, chat.cx, () =>
+        effect === "send" ? sends().length > 0 : worksCount(drawn(chat.view, chat.cx), "Send now") > 0,
+      );
       await oneDraw(chat);
-      assert.equal(effect === "send" ? sends().length : worksCount(drawn(chat.view, chat.cx), "Send now"), 1);
     },
   },
 ];
@@ -278,6 +279,7 @@ describe("a press of the Stop button", () => {
     await drawnFor(chat.view, chat.cx, 40);
     click(chat, "Stop");
     await drawnUntil(chat.view, chat.cx, () => interrupts().length > 1);
+    await settled(chat);
     assert.deepEqual(interrupts(), [
       ["interrupt", chat.terminal],
       ["interrupt", chat.terminal],
@@ -416,6 +418,7 @@ async function heldCard(): Promise<Chat> {
   type(chat, "hello");
   click(chat, "Send");
   await drawnUntil(chat.view, chat.cx, () => works(drawn(chat.view, chat.cx), "Send anyway"));
+  await settled(chat);
   assert.deepEqual(sends(), []);
   screen.text = screenOf("empty.txt");
   return chat;

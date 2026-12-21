@@ -61,6 +61,7 @@ describe("what the field holds when a terminal is shown", () => {
 
   it("is empty for a terminal nothing was typed for", async () => {
     const chat = await openChat();
+    await quiet(chat);
     assert.equal(fieldOf(chat).text, "");
     assert.deepEqual(fieldOf(chat).sets, [""]);
   });
@@ -94,6 +95,7 @@ describe("what the field says while empty", () => {
     await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).focuses > 0);
     fieldOf(chat).handlers.get("blur")?.({}, chat.cx);
     await becomes(chat, "working", WORKING_PLACEHOLDER);
+    await quiet(chat);
     assert.equal(fieldOf(chat).focuses, 0);
   });
 
@@ -110,6 +112,7 @@ describe("what the field says while empty", () => {
     old.handlers.get("blur")?.({}, chat.cx);
     await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).placeholder === WORKING_PLACEHOLDER);
     assert.equal(fieldOf(chat).placeholder, WORKING_PLACEHOLDER);
+    await quiet(chat);
     assert.equal(fieldOf(chat).focuses, 0, "the field made again took the keyboard from what holds it");
     assert.equal(keyboard.holder, elsewhere);
   });
@@ -139,6 +142,7 @@ describe("what the field says while empty", () => {
     const second = fieldOf(chat);
     const third = await remadeFor(chat, "idle");
     assert.notEqual(third, second);
+    await quiet(chat);
     assert.equal(second.focuses + third.focuses, 0, "a field made again took the keyboard from what holds it");
     assert.equal(keyboard.holder, elsewhere);
   });
@@ -165,6 +169,7 @@ describe("what the field says while empty", () => {
     const second = await remadeFor(chat, "working");
     first.handlers.get("focus")?.({}, chat.cx);
     const third = await remadeFor(chat, "idle");
+    await quiet(chat);
     assert.equal(
       second.focuses + third.focuses,
       0,
@@ -179,6 +184,7 @@ describe("what the field says while empty", () => {
     const lost = await remadeFor(chat, "working");
     lost.handlers.get("blur")?.({}, chat.cx);
     const afterBlur = await remadeFor(chat, "idle");
+    await quiet(chat);
     assert.equal(afterBlur.focuses, 0, "the blur of the field in use did not count");
     afterBlur.handlers.get("focus")?.({}, chat.cx);
     const afterFocus = await remadeFor(chat, "working");
@@ -191,6 +197,7 @@ describe("what the field says while empty", () => {
     const kept = fieldOf(chat);
     listTerminals([chat.terminal], "working");
     await drawnUntil(chat.view, chat.cx, () => works(drawn(chat.view, chat.cx), "Queue"));
+    await quiet(chat);
     assert.equal(fieldOf(chat), kept);
     assert.equal(kept.released, false);
     assert.equal(kept.placeholder, IDLE_PLACEHOLDER);
@@ -263,6 +270,7 @@ describe("the fields the chat made", () => {
   it("are all let go of but the one in use after the chat remade its field", async () => {
     const chat = await openChat("idle");
     await becomes(chat, "working", WORKING_PLACEHOLDER);
+    await quiet(chat);
     const live = fields
       .slice(chat.from)
       .filter((field) => !field.released && !field.placeholder.startsWith("Type your own"));

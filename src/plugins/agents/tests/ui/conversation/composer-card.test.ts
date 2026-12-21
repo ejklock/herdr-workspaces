@@ -51,6 +51,7 @@ describe("the actions of the input card", () => {
     type(chat, "hello");
     enter(chat);
     await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
+    await quiet(chat);
     assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
   });
 
@@ -59,6 +60,7 @@ describe("the actions of the input card", () => {
     type(chat, "hello");
     click(chat, "Send");
     await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
+    await quiet(chat);
     assert.deepEqual(sends(), [["send", chat.terminal, "--", "hello"]]);
   });
 
@@ -75,6 +77,7 @@ describe("the actions of the input card", () => {
     const chat = await openChat("working");
     click(chat, "Stop");
     await drawnUntil(chat.view, chat.cx, () => hcCalls.some((call) => call[0] === "interrupt"));
+    await quiet(chat);
     assert.deepEqual(
       hcCalls.filter((call) => call[0] === "interrupt"),
       [["interrupt", chat.terminal]],
@@ -82,6 +85,7 @@ describe("the actions of the input card", () => {
     await quiet(chat);
     escape(chat);
     await drawnUntil(chat.view, chat.cx, () => hcCalls.filter((call) => call[0] === "interrupt").length > 1);
+    await quiet(chat);
     assert.equal(hcCalls.filter((call) => call[0] === "interrupt").length, 2);
   });
 
@@ -90,9 +94,11 @@ describe("the actions of the input card", () => {
     type(chat, "later");
     enterWithModifier(chat);
     await drawnUntil(chat.view, chat.cx, () => works(drawn(chat.view, chat.cx), "Send now"));
+    await quiet(chat);
     assert.deepEqual(sends(), []);
     click(chat, "Send now");
     await drawnUntil(chat.view, chat.cx, () => sends().length > 0);
+    await quiet(chat);
     assert.deepEqual(sends(), [["send", chat.terminal, "--", "later"]]);
   });
 
@@ -108,6 +114,7 @@ describe("the actions of the input card", () => {
     await drawnUntil(chat.view, chat.cx, () => works(drawn(chat.view, chat.cx), "Remove"));
     click(chat, "Remove");
     await drawnUntil(chat.view, chat.cx, () => !works(drawn(chat.view, chat.cx), "Remove"));
+    await quiet(chat);
     assert.equal(works(drawn(chat.view, chat.cx), "Remove"), false);
     assert.deepEqual(sends(), []);
   });
@@ -119,6 +126,7 @@ describe("the actions of the input card", () => {
     await drawnUntil(chat.view, chat.cx, () => works(drawn(chat.view, chat.cx), "Remove notes.txt"));
     click(chat, "Remove notes.txt");
     await drawnUntil(chat.view, chat.cx, () => !works(drawn(chat.view, chat.cx), "Remove notes.txt"));
+    await quiet(chat);
     assert.equal(works(drawn(chat.view, chat.cx), "Remove notes.txt"), false);
   });
 
@@ -177,6 +185,7 @@ describe("the guards of the card's actions", () => {
     await opened(pane);
     enter(pane);
     await drawnUntil(pane.view, pane.cx, () => sends().length > 0);
+    await drawnUntilStill(pane.view, pane.cx);
     assert.deepEqual(sends(), [["send", pane.terminal, "--", "hello"]]);
   });
 
@@ -184,6 +193,7 @@ describe("the guards of the card's actions", () => {
     const pane = await paneWithoutConversation();
     escape(pane);
     await drawnUntil(pane.view, pane.cx, () => interrupts().length > 0);
+    await drawnUntilStill(pane.view, pane.cx);
     assert.deepEqual(interrupts(), [["interrupt", pane.terminal]]);
   });
 });
@@ -204,6 +214,7 @@ describe("the terminal an action acts on", () => {
     drawn(chat.view, chat.cx);
     escape(chat);
     await drawnUntil(chat.view, chat.cx, () => interrupts().length > 0);
+    await quiet(chat);
     assert.deepEqual(interrupts(), [["interrupt", chat.terminal]]);
   });
 
@@ -214,6 +225,7 @@ describe("the terminal an action acts on", () => {
     layOut(chat.view, chat.cx);
     escape(chat);
     await drawnUntil(chat.view, chat.cx, () => interrupts().length > 0);
+    await quiet(chat);
     assert.deepEqual(interrupts(), [["interrupt", terminal]]);
   });
 });
@@ -224,6 +236,7 @@ describe("the field after a send", () => {
     type(chat, "hello");
     enter(chat);
     await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).text === "");
+    await quiet(chat);
     assert.equal(fieldOf(chat).text, "");
     assert.equal(fieldOf(chat).sets.at(-1), "");
   });
@@ -325,6 +338,7 @@ describe("typing in the field while a sub-agent is highlighted", () => {
     type(chat, "x");
     escape(chat);
     await drawnUntil(chat.view, chat.cx, () => interrupts().length > 0);
+    await quiet(chat);
     assert.deepEqual(interrupts(), [["interrupt", chat.terminal]]);
   });
 

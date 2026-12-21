@@ -79,6 +79,7 @@ describe("the session as a source of messages", () => {
     }, noHost);
     link.session.observe({ shown, open });
     await until(() => log.includes("sessionChanged"));
+    await settle();
     assert.deepEqual(log, ["bookkeeping", "sessionChanged"]);
     assert.equal(states[0]?.kind, "cant-tell");
     assert.equal(states[1], states[0]);
@@ -95,6 +96,7 @@ describe("the session as a source of messages", () => {
     const stop = sessionSource(link, () => log.push("bookkeeping")).start(() => log.push("message"), noHost);
     stop();
     link.session.observe({ shown, open });
+    // Nothing is drawn and no timer runs here (the clock never sleeps), so the session's answer takes only promise turns.
     await settle();
     assert.deepEqual(log, []);
   });
@@ -107,6 +109,7 @@ describe("the session as a source of messages", () => {
     source.start(() => log.push("second"), noHost);
     link.session.observe({ shown, open });
     await until(() => log.length > 0);
+    await settle();
     assert.deepEqual(log, ["second"]);
   });
 
@@ -118,6 +121,7 @@ describe("the session as a source of messages", () => {
     stopOlder();
     link.session.observe({ shown, open });
     await until(() => log.length > 0);
+    await settle();
     assert.deepEqual(log, ["newer"]);
   });
 
