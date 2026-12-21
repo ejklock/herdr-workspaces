@@ -244,6 +244,7 @@ press ownback 4-typed AskUserQuestion t e a l
 press ownback 5-enter AskUserQuestion enter
 press ownback 6-left AskUserQuestion left
 press ownback 7-digit-3 AskUserQuestion 3
+if screen_has "$CASE_T" "teal"; then echo "ownback: the field kept the old words"; else echo "ownback: the field came back empty"; fi
 press ownback 8-cleared AskUserQuestion ctrl+e ctrl+u
 press ownback 9-typed AskUserQuestion b l u e
 press ownback 10-enter AskUserQuestion enter

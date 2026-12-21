@@ -219,7 +219,7 @@ describe("RequestDesk.answer", () => {
     assert.deepEqual(calls, []);
   });
 
-  it("gives the dialog its Escape while the screen shows the own-words field open, empty or holding words", async () => {
+  it("sends the dismiss on the same request whatever option is highlighted", async () => {
     const escaping: RequestAdapter = {
       read: readFake,
       keys: (_now, answer) => (answer.kind === "dismiss" ? [{ keys: ["escape"] }] : undefined),
