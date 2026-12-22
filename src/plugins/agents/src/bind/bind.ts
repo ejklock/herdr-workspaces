@@ -2,7 +2,7 @@
 // own machine, which answers only when the process's own session file and its start time agree.
 import { isClaudeCode, type Foreground } from "@herdr-ade/agent-claude-code";
 import type { HelperRun, HelperRunner, HelperRunners, HelperTarget, MachineSystem } from "@herdr-ade/agent-port";
-import { isWindowsAbsolutePath } from "../helper/runner.ts";
+import { isWindowsAbsolutePath } from "#helper/runner.ts";
 
 /**
  * The process herdr-core started in a terminal: its pid (null when Herdr names none) and its whole argv. It differs from

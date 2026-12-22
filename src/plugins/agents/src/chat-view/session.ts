@@ -9,10 +9,10 @@ import {
   type Described,
   type HcRun,
   type Launch,
-} from "../bind/bind.ts";
-import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "../follow/follow.ts";
+} from "#bind/bind.ts";
+import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "#follow/follow.ts";
 import type { CommandsTarget, Foreground } from "@herdr-ade/agent-claude-code";
-import { UNSUPPORTED_MESSAGE } from "../helper/runner.ts";
+import { UNSUPPORTED_MESSAGE } from "#helper/runner.ts";
 import {
   subAgentsOf,
   type CommandsAnswer,

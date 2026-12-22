@@ -4,8 +4,8 @@
 import * as EffectClock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import type { ModClock } from "../effect/clock.ts";
-import { runOnClock } from "../effect/run.ts";
+import type { ModClock } from "#effect/clock.ts";
+import { runOnClock } from "#effect/run.ts";
 import {
   projectsRootOf,
   type FollowLine,

@@ -30,10 +30,10 @@ import {
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, Palette, STATUS_PULSE } from "@herdr-ade/look";
 import { LogWriter, localMachines } from "@herdr-ade/kernel";
 import { startProgram, type ProgramCopy } from "@herdr-ade/view-program";
-import { createHelperRunners } from "../helper/runner.ts";
+import { createHelperRunners } from "#helper/runner.ts";
 import type { Clock } from "#follow/follow.ts";
 import type { AgentRequest, SubAgent, Turn } from "@herdr-ade/agent-port";
-import { backCommand } from "../chat/pane-swap.ts";
+import { backCommand } from "#chat/pane-swap.ts";
 import { adapterChooser, promptReaderFor, requestAdapterFor } from "#adapters/registry.ts";
 import { SystemClipboard } from "#adapters/clipboard.ts";
 import {

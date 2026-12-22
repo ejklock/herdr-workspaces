@@ -8,7 +8,7 @@
 // ends), one short listing exec at most every `LIST_EVERY_MS` (backing off after failures), which stops once each
 // running one is named, or after `LIST_MISSES_MOST` listings in a row that left one unnamed (a call that never started
 // a sub-agent, or a session that stopped while one ran) until the parent's conversation changes again.
-import type { Clock, NextAnswer, OpenAnswer, TranscriptFollower } from "../follow/follow.ts";
+import type { Clock, NextAnswer, OpenAnswer, TranscriptFollower } from "#follow/follow.ts";
 import type {
   ConversationSource,
   HelperTarget,
