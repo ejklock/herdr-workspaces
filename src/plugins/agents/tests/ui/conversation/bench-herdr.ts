@@ -125,9 +125,15 @@ export const terminals = () => {
   return rows;
 };
 
-/** The pane the app says has the focus, which a test sets and puts back; none by default. */
-export const focus: { pane: string | undefined } = { pane: undefined };
-export const focused = () => (focus.pane === undefined ? null : { pane: focus.pane });
+/**
+ * The pane the app says has the focus, which a test sets and puts back; none by default. `reads` counts the times it was
+ * asked for, which a copy of the chat does once each time it looks at the focus.
+ */
+export const focus: { pane: string | undefined; reads: number } = { pane: undefined, reads: 0 };
+export const focused = () => {
+  focus.reads += 1;
+  return focus.pane === undefined ? null : { pane: focus.pane };
+};
 /** The agent programs Herdr knows, which a test sets before it opens a chat; none by default. */
 export const knownPrograms: { key: string }[] = [];
 export const knownAgents = async () => [...knownPrograms];
@@ -178,8 +184,23 @@ export const run = (name: string, args?: unknown) => {
   if (refusal.error !== undefined) throw refusal.error;
   return null;
 };
-export const setShared = () => null;
-export const shared = () => undefined;
+/** The values every copy of the chat reads and writes, by key, as Herdr shares them. */
+export const sharedValues = new Map<string, unknown>();
+/** Every write of a shared value since the last reset, in order. */
+export const sharedWrites: { key: string; value: unknown }[] = [];
+export const setShared = (key: string, value: unknown) => {
+  sharedWrites.push({ key, value });
+  sharedValues.set(key, value);
+  return null;
+};
+export const shared = (key: string): unknown => sharedValues.get(key);
+
+/** Forgets the shared values, the writes recorded and the count of the reads of the focus. */
+export function resetShared(): void {
+  sharedValues.clear();
+  sharedWrites.length = 0;
+  focus.reads = 0;
+}
 const DEFAULT_SETTINGS = { zoom: 1, font_family: "" };
 const DEFAULT_THEME = { foreground: "#e6e6e6", background: "#101010", muted: "#8a8a8a", accent: "#4f8cff" };
 

@@ -50,6 +50,7 @@ export const {
   focus,
   forgetCommandWaits,
   resetListReads,
+  resetShared,
   resetAppFacts,
   listedAgents,
   knownPrograms,
@@ -93,6 +94,7 @@ export function resetBench(): void {
   world.props = { terminal: TERMINAL };
   forgetCommandWaits();
   focus.pane = undefined;
+  resetShared();
   resetAppFacts();
   resetListReads();
 }
