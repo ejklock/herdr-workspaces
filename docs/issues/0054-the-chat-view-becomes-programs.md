@@ -90,6 +90,8 @@ The chat view, one class of 1,601 lines with about 75 fields and seven timers, b
 
 - 2026-12-22 (session, cheap, from the review of 2a83f13, approved) S6a is done: the new mounted cases pass 252/252 on the parent too, the reviewer's own draw counter (0, 16 and 60 ms after each ask) gives the same counts on both trees for choose, switch, leave, a growing turn and a pinned pane paging to the start, and a differential that ran each tree's real `ChatScreen` over 3 000 random histories of 40 steps gave byte-identical traces of every open, focus, notify, timer, scroll and earlier-page ask. `ui/sub-agent/update.ts` importing the pure `#chat-view/pinned.ts` is allowed and matches S4a; `pinned.ts` moves into `ui/sub-agent/` with the drawing in S6c, and S6c also names the state's folder in `src/plugins/agents/README.md:143`, as the composer and pill paragraphs do.
 
+- 2026-12-22 (session, cheap, from the S6b coder's blocker) The keyboard moves at the press, not as a command after the draw: the base focuses inside the choice, and a command that runs after the draw lets an Esc on the first frame of a sub-agent's view reach the old field (two `sub-agent-in-place` cases failed). So the view's choose handler focuses the holder through the handle beside sending the message, and the composer is not told the field is focused. The draw that follows may merge with the focus's, so the pane-layout choose and leave may draw once less than the base (3 to 2, 4 to 3), accepted as fewer draws. A failing `pane.split` from Open in pane is logged once instead of thrown.
+
 ### Acceptance
 
 - A1: The chat behaves as before: `composer-proof.sh`, `send-proof.sh`, `requests-proof.sh`, `subagent-proof.sh`, `pane-proof.sh`, `image-proof.sh` and `bg-proof.sh` pass.
