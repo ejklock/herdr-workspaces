@@ -6,24 +6,19 @@
 * [0018 — Install test needs herdr.d.ts in the real app home](0018-install-test-needs-herdr-d-ts-in-the-real-app-home.md) - open
 * [0030 — Markdown preview hides frontmatter, draws Mermaid and opens from the diff pane](0030-markdown-preview-hides-frontmatter-draws-mermaid-and-opens-from-the-diff-pane.md) - in-progress
 * [0033 — Publish to npm as @ejklock/herdr-workspaces](0033-publish-to-npm-as-ejklock-herdr-workspaces.md) - in-progress
-* [0036 — Search and replace across the project in an editor-search panel](0036-search-and-replace-across-the-project-in-an-editor-search-panel.md) - open
 * [0037 — A browser pane shows a web page by driving a separate headless Chrome](0037-a-browser-pane-shows-a-web-page-by-driving-a-separate-headless-chrome.md) - open
 * [0038 — Chat view beside a running agent, read from its transcript](0038-chat-view-beside-a-running-agent-read-from-its-transcript.md) - open
 * [0039 — Rename to Herdr ADE and make its first screen sell it](0039-rename-to-herdr-ade-and-make-its-first-screen-sell-it.md) - open
 * [0041 — Agent cards in the sidebar as t3code shows them](0041-agent-cards-in-the-sidebar-as-t3code-shows-them.md) - open
-* [0042 — Image preview in the editor for a file on another computer](0042-image-preview-in-the-editor-for-a-file-on-another-computer.md) - open
 * [0043 — Usage plugin: each agent's usage through a port and one adapter per agent](0043-usage-plugin-each-agent-s-usage-through-a-port-and-one-adapter-per-agent.md) - open
 * [0046 — The TypeScript plugins compile into build outside their sources](0046-the-typescript-plugins-compile-into-build-outside-their-sources.md) - open
 * [0050 — mods/workspaces moves to TypeScript with a build](0050-mods-workspaces-moves-to-typescript-with-a-build.md) - open
-* [0051 — The repository moves to a root src with core packages](0051-the-repository-moves-to-a-root-src-with-core-packages.md) - open
 * [0052 — Lint, format and architecture rules run on every change](0052-lint-format-and-architecture-rules-run-on-every-change.md) - open
 * [0053 — A shared view loop, the look and the shared kernel](0053-a-shared-view-loop-the-look-and-the-shared-kernel.md) - open
 * [0054 — The chat view becomes programs](0054-the-chat-view-becomes-programs.md) - open
 * [0055 — The editor's views become programs](0055-the-editor-s-views-become-programs.md) - open
-* [0056 — The browser pane becomes a program](0056-the-browser-pane-becomes-a-program.md) - open
 * [0057 — A finished background sub-agent leaves the chat's running list](0057-a-finished-background-sub-agent-leaves-the-chat-s-running-list.md) - open
 * [0058 — Each agent harness becomes its own package](0058-each-agent-harness-becomes-its-own-package.md) - open
-* [0060 — The Docker harness writes one report per run and covers the editor mods](0060-the-docker-harness-writes-one-report-per-run-and-covers-the-editor-mods.md) - open
 * [0061 — A paste with no text in the chat reaches an agent on another machine](0061-a-paste-with-no-text-in-the-chat-reaches-an-agent-on-another-machine.md) - open
 * [0062 — A terminal on another machine turned into its chat keeps its card and turns back and forth](0062-a-terminal-on-another-machine-turned-into-its-chat-keeps-its-card-and-turns-back-and-forth.md) - open
 
@@ -60,10 +55,15 @@
 * [0032 — README shows current screenshots and GIFs from demo data](0032-readme-shows-current-screenshots-and-gifs-from-demo-data.md) - closed
 * [0034 — Changes list stages and unstages files like VS Code](0034-changes-list-stages-and-unstages-files-like-vs-code.md) - closed
 * [0035 — Changes view lists the current branch's commits with outgoing and incoming](0035-changes-view-lists-the-current-branch-s-commits-with-outgoing-and-incoming.md) - closed
+* [0036 — Search and replace across the project in an editor-search panel](0036-search-and-replace-across-the-project-in-an-editor-search-panel.md) - closed
 * [0040 — Editor icons are Lucide SVGs instead of text characters](0040-editor-icons-are-lucide-svgs-instead-of-text-characters.md) - closed
+* [0042 — Image preview in the editor for a file on another computer](0042-image-preview-in-the-editor-for-a-file-on-another-computer.md) - closed
 * [0044 — A new space on a remote core starts in a folder picked on that machine](0044-a-new-space-on-a-remote-core-starts-in-a-folder-picked-on-that-machine.md) - closed
 * [0045 — A click on a commit lists its files and each opens its diff](0045-a-click-on-a-commit-lists-its-files-and-each-opens-its-diff.md) - closed
 * [0047 — One command prepares and tags a release](0047-one-command-prepares-and-tags-a-release.md) - closed
 * [0048 — The chat toggle is a Button an accessibility test finds by its name](0048-the-chat-toggle-is-a-button-an-accessibility-test-finds-by-its-name.md) - closed
 * [0049 — Composer completes the agent's commands and files](0049-composer-completes-the-agent-s-commands-and-files.md) - closed
+* [0051 — The repository moves to a root src with core packages](0051-the-repository-moves-to-a-root-src-with-core-packages.md) - closed
+* [0056 — The browser pane becomes a program](0056-the-browser-pane-becomes-a-program.md) - closed
 * [0059 — The editor pane saves with a button and edits a file on another machine](0059-the-editor-pane-saves-with-a-button-and-edits-a-file-on-another-machine.md) - closed
+* [0060 — The Docker harness writes one report per run and covers the editor mods](0060-the-docker-harness-writes-one-report-per-run-and-covers-the-editor-mods.md) - closed

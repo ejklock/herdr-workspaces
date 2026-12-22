@@ -2,7 +2,7 @@
 type: Issue
 title: The Docker harness writes one report per run and covers the editor mods
 description: The Docker harness writes one pass or fail report per run, keeps going past independent failures, and gains an editor mode.
-status: open
+status: closed
 timestamp: 2026-12-21T12:34:34Z
 ---
 
@@ -51,5 +51,5 @@ The chat's Docker harness (`test/agents/run.sh`) runs one report per run with ev
 ### Plan
 
 
-- S1: every mode of `test/agents/run.sh` writes `$AGENTS_OUT/report.md` (one line per check: name, pass, fail with its message and screenshot path, or skipped with the check it waits on), ends its output with a line counting passed, failed and skipped checks, and goes on past a failed check that the next checks do not depend on; each mode that installs mods runs `herdr-app check` on every installed mod and reports it as a check (A1, A2, A4). Proof: a planted failure in a scratch copy of one probe shows two independent failures and a skipped dependent in one run; the `herdr` mode's report on main. | files: test/agents/** | after: issue 0061 S2 (it edits `test/agents/run.sh`)
-- S2: a new `editor` mode installs the editor mods with `bin/install` into a scratch `HERDR_APP_HOME` and proves in the real app: a typed change saved with cmd-s and with the Save button; a read-only file shows no Save until Edit, then saves; the changes list shows the saved file and a commit from its commit box lands in the scratch repository; the file tree shows a new file; the search finds a typed text (A3). Proof: the mode's report, every check passed. | files: test/agents/** | after: S1
+- S1 (done, 319021c): every mode of `test/agents/run.sh` writes `$AGENTS_OUT/report.md` (one line per check: name, pass, fail with its message and screenshot path, or skipped with the check it waits on), ends its output with a line counting passed, failed and skipped checks, and goes on past a failed check that the next checks do not depend on; each mode that installs mods runs `herdr-app check` on every installed mod and reports it as a check (A1, A2, A4). Proof: a planted failure in a scratch copy of one probe shows two independent failures and a skipped dependent in one run; the `herdr` mode's report on main. | files: test/agents/** | after: issue 0061 S2 (it edits `test/agents/run.sh`)
+- S2 (done, 3b9087c): a new `editor` mode installs the editor mods with `bin/install` into a scratch `HERDR_APP_HOME` and proves in the real app: a typed change saved with cmd-s and with the Save button; a read-only file shows no Save until Edit, then saves; the changes list shows the saved file and a commit from its commit box lands in the scratch repository; the file tree shows a new file; the search finds a typed text (A3). Proof: the mode's report, every check passed. | files: test/agents/** | after: S1
