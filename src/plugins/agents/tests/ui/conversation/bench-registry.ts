@@ -59,21 +59,26 @@ const agentIds = (): ReadonlyMap<string, string> =>
         ["toolu_agent_2", "writer-1"],
       ]);
 
+/** The session the terminal is bound to; a test names another, as when the terminal's agent starts a new conversation. */
+export const bound: { sessionId: string } = { sessionId: "bench" };
+
 const adapter: SessionAdapter = {
   newConversation: () => new ClaudeCodeConversation(),
   bind: async () => ({
     kind: "bound",
     agent: "claude-code",
-    sessionId: "bench",
-    transcript: "/work/bench.jsonl",
+    sessionId: bound.sessionId,
+    transcript: `/work/projects/-work/${bound.sessionId}.jsonl`,
   }),
   forget: () => undefined,
   follow: follower,
   commands: async () => ({ kind: "unknown", reason: "the bench lists none" }),
   subAgents: {
     list: async () => ({ kind: "ids", ids: agentIds() }),
-    path: (_transcript, agentId) =>
-      subAgentTranscript.lines.length === 0 ? undefined : `/work/agent-${agentId}.jsonl`,
+    path: (transcript, agentId) =>
+      subAgentTranscript.lines.length === 0
+        ? undefined
+        : `${transcript.slice(0, -".jsonl".length)}/subagents/agent-${agentId}.jsonl`,
     follow: subAgentFollower,
     newConversation: () => new ClaudeCodeConversation(),
   },

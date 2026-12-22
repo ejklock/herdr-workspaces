@@ -2,7 +2,7 @@
 // the app's own folder and lets a mod write only text, so a picture's base64 text is read from the transcript by the
 // reader helper (on the agent's machine, when that is another one), written as text files into the app home and
 // decoded there by `base64`. The file is named by what it holds: Herdr keeps the first picture a path drew, so a name
-// must never stand for two pictures. It knows no gpui, so the view only asks it for the state of each picture.
+// must never stand for two pictures. It knows no gpui: the view asks it for pictures and is told the state of each.
 import {
   projectsRootOf,
   type Exec,
@@ -215,7 +215,7 @@ class PictureFetcher {
  */
 export class ImageStore {
   private readonly fetcher: PictureFetcher;
-  private readonly changed: () => void;
+  private readonly changed: (key: string, state: ImageState) => void;
   private readonly states = new Map<string, ImageState>();
   private queue: Promise<void> = Promise.resolve();
   private closed = false;
@@ -223,9 +223,10 @@ export class ImageStore {
   /**
    * @param {ImageHost} host - What lies outside the process.
    * @param {ImageSource} source - The conversation's terminal and transcript.
-   * @param {() => void} changed - Called when a picture's state moves to ready or failed, or back to loading by a retry.
+   * @param {(key: string, state: ImageState) => void} changed - Called with a picture's key and state when it moves to
+   *   ready or failed, or back to loading by a retry.
    */
-  constructor(host: ImageHost, source: ImageSource, changed: () => void) {
+  constructor(host: ImageHost, source: ImageSource, changed: (key: string, state: ImageState) => void) {
     this.fetcher = new PictureFetcher(host, source);
     this.changed = changed;
   }
@@ -251,8 +252,9 @@ export class ImageStore {
   retry(reference: ImageReference): void {
     const key = imageKey(reference);
     if (this.states.get(key)?.kind !== "failed") return;
-    this.states.set(key, { kind: "loading" });
-    this.changed();
+    const loading: ImageState = { kind: "loading" };
+    this.states.set(key, loading);
+    this.changed(key, loading);
     this.enqueue(reference, key);
   }
 
@@ -275,7 +277,7 @@ export class ImageStore {
       const state = await this.fetcher.fetch(reference);
       if (this.closed) return;
       this.states.set(key, state);
-      this.changed();
+      this.changed(key, state);
     });
   }
 }

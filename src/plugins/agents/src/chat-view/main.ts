@@ -32,7 +32,7 @@ import { LogWriter, localMachines } from "@herdr-ade/kernel";
 import { startProgram, type ProgramCopy } from "@herdr-ade/view-program";
 import { createHelperRunners } from "../helper/runner.ts";
 import type { Clock } from "#follow/follow.ts";
-import type { AgentRequest, HelperRunners, ImageReference, SubAgent, Turn } from "@herdr-ade/agent-port";
+import type { AgentRequest, HelperRunners, SubAgent, Turn } from "@herdr-ade/agent-port";
 import { backCommand } from "../chat/pane-swap.ts";
 import { adapterChooser, promptReaderFor, requestAdapterFor } from "#adapters/registry.ts";
 import { SystemClipboard, sweepPastedImages } from "#adapters/clipboard.ts";
@@ -100,6 +100,8 @@ import {
   type SubAgentEnv,
 } from "#ui/sub-agent/view/draw-subagents.ts";
 import { cleanImageCache, ImageStore, imageKey, type ImageSource } from "./images.ts";
+import { initialImages, type ImagesCommand, type ImagesModel, type ImagesMsg } from "#ui/images/model.ts";
+import { updateImages } from "#ui/images/update.ts";
 import { LaterActions, startLooking, type LookTask, type Observed } from "./looks.ts";
 import { isHostCopy } from "./host.ts";
 import { sessionKey, type PendingMessage, type Shown } from "./pending.ts";
@@ -351,15 +353,12 @@ class ChatScreen {
   private column = MEDIUM_COLUMN;
   private runners: HelperRunners | undefined;
   private asyncContext: AsyncContext | undefined;
-  /** The images of the conversation shown, and where they lie; both are made anew when another session is shown. */
-  private images: ImageStore | undefined;
-  private imageSource: ImageSource | undefined;
-  /** The images the person opened larger, by key. */
-  private readonly openImages = new Set<string>();
-  /** The images drawn once at their start, so they have faded in, and those waiting for their fade to begin. */
-  private readonly appearedImages = new Set<string>();
-  private readonly appearingImages = new Set<string>();
-  private fadeScheduled = false;
+  /** The pictures of the conversation shown, as `#ui/images/update.ts` moves them. */
+  private images: ImagesModel = initialImages;
+  /** What fetches the pictures of the source shown; made anew for another source. */
+  private imageStore: ImageStore | undefined;
+  /** Whether a fade's wait is running: it outlives a change of source, and then serves the new source's pictures. */
+  private fadeRunning = false;
   /** How many pending messages the last frame drew after the turns. */
   private pendingDrawn = 0;
   /**
@@ -367,8 +366,6 @@ class ChatScreen {
    * area is sent to and the frame drawn after it agree on how many messages are pending when one is 30 s old between them.
    */
   private frameNow = Date.now();
-  /** Whether the cache was cleaned: once for this chat view, when it first shows a conversation that can hold images. */
-  private cacheCleaned = false;
 
   /** Whether this copy is the hidden one in the layout, which only looks at the queue and draws nothing. */
   private host = false;
@@ -568,7 +565,7 @@ class ChatScreen {
     this.looking?.cancel();
     this.polling?.cancel();
     this.session?.hide();
-    this.images?.close();
+    this.imageStore?.close();
     this.scroll?.release();
     this.subScroll?.release();
     this.fieldHandle?.release();
@@ -951,64 +948,85 @@ class ChatScreen {
   }
 
   /**
-   * The store of the images of the session shown: the same while the session is, a new one with nothing opened or faded
-   * for another session. The first store of a chat view also cleans the cache of old pictures and removes the pasted pictures a closed app left. The view only draws a conversation once `init` ran, so the runners and the context are there.
+   * The store of the images of the session shown: the same while the session is, a new one for another session, whose
+   * pictures the model starts over. The view only draws a conversation once `init` ran, so the runners and the context
+   * are there.
    */
   private storeFor(source: ImageSource): ImageStore {
     const { runners, asyncContext } = this;
     if (runners === undefined || asyncContext === undefined)
       throw new Error("the chat view drew a conversation before it was initialised");
-    if (this.images !== undefined && this.imageSource === source) return this.images;
-    if (!this.cacheCleaned) {
-      this.cacheCleaned = true;
-      void cleanImageCache({ exec, appHome });
-      void sweepPastedImages({ exec, appHome });
-    }
-    this.images?.close();
-    this.openImages.clear();
-    this.appearedImages.clear();
-    this.appearingImages.clear();
-    this.imageSource = source;
-    this.images = new ImageStore({ runners, exec, writeTextFile, appHome, token: imageToken }, source, () =>
-      asyncContext.notify(),
-    );
-    return this.images;
+    const before = this.images.generation;
+    this.sendImages({ type: "shown", source });
+    const { generation } = this.images;
+    if (this.imageStore !== undefined && generation === before) return this.imageStore;
+    this.imageStore?.close();
+    const host = { runners, exec, writeTextFile, appHome, token: imageToken };
+    this.imageStore = new ImageStore(host, source, (key, state) => {
+      this.sendImages({ type: "settled", generation, key, state });
+      asyncContext.notify();
+    });
+    return this.imageStore;
   }
 
   /** What the drawing asks about the images of the session shown. */
   private imageEnv(source: ImageSource): ImageEnv {
-    const store = this.storeFor(source);
+    this.storeFor(source);
     return {
-      stateOf: (reference) => store.stateOf(reference),
-      request: (reference) => store.request(reference),
-      retry: (reference) => store.retry(reference),
-      isOpen: (reference) => this.openImages.has(imageKey(reference)),
+      stateOf: (reference) => this.images.states.get(imageKey(reference)) ?? { kind: "loading" },
+      request: (reference) => this.sendImages({ type: "requested", reference }),
+      retry: (reference) => this.sendImages({ type: "retry", reference }),
+      isOpen: (reference) => this.images.open.has(imageKey(reference)),
       toggle: (reference, cx) => {
-        const key = imageKey(reference);
-        if (!this.openImages.delete(key)) this.openImages.add(key);
+        this.sendImages({ type: "toggled", reference });
         cx.notify();
       },
-      appeared: (reference) => this.imageAppeared(reference),
+      // The first time an image is drawn it is drawn at its start, and after the fade's wait the view redraws it at its
+      // place, so it eases in over the box that waited for it.
+      appeared: (reference) => {
+        this.sendImages({ type: "drawn", reference });
+        return this.images.appeared.has(imageKey(reference));
+      },
     };
   }
 
+  /** Moves the pictures' state by a message and does what it asks for. */
+  private sendImages(msg: ImagesMsg): void {
+    const [images, commands] = updateImages(this.images, msg);
+    this.images = images;
+    for (const command of commands) this.runImagesCommand(command);
+  }
+
+  private runImagesCommand(command: ImagesCommand): void {
+    switch (command.type) {
+      case "images.fetch":
+        this.imageStore?.request(command.reference);
+        return;
+      case "images.retry":
+        this.imageStore?.retry(command.reference);
+        return;
+      case "images.fade":
+        this.startFade();
+        return;
+      case "images.cleanCache":
+        void cleanImageCache({ exec, appHome });
+        void sweepPastedImages({ exec, appHome });
+        return;
+    }
+  }
+
   /**
-   * Whether an image has faded in. The first time one is drawn it is drawn at its start, and a moment later the view
-   * redraws it at its place, so it eases in over the box that waited for it.
+   * Waits a moment and then says the fade is due. A wait still running when another source is shown answers for that
+   * source's pictures too, so one draw serves them.
    */
-  private imageAppeared(reference: ImageReference): boolean {
-    const key = imageKey(reference);
-    if (this.appearedImages.has(key)) return true;
-    this.appearingImages.add(key);
-    if (this.fadeScheduled) return false;
-    this.fadeScheduled = true;
+  private startFade(): void {
+    if (this.fadeRunning) return;
+    this.fadeRunning = true;
     this.asyncContext?.timer.after(ENTER_DELAY_MS, (cx) => {
-      this.fadeScheduled = false;
-      for (const waiting of this.appearingImages) this.appearedImages.add(waiting);
-      this.appearingImages.clear();
+      this.fadeRunning = false;
+      this.sendImages({ type: "faded" });
       cx.notify();
     });
-    return false;
   }
 
   /**

@@ -1,6 +1,7 @@
 // A stand-in for the "herdr" module for the frame-time bench: one terminal, t1, that runs Claude Code in a folder, and
 // calls that never answer or answer at once with nothing. The bench resolves "herdr" to this file.
 import { CLAUDE_CODE_KEY } from "#adapters/chat-programs.ts";
+import { HELPER_VERSION } from "#helper/version.ts";
 
 /** The one terminal the chat shows. */
 export const TERMINAL = "t1";
@@ -68,9 +69,22 @@ export const hc = async (args: string[]) => {
     : answered;
 };
 
-/** `wc` says every file is twelve bytes long; anything else gets an empty answer. */
-export const exec = async (program: string) =>
-  program === "wc" ? { code: 0, stdout: "12 file", stderr: "" } : answered;
+/** Every program the chat ran on this computer, in order, with its arguments. */
+export const execs: { program: string; args: string[] }[] = [];
+
+/** What the reader helper answers when it is asked for a picture's text, with `image <root> <transcript> <from> <to>`. */
+export const helper: { image: ((args: string[]) => Promise<typeof answered>) | undefined } = { image: undefined };
+
+/**
+ * `wc` says every file is twelve bytes long, `uname` that this computer is a 64-bit Linux, and a picture's text is what
+ * the test says the reader helper answers, so no helper is started; anything else gets an empty answer.
+ */
+export const exec = async (program: string, args: string[] = []) => {
+  execs.push({ program, args });
+  if (program === "wc") return { code: 0, stdout: "12 file", stderr: "" };
+  if (program === "uname") return { ...answered, stdout: "Linux x86_64\n" };
+  return args[0] === "image" && helper.image !== undefined ? helper.image(args) : answered;
+};
 export const agents = () => [];
 /** The panes the app lists, which a test sets when a terminal's status must come from a pane and not from the terminal list. */
 export const listedPanes: unknown[] = [];
@@ -82,9 +96,10 @@ let rows = [terminal];
  *
  * @param {readonly string[]} addresses - The terminals' addresses.
  * @param {string} [status] - What every one of them reports; idle by default.
+ * @param {number} [turn] - The turn every one of them is on; a later one has the chat ask about its session again.
  */
-export function listTerminals(addresses: readonly string[], status = terminal.status): void {
-  rows = addresses.map((address) => ({ ...terminal, address, status }));
+export function listTerminals(addresses: readonly string[], status = terminal.status, turn = terminal.turn): void {
+  rows = addresses.map((address) => ({ ...terminal, address, status, turn }));
 }
 
 export const terminals = () => rows;
@@ -127,3 +142,12 @@ export const settings = () => ({ zoom: 1, font_family: "" });
 export const theme = () => ({ foreground: "#e6e6e6", background: "#101010", muted: "#8a8a8a", accent: "#4f8cff" });
 export const window = () => ({ platform: "linux", visible: true });
 export const appHome = () => "/home/app";
+
+/** Puts the reader helper's manifest in the app home, as the installer does, so the chat finds a helper to ask. */
+export function installHelper(): void {
+  const binaries = { "x86_64-unknown-linux-musl": { sha256: "0".repeat(64) } };
+  files.set(
+    `${appHome()}/helpers/reader-helper/${HELPER_VERSION}/manifest.json`,
+    JSON.stringify({ version: HELPER_VERSION, binaries }),
+  );
+}
