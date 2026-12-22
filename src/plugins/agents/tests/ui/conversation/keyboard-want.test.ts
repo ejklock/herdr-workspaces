@@ -34,6 +34,7 @@ const freeze = <T>(value: T): T => {
 const after = (model: Model, msg: Msg): Model => update(freeze(model), msg)[0];
 
 const click: Msg = { type: "keyboard", msg: { type: "asked" } };
+const viewHeld: Msg = { type: "keyboard", msg: { type: "viewHeld" } };
 const applied = (seq: number): Msg => ({ type: "keyboard", msg: { type: "applied", seq } });
 const drawnFrame = (seq: number): Msg => ({ type: "keyboard", msg: { type: "drawn", seq } });
 const commanded: Msg = { type: "pane", msg: { type: "focusCommanded", at: NOW } };
@@ -123,7 +124,7 @@ describe("the asks for the keyboard", () => {
   it("asks for the keyboard to be given once a frame drew what holds it, and keeps the model until it was", () => {
     const before = freeze(after(initialModel, click));
     const [next, commands] = update(before, drawnFrame(2));
-    assert.deepEqual(commands, [{ type: "keyboard.give", seq: 2 }]);
+    assert.deepEqual(commands, [{ type: "keyboard.give", seq: 2, tiedPane: undefined }]);
     assert.strictEqual(next, before);
   });
 
@@ -284,6 +285,59 @@ describe("an ask that stays when another pane is focused", () => {
       const before = made();
       assert.notEqual(before.keyboard.due, undefined);
       assert.strictEqual(after(before, focusOn("p2")).keyboard, before.keyboard);
+    });
+  }
+});
+
+/** The asks a frame can be drawn for, by the pane the give is tied to: the one whose loss of the focus refuses it. */
+const TIES: readonly { readonly from: string; readonly made: () => Model; readonly tiedPane: string | undefined }[] = [
+  ...PANE_ASKS.map(({ from, made }) => ({
+    from: `the pane's part's, made by ${from}, in a copy that holds p1`,
+    made,
+    tiedPane: "p1",
+  })),
+  {
+    from: "that of a view that had the keyboard, in a copy that holds p1",
+    made: () => after(holding(), viewHeld),
+    tiedPane: "p1",
+  },
+  {
+    from: "the pane's part's made before the copy knew its pane, which it knows as the frame is drawn",
+    made: () => after(after(settled(), commanded), focusOn("p1", { before: "p1" })),
+    tiedPane: "p1",
+  },
+  {
+    from: "the pane's part's, in a copy that knows no pane",
+    made: () => after(settled(), commanded),
+    tiedPane: undefined,
+  },
+  {
+    from: "that of a view that had the keyboard, in a copy that knows no pane",
+    made: () => after(settled(), viewHeld),
+    tiedPane: undefined,
+  },
+  {
+    from: "the opening's, in a copy that holds p1",
+    made: () => ({ ...initialModel, ownPane: holding().ownPane }),
+    tiedPane: undefined,
+  },
+  { from: "a click's, in a copy that holds p1", made: () => after(holding(), click), tiedPane: undefined },
+  { from: "the request card's, in a copy that holds p1", made: () => after(holding(), cardShows), tiedPane: undefined },
+  {
+    from: "the pane's part's that replaced a waiting click's",
+    made: () => after(after(holding(), click), commanded),
+    tiedPane: undefined,
+  },
+];
+
+describe("the pane the give of a drawn frame is tied to", () => {
+  for (const { from, made, tiedPane } of TIES) {
+    it(`is ${tiedPane ?? "none"} for ${from}`, () => {
+      const before = freeze(made());
+      const seq = before.keyboard.due;
+      assert.ok(seq !== undefined, "no ask waits");
+      const [, commands] = update(before, drawnFrame(seq));
+      assert.deepEqual(commands, [{ type: "keyboard.give", seq, tiedPane }]);
     });
   }
 });

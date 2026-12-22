@@ -124,7 +124,7 @@ export type Model = {
  * and that of a sub-agent's view that had the keyboard when a conversation that does not name the sub-agent took it
  * away. Each is numbered, and a later one replaces one not applied yet. A press that asks for the card's own-words
  * field, which is not what the card gives the keyboard to, ends the one waiting. One the pane's part or the view left
- * made, in place of none or of another such one, also ends once another pane has the focus.
+ * made, in place of none or of another such one, also ends once a look finds another pane focused.
  */
 export type KeyboardAsks = {
   /** How many were made, which numbers the next one. */
@@ -133,7 +133,7 @@ export type KeyboardAsks = {
   readonly due: number | undefined;
   /** Whether a click made the one not applied yet, or one it replaced: it is given even to what no frame has drawn. */
   readonly picked: boolean;
-  /** Whether the one not applied yet ends once another pane has the focus; false while none waits. */
+  /** Whether the one not applied yet ends once a look finds another pane focused; false while none waits. */
   readonly endsAtAnotherPane: boolean;
 };
 
@@ -153,9 +153,18 @@ export type KeyboardCommand =
   /**
    * Gives the keyboard for the ask of a number to what holds it in the frame drawn last. It runs with the commands asked
    * before it, and gives nothing once a press moved the keyboard to the card's own-words field after that frame, or a
-   * later frame was drawn with no ask waiting.
+   * later frame was drawn with no ask waiting. Nor while another pane than `tiedPane` has the focus as it runs, which
+   * leaves the ask waiting.
    */
-  | { readonly type: "keyboard.give"; readonly seq: number }
+  | {
+      readonly type: "keyboard.give";
+      readonly seq: number;
+      /**
+       * The pane the keyboard is given at, or with no pane focused: the chat's own, for an ask that ends at another pane's
+       * focus. Undefined for an ask given whatever pane has the focus, and while the chat does not know its pane.
+       */
+      readonly tiedPane: string | undefined;
+    }
   /**
    * Reads whether the sub-agent's view that was just left had the keyboard, which only the host knows: the person may be
    * typing in another pane.

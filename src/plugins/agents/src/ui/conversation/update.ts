@@ -143,15 +143,17 @@ function wantEnded(model: Model): Model {
 
 /**
  * A click asks for the keyboard, and so does a sub-agent's view that was left while it had it, as the pane's part does:
- * the person did not pick the chat. A frame that is to give it has the ask that waits given, and it is over once it was
- * applied; an ask that a later one replaced, or that is over already, keeps the model and asks nothing.
+ * the person did not pick the chat. A frame that is to give it has the ask that waits given, tied to the chat's own pane
+ * when that ask ends at another pane's focus, and it is over once it was applied; an ask that a later one replaced, or
+ * that is over already, keeps the model and asks nothing.
  */
 function keyboardStep(model: Model, msg: KeyboardMsg): Step {
   if (msg.type === "asked") return [askedForKeyboard(model, "click"), []];
   if (msg.type === "viewHeld") return [askedForKeyboard(model, "pane"), []];
   if (model.keyboard.due !== msg.seq) return [model, []];
-  if (msg.type === "drawn") return [model, [{ type: "keyboard.give", seq: msg.seq }]];
-  return [wantEnded(model), []];
+  if (msg.type === "applied") return [wantEnded(model), []];
+  const tiedPane = model.keyboard.endsAtAnotherPane ? model.ownPane.own : undefined;
+  return [model, [{ type: "keyboard.give", seq: msg.seq, tiedPane }]];
 }
 
 /** The input card's part of the program takes the message, with the session's state as the one it hangs from. */

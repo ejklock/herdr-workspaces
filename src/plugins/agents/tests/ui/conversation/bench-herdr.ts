@@ -153,6 +153,15 @@ export function sendCommand(command: string): void {
   for (const answer of commandWaits.splice(0)) answer(command);
 }
 
+/**
+ * Answers the copy that has waited longest for its next command, as Herdr sends a command to one copy.
+ *
+ * @param {string} command - The command's name, such as `focus`.
+ */
+export function sendToOldest(command: string): void {
+  commandWaits.shift()?.(command);
+}
+
 /** Forgets the copies that wait for their next command, so a command sent later reaches none that already closed. */
 export function forgetCommandWaits(): void {
   commandWaits.length = 0;

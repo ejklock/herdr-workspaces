@@ -14,11 +14,14 @@ import { initialSubAgent } from "#ui/sub-agent/model.ts";
 import { SUB_AGENT_MISSING } from "#ui/sub-agent/pinned.ts";
 import {
   drawn,
+  drawnOnce,
   drawnUntil,
   fields,
+  focus as paneFocus,
   holderOf,
   keyboard,
   layOut,
+  listedPanes,
   listTerminals,
   resetBench,
   start,
@@ -297,6 +300,35 @@ for (const events of ["on time", "a draw late"] as const) {
       handlerOf(root, "on_mouse_down")({}, chat.cx);
       await quiet(chat);
       assert.ok(fieldHasKeyboard(chat), "the click did not give the drawn field the keyboard");
+    });
+
+    it("leaves the keyboard elsewhere when the focus goes to another pane after the view left was read", async () => {
+      listedPanes.push({ pane: "p1", terminal: null, tab: "tab", mod: "chat-view", branch: null });
+      paneFocus.pane = "p1";
+      const chat = await viewingInPane();
+      delayEvents();
+
+      // The person leaves for another pane just after the view says it holds the keyboard, and the frame that draws the
+      // field follows at once, before the chat looks at the focus again.
+      const view = keyboard.holder as unknown as { is_focused: () => boolean };
+      const { is_focused } = view;
+      const { notify } = chat.cx;
+      view.is_focused = () => {
+        const held = is_focused();
+        view.is_focused = is_focused;
+        paneFocus.pane = "p2";
+        takeKeyboard(elsewhere);
+        chat.cx.notify = () => {
+          chat.cx.notify = notify;
+          notify();
+          queueMicrotask(() => void drawnOnce(chat.view, chat.cx));
+        };
+        return held;
+      };
+      await anotherConversation(chat);
+
+      assert.equal(paneFocus.pane, "p2", "the view that was left was never read");
+      assert.equal(keyboard.holder, elsewhere, "the chat the person left took the keyboard");
     });
 
     it("keeps the keyboard on the field when the sub-agent was viewed in the chat", async () => {

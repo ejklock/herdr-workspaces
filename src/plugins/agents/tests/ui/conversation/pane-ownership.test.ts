@@ -2,6 +2,7 @@
 // shared value, and each write of them.
 //
 // A copy looks at the focus on a timer of its own, so each step draws the copies until they have looked a few times more.
+// The last cases follow the keyboard of a copy that holds another copy's pane until it is sent a focus command.
 // The proofs' clock is the test's: only `Date` is mocked, and the timers that drive the looks stay real.
 import { afterEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
@@ -9,17 +10,24 @@ import { findNode } from "@herdr-ade/view-program/testing";
 import {
   drawn,
   drawnFor,
+  drawnUntil,
+  fields,
+  holderOf,
   layOut,
   letAnswersRun,
   listedPanes,
   listTerminals,
   resetBench,
   start,
+  transcript,
+  waitUntil,
 } from "./bench-mounted.ts";
 import { endDraw, keyboard, takeKeyboard, type KeyboardHolder } from "./bench-events.ts";
-import { begin, freshTerminal, handlerOf, idOf, type Chat } from "./card-driver.ts";
+import { begin, fieldOf, freshTerminal, handlerOf, idOf, type Chat } from "./card-driver.ts";
+import { longTranscript } from "./long-transcript.ts";
 
-const { focus, forgetCommandWaits, sendCommand, sharedValues, sharedWrites } = await import("./bench-herdr.ts");
+const { focus, forgetCommandWaits, sendCommand, sendToOldest, sharedValues, sharedWrites } =
+  await import("./bench-herdr.ts");
 
 afterEach(() => {
   mock.timers.reset();
@@ -387,5 +395,86 @@ describe("a proof that the focused pane is the copy's own", () => {
         assert.deepEqual(claims(), {});
       });
     }
+  }
+});
+
+/**
+ * Draws one frame of the copy and runs at once every task the frame sets to run right after, the give it asks for
+ * included, so that no look of the copy comes in between.
+ */
+function drawnWithItsTasks(chat: Chat): void {
+  const { timer } = chat.cx;
+  const { after } = timer;
+  const held: (() => void)[] = [];
+  timer.after = (ms, handler) => {
+    if (ms > 0) return after(ms, handler);
+    held.push(() => handler(chat.cx));
+    return { cancel: () => undefined, is_done: () => false };
+  };
+  chat.view.render(chat.cx);
+  endDraw();
+  for (let task = held.shift(); task !== undefined; task = held.shift()) task();
+  timer.after = after;
+}
+
+/**
+ * Two chats of which the one the person finds on p2 has claimed p1, having been laid out first while p1 had the focus,
+ * and has the keyboard on its field since a click there.
+ */
+async function copyHoldingTheOtherPane(): Promise<{ readonly chat: Chat; readonly other: Chat }> {
+  mock.timers.enable({ apis: ["Date"], now: START });
+  transcript.lines = longTranscript(2);
+  const copy = twoCopies("p1", "p2");
+  focus.pane = "p1";
+  const chat = copy(0);
+  layOut(chat.view, chat.cx);
+  await looked(chat);
+  const other = copy(1);
+  layOut(other.view, other.cx);
+  await looked(chat, other);
+  await drawnUntil(chat.view, chat.cx, () => fields.some((field) => field.owner === chat.view));
+  assert.deepEqual(Object.keys(claims()), ["p1"]);
+
+  // The first layout's proof has run out by the time the person is on p2 and clicks the chat there.
+  mock.timers.setTime(START + 2000);
+  focus.pane = "p2";
+  await looked(chat, other);
+  clickChat(chat);
+  await looked(chat, other);
+  assert.equal(keyboard.holder, holderOf(fieldOf(chat)), "the click did not give the field the keyboard");
+  assert.deepEqual(Object.keys(claims()), ["p1"]);
+  return { chat, other };
+}
+
+describe("the keyboard of a copy that holds another copy's pane", () => {
+  const stops: (() => void)[] = [];
+  afterEach(() => {
+    for (const stop of stops.splice(0)) stop();
+  });
+
+  for (const events of ["on time", "a draw late"] as const) {
+    it(`is back on its field after a popup closes over it, with the focus event ${events}`, async () => {
+      const { chat } = await copyHoldingTheOtherPane();
+      keyboard.focusIsLate = events === "a draw late";
+
+      // A popup takes the keyboard and closes: Herdr sends the focus command to the chat it was over.
+      const popup: KeyboardHolder = {};
+      takeKeyboard(popup);
+      sendToOldest("focus");
+      // The command reaches the copy with no timer in between, so no look of its comes before the frame.
+      for (let step = 0; step < 10; step += 1) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- each step lets what the one before settled run
+        await Promise.resolve();
+      }
+      drawnWithItsTasks(chat);
+      assert.equal(keyboard.holder, popup, "the field was given the keyboard while the copy held the other pane");
+
+      // From here on the chat is drawn only when it asks, as the host draws it.
+      drawnWhenAsked(chat, stops);
+      const { reads } = focus;
+      await waitUntil(() => focus.reads >= reads + 8, 3000);
+      assert.notEqual(claims()["p2"], undefined, "the copy did not claim the pane it is on");
+      assert.equal(keyboard.holder, holderOf(fieldOf(chat)), "the field did not take the keyboard");
+    });
   }
 });
