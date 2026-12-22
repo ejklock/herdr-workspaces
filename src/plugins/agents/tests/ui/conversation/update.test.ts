@@ -230,7 +230,7 @@ describe("a message of the request card", () => {
     assert.deepEqual(model.request.shown?.request, request);
     assert.strictEqual(model.composer, initialModel.composer);
     assert.deepEqual(commands, [[{ type: "request.clearOwn" }]]);
-    assert.deepEqual(model.keyboard, { asks: 2, due: 2, picked: false });
+    assert.deepEqual(model.keyboard, { asks: 2, due: 2, picked: false, endsAtAnotherPane: false });
   });
 
   it("asks for a read of the screen at each tick of a waiting agent, and keeps the model", () => {

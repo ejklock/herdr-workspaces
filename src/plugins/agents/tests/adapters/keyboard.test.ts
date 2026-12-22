@@ -59,6 +59,20 @@ describe("the ask for the keyboard that a draw sent", () => {
     assert.equal(focus.given, 1);
   });
 
+  it("does nothing once a draw finds no ask waiting, and a later ask is still given", () => {
+    for (const attached of [true, false]) {
+      const { give, watch, focus } = mounted();
+      watch.due(2, true);
+      assert.equal(watch.due(undefined, attached), undefined);
+      assert.deepEqual(give(2), applied(2));
+      assert.equal(focus.given, 0);
+
+      assert.equal(watch.due(3, true), 3);
+      give(3);
+      assert.equal(focus.given, 1);
+    }
+  });
+
   it("stays to be given when the focus cannot move, and nothing is thrown or answered", () => {
     const { give, watch, focus, lines } = mounted();
     watch.due(2, true);

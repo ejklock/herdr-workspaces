@@ -4,7 +4,7 @@
 // pictures to theirs and what moves the scroll to the scroll's, which also takes each change the session reports. A tick's
 // look goes to the pane's part, with what it read of the focus and the panes, and to the scroll's, with the main area.
 // A click, the pane's part and the request card ask for the keyboard: each ask is numbered and waits until it is applied,
-// or until a press asks for the card's own-words field.
+// until a press asks for the card's own-words field, or, for one of the pane's part, until another pane has the focus.
 // A reading of what the drawing shows of the app changes the model only when a fact of it changed, and it alone writes
 // the local machines. The chat is laid out once and enters once, the agent programs read change the model only when their
 // set did, and the running pill takes no look before the chat is laid out.
@@ -108,20 +108,34 @@ function seenAndMenu(model: Model, seen: Seen): Step {
   return [composerStep(next, { type: "menuRetain", terminals: seen.open })[0], commands];
 }
 
+/** What of the program asks for the keyboard. */
+type Asker = "click" | "pane" | "card";
+
 /**
  * A new ask for the keyboard, numbered after the last, which replaces one not applied yet. One that replaces a click's
- * is still the pane the person picked.
+ * is still the pane the person picked. One of the pane's part ends at another pane's focus only when it replaces none,
+ * or one that would have.
  */
-function askedForKeyboard(model: Model, clicked = false): Model {
-  const { asks: made, due, picked } = model.keyboard;
+function askedForKeyboard(model: Model, by: Asker): Model {
+  const { asks: made, due, picked, endsAtAnotherPane } = model.keyboard;
   const asks = made + 1;
-  return { ...model, keyboard: { asks, due: asks, picked: clicked || (due !== undefined && picked) } };
+  const waits = due !== undefined;
+  const keyboard = {
+    asks,
+    due: asks,
+    picked: by === "click" || (waits && picked),
+    endsAtAnotherPane: by === "pane" && (!waits || endsAtAnotherPane),
+  };
+  return { ...model, keyboard };
 }
 
-/** No ask waits for the keyboard any more: it was applied, or a press moved the keyboard to the own-words field. */
+/**
+ * No ask waits for the keyboard any more: it was applied, a press moved the keyboard to the own-words field, or another
+ * pane has the focus.
+ */
 function wantEnded(model: Model): Model {
   if (model.keyboard.due === undefined) return model;
-  return { ...model, keyboard: { ...model.keyboard, due: undefined, picked: false } };
+  return { ...model, keyboard: { ...model.keyboard, due: undefined, picked: false, endsAtAnotherPane: false } };
 }
 
 /**
@@ -129,7 +143,7 @@ function wantEnded(model: Model): Model {
  * applied; an ask that a later one replaced, or that is over already, keeps the model and asks nothing.
  */
 function keyboardStep(model: Model, msg: KeyboardMsg): Step {
-  if (msg.type === "asked") return [askedForKeyboard(model, true), []];
+  if (msg.type === "asked") return [askedForKeyboard(model, "click"), []];
   if (model.keyboard.due !== msg.seq) return [model, []];
   if (msg.type === "drawn") return [model, [{ type: "keyboard.give", seq: msg.seq }]];
   return [wantEnded(model), []];
@@ -152,7 +166,7 @@ function requestStep(model: Model, msg: RequestMsg): Step {
   const commands: Command[] = [];
   for (const command of asked) {
     if (command.type === "request.takeEscape") next = composerStep(next, { type: "escapeTaken", at: command.at })[0];
-    else if (command.type === "request.needsKeyboard") next = askedForKeyboard(next);
+    else if (command.type === "request.needsKeyboard") next = askedForKeyboard(next, "card");
     else commands.push(command);
   }
   const ownWords = commands.some((command) => command.type === "request.focusOwn");
@@ -270,16 +284,28 @@ function paneStep(model: Model, msg: OwnPaneMsg): Step {
   let next = ownPane === model.ownPane ? model : { ...model, ownPane };
   const commands: Command[] = [];
   for (const command of asked) {
-    if (command.type === "pane.needsKeyboard") next = askedForKeyboard(next);
+    if (command.type === "pane.needsKeyboard") next = askedForKeyboard(next, "pane");
     else commands.push(command);
   }
   return [next, commands];
 }
 
-/** A tick's look: the pane's part takes what it read of the focus and the panes first, then the scroll's part the area. */
+/**
+ * Whether the ask that waits ends at another pane's focus and the focus is on one: a pane is focused, the copy knows its
+ * own, and they differ.
+ */
+function leftForAnotherPane({ keyboard, ownPane: { own } }: Model, focused: string | undefined): boolean {
+  return keyboard.endsAtAnotherPane && focused !== undefined && own !== undefined && focused !== own;
+}
+
+/**
+ * A tick's look: the pane's part takes what it read of the focus and the panes first, which may end the ask that waits
+ * for the keyboard, then the scroll's part the area.
+ */
 function lookStep(model: Model, { pane, scroll }: Extract<Msg, { type: "look" }>): Step {
   const [held, asked] = paneStep(model, { type: "look", look: pane });
-  const [next, commands] = scrollStep(held, { type: "look", look: scroll });
+  const kept = leftForAnotherPane(held, pane.focused) ? wantEnded(held) : held;
+  const [next, commands] = scrollStep(kept, { type: "look", look: scroll });
   return [next, [...asked, ...commands]];
 }
 

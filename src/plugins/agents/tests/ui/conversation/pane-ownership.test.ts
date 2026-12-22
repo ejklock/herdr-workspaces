@@ -228,6 +228,12 @@ function drawnWhenAsked(chat: Chat, stops: (() => void)[]): void {
   });
 }
 
+/** Lays the copy out, drawn from here on as the host draws it. */
+function openDrawn(chat: Chat, stops: (() => void)[]): void {
+  drawnWhenAsked(chat, stops);
+  layOut(chat.view, chat.cx);
+}
+
 describe("the keyboard when two copies are laid out together with one pane focused", () => {
   const stops: (() => void)[] = [];
   afterEach(() => {
@@ -238,14 +244,9 @@ describe("the keyboard when two copies are laid out together with one pane focus
     it(`is held by the copy that claims the pane, the copies started ${apart} ms apart`, async () => {
       const copy = twoCopies("p1");
       focus.pane = "p1";
-      const opened = (at: 0 | 1): void => {
-        const chat = copy(at);
-        drawnWhenAsked(chat, stops);
-        layOut(chat.view, chat.cx);
-      };
-      opened(0);
+      openDrawn(copy(0), stops);
       await wait(apart);
-      opened(1);
+      openDrawn(copy(1), stops);
       await wait(700);
       const atOpen = keyboard.holder;
 
@@ -266,14 +267,9 @@ describe("the keyboard when two copies are laid out together with one pane focus
     it(`leaves the other copy to claim the pane focused next, the copies started ${apart} ms apart`, async () => {
       const copy = twoCopies("p1", "p2");
       focus.pane = "p1";
-      const opened = (at: 0 | 1): void => {
-        const chat = copy(at);
-        drawnWhenAsked(chat, stops);
-        layOut(chat.view, chat.cx);
-      };
-      opened(0);
+      openDrawn(copy(0), stops);
       await wait(apart);
-      opened(1);
+      openDrawn(copy(1), stops);
       await wait(500);
       const one = holder("p1");
       const onFirst = keyboard.holder;

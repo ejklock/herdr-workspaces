@@ -93,13 +93,13 @@ describe("a look at the focus and the panes", () => {
     assert.deepEqual(writes, [{ p1: "me" }]);
     // The claim's answer, not a look, spends the proof and asks for the keyboard: one more model and draw, over already.
     // The ask that waited from the start is replaced by one with a new number.
-    assert.deepEqual(asks(), { asks: 2, due: 2, picked: false });
+    assert.deepEqual(asks(), { asks: 2, due: 2, picked: false, endsAtAnotherPane: false });
 
     const drawn = host.renders;
     await passed(5 * SCROLL_POLL_MS);
     assert.deepEqual(kept.slice(1), [true, true, true, true, true]);
     assert.equal(host.renders, drawn);
     assert.deepEqual(writes, [{ p1: "me" }]);
-    assert.deepEqual(asks(), { asks: 2, due: 2, picked: false });
+    assert.deepEqual(asks(), { asks: 2, due: 2, picked: false, endsAtAnotherPane: false });
   });
 });

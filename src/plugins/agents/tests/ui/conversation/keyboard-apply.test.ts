@@ -4,6 +4,7 @@ import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { AgentRequest } from "@herdr-ade/agent-port";
 import { findNode } from "@herdr-ade/view-program/testing";
+import { SCROLL_POLL_MS } from "#ui/conversation/program.ts";
 import type { RecordedField } from "./bench-base.ts";
 import { bound } from "./bench-registry.ts";
 import {
@@ -19,6 +20,7 @@ import {
   layout,
   layOut,
   letAnswersRun,
+  listedPanes,
   listTerminals,
   requests,
   resetBench,
@@ -45,6 +47,7 @@ import { hasCard, keyboardOnView, subAgentShown, withSubAgentOpen } from "./sub-
 import { transcriptWithSubAgent } from "./sub-agent-transcript.ts";
 
 const { takeKeyboard, endDraw } = await import("./bench-events.ts");
+const { focus: paneFocus, sendCommand } = await import("./bench-herdr.ts");
 
 afterEach(resetBench);
 
@@ -507,6 +510,91 @@ for (const events of ["on time", "a draw late"] as const) {
       await drawnUntil(chat.view, chat.cx, () => keyboardOnView(chat));
       await quiet(chat);
       assert.ok(keyboardOnView(chat));
+    });
+  });
+
+  describe(`an ask for the keyboard of a chat that holds its pane, with the focus event ${events}`, () => {
+    /** A chat that holds pane p1, with the focus on that pane and the keyboard elsewhere. */
+    const openOnItsPane = async (): Promise<Chat> => {
+      listedPanes.push({ pane: "p1", terminal: null, tab: "tab", mod: "chat-view", branch: null });
+      paneFocus.pane = "p1";
+      const chat = await openChat();
+      await quiet(chat);
+      takeKeyboard(elsewhere);
+      await quiet(chat);
+      delayEvents();
+      return chat;
+    };
+
+    /** Longer than two looks at the focus, with nothing drawn meanwhile. */
+    const undrawn = (): Promise<unknown> => new Promise((resolve) => setTimeout(resolve, 3 * SCROLL_POLL_MS));
+
+    /** The person stands on another pane, sends the chat the focus command, and the focus reaches its pane. */
+    async function commandedFromElsewhere(): Promise<void> {
+      paneFocus.pane = "p2";
+      await undrawn();
+      sendCommand("focus");
+      paneFocus.pane = "p1";
+    }
+
+    it("is given to the field when the focus is still on the pane at the first draw, however late", async () => {
+      const chat = await openOnItsPane();
+      await commandedFromElsewhere();
+      await undrawn();
+      await quiet(chat);
+      assert.ok(fieldHasKeyboard(chat), "the field did not take the keyboard");
+    });
+
+    it("gives nothing when the focus moved to another pane before the first draw", async () => {
+      const chat = await openOnItsPane();
+      await commandedFromElsewhere();
+      await undrawn();
+      paneFocus.pane = "p2";
+      await undrawn();
+      await quiet(chat);
+      assert.equal(keyboard.holder, elsewhere, "the chat the person left took the keyboard");
+    });
+
+    it("gives nothing when the focus goes after a frame sent its give and before the command runs", async () => {
+      const chat = await openOnItsPane();
+      await commandedFromElsewhere();
+      await letAnswersRun();
+      // The tasks the chat sets to run right after are held, and run by hand: first the frame's own, which asks for the
+      // give, then, only after a look found the focus gone, the one that runs the command.
+      const { timer } = chat.cx;
+      const { after } = timer;
+      const held: (() => void)[] = [];
+      timer.after = (ms, handler) => {
+        if (ms > 0) return after(ms, handler);
+        held.push(() => handler(chat.cx));
+        return { cancel: () => undefined, is_done: () => false };
+      };
+      const runHeld = (): void => {
+        for (const task of held.splice(0)) task();
+      };
+      chat.view.render(chat.cx);
+      endDraw();
+      runHeld();
+      assert.ok(held.length > 0, "the frame asked for no give");
+
+      paneFocus.pane = "p2";
+      const reads = paneFocus.reads;
+      await waitUntil(() => paneFocus.reads > reads);
+      timer.after = after;
+      runHeld();
+      await letAnswersRun();
+      await quiet(chat);
+      assert.equal(keyboard.holder, elsewhere, "the chat the person left took the keyboard");
+    });
+
+    it("keeps a click's while the host still names another pane as focused", async () => {
+      const chat = await openOnItsPane();
+      paneFocus.pane = "p2";
+      await undrawn();
+      pressChat(chat);
+      await undrawn();
+      await quiet(chat);
+      assert.ok(fieldHasKeyboard(chat), "the click did not give the field the keyboard");
     });
   });
 }

@@ -51,12 +51,14 @@ export class KeyboardWatch {
   private over = 0;
 
   /**
-   * @param {number | undefined} seq - The number of the ask the drawn model waits on; undefined when none waits.
+   * @param {number | undefined} seq - The number of the ask the drawn model waits on; undefined when none waits, and
+   *   then no ask already sent gives the keyboard any more.
    * @param {boolean} attached - Whether the draw attached what is to take the keyboard.
    * @returns {number | undefined} The number this draw is to send; undefined when none waits, when what is to take it is
    *   not drawn, which leaves it waiting, or when that ask is over.
    */
   due(seq: number | undefined, attached: boolean): number | undefined {
+    if (seq === undefined) this.over = this.sent;
     if (seq === undefined || !attached || !this.stands(seq)) return undefined;
     this.sent = seq;
     return seq;

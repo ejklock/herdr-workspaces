@@ -122,15 +122,18 @@ export type Model = {
 /**
  * The asks for the keyboard that no press makes itself: the opening's, a click's, the pane's part's and the request
  * card's. Each is numbered, and a later one replaces one not applied yet. A press that asks for the card's own-words
- * field, which is not what the card gives the keyboard to, ends the one waiting.
+ * field, which is not what the card gives the keyboard to, ends the one waiting. One the pane's part made, in place of
+ * none or of another such one, also ends once another pane has the focus.
  */
 export type KeyboardAsks = {
   /** How many were made, which numbers the next one. */
   readonly asks: number;
-  /** The number of the one not applied yet; undefined once it was, or the own-words press ended it. */
+  /** The number of the one not applied yet; undefined once it was applied or ended. */
   readonly due: number | undefined;
   /** Whether a click made the one not applied yet, or one it replaced: it is given even to what no frame has drawn. */
   readonly picked: boolean;
+  /** Whether the one not applied yet ends once another pane has the focus; false while none waits. */
+  readonly endsAtAnotherPane: boolean;
 };
 
 /**
@@ -145,7 +148,8 @@ export type KeyboardMsg =
 
 /**
  * Gives the keyboard for the ask of a number to what holds it in the frame drawn last. It runs with the commands asked
- * before it, and gives nothing once a press moved the keyboard to the card's own-words field after that frame.
+ * before it, and gives nothing once a press moved the keyboard to the card's own-words field after that frame, or a later
+ * frame was drawn with no ask waiting.
  */
 export type KeyboardCommand = { readonly type: "keyboard.give"; readonly seq: number };
 
@@ -242,7 +246,7 @@ export const initialModel: Model = {
   scroll: initialScroll,
   ownPane: initialOwnPane,
   // The opening's ask: the chat takes the keyboard once it first draws what holds it.
-  keyboard: { asks: 1, due: 1, picked: false },
+  keyboard: { asks: 1, due: 1, picked: false, endsAtAnotherPane: false },
   terminal: undefined,
   app: { options: {}, theme: {}, zoom: 1, mono: "", row: undefined, agent: undefined, status: undefined },
   branch: null,

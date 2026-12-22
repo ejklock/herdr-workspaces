@@ -88,25 +88,25 @@ function onlyChanged(before: Model, next: Model, parts: readonly (keyof Model)[]
 
 describe("the asks for the keyboard", () => {
   it("has one waiting from the start, for the opening", () => {
-    assert.deepEqual(initialModel.keyboard, { asks: 1, due: 1, picked: false });
+    assert.deepEqual(initialModel.keyboard, { asks: 1, due: 1, picked: false, endsAtAnotherPane: false });
   });
 
   it("has a new one, with a new number, at a click anywhere in the chat", () => {
     const before = settled();
     const next = after(before, click);
-    assert.deepEqual(next.keyboard, { asks: 2, due: 2, picked: true });
+    assert.deepEqual(next.keyboard, { asks: 2, due: 2, picked: true, endsAtAnotherPane: false });
     onlyChanged(before, next);
   });
 
   it("replaces one not applied yet with the new number", () => {
     const next = after(initialModel, click);
-    assert.deepEqual(next.keyboard, { asks: 2, due: 2, picked: true });
+    assert.deepEqual(next.keyboard, { asks: 2, due: 2, picked: true, endsAtAnotherPane: false });
     onlyChanged(initialModel, next);
   });
 
   it("has none once the one waiting was applied", () => {
     const next = after(initialModel, applied(1));
-    assert.deepEqual(next.keyboard, { asks: 1, due: undefined, picked: false });
+    assert.deepEqual(next.keyboard, { asks: 1, due: undefined, picked: false, endsAtAnotherPane: false });
     onlyChanged(initialModel, next);
   });
 
@@ -140,7 +140,7 @@ describe("the asks of the pane's part", () => {
   it("has one when the focus arrives at a pane the claims give the copy", () => {
     const before = holding();
     const next = after(before, arrival({ p1: "me" }));
-    assert.deepEqual(next.keyboard, { asks: 2, due: 2, picked: false });
+    assert.deepEqual(next.keyboard, { asks: 2, due: 2, picked: false, endsAtAnotherPane: true });
     onlyChanged(before, next, ["ownPane"]);
   });
 
@@ -149,7 +149,7 @@ describe("the asks of the pane's part", () => {
     const looked = after(before, arrival({}));
     assert.strictEqual(looked.keyboard, before.keyboard);
     const next = after(looked, claimed(true));
-    assert.deepEqual(next.keyboard, { asks: 2, due: 2, picked: false });
+    assert.deepEqual(next.keyboard, { asks: 2, due: 2, picked: false, endsAtAnotherPane: true });
     onlyChanged(looked, next, ["ownPane"]);
   });
 
@@ -162,7 +162,7 @@ describe("the asks of the pane's part", () => {
   it("has one at a focus command on the copy's pane", () => {
     const before = holding();
     const next = after(before, commanded);
-    assert.deepEqual(next.keyboard, { asks: 2, due: 2, picked: false });
+    assert.deepEqual(next.keyboard, { asks: 2, due: 2, picked: false, endsAtAnotherPane: true });
     onlyChanged(before, next, ["ownPane"]);
   });
 });
@@ -171,14 +171,14 @@ describe("the asks of the request card", () => {
   it("has one when a card shows", () => {
     const before = settled();
     const next = after(before, cardShows);
-    assert.deepEqual(next.keyboard, { asks: 2, due: 2, picked: false });
+    assert.deepEqual(next.keyboard, { asks: 2, due: 2, picked: false, endsAtAnotherPane: false });
     onlyChanged(before, next, ["request"]);
   });
 
   it("has another when the card goes", () => {
     const before = after(after(settled(), cardShows), applied(2));
     const next = after(before, cardGoes);
-    assert.deepEqual(next.keyboard, { asks: 3, due: 3, picked: false });
+    assert.deepEqual(next.keyboard, { asks: 3, due: 3, picked: false, endsAtAnotherPane: false });
     onlyChanged(before, next, ["request"]);
   });
 });
@@ -186,13 +186,106 @@ describe("the asks of the request card", () => {
 describe("a click's ask", () => {
   it("stays a click's for one that replaces it before it is applied", () => {
     const next = after(after(settled(), click), cardShows);
-    assert.deepEqual(next.keyboard, { asks: 3, due: 3, picked: true });
+    assert.deepEqual(next.keyboard, { asks: 3, due: 3, picked: true, endsAtAnotherPane: false });
   });
 
   it("says nothing of an ask made after it was applied", () => {
     const next = after(after(after(settled(), click), applied(2)), cardShows);
-    assert.deepEqual(next.keyboard, { asks: 3, due: 3, picked: false });
+    assert.deepEqual(next.keyboard, { asks: 3, due: 3, picked: false, endsAtAnotherPane: false });
   });
+});
+
+/** A tick over claims that give the copy p1, with the focus on this pane, or on none, and on p1 at the look before. */
+const focusOn = (focused: string | undefined, seen: Partial<PaneLook> = {}): Msg => {
+  const tick = arrival({ p1: "me" });
+  assert.ok(tick.type === "look");
+  return { ...tick, pane: { ...tick.pane, before: "p1", ...seen, focused } };
+};
+
+/** The asks the pane's part makes while none waits, by what made each. */
+const PANE_ASKS: readonly { readonly from: string; readonly made: () => Model }[] = [
+  { from: "an arrival of the focus", made: () => after(holding(), arrival({ p1: "me" })) },
+  { from: "a claim answered as held", made: () => after(after(holding(), arrival({})), claimed(true)) },
+  { from: "a focus command", made: () => after(holding(), commanded) },
+];
+
+describe("an ask of the pane's part that waits", () => {
+  for (const { from, made } of PANE_ASKS) {
+    it(`, made by ${from}, ends at a look with another pane focused`, () => {
+      const before = made();
+      assert.equal(before.keyboard.due, 2);
+      const next = after(before, focusOn("p2"));
+      assert.deepEqual(next.keyboard, { asks: 2, due: undefined, picked: false, endsAtAnotherPane: false });
+    });
+
+    it(`, made by ${from}, stays with no pane focused and with its own pane focused`, () => {
+      const before = made();
+      for (const focused of [undefined, "p1"]) {
+        assert.strictEqual(after(before, focusOn(focused)).keyboard, before.keyboard);
+      }
+    });
+
+    it(`, made by ${from} and ended, is made anew when the focus arrives at its pane again`, () => {
+      const ended = after(made(), focusOn("p2"));
+      const next = after(ended, focusOn("p1", { before: "p2" }));
+      assert.deepEqual(next.keyboard, { asks: 3, due: 3, picked: false, endsAtAnotherPane: true });
+    });
+  }
+
+  it("still ends at another pane when the one it replaced was the pane's part's too", () => {
+    const next = after(after(after(holding(), arrival({ p1: "me" })), commanded), focusOn("p2"));
+    assert.equal(next.keyboard.due, undefined);
+  });
+
+  it("ends at another pane when made after a click's was applied", () => {
+    const made = after(after(after(holding(), click), applied(2)), commanded);
+    assert.equal(after(made, focusOn("p2")).keyboard.due, undefined);
+  });
+
+  it("stays while the copy's own pane is not known", () => {
+    const made = after(settled(), commanded);
+    const next = after(made, focusOn("px", { before: "px" }));
+    assert.equal(next.ownPane.own, undefined);
+    assert.strictEqual(next.keyboard, made.keyboard);
+  });
+
+  it("stays when the copy's pane becomes the one focused at the same look", () => {
+    const made = after(holding(), commanded);
+    const next = after(made, focusOn("p3", { before: "p3", chatPanes: ["p1", "p3"] }));
+    assert.equal(next.ownPane.own, "p3");
+    assert.strictEqual(next.keyboard, made.keyboard);
+  });
+
+  it("leaves the asks' state alone at a look with another pane focused when none waits", () => {
+    const before = holding();
+    assert.strictEqual(after(before, focusOn("p2")).keyboard, before.keyboard);
+  });
+});
+
+describe("an ask that stays when another pane is focused", () => {
+  const kept: readonly { readonly from: string; readonly made: () => Model }[] = [
+    { from: "the opening", made: () => ({ ...initialModel, ownPane: holding().ownPane }) },
+    { from: "a click", made: () => after(holding(), click) },
+    { from: "the request card", made: () => after(holding(), cardShows) },
+    {
+      from: "the pane's part in place of the opening's",
+      made: () => after({ ...initialModel, ownPane: holding().ownPane }, commanded),
+    },
+    { from: "the pane's part in place of a click's", made: () => after(after(holding(), click), commanded) },
+    { from: "a click in place of the pane's part's", made: () => after(after(holding(), commanded), click) },
+    {
+      from: "the request card in place of the pane's part's",
+      made: () => after(after(holding(), commanded), cardShows),
+    },
+  ];
+
+  for (const { from, made } of kept) {
+    it(`, made by ${from}`, () => {
+      const before = made();
+      assert.notEqual(before.keyboard.due, undefined);
+      assert.strictEqual(after(before, focusOn("p2")).keyboard, before.keyboard);
+    });
+  }
 });
 
 describe("a press that moves the keyboard itself", () => {

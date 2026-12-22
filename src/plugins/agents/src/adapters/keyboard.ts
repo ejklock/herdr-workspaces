@@ -1,6 +1,7 @@
 // The keyboard's command as the root program reaches the host: the keyboard given to what holds it, for an ask that a draw
-// sent and no press overtook. No adapter throws: an ask whose focus threw stays to be given by a later draw. It imports
-// nothing from Herdr or the kit, so a node test runs it against a focus that is a fake.
+// sent, while no press overtook it and no later draw found none waiting. No adapter throws: an ask whose focus threw
+// stays to be given by a later draw. It imports nothing from Herdr or the kit, so a node test runs it against a focus
+// that is a fake.
 import type { Adapters } from "@herdr-ade/view-program";
 import type { KeyboardWatch } from "#chat-view/scroll.ts";
 import type { KeyboardCommand, Msg } from "#ui/conversation/model.ts";
@@ -16,9 +17,9 @@ export type KeyboardDeps = {
 };
 
 /**
- * The adapter of the keyboard's command. An ask that is over, given already or overtaken by a press, is answered as
- * applied and moves nothing. A focus that throws answers nothing, and its reason is written only when it is not the one
- * written last.
+ * The adapter of the keyboard's command. An ask that is over, given already, overtaken by a press or followed by a
+ * frame drawn with no ask waiting, is answered as applied and moves nothing. A focus that throws answers nothing, and its reason is written
+ * only when it is not the one written last.
  *
  * @param {KeyboardDeps} deps - The focus, the watch over the asks and where a failure is written.
  * @returns {Adapters<KeyboardCommand, Msg>} The adapter of the command.
