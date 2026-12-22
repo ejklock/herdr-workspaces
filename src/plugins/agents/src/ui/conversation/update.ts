@@ -7,6 +7,8 @@
 // until a press asks for the card's own-words field, or, for one of the pane's part, until another pane has the focus. A
 // conversation that does not name the sub-agent shown leaves it, and asks for the keyboard as the pane's part does if
 // its view had it.
+// A field given the keyboard by an ask applied or by a press, which has not said it has it, has it on its way: until it
+// says so, another holder takes over, or a bounded time passes on the looks.
 // A reading of what the drawing shows of the app changes the model only when a fact of it changed, and it alone writes
 // the local machines. The chat is laid out once and enters once, the agent programs read change the model only when their
 // set did, and the running pill takes no look before the chat is laid out.
@@ -15,6 +17,7 @@ import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
 import type { TerminalProgram } from "#chat-view/state.ts";
 import type { ComposerMsg } from "#ui/composer/model.ts";
 import { updateComposer } from "#ui/composer/update.ts";
+import { keyboardHolder } from "#ui/conversation/keyboard.ts";
 import type {
   AppMsg,
   AppSeen,
@@ -41,6 +44,9 @@ import { updateSubAgent } from "#ui/sub-agent/update.ts";
 
 type Step = readonly [Model, readonly Command[]];
 type Conversation = Extract<SessionState, { kind: "conversation" }>;
+
+/** How long, from the first look that finds it on its way, the field has to say it has the keyboard. */
+const LANDING_MS = 500;
 
 /** What a conversation state holds besides its source and turns, which are compared by identity. */
 const CONVERSATION_SETTINGS = ["epoch", "earlier", "notice", "permissionLabel", "shellPrefix"] as const;
@@ -141,6 +147,32 @@ function wantEnded(model: Model): Model {
   return { ...model, keyboard: { ...model.keyboard, due: undefined, picked: false, endsAtAnotherPane: false } };
 }
 
+/** No keyboard is on its way to the field any more. */
+function landingEnded(model: Model): Model {
+  return model.keyboardLanding === undefined ? model : { ...model, keyboardLanding: undefined };
+}
+
+/**
+ * The keyboard was just given to what holds it: it is on its way while that is the field and the field has not said it
+ * has it, and none is otherwise.
+ */
+function keyboardGiven(model: Model): Model {
+  if (keyboardHolder(model) !== "field" || model.composer.focused) return landingEnded(model);
+  return { ...model, keyboardLanding: { expiresAt: undefined } };
+}
+
+/**
+ * What a look's time does to the keyboard on its way: the first look sets when it expires, and the one that reaches that
+ * time gives it up, as does one before the first, whose clock went back.
+ */
+function landingAt(model: Model, now: number): Model {
+  const landing = model.keyboardLanding;
+  if (landing === undefined) return model;
+  if (landing.expiresAt === undefined) return { ...model, keyboardLanding: { expiresAt: now + LANDING_MS } };
+  const left = landing.expiresAt - now;
+  return left > 0 && left <= LANDING_MS ? model : landingEnded(model);
+}
+
 /**
  * A click asks for the keyboard, and so does a sub-agent's view that was left while it had it, as the pane's part does:
  * the person did not pick the chat. A frame that is to give it has the ask that waits given, tied to the chat's own pane
@@ -151,15 +183,19 @@ function keyboardStep(model: Model, msg: KeyboardMsg): Step {
   if (msg.type === "asked") return [askedForKeyboard(model, "click"), []];
   if (msg.type === "viewHeld") return [askedForKeyboard(model, "pane"), []];
   if (model.keyboard.due !== msg.seq) return [model, []];
-  if (msg.type === "applied") return [wantEnded(model), []];
+  if (msg.type === "applied") return [keyboardGiven(wantEnded(model)), []];
   const tiedPane = model.keyboard.endsAtAnotherPane ? model.ownPane.own : undefined;
   return [model, [{ type: "keyboard.give", seq: msg.seq, tiedPane }]];
 }
 
-/** The input card's part of the program takes the message, with the session's state as the one it hangs from. */
+/**
+ * The input card's part of the program takes the message, with the session's state as the one it hangs from. A field
+ * that says it has the keyboard has none on its way to it.
+ */
 function composerStep(model: Model, msg: ComposerMsg): Step {
   const [composer, commands] = updateComposer(model.composer, msg, model.session);
-  return [composer === model.composer ? model : { ...model, composer }, commands];
+  const next = composer === model.composer ? model : { ...model, composer };
+  return [msg.type === "fieldFocused" && msg.focused ? landingEnded(next) : next, commands];
 }
 
 /**
@@ -287,13 +323,14 @@ function unnamedSubAgentStep(model: Model): Step {
 }
 
 /**
- * What is sent to the sub-agent's part. One chosen that the conversation does not name, such as one another sub-agent
- * started, has no view to draw, so it is left at once and the keyboard its press moved to that view comes back.
+ * What is sent to the sub-agent's part. A choice that changes it is a press, which gives the keyboard to what holds it
+ * then. One chosen that the conversation does not name, such as one another sub-agent started, has no view to draw, so
+ * it is left at once and the keyboard its press moved to that view comes back.
  */
 function namedSubAgentStep(model: Model, msg: SubAgentMsg | undefined): Step {
   const [moved, commands] = subAgentStep(model, msg);
   if (msg?.type !== "choose") return [moved, commands];
-  const [next, left] = unnamedSubAgentStep(moved);
+  const [next, left] = unnamedSubAgentStep(moved === model ? moved : keyboardGiven(moved));
   return [next, [...commands, ...left]];
 }
 
@@ -331,12 +368,12 @@ function leftForAnotherPane({ keyboard, ownPane: { own } }: Model, focused: stri
 
 /**
  * A tick's look: the pane's part takes what it read of the focus and the panes first, which may end the ask that waits
- * for the keyboard, then the scroll's part the area.
+ * for the keyboard, then the look's time may give up the keyboard on its way, then the scroll's part takes the area.
  */
 function lookStep(model: Model, { pane, scroll }: Extract<Msg, { type: "look" }>): Step {
   const [held, asked] = paneStep(model, { type: "look", look: pane });
   const kept = leftForAnotherPane(held, pane.focused) ? wantEnded(held) : held;
-  const [next, commands] = scrollStep(kept, { type: "look", look: scroll });
+  const [next, commands] = scrollStep(landingAt(kept, pane.now), { type: "look", look: scroll });
   return [next, [...asked, ...commands]];
 }
 

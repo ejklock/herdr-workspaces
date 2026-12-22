@@ -81,10 +81,18 @@ export type AppSeen = {
 };
 
 /**
+ * The keyboard on its way to the field: the field was given it and has not said so, which Herdr may tell a frame later.
+ */
+export type KeyboardLanding = {
+  /** When the chat stops waiting for the field, on the clock of a look's time; undefined until a look sets it. */
+  readonly expiresAt: number | undefined;
+};
+
+/**
  * The state the session last reported, the last reading of the app that the session was told about, the input card's part,
  * the request card's, the running pill's, the sub-agent's, the pictures', the scroll's and the pane's, the asks for the
- * keyboard, what the drawing shows of the app, whether the chat is laid out and has entered, and the agent programs and
- * local machines the app was asked for.
+ * keyboard, the keyboard on its way to the field, what the drawing shows of the app, whether the chat is laid out and has
+ * entered, and the agent programs and local machines the app was asked for.
  */
 export type Model = {
   readonly session: SessionState;
@@ -101,6 +109,8 @@ export type Model = {
   readonly ownPane: OwnPaneModel;
   /** The asks for the keyboard, and the one that waits for what is to take it to be drawn. */
   readonly keyboard: KeyboardAsks;
+  /** The keyboard on its way to the field, which holds the field's remake; undefined while none is. */
+  readonly keyboardLanding: KeyboardLanding | undefined;
   /** The terminal the pane's props name; undefined for a pane that names none. */
   readonly terminal: string | undefined;
   /** The last reading of what the drawing shows of the app, without the branch and the machines, which are held apart. */
@@ -265,6 +275,7 @@ export const initialModel: Model = {
   ownPane: initialOwnPane,
   // The opening's ask: the chat takes the keyboard once it first draws what holds it.
   keyboard: { asks: 1, due: 1, picked: false, endsAtAnotherPane: false },
+  keyboardLanding: undefined,
   terminal: undefined,
   app: { options: {}, theme: {}, zoom: 1, mono: "", row: undefined, agent: undefined, status: undefined },
   branch: null,

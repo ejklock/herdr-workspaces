@@ -217,10 +217,14 @@ export function conversationProgram(
         () => host.pending(model.session),
         (pending): Msg => ({ type: "scroll", msg: { type: "pending", pending } }),
       ),
-      // Read with whether an ask holds the field's remake, so that the field is looked at again once it was applied.
+      // Read with whether the keyboard holds the field's remake, so that the field is looked at again once no ask waits and
+      // none is on its way to the field.
       reading(
         "fieldSeen",
-        () => ({ seen: host.fieldSeen(), keyboardDue: model.keyboard.due !== undefined }),
+        () => ({
+          seen: host.fieldSeen(),
+          keyboardDue: model.keyboard.due !== undefined || model.keyboardLanding !== undefined,
+        }),
         (read): Msg => ({ type: "composer", msg: { type: "fieldSeen", ...read } }),
       ),
       ...subAgentSubs(model),

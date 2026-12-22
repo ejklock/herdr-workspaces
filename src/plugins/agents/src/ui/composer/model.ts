@@ -214,7 +214,10 @@ export type ComposerMsg =
   | { readonly type: "historyPlaced"; readonly seen: MenuSeen }
   /** The field gained or lost the keyboard. */
   | { readonly type: "fieldFocused"; readonly focused: boolean }
-  /** What the chat read of the field changed, or whether an ask for the keyboard keeps it from being made again. */
+  /**
+   * What the chat read of the field changed, or whether the keyboard, asked for or on its way to the field, keeps it
+   * from being made again.
+   */
   | { readonly type: "fieldSeen"; readonly seen: FieldSeen; readonly keyboardDue: boolean }
   /** The card's Send or Stop button. */
   | ({ readonly type: "press" } & Press)

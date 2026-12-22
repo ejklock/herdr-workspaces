@@ -467,14 +467,8 @@ for (const events of ["on time", "a draw late"] as const) {
 
       pressChat(chat);
       await quiet(chat);
-      // The pane draws no field, and the chat's own is what it keeps to take the keyboard with. With a late focus event that
-      // field is made again before it hears of the keyboard, which then stays on the one it replaced.
-      const own = fields.slice(chat.from).filter((field) => !field.placeholder.startsWith("Type your own"));
-      const taking = events === "on time" ? own.slice(-1) : own;
-      assert.ok(
-        taking.some((field) => keyboard.holder === holderOf(field)),
-        "the keyboard did not go to the chat's own field",
-      );
+      // The pane draws no field, and the chat's own is what it keeps to take the keyboard with.
+      assert.equal(keyboard.holder, holderOf(fieldOf(chat)), "the keyboard is not on the chat's live field");
     });
 
     it("makes the field again for the agent's status after a click whose holder is not drawn", async (context) => {

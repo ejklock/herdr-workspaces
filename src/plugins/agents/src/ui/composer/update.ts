@@ -95,12 +95,12 @@ function commandFor(msg: Action, parent: SessionState): ComposerCommand | undefi
 
 /**
  * What the field needs for what the chat reads of it. A field that is not the shown terminal's is filled with that
- * terminal's draft. An empty field made for another placeholder is made again only when it needs no fill and no ask for
- * the keyboard holds it back on a drawn conversation: a field made again while the keyboard is on its way would not get
- * it, and both are followed by a new reading. A field whose text is not its terminal's draft is left: it takes the draft
- * when the store reports a change.
+ * terminal's draft. An empty field made for another placeholder is made again only when it needs no fill and the keyboard
+ * does not hold it back on a drawn conversation: a field made again while the keyboard is asked for, or given to the field
+ * and not yet said by it to be there, would not get it, and both are followed by a new reading. A field whose text is not
+ * its terminal's draft is left: it takes the draft when the store reports a change.
  *
- * @param {Extract<FieldMsg, { type: "fieldSeen" }>} msg - What the chat read, and whether an ask holds the remake.
+ * @param {Extract<FieldMsg, { type: "fieldSeen" }>} msg - What the chat read, and whether the keyboard holds the remake.
  * @param {boolean} focused - Whether the field has the keyboard now, which a field made again takes back.
  * @returns {readonly FieldCommand[]} The commands, in the order to run.
  */

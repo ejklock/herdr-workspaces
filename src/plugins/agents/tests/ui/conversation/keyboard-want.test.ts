@@ -108,7 +108,7 @@ describe("the asks for the keyboard", () => {
   it("has none once the one waiting was applied", () => {
     const next = after(initialModel, applied(1));
     assert.deepEqual(next.keyboard, { asks: 1, due: undefined, picked: false, endsAtAnotherPane: false });
-    onlyChanged(initialModel, next);
+    onlyChanged(initialModel, next, ["keyboardLanding"]);
   });
 
   it("keeps the model when the one applied is older than the one waiting", () => {
@@ -142,7 +142,7 @@ describe("the asks of the pane's part", () => {
     const before = holding();
     const next = after(before, arrival({ p1: "me" }));
     assert.deepEqual(next.keyboard, { asks: 2, due: 2, picked: false, endsAtAnotherPane: true });
-    onlyChanged(before, next, ["ownPane"]);
+    onlyChanged(before, next, ["ownPane", "keyboardLanding"]);
   });
 
   it("has none at a pane the claims do not give the copy yet, and one once the claim is answered as held", () => {
