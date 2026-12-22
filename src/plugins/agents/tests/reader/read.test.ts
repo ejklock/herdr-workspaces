@@ -22,6 +22,7 @@ const snapshot = (terminal: string, used = 10): UsageSnapshot => ({
   context: { used, size: 200_000 },
   tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 },
   costUsd: null,
+  limitsNote: null,
   windows: [],
 });
 
@@ -272,8 +273,40 @@ describe("the watches the registry starts", () => {
       readTextFile: () => Promise.resolve(null),
       writeTextFile: () => Promise.resolve(null),
     };
-    return { asked, start: usageWatcherOf({ runners, clock, hc, host }) };
+    const exec = () => Promise.resolve({ code: 1, stdout: "", stderr: "not asked in this test" });
+    return { asked, start: usageWatcherOf({ runners, clock, hc, exec, host }) };
   };
+
+  it("asks the agent's own claude for the limits, on the terminal's machine, once a Claude Code terminal is bound", async () => {
+    const session = "0b1c2d3e-0000-4000-8000-000000000000";
+    const transcript = `/home/me/.claude/projects/-work/${session}.jsonl`;
+    const boundRunners: HelperRunners = {
+      runnerFor: () => ({ run: async (args) => ran(args[0] === "bind" ? `${session}\n${transcript}\n` : "") }),
+    };
+    const foreground = { pid: 42, name: "claude", argv: ["claude"], cwd: "/work" };
+    const hc = () => Promise.resolve({ code: 0, stdout: JSON.stringify({ foreground, turn: 1 }), stderr: "" });
+    const calls: { command: string; args: string[]; on: string | null | undefined }[] = [];
+    const exec = (command: string, args: string[] = [], options?: { on?: string | null }) => {
+      calls.push({ command, args, on: options?.on });
+      return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+    };
+    const clock = { now: () => 0, sleep: () => new Promise<void>(() => undefined) };
+    const host = {
+      appHome: () => "/app",
+      readTextFile: () => Promise.resolve(null),
+      writeTextFile: () => Promise.resolve(null),
+    };
+    const start = usageWatcherOf({ runners: boundRunners, clock, hc, exec, host });
+    const watch = start(target("box/t1", "box"), () => undefined);
+    for (let turn = 0; turn < 50 && calls.length === 0; turn += 1)
+      await new Promise((resolve) => setImmediate(resolve));
+    watch?.close();
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]?.command, "sh");
+    assert.equal(calls[0]?.on, "box");
+    assert.deepEqual(calls[0]?.args.slice(2), ["claude-limits", "/work", "/home/me/.claude", "claude"]);
+    assert.equal(calls[0]?.args[1]?.includes("--strict-mcp-config"), true);
+  });
 
   it("has a usage part for Claude Code and none for Pi", () => {
     assert.notEqual(harnessFor(CLAUDE)?.usage, undefined);

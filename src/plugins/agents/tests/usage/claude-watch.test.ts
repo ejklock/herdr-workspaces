@@ -10,7 +10,9 @@ import type {
   TranscriptFollower,
 } from "../../src/follow/follow.ts";
 import { ClaudeWatch, type ClaudeWatchDeps } from "../../src/usage/claude-watch.ts";
+import { SharedLimits } from "../../src/usage/shared-limits.ts";
 import type { ClaudeUsageRead } from "../../src/usage/claude-usage.ts";
+import type { LimitsReading, LimitsTarget } from "@herdr-ade/agent-claude-code";
 
 // One watch of a Claude Code terminal, driven through fakes of everything outside the process: Herdr's `hc`, the binder,
 // the transcript follower, the token totals and the clock. Time moves only when a test advances the clock.
@@ -29,12 +31,19 @@ const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolv
 /** A clock that moves only when advanced; a sleep ends when the time reaches it. */
 class ManualClock {
   time = START;
+  /** How much earlier than asked a sleep ends, as a timer may. */
+  early = 0;
   readonly slept: number[] = [];
   private timers: { at: number; wake: () => void }[] = [];
   now = (): number => this.time;
   sleep = (milliseconds: number): Promise<void> => {
     this.slept.push(milliseconds);
-    return new Promise<void>((resolve) => this.timers.push({ at: this.time + milliseconds, wake: resolve }));
+    return new Promise<void>((resolve) =>
+      this.timers.push({
+        at: this.time + (milliseconds > this.early ? milliseconds - this.early : milliseconds),
+        wake: resolve,
+      }),
+    );
   };
   async advance(milliseconds: number): Promise<void> {
     const end = this.time + milliseconds;
@@ -193,6 +202,16 @@ class Rig {
   readsOf = new Map<string, (ClaudeUsageRead | Promise<ClaudeUsageRead>)[]>();
   /** What the next token reads give, each used once; the last one is used again. */
   readAnswers: (ClaudeUsageRead | Promise<ClaudeUsageRead>)[] = [counted(1)];
+  /** Each ask for the account's limits, with what it was asked for. */
+  readonly limitsAsked: LimitsTarget[] = [];
+  /** What the next asks for the limits give, each used once; the last one is used again. */
+  limitAnswers: (LimitsReading | Promise<LimitsReading>)[] = [{ kind: "windows", windows: [] }];
+  /** The limits read the watches of this rig share, over the answers above. */
+  readonly shared = new SharedLimits((target) => {
+    this.limitsAsked.push(target);
+    const answer = this.limitAnswers.length > 1 ? this.limitAnswers.shift() : this.limitAnswers[0];
+    return Promise.resolve(answer ?? { kind: "windows", windows: [] });
+  }, this.clock.now);
   watch: ClaudeWatch | undefined;
 
   deps(): ClaudeWatchDeps {
@@ -210,6 +229,7 @@ class Rig {
         const answer = listed.length > 1 ? listed.shift() : listed[0];
         return answer === undefined ? Promise.resolve(counted(0)) : Promise.resolve(answer);
       },
+      limits: (target) => this.shared.read(target),
       clock: this.clock,
     };
   }
@@ -949,6 +969,241 @@ describe("a watch counts the tokens when the transcript grows", () => {
   });
 });
 
+const FIVE_HOUR = { id: "five_hour", label: "5h", usedPercent: 40, resetsAt: "2026-12-21T15:00:00.000Z", minutes: 300 };
+const SEVEN_DAY = { id: "seven_day", label: "7d", usedPercent: 70, resetsAt: null, minutes: 10080 };
+const windowsOf = (...windows: (typeof FIVE_HOUR | typeof SEVEN_DAY)[]): LimitsReading => ({
+  kind: "windows",
+  windows,
+});
+const UNDER_OTHER_ROOT = `/home/me/.claude-work/projects/-work/${OTHER_SESSION}.jsonl`;
+
+describe("a watch reads the account's rate limits", () => {
+  it("asks the agent's own program once bound, on its machine, in its folder, for the bound transcript, and publishes the windows", async () => {
+    const rig = new Rig();
+    rig.limitAnswers = [windowsOf(FIVE_HOUR, SEVEN_DAY)];
+    await rig.start({ terminal: "box/t3", machine: "box" });
+    assert.deepEqual(rig.limitsAsked, [
+      { on: "box", folder: "/work", foreground: CLAUDE_FOREGROUND, transcript: TRANSCRIPT },
+    ]);
+    assert.deepEqual(rig.last?.windows, [FIVE_HOUR, SEVEN_DAY]);
+    rig.watch?.close();
+  });
+
+  it("asks in the root folder when Herdr gives no working folder for the program", async () => {
+    const rig = new Rig();
+    rig.hc = () =>
+      Promise.resolve({
+        code: 0,
+        stdout: JSON.stringify({ foreground: { ...CLAUDE_FOREGROUND, cwd: null }, turn: 1 }),
+        stderr: "",
+      });
+    await rig.start();
+    assert.equal(rig.limitsAsked[0]?.folder, "/");
+    rig.watch?.close();
+  });
+
+  it("asks again 3 minutes after an answer, and not before, at 0, 180 and 360 s", async () => {
+    const rig = await new Rig().start();
+    await rig.clock.advance(180_000 - 1);
+    assert.equal(rig.limitsAsked.length, 1);
+    await rig.clock.advance(1);
+    assert.equal(rig.limitsAsked.length, 2);
+    await rig.clock.advance(180_000 - 1);
+    assert.equal(rig.limitsAsked.length, 2);
+    await rig.clock.advance(1);
+    assert.equal(rig.limitsAsked.length, 3);
+    rig.watch?.close();
+  });
+
+  it("asks on time when its clock wakes it a little early, at 0, about 180 and about 360 s", async () => {
+    const rig = new Rig();
+    rig.clock.early = 1;
+    await rig.start();
+    await rig.clock.advance(180_000 - 2);
+    assert.equal(rig.limitsAsked.length, 1);
+    await rig.clock.advance(1);
+    assert.equal(rig.limitsAsked.length, 2);
+    await rig.clock.advance(180_000 - 2);
+    assert.equal(rig.limitsAsked.length, 2);
+    await rig.clock.advance(1);
+    assert.equal(rig.limitsAsked.length, 3);
+    rig.watch?.close();
+  });
+
+  it("asks a terminal switched to 179 s after an answer at 180 s, not a full period after the switch", async () => {
+    const rig = new Rig();
+    rig.limitAnswers = [windowsOf(FIVE_HOUR)];
+    const watchOf = (terminal: string) => new ClaudeWatch(rig.deps(), { terminal, machine: null }, () => undefined);
+    const first = watchOf("t1");
+    await settle();
+    await rig.clock.advance(179_000);
+    first.close();
+    const second = watchOf("t2");
+    await settle();
+    assert.equal(rig.limitsAsked.length, 1);
+    await rig.clock.advance(1000 - 1);
+    assert.equal(rig.limitsAsked.length, 1);
+    await rig.clock.advance(1);
+    assert.equal(rig.limitsAsked.length, 2);
+    second.close();
+  });
+
+  it("gives a terminal reopened after a failure the windows last read with the reason, and asks 5 minutes after the failure", async () => {
+    const rig = new Rig();
+    rig.limitAnswers = [windowsOf(FIVE_HOUR), { kind: "failed", message: "timed out" }, windowsOf(SEVEN_DAY)];
+    const published: UsageSnapshot[] = [];
+    const watchOf = (terminal: string) =>
+      new ClaudeWatch(rig.deps(), { terminal, machine: null }, (snapshot) => published.push(snapshot));
+    const first = watchOf("t1");
+    await settle();
+    await rig.clock.advance(180_000);
+    assert.equal(rig.limitsAsked.length, 2);
+    await rig.clock.advance(299_000);
+    first.close();
+    const second = watchOf("t2");
+    await settle();
+    const shown = published.filter((snapshot) => snapshot.terminal === "t2").at(-1);
+    assert.deepEqual(shown?.windows, [FIVE_HOUR]);
+    assert.equal(shown?.limitsNote, "timed out");
+    assert.equal(rig.limitsAsked.length, 2);
+    await rig.clock.advance(1000 - 1);
+    assert.equal(rig.limitsAsked.length, 2);
+    await rig.clock.advance(1);
+    assert.equal(rig.limitsAsked.length, 3);
+    second.close();
+  });
+
+  it("keeps the last windows when a read fails, and asks again 5 minutes later", async () => {
+    const rig = new Rig();
+    rig.limitAnswers = [windowsOf(FIVE_HOUR), { kind: "failed", message: "timed out" }, windowsOf(SEVEN_DAY)];
+    await rig.start();
+    await rig.clock.advance(180_000);
+    assert.equal(rig.limitsAsked.length, 2);
+    assert.deepEqual(rig.last?.windows, [FIVE_HOUR]);
+    assert.equal(rig.last?.limitsNote, "timed out");
+    await rig.clock.advance(300_000 - 1);
+    assert.equal(rig.limitsAsked.length, 2);
+    await rig.clock.advance(1);
+    assert.equal(rig.limitsAsked.length, 3);
+    assert.deepEqual(rig.last?.windows, [SEVEN_DAY]);
+    assert.equal(rig.last?.limitsNote, null);
+    rig.watch?.close();
+  });
+
+  it("shows no windows for an account with no plan limits or a program too old to tell, dropping those it showed and saying why", async () => {
+    const notes = {
+      "no-plan-limits": "The account has no plan limits",
+      "program-too-old": "This claude is too old to tell its limits",
+      "program-missing": "No claude was found to ask for the limits",
+    } as const;
+    for (const reason of ["no-plan-limits", "program-too-old", "program-missing"] as const) {
+      const rig = new Rig();
+      rig.limitAnswers = [windowsOf(FIVE_HOUR), { kind: "unavailable", reason }];
+      await rig.start();
+      assert.deepEqual(rig.last?.windows, [FIVE_HOUR]);
+      assert.equal(rig.last?.limitsNote, null);
+      await rig.clock.advance(180_000);
+      assert.deepEqual(rig.last?.windows, [], reason);
+      assert.equal(rig.last?.limitsNote, notes[reason]);
+      rig.watch?.close();
+    }
+  });
+
+  it("shares one read of the limits between the watches of terminals on one machine under one config root", async () => {
+    const rig = new Rig();
+    rig.limitAnswers = [windowsOf(FIVE_HOUR)];
+    const asked = rig.limitsAsked;
+    const published: UsageSnapshot[] = [];
+    const watchOf = (terminal: string) =>
+      new ClaudeWatch(rig.deps(), { terminal, machine: null }, (snapshot) => published.push(snapshot));
+    const first = watchOf("t1");
+    await settle();
+    assert.equal(asked.length, 1);
+    await rig.clock.advance(60_000);
+    first.close();
+    const second = watchOf("t2");
+    await settle();
+    assert.equal(asked.length, 1);
+    assert.deepEqual(published.filter((snapshot) => snapshot.terminal === "t2").at(-1)?.windows, [FIVE_HOUR]);
+    await rig.clock.advance(180_000);
+    assert.equal(asked.length, 2);
+    second.close();
+  });
+
+  it("keeps the windows of a new session under the same config root, without asking again at once", async () => {
+    const rig = new Rig();
+    rig.bindings = [bound, boundToOther];
+    rig.limitAnswers = [windowsOf(FIVE_HOUR)];
+    rig.nextFollowers = [rig.follower, new FakeFollower([lines(line(reply("claude-sonnet-5-5", 300)))])];
+    await rig.start();
+    await rig.clock.advance(30_000);
+    assert.equal(rig.follows.at(-1)?.transcript, OTHER_TRANSCRIPT);
+    assert.equal(rig.limitsAsked.length, 1);
+    assert.deepEqual(rig.last?.windows, [FIVE_HOUR]);
+    rig.watch?.close();
+  });
+
+  it("drops the windows and asks at once for a new session under another config root, which may be another account", async () => {
+    const rig = new Rig();
+    rig.bindings = [bound, { ...boundToOther, transcript: UNDER_OTHER_ROOT }];
+    rig.limitAnswers = [windowsOf(FIVE_HOUR), windowsOf(SEVEN_DAY)];
+    rig.nextFollowers = [rig.follower, new FakeFollower([lines(line(reply("claude-sonnet-5-5", 300)))])];
+    await rig.start();
+    await rig.clock.advance(30_000);
+    assert.equal(rig.limitsAsked.length, 2);
+    assert.equal(rig.limitsAsked[1]?.transcript, UNDER_OTHER_ROOT);
+    assert.deepEqual(rig.last?.windows, [SEVEN_DAY]);
+    rig.watch?.close();
+  });
+
+  it("drops an answer for the old config root that arrives after the swap", async () => {
+    const rig = new Rig();
+    rig.bindings = [bound, { ...boundToOther, transcript: UNDER_OTHER_ROOT }];
+    const late = new Deferred<LimitsReading>();
+    rig.limitAnswers = [late.promise, windowsOf(SEVEN_DAY)];
+    rig.nextFollowers = [rig.follower, new FakeFollower([lines(line(reply("claude-sonnet-5-5", 300)))])];
+    await rig.start();
+    await rig.clock.advance(30_000);
+    late.resolve(windowsOf(FIVE_HOUR));
+    await settle();
+    assert.deepEqual(rig.last?.windows, [SEVEN_DAY]);
+    rig.watch?.close();
+  });
+
+  it("asks nothing before the terminal is bound", async () => {
+    const rig = new Rig();
+    rig.bindings = [{ kind: "cant-tell", reason: "no session yet" }];
+    await rig.start();
+    await rig.clock.advance(600_000);
+    assert.equal(rig.limitsAsked.length, 0);
+    rig.watch?.close();
+  });
+
+  it("publishes nothing and asks no more once closed while asking", async () => {
+    const rig = new Rig();
+    const pending = new Deferred<LimitsReading>();
+    rig.limitAnswers = [pending.promise];
+    await rig.start();
+    const published = rig.published.length;
+    rig.watch?.close();
+    pending.resolve(windowsOf(FIVE_HOUR));
+    await rig.clock.advance(600_000);
+    assert.equal(rig.published.length, published);
+    assert.equal(rig.limitsAsked.length, 1);
+  });
+
+  it("publishes the windows when they are all that is known of the session", async () => {
+    const rig = new Rig();
+    rig.follower = new FakeFollower([lines(filler(KIB))]);
+    rig.readAnswers = [{ kind: "failed", message: "the helper stopped" }];
+    rig.limitAnswers = [windowsOf(FIVE_HOUR)];
+    await rig.start();
+    assert.deepEqual(rig.last?.windows, [FIVE_HOUR]);
+    assert.equal(rig.last?.model, null);
+    rig.watch?.close();
+  });
+});
+
 describe("the snapshot a watch publishes", () => {
   it("is the port's, for Claude Code and Herdr's terminal id, with the clock's time and no cost or limits", async () => {
     const rig = new Rig();
@@ -962,6 +1217,7 @@ describe("the snapshot a watch publishes", () => {
       context: { used: 1150, size: 200_000 },
       tokens: tallyOf(1),
       costUsd: null,
+      limitsNote: null,
       windows: [],
     });
     rig.watch?.close();

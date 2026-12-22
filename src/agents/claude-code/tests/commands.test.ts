@@ -314,6 +314,7 @@ describe("starting the agent's own program", () => {
     assert.equal(started.config, root);
     for (const wanted of ["-p", "--no-session-persistence"])
       assert.ok(started.args.includes(wanted), `${wanted} is passed`);
+    assert.equal(started.args.includes("--strict-mcp-config"), false, "the user's MCP servers are left as they are");
     assert.equal(started.args[started.args.indexOf("--settings") + 1], '{"disableAllHooks":true}');
     assert.equal(started.args[started.args.indexOf("--input-format") + 1], "stream-json");
     assert.equal(started.args[started.args.indexOf("--output-format") + 1], "stream-json");

@@ -12,6 +12,7 @@ const full = () => ({
   context: { used: 50_000, size: 200_000 },
   tokens: { input: 1200, output: 340, cacheRead: 98_000, cacheWrite: 4100 },
   costUsd: 1.25,
+  limitsNote: "Claude Code exited with 1 and no answer to the usage request",
   windows: [
     { id: "five_hour", label: "5h", usedPercent: 42.5, resetsAt: "2026-12-16T15:00:00.000Z", minutes: 300 },
     { id: "seven_day", label: "7d", usedPercent: 10, resetsAt: null, minutes: null },
@@ -36,7 +37,7 @@ describe("parsing a usage snapshot", () => {
   });
 
   it("returns a snapshot whose optional parts are null as null", () => {
-    const bare = { ...full(), model: null, context: null, tokens: null, costUsd: null, windows: [] };
+    const bare = { ...full(), model: null, context: null, tokens: null, costUsd: null, limitsNote: null, windows: [] };
     assert.deepEqual(parseSnapshot(text(bare)), bare);
   });
 
@@ -106,6 +107,12 @@ describe("parsing a usage snapshot", () => {
   it("drops a window with no id", () => {
     const [five, seven] = full().windows;
     assert.deepEqual(parseSnapshot(text({ ...full(), windows: [{ ...five!, id: "" }, seven] }))?.windows, [seven]);
+  });
+
+  it("reads a missing limits note as none, and refuses one that is not text", () => {
+    const { limitsNote: _note, ...rest } = full();
+    assert.equal(parseSnapshot(text(rest))?.limitsNote, null);
+    assert.equal(parseSnapshot(text({ ...full(), limitsNote: 3 })), undefined);
   });
 
   it("reads a missing window list as no windows", () => {

@@ -1,21 +1,31 @@
 // The watch of one Claude Code terminal: it finds the terminal's session, follows the session's transcript for the model
-// and the context its latest reply shows, counts the session's tokens when the transcript grows, and hands the usage
-// snapshot of what it knows to its publisher. It asks for the terminal's session again every 30 s, so a `/clear`, a
-// `/resume`, a fork or a restart of `claude` moves it to the new session's transcript. It is plain code over what it is
-// given (Herdr's `hc`, the binder, the follower, the token totals and the clock), so every wait is the clock's.
+// and the context its latest reply shows, counts the session's tokens when the transcript grows, asks the agent's own
+// program for the account's rate limits every few minutes, and hands the usage snapshot of what it knows to its
+// publisher. It asks for the terminal's session again every 30 s, so a `/clear`, a `/resume`, a fork or a restart of
+// `claude` moves it to the new session's transcript. It is plain code over what it is given (Herdr's `hc`, the binder,
+// the follower, the token totals, the limits and the clock), so every wait is the clock's.
 import {
+  projectsRootOf,
   SNAPSHOT_VERSION,
   type ContextUse,
   type FollowLine,
   type HelperTarget,
+  type LimitWindow,
   type TokenTally,
   type UsageSnapshot,
 } from "@herdr-ade/agent-port";
-import { contextWindowOf, latestContextOf, type LatestContext } from "@herdr-ade/agent-claude-code";
+import {
+  contextWindowOf,
+  latestContextOf,
+  type Foreground,
+  type LatestContext,
+  type LimitsTarget,
+} from "@herdr-ade/agent-claude-code";
 import { describeTerminal, type BindableTerminal, type Binding, type HcRun } from "#bind/bind.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "#follow/follow.ts";
 import type { UsageWatch } from "#reader/read.ts";
 import type { ClaudeUsageRead } from "./claude-usage.ts";
+import type { AccountLimits } from "./shared-limits.ts";
 
 /** What a watch reaches outside the process through. */
 export type ClaudeWatchDeps = {
@@ -27,6 +37,8 @@ export type ClaudeWatchDeps = {
   follow(target: HelperTarget, transcript: string, options: { window: number }): TranscriptFollower;
   /** Counts the session's tokens over its transcript; never rejects. */
   totals(target: HelperTarget, transcript: string): Promise<ClaudeUsageRead>;
+  /** The signed-in account's rate limits as shared by the account's watches, and when to read them again; never rejects. */
+  limits(target: LimitsTarget): Promise<AccountLimits>;
   clock: Clock;
 };
 
@@ -47,6 +59,9 @@ const READ_GAP_MS = 2000;
 
 /** How long the tokens go without a read when the transcript does not grow. */
 const RECHECK_MS = 30_000;
+
+/** The folder the limits are asked from when Herdr gives no working folder for the program. */
+const ROOT_FOLDER = "/";
 
 /** The least time one call of the follower takes when it answers idle, so a follower that answers at once cannot make a busy loop. */
 const IDLE_FLOOR_MS = 100;
@@ -74,6 +89,9 @@ const NOTHING_KNOWN: Known = { model: null, context: null, tokens: null };
 /** The session a watch follows now; a loop of an earlier session ends when it sees another object here. */
 type Session = { id: string; transcript: string };
 
+/** A bound session and the foreground process Herdr named for its terminal. */
+type Found = { binding: Extract<Binding, { kind: "bound" }>; foreground: Foreground };
+
 /** Watches one Claude Code terminal and publishes the snapshot of its usage each time what it knows changes. */
 export class ClaudeWatch implements UsageWatch {
   private readonly deps: ClaudeWatchDeps;
@@ -96,6 +114,15 @@ export class ClaudeWatch implements UsageWatch {
   private looked = 0;
   /** The follower's failed calls in a row. */
   private failures = 0;
+  /** The account's windows last read; they belong to the config root they were read for. */
+  private windows: readonly LimitWindow[] = [];
+  /** Why the windows are not the account's now, as the snapshot's `limitsNote`. */
+  private limitsNote: string | null = null;
+  /** What the limits are asked of, and the projects root that tells the account; undefined until the terminal is bound. */
+  private limitsTarget: LimitsTarget | undefined;
+  private limitsRoot: string | undefined;
+  /** Ends the limits loop's wait; replaced with each wait. */
+  private wakeLimits: (() => void) | undefined;
 
   /**
    * Starts watching at once; `close` ends it.
@@ -121,6 +148,7 @@ export class ClaudeWatch implements UsageWatch {
     this.closed = true;
     this.follower?.close();
     this.wakeReader?.();
+    this.wakeLimits?.();
   }
 
   /**
@@ -131,19 +159,69 @@ export class ClaudeWatch implements UsageWatch {
   private async run(): Promise<void> {
     const target: HelperTarget = { ...this.terminal, local: this.terminal.machine === null };
     while (!this.closed) {
-      const binding = await this.findBinding(target);
+      const found = await this.findBinding(target);
       if (this.closed) return;
-      if (binding !== undefined) this.follow(target, binding);
+      if (found !== undefined) {
+        this.askLimitsOf(found);
+        this.follow(target, found.binding);
+      }
       await this.deps.clock.sleep(ASK_AGAIN_MS);
     }
   }
 
-  /** The binding of the session the terminal is in; undefined when it cannot be described or told, or the watch closed meanwhile. */
-  private async findBinding(target: HelperTarget): Promise<Extract<Binding, { kind: "bound" }> | undefined> {
+  /** The binding of the session the terminal is in and its foreground; undefined when it cannot be described or told, or the watch closed meanwhile. */
+  private async findBinding(target: HelperTarget): Promise<Found | undefined> {
     const described = await describeTerminal(this.deps.hc, target.terminal, 0);
     if (this.closed || described.kind !== "described") return undefined;
-    const binding = await this.deps.bind({ ...target, foreground: described.foreground, turn: described.turn });
-    return !this.closed && binding.kind === "bound" ? binding : undefined;
+    const { foreground } = described;
+    const binding = await this.deps.bind({ ...target, foreground, turn: described.turn });
+    return !this.closed && binding.kind === "bound" ? { binding, foreground } : undefined;
+  }
+
+  /**
+   * Points the limits at the bound session's program and config root, starting their loop at the first binding. A
+   * session under another config root may run under another account: the windows read for the old one are dropped and
+   * the new one's are asked for at once.
+   */
+  private askLimitsOf({ binding, foreground }: Found): void {
+    const first = this.limitsTarget === undefined;
+    this.limitsTarget = {
+      on: this.terminal.machine,
+      folder: foreground?.cwd ?? ROOT_FOLDER,
+      foreground,
+      transcript: binding.transcript,
+    };
+    const root = projectsRootOf(binding.transcript);
+    if (first) {
+      this.limitsRoot = root;
+      this.keep(this.readLimits());
+      return;
+    }
+    if (root === this.limitsRoot) return;
+    this.limitsRoot = root;
+    this.windows = [];
+    this.limitsNote = null;
+    this.emit();
+    this.wakeLimits?.();
+  }
+
+  /**
+   * Reads the account's limits now, then again at the time the shared read gives (3 minutes after an answer and 5 after
+   * a failure, whichever watch of the account asked), never a fixed time after this watch's own read. The limits read
+   * for a config root the watch has left are dropped, and the new root is read at once.
+   */
+  private async readLimits(): Promise<void> {
+    while (!this.closed && this.limitsTarget !== undefined) {
+      const root = this.limitsRoot;
+      const limits = await this.deps.limits(this.limitsTarget);
+      if (this.closed) return;
+      if (root !== this.limitsRoot) continue;
+      this.windows = limits.windows;
+      this.limitsNote = limits.note;
+      this.emit();
+      const wait = Math.max(0, limits.nextAt - this.deps.clock.now());
+      await Promise.race([this.deps.clock.sleep(wait), new Promise<void>((resolve) => (this.wakeLimits = resolve))]);
+    }
   }
 
   /** Follows the bound session: a new one starts afresh, the one followed already is given another follower only when its follower refused. */
@@ -320,9 +398,11 @@ export class ClaudeWatch implements UsageWatch {
   private emit(): void {
     if (this.closed) return;
     const { model, context, tokens } = this.known;
-    const key = JSON.stringify({ model, context, tokens });
+    const windows = [...this.windows];
+    const limitsNote = this.limitsNote;
+    const key = JSON.stringify({ model, context, tokens, windows, limitsNote });
     if (key === this.lastPublished) return;
-    if (this.lastPublished === undefined && model === null && tokens === null) return;
+    if (this.lastPublished === undefined && model === null && tokens === null && windows.length === 0) return;
     this.lastPublished = key;
     this.publish({
       version: SNAPSHOT_VERSION,
@@ -333,7 +413,8 @@ export class ClaudeWatch implements UsageWatch {
       context,
       tokens,
       costUsd: null,
-      windows: [],
+      limitsNote,
+      windows,
     });
   }
 }

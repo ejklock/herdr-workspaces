@@ -10,6 +10,7 @@ import {
   claudeCodeRequestKeys,
   listSubAgentIds,
   readClaudeCodeCommands,
+  readClaudeCodeLimits,
   readClaudeCodePrompt,
   readClaudeCodeRequest,
   subAgentTranscript,
@@ -30,6 +31,7 @@ import { createTranscriptFollower, type Clock } from "#follow/follow.ts";
 import type { StartWatch, UsageTarget, UsageWatch } from "#reader/read.ts";
 import { ClaudeUsage, type UsageHost } from "#usage/claude-usage.ts";
 import { ClaudeWatch } from "#usage/claude-watch.ts";
+import { SharedLimits } from "#usage/shared-limits.ts";
 
 /** What a harness's session adapter is built from: the mod's helper runners, the clock, Herdr's `exec` and the binder. */
 export type SessionWiring = { runners: HelperRunners; clock: Clock; exec: Exec; binder: TerminalBinder };
@@ -54,15 +56,15 @@ export type HarnessAdapter = {
   usage: UsageSupport | undefined;
 };
 
-/** What a harness's usage watch is built from: the helper runners, the clock, Herdr's `hc` and the app home. */
-export type UsageWiring = { runners: HelperRunners; clock: Clock; hc: HcRun; host: UsageHost };
+/** What a harness's usage watch is built from: the helper runners, the clock, Herdr's `hc` and `exec`, and the app home. */
+export type UsageWiring = { runners: HelperRunners; clock: Clock; hc: HcRun; exec: Exec; host: UsageHost };
 
 /** The watch of one terminal of a harness: it publishes the terminal's usage snapshot each time it changes. */
 export type TerminalWatcher = (target: UsageTarget, publish: (snapshot: UsageSnapshot) => void) => UsageWatch;
 
 /** What the plugin has of a harness's usage. */
 export type UsageSupport = {
-  /** The watcher for a wiring; what the watches of its terminals share (the binder, the token totals) is made once. */
+  /** The watcher for a wiring; what the watches of its terminals share (the binder, the token totals, the limits read) is made once. */
   watcher(wiring: UsageWiring): TerminalWatcher;
 };
 
@@ -72,9 +74,10 @@ const PI_KEY = "pi";
 const newClaudeCodeConversation = (): ConversationSource => new ClaudeCodeConversation();
 
 const CLAUDE_USAGE: UsageSupport = {
-  watcher: ({ runners, clock, hc, host }) => {
+  watcher: ({ runners, clock, hc, exec, host }) => {
     const binder = new TerminalBinder(runners, clock.now);
     const usage = new ClaudeUsage(runners, host);
+    const limits = new SharedLimits((target) => readClaudeCodeLimits(exec, target), clock.now);
     return (target, publish) =>
       new ClaudeWatch(
         {
@@ -83,6 +86,7 @@ const CLAUDE_USAGE: UsageSupport = {
           follow: (followed, transcript, options) =>
             createTranscriptFollower(runners, followed, transcript, { ...options, clock }),
           totals: (counted, transcript) => usage.read(counted, transcript),
+          limits: (target) => limits.read(target),
           clock,
         },
         target,
@@ -182,7 +186,7 @@ export function adapterChooser(
 }
 
 /**
- * @param {UsageWiring} wiring - The helper runners, the clock, Herdr's `hc` and the app home the watches are built from.
+ * @param {UsageWiring} wiring - The helper runners, the clock, Herdr's `hc` and `exec`, and the app home the watches are built from.
  * @returns {StartWatch} Starts the watch of a wanted terminal for the harness its program key names; starts nothing,
  *   and gives undefined, for a program with no harness or a harness with no usage part. The watches share one binder
  *   and one token count for each harness.

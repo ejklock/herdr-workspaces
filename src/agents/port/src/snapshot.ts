@@ -40,6 +40,9 @@ export type UsageSnapshot = {
   context: ContextUse | null;
   tokens: TokenTally | null;
   costUsd: number | null;
+  /** Why the windows are not the account's now: the last read failed (the windows are the last read) or the account
+   * has none to show; null when the windows are the last read's. */
+  limitsNote: string | null;
   windows: LimitWindow[];
 };
 
@@ -92,7 +95,7 @@ function readWindows(value: unknown): Read<LimitWindow[]> {
   return value.map(readWindow).filter((window) => window !== undefined);
 }
 
-type Measures = Pick<UsageSnapshot, "model" | "context" | "tokens" | "costUsd" | "windows">;
+type Measures = Pick<UsageSnapshot, "model" | "context" | "tokens" | "costUsd" | "limitsNote" | "windows">;
 
 /** The parts an agent may leave out; undefined when one it reported breaks the schema. */
 function readMeasures(fields: Fields): Measures | undefined {
@@ -100,10 +103,18 @@ function readMeasures(fields: Fields): Measures | undefined {
   const context = nullable(fields.context, readContext);
   const tokens = nullable(fields.tokens, readTokens);
   const costUsd = nullable(fields.costUsd, (cost) => (isCount(cost) ? cost : INVALID));
+  const limitsNote = nullable(fields.limitsNote, (note) => (typeof note === "string" ? note : INVALID));
   const windows = readWindows(fields.windows);
-  if (model === INVALID || context === INVALID || tokens === INVALID || costUsd === INVALID || windows === INVALID)
+  if (
+    model === INVALID ||
+    context === INVALID ||
+    tokens === INVALID ||
+    costUsd === INVALID ||
+    limitsNote === INVALID ||
+    windows === INVALID
+  )
     return undefined;
-  return { model, context, tokens, costUsd, windows };
+  return { model, context, tokens, costUsd, limitsNote, windows };
 }
 
 function readFields(fields: Fields): UsageSnapshot | undefined {
