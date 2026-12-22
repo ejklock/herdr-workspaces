@@ -12,7 +12,8 @@ import type { Context, Element } from "gpui-kit";
 import { Button, TextView, h_flex, v_flex } from "gpui-base";
 import { queuedActions, type QueuedRow } from "#ui/composer/store.ts";
 import { ENTER, ENTER_RISE, FOLD, STATUS_PULSE, TOOL_RAN_THEME_KEY, type Palette } from "@herdr-ade/look";
-import { SMALL_TEXT, SPACE, icon, images, type ImageEnv } from "#ui/images/view/draw-images.ts";
+import { images, type ImageEnv } from "#ui/images/view/draw-images.ts";
+import { SMALL_TEXT, SPACE, icon } from "#ui/conversation/view/primitives.ts";
 import type { PendingMessage } from "./pending.ts";
 import {
   type Disclosure,

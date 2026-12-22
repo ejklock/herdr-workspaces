@@ -1,8 +1,7 @@
 // Draws the images of a message and of a tool's result with gpui-kit: a placeholder while one loads, a thumbnail that a
-// press opens larger in place, and a chip with the reason when it is not shown. It also holds the icon, the spacing scale
-// and the smallest type size, which the rows of `#chat-view/draw.ts` take from here. It holds no state of its own: the
-// view passes in each image's state, what is open and the column's measured width.
-import { div, image, svg } from "gpui-kit";
+// press opens larger in place, and a chip with the reason when it is not shown. It holds no state of its own: the view
+// passes in each image's state, what is open and the column's measured width.
+import { div, image } from "gpui-kit";
 import type { Context, Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { ENTER, type Palette } from "@herdr-ade/look";
@@ -10,13 +9,8 @@ import type { ImageReference } from "@herdr-ade/agent-port";
 import { imageKey, type ImageState } from "#chat-view/images.ts";
 import { imageLabel } from "#chat-view/rows.ts";
 import { openBox, openRoom, thumbnailBox, type ImageSize } from "#ui/images/image-size.ts";
+import { SMALL_TEXT, SPACE, icon } from "#ui/conversation/view/primitives.ts";
 
-/** The spacing scale every gap and padding takes from. */
-export const SPACE = { hair: 2, tight: 4, small: 8, medium: 12, large: 16, section: 24 } as const;
-
-/** The smallest metadata's type size. */
-export const SMALL_TEXT = 11;
-const ICON = 14;
 const PICTURE_RADIUS = 10;
 const PLACEHOLDER_ICON = 24;
 
@@ -36,9 +30,6 @@ export type ImageEnv = {
 
 /** What drawing the images reads: the colors, the column's measured width and the view's answers about each image. */
 export type ImageDrawEnv = { palette: Palette; column: number; images: ImageEnv };
-
-export const icon = (env: Pick<ImageDrawEnv, "palette">, name: string, color = "muted", size = ICON): Element =>
-  svg(`mods/chat-view/${name}.svg`).size(size).flex_shrink_0().text_color(env.palette.get(color));
 
 /** A small pill with the image icon, as a picture that is not shown appears: it says why, and a press tries again. */
 function chip(env: ImageDrawEnv, label: string, id: string, press: () => void): Element {

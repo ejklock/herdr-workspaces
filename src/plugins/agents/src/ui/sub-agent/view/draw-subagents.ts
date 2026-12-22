@@ -19,9 +19,9 @@ import type { SubAgent, SubAgentState } from "@herdr-ade/agent-port";
 import type { SubAgentRow } from "#chat-view/rows.ts";
 import { callLabel, firstLine, statsOf } from "#chat-view/subagent-lines.ts";
 import type { SubAgentLive } from "#chat-view/subagents.ts";
+import { SMALL_TEXT } from "#ui/conversation/view/primitives.ts";
 
 const LABEL_TEXT = 12;
-const SMALL_TEXT = 11;
 const NAME_TEXT = 13;
 const DOT = 7;
 const ICON = 13;

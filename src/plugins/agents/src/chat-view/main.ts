@@ -81,7 +81,8 @@ import {
   type SendMode,
 } from "#ui/composer/store.ts";
 import { drawPending, drawQueued, drawTurn, type DrawEnv } from "./draw.ts";
-import { SPACE, type ImageEnv } from "#ui/images/view/draw-images.ts";
+import type { ImageEnv } from "#ui/images/view/draw-images.ts";
+import { SPACE } from "#ui/conversation/view/primitives.ts";
 import {
   chatWidth,
   columnWidth,

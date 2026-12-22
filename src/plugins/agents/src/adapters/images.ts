@@ -1,5 +1,5 @@
 // The pictures as the root program reaches the host: the source that holds the store of the pictures of one conversation
-// for as long as that conversation is shown, the fetch and the retry that end in a message however they went, the fade's
+// until another conversation is shown, the fetch and the retry that end in a message however they went, the fade's
 // wait and the cleaning of the cache. No adapter throws. It imports nothing from Herdr or the kit, so a node test runs it
 // against a computer that is all fakes.
 import type { ImageReference } from "@herdr-ade/agent-port";
