@@ -4,21 +4,17 @@
 // turns when the group opens, its label and the names of its tools in the code font, the names cut with "…", and its
 // state at the right. draw-tools.ts draws the calls and the changes in the terminal's look, draw-cards.ts in the cards
 // look the person chose in Settings > Look (env.look), which also gives the person's bubble the accent color and puts a
-// group in a rounded card; the images of a message
-// and of a tool's result are drawn here as thumbnails that open larger in place, and so are the rows of messages that
-// wait for the agent's turn to end, with their Edit, Remove and Send now. It holds no state of its own: the view passes
-// in what is open and what was measured.
-import { div, image, svg } from "gpui-kit";
+// group in a rounded card. `#ui/images/view/draw-images.ts` draws the images of a message and of a tool's result. The
+// rows of messages that wait for the agent's turn to end are drawn here, with their Edit, Remove and Send now. It holds
+// no state of its own: the view passes in what is open and what was measured.
+import { div } from "gpui-kit";
 import type { Context, Element } from "gpui-kit";
 import { Button, TextView, h_flex, v_flex } from "gpui-base";
 import { queuedActions, type QueuedRow } from "#ui/composer/store.ts";
 import { ENTER, ENTER_RISE, FOLD, STATUS_PULSE, TOOL_RAN_THEME_KEY, type Palette } from "@herdr-ade/look";
-import type { ImageReference } from "@herdr-ade/agent-port";
-import { openBox, openRoom, thumbnailBox, type ImageSize } from "./image-size.ts";
-import { imageKey, type ImageState } from "./images.ts";
+import { SMALL_TEXT, SPACE, icon, images, type ImageEnv } from "#ui/images/view/draw-images.ts";
 import type { PendingMessage } from "./pending.ts";
 import {
-  imageLabel,
   type Disclosure,
   type FoldedRow,
   type NoticeRow,
@@ -38,13 +34,9 @@ import { fenceBlock } from "./draw-shell.ts";
 import { shellFences } from "./shell-syntax.ts";
 import type { ColumnWidth, ConversationLook } from "#kernel/options.ts";
 
-/** The spacing scale every gap and padding takes from. */
-export const SPACE = { hair: 2, tight: 4, small: 8, medium: 12, large: 16, section: 24 } as const;
-
-/** Type sizes: the reading text, tool titles, labels and code, and the smallest metadata. */
+/** Type sizes: the reading text, then tool titles, labels and code. */
 const BODY_TEXT = 14;
 const LABEL_TEXT = 12;
-const SMALL_TEXT = 11;
 const BUBBLE_RADIUS = 18;
 const BUBBLE_FREE_SIDE = 48;
 const PENDING_LABEL = "Sending…";
@@ -52,7 +44,6 @@ const PENDING_OPACITY = 0.7;
 const TOOL_ROW_HEIGHT = 32;
 const CARD_ROW_HEIGHT = 38;
 const WORKED_ROW_HEIGHT = 28;
-const ICON = 14;
 const TOOL_INDENT = 22;
 const DOT = 7;
 
@@ -62,8 +53,6 @@ const DOT = 7;
  */
 const BUBBLE_INSET = BUBBLE_FREE_SIDE + 2 * (SPACE.large - SPACE.hair);
 const RESULT_INSET = TOOL_INDENT + RESULT_IMAGE_INDENT;
-const PICTURE_RADIUS = 10;
-const PLACEHOLDER_ICON = 24;
 
 /** What the view gives the drawing: the colors, the state of the rows it keeps, and what to do when one is pressed or measured. */
 export type DrawEnv = {
@@ -91,119 +80,9 @@ export type DrawEnv = {
   subAgents?: SubAgentEnv;
 };
 
-/** What the drawing asks of the view about the conversation's images. */
-export type ImageEnv = {
-  /** Where an image is; called for each image drawn. The view asked for it before the frame was built. */
-  stateOf(reference: ImageReference): ImageState;
-  /** Tries an image that failed once more. */
-  retry(reference: ImageReference): void;
-  /** Whether the person opened the image larger. */
-  isOpen(reference: ImageReference): boolean;
-  /** Opens a thumbnail larger, or closes it back. */
-  toggle(reference: ImageReference, cx: Context): void;
-  /** Whether the image has faded in: false from its first frame until the view has drawn it once at its start. */
-  appeared(reference: ImageReference): boolean;
-};
-
 /** A line of muted text, as under a heading. */
 const muted = (env: DrawEnv, text: string, size = LABEL_TEXT): Element =>
   div().text_size(size).text_color(env.palette.get("muted")).child(text);
-
-const icon = (env: DrawEnv, name: string, color = "muted", size = ICON): Element =>
-  svg(`mods/chat-view/${name}.svg`).size(size).flex_shrink_0().text_color(env.palette.get(color));
-
-/** A small pill with the image icon, as a picture that is not shown appears: it says why, and a press tries again. */
-function chip(env: DrawEnv, label: string, id: string, press: () => void): Element {
-  return h_flex()
-    .id(id)
-    .items_center()
-    .gap(SPACE.tight)
-    .px(SPACE.small)
-    .py(SPACE.hair)
-    .rounded_full()
-    .bg(env.palette.get("hover"))
-    .cursor_pointer()
-    .on_click(() => press())
-    .child(icon(env, "image", "muted", 12))
-    .child(div().text_size(SMALL_TEXT).text_color(env.palette.get("muted")).child(label));
-}
-
-/** The place a picture takes while its bytes come: the box of a picture whose size is not known, with the image icon. */
-function placeholder(env: DrawEnv, id: string): Element {
-  const { width, height } = thumbnailBox(undefined);
-  return h_flex()
-    .id(id)
-    .w(width)
-    .h(height)
-    .flex_shrink_0()
-    .items_center()
-    .justify_center()
-    .rounded(PICTURE_RADIUS)
-    .bg(env.palette.get("hover"))
-    .child(icon(env, "image", "dim", PLACEHOLDER_ICON));
-}
-
-/** A picture that is ready: a thumbnail that a press opens larger in place and a second press closes. */
-function picture(
-  env: DrawEnv,
-  reference: ImageReference,
-  id: string,
-  path: string,
-  size: ImageSize | undefined,
-  inset: number,
-): Element {
-  const open = env.images.isOpen(reference);
-  const { width, height } = open ? openBox(size, openRoom(env.column, inset)) : thumbnailBox(size);
-  const drawn = image(path)
-    .id(`${id}-picture`)
-    .w(width)
-    .h(height)
-    .opacity(env.images.appeared(reference) ? 1 : 0)
-    .transition("opacity", ENTER);
-  return div()
-    .id(id)
-    .w(width)
-    .h(height)
-    .flex_shrink_0()
-    .rounded(PICTURE_RADIUS)
-    .overflow_hidden()
-    .bg(env.palette.get("hover"))
-    .border(1)
-    .border_color(env.palette.get("border"))
-    .cursor_pointer()
-    .on_click((_event, cx) => env.images.toggle(reference, cx))
-    .child(drawn);
-}
-
-/** One image of a message or a tool result: a placeholder while it loads, the picture once it is ready, a chip when it is not shown. */
-function imageOf(env: DrawEnv, reference: ImageReference, inset: number): Element {
-  const id = `image-${imageKey(reference)}`;
-  const state = env.images.stateOf(reference);
-  switch (state.kind) {
-    case "loading":
-      return placeholder(env, id);
-    case "ready":
-      return picture(env, reference, id, state.path, state.size, inset);
-    case "failed":
-      return chip(env, `${imageLabel(reference)}: ${state.reason}`, id, () => env.images.retry(reference));
-  }
-}
-
-/**
- * The images of a message or a tool result in a row that wraps; nothing for none. `inset` is what sits beside them.
- * `#ui/images/walk.ts` lists these pictures before the frame is built, so a row that starts or stops drawing some
- * changes there too.
- */
-function images(env: DrawEnv, references: readonly ImageReference[], inset: number): Element[] {
-  return references.length === 0
-    ? []
-    : [
-        h_flex()
-          .flex_wrap()
-          .gap(SPACE.small)
-          .children(references.map((reference) => imageOf(env, reference, inset))),
-      ];
-}
 
 /** The box of a person's message in the env's look: on the raised color in the terminal's, on the accent in the cards look. */
 function bubbleBox(env: DrawEnv): Element {

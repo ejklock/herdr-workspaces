@@ -80,7 +80,8 @@ import {
   type QueuedRow,
   type SendMode,
 } from "#ui/composer/store.ts";
-import { drawPending, drawQueued, drawTurn, SPACE, type DrawEnv, type ImageEnv } from "./draw.ts";
+import { drawPending, drawQueued, drawTurn, type DrawEnv } from "./draw.ts";
+import { SPACE, type ImageEnv } from "#ui/images/view/draw-images.ts";
 import {
   chatWidth,
   columnWidth,

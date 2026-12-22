@@ -3,7 +3,7 @@
 // their keys, and what a fetch or a fade's wait of an earlier source says is left out by its generation.
 // Pure: it imports no Herdr and no kit.
 import type { ImageReference } from "@herdr-ade/agent-port";
-import type { ImageSize } from "#chat-view/image-size.ts";
+import type { ImageSize } from "#ui/images/image-size.ts";
 import { imageKey, type ImageSource, type ImageState } from "#chat-view/images.ts";
 import type { ImagesModel, ImagesMsg, ImagesStep } from "#ui/images/model.ts";
 

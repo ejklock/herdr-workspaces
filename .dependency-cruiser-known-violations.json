@@ -29,34 +29,6 @@
   },
   {
     "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/images.ts",
-    "to": "src/plugins/agents/src/helper/runner.ts",
-    "unresolvedTo": "../helper/runner.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/plugins/agents/src/chat-view/images.ts",
-    "to": "src/plugins/agents/src/reader/read.ts",
-    "unresolvedTo": "../reader/read.ts",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "folders-through-aliases"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "src/plugins/agents/src/chat-view/main.ts",
     "to": "src/plugins/agents/src/chat/pane-swap.ts",
     "unresolvedTo": "../chat/pane-swap.ts",

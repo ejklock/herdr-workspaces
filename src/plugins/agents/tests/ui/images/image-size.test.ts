@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { bytesOfBase64, imageSize, openBox, openRoom, thumbnailBox } from "../../src/chat-view/image-size.ts";
+import { bytesOfBase64, imageSize, openBox, openRoom, thumbnailBox } from "../../../src/ui/images/image-size.ts";
 
 // A picture's size as read from its first bytes. The fixtures are files an image tool wrote (base64 below), so the
 // parser meets real headers; the sizes asserted are the ones the tool was told to make.

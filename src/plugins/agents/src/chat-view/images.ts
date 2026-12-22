@@ -11,7 +11,7 @@ import {
   type HelperTarget,
   type ImageReference,
 } from "@herdr-ade/agent-port";
-import { bytesOfBase64, imageSize, type ImageSize } from "./image-size.ts";
+import { bytesOfBase64, imageSize, type ImageSize } from "#ui/images/image-size.ts";
 
 /** Where a conversation's pictures lie: the terminal whose agent wrote the transcript, and the transcript's path. */
 export type ImageSource = { target: HelperTarget; transcript: string };
