@@ -1,0 +1,101 @@
+// The app's adapters over a computer that is all fakes: the wait before the content's entrance, the agent programs Herdr
+// knows and the machines that run on this computer each end in a message however they went, and no adapter throws.
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { ENTER_DELAY_MS } from "@herdr-ade/look";
+import { appAdapters, type AppDeps } from "#adapters/app.ts";
+import type { AppCommand, Msg } from "#ui/conversation/model.ts";
+
+/** A listing of this computer's core, a container on it and a machine reached over SSH. */
+const LISTING = JSON.stringify({
+  machines: [
+    { name: "core", target: "sh -c" },
+    { name: "server", target: "ssh server" },
+    { name: "lab", target: "sh -c" },
+  ],
+});
+
+const ran = async (stdout: string, code = 0) => ({ code, stdout, stderr: "" });
+
+/** A computer where everything succeeds, and what was waited and kept on it. */
+function computer(over: Partial<AppDeps> = {}) {
+  const waited: number[] = [];
+  const kept: string[][] = [];
+  const deps: AppDeps = {
+    sleep: async (ms) => void waited.push(ms),
+    knownAgents: async () => [{ key: "claude" }, { key: "pi" }],
+    hc: async (args) => (args.join(" ") === "machine ls --json" ? ran(LISTING) : ran("", 2)),
+    keepLocal: (local) => void kept.push([...local]),
+    ...over,
+  };
+  return { deps, waited, kept };
+}
+
+const run = async (deps: AppDeps, command: AppCommand): Promise<Msg | void> => {
+  const adapter = appAdapters(deps)[command.type] as (given: AppCommand) => Promise<Msg | void>;
+  return adapter(command);
+};
+
+const entered: Msg = { type: "appEvent", msg: { type: "entered" } };
+const programs = (keys: readonly string[]): Msg => ({ type: "appEvent", msg: { type: "programs", keys } });
+const machines = (local: readonly string[]): Msg => ({ type: "appEvent", msg: { type: "machines", local } });
+
+describe("the wait before the content's entrance", () => {
+  it("answers once the wait of the entrance ended, and not before", async () => {
+    let end: () => void = () => undefined;
+    const waits: number[] = [];
+    const { deps } = computer({
+      sleep: (ms) =>
+        new Promise<void>((resolve) => {
+          waits.push(ms);
+          end = resolve;
+        }),
+    });
+    const answers: (Msg | void)[] = [];
+    const asked = run(deps, { type: "app.enter" }).then((msg) => answers.push(msg));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(answers, []);
+    assert.deepEqual(waits, [ENTER_DELAY_MS]);
+    end();
+    await asked;
+    assert.deepEqual(answers, [entered]);
+  });
+
+  it("answers also when the wait fails", async () => {
+    const { deps } = computer({ sleep: () => Promise.reject(new Error("the copy closed")) });
+    assert.deepEqual(await run(deps, { type: "app.enter" }), entered);
+  });
+});
+
+describe("the agent programs Herdr knows", () => {
+  it("are answered by their keys", async () => {
+    const { deps } = computer();
+    assert.deepEqual(await run(deps, { type: "app.programs" }), programs(["claude", "pi"]));
+  });
+
+  it("are none when Herdr does not tell them", async () => {
+    const { deps } = computer({ knownAgents: () => Promise.reject(new Error("no table")) });
+    assert.deepEqual(await run(deps, { type: "app.programs" }), programs([]));
+  });
+});
+
+describe("the machines that run on this computer", () => {
+  it("are kept and then answered, from the listing of the machines", async () => {
+    const { deps, kept } = computer();
+    const [answer, keptByThen] = await run(deps, { type: "app.machines" }).then((msg) => [msg, [...kept]] as const);
+    assert.deepEqual(answer, machines(["core", "lab"]));
+    assert.deepEqual(keptByThen, [["core", "lab"]]);
+  });
+
+  const failures: readonly (readonly [string, AppDeps["hc"]])[] = [
+    ["the listing exits with a failure", () => ran(LISTING, 1)],
+    ["the listing cannot be run", () => Promise.reject(new Error("no hc"))],
+    ["the listing is not JSON", () => ran("machines: core")],
+  ];
+  for (const [name, hc] of failures)
+    it(`are none, kept and answered, when ${name}`, async () => {
+      const { deps, kept } = computer({ hc });
+      assert.deepEqual(await run(deps, { type: "app.machines" }), machines([]));
+      assert.deepEqual(kept, [[]]);
+    });
+});

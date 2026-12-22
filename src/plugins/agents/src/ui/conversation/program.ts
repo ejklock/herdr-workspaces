@@ -4,7 +4,8 @@
 // that waits on another and the running pill for the agent's status on a third, what the view of a sub-agent is about to
 // draw is read at each draw, a pane opened for one looks for it on a tick of its own, the pictures a frame is about to
 // show are read at each draw, the store of their source is kept as a source of its own, what the drawing shows of the app
-// is read as the pane opens and at each draw, and the screen it was lent draws the state the session last reported.
+// is read as the pane opens and at each draw, the agent programs Herdr knows and the local machines are asked for as the
+// pane opens, and the screen it was lent draws the state the session last reported.
 import { reading, type Program, type SourceSub, type Sub, type TickSub } from "@herdr-ade/view-program";
 import type { ImageSource } from "#chat-view/images.ts";
 import type { SessionState } from "#chat-view/session.ts";
@@ -37,7 +38,7 @@ export const PINNED_WATCH_MS = 100;
 
 /**
  * What the host lends the program: a way to look at what the chat sees, at what its field holds, at what the drawing shows
- * of the app, at the agent that waits for the person, at the status the running pill follows, at the sub-agent shown and
+ * of the app, at the machines last listed, at the agent that waits for the person, at the status the running pill follows, at the sub-agent shown and
  * at the pictures a frame shows, the sources of the session's, the composer's and the field's messages, the source of the
  * pictures' store, and the platform the window runs on.
  */
@@ -46,6 +47,8 @@ export type ConversationHost = {
   readonly seen: () => Seen;
   /** Reads what the drawing shows of the app now, from Herdr, narrowed to that terminal. */
   readonly app: (terminal: string | undefined) => AppSeen;
+  /** Reads the machines that run on this computer as last listed, as the pane opens; undefined until they were once. */
+  readonly local: () => readonly string[] | undefined;
   /** Whether the window runs on macOS, read once when the view is mounted. */
   readonly macOS: boolean;
   /** Reads what decides the field's text, placeholder and keyboard, and what the field is now. */
@@ -162,8 +165,11 @@ export function conversationProgram(
     init: (props) => {
       const terminal = terminalNamedBy(props);
       // Read now and not at the first draw alone: the terminal may be parked by then, with no pane left to name its branch.
-      const [opened] = update({ ...initialModel, terminal, macOS: host.macOS }, appMsg(host.app(terminal)));
-      return update(opened, { type: "subAgent", msg: { type: "pin", callId: pinnedBy(props) } });
+      // The machines another pane listed already let this one draw its terminal before its own listing answers.
+      const born = { ...initialModel, terminal, macOS: host.macOS, local: host.local() };
+      const [opened] = update(born, appMsg(host.app(terminal)));
+      const [pinned, commands] = update(opened, { type: "subAgent", msg: { type: "pin", callId: pinnedBy(props) } });
+      return [pinned, [...commands, { type: "app.programs" }, { type: "app.machines" }]];
     },
     update,
     view: (model, ctx) => conversationView(model, ctx.handles, ctx.dispatch),

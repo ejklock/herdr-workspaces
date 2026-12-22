@@ -50,6 +50,11 @@ export const {
   focus,
   forgetCommandWaits,
   resetListReads,
+  resetAppFacts,
+  listedAgents,
+  knownPrograms,
+  appSettings,
+  terminals,
 } = await import("./bench-herdr.ts");
 export { keyboard };
 export const { links } = await import("./bench-session-link.ts");
@@ -88,6 +93,7 @@ export function resetBench(): void {
   world.props = { terminal: TERMINAL };
   forgetCommandWaits();
   focus.pane = undefined;
+  resetAppFacts();
   resetListReads();
 }
 

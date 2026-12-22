@@ -2,11 +2,13 @@
 // to look again, the input card's messages go to the composer's part of the program, the request card's to its own, the
 // looks of the running pill's watch to the pill's, what moves the sub-agent shown to the sub-agent's and what moves the
 // pictures to theirs. A reading of what the drawing shows of the app changes the model only when a fact of it changed.
+// The chat is laid out once and enters once, the agent programs and local machines read change the model only when their
+// set did, and the running pill takes no look before the chat is laid out.
 import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
-import type { AgentRow, TerminalProgram } from "#chat-view/state.ts";
+import type { TerminalProgram } from "#chat-view/state.ts";
 import type { ComposerMsg } from "#ui/composer/model.ts";
 import { updateComposer } from "#ui/composer/update.ts";
-import type { AppSeen, Command, Model, Msg, Seen, SeenRow } from "#ui/conversation/model.ts";
+import type { AppMsg, AppSeen, Command, Model, Msg, Seen, SeenAgent, SeenRow } from "#ui/conversation/model.ts";
 import type { ImagesMsg } from "#ui/images/model.ts";
 import { updateImages } from "#ui/images/update.ts";
 import type { PillLook } from "#ui/pill/model.ts";
@@ -107,9 +109,12 @@ function requestStep(model: Model, msg: RequestMsg): Step {
   return [next, commands];
 }
 
-/** The pill's part of the program takes a look, with whether the session's state is a conversation; none takes nothing. */
+/**
+ * The pill's part of the program takes a look, with whether the session's state is a conversation; none takes nothing,
+ * and none is taken before the model says the chat is laid out.
+ */
 function pillStep(model: Model, look: PillLook | undefined): Step {
-  if (look === undefined) return [model, []];
+  if (look === undefined || !model.laidOut) return [model, []];
   const pill = updatePill(model.pill, { ...look, conversation: model.session.kind === "conversation" });
   return [pill === model.pill ? model : { ...model, pill }, []];
 }
@@ -142,7 +147,7 @@ const sameRow = (a: SeenRow | undefined, b: SeenRow | undefined): boolean =>
     ? a === b
     : a.address === b.address && a.status === b.status && sameProgram(a.program, b.program);
 
-const sameAgent = (a: AgentRow | undefined, b: AgentRow | undefined): boolean =>
+const sameAgent = (a: SeenAgent | undefined, b: SeenAgent | undefined): boolean =>
   a === undefined || b === undefined
     ? a === b
     : a.address === b.address && a.status === b.status && a.program.name === b.program.name;
@@ -160,10 +165,42 @@ function sameApp(a: Model["app"], b: Model["app"]): boolean {
   );
 }
 
-/** A reading of what the drawing shows of the app; a terminal no pane shows keeps the branch read last. */
-function appStep(model: Model, { branch: read, ...app }: AppSeen): Step {
+/** Whether two lists hold the same names, in whatever order. */
+function sameNames(a: readonly string[], b: readonly string[]): boolean {
+  const sorted = [...b].sort();
+  return a.length === b.length && [...a].sort().every((name, index) => name === sorted[index]);
+}
+
+/** The machines to hold after a listing: the ones held when it names the same, else the ones listed. */
+function machinesAfter(held: readonly string[] | undefined, listed: readonly string[]): readonly string[] {
+  return held !== undefined && sameNames(held, listed) ? held : listed;
+}
+
+/**
+ * A reading of what the drawing shows of the app. A terminal no pane shows keeps the branch read last, and a reading made
+ * before any listing answered keeps the machines held.
+ */
+function appStep(model: Model, { branch: read, local: listed, ...app }: AppSeen): Step {
   const branch = read === undefined ? model.branch : read;
-  return branch === model.branch && sameApp(model.app, app) ? [model, []] : [{ ...model, app, branch }, []];
+  const local = listed === undefined ? model.local : machinesAfter(model.local, listed);
+  const kept = branch === model.branch && local === model.local && sameApp(model.app, app);
+  return kept ? [model, []] : [{ ...model, app, branch, local }, []];
+}
+
+/** What happened to the chat's place in the app, or what a command of the app answered; what is held keeps the model. */
+function appEventStep(model: Model, msg: AppMsg): Step {
+  switch (msg.type) {
+    case "laidOut":
+      return model.laidOut ? [model, []] : [{ ...model, laidOut: true }, [{ type: "app.enter" }]];
+    case "entered":
+      return [model.entered ? model : { ...model, entered: true }, []];
+    case "programs":
+      return [sameNames(model.agentPrograms, msg.keys) ? model : { ...model, agentPrograms: msg.keys }, []];
+    case "machines": {
+      const local = machinesAfter(model.local, msg.local);
+      return [local === model.local ? model : { ...model, local }, []];
+    }
+  }
 }
 
 /** A state the session was read to be in; one that draws the same as the held one changes nothing. */
@@ -206,6 +243,8 @@ export function update(model: Model, msg: Msg): Step {
       return seenAndMenu(model, msg.seen);
     case "app":
       return appStep(model, msg.seen);
+    case "appEvent":
+      return appEventStep(model, msg.msg);
     case "commandFailed":
       return [model, []];
     default:

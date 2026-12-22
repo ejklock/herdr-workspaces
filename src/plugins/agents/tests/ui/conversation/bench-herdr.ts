@@ -95,9 +95,11 @@ export function resetListReads(): void {
   listReads.terminals = 0;
 }
 
+/** The entries of the app's agent list, which a test sets; none by default. */
+export const listedAgents: unknown[] = [];
 export const agents = () => {
   listReads.agents += 1;
-  return [];
+  return [...listedAgents];
 };
 /** The panes the app lists, which a test sets when a terminal's status must come from a pane and not from the terminal list. */
 export const listedPanes: unknown[] = [];
@@ -126,7 +128,9 @@ export const terminals = () => {
 /** The pane the app says has the focus, which a test sets and puts back; none by default. */
 export const focus: { pane: string | undefined } = { pane: undefined };
 export const focused = () => (focus.pane === undefined ? null : { pane: focus.pane });
-export const knownAgents = async () => [];
+/** The agent programs Herdr knows, which a test sets before it opens a chat; none by default. */
+export const knownPrograms: { key: string }[] = [];
+export const knownAgents = async () => [...knownPrograms];
 /** The options the layout gives the chat, which a test sets; none by default. */
 export const layout: { options: Record<string, unknown> } = { options: {} };
 export const layoutOptions = () => layout.options;
@@ -176,8 +180,24 @@ export const run = (name: string, args?: unknown) => {
 };
 export const setShared = () => null;
 export const shared = () => undefined;
-export const settings = () => ({ zoom: 1, font_family: "" });
-export const theme = () => ({ foreground: "#e6e6e6", background: "#101010", muted: "#8a8a8a", accent: "#4f8cff" });
+const DEFAULT_SETTINGS = { zoom: 1, font_family: "" };
+const DEFAULT_THEME = { foreground: "#e6e6e6", background: "#101010", muted: "#8a8a8a", accent: "#4f8cff" };
+
+/** The app's settings, which a test sets. */
+export const appSettings = { ...DEFAULT_SETTINGS };
+export const settings = () => ({ ...appSettings });
+/** The theme's colors by name, which a test sets. */
+export const themeColors: Record<string, string> = { ...DEFAULT_THEME };
+export const theme = () => ({ ...themeColors });
+
+/** Puts the app's agent list, its known agent programs, its settings and its theme back as they were. */
+export function resetAppFacts(): void {
+  listedAgents.length = 0;
+  knownPrograms.length = 0;
+  Object.assign(appSettings, DEFAULT_SETTINGS);
+  for (const name of Object.keys(themeColors)) delete themeColors[name];
+  Object.assign(themeColors, DEFAULT_THEME);
+}
 export const window = () => ({ platform: "linux", visible: true });
 export const appHome = () => "/home/app";
 

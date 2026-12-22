@@ -1,6 +1,6 @@
 // The composer's field for a test that has none: its source starts and says nothing, its reading asks for nothing, what the
 // completion menu follows is nothing, and the adapters of its commands are there over a field and a store nothing calls,
-// as are those of a chat that shows no picture.
+// as are those of a chat that shows no picture and of an app that never answers.
 import type { Adapters, SourceSub } from "@herdr-ade/view-program";
 import type { Composer } from "#ui/composer/store.ts";
 import {
@@ -11,6 +11,7 @@ import {
   menuAdapters,
   type FieldScreen,
 } from "#adapters/composer.ts";
+import { appAdapters } from "#adapters/app.ts";
 import { linkImages, type ImageDeps } from "#adapters/images.ts";
 import { requestAdapters, type RequestScreen } from "#adapters/request.ts";
 import { subAgentAdapters, type SubAgentDeps } from "#adapters/sub-agent.ts";
@@ -24,7 +25,7 @@ import type {
   MenuCommand,
   MenuSeen,
 } from "#ui/composer/model.ts";
-import { initialModel, type AppSeen, type Msg } from "#ui/conversation/model.ts";
+import { initialModel, type AppCommand, type AppSeen, type Msg } from "#ui/conversation/model.ts";
 import type { ImagesCommand } from "#ui/images/model.ts";
 import type { RequestHostCommand } from "#ui/request/model.ts";
 import type { SubAgentCommand } from "#ui/sub-agent/model.ts";
@@ -54,7 +55,8 @@ export const restingMenu = (): MenuSeen => ({ terminal: undefined, draft: "", ca
 
 /** What the drawing shows of the app, the request card, the running pill and the sub-agent's part watch in a chat that is not laid out, shows no terminal and no sub-agent and where no agent waits for the person. */
 export const restingAgent = {
-  app: (): AppSeen => ({ ...initialModel.app, branch: undefined }),
+  app: (): AppSeen => ({ ...initialModel.app, branch: undefined, local: undefined }),
+  local: (): undefined => undefined,
   macOS: false,
   waiting: (): undefined => undefined,
   pillLook: (): undefined => undefined,
@@ -64,11 +66,22 @@ export const restingAgent = {
   images: linkImages({} as ImageDeps).source,
 };
 
-/** The adapters of the field's commands, of the menu's, of the sent messages', of the request card's, of the sub-agent's and of the pictures', over a field, a store, a screen, a desk, a session and a computer that nothing calls. */
+/** An app's answer that never comes, so the commands the program asks as it starts change nothing of the model. */
+const unanswered = <T>(): Promise<T> => new Promise<T>(() => undefined);
+
+/** The adapters of the field's commands, of the menu's, of the sent messages', of the request card's, of the sub-agent's, of the pictures' and of the app's, over a field, a store, a screen, a desk, a session and a computer that nothing calls, and an app that never answers. */
 export const restingFieldAdapters = (): Adapters<
-  FieldCommand | MenuCommand | HistoryCommand | ListCommand | RequestHostCommand | SubAgentCommand | ImagesCommand,
+  | FieldCommand
+  | MenuCommand
+  | HistoryCommand
+  | ListCommand
+  | RequestHostCommand
+  | SubAgentCommand
+  | ImagesCommand
+  | AppCommand,
   Msg
 > => ({
+  ...appAdapters({ sleep: unanswered, knownAgents: unanswered, hc: unanswered, keepLocal: () => undefined }),
   ...linkImages({} as ImageDeps).adapters,
   ...subAgentAdapters({} as SubAgentDeps),
   ...requestAdapters({

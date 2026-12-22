@@ -16,7 +16,11 @@ const HIDDEN_MS = 5000;
 /** How long a copy that was never laid out is watched. */
 const NEVER_LAID_OUT_MS = 2000;
 
-/** What a ceiling adds to the most observed, for a tick that lands on an edge of the time watched. */
+/**
+ * What a ceiling adds to the most observed: two draws, or two reads of a list. That covers one more tick's reads of the
+ * agents and of the terminals but not its three of the panes, which need no room, since no tick beyond the most counted
+ * lands in the time watched (see `MOST_READS`).
+ */
 const MARGIN = 2;
 
 /**

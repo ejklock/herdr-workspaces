@@ -98,7 +98,7 @@ export function statusOfTerminal(terminal: string, { agents, panes, terminals }:
 export type ChatInput = {
   /** The terminal the chat pane was opened for, from its props; undefined when the props name none. */
   terminal: string | undefined;
-  agents: readonly AgentRow[];
+  agents: readonly Pick<AgentRow, "address" | "status" | "program">[];
   terminals: readonly TerminalRow[];
   /** Keys of the app's known agent programs. */
   agentPrograms: ReadonlySet<string>;

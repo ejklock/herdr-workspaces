@@ -28,7 +28,7 @@ import {
   writeTextFile,
 } from "herdr";
 import { ENTER, ENTER_DELAY_MS, ENTER_RISE, Palette, STATUS_PULSE } from "@herdr-ade/look";
-import { LogWriter, localMachines } from "@herdr-ade/kernel";
+import { LogWriter } from "@herdr-ade/kernel";
 import { startProgram, type ProgramCopy } from "@herdr-ade/view-program";
 import { createHelperRunners } from "#helper/runner.ts";
 import type { Clock } from "#follow/follow.ts";
@@ -45,6 +45,7 @@ import {
   listAdapters,
   menuAdapters,
 } from "#adapters/composer.ts";
+import { appAdapters } from "#adapters/app.ts";
 import { conversationAdapters, linkSession, loopReports, sessionSource } from "#adapters/session.ts";
 import {
   initialComposer,
@@ -55,7 +56,7 @@ import {
   type MenuSeen,
 } from "#ui/composer/model.ts";
 import { makeComposerField, type ComposerFieldHandle } from "#ui/composer/view/handles.ts";
-import type { AppSeen, Seen, SeenRow } from "#ui/conversation/model.ts";
+import type { AppSeen, Seen, SeenAgent, SeenRow } from "#ui/conversation/model.ts";
 import { conversationProgram, pinnedBy, terminalNamedBy } from "#ui/conversation/program.ts";
 import { Arrivals } from "./arrivals.ts";
 import { fileSize } from "#ui/composer/attachments.ts";
@@ -229,11 +230,9 @@ const seenRow = (row: TerminalRow): SeenRow => ({
 });
 
 /** A terminal's agent as the drawing reads it, with no other field of the app's entry. */
-const seenAgent = ({ address, tab, status, focused, program }: AgentRow): AgentRow => ({
+const seenAgent = ({ address, status, program }: AgentRow): SeenAgent => ({
   address,
-  tab,
   status,
-  focused,
   program: { name: program.name },
 });
 
@@ -241,7 +240,8 @@ const seenAgent = ({ address, tab, status, focused, program }: AgentRow): AgentR
  * What the drawing shows of the app now, narrowed to one terminal, so that the reading of it stays small.
  *
  * @param {string | undefined} terminal - The terminal the pane's props name; undefined for a pane that names none.
- * @returns {AppSeen} The look, the branch of a pane showing the terminal, and the terminal's row, agent and status.
+ * @returns {AppSeen} The look, the branch of a pane showing the terminal, the terminal's row, agent and status, and the
+ *   machines last listed.
  */
 function appSeen(terminal: string | undefined): AppSeen {
   const given = settings();
@@ -258,6 +258,7 @@ function appSeen(terminal: string | undefined): AppSeen {
     row: row && seenRow(row),
     agent: agent && seenAgent(agent),
     status: terminal === undefined ? undefined : statusOfTerminal(terminal, lists),
+    local: listedHere(),
   };
 }
 
@@ -272,10 +273,14 @@ const CTRL = "Ctrl+";
 const COMMAND = "⌘";
 
 /**
- * The machines that run on this computer, as the last chat pane to open read them; undefined until one has. It is
- * module-level because the shared composer reads where a terminal runs with no pane to ask.
+ * The machines that run on this computer, as the last chat pane to open read them; undefined until one has. Each pane's
+ * `app.machines` command writes it, a pane that opens starts from it and every draw reads it. It is module-level because
+ * the shared composer reads where a terminal runs with no pane to ask.
  */
 let localHere: ReadonlySet<string> | undefined;
+
+/** The machines last listed as running on this computer, as a list of their own; undefined until a listing answered. */
+const listedHere = (): readonly string[] | undefined => localHere && [...localHere];
 
 /**
  * The one composer of every chat pane, made when the first pane opens and kept until the mod is reloaded: a terminal's
@@ -361,14 +366,12 @@ type ScreenParts =
  * session's state. The root program lends it its screen through its handles and draws it.
  */
 class ChatScreen {
-  private entered = false;
   /** True until the chat is laid out: nothing is followed before. */
   private hidden = true;
   /** The terminal this chat pane was opened for, from its props; undefined when the props name none. */
   private terminal: string | undefined;
   /** The git branch of the terminal's folder, as the last draw was lent it; null until a pane named one. */
   private branch: string | null = null;
-  private agentPrograms: ReadonlySet<string> = new Set();
   private session: ChatSession | undefined;
   private scroll: ScrollHandle | undefined;
   private zoom = 1;
@@ -503,18 +506,6 @@ class ChatScreen {
       sendKeyBound = true;
       cx.bind_keys([sendOtherBinding(parts.macOS)]);
     }
-    cx.spawn(async (cx) => {
-      this.agentPrograms = new Set((await knownAgents()).map((program) => program.key));
-      cx.notify();
-    });
-    cx.spawn(async (cx) => {
-      const listing = await hc(["machine", "ls", "--json"]).then(
-        (answer) => (answer.code === 0 ? answer.stdout : ""),
-        () => "",
-      );
-      localHere = localMachines(listing);
-      cx.notify();
-    });
     this.hearFocus(cx);
     this.polling = cx.timer.every(SCROLL_POLL_MS, (cx) => {
       this.frameNow = Date.now();
@@ -895,22 +886,18 @@ class ChatScreen {
   }
 
   /**
-   * Starts the entrance when the chat has just been laid out: the content is drawn at its start first, then moved to its place.
+   * Takes a size the chat was given: from the first on the chat follows its terminal. The root program is told of each and
+   * takes the first, after which the content, drawn at its start, moves to its place.
    *
-   * @param {Context} cx - The context of the layout event.
+   * @param {() => void} laidOut - Tells the root program.
    */
-  private reveal(cx: Context): void {
+  private reveal(laidOut: () => void): void {
     if (this.hidden) {
       this.hidden = false;
       // The pane focused at the first draw is likely this copy's: Herdr focuses a pane it just split.
       this.proveFocus("likely");
-      cx.notify();
     }
-    if (this.entered) return;
-    cx.timer.after(ENTER_DELAY_MS, (cx) => {
-      this.entered = true;
-      cx.notify();
-    });
+    laidOut();
   }
 
   /**
@@ -1079,7 +1066,7 @@ class ChatScreen {
    * Draws the chat for the state the session last reported. It calls nothing of the session that starts work.
    *
    * @param {SessionState} view - The state to draw.
-   * @param {LentParts} parts - The composer's part of the program's model, which says whether a send was pressed that the store has not reported on yet, the request card's part, the sub-agent's and the pictures', each with the way to send it a message, the running pill's mark and what was read of the app before this draw. Each card's actions use the sender the last draw was lent.
+   * @param {LentParts} parts - The composer's part of the program's model, which says whether a send was pressed that the store has not reported on yet, the request card's part, the sub-agent's and the pictures', each with the way to send it a message, the running pill's mark and what was read of the app before this draw, with whether the content has entered, the agent programs, the machines that run here and the way to say the chat was given a size. Each card's actions use the sender the last draw was lent.
    * @returns {Element} The chat's root element.
    */
   draw(view: SessionState, { composer, request, pill, subAgent, images, app }: LentParts): Element {
@@ -1089,7 +1076,7 @@ class ChatScreen {
     this.sendComposer = composer.send;
     this.sendRequest = request.send;
     this.drawnRequest = request.model;
-    const { terminal, branch, macOS, app: seen } = app;
+    const { terminal, branch, macOS, app: seen, entered, agentPrograms, local, laidOut } = app;
     this.options = seen.options;
     this.mono = seen.mono;
     this.zoom = seen.zoom;
@@ -1102,9 +1089,9 @@ class ChatScreen {
       terminal,
       agents: seen.agent === undefined ? [] : [seen.agent],
       terminals,
-      agentPrograms: this.agentPrograms,
+      agentPrograms: new Set(agentPrograms),
     });
-    const shown = shownTerminalOf({ terminal, terminals, local: localHere });
+    const shown = shownTerminalOf({ terminal, terminals, local: local && new Set(local) });
     this.drawnComposer = composer.model;
     this.cardTerminal = shown?.terminal;
     this.cardAgent = (shown && seen.row?.program?.name) ?? "the agent";
@@ -1117,7 +1104,7 @@ class ChatScreen {
         .size_full()
         .bg(palette.get("background"))
         .text_color(palette.get("foreground"))
-        .on_size_change((_size, cx) => this.reveal(cx))
+        .on_size_change(() => this.reveal(laidOut))
         .on_key_down((event) => this.keyDown(event.keystroke))
         // A click anywhere in the chat gives the field the keyboard, so Esc then reaches it; the pane it lands on is likely this copy's.
         .on_mouse_down("left", () => {
@@ -1130,8 +1117,8 @@ class ChatScreen {
             .flex_1()
             .min_h(0)
             .relative()
-            .opacity(this.entered ? 1 : 0)
-            .top(this.entered ? 0 : ENTER_RISE)
+            .opacity(entered ? 1 : 0)
+            .top(entered ? 0 : ENTER_RISE)
             .transition("opacity", ENTER)
             .transition("top", ENTER)
             .child(content),
@@ -1939,6 +1926,7 @@ export default class ChatView extends View {
       {
         seen: () => screen.seen(),
         app: appSeen,
+        local: listedHere,
         macOS,
         fieldSeen: () => screen.fieldSeen(),
         menuSeen: () => screen.menuSeen(),
@@ -1965,6 +1953,14 @@ export default class ChatView extends View {
       {
         adapters: {
           ...conversationAdapters(link),
+          ...appAdapters({
+            sleep: clock.sleep,
+            knownAgents,
+            hc,
+            keepLocal: (local) => {
+              localHere = local;
+            },
+          }),
           ...images.adapters,
           ...composerAdapters(store.composer, (message) => log.write("chat-view", message)),
           ...fieldAdapters(field, store.composer, {

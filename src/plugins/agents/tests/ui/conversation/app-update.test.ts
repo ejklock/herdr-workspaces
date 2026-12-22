@@ -1,20 +1,16 @@
-// The root program's table for the reading of the app's facts: an equal reading keeps the model, a changed fact makes a
-// new one, and the branch of a terminal no pane shows is the last one read, from the reading taken as the pane opens on.
+// The root program's table for the app's facts: an equal reading keeps the model, a changed fact makes a new one, and the
+// branch of a terminal no pane shows is the last one read, from the reading taken as the pane opens on. The chat is laid
+// out and enters once, the agent programs and local machines it asked for are held once per set, and the running pill
+// takes no look before the chat is laid out.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { initialModel, type AppSeen, type Model } from "#ui/conversation/model.ts";
+import { initialModel, type AppMsg, type AppSeen, type Command, type Model } from "#ui/conversation/model.ts";
 import { conversationProgram, type ConversationHost } from "#ui/conversation/program.ts";
 import { update } from "#ui/conversation/update.ts";
 import type { ScreenHandles } from "#ui/conversation/view.ts";
 
 const ROW = { address: "t1", status: "idle", program: { name: "Claude Code", key: "claude-code", agent: true } };
-const AGENT = {
-  address: "t1",
-  tab: "tab",
-  status: "working",
-  focused: false,
-  program: { name: "Claude Code" },
-} as const;
+const AGENT = { address: "t1", status: "working", program: { name: "Claude Code" } } as const;
 
 const SEEN: AppSeen = {
   options: { chat_width: "medium", tool_calls: true },
@@ -25,6 +21,7 @@ const SEEN: AppSeen = {
   row: ROW,
   agent: AGENT,
   status: "working",
+  local: ["core", "lab"],
 };
 
 const read = (model: Model, seen: AppSeen): Model => {
@@ -60,6 +57,7 @@ describe("a reading of the app that shows what the model holds", () => {
       row: undefined,
       agent: undefined,
       status: undefined,
+      local: undefined,
     };
     assert.strictEqual(read(initialModel, empty), initialModel);
   });
@@ -85,6 +83,8 @@ const CHANGES: readonly Change[] = [
   ["the agent's program name", { agent: { ...AGENT, program: { name: "Pi" } } }],
   ["an agent that is gone", { agent: undefined }],
   ["the status of the terminal", { status: "blocked" }],
+  ["a machine listed since", { local: ["core", "lab", "box"] }],
+  ["a machine that is no longer listed", { local: ["core"] }],
 ];
 
 describe("a reading of the app with a changed fact", () => {
@@ -93,23 +93,158 @@ describe("a reading of the app with a changed fact", () => {
       const model = held();
       const next = read(model, { ...SEEN, ...changed });
       assert.notStrictEqual(next, model);
-      const { branch, ...facts } = { ...SEEN, ...changed };
+      const { branch, local, ...facts } = { ...SEEN, ...changed };
       assert.deepEqual(next.app, facts);
       assert.equal(next.branch, branch);
+      assert.deepEqual(next.local, local);
     });
 });
 
+describe("the machines a reading of the app carries", () => {
+  it("keep the model when they are the ones held, in another order", () => {
+    const model = held();
+    assert.strictEqual(read(model, { ...SEEN, local: ["lab", "core"] }), model);
+  });
+
+  it("stay as held for a reading made before any listing answered", () => {
+    const model = held();
+    assert.strictEqual(read(model, { ...SEEN, local: undefined }), model);
+    assert.deepEqual(model.local, ["core", "lab"]);
+  });
+});
+
+const sent = (model: Model, msg: AppMsg): readonly [Model, readonly Command[]] =>
+  update(model, { type: "appEvent", msg });
+
+describe("the chat's layout", () => {
+  it("is held from its first size on, which asks for the entrance once", () => {
+    const [laidOut, commands] = sent(initialModel, { type: "laidOut" });
+    assert.equal(laidOut.laidOut, true);
+    assert.deepEqual(commands, [{ type: "app.enter" }]);
+
+    const [again, more] = sent(laidOut, { type: "laidOut" });
+    assert.strictEqual(again, laidOut);
+    assert.deepEqual(more, []);
+  });
+
+  it("is followed by one entrance", () => {
+    const [entered, commands] = sent(initialModel, { type: "entered" });
+    assert.equal(entered.entered, true);
+    assert.deepEqual(commands, []);
+
+    const [again, more] = sent(entered, { type: "entered" });
+    assert.strictEqual(again, entered);
+    assert.deepEqual(more, []);
+  });
+});
+
+describe("the agent programs Herdr knows", () => {
+  const known = (): Model => sent(initialModel, { type: "programs", keys: ["claude", "pi"] })[0];
+
+  it("are held once read", () => {
+    assert.deepEqual(known().agentPrograms, ["claude", "pi"]);
+  });
+
+  it("keep the model when the same keys come in another order", () => {
+    const model = known();
+    assert.strictEqual(sent(model, { type: "programs", keys: ["pi", "claude"] })[0], model);
+  });
+
+  it("make a new model for a new key", () => {
+    const model = known();
+    const [next, commands] = sent(model, { type: "programs", keys: ["claude", "pi", "codex"] });
+    assert.notStrictEqual(next, model);
+    assert.deepEqual(next.agentPrograms, ["claude", "pi", "codex"]);
+    assert.deepEqual(commands, []);
+  });
+
+  it("keep the model when none are read while none are held", () => {
+    assert.strictEqual(sent(initialModel, { type: "programs", keys: [] })[0], initialModel);
+  });
+});
+
+describe("the machines that run on this computer", () => {
+  const listed = (): Model => sent(initialModel, { type: "machines", local: ["core", "lab"] })[0];
+
+  it("are held once read", () => {
+    assert.deepEqual(listed().local, ["core", "lab"]);
+  });
+
+  it("keep the model when the same machines come in another order", () => {
+    const model = listed();
+    assert.strictEqual(sent(model, { type: "machines", local: ["lab", "core"] })[0], model);
+  });
+
+  it("make a new model for a new machine", () => {
+    const model = listed();
+    const [next, commands] = sent(model, { type: "machines", local: ["core", "lab", "box"] });
+    assert.notStrictEqual(next, model);
+    assert.deepEqual(next.local, ["core", "lab", "box"]);
+    assert.deepEqual(commands, []);
+  });
+
+  it("make a new model for a machine that is gone", () => {
+    const model = listed();
+    const [next] = sent(model, { type: "machines", local: ["core"] });
+    assert.notStrictEqual(next, model);
+    assert.deepEqual(next.local, ["core"]);
+  });
+
+  it("make a new model for a listing of none, which was not read before", () => {
+    const [next] = sent(initialModel, { type: "machines", local: [] });
+    assert.notStrictEqual(next, initialModel);
+    assert.deepEqual(next.local, []);
+    assert.strictEqual(sent(next, { type: "machines", local: [] })[0], next);
+  });
+});
+
+describe("a look of the running pill", () => {
+  const look = { type: "pill", look: { status: "working", at: 1000 } } as const;
+
+  it("changes nothing before the chat is laid out", () => {
+    const [next, commands] = update(initialModel, look);
+    assert.strictEqual(next, initialModel);
+    assert.deepEqual(commands, []);
+  });
+
+  it("is taken once the chat is laid out", () => {
+    const [laidOut] = sent(initialModel, { type: "laidOut" });
+    const [next] = update(laidOut, look);
+    assert.notStrictEqual(next, laidOut);
+    assert.equal(next.pill.status, "working");
+  });
+});
+
 describe("the program as its pane opens", () => {
+  it("asks for the agent programs and the machines once each", () => {
+    const host = { app: (): AppSeen => SEEN, macOS: false, local: () => undefined } as unknown as ConversationHost;
+    const [, commands] = conversationProgram(host, {} as ScreenHandles).init({ terminal: "t1" });
+    const asked = commands.filter((command) => command.type.startsWith("app."));
+    assert.deepEqual(asked, [{ type: "app.programs" }, { type: "app.machines" }]);
+  });
+
   it("holds the named terminal, the platform and the branch read before any draw", () => {
     const host = {
-      app: (terminal: string | undefined): AppSeen => ({ ...SEEN, branch: terminal === "t1" ? "main" : undefined }),
+      app: (terminal: string | undefined): AppSeen => ({
+        ...SEEN,
+        branch: terminal === "t1" ? "main" : undefined,
+        local: undefined,
+      }),
       macOS: true,
+      local: (): undefined => undefined,
     } as unknown as ConversationHost;
     const [model] = conversationProgram(host, {} as ScreenHandles).init({ terminal: "t1" });
     assert.deepEqual(
-      { terminal: model.terminal, macOS: model.macOS, branch: model.branch },
-      { terminal: "t1", macOS: true, branch: "main" },
+      { terminal: model.terminal, macOS: model.macOS, branch: model.branch, local: model.local },
+      { terminal: "t1", macOS: true, branch: "main", local: undefined },
     );
+  });
+
+  it("holds the machines read before it opened", () => {
+    const app = (): AppSeen => ({ ...SEEN, local: undefined });
+    const host = { app, macOS: false, local: () => ["m1"] } as unknown as ConversationHost;
+    const [model] = conversationProgram(host, {} as ScreenHandles).init({ terminal: "t1" });
+    assert.deepEqual(model.local, ["m1"]);
   });
 });
 

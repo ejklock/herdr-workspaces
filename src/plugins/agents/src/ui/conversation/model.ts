@@ -36,6 +36,9 @@ export type SeenRow = {
   readonly program: TerminalProgram | undefined;
 };
 
+/** What the drawing reads of a terminal's entry in the agent list: its address, its agent's status and program name. */
+export type SeenAgent = Pick<AgentRow, "address" | "status" | "program">;
+
 /**
  * What the drawing shows of the app, as read before a draw, narrowed to the terminal the pane's props name. It is compared
  * as text at each draw, so it holds no whole list.
@@ -53,14 +56,17 @@ export type AppSeen = {
   /** The terminal's row in the terminal list; undefined when the app does not list it. */
   readonly row: SeenRow | undefined;
   /** The terminal's entry in the agent list; undefined when its agent reports nothing. */
-  readonly agent: AgentRow | undefined;
+  readonly agent: SeenAgent | undefined;
   /** The terminal's status, as its agent, else its pane, else the terminal list reports it. */
   readonly status: Status | undefined;
+  /** The machines that run on this computer, as last listed by any pane; undefined until a listing answered. */
+  readonly local: readonly string[] | undefined;
 };
 
 /**
  * The state the session last reported, the last reading of the app that the session was told about, the input card's part,
- * the request card's, the running pill's, the sub-agent's and the pictures', and what the drawing shows of the app.
+ * the request card's, the running pill's, the sub-agent's and the pictures', what the drawing shows of the app, whether
+ * the chat is laid out and has entered, and the agent programs and local machines the app was asked for.
  */
 export type Model = {
   readonly session: SessionState;
@@ -73,13 +79,41 @@ export type Model = {
   readonly images: ImagesModel;
   /** The terminal the pane's props name; undefined for a pane that names none. */
   readonly terminal: string | undefined;
-  /** The last reading of what the drawing shows of the app, without the branch, which is held apart. */
-  readonly app: Omit<AppSeen, "branch">;
+  /** The last reading of what the drawing shows of the app, without the branch and the machines, which are held apart. */
+  readonly app: Omit<AppSeen, "branch" | "local">;
   /** The branch last read from a pane that showed the terminal, which a parked terminal keeps; null until one named it. */
   readonly branch: string | null;
   /** Whether the window runs on macOS, which says how the key held with Enter is written. */
   readonly macOS: boolean;
+  /** Whether the chat has been laid out. */
+  readonly laidOut: boolean;
+  /** Whether the chat's content has entered: it is drawn at its start until then. */
+  readonly entered: boolean;
+  /** The keys of the agent programs Herdr knows; empty until they are read. */
+  readonly agentPrograms: readonly string[];
+  /** The machines that run on this computer, as last listed by any pane; undefined until a listing answered. */
+  readonly local: readonly string[] | undefined;
 };
+
+/** What happened to the chat's place in the app, or was read of the app once as the pane opened. */
+export type AppMsg =
+  /** The chat was given a size. */
+  | { readonly type: "laidOut" }
+  /** The wait before the content's entrance ended. */
+  | { readonly type: "entered" }
+  /** The keys of the agent programs Herdr knows. */
+  | { readonly type: "programs"; readonly keys: readonly string[] }
+  /** The machines that run on this computer. */
+  | { readonly type: "machines"; readonly local: readonly string[] };
+
+/**
+ * What the program asks of the app: the wait before the content's entrance, the agent programs Herdr knows and the
+ * machines that run on this computer.
+ */
+export type AppCommand =
+  | { readonly type: "app.enter" }
+  | { readonly type: "app.programs" }
+  | { readonly type: "app.machines" };
 
 /** What reaches the root program. */
 export type Msg =
@@ -101,6 +135,8 @@ export type Msg =
   | { readonly type: "images"; readonly msg: ImagesMsg | undefined }
   /** The reading of what the drawing shows of the app, taken at each draw and sent when it differs from the last. */
   | { readonly type: "app"; readonly seen: AppSeen }
+  /** What happened to the chat's place in the app, or what one of the app's commands answered. */
+  | { readonly type: "appEvent"; readonly msg: AppMsg }
   | { readonly type: "commandFailed"; readonly command: string; readonly why: string };
 
 /** Tell the session what the chat sees, after the draw that showed it. */
@@ -113,8 +149,8 @@ export type ObserveCommand = {
 /**
  * What the program asks of the host: the session's look, a method of the shared composer, something done to the composer's
  * field, a read or a pick of the completion menu, a recall or a caret of the sent messages' arrows, the showing of a
- * sub-agent's conversation by the list, what the request card asks of the screen, what the sub-agent's part asks or what
- * the pictures' part asks.
+ * sub-agent's conversation by the list, what the request card asks of the screen, what the sub-agent's part asks, what
+ * the pictures' part asks or what the program asks of the app.
  */
 export type Command =
   | ObserveCommand
@@ -125,7 +161,8 @@ export type Command =
   | ListCommand
   | RequestHostCommand
   | SubAgentCommand
-  | ImagesCommand;
+  | ImagesCommand
+  | AppCommand;
 
 /** The model before the session has said anything. */
 export const initialModel: Model = {
@@ -140,4 +177,8 @@ export const initialModel: Model = {
   app: { options: {}, theme: {}, zoom: 1, mono: "", row: undefined, agent: undefined, status: undefined },
   branch: null,
   macOS: false,
+  laidOut: false,
+  entered: false,
+  agentPrograms: [],
+  local: undefined,
 };
