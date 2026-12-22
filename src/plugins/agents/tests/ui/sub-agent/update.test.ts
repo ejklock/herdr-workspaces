@@ -27,10 +27,10 @@ describe("a choice of the conversation to show", () => {
     unmoved(initialSubAgent, { type: "choose", callId: undefined });
   });
 
-  it("of another sub-agent resets the turns drawn and asks to open it, then for the keyboard", () => {
+  it("of another sub-agent resets the turns drawn and asks to open it, and for no keyboard", () => {
     const [after, commands] = updateSubAgent(model({ shown: "a", turnsDrawn: 2 }), { type: "choose", callId: "b" });
     assert.deepEqual(after, model({ shown: "b" }));
-    assert.deepEqual(commands, [{ type: "subAgent.open", callId: "b" }, { type: "subAgent.takeKeyboard" }]);
+    assert.deepEqual(commands, [{ type: "subAgent.open", callId: "b" }]);
   });
 
   it("of the main agent leaves the sub-agent and asks to open the main conversation", () => {
@@ -39,7 +39,7 @@ describe("a choice of the conversation to show", () => {
       callId: undefined,
     });
     assert.deepEqual(after, initialSubAgent);
-    assert.deepEqual(commands, [{ type: "subAgent.open", callId: undefined }, { type: "subAgent.takeKeyboard" }]);
+    assert.deepEqual(commands, [{ type: "subAgent.open", callId: undefined }]);
   });
 });
 
@@ -53,6 +53,33 @@ describe("the sub-agent the pane's props name", () => {
   it("changes nothing when the props name none", () => {
     unmoved(initialSubAgent, { type: "pin", callId: undefined });
   });
+});
+
+describe("the Open in pane button of a sub-agent's view", () => {
+  it("asks for one split naming that sub-agent, and changes nothing shown", () => {
+    const before = model({ shown: "a", turnsDrawn: 2 });
+    const [after, commands] = updateSubAgent(before, { type: "paneButton", callId: "a" });
+    assert.strictEqual(after, before);
+    assert.deepEqual(commands, [{ type: "subAgent.openInPane", callId: "a" }]);
+  });
+});
+
+describe("what a command of the sub-agent answers", () => {
+  const rows = [
+    ["subAgent.open", "done"],
+    ["subAgent.open", "failed"],
+    ["subAgent.follow", "done"],
+    ["subAgent.follow", "failed"],
+    ["subAgent.loadEarlier", "done"],
+    ["subAgent.loadEarlier", "failed"],
+    ["subAgent.openInPane", "done"],
+    ["subAgent.openInPane", "failed"],
+    ["subAgent.openInPane", "skipped"],
+  ] as const;
+  for (const [command, outcome] of rows)
+    it(`changes nothing and asks nothing: ${command} ${outcome}`, () => {
+      unmoved(model({ shown: "a", turnsDrawn: 2 }), { type: "answered", command, outcome });
+    });
 });
 
 describe("the turns of the sub-agent drawn", () => {

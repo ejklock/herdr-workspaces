@@ -112,7 +112,15 @@ export const writeTextFile = async (path: string, text: string, expected: string
   files.set(path, text);
   return null;
 };
-export const run = () => null;
+/** Every command the chat ran on the app, in order, with its arguments. */
+export const runs: { name: string; args: unknown }[] = [];
+/** The error the app answers every command with; undefined while it runs them. */
+export const refusal: { error: Error | undefined } = { error: undefined };
+export const run = (name: string, args?: unknown) => {
+  runs.push({ name, args });
+  if (refusal.error !== undefined) throw refusal.error;
+  return null;
+};
 export const setShared = () => null;
 export const shared = () => undefined;
 export const settings = () => ({ zoom: 1, font_family: "" });

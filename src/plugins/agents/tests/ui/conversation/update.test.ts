@@ -254,6 +254,39 @@ describe("a message of the request card", () => {
   });
 });
 
+describe("a message of the sub-agent's part", () => {
+  const choose: Msg = { type: "subAgent", msg: { type: "choose", callId: "a" } };
+
+  it("is taken by that part of the program, which asks its commands", () => {
+    const { model, commands } = run([choose]);
+    assert.equal(model.subAgent.shown, "a");
+    assert.strictEqual(model.composer, initialModel.composer);
+    assert.deepEqual(commands, [[{ type: "subAgent.open", callId: "a" }]]);
+  });
+
+  it("keeps the model when it changes nothing: the same choice, an answer, and a watch that read nothing", () => {
+    const chosen = run([choose]).model;
+    const after = run(
+      [
+        choose,
+        { type: "subAgent", msg: { type: "answered", command: "subAgent.open", outcome: "done" } },
+        { type: "subAgent", msg: undefined },
+      ],
+      chosen,
+    );
+    assert.strictEqual(after.model, chosen);
+    assert.deepEqual(after.commands, [[], [], []]);
+  });
+
+  it("asks for an earlier page at a tick of a pinned pane that has not found its sub-agent, and keeps the model", () => {
+    const pinned = run([{ type: "subAgent", msg: { type: "pin", callId: "a" } }]).model;
+    const tick: Msg = { type: "subAgent", msg: { type: "watch", found: false, earlier: "available" } };
+    const ticks = run([tick], pinned);
+    assert.strictEqual(ticks.model, pinned);
+    assert.deepEqual(ticks.commands, [[{ type: "subAgent.loadEarlier" }]]);
+  });
+});
+
 describe("a command that failed", () => {
   it("changes nothing and asks for nothing", () => {
     const first = run([

@@ -74,14 +74,14 @@ for (const place of ["chat", "pane"] as const)
 
     it("asks for a draw for the choice and one for each change of the field that follows", async () => {
       const chat = await withSubAgentsListed(place);
-      assert.equal(await asksOver(chat, SETTLE_MS, () => click(chat, REVIEWER_ENTRY)), place === "chat" ? 2 : 3);
+      assert.equal(await asksOver(chat, SETTLE_MS, () => click(chat, REVIEWER_ENTRY)), 2);
       assert.equal(shownType(chat), "reviewer");
     });
 
     it("gives the main conversation back on leaving, in as many draws as the layout takes", async () => {
       const chat = await withSubAgentOpen(place, 2);
       await quiet(chat);
-      assert.equal(await asksOver(chat, SETTLE_MS, () => click(chat, "Back to main")), place === "chat" ? 2 : 4);
+      assert.equal(await asksOver(chat, SETTLE_MS, () => click(chat, "Back to main")), place === "chat" ? 2 : 3);
       assert.equal(subAgentShown(chat), false);
       assert.equal(hasCard(chat), true);
     });

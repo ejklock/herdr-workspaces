@@ -1,6 +1,6 @@
 // The chat view's root program: the session's reports become the model, a change of what the chat sees asks the session
-// to look again, the input card's messages go to the composer's part of the program, the request card's to its own and the
-// looks of the running pill's watch to the pill's.
+// to look again, the input card's messages go to the composer's part of the program, the request card's to its own, the
+// looks of the running pill's watch to the pill's and what moves the sub-agent shown to the sub-agent's.
 import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
 import type { ComposerMsg } from "#ui/composer/model.ts";
 import { updateComposer } from "#ui/composer/update.ts";
@@ -9,6 +9,8 @@ import type { PillLook } from "#ui/pill/model.ts";
 import { updatePill } from "#ui/pill/update.ts";
 import type { RequestMsg } from "#ui/request/model.ts";
 import { updateRequest } from "#ui/request/update.ts";
+import type { SubAgentMsg } from "#ui/sub-agent/model.ts";
+import { updateSubAgent } from "#ui/sub-agent/update.ts";
 
 type Step = readonly [Model, readonly Command[]];
 type Conversation = Extract<SessionState, { kind: "conversation" }>;
@@ -108,6 +110,13 @@ function pillStep(model: Model, look: PillLook | undefined): Step {
   return [pill === model.pill ? model : { ...model, pill }, []];
 }
 
+/** The sub-agent's part of the program takes the message; none takes nothing. */
+function subAgentStep(model: Model, msg: SubAgentMsg | undefined): Step {
+  if (msg === undefined) return [model, []];
+  const [subAgent, commands] = updateSubAgent(model.subAgent, msg);
+  return [subAgent === model.subAgent ? model : { ...model, subAgent }, commands];
+}
+
 /**
  * The model after one message and the commands it asks for.
  *
@@ -129,6 +138,8 @@ export function update(model: Model, msg: Msg): Step {
       return requestStep(model, msg.msg);
     case "pill":
       return pillStep(model, msg.look);
+    case "subAgent":
+      return subAgentStep(model, msg.msg);
     case "commandFailed":
       return [model, []];
   }

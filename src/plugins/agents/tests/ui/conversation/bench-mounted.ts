@@ -45,6 +45,8 @@ export const {
   listedPanes,
   program,
   screen,
+  runs,
+  refusal,
 } = await import("./bench-herdr.ts");
 export { keyboard };
 export const { links } = await import("./bench-session-link.ts");
@@ -64,6 +66,8 @@ export function resetBench(): void {
   files.clear();
   notices.length = 0;
   hcCalls.length = 0;
+  runs.length = 0;
+  refusal.error = undefined;
   fields.length = 0;
   transcript.lines = [];
   arriving.lines = [];

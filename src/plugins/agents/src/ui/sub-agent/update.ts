@@ -1,6 +1,7 @@
 // The sub-agent state's `update`: what each message makes of the model and which commands it asks for. A pane opened for
 // a sub-agent keeps it whatever is chosen, and asks for earlier turns while the loaded ones do not name it, as
-// `#chat-view/pinned.ts` says. A message that changes nothing gives back the same model, so nothing is drawn for it.
+// `#chat-view/pinned.ts` says. A message that changes nothing gives back the same model, so nothing is drawn for it; so
+// does a press of the pane button and what a command answers, which change nothing shown.
 // Pure: it imports no Herdr and no kit.
 import { pinnedStep } from "#chat-view/pinned.ts";
 import type { SubAgentModel, SubAgentMsg, SubAgentStep } from "#ui/sub-agent/model.ts";
@@ -14,13 +15,10 @@ const pinnedTo = (model: SubAgentModel, callId: string | undefined): SubAgentSte
     ? unmoved(model)
     : [{ ...model, shown: callId, pinned: callId }, []];
 
-/** Another conversation to show: none of its turns is drawn yet, and the keyboard goes to what holds it once it shows. */
+/** Another conversation to show: none of its turns is drawn yet. The screen moves the keyboard itself, at the press. */
 function chosen(model: SubAgentModel, callId: string | undefined): SubAgentStep {
   if (model.pinned !== undefined || callId === model.shown) return unmoved(model);
-  return [
-    { ...model, shown: callId, turnsDrawn: undefined },
-    [{ type: "subAgent.open", callId }, { type: "subAgent.takeKeyboard" }],
-  ];
+  return [{ ...model, shown: callId, turnsDrawn: undefined }, [{ type: "subAgent.open", callId }]];
 }
 
 /**
@@ -44,5 +42,9 @@ export function updateSubAgent(model: SubAgentModel, msg: SubAgentMsg): SubAgent
       return model.pinned !== undefined && pinnedStep(msg.found, msg.earlier).loadEarlier
         ? [model, [{ type: "subAgent.loadEarlier" }]]
         : unmoved(model);
+    case "paneButton":
+      return [model, [{ type: "subAgent.openInPane", callId: msg.callId }]];
+    case "answered":
+      return unmoved(model);
   }
 }

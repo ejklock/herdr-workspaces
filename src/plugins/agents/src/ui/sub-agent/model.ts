@@ -19,35 +19,50 @@ export const initialSubAgent: SubAgentModel = {
   turnsDrawn: undefined,
 };
 
-/** What moves the state: the pane's props, a choice, a draw of the sub-agent's turns and a tick of the pinned pane's watch. */
+/** What a draw of the sub-agent's view holds, which the view follows. */
+export type SubAgentDrawn = {
+  /** How many turns of the sub-agent are drawn. */
+  readonly turns: number;
+  /** The index of the area's last child, the empty row under the conversation. */
+  readonly bottom: number;
+};
+
+/** What a tick of the watch over a pane opened for a sub-agent reads. */
+export type PinnedLook = {
+  /** Whether the loaded part of the main conversation names the sub-agent shown. */
+  readonly found: boolean;
+  readonly earlier: EarlierState;
+};
+
+/**
+ * What moves the state: the pane's props, a choice, a draw of the sub-agent's turns, a tick of the pinned pane's watch, a
+ * press of the pane button and what a command answers.
+ */
 export type SubAgentMsg =
   /** The sub-agent the pane was opened for, as its props name it; undefined for a pane opened for none. */
   | { readonly type: "pin"; readonly callId: string | undefined }
   /** A sub-agent to show, or the main agent's conversation for undefined. */
   | { readonly type: "choose"; readonly callId: string | undefined }
+  | ({ readonly type: "drawn" } & SubAgentDrawn)
+  | ({ readonly type: "watch" } & PinnedLook)
+  /** A press of Open in pane in the view of this sub-agent. */
+  | { readonly type: "paneButton"; readonly callId: string }
+  /** How a command ended: it was done, it failed, or there was nothing to do it with. */
   | {
-      readonly type: "drawn";
-      /** How many turns of the sub-agent are drawn. */
-      readonly turns: number;
-      /** The index of the area's last child, the empty row under the conversation. */
-      readonly bottom: number;
-    }
-  | {
-      readonly type: "watch";
-      /** Whether the loaded part of the main conversation names the sub-agent shown. */
-      readonly found: boolean;
-      readonly earlier: EarlierState;
+      readonly type: "answered";
+      readonly command: SubAgentCommand["type"];
+      readonly outcome: "done" | "failed" | "skipped";
     };
 
 /** What the host is to do after a message. */
 export type SubAgentCommand =
   /** Has the session follow this sub-agent in full, or none for undefined. */
   | { readonly type: "subAgent.open"; readonly callId: string | undefined }
-  /** Gives the keyboard to what holds it now. */
-  | { readonly type: "subAgent.takeKeyboard" }
   /** Takes the sub-agent's view to the child at this index. */
   | { readonly type: "subAgent.follow"; readonly bottom: number }
-  | { readonly type: "subAgent.loadEarlier" };
+  | { readonly type: "subAgent.loadEarlier" }
+  /** Opens this sub-agent in a pane beside this one, which shows it alone. */
+  | { readonly type: "subAgent.openInPane"; readonly callId: string };
 
 /** The model after a message, and the commands it asks for, in order. */
 export type SubAgentStep = readonly [SubAgentModel, readonly SubAgentCommand[]];

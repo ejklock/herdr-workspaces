@@ -6,18 +6,20 @@ import type { ComposerModel, ComposerMsg } from "#ui/composer/model.ts";
 import type { Model, Msg } from "#ui/conversation/model.ts";
 import type { PillMark } from "#ui/pill/model.ts";
 import type { RequestModel, RequestMsg } from "#ui/request/model.ts";
+import type { SubAgentModel, SubAgentMsg } from "#ui/sub-agent/model.ts";
 
 /** One child of the program as the screen is lent it: its part of the model and the way to send it a message. */
 export type Lent<ChildModel, ChildMsg> = { readonly model: ChildModel; readonly send: (msg: ChildMsg) => void };
 
 /**
- * The parts of the program's model the screen draws besides the session's state: the input card's and the request card's,
- * each with the way to send it a message, and the running pill's mark, which takes none.
+ * The parts of the program's model the screen draws besides the session's state: the input card's, the request card's and
+ * the sub-agent's, each with the way to send it a message, and the running pill's mark, which takes none.
  */
 export type LentParts = {
   readonly composer: Lent<ComposerModel, ComposerMsg>;
   readonly request: Lent<RequestModel, RequestMsg>;
   readonly pill: PillMark;
+  readonly subAgent: Lent<SubAgentModel, SubAgentMsg>;
 };
 
 /** The retained host objects the root program draws through: the screen, which draws a state of the session with those parts. */
@@ -30,7 +32,7 @@ export type ScreenHandles = {
  *
  * @param {Model} model - The state the session last reported.
  * @param {ScreenHandles} handles - The screen that draws it.
- * @param {(msg: Msg) => void} dispatch - Sends a message to the program, which the messages of the two cards travel through.
+ * @param {(msg: Msg) => void} dispatch - Sends a message to the program, which the messages of the lent parts travel through.
  * @returns {Element} The chat's root element.
  */
 export const conversationView = (model: Model, handles: ScreenHandles, dispatch: (msg: Msg) => void): Element =>
@@ -38,4 +40,5 @@ export const conversationView = (model: Model, handles: ScreenHandles, dispatch:
     composer: { model: model.composer, send: (msg) => dispatch({ type: "composer", msg }) },
     request: { model: model.request, send: (msg) => dispatch({ type: "request", msg }) },
     pill: model.pill.mark,
+    subAgent: { model: model.subAgent, send: (msg) => dispatch({ type: "subAgent", msg }) },
   });

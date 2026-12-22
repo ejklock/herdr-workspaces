@@ -120,8 +120,15 @@ import { pressCardKey, REQUEST_BINDINGS, type CardKey } from "./request-card.ts"
 import { RequestDesk } from "./requests.ts";
 import { initialRequest, type RequestModel, type RequestMsg, type WaitingAgent } from "#ui/request/model.ts";
 import { requestAdapters } from "#adapters/request.ts";
-import { initialSubAgent, type SubAgentCommand, type SubAgentModel, type SubAgentMsg } from "#ui/sub-agent/model.ts";
+import {
+  initialSubAgent,
+  type PinnedLook,
+  type SubAgentDrawn,
+  type SubAgentModel,
+  type SubAgentMsg,
+} from "#ui/sub-agent/model.ts";
 import { updateSubAgent } from "#ui/sub-agent/update.ts";
+import { subAgentAdapters } from "#adapters/sub-agent.ts";
 import type { LentParts } from "#ui/conversation/view.ts";
 import { claimsOf, claimsWith, focusArrived, ownPaneAfter, sameClaims, type PaneProof } from "./own-pane.ts";
 import { pinnedStep, SUB_AGENT_MISSING } from "./pinned.ts";
@@ -189,9 +196,6 @@ const liveTerminals = (): TerminalRow[] =>
  * @returns {StatusLists} The agents, the panes and the terminals.
  */
 const statusLists = (): StatusLists => ({ agents: agents(), panes: panes(), terminals: liveTerminals() });
-
-/** What a key of the list needs of the view to have the chat drawn again: a press from the field's key bindings has the key's context, one the root program's command runs has the view's. */
-type Notifier = Pick<Context, "notify">;
 
 /** Whether the completion menu's keys were bound: the keymap is the app's, so once for every chat view. */
 let menuKeysBound = false;
@@ -369,8 +373,10 @@ class ChatScreen {
   /** Whether this copy is the hidden one in the layout, which only looks at the queue and draws nothing. */
   private host = false;
 
-  /** Which sub-agent's conversation the chat shows, the one this pane was opened for and the turns of it drawn. */
-  private subAgent: SubAgentModel = initialSubAgent;
+  /** The sub-agent's part of the program's model as the last draw showed it, or as a choice since has made it: the one shown and the one this pane was opened for. */
+  private drawnSubAgent: SubAgentModel = initialSubAgent;
+  /** Sends a message of the sub-agent's part to the root program; lent at each draw. */
+  private sendSubAgent: ((msg: SubAgentMsg) => void) | undefined;
   /** This copy's token in the shared pane claims, and the pane it learned it holds (own-pane.ts). */
   private readonly token = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
   private ownPane: string | undefined;
@@ -413,8 +419,6 @@ class ChatScreen {
     }
     const named: unknown = given["terminal"];
     this.terminal = typeof named === "string" && named !== "" ? named : undefined;
-    const pinned: unknown = given["subAgent"];
-    this.stepSubAgent({ type: "pin", callId: typeof pinned === "string" && pinned !== "" ? pinned : undefined });
     this.subScroll = ScrollHandle.new();
     this.readBranch();
     this.scroll = ScrollHandle.new();
@@ -461,7 +465,6 @@ class ChatScreen {
     this.polling = cx.timer.every(SCROLL_POLL_MS, (cx) => {
       this.frameNow = Date.now();
       this.watchScroll(cx);
-      this.watchPinned();
       this.watchPending(cx);
       this.settleClocks(cx);
       this.watchRecheck(cx);
@@ -879,7 +882,7 @@ class ChatScreen {
       this.jump = false;
     }
     // A sub-agent is followed from the change that makes its watch, which a draw must not start.
-    this.session?.openSubAgent(this.subAgent.shown);
+    this.session?.openSubAgent(this.drawnSubAgent.shown);
   }
 
   /** Starts the entrance of the turns that arrived, once, a moment after they were drawn at their start. */
@@ -1019,7 +1022,7 @@ class ChatScreen {
       this.hidden ||
       scroll === undefined ||
       state?.kind !== "conversation" ||
-      this.subAgent.pinned !== undefined ||
+      this.drawnSubAgent.pinned !== undefined ||
       this.shownAgent() !== undefined
     )
       return;
@@ -1069,8 +1072,10 @@ class ChatScreen {
    * @param {LentParts} parts - The composer's part of the program's model, which says whether a send was pressed that the store has not reported on yet, the request card's part, each with the way to send it a message, and the running pill's mark. Each card's actions use the sender the last draw was lent.
    * @returns {Element} The chat's root element.
    */
-  draw(view: SessionState, { composer, request, pill }: LentParts): Element {
+  draw(view: SessionState, { composer, request, pill, subAgent }: LentParts): Element {
     this.drawnPill = pill;
+    this.sendSubAgent = subAgent.send;
+    this.drawnSubAgent = subAgent.model;
     this.sendComposer = composer.send;
     this.sendRequest = request.send;
     this.drawnRequest = request.model;
@@ -1253,7 +1258,7 @@ class ChatScreen {
     if (view.kind !== "conversation") return this.message(view, chat, palette);
     const agent = this.shownAgent();
     if (agent !== undefined) return this.subAgentView(view, agent, palette);
-    if (this.subAgent.pinned !== undefined) {
+    if (this.drawnSubAgent.pinned !== undefined) {
       const missing = pinnedStep(false, view.earlier).show === "missing";
       return this.message(
         missing
@@ -1267,21 +1272,27 @@ class ChatScreen {
   }
 
   /**
-   * A pane opened for a sub-agent the loaded part of the main conversation does not name asks for earlier turns, one
-   * page at a time, until it is named or the start is read.
+   * What a tick of the watch over a pane opened for a sub-agent reads: whether the loaded part of the main conversation
+   * names it, and where the earlier turns stand. Finding it reads the whole conversation, so only such a pane asks.
+   *
+   * @param {string} callId - The call id of the sub-agent the pane was opened for.
+   * @returns {PinnedLook | undefined} The reading; undefined until the chat is laid out and shows a conversation.
    */
-  private watchPinned(): void {
-    // A chat pinned to none looks for nothing: finding its sub-agent reads the whole conversation.
-    if (this.hidden || this.subAgent.pinned === undefined) return;
+  pinnedLook(callId: string): PinnedLook | undefined {
     const state = this.session?.state();
-    if (state?.kind !== "conversation") return;
-    this.stepSubAgent({ type: "watch", found: this.shownAgent() !== undefined, earlier: state.earlier });
+    if (this.hidden || state?.kind !== "conversation") return undefined;
+    return { found: this.agentOf(callId) !== undefined, earlier: state.earlier };
+  }
+
+  /** The sub-agent of that call, as the main conversation says it now; undefined while the conversation does not name it. */
+  private agentOf(callId: string): SubAgent | undefined {
+    return this.session?.subAgents().find((agent) => agent.callId === callId);
   }
 
   /** The sub-agent shown, as the main conversation says it now; undefined while none is or the conversation does not name it. */
   private shownAgent(): SubAgent | undefined {
-    const { shown } = this.subAgent;
-    return shown === undefined ? undefined : this.session?.subAgents().find((agent) => agent.callId === shown);
+    const { shown } = this.drawnSubAgent;
+    return shown === undefined ? undefined : this.agentOf(shown);
   }
 
   /** What the drawing of the sub-agents asks of this view. */
@@ -1294,48 +1305,41 @@ class ChatScreen {
       now: Date.now(),
       ticking: (key, read) => this.ticking(key, read),
       live: (callId) => this.session?.subAgentLive(callId),
-      choose: (callId, cx) => this.choose(callId, cx),
+      choose: (callId) => this.choose(callId),
     };
   }
 
-  /** Shows a sub-agent's conversation, or the main agent's for undefined; a pane opened for a sub-agent keeps it. */
-  private choose(callId: string | undefined, cx: Notifier): void {
-    const before = this.subAgent;
-    this.stepSubAgent({ type: "choose", callId });
-    if (this.subAgent !== before) cx.notify();
+  /**
+   * Shows a sub-agent's conversation, or the main agent's for undefined; a pane opened for a sub-agent keeps it. The
+   * choice goes to the root program, and the keyboard moves at the press itself, so an Esc that comes before the next
+   * draw reaches the view shown. The field keeps it, so Esc comes back here and what is typed still goes to the main
+   * agent; in place of the pane, where no field is drawn, the view itself takes it.
+   *
+   * @param {string | undefined} callId - The call id of the sub-agent; undefined for the main agent's conversation.
+   */
+  private choose(callId: string | undefined): void {
+    const msg: SubAgentMsg = { type: "choose", callId };
+    const [next] = updateSubAgent(this.drawnSubAgent, msg);
+    this.sendSubAgent?.(msg);
+    if (next === this.drawnSubAgent) return;
+    this.drawnSubAgent = next;
+    this.keyboardHolder().focus();
   }
 
-  /** Moves the sub-agent state by a message and does what it then asks, with the new state already held. */
-  private stepSubAgent(msg: SubAgentMsg): void {
-    const [model, commands] = updateSubAgent(this.subAgent, msg);
-    this.subAgent = model;
-    for (const command of commands) this.runSubAgent(command);
+  /** The terminal the pane's props name; undefined for a pane that names none. */
+  namedTerminal(): string | undefined {
+    return this.terminal;
   }
 
-  private runSubAgent(command: SubAgentCommand): void {
-    switch (command.type) {
-      case "subAgent.open":
-        this.session?.openSubAgent(command.callId);
-        return;
-      // The field keeps the keyboard, so Esc comes back here and what is typed still goes to the main agent; in place of
-      // the pane, where no field is drawn, the view itself takes it.
-      case "subAgent.takeKeyboard":
-        this.keyboardHolder().focus();
-        return;
-      case "subAgent.follow": {
-        const scroll = this.subScroll;
-        this.asyncContext?.timer.after(ENTER_DELAY_MS, () => scroll?.scroll_to_item(command.bottom));
-        return;
-      }
-      case "subAgent.loadEarlier":
-        this.session?.loadEarlier();
-    }
+  /** The scroll of the sub-agent's view; undefined for the hidden copy, which draws none. */
+  subAgentScroll(): ScrollHandle | undefined {
+    return this.subScroll;
   }
 
   /** What takes the keyboard now: the view itself while it shows a sub-agent in place of the pane, else the card's field. */
   private keyboardHolder(): { focus(): void } {
     if (this.drawnRequest.shown !== undefined && this.requestFocus !== undefined) return this.requestFocus;
-    const { shown, pinned } = this.subAgent;
+    const { shown, pinned } = this.drawnSubAgent;
     const inPane = shown !== undefined && pinned === undefined && subAgentPlace(layoutOptions()) === "pane";
     return (inPane ? this.paneFocus : this.field) ?? { focus: () => undefined };
   }
@@ -1381,12 +1385,12 @@ class ChatScreen {
    * @param {string} key - `MAIN_ENTRY` for the main agent's conversation, else a sub-agent's call id.
    */
   openEntry(key: string): void {
-    this.choose(key === MAIN_ENTRY ? undefined : key, { notify: () => this.asyncContext?.notify() });
+    this.choose(key === MAIN_ENTRY ? undefined : key);
   }
 
   /** Shows the main agent's conversation in place of a sub-agent's, as the root program's Esc asked. */
   leaveSubAgent(): void {
-    this.choose(undefined, { notify: () => this.asyncContext?.notify() });
+    this.choose(undefined);
   }
 
   /** The messages ↑ brings back for the terminal the card acts on, newest first; none while no conversation is drawn. */
@@ -1483,18 +1487,8 @@ class ChatScreen {
 
   /** Whether the chat shows a sub-agent's conversation instead of the main agent's, and whether a pane shows it alone. */
   private shownSubAgent(): { subAgentShown: boolean; pinned: boolean } {
-    const { shown, pinned } = this.subAgent;
+    const { shown, pinned } = this.drawnSubAgent;
     return { subAgentShown: shown !== undefined || pinned !== undefined, pinned: pinned !== undefined };
-  }
-
-  /** Opens the sub-agent shown in a pane beside this one, which shows it alone. */
-  private openInPane(callId: string): void {
-    if (this.terminal === undefined) return;
-    void run("pane.split", {
-      direction: "right",
-      mod: "chat-view",
-      props: { terminal: this.terminal, subAgent: callId },
-    });
   }
 
   /** How many of the conversation's sub-agents run now. */
@@ -1565,7 +1559,7 @@ class ChatScreen {
       .gap(SPACE.section)
       .overflow_y_scrollbar();
     const tracked = this.subScroll === undefined ? area : area.track_scroll(this.subScroll);
-    const pinned = this.subAgent.pinned !== undefined;
+    const pinned = this.drawnSubAgent.pinned !== undefined;
     const parts = subAgentViewParts({
       place: subAgentPlace(this.options),
       pinned,
@@ -1574,8 +1568,10 @@ class ChatScreen {
     const header = drawSubAgentHeader(
       subAgents,
       {
-        back: pinned ? undefined : (cx) => this.choose(undefined, cx),
-        openInPane: parts.openInPane ? () => this.openInPane(agent.callId) : undefined,
+        back: pinned ? undefined : () => this.choose(undefined),
+        openInPane: parts.openInPane
+          ? () => this.sendSubAgent?.({ type: "paneButton", callId: agent.callId })
+          : undefined,
       },
       agent,
       HEADER_HEIGHT,
@@ -1642,18 +1638,44 @@ class ChatScreen {
     };
   }
 
+  /**
+   * What the view of a sub-agent holds: its transcript as followed now, the prompt and the turns to draw, whether the
+   * line of a transcript not read yet is among them, and the index of the empty row under all of it.
+   */
+  private subAgentContent(agent: SubAgent) {
+    const live = this.session?.subAgentLive(agent.callId);
+    const split = promptOf(this.subRows.of(live?.turns ?? []));
+    const unread = live?.loaded !== true;
+    // The footer is drawn for a running sub-agent only, as `drawWorkingFooter` says.
+    const rows = [split.prompt !== undefined, unread, agent.state === "running"].filter(Boolean).length;
+    return { live, split, unread, bottom: split.turns.length + rows };
+  }
+
+  /**
+   * What a draw of a state of the session shows of a sub-agent's view, which the view follows.
+   *
+   * @param {SessionState} state - The state about to be drawn.
+   * @param {string} callId - The call id of the sub-agent shown.
+   * @returns {SubAgentDrawn | undefined} Its turns and the row under them; undefined while its view is not drawn.
+   */
+  subAgentDrawn(state: SessionState, callId: string): SubAgentDrawn | undefined {
+    const agent = state.kind === "conversation" ? this.agentOf(callId) : undefined;
+    if (agent === undefined) return undefined;
+    const { split, bottom } = this.subAgentContent(agent);
+    return { turns: split.turns.length, bottom };
+  }
+
   /** The rows of a sub-agent's conversation: the prompt's card, its turns, a line while it is not read, and its footer. */
   private subAgentRows(
     view: Extract<SessionState, { kind: "conversation" }>,
     agent: SubAgent,
     subAgents: SubAgentEnv,
   ): Element[] {
-    const live = this.session?.subAgentLive(agent.callId);
+    const { live, split, unread } = this.subAgentContent(agent);
     const env = this.drawEnv(subAgents, this.imageEnv(live?.source ?? view.source));
-    const split = promptOf(this.subRows.of(live?.turns ?? []));
     const content: Element[] = split.prompt === undefined ? [] : [drawPromptCard(subAgents, split.prompt)];
     content.push(...split.turns.map((turn) => drawTurn(env, turn)));
-    if (live?.loaded !== true)
+    if (unread)
       content.push(
         div()
           .text_size(LABEL_TEXT)
@@ -1661,7 +1683,6 @@ class ChatScreen {
           .child(agent.state === "running" ? FINDING_SUB_AGENT : EMPTY_CONVERSATION),
       );
     content.push(...drawWorkingFooter(subAgents, agent));
-    this.stepSubAgent({ type: "drawn", turns: split.turns.length, bottom: content.length });
     return content;
   }
 
@@ -1908,6 +1929,8 @@ export default class ChatView extends View {
         menuSeen: () => screen.menuSeen(),
         waiting: () => screen.waitingAgent(),
         pillLook: () => screen.pillLook(),
+        subAgentDrawn: (state, callId) => screen.subAgentDrawn(state, callId),
+        pinnedLook: (callId) => screen.pinnedLook(callId),
         session: sessionSource(link, (state) => screen.sessionArrived(state)),
         composer: composerSource(store, screen.composerSeat(), field),
         field: composerFieldSource(field, {
@@ -1946,6 +1969,16 @@ export default class ChatView extends View {
           }),
           ...listAdapters({
             screen: { open: (key) => screen.openEntry(key), leave: () => screen.leaveSubAgent() },
+            report: (message) => log.write("chat-view", message),
+          }),
+          ...subAgentAdapters({
+            session: link.session,
+            run,
+            screen: {
+              terminal: () => screen.namedTerminal(),
+              scroll: () => screen.subAgentScroll(),
+            },
+            sleep: clock.sleep,
             report: (message) => log.write("chat-view", message),
           }),
           ...requestAdapters({

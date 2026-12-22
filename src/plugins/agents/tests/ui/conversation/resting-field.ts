@@ -11,6 +11,7 @@ import {
   type FieldScreen,
 } from "#adapters/composer.ts";
 import { requestAdapters, type RequestScreen } from "#adapters/request.ts";
+import { subAgentAdapters, type SubAgentDeps } from "#adapters/sub-agent.ts";
 import type { RequestDesk } from "#chat-view/requests.ts";
 import type { ComposerField } from "#ui/composer/field.ts";
 import type {
@@ -23,6 +24,7 @@ import type {
 } from "#ui/composer/model.ts";
 import type { Msg } from "#ui/conversation/model.ts";
 import type { RequestHostCommand } from "#ui/request/model.ts";
+import type { SubAgentCommand } from "#ui/sub-agent/model.ts";
 
 /** The source of a field's events for a test that has no field. */
 export const idleField: SourceSub<Msg> = { key: FIELD_SOURCE, kind: "source", start: () => () => undefined };
@@ -47,14 +49,20 @@ export const restingField = (): FieldSeen => ({
  */
 export const restingMenu = (): MenuSeen => ({ terminal: undefined, draft: "", caret: 0, now: 0 });
 
-/** What the request card and the running pill watch in a chat that is not laid out and where no agent waits for the person. */
-export const restingAgent = { waiting: (): undefined => undefined, pillLook: (): undefined => undefined };
+/** What the request card, the running pill and the sub-agent's part watch in a chat that is not laid out, shows no sub-agent and where no agent waits for the person. */
+export const restingAgent = {
+  waiting: (): undefined => undefined,
+  pillLook: (): undefined => undefined,
+  subAgentDrawn: (): undefined => undefined,
+  pinnedLook: (): undefined => undefined,
+};
 
-/** The adapters of the field's commands, of the menu's, of the sent messages' and of the request card's, over a field, a store, a screen, a desk and a session that nothing calls. */
+/** The adapters of the field's commands, of the menu's, of the sent messages', of the request card's and of the sub-agent's, over a field, a store, a screen, a desk and a session that nothing calls. */
 export const restingFieldAdapters = (): Adapters<
-  FieldCommand | MenuCommand | HistoryCommand | ListCommand | RequestHostCommand,
+  FieldCommand | MenuCommand | HistoryCommand | ListCommand | RequestHostCommand | SubAgentCommand,
   Msg
 > => ({
+  ...subAgentAdapters({} as SubAgentDeps),
   ...requestAdapters({
     desk: {} as Pick<RequestDesk, "look" | "answer">,
     screen: {} as RequestScreen,

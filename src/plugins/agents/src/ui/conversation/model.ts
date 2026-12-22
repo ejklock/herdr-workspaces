@@ -13,6 +13,7 @@ import {
 } from "#ui/composer/model.ts";
 import { initialPill, type PillLook, type PillModel } from "#ui/pill/model.ts";
 import { initialRequest, type RequestHostCommand, type RequestModel, type RequestMsg } from "#ui/request/model.ts";
+import { initialSubAgent, type SubAgentCommand, type SubAgentModel, type SubAgentMsg } from "#ui/sub-agent/model.ts";
 
 /**
  * What the chat saw of the app at a draw: the terminal it shows, the address of every terminal that exists, and whether
@@ -28,7 +29,7 @@ export type Seen = {
 
 /**
  * The state the session last reported, the last reading of the app that the session was told about, the input card's part,
- * the request card's and the running pill's.
+ * the request card's, the running pill's and the sub-agent's.
  */
 export type Model = {
   readonly session: SessionState;
@@ -37,6 +38,7 @@ export type Model = {
   readonly composer: ComposerModel;
   readonly request: RequestModel;
   readonly pill: PillModel;
+  readonly subAgent: SubAgentModel;
 };
 
 /** What reaches the root program. */
@@ -53,6 +55,8 @@ export type Msg =
   | { readonly type: "request"; readonly msg: RequestMsg }
   /** What a tick of the running pill's watch read; undefined while the chat is not laid out, when nothing is noted. */
   | { readonly type: "pill"; readonly look: PillLook | undefined }
+  /** What the sub-agent's part of the program is sent; undefined for a reading or a tick that read nothing. */
+  | { readonly type: "subAgent"; readonly msg: SubAgentMsg | undefined }
   | { readonly type: "commandFailed"; readonly command: string; readonly why: string };
 
 /** Tell the session what the chat sees, after the draw that showed it. */
@@ -65,7 +69,7 @@ export type ObserveCommand = {
 /**
  * What the program asks of the host: the session's look, a method of the shared composer, something done to the composer's
  * field, a read or a pick of the completion menu, a recall or a caret of the sent messages' arrows, the showing of a
- * sub-agent's conversation by the list, or what the request card asks of the screen.
+ * sub-agent's conversation by the list, what the request card asks of the screen or what the sub-agent's part asks.
  */
 export type Command =
   | ObserveCommand
@@ -74,7 +78,8 @@ export type Command =
   | MenuCommand
   | HistoryCommand
   | ListCommand
-  | RequestHostCommand;
+  | RequestHostCommand
+  | SubAgentCommand;
 
 /** The model before the session has said anything. */
 export const initialModel: Model = {
@@ -83,4 +88,5 @@ export const initialModel: Model = {
   composer: initialComposer,
   request: initialRequest,
   pill: initialPill,
+  subAgent: initialSubAgent,
 };
