@@ -1,76 +1,68 @@
-// What the chat does as its scroll area moves, decided from the area's own numbers so it can be tested as data: stay
-// pinned to the newest row while it arrives, show the jump-to-latest button once the person scrolled up, and ask for
-// earlier turns when the top is reached.
+// What the chat keeps beside its main scroll area's handle, outside the root program's model: where the look before found
+// the area, so that a look during a scroll or a stream changes the model only when following or the button back changes,
+// which of the scrolls the model asks a draw has made, and where the area stood when a follow last asked for a draw.
+import type { AreaLook, AreaSample, ScrollIntent } from "#ui/scroll/model.ts";
 
-/** Where the scroll area is, in the pixels a script writes: how far it scrolled, the part on screen and the whole content. */
-export type Sample = { offset: number; viewport: number; content: number };
-
-/** What to do after a sample. */
-export type Decision = {
-  /** Whether the jump-to-latest button shows. */
-  jump: boolean;
-  /** The content grew under a pinned area: scroll to the bottom again. */
-  scrollToBottom: boolean;
-  /** The top was reached: ask for earlier turns. */
-  askEarlier: boolean;
+/** The part of a scroll handle a look reads. */
+export type WatchedArea = {
+  offset(): { y: number };
+  viewport_size(): { height: number };
+  content_size(): { height: number };
 };
 
-/** A view within this many pixels of the end is at the end, as the handle's own rule says. */
-const END_TOLERANCE = 1;
+/** An area's offset, the height of its part on screen and of its content, as one value to compare. */
+const standing = (offset: number, viewport: number, content: number): string => `${offset} ${viewport} ${content}`;
 
-/** A move up of less than this is the layout settling, not the person scrolling. */
-const MOVE_TOLERANCE = 0.5;
-
-/** The top is reached within this many pixels of it. */
-const TOP_REACH = 8;
-
-const NOTHING: Decision = { jump: false, scrollToBottom: false, askEarlier: false };
-
-/** Follows one conversation's scroll area, sample by sample. */
-export class ScrollFollow {
-  /** Whether the area follows the newest row. */
-  pinned = true;
-  private lastOffset: number | undefined;
-  private lastViewport: number | undefined;
-  private sampled = false;
+/** Remembers the last sample of the main area, for one state of the session, and the last scroll and draw asked of it. */
+export class AreaWatch {
+  private session: string | undefined;
+  private before: AreaSample | undefined;
+  private made: number | undefined;
+  private followedAt: string | undefined;
 
   /**
-   * @param {Sample} sample - The area's position now.
-   * @param {boolean} earlierAvailable - Whether earlier turns can be asked for now.
-   * @returns {Decision} The button, a scroll to the bottom and an ask for earlier turns. An area with no size yet
-   *   decides nothing. A move up unpins; reaching the end, or pressing the button, pins again; an area that grew
-   *   while pinned is scrolled to the bottom; the first sample of a conversation never asks for earlier turns, for the
-   *   area has not been scrolled to the end yet.
+   * @param {ScrollIntent | undefined} intent - The last scroll the model asks of a draw.
+   * @returns {ScrollIntent["target"] | undefined} Where this draw is to take the area; undefined when the model asks none
+   *   or the one it asks was made.
    */
-  sample(sample: Sample, earlierAvailable: boolean): Decision {
-    const { offset, viewport, content } = sample;
-    if (viewport <= 0) return { ...NOTHING, jump: !this.pinned };
-    const atEnd = offset + viewport >= content - END_TOLERANCE;
-    if (atEnd) this.pinned = true;
-    else if (this.lastOffset !== undefined && offset < this.lastOffset - MOVE_TOLERANCE && !this.grewTaller(viewport))
-      this.pinned = false;
-    const askEarlier = earlierAvailable && this.sampled && offset <= TOP_REACH;
-    this.lastOffset = offset;
-    this.lastViewport = viewport;
-    this.sampled = true;
-    return { jump: !this.pinned, scrollToBottom: this.pinned && !atEnd, askEarlier };
+  due(intent: ScrollIntent | undefined): ScrollIntent["target"] | undefined {
+    if (intent === undefined || intent.seq === this.made) return undefined;
+    this.made = intent.seq;
+    return intent.target;
   }
 
-  /** An area that grew taller (the input card shrank) is moved up by the layout, not by the person. */
-  private grewTaller(viewport: number): boolean {
-    return this.lastViewport !== undefined && viewport > this.lastViewport + MOVE_TOLERANCE;
+  /**
+   * A follow is asked of the handle outside a draw, so it asks for one. An area that the draw leaves where it was, short
+   * of its end, is followed again at each look, and must not be drawn each time.
+   *
+   * @param {WatchedArea} area - The main area's handle, just asked to show the newest row.
+   * @returns {boolean} Whether to ask for a draw: not when one was asked for the area as it stands, until a look finds it
+   *   standing elsewhere.
+   */
+  drawsFollow(area: WatchedArea): boolean {
+    const stands = standing(area.offset().y, area.viewport_size().height, area.content_size().height);
+    if (stands === this.followedAt) return false;
+    this.followedAt = stands;
+    return true;
   }
 
-  /** The person pressed the jump-to-latest button: the area follows the newest row again. */
-  jumped(): void {
-    this.pinned = true;
-  }
-
-  /** Another conversation takes the area: it starts at its newest row. */
-  reset(): void {
-    this.pinned = true;
-    this.lastOffset = undefined;
-    this.lastViewport = undefined;
-    this.sampled = false;
+  /**
+   * @param {string} session - The session's kind and epoch; another one starts with no sample before.
+   * @param {WatchedArea | undefined} area - The main area's handle; undefined while the area is not the one drawn.
+   * @returns {AreaLook} The area now and where the look before found it. An area that is not drawn, or has no size yet,
+   *   leaves the sample remembered as it was.
+   */
+  look(session: string, area: WatchedArea | undefined): AreaLook {
+    if (session !== this.session) {
+      this.session = session;
+      this.before = undefined;
+    }
+    const { before } = this;
+    if (area === undefined) return { offset: 0, viewport: 0, content: 0, before, tracked: false };
+    const sample = { offset: area.offset().y, viewport: area.viewport_size().height };
+    if (sample.viewport > 0) this.before = sample;
+    const content = area.content_size().height;
+    if (standing(sample.offset, sample.viewport, content) !== this.followedAt) this.followedAt = undefined;
+    return { ...sample, content, before, tracked: true };
   }
 }

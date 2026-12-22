@@ -27,7 +27,7 @@ import {
   window,
   writeTextFile,
 } from "herdr";
-import { ENTER, ENTER_DELAY_MS, ENTER_RISE, Palette, STATUS_PULSE } from "@herdr-ade/look";
+import { ENTER, ENTER_RISE, Palette, STATUS_PULSE } from "@herdr-ade/look";
 import { LogWriter } from "@herdr-ade/kernel";
 import { startProgram, type ProgramCopy } from "@herdr-ade/view-program";
 import { createHelperRunners } from "#helper/runner.ts";
@@ -58,7 +58,6 @@ import {
 import { makeComposerField, type ComposerFieldHandle } from "#ui/composer/view/handles.ts";
 import type { AppSeen, Seen, SeenAgent, SeenRow } from "#ui/conversation/model.ts";
 import { conversationProgram, pinnedBy, terminalNamedBy } from "#ui/conversation/program.ts";
-import { Arrivals } from "./arrivals.ts";
 import { fileSize } from "#ui/composer/attachments.ts";
 import {
   drawCard,
@@ -110,7 +109,7 @@ import { LaterActions, startLooking, type LookTask, type Observed } from "./look
 import { isHostCopy } from "./host.ts";
 import { sessionKey, type PendingMessage, type Shown } from "./pending.ts";
 import { ConversationRows, Disclosure, type ChatRows } from "./rows.ts";
-import { ScrollFollow } from "./scroll.ts";
+import { AreaWatch } from "./scroll.ts";
 import { ChatSession, type SessionState } from "./session.ts";
 import { shownTerminalOf } from "./shown.ts";
 import { MAIN_ENTRY, type ListKey } from "./subagent-keys.ts";
@@ -126,6 +125,8 @@ import { pressCardKey, REQUEST_BINDINGS, type CardKey } from "./request-card.ts"
 import { RequestDesk } from "./requests.ts";
 import { initialRequest, type RequestModel, type RequestMsg, type WaitingAgent } from "#ui/request/model.ts";
 import { requestAdapters } from "#adapters/request.ts";
+import { scrollAdapters } from "#adapters/scroll.ts";
+import { initialScroll, type ScrollLook, type ScrollModel, type ScrollMsg } from "#ui/scroll/model.ts";
 import {
   initialSubAgent,
   type PinnedLook,
@@ -159,8 +160,6 @@ const HEADER_HEIGHT = 44;
 const JUMP_HEIGHT = 32;
 const JUMP_BOTTOM = 16;
 
-/** How often the scroll area is looked at, to pin it to the newest row and to see when the top is reached. */
-const SCROLL_POLL_MS = 100;
 const SCROLL_AREA = "chat-scroll";
 const SUB_AGENT_AREA = "chat-sub-agent-scroll";
 const FINDING_SUB_AGENT = "Finding the sub-agent…";
@@ -377,15 +376,16 @@ class ChatScreen {
   private zoom = 1;
   private readonly rowModel = new ConversationRows();
   private readonly disclosure = new Disclosure();
-  private readonly arrivals = new Arrivals();
-  private readonly follow = new ScrollFollow();
   private readonly mounted = new Set<string>();
   private readonly heights = new Map<string, number>();
-  private jump = false;
-  private entranceScheduled = false;
-  private epoch: number | undefined;
-  /** How many turns were drawn when earlier turns were asked for, so the turn the person was at can be shown again. */
-  private anchor: number | undefined;
+  /** Where the look before found the main scroll area, and which scroll a draw made last. */
+  private readonly areaWatch = new AreaWatch();
+  /** Whether the last draw drew the main scroll area, rather than a sub-agent's view or a message. */
+  private mainDrawn = false;
+  /** The scroll's part of the program's model as the last draw was lent it. */
+  private drawnScroll: ScrollModel = initialScroll;
+  /** Sends a message of the scroll's part to the root program; lent at each draw. */
+  private sendScroll: ((msg: ScrollMsg) => void) | undefined;
   /** The composer's text field, which the root program fills, remakes and gives the keyboard through commands; undefined for the hidden copy. */
   private fieldHandle: ComposerFieldHandle | undefined;
   /** How the key held with Enter is written: `⌘` on macOS, `Ctrl+` elsewhere, as the window's platform says. */
@@ -398,8 +398,6 @@ class ChatScreen {
   private sendComposer: ((msg: ComposerMsg) => void) | undefined;
   /** This copy's own look at the agents for the messages queued behind a turn; its timer ends with the copy. */
   private looking: LookTask | undefined;
-  /** The poll that follows the scroll, the pending rows and the clocks every `SCROLL_POLL_MS`; it ends with the copy, so a closed copy asks for no draw. */
-  private polling: LookTask | undefined;
   /** The time the completion menu's lists are told fresh by; undefined for the hidden copy. */
   private clock: Clock | undefined;
   /** The focus handle of the field's wrapper, which carries the menu's key context. */
@@ -420,8 +418,9 @@ class ChatScreen {
   /** How many pending messages the last frame drew after the turns. */
   private pendingDrawn = 0;
   /**
-   * The local time every look at the pending messages judges by: taken once at each scroll poll, so the target the scroll
-   * area is sent to and the frame drawn after it agree on how many messages are pending when one is 30 s old between them.
+   * The local time every look at the pending messages judges by: taken once at each look at the scroll area, so the
+   * target the scroll area is sent to and the frame drawn after it agree on how many messages are pending when one is
+   * 30 s old between them.
    */
   private frameNow = Date.now();
 
@@ -507,14 +506,28 @@ class ChatScreen {
       cx.bind_keys([sendOtherBinding(parts.macOS)]);
     }
     this.hearFocus(cx);
-    this.polling = cx.timer.every(SCROLL_POLL_MS, (cx) => {
-      this.frameNow = Date.now();
-      this.watchScroll(cx);
+  }
+
+  /**
+   * What the tick of the scroll's watch reads of the main area. The tick is the chat's one look that repeats, so before
+   * it reads the area it takes the time the pending rows are judged by, asks for the draw a pending row or a due recheck
+   * needs, settles the small views of the clocks and follows Herdr's focus.
+   *
+   * @returns {ScrollLook} The area now, untracked while the chat is not laid out or draws something else in its place.
+   */
+  scrollLook(): ScrollLook {
+    this.frameNow = Date.now();
+    const cx = this.asyncContext;
+    if (cx !== undefined) {
       this.watchPending(cx);
       this.settleClocks(cx);
       this.watchRecheck(cx);
-      this.watchFocus();
-    });
+    }
+    this.watchFocus();
+    const state = this.session?.state();
+    const kindAndEpoch = state?.kind === "conversation" ? `${state.kind} ${state.epoch}` : String(state?.kind);
+    const drawn = !this.hidden && this.mainDrawn;
+    return { area: this.areaWatch.look(kindAndEpoch, drawn ? this.scroll : undefined) };
   }
 
   /**
@@ -605,7 +618,6 @@ class ChatScreen {
   /** Releases what the screen holds: the timers of the hidden copy, the session and the host handles. */
   close(): void {
     this.looking?.cancel();
-    this.polling?.cancel();
     this.session?.hide();
     this.scroll?.release();
     this.subScroll?.release();
@@ -901,50 +913,12 @@ class ChatScreen {
   }
 
   /**
-   * Runs when the session's state changed because something finished: starts the entrance of the turns that arrived,
-   * keeps the area at the newest row, or at the turn the person was at when earlier turns came in, and follows the
-   * sub-agent chosen. It asks for no redraw: the root program does, once the state it holds is the new one.
-   *
-   * @param {SessionState} state - The state the session has now.
+   * Runs when the session's state changed because something finished, before the root program takes the new state:
+   * follows the sub-agent chosen. It asks for no redraw: the root program does, once the state it holds is the new one.
    */
-  sessionArrived(state: SessionState): void {
-    if (state.kind === "conversation") {
-      this.startEntrance(state);
-      this.keepPlace(state);
-    } else {
-      this.follow.reset();
-      this.jump = false;
-    }
+  sessionArrived(): void {
     // A sub-agent is followed from the change that makes its watch, which a draw must not start.
     this.session?.openSubAgent(this.drawnSubAgent.shown);
-  }
-
-  /** Starts the entrance of the turns that arrived, once, a moment after they were drawn at their start. */
-  private startEntrance(state: Extract<SessionState, { kind: "conversation" }>): void {
-    const entering = this.arrivals.observe(
-      state.turns.map((turn) => turn.id),
-      state.epoch,
-    );
-    if (entering.size === 0 || this.entranceScheduled) return;
-    this.entranceScheduled = true;
-    this.asyncContext?.timer.after(ENTER_DELAY_MS, (cx) => {
-      this.entranceScheduled = false;
-      this.arrivals.start();
-      cx.notify();
-    });
-  }
-
-  /** Keeps the area at the newest row when it follows it, or at the turn the person was at when earlier turns came in. */
-  private keepPlace(state: Extract<SessionState, { kind: "conversation" }>): void {
-    if (state.epoch !== this.epoch) {
-      this.epoch = state.epoch;
-      if (this.anchor === undefined) this.follow.reset();
-      else if (!this.follow.pinned) this.scroll?.scroll_to_item(Math.max(0, state.turns.length - this.anchor));
-      this.anchor = undefined;
-    } else if (state.earlier !== "loading") {
-      this.anchor = undefined;
-    }
-    if (this.follow.pinned) this.scroll?.scroll_to_item(this.newestItem(state));
   }
 
   /** What the pending messages are judged against: the loaded turns and which session they belong to, by its value. */
@@ -970,6 +944,33 @@ class ChatScreen {
    */
   private newestItem(state: Extract<SessionState, { kind: "conversation" }>): number {
     return state.turns.length + this.pendingOf(state).length;
+  }
+
+  /** The index of the newest item of the main area now; undefined while there is no conversation. */
+  newestShown(): number | undefined {
+    const state = this.session?.state();
+    return state?.kind === "conversation" ? this.newestItem(state) : undefined;
+  }
+
+  /** The scroll of the main area; undefined for the hidden copy, which draws none. */
+  mainScroll(): ScrollHandle | undefined {
+    return this.scroll;
+  }
+
+  /** Asks for the draw that lays out the follow just asked of the main area, unless one did not move it. */
+  drawFollow(): void {
+    if (this.scroll !== undefined && this.areaWatch.drawsFollow(this.scroll)) this.asyncContext?.notify();
+  }
+
+  /**
+   * Takes the main area where the scroll's part last asked, once. It runs as the area is built, so the layout of the same
+   * draw moves it, with the newest item counted from the state drawn.
+   *
+   * @param {Extract<SessionState, { kind: "conversation" }>} state - The conversation being drawn.
+   */
+  private placeArea(state: Extract<SessionState, { kind: "conversation" }>): void {
+    const target = this.areaWatch.due(this.drawnScroll.scrollTo);
+    if (target !== undefined) this.scroll?.scroll_to_item(target === "newest" ? this.newestItem(state) : target);
   }
 
   /**
@@ -1009,44 +1010,6 @@ class ChatScreen {
   }
 
   /**
-   * Looks at the scroll area: pins it to the newest row, shows the jump button and asks for earlier turns at the top.
-   * While a sub-agent's view stands in its place the area is not drawn, so it is left alone.
-   */
-  private watchScroll(cx: AsyncContext): void {
-    const state = this.session?.state();
-    const scroll = this.scroll;
-    if (
-      this.hidden ||
-      scroll === undefined ||
-      state?.kind !== "conversation" ||
-      this.drawnSubAgent.pinned !== undefined ||
-      this.shownAgent() !== undefined
-    )
-      return;
-    const decision = this.follow.sample(
-      { offset: scroll.offset().y, viewport: scroll.viewport_size().height, content: scroll.content_size().height },
-      state.earlier === "available",
-    );
-    if (decision.scrollToBottom) scroll.scroll_to_item(this.newestItem(state));
-    if (decision.askEarlier) {
-      this.anchor = state.turns.length;
-      this.session?.loadEarlier();
-    }
-    if (decision.jump !== this.jump) {
-      this.jump = decision.jump;
-      cx.notify();
-    }
-  }
-
-  private jumpToLatest(cx: Context): void {
-    const state = this.session?.state();
-    this.follow.jumped();
-    this.jump = false;
-    if (state?.kind === "conversation") this.scroll?.scroll_to_item(this.newestItem(state));
-    cx.notify();
-  }
-
-  /**
    * What the chat sees of the app now, which the root program passes to the session after a draw: the terminal shown, the
    * addresses of every terminal that exists, and whether the session's recheck is due.
    *
@@ -1066,10 +1029,13 @@ class ChatScreen {
    * Draws the chat for the state the session last reported. It calls nothing of the session that starts work.
    *
    * @param {SessionState} view - The state to draw.
-   * @param {LentParts} parts - The composer's part of the program's model, which says whether a send was pressed that the store has not reported on yet, the request card's part, the sub-agent's and the pictures', each with the way to send it a message, the running pill's mark and what was read of the app before this draw, with whether the content has entered, the agent programs, the machines that run here and the way to say the chat was given a size. Each card's actions use the sender the last draw was lent.
+   * @param {LentParts} parts - The composer's part of the program's model, which says whether a send was pressed that the store has not reported on yet, the request card's part, the sub-agent's, the pictures' and the scroll's, each with the way to send it a message, the running pill's mark and what was read of the app before this draw, with whether the content has entered, the agent programs, the machines that run here and the way to say the chat was given a size. Each card's actions use the sender the last draw was lent.
    * @returns {Element} The chat's root element.
    */
-  draw(view: SessionState, { composer, request, pill, subAgent, images, app }: LentParts): Element {
+  draw(view: SessionState, { composer, request, pill, subAgent, images, scroll, app }: LentParts): Element {
+    this.drawnScroll = scroll.model;
+    this.sendScroll = scroll.send;
+    this.mainDrawn = false;
     this.drawnPill = pill;
     this.sendSubAgent = subAgent.send;
     this.drawnSubAgent = subAgent.model;
@@ -1172,7 +1138,7 @@ class ChatScreen {
     const rows = this.rowModel.of(view.turns, toolCallsShown(this.options));
     const env: DrawEnv = {
       ...this.drawEnv(this.subAgentEnv(palette, width), pictures),
-      entering: this.arrivals.entering,
+      entering: this.drawnScroll.entering,
       columnMeasured: (width, cx) => {
         const measured = Math.round((width / this.zoom) * 2) / 2;
         if (this.column === measured) return;
@@ -1184,6 +1150,7 @@ class ChatScreen {
     const pending = this.pendingOf(view);
     this.pendingDrawn = pending.length;
     pending.forEach((message) => turns.push(drawPending(env, message)));
+    this.placeArea(view);
     const area = v_flex()
       .id(SCROLL_AREA)
       .size_full()
@@ -1194,6 +1161,7 @@ class ChatScreen {
       .gap(SPACE.section)
       .overflow_y_scrollbar();
     const tracked = this.scroll === undefined ? area : area.track_scroll(this.scroll);
+    this.mainDrawn = true;
     const content: Element[] =
       turns.length === 0
         ? [div().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(EMPTY_CONVERSATION)]
@@ -1826,7 +1794,7 @@ class ChatScreen {
 
   /** The button that fades in once the person scrolled up and takes them back to the newest row. */
   private jumpButton(palette: Palette): Element {
-    const visible = this.jump;
+    const visible = this.drawnScroll.jump;
     return h_flex()
       .absolute()
       .bottom(JUMP_BOTTOM)
@@ -1850,7 +1818,7 @@ class ChatScreen {
             button
               .cursor_pointer()
               .hover((style) => style.bg(palette.get("hover")))
-              .on_click((_event, cx) => this.jumpToLatest(cx)),
+              .on_click(() => this.sendScroll?.({ type: "latest" })),
           )
           .child(svg("mods/chat-view/arrow-down.svg").size(14).text_color(palette.get("muted")))
           .child(div().text_size(LABEL_TEXT).font_medium().child("Latest")),
@@ -1935,8 +1903,9 @@ export default class ChatView extends View {
         subAgentDrawn: (state, callId) => screen.subAgentDrawn(state, callId),
         pinnedLook: (callId) => screen.pinnedLook(callId),
         framePictures: (state, shown) => screen.framePictures(state, shown),
+        scroll: { look: () => screen.scrollLook() },
         images: images.source,
-        session: sessionSource(link, (state) => screen.sessionArrived(state)),
+        session: sessionSource(link, () => screen.sessionArrived()),
         composer: composerSource(store, screen.composerSeat(), field),
         field: composerFieldSource(field, {
           terminal: () => screen.composerSeat().terminal(),
@@ -1991,6 +1960,16 @@ export default class ChatView extends View {
             screen: {
               terminal: () => screen.namedTerminal(),
               scroll: () => screen.subAgentScroll(),
+            },
+            sleep: clock.sleep,
+            report: (message) => log.write("chat-view", message),
+          }),
+          ...scrollAdapters({
+            session: link.session,
+            screen: {
+              handle: () => screen.mainScroll(),
+              newestItem: () => screen.newestShown(),
+              askDraw: () => screen.drawFollow(),
             },
             sleep: clock.sleep,
             report: (message) => log.write("chat-view", message),

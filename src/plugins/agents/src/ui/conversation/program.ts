@@ -1,11 +1,11 @@
 // The chat view's root program: the session's changes arrive as the source `session`, the shared composer's as the source
-// `composer`, the composer's text field's events as the source `field`, what the chat sees and what its field holds are read
-// at each draw, the completion menu follows the field's caret on a tick of its own, the request card watches for an agent
-// that waits on another and the running pill for the agent's status on a third, what the view of a sub-agent is about to
-// draw is read at each draw, a pane opened for one looks for it on a tick of its own, the pictures a frame is about to
-// show are read at each draw, the store of their source is kept as a source of its own, what the drawing shows of the app
-// is read as the pane opens and at each draw, the agent programs Herdr knows and the local machines are asked for as the
-// pane opens, and the screen it was lent draws the state the session last reported.
+// `composer` and the composer's text field's events as the source `field`; the store of the pictures' source is kept as a
+// source of its own. Ticks of their own look at the main scroll area, have the completion menu follow the field's caret,
+// watch for an agent that waits on the request card, watch the agent's status for the running pill and, in a pane opened
+// for a sub-agent, look for it. Read at each draw: what the chat sees, what its field holds, what the view of a sub-agent
+// and the pictures of a frame are about to show, and what the drawing shows of the app, which is also read as the pane
+// opens. The agent programs Herdr knows and the local machines are asked for as the pane opens. The screen lent to the
+// program draws the state the session last reported.
 import { reading, type Program, type SourceSub, type Sub, type TickSub } from "@herdr-ade/view-program";
 import type { ImageSource } from "#chat-view/images.ts";
 import type { SessionState } from "#chat-view/session.ts";
@@ -16,7 +16,14 @@ import { conversationView, type ScreenHandles } from "#ui/conversation/view.ts";
 import type { FramedPictures } from "#ui/images/model.ts";
 import type { PillLook } from "#ui/pill/model.ts";
 import type { WaitingAgent } from "#ui/request/model.ts";
+import type { ScrollLook } from "#ui/scroll/model.ts";
 import type { PinnedLook, SubAgentDrawn } from "#ui/sub-agent/model.ts";
+
+/** How often the scroll area is looked at, to pin it to the newest row and to see when the top is reached. */
+export const SCROLL_POLL_MS = 100;
+
+/** Names the tick of that look among the program's subscriptions. */
+const SCROLL_TICK = "scroll";
 
 /** How often the completion menu follows the field, which tells the program of an edit but not of a caret that moved. */
 export const MENU_FOLLOW_MS = 100;
@@ -38,7 +45,7 @@ export const PINNED_WATCH_MS = 100;
 
 /**
  * What the host lends the program: a way to look at what the chat sees, at what its field holds, at what the drawing shows
- * of the app, at the machines last listed, at the agent that waits for the person, at the status the running pill follows, at the sub-agent shown and
+ * of the app, at the main scroll area, at the machines last listed, at the agent that waits for the person, at the status the running pill follows, at the sub-agent shown and
  * at the pictures a frame shows, the sources of the session's, the composer's and the field's messages, the source of the
  * pictures' store, and the platform the window runs on.
  */
@@ -53,6 +60,8 @@ export type ConversationHost = {
   readonly macOS: boolean;
   /** Reads what decides the field's text, placeholder and keyboard, and what the field is now. */
   readonly fieldSeen: () => FieldSeen;
+  /** The main scroll area, looked at on each tick of the scroll's watch, which first does what the host does as often. */
+  readonly scroll: { readonly look: () => ScrollLook };
   /** Reads what the completion menu follows, with the time, at each tick of the follow. */
   readonly menuSeen: () => MenuSeen;
   /** Reads the agent the chat shows while it waits for the person, at each tick of the request card's watch. */
@@ -127,6 +136,12 @@ export function conversationProgram(
     ms: PILL_WATCH_MS,
     toMsg: (): Msg => ({ type: "pill", look: host.pillLook() }),
   };
+  const watchScroll: TickSub<Msg> = {
+    key: SCROLL_TICK,
+    kind: "tick",
+    ms: SCROLL_POLL_MS,
+    toMsg: (): Msg => ({ type: "scroll", msg: { type: "look", look: host.scroll.look() } }),
+  };
   let draws = 0;
   // Numbered, so that every draw is told, also one that shows what the last did: the update knows what was drawn before.
   const drawnReading = (session: SessionState, callId: string): Sub<Msg> =>
@@ -177,6 +192,7 @@ export function conversationProgram(
       host.session,
       host.composer,
       host.field,
+      watchScroll,
       followMenu,
       watchRequest,
       watchPill,

@@ -1,7 +1,8 @@
 // The chat view's root program: the session's reports become the model, a change of what the chat sees asks the session
 // to look again, the input card's messages go to the composer's part of the program, the request card's to its own, the
-// looks of the running pill's watch to the pill's, what moves the sub-agent shown to the sub-agent's and what moves the
-// pictures to theirs. A reading of what the drawing shows of the app changes the model only when a fact of it changed.
+// looks of the running pill's watch to the pill's, what moves the sub-agent shown to the sub-agent's, what moves the
+// pictures to theirs and what moves the scroll to the scroll's, which also takes each change the session reports.
+// A reading of what the drawing shows of the app changes the model only when a fact of it changed.
 // The chat is laid out once and enters once, the agent programs and local machines read change the model only when their
 // set did, and the running pill takes no look before the chat is laid out.
 import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
@@ -15,6 +16,8 @@ import type { PillLook } from "#ui/pill/model.ts";
 import { updatePill } from "#ui/pill/update.ts";
 import type { RequestMsg } from "#ui/request/model.ts";
 import { updateRequest } from "#ui/request/update.ts";
+import type { ScrollMsg } from "#ui/scroll/model.ts";
+import { arrived, updateScroll } from "#ui/scroll/update.ts";
 import type { SubAgentMsg } from "#ui/sub-agent/model.ts";
 import { updateSubAgent } from "#ui/sub-agent/update.ts";
 
@@ -208,8 +211,21 @@ function sessionReadStep(model: Model, state: SessionState): Step {
   return sameSession(model.session, state) ? [model, []] : [{ ...model, session: state }, []];
 }
 
-/** What is sent to one part of the program: the input card's, the request card's, the pill's, the sub-agent's or the pictures'. */
-type PartMsg = Extract<Msg, { type: "composer" | "request" | "pill" | "subAgent" | "images" }>;
+/** The scroll's part of the program takes the message, with what of the program says whether a look counts. */
+function scrollStep(model: Model, msg: ScrollMsg): Step {
+  const { laidOut, session, subAgent } = model;
+  const [scroll, commands] = updateScroll(model.scroll, msg, { laidOut, session, subAgent });
+  return [scroll === model.scroll ? model : { ...model, scroll }, commands];
+}
+
+/** A change the session reports, which the scroll's part takes too, before the draw that shows it. */
+function sessionChangedStep(model: Model, state: SessionState): Step {
+  const [scroll, commands] = arrived(model.scroll, state, model.laidOut);
+  return [{ ...model, session: state, scroll }, commands];
+}
+
+/** What is sent to one part of the program: the input card's, the request card's, the pill's, the sub-agent's, the pictures' or the scroll's. */
+type PartMsg = Extract<Msg, { type: "composer" | "request" | "pill" | "subAgent" | "images" | "scroll" }>;
 
 function partStep(model: Model, msg: PartMsg): Step {
   switch (msg.type) {
@@ -223,6 +239,8 @@ function partStep(model: Model, msg: PartMsg): Step {
       return subAgentStep(model, msg.msg);
     case "images":
       return imagesStep(model, msg.msg);
+    case "scroll":
+      return scrollStep(model, msg.msg);
   }
 }
 
@@ -236,7 +254,7 @@ function partStep(model: Model, msg: PartMsg): Step {
 export function update(model: Model, msg: Msg): Step {
   switch (msg.type) {
     case "sessionChanged":
-      return [{ ...model, session: msg.state }, []];
+      return sessionChangedStep(model, msg.state);
     case "sessionRead":
       return sessionReadStep(model, msg.state);
     case "seen":
