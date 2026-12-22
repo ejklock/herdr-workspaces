@@ -20,6 +20,7 @@
 * [0058 — Each agent harness becomes its own package](0058-each-agent-harness-becomes-its-own-package.md) - open
 * [0061 — A paste with no text in the chat reaches an agent on another machine](0061-a-paste-with-no-text-in-the-chat-reaches-an-agent-on-another-machine.md) - open
 * [0062 — A terminal on another machine turned into its chat keeps its card and turns back and forth](0062-a-terminal-on-another-machine-turned-into-its-chat-keeps-its-card-and-turns-back-and-forth.md) - open
+* [0063 — The workspaces plugin keeps the sidebar and stops holding what other plugins own](0063-the-workspaces-plugin-keeps-the-sidebar-and-stops-holding-what-other-plugins-own.md) - open
 
 ## Closed
 
