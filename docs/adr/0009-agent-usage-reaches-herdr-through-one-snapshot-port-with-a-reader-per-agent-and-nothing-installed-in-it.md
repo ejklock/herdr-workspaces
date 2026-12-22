@@ -33,7 +33,7 @@ Rejected alternatives:
 
 **Harder / accepted trade-offs:**
 - The adapters read undocumented files (Claude Code's `sessions/<pid>.json`, its transcript lines, its `subagents/` folder) that may change between agent versions; each adapter keeps fixtures per agent version and a "can't tell" path.
-- OpenCode keeps its sessions in a database we never open, so its adapter depends on its CLI's export, slow and large for a long session.
+- OpenCode keeps its sessions in its own database, which its adapter reads read-only for the schema versions it knows (owner, 2026-12-21, issue 0038 Decision); an unknown schema falls back to its CLI's export, slow and large for a long session.
 - Claude Code's limits start a short `claude` process every few minutes while a consumer shows the agent.
 - The snapshot's schema is a contract between the plugin and its consumers; a change bumps its version.
 - The chat depends on a `shared` key another plugin writes; the chat and the usage mod ship together in `plugins/agents`.
