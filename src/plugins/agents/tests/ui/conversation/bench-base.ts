@@ -58,6 +58,16 @@ export const holderOf = (field: RecordedField): KeyboardHolder | undefined => ho
 /** Every field the chat made, in order; the test that reads it clears it. */
 export const fields: RecordedField[] = [];
 
+const releaseCounts = new WeakMap<RecordedField, number>();
+
+/**
+ * How many times the chat let go of the field.
+ *
+ * @param {RecordedField} field - A field the chat made.
+ * @returns {number} The calls of its `release`.
+ */
+export const releasesOf = (field: RecordedField): number => releaseCounts.get(field) ?? 0;
+
 /** The chat view that is starting, whose first field this is; empty at any other time. */
 export const starting: { view: unknown } = { view: undefined };
 
@@ -98,6 +108,7 @@ export const TextareaState = {
         takeKeyboard(holder);
       },
       release: () => {
+        releaseCounts.set(field, releasesOf(field) + 1);
         field.released = true;
         replaced = field;
         return true;

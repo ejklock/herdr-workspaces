@@ -1,7 +1,9 @@
 // What the chat view's root program draws: the screen it was lent, drawing the state the session last reported. The drawing
 // itself is the screen's, so the view needs only the shape of what it was lent.
-import type { Element } from "gpui-kit";
+import type { Element, FocusHandle } from "gpui-kit";
+import type { TextareaState } from "gpui-base";
 import type { SessionState } from "#chat-view/session.ts";
+import type { ComposerFieldHandle } from "#ui/composer/view/handles.ts";
 import type { ComposerModel, ComposerMsg } from "#ui/composer/model.ts";
 import type { Model, Msg } from "#ui/conversation/model.ts";
 import type { ImagesModel, ImagesMsg } from "#ui/images/model.ts";
@@ -14,12 +16,26 @@ import type { SubAgentModel, SubAgentMsg } from "#ui/sub-agent/model.ts";
 export type Lent<ChildModel, ChildMsg> = { readonly model: ChildModel; readonly send: (msg: ChildMsg) => void };
 
 /**
+ * The places the chat's keyboard can be, made by the view that mounts the program, which releases them as it closes: the
+ * input card's field, the handles of the completion menu's wrapper, of a sub-agent's view in place of the pane and of the
+ * request card, and the field for the person's own words.
+ */
+export type KeyboardHandles = {
+  readonly field: ComposerFieldHandle;
+  readonly menu: FocusHandle;
+  readonly pane: FocusHandle;
+  readonly request: FocusHandle;
+  readonly ownField: TextareaState;
+};
+
+/**
  * The parts of the program's model the screen draws besides the session's state: the input card's, the request card's,
  * the sub-agent's, the pictures' and the scroll's, each with the way to send it a message, the running pill's mark, which
  * takes none, and what the drawing shows of the app, with whether the chat's content has entered, the agent programs and
- * the machines that run here, and the way to say the chat was given a size.
+ * the machines that run here, and the way to say the chat was given a size. With them come the keyboard's handles.
  */
 export type LentParts = {
+  readonly keyboard: KeyboardHandles;
   readonly composer: Lent<ComposerModel, ComposerMsg>;
   readonly request: Lent<RequestModel, RequestMsg>;
   readonly pill: PillMark;
@@ -32,9 +48,13 @@ export type LentParts = {
   };
 };
 
-/** The retained host objects the root program draws through: the screen, which draws a state of the session with those parts. */
+/**
+ * The retained host objects the root program draws through: the screen, which draws a state of the session with those
+ * parts, and the keyboard's handles it lends the screen at each draw.
+ */
 export type ScreenHandles = {
   readonly screen: { draw(session: SessionState, parts: LentParts): Element };
+  readonly keyboard: KeyboardHandles;
 };
 
 /**
@@ -47,6 +67,7 @@ export type ScreenHandles = {
  */
 export const conversationView = (model: Model, handles: ScreenHandles, dispatch: (msg: Msg) => void): Element =>
   handles.screen.draw(model.session, {
+    keyboard: handles.keyboard,
     composer: { model: model.composer, send: (msg) => dispatch({ type: "composer", msg }) },
     request: { model: model.request, send: (msg) => dispatch({ type: "request", msg }) },
     pill: model.pill.mark,

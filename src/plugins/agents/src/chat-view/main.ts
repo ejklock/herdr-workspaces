@@ -2,7 +2,7 @@
 // follows its transcript and draws the conversation as it grows; for any other agent it names the agent and says what
 // it can show. It never follows the focus, and its life ends with its pane.
 import { View, div, svg } from "gpui-kit";
-import type { Context, AsyncContext, Element, Entity, FocusHandle } from "gpui-kit";
+import type { Context, AsyncContext, Element, Entity } from "gpui-kit";
 import { ScrollHandle, TextareaState, v_flex, h_flex } from "gpui-base";
 import {
   agents,
@@ -56,7 +56,7 @@ import {
   type HistoryReading,
   type MenuSeen,
 } from "#ui/composer/model.ts";
-import { makeComposerField, type ComposerFieldHandle } from "#ui/composer/view/handles.ts";
+import { makeComposerField } from "#ui/composer/view/handles.ts";
 import type { AppSeen, Seen, SeenAgent, SeenRow } from "#ui/conversation/model.ts";
 import { conversationProgram, pinnedBy, terminalNamedBy } from "#ui/conversation/program.ts";
 import { fileSize } from "#ui/composer/attachments.ts";
@@ -137,7 +137,8 @@ import {
 } from "#ui/sub-agent/model.ts";
 import { updateSubAgent } from "#ui/sub-agent/update.ts";
 import { subAgentAdapters } from "#adapters/sub-agent.ts";
-import type { Lent, LentParts } from "#ui/conversation/view.ts";
+import { keyboardHolder } from "#ui/conversation/keyboard.ts";
+import type { KeyboardHandles, Lent, LentParts } from "#ui/conversation/view.ts";
 import { pinnedStep, SUB_AGENT_MISSING } from "#ui/sub-agent/pinned.ts";
 import { listedSubAgents, promptOf, viewingPlaceholder } from "./subagent-lines.ts";
 import {
@@ -369,7 +370,6 @@ function lookAtQueue(cx: AsyncContext): LookTask {
 type ScreenParts = {
   readonly session: ChatSession;
   readonly clock: Clock;
-  readonly field: ComposerFieldHandle;
   /** Whether the window runs on macOS. */
   readonly macOS: boolean;
   /** Where a click and the first layout are noted for the next look at the focus. */
@@ -377,8 +377,9 @@ type ScreenParts = {
 };
 
 /**
- * Everything the chat draws and does besides the root program's own state: the fields, the timers and the drawing of one
- * session's state. The root program lends it its screen through its handles and draws it.
+ * Everything the chat draws and does besides the root program's own state: the timers and the drawing of one session's
+ * state. The root program lends it its screen through its handles and draws it, and lends it the keyboard's handles at
+ * each draw.
  */
 class ChatScreen {
   /** True until the chat is laid out: nothing is followed before. */
@@ -406,8 +407,8 @@ class ChatScreen {
   private drawnScroll: ScrollModel = initialScroll;
   /** Sends a message of the scroll's part to the root program; lent at each draw. */
   private sendScroll: ((msg: ScrollMsg) => void) | undefined;
-  /** The composer's text field, which the root program fills, remakes and gives the keyboard through commands. */
-  private fieldHandle: ComposerFieldHandle | undefined;
+  /** The keyboard's handles as the last draw was lent them; undefined before the first. */
+  private keyboard: KeyboardHandles | undefined;
   /** How the key held with Enter is written: `⌘` on macOS, `Ctrl+` elsewhere, as the window's platform says. */
   private modifier = CTRL;
   /** The name of the program in the terminal the chat shows, as the last frame saw it. */
@@ -418,10 +419,6 @@ class ChatScreen {
   private sendComposer: ((msg: ComposerMsg) => void) | undefined;
   /** The time the completion menu's lists are told fresh by. */
   private clock: Clock | undefined;
-  /** The focus handle of the field's wrapper, which carries the menu's key context. */
-  private menuFocus: FocusHandle | undefined;
-  /** The keyboard's place in a sub-agent's view in place of the pane, which draws no field to hold it. */
-  private paneFocus: FocusHandle | undefined;
   /** The terminal the chat shows, as the last frame saw it. */
   private cardTerminal: string | undefined;
   /** True until the field has taken the keyboard since the chat was shown. */
@@ -455,10 +452,6 @@ class ChatScreen {
   private drawnRequest: RequestModel = initialRequest;
   /** Sends a message of the request card to the root program; lent at each draw. */
   private sendRequest: ((msg: RequestMsg) => void) | undefined;
-  /** The keyboard's place on the request card, which draws no field to hold it. */
-  private requestFocus: FocusHandle | undefined;
-  /** The field for the person's own words on a question that takes them. */
-  private ownField: TextareaState | undefined;
 
   /**
    * @param {AsyncContext} cx - The view's context.
@@ -471,16 +464,11 @@ class ChatScreen {
     this.pinnedFor = pinnedBy(given);
     this.subScroll = ScrollHandle.new();
     this.scroll = ScrollHandle.new();
-    this.fieldHandle = parts.field;
     this.focusWatch = parts.focusWatch;
     this.composer = sharedComposer().composer;
     const { clock } = parts;
     this.session = parts.session;
     this.clock = clock;
-    this.menuFocus = cx.focus_handle();
-    this.paneFocus = cx.focus_handle();
-    this.requestFocus = cx.focus_handle();
-    this.ownField = this.newOwnField();
     if (!menuKeysBound) {
       menuKeysBound = true;
       cx.bind_keys([
@@ -522,25 +510,22 @@ class ChatScreen {
     };
   }
 
-  /** Releases what the screen holds: the session, the clocks and the host handles. */
+  /** Releases what the screen holds: the session, the scroll areas and the clocks. */
   close(): void {
     this.session?.hide();
     this.scroll?.release();
     this.subScroll?.release();
-    this.fieldHandle?.release();
-    this.ownField?.release();
-    this.menuFocus?.release();
     this.clocks.clear();
   }
 
   /** The kit's state of the input card's text field in use now, which the card draws and the menu and the history read. */
   private get field(): TextareaState | undefined {
-    return this.fieldHandle?.state();
+    return this.keyboard?.field.state();
   }
 
   /** The terminal whose draft the field holds; undefined until the field has been filled for the terminal shown. */
   private get fieldTerminal(): string | undefined {
-    return this.fieldHandle?.holds();
+    return this.keyboard?.field.holds();
   }
 
   /** What the field holds now: the text a press of the card carries. */
@@ -596,7 +581,7 @@ class ChatScreen {
   /** Gives the keyboard to what holds it now, once the root program asked for it. */
   takeKeyboard(): void {
     this.focusPending = false;
-    this.keyboardHolder().focus();
+    this.focusHolder();
   }
 
   /**
@@ -607,17 +592,16 @@ class ChatScreen {
    */
   takeRequestKeyboard(asked: AgentRequest | undefined): void {
     if (this.conversationTurns() === undefined || this.drawnRequest.shown?.request !== asked) this.wantKeyboard();
-    else this.keyboardHolder().focus();
+    else this.focusHolder();
   }
 
-  /** Gives the keyboard to the field for the person's own words. */
-  focusOwnField(): void {
-    this.ownField?.focus();
-  }
-
-  /** Empties the field for the person's own words; one already empty is left alone. */
-  clearOwnField(): void {
-    if (this.ownField !== undefined && this.ownField.value() !== "") this.ownField.set_value("");
+  /**
+   * Enter in the field for the person's own words: the root program takes them as the answer.
+   *
+   * @param {string} text - What the field held at the press.
+   */
+  submitOwnWords(text: string): void {
+    this.sendRequest?.({ type: "words", text, turns: this.conversationTurns() });
   }
 
   /** Asks for the field to take the keyboard when the chat is next drawn. */
@@ -634,7 +618,7 @@ class ChatScreen {
    * @returns {FieldSeen} The reading.
    */
   fieldSeen(): FieldSeen {
-    const handle = this.fieldHandle;
+    const handle = this.keyboard?.field;
     const conversation = this.session?.state().kind === "conversation";
     return {
       shown: this.hidden ? undefined : this.seen().shown?.terminal,
@@ -934,10 +918,11 @@ class ChatScreen {
    * Draws the chat for the state the session last reported. It calls nothing of the session that starts work.
    *
    * @param {SessionState} view - The state to draw.
-   * @param {LentParts} parts - The composer's part of the program's model, which says whether a send was pressed that the store has not reported on yet, the request card's part, the sub-agent's, the pictures' and the scroll's, each with the way to send it a message, the running pill's mark and what was read of the app before this draw, with whether the content has entered, the agent programs, the machines that run here and the way to say the chat was given a size. Each card's actions use the sender the last draw was lent.
+   * @param {LentParts} parts - The keyboard's handles, the composer's part of the program's model, which says whether a send was pressed that the store has not reported on yet, the request card's part, the sub-agent's, the pictures' and the scroll's, each with the way to send it a message, the running pill's mark and what was read of the app before this draw, with whether the content has entered, the agent programs, the machines that run here and the way to say the chat was given a size. Each card's actions use the sender the last draw was lent.
    * @returns {Element} The chat's root element.
    */
-  draw(view: SessionState, { composer, request, pill, subAgent, images, scroll, app }: LentParts): Element {
+  draw(view: SessionState, { keyboard, composer, request, pill, subAgent, images, scroll, app }: LentParts): Element {
+    this.keyboard = keyboard;
     this.drawnScroll = scroll.model;
     this.sendScroll = scroll.send;
     this.mainDrawn = false;
@@ -1194,7 +1179,7 @@ class ChatScreen {
     this.sendSubAgent?.(msg);
     if (next === this.drawnSubAgent) return;
     this.drawnSubAgent = next;
-    this.keyboardHolder().focus();
+    this.focusHolder();
   }
 
   /** The terminal the pane's props name; undefined for a pane that names none. */
@@ -1202,12 +1187,14 @@ class ChatScreen {
     return this.terminal;
   }
 
-  /** What takes the keyboard now: the view itself while it shows a sub-agent in place of the pane, else the card's field. */
-  private keyboardHolder(): { focus(): void } {
-    if (this.drawnRequest.shown !== undefined && this.requestFocus !== undefined) return this.requestFocus;
-    const { shown, pinned } = this.drawnSubAgent;
-    const inPane = shown !== undefined && pinned === undefined && subAgentPlace(layoutOptions()) === "pane";
-    return (inPane ? this.paneFocus : this.field) ?? { focus: () => undefined };
+  /** Gives the keyboard to what holds it, as the parts of the model drawn last say; nothing before the first draw. */
+  private focusHolder(): void {
+    const holder = keyboardHolder({
+      request: this.drawnRequest,
+      subAgent: this.drawnSubAgent,
+      app: { options: this.options },
+    });
+    this.keyboard?.[holder].focus();
   }
 
   /** The keys of the list's entries now, in order: the main agent's, then each sub-agent's call id. */
@@ -1465,9 +1452,10 @@ class ChatScreen {
       .children(parts.card ? this.inputCard(view, palette, width) : [])
       .children(parts.list === "under-card" ? drawSubAgentList(subAgents, listed, agent.callId, highlighted) : [])
       .children(parts.list === "foot" ? drawSubAgentFoot(subAgents, listed, agent.callId, highlighted) : []);
-    if (parts.keys !== "view" || this.paneFocus === undefined) return shown;
+    const paneFocus = this.keyboard?.pane;
+    if (parts.keys !== "view" || paneFocus === undefined) return shown;
     // In place of the pane no field is drawn, so the view holds the keyboard and takes the list's keys itself.
-    const keyed = shown.id("chat-sub-agent-pane").track_focus(this.paneFocus).key_context(LIST_PANE_CONTEXT);
+    const keyed = shown.id("chat-sub-agent-pane").track_focus(paneFocus).key_context(LIST_PANE_CONTEXT);
     for (const key of Object.keys(LIST_ACTIONS) as ListKey[])
       keyed.on_action(LIST_ACTIONS[key], () => this.pressPaneListKey(key));
     return keyed;
@@ -1559,7 +1547,8 @@ class ChatScreen {
     palette: Palette,
     width: ColumnWidth,
   ): Element[] {
-    const { field, composer, menuFocus } = this;
+    const { field, composer } = this;
+    const menuFocus = this.keyboard?.menu;
     const terminal = this.targetTerminal();
     if (field === undefined || composer === undefined || menuFocus === undefined || terminal === undefined) return [];
     const asked = this.requestCard(terminal, palette, width);
@@ -1610,17 +1599,6 @@ class ChatScreen {
     ];
   }
 
-  /** The field for the person's own words: one line that grows to three; Enter gives the words as the answer. */
-  private newOwnField(): TextareaState {
-    const field = TextareaState.new({ placeholder: OWN_PLACEHOLDER });
-    field.set_auto_grow(1, 3);
-    field.on("submit", (event) => {
-      if (event.shift) return;
-      this.sendRequest?.({ type: "words", text: field.value(), turns: this.conversationTurns() });
-    });
-    return field;
-  }
-
   /**
    * One of the request card's keys: the root program takes it with the conversation's turns and the time. The field for
    * the person's own words takes the keyboard at the press itself when the key asks for it, so that what is typed right
@@ -1630,7 +1608,8 @@ class ChatScreen {
    */
   private pressRequestKey(key: CardKey): void {
     const { shown, sending } = this.drawnRequest;
-    if (shown !== undefined && !sending && pressCardKey(shown.request, shown.choice, key).own) this.focusOwnField();
+    if (shown !== undefined && !sending && pressCardKey(shown.request, shown.choice, key).own)
+      this.keyboard?.ownField.focus();
     this.sendRequest?.({ type: "key", key, turns: this.conversationTurns(), at: this.clock?.now() ?? 0 });
   }
 
@@ -1651,7 +1630,7 @@ class ChatScreen {
   /** The request card for the terminal, while the agent waits on a request; undefined otherwise. */
   private requestCard(terminal: string, palette: Palette, width: ColumnWidth): Element | undefined {
     const { shown, sending, note } = this.drawnRequest;
-    const focus = this.requestFocus;
+    const focus = this.keyboard?.request;
     if (shown === undefined || shown.terminal !== terminal || focus === undefined) return undefined;
     return drawRequestCard({
       palette,
@@ -1659,7 +1638,7 @@ class ChatScreen {
       mono: this.mono,
       request: shown.request,
       choice: shown.choice,
-      own: this.ownField,
+      own: this.keyboard?.ownField,
       focus,
       sending,
       note,
@@ -1766,13 +1745,31 @@ class ChatScreen {
 }
 
 /**
+ * The field for the person's own words on a question that takes them: one line that grows to three; Enter without Shift
+ * gives the words as the answer.
+ *
+ * @param {(text: string) => void} submitted - What takes the words.
+ * @returns {TextareaState} The field, empty.
+ */
+function makeOwnField(submitted: (text: string) => void): TextareaState {
+  const field = TextareaState.new({ placeholder: OWN_PLACEHOLDER });
+  field.set_auto_grow(1, 3);
+  field.on("submit", (event) => {
+    if (!event.shift) submitted(field.value());
+  });
+  return field;
+}
+
+/**
  * The chat pane's view: each copy's look at the agents' queues and, in a chat pane, the root program mounted over a
- * screen. The hidden copy of the layout only looks: it draws nothing, holds no pane and never takes the keyboard.
+ * screen, whose keyboard handles it makes, lends through the program and releases. The hidden copy of the layout only
+ * looks: it draws nothing, holds no pane and never takes the keyboard.
  */
 export default class ChatView extends View {
   /** This copy's own look at the agents for the messages queued behind a turn; its timer ends with the copy. */
   private queueLook: LookTask | undefined;
   private screen: ChatScreen | undefined;
+  private keyboard: KeyboardHandles | undefined;
   private mounted: ProgramCopy | undefined;
 
   override init(_props: unknown, cx: AsyncContext): void {
@@ -1788,7 +1785,14 @@ export default class ChatView extends View {
     const field = makeComposerField(fieldPlaceholder({ switchable: false, mode: "steer" }, "", ""), FIELD_MAX_ROWS);
     const macOS = window()?.platform === "macos";
     const focusWatch = new FocusWatch();
-    const screen = new ChatScreen(cx, given, { session: link.session, clock, field, macOS, focusWatch });
+    const screen = new ChatScreen(cx, given, { session: link.session, clock, macOS, focusWatch });
+    const keyboard: KeyboardHandles = {
+      field,
+      menu: cx.focus_handle(),
+      pane: cx.focus_handle(),
+      request: cx.focus_handle(),
+      ownField: makeOwnField((text) => screen.submitOwnWords(text)),
+    };
     const store = sharedComposer();
     const program = conversationProgram(
       {
@@ -1816,10 +1820,11 @@ export default class ChatView extends View {
           menu: () => screen.menuSeen(),
         }),
       },
-      { screen },
+      { screen, keyboard },
     );
     const log = new LogWriter({ appHome, readTextFile: (path) => readTextFile(path), writeTextFile }, "agents.log");
     this.screen = screen;
+    this.keyboard = keyboard;
     // Armed after what can throw above, so a screen that fails to build leaves no timer, and before the program starts, so
     // a queued message can go out before the first draw.
     this.queueLook = lookAtQueue(cx);
@@ -1884,8 +1889,11 @@ export default class ChatView extends View {
             screen: {
               terminal: () => screen.composerSeat().terminal(),
               takeKeyboard: (request) => screen.takeRequestKeyboard(request),
-              focusOwn: () => screen.focusOwnField(),
-              clearOwn: () => screen.clearOwnField(),
+              focusOwn: () => keyboard.ownField.focus(),
+              // An empty field is left alone.
+              clearOwn: () => {
+                if (keyboard.ownField.value() !== "") keyboard.ownField.set_value("");
+              },
             },
             now: clock.now,
             report: (message) => log.write("chat-view", message),
@@ -1907,11 +1915,12 @@ export default class ChatView extends View {
   /**
    * The loop stops first, with the sources of the session's and the composer's changes, so a late change reaches no
    * listener of a screen being released. The look at the queues stops next, once the program is closed and before the
-   * screen is released, so a release that throws leaves no timer running.
+   * screen is released, so a release that throws leaves no timer running. The keyboard's handles are released last.
    */
   override close(): void {
     this.mounted?.close();
     this.queueLook?.cancel();
     this.screen?.close();
+    if (this.keyboard !== undefined) for (const handle of Object.values(this.keyboard)) handle.release();
   }
 }

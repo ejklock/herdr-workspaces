@@ -15,6 +15,8 @@ export type BenchContext = {
   spawn(body: (cx: unknown) => unknown): Handle;
   sleep(ms: number): Promise<void>;
   focus_handle(): { release(): boolean; focus(): void };
+  /** Every focus handle the context made, in order, with how many times each was released. */
+  readonly focusHandles: { releases: number }[];
   bind_keys(): void;
   "new"(): { set_props(): void; release(): boolean };
 };
@@ -50,8 +52,17 @@ export function makeContext(): BenchContext & { cancelAll(): void } {
     },
     // Unreferenced, so a wait that nothing cancels does not keep the process running after the tests.
     sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref()),
+    focusHandles: [],
     focus_handle: () => {
-      const handle = { release: () => true, focus: () => takeKeyboard(handle) };
+      const handle = {
+        releases: 0,
+        release: () => {
+          handle.releases += 1;
+          return true;
+        },
+        focus: () => takeKeyboard(handle),
+      };
+      cx.focusHandles.push(handle);
       return handle;
     },
     bind_keys: () => undefined,
