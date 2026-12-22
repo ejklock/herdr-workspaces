@@ -85,10 +85,26 @@ export const exec = async (program: string, args: string[] = []) => {
   if (program === "uname") return { ...answered, stdout: "Linux x86_64\n" };
   return args[0] === "image" && helper.image !== undefined ? helper.image(args) : answered;
 };
-export const agents = () => [];
+/** How many times the chat read each of the app's lists since the last reset, for a test that bounds those reads. */
+export const listReads = { agents: 0, panes: 0, terminals: 0 };
+
+/** Starts the count of the reads of the app's lists again. */
+export function resetListReads(): void {
+  listReads.agents = 0;
+  listReads.panes = 0;
+  listReads.terminals = 0;
+}
+
+export const agents = () => {
+  listReads.agents += 1;
+  return [];
+};
 /** The panes the app lists, which a test sets when a terminal's status must come from a pane and not from the terminal list. */
 export const listedPanes: unknown[] = [];
-export const panes = () => listedPanes;
+export const panes = () => {
+  listReads.panes += 1;
+  return listedPanes;
+};
 let rows = [terminal];
 
 /**
@@ -102,13 +118,30 @@ export function listTerminals(addresses: readonly string[], status = terminal.st
   rows = addresses.map((address) => ({ ...terminal, address, status, turn }));
 }
 
-export const terminals = () => rows;
-export const focused = () => null;
+export const terminals = () => {
+  listReads.terminals += 1;
+  return rows;
+};
+
+/** The pane the app says has the focus, which a test sets and puts back; none by default. */
+export const focus: { pane: string | undefined } = { pane: undefined };
+export const focused = () => (focus.pane === undefined ? null : { pane: focus.pane });
 export const knownAgents = async () => [];
 /** The options the layout gives the chat, which a test sets; none by default. */
 export const layout: { options: Record<string, unknown> } = { options: {} };
 export const layoutOptions = () => layout.options;
-export const nextCommand = () => new Promise<string>(() => {});
+/** What each copy of the chat that listens for its next command is waiting on. */
+const commandWaits: ((command: string) => void)[] = [];
+export const nextCommand = () => new Promise<string>((resolve) => commandWaits.push(resolve));
+
+/**
+ * Answers every copy that waits for its next command, as Herdr does for the copy it sends one to.
+ *
+ * @param {string} command - The command's name, such as `focus`.
+ */
+export function sendCommand(command: string): void {
+  for (const answer of commandWaits.splice(0)) answer(command);
+}
 /** What the host was given to show the person. */
 export const notices: unknown[] = [];
 export const notify = (notice: unknown) => {
