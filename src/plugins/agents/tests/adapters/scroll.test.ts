@@ -1,5 +1,5 @@
-// The adapters of the scroll's commands, over a scroll handle, a session and a clock that are fakes: where each command
-// takes the area, what it answers, and a host that throws ending in no throw.
+// The adapters of the scroll's commands, over a session, a screen and a clock that are fakes: what each command tells
+// them, what it answers, and a host that throws ending in no throw. No command moves the area: the draw does.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { ENTER_DELAY_MS } from "@herdr-ade/look";
@@ -24,50 +24,26 @@ function mounted() {
   const told: unknown[] = [];
   const lines: string[] = [];
   const clock = fakeClock();
-  const host: { newest: number | undefined; broken: string | undefined } = { newest: 5, broken: undefined };
+  const host: { broken: string | undefined } = { broken: undefined };
   const does = (what: unknown): void => {
     if (host.broken !== undefined) throw new Error(host.broken);
     told.push(what);
   };
   const deps: ScrollDeps = {
-    session: { loadEarlier: () => does(["loadEarlier"]) },
-    screen: {
-      handle: () => ({ scroll_to_item: (index: number) => does(["scroll", index]) }),
-      newestItem: () => host.newest,
-      askDraw: () => void told.push(["draw"]),
+    session: {
+      loadEarlier: () => does(["loadEarlier"]),
+      awaitSent: (sentAt) => does(["awaitSent", sentAt]),
     },
+    screen: { askRecheckDraw: () => does(["recheckDraw"]) },
     sleep: clock.sleep,
     report: (line) => void lines.push(line),
   };
   return { adapters: scrollAdapters(deps), deps, told, lines, clock, host };
 }
 
-const toNewest = { type: "scroll.toNewest" } as const;
 const loadEarlier = { type: "scroll.loadEarlier", anchor: 4 } as const;
 const earlierAsked = { type: "scroll", msg: { type: "earlierAsked", anchor: 4 } };
 const entranceStarted = { type: "scroll", msg: { type: "entranceStarted" } };
-
-describe("the scroll to the newest row", () => {
-  it("goes to the newest item there is when it runs, not when it was asked", () => {
-    const { adapters, told, host } = mounted();
-    host.newest = 3;
-    adapters["scroll.toNewest"](toNewest);
-    assert.deepEqual(told[0], ["scroll", 3]);
-  });
-
-  it("asks for the draw that lays it out, after the handle was asked", () => {
-    const { adapters, told } = mounted();
-    adapters["scroll.toNewest"](toNewest);
-    assert.deepEqual(told, [["scroll", 5], ["draw"]]);
-  });
-
-  it("moves nothing while there is no conversation", () => {
-    const { adapters, told, host } = mounted();
-    host.newest = undefined;
-    adapters["scroll.toNewest"](toNewest);
-    assert.deepEqual(told, []);
-  });
-});
 
 describe("the ask for earlier turns", () => {
   it("asks the session once and answers with the turn count it was asked at", () => {
@@ -81,6 +57,40 @@ describe("the ask for earlier turns", () => {
     host.broken = "closed";
     assert.deepEqual(adapters["scroll.loadEarlier"](loadEarlier), earlierAsked);
     assert.deepEqual(lines, ['The command "scroll.loadEarlier" failed: Error: closed']);
+  });
+});
+
+describe("the session told when the messages not yet shown were sent", () => {
+  const awaitSent = { type: "scroll.awaitSent", sentAt: [1000, 2000] } as const;
+
+  it("is told once, with the times, and nothing is answered", () => {
+    const { adapters, told } = mounted();
+    assert.equal(adapters["scroll.awaitSent"](awaitSent), undefined);
+    assert.deepEqual(told, [["awaitSent", [1000, 2000]]]);
+  });
+
+  it("throws nothing when the session throws, and writes why", () => {
+    const { adapters, lines, host } = mounted();
+    host.broken = "closed";
+    assert.equal(adapters["scroll.awaitSent"](awaitSent), undefined);
+    assert.deepEqual(lines, ['The command "scroll.awaitSent" failed: Error: closed']);
+  });
+});
+
+describe("the draw that carries a due recheck", () => {
+  const drawRecheck = { type: "scroll.drawRecheck" } as const;
+
+  it("is asked once, and nothing is answered", () => {
+    const { adapters, told } = mounted();
+    assert.equal(adapters["scroll.drawRecheck"](drawRecheck), undefined);
+    assert.deepEqual(told, [["recheckDraw"]]);
+  });
+
+  it("throws nothing when the screen cannot be asked, and writes why", () => {
+    const { adapters, lines, host } = mounted();
+    host.broken = "closed";
+    assert.equal(adapters["scroll.drawRecheck"](drawRecheck), undefined);
+    assert.deepEqual(lines, ['The command "scroll.drawRecheck" failed: Error: closed']);
   });
 });
 
@@ -103,18 +113,19 @@ describe("the wait before the turns that arrived enter", () => {
   });
 });
 
-describe("a scroll handle that throws", () => {
+describe("a host that keeps throwing", () => {
   it("ends in no throw, and the reason is written once until it changes", () => {
     const { adapters, told, lines, host } = mounted();
+    const drawRecheck = { type: "scroll.drawRecheck" } as const;
     host.broken = "released";
-    assert.doesNotThrow(() => adapters["scroll.toNewest"](toNewest));
-    assert.doesNotThrow(() => adapters["scroll.toNewest"](toNewest));
+    assert.doesNotThrow(() => adapters["scroll.drawRecheck"](drawRecheck));
+    assert.doesNotThrow(() => adapters["scroll.drawRecheck"](drawRecheck));
     host.broken = "gone";
-    adapters["scroll.toNewest"](toNewest);
+    adapters["scroll.drawRecheck"](drawRecheck);
     assert.deepEqual(told, []);
     assert.deepEqual(lines, [
-      'The command "scroll.toNewest" failed: Error: released',
-      'The command "scroll.toNewest" failed: Error: gone',
+      'The command "scroll.drawRecheck" failed: Error: released',
+      'The command "scroll.drawRecheck" failed: Error: gone',
     ]);
   });
 });

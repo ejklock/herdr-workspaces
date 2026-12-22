@@ -1,12 +1,14 @@
-// The scroll's `update`: what each look at the main scroll area, a press of the button back and the answers of its
-// commands make of the model, and what a state the session says does to the turns that enter and to the place kept. A
-// look that changes neither whether the area follows nor whether the button shows gives back the same model, so nothing
-// is drawn for it. The scrolls a state or a press asks are held in the model for the draw to make; only the scroll of a
-// look is a command. Pure: it imports no Herdr and no kit.
+// The scroll's `update`: what each look at the main scroll area, the rows of the messages not yet shown, a press of the
+// button back and the answers of its commands make of the model, and what a state the session says does to the turns that
+// enter and to the place kept. A look that changes neither the rows, whether the area follows nor whether the button shows
+// gives back the same model, so nothing is drawn for it. Every scroll of the area is held in the model for a draw to make:
+// those a state or a press asks, a change of the rows while the area is followed, and a look that finds a followed area
+// short of its end. No command moves the area. Pure: it imports no Herdr and no kit.
 import { subAgentsOf, type Turn } from "@herdr-ade/agent-port";
 import type { SessionState } from "#chat-view/session.ts";
 import type {
   AreaLook,
+  AreaStanding,
   ScrollCommand,
   ScrollIntent,
   ScrollLook,
@@ -43,11 +45,14 @@ type Followed = {
   readonly pinned: boolean;
   /** Whether the button back to the newest row shows. */
   readonly jump: boolean;
-  /** The content grew under a pinned area: scroll to the newest row again. */
+  /** The area is followed and stands short of its end: it is to be taken to the newest row. */
   readonly scrollToBottom: boolean;
   /** The top was reached: ask for earlier turns. */
   readonly askEarlier: boolean;
 };
+
+/** Whether the part of an area on screen reaches the end of its content. */
+const atEnd = ({ offset, viewport, content }: AreaStanding): boolean => offset + viewport >= content - END_TOLERANCE;
 
 /** An area that grew taller (the input card shrank) is moved up by the layout, not by the person. */
 const movedUp = ({ offset, viewport, before }: Pick<AreaLook, "offset" | "viewport" | "before">): boolean =>
@@ -69,12 +74,12 @@ function followArea(
 ): Followed {
   const { offset, viewport, content, before } = area;
   if (viewport <= 0) return { pinned, jump: !pinned, scrollToBottom: false, askEarlier: false };
-  const atEnd = offset + viewport >= content - END_TOLERANCE;
-  const follows = atEnd || (pinned && !movedUp(area));
+  const ends = atEnd(area);
+  const follows = ends || (pinned && !movedUp(area));
   return {
     pinned: follows,
     jump: !follows,
-    scrollToBottom: follows && !atEnd,
+    scrollToBottom: follows && !ends,
     askEarlier: earlierAvailable && before !== undefined && offset <= TOP_REACH,
   };
 }
@@ -109,20 +114,68 @@ const scrollAfter = (last: ScrollIntent | undefined, target: ScrollIntent["targe
   seq: (last?.seq ?? 0) + 1,
 });
 
+/** The state with the next draw asked to take the area to its newest row. */
+const newestAsked = (model: ScrollModel): ScrollModel => ({
+  ...model,
+  scrollTo: scrollAfter(model.scrollTo, "newest"),
+});
+
+/**
+ * A draw is asked to follow once for where the area stands: one that leaves the area there is not asked for again at each
+ * look. An area that the look before found at its end has changed since, so it is asked for even where it stands as it
+ * did at the last ask, as after it grew, shrank back and grew to the same height.
+ *
+ * @param {ScrollModel} model - The state now.
+ * @param {AreaLook} area - A followed area short of its end, and where the look before found it.
+ * @returns {ScrollModel} The same state while a draw was already asked for this standing; else one that asks it.
+ */
+function followAsked(model: ScrollModel, { offset, viewport, content, before }: AreaLook): ScrollModel {
+  const asked = model.followedAt;
+  const rested = before !== undefined && atEnd(before);
+  if (!rested && asked?.offset === offset && asked.viewport === viewport && asked.content === content) return model;
+  return newestAsked({ ...model, followedAt: { offset, viewport, content } });
+}
+
 /** A sub-agent's view stands where the main area is: of the pane's own sub-agent, or of one the conversation names. */
 function subAgentStands({ pinned, shown }: ScrollAround["subAgent"], turns: readonly Turn[]): boolean {
   return pinned !== undefined || (shown !== undefined && subAgentsOf(turns).some((agent) => agent.callId === shown));
 }
 
-function looked(model: ScrollModel, { area }: ScrollLook, { laidOut, session, subAgent }: ScrollAround): ScrollStep {
+/**
+ * @param {ScrollModel} model - The state now.
+ * @param {ScrollModel["pending"]} pending - The messages not yet shown, as just read.
+ * @param {boolean} laidOut - Whether the chat is laid out; before that no scroll is asked.
+ * @returns {ScrollStep} The same state while they are the ones held, by their ids; else the state that holds them, which
+ *   asks the draw to follow them while the area is followed, with the times they were sent for the session to hear.
+ */
+function withRows(model: ScrollModel, pending: ScrollModel["pending"], laidOut: boolean): ScrollStep {
+  const held = model.pending;
+  if (held.length === pending.length && held.every((message, at) => message.id === pending[at]?.id)) return [model, []];
+  const next = { ...model, pending };
+  const sentAt = pending.map((message) => message.at);
+  return [laidOut && model.pinned ? newestAsked(next) : next, [{ type: "scroll.awaitSent", sentAt }]];
+}
+
+function followed(model: ScrollModel, { area }: ScrollLook, { laidOut, session, subAgent }: ScrollAround): ScrollStep {
   if (!laidOut || session.kind !== "conversation" || !area.tracked || subAgentStands(subAgent, session.turns))
     return [model, []];
   const { pinned, jump, scrollToBottom, askEarlier } = followArea(model.pinned, area, session.earlier === "available");
   const commands: ScrollCommand[] = [];
-  if (scrollToBottom) commands.push({ type: "scroll.toNewest" });
   if (askEarlier) commands.push({ type: "scroll.loadEarlier", anchor: session.turns.length });
   const same = pinned === model.pinned && jump === model.jump;
-  return [same ? model : { ...model, pinned, jump }, commands];
+  const held = same ? model : { ...model, pinned, jump };
+  return [scrollToBottom ? followAsked(held, area) : held, commands];
+}
+
+/**
+ * A tick's look: the rows are taken and a recheck newly due asks for its draw, whatever the chat draws, then the area is
+ * followed.
+ */
+function looked(model: ScrollModel, look: ScrollLook, around: ScrollAround): ScrollStep {
+  const [rows, told] = withRows(model, look.pending, around.laidOut);
+  const due: ScrollStep[1] = look.recheckDue && !look.dueBefore ? [{ type: "scroll.drawRecheck" }] : [];
+  const [next, commands] = followed(rows, look, around);
+  return [next, [...told, ...due, ...commands]];
 }
 
 /**
@@ -138,8 +191,10 @@ export function updateScroll(model: ScrollModel, msg: ScrollMsg, around: ScrollA
   switch (msg.type) {
     case "look":
       return looked(model, msg.look, around);
+    case "pending":
+      return withRows(model, msg.pending, around.laidOut);
     case "latest":
-      return [{ ...model, pinned: true, jump: false, scrollTo: scrollAfter(model.scrollTo, "newest") }, []];
+      return [newestAsked({ ...model, pinned: true, jump: false }), []];
     case "earlierAsked":
       return [model.anchor === msg.anchor ? model : { ...model, anchor: msg.anchor }, []];
     case "entranceStarted":

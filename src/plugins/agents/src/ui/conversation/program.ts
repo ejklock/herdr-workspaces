@@ -2,12 +2,13 @@
 // `composer` and the composer's text field's events as the source `field`; the store of the pictures' source is kept as a
 // source of its own. Ticks of their own look at the main scroll area, have the completion menu follow the field's caret,
 // watch for an agent that waits on the request card, watch the agent's status for the running pill and, in a pane opened
-// for a sub-agent, look for it. Read at each draw: what the chat sees, what its field holds, what the view of a sub-agent
-// and the pictures of a frame are about to show, and what the drawing shows of the app, which is also read as the pane
-// opens. The agent programs Herdr knows and the local machines are asked for as the pane opens. The screen lent to the
-// program draws the state the session last reported.
+// for a sub-agent, look for it. Read at each draw: what the chat sees, what its field holds, the rows of the messages not
+// yet shown, what the view of a sub-agent and the pictures of a frame are about to show, and what the drawing shows of the
+// app, which is also read as the pane opens. The agent programs Herdr knows and the local machines are asked for as the
+// pane opens. The screen lent to the program draws the state the session last reported.
 import { reading, type Program, type SourceSub, type Sub, type TickSub } from "@herdr-ade/view-program";
 import type { ImageSource } from "#chat-view/images.ts";
+import type { PendingMessage } from "#chat-view/pending.ts";
 import type { SessionState } from "#chat-view/session.ts";
 import type { FieldSeen, MenuSeen } from "#ui/composer/model.ts";
 import { initialModel, type AppSeen, type Command, type Model, type Msg, type Seen } from "#ui/conversation/model.ts";
@@ -62,6 +63,8 @@ export type ConversationHost = {
   readonly fieldSeen: () => FieldSeen;
   /** The main scroll area, looked at on each tick of the scroll's watch, which first does what the host does as often. */
   readonly scroll: { readonly look: () => ScrollLook };
+  /** Reads the messages sent that the conversation of this state does not show yet, as the clock judges them now. */
+  readonly pending: (session: SessionState) => readonly PendingMessage[];
   /** Reads what the completion menu follows, with the time, at each tick of the follow. */
   readonly menuSeen: () => MenuSeen;
   /** Reads the agent the chat shows while it waits for the person, at each tick of the request card's watch. */
@@ -198,6 +201,12 @@ export function conversationProgram(
       watchPill,
       reading("seen", host.seen, (seen): Msg => ({ type: "seen", seen })),
       reading("app", () => host.app(model.terminal), appMsg),
+      // Taken before the view, so the row of a message just sent is in the same draw.
+      reading(
+        "pending",
+        () => host.pending(model.session),
+        (pending): Msg => ({ type: "scroll", msg: { type: "pending", pending } }),
+      ),
       reading("fieldSeen", host.fieldSeen, (seen): Msg => ({ type: "composer", msg: { type: "fieldSeen", seen } })),
       ...subAgentSubs(model),
       ...imagesSubs(model),

@@ -767,11 +767,23 @@ export class Composer {
    *
    * @param {string} terminal - The terminal's address.
    * @param {Shown} shown - What the chat shows now.
-   * @param {number} now - The local time to judge by; the view takes it once for a frame so every look of the frame agrees. Defaults to the clock's now.
+   * @param {number} now - The local time to judge a message's age by. Defaults to the clock's now.
    * @returns {PendingMessage[]} The messages; none when nothing was sent, the transcript holds them by now, they are 30 s old or the session changed.
    */
   pending(terminal: string, shown: Shown, now: number = this.deps.now()): PendingMessage[] {
     return this.awaiting.current(terminal, shown, now);
+  }
+
+  /**
+   * The same messages, read without keeping the list up: `pending` forgets the ones of a session that was left and the
+   * ones the transcript holds, which is for the copy that draws the conversation; this changes nothing.
+   *
+   * @param {string} terminal - The terminal's address.
+   * @param {Shown} shown - What the copy that reads shows.
+   * @returns {PendingMessage[]} The messages; none when they were sent in another session than the one shown.
+   */
+  pendingRows(terminal: string, shown: Shown): PendingMessage[] {
+    return this.awaiting.rows(terminal, shown, this.deps.now());
   }
 
   /**

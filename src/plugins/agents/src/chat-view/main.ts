@@ -242,7 +242,7 @@ const seenAgent = ({ address, status, program }: AgentRow): SeenAgent => ({
  * @returns {AppSeen} The look, the branch of a pane showing the terminal, the terminal's row, agent and status, and the
  *   machines last listed.
  */
-function appSeen(terminal: string | undefined): AppSeen {
+export function appSeen(terminal: string | undefined): AppSeen {
   const given = settings();
   const shownPanes = panes();
   const lists: StatusLists = { agents: agents(), panes: shownPanes, terminals: liveTerminals() };
@@ -415,14 +415,6 @@ class ChatScreen {
   private asyncContext: AsyncContext | undefined;
   /** The sub-agent this pane was opened for, as its props name it; undefined for a pane opened for none. */
   private pinnedFor: string | undefined;
-  /** How many pending messages the last frame drew after the turns. */
-  private pendingDrawn = 0;
-  /**
-   * The local time every look at the pending messages judges by: taken once at each look at the scroll area, so the
-   * target the scroll area is sent to and the frame drawn after it agree on how many messages are pending when one is
-   * 30 s old between them.
-   */
-  private frameNow = Date.now();
 
   /** Whether this copy is the hidden one in the layout, which only looks at the queue and draws nothing. */
   private host = false;
@@ -460,8 +452,6 @@ class ChatScreen {
   private requestFocus: FocusHandle | undefined;
   /** The field for the person's own words on a question that takes them. */
   private ownField: TextareaState | undefined;
-  /** Whether the chat already asked for the draw its due session recheck needs. */
-  private recheckAsked = false;
 
   /**
    * @param {AsyncContext} cx - The view's context.
@@ -509,43 +499,27 @@ class ChatScreen {
   }
 
   /**
-   * What the tick of the scroll's watch reads of the main area. The tick is the chat's one look that repeats, so before
-   * it reads the area it takes the time the pending rows are judged by, asks for the draw a pending row or a due recheck
-   * needs, settles the small views of the clocks and follows Herdr's focus.
+   * What the tick of the scroll's watch reads of the chat. The tick is the chat's one look that repeats, so before it
+   * reads the area it settles the small views of the clocks and follows Herdr's focus.
    *
-   * @returns {ScrollLook} The area now, untracked while the chat is not laid out or draws something else in its place.
+   * @returns {ScrollLook} The area now, untracked while the chat is not laid out or draws something else in its place,
+   *   the messages not yet shown, and whether the session's recheck is due: 30 s on one turn, or 3 s after a send the
+   *   conversation does not show yet.
    */
   scrollLook(): ScrollLook {
-    this.frameNow = Date.now();
     const cx = this.asyncContext;
-    if (cx !== undefined) {
-      this.watchPending(cx);
-      this.settleClocks(cx);
-      this.watchRecheck(cx);
-    }
+    if (cx !== undefined) this.settleClocks(cx);
     this.watchFocus();
     const state = this.session?.state();
     const kindAndEpoch = state?.kind === "conversation" ? `${state.kind} ${state.epoch}` : String(state?.kind);
     const drawn = !this.hidden && this.mainDrawn;
-    return { area: this.areaWatch.look(kindAndEpoch, drawn ? this.scroll : undefined) };
-  }
-
-  /**
-   * Draws the chat once the session's recheck is due: 30 s on one turn, or 3 s after a send the conversation does not
-   * show yet. The chat no longer draws each second while the agent works.
-   *
-   * @param {AsyncContext} cx - The view's context, asked for a draw.
-   * @returns {void}
-   */
-  private watchRecheck(cx: AsyncContext): void {
-    const state = this.session?.state();
-    const sent =
-      this.pendingDrawn > 0 && state?.kind === "conversation" ? this.pendingOf(state).map((message) => message.at) : [];
-    this.session?.awaitSent(sent);
-    const due = !this.hidden && this.session?.recheckDue() === true;
-    // Once per recheck: a copy Herdr does not draw while it is off screen would otherwise ask ten times a second.
-    if (due && !this.recheckAsked) cx.notify();
-    this.recheckAsked = due;
+    const recheckDue = !this.hidden && this.session?.recheckDue() === true;
+    return {
+      area: this.areaWatch.look(kindAndEpoch, drawn ? this.scroll : undefined),
+      pending: this.pendingOf(state),
+      recheckDue,
+      dueBefore: this.areaWatch.dueBefore(recheckDue),
+    };
   }
 
   /**
@@ -927,62 +901,44 @@ class ChatScreen {
   }
 
   /**
-   * The pending messages to draw after the turns now, in the order sent.
+   * The messages not yet shown as the clock judges them now, in the order sent.
    *
-   * @param {Extract<SessionState, { kind: "conversation" }>} state - The conversation shown.
-   * @returns {PendingMessage[]} The messages sent from the card that the transcript does not hold yet.
+   * @param {SessionState | undefined} state - The state the session is in.
+   * @returns {PendingMessage[]} The messages sent from the card that the transcript does not hold yet; none for a state
+   *   with no conversation.
    */
-  private pendingOf(state: Extract<SessionState, { kind: "conversation" }>): PendingMessage[] {
+  pendingOf(state: SessionState | undefined): PendingMessage[] {
     const terminal = this.targetTerminal();
-    return terminal === undefined ? [] : (this.composer?.pending(terminal, this.shownOf(state), this.frameNow) ?? []);
+    if (terminal === undefined || state?.kind !== "conversation") return [];
+    return this.composer?.pendingRows(terminal, this.shownOf(state)) ?? [];
   }
 
   /**
-   * The index of the item the area follows: the marker under the turns, which sits after the pending messages that are
-   * to be drawn. It is read from the state now and not from the last frame, so a pending message that just went never
-   * leaves an index past the end of the area, which the area answers by scrolling to its start.
+   * Forgets the terminal's messages that the conversation drawn holds, and those sent in a session it has left. Only the
+   * draw of the main conversation does it: the messages are shared by every copy of the chat on the terminal, and a copy
+   * that only reads them may still show a session the others have left.
    */
-  private newestItem(state: Extract<SessionState, { kind: "conversation" }>): number {
-    return state.turns.length + this.pendingOf(state).length;
+  private settlePending(view: Extract<SessionState, { kind: "conversation" }>): void {
+    const terminal = this.targetTerminal();
+    if (terminal !== undefined) this.composer?.pending(terminal, this.shownOf(view));
   }
 
-  /** The index of the newest item of the main area now; undefined while there is no conversation. */
-  newestShown(): number | undefined {
-    const state = this.session?.state();
-    return state?.kind === "conversation" ? this.newestItem(state) : undefined;
-  }
-
-  /** The scroll of the main area; undefined for the hidden copy, which draws none. */
-  mainScroll(): ScrollHandle | undefined {
-    return this.scroll;
-  }
-
-  /** Asks for the draw that lays out the follow just asked of the main area, unless one did not move it. */
-  drawFollow(): void {
-    if (this.scroll !== undefined && this.areaWatch.drawsFollow(this.scroll)) this.asyncContext?.notify();
+  /** Asks Herdr for a draw of the chat, whose readings then take what changed outside the program. */
+  askDraw(): void {
+    this.asyncContext?.notify();
   }
 
   /**
-   * Takes the main area where the scroll's part last asked, once. It runs as the area is built, so the layout of the same
-   * draw moves it, with the newest item counted from the state drawn.
+   * Takes the main area where the scroll's part last asked, once. It is the only scroll of the main area, and it runs as
+   * the area is built, so the layout of the same draw moves it and the index is one of the rows that draw built. A scroll
+   * to the newest row asked before the person scrolled up is not made.
    *
-   * @param {Extract<SessionState, { kind: "conversation" }>} state - The conversation being drawn.
+   * @param {number} end - The index of the marker under the rows this draw built, which is how many they are.
    */
-  private placeArea(state: Extract<SessionState, { kind: "conversation" }>): void {
+  private placeArea(end: number): void {
     const target = this.areaWatch.due(this.drawnScroll.scrollTo);
-    if (target !== undefined) this.scroll?.scroll_to_item(target === "newest" ? this.newestItem(state) : target);
-  }
-
-  /**
-   * Asks for a redraw when the number of pending messages is no longer the number drawn: the transcript took one, or 30 s
-   * passed for one. Nothing else redraws the view then.
-   */
-  private watchPending(cx: AsyncContext): void {
-    const state = this.session?.state();
-    if (this.pendingDrawn === 0 || state?.kind !== "conversation") return;
-    if (this.pendingOf(state).length === this.pendingDrawn) return;
-    this.pendingDrawn = 0;
-    cx.notify();
+    if (target === undefined || (target === "newest" && !this.drawnScroll.pinned)) return;
+    this.scroll?.scroll_to_item(target === "newest" ? end : target);
   }
 
   /**
@@ -1147,25 +1103,25 @@ class ChatScreen {
       },
     };
     const turns = rows.map((turn) => drawTurn(env, turn));
-    const pending = this.pendingOf(view);
-    this.pendingDrawn = pending.length;
-    pending.forEach((message) => turns.push(drawPending(env, message)));
-    this.placeArea(view);
+    this.drawnScroll.pending.forEach((message) => turns.push(drawPending(env, message)));
     const area = v_flex()
       .id(SCROLL_AREA)
       .size_full()
       .items_center()
       .px(SIDE_PADDING)
       .pt(SPACE.large)
-      .pb(SPACE.medium)
       .gap(SPACE.section)
       .overflow_y_scrollbar();
     const tracked = this.scroll === undefined ? area : area.track_scroll(this.scroll);
     this.mainDrawn = true;
+    this.settlePending(view);
     const content: Element[] =
       turns.length === 0
         ? [div().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(EMPTY_CONVERSATION)]
         : turns;
+    this.placeArea(content.length);
+    // The margin under the last row is part of the marker, not a padding of the area: showing the marker is then the end.
+    const marker = conversationEndSpacer(SPACE.section) + SPACE.medium;
     return v_flex()
       .size_full()
       .child(this.header(chat, palette))
@@ -1187,11 +1143,7 @@ class ChatScreen {
           .relative()
           .flex_1()
           .min_h(0)
-          .child(
-            tracked
-              .children(content)
-              .child(div().id("chat-bottom").w_full().h(conversationEndSpacer(SPACE.section)).flex_shrink_0()),
-          )
+          .child(tracked.children(content).child(div().id("chat-bottom").w_full().h(marker).flex_shrink_0()))
           .child(this.jumpButton(palette))
           .children(drawPill(palette, this.drawnPill, { column: width, sidePadding: SIDE_PADDING })),
       )
@@ -1904,6 +1856,7 @@ export default class ChatView extends View {
         pinnedLook: (callId) => screen.pinnedLook(callId),
         framePictures: (state, shown) => screen.framePictures(state, shown),
         scroll: { look: () => screen.scrollLook() },
+        pending: (state) => screen.pendingOf(state),
         images: images.source,
         session: sessionSource(link, () => screen.sessionArrived()),
         composer: composerSource(store, screen.composerSeat(), field),
@@ -1929,6 +1882,7 @@ export default class ChatView extends View {
             keepLocal: (local) => {
               localHere = local;
             },
+            askDraw: () => screen.askDraw(),
           }),
           ...images.adapters,
           ...composerAdapters(store.composer, (message) => log.write("chat-view", message)),
@@ -1966,11 +1920,7 @@ export default class ChatView extends View {
           }),
           ...scrollAdapters({
             session: link.session,
-            screen: {
-              handle: () => screen.mainScroll(),
-              newestItem: () => screen.newestShown(),
-              askDraw: () => screen.drawFollow(),
-            },
+            screen: { askRecheckDraw: () => screen.askDraw() },
             sleep: clock.sleep,
             report: (message) => log.write("chat-view", message),
           }),

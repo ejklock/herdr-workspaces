@@ -1,7 +1,8 @@
 // The root program's table for the app's facts: an equal reading keeps the model, a changed fact makes a new one, and the
 // branch of a terminal no pane shows is the last one read, from the reading taken as the pane opens on. The chat is laid
-// out and enters once, the agent programs and local machines it asked for are held once per set, and the running pill
-// takes no look before the chat is laid out.
+// out and enters once, the agent programs it asked for are held once per set, the local machines are held as the readings
+// say them alone, the running pill takes no look before the chat is laid out, and a due recheck asks for a draw, whose
+// reading then asks the session to look.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { initialModel, type AppMsg, type AppSeen, type Command, type Model } from "#ui/conversation/model.ts";
@@ -164,37 +165,60 @@ describe("the agent programs Herdr knows", () => {
 });
 
 describe("the machines that run on this computer", () => {
-  const listed = (): Model => sent(initialModel, { type: "machines", local: ["core", "lab"] })[0];
-
-  it("are held once read", () => {
-    assert.deepEqual(listed().local, ["core", "lab"]);
+  it("are what the last reading said, also when a listing shrank and grew again", () => {
+    const listings = [["a"], [], ["a"]];
+    const model = listings.reduce((before, local) => read(before, { ...SEEN, local }), initialModel);
+    assert.deepEqual(model.local, ["a"]);
   });
 
-  it("keep the model when the same machines come in another order", () => {
-    const model = listed();
-    assert.strictEqual(sent(model, { type: "machines", local: ["lab", "core"] })[0], model);
+  it("are held after a first reading that lists none", () => {
+    const none = read(initialModel, { ...SEEN, local: [] });
+    assert.deepEqual(none.local, []);
+    assert.strictEqual(read(none, { ...SEEN, local: [] }), none);
   });
 
-  it("make a new model for a new machine", () => {
-    const model = listed();
-    const [next, commands] = sent(model, { type: "machines", local: ["core", "lab", "box"] });
-    assert.notStrictEqual(next, model);
-    assert.deepEqual(next.local, ["core", "lab", "box"]);
-    assert.deepEqual(commands, []);
+  it("are not written by the answer of the listing", () => {
+    for (const model of [initialModel, held()]) {
+      const [next, commands] = sent(model, { type: "machines" });
+      assert.strictEqual(next, model);
+      assert.deepEqual(commands, []);
+    }
+  });
+});
+
+const SHOWN = { terminal: "t1", machine: null, local: true, programKey: "claude", turn: 2 } as const;
+
+/** A chat that is laid out and was told what it sees. */
+const watching = (): Model => {
+  const [laidOut] = sent(initialModel, { type: "laidOut" });
+  return update(laidOut, { type: "seen", seen: { shown: SHOWN, open: ["t1"], recheck: false } })[0];
+};
+
+/** A tick's look, with the recheck newly due, at a chat whose area is not the one drawn. */
+const newlyDue = (model: Model): readonly [Model, readonly Command[]] =>
+  update(model, {
+    type: "scroll",
+    msg: {
+      type: "look",
+      look: {
+        area: { offset: 0, viewport: 0, content: 0, before: undefined, tracked: false },
+        pending: [],
+        recheckDue: true,
+        dueBefore: false,
+      },
+    },
   });
 
-  it("make a new model for a machine that is gone", () => {
-    const model = listed();
-    const [next] = sent(model, { type: "machines", local: ["core"] });
-    assert.notStrictEqual(next, model);
-    assert.deepEqual(next.local, ["core"]);
-  });
+const observe: Command = { type: "observe", shown: SHOWN, open: ["t1"] };
 
-  it("make a new model for a listing of none, which was not read before", () => {
-    const [next] = sent(initialModel, { type: "machines", local: [] });
-    assert.notStrictEqual(next, initialModel);
-    assert.deepEqual(next.local, []);
-    assert.strictEqual(sent(next, { type: "machines", local: [] })[0], next);
+describe("a recheck that comes due", () => {
+  it("asks for a draw at the look, and the session only once that draw's reading says it is due", () => {
+    const model = watching();
+    const [looked, asked] = newlyDue(model);
+    assert.strictEqual(looked, model);
+    assert.deepEqual(asked, [{ type: "scroll.drawRecheck" }]);
+    const [, told] = update(looked, { type: "seen", seen: { shown: SHOWN, open: ["t1"], recheck: true } });
+    assert.deepEqual(told, [observe]);
   });
 });
 

@@ -4,9 +4,10 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { ToolCallItem, Turn } from "@herdr-ade/agent-port";
 import type { ImageSource } from "#chat-view/images.ts";
+import type { PendingMessage } from "#chat-view/pending.ts";
 import { AreaWatch } from "#chat-view/scroll.ts";
 import type { SessionState } from "#chat-view/session.ts";
-import { initialScroll, type AreaLook, type ScrollModel, type ScrollMsg } from "#ui/scroll/model.ts";
+import { initialScroll, type AreaLook, type ScrollLook, type ScrollModel, type ScrollMsg } from "#ui/scroll/model.ts";
 import { arrived, updateScroll, type ScrollAround } from "#ui/scroll/update.ts";
 
 type Conversation = Extract<SessionState, { kind: "conversation" }>;
@@ -49,12 +50,18 @@ const area = (over: Partial<AreaLook> = {}): AreaLook => ({
   offset: 600,
   viewport: VIEWPORT,
   content: 1000,
-  before: { offset: 600, viewport: VIEWPORT },
+  before: { offset: 600, viewport: VIEWPORT, content: 1000 },
   tracked: true,
   ...over,
 });
 
-const look = (over: Partial<AreaLook> = {}): ScrollMsg => ({ type: "look", look: { area: area(over) } });
+/** A tick's look with no pending message and no recheck due, over the area above. */
+const tick = (over: Partial<ScrollLook> = {}): ScrollMsg => ({
+  type: "look",
+  look: { area: area(), pending: [], recheckDue: false, dueBefore: false, ...over },
+});
+
+const look = (over: Partial<AreaLook> = {}): ScrollMsg => tick({ area: area(over) });
 
 const scrolled = (over: Partial<ScrollModel> = {}): ScrollModel => ({
   ...initialScroll,
@@ -62,8 +69,6 @@ const scrolled = (over: Partial<ScrollModel> = {}): ScrollModel => ({
   jump: true,
   ...over,
 });
-
-const toNewest = [{ type: "scroll.toNewest" }];
 
 /** A conversation whose second turn started the sub-agent `agent-1`. */
 function withSubAgent(): Conversation {
@@ -117,10 +122,14 @@ function followed() {
     sample(offset: number, content: number, { viewport = VIEWPORT, earlier = false } = {}) {
       const seen = watch.look(`conversation ${epoch}`, standing(offset, content, viewport));
       const session = conversation({ epoch, earlier: earlier ? "available" : "none" });
-      const [next, commands] = updateScroll(model, { type: "look", look: { area: seen } }, around({ session }));
+      const [next, commands] = updateScroll(model, tick({ area: seen }), around({ session }));
+      const followed = next.scrollTo !== model.scrollTo;
       model = next;
-      const asked = (type: string): boolean => commands.some((command) => command.type === type);
-      return decided(model.jump, asked("scroll.toNewest"), asked("scroll.loadEarlier"));
+      return decided(
+        model.jump,
+        followed,
+        commands.some((command) => command.type === "scroll.loadEarlier"),
+      );
     },
     press(): void {
       model = updateScroll(model, { type: "latest" }, around())[0];
@@ -137,10 +146,11 @@ function followed() {
 }
 
 describe("a look at the area while it follows the newest row", () => {
-  it("asks for the newest row when the content grew under it, and changes nothing", () => {
+  it("has the next draw take it to the newest row when the content grew under it, with no command", () => {
     const [model, commands] = updateScroll(initialScroll, look({ content: 1300 }), around());
-    assert.equal(model, initialScroll);
-    assert.deepEqual(commands, toNewest);
+    assert.deepEqual(model.scrollTo, { target: "newest", seq: 1 });
+    assert.deepEqual([model.pinned, model.jump], [true, false]);
+    assert.deepEqual(commands, []);
   });
 
   it("shows the button once the person scrolled up, and the same look again changes nothing", () => {
@@ -148,13 +158,21 @@ describe("a look at the area while it follows the newest row", () => {
     assert.deepEqual([model.pinned, model.jump], [false, true]);
     assert.notEqual(model, initialScroll);
     assert.deepEqual(commands, []);
-    const again = updateScroll(model, look({ offset: 200, before: { offset: 200, viewport: VIEWPORT } }), around());
+    const again = updateScroll(
+      model,
+      look({ offset: 200, before: { offset: 200, viewport: VIEWPORT, content: 1000 } }),
+      around(),
+    );
     assert.equal(again[0], model);
     assert.deepEqual(again[1], []);
   });
 
   it("follows again, and hides the button, once a look finds the area back at its end", () => {
-    const [model, commands] = updateScroll(scrolled(), look({ before: { offset: 200, viewport: VIEWPORT } }), around());
+    const [model, commands] = updateScroll(
+      scrolled(),
+      look({ before: { offset: 200, viewport: VIEWPORT, content: 1000 } }),
+      around(),
+    );
     assert.deepEqual([model.pinned, model.jump], [true, false]);
     assert.deepEqual(commands, []);
   });
@@ -165,8 +183,9 @@ describe("a look at the area while it follows the newest row", () => {
       look({ offset: 577, viewport: VIEWPORT + 23, content: 1100 }),
       around(),
     );
-    assert.equal(model, initialScroll);
-    assert.deepEqual(commands, toNewest);
+    assert.deepEqual([model.pinned, model.jump], [true, false]);
+    assert.deepEqual(model.scrollTo, { target: "newest", seq: 1 });
+    assert.deepEqual(commands, []);
   });
 });
 
@@ -242,7 +261,7 @@ describe("a look at the top of the area", () => {
     const from = scrolled();
     const [model, commands] = updateScroll(
       from,
-      look({ offset: 0, before: { offset: 0, viewport: VIEWPORT } }),
+      look({ offset: 0, before: { offset: 0, viewport: VIEWPORT, content: 1000 } }),
       around({ session: conversation({ earlier: "available" }) }),
     );
     assert.equal(model, from);
@@ -259,7 +278,7 @@ describe("a look at the top of the area", () => {
     assert.deepEqual(first, [from, []]);
     const loading = updateScroll(
       from,
-      look({ offset: 0, before: { offset: 0, viewport: VIEWPORT } }),
+      look({ offset: 0, before: { offset: 0, viewport: VIEWPORT, content: 1000 } }),
       around({ session: conversation({ earlier: "loading" }) }),
     );
     assert.deepEqual(loading, [from, []]);
@@ -481,18 +500,191 @@ describe("a scroll the draw is to make", () => {
   });
 });
 
-describe("the draw a follow asks for", () => {
-  it("is asked once for an area that draw leaves where it was, short of its end as it may be", () => {
-    const watch = new AreaWatch();
-    assert.equal(watch.drawsFollow(standing(388, 1000, 600)), true);
-    watch.look("conversation 1", standing(388, 1000, 600));
-    assert.equal(watch.drawsFollow(standing(388, 1000, 600)), false);
+describe("the draw a look asks to follow the newest row", () => {
+  /** The model after one look at an area short of its end. */
+  const askedOnce = (): ScrollModel => updateScroll(initialScroll, look({ content: 1300 }), around())[0];
+
+  /** Where the look that asked found the area, short of its end. */
+  const short = { offset: 600, viewport: VIEWPORT, content: 1300 };
+
+  it("is asked once for where the area stands, however many looks find it there", () => {
+    const model = askedOnce();
+    const [next, commands] = updateScroll(model, look({ content: 1300, before: short }), around());
+    assert.equal(next, model);
+    assert.deepEqual(commands, []);
   });
 
-  it("is asked again once a look found the area standing elsewhere, even if it comes back", () => {
+  for (const [what, stands] of [
+    ["offset", { offset: 650, content: 1300 }],
+    ["viewport", { viewport: VIEWPORT - 20, content: 1300 }],
+    ["content", { content: 1400 }],
+  ] as const)
+    it(`is asked again once the area stands at another ${what}`, () => {
+      const [next] = updateScroll(askedOnce(), look({ before: short, ...stands }), around());
+      assert.deepEqual(next.scrollTo, { target: "newest", seq: 2 });
+    });
+
+  it("is not asked for an area that stands at its end", () => {
+    assert.equal(updateScroll(initialScroll, look(), around())[0], initialScroll);
+  });
+
+  it("is asked again where it was last asked, once the look before found the area at its end", () => {
+    const rested = { offset: 600, viewport: VIEWPORT, content: 1000 };
+    const [next] = updateScroll(askedOnce(), look({ content: 1300, before: rested }), around());
+    assert.deepEqual(next.scrollTo, { target: "newest", seq: 2 });
+  });
+
+  it("is not asked, and the model is kept, at each look over an area still at its end", () => {
+    const stays = { offset: 900, viewport: VIEWPORT, content: 1300 };
+    let model = askedOnce();
+    for (let tick = 0; tick < 3; tick += 1) {
+      const [next, commands] = updateScroll(model, look({ ...stays, before: stays }), around());
+      assert.equal(next, model);
+      assert.deepEqual(commands, []);
+      model = next;
+    }
+  });
+
+  it("is asked each time an area grows to a height it had before it shrank", () => {
+    const chat = followed();
+    const asked = [
+      // At its end; grown by 60; laid out at the new end; shrunk back; grown by 60 again.
+      chat.sample(end(1000), 1000),
+      chat.sample(end(1000), 1060),
+      chat.sample(end(1060), 1060),
+      chat.sample(end(1000), 1000),
+      chat.sample(end(1000), 1060),
+    ].map((sample) => sample.scrollToNewest);
+    assert.deepEqual(asked, [false, true, false, false, true]);
+  });
+});
+
+describe("whether the look before found the session's recheck due", () => {
+  it("is false at the first look, then what the look before was told", () => {
     const watch = new AreaWatch();
-    assert.equal(watch.drawsFollow(standing(388, 1000, 600)), true);
-    watch.look("conversation 1", standing(400, 1000, 600));
-    assert.equal(watch.drawsFollow(standing(388, 1000, 600)), true);
+    const before = [false, true, true, false, true].map((due) => watch.dueBefore(due));
+    assert.deepEqual(before, [false, false, true, true, false]);
+  });
+});
+
+const drawRecheck = [{ type: "scroll.drawRecheck" }];
+
+/** The states of the chat a due recheck is asked in alike: its draw is wanted whatever the area shows. */
+const RECHECKED: readonly (readonly [string, Partial<ScrollAround>, Partial<AreaLook>])[] = [
+  ["a conversation followed at its end", {}, {}],
+  ["a chat that is not laid out yet", { laidOut: false }, {}],
+  ["a chat that draws something else in the area's place", {}, { tracked: false }],
+  ["a session with no conversation", { session: { kind: "finding" } }, {}],
+];
+
+describe("a look that finds the session's recheck due", () => {
+  for (const [name, state, seen] of RECHECKED)
+    it(`asks for one draw and keeps the model, in ${name}`, () => {
+      const msg = tick({ area: area(seen), recheckDue: true, dueBefore: false });
+      const [next, commands] = updateScroll(initialScroll, msg, around(state));
+      assert.equal(next, initialScroll);
+      assert.deepEqual(commands, drawRecheck);
+    });
+
+  it("asks nothing while the look before found it due already", () => {
+    assert.deepEqual(updateScroll(initialScroll, tick({ recheckDue: true, dueBefore: true }), around())[1], []);
+  });
+
+  it("asks nothing for a recheck that is not due", () => {
+    for (const dueBefore of [false, true])
+      assert.deepEqual(updateScroll(initialScroll, tick({ dueBefore }), around())[1], []);
+  });
+});
+
+const sent = (id: number, at = id * 1000): PendingMessage => ({
+  id,
+  at,
+  text: `message ${id}`,
+  files: [],
+  baseline: undefined,
+});
+
+const awaits = (...sentAt: number[]) => [{ type: "scroll.awaitSent", sentAt }];
+
+/** A state that holds the rows of the messages 1 and 2. */
+const waiting = (): ScrollModel => updateScroll(initialScroll, tick({ pending: [sent(1), sent(2)] }), around())[0];
+
+/** The two messages that bring the pending rows: a tick's look, and the reading taken before a draw. */
+const BRINGS: readonly (readonly [string, (pending: readonly PendingMessage[]) => ScrollMsg])[] = [
+  ["a tick's look", (pending) => tick({ pending })],
+  ["the reading before a draw", (pending) => ({ type: "pending", pending })],
+];
+
+for (const [name, brought] of BRINGS)
+  describe(`the rows of the messages sent but not yet shown, as ${name} brings them`, () => {
+    it("keep the model and ask nothing while the same messages come in a new list", () => {
+      const model = waiting();
+      const [next, commands] = updateScroll(model, brought([sent(1), sent(2)]), around());
+      assert.equal(next, model);
+      assert.deepEqual(commands, []);
+    });
+
+    it("take a new row and tell the session when each was sent", () => {
+      const [next, commands] = updateScroll(waiting(), brought([sent(1), sent(2), sent(3)]), around());
+      assert.deepEqual(next.pending, [sent(1), sent(2), sent(3)]);
+      assert.deepEqual(commands, awaits(1000, 2000, 3000));
+    });
+
+    it("drop a row that is gone and tell the session when those left were sent", () => {
+      const model = waiting();
+      const [next, commands] = updateScroll(model, brought([sent(2)]), around());
+      assert.notEqual(next, model);
+      assert.deepEqual(next.pending, [sent(2)]);
+      assert.deepEqual(commands, awaits(2000));
+    });
+
+    it("tell the session of none once the last row is gone", () => {
+      const [next, commands] = updateScroll(waiting(), brought([]), around());
+      assert.deepEqual(next.pending, []);
+      assert.deepEqual(commands, awaits());
+    });
+
+    it("have the next draw follow them while the area is at its newest row", () => {
+      const model = waiting();
+      assert.deepEqual(model.scrollTo, { target: "newest", seq: 1 });
+      assert.deepEqual(updateScroll(model, brought([]), around())[0].scrollTo, { target: "newest", seq: 2 });
+    });
+
+    it("keep the model and ask nothing while there is none", () => {
+      const [next, commands] = updateScroll(initialScroll, brought([]), around());
+      assert.equal(next, initialScroll);
+      assert.deepEqual(commands, []);
+    });
+  });
+
+describe("the rows of a chat whose area does not follow them", () => {
+  it("ask no draw to move it while the person is scrolled up, or before the chat is laid out", () => {
+    const brought: ScrollMsg = { type: "pending", pending: [sent(1)] };
+    assert.equal(updateScroll(scrolled(), brought, around())[0].scrollTo, undefined);
+    assert.equal(updateScroll(initialScroll, brought, around({ laidOut: false }))[0].scrollTo, undefined);
+    const up = tick({
+      area: area({ offset: 200, before: { offset: 200, viewport: VIEWPORT, content: 1000 } }),
+      pending: [sent(1)],
+    });
+    assert.equal(updateScroll(scrolled(), up, around())[0].scrollTo, undefined);
+  });
+});
+
+describe("the rows of a look at a chat that shows no main area", () => {
+  it("are taken before the chat is laid out and while the area is not the one drawn", () => {
+    const [unlaid] = updateScroll(initialScroll, tick({ pending: [sent(1)] }), around({ laidOut: false }));
+    assert.deepEqual(unlaid.pending, [sent(1)]);
+    const hidden = tick({ area: area({ tracked: false }), pending: [sent(1)] });
+    assert.deepEqual(updateScroll(initialScroll, hidden, around())[0].pending, [sent(1)]);
+  });
+
+  it("go with what the area's look asks, in one step", () => {
+    const [model, commands] = updateScroll(
+      initialScroll,
+      tick({ area: area({ content: 1300 }), pending: [sent(1)] }),
+      around(),
+    );
+    assert.equal(model.scrollTo?.target, "newest");
+    assert.deepEqual(commands, awaits(1000));
   });
 });

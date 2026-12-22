@@ -106,8 +106,8 @@ export type AppMsg =
   | { readonly type: "entered" }
   /** The keys of the agent programs Herdr knows. */
   | { readonly type: "programs"; readonly keys: readonly string[] }
-  /** The machines that run on this computer. */
-  | { readonly type: "machines"; readonly local: readonly string[] };
+  /** The machines that run on this computer were listed and kept, which the reading taken at a draw then shows. */
+  | { readonly type: "machines" };
 
 /**
  * What the program asks of the app: the wait before the content's entrance, the agent programs Herdr knows and the

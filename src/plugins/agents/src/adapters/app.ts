@@ -14,6 +14,8 @@ export type AppDeps = {
   readonly hc: (args: string[]) => Promise<{ readonly code: number; readonly stdout: string }>;
   /** Keeps the machines that run on this computer where what is outside the program reads them. */
   readonly keepLocal: (local: ReadonlySet<string>) => void;
+  /** Asks for the draw whose reading of the app takes the machines just kept. */
+  readonly askDraw: () => void;
 };
 
 const toApp = (msg: AppMsg): Msg => ({ type: "appEvent", msg });
@@ -21,9 +23,10 @@ const toApp = (msg: AppMsg): Msg => ({ type: "appEvent", msg });
 /**
  * Makes the adapters of the app's commands. The wait answers even when it fails; a program table that cannot be read
  * names no program; a listing that cannot be run, fails or is not one names no machine of this computer. The machines are
- * kept before they are answered.
+ * kept, then one draw is asked, and the answer carries none of them: the reading of the app at a draw is what takes them.
  *
- * @param {AppDeps} deps - The wait, Herdr's program table and `hc`, and where the machines of this computer are kept.
+ * @param {AppDeps} deps - The wait, Herdr's program table and `hc`, where the machines of this computer are kept and the
+ *   ask for a draw.
  * @returns {Adapters<AppCommand, Msg>} One adapter for each command of the app.
  */
 export function appAdapters(deps: AppDeps): Adapters<AppCommand, Msg> {
@@ -51,9 +54,13 @@ export function appAdapters(deps: AppDeps): Adapters<AppCommand, Msg> {
       } catch {
         // A listing that cannot be run names no machine, as one that fails.
       }
-      const local = localMachines(listing);
-      deps.keepLocal(local);
-      return toApp({ type: "machines", local: [...local] });
+      deps.keepLocal(localMachines(listing));
+      try {
+        deps.askDraw();
+      } catch {
+        // A screen that cannot be asked takes the machines at its next draw.
+      }
+      return toApp({ type: "machines" });
     },
   };
 }

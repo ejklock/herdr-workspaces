@@ -2,8 +2,8 @@
 // to look again, the input card's messages go to the composer's part of the program, the request card's to its own, the
 // looks of the running pill's watch to the pill's, what moves the sub-agent shown to the sub-agent's, what moves the
 // pictures to theirs and what moves the scroll to the scroll's, which also takes each change the session reports.
-// A reading of what the drawing shows of the app changes the model only when a fact of it changed.
-// The chat is laid out once and enters once, the agent programs and local machines read change the model only when their
+// A reading of what the drawing shows of the app changes the model only when a fact of it changed, and it alone writes
+// the local machines. The chat is laid out once and enters once, the agent programs read change the model only when their
 // set did, and the running pill takes no look before the chat is laid out.
 import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
 import type { TerminalProgram } from "#chat-view/state.ts";
@@ -199,10 +199,9 @@ function appEventStep(model: Model, msg: AppMsg): Step {
       return [model.entered ? model : { ...model, entered: true }, []];
     case "programs":
       return [sameNames(model.agentPrograms, msg.keys) ? model : { ...model, agentPrograms: msg.keys }, []];
-    case "machines": {
-      const local = machinesAfter(model.local, msg.local);
-      return [local === model.local ? model : { ...model, local }, []];
-    }
+    case "machines":
+      // The reading of the app alone writes the machines; the listing's command asked for the draw that takes it.
+      return [model, []];
   }
 }
 

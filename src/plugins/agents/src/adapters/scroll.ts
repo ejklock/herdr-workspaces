@@ -1,6 +1,7 @@
-// The scroll's commands as the root program reaches the host: the follow of the main scroll area, the session's earlier
-// page and the wait before the turns that arrived enter. No adapter throws. It imports nothing from Herdr or the kit, so
-// a node test runs it against a scroll handle, a session and a wait that are fakes.
+// The scroll's commands as the root program reaches the host: the session's earlier page, the times of the messages it
+// does not show yet, the draw a due recheck needs and the wait before the turns that arrived enter. No command moves the
+// scroll area: the draw does. No adapter throws. It imports nothing from Herdr or the kit, so a node test runs it against
+// a session, a screen and a wait that are fakes.
 import { ENTER_DELAY_MS } from "@herdr-ade/look";
 import type { Adapters } from "@herdr-ade/view-program";
 import type { ChatSession } from "#chat-view/session.ts";
@@ -9,17 +10,13 @@ import type { ScrollCommand, ScrollMsg } from "#ui/scroll/model.ts";
 
 /** What the scroll's commands ask of the screen. */
 export type ScrollScreen = {
-  /** The scroll of the main area; undefined for a screen that has none. */
-  readonly handle: () => { scroll_to_item(index: number): void } | undefined;
-  /** The index of the newest item of the area now; undefined while there is no conversation. */
-  readonly newestItem: () => number | undefined;
-  /** Asks for the draw whose layout consumes what the handle was just asked, where one is worth it. */
-  readonly askDraw: () => void;
+  /** Asks for the draw a due recheck needs, wherever the area stands. */
+  readonly askRecheckDraw: () => void;
 };
 
 /** What the scroll's commands need of the host. */
 export type ScrollDeps = {
-  readonly session: Pick<ChatSession, "loadEarlier">;
+  readonly session: Pick<ChatSession, "loadEarlier" | "awaitSent">;
   readonly screen: ScrollScreen;
   readonly sleep: (ms: number) => Promise<void>;
   /** Where the line about a command that threw is written. */
@@ -48,19 +45,12 @@ export function scrollAdapters(deps: ScrollDeps): Adapters<ScrollCommand, Msg> {
     }
   };
   return {
-    "scroll.toNewest": ({ type }) =>
-      attempt(type, () => {
-        const newest = screen.newestItem();
-        const handle = screen.handle();
-        if (newest === undefined || handle === undefined) return;
-        handle.scroll_to_item(newest);
-        // This command may run after a draw that was owed when the area was looked at, so no draw would consume it.
-        screen.askDraw();
-      }),
     "scroll.loadEarlier": ({ type, anchor }) => {
       attempt(type, () => session.loadEarlier());
       return toScroll({ type: "earlierAsked", anchor });
     },
+    "scroll.awaitSent": ({ type, sentAt }) => attempt(type, () => session.awaitSent(sentAt)),
+    "scroll.drawRecheck": ({ type }) => attempt(type, () => screen.askRecheckDraw()),
     "scroll.enter": async () => {
       try {
         await sleep(ENTER_DELAY_MS);

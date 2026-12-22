@@ -17,18 +17,21 @@ const LISTING = JSON.stringify({
 
 const ran = async (stdout: string, code = 0) => ({ code, stdout, stderr: "" });
 
-/** A computer where everything succeeds, and what was waited and kept on it. */
+/** A computer where everything succeeds, and what was waited, kept and asked to be drawn on it. */
 function computer(over: Partial<AppDeps> = {}) {
   const waited: number[] = [];
   const kept: string[][] = [];
+  /** How many listings were kept at each ask for a draw. */
+  const draws: number[] = [];
   const deps: AppDeps = {
+    askDraw: () => void draws.push(kept.length),
     sleep: async (ms) => void waited.push(ms),
     knownAgents: async () => [{ key: "claude" }, { key: "pi" }],
     hc: async (args) => (args.join(" ") === "machine ls --json" ? ran(LISTING) : ran("", 2)),
     keepLocal: (local) => void kept.push([...local]),
     ...over,
   };
-  return { deps, waited, kept };
+  return { deps, waited, kept, draws };
 }
 
 const run = async (deps: AppDeps, command: AppCommand): Promise<Msg | void> => {
@@ -38,7 +41,7 @@ const run = async (deps: AppDeps, command: AppCommand): Promise<Msg | void> => {
 
 const entered: Msg = { type: "appEvent", msg: { type: "entered" } };
 const programs = (keys: readonly string[]): Msg => ({ type: "appEvent", msg: { type: "programs", keys } });
-const machines = (local: readonly string[]): Msg => ({ type: "appEvent", msg: { type: "machines", local } });
+const listed: Msg = { type: "appEvent", msg: { type: "machines" } };
 
 describe("the wait before the content's entrance", () => {
   it("answers once the wait of the entrance ended, and not before", async () => {
@@ -80,11 +83,22 @@ describe("the agent programs Herdr knows", () => {
 });
 
 describe("the machines that run on this computer", () => {
-  it("are kept and then answered, from the listing of the machines", async () => {
-    const { deps, kept } = computer();
-    const [answer, keptByThen] = await run(deps, { type: "app.machines" }).then((msg) => [msg, [...kept]] as const);
-    assert.deepEqual(answer, machines(["core", "lab"]));
-    assert.deepEqual(keptByThen, [["core", "lab"]]);
+  it("are kept, from the listing of the machines, and then one draw is asked for them to be read", async () => {
+    const { deps, kept, draws } = computer();
+    const answer = await run(deps, { type: "app.machines" });
+    assert.deepEqual(answer, listed);
+    assert.deepEqual(kept, [["core", "lab"]]);
+    assert.deepEqual(draws, [1]);
+  });
+
+  it("are answered also when the screen cannot be asked for a draw", async () => {
+    const { deps, kept } = computer({
+      askDraw: () => {
+        throw new Error("the copy closed");
+      },
+    });
+    assert.deepEqual(await run(deps, { type: "app.machines" }), listed);
+    assert.deepEqual(kept, [["core", "lab"]]);
   });
 
   const failures: readonly (readonly [string, AppDeps["hc"]])[] = [
@@ -93,9 +107,10 @@ describe("the machines that run on this computer", () => {
     ["the listing is not JSON", () => ran("machines: core")],
   ];
   for (const [name, hc] of failures)
-    it(`are none, kept and answered, when ${name}`, async () => {
-      const { deps, kept } = computer({ hc });
-      assert.deepEqual(await run(deps, { type: "app.machines" }), machines([]));
+    it(`are none, kept and one draw asked for, when ${name}`, async () => {
+      const { deps, kept, draws } = computer({ hc });
+      assert.deepEqual(await run(deps, { type: "app.machines" }), listed);
       assert.deepEqual(kept, [[]]);
+      assert.deepEqual(draws, [1]);
     });
 });

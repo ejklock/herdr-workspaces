@@ -170,7 +170,7 @@ describe("the conversation at its newest row", () => {
     const { chat, area } = await atTheBottom();
     const before = area.scrolls.length;
     area.at.content = 2400;
-    await area.looked();
+    await drawnUntil(chat.view, chat.cx, () => area.scrolls.length > before);
     assert.ok(area.scrolls.length > before, "the area was not asked to show the newest row");
     assert.equal(area.scrolls.at(-1), newestRow(chat));
     assert.equal(latestButton(chat), undefined);

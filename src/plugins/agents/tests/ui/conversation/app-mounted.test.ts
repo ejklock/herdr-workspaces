@@ -36,6 +36,10 @@ import {
 } from "./card-driver.ts";
 import { longTranscript } from "./long-transcript.ts";
 
+// The specifier is a variable so the test typecheck, which has no Herdr types, does not follow it.
+const SCREEN = "#chat-view/main.ts";
+const { appSeen } = (await import(SCREEN)) as { appSeen: (terminal: string | undefined) => unknown };
+
 afterEach(resetBench);
 
 /** How long the draws a change asks for are counted. */
@@ -91,7 +95,7 @@ const CORE_LISTED = {
 
 // First in this file: the machines last listed outlive a chat, and this needs a process in which none were listed yet.
 describe("a chat whose own listing of the machines is still on its way", () => {
-  it("names the program of its terminal once another chat has the machines listed", async () => {
+  it("names the program of its terminal once another chat has listed them, as that other chat does", async () => {
     let listings = 0;
     program.answers = (args) => {
       if (args[0] !== "machine") return undefined;
@@ -106,7 +110,8 @@ describe("a chat whose own listing of the machines is still on its way", () => {
     await drawnFor(first.view, first.cx, 5);
     assert.equal(byId(drawn(first.view, first.cx), "chat-card"), undefined, "the machines were listed already");
 
-    await opened(begin(other));
+    const lister = await opened(begin(other));
+    await drawnUntil(lister.view, lister.cx, () => fieldOf(lister).placeholder.startsWith("Message Claude Code "));
     await opened(first);
     await quiet(first);
     assert.match(fieldOf(first).placeholder, /^Message Claude Code /);
@@ -188,17 +193,15 @@ describe("the agent the app reports", () => {
     assert.ok(byId(tree, "chat-card-status-working") !== undefined, "the card shows no working status");
   });
 
-  it("asks for no draw when only its focus changes", async () => {
+  it("is read the same when only its focus changes", async () => {
     const terminal = freshTerminal();
+    listTerminals([terminal]);
     listedAgents.push(agentOn(terminal, "idle"));
-    const chat = await openChat("idle", terminal);
-    await quiet(chat);
-    const before = chat.cx.notifies;
+    const before = appSeen(terminal);
     listedAgents[0] = agentOn(terminal, "idle", true);
-    // The app is read at a draw, so one is made for the chat to see the new focus.
-    await drawnOnce(chat.view, chat.cx);
-    await asksOver(chat, WATCHED_MS);
-    assert.equal(chat.cx.notifies - before, 0);
+    assert.deepEqual(appSeen(terminal), before);
+    listedAgents[0] = agentOn(terminal, "working", true);
+    assert.notDeepEqual(appSeen(terminal), before, "the reading does not follow the agent");
   });
 
   it("changes what the empty field says once the draws its new status asks for are made", async () => {
@@ -226,23 +229,13 @@ describe("the agent programs the app knows", () => {
 });
 
 describe("the machines that run on this computer", () => {
-  it("let the empty field name the program of a terminal on one of them", async () => {
-    program.answers = (args) =>
-      args[0] === "machine"
-        ? { code: 0, stdout: JSON.stringify({ machines: [{ name: "core", target: "sh -c" }] }), stderr: "" }
-        : undefined;
-    const chat = await openChat("working", `core/${freshTerminal()}`);
-    await drawnUntil(chat.view, chat.cx, () => fieldOf(chat).placeholder.startsWith("Message Claude Code "));
-    assert.match(fieldOf(chat).placeholder, /^Message Claude Code /);
-  });
-
   it("are those last read for a second chat, before its own listing answers", async () => {
     let listed = true;
     program.answers = (args) => {
       if (args[0] !== "machine") return undefined;
       // Once the first chat has its listing, no later one answers.
       if (!listed) return new Promise(() => undefined) as never;
-      return { code: 0, stdout: JSON.stringify({ machines: [{ name: "core", target: "sh -c" }] }), stderr: "" };
+      return CORE_LISTED;
     };
     const first = await openChat("working", `core/${freshTerminal()}`);
     await drawnUntil(first.view, first.cx, () => fieldOf(first).placeholder.startsWith("Message Claude Code "));

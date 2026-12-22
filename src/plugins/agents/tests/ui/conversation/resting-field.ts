@@ -58,6 +58,9 @@ export const restingMenu = (): MenuSeen => ({ terminal: undefined, draft: "", ca
 /** A scroll area that is not drawn, so the look at it changes nothing. */
 const restingScroll = (): ScrollLook => ({
   area: { offset: 0, viewport: 0, content: 0, before: undefined, tracked: false },
+  pending: [],
+  recheckDue: false,
+  dueBefore: false,
 });
 
 /** What the drawing shows of the app, the scroll's watch, the request card, the running pill and the sub-agent's part watch in a chat that is not laid out, shows no terminal and no sub-agent and where no agent waits for the person. */
@@ -66,6 +69,7 @@ export const restingAgent = {
   local: (): undefined => undefined,
   macOS: false,
   scroll: { look: restingScroll },
+  pending: (): readonly never[] => [],
   waiting: (): undefined => undefined,
   pillLook: (): undefined => undefined,
   subAgentDrawn: (): undefined => undefined,
@@ -90,12 +94,18 @@ export const restingFieldAdapters = (): Adapters<
   | AppCommand,
   Msg
 > => ({
-  ...appAdapters({ sleep: unanswered, knownAgents: unanswered, hc: unanswered, keepLocal: () => undefined }),
+  ...appAdapters({
+    sleep: unanswered,
+    knownAgents: unanswered,
+    hc: unanswered,
+    keepLocal: () => undefined,
+    askDraw: () => undefined,
+  }),
   ...linkImages({} as ImageDeps).adapters,
   ...subAgentAdapters({} as SubAgentDeps),
   ...scrollAdapters({
-    session: { loadEarlier: () => undefined },
-    screen: { handle: () => undefined, newestItem: () => undefined, askDraw: () => undefined },
+    session: { loadEarlier: () => undefined, awaitSent: () => undefined },
+    screen: { askRecheckDraw: () => undefined },
     sleep: unanswered,
     report: () => undefined,
   }),

@@ -202,7 +202,7 @@ export class PendingMessages {
    *
    * @param {string} terminal - The terminal's address.
    * @param {Shown} shown - What the chat shows now.
-   * @param {number} now - The local time, in milliseconds; the caller takes it once and gives it to every look of a frame.
+   * @param {number} now - The local time, in milliseconds, by which a message's age is judged.
    * @returns {PendingMessage[]} The messages; none when there is nothing to draw.
    */
   current(terminal: string, shown: Shown, now: number): PendingMessage[] {
@@ -219,6 +219,22 @@ export class PendingMessages {
     );
     if (waiting.messages.length === 0) this.waiting.delete(terminal);
     return waiting.messages.filter((message) => now - message.at < EXPIRY_MS);
+  }
+
+  /**
+   * The messages `current` would answer, read without forgetting or claiming any, so a copy of the chat that shows
+   * another conversation of the terminal takes nothing from the copy the messages were sent in.
+   *
+   * @param {string} terminal - The terminal's address.
+   * @param {Shown} shown - What the copy that reads shows.
+   * @param {number} now - The local time, in milliseconds, by which a message's age is judged.
+   * @returns {PendingMessage[]} The messages; none when they were sent in another session than the one shown.
+   */
+  rows(terminal: string, shown: Shown, now: number): PendingMessage[] {
+    const waiting = this.waiting.get(terminal);
+    if (waiting?.session !== shown.session) return [];
+    const landed = landings(waiting.messages, shown.turns, waiting.claimed);
+    return waiting.messages.filter((message) => !landed.has(message.id) && now - message.at < EXPIRY_MS);
   }
 
   /** @param {ReadonlySet<string>} open - The addresses of every terminal that exists; the others' messages are dropped. */
