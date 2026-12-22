@@ -93,10 +93,8 @@ export type DrawEnv = {
 
 /** What the drawing asks of the view about the conversation's images. */
 export type ImageEnv = {
-  /** Where an image is; called for each image drawn. */
+  /** Where an image is; called for each image drawn. The view asked for it before the frame was built. */
   stateOf(reference: ImageReference): ImageState;
-  /** Starts bringing an image; called each time a row that holds it is drawn, and does nothing after the first. */
-  request(reference: ImageReference): void;
   /** Tries an image that failed once more. */
   retry(reference: ImageReference): void;
   /** Whether the person opened the image larger. */
@@ -179,7 +177,6 @@ function picture(
 
 /** One image of a message or a tool result: a placeholder while it loads, the picture once it is ready, a chip when it is not shown. */
 function imageOf(env: DrawEnv, reference: ImageReference, inset: number): Element {
-  env.images.request(reference);
   const id = `image-${imageKey(reference)}`;
   const state = env.images.stateOf(reference);
   switch (state.kind) {
@@ -192,7 +189,11 @@ function imageOf(env: DrawEnv, reference: ImageReference, inset: number): Elemen
   }
 }
 
-/** The images of a message or a tool result in a row that wraps; nothing for none. `inset` is what sits beside them. */
+/**
+ * The images of a message or a tool result in a row that wraps; nothing for none. `inset` is what sits beside them.
+ * `#ui/images/walk.ts` lists these pictures before the frame is built, so a row that starts or stops drawing some
+ * changes there too.
+ */
 function images(env: DrawEnv, references: readonly ImageReference[], inset: number): Element[] {
   return references.length === 0
     ? []

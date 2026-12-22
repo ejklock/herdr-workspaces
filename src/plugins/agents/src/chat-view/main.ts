@@ -32,7 +32,7 @@ import { LogWriter, localMachines } from "@herdr-ade/kernel";
 import { startProgram, type ProgramCopy } from "@herdr-ade/view-program";
 import { createHelperRunners } from "../helper/runner.ts";
 import type { Clock } from "#follow/follow.ts";
-import type { AgentRequest, HelperRunners, SubAgent, Turn } from "@herdr-ade/agent-port";
+import type { AgentRequest, HelperRunners, ImageReference, SubAgent, Turn } from "@herdr-ade/agent-port";
 import { backCommand } from "../chat/pane-swap.ts";
 import { adapterChooser, promptReaderFor, requestAdapterFor } from "#adapters/registry.ts";
 import { SystemClipboard, sweepPastedImages } from "#adapters/clipboard.ts";
@@ -99,13 +99,14 @@ import {
   drawWorkingFooter,
   type SubAgentEnv,
 } from "#ui/sub-agent/view/draw-subagents.ts";
-import { cleanImageCache, ImageStore, imageKey, type ImageSource } from "./images.ts";
+import { cleanImageCache, ImageStore, imageKey, type ImageSource, type ImageState } from "./images.ts";
 import { initialImages, type ImagesCommand, type ImagesModel, type ImagesMsg } from "#ui/images/model.ts";
 import { updateImages } from "#ui/images/update.ts";
+import { picturesShown } from "#ui/images/walk.ts";
 import { LaterActions, startLooking, type LookTask, type Observed } from "./looks.ts";
 import { isHostCopy } from "./host.ts";
 import { sessionKey, type PendingMessage, type Shown } from "./pending.ts";
-import { ConversationRows, Disclosure } from "./rows.ts";
+import { ConversationRows, Disclosure, type ChatRows } from "./rows.ts";
 import { ScrollFollow } from "./scroll.ts";
 import { ChatSession, type SessionState } from "./session.ts";
 import { shownTerminalOf } from "./shown.ts";
@@ -948,56 +949,95 @@ class ChatScreen {
   }
 
   /**
-   * The store of the images of the session shown: the same while the session is, a new one for another session, whose
-   * pictures the model starts over. The view only draws a conversation once `init` ran, so the runners and the context
-   * are there.
+   * Moves the pictures to the source shown: the store stays while the source does, and another source gets a new one,
+   * whose pictures the model starts over. The view only draws a conversation once `init` ran, so the runners and the
+   * context are there.
+   *
+   * @param {ImageSource} source - Where the pictures shown lie.
+   * @returns {readonly ImagesCommand[]} What the change asks for, not run yet.
+   * @throws {Error} When the view was not initialised.
    */
-  private storeFor(source: ImageSource): ImageStore {
+  private showSource(source: ImageSource): readonly ImagesCommand[] {
     const { runners, asyncContext } = this;
     if (runners === undefined || asyncContext === undefined)
       throw new Error("the chat view drew a conversation before it was initialised");
     const before = this.images.generation;
-    this.sendImages({ type: "shown", source });
+    const commands = this.moveImages({ type: "shown", source });
     const { generation } = this.images;
-    if (this.imageStore !== undefined && generation === before) return this.imageStore;
+    if (this.imageStore !== undefined && generation === before) return commands;
     this.imageStore?.close();
     const host = { runners, exec, writeTextFile, appHome, token: imageToken };
     this.imageStore = new ImageStore(host, source, (key, state) => {
       this.sendImages({ type: "settled", generation, key, state });
       asyncContext.notify();
     });
-    return this.imageStore;
+    return commands;
   }
 
-  /** What the drawing asks about the images of the session shown. */
-  private imageEnv(source: ImageSource): ImageEnv {
-    this.storeFor(source);
+  /**
+   * Tells the pictures' state what this render shows, before any of its elements is built: the source, each picture in
+   * drawing order and, of those, each that is ready. The first time a ready one is drawn it is drawn at its start, and
+   * after the fade's wait the view redraws it at its place, so it eases in over the box that waited for it.
+   *
+   * @param {ImageSource} source - Where the pictures of the turns lie.
+   * @param {ChatRows} turns - The turns the render draws.
+   */
+  private showPictures(source: ImageSource, turns: ChatRows): void {
+    const shown = picturesShown({ turns, disclosure: this.disclosure, mounted: this.mounted });
+    const commands = [...this.showSource(source)];
+    for (const reference of shown) commands.push(...this.moveImages({ type: "requested", reference }));
+    for (const reference of shown)
+      if (this.imageState(reference).kind === "ready") commands.push(...this.moveImages({ type: "drawn", reference }));
+    this.runAfterRender(commands);
+  }
+
+  private imageState(reference: ImageReference): ImageState {
+    return this.images.states.get(imageKey(reference)) ?? { kind: "loading" };
+  }
+
+  /** What the drawing asks about the images of the source shown; drawing a picture changes nothing. */
+  private imageEnv(): ImageEnv {
     return {
-      stateOf: (reference) => this.images.states.get(imageKey(reference)) ?? { kind: "loading" },
-      request: (reference) => this.sendImages({ type: "requested", reference }),
+      stateOf: (reference) => this.imageState(reference),
       retry: (reference) => this.sendImages({ type: "retry", reference }),
       isOpen: (reference) => this.images.open.has(imageKey(reference)),
       toggle: (reference, cx) => {
         this.sendImages({ type: "toggled", reference });
         cx.notify();
       },
-      // The first time an image is drawn it is drawn at its start, and after the fade's wait the view redraws it at its
-      // place, so it eases in over the box that waited for it.
-      appeared: (reference) => {
-        this.sendImages({ type: "drawn", reference });
-        return this.images.appeared.has(imageKey(reference));
-      },
+      appeared: (reference) => this.images.appeared.has(imageKey(reference)),
     };
   }
 
-  /** Moves the pictures' state by a message and does what it asks for. */
+  /** Moves the pictures' state by a message and does what it asks for at once, as for a press or a fetch that ended. */
   private sendImages(msg: ImagesMsg): void {
-    const [images, commands] = updateImages(this.images, msg);
-    this.images = images;
-    for (const command of commands) this.runImagesCommand(command);
+    for (const command of this.moveImages(msg)) this.runImagesCommand(command);
   }
 
+  /** Moves the pictures' state by a message; answers what it asks for, not run yet. */
+  private moveImages(msg: ImagesMsg): readonly ImagesCommand[] {
+    const [images, commands] = updateImages(this.images, msg);
+    this.images = images;
+    return commands;
+  }
+
+  /**
+   * Runs commands once the render under way has returned, so that the render itself runs no program and arms no wait.
+   *
+   * @param {readonly ImagesCommand[]} commands - What the messages of this render asked for, in order.
+   */
+  private runAfterRender(commands: readonly ImagesCommand[]): void {
+    if (commands.length === 0) return;
+    this.asyncContext?.spawn(async () => {
+      // The first part of a task runs inside the call that spawns it, so the commands come after an await.
+      await Promise.resolve();
+      for (const command of commands) this.runImagesCommand(command);
+    });
+  }
+
+  /** Does what the pictures ask for; a fetch or a retry asked for a source that was left since is not done. */
   private runImagesCommand(command: ImagesCommand): void {
+    if ("generation" in command && command.generation !== this.images.generation) return;
     switch (command.type) {
       case "images.fetch":
         this.imageStore?.request(command.reference);
@@ -1187,8 +1227,10 @@ class ChatScreen {
     palette: Palette,
   ): Element {
     const width = this.columnWidth();
+    const rows = this.rowModel.of(view.turns, toolCallsShown(this.options));
+    this.showPictures(view.source, rows);
     const env: DrawEnv = {
-      ...this.drawEnv(this.subAgentEnv(palette, width), this.imageEnv(view.source)),
+      ...this.drawEnv(this.subAgentEnv(palette, width), this.imageEnv()),
       entering: this.arrivals.entering,
       columnMeasured: (width, cx) => {
         const measured = Math.round((width / this.zoom) * 2) / 2;
@@ -1197,7 +1239,7 @@ class ChatScreen {
         cx.notify();
       },
     };
-    const turns = this.rowModel.of(view.turns, toolCallsShown(this.options)).map((turn) => drawTurn(env, turn));
+    const turns = rows.map((turn) => drawTurn(env, turn));
     const pending = this.pendingOf(view);
     this.pendingDrawn = pending.length;
     pending.forEach((message) => turns.push(drawPending(env, message)));
@@ -1690,7 +1732,8 @@ class ChatScreen {
     subAgents: SubAgentEnv,
   ): Element[] {
     const { live, split, unread } = this.subAgentContent(agent);
-    const env = this.drawEnv(subAgents, this.imageEnv(live?.source ?? view.source));
+    this.showPictures(live?.source ?? view.source, split.turns);
+    const env = this.drawEnv(subAgents, this.imageEnv());
     const content: Element[] = split.prompt === undefined ? [] : [drawPromptCard(subAgents, split.prompt)];
     content.push(...split.turns.map((turn) => drawTurn(env, turn)));
     if (unread)
