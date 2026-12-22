@@ -34,6 +34,15 @@ export type OwnPaneInput = NamedPanes & {
   proof: PaneProof;
 };
 
+/**
+ * The host's focus, as far as leaving a pane goes. A terminal pane has both; a terminal block of the layout and a terminal
+ * in a window have a terminal and no pane.
+ */
+export type HostFocus = {
+  readonly pane: string | null | undefined;
+  readonly terminal: string | null | undefined;
+};
+
 /** What a tick's look reads of the host and of what the copy keeps beside it. */
 export type PaneLook = NamedPanes & {
   /** This copy's token in the claims. */
@@ -42,6 +51,8 @@ export type PaneLook = NamedPanes & {
   readonly focused: string | undefined;
   /** The pane focused at the look before. */
   readonly before: string | undefined;
+  /** The terminal that has the focus now in no pane; undefined while none does. */
+  readonly terminalInNoPane: string | undefined;
   /** When the chat was clicked or first laid out since the look before; undefined when it was not. */
   readonly likelyAt: number | undefined;
   /** The panes of the chat view listed now. */

@@ -158,6 +158,7 @@ function copies(held: Record<string, string>) {
             claims: claimsOf(store.state.value),
             named: undefined,
             namedForOthers: [],
+            terminalInNoPane: undefined,
             now: 1000,
             ...given,
           },
@@ -225,7 +226,7 @@ describe("two copies over one shared value", () => {
 
 describe("what a look reads", () => {
   const host = (given: Partial<PaneHost> = {}): PaneHost => ({
-    focused: () => ({ pane: "p1" }),
+    focused: () => ({ pane: "p1", terminal: null }),
     panes: () => [
       { pane: "p1", mod: "chat-view" },
       { pane: "t1" },
@@ -248,6 +249,7 @@ describe("what a look reads", () => {
       claims: { p2: "other" },
       named: undefined,
       namedForOthers: [],
+      terminalInNoPane: undefined,
       now: 1000,
     });
   });
@@ -284,9 +286,21 @@ describe("what a look reads", () => {
   }
 
   it("has no focused pane while the app has none, or none in a pane", () => {
-    for (const focused of [() => null, () => ({ pane: null })])
+    for (const focused of [() => null, () => ({ pane: null, terminal: null })])
       assert.equal(paneReading(host({ focused }), "me", watch, undefined)().focused, undefined);
   });
+
+  for (const { has, focus, pane, terminalInNoPane } of [
+    { has: "a terminal in no pane", focus: { pane: null, terminal: "t9" }, pane: undefined, terminalInNoPane: "t9" },
+    { has: "a terminal pane", focus: { pane: "p1", terminal: "t1" }, pane: "p1", terminalInNoPane: undefined },
+    { has: "neither", focus: { pane: null, terminal: null }, pane: undefined, terminalInNoPane: undefined },
+    { has: "nothing focused", focus: null, pane: undefined, terminalInNoPane: undefined },
+  ]) {
+    it(`says which terminal in no pane has the focus, with ${has}`, () => {
+      const read = paneReading(host({ focused: () => focus }), "me", watch, undefined)();
+      assert.deepEqual([read.focused, read.terminalInNoPane], [pane, terminalInNoPane]);
+    });
+  }
 });
 
 /** A stream of the host's commands, which the test sends one at a time and ends. */

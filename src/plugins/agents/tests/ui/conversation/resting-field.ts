@@ -74,6 +74,7 @@ const restingPane = (): PaneLook => ({
   claims: {},
   named: undefined,
   namedForOthers: [],
+  terminalInNoPane: undefined,
   now: 0,
 });
 

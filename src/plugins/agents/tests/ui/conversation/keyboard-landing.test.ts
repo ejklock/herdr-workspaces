@@ -102,6 +102,7 @@ const lookAt = (now: number): Msg => ({
     claims: {},
     named: undefined,
     namedForOthers: [],
+    terminalInNoPane: undefined,
     now,
   } satisfies PaneLook,
 });

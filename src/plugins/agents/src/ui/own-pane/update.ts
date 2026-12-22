@@ -1,7 +1,7 @@
 // The pane part's `update`, and the decisions it and the adapter share: which panes the chat toggle's pairs name for a
 // copy and for others, which pane a copy holds after a look, how long a proof that the focused pane is its own lasts, when
-// the keyboard is asked for and when the shared claims have to change. The claim's answer says whether the copy holds the
-// pane: held, it asks a keyboard that waits; not held, it lets the pane go.
+// the keyboard is asked for, when the focus is away from a pane and when the shared claims have to change. The claim's
+// answer says whether the copy holds the pane: held, it asks a keyboard that waits; not held, it lets the pane go.
 //
 // A proof is spent only by a claim answered as held, or by its expiry; a likely one also by claims that give the copy the
 // focused pane already, since no claim is asked for that. A look that takes a pane on a proof binds the proof to it, so
@@ -13,6 +13,7 @@
 // Herdr and no kit.
 import type { ChatPanePair } from "@herdr-ade/kernel";
 import type {
+  HostFocus,
   NamedPanes,
   OwnPaneAsk,
   OwnPaneCommand,
@@ -140,6 +141,20 @@ export function focusArrived(
   now: string | null | undefined,
 ): boolean {
   return own !== undefined && now === own && before !== own;
+}
+
+/**
+ * Whether the host's focus is away from a pane: on another pane, or on a terminal in no pane. A focused pane decides by its
+ * id alone, since a terminal pane has a terminal too. With neither a pane nor a terminal the focus is nowhere, which is not
+ * away.
+ *
+ * @param {string} own - The pane asked about.
+ * @param {HostFocus | null | undefined} focus - The host's focus; null or undefined while the host names none.
+ * @returns {boolean} True when the focus is somewhere other than that pane.
+ */
+export function focusIsAway(own: string, focus: HostFocus | null | undefined): boolean {
+  if (typeof focus?.pane === "string") return focus.pane !== own;
+  return typeof focus?.terminal === "string";
 }
 
 /** The state with a new proof, which a likely one is not while a sure one still counts. */

@@ -1,11 +1,12 @@
 // The adapters of the keyboard's commands, over a focus that is a fake and the watch the chat view holds: an ask is given
 // once, a press that moved the keyboard since it was sent overtakes it, and a focus that throws leaves it to be given.
-// One tied to a pane moves nothing while another pane has the focus, and still waits to be given. The sub-agent's view
+// One tied to a pane moves nothing while the focus is away from that pane, and still waits to be given. The sub-agent's view
 // that was left says whether it had the keyboard, and moves nothing.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { keyboardAdapters } from "#adapters/keyboard.ts";
 import { KeyboardWatch } from "#chat-view/scroll.ts";
+import type { HostFocus } from "#ui/own-pane/model.ts";
 
 /** The adapters over a focus that counts and can be broken, with the lines written to the log. */
 function mounted() {
@@ -15,7 +16,7 @@ function mounted() {
     broken: undefined,
     onView: false,
   };
-  const host: { pane: string | undefined; broken: string | undefined } = { pane: undefined, broken: undefined };
+  const host: { focus: HostFocus | null; broken: string | undefined } = { focus: null, broken: undefined };
   const watch = new KeyboardWatch();
   const adapters = keyboardAdapters({
     focusHolder: () => {
@@ -26,9 +27,9 @@ function mounted() {
       if (focus.broken !== undefined) throw new Error(focus.broken);
       return focus.onView;
     },
-    focusedPane: () => {
+    hostFocus: () => {
       if (host.broken !== undefined) throw new Error(host.broken);
-      return host.pane;
+      return host.focus;
     },
     watch,
     report: (line) => void lines.push(line),
@@ -39,6 +40,9 @@ function mounted() {
 }
 
 const applied = (seq: number) => ({ type: "keyboard", msg: { type: "applied", seq } });
+
+const onPane = (pane: string): HostFocus => ({ pane, terminal: null });
+const onTerminalInNoPane: HostFocus = { pane: null, terminal: "t9" };
 
 describe("the ask for the keyboard that a draw sent", () => {
   it("is given, and answered as applied", () => {
@@ -126,13 +130,26 @@ describe("the ask for the keyboard that is tied to a pane", () => {
 
   it("moves nothing, answers nothing and still stands when another pane has the focus, to be given once its own has it", () => {
     const { give, watch, focus, host, lines } = sent();
-    host.pane = "p2";
+    host.focus = onPane("p2");
     assert.equal(give(2, "p1"), undefined);
     assert.equal(focus.given, 0);
     assert.equal(watch.due(2, true), 2, "the next draw does not send it again");
 
-    host.pane = "p1";
+    host.focus = onPane("p1");
     assert.deepEqual(give(2, "p1"), applied(2));
+    assert.deepEqual(give(2, "p1"), applied(2));
+    assert.equal(focus.given, 1);
+    assert.deepEqual(lines, []);
+  });
+
+  it("moves nothing and answers nothing while a terminal in no pane has the focus, and is given once its pane has it", () => {
+    const { give, watch, focus, host, lines } = sent();
+    host.focus = onTerminalInNoPane;
+    assert.equal(give(2, "p1"), undefined);
+    assert.equal(focus.given, 0);
+    assert.equal(watch.due(2, true), 2, "the next draw does not send it again");
+
+    host.focus = { pane: "p1", terminal: "t1" };
     assert.deepEqual(give(2, "p1"), applied(2));
     assert.equal(focus.given, 1);
     assert.deepEqual(lines, []);
@@ -140,17 +157,23 @@ describe("the ask for the keyboard that is tied to a pane", () => {
 
   it("is given once when its pane has the focus", () => {
     const { give, focus, host } = sent();
-    host.pane = "p1";
+    host.focus = onPane("p1");
     assert.deepEqual(give(2, "p1"), applied(2));
     assert.deepEqual(give(2, "p1"), applied(2));
     assert.equal(focus.given, 1);
   });
 
-  it("is given when no pane has the focus", () => {
-    const { give, focus } = sent();
-    assert.deepEqual(give(2, "p1"), applied(2));
-    assert.equal(focus.given, 1);
-  });
+  for (const [state, nothing] of [
+    ["the app names no focus", null],
+    ["neither a pane nor a terminal has the focus", { pane: null, terminal: null }],
+  ] as const) {
+    it(`is given when ${state}`, () => {
+      const { give, focus, host } = sent();
+      host.focus = nothing;
+      assert.deepEqual(give(2, "p1"), applied(2));
+      assert.equal(focus.given, 1);
+    });
+  }
 
   it("is given when the focus cannot be read, and the reason is written once", () => {
     const { give, watch, focus, host, lines } = sent();
@@ -162,11 +185,13 @@ describe("the ask for the keyboard that is tied to a pane", () => {
     assert.deepEqual(lines, ['The command "keyboard.give" failed: Error: released']);
   });
 
-  it("is given whatever pane has the focus when it is tied to none", () => {
-    const { give, focus, host } = sent();
-    host.pane = "p2";
-    assert.deepEqual(give(2), applied(2));
-    assert.equal(focus.given, 1);
+  it("is given whatever has the focus when it is tied to none", () => {
+    for (const elsewhere of [onPane("p2"), onTerminalInNoPane]) {
+      const { give, focus, host } = sent();
+      host.focus = elsewhere;
+      assert.deepEqual(give(2), applied(2));
+      assert.equal(focus.given, 1);
+    }
   });
 });
 

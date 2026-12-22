@@ -6,7 +6,7 @@ import { CHAT_PANES_SHARED, parseChatPanePairs } from "@herdr-ade/kernel";
 import type { Adapters, SourceSub } from "@herdr-ade/view-program";
 import type { FocusWatch } from "#chat-view/scroll.ts";
 import type { Msg } from "#ui/conversation/model.ts";
-import type { OwnPaneCommand, OwnPaneMsg, PaneLook } from "#ui/own-pane/model.ts";
+import type { HostFocus, OwnPaneCommand, OwnPaneMsg, PaneLook } from "#ui/own-pane/model.ts";
 import { claimsOf, claimsWith, namedPanes, sameClaims } from "#ui/own-pane/update.ts";
 
 /** The shared value in which each copy of the chat view claims its pane. */
@@ -17,7 +17,7 @@ const FOCUS_SOURCE = "focusCommands";
 
 /** What a look reads of the host. */
 export type PaneHost = {
-  readonly focused: () => { readonly pane: string | null } | null | undefined;
+  readonly focused: () => HostFocus | null | undefined;
   readonly panes: () => readonly { readonly pane: string; readonly mod?: string }[];
   readonly shared: (key: string) => unknown;
   readonly now: () => number;
@@ -33,15 +33,20 @@ export type PaneDeps = {
 
 const toPane = (msg: OwnPaneMsg): Msg => ({ type: "pane", msg });
 
+/** The terminal that has the focus in no pane; a terminal pane's terminal comes with its pane. */
+function terminalInNoPaneOf(focus: ReturnType<PaneHost["focused"]>): string | undefined {
+  return typeof focus?.pane === "string" ? undefined : (focus?.terminal ?? undefined);
+}
+
 /**
  * The reading of the host that a tick's look carries to the pane's part.
  *
- * @param {PaneHost} host - The focused pane, the panes, the shared values and the time.
+ * @param {PaneHost} host - The focus, the panes, the shared values and the time.
  * @param {string} token - This copy's token in the claims.
  * @param {Pick<FocusWatch, "look">} watch - What the copy keeps between looks.
  * @param {string | undefined} terminal - The terminal the copy's pane is for; undefined for a copy no pair can name.
- * @returns {() => PaneLook} Reads the host once: the focused pane, the panes of the chat view, the claims and the panes
- *   the chat toggle's pairs name for the terminal and for others.
+ * @returns {() => PaneLook} Reads the host once: the focused pane, or the terminal that has the focus in no pane, the
+ *   panes of the chat view, the claims and the panes the chat toggle's pairs name for the terminal and for others.
  */
 export function paneReading(
   host: PaneHost,
@@ -50,7 +55,8 @@ export function paneReading(
   terminal: string | undefined,
 ): () => PaneLook {
   return () => {
-    const focus = watch.look(host.focused()?.pane ?? undefined);
+    const focused = host.focused();
+    const focus = watch.look(focused?.pane ?? undefined);
     const chatPanes = host
       .panes()
       .filter((row) => row.mod === "chat-view")
@@ -58,6 +64,7 @@ export function paneReading(
     return {
       token,
       ...focus,
+      terminalInNoPane: terminalInNoPaneOf(focused),
       chatPanes,
       claims: claimsOf(host.shared(PANE_CLAIMS)),
       ...namedPanes(parseChatPanePairs(host.shared(CHAT_PANES_SHARED)), chatPanes, terminal),

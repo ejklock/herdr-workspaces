@@ -66,6 +66,7 @@ const arrival = (claims: PaneLook["claims"]): Msg => ({
     claims,
     named: undefined,
     namedForOthers: [],
+    terminalInNoPane: undefined,
     now: NOW,
   },
 });
@@ -205,6 +206,10 @@ const focusOn = (focused: string | undefined, seen: Partial<PaneLook> = {}): Msg
   return { ...tick, pane: { ...tick.pane, before: "p1", ...seen, focused } };
 };
 
+/** A tick at which a terminal in no pane has the focus, such as a terminal block of the layout. */
+const onTerminalInNoPane = (seen: Partial<PaneLook> = {}): Msg =>
+  focusOn(undefined, { terminalInNoPane: "t9", ...seen });
+
 /** The asks the pane's part makes while none waits, by what made each. */
 const PANE_ASKS: readonly { readonly from: string; readonly made: () => Model }[] = [
   { from: "an arrival of the focus", made: () => after(holding(), arrival({ p1: "me" })) },
@@ -233,6 +238,18 @@ describe("an ask of the pane's part that waits", () => {
       const next = after(ended, focusOn("p1", { before: "p2" }));
       assert.deepEqual(next.keyboard, { asks: 3, due: 3, picked: false, endsAtAnotherPane: true });
     });
+
+    it(`, made by ${from}, ends at a look with a terminal in no pane focused`, () => {
+      const next = after(made(), onTerminalInNoPane());
+      assert.deepEqual(next.keyboard, { asks: 2, due: undefined, picked: false, endsAtAnotherPane: false });
+    });
+
+    it(`, made by ${from} and ended at a terminal in no pane, is made anew when the focus is back on its pane`, () => {
+      const ended = after(made(), onTerminalInNoPane());
+      assert.equal(ended.keyboard.due, undefined);
+      const next = after(ended, focusOn("p1", { before: undefined }));
+      assert.deepEqual(next.keyboard, { asks: 3, due: 3, picked: false, endsAtAnotherPane: true });
+    });
   }
 
   it("still ends at another pane when the one it replaced was the pane's part's too", () => {
@@ -252,6 +269,13 @@ describe("an ask of the pane's part that waits", () => {
     assert.strictEqual(next.keyboard, made.keyboard);
   });
 
+  it("stays at a terminal in no pane while the copy's own pane is not known", () => {
+    const made = after(settled(), commanded);
+    const next = after(made, onTerminalInNoPane({ before: undefined }));
+    assert.equal(next.ownPane.own, undefined);
+    assert.strictEqual(next.keyboard, made.keyboard);
+  });
+
   it("stays when the copy's pane becomes the one focused at the same look", () => {
     const made = after(holding(), commanded);
     const next = after(made, focusOn("p3", { before: "p3", chatPanes: ["p1", "p3"] }));
@@ -262,6 +286,13 @@ describe("an ask of the pane's part that waits", () => {
   it("leaves the asks' state alone at a look with another pane focused when none waits", () => {
     const before = holding();
     assert.strictEqual(after(before, focusOn("p2")).keyboard, before.keyboard);
+  });
+
+  it("leaves the model the same as the focus moves between nothing and a terminal in no pane when none waits", () => {
+    const idle = after(holding(), focusOn(undefined, { before: undefined }));
+    const onTerminal = after(idle, onTerminalInNoPane({ before: undefined }));
+    assert.strictEqual(onTerminal, idle);
+    assert.strictEqual(after(onTerminal, focusOn(undefined, { before: undefined })), idle);
   });
 });
 
@@ -287,6 +318,11 @@ describe("an ask that stays when another pane is focused", () => {
       const before = made();
       assert.notEqual(before.keyboard.due, undefined);
       assert.strictEqual(after(before, focusOn("p2")).keyboard, before.keyboard);
+    });
+
+    it(`, made by ${from}, at a terminal in no pane`, () => {
+      const before = made();
+      assert.strictEqual(after(before, onTerminalInNoPane()).keyboard, before.keyboard);
     });
   }
 });

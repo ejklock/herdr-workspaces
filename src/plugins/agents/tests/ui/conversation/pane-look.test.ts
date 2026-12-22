@@ -29,7 +29,7 @@ function mounted(pairs?: readonly (readonly [string, string])[]) {
   const shared = (key: string): unknown => claims.get(key);
   const pane = paneReading(
     {
-      focused: () => ({ pane: "p1" }),
+      focused: () => ({ pane: "p1", terminal: null }),
       panes: () => [{ pane: "p1", mod: "chat-view" }],
       shared,
       now: () => NOW,

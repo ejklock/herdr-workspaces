@@ -69,7 +69,7 @@ export type ConversationHost = {
   readonly fieldSeen: () => FieldSeen;
   /** The main scroll area, looked at on each tick of the scroll's watch, which first does what the host does as often. */
   readonly scroll: { readonly look: () => ScrollLook };
-  /** Reads the focused pane, the chat panes and the shared claims, at each tick of the scroll's watch. */
+  /** Reads the focus, the chat panes and the shared claims, at each tick of the scroll's watch. */
   readonly pane: () => PaneLook;
   /** Reads the messages sent that the conversation of this state does not show yet, as the clock judges them now. */
   readonly pending: (session: SessionState) => readonly PendingMessage[];

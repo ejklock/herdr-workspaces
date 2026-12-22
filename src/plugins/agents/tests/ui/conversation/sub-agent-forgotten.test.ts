@@ -163,6 +163,7 @@ const otherPaneFocused: PaneLook = {
   claims: {},
   named: undefined,
   namedForOthers: [],
+  terminalInNoPane: undefined,
   now: 1_800_000_000_000,
 };
 

@@ -4,9 +4,9 @@
 // pictures to theirs and what moves the scroll to the scroll's, which also takes each change the session reports. A tick's
 // look goes to the pane's part, with what it read of the focus and the panes, and to the scroll's, with the main area.
 // A click, the pane's part and the request card ask for the keyboard: each ask is numbered and waits until it is applied,
-// until a press asks for the card's own-words field, or, for one of the pane's part, until another pane has the focus. A
-// conversation that does not name the sub-agent shown leaves it, and asks for the keyboard as the pane's part does if
-// its view had it.
+// until a press asks for the card's own-words field, or, for one of the pane's part, until the focus is away from the
+// chat's pane. A conversation that does not name the sub-agent shown leaves it, and asks for the keyboard as the pane's
+// part does if its view had it.
 // A field given the keyboard by an ask applied or by a press, which has not said it has it, has it on its way: until it
 // says so, another holder takes over, or a bounded time passes on the looks.
 // A reading of what the drawing shows of the app changes the model only when a fact of it changed, and it alone writes
@@ -31,8 +31,8 @@ import type {
 } from "#ui/conversation/model.ts";
 import type { ImagesMsg } from "#ui/images/model.ts";
 import { updateImages } from "#ui/images/update.ts";
-import type { OwnPaneMsg } from "#ui/own-pane/model.ts";
-import { updateOwnPane } from "#ui/own-pane/update.ts";
+import type { OwnPaneMsg, PaneLook } from "#ui/own-pane/model.ts";
+import { focusIsAway, updateOwnPane } from "#ui/own-pane/update.ts";
 import type { PillLook } from "#ui/pill/model.ts";
 import { updatePill } from "#ui/pill/update.ts";
 import type { RequestMsg } from "#ui/request/model.ts";
@@ -122,8 +122,8 @@ type Asker = "click" | "pane" | "card";
 
 /**
  * A new ask for the keyboard, numbered after the last, which replaces one not applied yet. One that replaces a click's
- * is still the pane the person picked. One made as the pane's part makes it ends at another pane's focus only when it
- * replaces none, or one that would have.
+ * is still the pane the person picked. One made as the pane's part makes it ends at the focus leaving the chat's pane only
+ * when it replaces none, or one that would have.
  */
 function askedForKeyboard(model: Model, by: Asker): Model {
   const { asks: made, due, picked, endsAtAnotherPane } = model.keyboard;
@@ -139,8 +139,8 @@ function askedForKeyboard(model: Model, by: Asker): Model {
 }
 
 /**
- * No ask waits for the keyboard any more: it was applied, a press moved the keyboard to the own-words field, or another
- * pane has the focus.
+ * No ask waits for the keyboard any more: it was applied, a press moved the keyboard to the own-words field, or the focus
+ * is away from the chat's pane.
  */
 function wantEnded(model: Model): Model {
   if (model.keyboard.due === undefined) return model;
@@ -176,8 +176,8 @@ function landingAt(model: Model, now: number): Model {
 /**
  * A click asks for the keyboard, and so does a sub-agent's view that was left while it had it, as the pane's part does:
  * the person did not pick the chat. A frame that is to give it has the ask that waits given, tied to the chat's own pane
- * when that ask ends at another pane's focus, and it is over once it was applied; an ask that a later one replaced, or
- * that is over already, keeps the model and asks nothing.
+ * when that ask ends at the focus leaving that pane, and it is over once it was applied; an ask that a later one
+ * replaced, or that is over already, keeps the model and asks nothing.
  */
 function keyboardStep(model: Model, msg: KeyboardMsg): Step {
   if (msg.type === "asked") return [askedForKeyboard(model, "click"), []];
@@ -359,11 +359,12 @@ function paneStep(model: Model, msg: OwnPaneMsg): Step {
 }
 
 /**
- * Whether the ask that waits ends at another pane's focus and the focus is on one: a pane is focused, the copy knows its
- * own, and they differ.
+ * Whether the ask that waits ends at the focus leaving the copy's pane and this look finds it away: the copy knows its
+ * own, and another pane is focused, or a terminal in no pane.
  */
-function leftForAnotherPane({ keyboard, ownPane: { own } }: Model, focused: string | undefined): boolean {
-  return keyboard.endsAtAnotherPane && focused !== undefined && own !== undefined && focused !== own;
+function leftItsPane({ keyboard, ownPane: { own } }: Model, { focused, terminalInNoPane }: PaneLook): boolean {
+  if (!keyboard.endsAtAnotherPane || own === undefined) return false;
+  return focusIsAway(own, { pane: focused, terminal: terminalInNoPane });
 }
 
 /**
@@ -372,7 +373,7 @@ function leftForAnotherPane({ keyboard, ownPane: { own } }: Model, focused: stri
  */
 function lookStep(model: Model, { pane, scroll }: Extract<Msg, { type: "look" }>): Step {
   const [held, asked] = paneStep(model, { type: "look", look: pane });
-  const kept = leftForAnotherPane(held, pane.focused) ? wantEnded(held) : held;
+  const kept = leftItsPane(held, pane) ? wantEnded(held) : held;
   const [next, commands] = scrollStep(landingAt(kept, pane.now), { type: "look", look: scroll });
   return [next, [...asked, ...commands]];
 }

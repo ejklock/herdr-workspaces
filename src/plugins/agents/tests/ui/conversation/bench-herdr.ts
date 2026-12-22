@@ -126,13 +126,19 @@ export const terminals = () => {
 };
 
 /**
- * The pane the app says has the focus, which a test sets and puts back; none by default. `reads` counts the times it was
- * asked for, which a copy of the chat does once each time it looks at the focus.
+ * The pane and the terminal the app says have the focus, which a test sets and puts back; neither by default. A terminal
+ * with no pane is one of the layout or of a window. `reads` counts the times the focus was asked for, which a copy of the
+ * chat does once each time it looks at it.
  */
-export const focus: { pane: string | undefined; reads: number } = { pane: undefined, reads: 0 };
+export const focus: { pane: string | undefined; terminal: string | undefined; reads: number } = {
+  pane: undefined,
+  terminal: undefined,
+  reads: 0,
+};
 export const focused = () => {
   focus.reads += 1;
-  return focus.pane === undefined ? null : { pane: focus.pane };
+  if (focus.pane === undefined && focus.terminal === undefined) return null;
+  return { pane: focus.pane ?? null, terminal: focus.terminal ?? null };
 };
 /** The agent programs Herdr knows, which a test sets before it opens a chat; none by default. */
 export const knownPrograms: { key: string }[] = [];
@@ -204,10 +210,11 @@ export const setShared = (key: string, value: unknown) => {
 };
 export const shared = (key: string): unknown => sharedValues.get(key);
 
-/** Forgets the shared values, the writes recorded and the count of the reads of the focus. */
+/** Forgets the shared values, the writes recorded, the terminal focused and the count of the reads of the focus. */
 export function resetShared(): void {
   sharedValues.clear();
   sharedWrites.length = 0;
+  focus.terminal = undefined;
   focus.reads = 0;
 }
 const DEFAULT_SETTINGS = { zoom: 1, font_family: "" };

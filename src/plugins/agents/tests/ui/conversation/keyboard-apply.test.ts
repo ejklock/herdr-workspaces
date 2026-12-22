@@ -622,11 +622,26 @@ for (const events of ["on time", "a draw late"] as const) {
       await waitUntil(() => chat.cx.notifies >= notifies + 4, 2000);
     }
 
+    const toAnotherPane = (): void => {
+      paneFocus.pane = "p2";
+    };
+
+    /** The person clicks a terminal block of the layout, or a terminal in a window: a terminal has the focus, and no pane. */
+    const toTerminalInNoPane = (): void => {
+      paneFocus.pane = undefined;
+      paneFocus.terminal = "t9";
+    };
+
+    const backToItsPane = (): void => {
+      paneFocus.terminal = undefined;
+      paneFocus.pane = "p1";
+    };
+
     /**
-     * Draws one frame for the ask that waits, then moves the focus to the pane named after that frame sent its give and
-     * before the command runs. Nothing is drawn after that frame.
+     * Draws one frame for the ask that waits, then moves the focus after that frame sent its give and before the command
+     * runs. Nothing is drawn after that frame.
      */
-    async function focusMovedAfterTheFrame(chat: Chat, pane: string): Promise<void> {
+    async function focusMovedAfterTheFrame(chat: Chat, move: () => void): Promise<void> {
       const { timer } = chat.cx;
       const { after } = timer;
       const held: (() => void)[] = [];
@@ -643,7 +658,7 @@ for (const events of ["on time", "a draw late"] as const) {
       runHeld();
       assert.ok(held.length > 0, "the frame asked for no give");
 
-      paneFocus.pane = pane;
+      move();
       await lookedAtTheFocus();
       timer.after = after;
       runHeld();
@@ -651,12 +666,12 @@ for (const events of ["on time", "a draw late"] as const) {
     }
 
     /**
-     * Moves the focus to another pane after a frame sent its give, and draws nothing until the chat has asked for a draw
-     * often enough, unanswered, to have run the commands that waited for one.
+     * Moves the focus away, to another pane unless told otherwise, after a frame sent its give, and draws nothing until the
+     * chat has asked for a draw often enough, unanswered, to have run the commands that waited for one.
      */
-    async function leftWithNoDraw(chat: Chat): Promise<void> {
+    async function leftWithNoDraw(chat: Chat, move: () => void = toAnotherPane): Promise<void> {
       const { notifies } = chat.cx;
-      await focusMovedAfterTheFrame(chat, "p2");
+      await focusMovedAfterTheFrame(chat, move);
       await waitUntil(() => chat.cx.notifies >= notifies + 4, 2000);
       await letAnswersRun();
     }
@@ -672,7 +687,7 @@ for (const events of ["on time", "a draw late"] as const) {
       it(`is given to the field when the focus stays on the pane after the frame of ${by}, with no further draw`, async () => {
         const chat = await openOnItsPane();
         await backFromElsewhere(chat, by);
-        await focusMovedAfterTheFrame(chat, "p1");
+        await focusMovedAfterTheFrame(chat, backToItsPane);
         await waitUntil(() => fieldHasKeyboard(chat), 2000);
         assert.ok(fieldHasKeyboard(chat), "the field did not take the keyboard");
       });
@@ -689,5 +704,37 @@ for (const events of ["on time", "a draw late"] as const) {
       await quiet(chat);
       assert.ok(fieldHasKeyboard(chat), "the field did not take the keyboard");
     });
+
+    /** The focus comes back to the chat's pane, and the chat is drawn until it rests. */
+    async function backAndDrawn(chat: Chat): Promise<void> {
+      backToItsPane();
+      await lookedAtTheFocus();
+      await quiet(chat);
+    }
+
+    it("leaves the keyboard on a terminal in no pane focused before the first draw, until the focus is back", async () => {
+      const chat = await openOnItsPane();
+      await commandedFromElsewhere();
+      await undrawn();
+      toTerminalInNoPane();
+      await undrawn();
+      await quiet(chat);
+      assert.equal(keyboard.holder, elsewhere, "the chat took the keyboard from the terminal");
+
+      await backAndDrawn(chat);
+      assert.ok(fieldHasKeyboard(chat), "the field did not take the keyboard");
+    });
+
+    for (const by of ARRIVALS) {
+      it(`leaves the keyboard on a terminal in no pane focused after the frame of ${by}, with no draw following`, async () => {
+        const chat = await openOnItsPane();
+        await backFromElsewhere(chat, by);
+        await leftWithNoDraw(chat, toTerminalInNoPane);
+        assert.equal(keyboard.holder, elsewhere, "the chat took the keyboard from the terminal");
+
+        await backAndDrawn(chat);
+        assert.ok(fieldHasKeyboard(chat), "the field did not take the keyboard");
+      });
+    }
   });
 }

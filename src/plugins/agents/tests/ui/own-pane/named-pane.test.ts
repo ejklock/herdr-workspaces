@@ -103,6 +103,7 @@ const look = (given: Partial<PaneLook> = {}): PaneLook => ({
   claims: {},
   named: undefined,
   namedForOthers: [],
+  terminalInNoPane: undefined,
   now: NOW,
   ...given,
 });

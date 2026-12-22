@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { claimsOf, claimsWith, focusArrived, ownPaneAfter } from "#ui/own-pane/update.ts";
+import { claimsOf, claimsWith, focusArrived, focusIsAway, ownPaneAfter } from "#ui/own-pane/update.ts";
 
 // Which pane a copy of the chat view is: Herdr does not tell a mod copy its pane, so the copy learns it from the focus
 // (a "focus" command, a click in it, its first draw) and claims it in a value every copy reads, so two copies never
@@ -82,4 +82,22 @@ describe("the focus arriving at the copy's pane", () => {
   it("does not for a copy that holds no pane", () => {
     assert.equal(focusArrived(undefined, "p2", "p1"), false);
   });
+});
+
+describe("the focus being away from a pane", () => {
+  for (const { where, focus, away } of [
+    { where: "on another pane", focus: { pane: "p2", terminal: null }, away: true },
+    { where: "on another terminal pane", focus: { pane: "p2", terminal: "t2" }, away: true },
+    { where: "on the pane itself", focus: { pane: "p1", terminal: null }, away: false },
+    { where: "on the pane itself, a terminal one", focus: { pane: "p1", terminal: "t1" }, away: false },
+    { where: "on a terminal in no pane", focus: { pane: null, terminal: "t9" }, away: true },
+    { where: "on neither a pane nor a terminal", focus: { pane: null, terminal: null }, away: false },
+    { where: "nowhere the app names", focus: null, away: false },
+    { where: "on a terminal in no pane, as a look reads it", focus: { pane: undefined, terminal: "t9" }, away: true },
+    { where: "nowhere, as a look reads it", focus: { pane: undefined, terminal: undefined }, away: false },
+  ]) {
+    it(`is ${away} with the focus ${where}`, () => {
+      assert.equal(focusIsAway("p1", focus), away);
+    });
+  }
 });
