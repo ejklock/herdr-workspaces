@@ -1,7 +1,7 @@
 // What a pane opened for one sub-agent (Open in pane) shows while the main conversation's loaded part does not name it.
 // Pure: the view reads the conversation and asks for the earlier page.
 
-import type { EarlierState } from "./session.ts";
+import type { EarlierState } from "#chat-view/session.ts";
 
 /** What such a pane says once the main conversation is read from its start without the sub-agent. */
 export const SUB_AGENT_MISSING = {

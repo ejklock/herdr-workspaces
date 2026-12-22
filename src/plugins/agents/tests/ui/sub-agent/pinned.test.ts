@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { pinnedStep, SUB_AGENT_MISSING } from "../../src/chat-view/pinned.ts";
+import { pinnedStep, SUB_AGENT_MISSING } from "#ui/sub-agent/pinned.ts";
 
 // What a pane opened for one sub-agent shows: the sub-agent once the main conversation names it; while it does not,
 // that it is finding it, asking for an earlier page whenever one can be asked; and once the start is read without it,

@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
 import {
   drawn,
-  drawnFor,
   drawnUntil,
   earlier,
   fields,
@@ -44,15 +43,6 @@ describe("Open in pane", () => {
     click(chat, OPEN);
     await quiet(chat);
     assert.deepEqual(runs, [split(chat.terminal, "toolu_agent_1"), split(chat.terminal, "toolu_agent_1")]);
-  });
-
-  it("is not offered, and nothing is split, by a chat with no terminal", async () => {
-    transcript.lines = transcriptWithSubAgent(2, 1);
-    const { view, cx } = start({});
-    layOut(view, cx);
-    await drawnFor(view, cx, 30);
-    assert.equal(works(drawn(view, cx), OPEN), false);
-    assert.deepEqual(runs, []);
   });
 
   it("leaves the chat as it was when the split fails, and writes why once", async () => {

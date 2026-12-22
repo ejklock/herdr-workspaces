@@ -4,21 +4,21 @@
 // reported. Under the input card, a list of the main agent and the sub-agents, the one shown marked. Viewing one, the
 // chat's header is "‹ main / <type>" with its task, its stats and Open in pane, the prompt the main agent gave it sits
 // on a dashed card over its conversation, and a footer says it is working while it runs. A press on a row or on the list
-// chooses a sub-agent; the view keeps which one is shown. It holds no state of its own.
+// chooses a sub-agent; the sub-agent program's model keeps which one is shown. It holds no state of its own.
 //
 // The rows and the list follow the conversation's look: in the terminal's look they are flat lines, their stats and the
 // call a sub-agent runs in the code font and the list's dots hollow; in the cards look each row is a bordered card and
 // the list a bordered panel.
 import { div, svg } from "gpui-kit";
-import type { Context, Element, Entity } from "gpui-kit";
+import type { Element, Entity } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import { STATUS_PULSE, SUB_AGENT_STATE_THEME_KEYS, type Palette } from "@herdr-ade/look";
 import type { ColumnWidth, ConversationLook } from "#kernel/options.ts";
-import { MAIN_ENTRY } from "./subagent-keys.ts";
+import { MAIN_ENTRY } from "#chat-view/subagent-keys.ts";
 import type { SubAgent, SubAgentState } from "@herdr-ade/agent-port";
-import type { SubAgentRow } from "./rows.ts";
-import { callLabel, firstLine, statsOf } from "./subagent-lines.ts";
-import type { SubAgentLive } from "./subagents.ts";
+import type { SubAgentRow } from "#chat-view/rows.ts";
+import { callLabel, firstLine, statsOf } from "#chat-view/subagent-lines.ts";
+import type { SubAgentLive } from "#chat-view/subagents.ts";
 
 const LABEL_TEXT = 12;
 const SMALL_TEXT = 11;
@@ -53,7 +53,7 @@ export type SubAgentEnv = {
   /** What a sub-agent did so far, from its own transcript; undefined while it is not read. */
   live(callId: string): SubAgentLive | undefined;
   /** Shows a sub-agent's conversation, or the main agent's for undefined. */
-  choose(callId: string | undefined, cx: Context): void;
+  choose(callId: string | undefined): void;
 };
 
 /** What a sub-agent's drawing needs of it: a row in the conversation and an entry of the list hold the same. */
@@ -206,7 +206,7 @@ export function drawSubAgentRow(env: SubAgentEnv, row: SubAgentRow): Element {
         .bg(env.palette.get("background"));
   return framed
     .hover((style) => style.bg(env.palette.get("hover")))
-    .on_click((_event, cx) => env.choose(row.callId, cx))
+    .on_click(() => env.choose(row.callId))
     .child(head)
     .children(underLine(env, id, row, live));
 }
@@ -224,7 +224,7 @@ function listEntry(
   label: string,
   marks: EntryMarks,
   parts: Element[],
-  press: (cx: Context) => void,
+  press: () => void,
 ): Element {
   const { chosen, highlighted, fillChosen } = marks;
   const named = highlighted ? `${label} (highlighted)` : label;
@@ -247,7 +247,7 @@ function listEntry(
   const filled = marked || !flat(env) ? entry.bg(env.palette.get(marked ? "hover" : "raised")) : entry;
   return filled
     .hover((style) => style.bg(env.palette.get("hover")))
-    .on_click((_event, cx) => press(cx))
+    .on_click(() => press())
     .children(parts);
 }
 
@@ -281,7 +281,7 @@ export function drawSubAgentList(
         .bg(env.palette.get(chosen === undefined ? "accent" : "dim")),
       code(env, "main", "foreground").font_semibold(),
     ],
-    (cx) => env.choose(undefined, cx),
+    () => env.choose(undefined),
   );
   const entries = agents.map((agent) => {
     const id = `sub-agent-list-${agent.callId}`;
@@ -309,7 +309,7 @@ export function drawSubAgentList(
             ]),
         stats(env, id, agent, live),
       ],
-      (cx) => env.choose(agent.callId, cx),
+      () => env.choose(agent.callId),
     );
   });
   const panel = v_flex().w_full().max_w(env.width).gap(2);
@@ -342,9 +342,9 @@ export function drawSubAgentList(
 /** What the header of a sub-agent's view does: go back to the main agent, and open the sub-agent in a pane beside. */
 export type SubAgentHeaderEnv = {
   /** Undefined in a pane that shows only the sub-agent, which has no main agent to go back to. */
-  back: ((cx: Context) => void) | undefined;
+  back: (() => void) | undefined;
   /** Undefined in a pane that shows only the sub-agent. */
-  openInPane: ((cx: Context) => void) | undefined;
+  openInPane: (() => void) | undefined;
 };
 
 /**
@@ -415,7 +415,7 @@ export function drawSubAgentHeader(
           .cursor_pointer()
           .bg(env.palette.get("background"))
           .hover((style) => style.bg(env.palette.get("hover")))
-          .on_click((_event, cx) => back(cx))
+          .on_click(() => back())
           .child(svg("mods/chat-view/chevron-left.svg").size(ICON).text_color(env.palette.get("muted")))
           .child(code(env, "main", "muted")),
       )
@@ -458,7 +458,7 @@ export function drawSubAgentHeader(
         .flex_shrink_0()
         .bg(env.palette.get("raised"))
         .hover((style) => style.bg(env.palette.get("hover")))
-        .on_click((_event, cx) => open(cx))
+        .on_click(() => open())
         .child(svg("mods/chat-view/panel-right.svg").size(14).text_color(env.palette.get("muted")))
         .child(div().text_size(LABEL_TEXT).font_medium().child("Open in pane")),
     );

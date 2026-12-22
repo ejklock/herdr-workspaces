@@ -1,9 +1,9 @@
 // The sub-agent state's `update`: what each message makes of the model and which commands it asks for. A pane opened for
 // a sub-agent keeps it whatever is chosen, and asks for earlier turns while the loaded ones do not name it, as
-// `#chat-view/pinned.ts` says. A message that changes nothing gives back the same model, so nothing is drawn for it; so
-// does a press of the pane button and what a command answers, which change nothing shown.
+// `#ui/sub-agent/pinned.ts` says. A message that changes nothing gives back the same model, so nothing is drawn for it;
+// so does a press of the pane button and what a command answers, which change nothing shown.
 // Pure: it imports no Herdr and no kit.
-import { pinnedStep } from "#chat-view/pinned.ts";
+import { pinnedStep } from "#ui/sub-agent/pinned.ts";
 import type { SubAgentModel, SubAgentMsg, SubAgentStep } from "#ui/sub-agent/model.ts";
 
 /** The model as it is, with nothing to do. */

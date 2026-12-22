@@ -98,7 +98,7 @@ import {
   drawSubAgentList,
   drawWorkingFooter,
   type SubAgentEnv,
-} from "./draw-subagents.ts";
+} from "#ui/sub-agent/view/draw-subagents.ts";
 import { cleanImageCache, ImageStore, imageKey, type ImageSource } from "./images.ts";
 import { LaterActions, startLooking, type LookTask, type Observed } from "./looks.ts";
 import { isHostCopy } from "./host.ts";
@@ -131,7 +131,7 @@ import { updateSubAgent } from "#ui/sub-agent/update.ts";
 import { subAgentAdapters } from "#adapters/sub-agent.ts";
 import type { LentParts } from "#ui/conversation/view.ts";
 import { claimsOf, claimsWith, focusArrived, ownPaneAfter, sameClaims, type PaneProof } from "./own-pane.ts";
-import { pinnedStep, SUB_AGENT_MISSING } from "./pinned.ts";
+import { pinnedStep, SUB_AGENT_MISSING } from "#ui/sub-agent/pinned.ts";
 import { listedSubAgents, promptOf, viewingPlaceholder } from "./subagent-lines.ts";
 import {
   chatStateOf,
