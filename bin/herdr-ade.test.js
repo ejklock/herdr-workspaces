@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const repo = resolve(import.meta.dirname, "..");
-const launcher = join(repo, "bin", "herdr-workspaces.js");
+const launcher = join(repo, "bin", "herdr-ade.js");
 const scratch = [];
 
 function scratchDir(prefix) {
@@ -30,12 +30,7 @@ function scratchDir(prefix) {
 // checkout's build or Herdr's types hold.
 function packageFolder() {
   const folder = scratchDir("launcher-package-");
-  for (const path of [
-    "bin/install",
-    "bin/herdr-workspaces.js",
-    "bin/plugin/install-files",
-    "layouts/Workspaces.json",
-  ]) {
+  for (const path of ["bin/install", "bin/herdr-ade.js", "bin/plugin/install-files", "layouts/Workspaces.json"]) {
     cpSync(join(repo, path), join(folder, path), { recursive: true });
   }
   const mod = join(folder, "build", "workspaces", "mods", "workspaces");
@@ -49,7 +44,7 @@ function packageFolder() {
 function linkedLauncher(target = launcher) {
   const bin = join(scratchDir("launcher-"), "node_modules", ".bin");
   mkdirSync(bin, { recursive: true });
-  const link = join(bin, "herdr-workspaces");
+  const link = join(bin, "herdr-ade");
   symlinkSync(target, link);
   return link;
 }
@@ -62,7 +57,7 @@ test("the launcher run through an npm bin link installs from the package folder"
   const home = scratchDir("launcher-home-");
   const folder = packageFolder();
   const run = spawnSync(
-    linkedLauncher(join(folder, "bin", "herdr-workspaces.js")),
+    linkedLauncher(join(folder, "bin", "herdr-ade.js")),
     ["--without", "editor", "--without", "agents", "--without", "browser", home],
     { encoding: "utf8" },
   );
@@ -71,10 +66,20 @@ test("the launcher run through an npm bin link installs from the package folder"
   assert.ok(existsSync(join(home, "layouts", "Workspaces.json")));
 });
 
-test("the launcher exits with the installer's status and shows its usage", () => {
-  const home = scratchDir("launcher-home-");
-  const run = spawnSync(linkedLauncher(), ["--bogus", home], { encoding: "utf8" });
-  assert.equal(run.status, 2);
-  assert.match(run.stderr, /unknown option: --bogus/);
-  assert.match(run.stderr, /usage: /);
-});
+const refusedRuns = [
+  ["no argument", () => [], /^the app home must be an existing folder$/m],
+  ["--help", () => ["--help"], /^unknown option: --help$/m],
+  ["an unknown option", () => ["--bogus", scratchDir("launcher-home-")], /^unknown option: --bogus$/m],
+];
+
+for (const [label, args, reason] of refusedRuns) {
+  test(`the launcher run with ${label} exits with the installer's status, says why and shows its usage as herdr-ade`, () => {
+    const run = spawnSync(linkedLauncher(), args(), { encoding: "utf8" });
+    assert.equal(run.status, 2, run.error?.message);
+    assert.match(run.stderr, reason);
+    assert.match(
+      run.stderr,
+      /^usage: herdr-ade \[--without editor\] \[--without agents\] \[--without browser\] <app home>$/m,
+    );
+  });
+}

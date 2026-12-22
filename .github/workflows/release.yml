@@ -162,7 +162,7 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           mkdir app-home
-          npx --yes --package "${RUNNER_TEMP}/package/ejklock-herdr-workspaces-${GITHUB_REF_NAME#v}.tgz" herdr-workspaces "${RUNNER_TEMP}/app-home"
+          npx --yes --package "${RUNNER_TEMP}/package/ejklock-herdr-ade-${GITHUB_REF_NAME#v}.tgz" herdr-ade "${RUNNER_TEMP}/app-home"
           for path in mods/workspaces/main.js mods/editor/main.js mods/editor-files/main.js mods/editor-changes/main.js mods/editor-diff/main.js mods/editor-search/main.js mods/chat/main.js mods/chat-view/main.js mods/usage/main.js mods/pane-header/main.js mods/browser/main.js layouts/Workspaces.json; do
             test -f "app-home/${path}" || { echo "missing after install: ${path}" >&2; exit 1; }
           done
@@ -208,5 +208,5 @@ jobs:
           name: package
           path: ${{ runner.temp }}/package
 
-      - name: Stage @ejklock/herdr-workspaces on npm for approval
-        run: npm stage publish "${RUNNER_TEMP}/package/ejklock-herdr-workspaces-${GITHUB_REF_NAME#v}.tgz" --provenance --access public
+      - name: Stage @ejklock/herdr-ade on npm for approval
+        run: npm stage publish "${RUNNER_TEMP}/package/ejklock-herdr-ade-${GITHUB_REF_NAME#v}.tgz" --provenance --access public

@@ -1,10 +1,10 @@
 <div align="center">
 
-# herdr-workspaces
+# Herdr ADE
 
 **Several workspaces in one [Herdr](https://herdr.dev) window, each with its own machine, its agents, an editor, a browser and a chat beside every running agent.**
 
-[![npm](https://img.shields.io/npm/v/@ejklock/herdr-workspaces?color=2e6fe0)](https://www.npmjs.com/package/@ejklock/herdr-workspaces)
+[![npm](https://img.shields.io/npm/v/@ejklock/herdr-ade?color=2e6fe0)](https://www.npmjs.com/package/@ejklock/herdr-ade)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2e6fe0)](LICENSE)
 [![Herdr 0.1.21+](https://img.shields.io/badge/Herdr-0.1.21%2B-1d1d20)](https://herdr.dev)
 
@@ -13,7 +13,7 @@
 ![The workspaces layout: the Acme workspace active, its spaces with a worktree and a Platform group, agents working, done and waiting, and an agent's change open in the side-by-side diff](preview.png)
 
 ```sh
-npx @ejklock/herdr-workspaces ~/.config/herdr-app
+npx @ejklock/herdr-ade ~/.config/herdr-app
 ```
 
 ## What you get
@@ -45,7 +45,7 @@ All from demo data: the fictitious workspaces Acme, Globex and Initech, and stan
 Ask your Herdr agent to add `herdr.dev/layouts/ejklock/workspaces`, or run the package with Node, no clone needed:
 
 ```sh
-npx @ejklock/herdr-workspaces ~/.config/herdr-app      # run it again to update
+npx @ejklock/herdr-ade ~/.config/herdr-app      # run it again to update
 ```
 
 Then pick **Workspaces** as the layout in Settings. Each part beyond the workspaces mod is a plugin you can leave out: `--without editor`, `--without agents` (the chat and the usage bar) or `--without browser`, repeated as needed.

@@ -442,7 +442,29 @@ test("tag puts an annotated tag on the commit where main first reached the versi
   assert.equal(JSON.parse(git(s.origin, "show", `${merge}:package.json`)).version, "0.2.0");
   assert.equal(JSON.parse(git(s.origin, "show", `${merge}^1:package.json`)).version, "0.1.0");
   assert.ok(result.stdout.includes(workflowPage), result.stdout);
-  assert.ok(result.stdout.includes("npm stage approve @ejklock/herdr-workspaces@0.2.0"), result.stdout);
+  assert.ok(result.stdout.includes("npm stage approve @ejklock/herdr-ade@0.2.0"), result.stdout);
+});
+
+test("releasing 9.9.9 ends by naming @ejklock/herdr-ade as the staged package to approve", (t) => {
+  const s = scratch(t);
+  assert.equal(run(s, ["9.9.9"]).status, 0);
+  mergeReleaseBranch(s, "chore/ek-release-9.9.9");
+
+  const result = run(s, ["9.9.9", "--tag"]);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /npm stage approve @ejklock\/herdr-ade@9\.9\.9$/m);
+});
+
+test("the release workflow tries the packed @ejklock/herdr-ade through its herdr-ade command and stages that tarball", () => {
+  const workflow = readFileSync(resolve(import.meta.dirname, "..", ".github", "workflows", "release.yml"), "utf8");
+  const tarball = '"${RUNNER_TEMP}/package/ejklock-herdr-ade-${GITHUB_REF_NAME#v}.tgz"';
+  for (const line of [
+    `npx --yes --package ${tarball} herdr-ade "\${RUNNER_TEMP}/app-home"`,
+    "- name: Stage @ejklock/herdr-ade on npm for approval",
+    `npm stage publish ${tarball} --provenance --access public`,
+  ])
+    assert.ok(workflow.includes(line), line);
 });
 
 test("tag accepts the version before the flag", (t) => {

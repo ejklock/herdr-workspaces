@@ -116,7 +116,7 @@ test("the npm package carries every installer, the launcher and the layout", () 
   const paths = packedPaths();
   for (const path of [
     "bin/install",
-    "bin/herdr-workspaces.js",
+    "bin/herdr-ade.js",
     "bin/plugin/install-files",
     "layouts/Workspaces.json",
     "src/plugins/editor/bin/install-files",
@@ -128,6 +128,15 @@ test("the npm package carries every installer, the launcher and the layout", () 
   ]) {
     assert.ok(paths.includes(path), path);
   }
+});
+
+test("the npm package is @ejklock/herdr-ade and its only command is herdr-ade, run by the launcher it ships", () => {
+  const manifest = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"));
+  assert.equal(manifest.name, "@ejklock/herdr-ade");
+  assert.deepEqual(manifest.bin, { "herdr-ade": "bin/herdr-ade.js" });
+  const paths = packedPaths();
+  assert.ok(paths.includes("bin/herdr-ade.js"), "bin/herdr-ade.js");
+  assert.ok(!paths.includes("bin/herdr-workspaces.js"), "the launcher of the earlier name");
 });
 
 test("the npm package carries the workspaces mod from the build folder and nothing of its sources or of a mods folder at the root", () => {

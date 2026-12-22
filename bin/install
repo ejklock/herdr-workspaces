@@ -8,7 +8,8 @@ set -eu
 
 usage() {
   echo "$1" >&2
-  echo "usage: bin/install [--without editor] [--without agents] [--without browser] <app home>" >&2
+  echo "usage: herdr-ade [--without editor] [--without agents] [--without browser] <app home>" >&2
+  echo "from a clone, run bin/install with the same arguments" >&2
   exit 2
 }
 
@@ -51,6 +52,7 @@ earlier_layout="$home/layouts/workspaces.json"
 marker=.installed-from
 # Names the project, not the checkout, so a copy made from any other checkout of it is still ours. An earlier
 # install wrote the checkout's absolute path instead; only these installers ever wrote the file.
+# The text is the project's earlier name and stays, so a home installed under that name is still recognised.
 marker_text=herdr-workspaces
 
 points_into_repo() {
@@ -77,7 +79,7 @@ check_mod() {
   fi
   [ -e "$mod_target" ] || return 0
   own_copy && return 0
-  echo "refusing $mod_target: not a copy made by herdr-workspaces" >&2
+  echo "refusing $mod_target: not a copy made by Herdr ADE" >&2
   return 1
 }
 

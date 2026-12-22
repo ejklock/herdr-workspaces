@@ -1480,6 +1480,40 @@ for (const [label, marker] of foreignMarkers.filter(([name]) => !name.startsWith
   });
 }
 
+// The text in each mod's marker is the one installs under the project's earlier name wrote, so the home holds what they
+// left on a person's machine.
+test("a home installed by the package's earlier name is updated with no refusal", () => {
+  const home = freshHome();
+  const mods = [
+    "workspaces",
+    "chat",
+    "chat-view",
+    "usage",
+    "pane-header",
+    "browser",
+    "editor",
+    "editor-files",
+    "editor-changes",
+    "editor-diff",
+    "editor-search",
+  ];
+  for (const mod of mods) {
+    mkdirSync(join(home, "mods", mod), { recursive: true });
+    writeFileSync(join(home, "mods", mod, ".installed-from"), "herdr-workspaces");
+    writeFileSync(join(home, "mods", mod, "main.js"), "from the earlier package");
+  }
+  mkdirSync(join(home, "layouts"));
+  writeFileSync(join(home, "layouts", "Workspaces.json"), "from the earlier package");
+  const run = install(home, { installScript: stubRepo().script });
+  assert.equal(run.status, 0, run.stderr);
+  assert.doesNotMatch(run.stderr, /refusing/);
+  for (const mod of mods) {
+    assert.equal(readFileSync(join(home, "mods", mod, ".installed-from"), "utf8"), "herdr-workspaces", mod);
+    assert.notEqual(readFileSync(join(home, "mods", mod, "main.js"), "utf8"), "from the earlier package", mod);
+  }
+  assert.notEqual(installedLayout(home), "from the earlier package");
+});
+
 test("an install from a second checkout replaces the copy made from the first and its files win", () => {
   const home = freshHome();
   const first = stubRepo();
@@ -1806,7 +1840,7 @@ test("an install into a mod folder without this project's marker is refused and 
   const before = tree(installed);
   const run = spawnSync("sh", [join(stub.agents, "bin", "install-files"), home], { encoding: "utf8" });
   assert.equal(run.status, 1);
-  assert.match(run.stderr, /not a copy made by herdr-workspaces/);
+  assert.match(run.stderr, /not a copy made by Herdr ADE$/m);
   assert.deepEqual(tree(installed), before);
   assert.ok(lstatSync(join(installed, "port")).isSymbolicLink());
   assert.equal(readFileSync(join(outside, "keep.txt"), "utf8"), "not ours");
