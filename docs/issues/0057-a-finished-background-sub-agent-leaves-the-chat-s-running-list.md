@@ -2,7 +2,7 @@
 type: Issue
 title: A finished background sub-agent leaves the chat's running list
 description: A sub-agent that ended through its hand-back stays Working in the chat; the chat matches every end notice to its sub-agent.
-status: open
+status: closed
 timestamp: 2026-12-20T23:27:29Z
 ---
 
@@ -41,5 +41,5 @@ A background sub-agent that ended through its hand-back stays "Working" in the c
 
 ### Plan
 
-- S1: the harness captures what Claude Code writes to the parent's transcript when a background sub-agent hands back and ends, and a failing test is built from that capture. | files: test/agents/handback-capture/**, test/agents/handback-proof.sh, the agents plugin's transcript fixtures | after: none
-- S2: the chat matches each end notice to its sub-agent by call id or agent id (A1-A3). Proof: the agents plugin's tests on the S1 fixture; the sub-agents steps of the herdr harness. | files: the agents plugin's adapters/claude-code/transcript.ts and its tests | after: S1, issue 0051 S1
+- S1 (done, aa5c576): the harness captures what Claude Code writes to the parent's transcript when a background sub-agent hands back and ends, and a failing test is built from that capture. | files: test/agents/handback-capture/**, test/agents/handback-proof.sh, the agents plugin's transcript fixtures | after: none
+- S2 (done, d8df838): the chat matches each end notice to its sub-agent by call id or agent id (A1-A3). Proof: the agents plugin's tests on the S1 fixture; the sub-agents steps of the herdr harness. | files: the agents plugin's adapters/claude-code/transcript.ts and its tests | after: S1, issue 0051 S1

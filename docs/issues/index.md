@@ -17,7 +17,6 @@
 * [0053 — A shared view loop, the look and the shared kernel](0053-a-shared-view-loop-the-look-and-the-shared-kernel.md) - open
 * [0054 — The chat view becomes programs](0054-the-chat-view-becomes-programs.md) - open
 * [0055 — The editor's views become programs](0055-the-editor-s-views-become-programs.md) - open
-* [0057 — A finished background sub-agent leaves the chat's running list](0057-a-finished-background-sub-agent-leaves-the-chat-s-running-list.md) - open
 * [0058 — Each agent harness becomes its own package](0058-each-agent-harness-becomes-its-own-package.md) - open
 * [0061 — A paste with no text in the chat reaches an agent on another machine](0061-a-paste-with-no-text-in-the-chat-reaches-an-agent-on-another-machine.md) - open
 * [0062 — A terminal on another machine turned into its chat keeps its card and turns back and forth](0062-a-terminal-on-another-machine-turned-into-its-chat-keeps-its-card-and-turns-back-and-forth.md) - open
@@ -65,5 +64,6 @@
 * [0049 — Composer completes the agent's commands and files](0049-composer-completes-the-agent-s-commands-and-files.md) - closed
 * [0051 — The repository moves to a root src with core packages](0051-the-repository-moves-to-a-root-src-with-core-packages.md) - closed
 * [0056 — The browser pane becomes a program](0056-the-browser-pane-becomes-a-program.md) - closed
+* [0057 — A finished background sub-agent leaves the chat's running list](0057-a-finished-background-sub-agent-leaves-the-chat-s-running-list.md) - closed
 * [0059 — The editor pane saves with a button and edits a file on another machine](0059-the-editor-pane-saves-with-a-button-and-edits-a-file-on-another-machine.md) - closed
 * [0060 — The Docker harness writes one report per run and covers the editor mods](0060-the-docker-harness-writes-one-report-per-run-and-covers-the-editor-mods.md) - closed
