@@ -12,16 +12,21 @@ export const Textarea = widget;
 export const TextView = widget;
 
 export const ScrollHandle = {
-  new: () => ({
-    offset: () => ({ x: 0, y: 0 }),
-    viewport_size: () => ({ width: 800, height: 600 }),
-    content_size: () => ({ width: 800, height: 600 }),
-    scroll_to_item: () => undefined,
-    release: () => {
-      events.push("screen released");
-      return true;
-    },
-  }),
+  new: () => {
+    /** The child each `scroll_to_item` asked the area to show, in order. */
+    const scrolls: number[] = [];
+    return {
+      scrolls,
+      offset: () => ({ x: 0, y: 0 }),
+      viewport_size: () => ({ width: 800, height: 600 }),
+      content_size: () => ({ width: 800, height: 600 }),
+      scroll_to_item: (index: number) => void scrolls.push(index),
+      release: () => {
+        events.push("screen released");
+        return true;
+      },
+    };
+  },
 };
 
 type FieldHandler = (event: unknown, cx: unknown) => void;

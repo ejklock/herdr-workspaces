@@ -17,17 +17,47 @@ const idle = () =>
 /** Lines the next follower asked for more gives, once; a test sets them to grow the conversation shown. */
 export const arriving: { lines: FollowLine[] } = { lines: [] };
 
-const next = async () => {
-  if (arriving.lines.length === 0) return idle();
-  return { kind: "lines" as const, lines: arriving.lines.splice(0), reset: false };
+/** The pages before the first window, the newest first, and how many times one was asked for; after the last, the start. */
+export const earlier: { pages: FollowLine[][]; asks: number } = { pages: [], asks: 0 };
+
+/**
+ * The transcript every sub-agent has, and what arrives in it later, once; with no lines, as at the start, no sub-agent is
+ * listed and none has a transcript.
+ */
+export const subAgentTranscript: { lines: FollowLine[]; arriving: FollowLine[] } = { lines: [], arriving: [] };
+
+const nextOf = (waiting: () => FollowLine[]) => async () => {
+  const lines = waiting().splice(0);
+  return lines.length === 0 ? idle() : { kind: "lines" as const, lines, reset: false };
+};
+
+const earlierPage = async () => {
+  earlier.asks += 1;
+  const lines = earlier.pages.shift();
+  return lines === undefined ? { kind: "beginning" as const } : { kind: "lines" as const, lines };
 };
 
 const follower = () => ({
   open: async () => ({ kind: "lines" as const, lines: transcript.lines }),
-  next,
-  earlier: async () => ({ kind: "beginning" as const }),
+  next: nextOf(() => arriving.lines),
+  earlier: earlierPage,
   close: () => undefined,
 });
+
+const subAgentFollower = () => ({
+  ...follower(),
+  open: async () => ({ kind: "lines" as const, lines: subAgentTranscript.lines }),
+  next: nextOf(() => subAgentTranscript.arriving),
+});
+
+/** The agent id of each call the transcripts of `sub-agent-transcript.ts` start a sub-agent with. */
+const agentIds = (): ReadonlyMap<string, string> =>
+  subAgentTranscript.lines.length === 0
+    ? new Map()
+    : new Map([
+        ["toolu_agent_1", "reviewer-1"],
+        ["toolu_agent_2", "writer-1"],
+      ]);
 
 const adapter: SessionAdapter = {
   newConversation: () => new ClaudeCodeConversation(),
@@ -40,11 +70,11 @@ const adapter: SessionAdapter = {
   forget: () => undefined,
   follow: follower,
   commands: async () => ({ kind: "unknown", reason: "the bench lists none" }),
-  /** No sub-agent has a transcript here: the watch is made, and follows nothing. */
   subAgents: {
-    list: async () => ({ kind: "ids", ids: new Map() }),
-    path: () => undefined,
-    follow: follower,
+    list: async () => ({ kind: "ids", ids: agentIds() }),
+    path: (_transcript, agentId) =>
+      subAgentTranscript.lines.length === 0 ? undefined : `/work/agent-${agentId}.jsonl`,
+    follow: subAgentFollower,
     newConversation: () => new ClaudeCodeConversation(),
   },
 };

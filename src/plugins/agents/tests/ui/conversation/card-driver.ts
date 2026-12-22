@@ -6,6 +6,7 @@ import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
 import type { RecordedField } from "./bench-base.ts";
 import {
   drawn,
+  drawnOnce,
   drawnUntil,
   drawnUntilStill,
   fields,
@@ -182,6 +183,29 @@ export async function openChat(status = "idle", terminal = freshTerminal()): Pro
   listTerminals([terminal], status);
   transcript.lines = longTranscript(2);
   return opened(begin(terminal));
+}
+
+/**
+ * Draws the chat each time it asks for a draw, and only then, for the time given; answers how many times it asked. Each
+ * draw runs as soon as the ask returns, before any timer: the program asks again for a draw that is 100 ms late, which a
+ * busy machine would make of a draw that waited on a timer of the test's own.
+ *
+ * @param {Chat} chat - The chat, which should be asking for no draw.
+ * @param {number} ms - How long the asks are counted for.
+ * @param {() => void} [act] - What happens at the start of the count.
+ * @returns {Promise<number>} How many draws the chat asked for.
+ */
+export async function asksOver(chat: Chat, ms: number, act: () => void = () => undefined): Promise<number> {
+  const before = chat.cx.notifies;
+  const { notify } = chat.cx;
+  chat.cx.notify = () => {
+    notify();
+    queueMicrotask(() => void drawnOnce(chat.view, chat.cx));
+  };
+  act();
+  await new Promise((resolve) => setTimeout(resolve, ms));
+  chat.cx.notify = notify;
+  return chat.cx.notifies - before;
 }
 
 /** Draws until the draws that follow ask for nothing more, so a later ask is the action's; fails if they never stop. */

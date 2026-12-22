@@ -4,7 +4,7 @@ import { afterEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { findNode, type ElementNode } from "@herdr-ade/view-program/testing";
 import { arriving, drawn, drawnOnce, listTerminals, resetBench, transcript } from "./bench-mounted.ts";
-import { begin, freshTerminal, idOf, openChat, quiet, says, type Chat } from "./card-driver.ts";
+import { asksOver, begin, freshTerminal, idOf, openChat, quiet, says, type Chat } from "./card-driver.ts";
 import { transcriptWithSubAgent } from "./sub-agent-transcript.ts";
 
 afterEach(() => {
@@ -17,23 +17,6 @@ const SHOWN_MS = 5000;
 
 /** How long a change is given to reach the chat: several of the pill's ticks. */
 const SETTLE_MS = 600;
-
-/**
- * Draws the chat each time it asks for a draw, and only then, for the time given; answers how many times it asked. Each
- * draw runs as soon as the ask returns, before any timer: the program asks again for a draw that is 100 ms late, which a
- * busy machine would make of a draw that waited on a timer of the test's own.
- */
-async function asksOver(chat: Chat, ms: number): Promise<number> {
-  const before = chat.cx.notifies;
-  const { notify } = chat.cx;
-  chat.cx.notify = () => {
-    notify();
-    queueMicrotask(() => void drawnOnce(chat.view, chat.cx));
-  };
-  await new Promise((resolve) => setTimeout(resolve, ms));
-  chat.cx.notify = notify;
-  return chat.cx.notifies - before;
-}
 
 const MARKS: readonly (readonly [string, (node: ElementNode) => boolean])[] = [
   ["working", (node) => idOf(node) === "chat-pill-spin"],

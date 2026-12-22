@@ -8,39 +8,11 @@
 // or the order of the window's frames, so the real app's Esc is proved in the Docker harness's `herdr` mode.
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { findNode } from "@herdr-ade/view-program/testing";
-import { drawn, drawnUntil, keyboard, layout, listTerminals, resetBench, transcript } from "./bench-mounted.ts";
-import {
-  begin,
-  entryHighlighted,
-  escape,
-  freshTerminal,
-  idOf,
-  listKey,
-  opened,
-  quiet,
-  says,
-  works,
-  type Chat,
-} from "./card-driver.ts";
-import { transcriptWithSubAgent } from "./sub-agent-transcript.ts";
+import { drawnUntil, keyboard, resetBench } from "./bench-mounted.ts";
+import { entryHighlighted, escape, listKey, quiet, type Chat } from "./card-driver.ts";
+import { hasCard, keyboardOnView, shownType, subAgentShown, withSubAgentOpen } from "./sub-agent-driver.ts";
 
 afterEach(resetBench);
-
-type Place = "chat" | "pane";
-
-/** Whether the chat draws the input card. */
-const hasCard = (chat: Chat): boolean =>
-  findNode(drawn(chat.view, chat.cx), (node) => idOf(node) === "chat-card") !== undefined;
-
-/** Whether the chat shows a sub-agent's conversation, which has the way back to the main one in its header. */
-const subAgentShown = (chat: Chat): boolean => works(drawn(chat.view, chat.cx), "Back to main");
-
-/** Whether the keyboard is on the sub-agent's view in place of the pane, whose keys are the only way back there: no field is drawn. */
-const keyboardOnView = (chat: Chat): boolean => {
-  const view = findNode(drawn(chat.view, chat.cx), (node) => idOf(node) === "chat-sub-agent-pane");
-  return view?.calls.some((call) => call.name === "track_focus" && call.args[0] === keyboard.holder) === true;
-};
 
 /** Whether the keyboard is on the card's field and the field is drawn, which is where the keyboard reaches the chat's own Esc. */
 const keyboardOnDrawnField = (chat: Chat): boolean => typeof keyboard.holder?.gained === "function" && hasCard(chat);
@@ -49,27 +21,6 @@ const keyboardOnDrawnField = (chat: Chat): boolean => typeof keyboard.holder?.ga
 function escapeFromKeyboard(chat: Chat): void {
   if (keyboardOnView(chat)) listKey(chat, "escape");
   else if (keyboardOnDrawnField(chat)) escape(chat);
-}
-
-/** A chat whose agent works and has started sub-agents, with the last one's conversation opened where the layout says. */
-async function withSubAgentOpen(place: Place, subAgents: 1 | 2 = 1): Promise<Chat> {
-  layout.options = { subagents_view: place };
-  const terminal = freshTerminal();
-  listTerminals([terminal], "working");
-  transcript.lines = transcriptWithSubAgent(2, subAgents);
-  const chat = await opened(begin(terminal));
-  // The chat has given its field the keyboard before the list's keys are pressed, as it has once a person clicked there.
-  await quiet(chat);
-  assert.equal(
-    keyboardOnDrawnField(chat),
-    true,
-    "the card's field does not hold the keyboard before the sub-agent opens",
-  );
-  listKey(chat, "down");
-  listKey(chat, "enter");
-  await drawnUntil(chat.view, chat.cx, () => subAgentShown(chat));
-  assert.equal(subAgentShown(chat), true, "Enter on the highlighted entry opened no sub-agent");
-  return chat;
 }
 
 describe("Esc from the keyboard's holder in a sub-agent's conversation", () => {
@@ -119,12 +70,6 @@ describe("Esc from the keyboard's holder in a sub-agent's conversation", () => {
     assert.equal(hasCard(chat), true);
   });
 });
-
-/** The type of the sub-agent whose conversation is shown, read from the header of its view; undefined while none is. */
-function shownType(chat: Chat): string | undefined {
-  const header = findNode(drawn(chat.view, chat.cx), (node) => idOf(node) === "sub-agent-header");
-  return header === undefined ? undefined : ["reviewer", "writer"].find((type) => says(header, type));
-}
 
 describe("the list's keys in a sub-agent's view in place of the pane, with two sub-agents listed", () => {
   it("move the highlight onto the sub-agents' entries and open the one highlighted", async () => {
