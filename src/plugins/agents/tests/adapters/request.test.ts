@@ -40,7 +40,6 @@ function mounted(desk: Partial<Desk> = {}) {
     desk: { look: async () => undefined, answer: async () => ({ kind: "sent" }), ...desk },
     screen: {
       terminal: () => "t2",
-      takeKeyboard: (asked) => void told.push(`takeKeyboard for ${asked?.same}`),
       focusOwn: () => void told.push("focusOwn"),
       clearOwn: () => void told.push("clearOwn"),
     },
@@ -236,12 +235,6 @@ describe("when the screen is read", () => {
 });
 
 describe("what the card asks of the screen", () => {
-  it("asks the screen for the keyboard with the request it is for, and answers nothing", () => {
-    const { adapters, told } = mounted();
-    assert.equal(adapters["request.takeKeyboard"]({ type: "request.takeKeyboard", request }), undefined);
-    assert.deepEqual(told, ["takeKeyboard for parser"]);
-  });
-
   const asks = [
     { command: "request.focusOwn", told: "focusOwn" },
     { command: "request.clearOwn", told: "clearOwn" },

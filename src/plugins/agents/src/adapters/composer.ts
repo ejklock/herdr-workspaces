@@ -154,8 +154,6 @@ export function composerSource(shared: ComposerHost, seat: ComposerSeat, field: 
 export type FieldScreen = {
   /** Enter that the completion menu left: the text the field held is sent. */
   readonly enter: (text: string) => void;
-  /** Gives the keyboard to what holds it now. */
-  readonly takeKeyboard: () => void;
 };
 
 /**
@@ -181,10 +179,6 @@ export function fieldAdapters(
       // Text typed since the placeholder was read stays in the field it was typed in.
       if (field.value() !== "" || field.placeholder() === c.placeholder) return undefined;
       field.remake(c.placeholder, c.focus);
-      return CHANGED;
-    },
-    "composer.takeKeyboard": () => {
-      screen.takeKeyboard();
       return CHANGED;
     },
     "composer.enterKey": (c) => {

@@ -1,8 +1,14 @@
 // The pane part's `update`: what a look at the focus and a "focus" command make of the pane a copy holds, of the proof
-// that the focused pane is its own, and of what the host is then asked: a claim in the shared value, or the keyboard.
+// that the focused pane is its own, and of what is then asked: a claim in the shared value, or the keyboard.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { initialOwnPane, type OwnPaneCommand, type OwnPaneModel, type PaneLook } from "#ui/own-pane/model.ts";
+import {
+  initialOwnPane,
+  type OwnPaneAsk,
+  type OwnPaneCommand,
+  type OwnPaneModel,
+  type PaneLook,
+} from "#ui/own-pane/model.ts";
 import { updateOwnPane } from "#ui/own-pane/update.ts";
 
 const NOW = 1_800_000_000_000;
@@ -32,7 +38,7 @@ const claim = (own: string | undefined, closed: readonly string[] = [], takes = 
   takes,
 });
 
-const ASK: OwnPaneCommand = { type: "pane.askKeyboard" };
+const ASK: OwnPaneAsk = { type: "pane.needsKeyboard" };
 
 /** A copy that holds p1, with no proof left. */
 const holding: OwnPaneModel = { own: "p1", proof: undefined, arrived: undefined };

@@ -95,19 +95,22 @@ function commandFor(msg: Action, parent: SessionState): ComposerCommand | undefi
 
 /**
  * What the field needs for what the chat reads of it. A field that is not the shown terminal's is filled with that
- * terminal's draft; either way the keyboard goes to what holds it once the conversation is drawn. Only when none of that
- * is asked, an empty field made for another placeholder is made again: each of the others is answered by a new reading,
- * so the placeholder waits for the keyboard the field gets. A field whose text is not its terminal's draft is left: it
- * takes the draft when the store reports a change.
+ * terminal's draft. An empty field made for another placeholder is made again only when it needs no fill and no ask for
+ * the keyboard holds it back on a drawn conversation: a field made again while the keyboard is on its way would not get
+ * it, and both are followed by a new reading. A field whose text is not its terminal's draft is left: it takes the draft
+ * when the store reports a change.
  *
- * @param {FieldSeen} seen - What the chat read.
+ * @param {Extract<FieldMsg, { type: "fieldSeen" }>} msg - What the chat read, and whether an ask holds the remake.
  * @param {boolean} focused - Whether the field has the keyboard now, which a field made again takes back.
  * @returns {readonly FieldCommand[]} The commands, in the order to run.
  */
-function fieldCommands(seen: FieldSeen, focused: boolean): readonly FieldCommand[] {
-  const commands: FieldCommand[] = [...textCommands(seen)];
-  if (seen.shown !== undefined && seen.keyboard && seen.conversation) commands.push({ type: "composer.takeKeyboard" });
-  return commands.length > 0 ? commands : remakeCommands(seen, focused);
+function fieldCommands(
+  { seen, keyboardDue }: Extract<FieldMsg, { type: "fieldSeen" }>,
+  focused: boolean,
+): readonly FieldCommand[] {
+  const fill = textCommands(seen);
+  const keyboardOnItsWay = keyboardDue && seen.shown !== undefined && seen.conversation;
+  return fill.length > 0 || keyboardOnItsWay ? fill : remakeCommands(seen, focused);
 }
 
 /** The command that fills the field with the draft of the terminal shown, when the field holds another's or none. */
@@ -170,6 +173,6 @@ function updateField(model: ComposerModel, msg: FieldMsg): Step {
       return [after, [...next.reads, ...commands]];
     }
     case "fieldSeen":
-      return [model, fieldCommands(msg.seen, model.focused)];
+      return [model, fieldCommands(msg, model.focused)];
   }
 }

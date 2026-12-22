@@ -12,6 +12,7 @@
 // A look or an answer that changes nothing gives back the same model, so nothing is drawn for it. Pure: it imports no
 // Herdr and no kit.
 import type {
+  OwnPaneAsk,
   OwnPaneCommand,
   OwnPaneInput,
   OwnPaneModel,
@@ -150,12 +151,12 @@ function keyboardAt(
   model: OwnPaneModel,
   own: string | undefined,
   { token, claims, focused, before }: PaneLook,
-): { readonly asks: readonly OwnPaneCommand[]; readonly arrived: string | undefined } {
+): { readonly asks: readonly OwnPaneAsk[]; readonly arrived: string | undefined } {
   const nothing = { asks: [], arrived: undefined };
   if (own === undefined || own !== focused) return nothing;
   if (!focusArrived(own, before, focused) && model.arrived !== own) return nothing;
   return claims[own] === token
-    ? { asks: [{ type: "pane.askKeyboard" }], arrived: undefined }
+    ? { asks: [{ type: "pane.needsKeyboard" }], arrived: undefined }
     : { asks: [], arrived: own };
 }
 
@@ -202,11 +203,11 @@ function answered(model: OwnPaneModel, pane: string, held: boolean): OwnPaneStep
     proof: proofAfter(model.proof, pane, held),
     arrived: waited ? undefined : model.arrived,
   };
-  return [moved(model, next), held && waited ? [{ type: "pane.askKeyboard" }] : []];
+  return [moved(model, next), held && waited ? [{ type: "pane.needsKeyboard" }] : []];
 }
 
 /**
- * The state after a message, and what the host is to do.
+ * The state after a message, and what it asks for.
  *
  * @param {OwnPaneModel} model - The state now.
  * @param {OwnPaneMsg} msg - What happened.
@@ -218,7 +219,7 @@ export function updateOwnPane(model: OwnPaneModel, msg: OwnPaneMsg): OwnPaneStep
     case "look":
       return looked(model, msg.look);
     case "focusCommanded":
-      return [proved(model, "sure", msg.at), [{ type: "pane.askKeyboard" }]];
+      return [proved(model, "sure", msg.at), [{ type: "pane.needsKeyboard" }]];
     case "claimed":
       return msg.ok && msg.pane !== undefined ? answered(model, msg.pane, msg.held) : [model, []];
   }

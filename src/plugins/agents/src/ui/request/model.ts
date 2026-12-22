@@ -1,5 +1,5 @@
 // What the request card holds, what moves it and what it asks of the host: the request shown with the person's place on
-// it and the answer on its way. The host reads (the screen, the answer's keys, the keyboard and the own-words field) are
+// it and the answer on its way. The host reads (the screen, the answer's keys and the own-words field) are
 // the adapters' (`#adapters/request.ts`), and so is the time the reads of the screen are spaced by; what they gave comes
 // in the messages, and what they are to do next goes out as commands. Pure: it imports no Herdr and no kit.
 import type { AgentRequest, RequestAnswer, Turn } from "@herdr-ade/agent-port";
@@ -71,15 +71,17 @@ export type RequestHostCommand =
       readonly turns: readonly Turn[];
     }
   | { readonly type: "request.focusOwn" }
-  | { readonly type: "request.clearOwn" }
-  /** The keyboard for the card of this request, or back from a card that goes, where `request` is undefined. */
-  | { readonly type: "request.takeKeyboard"; readonly request: AgentRequest | undefined };
+  | { readonly type: "request.clearOwn" };
 
 /**
- * What the card asks for after a message: what the host is to do, and the Esc pressed on the card at the time given, which
- * is that press's whole action and which the root program takes itself, in the same step.
+ * What the card asks for after a message: what the host is to do, and two things the root program takes itself, in the
+ * same step: the Esc pressed on the card at the time given, which is that press's whole action, and the keyboard for the
+ * chat, as a card comes or goes.
  */
-export type RequestCommand = RequestHostCommand | { readonly type: "request.takeEscape"; readonly at: number };
+export type RequestCommand =
+  | RequestHostCommand
+  | { readonly type: "request.takeEscape"; readonly at: number }
+  | { readonly type: "request.needsKeyboard" };
 
 /** The model after a message, and the commands it asks for, in order. */
 export type RequestStep = readonly [RequestModel, readonly RequestCommand[]];

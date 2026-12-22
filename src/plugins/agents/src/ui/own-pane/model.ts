@@ -69,7 +69,7 @@ export type OwnPaneMsg =
   /** A claim command ended: the pane it was for, if any, and whether the copy holds it in the claims after the write. */
   | { readonly type: "claimed"; readonly ok: true; readonly pane: string | undefined; readonly held: boolean };
 
-/** What the host is to do after a message, once the draw it asks for is done. */
+/** What the host is to do after a message, once the draw it asks for is done: write a claim. */
 export type OwnPaneCommand =
   /**
    * This copy's change to the shared claims: the pane it holds now, or none, and the claimed panes that are no longer
@@ -82,8 +82,12 @@ export type OwnPaneCommand =
       readonly own: string | undefined;
       readonly closed: readonly string[];
       readonly takes: boolean;
-    }
-  /** The field is to take the keyboard. */
-  | { readonly type: "pane.askKeyboard" };
+    };
 
-export type OwnPaneStep = readonly [OwnPaneModel, readonly OwnPaneCommand[]];
+/**
+ * What the part asks for after a message: what the host is to do, and the keyboard for the chat, which the root program
+ * takes itself, in the same step.
+ */
+export type OwnPaneAsk = OwnPaneCommand | { readonly type: "pane.needsKeyboard" };
+
+export type OwnPaneStep = readonly [OwnPaneModel, readonly OwnPaneAsk[]];

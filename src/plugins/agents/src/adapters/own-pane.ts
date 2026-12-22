@@ -1,6 +1,6 @@
 // The pane a copy of the chat view holds, as the root program reaches the host: what a tick's look reads of the focus, the
-// panes and the shared claims, the claim written to that shared value, the ask for the keyboard and the source of the
-// host's "focus" commands. No adapter throws. It imports nothing from Herdr or the kit, so a node test runs it against a
+// panes and the shared claims, the claim written to that shared value and the source of the host's "focus" commands. No
+// adapter throws. It imports nothing from Herdr or the kit, so a node test runs it against a
 // shared value, a list of panes and a command stream that are fakes.
 import type { Adapters, SourceSub } from "@herdr-ade/view-program";
 import type { FocusWatch } from "#chat-view/scroll.ts";
@@ -26,8 +26,6 @@ export type PaneHost = {
 export type PaneDeps = {
   readonly shared: (key: string) => unknown;
   readonly setShared: (key: string, value: unknown) => unknown;
-  /** Asks for the field to take the keyboard when the chat is next drawn. */
-  readonly askKeyboard: () => void;
   /** Where the line about a command that threw is written. */
   readonly report: (message: string) => void;
 };
@@ -61,12 +59,12 @@ export function paneReading(host: PaneHost, token: string, watch: Pick<FocusWatc
  * opened since, and on the same pane unless this claim takes it over. Of the claims of panes no longer listed, only the
  * ones the look saw are dropped. A failure is written only when its reason is not the one written last for that command.
  *
- * @param {PaneDeps} deps - The shared values, the screen's ask and where a failure is written.
- * @returns {Adapters<OwnPaneCommand, Msg>} One adapter for each command of the pane's part; the claim answers whether
- *   the shared value could be read and, where needed, written, and then whether the copy holds the pane in it.
+ * @param {PaneDeps} deps - The shared values and where a failure is written.
+ * @returns {Adapters<OwnPaneCommand, Msg>} The adapter of the claim, which answers whether the shared value could be read
+ *   and, where needed, written, and then whether the copy holds the pane in it.
  */
 export function paneAdapters(deps: PaneDeps): Adapters<OwnPaneCommand, Msg> {
-  const { shared, setShared, askKeyboard, report } = deps;
+  const { shared, setShared, report } = deps;
   const failures = new Map<OwnPaneCommand["type"], string>();
   const attempt = (command: OwnPaneCommand["type"], act: () => void): boolean => {
     try {
@@ -93,7 +91,6 @@ export function paneAdapters(deps: PaneDeps): Adapters<OwnPaneCommand, Msg> {
       });
       return toPane(ok ? { type: "claimed", ok, pane: own, held } : { type: "claimed", ok });
     },
-    "pane.askKeyboard": ({ type }) => void attempt(type, askKeyboard),
   };
 }
 

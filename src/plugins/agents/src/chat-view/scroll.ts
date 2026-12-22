@@ -2,7 +2,8 @@
 // before found it, so that a look during a scroll or a stream changes the model only when the model has to know, which of
 // the scrolls the model asks a draw has made, and the key of the due period of the session's recheck that the look before
 // found. A sub-agent's view keeps only which of its scrolls a draw has made. For the focus: the pane the look before found
-// focused, and when the chat was clicked or first laid out since that look.
+// focused, and when the chat was clicked or first laid out since that look. For the keyboard: which of the asks the model
+// numbers a draw has sent on their way, and which are over.
 import type { PaneLook } from "#ui/own-pane/model.ts";
 import type { AreaLook, AreaStanding, ScrollIntent } from "#ui/scroll/model.ts";
 
@@ -38,6 +39,42 @@ export class FocusWatch {
     this.focused = focused;
     this.likelyAt = undefined;
     return taken;
+  }
+}
+
+/**
+ * Which asks for the keyboard a draw has sent on their way and which are over, so that each gives it once. The asks are
+ * numbered in the order they are made, so one that is over takes every earlier one with it.
+ */
+export class KeyboardWatch {
+  private sent = 0;
+  private over = 0;
+
+  /**
+   * @param {number | undefined} seq - The number of the ask the drawn model waits on; undefined when none waits.
+   * @param {boolean} attached - Whether the draw attached what is to take the keyboard.
+   * @returns {number | undefined} The number this draw is to send; undefined when none waits, when what is to take it is
+   *   not drawn, which leaves it waiting, or when that ask is over.
+   */
+  due(seq: number | undefined, attached: boolean): number | undefined {
+    if (seq === undefined || !attached || !this.stands(seq)) return undefined;
+    this.sent = seq;
+    return seq;
+  }
+
+  /** Whether the ask of the number is still to be given. */
+  stands(seq: number): boolean {
+    return seq > this.over;
+  }
+
+  /** The keyboard was given for the ask of the number. */
+  made(seq: number): void {
+    this.over = seq;
+  }
+
+  /** A press moved the keyboard to the own-words field: no ask already sent gives it after that. */
+  pressed(): void {
+    this.over = this.sent;
   }
 }
 

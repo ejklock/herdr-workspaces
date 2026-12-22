@@ -3,6 +3,8 @@
 // looks of the running pill's watch to the pill's, what moves the sub-agent shown to the sub-agent's, what moves the
 // pictures to theirs and what moves the scroll to the scroll's, which also takes each change the session reports. A tick's
 // look goes to the pane's part, with what it read of the focus and the panes, and to the scroll's, with the main area.
+// A click, the pane's part and the request card ask for the keyboard: each ask is numbered and waits until it is applied,
+// or until a press asks for the card's own-words field.
 // A reading of what the drawing shows of the app changes the model only when a fact of it changed, and it alone writes
 // the local machines. The chat is laid out once and enters once, the agent programs read change the model only when their
 // set did, and the running pill takes no look before the chat is laid out.
@@ -10,7 +12,17 @@ import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
 import type { TerminalProgram } from "#chat-view/state.ts";
 import type { ComposerMsg } from "#ui/composer/model.ts";
 import { updateComposer } from "#ui/composer/update.ts";
-import type { AppMsg, AppSeen, Command, Model, Msg, Seen, SeenAgent, SeenRow } from "#ui/conversation/model.ts";
+import type {
+  AppMsg,
+  AppSeen,
+  Command,
+  KeyboardMsg,
+  Model,
+  Msg,
+  Seen,
+  SeenAgent,
+  SeenRow,
+} from "#ui/conversation/model.ts";
 import type { ImagesMsg } from "#ui/images/model.ts";
 import { updateImages } from "#ui/images/update.ts";
 import type { OwnPaneMsg } from "#ui/own-pane/model.ts";
@@ -96,6 +108,33 @@ function seenAndMenu(model: Model, seen: Seen): Step {
   return [composerStep(next, { type: "menuRetain", terminals: seen.open })[0], commands];
 }
 
+/**
+ * A new ask for the keyboard, numbered after the last, which replaces one not applied yet. One that replaces a click's
+ * is still the pane the person picked.
+ */
+function askedForKeyboard(model: Model, clicked = false): Model {
+  const { asks: made, due, picked } = model.keyboard;
+  const asks = made + 1;
+  return { ...model, keyboard: { asks, due: asks, picked: clicked || (due !== undefined && picked) } };
+}
+
+/** No ask waits for the keyboard any more: it was applied, or a press moved the keyboard to the own-words field. */
+function wantEnded(model: Model): Model {
+  if (model.keyboard.due === undefined) return model;
+  return { ...model, keyboard: { ...model.keyboard, due: undefined, picked: false } };
+}
+
+/**
+ * A click asks for the keyboard. A frame that is to give it has the ask that waits given, and it is over once it was
+ * applied; an ask that a later one replaced, or that is over already, keeps the model and asks nothing.
+ */
+function keyboardStep(model: Model, msg: KeyboardMsg): Step {
+  if (msg.type === "asked") return [askedForKeyboard(model, true), []];
+  if (model.keyboard.due !== msg.seq) return [model, []];
+  if (msg.type === "drawn") return [model, [{ type: "keyboard.give", seq: msg.seq }]];
+  return [wantEnded(model), []];
+}
+
 /** The input card's part of the program takes the message, with the session's state as the one it hangs from. */
 function composerStep(model: Model, msg: ComposerMsg): Step {
   const [composer, commands] = updateComposer(model.composer, msg, model.session);
@@ -103,8 +142,9 @@ function composerStep(model: Model, msg: ComposerMsg): Step {
 }
 
 /**
- * The request card's part of the program takes the message. An Esc the card took is told to the composer's part in the
- * same step, so the chat's own Esc, should the same press reach it, does nothing.
+ * The request card's part of the program takes the message. In the same step, an Esc the card took is told to the
+ * composer's part, so the chat's own Esc, should the same press reach it, does nothing, a card that came or went asks
+ * for the keyboard, and a press that asks for the card's own-words field ends the ask that waits.
  */
 function requestStep(model: Model, msg: RequestMsg): Step {
   const [request, asked] = updateRequest(model.request, msg);
@@ -112,9 +152,11 @@ function requestStep(model: Model, msg: RequestMsg): Step {
   const commands: Command[] = [];
   for (const command of asked) {
     if (command.type === "request.takeEscape") next = composerStep(next, { type: "escapeTaken", at: command.at })[0];
+    else if (command.type === "request.needsKeyboard") next = askedForKeyboard(next);
     else commands.push(command);
   }
-  return [next, commands];
+  const ownWords = commands.some((command) => command.type === "request.focusOwn");
+  return [ownWords ? wantEnded(next) : next, commands];
 }
 
 /**
@@ -222,10 +264,16 @@ function scrollStep(model: Model, msg: ScrollMsg): Step {
   return [scroll === model.scroll ? model : { ...model, scroll }, commands];
 }
 
-/** The pane's part of the program takes the message. */
+/** The pane's part of the program takes the message; its need of the keyboard is an ask made in the same step. */
 function paneStep(model: Model, msg: OwnPaneMsg): Step {
-  const [ownPane, commands] = updateOwnPane(model.ownPane, msg);
-  return [ownPane === model.ownPane ? model : { ...model, ownPane }, commands];
+  const [ownPane, asked] = updateOwnPane(model.ownPane, msg);
+  let next = ownPane === model.ownPane ? model : { ...model, ownPane };
+  const commands: Command[] = [];
+  for (const command of asked) {
+    if (command.type === "pane.needsKeyboard") next = askedForKeyboard(next);
+    else commands.push(command);
+  }
+  return [next, commands];
 }
 
 /** A tick's look: the pane's part takes what it read of the focus and the panes first, then the scroll's part the area. */
@@ -243,11 +291,11 @@ function sessionChangedStep(model: Model, state: SessionState): Step {
 
 /**
  * What is sent to parts of the program: the input card's, the request card's, the pill's, the sub-agent's, the pictures',
- * the scroll's or the pane's, and a tick's look, which is the pane's and the scroll's.
+ * the scroll's, the pane's or the keyboard asks', and a tick's look, which is the pane's and the scroll's.
  */
 type PartMsg = Extract<
   Msg,
-  { type: "composer" | "request" | "pill" | "subAgent" | "images" | "scroll" | "pane" | "look" }
+  { type: "composer" | "request" | "pill" | "subAgent" | "images" | "scroll" | "pane" | "keyboard" | "look" }
 >;
 
 function partStep(model: Model, msg: PartMsg): Step {
@@ -266,6 +314,8 @@ function partStep(model: Model, msg: PartMsg): Step {
       return scrollStep(model, msg.msg);
     case "pane":
       return paneStep(model, msg.msg);
+    case "keyboard":
+      return keyboardStep(model, msg.msg);
     case "look":
       return lookStep(model, msg);
   }

@@ -82,9 +82,9 @@ export type AppSeen = {
 
 /**
  * The state the session last reported, the last reading of the app that the session was told about, the input card's part,
- * the request card's, the running pill's, the sub-agent's, the pictures', the scroll's and the pane's, what the drawing
- * shows of the app, whether the chat is laid out and has entered, and the agent programs and local machines the app was
- * asked for.
+ * the request card's, the running pill's, the sub-agent's, the pictures', the scroll's and the pane's, the asks for the
+ * keyboard, what the drawing shows of the app, whether the chat is laid out and has entered, and the agent programs and
+ * local machines the app was asked for.
  */
 export type Model = {
   readonly session: SessionState;
@@ -99,6 +99,8 @@ export type Model = {
   readonly scroll: ScrollModel;
   /** Which pane this copy of the chat holds. */
   readonly ownPane: OwnPaneModel;
+  /** The asks for the keyboard, and the one that waits for what is to take it to be drawn. */
+  readonly keyboard: KeyboardAsks;
   /** The terminal the pane's props name; undefined for a pane that names none. */
   readonly terminal: string | undefined;
   /** The last reading of what the drawing shows of the app, without the branch and the machines, which are held apart. */
@@ -116,6 +118,36 @@ export type Model = {
   /** The machines that run on this computer, as last listed by any pane; undefined until a listing answered. */
   readonly local: readonly string[] | undefined;
 };
+
+/**
+ * The asks for the keyboard that no press makes itself: the opening's, a click's, the pane's part's and the request
+ * card's. Each is numbered, and a later one replaces one not applied yet. A press that asks for the card's own-words
+ * field, which is not what the card gives the keyboard to, ends the one waiting.
+ */
+export type KeyboardAsks = {
+  /** How many were made, which numbers the next one. */
+  readonly asks: number;
+  /** The number of the one not applied yet; undefined once it was, or the own-words press ended it. */
+  readonly due: number | undefined;
+  /** Whether a click made the one not applied yet, or one it replaced: it is given even to what no frame has drawn. */
+  readonly picked: boolean;
+};
+
+/**
+ * What reaches the asks for the keyboard: a click anywhere in the chat, a frame that is to give the keyboard for the ask
+ * of a number that waited, which drew what holds it or, for a click's, a conversation, and that the ask of a number was
+ * applied.
+ */
+export type KeyboardMsg =
+  | { readonly type: "asked" }
+  | { readonly type: "drawn"; readonly seq: number }
+  | { readonly type: "applied"; readonly seq: number };
+
+/**
+ * Gives the keyboard for the ask of a number to what holds it in the frame drawn last. It runs with the commands asked
+ * before it, and gives nothing once a press moved the keyboard to the card's own-words field after that frame.
+ */
+export type KeyboardCommand = { readonly type: "keyboard.give"; readonly seq: number };
 
 /** What happened to the chat's place in the app, or was read of the app once as the pane opened. */
 export type AppMsg =
@@ -161,6 +193,8 @@ export type Msg =
   | { readonly type: "look"; readonly scroll: ScrollLook; readonly pane: PaneLook }
   /** What the pane's part of the program is sent: a "focus" command of the host and what its commands answered. */
   | { readonly type: "pane"; readonly msg: OwnPaneMsg }
+  /** What is sent to the asks for the keyboard. */
+  | { readonly type: "keyboard"; readonly msg: KeyboardMsg }
   /** The reading of what the drawing shows of the app, taken at each draw and sent when it differs from the last. */
   | { readonly type: "app"; readonly seen: AppSeen }
   /** What happened to the chat's place in the app, or what one of the app's commands answered. */
@@ -178,7 +212,8 @@ export type ObserveCommand = {
  * What the program asks of the host: the session's look, a method of the shared composer, something done to the composer's
  * field, a read or a pick of the completion menu, a recall or a caret of the sent messages' arrows, the showing of a
  * sub-agent's conversation by the list, what the request card asks of the screen, what the sub-agent's part asks, what
- * the pictures' part asks, what the scroll's part asks, what the pane's part asks or what the program asks of the app.
+ * the pictures' part asks, what the scroll's part asks, what the pane's part asks, the giving of the keyboard or what the
+ * program asks of the app.
  */
 export type Command =
   | ObserveCommand
@@ -192,6 +227,7 @@ export type Command =
   | ImagesCommand
   | ScrollCommand
   | OwnPaneCommand
+  | KeyboardCommand
   | AppCommand;
 
 /** The model before the session has said anything. */
@@ -205,6 +241,8 @@ export const initialModel: Model = {
   images: initialImages,
   scroll: initialScroll,
   ownPane: initialOwnPane,
+  // The opening's ask: the chat takes the keyboard once it first draws what holds it.
+  keyboard: { asks: 1, due: 1, picked: false },
   terminal: undefined,
   app: { options: {}, theme: {}, zoom: 1, mono: "", row: undefined, agent: undefined, status: undefined },
   branch: null,

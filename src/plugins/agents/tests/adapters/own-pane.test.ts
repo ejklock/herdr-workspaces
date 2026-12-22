@@ -1,5 +1,5 @@
 // What reaches the host for the pane a copy holds, over a shared value, a list of panes and a command stream that are
-// fakes: what a tick's look reads, what a claim writes, when the keyboard is asked for, and the "focus" commands as
+// fakes: what a tick's look reads, what a claim writes, and the "focus" commands as
 // messages. A host that throws ends in no throw.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -7,7 +7,7 @@ import { mountOnScriptedHost } from "@herdr-ade/view-program/testing";
 import type { Program } from "@herdr-ade/view-program";
 import { focusSource, paneAdapters, paneReading, type PaneHost } from "#adapters/own-pane.ts";
 import type { Msg } from "#ui/conversation/model.ts";
-import { initialOwnPane, type OwnPaneCommand, type OwnPaneMsg, type PaneLook } from "#ui/own-pane/model.ts";
+import { initialOwnPane, type OwnPaneAsk, type OwnPaneMsg, type PaneLook } from "#ui/own-pane/model.ts";
 import { claimsOf, updateOwnPane } from "#ui/own-pane/update.ts";
 
 const CLAIMS = "chat-view-panes";
@@ -36,18 +36,12 @@ function fakeShared(held: unknown = undefined) {
 function mounted(held?: unknown) {
   const store = fakeShared(held);
   const lines: string[] = [];
-  const asked: string[] = [];
-  const host: { closed: boolean } = { closed: false };
   const adapters = paneAdapters({
     shared: store.shared,
     setShared: store.setShared,
-    askKeyboard: () => {
-      if (host.closed) throw new Error("closed");
-      asked.push("keyboard");
-    },
     report: (line) => void lines.push(line),
   });
-  return { adapters, store, lines, asked, host };
+  return { adapters, store, lines };
 }
 
 const claim = (own: string | undefined, closed: readonly string[] = [], takes = false) =>
@@ -136,12 +130,11 @@ function copies(held: Record<string, string>) {
   const adapters = paneAdapters({
     shared: store.shared,
     setShared: store.setShared,
-    askKeyboard: () => undefined,
     report: () => undefined,
   });
   const copy = (token: string) => {
     let model = initialOwnPane;
-    const commands: OwnPaneCommand[] = [];
+    const commands: OwnPaneAsk[] = [];
     const step = (msg: OwnPaneMsg): void => {
       const [next, asked] = updateOwnPane(model, msg);
       model = next;
@@ -224,21 +217,6 @@ describe("two copies over one shared value", () => {
 
     assert.equal(store.writes.length, 2);
     assert.deepEqual(store.state.value, { p1: "a", p2: "b" });
-  });
-});
-
-describe("the ask for the keyboard", () => {
-  it("reaches the screen once and answers nothing", () => {
-    const { adapters, asked } = mounted();
-    assert.equal(adapters["pane.askKeyboard"]({ type: "pane.askKeyboard" }), undefined);
-    assert.deepEqual(asked, ["keyboard"]);
-  });
-
-  it("throws nothing when the screen cannot be asked, and writes why", () => {
-    const { adapters, lines, host } = mounted();
-    host.closed = true;
-    assert.equal(adapters["pane.askKeyboard"]({ type: "pane.askKeyboard" }), undefined);
-    assert.deepEqual(lines, ['The command "pane.askKeyboard" failed: Error: closed']);
   });
 });
 

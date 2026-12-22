@@ -1,8 +1,7 @@
 // The request card as the root program reaches the host: the read of the agent's screen and the answer, each run by the
-// desk, and the keyboard and the own-words field, each a call of the screen. When the screen is read is decided here: the
-// card asks at every tick, and the read is made only once one is due. It imports nothing from Herdr or the kit, so a node
+// desk, and the own-words field, a call of the screen. When the screen is read is decided here: the card asks at every
+// tick, and the read is made only once one is due. It imports nothing from Herdr or the kit, so a node
 // test runs it against a desk and a screen that are fakes.
-import type { AgentRequest } from "@herdr-ade/agent-port";
 import type { Adapters } from "@herdr-ade/view-program";
 import type { AnswerOutcome, RequestDesk } from "#chat-view/requests.ts";
 import type { Msg } from "#ui/conversation/model.ts";
@@ -12,8 +11,6 @@ import type { RequestHostCommand, RequestMsg } from "#ui/request/model.ts";
 export type RequestScreen = {
   /** The terminal the chat shows now; undefined while it shows none. */
   readonly terminal: () => string | undefined;
-  /** Gives the keyboard to the card of the request, or back from a card that went, where `request` is undefined. */
-  readonly takeKeyboard: (request: AgentRequest | undefined) => void;
   /** Gives the keyboard to the field for the person's own words. */
   readonly focusOwn: () => void;
   /** Empties that field; one already empty is left alone. */
@@ -87,7 +84,6 @@ export function requestAdapters(deps: RequestDeps): Adapters<RequestHostCommand,
         return answered({ kind: "failed", reason: reasonOf(error) });
       }
     },
-    "request.takeKeyboard": ({ request }) => screen.takeKeyboard(request),
     "request.focusOwn": () => screen.focusOwn(),
     "request.clearOwn": () => screen.clearOwn(),
   };

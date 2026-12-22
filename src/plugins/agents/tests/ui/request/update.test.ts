@@ -46,11 +46,8 @@ function showing(request: AgentRequest = question(), over: Partial<RequestModel>
   return { ...initialRequest, shown: { terminal: T1, request, choice: at }, ...over };
 }
 
-/** What a card that starts over asks for, with the request the keyboard is asked for; undefined for a card that goes. */
-const startedOver = (request: AgentRequest | undefined): readonly RequestCommand[] => [
-  { type: "request.clearOwn" },
-  { type: "request.takeKeyboard", request },
-];
+/** What a card that starts over, or goes, asks for. */
+const startedOver: readonly RequestCommand[] = [{ type: "request.clearOwn" }, { type: "request.needsKeyboard" }];
 
 const looked = (request: AgentRequest | undefined, terminal = T1, current: string | undefined = T1): RequestMsg => ({
   type: "looked",
@@ -84,7 +81,7 @@ describe("a request read for the shown terminal", () => {
   it("shows with its first option highlighted, and takes the keyboard", () => {
     const [model, commands] = updateRequest(initialRequest, looked(question()));
     assert.deepEqual(model, showing());
-    assert.deepEqual(commands, startedOver(question()));
+    assert.deepEqual(commands, startedOver);
   });
 
   it("keeps the place and the note when only its options changed", () => {
@@ -109,7 +106,7 @@ describe("a request read for the shown terminal", () => {
         choice: { same: other.request.same, highlighted: 0, ticked: [] },
       });
       assert.equal(model.note, undefined);
-      assert.deepEqual(commands, startedOver(other.request));
+      assert.deepEqual(commands, startedOver);
     });
 });
 
@@ -117,7 +114,7 @@ describe("nothing to show", () => {
   it("hides the card when the screen read shows no request", () => {
     const [model, commands] = updateRequest(showing(question(), { note: "a note" }), looked(undefined));
     assert.deepEqual(model, initialRequest);
-    assert.deepEqual(commands, startedOver(undefined));
+    assert.deepEqual(commands, startedOver);
   });
 
   it("does nothing for a read that shows no request while no card shows", () => {
@@ -129,7 +126,7 @@ describe("nothing to show", () => {
   it("hides the card once no agent waits", () => {
     const [model, commands] = updateRequest(showing(), noneWaits);
     assert.deepEqual(model, initialRequest);
-    assert.deepEqual(commands, startedOver(undefined));
+    assert.deepEqual(commands, startedOver);
   });
 
   it("does nothing while no agent waits and no card shows", () => {

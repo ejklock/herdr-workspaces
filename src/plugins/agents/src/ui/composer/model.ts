@@ -89,16 +89,14 @@ export type MenuSeen = {
 };
 
 /**
- * What the chat reads of the field and of what decides its terminal, its placeholder and its keyboard, at each draw. The
- * text the field holds is not asked for here: it takes the store's draft when the store reports a change.
+ * What the chat reads of the field and of what decides its terminal and its placeholder, at each draw. The text the field
+ * holds is not asked for here: it takes the store's draft when the store reports a change.
  */
 export type FieldSeen = {
   /** The terminal the chat shows; undefined while it is not laid out or the app lists none. */
   readonly shown: string | undefined;
-  /** Whether the session draws a conversation, which the keyboard and the placeholder wait for. */
+  /** Whether the session draws a conversation, which the placeholder waits for. */
   readonly conversation: boolean;
-  /** Whether the chat asks for the field to take the keyboard. */
-  readonly keyboard: boolean;
   /** What the empty field should say now; undefined while the card has no state to say it for. */
   readonly placeholder: string | undefined;
   /** What the field is now. */
@@ -216,8 +214,8 @@ export type ComposerMsg =
   | { readonly type: "historyPlaced"; readonly seen: MenuSeen }
   /** The field gained or lost the keyboard. */
   | { readonly type: "fieldFocused"; readonly focused: boolean }
-  /** What the chat read of the field changed. */
-  | { readonly type: "fieldSeen"; readonly seen: FieldSeen }
+  /** What the chat read of the field changed, or whether an ask for the keyboard keeps it from being made again. */
+  | { readonly type: "fieldSeen"; readonly seen: FieldSeen; readonly keyboardDue: boolean }
   /** The card's Send or Stop button. */
   | ({ readonly type: "press" } & Press)
   /** The notice's action: send although the terminal's prompt holds text. */
@@ -288,8 +286,6 @@ export type FieldCommand =
   | { readonly type: "composer.fillField"; readonly terminal: string }
   /** Makes the empty field again, for the placeholder it was not made with. */
   | { readonly type: "composer.remakeField"; readonly placeholder: string; readonly focus: boolean }
-  /** Gives the keyboard to what holds it now: the field, or the view while it shows no field. */
-  | { readonly type: "composer.takeKeyboard" }
   /** Enter that the completion menu left to the card: it sends the text the field held. */
   | { readonly type: "composer.enterKey"; readonly text: string };
 

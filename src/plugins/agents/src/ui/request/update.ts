@@ -46,7 +46,7 @@ const showsAlready = (shown: ShownRequest | undefined, terminal: string, request
 
 /**
  * The card with the request read, or with none. Another request, or one of another terminal, starts the card over: no
- * note, an empty own field, and the keyboard asked for. Nothing read while nothing shows is nothing new.
+ * note, an empty own field, and the keyboard needed. Nothing read while nothing shows is nothing new.
  */
 function taken(model: RequestModel, terminal: string, request: AgentRequest | undefined): RequestStep {
   const before = model.shown;
@@ -57,10 +57,7 @@ function taken(model: RequestModel, terminal: string, request: AgentRequest | un
       ? undefined
       : { terminal, request, choice: choiceFor(request, other ? undefined : before?.choice) };
   if (!other) return [{ ...model, shown }, []];
-  return [
-    { ...model, shown, note: undefined },
-    [{ type: "request.clearOwn" }, { type: "request.takeKeyboard", request }],
-  ];
+  return [{ ...model, shown, note: undefined }, [{ type: "request.clearOwn" }, { type: "request.needsKeyboard" }]];
 }
 
 /** A tick of the program's watch: the card goes once no agent waits; else a read is asked for unless an answer is sent. */

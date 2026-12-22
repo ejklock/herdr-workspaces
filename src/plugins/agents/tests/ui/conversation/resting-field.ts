@@ -27,7 +27,7 @@ import type {
   MenuCommand,
   MenuSeen,
 } from "#ui/composer/model.ts";
-import { initialModel, type AppCommand, type AppSeen, type Msg } from "#ui/conversation/model.ts";
+import { initialModel, type AppCommand, type AppSeen, type KeyboardCommand, type Msg } from "#ui/conversation/model.ts";
 import type { ImagesCommand } from "#ui/images/model.ts";
 import type { OwnPaneCommand, PaneLook } from "#ui/own-pane/model.ts";
 import type { RequestHostCommand } from "#ui/request/model.ts";
@@ -45,7 +45,6 @@ export const idleField: SourceSub<Msg> = { key: FIELD_SOURCE, kind: "source", st
 export const restingField = (): FieldSeen => ({
   shown: undefined,
   conversation: false,
-  keyboard: false,
   placeholder: undefined,
   field: { terminal: undefined, text: "", placeholder: "" },
 });
@@ -99,7 +98,7 @@ export const restingAgent = {
 /** An app's answer that never comes, so the commands the program asks as it starts change nothing of the model. */
 const unanswered = <T>(): Promise<T> => new Promise<T>(() => undefined);
 
-/** The adapters of the field's commands, of the menu's, of the sent messages', of the request card's, of the sub-agent's, of the pictures', of the scroll's, of the pane's and of the app's, over a field, a store, a screen, a desk, a session and a computer that nothing calls, and an app that never answers. */
+/** The adapters of the field's commands, of the menu's, of the sent messages', of the request card's, of the sub-agent's, of the pictures', of the scroll's, of the pane's, of the keyboard's giving and of the app's, over a field, a store, a screen, a desk, a session and a computer that nothing calls, and an app that never answers. */
 export const restingFieldAdapters = (): Adapters<
   | FieldCommand
   | MenuCommand
@@ -110,6 +109,7 @@ export const restingFieldAdapters = (): Adapters<
   | ImagesCommand
   | ScrollCommand
   | OwnPaneCommand
+  | KeyboardCommand
   | AppCommand,
   Msg
 > => ({
@@ -128,10 +128,10 @@ export const restingFieldAdapters = (): Adapters<
     sleep: unanswered,
     report: () => undefined,
   }),
+  "keyboard.give": () => undefined,
   ...paneAdapters({
     shared: () => undefined,
     setShared: () => undefined,
-    askKeyboard: () => undefined,
     report: () => undefined,
   }),
   ...requestAdapters({

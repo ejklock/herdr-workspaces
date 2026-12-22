@@ -18,7 +18,6 @@ function recordingScreen(): { screen: FieldScreen; asked: string[] } {
   return {
     screen: {
       enter: (text) => void asked.push(`enter ${JSON.stringify(text)}`),
-      takeKeyboard: () => void asked.push("takeKeyboard"),
     },
     asked,
   };
@@ -34,7 +33,6 @@ function run(adapters: ReturnType<typeof fieldAdapters>, command: FieldCommand):
 const COMMANDS: readonly FieldCommand[] = [
   { type: "composer.fillField", terminal: "t1" },
   { type: "composer.remakeField", placeholder: "Message", focus: true },
-  { type: "composer.takeKeyboard" },
   { type: "composer.enterKey", text: "hello" },
 ];
 
@@ -93,13 +91,6 @@ describe("the adapters of the field's commands", () => {
     const adapters = fieldAdapters(field, { draft: () => "" }, recordingScreen().screen);
     assert.equal(run(adapters, { type: "composer.remakeField", placeholder: "Message", focus: true }), undefined);
     assert.deepEqual(told, []);
-  });
-
-  it("asks the screen to give the keyboard, and has the card drawn again", () => {
-    const { screen, asked } = recordingScreen();
-    const adapters = fieldAdapters(recordingField().field, { draft: () => "" }, screen);
-    assert.deepEqual(run(adapters, { type: "composer.takeKeyboard" }), changed);
-    assert.deepEqual(asked, ["takeKeyboard"]);
   });
 
   it("asks the screen to send the text the field held for Enter the menu left, and answers nothing", () => {

@@ -7,11 +7,13 @@
 // the pictures of a frame are about to show, and what the drawing shows of the app, which is also read as the pane opens.
 // The agent programs Herdr knows and the local machines are asked for as the pane opens. The screen lent to the program
 // draws the state the session last reported.
+import { subAgentsOf } from "@herdr-ade/agent-port";
 import { reading, type Program, type SourceSub, type Sub, type TickSub } from "@herdr-ade/view-program";
 import type { ImageSource } from "#chat-view/images.ts";
 import type { PendingMessage } from "#chat-view/pending.ts";
 import type { SessionState } from "#chat-view/session.ts";
 import type { FieldSeen, MenuSeen } from "#ui/composer/model.ts";
+import { keyboardHolder } from "#ui/conversation/keyboard.ts";
 import { initialModel, type AppSeen, type Command, type Model, type Msg, type Seen } from "#ui/conversation/model.ts";
 import { update } from "#ui/conversation/update.ts";
 import { conversationView, type ScreenHandles } from "#ui/conversation/view.ts";
@@ -50,6 +52,18 @@ export const PILL_WATCH_MS = 100;
 export const PINNED_WATCH_MS = 100;
 
 /**
+ * Whether an ask for the keyboard waits that keeps the field from being made again. An ask for the sub-agent's view in
+ * place of the pane keeps it only while the conversation names that sub-agent, whose view then draws no field: one it does
+ * not name draws the field, which must not keep an old placeholder for a view that will not come.
+ */
+function holdsRemake(model: Model): boolean {
+  if (model.keyboard.due === undefined) return false;
+  if (keyboardHolder(model) !== "pane") return true;
+  const { session, subAgent } = model;
+  return session.kind === "conversation" && subAgentsOf(session.turns).some((agent) => agent.callId === subAgent.shown);
+}
+
+/**
  * What the host lends the program: a way to look at what the chat sees, at what its field holds, at what the drawing shows
  * of the app, at the main scroll area, at the focus and the panes, at the machines last listed, at the agent that waits for
  * the person, at the status the running pill follows, at the sub-agent shown and at the pictures a frame shows, the sources
@@ -65,7 +79,7 @@ export type ConversationHost = {
   readonly local: () => readonly string[] | undefined;
   /** Whether the window runs on macOS, read once when the view is mounted. */
   readonly macOS: boolean;
-  /** Reads what decides the field's text, placeholder and keyboard, and what the field is now. */
+  /** Reads what decides the field's text and placeholder, and what the field is now. */
   readonly fieldSeen: () => FieldSeen;
   /** The main scroll area, looked at on each tick of the scroll's watch, which first does what the host does as often. */
   readonly scroll: { readonly look: () => ScrollLook };
@@ -123,7 +137,7 @@ export function pinnedBy(props: unknown): string | undefined {
  * Makes the root program.
  *
  * @param {ConversationHost} host - What the program reads and listens to.
- * @param {ScreenHandles} handles - The screen the program draws through.
+ * @param {ScreenHandles} handles - The screen the program draws through, and the keyboard's handles it lends the screen.
  * @returns {Program<Model, Msg, Command, ScreenHandles>} The program, ready to be mounted.
  */
 export function conversationProgram(
@@ -217,7 +231,12 @@ export function conversationProgram(
         () => host.pending(model.session),
         (pending): Msg => ({ type: "scroll", msg: { type: "pending", pending } }),
       ),
-      reading("fieldSeen", host.fieldSeen, (seen): Msg => ({ type: "composer", msg: { type: "fieldSeen", seen } })),
+      // Read with whether an ask holds the field's remake, so that the field is looked at again once it was applied.
+      reading(
+        "fieldSeen",
+        () => ({ seen: host.fieldSeen(), keyboardDue: holdsRemake(model) }),
+        (read): Msg => ({ type: "composer", msg: { type: "fieldSeen", ...read } }),
+      ),
       ...subAgentSubs(model),
       ...imagesSubs(model),
     ],

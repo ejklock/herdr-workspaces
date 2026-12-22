@@ -22,7 +22,8 @@ const idle = (key: string): SourceSub<Msg> => ({ key, kind: "source", start: () 
 function mounted() {
   const claims = new Map<string, unknown>();
   const writes: unknown[] = [];
-  const asked: string[] = [];
+  /** The root model after the last message. */
+  let last: Model | undefined;
   const watch = new FocusWatch();
   const shared = (key: string): unknown => claims.get(key);
   const pane = paneReading(
@@ -57,6 +58,7 @@ function mounted() {
     update: (model, msg) => {
       const step = program.update(model, msg);
       if (msg.type === "look") kept.push(step[0] === model);
+      last = step[0];
       return step;
     },
   };
@@ -69,7 +71,6 @@ function mounted() {
           writes.push(value);
           claims.set(key, value);
         },
-        askKeyboard: () => void asked.push("keyboard"),
         report: (line) => assert.fail(line),
       }),
     } as Adapters<Command, Msg>,
@@ -79,25 +80,26 @@ function mounted() {
     host.advance(ms);
     await host.idle();
   };
-  return { host, watch, kept, writes, asked, passed };
+  return { host, watch, kept, writes, asks: () => last?.keyboard, passed };
 }
 
 describe("a look at the focus and the panes", () => {
   it("that learns the pane writes the claim once, and every idle one after it keeps the model and asks no draw", async () => {
-    const { host, watch, kept, writes, asked, passed } = mounted();
+    const { host, watch, kept, writes, asks, passed } = mounted();
     await passed(0);
     watch.noteLikely(NOW);
     await passed(SCROLL_POLL_MS);
     assert.deepEqual(kept, [false], "no look reached the program, or the one that learned the pane changed nothing");
     assert.deepEqual(writes, [{ p1: "me" }]);
-    // The claim's answer, not a look, spends the proof and asks the keyboard: one more model and draw, over already.
-    assert.deepEqual(asked, ["keyboard"]);
+    // The claim's answer, not a look, spends the proof and asks for the keyboard: one more model and draw, over already.
+    // The ask that waited from the start is replaced by one with a new number.
+    assert.deepEqual(asks(), { asks: 2, due: 2, picked: false });
 
     const drawn = host.renders;
     await passed(5 * SCROLL_POLL_MS);
     assert.deepEqual(kept.slice(1), [true, true, true, true, true]);
     assert.equal(host.renders, drawn);
     assert.deepEqual(writes, [{ p1: "me" }]);
-    assert.deepEqual(asked, ["keyboard"]);
+    assert.deepEqual(asks(), { asks: 2, due: 2, picked: false });
   });
 });
