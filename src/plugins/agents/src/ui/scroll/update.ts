@@ -108,8 +108,14 @@ function observeArrivals(
   };
 }
 
-/** The scroll that follows the last one asked, to this target. */
-const scrollAfter = (last: ScrollIntent | undefined, target: ScrollIntent["target"]): ScrollIntent => ({
+/**
+ * The scroll that follows the last one asked, to this target.
+ *
+ * @param {ScrollIntent | undefined} last - The last scroll asked of an area; undefined before the first.
+ * @param {ScrollIntent["target"]} target - Where the next draw is to take the area.
+ * @returns {ScrollIntent} The scroll to ask, with the next number.
+ */
+export const scrollAfter = (last: ScrollIntent | undefined, target: ScrollIntent["target"]): ScrollIntent => ({
   target,
   seq: (last?.seq ?? 0) + 1,
 });

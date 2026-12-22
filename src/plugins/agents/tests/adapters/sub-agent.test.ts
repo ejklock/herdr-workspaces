@@ -1,43 +1,22 @@
-// The adapters of the sub-agent's commands, over a session, an app, a screen and a clock that are fakes: each command acting
-// once and ending in a message whether it worked or threw, the view following its newest row only after its delay, and a
-// failure written once for each reason.
+// The adapters of the sub-agent's commands, over a session, an app and a screen that are fakes: each command acting
+// once and ending in a message whether it worked or threw, none of them scrolling the view, and a failure written once for
+// each reason.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { ENTER_DELAY_MS } from "@herdr-ade/look";
 import { subAgentAdapters, type SubAgentDeps } from "#adapters/sub-agent.ts";
-
-/** A clock the test moves: a sleep ends once the time asked for has passed, and not before. */
-function fakeClock() {
-  let now = 0;
-  const sleeping: { at: number; wake: () => void }[] = [];
-  return {
-    sleep: (ms: number) => new Promise<void>((wake) => void sleeping.push({ at: now + ms, wake })),
-    advance: async (ms: number) => {
-      now += ms;
-      for (const sleeper of sleeping) if (sleeper.at <= now) sleeper.wake();
-      await new Promise((resolve) => setImmediate(resolve));
-    },
-  };
-}
 
 /** What a fake of the host throws; undefined while it works. */
 type Broken = { reason: string | undefined };
 
-/**
- * The adapters over fakes that record what they were told, with the lines written to the log, the clock the test moves and
- * the terminal the pane's props name.
- */
+/** The adapters over fakes that record what they were told, with the lines written to the log and what the fakes throw. */
 function mounted(over: { terminal?: string | undefined } = {}) {
   const told: unknown[] = [];
   const lines: string[] = [];
-  const clock = fakeClock();
   const broken: Broken = { reason: undefined };
   const does = (what: unknown): void => {
     if (broken.reason !== undefined) throw new Error(broken.reason);
     told.push(what);
   };
-  const scrolledBy = (name: string) => ({ scroll_to_item: (index: number) => does([name, index]) });
-  const scroll = { handle: scrolledBy("scroll") };
   const deps: SubAgentDeps = {
     session: {
       openSubAgent: (callId) => does(["open", callId]),
@@ -46,12 +25,10 @@ function mounted(over: { terminal?: string | undefined } = {}) {
     run: (name, args) => does([name, args]),
     screen: {
       terminal: () => ("terminal" in over ? over.terminal : "t1"),
-      scroll: () => scroll.handle,
     },
-    sleep: clock.sleep,
     report: (line) => void lines.push(line),
   };
-  return { adapters: subAgentAdapters(deps), told, lines, clock, broken, scroll, scrolledBy };
+  return { adapters: subAgentAdapters(deps), told, lines, broken };
 }
 
 const answered = (command: string, outcome: string) => ({
@@ -114,34 +91,12 @@ describe("a split for a pane whose props name no terminal", () => {
   });
 });
 
-const follow = { type: "subAgent.follow", bottom: 7 } as const;
-
-describe("following the newest row", () => {
-  it("scrolls once the delay has passed, and not one millisecond before", async () => {
-    const { adapters, told, clock } = mounted();
-    const followed = adapters["subAgent.follow"](follow);
-    await clock.advance(ENTER_DELAY_MS - 1);
-    assert.deepEqual(told, []);
-    await clock.advance(1);
-    assert.deepEqual(told, [["scroll", 7]]);
-    assert.deepEqual(await followed, answered("subAgent.follow", "done"));
-  });
-
-  it("scrolls the area that was drawn when it was asked, not one made during the delay", async () => {
-    const { adapters, told, clock, scroll, scrolledBy } = mounted();
-    const followed = adapters["subAgent.follow"](follow);
-    scroll.handle = scrolledBy("another");
-    await clock.advance(ENTER_DELAY_MS);
-    await followed;
-    assert.deepEqual(told, [["scroll", 7]]);
-  });
-
-  it("answers that it failed when the scroll throws, and writes why", async () => {
-    const { adapters, lines, clock, broken } = mounted();
-    broken.reason = "released";
-    const followed = adapters["subAgent.follow"](follow);
-    await clock.advance(ENTER_DELAY_MS);
-    assert.deepEqual(await followed, answered("subAgent.follow", "failed"));
-    assert.deepEqual(lines, ['The command "subAgent.follow" failed: Error: released']);
+describe("the adapters of the sub-agent's commands", () => {
+  it("are those that open, load earlier turns and split a pane, none that scrolls the view", () => {
+    assert.deepEqual(Object.keys(mounted().adapters).sort(), [
+      "subAgent.loadEarlier",
+      "subAgent.open",
+      "subAgent.openInPane",
+    ]);
   });
 });

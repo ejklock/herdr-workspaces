@@ -1,7 +1,8 @@
 // The sub-agent state of a chat pane, what moves it and what it asks of the host: the sub-agent whose conversation the
-// chat shows, the one the pane was opened for alone, and how many turns of the one shown were drawn. Pure: it imports no
-// Herdr and no kit.
+// chat shows, the one the pane was opened for alone, how many turns of the one shown were drawn and the scroll the next
+// draw of its view makes. Pure: it imports no Herdr and no kit.
 import type { EarlierState } from "#chat-view/session.ts";
+import type { ScrollIntent } from "#ui/scroll/model.ts";
 
 /** The sub-agent state. Never changed in place: the update answers the model that follows. */
 export type SubAgentModel = {
@@ -11,20 +12,21 @@ export type SubAgentModel = {
   readonly pinned: string | undefined;
   /** How many turns of the sub-agent shown were drawn, so the view follows its newest row as it grows; undefined before the first. */
   readonly turnsDrawn: number | undefined;
+  /** The last scroll asked of a draw of the view, numbered across the sub-agents shown; undefined before the first. */
+  readonly scrollTo: ScrollIntent | undefined;
 };
 
 export const initialSubAgent: SubAgentModel = {
   shown: undefined,
   pinned: undefined,
   turnsDrawn: undefined,
+  scrollTo: undefined,
 };
 
 /** What a draw of the sub-agent's view holds, which the view follows. */
 export type SubAgentDrawn = {
   /** How many turns of the sub-agent are drawn. */
   readonly turns: number;
-  /** The index of the area's last child, the empty row under the conversation. */
-  readonly bottom: number;
 };
 
 /** What a tick of the watch over a pane opened for a sub-agent reads. */
@@ -58,8 +60,6 @@ export type SubAgentMsg =
 export type SubAgentCommand =
   /** Has the session follow this sub-agent in full, or none for undefined. */
   | { readonly type: "subAgent.open"; readonly callId: string | undefined }
-  /** Takes the sub-agent's view to the child at this index. */
-  | { readonly type: "subAgent.follow"; readonly bottom: number }
   | { readonly type: "subAgent.loadEarlier" }
   /** Opens this sub-agent in a pane beside this one, which shows it alone. */
   | { readonly type: "subAgent.openInPane"; readonly callId: string };

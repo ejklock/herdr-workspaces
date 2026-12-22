@@ -57,7 +57,7 @@ const sameOpen = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((address, index) => address === b[index]);
 
 /**
- * Whether two readings are the same: the same terminal shown, the same terminals open and the same due state.
+ * Whether two readings are the same: the same terminal shown, the same terminals open and the same due period.
  *
  * @param {Seen} a - One reading.
  * @param {Seen} b - Another reading.
@@ -69,11 +69,13 @@ export function sameSeen(a: Seen, b: Seen): boolean {
 
 /**
  * Whether the session must be told about a reading that follows another: the terminal shown or the terminals open
- * changed, or the session turned due to be looked at. A reading that stops being due asks for nothing.
+ * changed, or the reading names a due period the one before did not. A reading that stops being due asks for nothing.
  */
 function asksTheSession(before: Seen, after: Seen): boolean {
   return (
-    !sameShown(before.shown, after.shown) || !sameOpen(before.open, after.open) || (after.recheck && !before.recheck)
+    !sameShown(before.shown, after.shown) ||
+    !sameOpen(before.open, after.open) ||
+    (after.recheck !== undefined && after.recheck !== before.recheck)
   );
 }
 

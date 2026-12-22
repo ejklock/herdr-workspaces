@@ -22,7 +22,8 @@ export type AreaLook = AreaSample & {
 
 /**
  * What a tick of the scroll's watch reads of the host: the area, the messages not yet shown as the clock judges them now,
- * whether the session is due to be asked about its terminal again, and whether the look before already found it due.
+ * whether the session is due to be asked about its terminal again, and whether the look before already found that same
+ * due period.
  */
 export type ScrollLook = {
   readonly area: AreaLook;

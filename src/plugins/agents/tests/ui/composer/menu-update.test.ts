@@ -373,7 +373,7 @@ describe("the terminals the app still has", () => {
 
   it("reach the composer from the root's reading of the app", () => {
     const model = { ...initialModel, composer: listed("compact") };
-    const [next] = update(model, { type: "seen", seen: { shown: undefined, open: [T2], recheck: false } });
+    const [next] = update(model, { type: "seen", seen: { shown: undefined, open: [T2], recheck: undefined } });
     assert.equal(next.composer.menu.lists.has(T1), false);
   });
 });

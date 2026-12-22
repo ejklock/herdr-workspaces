@@ -380,6 +380,8 @@ class ChatScreen {
   private readonly heights = new Map<string, number>();
   /** Where the look before found the main scroll area, and which scroll a draw made last. */
   private readonly areaWatch = new AreaWatch();
+  /** Which of the scrolls asked of a sub-agent's view a draw of it has made. */
+  private readonly subAreaWatch = new AreaWatch();
   /** Whether the last draw drew the main scroll area, rather than a sub-agent's view or a message. */
   private mainDrawn = false;
   /** The scroll's part of the program's model as the last draw was lent it. */
@@ -513,12 +515,12 @@ class ChatScreen {
     const state = this.session?.state();
     const kindAndEpoch = state?.kind === "conversation" ? `${state.kind} ${state.epoch}` : String(state?.kind);
     const drawn = !this.hidden && this.mainDrawn;
-    const recheckDue = !this.hidden && this.session?.recheckDue() === true;
+    const dueKey = this.hidden ? undefined : this.session?.recheckDue();
     return {
       area: this.areaWatch.look(kindAndEpoch, drawn ? this.scroll : undefined),
       pending: this.pendingOf(state),
-      recheckDue,
-      dueBefore: this.areaWatch.dueBefore(recheckDue),
+      recheckDue: dueKey !== undefined,
+      dueBefore: this.areaWatch.dueBefore(dueKey),
     };
   }
 
@@ -949,6 +951,16 @@ class ChatScreen {
   }
 
   /**
+   * Takes a sub-agent's view to its newest row where its part of the program last asked, once. It is the only scroll of
+   * that view, and it runs as the view is built, so the index is one of the rows that draw built.
+   *
+   * @param {number} end - The index of the marker under the rows this draw built, which is how many they are.
+   */
+  private placeSubAgentArea(end: number): void {
+    if (this.subAreaWatch.due(this.drawnSubAgent.scrollTo) !== undefined) this.subScroll?.scroll_to_item(end);
+  }
+
+  /**
    * The pictures a draw of a state of the session shows: those of the sub-agent shown while its view is drawn, else those
    * of the main conversation. It is read before the draw, so it sees the folded rows as the draw before left them.
    *
@@ -974,7 +986,7 @@ class ChatScreen {
 
   /**
    * What the chat sees of the app now, which the root program passes to the session after a draw: the terminal shown, the
-   * addresses of every terminal that exists, and whether the session's recheck is due.
+   * addresses of every terminal that exists, and the key of the session's due period.
    *
    * @returns {Seen} The reading.
    */
@@ -984,7 +996,7 @@ class ChatScreen {
     return {
       shown: this.hidden ? undefined : shown,
       open: live.map((row) => row.address),
-      recheck: this.session?.recheckDue() === true,
+      recheck: this.session?.recheckDue(),
     };
   }
 
@@ -1260,11 +1272,6 @@ class ChatScreen {
     return this.terminal;
   }
 
-  /** The scroll of the sub-agent's view; undefined for the hidden copy, which draws none. */
-  subAgentScroll(): ScrollHandle | undefined {
-    return this.subScroll;
-  }
-
   /** What takes the keyboard now: the view itself while it shows a sub-agent in place of the pane, else the card's field. */
   private keyboardHolder(): { focus(): void } {
     if (this.drawnRequest.shown !== undefined && this.requestFocus !== undefined) return this.requestFocus;
@@ -1488,6 +1495,7 @@ class ChatScreen {
       .gap(SPACE.section)
       .overflow_y_scrollbar();
     const tracked = this.subScroll === undefined ? area : area.track_scroll(this.subScroll);
+    this.placeSubAgentArea(content.length);
     const pinned = this.drawnSubAgent.pinned !== undefined;
     const parts = subAgentViewParts({
       place: subAgentPlace(this.options),
@@ -1568,16 +1576,14 @@ class ChatScreen {
   }
 
   /**
-   * What the view of a sub-agent holds: its transcript as followed now, the prompt and the turns to draw, whether the
-   * line of a transcript not read yet is among them, and the index of the empty row under all of it.
+   * What the view of a sub-agent holds: its transcript as followed now, the prompt and the turns to draw, and whether the
+   * line of a transcript not read yet is among them.
    */
   private subAgentContent(agent: SubAgent) {
     const live = this.session?.subAgentLive(agent.callId);
     const split = promptOf(this.subRows.of(live?.turns ?? []));
     const unread = live?.loaded !== true;
-    // The footer is drawn for a running sub-agent only, as `drawWorkingFooter` says.
-    const rows = [split.prompt !== undefined, unread, agent.state === "running"].filter(Boolean).length;
-    return { live, split, unread, bottom: split.turns.length + rows };
+    return { live, split, unread };
   }
 
   /**
@@ -1585,13 +1591,12 @@ class ChatScreen {
    *
    * @param {SessionState} state - The state about to be drawn.
    * @param {string} callId - The call id of the sub-agent shown.
-   * @returns {SubAgentDrawn | undefined} Its turns and the row under them; undefined while its view is not drawn.
+   * @returns {SubAgentDrawn | undefined} How many turns it holds; undefined while its view is not drawn.
    */
   subAgentDrawn(state: SessionState, callId: string): SubAgentDrawn | undefined {
     const agent = state.kind === "conversation" ? this.agentOf(callId) : undefined;
     if (agent === undefined) return undefined;
-    const { split, bottom } = this.subAgentContent(agent);
-    return { turns: split.turns.length, bottom };
+    return { turns: this.subAgentContent(agent).split.turns.length };
   }
 
   /** The rows of a sub-agent's conversation: the prompt's card, its turns, a line while it is not read, and its footer. */
@@ -1918,11 +1923,7 @@ export default class ChatView extends View {
           ...subAgentAdapters({
             session: link.session,
             run,
-            screen: {
-              terminal: () => screen.namedTerminal(),
-              scroll: () => screen.subAgentScroll(),
-            },
-            sleep: clock.sleep,
+            screen: { terminal: () => screen.namedTerminal() },
             report: (message) => log.write("chat-view", message),
           }),
           ...scrollAdapters({

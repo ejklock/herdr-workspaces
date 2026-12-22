@@ -68,8 +68,6 @@ describe("what a command of the sub-agent answers", () => {
   const rows = [
     ["subAgent.open", "done"],
     ["subAgent.open", "failed"],
-    ["subAgent.follow", "done"],
-    ["subAgent.follow", "failed"],
     ["subAgent.loadEarlier", "done"],
     ["subAgent.loadEarlier", "failed"],
     ["subAgent.openInPane", "done"],
@@ -84,7 +82,7 @@ describe("what a command of the sub-agent answers", () => {
 
 describe("the turns of the sub-agent drawn", () => {
   it("change nothing while they are as many as drawn before", () => {
-    unmoved(model({ shown: "a", turnsDrawn: 2 }), { type: "drawn", turns: 2, bottom: 5 });
+    unmoved(model({ shown: "a", turnsDrawn: 2 }), { type: "drawn", turns: 2 });
   });
 
   const followed: [string, number | undefined, number][] = [
@@ -93,15 +91,26 @@ describe("the turns of the sub-agent drawn", () => {
     ["are fewer, as after the transcript is read anew", 2, 1],
   ];
   for (const [name, before, turns] of followed)
-    it(`ask to follow the newest row when they ${name}`, () => {
-      const [after, commands] = updateSubAgent(model({ shown: "a", turnsDrawn: before }), {
-        type: "drawn",
-        turns,
-        bottom: 5,
-      });
-      assert.deepEqual(after, model({ shown: "a", turnsDrawn: turns }));
-      assert.deepEqual(commands, [{ type: "subAgent.follow", bottom: 5 }]);
+    it(`ask the next draw for the newest row, and no command, when they ${name}`, () => {
+      const [after, commands] = updateSubAgent(model({ shown: "a", turnsDrawn: before }), { type: "drawn", turns });
+      assert.deepEqual(after, model({ shown: "a", turnsDrawn: turns, scrollTo: { target: "newest", seq: 1 } }));
+      assert.deepEqual(commands, []);
     });
+
+  it("number each scroll after the last, also once another sub-agent is chosen", () => {
+    const [first] = updateSubAgent(model({ shown: "a" }), { type: "drawn", turns: 2 });
+    const [chosen] = updateSubAgent(first, { type: "choose", callId: "b" });
+    const [second] = updateSubAgent(chosen, { type: "drawn", turns: 2 });
+    assert.deepEqual([first.scrollTo?.seq, chosen.scrollTo?.seq, second.scrollTo?.seq], [1, 1, 2]);
+  });
+
+  it("ask a pane opened for a sub-agent to open none, at its first draw and as they grow", () => {
+    const [pinned, atPin] = updateSubAgent(initialSubAgent, { type: "pin", callId: "a" });
+    const [first, atFirst] = updateSubAgent(pinned, { type: "drawn", turns: 0 });
+    const [grown, atGrowth] = updateSubAgent(first, { type: "drawn", turns: 3 });
+    assert.deepEqual([atPin, atFirst, atGrowth], [[], [], []]);
+    assert.deepEqual([first.scrollTo?.seq, grown.scrollTo?.seq], [1, 2]);
+  });
 });
 
 describe("a tick of the watch over a pane opened for a sub-agent", () => {

@@ -45,7 +45,7 @@ const failingLink = (): SessionLink =>
   });
 
 const T1: ShownTerminal = { terminal: "t1", machine: null, local: true, programKey: "claude", turn: 1 };
-const nothingShown: Seen = { shown: undefined, open: [], recheck: false };
+const nothingShown: Seen = { shown: undefined, open: [], recheck: undefined };
 
 /** What a screen was asked to draw. */
 function fakeScreen() {
@@ -127,7 +127,7 @@ describe("the session as the root program's source", () => {
     const host = mountOnScriptedHost(program, { adapters: withComposer(conversationAdapters(link)), commandFailed });
     await settled(host);
     for (const turn of [2, 3, 4]) {
-      seen = { shown: { ...T1, turn }, open: ["t1"], recheck: false };
+      seen = { shown: { ...T1, turn }, open: ["t1"], recheck: undefined };
       host.invalidate();
       await settled(host);
     }
@@ -175,7 +175,7 @@ describe("telling the session what the chat sees", () => {
   /** A host that lets a test change what the chat sees, and keeps every observe the program asked for. */
   function start() {
     const state: { seen: Seen; observed: Command[]; rendersAtObserve: number[] } = {
-      seen: { shown: T1, open: ["t1"], recheck: false },
+      seen: { shown: T1, open: ["t1"], recheck: undefined },
       observed: [],
       rendersAtObserve: [],
     };
@@ -220,7 +220,7 @@ describe("telling the session what the chat sees", () => {
     host.invalidate();
     await settled(host);
     assert.equal(state.observed.length, 1);
-    state.seen = { shown: { ...T1, turn: 2 }, open: ["t1"], recheck: false };
+    state.seen = { shown: { ...T1, turn: 2 }, open: ["t1"], recheck: undefined };
     host.invalidate();
     await settled(host);
     assert.equal(state.observed.length, 2);

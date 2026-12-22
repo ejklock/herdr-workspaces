@@ -248,13 +248,19 @@ export class ChatSession {
   }
 
   /**
-   * Whether the shown terminal is due to be asked about again: 30 s have passed on one turn since it last was, or 3 s since a send the conversation does not show yet. The chat
-   * draws once when this turns true and tells the session again after that draw, so its `observe` asks even while nothing else redraws it.
+   * The key of the period in which the shown terminal is due to be asked about again: 30 s have passed on one turn since it
+   * last was, or 3 s since a send the conversation does not show yet. The key is the time of that last ask, so it stays the
+   * same while one period lasts and each ask gives the next period a greater one. A due period withdrawn without an ask, by
+   * `awaitSent` with no send or with a newer one, keeps its key when it comes due again, since the time of the last ask did
+   * not move. The chat tells the session again after a draw that reads a new key, so its `observe` asks even while nothing
+   * else redraws it.
    *
-   * @returns {boolean} True when the next `observe` would ask Herdr about the terminal again.
+   * @returns {number | undefined} The key, which may be 0; undefined while the next `observe` would not ask Herdr about the
+   *   terminal again.
    */
-  recheckDue(): boolean {
-    return this.adapter !== undefined && this.shown !== undefined && this.due(this.deps.clock.now());
+  recheckDue(): number | undefined {
+    const due = this.adapter !== undefined && this.shown !== undefined && this.due(this.deps.clock.now());
+    return due ? this.refreshedAt : undefined;
   }
 
   /**

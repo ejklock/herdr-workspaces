@@ -191,7 +191,7 @@ const SHOWN = { terminal: "t1", machine: null, local: true, programKey: "claude"
 /** A chat that is laid out and was told what it sees. */
 const watching = (): Model => {
   const [laidOut] = sent(initialModel, { type: "laidOut" });
-  return update(laidOut, { type: "seen", seen: { shown: SHOWN, open: ["t1"], recheck: false } })[0];
+  return update(laidOut, { type: "seen", seen: { shown: SHOWN, open: ["t1"], recheck: undefined } })[0];
 };
 
 /** A tick's look, with the recheck newly due, at a chat whose area is not the one drawn. */
@@ -217,7 +217,7 @@ describe("a recheck that comes due", () => {
     const [looked, asked] = newlyDue(model);
     assert.strictEqual(looked, model);
     assert.deepEqual(asked, [{ type: "scroll.drawRecheck" }]);
-    const [, told] = update(looked, { type: "seen", seen: { shown: SHOWN, open: ["t1"], recheck: true } });
+    const [, told] = update(looked, { type: "seen", seen: { shown: SHOWN, open: ["t1"], recheck: 0 } });
     assert.deepEqual(told, [observe]);
   });
 });

@@ -559,11 +559,11 @@ describe("the draw a look asks to follow the newest row", () => {
   });
 });
 
-describe("whether the look before found the session's recheck due", () => {
-  it("is false at the first look, then what the look before was told", () => {
+describe("whether the look before found the same due period", () => {
+  it("is false at the first look of each period, also one that follows another at once, and true while it lasts", () => {
     const watch = new AreaWatch();
-    const before = [false, true, true, false, true].map((due) => watch.dueBefore(due));
-    assert.deepEqual(before, [false, false, true, true, false]);
+    const before = [undefined, 0, 0, 31_000, 31_000, undefined, 31_000].map((key) => watch.dueBefore(key));
+    assert.deepEqual(before, [false, false, true, false, true, false, false]);
   });
 });
 

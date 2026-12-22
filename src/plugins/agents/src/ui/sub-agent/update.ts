@@ -1,8 +1,9 @@
 // The sub-agent state's `update`: what each message makes of the model and which commands it asks for. A pane opened for
 // a sub-agent keeps it whatever is chosen, and asks for earlier turns while the loaded ones do not name it, as
 // `#ui/sub-agent/pinned.ts` says. A message that changes nothing gives back the same model, so nothing is drawn for it;
-// so does a press of the pane button and what a command answers, which change nothing shown.
-// Pure: it imports no Herdr and no kit.
+// so does a press of the pane button and what a command answers, which change nothing shown. A change of the turns drawn
+// asks the next draw to take the view to its newest row, and asks no command for it. Pure: it imports no Herdr and no kit.
+import { scrollAfter } from "#ui/scroll/update.ts";
 import { pinnedStep } from "#ui/sub-agent/pinned.ts";
 import type { SubAgentModel, SubAgentMsg, SubAgentStep } from "#ui/sub-agent/model.ts";
 
@@ -37,7 +38,7 @@ export function updateSubAgent(model: SubAgentModel, msg: SubAgentMsg): SubAgent
     case "drawn":
       return msg.turns === model.turnsDrawn
         ? unmoved(model)
-        : [{ ...model, turnsDrawn: msg.turns }, [{ type: "subAgent.follow", bottom: msg.bottom }]];
+        : [{ ...model, turnsDrawn: msg.turns, scrollTo: scrollAfter(model.scrollTo, "newest") }, []];
     case "watch":
       return model.pinned !== undefined && pinnedStep(msg.found, msg.earlier).loadEarlier
         ? [model, [{ type: "subAgent.loadEarlier" }]]

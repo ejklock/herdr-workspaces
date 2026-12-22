@@ -34,7 +34,7 @@ const conversation: SessionState = {
   shellPrefix: "!",
 };
 
-const nothingShown: Seen = { shown: undefined, open: [], recheck: false };
+const nothingShown: Seen = { shown: undefined, open: [], recheck: undefined };
 
 /** The session as the program reaches it: it always reports the conversation, and is told what the chat sees. */
 const link: SessionLink = {

@@ -19,15 +19,18 @@ import { initialScroll, type ScrollCommand, type ScrollModel, type ScrollMsg } f
 import { initialSubAgent, type SubAgentCommand, type SubAgentModel, type SubAgentMsg } from "#ui/sub-agent/model.ts";
 
 /**
- * What the chat saw of the app at a draw: the terminal it shows, the address of every terminal that exists, and whether
- * the session is due to be looked at again.
+ * What the chat saw of the app at a draw: the terminal it shows, the address of every terminal that exists, and the key
+ * of the session's due period.
  */
 export type Seen = {
   /** The terminal shown; undefined while the chat is not laid out or the app lists none. */
   readonly shown: ShownTerminal | undefined;
   readonly open: readonly string[];
-  /** True once the session's recheck is due: the session asks about the terminal again at the next look. */
-  readonly recheck: boolean;
+  /**
+   * The key of the session's due period, which may be 0; undefined while no recheck is due. With a key the session asks
+   * about the terminal again at the next look.
+   */
+  readonly recheck: number | undefined;
 };
 
 /** What the drawing reads of a terminal's row in the app's list: its address, its status word and its program. */

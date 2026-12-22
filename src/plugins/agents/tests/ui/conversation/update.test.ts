@@ -34,7 +34,7 @@ const shown = (over: Partial<ShownTerminal> = {}): ShownTerminal => ({
   ...over,
 });
 
-const seen = (over: Partial<Seen> = {}): Seen => ({ shown: shown(), open: ["t1"], recheck: false, ...over });
+const seen = (over: Partial<Seen> = {}): Seen => ({ shown: shown(), open: ["t1"], recheck: undefined, ...over });
 
 /** Runs messages through `update` one by one; every command asked for is kept, in the order asked. */
 function run(msgs: readonly Msg[], from: Model = initialModel) {
@@ -176,9 +176,9 @@ describe("what the terminal's reading asks the session to look at", () => {
 
   it("asks again when the session is due to be looked at, and not when it stops being due", () => {
     const first = run([{ type: "seen", seen: seen() }]).model;
-    const due = run([{ type: "seen", seen: seen({ recheck: true }) }], first);
+    const due = run([{ type: "seen", seen: seen({ recheck: 1000 }) }], first);
     assert.deepEqual(due.commands, [[observe()]]);
-    const settled = run([{ type: "seen", seen: seen({ recheck: false }) }], due.model);
+    const settled = run([{ type: "seen", seen: seen({ recheck: undefined }) }], due.model);
     assert.notEqual(settled.model, due.model);
     assert.deepEqual(settled.commands, [[]]);
   });
@@ -186,11 +186,26 @@ describe("what the terminal's reading asks the session to look at", () => {
   it("asks nothing for a reading that stays due", () => {
     const due = run([
       { type: "seen", seen: seen() },
-      { type: "seen", seen: seen({ recheck: true }) },
+      { type: "seen", seen: seen({ recheck: 1000 }) },
     ]);
-    const again = run([{ type: "seen", seen: seen({ recheck: true }) }], due.model);
+    const again = run([{ type: "seen", seen: seen({ recheck: 1000 }) }], due.model);
     assert.equal(again.model, due.model);
     assert.deepEqual(again.commands, [[]]);
+  });
+
+  it("asks again for another due period, with no reading in between that found none", () => {
+    const due = run([
+      { type: "seen", seen: seen() },
+      { type: "seen", seen: seen({ recheck: 1000 }) },
+    ]);
+    const next = run([{ type: "seen", seen: seen({ recheck: 31_000 }) }], due.model);
+    assert.deepEqual(next.commands, [[observe()]]);
+  });
+
+  it("asks for a due period whose key is 0", () => {
+    const first = run([{ type: "seen", seen: seen() }]).model;
+    const { commands } = run([{ type: "seen", seen: seen({ recheck: 0 }) }], first);
+    assert.deepEqual(commands, [[observe()]]);
   });
 });
 

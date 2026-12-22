@@ -12,6 +12,7 @@ import {
   fields,
   hcCalls,
   layOut,
+  links,
   listTerminals,
   resetBench,
   start,
@@ -177,6 +178,65 @@ describe("a recheck of the terminal that comes due", () => {
     }
     assert.equal(described(chat) - gets, 0);
     assert.equal(chat.cx.notifies - asked, 1);
+  });
+
+  it("asks one draw and reaches Herdr once in each of five idle periods, drawn only when it asks", async () => {
+    const chat = await openChat();
+    await quiet(chat);
+    const periods: { draws: number; asks: number }[] = [];
+    for (let period = 0; period < 5; period += 1) {
+      const gets = described(chat);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- each period must pass before the next
+      const draws = await asksOver(chat, 500, () => later(ROW_EXPIRY_MS));
+      periods.push({ draws, asks: described(chat) - gets });
+    }
+    assert.deepEqual(
+      periods,
+      Array.from({ length: 5 }, () => ({ draws: 1, asks: 1 })),
+    );
+  });
+
+  it("asks the next period's draw too when the clock passed a whole period between an ask and the next look", async () => {
+    const chat = await openChat();
+    await quiet(chat);
+    const session = links[0]?.session;
+    assert.ok(session !== undefined, "the chat made no session");
+    const observe = session.observe.bind(session);
+    let slept = false;
+    // As a computer that sleeps right after the ask: no look finds the recheck not due in between.
+    mock.method(session, "observe", (observation: Parameters<typeof observe>[0]) => {
+      observe(observation);
+      if (slept) return;
+      slept = true;
+      later(ROW_EXPIRY_MS);
+    });
+    const gets = described(chat);
+    const around = await asksOver(chat, 800, () => later(ROW_EXPIRY_MS));
+    const aroundGets = described(chat) - gets;
+    const next = await asksOver(chat, 500, () => later(ROW_EXPIRY_MS));
+    assert.deepEqual([around, aroundGets, next, described(chat) - gets - aroundGets], [2, 2, 1, 1]);
+  });
+
+  it("asks no further draw while a hidden tab leaves it unanswered, and observes once when shown again", async () => {
+    const chat = await openChat();
+    await quiet(chat);
+    const [asked, gets] = [chat.cx.notifies, described(chat)];
+    later(ROW_EXPIRY_MS);
+    await pause(400);
+    assert.equal(chat.cx.notifies - asked, 1, "draws asked for the period that came due");
+    for (let period = 0; period < 5; period += 1) {
+      later(ROW_EXPIRY_MS);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- each period must pass before the next
+      await pause(400);
+    }
+    assert.deepEqual([chat.cx.notifies - asked, described(chat) - gets], [1, 0]);
+    const session = links[0]?.session;
+    assert.ok(session !== undefined, "the chat made no session");
+    const observed = mock.method(session, "observe");
+    await drawnOnce(chat.view, chat.cx);
+    await waitUntil(() => described(chat) > gets, 2000);
+    await quiet(chat);
+    assert.deepEqual([observed.mock.callCount(), described(chat) - gets], [1, 1]);
   });
 });
 
