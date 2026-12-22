@@ -108,15 +108,20 @@ function hashOf(text: string): string {
 const decodedSizeOf = (text: string): number =>
   (text.length / GROUP) * 3 - (text.endsWith("==") ? 2 : text.endsWith("=") ? 1 : 0);
 
-/** Fetches one picture at a time into the app home; its answers are states, and it never rejects. */
+/**
+ * Fetches one picture at a time into the app home; its answers are states, and it never rejects. Once its store is
+ * closed it asks for no further piece and starts no write and no decode.
+ */
 class PictureFetcher {
   private readonly host: ImageHost;
   private readonly source: ImageSource;
+  private readonly isClosed: () => boolean;
   private onWindows: Promise<boolean> | undefined;
 
-  constructor(host: ImageHost, source: ImageSource) {
+  constructor(host: ImageHost, source: ImageSource, isClosed: () => boolean) {
     this.host = host;
     this.source = source;
+    this.isClosed = isClosed;
   }
 
   /**
@@ -171,6 +176,7 @@ class PictureFetcher {
       const run = await runner.run(["image", root, transcript, String(from), String(to)], {
         timeout: HELPER_TIMEOUT_MS,
       });
+      if (this.isClosed()) return failed("the store is closed");
       if (run.kind !== "ran") return failed(run.message);
       if (run.code !== 0) return failed(`the reader helper stopped with status ${run.code}: ${firstLine(run.stderr)}`);
       if (run.stdout.length !== to - from) return failed("the reader's answer is not the range asked for");
@@ -185,7 +191,7 @@ class PictureFetcher {
     const token = this.host.token();
     const parts: string[] = [];
     try {
-      for (let at = 0; at < text.length; at += PART_CHARS) {
+      for (let at = 0; at < text.length && !this.isClosed(); at += PART_CHARS) {
         const part = `${folder}/${token}-${parts.length}.b64`;
         parts.push(part);
         await this.host.writeTextFile(part, text.slice(at, at + PART_CHARS), null);
@@ -193,6 +199,10 @@ class PictureFetcher {
     } catch (error) {
       await this.removeParts(parts);
       return failed(`could not write the image: ${reasonOf(error)}`);
+    }
+    if (this.isClosed()) {
+      await this.removeParts(parts);
+      return failed("the store is closed");
     }
     try {
       const run = await this.host.exec("sh", ["-c", DECODE, "sh", file, ...parts], { timeout: EXEC_TIMEOUT_MS });
@@ -227,7 +237,7 @@ export class ImageStore {
    *   ready or failed, or back to loading by a retry.
    */
   constructor(host: ImageHost, source: ImageSource, changed: (key: string, state: ImageState) => void) {
-    this.fetcher = new PictureFetcher(host, source);
+    this.fetcher = new PictureFetcher(host, source, () => this.closed);
     this.changed = changed;
   }
 
@@ -266,9 +276,16 @@ export class ImageStore {
     return this.states.get(imageKey(reference)) ?? { kind: "loading" };
   }
 
-  /** Ends the store: pictures that were waiting for their turn are not brought, and nothing calls `changed` again. */
-  close(): void {
+  /**
+   * Ends the store: pictures that were waiting for their turn are not brought, the one being brought gets no further
+   * piece, write or decode, and nothing calls `changed` again.
+   *
+   * @returns {Promise<void>} Resolves once the fetch that was running has ended, after which the store leaves the app
+   *   home alone.
+   */
+  close(): Promise<void> {
     this.closed = true;
+    return this.queue;
   }
 
   private enqueue(reference: ImageReference, key: string): void {

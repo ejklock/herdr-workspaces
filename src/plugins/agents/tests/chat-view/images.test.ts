@@ -79,6 +79,8 @@ type Rig = {
   mostAtOnce(): number;
   /** The names of what lies in a folder of the app home; empty when there is none. */
   listing(folder: string): Promise<string[]>;
+  /** Resolves once no call of the store to the outside is running; a held call must be released first. */
+  idle(): Promise<void>;
 };
 
 type RigOptions = {
@@ -90,7 +92,18 @@ type RigOptions = {
   failWriteAt?: number;
   /** Makes the program that decodes reject, as `exec` does for a program that cannot start or that timed out. */
   rejectDecode?: boolean;
+  /** Keeps every write of a part waiting until this resolves. */
+  holdWrite?: Promise<void>;
+  /** Keeps the program that decodes from starting until this resolves. */
+  holdDecode?: Promise<void>;
 };
+
+/** A promise the test resolves when it chooses. */
+function held(): { promise: Promise<void>; release: () => void } {
+  let release: () => void = () => undefined;
+  const promise = new Promise<void>((resolve) => (release = resolve));
+  return { promise, release };
+}
 
 const ran = (stdout: string, code = 0, stderr = ""): HelperRun => ({ kind: "ran", code, stdout, stderr });
 const nothing = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
@@ -104,13 +117,68 @@ const realExec = (command: string, args: string[]): Promise<ExecResult> =>
     });
   });
 
+/** Counts the calls to the outside that are running, so a test can wait until there is none. */
+function callCounter(): { track<T>(call: () => Promise<T>): Promise<T>; idle(): Promise<void> } {
+  let busy = 0;
+  return {
+    async track(call) {
+      busy += 1;
+      try {
+        return await call();
+      } finally {
+        busy -= 1;
+      }
+    },
+    async idle() {
+      // One turn of the loop runs every pending continuation, so the store has made its next call or has none left.
+      do await nothing();
+      while (busy > 0);
+    },
+  };
+}
+
+/** This computer's programs and writes as the store reaches them: recorded, and held or failed as `options` say. */
+function fakeComputer(
+  options: RigOptions,
+  calls: ReturnType<typeof callCounter>,
+): Pick<ImageHost, "exec" | "writeTextFile"> & Pick<Rig, "writes" | "commands"> {
+  const writes: Rig["writes"] = [];
+  const commands: Rig["commands"] = [];
+  return {
+    writes,
+    commands,
+    exec: (command, args = []) => {
+      commands.push({ command, args });
+      if (options.rejectDecode === true && command === "sh") return Promise.reject(new Error("the program timed out"));
+      return calls.track(async () => {
+        if (command === "sh") await options.holdDecode;
+        return realExec(command, args);
+      });
+    },
+    writeTextFile: (path, text) => {
+      writes.push({ path, length: text.length });
+      const failing = options.failWriteAt === writes.length;
+      return calls.track(async () => {
+        await options.holdWrite;
+        if (failing) throw new Error("the disk is full");
+        await mkdir(join(path, ".."), { recursive: true });
+        await writeFile(path, text);
+        return null;
+      });
+    },
+  };
+}
+
 describe("the image store", () => {
   let scratch: string;
+  const stores: ImageStore[] = [];
 
   beforeEach(async () => {
     scratch = await mkdtemp(join(tmpdir(), "chat-images-"));
   });
   afterEach(async () => {
+    // A fetch still running would write into the folder while it is removed.
+    await Promise.all(stores.splice(0).map((store) => store.close()));
     await rm(scratch, { recursive: true, force: true });
   });
 
@@ -118,13 +186,13 @@ describe("the image store", () => {
   function rig(options: RigOptions = {}, home = scratch): Rig {
     const transcript: { bytes: Buffer } = { bytes: Buffer.from("") };
     const served: Served[] = [];
-    const writes: { path: string; length: number }[] = [];
-    const commands: { command: string; args: string[] }[] = [];
     const waiting: (() => void)[] = [];
     let running = 0;
     let most = 0;
     let tokens = 0;
     const state = { changes: 0 };
+    const calls = callCounter();
+    const { writes, commands, exec, writeTextFile } = fakeComputer(options, calls);
     const serve = async (call: Served): Promise<HelperRun> => {
       const custom = options.helper?.(call);
       if (custom !== undefined) return custom;
@@ -143,24 +211,13 @@ describe("the image store", () => {
           run: async (args) => {
             const call = { args, target };
             served.push(call);
-            return serve(call);
+            return calls.track(() => serve(call));
           },
           system: async () => (options.system === "unknown" ? undefined : (options.system ?? "unix")),
         }),
       },
-      exec: (command, args = []) => {
-        commands.push({ command, args });
-        if (options.rejectDecode === true && command === "sh")
-          return Promise.reject(new Error("the program timed out"));
-        return realExec(command, args);
-      },
-      writeTextFile: async (path, text) => {
-        writes.push({ path, length: text.length });
-        if (options.failWriteAt === writes.length) throw new Error("the disk is full");
-        await mkdir(join(path, ".."), { recursive: true });
-        await writeFile(path, text);
-        return null;
-      },
+      exec,
+      writeTextFile,
       appHome: () => home,
       token: () => `token${(tokens += 1)}`,
     };
@@ -168,6 +225,7 @@ describe("the image store", () => {
       state.changes += 1;
       for (const wake of waiting.splice(0)) wake();
     });
+    stores.push(store);
     const result: Rig = {
       home,
       store,
@@ -196,6 +254,7 @@ describe("the image store", () => {
       },
       mostAtOnce: () => most,
       listing: async (folder) => readdir(join(home, folder)).catch(() => []),
+      idle: calls.idle,
     };
     return result;
   }
@@ -600,18 +659,85 @@ describe("the image store", () => {
       );
     });
 
-    it("changes no state and calls `changed` no more when it closes while a fetch runs", async () => {
-      let release: (run: HelperRun) => void = () => undefined;
-      const bench = rig({ helper: () => new Promise<HelperRun>((resolve) => (release = resolve)) });
-      const text = pictureText(400);
-      const reference = bench.refer(text);
-      bench.store.request(reference);
-      while (bench.served.length === 0) await nothing();
-      bench.store.close();
-      release(ran(text));
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      assert.deepEqual(bench.store.stateOf(reference), { kind: "loading" });
-      assert.equal(bench.changes, 0);
+    describe("when it closes while a fetch runs", () => {
+      const answers: [string, (text: string) => Promise<HelperRun>][] = [
+        ["the text of the picture", async (text) => ran(text)],
+        ["a failure", async () => ({ kind: "failed", message: "the machine is not reachable" })],
+        ["a rejection", () => Promise.reject(new Error("the connection was lost"))],
+      ];
+      for (const [name, answer] of answers) {
+        it(`runs and writes nothing, changes no state and reports nothing after the helper answers with ${name}`, async () => {
+          const text = pictureText(400);
+          const reply = held();
+          const bench = rig({ helper: () => reply.promise.then(() => answer(text)) });
+          const reference = bench.refer(text);
+          bench.store.request(reference);
+          while (bench.served.length === 0) await nothing();
+          void bench.store.close();
+          reply.release();
+          await bench.idle();
+          assert.equal(bench.writes.length, 0);
+          assert.deepEqual(bench.commands, []);
+          assert.deepEqual(await bench.listing(PARTS), []);
+          assert.deepEqual(await bench.listing(CACHE), []);
+          assert.deepEqual(bench.store.stateOf(reference), { kind: "loading" });
+          assert.equal(bench.changes, 0);
+        });
+      }
+
+      it("asks the helper for no further piece of a range that takes two calls", async () => {
+        const text = pictureText(FOUR_MIB + 4);
+        const reply = held();
+        const bench = rig({ helper: () => reply.promise.then(() => ran(text.slice(0, FOUR_MIB))) });
+        const reference = bench.refer(text);
+        bench.store.request(reference);
+        while (bench.served.length === 0) await nothing();
+        void bench.store.close();
+        reply.release();
+        await bench.idle();
+        assert.equal(bench.served.length, 1);
+        assert.deepEqual(bench.commands, []);
+      });
+
+      it("waits for the part being written, then writes no other, decodes nothing and leaves no part", async () => {
+        const write = held();
+        const bench = rig({ holdWrite: write.promise });
+        const reference = bench.refer(pictureText(1_000_004));
+        bench.store.request(reference);
+        while (bench.writes.length === 0) await nothing();
+        let ended = false;
+        const wait = Promise.resolve(bench.store.close()).then(() => (ended = true));
+        await nothing();
+        assert.equal(ended, false);
+        write.release();
+        await wait;
+        assert.equal(bench.writes.length, 1);
+        assert.equal(bench.commands.filter((call) => call.command === "sh").length, 0);
+        assert.deepEqual(await bench.listing(PARTS), []);
+        assert.deepEqual(await bench.listing(CACHE), []);
+        assert.equal(bench.changes, 0);
+      });
+
+      it("ends the decode it had started before either of two closes is over, and reports nothing", async () => {
+        const text = pictureText(400);
+        const decode = held();
+        const bench = rig({ holdDecode: decode.promise });
+        const reference = bench.refer(text);
+        bench.store.request(reference);
+        while (!bench.commands.some((call) => call.command === "sh")) await nothing();
+        let ended = 0;
+        const waits = [bench.store.close(), bench.store.close()].map((wait) =>
+          Promise.resolve(wait).then(() => (ended += 1)),
+        );
+        await nothing();
+        assert.equal(ended, 0);
+        decode.release();
+        await Promise.all(waits);
+        assert.deepEqual(await bench.listing(CACHE), [nameOf(text)]);
+        assert.deepEqual(await bench.listing(PARTS), []);
+        assert.deepEqual(bench.store.stateOf(reference), { kind: "loading" });
+        assert.equal(bench.changes, 0);
+      });
     });
   });
 
